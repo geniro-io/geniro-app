@@ -110,14 +110,28 @@ function render(
 }
 
 /** The one button whose accessible name matches, or a failure naming what was found. */
+/** The row's ⋯ menu, opened on its own: Edit or Delete. */
+function rowAction(name: string, action: 'Edit' | 'Delete'): void {
+  click(button(`Actions for ${name}`));
+  const item = [
+    ...document.body.querySelectorAll<HTMLElement>('[role="option"]'),
+  ].find((el) => el.textContent?.trim() === action);
+  if (item === undefined) {
+    throw new Error(`no ${action} in the row menu of ${name}`);
+  }
+  click(item);
+}
+
 function button(name: string): HTMLButtonElement {
-  const found = [...container.querySelectorAll('button')].find(
+  const found = [...document.body.querySelectorAll('button')].find(
     (b) =>
       b.getAttribute('aria-label') === name || b.textContent?.trim() === name,
   );
   if (!found) {
     throw new Error(
-      `no button "${name}" — found: ${[...container.querySelectorAll('button')]
+      `no button "${name}" — found: ${[
+        ...document.body.querySelectorAll('button'),
+      ]
         .map((b) => b.getAttribute('aria-label') ?? b.textContent?.trim())
         .join(' | ')}`,
     );
@@ -145,8 +159,8 @@ describe('RunConfigPicker — list', () => {
   it('states the folder and branch a configuration opens', () => {
     render({ configs: [config({ branch: 'feat/x' })] });
 
-    expect(container.textContent).toContain('geniro-app');
-    expect(container.textContent).toContain('feat/x');
+    expect(document.body.textContent).toContain('geniro-app');
+    expect(document.body.textContent).toContain('feat/x');
   });
 
   it('deleting takes two presses — the first only arms it', () => {
@@ -154,7 +168,7 @@ describe('RunConfigPicker — list', () => {
     // misplaced click must not destroy one.
     const { onDelete } = render();
 
-    click(button('Delete Geniro app'));
+    rowAction('Geniro app', 'Delete');
     expect(onDelete).not.toHaveBeenCalled();
 
     click(button('Confirm delete Geniro app'));
@@ -164,7 +178,7 @@ describe('RunConfigPicker — list', () => {
   it('an empty set says so rather than showing a bare list', () => {
     render({ configs: [] });
 
-    expect(container.textContent).toContain('No configurations yet');
+    expect(document.body.textContent).toContain('No configurations yet');
   });
 });
 
@@ -173,7 +187,7 @@ describe('RunConfigPicker — editor', () => {
     props: Partial<React.ComponentProps<typeof RunConfigPicker>> = {},
   ): ReturnType<typeof render> {
     const handles = render(props);
-    click(button('Edit Geniro app'));
+    rowAction('Geniro app', 'Edit');
     return handles;
   }
 
@@ -182,7 +196,7 @@ describe('RunConfigPicker — editor', () => {
 
     // Cleared to whitespace through the real field, so the guard is exercised
     // on a value the user could actually produce.
-    const input = container.querySelector<HTMLInputElement>(
+    const input = document.body.querySelector<HTMLInputElement>(
       'input[aria-label="Configuration name"]',
     );
     act(() => {
@@ -193,10 +207,12 @@ describe('RunConfigPicker — editor', () => {
       setter?.call(input, '   ');
       input?.dispatchEvent(new Event('input', { bubbles: true }));
     });
-    click(button('Save'));
+    click(button('Done'));
 
     expect(onSave).not.toHaveBeenCalled();
-    expect(container.textContent).toContain('Give the configuration a name');
+    expect(document.body.textContent).toContain(
+      'Give the configuration a name',
+    );
   });
 
   it('clears the refusal once the save it refused succeeds', () => {
@@ -204,7 +220,7 @@ describe('RunConfigPicker — editor', () => {
     // sits over the very row that disproves it — telling the user to name a
     // configuration whose name is on screen beside it.
     const { onSave } = openEditor();
-    const input = container.querySelector<HTMLInputElement>(
+    const input = document.body.querySelector<HTMLInputElement>(
       'input[aria-label="Configuration name"]',
     );
     const type = (value: string): void => {
@@ -218,14 +234,16 @@ describe('RunConfigPicker — editor', () => {
     };
 
     type('   ');
-    click(button('Save'));
-    expect(container.textContent).toContain('Give the configuration a name');
+    click(button('Done'));
+    expect(document.body.textContent).toContain(
+      'Give the configuration a name',
+    );
 
     type('Named at last');
-    click(button('Save'));
+    click(button('Done'));
 
     expect(onSave).toHaveBeenCalledTimes(1);
-    expect(container.textContent).not.toContain(
+    expect(document.body.textContent).not.toContain(
       'Give the configuration a name',
     );
   });
@@ -234,7 +252,7 @@ describe('RunConfigPicker — editor', () => {
     // Same surface, other exit: abandoning the edit leaves the complaint about
     // it standing over the list.
     openEditor();
-    const input = container.querySelector<HTMLInputElement>(
+    const input = document.body.querySelector<HTMLInputElement>(
       'input[aria-label="Configuration name"]',
     );
     act(() => {
@@ -244,12 +262,20 @@ describe('RunConfigPicker — editor', () => {
       )?.set?.call(input, '   ');
       input?.dispatchEvent(new Event('input', { bubbles: true }));
     });
-    click(button('Save'));
-    expect(container.textContent).toContain('Give the configuration a name');
+    click(button('Done'));
+    expect(document.body.textContent).toContain(
+      'Give the configuration a name',
+    );
 
-    click(button('Cancel'));
+    act(() => {
+      document.body
+        .querySelector('input[aria-label="Configuration name"]')
+        ?.dispatchEvent(
+          new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }),
+        );
+    });
 
-    expect(container.textContent).not.toContain(
+    expect(document.body.textContent).not.toContain(
       'Give the configuration a name',
     );
   });
@@ -257,7 +283,7 @@ describe('RunConfigPicker — editor', () => {
   it('saves the edited draft back against the same id', () => {
     const { onSave } = openEditor();
 
-    const input = container.querySelector<HTMLInputElement>(
+    const input = document.body.querySelector<HTMLInputElement>(
       'input[aria-label="Configuration name"]',
     );
     expect(input).not.toBeNull();
@@ -269,7 +295,7 @@ describe('RunConfigPicker — editor', () => {
       setter?.call(input, 'Renamed');
       input?.dispatchEvent(new Event('input', { bubbles: true }));
     });
-    click(button('Save'));
+    click(button('Done'));
 
     expect(onSave).toHaveBeenCalledWith(
       expect.objectContaining({ name: 'Renamed' }),
@@ -294,7 +320,7 @@ describe('RunConfigPicker — editor', () => {
     const { onSave } = render({ captureCurrent: () => captured });
 
     click(button('New configuration'));
-    const input = container.querySelector<HTMLInputElement>(
+    const input = document.body.querySelector<HTMLInputElement>(
       'input[aria-label="Configuration name"]',
     );
     act(() => {
@@ -305,7 +331,7 @@ describe('RunConfigPicker — editor', () => {
       setter?.call(input, 'Fresh');
       input?.dispatchEvent(new Event('input', { bubbles: true }));
     });
-    click(button('Create'));
+    click(button('Done'));
 
     expect(onSave).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -322,7 +348,7 @@ describe('RunConfigPicker — editor', () => {
     const { onSave } = render({ captureCurrent: () => null });
 
     click(button('New configuration'));
-    const input = container.querySelector<HTMLInputElement>(
+    const input = document.body.querySelector<HTMLInputElement>(
       'input[aria-label="Configuration name"]',
     );
     act(() => {
@@ -333,15 +359,15 @@ describe('RunConfigPicker — editor', () => {
       setter?.call(input, 'Nameless folder');
       input?.dispatchEvent(new Event('input', { bubbles: true }));
     });
-    click(button('Create'));
+    click(button('Done'));
 
     expect(onSave).not.toHaveBeenCalled();
-    expect(container.textContent).toContain('Choose the folder');
+    expect(document.body.textContent).toContain('Choose the folder');
   });
 });
 
 function typeName(value: string): void {
-  const input = container.querySelector<HTMLInputElement>(
+  const input = document.body.querySelector<HTMLInputElement>(
     'input[aria-label="Configuration name"]',
   );
   act(() => {
@@ -373,10 +399,10 @@ describe('RunConfigPicker — a configuration belongs to a project', () => {
     });
     click(button('New configuration'));
     typeName('Projectless');
-    click(button('Create'));
+    click(button('Done'));
 
     expect(onSave).not.toHaveBeenCalled();
-    expect(container.textContent).toContain(
+    expect(document.body.textContent).toContain(
       'Choose the project this configuration belongs to.',
     );
   });
@@ -387,11 +413,11 @@ describe('RunConfigPicker — a configuration belongs to a project', () => {
     typeName('From the project');
     click(button('Project this configuration binds its runs to'));
     click(
-      [...container.querySelectorAll<HTMLElement>('[role="option"]')].find(
+      [...document.body.querySelectorAll<HTMLElement>('[role="option"]')].find(
         (option) => option.textContent?.trim() === 'Shop',
       )!,
     );
-    click(button('Create'));
+    click(button('Done'));
 
     expect(onSave).toHaveBeenCalledWith(
       expect.objectContaining({ projectId: 'p-shop', cwd: '/w/shop' }),
@@ -408,9 +434,9 @@ describe('RunConfigPicker — which surface an open lands on', () => {
     rerender({ open: true, openTo: 'new' });
 
     expect(
-      container.querySelector('input[aria-label="Configuration name"]'),
+      document.body.querySelector('input[aria-label="Configuration name"]'),
     ).not.toBeNull();
-    expect(() => button('Create')).not.toThrow();
+    expect(() => button('Done')).not.toThrow();
   });
 
   it('the editor it opens is seeded from the composer, not left blank', () => {
@@ -433,7 +459,7 @@ describe('RunConfigPicker — which surface an open lands on', () => {
       }),
     });
 
-    expect(container.textContent).toContain('seeded');
+    expect(document.body.textContent).toContain('seeded');
   });
 
   it('openTo="list" lands on the list, editing nothing', () => {
@@ -441,7 +467,7 @@ describe('RunConfigPicker — which surface an open lands on', () => {
     rerender({ open: true, openTo: 'list' });
 
     expect(
-      container.querySelector('input[aria-label="Configuration name"]'),
+      document.body.querySelector('input[aria-label="Configuration name"]'),
     ).toBeNull();
     expect(() => button('Start a chat set up as “Geniro app”')).not.toThrow();
   });
@@ -452,28 +478,28 @@ describe('RunConfigPicker — state that must not survive a reopen', () => {
     // An armed delete left over from the last open is one press away from
     // destroying a setup the user did not aim at.
     const { rerender } = render();
-    click(button('Delete Geniro app'));
+    rowAction('Geniro app', 'Delete');
     expect(() => button('Confirm delete Geniro app')).not.toThrow();
 
     rerender({ open: false });
     rerender({ open: true });
 
     expect(() => button('Confirm delete Geniro app')).toThrow();
-    expect(() => button('Delete Geniro app')).not.toThrow();
+    expect(() => button('Actions for Geniro app')).not.toThrow();
   });
 
   it('an open editor is dropped by closing and reopening', () => {
     const { rerender } = render();
-    click(button('Edit Geniro app'));
+    rowAction('Geniro app', 'Edit');
     expect(
-      container.querySelector('input[aria-label="Configuration name"]'),
+      document.body.querySelector('input[aria-label="Configuration name"]'),
     ).not.toBeNull();
 
     rerender({ open: false });
     rerender({ open: true });
 
     expect(
-      container.querySelector('input[aria-label="Configuration name"]'),
+      document.body.querySelector('input[aria-label="Configuration name"]'),
     ).toBeNull();
   });
 
@@ -481,7 +507,7 @@ describe('RunConfigPicker — state that must not survive a reopen', () => {
     // The confirm button REPLACES the delete button under the pointer, so
     // without its own way out a double-click lands on the destructive control.
     const { onDelete } = render();
-    click(button('Delete Geniro app'));
+    rowAction('Geniro app', 'Delete');
     click(button('Keep Geniro app'));
 
     expect(onDelete).not.toHaveBeenCalled();
@@ -495,12 +521,12 @@ describe('RunConfigPicker — editor guards', () => {
     // the whole write — so without this guard the editor closes, the row shows
     // from React state, and nothing was saved.
     const { onSave } = render();
-    click(button('Edit Geniro app'));
+    rowAction('Geniro app', 'Edit');
     typeName('x'.repeat(MAX_RUN_CONFIG_NAME + 1));
-    click(button('Save'));
+    click(button('Done'));
 
     expect(onSave).not.toHaveBeenCalled();
-    expect(container.textContent).toContain(
+    expect(document.body.textContent).toContain(
       `keep it to ${MAX_RUN_CONFIG_NAME}`,
     );
   });
@@ -527,10 +553,12 @@ describe('RunConfigPicker — editor guards', () => {
     });
     click(button('New configuration'));
     typeName('One too many');
-    click(button('Create'));
+    click(button('Done'));
 
     expect(onSave).not.toHaveBeenCalled();
-    expect(container.textContent).toContain(`already have ${MAX_RUN_CONFIGS}`);
+    expect(document.body.textContent).toContain(
+      `already have ${MAX_RUN_CONFIGS}`,
+    );
   });
 
   it('still allows EDITING an existing configuration when the list is full', () => {
@@ -542,9 +570,9 @@ describe('RunConfigPicker — editor guards', () => {
     );
     const { onSave } = render({ configs: full });
 
-    click(button('Edit Config 0'));
+    rowAction('Config 0', 'Edit');
     typeName('Renamed while full');
-    click(button('Save'));
+    click(button('Done'));
 
     expect(onSave).toHaveBeenCalledWith(
       expect.objectContaining({ name: 'Renamed while full' }),
@@ -560,21 +588,21 @@ describe('RunConfigPicker — editor guards', () => {
       window as unknown as { geniro: { pickProjectFolder: unknown } }
     ).geniro.pickProjectFolder = vi.fn(async () => '/Users/dev/other');
     const { onSave } = render({ configs: [config({ branch: 'feat/x' })] });
-    click(button('Edit Geniro app'));
+    rowAction('Geniro app', 'Edit');
 
-    const browse = [...container.querySelectorAll('button')].find(
+    const browse = [...document.body.querySelectorAll('button')].find(
       (b) => b.getAttribute('aria-label') === 'Folder for new chats',
     );
     act(() => {
       browse?.dispatchEvent(new MouseEvent('click', { bubbles: true }));
     });
-    const browseRow = [...container.querySelectorAll('[role="option"]')].find(
-      (o) => o.textContent?.includes('Choose folder'),
-    );
+    const browseRow = [
+      ...document.body.querySelectorAll('[role="option"]'),
+    ].find((o) => o.textContent?.includes('Choose folder'));
     await act(async () => {
       browseRow?.dispatchEvent(new MouseEvent('click', { bubbles: true }));
     });
-    click(button('Save'));
+    click(button('Done'));
 
     expect(onSave).toHaveBeenCalledWith(
       expect.objectContaining({ cwd: '/Users/dev/other', branch: null }),
@@ -586,7 +614,7 @@ describe('RunConfigPicker — editor guards', () => {
   function pickModel(rowText: string): void {
     click(button('Model'));
     const row = [
-      ...container.querySelectorAll<HTMLElement>('[role="option"]'),
+      ...document.body.querySelectorAll<HTMLElement>('[role="option"]'),
     ].find((o) => o.textContent?.trim() === rowText);
     if (!row) {
       throw new Error(`no "${rowText}" row under Model`);
@@ -596,14 +624,14 @@ describe('RunConfigPicker — editor guards', () => {
 
   it('saves the project picked in the Project row', () => {
     const { onSave } = render({ configs: [config()] });
-    click(button('Edit Geniro app'));
+    rowAction('Geniro app', 'Edit');
 
     click(button('Project this configuration binds its runs to'));
     const row = [
-      ...container.querySelectorAll<HTMLElement>('[role="option"]'),
+      ...document.body.querySelectorAll<HTMLElement>('[role="option"]'),
     ].find((option) => option.textContent?.trim() === 'Shop');
     click(row!);
-    click(button('Save'));
+    click(button('Done'));
     expect(onSave).toHaveBeenLastCalledWith(
       expect.objectContaining({ projectId: 'p-shop' }),
       'rc-1',
@@ -618,7 +646,7 @@ describe('RunConfigPicker — editor guards', () => {
       ],
     });
 
-    const rows = [...container.querySelectorAll('li')].map(
+    const rows = [...document.body.querySelectorAll('li')].map(
       (row) => row.textContent ?? '',
     );
     expect(rows[0]).toContain('Billing');
@@ -636,10 +664,10 @@ describe('RunConfigPicker — editor guards', () => {
         config({ model: 'opus', modelParameters: { optimize_for: 'cost' } }),
       ],
     });
-    click(button('Edit Geniro app'));
+    rowAction('Geniro app', 'Edit');
 
     pickModel('default model');
-    click(button('Save'));
+    click(button('Done'));
 
     expect(onSave).toHaveBeenCalledWith(
       expect.objectContaining({ model: null, modelParameters: {} }),
@@ -680,10 +708,10 @@ describe('RunConfigPicker — editor guards', () => {
             ? [codexProfile]
             : [],
     });
-    click(button('Edit Geniro app'));
+    rowAction('Geniro app', 'Edit');
 
     click(button('Agent config directory for new chats'));
-    const rows = [...container.querySelectorAll('[role="option"]')].map(
+    const rows = [...document.body.querySelectorAll('[role="option"]')].map(
       (o) => o.textContent ?? '',
     );
     expect(rows.some((text) => text.includes('Codex work'))).toBe(true);
@@ -707,17 +735,17 @@ describe('RunConfigPicker — editor guards', () => {
         },
       ],
     });
-    click(button('Edit Geniro app'));
+    rowAction('Geniro app', 'Edit');
 
     click(button('Agent or team this configuration starts'));
     const row = [
-      ...container.querySelectorAll<HTMLElement>('[role="option"]'),
+      ...document.body.querySelectorAll<HTMLElement>('[role="option"]'),
     ].find((o) => o.textContent?.includes('Review team'));
     if (!row) {
       throw new Error('no "Review team" row in the target picker');
     }
     click(row);
-    click(button('Save'));
+    click(button('Done'));
 
     expect(onSave).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -739,7 +767,7 @@ describe('RunConfigPicker — reordering', () => {
 
   /** The row `<li>` of the configuration with this name. */
   function row(name: string): HTMLLIElement {
-    const li = [...container.querySelectorAll('li')].find((el) =>
+    const li = [...document.body.querySelectorAll('li')].find((el) =>
       el.textContent?.includes(name),
     );
     if (!li) {
@@ -750,7 +778,7 @@ describe('RunConfigPicker — reordering', () => {
 
   /** Names of the rows, top to bottom, as drawn. */
   function order(): string[] {
-    return [...container.querySelectorAll('li')].map(
+    return [...document.body.querySelectorAll('li')].map(
       (li) => li.querySelector('span')?.textContent ?? '',
     );
   }
@@ -875,19 +903,145 @@ describe('RunConfigPicker — reordering', () => {
 
   it('offers no grip and no drag without a reorder handler, or with one row', () => {
     render({ configs: three });
-    expect(container.querySelector('[aria-label^="Reorder"]')).toBeNull();
+    expect(document.body.querySelector('[aria-label^="Reorder"]')).toBeNull();
     expect(row('Alpha').draggable).toBe(false);
 
     render({ configs: [config()], onReorder: vi.fn() });
-    expect(container.querySelector('[aria-label^="Reorder"]')).toBeNull();
+    expect(document.body.querySelector('[aria-label^="Reorder"]')).toBeNull();
   });
 
   it('a row with its delete armed cannot be picked up', () => {
     render({ configs: three, onReorder: vi.fn() });
 
-    click(button('Delete Alpha'));
+    rowAction('Alpha', 'Delete');
 
-    expect(row('Alpha').draggable).toBe(false);
+    expect(
+      document.body.querySelector('[aria-label="Reorder Alpha"]'),
+    ).toBeNull();
     expect(row('Beta').draggable).toBe(true);
+  });
+});
+
+describe('RunConfigPicker — the section, its open configuration and its row', () => {
+  it('heads the list with its title and a new-configuration press', () => {
+    render({ asDialog: false, onApply: undefined });
+    expect(document.body.textContent).toContain('Run configurations');
+    expect(() => button('New configuration')).not.toThrow();
+  });
+
+  it('draws its title and New configuration once on a page, not a group inside a group', () => {
+    render({ asDialog: false, onApply: undefined });
+    expect(
+      document.body.textContent?.match(/Run configurations/g),
+    ).toHaveLength(1);
+    expect(
+      [...document.body.querySelectorAll('button')].filter(
+        (b) => b.textContent === 'New configuration',
+      ),
+    ).toHaveLength(1);
+  });
+
+  it('draws a collapsed row with one actions menu and no edit or delete button of its own', () => {
+    render({ asDialog: false, onApply: undefined });
+    expect(() => button('Actions for Geniro app')).not.toThrow();
+    expect(
+      document.body.querySelector('button[aria-label="Edit Geniro app"]'),
+    ).toBeNull();
+    expect(
+      document.body.querySelector('button[aria-label="Delete Geniro app"]'),
+    ).toBeNull();
+  });
+
+  it('opens the named configuration in a filled name field, with Done and Delete in its foot', () => {
+    render({ asDialog: false, onApply: undefined });
+    rowAction('Geniro app', 'Edit');
+    const name = document.body.querySelector<HTMLInputElement>(
+      'input[aria-label="Configuration name"]',
+    );
+    expect(name?.value).toBe('Geniro app');
+    expect(() => button('Done')).not.toThrow();
+    expect(() => button('Delete Geniro app')).not.toThrow();
+  });
+
+  it('offers no Delete for a configuration not saved yet', () => {
+    render({ asDialog: false, onApply: undefined });
+    click(button('New configuration'));
+    expect(
+      document.body.querySelector('button[aria-label^="Delete "]'),
+    ).toBeNull();
+    expect(() => button('Done')).not.toThrow();
+  });
+
+  it('says whose instructions a chat receives when the configuration is bound to a project, and nothing when not', () => {
+    render({ asDialog: false, onApply: undefined });
+    rowAction('Geniro app', 'Edit');
+    expect(document.body.textContent).toContain(
+      'Chats it starts receive Billing’s instructions.',
+    );
+  });
+
+  it('says nothing about instructions for an unbound configuration', () => {
+    render({
+      asDialog: false,
+      onApply: undefined,
+      configs: [config({ projectId: null })],
+    });
+    rowAction('Geniro app', 'Edit');
+    expect(document.body.textContent).not.toContain('instructions.');
+  });
+
+  it('lands on the editor of the configuration it is asked to open on', () => {
+    render({
+      asDialog: false,
+      onApply: undefined,
+      configs: [
+        config({ id: 'a', name: 'Alpha' }),
+        config({ id: 'b', name: 'Beta' }),
+      ],
+      openEditing: 'b',
+    });
+    expect(
+      document.body.querySelector<HTMLInputElement>(
+        'input[aria-label="Configuration name"]',
+      )?.value,
+    ).toBe('Beta');
+  });
+});
+
+describe('RunConfigSummary — the line a configuration reads as', () => {
+  it('reads agent, model, folder and approval in that order, then its branch and project', async () => {
+    const { RunConfigSummary } = await import('./run-config-picker');
+    await act(async () =>
+      root.render(
+        <RunConfigSummary
+          config={config({
+            cwd: '/Users/dev/code/atlas',
+            model: 'sonnet',
+            approval: 'ask',
+            branch: 'main',
+          })}
+          projectName="Atlas"
+        />,
+      ),
+    );
+
+    expect(container.textContent).toMatch(
+      /^claude·sonnet·.+atlas·asks before commands·main·Atlas$/,
+    );
+  });
+
+  it('shows the folder and the approval wording on a line of its own, without a project', async () => {
+    const { RunConfigSummary } = await import('./run-config-picker');
+    await act(async () =>
+      root.render(
+        <RunConfigSummary
+          config={config({ cwd: '/Users/dev/geniro-app', approval: 'auto' })}
+          projectName={null}
+        />,
+      ),
+    );
+
+    expect(container.textContent).toContain('/Users/dev/geniro-app');
+    expect(container.textContent).toContain('auto-approves');
   });
 });

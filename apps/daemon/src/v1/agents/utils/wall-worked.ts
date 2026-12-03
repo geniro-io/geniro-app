@@ -1,7 +1,7 @@
 import type { ItemKind } from '../../runs/runs.types';
 import { asRecord, parseJsonColumn, payloadString } from './json-util';
 import { positive } from './positive-figure';
-import { usageFiguresFrom } from './usage-figures';
+import { carriesUsage, usageFiguresFrom } from './usage-figures';
 
 /**
  * How long an agent's turns WORKED by the wall clock, for the turns its CLI did
@@ -42,7 +42,9 @@ import { usageFiguresFrom } from './usage-figures';
  *   the next turn starts — so without this the next turn was measured from the
  *   stretch's start, idle gap included. A normal turn writes its
  *   `turn_complete` before its ending status, so nothing it measures moves. A
- *   chat writes no status rows, so this has nothing to act on there.
+ *   chat writes no status rows, so this has nothing to act on there. The
+ *   renderer now closes a member's open turn the same way, but only on an
+ *   ending of the call that opened it, since its scan keys by member alone.
  * - Only a `turn_complete` is measured. A turn ending in `error` or
  *   `turn_cancelled` closes unmeasured, which is the CLI-timed path's rule for
  *   claude (only a `turn_complete` carries a duration to add).
@@ -139,18 +141,56 @@ export function cliTurnDurationMs(payload: unknown): number | null {
 }
 
 /**
- * The worked time a reader is served: the CLI-reported total plus the wall
- * ledger's sum. Null only when neither measured anything — null is "never
- * measured", never zero.
+ * Whether an event ends a turn its CLI timed, however it ended — a finished,
+ * failed or stopped turn whose usage carries a duration.
+ */
+export function endsCliTimedTurn(event: {
+  type: string;
+  usage?: unknown;
+}): boolean {
+  return (
+    carriesUsage(event.type) &&
+    cliTurnDurationMs({ usage: event.usage }) !== null
+  );
+}
+
+/** The figures `HeldWorkService` files beside an agent's CLI `workedMs`. */
+export const WORK_ADJUSTMENT_FIELDS = ['heldMs', 'unfinishedMs'] as const;
+
+export type WorkAdjustments = Record<
+  (typeof WORK_ADJUSTMENT_FIELDS)[number],
+  number
+>;
+
+/**
+ * The worked time a reader is served: the CLI-reported total of finished
+ * turns, plus the CLI's own time of failed and stopped turns, less the time
+ * cards held all of them (`HeldWorkService`), plus the wall ledger's sum,
+ * which parks cards by itself. Null only when nothing measured anything — null
+ * is "never measured", never zero.
  */
 export function servedWorkedMs(
   cliMs: number | null,
   wallMs: number | null | undefined,
+  adjustments: {
+    heldMs?: number | null;
+    unfinishedMs?: number | null;
+  } = {},
 ): number | null {
+  const unfinished = adjustments.unfinishedMs ?? 0;
+  const cliWorked =
+    typeof cliMs === 'number' || unfinished > 0
+      ? Math.max(
+          0,
+          (typeof cliMs === 'number' ? cliMs : 0) +
+            unfinished -
+            (adjustments.heldMs ?? 0),
+        )
+      : null;
   if (!positive(wallMs)) {
-    return cliMs;
+    return cliWorked;
   }
-  return (cliMs ?? 0) + wallMs;
+  return (cliWorked ?? 0) + wallMs;
 }
 
 interface ConversationClock {

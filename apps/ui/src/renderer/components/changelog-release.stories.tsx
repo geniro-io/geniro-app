@@ -1,10 +1,10 @@
 import type { Meta, StoryObj } from '@storybook/react-vite';
 
-import { ChangelogReleaseCard } from './changelog-release';
+import { ChangelogVersion } from './changelog-release';
 
 const meta = {
-  title: 'Components/ChangelogReleaseCard',
-  component: ChangelogReleaseCard,
+  title: 'Components/ChangelogVersion',
+  component: ChangelogVersion,
   args: {
     release: {
       version: '1.318.0',
@@ -39,7 +39,7 @@ const meta = {
     current: false,
   },
   decorators: [(story) => <div className="max-w-2xl">{story()}</div>],
-} satisfies Meta<typeof ChangelogReleaseCard>;
+} satisfies Meta<typeof ChangelogVersion>;
 
 export default meta;
 type Story = StoryObj<typeof meta>;

@@ -1,14 +1,18 @@
 import { ListChecks } from 'lucide-react';
 
+import {
+  GALLERY_ACTION_CLASS,
+  TranscriptCard,
+  TranscriptCardBody,
+  TranscriptCardFooter,
+  TranscriptCardHeader,
+  useCardLayout,
+} from '../components/transcript-card';
 import { Button } from '../components/ui/button';
-import { Card } from '../components/ui/card';
 import { cn } from '../components/ui/utils';
 import { useOneShotVerdict } from './use-one-shot-verdict';
-import {
-  useVerdictNote,
-  VerdictNoteEcho,
-  VerdictNoteField,
-} from './verdict-note';
+import { CardVerdict, PHONE_BUTTON_CLASS } from './verdict-footer';
+import { useVerdictNote, VerdictNoteField } from './verdict-note';
 
 /**
  * geniro's OWN plan-proposal tool.
@@ -91,12 +95,18 @@ export function readPlan(input: unknown): ParsedPlan | null {
  */
 export function PlanCard({
   plan,
+  requester = null,
   verdict,
+  verdictTime = null,
   note = null,
   expired,
   onRespond,
 }: {
   plan: ParsedPlan;
+  /** Who proposes the plan, as the card names it; absent, "Agent". */
+  requester?: string | null;
+  /** The verdict row's time, drawn on its verdict. */
+  verdictTime?: string | null;
   /** null while pending; the user's decision once the verdict item arrived. */
   verdict: boolean | null;
   /** The words that decision carried, read back from the same verdict item. */
@@ -107,79 +117,89 @@ export function PlanCard({
 }): React.JSX.Element {
   const { sending, respond } = useOneShotVerdict(verdict, expired, onRespond);
   const { draft, setDraft, tooLong, send } = useVerdictNote(respond);
+  const gallery = useCardLayout() === 'gallery';
   return (
-    <Card className="flex flex-col gap-2.5 border-primary/40 p-3">
-      <div className="flex items-center gap-2">
-        <ListChecks
-          aria-hidden="true"
-          className="size-4 shrink-0 text-primary"
-        />
-        <span className="min-w-0 flex-1 text-sm font-medium">{plan.title}</span>
-      </div>
+    <TranscriptCard needsYou={verdict === null && !expired}>
+      <TranscriptCardHeader
+        icon={<ListChecks aria-hidden="true" />}
+        title={`${requester ?? 'Agent'} proposes a plan`}
+        meta={`${plan.steps.length} ${plan.steps.length === 1 ? 'step' : 'steps'}`}
+      />
       {/* An ordered list, and semantically so: the order IS the plan, and a
           screen reader announcing "list of 4" over unordered rows would lose
           it. The numbers are drawn rather than left to the marker so they line
           up with the text of a step that wraps. */}
-      <ol className="m-0 flex list-none flex-col gap-1.5 p-0">
-        {plan.steps.map((step, index) => (
-          <li key={index} className="flex gap-2">
-            <span
-              aria-hidden="true"
-              className="w-5 shrink-0 text-right font-mono text-xs leading-5 text-muted-foreground">
-              {index + 1}.
-            </span>
-            <span className="flex min-w-0 flex-col gap-0.5">
-              <span className="text-sm leading-5 break-words">
-                {step.title}
+      <TranscriptCardBody className="flex flex-col gap-[8px]">
+        <p className="m-0 font-medium break-words">{plan.title}</p>
+        <ol className="m-0 flex list-none flex-col gap-[4px] p-0 text-[13px]">
+          {plan.steps.map((step, index) => (
+            <li key={index} className="flex gap-[9px] py-[3px]">
+              <span
+                aria-hidden="true"
+                className="mt-[2px] flex size-[16px] shrink-0 items-center justify-center rounded-full bg-accent text-[10.5px] font-medium text-muted-foreground tabular-nums">
+                {index + 1}
               </span>
-              {step.detail === null ? null : (
-                <span className="text-xs leading-5 text-muted-foreground break-words">
-                  {step.detail}
-                </span>
-              )}
-            </span>
-          </li>
-        ))}
-      </ol>
+              <span className="flex min-w-0 flex-col gap-[2px]">
+                <span className="break-words">{step.title}</span>
+                {step.detail === null ? null : (
+                  <span className="text-[12.5px] break-words text-muted-foreground">
+                    {step.detail}
+                  </span>
+                )}
+              </span>
+            </li>
+          ))}
+        </ol>
+      </TranscriptCardBody>
       {expired && verdict === null ? (
-        <p className="m-0 text-xs text-muted-foreground">
-          ⏱ expired — the turn ended before an answer
-        </p>
+        <TranscriptCardFooter>
+          <p className="m-0 text-[12px] text-hint">
+            ⏱ expired — the turn ended before an answer
+          </p>
+        </TranscriptCardFooter>
       ) : sending ? (
-        <p className="m-0 text-xs text-muted-foreground">Sending…</p>
+        <TranscriptCardFooter>
+          <p className="m-0 text-[12px] text-hint">Sending…</p>
+        </TranscriptCardFooter>
       ) : verdict === null ? (
-        <div className="flex flex-col gap-2">
+        <TranscriptCardFooter className="flex-col items-stretch">
           <VerdictNoteField
             draft={draft}
             onChange={setDraft}
             tooLong={tooLong}
             placeholder="Optional — anything to change, or to keep in mind"
           />
-          <div className="flex gap-2">
-            <Button type="button" onClick={() => send(true)} disabled={tooLong}>
-              Approve
+          <div className="flex flex-wrap items-center gap-[8px]">
+            <Button
+              type="button"
+              className={cn(
+                PHONE_BUTTON_CLASS,
+                gallery && GALLERY_ACTION_CLASS,
+              )}
+              onClick={() => send(true)}
+              disabled={tooLong}>
+              Approve plan
             </Button>
             <Button
               type="button"
-              variant="outline"
+              variant="destructive"
+              className={cn(gallery && GALLERY_ACTION_CLASS, 'ml-auto')}
               onClick={() => send(false)}
               disabled={tooLong}>
-              Reject
+              Decline
             </Button>
           </div>
-        </div>
+        </TranscriptCardFooter>
       ) : (
-        <div className="flex flex-col gap-1.5">
-          <p
-            className={cn(
-              'm-0 text-xs',
-              verdict ? 'text-success' : 'text-destructive',
-            )}>
-            {verdict ? '✓ approved' : '✗ rejected'}
-          </p>
-          <VerdictNoteEcho note={note} />
-        </div>
+        <TranscriptCardFooter className="flex-col items-stretch">
+          <CardVerdict
+            outcome={verdict}
+            verb={verdict ? 'You approved' : 'You declined'}
+            time={verdictTime}
+            note={note}
+          />
+        </TranscriptCardFooter>
       )}
-    </Card>
+    </TranscriptCard>
   );
 }

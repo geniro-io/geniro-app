@@ -4,25 +4,23 @@ import * as React from 'react';
 import { cn } from './utils';
 
 /**
- * The track. Off uses `--switch-background`, on uses `--primary`.
+ * The sheet's switch: a 28×16 track with a 12px knob, the phone's 40×24 with
+ * a 20px knob — `default` takes the phone size below `sm` by itself, `sm`
+ * stays small everywhere. Off is the chips tone with a hint-coloured knob, on is the
+ * primary ink with its foreground knob, in the fast step.
  *
  * The SIZE is a variant rather than something a caller shrinks with utility
- * classes, and that is the whole point of this file's shape: the thumb's travel
- * is a hardcoded distance, so a track resized from outside leaves the thumb
- * travelling the old distance inside the new box. That shipped — the MCP panel
- * passed `h-4 w-7` while the thumb kept `size-4` and `translate-x-4`, so an ON
- * switch put a 16px thumb at x=16 in a 28px track and it hung 4px past the
- * edge, its own drop shadow reading as an unexplained smudge. A number that has
- * to agree with another number cannot live on the other side of a prop.
+ * classes: the knob's travel is a fixed distance per size, so a track resized
+ * from outside would leave the knob travelling the old distance.
  */
 const switchVariants = cva(
-  'inline-flex shrink-0 cursor-pointer items-center rounded-full border border-transparent transition-colors outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50 disabled:cursor-not-allowed disabled:opacity-50',
+  'inline-flex shrink-0 cursor-pointer items-center rounded-full transition-colors duration-fast ease-standard focus-outline disabled:cursor-not-allowed disabled:opacity-45',
   {
     variants: {
       size: {
-        default: 'h-5 w-9',
-        /** For dense rows — a list of servers, not a settings form. */
-        sm: 'h-4 w-7',
+        default: 'h-[16px] w-[28px] max-sm:h-[24px] max-sm:w-[40px]',
+        sm: 'h-[16px] w-[28px]',
+        touch: 'h-[24px] w-[40px]',
       },
     },
     defaultVariants: { size: 'default' },
@@ -30,32 +28,40 @@ const switchVariants = cva(
 );
 
 /**
- * The thumb, whose travel is stated ONCE per size beside the track it belongs
- * to. Each ON distance is `trackWidth - 2*border - thumb - inset`, so the thumb
- * lands the same 2px from the right edge that it starts from on the left:
- * default 36-2-16-2 = 16 (`translate-x-4`), sm 28-2-12-2 = 12 (`translate-x-3`).
+ * The knob sits 2px from the left and travels to 2px from the right:
+ * default 28-12-2 = 14 (`translate-x-[14px]`), touch 40-20-2 = 18
+ * (`translate-x-[18px]`).
  */
 const switchThumbVariants = cva(
-  'pointer-events-none block rounded-full bg-card shadow-panel-sm transition-transform',
+  'pointer-events-none block rounded-full transition-[transform,background-color] duration-fast ease-standard',
   {
     variants: {
-      size: { default: 'size-4', sm: 'size-3' },
-      checked: { true: '', false: 'translate-x-0.5' },
+      size: {
+        default: 'size-[12px] max-sm:size-[20px]',
+        sm: 'size-[12px]',
+        touch: 'size-[20px]',
+      },
+      checked: {
+        true: 'bg-primary-foreground',
+        false: 'translate-x-[2px] bg-hint',
+      },
     },
     compoundVariants: [
-      { size: 'default', checked: true, class: 'translate-x-4' },
-      { size: 'sm', checked: true, class: 'translate-x-3' },
+      {
+        size: 'default',
+        checked: true,
+        class: 'translate-x-[14px] max-sm:translate-x-[18px]',
+      },
+      { size: 'sm', checked: true, class: 'translate-x-[14px]' },
+      { size: 'touch', checked: true, class: 'translate-x-[18px]' },
     ],
     defaultVariants: { size: 'default', checked: false },
   },
 );
 
 /**
- * A token-driven on/off toggle (shadcn "switch" flavour) built on a native
- * `<button role="switch">` — no Radix dependency.
- *
- * Pick a `size`; do not resize it through `className`, which moves the track
- * without telling the thumb.
+ * A token-driven on/off toggle built on a native `<button role="switch">`.
+ * Pick a `size`; never resize it through `className`.
  */
 function Switch({
   checked,
@@ -80,7 +86,7 @@ function Switch({
       onClick={() => onCheckedChange(!checked)}
       className={cn(
         switchVariants({ size }),
-        checked ? 'bg-primary' : 'bg-switch-background',
+        checked ? 'bg-primary' : 'bg-accent',
         className,
       )}
       {...props}>

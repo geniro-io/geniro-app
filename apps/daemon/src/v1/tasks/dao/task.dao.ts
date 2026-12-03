@@ -28,6 +28,21 @@ export class TaskDao extends BaseDao<Task> {
     return new Set(rows.map((task) => task.id));
   }
 
+  /** The named cards' file list, description and report, soft-deleted rows included. */
+  async fileReferences(ids: readonly string[], txEm?: EntityManager) {
+    if (ids.length === 0) {
+      return [];
+    }
+    return this.getRepo(txEm).find(
+      { id: { $in: [...ids] } },
+      {
+        fields: ['id', 'attachments', 'description', 'report'],
+        filters: false,
+        disableIdentityMap: true,
+      },
+    );
+  }
+
   /**
    * One project's board, in the order the columns render it: by status, then
    * by position within the column.

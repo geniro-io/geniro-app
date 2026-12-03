@@ -13,7 +13,6 @@ const member = (id: string): Team['members'][number] => ({
 function team(fields: Partial<Team> = {}): Team {
   return {
     name: 'T',
-    mode: 'lead',
     members: [member('lead'), member('qa')],
     triggers: [{ kind: 'first-message', member: 'lead' }],
     instructionBlocks: [],

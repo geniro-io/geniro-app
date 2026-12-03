@@ -1,4 +1,8 @@
 import {
+  type ArgSynonyms,
+  withSynonymProperties,
+} from '../../../utils/tool-arg-synonyms';
+import {
   CHAT_APPROVAL_MODES,
   type ChatApprovalMode,
   type HostBoardTool,
@@ -10,7 +14,9 @@ import {
   BOARD_LIST_TASKS_DEFAULT_LIMIT,
   BOARD_LIST_TASKS_MAX_LIMIT,
   TASK_AGENT_OWN_STATUSES,
+  TASK_BLOCKED_BY_MAX,
   TASK_DESCRIPTION_MAX,
+  TASK_FILES_MAX,
   TASK_LABEL_MAX,
   TASK_LABELS_MAX,
   TASK_PRIORITIES,
@@ -18,10 +24,13 @@ import {
   TASK_RUN_CONFIG_FIELDS,
   TASK_SOURCE_REF_MAX,
   TASK_STATUSES,
+  TASK_STORED_BYTES_MAX,
   TASK_TITLE_MAX,
+  TASK_UPLOAD_MAX_BYTES,
   type TaskPriority,
   type TaskStatus,
 } from '../tasks.types';
+import { MAX_REPORT_IMAGES } from './report-images';
 
 /**
  * The board tools as an agent that has never seen this repository reads them.
@@ -102,6 +111,30 @@ const TASK_REF_ARG = {
     'The card — its key (e.g. "GEN-53", case-insensitive) or its id. list_tasks finds keys.',
 };
 
+const TASK_REF_SYNONYMS: ArgSynonyms = {
+  key: 'task',
+  task_id: 'task',
+  id: 'task',
+};
+
+/** The board tools that read a synonym of one of their own arguments. */
+export const BOARD_TOOL_SYNONYMS: Readonly<
+  Partial<Record<HostBoardTool, ArgSynonyms>>
+> = {
+  get_task: TASK_REF_SYNONYMS,
+  update_task: TASK_REF_SYNONYMS,
+};
+
+/** The call a refusal of these tools about the call's shape opens with. */
+export const BOARD_TOOL_CALLS: Readonly<
+  Partial<Record<HostBoardTool, string>>
+> = {
+  get_task:
+    'call get_task({task: "<card key or id>"}) — or get_task({}) for the card this conversation works.',
+  update_task:
+    'call update_task({task: "<card key or id>", <only the fields to change>}) — task may be left out for the card this conversation works.',
+};
+
 const STATUS_ARG = {
   type: 'string',
   enum: [...TASK_STATUSES],
@@ -113,6 +146,38 @@ const PRIORITY_ARG = {
   enum: [...TASK_PRIORITIES],
   description: `How urgent the card is. ${enumList(TASK_PRIORITY_MEANINGS)}.`,
 };
+
+const MB = 1024 * 1024;
+
+/** Where a card's copied files may come from, in the words both `files` and `report` use. */
+const COPY_FOLDERS =
+  'only from the folder this conversation works in, the system temp folders (/tmp and the OS temp directory, ' +
+  "where scratch files go), the card's project folder (its .geniro/ included) and the card's own folder or " +
+  'worktree as they were before this call (a `folder` set in the same call counts from the next call, so ' +
+  'attach the files from it then) — a path anywhere else is refused, and the answer names the allowed folders';
+
+/** `files` as both writers take it; `adds` is the update form's wording. */
+function filesArg(adds: boolean): Record<string, unknown> {
+  return {
+    type: 'array',
+    items: { type: 'string' },
+    minItems: 1,
+    maxItems: TASK_FILES_MAX,
+    description:
+      'Absolute paths of local files to attach — screenshots, mock-ups, a Markdown spec, any file. Each is COPIED ' +
+      "into the card's own storage, where it stays until the card is deleted and is listed with the card's other " +
+      "files (get_task gives each one's path); the agent working the card is told the paths and opens them itself. " +
+      `Put a brief longer than ${TASK_DESCRIPTION_MAX} characters in a Markdown file here and keep \`description\` ` +
+      'to a summary that points at it: the agent reads the file when it needs it. ' +
+      `Copied ${COPY_FOLDERS}. Limits: ${TASK_FILES_MAX} files per card, ${TASK_UPLOAD_MAX_BYTES / MB} MB per file, ` +
+      `${TASK_STORED_BYTES_MAX / MB} MB of copies per card. A path that cannot be attached is named in the answer ` +
+      `with its reason and the others still attach, but a list of more than ${TASK_FILES_MAX} paths refuses the ` +
+      'whole call and copies nothing; a file already on the card is not copied twice.' +
+      (adds
+        ? " ADDS to the card's files — it never removes one; omit to leave them as they are."
+        : ' Optional.'),
+  };
+}
 
 /**
  * The card's own fields both writers take. `nullable` is the update form:
@@ -156,6 +221,21 @@ function cardFieldArgs(nullable: boolean): Record<string, unknown> {
         '(board_vocabulary lists them): a label can carry INSTRUCTIONS that every agent run on the card receives.' +
         (nullable
           ? ' REPLACES the whole list — send every label the card should keep; [] removes them all; omit to leave them.'
+          : ' Default none.'),
+    },
+    blockedBy: {
+      type: 'array',
+      items: { type: 'string' },
+      maxItems: TASK_BLOCKED_BY_MAX,
+      description:
+        `The cards this card waits on — each a card key (e.g. "GEN-12") or id of the SAME project, at most ${TASK_BLOCKED_BY_MAX}. ` +
+        'Use it to say "do this only after that": while any of them is not in `done`, an armed autopilot does not ' +
+        'start this card and lists it as blocked by them; it starts the card once all are done. A person’s Run ' +
+        'press, or a start from the command center, still starts it. Refused, with nothing saved, when a card would ' +
+        'wait on itself, on another project’s card, on a card that does not exist, or on a card that already waits ' +
+        'on it directly or through others (a loop neither could leave). A deleted card stops blocking.' +
+        (nullable
+          ? ' REPLACES the whole list — send every card it should still wait on; [] removes them all; omit to leave them.'
           : ' Default none.'),
     },
     dueDate: {
@@ -235,6 +315,12 @@ const TOOLS: Readonly<Record<HostBoardTool, TaskBoardTool>> = {
             'their `instructionsRevision`, and `instructionsChars` of the `instructionsMaxChars` they may hold ' +
             'together. Omit to list every project.',
         },
+        include: {
+          type: 'array',
+          items: { type: 'string', enum: ['groups', 'label_instructions'] },
+          description:
+            'Extras a plain listing leaves out: `groups` (the sidebar groups a project’s groupId names: id, name, color, auto folder, auto team) and `label_instructions` (the global ones; with `project`, that project’s too). Omit for the plain listing.',
+        },
       },
       additionalProperties: false,
     },
@@ -269,8 +355,9 @@ const TOOLS: Readonly<Record<HostBoardTool, TaskBoardTool>> = {
   list_tasks: {
     name: 'list_tasks',
     description:
-      'List cards on the board — key, id, title, column, priority, labels, due date and whether an agent run is ' +
-      'attached — ordered by column then position. Use it when you need to find a card (by words, label or ' +
+      'List cards on the board — key, id, title, column, priority, labels, due date, whether an agent run is ' +
+      'attached, and `waitingOn`: the keys of the cards blocking it that are not done yet (empty when none) — ' +
+      'ordered by column then position. Use it when you need to find a card (by words, label or ' +
       'column) or see what a board holds before filing a duplicate. Do not use it to read one card in full — ' +
       'get_task does that.',
     inputSchema: {
@@ -308,21 +395,26 @@ const TOOLS: Readonly<Record<HostBoardTool, TaskBoardTool>> = {
   get_task: {
     name: 'get_task',
     description:
-      'Read one card in full: key, title, description, column, priority, labels, due date, its own run ' +
+      'Read one card in full: key, title, description, column, priority, labels, due date, `blockedBy` (each card ' +
+      'it waits on: key, id, title, column) with `waitingOnBlockers` (true while any of them is not done, so an ' +
+      'armed autopilot will not start it), its own run ' +
       'configuration (null fields inherit the project’s, listed beside them), the agent’s report, its branch, ' +
-      'worktree and run, attached files and pull requests. Use it when you need a card’s current state — the user ' +
+      'worktree and run, attached files (name, path and size of every one) and pull requests. Use it when you need a card’s current state — the user ' +
       'can move a card at any time — or its full brief. When this conversation is WORKING a card, omit `task` to ' +
       'read that card. Do not use it to re-read a brief you were given at the start of the conversation.',
-    inputSchema: {
-      type: 'object',
-      properties: {
-        task: {
-          ...TASK_REF_ARG,
-          description: `${TASK_REF_ARG.description} Omit to read the card this conversation is working (if it works one).`,
+    inputSchema: withSynonymProperties(
+      {
+        type: 'object',
+        properties: {
+          task: {
+            ...TASK_REF_ARG,
+            description: `${TASK_REF_ARG.description} Omit to read the card this conversation is working (if it works one).`,
+          },
         },
+        additionalProperties: false,
       },
-      additionalProperties: false,
-    },
+      TASK_REF_SYNONYMS,
+    ),
   },
   create_task: {
     name: 'create_task',
@@ -344,6 +436,7 @@ const TOOLS: Readonly<Record<HostBoardTool, TaskBoardTool>> = {
       properties: {
         project: PROJECT_ARG,
         ...cardFieldArgs(false),
+        files: filesArg(false),
         status: {
           ...STATUS_ARG,
           description: `${STATUS_ARG.description} Default \`backlog\`. Mind the autopilot: an armed project's intake column starts an agent.`,
@@ -373,37 +466,42 @@ const TOOLS: Readonly<Record<HostBoardTool, TaskBoardTool>> = {
       NOT_A_CHECKLIST +
       ' Do NOT use it to narrate progress while you work — a report is the final account — and do not use it to ' +
       'create a card (create_task) or delete one (delete_task).',
-    inputSchema: {
-      type: 'object',
-      properties: {
-        task: {
-          ...TASK_REF_ARG,
-          description: `${TASK_REF_ARG.description} Omit ONLY to change the card this conversation is working.`,
+    inputSchema: withSynonymProperties(
+      {
+        type: 'object',
+        properties: {
+          task: {
+            ...TASK_REF_ARG,
+            description: `${TASK_REF_ARG.description} Omit ONLY to change the card this conversation is working.`,
+          },
+          ...cardFieldArgs(true),
+          files: filesArg(true),
+          status: {
+            ...STATUS_ARG,
+            description: `Move the card to this column. ${enumList(TASK_STATUS_MEANINGS)}. Omit to leave it where it is.`,
+          },
+          fromStatus: {
+            type: 'string',
+            enum: [...TASK_STATUSES],
+            description:
+              'With `status`: the column you believe the card is in now. When it has moved since you read it, nothing ' +
+              'is changed and the answer says where it is. Omit to move it from wherever it is.',
+          },
+          report: {
+            type: 'string',
+            description:
+              `The agent's report on the work, as markdown, at most ${TASK_REPORT_MAX} characters: what changed, what ` +
+              'was verified, what was deliberately left undone, and the pull request link when there is one. Each ' +
+              'report REPLACES the previous one, so send the whole account. Reference screenshots as markdown images ' +
+              'with ABSOLUTE paths — `![what it shows](/abs/path.png)` — and each is copied onto the card and the ' +
+              `report pointed at the copy, at most ${MAX_REPORT_IMAGES} images per report, ${COPY_FOLDERS}. ` +
+              'An image that cannot be copied is named in the answer with its reason. Omit to leave the report as it is.',
+          },
         },
-        ...cardFieldArgs(true),
-        status: {
-          ...STATUS_ARG,
-          description: `Move the card to this column. ${enumList(TASK_STATUS_MEANINGS)}. Omit to leave it where it is.`,
-        },
-        fromStatus: {
-          type: 'string',
-          enum: [...TASK_STATUSES],
-          description:
-            'With `status`: the column you believe the card is in now. When it has moved since you read it, nothing ' +
-            'is changed and the answer says where it is. Omit to move it from wherever it is.',
-        },
-        report: {
-          type: 'string',
-          description:
-            `The agent's report on the work, as markdown, at most ${TASK_REPORT_MAX} characters: what changed, what ` +
-            'was verified, what was deliberately left undone, and the pull request link when there is one. Each ' +
-            'report REPLACES the previous one, so send the whole account. Reference screenshots as markdown images ' +
-            'with ABSOLUTE paths — `![what it shows](/abs/path.png)` — and each is copied onto the card. Omit to ' +
-            'leave the report as it is.',
-        },
+        additionalProperties: false,
       },
-      additionalProperties: false,
-    },
+      TASK_REF_SYNONYMS,
+    ),
   },
   delete_task: {
     name: 'delete_task',

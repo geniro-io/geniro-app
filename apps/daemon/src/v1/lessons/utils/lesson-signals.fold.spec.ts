@@ -234,7 +234,7 @@ describe('foldLessonSignals', () => {
     const signals = foldLessonSignals([
       item(1, 'team_note', {
         kind: 'pitfall',
-        text: 'pnpm install alone leaves better-sqlite3 on the wrong ABI; run rebuild:native',
+        text: 'run rebuild:native after pnpm install to check better-sqlite3 loads under Electron',
         nodeId: 'dev',
         conversationId: null,
       }),
@@ -251,7 +251,7 @@ describe('foldLessonSignals', () => {
         kind: 'pitfall_note',
         seq: 1,
         excerpt:
-          'pnpm install alone leaves better-sqlite3 on the wrong ABI; run rebuild:native',
+          'run rebuild:native after pnpm install to check better-sqlite3 loads under Electron',
       },
     ]);
   });

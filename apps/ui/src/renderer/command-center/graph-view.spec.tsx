@@ -15,7 +15,7 @@ import {
 } from 'vitest';
 
 import { stubResizeObserver } from '../__tests__/stub-resize-observer';
-import { NO_PROJECT_BLOCK } from './block-places';
+import { blockIdOf, NO_PROJECT_BLOCK } from './block-places';
 import { BLOCK_ATTENTION_ORDER } from './card-view';
 import type { ContactPulse, ContactState } from './contact-edge';
 import {
@@ -379,20 +379,13 @@ describe('GraphView', () => {
     expect(Math.min(...below)).toBeGreaterThanOrEqual(top + 400);
   });
 
-  it('keys the threads by attention in a legend, with how many stand in each', async () => {
+  it('draws no legend on the canvas: the page header carries it', async () => {
     await draw({ threads: graphThreadsOf(10) });
 
-    const items = all('graph-legend-item').map((item) => item.textContent);
-    expect(items).toEqual([
-      'Blocked2',
-      'Question2',
-      'Working2',
-      'Quiet2',
-      'Inactive a day+2',
-    ]);
+    expect(all('graph-legend')).toEqual([]);
   });
 
-  it('shows on the manager what it runs: its agent, threads, working, awaiting replies and starts waiting', async () => {
+  it('shows on the manager one line of what it runs: its agent, what it does, its threads and the starts waiting', async () => {
     const contacts: Record<string, ContactState> = {
       'thread-2': {
         lastAt: new Date(FIXTURE_NOW - 40 * MINUTE).toISOString(),
@@ -411,14 +404,37 @@ describe('GraphView', () => {
       manager.querySelector('[data-slot="graph-manager-state"]')!.textContent,
     ).toBe('Working');
     expect(
+      manager.querySelector(
+        '[data-slot="graph-manager-state"] [data-slot="spinner"].spinner-frames',
+      ),
+    ).not.toBeNull();
+    expect(manager.className).not.toContain('cc-breathe');
+    expect(
       manager.querySelector('[data-slot="graph-manager-line"]')!.textContent,
-    ).toBe('Claude · opus · active 3m ago');
-    expect(all('graph-manager-threads')[0]!.textContent).toBe('5threads');
-    expect(all('graph-manager-working')[0]!.textContent).toBe('2working');
-    expect(all('graph-manager-awaiting')[0]!.textContent).toBe(
-      '1awaiting reply',
+    ).toBe('Claude · working · 5 threads · 2 starts waiting');
+    expect(manager.getAttribute('aria-label')).toBe(
+      'Manager, Working: 5 threads, 2 working, 1 awaiting a reply, 2 waiting to start',
     );
-    expect(all('graph-manager-starts')[0]!.textContent).toBe('2Starts waiting');
+  });
+
+  it('says when an idle manager was last active on its one line', async () => {
+    await draw({ threads: graphThreadsOf(1) });
+
+    expect(
+      all('graph-manager')[0]!.querySelector(
+        '[data-slot="graph-manager-line"]',
+      )!.textContent,
+    ).toBe('Claude · active 3m ago · 1 thread');
+  });
+
+  it('shows no loader on an idle manager', async () => {
+    await draw({ threads: graphThreadsOf(2) });
+    const manager = all('graph-manager')[0]!;
+
+    expect(
+      manager.querySelector('[data-slot="graph-manager-state"]')!.textContent,
+    ).toBe('Idle');
+    expect(manager.querySelector('[data-slot="spinner"]')).toBeNull();
   });
 
   it('keeps the manager on top before its chat exists', async () => {
@@ -437,7 +453,7 @@ describe('GraphView', () => {
     expect(manager.querySelector('button')).toBeNull();
   });
 
-  it('draws at most 24 thread cards, the rest as a "+N more" line inside their own project’s block, with one wire per block and none to a "+N more"', async () => {
+  it('draws at most 24 thread cards, the rest behind a Show N more press inside their own project’s block, with one wire per block and none to the press', async () => {
     const threads = graphThreadsOf(30);
     await draw({ threads, projects: FIXTURE_PROJECTS });
 
@@ -462,12 +478,135 @@ describe('GraphView', () => {
       expect(more.position.y + (more.height ?? 0)).toBeLessThan(
         frame.position.y + (frame.height ?? 0),
       );
-      expect(more.data).toEqual({ count: block.total - block.threads.length });
+      expect(more.data).toEqual({
+        blockId: block.id,
+        hidden: block.total - block.threads.length,
+      });
     }
     const edges = seams.flow?.edges ?? [];
     expect(edges.map((edge) => edge.target).sort()).toEqual(
       blocks.map((block) => block.id).sort(),
     );
+  });
+
+  it('shows every thread of a block on Show N more, and only the capped ones again on Show fewer', async () => {
+    const threads = graphThreadsOf(30);
+    await draw({ threads, projects: FIXTURE_PROJECTS });
+    const press = all('graph-more')[0]!;
+    const blockId = nodesOfType('more').find(
+      (node) => node.data.hidden === Number(/\d+/.exec(press.textContent)![0]),
+    )!.data.blockId as string;
+    const members = threads.filter((thread) => blockIdOf(thread) === blockId);
+    const drawnIn = (): number =>
+      members.filter(
+        (thread) =>
+          container.querySelector(
+            `[data-slot="graph-thread"][data-thread-id="${thread.id}"]`,
+          ) !== null,
+      ).length;
+    const before = drawnIn();
+    expect(before).toBeLessThan(members.length);
+    expect(press.getAttribute('aria-expanded')).toBe('false');
+
+    act(() => press.click());
+    await settle();
+
+    expect(drawnIn()).toBe(members.length);
+    const fewer = all('graph-more').find(
+      (button) => button.textContent === 'Show fewer',
+    )!;
+    expect(fewer.getAttribute('aria-expanded')).toBe('true');
+
+    act(() => fewer.click());
+    await settle();
+
+    expect(drawnIn()).toBe(before);
+  });
+
+  it('keeps a block where it stands when Show N more grows it, and moves a block placed beside it out of its way', async () => {
+    const base = graphThreadsOf(30);
+    const capped = shownThreads(base);
+    const hidden = base.filter((thread) => !capped.includes(thread));
+    const tiny = new Set([
+      capped.at(-1)!.id,
+      ...hidden.slice(0, 3).map((t) => t.id),
+    ]);
+    const threads = base.map((thread) =>
+      tiny.has(thread.id) ? { ...thread, projectId: 'project-tiny' } : thread,
+    );
+    await draw({ threads, projects: FIXTURE_PROJECTS });
+    const grownId = blockIdOf({ projectId: 'project-tiny' });
+    const more = nodesOfType('more').find(
+      (node) => node.data.blockId === grownId,
+    )!;
+    expect(more.data.hidden).toBe(3);
+    const neighbour = nodesOfType('block').find((node) => node.id !== grownId)!;
+    const manager = nodesOfType('manager')[0]!;
+    const grown = flowNode(grownId);
+    const beside = {
+      x: grown.position.x + (grown.width ?? 0) + 40 - manager.position.x,
+      y: grown.position.y - manager.position.y,
+    };
+    await draw({
+      threads,
+      projects: FIXTURE_PROJECTS,
+      blockPlaces: { [neighbour.id]: beside },
+    });
+    const before = flowNode(grownId).position;
+
+    const press = container.querySelector<HTMLElement>(
+      `.react-flow__node[data-id="${more.id}"] [data-slot="graph-more"]`,
+    )!;
+    act(() => press.click());
+    await settle();
+
+    const after = flowNode(grownId);
+    expect(after.width!).toBeGreaterThan(grown.width!);
+    expect(after.position).toEqual(before);
+    expect(flowNode(neighbour.id).position.x).toBeGreaterThanOrEqual(
+      after.position.x + (after.width ?? 0),
+    );
+  });
+
+  it('reveals the block of a thread past the cap when the view is asked to focus it', async () => {
+    const threads = graphThreadsOf(30);
+    await draw({ threads, projects: FIXTURE_PROJECTS });
+    const hidden = threads.find(
+      (thread) =>
+        container.querySelector(
+          `[data-slot="graph-thread"][data-thread-id="${thread.id}"]`,
+        ) === null,
+    )!;
+
+    await draw({
+      threads,
+      projects: FIXTURE_PROJECTS,
+      focus: { runId: hidden.id, seq: 1 },
+    });
+
+    expect(
+      container.querySelector(
+        `[data-slot="graph-thread"][data-thread-id="${hidden.id}"]`,
+      ),
+    ).not.toBeNull();
+  });
+
+  it('lays every wire under the blocks and the cards, so none is drawn over a card or a label', async () => {
+    await draw({ threads: graphThreadsOf(6), projects: FIXTURE_PROJECTS });
+    const blocks = nodesOfType('block');
+    const edges = seams.flow?.edges ?? [];
+
+    expect(edges.length).toBeGreaterThan(0);
+    for (const edge of edges) {
+      for (const block of blocks) {
+        expect(edge.zIndex!).toBeLessThan(block.zIndex!);
+      }
+    }
+    expect(
+      nodesOfType('thread').every(
+        (node) => (node.zIndex ?? 0) > edges[0]!.zIndex!,
+      ),
+    ).toBe(true);
   });
 
   it('counts every thread of a project in its block’s header, those past the cap included', async () => {
@@ -497,7 +636,7 @@ describe('GraphView', () => {
     );
   });
 
-  it('draws the 24 that need the user most, the still ones left to "+N more"', () => {
+  it('draws the 24 that need the user most, the still ones left to Show N more', () => {
     const shown = shownThreads(graphThreadsOf(30));
     const rank = (thread: GraphThread): number =>
       ['blocked', 'question', 'working', 'quiet', 'inactive'].indexOf(
@@ -558,21 +697,24 @@ describe('GraphView', () => {
     expect(onOpenInChats).not.toHaveBeenCalled();
   });
 
-  it('draws no project legend, on wide or narrow, and marks each card with its project’s dot', async () => {
+  it('draws no project legend, on wide or narrow, and marks each project block with its colour and no card with a dot', async () => {
     await draw({ threads: graphThreadsOf(3), projects: FIXTURE_PROJECTS });
 
     expect(all('graph-projects')).toHaveLength(0);
     expect(all('graph-project')).toHaveLength(0);
     expect(
-      threadCard('thread-1')
-        .querySelector('[data-slot="thread-card-project-dot"]')!
-        .getAttribute('data-color'),
-    ).toBe('blue');
+      container.querySelector('[data-slot="project-block"][data-color="blue"]'),
+    ).not.toBeNull();
     expect(
-      threadCard('thread-2')
-        .querySelector('[data-slot="thread-card-project-dot"]')!
-        .getAttribute('data-color'),
-    ).toBe('purple');
+      container.querySelector(
+        '[data-slot="project-block"][data-color="purple"]',
+      ),
+    ).not.toBeNull();
+    expect(
+      threadCard('thread-1').querySelector(
+        '[data-slot="thread-card-project-dot"]',
+      ),
+    ).toBeNull();
 
     await draw({
       threads: graphThreadsOf(3),
@@ -581,6 +723,9 @@ describe('GraphView', () => {
     });
     expect(all('graph-projects')).toHaveLength(0);
     expect(all('graph-project')).toHaveLength(0);
+    expect(
+      container.querySelector('[data-slot="project-block"][data-color="blue"]'),
+    ).not.toBeNull();
   });
 
   it('offers Answer only on a thread holding a card for the user, and answers it here rather than opening it', async () => {
@@ -718,7 +863,7 @@ describe('GraphView', () => {
       .map((thread) => nodeY('graph-thread', thread.id));
     expect(ys).toEqual([...ys].sort((a, b) => a - b));
     expect(ys[0]).toBeGreaterThan(nodeY('graph-manager'));
-    expect(all('contact-edge')).toHaveLength(4);
+    expect(all('contact-edge')).toHaveLength(0);
   });
 
   it('frames each project’s cards in the phone column, headed by its name, in its colour, and never movable there', async () => {
@@ -1400,6 +1545,36 @@ describe('GraphView', () => {
     });
   });
 
+  it('moves a dragged project block’s wire with it at once, while the other block’s wire keeps gliding', async () => {
+    await draw({ threads: graphThreadsOf(4), projects: FIXTURE_PROJECTS });
+    const wire = (id: string): HTMLElement =>
+      container.querySelector<HTMLElement>(
+        `[data-slot="contact-edge"][data-edge="contact:${id}"]`,
+      )!;
+    const gliding = (id: string): boolean =>
+      !/(^|\s)transition-none(\s|$)/.test(
+        wire(id).querySelector('path')!.getAttribute('class')!,
+      );
+    expect(gliding('block:project-billing')).toBe(true);
+    const billing = flowNode('block:project-billing').position;
+
+    act(() => {
+      seams.flow!.onNodesChange!([
+        {
+          type: 'position',
+          id: 'block:project-billing',
+          position: { x: billing.x + 200, y: billing.y + 100 },
+          dragging: true,
+        },
+      ]);
+    });
+
+    expect(wire('block:project-billing').dataset.moving).toBe('true');
+    expect(gliding('block:project-billing')).toBe(false);
+    expect(wire('block:project-cache').dataset.moving).toBeUndefined();
+    expect(gliding('block:project-cache')).toBe(true);
+  });
+
   it('places no block released by its header without having been dragged', async () => {
     const onPlaceBlock = vi.fn();
     await draw({
@@ -1439,8 +1614,8 @@ describe('GraphView', () => {
       all('project-block-header').find((element) =>
         element.textContent?.includes(name),
       )?.textContent;
-    expect(header('QA Billing')).toBe('QA Billing2 · 1 working');
-    expect(header('QA Cache')).toBe('QA Cache2');
+    expect(header('QA Billing')).toBe('QA Billing2 threads · 1 working');
+    expect(header('QA Cache')).toBe('QA Cache2 threads');
   });
 
   it('draws a thread at the place it was left, offset from the manager node', async () => {
@@ -1528,6 +1703,8 @@ describe('GraphView', () => {
 
   it('moves an open card’s slot with its head, and on a drop outside its block places it relative to the manager', async () => {
     Element.prototype.setPointerCapture = vi.fn();
+    Element.prototype.releasePointerCapture = vi.fn();
+    Element.prototype.hasPointerCapture = vi.fn(() => true);
     const onPlaceNode = vi.fn();
     const onUnplaceNode = vi.fn();
     await draw({
@@ -1546,6 +1723,7 @@ describe('GraphView', () => {
           new MouseEvent(type, {
             bubbles: true,
             button: 0,
+            buttons: type === 'pointerup' ? 0 : 1,
             clientX: x,
             clientY: y,
           }),
@@ -1571,6 +1749,8 @@ describe('GraphView', () => {
 
   it('moves a dragged card’s wire with it at once, while every other block wire keeps gliding', async () => {
     Element.prototype.setPointerCapture = vi.fn();
+    Element.prototype.releasePointerCapture = vi.fn();
+    Element.prototype.hasPointerCapture = vi.fn(() => true);
     await draw({
       threads: graphThreadsOf(3),
       openCards: [openCard('thread-2')],
@@ -1588,6 +1768,7 @@ describe('GraphView', () => {
           new MouseEvent(type, {
             bubbles: true,
             button: 0,
+            buttons: type === 'pointerup' ? 0 : 1,
             clientX: x,
             clientY: y,
           }),
@@ -1668,7 +1849,7 @@ describe('GraphView', () => {
     );
     await settle();
     expect(resetZoom()).not.toBeNull();
-    expect(resetZoom()!.textContent).toContain('Reset zoom');
+    expect(resetZoom()!.getAttribute('aria-label')).toBe('Reset zoom');
 
     seams.setViewport.splice(0);
     act(() => resetZoom()!.click());

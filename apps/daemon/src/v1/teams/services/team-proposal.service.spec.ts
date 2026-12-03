@@ -1287,13 +1287,13 @@ describe('TeamProposalService', () => {
     });
 
     it('holds a change to the team rules, not to whether it could run yet', async () => {
-      // A team is built up over several changes: a team in relay mode
-      // would fail a run start, and is still a change worth carding.
+      // A team is built up over several changes: a change is carded
+      // without asking the executor whether the team could run yet.
       await store.create(TEAM, 'team');
 
       const prepared = await service.prepareChange({
         slug: 'team',
-        edits: [{ path: 'mode', value: 'relay' }],
+        edits: [{ path: 'members/reviewer/model', value: 'sonnet' }],
       });
 
       expect(prepared.ok).toBe(true);

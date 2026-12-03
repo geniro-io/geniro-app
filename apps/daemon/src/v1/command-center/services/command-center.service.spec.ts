@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { RunWire } from '../../agents/chat.types';
+import { ItemDao } from '../../agents/dao/item.dao';
 import { RunDao } from '../../agents/dao/run.dao';
 import { ThreadMessageDao } from '../../agents/dao/thread-message.dao';
 import { AgentEventBus } from '../../agents/services/agent-events.bus';
@@ -83,6 +84,7 @@ describe('CommandCenterService.board', () => {
     service = new CommandCenterService(
       db.em,
       runDao,
+      new ItemDao(db.em),
       chats as unknown as ChatService,
       executor as unknown as TeamExecutorService,
       inbox,
@@ -186,6 +188,119 @@ describe('CommandCenterService.board', () => {
     });
   });
 
+  it("reports a finished thread's newest agent message, never the user's newer one, and nothing for an unfinished thread", async () => {
+    await seedChatAged('done-card', HOUR);
+    await db.seedItem(
+      'done-card',
+      2,
+      new Date(now - 30 * MINUTE),
+      'message',
+      { text: 'Cache cleared, PR is up' },
+      { role: 'assistant' },
+    );
+    await db.seedItem(
+      'done-card',
+      3,
+      new Date(now - 10 * MINUTE),
+      'message',
+      { text: 'thanks' },
+      { role: 'user' },
+    );
+    await db.seedTask('done-card', 'done');
+    await seedChatAged('working-card', HOUR);
+    await db.seedItem(
+      'working-card',
+      2,
+      new Date(now - 30 * MINUTE),
+      'message',
+      { text: 'Still on it' },
+      { role: 'assistant' },
+    );
+
+    const board = await service.board();
+
+    expect(
+      Object.fromEntries(board.cards.map((card) => [card.run.id, card.report])),
+    ).toEqual({
+      'done-card': 'Cache cleared, PR is up',
+      'working-card': null,
+    });
+  });
+
+  it("shows a finished thread's report on its canvas line, never the user's own message, and an unfinished thread's newest message as it is", async () => {
+    const items = new ItemDao(db.em);
+    const outcomes = new Map([['with-outcome', 'Shipped PR #12']]);
+    const runDao = new RunDao(db.em);
+    chats.listChats = vi.fn(
+      async (scope: 'active', page: { runIds?: string[] } = {}) => {
+        const runs = (await runDao.listChats(scope, db.em.fork(), page)).map(
+          (run) => wireOf(run, pending),
+        );
+        const previews = await items.runPreviews(runs.map((run) => run.id));
+        return runs.map((run) => ({
+          ...run,
+          lastMessage: previews.get(run.id)?.lastMessage ?? null,
+          outcome: outcomes.has(run.id)
+            ? { summary: outcomes.get(run.id) }
+            : null,
+        }));
+      },
+    );
+    for (const id of ['no-outcome', 'with-outcome', 'working-card']) {
+      await seedChatAged(id, HOUR);
+      await db.seedItem(
+        id,
+        2,
+        new Date(now - 30 * MINUTE),
+        'message',
+        { text: 'Cache cleared, PR is up' },
+        { role: 'assistant' },
+      );
+      await db.seedItem(
+        id,
+        3,
+        new Date(now - 10 * MINUTE),
+        'message',
+        { text: 'thanks' },
+        { role: 'user' },
+      );
+    }
+    await db.seedTask('no-outcome', 'done');
+    await db.seedTask('with-outcome', 'done');
+    await seedChatAged('user-only', HOUR);
+    await db.seedTask('user-only', 'done');
+    const longReport = `Rebased on main\n\n${'All checks pass. '.repeat(12)}`;
+    await seedChatAged('long-report', HOUR);
+    await db.seedItem(
+      'long-report',
+      2,
+      new Date(now - 30 * MINUTE),
+      'message',
+      { text: longReport },
+      { role: 'assistant' },
+    );
+    await db.seedTask('long-report', 'done');
+
+    const board = await service.board();
+    const long = board.cards.find((card) => card.run.id === 'long-report');
+
+    expect(long?.report).toBe(longReport.trim());
+    expect(long?.activity).toHaveLength(140);
+    expect(long?.activity).toMatch(/^Rebased on main All checks pass\. .*…$/);
+    expect(
+      Object.fromEntries(
+        board.cards
+          .filter((card) => card.run.id !== 'long-report')
+          .map((card) => [card.run.id, card.activity]),
+      ),
+    ).toEqual({
+      'no-outcome': 'Cache cleared, PR is up',
+      'with-outcome': 'Shipped PR #12',
+      'working-card': 'thanks',
+      'user-only': null,
+    });
+  });
+
   it('answers each run’s board column, done for a thread whose card is done', async () => {
     await seedChatAged('done-card', HOUR);
     await db.seedTask('done-card', 'done');
@@ -276,6 +391,94 @@ describe('CommandCenterService.board', () => {
     });
 
     expect((await service.board()).pendingStarts).toBe(1);
+  });
+
+  describe('finishKey', () => {
+    function finishedRun(
+      id: string,
+      lastActivityAt: string,
+      outcome: unknown = null,
+    ): RunWire {
+      return {
+        id,
+        status: 'completed',
+        title: id,
+        awaiting: null,
+        outcome,
+        goals: [],
+        pullRequests: [],
+        lastMessage: null,
+        lastActivityAt,
+        createdAt: new Date(now - HOUR).toISOString(),
+        taskIdentifier: null,
+      } as unknown as RunWire;
+    }
+
+    function outcomeOf(seq: number, summary: string): unknown {
+      return { source: 'outcome', seq, kind: 'done', summary };
+    }
+
+    const MOVED_AT = '2026-11-27T10:00:00.000Z';
+
+    it('is null while the thread is not done', async () => {
+      const [card] = await service.cardsOf(
+        null,
+        [{ ...finishedRun('working', MOVED_AT), status: 'running' }],
+        now,
+      );
+
+      expect(card?.column).not.toBe('done');
+      expect(card?.finishKey).toBeNull();
+    });
+
+    it('is set while the thread is done, and the same across two board reads of one finish', async () => {
+      await db.seedTask('finished', 'done');
+      const run = finishedRun('finished', MOVED_AT, outcomeOf(1, 'Shipped'));
+
+      const [first] = await service.cardsOf(null, [run], now);
+      const [second] = await service.cardsOf(null, [run], now);
+
+      expect(first?.column).toBe('done');
+      expect(first?.finishKey).toMatch(/^[0-9a-f]{16}$/);
+      expect(second?.finishKey).toBe(first?.finishKey);
+    });
+
+    it('changes when the thread finishes again with a new outcome', async () => {
+      await db.seedTask('finished', 'done');
+      const [once] = await service.cardsOf(
+        null,
+        [finishedRun('finished', MOVED_AT, outcomeOf(1, 'Shipped'))],
+        now,
+      );
+      const [again] = await service.cardsOf(
+        null,
+        [finishedRun('finished', MOVED_AT, outcomeOf(2, 'Shipped again'))],
+        now,
+      );
+
+      expect(again?.finishKey).not.toBe(once?.finishKey);
+    });
+
+    it('changes, for a thread with no recorded outcome, when it finishes again', async () => {
+      await db.seedTask('finished', 'done');
+      const [before] = await service.cardsOf(
+        null,
+        [{ ...finishedRun('finished', MOVED_AT), attentionAt: MOVED_AT }],
+        now,
+      );
+      const [after] = await service.cardsOf(
+        null,
+        [
+          {
+            ...finishedRun('finished', MOVED_AT),
+            attentionAt: '2026-11-27T11:00:00.000Z',
+          },
+        ],
+        now,
+      );
+
+      expect(after?.finishKey).not.toBe(before?.finishKey);
+    });
   });
 
   it('answers no manager and no pending starts while there is no manager chat', async () => {

@@ -5,6 +5,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { type BrowserStateEvent, IPC } from '../../shared/contracts';
 import { AgentOp } from './browser-agent-op';
 import type * as browserSessionsModule from './browser-sessions';
+import { PROXY_CONNECT_FAILED } from './egress-proxy';
 
 interface FakeContents extends EventEmitter {
   url: string;
@@ -24,7 +25,10 @@ interface FakeView {
 }
 
 interface FakeWindow extends EventEmitter {
+  destroyed: boolean;
   focused: boolean;
+  visible: boolean;
+  minimized: boolean;
   contentView: {
     addChildView: ReturnType<typeof vi.fn>;
     removeChildView: ReturnType<typeof vi.fn>;
@@ -112,6 +116,8 @@ vi.mock('electron', async () => {
     static getAllWindows = (): Window[] => h.windows as unknown as Window[];
     destroyed = false;
     focused = true;
+    visible = true;
+    minimized = false;
     contentView = { addChildView: vi.fn(), removeChildView: vi.fn() };
     webContents = {
       send: vi.fn(),
@@ -122,6 +128,8 @@ vi.mock('electron', async () => {
     };
     isDestroyed = (): boolean => this.destroyed;
     isFocused = (): boolean => this.focused;
+    isVisible = (): boolean => this.visible;
+    isMinimized = (): boolean => this.minimized;
     getContentBounds = () => ({ x: 0, y: 0, width: 900, height: 600 });
     focus = vi.fn();
     destroy = vi.fn(() => {
@@ -222,6 +230,178 @@ beforeEach(() => {
 });
 
 describe('BrowserService', () => {
+  it('gives a tab opened while the pane is closed the window size, so its page paints and can be captured', async () => {
+    const { service, main } = makeService();
+    await service.openTab('run-1', 'https://stand.test/', { openedBy: 'Dev' });
+    const view = h.views[0] as FakeView;
+
+    expect(main.contentView.addChildView).not.toHaveBeenCalled();
+    expect(view.setBounds).toHaveBeenLastCalledWith({
+      x: 0,
+      y: 0,
+      width: 900,
+      height: 600,
+    });
+  });
+
+  it('gives a tab opened while its chat is off screen the size of the pane its other tabs were shown in', async () => {
+    const { service, main } = makeService();
+    await service.openTab('run-1', 'https://a.test/', { openedBy: null });
+    service.setBounds('run-1', DOCKED, asWindow(main));
+    service.setBounds('run-1', null, asWindow(main));
+    await service.openTab('run-1', 'https://b.test/', { openedBy: 'Dev' });
+    const second = h.views[1] as FakeView;
+
+    expect(main.contentView.addChildView).not.toHaveBeenCalledWith(second);
+    expect(second.setBounds).toHaveBeenLastCalledWith(DOCKED);
+  });
+
+  it('resizes a background tab with the pane from its first measure on, so its page matches the area the user would see it in', async () => {
+    const { service, main } = makeService();
+    await service.openTab('run-1', 'https://a.test/', { openedBy: 'Dev' });
+    await service.openTab('run-1', 'https://b.test/', { openedBy: 'Dev' });
+    const background = h.views[0] as FakeView;
+
+    service.setBounds('run-1', DOCKED, asWindow(main));
+    expect(background.setBounds).toHaveBeenLastCalledWith(DOCKED);
+
+    const narrower = { ...DOCKED, x: DOCKED.x + 16, width: DOCKED.width - 16 };
+    service.setBounds('run-1', narrower, asWindow(main));
+
+    expect(main.contentView.addChildView).not.toHaveBeenCalledWith(background);
+    expect(background.setBounds).toHaveBeenLastCalledWith(narrower);
+  });
+
+  it("sizes a background tab by the pop-out's pane while the chat is popped out", async () => {
+    const { service, main } = makeService();
+    await service.openTab('run-1', 'https://a.test/', { openedBy: null });
+    await service.openTab('run-1', 'https://b.test/', { openedBy: null });
+    service.setBounds('run-1', DOCKED, asWindow(main));
+    service.popOut('run-1', 'Fix the build');
+    const popout = h.windows[1] as FakeWindow;
+
+    service.setBounds('run-1', WINDOWED, asWindow(popout));
+    const narrower = { ...WINDOWED, width: WINDOWED.width - 16 };
+    service.setBounds('run-1', narrower, asWindow(popout));
+    service.setBounds('run-1', { ...DOCKED, width: 250 }, asWindow(main));
+
+    expect((h.views[0] as FakeView).setBounds).toHaveBeenLastCalledWith(
+      narrower,
+    );
+  });
+
+  it('leaves a background tab at its last size while no pane is measured', async () => {
+    const { service, main } = makeService();
+    await service.openTab('run-1', 'https://a.test/', { openedBy: 'Dev' });
+    await service.openTab('run-1', 'https://b.test/', { openedBy: 'Dev' });
+    service.setBounds('run-1', DOCKED, asWindow(main));
+    const background = h.views[0] as FakeView;
+    const calls = background.setBounds.mock.calls.length;
+
+    service.setBounds('run-1', null, asWindow(main));
+
+    expect(background.setBounds).toHaveBeenCalledTimes(calls);
+    expect(background.setBounds).toHaveBeenLastCalledWith(DOCKED);
+  });
+
+  it('leaves a tab without a size when no window is left to read one from', async () => {
+    const { service, main } = makeService();
+    main.destroyed = true;
+
+    await service.openTab('run-1', 'https://stand.test/', { openedBy: 'Dev' });
+
+    expect((h.views[0] as FakeView).setBounds).not.toHaveBeenCalled();
+  });
+
+  it('keeps an agent-driven tab on a window that paints', async () => {
+    const { service, main } = makeService();
+    await service.openTab('run-1', 'https://stand.test/', { openedBy: null });
+    service.setBounds('run-1', DOCKED, asWindow(main));
+    const tab = service.getTab('run-1', 't1');
+
+    service.attachAgentOp(
+      tab as NonNullable<typeof tab>,
+      new AgentOp({ memberName: 'Dev', allowedHosts: null }),
+    );
+
+    expect(main.contentView.removeChildView).not.toHaveBeenCalled();
+  });
+
+  it('leaves the tab on a hidden window while no agent drives it', async () => {
+    const { service, main } = makeService();
+    await service.openTab('run-1', 'https://stand.test/', { openedBy: null });
+    service.setBounds('run-1', DOCKED, asWindow(main));
+    const tab = service.getTab('run-1', 't1');
+    const op = new AgentOp({ memberName: 'Dev', allowedHosts: null });
+    service.attachAgentOp(tab as NonNullable<typeof tab>, op);
+    op.end();
+
+    main.visible = false;
+    main.emit('hide');
+
+    expect(main.contentView.removeChildView).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    [
+      'hidden',
+      'hide',
+      'show',
+      (win: FakeWindow, painting: boolean) => (win.visible = painting),
+    ],
+    [
+      'minimized',
+      'minimize',
+      'restore',
+      (win: FakeWindow, painting: boolean) => (win.minimized = !painting),
+    ],
+  ])(
+    'takes an agent-driven tab off its window when the window is %s mid-operation, and back when it returns',
+    async (_state, leaveEvent, returnEvent, paint) => {
+      const { service, main } = makeService();
+      await service.openTab('run-1', 'https://stand.test/', { openedBy: null });
+      service.setBounds('run-1', DOCKED, asWindow(main));
+      const view = h.views[0] as FakeView;
+      const tab = service.getTab('run-1', 't1');
+      service.attachAgentOp(
+        tab as NonNullable<typeof tab>,
+        new AgentOp({ memberName: 'Dev', allowedHosts: null }),
+      );
+
+      paint(main, false);
+      main.emit(leaveEvent);
+      expect(main.contentView.removeChildView).toHaveBeenLastCalledWith(view);
+
+      main.contentView.addChildView.mockClear();
+      paint(main, true);
+      main.emit(returnEvent);
+      expect(main.contentView.addChildView).toHaveBeenCalledWith(view);
+    },
+  );
+
+  it.each([
+    ['hidden', (win: FakeWindow) => (win.visible = false)],
+    ['minimized', (win: FakeWindow) => (win.minimized = true)],
+  ])(
+    'takes an agent-driven tab off a %s window for the operation, where it cannot paint, and puts it back after',
+    async (_state, leave) => {
+      const { service, main } = makeService();
+      await service.openTab('run-1', 'https://stand.test/', { openedBy: null });
+      service.setBounds('run-1', DOCKED, asWindow(main));
+      const view = h.views[0] as FakeView;
+      const tab = service.getTab('run-1', 't1');
+      leave(main);
+      const op = new AgentOp({ memberName: 'Dev', allowedHosts: null });
+
+      service.attachAgentOp(tab as NonNullable<typeof tab>, op);
+
+      expect(main.contentView.removeChildView).toHaveBeenLastCalledWith(view);
+      main.contentView.addChildView.mockClear();
+      op.end();
+      expect(main.contentView.addChildView).toHaveBeenCalledWith(view);
+    },
+  );
+
   it('opens window.open targets as a tab in the same session', async () => {
     const { service } = makeService();
     await service.openTab('run-1', 'https://stand.test/', { openedBy: null });
@@ -705,6 +885,129 @@ describe('BrowserService', () => {
     expect(ask()).toHaveBeenCalledWith(true);
   });
 
+  it('reloads a tab and clears its error, from the toolbar and for an agent alike', async () => {
+    const { service, main } = makeService();
+    await service.openTab('run-1', 'https://one.test/', { openedBy: null });
+    const contents = h.views[0]?.webContents as FakeContents & {
+      reload: ReturnType<typeof vi.fn>;
+    };
+    const tab = service.getTab('run-1', 't1') as NonNullable<
+      ReturnType<BrowserService['getTab']>
+    >;
+    const fail = (): void => {
+      contents.emit(
+        'did-fail-load',
+        {},
+        -105,
+        'NAME_NOT_RESOLVED',
+        'https://one.test/',
+        true,
+      );
+    };
+
+    fail();
+    main.webContents.send.mockClear();
+    service.history('run-1', 't1', 'reload');
+    const fromToolbar = stateEvents(main).at(-1)?.state.tabs[0]?.error;
+    fail();
+    main.webContents.send.mockClear();
+    service.reload(tab);
+    const forAgent = stateEvents(main).at(-1)?.state.tabs[0]?.error;
+
+    expect(contents.reload).toHaveBeenCalledTimes(2);
+    expect(fromToolbar).toBeNull();
+    expect(forAgent).toBeNull();
+  });
+
+  it('shows why a plain-http page the egress proxy could not reach did not load', async () => {
+    const { service } = makeService();
+    await service.openTab('run-1', 'http://127.0.0.1:59999/', {
+      openedBy: null,
+    });
+    const contents = h.views[0]?.webContents as FakeContents;
+
+    contents.emit(
+      'did-navigate',
+      {},
+      'http://127.0.0.1:59999/',
+      502,
+      `${PROXY_CONNECT_FAILED}connect ECONNREFUSED 127.0.0.1:59999`,
+    );
+    contents.emit('did-finish-load', {});
+    contents.emit('did-stop-loading', {});
+
+    expect(service.state('run-1').tabs[0]?.error).toEqual({
+      code: 502,
+      description: 'connect ECONNREFUSED 127.0.0.1:59999',
+      url: 'http://127.0.0.1:59999/',
+      certificate: false,
+    });
+  });
+
+  it.each([
+    [502, 'Bad Gateway'],
+    [500, 'Internal Server Error'],
+    [404, 'Not Found'],
+  ])("shows a site's own %i page as a page", async (status, reason) => {
+    const { service } = makeService();
+    await service.openTab('run-1', 'http://dev.test/', { openedBy: null });
+    const contents = h.views[0]?.webContents as FakeContents;
+
+    contents.emit('did-navigate', {}, 'http://dev.test/', status, reason);
+    contents.emit('did-finish-load', {});
+
+    expect(service.state('run-1').tabs[0]?.error).toBeNull();
+  });
+
+  it('clears an earlier proxy failure on the next commit', async () => {
+    const { service } = makeService();
+    await service.openTab('run-1', 'http://dev.test/', { openedBy: null });
+    const contents = h.views[0]?.webContents as FakeContents;
+
+    contents.emit(
+      'did-navigate',
+      {},
+      'http://dev.test/',
+      502,
+      `${PROXY_CONNECT_FAILED}getaddrinfo ENOTFOUND dev.test`,
+    );
+    contents.emit('did-finish-load', {});
+    const failed = service.state('run-1').tabs[0]?.error;
+    contents.emit('did-navigate', {}, 'http://dev.test/', 200, 'OK');
+
+    expect(failed?.description).toBe('getaddrinfo ENOTFOUND dev.test');
+    expect(service.state('run-1').tabs[0]?.error).toBeNull();
+  });
+
+  it("keeps a failed load's error after Chromium's error page finishes loading", async () => {
+    const { service } = makeService();
+    await service.openTab('run-1', 'https://127.0.0.1:59999/', {
+      openedBy: null,
+    });
+    const contents = h.views[0]?.webContents as FakeContents;
+
+    contents.emit(
+      'did-fail-load',
+      {},
+      -111,
+      'ERR_TUNNEL_CONNECTION_FAILED',
+      'https://127.0.0.1:59999/',
+      true,
+    );
+    contents.emit('did-finish-load', {});
+    contents.emit('did-stop-loading', {});
+    const afterErrorPage = service.state('run-1').tabs[0]?.error;
+    contents.emit('did-navigate', {}, 'https://one.test/', 200, 'OK');
+
+    expect(afterErrorPage).toEqual({
+      code: -111,
+      description: 'ERR_TUNNEL_CONNECTION_FAILED',
+      url: 'https://127.0.0.1:59999/',
+      certificate: false,
+    });
+    expect(service.state('run-1').tabs[0]?.error).toBeNull();
+  });
+
   it('closes a tab and selects its neighbour', async () => {
     const { service } = makeService();
     await service.openTab('run-1', 'https://one.test/', { openedBy: null });
@@ -816,6 +1119,43 @@ describe('BrowserService page that asks to stay', () => {
 
     expect(h.showMessageBoxSync).toHaveBeenCalledOnce();
     expect(attempt.preventDefault).not.toHaveBeenCalled();
+  });
+
+  const driveWithAgent = (
+    service: BrowserService,
+    leavesGuardedPage: boolean,
+  ): AgentOp => {
+    const op = new AgentOp({ memberName: 'Dev', allowedHosts: null });
+    op.leavesGuardedPage = leavesGuardedPage;
+    service.attachAgentOp(
+      service.getTab('run-1', 't1') as NonNullable<
+        ReturnType<BrowserService['getTab']>
+      >,
+      op,
+    );
+    return op;
+  };
+
+  it('lets the guard keep the page for an agent and tells its operation', async () => {
+    const { service, contents } = await openDockedTab();
+    const op = driveWithAgent(service, false);
+
+    const attempt = leaveAttempt(contents);
+
+    expect(attempt.preventDefault).not.toHaveBeenCalled();
+    expect(op.unloadBlocked).toBe(true);
+    expect(h.showMessageBoxSync).not.toHaveBeenCalled();
+  });
+
+  it('leaves the page for an agent operation that forces it, without asking', async () => {
+    const { service, contents } = await openDockedTab();
+    const op = driveWithAgent(service, true);
+
+    const attempt = leaveAttempt(contents);
+
+    expect(attempt.preventDefault).toHaveBeenCalledOnce();
+    expect(op.unloadBlocked).toBe(false);
+    expect(h.showMessageBoxSync).not.toHaveBeenCalled();
   });
 });
 

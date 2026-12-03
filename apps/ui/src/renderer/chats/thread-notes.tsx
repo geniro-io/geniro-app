@@ -80,7 +80,7 @@ export function ThreadNotes({
         autoFocus={autoFocus}
         rows={4}
         maxRows={12}
-        className="text-sm"
+        className="text-[13px] leading-[1.45]"
         onFocus={() => {
           focused.current = true;
         }}

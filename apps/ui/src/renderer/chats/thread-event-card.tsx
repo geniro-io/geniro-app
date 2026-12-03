@@ -1,22 +1,45 @@
-import { MessageSquare, Reply } from 'lucide-react';
+import { Mail, MessageSquare, Reply, X } from 'lucide-react';
 import { memo, useContext } from 'react';
 
 import {
+  ArchivedThreadBadge,
   ArchiveThreadButton,
   ArchiveThreadIcon,
+  UnarchiveThreadButton,
   useThreadArchive,
+  useThreadUnarchive,
 } from '../components/thread-archive';
 import {
   bareThreadIdentity,
   ThreadActionButton,
+  ThreadFoot,
   type ThreadIdentity,
 } from '../components/thread-head';
+import type { ThreadPullRequest } from '../components/thread-labels';
+import {
+  CardAge,
+  EventRow,
+  TranscriptCardFooter,
+  useCardLayout,
+} from '../components/transcript-card';
 import {
   AgentEventCard,
   AgentEventStack,
   type ThreadEventKind,
 } from './agent-event-card';
 import { plainPreview } from './brief-text';
+import { ChatLink } from './browser/chat-link';
+import { formatClockTime, formatRelativeTime } from './relative-time';
+import {
+  isDoneDismissed,
+  isNewestDone,
+  ThreadArchivedContext,
+  ThreadDoneDismissalsContext,
+  ThreadDoneNewestContext,
+  ThreadFinishKeysContext,
+  ThreadReportsContext,
+} from './thread-done-context';
+import { ThreadDonePages } from './thread-done-pages';
 import {
   sentOutcomeWords,
   type ThreadMessageRow,
@@ -40,7 +63,12 @@ export interface ThreadEventCardProps {
   outcome?: string | null;
   /** The manager's short name for the thread (`t22`). */
   handle?: string | null;
-  pullRequest?: number | null;
+  /** Its pull request: a bare number, or the pull request itself when known, whose URL tells a merge request (`!N`) apart. */
+  pullRequest?: number | ThreadPullRequest | null;
+  /** When the row was written, which a Done card's foot dates it by. */
+  at?: string | null;
+  /** The row's seq, by which a Done card is dismissed. */
+  seq?: number | null;
   /** Where the text's Show more is remembered within the thread. */
   memoryKey?: string;
 }
@@ -48,12 +76,30 @@ export interface ThreadEventCardProps {
 function identityOf(
   known: ThreadIdentity | null,
   title: string,
-  pullRequest: number | null,
+  pullRequest: number | ThreadPullRequest | null,
 ): ThreadIdentity {
   const identity = known ?? bareThreadIdentity(title);
-  return identity.pullRequest !== null || pullRequest === null
-    ? identity
-    : { ...identity, pullRequest: { number: pullRequest, state: null } };
+  if (identity.pullRequest !== null || pullRequest === null) {
+    return identity;
+  }
+  return {
+    ...identity,
+    pullRequest:
+      typeof pullRequest === 'number'
+        ? { number: pullRequest, state: null, url: null }
+        : pullRequest,
+  };
+}
+
+function linkPullRequest(url: string, label: React.ReactNode): React.ReactNode {
+  return (
+    <ChatLink
+      href={url}
+      data-slot="thread-event-pull-request-link"
+      className="shrink-0 rounded-sm outline-none hover:opacity-80 focus-visible:ring-2 focus-visible:ring-ring">
+      {label}
+    </ChatLink>
+  );
 }
 
 /**
@@ -72,13 +118,113 @@ export const ThreadEventCard = memo(function ThreadEventCard({
   outcome = null,
   handle = null,
   pullRequest = null,
+  at = null,
+  seq = null,
   memoryKey,
 }: ThreadEventCardProps): React.JSX.Element {
   const known = useThreadIdentity(runId);
   const open = useContext(ThreadOpenContext);
   const archive = useThreadArchive(runId);
-  const identity = identityOf(known, title, pullRequest);
+  const unarchive = useThreadUnarchive(runId);
+  const archivedMap = useContext(ThreadArchivedContext);
+  const archived =
+    kind === 'done' && (archivedMap?.get(runId) ?? null) !== null;
+  const reports = useContext(ThreadReportsContext);
+  const dismissals = useContext(ThreadDoneDismissalsContext);
+  const finishKey = useContext(ThreadFinishKeysContext)?.get(runId) ?? null;
+  const layout = useCardLayout();
+  const heading = identityOf(known, title, pullRequest);
+  const identity = kind === 'done' ? { ...heading, status: null } : heading;
   const reply = inReplyTo === null ? '' : plainPreview(inReplyTo);
+  if (archived) {
+    return (
+      <div data-slot="thread-event-archived" className="opacity-70">
+        <AgentEventCard
+          kind="done"
+          slot="thread-event"
+          line={
+            <p className="flex min-w-0 items-center gap-1.5 text-xs leading-5">
+              <span className="min-w-0 truncate font-medium text-foreground">
+                {identity.title}
+              </span>
+              <ArchivedThreadBadge />
+            </p>
+          }
+          actions={
+            <>
+              {open === null ? null : (
+                <ThreadActionButton
+                  slot="thread-event-open"
+                  label={`Open ${identity.title}`}
+                  title="Open this thread's chat"
+                  icon={<MessageSquare aria-hidden="true" />}
+                  onClick={() => open(runId)}>
+                  Open chat
+                </ThreadActionButton>
+              )}
+              {unarchive === null ? null : (
+                <UnarchiveThreadButton
+                  slot="thread-event-unarchive"
+                  title={identity.title}
+                  onUnarchive={unarchive}
+                />
+              )}
+            </>
+          }
+          data={{ 'data-run': runId }}
+        />
+      </div>
+    );
+  }
+  const openAction =
+    open === null ? null : (
+      <ThreadActionButton
+        slot="thread-event-open"
+        label={`Open ${identity.title}`}
+        title="Open this thread's chat"
+        icon={<MessageSquare aria-hidden="true" />}
+        emphasis="secondary"
+        onClick={() => open(runId)}>
+        Open chat
+      </ThreadActionButton>
+    );
+  const dismissAction =
+    dismissals === null || (seq === null && finishKey === null) ? null : (
+      <ThreadActionButton
+        slot="thread-event-dismiss"
+        label={`Dismiss ${identity.title}`}
+        title="Remove this card on every device; the thread's next finish brings a new one"
+        icon={<X aria-hidden="true" />}
+        emphasis="quiet"
+        onClick={() => dismissals.dismiss(runId, seq)}>
+        Dismiss
+      </ThreadActionButton>
+    );
+  const archiveAction =
+    archive === null ? null : (
+      <ArchiveThreadButton
+        slot="thread-event-archive"
+        title={identity.title}
+        emphasis="primary"
+        onArchive={archive}
+      />
+    );
+  const doneActions =
+    layout === 'gallery' ? (
+      <>
+        {archiveAction}
+        {openAction}
+        <span aria-hidden="true" className="flex-1" />
+        {dismissAction}
+      </>
+    ) : (
+      <>
+        {openAction}
+        {dismissAction}
+        {archiveAction}
+      </>
+    );
+  const shownText = kind === 'done' ? (reports?.get(runId) ?? text) : text;
   return (
     <AgentEventCard
       kind={kind}
@@ -87,8 +233,10 @@ export const ThreadEventCard = memo(function ThreadEventCard({
       handle={handle}
       member={member}
       onOpen={open === null ? undefined : () => open(runId)}
+      fullHead={kind === 'done'}
+      linkPullRequest={linkPullRequest}
       headAside={
-        archive === null ? undefined : (
+        archive === null || kind === 'done' ? undefined : (
           <ArchiveThreadIcon title={identity.title} onArchive={archive} />
         )
       }
@@ -104,29 +252,23 @@ export const ThreadEventCard = memo(function ThreadEventCard({
           </p>
         )
       }
-      text={text}
+      text={shownText}
       memoryKey={memoryKey}
-      actions={
-        kind !== 'done' || (open === null && archive === null) ? null : (
-          <>
-            {open === null ? null : (
-              <ThreadActionButton
-                slot="thread-event-open"
-                label={`Open ${identity.title}`}
-                title="Open this thread's chat"
-                icon={<MessageSquare aria-hidden="true" />}
-                onClick={() => open(runId)}>
-                Open chat
-              </ThreadActionButton>
-            )}
-            {archive === null ? null : (
-              <ArchiveThreadButton
-                slot="thread-event-archive"
-                title={identity.title}
-                onArchive={archive}
-              />
-            )}
-          </>
+      body={
+        kind === 'done' ? (
+          <ThreadDonePages runId={runId} finishedAt={at} />
+        ) : undefined
+      }
+      foot={
+        kind !== 'done' ? undefined : layout === 'gallery' ? (
+          <TranscriptCardFooter>
+            {doneActions}
+            <CardAge>{at === null ? null : formatRelativeTime(at)}</CardAge>
+          </TranscriptCardFooter>
+        ) : (
+          <ThreadFoot slot="thread-event" at={at}>
+            {doneActions}
+          </ThreadFoot>
         )
       }
       outcome={outcome === null ? null : { text: outcome }}
@@ -138,29 +280,90 @@ export const ThreadEventCard = memo(function ThreadEventCard({
   );
 });
 
+/**
+ * A message another thread sent, as one quiet line: the thread's name in ink,
+ * what it said, the time. The whole text and what it answers ride the tooltip,
+ * and a press on the name opens that thread.
+ */
+function ThreadMessageLine({
+  runId,
+  title,
+  member,
+  inReplyTo,
+  text,
+  at,
+}: {
+  runId: string;
+  title: string;
+  member: string | null;
+  inReplyTo: string | null;
+  text: string;
+  at: string | null;
+}): React.JSX.Element {
+  const known = useThreadIdentity(runId);
+  const open = useContext(ThreadOpenContext);
+  const name = known?.title ?? title;
+  const preview = plainPreview(text);
+  const reply = inReplyTo === null ? '' : plainPreview(inReplyTo);
+  const time = at === null ? '' : formatClockTime(at);
+  const from = `From “${name}”`;
+  return (
+    <EventRow
+      data-slot="thread-event-line"
+      data-run={runId}
+      icon={<Mail aria-hidden="true" />}
+      title={[reply === '' ? null : `In reply to your message: ${reply}`, text]
+        .filter((part) => part !== null)
+        .join('\n\n')}
+      time={time === '' ? null : <time>{time}</time>}>
+      {open === null ? (
+        <b>{from}</b>
+      ) : (
+        <button
+          type="button"
+          data-slot="thread-event-open"
+          aria-label={`Open ${name}`}
+          onClick={() => open(runId)}
+          className="rounded-sm text-[12.5px] font-medium text-foreground transition-colors duration-fast hover:text-muted-foreground focus-outline">
+          {from}
+        </button>
+      )}
+      {member === null ? null : <> · {member}</>}
+      {preview === '' ? null : <> — {preview}</>}
+    </EventRow>
+  );
+}
+
 /** A transcript row about another thread, drawn as its event cards. */
 export function ThreadEventRow({
   row,
+  seq,
+  at = null,
 }: {
   row: ThreadMessageRow;
-}): React.JSX.Element {
+  seq?: number;
+  /** When the row was written. */
+  at?: string | null;
+}): React.JSX.Element | null {
+  const newest = useContext(ThreadDoneNewestContext);
+  const dismissals = useContext(ThreadDoneDismissalsContext);
+  const finishKeys = useContext(ThreadFinishKeysContext);
   switch (row.kind) {
     case 'received':
       return (
-        <ThreadEventStack>
+        <div data-slot="thread-event-lines" className="flex flex-col">
           {row.messages.map((message) => (
-            <ThreadEventCard
+            <ThreadMessageLine
               key={message.id}
-              kind="received"
               runId={message.fromRunId}
               title={message.fromTitle}
               member={message.fromMember}
               inReplyTo={message.inReplyTo?.text ?? null}
               text={message.text}
-              memoryKey={`thread-event:${message.id}`}
+              at={at}
             />
           ))}
-        </ThreadEventStack>
+        </div>
       );
     case 'woken':
       return (
@@ -180,10 +383,24 @@ export function ThreadEventRow({
           outcome={sentOutcomeWords(row.sent)}
         />
       );
-    case 'done':
+    case 'done': {
+      const shown = row.done.filter(
+        (done) =>
+          seq === undefined ||
+          (isNewestDone(newest, done.runId, seq) &&
+            !isDoneDismissed(
+              dismissals,
+              done.runId,
+              seq,
+              finishKeys?.get(done.runId) ?? null,
+            )),
+      );
+      if (shown.length === 0) {
+        return null;
+      }
       return (
         <ThreadEventStack>
-          {row.done.map((done) => (
+          {shown.map((done) => (
             <ThreadEventCard
               key={done.runId}
               kind="done"
@@ -191,11 +408,25 @@ export function ThreadEventRow({
               title={done.title}
               handle={done.handle}
               text={done.summary}
-              pullRequest={done.pullRequest}
+              pullRequest={
+                done.pullRequest !== null &&
+                typeof done.pullRequestUrl === 'string'
+                  ? {
+                      number: done.pullRequest,
+                      state: null,
+                      url: done.pullRequestUrl,
+                    }
+                  : done.pullRequest
+              }
+              at={at}
+              seq={seq ?? null}
             />
           ))}
         </ThreadEventStack>
       );
+    }
+    case 'waiting':
+      return null;
   }
 }
 

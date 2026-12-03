@@ -170,6 +170,13 @@ export interface AgentUsage {
    */
   contextTokens: number | null;
   /**
+   * The prompt of the turn's FIRST request, counted like {@link contextTokens}:
+   * what a session that opened on this turn started with, before its own tool
+   * calls grew it. Absent or null when the CLI does not break a turn into
+   * requests.
+   */
+  firstRequestContextTokens?: number | null;
+  /**
    * The window that context is measured against, as the CLI reports it for the
    * model it actually ran (claude: 1M for `claude-opus-5[1m]`, 200k for the
    * rest). Null when the CLI says nothing — the consumer then shows the count
@@ -372,6 +379,12 @@ export interface AgentContextCategory {
    * than it is — measured, 273,876 deferred MCP tokens against a 98,598 total.
    */
   deferred: boolean;
+  /**
+   * Room the CLI holds back rather than content of the request — claude's
+   * "Autocompact buffer", which its reply marks `kind: "buffer"`. Outside
+   * {@link AgentContextUsage.totalTokens}, like a deferred row.
+   */
+  reserve: boolean;
 }
 
 /** Where a CLI keeps the user's own standing instructions — see `AdapterConfig.userInstructions`. */
@@ -432,6 +445,12 @@ export interface AgentContextServer {
   toolCount: number;
   /** How many of those tools are actually loaded into the window right now. */
   loadedToolCount: number;
+  /**
+   * What the loaded tools' schemas put in the window, or null when the CLI
+   * does not price its tools. A tool that is not loaded is in the window by
+   * name only, which no CLI prices.
+   */
+  loadedTokens: number | null;
 }
 
 /**
@@ -709,8 +728,9 @@ export type AgentErrorRecovery = 'cli-login';
  *   daemon restarting beneath a run is the case this exists for, and a turn that
  *   could not be started, or whose bookkeeping write failed, reads the same way
  *   to a caller — nothing about the work was wrong, so retrying once is right.
- *   A call cut off by an update or a restart is continued once; one cut off
- *   again while being continued fails with this class at the next boot.
+ *   A call cut off by an update or a restart is continued once; one an update
+ *   or a restart cuts off again while being continued fails with this class at
+ *   the next boot.
  * - `crashed` — the CLI reported a failure this layer does not recognise. The
  *   honest default, and deliberately the one with no special handling: retry
  *   once, then report.
@@ -1270,6 +1290,17 @@ type AgentEventBody =
       insideTurn?: boolean;
     }
   | { type: 'session'; sessionId: string }
+  | {
+      /**
+       * The id this process's CLI was told to open its new session under, sent
+       * when the process starts and so before the CLI has read the prompt or
+       * written anything: a session the CLI never wrote cannot be resumed
+       * (`AgentAdapter.sessionResumable`). The CLI's own `session` follows
+       * once it opens the session, naming the same id.
+       */
+      type: 'session_assigned';
+      sessionId: string;
+    }
   | {
       /**
        * A notice about THIS turn, persisted as a `system` transcript item so it
@@ -2440,6 +2471,17 @@ export type AgentMcpServerStatus =
   | 'disabled'
   | 'needs_auth'
   | 'unknown';
+
+/**
+ * One server of a turn's allow list, with where the CLI's listing says it is
+ * reached — read for every server when the list holds an account connector,
+ * else for none.
+ */
+export interface AgentMcpAllowedServer {
+  name: string;
+  target: string | null;
+  transport: AgentMcpServer['transport'];
+}
 
 /**
  * One MCP server a CLI agent loads in a given working directory.
@@ -3623,6 +3665,17 @@ export interface AgentTurnInput {
    */
   mcpDisabled?: readonly string[];
   /**
+   * The ONLY MCP servers of the user's this turn loads — a team member's allow
+   * list (`TeamMember.mcpAllowed`) — each with the target the CLI's own listing
+   * reports for it, or null when no listing named it. geniro's own server
+   * always loads beside them. Absent loads every server, as before; empty
+   * loads geniro's own alone. Applied at spawn by a CLI whose
+   * `AdapterConfig.mcp.allowListUnavailableReason` is null and ignored by the
+   * rest; it writes into no config of the CLI's. Part of
+   * `AgentAdapter.sessionKey`.
+   */
+  mcpAllowed?: readonly AgentMcpAllowedServer[];
+  /**
    * The directory this turn's CLI keeps its OWN state in — credentials,
    * settings, installed plugins, session history. Absent: the CLI's default
    * profile (`~/.claude`).
@@ -4181,6 +4234,32 @@ export interface CarrySessionInput {
 }
 
 /**
+ * Which conversation {@link AgentAdapter.sessionResumable} is asked about.
+ */
+export interface SessionResumableInput {
+  /** The conversation, in the CLI's own id namespace. */
+  readonly sessionId: string;
+  /**
+   * The briefs of the calls a thread's session served, oldest first, ending
+   * with the one the resume must find saved in it. Empty asks only whether it
+   * saved any prompt.
+   */
+  readonly prompts: readonly string[];
+  /** The profile that would resume it — null for the CLI's own default. */
+  readonly configDir: string | null;
+  /** The folder it ran in, a hint for a CLI that files sessions by folder. */
+  readonly cwd: string | null;
+}
+
+/**
+ * What {@link AgentAdapter.sessionResumable} found in the CLI's own store:
+ * `resumable` — it holds the asked prompt, or any prompt when none was asked;
+ * `prompt-missing` — it holds earlier prompts but not the asked one;
+ * `unsaved` — it was never written, or saved no prompt.
+ */
+export type SessionResumability = 'resumable' | 'prompt-missing' | 'unsaved';
+
+/**
  * Whether the conversation followed the run to its new profile.
  *
  * A refusal is DATA on the same rule {@link HandoffResult} follows, and here it
@@ -4362,11 +4441,14 @@ export interface AccountSpendQuery {
 
 /**
  * One switch a CLI offers that has no generic axis of its own — a boolean the
- * user sets once in Settings and every run of that CLI snapshots when it is
- * created, so flipping it changes the next run rather than one already open.
+ * user sets once in Settings. Each turn reads its current value, so flipping it
+ * reaches open chats from their next message ({@link AGENT_OPTION_TIMING}).
  * Derived from the wire schema its capabilities row publishes it through.
  */
 export type AgentOptionSpec = Readonly<z.infer<typeof AgentOptionSpecSchema>>;
+
+/** The sentence every {@link AgentOptionSpec.description} ends with. */
+export const AGENT_OPTION_TIMING = 'Applies from each chat’s next message.';
 
 /** What the INSTALLED binary can put on a live stream — see `AdapterConfig.liveStream`. */
 export interface LiveStreamSupport {
@@ -4643,6 +4725,9 @@ export interface AdapterConfig {
      * declaration the daemon writes. Matched EXACTLY: the run state reads the
      * names of every CLI a team mixed, and another CLI's command row that
      * happens to be titled `task` is not a delegation.
+     *
+     * The chat's activity phrase reads a turn whose open main-thread calls are
+     * all launches as waiting on its sub-agents (`waiting on N sub-agents`).
      *
      * TWIN PARSER: `isAgentToolName` in apps/ui/src/renderer/chats/tool-kind.ts
      * is the client's own list of the same names, matched exactly too.
@@ -4984,6 +5069,17 @@ export interface AdapterConfig {
      * user's own CLI reads. A CLI can have either without the other.
      */
     readonly turnToggleUnavailableReason: string | null;
+    /**
+     * Why this CLI cannot limit a turn to an allow list of servers
+     * (`AgentTurnInput.mcpAllowed`), or null when the adapter applies it.
+     */
+    readonly allowListUnavailableReason: string | null;
+    /**
+     * The prefix this CLI's listing puts before an account connector's name —
+     * a server the account brings rather than a config file — or null when
+     * it has none.
+     */
+    readonly accountConnectorPrefix: string | null;
     /**
      * What this CLI loads in its OWN interactive session that a headless turn
      * never gets — the sentence the panel shows under the rows — or null when

@@ -1,38 +1,8 @@
 /*
- * Dark — the warm dark grey counterpart of `light.css`.
- *
- * Warm charcoal rather than true black, and that is the whole character of it:
- * the light theme is a warm cream, so its dark sibling is the same hue family
- * at the other end rather than a neutral or an OLED black. Pure black also
- * takes the elevation system with it — a shadow needs a surface lighter than
- * itself to fall on, and on #000 every panel edge would have to be drawn as a
- * border, which is the wireframe look `--shadow-lg` exists to avoid.
- *
- * Three rules decide the values below, and a palette that breaks any of them
- * was REPORTED as "I don't think all colors look good together".
- *
- * 1. THE WARMTH LIVES IN THE ACCENT, NOT IN THE SURFACES. A dark surface
- *    carrying the light theme's chroma reads as BROWN, not as warm, and the
- *    whole window goes muddy. These greys sit at roughly 4% saturation — a warm
- *    neutral rather than a brown — and the caramel does every bit of the
- *    warming.
- * 2. EVERY ELEVATION STEP IS VISIBLE. background -> card -> popover/muted ->
- *    accent -> secondary climbs in steps of ~7-11 rather than the ~5 that
- *    leaves panels unable to lift off the page. Read the ramp down the file:
- *    23 -> 34 -> 41 -> 51 -> 61 (the red channel; the other two track it).
- * 3. STATUS AND AVATAR HUES BELONG TO THIS PALETTE. The light theme's success
- *    is a muted olive and its destructive a brick, deliberately. A spring green
- *    and a salmon pink clear the contrast bar just as well and still read as
- *    foreign colours dropped into a warm room, so the green here is an
- *    olive-sage, the red a terracotta, and the avatar hues sit well off full
- *    saturation.
- *
- * Every token `light.css` defines is defined here. A token present there and
- * missing here would silently fall through to the `:root` arm and paint a
- * light value into a dark window.
- *
- * Contrast figures are computed WCAG 2.1 ratios against the surface each token
- * is actually read on, the same bar `light.css` documents for its own.
+ * Dark: neutral ink surfaces. Depth is lightness (sidebar, page, card, popover,
+ * accent, secondary climb in visible steps); colour is kept for meaning.
+ * Declares every token `light.css` does: a missing one falls through to the
+ * `:root` arm and paints a light value into a dark window.
  */
 [data-theme='dark'] {
   color-scheme: dark;
@@ -43,71 +13,51 @@
   --font-family-mono: ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas,
     monospace;
 
-  /* TWIN PARSER: `shared/themes.ts`'s `windowBackground` for this theme is
-     this same value — see the twin note in `light.css`. */
-  --background: #141312;
-  --foreground: #eeece6;
-  --card: #1f1e1c;
-  --card-foreground: #eeece6;
-  --popover: #262422;
-  --popover-foreground: #eeece6;
-  /* The light theme darkens its caramel until white text clears AA on it; a
-     dark theme has to go the other way — the fill is lightened until DARK text
-     clears AA, which is why every `*-foreground` on a saturated fill below is
-     near-black where the light theme's is white. The caramel itself is the one
-     place chroma is NOT pulled back: it is what carries the theme's warmth now
-     that the surfaces do not. */
-  --primary: #dda765;
-  --primary-foreground: #201c17;
-  /* Unlike the light theme's, this --secondary is a raised warm surface rather
-     than a second caramel: at this end of the range a saturated secondary fill
-     sits within a few percent of --primary and the two stop reading as
-     different things. It is also the top of the elevation ladder, so it has to
-     clear --accent by a visible step rather than a measurable one. */
-  --secondary: #3a3835;
-  --secondary-foreground: #eeece6;
-  --muted: #272523;
-  --muted-foreground: #a49f95;
-  --accent: #302e2c;
-  --accent-foreground: #eeece6;
-  /* Status colours, contrast-checked as TEXT on --card (the surface they are
-     read on) and with their own foreground on them for the button/badge fills.
-     Olive-sage and terracotta rather than a spring green and a salmon, per
-     rule 3 above. */
-  --destructive: #d98268;
-  --destructive-foreground: #201c17;
-  --success: #a5bc80;
-  --success-foreground: #201c17;
-  --warning: #dcb268;
+  --background: #181818;
+  --foreground: #ededed;
+  --card: #212121;
+  --card-foreground: #ededed;
+  --popover: #242424;
+  --popover-foreground: #ededed;
+  --primary: #f2f2f2;
+  --primary-foreground: #141414;
+  --secondary: #353535;
+  --secondary-foreground: #ededed;
+  --muted: #262626;
+  --muted-foreground: #a1a1a1;
+  --accent: #2a2a2a;
+  --accent-foreground: #ededed;
+  /* Colour carries meaning, never the brand: sky is new or working, green is
+     done or ready, violet is the third kind, caramel needs the user, crimson
+     failed. Each one but violet reads as text at 4.5:1 on --card; violet is
+     for glyphs, dots and fills. */
+  --destructive: #f0506e;
+  --destructive-foreground: #1f060c;
+  --success: #1fb46a;
+  --success-foreground: #04170d;
+  --warning: #e0aa68;
   --warning-foreground: #201c17;
-  --override: #7ba4d8;
-  /* A newer version waiting to be installed: distinct from every status tone. */
-  --update: #7cc4d6;
-  --update-foreground: #201c17;
-  /* Syntax palette, contrast-checked as TEXT on --muted (#2a2827), the code
-     surface — the same bar and the same surface `light.css` uses. Punctuation
-     again sits at AA-large only, by the same argument: it is structural noise
-     the eye skips, never content. Note the direction flips with the theme —
-     on cream, "recedes" means LIGHTER than the comment tone; here it means
-     darker. */
-  --code-comment: #9d9489;
+  --attention: var(--warning);
+  --attention-foreground: var(--warning-foreground);
+  --info: #4ab3f4;
+  --info-foreground: #06202f;
+  --violet: #8468e8;
+  --violet-foreground: #0d0820;
+  --override: var(--info);
+  --update: var(--info);
+  --update-foreground: var(--info-foreground);
+  /* Read as text on --muted, the code surface; punctuation holds 3:1 only. */
+  --code-comment: #8f8f8f;
   --code-keyword: #dd8f72;
   --code-string: #aec288;
   --code-number: #dcb47c;
   --code-function: #c4a6cf;
-  --code-operator: #c0b5a7;
-  --code-punctuation: #837a6f;
+  --code-operator: #b8b8b8;
+  --code-punctuation: #7a7a7a;
   --code-variable: #8bb8c9;
 
-  /* Terminal (ANSI) palette — aliases of the semantic and code palettes on the
-     rule `light.css` states. The cyan is again the one literal, for the same
-     reason: nothing else in the palette carries the hue.
-
-     One thing about this end of the range that is NOT a bug: `--ansi-black`
-     stays the foreground and `--ansi-white` the muted foreground, so on a dark
-     ground "black" renders pale and "white" renders dim — the two are aliases
-     for DEFAULT and DIM rather than for the ink they are named after, and a
-     literal black here would be a shell writing invisible text. */
+  /* `--ansi-black` is the default ink and `--ansi-white` the dim one, whatever
+     the ground; `ESC[90m` means dim and must never alias `--ansi-black`. */
   --ansi-black: var(--foreground);
   --ansi-red: var(--destructive);
   --ansi-green: var(--success);
@@ -116,39 +66,15 @@
   --ansi-magenta: var(--code-function);
   --ansi-cyan: #6fb8bb;
   --ansi-white: var(--muted-foreground);
-
-  /* The BRIGHT half (90–97), and unlike `light.css` this theme uses all eight:
-     a dark ground is the one where "brighter" and "more legible" are the same
-     direction, so the six chromatic brights are their normal twin lifted about
-     15% in luminance with the hue held. They stay inside the warm room rule the
-     header states — lifted, never re-saturated — and each clears AA on --card
-     by a wide margin (7.4–10.4:1) while sitting a visible step above its
-     normal, which is the whole point of having them: 5.6 -> 7.4 red, 7.7 ->
-     10.0 green, 8.1 -> 10.4 yellow, 7.5 -> 9.6 blue, 7.4 -> 9.6 magenta,
-     7.1 -> 9.3 cyan.
-
-     The GREYS are roles rather than lifts, the same inversion the block above
-     documents, and they sort into four distinct steps: bright-black is the
-     faintest ink (what `ESC[90m` actually means everywhere it is used — git,
-     npm and pnpm all reach for it for timestamps), then white (dim), then
-     black (default), then bright-white (the strongest ink on the surface).
-     bright-black sits at 3.81:1 on --card, on the AA-large bar
-     `--code-punctuation` already carries: it is structural text the eye skips,
-     never content. */
   --ansi-bright-black: var(--code-punctuation);
-  --ansi-bright-red: #eb9d85;
-  --ansi-bright-green: #bed49b;
+  --ansi-bright-red: #f77e95;
+  --ansi-bright-green: #55d394;
   --ansi-bright-yellow: #f0cb87;
   --ansi-bright-blue: #a8cedd;
   --ansi-bright-magenta: #d9bfe2;
   --ansi-bright-cyan: #8fd0d3;
-  --ansi-bright-white: #faf7f2;
+  --ansi-bright-white: #ffffff;
 
-  /* Agent avatar palette. The light theme takes tailwind's 500s, which are
-     built to sit on a white card; the 400s that replaced them were still
-     candy-bright against a warm ground, so these sit well off full saturation
-     — far enough apart to identify an agent at a glance, close enough in
-     temperature to belong to this room. */
   --avatar-1: #7ba4d8;
   --avatar-2: #b294d3;
   --avatar-3: #8bc292;
@@ -157,8 +83,9 @@
   --avatar-6: #9199d4;
   --avatar-7: #6bbcb0;
   --avatar-8: #dd8880;
-  --avatar-user: #99928a;
+  --avatar-user: #969696;
 
+  /* The daemon stores a group's colour by name, so these stay named by colour. */
   --group-blue: var(--avatar-1);
   --group-purple: var(--avatar-2);
   --group-green: var(--avatar-3);
@@ -167,64 +94,78 @@
   --group-indigo: var(--avatar-6);
   --group-teal: var(--avatar-7);
   --group-red: var(--avatar-8);
-  /* Two border levels — see the long note in `light.css`. The split is the
-     same on this ground and so is the failure it fixes: `--border` was 1.73:1
-     against the page, correct for a divider and far under the 3:1 WCAG 1.4.11
-     asks of a control's edge. `--border-strong` reads 3.36 on --background and
-     3.02 on --card. The RING needed no such rescue here — the caramel is
-     already 8.65:1 on this ground — which is worth knowing: the ring failure
-     was the light theme's alone. */
-  --border: #3b3835;
-  --border-strong: #6d6862;
+  /* `--border` is a divider; `--border-strong` is a control's edge and holds
+     3:1 against --background, --card and --sidebar. */
+  --border: #2e2e2e;
+  --border-strong: #6b6b6b;
   --input: transparent;
-  --input-background: #1f1e1c;
-  --switch-background: #4c4842;
+  --input-background: #212121;
+  --switch-background: #4a4a4a;
   --font-weight-medium: 500;
   --font-weight-normal: 400;
-  --ring: #dda765;
-  /* The light theme's five hues lifted for this ground — same 72° spacing and
-     the same reason: the old set was one caramel at five lightnesses, so two
-     series of any chart were the same colour twice. Each clears 3:1 on --card
-     (6.4–7.9) and the lightness spread (55–70) keeps them apart in greyscale
-     as well as in hue. */
-  --chart-1: #d69a66;
-  --chart-2: #8dbc76;
-  --chart-3: #61b8ac;
-  --chart-4: #9b97ce;
-  --chart-5: #c48db5;
-  --radius: 0.5rem;
-  --control-radius: 8px;
-  --card-radius: 12px;
+  --ring: #a1a1a1;
+  /* chart-1 is the neutral single series; 2 to 5 are four hues that stay apart
+     for every colour vision. */
+  --chart-1: #d4d4d4;
+  --chart-2: #1fb46a;
+  --chart-3: #3a9fe2;
+  --chart-4: #8468e8;
+  --chart-5: #e06fb0;
+  --radius: 8px;
+  --control-radius: 7px;
+  --card-radius: 10px;
+  --dialog-radius: 14px;
   --pill-radius: 9999px;
-  /* Depth on this ground is lightness, not shadow: one step above --popover. */
-  --surface-raised: #2d2b28;
-  --field-border: #55514b;
+  --control-height: 28px;
+  --field-height: 32px;
+  --overlay: rgb(0 0 0 / 0.55);
+
+  /* Soft fills of the meaning hues: tag and tinted-row grounds. The text on
+     them stays ink; the hue is on the icon, the dot and the fill. */
+  --info-soft: color-mix(in srgb, var(--info) 16%, transparent);
+  --success-soft: color-mix(in srgb, var(--success) 16%, transparent);
+  --violet-soft: color-mix(in srgb, var(--violet) 22%, transparent);
+  --attention-soft: color-mix(in srgb, var(--attention) 14%, transparent);
+  --destructive-soft: color-mix(in srgb, var(--destructive) 15%, transparent);
+  /* Hints and meta: a count, a chevron, a key, a placeholder. */
+  --hint: #707070;
+  /* The window behind the side columns and the title bar.
+     TWIN: `windowBackground` in `shared/themes.ts` is this same value. */
+  --window: #0d0d0d;
+  --sheet-radius: 16px;
+  --menu-item-height: 30px;
+  --row-min-height: 44px;
+  --page-header-height: 46px;
+  --touch-height: 40px;
+  --titlebar-height: 38px;
+  --alert-strip-height: 32px;
+  --tab-bar-height: 48px;
+  --surface-raised: #2a2a2a;
+  --field-border: #484848;
   --title-size: 24px;
   --kpi-size: 28px;
   --title-line-height: 1.25;
   --title-tracking: -0.015em;
   --kpi-line-height: 1.15;
 
-  /* Elevation. The light theme tints its shadows with the foreground brown at
-     6–13% alpha; here they are near-black and much stronger, because a shadow
-     is a DARKENING and there is far less headroom below a dark surface — the
-     light theme's alphas over this ground are invisible. */
+  --motion-fast: 120ms;
+  --motion-base: 180ms;
+  --motion-panel: 220ms;
+  --motion-ease: cubic-bezier(0.2, 0, 0, 1);
+
   --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.4);
-  --shadow-md: 0 4px 16px rgba(0, 0, 0, 0.45);
+  --shadow-md:
+    0 4px 16px rgba(0, 0, 0, 0.45);
   --shadow-lg:
     0 2px 6px rgba(0, 0, 0, 0.5), 0 12px 32px rgba(0, 0, 0, 0.55);
 
-  --sidebar: #191817;
-  --sidebar-foreground: #eeece6;
-  --sidebar-primary: #dda765;
-  /* The ACTIVE nav label/icon, read on --sidebar-accent. Unlike the light
-     theme — where --sidebar-primary reads 2.43:1 there and this token exists to
-     rescue it — --sidebar-primary already clears AA here; the lighter step is
-     kept for the stronger active state the light theme intends. */
-  --sidebar-primary-strong: #e8ba84;
-  --sidebar-primary-foreground: #201c17;
-  --sidebar-accent: #282624;
-  --sidebar-accent-foreground: #eeece6;
-  --sidebar-border: #3b3835;
-  --sidebar-ring: #dda765;
+  --sidebar: #131313;
+  --sidebar-foreground: #ededed;
+  --sidebar-primary: #f2f2f2;
+  --sidebar-primary-strong: #ffffff;
+  --sidebar-primary-foreground: #141414;
+  --sidebar-accent: #242424;
+  --sidebar-accent-foreground: #ededed;
+  --sidebar-border: #2a2a2a;
+  --sidebar-ring: #a1a1a1;
 }

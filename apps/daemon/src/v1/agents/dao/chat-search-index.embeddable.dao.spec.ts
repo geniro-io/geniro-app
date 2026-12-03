@@ -8,9 +8,8 @@ const RUN_A = '00000000-0000-4000-8000-00000000000a';
 const RUN_B = '00000000-0000-4000-8000-0000000000b0';
 const RUN_ARCHIVED = '00000000-0000-4000-8000-00000000000c';
 const RUN_DELETED = '00000000-0000-4000-8000-00000000000d';
-const RUN_BUILDER = '00000000-0000-4000-8000-00000000000e';
-const RUN_ANALYSIS = '00000000-0000-4000-8000-00000000000f';
-const RUN_SYSTEM = '00000000-0000-4000-8000-0000000000a0';
+const RUN_LESSONS = '00000000-0000-4000-8000-00000000000e';
+const RUN_LESSONS_CHECK = '00000000-0000-4000-8000-00000000000f';
 const NOW = new Date('2026-01-01T00:00:00Z');
 const ABOUT = ' about the monthly invoice export';
 
@@ -29,13 +28,16 @@ describe('ChatSearchIndexDao embeddings reads', () => {
     await db.run(RUN_B, { title: 'Other', cwd: '/other' });
     await db.run(RUN_ARCHIVED, { title: 'Old', archivedAt: NOW });
     await db.run(RUN_DELETED, { title: 'Gone', deletedAt: NOW });
-    await db.run(RUN_BUILDER, { title: 'Builder', editsTeamSlug: 'team-x' });
-    await db.run(RUN_ANALYSIS, {
-      title: 'Analysis',
+    await db.run(RUN_LESSONS, {
+      title: 'Lessons',
       analysisSourceRunId: RUN_A,
-      analysisPurpose: 'review',
+      analysisPurpose: 'lessons',
     });
-    await db.run(RUN_SYSTEM, { title: 'System', analysisPurpose: 'system' });
+    await db.run(RUN_LESSONS_CHECK, {
+      title: 'Lessons check',
+      analysisSourceRunId: RUN_A,
+      analysisPurpose: 'lessons_check',
+    });
 
     await db.item('user-a', {
       runId: RUN_A,
@@ -71,20 +73,15 @@ describe('ChatSearchIndexDao embeddings reads', () => {
       seq: 1,
       payload: long('Billing gone'),
     });
-    await db.item('builder-a', {
-      runId: RUN_BUILDER,
+    await db.item('lessons-a', {
+      runId: RUN_LESSONS,
       seq: 1,
-      payload: long('Billing builder'),
+      payload: long('Billing lessons'),
     });
-    await db.item('analysis-a', {
-      runId: RUN_ANALYSIS,
+    await db.item('check-a', {
+      runId: RUN_LESSONS_CHECK,
       seq: 1,
-      payload: long('Billing analysis'),
-    });
-    await db.item('system-a', {
-      runId: RUN_SYSTEM,
-      seq: 1,
-      payload: long('Billing system'),
+      payload: long('Billing check'),
     });
     await db.item('user-b', {
       runId: RUN_B,
@@ -141,6 +138,35 @@ describe('ChatSearchIndexDao embeddings reads', () => {
     ).toBe(0);
   });
 
+  it('counts only the messages created at or after a cutoff when one is given', async () => {
+    const later = new Date('2026-03-01T00:00:00Z');
+    await db.item('late-a', {
+      runId: RUN_A,
+      seq: 7,
+      payload: long('Billing late'),
+      createdAt: later,
+    });
+    const dao = db.dao();
+
+    expect(
+      await dao.embeddableCountBetween(0, Number.MAX_SAFE_INTEGER, null),
+    ).toBe(5);
+    expect(
+      await dao.embeddableCountBetween(
+        0,
+        Number.MAX_SAFE_INTEGER,
+        later.getTime(),
+      ),
+    ).toBe(1);
+    expect(
+      await dao.embeddableCountBetween(
+        0,
+        Number.MAX_SAFE_INTEGER,
+        later.getTime() + 1,
+      ),
+    ).toBe(0);
+  });
+
   it('leaves out messages too short to mean anything by meaning, counted or listed', async () => {
     const dao = db.dao();
 
@@ -171,7 +197,7 @@ describe('ChatSearchIndexDao embeddings reads', () => {
   });
 
   it('answers the hits among the ids it is given, under the search filters', async () => {
-    const ids = ['user-a', 'user-b', 'archived-a', 'builder-a', 'gone-a'];
+    const ids = ['user-a', 'user-b', 'archived-a', 'lessons-a', 'gone-a'];
     const dao = db.dao();
 
     const live = await dao.meaningHitsAmong({ includeArchived: false }, ids);

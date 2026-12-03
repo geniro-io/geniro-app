@@ -47,6 +47,8 @@ import type {
   DeleteSessionTranscriptResult,
   NativeMemoryReading,
   RecoveredSubagentOutcome,
+  SessionResumability,
+  SessionResumableInput,
   SubagentRecoveryRef,
   ToolCallMetric,
   TurnDriver,
@@ -56,6 +58,7 @@ import {
   MCP_CONFIG_MOVED_REASON,
   mcpServerExistsReason,
 } from '../utils/mcp-config.utils';
+import { sessionResumabilityOf } from '../utils/session-prompt.utils';
 import { matchSessions } from '../utils/session-search.utils';
 import { readTitleAnswer, titlePrompt } from '../utils/title-prompt.utils';
 import {
@@ -162,6 +165,7 @@ import {
 } from './utils/codex-subagent-recovery.utils';
 import {
   codexThreadHistory,
+  codexThreadUserTexts,
   readCodexThreads,
 } from './utils/codex-threads.utils';
 
@@ -324,6 +328,9 @@ export class CodexAdapter extends AgentAdapter {
         // config overrides — see `codexTurnMcpOverrides` for the measurement
         // and for the rows it cannot reach (a plugin's server).
         turnToggleUnavailableReason: null,
+        allowListUnavailableReason:
+          'codex’s account apps cannot be limited per member yet',
+        accountConnectorPrefix: null,
         interactiveOnlyNote: null,
         userDisabledReason:
           'switched off in codex’s own config (`enabled = false` under its entry)',
@@ -1495,6 +1502,40 @@ export class CodexAdapter extends AgentAdapter {
       return result === null ? null : codexThreadHistory(result, input.limit);
     } catch {
       return null;
+    }
+  }
+
+  /**
+   * The thread's user messages, against the asked prompt. Measured on
+   * 0.172.0: a thread killed before its first prompt is refused (`thread not
+   * loaded`), and one killed before codex recorded its prompt (1.6–5 s in)
+   * reads as one turn with no items — after earlier turns, as those turns
+   * alone. A read that gets no answer keeps the base's `resumable`.
+   */
+  override async sessionResumable(
+    input: SessionResumableInput,
+  ): Promise<SessionResumability> {
+    try {
+      const reply = await this.oneshotReply(
+        CODEX_METHODS.threadRead,
+        { threadId: input.sessionId, includeTurns: true },
+        {
+          configDir: input.configDir,
+          cwd: this.codexOptions.homeDir ?? homedir(),
+        },
+      );
+      if (reply === null) {
+        return 'resumable';
+      }
+      if (!reply.ok) {
+        return 'unsaved';
+      }
+      const texts = codexThreadUserTexts(reply.result);
+      return texts === null
+        ? 'resumable'
+        : sessionResumabilityOf(texts, input.prompts);
+    } catch {
+      return 'resumable';
     }
   }
 

@@ -22,6 +22,20 @@ export const Sizes: Story = {
   ),
 };
 
+export const Frames: Story = {
+  args: { pace: 'frames', className: 'size-4' },
+};
+
+export const FramesSizes: Story = {
+  render: () => (
+    <div className="flex items-center gap-3">
+      <Spinner pace="frames" className="size-3" />
+      <Spinner pace="frames" className="size-6" />
+      <Spinner pace="frames" className="size-12" />
+    </div>
+  ),
+};
+
 export const InlineWithText: Story = {
   render: () => (
     <div className="flex items-center gap-1.5 text-sm text-muted-foreground">

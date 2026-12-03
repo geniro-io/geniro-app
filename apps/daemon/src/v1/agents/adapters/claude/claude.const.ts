@@ -87,6 +87,15 @@ export const CLAUDE_THINKING_DISPLAY_ACCEPTED =
 export const CLAUDE_MODEL_FLAG = '--model';
 export const CLAUDE_EFFORT_FLAG = '--effort';
 export const CLAUDE_RESUME_FLAG = '--resume';
+/**
+ * Names the session a fresh process opens, so the daemon knows the id at spawn:
+ * the CLI prints `system/init` only once it has read the first prompt, which
+ * waits behind the MCP readiness gate. Measured on 2.1.331: init reports the
+ * id given, and `--resume <id>` continues it once the prompt was read; a
+ * process killed before it read the prompt wrote no session file, and
+ * `--resume` then answers "No conversation found with session ID".
+ */
+export const CLAUDE_SESSION_ID_FLAG = '--session-id';
 
 // ── Compacting before the window fills ─────────────────────────────────────
 /**
@@ -338,7 +347,7 @@ export const CLAUDE_QUESTION_TOOL_NAME = 'AskUserQuestion';
  * own reasoning instead, since the stream marks the two the same way.
  */
 export const CLAUDE_SUMMARIZED_LEAD_IN_NOTICE =
-  "(Geniro: of everything you wrote or thought before this question, the user saw only this summary: «%summary». Any picture you put there was not shown. Put what is needed to answer, pictures included, into the question text or an option's preview.)";
+  "(Geniro: of everything you wrote or thought before this question, the user saw only this summary: «%summary». Any picture you put there was not shown. Put what is needed to answer, pictures included, into the question text; an option's preview only for what that option alone shows.)";
 
 export const CLAUDE_SUMMARIZED_LEAD_IN_MAX_CHARS = 600;
 
@@ -612,14 +621,13 @@ export const CLAUDE_SESSION_STATE_EVENTS_ENV =
  * user's own browser through Anthropic's Chrome extension.
  *
  * Probe-verified on 2.1.234: absent from a headless turn's tool list, and all
- * 22 present with this set.
+ * 22 present with this set. Re-probed on 2.1.332: 20 tools, deferred behind the
+ * CLI's own tool search (loaded when the model asks), and a session resumed with
+ * this set gains them.
  *
- * OFF unless the user asks for it, which is the difference from the two above.
- * They restore a handful of tools that work on their own; this one registers a
- * whole toolbelt that does nothing at all without the extension installed and a
- * browser running it — and it is 22 tool schemas in every prompt of every turn,
- * paid for on each. So it is one of this adapter's options
- * ({@link CLAUDE_BROWSER_TOOLS_OPTION}), off unless the user turns it on.
+ * On by default, and the user can switch it off (user decision, 2026-12-01). It
+ * is one of this adapter's options ({@link CLAUDE_BROWSER_TOOLS_OPTION}), and
+ * the option is what decides it for each turn.
  */
 export const CLAUDE_BROWSER_TOOLS_ENV = 'CLAUDE_CODE_ENABLE_CFC';
 
@@ -740,6 +748,31 @@ export const CLAUDE_DENIED_MCP_SERVERS_KEY = 'deniedMcpServers';
 
 /** The field of each {@link CLAUDE_DENIED_MCP_SERVERS_KEY} entry that names the server. */
 export const CLAUDE_DENIED_MCP_SERVER_NAME_FIELD = 'serverName';
+
+/** The `--settings` key listing the only MCP servers a turn may load. */
+export const CLAUDE_ALLOWED_MCP_SERVERS_KEY = 'allowedMcpServers';
+
+/** The field of an {@link CLAUDE_ALLOWED_MCP_SERVERS_KEY} entry that names a server by its config name. */
+export const CLAUDE_ALLOWED_MCP_SERVER_NAME_FIELD = 'serverName';
+
+/** The field of an {@link CLAUDE_ALLOWED_MCP_SERVERS_KEY} entry that names a server by its URL. */
+export const CLAUDE_ALLOWED_MCP_SERVER_URL_FIELD = 'serverUrl';
+
+/**
+ * The transports the CLI matches by URL alone once any entry of
+ * {@link CLAUDE_ALLOWED_MCP_SERVERS_KEY} is a {@link CLAUDE_ALLOWED_MCP_SERVER_URL_FIELD}:
+ * from then on a remote server listed only by name does not load (2.1.331, its
+ * allow-list check, confirmed live: an http server kept by name dropped once a
+ * connector's URL joined the list, and loaded again with its own URL beside it;
+ * a stdio server kept by name loaded throughout).
+ */
+export const CLAUDE_URL_MATCHED_MCP_TRANSPORTS: ReadonlySet<string> = new Set([
+  'http',
+  'sse',
+]);
+
+/** The prefix `claude mcp list` puts before an account connector's name. */
+export const CLAUDE_AI_CONNECTOR_NAME_PREFIX = 'claude.ai ';
 
 /**
  * The `.mcp.json` REJECTION list, in settings and in the home config.
@@ -2208,6 +2241,12 @@ export const CLAUDE_RATE_LIMIT_EVENT_TYPE = 'rate_limit_event';
 
 /** The control subtype that reports the context window's category breakdown. */
 export const CLAUDE_CONTEXT_USAGE_SUBTYPE = 'get_context_usage';
+/**
+ * The `kind` a `get_context_usage` category carries when it is room held back
+ * rather than content: the "Autocompact buffer" row, outside `totalTokens`
+ * (2.1.331: `used`, `deferred`, `buffer` and `free`).
+ */
+export const CLAUDE_CONTEXT_RESERVE_KIND = 'buffer';
 
 /**
  * How long one breakdown question waits for its answer.

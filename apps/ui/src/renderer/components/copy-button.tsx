@@ -53,7 +53,7 @@ export function CopyButton({
       size={showLabel ? 'sm' : 'icon'}
       aria-label={failed ? `${label} failed` : label}
       title={failed ? `${label} failed` : label}
-      className={cn(!showLabel && 'size-6', 'text-muted-foreground', className)}
+      className={cn('text-muted-foreground', className)}
       onClick={() => void handleClick()}
       {...rest}>
       {copied ? (

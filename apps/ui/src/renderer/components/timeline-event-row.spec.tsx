@@ -155,6 +155,25 @@ describe('TimelineEventRow — content', () => {
   });
 });
 
+describe('TimelineEventRow — meta', () => {
+  it('draws the meta line under the sentence when one is given', () => {
+    const el = draw({ meta: <span>Geniro · started</span> });
+
+    expect(
+      el.querySelector('[data-slot="timeline-event-meta"]')!.textContent,
+    ).toBe('Geniro · started');
+  });
+
+  it('draws no meta line when none is given, null or undefined', () => {
+    expect(
+      draw().querySelector('[data-slot="timeline-event-meta"]'),
+    ).toBeNull();
+    expect(
+      draw({ meta: null }).querySelector('[data-slot="timeline-event-meta"]'),
+    ).toBeNull();
+  });
+});
+
 describe('TimelineEventRow — live', () => {
   it('draws a pulsing dot when the row is live', () => {
     const el = draw({ live: true });
@@ -180,10 +199,75 @@ describe('TimelineEventRow — tone', () => {
     ['warning', 'text-warning'],
     ['destructive', 'text-destructive'],
     ['accent', 'text-accent-foreground'],
-    ['muted', 'text-muted-foreground'],
+    ['muted', 'text-hint'],
   ])('colours a %s row with %s on its icon', (tone, colour) => {
     const el = draw({ tone, icon: ShieldAlert });
 
     expect(el.querySelector('svg')!.parentElement!.className).toContain(colour);
+  });
+
+  it('draws the icon in the hint colour when no tone is given', () => {
+    const el = draw({ tone: undefined, icon: ShieldAlert });
+
+    expect(el.querySelector('svg')!.parentElement!.className).toContain(
+      'text-hint',
+    );
+  });
+
+  it('puts the clock time before the icon and the actions after the text', () => {
+    const el = draw({
+      icon: ShieldAlert,
+      actions: <button type="button">Reply</button>,
+    });
+
+    const time = el.querySelector('time')!;
+    const icon = el.querySelector('svg')!;
+    const reply = el.querySelector('button')!;
+    expect(
+      time.compareDocumentPosition(icon) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+    expect(
+      icon.compareDocumentPosition(reply) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+  });
+});
+
+describe('TimelineEventRow — rail', () => {
+  it('draws the icon in a round dot before the text and the time after the sentence', () => {
+    const el = draw({ variant: 'rail', icon: ShieldAlert, tone: 'warning' });
+
+    const icon = el.querySelector('svg')!;
+    expect(icon.parentElement!.className).toContain('rounded-full');
+    expect(icon.parentElement!.className).toContain('text-warning');
+    const time = el.querySelector('time')!;
+    expect(
+      icon.compareDocumentPosition(time) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+  });
+
+  it('keeps an action outside the row activator, so pressing it does not activate the row', () => {
+    const onActivate = vi.fn();
+    const onAction = vi.fn();
+    const el = draw({
+      variant: 'rail',
+      onActivate,
+      activateLabel: 'Go to it',
+      actions: (
+        <button type="button" onClick={onAction}>
+          Open
+        </button>
+      ),
+    });
+    const activator = buttonNamed(el, 'Go to it');
+    const open = [...el.querySelectorAll<HTMLButtonElement>('button')].find(
+      (button) => button.textContent === 'Open',
+    )!;
+
+    expect(activator.contains(open)).toBe(false);
+    act(() => {
+      open.click();
+    });
+    expect(onAction).toHaveBeenCalledTimes(1);
+    expect(onActivate).not.toHaveBeenCalled();
   });
 });

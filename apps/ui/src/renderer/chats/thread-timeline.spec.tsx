@@ -226,18 +226,32 @@ describe('ThreadTimeline', () => {
 
     act(() =>
       document
-        .querySelector<HTMLButtonElement>('[data-kind="message"] > button')
+        .querySelector<HTMLButtonElement>('[data-kind="message"] button')
         ?.click(),
     );
     expect(onJump).toHaveBeenCalledWith(10);
 
     act(() =>
       document
-        .querySelector<HTMLButtonElement>('[data-kind="goal"] > button')
+        .querySelector<HTMLButtonElement>('[data-kind="goal"] button')
         ?.click(),
     );
     expect(onShowGoals).toHaveBeenCalledTimes(1);
     expect(onJump).toHaveBeenCalledTimes(1);
+  });
+
+  it('draws each row on the rail, under a Today heading', () => {
+    render({
+      timeline: state({ markers: [marker(10, 'the ask', 1)] }),
+    });
+
+    expect(
+      document.querySelector('[data-slot="timeline-day"]')?.textContent,
+    ).toBe('Today');
+    expect(rows()).toHaveLength(1);
+    expect(
+      rows()[0]!.querySelector('span[aria-hidden="true"]')?.className,
+    ).toContain('rounded-full');
   });
 
   it('opens a pull request from its own link, never from the row’s jump', () => {

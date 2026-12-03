@@ -3,35 +3,34 @@ import {
   type RunOutcomeAcceptance,
   RunOutcomeAcceptanceSchema,
 } from '../chat.types';
-import { pullRequestOutcomeKey } from './pull-request-capture';
+import {
+  parsePullRequestUrl as parseRef,
+  type PullRequestIdentity,
+  pullRequestOutcomeKey,
+  storedRefFields,
+} from './pull-request-ref';
+
+export type { PullRequestIdentity };
 
 /**
- * A github.com pull request URL as an agent writes it into `record_outcome`:
- * the pull request's own page, optionally followed by a sub-page, a query or a
- * fragment (`…/pull/12/files`, `…/pull/12#discussion_r1`). The owner/repo
- * character classes are the capture's (`PULL_REQUEST_URL_LINE`), so the two
- * agree on what a pull request's identity is.
+ * A pull request or merge request URL as an agent writes it into `record_outcome`:
+ * the page itself, optionally followed by a sub-page, a query or a fragment
+ * (`…/pull/12/files`, `…/-/merge_requests/12/diffs`, `…#note_1`). The page's own
+ * URL is then read by the shared ref parser, so the two agree on identity.
  */
-const PULL_REQUEST_URL =
-  /^https:\/\/github\.com\/([A-Za-z0-9][\w.-]*)\/([A-Za-z0-9][\w.-]*)\/pull\/(\d+)(?:[/?#].*)?$/;
+const SUB_PAGE = /^(.*?\/(?:pull|merge_requests)\/\d+)(?:[/?#].*)?$/;
 
-export interface PullRequestIdentity {
-  owner: string;
-  repo: string;
-  number: number;
-}
-
-/** The pull request a URL names, or null when it is not a github.com pull request page. */
+/** The pull request or merge request a URL names, or null when it is neither; a GitLab one carries its `kind`, `host`, `path` and canonical `url`. */
 export function parsePullRequestUrl(url: string): PullRequestIdentity | null {
-  const match = PULL_REQUEST_URL.exec(url.trim());
-  if (match === null) {
+  const page = SUB_PAGE.exec(url.trim())?.[1];
+  const ref = page === undefined ? null : parseRef(page);
+  if (ref === null) {
     return null;
   }
-  const number = Number(match[3]);
-  if (!Number.isSafeInteger(number) || number < 1) {
-    return null;
-  }
-  return { owner: match[1]!, repo: match[2]!, number };
+  const { owner, repo, number } = ref;
+  return ref.kind === 'gitlab'
+    ? { owner, repo, number, url: ref.url, ...storedRefFields(ref) }
+    : { owner, repo, number };
 }
 
 /**

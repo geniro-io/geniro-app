@@ -156,11 +156,13 @@ function timed(turn: FoldedRun['turns'][number]): boolean {
 }
 
 /** A lane's working time: its CLI's own, plus the wall clock's for the rest. */
-function workedOf(
-  run: FoldedRun,
-  lane: FoldedRun['lanes'][number],
+export function laneWorkedMs(
+  lane: Pick<FoldedRun['lanes'][number], 'memberId' | 'workedMs'> | undefined,
+  wallWorkedMs: FoldedRun['wallWorkedMs'],
 ): number | null {
-  return servedWorkedMs(lane.workedMs, run.wallWorkedMs.get(lane.memberId));
+  return lane === undefined
+    ? null
+    : servedWorkedMs(lane.workedMs, wallWorkedMs.get(lane.memberId));
 }
 
 function outcomes(turns: FoldedRun['turns']): {
@@ -221,7 +223,7 @@ export function runNodeFigures(run: FoldedRun): RunNodeFigures[] {
         agent: lane.agentKind,
         turns: lane.turns,
         ...outcomes(turns),
-        workedMs: workedOf(run, lane),
+        workedMs: laneWorkedMs(lane, run.wallWorkedMs),
         busyMs: time === undefined ? null : Math.round(time.busyMs),
         waitingOnCalleeMs:
           time === undefined ? null : Math.round(time.waitingOnCalleeMs),
@@ -321,7 +323,7 @@ export function nodeFigures(runs: readonly FoldedRun[]): NodeFigures[] {
       row.turns += lane.turns;
       row.failedTurns += own.failedTurns;
       row.cancelledTurns += own.cancelledTurns;
-      row.workedMs = plus(row.workedMs, workedOf(run, lane));
+      row.workedMs = plus(row.workedMs, laneWorkedMs(lane, run.wallWorkedMs));
       row.toolCalls += lane.toolCalls;
       row.costUsd = plus(row.costUsd, lane.costUsd);
       if (lane.costUsd !== null) {
@@ -453,7 +455,7 @@ export function modelFigures(runs: readonly FoldedRun[]): ModelFigures[] {
       row.runningTurns += turn.outcome === 'running' ? 1 : 0;
       if (timed(turn)) {
         row.timedTurns += 1;
-        row.durationMs += turn.durationMs;
+        row.durationMs += turn.workedMs;
       }
       row.toolCalls += turn.toolCalls;
       row.inputTokens = plus(row.inputTokens, turn.inputTokens);
@@ -617,7 +619,8 @@ function oneDecimal(value: number): number {
  * Per team version, newest run's version first: how many pull requests its
  * runs recorded, how many of them GitHub answered for and the run marked done,
  * and the average bot threads, human threads, pushes and failed checks after
- * that mark. A pull request two runs of a version named counts once. Absent
+ * that mark; a count a reading left unread (a GitLab merge request has no
+ * pushes) is skipped, not averaged in as zero. A pull request two runs of a version named counts once. Absent
  * when no run named a pull request.
  */
 export function pullRequestsAfterDone(
@@ -656,10 +659,14 @@ export function pullRequestsAfterDone(
         ? [countsAfter(pullRequest.read.lifecycle, done.at)]
         : [];
     });
-    const average = (pick: (count: PullRequestCountsAfter) => number) =>
-      oneDecimal(
-        counts.reduce((total, count) => total + pick(count), 0) / counts.length,
-      );
+    const average = (
+      pick: (count: PullRequestCountsAfter) => number | null,
+    ) => {
+      const read = counts.flatMap((count) => pick(count) ?? []);
+      return read.length === 0
+        ? null
+        : oneDecimal(read.reduce((total, n) => total + n, 0) / read.length);
+    };
     return {
       version: ref.number,
       current: ref.current,

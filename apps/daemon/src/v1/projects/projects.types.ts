@@ -383,10 +383,17 @@ export const BlockedTaskSchema = z
       .string()
       .describe('Why this card cannot start, in words a user can act on'),
     kind: z
-      .enum(['run-target', 'missing-team', 'stopped', 'worktree', 'overlay'])
+      .enum([
+        'run-target',
+        'missing-team',
+        'stopped',
+        'worktree',
+        'overlay',
+        'dependency',
+      ])
       .meta({ id: 'BlockedTaskKind' })
       .describe(
-        "Where the answer lies: the run settings (run-target, missing-team), a Run press on the card itself (stopped, worktree), or the project's overrides on the team's page (overlay)",
+        "Where the answer lies: the run settings (run-target, missing-team), a Run press on the card itself (stopped, worktree), the project's overrides on the team's page (overlay), or the cards it is blocked by reaching done (dependency)",
       ),
     retryInMs: z
       .number()
@@ -451,6 +458,7 @@ export interface ProjectQueueRaw {
   cap: number;
   running: number;
   waiting: number;
+  statusCounts: Record<TaskStatus, number>;
   breakerOpen: boolean;
   failureStreak: number;
   /** Set while the autopilot waits out a spent usage limit. */
@@ -481,6 +489,13 @@ export interface ProjectQueueRaw {
    */
   waitingTasks: Task[];
   /**
+   * Every live card of the project by id — where a waiting card's blockers are
+   * read from. A blocker missing here was deleted, and no longer blocks.
+   */
+  cardsById: ReadonlyMap<string, Task>;
+  /** The project's card key, which the queue's reasons name cards by. */
+  taskKey: string | null;
+  /**
    * The cards whose run the USER stopped — marked on the card by the cancel
    * settle (`Task.stoppedAt`) until a Run press starts it again, or read off a
    * run still standing `cancelled`. The splitter leaves these to the user
@@ -489,6 +504,12 @@ export interface ProjectQueueRaw {
    * carried the thread on, the moment that run settled.
    */
   stoppedTaskIds: string[];
+  /**
+   * The cards whose run COMPLETED. The settle leaves such a card where it is —
+   * the agent moves it with its report — so it can sit in an intake column the
+   * autopilot starts from; the queue skips it unless that column is a waiting one.
+   */
+  finishedTaskIds: string[];
   /**
    * Of those, the ones an INTERRUPTION stopped rather than the user, with its
    * cause (`Task.interruptedBy`) — the board says why such a card waits.
@@ -551,5 +572,88 @@ export const ProjectQueueSchema = z.object({
     .describe(
       'The cards whose agent is working right now, in no particular order — `running` is this list’s length',
     ),
+  statusCounts: z
+    .record(TaskStatusSchema, z.number().int())
+    .describe(
+      'How many of the project’s live cards stand in each column, every column named',
+    ),
 });
 export type ProjectQueue = z.infer<typeof ProjectQueueSchema>;
+
+/** What `ProjectsService.create` takes: a project as the New project dialog writes it. */
+export interface ProjectCreateInput {
+  name: string;
+  folder: string;
+  groupId?: string;
+  description?: string;
+  instructionBlocks?: ProjectInstructionBlock[];
+  agentKind?: Project['agentKind'];
+  model?: string;
+  effort?: string;
+  contextWindow?: string;
+  modelParameters?: Record<string, string>;
+  approval?: Project['approval'];
+  configDir?: string;
+  teamSlug?: string;
+  autopilotEnabled?: boolean;
+  autopilotIntakeStatus?: Project['autopilotIntakeStatus'];
+  autopilotMaxConcurrent?: number;
+  provider?: Project['provider'];
+}
+
+/** The fields a project card can show a value for, and so refuse a write over one that moved. */
+export type ExpectableProjectField =
+  | 'name'
+  | 'folder'
+  | 'groupId'
+  | 'agentKind'
+  | 'model'
+  | 'effort'
+  | 'contextWindow'
+  | 'modelParameters'
+  | 'approval'
+  | 'configDir'
+  | 'teamSlug'
+  | 'autopilotEnabled'
+  | 'autopilotIntakeStatus'
+  | 'autopilotMaxConcurrent';
+
+/** The value each field showed on the card, as the wire carries it; a write refuses when one differs. */
+export type ProjectExpectation = Partial<
+  Pick<ProjectWire, ExpectableProjectField>
+>;
+
+/** `save_project`'s arguments: a create when `projectId` is absent, else a change to that project. */
+export interface SaveProjectArgs {
+  projectId?: string;
+  name: string;
+  folder: string;
+  groupId?: string;
+  agentKind?: AgentKind;
+  model?: string;
+  effort?: string;
+  contextWindow?: string;
+  modelParameters?: Record<string, string>;
+  approval?: ChatApprovalMode;
+  /** A `<set:…>` token from `list_projects` or `read_teams`, restored to its path by the card. */
+  configDir?: string;
+  teamSlug?: string;
+  autopilotEnabled?: boolean;
+  autopilotIntakeStatus?: TaskStatus;
+  autopilotMaxConcurrent?: number;
+}
+
+export interface DeleteProjectArgs {
+  projectId: string;
+}
+
+/**
+ * What a project card reads from the modules it does not import: the user's
+ * CLI profiles (named by the settings snapshot, or by their folder), and
+ * whether a team slug names a library team.
+ */
+export interface ProjectCardSeams {
+  profileName(configDir: string): string;
+  profileDirs(): readonly string[];
+  teamExists(slug: string): Promise<boolean>;
+}

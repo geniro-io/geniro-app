@@ -117,11 +117,13 @@ describe('reportImagePaths', () => {
     ).toEqual(['/s/before.png', '/s/after.webp']);
   });
 
-  it('stops at the cap, so one report cannot flood the card', () => {
+  it('returns the images past the copy limit too, so the caller can name them', () => {
     const text = Array.from(
       { length: MAX_REPORT_IMAGES + 5 },
       (_, i) => `![${i}](/s/${i}.png)`,
     ).join('\n');
-    expect(reportImagePaths(text)).toHaveLength(MAX_REPORT_IMAGES);
+    const paths = reportImagePaths(text);
+    expect(paths).toHaveLength(MAX_REPORT_IMAGES + 5);
+    expect(paths.at(-1)).toBe(`/s/${MAX_REPORT_IMAGES + 4}.png`);
   });
 });

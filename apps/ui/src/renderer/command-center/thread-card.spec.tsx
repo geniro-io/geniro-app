@@ -77,18 +77,23 @@ function render(
 }
 
 describe('ThreadCard — the head', () => {
-  it('heads the card with the thread head, its face and its title', () => {
+  it('heads the card with its status glyph, its title and its chip line', () => {
     const el = render();
 
     expect(el.querySelector('[data-slot="thread-card-head"]')).not.toBeNull();
     expect(
-      el
-        .querySelector('[data-slot="thread-card-face"]')!
-        .getAttribute('data-face'),
-    ).toBe('unknown');
+      el.querySelector(
+        '[data-slot="thread-card-head"] [data-status="running"]',
+      ),
+    ).not.toBeNull();
     expect(
       el.querySelector('[data-slot="thread-card-title"]')!.textContent,
     ).toBe('Fix the login redirect');
+    expect(
+      el.querySelector(
+        '[data-slot="thread-card-labels"] [data-slot="thread-card-status"]',
+      ),
+    ).not.toBeNull();
   });
 
   it('keeps the Show chat, Archive and Open in Chats icons in the footer, off the title line', () => {
@@ -174,85 +179,18 @@ describe('ThreadCard — the head', () => {
       el.querySelector('[data-slot="thread-head-open-in-chats"]'),
     ).not.toBeNull();
   });
-
-  it('wears a team run’s member faces, and one agent’s glyph for one agent', () => {
-    const team = render({
-      isTeam: true,
-      agentLabel: 'dev-team',
-      face: {
-        kind: 'team',
-        people: [
-          { key: 'a', name: 'Nick Fury', avatar: null },
-          { key: 'b', name: 'Tony Stark', avatar: null },
-        ],
-        total: 6,
-      },
-    });
-    const face = team.querySelector<HTMLElement>(
-      '[data-slot="thread-card-face"]',
-    )!;
-
-    expect(face.getAttribute('data-face')).toBe('team');
-    expect(face.getAttribute('aria-label')).toBe('6 members');
-    expect(face.querySelectorAll('[data-slot="avatar"]')).toHaveLength(2);
-    expect(
-      face.querySelector('[data-slot="avatar-stack-rest"]')!.textContent,
-    ).toBe('+4');
-
-    const agent = render({
-      face: { kind: 'agent', icon: 'bot', name: 'Claude' },
-    });
-    expect(
-      agent
-        .querySelector('[data-slot="thread-card-face"]')!
-        .getAttribute('data-face'),
-    ).toBe('agent');
-  });
 });
 
-describe('ThreadCard — project colour', () => {
-  it('wears its project’s colour as a dot on the project label, in the glyph’s place', () => {
-    const label = render({
-      project: 'Geniro',
-      projectColor: 'teal',
-    }).querySelector<HTMLElement>('[data-slot="thread-card-project"]')!;
-
-    const dot = label.querySelector<HTMLElement>(
-      '[data-slot="thread-card-project-dot"]',
-    )!;
-    expect(dot.dataset.color).toBe('teal');
-    expect(label.querySelector('svg')).toBeNull();
-    expect(label.getAttribute('title')).toBe('Project Geniro');
-  });
-
-  it('wears its project’s colour as a stripe along its top, and no stripe without a coloured project', () => {
-    const stripe = render({
-      project: 'Geniro',
-      projectColor: 'teal',
-    }).querySelector<HTMLElement>('[data-slot="thread-card-project-stripe"]')!;
-    expect(stripe.dataset.color).toBe('teal');
-    expect(stripe.classList.contains('bg-group-teal')).toBe(true);
+describe('ThreadCard — project', () => {
+  it('draws no project stripe, dot or chip on the card: its block names the project', () => {
+    const el = render({ project: 'Geniro', projectColor: 'teal' });
 
     expect(
-      render({ project: 'Geniro', projectColor: null }).querySelector(
-        '[data-slot="thread-card-project-stripe"]',
-      ),
+      el.querySelector('[data-slot="thread-card-project-stripe"]'),
     ).toBeNull();
-  });
-
-  it('keeps the folder glyph and no dot when the project has no colour, and draws no label without a project', () => {
-    const plain = render({ project: 'Geniro', projectColor: null });
+    expect(el.querySelector('[data-slot="thread-card-project"]')).toBeNull();
     expect(
-      plain.querySelector('[data-slot="thread-card-project-dot"]'),
-    ).toBeNull();
-    expect(
-      plain.querySelector('[data-slot="thread-card-project"] svg'),
-    ).not.toBeNull();
-
-    const none = render({ project: null, projectColor: null });
-    expect(none.querySelector('[data-slot="thread-card-project"]')).toBeNull();
-    expect(
-      none.querySelector('[data-slot="thread-card-project-dot"]'),
+      el.querySelector('[data-slot="thread-card-project-dot"]'),
     ).toBeNull();
   });
 });
@@ -277,18 +215,103 @@ describe('ThreadCard — content', () => {
     },
   );
 
-  it.each<[ThreadAttention, string]>([
-    ['blocked', 'bg-destructive/5'],
-    ['working', 'bg-success/5'],
-    ['question', 'bg-warning/10'],
-    ['quiet', 'bg-card'],
-    ['inactive', 'opacity-70'],
-    ['done', 'bg-muted/40'],
-  ])('colours a %s card by where it stands', (attention, tint) => {
-    const el = render({ attention });
+  const FAILED_TINT =
+    'bg-[image:linear-gradient(var(--destructive-soft),var(--destructive-soft))]';
 
-    expect(el.dataset.attention).toBe(attention);
-    expect(el.classList.contains(tint)).toBe(true);
+  it.each<[ThreadAttention, boolean]>([
+    ['blocked', true],
+    ['working', false],
+    ['question', false],
+    ['quiet', false],
+    ['inactive', false],
+    ['done', false],
+  ])(
+    'grounds a %s card on the opaque card colour, tinted only when failed, with no coloured edge',
+    (attention, tinted) => {
+      const el = render({ attention });
+
+      expect(el.dataset.attention).toBe(attention);
+      expect(el.classList.contains('bg-card')).toBe(true);
+      expect(el.classList.contains(FAILED_TINT)).toBe(tinted);
+      expect(el.className).not.toMatch(/bg-destructive-soft/);
+      expect(el.className).not.toMatch(/border-(destructive|success|warning)/);
+    },
+  );
+
+  it('offers Answer as a tonal button, not the filled primary', () => {
+    const answer = render({
+      attention: 'question',
+      onAnswer: () => undefined,
+    }).querySelector<HTMLElement>('[data-slot="thread-card-answer"]')!;
+
+    expect(answer.className).toContain('bg-accent');
+    expect(answer.className).not.toContain('bg-primary');
+  });
+
+  it('marks only a question card with the straight attention bar', () => {
+    expect(
+      render({ attention: 'question' }).querySelector(
+        '[data-slot="attention-bar"]',
+      ),
+    ).not.toBeNull();
+    expect(
+      render({ attention: 'working' }).querySelector(
+        '[data-slot="attention-bar"]',
+      ),
+    ).toBeNull();
+  });
+
+  it('fades only a card idle for over a day, leaving a done card at full strength', () => {
+    const cardOf = (el: HTMLElement): HTMLElement =>
+      el.closest<HTMLElement>('[data-slot="thread-card"]') ??
+      el.querySelector<HTMLElement>('[data-slot="thread-card"]')!;
+    expect(
+      cardOf(render({ attention: 'inactive' })).classList.contains(
+        'opacity-[.55]',
+      ),
+    ).toBe(true);
+    expect(
+      cardOf(render({ attention: 'done' })).classList.contains('opacity-[.55]'),
+    ).toBe(false);
+    expect(
+      render({ attention: 'done' })
+        .querySelector('[data-slot="thread-card-title"]')!
+        .classList.contains('text-foreground'),
+    ).toBe(true);
+  });
+
+  it.each<[ThreadAttention, string, string]>([
+    ['question', 'Question for you', 'needs-input'],
+    ['blocked', 'Failed', 'failed'],
+    ['working', 'Awaiting reply', 'awaiting'],
+    ['working', 'Working', 'running'],
+    ['done', 'Done', 'completed'],
+    ['quiet', 'Idle', 'idle'],
+  ])(
+    'draws the chat list glyph for a %s card reading "%s"',
+    (attention, statusText, glyph) => {
+      const el = render({ attention, statusText });
+
+      expect(
+        el.querySelector(
+          `[data-slot="thread-card-head"] [data-status="${glyph}"]`,
+        ),
+      ).not.toBeNull();
+    },
+  );
+
+  it('lifts a card by its tint on hover, never by a shadow, and shows its actions on hover, focus or touch', () => {
+    const el = render({ onToggleCard: vi.fn() });
+
+    expect(el.className).not.toContain('hover:shadow-md');
+    expect(el.className).toContain('hover:bg-accent/50');
+    const actions = el.querySelector<HTMLElement>(
+      '[data-slot="thread-card-actions"]',
+    )!;
+    expect(actions.className).toContain('opacity-0');
+    expect(actions.className).toContain('group-hover:opacity-100');
+    expect(actions.className).toContain('group-focus-within:opacity-100');
+    expect(actions.className).toContain('pointer-coarse:opacity-100');
   });
 
   it('folds a long title onto two lines rather than cutting it to one, whole in its tooltip', () => {
@@ -346,7 +369,9 @@ describe('ThreadCard — content', () => {
   });
 
   it('shows the pull request with its number and state word', () => {
-    const el = render({ pullRequest: { number: 412, state: 'merged' } });
+    const el = render({
+      pullRequest: { number: 412, state: 'merged', url: null },
+    });
 
     const chip = el.querySelector<HTMLElement>(
       '[data-slot="thread-card-pull-request"]',
@@ -363,15 +388,13 @@ describe('ThreadCard — content', () => {
     ).toBeNull();
   });
 
-  it('labels the agent, or the team by its name, and the project — never the roster handle', () => {
+  it('labels the agent, or the team by its name, and draws no project chip — never the roster handle', () => {
     const el = render({ agentLabel: 'claude', project: 'Geniro' });
 
     expect(
       el.querySelector('[data-slot="thread-card-agent"]')!.textContent,
     ).toBe('claude');
-    expect(
-      el.querySelector('[data-slot="thread-card-project"]')!.textContent,
-    ).toBe('Geniro');
+    expect(el.querySelector('[data-slot="thread-card-project"]')).toBeNull();
     expect(el.textContent).not.toMatch(/\bt\d+\b/);
     expect(
       render({ agentLabel: 'dev-team', isTeam: true })
@@ -468,14 +491,16 @@ describe('ThreadCard — labels', () => {
   });
 });
 
-describe('ThreadCard — motion', () => {
-  it('runs a border around a working card, and breathes in warning while it waits on the user', () => {
+describe('ThreadCard — working', () => {
+  it('spins the glyph of a working card and draws no loader, with no looping border or glow', () => {
     const working = render({ attention: 'working' });
-    expect(working.classList.contains('cc-running-border')).toBe(true);
-    expect(working.classList.contains('cc-breathe-success')).toBe(false);
+    expect(
+      working.querySelector('[data-status="running"].animate-spin'),
+    ).not.toBeNull();
+    expect(working.querySelector('[data-slot="spinner"]')).toBeNull();
+    expect(working.className).not.toMatch(/cc-running-border|cc-breathe/);
     const asking = render({ attention: 'question', onAnswer: vi.fn() });
-    expect(asking.classList.contains('cc-breathe-warning')).toBe(true);
-    expect(asking.classList.contains('cc-running-border')).toBe(false);
+    expect(asking.className).not.toMatch(/cc-running-border|cc-breathe/);
   });
 
   it.each<ThreadAttention>([
@@ -484,10 +509,10 @@ describe('ThreadCard — motion', () => {
     'quiet',
     'inactive',
     'done',
-  ])('gives a %s card neither the running border nor a breath', (attention) => {
-    const el = render({ attention });
-    expect(el.classList.contains('cc-running-border')).toBe(false);
-    expect(el.className.includes('cc-breathe')).toBe(false);
+  ])('shows no loader on a %s card', (attention) => {
+    expect(
+      render({ attention }).querySelector('[data-slot="spinner"]'),
+    ).toBeNull();
   });
 });
 
@@ -507,7 +532,7 @@ describe('ThreadCard — archive', () => {
     expect(archive).toHaveBeenCalledTimes(1);
   });
 
-  it('offers the footer Archive only on a finished thread, and it archives the same thread', () => {
+  it('offers the worded Archive only on a finished thread, as its one archive control, and it archives the same thread', () => {
     const archive = vi.fn();
     const finished = render(
       { runId: 'run-1', attention: 'done' },
@@ -516,7 +541,7 @@ describe('ThreadCard — archive', () => {
 
     expect(
       finished.querySelector('[data-slot="thread-head-archive"]'),
-    ).not.toBeNull();
+    ).toBeNull();
     act(() => {
       finished
         .querySelector<HTMLButtonElement>('[data-slot="thread-card-archive"]')!
@@ -531,6 +556,9 @@ describe('ThreadCard — archive', () => {
     expect(
       working.querySelector('[data-slot="thread-card-archive"]'),
     ).toBeNull();
+    expect(
+      working.querySelector('[data-slot="thread-head-archive"]'),
+    ).not.toBeNull();
   });
 
   it('draws no archive without a provider standing, even on a finished thread', () => {

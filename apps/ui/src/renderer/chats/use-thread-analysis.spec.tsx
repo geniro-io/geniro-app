@@ -6,7 +6,6 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { DaemonApis } from '../daemon-api';
 import type { DaemonClient, RunStatusEvent } from '../daemon-client';
 import {
-  isAnalysisRun,
   type ThreadAnalysisMark,
   useThreadAnalysis,
 } from './use-thread-analysis';
@@ -31,6 +30,8 @@ function harness(analysis: unknown) {
       listeners.add(listener);
       return () => listeners.delete(listener);
     },
+    onRunDeleted: () => () => {},
+    onReconnect: () => () => {},
   } as unknown as DaemonClient;
   const getThreadAnalysis = vi.fn(async () => ({ analysis }));
   const chatApi = { getThreadAnalysis } as unknown as DaemonApis['chats'];
@@ -136,21 +137,5 @@ describe('useThreadAnalysis', () => {
     h.getThreadAnalysis.mockImplementationOnce(() => new Promise(() => {}));
     await h.render('other');
     expect(h.mark()).toBe('none');
-  });
-});
-
-describe('isAnalysisRun', () => {
-  it('tells a thread’s, a team’s or a system analysis from any other run', () => {
-    const none = {
-      analysisSourceRunId: null,
-      analysisTeamSlug: null,
-      analysisPurpose: null,
-    };
-
-    expect(isAnalysisRun(none)).toBe(false);
-    expect(isAnalysisRun({ ...none, analysisSourceRunId: 'src' })).toBe(true);
-    expect(isAnalysisRun({ ...none, analysisTeamSlug: 'team' })).toBe(true);
-    expect(isAnalysisRun({ ...none, analysisPurpose: 'system' })).toBe(true);
-    expect(isAnalysisRun({ ...none, analysisPurpose: 'lessons' })).toBe(false);
   });
 });

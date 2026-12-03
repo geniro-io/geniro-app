@@ -1,12 +1,13 @@
 // @vitest-environment jsdom
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { stubCssZoom } from '../../__tests__/stub-css-zoom';
+import { stubTopLayer } from '../../__tests__/stub-top-layer';
 import { Dialog } from './dialog';
 import { Menu } from './menu';
-import { Popover } from './popover';
+import { Popover, POPOVER_PANEL_SELECTOR } from './popover';
 
 /**
  * The `anchor` contract, and only that.
@@ -134,9 +135,9 @@ describe('the shared floating surface', () => {
     for (const surface of [popover, menu]) {
       const classes = surface.className.split(/\s+/);
       expect(classes).toContain('shadow-panel-lg');
-      expect(classes).toContain('border-border/60');
-      expect(classes).toContain('rounded-xl');
-      expect(classes).toContain('bg-popover');
+      expect(classes).toContain('border-border');
+      expect(classes).toContain('rounded-card');
+      expect(classes).toContain('bg-card');
     }
   });
 
@@ -346,6 +347,39 @@ describe('Popover — anchor="viewport"', () => {
   });
 });
 
+describe('Popover — the top layer', () => {
+  let topLayer: ReturnType<typeof stubTopLayer>;
+  beforeEach(() => {
+    topLayer = stubTopLayer();
+  });
+  afterEach(() => {
+    topLayer.restore();
+  });
+
+  it('shows a viewport panel in the top layer once, over any stacking context above its trigger', () => {
+    const container = render(
+      <div style={{ position: 'absolute', zIndex: 30 }}>
+        <Harness anchor="viewport" rect={{ bottom: 140, right: 900 }} />
+      </div>,
+    );
+    const panel = panelOf(container)!;
+    act(() => {
+      window.dispatchEvent(new Event('resize'));
+    });
+
+    expect(panel.getAttribute('popover')).toBe('manual');
+    expect(panel.matches(':popover-open')).toBe(true);
+    expect(topLayer.shown).toEqual([panel]);
+  });
+
+  it('leaves an ancestor-anchored panel in its ancestor’s layer', () => {
+    const panel = panelOf(render(<Harness />))!;
+
+    expect(panel.hasAttribute('popover')).toBe(false);
+    expect(topLayer.shown).toEqual([]);
+  });
+});
+
 /**
  * A picker opened from INSIDE a floating panel.
  *
@@ -488,6 +522,77 @@ describe('Popover — focus entering a frame', () => {
     blurInto(null);
 
     expect(onClose).not.toHaveBeenCalled();
+  });
+});
+
+describe('Popover — a dialog opened from inside it', () => {
+  function press(target: Element | null): void {
+    act(() => {
+      target?.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }));
+    });
+  }
+
+  function Hosting({ onClose }: { onClose: () => void }): React.JSX.Element {
+    return (
+      <>
+        <button type="button">elsewhere</button>
+        <Popover open onClose={onClose} label="Panel">
+          <Dialog open onClose={vi.fn()} title="Page">
+            <input aria-label="Field in the dialog" />
+            <iframe title="page" />
+          </Dialog>
+        </Popover>
+      </>
+    );
+  }
+
+  it('stays open on a press inside that dialog, which lives in the body', () => {
+    const onClose = vi.fn();
+    render(<Hosting onClose={onClose} />);
+    const field = document.querySelector('[aria-label="Field in the dialog"]');
+
+    expect(field?.closest(POPOVER_PANEL_SELECTOR)).toBeNull();
+    press(field);
+
+    expect(onClose).not.toHaveBeenCalled();
+  });
+
+  it('stays open when focus enters a frame in that dialog', () => {
+    const onClose = vi.fn();
+    render(<Hosting onClose={onClose} />);
+
+    act(() => {
+      document.querySelector<HTMLIFrameElement>('iframe')?.focus();
+      window.dispatchEvent(new Event('blur'));
+    });
+
+    expect(document.activeElement?.tagName).toBe('IFRAME');
+    expect(onClose).not.toHaveBeenCalled();
+  });
+
+  it('still closes on a press outside both', () => {
+    const onClose = vi.fn();
+    const container = render(<Hosting onClose={onClose} />);
+
+    press(container.querySelector('button'));
+
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it('still closes on a press elsewhere in a dialog that holds the popover', () => {
+    const onClose = vi.fn();
+    render(
+      <Dialog open onClose={vi.fn()} title="Outer">
+        <input aria-label="Outer field" />
+        <Popover open onClose={onClose} label="Panel">
+          Body
+        </Popover>
+      </Dialog>,
+    );
+
+    press(document.querySelector('[aria-label="Outer field"]'));
+
+    expect(onClose).toHaveBeenCalledTimes(1);
   });
 });
 

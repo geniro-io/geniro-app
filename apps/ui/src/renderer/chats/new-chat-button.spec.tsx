@@ -75,13 +75,18 @@ const plus = (): HTMLButtonElement =>
   container.querySelector<HTMLButtonElement>('[aria-label="New chat"]')!;
 
 const rows = (): HTMLElement[] => [
-  ...container.querySelectorAll<HTMLElement>('[role="option"]'),
+  ...document.querySelectorAll<HTMLElement>('[role="option"]'),
 ];
 
-/** React synthesizes onMouseEnter from a bubbling `mouseover`. */
-function hover(el: HTMLElement): void {
+const arrow = (): HTMLButtonElement =>
+  container.querySelector<HTMLButtonElement>(
+    '[aria-label="Saved configurations"]',
+  )!;
+
+/** The arrow is the menu's one way in. */
+function openMenu(): void {
   act(() => {
-    el.dispatchEvent(new MouseEvent('mouseover', { bubbles: true }));
+    arrow().dispatchEvent(new MouseEvent('click', { bubbles: true }));
   });
 }
 
@@ -104,13 +109,13 @@ describe('NewChatButton', () => {
     expect(rows()).toHaveLength(0);
   });
 
-  it('hovering reveals the saved configurations', () => {
+  it('the arrow reveals the saved configurations', () => {
     render([
       config({ id: 'a', name: 'Geniro app' }),
       config({ id: 'b', name: 'Sibling repo', target: 'cursor-agent' }),
     ]);
 
-    hover(plus());
+    openMenu();
 
     const labels = rows().map((row) => row.textContent);
     expect(labels.some((l) => l?.includes('Geniro app'))).toBe(true);
@@ -125,7 +130,7 @@ describe('NewChatButton', () => {
       config({ id: 'd', name: 'Site preview', projectId: 'p-site' }),
     ]);
 
-    hover(plus());
+    openMenu();
 
     const groups = [
       ...document.querySelectorAll<HTMLElement>('[data-slot="menu-group"]'),
@@ -157,7 +162,7 @@ describe('NewChatButton', () => {
       wanted,
     ]);
 
-    hover(plus());
+    openMenu();
     click(rows().find((r) => r.textContent?.includes('Sibling repo'))!);
 
     expect(onApply).toHaveBeenCalledWith(wanted);
@@ -168,7 +173,7 @@ describe('NewChatButton', () => {
     // new chat starts is reached from the control that starts one.
     const { onCreate, onApply } = render();
 
-    hover(plus());
+    openMenu();
     click(rows().find((r) => r.textContent?.includes('New configuration'))!);
 
     expect(onCreate).toHaveBeenCalledTimes(1);
@@ -177,7 +182,7 @@ describe('NewChatButton', () => {
 
   it('offers managing them, but only once there is one to manage', () => {
     const { onManage } = render();
-    hover(plus());
+    openMenu();
     click(
       rows().find((r) => r.textContent?.includes('Manage configurations'))!,
     );
@@ -190,7 +195,7 @@ describe('NewChatButton', () => {
     root = createRoot(container);
 
     render([]);
-    hover(plus());
+    openMenu();
     const labels = rows().map((row) => row.textContent);
     // Nothing to manage yet, so the row that would open an empty list is gone —
     // while creating the first one stays offered.
@@ -200,202 +205,48 @@ describe('NewChatButton', () => {
     expect(labels.some((l) => l?.includes('New configuration'))).toBe(true);
   });
 
-  it('survives the pointer crossing the gap between button and panel', () => {
-    // The panel hangs 6px below the trigger and that gap belongs to neither, so
-    // a menu that closed on the first mouseleave could never be reached.
-    vi.useFakeTimers();
-    render();
-    hover(plus());
-
-    act(() => {
-      plus().dispatchEvent(new MouseEvent('mouseout', { bubbles: true }));
-    });
-    // Back inside before the grace period elapses.
-    act(() => {
-      vi.advanceTimersByTime(60);
-    });
-    hover(plus());
-    act(() => {
-      vi.advanceTimersByTime(500);
-    });
-
-    expect(rows().length).toBeGreaterThan(0);
-  });
-
-  it('stays open once the pointer reaches the PANEL, not only the button', () => {
-    // The real trip: off the +, across the gap, onto a row. The test above
-    // returns to the + itself, so it stayed green while arriving on the panel
-    // let the scheduled close fire and took the menu away under the pointer.
-    // Both events name `document.body` — the gap is outside the React tree —
-    // because React drops a `mouseover` whose relatedTarget is its own root.
-    vi.useFakeTimers();
-    const { onApply } = render();
-    hover(plus());
-
-    act(() => {
-      plus().dispatchEvent(
-        new MouseEvent('mouseout', {
-          bubbles: true,
-          relatedTarget: document.body,
-        }),
-      );
-    });
-    act(() => {
-      vi.advanceTimersByTime(60);
-    });
-    const row = rows().find((r) => r.textContent?.includes('Geniro app'))!;
-    act(() => {
-      row.dispatchEvent(
-        new MouseEvent('mouseover', {
-          bubbles: true,
-          relatedTarget: document.body,
-        }),
-      );
-    });
-    act(() => {
-      vi.advanceTimersByTime(500);
-    });
-
-    expect(rows().length).toBeGreaterThan(0);
-    click(rows().find((r) => r.textContent?.includes('Geniro app'))!);
-    expect(onApply).toHaveBeenCalledTimes(1);
-  });
-
-  it('closes at once when the pointer leaves the + away from the menu', () => {
-    vi.useFakeTimers();
-    render();
-    hover(plus());
-    container.querySelector<HTMLElement>(
-      '[data-slot="menu-panel"]',
-    )!.getBoundingClientRect = () =>
-      ({
-        left: 0,
-        right: 200,
-        top: 130,
-        bottom: 330,
-        width: 200,
-        height: 200,
-      }) as DOMRect;
-    const moveTo = (x: number, y: number): void => {
-      act(() => {
-        document.dispatchEvent(
-          new MouseEvent('mousemove', { clientX: x, clientY: y }),
-        );
-      });
-    };
-
-    act(() => {
-      plus().dispatchEvent(
-        new MouseEvent('mouseout', {
-          bubbles: true,
-          relatedTarget: document.body,
-          clientX: 100,
-          clientY: 100,
-        }),
-      );
-    });
-    moveTo(100, 115);
-    expect(rows().length).toBeGreaterThan(0);
-
-    moveTo(100, 60);
-    expect(rows()).toHaveLength(0);
-  });
-
   it('the keyboard can reach the configurations too', () => {
-    // The button's own click is the new thread, so without this the menu would
-    // be pointer-only.
+    // The left half's own click is the new thread, so the arrow is the way in:
+    // a real button in the tab order, which Enter and Space press.
     render();
 
-    act(() => {
-      plus().dispatchEvent(
-        new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true }),
-      );
-    });
-
+    expect(arrow().tagName).toBe('BUTTON');
+    expect(arrow().tabIndex).toBe(0);
+    expect(arrow().getAttribute('aria-haspopup')).toBe('menu');
+    openMenu();
+    expect(arrow().getAttribute('aria-expanded')).toBe('true');
     expect(rows().length).toBeGreaterThan(0);
+  });
+
+  it('draws no bookmark button beside the split button', () => {
+    render();
+    expect(
+      [...container.querySelectorAll('button')].map((b) =>
+        b.getAttribute('aria-label'),
+      ),
+    ).toEqual(['New chat', 'Saved configurations']);
+  });
+
+  it('does not open on hover', () => {
+    render();
+    act(() => {
+      arrow().dispatchEvent(new MouseEvent('mouseover', { bubbles: true }));
+    });
+    expect(rows()).toHaveLength(0);
   });
 });
 
 describe('NewChatButton on a touch screen', () => {
-  it('starts the chat on a TAP, rather than opening the menu on the hover a tap simulates', () => {
-    const { onNewChat } = render();
-
-    act(() => {
-      plus().dispatchEvent(
-        new PointerEvent('pointerover', {
-          bubbles: true,
-          pointerType: 'touch',
-        }),
-      );
-      plus().dispatchEvent(new MouseEvent('mouseover', { bubbles: true }));
-    });
-    expect(rows()).toHaveLength(0);
-
-    click(plus());
-    expect(onNewChat).toHaveBeenCalledTimes(1);
-  });
-
-  it('also ignores the hover after a touch that began with pointerdown alone', () => {
-    render();
-
-    act(() => {
-      plus().dispatchEvent(
-        new PointerEvent('pointerdown', {
-          bubbles: true,
-          pointerType: 'touch',
-        }),
-      );
-      plus().dispatchEvent(new MouseEvent('mouseover', { bubbles: true }));
-    });
-
-    expect(rows()).toHaveLength(0);
-  });
-
-  it('opens on hover again once a MOUSE comes back, on a touchscreen laptop', () => {
-    render();
-    act(() => {
-      plus().dispatchEvent(
-        new PointerEvent('pointerover', {
-          bubbles: true,
-          pointerType: 'touch',
-        }),
-      );
-      plus().dispatchEvent(
-        new PointerEvent('pointerout', { bubbles: true, pointerType: 'touch' }),
-      );
-      plus().dispatchEvent(
-        new PointerEvent('pointerover', {
-          bubbles: true,
-          pointerType: 'mouse',
-        }),
-      );
-      plus().dispatchEvent(new MouseEvent('mouseover', { bubbles: true }));
-    });
-
-    expect(rows().length).toBeGreaterThan(0);
-  });
-
-  it('reaches the saved configurations from their own button, the phone’s way in', () => {
+  it('reaches the saved configurations from the arrow, the phone’s way in', () => {
     const { onApply } = render();
-    const button = container.querySelector<HTMLButtonElement>(
-      '[aria-label="Saved configurations"]',
-    )!;
-    // Shown below `sm` and on any touch screen; hidden for a hovering pointer.
-    expect(button.classList.contains('hidden')).toBe(true);
-    expect(button.classList.contains('max-sm:inline-flex')).toBe(true);
-    expect(button.classList.contains('pointer-coarse:inline-flex')).toBe(true);
-
-    click(button);
+    openMenu();
     click(rows()[0]!);
-
     expect(onApply).toHaveBeenCalledTimes(1);
   });
 
   it('closes the menu again from the same button', () => {
     render();
-    const button = container.querySelector<HTMLButtonElement>(
-      '[aria-label="Saved configurations"]',
-    )!;
+    const button = arrow();
     const press = (): void => {
       act(() => {
         button.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }));
@@ -421,16 +272,5 @@ describe('NewChatButton on a touch screen', () => {
     document.removeEventListener('mousedown', seen);
 
     expect(seen).toHaveBeenCalledTimes(1);
-  });
-
-  it('does not open on hover over the bookmark, which a click then toggles', () => {
-    render();
-    hover(
-      container.querySelector<HTMLButtonElement>(
-        '[aria-label="Saved configurations"]',
-      )!,
-    );
-
-    expect(rows()).toHaveLength(0);
   });
 });

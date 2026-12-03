@@ -61,6 +61,11 @@ function cellClass<Row>(column: FigureColumn<Row>): string {
 /**
  * A compact ruled table of daemon figures: one row per thing measured, one column
  * per figure. A figure nothing measured is the caller's dash, never a zero.
+ *
+ * With `template` (a CSS grid template, one track per column) it is the
+ * redesign's ranked table instead: a 26px header in the hint tone over rows of
+ * at least 36px split by a hairline, each cell cut with an ellipsis, so a bar
+ * cell can take exactly the width its track gives.
  */
 export function FigureTable<Row>({
   columns,
@@ -68,6 +73,7 @@ export function FigureTable<Row>({
   rowKey,
   emptyLabel,
   ariaLabel,
+  template,
   className,
   sort,
 }: {
@@ -76,6 +82,7 @@ export function FigureTable<Row>({
   rowKey: (row: Row) => string;
   emptyLabel: string;
   ariaLabel: string;
+  template?: string;
   className?: string;
   sort?: FigureTableSort;
 }): React.JSX.Element {
@@ -83,9 +90,25 @@ export function FigureTable<Row>({
     return (
       <p
         data-slot="figure-table-empty"
-        className="text-sm text-muted-foreground">
+        className={
+          template === undefined
+            ? 'text-[13px] text-muted-foreground'
+            : 'text-[12.5px] text-hint'
+        }>
         {emptyLabel}
       </p>
+    );
+  }
+  if (template !== undefined) {
+    return (
+      <GridFigureTable
+        columns={columns}
+        rows={rows}
+        rowKey={rowKey}
+        ariaLabel={ariaLabel}
+        template={template}
+        className={className}
+      />
     );
   }
   return (
@@ -99,9 +122,9 @@ export function FigureTable<Row>({
       <table
         data-slot="figure-table"
         aria-label={ariaLabel}
-        className="w-full text-sm">
+        className="w-full text-[13px]">
         <thead>
-          <tr className="border-b border-border text-xs text-muted-foreground">
+          <tr className="border-b border-border text-[11.5px] text-muted-foreground">
             {columns.map((column) => {
               const sortKey = sort === undefined ? undefined : column.sortKey;
               const sorted = sortKey !== undefined && sort?.key === sortKey;
@@ -120,13 +143,13 @@ export function FigureTable<Row>({
                       title={`Sort by ${column.header}`}
                       onClick={() => sort?.onSort(sortKey)}
                       className={cn(
-                        'inline-flex cursor-pointer items-center gap-1 rounded-sm text-xs font-medium outline-none hover:text-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50',
+                        'focus-outline inline-flex cursor-pointer items-center gap-1 rounded-sm font-medium transition-colors hover:text-foreground',
                         sorted && 'text-foreground',
                       )}>
                       {column.header}
                       <ArrowDown
                         aria-hidden
-                        className={cn('size-3', !sorted && 'invisible')}
+                        className={cn('size-[12px]', !sorted && 'invisible')}
                       />
                     </button>
                   )}
@@ -153,5 +176,79 @@ export function FigureTable<Row>({
         </tbody>
       </table>
     </div>
+  );
+}
+
+const GRID_LINE = 'grid items-center gap-x-[14px]';
+
+function gridCell(align: 'start' | 'end' | undefined): string {
+  return cn('min-w-0 truncate', align === 'end' && 'text-right tabular-nums');
+}
+
+function GridFigureTable<Row>({
+  columns,
+  rows,
+  rowKey,
+  ariaLabel,
+  template,
+  className,
+}: {
+  columns: readonly FigureColumn<Row>[];
+  rows: readonly Row[];
+  rowKey: (row: Row) => string;
+  ariaLabel: string;
+  template: string;
+  className?: string;
+}): React.JSX.Element {
+  return (
+    <table
+      role="table"
+      aria-label={ariaLabel}
+      data-slot="figure-table"
+      data-layout="grid"
+      className={cn(
+        'block w-full text-[12.5px] max-sm:text-[14px]',
+        className,
+      )}>
+      <thead role="rowgroup" className="block">
+        <tr
+          role="row"
+          className={cn(GRID_LINE, 'min-h-[26px] text-[11.5px] text-hint')}
+          style={{ gridTemplateColumns: template }}>
+          {columns.map((column) => (
+            <th
+              key={column.header}
+              role="columnheader"
+              scope="col"
+              className={cn(
+                gridCell(column.align),
+                'text-left font-normal',
+                column.align === 'end' && 'text-right',
+              )}>
+              {column.header}
+            </th>
+          ))}
+        </tr>
+      </thead>
+      <tbody role="rowgroup" className="block">
+        {rows.map((row) => (
+          <tr
+            key={rowKey(row)}
+            role="row"
+            className={cn(GRID_LINE, 'min-h-[36px] border-t border-border')}
+            style={{ gridTemplateColumns: template }}>
+            {columns.map((column) => (
+              <td
+                key={column.header}
+                role="cell"
+                title={column.title?.(row)}
+                className={gridCell(column.align)}>
+                {column.cell(row)}
+              </td>
+            ))}
+          </tr>
+        ))}
+      </tbody>
+    </table>
   );
 }

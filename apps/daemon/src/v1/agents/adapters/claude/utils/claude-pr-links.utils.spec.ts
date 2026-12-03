@@ -102,12 +102,22 @@ describe('readClaudeSessionPullRequests', () => {
     expect(await readClaudeSessionPullRequests(profile, SESSION)).toEqual([]);
   });
 
-  it('skips a host other than github.com and a number that disagrees with the URL', async () => {
+  it('keeps a merge request on any GitLab host whose number matches its URL', async () => {
     const profile = profileWith([
       prLink(7, {
         prUrl: 'https://gitlab.example.com/acme/app/-/merge_requests/7',
       }),
+    ]);
+
+    expect(await numbers(profile)).toEqual([7]);
+  });
+
+  it('skips a number that disagrees with the URL, on either host', async () => {
+    const profile = profileWith([
       prLink(8, { prUrl: 'https://github.com/acme/platform/pull/9' }),
+      prLink(9, {
+        prUrl: 'https://gitlab.example.com/acme/app/-/merge_requests/7',
+      }),
     ]);
 
     expect(await readClaudeSessionPullRequests(profile, SESSION)).toEqual([]);

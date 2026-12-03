@@ -1,6 +1,9 @@
 import type { Meta, StoryObj } from '@storybook/react-vite';
 
-import type { PullRequestRefResult } from '../../shared/contracts';
+import type {
+  PullRequestChecks,
+  PullRequestRefResult,
+} from '../../shared/contracts';
 import type {
   OpenMonitor,
   StageProgress,
@@ -11,7 +14,6 @@ import type { AgentThread } from './agent-activity';
 import {
   ComposerShelf,
   FolderChangesChip,
-  LeadChip,
   RunningMonitorChips,
   RunningShellChips,
   RunningSubagentChips,
@@ -22,10 +24,10 @@ import {
   WaitingMessagesChip,
 } from './composer-shelf';
 import type { RunGoals } from './goals-section';
-import { ProgressChip } from './progress-dialog';
 import type { ShellRun } from './shell-activity';
 import type { AgentTaskRow } from './task-payload';
 import { ThreadUiMemoryContext } from './thread-ui-memory';
+import { TimelineChip } from './timeline-tab';
 
 function note(seq: number, over: Partial<TeamNote>): TeamNote {
   return {
@@ -243,7 +245,7 @@ export const OnAPhone: Story = {
             <>
               <TeamNotesChip {...args} notes={manyNotes} />
               <TaskListChip done={5} total={5} tasks={tasks} live={false} />
-              <ProgressChip goals={goals} stages={stages} onOpen={() => {}} />
+              <TimelineChip goals={goals} stages={stages} onOpen={() => {}} />
             </>
           }>
           <ThreadPullRequestChips results={[pullRequest]} />
@@ -255,7 +257,7 @@ export const OnAPhone: Story = {
 
 export const OnTheShelf: Story = {
   render: (args) => (
-    <div className="w-[720px]">
+    <div className="w-[760px] bg-background p-5">
       <ComposerShelf
         status={
           <>
@@ -269,7 +271,7 @@ export const OnTheShelf: Story = {
             <RunningSubagentChips running={1} threads={threads} />
             <TeamNotesChip {...args} />
             <TaskListChip done={1} total={3} tasks={tasks} live={true} />
-            <ProgressChip goals={goals} stages={stages} onOpen={() => {}} />
+            <TimelineChip goals={goals} stages={stages} onOpen={() => {}} />
           </>
         }>
         <FolderChangesChip
@@ -284,7 +286,7 @@ export const OnTheShelf: Story = {
 
 export const ChangesCutShort: Story = {
   render: () => (
-    <div className="w-[720px]">
+    <div className="w-[760px] bg-background p-5">
       <ComposerShelf>
         <FolderChangesChip
           summary={{ files: 500, added: 41_547, removed: 12_146 }}
@@ -298,15 +300,37 @@ export const ChangesCutShort: Story = {
 
 export const RelayLeadOnTheShelf: Story = {
   render: (args) => (
-    <div className="w-[720px]">
+    <div className="w-[760px] bg-background p-5">
       <ComposerShelf
         status={
           <>
             <TeamNotesChip {...args} />
-            <ProgressChip goals={goals} stages={stages} onOpen={() => {}} />
+            <TimelineChip goals={goals} stages={stages} onOpen={() => {}} />
           </>
         }>
-        <LeadChip name="Backend Engineer" />
+        <ThreadPullRequestChips results={[pullRequest]} />
+      </ComposerShelf>
+    </div>
+  ),
+};
+
+/** A shelf narrowed to an iPad column with the browser open: its chips do not fit, so it scrolls sideways. */
+export const ChipsScrollOnANarrowShelf: Story = {
+  render: (args) => (
+    <div className="w-[320px] bg-background p-5">
+      <ComposerShelf
+        status={
+          <>
+            <TeamNotesChip {...args} />
+            <TaskListChip done={2} total={6} tasks={tasks} live={false} />
+            <TimelineChip goals={goals} stages={stages} onOpen={() => {}} />
+          </>
+        }>
+        <ThreadProjectChip project={{ id: 'p-billing', name: 'Billing' }} />
+        <FolderChangesChip
+          summary={{ files: 3, added: 26, removed: 1 }}
+          onOpen={() => {}}
+        />
         <ThreadPullRequestChips results={[pullRequest]} />
       </ComposerShelf>
     </div>
@@ -337,7 +361,7 @@ const WAITING: WaitingMessageDto[] = [
 /** The waiting-messages chip beside the team notes counter, which is where it sits. */
 export const WaitingMessagesChipStory: Story = {
   render: () => (
-    <div className="w-[720px]">
+    <div className="w-[760px] bg-background p-5">
       <ComposerShelf
         status={
           <WaitingMessagesChip messages={WAITING} onRemove={async () => {}} />
@@ -350,7 +374,7 @@ export const WaitingMessagesChipStory: Story = {
 
 export const ProjectOnTheShelf: Story = {
   render: (args) => (
-    <div className="w-[720px]">
+    <div className="w-[760px] bg-background p-5">
       <ComposerShelf
         status={
           <>
@@ -359,6 +383,103 @@ export const ProjectOnTheShelf: Story = {
         }>
         <ThreadProjectChip project={{ id: 'p-billing', name: 'Billing' }} />
         <ThreadPullRequestChips results={[pullRequest]} />
+      </ComposerShelf>
+    </div>
+  ),
+};
+
+/** A pull request of the reference shots: its number, title, state and checks. */
+const referencePr = (
+  number: number,
+  title: string,
+  state: 'open' | 'merged',
+  checks: PullRequestChecks | null,
+): PullRequestRefResult => {
+  const url = `https://github.com/geniro-io/geniro-app/pull/${number}`;
+  return {
+    ref: { owner: 'geniro-io', repo: 'geniro-app', number, url },
+    pullRequest: {
+      number,
+      title,
+      state,
+      isDraft: false,
+      headRefName: `feat/pr-${number}`,
+      isCrossRepository: false,
+      headRepositoryOwner: 'geniro-io',
+      author: 'sergey',
+      url,
+      updatedAt: '2026-11-30T10:00:00Z',
+      added: 124,
+      removed: 18,
+      changedFiles: 3,
+      checks,
+    },
+  };
+};
+
+export const ReferenceSolo: Story = {
+  render: () => (
+    <div className="w-[760px] bg-background p-5">
+      <ComposerShelf
+        status={
+          <>
+            <TaskListChip done={2} total={6} tasks={tasks} live={false} />
+            <TimelineChip
+              goals={{ ...goals, goals: [] }}
+              stages={null}
+              onOpen={() => {}}
+            />
+          </>
+        }>
+        <ThreadPullRequestChips
+          results={[
+            referencePr(482, 'Fix the idempotency key', 'open', 'passing'),
+            referencePr(483, 'Draft: retry budget', 'open', 'running'),
+            referencePr(479, 'Refactor the crawler queue', 'merged', 'passing'),
+          ]}
+        />
+        <FolderChangesChip
+          summary={{ files: 3, added: 124, removed: 18 }}
+          onOpen={() => {}}
+        />
+      </ComposerShelf>
+    </div>
+  ),
+};
+
+export const ReferenceTeam: Story = {
+  render: (args) => (
+    <div className="w-[760px] bg-background p-5">
+      <ComposerShelf
+        status={
+          <>
+            <TaskListChip done={2} total={6} tasks={tasks} live={false} />
+            <TimelineChip goals={goals} stages={stages} onOpen={() => {}} />
+            <TeamNotesChip {...args} />
+          </>
+        }>
+        <ThreadPullRequestChips
+          results={[
+            referencePr(482, 'Fix the idempotency key', 'open', 'passing'),
+          ]}
+        />
+      </ComposerShelf>
+    </div>
+  ),
+};
+
+export const EmptyShelf: Story = {
+  render: () => (
+    <div className="w-[760px] bg-background p-5">
+      <ComposerShelf
+        status={
+          <TimelineChip
+            goals={{ ...goals, goals: [] }}
+            stages={null}
+            onOpen={() => {}}
+          />
+        }>
+        {null}
       </ComposerShelf>
     </div>
   ),

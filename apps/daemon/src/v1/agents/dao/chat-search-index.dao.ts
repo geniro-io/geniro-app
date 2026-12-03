@@ -50,7 +50,7 @@ const HIT_COLUMNS = [
   'chat_text.text',
 ] as const;
 import { activityWindowOf, runIdsActiveIn } from '../utils/run-activity';
-import { notSystemAnalysis } from '../utils/system-analysis-filter';
+import { notLessonsReflection } from '../utils/system-analysis-filter';
 
 function longEnoughToEmbed(
   eb: ExpressionBuilder<ChatTextDatabase, 'chat_text'>,
@@ -112,13 +112,20 @@ export class ChatSearchIndexDao extends BaseDao<Item> {
     return rows.map((row) => row.id);
   }
 
-  /** How many messages search by meaning embeds with an `items` rowid in `(after, upTo]`: user and assistant messages long enough to mean something. */
-  async embeddableCountBetween(after: number, upTo: number): Promise<number> {
-    const row = await this.embeddable()
+  /** How many messages search by meaning embeds with an `items` rowid in `(after, upTo]`, created at or after `createdAfter` (epoch ms) unless it is null: user and assistant messages long enough to mean something. */
+  async embeddableCountBetween(
+    after: number,
+    upTo: number,
+    createdAfter: number | null = null,
+  ): Promise<number> {
+    let query = this.embeddable()
       .select((eb) => eb.fn.countAll<number>().as('n'))
       .where('i.rowid', '>', after)
-      .where('i.rowid', '<=', upTo)
-      .executeTakeFirst();
+      .where('i.rowid', '<=', upTo);
+    if (createdAfter !== null) {
+      query = query.where('i.created_at', '>=', createdAfter);
+    }
+    const row = await query.executeTakeFirst();
     return Number(row?.n ?? 0);
   }
 
@@ -162,13 +169,8 @@ export class ChatSearchIndexDao extends BaseDao<Item> {
       .innerJoin('runs as r', 'r.id', 'i.run_id')
       .where('i.deleted_at', 'is', null)
       .where('r.deleted_at', 'is', null)
-      // A team builder's own chat, and a thread's or a team's
-      // analysis, are listed nowhere a hit could open them: each lives in its
-      // own surface.
-      .where('r.edits_team_slug', 'is', null)
-      .where('r.analysis_source_run_id', 'is', null)
-      .where('r.analysis_team_slug', 'is', null)
-      .where((eb) => notSystemAnalysis(eb, eb.ref('r.analysis_purpose')));
+      // A hidden lessons reflection is listed nowhere a hit could open it.
+      .where((eb) => notLessonsReflection(eb, eb.ref('r.analysis_purpose')));
     if (!options.includeArchived) {
       query = query.where('r.archived_at', 'is', null);
     }
@@ -206,10 +208,7 @@ export class ChatSearchIndexDao extends BaseDao<Item> {
         .where('id', '=', runId)
         .where('deleted_at', 'is', null)
         // The same reach as `match`: nothing a search cannot return.
-        .where('edits_team_slug', 'is', null)
-        .where('analysis_source_run_id', 'is', null)
-        .where('analysis_team_slug', 'is', null)
-        .where((eb) => notSystemAnalysis(eb, eb.ref('analysis_purpose')))
+        .where((eb) => notLessonsReflection(eb, eb.ref('analysis_purpose')))
         .executeTakeFirst()
     );
   }

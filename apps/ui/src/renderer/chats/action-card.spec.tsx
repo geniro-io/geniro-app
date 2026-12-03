@@ -95,8 +95,12 @@ function render(card: ActionEntry, chat: Partial<ChatActions>): HTMLElement {
   return container;
 }
 
-const status = (container: HTMLElement): string | null =>
-  container.querySelector('[data-slot="action-status"]')?.textContent ?? null;
+/** The status line in the card's head. */
+const status = (container: HTMLElement): string | null => {
+  return (
+    container.querySelector('[data-slot="action-status"]')?.textContent ?? null
+  );
+};
 
 describe('ActionCard', () => {
   it('draws the live button while the daemon lists the publish, and presses it', () => {
@@ -110,6 +114,24 @@ describe('ActionCard', () => {
 
     expect(press).toHaveBeenCalledWith(live(5));
     expect(status(container)).toBeNull();
+  });
+
+  it('keeps an ended one-shot press drawn whole, its status in the card head', () => {
+    const container = render(
+      entry(7, {
+        actionSeq: 7,
+        state: 'succeeded',
+        exitCode: null,
+        error: null,
+        outputTail: null,
+        alreadyStopped: false,
+        at: '2026-10-18T14:32:00Z',
+      }),
+      {},
+    );
+    expect(container.querySelector('[data-slot="action-card"]')).not.toBeNull();
+    expect(container.querySelector('[data-slot="receipt"]')).toBeNull();
+    expect(status(container)).toContain('· message sent');
   });
 
   it('says what became of a publish that is no longer live', () => {
@@ -216,7 +238,7 @@ describe('ActionCard', () => {
     expect(
       container.querySelector('[data-slot="action-targets"]')?.textContent,
     ).toBe(
-      'Stops, with what these start:python3 -m http.server 8765 · pid 48211node watcher.js · pid 48212',
+      'Stops: python3 -m http.server 8765 (pid 48211), node watcher.js (pid 48212) and what it started.',
     );
     expect(container.querySelector('[data-slot="action-message"]')).toBeNull();
 
@@ -252,7 +274,7 @@ describe('ActionCard', () => {
       actions: [live(5)],
     });
     expect(block(before)).toBe(
-      `Runs:pnpm test --grep 'checkout flow'in ${cwd}`,
+      `pnpm test --grep 'checkout flow'in …/dev/projects/geniro-app`,
     );
     expect(before.querySelector('[data-slot="action-message"]')).toBeNull();
 
@@ -272,7 +294,9 @@ describe('ActionCard', () => {
       ),
       {},
     );
-    expect(block(after)).toBe(`Runs:pnpm test --grep 'checkout flow'in ${cwd}`);
+    expect(block(after)).toBe(
+      `pnpm test --grep 'checkout flow'in …/dev/projects/geniro-app`,
+    );
     expect(status(after)).toBe('Pressed 00:00 · ran, exit 0');
   });
 
@@ -306,7 +330,7 @@ describe('ActionCard', () => {
     expect(
       container.querySelector('[data-slot="action-output"]')?.textContent,
     ).toBe('1 failed\nboom');
-    expect(status(container)).toBe('Failed 00:00 · exit 1');
+    expect(status(container)).toBe('exit 1');
 
     expect(
       [...render(card(null), {}).querySelectorAll('button')].some(
@@ -330,9 +354,7 @@ describe('ActionCard', () => {
       { kind: 'command', argv: ['make'], cwd: '/repo' },
     );
 
-    expect(status(render(card, { actions: [live(9)] }))).toBe(
-      'Failed 00:00 · exit 2',
-    );
+    expect(status(render(card, { actions: [live(9)] }))).toBe('exit 2');
   });
 
   it('reports a command’s last run while its button stays, and nothing while it runs', () => {
@@ -358,7 +380,7 @@ describe('ActionCard', () => {
 
     const idle = render(card, { actions: [command(false)] });
     expect(idle.querySelector('[data-slot="action-chip"]')).not.toBeNull();
-    expect(status(idle)).toBe('Failed 00:00 · exit 3');
+    expect(status(idle)).toBe('exit 3');
 
     expect(status(render(card, { actions: [command(true)] }))).toBeNull();
     expect(status(render(entry(5, failed), { actions: [live(5)] }))).toBeNull();

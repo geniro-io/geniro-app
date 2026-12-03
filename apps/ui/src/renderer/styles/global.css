@@ -8,6 +8,7 @@
  * 51 story files and ships their classes to every user.
  */
 @source not '../**/*.stories.tsx';
+@source not '../**/__stories__/**';
 
 /*
  * Re-keyed onto `data-theme` (written on <html> by `renderer/theme/
@@ -72,6 +73,19 @@
   --color-success-foreground: var(--success-foreground);
   --color-warning: var(--warning);
   --color-warning-foreground: var(--warning-foreground);
+  --color-attention: var(--attention);
+  --color-attention-foreground: var(--attention-foreground);
+  --color-info: var(--info);
+  --color-info-foreground: var(--info-foreground);
+  --color-info-soft: var(--info-soft);
+  --color-success-soft: var(--success-soft);
+  --color-violet-soft: var(--violet-soft);
+  --color-attention-soft: var(--attention-soft);
+  --color-destructive-soft: var(--destructive-soft);
+  --color-hint: var(--hint);
+  --color-window: var(--window);
+  --color-violet: var(--violet);
+  --color-violet-foreground: var(--violet-foreground);
   --color-override: var(--override);
   --color-update: var(--update);
   --color-update-foreground: var(--update-foreground);
@@ -89,11 +103,29 @@
   --radius-sm: calc(var(--radius) - 4px);
   --radius-md: calc(var(--radius) - 2px);
   --radius-lg: var(--radius);
-  --radius-xl: calc(var(--radius) + 4px);
+  --radius-xl: calc(var(--radius) + 2px);
   --radius-control: var(--control-radius);
   --radius-card: var(--card-radius);
+  --radius-dialog: var(--dialog-radius);
   --radius-pill: var(--pill-radius);
+  --radius-sheet: var(--sheet-radius);
+  --spacing-control: var(--control-height);
+  --spacing-field: var(--field-height);
+  --spacing-menu-item: var(--menu-item-height);
+  --spacing-row: var(--row-min-height);
+  --spacing-page-header: var(--page-header-height);
+  --spacing-touch: var(--touch-height);
+  --spacing-titlebar: var(--titlebar-height);
+  --spacing-alert-strip: var(--alert-strip-height);
+  --spacing-tab-bar: var(--tab-bar-height);
+  --transition-duration-fast: var(--motion-fast);
+  --transition-duration-base: var(--motion-base);
+  --transition-duration-panel: var(--motion-panel);
+  --ease-standard: var(--motion-ease);
+  --default-transition-duration: var(--motion-fast);
+  --default-transition-timing-function: var(--motion-ease);
   --color-surface-raised: var(--surface-raised);
+  --color-overlay: var(--overlay);
   --color-field-border: var(--field-border);
   --text-title: var(--title-size);
   --text-title--line-height: var(--title-line-height);
@@ -149,6 +181,209 @@
      site resolve through the theme rather than through the framework. */
   --font-sans: var(--font-family-sans);
   --font-mono: var(--font-family-mono);
+}
+
+/*
+ * Hover and press, matched by a `data-preview` too, so a catalog story can
+ * hold a control in that state and show the very classes the app paints.
+ * Only stories set it.
+ */
+@custom-variant is-hover {
+  @media (hover: hover) {
+    &:hover:not(:disabled, [aria-disabled='true']) {
+      @slot;
+    }
+  }
+  &[data-preview='hover'] {
+    @slot;
+  }
+}
+
+@custom-variant is-active {
+  &:active:not(:disabled, [aria-disabled='true']) {
+    @slot;
+  }
+  &[data-preview='active'] {
+    @slot;
+  }
+}
+
+@utility focus-outline {
+  outline: none;
+  &:focus-visible,
+  &[data-preview='focus'] {
+    outline: 2px solid var(--ring);
+    outline-offset: 2px;
+  }
+}
+
+/*
+ * A field's focus: the inset edge thickens to 1.5px of the secondary text. An
+ * inset shadow rather than a border, so the box never changes size.
+ */
+@utility focus-field {
+  outline: none;
+  &:focus-visible,
+  &:focus,
+  &[data-preview='focus'] {
+    box-shadow: inset 0 0 0 1.5px var(--muted-foreground);
+  }
+}
+
+/*
+ * Type roles. One utility per role, so a screen names the role and never a
+ * size: the system font at the sheet's sizes, figures in equal widths.
+ */
+@utility type-screen-title {
+  font-size: 24px;
+  line-height: 1.25;
+  font-weight: 600;
+  letter-spacing: -0.015em;
+}
+
+@utility type-phone-title {
+  font-size: 22px;
+  line-height: 1.25;
+  font-weight: 650;
+  letter-spacing: -0.01em;
+}
+
+@utility type-page-header {
+  font-size: 14px;
+  line-height: 1.4;
+  font-weight: 600;
+}
+
+@utility type-group-title {
+  font-size: 13px;
+  line-height: 1.4;
+  font-weight: 600;
+}
+
+@utility type-body {
+  font-size: 13px;
+  line-height: 1.5;
+  font-weight: 400;
+  @media (width < 40rem) {
+    font-size: 15px;
+  }
+}
+
+@utility type-description {
+  font-size: 12.5px;
+  line-height: 1.45;
+  font-weight: 400;
+}
+
+@utility type-meta {
+  font-size: 12px;
+  line-height: 1.4;
+  font-weight: 400;
+}
+
+@utility type-mono {
+  font-family: var(--font-family-mono);
+  font-size: 12px;
+  line-height: 1.5;
+  font-variant-ligatures: none;
+}
+
+@utility type-figures {
+  font-variant-numeric: tabular-nums;
+}
+
+@keyframes fade-in {
+  from {
+    opacity: 0;
+  }
+}
+
+@keyframes fade-out {
+  to {
+    opacity: 0;
+  }
+}
+
+@keyframes slide-in-right {
+  from {
+    transform: translateX(100%);
+  }
+}
+
+@keyframes slide-out-right {
+  to {
+    transform: translateX(100%);
+  }
+}
+
+@keyframes slide-in-up {
+  from {
+    transform: translateY(100%);
+  }
+}
+
+@keyframes slide-out-down {
+  to {
+    transform: translateY(100%);
+  }
+}
+
+@keyframes rise-in {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+}
+
+@utility animate-fade-in {
+  animation: fade-in var(--motion-base) var(--motion-ease);
+}
+
+/*
+ * Leaving takes two thirds of the time arriving did. A surface that must keep
+ * its place on screen while it leaves holds `both` so the last frame stays.
+ */
+@utility animate-fade-out {
+  animation: fade-out calc(var(--motion-base) * 2 / 3) var(--motion-ease) both;
+}
+
+@utility animate-sheet-in-right {
+  animation: slide-in-right var(--motion-panel) var(--motion-ease);
+}
+
+@utility animate-sheet-out-right {
+  animation: slide-out-right calc(var(--motion-panel) * 2 / 3) var(--motion-ease)
+    both;
+}
+
+@utility animate-sheet-in-up {
+  animation: slide-in-up var(--motion-panel) var(--motion-ease);
+}
+
+@utility animate-sheet-out-down {
+  animation: slide-out-down calc(var(--motion-panel) * 2 / 3) var(--motion-ease)
+    both;
+}
+
+@utility animate-notice-in {
+  animation: rise-in 160ms var(--motion-ease);
+}
+
+/*
+ * Reduced motion: whatever travels only fades, in the fast step. The working
+ * spinner is the one thing left turning (`.spinner-frames` below).
+ */
+@media (prefers-reduced-motion: reduce) {
+  .animate-sheet-in-right,
+  .animate-sheet-in-up,
+  .animate-notice-in {
+    animation: fade-in var(--motion-fast) var(--motion-ease);
+  }
+
+  .animate-sheet-out-right,
+  .animate-sheet-out-down {
+    animation: fade-out var(--motion-fast) var(--motion-ease) both;
+  }
 }
 
 @layer base {
@@ -794,107 +1029,27 @@
   }
 }
 
-/*
- * The command center's graph — `command-center/contact-edge.tsx`,
- * `thread-card.tsx`, `graph-view.tsx`.
- *
- * A wire carries a stream of dots that flows the way the talk goes: out from
- * the manager while the wire is lit after a message, back towards it while
- * the manager awaits that thread's reply. An idle wire only drifts. A node at
- * work runs a bright segment round its border, the manager breathes a glow
- * while it works, and a node waiting on the user glows in the warning token,
- * so the eye finds what moves without reading.
- * Colours come from tokens through `color-mix`, so every theme keeps them.
- */
-@keyframes cc-wire-flow {
-  to {
-    stroke-dashoffset: -24;
+.spinner-frames {
+  background-color: currentColor;
+  mask: url('../assets/spinner-frames.webp') center / contain no-repeat;
+}
+
+.spinner-frames > svg {
+  visibility: hidden;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .spinner-frames {
+    background-color: transparent;
+    mask: none;
+  }
+
+  .spinner-frames > svg {
+    visibility: visible;
   }
 }
 
-@keyframes cc-wire-drift {
-  to {
-    stroke-dashoffset: -16;
-  }
-}
-
-.cc-wire-flow {
-  stroke-dasharray: 2 10;
-  animation: cc-wire-flow 900ms linear infinite;
-}
-
-.cc-wire-flow-back {
-  stroke-dasharray: 2 10;
-  animation: cc-wire-flow 1400ms linear infinite reverse;
-}
-
-.cc-wire-drift {
-  animation: cc-wire-drift 6s linear infinite;
-}
-
-@keyframes cc-breathe-warning {
-  0%,
-  100% {
-    box-shadow: 0 0 0 0 color-mix(in oklab, var(--warning) 0%, transparent);
-  }
-  50% {
-    box-shadow: 0 0 0 4px color-mix(in oklab, var(--warning) 30%, transparent);
-  }
-}
-
-@keyframes cc-breathe-primary {
-  0%,
-  100% {
-    box-shadow: 0 0 0 0 color-mix(in oklab, var(--primary) 0%, transparent);
-  }
-  50% {
-    box-shadow: 0 0 0 6px color-mix(in oklab, var(--primary) 25%, transparent);
-  }
-}
-
-@property --cc-orbit-angle {
-  syntax: '<angle>';
-  inherits: false;
-  initial-value: 0deg;
-}
-
-@keyframes cc-running-orbit {
-  to {
-    --cc-orbit-angle: 360deg;
-  }
-}
-
-.cc-running-border::before {
-  content: '';
-  position: absolute;
-  inset: 0;
-  z-index: 1;
-  padding: 2px;
-  border-radius: inherit;
-  pointer-events: none;
-  background: conic-gradient(
-    from var(--cc-orbit-angle),
-    transparent 0deg 260deg,
-    var(--success) 340deg,
-    transparent 360deg
-  );
-  /* The mask reads only alpha: the token stands in for an opaque layer. */
-  mask-image:
-    linear-gradient(var(--success) 0 0),
-    linear-gradient(var(--success) 0 0);
-  mask-clip: content-box, border-box;
-  mask-composite: exclude;
-  animation: cc-running-orbit 2s linear infinite;
-}
-
-.cc-breathe-warning {
-  animation: cc-breathe-warning 2.4s ease-in-out infinite;
-}
-
-.cc-breathe-primary {
-  animation: cc-breathe-primary 2.8s ease-in-out infinite;
-}
-
+/* The command center's graph: a node's entrance and a shown card's flash, each played once. */
 @keyframes cc-node-in {
   from {
     opacity: 0;
@@ -938,18 +1093,8 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .cc-wire-flow,
-  .cc-wire-flow-back,
-  .cc-wire-drift,
-  .cc-breathe-warning,
-  .cc-breathe-primary,
   .cc-node-in,
-  .cc-flash,
-  .cc-running-border::before {
+  .cc-flash {
     animation: none;
-  }
-
-  .cc-running-border::before {
-    background: var(--success);
   }
 }

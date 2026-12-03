@@ -52,6 +52,7 @@ import { systemAnalysisTurn } from '../utils/analysed-runs';
 import { hostMcpServerName } from '../utils/host-question';
 import type { AgentAdapterRegistry } from './agent-adapter.registry';
 import { ChatWaterfallService } from './chat-waterfall.service';
+import type { HeldWorkService } from './held-work.service';
 import type { ItemCallIndexService } from './item-call-index.service';
 import type { PolledSpendService } from './polled-spend.service';
 import type {
@@ -137,7 +138,10 @@ describe('ThreadReaderService (in-memory sqlite)', () => {
     await orm.close(true);
   });
 
-  function newReader(lives?: PullRequestAfterDoneService): ThreadReaderService {
+  function newReader(
+    lives?: PullRequestAfterDoneService,
+    held?: Pick<HeldWorkService, 'turnHoldsOf'>,
+  ): ThreadReaderService {
     const em = orm.em.fork();
     itemDao = new ItemDao(em);
     wallTurns = new WallTurnDao(em);
@@ -191,6 +195,7 @@ describe('ThreadReaderService (in-memory sqlite)', () => {
       new GoalDao(em),
       lives,
       new AgentFlagDao(em),
+      held as HeldWorkService | undefined,
     );
   }
 
@@ -435,6 +440,60 @@ describe('ThreadReaderService (in-memory sqlite)', () => {
     expect(Buffer.byteLength(JSON.stringify(answer))).toBeLessThanOrEqual(
       OVERVIEW_BYTES,
     );
+  });
+
+  it("serves each member's worked time summed over its parallel conversations beside its wall time in turns", async () => {
+    const fork = orm.em.fork();
+    const run = await fork.findOneOrFail(Run, 'source');
+    run.teamId = 'team';
+    run.agentKind = null;
+    await fork.flush();
+    await insert(0, 'message', { text: 'go' }, 0);
+    for (const [seq, callId] of [
+      [1, 'call-1'],
+      [2, 'call-2'],
+    ] as const) {
+      await insert(
+        seq,
+        'turn_complete',
+        { callId, usage: { durationMs: 60_000 } },
+        70,
+        'dev',
+      );
+    }
+
+    const answer = await reader.read(
+      { sourceRunId: 'source', snapshotSeq: 2, sourceWorking: false },
+      { view: 'overview' },
+    );
+
+    expect(answer.nodes).toEqual([
+      expect.objectContaining({
+        node: 'dev',
+        workedMs: 120_000,
+        inTurnsMs: 60_000,
+      }),
+    ]);
+  });
+
+  it("adds a chat's wall-measured turns through the snapshot to its worked time", async () => {
+    await insert(0, 'message', { text: 'go' }, 0);
+    await insert(1, 'turn_complete', { usage: { durationMs: 95_000 } }, 96);
+    await insert(2, 'turn_complete', { usage: { costUsd: 0.1 } }, 120);
+    await insert(3, 'turn_complete', { usage: { costUsd: 0.1 } }, 150);
+    await wallTurns.record('source', [
+      { seq: 2, memberId: null, ms: 20_000 },
+      { seq: 3, memberId: null, ms: 7_000 },
+    ]);
+
+    const answer = await reader.read(
+      { sourceRunId: 'source', snapshotSeq: 2, sourceWorking: false },
+      { view: 'overview' },
+    );
+
+    expect(answer.nodes).toEqual([
+      expect.objectContaining({ workedMs: 115_000 }),
+    ]);
   });
 
   async function flag(
@@ -868,7 +927,6 @@ describe('ThreadReaderService (in-memory sqlite)', () => {
     expect(answer.stages).toEqual([
       expect.objectContaining({ seq: 5, action: 'complete', stage: 'build' }),
     ]);
-    expect(answer.handOffs).toBe(0);
   });
 
   it('tells the analysis which part of the cost geniro priced itself', async () => {
@@ -1027,6 +1085,64 @@ describe('ThreadReaderService (in-memory sqlite)', () => {
 
     expect(spans.map((span) => [span.ms, span.workedMs])).toEqual([
       [6_000, 4_000],
+      [4_000, 2_500],
+    ]);
+  });
+
+  it('states the time a callee worked net of the card time that held its turn', async () => {
+    reader = newReader(undefined, {
+      turnHoldsOf: async () =>
+        new Map([
+          [
+            2,
+            {
+              memberId: null,
+              kind: 'turn_complete',
+              durationMs: 4_000,
+              heldMs: 1_000,
+            },
+          ],
+        ]),
+    });
+    const started = (callId: string): Record<string, unknown> => ({
+      callId,
+      callerMemberId: 'lead',
+      calleeMemberId: 'dev',
+      mode: 'sync',
+    });
+    await insert(1, 'call_started', started('call-1'), 0);
+    await insert(
+      2,
+      'turn_complete',
+      { callId: 'call-1', usage: { durationMs: 4_000 } },
+      5,
+    );
+    await insert(3, 'call_result', { callId: 'call-1', status: 'ok' }, 6);
+    await insert(4, 'call_started', started('call-2'), 7);
+    await insert(
+      5,
+      'turn_complete',
+      { callId: 'call-2', usage: { costUsd: 0.1 } },
+      10,
+    );
+    await insert(6, 'call_result', { callId: 'call-2', status: 'ok' }, 11);
+    await insert(
+      7,
+      'turn_complete',
+      { callId: 'call-2', usage: { durationMs: 9_000 } },
+      12,
+    );
+    await wallTurns.record('source', [{ seq: 5, memberId: 'dev', ms: 2_500 }]);
+
+    const spans = (
+      await reader.read(
+        { sourceRunId: 'source', snapshotSeq: 6, sourceWorking: false },
+        { view: 'spans', kinds: ['call'] },
+      )
+    ).spans as Record<string, unknown>[];
+
+    expect(spans.map((span) => [span.ms, span.workedMs])).toEqual([
+      [6_000, 3_000],
       [4_000, 2_500],
     ]);
   });
@@ -2069,6 +2185,7 @@ describe('ThreadReaderService (in-memory sqlite)', () => {
         skippedWhileDraft: ['PR Checks'],
         truncated: [],
         actionsRunsRead: true,
+        unread: [],
       };
       const lives: Record<string, RunPullRequestLife[]> = {
         'wf-new': [
@@ -2283,6 +2400,90 @@ describe('ThreadReaderService (in-memory sqlite)', () => {
         expect(answer).toMatchObject({
           error: 'UNKNOWN_PULL_REQUEST',
           pullRequests: ['o/r#7', 'o/r#9'],
+        });
+      });
+
+      describe('on GitLab', () => {
+        const merge = {
+          key: 'git.acme.dev/g/sub/p!5',
+          owner: 'g/sub',
+          repo: 'p',
+          number: 5,
+          url: 'https://git.acme.dev/g/sub/p/-/merge_requests/5',
+          kind: 'gitlab' as const,
+          host: 'git.acme.dev',
+          path: 'g/sub/p',
+          marks: [],
+          read: { unavailable: 'glab-signed-out' as const },
+        };
+        const gitlabLives = {
+          forRuns: (runs: readonly { run: { id: string } }[]) =>
+            Promise.resolve(new Map(runs.map(({ run }) => [run.id, [merge]]))),
+          mentioned: () => Promise.resolve(null),
+        } as unknown as PullRequestAfterDoneService;
+
+        it.each([
+          ['its URL', 'https://git.acme.dev/g/sub/p/-/merge_requests/5'],
+          ['its key', 'git.acme.dev/g/sub/p!5'],
+        ])(
+          'finds a merge request by %s and says in words why glab could not read it',
+          async (_name, named) => {
+            const answer = await newReader(gitlabLives).read(scope, {
+              view: 'pr',
+              runId: 'wf-new',
+              pullRequest: named,
+            });
+
+            expect(answer).toEqual({
+              pullRequest: 'git.acme.dev/g/sub/p!5',
+              url: 'https://git.acme.dev/g/sub/p/-/merge_requests/5',
+              doneMarks: [],
+              lifecycle: null,
+              lifecycleUnavailable: 'glab-signed-out',
+              lifecycleUnavailableText: 'glab is not signed in to git.acme.dev',
+            });
+          },
+        );
+
+        it('names the unread lists of a merge request instead of counting them as none', async () => {
+          const unreadLife = {
+            ...merge,
+            read: {
+              lifecycle: {
+                ...lifecycle,
+                readyAt: null,
+                readyEvents: [],
+                pushes: [],
+                changesRequested: [],
+                unread: ['pushes', 'forcePushes', 'changesRequested' as const],
+              },
+            },
+          } as unknown as typeof merge;
+          const answer = await newReader({
+            forRuns: (runs: readonly { run: { id: string } }[]) =>
+              Promise.resolve(
+                new Map(runs.map(({ run }) => [run.id, [unreadLife]])),
+              ),
+            mentioned: () => Promise.resolve(null),
+          } as unknown as PullRequestAfterDoneService).read(scope, {
+            view: 'pr',
+            runId: 'wf-new',
+          });
+
+          expect(answer).toMatchObject({
+            pullRequests: expect.arrayContaining([
+              expect.objectContaining({
+                pullRequest: 'git.acme.dev/g/sub/p!5',
+                lifecycle: expect.objectContaining({
+                  totals: expect.objectContaining({
+                    pushes: null,
+                    changesRequested: null,
+                  }),
+                  unread: ['pushes', 'forcePushes', 'changesRequested'],
+                }),
+              }),
+            ]),
+          });
         });
       });
     });
@@ -2978,6 +3179,32 @@ describe('ThreadReaderService (in-memory sqlite)', () => {
       const answer = await reader.read(TURN(), {
         view: 'overview',
         runId: 'pinned-lesson',
+      });
+
+      expect(answer.error).toBeUndefined();
+    });
+
+    it('reads a pinned earlier system analysis with view=overview', async () => {
+      const fork = orm.em.fork();
+      fork.persist(
+        Object.assign(new Run(), {
+          id: 'past-system',
+          status: 'completed',
+          title: 'Earlier system analysis',
+          analysisPurpose: 'system',
+          analysisDigest: JSON.stringify(FROZEN_DIGEST),
+        } as Run),
+      );
+      await fork.flush();
+      await insertInto('past-system', 0, 'earlier system row');
+      const turn = systemAnalysisTurn('analysis-1', [
+        { runId: 'source', snapshotSeq: 0, working: false },
+        { runId: 'past-system', snapshotSeq: 0, working: false },
+      ])!;
+
+      const answer = await reader.read(turn, {
+        view: 'overview',
+        runId: 'past-system',
       });
 
       expect(answer.error).toBeUndefined();

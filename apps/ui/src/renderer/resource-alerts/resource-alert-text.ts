@@ -61,6 +61,22 @@ export function resourceAlertCulprit(
   return `${who === '' ? 'An agent' : who} ${where}runs ${command.name} (${size})`;
 }
 
+/** The strip's two parts for one alert: the headline, then who runs what. */
+export function resourceAlertParts(
+  alert: ResourceAlert,
+  agentName: (kind: string) => string,
+): { headline: string; culprit: string | null } {
+  const command = alert.command;
+  const culprit = resourceAlertCulprit(alert, agentName);
+  return {
+    headline: `${resourceAlertHeadline(alert)}.`,
+    culprit:
+      culprit === null || command === null
+        ? null
+        : `${culprit}: ${command.label}`,
+  };
+}
+
 /** The system notification for one newly raised alert. */
 export function resourceAlertNotice(
   alert: ResourceAlert,

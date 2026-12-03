@@ -56,6 +56,11 @@ import {
   lifecycleEvents,
   lifecycleSummary,
 } from '../utils/pull-request-lifecycle';
+import {
+  parsePullRequestUrl,
+  type PullRequestRef,
+  storedRefFields,
+} from '../utils/pull-request-ref';
 import { threadOutcomeOf } from '../utils/run-goals';
 import { librarySlugOf } from '../utils/run-kind';
 import { runSnapshotOf } from '../utils/run-snapshots';
@@ -63,6 +68,7 @@ import { foldTeamNotes } from '../utils/team-note-fold';
 import {
   callFigures,
   configuredModels,
+  laneWorkedMs,
   modelFigures,
   nodeFigures,
   runFigures,
@@ -77,6 +83,7 @@ import { USAGE_ITEM_KINDS } from '../utils/usage-figures';
 import { sizedUserInstructionFiles } from '../utils/user-instruction-files';
 import { AgentAdapterRegistry } from './agent-adapter.registry';
 import { goalIdOf } from './goals.service';
+import { HeldWorkService } from './held-work.service';
 import {
   PullRequestAfterDoneService,
   type RunAtSnapshot,
@@ -203,6 +210,8 @@ function matchPullRequest(
       owner: asked.owner,
       repo: asked.repo,
       number: asked.number,
+      ...(asked.ref === undefined ? {} : storedRefFields(asked.ref)),
+      ...(asked.ref === undefined ? {} : { url: asked.ref.url }),
     });
     return candidates.find((candidate) => candidate.key === key) ?? null;
   }
@@ -216,11 +225,29 @@ interface PullRequestAsked {
   owner?: string;
   repo?: string;
   number: number;
+  host?: string;
+  ref?: PullRequestRef;
 }
 
-/** What a view=pr argument names: `owner/repo#N` or its URL, else `#N` / `N`. */
+/** What a view=pr argument names: a pull or merge request URL, `owner/repo#N` or `host/path!N`, else `#N` / `N`. */
 function pullRequestAsked(named: string): PullRequestAsked | null {
   const text = named.trim();
+  const gitlabKey =
+    /^([A-Za-z0-9][A-Za-z0-9.-]*(?::\d{1,5})?)\/(.+\/[^/!]+)!(\d+)$/.exec(text);
+  const gitlab = parsePullRequestUrl(
+    gitlabKey === null
+      ? text
+      : `https://${gitlabKey[1]}/${gitlabKey[2]}/-/merge_requests/${gitlabKey[3]}`,
+  );
+  if (gitlab !== null && gitlab.kind === 'gitlab') {
+    return {
+      owner: gitlab.owner,
+      repo: gitlab.repo,
+      number: gitlab.number,
+      host: gitlab.host,
+      ref: gitlab,
+    };
+  }
   const full =
     /github\.com\/([\w.-]+)\/([\w.-]+)\/pull\/(\d+)/i.exec(text) ??
     /^([\w.-]+)\/([\w.-]+)#(\d+)$/.exec(text);
@@ -243,7 +270,9 @@ function pullRequestEntries(
   const lifeOf = new Map(lives?.map((life) => [life.key, life]));
   const lifecycle = (key: string): Answer => {
     const life = lifeOf.get(key);
-    return life === undefined ? {} : lifecycleSummary(life.read, life.marks);
+    return life === undefined
+      ? {}
+      : lifecycleSummary(life.read, life.marks, life.host);
   };
   const entries: Answer[] = recorded.flatMap(
     ({ outcomes: [newest], ...pullRequest }) => {
@@ -272,7 +301,7 @@ function pullRequestEntries(
       entries.push({
         pullRequest: life.key,
         outcomeRecorded: false,
-        ...lifecycleSummary(life.read, life.marks),
+        ...lifecycleSummary(life.read, life.marks, life.host),
       });
     }
   }
@@ -312,6 +341,7 @@ export class ThreadReaderService {
     @Optional() private readonly goalDao?: GoalDao,
     @Optional() private readonly pullRequestLives?: PullRequestAfterDoneService,
     @Optional() private readonly flagDao?: AgentFlagDao,
+    @Optional() private readonly heldWork?: HeldWorkService,
   ) {}
 
   /**
@@ -357,6 +387,7 @@ export class ThreadReaderService {
       await this.kindRows.rowsOf(runId, USAGE_ITEM_KINDS),
       await this.wallTurns.nodeTurnsBySeq(runId, em),
       throughSeq,
+      await this.heldWork?.turnHoldsOf(runId),
     );
   }
 
@@ -739,7 +770,7 @@ export class ThreadReaderService {
           outcomes.pullRequests,
           lives.get(run.id) ?? [],
         ),
-        next: 'view=pr pullRequest=<owner/repo#N> is one of them as a timeline beside the run.',
+        next: 'view=pr pullRequest=<owner/repo#N> (GitLab: <host/group/project!N>) is one of them as a timeline beside the run.',
       });
     }
     const candidates =
@@ -772,7 +803,7 @@ export class ThreadReaderService {
       match!;
     const summary = {
       ...(mentioned === null ? {} : { onlyLinkedFromMessages: true }),
-      ...lifecycleSummary(life.read, life.marks),
+      ...lifecycleSummary(life.read, life.marks, life.host),
     };
     if (!('lifecycle' in life.read)) {
       return maskedAnswer({
@@ -1027,6 +1058,18 @@ export class ThreadReaderService {
         };
   }
 
+  /** Each agent's wall-measured turns through the snapshot, by member (null for a chat's). */
+  private async wallWorkedOf(
+    runId: string,
+    team: boolean,
+    throughSeq: number,
+  ): Promise<ReadonlyMap<string | null, number>> {
+    const em = this.em.fork();
+    return team
+      ? this.wallTurns.nodeSums(runId, em, throughSeq)
+      : new Map([[null, await this.wallTurns.runSum(runId, em, throughSeq)]]);
+  }
+
   /** The run's project as the overview names it, or null. */
   private async projectRefOf(
     run: Run,
@@ -1079,9 +1122,19 @@ export class ThreadReaderService {
       return { ...header, timing: null, note: 'The thread has no rows yet.' };
     }
     const { timeline, fold } = reading;
+    const wallWorked = await this.wallWorkedOf(
+      source.sourceRunId,
+      run.teamId !== null,
+      source.snapshotSeq,
+    );
     const lists = {
       nodes: timeline.nodes.map((node) => ({
         node: laneOf(node.memberId),
+        // Summed per conversation like every worked figure; inTurnsMs and busyMs are wall time.
+        workedMs: laneWorkedMs(
+          fold.lanes.find((lane) => lane.memberId === node.memberId),
+          wallWorked,
+        ),
         inTurnsMs: node.inTurnsMs,
         busyMs: node.busyMs,
         waitingOnCalleeMs: node.waitingOnCalleeMs,
@@ -1327,7 +1380,6 @@ export class ThreadReaderService {
         failed: entry.failed,
         tools: [...entry.tools],
       })),
-      handOffs: stages.filter((stage) => stage.action === 'handoff').length,
       stages,
       calls: [...pairs.values()],
     };

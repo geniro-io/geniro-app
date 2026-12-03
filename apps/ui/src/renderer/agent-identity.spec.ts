@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { PUBLISHED_IDENTITIES } from './__tests__/agent-identities';
+import { PUBLISHED_IDENTITIES } from './__fixtures__/agent-identities';
 import { agentIconName, agentShortName } from './agent-identity';
 
 describe('agentShortName', () => {

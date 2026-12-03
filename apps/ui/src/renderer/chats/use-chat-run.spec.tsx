@@ -40,8 +40,13 @@ const run1: ChatRun = {
   analysisSourceSeq: null,
   analysisTeamSlug: null,
   analysisPurpose: null,
+  systemKind: null,
+  editsTeamSlug: null,
+  editsProjectId: null,
   awaiting: null,
   holdingFor: 0,
+  holdingUnit: null,
+  activity: null,
   awaitingCalls: 0,
   rootsWorking: 0,
   shellsOpen: 0,
@@ -90,7 +95,6 @@ const run1: ChatRun = {
   taskList: [],
   stages: null,
   resetWakes: [],
-  currentLead: null,
   goals: [],
   outcome: null,
 };
@@ -534,6 +538,7 @@ describe('useChatRun', () => {
     expect(chatApi.listChats).toHaveBeenLastCalledWith({
       scope: 'all',
       runId: 'r9',
+      includeSystem: 'true',
     });
   });
 
@@ -614,7 +619,13 @@ describe('useChatRun', () => {
 
     // The scope switch's own listing, and nothing asked about any announced run.
     expect(chatApi.listChats.mock.calls.slice(before)).toEqual([
-      [{ scope: 'archived', limit: RUN_LIST_PAGE + 1 }],
+      [
+        {
+          scope: 'archived',
+          limit: RUN_LIST_PAGE + 1,
+          includeSystem: 'true',
+        },
+      ],
     ]);
   });
 
@@ -633,6 +644,7 @@ describe('useChatRun', () => {
     expect(chatApi.listChats).toHaveBeenLastCalledWith({
       activeSince: window.since,
       activeUntil: window.until,
+      includeSystem: 'true',
     });
     expect(teamApi.listTeamRuns).toHaveBeenLastCalledWith({
       activeSince: window.since,
@@ -644,7 +656,9 @@ describe('useChatRun', () => {
       harness.state().showActivityWindow(null);
     });
 
-    expect(chatApi.listChats).toHaveBeenLastCalledWith({});
+    expect(chatApi.listChats).toHaveBeenLastCalledWith({
+      includeSystem: 'true',
+    });
     expect(teamApi.listTeamRuns).toHaveBeenLastCalledWith({});
     expect(harness.state().activityWindow).toBeNull();
   });
@@ -693,8 +707,14 @@ describe('useChatRun', () => {
     });
 
     expect(chatApi.listChats.mock.calls.slice(before)).toEqual([
-      [{}],
-      [{ scope: 'archived', limit: RUN_LIST_PAGE + 1 }],
+      [{ includeSystem: 'true' }],
+      [
+        {
+          scope: 'archived',
+          limit: RUN_LIST_PAGE + 1,
+          includeSystem: 'true',
+        },
+      ],
     ]);
   });
 
@@ -711,9 +731,9 @@ describe('useChatRun', () => {
     }
 
     expect(chatApi.listChats.mock.calls.slice(before)).toEqual([
-      [{ scope: 'all', runId: 'w1' }],
-      [{ scope: 'all', runId: 'w2' }],
-      [{ scope: 'all', runId: 'w3' }],
+      [{ scope: 'all', runId: 'w1', includeSystem: 'true' }],
+      [{ scope: 'all', runId: 'w2', includeSystem: 'true' }],
+      [{ scope: 'all', runId: 'w3', includeSystem: 'true' }],
     ]);
   });
 
@@ -877,6 +897,7 @@ describe('useChatRun', () => {
       expect(chatApi.listChats).toHaveBeenLastCalledWith({
         scope: 'archived',
         limit: RUN_LIST_PAGE + 1,
+        includeSystem: 'true',
         beforeCreatedAt: oldest.createdAt,
         beforeId: oldest.id,
       });
@@ -932,6 +953,7 @@ describe('useChatRun', () => {
       expect(chatApi.listChats).toHaveBeenLastCalledWith({
         scope: 'archived',
         limit: 2 * RUN_LIST_PAGE + 1,
+        includeSystem: 'true',
       });
     });
 
@@ -1065,6 +1087,7 @@ describe('useChatRun', () => {
       expect(chatApi.listChats).toHaveBeenLastCalledWith({
         scope: 'archived',
         limit: RUN_LIST_MAX,
+        includeSystem: 'true',
       });
       expect(harness.state().runs).toHaveLength(deep);
       expect(harness.state().hasOlderRuns).toBe(true);
@@ -1128,7 +1151,9 @@ describe('useChatRun', () => {
         harness.state().refreshRuns();
       });
 
-      expect(chatApi.listChats).toHaveBeenLastCalledWith({});
+      expect(chatApi.listChats).toHaveBeenLastCalledWith({
+        includeSystem: 'true',
+      });
       expect(harness.state().hasOlderRuns).toBe(false);
     });
   });
@@ -1944,6 +1969,78 @@ describe('useChatRun', () => {
     expect(harness.state().runs.find((r) => r.id === 'r1')?.holdingFor).toBe(0);
   });
 
+  it('keeps a turn held through a running announce that names no count', async () => {
+    // A delegate's row restates the run as running and carries no count: the
+    // hold it stands in is still standing. Only a settle or a zero ends it,
+    // which is what the composer reads to queue or to send straight in.
+    const { client, emitRunStatus } = makeClient();
+    const harness = await mount(client);
+
+    await act(async () => {
+      emitRunStatus({
+        runId: 'r1',
+        status: null,
+        holdingFor: 1,
+        holdingUnit: 'subagent',
+      });
+    });
+    expect(harness.state().holding.has('r1')).toBe(true);
+
+    await act(async () => {
+      emitRunStatus({ runId: 'r1', status: 'running' });
+    });
+    expect(harness.state().holding.has('r1')).toBe(true);
+    expect(harness.state().runs.find((r) => r.id === 'r1')?.holdingFor).toBe(1);
+  });
+
+  it('ends the hold on a settle that names no count', async () => {
+    const { client, emitRunStatus } = makeClient();
+    const harness = await mount(client);
+
+    await act(async () => {
+      emitRunStatus({ runId: 'r1', status: null, holdingFor: 1 });
+    });
+    await act(async () => {
+      emitRunStatus({ runId: 'r1', status: 'completed' });
+    });
+
+    expect(harness.state().holding.has('r1')).toBe(false);
+    expect(harness.state().runs.find((r) => r.id === 'r1')?.holdingFor).toBe(0);
+  });
+
+  it('seeds a listed run’s standing activity from its row', async () => {
+    chatApi.listChats.mockResolvedValue([
+      { ...run1, activity: 'waiting on 2 sub-agents' },
+      run2,
+    ]);
+    const { client } = makeClient();
+    const harness = await mount(client);
+
+    expect(harness.state().activities.get('r1')).toBe(
+      'waiting on 2 sub-agents',
+    );
+    expect(harness.state().activities.has('r2')).toBe(false);
+  });
+
+  it('clears an earlier activity when a fresh listing names none for the run', async () => {
+    chatApi.listChats.mockResolvedValue([
+      { ...run1, activity: 'waiting on 2 sub-agents' },
+      run2,
+    ]);
+    const { client, fireReconnect } = makeClient();
+    const harness = await mount(client);
+    expect(harness.state().activities.get('r1')).toBe(
+      'waiting on 2 sub-agents',
+    );
+
+    chatApi.listChats.mockResolvedValue([run1, run2]);
+    await act(async () => {
+      fireReconnect();
+    });
+
+    expect(harness.state().activities.has('r1')).toBe(false);
+  });
+
   it('keeps the run row’s `sessionStarted` current from a bare broadcast', async () => {
     const { client, emitRunStatus } = makeClient();
     const harness = await mount(client);
@@ -2066,7 +2163,6 @@ describe('useChatRun', () => {
         runId: 'r1',
         status: null,
         resetWakes: [],
-        currentLead: null,
         goals: [],
         outcome: null,
       });

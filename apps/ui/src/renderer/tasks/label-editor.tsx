@@ -104,7 +104,7 @@ export function LabelEditor({
           value={draft}
           maxLength={LABEL_MAX}
           aria-label="New label"
-          className="h-7 w-32 text-xs"
+          className="w-32 text-xs"
           onChange={(event) => {
             setDraft(event.target.value);
           }}
@@ -133,7 +133,7 @@ export function LabelEditor({
         <Button
           variant="ghost"
           size="sm"
-          className="h-7 gap-1 px-2 text-xs text-muted-foreground"
+          className="gap-1 px-2 text-xs text-muted-foreground"
           onClick={() => {
             setAdding(true);
           }}>

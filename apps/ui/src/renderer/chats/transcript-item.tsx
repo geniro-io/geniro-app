@@ -12,7 +12,7 @@ import { readAgentCallEvents } from './agent-event-payload';
 import {
   AgentCallEventRow,
   MonitorEventRow,
-  noAnswerWords,
+  questionOutcomeOf,
   unansweredWords,
 } from './agent-event-rows';
 import { messageAttachments } from './attachment-payload';
@@ -27,7 +27,13 @@ import {
   errorReportText,
 } from './error-payload';
 import { isGeniroCardKind } from './geniro-tool';
-import { ComposingRow, liveRowKind, ThinkingRow, WorkingRow } from './live-row';
+import {
+  ComposingRow,
+  liveRowKind,
+  ThinkingRow,
+  thoughtLeadOf,
+  WorkingRow,
+} from './live-row';
 import { MarkdownContent, MESSAGE_TEXT_CLASS } from './markdown-content';
 import { MessageAttachments } from './message-attachments';
 import { MessageBubble } from './message-bubble';
@@ -40,9 +46,13 @@ import { formatClockTime } from './relative-time';
 import { RetryContext } from './retry-context';
 import { ReviewMessageCard } from './review-message-card';
 import { readReviewPayload } from './review-payload';
+import { RowsShownOnCardsContext } from './rows-shown-on-cards';
 import { pullRequestOutcomeKey, RunOutcomesContext } from './run-outcome';
 import { readRunOutcomePayload } from './run-outcome-payload';
 import { RunOutcomeRow } from './run-outcome-row';
+import { heldUnitOf } from './run-status';
+import { SettingsNoticeCard } from './settings-attention-cards';
+import { readSettingsNoticeRow } from './settings-notice-payload';
 import { settlesOnContinuation, teamPassStatus } from './settled-status';
 import {
   readStageChangePayload,
@@ -93,8 +103,11 @@ import {
   cliTurnDurationMs,
   continuesAfterInterrupt,
   formatDuration,
+  type TurnDuration,
   TurnDurationContext,
 } from './turn-duration';
+import { TurnEndLine } from './turn-end-line';
+import { WaitingItemsCard } from './waiting-items-card';
 
 /**
  * The tool call a working row says the agent is writing, or null — the pair
@@ -195,6 +208,50 @@ export function errorRecovery(
 }
 
 /**
+ * How a finished turn ends: its label, how long it worked, and what it cost.
+ * Shared by every turn that ends, so a stopped turn and a done one read alike.
+ */
+function TurnEndFigures({
+  label,
+  item,
+  worked,
+}: {
+  label: string;
+  item: ChatItem;
+  worked: TurnDuration | undefined;
+}): React.JSX.Element {
+  const usage = (item.payload as { usage?: unknown } | null)?.usage;
+  const usageRecord =
+    usage && typeof usage === 'object'
+      ? (usage as { costUsd?: unknown; estimatedCostUsd?: unknown })
+      : null;
+  const cost = usageRecord?.costUsd ?? null;
+  const estimated =
+    typeof usageRecord?.estimatedCostUsd === 'number'
+      ? usageRecord.estimatedCostUsd
+      : null;
+  return (
+    <span>
+      <span
+        title={
+          worked === undefined
+            ? undefined
+            : worked.source === 'cli'
+              ? `How long the agent worked, as the CLI itself measured it${apiSuffix(item.payload)}`
+              : 'How long this turn worked — measured from the transcript, minus any time waiting on you'
+        }>
+        {`${label}${worked === undefined ? '' : ` · ${formatDuration(worked.ms)}`}`}
+      </span>
+      {typeof cost === 'number' ? (
+        <span title={costEstimateTitle(cost, estimated)}>
+          {` · ${markEstimate(formatExactUsd(cost), estimated)}`}
+        </span>
+      ) : null}
+    </span>
+  );
+}
+
+/**
  * One transcript row, rendered by item kind. Memoized: items are immutable
  * (keyed by id), and a streaming team run re-renders the whole list per
  * event — without the memo every tool row re-stringifies its payload on each
@@ -215,6 +272,7 @@ export const TranscriptItem = memo(function TranscriptItem({
   namesSender?: boolean;
 }): React.JSX.Element | null {
   const cardBacked = useContext(CardBackedRequestsContext);
+  const shownOnCards = useContext(RowsShownOnCardsContext);
   const notSent = useContext(NotSentMessagesContext);
   const resolveSignIn = useContext(CliLoginContext);
   const retry = useContext(RetryContext);
@@ -245,9 +303,15 @@ export const TranscriptItem = memo(function TranscriptItem({
         item.role === 'user' ? payloadString(item.payload, 'deliveryId') : null;
       const review =
         item.role === 'user' ? readReviewPayload(item.payload) : null;
+      const isUnsent =
+        notSent !== null &&
+        deliveryId !== null &&
+        notSent.unsent.has(deliveryId);
       const bubble = (
         <MessageBubble
-          variant={item.role === 'user' ? 'user' : 'assistant'}
+          variant={
+            item.role !== 'user' ? 'assistant' : isUnsent ? 'unsent' : 'user'
+          }
           // The SenderRow frame names the AGENT, which is the same agent for a
           // sub-agent's prose as for its own — so without this a delegate's
           // report reads as the words of the agent the user is talking to.
@@ -298,6 +362,8 @@ export const TranscriptItem = memo(function TranscriptItem({
             since={payloadNumber(item.payload, 'workingSince')}
             spend={payloadString(item.payload, 'spend')}
             writing={writingOf(item.payload)}
+            held={payloadNumber(item.payload, 'heldFor')}
+            heldUnit={heldUnitOf(payloadString(item.payload, 'heldUnit'))}
             waiting={
               waitCallId === null
                 ? null
@@ -337,24 +403,29 @@ export const TranscriptItem = memo(function TranscriptItem({
       // `ThinkingDisclosure`; a short stretch is left alone.
       const reasoning = payloadString(item.payload, 'text') ?? '';
       const headings = reasoningHeadings(reasoning);
+      const lead = thoughtLeadOf(item.payload);
       return (
         <MessageBubble
           variant="reasoning"
           role={
             subagentIdOf(item) === null || nested
-              ? 'thinking'
+              ? undefined
               : tag('sub-agent thinking')
           }>
           {headings === null ? (
             <ThinkingDisclosure
               text={reasoning}
+              lead={lead}
               memoryKey={`thinking:${item.id}`}>
               <div className="whitespace-pre-wrap italic break-words">
                 {reasoning}
               </div>
             </ThinkingDisclosure>
           ) : (
-            <ReasoningHeadings headings={headings} />
+            <>
+              <ReasoningHeadings headings={headings} />
+              {lead}
+            </>
           )}
         </MessageBubble>
       );
@@ -424,7 +495,13 @@ export const TranscriptItem = memo(function TranscriptItem({
       // A node's cancel already lands as its "<Name> cancelled" status row —
       // only the run-level cancel note remains.
       return item.memberId !== null ? null : (
-        <MessageBubble variant="note">⊘ cancelled</MessageBubble>
+        <TurnEndLine tone="stopped">
+          <TurnEndFigures
+            label="Stopped by you"
+            item={item}
+            worked={durations.get(item.id)}
+          />
+        </TurnEndLine>
       );
     case 'turn_complete': {
       // A node's finished turn already lands as its "<Name> finished" status
@@ -442,52 +519,19 @@ export const TranscriptItem = memo(function TranscriptItem({
       }
       const stop = teamPassStatus(payloadString(item.payload, 'stopReason'));
       if (stop === 'failed') {
-        return <MessageBubble variant="note">✗ failed</MessageBubble>;
+        return <TurnEndLine tone="failed">Failed</TurnEndLine>;
       }
       if (stop === 'cancelled') {
-        return <MessageBubble variant="note">⊘ cancelled</MessageBubble>;
+        return <TurnEndLine tone="stopped">Stopped</TurnEndLine>;
       }
-      const usage = (item.payload as { usage?: unknown } | null)?.usage;
-      const usageRecord =
-        usage && typeof usage === 'object'
-          ? (usage as { costUsd?: unknown; estimatedCostUsd?: unknown })
-          : null;
-      const cost = usageRecord?.costUsd ?? null;
-      const estimated =
-        typeof usageRecord?.estimatedCostUsd === 'number'
-          ? usageRecord.estimatedCostUsd
-          : null;
-      // How long this turn worked, beside the cost that was already here. The
-      // pair is the whole point: a turn's price meant little with no sense of
-      // what it bought, and the time was on screen only while the turn ran.
-      const worked = durations.get(item.id);
       return (
-        <MessageBubble variant="note">
-          {/* ONE child, because the note bubble is a `flex-col`: a second
-              sibling here does not sit beside the first, it stacks under it —
-              which put the cost on its own line the moment the duration gained
-              a span of its own. */}
-          <span>
-            <span
-              title={
-                worked === undefined
-                  ? undefined
-                  : worked.source === 'cli'
-                    ? `How long the agent worked, as the CLI itself measured it${apiSuffix(item.payload)}`
-                    : 'How long this turn worked — measured from the transcript, minus any time waiting on you'
-              }>
-              {`✓ done${worked === undefined ? '' : ` · ${formatDuration(worked.ms)}`}`}
-            </span>
-            {/* The shared exact format, NOT a `toFixed(4)` of its own: this
-                read `$0.4200` while the header two hundred pixels up said
-                `$0.42` — one number, two notations, one screen. */}
-            {typeof cost === 'number' ? (
-              <span title={costEstimateTitle(cost, estimated)}>
-                {` · ${markEstimate(formatExactUsd(cost), estimated)}`}
-              </span>
-            ) : null}
-          </span>
-        </MessageBubble>
+        <TurnEndLine tone="done">
+          <TurnEndFigures
+            label="Done"
+            item={item}
+            worked={durations.get(item.id)}
+          />
+        </TurnEndLine>
       );
     }
     case 'status': {
@@ -553,7 +597,10 @@ export const TranscriptItem = memo(function TranscriptItem({
       return <MessageBubble variant="note">{line}</MessageBubble>;
     }
     case 'system': {
-      if (isDeliveryAcknowledgement(item.payload)) {
+      if (
+        isDeliveryAcknowledgement(item.payload) ||
+        shownOnCards.has(item.id)
+      ) {
         return null;
       }
       // Drawn on the user messages it names instead, once they are on screen.
@@ -569,11 +616,19 @@ export const TranscriptItem = memo(function TranscriptItem({
       if (message === null) {
         return null;
       }
+      const settingsNotice = readSettingsNoticeRow(item.payload);
+      if (settingsNotice !== null) {
+        return <SettingsNoticeCard row={settingsNotice} />;
+      }
       // Anything between this thread and another one: one card, not the
       // sentence the daemon wrote for it.
       const threadRow = readThreadMessageRow(item.payload);
       if (threadRow !== null) {
-        return <ThreadEventRow row={threadRow} />;
+        return threadRow.kind === 'waiting' ? (
+          <WaitingItemsCard row={threadRow.waiting} />
+        ) : (
+          <ThreadEventRow row={threadRow} seq={item.seq} at={item.createdAt} />
+        );
       }
       // What became of an agent's calls — one finished, failed, asked or was
       // left without an answer — one card per call, recorded keys or, on a row
@@ -589,6 +644,7 @@ export const TranscriptItem = memo(function TranscriptItem({
             events={callEvents}
             nodes={nodes}
             agent={nodeName(item.memberId)}
+            rowId={item.id}
             memoryKey={`agent-event:${item.id}`}
           />
         );
@@ -768,37 +824,19 @@ export const TranscriptItem = memo(function TranscriptItem({
           : [];
       const caller =
         nodeName(payloadString(item.payload, 'callerNodeId')) ?? 'The caller';
-      const paired = answerPairs.byQuestion.get(item.id);
+      const drawn = questionOutcomeOf(
+        caller,
+        passedOn,
+        answerPairs.byQuestion.get(item.id),
+      );
       return (
         <MemberEventCard
-          kind={
-            paired === undefined
-              ? 'asked'
-              : paired.outcome === 'answered'
-                ? 'answered'
-                : 'no-answer'
-          }
+          kind={drawn.kind}
           {...memberCard(payloadString(item.payload, 'calleeNodeId'))}
           callId={payloadString(item.payload, 'callId')}
           text={passedOn ? null : payloadString(item.payload, 'question')}
           options={options}
-          outcome={
-            paired === undefined
-              ? {
-                  text: passedOn
-                    ? `${caller} passed this on to you as its own question.`
-                    : `${caller} answers this — or passes it on to you as its own question.`,
-                }
-              : paired.outcome === 'answered'
-                ? { text: `${caller} answered: ${paired.answer ?? ''}` }
-                : {
-                    text:
-                      paired.noAnswer === null
-                        ? unansweredWords(paired.outcome)
-                        : noAnswerWords(paired.noAnswer),
-                    tone: 'destructive',
-                  }
-          }
+          outcome={drawn.outcome}
           memoryKey={`agent-event:${item.id}`}
         />
       );
@@ -902,6 +940,7 @@ export const TranscriptItem = memo(function TranscriptItem({
         owner: outcome.prOwner,
         repo: outcome.prRepo,
         number: outcome.prNumber,
+        url: outcome.prUrl,
       });
       const newest = runOutcomes.newest.get(key);
       return (
@@ -1083,6 +1122,8 @@ export interface RecordedVerdict {
    * option the CLI was actually sent.
    */
   optionLabel: string | null;
+  /** When the verdict row was written. */
+  at: string;
 }
 
 /** The picked option's label off an `approval_verdict` payload, or null. */
@@ -1113,6 +1154,7 @@ export function collectVerdicts(
           answer: payloadString(item.payload, 'answer'),
           outcome: outcome ?? null,
           optionLabel: verdictOptionLabel(item.payload),
+          at: item.createdAt,
         });
       }
     }

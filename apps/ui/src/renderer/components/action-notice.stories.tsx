@@ -1,17 +1,30 @@
 import type { Meta, StoryObj } from '@storybook/react-vite';
+import { RotateCcw } from 'lucide-react';
+import { type JSX, useEffect } from 'react';
 
-import { ActionNotice } from './action-notice';
+import { ThemePair } from '../__stories__/sheet';
+import {
+  ActionNotice,
+  type ActionNoticeInput,
+  NoticeHost,
+  NoticeHostProvider,
+  useNotice,
+} from './action-notice';
+
+/** Long enough that the notice stays for the screenshot; setTimeout tops out near 24.8 days. */
+const STAYS_OPEN_MS = 2_000_000_000;
 
 const meta = {
   title: 'Components/ActionNotice',
   component: ActionNotice,
   args: {
-    icon: '💡',
-    title: 'Learning from “Refactor the parser”',
-    detail: 'claude-haiku-5-5 · ≈$0.02 · $0.12 today',
-    onDismiss: () => undefined,
+    icon: <RotateCcw />,
+    title: '6 entries forgotten',
+    detail: 'Memory · restorable under Forgotten',
+    action: { label: 'Undo', onAction: () => {} },
+    durationMs: STAYS_OPEN_MS,
+    onDismiss: () => {},
   },
-  decorators: [(story) => <div className="w-[420px]">{story()}</div>],
 } satisfies Meta<typeof ActionNotice>;
 
 export default meta;
@@ -19,19 +32,47 @@ type Story = StoryObj<typeof meta>;
 
 export const Playground: Story = {};
 
-export const WithCheck: Story = {
-  args: {
-    detail:
-      'claude-haiku-5-5 · ≈$0.02 · check ≈$0.27 if a lesson is found · $0.12 today',
-    action: { label: 'Skip', onAction: () => undefined },
-  },
+/** The bottom-centre notice over the page, in both themes. */
+export const Sheet: Story = {
+  render: (args) => (
+    <ThemePair>
+      <div className="flex justify-center">
+        <ActionNotice {...args} />
+      </div>
+    </ThemePair>
+  ),
 };
 
-export const LongTitle: Story = {
-  args: {
-    title:
-      'Learning from “Migrate the billing exports to the new ledger schema and check every archived invoice”',
-    detail: 'default model · ≈1.2k tokens',
-    action: { label: 'Skip', onAction: () => undefined },
-  },
+const PAGE_NOTICE: ActionNoticeInput = {
+  icon: <RotateCcw />,
+  title: '6 entries forgotten',
+  detail: 'Memory · restorable under Forgotten',
+  action: { label: 'Undo', onAction: () => {} },
+  durationMs: STAYS_OPEN_MS,
+};
+
+function NoticeOverPage(): JSX.Element {
+  const notices = useNotice();
+  useEffect(() => {
+    notices.show(PAGE_NOTICE);
+  }, [notices]);
+  return (
+    <div className="relative h-[220px] w-[520px] bg-background p-4 text-foreground">
+      <p className="m-0 text-muted-foreground">
+        The page under the notice stays where it is.
+      </p>
+      <NoticeHost />
+    </div>
+  );
+}
+
+/** The notice the page hosts, bottom-centre over a page area, in both themes. */
+export const OverPage: Story = {
+  render: () => (
+    <ThemePair surface="page">
+      <NoticeHostProvider>
+        <NoticeOverPage />
+      </NoticeHostProvider>
+    </ThemePair>
+  ),
 };

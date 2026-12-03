@@ -41,7 +41,7 @@ function nothing(
  * DAEMON: the transcript holds a window, and a timeline folded from it would
  * describe the window and present it as the thread.
  *
- * Read only while `enabled` — while the Progress window shows its Timeline —
+ * Read only while `enabled` — while the inspector shows its Timeline tab —
  * since each read walks a dozen kinds of row. While it shows, it follows the
  * thread: `settledTurns` (a turn ending), `latestUserSeq` (a message sent),
  * `latestAgentSeq` (the agent writing, which keeps the open stretch live) and

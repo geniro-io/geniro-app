@@ -1,6 +1,7 @@
 import { Module } from '@nestjs/common';
 
 import { AgentsModule } from '../agents/agents.module';
+import { RunGroupDao } from '../agents/dao/run-group.dao';
 import { ProjectsModule } from '../projects/projects.module';
 import { TeamsModule } from '../teams/teams.module';
 import { LabelInstructionsController } from './controllers/label-instructions.controller';
@@ -9,11 +10,16 @@ import { TasksController } from './controllers/tasks.controller';
 import { LabelInstructionDao } from './dao/label-instruction.dao';
 import { TaskDao } from './dao/task.dao';
 import { LabelInstructionsService } from './services/label-instructions.service';
+import {
+  DeleteLabelInstructionsCard,
+  SaveLabelInstructionsCard,
+} from './services/label-instructions-card';
 import { TaskAttachmentService } from './services/task-attachment.service';
 import { TaskBoardToolService } from './services/task-board-tool.service';
 import { TaskBoardVocabularyService } from './services/task-board-vocabulary.service';
 import { TaskEventBus } from './services/task-events.bus';
 import { TaskFilesService } from './services/task-files.service';
+import { TaskImageService } from './services/task-image.service';
 import { TaskMergeService } from './services/task-merge.service';
 import { TaskQueueService } from './services/task-queue.service';
 import { TaskRunsService } from './services/task-runs.service';
@@ -62,11 +68,15 @@ import { TasksService } from './services/tasks.service';
   providers: [
     TaskDao,
     LabelInstructionDao,
+    RunGroupDao,
     TaskEventBus,
     TaskAttachmentService,
     TaskFilesService,
+    TaskImageService,
     TasksService,
     LabelInstructionsService,
+    SaveLabelInstructionsCard,
+    DeleteLabelInstructionsCard,
     TaskRunsService,
     TaskSettleService,
     TaskBoardToolService,

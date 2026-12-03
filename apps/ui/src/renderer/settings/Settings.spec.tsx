@@ -10,6 +10,7 @@ import type {
   UpdateState,
 } from '../../shared/contracts';
 import { DAEMON_INSPECT_PORT, DEFAULT_SETTINGS } from '../../shared/contracts';
+import { type RemoteAccessState, TUNNEL_OFF } from '../../shared/remote';
 import { THEMES } from '../../shared/themes';
 import { createPreloadStub } from '../__fixtures__/preload-stub';
 import type {
@@ -20,6 +21,7 @@ import type {
 import type * as daemonApiModule from '../daemon-api';
 import type * as remoteRemoteSessionModule from '../remote/remote-session';
 import { CapabilitiesContext } from '../use-capabilities';
+import { SETTINGS_CATALOG } from './catalog/every-setting';
 import { Settings, type SettingsSection } from './Settings';
 
 (
@@ -37,6 +39,8 @@ const settings: SettingsShape = {
 
 const geniro = {
   getStatus: vi.fn(),
+  onSettingsChanged: vi.fn(),
+  getRemoteAccess: vi.fn(),
   getSettings: vi.fn(),
   updateSettings: vi.fn(),
   detectClis: vi.fn(),
@@ -77,6 +81,12 @@ const capabilitiesApi = vi.hoisted(() => ({
 const chatsApi = vi.hoisted(() => ({
   forgetCustomInstructions: vi.fn(() => Promise.resolve({ cleared: 0 })),
   sweepArchivedChats: vi.fn(() => Promise.resolve({ deleted: 0 })),
+  unarchiveChat: vi.fn(),
+}));
+const systemAnalysesApi = vi.hoisted(() => ({
+  readSystemAnalysisScope: vi.fn(),
+  listSystemAnalyses: vi.fn(),
+  startSystemAnalysis: vi.fn(),
 }));
 // Listed by the teams screen, not by this one — kept because
 // `createDaemonApis` is mocked whole and every key it returns must exist.
@@ -94,6 +104,11 @@ const projectsApi = vi.hoisted(() => ({
   ),
   updateProject: vi.fn((): Promise<ProjectDto> =>
     Promise.reject(new Error('not stubbed')),
+  ),
+}));
+const knowledgeApi = vi.hoisted(() => ({
+  knowledgeCounts: vi.fn(() =>
+    Promise.resolve({ active: 0, waiting: 0, places: [] }),
   ),
 }));
 const GIB = 1024 ** 3;
@@ -120,6 +135,8 @@ vi.mock('../daemon-api', async (importOriginal) => ({
     chats: chatsApi,
     teams: teamsApi,
     projects: projectsApi,
+    systemAnalyses: systemAnalysesApi,
+    knowledge: knowledgeApi,
   })),
 }));
 
@@ -215,6 +232,7 @@ async function mount(
   section?: SettingsSection,
   memoryWaiting: number | null = null,
   onClisDetected?: (detections: CliDetection[]) => void,
+  onOpenThread?: (runId: string) => void,
 ): Promise<void> {
   container = document.createElement('div');
   document.body.appendChild(container);
@@ -227,6 +245,7 @@ async function mount(
         section={section}
         memoryWaiting={memoryWaiting}
         onClisDetected={onClisDetected}
+        onOpenThread={onOpenThread}
       />,
     );
   });
@@ -241,6 +260,7 @@ beforeEach(() => {
     isPackaged: false,
   });
   geniro.getSettings.mockReset().mockResolvedValue(settings);
+  geniro.onSettingsChanged.mockReset().mockReturnValue(() => {});
   geniro.updateSettings.mockReset().mockResolvedValue(settings);
   geniro.detectClis.mockReset().mockResolvedValue([]);
   geniro.openInTerminal.mockReset().mockResolvedValue(undefined);
@@ -273,6 +293,103 @@ afterEach(async () => {
   container.remove();
 });
 
+describe('Settings system analysis section', () => {
+  const PAST_ANALYSIS = {
+    period: {
+      from: '2026-11-13T00:00:00.000Z',
+      to: '2026-11-20T00:00:00.000Z',
+      days: 7,
+    },
+    threadsRead: 2,
+    proposals: 1,
+    status: 'filed',
+    filed: 1,
+    started: 0,
+    failed: 0,
+  };
+
+  function pastAnalysis(archivedAt: string | null) {
+    return {
+      ...PAST_ANALYSIS,
+      run: {
+        id: 'analysis-1',
+        title: 'Analysis',
+        createdAt: '2026-11-20T09:00:00.000Z',
+        archivedAt,
+      },
+    };
+  }
+
+  async function settle(): Promise<void> {
+    await act(async () => {
+      await new Promise((resolve) => {
+        setTimeout(resolve, 0);
+      });
+    });
+  }
+
+  beforeEach(() => {
+    systemAnalysesApi.readSystemAnalysisScope.mockReset().mockResolvedValue({
+      period: { ...PAST_ANALYSIS.period },
+      totals: {
+        threadsWithSignals: 0,
+        flags: 0,
+        failedToolCalls: 0,
+        systemThreads: 0,
+      },
+      threads: [],
+    });
+    systemAnalysesApi.startSystemAnalysis.mockReset();
+    chatsApi.unarchiveChat.mockReset().mockResolvedValue({});
+  });
+
+  it('opens a past analysis’s report on the Chats screen, bringing an archived one back first', async () => {
+    systemAnalysesApi.listSystemAnalyses.mockReset().mockResolvedValue({
+      analyses: [pastAnalysis('2026-11-21T08:00:00.000Z')],
+      next: null,
+    });
+    const onOpenThread = vi.fn();
+    await mount('system-analysis', null, undefined, onOpenThread);
+    await settle();
+
+    await act(async () => {
+      container
+        .querySelector<HTMLElement>('[data-run-id="analysis-1"]')!
+        .click();
+    });
+    await settle();
+
+    expect(chatsApi.unarchiveChat).toHaveBeenCalledWith({
+      runId: 'analysis-1',
+    });
+    expect(onOpenThread).toHaveBeenCalledWith('analysis-1');
+    expect(chatsApi.unarchiveChat.mock.invocationCallOrder[0]!).toBeLessThan(
+      onOpenThread.mock.invocationCallOrder[0]!,
+    );
+    expect(container.querySelector('[role="dialog"]')).toBeNull();
+  });
+
+  it('opens a past analysis that is not archived on the Chats screen without unarchiving it', async () => {
+    systemAnalysesApi.listSystemAnalyses.mockReset().mockResolvedValue({
+      analyses: [pastAnalysis(null)],
+      next: null,
+    });
+    const onOpenThread = vi.fn();
+    await mount('system-analysis', null, undefined, onOpenThread);
+    await settle();
+
+    await act(async () => {
+      container
+        .querySelector<HTMLElement>('[data-run-id="analysis-1"]')!
+        .click();
+    });
+    await settle();
+
+    expect(chatsApi.unarchiveChat).not.toHaveBeenCalled();
+    expect(onOpenThread).toHaveBeenCalledWith('analysis-1');
+  });
+});
+
 describe('Settings notifications section', () => {
   /** The section holding the notifications switch. */
   function notificationsSection(): HTMLElement {
@@ -298,22 +415,24 @@ describe('Settings notifications section', () => {
     // unobservable here — but "which element scrolls, and is it the one that
     // caps the width" is exactly the DOM fact that decides the position, and it
     // is the fact that regressed.
-    await mount();
+    await mount('general');
 
-    const scroller = container.querySelector('.overflow-y-auto');
-    expect(scroller).not.toBeNull();
+    const column = [
+      ...container.querySelectorAll<HTMLElement>('.max-w-\\[728px\\]'),
+    ].find((candidate) => candidate.closest('.overflow-y-auto') !== null);
+    const scroller = column?.closest<HTMLElement>('.overflow-y-auto');
+    expect(scroller).toBeTruthy();
     expect(scroller!.className).not.toMatch(/\bmax-w-/);
     expect(scroller!.className).not.toMatch(/\bmx-auto\b/);
-    // …and the column it scrolls is INSIDE it, still centred and still capped.
-    const column = scroller!.querySelector('.mx-auto');
-    expect(column?.className).toMatch(/\bmax-w-/);
+    // …and the column it scrolls is INSIDE it, still capped at its width.
+    expect(column!.className).toMatch(/\bmax-w-/);
   });
 
   it('opens macOS’s own Notifications pane on one press', async () => {
     // The report: the app already KNEW where to send the user ("System Settings
     // › Notifications › Geniro") and printed it as directions to follow by
     // hand. A destination the app can reach is a button, not a sentence.
-    await mount();
+    await mount('general');
 
     await act(async () => {
       buttonNamed('macOS settings')?.dispatchEvent(
@@ -331,14 +450,14 @@ describe('Settings notifications section', () => {
     // The button that only appears once a test has failed is no use to the
     // user who already knows the banners are missing — which is how the report
     // arrived, after the test had been run and read.
-    await mount();
+    await mount('general');
 
     expect(buttonNamed('macOS settings')).toBeDefined();
     expect(notificationsSection().textContent).not.toContain('Sent —');
   });
 
   it('points a shown-but-unseen test at that button rather than at a path to walk', async () => {
-    await mount();
+    await mount('general');
 
     await act(async () => {
       buttonNamed('Send a test')?.dispatchEvent(
@@ -373,7 +492,7 @@ describe('Settings notifications section', () => {
         ...settings,
         resourceAlerts: { ...thresholds, enabled: false },
       });
-      await mount();
+      await mount('general');
 
       expect(
         notificationsSection().querySelector('#settings-resource-alerts'),
@@ -386,7 +505,7 @@ describe('Settings notifications section', () => {
         ...settings,
         resourceAlerts: { ...thresholds, enabled: true },
       });
-      await mount();
+      await mount('general');
 
       await act(async () => {
         watchSwitch()!.dispatchEvent(
@@ -412,7 +531,7 @@ describe('Settings notifications section', () => {
     it('is not drawn on a paired phone, which cannot set the field', async () => {
       runtime.remote = true;
       try {
-        await mount();
+        await mount('general');
 
         expect(
           notificationsSection().querySelector('#settings-notifications'),
@@ -445,16 +564,51 @@ async function openAgentCard(kind: string): Promise<void> {
   });
 }
 
+async function openMoreSettings(kind: string): Promise<void> {
+  const fold = container
+    .querySelector(`#agent-detail-${kind}`)
+    ?.querySelector<HTMLButtonElement>(
+      '[data-slot="agent-more-settings"] > button',
+    );
+  if (!fold) {
+    throw new Error(`no More settings fold for ${kind}`);
+  }
+  await act(async () => {
+    fold.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+  });
+}
+
+async function pickRowAction(kind: string, label: string): Promise<void> {
+  const trigger = container
+    .querySelector(`#agent-detail-${kind}`)
+    ?.querySelector<HTMLButtonElement>('button[aria-label^="Actions for"]');
+  if (!trigger) {
+    throw new Error(`no row actions for ${kind}`);
+  }
+  await act(async () => {
+    trigger.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+  });
+  const option = [
+    ...document.querySelectorAll<HTMLElement>('[role="option"]'),
+  ].find((item) => item.textContent?.includes(label));
+  if (!option) {
+    throw new Error(`no ${label} in the row actions for ${kind}`);
+  }
+  await act(async () => {
+    option.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+  });
+}
+
 describe('Settings updates section', () => {
   it('seeds the update toggle from persisted settings', async () => {
-    await mount();
+    await mount('general');
 
     const toggle = container.querySelector('#settings-check-updates');
     expect(toggle?.getAttribute('aria-checked')).toBe('false');
   });
 
   it('names the toggle through a real associated label, not a duplicate button', async () => {
-    await mount();
+    await mount('general');
 
     const toggle = container.querySelector('#settings-check-updates')!;
     const label = container.querySelector<HTMLLabelElement>(
@@ -479,7 +633,7 @@ describe('Settings updates section', () => {
         resolveSettings = resolve;
       }),
     );
-    await mount();
+    await mount('general');
     // BY ID, not "the first switch on the page": the page legitimately grows
     // switches in other sections, and a positional selector silently retargets
     // these assertions onto whichever one happens to render first.
@@ -501,7 +655,7 @@ describe('Settings updates section', () => {
   });
 
   it('auto-saves the update toggle on flip — no Save button', async () => {
-    await mount();
+    await mount('general');
     // The Save button is gone; flipping the switch must persist on its own.
     expect(
       [...container.querySelectorAll('button')].some((b) =>
@@ -536,7 +690,7 @@ describe('Settings updates section', () => {
     await act(async () => {
       root?.render(
         <StrictMode>
-          <Settings handle={handle} />
+          <Settings handle={handle} section="general" />
         </StrictMode>,
       );
     });
@@ -564,7 +718,7 @@ describe('Settings updates section', () => {
         ReturnType<typeof capabilitiesApi.getCapabilities>
       >,
     );
-    await mount();
+    await mount('agents');
 
     expect(
       container.querySelector('#settings-agent-option-cursor-agent-maxMode'),
@@ -574,13 +728,15 @@ describe('Settings updates section', () => {
     ).toBeNull();
 
     await openAgentCard('cursor-agent');
+    await openMoreSettings('cursor-agent');
     const maxMode = container.querySelector(
       '#settings-agent-option-cursor-agent-maxMode',
     );
     expect(maxMode).not.toBeNull();
     // In the CARD, not merely on the page: a section would satisfy a bare
     // presence check just as well, which is what was there before.
-    expect(maxMode?.closest('[data-slot="card"]')).not.toBeNull();
+    expect(maxMode?.closest('[data-slot="agent-row-group"]')).not.toBeNull();
+    expect(maxMode?.closest('#agent-detail-cursor-agent')).not.toBeNull();
     // And it is the cursor card — the claude one is still shut.
     expect(
       container.querySelector('#settings-agent-option-claude-browserTools'),
@@ -600,8 +756,9 @@ describe('Settings updates section', () => {
         ReturnType<typeof capabilitiesApi.getCapabilities>
       >,
     );
-    await mount();
+    await mount('agents');
     await openAgentCard('cursor-agent');
+    await openMoreSettings('cursor-agent');
 
     const toggle = container.querySelector<HTMLButtonElement>(
       '#settings-agent-option-cursor-agent-maxMode',
@@ -656,7 +813,7 @@ describe('Settings updates section', () => {
         },
       ],
     });
-    await mount();
+    await mount('agents');
 
     // The profile NAME is an `<input>` value, invisible to `textContent` —
     // the directory beside it is plain text, so that is what these check.
@@ -684,7 +841,7 @@ describe('Settings updates section', () => {
           resolveSecond = resolve;
         }),
       );
-    await mount();
+    await mount('general');
     // BY ID, not "the first switch on the page": the page legitimately grows
     // switches in other sections, and a positional selector silently retargets
     // these assertions onto whichever one happens to render first.
@@ -710,7 +867,7 @@ describe('Settings updates section', () => {
   });
 
   it('runs a manual update check and reports the outcome', async () => {
-    await mount();
+    await mount('general');
     const check = [...container.querySelectorAll('button')].find((b) =>
       b.textContent?.includes('Check now'),
     )!;
@@ -730,7 +887,7 @@ describe('Settings updates section', () => {
     geniro.installUpdate.mockResolvedValue(
       updateState({ phase: 'downloading', version: '0.2.0', progress: 0 }),
     );
-    await mount();
+    await mount('general');
     const check = [...container.querySelectorAll('button')].find((b) =>
       b.textContent?.includes('Check now'),
     )!;
@@ -764,7 +921,7 @@ describe('Settings updates section', () => {
         message: 'Update with: brew upgrade --cask geniro',
       }),
     );
-    await mount();
+    await mount('general');
     const check = [...container.querySelectorAll('button')].find((b) =>
       b.textContent?.includes('Check now'),
     )!;
@@ -783,7 +940,7 @@ describe('Settings updates section', () => {
 
   it('surfaces a broken channel rather than a button that visibly does nothing', async () => {
     geniro.checkForUpdates.mockRejectedValueOnce(new Error('ipc broke'));
-    await mount();
+    await mount('general');
     const check = [...container.querySelectorAll('button')].find((b) =>
       b.textContent?.includes('Check now'),
     )!;
@@ -796,13 +953,14 @@ describe('Settings updates section', () => {
   });
 
   it('flushes a pending CLI path edit when Settings unmounts', async () => {
-    await mount();
+    await mount('agents');
     const claudeToggle = [...container.querySelectorAll('button')].find(
       (button) => button.textContent?.includes('claude'),
     )!;
     await act(async () => {
       claudeToggle.dispatchEvent(new MouseEvent('click', { bubbles: true }));
     });
+    await openMoreSettings('claude');
     const input =
       container.querySelector<HTMLInputElement>('#agent-path-claude')!;
     const setValue = Object.getOwnPropertyDescriptor(
@@ -860,7 +1018,7 @@ describe('Settings — custom instructions', () => {
       ...settings,
       customInstructions: 'Always answer in British English.',
     });
-    await mount();
+    await mount('instructions');
 
     expect(
       container.querySelector<HTMLTextAreaElement>(
@@ -877,7 +1035,7 @@ describe('Settings — custom instructions', () => {
     // boundary reading "Cannot read properties of undefined", not an empty box.
     const { customInstructions: _omitted, ...withoutKey } = settings;
     geniro.getSettings.mockResolvedValue(withoutKey);
-    await mount();
+    await mount('instructions');
 
     expect(
       container.querySelector<HTMLTextAreaElement>(
@@ -891,7 +1049,7 @@ describe('Settings — custom instructions', () => {
   it('flushes a pending edit when Settings unmounts', async () => {
     // Same contract the CLI-path field has: navigating away mid-sentence must
     // not discard what was typed inside the debounce window.
-    await mount();
+    await mount('instructions');
     await typeInstructions('Prefer small diffs.');
 
     expect(geniro.updateSettings).not.toHaveBeenCalled();
@@ -908,7 +1066,7 @@ describe('Settings — custom instructions', () => {
       ...settings,
       commandCenterInstructions: 'Lead with the blocked threads.',
     });
-    await mount();
+    await mount('instructions');
 
     expect(
       container.querySelector<HTMLTextAreaElement>(
@@ -925,7 +1083,7 @@ describe('Settings — custom instructions', () => {
   it('survives a settings payload with no commandCenterInstructions key at all', async () => {
     const { commandCenterInstructions: _omitted, ...withoutKey } = settings;
     geniro.getSettings.mockResolvedValue(withoutKey);
-    await mount();
+    await mount('instructions');
 
     expect(
       container.querySelector<HTMLTextAreaElement>(
@@ -938,7 +1096,7 @@ describe('Settings — custom instructions', () => {
   });
 
   it('flushes a pending command center edit when Settings unmounts', async () => {
-    await mount();
+    await mount('instructions');
     await typeInstructions(
       'Lead with the blocked threads.',
       '#settings-command-center-instructions',
@@ -954,7 +1112,7 @@ describe('Settings — custom instructions', () => {
   });
 
   it('holds an unsavable command center value on screen, says why, and never writes it', async () => {
-    await mount();
+    await mount('instructions');
     await typeInstructions(
       'Lead\u000B with blocked threads.',
       '#settings-command-center-instructions',
@@ -975,7 +1133,7 @@ describe('Settings — custom instructions', () => {
       ...settings,
       replyLanguage: 'German',
     });
-    await mount();
+    await mount('instructions');
     const field = container.querySelector<HTMLInputElement>(
       '#settings-reply-language',
     )!;
@@ -998,7 +1156,7 @@ describe('Settings — custom instructions', () => {
   });
 
   it('holds an unsavable reply language on screen, says why, and never writes it', async () => {
-    await mount();
+    await mount('instructions');
     const field = container.querySelector<HTMLInputElement>(
       '#settings-reply-language',
     )!;
@@ -1028,7 +1186,7 @@ describe('Settings — custom instructions', () => {
     // against whichever file happened to be running by then).
     vi.useFakeTimers();
     try {
-      await mount();
+      await mount('instructions');
       await typeInstructions('Prefer small diffs.');
       await act(async () => root?.unmount());
       root = null;
@@ -1053,7 +1211,7 @@ describe('Settings — custom instructions', () => {
         resolveSettings = resolve;
       }),
     );
-    await mount();
+    await mount('instructions');
     await typeInstructions('MINE');
 
     await act(async () => {
@@ -1074,7 +1232,7 @@ describe('Settings — custom instructions', () => {
     // still sees a handle and writes the unsavable text. Nothing must be
     // written at all here, because the legal value was superseded and the
     // current one is unsavable.
-    await mount();
+    await mount('instructions');
     await typeInstructions('legal so far');
     await typeInstructions(`be terse${String.fromCharCode(0x0b)}always`);
 
@@ -1088,7 +1246,7 @@ describe('Settings — custom instructions', () => {
     // A soft line break pasted from a word processor (U+000B) is the realistic
     // case. Storing it would make every later chat create 400 at the daemon,
     // with the error surfacing in the composer rather than here.
-    await mount();
+    await mount('instructions');
     await typeInstructions(`be terse${String.fromCharCode(0x0b)}always`);
 
     // While still mounted — the message is what tells the user why nothing was
@@ -1105,7 +1263,7 @@ describe('Settings — custom instructions', () => {
     // The control: the guard must refuse only what the schema refuses, and
     // instruction text carries no length limit anywhere.
     const long = 'x'.repeat(20_000);
-    await mount();
+    await mount('instructions');
     await typeInstructions(long);
 
     // No refusal on screen either.
@@ -1131,7 +1289,7 @@ describe('Settings — custom instructions', () => {
     // side effect of clearing the box: it discards the per-run guarantee, so
     // an edit the user is halfway through must not trigger it.
     chatsApi.forgetCustomInstructions.mockResolvedValue({ cleared: 3 });
-    await mount();
+    await mount('instructions');
 
     await act(async () => {
       forgetButton()?.dispatchEvent(new MouseEvent('click', { bubbles: true }));
@@ -1145,7 +1303,7 @@ describe('Settings — custom instructions', () => {
     // Without the count the two are identical on screen, and a user pressing a
     // button that appears inert cannot tell which happened.
     chatsApi.forgetCustomInstructions.mockResolvedValue({ cleared: 0 });
-    await mount();
+    await mount('instructions');
 
     await act(async () => {
       forgetButton()?.dispatchEvent(new MouseEvent('click', { bubbles: true }));
@@ -1157,7 +1315,7 @@ describe('Settings — custom instructions', () => {
   it('does not purge merely because the box was cleared', async () => {
     // The whole reason this is a button: clearing the box changes the NEXT
     // chat, and must never reach back into conversations already started.
-    await mount();
+    await mount('instructions');
     await typeInstructions('');
 
     expect(chatsApi.forgetCustomInstructions).not.toHaveBeenCalled();
@@ -1178,7 +1336,7 @@ describe('Settings — custom instructions', () => {
     } as unknown as Awaited<
       ReturnType<typeof capabilitiesApi.getCapabilities>
     >);
-    await mount();
+    await mount('instructions');
 
     expect(
       container.querySelector('[data-slot="host-preamble"]')?.textContent,
@@ -1204,7 +1362,7 @@ describe('Settings — custom instructions', () => {
     } as unknown as Awaited<
       ReturnType<typeof capabilitiesApi.getCapabilities>
     >);
-    await mount();
+    await mount('instructions');
 
     const previews = Array.from(
       container.querySelectorAll(
@@ -1221,7 +1379,7 @@ describe('Settings — custom instructions', () => {
     // The honest rendering before the read lands: nothing. An empty box
     // captioned "geniro already tells every agent this" would state that the
     // app sends nothing, which is the opposite of true.
-    await mount();
+    await mount('instructions');
 
     expect(container.querySelector('[data-slot="host-preamble"]')).toBeNull();
   });
@@ -1246,7 +1404,7 @@ describe('Settings — custom instructions', () => {
             } as unknown as CapabilitiesDto,
             loading: false,
           }}>
-          <Settings handle={handle} />
+          <Settings handle={handle} section="instructions" />
         </CapabilitiesContext.Provider>,
       );
     });
@@ -1293,7 +1451,7 @@ describe('Settings — CLI sign-in', () => {
       url: 'https://cursor.com/login?uuid=1',
       message: 'Waiting for browser authentication...',
     });
-    await mount();
+    await mount('agents');
     await expandCursorRow();
 
     const button = signInButton();
@@ -1321,17 +1479,11 @@ describe('Settings — CLI sign-in', () => {
       det('claude'),
       det('cursor-agent', { loggedIn: true }),
     ]);
-    await mount();
+    await mount('agents');
     await expandCursorRow();
     const before = geniro.detectClis.mock.calls.length;
 
-    const signOut = Array.from(
-      container.querySelectorAll<HTMLButtonElement>('button'),
-    ).find((b) => b.textContent?.includes('Sign out'));
-    expect(signOut).toBeDefined();
-    await act(async () => {
-      signOut!.dispatchEvent(new MouseEvent('click', { bubbles: true }));
-    });
+    await pickRowAction('cursor-agent', 'Sign out');
 
     expect(cliAuthApi.cliLogout).toHaveBeenCalledWith({
       agent: 'cursor-agent',
@@ -1351,14 +1503,10 @@ describe('Settings — CLI sign-in', () => {
       ok: false,
       unavailableReason: 'this CLI has no sign-out command',
     });
-    await mount();
+    await mount('agents');
     await expandCursorRow();
 
-    await act(async () => {
-      Array.from(container.querySelectorAll<HTMLButtonElement>('button'))
-        .find((b) => b.textContent?.includes('Sign out'))!
-        .dispatchEvent(new MouseEvent('click', { bubbles: true }));
-    });
+    await pickRowAction('cursor-agent', 'Sign out');
 
     expect(container.textContent).toContain('this CLI has no sign-out command');
   });
@@ -1373,7 +1521,7 @@ describe('Settings — CLI sign-in', () => {
         'daemon POST /v1/auth/login failed (400): CLI_LOGIN_UNSUPPORTED',
       ),
     );
-    await mount();
+    await mount('agents');
     await expandCursorRow();
 
     await act(async () => {
@@ -1429,7 +1577,7 @@ describe('Settings — sign in to a new configuration', () => {
       url: 'https://claude.ai/login',
       message: 'Waiting',
     });
-    await mount();
+    await mount('agents');
     const press = async (text: string): Promise<void> => {
       const target = [...document.querySelectorAll('button')].find((b) =>
         b.textContent?.includes(text),
@@ -1521,7 +1669,7 @@ describe('Settings — sign in to a new configuration', () => {
       url: 'https://claude.ai/login',
       message: 'Waiting',
     });
-    await mount();
+    await mount('agents');
     const press = async (text: string): Promise<void> => {
       const target = [...document.querySelectorAll('button')].find((b) =>
         b.textContent?.includes(text),
@@ -1579,7 +1727,7 @@ describe('Settings — Re-check', () => {
       results: {},
     });
     geniro.detectClis.mockResolvedValue([det('claude')]);
-    await mount();
+    await mount('agents');
     const press = async (text: string): Promise<void> => {
       const target = [...container.querySelectorAll('button')].find((b) =>
         b.textContent?.startsWith(text),
@@ -1604,7 +1752,7 @@ describe('Settings diagnostics section', () => {
 
   it('shows the unchosen inspector as ON in dev, and marks the default as not the user’s', async () => {
     geniro.getSettings.mockResolvedValue({ ...settings, daemonInspect: null });
-    await mount();
+    await mount('general');
 
     // The dev daemon IS listening on that port, so rendering the stored
     // `null` as off would state the opposite of the machine's real state —
@@ -1622,7 +1770,7 @@ describe('Settings diagnostics section', () => {
       isPackaged: true,
     });
     geniro.getSettings.mockResolvedValue({ ...settings, daemonInspect: null });
-    await mount();
+    await mount('general');
 
     // Same stored value, opposite answer. Dev and the installed app share one
     // settings.json, so this split cannot come from the stored value alone —
@@ -1635,7 +1783,7 @@ describe('Settings diagnostics section', () => {
 
   it('keeps an explicit off through a dev launch, where the default says on', async () => {
     geniro.getSettings.mockResolvedValue({ ...settings, daemonInspect: false });
-    await mount();
+    await mount('general');
 
     // A developer who deliberately closed the port must not have it reopened
     // by the per-build default.
@@ -1647,7 +1795,7 @@ describe('Settings diagnostics section', () => {
 
   it('writes an explicit boolean on flip, which is what triggers the respawn', async () => {
     geniro.getSettings.mockResolvedValue({ ...settings, daemonInspect: null });
-    await mount();
+    await mount('general');
     expect(inspectToggle().getAttribute('aria-checked')).toBe('true');
 
     await act(async () => {
@@ -1665,15 +1813,25 @@ describe('Settings diagnostics section', () => {
   });
 
   it('says which port to attach to, so the user is not left to guess', async () => {
-    await mount();
+    await mount('general');
 
     const section = inspectToggle().closest('section')!;
     expect(section.textContent).toContain(`127.0.0.1:${DAEMON_INSPECT_PORT}`);
-    expect(section.textContent).toContain('chrome://inspect');
   });
 });
 
 describe('Settings — sections', () => {
+  const sectionCount = (key: SettingsSection): string | undefined =>
+    container.querySelector(
+      `button[data-section="${key}"] [data-slot="section-count"]`,
+    )?.textContent ?? undefined;
+  const navKeys = (): (string | undefined)[] =>
+    [
+      ...container.querySelectorAll<HTMLButtonElement>(
+        'nav[aria-label="Settings sections"] button[data-section]',
+      ),
+    ].map((button) => button.dataset.section);
+
   const navButtons = (): string[] =>
     [
       ...container.querySelectorAll<HTMLButtonElement>(
@@ -1681,24 +1839,44 @@ describe('Settings — sections', () => {
       ),
     ].map((button) => button.textContent ?? '');
 
-  it('offers the sections as a nav beside the pane, General first', async () => {
-    // General first because it is what Settings has always been — a screen
-    // that reordered itself around a new feature would move every control the
-    // user already knows where to find.
+  it('groups the sections under four headings, in order', async () => {
     await mount();
-    expect(navButtons()).toEqual([
-      'General',
-      'Fast actions',
-      'Remote access',
-      'Sharing',
-      'Memory',
-      'Knowledge',
-      'Plugins',
-      'Search',
-      'System analysis',
-      'Storage',
-      'What’s new',
+    expect(
+      [
+        ...container.querySelectorAll('nav[aria-label="Settings sections"] h2'),
+      ].map((heading) => heading.textContent),
+    ).toEqual(['App', 'Agents', 'What agents know', 'Access']);
+  });
+
+  it('lists the thirteen sections in the nav’s order', async () => {
+    await mount();
+    expect(navKeys()).toEqual([
+      'general',
+      'system-analysis',
+      'storage',
+      'changelog',
+      'agents',
+      'instructions',
+      'fast-actions',
+      'plugins',
+      'memory',
+      'knowledge',
+      'search',
+      'remote-access',
+      'sharing',
     ]);
+  });
+
+  it('opens on General when no section is asked for', async () => {
+    await mount();
+    expect(
+      container.querySelector('[data-setting-id="general.theme"]'),
+    ).not.toBeNull();
+  });
+
+  it('offers no setup-guide row on Agents', async () => {
+    await mount('agents');
+    expect(container.textContent).not.toContain('Open setup guide');
   });
 
   it('opens the Plugins section on its own page', async () => {
@@ -1748,7 +1926,7 @@ describe('Settings — sections', () => {
     expect(container.textContent).not.toContain('Check for updates');
   });
 
-  it('counts the agent CLIs with an update waiting on the General row', async () => {
+  it('counts the agent CLIs with an update waiting on the Agents row', async () => {
     geniro.detectClis.mockResolvedValue([
       det('claude', {
         update: {
@@ -1761,20 +1939,16 @@ describe('Settings — sections', () => {
     ]);
     await mount('fast-actions');
 
-    expect(
-      container.querySelector('[data-slot="section-updates"]')?.textContent,
-    ).toBe('1');
+    expect(sectionCount('agents')).toBe('1');
   });
 
   it('counts what waits for review on the Memory row', async () => {
     await mount('fast-actions', 5);
 
-    expect(
-      container.querySelector('[data-slot="section-waiting"]')?.textContent,
-    ).toBe('5');
+    expect(sectionCount('memory')).toBe('5');
   });
 
-  it('counts the accounts that need sign-in on the General row', async () => {
+  it('counts the accounts that need sign-in on the Agents row', async () => {
     geniro.detectClis.mockResolvedValue([
       det('claude', { loggedIn: false }),
       det('cursor-agent', {
@@ -1784,26 +1958,24 @@ describe('Settings — sections', () => {
     ]);
     await mount('fast-actions');
 
-    expect(
-      container.querySelector('[data-slot="section-sign-in"]')?.textContent,
-    ).toBe('2');
+    expect(sectionCount('agents')).toBe('2');
   });
 
-  it('draws no sign-in count while every account is signed in or unknown', async () => {
+  it('draws no count on the Agents row while every account is signed in or unknown', async () => {
     geniro.detectClis.mockResolvedValue([
       det('claude', { loggedIn: true, profileLogins: { '/b': null } }),
       det('cursor-agent'),
     ]);
     await mount('fast-actions');
 
-    expect(container.querySelector('[data-slot="section-sign-in"]')).toBeNull();
+    expect(sectionCount('agents')).toBeUndefined();
   });
 
   it('hands each fresh detection to its owner, so the nav warning follows Re-check', async () => {
     const onClisDetected = vi.fn();
     let detections: CliDetection[] = [det('claude')];
     geniro.detectClis.mockImplementation(async () => detections);
-    await mount(undefined, null, onClisDetected);
+    await mount('agents', null, onClisDetected);
 
     detections = [det('claude', { loggedIn: false })];
     const recheck = [...container.querySelectorAll('button')].find(
@@ -1819,7 +1991,7 @@ describe('Settings — sections', () => {
   it('draws no Memory count while nothing waits', async () => {
     await mount('fast-actions', 0);
 
-    expect(container.querySelector('[data-slot="section-waiting"]')).toBeNull();
+    expect(sectionCount('memory')).toBeUndefined();
   });
 
   it('marks the open section for a screen reader, not by colour alone', async () => {
@@ -1885,6 +2057,56 @@ describe('Settings — fast actions', () => {
     // The delete was refused, so the action must still be listed.
     expect(container.textContent).toContain('Geniro app');
   });
+
+  it('shows Not saved for a refused delete, and Retry re-applies the delete and writes it again', async () => {
+    geniro.getSettings.mockResolvedValue({
+      ...settings,
+      fastActions: [action],
+    });
+    await mount('fast-actions');
+    geniro.updateSettings.mockRejectedValueOnce(
+      new Error('fastActions: too_big'),
+    );
+    const press = (label: string): void => {
+      const button = [
+        ...container.querySelectorAll<HTMLButtonElement>('button'),
+      ].find((b) => b.getAttribute('aria-label') === label);
+      if (!button) {
+        throw new Error(`no button "${label}"`);
+      }
+      act(() => button.click());
+    };
+    const flush = async (): Promise<void> => {
+      await act(async () => {
+        await new Promise((resolve) => {
+          setTimeout(resolve, 0);
+        });
+      });
+    };
+    const saveState = (): Element | null =>
+      container.querySelector('[data-slot="save-state"]');
+
+    press('Delete Geniro app');
+    press('Confirm delete Geniro app');
+    await flush();
+
+    expect(saveState()?.getAttribute('data-state')).toBe('error');
+    expect(container.textContent).toContain('Not saved');
+    expect(container.textContent).toContain('Geniro app');
+
+    const writesBefore = geniro.updateSettings.mock.calls.length;
+    await act(async () => {
+      [...container.querySelectorAll('button')]
+        .find((button) => button.textContent?.trim() === 'Retry')!
+        .click();
+    });
+    await flush();
+
+    expect(geniro.updateSettings.mock.calls.length).toBe(writesBefore + 1);
+    expect(geniro.updateSettings).toHaveBeenLastCalledWith({ fastActions: [] });
+    expect(saveState()?.getAttribute('data-state')).toBe('saved');
+    expect(container.textContent).not.toContain('Geniro app');
+  });
 });
 
 describe('Settings appearance section', () => {
@@ -1903,15 +2125,15 @@ describe('Settings appearance section', () => {
   });
 
   /*
-   * The picker is a run of SWATCHES, not a dropdown — every option is on
-   * screen at rest, so there is no menu to open first. What the screen owes
-   * is unchanged: the manifest's themes, the stored one marked, the pick
-   * persisted AND painted, and the paint rolled back if the write is refused.
+   * Theme is a segmented control: System, Light and Dark are on screen at rest,
+   * so there is no menu to open first. What the screen owes is unchanged: the
+   * manifest's themes, the stored one marked, the pick persisted AND painted,
+   * and the paint rolled back if the write is refused.
    */
   function swatches(): HTMLButtonElement[] {
     return [
       ...container.querySelectorAll<HTMLButtonElement>(
-        '[data-slot="theme-picker"] button',
+        '[data-slot="segmented-control"][aria-label="Theme"] button',
       ),
     ];
   }
@@ -1933,7 +2155,7 @@ describe('Settings appearance section', () => {
   }
 
   it('offers System and every theme the app ships', async () => {
-    await mount();
+    await mount('general');
 
     // Expected from the MANIFEST so a third theme needs no edit here. It does
     // not yet DISCRIMINATE — with two themes, a hardcoded picker produces the
@@ -1948,13 +2170,13 @@ describe('Settings appearance section', () => {
   it('opens on the stored preference rather than on the default', async () => {
     geniro.getSettings.mockResolvedValue({ ...settings, theme: 'dark' });
 
-    await mount();
+    await mount('general');
 
     expect(chosenSwatch()).toBe('Dark');
   });
 
   it('persists the pick and repaints the document without waiting for a reload', async () => {
-    await mount();
+    await mount('general');
 
     await act(async () => {
       swatchNamed('Dark').click();
@@ -1972,7 +2194,7 @@ describe('Settings appearance section', () => {
     // traffic lights until the next launch — the split main-side application
     // exists to prevent.
     geniro.updateSettings.mockRejectedValueOnce(new Error('disk full'));
-    await mount();
+    await mount('general');
 
     await act(async () => {
       swatchNamed('Dark').click();
@@ -1995,8 +2217,7 @@ describe('Settings appearance section', () => {
   /**
    * One open row of the retention menu, by its label.
    *
-   * Local rather than shared: the theme picker beside it stopped being a
-   * `Select` when it became `ThemePicker`, so there is no second caller.
+   * Local rather than shared: the retention menu is the only one this section opens.
    */
   function optionNamed(label: string): HTMLElement {
     const option = [
@@ -2013,7 +2234,7 @@ describe('Settings appearance section', () => {
     // arms is the same irreversible delete the archive's own button performs,
     // so shipping it on would destroy conversations for a user who was never
     // asked. `null` in the settings shape, `Keep for ever` on screen.
-    await mount();
+    await mount('general');
 
     expect(
       container.querySelector('#settings-archive-retention')?.textContent,
@@ -2021,7 +2242,7 @@ describe('Settings appearance section', () => {
   });
 
   it('persists a chosen window as a NUMBER of days', async () => {
-    await mount();
+    await mount('general');
     openRetentionMenu();
 
     await act(async () => {
@@ -2043,7 +2264,7 @@ describe('Settings appearance section', () => {
       ...settings,
       archiveRetentionDays: 30,
     });
-    await mount();
+    await mount('general');
     openRetentionMenu();
 
     await act(async () => {
@@ -2061,7 +2282,7 @@ describe('Settings appearance section', () => {
       archiveRetentionDays: 90,
     });
 
-    await mount();
+    await mount('general');
 
     expect(
       container.querySelector('#settings-archive-retention')?.textContent,
@@ -2069,7 +2290,7 @@ describe('Settings appearance section', () => {
   });
 
   it('persists a transcript page size from the list, as a number', async () => {
-    await mount();
+    await mount('general');
     const trigger = container.querySelector<HTMLButtonElement>(
       '#settings-history-page-size',
     );
@@ -2086,7 +2307,7 @@ describe('Settings appearance section', () => {
   });
 
   it('shows an hour for an idle agent by default, and persists a step as a number of minutes', async () => {
-    await mount();
+    await mount('agents');
     const value = container.querySelector<HTMLElement>(
       '[role="spinbutton"][aria-label="Minutes to keep an idle agent running"]',
     );
@@ -2112,7 +2333,7 @@ describe('Settings appearance section', () => {
       keptSessionIdleMinutes: 5,
     });
 
-    await mount();
+    await mount('agents');
 
     expect(
       container.querySelector(
@@ -2127,7 +2348,7 @@ describe('Settings appearance section', () => {
   });
 
   it('shows the automatic session limit and its memory from the daemon, and saves a step', async () => {
-    await mount();
+    await mount('agents');
 
     const value = container.querySelector(
       '[role="spinbutton"][aria-label="Agents to keep running at once"]',
@@ -2195,7 +2416,7 @@ describe('Settings appearance section', () => {
       recentlyUsedMinutes: 10,
     });
 
-    await mount();
+    await mount('agents');
 
     expect(
       container.querySelector(
@@ -2228,7 +2449,7 @@ describe('Settings appearance section', () => {
     runtime.remote = true;
     agentsApi.getKeptSessionConfig.mockClear();
     try {
-      await mount();
+      await mount('agents');
       expect(
         container.querySelector(
           '[aria-label="Agents to keep running at once"]',
@@ -2245,7 +2466,7 @@ describe('Settings appearance section', () => {
       ...settings,
       preventSleepWhileWorking: false,
     });
-    await mount();
+    await mount('agents');
     const toggle = container.querySelector<HTMLButtonElement>(
       '#settings-prevent-sleep',
     )!;
@@ -2265,7 +2486,7 @@ describe('Settings appearance section', () => {
     // Setting a standing policy is not pressing a delete. Destroying
     // conversations inside the gesture that expressed a preference is the shape
     // of an accident, and the chat screen's own tick lands within hours anyway.
-    await mount();
+    await mount('general');
     openRetentionMenu();
 
     await act(async () => {
@@ -2283,7 +2504,7 @@ describe('Settings — sections as separate pages on a phone', () => {
 
   /** The shell owns both pieces of state; this stands in for it. */
   function Shell(): React.JSX.Element {
-    const [section, setSection] = useState<SettingsSection>('general');
+    const [section, setSection] = useState<SettingsSection>('agents');
     const [open, setOpen] = useState(false);
     return (
       <Settings
@@ -2303,10 +2524,10 @@ describe('Settings — sections as separate pages on a phone', () => {
   const pane = (): HTMLElement => nav().nextElementSibling as HTMLElement;
   const back = (): HTMLButtonElement | null =>
     container.querySelector<HTMLButtonElement>(
-      'button[aria-label="Back to settings"]',
+      'button[aria-label="Back to Settings"]',
     );
 
-  it('starts on the list of sections, then opens a tapped section as its own page, with no back button of its own', async () => {
+  it('starts on the list of sections, then opens a tapped section as its own page with a back button to the list', async () => {
     vi.stubGlobal(
       'matchMedia',
       vi.fn((query: string) => ({
@@ -2326,7 +2547,6 @@ describe('Settings — sections as separate pages on a phone', () => {
 
     expect(nav().className).not.toContain('max-sm:hidden');
     expect(pane().className).toContain('max-sm:hidden');
-    expect(back()).toBeNull();
     // A list of sections shows no section, so none is the current page.
     expect(nav().querySelector('[aria-current]')).toBeNull();
 
@@ -2339,54 +2559,58 @@ describe('Settings — sections as separate pages on a phone', () => {
 
     expect(nav().className).toContain('max-sm:hidden');
     expect(pane().className).not.toContain('max-sm:hidden');
-    expect(container.querySelector('h1')?.textContent).toBe('Fast actions');
+    expect(pane().querySelector('h1')?.textContent).toBe('Fast actions');
     expect(nav().querySelector('[aria-current="page"]')?.textContent).toContain(
       'Fast actions',
     );
 
-    // The tab bar and the phone's back are the way back — the page draws no
-    // button of its own.
-    expect(back()).toBeNull();
+    expect(pane().contains(back())).toBe(true);
+    await act(async () => {
+      back()!.click();
+    });
+
+    expect(nav().className).not.toContain('max-sm:hidden');
+    expect(pane().className).toContain('max-sm:hidden');
   });
 });
 
 describe('Settings explains itself', () => {
-  it('gives every labelled setting on General a "?" with its explanation', async () => {
+  it('gives every labelled setting on General a "?" with its explanation, except the debug log line', async () => {
     await mount('general');
 
     const labels = [
       ...container.querySelectorAll('[data-slot="settings-panel-row"] label'),
     ].map((label) => label.textContent ?? '');
     expect(labels.length).toBeGreaterThan(8);
-    for (const label of labels) {
+    for (const label of labels.filter((text) => text !== 'Debug log')) {
       expect(
         container.querySelector(`button[aria-label="About ${label}"]`),
         label,
       ).not.toBeNull();
     }
+    expect(
+      container.querySelector('button[aria-label="About Debug log"]'),
+    ).toBeNull();
   });
 
-  it('names each General group, with its own "?"', async () => {
+  it('names each General group in order, with no "?" beside its title', async () => {
     await mount('general');
 
     const groups = [
       ...container.querySelectorAll('[data-slot="settings-group"]'),
     ].map((group) => group.getAttribute('aria-label'));
     expect(groups).toEqual([
-      'Agents',
-      'Notifications',
       'Appearance',
-      'Archive',
+      'Notifications',
       'Transcript',
-      'Custom instructions',
-      'Command center',
+      'Archive',
       'Updates',
       'Diagnostics',
     ]);
     for (const group of groups) {
       expect(
         container.querySelector(`button[aria-label="About ${group}"]`),
-      ).not.toBeNull();
+      ).toBeNull();
     }
   });
 
@@ -2398,10 +2622,345 @@ describe('Settings explains itself', () => {
         'nav[aria-label="Settings sections"] button',
       ),
     ];
-    expect(items).toHaveLength(11);
+    expect(items).toHaveLength(13);
     for (const item of items) {
       // The section's own icon, beside the phone-only chevron.
       expect(item.querySelectorAll('svg[aria-hidden="true"]')).toHaveLength(2);
     }
+  });
+});
+
+describe('Settings — search across settings', () => {
+  const scrollIntoViewBefore = Element.prototype.scrollIntoView;
+
+  beforeEach(() => {
+    Element.prototype.scrollIntoView = vi.fn();
+  });
+
+  afterEach(() => {
+    Element.prototype.scrollIntoView = scrollIntoViewBefore;
+  });
+
+  function Controlled({
+    memoryWaiting = null,
+  }: {
+    memoryWaiting?: number | null;
+  }): React.JSX.Element {
+    const [section, setSection] = useState<SettingsSection>('general');
+    const [open, setOpen] = useState(false);
+    return (
+      <Settings
+        handle={handle}
+        section={section}
+        onSectionChange={setSection}
+        sectionOpen={open}
+        onSectionOpenChange={setOpen}
+        memoryWaiting={memoryWaiting}
+      />
+    );
+  }
+
+  async function mountControlled(
+    memoryWaiting: number | null = null,
+  ): Promise<void> {
+    container = document.createElement('div');
+    document.body.appendChild(container);
+    const mountedRoot = createRoot(container);
+    root = mountedRoot;
+    await act(async () => {
+      mountedRoot.render(<Controlled memoryWaiting={memoryWaiting} />);
+    });
+  }
+
+  const searchInput = (): HTMLInputElement =>
+    container.querySelector<HTMLInputElement>(
+      'nav[aria-label="Settings sections"] input',
+    )!;
+
+  async function typeQuery(value: string): Promise<void> {
+    const setValue = Object.getOwnPropertyDescriptor(
+      HTMLInputElement.prototype,
+      'value',
+    )!.set!;
+    await act(async () => {
+      setValue.call(searchInput(), value);
+      searchInput().dispatchEvent(new Event('input', { bubbles: true }));
+    });
+  }
+
+  const resultIds = (): (string | undefined)[] =>
+    [
+      ...container.querySelectorAll<HTMLButtonElement>('[data-setting-result]'),
+    ].map((button) => button.dataset.settingResult);
+
+  it('lists the settings a query matches, label matches before hint matches, each with its section', async () => {
+    await mountControlled();
+    await typeQuery('update');
+
+    const ids = resultIds();
+    const label = ids.indexOf('general.checkForUpdates');
+    const hint = ids.indexOf('general.updateStatus');
+    expect(label).toBeGreaterThanOrEqual(0);
+    expect(hint).toBeGreaterThan(label);
+    expect(
+      container.querySelector('[data-setting-result="general.checkForUpdates"]')
+        ?.textContent,
+    ).toContain('General');
+  });
+
+  it('reads "No setting matches" when nothing matches, and the × clears the search', async () => {
+    await mountControlled();
+    await typeQuery('zzqx');
+
+    expect(
+      container.querySelector('[data-slot="settings-search-empty"]')
+        ?.textContent,
+    ).toBe('No setting matches');
+
+    await act(async () => {
+      container
+        .querySelector<HTMLButtonElement>(
+          'button[aria-label="Clear the search"]',
+        )!
+        .click();
+    });
+
+    expect(searchInput().value).toBe('');
+    expect(
+      container.querySelector('[data-slot="settings-search-empty"]'),
+    ).toBeNull();
+    expect(
+      container.querySelectorAll(
+        'nav[aria-label="Settings sections"] button[data-section]',
+      ),
+    ).toHaveLength(13);
+  });
+
+  it('opens the section of a picked result and tints its row, then lets go of it', async () => {
+    vi.useFakeTimers();
+    try {
+      await mountControlled();
+      await typeQuery('theme');
+
+      await act(async () => {
+        container
+          .querySelector<HTMLButtonElement>(
+            '[data-setting-result="general.theme"]',
+          )!
+          .click();
+      });
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(250);
+      });
+      const row = container.querySelector<HTMLElement>(
+        '[data-setting-id="general.theme"]',
+      );
+
+      expect(row?.dataset.highlight).toBe('true');
+
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(2500);
+      });
+
+      expect(row?.dataset.highlight).toBeUndefined();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('lets go of the first row at once when a second result is picked', async () => {
+    vi.useFakeTimers();
+    try {
+      await mountControlled();
+      const pick = async (query: string, id: string): Promise<void> => {
+        await typeQuery(query);
+        await act(async () => {
+          container
+            .querySelector<HTMLButtonElement>(`[data-setting-result="${id}"]`)!
+            .click();
+        });
+        await act(async () => {
+          await vi.advanceTimersByTimeAsync(250);
+        });
+      };
+      await pick('theme', 'general.theme');
+      await pick('Archived chats', 'general.archivedChats');
+
+      expect(
+        container.querySelector<HTMLElement>(
+          '[data-setting-id="general.theme"]',
+        )?.dataset.highlight,
+      ).toBeUndefined();
+      expect(
+        container.querySelector<HTMLElement>(
+          '[data-setting-id="general.archivedChats"]',
+        )?.dataset.highlight,
+      ).toBe('true');
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('offers the Waiting for review result only while something waits', async () => {
+    await mountControlled(0);
+    await typeQuery('Waiting for review');
+    expect(
+      container.querySelector(
+        '[data-setting-result="memory.waitingForReview"]',
+      ),
+    ).toBeNull();
+    await act(async () => root!.unmount());
+    container.remove();
+
+    await mountControlled(2);
+    await typeQuery('Waiting for review');
+    expect(
+      container.querySelector(
+        '[data-setting-result="memory.waitingForReview"]',
+      ),
+    ).not.toBeNull();
+  });
+
+  it('opens Memory at the row a picked result names, whatever it stands among', async () => {
+    await mountControlled();
+    await typeQuery('Agent notes');
+
+    await act(async () => {
+      container
+        .querySelector<HTMLButtonElement>(
+          '[data-setting-result="memory.agentNotes"]',
+        )!
+        .click();
+    });
+    await act(async () => {
+      await new Promise((resolve) => {
+        setTimeout(resolve, 250);
+      });
+    });
+
+    expect(
+      container.querySelector('[data-setting-id="memory.agentNotes"]'),
+    ).not.toBeNull();
+  });
+});
+
+describe('Settings — save state', () => {
+  it('runs a refused write again on Retry, and says Saved once it lands', async () => {
+    geniro.updateSettings.mockRejectedValueOnce(new Error('disk full'));
+    await mount('general');
+
+    const toggle = container.querySelector<HTMLButtonElement>(
+      '#settings-check-updates',
+    )!;
+    await act(async () => {
+      toggle.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+    });
+
+    const saveState = (): Element | null =>
+      container.querySelector('[data-slot="save-state"]');
+    expect(saveState()?.getAttribute('data-state')).toBe('error');
+
+    const writesBefore = geniro.updateSettings.mock.calls.length;
+    await act(async () => {
+      [...container.querySelectorAll('button')]
+        .find((button) => button.textContent?.trim() === 'Retry')!
+        .click();
+    });
+
+    expect(geniro.updateSettings.mock.calls.length).toBe(writesBefore + 1);
+    expect(saveState()?.getAttribute('data-state')).toBe('saved');
+  });
+});
+
+describe('Settings — every catalog row is drawn on its screen', () => {
+  /**
+   * Rows this spec's minimal state cannot draw, each with the reason. A skip
+   * is named here, never left out silently.
+   */
+  const SKIPPED: Readonly<Record<string, string>> = {
+    'storage.archivedChats':
+      "drawn only once the daemon's storage listing counts archived chats; storage.spec.tsx draws it from that listing",
+  };
+
+  /** The Settings values a row is drawn from only once they hold a value. */
+  const NEEDS_VALUE: Readonly<Record<string, Partial<SettingsShape>>> = {};
+
+  const LISTENING_REMOTE: RemoteAccessState = {
+    enabled: true,
+    listening: true,
+    port: 47616,
+    hostUrl: 'http://geniro-mac.local:47616',
+    addressUrl: 'http://192.168.1.42:47616',
+    pairingCode: '482917',
+    pairingCodeExpiresAt: new Date(Date.now() + 10 * 60_000).toISOString(),
+    devices: [],
+    unavailableReason: null,
+    tunnel: TUNNEL_OFF,
+  };
+
+  beforeEach(() => {
+    geniro.getRemoteAccess.mockReset().mockResolvedValue(LISTENING_REMOTE);
+  });
+
+  const WAITING_TAB = 'memory.waitingForReview';
+
+  const rows = SETTINGS_CATALOG.filter(
+    (entry) => entry.id !== WAITING_TAB && !(entry.id in SKIPPED),
+  );
+
+  it.each(rows.map((entry) => [entry.id, entry] as const))(
+    'draws %s on its screen',
+    async (_id, entry) => {
+      geniro.getSettings.mockResolvedValue({
+        ...settings,
+        ...NEEDS_VALUE[entry.id],
+      });
+      await mount(entry.section);
+
+      expect(
+        container.querySelector(`[data-setting-id="${entry.id}"]`),
+      ).not.toBeNull();
+    },
+  );
+});
+
+describe('Settings — section list values', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  const remoteValue = (): string | null | undefined =>
+    container.querySelector('[data-section="remote-access"]')?.textContent;
+
+  it('reads remote access as On while it is on, and drops it once a write turns it off', async () => {
+    vi.stubGlobal(
+      'matchMedia',
+      vi.fn((query: string) => ({
+        matches: true,
+        media: query,
+        addEventListener: () => undefined,
+        removeEventListener: () => undefined,
+      })),
+    );
+    geniro.getSettings.mockResolvedValue({
+      ...settings,
+      remoteAccessEnabled: true,
+    });
+    await mount();
+
+    expect(remoteValue()).toContain('On');
+
+    const changed = geniro.onSettingsChanged.mock.calls.at(-1)?.[0] as
+      (() => void) | undefined;
+    expect(changed).toBeDefined();
+    geniro.getSettings.mockResolvedValue({
+      ...settings,
+      remoteAccessEnabled: false,
+    });
+    await act(async () => {
+      changed?.();
+    });
+
+    expect(remoteValue()).not.toContain('On');
   });
 });

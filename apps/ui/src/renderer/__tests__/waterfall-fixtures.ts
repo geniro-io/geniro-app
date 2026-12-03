@@ -65,6 +65,8 @@ export function wfTurn(
     contextTokens: null,
     contextWindowTokens: null,
     modelCosts: null,
+    workedMs: over.durationMs ?? (end - start) * 1000,
+    holds: [],
     ...over,
   };
 }

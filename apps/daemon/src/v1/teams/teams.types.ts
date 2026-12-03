@@ -1,5 +1,6 @@
 import { z } from 'zod';
 
+import { DAEMON_STOP_CAUSES } from '../../utils/stop-cause';
 import {
   AGENT_ICON_NAMES,
   type AgentFailureClass,
@@ -11,6 +12,7 @@ import {
   AutoCompactPercentSchema,
   ChatApprovalModeSchema,
   ChatTotalsWireSchema,
+  ContextMemoryFileSchema,
   CustomInstructionsSchema,
   type HostQuestion,
   type HostQuestionOutcome,
@@ -47,7 +49,7 @@ import type { TeamEdit } from './utils/team-edits';
  * The team domain model. A team is a set of MEMBERS — CLI coding agents, each
  * with a public role every other member sees and private instructions only it
  * reads — plus the stages a run walks, instruction blocks addressed to an
- * audience, the one trigger that starts a run and the coordination mode. Any
+ * audience and the one trigger that starts a run. Any
  * member may call any other; nothing is wired. YAML files (`*.team.yaml`) are
  * the source of truth for these shapes; SQLite stores runtime/history only.
  *
@@ -149,15 +151,17 @@ function mcpServerNameIsClean(name: string): boolean {
 }
 
 /**
- * The MCP servers this member's (or this pool member's) turns run WITHOUT, by the
- * name the CLI lists them under.
+ * MCP servers of this member's (or this pool member's) turns, by the name the
+ * CLI lists them under: the ones it runs WITHOUT (`mcpDisabled`), or the only
+ * ones it loads (`mcpAllowed`).
  *
- * Applied per TURN by the member's own CLI (`AgentTurnInput.mcpDisabled`) and
- * written into no config file of the CLI's: it changes nothing outside this
- * member's turns. A name the CLI does not load at run time is simply ignored, so
- * a profile that later drops a server leaves the team runnable.
+ * Applied per TURN by the member's own CLI (`AgentTurnInput.mcpDisabled`,
+ * `AgentTurnInput.mcpAllowed`) and written into no config file of the CLI's:
+ * it changes nothing outside this member's turns. A name the CLI does not load
+ * at run time is simply ignored, so a profile that later drops a server leaves
+ * the team runnable.
  */
-const McpDisabledSchema = z
+const McpServerNamesSchema = z
   .array(
     z
       .string()
@@ -220,20 +224,14 @@ export const TeamAgentPoolMemberSchema = z
       .describe(
         'Absolute path to the agent config directory this member runs under',
       ),
-    mcpDisabled: McpDisabledSchema.optional().describe(
+    mcpDisabled: McpServerNamesSchema.optional().describe(
       'MCP servers this member’s turns run without, by name; omitted = none switched off',
+    ),
+    mcpAllowed: McpServerNamesSchema.optional().describe(
+      'The only MCP servers this member’s turns load besides geniro’s own, by name; omitted = every server',
     ),
   })
   .meta({ id: 'TeamAgentPoolMember' });
-
-/**
- * How a team coordinates: `lead` — the trigger's member runs the work and
- * calls the others; `relay` — each stage is run by its responsible member and
- * handed on to the next.
- */
-export const TEAM_MODES = ['lead', 'relay'] as const;
-export const TeamModeSchema = z.enum(TEAM_MODES).meta({ id: 'TeamMode' });
-export type TeamMode = z.infer<typeof TeamModeSchema>;
 
 /** TWIN: the member limits in apps/ui/src/renderer/teams/member-validate.ts. */
 export const MAX_MEMBER_NAME_LENGTH = 80;
@@ -368,12 +366,20 @@ const memberSettingsShape = {
     ),
   /**
    * The MCP servers this member's turns run WITHOUT — the member's own switches
-   * over the servers its profile loads (see {@link McpDisabledSchema}). A
+   * over the servers its profile loads (see {@link McpServerNamesSchema}). A
    * MEMBER field: each pool member carries its own list, since a member is a
    * different profile as often as a different CLI.
    */
-  mcpDisabled: McpDisabledSchema.optional().describe(
+  mcpDisabled: McpServerNamesSchema.optional().describe(
     'MCP servers this member’s turns run without, by name; omitted = none switched off',
+  ),
+  /**
+   * The ONLY MCP servers of the user's this member's turns load, beside
+   * geniro's own — account connectors included, so one added later stays off.
+   * A MEMBER field, like {@link mcpDisabled}.
+   */
+  mcpAllowed: McpServerNamesSchema.optional().describe(
+    'The only MCP servers this member’s turns load besides geniro’s own, by name; omitted = every server. Applied only by a CLI that can (GET /v1/capabilities mcpAllowLists); on any other the member loads every server',
   ),
   /**
    * The member's AGENT POOL: further configurations a turn of this member may run
@@ -537,7 +543,7 @@ export const TeamStageSchema = z
       .array(z.string().min(1).refine(argvSafe, NO_CONTROL_CHARACTERS))
       .optional()
       .describe(
-        'Ids of the members responsible for this stage; the first one leads it',
+        'Ids of the members responsible for this stage, who usually move it',
       ),
     next: z
       .array(z.string().min(1))
@@ -574,9 +580,6 @@ export const TeamSchema = z
       .describe(
         'Cap on callee turns working at once across the run; omitted = the machine ceiling',
       ),
-    mode: TeamModeSchema.describe(
-      "How the team coordinates: 'lead' (the trigger's member runs the work) or 'relay' (stages pass between their responsible members)",
-    ),
     members: z.array(TeamMemberSchema),
     triggers: z
       .array(TeamTriggerSchema)
@@ -600,7 +603,6 @@ export const TeamSchema = z
  * so a field added above is accepted here too.
  */
 export const TeamYamlSchema = TeamSchema.extend({
-  mode: TeamModeSchema.default('lead'),
   members: z
     .array(
       TeamMemberSchema.extend({
@@ -627,7 +629,7 @@ export const TeamYamlSchema = TeamSchema.extend({
 
 /**
  * What a project may set for every member of one agent kind: the Model group
- * of {@link memberSettingsShape} without `agent`, `mcpDisabled` and `pool`.
+ * of {@link memberSettingsShape} without `agent`, `mcpDisabled`, `mcpAllowed` and `pool`.
  */
 export const TeamOverlayAgentDefaultsSchema = z
   .object({
@@ -679,9 +681,14 @@ export const TeamOverlayMemberSchema = z
       .describe(
         'Replaces the member’s whole pool (members 2, 3, …) in this project; [] = no pool; omitted = the team’s pool',
       ),
-    mcpDisabled: McpDisabledSchema.optional().describe(
+    mcpDisabled: McpServerNamesSchema.optional().describe(
       'Replaces the member’s own MCP switches in this project: the servers it runs without; [] = none off; omitted = the team’s',
     ),
+    mcpAllowed: McpServerNamesSchema.nullable()
+      .optional()
+      .describe(
+        'Replaces the member’s own MCP allow list in this project: the only servers it loads besides geniro’s own; null = every server; omitted = the team’s',
+      ),
   })
   .meta({ id: 'TeamOverlayMember' });
 export type TeamOverlayMember = z.infer<typeof TeamOverlayMemberSchema>;
@@ -690,7 +697,7 @@ export type TeamOverlayMember = z.infer<typeof TeamOverlayMemberSchema>;
  * What one project changes about a shared team it defaults to — the
  * `<userData>/teams/overlays/<slug>/<projectId>.overlay.yaml` shape and its
  * wire shape. Only listed keys override; members, stages' structure,
- * triggers, mode, identity stay the team's.
+ * triggers, identity stay the team's.
  */
 export const TeamOverlaySchema = z
   .object({
@@ -1316,6 +1323,32 @@ export const TeamChatsDiscardedSchema = z.object({
   deleted: z.number().int(),
 });
 export type TeamChatsDiscarded = z.infer<typeof TeamChatsDiscardedSchema>;
+
+/** A team run a crash cut off, waiting for the user's choice to continue it. */
+export const HeldRunSchema = z
+  .object({
+    runId: z.string(),
+    title: z.string().nullable(),
+    cause: z.enum([...DAEMON_STOP_CAUSES, 'unknown']),
+  })
+  .meta({ id: 'HeldRun' });
+export type HeldRun = z.infer<typeof HeldRunSchema>;
+
+export const HeldRunsSchema = z.object({ runs: z.array(HeldRunSchema) });
+export type HeldRuns = z.infer<typeof HeldRunsSchema>;
+
+/** The user's choice on the held runs they were shown; any other run is left alone. */
+export const AnswerHeldRunsSchema = z.object({
+  continueRunIds: z.array(z.string()).max(500),
+  declineRunIds: z.array(z.string()).max(500),
+});
+export type AnswerHeldRuns = z.infer<typeof AnswerHeldRunsSchema>;
+
+export const HeldRunsAnsweredSchema = z.object({
+  continued: z.array(z.string()),
+  declined: z.array(z.string()),
+});
+export type HeldRunsAnswered = z.infer<typeof HeldRunsAnsweredSchema>;
 
 /**
  * The team ONE RUN runs — the copy it keeps (`Run.teamSnapshot`), never
@@ -1968,6 +2001,7 @@ export interface MemberQuestionCards {
     questions: HostQuestion[],
     title: string | null,
     onScreen?: string,
+    artifacts?: readonly string[],
   ): Promise<HostQuestionOutcome>;
   /** The user wrote to the run instead of answering: close every standing one. */
   retireForUserMessage(runId: string): Promise<void>;
@@ -2227,6 +2261,23 @@ export const AgentUsageCapabilitySchema = z
   .meta({ id: 'AgentUsageCapability' });
 export type AgentUsageCapability = z.infer<typeof AgentUsageCapabilitySchema>;
 
+/** Whether one CLI can limit a turn to an allow list of MCP servers. */
+export const AgentMcpAllowListCapabilitySchema = z
+  .object({
+    agent: AgentKindSchema,
+    unavailableReason: z.string().nullable(),
+    accountConnectorPrefix: z
+      .string()
+      .nullable()
+      .describe(
+        'The prefix this CLI’s MCP listing puts before an account connector’s name; null when it has none',
+      ),
+  })
+  .meta({ id: 'AgentMcpAllowListCapability' });
+export type AgentMcpAllowListCapability = z.infer<
+  typeof AgentMcpAllowListCapabilitySchema
+>;
+
 /** GET /v1/capabilities — machine-level feature availability the builder reads. */
 export const CapabilitiesWireSchema = z.object({
   agents: z
@@ -2266,6 +2317,11 @@ export const CapabilitiesWireSchema = z.object({
   options: z
     .array(AgentOptionsCapabilitySchema)
     .describe('Per-CLI user switches, one entry per known agent'),
+  mcpAllowLists: z
+    .array(AgentMcpAllowListCapabilitySchema)
+    .describe(
+      'Per-CLI support for limiting a member’s turn to an allow list of MCP servers, one entry per known agent',
+    ),
   /**
    * The instruction block geniro prepends to EVERY user-facing turn, verbatim.
    *
@@ -2450,6 +2506,90 @@ export const FreshSessionRepoFileSchema = z
   })
   .meta({ id: 'FreshSessionRepoFile' });
 
+export const FRESH_SESSION_BASE_SOURCES = [
+  'firstRequest',
+  'lastRequest',
+] as const;
+
+const FreshSessionContextPartSchema = z
+  .object({ name: z.string(), tokens: z.number() })
+  .meta({ id: 'FreshSessionContextPart' });
+
+/** One MCP server of a fresh session, split into what is in the window and what is not. */
+export const FreshSessionContextServerSchema = z
+  .object({
+    name: z.string(),
+    toolCount: z.number().int().nonnegative(),
+    loadedToolCount: z
+      .number()
+      .int()
+      .nonnegative()
+      .describe(
+        'Tools whose schemas are in the window; the rest are there by name only',
+      ),
+    inWindowTokens: z
+      .number()
+      .nullable()
+      .describe(
+        "What the server's loaded tool schemas put in the window, its share of the MCP tools part; the names of its other tools are in the window too, and the CLI prices no name. Null when the CLI does not price tools",
+      ),
+    onUseTokens: z
+      .number()
+      .nullable()
+      .describe(
+        'The schemas of the tools not loaded: NOT in the window, added only when a tool is searched for; null when the CLI does not price tools',
+      ),
+  })
+  .meta({ id: 'FreshSessionContextServer' });
+
+/**
+ * What the member's CLI said its fresh session held, asked once when the
+ * session opened — the newest such reading in the group.
+ */
+export const FreshSessionContextReadingSchema = z
+  .object({
+    runId: z.string(),
+    measuredAt: z.string(),
+    inWindow: z
+      .array(FreshSessionContextPartSchema)
+      .describe(
+        "The CLI's own parts of the window, in its order; they sum to cliTotalTokens",
+      ),
+    reserved: z
+      .array(FreshSessionContextPartSchema)
+      .describe(
+        'Room the CLI holds back (claude’s autocompact buffer): not content of the request and not in cliTotalTokens',
+      ),
+    onUse: z
+      .array(FreshSessionContextPartSchema)
+      .describe(
+        'What the CLI offers on use (deferred tool schemas): NOT in the window and not in cliTotalTokens',
+      ),
+    memoryFiles: z.array(ContextMemoryFileSchema),
+    mcpServers: z.array(FreshSessionContextServerSchema),
+    cliTotalTokens: z
+      .number()
+      .nullable()
+      .describe("The CLI's own total of inWindow; null when it gave none"),
+    firstRequestTokens: z
+      .number()
+      .int()
+      .nullable()
+      .describe(
+        "That session's first request, the whole prompt the model saw; null when the CLI reported none",
+      ),
+    firstRequestLessCliTotalTokens: z
+      .number()
+      .nullable()
+      .describe(
+        "firstRequestTokens less cliTotalTokens, never clamped: positive is what the CLI leaves unitemised (tool names it does not price, fixed overhead); negative means the CLI's parts add up to more than the first request. Not cliRemainderTokens, which is the whole base less Geniro's block and the repository files. Null when either is unknown",
+      ),
+  })
+  .meta({ id: 'FreshSessionContextReading' });
+export type FreshSessionContextReading = z.infer<
+  typeof FreshSessionContextReadingSchema
+>;
+
 /** What one member's fresh CLI session starts with, and what of it is known. */
 export const FreshSessionBaseSchema = z
   .object({
@@ -2479,7 +2619,13 @@ export const FreshSessionBaseSchema = z
       .int()
       .nullable()
       .describe(
-        'Median context of those starts: the last request of the turn that opened each CLI session; null when not measured',
+        'Median context of those starts: the first request of the turn that opened each CLI session where the CLI reported it, else its last; null when not measured',
+      ),
+    baseSource: z
+      .enum(FRESH_SESSION_BASE_SOURCES)
+      .nullable()
+      .describe(
+        'Which request of each opening turn baseTokens reads: firstRequest when every start reported it, else lastRequest; null when not measured',
       ),
     minTokens: z.number().int().nullable(),
     maxTokens: z.number().int().nullable(),
@@ -2534,6 +2680,9 @@ export const FreshSessionBaseSchema = z
         'The MCP servers the CLI last reported in that folder, with when',
       ),
     mcpServersUnavailableReason: z.string().nullable(),
+    contextReading: FreshSessionContextReadingSchema.nullable().describe(
+      "The CLI's own account of the newest fresh session in the group; null when none was stored",
+    ),
     notMeasured: z.array(
       z.object({
         part: z.enum(FRESH_SESSION_UNMEASURED_PARTS),
@@ -2887,10 +3036,17 @@ export interface TaskBoardToolAnswer {
  * `TaskBoardBroker`. Keyed by the RUN the calling agent belongs to, because a
  * run working a card (`Run.taskId`) targets that card by default.
  */
+/** Who calls a board tool: the run, and the conversation of the member that asked. */
+export interface BoardCaller {
+  runId: string;
+  memberId: string;
+  conversationId: string | null;
+}
+
 export interface TaskBoardHandler {
   tools(): readonly TaskBoardTool[];
   call(
-    runId: string,
+    caller: BoardCaller,
     name: string,
     args: Record<string, unknown>,
   ): Promise<TaskBoardToolAnswer>;
@@ -2948,9 +3104,8 @@ export type StageMoveResult =
       progress: StageProgress;
       resets: string[];
       payload: StageChangePayload;
-      /** Who leads the run after the move, and who led it before. */
+      /** The run's lead, the trigger's member; null when the trigger names no member. */
       lead: string | null;
-      previousLead: string | null;
     }
   | {
       ok: false;

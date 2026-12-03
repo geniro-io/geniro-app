@@ -7,14 +7,21 @@ import type {
   QueuedTask,
 } from '../../projects/projects.types';
 import { ProjectQueueService } from '../../projects/services/project-queue.service';
+import { taskIdentifier } from '../../projects/utils/project-key';
 import { TeamOverlayService } from '../../teams/services/team-overlay.service';
 import { TeamStoreService } from '../../teams/services/team-store.service';
 import { membersThatAsk } from '../../teams/utils/unattended';
+import { leavesFinishedCardsAlone } from '../utils/armed-intake';
 import {
   isRunTargetProblem,
   resolveRunTarget,
   RUN_TARGET_PROBLEM_REASON,
 } from '../utils/run-target';
+import {
+  parseBlockedBy,
+  unfinishedBlockers,
+  waitingOnBlockersReason,
+} from '../utils/task-blockers';
 
 /**
  * Why a card naming a team the library no longer holds cannot be started.
@@ -117,6 +124,7 @@ export class TaskQueueService {
     const blocked: BlockedTask[] = [];
     const stopped = new Set(raw.stoppedTaskIds);
     const working = new Set(raw.active.map((active) => active.id));
+    const finished = new Set(raw.finishedTaskIds);
     const now = Date.now();
     for (const task of raw.waitingTasks) {
       // A card sitting in the intake column whose run is still LIVE is not
@@ -152,6 +160,11 @@ export class TaskQueueService {
           kind: 'stopped',
           retryInMs: null,
         });
+        continue;
+      }
+      // Its run completed and the agent has the card. An intake the autopilot
+      // starts from would send its brief into that finished thread every tick.
+      if (leavesFinishedCardsAlone(raw.intakeStatus) && finished.has(task.id)) {
         continue;
       }
       // The same resolution the start route performs, asked here so the
@@ -231,6 +244,31 @@ export class TaskQueueService {
         });
         continue;
       }
+      // Asked after the run settings, so a card that also has a problem only a
+      // person can fix is reported as that; only while armed, since a Run press
+      // still starts a blocked card.
+      if (raw.enabled) {
+        const waitingOn = unfinishedBlockers(
+          parseBlockedBy(task.blockedBy),
+          raw.cardsById,
+        );
+        if (waitingOn.length > 0) {
+          blocked.push({
+            id: task.id,
+            title: task.title,
+            reason: waitingOnBlockersReason(
+              waitingOn.map((card) => ({
+                key: taskIdentifier(raw.taskKey, card.number),
+                title: card.title,
+                status: card.status,
+              })),
+            ),
+            kind: 'dependency',
+            retryInMs: null,
+          });
+          continue;
+        }
+      }
       // Main could not make this card's worktree on an earlier tick — see
       // `Task.prepareFailedAt`. Asked LAST, so a card that also has a problem
       // the run settings answer is reported as that, not as a timed hold. A
@@ -276,6 +314,7 @@ export class TaskQueueService {
       // autopilot on to find out why nothing happens has been told nothing.
       blocked,
       active: raw.active,
+      statusCounts: raw.statusCounts,
     };
   }
 }

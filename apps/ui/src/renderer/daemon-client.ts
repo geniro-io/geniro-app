@@ -266,10 +266,8 @@ function readPullRequestRefs(rows: readonly unknown[]): DisplayedPullRequest[] {
     if (row === null || typeof row !== 'object') {
       continue;
     }
-    const { owner, repo, number, url, seq, opened, outcome } = row as Record<
-      string,
-      unknown
-    >;
+    const { owner, repo, number, url, seq, opened, outcome, kind, host, path } =
+      row as Record<string, unknown>;
     if (
       typeof owner === 'string' &&
       owner !== '' &&
@@ -297,6 +295,13 @@ function readPullRequestRefs(rows: readonly unknown[]): DisplayedPullRequest[] {
         // Carried on every announce: the list is replaced whole from each one,
         // so an announce read without it would wipe the shelf's badge.
         outcome: readPullRequestOutcome(outcome),
+        ...(kind === 'gitlab' &&
+        typeof host === 'string' &&
+        host !== '' &&
+        typeof path === 'string' &&
+        path !== ''
+          ? { kind, host, path }
+          : {}),
       });
     }
   }
@@ -334,6 +339,22 @@ export interface VerdictAck {
   runId: string | null;
   requestId: string | null;
   status: 'applied' | 'expired' | 'invalid';
+}
+
+/**
+ * What the window that applied a settings card reports back to the daemon:
+ * `saved` with the settings revision after the write, or `not-saved` with why.
+ *
+ * TWIN PARSER: apps/daemon/src/v1/agents/services/card-reports.service.ts
+ * `CardReport`, read off the `card_report` WebSocket message by
+ * apps/daemon/src/v1/notifications/gateways/notifications.gateway.ts.
+ */
+export interface CardReportSent {
+  runId: string;
+  requestId: string;
+  outcome: 'saved' | 'not-saved';
+  revision?: string;
+  reason?: string;
 }
 
 /**
@@ -405,6 +426,11 @@ export interface RunStatusEvent {
    * readings of one English phrase can. `0` says the hold is over.
    */
   holdingFor?: number;
+  /**
+   * What {@link holdingFor} counts waits on — `RunDto.holdingUnit` — sent
+   * beside every count; absent asserts nothing.
+   */
+  holdingUnit?: RunDto['holdingUnit'];
   /** `RunDto.sessionStarted`, announced when a chat's first CLI session is recorded; absent asserts nothing. */
   sessionStarted?: boolean;
   /**
@@ -505,8 +531,6 @@ export interface RunStatusEvent {
   taskList?: RunTaskGroup[];
   /** TWIN PARSER: RunStatusEvent.stages in the daemon. */
   stages?: StageProgress;
-  /** TWIN PARSER: RunStatusEvent.currentLead in the daemon. */
-  currentLead?: string | null;
   /** TWIN PARSER: RunStatusEvent.goals in the daemon (`chats/run-goals.ts`). */
   goals?: RunGoal[];
   /** TWIN PARSER: RunStatusEvent.outcome in the daemon (`chats/run-goals.ts`). */
@@ -731,6 +755,7 @@ export function parseRunStatus(data: unknown): RunStatusEvent | null {
     at,
     awaiting,
     holdingFor,
+    holdingUnit,
     sessionStarted,
     awaitingCalls,
     rootsWorking,
@@ -742,7 +767,6 @@ export function parseRunStatus(data: unknown): RunStatusEvent | null {
     pullRequests,
     taskList,
     stages,
-    currentLead,
     goals,
     outcome,
     resetWakes,
@@ -818,6 +842,11 @@ export function parseRunStatus(data: unknown): RunStatusEvent | null {
     ...(typeof holdingFor === 'number' && Number.isFinite(holdingFor)
       ? { holdingFor: Math.max(0, Math.trunc(holdingFor)) }
       : {}),
+    ...(holdingUnit === 'subagent' ||
+    holdingUnit === 'command' ||
+    holdingUnit === null
+      ? { holdingUnit }
+      : {}),
     ...(typeof sessionStarted === 'boolean' ? { sessionStarted } : {}),
     // The call-runtime twin of the hold, read on identical terms and absent on
     // the same silence: only the broker's own transitions say anything about
@@ -870,9 +899,6 @@ export function parseRunStatus(data: unknown): RunStatusEvent | null {
     // snapshot that cleared it) is a real reading the chip has to act on.
     ...(Array.isArray(taskList) ? { taskList: readTaskGroups(taskList) } : {}),
     ...(readStages === null ? {} : { stages: readStages }),
-    ...(currentLead === null || typeof currentLead === 'string'
-      ? { currentLead }
-      : {}),
     ...(readGoals === undefined ? {} : { goals: readGoals }),
     ...(readOutcome === undefined ? {} : { outcome: readOutcome }),
     // An array whatever it holds, the empty one included — see the field.
@@ -1456,6 +1482,8 @@ const COMMAND_CENTER_CHANGE_REASONS = [
   'task',
   'refiled',
   'start',
+  'notices',
+  'deleted',
 ] as const;
 
 /** Cards of the command center that moved: the board re-reads exactly these. */
@@ -1616,7 +1644,7 @@ export class DaemonClient {
    * reconnect can re-join all of them.
    *
    * Several surfaces can follow runs at once — the chat screen stays mounted
-   * under the team dock and the analysis popups — and the socket is one, so a
+   * under the command center's manager dock — and the socket is one, so a
    * room is shared: the gateway's `leave` takes the socket out of it for
    * everyone. A count keeps the room until the last surface lets go.
    */
@@ -2280,6 +2308,17 @@ export class DaemonClient {
   }
 
   /**
+   * Report what the window that won a settings card did with it: the daemon
+   * holds the agent's call until this arrives.
+   *
+   * TWIN PARSER: apps/daemon/src/v1/agents/services/card-reports.service.ts
+   * `CardReport`, read by apps/daemon/src/v1/notifications/gateways/notifications.gateway.ts.
+   */
+  sendCardReport(report: CardReportSent): void {
+    this.socket?.emit('card_report', report);
+  }
+
+  /**
    * Hand one `browser_request` to Electron main and answer it with a
    * `browser_reply`; a request that cannot reach main is answered with a
    * refusal, never left to the daemon's timeout.
@@ -2321,6 +2360,11 @@ export class DaemonClient {
     void Promise.resolve()
       .then(() => window.geniro.browserForgetRun(runId))
       .catch(() => undefined);
+  }
+
+  /** Connected or reconnecting on its own; false once closed or ended by the daemon. */
+  isActive(): boolean {
+    return this.socket?.active === true;
   }
 
   close(): void {

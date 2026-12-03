@@ -1,7 +1,7 @@
 import type { EntityManager } from '@mikro-orm/sqlite';
 
 import { isTerminalRunStatus, type RunStatus } from '../../runs/runs.types';
-import type { RunAwaiting } from '../chat.types';
+import type { RunAwaiting, RunHoldUnit } from '../chat.types';
 import type { RunDao } from '../dao/run.dao';
 import type { WallTurnDao } from '../dao/wall-turn.dao';
 import type { AgentEventBus } from '../services/agent-events.bus';
@@ -76,6 +76,14 @@ export interface RunStatusAnnounce {
    * {@link RunStatusEvent.noTerminalItem}.
    */
   noTerminalItem?: boolean;
+  /**
+   * The hold the run's turn stands in after this write — see
+   * `RunStatusEvent.holdingFor`. A `running` written while a turn is held (an
+   * off-turn stretch woken by a delegate's row) carries it, or the client reads
+   * the status as the end of the hold and queues the user's message behind an
+   * agent that is only waiting. Absent asserts nothing.
+   */
+  hold?: { open: number; unit: RunHoldUnit | null };
 }
 
 export async function writeRunStatus(
@@ -122,6 +130,7 @@ export async function writeRunStatus(
     hostTurn = false,
     restored = false,
     noTerminalItem = false,
+    hold,
   } = announce;
   const settled = isTerminalRunStatus(status);
   // The run's worked-time and tool-count TOTALS, on a settle alone.
@@ -157,6 +166,7 @@ export async function writeRunStatus(
           workedMs: servedWorkedMs(
             stored.workedMs,
             (await deps.wallTurns.chatSums([runId], em)).get(runId),
+            stored,
           ),
         };
   const work =
@@ -193,5 +203,8 @@ export async function writeRunStatus(
     ...(settled && hostTurn ? { hostTurn } : {}),
     ...(settled && restored ? { restored } : {}),
     ...(settled && noTerminalItem ? { noTerminalItem } : {}),
+    ...(hold === undefined
+      ? {}
+      : { holdingFor: hold.open, holdingUnit: hold.unit }),
   });
 }

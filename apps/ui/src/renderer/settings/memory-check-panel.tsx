@@ -8,14 +8,15 @@ import type {
 import { EmptyState } from '../components/empty-state';
 import { ErrorText } from '../components/error-text';
 import { MemoryRow } from '../components/memory-row';
+import { memoryTypeLabel } from '../components/memory-types';
 import { sentence } from '../components/recommendations-card';
-import { Badge } from '../components/ui/badge';
 import { Button } from '../components/ui/button';
 import { Input } from '../components/ui/input';
 import { Label } from '../components/ui/label';
 import { ProgressBar } from '../components/ui/progress-bar';
 import { Select } from '../components/ui/select';
 import { Spinner } from '../components/ui/spinner';
+import { Tag, type TagTone } from '../components/ui/tag';
 import { Textarea } from '../components/ui/textarea';
 import type { MemoryCheck, MemoryMergeText } from './use-memory-check';
 
@@ -26,14 +27,11 @@ const KIND_LABEL: Record<MemoryFindingKindEnum, string> = {
   conditional: 'Both hold, under different conditions',
 };
 
-const KIND_VARIANT: Record<
-  MemoryFindingKindEnum,
-  'destructive' | 'warning' | 'muted'
-> = {
-  contradicts: 'destructive',
-  duplicate: 'warning',
-  supersedes: 'warning',
-  conditional: 'muted',
+const KIND_TONE: Record<MemoryFindingKindEnum, TagTone> = {
+  contradicts: { variant: 'type', hue: 'crimson' },
+  duplicate: { variant: 'type', hue: 'caramel' },
+  supersedes: { variant: 'type', hue: 'caramel' },
+  conditional: { variant: 'neutral' },
 };
 
 function pairs(n: number): string {
@@ -45,13 +43,6 @@ function tokens(n: number): string {
     ? `about ${Math.round(n / 1000).toLocaleString('en-US')}k tokens in`
     : `about ${n.toLocaleString('en-US')} tokens in`;
 }
-
-const TYPE_LABEL: Record<MemoryEntry['type'], string> = {
-  project: 'Project',
-  reference: 'Reference',
-  feedback: 'Feedback',
-  user: 'User',
-};
 
 type Scope = Pick<MemoryEntry, 'projectId' | 'teamSlug'>;
 
@@ -136,7 +127,7 @@ function MergeForm({
     ).values(),
   ];
   const typeItems = [...new Set(sources.map((entry) => entry.type))].map(
-    (value) => ({ value, label: TYPE_LABEL[value] }),
+    (value) => ({ value, label: memoryTypeLabel(value) }),
   );
   const save = async (): Promise<void> => {
     setError(null);
@@ -268,9 +259,7 @@ function FindingCard({
       data-finding-kind={finding.kind}
       className="flex min-w-0 flex-col gap-2 py-3">
       <div className="flex min-w-0 flex-wrap items-center gap-2">
-        <Badge variant={KIND_VARIANT[finding.kind]}>
-          {KIND_LABEL[finding.kind]}
-        </Badge>
+        <Tag {...KIND_TONE[finding.kind]}>{KIND_LABEL[finding.kind]}</Tag>
       </div>
       <div className="grid min-w-0 gap-2 sm:grid-cols-2">
         {side('A', finding.a, finding.quoteA)}

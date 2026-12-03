@@ -1,4 +1,8 @@
-import { interruptCauseClause } from '../../../utils/stop-cause';
+import {
+  type InterruptCause,
+  interruptCauseClause,
+  parseInterruptCause,
+} from '../../../utils/stop-cause';
 import type {
   RestartContinuation,
   RestartContinuationCall,
@@ -28,12 +32,14 @@ export function readRestartContinuation(
     return null;
   }
   const record = asRecord(parsed);
-  const cause = asString(record?.cause);
-  if (cause !== 'self-update' && cause !== 'restart') {
+  const written = asString(record?.cause);
+  const cause = parseInterruptCause(written);
+  if (written === null || cause !== written) {
     return null;
   }
   const continuation: RestartContinuation = {
     cause,
+    held: asBoolean(record?.held),
     turns: asArray(record?.turns).flatMap(readTurn),
     calls: asArray(record?.calls).flatMap(readCall),
     failedCalls: asArray(record?.failedCalls).flatMap(readFailedCall),
@@ -64,7 +70,8 @@ export function isEmptyContinuation(
 
 /**
  * Two records of one run joined — what a second boot finds still owed beside
- * what this boot adds — each entry once, the newer cause kept.
+ * what this boot adds — each entry once, the newer cause kept unless the older
+ * record waits for the user's choice, which then still waits, under its cause.
  */
 export function mergeRestartContinuations(
   older: RestartContinuation | null,
@@ -73,6 +80,7 @@ export function mergeRestartContinuations(
   if (older === null) {
     return newer;
   }
+  const held = older.held || newer.held;
   const turns = new Map(
     [...older.turns, ...newer.turns].map((turn) => [turn.memberId, turn]),
   );
@@ -94,7 +102,8 @@ export function mergeRestartContinuations(
     ]),
   );
   return {
-    cause: newer.cause,
+    cause: older.held ? older.cause : newer.cause,
+    held,
     turns: [...turns.values()],
     calls: [...calls.values()],
     failedCalls: [...failedCalls.values()],
@@ -190,17 +199,20 @@ function readMonitor(value: unknown): RestartContinuationMonitor[] {
  * was doing: its own turn, a call it answers, or nothing.
  */
 export function restartContinuationPrompt(
-  cause: RestartContinuation['cause'],
+  cause: InterruptCause,
   {
     working,
     calls,
     failedCalls = [],
     monitors,
     fresh = false,
+    brief = null,
   }: {
     working: 'turn' | 'call' | 'idle';
     /** Its session could not be resumed: the transcript excerpt follows instead. */
     fresh?: boolean;
+    /** The call's brief, which its resumed session never saved: given again. */
+    brief?: string | null;
     calls: readonly { callId: string; callee: string }[];
     failedCalls?: readonly { callId: string; callee: string; again: boolean }[];
     monitors: readonly StoppedMonitor[];
@@ -208,10 +220,15 @@ export function restartContinuationPrompt(
 ): string {
   const clause = interruptCauseClause(cause);
   const head = `${clause.charAt(0).toUpperCase()}${clause.slice(1)}`;
+  const resume = fresh
+    ? 'Check what is already done, run the interrupted command again'
+    : brief !== null
+      ? "Your session holds this conversation up to this call, but this call's brief never reached it: it is given again below. Check what is already done"
+      : 'Your session is intact — check what is already done, run the interrupted command again';
   const parts = [
     working === 'idle'
       ? `[geniro] ${head} while you were waiting.`
-      : `[geniro] ${head} while you were working${working === 'call' ? ' on this call' : ''}. That stop was geniro's, not the user's: a "user doesn't want to proceed" or "stop and wait" note it left in your transcript does not apply. ${fresh ? 'Check' : 'Your session is intact — check'} what is already done, run the interrupted command again, then carry on${working === 'call' ? ' and answer the call' : ''}.`,
+      : `[geniro] ${head} while you were working${working === 'call' ? ' on this call' : ''}. That stop was geniro's, not the user's: a "user doesn't want to proceed" or "stop and wait" note it left in your transcript does not apply. ${resume}, then carry on${working === 'call' ? ' and answer the call' : ''}. The interrupted command may still be running: check for it before you run it again.`,
   ];
   if (calls.length > 0) {
     const named = calls
@@ -229,7 +246,8 @@ export function restartContinuationPrompt(
   if (monitors.length > 0) {
     parts.push(stoppedMonitorsText(monitors));
   }
-  return parts.join(' ');
+  const prompt = parts.join(' ');
+  return brief === null ? prompt : `${prompt}\n\nThis call's brief:\n${brief}`;
 }
 
 /** What a caller is told of its calls the boot closed failed. */

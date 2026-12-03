@@ -27,6 +27,9 @@ import { PluginProposalBroker } from '../agents/services/plugin-proposal.broker'
 import { ProjectChatBroker } from '../agents/services/project-chat.broker';
 import { ProjectInstructionsBroker } from '../agents/services/project-instructions.broker';
 import { ProjectInstructionsChangeService } from '../agents/services/project-instructions-change.service';
+import { QuestionAttachmentsService } from '../agents/services/question-attachments.service';
+import { ResourceCardBroker } from '../agents/services/resource-card.broker';
+import { ResourceCardService } from '../agents/services/resource-card.service';
 import { ReviewCommentsService } from '../agents/services/review-comments.service';
 import { RunOutcomeBroker } from '../agents/services/run-outcome.broker';
 import { SurfaceBroker } from '../agents/services/surface.broker';
@@ -35,6 +38,8 @@ import { TeamNoteBroker } from '../agents/services/team-note.broker';
 import { TeamProposalBroker } from '../agents/services/team-proposal.broker';
 import { ThreadReaderService } from '../agents/services/thread-reader.service';
 import { UserQuestionBroker } from '../agents/services/user-question.broker';
+import { AppSettingsModule } from '../app-settings/app-settings.module';
+import { AppSettingsSnapshotService } from '../app-settings/services/app-settings-snapshot.service';
 import { KnowledgeModule } from '../knowledge/knowledge.module';
 import { KnowledgeService } from '../knowledge/services/knowledge.service';
 import { LessonsModule } from '../lessons/lessons.module';
@@ -82,6 +87,7 @@ import { createMcpTools, MCP_TOOLS } from './tools/mcp-tools';
 @Module({
   imports: [
     AgentsModule,
+    AppSettingsModule,
     TeamsModule,
     SharesModule,
     MemoryModule,
@@ -147,6 +153,10 @@ import { createMcpTools, MCP_TOOLS } from './tools/mcp-tools';
         pluginCards: PluginProposalBroker,
         pluginProposals: PluginProposalService,
         chatTeams: ChatTeamService,
+        questionPages: QuestionAttachmentsService,
+        resourceCards: ResourceCardBroker,
+        resources: ResourceCardService,
+        appSettings: AppSettingsSnapshotService,
       ) =>
         createMcpTools({
           calls,
@@ -200,6 +210,10 @@ import { createMcpTools, MCP_TOOLS } from './tools/mcp-tools';
           pluginCards,
           pluginProposals,
           chatTeams,
+          questionPages,
+          resourceCards,
+          resources,
+          appSettings,
         }),
       inject: [
         CallBroker,
@@ -253,6 +267,10 @@ import { createMcpTools, MCP_TOOLS } from './tools/mcp-tools';
         PluginProposalBroker,
         PluginProposalService,
         ChatTeamService,
+        QuestionAttachmentsService,
+        ResourceCardBroker,
+        ResourceCardService,
+        AppSettingsSnapshotService,
       ],
     },
     McpServerService,

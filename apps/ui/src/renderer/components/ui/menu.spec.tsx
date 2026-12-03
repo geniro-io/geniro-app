@@ -5,6 +5,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { stubCssZoom } from '../../__tests__/stub-css-zoom';
 import { POINTER_GRACE_MS } from '../use-pointer-grace';
+import { Dialog } from './dialog';
 import { Menu, type MenuGroup } from './menu';
 
 (
@@ -402,7 +403,7 @@ describe('Menu', () => {
 
   it('sizes the panel to its longest row, between a floor and a ceiling', () => {
     // The panel used to take its shrink-to-fit width and land exactly on
-    // `min-w-56` whatever its rows said, so every label truncated inside a
+    // `min-w-[224px]` whatever its rows said, so every label truncated inside a
     // panel with room to spare — measured in the running app as the composer's
     // model-settings panel at 210px with `Approval` clipped to `Appro…`, and
     // 216px with nothing clipped once the panel asks for its content.
@@ -416,8 +417,8 @@ describe('Menu', () => {
     expect(panel.className).toContain('w-max');
     // The bounds stay: never narrower than the floor, never past the cap, and
     // a row longer than the cap still truncates the way it always did.
-    expect(panel.className).toContain('min-w-56');
-    expect(panel.className).toContain('max-w-96');
+    expect(panel.className).toContain('min-w-[224px]');
+    expect(panel.className).toContain('max-w-[384px]');
   });
 
   it('takes focus on open and draws NO ring around itself for it', () => {
@@ -511,9 +512,34 @@ describe('Menu', () => {
     // `text-muted-foreground/75`, which is exactly what this pins the absence
     // of.
     const classes = heading.className.split(/\s+/);
-    expect(classes).toContain('text-muted-foreground');
-    expect(classes.some((c) => c.startsWith('text-muted-foreground/'))).toBe(
-      false,
+    expect(classes).toContain('text-hint');
+    expect(classes.some((c) => c.startsWith('text-hint/'))).toBe(false);
+  });
+
+  it('rounds a row at the 8px menu item radius', () => {
+    const el = open([{ items: [{ value: 'rename', label: 'Rename' }] }]);
+
+    const classes = el.querySelector('[role="option"]')!.className.split(/\s+/);
+    expect(classes).toContain('rounded-lg');
+    expect(classes).not.toContain('rounded-md');
+  });
+
+  it('draws a shortcut as a keycap and a hint as plain text', () => {
+    const el = open([
+      {
+        items: [
+          { value: 'rename', label: 'Rename', shortcut: 'F2' },
+          { value: 'cursor', label: 'Cursor', hint: 'ACP' },
+        ],
+      },
+    ]);
+
+    const keycap = el.querySelector('[data-slot="menu-item-shortcut"]')!;
+    expect(keycap.tagName).toBe('KBD');
+    expect(keycap.textContent).toBe('F2');
+    expect(el.querySelectorAll('kbd')).toHaveLength(1);
+    expect(el.querySelector('[data-slot="menu-item-hint"]')!.textContent).toBe(
+      'ACP',
     );
   });
 });
@@ -931,10 +957,10 @@ describe('Menu — a row that carries a colour', () => {
       />,
     );
 
-    // `px-2.5` is 10px; the coloured row takes 8px plus a 2px border.
-    expect(row(el, 'work').className).toContain('pl-2');
+    // `px-[9px]` on a plain row; the coloured row takes 7px plus a 2px border.
+    expect(row(el, 'work').className).toContain('pl-[7px]');
     expect(row(el, 'work').className).not.toMatch(/(^| )pl-2\.5( |$)/);
-    expect(row(el, 'plain').className).toContain('px-2.5');
+    expect(row(el, 'plain').className).toContain('px-[9px]');
   });
 });
 
@@ -944,10 +970,12 @@ describe('Menu — fitting the window', () => {
    *
    * jsdom lays nothing out, so every `getBoundingClientRect` is zeroes and the
    * measurement under test can never fire on its own. The stub is scoped to the
-   * PANEL and removed once the layout effect has run.
+   * PANEL and to the wrapper holding it (the ancestor mode's anchor), and
+   * removed once the layout effect has run.
    */
   function openWithPanelRect(
-    rect: { top: number; bottom: number; height: number },
+    rect: { height: number },
+    anchor: { top: number; bottom: number },
     props: Partial<React.ComponentProps<typeof Menu>> = {},
   ): HTMLDivElement {
     const zero = {
@@ -965,12 +993,14 @@ describe('Menu — fitting the window', () => {
       .spyOn(Element.prototype, 'getBoundingClientRect')
       .mockImplementation(function (this: Element): DOMRect {
         if (this.getAttribute('data-slot') !== 'menu-panel') {
-          return zero;
+          return this.querySelector(':scope > [data-slot="menu-panel"]')
+            ? { ...zero, top: anchor.top, bottom: anchor.bottom }
+            : zero;
         }
         return {
           ...zero,
-          top: rect.top,
-          bottom: rect.bottom,
+          top: 0,
+          bottom: rect.height,
           height: rect.height,
           // Comfortably inside the window, so the horizontal flip this shares
           // an effect with stays out of the way.
@@ -989,42 +1019,100 @@ describe('Menu — fitting the window', () => {
   const panel = (el: HTMLElement): HTMLElement =>
     el.querySelector<HTMLElement>('[data-slot="menu-panel"]')!;
 
-  it('shortens a panel that runs off the TOP of the window', () => {
-    // The reported branch picker, as measured at 900×420 before the fix: a
-    // 341px panel at `top: -326`, so 326 of its pixels were above the window
-    // and fifteen of fourteen branches were unreachable. `max-h-80` caps the
-    // ROW LIST; nothing measured whether the panel fitted anywhere.
-    const el = openWithPanelRect({ top: -326, bottom: 15, height: 341 });
+  it('places a panel BELOW when the requested top has no room above', () => {
+    // The reported Status select near the window top: 1px of room above, 120px
+    // forced there, the panel cut off.
+    const el = openWithPanelRect(
+      { height: 341 },
+      { top: 15, bottom: 55 },
+      { side: 'top' },
+    );
 
-    // Floored at 120: 341 - 326 - 8 would be 7px, which is not a menu.
-    expect(panel(el).style.maxHeight).toBe('120px');
+    expect(panel(el).className).toContain('top-full');
+    expect(panel(el).className).not.toContain('bottom-full');
+    expect(panel(el).style.maxHeight).toBe('');
   });
 
-  it('shortens a panel that runs off the BOTTOM, by exactly the overflow', () => {
-    // The same measurement on the other edge — a menu opened downward from a
-    // trigger near the foot of the window.
+  it('places a panel ABOVE when the requested bottom has no room below', () => {
     const el = openWithPanelRect(
-      { top: 668, bottom: window.innerHeight + 100, height: 341 },
+      { height: 341 },
+      { top: 600, bottom: 640 },
       { side: 'bottom' },
     );
 
-    // 341 - 100 overflow - 8 margin.
-    expect(panel(el).style.maxHeight).toBe('233px');
+    expect(panel(el).className).toContain('bottom-full');
+    expect(panel(el).className).not.toContain('top-full');
+    expect(panel(el).style.maxHeight).toBe('');
+  });
+
+  it('keeps the requested side when the panel fits there', () => {
+    // Room above 386, below 300: a 300px panel fits above, where it was asked.
+    const el = openWithPanelRect(
+      { height: 300 },
+      { top: 400, bottom: 454 },
+      { side: 'top' },
+    );
+
+    expect(panel(el).className).toContain('bottom-full');
+    expect(panel(el).style.maxHeight).toBe('');
+  });
+
+  it('keeps the requested side, capped, when the other side has no more room', () => {
+    // 600px panel: above 386, below 314 — neither fits, the requested top is
+    // kept and capped to its room.
+    const el = openWithPanelRect(
+      { height: 600 },
+      { top: 400, bottom: 440 },
+      { side: 'top' },
+    );
+
+    expect(panel(el).className).toContain('bottom-full');
+    expect(panel(el).style.maxHeight).toBe('386px');
+  });
+
+  it('caps a panel that fits on neither side to the larger room, below the old 120px floor too', () => {
+    // 900px panel, trigger 300-340: above 286, below 414. It goes where there
+    // is more room and takes exactly that room, so it stays inside the window.
+    const el = openWithPanelRect(
+      { height: 900 },
+      { top: 300, bottom: 340 },
+      { side: 'top' },
+    );
+
+    expect(panel(el).className).toContain('top-full');
+    expect(panel(el).style.maxHeight).toBe(
+      `${window.innerHeight - 340 - 6 - 8}px`,
+    );
+  });
+
+  it('never caps below zero when the trigger leaves no room on either side', () => {
+    const el = openWithPanelRect(
+      { height: 900 },
+      { top: 8, bottom: window.innerHeight - 8 },
+      { side: 'bottom' },
+    );
+
+    expect(panel(el).style.maxHeight).toBe('0px');
   });
 
   it('leaves a panel that FITS at its natural height', () => {
-    // The common case, and the one a blanket cap would quietly shrink: no
-    // inline height at all, so the panel keeps `max-h-80` and its own sizing.
-    const el = openWithPanelRect({ top: 24, bottom: 365, height: 341 });
+    const el = openWithPanelRect(
+      { height: 341 },
+      { top: 400, bottom: 440 },
+      { side: 'top' },
+    );
 
     expect(panel(el).style.maxHeight).toBe('');
   });
 
   it('drops the cap when the menu closes, so the next open re-measures', () => {
-    // The cap belongs to one open at one size. Carried across, a menu once
-    // shortened in a small window would stay short in a large one.
-    const el = openWithPanelRect({ top: -326, bottom: 15, height: 341 });
-    expect(panel(el).style.maxHeight).toBe('120px');
+    const el = openWithPanelRect(
+      { height: 900 },
+      { top: 300, bottom: 340 },
+      { side: 'top' },
+    );
+    expect(panel(el).style.maxHeight).not.toBe('');
+    expect(panel(el).className).toContain('top-full');
 
     act(() => {
       root!.render(
@@ -1049,7 +1137,7 @@ describe('Menu — fitting the window', () => {
       );
     });
 
-    // Re-opened with jsdom's zeroed rects — nothing overflows, so no cap.
+    // Re-opened with jsdom's zeroed rects — a zero-height panel needs no cap.
     expect(panel(el).style.maxHeight).toBe('');
   });
 });
@@ -1252,13 +1340,9 @@ describe('Menu — escaping a clipping container', () => {
     // DOWN, and that parent menu opens upward from a control at the foot of the
     // window — so a row low on screen put the submenu's tail off the bottom.
     //
-    // The height clamp is not the answer here. It is FLOORED at
-    // `MIN_MENU_HEIGHT` on purpose, so once the room under the row falls below
-    // that floor the panel overhangs anyway, and the rows past the edge are
-    // unreachable: what scrolls is the list inside a panel whose own box is off
-    // the screen. Moving it is what every other placement already does in some
-    // form, and a shifted submenu still sits beside its row — which is all this
-    // placement ever promised.
+    // Shortening is not the first answer here: a shortened submenu drops rows
+    // from view, while a shifted one still sits beside its row — which is all
+    // this placement ever promised.
     //
     // The stub tracks the panel's OWN top rather than returning a fixed rect,
     // for the reason the horizontal test above states: a static rect overflows
@@ -1344,7 +1428,7 @@ describe('Menu — escaping a clipping container', () => {
 
       // Against the top margin, and shortened from there.
       expect(panel(el).style.top).toBe('8px');
-      expect(panel(el).style.maxHeight).not.toBe('');
+      expect(panel(el).style.maxHeight).toBe(`${window.innerHeight - 16}px`);
     } finally {
       spy.mockRestore();
     }
@@ -1507,6 +1591,127 @@ describe('Menu — escaping a clipping container', () => {
     expect(panel(el).style.top).toBe('');
   });
 
+  /** A fixed panel of a given natural height that honours its own inline cap. */
+  function stubPanelHeight(natural: number): { restore: () => void } {
+    const spy = vi
+      .spyOn(Element.prototype, 'getBoundingClientRect')
+      .mockImplementation(function (this: Element): DOMRect {
+        if (this.getAttribute('data-slot') !== 'menu-panel') {
+          return { top: 0, bottom: 0, left: 0, right: 0 } as DOMRect;
+        }
+        const style = (this as HTMLElement).style;
+        const cap = Number.parseFloat(style.maxHeight || '');
+        const height = Number.isNaN(cap) ? natural : Math.min(natural, cap);
+        const top = Number.parseFloat(style.top || '0');
+        return {
+          top,
+          bottom: top + height,
+          height,
+          left: 0,
+          right: 200,
+          width: 200,
+          toJSON: () => ({}),
+        } as DOMRect;
+      });
+    return { restore: () => spy.mockRestore() };
+  }
+
+  const renderViewport = (
+    ref: React.RefObject<HTMLElement | null>,
+    side: 'top' | 'bottom' | 'right',
+  ): HTMLDivElement =>
+    render(
+      <Menu
+        open
+        anchor="viewport"
+        triggerRef={ref}
+        side={side}
+        groups={BRANCHES}
+        onSelect={() => {}}
+        onClose={() => {}}
+      />,
+    );
+
+  it('places a viewport panel BELOW its trigger when the requested top has no room above', () => {
+    const { ref } = triggerAt({ top: 15, bottom: 55, left: 120, right: 260 });
+    const stub = stubPanelHeight(341);
+    try {
+      const el = renderViewport(ref, 'top');
+
+      expect(panel(el).style.top).toBe('61px');
+      expect(panel(el).style.bottom).toBe('');
+      expect(panel(el).style.maxHeight).toBe('');
+    } finally {
+      stub.restore();
+    }
+  });
+
+  it('places a viewport panel ABOVE its trigger when the requested bottom has no room below', () => {
+    const { ref } = triggerAt({ top: 700, bottom: 740, left: 120, right: 260 });
+    const stub = stubPanelHeight(341);
+    try {
+      const el = renderViewport(ref, 'bottom');
+
+      expect(panel(el).style.bottom).toBe(`${window.innerHeight - 700 + 6}px`);
+      expect(panel(el).style.top).toBe('');
+    } finally {
+      stub.restore();
+    }
+  });
+
+  it('keeps the requested viewport side when the panel fits there', () => {
+    const { ref } = triggerAt({ top: 400, bottom: 440, left: 120, right: 260 });
+    const stub = stubPanelHeight(300);
+    try {
+      const el = renderViewport(ref, 'top');
+
+      expect(panel(el).style.bottom).toBe(`${window.innerHeight - 400 + 6}px`);
+      expect(panel(el).style.top).toBe('');
+    } finally {
+      stub.restore();
+    }
+  });
+
+  it('caps a viewport panel that fits on neither side to the larger room and keeps it through a re-measure', () => {
+    // Above 286, below 414: it goes below and takes exactly 414, below which
+    // the panel's bottom edge is the window's margin. A resize re-measures the
+    // trigger, and the panel — now reporting its capped height — must stay
+    // capped rather than read itself as fitting.
+    const { ref } = triggerAt({ top: 300, bottom: 340, left: 120, right: 260 });
+    const stub = stubPanelHeight(900);
+    try {
+      const el = renderViewport(ref, 'top');
+      const room = window.innerHeight - 340 - 6 - 8;
+
+      expect(panel(el).style.top).toBe('346px');
+      expect(panel(el).style.maxHeight).toBe(`${room}px`);
+
+      act(() => {
+        window.dispatchEvent(new Event('resize'));
+      });
+
+      expect(panel(el).style.maxHeight).toBe(`${room}px`);
+      expect(346 + room).toBeLessThanOrEqual(window.innerHeight - 8);
+    } finally {
+      stub.restore();
+    }
+  });
+
+  it('bounds a submenu taller than the window by the window, whatever row opened it', () => {
+    const { ref } = triggerAt({ top: 500, bottom: 540, left: 120, right: 260 });
+    const stub = stubPanelHeight(window.innerHeight + 600);
+    try {
+      const el = renderViewport(ref, 'right');
+      const top = Number.parseFloat(panel(el).style.top);
+      const cap = Number.parseFloat(panel(el).style.maxHeight);
+
+      expect(top).toBe(8);
+      expect(top + cap).toBeLessThanOrEqual(window.innerHeight - 8);
+    } finally {
+      stub.restore();
+    }
+  });
+
   it('falls back to the ancestor placement when it has nothing to measure', () => {
     // A viewport anchor with no trigger ref cannot be honoured; rendering at
     // the window's origin would be worse than the placement it replaced.
@@ -1523,5 +1728,371 @@ describe('Menu — escaping a clipping container', () => {
 
     expect(panel(el).style.position).toBe('');
     expect(panel(el).className).toContain('top-full');
+  });
+});
+
+describe('Menu — a submenu beside the panel it came from', () => {
+  const PANEL_W = 200;
+  const PANEL_H = 300;
+  const NESTED: MenuGroup[] = [
+    {
+      items: [
+        {
+          value: 'axis',
+          label: 'Axis',
+          submenu: [
+            {
+              items: [
+                {
+                  value: 'inner',
+                  label: 'Inner',
+                  submenu: [{ items: [{ value: 'leaf', label: 'leaf' }] }],
+                },
+              ],
+            },
+          ],
+        },
+      ],
+    },
+  ];
+
+  let wrappers: HTMLElement[] = [];
+  afterEach(() => {
+    wrappers.forEach((wrapper) => wrapper.remove());
+    wrappers = [];
+  });
+
+  /** A menu panel is PANEL_W × PANEL_H where its inline offsets put it; nothing else measures anything. */
+  function withPanelGeometry(test: () => void): void {
+    const spy = vi
+      .spyOn(Element.prototype, 'getBoundingClientRect')
+      .mockImplementation(function (this: Element): DOMRect {
+        const isPanel = this.getAttribute('data-slot') === 'menu-panel';
+        const style = (this as HTMLElement).style;
+        const left = isPanel ? Number.parseFloat(style.left || '0') : 0;
+        const top = isPanel ? Number.parseFloat(style.top || '0') : 0;
+        const width = isPanel ? PANEL_W : 0;
+        const height = isPanel ? PANEL_H : 0;
+        return {
+          top,
+          bottom: top + height,
+          left,
+          right: left + width,
+          width,
+          height,
+          toJSON: () => ({}),
+        } as DOMRect;
+      });
+    try {
+      test();
+    } finally {
+      spy.mockRestore();
+    }
+  }
+
+  /** A trigger at a fixed box, as a menu's own trigger row would measure. */
+  function anchorAt(
+    rect: Partial<DOMRect>,
+  ): React.RefObject<HTMLElement | null> {
+    const el = document.createElement('button');
+    el.getBoundingClientRect = () =>
+      ({ top: 0, bottom: 0, left: 0, right: 0, ...rect }) as DOMRect;
+    return { current: el };
+  }
+
+  /** A row inside a popover's panel spanning left…right — the composer's popover. */
+  function rowInPopover(
+    left: number,
+    right: number,
+  ): React.RefObject<HTMLElement | null> {
+    const wrapper = document.createElement('div');
+    wrapper.setAttribute('data-slot', 'popover-panel');
+    wrapper.getBoundingClientRect = () =>
+      ({
+        top: 100,
+        bottom: 400,
+        left,
+        right,
+        width: right - left,
+        height: 300,
+      }) as DOMRect;
+    const row = document.createElement('button');
+    row.getBoundingClientRect = () =>
+      ({
+        top: 150,
+        bottom: 190,
+        left: left + 20,
+        right: right - 20,
+        width: right - left - 40,
+        height: 40,
+      }) as DOMRect;
+    wrapper.appendChild(row);
+    document.body.appendChild(wrapper);
+    wrappers.push(wrapper);
+    return { current: row };
+  }
+
+  const sideMenu = (
+    ref: React.RefObject<HTMLElement | null>,
+    groups: MenuGroup[],
+  ) => (
+    <Menu
+      open
+      anchor="viewport"
+      triggerRef={ref}
+      side="right"
+      groups={groups}
+      onSelect={() => {}}
+      onClose={() => {}}
+    />
+  );
+
+  const leftOf = (panel: HTMLElement): number =>
+    Number.parseFloat(panel.style.left);
+
+  it('opens right of the popover panel when the window has room there', () => {
+    withPanelGeometry(() => {
+      const el = render(
+        sideMenu(rowInPopover(300, 500), [
+          { items: [{ value: 'only', label: 'only' }] },
+        ]),
+      );
+      const panel = el.querySelector<HTMLElement>('[data-slot="menu-panel"]')!;
+      expect(leftOf(panel)).toBe(506);
+    });
+  });
+
+  it('opens left of the popover panel, not over it, when the right has no room', () => {
+    withPanelGeometry(() => {
+      const el = render(
+        sideMenu(rowInPopover(700, 900), [
+          { items: [{ value: 'only', label: 'only' }] },
+        ]),
+      );
+      const panel = el.querySelector<HTMLElement>('[data-slot="menu-panel"]')!;
+      expect(leftOf(panel)).toBe(494);
+      expect(leftOf(panel) + PANEL_W).toBeLessThanOrEqual(700);
+    });
+  });
+
+  it('takes the right, pulled into the window, when it is the roomier side', () => {
+    withPanelGeometry(() => {
+      const el = render(
+        sideMenu(rowInPopover(20, 1000), [
+          { items: [{ value: 'only', label: 'only' }] },
+        ]),
+      );
+      const panel = el.querySelector<HTMLElement>('[data-slot="menu-panel"]')!;
+      expect(leftOf(panel)).toBe(window.innerWidth - 8 - PANEL_W);
+    });
+  });
+
+  it('takes the left, pulled into the window, when it is the roomier side', () => {
+    withPanelGeometry(() => {
+      const el = render(
+        sideMenu(rowInPopover(200, 1000), [
+          { items: [{ value: 'only', label: 'only' }] },
+        ]),
+      );
+      const panel = el.querySelector<HTMLElement>('[data-slot="menu-panel"]')!;
+      expect(leftOf(panel)).toBe(8);
+    });
+  });
+
+  /** Axis opens its level; Inner, in that level, opens the third. Level 1 sits at 700–900. */
+  function openNested(): HTMLElement {
+    const el = render(
+      <Menu
+        open
+        anchor="viewport"
+        triggerRef={anchorAt({ top: 100, bottom: 140, left: 700, right: 800 })}
+        side="bottom"
+        groups={NESTED}
+        onSelect={() => {}}
+        onClose={() => {}}
+      />,
+    );
+    clickRow(el, 'Axis');
+    return el;
+  }
+
+  const clickRow = (el: HTMLElement, label: string): void => {
+    const row = rows(el).find(
+      (r) => r.querySelector('span')?.textContent === label,
+    )!;
+    act(() => {
+      row.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+    });
+  };
+
+  const levels = (el: HTMLElement): HTMLElement[] => [
+    ...el.querySelectorAll<HTMLElement>('[data-slot="menu-panel"]'),
+  ];
+
+  it('opens a second level left of the panel it came from, not over it', () => {
+    withPanelGeometry(() => {
+      const el = openNested();
+      const [first, second] = levels(el);
+      expect(leftOf(second!)).toBe(494);
+      expect(leftOf(second!) + PANEL_W).toBeLessThanOrEqual(leftOf(first!));
+    });
+  });
+
+  it('opens a third level clear of both panels above it, not over the first', () => {
+    withPanelGeometry(() => {
+      const el = openNested();
+      clickRow(el, 'Inner');
+      const [first, second, third] = levels(el);
+      expect(leftOf(third!)).toBe(288);
+      expect(leftOf(third!) + PANEL_W).toBeLessThanOrEqual(leftOf(second!));
+      expect(leftOf(first!)).toBeGreaterThanOrEqual(leftOf(third!) + PANEL_W);
+    });
+  });
+});
+
+describe('Menu — a dialog opened above it', () => {
+  function pressOn(target: Element | null): void {
+    act(() => {
+      target?.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }));
+    });
+  }
+
+  function renderUnderDialog(onClose: () => void): void {
+    render(
+      <>
+        <button type="button">elsewhere</button>
+        <Menu
+          open
+          groups={[{ items: [{ value: 'a', label: 'A' }] }]}
+          onSelect={vi.fn()}
+          onClose={onClose}
+        />
+        <Dialog open onClose={vi.fn()} title="Above">
+          <input aria-label="Field above" />
+        </Dialog>
+      </>,
+    );
+  }
+
+  it('stays open on a press inside that dialog', () => {
+    const onClose = vi.fn();
+    renderUnderDialog(onClose);
+
+    pressOn(document.querySelector('[aria-label="Field above"]'));
+
+    expect(onClose).not.toHaveBeenCalled();
+  });
+
+  it('still closes on a press outside both', () => {
+    const onClose = vi.fn();
+    renderUnderDialog(onClose);
+
+    pressOn(container!.querySelector('button'));
+
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('Menu — a third level beside every panel above it', () => {
+  const GROUPS: MenuGroup[] = [
+    {
+      items: [
+        {
+          value: 'more',
+          label: 'More settings',
+          submenu: [
+            {
+              items: [
+                {
+                  value: 'compact',
+                  label: 'Auto-compact',
+                  submenu: [
+                    {
+                      items: [
+                        { value: 'compact:50', label: '50%' },
+                        { value: 'compact:80', label: '80%' },
+                      ],
+                    },
+                  ],
+                },
+              ],
+            },
+          ],
+        },
+      ],
+    },
+  ];
+
+  /** The rows a panel draws itself, not the ones of the panels nested in it. */
+  const ownRows = (panel: Element): string[] =>
+    [...panel.querySelectorAll<HTMLElement>('[role="option"]')]
+      .filter((row) => row.closest('[data-slot="menu-panel"]') === panel)
+      .map((row) => row.textContent ?? '');
+
+  const boxOf = (
+    left: number,
+    right: number,
+    top: number,
+    bottom: number,
+  ): DOMRect => ({
+    left,
+    right,
+    top,
+    bottom,
+    width: right - left,
+    height: bottom - top,
+    x: left,
+    y: top,
+    toJSON: () => ({}),
+  });
+
+  it('takes the left of the whole stack when both sides of its holder are blocked', () => {
+    const { innerWidth } = window;
+    Object.defineProperty(window, 'innerWidth', {
+      value: 800,
+      configurable: true,
+    });
+    // The picker panel, the More settings panel that holds the row, and the
+    // Auto-compact list (180 wide, 150 tall) that needs a place beside them.
+    const spy = vi
+      .spyOn(Element.prototype, 'getBoundingClientRect')
+      .mockImplementation(function (this: Element): DOMRect {
+        const own =
+          this.getAttribute('data-slot') === 'menu-panel' ? ownRows(this) : [];
+        if (own.includes('More settings')) {
+          return boxOf(200, 440, 0, 300);
+        }
+        if (own.includes('Auto-compact')) {
+          return boxOf(440, 640, 0, 300);
+        }
+        if (own.includes('50%')) {
+          return boxOf(0, 180, 0, 150);
+        }
+        return boxOf(0, 0, 0, 0);
+      });
+    try {
+      const el = open(GROUPS);
+      hover(el, 'More settings');
+      hover(el, 'Auto-compact');
+      const list = el.querySelectorAll<HTMLElement>(
+        '[data-slot="menu-panel"]',
+      )[2]!;
+      expect(ownRows(list)).toEqual(['50%', '80%']);
+
+      // Right of the holder is off the window, left of it is over the picker,
+      // so the list sits left of the outermost panel, a gap and its own width away.
+      const left = Number.parseFloat(list.style.left);
+      expect(left).toBe(200 - 6 - 180);
+      const width = 180;
+      for (const panel of [boxOf(440, 640, 0, 300), boxOf(200, 440, 0, 300)]) {
+        expect(left + width <= panel.left || left >= panel.right).toBe(true);
+      }
+    } finally {
+      spy.mockRestore();
+      Object.defineProperty(window, 'innerWidth', {
+        value: innerWidth,
+        configurable: true,
+      });
+    }
   });
 });

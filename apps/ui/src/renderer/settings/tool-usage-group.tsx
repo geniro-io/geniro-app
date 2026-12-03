@@ -1,4 +1,3 @@
-import { Wrench } from 'lucide-react';
 import { useContext, useState } from 'react';
 
 import { TOOL_CALL_LOG_RETENTION_CHOICES } from '../../shared/contracts';
@@ -27,6 +26,8 @@ import {
   formatDuration,
   NOT_MEASURED,
 } from '../stats/stats-format';
+import { SYSTEM_ANALYSIS_SETTINGS } from './catalog/system-analysis';
+import { settingRow } from './settings-catalog';
 import {
   type ToolUsageClient,
   useToolCallLogRetention,
@@ -231,7 +232,6 @@ export function ToolUsageGroup({
 
   return (
     <SettingsGroup
-      icon={<Wrench />}
       title="Tools and capabilities"
       description="How often agents use each tool and Geniro feature, counted by Geniro itself."
       hint="Geniro counts every tool call, and the capabilities, skills and slash commands agents used. Use it to see what is worth keeping and what nobody calls.">
@@ -247,31 +247,30 @@ export function ToolUsageGroup({
       ) : data === null ? (
         <span
           data-slot="tool-usage-loading"
-          className="inline-flex items-center gap-1 text-sm text-muted-foreground">
+          className="inline-flex items-center gap-1 text-[13px] text-muted-foreground">
           <Spinner /> Loading…
         </span>
       ) : (
         <>
           <SettingsPanel>
             <SettingsPanelRow
-              label="Counted since"
-              hint={
+              {...settingRow(SYSTEM_ANALYSIS_SETTINGS.toolsCountedSince)}
+              description={
                 data.liveSince === null
-                  ? 'Counters only add up; tools start with what the call log already holds.'
-                  : `Counters only add up; tools start with what the call log already holds. Capabilities, sub-agent calls and offers are counted from ${formatDate(data.liveSince)}.`
+                  ? undefined
+                  : `Capabilities, sub-agent calls and offers from ${formatDate(data.liveSince)}.`
               }>
               <span
                 data-slot="tool-usage-since"
-                className="text-sm tabular-nums">
+                className="text-[13px] tabular-nums">
                 {formatDate(data.countingSince)} ·{' '}
                 {formatCount(data.rows.length + data.neverCalled.length)} tools
                 and capabilities
               </span>
             </SettingsPanelRow>
             <SettingsPanelRow
-              label="Never called"
-              hint="Geniro tools and capabilities with no call since counting began.">
-              <span className="text-sm tabular-nums">
+              {...settingRow(SYSTEM_ANALYSIS_SETTINGS.toolsNeverCalled)}>
+              <span className="text-[13px] tabular-nums">
                 {formatCount(data.neverCalled.length)}
               </span>
               <Button
@@ -299,7 +298,7 @@ export function ToolUsageGroup({
               <div className="flex min-w-0 items-center justify-between gap-2">
                 <span
                   data-slot="tool-usage-more"
-                  className="text-xs text-muted-foreground">
+                  className="text-[12px] text-muted-foreground">
                   {data.rows.length > TOP_ROWS
                     ? `+${formatCount(data.rows.length - TOP_ROWS)} more`
                     : null}
@@ -318,11 +317,9 @@ export function ToolUsageGroup({
       )}
       <SettingsPanel>
         {remote ? null : (
-          <SettingsPanelRow
-            label="Detailed tool log"
-            hint="One row per call, used by team stats and thread failures. Rows older than this are deleted for good, so the tool tables on the Stats page and in team stats cover only this period.">
+          <SettingsPanelRow {...settingRow(SYSTEM_ANALYSIS_SETTINGS.toolLog)}>
             <Select
-              className="w-40"
+              className="w-[160px]"
               aria-label="How long to keep the detailed tool log"
               placeholder="Loading…"
               value={
@@ -347,9 +344,8 @@ export function ToolUsageGroup({
           </SettingsPanelRow>
         )}
         <SettingsPanelRow
-          label="Counters"
-          hint="What the table and the analysis read.">
-          <span data-slot="tool-usage-counters" className="text-sm">
+          {...settingRow(SYSTEM_ANALYSIS_SETTINGS.toolCounters)}>
+          <span data-slot="tool-usage-counters" className="text-[13px]">
             Kept for good · one row per tool
           </span>
         </SettingsPanelRow>
@@ -400,11 +396,11 @@ function UsageTable({
           data-slot="tool-usage-row"
           aria-label={`Open the card of ${row.subject}`}
           onClick={() => onOpen(row)}
-          className="group flex w-full min-w-0 flex-col rounded-sm text-left outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50">
-          <span className="truncate font-mono text-sm group-hover:underline">
+          className="group flex w-full min-w-0 flex-col focus-outline rounded-sm text-left">
+          <span className="truncate font-mono text-[13px] group-hover:underline">
             {row.subject}
           </span>
-          <span className="truncate text-xs text-muted-foreground">
+          <span className="truncate text-[12px] text-muted-foreground">
             {sourceLine(row, identities)}
           </span>
         </button>
@@ -513,7 +509,7 @@ function ShowAllDialog({
             type="search"
             aria-label="Search tools and capabilities"
             placeholder="Search"
-            className="max-w-xs"
+            className="max-w-[320px]"
             value={query}
             onChange={(event) => setQuery(event.target.value)}
           />
@@ -550,8 +546,8 @@ function Figure({
 }): React.JSX.Element {
   return (
     <div className="flex min-w-0 flex-col gap-0.5">
-      <dt className="text-xs text-muted-foreground">{label}</dt>
-      <dd className="m-0 text-sm tabular-nums">{children}</dd>
+      <dt className="text-[12px] text-muted-foreground">{label}</dt>
+      <dd className="m-0 text-[13px] tabular-nums">{children}</dd>
     </div>
   );
 }
@@ -565,14 +561,14 @@ function SplitList({
 }): React.JSX.Element {
   return (
     <section className="flex min-w-0 flex-col gap-1">
-      <h3 className="text-xs font-medium text-muted-foreground">{title}</h3>
-      <ul className="m-0 flex list-none flex-col divide-y divide-border p-0 text-sm">
+      <h3 className="text-[12px] font-medium text-muted-foreground">{title}</h3>
+      <ul className="m-0 flex list-none flex-col divide-y divide-border p-0 text-[13px]">
         {items.map((item) => (
           <li
             key={item.key}
             className="flex min-w-0 items-baseline justify-between gap-3 py-1">
             <span className="min-w-0 truncate">{item.label}</span>
-            <span className="shrink-0 text-xs text-muted-foreground tabular-nums">
+            <span className="shrink-0 text-[12px] text-muted-foreground tabular-nums">
               {formatCount(item.calls)} calls · {formatCount(item.errors)}{' '}
               errors
             </span>
@@ -606,7 +602,7 @@ function ToolCardDialog({
       <div data-slot="tool-card" className="flex min-w-0 flex-col gap-4">
         <p
           data-slot="tool-card-kind"
-          className="m-0 min-w-0 truncate text-sm text-muted-foreground">
+          className="m-0 min-w-0 truncate text-[13px] text-muted-foreground">
           {heading.join(' · ')}
         </p>
         <dl className="m-0 grid grid-cols-2 gap-x-4 gap-y-3 sm:grid-cols-3">
@@ -640,7 +636,7 @@ function ToolCardDialog({
             </Button>
           </div>
         ) : data === null ? (
-          <span className="inline-flex items-center gap-1 text-sm text-muted-foreground">
+          <span className="inline-flex items-center gap-1 text-[13px] text-muted-foreground">
             <Spinner /> Loading…
           </span>
         ) : (

@@ -1,30 +1,43 @@
-import { Globe, Lock } from 'lucide-react';
-import { useState } from 'react';
+import { Globe, Lock, Search } from 'lucide-react';
+import { type ReactNode, useState } from 'react';
 
 import { Input } from '../../components/ui/input';
 import { Spinner } from '../../components/ui/spinner';
 import { cn } from '../../components/ui/utils';
 
-/** What the address bar shows for a page: its address, with a lock on https. */
+/** The address as the bar shows it: the scheme is the lock's to say, not the text's. */
+function displayAddress(address: string): string {
+  return address.replace(/^https?:\/\//, '');
+}
+
+/**
+ * What the address bar shows for a page: its address, with a lock on https; an
+ * empty tab shows the search glass. `trailing` sits inside the bar, after the address.
+ */
 export function BrowserAddressField({
   address,
   loading,
   onSubmit,
+  trailing,
   className,
 }: {
   address: string;
   loading: boolean;
   /** What the user typed: an address, or words to search. */
   onSubmit: (input: string) => void;
+  trailing?: ReactNode;
   className?: string;
 }): React.JSX.Element {
   const [draft, setDraft] = useState<string | null>(null);
   const secure = address.startsWith('https://');
-  const Icon = secure ? Lock : Globe;
+  const Icon = address === '' ? Search : secure ? Lock : Globe;
 
   return (
     <form
-      className={cn('relative flex min-w-0 items-center', className)}
+      className={cn(
+        'relative flex h-[26px] min-w-0 items-center rounded-pill bg-card pr-[6px] pl-[10px]',
+        className,
+      )}
       onSubmit={(event) => {
         event.preventDefault();
         const input = (draft ?? address).trim();
@@ -37,18 +50,18 @@ export function BrowserAddressField({
         }
       }}>
       {loading ? (
-        <Spinner className="pointer-events-none absolute left-2.5" />
+        <Spinner className="pointer-events-none size-[12px] shrink-0" />
       ) : (
         <Icon
-          className="pointer-events-none absolute left-2 size-4 text-muted-foreground"
+          className="pointer-events-none size-[12px] shrink-0 text-muted-foreground"
           aria-hidden="true"
         />
       )}
       <Input
         aria-label="Address"
-        className="pl-8"
+        className="h-[26px] min-w-0 flex-1 rounded-none border-0 bg-transparent px-[8px] text-[12px] text-muted-foreground shadow-none focus:text-foreground"
         placeholder="Search or enter an address"
-        value={draft ?? address}
+        value={draft ?? displayAddress(address)}
         spellCheck={false}
         autoCapitalize="off"
         autoCorrect="off"
@@ -56,6 +69,7 @@ export function BrowserAddressField({
         onFocus={(event) => event.target.select()}
         onBlur={() => setDraft(null)}
       />
+      {trailing}
     </form>
   );
 }

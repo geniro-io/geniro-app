@@ -123,7 +123,7 @@ async function render(
 }
 
 function button(text: string): HTMLButtonElement {
-  const found = [...container.querySelectorAll('button')].find(
+  const found = [...document.querySelectorAll('button')].find(
     (b) => b.textContent?.trim() === text,
   );
   if (!found) {
@@ -140,7 +140,7 @@ async function press(element: HTMLElement): Promise<void> {
 
 /** The control a visible `<label>` reading exactly `text` points at. */
 function labelled(text: string): HTMLInputElement | null {
-  const label = Array.from(container.querySelectorAll('label')).find(
+  const label = Array.from(document.querySelectorAll('label')).find(
     (candidate) => candidate.textContent === text,
   );
   const control = label?.htmlFor
@@ -214,7 +214,7 @@ describe('Settings → Sharing', () => {
     await type('Link address', 'https://artifacts.example.com');
     await type('Bucket', 'company-share');
     await type('Folder in the bucket', 'geniro');
-    await press(button('Save place'));
+    await press(button('Add place'));
 
     const saved = writes[0]?.sharing;
     expect(saved?.destinations).toEqual([
@@ -246,7 +246,7 @@ describe('Settings → Sharing', () => {
       'Bucket',
       'Folder in the bucket',
     ]) {
-      const label = Array.from(container.querySelectorAll('label')).find(
+      const label = Array.from(document.querySelectorAll('label')).find(
         (candidate) => candidate.textContent === text,
       );
       expect(label?.htmlFor, text).toBeTruthy();
@@ -270,7 +270,7 @@ describe('Settings → Sharing', () => {
     await type('Name', 'Plain');
     await type('Link address', 'http://insecure.example.com');
     await type('Bucket', 'b-u-c');
-    await press(button('Save place'));
+    await press(button('Add place'));
 
     expect(writes).toEqual([]);
     expect(container.textContent).toContain('must start with https://');
@@ -293,11 +293,11 @@ describe('Settings → Sharing', () => {
     await type('Name', 'Company');
     await type('Link address', 'https://artifacts.example.com');
     await type('Bucket', 'company-share');
-    await press(button('Save place'));
+    await press(button('Add place'));
 
     expect(container.textContent).toContain('Invalid prefix');
     expect(labelled('Name')?.value).toBe('Company');
-    expect(button('Save place').disabled).toBe(false);
+    expect(button('Add place').disabled).toBe(false);
   });
 
   it('saves a place once however often Save is pressed while the write is pending', async () => {
@@ -324,12 +324,12 @@ describe('Settings → Sharing', () => {
     await type('Name', 'Company');
     await type('Link address', 'https://artifacts.example.com');
     await type('Bucket', 'company-share');
-    await press(button('Save place'));
-    await press(button('Save place'));
+    await press(button('Add place'));
+    await press(button('Add place'));
 
     expect(pending).toHaveLength(1);
     await act(async () => finish());
-    expect(container.querySelector('[data-slot="sharing-form"]')).toBeNull();
+    expect(document.querySelector('[data-slot="sharing-form"]')).toBeNull();
   });
 
   it('checks nothing on open, then checks a place through the daemon on Check', async () => {
@@ -412,17 +412,11 @@ describe('Settings → Sharing', () => {
     });
     await render(fakeApi());
     await press(button('Add a place'));
-    const form = container.querySelector('[data-slot="sharing-form"]');
-    const kindTrigger = form?.querySelector<HTMLElement>('[data-menu-trigger]');
-    await press(kindTrigger!);
-    const ownCommand = [...document.querySelectorAll('[role="option"]')].find(
-      (option) => option.textContent === 'Your own command',
-    ) as HTMLElement;
-    await press(ownCommand);
+    await press(button('Your own command'));
     await type('Name', 'Own');
     await type('Link address', 'https://pages.example.com');
     const area = (label: string, value: string) => {
-      const field = [...container.querySelectorAll('label')].find(
+      const field = [...document.querySelectorAll('label')].find(
         (candidate) => candidate.textContent === label,
       );
       const textarea = document.getElementById(field?.htmlFor ?? '');
@@ -442,7 +436,7 @@ describe('Settings → Sharing', () => {
       area('Sign-in required when output contains', 'session expired\n');
     });
 
-    await press(button('Save place'));
+    await press(button('Add place'));
 
     expect(writes[0]?.sharing?.destinations).toEqual([
       expect.objectContaining({
@@ -489,7 +483,7 @@ describe('Settings → Sharing', () => {
     expect(container.textContent).toContain('waiting on sign-in');
     expect(container.textContent).not.toContain('v0');
     expect(
-      [...container.querySelectorAll('button')].some(
+      [...document.querySelectorAll('button')].some(
         (b) => b.textContent === 'Get link',
       ),
     ).toBe(false);
@@ -646,7 +640,7 @@ describe('Sharing — explanations and long lists', () => {
     autoRevokeAfterDays: null,
   });
   const aboutTrigger = (label: string): Element | null =>
-    container.querySelector(`button[aria-label="About ${label}"]`);
+    document.querySelector(`button[aria-label="About ${label}"]`);
   const sharedTitles = (): string[] =>
     [...container.querySelectorAll('li')]
       .map((row) => row.textContent ?? '')
@@ -664,14 +658,23 @@ describe('Sharing — explanations and long lists', () => {
 
     for (const label of [
       'Let agents share pages',
-      'Share to',
-      'Saved places',
+      'Default place to share to',
       'Revoke shared pages',
-      'Agents',
-      'Shared pages',
     ]) {
       expect(aboutTrigger(label), label).not.toBeNull();
     }
+  });
+
+  it('keeps the background-service note on the Places title, as its tooltip', async () => {
+    install(sharing([GCS]));
+    await render(fakeApi());
+
+    const places = [...container.querySelectorAll('h2')].find(
+      (h) => h.textContent === 'Places to share to',
+    );
+    expect(places?.getAttribute('title')).toContain(
+      "Geniro's background service",
+    );
   });
 
   it('gives each action a plain-language title', async () => {
@@ -695,7 +698,8 @@ describe('Sharing — explanations and long lists', () => {
       '[data-slot="show-all"]',
     )!;
     expect(toggle.textContent).toContain('Show all 7 pages');
-    expect(container.textContent).toContain('7 pages are shared right now.');
+    const shared = container.querySelector('[aria-label="Shared pages"]');
+    expect(shared?.querySelector('.tabular-nums')?.textContent).toBe('7');
     expect(button('Revoke all').textContent).toBe('Revoke all');
 
     await press(toggle);
@@ -734,7 +738,7 @@ describe('Sharing — explanations and long lists', () => {
     await type('Name', 'Sixth place');
     await type('Link address', 'https://sixth.example.com');
     await type('Bucket', 'sixth-bucket');
-    await press(button('Save place'));
+    await press(button('Add place'));
 
     expect(places()).toBe(6);
     expect(container.textContent).toContain('Sixth place');
@@ -748,7 +752,7 @@ describe('Sharing — explanations and long lists', () => {
     for (const label of ['Kind of place', 'Name', 'Link address', 'Bucket']) {
       expect(aboutTrigger(label), label).not.toBeNull();
     }
-    expect(button('Save place').title).toContain('Nothing is uploaded');
+    expect(button('Add place').title).toContain('Nothing is uploaded');
     expect(button('Cancel').title).toContain('without saving the place');
   });
 
@@ -773,5 +777,44 @@ describe('Sharing — explanations and long lists', () => {
       container.querySelector<HTMLButtonElement>('[data-slot="show-all"]')!,
     );
     expect(places()).toBe(6);
+  });
+
+  it('shows no Default tag on a place row and draws an unchecked place with a dot, not an icon', async () => {
+    const other = { ...GCS, id: 'other', name: 'Other bucket' };
+    install(sharing([GCS, other]));
+    await render(fakeApi());
+    const rows = [...container.querySelectorAll('[data-slot="sharing-place"]')];
+    expect(rows).toHaveLength(2);
+    expect(rows[0]!.textContent).not.toContain('Default');
+    expect(rows[1]!.textContent).not.toContain('Default');
+    const status = rows[0]!.querySelector('[role="status"]');
+    expect(status).not.toBeNull();
+    expect(status!.querySelector('svg')).toBeNull();
+    expect(status!.querySelector('.rounded-full')).not.toBeNull();
+    expect(
+      container.querySelector('[aria-label="Default place to share to"]')
+        ?.textContent,
+    ).toContain('Company');
+  });
+
+  it('cuts a place’s kind line on a desktop and lets it wrap below sm', async () => {
+    install(sharing([GCS]));
+    await render(fakeApi());
+    const row = container.querySelector('[data-slot="sharing-place"]')!;
+    const kindLine = [...row.querySelectorAll('[data-slot="row-text"]')].find(
+      (node) => node.textContent?.startsWith('Google Cloud Storage'),
+    )!;
+    const classes = kindLine.className.split(' ');
+    expect(classes).toContain('truncate');
+    expect(classes).toContain('max-sm:whitespace-normal');
+  });
+
+  it('closes the Add a place dialog on Cancel and saves nothing', async () => {
+    install(sharing([]));
+    await render(fakeApi());
+    await press(button('Add a place'));
+    expect(document.querySelector('[data-slot="sharing-form"]')).not.toBeNull();
+    await press(button('Cancel'));
+    expect(document.querySelector('[data-slot="sharing-form"]')).toBeNull();
   });
 });

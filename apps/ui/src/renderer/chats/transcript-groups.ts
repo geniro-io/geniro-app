@@ -26,6 +26,7 @@ import {
   geniroCardKindOf,
   geniroToolOf,
   isGeniroToolName,
+  isResourceChangeTool,
   MESSAGE_THREAD,
   SAVE_PROJECT_INSTRUCTIONS,
   START_THREAD,
@@ -447,6 +448,13 @@ export interface TurnBlockEntry {
    */
   subagentId: string | null;
   entries: TranscriptEntry[];
+  /**
+   * The id of the block this agent's same turn goes on in, when something not
+   * of that turn (another member's block, a run-level row) cut it here.
+   */
+  continuesIn?: string;
+  /** Whether this is the newest block of its owner, with no turn end yet. */
+  open?: boolean;
 }
 
 /**
@@ -1122,10 +1130,8 @@ function ownerOf(entry: TranscriptEntry): EntryOwner | typeof NO_OWNER {
   if (entry.type === 'call-block') {
     // A call is ALWAYS its own top-level card, never part of the caller's
     // block. The card names both sides and carries the caller's `title`, so a
-    // block around it is a second frame holding one card — REPORTED twice, as
-    // "не должно быть блока менеджера в этом случае" and "там два блока в
-    // одном, такого не должно быть". The caller's own words keep their block
-    // on either side of it.
+    // block around it is a second frame holding one card. The caller's own
+    // words keep their block on either side of it.
     return NO_OWNER;
   }
   if (entry.type === 'subagent-block') {
@@ -1142,6 +1148,9 @@ function ownerOf(entry: TranscriptEntry): EntryOwner | typeof NO_OWNER {
   }
   const item = entry.item;
   if (item.kind === 'message' && item.role !== 'user') {
+    return { memberId: item.memberId, subagentId: subagentIdOf(item) };
+  }
+  if (isMemberTurnEnd(item)) {
     return { memberId: item.memberId, subagentId: subagentIdOf(item) };
   }
   if (
@@ -1187,9 +1196,31 @@ function entryCreatedAt(entry: TranscriptEntry): string {
 }
 
 /**
+ * The member whose open turn a row no agent owns still belongs to: its
+ * milestone, its question or approval card. Such a row joins that member's
+ * block while the block is open around it, and never opens one. A call stays
+ * its own card: a block around it is a second frame holding one card.
+ */
+function turnRowOwnerOf(entry: TranscriptEntry): EntryOwner | null {
+  if (entry.type !== 'item' || entry.continuedIn !== undefined) {
+    return null;
+  }
+  const item = entry.item;
+  if (
+    item.kind === 'milestone' ||
+    item.kind === 'approval_request' ||
+    item.kind === 'approval_verdict'
+  ) {
+    return { memberId: item.memberId, subagentId: subagentIdOf(item) };
+  }
+  return null;
+}
+
+/**
  * Fold consecutive same-agent entries into turn blocks. Applied by the
  * MAIN flow only (a communication card's inner content is already one
- * story); user messages, notes and approval cards break a block.
+ * story). User messages, calls and run-level rows break a block; a member's
+ * own milestone or card stays inside its open block (`turnRowOwnerOf`).
  */
 export function buildTurnBlocks(
   entries: readonly TranscriptEntry[],
@@ -1197,30 +1228,160 @@ export function buildTurnBlocks(
   const out: TranscriptEntry[] = [];
   let open: TurnBlockEntry | null = null;
   let openOwner: EntryOwner | null = null;
+  // Each owner's newest block whose turn has not ended: the block a later part
+  // of the same turn continues, once a row no agent owns has cut it.
+  const unfinished = new Map<string, TurnBlockEntry>();
+  const ownerKey = (owner: EntryOwner): string =>
+    `${owner.memberId ?? ''}\u0000${owner.subagentId ?? ''}`;
   for (const entry of entries) {
     const owner = ownerOf(entry);
     if (owner === NO_OWNER) {
+      const turnRowOwner = turnRowOwnerOf(entry);
+      if (
+        turnRowOwner !== null &&
+        open !== null &&
+        openOwner !== null &&
+        sameOwner(openOwner, turnRowOwner)
+      ) {
+        open.entries.push(entry);
+        continue;
+      }
       open = null;
       openOwner = null;
+      const startsTurn = startsMemberTurn(entry);
+      if (startsTurn === 'all') {
+        unfinished.clear();
+      } else if (startsTurn !== null) {
+        for (const key of [...unfinished.keys()]) {
+          if (key.startsWith(`${startsTurn}\u0000`)) {
+            unfinished.delete(key);
+          }
+        }
+      }
       out.push(entry);
       continue;
     }
-    if (open && openOwner && sameOwner(openOwner, owner)) {
-      open.entries.push(entry);
-      continue;
+    if (!(open && openOwner && sameOwner(openOwner, owner))) {
+      open = {
+        type: 'turn-block',
+        id: entryId(entry),
+        createdAt: entryCreatedAt(entry),
+        memberId: owner.memberId,
+        subagentId: owner.subagentId,
+        entries: [],
+      };
+      openOwner = owner;
+      const earlier = unfinished.get(ownerKey(owner));
+      if (earlier !== undefined) {
+        earlier.continuesIn = open.id;
+      }
+      unfinished.set(ownerKey(owner), open);
+      out.push(open);
     }
-    open = {
-      type: 'turn-block',
-      id: entryId(entry),
-      createdAt: entryCreatedAt(entry),
-      memberId: owner.memberId,
-      subagentId: owner.subagentId,
-      entries: [entry],
-    };
-    openOwner = owner;
-    out.push(open);
+    open.entries.push(entry);
+    if (
+      entry.type === 'item' &&
+      isMemberTurnEnd(entry.item) &&
+      !endsInsideTurn(entry.item)
+    ) {
+      unfinished.delete(ownerKey(owner));
+      open = null;
+      openOwner = null;
+    }
+  }
+  for (const block of unfinished.values()) {
+    block.open = true;
   }
   return out;
+}
+
+/** What one agent turn reported about itself: its spend, its length, its window. */
+export interface TurnFigures {
+  costUsd: number | null;
+  durationMs: number | null;
+  contextTokens: number | null;
+  contextWindowTokens: number | null;
+  contextEstimated: boolean;
+}
+
+/**
+ * The figures the turn a block holds reported on its own last row — its
+ * `turn_complete`, `turn_cancelled`, or the error a failed turn ended on —
+ * or null when no row of the block carries any.
+ */
+export function turnBlockFigures(block: TurnBlockEntry): TurnFigures | null {
+  for (let index = block.entries.length - 1; index >= 0; index -= 1) {
+    const entry = block.entries[index]!;
+    if (
+      entry.type !== 'item' ||
+      (entry.item.kind !== 'turn_complete' &&
+        entry.item.kind !== 'turn_cancelled' &&
+        entry.item.kind !== 'error')
+    ) {
+      continue;
+    }
+    const usage = recordOf(recordOf(entry.item.payload)?.usage);
+    if (usage === undefined) {
+      continue;
+    }
+    const figures: TurnFigures = {
+      costUsd: measured(usage.costUsd),
+      durationMs: measured(usage.durationMs),
+      contextTokens: measured(usage.contextTokens),
+      contextWindowTokens: measured(usage.contextWindowTokens),
+      contextEstimated: usage.contextEstimated === true,
+    };
+    if (
+      figures.costUsd !== null ||
+      figures.durationMs !== null ||
+      figures.contextTokens !== null
+    ) {
+      return figures;
+    }
+  }
+  return null;
+}
+
+/** A member's own turn-end row: what its turn spent, read back by its block. */
+function isMemberTurnEnd(item: ChatItem): boolean {
+  return (
+    item.memberId !== null &&
+    (item.kind === 'turn_complete' || item.kind === 'turn_cancelled')
+  );
+}
+
+function endsInsideTurn(item: ChatItem): boolean {
+  return payloadBoolean(item.payload, 'insideTurn') === true;
+}
+
+/**
+ * Whose turn a row no agent owns begins: `'all'` for the user's message, a
+ * member id for that member's `running` status row, null for a row that sits
+ * inside a turn (a card, a milestone, a call).
+ */
+function startsMemberTurn(entry: TranscriptEntry): string | 'all' | null {
+  if (entry.type !== 'item') {
+    return null;
+  }
+  const item = entry.item;
+  if (item.kind === 'message' && item.role === 'user') {
+    return 'all';
+  }
+  if (
+    item.memberId === null &&
+    (item.kind === 'turn_complete' || item.kind === 'turn_cancelled')
+  ) {
+    return 'all';
+  }
+  if (
+    item.kind === 'status' &&
+    item.memberId !== null &&
+    payloadString(item.payload, 'status') === 'running' &&
+    payloadString(item.payload, 'callId') === null
+  ) {
+    return item.memberId;
+  }
+  return null;
 }
 
 /**
@@ -2017,6 +2178,46 @@ export function collectSubagentBlocks(
  * panel re-deriving the claiming rules the fold already applied. A callee can
  * itself call, so blocks nested inside a block are collected too.
  */
+/**
+ * One thing a turn draws: a single entry, or a run of adjacent call cards drawn
+ * as ONE team activity block (a block per call would stack them).
+ */
+export type TranscriptRenderUnit =
+  | { type: 'entry'; entry: TranscriptEntry }
+  | { type: 'call-activity'; key: string; blocks: CallBlockEntry[] };
+
+/**
+ * The entries of a list as render units: every run of adjacent call cards is one
+ * {@link TranscriptRenderUnit} of type `call-activity`, keyed by its first call.
+ */
+export function groupCallActivity(
+  entries: readonly TranscriptEntry[],
+): TranscriptRenderUnit[] {
+  const units: TranscriptRenderUnit[] = [];
+  let run: CallBlockEntry[] = [];
+  const flush = (): void => {
+    const [first] = run;
+    if (first !== undefined) {
+      units.push({
+        type: 'call-activity',
+        key: `call-activity:${first.id}`,
+        blocks: run,
+      });
+      run = [];
+    }
+  };
+  for (const entry of entries) {
+    if (entry.type === 'call-block') {
+      run.push(entry);
+      continue;
+    }
+    flush();
+    units.push({ type: 'entry', entry });
+  }
+  flush();
+  return units;
+}
+
 export function collectCallBlocks(
   entries: readonly TranscriptEntry[],
 ): CallBlockEntry[] {
@@ -2783,6 +2984,60 @@ function foldOneMore(
 }
 
 /**
+ * The tool calls a question card speaks for: for each `approval_request` that
+ * carries questions, the nearest earlier unanswered call of the same tool by
+ * the same member, sub-agent and call. Paired by row fields alone, so it holds
+ * for any CLI whose question tool asks through a card.
+ */
+export function questionToolCallIdsOf(items: readonly ChatItem[]): Set<string> {
+  const claimed = new Set<string>();
+  const unanswered = new Map<string, ChatItem>();
+  for (const item of items) {
+    const id = payloadString(item.payload, 'id');
+    if (item.kind === 'tool_call') {
+      if (id !== null) {
+        unanswered.set(id, item);
+      }
+      continue;
+    }
+    if (item.kind === 'tool_result') {
+      if (id !== null) {
+        unanswered.delete(id);
+      }
+      continue;
+    }
+    if (item.kind !== 'approval_request') {
+      continue;
+    }
+    const payload = item.payload as {
+      toolName?: unknown;
+      questions?: unknown;
+    } | null;
+    if (
+      typeof payload?.toolName !== 'string' ||
+      !Array.isArray(payload.questions) ||
+      payload.questions.length === 0
+    ) {
+      continue;
+    }
+    const open = [...unanswered.entries()]
+      .reverse()
+      .find(
+        ([, call]) =>
+          payloadString(call.payload, 'name') === payload.toolName &&
+          call.memberId === item.memberId &&
+          subagentIdOf(call) === subagentIdOf(item) &&
+          (call.inCall ?? null) === (item.inCall ?? null),
+      );
+    if (open !== undefined) {
+      claimed.add(open[0]);
+      unanswered.delete(open[0]);
+    }
+  }
+  return claimed;
+}
+
+/**
  * Fold a transcript into render entries: agent calls collapse into nested
  * call blocks, tool calls collapse into per-node groups (Claude/Cursor-style
  * "used N tools" rows), everything else stays a plain item entry.
@@ -2810,6 +3065,8 @@ function foldOneMore(
  *   call) stays a plain item entry.
  * - geniro's own tool calls and their results are dropped entirely (see
  *   `isGeniroToolName`).
+ * - a question tool's call whose approval card (with questions) follows is
+ *   hidden like geniro's own, with its result: the card is the row.
  */
 export function groupTranscript(
   items: readonly ChatItem[],
@@ -3012,6 +3269,7 @@ export function groupTranscript(
       taskToolCallIds.add(toolCallId);
     }
   }
+  const questionToolCallIds = questionToolCallIdsOf(items);
   // A `team_note` or `record_outcome` call is hidden because its row tells the
   // story — but a REFUSED one writes no row, so its call and the refusal stay
   // on screen.
@@ -3165,10 +3423,12 @@ export function groupTranscript(
           tool === 'milestone' ||
           tool === 'move_stage' ||
           tool === SAVE_PROJECT_INSTRUCTIONS ||
+          (tool !== null && isResourceChangeTool(tool)) ||
           tool === MESSAGE_THREAD);
       if (
         (isGeniroToolName(name, item.runId) && !refusedNote) ||
-        (callId !== null && taskToolCallIds.has(callId))
+        (callId !== null &&
+          (taskToolCallIds.has(callId) || questionToolCallIds.has(callId)))
       ) {
         if (callId) {
           hiddenCallIds.add(callId);
@@ -3898,8 +4158,12 @@ function buildCallBlock(
     if (item.kind === 'status') {
       const value = payloadString(item.payload, 'status');
       // Closed at boot only so the continuation's turn is the one shown
-      // working: the call goes on under the same id.
+      // working: the call goes on under the same id. A held one waits for the
+      // user's choice, so it reads stopped until a later row reopens it.
       if (payloadBoolean(item.payload, 'continues') === true) {
+        if (ended === null && payloadBoolean(item.payload, 'held') === true) {
+          status = 'cancelled';
+        }
         continue;
       }
       if (value && BLOCK_STATUSES.has(value)) {
@@ -5083,6 +5347,10 @@ export function withLiveText(
    */
   daemonOpenCalls: ReadonlyMap<string, string> = new Map(),
   memberWaits: ReadonlyMap<string, MemberCallWait> = new Map(),
+  /** The run's `holdingFor`: background work its turn is held on. */
+  holdingFor: number | null = null,
+  /** The run's `holdingUnit`: what that held work is. */
+  holdingUnit: string | null = null,
 ): TranscriptEntry[] {
   if (liveText.size === 0 && workingAgents.size === 0) {
     return blocks as TranscriptEntry[];
@@ -5100,6 +5368,20 @@ export function withLiveText(
    */
   const drawnCallIds = new Set(
     collectCallBlocks(blocks).flatMap((block) => block.callIds),
+  );
+  /**
+   * Calls whose card has settled with its callee not working in it. A live row
+   * under one of their keys describes nothing still happening: with no card to
+   * go into it lands at the end of the transcript, where its clock counts up
+   * for good.
+   */
+  const finishedLiveCalls = new Set(
+    collectCallBlocks(blocks)
+      .filter(
+        (block) =>
+          !OPEN_CALL_STATUSES.has(block.status) && !block.calleeWorking,
+      )
+      .flatMap((block) => block.callIds),
   );
   const undrawnOpenCalls = new Set<string>();
   for (const [callId, callee] of daemonOpenCalls) {
@@ -5154,8 +5436,11 @@ export function withLiveText(
     if (state.text === '' && !thinking && composing === null) {
       continue;
     }
-    spokenFor.add(spokenKey(key));
     const keyCallId = callIdOfKey(key);
+    if (keyCallId !== null && finishedLiveCalls.has(keyCallId)) {
+      continue;
+    }
+    spokenFor.add(spokenKey(key));
     if (keyCallId !== null && undrawnOpenCalls.has(keyCallId)) {
       continue;
     }
@@ -5256,6 +5541,12 @@ export function withLiveText(
         payload: {
           live: 'working',
           ...(since === null ? {} : { workingSince: since }),
+          ...(holdingFor === null || holdingFor <= 0
+            ? {}
+            : {
+                heldFor: holdingFor,
+                ...(holdingUnit === null ? {} : { heldUnit: holdingUnit }),
+              }),
           // This turn's running token bill, formatted at the FOLD because that
           // is where the live state is in hand — the row's own renderer holds a
           // payload and no live plane. Omitted entirely when nothing reported,

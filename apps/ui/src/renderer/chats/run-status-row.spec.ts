@@ -20,6 +20,8 @@ describe('runStatusRowFields', () => {
     );
     expect(runStatusRowFields(announce({ status: 'completed' }))).toEqual({
       status: 'completed',
+      holdingFor: 0,
+      holdingUnit: null,
     });
   });
 
@@ -33,7 +35,20 @@ describe('runStatusRowFields', () => {
   it('writes a zero holding count, which says the hold is over', () => {
     expect(runStatusRowFields(announce({ holdingFor: 0 }))).toEqual({
       holdingFor: 0,
+      holdingUnit: null,
     });
+  });
+
+  it('writes no hold for a running announce that names no count', () => {
+    expect(runStatusRowFields(announce({ status: 'running' }))).toEqual({
+      status: 'running',
+    });
+  });
+
+  it('writes the count and the unit a hold names', () => {
+    expect(
+      runStatusRowFields(announce({ holdingFor: 1, holdingUnit: 'subagent' })),
+    ).toEqual({ holdingFor: 1, holdingUnit: 'subagent' });
   });
 
   it('writes both clocks from the one timestamp', () => {
@@ -82,15 +97,5 @@ describe('runStatusRowFields', () => {
     });
     expect(runStatusRowFields(announce())).not.toHaveProperty('goals');
     expect(runStatusRowFields(announce())).not.toHaveProperty('outcome');
-  });
-
-  it('writes the run’s lead, a null included, and leaves it alone when absent', () => {
-    expect(runStatusRowFields(announce({ currentLead: null }))).toEqual({
-      currentLead: null,
-    });
-    expect(runStatusRowFields(announce({ currentLead: 'bob' }))).toEqual({
-      currentLead: 'bob',
-    });
-    expect(runStatusRowFields(announce())).not.toHaveProperty('currentLead');
   });
 });

@@ -13,13 +13,16 @@ import type {
 const mocks = vi.hoisted(() => ({
   readUsageStats: vi.fn(),
   listTeams: vi.fn(),
+  listProjects: vi.fn(),
 }));
 
 vi.mock('../daemon-api', () => ({
   createDaemonApis: () => ({
     stats: { readUsageStats: mocks.readUsageStats },
     teams: { listTeams: mocks.listTeams },
+    projects: { listProjects: mocks.listProjects },
   }),
+  describeDaemonError: (err: unknown) => String(err),
 }));
 
 const { Stats } = await import('./Stats');
@@ -55,7 +58,16 @@ afterEach(() => {
   root = null;
   container = null;
   vi.clearAllMocks();
+  delete (window as { matchMedia?: unknown }).matchMedia;
 });
+
+function stubPhone(): void {
+  window.matchMedia = ((query: string) => ({
+    matches: query.includes('639'),
+    addEventListener: () => undefined,
+    removeEventListener: () => undefined,
+  })) as unknown as typeof window.matchMedia;
+}
 
 function totals(overrides: Partial<ChatTotals> = {}): ChatTotals {
   return {
@@ -140,7 +152,6 @@ function stats(overrides: Partial<UsageStatsDto> = {}): UsageStatsDto {
         recorded: 0,
         derived: 0,
       },
-      handOffs: null,
       tools: [],
       mcpServers: [],
       stages: [],
@@ -165,25 +176,21 @@ function stats(overrides: Partial<UsageStatsDto> = {}): UsageStatsDto {
   };
 }
 
-/**
- * Every stat on the page, as `label → value` — the hero, its supporting
- * figures, and the metric grid alike.
- *
- * Read off the `stat` / `stat-label` / `stat-value` slots rather than by
- * counting spans, which is what the previous helper did: it silently matched
- * only cards with exactly two spans, so adding an icon to a card would have
- * dropped it out of the map and every assertion about it with it.
- */
-function cards(el: HTMLElement): Record<string, string> {
-  const entries: Record<string, string> = {};
-  for (const stat of el.querySelectorAll('[data-slot="stat"]')) {
-    const label = stat.querySelector('[data-slot="stat-label"]')?.textContent;
-    const value = stat.querySelector('[data-slot="stat-value"]')?.textContent;
-    if (label !== null && label !== undefined) {
-      entries[label] = value ?? '';
-    }
-  }
-  return entries;
+/** One hero tile by its caption: its figure and its second line. */
+function tile(
+  el: HTMLElement,
+  caption: string,
+): { node: HTMLElement; value: string; sub: string } {
+  const node = [
+    ...el.querySelectorAll<HTMLElement>('[data-slot="kpi-tile"]'),
+  ].find((candidate) => candidate.firstElementChild?.textContent === caption)!;
+  return {
+    node,
+    value: node.children[1]!.textContent ?? '',
+    sub:
+      node.querySelector('[data-slot="kpi-sub"], [data-slot="kpi-reason"]')
+        ?.textContent ?? '',
+  };
 }
 
 const buttonNamed = (el: HTMLElement, label: string): HTMLButtonElement =>
@@ -191,21 +198,454 @@ const buttonNamed = (el: HTMLElement, label: string): HTMLButtonElement =>
     (node) => node.textContent === label,
   ) as HTMLButtonElement;
 
+const cardTitled = (el: HTMLElement, title: string): HTMLElement =>
+  [...el.querySelectorAll<HTMLElement>('[data-slot="figure-block"]')].find(
+    (card) => card.querySelector('h3')?.textContent === title,
+  )!;
+
+const rowsOf = (table: Element | null): string[][] =>
+  [
+    ...(table?.querySelectorAll('[role="rowgroup"]:last-child [role="row"]') ??
+      []),
+  ].map((row) =>
+    [...row.querySelectorAll('[role="cell"]')].map((c) => c.textContent ?? ''),
+  );
+
+const noGoals = () => stats().metrics;
+
 describe('Stats', () => {
   beforeEach(() => {
     mocks.readUsageStats.mockResolvedValue(stats());
     mocks.listTeams.mockResolvedValue([{ slug: 'dev-team', name: 'Dev Team' }]);
+    mocks.listProjects.mockResolvedValue([]);
   });
 
-  it('shows the period’s headline figures', async () => {
+  it('shows the four leading figures with a per-day sub-figure and a sparkline each', async () => {
     const el = await render(<Stats handle={HANDLE} />);
 
-    expect(cards(el)).toMatchObject({
-      Spent: '$2.50',
-      Turns: '4',
-      'Tokens in': '1k',
-      'Agent time': '1h 0m',
+    expect(tile(el, 'Spent')).toMatchObject({
+      value: '$2.50',
+      sub: '$1.25 a day',
     });
+    expect(tile(el, 'Agent time')).toMatchObject({
+      value: '1h 0m',
+      sub: '4m a thread',
+    });
+    expect(tile(el, 'Threads')).toMatchObject({ value: '3', sub: '1.5 a day' });
+    expect(tile(el, 'Pull requests')).toMatchObject({
+      value: '2',
+      sub: '1 a day',
+    });
+    expect(
+      el.querySelectorAll(
+        '[data-slot="stats-hero"] [data-slot="kpi-sparkline"]',
+      ).length,
+    ).toBe(4);
+  });
+
+  it('never says "merged" under Pull requests: merged state is not stored', async () => {
+    const el = await render(<Stats handle={HANDLE} />);
+
+    expect(tile(el, 'Pull requests').sub).toMatch(/ a day$/);
+    expect(el.textContent).not.toContain('merged');
+  });
+
+  it('states the rest of the figures on one line', async () => {
+    const el = await render(<Stats handle={HANDLE} />);
+
+    const rest = el.querySelector('[data-slot="stats-rest"]')!.textContent;
+    expect(rest).toContain('$0.63 a turn');
+    expect(rest).toContain('4 turns');
+    expect(rest).toContain('Lines +1,234 −56');
+    expect(rest).toContain('4m average thread, over 2 threads');
+  });
+
+  it('flags a line count that is a lower bound', async () => {
+    mocks.readUsageStats.mockResolvedValue(
+      stats({ activity: activity({ linesPartial: true }) }),
+    );
+    const el = await render(<Stats handle={HANDLE} />);
+
+    expect(el.querySelector('[data-slot="stats-rest"]')!.textContent).toContain(
+      '(lower bound)',
+    );
+  });
+
+  it('leaves out a figure nothing measured instead of drawing a zero', async () => {
+    mocks.readUsageStats.mockResolvedValue(
+      stats({
+        totals: totals({ costUsd: null, costedTurns: 0 }),
+        activity: activity({
+          linesAdded: null,
+          linesRemoved: null,
+          avgWorkedMs: null,
+          threadsWithWorkedTime: 0,
+        }),
+      }),
+    );
+    const el = await render(<Stats handle={HANDLE} />);
+
+    const rest = el.querySelector('[data-slot="stats-rest"]')!.textContent;
+    expect(rest).not.toContain('a turn');
+    expect(rest).not.toContain('Lines');
+    expect(rest).not.toContain('average thread');
+    expect(rest).not.toContain('$0');
+  });
+
+  it('reads a tile nothing measured as a dash with its reason, never as zero', async () => {
+    mocks.readUsageStats.mockResolvedValue(
+      stats({
+        totals: totals({ costUsd: null, workedMs: null }),
+        byAgent: [{ key: 'cursor', totals: totals({ costUsd: null }) }],
+      }),
+    );
+    const el = await render(<Stats handle={HANDLE} />);
+
+    expect(tile(el, 'Spent')).toMatchObject({
+      value: '—',
+      sub: 'cursor reported no cost',
+    });
+    expect(tile(el, 'Agent time').value).toBe('—');
+  });
+
+  it('says nothing ran, in the tile, for a zero count', async () => {
+    mocks.readUsageStats.mockResolvedValue(
+      stats({
+        activity: activity({ threadsCreated: 0 }),
+      }),
+    );
+    const el = await render(<Stats handle={HANDLE} />);
+    await act(async () => {
+      buttonNamed(el, 'Today').click();
+    });
+
+    expect(tile(el, 'Threads')).toMatchObject({
+      value: '0',
+      sub: 'nothing ran today',
+    });
+  });
+
+  it('marks the spend as an estimate, and says which part, when geniro priced some of it', async () => {
+    mocks.readUsageStats.mockResolvedValue(
+      stats({
+        totals: totals({ costUsd: 8, estimatedCostUsd: 2 }),
+      }),
+    );
+    const el = await render(<Stats handle={HANDLE} />);
+
+    expect(tile(el, 'Spent').value).toBe('≈$8.00');
+    expect(tile(el, 'Spent').node.getAttribute('title')).toContain(
+      'geniro estimated',
+    );
+    expect(el.querySelector('[data-slot="stats-rest"]')!.textContent).toContain(
+      '≈$2.00 a turn',
+    );
+  });
+
+  it('averages cost over the turns that were priced, not over all of them', async () => {
+    mocks.readUsageStats.mockResolvedValue(
+      stats({ totals: totals({ turns: 10, costedTurns: 4, costUsd: 8 }) }),
+    );
+    const el = await render(<Stats handle={HANDLE} />);
+
+    expect(el.querySelector('[data-slot="stats-rest"]')!.textContent).toContain(
+      '$2.00 a turn',
+    );
+  });
+
+  it('draws Spend first and re-plots the chart from the picked tile without refetching', async () => {
+    const el = await render(<Stats handle={HANDLE} />);
+    expect(el.querySelector('[data-slot="figure-block"] h3')!.textContent).toBe(
+      'Spend',
+    );
+    expect(tile(el, 'Spent').node.getAttribute('aria-pressed')).toBe('true');
+
+    await act(async () => {
+      tile(el, 'Threads').node.click();
+    });
+
+    const chart = [...el.querySelectorAll('[data-slot="figure-block"]')].find(
+      (card) => card.querySelector('h3')?.textContent === 'Threads',
+    )!;
+    expect(
+      chart.querySelector('[data-slot="figure-block-hint"]')!.textContent,
+    ).toBe('started per day');
+    expect(tile(el, 'Threads').node.getAttribute('aria-pressed')).toBe('true');
+    expect(tile(el, 'Spent').node.getAttribute('aria-pressed')).toBe('false');
+    expect(mocks.readUsageStats).toHaveBeenCalledTimes(1);
+  });
+
+  it('draws the days as columns with the day and figures in the tooltip', async () => {
+    const el = await render(<Stats handle={HANDLE} />);
+
+    const columns = cardTitled(el, 'Spend').querySelectorAll(
+      '[data-slot="daily-column"]',
+    );
+    expect(columns.length).toBe(2);
+    const tip = columns[0]!.querySelector('[data-slot="daily-tip"]')!;
+    expect(tip.textContent).toContain('$1.50 · 2 threads');
+    expect(tip.textContent).toMatch(/Aug \d+/);
+  });
+
+  it('switches Spend to a Running total line labelled with the end value', async () => {
+    const el = await render(<Stats handle={HANDLE} />);
+    expect(el.querySelector('[data-slot="running-total"]')).toBeNull();
+
+    await act(async () => {
+      buttonNamed(el, 'Running total').click();
+    });
+
+    expect(el.querySelector('[data-slot="running-total"]')).not.toBeNull();
+    expect(
+      el.querySelector('[data-slot="running-total-label"]')!.textContent,
+    ).toBe('$2.50');
+    expect(
+      cardTitled(el, 'Spend').querySelector('[data-slot="daily-column"]'),
+    ).toBeNull();
+
+    await act(async () => {
+      buttonNamed(el, 'Per day').click();
+    });
+    expect(el.querySelector('[data-slot="running-total"]')).toBeNull();
+  });
+
+  it('offers Running total on Spend alone', async () => {
+    const el = await render(<Stats handle={HANDLE} />);
+    await act(async () => {
+      tile(el, 'Threads').node.click();
+    });
+
+    expect(buttonNamed(el, 'Running total')).toBeUndefined();
+  });
+
+  it('shows the same data as a table behind the table button, newest day first', async () => {
+    const el = await render(<Stats handle={HANDLE} />);
+
+    await act(async () => {
+      el.querySelector<HTMLButtonElement>(
+        'button[aria-label="Show as a table"]',
+      )!.click();
+    });
+
+    const table = el.querySelector(
+      '[role="table"][aria-label="Spend per day"]',
+    );
+    expect(
+      [...table!.querySelectorAll('[role="columnheader"]')].map(
+        (h) => h.textContent,
+      ),
+    ).toEqual(['Day', 'Spent', 'Threads', 'Tokens']);
+    const rows = rowsOf(table);
+    expect(rows.map((row) => row.slice(1))).toEqual([
+      ['$1.00', '1', '1.2k'],
+      ['$1.50', '2', '1.2k'],
+    ]);
+    expect(
+      cardTitled(el, 'Spend').querySelector('[data-slot="daily-column"]'),
+    ).toBeNull();
+  });
+
+  it('draws Lines added above the zero line and removed below it', async () => {
+    const el = await render(<Stats handle={HANDLE} />);
+
+    await act(async () => {
+      buttonNamed(el, 'Lines +1,234 −56').click();
+    });
+
+    const column = cardTitled(el, 'Lines').querySelector(
+      '[data-slot="daily-column"]',
+    )!;
+    expect(column.querySelectorAll('[data-slot="daily-bar"]').length).toBe(2);
+    expect(
+      column.querySelector('[data-slot="daily-tip"]')!.textContent,
+    ).toContain('+1,000 −40');
+  });
+
+  it('goes back to Spend when Lines was picked and the next period measured no lines', async () => {
+    const el = await render(<Stats handle={HANDLE} />);
+    await act(async () => {
+      buttonNamed(el, 'Lines +1,234 −56').click();
+    });
+    mocks.readUsageStats.mockResolvedValue(
+      stats({
+        activity: activity({ linesAdded: null, linesRemoved: null }),
+      }),
+    );
+    await act(async () => {
+      buttonNamed(el, '7 days').click();
+    });
+    await act(async () => {
+      await new Promise<void>((resolve) => {
+        setTimeout(resolve, 0);
+      });
+    });
+
+    expect(cardTitled(el, 'Spend')).toBeDefined();
+    expect(tile(el, 'Spent').node.getAttribute('aria-pressed')).toBe('true');
+  });
+
+  it('answers a metric nobody measured with a sentence, not empty axes', async () => {
+    mocks.readUsageStats.mockResolvedValue(
+      stats({
+        days: stats().days.map((day) => ({
+          ...day,
+          totals: totals({ costUsd: null }),
+        })),
+      }),
+    );
+    const el = await render(<Stats handle={HANDLE} />);
+
+    expect(
+      el.querySelector('[data-slot="daily-chart-empty"]')!.textContent,
+    ).toBe('Nothing measured in this period.');
+  });
+
+  it('ranks where it went in ONE table and switches its dimension', async () => {
+    const el = await render(<Stats handle={HANDLE} />);
+    const card = (): HTMLElement => cardTitled(el, 'Where it went');
+
+    expect(rowsOf(card().querySelector('[role="table"]'))[0]![0]).toBe(
+      'claude',
+    );
+    expect(
+      [...card().querySelectorAll('[role="columnheader"]')].map(
+        (h) => h.textContent,
+      ),
+    ).toEqual(['Agent', 'Spent', 'Share', 'Tokens', 'Turns', 'Time']);
+
+    await act(async () => {
+      buttonNamed(card(), 'Model').click();
+    });
+    expect(rowsOf(card().querySelector('[role="table"]'))[0]![0]).toBe(
+      'claude-opus-5',
+    );
+
+    await act(async () => {
+      buttonNamed(card(), 'Team').click();
+    });
+    const teams = rowsOf(card().querySelector('[role="table"]')).map(
+      (row) => row[0],
+    );
+    expect(teams).toEqual(['Dev Team', 'review-team']);
+
+    await act(async () => {
+      buttonNamed(card(), 'Project').click();
+    });
+    expect(rowsOf(card().querySelector('[role="table"]'))[0]![0]).toBe(
+      '…/work/geniro-app',
+    );
+
+    await act(async () => {
+      buttonNamed(card(), 'Thread').click();
+    });
+    expect(
+      rowsOf(card().querySelector('[role="table"]')).map((row) => row[0]),
+    ).toEqual(['Fix the parser', 'Deleted thread', 'Untitled thread']);
+    expect(mocks.readUsageStats).toHaveBeenCalledTimes(1);
+  });
+
+  it('draws spent, a share bar with its percentage, tokens, turns and time from the group totals', async () => {
+    mocks.readUsageStats.mockResolvedValue(
+      stats({
+        byAgent: [
+          {
+            key: 'claude',
+            totals: totals({ costUsd: 3, turns: 7, workedMs: 7_200_000 }),
+          },
+          {
+            key: 'codex',
+            totals: totals({
+              costUsd: 1,
+              turns: 2,
+              workedMs: null,
+              inputTokens: null,
+              outputTokens: null,
+            }),
+          },
+        ],
+      }),
+    );
+    const el = await render(<Stats handle={HANDLE} />);
+
+    const rows = rowsOf(
+      cardTitled(el, 'Where it went').querySelector('[role="table"]'),
+    );
+    expect(rows[0]).toEqual(['claude', '$3.00', '75%', '1.2k', '7', '2h 0m']);
+    expect(rows[1]).toEqual(['codex', '$1.00', '25%', '—', '2', '—']);
+    expect(
+      cardTitled(el, 'Where it went').querySelectorAll(
+        '[data-slot="share-bar"]',
+      ).length,
+    ).toBe(2);
+  });
+
+  it('says "cost not reported" with a dash, instead of a bar, for a row whose CLI reported no cost', async () => {
+    mocks.readUsageStats.mockResolvedValue(
+      stats({
+        byAgent: [
+          { key: 'claude', totals: totals({ costUsd: 3 }) },
+          { key: 'cursor', totals: totals({ costUsd: null }) },
+        ],
+      }),
+    );
+    const el = await render(<Stats handle={HANDLE} />);
+
+    const card = cardTitled(el, 'Where it went');
+    const rows = rowsOf(card.querySelector('[role="table"]'));
+    expect(rows[1]!.slice(0, 3)).toEqual(['cursor', '—', 'cost not reported']);
+    expect(card.querySelectorAll('[data-slot="share-bar"]').length).toBe(1);
+    expect(rows[0]![2]).toBe('100%');
+  });
+
+  it('shows the top five threads and every one behind "Show all N"', async () => {
+    mocks.readUsageStats.mockResolvedValue(
+      stats({
+        byThread: Array.from({ length: 8 }, (_, index) => ({
+          key: `run-${index}`,
+          title: `Thread ${index}`,
+          deleted: false,
+          totals: totals(),
+        })),
+      }),
+    );
+    const el = await render(<Stats handle={HANDLE} />);
+    const card = (): HTMLElement => cardTitled(el, 'Where it went');
+    await act(async () => {
+      buttonNamed(card(), 'Thread').click();
+    });
+    expect(rowsOf(card().querySelector('[role="table"]')).length).toBe(5);
+
+    await act(async () => {
+      buttonNamed(card(), 'Show all 8').click();
+    });
+    expect(rowsOf(card().querySelector('[role="table"]')).length).toBe(8);
+  });
+
+  it('dots a project with its colour and names it by the project, "No project" for none', async () => {
+    mocks.listProjects.mockResolvedValue([
+      { id: 'p1', name: 'Atlas', folder: '/Users/me/work/geniro-app' },
+    ]);
+    mocks.readUsageStats.mockResolvedValue(
+      stats({
+        byProject: [
+          { key: '/Users/me/work/geniro-app', totals: totals() },
+          { key: null, totals: totals() },
+        ],
+      }),
+    );
+    const el = await render(<Stats handle={HANDLE} />);
+    const card = (): HTMLElement => cardTitled(el, 'Where it went');
+    await act(async () => {
+      buttonNamed(card(), 'Project').click();
+    });
+
+    const rows = rowsOf(card().querySelector('[role="table"]'));
+    expect(rows.map((row) => row[0])).toEqual(['Atlas', 'No project']);
+    const cells = card().querySelectorAll(
+      '[role="table"] [role="cell"]:first-child',
+    );
+    expect(cells[0]!.querySelector('[data-color]')).not.toBeNull();
+    expect(cells[1]!.querySelector('[data-color]')).toBeNull();
   });
 
   it('says what lessons reflections spent in the period, and nothing when none ran', async () => {
@@ -215,200 +655,249 @@ describe('Stats', () => {
     mocks.readUsageStats.mockResolvedValue(
       stats({
         byPurpose: [
-          {
-            key: 'lessons',
-            totals: {
-              ...totals(),
-              costUsd: 0.31,
-              estimatedCostUsd: null,
-              turns: 14,
-            },
-          },
-        ],
-      }),
-    );
-    const el = await render(<Stats handle={HANDLE} />);
-
-    const line = el.querySelector('[data-slot="lessons-spend"]');
-    expect(line?.textContent).toContain('reflections spent $0.31');
-    expect(line?.textContent).toContain('14 turns');
-    expect(line?.textContent).not.toContain('check');
-  });
-
-  it('splits the lessons spend into the reflections and the check, when the check ran', async () => {
-    mocks.readUsageStats.mockResolvedValue(
-      stats({
-        byPurpose: [
-          {
-            key: 'lessons',
-            totals: {
-              ...totals(),
-              costUsd: 1.02,
-              estimatedCostUsd: null,
-              turns: 22,
-            },
-          },
+          { key: 'lessons', totals: { ...totals(), costUsd: 0.31, turns: 14 } },
           {
             key: 'lessons_check',
-            totals: {
-              ...totals(),
-              costUsd: 3.1,
-              estimatedCostUsd: null,
-              turns: 6,
-            },
+            totals: { ...totals(), costUsd: 3.1, turns: 6 },
           },
         ],
       }),
     );
     const el = await render(<Stats handle={HANDLE} />);
 
-    const line = el.querySelector('[data-slot="lessons-spend"]');
-    expect(line?.textContent).toContain('reflections spent $1.02');
-    expect(line?.textContent).toContain('check $3.10');
-    expect(line?.textContent).toContain('6 turns');
+    expect(el.querySelector('[data-slot="lessons-spend"]')!.textContent).toBe(
+      'Lessons — reflections spent $0.31 · check $3.10 in this period.',
+    );
+    expect(
+      cardTitled(el, 'Where it went').querySelector(
+        '[data-slot="lessons-spend"]',
+      ),
+    ).not.toBeNull();
   });
 
-  it('shows the goals of the period’s threads and every tool and MCP server called', async () => {
-    const base = stats();
+  it('strips six token figures, a dash for what was not measured', async () => {
+    mocks.readUsageStats.mockResolvedValue(
+      stats({ totals: totals({ thinkingTokens: null }) }),
+    );
+    const el = await render(<Stats handle={HANDLE} />);
+
+    const figures = Object.fromEntries(
+      [...el.querySelectorAll('[data-slot="token-figure"]')].map((figure) => [
+        figure.children[0]!.textContent,
+        figure.children[1]!.textContent,
+      ]),
+    );
+    expect(figures).toEqual({
+      'Tokens in': '1k',
+      'Tokens out': '200',
+      'Cache read': '3k',
+      'Cache written': '100',
+      Thinking: '—',
+      'Cache hit rate': '75%',
+    });
+  });
+
+  it('stacks tokens in under out with a legend and its table', async () => {
+    const el = await render(<Stats handle={HANDLE} />);
+
+    const card = cardTitled(el, 'Tokens');
+    expect(card.querySelector('[data-slot="tokens-legend"]')!.textContent).toBe(
+      'InOut',
+    );
+    expect(card.querySelectorAll('[data-slot="daily-bar"]').length).toBe(4);
+    expect(
+      card.querySelector('[data-slot="daily-tip"]')!.textContent,
+    ).toContain('In 1k · Out 200');
+
+    await act(async () => {
+      card
+        .querySelector<HTMLButtonElement>(
+          'button[aria-label="Show as a table"]',
+        )!
+        .click();
+    });
+    expect(
+      [...card.querySelectorAll('[role="columnheader"]')].map(
+        (h) => h.textContent,
+      ),
+    ).toEqual(['Day', 'In', 'Out']);
+  });
+
+  it('shows the goals of the threads and how they ended, each part with its glyph and word', async () => {
+    const base = noGoals();
     mocks.readUsageStats.mockResolvedValue(
       stats({
         metrics: {
-          ...base.metrics,
+          ...base,
           goals: {
-            ...base.metrics.goals,
+            ...base.goals,
             recorded: 4,
             achieved: 3,
+            dropped: 0,
             achievedShare: 0.75,
             runsWithGoals: 2,
             measuredRuns: 3,
             coverage: 2 / 3,
           },
-          tools: [
-            { tool: 'Bash', mcpServer: null, calls: 7, errors: 1, avgMs: 900 },
-            {
-              tool: 'codegraph_explore',
-              mcpServer: 'codegraph',
-              calls: 3,
-              errors: 0,
-              avgMs: null,
-            },
-          ],
-          mcpServers: [{ server: 'codegraph', calls: 3, errors: 0, tools: 1 }],
+          outcomes: { ...base.outcomes, success: 80, partial: 18, failed: 10 },
         },
       }),
     );
     const el = await render(<Stats handle={HANDLE} />);
 
-    expect(cards(el)).toMatchObject({
-      'Threads with goals': '67%',
-      'Goals achieved': '75%',
-      'Thread outcomes': '—',
-    });
+    const figures = [...el.querySelectorAll('[data-slot="goal-figure"]')].map(
+      (f) => f.textContent,
+    );
+    expect(figures).toEqual([
+      'Threads with goals67%2 of 3 threads',
+      'Goals achieved75%3 of 4, open ones count as not achieved',
+    ]);
+    const outcomes = el.querySelector('[data-slot="goal-outcomes"]')!;
     expect(
-      el.querySelector('table[aria-label="Tools"]')?.textContent,
-    ).toContain('codegraph_explore · codegraph');
+      [...outcomes.querySelectorAll('span[data-outcome]')].map(
+        (part) => part.textContent,
+      ),
+    ).toEqual(['80 done', '18 partial', '10 failed']);
+    expect(outcomes.querySelectorAll('span[data-outcome] svg').length).toBe(3);
     expect(
-      el.querySelector('table[aria-label="MCP servers"]')?.textContent,
-    ).toContain('codegraph');
+      [...outcomes.querySelectorAll('[data-slot="outcome-bar"] i')].map((seg) =>
+        seg.getAttribute('data-outcome'),
+      ),
+    ).toEqual(['done', 'partial', 'failed']);
+    expect(
+      [...outcomes.querySelectorAll('[data-slot="outcome-bar"] i')].map((seg) =>
+        seg.className.split(' ').find((c) => c.startsWith('bg-')),
+      ),
+    ).toEqual(['bg-success', 'bg-hint', 'bg-destructive']);
   });
 
-  it('puts the measured figures above the charts, not below them', async () => {
-    // REPORTED as "move those to the top". They qualify the headline figure, so
-    // they belong under it — before, the split of the hero's own token count
-    // was the LAST thing on the page, three sections and a scroll away from the
-    // number it belonged to.
-    //
-    // Read off DOCUMENT ORDER rather than a class name: jsdom computes no
-    // layout, so where a card is on screen is unobservable here, but which of
-    // two nodes comes first is exactly what the grid order is made of.
+  it('reads outcomes nobody recorded as a dash, never as zero', async () => {
     const el = await render(<Stats handle={HANDLE} />);
 
-    const tokensIn = [...el.querySelectorAll('[data-slot="stat-label"]')].find(
-      (node) => node.textContent === 'Tokens in',
-    )!;
-    const titled = (text: string): Element =>
-      [...el.querySelectorAll('h3, [data-slot="card-title"]')].find(
-        (node) => node.textContent === text,
-      )!;
-    const perDay = titled('Per day');
-    const byAgent = titled('By agent');
+    expect(el.querySelector('[data-slot="outcome-bar"]')).toBeNull();
+    expect(
+      el.querySelector('[data-slot="goal-outcomes"]')!.textContent,
+    ).toContain('—');
+  });
 
-    for (const later of [perDay, byAgent]) {
+  it('draws the tools and MCP servers: errors as a share of calls and the total time', async () => {
+    const base = noGoals();
+    mocks.readUsageStats.mockResolvedValue(
+      stats({
+        metrics: {
+          ...base,
+          tools: [
+            {
+              tool: 'Bash',
+              mcpServer: null,
+              calls: 8,
+              errors: 1,
+              avgMs: 900,
+              totalMs: 7_200_000,
+            },
+            {
+              tool: 'show_chart',
+              mcpServer: 'geniro',
+              calls: 4,
+              errors: 0,
+              avgMs: null,
+              totalMs: null,
+            },
+          ],
+          mcpServers: [
+            {
+              server: 'geniro',
+              calls: 4,
+              errors: 0,
+              tools: 1,
+              totalMs: 60_000,
+            },
+          ],
+        },
+      }),
+    );
+    const el = await render(<Stats handle={HANDLE} />);
+
+    const tools = rowsOf(
+      el.querySelector('[role="table"][aria-label="Tools"]'),
+    );
+    expect(tools).toEqual([
+      ['Bash', '8', '13%', '2h 0m'],
+      ['show_chart · geniro', '4', '0%', '—'],
+    ]);
+    expect(
+      rowsOf(el.querySelector('[role="table"][aria-label="MCP servers"]')),
+    ).toEqual([['geniro', '4', '0%', '1m']]);
+  });
+
+  it('says so when no tool or server was called', async () => {
+    const el = await render(<Stats handle={HANDLE} />);
+
+    expect(el.textContent).toContain('No tool calls recorded in this period.');
+    expect(el.textContent).toContain('No MCP server was called.');
+  });
+
+  it('puts the leading figures, then the chart, where it went, the tokens and the goals in that order', async () => {
+    const el = await render(<Stats handle={HANDLE} />);
+
+    const order = [
+      '[data-slot="stats-hero"]',
+      '[data-slot="stats-rest"]',
+      '[data-slot="daily-column"]',
+      '[role="table"][aria-label^="Where it went"]',
+      '[data-slot="token-strip"]',
+      '[data-slot="goal-outcomes"]',
+      '[role="table"][aria-label="Tools"], [data-slot="tool-usage"]',
+    ].map((selector) => el.querySelector(selector)!);
+    order.slice(1).forEach((node, index) => {
       expect(
-        tokensIn.compareDocumentPosition(later) &
+        order[index]!.compareDocumentPosition(node) &
           Node.DOCUMENT_POSITION_FOLLOWING,
       ).toBeTruthy();
-    }
+    });
   });
 
-  it('renders an unreported figure as not-measured, never as zero', async () => {
-    // The cursor-agent shape. A "$0.00" here would be a false statement about
-    // money, and it is the single thing this page must never say.
-    mocks.readUsageStats.mockResolvedValue(
-      stats({ totals: totals({ costUsd: null, workedMs: null }) }),
-    );
-
-    const el = await render(<Stats handle={HANDLE} />);
-
-    expect(cards(el).Spent).toBe('—');
-    expect(cards(el)['Agent time']).toBe('—');
-    expect(cards(el)['Cost per turn']).toBe('—');
-  });
-
-  it('marks the headline spend as an estimate, and says which part, when geniro priced some of it', async () => {
+  it('says nothing ran, in one block, for a period with no activity', async () => {
     mocks.readUsageStats.mockResolvedValue(
       stats({
-        totals: totals({
-          turns: 4,
-          costedTurns: 4,
-          costUsd: 8,
-          estimatedCostUsd: 2,
-        }),
+        totals: totals({ turns: 0, costUsd: null }),
+        activity: activity({ threadsCreated: 0, pullRequests: 0 }),
+        days: [],
       }),
     );
-
     const el = await render(<Stats handle={HANDLE} />);
 
-    expect(cards(el).Spent).toBe('≈$8.00');
-    expect(cards(el)['Cost per turn']).toBe('≈$2.00');
-    const spent = [...el.querySelectorAll('[data-slot="stat"]')].find(
-      (stat) =>
-        stat.querySelector('[data-slot="stat-label"]')?.textContent === 'Spent',
+    expect(el.querySelector('[data-slot="empty-state"]')!.textContent).toBe(
+      'Nothing ran in this periodPick a longer period, or start a chat.',
     );
-    expect(spent?.getAttribute('title')).toContain('geniro estimated');
+    expect(el.querySelector('[data-slot="stats-hero"]')).toBeNull();
   });
 
-  it('leaves the headline spend plain when none of it was geniro’s estimate', async () => {
-    const el = await render(<Stats handle={HANDLE} />);
-
-    expect(cards(el).Spent).toBe('$2.50');
-    const spent = [...el.querySelectorAll('[data-slot="stat"]')].find(
-      (stat) =>
-        stat.querySelector('[data-slot="stat-label"]')?.textContent === 'Spent',
-    );
-    expect(spent?.getAttribute('title')).toBeNull();
-  });
-
-  it('averages cost over the turns that were priced, not over all of them', async () => {
-    mocks.readUsageStats.mockResolvedValue(
-      stats({
-        totals: totals({ turns: 10, costedTurns: 4, costUsd: 8 }),
+  it('draws a skeleton of the final size while loading, not text', async () => {
+    mocks.readUsageStats.mockReturnValue(
+      new Promise<UsageStatsDto>(() => {
+        // never settles
       }),
     );
-
     const el = await render(<Stats handle={HANDLE} />);
 
-    // $2.00 (8/4), not $0.80 (8/10): the six turns that reported no cost
-    // contributed nothing to the numerator, so counting them below the line
-    // would understate what a priced turn actually costs.
-    expect(cards(el)['Cost per turn']).toBe('$2.00');
+    const skeleton = el.querySelector('[data-slot="stats-skeleton"]')!;
+    expect(
+      skeleton.querySelectorAll('[data-slot="kpi-tile"][data-state="loading"]')
+        .length,
+    ).toBe(4);
+    expect(el.textContent).not.toContain('Loading');
   });
 
-  it('derives the cache hit rate from what was reported', async () => {
+  it('shows the dates the daemon actually reported on, beside the title', async () => {
     const el = await render(<Stats handle={HANDLE} />);
 
-    // 3000 cached against 1000 fresh.
-    expect(cards(el)['Cache hit rate']).toBe('75%');
+    expect(el.querySelector('[data-slot="stats-dates"]')!.textContent).toMatch(
+      /^Aug \d+ – \d+$/,
+    );
+    expect(
+      el.querySelector('[data-slot="stats-dates"]')!.getAttribute('title'),
+    ).toContain('2026');
   });
 
   it('asks the daemon again when the period changes', async () => {
@@ -420,15 +909,10 @@ describe('Stats', () => {
     });
 
     expect(mocks.readUsageStats).toHaveBeenCalledTimes(2);
-    // "All time" is the only period that names no lower bound, so a 7-day pick
-    // must carry one.
     expect(mocks.readUsageStats.mock.calls[1]![0]).toHaveProperty('from');
   });
 
   it('offers Today, and asks for that one calendar day', async () => {
-    // REPORTED as "we need to add today". The narrowest period used to be a
-    // week, in which today is one column of seven and the headline figure is
-    // six other days — so "what has this cost me so far today" had no answer.
     const el = await render(<Stats handle={HANDLE} />);
 
     await act(async () => {
@@ -439,9 +923,6 @@ describe('Stats', () => {
       from?: string;
       to: string;
     };
-    // A whole calendar day, not a rolling 24 hours: the lower bound is this
-    // morning's local midnight, so the period does not slide into yesterday as
-    // the afternoon wears on.
     const from = new Date(asked.from!);
     expect(from.getHours()).toBe(0);
     expect(from.getMinutes()).toBe(0);
@@ -458,71 +939,62 @@ describe('Stats', () => {
     expect(mocks.readUsageStats.mock.calls[1]![0].from).toBeUndefined();
   });
 
-  it('re-plots the daily chart without refetching when the metric changes', async () => {
+  it('shortens the period labels on a narrow window', async () => {
+    window.matchMedia = ((query: string) => ({
+      matches: query.includes('767'),
+      addEventListener: () => undefined,
+      removeEventListener: () => undefined,
+    })) as unknown as typeof window.matchMedia;
     const el = await render(<Stats handle={HANDLE} />);
 
-    await act(async () => {
-      buttonNamed(el, 'Tokens').click();
-    });
-
-    // Same period, different projection of data already in hand — a refetch
-    // here would cost a round trip for a value the client already holds.
-    expect(mocks.readUsageStats).toHaveBeenCalledTimes(1);
-    // The toggle moved, which is what "re-plots" means from here. The plotted
-    // series itself is asserted in `chart-data.spec.ts`: Recharts measures its
-    // container to lay out, and jsdom reports every box as 0×0, so a chart
-    // never paints under this environment. Asserting on the SVG here would pin
-    // nothing — it is absent whether or not the metric switch works.
-    expect(buttonNamed(el, 'Tokens').getAttribute('aria-pressed')).toBe('true');
-    expect(buttonNamed(el, 'Spend').getAttribute('aria-pressed')).toBe('false');
+    const labels = [
+      ...el.querySelectorAll('[role="group"][aria-label="Period"] button'),
+    ].map((button) => button.textContent);
+    expect(labels).toEqual(['Today', '7d', '30d', '90d', 'All']);
   });
 
-  it('offers the same metric choice as a dropdown, for a phone’s column', async () => {
+  it('draws a phone as a picker chip for the period and the dimension, tiles two by two, and a table of name, spent and share', async () => {
+    stubPhone();
     const el = await render(<Stats handle={HANDLE} />);
-    const trigger = el.querySelector<HTMLButtonElement>(
-      '[data-menu-trigger][aria-label="Daily metric"]',
+
+    const chip = el.querySelector('button[aria-label="Period"]')!;
+    expect(chip.textContent).toBe('30 days');
+    expect(el.querySelector('[role="group"][aria-label="Period"]')).toBeNull();
+    expect(el.querySelector('[data-slot="stats-hero"]')!.className).toContain(
+      'grid-cols-2',
     );
-    expect(trigger).not.toBeNull();
+    const card = cardTitled(el, 'Where it went');
+    expect(
+      card.querySelector('button[aria-label="Dimension"]')!.textContent,
+    ).toBe('Agent');
+    expect(
+      card.querySelector('[role="group"][aria-label="Dimension"]'),
+    ).toBeNull();
+    expect(
+      [...card.querySelectorAll('[role="columnheader"]')].map(
+        (h) => h.textContent,
+      ),
+    ).toEqual(['Agent', 'Spent', 'Share']);
+  });
 
+  it('gives a phone a back button that leaves the page', async () => {
+    stubPhone();
+    const onBack = vi.fn();
+    const el = await render(<Stats handle={HANDLE} onBack={onBack} />);
+
+    const back = el.querySelector<HTMLButtonElement>(
+      'button[aria-label="Back"]',
+    )!;
+    expect(back).not.toBeNull();
     await act(async () => {
-      trigger!.click();
+      back.click();
     });
-    const option = [
-      ...el.querySelectorAll<HTMLElement>('[role="option"]'),
-    ].find((candidate) => candidate.textContent?.includes('Tokens'));
     await act(async () => {
-      option!.click();
+      await new Promise<void>((resolve) => {
+        setTimeout(resolve, 50);
+      });
     });
-
-    // One choice, two renderings: the pick reaches the switch beside it.
-    expect(buttonNamed(el, 'Tokens').getAttribute('aria-pressed')).toBe('true');
-    expect(mocks.readUsageStats).toHaveBeenCalledTimes(1);
-  });
-
-  it('names each thread by its title, and says when one is deleted or untitled', async () => {
-    // A thread is keyed by its run id, which names nothing a reader knows.
-    const el = await render(<Stats handle={HANDLE} />);
-
-    expect(el.textContent).toContain('By thread');
-    expect(el.textContent).toContain('Fix the parser');
-    expect(el.textContent).toContain('Deleted thread');
-    expect(el.textContent).toContain('Untitled thread');
-    expect(el.textContent).not.toContain('run-1');
-  });
-
-  it('lists each team bucket in the By team column, by name when it has one', async () => {
-    const el = await render(<Stats handle={HANDLE} />);
-
-    expect(el.textContent).toContain('By team');
-    expect(el.textContent).toContain('Dev Team');
-    expect(el.textContent).not.toContain('dev-team');
-    expect(el.textContent).toContain('review-team');
-  });
-
-  it('shortens a project path in the breakdown', async () => {
-    const el = await render(<Stats handle={HANDLE} />);
-
-    expect(el.textContent).toContain('…/work/geniro-app');
+    expect(onBack).toHaveBeenCalled();
   });
 
   it('surfaces a failed read instead of an empty page', async () => {
@@ -547,32 +1019,12 @@ describe('Stats', () => {
     await act(async () => {
       dismiss.click();
     });
-    // Flush whatever the click set in motion, so "the strip is still there"
-    // is an observation rather than a race.
     await act(async () => {});
 
-    // The strip's close control is the only way off a failure nothing the user
-    // can type will clear (`ErrorBanner`) — and this screen already offers a
-    // Retry beside it. Wired to the retry as well, the daemon being down means
-    // the banner cannot be dismissed at all.
     expect(el.textContent).not.toContain('daemon GET failed (500)');
   });
 
-  it('shows the period the daemon actually reported on', async () => {
-    const el = await render(<Stats handle={HANDLE} />);
-
-    // The daemon clamps a request to what its ledger can answer for, so the
-    // page must show the RESOLVED span — otherwise a short history under a long
-    // period reads as a quiet quarter.
-    expect(el.textContent).toContain('2026');
-    expect(el.textContent).not.toContain('What your agents have used');
-  });
-
   it('ignores a superseded response that lands after a newer one', async () => {
-    // Two overlapping reads: the slow 30-day request must not overwrite the
-    // 7-day figures the user is now looking at, and its failure must not raise
-    // a banner for a period they already left. Nothing entered that guard
-    // before, so deleting it left the suite green.
     let settleFirst: (value: UsageStatsDto) => void = () => undefined;
     let failFirst: (err: Error) => void = () => undefined;
     mocks.readUsageStats.mockReturnValueOnce(
@@ -589,86 +1041,17 @@ describe('Stats', () => {
     await act(async () => {
       buttonNamed(el, '7 days').click();
     });
-
-    // The newer read resolved; now let the superseded one land, both ways.
     await act(async () => {
       settleFirst(stats({ totals: totals({ turns: 1, costUsd: 0.01 }) }));
       failFirst(new Error('superseded failure'));
       await Promise.resolve();
     });
 
-    expect(cards(el).Turns).toBe('99');
-    expect(cards(el).Spent).toBe('$7.00');
+    expect(tile(el, 'Spent').value).toBe('$7.00');
+    expect(el.querySelector('[data-slot="stats-rest"]')!.textContent).toContain(
+      '99 turns',
+    );
     expect(el.textContent).not.toContain('superseded failure');
-  });
-
-  it('shows what the threads did over the period', async () => {
-    const el = await render(<Stats handle={HANDLE} />);
-
-    expect(cards(el)).toMatchObject({
-      Threads: '3',
-      'Pull requests': '2',
-      Lines: '+1,234',
-      'Avg time per thread': '4m',
-    });
-  });
-
-  it('states the lines removed beneath the lines added, flagged when they are a lower bound', async () => {
-    mocks.readUsageStats.mockResolvedValue(
-      stats({ activity: activity({ linesPartial: true }) }),
-    );
-
-    const el = await render(<Stats handle={HANDLE} />);
-
-    expect(el.textContent).toContain('−56 removed · lower bound');
-  });
-
-  it('shows lines and average time as not measured when nothing was, never as zero', async () => {
-    // A period with no snapshot taken has nothing to total: "+0" would claim the
-    // threads changed no lines, which nobody measured.
-    mocks.readUsageStats.mockResolvedValue(
-      stats({
-        activity: activity({
-          linesAdded: null,
-          linesRemoved: null,
-          avgWorkedMs: null,
-          threadsWithWorkedTime: 0,
-        }),
-      }),
-    );
-
-    const el = await render(<Stats handle={HANDLE} />);
-
-    expect(cards(el).Lines).toBe('—');
-    expect(cards(el)['Avg time per thread']).toBe('—');
-    // With no thread's timing in the average there is no divisor to state.
-    expect(el.textContent).not.toContain('over 0 threads');
-  });
-
-  it('names the threads an average is over, singular for one', async () => {
-    mocks.readUsageStats.mockResolvedValue(
-      stats({ activity: activity({ threadsWithWorkedTime: 1 }) }),
-    );
-
-    const el = await render(<Stats handle={HANDLE} />);
-
-    expect(el.textContent).toContain('over 1 thread');
-    expect(el.textContent).not.toContain('over 1 threads');
-  });
-
-  it('offers every daily figure on the switch, not only money and tokens', async () => {
-    const el = await render(<Stats handle={HANDLE} />);
-
-    for (const label of [
-      'Spend',
-      'Tokens',
-      'Threads',
-      'Pull requests',
-      'Lines',
-      'Avg time',
-    ]) {
-      expect(buttonNamed(el, label)).toBeDefined();
-    }
   });
 
   it('says it is connecting when there is no daemon handle yet', async () => {

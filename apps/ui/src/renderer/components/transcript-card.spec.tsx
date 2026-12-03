@@ -1,0 +1,164 @@
+// @vitest-environment jsdom
+import { act } from 'react';
+import { createRoot } from 'react-dom/client';
+import { describe, expect, it } from 'vitest';
+
+import {
+  CardAge,
+  CardLayoutProvider,
+  TranscriptCardBody,
+  TranscriptCardFooter,
+  TranscriptCardHeader,
+} from './transcript-card';
+
+(
+  globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
+).IS_REACT_ACT_ENVIRONMENT = true;
+
+function footerOf(node: React.ReactNode): HTMLElement {
+  const container = document.createElement('div');
+  document.body.appendChild(container);
+  const root = createRoot(container);
+  act(() => root.render(node));
+  const footer = container.querySelector<HTMLElement>(
+    '[data-slot="transcript-card-footer"]',
+  );
+  if (footer === null) {
+    throw new Error('no footer drawn');
+  }
+  act(() => root.unmount());
+  container.remove();
+  return footer;
+}
+
+describe('TranscriptCardFooter', () => {
+  it('keeps the chat layout outside the gallery, where a refusal sits at the far end', () => {
+    const footer = footerOf(
+      <TranscriptCardFooter>
+        <button type="button">Approve</button>
+      </TranscriptCardFooter>,
+    );
+    expect(footer.getAttribute('data-layout')).toBe('chat');
+    expect(footer.className).not.toContain('justify-center');
+  });
+
+  it('draws the gallery footer as a bar under a hairline, its actions from the left, reaching into none of them', () => {
+    const footer = footerOf(
+      <CardLayoutProvider value="gallery">
+        <TranscriptCardFooter>
+          <button type="button">Approve</button>
+        </TranscriptCardFooter>
+      </CardLayoutProvider>,
+    );
+    expect(footer.getAttribute('data-layout')).toBe('gallery');
+    expect(footer.className).toContain('border-t');
+    expect(footer.className).not.toContain('justify-center');
+    expect(footer.className).not.toContain('[&');
+  });
+
+  it("draws the age as the footer bar's last item only in the gallery", () => {
+    const chat = footerOf(
+      <TranscriptCardFooter>
+        <CardAge>4h</CardAge>
+      </TranscriptCardFooter>,
+    );
+    expect(chat.querySelector('[data-slot="transcript-card-age"]')).toBeNull();
+    const gallery = footerOf(
+      <CardLayoutProvider value="gallery">
+        <TranscriptCardFooter>
+          <CardAge>4h</CardAge>
+        </TranscriptCardFooter>
+      </CardLayoutProvider>,
+    );
+    const age = gallery.querySelector('[data-slot="transcript-card-age"]')!;
+    expect(age.textContent).toBe('4h');
+    expect(age.className).not.toContain('text-center');
+  });
+});
+
+describe('TranscriptCardHeader', () => {
+  function headerOf(node: React.ReactNode): HTMLElement {
+    const container = document.createElement('div');
+    document.body.appendChild(container);
+    const root = createRoot(container);
+    act(() => root.render(node));
+    const header = container.querySelector<HTMLElement>(
+      '[data-slot="transcript-card-header"]',
+    );
+    if (header === null) {
+      throw new Error('no header drawn');
+    }
+    act(() => root.unmount());
+    container.remove();
+    return header;
+  }
+
+  const chips = <b data-slot="test-chip">chip</b>;
+
+  it('keeps the chat title row on one line', () => {
+    const header = headerOf(
+      <TranscriptCardHeader title="Title" chips={chips} />,
+    );
+    expect(header.className).not.toContain('max-sm:flex-wrap');
+    expect(
+      header.querySelector('[data-slot="test-chip"]')!.parentElement!.className,
+    ).not.toContain('max-sm:basis-full');
+    expect(
+      header.querySelector('[data-slot="row-text"]')!.className,
+    ).not.toContain('sm:shrink-0');
+  });
+
+  it('keeps the gallery title whole up to half the row, so the labels give way before it', () => {
+    const header = headerOf(
+      <CardLayoutProvider value="gallery">
+        <TranscriptCardHeader title="Title" chips={chips} />
+      </CardLayoutProvider>,
+    );
+    const title = header.querySelector('[data-slot="row-text"]')!;
+    expect(title.className).toContain('sm:shrink-0');
+    expect(title.className).toContain('sm:max-w-1/2');
+    expect(
+      header.querySelector('[data-slot="transcript-card-chips"]')!.className,
+    ).toContain('min-w-0');
+  });
+
+  it('lets the gallery title row wrap on a phone, the title on line one and the chips under it', () => {
+    const header = headerOf(
+      <CardLayoutProvider value="gallery">
+        <TranscriptCardHeader title="Title" chips={chips} />
+      </CardLayoutProvider>,
+    );
+    expect(header.className).toContain('max-sm:flex-wrap');
+    expect(header.querySelector('[data-slot="row-text"]')!.className).toContain(
+      'max-sm:basis-0',
+    );
+    expect(
+      header.querySelector('[data-slot="test-chip"]')!.parentElement!.className,
+    ).toContain('max-sm:basis-full');
+  });
+});
+
+describe('TranscriptCardBody', () => {
+  it('pads its top only as the card’s first block, where no header row stands above it', () => {
+    const body = bodyOf(<TranscriptCardBody>Lessons</TranscriptCardBody>);
+    expect(body.className).toContain('first:pt-[10px]');
+    expect(body.className).toContain('pb-[12px]');
+    expect(body.className).not.toMatch(/(^|\s)pt-/);
+  });
+});
+
+function bodyOf(node: React.ReactNode): HTMLElement {
+  const container = document.createElement('div');
+  document.body.appendChild(container);
+  const root = createRoot(container);
+  act(() => root.render(node));
+  const body = container.querySelector<HTMLElement>(
+    '[data-slot="transcript-card-body"]',
+  );
+  if (body === null) {
+    throw new Error('no body drawn');
+  }
+  act(() => root.unmount());
+  container.remove();
+  return body;
+}

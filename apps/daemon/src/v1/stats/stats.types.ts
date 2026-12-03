@@ -45,6 +45,8 @@ export interface UsageEventInput {
   cacheCreationTokens: number | null;
   thinkingTokens: number | null;
   durationMs: number | null;
+  /** Absent reads as null: nothing measured a card inside the turn. */
+  heldMs?: number | null;
   apiMs: number | null;
   ttftMs: number | null;
   timeToRequestMs: number | null;
@@ -952,6 +954,12 @@ export const ToolUseSchema = z
       .number()
       .nullable()
       .describe('mean time from call to result; null when none was timed'),
+    totalMs: z
+      .number()
+      .nullable()
+      .describe(
+        'time from call to result over every timed call; null when none was timed',
+      ),
   })
   .meta({ id: 'ToolUse' });
 export type ToolUseWire = z.infer<typeof ToolUseSchema>;
@@ -963,6 +971,12 @@ export const McpServerUseSchema = z
     calls: z.number(),
     errors: z.number(),
     tools: z.number().describe('distinct tools of it that were called'),
+    totalMs: z
+      .number()
+      .nullable()
+      .describe(
+        'time from call to result over every timed call; null when none was timed',
+      ),
   })
   .meta({ id: 'McpServerUse' });
 export type McpServerUseWire = z.infer<typeof McpServerUseSchema>;
@@ -1006,10 +1020,6 @@ export const ThreadMetricsSchema = z
   .object({
     goals: GoalFiguresSchema,
     outcomes: ThreadOutcomeCountsSchema,
-    handOffs: z
-      .number()
-      .nullable()
-      .describe('stage hand-offs of the lead; null when no run was measured'),
     tools: z.array(ToolUseSchema).describe('most called first'),
     mcpServers: z.array(McpServerUseSchema).describe('most called first'),
     stages: z.array(StageFiguresSchema),
@@ -1092,6 +1102,40 @@ export const VersionFiguresSchema = z
   .meta({ id: 'VersionFigures' });
 export type VersionFiguresWire = z.infer<typeof VersionFiguresSchema>;
 
+const QuotedFieldSchema = z.object({
+  field: z.string(),
+  before: z.string().describe('the old value as JSON, or "(unset)"'),
+  after: z.string().describe('the new value as JSON, or "(unset)"'),
+});
+
+const ChangedEntrySchema = z.object({
+  id: z.string(),
+  fields: z.array(QuotedFieldSchema),
+});
+
+/** A version's team against the one before it, by member, instruction block and stage. */
+export const VersionTeamDiffSchema = z
+  .object({
+    identical: z.boolean(),
+    teamFields: z
+      .array(QuotedFieldSchema)
+      .describe(
+        'team-level fields, and the order of members, blocks or stages that moved',
+      ),
+    addedMembers: z
+      .array(z.string())
+      .describe('ids of members the version added'),
+    removedMembers: z.array(ChangedEntrySchema),
+    changedMembers: z.array(ChangedEntrySchema),
+    addedBlocks: z.array(z.string()),
+    removedBlocks: z.array(ChangedEntrySchema),
+    changedBlocks: z.array(ChangedEntrySchema),
+    addedStages: z.array(z.string()),
+    removedStages: z.array(ChangedEntrySchema),
+    changedStages: z.array(ChangedEntrySchema),
+  })
+  .meta({ id: 'VersionTeamDiff' });
+
 /** A version's team against the version recorded before it, as `git diff` prints it. */
 export const VersionChangesSchema = z
   .object({
@@ -1100,6 +1144,9 @@ export const VersionChangesSchema = z
     diff: z
       .string()
       .describe("unified diff of the two graphs' YAML; empty when they match"),
+    teamDiff: VersionTeamDiffSchema.describe(
+      'the same change in words: each member, instruction block and stage that moved, with its quoted old and new values',
+    ),
   })
   .meta({ id: 'VersionChanges' });
 export type VersionChangesWire = z.infer<typeof VersionChangesSchema>;

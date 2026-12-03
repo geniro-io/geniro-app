@@ -2,35 +2,50 @@ import { Slot } from '@radix-ui/react-slot';
 import { cva, type VariantProps } from 'class-variance-authority';
 import * as React from 'react';
 
+import { Spinner } from './spinner';
 import { cn } from './utils';
 
+/**
+ * The sheet's button: 28px, radius 7, 12.5/500. Hover and press change tone
+ * only (opacity on primary, a ground on the rest), never size or position.
+ * `destructive` is the sheet's danger kind: crimson text with no fill;
+ * `solid-destructive` is the same danger filled, for an action that deletes.
+ * `touch` is the phone's full-width 40px button.
+ */
 const buttonVariants = cva(
-  "inline-flex items-center justify-center gap-2 whitespace-nowrap rounded-md text-sm font-medium transition-all disabled:pointer-events-none disabled:opacity-50 aria-disabled:opacity-50 aria-disabled:cursor-not-allowed [&_svg]:pointer-events-none [&_svg:not([class*='size-'])]:size-4 shrink-0 [&_svg]:shrink-0 outline-none focus-visible:border-ring focus-visible:ring-ring/50 focus-visible:ring-[3px] aria-invalid:ring-destructive/20 aria-invalid:border-destructive cursor-pointer",
+  "inline-flex shrink-0 cursor-pointer items-center justify-center gap-[6px] whitespace-nowrap text-[12.5px] leading-none font-medium transition-[background-color,color,opacity,box-shadow] duration-fast ease-standard focus-outline disabled:pointer-events-none disabled:opacity-45 aria-disabled:cursor-not-allowed aria-disabled:opacity-45 is-active:opacity-72 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-[14px]",
   {
     variants: {
       variant: {
-        default: 'bg-primary text-primary-foreground hover:bg-primary/90',
-        destructive:
-          'bg-destructive text-destructive-foreground hover:bg-destructive/90 focus-visible:ring-destructive/20',
-        outline:
-          'border border-border bg-card text-foreground hover:bg-accent hover:text-accent-foreground',
+        default: 'bg-primary text-primary-foreground is-hover:opacity-88',
         secondary:
-          'bg-secondary text-secondary-foreground hover:bg-secondary/80',
-        update: 'bg-update text-update-foreground hover:bg-update/90',
-        // A withheld ghost button must not fill on hover: the fill is the only
-        // thing that says it is a button, so it would promise a press that
-        // does nothing.
+          'bg-accent text-foreground is-hover:bg-card is-hover:shadow-[inset_0_0_0_1px_var(--border)]',
+        outline:
+          'bg-accent text-foreground is-hover:bg-card is-hover:shadow-[inset_0_0_0_1px_var(--border)]',
         ghost:
-          'hover:bg-accent hover:text-accent-foreground aria-disabled:hover:bg-transparent',
-        link: 'text-primary underline-offset-4 hover:underline',
+          'text-muted-foreground is-hover:bg-card is-hover:text-foreground',
+        destructive: 'text-destructive is-hover:bg-destructive-soft',
+        'solid-destructive':
+          'bg-destructive text-destructive-foreground is-hover:opacity-88',
+        update: 'bg-update text-update-foreground is-hover:opacity-88',
+        link: 'text-foreground underline-offset-4 is-hover:underline',
       },
       size: {
-        default: 'h-9 px-4 py-2 has-[>svg]:px-3',
-        sm: 'h-8 rounded-md gap-1.5 px-3 has-[>svg]:px-2.5',
-        lg: 'h-10 rounded-md px-6 has-[>svg]:px-4',
-        icon: 'size-9 rounded-md',
+        default: 'h-control rounded-control px-[12px]',
+        sm: 'h-control rounded-control px-[12px]',
+        lg: 'h-field rounded-control px-[16px]',
+        icon: 'size-control rounded-control text-muted-foreground',
+        touch: 'h-touch w-full rounded-[11px] px-[16px] text-[15px]',
       },
     },
+    compoundVariants: [
+      {
+        variant: ['ghost', 'destructive'],
+        size: ['default', 'sm'],
+        class: 'px-[8px]',
+      },
+      { variant: 'ghost', size: 'icon', class: 'is-hover:text-foreground' },
+    ],
     defaultVariants: { variant: 'default', size: 'default' },
   },
 );
@@ -40,18 +55,64 @@ function Button({
   variant,
   size,
   asChild = false,
+  busy = false,
+  busyLabel,
+  disabled,
+  children,
   ...props
 }: React.ComponentProps<'button'> &
   VariantProps<typeof buttonVariants> & {
     asChild?: boolean;
+    /**
+     * Working on its press, dimmed like a disabled button. Alone, the spinner
+     * stands over the hidden label, so the width is the label's to the pixel.
+     */
+    busy?: boolean;
+    /**
+     * Words shown after the spinner while busy ("Pairing…"). They share one
+     * grid cell with the hidden resting label, so the button is the wider of
+     * the two and never narrower than at rest.
+     */
+    busyLabel?: React.ReactNode;
   }): React.JSX.Element {
   const Comp = asChild ? Slot : 'button';
+  const spinning = busy && !asChild;
   return (
     <Comp
       data-slot="button"
-      className={cn(buttonVariants({ variant, size, className }))}
-      {...props}
-    />
+      data-size={size ?? 'default'}
+      aria-busy={busy || undefined}
+      disabled={disabled || busy}
+      className={cn(
+        buttonVariants({ variant, size, className }),
+        spinning && busyLabel === undefined && 'relative',
+      )}
+      {...props}>
+      {!spinning ? (
+        children
+      ) : busyLabel === undefined ? (
+        <>
+          <span data-slot="button-label" className="invisible contents">
+            {children}
+          </span>
+          <Spinner className="absolute inset-0 m-auto size-[14px] text-current" />
+        </>
+      ) : (
+        <span className="grid place-items-center">
+          <span
+            data-slot="button-label"
+            className="invisible col-start-1 row-start-1 inline-flex items-center gap-[6px]">
+            {children}
+          </span>
+          <span
+            data-slot="button-busy-label"
+            className="col-start-1 row-start-1 inline-flex items-center gap-[6px]">
+            <Spinner className="size-[14px] text-current" />
+            {busyLabel}
+          </span>
+        </span>
+      )}
+    </Comp>
   );
 }
 

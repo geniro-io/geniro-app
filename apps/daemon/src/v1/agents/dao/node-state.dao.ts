@@ -7,6 +7,10 @@ import type { AgentKind, NodeStatus } from '../../runs/runs.types';
 import type { ContextLevel } from '../chat.types';
 import { readNodeSessions, withNodeSession } from '../utils/node-sessions';
 import { positive } from '../utils/positive-figure';
+import {
+  WORK_ADJUSTMENT_FIELDS,
+  type WorkAdjustments,
+} from '../utils/wall-worked';
 
 /**
  * The `node_state` columns the increments below write, as SQLite stores them —
@@ -385,6 +389,28 @@ export class NodeStateDao extends BaseDao<NodeState> {
       .where('member_id', '=', memberId)
       .where('deleted_at', 'is', null)
       .execute();
+  }
+
+  /** {@link RunDao.rememberAdjustments} for one member's `node_state`. */
+  async rememberAdjustments(
+    runId: string,
+    memberId: string,
+    figures: WorkAdjustments,
+    txEm?: EntityManager,
+  ): Promise<void> {
+    for (const field of WORK_ADJUSTMENT_FIELDS) {
+      const value = figures[field];
+      if (value > 0) {
+        await this.getRepo(txEm).nativeUpdate(
+          {
+            runId,
+            memberId,
+            $or: [{ [field]: null }, { [field]: { $lt: value } }],
+          },
+          { [field]: value },
+        );
+      }
+    }
   }
 
   async addPromptCacheWarmup(

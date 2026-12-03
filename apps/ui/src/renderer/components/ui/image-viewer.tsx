@@ -7,7 +7,6 @@ import {
   Shrink,
 } from 'lucide-react';
 import * as React from 'react';
-import { createPortal } from 'react-dom';
 import {
   type ReactZoomPanPinchContentRef,
   TransformComponent,
@@ -119,7 +118,7 @@ function ZoomControls({
         type="button"
         variant="ghost"
         size="icon"
-        className="size-7 text-muted-foreground"
+        className="text-muted-foreground"
         aria-label="Zoom out"
         disabled={atFit}
         onClick={() => {
@@ -143,7 +142,7 @@ function ZoomControls({
           type="button"
           variant="ghost"
           size="sm"
-          className="h-7 min-w-14 px-1.5 text-xs tabular-nums text-muted-foreground"
+          className="min-w-14 px-1.5 text-xs tabular-nums text-muted-foreground"
           aria-label="Reset zoom to fit"
           onClick={() => {
             void api.resetTransform();
@@ -155,7 +154,7 @@ function ZoomControls({
         type="button"
         variant="ghost"
         size="icon"
-        className="size-7 text-muted-foreground"
+        className="text-muted-foreground"
         aria-label="Zoom in"
         disabled={atMax}
         onClick={() => {
@@ -172,7 +171,7 @@ function ZoomControls({
         type="button"
         variant="ghost"
         size="icon"
-        className="size-7 text-muted-foreground"
+        className="text-muted-foreground"
         aria-label={fullscreen.active ? 'Leave full screen' : 'Full screen'}
         aria-pressed={fullscreen.active}
         onClick={fullscreen.toggle}>
@@ -380,13 +379,6 @@ function useFullscreen(ref: React.RefObject<HTMLElement | null>): {
  * expensive part and already lives there, and a second implementation of it
  * would be the one that drifts.
  *
- * PORTALLED to `document.body`, which the other dialogs do not need. Every
- * other dialog is opened from a screen; this one is opened from a thumbnail
- * buried in a transcript, where two things bite: `position: fixed` is resolved
- * against the nearest ancestor carrying a `transform`/`filter`/`will-change`
- * rather than the viewport, and a markdown image sits inside the `<p>` the
- * renderer wrapped it in, which is no place for a dialog's markup.
- *
  * Zoom rides `react-zoom-pan-pinch` rather than a hand-rolled transform. The
  * part worth buying is not the `scale` — it is keeping the point under the
  * cursor fixed while the scale changes, and clamping the pan to the scaled
@@ -448,10 +440,11 @@ export function ImageViewer({
   if (!open) {
     return null;
   }
-  return createPortal(
+  return (
     <Dialog
       open
       onClose={onClose}
+      viewer
       title={
         <span className="flex min-w-0 items-baseline gap-2">
           <span className="block truncate" title={title}>
@@ -524,7 +517,7 @@ export function ImageViewer({
               aria-label="Previous image"
               disabled={onPrev === undefined}
               onClick={onPrev}
-              className="absolute top-1/2 left-2 size-8 -translate-y-1/2 rounded-full opacity-80 hover:opacity-100">
+              className="absolute top-1/2 left-2 -translate-y-1/2 rounded-full opacity-80 hover:opacity-100">
               <ChevronLeft className="size-4" />
             </Button>
             <Button
@@ -534,7 +527,7 @@ export function ImageViewer({
               aria-label="Next image"
               disabled={onNext === undefined}
               onClick={onNext}
-              className="absolute top-1/2 right-2 size-8 -translate-y-1/2 rounded-full opacity-80 hover:opacity-100">
+              className="absolute top-1/2 right-2 -translate-y-1/2 rounded-full opacity-80 hover:opacity-100">
               <ChevronRight className="size-4" />
             </Button>
           </>
@@ -549,8 +542,7 @@ export function ImageViewer({
           {description}
         </p>
       )}
-    </Dialog>,
-    document.body,
+    </Dialog>
   );
 }
 

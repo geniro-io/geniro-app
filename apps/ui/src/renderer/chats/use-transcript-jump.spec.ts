@@ -144,7 +144,11 @@ describe('useTranscriptJump into a call', () => {
     scroller.insertBefore(card, end);
   }
 
-  function mount(calls: CallJumps | undefined, loaded = [100, 200]) {
+  function mount(
+    calls: CallJumps | undefined,
+    loaded = [100, 200],
+    contained = false,
+  ) {
     const loadAround = vi.fn(async (_seq: number) => true);
     const hook = renderJump({
       threadId: 'run-1',
@@ -155,6 +159,7 @@ describe('useTranscriptJump into a call', () => {
       loadAround: (seq) => loadAround(seq),
       returnToTail: async () => true,
       calls,
+      contained,
     });
     mounted.push(hook);
     return { hook, loadAround };
@@ -280,6 +285,30 @@ describe('useTranscriptJump into a call', () => {
     const { hook } = mount(undefined);
 
     act(() => hook.result.current.jumpToSeq(150));
+    await settle();
+
+    expect(hook.result.current.mark?.seq ?? null).toBe(100);
+  });
+
+  it("lands on rows carrying a call seq when the scroller is one call's own conversation", async () => {
+    for (const seq of [120, 140, 160]) {
+      row(scroller, 'callSeq', seq);
+    }
+    const { hook } = mount(undefined, [100, 200], true);
+
+    act(() => hook.result.current.landOn(140, null));
+    await settle();
+
+    expect(hook.result.current.mark?.seq ?? null).toBe(140);
+  });
+
+  it("skips rows carrying a call seq in the run's own flow when the scroller is not contained", async () => {
+    for (const seq of [120, 140, 160]) {
+      row(scroller, 'callSeq', seq);
+    }
+    const { hook } = mount(undefined, [100, 200], false);
+
+    act(() => hook.result.current.landOn(140, null));
     await settle();
 
     expect(hook.result.current.mark?.seq ?? null).toBe(100);

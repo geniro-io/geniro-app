@@ -74,19 +74,8 @@ const goalRow = cva(
   },
 );
 
-const evidenceBlock = cva(
-  'mt-2 rounded-md border-l-2 bg-muted/40 px-2.5 py-1.5 text-xs leading-relaxed break-words text-muted-foreground',
-  {
-    variants: {
-      status: {
-        open: 'border-l-border',
-        achieved: 'border-l-success/60',
-        not_achieved: 'border-l-destructive/60',
-        dropped: 'border-l-border',
-      },
-    },
-  },
-);
+const GOAL_EVIDENCE =
+  'mt-0.5 type-description break-words text-muted-foreground';
 
 const STATUS_ICON = {
   open: null,
@@ -103,14 +92,22 @@ const CLOSING_OPTIONS: { id: GoalClosingStatus; label: string }[] = [
   { id: 'dropped', label: 'Dropped' },
 ];
 
+/** The goals not dropped, and how many of those were achieved. */
+export function goalCounts(goals: readonly RunGoal[]): {
+  achieved: number;
+  counted: number;
+} {
+  const counted = goals.filter((goal) => goal.status !== 'dropped');
+  return {
+    achieved: counted.filter((goal) => goal.status === 'achieved').length,
+    counted: counted.length,
+  };
+}
+
 /** How many of the goals not dropped were achieved, as `2/3`; null with none counted. */
 export function goalsFigure(goals: readonly RunGoal[]): string | null {
-  const counted = goals.filter((goal) => goal.status !== 'dropped');
-  if (counted.length === 0) {
-    return null;
-  }
-  const achieved = counted.filter((goal) => goal.status === 'achieved').length;
-  return `${achieved}/${counted.length}`;
+  const { achieved, counted } = goalCounts(goals);
+  return counted === 0 ? null : `${achieved}/${counted}`;
 }
 
 const SUMMARY_ORDER: readonly RunGoal['status'][] = [
@@ -174,147 +171,148 @@ export function GoalsList({
   return (
     <div data-slot="goals-list" className="flex flex-col gap-2">
       {goals.length === 0 ? null : (
-        <ul className="m-0 flex list-none flex-col gap-1.5 p-0">
-          {goals.map((goal) => {
-            const Icon = STATUS_ICON[goal.status];
-            return (
-              <li
-                key={goal.id}
-                data-goal-id={goal.id}
-                data-status={goal.status}
-                className={goalRow({ status: goal.status })}>
-                <span
-                  role="img"
-                  aria-label={GOAL_STATUS_LABEL[goal.status]}
-                  className={statusChip({ status: goal.status })}>
-                  {Icon === null ? null : <Icon aria-hidden="true" />}
-                </span>
-                <div className="flex min-w-0 flex-1 flex-col">
-                  {editing?.id === goal.id ? (
-                    <form
-                      className="flex gap-1.5"
-                      onSubmit={(event) => {
-                        event.preventDefault();
-                        const text = editing.text.trim();
-                        if (text.length === 0 || actions === undefined) {
-                          return;
-                        }
-                        void run(() => actions.edit(goal.id, text)).then(
-                          (saved) => {
-                            if (saved) {
-                              setEditing(null);
-                            }
-                          },
-                        );
-                      }}>
-                      <Input
-                        aria-label={`Edit ${goal.id}`}
-                        value={editing.text}
-                        autoFocus
-                        className="h-8"
-                        onChange={(event) =>
-                          setEditing({ id: goal.id, text: event.target.value })
-                        }
-                      />
-                      <Button type="submit" size="sm" disabled={busy}>
-                        Save
-                      </Button>
-                      <Button
-                        type="button"
-                        size="sm"
-                        variant="ghost"
-                        onClick={() => setEditing(null)}>
-                        Cancel
-                      </Button>
-                    </form>
-                  ) : (
-                    <span
-                      data-slot="goal-text"
-                      className={cn(
-                        'text-sm leading-snug break-words text-foreground',
-                        goal.status === 'dropped' &&
-                          'text-muted-foreground line-through',
-                      )}>
-                      {goal.text}
-                    </span>
-                  )}
+        <div>
+          <ul className="m-0 flex list-none flex-col gap-1.5 p-0">
+            {goals.map((goal) => {
+              const Icon = STATUS_ICON[goal.status];
+              return (
+                <li
+                  key={goal.id}
+                  data-goal-id={goal.id}
+                  data-status={goal.status}
+                  className={goalRow({ status: goal.status })}>
                   <span
-                    data-slot="goal-meta"
-                    className="mt-1 flex flex-wrap items-center gap-x-1.5 text-[11px] text-muted-foreground">
-                    <span>{GOAL_STATUS_LABEL[goal.status]}</span>
-                    <span aria-hidden="true">·</span>
-                    <span
-                      title={
-                        goal.source === 'user'
-                          ? 'The user asked for it in so many words'
-                          : 'The agent read it from the task'
-                      }>
-                      {SOURCE_LABEL[goal.source]}
-                    </span>
-                    {goal.memberId !== null && nameOf !== undefined ? (
-                      <>
-                        <span aria-hidden="true">·</span>
-                        <span>
-                          {goal.status === 'open' ? 'set' : 'closed'} by{' '}
-                          {nameOf(goal.memberId)}
-                        </span>
-                      </>
-                    ) : null}
+                    role="img"
+                    aria-label={GOAL_STATUS_LABEL[goal.status]}
+                    className={statusChip({ status: goal.status })}>
+                    {Icon === null ? null : <Icon aria-hidden="true" />}
                   </span>
-                  {goal.evidence === null ? null : (
-                    <p
-                      data-slot="goal-evidence"
-                      className={evidenceBlock({ status: goal.status })}>
-                      {goal.evidence}
-                    </p>
-                  )}
-                </div>
-                {actions === undefined || editing?.id === goal.id ? null : (
-                  <span className="-mt-0.5 -mr-1 flex shrink-0 gap-0.5 opacity-50 transition-opacity group-hover:opacity-100 focus-within:opacity-100">
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      size="icon"
-                      className="size-7"
-                      aria-label={`Edit ${goal.id}`}
-                      title="Edit"
-                      disabled={busy}
-                      onClick={() =>
-                        setEditing({ id: goal.id, text: goal.text })
-                      }>
-                      <Pencil aria-hidden="true" className="size-3.5" />
-                    </Button>
-                    {goal.status === 'open' ? (
-                      <Button
-                        type="button"
-                        variant="ghost"
-                        size="icon"
-                        className="size-7"
-                        aria-label={`Close ${goal.id}…`}
-                        title="Close with evidence…"
-                        disabled={busy}
-                        onClick={() => setClosing(goal)}>
-                        <Check aria-hidden="true" className="size-3.5" />
-                      </Button>
+                  <div className="flex min-w-0 flex-1 flex-col">
+                    {editing?.id === goal.id ? (
+                      <form
+                        className="flex gap-1.5"
+                        onSubmit={(event) => {
+                          event.preventDefault();
+                          const text = editing.text.trim();
+                          if (text.length === 0 || actions === undefined) {
+                            return;
+                          }
+                          void run(() => actions.edit(goal.id, text)).then(
+                            (saved) => {
+                              if (saved) {
+                                setEditing(null);
+                              }
+                            },
+                          );
+                        }}>
+                        <Input
+                          aria-label={`Edit ${goal.id}`}
+                          value={editing.text}
+                          autoFocus
+                          onChange={(event) =>
+                            setEditing({
+                              id: goal.id,
+                              text: event.target.value,
+                            })
+                          }
+                        />
+                        <Button type="submit" size="sm" disabled={busy}>
+                          Save
+                        </Button>
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="ghost"
+                          onClick={() => setEditing(null)}>
+                          Cancel
+                        </Button>
+                      </form>
                     ) : (
+                      <span
+                        data-slot="goal-text"
+                        className={cn(
+                          'text-sm leading-snug break-words text-foreground',
+                          goal.status === 'dropped' &&
+                            'text-muted-foreground line-through',
+                        )}>
+                        {goal.text}
+                      </span>
+                    )}
+                    <span
+                      data-slot="goal-meta"
+                      className="mt-1 flex flex-wrap items-center gap-x-1.5 text-[11px] text-muted-foreground">
+                      <span>{GOAL_STATUS_LABEL[goal.status]}</span>
+                      <span aria-hidden="true">·</span>
+                      <span
+                        title={
+                          goal.source === 'user'
+                            ? 'The user asked for it in so many words'
+                            : 'The agent read it from the task'
+                        }>
+                        {SOURCE_LABEL[goal.source]}
+                      </span>
+                      {goal.memberId !== null && nameOf !== undefined ? (
+                        <>
+                          <span aria-hidden="true">·</span>
+                          <span>
+                            {goal.status === 'open' ? 'set' : 'closed'} by{' '}
+                            {nameOf(goal.memberId)}
+                          </span>
+                        </>
+                      ) : null}
+                    </span>
+                    {goal.evidence === null ? null : (
+                      <p data-slot="goal-evidence" className={GOAL_EVIDENCE}>
+                        {goal.evidence}
+                      </p>
+                    )}
+                  </div>
+                  {actions === undefined || editing?.id === goal.id ? null : (
+                    <span className="-mt-0.5 -mr-1 flex shrink-0 gap-0.5 opacity-50 transition-opacity group-hover:opacity-100 focus-within:opacity-100">
                       <Button
                         type="button"
                         variant="ghost"
                         size="icon"
-                        className="size-7"
-                        aria-label={`Reopen ${goal.id}`}
-                        title="Reopen"
+                        aria-label={`Edit ${goal.id}`}
+                        title="Edit"
                         disabled={busy}
-                        onClick={() => void run(() => actions.reopen(goal.id))}>
-                        <RotateCcw aria-hidden="true" className="size-3.5" />
+                        onClick={() =>
+                          setEditing({ id: goal.id, text: goal.text })
+                        }>
+                        <Pencil aria-hidden="true" className="size-3.5" />
                       </Button>
-                    )}
-                  </span>
-                )}
-              </li>
-            );
-          })}
-        </ul>
+                      {goal.status === 'open' ? (
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="icon"
+                          aria-label={`Close ${goal.id}…`}
+                          title="Close with evidence…"
+                          disabled={busy}
+                          onClick={() => setClosing(goal)}>
+                          <Check aria-hidden="true" className="size-3.5" />
+                        </Button>
+                      ) : (
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="icon"
+                          aria-label={`Reopen ${goal.id}`}
+                          title="Reopen"
+                          disabled={busy}
+                          onClick={() =>
+                            void run(() => actions.reopen(goal.id))
+                          }>
+                          <RotateCcw aria-hidden="true" className="size-3.5" />
+                        </Button>
+                      )}
+                    </span>
+                  )}
+                </li>
+              );
+            })}
+          </ul>
+        </div>
       )}
       {actions === undefined ? null : (
         <form
@@ -340,7 +338,7 @@ export function GoalsList({
             aria-label="New goal"
             placeholder="Add a goal — one outcome you can check"
             value={draft}
-            className="h-8 border-0 bg-transparent px-0 shadow-none focus-visible:ring-0"
+            className="border-0 bg-transparent px-0 shadow-none focus-visible:ring-0"
             onChange={(event) => setDraft(event.target.value)}
           />
           <Button

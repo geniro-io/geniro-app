@@ -30,19 +30,15 @@ The REPL driver is `.claude/skills/run-desktop/driver.mjs`. Launch takes about
 pnpm install
 pnpm build
 
-# 2. better-sqlite3's ABI must match the runtime the driver spawns the daemon
-#    under. The driver uses Electron's Node (ELECTRON_RUN_AS_NODE=1) whenever
-#    node_modules/electron/dist holds the Electron binary — always on a Mac
-#    after postinstall — and host Node only where the Electron download was
-#    blocked (a typical headless Linux sandbox). Run the ONE that applies:
-#    - Electron present → Electron ABI:
+# 2. The driver spawns the daemon under Electron's Node (ELECTRON_RUN_AS_NODE=1)
+#    whenever node_modules/electron/dist holds the Electron binary — always on
+#    a Mac after postinstall — and under host Node only where the Electron
+#    download was blocked (a typical headless Linux sandbox). better-sqlite3
+#    ships one N-API prebuild per platform that loads under both, so nothing
+#    is rebuilt either way:
+#    - Electron present → check that it loads there:
 #        pnpm rebuild:native
-#    - Electron absent → HOST ABI:
-#        pnpm rebuild better-sqlite3
-#      That is the opposite ABI to the unit tests': before any `pnpm test:unit` /
-#      `pnpm full-check`, run `pnpm rebuild:native` again — the daemon and
-#      mikroorm suites run under Electron and segfault on a host-ABI tree (the
-#      UI suite runs under Electron too, for its Node APIs, but loads no sqlite).
+#    - Electron absent → nothing to do.
 
 # 3. playwright-core — install it OUTSIDE the repo. Do NOT `npm install` inside
 #    this pnpm workspace: npm prunes pnpm's hoisted deps (reflect-metadata, …)
@@ -139,8 +135,9 @@ composer's profile chip shows it and every run created carries it.
   lives in the side dir). Symptom: `daemon exited code=1` / `Cannot find module`
   → node_modules is damaged (npm-in-pnpm) or the daemon isn't built (step 1):
   `pnpm install --force && pnpm build`.
-- **`Cannot find module …better_sqlite3.node`** / `NODE_MODULE_VERSION` mismatch
-  at daemon boot → Prerequisites step 2.
+- **better-sqlite3 fails to load at daemon boot** (`Cannot find module`, a
+  `dlopen` error) → its package has no prebuild for this platform or lost it:
+  `pnpm install --force`, then Prerequisites step 2.
 - **This app has no native `<select>`** — every dropdown is `role="option"`
   DOM buttons behind `[data-menu-trigger]` (`menu.tsx`), which is exactly what
   makes one screenshottable and assertable open: click the trigger, then `ss`

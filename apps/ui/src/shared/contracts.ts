@@ -422,18 +422,34 @@ export const DEFAULT_MEMORY: MemorySettings = {
   nativeMemoryOff: false,
 };
 
+/** TWIN: the bounds of `chatWindowDays` in `EmbeddingConfigSchema`, apps/daemon/src/v1/embeddings/embeddings.types.ts. */
+export const SEMANTIC_SEARCH_WINDOW_MIN_DAYS = 1;
+export const SEMANTIC_SEARCH_WINDOW_MAX_DAYS = 3650;
+
+/** The sources search by meaning indexes. A switched-off one leaves that index; word search is not affected. */
+export interface SemanticSearchSources {
+  memory: boolean;
+  knowledge: boolean;
+  chats: boolean;
+}
+
 /**
  * Whether memory, knowledge and chat search also match by meaning, through the
  * built-in model main downloads on the user's press. Owned here (settings.json)
  * and pushed to every daemon this app starts; the daemon keeps it in memory only.
- * Desktop only: a paired device may not write it.
+ * Desktop only: a paired device may not write it. `chatWindowDays` limits the
+ * chats indexed by meaning to the last N days; null is all time.
  */
 export interface SemanticSearchSettings {
   enabled: boolean;
+  sources: SemanticSearchSources;
+  chatWindowDays: number | null;
 }
 
 export const DEFAULT_SEMANTIC_SEARCH: SemanticSearchSettings = {
   enabled: false,
+  sources: { memory: true, knowledge: true, chats: true },
+  chatWindowDays: null,
 };
 
 /** Whether a thread is reflected on when it is archived: never, or automatically. */
@@ -1150,12 +1166,11 @@ export const UPDATE_COMMAND = 'brew upgrade --cask geniro';
 /**
  * Where macOS puts the window buttons — `trafficLightPosition`.
  *
- * `y` is not a free choice: the buttons are 13.5px tall and every top row in
- * the shell is `h-11`, so (44 - 13.5) / 2 ≈ 15 is what centres them on that
- * row. Moving one without the other puts the system's buttons off the baseline
- * the whole strip is aligned to.
+ * `y` is not a free choice: it centres the 13.5px buttons on the 38px title
+ * bar (`h-titlebar`). Moving one without the other puts the system's buttons
+ * off the line the whole bar is aligned to.
  */
-export const TRAFFIC_LIGHT_INSET = { x: 10, y: 16 } as const;
+export const TRAFFIC_LIGHT_INSET = { x: 10, y: 13 } as const;
 
 /**
  * How wide the three-button group actually is.
@@ -1195,18 +1210,7 @@ export const TRAFFIC_LIGHT_GAP = 12;
 export const TITLEBAR_CONTENT_INSET =
   TRAFFIC_LIGHT_INSET.x + TRAFFIC_LIGHT_WIDTH + TRAFFIC_LIGHT_GAP;
 
-/**
- * The shell's column widths.
- *
- * Shared rather than spelled as Tailwind classes because the title bar has to
- * AGREE with them: it spans the window above the columns and carries a divider
- * on the boundary between the leading columns and the content pane, with the
- * title centred over what is to the right of it. A divider that does not land
- * exactly on the border below it is the thing that was reported — the band has
- * to read as one piece with the layout under it, not merely near it.
- */
-export const RAIL_COLLAPSED_WIDTH = 64;
-export const RAIL_EXPANDED_WIDTH = 220;
+export const RAIL_WIDTH = 64;
 /**
  * The chat list's DEFAULT width — what it opens at before anyone drags it.
  *
@@ -1218,7 +1222,7 @@ export const RAIL_EXPANDED_WIDTH = 220;
  * beside the two rail widths' users because it is the same kind of fact and
  * moving it would be a rename for its own sake.
  */
-export const CHAT_LIST_WIDTH = 260;
+export const CHAT_LIST_WIDTH = 280;
 
 // ─────────────────────────────────────────────────────────────────────────────
 // System notifications (a banner outside the app, for a thread nobody is
@@ -1784,7 +1788,16 @@ export interface PullRequestInfo {
   added: number | null;
   removed: number | null;
   changedFiles: number | null;
+  /**
+   * The checks on the head commit: passing, running or failing. Null is NOT
+   * MEASURED or no checks at all, and never a pass; a row without the key reads
+   * the same. A surface draws the row without the checks mark for a null.
+   */
+  checks?: PullRequestChecks | null;
 }
+
+/** The checks of a pull request's head commit, folded from GitHub's own states. */
+export type PullRequestChecks = 'passing' | 'running' | 'failing';
 
 /**
  * The pull requests on a folder's checked-out branch, newest first.
@@ -1811,10 +1824,30 @@ export interface PullRequestInfo {
  * generated type it must be free to diverge from.
  */
 export interface PullRequestRef {
+  /** GitLab: the namespace, the path minus its last segment. */
   owner: string;
+  /** GitLab: the project, the last segment of the path. */
   repo: string;
   number: number;
   url: string;
+  /** Set on a GitLab merge request; absent means GitHub (`shared/pull-request-ref.ts`). */
+  kind?: 'github' | 'gitlab';
+  host?: string;
+  path?: string;
+}
+
+/**
+ * Why a ref's state could not be read, and the command that would fix it — a
+ * missing or signed-out `gh` or `glab`, a project the login cannot see, or a
+ * `glab` too old to answer. `command` is null when no command helps.
+ */
+export interface PullRequestAccess {
+  reason: 'cli-missing' | 'signed-out' | 'no-access' | 'outdated-cli';
+  cli: 'gh' | 'glab';
+  host: string;
+  /** The project path, for a `no-access` reading. */
+  path?: string;
+  command: string[] | null;
 }
 
 /**
@@ -1829,6 +1862,8 @@ export interface PullRequestRef {
 export interface PullRequestRefResult {
   ref: PullRequestRef;
   pullRequest: PullRequestInfo | null;
+  /** Set when `pullRequest` is null because a CLI, a login or access was missing. */
+  access?: PullRequestAccess;
 }
 
 /**
@@ -1955,6 +1990,23 @@ export type FinderOutcome =
  * never touches Node or Electron directly — every privileged action is one of
  * these channels.
  */
+/** An agent's settings card's change, as its Apply hands it to main. */
+export interface SettingsChange {
+  patch: Partial<Settings>;
+  /** The value each patched key held on the card's "was" column. */
+  expected: Partial<Settings>;
+}
+
+/**
+ * What became of a {@link SettingsChange}: written (with the revision of the
+ * whitelisted settings after it), or why not — a key moved since the card
+ * (`changed`), the remote policy refuses a key (`refused`), or the patch
+ * does not parse (`invalid`).
+ */
+export type SettingsChangeResult =
+  | { ok: true; revision: string }
+  | { ok: false; reason: 'changed' | 'refused' | 'invalid'; message: string };
+
 export interface GeniroApi {
   /** Current onboarding + daemon status. */
   getStatus(): Promise<{
@@ -2038,6 +2090,12 @@ export interface GeniroApi {
   /** Merge a partial patch into settings; returns the updated settings. */
   updateSettings(patch: Partial<Settings>): Promise<Settings>;
   /**
+   * An agent's settings card's Apply: write `patch` only while every key it
+   * touches still holds what the card showed (`expected`), in one write.
+   * Answers the settings revision after the write, or why nothing was written.
+   */
+  applySettingsChange(change: SettingsChange): Promise<SettingsChangeResult>;
+  /**
    * Probe the host for each supported CLI agent. With `maxAgeMs`, a detection
    * main made within that long is answered instead of probing again.
    */
@@ -2106,6 +2164,8 @@ export interface GeniroApi {
   relaunchForUpdate(): Promise<UpdateState>;
   /** Subscribe to update-state changes (check progress, download progress). */
   onUpdateState(listener: (state: UpdateState) => void): () => void;
+  /** Whether the window is in macOS full screen, where the window buttons are hidden; sent on every change and on each load. */
+  onWindowFullScreen(listener: (fullScreen: boolean) => void): () => void;
   /** The search-model state (the switch's download, index and update), for a screen that just mounted. */
   getSearchModelState(): Promise<SearchModelState>;
   /** Subscribe to search-model state changes. */
@@ -2623,6 +2683,7 @@ export const IPC = {
   pickTaskFiles: 'geniro:pickTaskFiles',
   getSettings: 'geniro:getSettings',
   updateSettings: 'geniro:updateSettings',
+  applySettingsChange: 'geniro:applySettingsChange',
   detectClis: 'geniro:detectClis',
   updateCli: 'geniro:updateCli',
   getCliUpdates: 'geniro:getCliUpdates',
@@ -2638,6 +2699,7 @@ export const IPC = {
   installUpdate: 'geniro:installUpdate',
   relaunchForUpdate: 'geniro:relaunchForUpdate',
   onUpdateState: 'geniro:onUpdateState',
+  onWindowFullScreen: 'geniro:onWindowFullScreen',
   getSearchModelState: 'geniro:getSearchModelState',
   onSearchModelState: 'geniro:onSearchModelState',
   setSearchByMeaning: 'geniro:setSearchByMeaning',

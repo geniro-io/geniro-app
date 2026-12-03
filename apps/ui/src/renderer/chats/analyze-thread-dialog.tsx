@@ -1,10 +1,5 @@
-import {
-  CalendarDays,
-  FolderOpen,
-  Sparkles,
-  UsersRound as TeamIcon,
-} from 'lucide-react';
-import { useEffect, useState } from 'react';
+import { CalendarDays, FolderOpen } from 'lucide-react';
+import { useEffect, useRef, useState } from 'react';
 
 import type {
   AnalysisConfig,
@@ -23,38 +18,23 @@ import type {
 import { ErrorBanner } from '../components/error-banner';
 import { ErrorText } from '../components/error-text';
 import { ExpandableTextarea } from '../components/expandable-textarea';
-import { SettingRow } from '../components/setting-row';
-import { Badge } from '../components/ui/badge';
 import { Button } from '../components/ui/button';
 import { Dialog } from '../components/ui/dialog';
-import { Label } from '../components/ui/label';
 import { Select } from '../components/ui/select';
+import { Tag } from '../components/ui/tag';
 import {
   type DaemonApis,
   daemonErrorCode,
   describeDaemonError,
 } from '../daemon-api';
-import {
-  ApprovalModeSelect,
-  approvalOptions,
-  PLAN_WITHHELD,
-} from './approval-mode-select';
+import { PLAN_WITHHELD } from './approval-mode-select';
 import { AttachFilesButton } from './attach-files-button';
 import { AttachmentStrip } from './attachment-strip';
-import { AutoCompactSelect } from './auto-compact-select';
 import { isChatApprovalMode, targetAgentKind } from './composer-values';
-import { ConfigDirSelect } from './config-dir-select';
-import { ContextWindowSelect } from './context-window-select';
 import { shortenPath } from './directory-select';
-import { EffortSelect } from './effort-select';
 import { setupFieldsOf } from './improvement-chat-setup';
-import {
-  ModelParameterSelect,
-  withModelParameter,
-} from './model-parameter-select';
-import { ModelSelect } from './model-select';
-import { ModelSettingsPendingRow } from './model-settings-pending-row';
-import { TargetSelect } from './target-select';
+import { withModelParameter } from './model-parameter-select';
+import type { ModelSettingsSelectProps } from './model-settings-select';
 import { formatDuration } from './turn-duration';
 import { useAgentContextWindows } from './use-agent-context-windows';
 import { useAgentEfforts } from './use-agent-efforts';
@@ -65,6 +45,7 @@ import {
   MAX_ATTACHMENT_BYTES,
   useAttachments,
 } from './use-attachments';
+import { WhoChip } from './who-chip';
 
 /** What a model, profile or agent change clears: these belong to the model that offered them. */
 const MODEL_BOUND_BLANK = {
@@ -197,6 +178,7 @@ export function AnalyzeThreadDialog({
   const [error, setError] = useState<string | null>(null);
   const [judge, setJudge] = useState<AnalysisJudgeCheckDto | null>(null);
   const attachments = useAttachments();
+  const cancelRef = useRef<HTMLButtonElement>(null);
   const [refusedFiles, setRefusedFiles] = useState<string | null>(null);
 
   // Reset on OPEN, the new-task dialog's rule: every exit (✕, Escape, the
@@ -262,9 +244,6 @@ export function AnalyzeThreadDialog({
     ? config.approval
     : ANALYSIS_DEFAULT_APPROVAL;
   const approvalCapability = approvalCapabilityFor(kind);
-  // `plan` is withheld: an analysis that writes a plan and stops never reads.
-  const approvalPickable =
-    approvalOptions(approvalCapability, approval, PLAN_WITHHELD).length > 0;
 
   const set = (patch: Partial<AnalysisConfig>): void =>
     setConfig((current) => ({ ...current, ...patch }));
@@ -393,6 +372,53 @@ export function AnalyzeThreadDialog({
       : `${source.toolCalls} tool calls`,
   ].filter((fact): fact is string => fact !== null);
 
+  const modelSettings: ModelSettingsSelectProps = {
+    agentKind: kind,
+    models,
+    model: config.model,
+    onModelChange: (model) =>
+      set({ ...MODEL_BOUND_BLANK, model, effort: null }),
+    efforts: efforts.efforts,
+    effort: config.effort,
+    onEffortChange: (effort) => set({ effort }),
+    approvalCapability,
+    approval,
+    // `plan` is withheld: an analysis that writes a plan and stops never reads.
+    withheld: PLAN_WITHHELD,
+    onApprovalChange: (mode) => set({ approval: mode }),
+    windows: windows.windows,
+    contextWindow: config.contextWindow,
+    onContextWindowChange: (contextWindow) => set({ contextWindow }),
+    autoCompactPercent: config.autoCompactPercent,
+    onAutoCompactChange: (autoCompactPercent) => set({ autoCompactPercent }),
+    parameters: parameters.parameters,
+    parameterValues: config.modelParameters,
+    onParameterChange: (parameterId, value) =>
+      set({
+        modelParameters: withModelParameter(
+          config.modelParameters,
+          parameterId,
+          value,
+        ),
+      }),
+    configDir,
+    recentConfigDirs: [...recentConfigDirsFor(kind)],
+    configProfiles: configProfilesFor(kind),
+    configDirUnavailableReason: configDirReasonFor(kind),
+    onConfigDirChange: (next) =>
+      set({ ...MODEL_BOUND_BLANK, configDir: next, model: null }),
+    onBrowseConfigDir: () => browse((chosen) => set({ configDir: chosen })),
+    loading:
+      modelsLoading || efforts.loading || windows.loading || parameters.loading,
+  };
+
+  const scopeCopy =
+    team !== null
+      ? 'Reads the team’s runs of the period picked and suggests team and repository changes. You choose which to apply.'
+      : isTeam
+        ? 'Finds where the time went and suggests changes to the team and the repository. You choose which to apply.'
+        : 'Finds where the time went and suggests repository changes (AGENTS.md, rules, checks). You choose which to apply.';
+
   return (
     <Dialog
       open={open}
@@ -403,105 +429,64 @@ export function AnalyzeThreadDialog({
           onClose();
         }
       }}
+      initialFocus={cancelRef}
       title={team === null ? 'Analyze thread' : 'Analyze team'}
-      className="max-w-2xl">
-      <div data-slot="analyze-thread" className="flex flex-col gap-4">
+      className="max-w-[480px]">
+      <div data-slot="analyze-thread" className="flex flex-col gap-3.5">
         <div className="flex flex-col gap-1">
-          <p className="flex items-center gap-2 text-sm font-medium">
+          <p className="flex min-w-0 items-center gap-2 text-[13px] font-medium">
             <span className="min-w-0 truncate">{sourceLabel}</span>
-            <Badge variant="secondary" className="shrink-0">
-              {isTeam ? <TeamIcon className="size-3" aria-hidden /> : null}
-              {isTeam ? 'Team' : 'Chat'}
-            </Badge>
+            {isTeam ? <Tag className="shrink-0">Team run</Tag> : null}
+            {facts.length === 0 ? null : (
+              <span className="shrink-0 text-[12px] font-normal text-muted-foreground">
+                {facts.join(' · ')}
+              </span>
+            )}
           </p>
-          {facts.length === 0 ? null : (
-            <p className="text-xs text-muted-foreground">{facts.join(' · ')}</p>
-          )}
-          <p className="text-xs text-muted-foreground" data-slot="scope-note">
-            {team !== null
-              ? 'Reads the team’s runs from the period picked, archived ones included, compares how its agents and their models did, and suggests team changes (models, roles, the graph’s structure, when to stop) and repository changes (AGENTS.md, rules, checks). You choose which to apply.'
-              : isTeam
-                ? 'Finds where the time went and suggests team changes (roles, models, parallel calls, when to stop) and repository changes (AGENTS.md, rules, checks). You choose which to apply.'
-                : 'Finds where the time went and suggests repository changes (AGENTS.md, rules, checks). You choose which to apply.'}
+          <p
+            className="text-[12.5px] text-muted-foreground"
+            data-slot="scope-note">
+            {scopeCopy}
           </p>
           {replaces ? (
-            <p className="text-xs text-warning" data-slot="replaces-note">
-              {`Starting replaces this ${team === null ? 'thread' : 'team'}'s current analysis — its conversation and card are deleted.`}
+            <p className="text-[12.5px] text-warning" data-slot="replaces-note">
+              {'Starting replaces this ' +
+                (team === null ? 'thread' : 'team') +
+                "'s current analysis — its conversation and card are deleted."}
             </p>
           ) : null}
         </div>
 
-        <div className="flex flex-col divide-y divide-border rounded-md border border-border">
-          {team === null ? null : (
-            <SettingRow label="Period">
-              <span className="flex flex-wrap items-center">
-                <Select
-                  variant="ghost"
-                  aria-label="Period of the runs to analyse"
-                  leadingIcon={<CalendarDays />}
-                  value={String(days)}
-                  groups={[
-                    {
-                      items: ANALYSED_PERIODS.map((period) => ({
-                        value: String(period),
-                        label: periodLabel(period),
-                      })),
-                    },
-                  ]}
-                  onValueChange={(next) => setDays(Number(next))}
-                />
-                <span
-                  className="px-2 text-xs text-muted-foreground"
-                  data-slot="analysis-period-count">
-                  {countText}
-                </span>
-              </span>
-            </SettingRow>
-          )}
-          <SettingRow label="Agent">
-            <TargetSelect
-              value={kind}
-              // Only CLIs: an analysis is one agent reading one thread.
+        <div className="flex flex-col gap-2">
+          <div className="flex items-center gap-2 text-[12.5px] text-muted-foreground">
+            <span className="shrink-0">Run as</span>
+            <WhoChip
+              target={kind}
               teams={[]}
               cliDetections={cliDetections}
-              aria-label="Agent that runs the analysis"
-              onChange={(target) =>
+              // Only CLIs: an analysis is one agent reading one thread.
+              onTargetChange={(target) =>
                 set({ ...AGENT_BLANK, agent: targetAgentKind(target) })
               }
+              settings={modelSettings}
+              look="pill"
             />
-          </SettingRow>
-          {profileless ? null : (
-            <SettingRow label="Profile">
-              <ConfigDirSelect
-                configDir={config.configDir}
-                recentConfigDirs={[...recentConfigDirsFor(kind)]}
-                configProfiles={configProfilesFor(kind)}
-                unavailableReason={configDirReasonFor(kind)}
-                ariaLabel="Profile the analysis runs as"
-                onChange={(next) =>
-                  set({ ...MODEL_BOUND_BLANK, configDir: next, model: null })
-                }
-                onBrowse={() => browse((chosen) => set({ configDir: chosen }))}
-              />
-            </SettingRow>
-          )}
-          <SettingRow label="Model">
-            <ModelSelect
-              agentKind={kind}
-              models={models}
-              loading={modelsLoading}
-              value={config.model}
-              onChange={(model) =>
-                set({ ...MODEL_BOUND_BLANK, model, effort: null })
-              }
-            />
-          </SettingRow>
+            <span
+              className="min-w-0 truncate"
+              data-slot="analysis-folder"
+              title="Repository changes are made in this folder">
+              in{' '}
+              {folder === null && team !== null
+                ? 'the newest run’s folder'
+                : shortenPath(folder ?? source?.cwd ?? '')}
+            </span>
+          </div>
           {!sameVendorJudge ? null : (
             <div
               data-slot="analysis-judge-hint"
               role="status"
-              className="flex flex-col gap-2 px-3 py-2.5">
-              <p className="m-0 text-xs text-warning">
+              className="flex flex-col gap-2 rounded-md bg-warning-soft px-3 py-2.5">
+              <p className="m-0 text-[12.5px] text-warning">
                 {judge.sameVendor.length === judge.members
                   ? 'Every member of this team runs'
                   : `${judge.sameVendor.length} of its ${judge.members} members run`}{' '}
@@ -528,83 +513,32 @@ export function AnalyzeThreadDialog({
               )}
             </div>
           )}
-          {efforts.loading || windows.loading || parameters.loading ? (
-            <ModelSettingsPendingRow />
-          ) : (
-            <>
-              {efforts.efforts.length === 0 ? null : (
-                <SettingRow label="Effort">
-                  <EffortSelect
-                    efforts={efforts.efforts}
-                    value={config.effort}
-                    onChange={(effort) => set({ effort })}
-                  />
-                </SettingRow>
-              )}
-              {windows.windows.length === 0 ? null : (
-                <SettingRow label="Context window">
-                  <ContextWindowSelect
-                    windows={windows.windows}
-                    value={config.contextWindow}
-                    onChange={(contextWindow) => set({ contextWindow })}
-                  />
-                </SettingRow>
-              )}
-              {parameters.parameters.map((parameter) =>
-                parameter.values.length === 0 ? null : (
-                  <SettingRow key={parameter.id} label={parameter.label}>
-                    <ModelParameterSelect
-                      parameter={parameter}
-                      value={config.modelParameters[parameter.id] ?? null}
-                      showAxisName={false}
-                      onChange={(value) =>
-                        set({
-                          modelParameters: withModelParameter(
-                            config.modelParameters,
-                            parameter.id,
-                            value,
-                          ),
-                        })
-                      }
-                    />
-                  </SettingRow>
-                ),
-              )}
-            </>
-          )}
-          <SettingRow label="Auto-compact">
-            <AutoCompactSelect
-              value={config.autoCompactPercent}
-              ariaLabel="Auto-compact of the analysis"
-              onChange={(autoCompactPercent) => set({ autoCompactPercent })}
-            />
-          </SettingRow>
-          {approvalPickable ? (
-            <SettingRow label="Approval">
-              <ApprovalModeSelect
-                capability={approvalCapability}
-                value={approval}
-                withheld={PLAN_WITHHELD}
-                ariaLabel="Tool-approval mode of the analysis"
-                onChange={(mode) => set({ approval: mode })}
+          {team === null ? null : (
+            <div className="flex flex-wrap items-center gap-2">
+              <Select
+                variant="ghost"
+                aria-label="Period of the runs to analyse"
+                leadingIcon={<CalendarDays />}
+                value={String(days)}
+                groups={[
+                  {
+                    items: ANALYSED_PERIODS.map((period) => ({
+                      value: String(period),
+                      label: periodLabel(period),
+                    })),
+                  },
+                ]}
+                onValueChange={(next) => setDays(Number(next))}
               />
-            </SettingRow>
-          ) : null}
+              <span
+                className="text-[12px] text-muted-foreground"
+                data-slot="analysis-period-count">
+                {countText}
+              </span>
+            </div>
+          )}
         </div>
 
-        <p
-          className="text-xs text-muted-foreground"
-          data-slot="analysis-folder">
-          Runs in{' '}
-          {folder === null && team !== null ? (
-            'the newest run’s folder'
-          ) : (
-            <span className="font-mono">
-              {shortenPath(folder ?? source?.cwd ?? '')}
-            </span>
-          )}
-          {folderGone ? null : ' — repository changes are made there.'}
-        </p>
         {folderGone ? (
           <div className="flex items-center gap-2">
             <Button
@@ -621,7 +555,7 @@ export function AnalyzeThreadDialog({
               <FolderOpen className="size-3.5" aria-hidden />
               Choose a folder…
             </Button>
-            <span className="text-xs text-muted-foreground">
+            <span className="text-[12px] text-muted-foreground">
               {team === null
                 ? 'The thread’s folder no longer exists.'
                 : 'The newest run’s folder no longer exists.'}
@@ -630,9 +564,6 @@ export function AnalyzeThreadDialog({
         ) : null}
 
         <div className="flex flex-col gap-1.5">
-          <Label htmlFor="analyze-thread-focus">
-            Focus / extra instructions (optional)
-          </Label>
           <AttachmentStrip
             attachments={attachments.attachments}
             onRemove={attachments.remove}
@@ -644,9 +575,9 @@ export function AnalyzeThreadDialog({
                 id="analyze-thread-focus"
                 value={focus}
                 title="Focus for this analysis"
-                rows={3}
+                rows={2}
                 maxRows={12}
-                placeholder="e.g. why did the review loop run three times? Paste a screenshot to attach it."
+                placeholder="Focus (optional) — e.g. why did the review loop run three times?"
                 onChange={setFocus}
                 onPaste={(event) => {
                   if (attachments.addFromClipboard(event.clipboardData)) {
@@ -682,7 +613,11 @@ export function AnalyzeThreadDialog({
         )}
 
         <div className="flex justify-end gap-2">
-          <Button variant="ghost" disabled={starting} onClick={onClose}>
+          <Button
+            ref={cancelRef}
+            variant="ghost"
+            disabled={starting}
+            onClick={onClose}>
             Cancel
           </Button>
           <Button
@@ -694,7 +629,6 @@ export function AnalyzeThreadDialog({
               noRunsInPeriod
             }
             onClick={() => void start()}>
-            <Sparkles className="size-3.5" aria-hidden />
             {starting ? 'Starting…' : 'Start analysis'}
           </Button>
         </div>

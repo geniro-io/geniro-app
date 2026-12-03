@@ -1,8 +1,23 @@
 import { describe, expect, it } from 'vitest';
 
-import { followUpPlaceholder } from './composer-placeholder';
+import {
+  followUpPlaceholder,
+  questionWaitingPlaceholder,
+} from './composer-placeholder';
 
 const IDLE = { archived: false, working: false, team: false };
+
+describe('questionWaitingPlaceholder', () => {
+  it('says where the answer goes, and that a message moves on, on a wide screen', () => {
+    expect(questionWaitingPlaceholder(false)).toBe(
+      'Answer the question above — or write to move on…',
+    );
+  });
+
+  it('keeps the short form on a phone', () => {
+    expect(questionWaitingPlaceholder(true)).toBe('Or write to move on…');
+  });
+});
 
 describe('followUpPlaceholder', () => {
   it('keeps the full sentences on a wide screen', () => {
@@ -31,15 +46,6 @@ describe('followUpPlaceholder', () => {
         narrow: false,
       }),
     ).toBe('This chat is archived — unarchive it to continue.');
-  });
-
-  it('names the lead a relay run’s message goes to', () => {
-    expect(
-      followUpPlaceholder({ ...IDLE, team: true, narrow: false, lead: 'Bob' }),
-    ).toBe('Message the team — it goes to Bob, who leads now…');
-    expect(
-      followUpPlaceholder({ ...IDLE, team: true, narrow: true, lead: 'Bob' }),
-    ).toBe('Message the team…');
   });
 
   it('fits one line of a phone field', () => {

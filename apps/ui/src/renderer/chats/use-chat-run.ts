@@ -64,7 +64,11 @@ import {
   sameListing,
   sameWindow,
 } from './run-list-pages';
-import { activityAfterAnnounce, isSettledRunStatus } from './run-status';
+import {
+  activityAfterAnnounce,
+  heldAfterAnnounce,
+  isSettledRunStatus,
+} from './run-status';
 import { runStatusRowFields } from './run-status-row';
 import {
   isAfterTurnBookkeeping,
@@ -104,6 +108,9 @@ function patchKeptRow(
  * both notification effects for nothing.
  */
 const NO_OFF_SCOPE_RUNS: readonly ChatRun[] = [];
+
+/** The Chats screen lists the system chats too, for its System section. */
+const WITH_SYSTEM = { includeSystem: 'true' } as const;
 
 /**
  * How many transcript items one fetch brings back by DEFAULT — the user picks
@@ -371,9 +378,9 @@ export interface ChatRunScope {
   pageCap?: number;
   /**
    * The one run this screen shows in place of the sidebar's listing — a
-   * conversation the daemon never lists (the team builder's chat, an
-   * analysis). Every listing is answered by `open`, which is re-asked on a
-   * reconnect, and no other run is ever taken in.
+   * hosted conversation (the command center's manager, a thread card's chat).
+   * Every listing is answered by `open`, which is re-asked on a reconnect, and
+   * no other run is ever taken in.
    */
   pinned?: PinnedRun | null;
 }
@@ -1445,6 +1452,20 @@ export function useChatRun(scope: ChatRunScope): ChatRunState {
           ids((r) => r.subagentsOut > 0),
         ),
       );
+      // What each listed run is doing, from the SNAPSHOT: the phrase is only
+      // announced as it changes, so a window that opened or reconnected after
+      // the announce had nothing under a working badge but "Working…".
+      setActivities((prev) => {
+        const next = new Map(prev);
+        for (const row of rows) {
+          if (row.activity) {
+            next.set(row.id, row.activity);
+          } else {
+            next.delete(row.id);
+          }
+        }
+        return next;
+      });
       // A listing that reports a run settled is the settle this window may
       // have missed the announce of (a reconnect, a refresh racing it), so it
       // releases whatever ending was waiting on that announce.
@@ -1586,8 +1607,13 @@ export function useChatRun(scope: ChatRunScope): ChatRunState {
       // so the common request is the one the daemon reads with no query at all.
       chatApi.listChats(
         chatWanted === null
-          ? { ...windowQuery(window) }
-          : { scope, limit: probeLimit(chatWanted), ...windowQuery(window) },
+          ? { ...windowQuery(window), ...WITH_SYSTEM }
+          : {
+              scope,
+              limit: probeLimit(chatWanted),
+              ...windowQuery(window),
+              ...WITH_SYSTEM,
+            },
       ),
       // The SAME scope to both halves, and the same omit-the-default rule.
       // Team runs used to be excluded from `archived` outright, on the
@@ -1722,7 +1748,9 @@ export function useChatRun(scope: ChatRunScope): ChatRunState {
     loadingOlderRunsRef.current = true;
     setLoadingOlderRuns(true);
     void Promise.all([
-      pageOf(pages.chats, (query) => chatApi.listChats(query)),
+      pageOf(pages.chats, (query) =>
+        chatApi.listChats({ ...query, ...WITH_SYSTEM }),
+      ),
       pageOf(pages.runs, (query) => teamApi.listTeamRuns(query)),
     ])
       .then(([chats, teamRuns]) => {
@@ -1787,7 +1815,7 @@ export function useChatRun(scope: ChatRunScope): ChatRunState {
         return;
       }
       const askedAfter = liveAnnounceCountRef.current;
-      void readRunById(chatApi, teamApi, runId)
+      void readRunById(chatApi, teamApi, runId, { includeSystem: true })
         .then((row) => {
           if (row === undefined || deletedRunIdsRef.current.has(runId)) {
             return;
@@ -2513,7 +2541,6 @@ export function useChatRun(scope: ChatRunScope): ChatRunState {
         // "tasks wasnt synced" — a chip reading 1/11 under a card at 11/12.
         tasks !== undefined ||
         event.stages !== undefined ||
-        event.currentLead !== undefined ||
         event.goals !== undefined ||
         event.outcome !== undefined ||
         // Same for a usage-limit continue: its announce carries nothing else.
@@ -2686,17 +2713,12 @@ export function useChatRun(scope: ChatRunScope): ChatRunState {
         }
         return next;
       });
-      // A real STATUS transition ends whatever hold was in effect — a turn
-      // that settled is not held, and a new turn starting has no hold yet.
-      // An activity-only announce carrying no `holdingFor` says nothing and
-      // must leave the reading alone.
+      // The run row's own rule (`heldAfterAnnounce`), so the composer and the
+      // working line read one hold: a `running` written during a hold carries
+      // its count, and only a settle ends a hold without one.
       const wasHeld = holdingRef.current.has(event.runId);
-      const held =
-        event.holdingFor !== undefined
-          ? event.holdingFor > 0
-          : status !== null
-            ? false
-            : wasHeld;
+      const heldAfter = heldAfterAnnounce(event);
+      const held = heldAfter === undefined ? wasHeld : heldAfter.open > 0;
       // Unchanged means unchanged, and that is what preserves the START: a
       // hold re-announces on every unit that reports, so rewriting the entry
       // each time would restamp it and the parked stretch would never grow.

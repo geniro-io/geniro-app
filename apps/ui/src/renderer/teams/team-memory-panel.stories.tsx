@@ -1,7 +1,8 @@
 import type { Meta, StoryObj } from '@storybook/react-vite';
+import { useState } from 'react';
 
+import { PUBLISHED_IDENTITIES } from '../__fixtures__/agent-identities';
 import { memoryEntry } from '../__fixtures__/memories';
-import { PUBLISHED_IDENTITIES } from '../__tests__/agent-identities';
 import { AgentIdentityContext } from '../agent-identity';
 import type { DaemonApis } from '../daemon-api';
 import { TeamMemoryPanel } from './team-memory-panel';
@@ -84,3 +85,19 @@ export const ReadFailed: Story = {
 export const MoreThanAPage: Story = {
   args: { memories: { ...LOADED, more: true } },
 };
+
+function SearchStateful(): React.JSX.Element {
+  const [query, setQuery] = useState('');
+  return (
+    <TeamMemoryPanel
+      apis={null}
+      slug="review-crew"
+      teamName="Review crew"
+      memories={LOADED}
+      query={query}
+      onQueryChange={setQuery}
+    />
+  );
+}
+
+export const WithSearch: Story = { render: () => <SearchStateful /> };

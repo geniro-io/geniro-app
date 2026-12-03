@@ -5,7 +5,7 @@ import {
   PluginApproveRequestSchema,
   PluginBlockListSchema,
   PluginDetailSchema,
-  PluginFolderRunRequestSchema,
+  PluginFileSaveRequestSchema,
   PluginListSchema,
   PluginPatchRequestSchema,
   PluginPressRequestSchema,
@@ -28,10 +28,6 @@ export class PluginSummaryDto extends createZodDto(
 
 export class PluginRunRequestDto extends createZodDto(PluginRunRequestSchema) {}
 
-export class PluginFolderRunRequestDto extends createZodDto(
-  PluginFolderRunRequestSchema,
-) {}
-
 export class PluginRunResultDto extends createZodDto(
   z.object(PluginRunResultSchema.shape),
 ) {}
@@ -50,6 +46,10 @@ export class PluginApproveRequestDto extends createZodDto(
 
 export class PluginPatchRequestDto extends createZodDto(
   PluginPatchRequestSchema,
+) {}
+
+export class PluginFileSaveRequestDto extends createZodDto(
+  PluginFileSaveRequestSchema,
 ) {}
 
 export class PluginRemovedDto extends createZodDto(PluginRemovedSchema) {}

@@ -91,3 +91,22 @@ export function codexThreadHistory(
   const droppedBefore = Math.max(0, events.length - limit);
   return { events: events.slice(droppedBefore), droppedBefore };
 }
+
+/**
+ * The text of every user message a `thread/read` result read with its turns
+ * holds, oldest first, or null when it names no thread.
+ */
+export function codexThreadUserTexts(result: unknown): string[] | null {
+  const thread = asRecord(asRecord(result)?.thread);
+  if (thread === null) {
+    return null;
+  }
+  return asArray(thread.turns).flatMap((turn) =>
+    asArray(asRecord(turn)?.items).flatMap((entry) => {
+      const item = readCodexItem(entry);
+      const text =
+        item?.type === 'userMessage' ? userMessageText(item.record) : '';
+      return text === '' ? [] : [text];
+    }),
+  );
+}

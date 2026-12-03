@@ -1,0 +1,819 @@
+<!doctype html><html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Редизайн Geniro — шаг 5</title>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+<script src="https://cdn.jsdelivr.net/npm/lucide@1.52.0/dist/umd/lucide.min.js"></script>
+<style>
+:root{--pg-fg:var(--geniro-fg,#1c1b19);--pg-mu:var(--geniro-muted,#6b675e);--pg-bd:var(--geniro-border,#d9d6cc);--pg-sf:var(--geniro-surface,#fff);--pg-sub:var(--geniro-subtle,#f1efe8);--pg-pr:var(--geniro-primary,#a66a22);--pg-prfg:var(--geniro-primary-fg,#fff)}
+.pg{font-family:var(--geniro-font,ui-sans-serif,system-ui,-apple-system,sans-serif);max-width:1320px;margin:0 auto;container-type:inline-size;color:var(--pg-fg);font-size:15px;line-height:1.55}
+.pg h1{font-size:24px;line-height:1.25;margin:0 0 6px;letter-spacing:-.01em}
+.pg h2{font-size:18px;line-height:1.3;margin:0 0 4px}
+.pg h3{font-size:14px;margin:0 0 6px}
+.pg p{margin:0}
+.pg .lead{color:var(--pg-mu);max-width:74ch}
+.pg section{margin-top:40px}
+.pg .eyebrow{font-size:12.5px;color:var(--pg-mu);margin-bottom:4px}
+.bar{display:flex;flex-wrap:wrap;gap:10px 16px;align-items:center;margin:22px 0 14px}
+.seg{display:inline-flex;border:1px solid var(--pg-bd);border-radius:10px;padding:3px;gap:2px;background:var(--pg-sub);max-width:100%;flex-wrap:wrap}
+.seg button{all:unset;box-sizing:border-box;cursor:pointer;padding:6px 13px;border-radius:7px;font-size:13.5px;font-weight:500;color:var(--pg-mu);white-space:nowrap}
+.seg button:hover{color:var(--pg-fg)}
+.seg button[aria-pressed=true]{background:var(--pg-sf);color:var(--pg-fg);box-shadow:0 0 0 1px var(--pg-bd)}
+.seg button:focus-visible{outline:2px solid var(--pg-pr);outline-offset:1px}
+.fit{width:100%;overflow:hidden;position:relative}
+.fit>div{transform-origin:0 0;position:absolute;left:0;top:0}
+.frame-cap{font-size:12.5px;color:var(--pg-mu);margin:8px 0 0}
+.under{display:grid;grid-template-columns:minmax(0,300px) minmax(0,300px) minmax(0,1fr);gap:28px;margin-top:28px;align-items:start}
+.under figure{margin:0}
+.why h3{margin-top:0}
+.why ul{margin:0 0 14px;padding-left:18px}
+.why li{margin:4px 0}
+.why .k{font-size:12.5px;color:var(--pg-mu);margin:12px 0 2px}
+@container (max-width:900px){.under{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}.under .why{grid-column:1/-1}}
+@container (max-width:480px){.under{grid-template-columns:minmax(0,1fr)}.under figure{max-width:390px}}
+.mk.desk::after,.mk.phone::after{content:"";position:absolute;inset:0;border-radius:inherit;box-shadow:inset 0 0 0 1.5px rgba(128,128,128,.32);pointer-events:none;z-index:5}
+.before{display:grid;grid-template-columns:minmax(0,1.15fr) minmax(0,1fr);gap:28px;align-items:start}
+@container (max-width:860px){.before{grid-template-columns:minmax(0,1fr)}}
+.shots{display:grid;grid-template-columns:minmax(0,2.3fr) minmax(0,1fr);gap:12px;align-items:start}
+.shots figure{margin:0}
+.shots img{width:100%;height:auto;display:block;border-radius:8px;border:1px solid var(--pg-bd)}
+.shots figcaption{font-size:12px;color:var(--pg-mu);margin-top:5px}
+.find{margin:0;padding-left:20px}
+.find li{margin:0 0 9px}
+.find b{font-weight:600}
+.q{border:0;padding:0;margin:0 0 22px;min-width:0}
+.q legend{font-weight:600;padding:0;margin-bottom:6px}
+.opt{display:flex;gap:10px;align-items:flex-start;padding:6px 0;cursor:pointer}
+.opt input{margin-top:4px;flex:none}
+.opt .d{color:var(--pg-mu);font-size:13.5px;display:block}
+.rec{display:inline-block;font-size:11.5px;font-weight:600;color:var(--geniro-success,#55752c);border:1px solid currentColor;border-radius:9px;padding:0 7px;line-height:17px;margin-left:6px;white-space:nowrap;vertical-align:1px}
+.qs{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:0 40px}
+@container (max-width:760px){.qs{grid-template-columns:minmax(0,1fr)}}
+.pg textarea{width:100%;box-sizing:border-box;min-height:84px;font:inherit}
+.tour{margin:10px 0 0;padding:0;list-style:none;columns:2;column-gap:40px}
+@container (max-width:760px){.tour{columns:1}}
+.tour li{break-inside:avoid;display:flex;gap:12px;padding:7px 0;border-top:1px solid var(--pg-bd)}
+.tour .n{font-variant-numeric:tabular-nums;color:var(--pg-mu);width:20px;flex:none;text-align:right}
+.tour .d{color:var(--pg-mu);font-size:13.5px;display:block}
+.tour li.now .n,.tour li.now b{color:var(--pg-pr)}
+
+.pg [hidden]{display:none!important}
+.dc{display:contents}
+.seg .sw{display:inline-block;width:9px;height:9px;border-radius:50%;margin-right:7px;vertical-align:0}
+.barl{font-size:12.5px;color:var(--pg-mu);margin-right:-6px}
+.stage2{display:grid;grid-template-columns:minmax(0,1.62fr) repeat(3,minmax(0,1fr));gap:24px;margin-top:28px;align-items:start}
+.stage2 figure{margin:0}
+@container (max-width:1000px){.stage2{grid-template-columns:repeat(3,minmax(0,1fr))}.stage2 .tabf{grid-column:1/-1;max-width:600px}}
+@container (max-width:560px){.stage2{grid-template-columns:minmax(0,1fr)}.stage2 figure{max-width:390px}}
+.sph{font-size:14px;margin:26px 0 10px}
+.spx{display:flex;flex-wrap:wrap;gap:22px 24px;align-items:flex-start}
+.sp{margin:0;flex-grow:0;flex-shrink:1;min-width:0;max-width:100%}
+.sp figcaption{max-width:100%}
+.chg{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:18px 40px;margin-top:14px}
+@container (max-width:760px){.chg{grid-template-columns:minmax(0,1fr)}}
+.chg h3{margin:0 0 4px}
+.chg p{color:var(--pg-mu);font-size:14px}
+.shots3{display:grid;grid-template-columns:minmax(0,2.6fr) minmax(0,1fr) minmax(0,1fr);gap:12px;align-items:start;max-width:980px}
+.shots3 figure{margin:0}
+.shots3 img{width:100%;height:auto;display:block;border-radius:8px;border:1px solid var(--pg-bd)}
+.shots3 figcaption{font-size:12px;color:var(--pg-mu);margin-top:5px}
+.picked{display:flex;flex-wrap:wrap;gap:6px 8px;margin:14px 0 0}
+.picked span{font-size:12.5px;border:1px solid var(--pg-bd);border-radius:999px;padding:2px 10px;white-space:nowrap;color:var(--pg-mu)}
+.picked b{color:var(--pg-fg);font-weight:600}
+
+.mk{--sans:'Inter',ui-sans-serif,system-ui,-apple-system,sans-serif;--mono:'JetBrains Mono',ui-monospace,SFMono-Regular,Menlo,monospace;--serif:'Newsreader','Iowan Old Style',Georgia,serif;
+  font-family:var(--font);font-size:13px;line-height:1.45;color:var(--tx);text-align:left;-webkit-font-smoothing:antialiased;letter-spacing:0;font-weight:400;cursor:default;user-select:none}
+.mk *{box-sizing:border-box;margin:0;padding:0}
+.mk b{font-weight:600}
+.mk .ic{width:16px;height:16px;stroke-width:1.75;flex:none;display:block}
+.mk .ic.s{width:14px;height:14px}.mk .ic.xs{width:12px;height:12px}.mk .ic.l{width:20px;height:20px}
+.mk .av{width:20px;height:20px;border-radius:50%;display:inline-grid;place-items:center;font:600 10px/1 var(--sans);color:#1b1a18;flex:none}
+.mk .av.m{background:#b9a0da}.mk .av.k{background:#88aede}.mk .av.t{background:#93c89b}.mk .av.u{background:#b3ada2}
+.mk .av.lg{width:28px;height:28px;font-size:12px}
+.mk .avs{display:flex}.mk .avs .av{box-shadow:0 0 0 2px var(--avs-ring,var(--bg2))}.mk .avs .av+.av{margin-left:-6px}
+.mk .spin{width:12px;height:12px;border-radius:50%;border:1.5px solid var(--ac);border-right-color:transparent;animation:mk-spin 1s linear infinite;flex:none;display:block}
+@keyframes mk-spin{to{transform:rotate(360deg)}}
+.mk .shim{background:linear-gradient(90deg,var(--tx2) 0%,var(--tx) 45%,var(--tx2) 90%);background-size:200% 100%;-webkit-background-clip:text;background-clip:text;color:transparent;animation:mk-shim 2.4s linear infinite}
+@keyframes mk-shim{from{background-position:200% 0}to{background-position:0 0}}
+@media (prefers-reduced-motion:reduce){.mk .spin,.mk .shim{animation:none}.mk .shim{color:var(--tx2);background:none}}
+.mk .row{display:flex;align-items:center;gap:8px;min-width:0}
+.mk .tr{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
+.mk .grow{flex:1;min-width:0}
+.mk .num{font-variant-numeric:tabular-nums}
+.mk .nw{white-space:nowrap}
+.mk .ok{color:var(--ok)}.mk .bad{color:var(--bad)}.mk .acc{color:var(--ac)}.mk .mu{color:var(--tx2)}.mk .fa{color:var(--tx3)}
+.mk .kbd{font:500 10.5px/16px var(--mono);color:var(--tx3);border:1px solid var(--line);border-radius:4px;padding:0 4px;white-space:nowrap}
+.mk .lights{display:flex;gap:8px;flex:none}.mk .lights i{width:12px;height:12px;border-radius:50%;display:block}
+.mk .lights i:nth-child(1){background:#ff5f57}.mk .lights i:nth-child(2){background:#febc2e}.mk .lights i:nth-child(3){background:#28c840}
+.mk .ring{width:14px;height:14px;border-radius:50%;background:conic-gradient(var(--ac) calc(var(--p)*1%),var(--bg4) 0);-webkit-mask:radial-gradient(circle,transparent 4px,#000 4.5px);mask:radial-gradient(circle,transparent 4px,#000 4.5px);flex:none;display:block}
+.mk .udot{width:7px;height:7px;border-radius:50%;background:var(--ac);display:block}
+.mk.desk{width:1280px;height:800px;background:var(--bg0);border-radius:12px;overflow:hidden;position:relative;display:flex;flex-direction:column}
+.mk.phone{width:390px;height:844px;background:var(--bg2);border-radius:44px;overflow:hidden;position:relative;display:flex;flex-direction:column}
+.mk .sb{height:50px;flex:none;display:flex;align-items:flex-end;justify-content:space-between;padding:0 30px 8px;font:600 15px/1 var(--sans);color:var(--tx)}
+.mk .sb .row{gap:5px}
+.mk .home{height:26px;flex:none;display:grid;place-items:center}.mk .home i{width:134px;height:5px;border-radius:3px;background:var(--tx);opacity:.85;display:block}
+
+.mk[data-dir=a]{--font:var(--sans)}
+.a-tb{height:38px;display:flex;align-items:center;padding:0 14px;flex:none;position:relative}
+.a-cmd{position:absolute;left:50%;transform:translateX(-50%);display:flex;align-items:center;gap:8px;height:24px;width:360px;padding:0 6px 0 9px;border-radius:6px;background:var(--bg3);color:var(--tx3);font-size:12px}
+.a-tbr{margin-left:auto;display:flex;align-items:center;gap:14px;color:var(--tx2)}
+.a-need{display:flex;align-items:center;gap:6px;color:var(--ac);font-size:12px;font-weight:500;white-space:nowrap}
+.a-body{flex:1;display:flex;min-height:0}
+.a-rail{width:64px;display:flex;flex-direction:column;align-items:center;gap:2px;padding:2px 0 10px;flex:none}
+.a-ni{width:54px;height:46px;border-radius:8px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;color:var(--tx2);font-size:10px;font-weight:500;position:relative;flex:none}
+.a-ni .ic{width:18px;height:18px}
+.a-ni.on{background:var(--bg4);color:var(--tx)}.a-ni.on .ic{color:var(--ac)}
+.a-badge{position:absolute;top:3px;right:9px;min-width:15px;height:15px;border-radius:8px;background:var(--ac);color:var(--ac-ink);font:700 9.5px/15px var(--sans);text-align:center;padding:0 4px}
+.a-list{width:280px;background:var(--bg1);border-radius:10px 0 0 0;display:flex;flex-direction:column;border-right:1px solid var(--line);flex:none;overflow:hidden}
+.a-lh{height:46px;display:flex;align-items:center;gap:2px;padding:0 8px 0 16px;flex:none}
+.a-lh b{font-size:14px}
+.a-ib{width:28px;height:28px;border-radius:6px;display:grid;place-items:center;color:var(--tx2);flex:none}
+.a-sec{display:flex;align-items:center;gap:6px;padding:12px 16px 5px;font-size:11.5px;font-weight:500;color:var(--tx3)}
+.a-sec.need{color:var(--ac)}
+.a-row{margin:0 6px;padding:7px 10px;border-radius:8px;display:flex;flex-direction:column;gap:2px}
+.a-row.on{background:var(--bg4)}
+.a-st{width:14px;display:grid;place-items:center;flex:none}
+.a-rt{font-size:13px;font-weight:500}.a-rt.rd{font-weight:400;color:var(--tx2)}
+.a-time{font-size:11.5px;color:var(--tx3);white-space:nowrap}
+.a-sub{font-size:12px;color:var(--tx2);padding-left:22px}
+.a-pr{display:inline-flex;align-items:center;gap:3px;font-size:11.5px;color:var(--tx2);white-space:nowrap}
+.a-main{flex:1;min-width:0;background:var(--bg2);display:flex;flex-direction:column}
+.a-mh{height:46px;display:flex;align-items:center;gap:10px;padding:0 12px 0 20px;border-bottom:1px solid var(--line);flex:none}
+.a-mh .t{font-size:14px;font-weight:600}
+.a-pillst{display:inline-flex;align-items:center;gap:6px;height:22px;padding:0 8px;border-radius:11px;background:var(--ac-soft);color:var(--ac);font-size:12px;font-weight:500;white-space:nowrap}
+.a-scroll{flex:1;min-height:0;overflow:hidden;display:flex;justify-content:center;padding:18px 20px 0}
+.a-col{width:720px;display:flex;flex-direction:column;gap:12px}
+.a-user{align-self:flex-end;max-width:520px;display:flex;flex-direction:column;align-items:flex-end;gap:3px}
+.a-bub{background:var(--bg4);border-radius:12px 12px 4px 12px;padding:9px 13px;font-size:14px;line-height:1.5}
+.a-meta{font-size:11px;color:var(--tx3)}
+.a-line{display:flex;align-items:center;gap:7px;color:var(--tx2);font-size:12.5px;min-width:0}
+.a-line .ic{color:var(--tx3)}
+.a-prose{font-size:14px;line-height:1.6}
+.a-who{display:flex;align-items:center;gap:7px;font-size:12.5px;margin-bottom:4px}.a-who span{color:var(--tx3)}
+.a-team{background:var(--bg3);border-radius:10px;overflow:hidden}
+.a-team-h{display:flex;align-items:center;gap:8px;height:34px;padding:0 12px;font-size:12px;font-weight:500;color:var(--tx2);border-bottom:1px solid var(--line)}
+.a-call{display:flex;align-items:center;gap:12px;padding:9px 12px}
+.a-call+.a-call{border-top:1px solid var(--line)}
+.a-call-av{display:flex;align-items:center;gap:4px;color:var(--tx3);flex:none}
+.a-ct{font-size:13px;font-weight:500}
+.a-cs{font-size:12px;color:var(--tx2);margin-top:1px}
+.a-chip{display:inline-flex;align-items:center;gap:5px;height:20px;padding:0 7px;border-radius:5px;background:var(--bg4);font-size:11.5px;color:var(--tx2);white-space:nowrap;flex:none}
+.a-state{display:inline-flex;align-items:center;justify-content:flex-end;gap:5px;font-size:12px;width:52px;flex:none;white-space:nowrap;color:var(--tx2)}
+.a-state.ok{color:var(--ok)}
+.a-live{display:flex;align-items:center;gap:8px;font-size:12.5px}
+.a-dock{flex:none;display:flex;justify-content:center;padding:10px 20px 16px}
+.a-dock>div{width:720px}
+.a-shelf{display:flex;align-items:center;gap:6px;margin-bottom:8px;font-size:12px}
+.a-pill{display:inline-flex;align-items:center;gap:5px;height:24px;padding:0 9px;border-radius:6px;background:var(--bg3);color:var(--tx);white-space:nowrap}
+.a-pill .ic{color:var(--tx2)}
+.a-stat{display:inline-flex;align-items:center;gap:5px;color:var(--tx2);white-space:nowrap;margin-left:8px}
+.a-comp{background:var(--bg3);border-radius:12px;padding:12px 10px 8px 14px;box-shadow:0 0 0 1px var(--line)}
+.a-ph{color:var(--tx3);font-size:14px;height:36px}
+.a-agent{display:inline-flex;align-items:center;gap:6px;height:24px;padding:0 8px 0 3px;border-radius:12px;background:var(--bg4);font-size:12px;white-space:nowrap}
+.a-stop{width:28px;height:28px;border-radius:8px;background:var(--bad-soft);color:var(--bad);display:grid;place-items:center;flex:none}
+.a-stop .ic{fill:currentColor}
+/* A phone */
+.ap-h{height:52px;display:flex;align-items:center;gap:4px;padding:0 10px 0 18px;flex:none}
+.ap-h .ttl{font-size:22px;font-weight:650;letter-spacing:-.01em}
+.ap-ib{width:36px;height:36px;border-radius:18px;display:grid;place-items:center;color:var(--tx);flex:none}
+.ap-need{margin:4px 14px 6px;padding:11px 12px;border-radius:12px;background:var(--ac-soft);display:flex;align-items:center;gap:10px}
+.ap-need .t{font-size:14px;font-weight:600}.ap-need .s{font-size:12.5px;color:var(--tx2)}
+.ap-btn{height:30px;padding:0 13px;border-radius:15px;background:var(--ac);color:var(--ac-ink);font-size:13px;font-weight:600;display:grid;place-items:center;flex:none}
+.ap-sec{padding:14px 20px 4px;font-size:12px;font-weight:500;color:var(--tx3)}
+.ap-row{padding:9px 20px;display:flex;flex-direction:column;gap:2px}
+.ap-row .a-rt{font-size:15px}.ap-row .a-sub{font-size:13px;padding-left:22px}.ap-row .a-time{font-size:12px}
+.ap-tabs{flex:none;display:flex;border-top:1px solid var(--line);background:var(--bg1);padding:6px 6px 0}
+.ap-tab{flex:1;height:48px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;font-size:10.5px;font-weight:500;color:var(--tx3);position:relative}
+.ap-tab .ic{width:22px;height:22px}
+.ap-tab.on{color:var(--tx)}.ap-tab.on .ic{color:var(--ac)}
+.ap-tab .a-badge{top:2px;right:calc(50% - 20px)}
+.ap-th{height:54px;display:flex;align-items:center;gap:6px;padding:0 14px 0 6px;border-bottom:1px solid var(--line);flex:none}
+.ap-th .t{font-size:15px;font-weight:600}
+.ap-th .s{display:flex;align-items:center;gap:6px;font-size:12px;color:var(--tx2)}
+.ap-body{flex:1;min-height:0;overflow:hidden;padding:14px 16px 0;display:flex;flex-direction:column;gap:12px}
+.ap-body .a-bub{font-size:15px}.ap-body .a-prose{font-size:15px}.ap-body .a-user{max-width:310px}
+.ap-body .a-call{padding:10px 12px;gap:10px;align-items:flex-start}
+.ap-body .a-ct{font-size:14px}.ap-body .a-cs{font-size:12.5px;display:flex;align-items:center;gap:6px;margin-top:3px}
+.ap-shelf{flex:none;display:flex;gap:6px;padding:8px 0 8px 16px;font-size:12.5px;overflow:hidden;-webkit-mask:linear-gradient(90deg,#000 86%,transparent);mask:linear-gradient(90deg,#000 86%,transparent)}
+.ap-shelf .a-pill{height:28px;border-radius:14px;padding:0 11px;flex:none}
+.ap-comp{flex:none;margin:0 12px 6px;background:var(--bg3);border-radius:22px;box-shadow:0 0 0 1px var(--line);display:flex;align-items:center;gap:8px;padding:7px 7px 7px 12px;font-size:15px;color:var(--tx3)}
+.ap-comp .a-stop{width:32px;height:32px;border-radius:16px}
+
+.mk{--att:var(--ac);--att-ink:var(--ac-ink);--att-soft:var(--ac-soft);--run:var(--ac)}
+.mk[data-pal=caramel][data-th=dark]{--bg0:#111110;--bg1:#171615;--bg2:#1c1b19;--bg3:#252321;--bg4:#2d2b28;--line:rgba(255,255,255,.075);--tx:#eceae4;--tx2:#a39f96;--tx3:#757169;--ac:#dda765;--ac-ink:#201c17;--ac-soft:rgba(221,167,101,.14);--ok:#a5bc80;--bad:#e08a70;--bad-soft:rgba(224,138,112,.14);--warn:#dcb268}
+.mk[data-pal=caramel][data-th=light]{--bg0:#e8e6de;--bg1:#f1efe8;--bg2:#fbfaf6;--bg3:#ffffff;--bg4:#eae7de;--line:rgba(40,32,18,.1);--tx:#1f1e1a;--tx2:#67635a;--tx3:#958f84;--ac:#a2671f;--ac-ink:#fff;--ac-soft:rgba(162,103,31,.11);--ok:#55752c;--bad:#b4533a;--bad-soft:rgba(180,83,58,.1);--warn:#9a6d14}
+.mk[data-pal=ink][data-th=dark]{--bg0:#0d0d0d;--bg1:#131313;--bg2:#181818;--bg3:#212121;--bg4:#2a2a2a;--line:rgba(255,255,255,.08);--tx:#ededed;--tx2:#a1a1a1;--tx3:#707070;--ac:#f2f2f2;--ac-ink:#141414;--ac-soft:rgba(255,255,255,.09);--att:#e0aa68;--att-ink:#201c17;--att-soft:rgba(224,170,104,.14);--run:#c9c9c9;--ok:#9fbf86;--bad:#e5846e;--bad-soft:rgba(229,132,110,.14);--warn:#dcb268}
+.mk[data-pal=ink][data-th=light]{--bg0:#e9e9e9;--bg1:#f2f2f2;--bg2:#fcfcfc;--bg3:#ffffff;--bg4:#e9e9e9;--line:rgba(0,0,0,.1);--tx:#171717;--tx2:#616161;--tx3:#949494;--ac:#171717;--ac-ink:#fff;--ac-soft:rgba(0,0,0,.07);--att:#a2671f;--att-ink:#fff;--att-soft:rgba(162,103,31,.11);--run:#5c5c5c;--ok:#4d7430;--bad:#b84a30;--bad-soft:rgba(184,74,48,.1);--warn:#9a6d14}
+.mk[data-pal=iris][data-th=dark]{--bg0:#0e0f12;--bg1:#141519;--bg2:#191a1f;--bg3:#22242b;--bg4:#2b2d36;--line:rgba(255,255,255,.08);--tx:#ebecf0;--tx2:#9da0aa;--tx3:#6d707b;--ac:#a09ef7;--ac-ink:#15142e;--ac-soft:rgba(160,158,247,.15);--att:#e5b25d;--att-ink:#22190a;--att-soft:rgba(229,178,93,.14);--ok:#93c49a;--bad:#ef8a7a;--bad-soft:rgba(239,138,122,.14);--warn:#e5b25d}
+.mk[data-pal=iris][data-th=light]{--bg0:#e5e6ea;--bg1:#eff0f3;--bg2:#fafafc;--bg3:#ffffff;--bg4:#e5e6ec;--line:rgba(20,22,40,.1);--tx:#1a1b20;--tx2:#5e616c;--tx3:#9296a2;--ac:#5753d0;--ac-ink:#fff;--ac-soft:rgba(87,83,208,.1);--att:#a06400;--att-ink:#fff;--att-soft:rgba(160,100,0,.1);--ok:#3f7a48;--bad:#c2452f;--bad-soft:rgba(194,69,47,.1);--warn:#a06400}
+.mk[data-pal=azure][data-th=dark]{--bg0:#0e0f10;--bg1:#141516;--bg2:#191a1c;--bg3:#222325;--bg4:#2b2c2f;--line:rgba(255,255,255,.08);--tx:#eceded;--tx2:#9fa1a4;--tx3:#6f7174;--ac:#6eaaff;--ac-ink:#06172e;--ac-soft:rgba(110,170,255,.15);--att:#e5b25d;--att-ink:#22190a;--att-soft:rgba(229,178,93,.14);--ok:#93c49a;--bad:#ef8a7a;--bad-soft:rgba(239,138,122,.14);--warn:#e5b25d}
+.mk[data-pal=azure][data-th=light]{--bg0:#e7e8e9;--bg1:#f0f1f2;--bg2:#fbfbfc;--bg3:#ffffff;--bg4:#e7e8ea;--line:rgba(10,20,30,.1);--tx:#18191b;--tx2:#5e6165;--tx3:#93969a;--ac:#1c69d6;--ac-ink:#fff;--ac-soft:rgba(28,105,214,.1);--att:#a06400;--att-ink:#fff;--att-soft:rgba(160,100,0,.1);--ok:#3f7a48;--bad:#c2452f;--bad-soft:rgba(194,69,47,.1);--warn:#a06400}
+.mk[data-pal=tangerine][data-th=dark]{--bg0:#111010;--bg1:#171615;--bg2:#1c1b1a;--bg3:#262423;--bg4:#2f2c2a;--line:rgba(255,255,255,.075);--tx:#efece8;--tx2:#a7a29b;--tx3:#78736c;--ac:#ff9457;--ac-ink:#2a1203;--ac-soft:rgba(255,148,87,.15);--ok:#a5bc80;--bad:#f07f7f;--bad-soft:rgba(240,127,127,.14);--warn:#e2c15f}
+.mk[data-pal=tangerine][data-th=light]{--bg0:#e9e6e0;--bg1:#f2f0ea;--bg2:#fcfbf8;--bg3:#ffffff;--bg4:#ebe7df;--line:rgba(40,28,14,.1);--tx:#201d19;--tx2:#69635a;--tx3:#978f84;--ac:#c24f0c;--ac-ink:#fff;--ac-soft:rgba(194,79,12,.1);--ok:#55752c;--bad:#b3322f;--bad-soft:rgba(179,50,47,.1);--warn:#8f6a0c}
+.mk{--font:var(--sans)}
+.mk .spin{border-color:var(--run);border-right-color:transparent}
+.mk .udot{background:var(--att)}
+.mk .att{color:var(--att)}
+.a-need{color:var(--att)}
+.a-badge{background:var(--att);color:var(--att-ink)}
+.a-sec.need{color:var(--att)}
+.ap-need{background:var(--att-soft)}
+
+.a-cmd{width:380px}
+.l-new{height:28px;border-radius:7px;background:var(--ac-soft);color:var(--ac);display:inline-flex;align-items:center;gap:1px;padding:0 3px 0 7px;flex:none;margin-left:4px}
+.l-qf{display:flex;gap:4px;padding:0 10px 6px 12px;flex:none}
+.l-q{height:24px;padding:0 9px;border-radius:12px;font-size:12px;font-weight:500;color:var(--tx2);display:inline-flex;align-items:center;gap:5px;white-space:nowrap;flex:none}
+.l-q.on{background:var(--bg4);color:var(--tx)}
+.l-q .n{color:var(--tx3);font-weight:400}
+.l-q.at .n{color:var(--att);font-weight:600}
+.l-gh{display:flex;align-items:center;gap:7px;height:28px;padding:0 10px 0 16px;margin-top:6px;font-size:12px;font-weight:600;color:var(--tx2);flex:none}
+.l-gh .ic{color:var(--tx3)}
+.l-gd{width:8px;height:8px;border-radius:50%;flex:none;display:block}
+.l-gh .n{font-weight:400;color:var(--tx3)}
+.l-more{padding:5px 16px 5px 38px;font-size:12px;color:var(--tx3)}
+.l-sys{margin-top:auto;border-top:1px solid var(--line);height:38px;display:flex;align-items:center;gap:8px;padding:0 16px;font-size:12px;color:var(--tx2);flex:none}
+.l-sys .ic{color:var(--tx3)}
+.l-rows{flex:1;min-height:0;overflow:hidden;display:flex;flex-direction:column}
+.mk .pin{color:var(--tx3)}
+.mk .gd{width:6px;height:6px;border-radius:50%;flex:none;display:block}
+.mk .acts{display:flex;gap:8px;color:var(--tx2)}
+.a-row.hov{background:var(--bg3)}
+.a-row.arch .a-rt{color:var(--tx2);font-weight:400}
+.n-wrap{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;padding:0 24px 56px;min-height:0}
+.n-col{width:680px;max-width:100%}
+.n-h{font-size:22px;font-weight:600;letter-spacing:-.015em;text-align:center;margin-bottom:18px}
+.n-comp{background:var(--bg3);border-radius:14px;box-shadow:0 0 0 1px var(--line),0 1px 2px rgba(0,0,0,.12);padding:14px 10px 10px 16px}
+.n-ph{color:var(--tx3);font-size:14px;min-height:52px}
+.n-txt{font-size:14px;min-height:52px;line-height:1.5}
+.n-bar{display:flex;align-items:center;gap:2px 2px;flex-wrap:wrap;margin-left:-8px}
+.n-chip{display:inline-flex;align-items:center;gap:6px;height:28px;padding:0 8px;border-radius:7px;font-size:12.5px;color:var(--tx);white-space:nowrap;min-width:0}
+.n-chip.h{background:var(--bg4)}
+.n-chip .ic{color:var(--tx2)}
+.n-chip .sep{color:var(--tx3)}
+.n-chip .mut{color:var(--tx2)}
+.n-send{width:30px;height:30px;border-radius:9px;background:var(--ac);color:var(--ac-ink);display:grid;place-items:center;flex:none;margin-left:auto}
+.n-send.off{background:var(--bg4);color:var(--tx3)}
+.n-fa{display:flex;flex-wrap:wrap;gap:6px;margin-top:12px;justify-content:center}
+.n-fchip{display:inline-flex;align-items:center;gap:6px;height:26px;padding:0 10px;border-radius:13px;box-shadow:inset 0 0 0 1px var(--line);font-size:12.5px;color:var(--tx2);white-space:nowrap}
+.n-fchip .ic{color:var(--tx3)}
+.n-cfg-h{font-size:12px;color:var(--tx3);margin:28px 0 8px;display:flex;align-items:center}
+.n-cfgs{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+.n-cfg{border-radius:10px;box-shadow:inset 0 0 0 1px var(--line);padding:9px 12px;min-width:0}
+.n-cfg .t{display:flex;align-items:center;gap:7px;font-size:13px;font-weight:500}
+.n-cfg .s{font-size:12px;color:var(--tx2);margin-top:1px}
+.n-note{display:flex;align-items:flex-start;gap:8px;margin-top:8px;padding:8px 12px;border-radius:9px;background:var(--att-soft);font-size:12.5px;color:var(--tx)}
+.n-note .ic{color:var(--warn);margin-top:1px}
+.n-att{display:flex;gap:10px;margin-bottom:12px;flex-wrap:wrap}
+.n-thumb{width:56px;height:56px;border-radius:8px;background:linear-gradient(135deg,var(--bg4),var(--bg2));box-shadow:inset 0 0 0 1px var(--line);position:relative;display:grid;place-items:center;color:var(--tx3)}
+.n-file{height:56px;border-radius:8px;box-shadow:inset 0 0 0 1px var(--line);padding:0 12px;display:flex;align-items:center;gap:9px;font-size:12.5px;position:relative}
+.n-file .s{color:var(--tx3);font-size:11.5px}
+.n-x{position:absolute;top:-5px;right:-5px;width:16px;height:16px;border-radius:8px;background:var(--bg4);color:var(--tx2);display:grid;place-items:center;box-shadow:0 0 0 1px var(--line)}
+.mn{background:var(--bg3);border-radius:10px;box-shadow:0 0 0 1px var(--line),0 12px 32px rgba(0,0,0,.3);padding:4px;font-size:13px}
+.mn-l{font-size:11.5px;color:var(--tx3);padding:7px 9px 3px;font-weight:500}
+.mn-i{min-height:30px;border-radius:6px;display:flex;align-items:center;gap:9px;padding:0 9px;color:var(--tx);min-width:0}
+.mn-i.on{background:var(--bg4)}
+.mn-i .ic{color:var(--tx2)}
+.mn-i .r{margin-left:auto;padding-left:12px;color:var(--tx3);font-size:12px;display:flex;align-items:center;gap:6px;white-space:nowrap}
+.mn-i.dis,.mn-i.dis .ic{color:var(--tx3)}
+.mn-i.dng,.mn-i.dng .ic{color:var(--bad)}
+.mn-sep{height:1px;background:var(--line);margin:4px 0}
+.mn-in{height:34px;display:flex;align-items:center;gap:8px;padding:0 9px;color:var(--tx3);border-bottom:1px solid var(--line);margin:-4px -4px 4px}
+.mn-two{display:flex;align-items:flex-start;gap:6px}
+.dlg{background:var(--bg2);border-radius:14px;box-shadow:0 0 0 1px var(--line),0 24px 60px rgba(0,0,0,.4);overflow:hidden}
+.dlg-in{height:48px;display:flex;align-items:center;gap:10px;padding:0 16px;border-bottom:1px solid var(--line);font-size:15px}
+.dlg-sec{font-size:11.5px;color:var(--tx3);font-weight:500;padding:10px 16px 4px}
+.dlg-r{padding:8px 16px;display:flex;gap:10px;align-items:flex-start}
+.dlg-r.on{background:var(--bg4)}
+.dlg-r .t{font-size:13px;font-weight:500}
+.dlg-r .s{font-size:12px;color:var(--tx2);margin-top:1px}
+.dlg-r mark{background:var(--att-soft);color:var(--att);border-radius:3px;padding:0 2px}
+.dlg-f{display:flex;align-items:center;gap:14px;height:34px;padding:0 16px;border-top:1px solid var(--line);font-size:11.5px;color:var(--tx3)}
+.mk.sp-b{border-radius:12px;position:relative}
+.sp-list{background:var(--bg1);padding:8px 0 10px}
+.sp-pad{background:var(--bg0);padding:20px}
+.sp-lbl{font-size:11.5px;color:var(--tx3);width:112px;white-space:nowrap;flex:none;padding-top:9px;text-align:right}
+.sp-rr{display:flex;gap:10px;align-items:flex-start}
+.sp-rr .a-row{width:268px;flex:none;margin:0}
+.sp-rr+.sp-rr{margin-top:2px}
+.empty{padding:34px 24px;text-align:center;color:var(--tx2);font-size:13px}
+.empty .ic{margin:0 auto 10px;color:var(--tx3);width:22px;height:22px}
+.scope{display:inline-flex;align-items:center;gap:5px;height:22px;padding:0 6px 0 8px;border-radius:11px;background:var(--bg4);font-size:11.5px;color:var(--tx);font-weight:500}
+.mk.tab{width:834px;height:1112px;background:var(--bg0);border-radius:26px;overflow:hidden;position:relative;display:flex;flex-direction:column}
+.tab-sb{height:26px;flex:none;display:flex;align-items:center;justify-content:space-between;padding:0 22px;font:600 12px/1 var(--sans);color:var(--tx)}
+.mk.tab .a-list{width:300px;border-radius:12px 0 0 0}
+.mk.tab .n-wrap{padding:0 20px 90px}
+.ap-qf{display:flex;gap:6px;padding:2px 14px 6px;flex:none;overflow:hidden}
+.ap-qf .l-q{height:30px;border-radius:15px;padding:0 12px;font-size:13.5px}
+.ap-gh{display:flex;align-items:center;gap:8px;padding:12px 20px 4px;font-size:12.5px;font-weight:600;color:var(--tx2)}
+.ap-gh .n{font-weight:400;color:var(--tx3)}
+.ap-nh{height:52px;display:flex;align-items:center;gap:4px;padding:0 14px 0 6px;flex:none}
+.ap-nh .t{font-size:16px;font-weight:600}
+.ap-start{flex:1;min-height:0;overflow:hidden;padding:8px 16px 0;display:flex;flex-direction:column}
+.ap-start .n-h{font-size:24px;text-align:left;margin:8px 4px 14px}
+.ap-start .lab{font-size:12.5px;color:var(--tx3);margin:16px 4px 8px}
+.ap-start .n-fa{justify-content:flex-start;margin-top:0}
+.ap-start .n-fchip{height:32px;border-radius:16px;font-size:14px;padding:0 13px}
+.ap-start .n-cfgs{grid-template-columns:minmax(0,1fr);gap:8px}
+.ap-start .n-cfg{padding:11px 14px}.ap-start .n-cfg .t{font-size:15px}.ap-start .n-cfg .s{font-size:13px}
+.ap-dock{flex:none;margin:0 10px 6px;background:var(--bg3);border-radius:20px;box-shadow:0 0 0 1px var(--line);padding:12px 8px 8px 14px}
+.ap-dock .n-ph{font-size:16px;min-height:30px}
+.ap-sum{display:flex;align-items:center;gap:8px;min-width:0}
+.ap-sumc{display:flex;align-items:center;gap:6px;height:32px;padding:0 10px;border-radius:16px;background:var(--bg4);font-size:13.5px;min-width:0;flex:0 1 auto}
+.ap-sumc .ic{color:var(--tx2)}
+.ap-dock .n-send{width:34px;height:34px;border-radius:17px}
+.ap-dim{position:absolute;inset:0;background:rgba(0,0,0,.5);z-index:2}
+.ap-sheet{position:absolute;left:0;right:0;bottom:0;background:var(--bg2);border-radius:20px 20px 0 0;z-index:3;padding:8px 0 0;box-shadow:0 -10px 40px rgba(0,0,0,.35)}
+.ap-grab{width:36px;height:5px;border-radius:3px;background:var(--bg4);margin:0 auto 8px;display:block}
+.ap-sh{display:flex;align-items:center;padding:4px 20px 8px;font-size:17px;font-weight:600}
+.ap-sr{display:flex;align-items:center;gap:12px;min-height:48px;padding:0 20px;font-size:15.5px}
+.ap-sr+.ap-sr{box-shadow:inset 0 1px 0 var(--line)}
+.ap-sr>.ic{color:var(--tx2)}
+.ap-sr .v{margin-left:auto;color:var(--tx2);display:flex;align-items:center;gap:6px;min-width:0}
+.ap-sr .v .ic{color:var(--tx3)}
+.ap-done{margin:10px 16px 4px;height:46px;border-radius:13px;background:var(--ac);color:var(--ac-ink);font-size:16px;font-weight:600;display:grid;place-items:center}
+
+.n-where{display:flex;justify-content:center;margin:-6px 0 18px}
+.n-wchip{display:inline-flex;align-items:center;gap:7px;height:28px;padding:0 9px 0 11px;border-radius:14px;font-size:12.5px;color:var(--tx);box-shadow:inset 0 0 0 1px var(--line);white-space:nowrap}
+.n-wchip .ic{color:var(--tx2)}
+.n-wchip .in{color:var(--tx3)}
+.pn2{display:flex;padding:0}
+.pn-l{width:216px;padding:4px;border-right:1px solid var(--line);flex:none}
+.pn-r{width:248px;padding:4px;flex:none}
+.rs{width:340px}
+.rs-h{font-size:13px;font-weight:600;padding:8px 10px 6px}
+.ap-start .n-where{justify-content:flex-start;margin:-4px 4px 4px}
+.ap-start .n-wchip{height:34px;border-radius:17px;font-size:14.5px;padding:0 12px 0 14px}
+.ap-who{display:flex;align-items:center;gap:7px;height:34px;padding:0 12px;border-radius:17px;background:var(--bg4);font-size:14px;min-width:0}
+.ap-who .ic{color:var(--tx2)}
+
+.t-pill{display:inline-flex;align-items:center;gap:6px;height:22px;padding:0 9px;border-radius:11px;font-size:12px;font-weight:500;white-space:nowrap;flex:none;background:var(--bg4);color:var(--tx)}
+.t-pill.att{background:var(--att-soft);color:var(--att)}
+.t-pill.bad{background:var(--bad-soft);color:var(--bad)}
+.t-pill.pl{background:transparent;color:var(--tx2);padding:0;font-weight:400}
+.t-pill.pl .ic{color:var(--ok)}
+.t-where{display:inline-flex;align-items:center;gap:6px;font-size:12px;color:var(--tx2);white-space:nowrap;flex:none}
+.t-where .ic{color:var(--tx3)}
+.t-read{font-size:12px;color:var(--tx2);white-space:nowrap;flex:none}
+.t-sep{width:1px;height:16px;background:var(--line);flex:none;margin:0 2px}
+.a-ib.cnt{width:auto;padding:0 7px;gap:5px;display:inline-flex;align-items:center;font-size:12px;color:var(--tx2)}
+.mk .avs .av.live{box-shadow:0 0 0 2px var(--bg2),0 0 0 3.5px var(--run)}
+.mk .avs .av.live+.av{margin-left:-3px}
+.t-div{display:flex;align-items:center;gap:10px;color:var(--tx3);font-size:11.5px;white-space:nowrap}
+.t-div::before,.t-div::after{content:"";height:1px;background:var(--line);flex:1}
+.t-end{display:flex;align-items:center;gap:7px;color:var(--tx3);font-size:12px}
+.t-end .ic{color:var(--ok)}.t-end.stop .ic{color:var(--tx3)}.t-end.fail .ic{color:var(--bad)}
+.t-thk{font-size:13px;line-height:1.55;color:var(--tx2);font-style:italic;border-left:2px solid var(--line);padding-left:12px}
+.t-tl{display:flex;flex-direction:column;gap:1px;margin:2px 0 0 21px;border-left:1px solid var(--line);padding-left:10px}
+.t-tr{display:flex;align-items:center;gap:8px;min-height:26px;font-size:12.5px;color:var(--tx2);min-width:0}
+.t-tr .ic{color:var(--tx3)}
+.t-tr .p{font-family:var(--mono);font-size:12px;color:var(--tx)}
+.t-tr .r{margin-left:auto;padding-left:10px;font-size:11.5px;color:var(--tx3);white-space:nowrap;display:flex;align-items:center;gap:5px}
+.t-out{font:400 12px/1.5 var(--mono);background:var(--bg0);border-radius:8px;padding:9px 12px;color:var(--tx2);margin:2px 0 4px;white-space:pre;overflow:hidden}
+.mk .a-prose code,.mk .a-bub code{font:400 12.5px var(--mono);background:var(--bg4);border-radius:4px;padding:1px 5px}
+.mk .a-prose ul{padding-left:20px;margin:6px 0}
+.mk .a-prose li{margin:2px 0}
+.mk .a-prose a{color:var(--tx);text-decoration:underline;text-decoration-color:var(--tx3);text-underline-offset:3px}
+.t-code{background:var(--bg0);border-radius:8px;margin:8px 0 2px;overflow:hidden}
+.t-code .h{display:flex;align-items:center;height:28px;padding:0 10px 0 12px;font-size:11.5px;color:var(--tx3);border-bottom:1px solid var(--line)}
+.t-code pre{font:400 12px/1.55 var(--mono);padding:9px 12px;color:var(--tx);white-space:pre;overflow:hidden}
+.t-code .k{color:var(--att)}.t-code .s{color:var(--ok)}.t-code .c{color:var(--tx3)}
+.t-att{display:flex;gap:6px;margin-bottom:8px}
+.t-att .n-thumb{width:44px;height:44px}
+.t-ns{display:flex;align-items:center;gap:7px;font-size:12px;color:var(--bad);margin-top:1px}
+.t-ns .lnk{color:var(--tx);text-decoration:underline;text-underline-offset:3px;text-decoration-color:var(--tx3)}
+.a-bub.ns{background:transparent;box-shadow:inset 0 0 0 1px var(--line);color:var(--tx2)}
+.t-err{background:var(--bad-soft);border-radius:10px;padding:10px 12px;font-size:13px}
+.t-err .h{display:flex;align-items:center;gap:8px;color:var(--bad);font-weight:500}
+.t-err .d{color:var(--tx2);margin:3px 0 9px 24px;font-size:12.5px}
+.t-btn{display:inline-flex;align-items:center;gap:6px;height:26px;padding:0 10px;border-radius:7px;background:var(--bg3);box-shadow:0 0 0 1px var(--line);font-size:12.5px;color:var(--tx);white-space:nowrap}
+.t-jump{display:inline-flex;align-items:center;gap:6px;height:28px;padding:0 12px 0 9px;border-radius:14px;background:var(--bg3);box-shadow:0 0 0 1px var(--line),0 6px 18px rgba(0,0,0,.28);font-size:12px;color:var(--tx)}
+.q-strip{background:var(--bg3);border-radius:10px;margin-bottom:8px;overflow:hidden;box-shadow:0 0 0 1px var(--line)}
+.q-r{display:flex;align-items:center;gap:8px;min-height:34px;padding:0 6px 0 8px;font-size:13px;min-width:0}
+.q-r+.q-r{border-top:1px solid var(--line)}
+.q-r .grip{color:var(--tx3)}
+.q-r .st{font-size:11.5px;color:var(--tx3);white-space:nowrap}
+.q-r .st.w{color:var(--warn)}
+.q-btn{height:24px;padding:0 8px;border-radius:6px;font-size:12px;color:var(--tx);background:var(--bg4);white-space:nowrap;display:inline-flex;align-items:center;flex:none}
+.q-ib{width:24px;height:24px;display:grid;place-items:center;color:var(--tx2);flex:none}
+.c-q{height:30px;border-radius:9px;background:var(--ac);color:var(--ac-ink);padding:0 5px 0 11px;display:inline-flex;align-items:center;gap:5px;font-size:12.5px;font-weight:600;flex:none;white-space:nowrap}
+.c-stop{width:30px;height:30px;border-radius:9px;background:var(--bad-soft);color:var(--bad);display:grid;place-items:center;flex:none}
+.c-stop .ic{fill:currentColor}
+.c-ctx{display:inline-flex;align-items:center;gap:6px;font-size:12px;color:var(--tx3);white-space:nowrap;padding:0 6px;height:28px}
+.c-ctx.hot{color:var(--warn)}
+.mk .ring.hot{background:conic-gradient(var(--warn) calc(var(--p)*1%),var(--bg4) 0)}
+.c-hint{font-size:12px;color:var(--tx3);margin-top:6px;display:flex;align-items:center;gap:6px}
+.c-drop{border:1.5px dashed var(--tx3);border-radius:14px;min-height:92px;display:grid;place-items:center;color:var(--tx2);font-size:13px;background:var(--bg3)}
+.c-arch{display:flex;align-items:center;gap:10px;background:var(--bg3);border-radius:12px;padding:12px 14px;font-size:13px;color:var(--tx2);box-shadow:0 0 0 1px var(--line)}
+.sh-act{display:inline-flex;align-items:center;gap:6px;height:24px;padding:0 10px;border-radius:6px;box-shadow:inset 0 0 0 1px var(--line);font-size:12px;color:var(--tx);white-space:nowrap}
+.sh-act .ic{color:var(--tx2)}
+.sh-wait{display:flex;align-items:center;gap:8px;height:30px;padding:0 10px;border-radius:8px;background:var(--bg3);font-size:12.5px;color:var(--tx2);margin-bottom:8px}
+.pr-dot{width:8px;height:8px;border-radius:50%;flex:none;display:block}
+.hrow{display:flex;gap:12px;align-items:center}
+.hrow+.hrow{margin-top:8px}
+.hrow .sp-lbl{padding-top:0;width:104px}
+.hbar{background:var(--bg2);border-radius:9px;flex:1;min-width:0;box-shadow:0 0 0 1px var(--line)}
+.hbar .a-mh{border-bottom:0;height:44px;padding:0 10px 0 16px}
+.sp-col{background:var(--bg2);padding:18px 20px}
+.sp-col>*+*{margin-top:12px}
+.sp-cap{font-size:11.5px;color:var(--tx3);margin-bottom:-6px}
+.mk.tab .a-scroll{padding:18px 24px 0}.mk.tab .a-col{width:100%;max-width:720px}.mk.tab .a-dock{padding:10px 24px 16px}.mk.tab .a-dock>div{width:100%;max-width:720px}
+.ap-q{flex:none;margin:0 12px 6px;background:var(--bg3);border-radius:14px;box-shadow:0 0 0 1px var(--line);display:flex;align-items:center;gap:8px;padding:0 6px 0 12px;min-height:38px;font-size:14px}
+.ap-q .st{font-size:12px;color:var(--tx3);white-space:nowrap}
+.ap-comp2{flex:none;margin:0 10px 6px;background:var(--bg3);border-radius:20px;box-shadow:0 0 0 1px var(--line);padding:10px 8px 8px 14px}
+.ap-comp2 .n-ph{font-size:16px;min-height:26px}
+.ap-comp2 .c-stop{width:34px;height:34px;border-radius:17px}
+
+.ap-body>*{flex:none}
+
+.sp-col .a-shelf,.sp-col .sh-wait{margin-bottom:0}
+.sp-col .sp-cap{margin-bottom:-4px;margin-top:16px}
+.sp-col .sp-cap:first-child{margin-top:0}
+
+.t-pill.pl.ar .ic{color:var(--tx3)}
+
+.k{background:var(--bg3);border-radius:10px;overflow:hidden;position:relative}
+.k-h{display:flex;align-items:center;gap:8px;min-height:36px;padding:0 10px 0 12px;font-size:13px;min-width:0}
+.k-h>.ic{color:var(--tx2)}
+.k-h .t{font-weight:500}
+.k-h .m{color:var(--tx3);font-size:12px;white-space:nowrap}
+.k-h .x{margin-left:auto;display:flex;align-items:center;gap:8px;color:var(--tx3);font-size:12px;white-space:nowrap;padding-left:8px}
+.k-b{padding:0 12px 12px}
+.k-f{display:flex;align-items:center;gap:8px;padding:0 12px 12px;flex-wrap:wrap}
+.k.need{box-shadow:inset 2px 0 0 var(--att)}
+.k.need .k-h>.ic:first-child{color:var(--att)}
+.k.dock{box-shadow:inset 2px 0 0 var(--att),0 0 0 1px var(--line);margin-bottom:8px}
+.btn{height:28px;padding:0 12px;border-radius:7px;font-size:12.5px;font-weight:500;display:inline-flex;align-items:center;gap:6px;white-space:nowrap;flex:none}
+.btn.p{background:var(--ac);color:var(--ac-ink)}
+.btn.s{background:var(--bg4);color:var(--tx)}
+.btn.g{color:var(--tx2);padding:0 8px}
+.btn.d{color:var(--bad);padding:0 8px}
+.btn.off{opacity:.45}
+.btn.w{flex:1;justify-content:center;height:40px;border-radius:11px;font-size:15px}
+.opt-r{display:flex;gap:10px;padding:8px 10px;border-radius:8px;align-items:flex-start}
+.opt-r.on{background:var(--bg4)}
+.opt-r .o-t{font-size:13px;font-weight:500}
+.opt-r .o-d{font-size:12.5px;color:var(--tx2);margin-top:1px}
+.rad{width:14px;height:14px;border-radius:50%;box-shadow:inset 0 0 0 1.5px var(--tx3);flex:none;margin-top:2px;display:block}
+.rad.on{box-shadow:inset 0 0 0 4.5px var(--ac)}
+.chk{width:14px;height:14px;border-radius:4px;box-shadow:inset 0 0 0 1.5px var(--tx3);flex:none;margin-top:2px;display:grid;place-items:center;color:var(--ac-ink)}
+.chk.on{background:var(--ac);box-shadow:none}
+.k-tabs{display:flex;gap:4px;padding:0 12px 6px;flex-wrap:wrap}
+.k-tab{height:24px;padding:0 9px;border-radius:12px;font-size:12px;color:var(--tx2);display:inline-flex;align-items:center;gap:5px;white-space:nowrap}
+.k-tab.on{background:var(--bg4);color:var(--tx)}
+.k-q{font-size:14px;font-weight:500;padding:2px 12px 6px}
+.k-in{min-height:32px;border-radius:8px;box-shadow:inset 0 0 0 1px var(--line);padding:0 10px;color:var(--tx3);font-size:13px;display:flex;align-items:center;gap:8px}
+.k-code{font:400 12px/1.5 var(--mono);background:var(--bg0);border-radius:8px;padding:9px 12px;white-space:pre;overflow:hidden;color:var(--tx)}
+.dif{font:400 12px/1.6 var(--mono);background:var(--bg0);border-radius:8px;overflow:hidden}
+.dif .hd{font:400 12px var(--sans);color:var(--tx2);padding:7px 12px;border-bottom:1px solid var(--line);display:flex;gap:8px;align-items:center}
+.dif .l{padding:0 12px;white-space:pre;color:var(--tx2)}
+.dif .l.a{background:color-mix(in srgb,var(--ok) 14%,transparent);color:var(--tx)}
+.dif .l.r{background:color-mix(in srgb,var(--bad) 14%,transparent);color:var(--tx)}
+.haz{display:flex;gap:8px;align-items:flex-start;font-size:12.5px;color:var(--tx);background:var(--bad-soft);border-radius:8px;padding:7px 10px;margin-top:8px}
+.haz .ic{color:var(--bad);margin-top:1px}
+.tk{display:flex;gap:9px;align-items:center;min-height:26px;font-size:13px;min-width:0}
+.tk.dn{color:var(--tx3)}.tk.dn span{text-decoration:line-through}
+.tk.dn .ic{color:var(--ok)}
+.tk.cur .ic{color:var(--run)}
+.tk .ic{color:var(--tx3)}
+.rc{display:flex;align-items:center;gap:7px;color:var(--tx2);font-size:12.5px;min-width:0}
+.rc .ic{color:var(--ok)}
+.rc.no .ic{color:var(--bad)}
+.rc b{color:var(--tx);font-weight:500}
+.ev{display:flex;align-items:center;gap:8px;color:var(--tx2);font-size:12.5px;min-width:0}
+.ev .ic{color:var(--tx3)}
+.ev b{color:var(--tx);font-weight:500}
+.art{display:flex;gap:12px;padding:0 12px 12px;align-items:flex-start}
+.art-th{width:112px;height:72px;border-radius:7px;background:var(--bg0);flex:none;padding:9px 10px;display:flex;flex-direction:column;gap:5px}
+.art-th i{height:4px;border-radius:2px;background:var(--bg4);display:block}
+.gal{display:flex;gap:8px;padding:0 12px 12px;overflow:hidden}
+.gal-i{width:156px;flex:none}
+.gal-p{height:98px;border-radius:8px;display:grid;place-items:center;color:var(--tx3)}
+.gal-c{font-size:12.5px;font-weight:500;margin-top:6px}
+.gal-d{font-size:12px;color:var(--tx2)}
+.mt{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:1px;background:var(--line);border-top:1px solid var(--line)}
+.mt>div{background:var(--bg3);padding:10px 12px}
+.mt .l{font-size:12px;color:var(--tx2)}
+.mt .v{font-size:20px;font-weight:600;letter-spacing:-.01em;margin-top:2px}
+.mt .d{font-size:12px;margin-top:1px}
+.cmp{width:100%;border-top:1px solid var(--line);font-size:12.5px}
+.cmp .r{display:grid;grid-template-columns:1.1fr 1fr 1fr 1fr;border-bottom:1px solid var(--line)}
+.cmp .r:last-child{border-bottom:0}
+.cmp .r>div{padding:7px 12px;min-width:0}
+.cmp .r.h>div{font-weight:500}
+.cmp .r>div:first-child{color:var(--tx2)}
+.cmp .pick{color:var(--ok);font-weight:500}
+.fld{display:flex;flex-direction:column;gap:5px;font-size:12.5px;color:var(--tx2)}
+.cx{padding:2px 12px 12px 56px}
+.cx-m{border-left:2px solid var(--line);padding:1px 0 1px 10px;font-size:12.5px;color:var(--tx2);margin-bottom:6px}
+.cx-m b{color:var(--tx);font-weight:500}
+.cx-in{display:flex;align-items:center;gap:8px;height:32px;border-radius:8px;background:var(--bg2);padding:0 6px 0 10px;font-size:12.5px;color:var(--tx3);margin-top:8px}
+.cx-fig{display:flex;gap:12px;font-size:11.5px;color:var(--tx3);margin-top:8px;flex-wrap:wrap}
+.a-call.sub{padding-left:56px}
+.a-state.bad{color:var(--bad)}.a-state.att{color:var(--att)}
+.a-chip.w{color:var(--warn)}
+.c-one{background:var(--bg3);border-radius:12px;box-shadow:0 0 0 1px var(--line);display:flex;align-items:center;gap:4px;padding:6px 8px 6px 12px;font-size:14px;color:var(--tx3)}
+.wait-h{display:flex;align-items:center;gap:8px;font-size:12px;color:var(--att);font-weight:500;margin-bottom:6px}
+.ap-kdock{flex:none;margin:0 10px 8px}
+.ap-kdock .k-q{font-size:15.5px}
+.ap-kdock .opt-r .o-t{font-size:15px}.ap-kdock .opt-r .o-d{font-size:13.5px}
+.ap-kdock .k-in{min-height:40px;font-size:15px}
+.ap-one{flex:none;margin:0 10px 6px;background:var(--bg3);border-radius:20px;box-shadow:0 0 0 1px var(--line);display:flex;align-items:center;gap:8px;padding:7px 7px 7px 12px;font-size:15px;color:var(--tx3)}
+.ap-body .k-h{font-size:14px;min-height:40px}.ap-body .tk{font-size:14.5px;min-height:30px}
+
+.mk{--c1:#7ba4d8;--c2:#b294d3;--c3:#8bc292}
+.k-sub{font-size:12.5px;color:var(--tx2);padding:0 12px 10px}
+.kv{display:grid;grid-template-columns:auto 1fr;gap:3px 14px;font-size:12.5px;padding:0 12px 10px}
+.kv dt{color:var(--tx3)}.kv dd{color:var(--tx);min-width:0}
+.pl{counter-reset:s;padding:0 12px 10px;font-size:13px}
+.pl>div{counter-increment:s;display:flex;gap:9px;padding:3px 0}
+.pl>div::before{content:counter(s);width:16px;height:16px;border-radius:8px;background:var(--bg4);font:500 10.5px/16px var(--sans);text-align:center;color:var(--tx2);flex:none;margin-top:2px}
+.chg-l{padding:0 12px 10px;font-size:12.5px}
+.chg-l>div{display:flex;gap:8px;padding:3px 0;align-items:baseline}
+.tag{font-size:11px;font-weight:500;border-radius:4px;padding:0 5px;line-height:17px;white-space:nowrap}
+.tag.add{background:color-mix(in srgb,var(--ok) 16%,transparent);color:var(--ok)}
+.tag.mod{background:var(--bg4);color:var(--tx2)}
+.tag.del{background:var(--bad-soft);color:var(--bad)}
+.sh-r{display:flex;align-items:center;gap:9px;min-height:36px;padding:0 8px 0 12px;font-size:12.5px;min-width:0}
+.sh-r+.sh-r{border-top:1px solid var(--line)}
+.sh-r .p{font-family:var(--mono);font-size:12px;color:var(--tx)}
+.sh-r .ic{color:var(--tx3)}
+.sh-r .st{color:var(--tx3);white-space:nowrap;display:inline-flex;align-items:center;gap:5px}
+.rec-i{display:flex;gap:9px;padding:5px 12px;font-size:12.5px;align-items:flex-start}
+.rec-g{font-size:11.5px;color:var(--tx3);font-weight:500;padding:8px 12px 2px}
+
+.ins{width:360px;flex:none;background:var(--bg1);border-left:1px solid var(--line);display:flex;flex-direction:column;min-height:0;min-width:0}
+.ins-t{display:flex;align-items:center;gap:2px;height:46px;padding:0 6px 0 8px;border-bottom:1px solid var(--line);flex:none}
+.ins-tab{height:28px;padding:0 9px;border-radius:7px;font-size:12.5px;color:var(--tx2);display:inline-flex;align-items:center;gap:6px;white-space:nowrap;font-weight:500}
+.ins-tab.on{background:var(--bg4);color:var(--tx)}
+.ins-tab .n{color:var(--tx3);font-weight:400}
+.ins-b{flex:1;min-height:0;overflow:hidden;padding:12px 12px 14px;display:flex;flex-direction:column;gap:16px}
+.ins-b>*{flex:none}
+.ins-h{font-size:11.5px;font-weight:500;color:var(--tx3);display:flex;align-items:center;gap:6px;margin:0 2px 6px}
+.ins-h .n{font-weight:400}
+.ins-h .lnk{margin-left:auto;color:var(--tx2);font-weight:400}
+.ag{background:var(--bg3);border-radius:10px;padding:10px 12px}
+.ag+.ag{margin-top:6px}
+.ag-n{font-size:13px;font-weight:500}
+.ag-r{font-size:12px;color:var(--tx3)}
+.ag-s{font-size:12px;color:var(--tx2);margin-top:6px;display:flex;align-items:center;gap:6px;min-width:0}
+.ag-f{display:flex;gap:10px;font-size:11.5px;color:var(--tx3);margin-top:6px;align-items:center}
+.ag-f .q-ib{width:22px;height:22px}
+.irow{display:flex;align-items:center;gap:8px;min-height:30px;font-size:12.5px;min-width:0;padding:0 2px}
+.irow .ic{color:var(--tx3)}
+.irow .r{margin-left:auto;padding-left:8px;color:var(--tx3);font-size:12px;white-space:nowrap;display:flex;align-items:center;gap:6px}
+.irow .p{font-family:var(--mono);font-size:12px}
+.irow+.irow{box-shadow:inset 0 1px 0 var(--line)}
+.gring{width:44px;height:44px;border-radius:50%;background:conic-gradient(var(--ok) calc(var(--p)*1%),var(--bg4) 0);-webkit-mask:radial-gradient(circle,transparent 15px,#000 15.5px);mask:radial-gradient(circle,transparent 15px,#000 15.5px);flex:none;display:block}
+.stg{display:flex;gap:3px;margin:8px 0 6px}
+.stg i{flex:1;height:4px;border-radius:2px;background:var(--bg4);display:block}
+.stg i.d{background:var(--ok)}.stg i.c{background:var(--run)}
+.tlr{display:flex;gap:10px;font-size:12.5px;padding:5px 2px;min-width:0}
+.tlr .tm{color:var(--tx3);font-size:11.5px;width:38px;flex:none;padding-top:1px;font-variant-numeric:tabular-nums}
+.tlr .ic{color:var(--tx3);margin-top:1px}
+.tlr .d{color:var(--tx2)}
+.cb{height:8px;border-radius:4px;background:var(--bg4);overflow:hidden;display:flex;margin:10px 0 10px}
+.cb i{display:block;height:100%}
+.lg{display:flex;align-items:center;gap:8px;font-size:12.5px;min-height:26px;padding:0 2px}
+.lg i{width:8px;height:8px;border-radius:2px;display:block;flex:none}
+.lg .r{margin-left:auto;color:var(--tx2);font-variant-numeric:tabular-nums}
+.note-a{min-height:120px;border-radius:9px;background:var(--bg3);padding:10px 12px;font-size:13px;line-height:1.5;color:var(--tx)}
+.tn{padding:7px 2px;font-size:12.5px}
+.tn+.tn{box-shadow:inset 0 1px 0 var(--line)}
+.tn .k1{font-size:11px;font-weight:500;border-radius:4px;padding:0 5px;line-height:17px;background:var(--bg4);color:var(--tx2);margin-right:6px}
+.tn .w{color:var(--tx3);font-size:11.5px;margin-top:2px}
+.fr{display:flex;align-items:center;gap:8px;min-height:28px;font-size:12.5px;padding:0 2px;min-width:0}
+.fr .p{font-family:var(--mono);font-size:12px}
+.fr .r{margin-left:auto;font-size:12px;white-space:nowrap;display:flex;gap:6px;font-variant-numeric:tabular-nums}
+.bw{flex:none;background:var(--bg1);border-left:1px solid var(--line);display:flex;flex-direction:column;min-width:0}
+.bw-t{display:flex;align-items:center;gap:4px;height:38px;padding:0 6px 0 8px;flex:none}
+.bw-tab{height:26px;padding:0 9px;border-radius:7px;font-size:12px;color:var(--tx2);display:inline-flex;align-items:center;gap:7px;white-space:nowrap;min-width:0;max-width:170px}
+.bw-tab.on{background:var(--bg4);color:var(--tx)}
+.bw-a{display:flex;align-items:center;gap:4px;height:38px;padding:0 8px;border-bottom:1px solid var(--line);flex:none}
+.bw-url{flex:1;min-width:0;height:26px;border-radius:13px;background:var(--bg3);display:flex;align-items:center;gap:8px;padding:0 10px;font-size:12px;color:var(--tx2)}
+.bw-pg{flex:1;min-height:0;background:#fff;color:#1b1b1b;padding:22px 26px;overflow:hidden;font-family:var(--sans)}
+.bw-pg h4{font-size:19px;font-weight:650;margin-bottom:8px;color:#111}
+.bw-pg p{font-size:13px;line-height:1.55;color:#444;margin-bottom:8px}
+.bw-pg pre{font:400 11.5px/1.5 var(--mono);background:#f3f4f6;border-radius:6px;padding:9px 11px;color:#222;white-space:pre;overflow:hidden}
+.tm-d{flex:none;background:var(--bg0);border-top:1px solid var(--line);display:flex;flex-direction:column}
+.tm-t{display:flex;align-items:center;gap:4px;height:34px;padding:0 8px;flex:none}
+.tm-b{font:400 12px/1.6 var(--mono);padding:2px 14px 12px;color:var(--tx2);white-space:pre;overflow:hidden}
+.fnd{display:flex;align-items:center;gap:8px;height:30px;border-radius:8px;background:var(--bg3);box-shadow:0 0 0 1px var(--line);padding:0 6px 0 10px;font-size:13px;min-width:0}
+.sheet{background:var(--bg2);border-radius:14px;box-shadow:0 0 0 1px var(--line),0 24px 60px rgba(0,0,0,.4);overflow:hidden}
+.sheet-h{display:flex;align-items:center;gap:10px;height:48px;padding:0 10px 0 18px;border-bottom:1px solid var(--line)}
+.sheet-h .t{font-size:14px;font-weight:600}
+.kp{display:flex;gap:0;border-bottom:1px solid var(--line)}
+.kp>div{flex:1;padding:12px 18px;min-width:0}
+.kp>div+div{box-shadow:inset 1px 0 0 var(--line)}
+.kp .l{font-size:11.5px;color:var(--tx3)}
+.kp .v{font-size:19px;font-weight:600;letter-spacing:-.01em;margin-top:2px;white-space:nowrap}
+.insg{display:flex;gap:8px;padding:12px 18px 0;flex-wrap:wrap}
+.insg>div{flex:1;min-width:220px;background:var(--att-soft);border-radius:9px;padding:8px 12px;font-size:12.5px}
+.insg b{font-weight:500}
+.insg .s{color:var(--tx2);font-size:12px}
+.wf{padding:12px 18px}
+.ln{display:grid;grid-template-columns:120px 1fr 70px;align-items:center;gap:10px;min-height:30px;font-size:12.5px}
+.ln .trk{position:relative;height:14px;border-radius:3px;background:var(--bg3)}
+.ln .trk i{position:absolute;top:0;height:100%;border-radius:3px;display:block}
+.ln .c{color:var(--tx2);text-align:right;font-variant-numeric:tabular-nums}
+.tbl{width:100%;font-size:12.5px}
+.tbl .r{display:grid;grid-template-columns:1.4fr .6fr .8fr .8fr .8fr .6fr;border-top:1px solid var(--line)}
+.tbl .r>div{padding:7px 18px;min-width:0;white-space:nowrap}
+.tbl .r>div:not(:first-child){text-align:right;font-variant-numeric:tabular-nums}
+.tbl .r.h>div{color:var(--tx3);font-size:11.5px}
+.rv{display:flex;min-height:0}
+.rv-l{width:260px;flex:none;border-right:1px solid var(--line);padding:10px 8px}
+.rv-m{flex:1;min-width:0;padding:12px 16px}
+.cm{background:var(--bg3);border-radius:9px;padding:9px 12px;font-size:12.5px;margin:6px 0 8px 28px}
+.cm .w{color:var(--tx3);font-size:11.5px;margin-bottom:2px}
+.ap-pg{flex:1;min-height:0;overflow:hidden;padding:6px 14px 0;display:flex;flex-direction:column;gap:14px}
+.ap-pg>*{flex:none}
+.ap-pg .ag-n{font-size:15px}.ap-pg .ag-s{font-size:13.5px}.ap-pg .ag-r{font-size:13px}.ap-pg .ag-f{font-size:12.5px}
+.ap-pg .irow,.ap-pg .tlr,.ap-pg .lg{font-size:14.5px;min-height:38px}
+.ap-pg .ins-h{font-size:12.5px}
+.ap-seg{display:flex;gap:4px;padding:0 12px 6px;flex:none;overflow:hidden}
+.ap-seg .ins-tab{height:32px;border-radius:16px;font-size:14px;padding:0 13px}
+.scrim{position:absolute;inset:0;background:rgba(0,0,0,.45);z-index:2}
+.ins.over{position:absolute;right:0;top:26px;bottom:0;z-index:3;box-shadow:-20px 0 60px rgba(0,0,0,.35);border-radius:14px 0 0 0}
+
+.a-main.nar .a-col,.a-main.nar .a-dock>div{width:100%}
+.a-main.nar .a-scroll{padding:16px 16px 0}.a-main.nar .a-dock{padding:10px 16px 14px}
+.a-main.nar .a-mh{padding:0 8px 0 16px}
+.a-ib.act{background:var(--bg4);color:var(--tx)}
+.colw{flex:1;min-width:0;display:flex;flex-direction:column}
+.roww{flex:1;min-height:0;display:flex}
+
+.ins-h .lnk{display:inline-flex;align-items:center;gap:4px;white-space:nowrap}
+.tlr>div{min-width:0}
+
+.cc-hd{height:46px;display:flex;align-items:center;gap:10px;padding:0 12px 0 20px;border-bottom:1px solid var(--line);flex:none;background:var(--bg2)}
+.cc-hd .t{font-size:14px;font-weight:600;white-space:nowrap}
+.cc-lg{display:inline-flex;align-items:center;gap:6px;font-size:12px;color:var(--tx2);white-space:nowrap}
+.cc-lg i{width:7px;height:7px;border-radius:50%;display:block}
+.cc-lg b{color:var(--tx);font-weight:500}
+.cc-need{display:inline-flex;align-items:center;gap:6px;height:28px;padding:0 10px;border-radius:8px;background:var(--att-soft);color:var(--att);font-size:12.5px;font-weight:500;white-space:nowrap;flex:none}
+.cc-need .n{background:var(--att);color:var(--att-ink);border-radius:8px;min-width:16px;height:16px;font:700 10.5px/16px var(--sans);text-align:center;padding:0 4px}
+.cc-cv{position:relative;flex:1;min-height:0;overflow:hidden;background-color:var(--bg2);background-image:radial-gradient(circle,var(--line) 1px,transparent 1.3px);background-size:20px 20px}
+.cc-wr{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
+.cc-wr path{fill:none;stroke:var(--tx3);stroke-width:1;opacity:.7}
+.cc-mgr{position:absolute;background:var(--bg3);border-radius:12px;box-shadow:0 0 0 1px var(--line),0 4px 14px rgba(0,0,0,.18);padding:10px 14px;display:flex;align-items:center;gap:12px}
+.cc-mi{width:34px;height:34px;border-radius:10px;background:var(--att-soft);color:var(--att);display:grid;place-items:center;flex:none}
+.cc-blk{position:absolute;background:var(--bg1);border-radius:14px;box-shadow:inset 0 2px 0 var(--pc,var(--tx3)),0 0 0 1px var(--line);padding:0 12px 12px}
+.cc-bh{display:flex;align-items:center;gap:8px;height:38px;font-size:12.5px;font-weight:600;min-width:0}
+.cc-bh .n{font-weight:400;color:var(--tx3);white-space:nowrap}
+.cc-grid{display:grid;gap:10px;align-items:start}
+.cc-c{background:var(--bg3);border-radius:10px;padding:10px 12px;min-width:0;position:relative}
+.cc-c.blk{background:color-mix(in srgb,var(--bad) 10%,var(--bg3))}
+.cc-c.ask{box-shadow:inset 2px 0 0 var(--att)}
+.cc-c.dim{opacity:.55}
+.cc-c.hov{box-shadow:0 0 0 1px var(--tx3)}
+.cc-tr{display:flex;gap:8px;align-items:flex-start}
+.cc-tr .a-st{margin-top:3px}
+.cc-t{font-size:13px;font-weight:500;line-height:1.35;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;min-width:0}
+.cc-ch{display:flex;gap:5px;flex-wrap:wrap;margin-top:7px;align-items:center}
+.sc{font-size:11px;font-weight:500;border-radius:4px;padding:0 6px;line-height:18px;background:var(--bg4);color:var(--tx2);white-space:nowrap;display:inline-flex;align-items:center;gap:4px}
+.sc.bad{background:var(--bad-soft);color:var(--bad)}
+.sc.att{background:var(--att-soft);color:var(--att)}
+.sc.ok{color:var(--ok)}
+.cc-p{font-size:12px;line-height:1.45;color:var(--tx2);margin-top:7px;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.cc-f{display:flex;align-items:center;gap:8px;margin-top:8px;font-size:11.5px;color:var(--tx3);min-height:24px}
+.cc-f .acts{display:flex;gap:8px;color:var(--tx2);margin-left:auto}
+.cc-more{font-size:12px;color:var(--tx3);padding:8px 4px 0}
+.cc-slot{border-radius:10px;border:1.5px dashed var(--tx3);min-height:96px;opacity:.6}
+.cc-fab{position:absolute;right:16px;bottom:16px;display:flex;align-items:center;gap:8px}
+.cc-chat{width:44px;height:44px;border-radius:14px;background:var(--ac);color:var(--ac-ink);display:grid;place-items:center;position:relative;box-shadow:0 8px 22px rgba(0,0,0,.3)}
+.cc-chat .n{position:absolute;top:-5px;right:-5px;background:var(--att);color:var(--att-ink);border-radius:8px;min-width:16px;height:16px;font:700 10.5px/16px var(--sans);text-align:center;padding:0 4px;box-shadow:0 0 0 2px var(--bg2)}
+.cc-wt{height:44px;border-radius:14px;background:var(--bg3);box-shadow:0 0 0 1px var(--line),0 8px 22px rgba(0,0,0,.25);display:flex;align-items:center;gap:8px;padding:0 12px 0 10px;font-size:12.5px}
+.cc-zoom{position:absolute;right:16px;bottom:72px;background:var(--bg3);border-radius:10px;box-shadow:0 0 0 1px var(--line);display:flex;flex-direction:column;padding:3px}
+.fw{position:absolute;background:var(--bg2);border-radius:14px;box-shadow:0 0 0 1px var(--line),0 24px 60px rgba(0,0,0,.45);display:flex;flex-direction:column;overflow:hidden}
+.fw-h{height:40px;display:flex;align-items:center;gap:8px;padding:0 6px 0 14px;border-bottom:1px solid var(--line);flex:none;font-size:13px}
+.fw-b{flex:1;min-height:0;overflow:hidden;padding:12px 14px 0;display:flex;flex-direction:column;gap:10px}
+.fw-b>*{flex:none}
+.fw-d{flex:none;padding:8px 12px 12px}
+.th-h{display:flex;gap:8px;align-items:flex-start;padding:10px 12px 8px}
+.gl{position:absolute;background:var(--bg2);border-radius:16px;box-shadow:0 0 0 1px var(--line),0 30px 80px rgba(0,0,0,.5);display:flex;flex-direction:column;overflow:hidden;z-index:4}
+.gl-h{height:46px;display:flex;align-items:center;gap:10px;padding:0 8px 0 18px;border-bottom:1px solid var(--line);flex:none}
+.gl-tr{flex:1;min-height:0;display:flex;gap:16px;align-items:flex-start;justify-content:center;padding:20px 0;overflow:hidden}
+.gl-c{flex:none}
+.gl-c.side{opacity:.35}
+.gl-nav{display:flex;justify-content:center;gap:8px;padding:0 0 16px;flex:none}
+.gl-nb{width:32px;height:32px;border-radius:9px;background:var(--bg3);display:grid;place-items:center;color:var(--tx)}
+.tl-r{display:flex;gap:10px;padding:8px 2px;font-size:12.5px;min-width:0}
+.tl-r+.tl-r{box-shadow:inset 0 1px 0 var(--line)}
+.tl-r .tm{color:var(--tx3);font-size:11.5px;width:38px;flex:none;padding-top:1px;font-variant-numeric:tabular-nums}
+.tl-r .ic{color:var(--tx3);margin-top:1px}
+.tl-r .w{color:var(--tx2)}
+.tl-r>div{min-width:0}
+.ap-cc{flex:1;min-height:0;overflow:hidden;padding:4px 12px 0;display:flex;flex-direction:column;gap:10px;background-color:var(--bg2);background-image:radial-gradient(circle,var(--line) 1px,transparent 1.3px);background-size:20px 20px}
+.ap-cc>*{flex:none}
+.ap-cc .cc-blk,.ap-cc .cc-mgr{position:relative}
+.ap-cc .cc-t{font-size:15px}.ap-cc .cc-p{font-size:13.5px}.ap-cc .sc{font-size:12px;line-height:20px}.ap-cc .cc-f{font-size:12.5px}.ap-cc .cc-bh{font-size:14px;height:42px}
+.toast{display:flex;align-items:center;gap:10px;background:var(--bg4);border-radius:10px;padding:8px 8px 8px 14px;font-size:12.5px;box-shadow:0 10px 30px rgba(0,0,0,.35)}
+
+.shots4{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;align-items:start}
+@container (max-width:760px){.shots4{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}}
+.shots4 figure{margin:0}.shots4 img{width:100%;height:auto;display:block;border-radius:8px;border:1px solid var(--pg-bd)}.shots4 figcaption{font-size:12px;color:var(--pg-mu);margin-top:5px}
+.two{display:grid;grid-template-columns:minmax(0,1fr);gap:26px;margin-top:8px}
+.rule{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px 40px;margin-top:14px}
+@container (max-width:800px){.rule{grid-template-columns:minmax(0,1fr)}}
+.rule h3{margin:0 0 3px}.rule p,.rule li{color:var(--pg-mu);font-size:14px}.rule ul{margin:0;padding-left:18px}.rule li{margin:3px 0}
+</style></head><body><div class="pg">
+<div class="eyebrow">Редизайн Geniro · шаг 5 из 13</div>
+<h1>Command center</h1>
+<p class="lead">Устройство страницы я не трогаю — оно сложилось из ваших прежних решений. Меняется вид: меньше рамок и значков, те же строки и карточки, что в Chats. Ниже два экрана десктопа, планшет и телефон, затем каждое состояние отдельно.</p>
+<div class="bar"><div class="seg" role="group" aria-label="Тема макета"><button type="button" data-setth="dark" aria-pressed="true">Тёмная</button><button type="button" data-setth="light" aria-pressed="false">Светлая</button></div></div>
+<div class="two">
+<figure class="" style="margin:0"><div class="fit" data-w="1280" data-h="800" style="max-width:1280px;aspect-ratio:1280/800"><div><div class="mk desk" data-dir="a" data-pal="ink" data-th="dark" role="img" aria-label="Command center, десктоп: менеджер, три проектных блока, карточки тредов"><div class="a-tb"><span class="lights"><i></i><i></i><i></i></span><div class="a-cmd"><i data-lucide="search" class="ic s"></i><span class="grow">Search chats, teams, tasks…</span><span class="kbd">⌘K</span></div><div class="a-tbr"><span class="a-need"><i data-lucide="message-circle-question" class="ic s"></i>3 need you <span class="kbd">⌘J</span></span><i data-lucide="layers" class="ic "></i><i data-lucide="activity" class="ic "></i></div></div><div class="a-body"><div class="a-rail"><div class="a-ni"><i data-lucide="message-square" class="ic "></i><span>Chats</span><span class="a-badge">3</span></div><div class="a-ni on"><i data-lucide="radio-tower" class="ic "></i><span>Command</span></div><div class="a-ni "><i data-lucide="users-round" class="ic "></i><span>Teams</span></div><div class="a-ni "><i data-lucide="square-kanban" class="ic "></i><span>Tasks</span></div><div class="a-ni "><i data-lucide="folder-git-2" class="ic "></i><span>Projects</span></div><div class="a-ni "><i data-lucide="book-open" class="ic "></i><span>Knowledge</span></div><div class="a-ni "><i data-lucide="chart-column" class="ic "></i><span>Stats</span></div><span class="grow"></span><div class="a-ni"><i data-lucide="settings" class="ic "></i><span>Settings</span></div></div><div class="a-main" style="border-radius:10px 0 0 0;overflow:hidden"><div class="cc-hd"><span class="t">Command center</span><span class="n-chip" style="color:var(--tx2)">All projects <i data-lucide="chevron-down" class="ic xs fa"></i></span><span class="t-sep"></span><span class="cc-lg"><i style="background:var(--bad)"></i>Blocked <b class="num">1</b></span><span class="cc-lg"><i style="background:var(--att)"></i>Question <b class="num">1</b></span><span class="cc-lg"><i style="background:var(--run)"></i>Working <b class="num">3</b></span><span class="cc-lg"><i style="background:var(--tx3)"></i>Quiet <b class="num">4</b></span><span class="grow"></span><span class="cc-need"><i data-lucide="message-circle-question" class="ic s"></i>Needs you <span class="n num">3</span></span><span class="a-ib " style="width:auto;padding:0 8px;gap:6px;display:inline-flex;font-size:12.5px;color:var(--tx2)"><i data-lucide="history" class="ic "></i>Timeline</span></div>
+<div class="cc-cv"><svg class="cc-wr"><path d="M608 78 V104"/><path d="M292 104 H1002"/><path d="M292 104 V126"/><path d="M714 104 V126"/><path d="M1002 104 V126"/></svg>
+<div class="cc-mgr" style="left:458px;top:18px;width:300px"><span class="cc-mi"><i data-lucide="radio-tower" class="ic "></i></span><div class="grow"><div class="row" style="gap:8px"><b style="font-size:13.5px">Manager</b><span class="sc">Idle</span></div><div class="fa tr" style="font-size:12px;margin-top:1px">claude · active 3m ago · 9 threads</div></div></div>
+<div class="cc-blk" style="--pc:#7ba4d8;left:24px;top:126px;width:536px"><div class="cc-bh"><i class="l-gd" style="background:#7ba4d8"></i><span class="tr">Atlas</span><span class="n">4 threads · 1 working</span></div><div class="cc-grid" style="grid-template-columns:repeat(2,minmax(0,1fr))"><div class="cc-c  ask  "><div class="cc-tr"><span class="a-st"><i data-lucide="message-circle-question" class="ic s att"></i></span><span class="cc-t">Fix the login redirect loop</span></div><div class="cc-ch"><span class="sc att">Question for you</span><span class="sc">claude</span></div><div class="cc-p">Asks: Which fix should the login redirect take?</div><div class="cc-f"><span class="num">6m</span><span class="grow"></span><span class="btn p " style="height:24px;padding:0 10px">Answer</span></div></div><div class="cc-c    "><div class="cc-tr"><span class="a-st"><span class="spin"></span></span><span class="cc-t">Checkout: retry failed payments</span></div><div class="cc-ch"><span class="sc" style="color:var(--tx)">Working</span><span class="sc">Dev Team</span><span class="sc"><i data-lucide="git-pull-request" class="ic xs"></i>#482</span><span class="sc"><i data-lucide="square-kanban" class="ic xs"></i>ATL-41</span></div><div class="cc-p">Mira is waiting for Tess — the regression test is running.</div><div class="cc-f"><span class="num">2h 14m</span></div></div><div class="cc-c    "><div class="cc-tr"><span class="a-st"><i data-lucide="check" class="ic s ok"></i></span><span class="cc-t">Refactor the crawler queue</span></div><div class="cc-ch"><span class="sc ok">Done</span><span class="sc">Dev Team</span><span class="sc"><i data-lucide="git-pull-request" class="ic xs"></i>#479</span></div><div class="cc-p">Merged. Queue workers now back off with jitter.</div><div class="cc-f"><span class="num">3h</span><span class="grow"></span><span class="btn s " style="height:24px;padding:0 9px">Archive</span></div></div><div class="cc-c   dim "><div class="cc-tr"><span class="a-st"><i data-lucide="circle" class="ic s fa"></i></span><span class="cc-t">Audit token usage per team</span></div><div class="cc-ch"><span class="sc">Idle</span><span class="sc">claude</span></div><div class="cc-p">Report saved to the knowledge store.</div><div class="cc-f"><span class="num">1d</span></div></div></div></div>
+<div class="cc-blk" style="--pc:#b294d3;left:576px;top:126px;width:276px"><div class="cc-bh"><i class="l-gd" style="background:#b294d3"></i><span class="tr">Geniro app</span><span class="n">3 threads · 1 working</span></div><div class="cc-grid" style="grid-template-columns:repeat(1,minmax(0,1fr))"><div class="cc-c blk   "><div class="cc-tr"><span class="a-st"><i data-lucide="circle-x" class="ic s bad"></i></span><span class="cc-t">Flaky e2e on Safari</span></div><div class="cc-ch"><span class="sc bad">Failed</span><span class="sc">cursor</span></div><div class="cc-p">Run interrupted — the CLI exited with code 1.</div><div class="cc-f"><span class="num">1h</span></div></div><div class="cc-c    "><div class="cc-tr"><span class="a-st"><span class="spin"></span></span><span class="cc-t">Migrate billing webhooks to v2</span></div><div class="cc-ch"><span class="sc" style="color:var(--tx)">Working</span><span class="sc">codex</span><span class="sc"><i data-lucide="square-kanban" class="ic xs"></i>GEN-363</span></div><div class="cc-p">Running the test suite after porting the handlers.</div><div class="cc-f"><span class="num">12m</span></div></div><div class="cc-c    "><div class="cc-tr"><span class="a-st"><i data-lucide="pause" class="ic s fa"></i></span><span class="cc-t">Seed data for the demo stand</span></div><div class="cc-ch"><span class="sc">Awaiting reply</span><span class="sc">codex</span></div><div class="cc-p">The manager asked for the fixture list; waiting for its reply.</div><div class="cc-f"><span class="num">4m</span></div></div></div></div>
+<div class="cc-blk" style="--pc:var(--tx3);left:868px;top:126px;width:276px"><div class="cc-bh"><i class="l-gd" style="background:var(--tx3)"></i><span class="tr">No project</span><span class="n">2 threads</span></div><div class="cc-grid" style="grid-template-columns:repeat(1,minmax(0,1fr))"><div class="cc-c    "><div class="cc-tr"><span class="a-st"><i data-lucide="circle" class="ic s fa"></i></span><span class="cc-t">Draft release notes 4.12</span></div><div class="cc-ch"><span class="sc">Idle</span><span class="sc">claude</span></div><div class="cc-p">Notes are ready for review.</div><div class="cc-f"><span class="num">20m</span></div></div><div class="cc-c   dim "><div class="cc-tr"><span class="a-st"><i data-lucide="circle" class="ic s fa"></i></span><span class="cc-t">Compare retry strategies</span></div><div class="cc-ch"><span class="sc">Idle</span><span class="sc">claude</span></div><div class="cc-p">Stopped by you.</div><div class="cc-f"><span class="num">2d</span></div></div></div></div>
+<div class="cc-zoom"><span class="a-ib"><i data-lucide="plus" class="ic "></i></span><span class="a-ib"><i data-lucide="minus" class="ic "></i></span><span class="a-ib"><i data-lucide="maximize" class="ic "></i></span></div><div class="cc-fab"><div class="cc-wt"><span class="avs" style="--avs-ring:var(--bg3)"><span class="av m live">M</span><span class="av t live">T</span></span><span class="num">3 working</span></div><div class="cc-chat"><i data-lucide="message-square" class="ic l"></i><span class="n num">1</span></div></div></div></div></div></div></div></div><figcaption class="frame-cap">Десктоп 1280 × 800: менеджер, три проектных блока, карточки по вниманию. Данные синтетические.</figcaption></figure>
+<figure class="" style="margin:0"><div class="fit" data-w="1280" data-h="800" style="max-width:1280px;aspect-ratio:1280/800"><div><div class="mk desk" data-dir="a" data-pal="ink" data-th="dark" role="img" aria-label="Command center, десктоп: карточка треда раскрыта на месте, окно менеджера открыто"><div class="a-tb"><span class="lights"><i></i><i></i><i></i></span><div class="a-cmd"><i data-lucide="search" class="ic s"></i><span class="grow">Search chats, teams, tasks…</span><span class="kbd">⌘K</span></div><div class="a-tbr"><span class="a-need"><i data-lucide="message-circle-question" class="ic s"></i>3 need you <span class="kbd">⌘J</span></span><i data-lucide="layers" class="ic "></i><i data-lucide="activity" class="ic "></i></div></div><div class="a-body"><div class="a-rail"><div class="a-ni"><i data-lucide="message-square" class="ic "></i><span>Chats</span><span class="a-badge">3</span></div><div class="a-ni on"><i data-lucide="radio-tower" class="ic "></i><span>Command</span></div><div class="a-ni "><i data-lucide="users-round" class="ic "></i><span>Teams</span></div><div class="a-ni "><i data-lucide="square-kanban" class="ic "></i><span>Tasks</span></div><div class="a-ni "><i data-lucide="folder-git-2" class="ic "></i><span>Projects</span></div><div class="a-ni "><i data-lucide="book-open" class="ic "></i><span>Knowledge</span></div><div class="a-ni "><i data-lucide="chart-column" class="ic "></i><span>Stats</span></div><span class="grow"></span><div class="a-ni"><i data-lucide="settings" class="ic "></i><span>Settings</span></div></div><div class="a-main" style="border-radius:10px 0 0 0;overflow:hidden"><div class="cc-hd"><span class="t">Command center</span><span class="n-chip" style="color:var(--tx2)">All projects <i data-lucide="chevron-down" class="ic xs fa"></i></span><span class="t-sep"></span><span class="cc-lg"><i style="background:var(--bad)"></i>Blocked <b class="num">1</b></span><span class="cc-lg"><i style="background:var(--att)"></i>Question <b class="num">1</b></span><span class="cc-lg"><i style="background:var(--run)"></i>Working <b class="num">3</b></span><span class="cc-lg"><i style="background:var(--tx3)"></i>Quiet <b class="num">4</b></span><span class="grow"></span><span class="cc-need"><i data-lucide="message-circle-question" class="ic s"></i>Needs you <span class="n num">3</span></span><span class="a-ib " style="width:auto;padding:0 8px;gap:6px;display:inline-flex;font-size:12.5px;color:var(--tx2)"><i data-lucide="history" class="ic "></i>Timeline</span></div>
+<div class="cc-cv"><svg class="cc-wr"><path d="M608 78 V104"/><path d="M292 104 H1002"/><path d="M292 104 V126"/><path d="M714 104 V126"/><path d="M1002 104 V126"/></svg>
+<div class="cc-mgr" style="left:458px;top:18px;width:300px"><span class="cc-mi"><i data-lucide="radio-tower" class="ic "></i></span><div class="grow"><div class="row" style="gap:8px"><b style="font-size:13.5px">Manager</b><span class="sc">Idle</span></div><div class="fa tr" style="font-size:12px;margin-top:1px">claude · active 3m ago · 9 threads</div></div></div>
+<div class="cc-blk" style="--pc:#7ba4d8;left:24px;top:126px;width:536px"><div class="cc-bh"><i class="l-gd" style="background:#7ba4d8"></i><span class="tr">Atlas</span><span class="n">4 threads · 1 working</span></div><div class="cc-grid" style="grid-template-columns:repeat(2,minmax(0,1fr))"><div class="cc-c" style="grid-column:1/-1;padding:0;box-shadow:0 0 0 1px var(--tx3)"><div class="th-h"><span class="a-st" style="margin-top:3px"><span class="spin"></span></span><div class="grow"><div class="cc-t" style="-webkit-line-clamp:1">Checkout: retry failed payments</div><div class="cc-ch" style="margin-top:5px"><span class="sc" style="color:var(--tx)">Working</span><span class="sc">Dev Team</span><span class="sc"><i data-lucide="git-pull-request" class="ic xs"></i>#482</span></div></div><span class="q-ib"><i data-lucide="chevron-up" class="ic s"></i></span><span class="q-ib"><i data-lucide="archive" class="ic s"></i></span><span class="q-ib"><i data-lucide="arrow-up-right" class="ic s"></i></span></div>
+<div style="border-top:1px solid var(--line);padding:12px 12px 0;display:flex;flex-direction:column;gap:10px">
+<div class="a-line"><i data-lucide="chevron-right" class="ic s"></i><span class="tr">Read 2 files, searched code, ran 1 command</span></div>
+<div class="a-prose" style="font-size:13.5px"><div class="a-who"><span class="av m ">M</span><b>Mira</b><span>Manager</span></div>Kenji fixes the key derivation, Tess writes the regression test.</div>
+<div class="a-team" style="background:var(--bg2)"><div class="a-call" style="padding:8px 10px"><div class="a-call-av"><span class="av m ">M</span><i data-lucide="arrow-right" class="ic xs"></i><span class="av t ">T</span></div><div class="grow"><div class="a-ct tr">Regression test for the double charge</div><div class="a-cs tr">Tess — running the payment suite…</div></div><span class="a-state num"><span class="spin"></span>48s</span></div></div>
+<div class="a-live"><span class="spin"></span><span class="shim tr">Mira is waiting for Tess</span><span class="fa num nw">48s</span></div></div>
+<div style="padding:10px 12px 12px;position:relative"><div class="c-one" style="background:var(--bg2)"><i data-lucide="paperclip" class="ic mu"></i><span class="grow tr" style="margin-left:6px">Write to this thread…</span><span class="c-stop"><i data-lucide="square" class="ic xs"></i></span></div><span style="position:absolute;right:3px;bottom:3px;color:var(--tx3)"><i data-lucide="grip" class="ic xs"></i></span></div></div><div class="cc-c  ask  "><div class="cc-tr"><span class="a-st"><i data-lucide="message-circle-question" class="ic s att"></i></span><span class="cc-t">Fix the login redirect loop</span></div><div class="cc-ch"><span class="sc att">Question for you</span><span class="sc">claude</span></div><div class="cc-p">Asks: Which fix should the login redirect take?</div><div class="cc-f"><span class="num">6m</span><span class="grow"></span><span class="btn p " style="height:24px;padding:0 10px">Answer</span></div></div><div class="cc-c    "><div class="cc-tr"><span class="a-st"><i data-lucide="check" class="ic s ok"></i></span><span class="cc-t">Refactor the crawler queue</span></div><div class="cc-ch"><span class="sc ok">Done</span><span class="sc">Dev Team</span><span class="sc"><i data-lucide="git-pull-request" class="ic xs"></i>#479</span></div><div class="cc-p">Merged. Queue workers now back off with jitter.</div><div class="cc-f"><span class="num">3h</span><span class="grow"></span><span class="btn s " style="height:24px;padding:0 9px">Archive</span></div></div></div></div>
+<div class="cc-blk" style="--pc:#b294d3;left:576px;top:126px;width:276px"><div class="cc-bh"><i class="l-gd" style="background:#b294d3"></i><span class="tr">Geniro app</span><span class="n">3 threads · 1 working</span></div><div class="cc-grid" style="grid-template-columns:repeat(1,minmax(0,1fr))"><div class="cc-c blk   "><div class="cc-tr"><span class="a-st"><i data-lucide="circle-x" class="ic s bad"></i></span><span class="cc-t">Flaky e2e on Safari</span></div><div class="cc-ch"><span class="sc bad">Failed</span><span class="sc">cursor</span></div><div class="cc-p">Run interrupted — the CLI exited with code 1.</div><div class="cc-f"><span class="num">1h</span></div></div><div class="cc-c    "><div class="cc-tr"><span class="a-st"><span class="spin"></span></span><span class="cc-t">Migrate billing webhooks to v2</span></div><div class="cc-ch"><span class="sc" style="color:var(--tx)">Working</span><span class="sc">codex</span><span class="sc"><i data-lucide="square-kanban" class="ic xs"></i>GEN-363</span></div><div class="cc-p">Running the test suite after porting the handlers.</div><div class="cc-f"><span class="num">12m</span></div></div><div class="cc-c    "><div class="cc-tr"><span class="a-st"><i data-lucide="pause" class="ic s fa"></i></span><span class="cc-t">Seed data for the demo stand</span></div><div class="cc-ch"><span class="sc">Awaiting reply</span><span class="sc">codex</span></div><div class="cc-p">The manager asked for the fixture list; waiting for its reply.</div><div class="cc-f"><span class="num">4m</span></div></div></div></div>
+<div class="cc-blk" style="--pc:var(--tx3);left:868px;top:126px;width:276px"><div class="cc-bh"><i class="l-gd" style="background:var(--tx3)"></i><span class="tr">No project</span><span class="n">2 threads</span></div><div class="cc-grid" style="grid-template-columns:repeat(1,minmax(0,1fr))"><div class="cc-c    "><div class="cc-tr"><span class="a-st"><i data-lucide="circle" class="ic s fa"></i></span><span class="cc-t">Draft release notes 4.12</span></div><div class="cc-ch"><span class="sc">Idle</span><span class="sc">claude</span></div><div class="cc-p">Notes are ready for review.</div><div class="cc-f"><span class="num">20m</span></div></div><div class="cc-c   dim "><div class="cc-tr"><span class="a-st"><i data-lucide="circle" class="ic s fa"></i></span><span class="cc-t">Compare retry strategies</span></div><div class="cc-ch"><span class="sc">Idle</span><span class="sc">claude</span></div><div class="cc-p">Stopped by you.</div><div class="cc-f"><span class="num">2d</span></div></div></div></div>
+<div class="fw" style="right:16px;top:60px;width:400px;height:580px"><div class="fw-h"><i data-lucide="radio-tower" class="ic s att"></i><b>Manager</b><span class="sc">Idle</span><span class="grow"></span><span class="a-ib"><i data-lucide="minus" class="ic "></i></span><span class="a-ib"><i data-lucide="maximize-2" class="ic "></i></span><span class="a-ib"><i data-lucide="x" class="ic "></i></span></div>
+<div class="fw-b"><div class="a-user"><div class="a-bub" style="font-size:13.5px">What needs me right now?</div></div>
+<div class="a-prose" style="font-size:13.5px">One thread is waiting for your answer, one failed. The rest are working or quiet.</div>
+<div class="ev"><i data-lucide="circle-x" class="ic s bad"></i><span class="tr"><b>Flaky e2e on Safari</b> failed — the CLI exited with code 1</span><span class="btn g" style="height:22px">Open</span></div>
+<div class="k need"><div class="k-h"><i data-lucide="message-circle-question" class="ic s"></i><span class="t tr">Fix the login redirect loop</span><span class="m">asks</span><span class="x"><span class="btn g" style="height:22px;padding:0 4px">Open chat</span></span></div><div class="k-q" style="font-size:13.5px">Which fix should the login redirect take?</div><div class="k-b" style="padding-bottom:8px"><div class="opt-r "><i class="rad "></i><div><div class="o-t">Clear the stale session</div><div class="o-d">The smaller change.</div></div></div><div class="opt-r "><i class="rad "></i><div><div class="o-t">Follow the return address</div><div class="o-d">Keeps the session.</div></div></div></div><div class="k-f"><span class="btn p off">Next question</span><span class="fa" style="font-size:12px"><i data-lucide="chevron-right" class="ic xs"></i></span><span class="fa" style="font-size:12px;margin-left:-4px">Show a few messages</span><span class="grow"></span><span class="btn g ">Decline</span></div></div></div>
+<div class="fw-d"><div class="c-one"><i data-lucide="paperclip" class="ic mu"></i><span class="grow tr" style="margin-left:6px">What should your threads do?</span><span class="n-chip" style="color:var(--tx)"><i data-lucide="bot" class="ic s"></i>claude <i data-lucide="chevron-down" class="ic xs fa"></i></span><span class="n-send off" style="margin-left:2px"><i data-lucide="arrow-up" class="ic "></i></span></div></div></div>
+<div class="cc-fab"><div class="cc-wt"><span class="avs" style="--avs-ring:var(--bg3)"><span class="av m live">M</span><span class="av t live">T</span></span><span class="num">3 working</span></div><div class="cc-chat" style="background:var(--bg4);color:var(--tx)"><i data-lucide="message-square" class="ic l"></i></div></div></div></div></div></div></div></div><figcaption class="frame-cap">Десктоп: карточка треда раскрыта на месте, поверх холста — окно менеджера с вопросом треда.</figcaption></figure>
+</div>
+<div class="stage2" style="grid-template-columns:minmax(0,1.62fr) repeat(2,minmax(0,1fr))">
+<figure class="tabf" style="margin:0"><div class="fit" data-w="834" data-h="1112" style="max-width:834px;aspect-ratio:834/1112"><div><div class="mk tab" data-dir="a" data-pal="ink" data-th="dark" role="img" aria-label="Command center, планшет: галерея Needs you поверх холста"><div class="tab-sb"><span>9:41</span><span class="row" style="gap:5px"><i data-lucide="wifi" class="ic s"></i><i data-lucide="battery-full" class="ic "></i></span></div><div class="a-body"><div class="a-rail"><div class="a-ni"><i data-lucide="message-square" class="ic "></i><span>Chats</span><span class="a-badge">3</span></div><div class="a-ni on"><i data-lucide="radio-tower" class="ic "></i><span>Command</span></div><div class="a-ni "><i data-lucide="users-round" class="ic "></i><span>Teams</span></div><div class="a-ni "><i data-lucide="square-kanban" class="ic "></i><span>Tasks</span></div><div class="a-ni "><i data-lucide="folder-git-2" class="ic "></i><span>Projects</span></div><div class="a-ni "><i data-lucide="book-open" class="ic "></i><span>Knowledge</span></div><div class="a-ni "><i data-lucide="chart-column" class="ic "></i><span>Stats</span></div><span class="grow"></span><div class="a-ni"><i data-lucide="settings" class="ic "></i><span>Settings</span></div></div><div class="a-main" style="border-radius:12px 0 0 0;overflow:hidden"><div class="cc-hd"><span class="t">Command center</span><span class="n-chip" style="color:var(--tx2)">All projects <i data-lucide="chevron-down" class="ic xs fa"></i></span><span class="grow"></span><span class="cc-need"><i data-lucide="message-circle-question" class="ic s"></i>Needs you <span class="n num">3</span></span><span class="a-ib " style="width:auto;padding:0 8px;gap:6px;display:inline-flex;font-size:12.5px;color:var(--tx2)"><i data-lucide="history" class="ic "></i></span></div>
+<div class="cc-cv"><svg class="cc-wr"><path d="M385 78 V104"/><path d="M292 104 H500"/><path d="M292 104 V126"/></svg>
+<div class="cc-mgr" style="left:255px;top:18px;width:260px"><span class="cc-mi"><i data-lucide="radio-tower" class="ic "></i></span><div class="grow"><div class="row" style="gap:8px"><b style="font-size:13.5px">Manager</b><span class="sc">Idle</span></div><div class="fa tr" style="font-size:12px;margin-top:1px">claude · active 3m ago · 9 threads</div></div></div>
+<div class="cc-blk" style="--pc:#7ba4d8;left:24px;top:126px;width:536px"><div class="cc-bh"><i class="l-gd" style="background:#7ba4d8"></i><span class="tr">Atlas</span><span class="n">4 threads · 1 working</span></div><div class="cc-grid" style="grid-template-columns:repeat(2,minmax(0,1fr))"><div class="cc-c  ask  "><div class="cc-tr"><span class="a-st"><i data-lucide="message-circle-question" class="ic s att"></i></span><span class="cc-t">Fix the login redirect loop</span></div><div class="cc-ch"><span class="sc att">Question for you</span><span class="sc">claude</span></div><div class="cc-p">Asks: Which fix should the login redirect take?</div><div class="cc-f"><span class="num">6m</span><span class="grow"></span><span class="btn p " style="height:24px;padding:0 10px">Answer</span></div></div><div class="cc-c    "><div class="cc-tr"><span class="a-st"><span class="spin"></span></span><span class="cc-t">Checkout: retry failed payments</span></div><div class="cc-ch"><span class="sc" style="color:var(--tx)">Working</span><span class="sc">Dev Team</span><span class="sc"><i data-lucide="git-pull-request" class="ic xs"></i>#482</span><span class="sc"><i data-lucide="square-kanban" class="ic xs"></i>ATL-41</span></div><div class="cc-p">Mira is waiting for Tess — the regression test is running.</div><div class="cc-f"><span class="num">2h 14m</span></div></div><div class="cc-c    "><div class="cc-tr"><span class="a-st"><i data-lucide="check" class="ic s ok"></i></span><span class="cc-t">Refactor the crawler queue</span></div><div class="cc-ch"><span class="sc ok">Done</span><span class="sc">Dev Team</span><span class="sc"><i data-lucide="git-pull-request" class="ic xs"></i>#479</span></div><div class="cc-p">Merged. Queue workers now back off with jitter.</div><div class="cc-f"><span class="num">3h</span><span class="grow"></span><span class="btn s " style="height:24px;padding:0 9px">Archive</span></div></div><div class="cc-c   dim "><div class="cc-tr"><span class="a-st"><i data-lucide="circle" class="ic s fa"></i></span><span class="cc-t">Audit token usage per team</span></div><div class="cc-ch"><span class="sc">Idle</span><span class="sc">claude</span></div><div class="cc-p">Report saved to the knowledge store.</div><div class="cc-f"><span class="num">1d</span></div></div></div></div>
+<div class="cc-blk" style="--pc:#b294d3;left:24px;top:446px;width:276px"><div class="cc-bh"><i class="l-gd" style="background:#b294d3"></i><span class="tr">Geniro app</span><span class="n">3 threads · 1 working</span></div><div class="cc-grid" style="grid-template-columns:repeat(1,minmax(0,1fr))"><div class="cc-c blk   "><div class="cc-tr"><span class="a-st"><i data-lucide="circle-x" class="ic s bad"></i></span><span class="cc-t">Flaky e2e on Safari</span></div><div class="cc-ch"><span class="sc bad">Failed</span><span class="sc">cursor</span></div><div class="cc-p">Run interrupted — the CLI exited with code 1.</div><div class="cc-f"><span class="num">1h</span></div></div><div class="cc-c    "><div class="cc-tr"><span class="a-st"><span class="spin"></span></span><span class="cc-t">Migrate billing webhooks to v2</span></div><div class="cc-ch"><span class="sc" style="color:var(--tx)">Working</span><span class="sc">codex</span><span class="sc"><i data-lucide="square-kanban" class="ic xs"></i>GEN-363</span></div><div class="cc-p">Running the test suite after porting the handlers.</div><div class="cc-f"><span class="num">12m</span></div></div></div></div>
+<div class="cc-blk" style="--pc:var(--tx3);left:316px;top:446px;width:276px"><div class="cc-bh"><i class="l-gd" style="background:var(--tx3)"></i><span class="tr">No project</span><span class="n">2 threads</span></div><div class="cc-grid" style="grid-template-columns:repeat(1,minmax(0,1fr))"><div class="cc-c    "><div class="cc-tr"><span class="a-st"><i data-lucide="circle" class="ic s fa"></i></span><span class="cc-t">Draft release notes 4.12</span></div><div class="cc-ch"><span class="sc">Idle</span><span class="sc">claude</span></div><div class="cc-p">Notes are ready for review.</div><div class="cc-f"><span class="num">20m</span></div></div><div class="cc-c   dim "><div class="cc-tr"><span class="a-st"><i data-lucide="circle" class="ic s fa"></i></span><span class="cc-t">Compare retry strategies</span></div><div class="cc-ch"><span class="sc">Idle</span><span class="sc">claude</span></div><div class="cc-p">Stopped by you.</div><div class="cc-f"><span class="num">2d</span></div></div></div></div>
+</div></div></div><div class="scrim" style="top:26px"></div><div class="gl" style="left:64px;right:40px;top:150px;height:600px"><div class="gl-h"><b style="font-size:14px">Needs you</b><span class="fa num" style="font-size:12.5px">2 of 3</span><span class="fa" style="font-size:12.5px">· 1 question · 1 failed · 1 finished</span><span class="grow"></span><span class="a-ib"><i data-lucide="x" class="ic "></i></span></div><div class="gl-tr"><div class="gl-c side"><div class="k" style="width:440px"><div class="k-h"><i data-lucide="circle-x" class="ic s bad"></i><span class="t tr">Flaky e2e on Safari</span><span class="m">failed · 1h</span></div><div class="k-sub">Run interrupted — the CLI exited with code 1. The conversation is kept.</div><div class="k-f"><span class="btn p ">Retry</span><span class="btn s ">Open chat</span><span class="grow"></span><span class="btn g ">Archive</span></div></div></div><div class="gl-c"><div class="k need" style="width:440px"><div class="k-h"><i data-lucide="message-circle-question" class="ic s"></i><span class="t tr">Fix the login redirect loop</span><span class="m">claude asks · 2 questions</span><span class="x"><span class="btn g" style="height:22px;padding:0 4px">Go to thread</span></span></div><div class="k-tabs"><span class="k-tab on">Fix</span><span class="k-tab">Scope</span></div><div class="k-q">Which fix should the login redirect take?</div><div class="k-b" style="padding-bottom:8px"><div class="opt-r on"><i class="rad on"></i><div><div class="o-t">Clear the stale session</div><div class="o-d">Sign the user out first, then send them to the sign-in page. The smaller change.</div></div></div><div class="opt-r "><i class="rad "></i><div><div class="o-t">Follow the return address</div><div class="o-d">Keep the session and send the user back to the page they asked for.</div></div></div><div class="k-in" style="margin-top:6px">Or type your own answer…</div></div><div class="k-f"><span class="btn p ">Next question</span><span class="fa" style="font-size:12px">1 of 2 answered</span><span class="grow"></span><span class="btn g ">Decline</span></div></div></div><div class="gl-c side"><div class="k" style="width:440px"><div class="k-h"><i data-lucide="check" class="ic s ok"></i><span class="t tr">Refactor the crawler queue</span><span class="m">finished · 3h</span></div><div class="k-sub">Merged. Queue workers now back off with jitter. Pull request #479.</div><div class="k-f"><span class="btn p ">Archive</span><span class="btn s ">Open chat</span></div></div></div></div><div class="gl-nav"><span class="gl-nb"><i data-lucide="chevron-left" class="ic "></i></span><span class="gl-nb"><i data-lucide="chevron-right" class="ic "></i></span></div></div></div></div></div><figcaption class="frame-cap">Планшет: галерея «Needs you» — одна карточка, соседние видны по краям</figcaption></figure>
+<figure class="" style="margin:0"><div class="fit" data-w="390" data-h="844" style="max-width:390px;aspect-ratio:390/844"><div><div class="mk phone" data-dir="a" data-pal="ink" data-th="dark" role="img" aria-label="Command center, телефон: проекты и треды одной колонкой"><div class="sb"><span>9:41</span><span class="row"><i data-lucide="signal" class="ic s"></i><i data-lucide="wifi" class="ic s"></i><i data-lucide="battery-full" class="ic l"></i></span></div>
+<div class="ap-h"><span class="ttl grow" style="font-size:20px">Command center</span><span class="cc-need" style="height:32px;border-radius:16px"><i data-lucide="message-circle-question" class="ic s"></i><span class="n num">3</span></span><span class="ap-ib"><i data-lucide="history" class="ic l"></i></span></div>
+<div class="ap-qf"><span class="l-q on">All projects <i data-lucide="chevron-down" class="ic xs"></i></span><span class="cc-lg"><i style="background:var(--bad)"></i><b class="num">1</b></span><span class="cc-lg"><i style="background:var(--att)"></i><b class="num">1</b></span><span class="cc-lg"><i style="background:var(--run)"></i><b class="num">3</b></span><span class="cc-lg"><i style="background:var(--tx3)"></i><b class="num">4</b></span></div>
+<div class="ap-cc"><div class="cc-mgr" style=""><span class="cc-mi"><i data-lucide="radio-tower" class="ic "></i></span><div class="grow"><div class="row" style="gap:8px"><b style="font-size:13.5px">Manager</b><span class="sc">Idle</span></div><div class="fa tr" style="font-size:12px;margin-top:1px">claude · active 3m ago · 9 threads</div></div></div>
+<div class="cc-blk" style="--pc:#7ba4d8;"><div class="cc-bh"><i class="l-gd" style="background:#7ba4d8"></i><span class="tr">Atlas</span><span class="n">4 threads · 1 working</span></div><div class="cc-grid" style="grid-template-columns:repeat(1,minmax(0,1fr))"><div class="cc-c  ask  "><div class="cc-tr"><span class="a-st"><i data-lucide="message-circle-question" class="ic s att"></i></span><span class="cc-t">Fix the login redirect loop</span></div><div class="cc-ch"><span class="sc att">Question for you</span><span class="sc">claude</span></div><div class="cc-p">Asks: Which fix should the login redirect take?</div><div class="cc-f"><span class="num">6m</span><span class="grow"></span><span class="btn p " style="height:24px;padding:0 10px">Answer</span></div></div><div class="cc-c    "><div class="cc-tr"><span class="a-st"><span class="spin"></span></span><span class="cc-t">Checkout: retry failed payments</span></div><div class="cc-ch"><span class="sc" style="color:var(--tx)">Working</span><span class="sc">Dev Team</span><span class="sc"><i data-lucide="git-pull-request" class="ic xs"></i>#482</span><span class="sc"><i data-lucide="square-kanban" class="ic xs"></i>ATL-41</span></div><div class="cc-p">Mira is waiting for Tess — the regression test is running.</div><div class="cc-f"><span class="num">2h 14m</span><span class="acts"><i data-lucide="message-square-text" class="ic s"></i><i data-lucide="archive" class="ic s"></i><i data-lucide="arrow-up-right" class="ic s"></i></span></div></div></div></div>
+<div class="cc-blk" style="--pc:#b294d3;"><div class="cc-bh"><i class="l-gd" style="background:#b294d3"></i><span class="tr">Geniro app</span><span class="n">3 threads · 1 working</span></div><div class="cc-grid" style="grid-template-columns:repeat(1,minmax(0,1fr))"><div class="cc-c blk   "><div class="cc-tr"><span class="a-st"><i data-lucide="circle-x" class="ic s bad"></i></span><span class="cc-t">Flaky e2e on Safari</span></div><div class="cc-ch"><span class="sc bad">Failed</span><span class="sc">cursor</span></div><div class="cc-p">Run interrupted — the CLI exited with code 1.</div><div class="cc-f"><span class="num">1h</span><span class="acts"><i data-lucide="message-square-text" class="ic s"></i><i data-lucide="archive" class="ic s"></i><i data-lucide="arrow-up-right" class="ic s"></i></span></div></div></div></div></div>
+<div style="position:absolute;right:14px;bottom:96px;z-index:2"><div class="cc-chat"><i data-lucide="message-square" class="ic l"></i><span class="n num">1</span></div></div>
+<div class="ap-tabs"><div class="ap-tab "><i data-lucide="message-square" class="ic "></i><span>Chats</span><span class="a-badge">3</span></div><div class="ap-tab on"><i data-lucide="radio-tower" class="ic "></i><span>Command</span></div><div class="ap-tab "><i data-lucide="square-kanban" class="ic "></i><span>Tasks</span></div><div class="ap-tab "><i data-lucide="users-round" class="ic "></i><span>Teams</span></div><div class="ap-tab "><i data-lucide="ellipsis" class="ic "></i><span>More</span></div></div><div style="background:var(--bg1)"><div class="home"><i></i></div></div></div></div></div><figcaption class="frame-cap">Телефон: проекты и треды одной колонкой</figcaption></figure>
+<figure class="" style="margin:0"><div class="fit" data-w="390" data-h="844" style="max-width:390px;aspect-ratio:390/844"><div><div class="mk phone" data-dir="a" data-pal="ink" data-th="dark" role="img" aria-label="Command center, телефон: чат менеджера на весь экран"><div class="sb"><span>9:41</span><span class="row"><i data-lucide="signal" class="ic s"></i><i data-lucide="wifi" class="ic s"></i><i data-lucide="battery-full" class="ic l"></i></span></div>
+<div class="ap-th"><span class="ap-ib"><i data-lucide="x" class="ic l"></i></span><div class="grow"><div class="t tr">Manager</div><div class="s"><span class="tr">claude · idle · 9 threads</span></div></div><span class="ap-ib"><i data-lucide="ellipsis" class="ic l"></i></span></div>
+<div class="ap-body"><div class="a-user"><div class="a-bub">What needs me right now?</div></div>
+<div class="a-prose">One thread is waiting for your answer, one failed. The rest are working or quiet.</div>
+<div class="ev" style="font-size:14px"><i data-lucide="circle-x" class="ic s bad"></i><span class="tr"><b>Flaky e2e on Safari</b> failed</span><span class="btn g" style="height:26px">Open</span></div></div>
+<div class="ap-kdock"><div class="k dock"><div class="k-h"><i data-lucide="message-circle-question" class="ic s"></i><span class="t tr">Fix the login redirect loop</span><span class="x"><span class="btn g" style="height:24px;padding:0 4px">Open chat</span></span></div><div class="k-q">Which fix should the login redirect take?</div><div class="k-b" style="padding-bottom:8px"><div class="opt-r on"><i class="rad on"></i><div><div class="o-t">Clear the stale session</div><div class="o-d">The smaller change.</div></div></div><div class="opt-r "><i class="rad "></i><div><div class="o-t">Follow the return address</div><div class="o-d">Keeps the session.</div></div></div></div><div class="k-f"><span class="btn p ">Next question</span><span class="fa" style="font-size:12.5px">1 of 2</span><span class="grow"></span><span class="btn g ">Decline</span></div></div></div>
+<div class="ap-one"><i data-lucide="paperclip" class="ic l mu"></i><span class="grow tr">What should your threads do?</span><span class="n-send off"><i data-lucide="arrow-up" class="ic "></i></span></div><div class="home"><i></i></div></div></div></div><figcaption class="frame-cap">Телефон: чат менеджера на весь экран</figcaption></figure>
+</div>
+
+<section><h2>Что остаётся и что меняется</h2>
+<div class="rule">
+<div><h3>Остаётся, как вы решали раньше</h3><ul><li>Страница — всегда холст; второго вида нет.</li><li>Проект — блок, один провод от менеджера к блоку.</li><li>Карточка раскрывается на месте, открытых может быть сколько угодно.</li><li>Чат менеджера — плавающее окно; «Needs you» — галерея по одной карточке; таймлайн — боковая панель без фильтров.</li><li>Ничего не мигает и не течёт: движется только индикатор работы.</li></ul></div>
+<div><h3>Меняется</h3><ul><li>Шапка — одна строка вместо двух, та же высота, что на всех страницах.</li><li>Блок проекта — спокойная панель с цветной линией сверху вместо пунктирной рамки.</li><li>Карточка: значок статуса слева, как в списке чатов; три значка действий — при наведении.</li><li>Раскрытая карточка — только чат и поле в одну строку, без полосы из семи значков.</li><li>Вопросы, одобрения и события — те же карточки и строки, что в треде.</li></ul></div>
+</div></section>
+
+<section><h2>Все элементы и состояния</h2><p class="lead">Каждый фрагмент — в натуральную величину.</p>
+<h3 class="sph">Карточка треда</h3><div class="spx"><figure class="sp" style="flex-basis:824px"><div class="fit" data-w="824" style="max-width:824px"><div style="width:824px"><div class="mk sp-b sp-pad" data-dir="a" data-pal="ink" data-th="dark"><div class="cc-grid" style="grid-template-columns:repeat(3,minmax(0,1fr))"><div class="cc-c blk   "><div class="cc-tr"><span class="a-st"><i data-lucide="circle-x" class="ic s bad"></i></span><span class="cc-t">Flaky e2e on Safari</span></div><div class="cc-ch"><span class="sc bad">Failed</span><span class="sc">cursor</span></div><div class="cc-p">Run interrupted — the CLI exited with code 1.</div><div class="cc-f"><span class="num">1h</span></div></div><div class="cc-c  ask  "><div class="cc-tr"><span class="a-st"><i data-lucide="message-circle-question" class="ic s att"></i></span><span class="cc-t">Fix the login redirect loop</span></div><div class="cc-ch"><span class="sc att">Question for you</span><span class="sc">claude</span></div><div class="cc-p">Asks: Which fix should the login redirect take?</div><div class="cc-f"><span class="num">6m</span><span class="grow"></span><span class="btn p " style="height:24px;padding:0 10px">Answer</span></div></div><div class="cc-c    "><div class="cc-tr"><span class="a-st"><span class="spin"></span></span><span class="cc-t">Checkout: retry failed payments</span></div><div class="cc-ch"><span class="sc" style="color:var(--tx)">Working</span><span class="sc">Dev Team</span><span class="sc"><i data-lucide="git-pull-request" class="ic xs"></i>#482</span><span class="sc"><i data-lucide="square-kanban" class="ic xs"></i>ATL-41</span></div><div class="cc-p">Mira is waiting for Tess — the regression test is running.</div><div class="cc-f"><span class="num">2h 14m</span></div></div><div class="cc-c    "><div class="cc-tr"><span class="a-st"><i data-lucide="pause" class="ic s fa"></i></span><span class="cc-t">Seed data for the demo stand</span></div><div class="cc-ch"><span class="sc">Awaiting reply</span><span class="sc">codex</span></div><div class="cc-p">The manager asked for the fixture list; waiting for its reply.</div><div class="cc-f"><span class="num">4m</span></div></div><div class="cc-c    "><div class="cc-tr"><span class="a-st"><i data-lucide="circle" class="ic s fa"></i></span><span class="cc-t">Draft release notes 4.12</span></div><div class="cc-ch"><span class="sc">Idle</span><span class="sc">claude</span></div><div class="cc-p">Notes are ready for review.</div><div class="cc-f"><span class="num">20m</span></div></div><div class="cc-c   dim "><div class="cc-tr"><span class="a-st"><i data-lucide="circle" class="ic s fa"></i></span><span class="cc-t">Audit token usage per team</span></div><div class="cc-ch"><span class="sc">Idle</span><span class="sc">claude</span></div><div class="cc-p">Report saved to the knowledge store.</div><div class="cc-f"><span class="num">1d</span></div></div><div class="cc-c    "><div class="cc-tr"><span class="a-st"><i data-lucide="check" class="ic s ok"></i></span><span class="cc-t">Refactor the crawler queue</span></div><div class="cc-ch"><span class="sc ok">Done</span><span class="sc">Dev Team</span><span class="sc"><i data-lucide="git-pull-request" class="ic xs"></i>#479</span></div><div class="cc-p">Merged. Queue workers now back off with jitter.</div><div class="cc-f"><span class="num">3h</span><span class="grow"></span><span class="btn s " style="height:24px;padding:0 9px">Archive</span></div></div><div class="cc-c    hov"><div class="cc-tr"><span class="a-st"><span class="spin"></span></span><span class="cc-t">Migrate billing webhooks to v2</span></div><div class="cc-ch"><span class="sc" style="color:var(--tx)">Working</span><span class="sc">codex</span><span class="sc"><i data-lucide="square-kanban" class="ic xs"></i>GEN-363</span></div><div class="cc-p">Running the test suite after porting the handlers.</div><div class="cc-f"><span class="num">12m</span><span class="acts"><i data-lucide="message-square-text" class="ic s"></i><i data-lucide="archive" class="ic s"></i><i data-lucide="arrow-up-right" class="ic s"></i></span></div></div><div class="cc-c    "><div class="cc-tr"><span class="a-st"><i data-lucide="circle" class="ic s fa"></i></span><span class="cc-t">A deliberately very long conversation title that has to give way before the figures do</span></div><div class="cc-ch"><span class="sc">Idle</span><span class="sc">claude</span><span class="sc"><i data-lucide="git-pull-request" class="ic xs"></i>#14292</span></div><div class="cc-p">A preview that also runs long enough to be cut on its second line, so the card keeps one height.</div><div class="cc-f"><span class="num">5d</span></div></div></div><div class="row" style="margin-top:12px;gap:16px;align-items:stretch"><div class="cc-slot" style="width:260px"></div><div class="cc-more" style="padding-top:0;align-self:center">+ 4 more in this project</div></div></div></div></div><figcaption class="frame-cap">Все состояния. Слева — тот же значок статуса, что в списке чатов; действия появляются при наведении, «Answer» и «Archive» видны всегда.</figcaption></figure></div><h3 class="sph">Менеджер, блок проекта и управление холстом</h3><div class="spx"><figure class="sp" style="flex-basis:300px"><div class="fit" data-w="300" style="max-width:300px"><div style="width:300px"><div class="mk sp-b sp-pad" data-dir="a" data-pal="ink" data-th="dark"><div style="display:flex;flex-direction:column;gap:10px"><div class="cc-mgr" style="position:relative"><span class="cc-mi"><i data-lucide="radio-tower" class="ic "></i></span><div class="grow"><div class="row" style="gap:8px"><b style="font-size:13.5px">Manager</b><span class="sc">Idle</span></div><div class="fa tr" style="font-size:12px;margin-top:1px">claude · active 3m ago · 9 threads</div></div></div><div class="cc-mgr" style="position:relative"><span class="cc-mi"><i data-lucide="radio-tower" class="ic "></i></span><div class="grow"><div class="row" style="gap:8px"><b style="font-size:13.5px">Manager</b><span class="sc" style="color:var(--tx)"><span class="spin" style="width:9px;height:9px"></span>Working</span></div><div class="fa tr" style="font-size:12px;margin-top:1px">claude · reading 2 threads · 9 threads</div></div></div></div></div></div></div><figcaption class="frame-cap">Узел менеджера: свободен и работает.</figcaption></figure><figure class="sp" style="flex-basis:320px"><div class="fit" data-w="320" style="max-width:320px"><div style="width:320px"><div class="mk sp-b sp-pad" data-dir="a" data-pal="ink" data-th="dark"><div style="position:relative;height:214px"><div class="cc-blk" style="--pc:#7ba4d8;left:0;top:0;width:280px"><div class="cc-bh"><i class="l-gd" style="background:#7ba4d8"></i><span class="tr">Atlas</span><span class="n">4 threads · 1 working</span></div><div class="cc-grid" style="grid-template-columns:repeat(1,minmax(0,1fr))"><div class="cc-c    "><div class="cc-tr"><span class="a-st"><span class="spin"></span></span><span class="cc-t">Checkout: retry failed payments</span></div><div class="cc-ch"><span class="sc" style="color:var(--tx)">Working</span><span class="sc">Dev Team</span><span class="sc"><i data-lucide="git-pull-request" class="ic xs"></i>#482</span><span class="sc"><i data-lucide="square-kanban" class="ic xs"></i>ATL-41</span></div><div class="cc-p">Mira is waiting for Tess — the regression test is running.</div><div class="cc-f"><span class="num">2h 14m</span></div></div></div><div class="cc-more">+ 3 more</div></div></div></div></div></div><figcaption class="frame-cap">Блок проекта: цвет проекта — точка в шапке и линия по верхнему краю вместо пунктирной рамки.</figcaption></figure><figure class="sp" style="flex-basis:300px"><div class="fit" data-w="300" style="max-width:300px"><div style="width:300px"><div class="mk sp-b sp-pad" data-dir="a" data-pal="ink" data-th="dark"><div style="display:flex;flex-direction:column;gap:12px;align-items:flex-end"><div class="mn" style="width:200px"><div class="mn-i"><i data-lucide="plus" class="ic s"></i><span>Zoom in</span></div><div class="mn-i"><i data-lucide="minus" class="ic s"></i><span>Zoom out</span></div><div class="mn-i"><i data-lucide="maximize" class="ic s"></i><span>Fit the graph</span></div><div class="mn-sep"></div><div class="mn-i"><i data-lucide="rotate-ccw" class="ic s"></i><span>Reset zoom</span></div><div class="mn-i"><i data-lucide="layout-grid" class="ic s"></i><span>Reset layout</span></div></div><div class="row"><div class="cc-wt"><span class="avs" style="--avs-ring:var(--bg3)"><span class="av m live">M</span><span class="av t live">T</span></span><span class="num">3 working</span></div><div class="cc-chat"><i data-lucide="message-square" class="ic l"></i><span class="n num">1</span></div></div></div></div></div></div><figcaption class="frame-cap">Правый нижний угол: кто работает, чат менеджера со счётчиком, масштаб. Сброс — в том же меню.</figcaption></figure><figure class="sp" style="flex-basis:420px"><div class="fit" data-w="420" style="max-width:420px"><div style="width:420px"><div class="mk sp-b sp-pad" data-dir="a" data-pal="ink" data-th="dark"><div class="toast"><i data-lucide="info" class="ic s mu"></i><span class="grow">“Spike: queue per tenant” is no longer on the board.</span><span class="btn s ">Open in Chats</span></div></div></div></div><figcaption class="frame-cap">Тред ушёл с доски — подсказка с единственным выходом.</figcaption></figure></div><h3 class="sph">Шапка и фильтр проектов</h3><div class="spx"><figure class="sp" style="flex-basis:900px"><div class="fit" data-w="900" style="max-width:900px"><div style="width:900px"><div class="mk sp-b sp-pad" data-dir="a" data-pal="ink" data-th="dark"><div style="border-radius:10px;overflow:hidden;box-shadow:0 0 0 1px var(--line)"><div class="cc-hd"><span class="t">Command center</span><span class="n-chip" style="color:var(--tx2)">All projects <i data-lucide="chevron-down" class="ic xs fa"></i></span><span class="t-sep"></span><span class="cc-lg"><i style="background:var(--bad)"></i>Blocked <b class="num">1</b></span><span class="cc-lg"><i style="background:var(--att)"></i>Question <b class="num">1</b></span><span class="cc-lg"><i style="background:var(--run)"></i>Working <b class="num">3</b></span><span class="cc-lg"><i style="background:var(--tx3)"></i>Quiet <b class="num">4</b></span><span class="grow"></span><span class="cc-need"><i data-lucide="message-circle-question" class="ic s"></i>Needs you <span class="n num">3</span></span><span class="a-ib " style="width:auto;padding:0 8px;gap:6px;display:inline-flex;font-size:12.5px;color:var(--tx2)"><i data-lucide="history" class="ic "></i>Timeline</span></div></div><div class="mn" style="width:240px;margin:8px 0 0 150px"><div class="mn-i on"><i data-lucide="layers" class="ic s"></i><span>All projects</span><span class="r"><i data-lucide="check" class="ic s"></i></span></div><div class="mn-i"><i class="l-gd" style="background:#7ba4d8"></i><span>Atlas</span><span class="r num">4</span></div><div class="mn-i"><i class="l-gd" style="background:#b294d3"></i><span>Geniro app</span><span class="r num">3</span></div><div class="mn-i"><i class="l-gd" style="background:var(--tx3)"></i><span>No project</span><span class="r num">2</span></div></div></div></div></div><figcaption class="frame-cap">Одна строка вместо двух: название, фильтр проектов, счётчики состояний, «Needs you», таймлайн.</figcaption></figure></div><h3 class="sph">«Needs you»: карточки галереи</h3><div class="spx"><figure class="sp" style="flex-basis:480px"><div class="fit" data-w="480" style="max-width:480px"><div style="width:480px"><div class="mk sp-b sp-pad" data-dir="a" data-pal="ink" data-th="dark"><div class="k need" style="width:440px"><div class="k-h"><i data-lucide="message-circle-question" class="ic s"></i><span class="t tr">Fix the login redirect loop</span><span class="m">claude asks · 2 questions</span><span class="x"><span class="btn g" style="height:22px;padding:0 4px">Go to thread</span></span></div><div class="k-tabs"><span class="k-tab on">Fix</span><span class="k-tab">Scope</span></div><div class="k-q">Which fix should the login redirect take?</div><div class="k-b" style="padding-bottom:8px"><div class="opt-r on"><i class="rad on"></i><div><div class="o-t">Clear the stale session</div><div class="o-d">Sign the user out first, then send them to the sign-in page. The smaller change.</div></div></div><div class="opt-r "><i class="rad "></i><div><div class="o-t">Follow the return address</div><div class="o-d">Keep the session and send the user back to the page they asked for.</div></div></div><div class="k-in" style="margin-top:6px">Or type your own answer…</div></div><div class="k-f"><span class="btn p ">Next question</span><span class="fa" style="font-size:12px">1 of 2 answered</span><span class="grow"></span><span class="btn g ">Decline</span></div></div></div></div></div><figcaption class="frame-cap">Вопрос треда.</figcaption></figure><figure class="sp" style="flex-basis:480px"><div class="fit" data-w="480" style="max-width:480px"><div style="width:480px"><div class="mk sp-b sp-pad" data-dir="a" data-pal="ink" data-th="dark"><div class="k need" style="width:440px"><div class="k-h"><i data-lucide="shield-check" class="ic s"></i><span class="t tr">Migrate billing webhooks to v2</span><span class="m">codex wants to run a command</span></div><div class="k-b" style="padding-bottom:10px"><div class="k-code">pnpm db:migrate --env staging</div><div class="haz"><i data-lucide="triangle-alert" class="ic s"></i><span>Writes to a database outside this folder.</span></div></div><div class="k-f"><span class="btn p ">Approve</span><span class="btn s ">Allow for this session</span><span class="grow"></span><span class="btn d ">Deny</span></div></div></div></div></div><figcaption class="frame-cap">Одобрение команды.</figcaption></figure><figure class="sp" style="flex-basis:480px"><div class="fit" data-w="480" style="max-width:480px"><div style="width:480px"><div class="mk sp-b sp-pad" data-dir="a" data-pal="ink" data-th="dark"><div class="k" style="width:440px"><div class="k-h"><i data-lucide="circle-x" class="ic s bad"></i><span class="t tr">Flaky e2e on Safari</span><span class="m">failed · 1h</span></div><div class="k-sub">Run interrupted — the CLI exited with code 1. The conversation is kept.</div><div class="k-f"><span class="btn p ">Retry</span><span class="btn s ">Open chat</span><span class="grow"></span><span class="btn g ">Archive</span></div></div></div></div></div><figcaption class="frame-cap">Тред упал.</figcaption></figure><figure class="sp" style="flex-basis:480px"><div class="fit" data-w="480" style="max-width:480px"><div style="width:480px"><div class="mk sp-b sp-pad" data-dir="a" data-pal="ink" data-th="dark"><div class="k" style="width:440px"><div class="k-h"><i data-lucide="check" class="ic s ok"></i><span class="t tr">Refactor the crawler queue</span><span class="m">finished · 3h</span></div><div class="k-sub">Merged. Queue workers now back off with jitter. Pull request #479.</div><div class="k-f"><span class="btn p ">Archive</span><span class="btn s ">Open chat</span></div></div></div></div></div><figcaption class="frame-cap">Тред закончил работу.</figcaption></figure><figure class="sp" style="flex-basis:480px"><div class="fit" data-w="480" style="max-width:480px"><div style="width:480px"><div class="mk sp-b sp-pad" data-dir="a" data-pal="ink" data-th="dark"><div class="k" style="width:440px"><div class="k-h"><i data-lucide="lightbulb" class="ic s att"></i><span class="t tr">3 lessons wait for your review</span><span class="m">from 2 threads</span></div><div class="rec-i"><i data-lucide="circle-dashed" class="ic s att"></i><span class="grow">Always dry-run migrations on staging first.</span></div><div class="rec-i"><i data-lucide="circle-dashed" class="ic s att"></i><span class="grow">Use the gateway fake for payment timeouts.</span></div><div class="k-f" style="padding-top:8px"><span class="btn p ">Review</span><span class="btn s ">Save all</span><span class="grow"></span><span class="btn g ">Dismiss</span></div></div></div></div></div><figcaption class="frame-cap">Ждут вашего решения: уроки, память, документы.</figcaption></figure><figure class="sp" style="flex-basis:480px"><div class="fit" data-w="480" style="max-width:480px"><div style="width:480px"><div class="mk sp-b sp-pad" data-dir="a" data-pal="ink" data-th="dark"><div class="k" style="width:440px"><div class="k-h"><i data-lucide="settings" class="ic s"></i><span class="t tr">cursor is signed out</span><span class="m">Settings</span></div><div class="k-sub">2 threads use cursor and cannot start a turn until you sign in.</div><div class="k-f"><span class="btn p ">Sign in to cursor</span><span class="grow"></span><span class="btn g ">Dismiss</span></div></div></div></div></div><figcaption class="frame-cap">Напоминание из настроек.</figcaption></figure></div><h3 class="sph">Таймлайн, ответ с карточки, раскрытая карточка</h3><div class="spx"><figure class="sp" style="flex-basis:380px"><div class="fit" data-w="380" style="max-width:380px"><div style="width:380px"><div class="mk sp-b " style="padding:20px" data-dir="a" data-pal="ink" data-th="dark"><div class="ins" style="width:340px;border-left:0;border-radius:12px;overflow:hidden"><div class="ins-t"><b style="font-size:13px;padding-left:6px">Timeline</b><span class="grow"></span><span class="a-ib"><i data-lucide="x" class="ic "></i></span></div><div class="ins-b" style="gap:0"><div class="ins-h">Today</div><div class="tl-r"><span class="tm">16:02</span><i data-lucide="message-circle-question" class="ic s"></i><div class="grow"><div class="tr" style="font-weight:500">Fix the login redirect loop</div><div class="w tr">asks which fix to take</div></div><span class="btn s" style="height:24px;padding:0 9px">Reply</span></div><div class="tl-r"><span class="tm">15:58</span><i data-lucide="circle-x" class="ic s"></i><div class="grow"><div class="tr" style="font-weight:500">Flaky e2e on Safari</div><div class="w tr">failed — the CLI exited with code 1</div></div></div><div class="tl-r"><span class="tm">15:44</span><i data-lucide="git-pull-request" class="ic s"></i><div class="grow"><div class="tr" style="font-weight:500">Checkout: retry failed payments</div><div class="w tr">opened pull request #482</div></div></div><div class="tl-r"><span class="tm">15:31</span><i data-lucide="check" class="ic s"></i><div class="grow"><div class="tr" style="font-weight:500">Refactor the crawler queue</div><div class="w tr">finished — merged #479</div></div><span class="btn g" style="height:24px;padding:0 6px">Archive</span></div><div class="tl-r"><span class="tm">15:20</span><i data-lucide="radio-tower" class="ic s"></i><div class="grow"><div class="tr" style="font-weight:500">Manager</div><div class="w tr">told 2 threads to rebase on main</div></div></div><div class="tl-r"><span class="tm">15:03</span><i data-lucide="play" class="ic s"></i><div class="grow"><div class="tr" style="font-weight:500">Migrate billing webhooks to v2</div><div class="w tr">started</div></div></div></div></div></div></div></div><figcaption class="frame-cap">Таймлайн: та же строка события, что в треде. Ответить и архивировать можно прямо отсюда.</figcaption></figure><figure class="sp" style="flex-basis:460px"><div class="fit" data-w="460" style="max-width:460px"><div style="width:460px"><div class="mk sp-b sp-pad" data-dir="a" data-pal="ink" data-th="dark"><div style="width:248px"><div class="cc-c  ask  "><div class="cc-tr"><span class="a-st"><i data-lucide="message-circle-question" class="ic s att"></i></span><span class="cc-t">Fix the login redirect loop</span></div><div class="cc-ch"><span class="sc att">Question for you</span><span class="sc">claude</span></div><div class="cc-p">Asks: Which fix should the login redirect take?</div><div class="cc-f"><span class="num">6m</span><span class="grow"></span><span class="btn p " style="height:24px;padding:0 10px">Answer</span></div></div></div><div class="mn" style="margin-top:8px;padding:0;overflow:hidden"><div class="k need" style="border-radius:0;background:transparent"><div class="k-q" style="padding-top:12px">Which fix should the login redirect take?</div><div class="k-b" style="padding-bottom:8px"><div class="opt-r on"><i class="rad on"></i><div><div class="o-t">Clear the stale session</div><div class="o-d">The smaller change.</div></div></div><div class="opt-r "><i class="rad "></i><div><div class="o-t">Follow the return address</div><div class="o-d">Keeps the session.</div></div></div></div><div class="k-f"><span class="btn p ">Next question</span><span class="fa" style="font-size:12px">1 of 2</span><span class="grow"></span><span class="btn g ">Decline</span></div></div></div></div></div></div><figcaption class="frame-cap">Ответ с карточки на холсте — всплывающая карточка вопроса у кнопки.</figcaption></figure><figure class="sp" style="flex-basis:576px"><div class="fit" data-w="576" style="max-width:576px"><div style="width:576px"><div class="mk sp-b sp-pad" data-dir="a" data-pal="ink" data-th="dark"><div style="position:relative;height:400px"><div class="cc-blk" style="--pc:#7ba4d8;left:0;top:0;width:536px"><div class="cc-bh"><i class="l-gd" style="background:#7ba4d8"></i><span class="tr">Atlas</span><span class="n">4 threads · 1 working</span></div><div class="cc-grid" style="grid-template-columns:repeat(2,minmax(0,1fr))"><div class="cc-c" style="grid-column:1/-1;padding:0;box-shadow:0 0 0 1px var(--tx3)"><div class="th-h"><span class="a-st" style="margin-top:3px"><span class="spin"></span></span><div class="grow"><div class="cc-t" style="-webkit-line-clamp:1">Checkout: retry failed payments</div><div class="cc-ch" style="margin-top:5px"><span class="sc" style="color:var(--tx)">Working</span><span class="sc">Dev Team</span><span class="sc"><i data-lucide="git-pull-request" class="ic xs"></i>#482</span></div></div><span class="q-ib"><i data-lucide="chevron-up" class="ic s"></i></span><span class="q-ib"><i data-lucide="archive" class="ic s"></i></span><span class="q-ib"><i data-lucide="arrow-up-right" class="ic s"></i></span></div>
+<div style="border-top:1px solid var(--line);padding:12px 12px 0;display:flex;flex-direction:column;gap:10px">
+<div class="a-line"><i data-lucide="chevron-right" class="ic s"></i><span class="tr">Read 2 files, searched code, ran 1 command</span></div>
+<div class="a-prose" style="font-size:13.5px"><div class="a-who"><span class="av m ">M</span><b>Mira</b><span>Manager</span></div>Kenji fixes the key derivation, Tess writes the regression test.</div>
+<div class="a-team" style="background:var(--bg2)"><div class="a-call" style="padding:8px 10px"><div class="a-call-av"><span class="av m ">M</span><i data-lucide="arrow-right" class="ic xs"></i><span class="av t ">T</span></div><div class="grow"><div class="a-ct tr">Regression test for the double charge</div><div class="a-cs tr">Tess — running the payment suite…</div></div><span class="a-state num"><span class="spin"></span>48s</span></div></div>
+<div class="a-live"><span class="spin"></span><span class="shim tr">Mira is waiting for Tess</span><span class="fa num nw">48s</span></div></div>
+<div style="padding:10px 12px 12px;position:relative"><div class="c-one" style="background:var(--bg2)"><i data-lucide="paperclip" class="ic mu"></i><span class="grow tr" style="margin-left:6px">Write to this thread…</span><span class="c-stop"><i data-lucide="square" class="ic xs"></i></span></div><span style="position:absolute;right:3px;bottom:3px;color:var(--tx3)"><i data-lucide="grip" class="ic xs"></i></span></div></div></div></div></div></div></div></div><figcaption class="frame-cap">Раскрытая на холсте карточка: шапка треда, его чат и поле в одну строку. Панели и инструменты — через «Open in Chats».</figcaption></figure></div></section>
+
+<section><h2>Решения этого шага</h2><p class="lead" style="margin-bottom:16px">Когда закончите — нажмите «Шаг 5 принят» в чате или напишите, что поправить.</p>
+<div class="qs"><div>
+<fieldset class="q"><legend>1. Главный вид страницы</legend><label class="opt"><input type="radio" name="cc-view" value="canvas" data-geniro-answer="cc-view"><span><span>Холст остаётся<span class="rec">рекомендую</span></span><span class="d">Ваше прежнее решение; меняется только оформление.</span></span></label><label class="opt"><input type="radio" name="cc-view" value="explore" data-geniro-answer="cc-view"><span><span>Покажи ещё вариант без холста</span><span class="d">Список по проектам на всю ширину — добавлю отдельной страницей.</span></span></label></fieldset>
+<fieldset class="q"><legend>2. Блок проекта</legend><label class="opt"><input type="radio" name="cc-block" value="panel" data-geniro-answer="cc-block"><span><span>Панель с цветной линией сверху и точкой в шапке<span class="rec">рекомендую</span></span></span></label><label class="opt"><input type="radio" name="cc-block" value="dashed" data-geniro-answer="cc-block"><span><span>Пунктирная рамка цветом проекта</span><span class="d">Как сейчас.</span></span></label></fieldset>
+<fieldset class="q"><legend>3. Действия на карточке треда</legend><label class="opt"><input type="radio" name="cc-actions" value="hover" data-geniro-answer="cc-actions"><span><span>Появляются при наведении; на телефоне видны всегда<span class="rec">рекомендую</span></span><span class="d">«Answer» и «Archive» видны всегда.</span></span></label><label class="opt"><input type="radio" name="cc-actions" value="always" data-geniro-answer="cc-actions"><span><span>Три значка видны всегда</span><span class="d">Как сейчас.</span></span></label></fieldset>
+</div><div>
+<fieldset class="q"><legend>4. Раскрытая на холсте карточка</legend><label class="opt"><input type="radio" name="cc-open-card" value="chat" data-geniro-answer="cc-open-card"><span><span>Только чат и поле; остальное — через «Open in Chats»<span class="rec">рекомендую</span></span></span></label><label class="opt"><input type="radio" name="cc-open-card" value="tools" data-geniro-answer="cc-open-card"><span><span>С полосой инструментов внутри</span><span class="d">Как сейчас.</span></span></label></fieldset>
+<fieldset class="q"><legend>5. Счётчики состояний</legend><label class="opt"><input type="radio" name="cc-counters" value="header" data-geniro-answer="cc-counters"><span><span>В шапке, одной строкой с названием<span class="rec">рекомендую</span></span></span></label><label class="opt"><input type="radio" name="cc-counters" value="row" data-geniro-answer="cc-counters"><span><span>Отдельной строкой под шапкой</span><span class="d">Как сейчас.</span></span></label></fieldset>
+<fieldset class="q"><legend>6. Что поправить на этом экране</legend><textarea data-geniro-answer="notes" aria-label="Комментарии к шагу 5" placeholder="Чего не хватает на холсте, что мешает…"></textarea></fieldset>
+</div></div></section>
+
+<section><h2>Как сейчас</h2><p class="lead" style="margin-bottom:16px">Снимки со стенда на свежем main, десктоп.</p>
+<div class="shots4"><figure><div style="padding:14px 16px;border:1px dashed currentColor;border-radius:8px;opacity:.6;font:12px/1.4 system-ui">The screenshot of the screen before the redesign is not part of the repository copy.</div><figcaption>Холст: пунктирная рамка, три значка на каждой карточке</figcaption></figure><figure><div style="padding:14px 16px;border:1px dashed currentColor;border-radius:8px;opacity:.6;font:12px/1.4 system-ui">The screenshot of the screen before the redesign is not part of the repository copy.</div><figcaption>Раскрытая карточка: внутри своя полоса из семи значков</figcaption></figure><figure><div style="padding:14px 16px;border:1px dashed currentColor;border-radius:8px;opacity:.6;font:12px/1.4 system-ui">The screenshot of the screen before the redesign is not part of the repository copy.</div><figcaption>Окно менеджера с вопросом треда</figcaption></figure><figure><div style="padding:14px 16px;border:1px dashed currentColor;border-radius:8px;opacity:.6;font:12px/1.4 system-ui">The screenshot of the screen before the redesign is not part of the repository copy.</div><figcaption>Галерея «Needs you»</figcaption></figure></div></section>
+
+<section><h2>Дальше</h2><p class="lead">Шаг 6 — Teams: библиотека, редактор команды, участник, стадии, версии.</p></section>
+</div><script>(function(){
+var userTheme=false;
+function fitAll(){document.querySelectorAll('.fit').forEach(function(f){var inner=f.firstElementChild,w=+f.dataset.w,cw=f.clientWidth;if(!cw)return;var h=f.dataset.h?+f.dataset.h:inner.offsetHeight;var s=Math.min(1,cw/w);inner.style.transform='scale('+s+')';f.style.height=Math.round(h*s)+'px';f.style.aspectRatio='auto';});}
+function press(attr,v){document.querySelectorAll('['+attr+']').forEach(function(b){b.setAttribute('aria-pressed',String(b.getAttribute(attr)===v));});}
+function setTheme(t){document.querySelectorAll('.mk').forEach(function(m){m.dataset.th=t;});press('data-setth',t);}
+function setPal(p){document.querySelectorAll('.mk').forEach(function(m){m.dataset.pal=p;});press('data-setpal',p);}
+function setList(v){document.querySelectorAll('[data-list]').forEach(function(e){e.hidden=e.dataset.list!==v;});press('data-setlist',v);}
+function hostDark(){try{if(window.geniro&&geniro.theme)return !!geniro.theme().dark;}catch(e){}return window.matchMedia('(prefers-color-scheme: dark)').matches;}
+document.addEventListener('click',function(e){var b=e.target.closest('[data-setpal]');if(b)setPal(b.dataset.setpal);var t=e.target.closest('[data-setth]');if(t){userTheme=true;setTheme(t.dataset.setth);}var l=e.target.closest('[data-setlist]');if(l)setList(l.dataset.setlist);});
+window.addEventListener('geniro:theme',function(){if(!userTheme)setTheme(hostDark()?'dark':'light');});
+window.addEventListener('resize',fitAll);
+if(window.ResizeObserver){var ro=new ResizeObserver(fitAll);document.querySelectorAll('.fit').forEach(function(f){ro.observe(f);ro.observe(f.firstElementChild);});}
+if(window.lucide&&lucide.createIcons)lucide.createIcons();
+setTheme(hostDark()?'dark':'light');setPal('ink');setList('stable');fitAll();
+if(document.fonts&&document.fonts.ready)document.fonts.ready.then(fitAll);
+})();</script></body></html>

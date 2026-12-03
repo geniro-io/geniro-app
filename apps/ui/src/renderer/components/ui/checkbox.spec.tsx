@@ -3,7 +3,7 @@ import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import { Checkbox, CheckIndicator } from './checkbox';
+import { Checkbox, CheckIndicator, Radio } from './checkbox';
 
 (
   globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
@@ -53,20 +53,21 @@ describe('CheckIndicator', () => {
       render(<CheckIndicator checked shape="square" />),
     );
 
-    expect(indicator.className).toContain('rounded-[4px]');
+    expect(indicator.className).toContain('rounded-sm');
     expect(indicator.className).toContain('bg-primary');
     expect(indicator.querySelector('svg')).not.toBeNull();
   });
 
-  it('draws a dot inside a round box when checked', () => {
+  it('closes its ring to a 4.5px primary one when checked', () => {
     const indicator = indicatorOf(
       render(<CheckIndicator checked shape="round" />),
     );
 
     expect(indicator.className).toContain('rounded-full');
-    expect(indicator.className).toContain('bg-primary');
+    expect(indicator.className).toContain(
+      'shadow-[inset_0_0_0_4.5px_var(--primary)]',
+    );
     expect(indicator.querySelector('svg')).toBeNull();
-    expect(indicator.querySelector('span.rounded-full')).not.toBeNull();
   });
 
   it('draws neither a tick nor a dot, and no fill, when unchecked', () => {
@@ -187,5 +188,30 @@ describe('Checkbox', () => {
 
     expect(button.tagName).toBe('BUTTON');
     expect(button.type).toBe('button');
+  });
+});
+
+describe('Radio', () => {
+  it('reports its state through aria-checked', () => {
+    const el = render(
+      <Radio checked onSelect={() => {}} label="Build with AI" />,
+    );
+
+    const radio = el.querySelector<HTMLButtonElement>('[role="radio"]');
+    expect(radio?.getAttribute('aria-checked')).toBe('true');
+    expect(radio?.textContent).toContain('Build with AI');
+  });
+
+  it('calls onSelect when pressed', () => {
+    const onSelect = vi.fn();
+    const el = render(
+      <Radio checked={false} onSelect={onSelect} label="Start empty" />,
+    );
+
+    act(() => {
+      el.querySelector<HTMLButtonElement>('[role="radio"]')!.click();
+    });
+
+    expect(onSelect).toHaveBeenCalledTimes(1);
   });
 });

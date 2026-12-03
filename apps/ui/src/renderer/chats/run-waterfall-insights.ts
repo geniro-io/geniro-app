@@ -116,8 +116,8 @@ export function waterfallInsights(data: RunWaterfallDto): Insight[] {
       title: `${laneName(turn.memberId)}: a turn failed`,
       detail:
         turn.costUsd === null
-          ? `${formatDuration(turn.durationMs)} of work with no result`
-          : `${markEstimate(formatUsd(turn.costUsd), turn.estimatedCostUsd)} and ${formatDuration(turn.durationMs)} with no result`,
+          ? `${formatDuration(turn.workedMs)} of work with no result`
+          : `${markEstimate(formatUsd(turn.costUsd), turn.estimatedCostUsd)} and ${formatDuration(turn.workedMs)} of work with no result`,
       target: { kind: 'turn', index },
     });
   });

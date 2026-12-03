@@ -74,7 +74,6 @@ describe('fromLegacyProposal', () => {
 
     expect(converted.team).toMatchObject({
       name: 'Dev Team',
-      mode: 'lead',
       members: [{ id: 'coder', name: 'coder', role: 'writes' }],
       triggers: [{ kind: 'first-message', member: 'coder' }],
     });

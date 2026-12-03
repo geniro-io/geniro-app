@@ -610,6 +610,7 @@ function folded(runId: string): FoldedRun {
         member: null,
         outcome: 'completed',
         durationMs: 1_000,
+        workedMs: 1_000,
         toolCalls: 1,
         inputTokens: null,
         outputTokens: null,
@@ -819,6 +820,7 @@ describe('AnalysisReportsService — a team card', () => {
       skippedWhileDraft: [],
       truncated: [],
       actionsRunsRead: true,
+      unread: [],
     };
     const { report, written } = teamReporter(undefined, undefined, () =>
       Promise.resolve(

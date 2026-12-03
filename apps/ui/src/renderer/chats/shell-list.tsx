@@ -1,9 +1,13 @@
-import { CircleStop, SquareTerminal } from 'lucide-react';
+import { SquareTerminal } from 'lucide-react';
 
 import { ConfirmActionButton } from '../components/confirm-action-button';
+import { ShowAllButton, useShowAll } from '../components/show-all';
+import { Button } from '../components/ui/button';
+import { Row, RowText } from '../components/ui/row';
 import { cn } from '../components/ui/utils';
+import { BlockStateMark, type BlockStatus } from './block-shell';
 import { formatElapsed, useSecondsTick } from './live-row';
-import type { ShellRun } from './shell-activity';
+import type { ShellRun, ShellStatus } from './shell-activity';
 
 /**
  * The shells an agent has running, rendered — the panel's answer to "what is
@@ -17,14 +21,12 @@ import type { ShellRun } from './shell-activity';
  */
 
 /**
- * How tall the list may get before it scrolls itself.
- *
- * The same bound, and the same reason, as the task list beside it: the panel
+ * How many commands show before the rest fold behind Show N more. The panel
  * has ONE scroller over every agent card, so a fan-out running eight commands
- * at once would not overflow anything — it would make its own card that tall
- * and push the next agent a screen down. 12rem is about six rows.
+ * would otherwise make its card that tall; a box scrolling inside the card cut
+ * its last row in half instead.
  */
-const PANEL_LIST_MAX_HEIGHT = 'max-h-48';
+const SHELL_ROWS_SHOWN = 3;
 
 /** The glyph that marks a shell, wherever one is summarized. */
 export function ShellIcon({
@@ -41,8 +43,9 @@ export function ShellIcon({
 }
 
 /**
- * One running command, on ONE LINE: what it is, whether it outlives the turn,
- * and how long it has been going.
+ * One running command: the command and its clock on the first line, so the
+ * command keeps the row's width; what it is for and its Output and Stop on a
+ * second line under it.
  *
  * The row carries the TERMINAL GLYPH rather than a spinner, and that is what
  * pays for the heading this list no longer has (see {@link ShellRows}): a
@@ -56,6 +59,14 @@ export function ShellIcon({
  * from above, every tick would re-render the whole panel, and the panel holds
  * every agent of the run.
  */
+/** A command's state as the work block draws every state: a shell's words. */
+const BLOCK_STATUS_OF_SHELL: Record<ShellStatus, BlockStatus> = {
+  running: 'running',
+  completed: 'done',
+  failed: 'error',
+  killed: 'stopped',
+};
+
 function ShellRow({
   shell,
   agentName = null,
@@ -66,19 +77,15 @@ function ShellRow({
   shell: ShellRun;
   /**
    * The sentence saying this detached command outlived the call that started
-   * it, or null while that call is still going (or there is none). It swaps
-   * the `background` tag for `left running`: under a call that answered long
-   * ago, "background" reads as that call's live work.
+   * it, or null while that call is still going (or there is none). It is the
+   * row's detail word, `left running`, and its tooltip.
    */
   leftRunning?: string | null;
   /**
    * WHOSE command this is, when the list mixes several agents' — a team's.
    *
    * Null everywhere the answer is already known: the agents panel draws this
-   * band inside one agent's card, and a 1:1 chat has one agent, so naming it on
-   * every row would be a column repeating the same word. Only the composer
-   * shelf, which flattens every agent's shells into one popover, has a list
-   * where the question can be asked at all.
+   * band inside one agent's card, and a 1:1 chat has one agent.
    */
   agentName?: string | null;
   onOpen?: (shell: ShellRun) => void;
@@ -86,108 +93,44 @@ function ShellRow({
 }): React.JSX.Element {
   useSecondsTick();
   const started = Date.parse(shell.startedAt);
-  // A timestamp that will not parse is not a duration of zero, which is what
-  // `NaN` renders as once it reaches `formatElapsed`'s `Math.max(0, …)`: the
-  // clock is simply withheld, and the row still says what is running.
+  // A timestamp that will not parse is not a duration of zero: the clock is
+  // withheld, and the row still says what is running.
   const elapsed = Number.isNaN(started)
     ? null
     : formatElapsed(Date.now() - started);
-  return (
-    <li
-      // Stated on the element because neither is derivable from the outside: a
-      // test (and anyone with the inspector open) can otherwise only see the
-      // command text, which is the one part that says nothing about the shell's
-      // KIND.
-      data-slot="shell-row"
-      data-shell-background={shell.background}
-      data-shell-left-running={leftRunning !== null}
-      className="flex flex-col gap-0.5 text-xs">
-      {/* Line 1 is the COMMAND, with its clock and its stop control — the
-          command is the row's subject and gets every pixel the two leave.
-          The tag and the agent's own note about the command sit on a second
-          line, drawn only when there is one: on one line the `background` tag
-          took the width a 280px panel had for the command, which it cut to
-          `pnpm d…`. */}
-      <div className="flex items-center gap-1.5">
-        {/* Nudged UP by a pixel, and this is an optical correction rather than a
-          fudge — REPORTED as "it should be on the same line, now icon a bit
-          more down". `items-center` centres BOXES, and a line box is not
-          symmetric about its ink: it reserves descender space below the
-          baseline that a command like `sleep 400` mostly does not use, so the
-          text's visible band sits ABOVE the box centre while a square glyph
-          lands exactly on it. Measured off the rendered pixels: the glyph's ink
-          centred 3.5 device px below the digits'.
-
-          A pixel rather than the full 3.5, because the two ends of the string
-          disagree — `sleep` HAS a descender, so the whole command's ink centres
-          only 1 device px above the glyph. Closing the gap to the cap band
-          alone would leave the glyph visibly high against the letters. Between
-          the two is where it reads as one line.
-
-          Not a line-height change, which was the first thing tried and cannot
-          work: shrinking a centred line box moves its top down by exactly half
-          of what it takes off the leading, so the ink does not move at all.
-          Verified twice, here and on the shelf chip. */}
-        <ShellIcon className="-translate-y-px text-muted-foreground" />
-        {onOpen === undefined ? (
-          <span
-            className="min-w-0 flex-1 truncate font-mono text-[11px]"
-            // The whole command, and the note the agent wrote about it. The
-            // column is 280px and these are routinely a pipeline; truncation is
-            // what keeps the row one line, and this is what makes the rest
-            // reachable.
-            title={
-              shell.description === null
-                ? shell.command
-                : `${shell.command}\n\n${shell.description}`
-            }>
-            {shell.command}
-          </span>
-        ) : (
-          <button
+  const time = [
+    shell.status === 'failed' && shell.exitCode !== null
+      ? `exit ${shell.exitCode}`
+      : null,
+    elapsed,
+  ]
+    .filter((part): part is string => part !== null)
+    .join(' · ');
+  const note = [leftRunning, shell.description]
+    .filter((part): part is string => part !== null)
+    .join(' · ');
+  const actions =
+    onOpen === undefined &&
+    (onKill === undefined || shell.status !== 'running') ? null : (
+      <Row gap={1} className="shrink-0">
+        {onOpen === undefined ? null : (
+          <Button
             type="button"
-            // `font-normal text-[11px]` is an OVERRIDE, not decoration:
-            // `styles/global.css` gives every bare `button` the base 15px at
-            // medium weight, so without it this row would render half again the
-            // size of the `bg` and clock beside it — the same correction the
-            // panel's sub-agent rows carry.
-            className="min-w-0 flex-1 truncate rounded text-left font-mono text-[11px] font-normal transition-colors hover:text-foreground hover:underline"
+            data-slot="shell-output"
+            variant="ghost"
+            size="sm"
+            className="h-[24px] shrink-0 px-[6px] text-[12px] max-sm:h-control text-muted-foreground"
             title={`Show what this command has printed — ${shell.command}`}
             onClick={() => onOpen(shell)}>
-            {shell.command}
-          </button>
+            Output
+          </Button>
         )}
-        {/* A COLUMN, not a trailing word: the clock is the last thing on the row
-          and its width swings with the duration (`7s` against `2m 29s`), so
-          left to size itself it pushes everything before it sideways — two
-          rows of one list then carry their `background` tags at two different
-          x positions, which reads as a broken layout rather than as two
-          durations. `min-w` and not a fixed width, since nothing here bounds
-          how long a detached command runs. */}
-        {elapsed === null ? null : (
-          <span className="min-w-[3.25rem] shrink-0 text-right tabular-nums text-muted-foreground">
-            {elapsed}
-          </span>
-        )}
-        {/* LAST on the row, past the clock, and that placement is the point: it
-          is the only thing here that CHANGES the machine, so it sits outside
-          the three readings rather than among them.
-
-          It asks first, in the app's one confirm dialog — killing a `pnpm
-          dev` is destructive and there is no undo, and these rows are
-          hover-height in a popover, which is exactly where a stray click
-          lands.
-
-          `size-5` OVERRIDES the `icon` size's `size-9` through `cn`'s merge —
-          36px beside an 11px monospace row would be the tallest thing in the
-          list, and the row's own height is what keeps a dozen commands
-          readable at a glance. */}
-        {onKill === undefined ? null : (
+        {onKill === undefined || shell.status !== 'running' ? null : (
           <ConfirmActionButton
             data-slot="shell-kill"
-            size="icon"
             variant="ghost"
-            className="size-5 shrink-0 rounded-full text-muted-foreground hover:bg-destructive/10 hover:text-destructive"
+            size="sm"
+            className="h-[24px] shrink-0 px-[6px] text-[12px] max-sm:h-control text-destructive hover:bg-destructive-soft hover:text-destructive"
             title={`Stop this command (${shell.command})`}
             aria-label={`Stop ${shell.command}`}
             question="Stop this command?"
@@ -202,55 +145,55 @@ function ShellRow({
             confirmLabel="Stop"
             busyLabel="Stopping…"
             onConfirm={() => onKill(shell)}>
-            <CircleStop className="size-3.5" />
+            Stop
           </ConfirmActionButton>
         )}
-      </div>
-      {agentName !== null || shell.background || shell.description !== null ? (
-        <div
-          data-slot="shell-detail"
-          // Indented to the command, past the 12px glyph and the row's gap.
-          className="flex min-w-0 items-center gap-1.5 pl-[18px] text-[11px] text-muted-foreground">
-          {/* `shrink-0`: an agent called `Engineer` clipped to `Eng…` answers
-              "whose is this" worse than not asking it. */}
-          {agentName === null ? null : (
-            <span
-              data-slot="shell-agent"
-              className="shrink-0 font-medium text-foreground/80"
-              title={`Started by ${agentName}`}>
-              {agentName}
-            </span>
-          )}
-          {agentName !== null && shell.description !== null ? (
-            <span aria-hidden="true">·</span>
-          ) : null}
-          {shell.description === null ? null : (
-            <span className="min-w-0 flex-1 truncate" title={shell.description}>
-              {shell.description}
-            </span>
-          )}
-          {/* Said in a WORD, not an abbreviation and not a second glyph: a detached
-              command is the one row that will still be running after the agent has
-              answered, and "why is this one still here" needs an answer on the row
-              itself. It read `BG` until it was REPORTED as unreadable ("not
-              understandable what is BG") — two letters of shell jargon, set in the
-              same muted grey as the clock beside them, so the one row carrying an
-              explanation was the one nobody could decode. It is drawn as a TAG
-              rather than as more muted text for the same reason: a bare word
-              between a command and a duration reads as part of one of them. The
-              sentence a tag has no room for lives on `title`. */}
-          {shell.background ? (
-            <span
-              data-slot="shell-kind"
-              className="shrink-0 rounded border border-border px-1 py-px text-[10px] text-muted-foreground"
-              title={
-                leftRunning ??
-                "Detached — this command keeps running after the agent's turn ends"
-              }>
-              {leftRunning === null ? 'background' : 'left running'}
-            </span>
-          ) : null}
-        </div>
+      </Row>
+    );
+  const hasDetail = agentName !== null || note !== '';
+  return (
+    <li
+      data-slot="shell-row"
+      data-shell-background={shell.background}
+      data-shell-left-running={leftRunning !== null}
+      className="flex min-w-0 flex-col gap-[2px] rounded-lg px-[8px] py-[6px] text-[12px]">
+      <Row gap={2}>
+        <ShellIcon className="size-[12px] -translate-y-px text-muted-foreground" />
+        <RowText
+          data-slot="shell-command"
+          className="flex-1 font-mono text-[12px] text-foreground"
+          title={
+            shell.description === null
+              ? shell.command
+              : `${shell.command}\n\n${shell.description}`
+          }>
+          {shell.command}
+        </RowText>
+        <BlockStateMark
+          status={BLOCK_STATUS_OF_SHELL[shell.status]}
+          time={time === '' ? null : <span>{time}</span>}
+          className="shrink-0"
+        />
+      </Row>
+      {hasDetail || actions !== null ? (
+        <Row gap={2} className="min-h-[24px] pl-[20px]">
+          <Row gap={1.5} className="flex-1 text-muted-foreground">
+            {agentName === null ? null : (
+              <span
+                data-slot="shell-agent"
+                className="shrink-0 font-medium text-foreground/80"
+                title={`Started by ${agentName}`}>
+                {agentName}
+              </span>
+            )}
+            {note === '' ? null : (
+              <RowText data-slot="shell-note" title={note}>
+                {note}
+              </RowText>
+            )}
+          </Row>
+          {actions}
+        </Row>
       ) : null}
     </li>
   );
@@ -309,6 +252,7 @@ export function ShellRows({
    */
   onKill?: (shell: ShellRun) => void | Promise<void>;
 }): React.JSX.Element {
+  const { shown, expanded, setExpanded } = useShowAll(shells, SHELL_ROWS_SHOWN);
   if (shells.length === 0) {
     return (
       <p className="text-[11px] text-muted-foreground">
@@ -317,14 +261,10 @@ export function ShellRows({
     );
   }
   return (
-    <div
-      data-slot="shell-rows"
-      className={cn(
-        'overflow-y-auto overscroll-contain',
-        PANEL_LIST_MAX_HEIGHT,
-      )}>
-      <ul className={cn('m-0 flex list-none flex-col gap-1 p-0', className)}>
-        {shells.map((shell) => (
+    <div data-slot="shell-rows" className="flex flex-col gap-[2px]">
+      <ul
+        className={cn('m-0 flex list-none flex-col gap-[2px] p-0', className)}>
+        {shown.map((shell) => (
           <ShellRow
             key={shell.id}
             shell={shell}
@@ -335,6 +275,19 @@ export function ShellRows({
           />
         ))}
       </ul>
+      <ShowAllButton
+        total={shells.length}
+        limit={SHELL_ROWS_SHOWN}
+        expanded={expanded}
+        onToggle={() => setExpanded(!expanded)}
+        noun="commands"
+        label={
+          expanded
+            ? 'Show fewer'
+            : `Show ${shells.length - SHELL_ROWS_SHOWN} more`
+        }
+        className="h-[22px] px-[8px] text-[12px]"
+      />
     </div>
   );
 }

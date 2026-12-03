@@ -35,14 +35,14 @@ export function AttachFilesButton({
       data-slot="composer-attach"
       className={cn(
         buttonVariants({ variant: 'ghost', size: 'icon' }),
-        'relative size-8 shrink-0 overflow-hidden rounded-full text-muted-foreground has-[:disabled]:pointer-events-none has-[:disabled]:opacity-50 has-[:focus-visible]:ring-[3px] has-[:focus-visible]:ring-ring/50',
+        'relative shrink-0 overflow-hidden rounded-full text-muted-foreground has-[:disabled]:pointer-events-none has-[:disabled]:opacity-50 has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-ring has-[:focus-visible]:outline-solid',
       )}>
       <Paperclip className="size-4" aria-hidden />
       <input
         type="file"
         multiple
         data-slot="composer-attach-input"
-        className="absolute inset-0 size-full cursor-pointer opacity-0"
+        className="absolute inset-0 size-full cursor-pointer opacity-0 outline-none"
         aria-label={label}
         title={label}
         accept={accept}

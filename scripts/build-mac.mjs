@@ -1,8 +1,8 @@
 #!/usr/bin/env node
 /**
  * macOS packaging pipeline (M4): assemble two self-contained `pnpm deploy`
- * stagings (the Electron shell app + the daemon it spawns), fix native-module
- * ABIs, then run electron-builder over the staging.
+ * stagings (the Electron shell app + the daemon it spawns), prune their native
+ * modules to what macOS arm64 loads, then run electron-builder over the staging.
  *
  * Why staging at all: the workspace uses hoisted node_modules at the REPO
  * root, so apps/ui has no local node_modules for electron-builder to collect,
@@ -42,8 +42,10 @@ import {
   writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { dirname, extname, join } from 'node:path';
+import { dirname, extname, join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
+
+import { betterSqliteUnderElectron } from './check-native.mjs';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 const release = join(root, 'release');
@@ -241,6 +243,21 @@ function assertDesignatedRequirement(signIdentity) {
   }
 }
 
+/** Opens a database the way the packaged daemon does: its own better-sqlite3, under the app's own binary as Node. */
+function assertDaemonSqliteLoads(app) {
+  const result = betterSqliteUnderElectron({
+    moduleDir: join(app, 'Contents', 'Resources', 'daemon'),
+    electron: join(app, 'Contents', 'MacOS', 'Geniro'),
+  });
+  if (!result.ok) {
+    throw new Error(`the packaged daemon cannot load better-sqlite3: ${result.reason}`);
+  }
+  console.log(
+    `\nThe packaged daemon loads better-sqlite3 under Electron ${result.electron} ` +
+      `(SQLite ${result.sqlite}) from ${relative(app, result.binary)}.`,
+  );
+}
+
 try {
   // 1. Fresh build of every workspace target (swc dists + electron-vite out).
   run(bin('turbo'), ['run', 'build']);
@@ -281,16 +298,11 @@ try {
     rmSync(join(daemonDir, p), { recursive: true, force: true });
   }
 
-  // 5. The daemon runs under Electron's Node (ELECTRON_RUN_AS_NODE), so its
-  // better-sqlite3 must be built for Electron's ABI — the deploy step installed
-  // the host-Node prebuild. The shell app's node-pty (the terminal panel) is
-  // N-API (ABI-stable) and only needs its spawn-helper exec bit back (pnpm drops
-  // it on extraction) — set HERE, since the signed bundle is read-only at runtime.
-  const electronVersion = JSON.parse(
-    readFileSync(join(root, 'node_modules', 'electron', 'package.json'), 'utf8'),
-  ).version;
-  run(bin('electron-rebuild'), ['-f', '-w', 'better-sqlite3',
-    '--version', electronVersion, '--module-dir', daemonDir]);
+  // 5. The daemon's better-sqlite3 and the shell app's node-pty (the terminal
+  // panel) both load their N-API prebuilds under Electron as deployed, so
+  // nothing is rebuilt; the packaged daemon's load is checked after packaging.
+  // node-pty only needs its spawn-helper exec bit back (pnpm drops it on
+  // extraction) — set HERE, since the signed bundle is read-only at runtime.
   const prebuilds = join(appDir, 'node_modules', 'node-pty', 'prebuilds');
   if (!existsSync(prebuilds)) {
     throw new Error(`node-pty prebuilds are missing from the app staging: ${prebuilds}`);
@@ -301,8 +313,8 @@ try {
       chmodSync(helper, 0o755);
     }
   }
-  // node-pty loads its N-API prebuild; a from-source build tree (gyp fallback /
-  // rebuild side-effect) is dead weight and its Mach-O object files break
+  // node-pty loads its N-API prebuild; a from-source build tree (a gyp fallback)
+  // is dead weight and its Mach-O object files break
   // codesign --deep. Same for gyp intermediates anywhere in either staging.
   rmSync(join(appDir, 'node_modules', 'node-pty', 'build'), {
     recursive: true,
@@ -333,6 +345,9 @@ try {
   // 6. Package. electronVersion is injected because the --prod staging carries
   // no electron devDep; electronDist is injected only when a local dist exists
   // (below) to skip a re-download, else electron-builder fetches it by version.
+  const electronVersion = JSON.parse(
+    readFileSync(join(root, 'node_modules', 'electron', 'package.json'), 'utf8'),
+  ).version;
   // Entitlements are passed absolute: electron-builder hands the yml's
   // relative path verbatim to some nested codesign invocations, whose cwd is
   // not the project dir ("cannot read entitlement data").
@@ -391,6 +406,7 @@ try {
   // @electron/osx-sign → codesign), so it is asserted rather than assumed.
   assertDesignatedRequirement(signIdentity);
   assertEveryMachOHasArm64(packagedApp());
+  assertDaemonSqliteLoads(packagedApp());
 
   // 7. Checksums. The app is ad-hoc signed (no notarization ticket), so
   // Gatekeeper provides zero integrity between the GitHub release and an

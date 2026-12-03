@@ -5,17 +5,28 @@ import { Inject, Injectable, Logger } from '@nestjs/common';
 import {
   GH_COMMAND_RUNNER,
   type GhCommandRunner,
+  GLAB_COMMAND_RUNNER,
+  type GlabCommandRunner,
   type PullRequestLifecycleRead,
   type PullRequestLifecycleUnavailable,
 } from '../chat.types';
+import { asArray, asRecord, asString } from '../utils/json-util';
 import type { ManagedCommandResult } from '../utils/managed-command';
 import { pullRequestOutcomeKey } from '../utils/pull-request-capture';
 import {
   LIFECYCLE_PAGE,
+  MERGE_REQUEST_LIFECYCLE_QUERY,
+  mergeRequestNodeOf,
+  parseMergeRequestLifecycle,
   parsePullRequestLifecycle,
   PULL_REQUEST_LIFECYCLE_QUERY,
   pullRequestNodeOf,
 } from '../utils/pull-request-lifecycle';
+import {
+  type PullRequestIdentity,
+  type PullRequestRef,
+  pullRequestRefOf,
+} from '../utils/pull-request-ref';
 
 /** One `gh api` call is a round trip to GitHub; a large timeline answers in seconds. */
 export const GH_QUERY_TIMEOUT_MS = 30_000;
@@ -44,11 +55,7 @@ const MAX_GH_OUTPUT_CHARS = 4 * 1024 * 1024;
 const ACTIONS_RUN_FIELDS =
   '{total_count, workflow_runs: [.workflow_runs[] | {created_at, head_sha, event, conclusion, name, path, pull_requests: [.pull_requests[] | {number}]}]}';
 
-export interface PullRequestAddress {
-  owner: string;
-  repo: string;
-  number: number;
-}
+export type PullRequestAddress = PullRequestIdentity;
 
 interface Cached {
   read: PullRequestLifecycleRead;
@@ -61,6 +68,18 @@ function unavailable(
   return { unavailable: reason };
 }
 
+type GlabHosts =
+  | { hosts: Map<string, { subfolder: string }> }
+  | { unavailable: PullRequestLifecycleUnavailable };
+
+/** A self-hosted GitLab under a subfolder names projects without it. */
+function withoutSubfolder(path: string, subfolder: string): string {
+  const prefix = subfolder.replace(/^\/+|\/+$/g, '');
+  return prefix !== '' && path.startsWith(`${prefix}/`)
+    ? path.slice(prefix.length + 1)
+    : path;
+}
+
 function jsonOf(stdout: string): unknown {
   try {
     return JSON.parse(stdout);
@@ -69,17 +88,27 @@ function jsonOf(stdout: string): unknown {
   }
 }
 
-/** Why `gh` gave no pull request, from its own words. */
+/** Why `gh` (or `glab`) gave no pull request, from its own words. */
 export function failureOf(
   result: ManagedCommandResult,
+  cli: 'gh' | 'glab' = 'gh',
 ): PullRequestLifecycleUnavailable {
   if (result.spawnError !== undefined) {
-    return 'gh-missing';
+    return cli === 'glab' ? 'glab-missing' : 'gh-missing';
   }
   if (result.timedOut) {
     return 'timed-out';
   }
   const said = `${result.stderr}\n${result.stdout}`.toLowerCase();
+  if (cli === 'glab') {
+    if (/glab auth login|\b401\b|not signed in|no token/.test(said)) {
+      return 'glab-signed-out';
+    }
+    if (/404 project not found|\b404\b|not found/.test(said)) {
+      return 'not-found';
+    }
+    return 'unreadable';
+  }
   if (
     /gh auth login|not logged in|bad credentials|http 401|requires authentication/.test(
       said,
@@ -95,8 +124,8 @@ export function failureOf(
 
 /**
  * A pull request's life on GitHub, read through the user's own `gh` for an
- * analysis of the runs that recorded it (root `AGENTS.md` → Constraints,
- * item 1): one GraphQL query for its timeline, review threads and
+ * analysis of the runs that recorded it
+ * (`.claude/rules/network-constraints.md`, item 1): one GraphQL query for its timeline, review threads and
  * changes-requested reviews, and its branch's Actions runs, which keep every
  * push a later rebase rewrote away. Never stored: kept in memory per pull
  * request with the head sha it was read at — a merged or closed one for the
@@ -112,8 +141,11 @@ export class PullRequestLifecycleService {
     Promise<PullRequestLifecycleRead>
   >();
 
+  private glabHosts: { at: number; hosts: Promise<GlabHosts> } | null = null;
+
   constructor(
     @Inject(GH_COMMAND_RUNNER) private readonly run: GhCommandRunner,
+    @Inject(GLAB_COMMAND_RUNNER) private readonly runGlab: GlabCommandRunner,
   ) {}
 
   private now(): number {
@@ -225,7 +257,16 @@ export class PullRequestLifecycleService {
     label: string,
     deadline: number,
   ): Promise<ManagedCommandResult> {
-    return this.run({
+    return this.runCli(this.run, args, label, deadline);
+  }
+
+  private runCli(
+    run: GhCommandRunner,
+    args: string[],
+    label: string,
+    deadline: number,
+  ): Promise<ManagedCommandResult> {
+    return run({
       label,
       args,
       timeoutMs: Math.max(
@@ -239,9 +280,13 @@ export class PullRequestLifecycleService {
   }
 
   private async fetch(
-    ref: PullRequestAddress,
+    address: PullRequestAddress,
     deadline: number,
   ): Promise<PullRequestLifecycleRead> {
+    const ref = pullRequestRefOf(address);
+    if (ref.kind === 'gitlab') {
+      return this.fetchMergeRequest(ref, deadline);
+    }
     const result = await this.gh(
       [
         'api',
@@ -273,6 +318,99 @@ export class PullRequestLifecycleService {
       ref.number,
     );
     return lifecycle === null ? unavailable('unreadable') : { lifecycle };
+  }
+
+  private async fetchMergeRequest(
+    ref: PullRequestRef,
+    deadline: number,
+  ): Promise<PullRequestLifecycleRead> {
+    const hosts = await this.signedInGlabHosts(deadline);
+    if ('unavailable' in hosts) {
+      return unavailable(hosts.unavailable);
+    }
+    const signedIn = hosts.hosts.get(ref.host);
+    if (signedIn === undefined) {
+      return unavailable('glab-signed-out');
+    }
+    const result = await this.runCli(
+      this.runGlab,
+      [
+        'api',
+        '--hostname',
+        ref.host,
+        'graphql',
+        '-f',
+        `query=${MERGE_REQUEST_LIFECYCLE_QUERY}`,
+        '-f',
+        `path=${withoutSubfolder(ref.path, signedIn.subfolder)}`,
+        '-f',
+        `iid=${ref.number}`,
+      ],
+      'mr-lifecycle:graphql',
+      deadline,
+    );
+    const answer = jsonOf(result.stdout);
+    const node = mergeRequestNodeOf(answer);
+    if (!('found' in node)) {
+      return unavailable(
+        node.missing ? 'not-found' : failureOf(result, 'glab'),
+      );
+    }
+    const lifecycle = parseMergeRequestLifecycle(answer);
+    return lifecycle === null ? unavailable('unreadable') : { lifecycle };
+  }
+
+  /** The hosts `glab` is signed in to, asked once a minute however many merge requests are read. */
+  private signedInGlabHosts(deadline: number): Promise<GlabHosts> {
+    if (
+      this.glabHosts !== null &&
+      this.now() - this.glabHosts.at < UNAVAILABLE_TTL_MS
+    ) {
+      return this.glabHosts.hosts;
+    }
+    const hosts = this.readGlabHosts(deadline);
+    const entry = { at: this.now(), hosts };
+    this.glabHosts = entry;
+    const forget = (): void => {
+      if (this.glabHosts === entry) {
+        this.glabHosts = null;
+      }
+    };
+    hosts.then((read) => {
+      if (
+        'unavailable' in read &&
+        (read.unavailable === 'timed-out' || read.unavailable === 'unreadable')
+      ) {
+        forget();
+      }
+    }, forget);
+    return hosts;
+  }
+
+  private async readGlabHosts(deadline: number): Promise<GlabHosts> {
+    const result = await this.runCli(
+      this.runGlab,
+      ['auth', 'status', '--all', '--output', 'json'],
+      'mr-lifecycle:auth',
+      deadline,
+    );
+    const answer = asRecord(jsonOf(result.stdout));
+    if (!Array.isArray(answer?.hosts)) {
+      const reason = failureOf(result, 'glab');
+      return { unavailable: reason === 'not-found' ? 'unreadable' : reason };
+    }
+    const listed = asArray(answer.hosts);
+    const hosts = new Map<string, { subfolder: string }>();
+    for (const entry of listed) {
+      const host = asRecord(entry);
+      const name = asString(host?.host);
+      if (host?.state === 'success' && name !== null) {
+        hosts.set(name.toLowerCase(), {
+          subfolder: asString(host.subfolder) ?? '',
+        });
+      }
+    }
+    return { hosts };
   }
 
   /** The branch's Actions runs page by page, or null when they could not be listed. */

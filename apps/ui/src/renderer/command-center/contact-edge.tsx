@@ -69,20 +69,8 @@ const edgeVariants = cva(
       state: {
         lit: 'stroke-foreground/35 opacity-100',
         awaiting: 'stroke-warning/45 opacity-100',
-        idle: 'stroke-border-strong opacity-60',
+        idle: 'stroke-border opacity-100',
       } satisfies Record<EdgeState, string>,
-    },
-  },
-);
-
-const flowVariants = cva(
-  'fill-none transition-[d] duration-300 ease-out motion-reduce:transition-none',
-  {
-    variants: {
-      state: {
-        lit: 'cc-wire-flow stroke-foreground/80',
-        awaiting: 'cc-wire-flow-back stroke-warning',
-      },
     },
   },
 );
@@ -111,7 +99,7 @@ function TravelDot({
     return null;
   }
   return (
-    <circle data-slot="contact-dot" r={3.5} className="fill-primary">
+    <circle data-slot="contact-dot" r={3.5} className="fill-info">
       <animateMotion
         dur={`${PULSE_TRAVEL_MS}ms`}
         fill="freeze"
@@ -156,26 +144,10 @@ export function ContactEdgeLine({
         aria-hidden="true"
         d={path}
         style={pathStyle(path)}
-        className={cn(
-          edgeVariants({ state }),
-          state === 'idle' && !reducedMotion && !moving && 'cc-wire-drift',
-          moving && 'transition-none',
-        )}
-        strokeWidth={state === 'idle' ? 1.25 : 2}
-        strokeDasharray={state === 'idle' ? '4 4' : undefined}
-        strokeLinecap="round"
+        className={cn(edgeVariants({ state }), moving && 'transition-none')}
+        strokeWidth={1}
+        strokeLinecap="square"
       />
-      {state === 'idle' || reducedMotion ? null : (
-        <path
-          aria-hidden="true"
-          data-slot="contact-flow"
-          d={path}
-          style={pathStyle(path)}
-          className={cn(flowVariants({ state }), moving && 'transition-none')}
-          strokeWidth={2.5}
-          strokeLinecap="round"
-        />
-      )}
       {travelling.map((pulse) => (
         <TravelDot
           key={pulse.id}
@@ -232,7 +204,7 @@ export const ContactEdge = memo(function ContactEdge({
   return (
     <ContactEdgeLine
       id={id}
-      path={roundedPath(route, 10)}
+      path={roundedPath(route, 0)}
       state={state}
       pulses={pulses}
       now={now}

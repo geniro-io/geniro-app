@@ -1,7 +1,7 @@
 import { UsersRound as TeamIcon } from 'lucide-react';
 import { useContext } from 'react';
 
-import type { CliDetection } from '../../shared/contracts';
+import type { CliDetection, CliKind } from '../../shared/contracts';
 import { CLI_KINDS } from '../../shared/contracts';
 import {
   agentIconName,
@@ -11,10 +11,31 @@ import {
 import { AgentGlyph } from '../components/agent-glyph';
 import { Select } from '../components/ui/select';
 
+/**
+ * Whether a target picker refuses an agent: a CLI this machine cannot run is
+ * shown, disabled, never hidden — and the current target is never refused, since
+ * a configuration already on it would otherwise have a picker that cannot display
+ * its own value.
+ */
+export function isTargetRefused(
+  cliDetections: readonly CliDetection[] | null,
+  kind: CliKind,
+  value: string,
+): boolean {
+  const detected = cliDetections?.find((d) => d.kind === kind);
+  return detected !== undefined && !detected.found && kind !== value;
+}
+
 /** The teams a target picker can offer, by the two fields it shows. */
 export interface TargetTeam {
   slug: string;
   name: string;
+  /** Members in the team, when the caller counts them. */
+  memberCount?: number;
+  /** The team's description, when the caller has it: the preview draws it before the team loads. */
+  description?: string | null;
+  /** Stages in the team, when the caller counts them. */
+  stageCount?: number;
 }
 
 /**
@@ -28,6 +49,7 @@ export function TargetSelect({
   cliDetections,
   onChange,
   triggerLabel,
+  kindWord = false,
   'aria-label': ariaLabel = 'Agent or team for new runs',
 }: {
   value: string;
@@ -44,6 +66,8 @@ export function TargetSelect({
    * as a control that failed to load rather than as a choice not yet made.
    */
   triggerLabel?: React.ReactNode;
+  /** The closed picker names the kind before the pick: "Agent · claude", "Team · Dev Team". */
+  kindWord?: boolean;
   /**
    * Overridden by the run-configuration editor, whose picker is about a saved
    * setup rather than the next run. Not cosmetic: that editor opens as a dialog
@@ -54,11 +78,22 @@ export function TargetSelect({
   'aria-label'?: string;
 }): React.JSX.Element {
   const identities = useContext(AgentIdentityContext);
+  const label = triggerLabel ?? (kindWord ? kindLabel() : undefined);
+  function kindLabel(): string | undefined {
+    const team = teams.find((t) => `team:${t.slug}` === value);
+    if (team) {
+      return `Team · ${team.name}`;
+    }
+    const agent = CLI_KINDS.find((kind) => kind === value);
+    return agent === undefined
+      ? undefined
+      : `Agent · ${agentShortName(identities, agent)}`;
+  }
   return (
     <Select
       variant="ghost"
       value={value}
-      {...(triggerLabel === undefined ? {} : { triggerLabel })}
+      {...(label === undefined ? {} : { triggerLabel: label })}
       aria-label={ariaLabel}
       searchPlaceholder="Search agents, teams…"
       groups={[
@@ -70,9 +105,7 @@ export function TargetSelect({
           // target is never refused — a configuration already on it would
           // otherwise have a picker that cannot display its own value.
           items: CLI_KINDS.map((kind) => {
-            const detected = cliDetections?.find((d) => d.kind === kind);
-            const missing =
-              detected !== undefined && !detected.found && kind !== value;
+            const missing = isTargetRefused(cliDetections, kind, value);
             return {
               // The VALUE stays the wire name. The closed chip reads its label
               // off the matching row, so it names the agent as the menu does.

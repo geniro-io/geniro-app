@@ -206,6 +206,7 @@ describe('readThreadMessageRow', () => {
           handle: 't22',
           summary: 'PRI-10 cancelled.',
           pullRequest: 146,
+          pullRequestUrl: null,
         },
         {
           runId: 'r-elves',
@@ -213,9 +214,33 @@ describe('readThreadMessageRow', () => {
           handle: 't23',
           summary: null,
           pullRequest: null,
+          pullRequestUrl: null,
         },
       ],
     });
+  });
+
+  it('keeps a finished thread’s pull request URL only when it names that number', () => {
+    const url = 'https://git.acme.dev/acme/platform/web/-/merge_requests/42';
+    const done = (pullRequest: number, pullRequestUrl: string) => {
+      const row = readThreadMessageRow({
+        severity: 'info',
+        message: 't22 is done',
+        threadDone: [
+          {
+            runId: 'r-otter',
+            title: 'Otter',
+            handle: 't22',
+            pullRequest,
+            pullRequestUrl,
+          },
+        ],
+      });
+      return row?.kind === 'done' ? row.done[0]?.pullRequestUrl : undefined;
+    };
+    expect(done(42, url)).toBe(url);
+    expect(done(43, url)).toBeNull();
+    expect(done(42, 'https://example.com/not-a-pull-request')).toBeNull();
   });
 
   it('reads nothing from a done row missing its thread or handle, as rows before it was written', () => {
@@ -278,6 +303,42 @@ describe('readThreadMessageRow', () => {
       kind: 'received',
       messages: [{ ...RECEIVED.threadMessages[0], inReplyTo: null }],
     });
+  });
+});
+
+describe('readThreadMessageRow waiting items', () => {
+  it('reads a kind with its items', () => {
+    expect(
+      readThreadMessageRow({
+        waitingItems: {
+          kind: 'lesson',
+          items: [
+            { id: 'l1', title: 'Run lint first' },
+            { id: 'l2', title: 'Pin the node version' },
+          ],
+        },
+      }),
+    ).toEqual({
+      kind: 'waiting',
+      waiting: {
+        kind: 'lesson',
+        items: [
+          { id: 'l1', title: 'Run lint first' },
+          { id: 'l2', title: 'Pin the node version' },
+        ],
+      },
+    });
+  });
+
+  it.each([
+    ['an unknown kind', { kind: 'note', items: [{ id: 'a', title: 'b' }] }],
+    ['no items', { kind: 'memory', items: [] }],
+    ['items that are not a list', { kind: 'memory', items: 'a' }],
+    ['an item without a title', { kind: 'memory', items: [{ id: 'a' }] }],
+    ['an item without an id', { kind: 'knowledge', items: [{ title: 'a' }] }],
+    ['a value that is not an object', 'memory'],
+  ])('reads %s as no row', (_name, waitingItems) => {
+    expect(readThreadMessageRow({ waitingItems })).toBeNull();
   });
 });
 

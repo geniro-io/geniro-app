@@ -435,7 +435,6 @@ function Pager({
           type="button"
           variant="ghost"
           size="icon"
-          className="size-8"
           aria-label="Previous page"
           disabled={page === 0}
           onClick={() => onPage(page - 1)}>
@@ -448,7 +447,6 @@ function Pager({
           type="button"
           variant="ghost"
           size="icon"
-          className="size-8"
           aria-label="Next page"
           disabled={page >= pages - 1}
           onClick={() => onPage(page + 1)}>

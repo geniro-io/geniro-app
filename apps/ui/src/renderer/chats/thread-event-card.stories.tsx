@@ -1,7 +1,9 @@
 import type { Meta, StoryObj } from '@storybook/react-vite';
 
+import { ThreadUnarchiveContext } from '../components/thread-archive';
 import type { ThreadIdentity } from '../components/thread-head';
-import { ThreadEventCard } from './thread-event-card';
+import { ThreadArchivedContext } from './thread-done-context';
+import { ThreadEventCard, ThreadEventRow } from './thread-event-card';
 import { ThreadIdentityContext, ThreadOpenContext } from './thread-title';
 
 const PEOPLE = [
@@ -16,7 +18,11 @@ const IDENTITIES = new Map<string, ThreadIdentity>([
     {
       title: 'NCDEX_IND: add agro commodities',
       face: { kind: 'agent', icon: 'terminal', name: 'claude' },
-      pullRequest: { number: 146, state: 'open' },
+      pullRequest: {
+        number: 146,
+        state: 'open',
+        url: 'https://github.com/acme/app/pull/146',
+      },
       status: { attention: 'working', text: 'Working' },
       agentLabel: 'claude',
       isTeam: false,
@@ -153,6 +159,29 @@ export const Done: Story = {
   },
 };
 
+export const DoneDismissed: Story = {
+  args: Done.args,
+  play: async ({ canvasElement }) => {
+    canvasElement
+      .querySelector<HTMLButtonElement>('[data-slot="thread-event-dismiss"]')
+      ?.click();
+  },
+};
+
+export const DoneArchived: Story = {
+  args: Done.args,
+  decorators: [
+    (story) => (
+      <ThreadArchivedContext.Provider
+        value={new Map([['r-ncdex', '2026-11-20T10:00:00Z']])}>
+        <ThreadUnarchiveContext.Provider value={() => () => {}}>
+          {story()}
+        </ThreadUnarchiveContext.Provider>
+      </ThreadArchivedContext.Provider>
+    ),
+  ],
+};
+
 export const UnknownThread: Story = {
   args: {
     kind: 'received',
@@ -160,4 +189,27 @@ export const UnknownThread: Story = {
     title: 'A thread this view does not know',
     text: 'Drawn neutral: no project colour, the title the row recorded.',
   },
+};
+
+/** A message from another thread inside the transcript: one quiet line. */
+export const ReceivedAsLine: Story = {
+  decorators: [(story) => <div className="w-[640px]">{story()}</div>],
+  render: () => (
+    <ThreadEventRow
+      at="2026-11-06T15:52:00.000Z"
+      row={{
+        kind: 'received',
+        messages: [
+          {
+            id: 'm1',
+            fromRunId: 'r-billing',
+            fromTitle: 'Migrate billing webhooks to v2',
+            fromMember: null,
+            text: 'the signature column is live on staging',
+            inReplyTo: null,
+          },
+        ],
+      }}
+    />
+  ),
 };

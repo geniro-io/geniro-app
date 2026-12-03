@@ -41,7 +41,7 @@ describe('AgentPoolLabel', () => {
         ]}
       />,
     );
-    const badges = el.querySelectorAll('[data-slot="badge"]');
+    const badges = el.querySelectorAll('[data-slot="tag"]');
     expect(badges).toHaveLength(1);
     expect(badges[0]!.textContent).toBe('claude+1');
   });

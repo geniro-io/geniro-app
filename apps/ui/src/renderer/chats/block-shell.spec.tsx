@@ -41,7 +41,7 @@ describe('BlockShell', () => {
         <BlockShell
           eyebrow="Agent communication"
           eyebrowIcon={<span />}
-          header={<span>Orchestrator → Poet</span>}
+          title={<span>Orchestrator → Poet</span>}
           status="running">
           <p>inner thread</p>
         </BlockShell>,
@@ -63,7 +63,7 @@ describe('BlockShell', () => {
         <BlockShell
           eyebrow="Sub-agent"
           eyebrowIcon={<span />}
-          header={<span>code-reviewer</span>}
+          title={<span>code-reviewer</span>}
           status="done"
           collapsible
           toggleLabel="Show the sub-agent's conversation">
@@ -82,7 +82,9 @@ describe('BlockShell', () => {
     // common case, so a green chip on every one of them was the loudest thing
     // in a run of asides. The word survives for a screen reader only, which is
     // why the assertion above cannot tell the two apart and this one can.
-    expect(container.querySelector('[data-status="completed"]')).not.toBeNull();
+    expect(
+      container.querySelector('[data-slot="block-state"][data-state="done"]'),
+    ).not.toBeNull();
     expect(
       container.querySelector('[data-slot="block-status-badge"]'),
     ).toBeNull();
@@ -109,7 +111,7 @@ describe('BlockShell', () => {
       <BlockShell
         eyebrow="Sub-agent"
         eyebrowIcon={<span />}
-        header={<span>code-reviewer</span>}
+        title={<span>code-reviewer</span>}
         status="done"
         collapsible
         defaultOpen={defaultOpen}
@@ -139,7 +141,7 @@ describe('BlockShell', () => {
         <BlockShell
           eyebrow="Sub-agent"
           eyebrowIcon={<span />}
-          header={<span>code-reviewer</span>}
+          title={<span>code-reviewer</span>}
           status="done"
           collapsible
           toggleLabel="Show the sub-agent's conversation"
@@ -172,7 +174,7 @@ describe('BlockShell', () => {
       <BlockShell
         eyebrow="Sub-agent"
         eyebrowIcon={<span />}
-        header={<span>code-reviewer</span>}
+        title={<span>code-reviewer</span>}
         status={status}
         collapsible
         toggleLabel="Show the sub-agent's conversation">
@@ -199,7 +201,8 @@ describe('BlockShell', () => {
     // stop on.
     //
     // A failure says the run's word; a stop says "stopped", the word the
-    // agents panel uses for the same call.
+    // agents panel uses for the same call. Both are glyphs on the row, the word
+    // kept for a screen reader.
     const word: Record<string, string> = {
       error: 'failed',
       stopped: 'stopped',
@@ -210,7 +213,7 @@ describe('BlockShell', () => {
           <BlockShell
             eyebrow="Sub-agent"
             eyebrowIcon={<span />}
-            header={<span>code-reviewer</span>}
+            title={<span>code-reviewer</span>}
             status={status}
             collapsible
             toggleLabel="Show the sub-agent's conversation">
@@ -218,8 +221,13 @@ describe('BlockShell', () => {
           </BlockShell>,
         ),
       );
-      const pill = container.querySelector('[data-slot="block-status-badge"]');
-      expect(pill?.textContent).toBe(word[status]);
+      expect(
+        container.querySelector('[data-slot="block-status-badge"]'),
+      ).toBeNull();
+      const mark = container.querySelector(
+        `[data-slot="block-state"][data-state="${status}"]`,
+      );
+      expect(mark?.textContent).toBe(word[status]);
     }
   });
 
@@ -234,7 +242,7 @@ describe('BlockShell', () => {
         <BlockShell
           eyebrow="Sub-agent"
           eyebrowIcon={<span data-testid="kind-glyph" />}
-          header={<span>code-reviewer</span>}
+          title={<span>code-reviewer</span>}
           status="done"
           collapsible
           toggleLabel="Show the sub-agent's conversation">
@@ -244,12 +252,10 @@ describe('BlockShell', () => {
     );
 
     const shell = container.querySelector('[data-role="block-shell"]');
-    const card = shell?.querySelector('div.overflow-hidden');
-    expect(card?.textContent).toContain('Sub-agent');
-    expect(card?.querySelector('[data-testid="kind-glyph"]')).not.toBeNull();
-    // Nothing at all between the shell and its card.
-    expect(shell?.children.length).toBe(1);
-    expect(shell?.firstElementChild).toBe(card);
+    const header = shell?.querySelector('[data-slot="block-header"]');
+    expect(header?.textContent).toContain('Sub-agent');
+    expect(header?.querySelector('[data-testid="kind-glyph"]')).not.toBeNull();
+    expect(shell?.firstElementChild).toBe(header);
   });
 });
 
@@ -362,9 +368,7 @@ describe('the clamped panel', () => {
 describe('BlockShell header hover surface', () => {
   /** The header row and the disclosure inside it. */
   function header(): { row: Element; button: Element | null } {
-    const row = container.querySelector(
-      '[data-role="block-shell"] > div.overflow-hidden > div',
-    );
+    const row = container.querySelector('[data-slot="block-header"]');
     if (row === null) {
       throw new Error('expected a header row');
     }
@@ -383,7 +387,7 @@ describe('BlockShell header hover surface', () => {
         <BlockShell
           eyebrow="Sub-agent"
           eyebrowIcon={<span />}
-          header={<span>code-reviewer</span>}
+          title={<span>code-reviewer</span>}
           status="done"
           collapsible
           toggleLabel="Show the sub-agent's conversation"
@@ -397,11 +401,8 @@ describe('BlockShell header hover surface', () => {
     // The FAMILY, not the alpha: which token carries the hover is the promise
     // (see below), while `/70` vs `/60` is a designer's dial and pinning it
     // would fail a tone tweak that keeps every claim here true.
-    expect(row.className).toMatch(/hover:bg-muted/);
+    expect(row.className).toMatch(/hover:bg-accent/);
     expect(button?.className ?? '').not.toMatch(/hover:bg-/);
-    // Neutral, not the apricot it was: `accent` is now the request panel's
-    // colour, so a hovered header and the ask below it read as one tone.
-    expect(row.className).not.toMatch(/hover:bg-accent/);
   });
 
   it('offers no hover affordance on a header that is not a disclosure', () => {
@@ -412,7 +413,7 @@ describe('BlockShell header hover surface', () => {
         <BlockShell
           eyebrow="Agent communication"
           eyebrowIcon={<span />}
-          header={<span>poet</span>}
+          title={<span>poet</span>}
           status="running">
           <p>the sub-turn</p>
         </BlockShell>,
@@ -504,7 +505,7 @@ describe('BlockShell jump to end', () => {
           <BlockShell
             eyebrow="Agent communication"
             eyebrowIcon={<span />}
-            header={<span>Engineer</span>}
+            title={<span>Engineer</span>}
             status="running"
             collapsible
             defaultOpen
@@ -537,7 +538,7 @@ describe('BlockShell jump to end', () => {
         <BlockShell
           eyebrow="Sub-agent"
           eyebrowIcon={<span />}
-          header={<span>code-reviewer</span>}
+          title={<span>code-reviewer</span>}
           status="done"
           collapsible
           toggleLabel="Show the sub-agent's conversation">
@@ -558,7 +559,7 @@ describe('BlockShell jump to end', () => {
         <BlockShell
           eyebrow="Agent communication"
           eyebrowIcon={<span />}
-          header={<span>poet</span>}
+          title={<span>poet</span>}
           status="running">
           <p>the sub-turn</p>
         </BlockShell>,

@@ -42,6 +42,21 @@ describe("wallMeasuredTurns — a team's members", () => {
     ]);
   });
 
+  it('measures work a callee does by itself inside its open call once, from its off-turn row', () => {
+    const first = settle(10_000, { callId: 'call-1' });
+    const stretch = settle(55_000, { callId: 'call-1' });
+    const rows = [
+      running(0, { callId: 'call-1' }),
+      first,
+      running(40_000, { callId: 'call-1', offTurn: true }),
+      stretch,
+    ];
+    expect(nodes(rows)).toEqual([
+      { seq: first.seq, memberId: 'a', ms: 10_000 },
+      { seq: stretch.seq, memberId: 'a', ms: 15_000 },
+    ]);
+  });
+
   it('subtracts the stretch an approval card parked the turn', () => {
     const end = settle(10_000);
     const rows = [
@@ -232,6 +247,31 @@ describe('servedWorkedMs', () => {
     expect(servedWorkedMs(null, 3_000)).toBe(3_000);
     expect(servedWorkedMs(5_000, undefined)).toBe(5_000);
     expect(servedWorkedMs(null, null)).toBeNull();
+  });
+
+  it('takes the card time out of the CLI total before adding the wall sum', () => {
+    expect(servedWorkedMs(5_000, 3_000, { heldMs: 2_000 })).toBe(6_000);
+    expect(servedWorkedMs(5_000, undefined, { heldMs: 2_000 })).toBe(3_000);
+    expect(servedWorkedMs(null, 3_000, { heldMs: 2_000 })).toBe(3_000);
+  });
+
+  it('never goes below zero when the card time exceeds the CLI total', () => {
+    expect(servedWorkedMs(1_000, undefined, { heldMs: 4_000 })).toBe(0);
+    expect(servedWorkedMs(1_000, 500, { heldMs: 4_000 })).toBe(500);
+  });
+
+  it('is unchanged when no card time is given', () => {
+    expect(servedWorkedMs(5_000, 3_000)).toBe(8_000);
+    expect(servedWorkedMs(5_000, 3_000, { heldMs: null })).toBe(8_000);
+    expect(servedWorkedMs(null, null, { heldMs: 2_000 })).toBeNull();
+  });
+
+  it("adds a failed or stopped turn's own time, less what cards held of it", () => {
+    expect(
+      servedWorkedMs(5_000, 1_000, { unfinishedMs: 2_000, heldMs: 500 }),
+    ).toBe(7_500);
+    expect(servedWorkedMs(null, null, { unfinishedMs: 2_000 })).toBe(2_000);
+    expect(servedWorkedMs(null, null, { unfinishedMs: 0 })).toBeNull();
   });
 });
 

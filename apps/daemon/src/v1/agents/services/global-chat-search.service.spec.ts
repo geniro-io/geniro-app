@@ -9,7 +9,7 @@ import { GlobalChatSearchService } from './global-chat-search.service';
 
 const RUN_A = '00000000-0000-4000-8000-00000000000a';
 const RUN_GONE = '00000000-0000-4000-8000-00000000000c';
-const RUN_BUILDER = '00000000-0000-4000-8000-00000000000d';
+const RUN_LESSONS = '00000000-0000-4000-8000-00000000000d';
 
 describe('GlobalChatSearchService (in-memory sqlite)', () => {
   let db: Awaited<ReturnType<typeof chatSearchDb>>;
@@ -185,15 +185,18 @@ describe('GlobalChatSearchService (in-memory sqlite)', () => {
   it('refuses a context read for anything a search could not have returned', async () => {
     await db.run(RUN_A);
     await db.run(RUN_GONE, { deletedAt: new Date() });
-    await db.run(RUN_BUILDER, { editsTeamSlug: 'dev-team' });
+    await db.run(RUN_LESSONS, {
+      analysisSourceRunId: RUN_A,
+      analysisPurpose: 'lessons',
+    });
     await db.item('tool', { runId: RUN_A, kind: 'tool_result' });
     await db.item('gone', { runId: RUN_GONE });
-    await db.item('builder', { runId: RUN_BUILDER });
+    await db.item('lessons', { runId: RUN_LESSONS });
     for (const [runId, itemId] of [
       [RUN_A, 'nope'],
       [RUN_A, 'tool'],
       [RUN_GONE, 'gone'],
-      [RUN_BUILDER, 'builder'],
+      [RUN_LESSONS, 'lessons'],
       ['00000000-0000-4000-8000-0000000000ff', 'nope'],
     ] as const) {
       await expect(

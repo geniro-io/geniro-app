@@ -4,7 +4,12 @@ import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { ChangelogRelease } from '../../shared/changelog';
-import { CHANGELOG_PAGE, ChangelogPage, filterReleases } from './changelog';
+import {
+  CHANGELOG_PAGE,
+  ChangelogPage,
+  filterReleases,
+  seenBoundary,
+} from './changelog';
 
 (
   globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
@@ -122,7 +127,7 @@ describe('ChangelogPage', () => {
     );
 
     const current = container.querySelector('[aria-label="Version 1.1.0"]');
-    expect(current?.textContent).toContain('Current version');
+    expect(current?.textContent).toContain('this app');
 
     const input = container.querySelector<HTMLInputElement>(
       'input[aria-label="Search the changelog"]',
@@ -172,6 +177,41 @@ describe('ChangelogPage', () => {
         container.querySelector('input[aria-label="Search the changelog"]'),
       ),
     ).toBe(false);
+  });
+
+  it('keeps the search and both filters on one line, the search giving way', () => {
+    act(() =>
+      root.render(<ChangelogPage releases={RELEASES} current="1.2.0" />),
+    );
+
+    const filters = container.querySelector('[data-slot="changelog-filters"]')!;
+    expect(filters.className.split(' ')).not.toContain('flex-wrap');
+    const search = filters.firstElementChild!;
+    expect(search.className.split(' ')).toContain('min-w-0');
+    expect(search.className.split(' ')).toContain('flex-1');
+    expect(
+      container
+        .querySelector('[data-slot="changelog-selects"]')!
+        .className.split(' '),
+    ).toContain('shrink-0');
+  });
+
+  it('shows the kind filter as "All" on a phone and hides the version jump below sm', () => {
+    act(() =>
+      root.render(<ChangelogPage releases={RELEASES} current="1.2.0" />),
+    );
+
+    const row = container.querySelector('[data-slot="changelog-selects"]')!;
+    const jump = row.lastElementChild;
+    expect(jump?.className).toContain('max-sm:hidden');
+    expect(
+      jump?.querySelector('[aria-label="Jump to version"]'),
+    ).not.toBeNull();
+    const kind = row.querySelector('[aria-label="Kind of change"]')!;
+    expect(kind.querySelector('[class~="sm:hidden"]')?.textContent).toBe('All');
+    expect(kind.querySelector('[class~="max-sm:hidden"]')?.textContent).toBe(
+      'All changes',
+    );
   });
 
   it('shows the newest releases first and the rest behind Show all', () => {
@@ -231,5 +271,74 @@ describe('ChangelogPage', () => {
 
     expect(versions()).toEqual(['Version 1.2.0']);
     expect(container.textContent).not.toContain('Keep the dialog open');
+  });
+});
+
+describe('seenBoundary', () => {
+  const at = (version: string | null): ChangelogRelease => ({
+    version,
+    date: null,
+    sections: [],
+  });
+  const NEWEST_FIRST = [at('1.3.0'), at('1.2.0'), at('1.1.0')];
+
+  it('places the rule above the first release already seen, under newer ones', () => {
+    expect(seenBoundary(NEWEST_FIRST, '1.1.0')).toBe(2);
+    expect(seenBoundary(NEWEST_FIRST, '1.2.0')).toBe(1);
+  });
+
+  it('draws nothing when no release is seen yet, all are seen, or no record exists', () => {
+    expect(seenBoundary(NEWEST_FIRST, '1.0.0')).toBe(-1);
+    expect(seenBoundary(NEWEST_FIRST, '1.3.0')).toBe(-1);
+    expect(seenBoundary(NEWEST_FIRST, null)).toBe(-1);
+  });
+
+  it('counts a release not shipped yet as new', () => {
+    expect(seenBoundary([at(null), at('1.2.0')], '1.2.0')).toBe(1);
+  });
+});
+
+describe('ChangelogPage seen rule', () => {
+  let container: HTMLDivElement;
+  let root: Root;
+
+  beforeEach(() => {
+    container = document.createElement('div');
+    document.body.append(container);
+    root = createRoot(container);
+  });
+
+  afterEach(() => {
+    act(() => root.unmount());
+    container.remove();
+  });
+
+  it('draws the rule between the versions seen and the new ones', () => {
+    act(() =>
+      root.render(
+        <ChangelogPage
+          releases={RELEASES}
+          current={null}
+          seenThrough="1.1.0"
+        />,
+      ),
+    );
+
+    const rule = container.querySelector('[data-slot="changelog-seen"]');
+    expect(rule?.textContent).toContain('You have seen everything below');
+    expect(rule?.previousElementSibling?.getAttribute('aria-label')).toBe(
+      'Version 1.2.0',
+    );
+    expect(rule?.nextElementSibling?.getAttribute('aria-label')).toBe(
+      'Version 1.1.0',
+    );
+  });
+
+  it('draws no rule without a record of what was seen', () => {
+    act(() =>
+      root.render(<ChangelogPage releases={RELEASES} current={null} />),
+    );
+
+    expect(container.querySelector('[data-slot="changelog-seen"]')).toBeNull();
   });
 });

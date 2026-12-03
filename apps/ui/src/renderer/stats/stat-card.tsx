@@ -71,13 +71,16 @@ export function StatCell({
   footnote?: string;
   /**
    * `lead` is the figure a reader opened the page for; `md` is the rest.
+   * `compact` is a figure strip's cell: a 11.5px label over a 19px figure, in a
+   * 70px row.
+   *
    *
    * TYPE carries the hierarchy rather than a wider cell, so the grid stays a
    * plain equal-column one at every breakpoint — a spanning hero cell has to be
    * re-spanned at each, and lands as a half-width orphan on the breakpoint
    * nobody checked.
    */
-  size?: 'lead' | 'md';
+  size?: 'lead' | 'md' | 'compact';
 }): React.JSX.Element {
   // Bound to a local rather than renamed in the destructure: a PascalCase
   // PARAMETER is an eslint error, and JSX needs the capital to read it as a
@@ -90,11 +93,15 @@ export function StatCell({
       className={cn(
         'flex min-w-0 flex-col gap-1 bg-card px-4',
         size === 'lead' ? 'py-5' : 'py-4',
+        size === 'compact' && 'gap-[2px] px-[18px] py-[12px]',
       )}
       title={unmeasured ? NOT_MEASURED_TITLE : hint}>
       <span
         data-slot="stat-label"
-        className="flex min-w-0 items-center gap-1.5 text-xs text-muted-foreground">
+        className={cn(
+          'flex min-w-0 items-center gap-1.5 text-xs text-muted-foreground',
+          size === 'compact' && 'text-[11.5px] text-hint',
+        )}>
         {Icon ? (
           <Icon aria-hidden="true" className="size-3.5 shrink-0" />
         ) : null}
@@ -111,9 +118,9 @@ export function StatCell({
         data-slot="stat-value"
         className={cn(
           'truncate tabular-nums',
-          size === 'lead'
-            ? 'text-3xl font-semibold tracking-tight'
-            : 'text-xl font-semibold',
+          size === 'lead' && 'text-3xl font-semibold tracking-tight',
+          size === 'md' && 'text-xl font-semibold',
+          size === 'compact' && 'text-[19px] font-semibold tracking-[-0.01em]',
           unmeasured && 'font-normal text-muted-foreground',
         )}>
         {value}

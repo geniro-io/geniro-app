@@ -1,12 +1,16 @@
 import type { Meta, StoryObj } from '@storybook/react-vite';
 import { fn } from 'storybook/test';
 
+import { stubThreadContextReader } from '../__fixtures__/thread-context-reader';
 import {
   bareThreadIdentity,
   type ThreadIdentity,
 } from '../components/thread-head';
 import { ApprovalCard } from './approval-card';
-import { ThreadQuestionCard } from './thread-question-card';
+import {
+  type RelayedQuestionLine,
+  ThreadQuestionCard,
+} from './thread-question-card';
 import {
   type ThreadContextReader,
   ThreadContextReaderContext,
@@ -21,7 +25,7 @@ const IDENTITIES = new Map<string, ThreadIdentity>([
       face: { kind: 'agent', icon: 'terminal', name: 'claude' },
       status: { attention: 'question', text: 'Question for you' },
       agentLabel: 'claude',
-      pullRequest: { number: 212, state: 'draft' },
+      pullRequest: { number: 212, state: 'draft', url: null },
       project: 'Web',
       projectColor: 'teal',
     },
@@ -48,7 +52,7 @@ const RELAY = {
   ],
 };
 
-const READER: ThreadContextReader = () =>
+const READER: ThreadContextReader['read'] = () =>
   Promise.resolve([
     { seq: 3, role: 'user', text: 'Clear the billing cache before the deploy' },
     {
@@ -80,7 +84,8 @@ const meta = {
   decorators: [
     (story) => (
       <div className="w-[560px] bg-background p-4">
-        <ThreadContextReaderContext.Provider value={READER}>
+        <ThreadContextReaderContext.Provider
+          value={stubThreadContextReader(READER)}>
           <ThreadIdentityContext.Provider value={IDENTITIES}>
             {story()}
           </ThreadIdentityContext.Provider>
@@ -101,7 +106,12 @@ export const NotDelivered: Story = {
   args: { verdict: true, outcome: 'not-delivered' },
 };
 
-export const Closed: Story = { args: { expired: true } };
+const ASKED: RelayedQuestionLine = {
+  heading: 'Flag',
+  line: 'Should the fallback viewer ship behind a flag?',
+};
+
+export const Closed: Story = { args: { expired: true, question: ASKED } };
 
 export const UnknownThread: Story = {
   args: { relay: { ...RELAY, threadRunId: 'thread-unknown' } },

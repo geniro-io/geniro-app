@@ -41,8 +41,10 @@ import {
   HOST_PROPOSE_TEAM_TOOL,
   HOST_PUBLISH_ACTION_TOOL,
   HOST_READ_CHAT_CONTEXT_TOOL,
+  HOST_READ_SETTINGS_TOOL,
   HOST_READ_TEAMS_TOOL,
   HOST_RECORD_OUTCOME_TOOL,
+  HOST_RESOURCE_CARD_TOOLS,
   HOST_RUN_TEAM_TOOL,
   HOST_SEARCH_CHATS_TOOL,
   HOST_UI_TOOL,
@@ -106,6 +108,12 @@ const BOARD_TOOLS_NAMED: readonly HostBoardTool[] = [
 ];
 
 describe('GENIRO_UI_PREAMBLE', () => {
+  it('promises no page on a question that its agent did not pass in artifacts', () => {
+    const pages = lineStartingWith('- `show_artifact`');
+    expect(pages).toContain('never one by itself');
+    expect(pages).not.toContain('exact title');
+  });
+
   it('contradicts the terminal claim rather than only stating the truth', () => {
     // The CLI's own system prompt says the output goes to a terminal, and
     // `--append-system-prompt` cannot delete that line. Dropping the rebuttal
@@ -130,7 +138,11 @@ describe('GENIRO_UI_PREAMBLE', () => {
       'A picture in such text is dropped from that summary and never reaches the user',
     );
     expect(GENIRO_UI_PREAMBLE).toContain(
-      "put a picture they need into the question text or an option's preview",
+      'put a picture they need into the question text, or into a message that ends your turn',
+    );
+    expect(GENIRO_UI_PREAMBLE).toContain('goes once, into the question text');
+    expect(GENIRO_UI_PREAMBLE).toContain(
+      'never give every option the same preview',
     );
   });
 
@@ -246,9 +258,18 @@ describe("GENIRO_UI_PREAMBLE — geniro's own tools", () => {
       HOST_RUN_TEAM_TOOL,
       HOST_PROJECT_INSTRUCTIONS_TOOL,
       HOST_PLUGIN_TOOL,
+      ...HOST_RESOURCE_CARD_TOOLS,
+      HOST_READ_SETTINGS_TOOL,
     ]) {
       expect(section).toContain(`\`${name}\``);
     }
+  });
+
+  it('tells the agent never to write the app database or files itself', () => {
+    const line = lineStartingWith(`- \`${HOST_RESOURCE_CARD_TOOLS[0]}\``);
+
+    expect(line).toContain("Never write this app's database or files yourself");
+    expect(line).toContain('tell the user where in the app');
   });
 
   it.each(['report_findings', 'propose_patch', 'backup_team'])(

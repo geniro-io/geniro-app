@@ -273,7 +273,8 @@ describe('TaskRunConfigRows', () => {
       await flush();
 
       expect(button('Fast mode').textContent).toContain('On');
-      expect(document.body.textContent).toContain('project');
+      // The group's own hint says "from the project", so no row carries a tag.
+      expect(document.querySelector('[data-slot="inherited-tag"]')).toBeNull();
     });
 
     it('leaves the project’s value behind once the card picks its own model', async () => {
@@ -449,6 +450,23 @@ describe('TaskRunConfigRows', () => {
   });
 });
 
+/** The Due row's trigger: the date in words, which opens the picker. */
+const dueTrigger = (): HTMLButtonElement =>
+  document.querySelector('button[aria-label="Due"]') as HTMLButtonElement;
+
+/** Open the Due picker the way a press does. */
+const openPicker = (): void => {
+  act(() => {
+    dueTrigger().click();
+  });
+};
+
+/** A control inside the open picker, by its text. */
+const pickerButton = (label: string): HTMLButtonElement =>
+  [...document.querySelectorAll('button')].find(
+    (candidate) => candidate.textContent?.trim() === label,
+  ) as HTMLButtonElement;
+
 describe('TaskBasicRows', () => {
   // A native date input has no clear control of its own.
   it('offers no Clear control when there is no due date', () => {
@@ -465,7 +483,7 @@ describe('TaskBasicRows', () => {
     ).toBe(false);
   });
 
-  it('clears the due date through the Clear control', () => {
+  it('clears the due date through the Clear control inside the picker', () => {
     const onChange = vi.fn<(patch: TaskFieldsPatch) => void>();
     act(() => {
       root!.render(
@@ -476,7 +494,10 @@ describe('TaskBasicRows', () => {
       );
     });
 
-    click(button('Clear'));
+    openPicker();
+    act(() => {
+      pickerButton('Clear').click();
+    });
 
     expect(onChange).toHaveBeenCalledWith({ dueDate: null });
   });
@@ -493,7 +514,7 @@ describe('TaskBasicRows', () => {
  */
 describe('the Due row', () => {
   const due = (): HTMLInputElement =>
-    el().querySelector('#task-due-date') as HTMLInputElement;
+    document.querySelector('#task-due-date') as HTMLInputElement;
 
   /** Write the field the way a keystroke does — React reads `input`. */
   const typeDate = (value: string): void => {
@@ -521,6 +542,7 @@ describe('the Due row', () => {
   it('saves a date typed part by part ONCE, when the field is left', () => {
     const onChange = vi.fn<(patch: TaskFieldsPatch) => void>();
     renderDue(null, onChange);
+    openPicker();
 
     act(() => {
       due().focus();
@@ -546,6 +568,7 @@ describe('the Due row', () => {
   it('keeps what is being typed while the saved date has not moved', () => {
     // The parent here never updates — the daemon has not answered yet.
     renderDue('2026-01-01');
+    openPicker();
 
     act(() => {
       due().focus();
@@ -558,6 +581,7 @@ describe('the Due row', () => {
   it('saves on Enter, without waiting for the field to be left', () => {
     const onChange = vi.fn<(patch: TaskFieldsPatch) => void>();
     renderDue(null, onChange);
+    openPicker();
 
     act(() => {
       due().focus();
@@ -575,6 +599,7 @@ describe('the Due row', () => {
   it('saves nothing for a field left holding the date it already had', () => {
     const onChange = vi.fn<(patch: TaskFieldsPatch) => void>();
     renderDue('2026-01-01', onChange);
+    openPicker();
 
     act(() => {
       due().focus();
@@ -589,10 +614,11 @@ describe('the Due row', () => {
   });
 
   it('still saves a typed date when the row goes away before the field is left', () => {
-    // Closing the panel or switching cards unmounts the row mid-edit, and a
+    // Closing the picker or switching cards unmounts the field mid-edit, and a
     // removed element is not reliably blurred first.
     const onChange = vi.fn<(patch: TaskFieldsPatch) => void>();
     renderDue(null, onChange);
+    openPicker();
 
     act(() => {
       due().focus();
@@ -607,10 +633,11 @@ describe('the Due row', () => {
     expect(onChange).toHaveBeenCalledWith({ dueDate: '2026-05-01' });
   });
 
-  it('shows a date saved elsewhere while the field is not being edited', () => {
+  it('shows a date saved elsewhere once the picker opens', () => {
     renderDue('2026-01-01');
 
     renderDue('2026-02-02');
+    openPicker();
 
     expect(due().value).toBe('2026-02-02');
   });

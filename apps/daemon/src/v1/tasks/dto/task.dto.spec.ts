@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import {
+  TASK_BLOCKED_BY_MAX,
   TASK_DESCRIPTION_MAX,
   TASK_SOURCE_REF_MAX,
   TASK_TITLE_MAX,
@@ -194,5 +195,31 @@ describe('reorderTasksSchema bound', () => {
         ids: ids(MAX_REORDER_IDS + 1),
       }).success,
     ).toBe(false);
+  });
+});
+
+describe('blockedBy', () => {
+  const ids = (count: number) =>
+    Array.from({ length: count }, (_, index) => `card-${index}`);
+
+  it(`takes up to ${TASK_BLOCKED_BY_MAX} cards and refuses one more, on create and update`, () => {
+    const base = { projectId: 'p', title: 't' };
+    expect(
+      createTaskSchema.safeParse({
+        ...base,
+        blockedBy: ids(TASK_BLOCKED_BY_MAX),
+      }).success,
+    ).toBe(true);
+    expect(
+      createTaskSchema.safeParse({
+        ...base,
+        blockedBy: ids(TASK_BLOCKED_BY_MAX + 1),
+      }).success,
+    ).toBe(false);
+    expect(
+      updateTaskSchema.safeParse({ blockedBy: ids(TASK_BLOCKED_BY_MAX + 1) })
+        .success,
+    ).toBe(false);
+    expect(updateTaskSchema.safeParse({ blockedBy: [] }).success).toBe(true);
   });
 });

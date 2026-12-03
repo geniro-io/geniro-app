@@ -1116,4 +1116,154 @@ describe('TasksService — card numbering (in-memory sqlite)', () => {
 
     expect(first.number).toBe(1);
   });
+  describe('blockedBy', () => {
+    async function keyed(): Promise<void> {
+      const project = await projectDao.getById(projectId);
+      project!.taskKey = 'GEN';
+      await em.flush();
+    }
+
+    it('stores the cards a card waits on and names each on the wire with its column', async () => {
+      const design = await service.create({
+        projectId,
+        title: 'design system',
+      });
+      const part1 = await service.create({
+        projectId,
+        title: 'part 1',
+        blockedBy: [design.id],
+      });
+
+      expect(part1.blockedBy).toEqual([
+        {
+          id: design.id,
+          number: design.number,
+          title: 'design system',
+          status: 'backlog',
+        },
+      ]);
+      expect((await service.get(part1.id)).blockedBy.map((b) => b.id)).toEqual([
+        design.id,
+      ]);
+    });
+
+    it('replaces the whole list on update, and [] clears it', async () => {
+      const a = await service.create({ projectId, title: 'a' });
+      const b = await service.create({ projectId, title: 'b' });
+      const card = await service.create({
+        projectId,
+        title: 'card',
+        blockedBy: [a.id],
+      });
+
+      const replaced = await service.update(card.id, { blockedBy: [b.id] });
+      expect(replaced.blockedBy.map((blocker) => blocker.id)).toEqual([b.id]);
+
+      const cleared = await service.update(card.id, { blockedBy: [] });
+      expect(cleared.blockedBy).toEqual([]);
+    });
+
+    it('refuses a card blocking itself, and saves nothing', async () => {
+      const card = await service.create({ projectId, title: 'card' });
+
+      await expect(
+        service.update(card.id, { title: 'renamed', blockedBy: [card.id] }),
+      ).rejects.toMatchObject({
+        errorCode: 'TASK_BLOCKED_BY_INVALID',
+        message: expect.stringContaining('cannot be blocked by itself'),
+      });
+      expect((await service.get(card.id)).title).toBe('card');
+    });
+
+    it('refuses a card of another project, naming it', async () => {
+      const other = await projectDao.create({
+        name: 'Other',
+        folder: '/tmp/geniro-tasks-spec-other',
+        taskKey: 'OTH',
+      });
+      const foreign = await service.create({
+        projectId: other.id,
+        title: 'elsewhere',
+      });
+
+      await expect(
+        service.create({ projectId, title: 'card', blockedBy: [foreign.id] }),
+      ).rejects.toMatchObject({
+        errorCode: 'TASK_BLOCKED_BY_INVALID',
+        message: expect.stringContaining("OTH-1 is on another project's board"),
+      });
+      expect(await service.listForProject(projectId)).toHaveLength(0);
+    });
+
+    it('refuses a card that does not exist', async () => {
+      await expect(
+        service.create({ projectId, title: 'card', blockedBy: ['missing-id'] }),
+      ).rejects.toMatchObject({
+        errorCode: 'TASK_BLOCKED_BY_INVALID',
+        message: expect.stringContaining('there is no card missing-id'),
+      });
+    });
+
+    it('refuses a loop through other cards, naming the chain', async () => {
+      await keyed();
+      const a = await service.create({ projectId, title: 'a' });
+      const b = await service.create({
+        projectId,
+        title: 'b',
+        blockedBy: [a.id],
+      });
+      const c = await service.create({
+        projectId,
+        title: 'c',
+        blockedBy: [b.id],
+      });
+
+      await expect(
+        service.update(a.id, { blockedBy: [c.id] }),
+      ).rejects.toMatchObject({
+        errorCode: 'TASK_BLOCKED_BY_INVALID',
+        message: expect.stringContaining(
+          'GEN-3 already waits on this card (GEN-3 → GEN-2 → GEN-1)',
+        ),
+      });
+      expect((await service.get(a.id)).blockedBy).toEqual([]);
+    });
+
+    it('lets only one of two crossing edits through, so no loop is saved', async () => {
+      const a = await service.create({ projectId, title: 'a' });
+      const b = await service.create({ projectId, title: 'b' });
+
+      const results = await Promise.allSettled([
+        service.update(a.id, { blockedBy: [b.id] }),
+        service.update(b.id, { blockedBy: [a.id] }),
+      ]);
+
+      expect(results.map((result) => result.status).sort()).toEqual([
+        'fulfilled',
+        'rejected',
+      ]);
+      const saved = [
+        ...(await service.get(a.id)).blockedBy,
+        ...(await service.get(b.id)).blockedBy,
+      ];
+      expect(saved).toHaveLength(1);
+    });
+
+    it('stops naming a blocker once it is deleted', async () => {
+      const blocker = await service.create({ projectId, title: 'blocker' });
+      const card = await service.create({
+        projectId,
+        title: 'card',
+        blockedBy: [blocker.id],
+      });
+
+      await service.remove(blocker.id);
+
+      expect((await service.get(card.id)).blockedBy).toEqual([]);
+      expect(
+        (await service.listForProject(projectId)).find((t) => t.id === card.id)
+          ?.blockedBy,
+      ).toEqual([]);
+    });
+  });
 });

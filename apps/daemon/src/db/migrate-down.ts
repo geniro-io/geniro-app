@@ -16,10 +16,9 @@ import config from './mikro-orm.config';
  * migration's `down` against the profile in `GENIRO_USER_DATA` and removes it
  * from the journal.
  *
- * Launched like `seed.ts`, under Electron's Node, because `better-sqlite3` is
- * built for Electron's ABI. It holds the daemon's own instance lock for its
- * whole length, so it refuses a profile a daemon is running on, and no daemon
- * can start under it.
+ * Launched like `seed.ts`, under Electron's Node, the runtime the daemon ships
+ * on. It holds the daemon's own instance lock for its whole length, so it
+ * refuses a profile a daemon is running on, and no daemon can start under it.
  */
 async function migrateDown(id: string | undefined): Promise<void> {
   if (!id) {

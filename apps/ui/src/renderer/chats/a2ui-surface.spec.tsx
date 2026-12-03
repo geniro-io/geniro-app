@@ -286,6 +286,15 @@ describe('SurfaceCard', () => {
     expect(buttonNamed('Save').textContent).toContain('Save');
   });
 
+  it('draws the card title inside the card, in its own case, not as an uppercase label above it', async () => {
+    const surface = surfaceOf();
+    await renderCard(hostOf(surface, fakeApi(surface)));
+
+    const body = container.querySelector('[data-slot="surface-body"]');
+    expect(body?.textContent).toContain('Order');
+    expect(container.querySelector('.uppercase')).toBeNull();
+  });
+
   it('saves a typed short field as a draft once typing pauses', async () => {
     const surface = surfaceOf({ components: TWO_FIELDS });
     const api = fakeApi(surface);

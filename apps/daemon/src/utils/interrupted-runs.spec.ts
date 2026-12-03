@@ -1,26 +1,45 @@
 import { describe, expect, it } from 'vitest';
 
-import { closeInterruptedRuns } from './interrupted-runs';
+import {
+  closeInterruptedRuns,
+  type InterruptedRunsDeps,
+} from './interrupted-runs';
+import type { PreviousStop } from './previous-stop';
 import type { InterruptCause } from './stop-cause';
 
-function harness(settle: () => Promise<void> = async () => undefined) {
+const KILLED: PreviousStop = {
+  cause: 'unknown',
+  detail: 'killed by SIGKILL, memory 1.2 GB',
+};
+
+function harness(
+  stop: PreviousStop = { cause: 'crash', detail: null },
+  settle: () => Promise<void> = async () => undefined,
+) {
   const calls: string[] = [];
+  const details: {
+    owner: 'chats' | 'teams';
+    cause: InterruptCause;
+    detail: string | null;
+  }[] = [];
   const errors: string[] = [];
   let reads = 0;
-  const deps = {
-    readCause: (): InterruptCause => {
+  const deps: InterruptedRunsDeps = {
+    readStop: () => {
       reads += 1;
       calls.push('read');
-      return 'crash';
+      return stop;
     },
     chats: {
-      reconcileOrphanedRuns: async (cause: InterruptCause) => {
+      reconcileOrphanedRuns: async (cause, detail) => {
         calls.push(`chats:${cause}`);
+        details.push({ owner: 'chats', cause, detail });
       },
     },
     teams: {
-      reconcileOrphanedRuns: async (cause: InterruptCause) => {
+      reconcileOrphanedRuns: async (cause, detail) => {
         calls.push(`teams:${cause}`);
+        details.push({ owner: 'teams', cause, detail });
       },
     },
     tasks: {
@@ -31,14 +50,14 @@ function harness(settle: () => Promise<void> = async () => undefined) {
     },
     logError: (message: string) => errors.push(message),
   };
-  return { deps, calls, errors, reads: () => reads };
+  return { deps, calls, details, errors, reads: () => reads };
 }
 
 describe('closeInterruptedRuns', () => {
-  it('hands back the cause it read, so the boot never reads the removed note again', async () => {
-    const { deps, reads } = harness();
-    expect(await closeInterruptedRuns(deps)).toBe('crash');
-    expect(reads()).toBe(1);
+  it('hands back the stop it read, so the boot never reads the removed notes again', async () => {
+    const h = harness(KILLED);
+    expect(await closeInterruptedRuns(h.deps)).toEqual(KILLED);
+    expect(h.reads()).toBe(1);
   });
 
   it('reads the note once, hands its cause to both reconciles, then settles every board', async () => {
@@ -57,34 +76,54 @@ describe('closeInterruptedRuns', () => {
     ]);
   });
 
+  it('gives both reconciles the detail of how the previous daemon ended', async () => {
+    const h = harness(KILLED);
+
+    await closeInterruptedRuns(h.deps);
+
+    expect(h.details).toEqual([
+      { owner: 'chats', cause: 'unknown', detail: KILLED.detail },
+      { owner: 'teams', cause: 'unknown', detail: KILLED.detail },
+    ]);
+  });
+
   it.each([
-    ['crash', true],
-    ['quit', true],
-    ['unknown', true],
-    ['self-update', false],
-    ['restart', false],
+    ['crash', true, true],
+    ['unknown', true, true],
+    ['quit', true, false],
+    ['self-update', false, false],
+    ['restart', false, false],
   ] as const)(
-    'after a %s drops continuations no drain reached first: %s',
-    async (cause, drops) => {
+    'after a %s, before the reconciles, drops chat continuations: %s, holds team ones: %s',
+    async (cause, dropsChats, holdsTeams) => {
       const h = harness();
-      h.deps.readCause = () => cause;
-      const dropped: string[] = [];
+      h.deps.readStop = () => ({ cause, detail: null });
+      const touched: string[] = [];
       await closeInterruptedRuns({
         ...h.deps,
-        dropRestartContinuations: async () => {
-          dropped.push(h.calls.length === 0 ? 'before-reconciles' : 'late');
+        dropChatRestartContinuations: async () => {
+          touched.push(`drop:${h.calls.length === 0 ? 'before' : 'late'}`);
+        },
+        holdTeamRestartContinuations: async () => {
+          touched.push(`hold:${h.calls.length === 0 ? 'before' : 'late'}`);
         },
       });
-      expect(dropped).toEqual(drops ? ['before-reconciles'] : []);
+      expect(touched).toEqual([
+        ...(dropsChats ? ['drop:before'] : []),
+        ...(holdsTeams ? ['hold:before'] : []),
+      ]);
     },
   );
 
   it('logs a failed board settle instead of failing the boot', async () => {
-    const h = harness(async () => {
+    const h = harness(undefined, async () => {
       throw new Error('database is locked');
     });
 
-    await expect(closeInterruptedRuns(h.deps)).resolves.toBe('crash');
+    await expect(closeInterruptedRuns(h.deps)).resolves.toEqual({
+      cause: 'crash',
+      detail: null,
+    });
 
     expect(h.errors).toEqual([
       'boot settle of interrupted task cards failed: database is locked',

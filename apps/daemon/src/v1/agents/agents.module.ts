@@ -17,8 +17,14 @@ import type { AdapterDaemonDeps } from './adapters/adapter.types';
 import { ClaudeAdapter } from './adapters/claude/claude.adapter';
 import { CodexAdapter } from './adapters/codex/codex.adapter';
 import { CursorAcpAdapter } from './adapters/cursor-acp/cursor-acp.adapter';
-import { GH_COMMAND_RUNNER, type GhCommandRunner } from './chat.types';
+import {
+  GH_COMMAND_RUNNER,
+  type GhCommandRunner,
+  GLAB_COMMAND_RUNNER,
+  type GlabCommandRunner,
+} from './chat.types';
 import { AgentActivityController } from './controllers/agent-activity.controller';
+import { AgentOptionsController } from './controllers/agent-options.controller';
 import { ArtifactsController } from './controllers/artifacts.controller';
 import { ChatController } from './controllers/chat.controller';
 import { ChatSearchController } from './controllers/chat-search.controller';
@@ -41,6 +47,7 @@ import { NodeStateDao } from './dao/node-state.dao';
 import { ReviewCommentDao } from './dao/review-comment.dao';
 import { RunDao } from './dao/run.dao';
 import { RunGroupDao } from './dao/run-group.dao';
+import { SessionContextReadingDao } from './dao/session-context-reading.dao';
 import { ThreadMessageDao } from './dao/thread-message.dao';
 import { UiSurfaceDao } from './dao/ui-surface.dao';
 import { WallTurnDao } from './dao/wall-turn.dao';
@@ -59,6 +66,7 @@ import {
 } from './services/agent-adapter.registry';
 import { AgentEventBus } from './services/agent-events.bus';
 import { AgentMcpService } from './services/agent-mcp.service';
+import { AgentOptionsService } from './services/agent-options.service';
 import { AgentSessionRegistry } from './services/agent-session.registry';
 import { AgentVersionService } from './services/agent-version.service';
 import { AgentVocabularyService } from './services/agent-vocabulary.service';
@@ -72,6 +80,7 @@ import { ArtifactStoreService } from './services/artifact-store.service';
 import { AttachmentStoreService } from './services/attachment-store.service';
 import { BrowserBroker } from './services/browser.broker';
 import { CacheResetService } from './services/cache-reset.service';
+import { CardReportsService } from './services/card-reports.service';
 import { ChartBroker } from './services/chart.broker';
 import { ChatService } from './services/chat.service';
 import { ChatActionsService } from './services/chat-actions.service';
@@ -100,11 +109,13 @@ import { ContextWindowsService } from './services/context-windows.service';
 import { DelegateSpendStore } from './services/delegate-spend.store';
 import { EffortsService } from './services/efforts.service';
 import { FlagBroker } from './services/flag.broker';
+import { FreshSessionContextRecorder } from './services/fresh-session-context.recorder';
 import { GalleryBroker } from './services/gallery.broker';
 import { GalleryImageService } from './services/gallery-image.service';
 import { GlobalChatSearchService } from './services/global-chat-search.service';
 import { GoalWritersBroker } from './services/goal-writers.broker';
 import { GoalsService } from './services/goals.service';
+import { HeldWorkService } from './services/held-work.service';
 import { HostToolResultLedger } from './services/host-tool-result.ledger';
 import { HostWakeBus } from './services/host-wake.bus';
 import { HostWakeChatDelivery } from './services/host-wake-chat-delivery.service';
@@ -145,14 +156,18 @@ import { PromptCacheKeepAliveService } from './services/prompt-cache-keep-alive.
 import { PullRequestAfterDoneService } from './services/pull-request-after-done.service';
 import { PullRequestCaptureService } from './services/pull-request-capture.service';
 import { PullRequestLifecycleService } from './services/pull-request-lifecycle.service';
+import { QuestionAttachmentsService } from './services/question-attachments.service';
 import { RecommendationsApplyService } from './services/recommendations-apply.service';
 import { ResourceAlertEventBus } from './services/resource-alert-events.bus';
+import { ResourceCardBroker } from './services/resource-card.broker';
+import { ResourceCardService } from './services/resource-card.service';
 import { ResourceWatchService } from './services/resource-watch.service';
 import { ReviewCommentsService } from './services/review-comments.service';
 import { RunAttentionService } from './services/run-attention.service';
 import { RunContextRegistry } from './services/run-context.registry';
 import { RunDownloadBudget } from './services/run-download-budget.service';
 import { RunGroupsService } from './services/run-groups.service';
+import { DeleteGroupCard, SaveGroupCard } from './services/run-groups-card';
 import { RunHoldRegistry } from './services/run-hold.registry';
 import { RunIdleReapService } from './services/run-idle-reap.service';
 import { RunKindRowsCache } from './services/run-kind-rows.cache';
@@ -225,6 +240,7 @@ import { defaultSpawn } from './utils/spawn-cli';
   ],
   controllers: [
     AgentActivityController,
+    AgentOptionsController,
     ArtifactsController,
     ChatController,
     GoalsController,
@@ -241,6 +257,7 @@ import { defaultSpawn } from './utils/spawn-cli';
   ],
   providers: [
     DesktopOnlyGuard,
+    AgentOptionsService,
     ArchiveLessonsRegistry,
     ChatShellsService,
     ChatHistoryService,
@@ -254,6 +271,7 @@ import { defaultSpawn } from './utils/spawn-cli';
     GlobalChatSearchService,
     ChatActionsService,
     ChatArtifactsService,
+    QuestionAttachmentsService,
     ChatTeamNotesService,
     ChatRunOutcomesService,
     ChatTimelineService,
@@ -303,6 +321,9 @@ import { defaultSpawn } from './utils/spawn-cli';
     KnowledgeItemsService,
     ProjectInstructionsBroker,
     PluginProposalBroker,
+    ResourceCardBroker,
+    ResourceCardService,
+    CardReportsService,
     ProjectChatBroker,
     CommandCenterBroker,
     CommandCenterOpsBroker,
@@ -345,6 +366,14 @@ import { defaultSpawn } from './utils/spawn-cli';
         (processes: ProcessRegistry): GhCommandRunner =>
         (command) =>
           runManagedCommand({ ...command, command: 'gh', processes }),
+      inject: [ProcessRegistry],
+    },
+    {
+      provide: GLAB_COMMAND_RUNNER,
+      useFactory:
+        (processes: ProcessRegistry): GlabCommandRunner =>
+        (command) =>
+          runManagedCommand({ ...command, command: 'glab', processes }),
       inject: [ProcessRegistry],
     },
     PullRequestLifecycleService,
@@ -627,12 +656,15 @@ import { defaultSpawn } from './utils/spawn-cli';
     RunTeardownService,
     SessionTranscriptsService,
     RunGroupsService,
+    SaveGroupCard,
+    DeleteGroupCard,
     ShellOutputService,
     ItemSeqAllocator,
     RunWriteQueue,
     SubagentRecoveryService,
     ItemCallIndexService,
     WallWorkService,
+    HeldWorkService,
     PayloadRefsSweepService,
     RunKindRowsCache,
     MessageSendService,
@@ -640,6 +672,8 @@ import { defaultSpawn } from './utils/spawn-cli';
     NodeStateDao,
     WallTurnDao,
     UiSurfaceDao,
+    SessionContextReadingDao,
+    FreshSessionContextRecorder,
     SurfaceBroker,
     SurfaceService,
     {
@@ -739,6 +773,9 @@ import { defaultSpawn } from './utils/spawn-cli';
     // For `v1/plugins`, which writes an approved plugin through it, and the
     // MCP host's `save_plugin`.
     PluginProposalBroker,
+    ResourceCardBroker,
+    ResourceCardService,
+    CardReportsService,
     ComparisonBroker,
     MetricsBroker,
     GalleryBroker,
@@ -794,6 +831,7 @@ import { defaultSpawn } from './utils/spawn-cli';
     // executor is the turn that persists that row.
     ArtifactStoreService,
     ChatArtifactsService,
+    QuestionAttachmentsService,
     // For v1/shares, which encrypts the same document a saved file carries.
     ArtifactPageService,
     PlanBroker,
@@ -847,6 +885,7 @@ import { defaultSpawn } from './utils/spawn-cli';
     // Exported for the team executor, which catches a member's wall-clock work
     // up after each turn its CLI did not time, and for the boot sweep.
     WallWorkService,
+    HeldWorkService,
     // Exported for the team executor and the handoff, which read usage rows and call records through it.
     RunKindRowsCache,
     MessageSendService,
@@ -863,6 +902,8 @@ import { defaultSpawn } from './utils/spawn-cli';
     NodeStateDao,
     WallTurnDao,
     CallContextDao,
+    SessionContextReadingDao,
+    FreshSessionContextRecorder,
     ThreadInboxService,
     RunDao,
     RunNoticeWriter,
@@ -891,6 +932,8 @@ import { defaultSpawn } from './utils/spawn-cli';
     ChatService,
     // For the lessons module, which takes a delete with "Extract lessons first".
     ArchiveLessonsRegistry,
+    // For the team executor, which hands each member turn the switches the user has pushed.
+    AgentOptionsService,
   ],
 })
 export class AgentsModule {}

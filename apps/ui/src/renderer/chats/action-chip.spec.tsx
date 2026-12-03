@@ -200,7 +200,7 @@ describe('ChatActionChips', () => {
     const buttons = [chip, count];
     expect(buttons.every((button) => button !== null)).toBe(true);
     for (const button of buttons as HTMLElement[]) {
-      expect(button.className).toContain('h-[22px]');
+      expect(button.className).toContain('h-[24px]');
       expect(button.className).not.toMatch(/max-sm:h-/);
     }
   });

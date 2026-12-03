@@ -1,21 +1,8 @@
-import { randomUUID } from 'node:crypto';
-import {
-  copyFile,
-  mkdir,
-  realpath,
-  rm,
-  rmdir,
-  stat,
-  writeFile,
-} from 'node:fs/promises';
-import {
-  basename,
-  dirname,
-  extname,
-  isAbsolute,
-  join,
-  resolve,
-} from 'node:path';
+import { createHash, randomUUID } from 'node:crypto';
+import { closeSync, createReadStream, createWriteStream } from 'node:fs';
+import { mkdir, realpath, rm, rmdir, writeFile } from 'node:fs/promises';
+import { basename, dirname, join, resolve } from 'node:path';
+import { pipeline } from 'node:stream/promises';
 
 import { Injectable, Optional } from '@nestjs/common';
 import { BadRequestException } from '@packages/common';
@@ -24,19 +11,28 @@ import {
   type AttachmentMediaType,
   MAX_ATTACHMENT_BYTES,
 } from '../../agents/chat.types';
+import {
+  type ArtifactFileKind,
+  megabytes,
+  openArtifactFile,
+} from '../../agents/utils/artifact-image-policy';
 import { isWithinDirectory } from '../../agents/utils/path-within';
-import { TASK_UPLOAD_MAX_BYTES, type TaskAttachmentWire } from '../tasks.types';
+import {
+  type OpenedCardFile,
+  TASK_UPLOAD_MAX_BYTES,
+  type TaskAttachmentWire,
+} from '../tasks.types';
 import {
   removeTaskAttachments,
   taskAttachmentsRoot,
 } from '../utils/task-attachments';
 
-/** The image files {@link TaskAttachmentService.adopt} will copy onto a card. */
-const ADOPTABLE_EXTENSIONS = new Set(['png', 'jpg', 'jpeg', 'gif', 'webp']);
-
-function isAdoptable(path: string): boolean {
-  return ADOPTABLE_EXTENSIONS.has(extname(path).slice(1).toLowerCase());
-}
+const CARD_FILES: ArtifactFileKind = {
+  code: 'FILE',
+  noun: 'file',
+  plural: 'files',
+  drawnBy: 'a card',
+};
 
 /** The extension each media type is written under — never the caller's. */
 const EXTENSIONS: Record<AttachmentMediaType, string> = {
@@ -147,13 +143,7 @@ export class TaskAttachmentService {
         )}MB`,
       );
     }
-    // Control characters out (a NUL makes the write throw), and cut to the
-    // 255 BYTES a file name may hold — the schema's 200 is characters, and
-    // 200 multi-byte ones overrun it.
-    const safeName = fitFileName(
-      // eslint-disable-next-line no-control-regex -- stripping them is the point
-      basename(name.replace(/\\/g, '/')).replace(/[\u0000-\u001f\u007f]/g, ''),
-    ).trim();
+    const safeName = usableFileName(name);
     if (safeName === '' || safeName === '.' || safeName === '..') {
       throw new BadRequestException(
         'ATTACHMENT_NAME_INVALID',
@@ -168,78 +158,108 @@ export class TaskAttachmentService {
   }
 
   /**
-   * COPY one image an agent referenced in its report onto the card, and return
-   * the copy's path.
-   *
-   * A copy, where every other file on a card is a reference, and the reason is
-   * who put the file there. A user attaches the archive they are working ON,
-   * so a copy would go stale (`TaskFileSchema` argues that trade); an agent's
-   * screenshot is written into its own scratch directory, which is routinely
-   * under a temp root that is reaped — so a reference would be a dead link the
-   * next week, on exactly the card whose report pointed at it. The copy lives
-   * under this card's own directory, which a card delete already sweeps.
-   *
-   * Under a fresh uuid directory so the file keeps its OWN name — it is what the
-   * card's file list shows — without two screenshots both called `shot.png`
-   * colliding. The name is the source's basename, which carries no separator.
+   * Open one local file an agent named for copying onto a card, or refuse it
+   * with the reason: only from `allowedRoots`, judged as written and on its
+   * real path, a regular file of at most {@link TASK_UPLOAD_MAX_BYTES}. The
+   * caller hands it to {@link copyOpened}, or to {@link release} when it decides
+   * not to copy.
    */
-  async adopt(taskId: string, source: string): Promise<string> {
-    if (!isAbsolute(source)) {
+  open(source: string, allowedRoots: readonly string[]): OpenedCardFile {
+    const opened = openArtifactFile(source, allowedRoots, CARD_FILES);
+    if (opened.size > TASK_UPLOAD_MAX_BYTES) {
+      closeSync(opened.fd);
       throw new BadRequestException(
-        'ATTACHMENT_PATH_INVALID',
-        `${source} is not an absolute path`,
+        'FILE_TOO_LARGE',
+        `${source} is ${megabytes(opened.size)} MB, over the ${megabytes(TASK_UPLOAD_MAX_BYTES)} MB a card's file may be`,
       );
     }
-    if (!isAdoptable(source)) {
-      throw new BadRequestException(
-        'ATTACHMENT_NOT_AN_IMAGE',
-        `${source} is not an image`,
-      );
-    }
-    let real: string;
-    let found;
-    try {
-      real = await realpath(source);
-      found = await stat(real);
-    } catch {
-      throw new BadRequestException(
-        'ATTACHMENT_NOT_FOUND',
-        `no file at ${source}`,
-      );
-    }
-    // Checked again on the file the copy will actually READ: `copyFile`
-    // follows links, so on the name alone `/tmp/x.png -> ~/.ssh/id_rsa` was
-    // copied onto the card and then served by its image route under the
-    // copy's `.png` name. The stat, the size and the copy all use this path
-    // too, so every check decides about the same file.
-    if (!isAdoptable(real)) {
-      throw new BadRequestException(
-        'ATTACHMENT_NOT_AN_IMAGE',
-        `${source} does not resolve to an image`,
-      );
-    }
-    if (!found.isFile()) {
-      throw new BadRequestException(
-        'ATTACHMENT_NOT_A_FILE',
-        `${source} is not a file`,
-      );
-    }
-    if (found.size > MAX_ATTACHMENT_BYTES) {
-      throw new BadRequestException(
-        'ATTACHMENT_TOO_LARGE',
-        `${source} exceeds the ${Math.floor(
-          MAX_ATTACHMENT_BYTES / 1024 / 1024,
-        )}MB limit`,
-      );
-    }
+    return {
+      source,
+      name: usableFileName(source),
+      fd: opened.fd,
+      size: opened.size,
+    };
+  }
+
+  release(opened: OpenedCardFile): void {
+    closeSync(opened.fd);
+  }
+
+  /**
+   * COPY an opened file onto the card and return the copy's path — always
+   * releasing the file.
+   *
+   * A copy, where a file the user picks is a reference, because of who put the
+   * file there: an agent's screenshot or brief is written into its own scratch
+   * or temp directory, which is reaped, so a reference would be a dead link on
+   * exactly the card that kept it. The bytes come from the descriptor
+   * {@link open} judged, never from the path again, so a link swapped in
+   * between cannot redirect the copy.
+   *
+   * Under a fresh uuid directory so the file keeps its OWN name — what the
+   * card's file list shows and what a rewritten report points at — without two
+   * screenshots both called `shot.png` colliding.
+   */
+  async copyOpened(taskId: string, opened: OpenedCardFile): Promise<string> {
     const dir = join(this.root, taskId, randomUUID());
-    await mkdir(dir, { recursive: true });
-    // Named as the REPORT named it — that is what the card's file list shows
-    // and what the rewritten report points at — while the bytes are the real
-    // file's.
-    const path = join(dir, basename(source));
-    await copyFile(real, path);
-    return path;
+    // Once the read stream exists it owns the descriptor and closes it on end
+    // and on failure alike; closing it again could close a reused number.
+    let reading = false;
+    try {
+      await mkdir(dir, { recursive: true });
+      const path = join(dir, opened.name);
+      reading = true;
+      await pipeline(
+        createReadStream('', { fd: opened.fd, start: 0 }),
+        createWriteStream(path, { flags: 'wx' }),
+      );
+      return path;
+    } catch (error) {
+      await rm(dir, { recursive: true, force: true });
+      throw error;
+    } finally {
+      if (!reading) {
+        closeSync(opened.fd);
+      }
+    }
+  }
+
+  /**
+   * The path of the first of `candidates` this service stored under the card
+   * whose bytes equal the opened file's, or null.
+   */
+  async sameCopy(
+    taskId: string,
+    opened: OpenedCardFile,
+    candidates: readonly { path: string }[],
+  ): Promise<string | null> {
+    const stored = candidates.filter((row) => this.stores(taskId, row.path));
+    if (stored.length === 0) {
+      return null;
+    }
+    const digest = await sha256(
+      createReadStream('', { fd: opened.fd, autoClose: false, start: 0 }),
+    );
+    for (const row of stored) {
+      const own = await sha256(createReadStream(row.path)).catch(() => null);
+      if (own === digest) {
+        return row.path;
+      }
+    }
+    return null;
+  }
+
+  /** The directory every file this service stores for the card lives under. */
+  directoryOf(taskId: string): string {
+    return join(this.root, taskId);
+  }
+
+  /** Whether `path` names a file this service stored under the card. */
+  stores(taskId: string, path: string): boolean {
+    const own = this.directoryOf(taskId);
+    return (
+      dirname(own) === join(this.root) && isWithinDirectory(resolve(path), own)
+    );
   }
 
   /**
@@ -257,7 +277,7 @@ export class TaskAttachmentService {
    * wherever it points. Only the file is unlinked, never a tree.
    */
   async discard(taskId: string, path: string): Promise<boolean> {
-    const own = join(this.root, taskId);
+    const own = this.directoryOf(taskId);
     // An id that is not ONE path segment (`..`, `a/b`, empty) would move the
     // bound itself somewhere else.
     if (dirname(own) !== join(this.root)) {
@@ -319,6 +339,26 @@ export class TaskAttachmentService {
 function markdownName(name: string | undefined): string {
   const cleaned = (name ?? '').replace(/[[\]()\r\n]/g, '').trim();
   return cleaned === '' ? 'Pasted image' : cleaned;
+}
+
+async function sha256(stream: AsyncIterable<Buffer>): Promise<string> {
+  const hash = createHash('sha256');
+  for await (const chunk of stream) {
+    hash.update(chunk);
+  }
+  return hash.digest('hex');
+}
+
+/**
+ * A name a file may be stored under: its basename, control characters out (a
+ * NUL makes the write throw), cut to the 255 BYTES a file name may hold — the
+ * schema's 200 is characters, and 200 multi-byte ones overrun it.
+ */
+function usableFileName(name: string): string {
+  return fitFileName(
+    // eslint-disable-next-line no-control-regex -- stripping them is the point
+    basename(name.replace(/\\/g, '/')).replace(/[\u0000-\u001f\u007f]/g, ''),
+  ).trim();
 }
 
 /** A file name cut to the 255 bytes a file system allows, extension kept. */

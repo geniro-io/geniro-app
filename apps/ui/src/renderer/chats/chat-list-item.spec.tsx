@@ -103,6 +103,12 @@ const clickMenuRow = async (label: string): Promise<void> => {
   });
 };
 
+/** Rename is behind the row's menu: open it and press its Rename row. */
+const startRename = async (container: HTMLElement): Promise<void> => {
+  await openMenu(container);
+  await clickMenuRow('Rename');
+};
+
 /** Type into the row's rename field the way React's value tracker sees it. */
 async function typeInto(input: HTMLInputElement, value: string): Promise<void> {
   await act(async () => {
@@ -123,28 +129,24 @@ async function press(input: HTMLInputElement, key: string): Promise<void> {
 
 describe('ChatListItem', () => {
   describe('row controls and the right-click menu', () => {
-    it('draws exactly TWO controls on the row — rename and archive', async () => {
-      // The row carried four, and the title had stopped fitting beside them.
-      // Everything else moved to the right-click; these two stayed because
-      // they are the ones worth a permanent target.
+    it('draws exactly TWO controls on the row — archive and the ⋯ menu', async () => {
+      // The row's hover swaps its time for these two; rename and the rest are
+      // in the menu behind the ⋯ and the right-click.
       const container = await mount(
         <ChatListItem {...props({ onSetPinned: vi.fn() })} />,
       );
       expect(
         [...container.querySelectorAll('button[aria-label]')]
           .map((b) => b.getAttribute('aria-label'))
-          // The row-activation overlay is a button too, and is not an action;
-          // the `⋯` is a touch screen's way IN to the menu, hidden elsewhere.
-          .filter(
-            (l) => l !== 'Review team' && l !== 'More actions for Review team',
-          ),
-      ).toEqual(['Rename Review team', 'Archive Review team']);
+          // The row-activation overlay is a button too, and is not an action.
+          .filter((l) => l !== 'Review team'),
+      ).toEqual(['Archive Review team', 'More actions for Review team']);
     });
 
     // Reported from a phone: "I can't archive thread or do anything else like
     // change color". iOS fires no `contextmenu` and has no hover, so the row's
     // actions need a visible way in there.
-    it('offers the whole menu behind a `⋯` button on a touch screen', async () => {
+    it('offers the whole menu behind a `⋯` button that a touch screen always shows', async () => {
       const onArchive = vi.fn();
       const onActivate = vi.fn();
       const container = await mount(
@@ -154,9 +156,12 @@ describe('ChatListItem', () => {
       );
       const more = buttonLabelled(container, 'More actions for Review team');
       // Shown exactly where there is no right-click and no hover.
-      expect(more.className).toMatch(/(^|\s)hidden(\s|$)/);
-      expect(more.className).toContain('max-sm:inline-flex');
-      expect(more.className).toContain('pointer-coarse:inline-flex');
+      const actions = container.querySelector(
+        '[data-slot="chat-row-actions"]',
+      )!;
+      expect(actions.className).toContain('max-sm:opacity-100');
+      expect(actions.className).toContain('pointer-coarse:opacity-100');
+      expect(actions.className).toContain('max-sm:col-start-2');
 
       await act(async () => {
         more.dispatchEvent(new MouseEvent('click', { bubbles: true }));
@@ -173,15 +178,59 @@ describe('ChatListItem', () => {
       expect(onArchive).toHaveBeenCalledWith('run-1');
     });
 
-    it('takes the hover-only buttons OFF a touch screen rather than leaving them transparent', async () => {
-      // At opacity 0 they still take a tap, so a tap on a row's right edge
-      // archived the thread instead of opening it.
-      const container = await mount(<ChatListItem {...props()} />);
-      for (const label of ['Rename Review team', 'Archive Review team']) {
-        const button = buttonLabelled(container, label);
-        expect(button.className).toContain('max-sm:hidden');
-        expect(button.className).toContain('pointer-coarse:hidden');
+    it('keeps Archive and ⋯ in the time’s own grid cell, so they never draw over the marks beside it', async () => {
+      const container = await mount(
+        <ChatListItem {...props({ onSetPinned: vi.fn() })} />,
+      );
+      const actions = container.querySelector<HTMLElement>(
+        '[data-slot="chat-row-actions"]',
+      )!;
+      const cell = actions.parentElement!;
+      const time = container.querySelector('time')!;
+      expect(cell.classList.contains('grid')).toBe(true);
+      expect(time.parentElement).toBe(cell);
+      for (const el of [time, actions]) {
+        expect(el.classList.contains('col-start-1')).toBe(true);
+        expect(el.classList.contains('row-start-1')).toBe(true);
       }
+      expect(actions.classList.contains('absolute')).toBe(false);
+    });
+
+    it('a working row’s spacer shares that cell too, so the actions reserve their width there as well', async () => {
+      const container = await mount(
+        <ChatListItem {...props({ status: 'running' })} />,
+      );
+      const actions = container.querySelector<HTMLElement>(
+        '[data-slot="chat-row-actions"]',
+      )!;
+      const cell = actions.parentElement!;
+      const spacer = cell.firstElementChild!;
+      expect(container.querySelector('time')).toBeNull();
+      expect(spacer.getAttribute('aria-hidden')).toBe('true');
+      expect(spacer.classList.contains('col-start-1')).toBe(true);
+      expect(spacer.classList.contains('row-start-1')).toBe(true);
+      expect(actions.classList.contains('col-start-1')).toBe(true);
+    });
+
+    it('a touch screen puts the ⋯ in a second column beside the time, never over it', async () => {
+      const container = await mount(<ChatListItem {...props()} />);
+      const actions = container.querySelector<HTMLElement>(
+        '[data-slot="chat-row-actions"]',
+      )!;
+      expect(actions.classList.contains('max-sm:col-start-2')).toBe(true);
+      expect(actions.classList.contains('pointer-coarse:col-start-2')).toBe(
+        true,
+      );
+    });
+
+    it('takes Archive OFF a touch screen rather than leaving it transparent', async () => {
+      // At opacity 0 it would still take a tap, so a tap on a row's right edge
+      // archived the thread instead of opening it; the phone has Archive in
+      // the ⋯ menu.
+      const container = await mount(<ChatListItem {...props()} />);
+      const button = buttonLabelled(container, 'Archive Review team');
+      expect(button.className).toContain('max-sm:hidden');
+      expect(button.className).toContain('pointer-coarse:hidden');
     });
 
     it('the menu DUPLICATES the row’s two, and adds the rest', async () => {
@@ -403,8 +452,7 @@ describe('ChatListItem', () => {
       const container = await mount(
         <ChatListItem {...props({ onSetPinned: vi.fn() })} />,
       );
-      buttonLabelled(container, 'Rename Review team').click();
-      await act(async () => {});
+      await startRename(container);
       const event = new MouseEvent('contextmenu', {
         bubbles: true,
         cancelable: true,
@@ -500,9 +548,6 @@ describe('ChatListItem', () => {
           {...props({ isTeam: true, pinned: false, onSetPinned: vi.fn() })}
         />,
       );
-      expect(
-        container.querySelector('button[aria-label^="Rename "]'),
-      ).not.toBeNull();
       expect(await openMenu(container)).toEqual([
         'Rename',
         'Pin to top of group',
@@ -515,9 +560,7 @@ describe('ChatListItem', () => {
       // for is the rename actually reaching the daemon, which is kind-blind.
       const p = props({ isTeam: true, teamName: 'Dev Team Manifest' });
       const container = await mount(<ChatListItem {...p} />);
-      await act(async () => {
-        buttonLabelled(container, 'Rename Review team').click();
-      });
+      await startRename(container);
       expect(inputOf(container)).not.toBeNull();
       await typeInto(inputOf(container), 'Rec letter draft tab');
       await press(inputOf(container), 'Enter');
@@ -655,17 +698,19 @@ describe('ChatListItem', () => {
 
     it('draws no bar on an inactive seen row', async () => {
       const container = await mount(<ChatListItem {...props()} />);
-      expect(container.querySelector('li')!.className).not.toContain('before:');
+      expect(container.querySelector('li')!.className).toContain(
+        'before:content-none',
+      );
     });
 
-    it('outranks the unseen wash, keeping the unread bar', async () => {
+    it('keeps the group colour on an unseen row, with no unread bar or wash', async () => {
       const container = await mount(
         <ChatListItem {...props({ color: 'teal', unseen: true })} />,
       );
       const classes = container.querySelector('li')!.className.split(/\s+/);
       expect(classes).toContain('bg-group-teal/15');
-      expect(classes).not.toContain('bg-primary/10');
-      expect(classes).toContain('before:bg-primary');
+      expect(classes).not.toContain('bg-attention/10');
+      expect(classes).not.toContain('before:bg-attention');
     });
   });
 
@@ -673,7 +718,9 @@ describe('ChatListItem', () => {
     const container = await mount(<ChatListItem {...props()} />);
     expect(container.textContent).toContain('Review team');
     expect(container.textContent).toContain('All checks passed');
-    expect(container.textContent).toContain('completed');
+    expect(
+      container.querySelector('[role="img"]')?.getAttribute('aria-label'),
+    ).toBe('completed');
     expect(container.textContent).toContain('5m');
   });
 
@@ -724,6 +771,34 @@ describe('ChatListItem', () => {
     expect(badge?.getAttribute('title')).toContain('builder polish');
   });
 
+  it('draws a merge request as its bang number', async () => {
+    const container = await mount(
+      <ChatListItem
+        {...props({
+          pullRequest: {
+            number: 42,
+            title: 'builder polish',
+            state: 'open',
+            isDraft: false,
+            headRefName: 'fix/builder',
+            isCrossRepository: false,
+            headRepositoryOwner: 'someone',
+            author: 'someone',
+            url: 'https://gitlab.com/o/r/-/merge_requests/42',
+            updatedAt: '2026-08-01T00:00:00Z',
+            added: null,
+            removed: null,
+            changedFiles: null,
+          },
+        })}
+      />,
+    );
+
+    const badge = container.querySelector('[data-slot="current-pull-request"]');
+    expect(badge?.textContent).toContain('!42');
+    expect(badge?.textContent).not.toContain('#');
+  });
+
   it('labels a task’s thread with the card it is working', async () => {
     // ASKED FOR as "add label to threads that connected to our tasks with task
     // number. To make those threads identifiable in the list" — the run rows
@@ -746,7 +821,7 @@ describe('ChatListItem', () => {
     expect(container.querySelector('[data-slot="task-identifier"]')).toBeNull();
   });
 
-  it('puts the card label FIRST among the row’s labels', async () => {
+  it('keeps the card key and the pull request after the agent text, in that order', async () => {
     // It is an identifier, so it is scanned down a column — which only works
     // while it sits at the same x on every row that has one. The pull request
     // comes and goes; this does not, so leading with it shifts nothing.
@@ -778,10 +853,9 @@ describe('ChatListItem', () => {
     );
 
     const labels = container.querySelector('[data-slot="chat-row-labels"]')!;
-    expect(labels.children).toHaveLength(3);
-    expect(labels.firstElementChild?.getAttribute('data-slot')).toBe(
-      'task-identifier',
-    );
+    expect(
+      [...labels.children].map((child) => child.getAttribute('data-slot')),
+    ).toEqual(['chat-row-sub', 'task-identifier', 'current-pull-request']);
   });
 
   it('lets the strip shrink, with the agent label the one that gives way', async () => {
@@ -821,7 +895,7 @@ describe('ChatListItem', () => {
     // The card and the pull request are both short and bounded — a key, a
     // number — so they stay fixed; the agent word can be the longest thing on
     // the strip (`cursor-agent`), so it is the one built to truncate.
-    const agent = container.querySelector('[data-slot="agent-kind"]')!;
+    const agent = container.querySelector('[data-slot="chat-row-sub"]')!;
     const agentClasses = agent.className.split(/\s+/);
     expect(agentClasses).toContain('min-w-0');
     expect(agentClasses).toContain('truncate');
@@ -950,24 +1024,24 @@ describe('ChatListItem', () => {
       <ChatListItem {...props({ status: 'running' })} />,
     );
     expect(container.querySelector('svg.animate-spin')).not.toBeNull();
-    expect(container.textContent).toContain('running');
+    expect(
+      container.querySelector('[role="img"]')?.getAttribute('aria-label'),
+    ).toBe('running');
     expect(container.textContent).not.toContain('5m');
   });
 
-  it('LEADS the status word with its glyph — running exactly like completed', async () => {
-    // The spinner used to be pushed to the far right of the line while every
-    // other state kept its glyph in front of the word, so one column was read
-    // from two places. Asserted as document order inside the status line
-    // itself, which is the thing the eye actually follows.
+  it('LEADS the title with the state glyph — running exactly like completed', async () => {
+    // The glyph slot is the first thing on the title line for every state, so
+    // one column is read from one place.
     for (const status of ['running', 'completed'] as const) {
       const container = await mount(<ChatListItem {...props({ status })} />);
       const icon = container.querySelector<SVGElement>(
         `svg[data-status="${status}"]`,
       );
       expect(icon).not.toBeNull();
-      const line = icon!.parentElement!;
-      expect(line.firstElementChild).toBe(icon);
-      expect(line.textContent?.startsWith(status)).toBe(true);
+      const slot = icon!.closest('[data-slot="chat-row-glyph"]')!;
+      expect(slot.parentElement!.firstElementChild).toBe(slot);
+      expect(slot.getAttribute('data-slot')).toBe('chat-row-glyph');
     }
   });
 
@@ -976,10 +1050,12 @@ describe('ChatListItem', () => {
       <ChatListItem {...props({ status: 'failed' })} />,
     );
     expect(container.querySelector('svg.animate-spin')).toBeNull();
-    expect(container.textContent).toContain('failed');
+    expect(
+      container.querySelector('[role="img"]')?.getAttribute('aria-label'),
+    ).toBe('failed');
   });
 
-  it('tones the status per state (success / destructive / muted)', async () => {
+  it('tones the status per state (success / destructive / hint)', async () => {
     const completed = await mount(<ChatListItem {...props()} />);
     expect(completed.querySelector('svg.text-success')).not.toBeNull();
     const failed = await mount(
@@ -989,33 +1065,26 @@ describe('ChatListItem', () => {
     const cancelled = await mount(
       <ChatListItem {...props({ status: 'cancelled' })} />,
     );
-    expect(cancelled.querySelector('svg.text-muted-foreground')).not.toBeNull();
+    expect(cancelled.querySelector('svg.text-hint')).not.toBeNull();
   });
 
   it('shows the team glyph only for team runs', async () => {
     // The label row is the content stack's first span (the li's first child
     // is the activation overlay button): only the truncated label + the
     // rename pencil for a 1:1 chat; a team run gets one leading glyph.
+    const teamGlyph = (c: HTMLElement): number =>
+      c.querySelectorAll('[data-slot="row"]:first-of-type > svg').length;
     const chat = await mount(<ChatListItem {...props()} />);
-    const chatIcons = chat.querySelectorAll(
-      'li > div > span:first-child > svg',
-    );
-    expect(chatIcons.length).toBe(0);
+    expect(teamGlyph(chat)).toBe(0);
     const wf = await mount(<ChatListItem {...props({ isTeam: true })} />);
-    expect(
-      wf.querySelectorAll('li > div > span:first-child > svg').length,
-    ).toBe(1);
+    expect(teamGlyph(wf)).toBe(1);
   });
 
   it('rename opens an inline field IN the row — no dialog, and no activation', async () => {
     const p = props();
     const container = await mount(<ChatListItem {...p} />);
     expect(inputOf(container)).toBeNull();
-    await act(async () => {
-      buttonLabelled(container, 'Rename Review team').dispatchEvent(
-        new MouseEvent('click', { bubbles: true }),
-      );
-    });
+    await startRename(container);
     const input = inputOf(container);
     // The name is edited where it is read: an input in the row, prefilled and
     // selected, and nothing was sent yet.
@@ -1034,9 +1103,7 @@ describe('ChatListItem', () => {
     const p = props();
     const container = await mount(<ChatListItem {...p} />);
     expect(buttonLabelled(container, 'Review team')).not.toBeNull();
-    await act(async () => {
-      buttonLabelled(container, 'Rename Review team').click();
-    });
+    await startRename(container);
     expect(buttonLabelled(container, 'Review team')).toBeNull();
 
     await press(inputOf(container), 'Escape');
@@ -1058,17 +1125,13 @@ describe('ChatListItem', () => {
   it('Enter commits the trimmed name; Escape reverts without a request', async () => {
     const p = props();
     const container = await mount(<ChatListItem {...p} />);
-    await act(async () => {
-      buttonLabelled(container, 'Rename Review team').click();
-    });
+    await startRename(container);
     await typeInto(inputOf(container), '  Auth deep-dive  ');
     await press(inputOf(container), 'Enter');
     expect(p.onRename).toHaveBeenCalledWith('run-1', 'Auth deep-dive');
     expect(inputOf(container)).toBeNull();
 
-    await act(async () => {
-      buttonLabelled(container, 'Rename Review team').click();
-    });
+    await startRename(container);
     await typeInto(inputOf(container), 'Discarded');
     await press(inputOf(container), 'Escape');
     expect(inputOf(container)).toBeNull();
@@ -1078,18 +1141,14 @@ describe('ChatListItem', () => {
     // "Discarded" draft. The deleted rename dialog pinned this; the behaviour
     // survived into the row (`setDraft(label)` on open) but nothing asserted
     // it, so removing that line left every test green.
-    await act(async () => {
-      buttonLabelled(container, 'Rename Review team').click();
-    });
+    await startRename(container);
     expect(inputOf(container).value).toBe('Review team');
   });
 
   it('clicking away commits — the edit is not lost for leaving the field', async () => {
     const p = props();
     const container = await mount(<ChatListItem {...p} />);
-    await act(async () => {
-      buttonLabelled(container, 'Rename Review team').click();
-    });
+    await startRename(container);
     await typeInto(inputOf(container), 'Clicked away');
     await act(async () => {
       // React's onBlur delegates from the native focusout event.
@@ -1104,15 +1163,11 @@ describe('ChatListItem', () => {
   it('an unchanged or empty name is not worth a request', async () => {
     const p = props();
     const container = await mount(<ChatListItem {...p} />);
-    await act(async () => {
-      buttonLabelled(container, 'Rename Review team').click();
-    });
+    await startRename(container);
     await press(inputOf(container), 'Enter');
     expect(p.onRename).not.toHaveBeenCalled();
 
-    await act(async () => {
-      buttonLabelled(container, 'Rename Review team').click();
-    });
+    await startRename(container);
     // An empty name would leave the row unidentifiable.
     await typeInto(inputOf(container), '   ');
     await press(inputOf(container), 'Enter');
@@ -1124,9 +1179,7 @@ describe('ChatListItem', () => {
       onRename: vi.fn().mockRejectedValue(new Error('daemon PATCH failed')),
     });
     const container = await mount(<ChatListItem {...p} />);
-    await act(async () => {
-      buttonLabelled(container, 'Rename Review team').click();
-    });
+    await startRename(container);
     await typeInto(inputOf(container), 'Auth deep-dive');
     await press(inputOf(container), 'Enter');
     // Closing would discard the typed name and hide the failure.
@@ -1143,9 +1196,7 @@ describe('ChatListItem', () => {
       onRename: vi.fn().mockRejectedValue(new Error('daemon PATCH failed')),
     });
     const container = await mount(<ChatListItem {...p} />);
-    await act(async () => {
-      buttonLabelled(container, 'Rename Review team').click();
-    });
+    await startRename(container);
     await typeInto(inputOf(container), 'Auth deep-dive');
     await press(inputOf(container), 'Enter');
     expect(container.textContent).toContain('daemon PATCH failed');
@@ -1166,7 +1217,7 @@ describe('ChatListItem', () => {
     const p = props({ isTeam: true });
     const container = await mount(<ChatListItem {...p} />);
 
-    expect(buttonLabelled(container, 'Rename Review team')).not.toBeNull();
+    expect(await openMenu(container)).toContain('Rename');
     expect(buttonLabelled(container, 'Delete Review team')).toBeNull();
     expect(buttonLabelled(container, 'Archive Review team')).not.toBeNull();
     // The row still activates.
@@ -1288,7 +1339,7 @@ describe('ChatListItem — the running row never goes phrase-less', () => {
     expect(container.textContent).not.toContain(STANDING_ACTIVITY);
   });
 
-  it('marks an unseen row on the ROW — a bar and a wash, not only a dot', async () => {
+  it('marks an unseen row with the 6px attention dot in its glyph slot — no bar, no wash', async () => {
     // REPORTED twice: the dot alone was missed at 6px and again at 10px. A
     // mark the size of a glyph competes with every other glyph on the rail,
     // so the row itself carries the signal now — which is what "дополнительная
@@ -1298,32 +1349,33 @@ describe('ChatListItem — the running row never goes phrase-less', () => {
     );
     const row = container.querySelector('li')!;
 
-    expect(row.className).toContain('before:bg-primary');
-    expect(row.className).toContain('bg-primary/10');
-    // The dot stays: it is the marker carrying the accessible name, and the
-    // group header draws the same one when a fold hides these rows.
-    expect(row.querySelector('[data-slot="unseen-dot"]')).not.toBeNull();
+    expect(row.className).not.toContain('before:bg-attention');
+    expect(row.className).not.toContain('bg-attention/10');
+    const dot = row.querySelector('[data-slot="unseen-dot"]')!;
+    expect(dot.getAttribute('aria-label')).toBe('not seen yet');
+    expect(dot.className).toContain('size-[6px]');
+    expect(dot.className).toContain('bg-attention');
+    expect(dot.parentElement?.getAttribute('data-slot')).toBe('chat-row-glyph');
   });
 
   it('leaves a SEEN row unmarked — no bar, no wash', async () => {
     const container = await mount(<ChatListItem {...props()} />);
     const row = container.querySelector('li')!;
 
-    expect(row.className).not.toContain('before:bg-primary');
-    expect(row.className).not.toContain('bg-primary/10');
+    expect(row.className).not.toContain('before:bg-attention');
+    expect(row.className).not.toContain('bg-attention/10');
     expect(row.querySelector('[data-slot="unseen-dot"]')).toBeNull();
   });
 
-  it('yields the wash to the ACTIVE row, keeping one highlight per row', async () => {
-    // Two backgrounds on one row read as a third state. The bar stays, since
-    // it is the mark rather than the highlight.
+  it('keeps the dot and one highlight on the ACTIVE row', async () => {
     const container = await mount(
       <ChatListItem {...props({ unseen: true, active: true })} />,
     );
     const row = container.querySelector('li')!;
 
-    expect(row.className).not.toContain('bg-primary/10');
-    expect(row.className).toContain('before:bg-primary');
+    expect(row.className).not.toContain('bg-attention/10');
+    expect(row.className).toContain('bg-accent');
+    expect(row.querySelector('[data-slot="unseen-dot"]')).not.toBeNull();
   });
 
   it('says nothing of the sort once the run has STOPPED', async () => {
@@ -1372,6 +1424,20 @@ describe('ChatListItem — a HELD row reads as live, not as history', () => {
 
     expect(container.textContent).toContain(HELD_ACTIVITY);
     expect(container.textContent).not.toContain(STANDING_ACTIVITY);
+  });
+});
+
+describe('an archived row', () => {
+  it('draws its title dimmed in regular weight, whatever its status', async () => {
+    // Reference: the archive reads as history, so a row there drops its title
+    // to the muted ink and the regular weight, as a finished row does.
+    const container = await mount(
+      <ChatListItem {...props({ status: 'failed', archived: true })} />,
+    );
+    const label = container.querySelector('[data-slot="chat-row-label"]');
+
+    expect(label?.className).toContain('font-normal');
+    expect(label?.className).toContain('text-muted-foreground');
   });
 });
 
@@ -1427,9 +1493,7 @@ describe('a title being worked out', () => {
         <ChatListItem {...props({ notes: 'context' })} />,
       );
       expect(marker(container)).not.toBeNull();
-      await act(async () => {
-        buttonLabelled(container, 'Rename Review team').click();
-      });
+      await startRename(container);
       expect(marker(container)).toBeNull();
     });
 

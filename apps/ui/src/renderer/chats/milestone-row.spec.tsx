@@ -50,7 +50,7 @@ describe('MilestoneRow', () => {
   });
 
   it.each([
-    ['progress', 'Step'],
+    ['progress', 'Milestone'],
     ['problem', 'Problem found'],
     ['done', 'Done'],
   ] as const)(
@@ -63,9 +63,11 @@ describe('MilestoneRow', () => {
     },
   );
 
-  it('says Agent when the row has no member name', () => {
+  it('names no one when the row has no member name', () => {
     render({ author: null });
-    expect(container.textContent).toContain('Agent');
+    expect(
+      container.querySelector('[data-slot="milestone"]')?.textContent,
+    ).toBe('Milestone — Wrote the timeline route.');
   });
 
   it('leaves the time out when none is given', () => {

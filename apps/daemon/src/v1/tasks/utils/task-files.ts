@@ -26,3 +26,17 @@ export function parseTaskFiles(raw: string): TaskFileWire[] {
     return [];
   }
 }
+
+/**
+ * Whether a card's description or report names a file stored under it, as
+ * written or percent-encoded the way a markdown destination may carry it.
+ */
+export function cardTextShows(
+  card: { description: string | null; report: string | null },
+  path: string,
+): boolean {
+  const forms = [path, encodeURI(path)];
+  return [card.description, card.report].some(
+    (text) => text !== null && forms.some((form) => text.includes(form)),
+  );
+}

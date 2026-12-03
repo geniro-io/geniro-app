@@ -1,7 +1,7 @@
+import { User } from 'lucide-react';
 import {
   Fragment,
   useEffect,
-  useId,
   useLayoutEffect,
   useMemo,
   useRef,
@@ -9,8 +9,6 @@ import {
 } from 'react';
 
 import type {
-  RunWaterfallCall,
-  RunWaterfallDelegate,
   RunWaterfallDto,
   RunWaterfallLane,
   RunWaterfallTurn,
@@ -35,21 +33,16 @@ import {
   markEstimate,
 } from './agent-activity';
 import {
-  blocksCaller,
   BY_SUB_AGENTS,
-  callFailed,
   type ClockWindow,
   CONTEXT_PRESSURE,
-  endOf,
   laneIndexOf,
   onCriticalPath,
   type Placed,
   placeIn,
   sameMark,
   splitParts,
-  stackRows,
   toolsCaption,
-  toolsTitle,
   TURN_OUTCOME_CLASS,
   turnCacheShare,
   turnContextFill,
@@ -58,43 +51,33 @@ import {
 import { formatDuration as formatTurnDuration } from './turn-duration';
 
 /**
- * The waterfall's lanes: one per agent, plus the waiting-on-you lane, on one
- * shared clock — and everything a reader can do to them.
+ * The waterfall's lanes: one row per agent and the waiting-on-you row, on one
+ * shared clock, with the time axis under them.
  *
- * It answers the pointer three ways, each for a different question:
- * - HOVER reads a mark in passing (the panel follows the pointer).
- * - CLICK selects it, and the detail panel beside the gantt keeps it — a hover
- *   cannot be copied, pinned or compared. A selected call also draws arrows to
- *   the work that answered it, which is the "who waited on whom" no colour can
- *   say on its own.
- * - Clicking a lane's NAME focuses that agent: the others fade and the tables
- *   below follow.
+ * A lane is one row of its agent's turns, drawn to the clock the view is zoomed
+ * to. A turn answers the pointer in passing (the tip follows it) and on a click
+ * (it is selected, and the detail panel keeps it). Clicking a lane's NAME focuses
+ * that agent: the others fade and the tables below follow.
  *
- * It draws whatever WINDOW of the run's clock the view is zoomed to; the
- * overview strip above it is how a reader picks one. `scale` widens that
- * window past the card, which then scrolls sideways under the pinned lane
- * names; ⌘/Ctrl + wheel changes it around the pointer.
- *
- * Every call is drawn as a link between the lanes — out from the caller's call
- * bar to the first turn that answered it, dashed back from the last one — so
- * who called whom, and what ran at once, reads off the picture itself.
+ * `scale` widens the lanes past the card, which then scrolls sideways under the
+ * pinned name column; ⌘/Ctrl + wheel changes it around the pointer.
  */
 
-/**
- * The label column's width.
- *
- * Wide enough for a node name AND its price on one row, which is what the
- * column is sized by: the name truncates, the money never does, and the line
- * under them has to fit without wrapping.
- *
- * Sized against the LONGEST real meta line rather than a round number:
- * `cursor-agent · 0 turns · 130 tools` is 34 characters at 11px, and at 208px
- * it truncated to `130 to…` on a real run.
- */
-const LABEL_WIDTH = 236;
+/** The lanes' grid: a pinned name column, the track, and the cost column. */
+const LANE_GRID = 'grid-cols-[120px_minmax(0,1fr)_70px] gap-x-[10px]';
+/** The width of everything but the track: the two fixed columns and their gaps. */
+const LANE_FIXED_WIDTH = 210;
+/** Where the track starts: the pinned name column and the gap after it. */
+const NAME_TRACK_LEFT = 130;
+const AXIS_TICKS = 5;
 
-/** How many marks the time axis carries per card width. Six is readable at every width. */
-const AXIS_TICKS = 6;
+/** A moment on the run's clock, as the reader's own clock shows it. */
+function clockOf(ms: number): string {
+  return new Date(ms).toLocaleTimeString('en-GB', {
+    hour: '2-digit',
+    minute: '2-digit',
+  });
+}
 
 /** The widths the lanes can be drawn at, as multiples of the card's. */
 export const GANTT_SCALES = [1, 1.5, 2, 3, 4, 6, 8] as const;
@@ -109,7 +92,6 @@ export function stepScale(scale: number, direction: 1 | -1): number {
 
 /** The wheel travel, in pixels, that one scale step takes. */
 const WHEEL_STEP = 60;
-
 /**
  * Keep the moment under the pointer (or the middle of the view, for the
  * buttons) where it was when the scale changes, and turn ⌘/Ctrl + wheel over
@@ -133,8 +115,8 @@ function useScaleAnchor(
     if (before === null) {
       return 0;
     }
-    const track = Math.max(1, before.scrollWidth - LABEL_WIDTH);
-    return (before.scrollLeft + offset - LABEL_WIDTH) / track;
+    const track = Math.max(1, before.scrollWidth - LANE_FIXED_WIDTH);
+    return (before.scrollLeft + offset - NAME_TRACK_LEFT) / track;
   };
 
   useEffect(() => {
@@ -166,7 +148,7 @@ function useScaleAnchor(
         return;
       }
       const offset = Math.max(
-        LABEL_WIDTH,
+        NAME_TRACK_LEFT,
         event.clientX - box.getBoundingClientRect().left,
       );
       anchor.current = { fraction: fractionAt(offset), offset };
@@ -186,13 +168,13 @@ function useScaleAnchor(
       return;
     }
     if (geometry.current !== null) {
-      const offset = LABEL_WIDTH + (box.clientWidth - LABEL_WIDTH) / 2;
+      const offset = NAME_TRACK_LEFT + (box.clientWidth - NAME_TRACK_LEFT) / 2;
       const { fraction, offset: at } = anchor.current ?? {
         fraction: fractionAt(offset),
         offset,
       };
       box.scrollLeft =
-        fraction * (box.scrollWidth - LABEL_WIDTH) + LABEL_WIDTH - at;
+        fraction * (box.scrollWidth - LANE_FIXED_WIDTH) + NAME_TRACK_LEFT - at;
     }
     anchor.current = null;
     geometry.current = {
@@ -201,31 +183,6 @@ function useScaleAnchor(
     };
   }, [scale, scrollRef]);
 }
-
-/** The pinned lane-name column's look: it covers the lanes scrolled under it. */
-const PINNED = 'sticky left-0 z-40 bg-card shadow-[1px_0_0_var(--border)]';
-
-/** A bar narrower than this has no room for its own price, so it carries none. */
-const LABEL_MIN_PCT = 5;
-
-/** A turn costing this share of the run says so on its own bar. */
-const HOT_SHARE = 0.2;
-
-/**
- * A lane track's vertical anatomy, in pixels: the turns' row on top, then one
- * row per set of calls that overlap in time, then the sub-agents' rows. Each is
- * a number rather than a class because how many call and sub-agent rows a lane
- * needs is only known from its data.
- */
-const CALL_TOP = 32;
-const CALL_HEIGHT = 16;
-const CALL_STEP = 20;
-const DELEGATE_GAP = 2;
-const DELEGATE_HEIGHT = 12;
-const DELEGATE_STEP = 10;
-const TRACK_MIN_HEIGHT = 64;
-const TRACK_PAD_BOTTOM = 4;
-
 /**
  * What the pointer is currently over on the waterfall, and where.
  *
@@ -333,10 +290,9 @@ function byLane<T>(
   });
   return out;
 }
-
 export interface GanttProps {
   data: RunWaterfallDto;
-  /** The run's first row — what every "at" on the gantt is measured from. */
+  /** The run's first row — what every "at" on the lanes is measured from. */
   runFrom: number;
   window: ClockWindow;
   selected: WaterfallMark | null;
@@ -349,8 +305,6 @@ export interface GanttProps {
   scale?: number;
   /** A ⌘/Ctrl + wheel over the lanes asks for another scale. */
   onScale?: (scale: number) => void;
-  /** Draw every call as a link between its caller and callee. */
-  links?: boolean;
 }
 
 export function Gantt({
@@ -364,36 +318,23 @@ export function Gantt({
   critical,
   scale = 1,
   onScale,
-  links = true,
 }: GanttProps): React.JSX.Element {
   const span = Math.max(1, view.to - view.from);
-  const tickCount = Math.max(2, Math.round((AXIS_TICKS - 1) * scale) + 1);
   const ticks = useMemo(
     () =>
-      Array.from({ length: tickCount }, (_, index) => ({
-        pct: (index / (tickCount - 1)) * 100,
-        // The precise clock, not the rounded one: zoomed into four minutes
-        // the ticks sit 48 seconds apart, and whole minutes printed `4m`
-        // twice in a row.
-        label: formatTurnDuration(
-          view.from - runFrom + (span * index) / (tickCount - 1),
-        ),
-      })),
-    [view.from, runFrom, span, tickCount],
+      Array.from({ length: AXIS_TICKS }, (_, index) =>
+        clockOf(view.from + (span * index) / (AXIS_TICKS - 1)),
+      ),
+    [view.from, span],
   );
-  const lanes = useMemo(
-    () => ({
-      turns: byLane(data.turns, (turn) => turn.memberId),
-      calls: byLane(data.calls, (call) => call.callerMemberId),
-      served: byLane(data.calls, (call) => call.calleeMemberId),
-      delegates: byLane(data.delegates, (delegate) => delegate.memberId),
-    }),
+  const turns = useMemo(
+    () => byLane(data.turns, (turn) => turn.memberId),
     [data],
   );
 
   // What the pointer is over, and where it sits across every lane. The second
-  // is what makes a gantt readable at all: a mark 40cm to the right of its own
-  // lane label is otherwise read against nothing.
+  // is what makes the lanes readable: a turn half a screen right of its own
+  // name is otherwise read against nothing.
   const [tip, setTip] = useState<MarkTip | null>(null);
   const [cursorPct, setCursorPct] = useState<number | null>(null);
   const clearHover = useLatestCallback(() => {
@@ -409,49 +350,14 @@ export function Gantt({
     <div
       ref={scrollRef}
       data-slot="waterfall-scroll"
-      className="relative overflow-x-auto overflow-y-hidden rounded-xl border border-border bg-card"
+      className="relative overflow-x-auto overflow-y-hidden"
       onMouseLeave={clearHover}>
       {tip === null ? null : <HoverTip tip={tip} />}
       <div
-        className="relative grid min-w-full"
+        className={cn('relative grid min-w-full items-center', LANE_GRID)}
         style={{
-          gridTemplateColumns: `${LABEL_WIDTH}px 1fr`,
-          width: `calc(${LABEL_WIDTH}px + (100% - ${LABEL_WIDTH}px) * ${scale})`,
+          width: `calc(${LANE_FIXED_WIDTH}px + (100% - ${LANE_FIXED_WIDTH}px) * ${scale})`,
         }}>
-        {/*
-          The axis: elapsed time, so a reader never has to subtract two clocks.
-
-          The END ticks are anchored rather than centred. A centred label at
-          100% hangs half its width past the card, and `overflow-hidden` then
-          wraps it — which is what put a stray "41" over "18" in the corner of
-          a real run. The first tick has the mirror problem at 0%.
-        */}
-        <CallLinks
-          data={data}
-          selected={selected}
-          view={view}
-          scale={scale}
-          links={links}
-          focus={focus}
-        />
-        <div className={cn('border-b border-border', PINNED)} />
-        <div className="relative h-6 overflow-hidden border-b border-border">
-          {ticks.map((tick, index) => (
-            <span
-              key={tick.pct}
-              className={cn(
-                'absolute top-1 text-[10px] whitespace-nowrap tabular-nums text-muted-foreground',
-                index === 0 && 'translate-x-1',
-                index === ticks.length - 1 &&
-                  '-translate-x-[calc(100%+0.25rem)]',
-                index > 0 && index < ticks.length - 1 && '-translate-x-1/2',
-              )}
-              style={{ left: `${tick.pct}%` }}>
-              {tick.label}
-            </span>
-          ))}
-        </div>
-
         {data.lanes.map((lane, index) => {
           const faded = focus !== undefined && focus !== lane.memberId;
           return (
@@ -469,10 +375,7 @@ export function Gantt({
                 data={data}
                 lane={lane}
                 index={index}
-                turns={lanes.turns.get(lane.memberId) ?? []}
-                calls={lanes.calls.get(lane.memberId) ?? []}
-                served={lanes.served.get(lane.memberId) ?? []}
-                delegates={lanes.delegates.get(lane.memberId) ?? []}
+                turns={turns.get(lane.memberId) ?? []}
                 runFrom={runFrom}
                 view={view}
                 faded={faded}
@@ -484,6 +387,16 @@ export function Gantt({
                 onMove={setCursorPct}
                 atOf={atOf}
               />
+              <span
+                className="min-h-[30px] text-right text-[12.5px] tabular-nums text-foreground"
+                title={costEstimateTitle(lane.costUsd, lane.estimatedCostUsd)}>
+                {lane.costUsd === null
+                  ? NOT_MEASURED
+                  : markEstimate(
+                      formatUsd(lane.costUsd),
+                      lane.estimatedCostUsd,
+                    )}
+              </span>
             </Fragment>
           );
         })}
@@ -502,11 +415,20 @@ export function Gantt({
             onMove={setCursorPct}
           />
         )}
+
+        <span aria-hidden="true" />
+        <div className="flex min-w-0 justify-between pt-[4px] text-[11px] tabular-nums text-hint">
+          {ticks.map((label) => (
+            <span key={label}>{label}</span>
+          ))}
+        </div>
+        <span aria-hidden="true" />
       </div>
     </div>
   );
 }
 
+/** A lane's name: its colour, its initial and the agent. A press focuses it. */
 function LaneLabel({
   lane,
   index,
@@ -520,13 +442,7 @@ function LaneLabel({
   faded: boolean;
   onFocus: () => void;
 }): React.JSX.Element {
-  // Name, then kind and turns, then the tools — one job per line. At this
-  // width a wrapped figure stacks above its unit, so every line truncates
-  // instead: a shortened node name is readable where a reflowed figure is not.
-  // The money ends the name row, a right-aligned column across lanes.
-  //
-  // A BUTTON, because pressing it focuses the agent: the other lanes fade and
-  // the tables under the gantt narrow to this one.
+  const name = lane.memberId ?? 'agent';
   return (
     <button
       type="button"
@@ -535,38 +451,17 @@ function LaneLabel({
       title={focused ? 'Show every agent' : 'Focus this agent'}
       onClick={onFocus}
       className={cn(
-        'flex min-w-0 cursor-pointer flex-col justify-center gap-1 border-t border-border px-3 py-2 text-left hover:bg-muted focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring',
-        PINNED,
+        'sticky left-0 z-40 flex min-h-[30px] min-w-0 cursor-pointer items-center gap-[7px] bg-card text-left text-[12.5px] text-foreground focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring',
         focused && 'bg-muted',
-        faded && '[&>*]:opacity-40',
+        faded && 'opacity-40',
       )}>
-      <span className="flex min-w-0 items-baseline gap-1.5">
-        <span
-          aria-hidden="true"
-          className="size-2 shrink-0 translate-y-px rounded-[2px]"
-          style={{ backgroundColor: categoryToken(index) }}
-        />
-        <span className="truncate text-sm font-medium text-foreground">
-          {lane.memberId ?? 'agent'}
-        </span>
-        <span
-          className="ml-auto shrink-0 text-sm tabular-nums text-foreground"
-          title={costEstimateTitle(lane.costUsd, lane.estimatedCostUsd)}>
-          {lane.costUsd === null
-            ? NOT_MEASURED
-            : markEstimate(formatUsd(lane.costUsd), lane.estimatedCostUsd)}
-        </span>
-      </span>
-      <span className="truncate pl-3.5 text-[11px] whitespace-nowrap text-muted-foreground">
-        {lane.agentKind ?? NOT_MEASURED} · {lane.turns}{' '}
-        {lane.turns === 1 ? 'turn' : 'turns'}
-      </span>
-      {/* Its own line, so the label width never cuts the tool split. */}
       <span
-        className="truncate pl-3.5 text-[11px] whitespace-nowrap text-muted-foreground"
-        title={toolsTitle(lane.toolCalls, lane.delegateToolCalls)}>
-        {toolsCaption(lane.toolCalls, lane.delegateToolCalls)}
+        aria-hidden="true"
+        className="grid size-5 shrink-0 place-items-center rounded-full text-[10px] font-semibold text-background"
+        style={{ backgroundColor: categoryToken(index) }}>
+        {name.slice(0, 1).toUpperCase()}
       </span>
+      <span className="truncate">{name}</span>
     </button>
   );
 }
@@ -617,36 +512,15 @@ function markState(selected: boolean, offPath: boolean): string {
     offPath && 'opacity-25',
   );
 }
-
 /**
- * One lane's spans, stacked by what they mean rather than overlaid.
- *
- * Turns sit on top because they are the work; the calls this node MADE and the
- * delegates it launched are rows under them. Overlaying them was tried on the
- * prototype and made a busy lane unreadable — a call and the turn that made it
- * are the same stretch of time, so drawn on one line the wider one simply hides
- * the other.
- *
- * A call is drawn OUTLINED and NAMED (`→ researcher`), where it used to be a
- * filled bar in the callee's colour: under a manager's own turns that read as
- * a second, unexplained turn row — REPORTED as "вторая маленькая находится
- * снизу. Я не понимаю, для чего она нужна". The tool-density strip that ran
- * along the floor went for the same reason; each turn's hover carries its own
- * tool count instead.
- *
- * A call that HELD its caller still is also drawn on the caller's own turn row,
- * hatched: the part of the turn that was waiting rather than working. Without
- * it a manager's turn read as twenty minutes of work when nineteen of them
- * were spent waiting on an engineer.
+ * One lane's turns, on one row of the run's clock. Each turn is a segment in the
+ * lane's colour, and the context a turn left full shows as a stripe along its floor.
  */
 function LaneTrack({
   data,
   lane,
   index,
   turns,
-  calls,
-  served,
-  delegates,
   runFrom,
   view,
   faded,
@@ -662,9 +536,6 @@ function LaneTrack({
   lane: RunWaterfallLane;
   index: number;
   turns: readonly Indexed<RunWaterfallTurn>[];
-  calls: readonly Indexed<RunWaterfallCall>[];
-  served: readonly Indexed<RunWaterfallCall>[];
-  delegates: readonly Indexed<RunWaterfallDelegate>[];
   runFrom: number;
   view: ClockWindow;
   faded: boolean;
@@ -679,26 +550,6 @@ function LaneTrack({
   const colour = categoryToken(index);
   const laneName = lane.memberId ?? 'agent';
   const path = data.criticalPath;
-  const total = data.totals.costUsd;
-
-  // Calls that share time get a row each, and the sub-agents' rows start under
-  // the last of them. A manager fanning out to three agents at once otherwise
-  // drew three outlines and three names over one another on a single line.
-  const callSpots = calls.map(({ item }) =>
-    placeIn(item.startedAt, item.durationMs, view),
-  );
-  const callRows = stackRows(callSpots);
-  const delegateSpots = delegates.map(({ item }) =>
-    placeIn(item.startedAt, item.durationMs, view),
-  );
-  const delegateRows = stackRows(delegateSpots);
-  const delegateTop =
-    CALL_TOP + Math.max(1, callRows.count) * CALL_STEP - DELEGATE_GAP;
-  const lowestMark =
-    delegateRows.count > 0
-      ? delegateTop + (delegateRows.count - 1) * DELEGATE_STEP + DELEGATE_HEIGHT
-      : CALL_TOP + (callRows.count - 1) * CALL_STEP + CALL_HEIGHT;
-  const trackHeight = Math.max(TRACK_MIN_HEIGHT, lowestMark + TRACK_PAD_BOTTOM);
   const onPath = (start: number, end: number): boolean =>
     onCriticalPath(path, 'work', lane.memberId, start, end);
 
@@ -733,15 +584,14 @@ function LaneTrack({
     <div
       data-lane-track=""
       className={cn(
-        'relative border-t border-l border-border transition-opacity',
+        'relative h-[14px] self-center rounded-[3px] bg-muted transition-opacity',
         faded && 'opacity-40',
       )}
-      style={{ minHeight: trackHeight }}
       onClick={() => onSelect(null)}
       onMouseMove={(event) => {
         const pct = pctWithin(event.currentTarget, event.clientX);
         onMove(pct);
-        // The FALLBACK reading: hovering anywhere between the marks says which
+        // The FALLBACK reading: hovering anywhere between the turns says which
         // agent this row is and where on the run's clock the pointer sits.
         onHover({
           clientX: event.clientX,
@@ -749,180 +599,16 @@ function LaneTrack({
           title: laneName,
           rows: [
             { label: 'agent', value: lane.agentKind ?? '—' },
+            {
+              label: 'tools',
+              value: toolsCaption(lane.toolCalls, lane.delegateToolCalls),
+            },
             { label: 'at', value: atOf(pct) },
             costRow('spent', lane.costUsd, lane.estimatedCostUsd),
           ],
         });
       }}>
       <Crosshair pct={cursorPct} />
-
-      {delegates.map(({ item: delegate, index: at }, row) => {
-        const placed = delegateSpots[row] ?? null;
-        const mark: WaterfallMark = { kind: 'delegate', index: at };
-        return placed === null ? null : (
-          <button
-            type="button"
-            key={`d-${at}`}
-            data-slot="waterfall-delegate"
-            data-mark={markKey(mark)}
-            aria-label={`a sub-agent ${laneName} launched`}
-            className={cn(
-              'absolute flex items-center rounded-[2px]',
-              markState(sameMark(selected, mark), critical),
-            )}
-            style={{
-              ...spot(placed),
-              top: delegateTop + (delegateRows.rows[row] ?? 0) * DELEGATE_STEP,
-              height: DELEGATE_HEIGHT,
-            }}
-            onClick={select(mark)}
-            onMouseMove={marked({
-              title: 'a sub-agent',
-              rows: [
-                { label: 'launched by', value: laneName },
-                {
-                  label: 'ran for',
-                  value: formatTurnDuration(delegate.durationMs),
-                },
-                {
-                  label: 'at',
-                  value: formatTurnDuration(
-                    Date.parse(delegate.startedAt) - runFrom,
-                  ),
-                },
-              ],
-            })}>
-            <span
-              aria-hidden="true"
-              className="h-1.5 w-full rounded-[2px] bg-muted-foreground/50"
-            />
-          </button>
-        );
-      })}
-
-      {calls.map(({ item: call, index: at }, row) => {
-        const placed = callSpots[row] ?? null;
-        if (placed === null) {
-          return null;
-        }
-        const mark: WaterfallMark = { kind: 'call', index: at };
-        // Coloured by the CALLEE, which is what the row is about: this lane's
-        // own colour would say only "this node made a call", where the point is
-        // which agent it handed the work to.
-        const calleeColour = categoryToken(
-          laneIndexOf(data, call.calleeMemberId),
-        );
-        const callee = call.calleeMemberId ?? 'agent';
-        const failed = callFailed(call);
-        return (
-          <button
-            type="button"
-            key={`c-${at}`}
-            data-slot="waterfall-call"
-            data-mark={markKey(mark)}
-            aria-label={`${laneName} called ${callee}`}
-            className={cn(
-              'absolute flex items-center rounded-[3px]',
-              markState(sameMark(selected, mark), critical),
-            )}
-            style={{
-              ...spot(placed),
-              top: CALL_TOP + (callRows.rows[row] ?? 0) * CALL_STEP,
-              height: CALL_HEIGHT,
-            }}
-            onClick={select(mark)}
-            onMouseMove={marked({
-              title: `${laneName} called ${callee}`,
-              rows: [
-                // Both are nullable on the wire — a call recorded by an older
-                // build names neither — so neither is asserted as a word here.
-                { label: 'mode', value: call.mode ?? '—', color: calleeColour },
-                {
-                  label: 'outcome',
-                  value: call.running ? 'still running' : (call.status ?? '—'),
-                },
-                {
-                  label: call.running ? 'so far' : 'took',
-                  value: formatTurnDuration(call.durationMs),
-                },
-                {
-                  label: 'at',
-                  value: formatTurnDuration(
-                    Date.parse(call.startedAt) - runFrom,
-                  ),
-                },
-              ],
-            })}>
-            {/*
-              Outlined with a faint wash in the CALLEE's colour, never filled:
-              a filled bar under this lane's turns reads as a turn of its own.
-              The name inside says the rest, wherever the bar has room for it.
-            */}
-            <span
-              className={cn(
-                'relative flex h-full w-full items-center overflow-hidden rounded-[3px] border px-1',
-                failed && 'border-destructive',
-                call.running && TURN_OUTCOME_CLASS.running,
-              )}
-              style={failed ? undefined : { borderColor: calleeColour }}>
-              <span
-                aria-hidden="true"
-                className="absolute inset-0 opacity-20"
-                style={{ backgroundColor: calleeColour }}
-              />
-              {placed.widthPct >= LABEL_MIN_PCT ? (
-                <span className="relative truncate text-[10px] leading-none font-medium text-foreground">
-                  → {callee}
-                </span>
-              ) : null}
-            </span>
-          </button>
-        );
-      })}
-
-      {served.map(({ item: call, index: at }) => {
-        const placed = placeIn(call.startedAt, call.durationMs, view);
-        if (placed === null) {
-          return null;
-        }
-        const callerColour = categoryToken(
-          laneIndexOf(data, call.callerMemberId),
-        );
-        return (
-          <span
-            key={`s-${at}`}
-            // Drawn OUTLINED where a turn is filled: this lane did the work,
-            // but the stretch is its caller's account of it, not its own
-            // reported turn. Same row as the turns, so on a callee whose CLI
-            // reports no timing the two coincide and the lane reads as one
-            // span rather than two.
-            className={cn(
-              'absolute top-2 flex h-5 items-center transition-opacity',
-              critical && 'opacity-25',
-            )}
-            style={spot(placed)}
-            onMouseMove={marked({
-              title: `${laneName} · working for ${call.callerMemberId ?? 'agent'}`,
-              rows: [
-                { label: 'mode', value: call.mode ?? '—', color: callerColour },
-                { label: 'outcome', value: call.status ?? '—' },
-                { label: 'took', value: formatTurnDuration(call.durationMs) },
-                {
-                  label: 'at',
-                  value: formatTurnDuration(
-                    Date.parse(call.startedAt) - runFrom,
-                  ),
-                },
-              ],
-            })}>
-            <span
-              aria-hidden="true"
-              className="h-full w-full rounded-[4px] border border-dashed"
-              style={{ borderColor: colour }}
-            />
-          </span>
-        );
-      })}
 
       {turns.map(({ item: turn, index: at }) => {
         const placed = placeIn(turn.startedAt, turn.durationMs, view);
@@ -932,11 +618,6 @@ function LaneTrack({
         const mark: WaterfallMark = { kind: 'turn', index: at };
         const start = Date.parse(turn.startedAt);
         const fill = turnContextFill(turn);
-        const share =
-          total === null || total <= 0 || turn.costUsd === null
-            ? null
-            : turn.costUsd / total;
-        const wide = placed.widthPct >= LABEL_MIN_PCT;
         return (
           <button
             type="button"
@@ -946,7 +627,7 @@ function LaneTrack({
             data-outcome={turn.outcome}
             aria-label={turnLabel(laneName, turn)}
             className={cn(
-              'absolute top-2 flex h-5 items-center overflow-hidden rounded-[4px] px-1',
+              'absolute inset-y-0 overflow-hidden rounded-[3px]',
               TURN_OUTCOME_CLASS[turn.outcome],
               markState(
                 sameMark(selected, mark),
@@ -959,19 +640,6 @@ function LaneTrack({
               title: turnTipTitle(laneName, turn),
               rows: turnRows(turn, runFrom),
             })}>
-            {wide && turn.costUsd !== null ? (
-              <span className="truncate text-[10px] font-medium tabular-nums text-background">
-                {markEstimate(formatUsd(turn.costUsd), turn.estimatedCostUsd)}
-                {share !== null && share >= HOT_SHARE
-                  ? ` · ${Math.round(share * 100)}%`
-                  : ''}
-              </span>
-            ) : null}
-            {/*
-              How full the context was after the turn, as a stripe along the
-              bar's floor — red once it is close to the window. A reader can
-              see a lane filling up without opening a single turn.
-            */}
             {fill === null ? null : (
               <span
                 aria-hidden="true"
@@ -989,56 +657,6 @@ function LaneTrack({
         );
       })}
 
-      {calls.map(({ item: call, index: at }) => {
-        if (!blocksCaller(call)) {
-          return null;
-        }
-        const placed = placeIn(call.startedAt, call.durationMs, view);
-        if (placed === null) {
-          return null;
-        }
-        const mark: WaterfallMark = { kind: 'blocked', index: at };
-        const callee = call.calleeMemberId ?? 'agent';
-        return (
-          <button
-            type="button"
-            key={`b-${at}`}
-            data-slot="waterfall-blocked"
-            data-mark={markKey(mark)}
-            aria-label={`${laneName} waiting on ${callee}`}
-            className={cn(
-              // Stripes over whatever is beneath: on the caller's turn the
-              // turn's colour shows through them, so the stretch reads as
-              // part of the turn that was spent waiting rather than working.
-              'absolute top-2 flex h-5 items-center overflow-hidden rounded-[4px] bg-[repeating-linear-gradient(135deg,var(--color-card)_0_3px,transparent_3px_7px)] px-1 text-[10px] font-medium text-foreground ring-1 ring-muted-foreground/60 ring-inset',
-              markState(sameMark(selected, mark), critical),
-            )}
-            style={spot(placed)}
-            onClick={select(mark)}
-            onMouseMove={marked({
-              title: `${laneName} · waiting on ${callee}`,
-              rows: [
-                {
-                  label: call.running ? 'so far' : 'held still for',
-                  value: formatTurnDuration(call.durationMs),
-                },
-                {
-                  label: 'at',
-                  value: formatTurnDuration(
-                    Date.parse(call.startedAt) - runFrom,
-                  ),
-                },
-              ],
-            })}>
-            {placed.widthPct >= LABEL_MIN_PCT * 2 ? (
-              <span className="truncate rounded-[3px] bg-card/80 px-1 leading-4">
-                waiting on {callee}
-              </span>
-            ) : null}
-          </button>
-        );
-      })}
-
       {critical ? (
         <PathUnderline
           path={path}
@@ -1051,13 +669,6 @@ function LaneTrack({
   );
 }
 
-/**
- * The critical path, drawn as a line under each stretch of it on this lane.
- *
- * Under the turn row rather than as a ring around the turn: a stretch of the
- * path is often only PART of a turn (the work after a call returned), and a
- * ring around the whole bar would claim the rest of it too.
- */
 function PathUnderline({
   path,
   kind,
@@ -1084,7 +695,7 @@ function PathUnderline({
             key={index}
             aria-hidden="true"
             data-slot="waterfall-critical"
-            className="pointer-events-none absolute top-[30px] h-[3px] rounded-full bg-primary"
+            className="pointer-events-none absolute top-[calc(100%+3px)] h-[3px] rounded-full bg-primary"
             style={spot(placed)}
           />
         );
@@ -1092,8 +703,10 @@ function PathUnderline({
     </>
   );
 }
-
-/** The waiting-on-you lane: the cards the run raised, and how long each sat. */
+/**
+ * The waiting-on-you row: the cards the run raised, on the same clock, and the
+ * whole time the run waited on the user, at the end of the row.
+ */
 function WaitLane({
   data,
   runFrom,
@@ -1119,44 +732,19 @@ function WaitLane({
 }): React.JSX.Element {
   return (
     <Fragment>
-      {/*
-        Named, because the LEGEND below also carries the words "waiting
-        on you" — so a text search cannot tell the lane from the key that
-        explains it, and a spec written that way pins nothing.
-
-        Same two-line anatomy as an agent lane, so the column reads as
-        one list: a name row ending in its figure, then one muted line.
-        Its mark is a hollow square rather than a colour, because this
-        lane is nobody's agent.
-      */}
-      <div
+      <span
         data-slot="waterfall-wait-lane"
         className={cn(
-          'flex min-w-0 flex-col justify-center gap-1 border-t border-border px-3 py-2',
-          PINNED,
-          faded && '[&>*]:opacity-40',
+          'flex min-h-[30px] min-w-0 items-center gap-[7px] text-[12.5px] text-muted-foreground',
+          faded && 'opacity-40',
         )}>
-        <span className="flex min-w-0 items-baseline gap-1.5">
-          <span
-            aria-hidden="true"
-            className="size-2 shrink-0 translate-y-px rounded-[2px] border border-warning"
-          />
-          <span className="truncate text-sm font-medium text-foreground">
-            waiting on you
-          </span>
-          <span className="ml-auto shrink-0 text-sm tabular-nums text-foreground">
-            {data.waitedOnUserMs === null
-              ? NOT_MEASURED
-              : formatDuration(data.waitedOnUserMs)}
-          </span>
-        </span>
-        <span className="truncate pl-3.5 text-[11px] whitespace-nowrap text-muted-foreground">
-          {data.waits.length} {data.waits.length === 1 ? 'card' : 'cards'}
-        </span>
-      </div>
+        <User aria-hidden="true" className="size-3.5 shrink-0" />
+        <span className="truncate">Waiting on you</span>
+      </span>
       <div
+        data-slot="waterfall-wait-track"
         className={cn(
-          'relative min-h-12 border-t border-l border-border transition-opacity',
+          'relative h-[14px] self-center rounded-[3px] bg-muted transition-opacity',
           faded && 'opacity-40',
         )}
         onClick={() => onSelect(null)}
@@ -1184,11 +772,8 @@ function WaitLane({
               aria-label={
                 wait.question ? 'a question for you' : 'a permission request'
               }
-              // A wait is routinely seconds inside an hours-long run, so
-              // its mark is drawn at the visible minimum and would be a
-              // 2px hit target. The band is the full lane height.
               className={cn(
-                'absolute inset-y-0 flex items-center',
+                'absolute inset-y-0 rounded-[3px] bg-attention',
                 markState(sameMark(selected, mark), critical && !lit),
               )}
               style={spot(placed)}
@@ -1228,12 +813,8 @@ function WaitLane({
                     },
                   ],
                 });
-              }}>
-              <span
-                aria-hidden="true"
-                className="h-3 w-full rounded-[3px] border border-warning bg-warning/25"
-              />
-            </button>
+              }}
+            />
           );
         })}
         {critical ? (
@@ -1245,340 +826,12 @@ function WaitLane({
           />
         ) : null}
       </div>
+      <span className="text-right text-[12.5px] tabular-nums text-foreground">
+        {data.waitedOnUserMs === null
+          ? NOT_MEASURED
+          : formatDuration(data.waitedOnUserMs)}
+      </span>
     </Fragment>
-  );
-}
-
-/** One call drawn between its lanes: out to the work that answered it, and back. */
-interface CallLink {
-  index: number;
-  /** Where the line leaves the caller, marked with a dot. */
-  start: { x: number; y: number };
-  out: string;
-  /** Null for a call its caller did not wait on: nothing came back to wait for. */
-  back: string | null;
-  colour: number;
-  /** The turns at either end, which light the link when hovered. */
-  turns: number[];
-}
-
-/** A mark's box, in the grid's own coordinates. */
-interface Box {
-  left: number;
-  right: number;
-  top: number;
-  bottom: number;
-}
-
-/** How far a link swings before it turns into a bar, in pixels. */
-const LINK_REACH = 10;
-
-/** The radius of a link's bend, in pixels. */
-const LINK_BEND = 10;
-
-/**
- * A call going OUT: down (or up) from the caller at the moment of the call,
- * then bending smoothly into the start of the callee's turn from its left, so
- * the arrow reads as "this is where the call landed". When the callee began
- * at the very moment of the call there is no room on its left, and the line
- * drops a few pixels early to make that room rather than land on the bar.
- */
-function outPath(x: number, fromY: number, turn: Box): string {
-  const y = (turn.top + turn.bottom) / 2;
-  const drop = Math.min(x, turn.left - LINK_REACH);
-  const dir = y > fromY ? 1 : -1;
-  const bend = Math.min(LINK_BEND, Math.abs(y - fromY) / 2);
-  return [
-    `M${x},${fromY}`,
-    drop < x ? `Q${drop},${fromY} ${drop},${fromY + dir * bend}` : '',
-    `V${y - dir * bend}`,
-    `Q${drop},${y} ${drop + bend},${y}`,
-    `H${turn.left}`,
-  ].join(' ');
-}
-
-/**
- * A call's answer coming BACK: out of the end of the callee's last turn to its
- * right, bending smoothly up (or down) into the caller at the moment the call
- * returned.
- */
-function backPath(turn: Box, x: number, toY: number): string {
-  const y = (turn.top + turn.bottom) / 2;
-  const rise = Math.max(x, turn.right + LINK_REACH);
-  const dir = toY > y ? 1 : -1;
-  const bend = Math.min(LINK_BEND, Math.abs(toY - y) / 2);
-  return [
-    `M${turn.right},${y}`,
-    `H${rise - bend}`,
-    `Q${rise},${y} ${rise},${y + dir * bend}`,
-    `V${toY}`,
-  ].join(' ');
-}
-
-/**
- * Every call as a line between its lanes, on the run's own clock: out of the
- * caller's turn at the moment of the call into the turn that answered it, and,
- * for a call its caller waited on, dashed back into the caller at the moment
- * the answer returned. The lines run UNDER the bars and stay quiet until a
- * reader points at a turn or a call: then that mark's own links light up and
- * the rest step back; a selected call keeps its links lit. With links off only
- * the selected call keeps its lines.
- *
- * The turns that answered a call are the daemon's (`RunWaterfallTurn.callId`);
- * a run recorded before turns named their call falls back to the callee's
- * turns that overlap the call.
- *
- * Measured off the DOM after layout rather than computed from percentages,
- * because the lanes' heights depend on how many call rows each one stacks —
- * which only the browser knows once it has laid them out.
- */
-function CallLinks({
-  data,
-  selected,
-  view,
-  scale,
-  links,
-  focus,
-}: {
-  data: RunWaterfallDto;
-  selected: WaterfallMark | null;
-  view: ClockWindow;
-  scale: number;
-  links: boolean;
-  focus: string | null | undefined;
-}): React.JSX.Element {
-  const markerId = useId();
-  // The grid is found through this svg's own node: a child's layout effect
-  // runs before its parent's ref is attached, so a ref handed down from the
-  // grid is still null on the first measure.
-  const svgRef = useRef<SVGSVGElement>(null);
-  // Bumped whenever the grid changes size: the links are pixels measured off
-  // bars placed in percentages, so a resize or a new scale moves the bars and
-  // leaves the links pointing at where they used to be.
-  const [measure, setMeasure] = useState(0);
-  const [hovered, setHovered] = useState<string | null>(null);
-  useLayoutEffect(() => {
-    const grid = svgRef.current?.parentElement ?? null;
-    if (grid === null) {
-      return;
-    }
-    const observer =
-      typeof ResizeObserver === 'undefined'
-        ? null
-        : new ResizeObserver(() => setMeasure((n) => n + 1));
-    observer?.observe(grid);
-    const over = (event: PointerEvent): void => {
-      const mark =
-        event.target instanceof Element
-          ? event.target.closest('[data-mark]')
-          : null;
-      setHovered(mark?.getAttribute('data-mark') ?? null);
-    };
-    const leave = (): void => setHovered(null);
-    grid.addEventListener('pointerover', over);
-    grid.addEventListener('pointerleave', leave);
-    return () => {
-      observer?.disconnect();
-      grid.removeEventListener('pointerover', over);
-      grid.removeEventListener('pointerleave', leave);
-    };
-  }, []);
-  const selectedCall =
-    selected !== null &&
-    (selected.kind === 'call' || selected.kind === 'blocked')
-      ? selected.index
-      : null;
-  const [drawn, setDrawn] = useState<CallLink[]>([]);
-  useLayoutEffect(() => {
-    const grid = svgRef.current?.parentElement ?? null;
-    if (grid === null) {
-      setDrawn([]);
-      return;
-    }
-    const origin = grid.getBoundingClientRect();
-    const boxOf = (selector: string): Box | null => {
-      const el = grid.querySelector(selector);
-      if (el === null) {
-        return null;
-      }
-      const r = el.getBoundingClientRect();
-      return {
-        left: r.left - origin.left,
-        right: r.right - origin.left,
-        top: r.top - origin.top,
-        bottom: r.bottom - origin.top,
-      };
-    };
-    const named = data.turns.some((turn) => turn.callId !== null);
-    // The caller's turn under way at an instant — where its line leaves from.
-    const turnAt = (memberId: string | null, at: number): number => {
-      let found = -1;
-      data.turns.forEach((turn, index) => {
-        const start = Date.parse(turn.startedAt);
-        if (
-          turn.memberId === memberId &&
-          start <= at + 1000 &&
-          endOf(turn) >= at - 1000
-        ) {
-          found = index;
-        }
-      });
-      return found;
-    };
-    const out: CallLink[] = [];
-    data.calls.forEach((call, index) => {
-      if (!links && index !== selectedCall) {
-        return;
-      }
-      const from = Date.parse(call.startedAt);
-      const to = from + call.durationMs;
-      const answering = data.turns
-        .map((turn, at) => ({ turn, at }))
-        .filter(({ turn }) =>
-          named
-            ? turn.callId === call.callId
-            : turn.memberId === call.calleeMemberId &&
-              Date.parse(turn.startedAt) < to &&
-              endOf(turn) > from,
-        );
-      const first = answering[0];
-      const last = answering[answering.length - 1];
-      if (first === undefined || last === undefined) {
-        return;
-      }
-      const kind = index === selectedCall ? selected?.kind : 'call';
-      const callBox = boxOf(`[data-mark="${kind}-${index}"]`);
-      const f = boxOf(`[data-mark="turn-${first.at}"]`);
-      const z = boxOf(`[data-mark="turn-${last.at}"]`);
-      if (callBox === null || f === null || z === null) {
-        return;
-      }
-      const opened = turnAt(call.callerMemberId, from);
-      const closed = turnAt(call.callerMemberId, to);
-      const openedBox =
-        opened < 0 ? null : boxOf(`[data-mark="turn-${opened}"]`);
-      const closedBox =
-        closed < 0 ? null : boxOf(`[data-mark="turn-${closed}"]`);
-      const edge = (source: Box, towards: Box): number =>
-        towards.top > source.bottom ? source.bottom : source.top;
-      const outFrom = openedBox ?? callBox;
-      const backTo = closedBox ?? callBox;
-      const startY = edge(outFrom, f);
-      out.push({
-        index,
-        start: { x: callBox.left + 1, y: startY },
-        out: outPath(callBox.left + 1, startY, f),
-        back: blocksCaller(call)
-          ? backPath(z, callBox.right - 1, edge(backTo, z))
-          : null,
-        colour: laneIndexOf(data, call.calleeMemberId),
-        turns: [
-          ...answering.map(({ at }) => at),
-          ...(opened < 0 ? [] : [opened]),
-          ...(closed < 0 ? [] : [closed]),
-        ],
-      });
-    });
-    setDrawn(out);
-  }, [data, selected, selectedCall, view, scale, links, measure]);
-
-  const lit = (link: CallLink): boolean => {
-    if (link.index === selectedCall) {
-      return true;
-    }
-    if (hovered === null) {
-      return false;
-    }
-    if (
-      hovered === `call-${link.index}` ||
-      hovered === `blocked-${link.index}`
-    ) {
-      return true;
-    }
-    return link.turns.some((turn) => hovered === `turn-${turn}`);
-  };
-  const anyLit = drawn.some(lit);
-  const colours = [...new Set(drawn.map((link) => link.colour))];
-  return (
-    <svg
-      ref={svgRef}
-      aria-hidden="true"
-      data-slot="waterfall-arrows"
-      className="pointer-events-none absolute inset-0 z-0 size-full overflow-visible">
-      <defs>
-        {colours.map((colour) => (
-          <marker
-            key={colour}
-            id={`${markerId}-${colour}`}
-            viewBox="0 0 10 10"
-            refX="9"
-            refY="5"
-            markerWidth="7"
-            markerHeight="7"
-            markerUnits="userSpaceOnUse"
-            orient="auto">
-            <path
-              d="M1,1 L9,5 L1,9"
-              fill="none"
-              stroke={categoryToken(colour)}
-              strokeWidth="1.75"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-            />
-          </marker>
-        ))}
-      </defs>
-      {[...drawn]
-        .sort((a, b) => Number(lit(a)) - Number(lit(b)))
-        .map((link) => {
-          const call = data.calls[link.index];
-          const strong = lit(link);
-          const strongSelected = link.index === selectedCall;
-          const touchesFocus =
-            focus === undefined ||
-            call?.callerMemberId === focus ||
-            call?.calleeMemberId === focus;
-          const opacity = strong ? 1 : anyLit || !touchesFocus ? 0.08 : 0.35;
-          const stroke = categoryToken(link.colour);
-          const width = strong ? 2 : 1.5;
-          return (
-            <g
-              key={link.index}
-              data-slot="waterfall-link"
-              data-call={link.index}
-              data-strong={strongSelected || undefined}
-              data-lit={strong || undefined}
-              opacity={opacity}
-              className="transition-opacity duration-150">
-              <circle
-                cx={link.start.x}
-                cy={link.start.y}
-                r={strong ? 3.5 : 2.5}
-                fill={stroke}
-              />
-              <path
-                d={link.out}
-                fill="none"
-                stroke={stroke}
-                strokeWidth={width}
-                strokeLinecap="round"
-                markerEnd={`url(#${markerId}-${link.colour})`}
-              />
-              {link.back === null ? null : (
-                <path
-                  d={link.back}
-                  fill="none"
-                  stroke={stroke}
-                  strokeWidth={width}
-                  strokeLinecap="round"
-                  strokeDasharray="1 4"
-                  markerEnd={`url(#${markerId}-${link.colour})`}
-                />
-              )}
-            </g>
-          );
-        })}
-    </svg>
   );
 }
 
@@ -1614,7 +867,7 @@ export function turnRows(
     })),
     {
       label: turn.outcome === 'running' ? 'so far' : 'worked',
-      value: formatTurnDuration(turn.durationMs),
+      value: formatTurnDuration(turn.workedMs),
     },
     {
       label: 'at',

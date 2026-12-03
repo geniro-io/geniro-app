@@ -22,13 +22,10 @@ import {
   diffRows,
   isRunProposal,
   type ParsedLibraryProposal,
-  previewMarks,
   proposalScanText,
   readProposalOutcome,
   readTeamProposal,
   rosterOf,
-  runChangeRows,
-  stageMarksOf,
   teamFromLegacyGraph,
 } from './team-proposal-payload';
 
@@ -120,7 +117,6 @@ describe('readTeamProposal', () => {
         ...replace.team,
         members: [{ id: 'x', name: 'X', agent: 'bard', approval: 'ask' }],
       }),
-      withTeam({ ...replace.team, mode: 'swarm' }),
       withTeam({
         ...replace.team,
         triggers: [{ kind: 'manual', member: 'x' }],
@@ -319,27 +315,6 @@ describe('rosterOf', () => {
       })),
     });
     expect(roster[0]!.instructions).toEqual(['style']);
-  });
-});
-
-describe('stageMarksOf', () => {
-  it('marks the stages a replacement adds and changes, and nothing on a new team', () => {
-    expect([...stageMarksOf(parsed(STAGES_PROPOSAL).diff)]).toEqual([
-      ['build', 'changed'],
-      ['review', 'added'],
-    ]);
-    expect(stageMarksOf(parsed(RECORDED_NEW_PROPOSAL).diff).size).toBe(0);
-  });
-});
-
-describe('previewMarks', () => {
-  it('marks the members a replacement adds and changes, and nothing on a new team', () => {
-    expect([...previewMarks(parsed(REPLACE_TO_AUTO_PROPOSAL).diff)]).toEqual([
-      ['coder', 'changed'],
-      ['reviewer', 'changed'],
-      ['tester', 'added'],
-    ]);
-    expect(previewMarks(parsed(RECORDED_NEW_PROPOSAL).diff).size).toBe(0);
   });
 });
 
@@ -756,7 +731,6 @@ describe('teamFromLegacyGraph', () => {
 
   it('names the member the trigger fed as the one that handles the first message', () => {
     expect(team.triggers).toEqual([{ kind: 'first-message', member: 'eng' }]);
-    expect(team.mode).toBe('lead');
     expect(team.description).toBe('An old graph.');
   });
 
@@ -996,8 +970,6 @@ describe('a card raised while teams were node graphs', () => {
 });
 
 describe('run_team cards', () => {
-  const runAgent = (agent: string) => (agent === 'codex' ? 'Codex' : 'Claude');
-
   it('reads a start card: the plan, this chat as lead, and each member with its task', () => {
     const proposal = readTeamProposal(RUN_START_PROPOSAL);
     expect(proposal).not.toBeNull();
@@ -1079,75 +1051,5 @@ describe('run_team cards', () => {
     const scanned = proposalScanText(change);
     expect(scanned).toContain('Writes the change and its tests');
     expect(scanned).toContain('ask before touching the daemon');
-  });
-
-  it('draws a change as a labelled row for each agent, and one row per field it sets', () => {
-    const proposal = readTeamProposal(RUN_CHANGE_PROPOSAL);
-    if (proposal === null || proposal.mode !== 'run-change') {
-      throw new Error('expected a change card');
-    }
-    const rows = runChangeRows(proposal.changes, runAgent);
-    expect(rows.map((row) => row.key)).toEqual([
-      'add:tester',
-      'remove:reviewer',
-      'update:coder:role',
-      'update:coder:instructions',
-    ]);
-    expect(rows[0]).toMatchObject({
-      marker: 'added',
-      toAuto: true,
-      label: 'Tester — Runs the checks · Claude · default',
-    });
-    expect(rows[0]?.entry).toEqual([
-      { field: 'task', value: 'Run the test suite after each change' },
-    ]);
-    expect(rows[1]).toMatchObject({
-      marker: 'removed',
-      label: 'Reviewer — finishes its current call, then leaves',
-    });
-    expect(rows[2]?.detail).toEqual({
-      field: 'role',
-      before: 'Writes the change',
-      after: 'Writes the change and its tests',
-    });
-  });
-
-  it('draws an unset value as (unset), and puts an unasked add first', () => {
-    const rows = runChangeRows(
-      [
-        {
-          op: 'update',
-          memberId: 'coder',
-          name: 'Coder',
-          fields: [{ field: 'model', before: null, after: 'opus' }],
-          task: 'Review the store',
-        },
-        {
-          op: 'add',
-          member: {
-            memberId: 'tester',
-            name: 'Tester',
-            role: '',
-            agent: 'codex',
-            model: 'o3',
-            approval: 'auto',
-          },
-          task: null,
-        },
-      ],
-      runAgent,
-    );
-    expect(rows.map((row) => row.key)).toEqual([
-      'add:tester',
-      'update:coder:model',
-      'task:coder',
-    ]);
-    expect(rows[0]?.label).toBe('Tester — Codex · o3');
-    expect(rows[1]?.detail).toEqual({
-      field: 'model',
-      before: '(unset)',
-      after: 'opus',
-    });
-    expect(rows[2]?.label).toBe('Coder — new task');
   });
 });

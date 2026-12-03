@@ -57,7 +57,7 @@ export function TerminalPanel({
   return (
     <aside
       className={cn(
-        'relative flex shrink-0 flex-col border-t border-border bg-sidebar',
+        'relative flex shrink-0 flex-col border-t border-border bg-window',
         !open && 'hidden',
       )}
       style={{ height }}
@@ -71,71 +71,75 @@ export function TerminalPanel({
         max={maxWidth}
         onResize={resizeTo}
       />
-      <div className="flex items-center gap-1 px-2 pt-1.5 pb-1">
-        <div
-          role="group"
-          aria-label="Terminals"
-          className="flex min-w-0 flex-1 items-center gap-0.5 overflow-x-auto">
+      <div
+        data-slot="terminal-body"
+        className="flex min-h-0 flex-1 flex-col overflow-hidden">
+        <div className="flex h-[34px] shrink-0 items-center gap-[4px] px-[8px]">
+          <div
+            role="group"
+            aria-label="Terminals"
+            className="flex min-w-0 flex-1 items-center gap-[2px] overflow-x-auto [scrollbar-width:none]">
+            {tabs.map((tab) => (
+              <TerminalTabButton
+                key={tab.key}
+                tab={tab}
+                active={tab.key === activeKey}
+                onSelect={() => terminals.selectTab(tab.key)}
+                onClose={() => terminals.closeTab(tab.key)}
+                onRename={(name) => terminals.renameTab(tab.key, name)}
+                onRecolor={(color) => terminals.setTabColor(tab.key, color)}
+              />
+            ))}
+          </div>
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon"
+            className="shrink-0"
+            aria-label="New terminal"
+            title="New terminal"
+            onClick={onNewTab}>
+            <Plus className="size-[14px] shrink-0" />
+          </Button>
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon"
+            className="shrink-0"
+            aria-label="Hide the terminal panel"
+            title="Hide — the shells keep running (⌃`)"
+            onClick={() => terminals.hide()}>
+            <ChevronDown className="size-[14px] shrink-0" />
+          </Button>
+        </div>
+        <Suspense fallback={null}>
           {tabs.map((tab) => (
-            <TerminalTabButton
+            <TerminalView
               key={tab.key}
-              tab={tab}
-              active={tab.key === activeKey}
-              onSelect={() => terminals.selectTab(tab.key)}
-              onClose={() => terminals.closeTab(tab.key)}
-              onRename={(name) => terminals.renameTab(tab.key, name)}
-              onRecolor={(color) => terminals.setTabColor(tab.key, color)}
+              cwd={tab.cwd}
+              shown={open && tab.key === activeKey}
+              onEnded={(ending) => {
+                // A shell the user worked in closes its tab whatever its code: a
+                // bare `exit` or ⌃D returns the LAST command's status. A kill, a
+                // shell that never started, or one that died before any input — a
+                // broken login rc — keeps the tab, so what went wrong stays readable.
+                if (
+                  ending.kind === 'exited' &&
+                  ending.signal === null &&
+                  ending.used
+                ) {
+                  terminals.closeTab(tab.key);
+                } else {
+                  terminals.markExited(
+                    tab.key,
+                    ending.kind === 'exited' ? ending.exitCode : 1,
+                  );
+                }
+              }}
             />
           ))}
-        </div>
-        <Button
-          type="button"
-          variant="ghost"
-          size="icon"
-          className="size-6 shrink-0"
-          aria-label="New terminal"
-          title="New terminal"
-          onClick={onNewTab}>
-          <Plus className="size-3.5 shrink-0" />
-        </Button>
-        <Button
-          type="button"
-          variant="ghost"
-          size="icon"
-          className="size-6 shrink-0"
-          aria-label="Hide the terminal panel"
-          title="Hide — the shells keep running (⌃`)"
-          onClick={() => terminals.hide()}>
-          <ChevronDown className="size-3.5 shrink-0" />
-        </Button>
+        </Suspense>
       </div>
-      <Suspense fallback={null}>
-        {tabs.map((tab) => (
-          <TerminalView
-            key={tab.key}
-            cwd={tab.cwd}
-            shown={open && tab.key === activeKey}
-            onEnded={(ending) => {
-              // A shell the user worked in closes its tab whatever its code: a
-              // bare `exit` or ⌃D returns the LAST command's status. A kill, a
-              // shell that never started, or one that died before any input — a
-              // broken login rc — keeps the tab, so what went wrong stays readable.
-              if (
-                ending.kind === 'exited' &&
-                ending.signal === null &&
-                ending.used
-              ) {
-                terminals.closeTab(tab.key);
-              } else {
-                terminals.markExited(
-                  tab.key,
-                  ending.kind === 'exited' ? ending.exitCode : 1,
-                );
-              }
-            }}
-          />
-        ))}
-      </Suspense>
     </aside>
   );
 }
@@ -170,10 +174,10 @@ function TerminalTabButton({
   return (
     <div
       className={cn(
-        'group flex h-6 shrink-0 items-center rounded-md',
+        'group flex h-[26px] shrink-0 items-center gap-[7px] rounded-control pr-[4px] pl-[9px] text-[12px] whitespace-nowrap',
         active
           ? 'bg-accent text-foreground'
-          : 'text-muted-foreground hover:bg-accent/50',
+          : 'text-muted-foreground is-hover:bg-accent/50 is-hover:text-foreground',
       )}>
       <ColorRenameMenu
         color={tab.color}
@@ -181,10 +185,9 @@ function TerminalTabButton({
         onRename={() => setEditing(true)}
         ariaLabel={`Options for terminal ${label}`}
         emptyIcon={
-          <TerminalIcon aria-hidden="true" className="size-3 shrink-0" />
+          <TerminalIcon aria-hidden="true" className="size-[14px] shrink-0" />
         }
         side="top"
-        className="ml-1"
         dotSlot="terminal-tab-color"
       />
       {editing ? (
@@ -192,7 +195,7 @@ function TerminalTabButton({
           value={label}
           maxLength={MAX_TERMINAL_TAB_NAME}
           ariaLabel={`Rename terminal ${label}`}
-          className="mx-1 h-5 w-32 px-1 text-xs"
+          className="h-[22px] w-32 px-[4px] text-[12px]"
           onCommit={(name) => {
             setEditing(false);
             onRename(name);
@@ -206,10 +209,10 @@ function TerminalTabButton({
           title={`${tab.cwd ?? 'Home folder'} — double-click to rename`}
           onClick={onSelect}
           onDoubleClick={() => setEditing(true)}
-          className="flex h-full items-center pr-1 pl-1 text-xs outline-none focus-visible:underline">
+          className="flex h-full min-w-0 items-center text-[12px] font-normal outline-none focus-outline">
           <span
             className={cn(
-              'max-w-40 truncate',
+              'max-w-[160px] truncate',
               tab.exitCode !== null && 'line-through',
             )}>
             {label}
@@ -221,8 +224,12 @@ function TerminalTabButton({
         aria-label={`Close terminal ${label}`}
         title="Close — ends this shell"
         onClick={onClose}
-        className="mr-1 flex size-4 items-center justify-center rounded-sm text-xs text-muted-foreground hover:bg-accent hover:text-foreground">
-        <X className="size-3 shrink-0" />
+        className={cn(
+          'flex size-[16px] shrink-0 items-center justify-center rounded-sm text-[12px] font-normal text-muted-foreground is-hover:bg-accent is-hover:text-foreground',
+          !active &&
+            'opacity-0 group-hover:opacity-100 focus-visible:opacity-100',
+        )}>
+        <X className="size-[12px] shrink-0" />
       </button>
     </div>
   );

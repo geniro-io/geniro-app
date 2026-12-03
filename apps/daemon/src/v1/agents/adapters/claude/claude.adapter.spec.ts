@@ -40,6 +40,7 @@ import { freshVocabularyStore } from '../__tests__/fresh-vocabulary-store';
 import type {
   AdapterConfig,
   AgentEvent,
+  AgentMcpAllowedServer,
   AgentTurnHandle,
   AgentTurnInput,
 } from '../adapter.types';
@@ -65,6 +66,7 @@ import {
   CLAUDE_RELOAD_COMMANDS_REQUEST_ID,
   CLAUDE_RELOAD_COMMANDS_SUBTYPE,
   CLAUDE_RESUME_FLAG,
+  CLAUDE_SESSION_ID_FLAG,
   CLAUDE_SETTINGS_FLAG,
   CLAUDE_STRICT_MCP_CONFIG_FLAG,
   CLAUDE_SYSTEM_PROMPT_INLINE_MAX_BYTES,
@@ -144,6 +146,7 @@ describe('ClaudeAdapter', () => {
     await handle.done;
 
     expect(events).toEqual([
+      { type: 'session_assigned', sessionId: expect.any(String) },
       { type: 'session', sessionId: 's1' },
       { type: 'text', text: 'hi' },
       {
@@ -155,6 +158,7 @@ describe('ClaudeAdapter', () => {
           cacheCreationTokens: null,
           thinkingTokens: null,
           contextTokens: 1,
+          firstRequestContextTokens: 1,
           contextWindowTokens: null,
           contextModel: null,
           costUsd: 0.01,
@@ -369,10 +373,9 @@ describe('ClaudeAdapter', () => {
     expect(on.captured.env?.[CLAUDE_DISABLE_AUTO_MEMORY_ENV]).toBe('1');
   });
 
-  it('hands over the browser tools only when the run’s option asks for them', () => {
-    // 22 tool schemas in every prompt, and useless without the Chrome
-    // extension — so this is one of the adapter's options, off by default, and
-    // the CLI's own variable is set from it alone.
+  it('hands over the browser tools unless the run’s option switches them off', () => {
+    // On by default (user decision, 2026-12-01): a turn that carries no switch
+    // gets the tools, and an explicit `false` takes them away.
     //
     // The AMBIENT value is set to `1` on purpose: Claude Code exports it in its
     // own terminal, so a daemon launched from one inherits it, and the "off"
@@ -383,23 +386,23 @@ describe('ClaudeAdapter', () => {
     // Registered as the daemon registers every adapter — what arms the strip.
     new AgentAdapterRegistry([new ClaudeAdapter()]);
     try {
-      const off = fakeSpawn();
-      new ClaudeAdapter({ spawn: off.spawn, waitForMcpServers: false }).start(
+      const on = fakeSpawn();
+      new ClaudeAdapter({ spawn: on.spawn, waitForMcpServers: false }).start(
         { prompt: 'go', cwd: '/proj' },
         () => {},
       );
-      expect(off.captured.env).not.toHaveProperty(CLAUDE_BROWSER_TOOLS_ENV);
+      expect(on.captured.env?.[CLAUDE_BROWSER_TOOLS_ENV]).toBe('1');
 
-      const on = fakeSpawn();
-      new ClaudeAdapter({ spawn: on.spawn, waitForMcpServers: false }).start(
+      const off = fakeSpawn();
+      new ClaudeAdapter({ spawn: off.spawn, waitForMcpServers: false }).start(
         {
           prompt: 'go',
           cwd: '/proj',
-          agentOptions: { [CLAUDE_BROWSER_TOOLS_OPTION]: true },
+          agentOptions: { [CLAUDE_BROWSER_TOOLS_OPTION]: false },
         },
         () => {},
       );
-      expect(on.captured.env?.[CLAUDE_BROWSER_TOOLS_ENV]).toBe('1');
+      expect(off.captured.env).not.toHaveProperty(CLAUDE_BROWSER_TOOLS_ENV);
     } finally {
       if (previousInherited === undefined) {
         delete process.env[CLAUDE_BROWSER_TOOLS_ENV];
@@ -501,6 +504,88 @@ describe('ClaudeAdapter', () => {
     );
   });
 
+  it('opens a fresh process under a session id it announces before init', () => {
+    const { spawn, child, captured } = fakeSpawn();
+    const events: AgentEvent[] = [];
+    new ClaudeAdapter({ spawn, waitForMcpServers: false }).start(
+      { prompt: 'go', cwd: '/proj' },
+      (e) => events.push(e),
+    );
+    const args = captured.args ?? [];
+    const assigned = args[args.indexOf(CLAUDE_SESSION_ID_FLAG) + 1];
+
+    expect(assigned).toMatch(/^[0-9a-f-]{36}$/);
+    expect(args).not.toContain(CLAUDE_RESUME_FLAG);
+    expect(events).toEqual([{ type: 'session_assigned', sessionId: assigned }]);
+
+    child.stdout.emitData(
+      `${JSON.stringify({ type: 'system', subtype: 'init', session_id: assigned })}\n`,
+    );
+    expect(events.at(-1)).toEqual({ type: 'session', sessionId: assigned });
+  });
+
+  it('assigns no session id to a process that resumes one', () => {
+    const { spawn, captured } = fakeSpawn();
+    const events: AgentEvent[] = [];
+    new ClaudeAdapter({ spawn, waitForMcpServers: false }).start(
+      { prompt: 'go', cwd: '/proj', resumeSessionId: 'prev-1' },
+      (e) => events.push(e),
+    );
+
+    expect(captured.args).not.toContain(CLAUDE_SESSION_ID_FLAG);
+    expect(events.map((event) => event.type)).not.toContain('session_assigned');
+  });
+
+  it('announces the assigned id once from the MCP-gated driver too', async () => {
+    const { spawn, child, captured } = fakeSpawn();
+    const events: AgentEvent[] = [];
+    new ClaudeAdapter({ spawn }).start({ prompt: 'go', cwd: '/proj' }, (e) =>
+      events.push(e),
+    );
+    const args = captured.args ?? [];
+    const assigned = args[args.indexOf(CLAUDE_SESSION_ID_FLAG) + 1];
+    child.stdout.emitData(
+      `${JSON.stringify({ type: 'system', subtype: 'init', session_id: assigned })}\n`,
+    );
+    await vi.waitFor(() =>
+      expect(events).toContainEqual({ type: 'session', sessionId: assigned }),
+    );
+
+    expect(events.filter((event) => event.type === 'session_assigned')).toEqual(
+      [{ type: 'session_assigned', sessionId: assigned }],
+    );
+    expect(events[0]).toEqual({
+      type: 'session_assigned',
+      sessionId: assigned,
+    });
+  });
+
+  it('answers whether a session can be resumed from its file in the profile', async () => {
+    const profile = tempDir('claude-resumable-');
+    const written = '11111111-2222-4333-8444-555555555555';
+    const project = join(profile, 'projects', '-proj');
+    mkdirSync(project, { recursive: true });
+    writeFileSync(join(project, `${written}.jsonl`), '{}\n');
+    const adapter = new ClaudeAdapter({ waitForMcpServers: false });
+
+    await expect(
+      adapter.sessionResumable({
+        sessionId: written,
+        configDir: profile,
+        cwd: '/proj',
+        prompts: [],
+      }),
+    ).resolves.toBe('resumable');
+    await expect(
+      adapter.sessionResumable({
+        sessionId: '99999999-2222-4333-8444-555555555555',
+        configDir: profile,
+        cwd: '/proj',
+        prompts: [],
+      }),
+    ).resolves.toBe('unsaved');
+  });
+
   it('emits turn_cancelled when the process is killed', async () => {
     const { spawn, child } = fakeSpawn();
     const events: AgentEvent[] = [];
@@ -513,7 +598,10 @@ describe('ClaudeAdapter', () => {
     await handle.done;
 
     expect(child.killSignal).toBe('SIGTERM');
-    expect(events).toEqual([{ type: 'turn_cancelled' }]);
+    expect(events).toEqual([
+      { type: 'session_assigned', sessionId: expect.any(String) },
+      { type: 'turn_cancelled' },
+    ]);
   });
 
   it('emits an error event on a non-zero exit with the stderr tail', async () => {
@@ -528,6 +616,7 @@ describe('ClaudeAdapter', () => {
     await handle.done;
 
     expect(events).toEqual([
+      { type: 'session_assigned', sessionId: expect.any(String) },
       {
         type: 'error',
         message: 'claude exited with code 1: not authenticated',
@@ -552,6 +641,7 @@ describe('ClaudeAdapter', () => {
     await handle.done;
 
     expect(events).toEqual([
+      { type: 'session_assigned', sessionId: expect.any(String) },
       {
         type: 'error',
         message: expect.stringContaining('OAuth session expired'),
@@ -667,8 +757,8 @@ describe('ClaudeAdapter', () => {
     child.emit('close', 1, null);
     await handle.done;
 
-    expect(events[0]).toMatchObject({ type: 'error' });
-    expect((events[0] as { recovery?: string }).recovery).toBeUndefined();
+    expect(events[1]).toMatchObject({ type: 'error' });
+    expect((events[1] as { recovery?: string }).recovery).toBeUndefined();
   });
 });
 
@@ -689,7 +779,9 @@ describe('ClaudeAdapter approval seam (ask mode)', () => {
     fake.child.stdout.emitData(
       '{"type":"control_request","request_id":"r","request":{"subtype":"initialize"}}\n',
     );
-    expect(seen).toEqual([]);
+    expect(seen).toEqual([
+      { type: 'session_assigned', sessionId: expect.any(String) },
+    ]);
     expect(warnings).toEqual([
       "claude: unmodelled control_request subtype 'initialize' — dropped",
     ]);
@@ -982,7 +1074,14 @@ describe('ClaudeAdapter approval seam (ask mode)', () => {
       () => {},
     );
 
-    expect(asking.captured.args).toEqual(plain.captured.args);
+    // Each spawn opens its own session, so only that id may differ.
+    const sessionIdless = (args: readonly string[] | undefined) =>
+      (args ?? []).map((arg, at, all) =>
+        all[at - 1] === CLAUDE_SESSION_ID_FLAG ? '<session>' : arg,
+      );
+    expect(sessionIdless(asking.captured.args)).toEqual(
+      sessionIdless(plain.captured.args),
+    );
     expect(asking.captured.args).not.toContain('--permission-mode');
     expect(endSpy).toHaveBeenCalled();
   });
@@ -1148,7 +1247,10 @@ describe('ClaudeAdapter approval seam (ask mode)', () => {
       })}\n`,
     );
 
-    expect(events).toEqual([{ type: 'text_delta', text: 'The sea' }]);
+    expect(events).toEqual([
+      { type: 'session_assigned', sessionId: expect.any(String) },
+      { type: 'text_delta', text: 'The sea' },
+    ]);
   });
 
   it('keeps stdin open in ask mode, answers via control_response, closes on the terminal event', async () => {
@@ -2618,6 +2720,8 @@ describe('ClaudeAdapter — commands the CLI reports about itself', () => {
       ...CLAUDE_BASE_ARGS,
       CLAUDE_SETTINGS_FLAG,
       '{"crossSessionInbound":"refuse"}',
+      CLAUDE_SESSION_ID_FLAG,
+      expect.any(String),
       '--disallowedTools',
       'Monitor',
       'ListAgents',
@@ -3438,6 +3542,132 @@ describe('ClaudeAdapter — fast mode', () => {
       { serverName: 'claude.ai Gmail' },
       { serverName: 'codegraph' },
     ]);
+  });
+
+  it('limits a turn to its allow list in the settings: geniro’s own, names, and a connector by URL only when it has one', () => {
+    const { spawn, captured } = fakeSpawn();
+    new ClaudeAdapter({ spawn, waitForMcpServers: false }).start(
+      {
+        prompt: 'go',
+        cwd: '/proj',
+        mcpAllowed: [
+          { name: 'codegraph', target: 'codegraph serve', transport: 'stdio' },
+          {
+            name: 'linear',
+            target: 'https://mcp.linear.app/mcp',
+            transport: 'http',
+          },
+          { name: 'ticktick', target: null, transport: null },
+          {
+            name: 'claude.ai Slack',
+            target: 'https://slack/mcp',
+            transport: 'http',
+          },
+          { name: 'claude.ai Gmail', target: null, transport: null },
+        ],
+        mcpEndpoint: {
+          url: 'http://127.0.0.1:1/v1/mcp/r/n',
+          token: 't',
+          serverName: 'geniro-run-1',
+        },
+      },
+      () => {},
+    );
+    const args = captured.args!;
+    const settings = JSON.parse(args[args.indexOf('--settings') + 1]!) as {
+      allowedMcpServers: unknown;
+    };
+    expect(settings.allowedMcpServers).toEqual([
+      { serverName: 'codegraph' },
+      { serverName: 'geniro-run-1' },
+      { serverName: 'linear' },
+      { serverName: 'ticktick' },
+      { serverUrl: 'http://127.0.0.1:1/v1/mcp/r/n' },
+      { serverUrl: 'https://mcp.linear.app/mcp' },
+      { serverUrl: 'https://slack/mcp' },
+    ]);
+
+    const none = fakeSpawn();
+    new ClaudeAdapter({ spawn: none.spawn, waitForMcpServers: false }).start(
+      { prompt: 'go', cwd: '/proj' },
+      () => {},
+    );
+    const bare = none.captured.args!;
+    expect(
+      JSON.parse(bare[bare.indexOf('--settings') + 1]!),
+    ).not.toHaveProperty('allowedMcpServers');
+  });
+
+  it('lets an empty allow list load geniro’s own server alone, and writes one list for the same set in any order', () => {
+    const endpoint = {
+      url: 'http://127.0.0.1:1/v1/mcp/r/n',
+      token: 't',
+      serverName: 'geniro-run-1',
+    };
+    const settingsOf = (mcpAllowed: AgentMcpAllowedServer[]): string => {
+      const { spawn, captured } = fakeSpawn();
+      new ClaudeAdapter({ spawn, waitForMcpServers: false }).start(
+        { prompt: 'go', cwd: '/proj', mcpAllowed, mcpEndpoint: endpoint },
+        () => {},
+      );
+      const args = captured.args!;
+      return args[args.indexOf('--settings') + 1]!;
+    };
+
+    expect(
+      (JSON.parse(settingsOf([])) as { allowedMcpServers: unknown })
+        .allowedMcpServers,
+    ).toEqual([{ serverName: 'geniro-run-1' }]);
+    const linear = {
+      name: 'linear',
+      target: 'https://mcp.linear.app/sse',
+      transport: 'sse' as const,
+    };
+    const slack = {
+      name: 'claude.ai Slack',
+      target: 'https://slack/mcp',
+      transport: 'http' as const,
+    };
+    const codegraph = {
+      name: 'codegraph',
+      target: 'x',
+      transport: 'stdio' as const,
+    };
+    expect(settingsOf([linear, slack, codegraph])).toBe(
+      settingsOf([codegraph, slack, linear]),
+    );
+  });
+
+  it('lists remote servers by name alone while no connector is allowed by URL', () => {
+    const { spawn, captured } = fakeSpawn();
+    new ClaudeAdapter({ spawn, waitForMcpServers: false }).start(
+      {
+        prompt: 'go',
+        cwd: '/proj',
+        mcpAllowed: [
+          {
+            name: 'linear',
+            target: 'https://mcp.linear.app/mcp',
+            transport: 'http',
+          },
+          { name: 'claude.ai Gmail', target: null, transport: null },
+        ],
+        mcpEndpoint: {
+          url: 'http://127.0.0.1:1/v1/mcp/r/n',
+          token: 't',
+          serverName: 'geniro-run-1',
+        },
+      },
+      () => {},
+    );
+    const args = captured.args!;
+    expect(
+      (
+        JSON.parse(args[args.indexOf('--settings') + 1]!) as {
+          allowedMcpServers: unknown;
+        }
+      ).allowedMcpServers,
+    ).toEqual([{ serverName: 'geniro-run-1' }, { serverName: 'linear' }]);
   });
 
   it('gives a read-only turn only Read, Grep and Glob, and no MCP server but geniro’s own', () => {

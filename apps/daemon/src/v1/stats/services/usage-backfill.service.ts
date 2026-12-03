@@ -10,6 +10,7 @@ import { ItemDao } from '../../agents/dao/item.dao';
 import { NodeStateDao } from '../../agents/dao/node-state.dao';
 import { RunDao } from '../../agents/dao/run.dao';
 import { AgentAdapterRegistry } from '../../agents/services/agent-adapter.registry';
+import { HeldWorkService } from '../../agents/services/held-work.service';
 import { pollsSpendFor } from '../../agents/utils/polled-spend';
 import { readRunPullRequests } from '../../agents/utils/pull-request-capture';
 import {
@@ -101,6 +102,7 @@ export class UsageBackfillService implements OnModuleInit {
     private readonly activityDao: UsageActivityDao,
     /** Which CLIs poll their spend — absent in a spec that prices no pool. */
     @Optional() private readonly adapters?: AgentAdapterRegistry,
+    @Optional() private readonly heldWork?: HeldWorkService,
   ) {}
 
   /**
@@ -333,6 +335,7 @@ export class UsageBackfillService implements OnModuleInit {
         // reported, over the one the run asked for, and a pool member's own.
         ...forTurn(dimensions, reportedModelOf(payload), turnMemberOf(payload)),
         ...figures,
+        heldMs: (await this.heldWork?.heldOfTurn(row.runId, row)) ?? null,
       };
       if (await this.usageDao.recordOnce(input, em)) {
         recovered += 1;

@@ -1,5 +1,6 @@
 import { z } from 'zod';
 
+import type { InterruptCause } from '../../utils/stop-cause';
 import type { BrowserOutcome } from '../browser/browser.types';
 import type { ProjectInstructionBlock } from '../projects/projects.types';
 import type { Item } from '../runs/entity/item.entity';
@@ -330,6 +331,41 @@ export const HOST_PROJECT_INSTRUCTIONS_TOOL = 'save_project_instructions';
 
 /** geniro's own tool that creates or updates a Geniro Plugin through an approval card. */
 export const HOST_PLUGIN_TOOL = 'save_plugin';
+
+/**
+ * geniro's own resource tools: each write parks a card the user presses, in
+ * every approval mode, and only that card's primary button writes — through
+ * the same service the app's own screens use (`ResourceCardService`).
+ */
+export const HOST_SAVE_PROJECT_TOOL = 'save_project';
+export const HOST_DELETE_PROJECT_TOOL = 'delete_project';
+export const HOST_SAVE_LABEL_INSTRUCTIONS_TOOL = 'save_label_instructions';
+export const HOST_DELETE_LABEL_INSTRUCTIONS_TOOL = 'delete_label_instructions';
+export const HOST_SAVE_GROUP_TOOL = 'save_group';
+export const HOST_DELETE_GROUP_TOOL = 'delete_group';
+export const HOST_DELETE_TEAM_TOOL = 'delete_team';
+export const HOST_IMPORT_TEAM_TOOL = 'import_team';
+export const HOST_EXPORT_TEAM_TOOL = 'export_team';
+export const HOST_DELETE_PLUGIN_TOOL = 'delete_plugin';
+export const HOST_SAVE_SETTINGS_TOOL = 'save_settings';
+/** Reads the app settings the window pushed to the daemon; writes nothing. */
+export const HOST_READ_SETTINGS_TOOL = 'read_settings';
+
+/** Every resource tool whose call parks a card. */
+export const HOST_RESOURCE_CARD_TOOLS = [
+  HOST_SAVE_PROJECT_TOOL,
+  HOST_DELETE_PROJECT_TOOL,
+  HOST_SAVE_LABEL_INSTRUCTIONS_TOOL,
+  HOST_DELETE_LABEL_INSTRUCTIONS_TOOL,
+  HOST_SAVE_GROUP_TOOL,
+  HOST_DELETE_GROUP_TOOL,
+  HOST_DELETE_TEAM_TOOL,
+  HOST_IMPORT_TEAM_TOOL,
+  HOST_EXPORT_TEAM_TOOL,
+  HOST_DELETE_PLUGIN_TOOL,
+  HOST_SAVE_SETTINGS_TOOL,
+] as const;
+export type HostResourceCardTool = (typeof HOST_RESOURCE_CARD_TOOLS)[number];
 
 /**
  * The team tools of every chat: read the library, and propose a team or a
@@ -1213,7 +1249,7 @@ export type RecommendationsTeamPopulation = z.infer<
 >;
 
 /**
- * One team version's pull requests and what GitHub saw of them after the run
+ * One team version's pull requests and what GitHub or GitLab saw of them after the run
  * said each was done — averages over the measured ones (read, with a done
  * mark). TWIN PARSER: `readPullRequestsAfterDone` in
  * apps/ui/src/renderer/chats/recommendations-payload.ts.
@@ -1225,10 +1261,16 @@ export const RecommendationsPullRequestsAfterDoneSchema = z.object({
   measured: countSchema,
   perPullRequest: z
     .object({
-      botThreads: z.number().min(0),
-      humanThreads: z.number().min(0),
-      pushes: z.number().min(0),
-      failedChecks: z.number().min(0),
+      botThreads: z.number().min(0).nullable(),
+      humanThreads: z.number().min(0).nullable(),
+      pushes: z
+        .number()
+        .min(0)
+        .nullable()
+        .describe(
+          'null when the host kept none of it, as GitLab keeps no push history',
+        ),
+      failedChecks: z.number().min(0).nullable(),
     })
     .nullable(),
 });
@@ -1375,6 +1417,8 @@ export interface MemberTurnReading {
   sessionId: string | null;
   /** The prompt side of the turn's last request. */
   contextTokens: number | null;
+  /** The prompt side of the turn's first request; null when the CLI reported none. */
+  firstRequestContextTokens: number | null;
   /** How many requests the turn made. */
   numTurns: number | null;
   agent: string | null;
@@ -1628,6 +1672,7 @@ export interface FoldedRun {
     | 'member'
     | 'outcome'
     | 'durationMs'
+    | 'workedMs'
     | 'toolCalls'
     | 'inputTokens'
     | 'outputTokens'
@@ -2777,6 +2822,137 @@ export interface HostPluginProposal {
   sample: unknown;
 }
 
+/** What a resource card is about. */
+export type ResourceCardResource =
+  'project' | 'label_instructions' | 'group' | 'team' | 'plugin' | 'settings';
+
+export type ResourceCardAction =
+  'create' | 'change' | 'delete' | 'import' | 'export';
+
+/**
+ * A stored vocabulary a card value is written in. The card carries the stored
+ * value and the renderer words it as the app's own screens do, so the words
+ * have one home.
+ */
+export type ResourceCardVocabulary =
+  | 'theme'
+  | 'approval'
+  | 'taskStatus'
+  | 'memoryWrites'
+  | 'knowledgeWrites'
+  | 'lessonsMode';
+
+/** What every card shows for a field that holds nothing. */
+export const RESOURCE_CARD_UNSET = '—';
+
+/** One key-value row of a create card. */
+export interface ResourceCardRow {
+  label: string;
+  value: string;
+  /** A folder or file path, drawn in the monospace face. */
+  path?: true;
+  vocabulary?: ResourceCardVocabulary;
+}
+
+/** One was → becomes row of a change card. */
+export interface ResourceCardChange {
+  label: string;
+  was: string | null;
+  becomes: string | null;
+  tag: 'added' | 'changed' | 'removed';
+  /** The values are folder or file paths, drawn in the monospace face. */
+  path?: true;
+  /** The vocabulary both whole values are written in. */
+  vocabulary?: ResourceCardVocabulary;
+  /** For values written as `Label: value` lines, the vocabulary of each line by its label. */
+  lineVocabulary?: Partial<Record<string, ResourceCardVocabulary>>;
+}
+
+/** One consequence row of a delete card; `none` names what there is none of, drawn without a tag. */
+export interface ResourceCardConsequence {
+  kind: 'deleted' | 'kept' | 'affected' | 'none';
+  label: string;
+  detail?: string;
+  /** The detail is a file path, drawn in the monospace face. */
+  path?: true;
+}
+
+/** One member of a team an import card shows. */
+export interface ResourceCardMember {
+  name: string;
+  agent: string;
+  model: string | null;
+  approval: string;
+  runsUnasked: boolean;
+  profile: string | null;
+  mcpServers: string[];
+}
+
+/**
+ * The settings patch a settings card's Apply hands Electron main, and the
+ * values its "was" column showed, which main compares before it writes.
+ */
+export interface ResourceCardSettingsApply {
+  patch: Record<string, unknown>;
+  expected: Record<string, unknown>;
+  /** Patched keys the phone may not write (the remote `updateSettings` policy). */
+  macOnly: string[];
+}
+
+/**
+ * A resource card's `approval_request` input.
+ *
+ * TWIN PARSER: apps/ui/src/renderer/chats/resource-change-card.tsx
+ * `resourceCardOf` reads these keys.
+ */
+export interface ResourceCardInput {
+  resource: ResourceCardResource;
+  action: ResourceCardAction;
+  /** The thing's own name: "Atlas", "bug", "Prod team". */
+  name: string;
+  /** One line for logs and the receipt: "Create project Atlas". */
+  summary: string;
+  /** The primary button's label: "Create project", "Save changes", "Delete project". */
+  primary: string;
+  rows?: ResourceCardRow[];
+  changes?: ResourceCardChange[];
+  consequences?: ResourceCardConsequence[];
+  members?: ResourceCardMember[];
+  /** An import's source or an export's target file. */
+  path?: string;
+  /** Info strip: each line names a field that changes rights or spending. */
+  notices?: string[];
+  settings?: ResourceCardSettingsApply;
+}
+
+/**
+ * A prepared resource card: what it shows, and the plan its write carries
+ * out — plain JSON, since a deferred card keeps it in a run column across a
+ * restart.
+ */
+export interface HostResourceCard {
+  toolName: HostResourceCardTool;
+  plan: Record<string, unknown>;
+  input: ResourceCardInput;
+}
+
+/**
+ * What became of a resource card. `not-saved` is a pressed card whose target
+ * moved (or whose write failed) after the user saw it.
+ */
+export type HostResourceOutcome =
+  | { status: 'saved'; id?: string; note?: string }
+  | { status: 'declined' }
+  | { status: 'posted' }
+  | { status: 'not-saved'; reason: string; failure?: HostToolFailure }
+  | {
+      status: 'unavailable';
+      reason: string;
+      failure?: HostToolFailure;
+      /** The write was asked for but nobody confirmed it: it may have landed. */
+      unconfirmed?: true;
+    };
+
 export type HostPluginOutcome =
   | { status: 'saved'; slug: string; path: string }
   | { status: 'declined' }
@@ -2985,16 +3161,27 @@ export const ReplyLanguageSchema = z
 
 /**
  * The user's switches for each CLI (`AdapterConfig.options`), keyed by agent
- * kind and then option id. Sent by the client at run creation — the values
- * live in the Electron process's `settings.json`, which the daemon never
- * opens — and SNAPSHOTTED onto the run, so flipping a switch changes the next
- * run rather than one already open. An absent agent or id means the client
- * did not say, which each adapter reads as that option's declared default,
- * never as off.
+ * kind and then option id. The values live in Electron's `settings.json`, which
+ * the daemon never opens: Electron pushes them (`PUT /v1/agents/options`,
+ * `AgentOptionsConfigSchema`), and every turn reads the current set, so a flip
+ * reaches open chats, cards and team members from their next turn. A run still
+ * records the copy it was created with, used only until the first push. An
+ * absent agent or id means the client did not say, which each adapter reads as
+ * that option's declared default, never as off.
  */
 export const AgentOptionsSchema = z
   .record(z.string(), z.record(z.string(), z.boolean()))
   .meta({ id: 'AgentOptions' });
+
+/**
+ * The body of `PUT /v1/agents/options`: the whole set of switches, replacing
+ * whatever the daemon held.
+ *
+ * TWIN PARSER: `AgentOptionsConfig` in `apps/ui/src/main/agent-options-push.ts`.
+ */
+export const AgentOptionsConfigSchema = z.object({
+  options: AgentOptionsSchema,
+});
 
 /**
  * The bounds of an auto-compact threshold. The ceiling exists because past it a
@@ -3126,10 +3313,15 @@ const ContextCategorySchema = z
       .describe(
         'available but not loaded, and so NOT counted in totalTokens — rendering it in the same bar reports a window several times fuller than it is',
       ),
+    reserve: z
+      .boolean()
+      .describe(
+        'room the CLI holds back (claude’s autocompact buffer), not content of the request and NOT counted in totalTokens',
+      ),
   })
   .meta({ id: 'ContextCategory' });
 
-const ContextMemoryFileSchema = z
+export const ContextMemoryFileSchema = z
   .object({
     path: z.string(),
     kind: z
@@ -3160,6 +3352,12 @@ const ContextServerSchema = z
     loadedToolCount: z
       .number()
       .describe('how many of them are actually in the window right now'),
+    loadedTokens: z
+      .number()
+      .nullable()
+      .describe(
+        'what the loaded tools’ schemas put in the window — a tool not loaded is there by name only, which no CLI prices; null when the CLI does not price its tools (codex)',
+      ),
   })
   .meta({ id: 'ContextServer' });
 
@@ -3934,6 +4132,14 @@ export type RunWaterfallModelCost = z.infer<typeof RunWaterfallModelCostSchema>;
  * rows; a chat's user message and its `error`/`turn_cancelled`), is always
  * `derived`, and carries no figures — the CLI reports those only at the end.
  */
+export const RunWaterfallHoldSchema = z
+  .object({
+    startedAt: z.string(),
+    durationMs: z.number(),
+  })
+  .meta({ id: 'RunWaterfallHold' });
+export type RunWaterfallHold = z.infer<typeof RunWaterfallHoldSchema>;
+
 export const RunWaterfallTurnSchema = z
   .object({
     memberId: z.string().nullable(),
@@ -3979,6 +4185,16 @@ export const RunWaterfallTurnSchema = z
     // than cost the single span it describes. The fold's posture is to degrade,
     // and a schema stricter than the fold undoes it.
     durationMs: z.number(),
+    workedMs: z
+      .number()
+      .describe(
+        'of durationMs, the time the agent worked: its span less the stretches in `holds`',
+      ),
+    holds: z
+      .array(RunWaterfallHoldSchema)
+      .describe(
+        "the stretches of the turn's span an approval card of its own conversation was open — the turn held, waiting on the user",
+      ),
     apiMs: z
       .number()
       .nullable()
@@ -5119,6 +5335,18 @@ export const AgentFlagRunKindSchema = z
   .meta({ id: 'AgentFlagRunKind' });
 export type AgentFlagRunKind = z.infer<typeof AgentFlagRunKindSchema>;
 
+/** The kinds of system chat the Chats list shows in its System section. */
+export const SystemChatKindSchema = z
+  .enum([
+    'thread_analysis',
+    'team_analysis',
+    'system_analysis',
+    'builder',
+    'project',
+  ])
+  .meta({ id: 'SystemChatKind' });
+export type SystemChatKind = z.infer<typeof SystemChatKindSchema>;
+
 export const AGENT_FLAG_SUMMARY_MAX = 300;
 export const AGENT_FLAG_DETAIL_MAX = 2000;
 export const AGENT_FLAG_MINUTES_MAX = 600;
@@ -5429,10 +5657,12 @@ export type RunPullRequestOutcomes = z.infer<
   typeof RunPullRequestOutcomesSchema
 >;
 
-/** Why a pull request's GitHub lifecycle could not be read. */
+/** Why a pull request's GitHub or GitLab lifecycle could not be read. */
 export type PullRequestLifecycleUnavailable =
   | 'gh-missing'
   | 'gh-signed-out'
+  | 'glab-missing'
+  | 'glab-signed-out'
   | 'not-found'
   | 'timed-out'
   | 'unreadable'
@@ -5491,7 +5721,23 @@ export interface PullRequestLifecycle {
   truncated: string[];
   /** False when the repository's Actions runs could not be listed. */
   actionsRunsRead: boolean;
+  /**
+   * Lists the host could not give at all (GitLab keeps no ready or draft
+   * history, for one): an empty list there means "not read", never "none".
+   */
+  unread: PullRequestLifecycleList[];
 }
+
+/** A list of {@link PullRequestLifecycle} a reading may leave unread. */
+export type PullRequestLifecycleList =
+  | 'readyEvents'
+  | 'draftedAt'
+  | 'pushes'
+  | 'forcePushes'
+  | 'reviewThreads'
+  | 'changesRequested'
+  | 'failedChecks'
+  | 'skippedWhileDraft';
 
 /** The DI token of the {@link GhCommandRunner}. */
 export const GH_COMMAND_RUNNER = Symbol('GH_COMMAND_RUNNER');
@@ -5500,6 +5746,12 @@ export const GH_COMMAND_RUNNER = Symbol('GH_COMMAND_RUNNER');
 export type GhCommandRunner = (
   command: Omit<ManagedCommandOptions, 'processes' | 'command'>,
 ) => Promise<ManagedCommandResult>;
+
+/** The DI token of the {@link GlabCommandRunner}. */
+export const GLAB_COMMAND_RUNNER = Symbol('GLAB_COMMAND_RUNNER');
+
+/** Runs one `glab` command under the daemon's process rules. */
+export type GlabCommandRunner = GhCommandRunner;
 
 export type PullRequestLifecycleRead =
   | { lifecycle: PullRequestLifecycle }
@@ -5513,13 +5765,14 @@ export interface PullRequestDoneMark {
   memberId: string | null;
 }
 
+/** Each count is null when the reading left that list unread (`PullRequestLifecycle.unread`). */
 export interface PullRequestCountsAfter {
-  pushes: number;
-  forcePushes: number;
-  botThreads: number;
-  humanThreads: number;
-  failedChecks: number;
-  changesRequested: number;
+  pushes: number | null;
+  forcePushes: number | null;
+  botThreads: number | null;
+  humanThreads: number | null;
+  failedChecks: number | null;
+  changesRequested: number | null;
 }
 
 /**
@@ -6013,6 +6266,22 @@ export interface HostRowWire {
    * `apps/ui/src/renderer/chats/thread-message-payload.ts`.
    */
   threadDone?: ThreadDoneRow[];
+  /**
+   * Items waiting for the user's review, announced in the command center's
+   * manager chat: one item, or a summary of several of one kind.
+   *
+   * TWIN PARSER: read by `readThreadMessageRow` in
+   * `apps/ui/src/renderer/chats/thread-message-payload.ts`.
+   */
+  waitingItems?: WaitingItemsRow;
+  /**
+   * Something waiting on the user in Settings, announced in the command
+   * center's manager chat once per notice (`command_center_notices`).
+   *
+   * TWIN PARSER: read by `readSettingsNoticeRow` in
+   * `apps/ui/src/renderer/chats/settings-notice-payload.ts`.
+   */
+  settingsNotice?: SettingsNoticeRow;
 }
 
 /** What a call event row says of the callee and the call it is about. */
@@ -6091,6 +6360,40 @@ export interface ThreadDoneRow {
   handle: string;
   summary: string | null;
   pullRequest: number | null;
+  /** Its URL, which tells a merge request (`!N`) apart; absent on a row with no pull request. */
+  pullRequestUrl?: string;
+}
+
+export const WAITING_ITEM_KINDS = ['memory', 'lesson', 'knowledge'] as const;
+export type WaitingItemKind = (typeof WAITING_ITEM_KINDS)[number];
+
+/** More new items of one kind than this, found at once, are announced as one summary. */
+export const WAITING_ITEMS_SUMMARY_OVER = 5;
+
+/**
+ * Review items of one kind announced together: a memory entry's id, a lesson
+ * proposal's id or a knowledge revision's id, each with the title it had then.
+ * One id is one item's card; more are a summary.
+ */
+export interface WaitingItemsRow {
+  kind: WaitingItemKind;
+  items: { id: string; title: string }[];
+}
+
+export const SETTINGS_NOTICE_KINDS = [
+  'app-update',
+  'agent-updates',
+  'agent-sign-in',
+  'share-sign-in',
+  'memory-conflicts',
+] as const;
+export type SettingsNoticeKind = (typeof SETTINGS_NOTICE_KINDS)[number];
+
+/** The notice a manager-chat row stands for; its card reads the notice's state by `noticeId`. */
+export interface SettingsNoticeRow {
+  noticeId: string;
+  kind: SettingsNoticeKind;
+  key: string;
 }
 
 export type ThreadMessageStatus = 'waiting' | 'delivered' | 'cancelled';
@@ -6244,12 +6547,6 @@ export const ThreadMessageSendSchema = z.object({
   message: z
     .string()
     .describe('The text the other agent reads, up to 16,000 characters.'),
-  wake: z
-    .boolean()
-    .default(true)
-    .describe(
-      "Open a turn for it when that thread is idle. False leaves it for the thread's next turn.",
-    ),
 });
 export type ThreadMessageSend = z.infer<typeof ThreadMessageSendSchema>;
 
@@ -6808,7 +7105,7 @@ export type ShellKillWire = z.infer<typeof ShellKillWireSchema>;
  * field is removed or changes meaning; adding one does not, since a reader that
  * does not know a key ignores it.
  */
-export const CHAT_EXPORT_FORMAT_VERSION = 2;
+export const CHAT_EXPORT_FORMAT_VERSION = 3;
 
 /**
  * The run's own row in an export — every column, including the four the wire
@@ -6939,9 +7236,62 @@ export const ChatExportNodeSchema = z
     startedAt: z.number().nullable(),
     endedAt: z.number().nullable(),
     error: z.string().nullable(),
+    workedMs: z
+      .number()
+      .nullable()
+      .describe(
+        "The member's worked time as the nodes route serves it: its CLI's own time of every turn, less what cards held, plus the wall clock's for turns no CLI timed; null when nothing measured it",
+      ),
+    turns: z
+      .number()
+      .int()
+      .describe(
+        'The member\'s lane of "Where the run went": how many turns it took, failed and stopped ones included',
+      ),
+    costUsd: z
+      .number()
+      .nullable()
+      .describe(
+        'The member\'s lane of "Where the run went": what its turns cost, failed and stopped ones included; null when none of them measured a cost',
+      ),
+    estimatedCostUsd: z
+      .number()
+      .nullable()
+      .describe(
+        'The member\'s lane of "Where the run went": of costUsd, the part geniro priced itself; null when none of it was',
+      ),
   })
   .meta({ id: 'ChatExportNode' });
 export type ChatExportNodeWire = z.infer<typeof ChatExportNodeSchema>;
+
+/**
+ * One agent-to-agent call in an export — what its turns spent, failed and
+ * stopped ones included. Empty for a 1:1 chat, which has no calls.
+ */
+export const ChatExportCallSchema = z
+  .object({
+    callId: z.string(),
+    turns: z
+      .number()
+      .int()
+      .describe(
+        'How many turns the call took, failed and stopped ones included',
+      ),
+    costUsd: z
+      .number()
+      .nullable()
+      .describe(
+        "What the call's turns cost; null when none of them measured a cost",
+      ),
+    estimatedCostUsd: z
+      .number()
+      .nullable()
+      .describe(
+        'Of costUsd, the part geniro priced itself; null when none of it was',
+      ),
+  })
+  .meta({ id: 'ChatExportCall' });
+export type ChatExportCallWire = z.infer<typeof ChatExportCallSchema>;
 
 /**
  * One whole conversation as a file — the thread's settings, its complete
@@ -6973,6 +7323,9 @@ export const ChatExportWireSchema = z.object({
   run: ChatExportRunSchema,
   totals: ChatTotalsWireSchema,
   nodes: z.array(ChatExportNodeSchema),
+  calls: z
+    .array(ChatExportCallSchema)
+    .describe("Each agent-to-agent call's spend; empty for a 1:1 chat"),
   items: z
     .array(ItemWireSchema)
     .describe(
@@ -7688,6 +8041,9 @@ export interface CapturedPullRequest {
   repo: string;
   number: number;
   url: string;
+  kind?: 'github' | 'gitlab';
+  host?: string;
+  path?: string;
   /** When the agent opened it: the transcript row's own time, not the moment geniro noticed. ISO-8601. */
   occurredAt: string;
 }
@@ -7700,6 +8056,10 @@ export interface PullRequestsCapturedEvent {
   runId: string;
   pullRequests: CapturedPullRequest[];
 }
+
+/** What a held turn waits on: the sub-agents it launched, or its detached commands. */
+export const RUN_HOLD_UNITS = ['subagent', 'command'] as const;
+export type RunHoldUnit = (typeof RUN_HOLD_UNITS)[number];
 
 /**
  * A run's status changed, broadcast to every client rather than to one room.
@@ -7751,6 +8111,12 @@ export interface RunStatusEvent {
    * client's reading alone.
    */
   holdingFor?: number;
+  /**
+   * What the hold {@link holdingFor} counts waits on — sub-agents or detached
+   * commands — announced beside every count; `null` with a count of 0. Absent
+   * asserts nothing, like the count.
+   */
+  holdingUnit?: RunHoldUnit | null;
   /** `RunWire.sessionStarted`, announced when a chat's first CLI session is recorded; absent asserts nothing. */
   sessionStarted?: boolean;
   /**
@@ -8101,8 +8467,6 @@ export interface RunStatusEvent {
    */
   taskList?: RunTaskGroup[];
   stages?: StageProgress;
-  /** The team member a run's messages go to now; sent when it changes. */
-  currentLead?: string | null;
   /** The run's whole goal list, sent after every goals write; the client replaces its copy. */
   goals?: RunGoal[];
   /** The thread's outcome as it stands after a goals write or a recorded outcome. */
@@ -8190,6 +8554,10 @@ export interface RunStatusEvent {
  */
 export interface SettleFigures {
   workedMs: number | null;
+  /** `Run.heldMs`: what `servedWorkedMs` takes out of {@link workedMs}. */
+  heldMs: number | null;
+  /** `Run.unfinishedMs`: what `servedWorkedMs` adds to {@link workedMs}. */
+  unfinishedMs: number | null;
   toolCalls: number | null;
   promptCacheExpiresAt: Date | null;
   promptCacheTtlMs: number | null;
@@ -8506,11 +8874,24 @@ export type ConfigDirPinWire = z.infer<typeof ConfigDirPinSchema>;
  */
 export const RunPullRequestSchema = z
   .object({
-    owner: z.string(),
-    repo: z.string(),
+    owner: z
+      .string()
+      .describe('GitLab: the namespace, the path minus its last segment'),
+    repo: z
+      .string()
+      .describe('GitLab: the project, the last segment of the path'),
     number: z.number().int(),
     url: z.string(),
     seq: z.number().int(),
+    kind: z
+      .enum(['github', 'gitlab'])
+      .optional()
+      .describe('Set on a GitLab merge request; absent means GitHub'),
+    host: z.string().optional().describe('The GitLab host, with its port'),
+    path: z
+      .string()
+      .optional()
+      .describe('The GitLab project path, every group included'),
   })
   .meta({ id: 'RunPullRequest' });
 export type RunPullRequest = z.infer<typeof RunPullRequestSchema>;
@@ -8568,15 +8949,18 @@ export interface PersistedResetWake {
 }
 
 /**
- * The work a stop the app made on purpose cut off, kept on the run row
- * (`Run.restartContinuation`) from the boot that found it until the drain after
- * listen has continued it. Daemon-internal: never on the wire.
+ * The work a stop cut off, kept on the run row (`Run.restartContinuation`)
+ * from the boot that found it until the drain after listen has continued it —
+ * or, while `held`, until the user chose whether to continue it.
+ * Daemon-internal: never on the wire.
  */
 export interface RestartContinuation {
-  cause: 'self-update' | 'restart';
+  cause: InterruptCause;
+  /** Waits for the user's choice: never continued unattended. */
+  held: boolean;
   /** Own-conversation turns the stop cut off, each continued with a note. */
   turns: RestartContinuationTurn[];
-  /** Calls whose callee was working, each continued once under its own id. */
+  /** Calls whose callee was working, each continued under its own id. */
   calls: RestartContinuationCall[];
   /** Calls the boot closed failed instead, told to their caller in its continuation. */
   failedCalls: RestartContinuationFailedCall[];
@@ -8608,7 +8992,7 @@ export interface RestartContinuationFailedCall {
   callerMemberId: string;
   callerConversationId: string | null;
   calleeMemberId: string;
-  /** It had already been continued once after an earlier restart. */
+  /** It had already been continued once, and an update or a restart cut it off again. */
   again: boolean;
 }
 
@@ -8693,6 +9077,7 @@ export type PromptCacheTtlReason = z.infer<typeof PromptCacheTtlReasonSchema>;
 export const RunProjectRefSchema = z
   .object({ id: z.string(), name: z.string() })
   .meta({ id: 'RunProjectRef' });
+export type RunProjectRef = z.infer<typeof RunProjectRefSchema>;
 
 export const RunWireSchema = z.object({
   id: z.string(),
@@ -8724,6 +9109,18 @@ export const RunWireSchema = z.object({
     .min(0)
     .describe(
       'Units of background work this run is being held for; 0 when the agent itself is working',
+    ),
+  holdingUnit: z
+    .enum(RUN_HOLD_UNITS)
+    .nullable()
+    .describe(
+      'What the held turn waits on: its sub-agents or its detached commands; null when it is not held',
+    ),
+  activity: z
+    .string()
+    .nullable()
+    .describe(
+      "What the run's announces last said it is doing, while it works; null when nothing is named",
     ),
   /**
    * How many of a TEAM run's agents are sitting inside a wait on their own
@@ -8965,6 +9362,21 @@ export const RunWireSchema = z.object({
     .describe(
       "What an analysis chat is for — the user's own review, a hidden lessons reflection or its check, or the system analysis started from Settings (which names neither source); null for every chat that is not an analysis, and for a review written before purposes",
     ),
+  systemKind: SystemChatKindSchema.nullable().describe(
+    'Which system chat this is — a thread, team or system analysis, a team builder chat or a project chat; null for an ordinary chat or team run, the command center and the hidden lessons reflections',
+  ),
+  editsTeamSlug: z
+    .string()
+    .nullable()
+    .describe(
+      'The library team this chat edits ("Change with chat" on a team); null for every other chat',
+    ),
+  editsProjectId: z
+    .string()
+    .nullable()
+    .describe(
+      'The project this chat is the own chat of ("Change with chat" on a project); null for every other chat',
+    ),
   /**
    * Where this run sits in the pinned band at the top of its own group (or of
    * the loose list, when it belongs to none); null while it is not pinned.
@@ -9088,12 +9500,6 @@ export const RunWireSchema = z.object({
   stages: StageProgressSchema.nullable().describe(
     "Where the run stands in its team's stage graph, folded by the daemon from every stage change; null when the team has no stages",
   ),
-  currentLead: z
-    .string()
-    .nullable()
-    .describe(
-      "A team run's member that leads it now — the one a message goes to; null for a chat or a run started before the lead was recorded",
-    ),
   goals: z
     .array(RunGoalSchema)
     .describe(
@@ -9147,6 +9553,17 @@ export const ThreadAnalysisWireSchema = z.object({
   ),
 });
 export type ThreadAnalysisWire = z.infer<typeof ThreadAnalysisWireSchema>;
+
+/**
+ * A team's builder chat or a project's own chat, looked up without creating
+ * one: the chat, archived ones included, or null when there is none.
+ */
+export const SystemChatLookupWireSchema = z.object({
+  chat: RunWireSchema.nullable().describe(
+    'The chat, archived or not, or null when none was opened yet',
+  ),
+});
+export type SystemChatLookupWire = z.infer<typeof SystemChatLookupWireSchema>;
 
 /**
  * The reads a thread is opened with, by the name `GET /v1/chats/:runId/overview`
@@ -9399,8 +9816,9 @@ export interface CallSeedRecord {
   contextTokens?: number;
   contextWindowTokens?: number;
   /**
-   * The daemon already continued this call once after an update or a restart
-   * cut it off (a `restartContinued` system row): a second stop fails it.
+   * The daemon already continued this call once after a stop cut it off (a
+   * `restartContinued` system row): an update or a restart cutting it off again
+   * fails it.
    */
   continuedAfterRestart?: true;
 }
@@ -9583,6 +10001,35 @@ export type GlobalChatSearchResult = z.infer<
   typeof GlobalChatSearchResultSchema
 >;
 
+/** What the chat list's row reads of a thread, for a search hit drawn as that row. */
+export const ChatSearchThreadSchema = RunWireSchema.pick({
+  id: true,
+  status: true,
+  awaiting: true,
+  monitorsOpen: true,
+  title: true,
+  agentKind: true,
+  teamId: true,
+  teamOrigin: true,
+  chatTeamSize: true,
+  taskIdentifier: true,
+  pullRequests: true,
+}).meta({ id: 'ChatSearchThread' });
+export type ChatSearchThread = z.infer<typeof ChatSearchThreadSchema>;
+
+/**
+ * The search route's answer: the hits, and each thread they are in once. The
+ * MCP tool answers the hits alone.
+ */
+export const GlobalChatSearchPageSchema = GlobalChatSearchResultSchema.extend({
+  runs: z
+    .array(ChatSearchThreadSchema)
+    .describe(
+      'Each thread a hit is in, once, with what the chat list draws on its row; a thread deleted since the match is left out',
+    ),
+});
+export type GlobalChatSearchPage = z.infer<typeof GlobalChatSearchPageSchema>;
+
 export const ChatContextQuerySchema = z.object({
   runId: z.string().uuid().describe("The hit's runId."),
   itemId: z.string().min(1).max(200).describe("The hit's itemId."),
@@ -9758,6 +10205,8 @@ export interface ThreadQuestionCardInput {
   input: unknown;
   questions?: unknown;
   options?: unknown;
+  /** The thread row's `attachments`, as written (`utils/question-attachments.ts`). */
+  attachments?: unknown;
 }
 
 /** How many managed threads one `tell_threads` call may reach. */
@@ -9787,7 +10236,7 @@ export const TellThreadsSchema = z.object({
     .boolean()
     .optional()
     .describe(
-      'True only when the user asked you to watch these threads or tell them when they finish: each one reaching done then wakes you. False stops watching them. Omit it to leave watching as it is; an unwatched thread that finishes only gets a Done card in your chat, with no turn of yours.',
+      'True only when the user asked you to watch these threads or tell them when they finish: the next finish of each then wakes you once, and that wake ends its watch. False stops watching them. Omit it to leave watching as it is; an unwatched thread that finishes only gets a Done card in your chat, with no turn of yours.',
     ),
 });
 export type TellThreadsInput = z.infer<typeof TellThreadsSchema>;
@@ -9892,7 +10341,7 @@ export const StartThreadSchema = z.object({
     .boolean()
     .default(false)
     .describe(
-      'True only when the user asked you to watch the new thread or tell them when it finishes: its reaching done then wakes you. Otherwise leave it off; a finished thread then only gets a Done card in your chat, with no turn of yours.',
+      'True only when the user asked you to watch the new thread or tell them when it finishes: its first finish then wakes you once, and that wake ends the watch. Otherwise leave it off; a finished thread then only gets a Done card in your chat, with no turn of yours.',
     ),
   card: z
     .boolean()

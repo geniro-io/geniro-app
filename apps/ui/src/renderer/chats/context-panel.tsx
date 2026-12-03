@@ -1,4 +1,11 @@
-import { Check, ChevronRight, RefreshCw, X } from 'lucide-react';
+import {
+  Check,
+  ChevronRight,
+  History,
+  Minimize2,
+  RefreshCw,
+  X,
+} from 'lucide-react';
 import { useEffect, useRef } from 'react';
 
 import type {
@@ -30,7 +37,12 @@ import {
   planReadingIsStale,
 } from './chat-metrics';
 import { shortenPath } from './directory-select';
-import { formatRelativeTime } from './relative-time';
+import {
+  InspectorList,
+  InspectorRow,
+  InspectorSection,
+} from './inspector-parts';
+import { formatClockTime, formatRelativeTime } from './relative-time';
 import { formatDuration } from './turn-duration';
 
 /**
@@ -57,6 +69,8 @@ export function ContextPanel({
   settledPresses = 0,
   runningCost = null,
   onRefresh,
+  layout = 'popover',
+  compaction,
 }: {
   /** Null until the first fetch lands. */
   metrics: ChatMetricsDto | null;
@@ -92,7 +106,12 @@ export function ContextPanel({
    * ask.
    */
   onRefresh?: () => void;
+  /** `full`: the window as a stacked bar by category with its legend and the compaction block — the composer ring's readout. */
+  layout?: ContextPanelLayout;
+  /** What the Compaction block offers; absent draws only the auto-compact line. */
+  compaction?: ContextCompaction;
 }): React.JSX.Element {
+  const full = layout === 'full';
   // The model the agent runs as, where the breakdown does not already name it:
   // drawn with the plan the subscription is, or on its own without one.
   const unnamedModel =
@@ -126,8 +145,17 @@ export function ContextPanel({
     // limits are also the item with the shortest shelf life on here: a window
     // breakdown keeps until the next turn, an allowance is the thing about to
     // stop the conversation.
-    <div className="flex flex-col gap-2 text-xs">
-      {metrics?.context ? (
+    <div
+      data-slot="context-panel"
+      data-layout={layout}
+      className={cn('flex flex-col text-xs', full ? 'gap-4' : 'gap-2')}>
+      {full && metrics?.context ? (
+        <InspectorBreakdown
+          context={metrics.context}
+          refreshing={loading}
+          compaction={compaction}
+        />
+      ) : metrics?.context ? (
         <Breakdown
           context={metrics.context}
           modelPrice={metrics.modelPrice ?? null}
@@ -567,7 +595,7 @@ function PlanRefreshButton({
       variant="ghost"
       size="icon"
       data-slot="plan-limits-refresh"
-      className="size-5 shrink-0"
+      className="shrink-0"
       aria-label="Refresh plan limits"
       title="Refresh — ask the agent for its current plan limits"
       disabled={refreshing}
@@ -1037,4 +1065,148 @@ function sumMeasured(values: readonly (number | null)[]): number | null {
 /** A row's figure, or an em dash for one the CLI did not price. */
 function formatMeasured(tokens: number | null): string {
   return tokens === null ? '—' : formatTokens(tokens);
+}
+
+export type ContextPanelLayout = 'popover' | 'full';
+
+export interface ContextCompaction {
+  /** Compact the open window now; absent draws no button. */
+  onCompactNow?: () => void;
+  /** The last compaction: when, and the window before and after. */
+  last?: { at: string; before: number; after: number } | null;
+}
+
+function InspectorBreakdown({
+  context,
+  refreshing,
+  compaction,
+}: {
+  context: ContextBreakdown;
+  refreshing: boolean;
+  compaction: ContextCompaction | undefined;
+}): React.JSX.Element {
+  const loaded = context.categories.filter((row) => !row.deferred);
+  const used =
+    context.totalTokens ?? loaded.reduce((sum, row) => sum + row.tokens, 0);
+  const window = context.maxTokens;
+  const free = window === null ? null : Math.max(0, window - used);
+  const percent =
+    window === null || window <= 0 ? null : Math.round((used / window) * 100);
+  const rows =
+    loaded.length > 0 || used <= 0
+      ? loaded
+      : [{ name: 'In the window', tokens: used, deferred: false }];
+  const compactPercent =
+    context.autoCompactAtTokens === null || window === null || window <= 0
+      ? null
+      : Math.round((context.autoCompactAtTokens / window) * 100);
+  return (
+    <>
+      <div
+        data-slot="context-breakdown"
+        aria-busy={refreshing}
+        className="flex flex-col">
+        <div className="flex items-baseline gap-[6px] px-[2px]">
+          <span className="text-[19px] leading-tight font-semibold tracking-[-0.01em] text-foreground">
+            {formatTokens(used)}
+          </span>
+          {window === null ? null : (
+            <span className="text-[13px] text-muted-foreground">
+              of {formatTokens(window)}
+              {percent === null ? null : ' · ' + percent + '%'}
+            </span>
+          )}
+          {refreshing ? <Spinner className="self-center" /> : null}
+        </div>
+        <div
+          data-slot="segment-bar"
+          className="my-[10px] flex h-[8px] w-full overflow-hidden rounded-[4px] bg-accent">
+          {rows.map((row, index) => (
+            <span
+              key={row.name}
+              className={cn('h-full', contextCategoryColor(index))}
+              style={{
+                width:
+                  String(((row.tokens / (window ?? used)) * 100).toFixed(2)) +
+                  '%',
+              }}
+            />
+          ))}
+        </div>
+        <ul className="m-0 flex list-none flex-col p-0">
+          {rows.map((row, index) => (
+            <li
+              key={row.name}
+              className="flex min-h-[26px] items-center gap-[8px] px-[2px] text-[12.5px]">
+              <span
+                aria-hidden="true"
+                className={cn(
+                  'size-[8px] shrink-0 rounded-[2px]',
+                  contextCategoryColor(index),
+                )}
+              />
+              <span className="min-w-0 flex-1 truncate">{row.name}</span>
+              <span className="shrink-0 text-muted-foreground tabular-nums">
+                {formatTokens(row.tokens)}
+              </span>
+            </li>
+          ))}
+          {free === null ? null : (
+            <li className="flex min-h-[26px] items-center gap-[8px] px-[2px] text-[12.5px] text-muted-foreground">
+              <span
+                aria-hidden="true"
+                className="size-[8px] shrink-0 rounded-[2px] bg-accent"
+              />
+              <span className="min-w-0 flex-1 truncate">Free</span>
+              <span className="shrink-0 tabular-nums">
+                {formatTokens(free)}
+              </span>
+            </li>
+          )}
+        </ul>
+      </div>
+      {context.autoCompactEnabled === null &&
+      compaction?.last === undefined &&
+      compaction?.onCompactNow === undefined ? null : (
+        <InspectorSection label="Compaction">
+          <InspectorList label="Compaction">
+            <InspectorRow
+              icon={Minimize2}
+              trailing={
+                compaction?.onCompactNow === undefined ? undefined : (
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    className="text-[12.5px] text-foreground"
+                    onClick={compaction.onCompactNow}>
+                    Compact now
+                  </Button>
+                )
+              }>
+              {context.autoCompactEnabled === false
+                ? 'Auto-compact off'
+                : compactPercent === null
+                  ? 'Auto-compact on'
+                  : 'Auto-compact at ' + compactPercent + '%'}
+            </InspectorRow>
+            {compaction?.last === undefined ||
+            compaction.last === null ? null : (
+              <InspectorRow
+                icon={History}
+                trailing={
+                  formatClockTime(compaction.last.at) +
+                  ' · ' +
+                  formatTokens(compaction.last.before) +
+                  ' → ' +
+                  formatTokens(compaction.last.after)
+                }>
+                Last compacted
+              </InspectorRow>
+            )}
+          </InspectorList>
+        </InspectorSection>
+      )}
+    </>
+  );
 }

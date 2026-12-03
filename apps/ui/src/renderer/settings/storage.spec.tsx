@@ -140,10 +140,11 @@ function buttonNamed(text: string): HTMLButtonElement {
 }
 
 function dialogButton(text: string): HTMLButtonElement {
-  const dialog = document.body.querySelector('[role="dialog"]');
-  const button = [...(dialog?.querySelectorAll('button') ?? [])].find(
-    (b) => b.textContent?.trim() === text,
-  );
+  const button = [
+    ...document.body.querySelectorAll<HTMLButtonElement>(
+      '[role="dialog"] button',
+    ),
+  ].find((b) => b.textContent?.trim() === text);
   if (!button) {
     throw new Error(`no "${text}" in a confirm dialog`);
   }
@@ -154,8 +155,14 @@ function dialogText(): string {
   return document.body.querySelector('[role="dialog"]')?.textContent ?? '';
 }
 
-async function unfold(rowName: string): Promise<void> {
-  await act(async () => buttonNamed(rowName).click());
+async function unfold(name: string): Promise<void> {
+  const button = rowNamed(name).querySelector<HTMLButtonElement>(
+    'button[aria-expanded]',
+  );
+  if (!button) {
+    throw new Error('nothing to unfold in "' + name + '"');
+  }
+  await act(async () => button.click());
 }
 
 function rowNamedOrNull(name: string): HTMLElement | null {
@@ -163,7 +170,9 @@ function rowNamedOrNull(name: string): HTMLElement | null {
     [
       ...container.querySelectorAll<HTMLElement>('[data-slot="storage-row"]'),
     ].find(
-      (candidate) => candidate.querySelector('button')?.textContent === name,
+      (candidate) =>
+        candidate.querySelector('[data-slot="storage-name"]')?.textContent ===
+        name,
     ) ?? null
   );
 }
@@ -171,29 +180,38 @@ function rowNamedOrNull(name: string): HTMLElement | null {
 function rowNamed(name: string): HTMLElement {
   const row = rowNamedOrNull(name);
   if (!row) {
-    throw new Error(`no row "${name}"`);
+    throw new Error('no row "' + name + '"');
   }
   return row;
 }
 
 function figureOf(name: string): string | null | undefined {
-  return rowNamed(name).querySelector('.tabular-nums')?.textContent;
+  return rowNamed(name).querySelector('[data-slot="storage-size"]')
+    ?.textContent;
 }
 
-function dotOf(name: string): Element | null | undefined {
-  return rowNamed(name).querySelector('button > [aria-hidden="true"]');
+function helpOf(name: string): HTMLButtonElement {
+  const button = container.querySelector<HTMLButtonElement>(
+    'button[aria-label="About ' + name + '"]',
+  );
+  if (!button) {
+    throw new Error('no "?" for "' + name + '"');
+  }
+  return button;
+}
+
+function archivedDelete(): HTMLButtonElement {
+  return actionIn(rowNamed('Archived chats'), 'Delete…');
 }
 
 async function pickPeriod(label: string): Promise<void> {
-  const trigger = container.querySelector<HTMLButtonElement>(
-    '[aria-label="Which archived chats to delete"]',
-  );
-  await act(async () => trigger?.click());
-  const option = [...document.body.querySelectorAll('[role="option"]')].find(
-    (row) => row.textContent?.includes(label),
-  );
-  if (!(option instanceof HTMLElement)) {
-    throw new Error(`no period "${label}"`);
+  const option = [
+    ...document.body.querySelectorAll<HTMLButtonElement>(
+      '[data-slot="segmented-control"] button',
+    ),
+  ].find((button) => button.textContent?.trim() === label);
+  if (!option) {
+    throw new Error('no period "' + label + '"');
   }
   await act(async () => option.click());
 }
@@ -215,12 +233,36 @@ function deferred<T>(): {
   return { promise, resolve };
 }
 
-async function pressTwice(text: string): Promise<void> {
-  await act(async () => buttonNamed(text).click());
+async function pressTwice(rowName: string, label = 'Delete…'): Promise<void> {
+  await act(async () => actionIn(rowNamed(rowName), label).click());
   await act(async () => dialogButton('Delete').click());
 }
 
 describe('Storage', () => {
+  it('reads the window cache and app state rows as the design does', async () => {
+    const withAppState = usage();
+    withAppState.groups.push({
+      id: StorageGroupIdEnum.AppState,
+      bytes: 68 * 1024,
+      entries: [{ name: 'app-state.json', bytes: 68 * 1024 }],
+      clean: [],
+    });
+    const api = {
+      getStorageUsage: vi.fn(() => Promise.resolve(withAppState)),
+      getStorageJob: vi.fn(() => Promise.resolve({ job: null })),
+      cleanStorage: vi.fn(),
+    };
+    await act(async () => root.render(<Storage api={api} remote={false} />));
+    await flush();
+
+    expect(rowNamed('Window cache').textContent).toContain(
+      'Rebuilt as you use the app.',
+    );
+    expect(rowNamed('App state').textContent).toContain(
+      'Files Geniro needs to run. Kept.',
+    );
+  });
+
   it("measures the desktop app's share from the names the daemon did not claim", async () => {
     const api = {
       getStorageUsage: vi.fn(() => Promise.resolve(usage())),
@@ -234,11 +276,11 @@ describe('Storage', () => {
     expect(figureOf('Database')).toBe('9.0 GB');
     expect(figureOf('Window cache')).toBe('1.2 GB');
     expect(figureOf('Task worktrees')).toBe('1.4 GB');
-    expect(buttonNamed('Compact · 2.0 GB')).toBeTruthy();
+    expect(buttonNamed('Compact…')).toBeTruthy();
     expect(buttonNamed('Clear cache')).toBeTruthy();
   });
 
-  it('shows only names, sizes and actions until a row is unfolded', async () => {
+  it('shows what each row holds as its line, and its entries only behind the "?"', async () => {
     const api = {
       getStorageUsage: vi.fn(() => Promise.resolve(usage())),
       getStorageJob: vi.fn(() => Promise.resolve({ job: null })),
@@ -247,34 +289,36 @@ describe('Storage', () => {
     await act(async () => root.render(<Storage api={api} remote={false} />));
     await flush();
 
-    for (const folded of [
-      'Every chat transcript',
-      '19 chats, 778 archived.',
-      'geniro.db',
-      'feat/thing',
-      'What the app window caches',
-      'teams/.backups',
-      '/Users/me/Library/Application Support/Geniro',
-    ]) {
-      expect(container.textContent).not.toContain(folded);
-    }
-
-    await unfold('Database');
-
-    expect(container.textContent).toContain('Every chat transcript');
-    expect(container.textContent).toContain('19 chats, 778 archived.');
-    const entries = [...container.querySelectorAll('li')].map(
-      (row) => row.textContent,
+    expect(rowNamed('Database').textContent).toContain(
+      'Runs, messages and history.',
     );
-    expect(entries).toContain('geniro.db9.0 GB');
-    expect(entries).toContain('geniro.db-wal1.0 MB');
+    expect(container.textContent).not.toContain('geniro.db-wal');
     expect(container.textContent).not.toContain('teams/.backups');
 
-    await unfold('Database');
-    expect(container.textContent).not.toContain('Every chat transcript');
+    await act(async () => helpOf('Database').click());
+
+    expect(document.body.textContent).toContain('19 chats, 778 archived.');
+    expect(document.body.textContent).toContain('geniro.db-wal');
   });
 
-  it('leads with the total and its bar, the breakdown and folder one press away', async () => {
+  it('holds static rows of the final height while the figures are measured', async () => {
+    const pending = deferred<ReturnType<typeof usage>>();
+    const api = {
+      getStorageUsage: vi.fn(() => pending.promise),
+      getStorageJob: vi.fn(() => Promise.resolve({ job: null })),
+      cleanStorage: vi.fn(),
+    };
+    await act(async () => root.render(<Storage api={api} remote={false} />));
+    await flush();
+
+    expect(
+      container.querySelectorAll('[data-slot="storage-row-skeleton"]'),
+    ).toHaveLength(3);
+    expect(container.querySelector('[data-slot="storage-row"]')).toBeNull();
+    expect(container.querySelector('[data-slot="storage-total"]')).toBeNull();
+  });
+
+  it('leads with the total in use, its folder as a tip, and Measure again on the total row', async () => {
     const api = {
       getStorageUsage: vi.fn(() => Promise.resolve(usage())),
       getStorageJob: vi.fn(() => Promise.resolve({ job: null })),
@@ -282,30 +326,33 @@ describe('Storage', () => {
     };
     await act(async () => root.render(<Storage api={api} remote={false} />));
     await flush();
-    const legend = (): (string | null)[] =>
-      [...container.querySelectorAll('li')].map((row) => row.textContent);
 
-    expect(
-      container.querySelector('[data-slot="storage-total"]')?.textContent,
-    ).toBe('12 GB');
-    expect(container.querySelector('[data-slot="segment-bar"]')).not.toBeNull();
-    expect(buttonNamed('Measure again').disabled).toBe(false);
-    expect(buttonNamed('Breakdown').getAttribute('aria-expanded')).toBe(
-      'false',
+    const total = container.querySelector('[data-slot="storage-total"]');
+    expect(total?.textContent).toBe('12 GB');
+    expect(total?.getAttribute('title')).toBe(
+      '/Users/me/Library/Application Support/Geniro',
     );
-    expect(legend()).not.toContain('Database9.0 GB78%');
     expect(container.textContent).not.toContain(
       '/Users/me/Library/Application Support/Geniro',
     );
-
-    await unfold('Breakdown');
-
-    expect(buttonNamed('Breakdown').getAttribute('aria-expanded')).toBe('true');
-    expect(legend()).toContain('Database9.0 GB78%');
-    expect(legend()).toContain('Task worktrees1.4 GB12%');
-    expect(container.textContent).toContain(
-      '/Users/me/Library/Application Support/Geniro',
-    );
+    expect(
+      container.querySelector('[data-slot="storage-measured-at"]')?.textContent,
+    ).toContain('in use · ');
+    expect(container.querySelector('[data-slot="segment-bar"]')).toBeNull();
+    expect(
+      [...container.querySelectorAll('button')].some((b) =>
+        b.textContent?.includes('Breakdown'),
+      ),
+    ).toBe(false);
+    expect(buttonNamed('Measure again').disabled).toBe(false);
+    const totalRow = container.querySelector('[data-slot="storage-total-row"]');
+    expect(
+      totalRow?.querySelector('[data-slot="storage-total"]'),
+    ).not.toBeNull();
+    expect(totalRow?.contains(buttonNamed('Measure again'))).toBe(true);
+    expect(
+      container.querySelector('[data-slot="storage-measured-at"]')?.className,
+    ).not.toContain('whitespace-nowrap');
   });
 
   it('keeps sizes out of the names, in one column of their own', async () => {
@@ -318,17 +365,16 @@ describe('Storage', () => {
     await flush();
 
     const row = rowNamed('Database');
-    expect(row.querySelector('button')?.textContent).toBe('Database');
-    expect(row.querySelector('button')?.getAttribute('aria-label')).toBe(
-      'Database, 9.0 GB',
-    );
-    const figure = row.querySelector('.tabular-nums');
-    expect(figure?.classList.contains('text-right')).toBe(true);
-    expect(row.querySelector('button')?.contains(figure ?? null)).toBe(false);
+    const name = row.querySelector('[data-slot="storage-name"]');
+    const size = row.querySelector('[data-slot="storage-size"]');
+    expect(name?.textContent).toBe('Database');
+    expect(size?.textContent).toBe('9.0 GB');
+    expect(size?.classList.contains('text-right')).toBe(true);
+    expect(name?.contains(size ?? null)).toBe(false);
     expect(
       row
         .querySelector('[data-slot="storage-row-actions"]')
-        ?.contains(figure ?? null),
+        ?.contains(size ?? null),
     ).toBe(false);
   });
 
@@ -357,11 +403,11 @@ describe('Storage', () => {
     await act(async () => buttonNamed('Measure again').click());
     await flush();
 
-    expect(headings()).toEqual(['Chats', 'Tasks', 'Teams and app']);
+    expect(headings()).toEqual(['Chats', 'Teams and app']);
     expect(
       rowNamed('Task worktrees').closest('section')?.querySelector('h2')
         ?.textContent,
-    ).toBe('Tasks');
+    ).toBe('Chats');
   });
 
   it('lists the app group largest first', async () => {
@@ -373,17 +419,19 @@ describe('Storage', () => {
     await act(async () => root.render(<Storage api={api} remote={false} />));
     await flush();
 
+    const section = [...container.querySelectorAll('section')].find(
+      (candidate) => candidate.getAttribute('aria-label') === 'Teams and app',
+    );
     const names = [
-      ...(rowNamed('Window cache')
-        .closest('section')
-        ?.querySelectorAll(
-          '[data-slot="storage-row"] > div > button[aria-expanded]',
-        ) ?? []),
-    ].map((button) => button.textContent);
-    expect(names).toEqual(['Window cache', 'Team backups']);
+      ...(section?.querySelectorAll('[data-slot="storage-name"]') ?? []),
+    ].map((name) => name.textContent);
+    expect(names.indexOf('Window cache')).toBeGreaterThanOrEqual(0);
+    expect(names.indexOf('Window cache')).toBeLessThan(
+      names.indexOf('Team backups'),
+    );
   });
 
-  it('marks in red only what destroys something', async () => {
+  it('keeps every row action in the text colour; red is left to the confirmation', async () => {
     const api = {
       getStorageUsage: vi.fn(() => Promise.resolve(usage())),
       getStorageJob: vi.fn(() => Promise.resolve({ job: null })),
@@ -391,20 +439,27 @@ describe('Storage', () => {
     };
     await act(async () => root.render(<Storage api={api} remote={false} />));
     await flush();
-    const red = (text: string): boolean =>
-      buttonNamed(text).classList.contains('text-destructive');
 
-    expect(red('Delete 300 chats')).toBe(true);
-    expect(red('Delete 20 backups')).toBe(true);
-    expect(red('Compact')).toBe(false);
-    expect(red('Clear cache')).toBe(false);
-    expect(red('Measure again')).toBe(false);
+    const actions = [
+      ...container.querySelectorAll<HTMLButtonElement>(
+        '[data-slot="storage-row-actions"] button',
+      ),
+    ];
+    expect(actions.length).toBeGreaterThan(0);
+    expect(actions.some((b) => b.classList.contains('text-destructive'))).toBe(
+      false,
+    );
+    expect(
+      buttonNamed('Measure again').classList.contains('text-destructive'),
+    ).toBe(false);
 
     await unfold('Task worktrees');
-    expect(red('Remove')).toBe(true);
+    expect(buttonNamed('Remove').classList.contains('text-destructive')).toBe(
+      false,
+    );
   });
 
-  it('does not repeat the row’s figure on a button that frees all of it', async () => {
+  it('names each clean-up by its verb, and asks with its size in the dialog', async () => {
     const api = {
       getStorageUsage: vi.fn(() => Promise.resolve(usage())),
       getStorageJob: vi.fn(() => Promise.resolve({ job: null })),
@@ -413,16 +468,38 @@ describe('Storage', () => {
     await act(async () => root.render(<Storage api={api} remote={false} />));
     await flush();
 
-    expect(buttonNamed('Delete 20 backups').textContent).toBe(
-      'Delete 20 backups',
+    expect(actionIn(rowNamed('Team backups'), 'Delete…').textContent).toBe(
+      'Delete…',
     );
-    expect(buttonNamed('Compact').textContent).toBe('Compact · 2.0 GB');
+    expect(buttonNamed('Compact…').textContent).toBe('Compact…');
 
-    await act(async () => buttonNamed('Delete 20 backups').click());
+    await act(async () =>
+      actionIn(rowNamed('Team backups'), 'Delete…').click(),
+    );
     expect(dialogText()).toContain('Delete 20 backups · 5.0 MB?');
   });
 
-  it('gives a colour only to a part the bar can show, and draws the rest as one', async () => {
+  it("counts a task clean-up in items, a gone card's folder and a card's unused copy alike", async () => {
+    const withTaskFiles = usage();
+    withTaskFiles.groups.push({
+      id: 'taskFiles',
+      bytes: 3 * 1024 * 1024,
+      entries: [{ name: 'task-attachments', bytes: 3 * 1024 * 1024 }],
+      clean: [{ target: 'orphanTaskFiles', count: 3, bytes: 2 * 1024 * 1024 }],
+    });
+    const api = {
+      getStorageUsage: vi.fn(() => Promise.resolve(withTaskFiles)),
+      getStorageJob: vi.fn(() => Promise.resolve({ job: null })),
+      cleanStorage: vi.fn(),
+    };
+    await act(async () => root.render(<Storage api={api} remote={false} />));
+    await flush();
+
+    await act(async () => actionIn(rowNamed('Task files'), 'Delete…').click());
+    expect(dialogText()).toContain('Delete 3 orphaned items · 2.0 MB?');
+  });
+
+  it('draws every bar on one scale, so the largest part fills it', async () => {
     const api = {
       getStorageUsage: vi.fn(() => Promise.resolve(usage())),
       getStorageJob: vi.fn(() => Promise.resolve({ job: null })),
@@ -431,16 +508,37 @@ describe('Storage', () => {
     await act(async () => root.render(<Storage api={api} remote={false} />));
     await flush();
 
-    expect(dotOf('Database')?.classList.contains('bg-avatar-1')).toBe(true);
-    expect(dotOf('Task worktrees')?.classList.contains('bg-avatar-2')).toBe(
-      true,
+    const fill = (name: string): string | null | undefined =>
+      rowNamed(name).querySelector<HTMLElement>(
+        '[data-slot="storage-bar"] > span',
+      )?.style.width;
+    expect(fill('Database')).toBe('100%');
+    expect(parseFloat(fill('Window cache') ?? '')).toBeCloseTo(13.3, 1);
+    expect(parseFloat(fill('Task worktrees') ?? '')).toBeCloseTo(15.6, 1);
+  });
+
+  it('tones a bar by size: neutral under 1 GB, large from 1 GB, very large from 5 GB, named in words', async () => {
+    const api = {
+      getStorageUsage: vi.fn(() => Promise.resolve(usage())),
+      getStorageJob: vi.fn(() => Promise.resolve({ job: null })),
+      cleanStorage: vi.fn(),
+    };
+    await act(async () => root.render(<Storage api={api} remote={false} />));
+    await flush();
+
+    const bar = (name: string): HTMLElement | null =>
+      rowNamed(name).querySelector<HTMLElement>('[data-slot="storage-bar"]');
+    expect(bar('Database')?.dataset.sizeTone).toBe('very-large');
+    expect(bar('Database')?.getAttribute('aria-label')).toBe(
+      'Very large — 9.0 GB',
     );
-    expect(
-      dotOf('Team backups')?.classList.contains('bg-muted-foreground/40'),
-    ).toBe(true);
-    expect(
-      container.querySelector('[data-slot="segment-bar"]')?.children,
-    ).toHaveLength(4);
+    expect(bar('Window cache')?.dataset.sizeTone).toBe('large');
+    expect(bar('Window cache')?.getAttribute('aria-label')).toBe(
+      'Large — 1.2 GB',
+    );
+    const small = bar('Team backups');
+    expect(small).not.toBeNull();
+    expect(small?.dataset.sizeTone).toBeUndefined();
   });
 
   it('mutes a row that holds nothing', async () => {
@@ -455,17 +553,12 @@ describe('Storage', () => {
     await flush();
 
     expect(figureOf('Teams')).toBe('0 B');
-    expect(dotOf('Teams')?.classList.contains('bg-muted')).toBe(true);
-    expect(
-      rowNamed('Teams').firstElementChild?.classList.contains(
-        'text-muted-foreground',
-      ),
-    ).toBe(true);
-    expect(
-      rowNamed('Database').firstElementChild?.classList.contains(
-        'text-muted-foreground',
-      ),
-    ).toBe(false);
+    const nameOf = (name: string): boolean | undefined =>
+      rowNamed(name)
+        .querySelector('[data-slot="storage-name"]')
+        ?.classList.contains('text-muted-foreground');
+    expect(nameOf('Teams')).toBe(true);
+    expect(nameOf('Database')).toBe(false);
   });
 
   it('wraps the archive picker and its button under the name at phone width', async () => {
@@ -480,23 +573,26 @@ describe('Storage', () => {
     const actions = rowNamed('Archived chats').querySelector(
       '[data-slot="storage-row-actions"]',
     );
+    expect(actions?.contains(archivedDelete())).toBe(true);
+    expect(rowNamed('Archived chats').textContent).toContain(
+      '778 chats in the archive.',
+    );
+  });
+
+  it('draws the Archived chats row under its search id, so search can jump to it', async () => {
+    const api = {
+      getStorageUsage: vi.fn(() => Promise.resolve(usage())),
+      getStorageJob: vi.fn(() => Promise.resolve({ job: null })),
+      cleanStorage: vi.fn(),
+    };
+    await act(async () => root.render(<Storage api={api} remote={false} />));
+    await flush();
+
     expect(
-      actions?.contains(
-        container.querySelector(
-          '[aria-label="Which archived chats to delete"]',
-        ),
-      ),
-    ).toBe(true);
-    expect(actions?.contains(buttonNamed('Delete 300 chats'))).toBe(true);
-    for (const stacks of [
-      'flex-wrap',
-      'min-w-0',
-      'col-span-full',
-      'order-last',
-    ]) {
-      expect(actions?.classList.contains(stacks)).toBe(true);
-    }
-    expect(figureOf('Archived chats')).toBe('778 chats');
+      document.querySelector(
+        '[data-setting-id="storage.archivedChats"] [data-slot="storage-name"]',
+      )?.textContent,
+    ).toBe('Archived chats');
   });
 
   it('counts the chosen period before any press, defaulting to older than 30 days', async () => {
@@ -508,18 +604,23 @@ describe('Storage', () => {
     await act(async () => root.render(<Storage api={api} remote={false} />));
     await flush();
 
-    expect(figureOf('Archived chats')).toBe('778 chats');
-    expect(container.textContent).toContain('Older than 30 days');
-    expect(buttonNamed('Delete 300 chats').disabled).toBe(false);
+    expect(rowNamed('Archived chats').textContent).toContain(
+      '778 chats in the archive.',
+    );
+    expect(archivedDelete().disabled).toBe(false);
+
+    await act(async () => archivedDelete().click());
+    expect(dialogText()).toContain('Delete 300 chats older than 30 days?');
+    expect(dialogButton('Delete 300 chats')).toBeTruthy();
 
     await pickPeriod('Older than 60 days');
-    expect(buttonNamed('Delete 120 chats').disabled).toBe(false);
+    expect(dialogButton('Delete 120 chats')).toBeTruthy();
 
     await pickPeriod('Older than 90 days');
-    expect(buttonNamed('Delete 0 chats').disabled).toBe(true);
+    expect(dialogButton('Close')).toBeTruthy();
 
     await pickPeriod('All archived');
-    expect(buttonNamed('Delete 778 chats').disabled).toBe(false);
+    expect(dialogButton('Delete 778 chats')).toBeTruthy();
   });
 
   it('names who goes and who stays, and posts back the cutoff that was counted', async () => {
@@ -541,7 +642,7 @@ describe('Storage', () => {
     await act(async () => root.render(<Storage api={api} remote={false} />));
     await flush();
 
-    await act(async () => buttonNamed('Delete 300 chats').click());
+    await act(async () => archivedDelete().click());
     expect(dialogText()).toContain('Delete 300 chats older than 30 days?');
     expect(dialogText()).toContain(
       'Chats you archived more than 30 days ago (before Oct 1, 2026, ',
@@ -551,7 +652,7 @@ describe('Storage', () => {
     );
     expect(api.cleanStorage).not.toHaveBeenCalled();
 
-    await act(async () => dialogButton('Delete').click());
+    await act(async () => dialogButton('Delete 300 chats').click());
     await flush();
 
     expect(api.cleanStorage).toHaveBeenCalledWith({
@@ -571,11 +672,11 @@ describe('Storage', () => {
     await act(async () => root.render(<Storage api={api} remote={false} />));
     await flush();
 
+    await act(async () => archivedDelete().click());
     await pickPeriod('All archived');
-    await act(async () => buttonNamed('Delete 778 chats').click());
 
     expect(dialogText()).toContain('Delete all 778 chats in the archive?');
-    await act(async () => dialogButton('Delete').click());
+    await act(async () => dialogButton('Delete 778 chats').click());
     await flush();
     expect(api.cleanStorage).toHaveBeenCalledWith({
       storageCleanDto: {
@@ -603,8 +704,8 @@ describe('Storage', () => {
     await act(async () => root.render(<Storage api={api} remote={false} />));
     await flush();
 
+    await act(async () => archivedDelete().click());
     await pickPeriod('All archived');
-    await act(async () => buttonNamed('Delete 1 chat').click());
 
     expect(dialogText()).toContain('Delete the 1 chat in the archive?');
   });
@@ -650,9 +751,9 @@ describe('Storage', () => {
     await act(async () => root.render(<Storage api={api} remote={false} />));
     await flush();
 
-    await act(async () => buttonNamed('Delete 300 chats').click());
+    await act(async () => archivedDelete().click());
     expect(api.cleanStorage).not.toHaveBeenCalled();
-    await act(async () => dialogButton('Delete').click());
+    await act(async () => dialogButton('Delete 300 chats').click());
     await flush();
 
     expect(api.cleanStorage).toHaveBeenCalledTimes(1);
@@ -782,7 +883,7 @@ describe('Storage', () => {
     await act(async () => root.render(<Storage api={api} remote={false} />));
     await flush();
 
-    await pressTwice('Delete 20 backups');
+    await pressTwice('Team backups');
     await flush();
     await act(async () => {
       await vi.advanceTimersByTimeAsync(STORAGE_JOB_POLL_MS);
@@ -825,7 +926,7 @@ describe('Storage', () => {
     await act(async () => root.render(<Storage api={api} remote={false} />));
     await flush();
 
-    await pressTwice('Delete 20 backups');
+    await pressTwice('Team backups');
     await flush();
 
     expect(container.textContent).toContain('an agent is working');
@@ -917,7 +1018,7 @@ describe('Storage', () => {
     expect(figureOf('Database')).toBe('9.0 GB');
     expect(
       container.querySelector('[data-slot="storage-measured-at"]')?.textContent,
-    ).toBe('Measuring…');
+    ).toBe('measuring…');
 
     await act(async () => later.resolve(grown));
     await flush();
@@ -945,9 +1046,9 @@ describe('Storage', () => {
   });
 
   it.each([
-    [20_000, 'Measured just now'],
-    [3 * 60_000, 'Measured 3m ago'],
-    [9 * 24 * 60 * 60_000, 'Measured on Oct 31'],
+    [20_000, 'in use · measured just now'],
+    [3 * 60_000, 'in use · measured 3m ago'],
+    [9 * 24 * 60 * 60_000, 'in use · measured on Oct 31'],
   ])('says how old the figures are (%i ms later)', async (elapsed, label) => {
     vi.spyOn(Date, 'now').mockReturnValue(Date.parse(SCANNED_AT) + elapsed);
     const api = {
@@ -990,7 +1091,7 @@ describe('Storage', () => {
     };
     await act(async () => root.render(<Storage api={api} remote={false} />));
     await flush();
-    await pressTwice('Delete 20 backups');
+    await pressTwice('Team backups');
     await flush();
 
     await remount(api);
@@ -1034,7 +1135,7 @@ describe('Storage', () => {
     };
     await act(async () => root.render(<Storage api={api} remote={false} />));
     await flush();
-    await pressTwice('Delete 20 backups');
+    await pressTwice('Team backups');
     await act(async () => {
       await vi.advanceTimersByTimeAsync(STORAGE_JOB_POLL_MS);
     });
@@ -1082,7 +1183,7 @@ describe('Storage', () => {
     clock.mockReturnValue(start + STORAGE_READING_FRESH_MS);
     await remount(api);
 
-    await pressTwice('Delete 20 backups');
+    await pressTwice('Team backups');
     await act(async () => before.resolve(usage()));
     await flush();
 
@@ -1183,7 +1284,6 @@ describe('Storage', () => {
     ].map((button) => button.getAttribute('aria-label'));
 
     expect(helps).toEqual([
-      'About Measure again',
       'About Compact the database',
       'About Delete archived chats',
       'About Remove',
@@ -1195,6 +1295,11 @@ describe('Storage', () => {
         '[data-slot="storage-row-actions"] [data-slot="storage-action-help"]',
       ),
     ).not.toBeNull();
+    expect(
+      [...container.querySelectorAll('button')]
+        .find((button) => button.textContent?.trim() === 'Measure again')
+        ?.getAttribute('title'),
+    ).toContain('Measures the data folder again.');
 
     await act(async () =>
       container
@@ -1214,6 +1319,14 @@ describe('Storage', () => {
 });
 
 describe('cleanHelp', () => {
+  it('says the task clean-up also takes copies a live card no longer uses', () => {
+    const help = cleanHelp(
+      { target: 'orphanTaskFiles', count: 3, bytes: 1024 },
+      9 * GB,
+    );
+    expect(help.what).toContain('the card no longer uses');
+  });
+
   it('advises when a compaction pays off even without a figure', () => {
     expect(
       cleanHelp({ target: 'compactDatabase', count: 0, bytes: null }, 9 * GB)
@@ -1262,14 +1375,17 @@ describe('Storage — groups and counts', () => {
     await flush();
   }
 
-  it('explains each group with a "?" beside its title', async () => {
+  it('puts no "?" beside a group title, and each row keeps its own', async () => {
     await open();
-    for (const title of ['Chats', 'Tasks', 'Teams and app']) {
+    for (const title of ['Chats', 'Teams and app']) {
       expect(
         container.querySelector(`button[aria-label="About ${title}"]`),
         title,
-      ).not.toBeNull();
+      ).toBeNull();
     }
+    expect(
+      container.querySelector('button[aria-label="About Database"]'),
+    ).not.toBeNull();
   });
 
   it('keeps the In use card above every group', async () => {

@@ -3,8 +3,10 @@ import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
+import { verdictOf } from '../__tests__/receipt';
+import { CardLayoutProvider } from '../components/transcript-card';
 import { ApprovalCard } from './approval-card';
-import { PROPOSE_PLAN, readPlan } from './plan-card';
+import { PlanCard, PROPOSE_PLAN, readPlan } from './plan-card';
 
 (
   globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
@@ -102,15 +104,57 @@ describe('readPlan', () => {
   });
 });
 
+describe('PlanCard in the gallery layout', () => {
+  it('draws Approve plan from the left of the footer bar and Decline last, pushed to its far end', () => {
+    const el = render(
+      <CardLayoutProvider value="gallery">
+        <PlanCard
+          plan={readPlan(PLAN)!}
+          verdict={null}
+          expired={false}
+          onRespond={vi.fn()}
+        />
+      </CardLayoutProvider>,
+    );
+    const footer = el.querySelector<HTMLElement>(
+      '[data-slot="transcript-card-footer"]',
+    )!;
+    expect(footer.dataset.layout).toBe('gallery');
+    const buttons = [...footer.querySelectorAll('button')];
+    expect(buttons.map((b) => b.textContent)).toEqual([
+      'Approve plan',
+      'Decline',
+    ]);
+    expect(buttons[1]!.className).toContain('ml-auto');
+    expect(buttons[1]!.parentElement!.className).not.toContain(
+      'justify-center',
+    );
+  });
+});
+
+describe('PlanCard in the manager chat', () => {
+  it('keeps Decline pushed to the far end of its row', () => {
+    const el = render(
+      <PlanCard
+        plan={readPlan(PLAN)!}
+        verdict={null}
+        expired={false}
+        onRespond={vi.fn()}
+      />,
+    );
+    expect(buttonNamed(el, 'Decline').className).toContain('ml-auto');
+  });
+});
+
 describe('PlanCard', () => {
   it('draws the steps IN ORDER, numbered, with their details', () => {
     const el = render(card());
     const steps = [...el.querySelectorAll('li')];
     expect(steps).toHaveLength(2);
-    expect(steps[0]?.textContent).toContain('1.');
+    expect(steps[0]?.querySelector('span')?.textContent).toBe('1');
     expect(steps[0]?.textContent).toContain('Reproduce it');
     expect(steps[0]?.textContent).toContain('Run the suite 20× with --seed');
-    expect(steps[1]?.textContent).toContain('2.');
+    expect(steps[1]?.querySelector('span')?.textContent).toBe('2');
     expect(steps[1]?.textContent).toContain(
       'Replace the sleep with a wait-for',
     );
@@ -125,7 +169,7 @@ describe('PlanCard', () => {
     // entered with an empty string, which it would then quote back at the user.
     const onRespond = vi.fn();
     const el = render(card({ onRespond }));
-    click(buttonNamed(el, 'Approve'));
+    click(buttonNamed(el, 'Approve plan'));
     expect(onRespond).toHaveBeenCalledWith(true);
   });
 
@@ -133,8 +177,8 @@ describe('PlanCard', () => {
     // The reason this card beats a prose plan: a rejection that says what to
     // do instead redirects the agent in the same press.
     for (const [label, allow] of [
-      ['Approve', true],
-      ['Reject', false],
+      ['Approve plan', true],
+      ['Decline', false],
     ] as const) {
       const onRespond = vi.fn();
       const el = render(card({ onRespond }));
@@ -147,7 +191,7 @@ describe('PlanCard', () => {
   it('FREEZES after one press, so a double-click cannot send twice', () => {
     const onRespond = vi.fn();
     const el = render(card({ onRespond }));
-    click(buttonNamed(el, 'Approve'));
+    click(buttonNamed(el, 'Approve plan'));
     expect(el.textContent).toContain('Sending…');
     expect(onRespond).toHaveBeenCalledTimes(1);
   });
@@ -156,11 +200,19 @@ describe('PlanCard', () => {
     const el = render(
       card({ verdict: false, answer: 'leave the parser alone' }),
     );
-    expect(el.textContent).toContain('rejected');
-    expect(el.textContent).toContain('leave the parser alone');
+    expect(verdictOf(el).dataset.outcome).toBe('no');
+    expect(verdictOf(el).textContent).toContain('You declined');
+    expect(verdictOf(el).textContent).toContain('leave the parser alone');
     // The plan stays on screen: the rest of the conversation refers back to it.
     expect(el.textContent).toContain('Reproduce it');
     expect(el.querySelector('textarea')).toBeNull();
+  });
+
+  it('keeps a settled plan drawn whole, its steps on screen, with no receipt to open', () => {
+    const el = render(card({ verdict: true }));
+    expect(el.textContent).toContain('Reproduce it');
+    expect(el.textContent).toContain('Replace the sleep with a wait-for');
+    expect(el.querySelector('[data-slot="receipt"] button')).toBeNull();
   });
 
   it('says so when the turn ended before an answer', () => {

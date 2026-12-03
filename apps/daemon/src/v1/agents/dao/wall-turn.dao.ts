@@ -108,15 +108,25 @@ export class WallTurnDao extends BaseDao<WallTurn> {
     return out;
   }
 
-  /** The run's whole recorded wall time — every member's and a chat's alike. */
-  async runSum(runId: string, txEm?: EntityManager): Promise<number> {
-    const row = await (txEm ?? this.em.fork())
+  /**
+   * The run's whole recorded wall time — every member's and a chat's alike —
+   * only the turns that ended at or before `throughSeq` when it is given.
+   */
+  async runSum(
+    runId: string,
+    txEm?: EntityManager,
+    throughSeq?: number,
+  ): Promise<number> {
+    let query = (txEm ?? this.em.fork())
       .getKysely<WallTurnDatabase>({ convertValues: false })
       .selectFrom('wall_turns')
       .select((eb) => eb.fn.sum<number>('ms').as('ms'))
       .where('run_id', '=', runId)
-      .where('deleted_at', 'is', null)
-      .executeTakeFirst();
+      .where('deleted_at', 'is', null);
+    if (throughSeq !== undefined) {
+      query = query.where('seq', '<=', throughSeq);
+    }
+    const row = await query.executeTakeFirst();
     return Number(row?.ms ?? 0);
   }
 

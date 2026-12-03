@@ -61,12 +61,11 @@ export interface ThemeDescriptor {
    * `window.innerHeight` exactly and `body` was already this colour, so the
    * band was never the page. It was the window showing through.
    *
-   * TWIN PARSER: each value is its theme file's own `--background`. CSS cannot
-   * read a TypeScript constant and main cannot read a custom property, so the
-   * value is spelled once on each side and the two MUST be changed together —
-   * the failure is silent and only visible for the moment a resize is in
-   * flight. Under a dark theme it is louder than it was under one: the strip
-   * would flash the light cream rather than a near-white.
+   * TWIN PARSER: each value is its theme file's own `--window`, the surface
+   * under the title bar and the rail. CSS cannot read a TypeScript constant and
+   * main cannot read a custom property, so the value is spelled once on each
+   * side and the two MUST be changed together — the failure is silent and only
+   * visible for the moment a resize is in flight.
    */
   windowBackground: string;
 }
@@ -76,8 +75,8 @@ export interface ThemeDescriptor {
  * what enforces one entry per theme.
  */
 const THEME_BY_ID: Record<ThemeId, Omit<ThemeDescriptor, 'id'>> = {
-  light: { label: 'Light', appearance: 'light', windowBackground: '#f3f2ec' },
-  dark: { label: 'Dark', appearance: 'dark', windowBackground: '#141312' },
+  light: { label: 'Light', appearance: 'light', windowBackground: '#e9e9e9' },
+  dark: { label: 'Dark', appearance: 'dark', windowBackground: '#0d0d0d' },
 };
 
 export const THEMES: readonly ThemeDescriptor[] = THEME_IDS.map((id) => ({

@@ -4,7 +4,13 @@ import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { reloadForNewBundle } from '../stale-bundle';
-import { ErrorBoundary } from './error-boundary';
+import { ErrorBoundary, errorDetails } from './error-boundary';
+
+const { writeClipboardMock } = vi.hoisted(() => ({
+  writeClipboardMock: vi.fn(),
+}));
+
+vi.mock('../clipboard', () => ({ writeClipboard: writeClipboardMock }));
 
 (
   globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
@@ -148,6 +154,36 @@ describe('ErrorBoundary', () => {
     expect(container.textContent).toContain('Something went wrong.');
     expect(container.textContent).toContain('kaboom from a component');
     expect(container.querySelector('button')?.textContent).toBe('Reload');
+  });
+
+  it('shows the message and the stack in the box, and Copy details copies exactly that text', async () => {
+    const spy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    act(() => {
+      root.render(
+        <ErrorBoundary>
+          <Bomb />
+        </ErrorBoundary>,
+      );
+    });
+    spy.mockRestore();
+
+    const box =
+      container.querySelector('[data-slot="error-details"]')?.textContent ?? '';
+    expect(box.startsWith('Error: kaboom from a component')).toBe(true);
+    expect(box).toMatch(/\n\s+at /);
+    const copy = [...container.querySelectorAll('button')].find(
+      (node) => node.textContent === 'Copy details',
+    );
+    await act(async () => {
+      copy?.click();
+    });
+    expect(writeClipboardMock).toHaveBeenCalledWith(box);
+  });
+
+  it('puts the message in front of a stack that does not carry it', () => {
+    const error = new Error('boom');
+    error.stack = 'at somewhere (x.ts:1:1)';
+    expect(errorDetails(error)).toBe('boom\nat somewhere (x.ts:1:1)');
   });
 
   it('keeps a long message inside the box instead of past it', () => {

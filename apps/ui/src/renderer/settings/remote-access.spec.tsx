@@ -151,7 +151,7 @@ describe('RemoteAccess', () => {
     const fallbackPath = qrPathFor('http://192.168.1.42:47616');
     expect(qr.querySelector('path')!.getAttribute('d')).toBe(primaryPath);
     expect(qr.querySelector('path')!.getAttribute('d')).not.toBe(fallbackPath);
-    expect(container.textContent).toContain('482917');
+    expect(container.textContent).toContain('482 917');
     expect(container.textContent).toContain('iPhone — Safari');
   });
 
@@ -200,7 +200,7 @@ describe('RemoteAccess', () => {
     // Re-fetched rather than assumed on: enabling the setting does not by
     // itself mean the gateway bound its port.
     expect(geniro.getRemoteAccess).toHaveBeenCalledTimes(2);
-    expect(container.textContent).toContain('482917');
+    expect(container.textContent).toContain('482 917');
   });
 
   it('rolls the switch back when the write is refused', async () => {
@@ -226,15 +226,15 @@ describe('RemoteAccess', () => {
     });
     await mount();
     const regenerate = [...container.querySelectorAll('button')].find((b) =>
-      b.textContent?.includes('Regenerate'),
+      b.textContent?.includes('New code'),
     )!;
     await act(async () => {
       regenerate.dispatchEvent(new MouseEvent('click', { bubbles: true }));
       await Promise.resolve();
     });
     expect(geniro.regenerateRemotePairingCode).toHaveBeenCalled();
-    expect(container.textContent).toContain('110033');
-    expect(container.textContent).not.toContain('482917');
+    expect(container.textContent).toContain('110 033');
+    expect(container.textContent).not.toContain('482 917');
   });
 
   // A paired device is never sent the code (`redactRemoteAccessForRemote`),
@@ -259,7 +259,7 @@ describe('RemoteAccess', () => {
     );
 
     const regenerate = [...container.querySelectorAll('button')].find((b) =>
-      b.textContent?.includes('Regenerate'),
+      b.textContent?.includes('New code'),
     )!;
     await act(async () => {
       regenerate.dispatchEvent(new MouseEvent('click', { bubbles: true }));
@@ -297,7 +297,7 @@ describe('RemoteAccess', () => {
       await Promise.resolve();
     });
     expect(geniro.revokeRemoteDevice).toHaveBeenCalledWith('device-1');
-    expect(container.textContent).toContain('None yet');
+    expect(container.textContent).toContain('No device has paired yet');
   });
 });
 
@@ -322,7 +322,9 @@ describe('RemoteAccess under StrictMode', () => {
     });
 
     // The live pairing code only renders once `setState` actually landed.
-    expect(strictContainer.textContent).toContain(LISTENING.pairingCode!);
+    expect(strictContainer.textContent).toContain(
+      LISTENING.pairingCode!.replace(/^(\d{3})(\d{3})$/, '$1 $2'),
+    );
 
     await act(async () => strictRoot.unmount());
     strictContainer.remove();
@@ -338,6 +340,7 @@ describe('RemoteAccess — the public address', () => {
       url: 'https://keyword-portsmouth.trycloudflare.com',
       error: null,
       detail: null,
+      unchecked: false,
     },
   };
 
@@ -349,6 +352,7 @@ describe('RemoteAccess — the public address', () => {
       url: null,
       error: null,
       detail: 'lookup argotunnel.com on 100.95.0.253:53: i/o timeout',
+      unchecked: false,
     },
   };
 
@@ -403,6 +407,31 @@ describe('RemoteAccess — the public address', () => {
     );
   });
 
+  it('warns, beside the address, when this Mac could not verify it', async () => {
+    geniro.getRemoteAccess.mockResolvedValue({
+      ...OPEN,
+      tunnel: { ...OPEN.tunnel, unchecked: true },
+    } satisfies RemoteAccessState);
+    await mount();
+
+    const warning = container.querySelector('[data-slot="tunnel-unchecked"]');
+    expect(warning?.textContent).toContain(
+      'could not be verified from this Mac',
+    );
+    expect(container.textContent).toContain(
+      'https://keyword-portsmouth.trycloudflare.com',
+    );
+  });
+
+  it('shows no warning beside an address it saw answer', async () => {
+    geniro.getRemoteAccess.mockResolvedValue(OPEN);
+    await mount();
+
+    expect(
+      container.querySelector('[data-slot="tunnel-unchecked"]'),
+    ).toBeNull();
+  });
+
   it('closes it on the second press, through the other channel', async () => {
     geniro.getRemoteAccess.mockResolvedValue(OPEN);
     geniro.stopRemoteTunnel.mockResolvedValue(LISTENING);
@@ -426,6 +455,7 @@ describe('RemoteAccess — the public address', () => {
         url: null,
         error: 'ngrok stopped (exit 1): authentication failed',
         detail: null,
+        unchecked: false,
       },
     } satisfies RemoteAccessState);
     await mount();
@@ -439,7 +469,7 @@ describe('RemoteAccess — the public address', () => {
     geniro.getRemoteAccess.mockResolvedValue(CONNECTING);
     await mount();
 
-    expect(container.textContent).toContain('Connecting…');
+    expect(container.textContent).toContain('Starting a tunnel…');
     expect(
       container.querySelector('[data-slot="tunnel-detail"]')?.textContent,
     ).toBe(
@@ -463,7 +493,7 @@ describe('RemoteAccess — the public address', () => {
 
     expect(geniro.stopRemoteTunnel).toHaveBeenCalledOnce();
     expect(geniro.startRemoteTunnel).not.toHaveBeenCalled();
-    expect(container.textContent).not.toContain('Connecting…');
+    expect(container.textContent).not.toContain('Starting a tunnel…');
   });
 
   it('does not read as connecting when a read lands while a close is out', async () => {
@@ -478,7 +508,7 @@ describe('RemoteAccess — the public address', () => {
     });
 
     expect(container.textContent).not.toContain('https://keyword-portsmouth');
-    expect(container.textContent).not.toContain('Connecting…');
+    expect(container.textContent).not.toContain('Starting a tunnel…');
     expect(tunnelButton().disabled).toBe(true);
   });
 
@@ -489,7 +519,7 @@ describe('RemoteAccess — the public address', () => {
 
     await act(async () => tunnelButton().click());
 
-    expect(container.textContent).toContain('Connecting…');
+    expect(container.textContent).toContain('Starting a tunnel…');
     expect(tunnelButton().textContent).toBe('Cancel');
     expect(tunnelButton().disabled).toBe(false);
   });
@@ -508,7 +538,7 @@ describe('RemoteAccess — the public address', () => {
       await act(async () => {
         await vi.advanceTimersByTimeAsync(REMOTE_ACCESS_POLL_MS);
       });
-      expect(container.textContent).toContain('Connecting…');
+      expect(container.textContent).toContain('Starting a tunnel…');
 
       const before = geniro.getRemoteAccess.mock.calls.length;
       await act(async () => {
@@ -572,7 +602,7 @@ describe('RemoteAccess — staying current without a press', () => {
       window.dispatchEvent(new Event('focus'));
     });
 
-    expect(container.textContent).toContain('730512');
+    expect(container.textContent).toContain('730 512');
     expect(container.textContent).toContain('Pixel — Chrome');
   });
 
@@ -588,7 +618,7 @@ describe('RemoteAccess — staying current without a press', () => {
       await vi.advanceTimersByTimeAsync(REMOTE_ACCESS_POLL_MS);
     });
 
-    expect(container.textContent).toContain('730512');
+    expect(container.textContent).toContain('730 512');
     expect(container.textContent).toContain('Pixel — Chrome');
   });
 
@@ -652,12 +682,12 @@ describe('RemoteAccess — staying current without a press', () => {
     await act(async () => {
       await vi.advanceTimersByTimeAsync(59_000);
     });
-    expect(container.textContent).toContain('482917');
+    expect(container.textContent).toContain('482 917');
 
     await act(async () => {
       await vi.advanceTimersByTimeAsync(3_000);
     });
-    expect(container.textContent).toContain('905114');
+    expect(container.textContent).toContain('905 114');
   });
 
   it('never lets a read issued BEFORE a press land over that press', async () => {
@@ -680,18 +710,18 @@ describe('RemoteAccess — staying current without a press', () => {
     });
 
     const regenerate = [...container.querySelectorAll('button')].find((b) =>
-      b.textContent?.includes('Regenerate'),
+      b.textContent?.includes('New code'),
     )!;
     await act(async () => {
       regenerate.dispatchEvent(new MouseEvent('click', { bubbles: true }));
     });
-    expect(container.textContent).toContain('110033');
+    expect(container.textContent).toContain('110 033');
 
     await act(async () => {
       answerStaleRead(LISTENING);
     });
-    expect(container.textContent).toContain('110033');
-    expect(container.textContent).not.toContain('482917');
+    expect(container.textContent).toContain('110 033');
+    expect(container.textContent).not.toContain('482 917');
   });
 
   it('says so when the gateway cannot be read', async () => {
@@ -719,17 +749,21 @@ describe('RemoteAccess — explanations', () => {
     geniro.getRemoteAccess.mockResolvedValue(LISTENING);
     await mount();
 
-    for (const label of [
-      'Links',
-      'Internet address',
+    for (const group of [
+      'Open on a device',
       'Pairing code',
       'Paired devices',
-      'Devices',
     ]) {
+      const heading = [...container.querySelectorAll('h2')].find(
+        (h) => h.textContent === group,
+      );
+      expect(heading?.getAttribute('title'), group).toBeTruthy();
+    }
+    for (const label of ['Internet address']) {
       expect(aboutTrigger(label), label).not.toBeNull();
     }
     const regenerate = [...container.querySelectorAll('button')].find((b) =>
-      b.textContent?.includes('Regenerate'),
+      b.textContent?.includes('New code'),
     )!;
     expect(regenerate.title).toContain('Replace the pairing code');
     const tunnel = [...container.querySelectorAll('button')].find((b) =>
@@ -749,6 +783,29 @@ describe('RemoteAccess — explanations', () => {
       })),
     });
     await mount();
-    expect(container.textContent).toContain('7 devices are paired.');
+    const devices = container.querySelector('[aria-label="Paired devices"]');
+    expect(devices?.querySelector('.tabular-nums')?.textContent).toBe('7');
+  });
+
+  it('explains the switch by its state: off, the port stays closed', async () => {
+    geniro.getRemoteAccess.mockResolvedValue(OFF);
+    await mount();
+    expect(container.textContent).toContain(
+      'Off, the port is never opened at all.',
+    );
+  });
+
+  it('drops that line once listening, and dates each paired device by when it paired', async () => {
+    geniro.getRemoteAccess.mockResolvedValue(LISTENING);
+    await mount();
+    expect(container.textContent).not.toContain(
+      'Off, the port is never opened at all.',
+    );
+    const [device] = LISTENING.devices;
+    const date = new Date(device!.pairedAt).toLocaleDateString([], {
+      month: 'short',
+      day: 'numeric',
+    });
+    expect(container.textContent).toContain(`Paired ${date}`);
   });
 });

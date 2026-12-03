@@ -11,6 +11,7 @@ import { installRemoteBridge } from './remote/install-remote-bridge';
 import { isRemoteRuntime, readSession } from './remote/remote-session';
 import { recoverFromStaleBundles } from './stale-bundle';
 import { initTheme, setThemePreference } from './theme/apply-theme';
+import { installWindowControlsInset } from './window-controls';
 
 /**
  * FIRST statement, ahead of everything that could read `window.geniro` —
@@ -78,6 +79,9 @@ if (container) {
         })),
       );
       return;
+    }
+    if (!isRemoteRuntime()) {
+      installWindowControlsInset(window.geniro);
     }
     void renderLoadedApp(root, () => import('./App'));
   }

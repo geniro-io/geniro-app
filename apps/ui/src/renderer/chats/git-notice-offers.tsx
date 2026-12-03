@@ -13,7 +13,7 @@ import type { GitNotice } from './use-git-info';
  * caramel.
  */
 export const offerLink = cva(
-  'h-auto shrink-0 p-0 text-xs underline underline-offset-4',
+  'shrink-0 p-0 text-xs underline underline-offset-4',
   {
     variants: {
       tone: {

@@ -274,7 +274,6 @@ describe('workingAgentRows', () => {
         waitingFor: ['Researcher'],
       });
       expect(stateOf(rows, 'call-2')).toBe('working');
-      expect(workingAgentsSummary(rows)).toBe('1 working · 1 waiting');
     });
 
     it('reads as working while it is not held', () => {
@@ -386,106 +385,6 @@ describe('workingAgentRows', () => {
   });
 });
 
-describe('workingAgentsSummary', () => {
-  const row = (state: WorkingAgentRow['state']): WorkingAgentRow =>
-    ({ state }) as WorkingAgentRow;
-
-  it.each<[readonly WorkingAgentRow['state'][], string]>([
-    [['working', 'quiet', 'queued'], '2 working · 1 queued'],
-    [['queued'], '1 queued'],
-    [['finished', 'finished'], '2 finished'],
-    [['finished', 'failed', 'stopped'], '1 finished · 1 failed · 1 stopped'],
-    [['working', 'finished'], '1 working · 1 finished'],
-  ])('%j reads %s', (states, expected) => {
-    expect(workingAgentsSummary(states.map(row))).toBe(expected);
-  });
-});
-
-describe('leadWorkingAgent', () => {
-  const row = (
-    callId: string,
-    calleeKey: string,
-    state: WorkingAgentRow['state'],
-  ): WorkingAgentRow => ({ callId, calleeKey, state }) as WorkingAgentRow;
-  const nothingUnseen = (): boolean => false;
-
-  it('has no lead with no rows', () => {
-    expect(leadWorkingAgent([], nothingUnseen)).toBeNull();
-  });
-
-  it('puts someone working, then anyone else live, over an unseen failure', () => {
-    const failed = row('call-3', 'qa', 'failed');
-    const working = row('call-1', 'engineer', 'working');
-    const queued = row('call-2', 'researcher', 'queued');
-    const unseen = (item: WorkingAgentRow): boolean => item === failed;
-
-    expect(leadWorkingAgent([failed, queued, working], unseen)?.lead).toBe(
-      working,
-    );
-    expect(leadWorkingAgent([failed, queued], unseen)?.lead).toBe(queued);
-  });
-
-  it('puts an unseen failure over the settled once nobody is live', () => {
-    const failed = row('call-1', 'qa', 'failed');
-    const rows = [row('call-2', 'engineer', 'finished'), failed];
-
-    expect(leadWorkingAgent(rows, (item) => item === failed)?.lead).toBe(
-      failed,
-    );
-  });
-
-  it('puts a seen failure behind everyone live', () => {
-    const queued = row('call-1', 'engineer', 'queued');
-    const rows = [row('call-2', 'qa', 'failed'), queued];
-
-    expect(leadWorkingAgent(rows, nothingUnseen)?.lead).toBe(queued);
-  });
-
-  it('takes the newest of those working, over one queued ahead of it', () => {
-    const newest = row('call-2', 'engineer', 'working');
-    const rows = [
-      row('call-3', 'qa', 'queued'),
-      newest,
-      row('call-1', 'researcher', 'working'),
-    ];
-
-    expect(leadWorkingAgent(rows, nothingUnseen)?.lead).toBe(newest);
-  });
-
-  it('counts every other live conversation, two of one agent as two, leaving out the settled', () => {
-    const rows = [
-      row('call-1', 'engineer', 'working'),
-      row('call-2', 'engineer', 'queued'),
-      row('call-3', 'qa', 'quiet'),
-      row('call-4', 'qa', 'queued'),
-      row('call-5', 'researcher', 'finished'),
-    ];
-
-    expect(leadWorkingAgent(rows, nothingUnseen)?.others).toBe(3);
-  });
-
-  it('counts only the other live conversations beside an unseen failure', () => {
-    const failed = row('call-1', 'qa', 'failed');
-    const rows = [
-      failed,
-      row('call-3', 'engineer', 'working'),
-      row('call-2', 'researcher', 'working'),
-    ];
-
-    expect(leadWorkingAgent(rows, (item) => item === failed)?.others).toBe(1);
-  });
-
-  it('counts the run’s other conversations when nobody is live', () => {
-    const rows = [
-      row('call-1', 'engineer', 'finished'),
-      row('call-2', 'qa', 'failed'),
-      row('call-3', 'engineer', 'stopped'),
-    ];
-
-    expect(leadWorkingAgent(rows, nothingUnseen)?.others).toBe(2);
-  });
-});
-
 describe('a member the run removed mid-run', () => {
   it('reads leaving while its call is out, and left once it is not', () => {
     const leaving = rowsOf({
@@ -513,5 +412,83 @@ describe('a member the run removed mid-run', () => {
       departedMembers: ['reviewer'],
     });
     expect(rows[0]?.departure).toBeNull();
+  });
+});
+
+function rowIn(
+  callId: string,
+  callee: string,
+  state: WorkingAgentRow['state'],
+): WorkingAgentRow {
+  return {
+    conversationId: callId,
+    callId,
+    callIds: [callId],
+    callee,
+    calleeKey: callee.toLowerCase(),
+    caller: null,
+    callerKey: null,
+    title: null,
+    state,
+    departure: null,
+    waitingFor: [],
+    startedAt: null,
+    clocks: [],
+  };
+}
+
+describe('workingAgentsSummary', () => {
+  it('counts each state that has rows, in the order the shelf reads them', () => {
+    expect(
+      workingAgentsSummary([
+        rowIn('call-1', 'A', 'finished'),
+        rowIn('call-2', 'B', 'working'),
+        rowIn('call-3', 'C', 'failed'),
+        rowIn('call-4', 'D', 'queued'),
+        rowIn('call-5', 'E', 'working'),
+      ]),
+    ).toBe('2 working · 1 queued · 1 finished · 1 failed');
+  });
+
+  it('counts a quiet agent as working and leaves out a state there is none of', () => {
+    expect(workingAgentsSummary([rowIn('call-1', 'A', 'quiet')])).toBe(
+      '1 working',
+    );
+  });
+
+  it('is empty with no rows', () => {
+    expect(workingAgentsSummary([])).toBe('');
+  });
+});
+
+describe('leadWorkingAgent', () => {
+  it('leads with whoever works, and counts the other live agents', () => {
+    const rows = [
+      rowIn('call-1', 'A', 'finished'),
+      rowIn('call-2', 'B', 'failed'),
+      rowIn('call-3', 'C', 'waiting'),
+      rowIn('call-4', 'D', 'working'),
+    ];
+
+    expect(leadWorkingAgent(rows, () => true)).toEqual({
+      lead: rows[3],
+      others: 1,
+    });
+  });
+
+  it('leads with an unseen failure once nobody is live, and with the first agent otherwise', () => {
+    const rows = [
+      rowIn('call-1', 'A', 'finished'),
+      rowIn('call-2', 'B', 'failed'),
+    ];
+
+    expect(
+      leadWorkingAgent(rows, (row) => row.callee === 'B')?.lead.callee,
+    ).toBe('B');
+    expect(leadWorkingAgent(rows, () => false)?.lead.callee).toBe('A');
+  });
+
+  it('is null with no rows', () => {
+    expect(leadWorkingAgent([], () => false)).toBeNull();
   });
 });

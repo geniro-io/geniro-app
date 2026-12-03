@@ -68,33 +68,33 @@ export function HeldProblems({
       role={role}
       data-slot={slot}
       className={cn(
-        'flex flex-col gap-1 rounded-control p-3 text-sm',
-        blocking ? 'bg-destructive/10' : 'bg-warning/10',
+        'flex flex-col gap-[4px] rounded-control px-[12px] py-[10px] text-[13px]',
+        blocking ? 'bg-destructive-soft' : 'bg-attention-soft',
         className,
       )}>
       <p
         className={cn(
-          'flex items-center gap-1.5 font-medium',
-          blocking ? 'text-destructive' : 'text-warning',
+          'm-0 flex items-center gap-[6px] font-medium',
+          blocking ? 'text-destructive' : 'text-attention',
         )}>
-        <TriangleAlert aria-hidden="true" className="size-3.5" />
+        <TriangleAlert aria-hidden="true" className="size-[14px]" />
         {heading ?? headingOf(problems)}
       </p>
       <ul
         data-slot="held-problems-list"
-        className="-mr-2 flex max-h-[min(40vh,20rem)] flex-col gap-1 overflow-y-auto pr-2 text-foreground/80">
+        className="-mr-[8px] flex max-h-[min(40vh,20rem)] flex-col gap-[4px] overflow-y-auto pr-[8px] text-foreground/80">
         {shown.map((problem) => (
           <li
             key={problem.key}
             data-level={problem.level}
-            className="flex items-center gap-2">
+            className="flex items-center gap-[8px]">
             <span className="min-w-0 flex-1">{problem.message}</span>
             {problem.fix ? (
               <Button
                 type="button"
                 size="sm"
                 variant="outline"
-                className="h-7 shrink-0 rounded-control px-2.5 text-sm"
+                className="shrink-0 px-[10px]"
                 onClick={problem.fix.run}>
                 {problem.fix.label}
               </Button>
@@ -108,7 +108,7 @@ export function HeldProblems({
           size="sm"
           variant="ghost"
           aria-expanded={showAll}
-          className="h-7 self-start rounded-control px-2 text-sm text-muted-foreground"
+          className="self-start px-[8px] text-muted-foreground"
           onClick={() => setShowAll((open) => !open)}>
           {showAll ? 'Show fewer' : `Show all ${rows.length}`}
         </Button>

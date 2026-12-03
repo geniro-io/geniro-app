@@ -8,6 +8,7 @@ import {
 } from '../../agents/chat.types';
 import { AgentKindSchema } from '../../runs/runs.types';
 import {
+  TASK_BLOCKED_BY_MAX,
   TASK_DESCRIPTION_MAX,
   TASK_LABEL_MAX,
   TASK_LABELS_MAX,
@@ -54,6 +55,18 @@ const labelsSchema = z
   .max(TASK_LABELS_MAX);
 
 /**
+ * The ids of the cards this card waits on. Whether each one exists, sits on
+ * the same board and closes no loop is the service's to check — it needs the
+ * board.
+ */
+const blockedBySchema = z
+  .array(z.string().min(1).max(200))
+  .max(TASK_BLOCKED_BY_MAX)
+  .describe(
+    'Ids of cards of the same project this card waits on; the autopilot starts it only once all are done',
+  );
+
+/**
  * Which project's board to list.
  *
  * A DTO rather than a bare `@Query('projectId')`, and the difference is not
@@ -79,6 +92,7 @@ export const createTaskSchema = z.object({
   /** Omitted = `backlog`, where a jotted-down task belongs until it is queued. */
   status: TaskStatusSchema.optional(),
   labels: labelsSchema.optional(),
+  blockedBy: blockedBySchema.optional(),
   priority: TaskPrioritySchema.optional(),
   dueDate: z.iso.date().optional(),
   /** Omitted = run in the project's folder. See `Task.folder`. */
@@ -121,6 +135,8 @@ export const updateTaskSchema = z
     /** Explicit null clears the description; an omitted key leaves it alone. */
     description: z.string().max(TASK_DESCRIPTION_MAX).nullable().optional(),
     labels: labelsSchema.optional(),
+    /** REPLACES the whole list; [] clears it. */
+    blockedBy: blockedBySchema.optional(),
     priority: TaskPrioritySchema.optional(),
     dueDate: z.iso.date().nullable().optional(),
     /**

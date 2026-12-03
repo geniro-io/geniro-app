@@ -20,7 +20,10 @@ import {
 import { EXTERNAL_LINK_SCHEMES } from '../shared/link-schemes';
 import { SEARCH_MODEL_DIR_NAME } from '../shared/search-model';
 import { themeWindowBackground } from '../shared/themes';
+import { AgentOptionsPush } from './agent-options-push';
 import { installApplicationMenu } from './app-menu';
+import { appSettingsSnapshotOf } from './app-settings';
+import { AppSettingsSnapshotPush } from './app-settings-push';
 import { guardArtifactFrameNavigations } from './artifact-frame-navigation';
 import { AutopilotConductor } from './autopilot-conductor';
 import { BrowserService } from './browser/browser-service';
@@ -220,6 +223,11 @@ const toolUsageConfigPush = new ToolUsageConfigPush((message) => {
     source: 'tool-usage-config',
   });
 });
+const agentOptionsPush = new AgentOptionsPush((message) => {
+  void reportMainLog(supervisor.getHandle(), 'warn', message, {
+    source: 'agent-options',
+  });
+});
 const commandCenterInstructionsPush = new CommandCenterInstructionsPush(
   (message) => {
     void reportMainLog(supervisor.getHandle(), 'warn', message, {
@@ -261,8 +269,17 @@ const resourceAlertsConfigPush = new ResourceAlertsConfigPush((message) => {
     source: 'resource-alerts-config',
   });
 });
+const appSettingsSnapshotPush = new AppSettingsSnapshotPush((message) => {
+  void reportMainLog(supervisor.getHandle(), 'warn', message, {
+    source: 'app-settings-snapshot',
+  });
+});
 onSettingsWritten((settings) => {
   notifySettingsChanged(BrowserWindow.getAllWindows());
+  void appSettingsSnapshotPush.pushIfChanged(
+    supervisor.getHandle(),
+    appSettingsSnapshotOf(settings),
+  );
   void shareConfigPush.pushIfChanged(supervisor.getHandle(), settings.sharing);
   void keptSessionConfigPush.pushIfChanged(supervisor.getHandle(), {
     idleMinutes: settings.keptSessionIdleMinutes,
@@ -270,6 +287,9 @@ onSettingsWritten((settings) => {
   });
   void toolUsageConfigPush.pushIfChanged(supervisor.getHandle(), {
     toolCallLogRetentionDays: settings.toolCallLogRetentionDays,
+  });
+  void agentOptionsPush.pushIfChanged(supervisor.getHandle(), {
+    options: settings.agentOptions,
   });
   void commandCenterInstructionsPush.pushIfChanged(supervisor.getHandle(), {
     instructions: settings.commandCenterInstructions,
@@ -305,7 +325,9 @@ const searchModel = new SearchModelService({
   systemVersion: process.getSystemVersion(),
   readSwitch: () => readSettings().semanticSearch.enabled,
   writeSwitch: (enabled) => {
-    updateSettings({ semanticSearch: { enabled } });
+    updateSettings({
+      semanticSearch: { ...readSettings().semanticSearch, enabled },
+    });
   },
   download: (manifest, input) =>
     new SearchModelDownloader({
@@ -774,6 +796,12 @@ function createWindow(): void {
 
   win.on('ready-to-show', () => win.show());
 
+  const sendFullScreen = (): void => {
+    win.webContents.send(IPC.onWindowFullScreen, win.isFullScreen());
+  };
+  win.on('enter-full-screen', sendFullScreen);
+  win.on('leave-full-screen', sendFullScreen);
+
   // `will-navigate` is the main frame's alone. The one subframe is a sandboxed
   // artifact page, and neither its sandbox nor its CSP stops a link in it from
   // navigating the frame itself, which then goes blank.
@@ -783,6 +811,7 @@ function createWindow(): void {
 
   const loads = recoverRendererLoads(win, load);
   win.webContents.on('did-finish-load', () => {
+    sendFullScreen();
     // Worded off the failure count rather than reported as a plain success,
     // because this fires for Chromium's ERROR PAGE too — and it keeps the
     // failed URL, so the two are indistinguishable from here. Measured against
@@ -839,11 +868,14 @@ function reapWorktrees(handle: DaemonHandle): void {
     });
 }
 
-/** What the daemon searches with right now: the switch, the models on disk and the power source. */
+/** What the daemon searches with right now: the switch, what it indexes, the models on disk and the power source. */
 function searchConfigNow(): SearchConfig {
   const { model, pendingModel } = searchModel.daemonModels();
+  const semantic = readSettings().semanticSearch;
   return searchConfigOf({
-    switchOn: readSettings().semanticSearch.enabled,
+    switchOn: semantic.enabled,
+    sources: semantic.sources,
+    chatWindowDays: semantic.chatWindowDays,
     model,
     pendingModel,
     onBattery: app.isReady() && powerMonitor.isOnBatteryPower(),
@@ -869,6 +901,7 @@ function pushDaemonConfig(handle: DaemonHandle): void {
   void toolUsageConfigPush.push(handle, {
     toolCallLogRetentionDays: settings.toolCallLogRetentionDays,
   });
+  void agentOptionsPush.push(handle, { options: settings.agentOptions });
   void commandCenterInstructionsPush.push(handle, {
     instructions: settings.commandCenterInstructions,
   });
@@ -877,6 +910,7 @@ function pushDaemonConfig(handle: DaemonHandle): void {
   void lessonsConfigPush.push(handle, settings.lessons);
   void knowledgeConfigPush.push(handle, settings.knowledge);
   void resourceAlertsConfigPush.push(handle, settings.resourceAlerts);
+  void appSettingsSnapshotPush.push(handle, appSettingsSnapshotOf(settings));
 }
 
 /**

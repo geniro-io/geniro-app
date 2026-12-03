@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { UsersRound } from 'lucide-react';
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
@@ -68,11 +69,63 @@ describe('TabStrip', () => {
     expect(strip.scrollLeft).toBe(0);
   });
 
+  it('draws a tab’s mark inside the tab, after its label and count', () => {
+    act(() => {
+      root.render(
+        <TabStrip<Id>
+          label="Sections"
+          idPrefix="sections"
+          tabs={[
+            { id: 'first', label: 'First' },
+            {
+              id: 'second',
+              label: 'Second',
+              count: 2,
+              mark: <i data-testid="mark" />,
+            },
+          ]}
+          value="first"
+          onSelect={() => undefined}
+        />,
+      );
+    });
+
+    const tab = container.querySelector('#sections-tab-second')!;
+    expect(tab.lastElementChild?.getAttribute('data-testid')).toBe('mark');
+  });
+
   it('draws a count given as text after the label', () => {
     draw('first');
 
     expect(container.querySelector('#sections-tab-second')?.textContent).toBe(
       'Second200+',
     );
+  });
+
+  it('draws a tab’s icon before its label', () => {
+    act(() => {
+      root.render(
+        <TabStrip<Id>
+          label="Sections"
+          idPrefix="sections"
+          tabs={[
+            { id: 'first', label: 'First', icon: UsersRound },
+            { id: 'second', label: 'Second' },
+          ]}
+          value="first"
+          onSelect={() => undefined}
+        />,
+      );
+    });
+    const first = container.querySelector<HTMLElement>(
+      '[role="tab"]#sections-tab-first',
+    )!;
+    const second = container.querySelector<HTMLElement>(
+      '[role="tab"]#sections-tab-second',
+    )!;
+
+    expect(first.querySelector('[data-slot="tab-icon"]')).not.toBeNull();
+    expect(first.firstElementChild?.getAttribute('data-slot')).toBe('tab-icon');
+    expect(second.querySelector('[data-slot="tab-icon"]')).toBeNull();
   });
 });

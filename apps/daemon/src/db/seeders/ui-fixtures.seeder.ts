@@ -1,4 +1,4 @@
-import { spawn } from 'node:child_process';
+import { type ChildProcess, spawn } from 'node:child_process';
 import { mkdirSync, openSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -6,11 +6,27 @@ import { join } from 'node:path';
 import { Seeder } from '@mikro-orm/seeder';
 import type { EntityManager } from '@mikro-orm/sqlite';
 
+import { environment } from '../../environments';
+import {
+  callMembershipLookupOf,
+  callMembershipOf,
+} from '../../v1/agents/utils/call-membership';
 import { PULL_REQUEST_SCAN_VERSION } from '../../v1/agents/utils/pull-request-capture';
+import {
+  parsePullRequestUrl,
+  type PullRequestHostKind,
+  storedRefFields,
+} from '../../v1/agents/utils/pull-request-ref';
 import { searchIndexText } from '../../v1/agents/utils/searchable-text';
+import { CommandCenterRosterEntry } from '../../v1/command-center/entity/command-center-roster.entity';
+import { Goal } from '../../v1/runs/entity/goal.entity';
 import { Item } from '../../v1/runs/entity/item.entity';
+import { NodeState } from '../../v1/runs/entity/node-state.entity';
 import { Run } from '../../v1/runs/entity/run.entity';
+import { RunGroup } from '../../v1/runs/entity/run-group.entity';
 import { AgentKind, type ItemKind } from '../../v1/runs/runs.types';
+import { writeChangesRepo } from './fixture-changes-repo';
+import { releaseTeamRun } from './fixture-release-run';
 
 /**
  * Conversations that put the chat surface's harder states on screen, so they
@@ -23,7 +39,7 @@ import { AgentKind, type ItemKind } from '../../v1/runs/runs.types';
  * screenshot and not repeatable.
  *
  * **The pull requests are REAL and public.** The renderer resolves each ref
- * through the user's own `gh` (`main/github-prs.ts`), so a fabricated URL comes
+ * through the user's own `gh` or `glab` (`main/pull-requests.ts`), so a fabricated URL comes
  * back unresolved and draws the row's fallback — which is a different branch
  * from the one being looked at, and passes for it. Three open ones come from
  * `cli/cli` because this repo rarely has three at once; the merged ones are
@@ -34,12 +50,47 @@ import { AgentKind, type ItemKind } from '../../v1/runs/runs.types';
  * `payload` is another, so a hand-written INSERT is two chances to store a
  * shape the app cannot read, and it silently renders as an empty thread.
  */
-export class UiFixturesSeeder extends Seeder {
-  override async run(em: EntityManager): Promise<void> {
-    const cwd = process.env.GENIRO_SEED_CWD ?? process.cwd();
-    await clearPreviousFixtures(em);
+export interface UiFixturesContext {
+  /** Where the git folders the chats open on are written; the stand profile's own `stand-folders` by default. */
+  foldersDir?: string;
+}
 
-    this.chat(em, {
+export class UiFixturesSeeder extends Seeder<UiFixturesContext> {
+  override async run(
+    em: EntityManager,
+    context: UiFixturesContext = {},
+  ): Promise<void> {
+    const cwd = seedCwd();
+    await clearFixtureRuns(em, FIXTURE_ID_PREFIX);
+    await em.nativeDelete(RunGroup, { id: { $like: `${FIXTURE_ID_PREFIX}%` } });
+    const atlas = fixtureId('group-atlas');
+    const geniroApp = fixtureId('group-geniro-app');
+    const created = new Date();
+    em.create(RunGroup, {
+      id: atlas,
+      name: 'Atlas',
+      color: 'indigo',
+      position: 0,
+      collapsed: false,
+      createdAt: created,
+      updatedAt: created,
+    });
+    em.create(RunGroup, {
+      id: geniroApp,
+      name: 'Geniro app',
+      color: 'teal',
+      position: 1,
+      collapsed: false,
+      createdAt: created,
+      updatedAt: created,
+    });
+    const changesFolder = join(
+      context.foldersDir ?? join(environment.userDataDir, 'stand-folders'),
+      'atlas-changes',
+    );
+    const startSha = writeChangesRepo(changesFolder);
+
+    writeChat(em, {
       id: 'untracked-subagents',
       title: 'Sub-agents — tracking lost',
       minutesAgo: 1,
@@ -70,13 +121,29 @@ export class UiFixturesSeeder extends Seeder {
     });
 
     // THREE chips, each narrower than a lone one, plus `All 6`.
-    this.chat(em, {
+    writeChat(em, {
       id: 'shelf-three-open',
+      extra: { groupId: atlas },
       title: 'Shelf — three open pull requests',
       minutesAgo: 4,
       cwd,
       pullRequests: [...OPEN, ...MERGED],
       items: [say('open a few reviews'), reply('Done.'), turnComplete()],
+    });
+
+    writeChat(em, {
+      id: 'shelf-gitlab-merge-request',
+      extra: { groupId: atlas },
+      title: 'Shelf — a merge request on a self-hosted GitLab',
+      minutesAgo: 6,
+      cwd,
+      pullRequests: [gitlabMergeRequestRef(3)],
+      items: [
+        say('open a merge request for the retry change'),
+        ...glabMrCreate('toolu_seed_glab_mr'),
+        reply('The merge request is up for review.'),
+        turnComplete(),
+      ],
     });
 
     // The gallery card, with EVERY tile state on screen at once — two that
@@ -88,8 +155,9 @@ export class UiFixturesSeeder extends Seeder {
     // down with it. The markdown image in
     // the reply above it is the same picture reached the other way, which is
     // what makes the shared zoom viewer comparable between the two.
-    this.chat(em, {
+    writeChat(em, {
       id: 'gallery-card',
+      extra: { groupId: geniroApp },
       title: 'Gallery — a set of pictures, and the ways a tile can fail',
       minutesAgo: 2,
       // This fixture's own cwd, NOT the shared one: its tiles name real files
@@ -134,8 +202,14 @@ export class UiFixturesSeeder extends Seeder {
 
     // ONE wide chip and `All 4` — what a thread on a single branch has always
     // shown, kept here so the change is visibly scoped to the several case.
-    this.chat(em, {
+    writeChat(em, {
       id: 'shelf-one-open',
+      extra: {
+        groupId: atlas,
+        contextTokens: 118_000,
+        contextWindowTokens: 200_000,
+        contextEstimated: true,
+      },
       title: 'Shelf — one open, three merged',
       minutesAgo: 9,
       cwd,
@@ -145,8 +219,9 @@ export class UiFixturesSeeder extends Seeder {
 
     // NOTHING open: the newest settled one still earns a chip, because "this
     // thread produced this" is worth naming even when nothing is left to do.
-    this.chat(em, {
+    writeChat(em, {
       id: 'shelf-all-settled',
+      extra: { groupId: atlas },
       title: 'Shelf — all settled',
       minutesAgo: 26,
       cwd,
@@ -165,9 +240,10 @@ export class UiFixturesSeeder extends Seeder {
     // `readLaunchHandle` refuses; those two are listed only because `shell_open`
     // says they were detached. Both halves have to be here, or the fixture
     // proves whichever one it happens to contain.
-    const shells = writeShellLogs();
-    this.chat(em, {
+    const shells = writeShellLogs(em.config.get('dbName'));
+    writeChat(em, {
       id: 'shells-detached',
+      extra: { groupId: geniroApp },
       title: 'Shells — four detached commands',
       minutesAgo: 2,
       cwd,
@@ -199,7 +275,7 @@ export class UiFixturesSeeder extends Seeder {
     // fixture whose run is LIVE (see `status` on `chat`): a delegate reads as
     // running only while the run has not settled, and the count on the
     // sub-agent chip is the running half.
-    this.chat(em, {
+    writeChat(em, {
       id: 'shelf-fan-out',
       title: 'Shelf — a fan-out with a task list',
       minutesAgo: 1,
@@ -249,8 +325,9 @@ export class UiFixturesSeeder extends Seeder {
 
     // What the header gives up first, now the folder chip has left the side
     // that holds the truncating title.
-    this.chat(em, {
+    writeChat(em, {
       id: 'header-long-title',
+      extra: { groupId: geniroApp },
       title:
         'Header — a deliberately very long conversation title that has to give way before the figures do',
       minutesAgo: 51,
@@ -258,90 +335,86 @@ export class UiFixturesSeeder extends Seeder {
       pullRequests: [OPEN[1]!],
       items: [say('hello'), reply('Hi.'), turnComplete()],
     });
-  }
 
-  private chat(
-    em: EntityManager,
-    spec: {
-      /** Stable across runs — see {@link clearPreviousFixtures}. */
-      id: string;
-      title: string;
-      minutesAgo: number;
-      cwd: string;
-      /**
-       * `completed` unless the fixture is ABOUT a live thread.
-       *
-       * A `running` row is only true for as long as this daemon lives: the next
-       * boot reconciles every orphaned running chat run to `failed`, on purpose
-       * (`ChatService`), because a run whose process died mid-turn must not sit
-       * there claiming to work. So a fixture that needs one is a re-seed away
-       * rather than permanent — which is fine, since seeding takes a second and
-       * the alternative is a seeder that writes rows the daemon is right to
-       * distrust.
-       */
-      status?: 'completed' | 'running';
-      pullRequests?: PullRequestRef[];
-      items: SeedItem[];
-    },
-  ): void {
-    const at = new Date(Date.now() - spec.minutesAgo * 60_000);
-    const run = em.create(Run, {
-      id: fixtureId(spec.id),
-      status: spec.status ?? 'completed',
-      title: spec.title,
-      cwd: spec.cwd,
-      agentKind: AgentKind.Claude,
-      approval: 'ask',
-      createdAt: at,
-      updatedAt: at,
-      pullRequests:
-        spec.pullRequests === undefined
-          ? null
-          : JSON.stringify(
-              spec.pullRequests.map((ref, index) => ({
-                ...ref,
-                seq: index + 1,
-              })),
-            ),
-      // PAST the transcript, under the current scan version, so the daemon's
-      // own capture pass never reads these fixtures again — they hold no
-      // `gh pr create` for it to find.
-      pullRequestsScannedSeq: 999_999,
-      pullRequestsScanVersion: PULL_REQUEST_SCAN_VERSION,
+    writeChat(em, {
+      id: 'changes-since-start',
+      title: 'Changes — edits since the thread started',
+      minutesAgo: 14,
+      cwd: changesFolder,
+      items: [
+        say(
+          'Tighten the sidebar width clamp and leave the notes for the review.',
+        ),
+        reply(
+          'The clamp is committed. The README edit and the notes file are still in the working tree.',
+        ),
+        turnComplete(),
+      ],
+      extra: {
+        startSha,
+        startDirty: false,
+        contextTokens: 64_000,
+        contextWindowTokens: 200_000,
+        contextEstimated: false,
+      },
     });
-    spec.items.forEach((item, index) => {
-      const itemAt = new Date(Date.now() - (item.secondsAgo ?? 0) * 1000);
-      em.create(Item, {
-        runId: run.id,
-        seq: index + 1,
-        kind: item.kind,
-        role: item.role ?? null,
-        payload: JSON.stringify(item.payload),
-        // The one `Item` write that does not go through `persistItemAndEmit`,
-        // so it has to flatten for itself. Without this a seeded conversation
-        // is unsearchable for good, and a developer checking the search
-        // against fixtures would read a working feature as broken.
-        searchText: searchIndexText(item.payload),
-        createdAt: item.secondsAgo === undefined ? at : itemAt,
-        updatedAt: item.secondsAgo === undefined ? at : itemAt,
-      });
+
+    const release = releaseTeamRun(
+      em,
+      fixtureId('release-team-run'),
+      Date.now(),
+    );
+    writeChat(em, {
+      id: 'release-team-run',
+      title: 'Release 2.4.0 — the crew walks its stages',
+      minutesAgo: 30,
+      cwd,
+      team: release.team,
+      pullRequests: release.pullRequests,
+      items: release.items,
+      extra: release.extra,
     });
   }
 }
 
-interface PullRequestRef {
+/** A pull request a chat opened. `seq` is the row that reported it, when that is not its place in the list. */
+export interface PullRequestRef {
   owner: string;
   repo: string;
   number: number;
   url: string;
+  seq?: number;
+  kind?: PullRequestHostKind;
+  host?: string;
+  path?: string;
 }
 
-interface SeedItem {
+export interface SeedItem {
   kind: ItemKind;
   role?: string | null;
   payload: unknown;
+  /** The team member the row belongs to; null for the run's own rows. */
+  memberId?: string | null;
   /** When it landed, for rows whose CLOCK is the thing being looked at. */
   secondsAgo?: number;
+}
+
+/** A team run's identity and the rows each of its members keeps. */
+export interface TeamRunSpec {
+  /** The library team the run ran, by slug. */
+  teamId: string;
+  /** The team as the run kept it when it started (`teamSnapshotOf`). */
+  snapshot: string;
+  members: TeamRunMemberSpec[];
+}
+
+export interface TeamRunMemberSpec {
+  id: string;
+  agentKind: AgentKind;
+  status?: 'pending' | 'completed';
+  context?: { tokens: number; windowTokens: number; estimated: boolean };
+  promptCacheWarmups?: number;
+  promptCacheWarmupCostUsd?: number;
 }
 
 const ref = (owner: string, repo: string, number: number): PullRequestRef => ({
@@ -350,6 +423,56 @@ const ref = (owner: string, repo: string, number: number): PullRequestRef => ({
   number,
   url: `https://github.com/${owner}/${repo}/pull/${number}`,
 });
+
+const GITLAB_MERGE_REQUEST_URL =
+  'https://git.acme.dev/acme/platform/web/-/merge_requests/42';
+
+/** A merge request on a self-hosted GitLab, stored the way the capture pass stores one. */
+export function gitlabMergeRequestRef(seq?: number): PullRequestRef {
+  const parsed = parsePullRequestUrl(GITLAB_MERGE_REQUEST_URL);
+  if (parsed === null) {
+    throw new Error(`not a merge request URL: ${GITLAB_MERGE_REQUEST_URL}`);
+  }
+  return {
+    owner: parsed.owner,
+    repo: parsed.repo,
+    number: parsed.number,
+    url: parsed.url,
+    ...storedRefFields(parsed),
+    ...(seq === undefined ? {} : { seq }),
+  };
+}
+
+/** A `glab mr create` call and the result that prints the merge request's URL, as a rescan reads them. */
+export function glabMrCreate(callId: string): SeedItem[] {
+  return [
+    {
+      kind: 'tool_call',
+      payload: {
+        id: callId,
+        name: 'Bash',
+        input: {
+          command:
+            'glab mr create --fill --yes --target-branch main --source-branch feat/web-retry',
+        },
+      },
+    },
+    {
+      kind: 'tool_result',
+      payload: {
+        id: callId,
+        name: 'Bash',
+        result: [
+          'Creating merge request for feat/web-retry into main in acme/platform/web',
+          '',
+          '!42 Retry the web client on 429',
+          ` ${GITLAB_MERGE_REQUEST_URL}`,
+        ].join('\n'),
+        isError: false,
+      },
+    },
+  ];
+}
 
 /** Open, on a repository that reliably has several at once. */
 const OPEN: PullRequestRef[] = [
@@ -375,19 +498,19 @@ const MERGED: PullRequestRef[] = [
  * repo root. Dev-only code, run through `@swc-node/register` on the source, so
  * `__dirname` is this directory.
  */
-const REPO_ROOT = join(__dirname, '..', '..', '..', '..', '..');
+export const REPO_ROOT = join(__dirname, '..', '..', '..', '..', '..');
 
-const say = (text: string): SeedItem => ({
+export const say = (text: string): SeedItem => ({
   kind: 'message',
   role: 'user',
   payload: { text },
 });
-const reply = (text: string): SeedItem => ({
+export const reply = (text: string): SeedItem => ({
   kind: 'message',
   role: 'assistant',
   payload: { text },
 });
-const turnComplete = (): SeedItem => ({
+export const turnComplete = (): SeedItem => ({
   kind: 'turn_complete',
   payload: { usage: { costUsd: 0.42, durationMs: 21_000 } },
 });
@@ -406,7 +529,7 @@ const turnComplete = (): SeedItem => ({
  * through the image route. Two of the entries are deliberately broken — see the
  * fixture that uses this.
  */
-const gallery = (
+export const gallery = (
   title: string,
   images: {
     path: string;
@@ -432,7 +555,7 @@ const gallery = (
  * fixture exists to exercise. Give every row the full announcement and the
  * fixture passes whether or not that row is read at all.
  */
-function detached(
+export function detached(
   callId: string,
   command: string,
   secondsAgo: number,
@@ -479,7 +602,7 @@ function detached(
  * frame carries no usable name takes). `report` is what ENDS it — pass none and
  * the delegate is still out, which is the state the shelf's count is about.
  */
-function delegate(
+export function delegate(
   callId: string,
   label: string,
   prompt: string,
@@ -515,7 +638,7 @@ function delegate(
 }
 
 /** The agent's own checklist, as one SNAPSHOT announcement. */
-const taskList = (
+export const taskList = (
   tasks: { id: string; title: string; status: string; activeForm?: string }[],
 ): SeedItem => ({
   kind: 'task_list',
@@ -542,9 +665,10 @@ const taskList = (
  * this seeder wrote fresh UUIDs and left five more fixture chats in the sidebar
  * on every run, which is the same defect one step milder.
  */
-const FIXTURE_ID_PREFIX = 'seed-fixture-';
+export const FIXTURE_ID_PREFIX = 'seed-fixture-';
 
-const fixtureId = (name: string): string => `${FIXTURE_ID_PREFIX}${name}`;
+export const fixtureId = (name: string): string =>
+  `${FIXTURE_ID_PREFIX}${name}`;
 
 /**
  * Drop what a PREVIOUS seed left, and nothing else.
@@ -554,16 +678,22 @@ const fixtureId = (name: string): string => `${FIXTURE_ID_PREFIX}${name}`;
  * fixture is not history: a soft-deleted run keeps its id, and the next seed
  * would then collide on the primary key rather than replacing anything.
  *
- * The other tables are deliberately LEFT ALONE — the same repo's rule that
- * runtime state is not a seed's to touch. `usage_events` is an append-only
- * spend ledger the Stats page reads and is exempt even from run teardown;
- * `node_state` belongs to the team executor. Neither has anything to do with
- * these chats.
+ * The ledgers are LEFT ALONE here: `usage_events` and `usage_activity` outlive
+ * a run's teardown, and the stand scenarios, the one seeder that writes them,
+ * replace their own `usage_events` rows and add each `usage_activity` row
+ * once. `node_state` is the executor's, except the rows of a fixture team run: those
+ * name the run they belong to and go with it, and so do a fixture run's goals, which are keyed by run and number. The command center's roster rows
+ * that name a deleted run are the other exception: they would point at nothing,
+ * and the next seed would collide with them on the unique thread key.
  */
-async function clearPreviousFixtures(em: EntityManager): Promise<void> {
+export async function clearFixtureRuns(
+  em: EntityManager,
+  prefix: string,
+  runIds: readonly string[] = [],
+): Promise<void> {
   const runs = await em.find(
     Run,
-    { id: { $like: `${FIXTURE_ID_PREFIX}%` } },
+    { $or: [{ id: { $like: `${prefix}%` } }, { id: { $in: [...runIds] } }] },
     { fields: ['id'] },
   );
   if (runs.length === 0) {
@@ -571,6 +701,11 @@ async function clearPreviousFixtures(em: EntityManager): Promise<void> {
   }
   const ids = runs.map((run) => run.id);
   await em.nativeDelete(Item, { runId: { $in: ids } });
+  await em.nativeDelete(NodeState, { runId: { $in: ids } });
+  await em.nativeDelete(Goal, { runId: { $in: ids } });
+  await em.nativeDelete(CommandCenterRosterEntry, {
+    $or: [{ managerRunId: { $in: ids } }, { threadRunId: { $in: ids } }],
+  });
   await em.nativeDelete(Run, { id: { $in: ids } });
   // The identity map still holds what the `find` above loaded, and a
   // `nativeDelete` does not tell it otherwise. Without this, `em.create(Run, {
@@ -580,6 +715,137 @@ async function clearPreviousFixtures(em: EntityManager): Promise<void> {
   // items (with no runs to find, this function returned early and deleted
   // nothing). Measured: 5 runs / 27 items, then 0 / 27, then 5 / 54.
   em.clear();
+}
+
+/** The folder a fixture's chats are filed under: the one the seed runs in, unless `GENIRO_SEED_CWD` names another. */
+export const seedCwd = (): string =>
+  process.env.GENIRO_SEED_CWD ?? process.cwd();
+
+/**
+ * One chat's run row and its transcript, written through the entities.
+ *
+ * `extra` carries what a scenario sets beyond a finished chat: a standing
+ * question, a command center's flag, a group, a git work folder's start, a context reading or a team run's stages and goals.
+ */
+export function writeChat(
+  em: EntityManager,
+  spec: {
+    /** Stable across runs — see {@link clearFixtureRuns}. */
+    id: string;
+    /** The run's own id in place of the fixture id, for a run a store holds files for only under a UUID. */
+    runId?: string;
+    title: string;
+    minutesAgo: number;
+    cwd: string;
+    /**
+     * `completed` unless the fixture is ABOUT a live thread.
+     *
+     * A `running` row is only true for as long as this daemon lives: the next
+     * boot reconciles every orphaned running chat run to `failed`, on purpose
+     * (`ChatService`), because a run whose process died mid-turn must not sit
+     * there claiming to work. Only a planned restart or update would continue
+     * it instead, and the seed entry drops that stop note (`seed.ts`). So a
+     * fixture that needs one is a re-seed away rather than permanent — which is fine, since seeding takes a second and
+     * the alternative is a seeder that writes rows the daemon is right to
+     * distrust.
+     */
+    status?: 'completed' | 'running';
+    pullRequests?: PullRequestRef[];
+    items: SeedItem[];
+    /** A team run: the team it ran, and the rows its members keep through `SeedItem.memberId`. */
+    team?: TeamRunSpec;
+    /** The CLI of a single-agent chat; Claude when none is named. */
+    agentKind?: AgentKind;
+    extra?: Partial<
+      Pick<
+        Run,
+        | 'commandCenter'
+        | 'pendingQuestion'
+        | 'groupId'
+        | 'startSha'
+        | 'startDirty'
+        | 'contextTokens'
+        | 'contextWindowTokens'
+        | 'contextEstimated'
+        | 'stageProgress'
+        | 'goals'
+      >
+    >;
+  },
+): void {
+  const now = Date.now();
+  const at = new Date(now - spec.minutesAgo * 60_000);
+  const run = em.create(Run, {
+    id: spec.runId ?? fixtureId(spec.id),
+    status: spec.status ?? 'completed',
+    title: spec.title,
+    cwd: spec.cwd,
+    agentKind: spec.team ? null : (spec.agentKind ?? AgentKind.Claude),
+    approval: spec.team ? null : 'ask',
+    teamId: spec.team?.teamId ?? null,
+    teamSnapshot: spec.team?.snapshot ?? null,
+    teamBaseSnapshot: spec.team?.snapshot ?? null,
+    createdAt: at,
+    updatedAt: at,
+    pullRequests:
+      spec.pullRequests === undefined
+        ? null
+        : JSON.stringify(
+            spec.pullRequests.map((ref, index) => ({
+              ...ref,
+              seq: ref.seq ?? index + 1,
+            })),
+          ),
+    // PAST the transcript, under the current scan version, so the daemon's
+    // own capture pass never reads these fixtures again — they hold no
+    // `gh pr create` for it to find.
+    pullRequestsScannedSeq: 999_999,
+    pullRequestsScanVersion: PULL_REQUEST_SCAN_VERSION,
+    ...spec.extra,
+  });
+  for (const member of spec.team?.members ?? []) {
+    em.create(
+      NodeState,
+      {
+        runId: run.id,
+        memberId: member.id,
+        status: member.status ?? 'completed',
+        agentKind: member.agentKind,
+        contextTokens: member.context?.tokens ?? null,
+        contextWindowTokens: member.context?.windowTokens ?? null,
+        contextEstimated: member.context?.estimated ?? null,
+        startedAt: at.getTime(),
+        promptCacheWarmups: member.promptCacheWarmups ?? 0,
+        promptCacheWarmupCostUsd: member.promptCacheWarmupCostUsd ?? 0,
+      },
+      { partial: true },
+    );
+  }
+  const calls = callMembershipLookupOf([]);
+  spec.items.forEach((item, index) => {
+    const itemAt = new Date(now - (item.secondsAgo ?? 0) * 1000);
+    const memberId = item.memberId ?? null;
+    calls.learn({ kind: item.kind, memberId, payload: item.payload });
+    em.create(Item, {
+      runId: run.id,
+      memberId,
+      seq: index + 1,
+      kind: item.kind,
+      role: item.role ?? null,
+      payload: JSON.stringify(item.payload),
+      // The one `Item` write that does not go through `persistItemAndEmit`,
+      // so it has to flatten for itself. Without this a seeded conversation
+      // is unsearchable for good, and a developer checking the search
+      // against fixtures would read a working feature as broken.
+      searchText: searchIndexText(item.payload),
+      inCall: callMembershipOf(
+        { kind: item.kind, memberId, payload: item.payload },
+        calls,
+      ),
+      createdAt: item.secondsAgo === undefined ? at : itemAt,
+      updatedAt: item.secondsAgo === undefined ? at : itemAt,
+    });
+  });
 }
 
 /**
@@ -596,7 +862,7 @@ async function clearPreviousFixtures(em: EntityManager): Promise<void> {
  * repo's own pre-commit hook refuses a `.ts` file git would classify as binary,
  * and the escape and the byte are the same code unit at runtime.
  */
-function writeShellLogs(): {
+function writeShellLogs(profileDb: string): {
   dev: string;
   live: { command: string; log: string };
 } {
@@ -629,25 +895,33 @@ function writeShellLogs(): {
     { mode: 0o600 },
   );
 
-  // A REAL process, because polling is only observable against a file that is
-  // still growing — and BOUNDED, which is what makes it safe to put in a
-  // fixture at all. Nothing in this repo would reap it: the daemon's child
-  // journal only knows children the DAEMON spawned, so an endless loop here
-  // would outlive every window and be nobody's to stop. 1800 seconds outlasts a
-  // session of hand-testing and not the day. Detached and unref'd so the seeder
-  // can exit while it runs.
   const log = join(dir, 'watch-build.log');
   writeFileSync(log, '', { mode: 0o600 });
-  const command = 'pnpm --filter @geniro/ui build --watch';
-  const child = spawn(
+  startLiveLog(log, profileDb).unref();
+
+  return {
+    dev,
+    live: { command: 'pnpm --filter @geniro/ui build --watch', log },
+  };
+}
+
+/**
+ * A REAL process appending a line a second to `log`, because polling is only
+ * observable against a file that is still growing. Nothing in this repo would
+ * reap it (the daemon's child journal only knows children the DAEMON spawned),
+ * so it is BOUNDED twice: it stops once `whileExists` (the seeded profile's
+ * database) is gone, so a deleted scratch profile takes it along, and after
+ * 1800 seconds in any case. Detached so the seeder can exit while it runs.
+ */
+export function startLiveLog(log: string, whileExists: string): ChildProcess {
+  return spawn(
     '/bin/sh',
     [
       '-c',
-      'for i in $(seq 1 1800); do date "+%T  rebuilt in 88ms"; sleep 1; done',
+      'i=0; while [ "$i" -lt 1800 ] && [ -e "$1" ]; do date "+%T  rebuilt in 88ms"; sleep 1; i=$((i + 1)); done',
+      'live-log',
+      whileExists,
     ],
     { detached: true, stdio: ['ignore', openSync(log, 'a'), 'ignore'] },
   );
-  child.unref();
-
-  return { dev, live: { command, log } };
 }

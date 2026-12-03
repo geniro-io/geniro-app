@@ -250,6 +250,22 @@ export class Run extends TimestampsEntity {
   @Property({ type: 'integer', nullable: true })
   workedMs: number | null = null;
 
+  /**
+   * Of {@link workedMs}, the time an answered approval card of the chat's own
+   * conversation held its CLI-timed turns (`utils/card-holds.ts`), which the
+   * CLI counts as work. Set by `HeldWorkService`; null holds nothing.
+   */
+  @Property({ type: 'integer', nullable: true })
+  heldMs: number | null = null;
+
+  /**
+   * The CLI's own time of the chat's turns that ended in an `error` or a Stop,
+   * which {@link workedMs} leaves out and the served figure adds. Set by
+   * `HeldWorkService`; null measured none.
+   */
+  @Property({ type: 'integer', nullable: true })
+  unfinishedMs: number | null = null;
+
   @Property({ type: 'integer', nullable: true })
   toolCalls: number | null = null;
 
@@ -811,15 +827,6 @@ export class Run extends TimestampsEntity {
 
   @Property({ type: 'text', nullable: true })
   stageProgress: string | null = null;
-
-  /**
-   * The team member a team run's messages go to now (`currentLeadOf`): the
-   * trigger's member in `lead` mode, the current stage's lead in `relay`
-   * mode. Written at run start and with every stage progress write; null for
-   * a chat and for a run started before it was recorded.
-   */
-  @Property({ type: 'text', nullable: true })
-  currentLead: string | null = null;
 
   /**
    * The run's goals as `run_goals` holds them, JSON, rewritten after every

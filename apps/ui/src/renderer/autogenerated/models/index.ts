@@ -871,6 +871,33 @@ export type AgentKind = typeof AgentKind[keyof typeof AgentKind];
 /**
  * 
  * @export
+ * @interface AgentMcpAllowListCapability
+ */
+export interface AgentMcpAllowListCapability {
+    /**
+     * 
+     * @type {AgentKind}
+     * @memberof AgentMcpAllowListCapability
+     */
+    agent: AgentKind;
+    /**
+     * 
+     * @type {string}
+     * @memberof AgentMcpAllowListCapability
+     */
+    unavailableReason: string | null;
+    /**
+     * 
+     * @type {string}
+     * @memberof AgentMcpAllowListCapability
+     */
+    accountConnectorPrefix: string | null;
+}
+
+
+/**
+ * 
+ * @export
  * @interface AgentMcpConfigDto
  */
 export interface AgentMcpConfigDto {
@@ -1416,6 +1443,32 @@ export interface AgentOptionsCapability {
 /**
  * 
  * @export
+ * @interface AgentOptionsConfigDto
+ */
+export interface AgentOptionsConfigDto {
+    /**
+     * 
+     * @type {{ [key: string]: { [key: string]: boolean; }; }}
+     * @memberof AgentOptionsConfigDto
+     */
+    options: { [key: string]: { [key: string]: boolean; }; };
+}
+/**
+ * 
+ * @export
+ * @interface AgentOptionsConfigDtoOutput
+ */
+export interface AgentOptionsConfigDtoOutput {
+    /**
+     * 
+     * @type {{ [key: string]: { [key: string]: boolean; }; }}
+     * @memberof AgentOptionsConfigDtoOutput
+     */
+    options: { [key: string]: { [key: string]: boolean; }; };
+}
+/**
+ * 
+ * @export
  * @interface AgentSession
  */
 export interface AgentSession {
@@ -1867,6 +1920,25 @@ export interface AnalyzeThreadDto {
 /**
  * 
  * @export
+ * @interface AnswerHeldRunsDto
+ */
+export interface AnswerHeldRunsDto {
+    /**
+     * 
+     * @type {Array<string>}
+     * @memberof AnswerHeldRunsDto
+     */
+    continueRunIds: Array<string>;
+    /**
+     * 
+     * @type {Array<string>}
+     * @memberof AnswerHeldRunsDto
+     */
+    declineRunIds: Array<string>;
+}
+/**
+ * 
+ * @export
  * @interface AppProcessThread
  */
 export interface AppProcessThread {
@@ -1949,6 +2021,525 @@ export interface AppProcessesDto {
      * @memberof AppProcessesDto
      */
     unavailableReason: string | null;
+}
+/**
+ * 
+ * @export
+ * @interface AppSettingsRevisionDto
+ */
+export interface AppSettingsRevisionDto {
+    /**
+     * 
+     * @type {string}
+     * @memberof AppSettingsRevisionDto
+     */
+    revision: string;
+}
+/**
+ * 
+ * @export
+ * @interface AppSettingsSnapshotDto
+ */
+export interface AppSettingsSnapshotDto {
+    /**
+     * 
+     * @type {string}
+     * @memberof AppSettingsSnapshotDto
+     */
+    revision: string;
+    /**
+     * 
+     * @type {AppSettingsSnapshotDtoSettings}
+     * @memberof AppSettingsSnapshotDto
+     */
+    settings: AppSettingsSnapshotDtoSettings;
+}
+/**
+ * 
+ * @export
+ * @interface AppSettingsSnapshotDtoSettings
+ */
+export interface AppSettingsSnapshotDtoSettings {
+    /**
+     * 
+     * @type {Array<AppSettingsSnapshotDtoSettingsRunConfigsInner>}
+     * @memberof AppSettingsSnapshotDtoSettings
+     */
+    runConfigs: Array<AppSettingsSnapshotDtoSettingsRunConfigsInner>;
+    /**
+     * 
+     * @type {Array<AppSettingsSnapshotDtoSettingsFastActionsInner>}
+     * @memberof AppSettingsSnapshotDtoSettings
+     */
+    fastActions: Array<AppSettingsSnapshotDtoSettingsFastActionsInner>;
+    /**
+     * 
+     * @type {Array<AppSettingsSnapshotDtoSettingsConfigProfilesInner>}
+     * @memberof AppSettingsSnapshotDtoSettings
+     */
+    configProfiles: Array<AppSettingsSnapshotDtoSettingsConfigProfilesInner>;
+    /**
+     * 
+     * @type {string}
+     * @memberof AppSettingsSnapshotDtoSettings
+     */
+    customInstructions: string;
+    /**
+     * 
+     * @type {AppSettingsSnapshotDtoSettingsReplyLanguage}
+     * @memberof AppSettingsSnapshotDtoSettings
+     */
+    replyLanguage: AppSettingsSnapshotDtoSettingsReplyLanguage;
+    /**
+     * 
+     * @type {string}
+     * @memberof AppSettingsSnapshotDtoSettings
+     */
+    theme: AppSettingsSnapshotDtoSettingsThemeEnum;
+    /**
+     * 
+     * @type {string}
+     * @memberof AppSettingsSnapshotDtoSettings
+     */
+    commandCenterInstructions: string;
+    /**
+     * 
+     * @type {AppSettingsSnapshotDtoSettingsMemory}
+     * @memberof AppSettingsSnapshotDtoSettings
+     */
+    memory: AppSettingsSnapshotDtoSettingsMemory;
+    /**
+     * 
+     * @type {AppSettingsSnapshotDtoSettingsKnowledge}
+     * @memberof AppSettingsSnapshotDtoSettings
+     */
+    knowledge: AppSettingsSnapshotDtoSettingsKnowledge;
+    /**
+     * 
+     * @type {AppSettingsSnapshotDtoSettingsLessons}
+     * @memberof AppSettingsSnapshotDtoSettings
+     */
+    lessons: AppSettingsSnapshotDtoSettingsLessons;
+    /**
+     * 
+     * @type {number}
+     * @memberof AppSettingsSnapshotDtoSettings
+     */
+    keptSessionIdleMinutes: number;
+    /**
+     * 
+     * @type {number}
+     * @memberof AppSettingsSnapshotDtoSettings
+     */
+    keptSessionLimit: number | null;
+    /**
+     * 
+     * @type {AppSettingsSnapshotDtoSettingsSemanticSearch}
+     * @memberof AppSettingsSnapshotDtoSettings
+     */
+    semanticSearch: AppSettingsSnapshotDtoSettingsSemanticSearch;
+}
+
+
+/**
+ * @export
+ */
+export const AppSettingsSnapshotDtoSettingsThemeEnum = {
+    System: 'system',
+    Light: 'light',
+    Dark: 'dark'
+} as const;
+export type AppSettingsSnapshotDtoSettingsThemeEnum = typeof AppSettingsSnapshotDtoSettingsThemeEnum[keyof typeof AppSettingsSnapshotDtoSettingsThemeEnum];
+
+/**
+ * 
+ * @export
+ * @interface AppSettingsSnapshotDtoSettingsConfigProfilesInner
+ */
+export interface AppSettingsSnapshotDtoSettingsConfigProfilesInner {
+    /**
+     * 
+     * @type {string}
+     * @memberof AppSettingsSnapshotDtoSettingsConfigProfilesInner
+     */
+    id: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof AppSettingsSnapshotDtoSettingsConfigProfilesInner
+     */
+    name: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof AppSettingsSnapshotDtoSettingsConfigProfilesInner
+     */
+    agent: AppSettingsSnapshotDtoSettingsConfigProfilesInnerAgentEnum;
+    /**
+     * 
+     * @type {string}
+     * @memberof AppSettingsSnapshotDtoSettingsConfigProfilesInner
+     */
+    dir: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof AppSettingsSnapshotDtoSettingsConfigProfilesInner
+     */
+    color: AppSettingsSnapshotDtoSettingsConfigProfilesInnerColorEnum;
+}
+
+
+/**
+ * @export
+ */
+export const AppSettingsSnapshotDtoSettingsConfigProfilesInnerAgentEnum = {
+    Claude: 'claude',
+    CursorAgent: 'cursor-agent',
+    Codex: 'codex'
+} as const;
+export type AppSettingsSnapshotDtoSettingsConfigProfilesInnerAgentEnum = typeof AppSettingsSnapshotDtoSettingsConfigProfilesInnerAgentEnum[keyof typeof AppSettingsSnapshotDtoSettingsConfigProfilesInnerAgentEnum];
+
+/**
+ * @export
+ */
+export const AppSettingsSnapshotDtoSettingsConfigProfilesInnerColorEnum = {
+    Blue: 'blue',
+    Purple: 'purple',
+    Green: 'green',
+    Orange: 'orange',
+    Pink: 'pink',
+    Indigo: 'indigo',
+    Teal: 'teal',
+    Red: 'red'
+} as const;
+export type AppSettingsSnapshotDtoSettingsConfigProfilesInnerColorEnum = typeof AppSettingsSnapshotDtoSettingsConfigProfilesInnerColorEnum[keyof typeof AppSettingsSnapshotDtoSettingsConfigProfilesInnerColorEnum];
+
+/**
+ * 
+ * @export
+ * @interface AppSettingsSnapshotDtoSettingsFastActionsInner
+ */
+export interface AppSettingsSnapshotDtoSettingsFastActionsInner {
+    /**
+     * 
+     * @type {string}
+     * @memberof AppSettingsSnapshotDtoSettingsFastActionsInner
+     */
+    id: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof AppSettingsSnapshotDtoSettingsFastActionsInner
+     */
+    name: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof AppSettingsSnapshotDtoSettingsFastActionsInner
+     */
+    description: string;
+}
+/**
+ * 
+ * @export
+ * @interface AppSettingsSnapshotDtoSettingsKnowledge
+ */
+export interface AppSettingsSnapshotDtoSettingsKnowledge {
+    /**
+     * 
+     * @type {boolean}
+     * @memberof AppSettingsSnapshotDtoSettingsKnowledge
+     */
+    enabled: boolean;
+    /**
+     * 
+     * @type {string}
+     * @memberof AppSettingsSnapshotDtoSettingsKnowledge
+     */
+    agentWrites: AppSettingsSnapshotDtoSettingsKnowledgeAgentWritesEnum;
+}
+
+
+/**
+ * @export
+ */
+export const AppSettingsSnapshotDtoSettingsKnowledgeAgentWritesEnum = {
+    Review: 'review',
+    Direct: 'direct',
+    Off: 'off'
+} as const;
+export type AppSettingsSnapshotDtoSettingsKnowledgeAgentWritesEnum = typeof AppSettingsSnapshotDtoSettingsKnowledgeAgentWritesEnum[keyof typeof AppSettingsSnapshotDtoSettingsKnowledgeAgentWritesEnum];
+
+/**
+ * 
+ * @export
+ * @interface AppSettingsSnapshotDtoSettingsLessons
+ */
+export interface AppSettingsSnapshotDtoSettingsLessons {
+    /**
+     * 
+     * @type {string}
+     * @memberof AppSettingsSnapshotDtoSettingsLessons
+     */
+    mode: AppSettingsSnapshotDtoSettingsLessonsModeEnum;
+    /**
+     * 
+     * @type {AppSettingsSnapshotDtoSettingsLessonsReflector}
+     * @memberof AppSettingsSnapshotDtoSettingsLessons
+     */
+    reflector: AppSettingsSnapshotDtoSettingsLessonsReflector | null;
+    /**
+     * 
+     * @type {AppSettingsSnapshotDtoSettingsLessonsReflector}
+     * @memberof AppSettingsSnapshotDtoSettingsLessons
+     */
+    checker: AppSettingsSnapshotDtoSettingsLessonsReflector | null;
+}
+
+
+/**
+ * @export
+ */
+export const AppSettingsSnapshotDtoSettingsLessonsModeEnum = {
+    Off: 'off',
+    Auto: 'auto'
+} as const;
+export type AppSettingsSnapshotDtoSettingsLessonsModeEnum = typeof AppSettingsSnapshotDtoSettingsLessonsModeEnum[keyof typeof AppSettingsSnapshotDtoSettingsLessonsModeEnum];
+
+/**
+ * 
+ * @export
+ * @interface AppSettingsSnapshotDtoSettingsLessonsReflector
+ */
+export interface AppSettingsSnapshotDtoSettingsLessonsReflector {
+    /**
+     * 
+     * @type {string}
+     * @memberof AppSettingsSnapshotDtoSettingsLessonsReflector
+     */
+    agent: AppSettingsSnapshotDtoSettingsLessonsReflectorAgentEnum;
+    /**
+     * 
+     * @type {string}
+     * @memberof AppSettingsSnapshotDtoSettingsLessonsReflector
+     */
+    configDir: string | null;
+    /**
+     * 
+     * @type {string}
+     * @memberof AppSettingsSnapshotDtoSettingsLessonsReflector
+     */
+    model: string | null;
+    /**
+     * 
+     * @type {string}
+     * @memberof AppSettingsSnapshotDtoSettingsLessonsReflector
+     */
+    effort: string | null;
+    /**
+     * 
+     * @type {string}
+     * @memberof AppSettingsSnapshotDtoSettingsLessonsReflector
+     */
+    contextWindow: string | null;
+    /**
+     * 
+     * @type {{ [key: string]: string; }}
+     * @memberof AppSettingsSnapshotDtoSettingsLessonsReflector
+     */
+    modelParameters: { [key: string]: string; };
+}
+
+
+/**
+ * @export
+ */
+export const AppSettingsSnapshotDtoSettingsLessonsReflectorAgentEnum = {
+    Claude: 'claude',
+    CursorAgent: 'cursor-agent',
+    Codex: 'codex'
+} as const;
+export type AppSettingsSnapshotDtoSettingsLessonsReflectorAgentEnum = typeof AppSettingsSnapshotDtoSettingsLessonsReflectorAgentEnum[keyof typeof AppSettingsSnapshotDtoSettingsLessonsReflectorAgentEnum];
+
+/**
+ * 
+ * @export
+ * @interface AppSettingsSnapshotDtoSettingsMemory
+ */
+export interface AppSettingsSnapshotDtoSettingsMemory {
+    /**
+     * 
+     * @type {boolean}
+     * @memberof AppSettingsSnapshotDtoSettingsMemory
+     */
+    enabled: boolean;
+    /**
+     * 
+     * @type {string}
+     * @memberof AppSettingsSnapshotDtoSettingsMemory
+     */
+    agentWrites: AppSettingsSnapshotDtoSettingsMemoryAgentWritesEnum;
+    /**
+     * 
+     * @type {boolean}
+     * @memberof AppSettingsSnapshotDtoSettingsMemory
+     */
+    nativeMemoryOff: boolean;
+}
+
+
+/**
+ * @export
+ */
+export const AppSettingsSnapshotDtoSettingsMemoryAgentWritesEnum = {
+    Active: 'active',
+    Pending: 'pending'
+} as const;
+export type AppSettingsSnapshotDtoSettingsMemoryAgentWritesEnum = typeof AppSettingsSnapshotDtoSettingsMemoryAgentWritesEnum[keyof typeof AppSettingsSnapshotDtoSettingsMemoryAgentWritesEnum];
+
+/**
+ * 
+ * @export
+ * @interface AppSettingsSnapshotDtoSettingsReplyLanguage
+ */
+export interface AppSettingsSnapshotDtoSettingsReplyLanguage {
+}
+/**
+ * 
+ * @export
+ * @interface AppSettingsSnapshotDtoSettingsRunConfigsInner
+ */
+export interface AppSettingsSnapshotDtoSettingsRunConfigsInner {
+    /**
+     * 
+     * @type {string}
+     * @memberof AppSettingsSnapshotDtoSettingsRunConfigsInner
+     */
+    id: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof AppSettingsSnapshotDtoSettingsRunConfigsInner
+     */
+    name: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof AppSettingsSnapshotDtoSettingsRunConfigsInner
+     */
+    cwd: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof AppSettingsSnapshotDtoSettingsRunConfigsInner
+     */
+    branch: string | null;
+    /**
+     * 
+     * @type {AppSettingsSnapshotDtoSettingsRunConfigsInnerTarget}
+     * @memberof AppSettingsSnapshotDtoSettingsRunConfigsInner
+     */
+    target: AppSettingsSnapshotDtoSettingsRunConfigsInnerTarget;
+    /**
+     * 
+     * @type {string}
+     * @memberof AppSettingsSnapshotDtoSettingsRunConfigsInner
+     */
+    model: string | null;
+    /**
+     * 
+     * @type {string}
+     * @memberof AppSettingsSnapshotDtoSettingsRunConfigsInner
+     */
+    effort: string | null;
+    /**
+     * 
+     * @type {string}
+     * @memberof AppSettingsSnapshotDtoSettingsRunConfigsInner
+     */
+    contextWindow: string | null;
+    /**
+     * 
+     * @type {{ [key: string]: string; }}
+     * @memberof AppSettingsSnapshotDtoSettingsRunConfigsInner
+     */
+    modelParameters: { [key: string]: string; };
+    /**
+     * 
+     * @type {string}
+     * @memberof AppSettingsSnapshotDtoSettingsRunConfigsInner
+     */
+    approval: string | null;
+    /**
+     * 
+     * @type {string}
+     * @memberof AppSettingsSnapshotDtoSettingsRunConfigsInner
+     */
+    configDir: string | null;
+    /**
+     * 
+     * @type {string}
+     * @memberof AppSettingsSnapshotDtoSettingsRunConfigsInner
+     */
+    projectId?: string | null;
+}
+/**
+ * 
+ * @export
+ * @interface AppSettingsSnapshotDtoSettingsRunConfigsInnerTarget
+ */
+export interface AppSettingsSnapshotDtoSettingsRunConfigsInnerTarget {
+}
+/**
+ * 
+ * @export
+ * @interface AppSettingsSnapshotDtoSettingsSemanticSearch
+ */
+export interface AppSettingsSnapshotDtoSettingsSemanticSearch {
+    /**
+     * 
+     * @type {boolean}
+     * @memberof AppSettingsSnapshotDtoSettingsSemanticSearch
+     */
+    enabled: boolean;
+    /**
+     * 
+     * @type {AppSettingsSnapshotDtoSettingsSemanticSearchSources}
+     * @memberof AppSettingsSnapshotDtoSettingsSemanticSearch
+     */
+    sources: AppSettingsSnapshotDtoSettingsSemanticSearchSources;
+    /**
+     * 
+     * @type {number}
+     * @memberof AppSettingsSnapshotDtoSettingsSemanticSearch
+     */
+    chatWindowDays: number | null;
+}
+/**
+ * 
+ * @export
+ * @interface AppSettingsSnapshotDtoSettingsSemanticSearchSources
+ */
+export interface AppSettingsSnapshotDtoSettingsSemanticSearchSources {
+    /**
+     * 
+     * @type {boolean}
+     * @memberof AppSettingsSnapshotDtoSettingsSemanticSearchSources
+     */
+    memory: boolean;
+    /**
+     * 
+     * @type {boolean}
+     * @memberof AppSettingsSnapshotDtoSettingsSemanticSearchSources
+     */
+    knowledge: boolean;
+    /**
+     * 
+     * @type {boolean}
+     * @memberof AppSettingsSnapshotDtoSettingsSemanticSearchSources
+     */
+    chats: boolean;
 }
 /**
  * 
@@ -2252,7 +2843,7 @@ export interface BlockedTask {
      */
     reason: string;
     /**
-     * Where the answer lies: the run settings (run-target, missing-team), a Run press on the card itself (stopped, worktree), or the project's overrides on the team's page (overlay)
+     * Where the answer lies: the run settings (run-target, missing-team), a Run press on the card itself (stopped, worktree), the project's overrides on the team's page (overlay), or the cards it is blocked by reaching done (dependency)
      * @type {BlockedTaskKind}
      * @memberof BlockedTask
      */
@@ -2276,7 +2867,8 @@ export const BlockedTaskKind = {
     MissingTeam: 'missing-team',
     Stopped: 'stopped',
     Worktree: 'worktree',
-    Overlay: 'overlay'
+    Overlay: 'overlay',
+    Dependency: 'dependency'
 } as const;
 export type BlockedTaskKind = typeof BlockedTaskKind[keyof typeof BlockedTaskKind];
 
@@ -2539,6 +3131,12 @@ export interface CapabilitiesDto {
      */
     options: Array<AgentOptionsCapability>;
     /**
+     * Per-CLI support for limiting a member’s turn to an allow list of MCP servers, one entry per known agent
+     * @type {Array<AgentMcpAllowListCapability>}
+     * @memberof CapabilitiesDto
+     */
+    mcpAllowLists: Array<AgentMcpAllowListCapability>;
+    /**
      * The instruction block geniro prepends to every user-facing turn, before the user’s own custom instructions
      * @type {string}
      * @memberof CapabilitiesDto
@@ -2586,6 +3184,37 @@ export interface ChatDeletedDto {
 /**
  * 
  * @export
+ * @interface ChatExportCall
+ */
+export interface ChatExportCall {
+    /**
+     * 
+     * @type {string}
+     * @memberof ChatExportCall
+     */
+    callId: string;
+    /**
+     * How many turns the call took, failed and stopped ones included
+     * @type {number}
+     * @memberof ChatExportCall
+     */
+    turns: number;
+    /**
+     * 
+     * @type {number}
+     * @memberof ChatExportCall
+     */
+    costUsd: number | null;
+    /**
+     * 
+     * @type {number}
+     * @memberof ChatExportCall
+     */
+    estimatedCostUsd: number | null;
+}
+/**
+ * 
+ * @export
  * @interface ChatExportDto
  */
 export interface ChatExportDto {
@@ -2625,6 +3254,12 @@ export interface ChatExportDto {
      * @memberof ChatExportDto
      */
     nodes: Array<ChatExportNode>;
+    /**
+     * Each agent-to-agent call's spend; empty for a 1:1 chat
+     * @type {Array<ChatExportCall>}
+     * @memberof ChatExportDto
+     */
+    calls: Array<ChatExportCall>;
     /**
      * The COMPLETE transcript in seq order — payloads parsed back from their stored JSON, so a tool_call and its tool_result survive verbatim
      * @type {Array<ChatHistoryDtoItemsInner>}
@@ -2686,6 +3321,30 @@ export interface ChatExportNode {
      * @memberof ChatExportNode
      */
     error: string | null;
+    /**
+     * 
+     * @type {number}
+     * @memberof ChatExportNode
+     */
+    workedMs: number | null;
+    /**
+     * The member's lane of "Where the run went": how many turns it took, failed and stopped ones included
+     * @type {number}
+     * @memberof ChatExportNode
+     */
+    turns: number;
+    /**
+     * 
+     * @type {number}
+     * @memberof ChatExportNode
+     */
+    costUsd: number | null;
+    /**
+     * 
+     * @type {number}
+     * @memberof ChatExportNode
+     */
+    estimatedCostUsd: number | null;
 }
 
 
@@ -3085,6 +3744,89 @@ export interface ChatSearchResultDto {
      */
     partialReason: string | null;
 }
+/**
+ * 
+ * @export
+ * @interface ChatSearchThread
+ */
+export interface ChatSearchThread {
+    /**
+     * 
+     * @type {string}
+     * @memberof ChatSearchThread
+     */
+    id: string;
+    /**
+     * 
+     * @type {RunStatus}
+     * @memberof ChatSearchThread
+     */
+    status: RunStatus;
+    /**
+     * 
+     * @type {RunAwaiting}
+     * @memberof ChatSearchThread
+     */
+    awaiting: RunAwaiting | null;
+    /**
+     * Monitors this run has running; 0 when none are
+     * @type {number}
+     * @memberof ChatSearchThread
+     */
+    monitorsOpen: number;
+    /**
+     * 
+     * @type {string}
+     * @memberof ChatSearchThread
+     */
+    title: string | null;
+    /**
+     * 
+     * @type {AgentKind}
+     * @memberof ChatSearchThread
+     */
+    agentKind: AgentKind | null;
+    /**
+     * 
+     * @type {string}
+     * @memberof ChatSearchThread
+     */
+    teamId: string | null;
+    /**
+     * 
+     * @type {string}
+     * @memberof ChatSearchThread
+     */
+    teamOrigin: ChatSearchThreadTeamOriginEnum | null;
+    /**
+     * 
+     * @type {number}
+     * @memberof ChatSearchThread
+     */
+    chatTeamSize: number | null;
+    /**
+     * 
+     * @type {string}
+     * @memberof ChatSearchThread
+     */
+    taskIdentifier: string | null;
+    /**
+     * Pull requests this run opened, as captured from the agent output, and those its CLI recorded it touching; oldest first
+     * @type {Array<DisplayedPullRequest>}
+     * @memberof ChatSearchThread
+     */
+    pullRequests: Array<DisplayedPullRequest>;
+}
+
+
+/**
+ * @export
+ */
+export const ChatSearchThreadTeamOriginEnum = {
+    Chat: 'chat'
+} as const;
+export type ChatSearchThreadTeamOriginEnum = typeof ChatSearchThreadTeamOriginEnum[keyof typeof ChatSearchThreadTeamOriginEnum];
+
 /**
  * 
  * @export
@@ -3502,10 +4244,22 @@ export interface CommandCenterCard {
     activity: string | null;
     /**
      * 
+     * @type {string}
+     * @memberof CommandCenterCard
+     */
+    report: string | null;
+    /**
+     * 
      * @type {CommandCenterCardContact}
      * @memberof CommandCenterCard
      */
     contact: CommandCenterCardContact;
+    /**
+     * 
+     * @type {string}
+     * @memberof CommandCenterCard
+     */
+    finishKey: string | null;
 }
 
 
@@ -3558,6 +4312,18 @@ export interface CommandCenterCardRun {
      * @memberof CommandCenterCardRun
      */
     holdingFor: number;
+    /**
+     * 
+     * @type {string}
+     * @memberof CommandCenterCardRun
+     */
+    holdingUnit: CommandCenterCardRunHoldingUnitEnum | null;
+    /**
+     * 
+     * @type {string}
+     * @memberof CommandCenterCardRun
+     */
+    activity: string | null;
     /**
      * Agents of this run waiting on their own calls; 0 when none is waiting
      * @type {number}
@@ -3770,6 +4536,24 @@ export interface CommandCenterCardRun {
     analysisPurpose: CommandCenterCardRunAnalysisPurposeEnum | null;
     /**
      * 
+     * @type {SystemChatKind}
+     * @memberof CommandCenterCardRun
+     */
+    systemKind: SystemChatKind | null;
+    /**
+     * 
+     * @type {string}
+     * @memberof CommandCenterCardRun
+     */
+    editsTeamSlug: string | null;
+    /**
+     * 
+     * @type {string}
+     * @memberof CommandCenterCardRun
+     */
+    editsProjectId: string | null;
+    /**
+     * 
      * @type {number}
      * @memberof CommandCenterCardRun
      */
@@ -3853,12 +4637,6 @@ export interface CommandCenterCardRun {
      */
     stages: StageProgress | null;
     /**
-     * 
-     * @type {string}
-     * @memberof CommandCenterCardRun
-     */
-    currentLead: string | null;
-    /**
      * The run's goals as the goals tool and the user left them, open and closed
      * @type {Array<RunGoal>}
      * @memberof CommandCenterCardRun
@@ -3902,6 +4680,15 @@ export interface CommandCenterCardRun {
     promptCacheTtlReason: PromptCacheTtlReason | null;
 }
 
+
+/**
+ * @export
+ */
+export const CommandCenterCardRunHoldingUnitEnum = {
+    Subagent: 'subagent',
+    Command: 'command'
+} as const;
+export type CommandCenterCardRunHoldingUnitEnum = typeof CommandCenterCardRunHoldingUnitEnum[keyof typeof CommandCenterCardRunHoldingUnitEnum];
 
 /**
  * @export
@@ -4259,6 +5046,18 @@ export interface CommandCenterTimelineEvent {
     threadTitle: string | null;
     /**
      * 
+     * @type {CommandCenterTaskRef}
+     * @memberof CommandCenterTimelineEvent
+     */
+    task: CommandCenterTaskRef | null;
+    /**
+     * 
+     * @type {RunProjectRef}
+     * @memberof CommandCenterTimelineEvent
+     */
+    project: RunProjectRef | null;
+    /**
+     * 
      * @type {string}
      * @memberof CommandCenterTimelineEvent
      */
@@ -4402,6 +5201,12 @@ export interface ContextCategory {
      * @memberof ContextCategory
      */
     deferred: boolean;
+    /**
+     * room the CLI holds back (claude’s autocompact buffer), not content of the request and NOT counted in totalTokens
+     * @type {boolean}
+     * @memberof ContextCategory
+     */
+    reserve: boolean;
 }
 /**
  * 
@@ -4495,6 +5300,12 @@ export interface ContextServer {
      * @memberof ContextServer
      */
     loadedToolCount: number;
+    /**
+     * 
+     * @type {number}
+     * @memberof ContextServer
+     */
+    loadedTokens: number | null;
 }
 /**
  * 
@@ -5057,6 +5868,12 @@ export interface CreateTaskDto {
      * @memberof CreateTaskDto
      */
     labels?: Array<string>;
+    /**
+     * Ids of cards of the same project this card waits on; the autopilot starts it only once all are done
+     * @type {Array<string>}
+     * @memberof CreateTaskDto
+     */
+    blockedBy?: Array<string>;
     /**
      * 
      * @type {TaskPriority}
@@ -5735,17 +6552,30 @@ export interface DigestToolErrorExample {
 /**
  * 
  * @export
+ * @interface DismissThreadDoneDto
+ */
+export interface DismissThreadDoneDto {
+    /**
+     * The manager chat seq of the Done row whose card is dismissed; left out, every Done row of the thread written so far is
+     * @type {number}
+     * @memberof DismissThreadDoneDto
+     */
+    seq?: number;
+}
+/**
+ * 
+ * @export
  * @interface DisplayedPullRequest
  */
 export interface DisplayedPullRequest {
     /**
-     * 
+     * GitLab: the namespace, the path minus its last segment
      * @type {string}
      * @memberof DisplayedPullRequest
      */
     owner: string;
     /**
-     * 
+     * GitLab: the project, the last segment of the path
      * @type {string}
      * @memberof DisplayedPullRequest
      */
@@ -5769,6 +6599,24 @@ export interface DisplayedPullRequest {
      */
     seq: number;
     /**
+     * Set on a GitLab merge request; absent means GitHub
+     * @type {string}
+     * @memberof DisplayedPullRequest
+     */
+    kind?: DisplayedPullRequestKindEnum;
+    /**
+     * The GitLab host, with its port
+     * @type {string}
+     * @memberof DisplayedPullRequest
+     */
+    host?: string;
+    /**
+     * The GitLab project path, every group included
+     * @type {string}
+     * @memberof DisplayedPullRequest
+     */
+    path?: string;
+    /**
      * The run opened it, rather than only touching it
      * @type {boolean}
      * @memberof DisplayedPullRequest
@@ -5781,6 +6629,17 @@ export interface DisplayedPullRequest {
      */
     outcome?: PullRequestOutcome | null;
 }
+
+
+/**
+ * @export
+ */
+export const DisplayedPullRequestKindEnum = {
+    Github: 'github',
+    Gitlab: 'gitlab'
+} as const;
+export type DisplayedPullRequestKindEnum = typeof DisplayedPullRequestKindEnum[keyof typeof DisplayedPullRequestKindEnum];
+
 /**
  * 
  * @export
@@ -5879,6 +6738,18 @@ export interface EmbeddingConfigAckDto {
      * @memberof EmbeddingConfigAckDto
      */
     onBattery: boolean;
+    /**
+     * 
+     * @type {EmbeddingSources}
+     * @memberof EmbeddingConfigAckDto
+     */
+    sources: EmbeddingSources;
+    /**
+     * 
+     * @type {number}
+     * @memberof EmbeddingConfigAckDto
+     */
+    chatWindowDays: number | null;
 }
 /**
  * 
@@ -5910,6 +6781,18 @@ export interface EmbeddingConfigDto {
      * @memberof EmbeddingConfigDto
      */
     onBattery: boolean;
+    /**
+     * 
+     * @type {EmbeddingSources}
+     * @memberof EmbeddingConfigDto
+     */
+    sources: EmbeddingSources;
+    /**
+     * 
+     * @type {number}
+     * @memberof EmbeddingConfigDto
+     */
+    chatWindowDays: number | null;
 }
 /**
  * 
@@ -5941,6 +6824,31 @@ export interface EmbeddingModelRef {
      * @memberof EmbeddingModelRef
      */
     dim: number;
+}
+/**
+ * 
+ * @export
+ * @interface EmbeddingSources
+ */
+export interface EmbeddingSources {
+    /**
+     * 
+     * @type {boolean}
+     * @memberof EmbeddingSources
+     */
+    memory: boolean;
+    /**
+     * 
+     * @type {boolean}
+     * @memberof EmbeddingSources
+     */
+    knowledge: boolean;
+    /**
+     * 
+     * @type {boolean}
+     * @memberof EmbeddingSources
+     */
+    chats: boolean;
 }
 /**
  * 
@@ -6313,6 +7221,12 @@ export interface FreshSessionBase {
     baseTokens: number | null;
     /**
      * 
+     * @type {string}
+     * @memberof FreshSessionBase
+     */
+    baseSource: FreshSessionBaseBaseSourceEnum | null;
+    /**
+     * 
      * @type {number}
      * @memberof FreshSessionBase
      */
@@ -6403,11 +7317,28 @@ export interface FreshSessionBase {
     mcpServersUnavailableReason: string | null;
     /**
      * 
+     * @type {FreshSessionContextReading}
+     * @memberof FreshSessionBase
+     */
+    contextReading: FreshSessionContextReading | null;
+    /**
+     * 
      * @type {Array<FreshSessionBaseNotMeasuredInner>}
      * @memberof FreshSessionBase
      */
     notMeasured: Array<FreshSessionBaseNotMeasuredInner>;
 }
+
+
+/**
+ * @export
+ */
+export const FreshSessionBaseBaseSourceEnum = {
+    FirstRequest: 'firstRequest',
+    LastRequest: 'lastRequest'
+} as const;
+export type FreshSessionBaseBaseSourceEnum = typeof FreshSessionBaseBaseSourceEnum[keyof typeof FreshSessionBaseBaseSourceEnum];
+
 /**
  * 
  * @export
@@ -6548,6 +7479,129 @@ export interface FreshSessionBasesDto {
 /**
  * 
  * @export
+ * @interface FreshSessionContextPart
+ */
+export interface FreshSessionContextPart {
+    /**
+     * 
+     * @type {string}
+     * @memberof FreshSessionContextPart
+     */
+    name: string;
+    /**
+     * 
+     * @type {number}
+     * @memberof FreshSessionContextPart
+     */
+    tokens: number;
+}
+/**
+ * 
+ * @export
+ * @interface FreshSessionContextReading
+ */
+export interface FreshSessionContextReading {
+    /**
+     * 
+     * @type {string}
+     * @memberof FreshSessionContextReading
+     */
+    runId: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof FreshSessionContextReading
+     */
+    measuredAt: string;
+    /**
+     * The CLI's own parts of the window, in its order; they sum to cliTotalTokens
+     * @type {Array<FreshSessionContextPart>}
+     * @memberof FreshSessionContextReading
+     */
+    inWindow: Array<FreshSessionContextPart>;
+    /**
+     * Room the CLI holds back (claude’s autocompact buffer): not content of the request and not in cliTotalTokens
+     * @type {Array<FreshSessionContextPart>}
+     * @memberof FreshSessionContextReading
+     */
+    reserved: Array<FreshSessionContextPart>;
+    /**
+     * What the CLI offers on use (deferred tool schemas): NOT in the window and not in cliTotalTokens
+     * @type {Array<FreshSessionContextPart>}
+     * @memberof FreshSessionContextReading
+     */
+    onUse: Array<FreshSessionContextPart>;
+    /**
+     * 
+     * @type {Array<ContextMemoryFile>}
+     * @memberof FreshSessionContextReading
+     */
+    memoryFiles: Array<ContextMemoryFile>;
+    /**
+     * 
+     * @type {Array<FreshSessionContextServer>}
+     * @memberof FreshSessionContextReading
+     */
+    mcpServers: Array<FreshSessionContextServer>;
+    /**
+     * 
+     * @type {number}
+     * @memberof FreshSessionContextReading
+     */
+    cliTotalTokens: number | null;
+    /**
+     * 
+     * @type {number}
+     * @memberof FreshSessionContextReading
+     */
+    firstRequestTokens: number | null;
+    /**
+     * 
+     * @type {number}
+     * @memberof FreshSessionContextReading
+     */
+    firstRequestLessCliTotalTokens: number | null;
+}
+/**
+ * 
+ * @export
+ * @interface FreshSessionContextServer
+ */
+export interface FreshSessionContextServer {
+    /**
+     * 
+     * @type {string}
+     * @memberof FreshSessionContextServer
+     */
+    name: string;
+    /**
+     * 
+     * @type {number}
+     * @memberof FreshSessionContextServer
+     */
+    toolCount: number;
+    /**
+     * Tools whose schemas are in the window; the rest are there by name only
+     * @type {number}
+     * @memberof FreshSessionContextServer
+     */
+    loadedToolCount: number;
+    /**
+     * 
+     * @type {number}
+     * @memberof FreshSessionContextServer
+     */
+    inWindowTokens: number | null;
+    /**
+     * 
+     * @type {number}
+     * @memberof FreshSessionContextServer
+     */
+    onUseTokens: number | null;
+}
+/**
+ * 
+ * @export
  * @interface FreshSessionRepoFile
  */
 export interface FreshSessionRepoFile {
@@ -6675,6 +7729,12 @@ export interface GlobalChatSearchResultDto {
      * @memberof GlobalChatSearchResultDto
      */
     partialReason: string | null;
+    /**
+     * Each thread a hit is in, once, with what the chat list draws on its row; a thread deleted since the match is left out
+     * @type {Array<ChatSearchThread>}
+     * @memberof GlobalChatSearchResultDto
+     */
+    runs: Array<ChatSearchThread>;
 }
 /**
  * 
@@ -6904,6 +7964,77 @@ export const HealthProblemLevelEnum = {
 } as const;
 export type HealthProblemLevelEnum = typeof HealthProblemLevelEnum[keyof typeof HealthProblemLevelEnum];
 
+/**
+ * 
+ * @export
+ * @interface HeldRun
+ */
+export interface HeldRun {
+    /**
+     * 
+     * @type {string}
+     * @memberof HeldRun
+     */
+    runId: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof HeldRun
+     */
+    title: string | null;
+    /**
+     * 
+     * @type {string}
+     * @memberof HeldRun
+     */
+    cause: HeldRunCauseEnum;
+}
+
+
+/**
+ * @export
+ */
+export const HeldRunCauseEnum = {
+    Quit: 'quit',
+    SelfUpdate: 'self-update',
+    Restart: 'restart',
+    Crash: 'crash',
+    Unknown: 'unknown'
+} as const;
+export type HeldRunCauseEnum = typeof HeldRunCauseEnum[keyof typeof HeldRunCauseEnum];
+
+/**
+ * 
+ * @export
+ * @interface HeldRunsAnsweredDto
+ */
+export interface HeldRunsAnsweredDto {
+    /**
+     * 
+     * @type {Array<string>}
+     * @memberof HeldRunsAnsweredDto
+     */
+    continued: Array<string>;
+    /**
+     * 
+     * @type {Array<string>}
+     * @memberof HeldRunsAnsweredDto
+     */
+    declined: Array<string>;
+}
+/**
+ * 
+ * @export
+ * @interface HeldRunsDto
+ */
+export interface HeldRunsDto {
+    /**
+     * 
+     * @type {Array<HeldRun>}
+     * @memberof HeldRunsDto
+     */
+    runs: Array<HeldRun>;
+}
 /**
  * 
  * @export
@@ -7733,6 +8864,12 @@ export interface KnowledgeListDto {
      * @memberof KnowledgeListDto
      */
     next: string | null;
+    /**
+     * 
+     * @type {string}
+     * @memberof KnowledgeListDto
+     */
+    meaningNote: string | null;
 }
 /**
  * 
@@ -9544,6 +10681,12 @@ export interface McpServerUse {
      * @memberof McpServerUse
      */
     tools: number;
+    /**
+     * 
+     * @type {number}
+     * @memberof McpServerUse
+     */
+    totalMs: number | null;
 }
 /**
  * 
@@ -12593,6 +13736,7 @@ export interface PluginBlock {
  */
 export const PluginBlockStateEnum = {
     Approved: 'approved',
+    Unapproved: 'unapproved',
     Changed: 'changed',
     Invalid: 'invalid'
 } as const;
@@ -12692,6 +13836,7 @@ export interface PluginDetailDto {
  */
 export const PluginDetailDtoStateEnum = {
     Approved: 'approved',
+    Unapproved: 'unapproved',
     Changed: 'changed',
     Invalid: 'invalid'
 } as const;
@@ -12700,21 +13845,21 @@ export type PluginDetailDtoStateEnum = typeof PluginDetailDtoStateEnum[keyof typ
 /**
  * 
  * @export
- * @interface PluginFolderRunRequestDto
+ * @interface PluginFileSaveRequestDto
  */
-export interface PluginFolderRunRequestDto {
-    /**
-     * The absolute folder to run the command in
-     * @type {string}
-     * @memberof PluginFolderRunRequestDto
-     */
-    folder: string;
+export interface PluginFileSaveRequestDto {
     /**
      * 
-     * @type {boolean}
-     * @memberof PluginFolderRunRequestDto
+     * @type {string}
+     * @memberof PluginFileSaveRequestDto
      */
-    force?: boolean;
+    text: string;
+    /**
+     * The hash of the file the user opened in the editor
+     * @type {string}
+     * @memberof PluginFileSaveRequestDto
+     */
+    baseHash: string;
 }
 /**
  * 
@@ -12959,6 +14104,7 @@ export interface PluginSummary {
  */
 export const PluginSummaryStateEnum = {
     Approved: 'approved',
+    Unapproved: 'unapproved',
     Changed: 'changed',
     Invalid: 'invalid'
 } as const;
@@ -13560,6 +14706,12 @@ export interface ProjectQueueDto {
      * @memberof ProjectQueueDto
      */
     active: Array<ActiveTask>;
+    /**
+     * How many of the project’s live cards stand in each column, every column named
+     * @type {{ [key: string]: number; }}
+     * @memberof ProjectQueueDto
+     */
+    statusCounts: { [key: string]: number; };
 }
 
 
@@ -14807,6 +15959,18 @@ export interface RunDto {
      */
     holdingFor: number;
     /**
+     * 
+     * @type {string}
+     * @memberof RunDto
+     */
+    holdingUnit: RunDtoHoldingUnitEnum | null;
+    /**
+     * 
+     * @type {string}
+     * @memberof RunDto
+     */
+    activity: string | null;
+    /**
      * Agents of this run waiting on their own calls; 0 when none is waiting
      * @type {number}
      * @memberof RunDto
@@ -15018,6 +16182,24 @@ export interface RunDto {
     analysisPurpose: RunDtoAnalysisPurposeEnum | null;
     /**
      * 
+     * @type {SystemChatKind}
+     * @memberof RunDto
+     */
+    systemKind: SystemChatKind | null;
+    /**
+     * 
+     * @type {string}
+     * @memberof RunDto
+     */
+    editsTeamSlug: string | null;
+    /**
+     * 
+     * @type {string}
+     * @memberof RunDto
+     */
+    editsProjectId: string | null;
+    /**
+     * 
      * @type {number}
      * @memberof RunDto
      */
@@ -15101,12 +16283,6 @@ export interface RunDto {
      */
     stages: StageProgress | null;
     /**
-     * 
-     * @type {string}
-     * @memberof RunDto
-     */
-    currentLead: string | null;
-    /**
      * The run's goals as the goals tool and the user left them, open and closed
      * @type {Array<RunGoal>}
      * @memberof RunDto
@@ -15150,6 +16326,15 @@ export interface RunDto {
     promptCacheTtlReason: PromptCacheTtlReason | null;
 }
 
+
+/**
+ * @export
+ */
+export const RunDtoHoldingUnitEnum = {
+    Subagent: 'subagent',
+    Command: 'command'
+} as const;
+export type RunDtoHoldingUnitEnum = typeof RunDtoHoldingUnitEnum[keyof typeof RunDtoHoldingUnitEnum];
 
 /**
  * @export
@@ -15688,13 +16873,13 @@ export interface RunProjectRef {
  */
 export interface RunPullRequest {
     /**
-     * 
+     * GitLab: the namespace, the path minus its last segment
      * @type {string}
      * @memberof RunPullRequest
      */
     owner: string;
     /**
-     * 
+     * GitLab: the project, the last segment of the path
      * @type {string}
      * @memberof RunPullRequest
      */
@@ -15717,7 +16902,36 @@ export interface RunPullRequest {
      * @memberof RunPullRequest
      */
     seq: number;
+    /**
+     * Set on a GitLab merge request; absent means GitHub
+     * @type {string}
+     * @memberof RunPullRequest
+     */
+    kind?: RunPullRequestKindEnum;
+    /**
+     * The GitLab host, with its port
+     * @type {string}
+     * @memberof RunPullRequest
+     */
+    host?: string;
+    /**
+     * The GitLab project path, every group included
+     * @type {string}
+     * @memberof RunPullRequest
+     */
+    path?: string;
 }
+
+
+/**
+ * @export
+ */
+export const RunPullRequestKindEnum = {
+    Github: 'github',
+    Gitlab: 'gitlab'
+} as const;
+export type RunPullRequestKindEnum = typeof RunPullRequestKindEnum[keyof typeof RunPullRequestKindEnum];
+
 /**
  * 
  * @export
@@ -16312,6 +17526,25 @@ export interface RunWaterfallDto {
 /**
  * 
  * @export
+ * @interface RunWaterfallHold
+ */
+export interface RunWaterfallHold {
+    /**
+     * 
+     * @type {string}
+     * @memberof RunWaterfallHold
+     */
+    startedAt: string;
+    /**
+     * 
+     * @type {number}
+     * @memberof RunWaterfallHold
+     */
+    durationMs: number;
+}
+/**
+ * 
+ * @export
  * @interface RunWaterfallLane
  */
 export interface RunWaterfallLane {
@@ -16476,6 +17709,18 @@ export interface RunWaterfallTurn {
      * @memberof RunWaterfallTurn
      */
     durationMs: number;
+    /**
+     * of durationMs, the time the agent worked: its span less the stretches in `holds`
+     * @type {number}
+     * @memberof RunWaterfallTurn
+     */
+    workedMs: number;
+    /**
+     * the stretches of the turn's span an approval card of its own conversation was open — the turn held, waiting on the user
+     * @type {Array<RunWaterfallHold>}
+     * @memberof RunWaterfallTurn
+     */
+    holds: Array<RunWaterfallHold>;
     /**
      * 
      * @type {number}
@@ -16993,6 +18238,146 @@ export interface SetTeamRunPoolMemberDto {
      * @memberof SetTeamRunPoolMemberDto
      */
     member: number;
+}
+/**
+ * 
+ * @export
+ * @interface SettingsNotice
+ */
+export interface SettingsNotice {
+    /**
+     * 
+     * @type {string}
+     * @memberof SettingsNotice
+     */
+    id: string;
+    /**
+     * 
+     * @type {SettingsNoticeKind}
+     * @memberof SettingsNotice
+     */
+    kind: SettingsNoticeKind;
+    /**
+     * What the notice is about: its kind, or `share-sign-in:<destination id>`
+     * @type {string}
+     * @memberof SettingsNotice
+     */
+    key: string;
+    /**
+     * What waits now, as last read — a version, `<cli>@<version>`, `<cli>:<config dir>`, a share id or a memory finding id; a dismissed notice keeps what it showed
+     * @type {Array<string>}
+     * @memberof SettingsNotice
+     */
+    items: Array<string>;
+    /**
+     * 
+     * @type {string}
+     * @memberof SettingsNotice
+     */
+    label: string | null;
+    /**
+     * When it was first read, ISO 8601
+     * @type {string}
+     * @memberof SettingsNotice
+     */
+    openedAt: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof SettingsNotice
+     */
+    resolvedAt: string | null;
+    /**
+     * 
+     * @type {string}
+     * @memberof SettingsNotice
+     */
+    dismissedAt: string | null;
+}
+
+
+
+/**
+ * 
+ * @export
+ */
+export const SettingsNoticeKind = {
+    AppUpdate: 'app-update',
+    AgentUpdates: 'agent-updates',
+    AgentSignIn: 'agent-sign-in',
+    ShareSignIn: 'share-sign-in',
+    MemoryConflicts: 'memory-conflicts'
+} as const;
+export type SettingsNoticeKind = typeof SettingsNoticeKind[keyof typeof SettingsNoticeKind];
+
+/**
+ * 
+ * @export
+ * @interface SettingsNoticeReadingsDto
+ */
+export interface SettingsNoticeReadingsDto {
+    /**
+     * 
+     * @type {Array<SettingsNoticeReadingsDtoReadingsInner>}
+     * @memberof SettingsNoticeReadingsDto
+     */
+    readings: Array<SettingsNoticeReadingsDtoReadingsInner>;
+}
+/**
+ * 
+ * @export
+ * @interface SettingsNoticeReadingsDtoReadingsInner
+ */
+export interface SettingsNoticeReadingsDtoReadingsInner {
+    /**
+     * 
+     * @type {string}
+     * @memberof SettingsNoticeReadingsDtoReadingsInner
+     */
+    kind: SettingsNoticeReadingsDtoReadingsInnerKindEnum;
+    /**
+     * 
+     * @type {Array<string>}
+     * @memberof SettingsNoticeReadingsDtoReadingsInner
+     */
+    items: Array<string>;
+    /**
+     * Items not known right now (a check under way or failed, an account not asked yet): their notices stay as they are
+     * @type {Array<string>}
+     * @memberof SettingsNoticeReadingsDtoReadingsInner
+     */
+    unsettled: Array<string>;
+}
+
+
+/**
+ * @export
+ */
+export const SettingsNoticeReadingsDtoReadingsInnerKindEnum = {
+    AppUpdate: 'app-update',
+    AgentUpdates: 'agent-updates',
+    AgentSignIn: 'agent-sign-in'
+} as const;
+export type SettingsNoticeReadingsDtoReadingsInnerKindEnum = typeof SettingsNoticeReadingsDtoReadingsInnerKindEnum[keyof typeof SettingsNoticeReadingsDtoReadingsInnerKindEnum];
+
+/**
+ * 
+ * @export
+ * @interface SettingsNoticesDto
+ */
+export interface SettingsNoticesDto {
+    /**
+     * 
+     * @type {Array<SettingsNotice>}
+     * @memberof SettingsNoticesDto
+     */
+    notices: Array<SettingsNotice>;
+    /**
+     * How far each thread's Done cards were dismissed
+     * @type {Array<ThreadDoneDismissal>}
+     * @memberof SettingsNoticesDto
+     */
+    doneDismissals: Array<ThreadDoneDismissal>;
 }
 /**
  * 
@@ -19210,6 +20595,33 @@ export interface SystemApplyResultDtoApply {
 }
 
 
+
+/**
+ * 
+ * @export
+ */
+export const SystemChatKind = {
+    ThreadAnalysis: 'thread_analysis',
+    TeamAnalysis: 'team_analysis',
+    SystemAnalysis: 'system_analysis',
+    Builder: 'builder',
+    Project: 'project'
+} as const;
+export type SystemChatKind = typeof SystemChatKind[keyof typeof SystemChatKind];
+
+/**
+ * 
+ * @export
+ * @interface SystemChatLookupDto
+ */
+export interface SystemChatLookupDto {
+    /**
+     * 
+     * @type {ThreadOverviewDtoAnalysisAnalysis}
+     * @memberof SystemChatLookupDto
+     */
+    chat: ThreadOverviewDtoAnalysisAnalysis | null;
+}
 /**
  * 
  * @export
@@ -19368,6 +20780,39 @@ export interface TaskAwaitingMergeDto {
 /**
  * 
  * @export
+ * @interface TaskBlocker
+ */
+export interface TaskBlocker {
+    /**
+     * 
+     * @type {string}
+     * @memberof TaskBlocker
+     */
+    id: string;
+    /**
+     * 
+     * @type {number}
+     * @memberof TaskBlocker
+     */
+    number: number | null;
+    /**
+     * 
+     * @type {string}
+     * @memberof TaskBlocker
+     */
+    title: string;
+    /**
+     * 
+     * @type {TaskStatus}
+     * @memberof TaskBlocker
+     */
+    status: TaskStatus;
+}
+
+
+/**
+ * 
+ * @export
  * @interface TaskDeletedDto
  */
 export interface TaskDeletedDto {
@@ -19432,6 +20877,12 @@ export interface TaskDto {
      * @memberof TaskDto
      */
     labels: Array<string>;
+    /**
+     * The cards of the same project this card waits on, in the order they were set; a deleted card is left out. The autopilot does not start this card until every one is done — a Run press still does
+     * @type {Array<TaskBlocker>}
+     * @memberof TaskDto
+     */
+    blockedBy: Array<TaskBlocker>;
     /**
      * 
      * @type {TaskSource}
@@ -19713,12 +21164,6 @@ export interface Team {
      */
     maxActiveTurns?: number;
     /**
-     * How the team coordinates: 'lead' (the trigger's member runs the work) or 'relay' (stages pass between their responsible members)
-     * @type {TeamMode}
-     * @memberof Team
-     */
-    mode: TeamMode;
-    /**
      * 
      * @type {Array<TeamMember>}
      * @memberof Team
@@ -19811,6 +21256,12 @@ export interface TeamAgentPoolMember {
      * @memberof TeamAgentPoolMember
      */
     mcpDisabled?: Array<string>;
+    /**
+     * The only MCP servers this member’s turns load besides geniro’s own, by name; omitted = every server
+     * @type {Array<string>}
+     * @memberof TeamAgentPoolMember
+     */
+    mcpAllowed?: Array<string>;
 }
 
 
@@ -20025,6 +21476,12 @@ export interface TeamMember {
      */
     mcpDisabled?: Array<string>;
     /**
+     * The only MCP servers this member’s turns load besides geniro’s own, by name; omitted = every server. Applied only by a CLI that can (GET /v1/capabilities mcpAllowLists); on any other the member loads every server
+     * @type {Array<string>}
+     * @memberof TeamMember
+     */
+    mcpAllowed?: Array<string>;
+    /**
      * Further agent configurations a turn of this member can run under (members 2, 3, …); the member’s own settings are member 1
      * @type {Array<TeamAgentPoolMember>}
      * @memberof TeamMember
@@ -20032,17 +21489,6 @@ export interface TeamMember {
     pool?: Array<TeamAgentPoolMember>;
 }
 
-
-
-/**
- * 
- * @export
- */
-export const TeamMode = {
-    Lead: 'lead',
-    Relay: 'relay'
-} as const;
-export type TeamMode = typeof TeamMode[keyof typeof TeamMode];
 
 /**
  * 
@@ -20264,6 +21710,12 @@ export interface TeamOverlayMember {
      * @memberof TeamOverlayMember
      */
     mcpDisabled?: Array<string>;
+    /**
+     * 
+     * @type {Array<string>}
+     * @memberof TeamOverlayMember
+     */
+    mcpAllowed?: Array<string> | null;
 }
 /**
  * 
@@ -20514,7 +21966,7 @@ export interface TeamStage {
      */
     requireGoals?: boolean;
     /**
-     * Ids of the members responsible for this stage; the first one leads it
+     * Ids of the members responsible for this stage, who usually move it
      * @type {Array<string>}
      * @memberof TeamStage
      */
@@ -21025,6 +22477,31 @@ export interface ThreadAnalysisDto {
 /**
  * 
  * @export
+ * @interface ThreadDoneDismissal
+ */
+export interface ThreadDoneDismissal {
+    /**
+     * The thread whose Done cards were dismissed
+     * @type {string}
+     * @memberof ThreadDoneDismissal
+     */
+    runId: string;
+    /**
+     * The manager chat seq of the newest Done row dismissed; every Done row of the thread at or below it draws nothing
+     * @type {number}
+     * @memberof ThreadDoneDismissal
+     */
+    throughSeq: number;
+    /**
+     * 
+     * @type {string}
+     * @memberof ThreadDoneDismissal
+     */
+    finishKey: string | null;
+}
+/**
+ * 
+ * @export
  * @interface ThreadLessonEstimateDto
  */
 export interface ThreadLessonEstimateDto {
@@ -21114,12 +22591,6 @@ export interface ThreadMetrics {
      * @memberof ThreadMetrics
      */
     outcomes: ThreadOutcomeCounts;
-    /**
-     * 
-     * @type {number}
-     * @memberof ThreadMetrics
-     */
-    handOffs: number | null;
     /**
      * most called first
      * @type {Array<ToolUse>}
@@ -21329,6 +22800,18 @@ export interface ThreadOverviewDtoAnalysisAnalysis {
      * @memberof ThreadOverviewDtoAnalysisAnalysis
      */
     holdingFor: number;
+    /**
+     * 
+     * @type {string}
+     * @memberof ThreadOverviewDtoAnalysisAnalysis
+     */
+    holdingUnit: ThreadOverviewDtoAnalysisAnalysisHoldingUnitEnum | null;
+    /**
+     * 
+     * @type {string}
+     * @memberof ThreadOverviewDtoAnalysisAnalysis
+     */
+    activity: string | null;
     /**
      * Agents of this run waiting on their own calls; 0 when none is waiting
      * @type {number}
@@ -21541,6 +23024,24 @@ export interface ThreadOverviewDtoAnalysisAnalysis {
     analysisPurpose: ThreadOverviewDtoAnalysisAnalysisAnalysisPurposeEnum | null;
     /**
      * 
+     * @type {SystemChatKind}
+     * @memberof ThreadOverviewDtoAnalysisAnalysis
+     */
+    systemKind: SystemChatKind | null;
+    /**
+     * 
+     * @type {string}
+     * @memberof ThreadOverviewDtoAnalysisAnalysis
+     */
+    editsTeamSlug: string | null;
+    /**
+     * 
+     * @type {string}
+     * @memberof ThreadOverviewDtoAnalysisAnalysis
+     */
+    editsProjectId: string | null;
+    /**
+     * 
      * @type {number}
      * @memberof ThreadOverviewDtoAnalysisAnalysis
      */
@@ -21624,12 +23125,6 @@ export interface ThreadOverviewDtoAnalysisAnalysis {
      */
     stages: StageProgress | null;
     /**
-     * 
-     * @type {string}
-     * @memberof ThreadOverviewDtoAnalysisAnalysis
-     */
-    currentLead: string | null;
-    /**
      * The run's goals as the goals tool and the user left them, open and closed
      * @type {Array<RunGoal>}
      * @memberof ThreadOverviewDtoAnalysisAnalysis
@@ -21673,6 +23168,15 @@ export interface ThreadOverviewDtoAnalysisAnalysis {
     promptCacheTtlReason: PromptCacheTtlReason | null;
 }
 
+
+/**
+ * @export
+ */
+export const ThreadOverviewDtoAnalysisAnalysisHoldingUnitEnum = {
+    Subagent: 'subagent',
+    Command: 'command'
+} as const;
+export type ThreadOverviewDtoAnalysisAnalysisHoldingUnitEnum = typeof ThreadOverviewDtoAnalysisAnalysisHoldingUnitEnum[keyof typeof ThreadOverviewDtoAnalysisAnalysisHoldingUnitEnum];
 
 /**
  * @export
@@ -22179,6 +23683,12 @@ export interface ToolUse {
      * @memberof ToolUse
      */
     avgMs: number | null;
+    /**
+     * 
+     * @type {number}
+     * @memberof ToolUse
+     */
+    totalMs: number | null;
 }
 /**
  * 
@@ -22603,6 +24113,12 @@ export interface UpdateTaskDto {
      */
     labels?: Array<string>;
     /**
+     * Ids of cards of the same project this card waits on; the autopilot starts it only once all are done
+     * @type {Array<string>}
+     * @memberof UpdateTaskDto
+     */
+    blockedBy?: Array<string>;
+    /**
      * 
      * @type {TaskPriority}
      * @memberof UpdateTaskDto
@@ -22881,6 +24397,12 @@ export interface VersionChanges {
      * @memberof VersionChanges
      */
     diff: string;
+    /**
+     * the same change in words: each member, instruction block and stage that moved, with its quoted old and new values
+     * @type {VersionTeamDiff}
+     * @memberof VersionChanges
+     */
+    teamDiff: VersionTeamDiff;
 }
 /**
  * 
@@ -22912,6 +24434,123 @@ export interface VersionFigures {
      * @memberof VersionFigures
      */
     estimatedCostUsd: number | null;
+}
+/**
+ * 
+ * @export
+ * @interface VersionTeamDiff
+ */
+export interface VersionTeamDiff {
+    /**
+     * 
+     * @type {boolean}
+     * @memberof VersionTeamDiff
+     */
+    identical: boolean;
+    /**
+     * team-level fields, and the order of members, blocks or stages that moved
+     * @type {Array<VersionTeamDiffTeamFieldsInner>}
+     * @memberof VersionTeamDiff
+     */
+    teamFields: Array<VersionTeamDiffTeamFieldsInner>;
+    /**
+     * ids of members the version added
+     * @type {Array<string>}
+     * @memberof VersionTeamDiff
+     */
+    addedMembers: Array<string>;
+    /**
+     * 
+     * @type {Array<VersionTeamDiffRemovedMembersInner>}
+     * @memberof VersionTeamDiff
+     */
+    removedMembers: Array<VersionTeamDiffRemovedMembersInner>;
+    /**
+     * 
+     * @type {Array<VersionTeamDiffRemovedMembersInner>}
+     * @memberof VersionTeamDiff
+     */
+    changedMembers: Array<VersionTeamDiffRemovedMembersInner>;
+    /**
+     * 
+     * @type {Array<string>}
+     * @memberof VersionTeamDiff
+     */
+    addedBlocks: Array<string>;
+    /**
+     * 
+     * @type {Array<VersionTeamDiffRemovedMembersInner>}
+     * @memberof VersionTeamDiff
+     */
+    removedBlocks: Array<VersionTeamDiffRemovedMembersInner>;
+    /**
+     * 
+     * @type {Array<VersionTeamDiffRemovedMembersInner>}
+     * @memberof VersionTeamDiff
+     */
+    changedBlocks: Array<VersionTeamDiffRemovedMembersInner>;
+    /**
+     * 
+     * @type {Array<string>}
+     * @memberof VersionTeamDiff
+     */
+    addedStages: Array<string>;
+    /**
+     * 
+     * @type {Array<VersionTeamDiffRemovedMembersInner>}
+     * @memberof VersionTeamDiff
+     */
+    removedStages: Array<VersionTeamDiffRemovedMembersInner>;
+    /**
+     * 
+     * @type {Array<VersionTeamDiffRemovedMembersInner>}
+     * @memberof VersionTeamDiff
+     */
+    changedStages: Array<VersionTeamDiffRemovedMembersInner>;
+}
+/**
+ * 
+ * @export
+ * @interface VersionTeamDiffRemovedMembersInner
+ */
+export interface VersionTeamDiffRemovedMembersInner {
+    /**
+     * 
+     * @type {string}
+     * @memberof VersionTeamDiffRemovedMembersInner
+     */
+    id: string;
+    /**
+     * 
+     * @type {Array<VersionTeamDiffTeamFieldsInner>}
+     * @memberof VersionTeamDiffRemovedMembersInner
+     */
+    fields: Array<VersionTeamDiffTeamFieldsInner>;
+}
+/**
+ * 
+ * @export
+ * @interface VersionTeamDiffTeamFieldsInner
+ */
+export interface VersionTeamDiffTeamFieldsInner {
+    /**
+     * 
+     * @type {string}
+     * @memberof VersionTeamDiffTeamFieldsInner
+     */
+    field: string;
+    /**
+     * the old value as JSON, or "(unset)"
+     * @type {string}
+     * @memberof VersionTeamDiffTeamFieldsInner
+     */
+    before: string;
+    /**
+     * the new value as JSON, or "(unset)"
+     * @type {string}
+     * @memberof VersionTeamDiffTeamFieldsInner
+     */
+    after: string;
 }
 /**
  * 

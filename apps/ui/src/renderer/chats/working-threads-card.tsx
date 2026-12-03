@@ -1,26 +1,29 @@
-import { PictureInPicture2 } from 'lucide-react';
 import { useRef, useState } from 'react';
 
 import { HoverPopover } from '../components/hover-popover';
 import { ThreadHead, type ThreadIdentity } from '../components/thread-head';
-import { Button } from '../components/ui/button';
-import { popoverSurface } from '../components/ui/popover';
 import { cn } from '../components/ui/utils';
 import { useLatestCallback } from '../components/use-latest-callback';
 import { plainMarkdownText } from './brief-text';
 import { formatDateTime, formatRelativeTime } from './relative-time';
-import { CallGlyph, SubagentGlyph, TerminalGlyph } from './shelf-glyphs';
+import {
+  CallGlyph,
+  MonitorGlyph,
+  SubagentGlyph,
+  TerminalGlyph,
+} from './shelf-glyphs';
 import {
   AgentsTile,
   type AgentsTileFace,
   CONTROL_HOVER,
 } from './working-card-parts';
 
-/** Work a settled thread still has out: a held turn, background sub-agents, detached commands. */
+/** Work a settled thread still has out: a held turn, background sub-agents, detached commands, monitors. */
 export interface WorkingThreadBackground {
   held: boolean;
   subagents: number;
   commands: number;
+  monitors: number;
 }
 
 export interface WorkingThread {
@@ -92,7 +95,8 @@ function ThreadBackground({
   if (
     !background.held &&
     background.subagents === 0 &&
-    background.commands === 0
+    background.commands === 0 &&
+    background.monitors === 0
   ) {
     return null;
   }
@@ -103,7 +107,7 @@ function ThreadBackground({
       className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 pl-[42px] text-[11px] text-muted-foreground">
       {background.held ? (
         <span data-slot="working-thread-held" className={item}>
-          <CallGlyph live className="size-3.5 text-primary" />
+          <CallGlyph live className="size-3.5 text-info" />
           Turn held for background work
         </span>
       ) : null}
@@ -117,6 +121,12 @@ function ThreadBackground({
         <span data-slot="working-thread-commands" className={item}>
           <TerminalGlyph live className="size-3.5" />
           {plural(background.commands, 'command', 'commands')}
+        </span>
+      )}
+      {background.monitors === 0 ? null : (
+        <span data-slot="working-thread-monitors" className={item}>
+          <MonitorGlyph live className="size-3.5" />
+          {plural(background.monitors, 'monitor', 'monitors')}
         </span>
       )}
     </div>
@@ -156,13 +166,11 @@ function ThreadRow({
   rail,
   now,
   onOpenThread,
-  onOpenHere,
 }: {
   thread: WorkingThread;
   rail: string;
   now: number;
   onOpenThread?: (runId: string) => void;
-  onOpenHere?: (runId: string) => void;
 }): React.JSX.Element {
   const open =
     onOpenThread === undefined ? undefined : () => onOpenThread(thread.runId);
@@ -191,27 +199,12 @@ function ThreadRow({
         onOpen={open}
         ringClassName="ring-popover"
         aside={
-          <>
-            <span
-              data-slot="working-thread-time"
-              title={formatDateTime(thread.lastAt)}
-              className="text-[11px] whitespace-nowrap text-muted-foreground tabular-nums">
-              {formatRelativeTime(thread.lastAt, now)}
-            </span>
-            {onOpenHere === undefined ? null : (
-              <Button
-                type="button"
-                variant="ghost"
-                size="icon"
-                data-slot="working-thread-open-here"
-                className="size-6 text-muted-foreground hover:text-foreground"
-                aria-label={`Open ${thread.identity.title} here`}
-                title="Open in a window over the graph"
-                onClick={() => onOpenHere(thread.runId)}>
-                <PictureInPicture2 aria-hidden="true" className="size-3.5" />
-              </Button>
-            )}
-          </>
+          <span
+            data-slot="working-thread-time"
+            title={formatDateTime(thread.lastAt)}
+            className="text-[11px] whitespace-nowrap text-muted-foreground tabular-nums">
+            {formatRelativeTime(thread.lastAt, now)}
+          </span>
         }
       />
       <ThreadBackground background={thread.background} />
@@ -235,12 +228,9 @@ function listRoom(section: HTMLElement | null): number {
 export function WorkingThreadsCard({
   threads,
   onOpenThread,
-  onOpenHere,
 }: {
   threads: readonly WorkingThread[];
   onOpenThread?: (runId: string) => void;
-  /** Open a thread in a window over the command center's graph. */
-  onOpenHere?: (runId: string) => void;
 }): React.JSX.Element | null {
   const sectionRef = useRef<HTMLElement | null>(null);
   const [opened, setOpened] = useState({ room: LIST_MAX_PX, now: 0 });
@@ -261,10 +251,7 @@ export function WorkingThreadsCard({
       ref={sectionRef}
       data-slot="working-threads-card"
       aria-label="Threads working"
-      className={cn(
-        popoverSurface,
-        'pointer-events-auto relative z-20 flex flex-col',
-      )}>
+      className="pointer-events-auto relative z-20 flex flex-col rounded-[14px] bg-card shadow-[0_0_0_1px_var(--border),var(--shadow-panel-md)]">
       <HoverPopover
         slot="working-threads-toggle"
         label={`Threads working · ${summary}`}
@@ -272,23 +259,30 @@ export function WorkingThreadsCard({
         side="top"
         className="shrink-0"
         triggerClassName={cn(
-          'group relative min-w-0 rounded-xl text-left font-normal',
+          'group relative min-w-0 rounded-[14px] text-left font-normal',
           CONTROL_HOVER,
         )}
-        panelClassName="w-[26rem] p-0"
+        panelClassName="w-[26rem] max-w-[calc(100vw-1rem)] p-0"
         onOpenChange={onOpenChange}
         trigger={
-          <AgentsTile
-            face={tileFace(lead)}
-            others={threads.length - 1}
-            activity={anyWorking ? 'working' : 'waiting'}
-          />
+          <span className="flex h-[44px] items-center gap-[8px] pr-[12px] pl-[8px]">
+            <AgentsTile
+              face={tileFace(lead)}
+              others={threads.length - 1}
+              activity={anyWorking ? 'working' : 'waiting'}
+            />
+            <span
+              data-slot="working-threads-tile-summary"
+              className="text-[12.5px] whitespace-nowrap text-foreground tabular-nums">
+              {summary}
+            </span>
+          </span>
         }>
         <div className="flex flex-col">
           <div className="flex h-11 min-w-0 items-center gap-2 px-3">
             <CallGlyph
               live={anyWorking}
-              className={cn('size-3.5 shrink-0', anyWorking && 'text-primary')}
+              className={cn('size-3.5 shrink-0', anyWorking && 'text-info')}
             />
             <span className="shrink-0 text-sm font-semibold text-foreground">
               Threads working
@@ -329,7 +323,6 @@ export function WorkingThreadsCard({
                           : opened.now
                       }
                       onOpenThread={onOpenThread}
-                      onOpenHere={onOpenHere}
                     />
                   ))}
                 </section>

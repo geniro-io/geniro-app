@@ -2,8 +2,8 @@ import { createZodDto } from 'nestjs-zod';
 import { z } from 'zod';
 
 import {
+  GlobalChatSearchPageSchema,
   GlobalChatSearchQuerySchema,
-  GlobalChatSearchResultSchema,
 } from '../chat.types';
 import {
   isOrderedWindow,
@@ -21,5 +21,5 @@ export class GlobalChatSearchQueryDto extends createZodDto(
 ) {}
 
 export class GlobalChatSearchResultDto extends createZodDto(
-  GlobalChatSearchResultSchema,
+  GlobalChatSearchPageSchema,
 ) {}

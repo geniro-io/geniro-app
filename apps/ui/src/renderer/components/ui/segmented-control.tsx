@@ -15,22 +15,23 @@ import { cn } from './utils';
  * `aria-pressed` toggles rather than `role="tab"`: nothing here owns a tab
  * panel — the region below changes CONTENTS — and calling them tabs would
  * promise arrow-key roving this does not implement.
+ *
+ * The sheet's segment: 24px, padding 0 10, radius 6, 12.5px. The selected one
+ * takes the chips tone, ink and weight 500; the rest are secondary text whose
+ * hover changes tone only. The phone's are 30px and share the width.
  */
 const segmentVariants = cva(
-  'inline-flex items-center gap-1.5 font-medium whitespace-nowrap outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring/50',
+  'inline-flex items-center justify-center gap-[6px] rounded-md whitespace-nowrap transition-colors duration-fast ease-standard focus-outline [&>svg]:size-[14px] [&>svg]:shrink-0',
   {
     variants: {
       size: {
-        /** The Stats page's page-level control. */
-        // A little tighter below `sm`: Stats' five periods then fit a phone's
-        // column outright instead of scrolling their last one half out of view.
-        default: 'rounded-sm px-2.5 py-1 text-sm sm:px-3',
-        /** Tucked into a narrow column header — the chat sidebar's. */
-        sm: 'h-7 rounded-sm px-2 text-xs [&>svg]:size-3 [&>svg]:shrink-0',
+        default: 'h-[24px] px-[10px] text-[12.5px]',
+        sm: 'h-[24px] px-[10px] text-[12.5px]',
+        touch: 'h-[26px] flex-1 px-[10px] text-[14px]',
       },
       selected: {
-        true: 'bg-card text-foreground shadow-panel-sm',
-        false: 'text-muted-foreground hover:text-foreground',
+        true: 'bg-accent font-medium text-foreground',
+        false: 'text-muted-foreground is-hover:text-foreground',
       },
     },
     defaultVariants: { size: 'default', selected: false },
@@ -68,7 +69,8 @@ export function SegmentedControl<T extends string>({
         // never wrap outgrew a phone's column — Stats' five periods ran 13px
         // past the cards under them — so a set too wide for its column now
         // scrolls inside itself instead of pushing past it.
-        'flex w-fit max-w-full items-center gap-1 overflow-x-auto rounded-md border border-border bg-muted p-1 [scrollbar-width:none]',
+        'flex w-fit max-w-full items-center gap-[2px] overflow-x-auto rounded-lg bg-card p-[2px] [scrollbar-width:none]',
+        size === 'touch' && 'w-full',
         className,
       )}>
       {options.map((option) => (
@@ -81,7 +83,7 @@ export function SegmentedControl<T extends string>({
           className={cn(
             'shrink-0',
             segmentVariants({ size, selected: option.id === value }),
-            'disabled:cursor-not-allowed disabled:opacity-50',
+            'disabled:cursor-not-allowed disabled:opacity-45',
           )}>
           {option.icon}
           {option.label}

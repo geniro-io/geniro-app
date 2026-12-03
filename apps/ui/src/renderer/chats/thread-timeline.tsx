@@ -7,9 +7,9 @@ import { EmptyState } from '../components/empty-state';
 import { ErrorText } from '../components/error-text';
 import { groupTimelineDays } from '../components/timeline-days';
 import { TimelineEventRow } from '../components/timeline-event-row';
-import { Badge } from '../components/ui/badge';
 import { SegmentedControl } from '../components/ui/segmented-control';
 import { Spinner } from '../components/ui/spinner';
+import { Tag } from '../components/ui/tag';
 import { ChatLink } from './browser/chat-link';
 import { AcceptanceBadge } from './run-outcome';
 import { useThreadFlag } from './thread-ui-memory';
@@ -43,8 +43,6 @@ export interface ThreadTimelineProps {
   onJump: (seq: number) => void;
   /** An event no row carries (an achieved goal) shows its tab instead. */
   onShowGoals: () => void;
-  /** Drawn at the start of the control row — the window's tabs. */
-  leading?: React.ReactNode;
 }
 
 function defaultName(): string {
@@ -67,9 +65,9 @@ function newestFirst(a: TimelineEntry, b: TimelineEntry): number {
 }
 
 /**
- * The Progress window's Timeline: the user's messages and what happened on
- * the thread, newest first, by day. Key steps by default; Everything adds the
- * calls, notes, pages, goals and plain approvals, remembered per thread.
+ * The inspector Timeline tab's events: the user's messages and what happened on
+ * the thread, newest first, by day, on one rail. Key steps by default; Everything
+ * adds the calls, notes, pages, goals and plain approvals, remembered per thread.
  */
 export function ThreadTimeline({
   timeline,
@@ -77,7 +75,6 @@ export function ThreadTimeline({
   nameOf = defaultName,
   onJump,
   onShowGoals,
-  leading,
 }: ThreadTimelineProps): React.JSX.Element {
   const [everything, setEverything] = useThreadFlag(
     'timeline:everything',
@@ -114,9 +111,8 @@ export function ThreadTimeline({
     <section
       aria-label="Timeline"
       data-slot="thread-timeline"
-      className="flex flex-col gap-3">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        {leading}
+      className="flex flex-col gap-[10px]">
+      <div className="flex justify-end">
         <SegmentedControl<Density>
           ariaLabel="Which events to show"
           size="sm"
@@ -145,10 +141,12 @@ export function ThreadTimeline({
           Nothing has happened yet
         </EmptyState>
       ) : (
-        <div className="flex flex-col gap-2">
+        <div className="flex flex-col gap-[12px]">
           {days.map((day) => (
             <section key={day.key} aria-label={day.label}>
-              <h4 className="sticky top-0 z-[2] m-0 bg-card py-1 text-[11px] font-semibold tracking-wide text-muted-foreground uppercase">
+              <h4
+                data-slot="timeline-day"
+                className="m-0 pb-[6px] text-[11.5px] font-medium text-hint">
                 {day.label}
               </h4>
               <ol className="m-0 list-none p-0">
@@ -203,23 +201,20 @@ function MessageRow({
   const words = marker.preview.trim();
   return (
     <TimelineEventRow
+      variant="rail"
       icon={MESSAGE_LOOK.icon}
       tone={MESSAGE_LOOK.tone}
       at={marker.createdAt}
       live={live}
       sentence={<span className="shrink-0 font-medium">You wrote</span>}
-      detail={
-        <>
-          {words === '' ? null : (
-            <span className="block truncate text-foreground/80">{words}</span>
-          )}
-          <span
-            data-slot="timeline-segment"
-            title={segmentDetail(segment)}
-            className="block text-xs tabular-nums">
-            {segmentFigures(segment).join(' · ')}
-          </span>
-        </>
+      detail={words === '' ? null : words}
+      meta={
+        <span
+          data-slot="timeline-segment"
+          title={segmentDetail(segment)}
+          className="tabular-nums">
+          {segmentFigures(segment).join(' · ')}
+        </span>
       }
       onActivate={() => onJump(marker.seq)}
       activateLabel={`Go to your message${words === '' ? '' : `: ${words}`}`}
@@ -246,6 +241,7 @@ function EventRow({
   const seq = event.seq;
   return (
     <TimelineEventRow
+      variant="rail"
       icon={look.icon}
       tone={look.tone}
       at={event.at}
@@ -271,7 +267,7 @@ function EventRow({
           <ChatLink
             href={event.url}
             data-slot="timeline-link"
-            className="mt-0.5 inline-flex items-center gap-1 text-xs text-primary hover:underline">
+            className="inline-flex items-center gap-1 text-[12px] text-primary hover:underline">
             <ExternalLink aria-hidden="true" className="size-3" />
             Open {event.text ?? 'pull request'}
           </ChatLink>
@@ -294,12 +290,14 @@ function EventBadge({
   }
   if ((event.kind === 'asked' || event.kind === 'approval') && event.open) {
     return (
-      <Badge
-        variant="warning"
+      <Tag
+        variant="type"
+        hue="caramel"
+
         data-slot="timeline-waiting"
         className="shrink-0 px-1.5 py-0 text-[11px] font-normal">
         waiting on you
-      </Badge>
+      </Tag>
     );
   }
   return null;

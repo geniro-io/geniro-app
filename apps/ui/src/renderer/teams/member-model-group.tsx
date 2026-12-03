@@ -17,6 +17,7 @@ import { useAgentContextWindows } from '../chats/use-agent-context-windows';
 import { useAgentEfforts } from '../chats/use-agent-efforts';
 import { useAgentModelParameters } from '../chats/use-agent-model-parameters';
 import { useAgentModels } from '../chats/use-agent-models';
+import { SettingsPanel } from '../components/settings-panel';
 import { Select } from '../components/ui/select';
 import type { DaemonApis } from '../daemon-api';
 import { modelChangePatch } from './member-schema';
@@ -123,7 +124,7 @@ export function MemberModelGroup({
   );
 
   return (
-    <div className="@container flex flex-col divide-y divide-border rounded-card bg-card ring-1 ring-border">
+    <SettingsPanel>
       <ScopedSettingRow
         label="Agent"
         scope={scope(
@@ -158,6 +159,7 @@ export function MemberModelGroup({
               modelParameters: undefined,
               configDir: undefined,
               mcpDisabled: undefined,
+              mcpAllowed: undefined,
             });
           }}
         />
@@ -227,6 +229,6 @@ export function MemberModelGroup({
         />
       </ScopedGroup>
       {scopeOf === null ? null : autoCompactRow}
-    </div>
+    </SettingsPanel>
   );
 }

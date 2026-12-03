@@ -28,14 +28,23 @@ export const OnSettings: Story = {
   args: { view: 'settings' },
 };
 
-export const SettingsNeedsSignIn: Story = {
-  args: { view: 'chats', warnings: { settings: '1 account needs sign-in' } },
+export const OnMoreView: Story = {
+  args: { view: 'more' },
 };
 
-export const CountAndSignInWarning: Story = {
+export const MoreCountsWhatItHolds: Story = {
   args: {
     view: 'chats',
-    counts: { settings: 2 },
-    warnings: { settings: '1 account needs sign-in' },
+    counts: { projects: 2, stats: 1, chats: 4 },
+  },
+};
+
+export const SettingsWaiting: Story = {
+  args: {
+    view: 'chats',
+    counts: { settings: 4 },
+    details: {
+      settings: '1 account needs sign-in · 3 waiting for your review',
+    },
   },
 };

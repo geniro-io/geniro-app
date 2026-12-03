@@ -1,6 +1,8 @@
 import { cva, type VariantProps } from 'class-variance-authority';
 import * as React from 'react';
 
+import { useNarrowViewport } from '../use-narrow-viewport';
+import { BottomSheet, BottomSheetOptions } from './bottom-sheet';
 import { ChipChevron, chipVariants } from './chip';
 import { Menu, type MenuGroup } from './menu';
 import { cn } from './utils';
@@ -12,9 +14,13 @@ const triggerVariants = cva(
   {
     variants: {
       variant: {
-        /** The form field: bordered, filled, sized like Input. */
+        /**
+         * The sheet's select: 28px, radius 7, the chips tone, 12.5px, padding
+         * 0 8 0 10; open, a 1.5px inset in the hint colour. On a phone 34px
+         * at 14px.
+         */
         default:
-          'h-9 w-full justify-between gap-2 rounded-md border border-border bg-input-background px-3 text-sm transition-[color,box-shadow] focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50 disabled:opacity-50',
+          'h-control w-full justify-between gap-[6px] rounded-control bg-accent pr-[8px] pl-[10px] text-[12.5px] text-foreground transition-[background-color,box-shadow] duration-fast ease-standard focus-outline aria-expanded:shadow-[inset_0_0_0_1.5px_var(--hint)] disabled:opacity-45 max-sm:h-[34px] max-sm:text-[14px]',
         /** The composer footer's flat picker chip — see `chip.tsx`. */
         ghost: '',
       },
@@ -112,6 +118,7 @@ export function Select({
 } & VariantProps<typeof triggerVariants>): React.JSX.Element {
   const [open, setOpen] = React.useState(false);
   const ghost = variant === 'ghost';
+  const phone = useNarrowViewport();
   const label = labelOf(groups, value);
   // Handed to the menu so it can measure this trigger when it has to escape a
   // clipping container (`MenuAnchorContext`) — every Select gets that for free
@@ -139,14 +146,7 @@ export function Select({
         disabled={disabled}
         className={cn(
           ghost
-            ? cn(
-                // Always `active`: a picker chip exists BECAUSE the value is
-                // the user's to change, so there is no such thing as a muted
-                // one. A momentarily disabled picker keeps the tone and says so
-                // through `disabled:opacity-50` instead — see `chip.tsx`.
-                chipVariants({ interactive: true, tone: 'active' }),
-                'focus-visible:ring-[3px] focus-visible:ring-ring/50',
-              )
+            ? chipVariants({ interactive: true, tone: 'active' })
             : triggerVariants({ variant }),
           // Both halves are needed and neither works alone. The wrapper shrinks
           // (above); this makes the button FOLLOW it instead of keeping its
@@ -161,10 +161,35 @@ export function Select({
         <span className={cn('truncate', !ghost && 'flex-1 text-left')}>
           {triggerLabel ?? label ?? placeholder ?? ''}
         </span>
-        <ChipChevron className={cn(!ghost && 'size-4')} />
+        <ChipChevron
+          className={cn(!ghost && 'size-[14px] text-hint opacity-100')}
+        />
       </button>
+      {phone ? (
+        <BottomSheet
+          open={open && !disabled}
+          onClose={() => setOpen(false)}
+          title={ariaLabel}>
+          <BottomSheetOptions
+            options={groups.flatMap((group) =>
+              group.items
+                .filter((item) => item.submenu === undefined)
+                .map((item) => ({
+                  value: item.value,
+                  label: item.label,
+                  disabled: item.disabled,
+                })),
+            )}
+            value={value}
+            onSelect={(next) => {
+              setOpen(false);
+              onValueChange(next);
+            }}
+          />
+        </BottomSheet>
+      ) : null}
       <Menu
-        open={open && !disabled}
+        open={open && !disabled && !phone}
         groups={groups}
         value={value ?? undefined}
         searchPlaceholder={searchPlaceholder}

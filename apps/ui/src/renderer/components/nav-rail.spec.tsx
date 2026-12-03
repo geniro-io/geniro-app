@@ -3,6 +3,7 @@ import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
+import { RAIL_WIDTH } from '../../shared/contracts';
 import { type AppView, NavRail } from './nav-rail';
 
 (
@@ -11,16 +12,6 @@ import { type AppView, NavRail } from './nav-rail';
 
 let root: Root | null = null;
 let container: HTMLDivElement | null = null;
-
-function render(element: React.ReactElement): HTMLDivElement {
-  container = document.createElement('div');
-  document.body.appendChild(container);
-  root = createRoot(container);
-  act(() => {
-    root!.render(element);
-  });
-  return container;
-}
 
 afterEach(() => {
   act(() => {
@@ -33,35 +24,149 @@ afterEach(() => {
 
 function rail(
   view: AppView,
-  onNavigate: (next: AppView) => void = () => undefined,
-  collapsed = false,
-  onToggleCollapsed: () => void = () => undefined,
+  options: {
+    onNavigate?: (next: AppView) => void;
+    counts?: Partial<Record<AppView, number>>;
+    details?: Partial<Record<AppView, string>>;
+  } = {},
 ): HTMLDivElement {
-  return render(
-    <NavRail
-      view={view}
-      onNavigate={onNavigate}
-      collapsed={collapsed}
-      hydrated
-      onToggleCollapsed={onToggleCollapsed}
-    />,
-  );
+  act(() => {
+    root?.unmount();
+  });
+  container?.remove();
+  container = document.createElement('div');
+  document.body.appendChild(container);
+  root = createRoot(container);
+  act(() => {
+    root!.render(
+      <NavRail
+        view={view}
+        onNavigate={options.onNavigate ?? (() => undefined)}
+        counts={options.counts}
+        details={options.details}
+      />,
+    );
+  });
+  return container;
 }
 
-const buttonNamed = (el: HTMLElement, label: string): HTMLButtonElement =>
-  [...el.querySelectorAll('button')].find(
-    (node) => node.textContent === label,
-  ) as HTMLButtonElement;
+const buttons = (el: HTMLElement): HTMLButtonElement[] => [
+  ...el.querySelectorAll<HTMLButtonElement>('[data-slot="nav-rail"] button'),
+];
+
+const byName = (el: HTMLElement, name: string): HTMLButtonElement =>
+  buttons(el).find((button) => button.getAttribute('aria-label') === name)!;
 
 describe('NavRail', () => {
-  it('reaches every AppView — a member added to the union without a nav entry is unreachable', () => {
-    // The union's OWN members, not a list of labels: as a `Record<AppView, …>`
-    // this fails `check-types` the moment a view is added without a row here,
-    // and then fails at runtime if that row never reaches the rail. Both halves
-    // are load-bearing. The rail's item lists are plain arrays and App's render
-    // arms are a conditional chain, so nothing else in the build catches a view
-    // that type-checks, ships, and cannot be opened.
-    const LABELS: Record<AppView, string> = {
+  it('lists the destinations in the rail’s order, with Settings alone in the bottom group', () => {
+    const el = rail('chats');
+
+    expect(
+      buttons(el).map((button) => button.getAttribute('aria-label')),
+    ).toEqual([
+      'Chats',
+      'Command center',
+      'Teams',
+      'Tasks',
+      'Projects',
+      'Knowledge',
+      'Stats',
+      'Settings',
+    ]);
+    const settings = byName(el, 'Settings').parentElement!;
+    expect(settings.classList.contains('mt-auto')).toBe(true);
+    expect(settings.querySelectorAll('button')).toHaveLength(1);
+    expect(byName(el, 'Chats').parentElement).not.toBe(settings);
+  });
+
+  it('shows Command center as Command, and names it Command center', () => {
+    const button = byName(rail('chats'), 'Command center');
+
+    expect(button.textContent).toBe('Command');
+  });
+
+  it('marks the current destination as the page, with the accent tone and ink', () => {
+    const el = rail('stats');
+    const current = byName(el, 'Stats');
+
+    expect(current.getAttribute('aria-current')).toBe('page');
+    expect(current.classList.contains('bg-accent')).toBe(true);
+    expect(current.classList.contains('text-foreground')).toBe(true);
+
+    const other = byName(el, 'Chats');
+    expect(other.hasAttribute('aria-current')).toBe(false);
+    expect(other.classList.contains('bg-accent')).toBe(false);
+  });
+
+  it('draws only the current destination’s icon in the primary ink', () => {
+    const el = rail('stats');
+
+    expect(
+      byName(el, 'Stats')
+        .querySelector('svg')
+        ?.classList.contains('text-primary'),
+    ).toBe(true);
+    expect(
+      byName(el, 'Chats')
+        .querySelector('svg')
+        ?.classList.contains('text-primary'),
+    ).toBe(false);
+  });
+
+  it('draws a count beside its destination and says so in its name', () => {
+    const el = rail('stats', { counts: { chats: 3 } });
+    const chats = byName(el, 'Chats, 3 waiting');
+
+    expect(chats.querySelector('[data-slot="nav-count"]')?.textContent).toBe(
+      '3',
+    );
+    expect(
+      byName(el, 'Teams').querySelector('[data-slot="nav-count"]'),
+    ).toBeNull();
+  });
+
+  it('draws Settings as one count and names what it is made of', () => {
+    const el = rail('chats', {
+      counts: { settings: 4 },
+      details: {
+        settings: '1 account needs sign-in · 3 waiting for your review',
+      },
+    });
+    const settings = byName(
+      el,
+      'Settings, 4 waiting: 1 account needs sign-in · 3 waiting for your review',
+    );
+
+    expect(settings.querySelector('[data-slot="nav-count"]')?.textContent).toBe(
+      '4',
+    );
+    expect(settings.title).toBe(
+      'Settings, 1 account needs sign-in · 3 waiting for your review',
+    );
+  });
+
+  it('has no collapse control and no logo, only its destinations', () => {
+    const el = rail('chats');
+
+    expect(el.querySelector('[aria-label="Collapse menu"]')).toBeNull();
+    expect(el.querySelector('[aria-label="Expand menu"]')).toBeNull();
+    expect(buttons(el)).toHaveLength(8);
+    expect(
+      [...el.querySelectorAll('svg')].every((svg) => svg.closest('button')),
+    ).toBe(true);
+  });
+
+  it('stands at the rail width', () => {
+    const nav = rail('chats').querySelector<HTMLElement>(
+      '[data-slot="nav-rail"]',
+    )!;
+
+    expect(RAIL_WIDTH).toBe(64);
+    expect(nav.style.width).toBe(`${RAIL_WIDTH}px`);
+  });
+
+  it('reaches every view but More, each through its own destination', () => {
+    const LABELS: Record<Exclude<AppView, 'more'>, string> = {
       chats: 'Chats',
       'command-center': 'Command center',
       teams: 'Teams',
@@ -71,187 +176,18 @@ describe('NavRail', () => {
       stats: 'Stats',
       settings: 'Settings',
     };
-    const el = rail('chats');
-
-    const missing = Object.values(LABELS).filter(
-      (label) => buttonNamed(el, label) === undefined,
-    );
-
-    expect(missing).toEqual([]);
-  });
-
-  it('counts what waits on the user beside a destination, and draws nothing at zero', () => {
-    const waiting = render(
-      <NavRail
-        view="chats"
-        onNavigate={() => undefined}
-        collapsed={false}
-        hydrated
-        onToggleCollapsed={() => undefined}
-        counts={{ knowledge: 3 }}
-      />,
-    );
-    expect(buttonNamed(waiting, 'Knowledge3')).toBeDefined();
-
-    const collapsed = render(
-      <NavRail
-        view="chats"
-        onNavigate={() => undefined}
-        collapsed
-        hydrated
-        onToggleCollapsed={() => undefined}
-        counts={{ knowledge: 3 }}
-      />,
-    );
-    expect(
-      collapsed.querySelector('[aria-label="Knowledge, 3 waiting"]'),
-    ).not.toBeNull();
-    expect(rail('chats').querySelector('[data-slot="nav-count"]')).toBeNull();
-  });
-
-  it('marks Settings with a warning dot, expanded and collapsed, and leaves its count alone', () => {
-    const expanded = render(
-      <NavRail
-        view="chats"
-        onNavigate={() => undefined}
-        collapsed={false}
-        hydrated
-        onToggleCollapsed={() => undefined}
-        counts={{ settings: 2 }}
-        warnings={{ settings: '1 account needs sign-in' }}
-      />,
-    );
-    const flagged = [...expanded.querySelectorAll('button')].filter((button) =>
-      button.querySelector('[data-slot="nav-warning"]'),
-    );
-    expect(flagged).toHaveLength(1);
-    expect(flagged[0]?.getAttribute('title')).toBe('1 account needs sign-in');
-    expect(
-      flagged[0]?.querySelector('[data-slot="nav-count"]')?.textContent,
-    ).toBe('2');
-
-    const collapsed = render(
-      <NavRail
-        view="chats"
-        onNavigate={() => undefined}
-        collapsed
-        hydrated
-        onToggleCollapsed={() => undefined}
-        counts={{ settings: 2 }}
-        warnings={{ settings: '1 account needs sign-in' }}
-      />,
-    );
-    const named = collapsed.querySelector(
-      '[aria-label="Settings, 2 waiting, 1 account needs sign-in"]',
-    );
-    expect(named?.querySelector('[data-slot="nav-warning"]')).not.toBeNull();
-    expect(named?.querySelector('[data-slot="nav-count"]')?.textContent).toBe(
-      '2',
-    );
-  });
-
-  it('draws no warning dot where no warning is given', () => {
-    expect(rail('chats').querySelector('[data-slot="nav-warning"]')).toBeNull();
-  });
-
-  it('navigates to each destination it offers', () => {
-    // Pairs with the test above: presence alone would pass for a button wired
-    // to nothing, which is the same unreachable view seen one step later.
-    for (const [view, label] of Object.entries({
-      chats: 'Chats',
-      'command-center': 'Command center',
-      teams: 'Teams',
-      tasks: 'Tasks',
-      projects: 'Projects',
-      knowledge: 'Knowledge',
-      stats: 'Stats',
-      settings: 'Settings',
-    } satisfies Record<AppView, string>)) {
+    for (const [view, label] of Object.entries(LABELS) as [
+      Exclude<AppView, 'more'>,
+      string,
+    ][]) {
       const onNavigate = vi.fn();
-      const el = rail(view === 'chats' ? 'settings' : 'chats', onNavigate);
+      const el = rail(view === 'chats' ? 'stats' : 'chats', { onNavigate });
 
-      buttonNamed(el, label).click();
+      act(() => {
+        byName(el, label).click();
+      });
 
       expect(onNavigate).toHaveBeenCalledWith(view);
     }
-  });
-
-  it('offers every top-level destination', () => {
-    const el = rail('chats');
-
-    for (const label of ['Chats', 'Teams', 'Stats', 'Settings']) {
-      expect(buttonNamed(el, label)).toBeTruthy();
-    }
-  });
-
-  it('navigates to Stats when its row is clicked', () => {
-    const onNavigate = vi.fn();
-    const el = rail('chats', onNavigate);
-
-    act(() => {
-      buttonNamed(el, 'Stats').click();
-    });
-
-    expect(onNavigate).toHaveBeenCalledWith('stats');
-  });
-
-  it('marks the current destination for assistive tech', () => {
-    const el = rail('stats');
-
-    expect(buttonNamed(el, 'Stats').getAttribute('aria-current')).toBe('page');
-    expect(buttonNamed(el, 'Chats').getAttribute('aria-current')).toBeNull();
-  });
-
-  it('keeps Settings pinned below the primary destinations', () => {
-    const el = rail('chats');
-    const labels = [...el.querySelectorAll('button')]
-      .map((node) => node.textContent)
-      .filter((text): text is string =>
-        ['Chats', 'Teams', 'Tasks', 'Projects', 'Stats', 'Settings'].includes(
-          text ?? '',
-        ),
-      );
-
-    // Stats is a primary destination, so it belongs with Chats and Teams
-    // rather than in the utility group Settings sits in; Projects follows Tasks.
-    expect(labels).toEqual([
-      'Chats',
-      'Teams',
-      'Tasks',
-      'Projects',
-      'Stats',
-      'Settings',
-    ]);
-  });
-
-  it('keeps its own width toggle, in both directions', () => {
-    // It moved to the title bar with everything else and moved straight back:
-    // it acts on THIS column rather than on the window, so it belongs to the
-    // column ("let's leave it in the menu itself, in the same place it was").
-    const pressed: string[] = [];
-    const open = rail(
-      'chats',
-      () => undefined,
-      false,
-      () => pressed.push('x'),
-    );
-    const toggle = open.querySelector<HTMLButtonElement>(
-      '[aria-label="Collapse menu"]',
-    );
-    expect(toggle).toBeTruthy();
-    act(() => {
-      toggle?.click();
-    });
-    expect(pressed).toEqual(['x']);
-
-    act(() => {
-      root?.unmount();
-    });
-    container?.remove();
-    expect(
-      rail('chats', () => undefined, true).querySelector(
-        '[aria-label="Expand menu"]',
-      ),
-    ).toBeTruthy();
   });
 });

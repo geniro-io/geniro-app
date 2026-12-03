@@ -52,6 +52,17 @@ const queue = (
   eligible: [],
   blocked: [],
   active: [],
+  statusCounts:
+    running + waiting === 0
+      ? {}
+      : {
+          backlog: 3,
+          todo: 3,
+          in_progress: 1,
+          in_review: 2,
+          done: 7,
+          failed: 1,
+        },
 });
 
 const meta = {
@@ -60,10 +71,6 @@ const meta = {
   args: {
     projects: PROJECTS,
     teams: [{ slug: 'ship-it', name: 'Ship it' }],
-    configCounts: new Map([
-      ['p-geniro', 2],
-      ['p-billing', 1],
-    ]),
     queues: new Map([
       ['p-geniro', queue('p-geniro', 1, 3)],
       ['p-billing', queue('p-billing', 0, 7)],

@@ -3,6 +3,7 @@ import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { stubThreadContextReader } from '../__fixtures__/thread-context-reader';
 import {
   bareThreadIdentity,
   type ThreadIdentity,
@@ -74,6 +75,12 @@ const button = (label: string): HTMLButtonElement | undefined =>
   [...container.querySelectorAll('button')].find(
     (candidate) => candidate.textContent === label,
   );
+
+const askedLines = (): HTMLElement[] => [
+  ...container.querySelectorAll<HTMLElement>(
+    '[data-slot="thread-question-asked"]',
+  ),
+];
 
 function renderCard(
   input: unknown,
@@ -147,7 +154,8 @@ describe('a thread question relayed into the manager chat', () => {
     act(() =>
       root.render(
         <ThreadOpenContext.Provider value={(runId) => opened.push(runId)}>
-          <ThreadContextReaderContext.Provider value={reader}>
+          <ThreadContextReaderContext.Provider
+            value={stubThreadContextReader(reader)}>
             <ApprovalCard
               toolName={THREAD_QUESTION_CARD}
               input={RELAYED_QUESTION}
@@ -216,7 +224,8 @@ describe('a thread question relayed into the manager chat', () => {
       ]);
     act(() =>
       root.render(
-        <ThreadContextReaderContext.Provider value={reader}>
+        <ThreadContextReaderContext.Provider
+          value={stubThreadContextReader(reader)}>
           <ApprovalCard
             toolName={THREAD_QUESTION_CARD}
             input={RELAYED_QUESTION}
@@ -258,7 +267,9 @@ describe('a thread question relayed into the manager chat', () => {
     act(() =>
       root.render(
         <ThreadContextReaderContext.Provider
-          value={() => Promise.reject(new Error('daemon down'))}>
+          value={stubThreadContextReader(() =>
+            Promise.reject(new Error('daemon down')),
+          )}>
           <ApprovalCard
             toolName={THREAD_QUESTION_CARD}
             input={RELAYED_QUESTION}
@@ -387,8 +398,140 @@ describe('a thread question relayed into the manager chat', () => {
     expect(container.textContent).toContain(
       'No longer open — answered in the thread, or its turn ended.',
     );
-    expect(container.textContent).not.toContain('Which cache should I clear?');
+    expect(container.textContent).not.toContain('Redis');
     expect(container.querySelectorAll('button')).toHaveLength(0);
+  });
+
+  it('names a closed question by its header and its first line only', () => {
+    renderCard(
+      {
+        ...RELAYED_QUESTION,
+        questions: [
+          {
+            ...RELAYED_QUESTION.questions[0]!,
+            question:
+              'Which cache should I clear?\nThe shared one or the local copy?',
+          },
+        ],
+      },
+      { expired: true },
+    );
+    const [line] = askedLines();
+    expect(line?.textContent).toContain('Cache');
+    expect(line?.textContent).toContain('Which cache should I clear?');
+    expect(line?.textContent).not.toContain(
+      'The shared one or the local copy?',
+    );
+    expect(line?.title).toBe('Cache · Which cache should I clear?');
+  });
+
+  it('ends a closed question’s line with how many more the same answer asks', () => {
+    renderCard(
+      {
+        ...RELAYED_QUESTION,
+        questions: [
+          ...RELAYED_QUESTION.questions,
+          {
+            question: 'Restart the worker too?',
+            header: 'Worker',
+            options: RELAYED_QUESTION.questions[0]!.options,
+            multiSelect: false,
+          },
+        ],
+      },
+      { expired: true },
+    );
+    expect(askedLines()[0]?.title).toBe(
+      'Cache · Which cache should I clear? (+1 more)',
+    );
+  });
+
+  it('reads nothing for a closed question on mount, and its messages on Show a few messages', async () => {
+    const reader = vi.fn().mockResolvedValue([
+      { seq: 4, role: 'user', text: 'Clear the cache' },
+      { seq: 5, role: 'assistant', text: 'Two caches could be meant' },
+    ]);
+    act(() =>
+      root.render(
+        <ThreadContextReaderContext.Provider
+          value={stubThreadContextReader(reader)}>
+          <ApprovalCard
+            toolName={THREAD_QUESTION_CARD}
+            input={RELAYED_QUESTION}
+            requestId="relay-1"
+            verdict={null}
+            expired
+            onRespond={vi.fn()}
+          />
+        </ThreadContextReaderContext.Provider>,
+      ),
+    );
+    await act(async () => {
+      await Promise.resolve();
+    });
+    const showMessages = (): HTMLButtonElement =>
+      container.querySelector<HTMLButtonElement>(
+        '[data-slot="thread-question-show-context"]',
+      )!;
+
+    expect(reader).not.toHaveBeenCalled();
+    expect(showMessages().textContent).toBe('Show a few messages');
+
+    act(() => showMessages().click());
+    expect(reader).toHaveBeenCalledTimes(1);
+    expect(reader).toHaveBeenCalledWith('thread-1', 'req-1');
+    await act(async () => {
+      await Promise.resolve();
+    });
+    expect(
+      container.querySelectorAll(
+        '[data-slot="thread-question-context-message"]',
+      ),
+    ).toHaveLength(2);
+  });
+
+  it('tells two closed questions of one thread apart by their own lines', () => {
+    act(() =>
+      root.render(
+        <>
+          <ApprovalCard
+            toolName={THREAD_QUESTION_CARD}
+            input={RELAYED_QUESTION}
+            requestId="relay-1"
+            verdict={null}
+            expired
+            onRespond={vi.fn()}
+          />
+          <ApprovalCard
+            toolName={THREAD_QUESTION_CARD}
+            input={{
+              ...RELAYED_QUESTION,
+              questions: [
+                {
+                  question: 'Restart the worker too?',
+                  header: 'Worker',
+                  options: RELAYED_QUESTION.questions[0]!.options,
+                  multiSelect: false,
+                },
+              ],
+            }}
+            requestId="relay-2"
+            verdict={null}
+            expired
+            onRespond={vi.fn()}
+          />
+        </>,
+      ),
+    );
+    expect(askedLines().map((line) => line.title)).toEqual([
+      'Cache · Which cache should I clear?',
+      'Worker · Restart the worker too?',
+    ]);
+  });
+
+  it('draws no asked line for a closed relayed permission', () => {
+    renderCard(RELAYED_PERMISSION, { expired: true });
+    expect(askedLines()).toHaveLength(0);
   });
 
   it('says when an answer did not reach the thread', () => {
@@ -399,6 +542,51 @@ describe('a thread question relayed into the manager chat', () => {
     expect(container.textContent).toContain(
       'Not delivered — the thread no longer waited on this.',
     );
+  });
+
+  it('keeps the question answerable, with the page marked unavailable, when the thread’s page listing cannot be read', async () => {
+    const onRespond = vi.fn();
+    const reader = stubThreadContextReader(() => Promise.resolve([]), {
+      artifacts: () => Promise.reject(new Error('listing unreadable')),
+    });
+    await act(async () => {
+      root.render(
+        <ThreadContextReaderContext.Provider value={reader}>
+          <ApprovalCard
+            toolName={THREAD_QUESTION_CARD}
+            input={{
+              ...RELAYED_QUESTION,
+              toolName: 'ask_user_question',
+              attachments: [
+                {
+                  kind: 'artifact',
+                  artifactId: 'plan',
+                  title: 'Plan',
+                  version: 1,
+                },
+              ],
+            }}
+            requestId="relay-1"
+            verdict={null}
+            onRespond={onRespond}
+          />
+        </ThreadContextReaderContext.Provider>,
+      );
+      await new Promise((resolve) => {
+        setTimeout(resolve, 0);
+      });
+    });
+    const chip = container.querySelector(
+      '[data-slot="question-attachment-chip"]',
+    );
+    expect(chip?.getAttribute('data-state')).toBe('unavailable');
+    expect(chip?.getAttribute('aria-label')).toBe('Plan, unavailable');
+    expect(container.querySelector('iframe')).toBeNull();
+    const redis = [...container.querySelectorAll('button')].find((candidate) =>
+      candidate.textContent?.startsWith('Redis'),
+    );
+    act(() => redis!.click());
+    expect(onRespond).toHaveBeenCalledWith(true, 'Redis');
   });
 
   it('draws an answerable permission card when the relay cannot be read', () => {
@@ -490,6 +678,212 @@ describe('a relayed question once settled', () => {
     ).toHaveLength(1);
   });
 
+  it('draws the pages a folded answered card was asked about as chips under it, and none for a relay written before attachments', async () => {
+    const reader = stubThreadContextReader(() => Promise.resolve([]), {
+      artifacts: () =>
+        Promise.resolve([
+          {
+            artifactId: 'plan',
+            version: 1,
+            title: 'Plan',
+            summary: null,
+            key: 'k',
+          },
+        ]),
+    });
+    const draw = (input: unknown) =>
+      act(() => {
+        root.render(
+          <ThreadContextReaderContext.Provider value={reader}>
+            <ThreadOpenContext.Provider value={() => undefined}>
+              <ApprovalCard
+                toolName={THREAD_QUESTION_CARD}
+                input={input}
+                requestId="relay-1"
+                verdict={true}
+                answer="Redis"
+                onRespond={vi.fn()}
+              />
+            </ThreadOpenContext.Provider>
+          </ThreadContextReaderContext.Provider>,
+        );
+      });
+    draw({
+      ...RELAYED_QUESTION,
+      toolName: 'ask_user_question',
+      attachments: [
+        { kind: 'artifact', artifactId: 'plan', title: 'Plan', version: 1 },
+      ],
+    });
+    await act(async () => {
+      await new Promise((resolve) => {
+        setTimeout(resolve, 0);
+      });
+    });
+    expect(card().dataset.folded).toBe('true');
+    const chips = card().querySelectorAll(
+      '[data-slot="question-attachment-chip"]',
+    );
+    expect(chips).toHaveLength(1);
+    expect(chips[0]?.getAttribute('aria-label')).toBe('Plan');
+    expect(card().querySelector('iframe')).toBeNull();
+
+    draw(RELAYED_QUESTION);
+    expect(
+      card().querySelectorAll('[data-slot="question-attachment-chip"]'),
+    ).toHaveLength(0);
+  });
+
+  it('draws the pages of an open card as chips, never an embedded page, and opens one full screen on a press', async () => {
+    const reader = stubThreadContextReader(() => Promise.resolve([]), {
+      artifacts: () =>
+        Promise.resolve([
+          {
+            artifactId: 'plan',
+            version: 1,
+            title: 'Plan',
+            summary: null,
+            key: 'k',
+          },
+        ]),
+    });
+    await act(async () => {
+      root.render(
+        <ThreadContextReaderContext.Provider value={reader}>
+          <ApprovalCard
+            toolName={THREAD_QUESTION_CARD}
+            input={{
+              ...RELAYED_QUESTION,
+              toolName: 'ask_user_question',
+              attachments: [
+                {
+                  kind: 'artifact',
+                  artifactId: 'plan',
+                  title: 'Plan',
+                  version: 1,
+                },
+              ],
+              moreAttachments: 0,
+            }}
+            requestId="relay-1"
+            verdict={null}
+            onRespond={vi.fn()}
+          />
+        </ThreadContextReaderContext.Provider>,
+      );
+      await new Promise((resolve) => {
+        setTimeout(resolve, 0);
+      });
+    });
+    const chip = card().querySelector<HTMLButtonElement>(
+      '[data-slot="question-attachment-chip"]',
+    );
+    expect(chip?.getAttribute('aria-label')).toBe('Plan');
+    expect(document.querySelector('iframe')).toBeNull();
+
+    act(() => chip!.click());
+    expect(
+      document.querySelector('iframe')?.closest('dialog, [role="dialog"]'),
+    ).not.toBeNull();
+  });
+
+  it('draws the pages of a card closed with no answer as chips, loading no page', async () => {
+    const reader = stubThreadContextReader(() => Promise.resolve([]), {
+      artifacts: () =>
+        Promise.resolve([
+          {
+            artifactId: 'plan',
+            version: 1,
+            title: 'Plan',
+            summary: null,
+            key: 'k',
+          },
+        ]),
+    });
+    await act(async () => {
+      root.render(
+        <ThreadContextReaderContext.Provider value={reader}>
+          <ApprovalCard
+            toolName={THREAD_QUESTION_CARD}
+            input={{
+              ...RELAYED_QUESTION,
+              toolName: 'ask_user_question',
+              attachments: [
+                {
+                  kind: 'artifact',
+                  artifactId: 'plan',
+                  title: 'Plan',
+                  version: 1,
+                },
+              ],
+            }}
+            requestId="relay-1"
+            verdict={null}
+            expired
+            onRespond={vi.fn()}
+          />
+        </ThreadContextReaderContext.Provider>,
+      );
+      await new Promise((resolve) => {
+        setTimeout(resolve, 0);
+      });
+    });
+    expect(container.textContent).toContain('No longer open');
+    const chips = card().querySelectorAll(
+      '[data-slot="question-attachment-chip"]',
+    );
+    expect(chips).toHaveLength(1);
+    expect(chips[0]?.getAttribute('data-state')).toBe('available');
+    expect(card().querySelector('iframe')).toBeNull();
+  });
+
+  it('draws no page for a relay its thread asked with another tool, whatever pages it stores', async () => {
+    const reader = stubThreadContextReader(() => Promise.resolve([]), {
+      artifacts: () =>
+        Promise.resolve([
+          {
+            artifactId: 'plan',
+            version: 1,
+            title: 'Plan',
+            summary: null,
+            key: 'k',
+          },
+        ]),
+    });
+    await act(async () => {
+      root.render(
+        <ThreadContextReaderContext.Provider value={reader}>
+          <ApprovalCard
+            toolName={THREAD_QUESTION_CARD}
+            input={{
+              ...RELAYED_QUESTION,
+              toolName: 'AskUserQuestion',
+              attachments: [
+                {
+                  kind: 'artifact',
+                  artifactId: 'plan',
+                  title: 'Plan',
+                  version: 1,
+                },
+              ],
+            }}
+            requestId="relay-1"
+            verdict={null}
+            expired
+            onRespond={vi.fn()}
+          />
+        </ThreadContextReaderContext.Provider>,
+      );
+      await new Promise((resolve) => {
+        setTimeout(resolve, 0);
+      });
+    });
+    expect(container.textContent).toContain('No longer open');
+    expect(
+      card().querySelectorAll('[data-slot="question-attachment-chip"]'),
+    ).toHaveLength(0);
+  });
+
   it('opens the whole card with one press and folds it back with the next', () => {
     renderOpenable({ verdict: true, answer: 'Redis' });
     press();
@@ -498,7 +892,7 @@ describe('a relayed question once settled', () => {
     expect(slotText('thread-question-title')).toBe('Billing cache');
     expect(button('Open chat')).toBeDefined();
     expect(toggle().getAttribute('aria-expanded')).toBe('true');
-    expect(slotText('question-card-title')).toBe('Agent asks a question');
+    expect(slotText('question-card-title')).toBe('Agent asks');
 
     press();
     expect(card().dataset.folded).toBe('true');
@@ -529,7 +923,7 @@ describe('a relayed question once settled', () => {
     expect(card().dataset.folded).toBeUndefined();
     expect(slotText('thread-question-waiting')).toBe('Waiting on you');
     expect(button('Open chat')).toBeDefined();
-    expect(slotText('question-card-title')).toBe('Agent asks a question');
+    expect(slotText('question-card-title')).toBe('Agent asks');
 
     press();
     expect(card().dataset.folded).toBe('true');

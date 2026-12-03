@@ -11,8 +11,18 @@ import {
 } from 'electron';
 import { z } from 'zod';
 
-import { type DaemonHandle, IPC } from '../shared/contracts';
+import {
+  type DaemonHandle,
+  IPC,
+  type SettingsChangeResult,
+} from '../shared/contracts';
 import type { RemoteAccessState } from '../shared/remote';
+import { SEARCH_MODEL_FAILURE_SENTENCES } from '../shared/search-model';
+import {
+  appSettingsSnapshotOf,
+  refusedRemoteSettingsKeys,
+  REMOTE_REFUSED_SETTINGS_KEYS,
+} from './app-settings';
 import { clearBrowserCache, readAppStorage } from './app-storage';
 import { runBrowserAgentRequest } from './browser/browser-agent';
 import { type BrowserService, resolveAddress } from './browser/browser-service';
@@ -36,7 +46,6 @@ import {
   readGitStamp,
   switchBranch,
 } from './git-info';
-import { readPullRequestsByRef } from './github-prs';
 import {
   ALLOW_REMOTELY,
   allowRemotelyExceptFields,
@@ -82,6 +91,7 @@ import {
   revealPathSchema,
   searchByMeaningSchema,
   searchModelFailureSchema,
+  settingsChangeSchema,
   settingsPatchSchema,
   storageEntryNameSchema,
   storageEntryNamesSchema,
@@ -106,6 +116,7 @@ import {
   type NotificationTarget,
 } from './notifications/notifications.service';
 import { openInTerminal } from './open-terminal';
+import { readPullRequestsByRef } from './pull-requests';
 import { readFileLines } from './read-file-lines';
 import type { RemoteAccess } from './remote/remote-access';
 import { revealPath } from './reveal-path';
@@ -114,7 +125,12 @@ import { saveChatExport } from './save-chat-export';
 import { saveKnowledgeExport } from './save-knowledge-export';
 import { saveMemoryExport } from './save-memory-export';
 import type { SearchModelService } from './search-model/search-model.service';
-import { readSettings, updateSettings } from './settings';
+import {
+  readSettings,
+  settingsHeld,
+  updateSettings,
+  updateSettingsIfHeld,
+} from './settings';
 import { showInFinder } from './show-in-finder';
 import { type RunStartDeps, startCardPress } from './task-run-start';
 import type { TerminalSessions } from './terminal-sessions';
@@ -411,6 +427,95 @@ export function registerIpc(
   );
 
   handle(IPC.getSettings, ALLOW_REMOTELY, () => readSettings());
+  // A settings card's Apply. Its patch is refused remotely by the same list as
+  // updateSettings, and written only while each patched field still holds what
+  // the card showed (`expected`).
+  const applySettingsChangeRemotePolicy: RemotePolicy = {
+    remote: 'allow',
+    refuseRemoteArgs: (args) => {
+      const change = args[0];
+      const patch =
+        typeof change === 'object' && change !== null
+          ? (change as { patch?: unknown }).patch
+          : undefined;
+      if (typeof patch !== 'object' || patch === null) {
+        return null;
+      }
+      const named = refusedRemoteSettingsKeys(patch as Record<string, unknown>);
+      return named.length === 0
+        ? null
+        : `sets a field the desktop alone may set (refused: ${named.join(', ')})`;
+    },
+  };
+  handle(
+    IPC.applySettingsChange,
+    applySettingsChangeRemotePolicy,
+    async (_event, change: unknown): Promise<SettingsChangeResult> => {
+      const parsed = settingsChangeSchema.safeParse(change);
+      if (!parsed.success) {
+        return {
+          ok: false,
+          reason: 'invalid',
+          message: 'the change does not parse',
+        };
+      }
+      const { semanticSearch, ...patch } = parsed.data.patch;
+      const { semanticSearch: expectedSearch, ...expected } =
+        parsed.data.expected;
+      const moved = {
+        ok: false,
+        reason: 'changed',
+        message: 'a setting moved since the card was shown',
+      } as const;
+      // Every patched key, the switch included, must still hold what the card
+      // showed before anything is written or downloaded.
+      if (
+        (semanticSearch !== undefined &&
+          readSettings().semanticSearch.enabled !== expectedSearch?.enabled) ||
+        !settingsHeld(patch, expected)
+      ) {
+        return moved;
+      }
+      // The switch runs first, through the write Settings → Search uses, so a
+      // failed download leaves every other field as it was.
+      if (semanticSearch !== undefined) {
+        const state = await searchModel.setEnabled(semanticSearch.enabled);
+        if (
+          semanticSearch.enabled &&
+          (state.phase === 'failed' || state.phase === 'unsupported')
+        ) {
+          return {
+            ok: false,
+            reason: 'invalid',
+            message:
+              state.reason === null
+                ? 'search by meaning is not available on this Mac'
+                : SEARCH_MODEL_FAILURE_SENTENCES[state.reason],
+          };
+        }
+      }
+      if (Object.keys(patch).length > 0) {
+        const written = updateSettingsIfHeld(patch, expected);
+        if (!written.ok) {
+          return semanticSearch === undefined
+            ? moved
+            : {
+                ok: false,
+                reason: 'changed',
+                message:
+                  'a setting moved while search by meaning was being switched; search by meaning is already switched',
+              };
+        }
+      }
+      if (patch.theme !== undefined) {
+        applyTheme(patch.theme);
+      }
+      return {
+        ok: true,
+        revision: appSettingsSnapshotOf(readSettings()).revision,
+      };
+    },
+  );
 
   // `cliPaths` becomes the spawned agent BINARY, and `daemonInspect` opens
   // the node inspector on loopback — this repo's own words for that are
@@ -426,17 +531,7 @@ export function registerIpc(
     // `resourceAlerts` reaches the daemon's desktop-only config route.
     // `lessons` picks what a reflection spends, through another such route.
     // `toolCallLogRetentionDays` arms a sweep that deletes the tool log.
-    [
-      'cliPaths',
-      'daemonInspect',
-      'lessons',
-      'memoryAutoForgetAfterDays',
-      'memoryRemoveNotUseful',
-      'resourceAlerts',
-      'semanticSearch',
-      'sharing',
-      'toolCallLogRetentionDays',
-    ],
+    [...REMOTE_REFUSED_SETTINGS_KEYS],
     'sets a field the desktop alone may set',
   );
   handle(
@@ -444,6 +539,13 @@ export function registerIpc(
     updateSettingsRemotePolicy,
     async (_event, patch: unknown) => {
       const parsed = settingsPatchSchema.parse(patch);
+      if (parsed.semanticSearch !== undefined) {
+        // The switch is setSearchByMeaning's: a failed download turns it off between the page's read and this write.
+        parsed.semanticSearch = {
+          ...parsed.semanticSearch,
+          enabled: readSettings().semanticSearch.enabled,
+        };
+      }
       const settings = updateSettings(parsed);
       // Both are read when the daemon PROCESS is launched — CLI paths ride its
       // env, the inspector is a launch flag — so neither can take effect on the

@@ -1,0 +1,220 @@
+// @vitest-environment jsdom
+import { act, type ReactElement } from 'react';
+import { createRoot, type Root } from 'react-dom/client';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+
+import { MemberDisclosureRow, MemberRow } from './member-row';
+
+(
+  globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
+).IS_REACT_ACT_ENVIRONMENT = true;
+
+let root: Root | null = null;
+let container: HTMLDivElement | null = null;
+
+afterEach(() => {
+  act(() => root?.unmount());
+  container?.remove();
+  root = null;
+  container = null;
+});
+
+function mount(element: ReactElement): HTMLDivElement {
+  container = document.createElement('div');
+  document.body.appendChild(container);
+  root = createRoot(container);
+  act(() => {
+    root!.render(<ul>{element}</ul>);
+  });
+  return container;
+}
+
+describe('MemberRow', () => {
+  it('keeps room for the name and lets the marks give way first', () => {
+    const host = mount(
+      <MemberRow
+        label="Open Mira"
+        onOpen={() => {}}
+        avatar={null}
+        name="Mira"
+        marks={<span data-slot="mark">first message</span>}
+      />,
+    );
+    const name = [...host.querySelectorAll('span')].find(
+      (span) => span.textContent === 'Mira',
+    );
+    const marks = host.querySelector('[data-slot="mark"]')?.parentElement;
+    expect(name?.classList.contains('min-w-[64px]')).toBe(true);
+    expect(marks?.classList.contains('overflow-hidden')).toBe(true);
+    expect(marks?.classList.contains('min-w-0')).toBe(true);
+  });
+
+  it('opens the member from its press', () => {
+    const onOpen = vi.fn();
+    const host = mount(
+      <MemberRow label="Open Tess" onOpen={onOpen} avatar={null} name="Tess" />,
+    );
+    act(() =>
+      host
+        .querySelector<HTMLButtonElement>('button[aria-label="Open Tess"]')!
+        .click(),
+    );
+    expect(onOpen).toHaveBeenCalledTimes(1);
+  });
+
+  it('draws the role, the meta and the size, and leaves out an empty role', () => {
+    const host = mount(
+      <MemberRow
+        label="Open Mira"
+        onOpen={() => {}}
+        avatar={null}
+        name="Mira"
+        role="Manager"
+        meta="claude · fable"
+        size="~3.3k"
+      />,
+    );
+    expect(host.textContent).toBe('MiraManagerclaude · fable~3.3k');
+
+    act(() => root!.unmount());
+    container!.remove();
+    const bare = mount(
+      <MemberRow
+        label="Open Rae"
+        onOpen={() => {}}
+        avatar={null}
+        name="Rae"
+        role=""
+      />,
+    );
+    expect(bare.textContent).toBe('Rae');
+  });
+
+  it('keeps the chips tone on the open member', () => {
+    const host = mount(
+      <MemberRow
+        label="Open Tess"
+        onOpen={() => {}}
+        avatar={null}
+        name="Tess"
+        selected
+      />,
+    );
+    const row = host.querySelector('[data-slot="member-row"]')!;
+    expect(row.getAttribute('data-selected')).toBe('true');
+    expect(row.className).toContain('bg-accent');
+  });
+});
+
+describe('MemberRow markup', () => {
+  it('keeps the default row markup the Teams list draws', () => {
+    const host = mount(
+      <MemberRow
+        label="Open Mira"
+        onOpen={() => {}}
+        avatar={<i data-slot="face" />}
+        name="Mira"
+        role="Manager"
+        marks={<span data-slot="mark">first message</span>}
+      />,
+    );
+    const row = host.querySelector<HTMLElement>('[data-slot="member-row"]')!;
+    expect(row.className).toContain('rounded-none px-[12px] py-[9px]');
+    expect(
+      host.querySelector('[data-slot="face"]')?.parentElement?.className,
+    ).toBe('flex shrink-0 items-center');
+    const name = [...host.querySelectorAll('span')].find(
+      (span) => span.textContent === 'Mira',
+    )!;
+    expect(name.className).toBe(
+      'min-w-[64px] truncate text-[13px] leading-[18px] font-medium max-sm:text-[15px]',
+    );
+    expect(name.parentElement?.className).toBe(
+      'flex min-w-0 items-center gap-[6px]',
+    );
+    const role = [...host.querySelectorAll('span')].find(
+      (span) => span.textContent === 'Manager',
+    )!;
+    expect(role.className).toBe(
+      'truncate text-[12.5px] leading-[17px] text-muted-foreground max-sm:text-[13.5px]',
+    );
+  });
+});
+
+describe('MemberDisclosureRow', () => {
+  it('draws no press when there is nothing to open', () => {
+    const host = mount(
+      <MemberDisclosureRow avatar={null} name="Mira" role="Manager" />,
+    );
+    expect(
+      host.querySelector('[data-slot="member-disclosure-row"]'),
+    ).not.toBeNull();
+    expect(host.querySelector('button')).toBeNull();
+  });
+
+  it('opens its panel from its press, which reports the toggle', () => {
+    const onToggle = vi.fn();
+    const host = mount(
+      <MemberDisclosureRow
+        avatar={null}
+        name="Mira"
+        open={false}
+        onToggle={onToggle}>
+        <span>Character: careful</span>
+      </MemberDisclosureRow>,
+    );
+    const press = host.querySelector<HTMLButtonElement>(
+      'button[aria-expanded]',
+    )!;
+    expect(press.getAttribute('aria-expanded')).toBe('false');
+    expect(
+      host.querySelector('[data-slot="member-disclosure-panel"]'),
+    ).toBeNull();
+    act(() => press.click());
+    expect(onToggle).toHaveBeenCalledTimes(1);
+
+    act(() => {
+      root!.render(
+        <ul>
+          <MemberDisclosureRow
+            avatar={null}
+            name="Mira"
+            open
+            onToggle={onToggle}>
+            <span>Character: careful</span>
+          </MemberDisclosureRow>
+        </ul>,
+      );
+    });
+    expect(
+      host
+        .querySelector('button[aria-expanded]')
+        ?.getAttribute('aria-expanded'),
+    ).toBe('true');
+    expect(
+      host.querySelector('[data-slot="member-disclosure-panel"]')?.textContent,
+    ).toBe('Character: careful');
+  });
+
+  it('draws a gone row dimmed, with its name struck', () => {
+    const host = mount(
+      <MemberDisclosureRow avatar={null} name="Legacy bot" gone />,
+    );
+    const row = host.querySelector<HTMLElement>(
+      '[data-slot="member-disclosure-row"]',
+    )!;
+    expect(row.getAttribute('data-gone')).toBe('true');
+    expect(row.className).toContain('opacity-60');
+    expect(host.querySelector('span.line-through')?.textContent).toBe(
+      'Legacy bot',
+    );
+  });
+
+  it('leaves a live row without a gone mark', () => {
+    const host = mount(<MemberDisclosureRow avatar={null} name="Mira" />);
+    const row = host.querySelector<HTMLElement>(
+      '[data-slot="member-disclosure-row"]',
+    )!;
+    expect(row.hasAttribute('data-gone')).toBe(false);
+  });
+});

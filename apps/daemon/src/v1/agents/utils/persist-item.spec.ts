@@ -23,6 +23,122 @@ import { persistItemAndEmit, runToWire } from './persist-item';
  * than one so reverting either is not masked by the other passing.
  */
 describe('runToWire', () => {
+  it("serves the worked time net of the card time that held it, plus the chat's wall turns", () => {
+    const run = new Run();
+    run.workedMs = 600_000;
+    run.heldMs = 360_000;
+
+    expect(runToWire(run).workedMs).toBe(240_000);
+    expect(
+      runToWire(run, null, null, 0, null, 0, 0, 0, 0, 30_000).workedMs,
+    ).toBe(270_000);
+  });
+
+  it('projects the unit a hold waits on only while something holds', () => {
+    const run = new Run();
+    expect(
+      runToWire(
+        run,
+        null,
+        null,
+        2,
+        null,
+        0,
+        0,
+        0,
+        0,
+        null,
+        0,
+        null,
+        false,
+        'subagent',
+      ).holdingUnit,
+    ).toBe('subagent');
+    expect(
+      runToWire(
+        run,
+        null,
+        null,
+        1,
+        null,
+        0,
+        0,
+        0,
+        0,
+        null,
+        0,
+        null,
+        false,
+        'command',
+      ).holdingUnit,
+    ).toBe('command');
+    expect(
+      runToWire(
+        run,
+        null,
+        null,
+        0,
+        null,
+        0,
+        0,
+        0,
+        0,
+        null,
+        0,
+        null,
+        false,
+        'subagent',
+      ).holdingUnit,
+    ).toBeNull();
+    expect(runToWire(run, null, null, 1).holdingUnit).toBeNull();
+  });
+
+  it('projects the activity phrase only while the run works', () => {
+    const run = new Run();
+    run.status = 'running';
+    expect(
+      runToWire(
+        run,
+        null,
+        null,
+        0,
+        null,
+        0,
+        0,
+        0,
+        0,
+        null,
+        0,
+        null,
+        false,
+        null,
+        'waiting on 2 sub-agents',
+      ).activity,
+    ).toBe('waiting on 2 sub-agents');
+    expect(runToWire(run).activity).toBeNull();
+
+    run.status = 'completed';
+    expect(
+      runToWire(
+        run,
+        null,
+        null,
+        0,
+        null,
+        0,
+        0,
+        0,
+        0,
+        null,
+        0,
+        null,
+        false,
+        null,
+        'waiting on 2 sub-agents',
+      ).activity,
+    ).toBeNull();
+  });
+
   it('reads a stored colour the palette no longer names as untinted', () => {
     const run = new Run();
     // The column is a free string; only the wire enforces the palette.

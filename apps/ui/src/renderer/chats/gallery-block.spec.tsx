@@ -203,7 +203,7 @@ describe('a gallery an agent handed over', () => {
     expect(viewer()?.getAttribute('src')).toContain('/tmp/b.png');
   });
 
-  it('shows a picture that could not be read as one dead tile, not a dead card', async () => {
+  it('shows a picture that Could not be read as one dead tile, not a dead card', async () => {
     // The defensive branch, entered deliberately: a path that has moved costs
     // its own tile and nothing else, because the agent produced the rest and
     // refusing to draw them would hide the work over one file.
@@ -214,7 +214,7 @@ describe('a gallery an agent handed over', () => {
       return `data:image/png;base64,${path}`;
     });
 
-    expect(container.textContent).toContain('could not be read');
+    expect(container.textContent).toContain('Could not be read');
     // The other two still drew.
     expect(
       container.querySelectorAll('[data-slot="gallery-image"]'),
@@ -266,7 +266,7 @@ describe('a gallery an agent handed over', () => {
     expect(tiles().every((tile) => tile.disabled)).toBe(true);
   });
 
-  it('steps OVER a picture that could not be read instead of vanishing', async () => {
+  it('steps OVER a picture that Could not be read instead of vanishing', async () => {
     // The viewer only renders while it holds a drawable image, so navigation
     // that lands on an unreadable one would drop the dialog out from under the
     // reader mid-step — a modal that disappears with nothing said. A dead tile
@@ -382,10 +382,10 @@ describe('a gallery an agent handed over', () => {
     await render(GALLERY);
 
     expect(container.textContent).toContain('Before and after');
-    expect(container.textContent).toContain('3 images');
+    expect(container.textContent).toContain('3 pictures');
   });
 
-  it('counts a single image in the singular', async () => {
+  it('counts a single picture in the singular', async () => {
     await render({
       title: null,
       images: [
@@ -393,7 +393,7 @@ describe('a gallery an agent handed over', () => {
       ],
     });
 
-    expect(container.textContent).toContain('1 image');
+    expect(container.textContent).toContain('1 picture');
     expect(container.textContent).not.toContain('1 images');
   });
 

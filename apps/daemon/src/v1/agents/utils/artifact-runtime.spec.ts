@@ -251,7 +251,7 @@ describe('the page runtime', () => {
 
   it('reads a token the host sent, and the light value when none was sent', () => {
     run();
-    expect(geniro().token('fg')).toBe('#201f1a');
+    expect(geniro().token('fg')).toBe('#171717');
     document.documentElement.style.setProperty('--geniro-fg', 'sentinel-fg');
     expect(geniro().token('fg')).toBe('sentinel-fg');
     expect(geniro().token('--geniro-fg')).toBe('sentinel-fg');
@@ -729,7 +729,7 @@ describe('the page runtime', () => {
       // whichever of its neighbours the page coloured itself.
       expect(blank.borderColor).toBe('sentinel-1');
       expect(mine.borderColor).toBe('page-own');
-      expect(third.borderColor).toBe('#2e7067');
+      expect(third.borderColor).toBe('#0b78b8');
     });
 
     it('gives a pie one colour per slice', () => {
@@ -749,9 +749,9 @@ describe('the page runtime', () => {
       });
 
       expect(slices.backgroundColor).toEqual([
-        '#8e5829',
+        '#3d3d3d',
         'sentinel-2',
-        '#2e7067',
+        '#0b78b8',
       ]);
     });
 
@@ -801,7 +801,7 @@ describe('the page runtime', () => {
       const config = lastConfig(initialize);
       expect(config.startOnLoad).toBe(false);
       expect(config.theme).toBe('base');
-      expect(config.themeVariables.textColor).toBe('#201f1a');
+      expect(config.themeVariables.textColor).toBe('#171717');
       expect(config.themeVariables.darkMode).toBe(false);
       const [arg] = draw.mock.calls[0] as unknown as [{ nodes: Element[] }];
       expect(arg.nodes).toHaveLength(1);
@@ -809,7 +809,7 @@ describe('the page runtime', () => {
 
     it('tells Mermaid the ground is dark when the host’s theme is', async () => {
       const { initialize } = fakeMermaid();
-      document.documentElement.style.setProperty('--geniro-bg', '#141312');
+      document.documentElement.style.setProperty('--geniro-bg', '#181818');
       document.body.innerHTML = '<pre class="mermaid">flowchart LR\n A</pre>';
       run();
       await flush();

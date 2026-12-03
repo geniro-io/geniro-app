@@ -249,7 +249,7 @@ function McpRow({
             type="button"
             variant="outline"
             size="sm"
-            className="h-5 shrink-0 gap-1 px-1.5 text-[11px]"
+            className="shrink-0 gap-1 px-1.5 text-[11px]"
             title={`Sign in to ${server.name}`}
             disabled={signingIn}
             onClick={() => onSignIn(server.name)}>
@@ -287,7 +287,7 @@ function McpRow({
             type="button"
             variant="outline"
             size="sm"
-            className="h-5 shrink-0 gap-1 px-1.5 text-[11px]"
+            className="shrink-0 gap-1 px-1.5 text-[11px]"
             title={`Approve ${server.name} for this folder so ${server.name} is loaded`}
             disabled={loading}
             onClick={() => onSetEnabled(server.name, true)}>
@@ -641,7 +641,7 @@ export function McpSection({
             variant="ghost"
             size="sm"
             data-slot="mcp-add-server"
-            className="ml-auto h-5 shrink-0 gap-1 px-1.5 text-[11px]"
+            className="ml-auto shrink-0 gap-1 px-1.5 text-[11px]"
             title="Add an MCP server to this profile"
             onClick={onAddServer}>
             <Plus aria-hidden="true" className="size-3 shrink-0" />
@@ -655,7 +655,7 @@ export function McpSection({
             size="sm"
             data-slot="mcp-edit-json"
             className={cn(
-              'h-5 shrink-0 gap-1 px-1.5 text-[11px]',
+              'shrink-0 gap-1 px-1.5 text-[11px]',
               onAddServer === undefined && 'ml-auto',
             )}
             title="Edit, rename or remove this profile’s servers as JSON"
@@ -670,7 +670,7 @@ export function McpSection({
             variant="ghost"
             size="icon"
             className={cn(
-              'size-5 shrink-0',
+              'shrink-0',
               onAddServer === undefined &&
                 onEditJson === undefined &&
                 'ml-auto',

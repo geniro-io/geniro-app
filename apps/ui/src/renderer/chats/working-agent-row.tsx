@@ -96,7 +96,7 @@ export function WorkingAgentStateDot({
  * The daemon's clock for the conversation, the one its card reads; only a live
  * call the daemon has no clock for yet is timed from its own start.
  */
-export function WorkingAgentElapsed({
+function WorkingAgentElapsed({
   row,
 }: {
   row: WorkingAgentRow;

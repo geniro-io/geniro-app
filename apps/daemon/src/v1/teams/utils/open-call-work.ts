@@ -4,6 +4,7 @@ import type { ItemKind } from '../../runs/runs.types';
 /** The only kinds {@link openNodeTurns} and {@link openCalls} read. */
 export const OPEN_WORK_KINDS = [
   'status',
+  'turn_complete',
   'call_started',
   'call_result',
 ] as const satisfies readonly ItemKind[];
@@ -15,6 +16,8 @@ export const OPEN_WORK_KINDS = [
 export interface OpenNodeTurn {
   memberId: string;
   callId: string | null;
+  /** Its newest `running` is a stretch the callee runs by itself inside the call, and no `turn_complete` has ended it. */
+  stretchOpen: boolean;
 }
 
 /** A call the broker announced (`call_started`) and never settled (`call_result`). */
@@ -25,7 +28,10 @@ export interface OpenCall {
   callerConversationId: string | null;
   calleeMemberId: string | null;
   mode: string | null;
-  /** The callee pool member it started on, null without a pool. */
+  /**
+   * The callee pool member it runs on now — its newest hand-off's, else the
+   * one it started on — null without a pool.
+   */
   member: number | null;
 }
 
@@ -57,16 +63,63 @@ function stringField(
 }
 
 /**
- * The member turns a transcript leaves open, paired per (member, call) the way the
- * renderer counts them: every `running` row opens one, every terminal row
- * settles one, and a terminal row with nothing open settles nothing.
+ * The member turns a transcript leaves open, one per (member, call) the way the
+ * renderer folds them (`computeAgentActivity`): a `running` row opens it, a
+ * second one while it is open is the same turn (a wake, a pool hand-on), and a
+ * terminal row settles it.
  *
  * The renderer reads a member's liveness off these rows BEFORE the daemon's
  * `node_state` row, so a turn a killed daemon never settled here keeps its
  * card spinning under a run the boot reconcile already failed.
  */
 export function openNodeTurns(items: readonly Item[]): OpenNodeTurn[] {
-  const open = new Map<string, { turn: OpenNodeTurn; count: number }>();
+  const open = new Map<string, OpenNodeTurn>();
+  for (const item of items) {
+    if (item.memberId === null) {
+      continue;
+    }
+    const payload = payloadOf(item);
+    if (item.kind === 'turn_complete') {
+      const turn = open.get(
+        JSON.stringify([item.memberId, stringField(payload, 'callId')]),
+      );
+      if (turn !== undefined) {
+        turn.stretchOpen = false;
+      }
+      continue;
+    }
+    if (item.kind !== 'status') {
+      continue;
+    }
+    const status = stringField(payload, 'status');
+    if (status === null) {
+      continue;
+    }
+    const callId = stringField(payload, 'callId');
+    const key = JSON.stringify([item.memberId, callId]);
+    if (status === 'running') {
+      open.set(key, {
+        memberId: item.memberId,
+        callId,
+        stretchOpen: callId !== null && payload?.offTurn === true,
+      });
+    } else if (TERMINAL_STATUSES.has(status)) {
+      open.delete(key);
+    }
+  }
+  return [...open.values()];
+}
+
+/**
+ * The member turns a stop closed only for a continuation to pick up (their
+ * last row is a `continues` one) and that nothing picked up since: the
+ * renderer skips such a row, so the turn still reads as working until a row of
+ * its own ends it.
+ */
+export function turnsLeftForContinuation(
+  items: readonly Item[],
+): OpenNodeTurn[] {
+  const last = new Map<string, { turn: OpenNodeTurn; continues: boolean }>();
   for (const item of items) {
     if (item.kind !== 'status' || item.memberId === null) {
       continue;
@@ -77,33 +130,36 @@ export function openNodeTurns(items: readonly Item[]): OpenNodeTurn[] {
       continue;
     }
     const callId = stringField(payload, 'callId');
-    const key = JSON.stringify([item.memberId, callId]);
-    const entry = open.get(key) ?? {
-      turn: { memberId: item.memberId, callId },
-      count: 0,
-    };
-    if (status === 'running') {
-      entry.count += 1;
-    } else if (TERMINAL_STATUSES.has(status)) {
-      entry.count = Math.max(0, entry.count - 1);
-    }
-    open.set(key, entry);
+    last.set(JSON.stringify([item.memberId, callId]), {
+      turn: { memberId: item.memberId, callId, stretchOpen: false },
+      continues: status !== 'running' && payload?.continues === true,
+    });
   }
-  const turns: OpenNodeTurn[] = [];
-  for (const { turn, count } of open.values()) {
-    for (let i = 0; i < count; i += 1) {
-      turns.push(turn);
-    }
-  }
-  return turns;
+  return [...last.values()]
+    .filter((entry) => entry.continues)
+    .map((entry) => entry.turn);
+}
+
+function memberField(payload: Record<string, unknown> | null): number | null {
+  const member = payload?.member;
+  return typeof member === 'number' && Number.isInteger(member) && member >= 1
+    ? member
+    : null;
 }
 
 /**
  * The calls a transcript announced and never settled. A call's block is drawn
  * from its `call_started` row and closed by its `call_result`, so one left
  * without a result reads as in flight for as long as the transcript exists.
+ *
+ * `handOffs` are the run's pool hand-off rows (`ItemDao.callHandOffRows`), in
+ * seq order: a call's `member` is its newest hand-off's, so it names the
+ * member whose session the call last ran in.
  */
-export function openCalls(items: readonly Item[]): OpenCall[] {
+export function openCalls(
+  items: readonly Item[],
+  handOffs: readonly Item[] = [],
+): OpenCall[] {
   const open = new Map<string, OpenCall>();
   for (const item of items) {
     if (item.kind !== 'call_started' && item.kind !== 'call_result') {
@@ -118,18 +174,22 @@ export function openCalls(items: readonly Item[]): OpenCall[] {
       open.delete(callId);
       continue;
     }
-    const member = payload?.member;
     open.set(callId, {
       callId,
       callerMemberId: stringField(payload, 'callerNodeId') ?? item.memberId,
       callerConversationId: stringField(payload, 'callerConversationId'),
       calleeMemberId: stringField(payload, 'calleeNodeId'),
       mode: stringField(payload, 'mode'),
-      member:
-        typeof member === 'number' && Number.isInteger(member) && member >= 1
-          ? member
-          : null,
+      member: memberField(payload),
     });
+  }
+  for (const row of handOffs) {
+    const payload = payloadOf(row);
+    const call = open.get(stringField(payload, 'callId') ?? '');
+    const member = memberField(payload);
+    if (call !== undefined && member !== null) {
+      call.member = member;
+    }
   }
   return [...open.values()];
 }

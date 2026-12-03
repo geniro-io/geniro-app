@@ -196,6 +196,7 @@ export class ChatController {
     return this.chatService.listChats(
       query.scope ?? 'active',
       runListPageOf(query),
+      { includeSystem: query.includeSystem === 'true' },
     );
   }
 

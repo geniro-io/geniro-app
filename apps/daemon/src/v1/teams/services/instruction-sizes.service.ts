@@ -41,10 +41,7 @@ export interface ProjectInstructionSizesInput {
 }
 
 export interface InstructionSizesInput {
-  team: Pick<
-    Team,
-    'members' | 'triggers' | 'instructionBlocks' | 'stages' | 'mode'
-  >;
+  team: Pick<Team, 'members' | 'triggers' | 'instructionBlocks' | 'stages'>;
   customInstructions?: string;
   replyLanguage?: string;
   /** A board card's instructions — known only when measuring for one run. */

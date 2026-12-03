@@ -1,11 +1,24 @@
 import { describe, expect, it } from 'vitest';
 
+import { TASK_PROMPT_FILES_SHOWN } from '../tasks.types';
 import { reportImagePaths } from './report-images';
 import {
   composeTaskPrompt,
   TASK_REPORT_INSTRUCTIONS,
   TASK_REPORT_INSTRUCTIONS_TEAM,
 } from './task-prompt';
+
+describe('the report instructions — the result', () => {
+  it('name the create command of both hosts, so the card collects a pull request or a merge request', () => {
+    for (const text of [
+      TASK_REPORT_INSTRUCTIONS,
+      TASK_REPORT_INSTRUCTIONS_TEAM,
+    ]) {
+      expect(text).toContain('`gh pr create`');
+      expect(text).toContain('`glab mr create`');
+    }
+  });
+});
 
 describe('the report instructions — screenshots', () => {
   it('ask both engines for them in the ONE shape the settle collects', () => {
@@ -98,6 +111,23 @@ describe('composeTaskPrompt — attached files', () => {
   it('adds nothing at all to a card with no files', () => {
     expect(composeTaskPrompt({ title: 'Ship it', description: null })).toBe(
       'Ship it',
+    );
+  });
+
+  it('lists at most TASK_PROMPT_FILES_SHOWN paths and says how many more get_task lists', () => {
+    const files = Array.from({ length: TASK_PROMPT_FILES_SHOWN + 12 }, (_, i) =>
+      file(`/u/shots/${i}.png`),
+    );
+
+    const prompt = composeTaskPrompt(
+      { title: 'Ship it', description: null },
+      files,
+    );
+
+    expect(prompt).toContain(`/u/shots/${TASK_PROMPT_FILES_SHOWN - 1}.png`);
+    expect(prompt).not.toContain(`/u/shots/${TASK_PROMPT_FILES_SHOWN}.png`);
+    expect(prompt).toContain(
+      `…and 12 more — get_task lists all ${files.length} with their paths.`,
     );
   });
 });

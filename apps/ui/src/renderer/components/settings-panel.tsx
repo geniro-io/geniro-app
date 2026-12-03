@@ -11,18 +11,15 @@ import { cn } from './ui/utils';
  * controls, a run of saved configurations is a list — and a second copy of
  * these classes is how the two would come to disagree about a radius.
  *
- * `@container`: the rows fold at a CONTAINER width, not a viewport one. A
- * panel sits beside its group's heading on a wide page and under it on a
- * narrow one, so the viewport says nothing useful about how much room a row
- * actually has.
+ * `@container`: a row's own content may fold at the panel's width (a container
+ * query), not the viewport's.
  *
  * No `overflow-hidden` here, deliberately: a `SettingsPanel` row may hold a
  * `Select`, whose panel is absolutely placed, and clipping it to the rounded
  * corners would cut the menu off at the row below. A list whose rows carry a
  * hover fill passes it at the call site instead.
  */
-const ENCLOSURE =
-  '@container divide-y divide-border rounded-lg border border-border bg-card';
+const ENCLOSURE = '@container divide-y divide-border rounded-card bg-card';
 
 /**
  * A settings SECTION's rows, enclosed and separated.
@@ -85,43 +82,55 @@ export function SettingsList({
   );
 }
 
-const settingsPanelRow = cva('flex flex-col gap-2 px-4 py-3', {
-  variants: {
-    /**
-     * `inline` is the ordinary setting — a name on the left, the thing that
-     * changes it on the right. It STACKS below `26rem` of container width
-     * rather than let either half give way: a description is a sentence, so
-     * truncating it says nothing, and a control pushed to a 3rem cell is
-     * unusable. The threshold is where a description still holds a short line
-     * beside the widest control these rows carry.
-     *
-     * `block` is for content that IS the width — a textarea, a run of swatches
-     * — where the label sits above it and nothing is right-aligned.
-     */
-    layout: {
-      inline: '@[26rem]:flex-row @[26rem]:items-center @[26rem]:gap-4',
-      block: '',
+/**
+ * The sheet's setting row: at least 44px, padding 10/14, gap 16; the label
+ * 13/500 with its "?", the description 12.5 in the secondary text up to
+ * 470px, the controls at the right 8 apart. On a phone at least 52px with a
+ * 15px label.
+ */
+const settingsPanelRow = cva(
+  'flex min-h-row px-[14px] py-[10px] transition-colors duration-base ease-standard first:rounded-t-card last:rounded-b-card data-[highlight=true]:bg-info-soft max-sm:min-h-[52px]',
+  {
+    variants: {
+      /**
+       * `inline` is the ordinary setting — a name on the left, the thing that
+       * changes it on the right, on a phone as on a desktop: a description
+       * wraps beside the control. `choice` is a segmented control: beside its
+       * label on a desktop, under it on a phone. `block` is for content that IS
+       * the width — a textarea, a run of swatches — where the label sits above
+       * it and nothing is right-aligned.
+       */
+      layout: {
+        inline: 'items-center gap-[16px]',
+        choice:
+          'items-center gap-[16px] max-sm:flex-col max-sm:items-stretch max-sm:gap-[8px]',
+        block: 'flex-col gap-[8px]',
+      },
     },
+    defaultVariants: { layout: 'inline' },
+  },
+);
+
+const settingsPanelHeading = cva('flex min-w-0 flex-col gap-[2px]', {
+  variants: {
+    layout: { inline: 'flex-1', choice: 'flex-1 max-sm:flex-none', block: '' },
   },
   defaultVariants: { layout: 'inline' },
 });
 
-const settingsPanelHeading = cva('flex min-w-0 flex-col gap-0.5', {
-  variants: {
-    layout: { inline: '@[26rem]:flex-1', block: '' },
-  },
-  defaultVariants: { layout: 'inline' },
-});
-
-const settingsPanelControl = cva('flex min-w-0 items-center gap-2', {
-  variants: {
-    layout: {
-      inline: '@[26rem]:shrink-0 @[26rem]:justify-end',
-      block: 'w-full flex-col items-stretch',
+const settingsPanelControl = cva(
+  'flex min-w-0 items-center gap-[8px] max-sm:[&_[data-slot=button][data-size=default]]:h-touch max-sm:[&_[data-slot=button][data-size=sm]]:h-touch',
+  {
+    variants: {
+      layout: {
+        inline: 'shrink-0 justify-end',
+        choice: 'shrink-0 justify-end max-sm:justify-start',
+        block: 'w-full flex-col items-stretch',
+      },
     },
+    defaultVariants: { layout: 'inline' },
   },
-  defaultVariants: { layout: 'inline' },
-});
+);
 
 /**
  * One setting inside a {@link SettingsPanel}.
@@ -137,37 +146,73 @@ export function SettingsPanelRow({
   htmlFor,
   description,
   hint,
+  error,
   layout,
+  settingId,
+  action,
   children,
 }: {
   label?: string;
+  /** The catalog id search across settings scrolls to and highlights. */
+  settingId?: string;
   htmlFor?: string;
   /** One line: what changing this does, never what it is. */
   description?: React.ReactNode;
   /** A longer explanation behind a "?" after the label, shown on hover or keyboard focus. */
   hint?: React.ReactNode;
+  /**
+   * The row's error line, 12px crimson under the description. Passing the
+   * prop at all (null while fine) reserves the line, so an error never moves
+   * the rows below.
+   */
+  error?: React.ReactNode;
+  /**
+   * The row's control is an action — a button that does something, not a
+   * setting. It draws no "?": the button carries the hint as its `title`.
+   */
+  action?: boolean;
   children: React.ReactNode;
 } & VariantProps<typeof settingsPanelRow>): React.JSX.Element {
   return (
     <div
       data-slot="settings-panel-row"
+      data-setting-id={settingId}
       className={cn(settingsPanelRow({ layout }))}>
       {label === undefined ? null : (
         <div className={cn(settingsPanelHeading({ layout }))}>
-          <span className="flex items-center gap-1.5">
+          <span className="flex items-center gap-[6px]">
             <Label
               htmlFor={htmlFor}
-              className={htmlFor === undefined ? undefined : 'cursor-pointer'}>
+              className={cn(
+                'text-[13px] leading-[1.4] font-medium max-sm:text-[15px]',
+                htmlFor !== undefined && 'cursor-pointer',
+              )}>
               {label}
             </Label>
-            {hint === undefined ? null : (
+            {hint === undefined || action ? null : (
               <HelpHint subject={label} slot="settings-panel-hint">
-                <p>{hint}</p>
+                {typeof hint === 'string' ? (
+                  hint
+                    .split('\n\n')
+                    .map((paragraph) => <p key={paragraph}>{paragraph}</p>)
+                ) : (
+                  <p>{hint}</p>
+                )}
               </HelpHint>
             )}
           </span>
           {description === undefined ? null : (
-            <span className="text-xs text-muted-foreground">{description}</span>
+            <span className="max-w-[470px] text-[12.5px] leading-[1.45] text-muted-foreground">
+              {description}
+            </span>
+          )}
+          {error === undefined ? null : (
+            <span
+              data-slot="settings-panel-error"
+              aria-live="polite"
+              className="min-h-[17px] text-[12px] leading-[17px] text-destructive">
+              {error}
+            </span>
           )}
         </div>
       )}

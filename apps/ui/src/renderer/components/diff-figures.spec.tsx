@@ -61,6 +61,19 @@ describe('DiffFigures', () => {
     expect(removed?.className).toContain('text-destructive');
   });
 
+  it('draws both sides in the hint tone when muted, keeping their signs', () => {
+    const [added, removed] = figures(
+      render(<DiffFigures added={2} removed={1} tone="muted" />),
+    );
+
+    expect(added?.textContent).toBe('+2');
+    expect(removed?.textContent).toBe('−1');
+    expect(added?.className).toContain('text-hint');
+    expect(added?.className).not.toContain('text-success');
+    expect(removed?.className).toContain('text-hint');
+    expect(removed?.className).not.toContain('text-destructive');
+  });
+
   it('draws an unmeasured side as nothing, never as a zero', () => {
     // A zero here would claim the change measured nothing, which is not what happened: nothing was
     // measured at all. The other side keeps its own figure.

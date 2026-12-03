@@ -18,7 +18,7 @@ import type {
   PluginApproveRequestDto,
   PluginBlockListDto,
   PluginDetailDto,
-  PluginFolderRunRequestDto,
+  PluginFileSaveRequestDto,
   PluginListDto,
   PluginPatchRequestDto,
   PluginPressRequestDto,
@@ -57,9 +57,9 @@ export interface PluginsApiRunPluginRequest {
     pluginRunRequestDto: PluginRunRequestDto;
 }
 
-export interface PluginsApiRunPluginInFolderRequest {
+export interface PluginsApiSavePluginFileRequest {
     slug: string;
-    pluginFolderRunRequestDto: PluginFolderRunRequestDto;
+    pluginFileSaveRequestDto: PluginFileSaveRequestDto;
 }
 
 export interface PluginsApiUpdatePluginRequest {
@@ -420,18 +420,18 @@ export class PluginsApi extends runtime.BaseAPI {
     /**
      * 
      */
-    async runPluginInFolderRaw(requestParameters: PluginsApiRunPluginInFolderRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<runtime.ApiResponse<PluginRunResult>> {
+    async savePluginFileRaw(requestParameters: PluginsApiSavePluginFileRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<runtime.ApiResponse<PluginSummary>> {
         if (requestParameters['slug'] == null) {
             throw new runtime.RequiredError(
                 'slug',
-                'Required parameter "slug" was null or undefined when calling runPluginInFolder().'
+                'Required parameter "slug" was null or undefined when calling savePluginFile().'
             );
         }
 
-        if (requestParameters['pluginFolderRunRequestDto'] == null) {
+        if (requestParameters['pluginFileSaveRequestDto'] == null) {
             throw new runtime.RequiredError(
-                'pluginFolderRunRequestDto',
-                'Required parameter "pluginFolderRunRequestDto" was null or undefined when calling runPluginInFolder().'
+                'pluginFileSaveRequestDto',
+                'Required parameter "pluginFileSaveRequestDto" was null or undefined when calling savePluginFile().'
             );
         }
 
@@ -450,15 +450,15 @@ export class PluginsApi extends runtime.BaseAPI {
             }
         }
 
-        let urlPath = `/v1/plugins/{slug}/run-in-folder`;
+        let urlPath = `/v1/plugins/{slug}/file`;
         urlPath = urlPath.replace(`{${"slug"}}`, encodeURIComponent(String(requestParameters['slug'])));
 
         const response = await this.request({
             path: urlPath,
-            method: 'POST',
+            method: 'PUT',
             headers: headerParameters,
             query: queryParameters,
-            body: requestParameters['pluginFolderRunRequestDto'],
+            body: requestParameters['pluginFileSaveRequestDto'],
         }, initOverrides);
 
         return new runtime.JSONApiResponse(response);
@@ -467,8 +467,8 @@ export class PluginsApi extends runtime.BaseAPI {
     /**
      * 
      */
-    async runPluginInFolder(requestParameters: PluginsApiRunPluginInFolderRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<PluginRunResult> {
-        const response = await this.runPluginInFolderRaw(requestParameters, initOverrides);
+    async savePluginFile(requestParameters: PluginsApiSavePluginFileRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<PluginSummary> {
+        const response = await this.savePluginFileRaw(requestParameters, initOverrides);
         return await response.value();
     }
 

@@ -4,31 +4,41 @@ import * as React from 'react';
 
 import { cn } from './utils';
 
+/**
+ * The 14px mark of a pickable option. `square` ("as many as apply") fills
+ * with the primary ink and a 10px check, radius 4; `round` ("one of these")
+ * closes its 1.5px ring to a 4.5px one. Both are inset shadows, so the box
+ * never changes size between off and on.
+ */
 const checkIndicatorVariants = cva(
-  'flex size-4 shrink-0 items-center justify-center border transition-colors',
+  'flex size-[14px] shrink-0 items-center justify-center transition-[background-color,box-shadow] duration-fast ease-standard',
   {
     variants: {
       shape: {
-        square: 'rounded-[4px]',
+        square: 'rounded-sm',
         round: 'rounded-full',
       },
       checked: {
-        true: 'border-primary bg-primary text-primary-foreground',
-        // NOT `border-input`: that token is tuned for a field's own edge against
-        // page cream, where it is meant to recede. At 16px it disappeared, and an
-        // invisible checkbox is exactly the state this control exists to make visible.
-        false: 'border-muted-foreground/50',
+        true: '',
+        false: 'shadow-[inset_0_0_0_1.5px_var(--hint)]',
       },
     },
+    compoundVariants: [
+      {
+        shape: 'square',
+        checked: true,
+        class: 'bg-primary text-primary-foreground',
+      },
+      {
+        shape: 'round',
+        checked: true,
+        class: 'shadow-[inset_0_0_0_4.5px_var(--primary)]',
+      },
+    ],
     defaultVariants: { shape: 'square', checked: false },
   },
 );
 
-/**
- * The box (`square`, "as many as apply") or dot (`round`, "one of these") that
- * marks a pickable option and its pick. The shape is what tells a reader, before
- * they click, whether a second pick adds to the first or replaces it.
- */
 function CheckIndicator({
   checked,
   shape,
@@ -44,16 +54,15 @@ function CheckIndicator({
       data-slot="check-indicator"
       className={cn(checkIndicatorVariants({ shape, checked }), className)}
       {...props}>
-      {checked ? (
-        shape === 'square' ? (
-          <Check className="size-3" strokeWidth={3} />
-        ) : (
-          <span className="size-1.5 rounded-full bg-primary-foreground" />
-        )
+      {checked && shape === 'square' ? (
+        <Check className="size-[10px]" strokeWidth={3} />
       ) : null}
     </span>
   );
 }
+
+const OPTION_CLASS =
+  'inline-flex max-w-full cursor-pointer items-center gap-[8px] rounded-md text-left text-[13px] focus-outline disabled:cursor-not-allowed disabled:opacity-45';
 
 /**
  * A square checkbox with its label beside it, as a native `<button role="checkbox">`.
@@ -88,11 +97,42 @@ function Checkbox({
       data-slot="checkbox"
       data-state={checked ? 'checked' : 'unchecked'}
       onClick={() => onCheckedChange(!checked)}
-      className="inline-flex max-w-full cursor-pointer items-start gap-2 rounded-md text-left text-sm outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50 disabled:cursor-not-allowed disabled:opacity-50">
-      <CheckIndicator checked={checked} shape="square" className="mt-0.5" />
+      className={OPTION_CLASS}>
+      <CheckIndicator checked={checked} shape="square" />
       <span className="min-w-0 break-words">{label}</span>
     </button>
   );
 }
 
-export { Checkbox, CheckIndicator };
+/** One option of a "one of these" choice: the round mark and its label. */
+function Radio({
+  checked,
+  onSelect,
+  label,
+  disabled = false,
+  id,
+}: {
+  checked: boolean;
+  onSelect: () => void;
+  label: React.ReactNode;
+  disabled?: boolean;
+  id?: string;
+}): React.JSX.Element {
+  return (
+    <button
+      type="button"
+      role="radio"
+      id={id}
+      aria-checked={checked}
+      disabled={disabled}
+      data-slot="radio"
+      data-state={checked ? 'checked' : 'unchecked'}
+      onClick={onSelect}
+      className={OPTION_CLASS}>
+      <CheckIndicator checked={checked} shape="round" />
+      <span className="min-w-0 break-words">{label}</span>
+    </button>
+  );
+}
+
+export { Checkbox, CheckIndicator, Radio };

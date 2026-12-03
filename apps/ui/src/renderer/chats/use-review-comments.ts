@@ -60,6 +60,16 @@ interface PendingSend {
 
 const NONE: ReviewComment[] = [];
 
+/** How many of the comments are drafts the user has not sent to the agent yet. */
+export function unsentCommentCount(comments: readonly ReviewComment[]): number {
+  return comments.filter((comment) => comment.status === 'draft').length;
+}
+
+/** "1 comment not sent", "3 comments not sent". */
+export function unsentCommentsPhrase(count: number): string {
+  return `${count} ${count === 1 ? 'comment' : 'comments'} not sent`;
+}
+
 /** What a refused write says to the person: the daemon's own sentence, never its raw envelope. */
 export function reviewErrorText(err: unknown): string {
   if (daemonErrorCode(err) === 'VALIDATION_ERROR') {

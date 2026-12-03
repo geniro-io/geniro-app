@@ -26,6 +26,8 @@ export function CodeBlock({
   language,
   caption,
   className,
+  header = false,
+  languageLabel = null,
 }: {
   code: string;
   /** Prism grammar id; null renders plain, unhighlighted text. */
@@ -33,6 +35,13 @@ export function CodeBlock({
   /** Small muted line above the block — typically the file path. */
   caption?: string | null;
   className?: string;
+  /**
+   * The header layout: the language as the fence wrote it and Copy in one row
+   * above the code, on the code ground. The default layout keeps its caption and
+   * a hover-only copy; a transcript's agent code block takes this one.
+   */
+  header?: boolean;
+  languageLabel?: string | null;
 }): React.JSX.Element {
   const grammar = registered(language);
   const highlighted = useMemo<React.ReactNode>(() => {
@@ -54,6 +63,31 @@ export function CodeBlock({
       return null;
     }
   }, [code, grammar]);
+  if (header) {
+    return (
+      <div
+        className={cn(
+          'group/code flex min-w-0 flex-col overflow-hidden rounded-lg bg-window',
+          className,
+        )}>
+        <div className="flex h-[28px] shrink-0 items-center justify-between gap-2 pl-[12px] pr-[6px]">
+          <span className="min-w-0 truncate font-mono text-[11px] text-hint">
+            {languageLabel}
+          </span>
+          <CopyButton text={code} label="Copy code" className="shrink-0" />
+        </div>
+        <pre
+          data-slot="code-block"
+          data-language={grammar ?? 'text'}
+          className={cn(
+            'm-0 max-h-64 overflow-auto px-[12px] pt-0 pb-[10px] font-mono text-[12.5px] leading-[1.6] text-foreground',
+            grammar === null && 'whitespace-pre-wrap break-words',
+          )}>
+          <code>{highlighted ?? code}</code>
+        </pre>
+      </div>
+    );
+  }
   return (
     <div className="group/code flex min-w-0 flex-col gap-0.5">
       {caption ? (

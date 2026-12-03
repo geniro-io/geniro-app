@@ -14,11 +14,18 @@ import {
   ThreadActionButton,
   ThreadHead,
 } from '../components/thread-head';
+import { TranscriptCard } from '../components/transcript-card';
+import { Row, RowText } from '../components/ui/row';
 import { type DaemonApis, isRunBusyError } from '../daemon-api';
 import type { DaemonClient } from '../daemon-client';
 import { EventLine, type EventTone } from './agent-event-card';
 import { settleReleasesQueue } from './follow-up-delivery';
 import { THREAD_QUESTION_CARD } from './geniro-tool';
+import { QuestionAttachments } from './question-attachments';
+import {
+  type QuestionAttachmentSet,
+  readQuestionAttachmentSet,
+} from './question-attachments-payload';
 import { QuestionContextMessages } from './question-context-messages';
 import { isSettledRunStatus } from './run-status';
 import { ThreadOpenContext, useThreadIdentity } from './thread-title';
@@ -39,6 +46,7 @@ export interface ThreadQuestionRelay {
   input: unknown;
   questions?: unknown;
   options?: unknown;
+  attached?: QuestionAttachmentSet;
 }
 
 function readString(value: unknown): string | null {
@@ -72,6 +80,7 @@ export function readThreadQuestionRelay(
     return null;
   }
   const threadRequestId = readString(record.threadRequestId);
+  const attached = readQuestionAttachmentSet(record);
   return {
     threadRunId,
     threadIsTeam: record.threadIsTeam === true,
@@ -82,6 +91,7 @@ export function readThreadQuestionRelay(
     input: record.input,
     ...(record.questions === undefined ? {} : { questions: record.questions }),
     ...(record.options === undefined ? {} : { options: record.options }),
+    ...(attached === null ? {} : { attached }),
   };
 }
 
@@ -184,12 +194,19 @@ function stateOf(verdict: boolean | null, expired: boolean): QuestionState {
   return expired ? 'closed' : 'waiting';
 }
 
+/** The question a closed relayed card names itself with: its header and its first line. */
+export interface RelayedQuestionLine {
+  heading: string | null;
+  line: string;
+}
+
 /**
  * A managed thread's question or approval, drawn in the command center
  * manager's chat: headed by the thread as its node on the graph shows it,
  * with the thread's own card under it — answering that answers the thread.
- * Closed with no answer, it says so in place of the card. Folded, it is the
- * thread's card alone, which names the thread itself.
+ * Closed with no answer, it says so in place of the card, names its own
+ * question on one line and keeps the thread's messages folded. Folded, it is
+ * the thread's card alone, which names the thread itself.
  */
 export function ThreadQuestionCard({
   relay,
@@ -197,6 +214,7 @@ export function ThreadQuestionCard({
   outcome = null,
   expired = false,
   folded = false,
+  question = null,
   children,
 }: {
   relay: ThreadQuestionRelay;
@@ -207,6 +225,8 @@ export function ThreadQuestionCard({
   /** Closed with no answer — answered in the thread, or its turn ended. */
   expired?: boolean;
   folded?: boolean;
+  /** The relayed question's own line; null for a permission. */
+  question?: RelayedQuestionLine | null;
   children: React.ReactNode;
 }): React.JSX.Element {
   const known = useThreadIdentity(relay.threadRunId);
@@ -226,16 +246,24 @@ export function ThreadQuestionCard({
         data-folded={true}
         className="flex w-full min-w-0 flex-col gap-1.5">
         {children}
+        {relay.attached === undefined ? null : (
+          <QuestionAttachments
+            threadRunId={relay.threadRunId}
+            set={relay.attached}
+            variant="chips"
+          />
+        )}
         {noteLine}
       </article>
     );
   }
   return (
-    <article
+    <TranscriptCard
       data-slot="thread-question-card"
       data-state={state}
       data-run={relay.threadRunId}
-      className="flex w-full min-w-0 flex-col gap-2.5 rounded-lg border border-border/70 bg-card px-3 py-2.5 text-sm">
+      needsYou={state === 'waiting'}
+      className="flex w-full min-w-0 flex-col gap-[10px] px-[12px] pt-[10px] pb-[12px]">
       <EventLine
         icon={meta.icon}
         tone={meta.tone}
@@ -263,9 +291,31 @@ export function ThreadQuestionCard({
         slot="thread-question"
         onOpen={open === null ? undefined : () => open(relay.threadRunId)}
       />
+      {state === 'closed' && question !== null ? (
+        <Row
+          gap={1.5}
+          data-slot="thread-question-asked"
+          title={
+            question.heading === null
+              ? question.line
+              : `${question.heading} · ${question.line}`
+          }>
+          {question.heading === null ? null : (
+            <RowText className="shrink-0 max-w-[45%] text-xs font-medium text-foreground">
+              {question.heading}
+            </RowText>
+          )}
+          <RowText className="flex-1 text-xs text-muted-foreground">
+            {question.line}
+          </RowText>
+        </Row>
+      ) : null}
       <QuestionContextMessages
         threadRunId={relay.threadRunId}
         threadRequestId={relay.threadRequestId ?? null}
+        attachments={relay.attached}
+        attachmentsVariant="chips"
+        folded={state === 'closed'}
       />
       {state === 'closed' ? (
         <p className="text-xs text-muted-foreground">
@@ -275,6 +325,6 @@ export function ThreadQuestionCard({
         children
       )}
       {noteLine}
-    </article>
+    </TranscriptCard>
   );
 }

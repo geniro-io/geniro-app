@@ -4,7 +4,9 @@ import {
   isPullRequestCreateCall,
   MAX_RUN_PULL_REQUESTS,
   mergePullRequests,
+  pullRequestCreateCall,
   pullRequestNamingNeedles,
+  readCreatedPullRequests,
   readDisplayedPullRequests,
   readPullRequestUrls,
   readRunPullRequests,
@@ -482,5 +484,166 @@ describe('textNamesPullRequest', () => {
         pr,
       ),
     ).toBe(false);
+  });
+});
+
+describe('GitLab merge requests', () => {
+  const mr = 'https://git.acme.dev/acme/platform/web/-/merge_requests/42';
+
+  it('reads a merge request URL on any host, keeping its full path', () => {
+    expect(readPullRequestUrls(` ${mr}`)).toEqual([
+      {
+        owner: 'acme/platform',
+        repo: 'web',
+        number: 42,
+        url: mr,
+        kind: 'gitlab',
+        host: 'git.acme.dev',
+        path: 'acme/platform/web',
+      },
+    ]);
+  });
+
+  it('marks glab mr create and a git push asking for a merge request as create calls', () => {
+    expect(
+      pullRequestCreateCall({ command: 'glab mr create --fill --yes' }),
+    ).toEqual({
+      github: false,
+      gitlab: true,
+      gitlabPush: false,
+    });
+    expect(
+      pullRequestCreateCall({
+        command: 'git push -u origin feat/x -o merge_request.create',
+      }),
+    ).toEqual({ github: false, gitlab: false, gitlabPush: true });
+    expect(
+      pullRequestCreateCall({
+        command:
+          'cd web && git -C ../web push --push-option=merge_request.create',
+      })?.gitlabPush,
+    ).toBe(true);
+    expect(
+      isPullRequestCreateCall({ command: 'git push -u origin feat/x' }),
+    ).toBe(false);
+    expect(isPullRequestCreateCall({ command: 'glab mr view 42' })).toBe(false);
+    expect(
+      isPullRequestCreateCall({ command: "grep -n 'glab mr create' notes.md" }),
+    ).toBe(false);
+  });
+
+  it('takes what glab mr create printed', () => {
+    const output = [
+      'Creating merge request for feat/x into main in acme/platform/web',
+      '',
+      '!42 Fix the badge (feat/x)',
+      ` ${mr}`,
+    ].join('\n');
+    expect(
+      readCreatedPullRequests(output, {
+        github: false,
+        gitlab: true,
+        gitlabPush: false,
+      }).map((row) => row.url),
+    ).toEqual([mr]);
+  });
+
+  it('takes the URL under GitLab push notice and never the push hint', () => {
+    const output = [
+      'remote:',
+      'remote: To create a merge request for feat/y, visit:',
+      'remote:   https://git.acme.dev/acme/platform/web/-/merge_requests/new?merge_request%5Bsource_branch%5D=feat%2Fy',
+      'remote:',
+      'remote: View merge request for feat/x:',
+      `remote:   ${mr}`,
+      'remote:',
+      'To git.acme.dev:acme/platform/web.git',
+    ].join('\n');
+    const push = { github: false, gitlab: false, gitlabPush: true };
+    expect(
+      readCreatedPullRequests(output, push).map((row) => row.number),
+    ).toEqual([42]);
+    const elsewhere = ['remote: some other line', `remote:   ${mr}`].join('\n');
+    expect(readCreatedPullRequests(elsewhere, push)).toEqual([]);
+  });
+
+  it('keeps hosts apart: a GitHub URL needs gh pr create, a GitLab one glab mr create', () => {
+    const output = `https://github.com/acme/web/pull/87\n${mr}`;
+    expect(
+      readCreatedPullRequests(output, {
+        github: true,
+        gitlab: false,
+        gitlabPush: false,
+      }).map((row) => row.number),
+    ).toEqual([87]);
+    expect(
+      readCreatedPullRequests(output, {
+        github: false,
+        gitlab: true,
+        gitlabPush: false,
+      }).map((row) => row.number),
+    ).toEqual([42]);
+  });
+
+  it('leaves a merge request quoted mid-line alone', () => {
+    expect(readPullRequestUrls(`Opened ${mr} for review.`)).toEqual([]);
+  });
+
+  it('names a merge request by its address or a glab mr command, never a GitHub one', () => {
+    const ref = {
+      owner: 'acme/platform',
+      repo: 'web',
+      number: 42,
+      url: mr,
+      kind: 'gitlab' as const,
+      host: 'git.acme.dev',
+      path: 'acme/platform/web',
+    };
+    expect(textNamesPullRequest(JSON.stringify({ text: mr }), ref)).toBe(true);
+    expect(
+      textNamesPullRequest(
+        JSON.stringify({ command: 'glab mr view !42 --web' }),
+        ref,
+      ),
+    ).toBe(true);
+    expect(
+      textNamesPullRequest(
+        JSON.stringify({ command: 'glab mr view 420' }),
+        ref,
+      ),
+    ).toBe(false);
+    expect(
+      textNamesPullRequest(JSON.stringify({ command: 'gh pr view 42' }), ref),
+    ).toBe(false);
+    expect(pullRequestNamingNeedles(ref)).toEqual({
+      number: '42',
+      repoPath: 'acme/platform/web/-/merge_requests',
+      command: 'glab mr ',
+    });
+  });
+
+  it('reads a stored GitHub row unchanged and keeps a stored merge request whole', () => {
+    const github = {
+      owner: 'acme',
+      repo: 'web',
+      number: 87,
+      url: 'https://github.com/acme/web/pull/87',
+      seq: 3,
+    };
+    const gitlab = {
+      owner: 'acme/platform',
+      repo: 'web',
+      number: 42,
+      url: mr,
+      seq: 9,
+      kind: 'gitlab',
+      host: 'git.acme.dev',
+      path: 'acme/platform/web',
+    };
+    const raw = JSON.stringify([github, gitlab]);
+    expect(readRunPullRequests(raw)).toEqual([github, gitlab]);
+    expect(JSON.stringify(readRunPullRequests(JSON.stringify([github])))).toBe(
+      JSON.stringify([github]),
+    );
   });
 });

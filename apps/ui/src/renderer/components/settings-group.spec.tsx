@@ -24,7 +24,7 @@ afterEach(() => {
 });
 
 describe('SettingsGroup', () => {
-  it('names its section and keeps its explanation behind a "?" until opened', () => {
+  it('draws the explanation as the title tooltip, with no "?" after the title', () => {
     act(() => {
       root.render(
         <SettingsGroups>
@@ -40,25 +40,18 @@ describe('SettingsGroup', () => {
 
     const section = container.querySelector('section');
     expect(section?.getAttribute('aria-label')).toBe('Notifications');
-    expect(section?.querySelector('h2')?.textContent).toBe('Notifications');
+    const heading = section?.querySelector('h2');
+    expect(heading?.textContent).toBe('Notifications');
+    expect(heading?.getAttribute('title')).toBe('Banners come from macOS.');
     expect(section?.textContent).toContain(
       'How Geniro tells you an agent needs you.',
     );
-    expect(container.textContent).not.toContain('Banners come from macOS.');
-
-    const trigger = container.querySelector<HTMLButtonElement>(
-      'button[aria-label="About Notifications"]',
-    );
-    act(() => {
-      document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Tab' }));
-      trigger!.focus();
-    });
     expect(
-      container.querySelector('[data-slot="popover-panel"]')?.textContent,
-    ).toBe('Banners come from macOS.');
+      container.querySelector('button[aria-label="About Notifications"]'),
+    ).toBeNull();
   });
 
-  it('draws the group actions above its rows, outside the heading', () => {
+  it('draws the group actions at the right of its title row, above the rows', () => {
     act(() => {
       root.render(
         <SettingsGroup
@@ -73,10 +66,10 @@ describe('SettingsGroup', () => {
       '[data-slot="settings-group-actions"]',
     );
     expect(actions?.textContent).toBe('New entry');
-    expect(actions?.closest('header')).toBeNull();
-    expect(actions?.parentElement).toBe(
-      container.querySelector('[data-testid="rows"]')?.parentElement,
+    expect(actions?.closest('header')?.querySelector('h2')?.textContent).toBe(
+      'Entries',
     );
+    expect(actions?.className).toContain('ml-auto');
     expect(
       actions!.compareDocumentPosition(
         container.querySelector('[data-testid="rows"]')!,

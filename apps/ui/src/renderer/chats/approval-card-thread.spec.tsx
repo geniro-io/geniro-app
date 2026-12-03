@@ -3,7 +3,9 @@ import { act } from 'react';
 import { describe, expect, it, vi } from 'vitest';
 
 import { mountIntoDocument } from '../__tests__/mount-into-document';
+import { answerButtonsOf, verdictOf } from '../__tests__/receipt';
 import { ApprovalCard } from './approval-card';
+import { formatClockTime } from './relative-time';
 
 (
   globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
@@ -30,7 +32,9 @@ describe('a message to another thread, as an approval card', () => {
         onRespond={() => {}}
       />,
     );
-    expect(el.textContent).toContain('Agent asks to send a message to Pelican');
+    expect(el.textContent).toContain(
+      'Agent wants to send a message to Pelican',
+    );
     expect(el.textContent).toContain('the closing words');
   });
 
@@ -68,8 +72,29 @@ describe('a message to another thread, as an approval card', () => {
         onRespond={() => {}}
       />,
     );
-    expect(el.querySelectorAll('button')).toHaveLength(0);
-    expect(el.textContent).toContain('✓ approved');
+    expect(answerButtonsOf(el)).toHaveLength(0);
+    expect(verdictOf(el).dataset.outcome).toBe('yes');
+    expect(verdictOf(el).textContent).toContain('You approved');
+    expect(el.querySelector('[data-slot="receipt"] button')).toBeNull();
+  });
+
+  it('keeps a settled message’s text on screen, with no receipt to open, and its verdict carries the answer’s time', () => {
+    const answeredAt = '2026-11-30T15:31:00';
+    const el = render(
+      <ApprovalCard
+        toolName="message_thread"
+        input={SEND}
+        threadTitle="Pelican"
+        threadText={SEND.message}
+        verdict={true}
+        verdictTime={answeredAt}
+        requestId="req-1"
+        onRespond={() => {}}
+      />,
+    );
+    expect(el.textContent).toContain(SEND.message);
+    expect(el.querySelector('[data-slot="receipt"] button')).toBeNull();
+    expect(verdictOf(el).textContent).toContain(formatClockTime(answeredAt));
   });
 
   it('holds Approve until a direction override in the title is acknowledged', () => {
@@ -105,7 +130,7 @@ describe('a message to another thread, as an approval card', () => {
         onRespond={() => {}}
       />,
     );
-    expect(el.textContent).toContain('Agent asks to run a tool');
+    expect(el.textContent).toContain('Agent wants to run a tool');
   });
 
   it('draws the ordinary permission card when no thread title is given', () => {
@@ -118,7 +143,7 @@ describe('a message to another thread, as an approval card', () => {
         onRespond={() => {}}
       />,
     );
-    expect(el.textContent).toContain('Agent asks to run a tool');
+    expect(el.textContent).toContain('Agent wants to run a tool');
     expect(el.textContent).not.toContain('Agent asks to send a message');
   });
 });

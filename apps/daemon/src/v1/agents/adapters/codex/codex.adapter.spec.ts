@@ -2143,6 +2143,116 @@ describe('CodexAdapter.deleteSessionTranscript', () => {
   });
 });
 
+describe('CodexAdapter.sessionResumable', () => {
+  const input = {
+    sessionId: THREAD,
+    configDir: '/profiles/codex',
+    cwd: '/repo',
+    prompts: [],
+  };
+  const thread = (turns: unknown[]) =>
+    answered({ thread: { id: THREAD, turns } });
+  const briefTurn = {
+    id: 'u1',
+    items: [
+      {
+        type: 'userMessage',
+        id: 'um',
+        content: [{ type: 'text', text: 'the brief', text_elements: [] }],
+      },
+    ],
+  };
+  const prompted = thread([briefTurn]);
+
+  it('resumes a thread holding its prompt, read in the call’s profile from the home folder', async () => {
+    const home = mkdtempSync(join(tmpdir(), 'codex-resumable-home-'));
+    onTestFinished(() => rmSync(home, { recursive: true, force: true }));
+    const cwds: (string | URL | undefined)[] = [];
+    const server = oneshotSpawn(prompted);
+    const spawnFn = ((...args: Parameters<typeof spawn>) => {
+      cwds.push(args[2]?.cwd);
+      return server.groupSpawnFn(...args);
+    }) as typeof spawn;
+
+    await expect(
+      adapterWith({ groupSpawnFn: spawnFn, homeDir: home }).sessionResumable(
+        input,
+      ),
+    ).resolves.toBe('resumable');
+    expect(paramsSentFor(server.calls[0]!.stdin, 'thread/read')).toEqual({
+      threadId: THREAD,
+      includeTurns: true,
+    });
+    expect(server.calls[0]!.env.CODEX_HOME).toBe('/profiles/codex');
+    expect(cwds).toEqual([home]);
+  });
+
+  it('does not resume a thread whose turn kept no prompt', async () => {
+    const { groupSpawnFn } = oneshotSpawn(
+      thread([{ id: 'u1', status: 'interrupted', items: [] }]),
+    );
+
+    await expect(
+      adapterWith({ groupSpawnFn }).sessionResumable(input),
+    ).resolves.toBe('unsaved');
+  });
+
+  it('finds the asked prompt among the thread’s user messages', async () => {
+    const { groupSpawnFn } = oneshotSpawn(prompted);
+
+    await expect(
+      adapterWith({ groupSpawnFn }).sessionResumable({
+        ...input,
+        prompts: ['the brief'],
+      }),
+    ).resolves.toBe('resumable');
+  });
+
+  it('reads a thread holding earlier prompts but not the asked one as missing it', async () => {
+    const { groupSpawnFn } = oneshotSpawn(
+      thread([briefTurn, { id: 'u2', status: 'interrupted', items: [] }]),
+    );
+
+    await expect(
+      adapterWith({ groupSpawnFn }).sessionResumable({
+        ...input,
+        prompts: ['the brief', 'the new brief'],
+      }),
+    ).resolves.toBe('prompt-missing');
+  });
+
+  it('does not resume a thread codex refuses to read', async () => {
+    const { groupSpawnFn } = oneshotSpawn(
+      `{"id":1,"result":{"userAgent":"codex"}}\n${JSON.stringify({ id: 2, error: { code: -32600, message: `thread not loaded: ${THREAD}` } })}\n`,
+    );
+
+    await expect(
+      adapterWith({ groupSpawnFn }).sessionResumable(input),
+    ).resolves.toBe('unsaved');
+  });
+
+  it.each(['', '{bad}\n', answered({ thread: null })])(
+    'resumes as before when codex gives no reading: %j',
+    async (stdout) => {
+      const { groupSpawnFn } = oneshotSpawn(stdout);
+
+      await expect(
+        adapterWith({ groupSpawnFn }).sessionResumable(input),
+      ).resolves.toBe('resumable');
+    },
+  );
+
+  it('resumes as before when codex cannot be started', async () => {
+    const spawnFn = (() => {
+      throw new Error('codex unavailable');
+    }) as typeof spawn;
+
+    await expect(
+      adapterWith({ groupSpawnFn: spawnFn }).sessionResumable(input),
+    ).resolves.toBe('resumable');
+  });
+});
+
 describe('CodexAdapter.recoverSubagent', () => {
   const ref: SubagentRecoveryRef = {
     agentKind: AgentKind.Codex,

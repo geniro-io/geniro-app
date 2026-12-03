@@ -22,6 +22,10 @@ import { RunNoticeWriter } from '../../agents/services/run-notice.writer';
 import { itemToWire } from '../../agents/utils/item-wire';
 import { asRecord } from '../../agents/utils/json-util';
 import { KeyedChain } from '../../agents/utils/keyed-chain';
+import {
+  pullRequestLabel,
+  pullRequestRefOf,
+} from '../../agents/utils/pull-request-ref';
 import { UNTITLED_THREAD } from '../../agents/utils/thread-message-text';
 import {
   ANSWERABILITY_KINDS,
@@ -33,10 +37,13 @@ import type { CommandCenterColumn } from '../command-center.types';
 import { CommandCenterRosterDao } from '../dao/command-center-roster.dao';
 import type { CommandCenterRosterEntry } from '../entity/command-center-roster.entity';
 import { boardColumnOf } from '../utils/board-column';
+import { finishKeyOf } from '../utils/finish-key';
 import { managerWake } from '../utils/manager-wake';
+import { threadReportOf } from '../utils/thread-report';
 import { CommandCenterService } from './command-center.service';
 import { CommandCenterChatService } from './command-center-chat.service';
 import { CommandCenterEventBus } from './command-center-events.bus';
+import { ManagerAnnouncementsService } from './manager-announcements.service';
 
 const OUTCOME_SUMMARY_MAX = 300;
 
@@ -66,7 +73,9 @@ function donePrompt(handle: string, run: RunWire): string {
   const summary = run.outcome?.summary ?? null;
   return [
     `[command center] Thread ${handle} "${title}" is done`,
-    pullRequest === undefined ? '' : ` (PR #${pullRequest.number})`,
+    pullRequest === undefined
+      ? ''
+      : ` (${pullRequestRefOf(pullRequest).kind === 'gitlab' ? 'MR' : 'PR'} ${pullRequestLabel(pullRequest)})`,
     '.',
     summary === null || clean(summary) === ''
       ? ''
@@ -75,27 +84,72 @@ function donePrompt(handle: string, run: RunWire): string {
   ].join('');
 }
 
-function doneRowOf(runId: string, handle: string, run: RunWire): ThreadDoneRow {
-  const summary = clean(run.outcome?.summary ?? '');
+/**
+ * What a thread found done at its first reading, mostly after a boot, calls
+ * for: a watched thread that finished after its finish became news is told
+ * once; one still owing the work a `tell_threads` asked for keeps waiting for
+ * it; anything else is recorded quietly, as is a row written before finishes
+ * were recorded.
+ */
+function firstReadingOf(
+  entry: CommandCenterRosterEntry,
+  run: RunWire,
+): 'announce' | 'record' | 'wait' {
+  const since = entry.finishNewsSince;
+  if (since === null) {
+    return 'record';
+  }
+  const ranSince =
+    typeof run.lastActivityAt === 'string' &&
+    Date.parse(run.lastActivityAt) > since.getTime();
+  if (entry.watch && (ranSince || entry.announcedFinish !== null)) {
+    return 'announce';
+  }
+  if (
+    !ranSince &&
+    entry.announcedFinish === null &&
+    since.getTime() > entry.joinedAt.getTime()
+  ) {
+    return 'wait';
+  }
+  return 'record';
+}
+
+function doneRowOf(
+  runId: string,
+  handle: string,
+  run: RunWire,
+  agentMessage: string | null,
+): ThreadDoneRow {
+  const pullRequest = run.pullRequests.find((pr) => pr.opened);
   return {
     runId,
     title: clean(run.title ?? UNTITLED_THREAD),
     handle,
-    summary: summary === '' ? null : capped(summary, OUTCOME_SUMMARY_MAX),
-    pullRequest: run.pullRequests.find((pr) => pr.opened)?.number ?? null,
+    summary: threadReportOf(run.outcome?.summary, agentMessage),
+    pullRequest: pullRequest?.number ?? null,
+    ...(typeof pullRequest?.url === 'string'
+      ? { pullRequestUrl: pullRequest.url }
+      : {}),
   };
 }
 
 /**
  * What the manager hears about the threads on its roster, and nothing else:
- * a Done row when a thread reaches done — a wake only for a thread it watches
- * — and each open question or approval of a thread relayed into its chat as a
- * card whose answer goes to that thread, with no wake, since the user answers
- * it. A status change alone is never told. Driven by the board's own change
- * stream, so it reads a thread only when its card moved.
+ * one Done row per finish when a thread reaches done — a wake instead for a
+ * thread it watches, which ends that watch — and each open question or
+ * approval of a thread relayed into its chat as a card whose answer goes to
+ * that thread, with no wake, since the user answers it. A status change alone
+ * is never told. Driven by the board's own change stream, so it reads a thread
+ * only when its card moved.
  *
- * A thread's first reading only records its column: a boot never wakes the
- * manager about threads that were done before it.
+ * A thread's first reading records its column and its finish
+ * (`firstReadingOf`), except a watched thread's finish that came after it
+ * became news, which a restart missed and which wakes the manager once. A
+ * finish recorded at a first reading still gets its Done row when the
+ * manager chat holds none for the thread, so a thread that finished while
+ * the daemon was down is shown. The Done row is always a row of its own; a
+ * wake never carries it.
  */
 @Injectable()
 export class CommandCenterNotifyService
@@ -120,6 +174,7 @@ export class CommandCenterNotifyService
     private readonly board: CommandCenterService,
     private readonly events: CommandCenterEventBus,
     private readonly managerChat: CommandCenterChatService,
+    private readonly announcements: ManagerAnnouncementsService,
   ) {}
 
   onModuleInit(): void {
@@ -267,23 +322,64 @@ export class CommandCenterNotifyService
     const column = boardColumnOf(run, task?.status ?? null);
     const previous = this.columns.get(runId);
     this.columns.set(runId, column);
-    if (previous === undefined || previous === 'done' || column !== 'done') {
+    if (column !== 'done' || previous === 'done') {
       return;
+    }
+    const finish = finishKeyOf(run);
+    if (entry.announcedFinish === finish) {
+      return;
+    }
+    let wake = entry.watch;
+    let quiet = false;
+    if (previous === undefined) {
+      const reading = firstReadingOf(entry, run);
+      if (reading === 'wait') {
+        return;
+      }
+      if (reading === 'record') {
+        wake = false;
+        quiet = true;
+      }
     }
     const message = `${entry.handle} is done`;
-    const fields = { threadDone: [doneRowOf(runId, entry.handle, run)] };
-    if (!entry.watch) {
-      await this.notices.info(managerRunId, message, fields);
-      return;
+    const { runIds } = await this.announcements.of(managerRunId);
+    const shown = runIds.has(runId);
+    if (!quiet || !shown) {
+      runIds.add(runId);
+      const agentMessages = await this.itemDao.latestAgentMessageTextPerRun(
+        [runId],
+        em,
+      );
+      const written = await this.notices.info(managerRunId, message, {
+        threadDone: [
+          doneRowOf(runId, entry.handle, run, agentMessages.get(runId) ?? null),
+        ],
+      });
+      if (!written) {
+        if (!shown) {
+          runIds.delete(runId);
+        }
+        this.columns.delete(runId);
+        return;
+      }
     }
-    this.wakes.publish(
-      managerWake(
-        managerRunId,
-        `done:${runId}`,
-        donePrompt(entry.handle, run),
-        message,
-        fields,
-      ),
+    if (wake) {
+      this.wakes.publish(
+        managerWake(
+          managerRunId,
+          `done:${runId}`,
+          donePrompt(entry.handle, run),
+          message,
+        ),
+      );
+    }
+    await this.roster.markAnnounced(
+      managerRunId,
+      runId,
+      entry,
+      finish,
+      wake,
+      em,
     );
   }
 
@@ -360,6 +456,9 @@ export class CommandCenterNotifyService
           ? {}
           : { questions: payload.questions }),
         ...(payload.options === undefined ? {} : { options: payload.options }),
+        ...(payload.attachments === undefined
+          ? {}
+          : { attachments: payload.attachments }),
       };
       this.relays.set(relayKey(run.id, entry.requestId), relay);
       try {

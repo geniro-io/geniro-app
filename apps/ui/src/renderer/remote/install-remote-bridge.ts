@@ -204,6 +204,10 @@ export function installRemoteBridge(): void {
       invoke(IPC.pickTaskFiles) as ReturnType<GeniroApi['pickTaskFiles']>,
     getSettings: () =>
       invoke(IPC.getSettings) as ReturnType<GeniroApi['getSettings']>,
+    applySettingsChange: (change) =>
+      invoke(IPC.applySettingsChange, [change]) as ReturnType<
+        GeniroApi['applySettingsChange']
+      >,
     updateSettings: (patch) =>
       invoke(IPC.updateSettings, [patch]) as ReturnType<
         GeniroApi['updateSettings']
@@ -249,6 +253,7 @@ export function installRemoteBridge(): void {
         GeniroApi['relaunchForUpdate']
       >,
     onUpdateState: () => noSubscription(),
+    onWindowFullScreen: () => noSubscription(),
     getSearchModelState: () =>
       invoke(IPC.getSearchModelState) as ReturnType<
         GeniroApi['getSearchModelState']

@@ -24,12 +24,16 @@ import {
   MIN_KEPT_SESSION_IDLE_MINUTES,
   MIN_KEPT_SESSION_LIMIT,
   PROFILE_COLORS,
+  SEMANTIC_SEARCH_WINDOW_MAX_DAYS,
+  SEMANTIC_SEARCH_WINDOW_MIN_DAYS,
   TERMINAL_MAX_COLS,
   TERMINAL_MAX_ROWS,
   TOOL_CALL_LOG_RETENTION_MAX_DAYS,
 } from '../shared/contracts';
+import { parsePullRequestUrl } from '../shared/pull-request-ref';
 import { SEARCH_MODEL_FAILURE_REASONS } from '../shared/search-model';
 import { THEME_PREFERENCES } from '../shared/themes';
+import { APP_SETTINGS_MASK } from './app-settings';
 
 /**
  * Runtime validation for IPC payloads. The renderer is the only caller today,
@@ -328,8 +332,21 @@ export const memorySchema = z.strictObject({
   nativeMemoryOff: z.boolean(),
 });
 
+export const semanticSearchSourcesSchema = z.strictObject({
+  memory: z.boolean(),
+  knowledge: z.boolean(),
+  chats: z.boolean(),
+});
+
 export const semanticSearchSchema = z.strictObject({
   enabled: z.boolean(),
+  sources: semanticSearchSourcesSchema,
+  chatWindowDays: z
+    .number()
+    .int()
+    .min(SEMANTIC_SEARCH_WINDOW_MIN_DAYS)
+    .max(SEMANTIC_SEARCH_WINDOW_MAX_DAYS)
+    .nullable(),
 });
 
 /** The one boolean `setSearchByMeaning` takes. */
@@ -598,6 +615,17 @@ export const settingsPatchSchema = z.strictObject({
   daemonInspect: z.boolean().nullable().optional(),
 });
 
+/** The fields an agent's settings card may patch: the app-settings copy's whitelist. */
+export const appSettingsPatchSchema = settingsPatchSchema
+  .pick(APP_SETTINGS_MASK)
+  .strict();
+
+/** A settings card's change as its Apply hands it to main: the patch and the values the card showed. */
+export const settingsChangeSchema = z.strictObject({
+  patch: appSettingsPatchSchema,
+  expected: appSettingsPatchSchema,
+});
+
 /**
  * Any C0 or DEL control character — the bar for a FILE NAME.
  *
@@ -722,49 +750,60 @@ export const epochMsSchema = z.number().int().nonnegative();
  *
  * The renderer batches every thread on screen into one call, so this bounds
  * the whole sidebar rather than one conversation; the resolve itself is bounded
- * again, and more tightly, by repository count (`github-prs.ts`).
+ * again, and more tightly, by repository count (`pull-requests.ts`).
  */
 const MAX_PULL_REQUEST_REFS = 500;
 
 /**
- * The pull requests a thread opened, as the renderer asks about them.
+ * The pull requests and merge requests a thread opened, as the renderer asks
+ * about them.
  *
- * Shape-validated rather than trusted because `owner`, `repo` and `url` become
- * ARGV for `gh`. A leading dash would be read as a flag, so it is refused here
- * rather than relied on being passed as its own token — and `url` must be a
- * github.com pull-request URL, since `gh pr view <url>` accepts a URL and the
- * only thing that should ever reach it is one this app's own capture produced.
+ * Shape-validated rather than trusted because `owner`, `repo`, `url` and the
+ * host and path become ARGV for `gh` and `glab`. The URL is parsed by the same
+ * parser the daemon captures with, which refuses a leading dash anywhere in the
+ * host or path and any URL that is not a github.com pull request or a
+ * `/-/merge_requests/N` one; every other field must then AGREE with that parse,
+ * so nothing reaches a command that the URL does not itself say.
  */
-const pullRequestSegment = z
-  .string()
-  .min(1)
-  .max(100)
-  .regex(/^[A-Za-z0-9][\w.-]*$/u, 'must be a GitHub owner or repository name');
+const pullRequestRefSchema = z
+  .object({
+    owner: z.string().min(1).max(500),
+    repo: z.string().min(1).max(100),
+    number: z.number().int().positive(),
+    url: z.string().max(2048),
+    kind: z.enum(['github', 'gitlab']).optional(),
+    host: z.string().max(300).optional(),
+    path: z.string().max(600).optional(),
+  })
+  .refine((row) => {
+    const parsed = parsePullRequestUrl(row.url);
+    return (
+      parsed !== null &&
+      parsed.owner === row.owner &&
+      parsed.repo === row.repo &&
+      parsed.number === row.number &&
+      (row.kind === undefined || row.kind === parsed.kind) &&
+      (row.host === undefined || row.host.toLowerCase() === parsed.host) &&
+      (row.path === undefined || row.path === parsed.path)
+    );
+  }, 'must be a github.com pull request or a merge request URL its fields agree with');
 
 export const pullRequestRefsSchema = z
-  .array(
-    z.object({
-      owner: pullRequestSegment,
-      repo: pullRequestSegment,
-      number: z.number().int().positive(),
-      url: z
-        .string()
-        .regex(
-          /^https:\/\/github\.com\/[A-Za-z0-9][\w.-]*\/[A-Za-z0-9][\w.-]*\/pull\/\d+$/u,
-          'must be a github.com pull request URL',
-        ),
-    }),
-  )
+  .array(pullRequestRefSchema)
   .max(MAX_PULL_REQUEST_REFS);
+
+const changesPullRequestSegment = z.string().regex(/^[A-Za-z0-9_.][\w.-]*$/u);
 
 const changesPullRequestSchema = z.object({
   repository: z.string().refine((value) => {
     const segments = value.split('/');
     return (
-      segments.length === 2 &&
-      segments.every((part) => pullRequestSegment.safeParse(part).success)
+      segments.length >= 2 &&
+      segments.every(
+        (part) => changesPullRequestSegment.safeParse(part).success,
+      )
     );
-  }, 'must be owner/repo'),
+  }, 'must be owner/repo or a GitLab group path'),
   headRefName: branchNameSchema,
   headRefOid: commitShaSchema.optional(),
   baseRefName: branchNameSchema,

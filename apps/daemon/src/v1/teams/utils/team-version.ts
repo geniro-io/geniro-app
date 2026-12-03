@@ -9,15 +9,15 @@ import {
 } from './team-from-workflow';
 
 /**
- * The part of a team that decides how a run executes: the coordination mode,
- * the members, the trigger, the instruction blocks and the stage graph, each
+ * The part of a team that decides how a run executes: the members, the trigger, the instruction blocks and the stage graph, each
  * list in its authored order (member and block order shape every prompt), and
  * the active-turn cap. The team's own name and description, and its members'
  * avatars, are left out, so editing them never makes a new version.
  */
 export interface CanonicalTeam {
   maxActiveTurns: number | null;
-  mode: Team['mode'];
+  /** Every team runs with one lead; kept so a version recorded with `mode: lead` keeps its hash. */
+  mode: 'lead';
   members: Team['members'];
   triggers: Team['triggers'];
   instructionBlocks: Team['instructionBlocks'];
@@ -52,7 +52,7 @@ function sortKeys(value: unknown): unknown {
 export function canonicalGraphOf(team: Team): CanonicalTeam {
   return {
     maxActiveTurns: team.maxActiveTurns ?? null,
-    mode: team.mode,
+    mode: 'lead',
     // A member's face is display only: changing it is not a new version.
     members: team.members.map(({ avatar: _avatar, ...member }) => member),
     triggers: team.triggers,
@@ -153,14 +153,12 @@ export function canonicalGraphYaml(json: string): string | null {
   if (team === null) {
     return null;
   }
-  const { maxActiveTurns, mode, members, triggers, instructionBlocks, stages } =
-    team;
+  const { maxActiveTurns, members, triggers, instructionBlocks, stages } = team;
   // The JSON round trip drops undefined fields, as the library writer does.
   return new Document(
     JSON.parse(
       JSON.stringify({
         maxActiveTurns,
-        mode,
         members,
         triggers,
         instructionBlocks,

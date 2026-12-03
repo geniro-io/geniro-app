@@ -39,6 +39,7 @@ import {
   PULL_REQUEST_NAMING_KINDS,
   pullRequestNamingNeedles,
 } from '../utils/pull-request-capture';
+import type { PullRequestIdentity } from '../utils/pull-request-ref';
 import { newestItemAt } from '../utils/run-activity';
 import type { ToolUsageGroup } from '../utils/tool-usage';
 import { USAGE_ITEM_KINDS } from '../utils/usage-figures';
@@ -103,7 +104,8 @@ const PAYLOAD_ID_BATCH = 1000;
 
 /**
  * How many `UNION ALL` arms one {@link ItemDao.newestRowsInCalls} statement
- * holds — one per call and kind — under SQLite's 500-arm compound limit.
+ * holds — one per call and kind — or one {@link ItemDao.newestMessagePerRun}
+ * statement holds, one per run, under SQLite's 500-arm compound limit.
  */
 const ARMS_PER_READ = 400;
 
@@ -181,6 +183,21 @@ function payloadField<T = string | null>(
       .else(eb.val('{}'))
       .end(),
     eb.val(path),
+  ]);
+}
+
+/**
+ * A text with every kind of blank trimmed off, as the renderer's `String.trim`
+ * reads one (SQLite's one-argument `trim` strips spaces only); null reads as
+ * empty.
+ */
+function trimmedText(
+  eb: ExpressionBuilder<ChatTextDatabase, 'items'>,
+  text: Expression<string | null>,
+) {
+  return eb.fn<string>('trim', [
+    eb.fn<string>('coalesce', [text, eb.val('')]),
+    eb.val(' \t\n\r'),
   ]);
 }
 
@@ -672,13 +689,6 @@ export class ItemDao extends BaseDao<Item> {
    * looking for the chat you were last in. Alternation is the price of the
    * asked-for behaviour, and a preview tracks where a conversation has got to.
    *
-   * One read per run, walking its `(run_id, kind, seq)` index from the newest
-   * message down and stopping at the first that is the run's own: the
-   * exclusions are text matches, so a read that collected every run's heads at
-   * once had to open the payload of EVERY message of every listed run.
-   * Measured on a 5.9 GB profile: 0.6 s of an archive listing's 0.8 s, and one
-   * statement of the old shape took 7 s on a cold cache, because a `kind`
-   * beside an OR of `(run_id, seq)` pairs sends SQLite to the `kind` index.
    * Runs with no message items (or a head with neither text nor pictures) are
    * simply absent from the map.
    */
@@ -687,19 +697,11 @@ export class ItemDao extends BaseDao<Item> {
     txEm?: EntityManager,
   ): Promise<Map<string, string>> {
     const repo = this.getRepo(txEm);
+    const heads = await this.newestMessagePerRun(runIds, null, txEm);
     const previews = new Map<string, string>();
-    for (const runId of runIds) {
-      // Newest first, ties broken the same way as the reading below, so the
-      // row found is the one that reading would let win.
-      const head = await repo.findOne(
-        { runId, kind: 'message', $and: [NOT_A_DELEGATE, NOT_IN_A_CALL] },
-        {
-          orderBy: { seq: 'desc', createdAt: 'desc', id: 'desc' },
-          fields: ['seq', 'payload'],
-          disableIdentityMap: true,
-        },
-      );
-      if (head === null) {
+    for (const runId of new Set(runIds)) {
+      const head = heads.get(runId);
+      if (head === undefined) {
         continue;
       }
       const preview = messagePreview(head.payload);
@@ -734,6 +736,96 @@ export class ItemDao extends BaseDao<Item> {
       }
     }
     return previews;
+  }
+
+  /**
+   * Each run's newest message its own agent wrote in the run's own flow — a
+   * team run's lead, never a callee, a delegate or the user — whole. A run
+   * whose agent has said nothing is absent from the map.
+   */
+  async latestAgentMessageTextPerRun(
+    runIds: readonly string[],
+    txEm?: EntityManager,
+  ): Promise<Map<string, string>> {
+    const heads = await this.newestMessagePerRun(runIds, 'assistant', txEm);
+    const texts = new Map<string, string>();
+    for (const runId of new Set(runIds)) {
+      const head = heads.get(runId);
+      const text = head === undefined ? null : messageText(head.payload);
+      if (text !== null && text.trim() !== '') {
+        texts.set(runId, text);
+      }
+    }
+    return texts;
+  }
+
+  /**
+   * Each run's newest message — with `role` only its newest message of that
+   * role — as its seq and payload, by seq, then createdAt, then id. A message a
+   * delegate or a call wrote, and a soft-deleted one, never counts. A run with
+   * no such message is absent from the map.
+   *
+   * One statement per {@link ARMS_PER_READ} runs. Each run is its own arm: a
+   * `LIMIT 1` walk of its `(run_id, kind, seq)` index from the newest message
+   * down to the first one that is the run's own, and the heads' payloads are
+   * read by id in the same statement. The arms are not one `OR` over the run
+   * ids: a `kind` beside an OR of `(run_id, seq)` pairs sends SQLite to the
+   * `kind` index, and that shape took 7 s on a cold cache of a 5.9 GB profile.
+   * The exclusions are text matches, so each arm opens the payloads of its
+   * run's newest messages only, where a window over every listed run's
+   * messages would open the payload of EVERY one of them.
+   */
+  private async newestMessagePerRun(
+    runIds: readonly string[],
+    role: 'assistant' | null,
+    txEm?: EntityManager,
+  ): Promise<Map<string, { seq: number; payload: string }>> {
+    const db = (txEm ?? this.em.fork()).getKysely<ChatTextDatabase>({
+      convertValues: false,
+    });
+    const newestMessageOf = (runId: string) => {
+      let messages = db
+        .selectFrom('items')
+        .select('id')
+        .where('run_id', '=', runId)
+        .where('kind', '=', 'message')
+        .where('deleted_at', 'is', null)
+        .where('payload', 'not like', '%parentToolUseId%')
+        .where('payload', 'not like', '%"callId":%');
+      if (role !== null) {
+        messages = messages.where('role', '=', role);
+      }
+      return db
+        .selectFrom(
+          messages
+            .orderBy('seq', 'desc')
+            .orderBy('created_at', 'desc')
+            .orderBy('id', 'desc')
+            .limit(1)
+            .as('arm'),
+        )
+        .select('arm.id');
+    };
+    const runs = [...new Set(runIds)];
+    const heads = new Map<string, { seq: number; payload: string }>();
+    for (let at = 0; at < runs.length; at += ARMS_PER_READ) {
+      if (at > 0) {
+        await yieldToEventLoop();
+      }
+      const [first, ...rest] = runs
+        .slice(at, at + ARMS_PER_READ)
+        .map(newestMessageOf);
+      const newest = rest.reduce((union, arm) => union.unionAll(arm), first!);
+      const rows = await db
+        .selectFrom('items')
+        .select(['run_id', 'seq', 'payload'])
+        .where('id', 'in', newest)
+        .execute();
+      for (const row of rows) {
+        heads.set(row.run_id, { seq: row.seq, payload: row.payload });
+      }
+    }
+    return heads;
   }
 
   /**
@@ -860,26 +952,34 @@ export class ItemDao extends BaseDao<Item> {
     return this.edgeMessageText(runId, role, 'asc', txEm);
   }
 
-  /** One end of a run's messages of one role — the oldest or the newest. */
+  /**
+   * One end of a run's messages of one role that say something — the oldest or
+   * the newest. A message with no text (an image pasted alone) is skipped.
+   */
   private async edgeMessageText(
     runId: string,
     role: 'user' | 'assistant',
     direction: 'asc' | 'desc',
     txEm?: EntityManager,
   ): Promise<string | null> {
-    const [row] = await this.getRepo(txEm).find(
-      { runId, kind: 'message', role },
-      {
-        // The same total ordering `latestMessageTextPerRun` needs, for the same
-        // reason: a transcript written before `ItemSeqAllocator` can hold two
-        // rows on one seq, so seq alone does not decide which is first — or,
-        // read the other way, which is last.
-        orderBy: { seq: direction, createdAt: direction, id: direction },
-        fields: ['payload'],
-        limit: 1,
-        disableIdentityMap: true,
-      },
-    );
+    const row = await (txEm ?? this.em.fork())
+      .getKysely<ChatTextDatabase>({ convertValues: false })
+      .selectFrom('items')
+      .select('payload')
+      .where('run_id', '=', runId)
+      .where('kind', '=', 'message')
+      .where('role', '=', role)
+      .where('deleted_at', 'is', null)
+      .where((eb) => trimmedText(eb, payloadField(eb, '$.text')), '!=', '')
+      // The same total ordering `latestMessageTextPerRun` needs, for the same
+      // reason: a transcript written before `ItemSeqAllocator` can hold two
+      // rows on one seq, so seq alone does not decide which is first — or,
+      // read the other way, which is last.
+      .orderBy('seq', direction)
+      .orderBy('created_at', direction)
+      .orderBy('id', direction)
+      .limit(1)
+      .executeTakeFirst();
     return row ? messageText(row.payload) : null;
   }
 
@@ -1044,7 +1144,10 @@ export class ItemDao extends BaseDao<Item> {
     since?: Date,
     txEm?: EntityManager,
   ): Promise<
-    Pick<Item, 'runId' | 'memberId' | 'seq' | 'payload' | 'createdAt'>[]
+    Pick<
+      Item,
+      'runId' | 'memberId' | 'seq' | 'kind' | 'payload' | 'createdAt'
+    >[]
   > {
     return this.getRepo(txEm).find(
       {
@@ -1055,7 +1158,7 @@ export class ItemDao extends BaseDao<Item> {
         ...(since === undefined ? {} : { createdAt: { $gte: since } }),
       },
       {
-        fields: ['runId', 'memberId', 'seq', 'payload', 'createdAt'],
+        fields: ['runId', 'memberId', 'seq', 'kind', 'payload', 'createdAt'],
         disableIdentityMap: true,
       },
     );
@@ -1065,10 +1168,10 @@ export class ItemDao extends BaseDao<Item> {
    * Tool RESULTS newer than `afterSeq` whose text could name a pull request —
    * the candidate set the capture pass reads (`utils/pull-request-capture.ts`).
    *
-   * The `LIKE` is a pre-filter, not the parser: it narrows thousands of rows to
-   * the handful worth running a regex over, and everything it lets through is
-   * checked properly upstream (a `…/pull/new/<branch>` push hint matches this
-   * and is not a pull request). Bounded by `seq` so the pass is INCREMENTAL —
+   * The `LIKE`s are a pre-filter, not the parser: they narrow thousands of rows
+   * to the handful worth running a regex over, and everything they let through
+   * is checked properly upstream (a `…/pull/new/<branch>` push hint matches and
+   * is not a pull request, nor is GitLab's `…/-/merge_requests/new?…`). Bounded by `seq` so the pass is INCREMENTAL —
    * the `(run_id, seq)` index serves the range directly, so a settled run whose
    * marker is current reads no payloads at all.
    *
@@ -1094,7 +1197,10 @@ export class ItemDao extends BaseDao<Item> {
           ...(throughSeq === undefined ? {} : { $lte: throughSeq }),
         },
         kind: 'tool_result',
-        payload: { $like: '%/pull/%' },
+        $or: [
+          { payload: { $like: '%/pull/%' } },
+          { payload: { $like: '%/-/merge_requests/%' } },
+        ],
       },
       {
         orderBy: { seq: 'asc' },
@@ -1140,7 +1246,7 @@ export class ItemDao extends BaseDao<Item> {
    */
   async pullRequestNamingCandidates(
     runId: string,
-    pullRequest: { owner: string; repo: string; number: number },
+    pullRequest: PullRequestIdentity,
     afterSeq: number,
     throughSeq: number,
     txEm?: EntityManager,
@@ -1500,6 +1606,9 @@ export class ItemDao extends BaseDao<Item> {
         payloadField<number | null>(eb, '$.usage.contextTokens').as(
           'context_tokens',
         ),
+        payloadField<number | null>(eb, '$.usage.firstRequestContextTokens').as(
+          'first_request_context_tokens',
+        ),
         payloadField<number | null>(eb, '$.usage.numTurns').as('num_turns'),
         payloadField(eb, '$.agentKind').as('agent_kind'),
         payloadField(eb, '$.agentModel').as('agent_model'),
@@ -1520,6 +1629,7 @@ export class ItemDao extends BaseDao<Item> {
       createdAt: new Date(row.created_at),
       sessionId: row.session_id,
       contextTokens: row.context_tokens,
+      firstRequestContextTokens: row.first_request_context_tokens,
       numTurns: row.num_turns,
       agent: row.agent_kind,
       model: row.agent_model,
@@ -2189,19 +2299,14 @@ export class ItemDao extends BaseDao<Item> {
       }
       const said = pick.said;
       if (said !== undefined) {
-        // Every kind of blank, as the renderer's `String.trim` reads one: SQLite's
-        // one-argument `trim` strips spaces only.
         heads = heads.where(
           (eb) =>
-            eb.fn<string>('trim', [
-              eb.fn<string>('coalesce', [
-                said === 'name'
-                  ? payloadRef(eb, 'tool_name_lower', stamped)
-                  : payloadField<string>(eb, `$.${said}`),
-                eb.val(''),
-              ]),
-              eb.val(' \t\n\r'),
-            ]),
+            trimmedText(
+              eb,
+              said === 'name'
+                ? payloadRef(eb, 'tool_name_lower', stamped)
+                : payloadField<string>(eb, `$.${said}`),
+            ),
           '!=',
           '',
         );
@@ -2375,6 +2480,22 @@ export class ItemDao extends BaseDao<Item> {
         disableIdentityMap: true,
       },
     );
+  }
+
+  /** Every run holding a row of one of `kinds`, read off the `kind` index. */
+  async runIdsWithKinds(
+    kinds: readonly ItemKind[],
+    txEm?: EntityManager,
+  ): Promise<string[]> {
+    const rows = await (txEm ?? this.em.fork())
+      .getKysely<ChatTextDatabase>({ convertValues: false })
+      .selectFrom('items')
+      .select('run_id')
+      .distinct()
+      .where('kind', 'in', [...kinds])
+      .where('deleted_at', 'is', null)
+      .execute();
+    return rows.map((row) => row.run_id);
   }
 
   /** Every kind of row one run holds, read off the `(run_id, kind, seq)` index. */

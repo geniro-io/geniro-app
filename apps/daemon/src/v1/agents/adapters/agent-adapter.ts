@@ -107,6 +107,8 @@ import type {
   RecoveredSubagentOutcome,
   SessionPullRequest,
   SessionPullRequestsInput,
+  SessionResumability,
+  SessionResumableInput,
   SubagentRecoveryRef,
   ToolCallMetric,
   TurnDriver,
@@ -640,6 +642,24 @@ export abstract class AgentAdapter {
       carried: false,
       reason: reason ?? 'this CLI cannot move a conversation between profiles',
     };
+  }
+
+  /**
+   * Whether `--resume` (or its protocol twin) can reach this conversation
+   * with its prompt in it — `unsaved` when the CLI's own store shows it was
+   * never written or saved no prompt, as for a session whose process died
+   * before or just after the CLI read its first prompt; `prompt-missing`
+   * when it saved earlier prompts but not the last of `input.prompts`, as
+   * for a call on a thread cut off before the CLI saved its new brief.
+   *
+   * The default is `resumable`, which is what every caller did before
+   * asking: a CLI that has not measured where it keeps sessions is resumed as
+   * it always was. Must NEVER throw.
+   */
+  sessionResumable(
+    _input: SessionResumableInput,
+  ): Promise<SessionResumability> {
+    return Promise.resolve('resumable');
   }
 
   /**
@@ -2469,7 +2489,8 @@ export abstract class AgentAdapter {
 
   /**
    * One of this CLI's own {@link AdapterConfig.options} for a turn: what the
-   * run snapshotted, else the option's declared default.
+   * turn carries (the user's current switches), else the option's declared
+   * default.
    *
    * Throws on an id this CLI does not declare. That can only be a typo in the
    * adapter, and answering `false` for it would switch a feature off with
@@ -2699,6 +2720,16 @@ export abstract class AgentAdapter {
       // serve a turn that switched off another. Sorted and de-duplicated: the
       // ORDER a member lists them in is not a different set.
       [...new Set(input.mcpDisabled ?? [])].sort(),
+      input.mcpAllowed === undefined
+        ? null
+        : [
+            ...new Set(
+              input.mcpAllowed.map(
+                (s) =>
+                  `${s.name}\u0000${s.target ?? ''}\u0000${s.transport ?? ''}`,
+              ),
+            ),
+          ].sort(),
       input.mcpEndpoint?.url ?? null,
       input.env ?? null,
       // Argv too (`autoCompactArgs`), and on a KEPT process it is the one field
@@ -2707,6 +2738,12 @@ export abstract class AgentAdapter {
       // the live process was never spawned with. Omitting it would mean the
       // threshold silently never applied to the chat that had already started.
       this.autoCompactArgs(input).join(' '),
+      // Every switch the CLI declares, resolved for this turn. Each is spawn-time
+      // env or argv, or a frame fixed for the process, so a process spawned under
+      // one value cannot serve a turn that flipped it.
+      this.getConfig().options.map((option) =>
+        this.agentOption(input, option.id),
+      ),
     ]);
   }
 

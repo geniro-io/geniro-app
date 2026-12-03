@@ -3,12 +3,14 @@ import * as React from 'react';
 
 import type { ProfileColor } from '../../../shared/contracts';
 import { useReportOverlayOpen } from '../browser-occlusion';
-import { pointOf, usePointerGrace } from '../use-pointer-grace';
+import { pointOf, useRowHoverGrace } from '../use-pointer-grace';
 import { counterZoomStyle } from './css-zoom';
 import { closeOnFrameFocus } from './frame-focus';
+import { Kbd } from './kbd';
 import { MenuAnchorContext } from './menu-anchor';
+import { isInModalAbove } from './modal-above';
 import { PALETTE_BORDER_CLASS } from './palette';
-import { popoverSurface } from './popover';
+import { POPOVER_PANEL_SELECTOR, popoverSurface } from './popover';
 import { cn } from './utils';
 
 /** One selectable row. `value` is what `onSelect` reports back. */
@@ -33,8 +35,10 @@ export interface MenuItem {
    * its width for the sake of the few that do.
    */
   accent?: ProfileColor;
-  /** Right-aligned muted text (a shortcut, a qualifier). */
+  /** Right-aligned muted text: a qualifier ("ACP", "unavailable"). */
   hint?: string;
+  /** A key that runs the item, drawn as an outlined keycap at the right. */
+  shortcut?: string;
   /** Native tooltip — where `label` is an abbreviation of something longer. */
   title?: string;
   /**
@@ -144,15 +148,74 @@ const VIEWPORT_MARGIN = 8;
 /** Gap between a viewport-anchored panel and the trigger it hangs off. */
 const TRIGGER_GAP = 6;
 
-/**
- * The shortest a panel is shortened to, however little room there is.
- *
- * Roughly three rows: below that the menu stops being usable as a list, and an
- * overhanging panel whose rows scroll is the better failure of the two.
- */
-const MIN_MENU_HEIGHT = 120;
-
 export const MENU_PANEL_SELECTOR = '[data-slot="menu-panel"]';
+
+/** A menu's own panel, or a popover's: the surface a row sits in. */
+const PANEL_SELECTOR = `${MENU_PANEL_SELECTOR}, ${POPOVER_PANEL_SELECTOR}`;
+
+/**
+ * The panel a submenu's row sits in (`holder`), and every panel above it, the
+ * holder first (`above`). With no panel around the row, the trigger stands in.
+ */
+function placeRects(trigger: HTMLElement): {
+  holder: DOMRect;
+  above: DOMRect[];
+} {
+  const panels: DOMRect[] = [];
+  let panel = trigger.closest<HTMLElement>(PANEL_SELECTOR);
+  while (panel) {
+    panels.push(panel.getBoundingClientRect());
+    panel = panel.parentElement?.closest<HTMLElement>(PANEL_SELECTOR) ?? null;
+  }
+  const holder = panels[0] ?? trigger.getBoundingClientRect();
+  return { holder, above: panels.length > 0 ? panels : [holder] };
+}
+
+/**
+ * The left edge of a submenu `width` wide that spans `top` to `bottom`: the
+ * first of four sides that is inside the window and clear of every panel above
+ * it — right of the panel that holds its row, left of it, then right of the
+ * whole stack, then left of the whole stack. Only when none fits does it take
+ * the roomier side of the holder, pulled into the window.
+ */
+function submenuLeft(
+  { holder, above }: { holder: DOMRect; above: DOMRect[] },
+  width: number,
+  top: number,
+  bottom: number,
+): number {
+  const rightOf = holder.right + TRIGGER_GAP;
+  const leftOf = holder.left - TRIGGER_GAP - width;
+  const clear = (left: number): boolean =>
+    left >= VIEWPORT_MARGIN &&
+    left + width <= window.innerWidth - VIEWPORT_MARGIN &&
+    above.every(
+      (panel) =>
+        left + width <= panel.left ||
+        left >= panel.right ||
+        bottom <= panel.top ||
+        top >= panel.bottom,
+    );
+  const stack = [holder, ...above];
+  const stackRight = Math.max(...stack.map((panel) => panel.right));
+  const stackLeft = Math.min(...stack.map((panel) => panel.left));
+  const fits = [
+    rightOf,
+    leftOf,
+    stackRight + TRIGGER_GAP,
+    stackLeft - TRIGGER_GAP - width,
+  ].find(clear);
+  if (fits !== undefined) {
+    return fits;
+  }
+  const roomRight = window.innerWidth - holder.right - TRIGGER_GAP;
+  const roomLeft = holder.left - TRIGGER_GAP;
+  const pulled =
+    roomLeft > roomRight
+      ? leftOf
+      : Math.min(rightOf, window.innerWidth - VIEWPORT_MARGIN - width);
+  return Math.max(VIEWPORT_MARGIN, pulled);
+}
 
 /**
  * The app's dropdown: a token-styled popover list, built from scratch because
@@ -194,7 +257,8 @@ export function Menu({
    * Where the panel sits relative to its trigger. `right` is the SUBMENU
    * placement — beside the row that opened it rather than above or below —
    * and is floating-only, since a second level inside a scrolling list has to
-   * escape it.
+   * escape it. It opens right of the panel that holds its row, or left of it
+   * when the right has no room clear of the panels above.
    */
   side?: 'top' | 'bottom' | 'right';
   /**
@@ -237,7 +301,7 @@ export function Menu({
    * into. The chat sidebar does not: measured at 260px, an options menu sized
    * by its longest row came out 257px wide inside a 235px slot and was clipped
    * by the list's own scroll container. A caller that knows its container caps
-   * the panel (`min-w-0 w-52`) and lets the rows truncate, which they already
+   * the panel (`min-w-0 w-[208px]`) and lets the rows truncate, which they already
    * do.
    */
   className?: string;
@@ -258,7 +322,7 @@ export function Menu({
    * The panel's own height cap, when its full height does not fit in the window.
    *
    * The horizontal axis has been measured since the chip row gained an overflow
-   * popover; the vertical one never was, and `max-h-80` on the row list is a cap
+   * popover; the vertical one never was, and `max-h-[320px]` on the row list is a cap
    * on the LIST rather than a promise that the panel fits anywhere. So a long
    * list — the branch picker, which has as many rows as the repo has branches —
    * simply extended past the top of the window with nothing to stop it.
@@ -270,6 +334,11 @@ export function Menu({
    * about, so the common case keeps its natural size.
    */
   const [maxHeight, setMaxHeight] = React.useState<number | null>(null);
+  /** Set when the requested vertical side has no room and the other has more. */
+  const [flippedVertically, setFlippedVertically] = React.useState(false);
+  const opposite = side === 'top' ? 'bottom' : 'top';
+  const effectiveSide =
+    side === 'right' ? side : flippedVertically ? opposite : side;
   /**
    * The value of the row whose second level is open, or null.
    *
@@ -282,11 +351,8 @@ export function Menu({
   const submenuTriggerRef = React.useRef<HTMLElement | null>(null);
   /** What the open row's `aria-controls` points at — one panel at a time. */
   const submenuPanelId = React.useId();
-  const grace = usePointerGrace();
-  const pendingRow = React.useRef<{ value: string; apply: () => void } | null>(
-    null,
-  );
-  React.useEffect(() => grace.stop, [submenuFor, grace.stop]);
+  const hover = useRowHoverGrace();
+  React.useEffect(() => hover.stop, [submenuFor, hover.stop]);
   /**
    * The `fixed` box for `anchor="viewport"`, measured off the trigger — null in
    * ancestor mode, where the placement is a class rather than a measurement.
@@ -322,12 +388,14 @@ export function Menu({
               // Aligned with the row's own top edge, nudged by the panel's
               // padding so the first child row lines up with its parent.
               top: Math.max(VIEWPORT_MARGIN, rect.top - 5),
-              left: rect.right + TRIGGER_GAP,
+              // Right of the panel that holds the row; the placement pass
+              // moves it left when the right has no room clear of its panels.
+              left: placeRects(trigger).holder.right + TRIGGER_GAP,
               ...zoom,
             }
           : {
               position: 'fixed',
-              ...(side === 'top'
+              ...(effectiveSide === 'top'
                 ? { bottom: window.innerHeight - rect.top + TRIGGER_GAP }
                 : { top: rect.bottom + TRIGGER_GAP }),
               ...(align === 'end'
@@ -344,37 +412,34 @@ export function Menu({
       window.removeEventListener('resize', measure);
       document.removeEventListener('scroll', measure, true);
     };
-  }, [open, floating, side, align, triggerRef]);
+  }, [open, floating, side, effectiveSide, align, triggerRef]);
 
   React.useLayoutEffect(() => {
     if (!open) {
       setFlipped(false);
       setMaxHeight(null);
+      setFlippedVertically(false);
       return;
     }
     const panel = panelRef.current;
     if (!panel) {
       return;
     }
-    // A floating panel is placed in TWO commits — the effect above reads the
-    // trigger and sets `box`, and only the render after that moves the panel —
-    // so before `box` lands there is nothing here worth measuring: the panel is
-    // still sitting where the ancestor classes put it. The horizontal
-    // correction below survives that (it re-runs on `box` and settles), but the
-    // HEIGHT clamp does not, because nothing ever lowers `maxHeight` again
-    // until the menu closes. A first-pass measurement therefore froze a cap
-    // taken at the wrong position, for good.
-    //
-    // That is what "popover is cut" turned out to be, measured in the running
-    // app on the composer's Profile submenu: an eight-row panel came out
-    // `maxHeight: 120px` — the FLOOR — while sitting at `top: 715` in a 900px
-    // window, where it had over 170px of room and needed no cap at all. The
-    // clamp had fired against the unplaced first commit and stuck.
+    // A floating panel is placed in TWO commits, and in the first it still sits
+    // where the ancestor classes put it. The horizontal correction re-runs on
+    // `box` and settles; the height cap does not, so a measurement taken before
+    // placement would stay until close.
     if (floating && box === null) {
       return;
     }
+    // The panel's NATURAL size is what every decision below is made on: a cap
+    // left in place would make a panel that now fits look as short as it was.
+    const appliedMaxHeight = panel.style.maxHeight;
+    panel.style.maxHeight = '';
     const rect = panel.getBoundingClientRect();
-    if (rect.right > window.innerWidth) {
+    panel.style.maxHeight = appliedMaxHeight;
+    const floatingSubmenu = side === 'right' && floating;
+    if (!floatingSubmenu && rect.right > window.innerWidth) {
       // A floating panel is placed by an inline offset, so it is corrected by
       // one — pulled back by exactly its overflow. The class-based flip below
       // only reaches the ancestor mode, where `right-0` is a real placement.
@@ -387,11 +452,8 @@ export function Menu({
             VIEWPORT_MARGIN,
             rect.left - (rect.right - window.innerWidth) - VIEWPORT_MARGIN,
           );
-          // The SAME object when nothing moves, which is what bounds this now
-          // that the effect re-runs on `box`: React bails out of an identical
-          // reference, so a panel that cannot be pulled back any further (a
-          // measurement that does not change with the offset) settles instead
-          // of correcting itself for ever.
+          // The SAME object when nothing moves, so a panel that cannot be
+          // pulled back any further settles instead of correcting for ever.
           return corrected === current.left
             ? current
             : { ...current, left: corrected };
@@ -400,66 +462,54 @@ export function Menu({
         setFlipped(true);
       }
     }
-    // A SUBMENU is the one placement that could only ever be SHORTENED, and
-    // shortening is the wrong first answer for it. `side='right'` pins the
-    // panel's top to the row that opened it and grows down, so a row low in the
-    // window put the panel's tail off the bottom — REPORTED as "popover is
-    // cut", on the composer's Profile submenu, whose parent opens upward from a
-    // control that sits at the foot of the screen. The height clamp below did
-    // fire, but it is FLOORED at `MIN_MENU_HEIGHT` on purpose, so once the room
-    // under the row falls below that floor the panel overhangs anyway — and the
-    // rows past the edge are unreachable, since what scrolls is the list inside
-    // a panel whose own box is off-screen.
-    //
-    // Moving it UP is the answer every other placement already has in some
-    // form: the horizontal correction right above pulls a panel back from the
-    // right edge, and `side='top'`/`'bottom'` flip. A submenu shifted up still
-    // sits beside its row — which is all its placement ever promised — where a
-    // shortened one silently drops choices.
-    //
-    // It RETURNS rather than falling through to the clamp, and that is not
-    // tidiness: the clamp would otherwise read the un-shifted rect, set a
-    // `maxHeight` for an overflow this shift is about to remove, and nothing
-    // lowers `maxHeight` again until the menu closes. The effect re-runs on
-    // `box`, so the moved panel is measured afresh on the next pass and the
-    // clamp still catches whatever is left — which is the genuinely
-    // taller-than-the-window case, and only that.
-    if (side === 'right' && floating && typeof box?.top === 'number') {
-      const overhang = rect.bottom - (window.innerHeight - VIEWPORT_MARGIN);
-      const corrected = Math.max(VIEWPORT_MARGIN, box.top - overhang);
-      if (overhang > 0 && corrected !== box.top) {
-        setBox({ ...box, top: corrected });
-        return;
+    if (side === 'right') {
+      const trigger = triggerRef?.current;
+      if (floatingSubmenu && box !== null && trigger) {
+        // A submenu pins its top to the row that opened it, so it moves up
+        // before it shrinks: a shifted panel still sits beside its row, a
+        // shortened one drops choices. Its side is settled on the same pass,
+        // so it never lands over a panel it came from.
+        const overhang = rect.bottom - (window.innerHeight - VIEWPORT_MARGIN);
+        const currentTop =
+          typeof box.top === 'number' ? box.top : VIEWPORT_MARGIN;
+        const top =
+          overhang > 0
+            ? Math.max(VIEWPORT_MARGIN, currentTop - overhang)
+            : currentTop;
+        const left = submenuLeft(
+          placeRects(trigger),
+          rect.width,
+          top,
+          top + rect.height,
+        );
+        if (top !== box.top || left !== box.left) {
+          setBox({ ...box, left, top });
+          return;
+        }
       }
+      const room = window.innerHeight - VIEWPORT_MARGIN - rect.top;
+      setMaxHeight(rect.height > room ? Math.max(0, room) : null);
+      return;
     }
-    // The panel grows AWAY from the trigger — upward from a fixed bottom edge
-    // for `side='top'`, downward for `bottom` and `right` — so the edge it can
-    // run past is decided by `side`, and shortening it always pulls the
-    // offending end back.
-    const overflow =
-      side === 'top' ? -rect.top : rect.bottom - window.innerHeight;
-    if (overflow > 0) {
-      // Floored rather than allowed to collapse: a menu shortened to the two
-      // rows that happen to fit is a worse answer than one that overhangs
-      // slightly and scrolls, and the list inside already scrolls. Measured
-      // against the app's own minimum window (640px tall), the floor is only
-      // ever reached by a trigger sitting near the top of the window.
-      setMaxHeight(
-        Math.max(MIN_MENU_HEIGHT, rect.height - overflow - VIEWPORT_MARGIN),
-      );
+    // Above or below, decided on the room around the TRIGGER: keep the
+    // requested side if the panel fits there, flip only to a side with more
+    // room, and cap what fits on neither.
+    const anchorRect = (
+      triggerRef?.current ?? panel.parentElement
+    )?.getBoundingClientRect();
+    if (!anchorRect) {
+      return;
     }
-    // `box` is in here, and without it this whole effect measured the wrong
-    // panel. A floating menu is placed in TWO commits — the effect above reads
-    // the trigger and sets `box`, and only the render after that moves the
-    // panel — so on the first pass this measured it where the ancestor
-    // placement had put it, found no overflow, and never looked again.
-    // Measured at 1000×640 on the landing card's branch picker, which is what
-    // sent it off the right edge (`right: 1036` in a 1000px window) the moment
-    // that card started anchoring to the viewport. Re-running on `box` also
-    // keeps the correction true through the scroll and resize re-measurements,
-    // which reset the offset this may have pulled back; it settles because a
-    // corrected panel overflows nothing, so the next pass changes nothing.
-  }, [open, side, floating, box]);
+    const roomAbove = anchorRect.top - TRIGGER_GAP - VIEWPORT_MARGIN;
+    const roomBelow =
+      window.innerHeight - anchorRect.bottom - TRIGGER_GAP - VIEWPORT_MARGIN;
+    const requestedRoom = side === 'top' ? roomAbove : roomBelow;
+    const otherRoom = side === 'top' ? roomBelow : roomAbove;
+    const flip = rect.height > requestedRoom && otherRoom > requestedRoom;
+    const room = flip ? otherRoom : requestedRoom;
+    setFlippedVertically(flip);
+    setMaxHeight(rect.height > room ? Math.max(0, room) : null);
+  }, [open, side, floating, box, triggerRef]);
 
   // A fresh open is a fresh search — a stale filter would hide the very rows
   // the user just reopened the menu to see. Focus moves into the menu either
@@ -535,7 +585,12 @@ export function Menu({
     const onPointerDown = (event: MouseEvent): void => {
       const panel = panelRef.current;
       const target = event.target as Node | null;
-      if (panel && target && !panel.contains(target)) {
+      if (
+        panel &&
+        target &&
+        !panel.contains(target) &&
+        !isInModalAbove(panel, target)
+      ) {
         // The caller's own ref when it gave one — a floating panel may not sit
         // beside its trigger in the DOM, and `parentElement` is a guess that
         // finds the first chip of whatever wrapper it lands in.
@@ -680,7 +735,7 @@ export function Menu({
         // `w-max` is what makes the panel size to its LONGEST ROW; the two
         // bounds either side of it are the floor and the ceiling, not the
         // width. Without it the panel took its shrink-to-fit width and landed
-        // exactly on `min-w-56` whatever its rows said — the intrinsic
+        // exactly on `min-w-[224px]` whatever its rows said — the intrinsic
         // contribution never reaching it through the row list — so every label
         // truncated inside a panel with room to spare. MEASURED in the running
         // app at this repo's 15px root: the composer's model-settings panel
@@ -688,9 +743,9 @@ export function Menu({
         // 50px box), against 216px and nothing clipped once the panel asks for
         // its content. REPORTED as "оно должно влезать".
         //
-        // `max-w-96` still caps it and the rows still carry `min-w-0 truncate`,
+        // `max-w-[384px]` still caps it and the rows still carry `min-w-0 truncate`,
         // so a genuinely long label truncates exactly as before — and a caller
-        // that pins a width for a narrow container (`min-w-0 w-52`, the chat
+        // that pins a width for a narrow container (`min-w-0 w-[208px]`, the chat
         // sidebar) still wins, its class landing after this one.
         // No focus ring on the PANEL. It is focused on every open so the arrow
         // keys have a listener (see the effect above), and the browser draws
@@ -707,22 +762,24 @@ export function Menu({
         // around the box was a second, louder indicator of the same thing.
         // `Dialog`'s card carries `outline-none` for exactly this reason and
         // this panel simply never got it.
-        'flex w-max min-w-56 max-w-96 flex-col overflow-hidden outline-none',
+        'flex w-max min-w-[224px] max-w-[384px] flex-col overflow-hidden outline-none',
         // The placement utilities are `absolute` offsets and belong to the
         // ancestor mode alone; the floating box above carries its own.
         box === null &&
-          (side === 'top' ? 'bottom-full mb-1.5' : 'top-full mt-1.5'),
+          (effectiveSide === 'top'
+            ? 'bottom-full mb-[6px]'
+            : 'top-full mt-[6px]'),
         box === null && (align === 'start' && !flipped ? 'left-0' : 'right-0'),
         className,
       )}>
       {searchPlaceholder !== undefined ? (
-        <div className="shrink-0 border-b border-border/60 px-3 py-1.5">
+        <div className="shrink-0 border-b border-border px-[12px] py-[6px]">
           <input
             ref={searchRef}
             value={query}
             placeholder={searchPlaceholder}
             aria-label={searchPlaceholder}
-            className="w-full bg-transparent py-1 text-sm text-foreground outline-none placeholder:text-muted-foreground max-sm:text-[16px]"
+            className="w-full bg-transparent py-[4px] text-[13px] text-foreground outline-none placeholder:text-hint max-sm:text-[16px]"
             onChange={(event) => {
               setQuery(event.target.value);
               setHighlight(0);
@@ -737,14 +794,14 @@ export function Menu({
           set size for the outer list and may not expose the inner one at all.
           `min-h-0` is what lets a flex CHILD shrink below its content height —
           without it the list keeps its full size and the capped panel clips
-          instead of scrolling. `max-h-80` stays as the cap for a panel that
+          instead of scrolling. `max-h-[320px]` stays as the cap for a panel that
           fits: a menu is a picker, not a page. */}
       <div
         role="listbox"
         aria-labelledby={labelledBy}
-        className="max-h-80 min-h-0 flex-1 overflow-y-auto p-1">
+        className="max-h-[320px] min-h-0 flex-1 overflow-y-auto p-[4px]">
         {selectable.length === 0 ? (
-          <p className="px-2.5 py-2 text-sm text-muted-foreground">
+          <p className="px-[9px] py-[8px] text-[13px] text-muted-foreground">
             {emptyLabel}
           </p>
         ) : (
@@ -771,7 +828,7 @@ export function Menu({
                   // Faint, to match the panel's own softened edge: at /70 the
                   // rule was heavier than the border around it and cut a
                   // four-row menu into two stacked boxes.
-                  groupIndex > 0 && 'mt-1 border-t border-border/45 pt-1',
+                  groupIndex > 0 && 'mt-[4px] border-t border-border pt-[4px]',
                 )}>
                 {group.label !== undefined ? (
                   // A micro-label, not a banner. `tracking-wide` over 11px
@@ -781,14 +838,14 @@ export function Menu({
                   // job is the rows.
                   <p
                     data-slot="menu-group-heading"
-                    className="px-2.5 pb-1 pt-0.5 text-[10px] font-semibold uppercase tracking-[0.055em] text-muted-foreground">
+                    className="px-[9px] pb-[4px] pt-[6px] text-[12px]/[16px] text-hint">
                     {group.label}
                   </p>
                 ) : null}
                 {group.note !== undefined ? (
                   <p
                     data-slot="menu-group-note"
-                    className="px-2.5 pb-1.5 pt-0.5 text-xs leading-snug text-muted-foreground">
+                    className="px-[9px] pb-[6px] pt-[2px] text-[12px] leading-snug text-muted-foreground">
                     {group.note}
                   </p>
                 ) : null}
@@ -817,12 +874,7 @@ export function Menu({
                         : { 'aria-selected': selected })}
                       disabled={item.disabled}
                       className={cn(
-                        // `rounded-lg`, which is the panel's own 12px radius
-                        // less its 4px padding. At `rounded-md` the row's
-                        // corners were tighter than the panel's, so a
-                        // highlighted row sitting in the corner traced a second,
-                        // disagreeing curve just inside the first.
-                        'flex w-full cursor-pointer items-center gap-2.5 rounded-lg px-2.5 py-1.5 text-left text-sm text-foreground transition-colors',
+                        'flex min-h-menu-item w-full cursor-pointer items-center gap-[9px] rounded-lg px-[9px] py-[4px] text-left text-[13px] font-normal text-foreground transition-colors duration-fast ease-standard',
                         // The colour rides a border on the row's own box, so
                         // it needs no element and no layout of its own. The
                         // left padding is reduced by exactly the border's width
@@ -831,47 +883,38 @@ export function Menu({
                         // only some rows are named reads as two indents.
                         item.accent !== undefined &&
                           cn(
-                            'rounded-l-none border-l-2 pl-2',
+                            'rounded-l-none border-l-2 pl-[7px]',
                             PALETTE_BORDER_CLASS[item.accent],
                           ),
-                        '[&>svg]:size-4 [&>svg]:shrink-0 [&>svg]:text-muted-foreground',
+                        '[&>svg]:size-[14px] [&>svg]:shrink-0 [&>svg]:text-muted-foreground',
                         item.tone === 'destructive' &&
                           'text-destructive [&>svg]:text-destructive',
                         active &&
                           !item.disabled &&
                           (item.tone === 'destructive'
-                            ? 'bg-destructive/10'
+                            ? 'bg-destructive-soft'
                             : 'bg-accent text-accent-foreground'),
                         item.disabled &&
-                          'cursor-not-allowed text-muted-foreground opacity-60',
+                          'cursor-not-allowed text-hint [&>svg]:text-hint',
                       )}
                       onMouseEnter={(event) => {
                         const row = event.currentTarget;
-                        if (
-                          item.value !== submenuFor &&
-                          grace.covers(pointOf(event))
-                        ) {
-                          pendingRow.current = {
-                            value: item.value,
-                            apply: () => hoverRow(index, item, row),
-                          };
-                          return;
-                        }
-                        grace.stop();
-                        hoverRow(index, item, row);
+                        hover.enterRow(
+                          pointOf(event),
+                          item.value,
+                          submenuFor,
+                          () => hoverRow(index, item, row),
+                        );
                       }}
-                      onMouseLeave={(event) => {
-                        if (item.value === submenuFor) {
-                          pendingRow.current = null;
-                          grace.start(
-                            event.nativeEvent,
-                            document.getElementById(submenuPanelId),
-                            () => pendingRow.current?.apply(),
-                          );
-                        } else if (pendingRow.current?.value === item.value) {
-                          pendingRow.current = null;
-                        }
-                      }}
+                      onMouseLeave={(event) =>
+                        hover.leaveRow(
+                          event.nativeEvent,
+                          item.value,
+                          submenuFor,
+                          document.getElementById(submenuPanelId),
+                          () => undefined,
+                        )
+                      }
                       onClick={(event) => {
                         submenuTriggerRef.current = event.currentTarget;
                         commit(item);
@@ -889,7 +932,7 @@ export function Menu({
                         {item.subLabel === undefined ? null : (
                           <span
                             data-slot="menu-item-sublabel"
-                            className="truncate text-xs text-muted-foreground">
+                            className="truncate text-[12px]/[16px] text-hint">
                             {item.subLabel}
                           </span>
                         )}
@@ -897,17 +940,22 @@ export function Menu({
                       {item.hint !== undefined ? (
                         <span
                           data-slot="menu-item-hint"
-                          className="shrink-0 text-xs text-muted-foreground">
+                          className="shrink-0 text-[12px]/[16px] text-hint">
                           {item.hint}
                         </span>
+                      ) : null}
+                      {item.shortcut !== undefined ? (
+                        <Kbd data-slot="menu-item-shortcut">
+                          {item.shortcut}
+                        </Kbd>
                       ) : null}
                       {item.submenu ? (
                         <ChevronRight
                           aria-hidden="true"
-                          className="size-4 shrink-0 text-muted-foreground"
+                          className="size-[14px] shrink-0 text-hint"
                         />
                       ) : selected ? (
-                        <Check className="size-4 shrink-0 text-primary" />
+                        <Check className="size-[14px] shrink-0 text-hint" />
                       ) : null}
                     </button>
                   );

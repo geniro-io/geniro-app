@@ -188,25 +188,12 @@ describe('ProjectPicker — the ambient armed mark', () => {
     expect(marks(picker())).toEqual([]);
   });
 
-  it('marks an armed project on the trigger', () => {
-    expect(triggerMarks(picker({ autopilotEnabled: true }))).toContain(
-      'geniro-app: autopilot on',
-    );
+  it('names the project alone on the trigger; its armed state is the chip beside it', () => {
+    expect(triggerMarks(picker({ autopilotEnabled: true }))).toEqual([]);
   });
 
   it('does not mark an armed project in the list', () => {
     expect(rowMarks(picker({ autopilotEnabled: true }))).toEqual([]);
-  });
-
-  // The accessible name rather than a tooltip: an aria-label wins the name
-  // computation, so a fact stated only in a `title` is silent to the reader
-  // that most needs it.
-  it('says WHY a stopped project stopped, and how many runs it took, on the trigger', () => {
-    expect(
-      triggerMarks(
-        picker({ autopilotEnabled: true, autopilotFailureStreak: 3 }),
-      ),
-    ).toContain('geniro-app: autopilot stopped after 3 failed runs');
   });
 
   it('does not mark a tripped breaker in the list', () => {
@@ -226,17 +213,28 @@ describe('ProjectPicker — the ambient armed mark', () => {
     ).toEqual([]);
   });
 
-  it('still reads as armed one failure short of the breaker, on the trigger', () => {
-    expect(
-      triggerMarks(
-        picker({ autopilotEnabled: true, autopilotFailureStreak: 2 }),
-      ),
-    ).toContain('geniro-app: autopilot on');
-  });
-
   it('does not mark the list one failure short of the breaker either', () => {
     expect(
       rowMarks(picker({ autopilotEnabled: true, autopilotFailureStreak: 2 })),
     ).toEqual([]);
+  });
+});
+
+describe('ProjectPicker — in a crowded header', () => {
+  // jsdom computes no layout, so the classes are the observable: the chip must
+  // be the header's own flex item and both it and its trigger allowed below
+  // their content width, or the name never truncates and its neighbours slide
+  // under it once a docked task panel narrows the header.
+  it('truncates the project name instead of overlapping the chips beside it', () => {
+    const el = picker({ name: 'Customer portal — payments and subscriptions' });
+    const chip = el.firstElementChild as HTMLElement;
+    expect(chip.dataset.slot).toBe('select-chip');
+    expect(chip.classList).toContain('min-w-0');
+    expect(chip.classList).toContain('shrink');
+    expect(trigger(el).classList).toContain('min-w-0');
+    expect(trigger(el).classList).toContain('w-full');
+    expect(trigger(el).querySelector('.truncate')?.textContent).toBe(
+      'Customer portal — payments and subscriptions',
+    );
   });
 });

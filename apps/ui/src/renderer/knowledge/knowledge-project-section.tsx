@@ -1,7 +1,7 @@
 import { BookOpen } from 'lucide-react';
 
-import { Badge } from '../components/ui/badge';
 import { Button } from '../components/ui/button';
+import { Tag } from '../components/ui/tag';
 import { ProjectSection } from '../projects/project-section';
 
 /** A project's documents on its page: how many, and the way to them. */
@@ -25,7 +25,9 @@ export function KnowledgeProjectSection({
         <p className="flex flex-wrap items-center gap-2 text-sm">
           {active} {active === 1 ? 'document' : 'documents'}
           {waiting > 0 ? (
-            <Badge variant="warning">{waiting} waiting</Badge>
+            <Tag variant="type" hue="caramel">
+              {waiting} waiting
+            </Tag>
           ) : null}
         </p>
       )}

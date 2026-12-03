@@ -33,6 +33,7 @@ const mocks = vi.hoisted(() => {
   const engineClose = vi.fn();
   const socket = {
     connected: false,
+    active: false,
     io: { engine: { close: engineClose } },
     on: (event: string, h: (...args: unknown[]) => void) => {
       handlers[event] = h;
@@ -93,6 +94,7 @@ beforeEach(() => {
   mocks.engineClose.mockClear();
   mocks.io.mockClear();
   mocks.socket.connected = false;
+  mocks.socket.active = false;
   mocks.ref.any = null;
   for (const key of Object.keys(mocks.handlers)) {
     delete mocks.handlers[key];
@@ -243,6 +245,26 @@ describe('DaemonClient', () => {
     expect(items).toEqual([item]);
   });
 
+  it('reports a settings card as the card_report message', () => {
+    const client = new DaemonClient(handle, {});
+    client.connect();
+    fireConnect();
+
+    client.sendCardReport({
+      runId: 'r1',
+      requestId: 'req-1',
+      outcome: 'saved',
+      revision: 'rev-2',
+    });
+
+    expect(mocks.emit).toHaveBeenCalledWith('card_report', {
+      runId: 'r1',
+      requestId: 'req-1',
+      outcome: 'saved',
+      revision: 'rev-2',
+    });
+  });
+
   it('forwards a question answer in the exact verdict payload', () => {
     const client = new DaemonClient(handle, {});
     client.connect();
@@ -387,6 +409,22 @@ describe('DaemonClient', () => {
     }
   });
 
+  it('reports active only while its socket is, and never after close', () => {
+    const client = new DaemonClient(handle, {});
+    expect(client.isActive()).toBe(false);
+
+    mocks.socket.active = true;
+    client.connect();
+    expect(client.isActive()).toBe(true);
+
+    mocks.socket.active = false;
+    expect(client.isActive()).toBe(false);
+
+    mocks.socket.active = true;
+    client.close();
+    expect(client.isActive()).toBe(false);
+  });
+
   it('leaveRun clears the active room so a later reconnect does not rejoin it', async () => {
     const client = new DaemonClient(handle, {});
     client.connect();
@@ -401,9 +439,8 @@ describe('DaemonClient', () => {
     expect(mocks.emit).not.toHaveBeenCalledWith('join', { runId: 'r1' });
   });
 
-  // The team dock and an analysis popup follow their run over the same socket
-  // as the chat screen; one surface letting go must not take the room from
-  // the other.
+  // A hosted dock follows its run over the same socket as the chat screen;
+  // one surface letting go must not take the room from the other.
   it('keeps a room two surfaces joined until both have left it', async () => {
     const client = new DaemonClient(handle, {});
     client.connect();
@@ -479,19 +516,10 @@ describe('parseRunStatus — the run_status twin', () => {
     expect(skewed).not.toHaveProperty('seenAt');
   });
 
-  it('carries the run’s lead, a null included, and drops one that is not a string', () => {
+  it('parses a run_status carrying a stray currentLead without it', () => {
     expect(
       parseRunStatus({ runId: 'r1', status: null, currentLead: 'bob' }),
-    ).toMatchObject({ currentLead: 'bob' });
-    expect(
-      parseRunStatus({ runId: 'r1', status: null, currentLead: null }),
-    ).toMatchObject({ currentLead: null });
-    expect(
-      parseRunStatus({ runId: 'r1', status: null, currentLead: 3 }),
     ).not.toHaveProperty('currentLead');
-    expect(parseRunStatus({ runId: 'r1', status: null })).not.toHaveProperty(
-      'currentLead',
-    );
   });
 
   it('carries the monitors-changed marker, and drops one that is not a number', () => {
@@ -536,6 +564,38 @@ describe('parseRunStatus — the run_status twin', () => {
       { number: 1, opened: true },
       { number: 2, opened: false },
     ]);
+  });
+
+  it('keeps the host and path of an announced merge request, and none on a GitHub row', () => {
+    const merge = {
+      owner: 'group/sub',
+      repo: 'web',
+      number: 42,
+      url: 'https://gitlab.example.com/group/sub/web/-/merge_requests/42',
+      seq: 1,
+      kind: 'gitlab',
+      host: 'gitlab.example.com',
+      path: 'group/sub/web',
+    };
+    const github = {
+      owner: 'o',
+      repo: 'r',
+      number: 5,
+      url: 'https://github.com/o/r/pull/5',
+      seq: 2,
+    };
+    const [first, second] =
+      parseRunStatus({
+        runId: 'r1',
+        status: null,
+        pullRequests: [merge, github],
+      })?.pullRequests ?? [];
+    expect(first).toMatchObject({
+      kind: 'gitlab',
+      host: 'gitlab.example.com',
+      path: 'group/sub/web',
+    });
+    expect(second).not.toHaveProperty('kind');
   });
 
   it("carries each pull request's recorded outcome, and none for a missing or partial one", () => {
@@ -1225,6 +1285,12 @@ describe('parseCommandCenterChanged — the command_center_changed twin', () => 
     expect(
       parseCommandCenterChanged({ runIds: ['a'], reason: 'refiled' }),
     ).toEqual({ runIds: ['a'], reason: 'refiled' });
+  });
+
+  it('reads a deleted run, so its card leaves the board', () => {
+    expect(
+      parseCommandCenterChanged({ runIds: ['a'], reason: 'deleted' }),
+    ).toEqual({ runIds: ['a'], reason: 'deleted' });
   });
 
   it('reads the manager runs of a thread start that moved', () => {

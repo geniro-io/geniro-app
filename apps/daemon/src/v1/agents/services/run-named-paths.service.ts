@@ -7,7 +7,12 @@ import { NotFoundException } from '@packages/common';
 
 import { ItemDao } from '../dao/item.dao';
 import { RunDao } from '../dao/run.dao';
-import { namedPathForms, namesForm } from '../utils/named-paths';
+import {
+  formFolder,
+  namedPathForms,
+  namesAfter,
+  namesForm,
+} from '../utils/named-paths';
 import { ItemSeqAllocator } from './item-seq.allocator';
 
 /**
@@ -20,12 +25,22 @@ const SCAN_WINDOW_SEQS = 2000;
 /** Runs whose reading is remembered; the oldest is forgotten past this. */
 const MAX_REMEMBERED_RUNS = 256;
 
+/** The last segments one folder's tool calls put after it, read through a seq. */
+interface FolderReading {
+  /** Every tool call through this seq has been read for `names`. */
+  through: number;
+  /** The names the run's tool calls put right after `<folder>/`. */
+  names: Set<string>;
+}
+
 /** What has been read of one run, so a later ask reads only newer rows. */
 interface RunReading {
-  /** Every tool call through this seq has been checked for `checked`. */
+  /** By folder, the names the run's calls put in it (see `formFolder`). */
+  folders: Map<string, FolderReading>;
+  /** Every tool call through this seq has been checked for `literal`. */
   through: number;
-  /** Candidates checked through `through`, and whether the run names them. */
-  checked: Map<string, boolean>;
+  /** Forms no folder reading answers, checked as written, and whether named. */
+  literal: Map<string, boolean>;
 }
 
 /**
@@ -37,9 +52,11 @@ interface RunReading {
  * teams on one repo each make their own — so the thread's transcript is
  * the one record that says which are its.
  *
- * Asked on every turn end, so each run's reading is remembered: a later ask
- * reads only the tool calls written since, and the whole transcript only for a
- * candidate it has not seen. Memory only — a restart reads each run once more.
+ * Asked on every turn end, so each run's reading is remembered: per folder,
+ * the names its calls put after it. A later ask reads only the tool calls
+ * written since, and a folder whose parent a reading already covers reads
+ * nothing older — its names are already there. Memory only — a restart reads
+ * each run once more.
  */
 @Injectable()
 export class RunNamedPathsService {
@@ -85,12 +102,14 @@ export class RunNamedPathsService {
     const folders = await runFolders(run.cwd);
     // The run's own folder, or one holding it, is named by every path the
     // thread touches inside its own folder — never evidence of working there.
-    const candidates = [...new Set(paths)].filter(
-      (path) =>
-        !folders.some(
-          (folder) => folder === path || folder.startsWith(`${path}/`),
-        ),
-    );
+    const candidates = [...new Set(paths)]
+      .filter(
+        (path) =>
+          !folders.some(
+            (folder) => folder === path || folder.startsWith(`${path}/`),
+          ),
+      )
+      .map((path) => ({ path, forms: namedPathForms(path, folders) }));
     const reading = this.readingOf(runId);
     // Clamped to what is fully written: a row's seq is reserved before it is
     // inserted, and a watermark past an unwritten one would never read it.
@@ -98,47 +117,120 @@ export class RunNamedPathsService {
       runId,
       await this.itemDao.lastToolCallSeq(runId, em),
     );
-    const unseen = candidates.filter((path) => !reading.checked.has(path));
-    const open = candidates.filter(
-      (path) => reading.checked.get(path) === false,
-    );
 
-    const found = new Set<string>();
-    await this.scan(runId, unseen, folders, 0, reading.through, found, em);
-    await this.scan(
-      runId,
-      [...unseen, ...open],
-      folders,
-      reading.through,
-      last,
-      found,
-      em,
-    );
-
-    reading.through = Math.max(reading.through, last);
-    for (const path of [...unseen, ...open]) {
-      reading.checked.set(path, found.has(path));
+    const forms = new Set(candidates.flatMap(({ forms }) => forms));
+    const literal: string[] = [];
+    const parents = new Set<string>();
+    for (const form of forms) {
+      const split = formFolder(form);
+      if (split === null) {
+        literal.push(form);
+      } else {
+        parents.add(split.folder);
+      }
     }
+    await this.readFolders(runId, [...parents], last, reading, em);
+    await this.readLiterals(runId, literal, last, reading, em);
+
     return {
-      named: candidates.filter((path) => reading.checked.get(path) === true),
+      named: candidates
+        .filter(({ forms }) => forms.some((form) => namedBy(form, reading)))
+        .map(({ path }) => path),
     };
   }
 
-  /** Mark in `found` each candidate a tool call in `(after, through]` names. */
-  private async scan(
+  /**
+   * Bring each folder's reading up to `last`: a folder not read before reads
+   * from the start, one read through an earlier seq from there. Folders read
+   * through the same seq share each window's query.
+   */
+  private async readFolders(
     runId: string,
-    candidates: readonly string[],
     folders: readonly string[],
+    last: number,
+    reading: RunReading,
+    em: EntityManager,
+  ): Promise<void> {
+    const behind = new Map<number, [string, FolderReading][]>();
+    for (const folder of folders) {
+      const held = reading.folders.get(folder) ?? {
+        through: 0,
+        names: new Set<string>(),
+      };
+      reading.folders.set(folder, held);
+      if (held.through < last) {
+        behind.set(held.through, [
+          ...(behind.get(held.through) ?? []),
+          [folder, held],
+        ]);
+      }
+    }
+    for (const [after, group] of behind) {
+      await this.scanFolders(runId, group, after, last, em);
+    }
+  }
+
+  /** Add to each folder's names what the calls in `(after, through]` put after it. */
+  private async scanFolders(
+    runId: string,
+    group: readonly [string, FolderReading][],
+    after: number,
+    through: number,
+    em: EntityManager,
+  ): Promise<void> {
+    for (let from = after; from < through; from += SCAN_WINDOW_SEQS) {
+      const rows = await this.itemDao.toolCallsContainingAny(
+        runId,
+        from,
+        Math.min(from + SCAN_WINDOW_SEQS, through),
+        group.map(([folder]) => `${folder}/`),
+        em,
+      );
+      for (const { payload } of rows) {
+        for (const [folder, held] of group) {
+          for (const name of namesAfter(payload, folder)) {
+            held.names.add(name);
+          }
+        }
+      }
+      await yieldToEventLoop();
+    }
+    for (const [, held] of group) {
+      held.through = through;
+    }
+  }
+
+  /** Check the forms no folder reading answers, from the start or from where they were last checked. */
+  private async readLiterals(
+    runId: string,
+    forms: readonly string[],
+    last: number,
+    reading: RunReading,
+    em: EntityManager,
+  ): Promise<void> {
+    const unseen = forms.filter((form) => !reading.literal.has(form));
+    const open = forms.filter((form) => reading.literal.get(form) === false);
+    const found = new Set<string>();
+    await this.scanLiterals(runId, unseen, 0, reading.through, found, em);
+    const checked = [...unseen, ...open];
+    await this.scanLiterals(runId, checked, reading.through, last, found, em);
+    reading.through = Math.max(reading.through, last);
+    for (const form of checked) {
+      reading.literal.set(form, found.has(form));
+    }
+  }
+
+  /** Mark in `found` each form a tool call in `(after, through]` names. */
+  private async scanLiterals(
+    runId: string,
+    forms: readonly string[],
     after: number,
     through: number,
     found: Set<string>,
     em: EntityManager,
   ): Promise<void> {
-    const forms = new Map(
-      candidates.map((path) => [path, namedPathForms(path, folders)]),
-    );
     for (let from = after; from < through; from += SCAN_WINDOW_SEQS) {
-      const pending = [...forms].filter(([path]) => !found.has(path));
+      const pending = forms.filter((form) => !found.has(form));
       if (pending.length === 0) {
         return;
       }
@@ -146,13 +238,13 @@ export class RunNamedPathsService {
         runId,
         from,
         Math.min(from + SCAN_WINDOW_SEQS, through),
-        pending.flatMap(([, texts]) => texts),
+        pending,
         em,
       );
       for (const { payload } of rows) {
-        for (const [path, texts] of pending) {
-          if (texts.some((text) => namesForm(payload, text))) {
-            found.add(path);
+        for (const form of pending) {
+          if (!found.has(form) && namesForm(payload, form)) {
+            found.add(form);
           }
         }
       }
@@ -175,10 +267,23 @@ export class RunNamedPathsService {
         this.readings.delete(oldest);
       }
     }
-    const fresh: RunReading = { through: 0, checked: new Map() };
+    const fresh: RunReading = {
+      folders: new Map(),
+      through: 0,
+      literal: new Map(),
+    };
     this.readings.set(runId, fresh);
     return fresh;
   }
+}
+
+/** Whether the run names `form`, by its folder's reading or, for a form none answers, as written. */
+function namedBy(form: string, reading: RunReading): boolean {
+  const split = formFolder(form);
+  if (split === null) {
+    return reading.literal.get(form) === true;
+  }
+  return reading.folders.get(split.folder)?.names.has(split.name) === true;
 }
 
 /**

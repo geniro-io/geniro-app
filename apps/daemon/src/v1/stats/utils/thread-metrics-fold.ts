@@ -93,10 +93,6 @@ export function foldThreadMetrics(
               .length / measuredRuns,
     },
     outcomes,
-    handOffs:
-      measuredRuns === 0
-        ? null
-        : stages.filter((row) => row.action === 'handoff').length,
     ...toolFigures(input.toolCalls.filter((row) => runIds.has(row.runId))),
     stages: stageFigures(stages),
     calls: callFigures(input.calls.filter((row) => runIds.has(row.runId))),
@@ -110,9 +106,12 @@ export function toolFigures(rows: readonly ToolCallLedgerRow[]): {
 } {
   const tools = new Map<
     string,
-    ToolUseWire & { timed: number; totalMs: number }
+    ToolUseWire & { timed: number; timedMs: number }
   >();
-  const servers = new Map<string, McpServerUseWire & { names: Set<string> }>();
+  const servers = new Map<
+    string,
+    McpServerUseWire & { names: Set<string>; timed: number; timedMs: number }
+  >();
   for (const row of rows) {
     const key = `${row.mcpServer ?? ''}\u0000${row.tool}`;
     const tool = tools.get(key) ?? {
@@ -121,14 +120,15 @@ export function toolFigures(rows: readonly ToolCallLedgerRow[]): {
       calls: 0,
       errors: 0,
       avgMs: null,
+      totalMs: null,
       timed: 0,
-      totalMs: 0,
+      timedMs: 0,
     };
     tool.calls += 1;
     tool.errors += row.ok ? 0 : 1;
     if (row.durationMs !== null) {
       tool.timed += 1;
-      tool.totalMs += row.durationMs;
+      tool.timedMs += row.durationMs;
     }
     tools.set(key, tool);
     if (row.mcpServer !== null) {
@@ -137,19 +137,27 @@ export function toolFigures(rows: readonly ToolCallLedgerRow[]): {
         calls: 0,
         errors: 0,
         tools: 0,
+        totalMs: null,
         names: new Set<string>(),
+        timed: 0,
+        timedMs: 0,
       };
       server.calls += 1;
       server.errors += row.ok ? 0 : 1;
       server.names.add(row.tool);
+      if (row.durationMs !== null) {
+        server.timed += 1;
+        server.timedMs += row.durationMs;
+      }
       servers.set(row.mcpServer, server);
     }
   }
   return {
     tools: [...tools.values()]
-      .map(({ timed, totalMs, ...tool }) => ({
+      .map(({ timed, timedMs, ...tool }) => ({
         ...tool,
-        avgMs: timed === 0 ? null : Math.round(totalMs / timed),
+        avgMs: timed === 0 ? null : Math.round(timedMs / timed),
+        totalMs: timed === 0 ? null : timedMs,
       }))
       .sort(
         (a, b) =>
@@ -158,7 +166,11 @@ export function toolFigures(rows: readonly ToolCallLedgerRow[]): {
           a.tool.localeCompare(b.tool),
       ),
     mcpServers: [...servers.values()]
-      .map(({ names, ...server }) => ({ ...server, tools: names.size }))
+      .map(({ names, timed, timedMs, ...server }) => ({
+        ...server,
+        tools: names.size,
+        totalMs: timed === 0 ? null : timedMs,
+      }))
       .sort((a, b) => b.calls - a.calls || a.server.localeCompare(b.server)),
   };
 }

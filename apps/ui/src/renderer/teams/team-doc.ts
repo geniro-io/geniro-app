@@ -26,7 +26,6 @@ export function normalizedTeam(team: Team): Team {
     ...(team.maxActiveTurns !== undefined
       ? { maxActiveTurns: team.maxActiveTurns }
       : {}),
-    mode: team.mode,
     members: team.members,
     triggers: team.triggers,
     instructionBlocks: team.instructionBlocks,
@@ -203,7 +202,6 @@ export function defaultMemberAgent(
 export function teamFromMeta(meta: TeamMeta, agent: CliKind): Team {
   const empty: Team = {
     ...meta,
-    mode: 'lead',
     members: [],
     triggers: [],
     instructionBlocks: [],

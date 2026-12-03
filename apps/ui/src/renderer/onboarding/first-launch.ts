@@ -13,7 +13,6 @@ export function starterTeam(agent: CliKind): Team {
     name: 'Plan, build, review',
     description:
       'A small team that plans a task, implements it, and reviews the result.',
-    mode: 'lead',
     members: [
       {
         id: 'lead',

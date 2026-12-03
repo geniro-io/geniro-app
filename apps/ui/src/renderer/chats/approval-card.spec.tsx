@@ -3,11 +3,20 @@ import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { stubThreadContextReader } from '../__fixtures__/thread-context-reader';
+import {
+  answerButtonsOf,
+  openFold,
+  openReceipt,
+  verdictOf,
+} from '../__tests__/receipt';
+import { CardLayoutProvider } from '../components/transcript-card';
 import {
   ApprovalCard,
   imagesAttachedNote,
   pickedLabelsOf,
 } from './approval-card';
+import { ThreadContextReaderContext } from './thread-question-context';
 import { ThreadUiMemoryContext } from './thread-ui-memory';
 
 (
@@ -67,6 +76,9 @@ const tabsOf = (el: HTMLElement): HTMLButtonElement[] => [
   ...el.querySelectorAll<HTMLButtonElement>('[role="tab"]'),
 ];
 
+const buttonTexts = (el: HTMLElement): (string | null)[] =>
+  [...el.querySelectorAll('button')].map((b) => b.textContent);
+
 const buttonNamed = (el: HTMLElement, text: string): HTMLButtonElement =>
   [...el.querySelectorAll('button')].find((b) => b.textContent === text)!;
 
@@ -91,6 +103,13 @@ const click = (node: HTMLElement): void => {
     node.click();
   });
 };
+
+const scrollBoxOf = (preview: Element): HTMLElement =>
+  preview.querySelector<HTMLElement>('.overflow-y-auto')!;
+
+const PICTURE_DATA_URL = 'data:image/png;base64,iVBORw0KGgo=';
+const PICTURE_LIFTS_BOUND = 'has-[[data-slot=markdown-image]]:max-h-none';
+const PICTURE_SELECTOR = ':has([data-slot="markdown-image"])';
 
 describe('ApprovalCard', () => {
   it('renders the tool + input and fires the verdict callback while pending', () => {
@@ -132,7 +151,7 @@ describe('ApprovalCard', () => {
     // `styles/global.css` gives every bare `<button>` a BASE font-size that
     // wins over an ancestor's own smaller type (see
     // `type-setting-wrappers.spec.ts`). `Button`'s `cva` base string always
-    // carries an explicit `text-sm`, so it can never be caught by that leak —
+    // carries an explicit `text-[12.5px]`, so it can never be caught by that leak —
     // but only for as long as these are actually `Button`s. This pins the
     // observable proof rather than the source: a future refactor swapping
     // either control for a raw `<button>` with no size class of its own would
@@ -153,7 +172,7 @@ describe('ApprovalCard', () => {
     )!;
     for (const button of [approve, deny]) {
       expect(button.getAttribute('data-slot')).toBe('button');
-      expect(button.className.split(/\s+/)).toContain('text-sm');
+      expect(button.className.split(/\s+/)).toContain('text-[12.5px]');
     }
   });
 
@@ -276,8 +295,10 @@ describe('ApprovalCard', () => {
         onRespond={vi.fn()}
       />,
     );
-    expect(el.querySelectorAll('button')).toHaveLength(0);
-    expect(el.textContent).toContain('✗ denied');
+    openReceipt(el);
+    expect(answerButtonsOf(el)).toHaveLength(0);
+    expect(verdictOf(el).dataset.outcome).toBe('no');
+    expect(verdictOf(el).textContent).toContain('You denied');
   });
 
   const QUESTION_INPUT = {
@@ -301,7 +322,7 @@ describe('ApprovalCard', () => {
         onRespond={onRespond}
       />,
     );
-    expect(el.textContent).toContain('Agent asks a question');
+    expect(el.textContent).toContain('Agent asks');
     expect(el.textContent).toContain('Which color should the header be?');
     const buttons = [...el.querySelectorAll('button')];
     const blue = buttons.find((b) => b.textContent === 'Blue')!;
@@ -335,7 +356,7 @@ describe('ApprovalCard', () => {
         onRespond={onRespond}
       />,
     );
-    expect(el.textContent).toContain('Agent asks a question');
+    expect(el.textContent).toContain('Agent asks');
     expect(el.textContent).toContain('Which package manager?');
     const buttons = [...el.querySelectorAll('button')];
     const npm = buttons.find((b) => b.textContent === 'npm')!;
@@ -389,12 +410,7 @@ describe('ApprovalCard', () => {
   };
 
   const SECRET_HINT = 'Masked — this answer is not saved in the chat.';
-
-  /** The settled card's verdict line — the one that says what was recorded. */
-  const settledNote = (el: HTMLElement): string | undefined =>
-    [...el.querySelectorAll('p')]
-      .find((p) => p.textContent?.startsWith('✓ answered'))
-      ?.textContent?.trim();
+  const SECRET_ANSWER_NOTE = 'answers are not saved when a question is secret';
 
   it('says a settled secret answer was not saved, rather than showing it', () => {
     // The daemon records none of a secret answer, so the settled card has
@@ -409,10 +425,10 @@ describe('ApprovalCard', () => {
         onRespond={vi.fn()}
       />,
     );
-    click(toggleOf(el));
-    expect(settledNote(el)).toBe(
-      '✓ answered — answers are not saved when a question is secret',
-    );
+    openFold(el);
+    expect(verdictOf(el).dataset.outcome).toBe('yes');
+    expect(verdictOf(el).textContent).toContain('You answered');
+    expect(verdictOf(el).textContent).toContain(SECRET_ANSWER_NOTE);
   });
 
   it('says the WHOLE card went unrecorded when only one of its questions was secret', () => {
@@ -431,10 +447,8 @@ describe('ApprovalCard', () => {
         onRespond={vi.fn()}
       />,
     );
-    click(toggleOf(el));
-    expect(settledNote(el)).toBe(
-      '✓ answered — answers are not saved when a question is secret',
-    );
+    openFold(el);
+    expect(verdictOf(el).textContent).toContain(SECRET_ANSWER_NOTE);
   });
 
   it('leaves a settled card with no secret question saying only that it was answered', () => {
@@ -448,9 +462,9 @@ describe('ApprovalCard', () => {
         onRespond={vi.fn()}
       />,
     );
-    click(toggleOf(el));
-    expect(settledNote(el)).toBe('✓ answered');
-    expect(el.textContent).not.toContain('not saved');
+    openFold(el);
+    expect(verdictOf(el).textContent).toContain('You answered');
+    expect(verdictOf(el).textContent).not.toContain('not saved');
   });
 
   it('keeps the notice under a secret question’s field, not only in its placeholder', () => {
@@ -660,7 +674,7 @@ describe('ApprovalCard', () => {
         onRespond={vi.fn()}
       />,
     );
-    click(toggleOf(settled));
+    openFold(settled);
     expect(
       settled.querySelector('[data-slot="option-preview"] strong')?.textContent,
     ).toBe('root cause');
@@ -700,8 +714,6 @@ describe('ApprovalCard', () => {
   // three or four of them outgrew the pinned region by themselves and left no
   // room for the options they explain.
   it('question card: several previews each take the shorter cap, a lone one keeps the taller', () => {
-    const scrollBoxOf = (preview: Element): string =>
-      preview.querySelector('.overflow-y-auto')?.className ?? '';
     const lone = render(
       <ApprovalCard
         toolName="AskUserQuestion"
@@ -711,7 +723,7 @@ describe('ApprovalCard', () => {
       />,
     );
     const onlyOne = lone.querySelector('[data-slot="option-preview"]')!;
-    expect(scrollBoxOf(onlyOne)).toContain('max-h-80');
+    expect(scrollBoxOf(onlyOne).className).toContain('max-h-80');
 
     const question = PLAN_QUESTION_INPUT.questions[0]!;
     const stacked = render(
@@ -737,9 +749,163 @@ describe('ApprovalCard', () => {
     ];
     expect(previews).toHaveLength(2);
     for (const preview of previews) {
-      expect(scrollBoxOf(preview)).toContain('max-h-40');
-      expect(scrollBoxOf(preview)).not.toContain('max-h-80');
+      expect(scrollBoxOf(preview).className).toContain('max-h-40');
+      expect(scrollBoxOf(preview).className).not.toContain('max-h-80');
     }
+  });
+
+  it('question card: a preview holding a picture drops its bound, a text-only one keeps it', () => {
+    const question = PLAN_QUESTION_INPUT.questions[0]!;
+    const el = render(
+      <ApprovalCard
+        toolName="AskUserQuestion"
+        {...cardRow({
+          questions: [
+            {
+              ...question,
+              options: [
+                { label: 'Shot', preview: `![after](${PICTURE_DATA_URL})` },
+                { label: 'Plan', preview: 'Rewrite **step 2**' },
+              ],
+            },
+          ],
+        })}
+        verdict={null}
+        onRespond={vi.fn()}
+      />,
+    );
+    const [picture, text] = [
+      ...el.querySelectorAll('[data-slot="option-preview"]'),
+    ];
+    expect(
+      picture!.querySelector('img[data-slot="markdown-image"]'),
+    ).not.toBeNull();
+    expect(scrollBoxOf(picture!).className).toContain(PICTURE_LIFTS_BOUND);
+    expect(scrollBoxOf(picture!).matches(PICTURE_SELECTOR)).toBe(true);
+    expect(scrollBoxOf(text!).className).toContain('max-h-40');
+    expect(scrollBoxOf(text!).className).toContain(PICTURE_LIFTS_BOUND);
+    expect(scrollBoxOf(text!).matches(PICTURE_SELECTOR)).toBe(false);
+  });
+
+  it('question card: a settled card keeps a picture preview whole too', () => {
+    const question = PLAN_QUESTION_INPUT.questions[0]!;
+    const settled = render(
+      <ApprovalCard
+        toolName="AskUserQuestion"
+        {...cardRow({
+          questions: [
+            {
+              ...question,
+              options: [
+                { label: 'Shot', preview: `![after](${PICTURE_DATA_URL})` },
+              ],
+            },
+          ],
+        })}
+        verdict={true}
+        answer="Shot"
+        onRespond={vi.fn()}
+      />,
+    );
+    openFold(settled);
+    const picture = settled.querySelector('[data-slot="option-preview"]')!;
+    expect(scrollBoxOf(picture).className).toContain(PICTURE_LIFTS_BOUND);
+    expect(scrollBoxOf(picture).matches(PICTURE_SELECTOR)).toBe(true);
+  });
+
+  it('question card: a preview every option shares is drawn once, with no option label', () => {
+    const question = PLAN_QUESTION_INPUT.questions[0]!;
+    const shot = `![screen](${PICTURE_DATA_URL})`;
+    const el = render(
+      <ApprovalCard
+        toolName="AskUserQuestion"
+        {...cardRow({
+          questions: [
+            {
+              ...question,
+              options: [
+                { label: 'Accept', preview: shot },
+                { label: 'Accept later', preview: shot },
+              ],
+            },
+          ],
+        })}
+        verdict={null}
+        onRespond={vi.fn()}
+      />,
+    );
+    const previews = el.querySelectorAll('[data-slot="option-preview"]');
+    expect(previews).toHaveLength(1);
+    expect(previews[0]!.getAttribute('aria-label')).toBe('Preview');
+    expect(previews[0]!.textContent).not.toContain('Accept');
+    expect(
+      previews[0]!.querySelector('img[data-slot="markdown-image"]'),
+    ).not.toBeNull();
+    expect(scrollBoxOf(previews[0]!).className).toContain('max-h-80');
+  });
+
+  it('question card: options sharing a preview draw it once under their labels, the others keep their own', () => {
+    const question = PLAN_QUESTION_INPUT.questions[0]!;
+    const el = render(
+      <ApprovalCard
+        toolName="AskUserQuestion"
+        {...cardRow({
+          questions: [
+            {
+              ...question,
+              options: [
+                { label: 'Accept', preview: 'Rewrite **step 2**' },
+                { label: 'Accept later', preview: 'Rewrite **step 2**' },
+                { label: 'Decline', preview: 'Drop the step' },
+              ],
+            },
+          ],
+        })}
+        verdict={null}
+        onRespond={vi.fn()}
+      />,
+    );
+    const previews = el.querySelectorAll('[data-slot="option-preview"]');
+    expect(previews).toHaveLength(2);
+    const [shared, own] = [...previews];
+    expect(shared!.getAttribute('aria-label')).toBe(
+      'Preview: Accept · Accept later',
+    );
+    expect(shared!.querySelector('span')?.textContent).toBe(
+      'Accept · Accept later',
+    );
+    expect(own!.getAttribute('aria-label')).toBe('Preview: Decline');
+    expect(own!.querySelector('span')?.textContent).toBe('Decline');
+    expect(scrollBoxOf(shared!).className).toContain('max-h-40');
+    expect(scrollBoxOf(own!).className).toContain('max-h-40');
+  });
+
+  it('question card: a settled card draws a preview every option shares once too', () => {
+    const question = PLAN_QUESTION_INPUT.questions[0]!;
+    const shot = `![screen](${PICTURE_DATA_URL})`;
+    const settled = render(
+      <ApprovalCard
+        toolName="AskUserQuestion"
+        {...cardRow({
+          questions: [
+            {
+              ...question,
+              options: [
+                { label: 'Accept', preview: shot },
+                { label: 'Accept later', preview: shot },
+              ],
+            },
+          ],
+        })}
+        verdict={true}
+        answer="Accept"
+        onRespond={vi.fn()}
+      />,
+    );
+    openFold(settled);
+    const previews = settled.querySelectorAll('[data-slot="option-preview"]');
+    expect(previews).toHaveLength(1);
+    expect(previews[0]!.getAttribute('aria-label')).toBe('Preview');
   });
 
   it('question card: an option with no preview draws no preview box', () => {
@@ -766,7 +932,7 @@ describe('ApprovalCard', () => {
       />,
     );
     const answerButton = [...el.querySelectorAll('button')].find(
-      (b) => b.textContent === 'Answer',
+      (b) => b.textContent === 'Send answer',
     )!;
     // Empty free text must not be sendable.
     expect(answerButton.hasAttribute('disabled')).toBe(true);
@@ -788,7 +954,7 @@ describe('ApprovalCard', () => {
     });
     act(() => {
       [...el.querySelectorAll('button')]
-        .find((b) => b.textContent === 'Answer')!
+        .find((b) => b.textContent === 'Send answer')!
         .click();
     });
     expect(onRespond).toHaveBeenLastCalledWith(true, 'Teal, to match the logo');
@@ -832,7 +998,7 @@ describe('ApprovalCard', () => {
       />,
     );
     // The fold toggle is the header, not an answer control.
-    expect(answerControlsOf(settled)).toHaveLength(0);
+    expect(answerButtonsOf(settled)).toHaveLength(0);
     expect(settled.textContent).toContain('✓ answered');
 
     const expired = render(
@@ -863,8 +1029,12 @@ describe('ApprovalCard', () => {
         onRespond={vi.fn()}
       />,
     );
+    openFold(el);
+    expect(verdictOf(el).textContent).toContain(
+      'Blue — the lighter one from the mock',
+    );
 
-    expect(el.textContent).toContain('✓ answered');
+    expect(verdictOf(el).textContent).toContain('You answered');
     expect(el.textContent).toContain('Blue — the lighter one from the mock');
   });
 
@@ -882,8 +1052,10 @@ describe('ApprovalCard', () => {
         onRespond={vi.fn()}
       />,
     );
+    openFold(el);
+    expect(verdictOf(el).dataset.outcome).toBe('no');
 
-    expect(el.textContent).toContain('✗ declined');
+    expect(verdictOf(el).textContent).toContain('You declined');
     expect(el.textContent).not.toContain('the lighter one from the mock');
   });
 
@@ -897,7 +1069,7 @@ describe('ApprovalCard', () => {
         onRespond={vi.fn()}
       />,
     );
-    expect(el.textContent).toContain('Agent asks to run a tool');
+    expect(el.textContent).toContain('Agent wants to run a tool');
   });
 
   it('a question-shaped INPUT with no card on the row renders the plain approval body', () => {
@@ -913,8 +1085,8 @@ describe('ApprovalCard', () => {
         onRespond={vi.fn()}
       />,
     );
-    expect(el.textContent).toContain('Agent asks to run a tool');
-    expect(el.textContent).not.toContain('Agent asks a question');
+    expect(el.textContent).toContain('Agent wants to run a tool');
+    expect(el.textContent).not.toContain('Agent asks');
   });
 
   const MULTI_QUESTION_INPUT = {
@@ -1043,9 +1215,8 @@ describe('ApprovalCard', () => {
         onRespond={onRespond}
       />,
     );
-    expect(buttonNamed(el, 'Submit answers').hasAttribute('disabled')).toBe(
-      true,
-    );
+    expect(buttonNamed(el, 'Next question')).toBeDefined();
+    expect(buttonTexts(el)).not.toContain('Submit answers');
     typeInto(el.querySelector('input')!, 'Teal');
     click(tabsOf(el)[1]!);
     typeInto(el.querySelector('input')!, 'It matches the logo');
@@ -1246,7 +1417,7 @@ describe('ApprovalCard', () => {
     expect(buttonNamed(el, 'Yes').hasAttribute('aria-pressed')).toBe(false);
   });
 
-  it('says "pick one" on a staged single-select tab, and counts nothing there', () => {
+  it('says no pick count on a staged single-select tab, and counts nothing there', () => {
     // A staged single-select tab used to carry no hint line at all, so "pick as
     // many as apply" read as a fact about that one question rather than as one
     // of two answers to "how many may I choose".
@@ -1266,7 +1437,7 @@ describe('ApprovalCard', () => {
         onRespond={vi.fn()}
       />,
     );
-    expect(el.textContent).toContain('Pick one.');
+    expect(el.textContent).not.toContain('Pick one.');
     click(buttonNamed(el, 'Red'));
     click(tabsOf(el)[0]!);
     expect(buttonNamed(el, 'Red').getAttribute('aria-pressed')).toBe('true');
@@ -1337,7 +1508,7 @@ describe('ApprovalCard', () => {
     click(buttonNamed(el, 'Blue'));
 
     expect(el.textContent).toContain('Which color should the header be?');
-    expect(el.textContent).toContain('still empty: Color');
+    expect(el.textContent).toContain('Pick an option or type an answer');
   });
 
   it('does not advance a multi-select — one click is not the whole answer', () => {
@@ -1425,9 +1596,9 @@ describe('ApprovalCard', () => {
       />,
     );
     // Unfinished: the blocked tabs are named, not left to be guessed.
-    expect(el.textContent).toContain('still empty: Color, Size');
+    expect(el.textContent).toContain('Pick an option or type an answer');
     click(buttonNamed(el, 'Blue'));
-    expect(el.textContent).toContain('still empty: Size');
+    expect(el.textContent).toContain('1 of 2 answered');
     expect(el.textContent).not.toContain('still empty: Color');
 
     // The budget's PURPOSE, not its arithmetic: filling every tab right up to
@@ -1561,16 +1732,16 @@ describe('ApprovalCard', () => {
         onRespond={vi.fn()}
       />,
     );
-    click(toggleOf(el));
+    openFold(el);
     // Tabs would hide half the record: a settled card is a transcript row.
     expect(tabsOf(el)).toHaveLength(0);
     expect(
-      answerControlsOf(el).filter((button) => !button.disabled),
+      answerButtonsOf(el).filter((button) => !button.disabled),
     ).toHaveLength(0);
     expect(el.querySelector('input')).toBeNull();
     expect(el.textContent).toContain('Which color should the header be?');
     expect(el.textContent).toContain('Which font size?');
-    expect(el.textContent).toContain('✓ answered');
+    expect(verdictOf(el).dataset.outcome).toBe('yes');
   });
 
   it('tones a settled verdict by outcome — success for allowed, destructive for denied', () => {
@@ -1583,11 +1754,12 @@ describe('ApprovalCard', () => {
         onRespond={vi.fn()}
       />,
     );
-    const approvedLine = [...approved.querySelectorAll('p')].find((p) =>
-      p.textContent?.includes('✓ approved'),
+    openReceipt(approved);
+    const approvedGlyph = verdictOf(approved).querySelector<HTMLElement>(
+      '[data-slot="receipt-glyph"]',
     )!;
-    expect(approvedLine.className).toContain('text-success');
-    expect(approvedLine.className).not.toContain('text-muted-foreground');
+    expect(approvedGlyph.className).toContain('text-success');
+    expect(approvedGlyph.className).not.toContain('text-muted-foreground');
 
     // Question card: a declined answer is toned destructive.
     const declined = render(
@@ -1598,11 +1770,12 @@ describe('ApprovalCard', () => {
         onRespond={vi.fn()}
       />,
     );
-    const declinedLine = [...declined.querySelectorAll('p')].find((p) =>
-      p.textContent?.includes('✗ declined'),
+    openFold(declined);
+    const declinedGlyph = verdictOf(declined).querySelector<HTMLElement>(
+      '[data-slot="receipt-glyph"]',
     )!;
-    expect(declinedLine.className).toContain('text-destructive');
-    expect(declinedLine.className).not.toContain('text-muted-foreground');
+    expect(declinedGlyph.className).toContain('text-destructive');
+    expect(declinedGlyph.className).not.toContain('text-muted-foreground');
   });
 });
 
@@ -1665,7 +1838,7 @@ describe('ApprovalCard — a screenshot pasted into the answer', () => {
     await pasteImage(el);
     typeInto(el.querySelector('input')!, 'this one');
     act(() => {
-      buttonNamed(el, 'Answer').click();
+      buttonNamed(el, 'Send answer').click();
     });
 
     expect(onRespond).toHaveBeenCalledTimes(1);
@@ -1751,12 +1924,14 @@ describe('ApprovalCard — a screenshot pasted into the answer', () => {
         onRespond={onRespond}
       />,
     );
-    // A multi-question card stages its picks, so its button is "Submit answers".
-    expect(buttonNamed(el, 'Submit answers').disabled).toBe(true);
+    // Every tab but the last leads with Next question; Submit is not drawn yet.
+    expect(buttonNamed(el, 'Next question')).toBeDefined();
+    expect(buttonTexts(el)).not.toContain('Submit answers');
 
     await pasteImage(el);
 
-    expect(buttonNamed(el, 'Submit answers').disabled).toBe(true);
+    expect(buttonNamed(el, 'Next question')).toBeDefined();
+    expect(buttonTexts(el)).not.toContain('Submit answers');
   });
 
   it('a picture alone ANSWERS a lone question', async () => {
@@ -1772,11 +1947,11 @@ describe('ApprovalCard — a screenshot pasted into the answer', () => {
         onRespond={onRespond}
       />,
     );
-    expect(buttonNamed(el, 'Answer').disabled).toBe(true);
+    expect(buttonNamed(el, 'Send answer').disabled).toBe(true);
 
     await pasteImage(el);
 
-    expect(buttonNamed(el, 'Answer').disabled).toBe(false);
+    expect(buttonNamed(el, 'Send answer').disabled).toBe(false);
   });
 
   it('sends NO third argument when nothing was pasted', async () => {
@@ -1795,7 +1970,7 @@ describe('ApprovalCard — a screenshot pasted into the answer', () => {
 
     typeInto(el.querySelector('input')!, 'no picture here');
     act(() => {
-      buttonNamed(el, 'Answer').click();
+      buttonNamed(el, 'Send answer').click();
     });
 
     expect(onRespond).toHaveBeenCalledWith(true, 'no picture here');
@@ -1919,7 +2094,7 @@ describe('ApprovalCard — a screenshot belongs to the TAB it was pasted into', 
     typeInto(el.querySelector('input')!, 'once');
     click(tabsOf(el)[1]!);
     expect(buttonNamed(el, 'Submit answers').disabled).toBe(true);
-    expect(el.textContent).toContain('still empty: Click');
+    expect(el.textContent).toContain('2 of 3 answered');
 
     await pasteImage(el);
 
@@ -2079,10 +2254,12 @@ describe('ApprovalCard — Enter moves to the next question', () => {
         onRespond={vi.fn()}
       />,
     );
-    expect(el.textContent).toContain('✓ approved — saved as revision 4');
+    expect(verdictOf(el).dataset.outcome).toBe('yes');
+    expect(verdictOf(el).textContent).toContain('You approved');
+    expect(verdictOf(el).textContent).toContain('saved as revision 4');
   });
 
-  it('reads an Apply that could not be written as not saved, never approved', () => {
+  it('reads an Apply that could not be written as a refused verdict, saying not saved', () => {
     const el = render(
       <ApprovalCard
         toolName="save_project_instructions"
@@ -2093,10 +2270,10 @@ describe('ApprovalCard — Enter moves to the next question', () => {
         onRespond={vi.fn()}
       />,
     );
-    expect(el.textContent).toContain(
-      '✗ Not saved — the project has been deleted',
+    expect(verdictOf(el).dataset.outcome).toBe('no');
+    expect(verdictOf(el).textContent).toContain(
+      'Not saved — the project has been deleted',
     );
-    expect(el.textContent).not.toContain('approved');
   });
 
   it('still names a proposal when the agent wrote no summary', () => {
@@ -2124,8 +2301,8 @@ describe('ApprovalCard — Enter moves to the next question', () => {
     );
     // The HEADING is what this pins — the raw-JSON body below it still prints
     // every argument verbatim, `summary` included, exactly as it always has.
-    expect(el.querySelector('span')?.textContent).toBe(
-      'Agent asks to run a tool',
+    expect(el.querySelector('[data-slot="row-text"]')?.textContent).toBe(
+      'Agent wants to run a command',
     );
   });
 
@@ -2144,8 +2321,8 @@ describe('ApprovalCard — Enter moves to the next question', () => {
         onRespond={vi.fn()}
       />,
     );
-    expect(el.querySelector('span')?.textContent).toBe(
-      'Agent asks to run a tool',
+    expect(el.querySelector('[data-slot="row-text"]')?.textContent).toBe(
+      'Agent wants to run a tool',
     );
     expect(el.querySelector('[data-slot="diff"]')).toBeNull();
     expect(el.querySelector('[data-slot="unified-diff"]')).toBeNull();
@@ -2440,9 +2617,7 @@ describe('ApprovalCard — hazardous-character warning', () => {
       expect(buttonNamed(el, 'Decline')).toBeDefined();
     });
 
-    it('points its chevron DOWN while open — the way the pinned card folds', () => {
-      // Reported: "chevron for collapsing question should be down". The card
-      // sits above the composer, so folding it moves it DOWN.
+    it('points its chevron UP while open and DOWN while folded', () => {
       const el = render(
         <ApprovalCard
           toolName="AskUserQuestion"
@@ -2454,9 +2629,11 @@ describe('ApprovalCard — hazardous-character warning', () => {
       const chevron = (): Element | null =>
         el.querySelector('[data-slot="question-card-chevron"]');
 
-      expect(chevron()?.getAttribute('class')).not.toContain('rotate-180');
-      click(toggleOf(el));
+      expect(toggleOf(el).getAttribute('aria-expanded')).toBe('true');
       expect(chevron()?.getAttribute('class')).toContain('rotate-180');
+      click(toggleOf(el));
+      expect(toggleOf(el).getAttribute('aria-expanded')).toBe('false');
+      expect(chevron()?.getAttribute('class')).not.toContain('rotate-180');
     });
 
     it('keeps a half-typed answer across a fold — folding only hides the body', () => {
@@ -2512,7 +2689,7 @@ describe('ApprovalCard — hazardous-character warning', () => {
       ).toBe('✓ answered · Blue · the lighter one');
     });
 
-    it('an answered card folds by default to its question and answer', () => {
+    it('an answered card folds to its summary, and a press opens the card with its verdict', () => {
       const el = render(
         <ApprovalCard
           toolName="AskUserQuestion"
@@ -2523,24 +2700,22 @@ describe('ApprovalCard — hazardous-character warning', () => {
         />,
       );
       expect(toggleOf(el).getAttribute('aria-expanded')).toBe('false');
-      expect(answerControlsOf(el)).toHaveLength(0);
-      expect(el.textContent).not.toContain('Red');
-      expect(
-        el.querySelector('[data-slot="question-card-question"]')?.textContent,
-      ).toBe('Which color should the header be?');
       expect(
         el.querySelector('[data-slot="question-card-summary"]')?.textContent,
       ).toBe('✓ answered · Blue');
+      expect(answerControlsOf(el)).toHaveLength(0);
+      expect(el.querySelector('[data-slot="card-verdict"]')).toBeNull();
+      expect(el.textContent).not.toContain('Red');
 
-      click(toggleOf(el));
+      openFold(el);
       expect(toggleOf(el).getAttribute('aria-expanded')).toBe('true');
       expect(el.textContent).toContain('Which color should the header be?');
-      expect(
-        el.querySelector('[data-slot="question-card-summary"]'),
-      ).toBeNull();
+      expect(verdictOf(el).dataset.outcome).toBe('yes');
+      expect(verdictOf(el).textContent).toContain('You answered');
+      expect(verdictOf(el).textContent).toContain('Blue');
     });
 
-    it('a declined card folds by default to its question and "declined"', () => {
+    it('a declined card folds to its summary naming the question it declined, and a press opens its verdict', () => {
       const el = render(
         <ApprovalCard
           toolName="AskUserQuestion"
@@ -2549,13 +2724,17 @@ describe('ApprovalCard — hazardous-character warning', () => {
           onRespond={vi.fn()}
         />,
       );
-      expect(toggleOf(el).getAttribute('aria-expanded')).toBe('false');
       expect(
         el.querySelector('[data-slot="question-card-question"]')?.textContent,
       ).toBe('Which color should the header be?');
       expect(
         el.querySelector('[data-slot="question-card-summary"]')?.textContent,
       ).toBe('✗ declined');
+      expect(toggleOf(el).getAttribute('aria-expanded')).toBe('false');
+
+      openFold(el);
+      expect(verdictOf(el).dataset.outcome).toBe('no');
+      expect(verdictOf(el).textContent).toContain('You declined');
     });
 
     it('a folded settled multi-question card names its first question and how many follow', () => {
@@ -2568,33 +2747,16 @@ describe('ApprovalCard — hazardous-character warning', () => {
               { question: 'Which **size**?', options: [{ label: 'S' }] },
             ],
           })}
-          verdict={true}
-          answer={'Red\nS'}
+          verdict={false}
           onRespond={vi.fn()}
         />,
       );
       expect(
         el.querySelector('[data-slot="question-card-question"]')?.textContent,
       ).toBe('Which color? (+1 more)');
-      expect(
-        el.querySelector('[data-slot="question-card-summary"]')?.textContent,
-      ).toBe('✓ answered · Red · S');
     });
 
-    it('an expired card with no answer stays open by default', () => {
-      const el = render(
-        <ApprovalCard
-          toolName="AskUserQuestion"
-          {...cardRow(QUESTION_INPUT)}
-          verdict={null}
-          expired
-          onRespond={vi.fn()}
-        />,
-      );
-      expect(toggleOf(el).getAttribute('aria-expanded')).toBe('true');
-    });
-
-    it('a pending card answered while it is open folds by itself', () => {
+    it('a pending card answered while it is open folds to its summary', () => {
       const el = render(
         <ApprovalCard
           toolName="AskUserQuestion"
@@ -2617,9 +2779,12 @@ describe('ApprovalCard — hazardous-character warning', () => {
         );
       });
       expect(toggleOf(el).getAttribute('aria-expanded')).toBe('false');
+      expect(
+        el.querySelector('[data-slot="question-card-summary"]')?.textContent,
+      ).toBe('✓ answered · Blue');
     });
 
-    it('a pending card the user folded and reopened stays open once answered', () => {
+    it('a card the user folded and reopened while pending stays open once answered', () => {
       const el = render(
         <ApprovalCard
           toolName="AskUserQuestion"
@@ -2645,9 +2810,10 @@ describe('ApprovalCard — hazardous-character warning', () => {
         );
       });
       expect(toggleOf(el).getAttribute('aria-expanded')).toBe('true');
+      expect(verdictOf(el).dataset.outcome).toBe('yes');
     });
 
-    it('a press on an answered card is remembered in its thread across a remount', () => {
+    it('a press on an answered question card is remembered in its thread across a remount', () => {
       const card = (
         <ThreadUiMemoryContext.Provider value="thread-question-fold">
           <ApprovalCard
@@ -2661,7 +2827,7 @@ describe('ApprovalCard — hazardous-character warning', () => {
         </ThreadUiMemoryContext.Provider>
       );
       const el = render(card);
-      click(toggleOf(el));
+      openFold(el);
       expect(toggleOf(el).getAttribute('aria-expanded')).toBe('true');
 
       act(() => {
@@ -2683,7 +2849,7 @@ describe('ApprovalCard — hazardous-character warning', () => {
           onRespond={onRespond}
         />,
       );
-      click(toggleOf(el));
+      openFold(el);
       expect(buttonNamed(el, 'Blue').getAttribute('aria-pressed')).toBe('true');
       expect(buttonNamed(el, 'Red').getAttribute('aria-pressed')).toBe('false');
       expect(buttonNamed(el, 'Red').disabled).toBe(true);
@@ -2713,7 +2879,7 @@ describe('ApprovalCard — hazardous-character warning', () => {
           onRespond={vi.fn()}
         />,
       );
-      click(toggleOf(el));
+      openFold(el);
       expect(pressedLabelsOf(el)).toEqual(['Red', 'Green']);
     });
 
@@ -2742,7 +2908,7 @@ describe('ApprovalCard — hazardous-character warning', () => {
           onRespond={vi.fn()}
         />,
       );
-      click(toggleOf(el));
+      openFold(el);
       expect(pressedLabelsOf(el)).toEqual(['Blue', 'S', 'M']);
     });
 
@@ -2755,7 +2921,7 @@ describe('ApprovalCard — hazardous-character warning', () => {
           onRespond={vi.fn()}
         />,
       );
-      click(toggleOf(el));
+      openFold(el);
       expect(buttonNamed(el, 'Red')).toBeDefined();
       expect(buttonNamed(el, 'Blue')).toBeDefined();
       expect(pressedLabelsOf(el)).toEqual([]);
@@ -2779,7 +2945,7 @@ describe('ApprovalCard — hazardous-character warning', () => {
           onRespond={vi.fn()}
         />,
       );
-      click(toggleOf(el));
+      openFold(el);
       expect(buttonNamed(el, 'Blue')).toBeDefined();
       expect(pressedLabelsOf(el)).toEqual([]);
     });
@@ -2796,7 +2962,8 @@ describe('ApprovalCard — hazardous-character warning', () => {
           onRespond={vi.fn()}
         />,
       );
-      click(toggleOf(el));
+      openFold(el);
+      expect(verdictOf(el).textContent).toContain('Nothing');
       expect(el.querySelector('[role="group"]')).toBeNull();
     });
   });
@@ -2989,7 +3156,9 @@ describe("ApprovalCard — the agent's remembering options", () => {
       />,
     );
     expect(
-      [...el.querySelectorAll('button')].map((button) => button.textContent),
+      [...el.querySelectorAll('button')]
+        .filter((button) => button.textContent !== 'Show raw')
+        .map((button) => button.textContent),
     ).toEqual(['Approve', 'Allow for this session', 'Deny']);
 
     click(buttonNamed(el, 'Allow for this session'));
@@ -3030,7 +3199,10 @@ describe("ApprovalCard — the agent's remembering options", () => {
         onRespond={() => {}}
       />,
     );
-    expect(el.textContent).toContain('✓ approved — Allow for this session');
+    openReceipt(el);
+    expect(verdictOf(el).dataset.outcome).toBe('yes');
+    expect(verdictOf(el).textContent).toContain('You approved');
+    expect(verdictOf(el).textContent).toContain('Allow for this session');
     expect(buttonNamed(el, 'Allow for this session')).toBeUndefined();
   });
 
@@ -3052,7 +3224,9 @@ describe("ApprovalCard — the agent's remembering options", () => {
       />,
     );
     expect(
-      [...el.querySelectorAll('button')].map((button) => button.textContent),
+      [...el.querySelectorAll('button')]
+        .filter((button) => button.textContent !== 'Show raw')
+        .map((button) => button.textContent),
     ).toEqual(['Approve', 'Always allow', 'Deny']);
   });
 
@@ -3091,5 +3265,309 @@ describe("ApprovalCard — the agent's remembering options", () => {
       />,
     );
     expect(buttonNamed(el, 'Allow for this session')).toBeUndefined();
+  });
+});
+
+describe("a question the thread asked, on the thread's own card", () => {
+  const QUESTIONS = [
+    {
+      question: 'Which cache should I clear?',
+      header: 'Cache',
+      options: [{ label: 'Redis', description: 'the shared one' }],
+      multiSelect: false,
+    },
+  ];
+  const PLAN = {
+    artifactId: 'plan',
+    version: 1,
+    title: 'Plan',
+    summary: null,
+    key: 'k',
+  };
+
+  async function flush(): Promise<void> {
+    await act(async () => {
+      await new Promise((resolve) => {
+        setTimeout(resolve, 0);
+      });
+    });
+  }
+
+  it('draws its pages as chips, and no page content, while the question is open', async () => {
+    const reader = stubThreadContextReader(() => Promise.resolve([]), {
+      artifacts: () => Promise.resolve([PLAN]),
+    });
+    const el = render(
+      <ThreadContextReaderContext.Provider value={reader}>
+        <ApprovalCard
+          toolName="AskUserQuestion"
+          input={{ questions: QUESTIONS }}
+          questions={QUESTIONS}
+          verdict={null}
+          onRespond={vi.fn()}
+          runId="thread-1"
+          attached={{
+            attachments: [
+              {
+                kind: 'artifact',
+                artifactId: 'plan',
+                title: 'Plan',
+                version: 1,
+              },
+            ],
+          }}
+        />
+      </ThreadContextReaderContext.Provider>,
+    );
+    await flush();
+
+    expect(
+      el.querySelectorAll('[data-slot="question-attachment-chip"]'),
+    ).toHaveLength(1);
+    expect(el.querySelector('iframe')).toBeNull();
+  });
+
+  it('draws no chip for a question written before attachments existed', async () => {
+    const reader = stubThreadContextReader(() => Promise.resolve([]), {
+      artifacts: () => Promise.resolve([PLAN]),
+    });
+    const el = render(
+      <ThreadContextReaderContext.Provider value={reader}>
+        <ApprovalCard
+          toolName="AskUserQuestion"
+          input={{ questions: QUESTIONS }}
+          questions={QUESTIONS}
+          verdict={null}
+          onRespond={vi.fn()}
+          runId="thread-1"
+        />
+      </ThreadContextReaderContext.Provider>,
+    );
+    await flush();
+
+    expect(
+      el.querySelectorAll('[data-slot="question-attachment-chip"]'),
+    ).toHaveLength(0);
+  });
+});
+
+describe('ApprovalCard in the gallery layout', () => {
+  const ONE_QUESTION = {
+    questions: [
+      {
+        question: 'Which color should the header be?',
+        header: 'Color',
+        options: [{ label: 'Red' }, { label: 'Blue' }],
+        multiSelect: false,
+      },
+    ],
+  };
+
+  it('draws the question actions in the footer bar, the refusal last and pushed to its far end, then the age', () => {
+    const el = render(
+      <CardLayoutProvider value="gallery">
+        <ApprovalCard
+          toolName="AskUserQuestion"
+          {...cardRow(ONE_QUESTION)}
+          verdict={null}
+          age="4h"
+          onRespond={vi.fn()}
+        />
+      </CardLayoutProvider>,
+    );
+    const footer = el.querySelector<HTMLElement>(
+      '[data-slot="transcript-card-footer"]',
+    )!;
+    expect(footer.dataset.layout).toBe('gallery');
+    const actions = [...footer.querySelectorAll('button')];
+    expect(actions.map((b) => b.textContent)).toEqual([
+      'Send answer',
+      'Decline',
+    ]);
+    expect(actions[1]!.className).toContain('ml-auto');
+    expect(footer.lastElementChild!.getAttribute('data-slot')).toBe(
+      'transcript-card-age',
+    );
+  });
+
+  it('draws no fold control on an answered question, where the chat keeps one', () => {
+    const el = render(
+      <CardLayoutProvider value="gallery">
+        <ApprovalCard
+          toolName="AskUserQuestion"
+          {...cardRow(ONE_QUESTION)}
+          verdict={true}
+          answer="Red"
+          onRespond={vi.fn()}
+        />
+      </CardLayoutProvider>,
+    );
+    expect(el.querySelector('[data-slot="question-card-toggle"]')).toBeNull();
+  });
+
+  it('keeps the chat look: a fold control, and the refusal pushed to the far end of the footer', () => {
+    const el = render(
+      <ApprovalCard
+        toolName="AskUserQuestion"
+        {...cardRow(ONE_QUESTION)}
+        verdict={null}
+        onRespond={vi.fn()}
+      />,
+    );
+    expect(
+      el.querySelector('[data-slot="question-card-toggle"]'),
+    ).not.toBeNull();
+    const footer = el.querySelector<HTMLElement>(
+      '[data-slot="transcript-card-footer"]',
+    )!;
+    expect(footer.dataset.layout).toBe('chat');
+    expect(buttonNamed(el, 'Decline').className).toContain('ml-auto');
+  });
+});
+
+describe('ApprovalCard answer row and receipt', () => {
+  const TWO_QUESTIONS = {
+    questions: [
+      {
+        question: 'Which color should the header be?',
+        header: 'Color',
+        options: [{ label: 'Red' }, { label: 'Blue' }],
+        multiSelect: false,
+      },
+      {
+        question: 'Which font size?',
+        header: 'Size',
+        options: [{ label: 'Small' }, { label: 'Large' }],
+        multiSelect: false,
+      },
+    ],
+  };
+
+  it('keeps Next question disabled until the tab on screen has an answer', () => {
+    const el = render(
+      <ApprovalCard
+        toolName="AskUserQuestion"
+        {...cardRow(TWO_QUESTIONS)}
+        verdict={null}
+        onRespond={vi.fn()}
+      />,
+    );
+    expect(buttonNamed(el, 'Next question').disabled).toBe(true);
+    expect(el.textContent).toContain('Pick an option or type an answer');
+
+    typeInto(el.querySelector('input')!, 'something teal');
+
+    expect(buttonNamed(el, 'Next question').disabled).toBe(false);
+    expect(el.textContent).toContain('1 of 2 answered');
+  });
+
+  it('draws Show raw in the answer row beside Deny, not on a line of its own', () => {
+    const el = render(
+      <ApprovalCard
+        toolName="mcp__linear__create_issue"
+        input={{ team: 'Atlas', title: 'Retry worker mints a new key' }}
+        verdict={null}
+        onRespond={vi.fn()}
+      />,
+    );
+    expect(buttonNamed(el, 'Show raw').parentElement).toBe(
+      buttonNamed(el, 'Deny').parentElement,
+    );
+  });
+
+  it('draws Deny in crimson text on the desk and as a toned button on a phone', () => {
+    const el = render(
+      <ApprovalCard
+        toolName="Bash"
+        input={{ command: 'pnpm db:migrate --env staging' }}
+        verdict={null}
+        onRespond={vi.fn()}
+      />,
+    );
+    const deny = buttonNamed(el, 'Deny').className;
+    expect(deny).toContain('text-destructive');
+    expect(deny).toContain('max-sm:bg-accent');
+    expect(deny).toContain('max-sm:text-foreground');
+  });
+
+  it('names the verb and the file in the receipt of a denied edit', () => {
+    const el = render(
+      <ApprovalCard
+        toolName="Edit"
+        input={{
+          file_path: 'src/auth/redirect.ts',
+          old_string: 'return redirect(req.url);',
+          new_string: 'return redirect(target);',
+        }}
+        verdict={false}
+        onRespond={vi.fn()}
+      />,
+    );
+    expect(el.textContent).toContain('You denied');
+    expect(el.textContent).toContain('edit src/auth/redirect.ts');
+  });
+});
+
+describe('ApprovalCard keeps a settled card whole', () => {
+  it('draws a settled save_project_instructions change with its diff and verdict, and no receipt', () => {
+    const el = render(
+      <ApprovalCard
+        toolName="save_project_instructions"
+        input={{ diff: '@@ -1 +1 @@\n-a\n+b', new_string: 'b' }}
+        verdict={true}
+        answer="saved as revision 4"
+        outcome="saved"
+        onRespond={vi.fn()}
+      />,
+    );
+    expect(el.textContent).toContain('@@ -1 +1 @@');
+    expect(el.querySelector('[data-slot="receipt"] button')).toBeNull();
+    expect(verdictOf(el).dataset.outcome).toBe('yes');
+  });
+
+  it('says a declined proposed change was declined, not denied', () => {
+    const el = render(
+      <ApprovalCard
+        toolName="save_project_instructions"
+        input={{ diff: '@@ -1 +1 @@\n-a\n+b', new_string: 'b' }}
+        verdict={false}
+        onRespond={vi.fn()}
+      />,
+    );
+    expect(verdictOf(el).textContent).toContain('You declined');
+    expect(verdictOf(el).textContent).not.toContain('You denied');
+  });
+
+  it('says Saved on an approved change whose verdict row carries no words of its own', () => {
+    const el = render(
+      <ApprovalCard
+        toolName="save_project_instructions"
+        input={{ diff: '@@ -1 +1 @@\n-a\n+b', new_string: 'b' }}
+        verdict={true}
+        outcome="saved"
+        onRespond={vi.fn()}
+      />,
+    );
+    expect(verdictOf(el).textContent).toContain('You approved');
+    expect(verdictOf(el).textContent).toContain('Saved');
+  });
+
+  it('keeps a settled plain tool permission a closed receipt until it is pressed', () => {
+    const el = render(
+      <ApprovalCard
+        toolName="Bash"
+        input={{ command: 'ls' }}
+        verdict={true}
+        onRespond={vi.fn()}
+      />,
+    );
+    expect(
+      el
+        .querySelector('[data-slot="receipt"] button')
+        ?.getAttribute('aria-expanded'),
+    ).toBe('false');
+    expect(el.querySelector('[data-slot="card-verdict"]')).toBeNull();
+    openReceipt(el);
+    expect(verdictOf(el).dataset.outcome).toBe('yes');
   });
 });

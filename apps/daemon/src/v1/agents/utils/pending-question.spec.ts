@@ -121,6 +121,35 @@ describe('pending question snapshots', () => {
     ).toBeNull();
   });
 
+  it('round-trips a resource card, and drops one whose card does not read', () => {
+    const resource = {
+      kind: 'resource' as const,
+      requestId: 'req-resource',
+      card: {
+        toolName: 'delete_group' as const,
+        plan: { groupId: 'g-1', hash: 'abc' },
+        input: {
+          resource: 'group' as const,
+          action: 'delete' as const,
+          name: 'Clients',
+          summary: 'Delete group Clients',
+          primary: 'Delete group',
+        },
+      },
+    };
+    expect(readPendingQuestion(serializePendingQuestion(resource))).toEqual(
+      resource,
+    );
+    expect(
+      readPendingQuestion(
+        JSON.stringify({
+          ...resource,
+          card: { ...resource.card, toolName: 'read_settings' },
+        }),
+      ),
+    ).toBeNull();
+  });
+
   it('round-trips a plugin card, and drops one whose proposal does not read', () => {
     const plugin = {
       kind: 'plugin' as const,

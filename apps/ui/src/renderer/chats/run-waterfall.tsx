@@ -26,12 +26,15 @@ export function RunWaterfallPopup({
   onClose,
   state,
   onJump,
+  subtitle,
 }: {
   open: boolean;
   onClose: () => void;
   state: RunWaterfallState;
   /** Open a transcript row by seq — the full view's "Open in chat". */
   onJump?: (seq: number) => void;
+  /** The chat's title, beside the full view's own. */
+  subtitle?: string;
 }): React.JSX.Element | null {
   const { data, loading, error } = state;
   if (error === null && data !== null && data.lanes.length > 0) {
@@ -41,6 +44,7 @@ export function RunWaterfallPopup({
         onClose={onClose}
         data={data}
         onJump={onJump}
+        subtitle={subtitle}
       />
     );
   }

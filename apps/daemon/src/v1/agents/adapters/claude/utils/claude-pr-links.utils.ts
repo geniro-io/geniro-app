@@ -165,8 +165,8 @@ function readPrLinkLine(
   ) {
     return null;
   }
-  // The URL is the identity, read by the transcript capture's own github.com
-  // rule; a record whose number disagrees with it is not trusted either way.
+  // The URL is the identity, read by the transcript capture's own pull request
+  // and merge request rules; a record whose number disagrees with it is not trusted either way.
   const [pullRequest] = readPullRequestUrls(asString(record?.prUrl) ?? '');
   if (
     pullRequest === undefined ||

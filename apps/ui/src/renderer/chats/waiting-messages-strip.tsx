@@ -35,34 +35,55 @@ export function WaitingMessagesStrip({
   onDeliver,
   onRemove,
 }: {
-  /** Oldest first, as the daemon lists them. */
   messages: readonly WaitingMessageDto[];
   onDeliver: (messageId: string) => Promise<DeliveredWaitingMessageDto>;
   onRemove: (messageId: string) => Promise<void>;
 }): React.JSX.Element | null {
+  const [open, setOpen] = useState(false);
   if (messages.length === 0) {
     return null;
   }
   const shown = messages.slice(0, WAITING_STRIP_ROWS);
   const more = messages.length - shown.length;
+  const summary =
+    messages.length === 1
+      ? 'A message from another thread waits for this thread’s next turn'
+      : `${messages.length} messages from other threads wait for this thread’s next turn`;
   return (
     <div
       role="group"
       aria-label="Messages from other threads"
       data-slot="waiting-messages-strip"
       className="flex flex-col gap-1">
-      {shown.map((message) => (
-        <WaitingMessageStripRow
-          key={message.id}
-          message={message}
-          onDeliver={onDeliver}
-          onRemove={onRemove}
-        />
-      ))}
-      {more > 0 ? (
-        <span className="px-2 text-xs text-muted-foreground">
-          {more} more waiting — listed under the shelf&apos;s mail counter
-        </span>
+      <div className="flex h-[30px] items-center gap-2 rounded-lg bg-card px-2.5 text-[12.5px] text-muted-foreground">
+        <Mail aria-hidden="true" className="size-3.5 shrink-0" />
+        <span className="min-w-0 flex-1 truncate">{summary}</span>
+        <Button
+          type="button"
+          variant="ghost"
+          size="sm"
+          className="shrink-0 px-1.5 text-xs"
+          aria-expanded={open}
+          onClick={() => setOpen((value) => !value)}>
+          {open ? 'Hide' : 'Show'}
+        </Button>
+      </div>
+      {open ? (
+        <>
+          {shown.map((message) => (
+            <WaitingMessageStripRow
+              key={message.id}
+              message={message}
+              onDeliver={onDeliver}
+              onRemove={onRemove}
+            />
+          ))}
+          {more > 0 ? (
+            <span className="px-2 text-xs text-muted-foreground">
+              {more} more waiting — listed under the shelf&apos;s mail counter
+            </span>
+          ) : null}
+        </>
       ) : null}
     </div>
   );
@@ -117,7 +138,7 @@ function WaitingMessageStripRow({
   return (
     <div
       data-slot="waiting-message-strip-row"
-      className="flex min-w-0 flex-col gap-0.5 rounded-md bg-muted/50 px-2 py-1.5 text-xs">
+      className="flex min-w-0 flex-col gap-0.5 rounded-lg bg-card px-2.5 py-1.5 text-xs">
       <div className="flex min-w-0 items-center gap-1.5">
         <Mail
           aria-hidden="true"
@@ -135,7 +156,7 @@ function WaitingMessageStripRow({
             type="button"
             variant="ghost"
             size="sm"
-            className="h-6 shrink-0 px-1.5 text-xs"
+            className="shrink-0 px-1.5 text-xs"
             disabled={busy}
             title="Open a turn in this thread now; the agent reads this message"
             onClick={() => void deliver()}>
@@ -146,7 +167,7 @@ function WaitingMessageStripRow({
           type="button"
           variant="ghost"
           size="sm"
-          className="h-6 shrink-0 px-1.5 text-xs"
+          className="shrink-0 px-1.5 text-xs"
           disabled={busy}
           onClick={() => void remove()}>
           Remove

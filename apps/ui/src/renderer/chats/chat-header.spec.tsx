@@ -73,7 +73,7 @@ describe('ChatHeader', () => {
   it('shows the sidebar identity — label + status — and hides the date while running', () => {
     const el = render(<ChatHeader {...baseProps} />);
     expect(el.querySelector('h2')?.textContent).toBe('Review team');
-    expect(el.textContent).toContain('running');
+    expect(el.textContent).toContain('Running');
     expect(el.querySelector('svg.animate-spin')).not.toBeNull();
     expect(el.textContent).not.toContain('1m');
     // The working directory moved to the composer's folder chip — the header
@@ -81,28 +81,59 @@ describe('ChatHeader', () => {
     expect(el.textContent).not.toContain('/proj');
   });
 
-  it("names an analysis chat's source and opens it, and shows nothing on any other chat", () => {
+  it("names a system chat's kind and source and opens the source, and shows neither on any other chat", () => {
     const onOpen = vi.fn();
     const el = render(
       <ChatHeader
         {...baseProps}
-        analysisSource={{ label: 'Dev Team run', onOpen }}
+        systemKind="Team builder"
+        systemSource={{ prefix: 'Team', label: 'Dev Team', onOpen }}
       />,
     );
+    expect(
+      el.querySelector('[data-slot="system-chat-kind"]')?.textContent,
+    ).toBe('System · Team builder');
     const chip = el.querySelector<HTMLButtonElement>(
-      '[data-slot="analysis-source-chip"]',
+      '[data-slot="system-source-chip"]',
     );
-    expect(chip?.textContent).toContain('Analyzing: Dev Team run');
+    expect(chip?.getAttribute('aria-label')).toBe('Team: Dev Team');
+    expect(chip?.textContent).toContain('Open the thread');
     act(() => {
       chip!.click();
     });
     expect(onOpen).toHaveBeenCalledTimes(1);
 
+    const plain = render(<ChatHeader {...baseProps} />);
+    expect(plain.querySelector('[data-slot="system-source-chip"]')).toBeNull();
+    expect(plain.querySelector('[data-slot="system-chat-kind"]')).toBeNull();
+  });
+
+  it('says what a thread waiting on the user waits for, and only then', () => {
+    const el = render(
+      <ChatHeader {...baseProps} status="needs-input" awaiting="continue" />,
+    );
+    expect(el.querySelector('[data-slot="thread-status"]')?.textContent).toBe(
+      'Waiting for you to continue it',
+    );
     expect(
-      render(<ChatHeader {...baseProps} />).querySelector(
-        '[data-slot="analysis-source-chip"]',
-      ),
-    ).toBeNull();
+      render(<ChatHeader {...baseProps} status="running" awaiting="continue" />)
+        .textContent,
+    ).not.toMatch(/waiting for you/i);
+  });
+
+  it('says an approval the thread waits on is an approval, and a question an answer', () => {
+    const approval = render(
+      <ChatHeader {...baseProps} status="needs-input" awaiting="approval" />,
+    );
+    expect(
+      approval.querySelector('[data-slot="thread-status"]')?.textContent,
+    ).toBe('Needs your approval');
+    const question = render(
+      <ChatHeader {...baseProps} status="needs-input" awaiting="question" />,
+    );
+    expect(
+      question.querySelector('[data-slot="thread-status"]')?.textContent,
+    ).toBe('Needs your answer');
   });
 
   it('shows the activity time once settled', () => {
@@ -161,43 +192,137 @@ describe('ChatHeader', () => {
     expect(el.querySelector('h2')!.className).toContain('truncate');
   });
 
-  it('stays ONE row below `sm` too, with the aside giving up the width', () => {
-    // This REPLACES a pin on the opposite behaviour. The row used to stack
-    // into two below `sm`, because MEASURED at 390px the aside (folder chip,
-    // worked/cost, the address control) asked for ~305px of the row, leaving
-    // ~55px for the identity group — not enough even for the status word.
-    // Reported as "it should be on one line", and what makes one line fit is
-    // that the aside now gives up its own width first rather than the row
-    // giving up its shape: `ThreadIdentity` drops the folder NAME to its icon
-    // below `sm` (the pin for that is in its own test above) and both gaps
-    // tighten, which takes the aside to ~170px.
-    //
-    // Note what must NOT come back with it: `max-sm:flex-wrap` does nothing
-    // here, because the title's `truncate` (`overflow:hidden` +
-    // `white-space:nowrap`) gives the identity group a ~0 min-content width,
-    // so the flexbox algorithm can always shrink it instead of wrapping.
-    const el = render(<ChatHeader {...baseProps} agentKind="claude" />);
-    const row = el.querySelector('[data-slot="chat-header"]')!;
-    const aside = el.querySelector('[data-slot="chat-header-aside"]')!;
+  it('keeps the header one row, and moves where and the readout into the menu when it is narrow', () => {
+    const widthSpy = vi
+      .spyOn(Element.prototype, 'clientWidth', 'get')
+      .mockReturnValue(480);
+    try {
+      const el = render(
+        <ChatHeader
+          {...baseProps}
+          agentKind="claude"
+          cwd="/Users/me/geniro-app"
+          workedMs={600_000}
+          costUsd={0.42}
+          onSearch={vi.fn()}
+        />,
+      );
+      const row = el.querySelector('[data-slot="chat-header"]')!;
+      expect(row.className).not.toContain('flex-wrap');
+      expect(el.querySelector('[data-slot="thread-identity"]')).toBeNull();
+      expect(metrics(el)).toBe('');
 
-    expect(row.className).not.toContain('max-sm:flex-col');
-    expect(row.className).not.toContain('max-sm:items-stretch');
-    expect(row.className).not.toContain('flex-wrap');
-    // Tighter gaps at phone width, on both the row and the aside — the
-    // cheapest width in the row, and the first thing it spends.
-    expect(row.className).toContain('max-sm:gap-x-2');
-    expect(aside.className).toContain('max-sm:gap-2');
-    // `ml-auto` holds at EVERY width now: with one row there is no wrapped
-    // line for it to push against, so the narrow override that dropped it is
-    // gone with the stacking.
-    expect(aside.className).toContain('ml-auto');
-    expect(aside.className).not.toContain('max-sm:ml-0');
+      act(() => {
+        el.querySelector<HTMLButtonElement>(
+          '[data-slot="chat-header-menu"]',
+        )!.click();
+      });
+      const panel = document.querySelector('[data-slot="menu-panel"]');
+      expect(panel?.textContent).toContain('geniro-app');
+      expect(panel?.textContent).toContain('10m');
+      expect(panel?.textContent).toContain('$0.42');
+    } finally {
+      widthSpy.mockRestore();
+    }
   });
 
-  // The width the one-line row above is actually paid for with. The popover
-  // still carries the whole path, so what is dropped at phone width is the
-  // repetition, not the fact.
-  it('drops the folder NAME to its icon below `sm`, keeping the path in the popover', () => {
+  it.each([
+    [480, false],
+    [560, true],
+  ])(
+    'at a header %ipx wide keeps the avatars, the status time and the Browser and Terminal buttons in the bar: %s',
+    (width, inBar) => {
+      const widthSpy = vi
+        .spyOn(Element.prototype, 'clientWidth', 'get')
+        .mockReturnValue(width);
+      try {
+        const el = render(
+          <ChatHeader
+            {...baseProps}
+            status="completed"
+            lastActivityAt={new Date(Date.now() - 2 * 3_600_000).toISOString()}
+            members={[
+              { id: 'lead', name: 'Lead', colorIndex: 0, working: true },
+              { id: 'qa', name: 'QA', colorIndex: 1, working: false },
+            ]}
+            onOpenAgents={vi.fn()}
+            onTogglePanel={vi.fn()}
+            onToggleBrowser={vi.fn()}
+            onToggleTerminal={vi.fn()}
+            onSearch={vi.fn()}
+          />,
+        );
+        const status = el.querySelector('[data-slot="thread-status"]');
+        expect(el.querySelector('[data-slot="header-members"]') !== null).toBe(
+          inBar,
+        );
+        expect(status?.textContent?.includes('·')).toBe(inBar);
+        expect(status?.getAttribute('title') ?? null).toBe(
+          inBar ? null : `${status?.textContent} · 2h`,
+        );
+        for (const label of ['Browser', 'Terminal']) {
+          expect(
+            el.querySelector(`button[aria-label="${label}"]`) !== null,
+          ).toBe(inBar);
+        }
+        expect(
+          el.querySelector('button[aria-label="Side panel"]'),
+        ).not.toBeNull();
+      } finally {
+        widthSpy.mockRestore();
+      }
+    },
+  );
+
+  it('offers Browser and Terminal from the menu of a narrow header, marked while open, and toggles them from there', () => {
+    const widthSpy = vi
+      .spyOn(Element.prototype, 'clientWidth', 'get')
+      .mockReturnValue(480);
+    try {
+      const onToggleBrowser = vi.fn();
+      const onToggleTerminal = vi.fn();
+      const el = render(
+        <ChatHeader
+          {...baseProps}
+          browserOpen
+          onToggleBrowser={onToggleBrowser}
+          onToggleTerminal={onToggleTerminal}
+          onTogglePanel={vi.fn()}
+          onSearch={vi.fn()}
+        />,
+      );
+      const openMenu = (): HTMLButtonElement[] => {
+        act(() => {
+          el.querySelector<HTMLButtonElement>(
+            '[data-slot="chat-header-menu"]',
+          )!.click();
+        });
+        return [
+          ...document.querySelectorAll<HTMLButtonElement>('[role="option"]'),
+        ];
+      };
+      const rows = openMenu();
+      const row = (label: string): HTMLButtonElement =>
+        rows.find((option) => option.textContent?.startsWith(label))!;
+      expect(row('Browser').getAttribute('aria-selected')).toBe('true');
+      expect(row('Terminal').getAttribute('aria-selected')).toBe('false');
+      act(() => {
+        row('Terminal').click();
+      });
+      expect(onToggleTerminal).toHaveBeenCalledTimes(1);
+      const again = openMenu();
+      act(() => {
+        again
+          .find((option) => option.textContent?.startsWith('Browser'))!
+          .click();
+      });
+      expect(onToggleBrowser).toHaveBeenCalledTimes(1);
+    } finally {
+      widthSpy.mockRestore();
+    }
+  });
+
+  it('names the folder in the where readout and keeps the full path out of the bar', () => {
     const el = render(
       <ChatHeader
         {...baseProps}
@@ -205,16 +330,10 @@ describe('ChatHeader', () => {
         cwd="/Users/me/geniro-app"
       />,
     );
-    // The INNERMOST span carrying the name: `HoverPopover`'s trigger wraps it,
-    // and a wrapper has the same `textContent`, so matching on text alone
-    // picks the wrapper — which is how this test first failed against a
-    // component that was already correct.
-    const leaf = Array.from(el.querySelectorAll('span')).find(
-      (node) => node.textContent === 'geniro-app' && node.children.length === 0,
-    );
-
-    expect(leaf).toBeDefined();
-    expect(leaf!.className).toContain('max-sm:hidden');
+    expect(
+      el.querySelector('[data-slot="thread-identity"]')?.textContent,
+    ).toContain('geniro-app');
+    expect(el.textContent).not.toContain('/Users/me');
   });
 });
 
@@ -738,6 +857,41 @@ describe('ChatHeader — the worked total while a turn is in flight', () => {
     expect(metrics(el)).toBe('20s');
   });
 
+  it('names a TEAM’s row figure as the clock and states its agents’ time added up, as "Where the run went" does', () => {
+    const T = Date.parse('2026-08-04T00:00:00.000Z');
+    const el = render(
+      <ChatHeader
+        {...baseProps}
+        status="completed"
+        workedMs={15_300_000}
+        turnCount={8}
+        activeSpans={[{ startMs: T, endMs: T + 5_700_000 }]}
+        openTurns={[]}
+      />,
+    );
+
+    expect(metrics(el)).toBe('1h 35m 0s');
+    expect(metricsTitle(el)).toBe(
+      'Worked 1h 35m 0s by the clock, agents working at the same time counted once — not the span since the thread started. Agent time 4h 15m across 8 turns',
+    );
+  });
+
+  it('keeps a 1:1 chat’s sentence, with no agent time beside its sum', () => {
+    const el = render(
+      <ChatHeader
+        {...baseProps}
+        status="completed"
+        workedMs={600_000}
+        turnCount={5}
+        openTurns={[]}
+      />,
+    );
+
+    expect(metricsTitle(el)).toBe(
+      'Worked 10m 0s across 5 turns — not the span since the thread started',
+    );
+  });
+
   it('stands still once the run has no turn in flight', () => {
     // The settled reading is the sum and nothing else — this pins that the
     // ticking is driven by the open turn, not by the component being mounted.
@@ -834,5 +988,88 @@ describe('ChatHeader — the browser globe', () => {
   it('draws no browser globe: the agents panel draws it', () => {
     const el = render(<ChatHeader {...baseProps} />);
     expect(el.querySelector('[data-slot="browser-toggle"]')).toBeNull();
+  });
+});
+
+describe('ChatHeader — the phone sheet and the desktop header’s changes', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  function stubPhoneViewport(): void {
+    vi.stubGlobal('matchMedia', (query: string) => ({
+      matches: true,
+      media: query,
+      onchange: null,
+      addEventListener: () => {},
+      removeEventListener: () => {},
+      addListener: () => {},
+      removeListener: () => {},
+      dispatchEvent: () => false,
+    }));
+  }
+
+  it('lists Timeline in the phone sheet, with its summary, and no Context row', () => {
+    stubPhoneViewport();
+    const el = render(
+      <ChatHeader
+        {...baseProps}
+        agentKind="claude"
+        progressSummary="5 of 8 goals"
+        onOpenProgress={vi.fn()}
+      />,
+    );
+    act(() => {
+      el.querySelector<HTMLButtonElement>(
+        '[data-slot="chat-header-menu"]',
+      )!.click();
+    });
+
+    const rows = [
+      ...document.querySelectorAll<HTMLButtonElement>('li > button'),
+    ].map((row) => row.textContent ?? '');
+    expect(rows.find((row) => row.includes('Timeline'))).toContain(
+      '5 of 8 goals',
+    );
+    expect(rows.some((row) => row.includes('Context'))).toBe(false);
+  });
+
+  it('adds the comments not sent to the phone sheet Changes row', () => {
+    stubPhoneViewport();
+    const el = render(
+      <ChatHeader
+        {...baseProps}
+        agentKind="claude"
+        changesCount={3}
+        unsentComments={1}
+        onOpenChanges={vi.fn()}
+      />,
+    );
+    act(() => {
+      el.querySelector<HTMLButtonElement>(
+        '[data-slot="chat-header-menu"]',
+      )!.click();
+    });
+
+    const rows = [
+      ...document.querySelectorAll<HTMLButtonElement>('li > button'),
+    ].map((row) => row.textContent ?? '');
+    expect(rows.find((row) => row.includes('Changes'))).toContain(
+      '3 files · 1 comment not sent',
+    );
+  });
+
+  it('draws no Changes button in the desktop header, whatever the count', () => {
+    const el = render(
+      <ChatHeader
+        {...baseProps}
+        agentKind="claude"
+        changesCount={2}
+        onOpenChanges={vi.fn()}
+      />,
+    );
+
+    expect(el.querySelector('button[aria-label="Changes"]')).toBeNull();
+    expect(el.textContent).not.toContain('Changes 2');
   });
 });

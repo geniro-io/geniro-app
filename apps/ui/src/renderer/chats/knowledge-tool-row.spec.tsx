@@ -123,7 +123,7 @@ describe('knowledge_search', () => {
         },
       ),
     );
-    expect(line()).toBe('Searched knowledge · “release” · 2 documents');
+    expect(line()).toBe('Searched knowledge — “release” · 2 documents');
   });
 
   it('counts every document a search matched, not only the ones it showed', () => {
@@ -139,7 +139,7 @@ describe('knowledge_search', () => {
         },
       ),
     );
-    expect(line()).toBe('Searched knowledge · “release” · 9 documents');
+    expect(line()).toBe('Searched knowledge — “release” · 9 documents');
   });
 
   it('says 0 documents for a search that matched nothing, and 1 document in the singular', () => {
@@ -150,7 +150,7 @@ describe('knowledge_search', () => {
         { text: 'No knowledge document this run sees matches "zebra".' },
       ),
     );
-    expect(line()).toBe('Searched knowledge · “zebra” · 0 documents');
+    expect(line()).toBe('Searched knowledge — “zebra” · 0 documents');
     draw(
       pair(
         'knowledge_search',
@@ -163,7 +163,7 @@ describe('knowledge_search', () => {
         },
       ),
     );
-    expect(line()).toBe('Searched knowledge · “commit” · 1 document');
+    expect(line()).toBe('Searched knowledge — “commit” · 1 document');
   });
 
   it('lists what the run sees when the search named no words', () => {
@@ -174,7 +174,7 @@ describe('knowledge_search', () => {
         { text: 'This run sees no knowledge documents.' },
       ),
     );
-    expect(line()).toBe('Searched knowledge · 0 documents');
+    expect(line()).toBe('Searched knowledge — 0 documents');
   });
 
   it('reads a result delivered as MCP content blocks', () => {
@@ -195,7 +195,7 @@ describe('knowledge_search', () => {
         },
       ),
     );
-    expect(line()).toBe('Searched knowledge · “commit” · 1 document');
+    expect(line()).toBe('Searched knowledge — “commit” · 1 document');
   });
 
   it('names no count for a refused search, reads the refusal as the row’s reason, and says it is running while it is', () => {
@@ -211,19 +211,18 @@ describe('knowledge_search', () => {
       { status: 'error' },
     );
     expect(line()).toBe(
-      'Searched knowledge · “release” · the user has turned knowledge off; work without it.',
+      'Searched knowledge — “release” · the user has turned knowledge off; work without it.',
     );
     expect(
-      container.querySelector('[data-role="knowledge-tool"] .font-medium')
-        ?.className,
+      container.querySelector('[data-role="knowledge-tool"] b')?.className,
     ).toContain('text-destructive');
     draw(pair('knowledge_search', { query: 'release' }), { status: 'running' });
-    expect(line()).toBe('Searching knowledge · “release”');
+    expect(line()).toBe('Searching knowledge — “release”');
   });
 });
 
 describe('knowledge_read', () => {
-  it('shows the revision read and never its body', () => {
+  it('shows the document read by its title, and never its body', () => {
     draw(
       pair(
         'knowledge_read',
@@ -233,7 +232,7 @@ describe('knowledge_read', () => {
         },
       ),
     );
-    expect(line()).toBe('Read release-checklist · rev 7');
+    expect(line()).toBe('Read knowledge — Release checklist');
     expect(container.textContent).not.toContain('Tag after CI.');
   });
 
@@ -247,7 +246,9 @@ describe('knowledge_read', () => {
         },
       ),
     );
-    expect(line()).toBe('Read release-checklist · changed since it was read');
+    expect(line()).toBe(
+      'Read knowledge — release-checklist · changed since it was read',
+    );
   });
 
   it('names a document the run cannot see, with the reason, as a failed read', () => {
@@ -263,11 +264,10 @@ describe('knowledge_read', () => {
       { status: 'error' },
     );
     expect(line()).toBe(
-      'Read ghost · this run sees no knowledge document `ghost`. Did you mean `ghost-2`?',
+      'Read knowledge — ghost · this run sees no knowledge document `ghost`. Did you mean `ghost-2`?',
     );
     expect(
-      container.querySelector('[data-role="knowledge-tool"] .font-medium')
-        ?.className,
+      container.querySelector('[data-role="knowledge-tool"] b')?.className,
     ).toContain('text-destructive');
   });
 
@@ -275,7 +275,7 @@ describe('knowledge_read', () => {
     draw(pair('knowledge_read', { handle: 'release-checklist' }), {
       status: 'running',
     });
-    expect(line()).toBe('Reading release-checklist');
+    expect(line()).toBe('Reading knowledge — release-checklist');
   });
 });
 
@@ -295,7 +295,7 @@ describe('knowledge_save', () => {
         },
       ),
     );
-    expect(line()).toBe('Saved commit-format · Commit format');
+    expect(line()).toBe('Saved commit-format — Commit format');
   });
 
   it('says a new document waits for the user’s review, and names it', () => {
@@ -314,7 +314,7 @@ describe('knowledge_save', () => {
       ),
     );
     expect(line()).toBe(
-      'Proposed release-notes · Release notes · waits for review',
+      'Proposed release-notes — Release notes · waits for review',
     );
   });
 
@@ -334,7 +334,7 @@ describe('knowledge_save', () => {
       ),
     );
     expect(line()).toBe(
-      'Proposed a change to commit-format · waits for review',
+      'Proposed a change to commit-format — waits for review',
     );
   });
 
@@ -353,7 +353,7 @@ describe('knowledge_save', () => {
         },
       ),
     );
-    expect(line()).toBe('Knowledge not saved · changed since it was read');
+    expect(line()).toBe('Knowledge not saved — changed since it was read');
   });
 
   it('says a refusal and quotes its reason', () => {
@@ -374,7 +374,7 @@ describe('knowledge_save', () => {
       { status: 'error' },
     );
     expect(line()).toBe(
-      'Knowledge not saved · Deploy key · agents may only read knowledge here.',
+      'Knowledge not saved — Deploy key · agents may only read knowledge here.',
     );
   });
 
@@ -388,7 +388,7 @@ describe('knowledge_save', () => {
       }),
       { status: 'running' },
     );
-    expect(line()).toBe('Saving knowledge · Commit format');
+    expect(line()).toBe('Saving knowledge — Commit format');
   });
 
   it('does not claim a save whose call stopped before any result came back', () => {
@@ -401,7 +401,7 @@ describe('knowledge_save', () => {
       }),
       { status: 'stopped' },
     );
-    expect(line()).toBe('Save knowledge · Commit format · no result');
+    expect(line()).toBe('Save knowledge — Commit format · no result');
   });
 });
 
@@ -1004,7 +1004,7 @@ describe('knowledgeToolEntryOf', () => {
       knowledgeToolEntryOf(
         pair('knowledge_search', { query: 'release' }, { text: { odd: 1 } }),
       ),
-    ).toEqual({
+    ).toMatchObject({
       tool: 'knowledge_search',
       query: 'release',
       count: null,

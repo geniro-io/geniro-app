@@ -1,5 +1,5 @@
 import { cva } from 'class-variance-authority';
-import { ArrowRight, Check, Sparkles } from 'lucide-react';
+import { Check, Sparkles } from 'lucide-react';
 import { useState } from 'react';
 
 import type { ProjectRef } from '../projects/use-projects';
@@ -7,7 +7,6 @@ import { formatMoment } from '../stats/stats-format';
 import { ErrorBanner } from './error-banner';
 import { MemberMarks, type MemberVerdict } from './member-marks';
 import {
-  deltaTone,
   Disclosure,
   type ProjectionUnit,
   type RecommendationsFolds,
@@ -20,12 +19,17 @@ import {
   workedShare,
 } from './recommendations-figures';
 import { SplitButton } from './split-button';
-import { Badge } from './ui/badge';
+import {
+  TranscriptCard,
+  TranscriptCardBody,
+  TranscriptCardHeader,
+} from './transcript-card';
 import { Button } from './ui/button';
 import { Dialog } from './ui/dialog';
 import type { MenuGroup } from './ui/menu';
 import { OptionIndicator } from './ui/option-list';
 import { Select } from './ui/select';
+import { Tag, type TagTone } from './ui/tag';
 
 export type {
   RecommendationsFolds,
@@ -128,15 +132,12 @@ export interface RecommendationToolView {
   } | null;
 }
 
-const VERDICT_BADGE: Record<
-  ToolVerdict,
-  { label: string; variant: 'warning' | 'muted' | 'secondary' }
-> = {
-  improve: { label: 'Improve', variant: 'secondary' },
-  remove: { label: 'Remove', variant: 'warning' },
-  merge: { label: 'Merge', variant: 'secondary' },
-  keep: { label: 'Keep', variant: 'muted' },
-  other: { label: 'Other', variant: 'secondary' },
+const VERDICT_TAG: Record<ToolVerdict, { tone: TagTone; label: string }> = {
+  improve: { tone: { variant: 'type', hue: 'sky' }, label: 'Improve' },
+  remove: { tone: { variant: 'type', hue: 'crimson' }, label: 'Remove' },
+  merge: { tone: { variant: 'type', hue: 'violet' }, label: 'Merge' },
+  keep: { tone: { variant: 'neutral' }, label: 'Keep' },
+  other: { tone: { variant: 'neutral' }, label: 'Other' },
 };
 
 /** A subject's kind as the card names it: a Geniro tool, a CLI's own, another MCP server's. */
@@ -288,14 +289,12 @@ export function sentence(text: string): string {
   return /[.!?]$/.test(trimmed) ? trimmed : `${trimmed}.`;
 }
 
-const RISK_BADGE: Record<
-  RecommendationRisk,
-  { variant: 'muted' | 'secondary' | 'destructive'; label: string }
-> = {
-  low: { variant: 'muted', label: 'low risk' },
-  medium: { variant: 'secondary', label: 'medium risk' },
-  high: { variant: 'destructive', label: 'high risk' },
-};
+const RISK_BADGE: Record<RecommendationRisk, { tone: TagTone; label: string }> =
+  {
+    low: { tone: { variant: 'neutral' }, label: 'low risk' },
+    medium: { tone: { variant: 'neutral' }, label: 'medium risk' },
+    high: { tone: { variant: 'type', hue: 'crimson' }, label: 'high risk' },
+  };
 
 const TERRITORY_BADGE: Record<
   RecommendationTerritory,
@@ -313,11 +312,11 @@ const TERRITORY_BADGE: Record<
 
 const OUTCOME_BADGE: Record<
   RecommendationOutcomeStatus,
-  { variant: 'success' | 'muted' | 'destructive'; label: string }
+  { tone: TagTone; label: string }
 > = {
-  applied: { variant: 'success', label: 'Applied' },
-  skipped: { variant: 'muted', label: 'Skipped' },
-  failed: { variant: 'destructive', label: 'Failed' },
+  applied: { tone: { variant: 'type', hue: 'green' }, label: 'Applied' },
+  skipped: { tone: { variant: 'neutral' }, label: 'Skipped' },
+  failed: { tone: { variant: 'type', hue: 'crimson' }, label: 'Failed' },
 };
 
 const SYSTEM_ACTION_LABEL: Record<RecommendationAction, string> = {
@@ -576,10 +575,10 @@ function ItemToggles({
 
 const FILED_STATE_BADGE: Record<
   Exclude<SystemOutcome['state'], 'filed'>,
-  { variant: 'success' | 'muted' | 'destructive'; label: string }
+  { tone: TagTone; label: string }
 > = {
-  'start requested': { variant: 'muted', label: 'Start requested' },
-  started: { variant: 'success', label: 'Started' },
+  'start requested': { tone: { variant: 'neutral' }, label: 'Start requested' },
+  started: { tone: { variant: 'type', hue: 'green' }, label: 'Started' },
   'start failed': OUTCOME_BADGE.failed,
 };
 
@@ -587,13 +586,11 @@ function FiledBadges({ filed }: { filed: SystemOutcome }): React.JSX.Element {
   const state = filed.state === 'filed' ? null : FILED_STATE_BADGE[filed.state];
   return (
     <>
-      <Badge variant="outline" data-slot="recommendation-filed">
-        {filed.key}
-      </Badge>
+      <Tag data-slot="recommendation-filed">{filed.key}</Tag>
       {state === null ? null : (
-        <Badge variant={state.variant} data-slot="recommendation-outcome">
+        <Tag {...state.tone} data-slot="recommendation-outcome">
           {state.label}
-        </Badge>
+        </Tag>
       )}
     </>
   );
@@ -636,98 +633,56 @@ function ItemRow({
         : filed.reason === null
           ? null
           : `Could not start: ${filed.reason}`;
+  const facts = [
+    `${territory.label}: ${territory.hint}`,
+    item.kind,
+    moveWith === null ? null : `moves with ${moveWith}`,
+    item.minutesSaved === 0
+      ? null
+      : minutesDelta(item.minutesSaved, look, unit),
+    item.costSavedUsd === null || item.costSavedUsd === 0
+      ? null
+      : usdDelta(item.costSavedUsd, look, unit),
+    `confidence ${item.confidence}/5`,
+    risk.label,
+    item.outcome,
+  ]
+    .filter((part): part is string => part !== null)
+    .join(' · ');
   return (
     <li
       data-slot="recommendation-row"
       data-id={item.id}
       className="flex min-w-0 flex-col gap-1 rounded-md px-1 py-1.5">
-      <div className="flex min-w-0 items-start gap-2">
+      <div className="flex min-w-0 items-center gap-2">
         <button
           type="button"
           aria-pressed={selected}
           aria-label={`${item.id} ${item.title}`}
+          title={facts}
           disabled={locked}
           onClick={onToggle}
-          className="flex min-w-0 flex-1 cursor-pointer items-start gap-2 rounded-md text-left outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50 disabled:cursor-default">
+          className="flex min-w-0 flex-1 cursor-pointer items-center gap-2 rounded-md text-left outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50 disabled:cursor-default">
           <OptionIndicator arity="many" chosen={selected} />
-          <span className="flex min-w-0 flex-col gap-1">
-            <span className="text-sm break-words">
-              <span className="mr-1.5 font-mono text-xs text-muted-foreground">
-                {item.id}
-              </span>
-              {item.title}
-            </span>
-            <span className="flex flex-wrap items-center gap-1">
-              <Badge
-                variant="muted"
-                title={territory.hint}
-                data-slot="recommendation-territory">
-                {territory.label}
-              </Badge>
-              <Badge variant="outline">{item.kind}</Badge>
-              {item.tool === null || item.tool === undefined ? null : (
-                <Badge
-                  variant={VERDICT_BADGE[item.tool.verdict].variant}
-                  title={`${VERDICT_BADGE[item.tool.verdict].label} ${item.tool.subject}`}
-                  data-slot="recommendation-verdict">
-                  {VERDICT_BADGE[item.tool.verdict].label}
-                </Badge>
-              )}
-              {moveWith === null ? null : (
-                <Badge
-                  variant="muted"
-                  title="One move: the two are selected and applied together"
-                  data-slot="recommendation-move">
-                  moves with {moveWith}
-                </Badge>
-              )}
-              {item.minutesSaved === 0 ? null : (
-                <Badge
-                  data-slot="recommendation-time"
-                  className={deltaTone({
-                    direction: item.minutesSaved > 0 ? 'better' : 'worse',
-                  })}>
-                  {minutesDelta(item.minutesSaved, look, unit)}
-                </Badge>
-              )}
-              {item.costSavedUsd === null || item.costSavedUsd === 0 ? null : (
-                <Badge
-                  data-slot="recommendation-cost"
-                  className={deltaTone({
-                    direction: item.costSavedUsd > 0 ? 'better' : 'worse',
-                  })}>
-                  {usdDelta(item.costSavedUsd, look, unit)}
-                </Badge>
-              )}
-              <Badge variant="muted">confidence {item.confidence}/5</Badge>
-              <Badge variant={risk.variant}>{risk.label}</Badge>
-              {filed !== null ? (
-                <FiledBadges filed={filed} />
-              ) : result ? (
-                <Badge
-                  variant={result.variant}
-                  data-slot="recommendation-outcome">
-                  {result.label}
-                </Badge>
-              ) : queued ? (
-                <Badge variant="muted" data-slot="recommendation-outcome">
-                  Queued
-                </Badge>
-              ) : null}
-            </span>
-            {item.outcome === null ? null : (
-              <span
-                data-slot="recommendation-expected"
-                className="flex items-start gap-1 text-xs leading-snug text-foreground/80">
-                <ArrowRight
-                  aria-hidden="true"
-                  className="mt-0.5 size-3 shrink-0 text-success"
-                />
-                <span className="min-w-0 break-words">{item.outcome}</span>
-              </span>
-            )}
-          </span>
+          <span className="min-w-0 text-sm break-words">{item.title}</span>
         </button>
+        {item.tool === null || item.tool === undefined ? null : (
+          <Tag
+            {...VERDICT_TAG[item.tool.verdict].tone}
+            title={`${VERDICT_TAG[item.tool.verdict].label} ${item.tool.subject}`}
+            data-slot="recommendation-verdict">
+            {VERDICT_TAG[item.tool.verdict].label}
+          </Tag>
+        )}
+        {filed !== null ? (
+          <FiledBadges filed={filed} />
+        ) : result ? (
+          <Tag {...result.tone} data-slot="recommendation-outcome">
+            {result.label}
+          </Tag>
+        ) : queued ? (
+          <Tag data-slot="recommendation-outcome">Queued</Tag>
+        ) : null}
       </div>
       {outcome !== null && (note !== null || outcome.backup !== null) ? (
         <p className="m-0 pl-6 text-xs text-muted-foreground">
@@ -1170,7 +1125,7 @@ export function RecommendationsCard({
   const groups = (
     [
       ['geniro', 'Geniro — code and system instructions'],
-      ['team', 'Team'],
+      ['team', 'Team instructions'],
       ['repo', 'Repository'],
       ['user', 'Your agent instructions'],
       ['memory', 'Memory'],
@@ -1223,184 +1178,202 @@ export function RecommendationsCard({
   };
 
   return (
-    <div
+    <TranscriptCard
       data-slot="recommendations-card"
       data-state={
         applied === null ? 'selecting' : pending ? 'applying' : 'applied'
       }
-      className="flex min-w-0 flex-col gap-4 rounded-lg border border-border p-3">
-      <div className="flex min-w-0 flex-col gap-1.5">
-        <p className="m-0 flex items-center gap-1.5 text-sm font-medium">
-          <Sparkles className="size-4 text-muted-foreground" aria-hidden />
-          {teamStats !== null
+      className="min-w-0">
+      <TranscriptCardHeader
+        icon={<Sparkles aria-hidden="true" />}
+        title={
+          teamStats !== null
             ? `Team analysis · ${teamStats.runs} run${teamStats.runs === 1 ? '' : 's'}`
             : hotspots.length > 0
               ? team
                 ? 'Team analysis'
-                : 'Thread analysis'
-              : 'Recommendations'}
-        </p>
+                : 'Analysis of this thread'
+              : actions !== undefined || team
+                ? 'Recommendations'
+                : 'Analysis of this thread'
+        }
+        meta={
+          actions !== undefined || teamStats !== null || team
+            ? undefined
+            : `${items.length} recommendation${items.length === 1 ? '' : 's'}`
+        }
+      />
+      <TranscriptCardBody className="flex min-w-0 flex-col gap-4">
         {summary === null ? null : (
-          <p className="m-0 text-xs leading-relaxed text-muted-foreground">
+          <p className="m-0 text-[12.5px] leading-relaxed text-muted-foreground">
             {summary}
           </p>
         )}
-      </div>
-      {timing === null ? null : <TimingStrip timing={timing} look={look} />}
-      {teamStats === null ? null : (
-        <TeamFigures
-          stats={teamStats}
-          look={look}
-          folds={foldsInUse}
-          hotNodes={hotNodes}
-        />
-      )}
-      {hotspots.length === 0 ? null : (
-        <Hotspots
-          hotspots={hotspots}
-          stats={teamStats}
-          items={items}
-          selected={selected}
-          locked={locked}
-          look={look}
-          onToggle={toggle}
-        />
-      )}
-      {members.length === 0 ? null : (
-        <MemberAssessments
-          members={members}
-          stats={teamStats}
-          items={items}
-          selected={selected}
-          locked={locked}
-          look={look}
-          folds={foldsInUse}
-          onToggle={toggle}
-        />
-      )}
-      {items.length === 0 ? (
-        <p className="m-0 text-xs text-muted-foreground">
-          {hotspots.length === 0
-            ? 'No recommendations — nothing was found worth changing.'
-            : 'No recommendations on this card.'}
-        </p>
-      ) : (
-        <div className="flex min-w-0 flex-col gap-2">
-          {teamStats === null && hotspots.length === 0 ? null : (
-            <SectionTitle>Recommendations</SectionTitle>
-          )}
-          {groups.map((group) => (
-            <section
-              key={group.label}
-              className="flex min-w-0 flex-col gap-0.5">
-              <h4 className="m-0 px-1 text-[11px] font-medium tracking-wide text-muted-foreground uppercase">
-                {group.label}
-              </h4>
-              <ul className="m-0 flex list-none flex-col p-0">
-                {group.items.map((item) => (
-                  <ItemRow
-                    key={item.id}
-                    item={item}
-                    moveWith={movePartnerOf(items, item.id)}
-                    selected={selected.includes(item.id)}
-                    locked={locked}
-                    outcome={outcomes[item.id] ?? null}
-                    queued={applied?.includes(item.id) === true}
-                    folds={foldsInUse}
-                    look={look}
-                    unit={unit}
-                    onToggle={() => toggle(item.id)}
-                  />
-                ))}
-              </ul>
-            </section>
-          ))}
-        </div>
-      )}
-      {items.length === 0 ? null : (
-        <RecommendationsProjection
-          baseline={{
-            wallMs: teamStats?.perRun.wallMs ?? timing?.wallMs ?? null,
-            costUsd: teamStats?.perRun.costUsd ?? null,
-          }}
-          minutesSaved={minutesSaved}
-          costSavedUsd={costSavedUsd}
-          scope={projectionScope(kept, picked, items.length)}
-          unit={unit}
-          population={projectionPopulation}
-          look={look}
-        />
-      )}
-      {error === null ? null : (
-        <ErrorBanner
-          message={error}
-          onDismiss={onDismissError ?? (() => undefined)}
-        />
-      )}
-      {items.length === 0 || applied !== null || !canAct ? null : (
-        <div
-          data-slot="recommendations-footer"
-          className="flex flex-wrap items-center gap-2 border-t border-border pt-2">
-          <span className="mr-auto text-xs text-muted-foreground">
-            {selected.length} of {items.length} selected
-          </span>
-          <Button
-            type="button"
-            variant="ghost"
-            size="sm"
-            disabled={sending}
-            onClick={() => setPicked(items.map((item) => item.id))}>
-            Select all
-          </Button>
-          <Button
-            type="button"
-            variant="ghost"
-            size="sm"
-            disabled={sending || selected.length === 0}
-            onClick={() => setPicked([])}>
-            Clear
-          </Button>
-          {actions === undefined ? (
-            <Button
-              type="button"
-              size="sm"
-              className="max-[420px]:w-full"
-              disabled={sending || selected.length === 0}
-              onClick={() => onApply?.([...selected])}>
-              {sending ? 'Applying…' : 'Apply selected'}
-            </Button>
-          ) : (
-            <SplitButton
-              className="max-[420px]:w-full"
-              groups={SYSTEM_ACTION_GROUPS}
-              value={systemAction}
-              menuLabel="Report actions"
-              disabled={
-                sending || (systemAction !== 'report' && selected.length === 0)
-              }
-              menuDisabled={sending}
-              onClick={() => pressSystemAction(systemAction)}
-              onSelect={(value) => {
-                if (isRecommendationAction(value)) {
-                  setSystemAction(value);
+        {timing === null ? null : <TimingStrip timing={timing} look={look} />}
+        {teamStats === null ? null : (
+          <TeamFigures
+            stats={teamStats}
+            look={look}
+            folds={foldsInUse}
+            hotNodes={hotNodes}
+          />
+        )}
+        {hotspots.length === 0 ? null : (
+          <Hotspots
+            hotspots={hotspots}
+            stats={teamStats}
+            items={items}
+            selected={selected}
+            locked={locked}
+            look={look}
+            onToggle={toggle}
+          />
+        )}
+        {members.length === 0 ? null : (
+          <MemberAssessments
+            members={members}
+            stats={teamStats}
+            items={items}
+            selected={selected}
+            locked={locked}
+            look={look}
+            folds={foldsInUse}
+            onToggle={toggle}
+          />
+        )}
+        {items.length === 0 ? (
+          <p className="m-0 text-xs text-muted-foreground">
+            {hotspots.length === 0
+              ? 'No recommendations — nothing was found worth changing.'
+              : 'No recommendations on this card.'}
+          </p>
+        ) : (
+          <div className="flex min-w-0 flex-col gap-2">
+            {teamStats === null && hotspots.length === 0 ? null : (
+              <SectionTitle>Recommendations</SectionTitle>
+            )}
+            {groups.map((group) => (
+              <section
+                key={group.label}
+                className="flex min-w-0 flex-col gap-0.5">
+                <h4 className="m-0 px-1 text-[12px] font-medium text-muted-foreground">
+                  {group.label}
+                </h4>
+                <ul className="m-0 flex list-none flex-col p-0">
+                  {group.items.map((item) => (
+                    <ItemRow
+                      key={item.id}
+                      item={item}
+                      moveWith={movePartnerOf(items, item.id)}
+                      selected={selected.includes(item.id)}
+                      locked={locked}
+                      outcome={outcomes[item.id] ?? null}
+                      queued={applied?.includes(item.id) === true}
+                      folds={foldsInUse}
+                      look={look}
+                      unit={unit}
+                      onToggle={() => toggle(item.id)}
+                    />
+                  ))}
+                </ul>
+              </section>
+            ))}
+          </div>
+        )}
+        {items.length === 0 ? null : (
+          <RecommendationsProjection
+            baseline={{
+              wallMs: teamStats?.perRun.wallMs ?? timing?.wallMs ?? null,
+              costUsd: teamStats?.perRun.costUsd ?? null,
+            }}
+            minutesSaved={minutesSaved}
+            costSavedUsd={costSavedUsd}
+            scope={projectionScope(kept, picked, items.length)}
+            unit={unit}
+            population={projectionPopulation}
+            look={look}
+          />
+        )}
+        {error === null ? null : (
+          <ErrorBanner
+            message={error}
+            onDismiss={onDismissError ?? (() => undefined)}
+          />
+        )}
+        {items.length === 0 || applied !== null || !canAct ? null : (
+          <div
+            data-slot="recommendations-footer"
+            className="flex flex-wrap items-center gap-2">
+            {actions === undefined ? null : (
+              <>
+                <span className="mr-auto text-xs text-muted-foreground">
+                  {selected.length} of {items.length} selected
+                </span>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  disabled={sending}
+                  onClick={() => setPicked(items.map((item) => item.id))}>
+                  Select all
+                </Button>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  disabled={sending || selected.length === 0}
+                  onClick={() => setPicked([])}>
+                  Clear
+                </Button>
+              </>
+            )}
+            {actions === undefined ? (
+              <Button
+                type="button"
+                size="sm"
+                className="max-[420px]:w-full"
+                disabled={sending || selected.length === 0}
+                onClick={() => onApply?.([...selected])}>
+                {sending
+                  ? 'Applying…'
+                  : selected.length === 0
+                    ? 'Apply selected'
+                    : `Apply ${selected.length} selected`}
+              </Button>
+            ) : (
+              <SplitButton
+                className="max-[420px]:w-full"
+                groups={SYSTEM_ACTION_GROUPS}
+                value={systemAction}
+                menuLabel="Report actions"
+                disabled={
+                  sending ||
+                  (systemAction !== 'report' && selected.length === 0)
                 }
-              }}>
-              {SYSTEM_ACTION_LABEL[systemAction]}
-            </SplitButton>
-          )}
-        </div>
-      )}
-      {actions === undefined || choosing === null ? null : (
-        <ChooseProjectDialog
-          action={choosing}
-          projects={actions.projects}
-          onClose={() => setChoosing(null)}
-          onConfirm={(projectId) => {
-            actions.onAction(choosing, [...selected], projectId);
-            setChoosing(null);
-          }}
-        />
-      )}
-    </div>
+                menuDisabled={sending}
+                onClick={() => pressSystemAction(systemAction)}
+                onSelect={(value) => {
+                  if (isRecommendationAction(value)) {
+                    setSystemAction(value);
+                  }
+                }}>
+                {SYSTEM_ACTION_LABEL[systemAction]}
+              </SplitButton>
+            )}
+          </div>
+        )}
+        {actions === undefined || choosing === null ? null : (
+          <ChooseProjectDialog
+            action={choosing}
+            projects={actions.projects}
+            onClose={() => setChoosing(null)}
+            onConfirm={(projectId) => {
+              actions.onAction(choosing, [...selected], projectId);
+              setChoosing(null);
+            }}
+          />
+        )}
+      </TranscriptCardBody>
+    </TranscriptCard>
   );
 }

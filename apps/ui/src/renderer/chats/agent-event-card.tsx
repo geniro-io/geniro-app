@@ -20,19 +20,26 @@ import {
 import { memo, useContext } from 'react';
 
 import { AgentIdentityContext, agentShortName } from '../agent-identity';
+import { AttentionBar } from '../components/attention-bar';
 import {
   bareThreadIdentity,
   ThreadActionButton,
   ThreadHead,
   type ThreadIdentity,
 } from '../components/thread-head';
+import { ThreadLabelsRow } from '../components/thread-labels';
 import {
   type ThreadLabelsView,
   ThreadStatusChip,
 } from '../components/thread-labels';
+import {
+  TranscriptCardHeader,
+  useCardLayout,
+} from '../components/transcript-card';
 import { AnsiText } from '../components/ui/ansi-text';
 import { OptionList } from '../components/ui/option-list';
 import { cn } from '../components/ui/utils';
+import { WarnPill } from '../components/warn-pill';
 import { formatDuration } from '../stats/stats-format';
 import { RevealCallContext } from './call-block';
 import { ClampedMarkdown } from './clamped-markdown';
@@ -71,93 +78,73 @@ const ICON_TONE: Record<EventTone, string> = {
   primary: 'text-primary',
 };
 
-const RAIL_TONE: Record<EventTone, string> = {
-  muted: 'border-border',
-  success: 'border-success/50',
-  destructive: 'border-destructive/50',
-  warning: 'border-warning/50',
-  primary: 'border-primary/40',
-};
-
 const KIND_META: Record<
   AgentEventKind,
-  { icon: LucideIcon; label: string; tone: EventTone; rail: EventTone }
+  { icon: LucideIcon; label: string; tone: EventTone }
 > = {
-  sent: { icon: Send, label: 'Message to', tone: 'muted', rail: 'primary' },
+  sent: { icon: Send, label: 'Message to', tone: 'muted' },
   received: {
     icon: Inbox,
     label: 'Message from',
     tone: 'muted',
-    rail: 'muted',
   },
   woken: {
     icon: RotateCw,
     label: 'Woken by a message from',
     tone: 'muted',
-    rail: 'muted',
   },
-  done: { icon: CircleCheck, label: 'Done', tone: 'success', rail: 'success' },
+  done: { icon: CircleCheck, label: 'Done', tone: 'success' },
   finished: {
     icon: CircleCheck,
     label: 'Done',
     tone: 'success',
-    rail: 'success',
   },
   failed: {
     icon: CircleX,
     label: 'Failed',
     tone: 'destructive',
-    rail: 'destructive',
   },
   cancelled: {
     icon: CircleSlash,
     label: 'Cancelled',
     tone: 'muted',
-    rail: 'muted',
   },
   skipped: {
     icon: CircleMinus,
     label: 'Skipped',
     tone: 'muted',
-    rail: 'muted',
   },
   asked: {
     icon: MessageCircleQuestion,
     label: 'Question from',
     tone: 'warning',
-    rail: 'warning',
   },
   answered: {
     icon: MessageCircleQuestion,
     label: 'Answered question from',
     tone: 'success',
-    rail: 'muted',
   },
   'no-answer': {
     icon: Ban,
     label: 'Question from',
     tone: 'destructive',
-    rail: 'muted',
   },
-  message: { icon: Send, label: 'Message to', tone: 'muted', rail: 'primary' },
-  answer: { icon: Reply, label: 'Answer to', tone: 'muted', rail: 'primary' },
+  message: { icon: Send, label: 'Message to', tone: 'muted' },
+  answer: { icon: Reply, label: 'Answer to', tone: 'muted' },
   'monitor-reported': {
     icon: Activity,
     label: 'Monitor reported',
     tone: 'muted',
-    rail: 'muted',
   },
   'monitor-stopped': {
     icon: CircleStop,
     label: 'Monitor stopped',
     tone: 'muted',
-    rail: 'muted',
   },
   'monitor-ended': {
     icon: CircleStop,
     label: 'Monitor ended',
     tone: 'destructive',
-    rail: 'muted',
   },
 };
 
@@ -184,6 +171,7 @@ export function EventLine({
   handle = null,
   member = null,
   waiting = false,
+  headingGivesWay = false,
 }: {
   icon: LucideIcon;
   tone: EventTone;
@@ -192,15 +180,26 @@ export function EventLine({
   handle?: string | null;
   member?: string | null;
   waiting?: boolean;
+  headingGivesWay?: boolean;
 }): React.JSX.Element {
   const Icon = icon;
   return (
-    <p className="flex min-w-0 items-center gap-1.5 text-[11px] leading-4 text-muted-foreground">
+    <p
+      className={cn(
+        'flex min-w-0 items-center text-[12px] leading-4 text-muted-foreground',
+        headingGivesWay ? 'flex-wrap gap-x-1.5 gap-y-0.5' : 'gap-1.5',
+      )}>
       <Icon
         aria-hidden="true"
         className={cn('size-3.5 shrink-0', ICON_TONE[tone])}
       />
-      <span data-slot={`${slot}-label`} className="shrink-0 font-medium">
+      <span
+        data-slot={`${slot}-label`}
+        title={headingGivesWay ? label : undefined}
+        className={cn(
+          'font-medium',
+          headingGivesWay ? 'min-w-0 truncate' : 'shrink-0',
+        )}>
         {label}
       </span>
       {handle === null ? null : (
@@ -214,19 +213,19 @@ export function EventLine({
         <span
           data-slot={`${slot}-member`}
           title={member}
-          className="min-w-0 truncate">
+          className={cn(
+            'min-w-0 truncate',
+            // Cut on the label's line down to 6rem, then moved under the label.
+            headingGivesWay && 'max-w-max grow basis-24',
+          )}>
           · {member}
         </span>
       )}
       {waiting ? (
         <span
           data-slot={`${slot}-waiting`}
-          className="ml-auto inline-flex shrink-0 items-center gap-1.5 rounded-full bg-warning/15 px-2 py-0.5 text-[11px] font-medium text-warning">
-          <span aria-hidden="true" className="relative flex size-1.5">
-            <span className="absolute inset-0 animate-ping rounded-full bg-warning/60 motion-reduce:animate-none" />
-            <span className="relative size-1.5 rounded-full bg-warning" />
-          </span>
-          Waiting on you
+          className="ml-auto inline-flex shrink-0">
+          <WarnPill>Waiting on you</WarnPill>
         </span>
       ) : null}
     </p>
@@ -253,6 +252,10 @@ export interface AgentEventCardProps {
   waiting?: boolean;
   onOpen?: () => void;
   headAside?: React.ReactNode;
+  /** Heads the card as the command center's node does: the title folds onto two lines and the labels run onto their own. */
+  fullHead?: boolean;
+  /** Makes the head's pull request label open it — see `ThreadHead`. */
+  linkPullRequest?: (url: string, label: React.ReactNode) => React.ReactNode;
   /** Drawn between the head and the text. */
   lead?: React.ReactNode;
   text?: string | null;
@@ -264,6 +267,8 @@ export interface AgentEventCardProps {
   body?: React.ReactNode;
   actions?: React.ReactNode;
   outcome?: EventOutcome | null;
+  /** Drawn last, e.g. the card's time and its actions. */
+  foot?: React.ReactNode;
   data?: Record<`data-${string}`, string | undefined>;
 }
 
@@ -284,6 +289,8 @@ export function AgentEventCard({
   waiting = false,
   onOpen,
   headAside,
+  fullHead = false,
+  linkPullRequest,
   lead,
   text = null,
   memoryKey,
@@ -291,9 +298,11 @@ export function AgentEventCard({
   body,
   actions,
   outcome = null,
+  foot,
   data,
 }: AgentEventCardProps): React.JSX.Element {
   const meta = KIND_META[kind];
+  const gallery = useCardLayout() === 'gallery';
   const top = line ?? (
     <EventLine
       icon={meta.icon}
@@ -310,11 +319,14 @@ export function AgentEventCard({
       data-slot={`${slot}-card`}
       data-kind={kind}
       {...data}
+      data-needs-you={waiting ? '' : undefined}
       className={cn(
-        'flex w-full min-w-0 flex-col gap-1.5 rounded-lg border border-border/70 bg-card px-3 text-sm',
-        line === undefined ? 'py-2' : 'py-1.5',
+        'relative flex w-full min-w-0 flex-col gap-[6px] overflow-hidden rounded-card bg-card px-[12px] text-[13px]',
+        line === undefined ? 'py-[10px]' : 'py-[6px]',
       )}>
-      {actions === undefined || actions === null ? (
+      {waiting ? <AttentionBar inset="card" /> : null}
+      {gallery && line === undefined ? null : actions === undefined ||
+        actions === null ? (
         top
       ) : (
         <div
@@ -328,24 +340,43 @@ export function AgentEventCard({
           </div>
         </div>
       )}
-      {line === undefined && identity !== undefined ? (
+      {gallery && line === undefined && identity !== undefined ? (
+        <TranscriptCardHeader
+          icon={
+            <meta.icon aria-hidden="true" className={ICON_TONE[meta.tone]} />
+          }
+          title={identity.title}
+          chips={<ThreadLabelsRow view={identity} slot={slot} />}
+        />
+      ) : line === undefined && identity !== undefined ? (
         <ThreadHead
           identity={identity}
           slot={slot}
           onOpen={onOpen}
           aside={headAside}
-          compact
+          linkPullRequest={linkPullRequest}
+          wrap={fullHead}
+          compact={!fullHead}
         />
       ) : null}
       {lead}
-      {text === null || text === '' ? null : (
-        <div className={cn('border-l-2 pl-3', RAIL_TONE[meta.rail])}>
+      {text === null || text === '' ? null : gallery ? (
+        <ClampedMarkdown
+          text={text}
+          lines={10}
+          slot={`${slot}-text`}
+          className="text-[13px] leading-6 text-foreground"
+          toggleClassName="text-[12px]"
+          memoryKey={memoryKey}
+        />
+      ) : (
+        <div className="border-l-2 border-border py-px pl-[10px]">
           <ClampedMarkdown
             text={text}
             lines={8}
             slot={`${slot}-text`}
-            className="text-sm text-foreground"
-            toggleClassName="text-xs"
+            className="text-[13px] text-foreground"
+            toggleClassName="text-[12px]"
             memoryKey={memoryKey}
           />
         </div>
@@ -374,6 +405,7 @@ export function AgentEventCard({
           <span className="min-w-0 break-words">{outcome.text}</span>
         </p>
       )}
+      {foot}
     </article>
   );
 }
@@ -672,7 +704,7 @@ function MonitorDetails({ entry }: { entry: MonitorEntry }): React.JSX.Element {
       ) : (
         <pre
           data-slot="monitor-output"
-          className="max-h-80 w-full overflow-auto rounded-md border border-border/60 bg-muted/60 px-2.5 py-2 font-mono text-xs leading-5 break-words whitespace-pre-wrap text-foreground">
+          className="max-h-80 w-full overflow-auto rounded-md bg-background px-2.5 py-2 font-mono text-xs leading-5 break-words whitespace-pre-wrap text-foreground">
           <AnsiText text={entry.lines.join('\n')} />
           {entry.omitted > 0 ? (
             <span className="block text-muted-foreground">

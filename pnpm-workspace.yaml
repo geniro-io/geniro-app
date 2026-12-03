@@ -24,7 +24,7 @@ allowBuilds:
   '@openapitools/openapi-generator-cli': false # fetches its Java jar on first `generate:api`, not at install
   '@scarf/scarf': false
   '@swc/core': true # postinstall links the platform-native swc binary
-  better-sqlite3: true # native C++ addon (node-gyp / prebuild-install)
+  better-sqlite3: true # native addon; ships N-API prebuilds in the package, compiled from source only where none fits
   electron: true # postinstall downloads the Electron binary
   electron-winstaller: false # Windows Squirrel installer — macOS-only targets here
   esbuild: true # postinstall installs the platform binary (used by vite)

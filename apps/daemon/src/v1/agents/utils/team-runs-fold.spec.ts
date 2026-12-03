@@ -35,6 +35,7 @@ function turn(patch: Partial<Turn>): Turn {
     member: null,
     outcome: 'completed',
     durationMs: 1_000,
+    workedMs: patch.durationMs ?? 1_000,
     toolCalls: 2,
     inputTokens: 100,
     outputTokens: 10,
@@ -282,6 +283,18 @@ describe('modelFigures', () => {
       ['claude', 'opus', 'configured', 1, 1, 0],
       ['codex', 'gpt-5-codex', 'reported', 1, 0, 0],
     ]);
+  });
+
+  it('sums the worked time a turn is served, net of the card time that held it, not its CLI duration', () => {
+    const [row] = modelFigures([
+      run('r1', [turn({ durationMs: 600_000, workedMs: 240_000 })]),
+    ]);
+
+    expect(row).toMatchObject({
+      timedTurns: 1,
+      durationMs: 240_000,
+      avgTurnMs: 240_000,
+    });
   });
 
   // cursor reports no timing: its completed turn is drawn from the lane's
@@ -1038,10 +1051,51 @@ describe('pullRequestsAfterDone', () => {
     skippedWhileDraft: [],
     truncated: [],
     actionsRunsRead: true,
+    unread: [],
   });
   const done = (at: string) => [
     { seq: 5, at, source: 'done_check' as const, memberId: 'senior' },
   ];
+
+  it('skips a count the reading left unread instead of averaging it in as zero', () => {
+    const github = {
+      key: 'o/r#1',
+      marks: done('2026-11-20T08:30:00Z'),
+      read: {
+        lifecycle: lifecycleOf(
+          [{ at: '2026-11-20T09:10:00Z', bot: true }],
+          ['2026-11-20T10:00:00Z', '2026-11-20T10:05:00Z'],
+        ),
+      },
+    };
+    const gitlab = {
+      key: 'git.acme.dev/g/p!2',
+      marks: done('2026-11-20T08:30:00Z'),
+      read: {
+        lifecycle: {
+          ...lifecycleOf([{ at: '2026-11-20T09:10:00Z', bot: true }]),
+          unread: ['pushes' as const],
+        },
+      },
+    };
+
+    expect(
+      pullRequestsAfterDone(
+        [
+          {
+            folded: run('r1', [], { version: 'v-b' }),
+            pullRequests: [github, gitlab],
+          },
+        ],
+        index,
+      ),
+    ).toEqual([
+      expect.objectContaining({
+        measured: 2,
+        perPullRequest: expect.objectContaining({ pushes: 2, botThreads: 1 }),
+      }),
+    ]);
+  });
 
   it('averages what happened after each done mark per version, a pull request named twice counting once', () => {
     const first = {

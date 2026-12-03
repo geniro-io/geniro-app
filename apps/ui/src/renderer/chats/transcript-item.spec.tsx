@@ -640,7 +640,7 @@ describe('TranscriptItem — Q&A bridge rows (M4)', () => {
         )}
       />,
     );
-    expect(container.textContent).toContain('✓ done');
+    expect(container.textContent).toContain('Done');
   });
 
   it('a system advisory renders as a red expandable row with full details on click', () => {
@@ -881,8 +881,8 @@ describe('TranscriptItem — Q&A bridge rows (M4)', () => {
         )}
       />,
     );
-    expect(container.textContent).toContain('✗ failed');
-    expect(container.textContent).not.toContain('✓ done');
+    expect(container.textContent).toContain('Failed');
+    expect(container.textContent).not.toContain('Done');
 
     render(
       <TranscriptItem
@@ -893,8 +893,8 @@ describe('TranscriptItem — Q&A bridge rows (M4)', () => {
         )}
       />,
     );
-    expect(container.textContent).toContain('⊘ cancelled');
-    expect(container.textContent).not.toContain('✓ done');
+    expect(container.textContent).toContain('Stopped');
+    expect(container.textContent).not.toContain('Done');
 
     render(
       <TranscriptItem
@@ -905,7 +905,7 @@ describe('TranscriptItem — Q&A bridge rows (M4)', () => {
         )}
       />,
     );
-    expect(container.textContent).toContain('✓ done');
+    expect(container.textContent).toContain('Done');
   });
 
   it('an approval_verdict with an answer shows the answered line', () => {
@@ -964,7 +964,7 @@ describe('approval_verdict row — suppressed only when its card is on screen', 
   }
 
   it('renders exactly once — the row is dropped while the QUESTION card is loaded', () => {
-    // The card's own settled line ("✓ answered — Blue") is the one the user
+    // The card's own verdict ("You answered", then "Blue") is the one the user
     // reads; this row would print the same answer directly beneath it.
     expect(
       renderVerdict(
@@ -975,7 +975,7 @@ describe('approval_verdict row — suppressed only when its card is on screen', 
   });
 
   it('renders exactly once — the row is dropped while the PERMISSION card is loaded', () => {
-    // The card's other branch ("✓ approved") duplicates just as hard. Pinned
+    // The permission card's verdict ("You approved") duplicates just as hard. Pinned
     // separately because the two settled blocks live at different places in
     // approval-card.tsx and a presence check that missed one would pass the
     // question case while still doubling every permission.
@@ -1110,9 +1110,9 @@ describe('turn_complete — how long the turn worked', () => {
     // `childNodes`, NOT `childElementCount`: the thing that stacks is the cost
     // TEXT node, which is a flex item and not an element — counting elements
     // reads 1 either way, so that assertion passed with the fix reverted.
-    const bubble = container.querySelector('[data-role="note"]');
-    expect(bubble?.childNodes.length).toBe(1);
-    expect(bubble?.textContent).toBe('\u2713 done \u00b7 7.6s \u00b7 $0.21');
+    const line = container.querySelector('[data-slot="turn-end"] > span');
+    expect(line?.childNodes.length).toBe(1);
+    expect(line?.textContent).toBe('Done \u00b7 7.6s \u00b7 $0.21');
   });
 
   it("names which clock it is, and splits the CLI's own figure on hover", () => {
@@ -1173,7 +1173,7 @@ describe('turn_complete — how long the turn worked', () => {
     // separator or an empty duration would be a regression on every historical
     // chat, whose rows predate the field entirely.
     render(<TranscriptItem item={done({ usage: { costUsd: 0.211 } })} />);
-    expect(container.textContent).toBe('✓ done · $0.21');
+    expect(container.textContent).toBe('Done · $0.21');
   });
 
   it('prices a turn the way the HEADER prices the thread, to the cent', () => {
@@ -1181,8 +1181,24 @@ describe('turn_complete — how long the turn worked', () => {
     // `$0.4200` — the same number the thread header two hundred pixels up was
     // writing as `$0.42`. Both now come from `formatExactUsd`.
     render(<TranscriptItem item={done({ usage: { costUsd: 0.42 } })} />);
-    expect(container.textContent).toBe('✓ done · $0.42');
+    expect(container.textContent).toBe('Done · $0.42');
     expect(container.textContent).not.toContain('0.4200');
+  });
+
+  it('ends a turn the user stopped on the figures a done turn shows', () => {
+    const stopped = {
+      ...item('turn_cancelled', { usage: { costUsd: 0.18 } }, null),
+      id: 'stop-1',
+    };
+    render(
+      <TurnDurationContext.Provider
+        value={new Map([['stop-1', { ms: 7618, source: 'cli' as const }]])}>
+        <TranscriptItem item={stopped} />
+      </TurnDurationContext.Provider>,
+    );
+    expect(container.querySelector('[data-slot="turn-end"]')?.textContent).toBe(
+      'Stopped by you \u00b7 7.6s \u00b7 $0.18',
+    );
   });
 
   it('marks a cost geniro priced itself as an estimate, and says so on hover', () => {
@@ -1191,7 +1207,7 @@ describe('turn_complete — how long the turn worked', () => {
         item={done({ usage: { costUsd: 0.42, estimatedCostUsd: 0.42 } })}
       />,
     );
-    expect(container.textContent).toBe('✓ done · ≈$0.42');
+    expect(container.textContent).toBe('Done · ≈$0.42');
     const title =
       container.querySelector('[title]')?.getAttribute('title') ?? '';
     expect(title).toContain("geniro's estimate");
@@ -1202,7 +1218,7 @@ describe('turn_complete — how long the turn worked', () => {
     // this row wants either: cheap turns are most turns, and `$0.00` would be
     // the app claiming a measurement it did not take.
     render(<TranscriptItem item={done({ usage: { costUsd: 0.0003 } })} />);
-    expect(container.textContent).toBe('✓ done · $0.0003');
+    expect(container.textContent).toBe('Done · $0.0003');
   });
 });
 
@@ -1402,6 +1418,42 @@ describe('TranscriptItem — a finished reasoning row', () => {
     expect(container.textContent).toContain(summary);
     expect(container.querySelector('[aria-expanded]')).toBeNull();
   });
+
+  it('says how long the agent thought, in the live clock’s format', () => {
+    render(
+      <TranscriptItem
+        item={item('reasoning', { text: 'Weighing it', thoughtMs: 72_400 })}
+        nodes={NODES}
+      />,
+    );
+
+    expect(
+      container.querySelector('[data-slot="thought-for"]')?.textContent,
+    ).toBe('Thought for 1m 12s');
+  });
+
+  it('says no duration for a thought under a second', () => {
+    render(
+      <TranscriptItem
+        item={item('reasoning', { text: 'Weighing it', thoughtMs: 400 })}
+        nodes={NODES}
+      />,
+    );
+
+    expect(container.querySelector('[data-slot="thought-for"]')).toBeNull();
+  });
+
+  it('says no duration on a row that carries none', () => {
+    render(
+      <TranscriptItem
+        item={item('reasoning', { text: 'Weighing it' })}
+        nodes={NODES}
+      />,
+    );
+
+    expect(container.querySelector('[data-slot="thought-for"]')).toBeNull();
+    expect(container.textContent).not.toContain('Thought for');
+  });
 });
 
 describe('TranscriptItem — a message a Stop dropped', () => {
@@ -1542,26 +1594,23 @@ describe('TranscriptItem — team notes', () => {
     seq: 42,
   });
 
-  it('opens the notes popup on the note from a press on the row or its heading, never from its link', () => {
+  it('opens the notes popup from a press on the row, and once from its button', () => {
     const openNote = vi.fn();
     render(
       <TeamNoteOpenContext.Provider value={openNote}>
         <TranscriptItem item={teamNoteItem()} />
       </TeamNoteOpenContext.Provider>,
     );
-    const bubble = container.querySelector<HTMLElement>('[data-role="tool"]')!;
+    const row = container.querySelector<HTMLElement>(
+      '[data-role="team-note"]',
+    )!;
     act(() => {
-      bubble.querySelector<HTMLAnchorElement>('a')?.click();
-    });
-    expect(openNote).not.toHaveBeenCalled();
-
-    act(() => {
-      bubble.querySelector<HTMLElement>('[class*="break-words"]')!.click();
+      row.click();
     });
     expect(openNote).toHaveBeenCalledExactlyOnceWith(42);
 
     act(() => {
-      bubble
+      row
         .querySelector<HTMLButtonElement>(
           'button[aria-label="pitfall team note by orch — open it in notes"]',
         )!
@@ -1573,7 +1622,9 @@ describe('TranscriptItem — team notes', () => {
 
   it('draws the row as plain text where no notes popup is mounted', () => {
     render(<TranscriptItem item={teamNoteItem()} />);
-    expect(container.querySelector('[data-role="tool"] button')).toBeNull();
+    expect(
+      container.querySelector('[data-role="team-note"] button'),
+    ).toBeNull();
   });
 
   it('draws nothing for a team_note row whose payload is not a note', () => {
@@ -1660,7 +1711,7 @@ describe('TranscriptItem — run outcomes', () => {
       />,
     );
     const text = container.textContent ?? '';
-    expect(text).toContain('Manager · outcome');
+    expect(text).toContain('Manager · pull request');
     // The pull request's number, as the row names it.
     expect(text).toContain(`#${outcome.prNumber}`);
     expect(text).toContain('draft');
@@ -2275,5 +2326,132 @@ describe('TranscriptItem — agent interaction rows draw event cards', () => {
     const row = container.querySelector('[data-transcript-seq="41"]');
     expect(row?.getAttribute('data-jump-key')).toBe('row:41');
     expect(row?.querySelector('[data-slot="agent-event-card"]')).not.toBeNull();
+  });
+});
+
+describe('TranscriptItem — a told question its caller answers or passes on', () => {
+  const slot = (name: string): Element | null =>
+    container.querySelector(`[data-slot="agent-event-${name}"]`);
+  const told = item('system', {
+    severity: 'info',
+    message:
+      "Passed Epilogue's question in call-1 to this agent while it was working.",
+    toldWorking: {
+      callId: 'call-1',
+      callee: 'Epilogue',
+      calleeNodeId: 'epilogue',
+      reason: 'asked',
+      question: 'Which color?',
+      options: ['Red', 'Blue'],
+    },
+  });
+  const callerCard = {
+    ...item('approval_request', {
+      id: 'req-1',
+      questions: [{ question: 'Which color?', options: [] }],
+    }),
+    id: 'approval-1',
+    seq: 2,
+  };
+  const answerTool = (seq: number) => ({
+    ...item('tool_call', {
+      name: 'mcp__geniro-run-1__answer_agent',
+      input: { call_id: 'call-1', answer: 'Blue' },
+    }),
+    id: 'tool-1',
+    seq,
+  });
+  const orphanRow = {
+    ...item('system', {
+      severity: 'info',
+      orphanQuestion: {
+        callId: 'call-1',
+        callee: 'Epilogue',
+        calleeNodeId: 'epilogue',
+        outcome: 'continues',
+      },
+    }),
+    id: 'orphan-1',
+    seq: 2,
+  };
+
+  it('draws a told question its caller passed on as its own card, with no text or options', () => {
+    render(
+      <CallAnswerPairsContext.Provider
+        value={pairCallAnswers([told, callerCard])}>
+        <TranscriptItem item={told} nodes={NODES} />
+      </CallAnswerPairsContext.Provider>,
+    );
+    expect(slot('card')?.getAttribute('data-kind')).toBe('asked');
+    expect(slot('text')).toBeNull();
+    expect(container.querySelectorAll('[role="group"] button')).toHaveLength(0);
+    expect(slot('outcome')?.textContent).toContain(
+      'Orchestrator passed this on to you as its own question.',
+    );
+  });
+
+  it('draws a passed-on told question as answered, with the answer, once its caller answers it', () => {
+    render(
+      <CallAnswerPairsContext.Provider
+        value={pairCallAnswers([told, callerCard, answerTool(3)])}>
+        <TranscriptItem item={told} nodes={NODES} />
+      </CallAnswerPairsContext.Provider>,
+    );
+    expect(slot('card')?.getAttribute('data-kind')).toBe('answered');
+    expect(slot('text')).toBeNull();
+    expect(slot('outcome')?.textContent).toContain(
+      'Orchestrator answered: Blue',
+    );
+  });
+
+  it('draws a question its caller answered before raising any card with its text and options', () => {
+    render(
+      <CallAnswerPairsContext.Provider
+        value={pairCallAnswers([
+          told,
+          answerTool(2),
+          { ...callerCard, seq: 3 },
+        ])}>
+        <TranscriptItem item={told} nodes={NODES} />
+      </CallAnswerPairsContext.Provider>,
+    );
+    expect(slot('card')?.getAttribute('data-kind')).toBe('answered');
+    expect(slot('text')?.textContent).toContain('Which color?');
+    expect(container.querySelectorAll('[role="group"] button')).toHaveLength(2);
+    expect(slot('outcome')?.textContent).toContain(
+      'Orchestrator answered: Blue',
+    );
+  });
+
+  it('draws a told question its caller has not answered as the asker’s card, with its text and options', () => {
+    render(<TranscriptItem item={told} nodes={NODES} />);
+    expect(slot('card')?.getAttribute('data-kind')).toBe('asked');
+    expect(slot('text')?.textContent).toContain('Which color?');
+    expect(container.querySelectorAll('[role="group"] button')).toHaveLength(2);
+    expect(slot('outcome')?.textContent).toContain(
+      'Orchestrator answers this — or passes it on to you as its own question.',
+    );
+  });
+
+  it('draws a told question left without an answer as no answer, in red, and not the row saying so', () => {
+    render(
+      <CallAnswerPairsContext.Provider
+        value={pairCallAnswers([told, orphanRow])}>
+        <TranscriptItem item={told} nodes={NODES} />
+      </CallAnswerPairsContext.Provider>,
+    );
+    expect(slot('card')?.getAttribute('data-kind')).toBe('no-answer');
+    expect(slot('text')?.textContent).toContain('Which color?');
+    expect(slot('outcome')?.textContent).toBe(
+      'No turn of its caller was left to answer, so it went on without an answer.',
+    );
+
+    render(
+      <CallAnswerPairsContext.Provider
+        value={pairCallAnswers([told, orphanRow])}>
+        <TranscriptItem item={orphanRow} nodes={NODES} />
+      </CallAnswerPairsContext.Provider>,
+    );
+    expect(container.textContent).toBe('');
   });
 });

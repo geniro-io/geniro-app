@@ -44,7 +44,8 @@ export type GeniroCardKind =
   | 'plugin'
   | 'plan'
   | 'team'
-  | 'thread-start';
+  | 'thread-start'
+  | 'resource';
 
 /**
  * The tools geniro publishes on its own server that tell their story ELSEWHERE
@@ -166,6 +167,20 @@ const GENIRO_TOOLS: Readonly<Record<string, GeniroCardKind | null>> = {
   [PROPOSE_TEAM]: 'team',
   [LEGACY_PROPOSE_TEAM]: 'team',
   [RUN_TEAM]: 'team',
+  // Each write is a card the user presses; a refused call keeps its row (`transcript-groups.ts`).
+  save_project: 'resource',
+  delete_project: 'resource',
+  save_label_instructions: 'resource',
+  delete_label_instructions: 'resource',
+  save_group: 'resource',
+  delete_group: 'resource',
+  delete_team: 'resource',
+  import_team: 'resource',
+  export_team: 'resource',
+  delete_plugin: 'resource',
+  save_settings: 'resource',
+  // A read of the settings copy the window pushed: it draws no card, so its row stays hidden.
+  read_settings: null,
 };
 
 /** The bare tool names, for the matching below. */
@@ -444,4 +459,9 @@ export function isTeamProposalTool(toolName: string | null): boolean {
 /** Whether an approval row is one of geniro's proposed changes: a card with a heading of its own and a diff. */
 export function isProposedChange(toolName: string): boolean {
   return GENIRO_TOOLS[toolName] === 'patch';
+}
+
+/** Whether an approval row is one of the resource tools: a card the user presses, drawn by `ResourceChangeBody`. */
+export function isResourceChangeTool(toolName: string): boolean {
+  return GENIRO_TOOLS[toolName] === 'resource';
 }

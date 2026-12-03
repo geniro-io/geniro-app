@@ -130,6 +130,7 @@ const QUEUE: ProjectQueueDto = {
   eligible: [],
   blocked: [],
   active: [],
+  statusCounts: {},
 };
 
 const SOURCES: RunConfigSources = {
@@ -168,16 +169,17 @@ const meta = {
     project: BILLING,
     projects: [BILLING],
     apis: APIS,
-    handle: null,
     client: null,
     sources: SOURCES,
     queue: QUEUE,
+    banner: null,
     onChanged: () => {},
     onError: () => {},
     onOpenBoard: () => {},
     onOpenTeam: () => {},
     onOpenKnowledge: () => {},
-    onDeleted: () => {},
+    onBack: () => {},
+    onRequestDelete: () => {},
   },
   decorators: [
     (story) => (
@@ -191,8 +193,22 @@ const meta = {
 export default meta;
 type Story = StoryObj<typeof meta>;
 
-/** One project's page: the hero, then its instructions, board and linked configurations as cards. */
+/** One project's page: its header, a summary line, then the Instructions and Settings tabs. */
 export const Billing: Story = {};
+
+/** A project that runs as one agent, offered the library's teams in its Settings. */
+export const OfferedATeam: Story = {
+  args: {
+    onOpenTeams: () => {},
+    sources: {
+      ...SOURCES,
+      teams: [
+        { slug: 'review-crew', name: 'Review crew', memberCount: 2 },
+        { slug: 'dev-team', name: 'Dev Team', memberCount: 6 },
+      ],
+    },
+  },
+};
 
 /** Before the board's queue has been read. */
 export const QueueNotRead: Story = { args: { queue: null } };

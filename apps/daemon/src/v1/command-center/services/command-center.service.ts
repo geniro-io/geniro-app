@@ -2,11 +2,11 @@ import { EntityManager } from '@mikro-orm/sqlite';
 import { Injectable } from '@nestjs/common';
 
 import type { RunWire, ThreadContact } from '../../agents/chat.types';
+import { ItemDao } from '../../agents/dao/item.dao';
 import { RunDao } from '../../agents/dao/run.dao';
 import { ChatService } from '../../agents/services/chat.service';
 import { ThreadInboxService } from '../../agents/services/thread-inbox.service';
 import { TaskDao } from '../../tasks/dao/task.dao';
-import type { Task } from '../../tasks/entity/task.entity';
 import { TeamExecutorService } from '../../teams/services/team-executor.service';
 import {
   type CommandCenterBoard,
@@ -18,6 +18,9 @@ import { CommandCenterRosterDao } from '../dao/command-center-roster.dao';
 import { CommandCenterThreadStartDao } from '../dao/command-center-thread-start.dao';
 import type { CommandCenterRosterEntry } from '../entity/command-center-roster.entity';
 import { boardColumnOf } from '../utils/board-column';
+import { finishKeyHash } from '../utils/finish-key';
+import { cardsByRun, taskRefOf } from '../utils/task-ref';
+import { threadReportOf } from '../utils/thread-report';
 
 const ACTIVITY_MAX = 140;
 
@@ -27,22 +30,14 @@ export interface ActiveThreads {
   runs: RunWire[];
 }
 
-function activityOf(run: RunWire): string | null {
-  const line = run.lastMessage?.replace(/\s+/g, ' ').trim() ?? '';
+function activityOf(text: string | null): string | null {
+  const line = text?.replace(/\s+/g, ' ').trim() ?? '';
   if (line === '') {
     return null;
   }
   return line.length > ACTIVITY_MAX
     ? `${line.slice(0, ACTIVITY_MAX - 1)}…`
     : line;
-}
-
-function cardsByRun(tasks: readonly Task[]): Map<string, Task> {
-  return new Map(
-    tasks.flatMap((task) =>
-      task.runId === null ? [] : [[task.runId, task] as const],
-    ),
-  );
 }
 
 /**
@@ -56,6 +51,7 @@ export class CommandCenterService {
   constructor(
     private readonly em: EntityManager,
     private readonly runDao: RunDao,
+    private readonly itemDao: ItemDao,
     private readonly chats: ChatService,
     private readonly executor: TeamExecutorService,
     private readonly inbox: ThreadInboxService,
@@ -157,6 +153,18 @@ export class CommandCenterService {
         : this.inbox.awaitingRepliesFrom(managerRunId),
     ]);
     const taskOf = cardsByRun(tasks);
+    const columnOf = (run: RunWire): CommandCenterColumn =>
+      boardColumnOf(run, taskOf.get(run.id)?.status ?? null);
+    const agentMessages = await this.itemDao.latestAgentMessageTextPerRun(
+      runs
+        .filter(
+          (run) =>
+            columnOf(run) === 'done' &&
+            (run.outcome?.summary?.trim() ?? '') === '',
+        )
+        .map((run) => run.id),
+      em,
+    );
     const onRoster = new Map(
       rosterRows
         .filter((row) => row.leftAt === null)
@@ -173,25 +181,27 @@ export class CommandCenterService {
       const entry = onRoster.get(run.id);
       const lastMail = lastContact.get(run.id) ?? null;
       const task = taskOf.get(run.id) ?? null;
+      const column = columnOf(run);
+      const report =
+        column === 'done'
+          ? threadReportOf(
+              run.outcome?.summary,
+              agentMessages.get(run.id) ?? null,
+            )
+          : null;
       return {
         run,
-        task:
-          task === null
-            ? null
-            : {
-                id: task.id,
-                identifier: run.taskIdentifier,
-                title: task.title,
-                status: task.status,
-              },
+        task: taskRefOf(run, task),
         handle: entry?.handle ?? null,
         note: entry?.note ?? null,
-        column: boardColumnOf(run, task?.status ?? null),
-        activity: activityOf(run),
+        column,
+        activity: activityOf(column === 'done' ? report : run.lastMessage),
+        report,
         contact: {
           lastAt: lastMail === null ? null : new Date(lastMail).toISOString(),
           awaitingReply: awaiting.has(run.id),
         },
+        finishKey: column === 'done' ? finishKeyHash(run) : null,
       };
     });
     return cards.sort((a, b) =>

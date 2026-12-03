@@ -135,7 +135,7 @@ describe('PairingScreen', () => {
     });
 
     expect(onPaired).not.toHaveBeenCalled();
-    const alert = container.querySelector('[role="alert"]');
+    const alert = container.querySelector('[data-slot="field-error"]');
     expect(alert?.textContent).toBe('Wrong code. 3 attempts left.');
   });
 
@@ -153,10 +153,61 @@ describe('PairingScreen', () => {
       await Promise.resolve();
     });
 
-    const alert = container.querySelector('[role="alert"]');
+    const alert = container.querySelector('[data-slot="field-error"]');
     expect(alert?.textContent).toBe(
       'Too many attempts — try again later. Try again in 3 minutes.',
     );
+  });
+
+  it('holds the button while a lockout stands, until the code is edited', async () => {
+    submitPairingCodeMock.mockResolvedValue({
+      ok: false,
+      message: 'Too many attempts — try again later.',
+      retryAfterMs: 30_000,
+    });
+    render();
+    typeCode('000000');
+
+    await act(async () => {
+      submitForm();
+      await Promise.resolve();
+    });
+    expect(submitButton().disabled).toBe(true);
+    submitForm();
+    expect(submitPairingCodeMock).toHaveBeenCalledTimes(1);
+
+    typeCode('00000');
+    typeCode('000001');
+    expect(submitButton().disabled).toBe(false);
+  });
+
+  it('lets the button go once the lockout runs out', async () => {
+    vi.useFakeTimers();
+    try {
+      submitPairingCodeMock.mockResolvedValue({
+        ok: false,
+        message: 'Too many attempts — try again later.',
+        retryAfterMs: 30_000,
+      });
+      render();
+      typeCode('000000');
+
+      await act(async () => {
+        submitForm();
+        await Promise.resolve();
+      });
+      expect(submitButton().disabled).toBe(true);
+
+      act(() => {
+        vi.advanceTimersByTime(30_000);
+      });
+      expect(submitButton().disabled).toBe(false);
+      expect(
+        container.querySelector('[data-slot="field-error"]')?.textContent,
+      ).toBe('');
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('disables the form while the request is in flight, and re-enables it after', async () => {
@@ -175,6 +226,10 @@ describe('PairingScreen', () => {
 
     expect(submitButton().disabled).toBe(true);
     expect(codeInput().disabled).toBe(true);
+    expect(
+      submitButton().querySelector('[data-slot="button-busy-label"]')
+        ?.textContent,
+    ).toBe('Pairing…');
 
     await act(async () => {
       resolveCall({ ok: true });
@@ -191,6 +246,14 @@ describe('PairingScreen', () => {
     expect(submitPairingCodeMock).not.toHaveBeenCalled();
   });
 
+  it('reserves the error line before any refusal, so an error never moves the button', () => {
+    render();
+
+    const alert = container.querySelector('[data-slot="field-error"]');
+    expect(alert).not.toBeNull();
+    expect(alert?.textContent).toBe('');
+  });
+
   it('clears a previous refusal as soon as the user edits the code again', async () => {
     submitPairingCodeMock.mockResolvedValue({
       ok: false,
@@ -202,10 +265,12 @@ describe('PairingScreen', () => {
       submitForm();
       await Promise.resolve();
     });
-    expect(container.querySelector('[role="alert"]')).not.toBeNull();
+    expect(container.querySelector('[data-slot="field-error"]')).not.toBeNull();
 
     typeCode('654321');
 
-    expect(container.querySelector('[role="alert"]')).toBeNull();
+    expect(
+      container.querySelector('[data-slot="field-error"]')?.textContent,
+    ).toBe('');
   });
 });

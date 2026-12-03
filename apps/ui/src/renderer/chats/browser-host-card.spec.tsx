@@ -3,6 +3,8 @@ import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { verdictOf } from '../__tests__/receipt';
+import { CardLayoutProvider } from '../components/transcript-card';
 import { ApprovalCard } from './approval-card';
 import {
   BrowserHostCard,
@@ -43,6 +45,51 @@ function press(label: string): void {
   act(() => button(label)!.click());
 }
 
+describe('the new-host card in the gallery layout', () => {
+  it('draws Approve and Allow for this session from the left of the footer bar, and Deny last, pushed to its far end', () => {
+    act(() =>
+      root.render(
+        <CardLayoutProvider value="gallery">
+          <BrowserHostCard
+            request={REQUEST}
+            verdict={null}
+            onRespond={vi.fn()}
+          />
+        </CardLayoutProvider>,
+      ),
+    );
+    const footer = container.querySelector<HTMLElement>(
+      '[data-slot="transcript-card-footer"]',
+    )!;
+    expect(footer.dataset.layout).toBe('gallery');
+    const buttons = [...footer.querySelectorAll('button')];
+    expect(buttons.map((b) => b.textContent)).toEqual([
+      'Approve',
+      'Allow for this session',
+      'Deny',
+    ]);
+    expect(buttons[2]!.className).toContain('ml-auto');
+    expect(buttons[2]!.parentElement!.className).not.toContain(
+      'justify-center',
+    );
+  });
+});
+
+describe('the new-host card in the manager chat', () => {
+  it('keeps Deny pushed to the far end of its row', () => {
+    act(() =>
+      root.render(
+        <BrowserHostCard
+          request={REQUEST}
+          verdict={null}
+          onRespond={vi.fn()}
+        />,
+      ),
+    );
+    expect(button('Deny')!.className).toContain('ml-auto');
+  });
+});
+
 describe('the new-host card', () => {
   it('names the agent and the host, with the whole address beneath', () => {
     act(() =>
@@ -55,7 +102,10 @@ describe('the new-host card', () => {
       ),
     );
     expect(container.textContent).toContain(
-      'QA wants to open staging.acme.dev in the browser',
+      'QA wants to open staging.acme.dev',
+    );
+    expect(container.textContent).toContain(
+      'First visit to this site in this chat.',
     );
     expect(container.textContent).toContain('https://staging.acme.dev/login');
   });
@@ -121,9 +171,27 @@ describe('the new-host card', () => {
         />,
       ),
     );
-    expect(container.textContent).toContain('✓ approved');
-    expect(container.textContent).toContain('Allow for this session');
-    expect(container.querySelectorAll('button')).toHaveLength(0);
+    expect(verdictOf(container!).dataset.outcome).toBe('yes');
+    expect(verdictOf(container!).textContent).toContain('You approved');
+    expect(verdictOf(container!).textContent).toContain(
+      'Allow for this session',
+    );
+    expect(container!.querySelectorAll('[data-slot="button"]')).toHaveLength(0);
+  });
+
+  it('keeps a settled host request drawn whole, with no receipt to open', () => {
+    act(() =>
+      root.render(
+        <BrowserHostCard
+          request={REQUEST}
+          verdict
+          verdictOption="Allow for this session"
+          onRespond={vi.fn()}
+        />,
+      ),
+    );
+    expect(container.textContent).toContain('staging.acme.dev');
+    expect(container.querySelector('[data-slot="receipt"] button')).toBeNull();
   });
 
   it('holds both approving buttons behind a hazard acknowledgement', () => {
@@ -169,7 +237,7 @@ describe('an approval row for browser_host', () => {
     expect(container.querySelector('[data-slot="browser-host-card"]')).toBe(
       null,
     );
-    expect(container.textContent).toContain('Agent asks to run a tool');
+    expect(container.textContent).toContain('Agent wants to run a tool');
     expect(button('Approve')).toBeDefined();
     expect(button('Deny')).toBeDefined();
   });

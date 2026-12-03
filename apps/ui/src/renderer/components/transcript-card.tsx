@@ -1,0 +1,314 @@
+import { Check, ChevronDown, X } from 'lucide-react';
+import type * as React from 'react';
+import { createContext, useContext } from 'react';
+
+import { AttentionBar } from './attention-bar';
+import { Row, RowText } from './ui/row';
+import { cn } from './ui/utils';
+
+/**
+ * The one block of the transcript: a tonal ground, radius 10, no border. A card
+ * that needs the user carries the straight attention bar and an attention kind
+ * icon; a docked one (pinned above the composer) adds a hairline ring.
+ */
+export function TranscriptCard({
+  needsYou = false,
+  docked = false,
+  className,
+  children,
+  ...props
+}: {
+  needsYou?: boolean;
+  docked?: boolean;
+} & React.ComponentProps<'div'>): React.JSX.Element {
+  return (
+    <div
+      data-slot="transcript-card"
+      data-needs-you={needsYou ? '' : undefined}
+      className={cn(
+        'group/card relative min-w-0 overflow-hidden rounded-card bg-card text-[13px] text-foreground',
+        docked && 'shadow-[0_0_0_1px_var(--border)]',
+        className,
+      )}
+      {...props}>
+      {needsYou ? <AttentionBar inset="card" /> : null}
+      {children}
+    </div>
+  );
+}
+
+/**
+ * A card's header row, 36px: kind icon, title, a muted meta, and whatever the
+ * card puts at the right (a count, a state, Open and a menu).
+ */
+export function TranscriptCardHeader({
+  icon,
+  title,
+  chips,
+  meta,
+  aside,
+  className,
+}: {
+  icon?: React.ReactNode;
+  title: React.ReactNode;
+  /**
+   * Labels drawn after the title on the same line (a thread's pull request,
+   * board card and project). In the gallery the title keeps its width up to
+   * half the row and the labels give way, so the thread stays readable.
+   */
+  chips?: React.ReactNode;
+  meta?: React.ReactNode;
+  aside?: React.ReactNode;
+  className?: string;
+}): React.JSX.Element {
+  const gallery = useCardLayout() === 'gallery';
+  return (
+    <Row
+      gap={2}
+      data-slot="transcript-card-header"
+      className={cn(
+        'min-h-[36px] pr-[10px] pl-[12px] text-[13px]',
+        gallery && 'max-sm:flex-wrap max-sm:gap-y-1',
+        'group-data-[needs-you]/card:[&>[data-slot=card-kind-icon]]:text-attention',
+        className,
+      )}>
+      {icon === undefined ? null : (
+        <span
+          data-slot="card-kind-icon"
+          className="flex shrink-0 items-center text-muted-foreground [&_svg]:size-[14px]">
+          {icon}
+        </span>
+      )}
+      <RowText
+        className={cn(
+          'font-medium',
+          gallery && 'max-sm:flex-1 max-sm:basis-0 sm:max-w-1/2 sm:shrink-0',
+        )}>
+        {title}
+      </RowText>
+      {chips === undefined || chips === null ? null : (
+        <span
+          data-slot="transcript-card-chips"
+          className={cn(
+            'flex min-w-0 shrink items-center gap-1.5',
+            gallery && 'max-sm:basis-full',
+          )}>
+          {chips}
+        </span>
+      )}
+      {meta === undefined || meta === null ? null : (
+        <span className="shrink-0 text-[12px] whitespace-nowrap text-hint">
+          {meta}
+        </span>
+      )}
+      {aside === undefined || aside === null ? null : (
+        <Row
+          gap={2}
+          className="ml-auto shrink-0 pl-[8px] text-[12px] whitespace-nowrap text-hint">
+          {aside}
+        </Row>
+      )}
+    </Row>
+  );
+}
+
+/** A card's body: 12px at the sides and the bottom; as the card's first block, 10px above too, so its first line sits where a header's would. */
+export function TranscriptCardBody({
+  className,
+  ...props
+}: React.ComponentProps<'div'>): React.JSX.Element {
+  return (
+    <div
+      data-slot="transcript-card-body"
+      className={cn('px-[12px] pb-[12px] first:pt-[10px]', className)}
+      {...props}
+    />
+  );
+}
+
+export type CardLayout = 'chat' | 'gallery' | 'docked';
+
+const CardLayoutContext = createContext<CardLayout>('chat');
+
+/** The layout the cards below it take: the Needs you gallery draws its own title row and a footer bar with the age; the manager chat keeps its look; a card docked above the composer leaves its fold to the dock's header row. */
+export const CardLayoutProvider = CardLayoutContext.Provider;
+
+export function useCardLayout(): CardLayout {
+  return useContext(CardLayoutContext);
+}
+
+/** A plain action button in a gallery card's row: the sheet's button on a desk, the touch height on a phone. */
+export const GALLERY_ACTION_CLASS = 'max-sm:h-touch';
+
+/**
+ * A card's action row: buttons 8px apart, the primary first and a refusal
+ * pushed to the right. In the gallery it is a bar under a hairline across the
+ * card, ending in its age (`CardAge`), and each button takes the phone's
+ * touch height (`GALLERY_ACTION_CLASS`).
+ */
+export function TranscriptCardFooter({
+  className,
+  ...props
+}: React.ComponentProps<'div'>): React.JSX.Element {
+  const layout = useCardLayout();
+  return (
+    <div
+      data-slot="transcript-card-footer"
+      data-layout={layout}
+      className={cn(
+        'flex flex-wrap items-center gap-[8px] px-[12px] pb-[12px]',
+        layout === 'gallery' &&
+          'mt-[4px] border-t border-border/60 pt-[12px] max-sm:gap-y-[10px]',
+        className,
+      )}
+      {...props}
+    />
+  );
+}
+
+/** The age of a gallery card, the last item of its footer bar; nothing in the chat. */
+export function CardAge({
+  children,
+}: {
+  children?: React.ReactNode;
+}): React.JSX.Element | null {
+  const layout = useCardLayout();
+  if (
+    layout !== 'gallery' ||
+    children === null ||
+    children === undefined ||
+    children === false ||
+    children === ''
+  ) {
+    return null;
+  }
+  return (
+    <span
+      data-slot="transcript-card-age"
+      className="text-[12px] whitespace-nowrap text-hint tabular-nums">
+      {children}
+    </span>
+  );
+}
+
+/**
+ * An event in the transcript — a milestone, a memory write, a team note, a
+ * goal: one quiet line, icon, what happened, the time. Never a card.
+ */
+export function EventRow({
+  icon,
+  children,
+  time,
+  className,
+  ...props
+}: {
+  icon: React.ReactNode;
+  time?: React.ReactNode;
+} & Omit<React.ComponentProps<'div'>, 'children'> & {
+    children: React.ReactNode;
+  }): React.JSX.Element {
+  return (
+    <Row
+      gap={2}
+      data-slot="event-row"
+      className={cn(
+        'min-h-[24px] text-[12.5px] text-muted-foreground [&_b]:font-medium [&_b]:text-foreground',
+        className,
+      )}
+      {...props}>
+      <span className="flex shrink-0 items-center text-hint [&_svg]:size-[14px]">
+        {icon}
+      </span>
+      <RowText>{children}</RowText>
+      {time === undefined || time === null ? null : (
+        <span className="ml-auto shrink-0 pl-[8px] text-[12px] text-hint tabular-nums">
+          {time}
+        </span>
+      )}
+    </Row>
+  );
+}
+
+/**
+ * One line saying what the user answered — "You approved · pnpm db:migrate ·
+ * 15:31" — with a glyph in the outcome's colour: the verdict at an answered
+ * card's foot, or, given `onToggle`, a receipt that opens onto the card.
+ */
+export function ReceiptRow({
+  outcome,
+  verb,
+  detail,
+  time,
+  open,
+  onToggle,
+  children,
+  className,
+}: {
+  outcome: 'yes' | 'no';
+  /** "You approved", "You answered", "You declined". */
+  verb: string;
+  detail?: React.ReactNode;
+  time?: React.ReactNode;
+  open?: boolean;
+  onToggle?: () => void;
+  /** The answered card, drawn under the line while open. */
+  children?: React.ReactNode;
+  className?: string;
+}): React.JSX.Element {
+  const line = (
+    <>
+      <span
+        data-slot="receipt-glyph"
+        className={cn(
+          'flex shrink-0 items-center [&_svg]:size-[14px]',
+          outcome === 'yes' ? 'text-success' : 'text-destructive',
+        )}>
+        {outcome === 'yes' ? (
+          <Check aria-hidden="true" />
+        ) : (
+          <X aria-hidden="true" />
+        )}
+      </span>
+      <span className="shrink-0 font-medium text-foreground">{verb}</span>
+      {detail === undefined || detail === null ? null : (
+        <RowText>{detail}</RowText>
+      )}
+      {time === undefined || time === null ? null : (
+        <span className="ml-auto shrink-0 pl-[8px] text-[12px] text-hint tabular-nums">
+          {time}
+        </span>
+      )}
+      {onToggle === undefined ? null : (
+        <ChevronDown
+          aria-hidden="true"
+          className={cn(
+            'size-[14px] shrink-0 text-hint transition-transform duration-fast ease-standard',
+            open !== true && '-rotate-90',
+          )}
+        />
+      )}
+    </>
+  );
+  return (
+    <div data-slot="receipt" className={cn('min-w-0', className)}>
+      {onToggle === undefined ? (
+        <Row
+          gap={2}
+          className="min-h-[24px] text-[12.5px] text-muted-foreground">
+          {line}
+        </Row>
+      ) : (
+        <button
+          type="button"
+          aria-expanded={open === true}
+          onClick={onToggle}
+          className="flex min-h-[24px] w-full min-w-0 cursor-pointer items-center gap-[8px] rounded-md text-left text-[12.5px] text-muted-foreground transition-colors is-hover:text-foreground focus-outline">
+          {line}
+        </button>
+      )}
+      {open === true && children !== undefined ? (
+        <div className="mt-[6px]">{children}</div>
+      ) : null}
+    </div>
+  );
+}

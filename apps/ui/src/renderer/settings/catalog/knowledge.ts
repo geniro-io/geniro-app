@@ -1,0 +1,12 @@
+import { defineSettings } from '../settings-catalog';
+
+export const KNOWLEDGE_SETTINGS = defineSettings('knowledge', {
+  agentKnowledge: {
+    label: 'Agent knowledge',
+    hint: 'On: every agent, whichever program runs it, gets tools to search and read your documents, and a short index of them in its instructions. Off: agents do not know the documents exist; they stay here for you to read and edit. Turn it off if you want agents to work only from what you tell them in the chat.',
+  },
+  agentWrites: {
+    label: 'Agent writes',
+    hint: "Decides what happens when an agent wants to save or change a document. Wait for my review: nothing changes until you approve it, so you see each proposal first. Saved at once: the document is written immediately and agents can find it by search, but it is not added to every chat's index until you load it there. Agents only read: agents cannot save or change documents at all. This setting only matters while Agent knowledge is on.",
+  },
+});

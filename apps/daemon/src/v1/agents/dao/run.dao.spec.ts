@@ -66,6 +66,29 @@ describe('RunDao (in-memory sqlite)', () => {
     expect(run!.createdAt.toISOString()).toBe(old.toISOString());
   });
 
+  describe('clearChatRestartContinuations', () => {
+    it("forgets every chat's continuation record and keeps every team run's", async () => {
+      await dao.create({
+        id: 'chat-1',
+        teamId: null,
+        restartContinuation: '{"cause":"restart"}',
+      });
+      await dao.create({
+        id: 'team-1',
+        teamId: 'crew',
+        restartContinuation: '{"cause":"unknown","held":true}',
+      });
+
+      await dao.clearChatRestartContinuations();
+
+      const fresh = new RunDao(orm.em.fork());
+      expect((await fresh.getById('chat-1'))!.restartContinuation).toBeNull();
+      expect((await fresh.getById('team-1'))!.restartContinuation).toBe(
+        '{"cause":"unknown","held":true}',
+      );
+    });
+  });
+
   describe('existingIds', () => {
     it('answers the ids of the runs that still exist, archived ones included, and nothing for a run deleted or never made', async () => {
       await dao.create({ id: 'live-1', archivedAt: null });
@@ -289,6 +312,93 @@ describe('RunDao (in-memory sqlite)', () => {
       expect(
         (await dao.listEditingTeam('review-team')).map((run) => run.id),
       ).toHaveLength(2);
+    });
+
+    it('lists the five system chats only with includeSystem, never a lessons reflection, its check, the command center or a team run', async () => {
+      const chat = await dao.create({ createdAt: new Date(1_000) });
+      const threadAnalysis = await dao.create({
+        createdAt: new Date(2_000),
+        analysisSourceRunId: chat.id,
+      });
+      const teamAnalysis = await dao.create({
+        createdAt: new Date(3_000),
+        analysisTeamSlug: 'review-team',
+      });
+      const systemAnalysis = await dao.create({
+        createdAt: new Date(4_000),
+        analysisPurpose: 'system',
+      });
+      const builder = await dao.create({
+        createdAt: new Date(5_000),
+        editsTeamSlug: 'review-team',
+      });
+      const project = await dao.create({
+        createdAt: new Date(6_000),
+        editsProjectId: 'p1',
+        archivedAt: new Date(9_000),
+      });
+      const lessons = await dao.create({
+        createdAt: new Date(7_000),
+        analysisSourceRunId: chat.id,
+        analysisPurpose: 'lessons',
+      });
+      const lessonsCheck = await dao.create({
+        createdAt: new Date(8_000),
+        analysisSourceRunId: chat.id,
+        analysisPurpose: 'lessons_check',
+      });
+      const manager = await dao.create({
+        createdAt: new Date(8_500),
+        commandCenter: true,
+      });
+      const teamRun = await dao.create({
+        createdAt: new Date(8_700),
+        teamId: 'team-1',
+      });
+
+      const listed = (
+        await dao.listChats('all', undefined, {}, { includeSystem: true })
+      ).map((run) => run.id);
+      expect(listed).toEqual([
+        project.id,
+        builder.id,
+        systemAnalysis.id,
+        teamAnalysis.id,
+        threadAnalysis.id,
+        chat.id,
+      ]);
+      for (const hidden of [lessons, lessonsCheck, manager, teamRun]) {
+        expect(listed).not.toContain(hidden.id);
+      }
+      expect(
+        (
+          await dao.listChats('active', undefined, {}, { includeSystem: true })
+        ).map((run) => run.id),
+      ).not.toContain(project.id);
+      expect((await dao.listChats('all')).map((run) => run.id)).toEqual([
+        chat.id,
+      ]);
+      expect(
+        await dao.listChats('all', undefined, { runId: builder.id }),
+      ).toEqual([]);
+      expect(
+        (
+          await dao.listChats(
+            'all',
+            undefined,
+            { runId: builder.id },
+            { includeSystem: true },
+          )
+        ).map((run) => run.id),
+      ).toEqual([builder.id]);
+      expect(
+        await dao.listChats(
+          'all',
+          undefined,
+          { runId: lessons.id },
+          { includeSystem: true },
+        ),
+      ).toEqual([]);
     });
 
     it('leaves a project’s own chat out of EVERY scope, and finds it by its project apart from a builder chat bound to one', async () => {
@@ -1375,6 +1485,8 @@ describe('RunDao (in-memory sqlite)', () => {
 
       expect(await dao.readWork(run.id)).toEqual({
         workedMs: 500,
+        heldMs: null,
+        unfinishedMs: null,
         toolCalls: 3,
         promptCacheExpiresAt: null,
         promptCacheTtlMs: null,
@@ -1390,6 +1502,8 @@ describe('RunDao (in-memory sqlite)', () => {
 
       expect(await dao.readWork(run.id)).toEqual({
         workedMs: null,
+        heldMs: null,
+        unfinishedMs: null,
         toolCalls: null,
         promptCacheExpiresAt: null,
         promptCacheTtlMs: null,
@@ -1649,7 +1763,6 @@ describe('RunDao (in-memory sqlite)', () => {
       teamBaseSnapshot: '{"name":"Builders"}',
       teamOverlaySnapshot: null,
       teamDeparted: null,
-      currentLead: 'agent',
       agentKind: null,
       approval: null,
     };
@@ -1672,7 +1785,6 @@ describe('RunDao (in-memory sqlite)', () => {
         teamOrigin: 'chat',
         teamSnapshot: '{"name":"Builders"}',
         teamBaseSnapshot: '{"name":"Builders"}',
-        currentLead: 'agent',
         agentKind: null,
         approval: null,
       });
@@ -1736,6 +1848,48 @@ describe('RunDao (in-memory sqlite)', () => {
         teamOrigin: null,
         agentKind: 'claude',
       });
+    });
+  });
+
+  describe('rememberAdjustments', () => {
+    it('raises the card-held time and never lowers it', async () => {
+      await dao.create({ id: 'held-run', teamId: null });
+
+      await dao.rememberAdjustments('held-run', {
+        heldMs: 7_200_000,
+        unfinishedMs: 0,
+      });
+      await dao.rememberAdjustments('held-run', {
+        heldMs: 1_800_000,
+        unfinishedMs: 0,
+      });
+      expect(
+        (await new RunDao(orm.em.fork()).getById('held-run'))!.heldMs,
+      ).toBe(7_200_000);
+
+      await dao.rememberAdjustments('held-run', {
+        heldMs: 9_000_000,
+        unfinishedMs: 0,
+      });
+      expect(
+        (await new RunDao(orm.em.fork()).getById('held-run'))!.heldMs,
+      ).toBe(9_000_000);
+    });
+
+    it("raises a failed or stopped turn's time on its own, leaving the other figure", async () => {
+      await dao.create({ id: 'held-run', teamId: null });
+
+      await dao.rememberAdjustments('held-run', {
+        heldMs: 0,
+        unfinishedMs: 600_000,
+      });
+      await dao.rememberAdjustments('held-run', {
+        heldMs: 0,
+        unfinishedMs: 300_000,
+      });
+      const row = (await new RunDao(orm.em.fork()).getById('held-run'))!;
+      expect(row.unfinishedMs).toBe(600_000);
+      expect(row.heldMs).toBeNull();
     });
   });
 });

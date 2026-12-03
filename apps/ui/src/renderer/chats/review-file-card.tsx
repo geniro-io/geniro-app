@@ -150,39 +150,6 @@ function highlightedHunk(hunk: DiffHunk, language: string | null): ReactNode[] {
   return code;
 }
 
-/** GitHub's five squares: how much of the change adds and how much removes. */
-function ChangeBar({
-  added,
-  removed,
-}: {
-  added: number | null;
-  removed: number | null;
-}): React.JSX.Element | null {
-  const total = (added ?? 0) + (removed ?? 0);
-  if (added === null || removed === null || total === 0) {
-    return null;
-  }
-  const green = Math.round((added / total) * 5);
-  const red = Math.min(5 - green, Math.round((removed / total) * 5));
-  return (
-    <span aria-hidden className="flex gap-px">
-      {Array.from({ length: 5 }, (_, index) => (
-        <span
-          key={index}
-          className={cn(
-            'size-2 rounded-[1px]',
-            index < green
-              ? 'bg-success'
-              : index < green + red
-                ? 'bg-destructive'
-                : 'bg-muted-foreground/25',
-          )}
-        />
-      ))}
-    </span>
-  );
-}
-
 function newEnd(hunk: DiffHunk): number {
   return hunk.newStart + Math.max(hunk.newLines, 1) - 1;
 }
@@ -257,10 +224,9 @@ export function ReviewFileCard({
           )}
           {change.path}
         </span>
-        <CopyButton text={change.path} label="Copy path" className="size-6" />
+        <CopyButton text={change.path} label="Copy path" />
         <span className={cn('text-xs', meta.className)}>{meta.label}</span>
         <DiffFigures added={change.added} removed={change.removed} />
-        <ChangeBar added={change.added} removed={change.removed} />
         {openCount > 0 ? (
           <span className="text-xs text-muted-foreground tabular-nums">
             {openCount} {openCount === 1 ? 'comment' : 'comments'}
@@ -276,7 +242,7 @@ export function ReviewFileCard({
             type="button"
             variant="ghost"
             size="icon"
-            className="size-7 text-muted-foreground"
+            className="text-muted-foreground"
             aria-label={`Comment on ${change.path}`}
             title="Comment on the whole file"
             onClick={() => {

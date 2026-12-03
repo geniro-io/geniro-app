@@ -45,7 +45,7 @@ function withState(
       browserState: () => Promise.resolve(state),
     });
     return (
-      <div className="h-[520px] w-[440px] border border-border">{story()}</div>
+      <div className="h-[440px] w-[560px] border border-border">{story()}</div>
     );
   };
 }
@@ -62,8 +62,19 @@ type Story = StoryObj<typeof meta>;
 export const Page: Story = {
   decorators: [
     withState([
-      tab(),
-      tab({ id: 't2', title: 'Docs', url: 'https://docs.acme.dev/' }),
+      tab({
+        title: 'Idempotent requests — Stripe',
+        url: 'https://docs.stripe.com/api/idempotent_requests',
+        color: 'green',
+        openedBy: 'Tess',
+        drivenBy: 'Tess',
+      }),
+      tab({
+        id: 't2',
+        title: '',
+        url: 'http://localhost:3000/',
+        color: null,
+      }),
     ]),
   ],
 };
@@ -81,6 +92,10 @@ export const OwnCookies: Story = {
 };
 
 export const NewTab: Story = {
+  decorators: [withState([tab({ url: '', title: '', canGoBack: false })])],
+};
+
+export const NewTabWithRecent: Story = {
   decorators: [
     withState([tab({ url: '', title: '' })], {
       recent: ['https://staging.acme.dev/login', 'https://docs.acme.dev/'],

@@ -16,6 +16,7 @@ import {
   readTeamSource,
   sameBackupOf,
 } from '../../teams/utils/team-backup';
+import { diffTeams } from '../../teams/utils/team-diff';
 import {
   canonicalGraphJson,
   canonicalGraphOf,
@@ -190,10 +191,18 @@ export class TeamVersionsService {
     }
     const before = canonicalGraphYaml(previous.graph);
     const after = canonicalGraphYaml(next.graph);
+    const beforeTeam = teamOfCanonical(previous.graph);
+    const afterTeam = teamOfCanonical(next.graph);
     const changes =
-      before === null || after === null
+      before === null ||
+      after === null ||
+      beforeTeam === null ||
+      afterTeam === null
         ? null
-        : versionDiff(slug, before, after);
+        : {
+            ...versionDiff(slug, before, after),
+            teamDiff: diffTeams(beforeTeam, afterTeam),
+          };
     if (this.diffs.size >= DIFF_CACHE_LIMIT) {
       this.diffs.clear();
     }
@@ -225,7 +234,7 @@ function facedAs(member: Team['members'][number], current: Team) {
   return avatar === undefined ? rest : { ...rest, avatar };
 }
 
-/** `graph`'s members, trigger, blocks, mode, cap and stages under `current`'s name and description. */
+/** `graph`'s members, trigger, blocks, cap and stages under `current`'s name and description. */
 function restoredTeam(graph: Team, current: Team): Team {
   return {
     name: current.name,
@@ -235,7 +244,6 @@ function restoredTeam(graph: Team, current: Team): Team {
     ...(graph.maxActiveTurns === undefined
       ? {}
       : { maxActiveTurns: graph.maxActiveTurns }),
-    mode: graph.mode,
     members: graph.members.map((member) => facedAs(member, current)),
     triggers: graph.triggers,
     instructionBlocks: graph.instructionBlocks,

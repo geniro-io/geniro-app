@@ -81,6 +81,14 @@ export class Task extends TimestampsEntity {
   @Property({ type: 'text' })
   labels: string = '[]';
 
+  /**
+   * JSON-encoded ids of the cards of the same project this card waits on, on
+   * `labels`' reasoning. A deleted card's id may linger here; every reader
+   * drops it, since a deleted blocker no longer blocks.
+   */
+  @Property({ type: 'text' })
+  blockedBy: string = '[]';
+
   @Property({ type: 'string' })
   source: TaskSource = 'geniro';
 

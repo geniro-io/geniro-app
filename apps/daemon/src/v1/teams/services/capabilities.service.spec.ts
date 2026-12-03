@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 
 import { freshVocabularyStore } from '../../agents/adapters/__tests__/fresh-vocabulary-store';
+import { AGENT_OPTION_TIMING } from '../../agents/adapters/adapter.types';
 import { ClaudeAdapter } from '../../agents/adapters/claude/claude.adapter';
 import type { ClaudeModeProbe } from '../../agents/adapters/claude/claude.types';
 import { CodexAdapter } from '../../agents/adapters/codex/codex.adapter';
@@ -282,6 +283,33 @@ describe('CapabilitiesService — token and cost usage', () => {
   });
 });
 
+describe('CapabilitiesService — the MCP allow list', () => {
+  it('offers it on claude and carries a reason on every CLI that cannot apply it', () => {
+    const rows = new Map(
+      service()
+        .service.capabilitiesWire()
+        .mcpAllowLists.map((r) => [r.agent, r.unavailableReason]),
+    );
+
+    expect([...rows.keys()]).toEqual([...registry().all().keys()]);
+    expect(rows.get('claude')).toBeNull();
+    expect(rows.get('cursor-agent')).toEqual(expect.any(String));
+    expect(rows.get('codex')).toEqual(expect.any(String));
+  });
+
+  it('names the account connectors only for a CLI whose listing marks them', () => {
+    const prefixes = new Map(
+      service()
+        .service.capabilitiesWire()
+        .mcpAllowLists.map((r) => [r.agent, r.accountConnectorPrefix]),
+    );
+
+    expect(prefixes.get('claude')).toBe('claude.ai ');
+    expect(prefixes.get('cursor-agent')).toBeNull();
+    expect(prefixes.get('codex')).toBeNull();
+  });
+});
+
 describe('CapabilitiesService — the reasoning-effort picker', () => {
   const efforts = (): Map<string, string | null> =>
     new Map(
@@ -418,17 +446,28 @@ describe('CapabilitiesService — each CLI’s own switches', () => {
     );
   });
 
-  it('states the two shipped switches with the defaults their runs have always had', () => {
+  it('states the two shipped switches with their defaults', () => {
     expect(
       options()
         .get('claude')
         ?.map((option) => [option.id, option.defaultValue]),
-    ).toEqual([['browserTools', false]]);
+    ).toEqual([['browserTools', true]]);
     expect(
       options()
         .get('cursor-agent')
         ?.map((option) => [option.id, option.defaultValue]),
     ).toEqual([['maxMode', true]]);
+  });
+
+  it('says on every switch that it applies from each chat’s next message', () => {
+    const descriptions = [...options().values()]
+      .flat()
+      .map((option) => option.description);
+    expect(descriptions).toHaveLength(2);
+    for (const description of descriptions) {
+      expect(description.endsWith(` ${AGENT_OPTION_TIMING}`)).toBe(true);
+      expect(description).not.toContain('new chats');
+    }
   });
 });
 

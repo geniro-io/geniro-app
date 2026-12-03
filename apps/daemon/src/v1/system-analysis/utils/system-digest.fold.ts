@@ -21,6 +21,7 @@ import {
   type PeriodToolError,
   SYSTEM_ANALYSIS_MAX_THREADS,
   SYSTEM_DIGEST_GONE_FLAGS,
+  SYSTEM_DIGEST_SYSTEM_THREADS,
   SYSTEM_DIGEST_TOOL_ERROR_CHARS,
   SYSTEM_DIGEST_TOOL_ERRORS,
   SYSTEM_DIGEST_TOOL_ERRORS_PER_THREAD,
@@ -112,6 +113,7 @@ const SYSTEM_KINDS: ReadonlySet<AgentFlagRunKind> = new Set([
   'team_analysis',
   'lessons',
   'lessons_check',
+  'system_analysis',
 ]);
 
 /** What a failed geniro call is signed by when its error text could not be read. */
@@ -148,6 +150,27 @@ export function failedToolCallsByKind(
     }
   }
   return byKind;
+}
+
+/**
+ * Keeps the items of a ranked list in order, each group only while it holds
+ * fewer than its cap: geniro's own threads and the user's are capped apart, so
+ * a full group never takes the other's place.
+ */
+export function withSystemSlots<T>(
+  ranked: readonly T[],
+  kindOf: (item: T) => AgentFlagRunKind,
+  caps: { user: number; system: number },
+): T[] {
+  const taken = { user: 0, system: 0 };
+  return ranked.filter((item) => {
+    const group = SYSTEM_KINDS.has(kindOf(item)) ? 'system' : 'user';
+    if (taken[group] >= caps[group]) {
+      return false;
+    }
+    taken[group] += 1;
+    return true;
+  });
 }
 
 function failedToolsOf(
@@ -208,7 +231,9 @@ function toolErrorOf(
  * The period's troubled threads, ranked: what a system analysis reads. Pure —
  * the service gathers the rows. A thread with no signal is left out; ties go
  * to the newest activity, then the run id, so the same rows always rank the
- * same way. Failed calls are counted over every candidate, ranked or not.
+ * same way. Up to SYSTEM_ANALYSIS_MAX_THREADS of the user's threads are pinned
+ * and up to SYSTEM_DIGEST_SYSTEM_THREADS of geniro's own, each group in that
+ * order. Failed calls are counted over every candidate, ranked or not.
  */
 export function foldSystemDigest(input: {
   period: SystemPeriod;
@@ -266,9 +291,14 @@ export function foldSystemDigest(input: {
         a.thread.runId.localeCompare(b.thread.runId),
     );
   const scored = ranked.filter(({ thread }) => thread.score > 0);
-  const threads = scored
-    .slice(0, SYSTEM_ANALYSIS_MAX_THREADS)
-    .map(({ thread }) => thread);
+  const threads = withSystemSlots(
+    scored.map(({ thread }) => thread),
+    (thread) => thread.kind,
+    {
+      user: SYSTEM_ANALYSIS_MAX_THREADS,
+      system: SYSTEM_DIGEST_SYSTEM_THREADS,
+    },
+  );
   const read = new Set(threads.map((thread) => thread.runId));
   const allCalls = input.candidates.flatMap(
     (candidate) => candidate.failedTools,

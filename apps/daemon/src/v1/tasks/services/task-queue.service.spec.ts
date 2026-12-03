@@ -166,6 +166,23 @@ describe('TaskQueueService (in-memory sqlite)', () => {
     await em.flush();
   }
 
+  it('answers how many cards stand in each column of the board', async () => {
+    await addTask('waiting', 'todo', 0);
+    await addTask('reviewing', 'in_review', 0);
+    await addTask('broke', 'failed', 0);
+
+    const queue = await service.read(projectId);
+
+    expect(queue.statusCounts).toEqual({
+      backlog: 0,
+      todo: 1,
+      in_progress: 0,
+      in_review: 1,
+      done: 0,
+      failed: 1,
+    });
+  });
+
   it('hands out the intake column, oldest first, when nothing is running', async () => {
     await addTask('second', 'todo', 1);
     await addTask('first', 'todo', 0);
@@ -401,6 +418,67 @@ describe('TaskQueueService (in-memory sqlite)', () => {
     // Drawn as working rather than as refused — nothing about it is broken.
     expect(queue.blocked).toEqual([]);
     expect(queue.active.map((row) => row.runId)).toEqual([live.id]);
+  });
+
+  describe('a card whose run finished', () => {
+    async function addFinishedRun(teamId: string | null): Promise<Run> {
+      const run = await runDao.create({
+        status: 'completed',
+        agentKind: 'claude',
+        teamId,
+      });
+      await em.flush();
+      return run;
+    }
+
+    it.each([
+      ['chat', null],
+      ['team', 'dev-team'],
+    ] as const)(
+      'is neither handed out nor blocked from an in_progress intake, for a finished %s run',
+      async (_kind, teamId) => {
+        await arm({ autopilotIntakeStatus: 'in_progress' });
+        const run = await addFinishedRun(teamId);
+        await addTask('finished', 'in_progress', 0, run.id);
+        await addTask('waiting', 'in_progress', 1);
+
+        const queue = await service.read(projectId);
+
+        expect(queue.eligible.map((task) => task.title)).toEqual(['waiting']);
+        expect(queue.blocked).toEqual([]);
+      },
+    );
+
+    it.each(['todo', 'backlog'] as const)(
+      'is still handed out from a %s intake, as it always was',
+      async (intake) => {
+        await arm({ autopilotIntakeStatus: intake });
+        const run = await addFinishedRun(null);
+        await addTask('finished', intake, 0, run.id);
+
+        const queue = await service.read(projectId);
+
+        expect(queue.eligible.map((task) => task.title)).toEqual(['finished']);
+      },
+    );
+
+    it('is still held as stopped when its user stopped it before carrying the thread on', async () => {
+      await arm({ autopilotIntakeStatus: 'in_progress' });
+      const run = await addFinishedRun(null);
+      const task = await addTask('stopped', 'in_progress', 0, run.id);
+      await taskDao.setStoppedAt(task.id, new Date(), em);
+
+      const queue = await service.read(projectId);
+
+      expect(queue.eligible).toEqual([]);
+      expect(queue.blocked).toEqual([
+        expect.objectContaining({
+          title: 'stopped',
+          kind: 'stopped',
+          reason: STOPPED_BY_USER_REASON,
+        }),
+      ]);
+    });
   });
 
   it('hands out the folder each CARD names, else the project one', async () => {
@@ -731,5 +809,82 @@ describe('TaskQueueService (in-memory sqlite)', () => {
 
     expect(queue.intakeStatus).toBe('backlog');
     expect(queue.eligible.map((task) => task.title)).toEqual(['in backlog']);
+  });
+  describe('cards blocked by other cards', () => {
+    async function blockBy(task: Task, ...blockers: Task[]): Promise<void> {
+      task.blockedBy = JSON.stringify(blockers.map((blocker) => blocker.id));
+      await em.flush();
+    }
+
+    it('holds a card while a card it is blocked by is not done, and hands it out once that one is', async () => {
+      const blocker = await addTask('design system', 'backlog', 0);
+      const card = await addTask('part 1', 'todo', 0);
+      await blockBy(card, blocker);
+
+      const held = await service.read(projectId);
+      expect(held.eligible.map((t) => t.id)).toEqual([]);
+      expect(held.blocked).toEqual([
+        {
+          id: card.id,
+          title: 'part 1',
+          reason: expect.stringContaining('"design system" (backlog)'),
+          kind: 'dependency',
+          retryInMs: null,
+        },
+      ]);
+
+      blocker.status = 'done';
+      await em.flush();
+
+      const freed = await service.read(projectId);
+      expect(freed.eligible.map((t) => t.id)).toEqual([card.id]);
+      expect(freed.blocked).toEqual([]);
+    });
+
+    it('keeps holding while any one of several blockers is unfinished', async () => {
+      const done = await addTask('done one', 'done', 0);
+      const open = await addTask('open one', 'in_review', 0);
+      const card = await addTask('card', 'todo', 0);
+      await blockBy(card, done, open);
+
+      const queue = await service.read(projectId);
+      expect(queue.blocked.map((t) => t.reason)).toEqual([
+        expect.stringContaining('"open one" (in_review)'),
+      ]);
+      expect(queue.blocked[0]!.reason).not.toContain('done one');
+    });
+
+    it('lets a deleted blocker stop blocking', async () => {
+      const blocker = await addTask('gone', 'todo', 1);
+      const card = await addTask('card', 'todo', 0);
+      await blockBy(card, blocker);
+      await taskDao.deleteById(blocker.id);
+      await em.flush();
+
+      const queue = await service.read(projectId);
+      expect(queue.eligible.map((t) => t.id)).toEqual([card.id]);
+      expect(queue.blocked).toEqual([]);
+    });
+
+    it('reports a run-settings problem ahead of the wait, since only a person can fix it', async () => {
+      const blocker = await addTask('blocker', 'backlog', 0);
+      const card = await addTask('ghost', 'todo', 0);
+      card.teamSlug = 'ghost-team';
+      await blockBy(card, blocker);
+
+      expect(
+        (await service.read(projectId)).blocked.map((t) => t.kind),
+      ).toEqual(['missing-team']);
+    });
+
+    it('does not report the hold on a disarmed board, where a Run press is the only start', async () => {
+      const project = await projectDao.getById(projectId);
+      project!.autopilotEnabled = false;
+      const blocker = await addTask('blocker', 'backlog', 0);
+      const card = await addTask('card', 'todo', 0);
+      await blockBy(card, blocker);
+
+      expect((await service.read(projectId)).blocked).toEqual([]);
+    });
   });
 });

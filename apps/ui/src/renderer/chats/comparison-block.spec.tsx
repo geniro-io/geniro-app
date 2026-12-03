@@ -95,18 +95,13 @@ describe('ComparisonCard', () => {
     }
   });
 
-  it('TINTS the cell by its verdict — the reason this beats a table', () => {
-    // The whole point is that the winning column looks greener from a metre
-    // away, so the colour is on the cell rather than on a glyph inside it.
+  it('colours a bad verdict as text and tints no cell', () => {
     const el = render(<ComparisonCard comparison={SPEC} />);
     const painted = cells(el);
     expect(painted[0]?.getAttribute('data-verdict')).toBe('good');
-    expect(painted[0]?.className).toContain('bg-success/10');
     expect(painted[1]?.getAttribute('data-verdict')).toBe('bad');
-    expect(painted[1]?.className).toContain('bg-destructive/10');
-    // Neutral is UNtinted, not grey-tinted: a wash over every cell would
-    // destroy the contrast the two verdicts are carrying.
-    expect(painted[4]?.className).not.toContain('bg-');
+    expect(painted[1]?.className).toContain('text-destructive');
+    expect(painted.every((cell) => !cell.className.includes('bg-'))).toBe(true);
   });
 
   it('marks the recommended column AND states its reason', () => {
@@ -116,9 +111,7 @@ describe('ComparisonCard', () => {
     const heads = [...el.querySelectorAll('[data-slot="comparison-option"]')];
     expect(heads[0]?.getAttribute('data-recommended')).toBe('true');
     expect(heads[1]?.getAttribute('data-recommended')).toBe('false');
-    expect(
-      el.querySelector('[data-slot="comparison-recommendation"]')?.textContent,
-    ).toContain('single-writer');
+    expect(el.querySelector('[title*="single-writer"]')).not.toBeNull();
   });
 
   it('marks NO column when the recommendation names none', () => {
@@ -135,7 +128,7 @@ describe('ComparisonCard', () => {
       expect(head.getAttribute('data-recommended')).toBe('false');
     }
     // …and the reason still reads, which is why a miss costs only the mark.
-    expect(el.textContent).toContain('neither, actually');
+    expect(el.querySelector('[title*="neither, actually"]')).not.toBeNull();
   });
 
   it('draws an empty cell as a dash, not as a blank', () => {
@@ -156,9 +149,44 @@ describe('ComparisonCard', () => {
     ).toBeNull();
   });
 
+  it('fills the column, and its table wraps inside it instead of forcing a width', () => {
+    const el = render(<ComparisonCard comparison={SPEC} />);
+    expect(
+      el
+        .querySelector('[data-slot="comparison-card"]')
+        ?.classList.contains('w-full'),
+    ).toBe(true);
+    expect(el.querySelector('table')?.classList.contains('min-w-max')).toBe(
+      false,
+    );
+  });
+
   it('scrolls WIDE content inside its own container', () => {
     // The repo rule: a wide table must never make the page scroll sideways.
     const el = render(<ComparisonCard comparison={SPEC} />);
     expect(el.querySelector('.overflow-x-auto')).toBeTruthy();
+  });
+});
+describe('ComparisonCard — columns share the card width', () => {
+  it('lays the table out at fixed column widths, so no column is cut off', () => {
+    const el = render(<ComparisonCard comparison={SPEC} />);
+    expect(el.querySelector('table')?.classList.contains('table-fixed')).toBe(
+      true,
+    );
+  });
+
+  it('lets a cell wrap onto a second line rather than run past its column', () => {
+    const el = render(<ComparisonCard comparison={SPEC} />);
+    for (const cell of cells(el)) {
+      expect(cell.className).not.toContain('whitespace-nowrap');
+      expect(cell.className).toContain('overflow-wrap');
+    }
+  });
+
+  it('names the pick in the header, and tints the picked column head in the success colour', () => {
+    const el = render(<ComparisonCard comparison={SPEC} />);
+    expect(el.textContent).toContain('pick: SQLite');
+    const head = el.querySelector('[data-recommended="true"]');
+    expect(head?.className).toContain('text-success');
   });
 });

@@ -8,6 +8,7 @@ import type {
   GitChange,
   ReadFileLinesRequest,
 } from '../../shared/contracts';
+import { afterPopstate } from '../__tests__/after-popstate';
 import { ChangesReviewDialog } from './changes-review-dialog';
 import { ThreadUiMemoryContext } from './thread-ui-memory';
 import type { ReviewComment, ReviewController } from './use-review-comments';
@@ -232,6 +233,7 @@ afterEach(async () => {
 });
 
 beforeEach(() => {
+  history.replaceState(null, '');
   localStorage.clear();
 });
 
@@ -333,6 +335,17 @@ async function keyDown(el: Element, init: KeyboardEventInit): Promise<void> {
 }
 
 describe('ChangesReviewDialog — the screen', () => {
+  it('wraps its header below the phone width, so the label never runs under the close button', async () => {
+    await mount(screen());
+
+    const label = [
+      ...document.querySelectorAll('[data-slot="dialog-title"] span'),
+    ].find((el) => el.textContent === 'since the thread started');
+    const row = label?.parentElement?.className.split(' ') ?? [];
+    expect(row).toContain('max-sm:flex-wrap');
+    expect(row).not.toContain('flex-wrap');
+  });
+
   it('reads the folder again when it opens and each time the window comes back into focus, and stops once closed', async () => {
     const onRefresh = vi.fn();
     await mount(screen({ onRefresh }));
@@ -395,7 +408,13 @@ describe('ChangesReviewDialog — the screen', () => {
     const onClose = vi.fn();
     await mount(screen({ onClose }));
 
-    await keyDown(document.activeElement ?? document.body, { key: 'Escape' });
+    await afterPopstate(
+      () =>
+        void keyDown(document.activeElement ?? document.body, {
+          key: 'Escape',
+        }),
+      'Escape',
+    );
 
     expect(onClose).toHaveBeenCalled();
   });
@@ -404,7 +423,7 @@ describe('ChangesReviewDialog — the screen', () => {
     const onClose = vi.fn();
     await mount(screen({ onClose }));
 
-    await press(must('Close'));
+    await afterPopstate(() => void press(must('Close')), 'the ✕');
 
     expect(onClose).toHaveBeenCalled();
   });

@@ -46,7 +46,6 @@ describe('teamOutline', () => {
 
     expect(outline).toMatchObject({
       name: 'Dev Team',
-      mode: 'lead',
       members: [
         {
           id: 'manager',

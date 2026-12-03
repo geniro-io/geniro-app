@@ -3,7 +3,7 @@ import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
-import { ChangelogReleaseCard } from './changelog-release';
+import { ChangelogVersion } from './changelog-release';
 
 (
   globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
@@ -23,11 +23,11 @@ afterEach(() => {
   container.remove();
 });
 
-describe('ChangelogReleaseCard', () => {
+describe('ChangelogVersion', () => {
   it('draws each kind of change under its heading with bold and code spans', () => {
     act(() =>
       root.render(
-        <ChangelogReleaseCard
+        <ChangelogVersion
           release={{
             version: '1.2.0',
             date: '2026-03-02',
@@ -55,12 +55,15 @@ describe('ChangelogReleaseCard', () => {
     expect(card.querySelector('code')?.textContent).toBe('any');
     expect(card.textContent).not.toContain('**');
     expect(card.textContent).not.toContain('Current version');
+    expect(
+      card.querySelectorAll('[data-slot="changelog-entry-marker"]'),
+    ).toHaveLength(2);
   });
 
   it('names a release not shipped yet and draws no date', () => {
     act(() =>
       root.render(
-        <ChangelogReleaseCard
+        <ChangelogVersion
           release={{
             version: null,
             date: null,

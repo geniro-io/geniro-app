@@ -21,8 +21,8 @@ export type FooterUpdate =
   | { kind: 'none' }
   /** An offer this install can actually apply — pressing it starts the download. */
   | { kind: 'install'; label: string; title: string }
-  /** A download or swap already running. Not pressable: it is already happening. */
-  | { kind: 'progress'; label: string; title: string }
+  /** A download or swap already running. Not pressable: it is already happening. `fraction` is null until the first chunk lands. */
+  | { kind: 'progress'; label: string; title: string; fraction: number | null }
   /** Installed and waiting — pressing it restarts into the new bundle. */
   | { kind: 'restart'; label: string; title: string }
   /** An install the user STARTED and which failed; pressing it tries again. */
@@ -61,12 +61,14 @@ export function footerUpdate(
       return state.canInstall
         ? {
             kind: 'install',
-            label: state.version ?? 'update',
+            label: state.version ? `Update ${state.version}` : 'Update',
             title: `Update to Geniro ${state.version}`,
           }
         : {
             kind: 'readout',
-            label: state.version ?? 'update',
+            label: state.version
+              ? `${state.version} available`
+              : 'Update available',
             // main's own words when it has them; UPDATE_COMMAND covers the
             // one case main sent none, so this can never fall back to silence.
             title: state.message ?? `Update with: ${UPDATE_COMMAND}`,
@@ -79,27 +81,29 @@ export function footerUpdate(
         // reads as one that is stuck.
         label:
           state.progress === null
-            ? 'updating'
-            : `${Math.round(state.progress * 100)}%`,
+            ? 'Updating'
+            : `Updating ${Math.round(state.progress * 100)}%`,
         title: updateStatusLine(state),
+        fraction: state.progress,
       };
     case 'installing':
       return {
         kind: 'progress',
-        label: 'installing',
+        label: 'Installing…',
         title: updateStatusLine(state),
+        fraction: null,
       };
     case 'ready':
       return {
         kind: 'restart',
-        label: 'restart',
+        label: 'Restart to update',
         title: updateStatusLine(state),
       };
     case 'error':
       return engaged
         ? {
             kind: 'error',
-            label: 'retry',
+            label: 'Update failed · Retry',
             // main's own words (the checksum that did not match, the command
             // for an install the app cannot replace) — never re-worded here.
             title: updateStatusText(state),

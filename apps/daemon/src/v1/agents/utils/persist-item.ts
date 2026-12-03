@@ -10,6 +10,7 @@ import {
   type RunAwaiting,
   type RunGroupColor,
   RunGroupColorSchema,
+  type RunHoldUnit,
   type RunPreview,
   type RunWire,
 } from '../chat.types';
@@ -24,9 +25,11 @@ import { readModelParameters } from './model-parameters';
 import { readDisplayedPullRequests } from './pull-request-capture';
 import { readRunGoals, readThreadOutcome, threadOutcomeOf } from './run-goals';
 import { readRunOutcomes } from './run-outcomes';
+import { runProjectRefOf } from './run-project-ref';
 import { readRunResetWakes } from './run-reset-wakes';
 import { searchIndexText } from './searchable-text';
 import { readRunStageProgress } from './stage-progress';
+import { systemChatKindOf } from './system-chat-kind';
 import { readRunTaskList } from './task-list-fold';
 import { servedWorkedMs } from './wall-worked';
 
@@ -54,6 +57,8 @@ export async function persistItemAndEmit(
     kind: ItemKind;
     role: string | null;
     payload: unknown;
+    /** When the row's event happened, for one written after the fact; now when absent. */
+    createdAt?: Date;
   },
 ): Promise<ItemWire> {
   let item: Item;
@@ -76,6 +81,7 @@ export async function persistItemAndEmit(
         // exists to avoid.
         searchText: searchIndexText(row.payload),
         inCall,
+        ...(row.createdAt !== undefined ? { createdAt: row.createdAt } : {}),
       },
       // A fork of its own: the insert flushes this row alone, never another
       // writer's pending change on the caller's manager.
@@ -217,12 +223,18 @@ export function runToWire(
   projectName: string | null = null,
   /** Whether the chat holds a CLI session to resume (`node_state.agentSessionId`); false for a team run. */
   sessionStarted = false,
+  /** What the hold {@link holdingFor} counts waits on; null while nothing holds. */
+  holdingUnit: RunHoldUnit | null = null,
+  /** The activity phrase the run's announces left standing (`AgentEventBus.activityOf`). */
+  activity: string | null = null,
 ): RunWire {
   return {
     id: run.id,
     status: run.status,
     awaiting,
     holdingFor,
+    holdingUnit: holdingFor > 0 ? holdingUnit : null,
+    activity: run.status === 'running' ? activity : null,
     awaitingCalls,
     rootsWorking,
     shellsOpen,
@@ -253,7 +265,7 @@ export function runToWire(
     contextTokens: run.contextTokens,
     contextEstimated: run.contextEstimated === true,
     contextWindowTokens: run.contextWindowTokens,
-    workedMs: servedWorkedMs(run.workedMs, wallWorkedMs),
+    workedMs: servedWorkedMs(run.workedMs, wallWorkedMs, run),
     toolCalls: run.toolCalls,
     promptCacheExpiresAt: run.promptCacheExpiresAt?.toISOString() ?? null,
     promptCacheTtlMs: run.promptCacheTtlMs,
@@ -263,14 +275,14 @@ export function runToWire(
     groupId: run.groupId,
     taskId: run.taskId,
     taskIdentifier: run.taskIdentifier,
-    project:
-      run.projectId !== null && projectName !== null
-        ? { id: run.projectId, name: projectName }
-        : null,
+    project: runProjectRefOf(run.projectId, projectName),
     analysisSourceRunId: run.analysisSourceRunId,
     analysisSourceSeq: run.analysisSourceSeq,
     analysisTeamSlug: run.analysisTeamSlug,
     analysisPurpose: run.analysisPurpose,
+    systemKind: systemChatKindOf(run),
+    editsTeamSlug: run.editsTeamSlug,
+    editsProjectId: run.editsProjectId,
     pinnedPosition: run.pinnedPosition,
     color: readRunColor(run.color),
     createdAt: run.createdAt.toISOString(),
@@ -298,7 +310,6 @@ export function runToWire(
     // earliest announcements.
     taskList: readRunTaskList(run.taskList),
     stages: readRunStageProgress(run.stageProgress),
-    currentLead: run.currentLead,
     goals: readRunGoals(run.goals),
     outcome: threadOutcomeOf(
       readThreadOutcome(run.threadOutcome),

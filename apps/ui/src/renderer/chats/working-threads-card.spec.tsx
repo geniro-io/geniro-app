@@ -42,7 +42,7 @@ function thread(
     status: 'working',
     lastMessage: null,
     lastAt: '2026-11-19T08:00:00Z',
-    background: { held: false, subagents: 0, commands: 0 },
+    background: { held: false, subagents: 0, commands: 0, monitors: 0 },
     ...over,
     identity: { ...AGENT, ...over.identity },
   };
@@ -52,7 +52,6 @@ function render(
   threads: readonly WorkingThread[],
   options: {
     onOpenThread?: (runId: string) => void;
-    onOpenHere?: (runId: string) => void;
   } = {},
 ): HTMLElement {
   container = document.createElement('div');
@@ -63,7 +62,6 @@ function render(
       <WorkingThreadsCard
         threads={threads}
         onOpenThread={options.onOpenThread}
-        onOpenHere={options.onOpenHere}
       />,
     );
   });
@@ -112,7 +110,7 @@ describe('WorkingThreadsCard', () => {
     );
   });
 
-  it('draws the tile alone, with no count of the threads beside it', () => {
+  it("reads its counts beside the faces, as the redesign's corner pill does", () => {
     const el = render([
       thread({ runId: 'a' }),
       thread({ runId: 'b' }),
@@ -120,7 +118,9 @@ describe('WorkingThreadsCard', () => {
     ]);
 
     expect(slot(el, 'working-threads-count')).toBeNull();
-    expect(trigger(el).textContent).not.toMatch(/working|waiting/);
+    expect(slot(el, 'working-threads-tile-summary')!.textContent).toBe(
+      '2 working · 1 waiting on you',
+    );
   });
 
   it('leaves out the waiting count in the label when nobody waits', () => {
@@ -190,7 +190,7 @@ describe('WorkingThreadsCard', () => {
         runId: 'a',
         identity: {
           title: 'Export the CSV',
-          pullRequest: { number: 146, state: 'open' },
+          pullRequest: { number: 146, state: 'open', url: null },
           boardCard: { identifier: 'PRI-10', title: 'Export', status: 'todo' },
           project: 'Geniro',
           projectColor: 'teal',
@@ -248,7 +248,7 @@ describe('WorkingThreadsCard', () => {
     const el = render([
       thread({
         runId: 'a',
-        background: { held: true, subagents: 2, commands: 1 },
+        background: { held: true, subagents: 2, commands: 1, monitors: 2 },
       }),
       thread({ runId: 'b' }),
     ]);
@@ -262,6 +262,9 @@ describe('WorkingThreadsCard', () => {
     );
     expect(slot(busy!, 'working-thread-commands')!.textContent).toBe(
       '1 command',
+    );
+    expect(slot(busy!, 'working-thread-monitors')!.textContent).toBe(
+      '2 monitors',
     );
     expect(slot(plain!, 'working-thread-background')).toBeNull();
   });
@@ -309,23 +312,14 @@ describe('WorkingThreadsCard', () => {
     expect(onOpenThread).toHaveBeenCalledWith('a');
   });
 
-  it('opens a thread in a window over the graph from its row, without opening it in Chats', async () => {
-    const onOpenThread = vi.fn();
-    const onOpenHere = vi.fn();
-    const el = render([thread({ runId: 'a' })], { onOpenThread, onOpenHere });
-    await openPanel(el);
-
-    await press(slot(rowsOf(el)[0]!, 'working-thread-open-here')!);
-
-    expect(onOpenHere).toHaveBeenCalledWith('a');
-    expect(onOpenThread).not.toHaveBeenCalled();
-  });
-
-  it('offers no window where the graph cannot hold one', async () => {
+  it('offers no second way to open a thread beside its row', async () => {
     const el = render([thread({})], { onOpenThread: () => {} });
     await openPanel(el);
 
-    expect(slot(rowsOf(el)[0]!, 'working-thread-open-here')).toBeNull();
+    expect(rowsOf(el)[0]!.querySelectorAll('button')).toHaveLength(
+      rowsOf(el)[0]!.querySelectorAll('[data-slot="working-thread-title"]')
+        .length,
+    );
   });
 
   it('keeps no Go to thread button in the row', async () => {

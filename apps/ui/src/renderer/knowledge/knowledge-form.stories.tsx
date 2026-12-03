@@ -27,20 +27,22 @@ function Stateful(
 ): React.JSX.Element {
   const { initial, ...rest } = props;
   const [value, setValue] = useState(initial);
-  return <KnowledgeForm {...rest} value={value} onChange={setValue} />;
+  return (
+    <div className="max-w-[860px] p-[24px]">
+      <KnowledgeForm {...rest} value={value} onChange={setValue} />
+    </div>
+  );
 }
 
 const meta: Meta<typeof Stateful> = {
   title: 'Knowledge/KnowledgeForm',
   component: Stateful,
   args: {
+    formId: 'knowledge-form',
     initial: VALUE,
     places: PLACES,
     isNew: false,
-    busy: false,
     errors: {},
-    submitLabel: 'Save',
-    onCancel: () => {},
     onSubmit: () => {},
   },
 };
@@ -53,11 +55,14 @@ export const Edit: Story = {};
 export const New: Story = {
   args: {
     isNew: true,
-    submitLabel: 'Create',
     initial: { ...VALUE, title: '', whenToRead: '', handle: '', body: '' },
   },
 };
 
 export const HandleTaken: Story = {
   args: { errors: { handle: 'This handle is taken in this place.' } },
+};
+
+export const TitleMissing: Story = {
+  args: { errors: { title: 'Give the document a title.' } },
 };

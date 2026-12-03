@@ -109,7 +109,82 @@ describe('SettingsPanelRow', () => {
     expect(container.querySelector('button')?.textContent).toBe('Send a test');
   });
 
-  it('drops the right-hand column in the block layout', () => {
+  it('keeps an inline row on one line, its control at the right, at every width', () => {
+    act(() => {
+      root.render(
+        <SettingsPanel>
+          <SettingsPanelRow label="Keep the Mac awake while agents work">
+            <button type="button">Toggle</button>
+          </SettingsPanelRow>
+        </SettingsPanel>,
+      );
+    });
+
+    // jsdom computes no layout and resolves no container query, so the CLASS is
+    // the mechanism: an inline row is a row at every width (no `flex-col`, no
+    // container query that would stack it on a phone), and its control keeps the
+    // right-hand end of that row.
+    const row = container.querySelector<HTMLElement>(
+      '[data-slot="settings-panel-row"]',
+    );
+    expect(row?.className).toContain('items-center');
+    expect(row?.className).not.toContain('flex-col');
+    expect(row?.className).not.toContain('@[26rem]');
+    const control = row?.lastElementChild as HTMLElement | null;
+    expect(control?.className).toContain('justify-end');
+    expect(control?.className).not.toContain('@[26rem]');
+  });
+
+  it('draws no "?" on an action row, whose button carries the hint', () => {
+    act(() => {
+      root.render(
+        <SettingsPanel>
+          <SettingsPanelRow
+            label="Forget all"
+            hint="Hide every entry from every agent."
+            action>
+            <button type="button" title="Hide every entry from every agent.">
+              Forget all
+            </button>
+          </SettingsPanelRow>
+        </SettingsPanel>,
+      );
+    });
+
+    expect(container.querySelector('label')?.textContent).toBe('Forget all');
+    expect(
+      container.querySelector('button[aria-label="About Forget all"]'),
+    ).toBeNull();
+    expect(
+      container.querySelector(
+        'button[title="Hide every entry from every agent."]',
+      ),
+    ).not.toBeNull();
+  });
+
+  it('puts a segmented choice under its label on a phone only', () => {
+    act(() => {
+      root.render(
+        <SettingsPanel>
+          <SettingsPanelRow layout="choice" label="Theme">
+            <span>System Light Dark</span>
+          </SettingsPanelRow>
+        </SettingsPanel>,
+      );
+    });
+
+    // The stacking is a phone-only utility (`max-sm:`): the row keeps its inline
+    // `items-center` on a desktop and gains `flex-col` only below `sm`, so the
+    // same row reverts to the beside-the-label layout if the class goes.
+    const row = container.querySelector<HTMLElement>(
+      '[data-slot="settings-panel-row"]',
+    );
+    expect(row?.classList.contains('items-center')).toBe(true);
+    expect(row?.classList.contains('max-sm:flex-col')).toBe(true);
+    expect(row?.classList.contains('flex-col')).toBe(false);
+  });
+
+  it('stacks a block row, its label above the control', () => {
     act(() => {
       root.render(
         <SettingsPanel>
@@ -123,13 +198,10 @@ describe('SettingsPanelRow', () => {
     const row = container.querySelector<HTMLElement>(
       '[data-slot="settings-panel-row"]',
     );
-    // jsdom computes no layout and resolves no container query, so the CLASS is
-    // the observable — and here it is the mechanism rather than a proxy for it:
-    // `inline` is the row turning into two columns at `26rem`, and `block` is
-    // exactly the absence of that. A block row that kept the `flex-row` would
-    // right-align a run of swatches into a cell that cannot hold them.
-    expect(row?.className).not.toContain('@[26rem]:flex-row');
+    // A block row that kept the inline `items-center` would right-align a run of
+    // swatches or a segmented control into a cell that cannot hold it.
     expect(row?.className).toContain('flex-col');
+    expect(row?.className).not.toContain('items-center');
   });
 });
 
@@ -185,9 +257,7 @@ describe('SettingsList', () => {
     // mechanism — one shared constant is the only thing keeping a radius or a
     // divider from diverging between the two surfaces.
     for (const shared of [
-      'rounded-lg',
-      'border',
-      'border-border',
+      'rounded-card',
       'bg-card',
       'divide-y',
       'divide-border',

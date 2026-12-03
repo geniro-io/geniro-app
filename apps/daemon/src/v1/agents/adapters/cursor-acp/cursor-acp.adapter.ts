@@ -78,11 +78,13 @@ import type {
   DeleteSessionTranscriptResult,
   NO_PLAN_LIMITS,
   RecoveredSubagentOutcome,
+  SessionResumability,
+  SessionResumableInput,
   SubagentRecoveryRef,
   ToolCallMetric,
   TurnDriver,
 } from '../adapter.types';
-import { ACCOUNT_SIGNED_OUT } from '../adapter.types';
+import { ACCOUNT_SIGNED_OUT, AGENT_OPTION_TIMING } from '../adapter.types';
 import { AgentAdapter, type AgentAdapterOptions } from '../agent-adapter';
 import { readFileSafe } from '../utils/fs-safe.utils';
 import {
@@ -92,6 +94,7 @@ import {
   mcpServersVersion,
   readMcpServersKey,
 } from '../utils/mcp-config.utils';
+import { sessionResumabilityOf } from '../utils/session-prompt.utils';
 import { matchSessions } from '../utils/session-search.utils';
 import { readConfigForRewrite } from '../utils/strict-json.utils';
 import {
@@ -571,8 +574,7 @@ export class CursorAcpAdapter extends AgentAdapter {
         {
           id: CURSOR_MAX_MODE_OPTION,
           label: 'Max Mode — run models at their largest context window',
-          description:
-            'On by default: without it a model with no window of its own runs at 200k where Cursor gives it 1M. Billed at the model’s API rate plus 20% on legacy request-based plans. Applies to new chats.',
+          description: `On by default: without it a model with no window of its own runs at 200k where Cursor gives it 1M. Billed at the model’s API rate plus 20% on legacy request-based plans. ${AGENT_OPTION_TIMING}`,
           defaultValue: CURSOR_MAX_MODE,
         },
       ],
@@ -804,6 +806,8 @@ export class CursorAcpAdapter extends AgentAdapter {
          * measurement and what else that directory must link).
          */
         turnToggleUnavailableReason: null,
+        allowListUnavailableReason: 'this CLI has no per-turn allow list',
+        accountConnectorPrefix: null,
         /**
          * Null here because the gap is the machine's installed PLUGINS, which
          * only the folder read can name — `readMcpFolderFacts` answers it.
@@ -2426,7 +2430,7 @@ export class CursorAcpAdapter extends AgentAdapter {
    * evidence). A named configuration is its own account, and the default
    * account never lists its conversations.
    *
-   * Fails closed and silent, exactly as `main/github-prs.ts` does for the same
+   * Fails closed and silent, exactly as `main/pull-requests.ts` does for the same
    * shape of call: a profile with no identity or no login answers
    * {@link ACCOUNT_SIGNED_OUT}, and a denied prompt, a refused request or a
    * reply this build cannot read answer null; the poller reads both as "no cost
@@ -2821,6 +2825,25 @@ export class CursorAcpAdapter extends AgentAdapter {
       this.sessionStoreDir(),
       sessionId,
       CURSOR_SESSION_STORE_DB_NAME,
+    );
+  }
+
+  /**
+   * The store's saved user messages, against the asked prompt. Measured on
+   * 2026.11.22: a session killed before its first prompt or a second after it
+   * has no `store.db`, and one killed before its first checkpoint (3 s in)
+   * loads with no prompt in it; a prompt is saved only at a checkpoint, so one
+   * cut off sooner is missing from a store holding earlier ones. A store that
+   * cannot be read keeps the base's `resumable`.
+   */
+  override sessionResumable(
+    input: SessionResumableInput,
+  ): Promise<SessionResumability> {
+    const reading = this.readSessionConversation(input.sessionId, 0);
+    return Promise.resolve(
+      reading === null
+        ? 'resumable'
+        : sessionResumabilityOf(reading.userTexts, input.prompts),
     );
   }
 

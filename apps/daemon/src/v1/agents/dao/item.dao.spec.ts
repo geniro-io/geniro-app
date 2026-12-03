@@ -418,16 +418,30 @@ describe('ItemDao (in-memory sqlite)', () => {
         callId: 'nested',
         callerConversationId: 'incoming',
       });
-      for (let seq = 6; seq < 216; seq += 1) {
-        await add(seq, 'helper', 'message', { text: 'busy callee' });
-      }
+      await dao.createMany(
+        Array.from({ length: 210 }, (_, i) => ({
+          runId: 'run-a',
+          seq: 6 + i,
+          memberId: 'helper',
+          kind: 'message' as const,
+          role: null,
+          payload: JSON.stringify({ text: 'busy callee' }),
+        })),
+      );
       await insert('another-run', 1);
       expect(
         (await dao.nodePoolContextRows('run-a', 'root')).map((row) => row.seq),
       ).toEqual([0, 1, 2]);
-      for (let seq = 216; seq < 426; seq += 1) {
-        await add(seq, 'root', 'message', { text: 'recent root work' });
-      }
+      await dao.createMany(
+        Array.from({ length: 210 }, (_, i) => ({
+          runId: 'run-a',
+          seq: 216 + i,
+          memberId: 'root',
+          kind: 'message' as const,
+          role: null,
+          payload: JSON.stringify({ text: 'recent root work' }),
+        })),
+      );
       const recent = await dao.nodePoolContextRows('run-a', 'root');
       expect(recent).toHaveLength(200);
       expect(recent[0]!.seq).toBe(226);
@@ -946,6 +960,139 @@ describe('ItemDao (in-memory sqlite)', () => {
       );
     });
 
+    it('reads a long chat list in batches, not one statement per run', async () => {
+      const runIds = Array.from({ length: 1_201 }, (_, i) => `run-${i}`);
+      const at = new Date(1_000);
+      await orm.em.fork().insertMany(
+        Item,
+        runIds.map((runId, i) => ({
+          id: `${runId}-0`,
+          runId,
+          seq: 0,
+          kind: 'message' as const,
+          role: 'assistant',
+          payload: JSON.stringify({ text: `answered ${i}` }),
+          createdAt: at,
+          updatedAt: at,
+        })),
+      );
+
+      const sent = await statementsOf(() =>
+        dao.latestMessageTextPerRun(runIds),
+      );
+
+      expect(sent).toBe(4);
+    });
+
+    it('takes the newer of two messages on the newest seq by createdAt, then by id', async () => {
+      await orm.em.fork().insertMany(Item, [
+        {
+          id: 'row-a',
+          runId: 'run-a',
+          seq: 0,
+          kind: 'message' as const,
+          role: 'user',
+          payload: JSON.stringify({ text: 'older' }),
+          createdAt: new Date(1_000),
+          updatedAt: new Date(1_000),
+        },
+        {
+          id: 'row-b',
+          runId: 'run-a',
+          seq: 0,
+          kind: 'message' as const,
+          role: 'assistant',
+          payload: JSON.stringify({ text: 'later' }),
+          createdAt: new Date(2_000),
+          updatedAt: new Date(2_000),
+        },
+        {
+          id: 'row-c',
+          runId: 'run-b',
+          seq: 0,
+          kind: 'message' as const,
+          role: 'user',
+          payload: JSON.stringify({ text: 'lower id' }),
+          createdAt: new Date(3_000),
+          updatedAt: new Date(3_000),
+        },
+        {
+          id: 'row-z',
+          runId: 'run-b',
+          seq: 0,
+          kind: 'message' as const,
+          role: 'assistant',
+          payload: JSON.stringify({ text: 'higher id' }),
+          createdAt: new Date(3_000),
+          updatedAt: new Date(3_000),
+        },
+      ]);
+
+      const previews = await dao.latestMessageTextPerRun(['run-a', 'run-b']);
+
+      expect(previews.get('run-a')).toBe('later');
+      expect(previews.get('run-b')).toBe('higher id');
+    });
+
+    it('falls back within the newest seq only, when the head says nothing', async () => {
+      await orm.em.fork().insertMany(Item, [
+        {
+          id: 'c-0',
+          runId: 'run-c',
+          seq: 0,
+          kind: 'message' as const,
+          role: 'user',
+          payload: JSON.stringify({ text: 'earlier seq' }),
+          createdAt: new Date(1_000),
+          updatedAt: new Date(1_000),
+        },
+        {
+          id: 'c-1',
+          runId: 'run-c',
+          seq: 1,
+          kind: 'message' as const,
+          role: 'user',
+          payload: JSON.stringify({ text: 'same seq' }),
+          createdAt: new Date(2_000),
+          updatedAt: new Date(2_000),
+        },
+        {
+          id: 'c-2',
+          runId: 'run-c',
+          seq: 1,
+          kind: 'message' as const,
+          role: 'assistant',
+          payload: JSON.stringify({}),
+          createdAt: new Date(3_000),
+          updatedAt: new Date(3_000),
+        },
+      ]);
+
+      const previews = await dao.latestMessageTextPerRun(['run-c']);
+
+      expect(previews.get('run-c')).toBe('same seq');
+    });
+
+    it('skips a soft-deleted newest message — the one before it is the preview', async () => {
+      await insert('run-a', 0, 'message', JSON.stringify({ text: 'before' }));
+      const deleted = await insert(
+        'run-a',
+        1,
+        'message',
+        JSON.stringify({ text: 'deleted' }),
+      );
+      await orm.em
+        .fork()
+        .createQueryBuilder(Item)
+        .update({ deletedAt: new Date() })
+        .where({ id: deleted.id })
+        .execute();
+
+      const previews = await dao.latestMessageTextPerRun(['run-a']);
+
+      expect(previews.get('run-a')).toBe('before');
+    });
+
     it('scopes to the requested runIds; an empty request yields an empty map', async () => {
       await insert('run-a', 0, 'message', JSON.stringify({ text: 'a' }));
       await insert('run-c', 0, 'message', JSON.stringify({ text: 'c' }));
@@ -954,6 +1101,242 @@ describe('ItemDao (in-memory sqlite)', () => {
       expect([...previews.keys()]).toEqual(['run-a']);
 
       expect((await dao.latestMessageTextPerRun([])).size).toBe(0);
+    });
+  });
+
+  describe('latestAgentMessageTextPerRun', () => {
+    async function reply(
+      runId: string,
+      seq: number,
+      role: string,
+      payload: Record<string, unknown>,
+    ): Promise<Item> {
+      return dao.create({
+        runId,
+        seq,
+        kind: 'message',
+        role,
+        payload: JSON.stringify(payload),
+      });
+    }
+
+    it('answers with the run’s newest agent message, not a newer one of the user’s', async () => {
+      await reply('run-a', 0, 'assistant', { text: 'agent reply' });
+      await reply('run-a', 1, 'user', { text: 'and now do this' });
+
+      const texts = await dao.latestAgentMessageTextPerRun(['run-a']);
+
+      expect(texts.get('run-a')).toBe('agent reply');
+    });
+
+    it('skips a DELEGATE’s message — the answer is the parent thread’s', async () => {
+      await reply('run-a', 0, 'assistant', { text: 'parent' });
+      await reply('run-a', 1, 'assistant', {
+        text: 'delegate',
+        parentToolUseId: 'toolu_01',
+      });
+
+      const texts = await dao.latestAgentMessageTextPerRun(['run-a']);
+
+      expect(texts.get('run-a')).toBe('parent');
+    });
+
+    it('skips a message written inside a call', async () => {
+      await reply('run-a', 0, 'assistant', { text: 'parent' });
+      await reply('run-a', 1, 'assistant', {
+        text: 'callee',
+        callId: 'call-13',
+      });
+
+      const texts = await dao.latestAgentMessageTextPerRun(['run-a']);
+
+      expect(texts.get('run-a')).toBe('parent');
+    });
+
+    it('never answers with a soft-deleted message', async () => {
+      await reply('run-a', 0, 'assistant', { text: 'before' });
+      const deleted = await reply('run-a', 1, 'assistant', { text: 'deleted' });
+      await orm.em
+        .fork()
+        .createQueryBuilder(Item)
+        .update({ deletedAt: new Date() })
+        .where({ id: deleted.id })
+        .execute();
+
+      const texts = await dao.latestAgentMessageTextPerRun(['run-a']);
+
+      expect(texts.get('run-a')).toBe('before');
+    });
+
+    it('leaves a run absent when its newest agent message has no text — never falls back to an earlier one', async () => {
+      await reply('run-a', 0, 'assistant', { text: 'early' });
+      await reply('run-a', 1, 'assistant', {});
+      await reply('run-b', 0, 'assistant', { text: 'early b' });
+      await reply('run-b', 1, 'assistant', { text: ' \n\t ' });
+
+      const texts = await dao.latestAgentMessageTextPerRun(['run-a', 'run-b']);
+
+      expect(texts.size).toBe(0);
+    });
+
+    it('omits a run that has no agent message', async () => {
+      await reply('run-a', 0, 'user', { text: 'first question' });
+      await insert('run-b', 0, 'tool_call', JSON.stringify({ name: 'ls' }));
+      await reply('run-c', 0, 'assistant', { text: 'c' });
+
+      const texts = await dao.latestAgentMessageTextPerRun([
+        'run-a',
+        'run-b',
+        'run-c',
+      ]);
+
+      expect([...texts.keys()]).toEqual(['run-c']);
+    });
+
+    it('takes the newest seq first, then the later createdAt, then the larger id', async () => {
+      await orm.em.fork().insertMany(Item, [
+        {
+          id: 'row-z',
+          runId: 'run-a',
+          seq: 0,
+          kind: 'message' as const,
+          role: 'assistant',
+          payload: JSON.stringify({ text: 'older' }),
+          createdAt: new Date(1_000),
+          updatedAt: new Date(1_000),
+        },
+        {
+          id: 'row-a',
+          runId: 'run-a',
+          seq: 0,
+          kind: 'message' as const,
+          role: 'assistant',
+          payload: JSON.stringify({ text: 'later' }),
+          createdAt: new Date(2_000),
+          updatedAt: new Date(2_000),
+        },
+        {
+          id: 'row-y',
+          runId: 'run-b',
+          seq: 0,
+          kind: 'message' as const,
+          role: 'assistant',
+          payload: JSON.stringify({ text: 'higher id' }),
+          createdAt: new Date(3_000),
+          updatedAt: new Date(3_000),
+        },
+        {
+          id: 'row-c',
+          runId: 'run-b',
+          seq: 0,
+          kind: 'message' as const,
+          role: 'assistant',
+          payload: JSON.stringify({ text: 'lower id' }),
+          createdAt: new Date(3_000),
+          updatedAt: new Date(3_000),
+        },
+        {
+          id: 'row-s0',
+          runId: 'run-c',
+          seq: 0,
+          kind: 'message' as const,
+          role: 'assistant',
+          payload: JSON.stringify({ text: 'older seq' }),
+          createdAt: new Date(9_000),
+          updatedAt: new Date(9_000),
+        },
+        {
+          id: 'row-s1',
+          runId: 'run-c',
+          seq: 1,
+          kind: 'message' as const,
+          role: 'assistant',
+          payload: JSON.stringify({ text: 'newer seq' }),
+          createdAt: new Date(1_000),
+          updatedAt: new Date(1_000),
+        },
+      ]);
+
+      const texts = await dao.latestAgentMessageTextPerRun([
+        'run-a',
+        'run-b',
+        'run-c',
+      ]);
+
+      expect(texts.get('run-a')).toBe('later');
+      expect(texts.get('run-b')).toBe('higher id');
+      expect(texts.get('run-c')).toBe('newer seq');
+    });
+
+    it('answers every run of a long chat list with its own newest agent message', async () => {
+      const runIds = Array.from({ length: 1_201 }, (_, i) => `run-${i}`);
+      const at = new Date(1_000);
+      await orm.em.fork().insertMany(
+        Item,
+        runIds.flatMap((runId, i) => [
+          {
+            id: `${runId}-0`,
+            runId,
+            seq: 0,
+            kind: 'message' as const,
+            role: 'assistant',
+            payload: JSON.stringify({ text: `answered ${i}` }),
+            createdAt: at,
+            updatedAt: at,
+          },
+          {
+            id: `${runId}-1`,
+            runId,
+            seq: 1,
+            kind: 'message' as const,
+            role: 'user',
+            payload: JSON.stringify({ text: `asked ${i}` }),
+            createdAt: at,
+            updatedAt: at,
+          },
+        ]),
+      );
+
+      const texts = await dao.latestAgentMessageTextPerRun(runIds);
+
+      expect(texts).toEqual(
+        new Map(runIds.map((runId, i) => [runId, `answered ${i}`])),
+      );
+    });
+
+    it('reads a long chat list in batches, not one statement per run', async () => {
+      const runIds = Array.from({ length: 1_201 }, (_, i) => `run-${i}`);
+      const at = new Date(1_000);
+      await orm.em.fork().insertMany(
+        Item,
+        runIds.map((runId, i) => ({
+          id: `${runId}-0`,
+          runId,
+          seq: 0,
+          kind: 'message' as const,
+          role: 'assistant',
+          payload: JSON.stringify({ text: `answered ${i}` }),
+          createdAt: at,
+          updatedAt: at,
+        })),
+      );
+
+      const sent = await statementsOf(() =>
+        dao.latestAgentMessageTextPerRun(runIds),
+      );
+
+      expect(sent).toBe(4);
+    });
+
+    it('dedupes a run listed twice, and an empty request sends no statement', async () => {
+      await reply('run-a', 0, 'assistant', { text: 'a' });
+
+      const texts = await dao.latestAgentMessageTextPerRun(['run-a', 'run-a']);
+
+      expect([...texts]).toEqual([['run-a', 'a']]);
+      expect(
+        await statementsOf(() => dao.latestAgentMessageTextPerRun([])),
+      ).toBe(0);
     });
   });
 
@@ -1116,6 +1499,73 @@ describe('ItemDao (in-memory sqlite)', () => {
       await say('run-b', 0, 'user', 'a different conversation');
 
       expect(await dao.firstUserMessageText('run-a')).toBeNull();
+    });
+
+    it('skips an image-only opening for the first message that says something', async () => {
+      await dao.create({
+        runId: 'run-a',
+        seq: 0,
+        kind: 'message',
+        role: 'user',
+        payload: JSON.stringify({ text: '', images: [{ id: 'i1' }] }),
+      });
+      await say('run-a', 1, 'user', ' \n\t ');
+      await say('run-a', 2, 'user', "Let's first plan");
+
+      expect(await dao.firstUserMessageText('run-a')).toBe("Let's first plan");
+    });
+
+    it('reads past a deleted message', async () => {
+      await say('run-a', 0, 'user', 'a message that was deleted');
+      await say('run-a', 1, 'user', 'the opening that still stands');
+      await orm.em
+        .fork()
+        .createQueryBuilder(Item)
+        .update({ deletedAt: new Date() })
+        .where({ runId: 'run-a', seq: 0 })
+        .execute();
+
+      expect(await dao.firstUserMessageText('run-a')).toBe(
+        'the opening that still stands',
+      );
+    });
+
+    it('reads past a payload that is not JSON', async () => {
+      await dao.create({
+        runId: 'run-a',
+        seq: 0,
+        kind: 'message',
+        role: 'user',
+        payload: 'not json',
+      });
+      await say('run-a', 1, 'user', 'the real opening line');
+
+      expect(await dao.firstUserMessageText('run-a')).toBe(
+        'the real opening line',
+      );
+    });
+  });
+
+  describe('lastUserMessageText', () => {
+    it('skips a trailing image-only message for the newest one that says something', async () => {
+      await dao.create({
+        runId: 'run-a',
+        seq: 0,
+        kind: 'message',
+        role: 'user',
+        payload: JSON.stringify({ text: 'fix the sidebar title' }),
+      });
+      await dao.create({
+        runId: 'run-a',
+        seq: 1,
+        kind: 'message',
+        role: 'user',
+        payload: JSON.stringify({ text: '', images: [{ id: 'i1' }] }),
+      });
+
+      expect(await dao.lastUserMessageText('run-a')).toBe(
+        'fix the sidebar title',
+      );
     });
   });
 
@@ -1999,9 +2449,14 @@ describe('ItemDao (in-memory sqlite)', () => {
 
   it('reads the boot reconcile rows of more runs than one query may name', async () => {
     const runIds = Array.from({ length: 501 }, (_, i) => `run-${i}`);
-    for (const runId of runIds) {
-      await insert(runId, 0, 'subagent_info', JSON.stringify({ id: runId }));
-    }
+    await dao.createMany(
+      runIds.map((runId) => ({
+        runId,
+        seq: 0,
+        kind: 'subagent_info' as const,
+        payload: JSON.stringify({ id: runId }),
+      })),
+    );
 
     const rows = await dao.subagentInfoRowsOfRuns(runIds);
 
@@ -2167,7 +2622,11 @@ describe('ItemDao (in-memory sqlite)', () => {
       agentKind: 'claude',
       agentModel: 'sonnet',
       nodePoolMember: 2,
-      usage: { contextTokens: 144982, numTurns: 3 },
+      usage: {
+        contextTokens: 144982,
+        firstRequestContextTokens: 31000,
+        numTurns: 3,
+      },
     });
     await turn('run-a', 2, 'manager', { sessionId: 's0', usage: {} });
     await turn('run-a', 12, null, {
@@ -2198,6 +2657,7 @@ describe('ItemDao (in-memory sqlite)', () => {
         memberId: 'manager',
         sessionId: 's0',
         contextTokens: null,
+        firstRequestContextTokens: null,
         numTurns: null,
         agent: null,
         model: null,
@@ -2211,6 +2671,7 @@ describe('ItemDao (in-memory sqlite)', () => {
         memberId: 'manager',
         sessionId: 's1',
         contextTokens: 144982,
+        firstRequestContextTokens: 31000,
         numTurns: 3,
         agent: 'claude',
         model: 'sonnet',
@@ -2844,6 +3305,27 @@ describe('ItemDao (in-memory sqlite)', () => {
       // Both edges: the window opens after its first seq and closes on its last.
       expect(window.map((row) => row.seq)).toEqual([5, 6]);
       expect(open.map((row) => row.seq)).toEqual([5, 6, 9]);
+    });
+
+    it('reads a tool result carrying a GitLab merge request URL', async () => {
+      await insert(
+        'run-mr',
+        2,
+        'tool_result',
+        JSON.stringify({
+          result: 'https://git.acme.dev/acme/web/-/merge_requests/42',
+        }),
+      );
+      await insert(
+        'run-mr',
+        3,
+        'tool_result',
+        JSON.stringify({ result: 'ok' }),
+      );
+
+      const rows = await dao.pullRequestCandidates('run-mr', 0);
+
+      expect(rows.map((row) => row.seq)).toEqual([2]);
     });
   });
 

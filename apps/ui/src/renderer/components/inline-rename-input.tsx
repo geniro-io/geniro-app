@@ -62,7 +62,7 @@ export function InlineRenameInput({
       disabled={disabled}
       aria-label={ariaLabel}
       aria-invalid={invalid || undefined}
-      className={cn('h-6 min-w-0 px-1.5 py-0 text-sm', className)}
+      className={cn('min-w-0 px-1.5 py-0 text-sm', className)}
       onClick={(event) => event.stopPropagation()}
       onChange={(event) => setDraft(event.target.value)}
       onKeyDown={(event) => {

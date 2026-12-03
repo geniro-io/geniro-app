@@ -1,64 +1,67 @@
 import type { Meta, StoryObj } from '@storybook/react-vite';
 import { useState } from 'react';
 
+import { PhoneWidth, ThemePair } from '../../__stories__/sheet';
 import { SegmentedControl } from './segmented-control';
 
-type Period = 'today' | 'week' | 'month' | 'all';
+type Theme = 'system' | 'light' | 'dark';
 
-const PERIODS: readonly { id: Period; label: string }[] = [
-  { id: 'today', label: 'Today' },
-  { id: 'week', label: 'Week' },
-  { id: 'month', label: 'Month' },
-  { id: 'all', label: 'All time' },
+const THEMES: { id: Theme; label: string }[] = [
+  { id: 'system', label: 'System' },
+  { id: 'light', label: 'Light' },
+  { id: 'dark', label: 'Dark' },
 ];
 
-// Generic over its option id, so the meta is written against a concrete
-// instantiation rather than relying on inference from args.
+function ThemeChoice({
+  size,
+}: {
+  size?: 'default' | 'touch';
+}): React.JSX.Element {
+  const [value, setValue] = useState<Theme>('dark');
+  return (
+    <SegmentedControl
+      ariaLabel="Theme"
+      options={THEMES}
+      value={value}
+      onSelect={setValue}
+      size={size}
+    />
+  );
+}
+
 const meta = {
   title: 'Primitives/SegmentedControl',
-  component: SegmentedControl<Period>,
+  component: SegmentedControl,
   args: {
-    ariaLabel: 'Stats period',
-    options: PERIODS,
-    value: 'week',
+    ariaLabel: 'Theme',
+    options: THEMES,
+    value: 'dark',
     onSelect: () => {},
   },
-} satisfies Meta<typeof SegmentedControl<Period>>;
+} satisfies Meta<typeof SegmentedControl>;
 
 export default meta;
 type Story = StoryObj<typeof meta>;
 
 export const Playground: Story = {
-  render: () => {
-    function SegmentedControlDemo(): React.JSX.Element {
-      const [value, setValue] = useState<Period>('week');
-      return (
-        <SegmentedControl
-          ariaLabel="Stats period"
-          options={PERIODS}
-          value={value}
-          onSelect={setValue}
-        />
-      );
-    }
-    return <SegmentedControlDemo />;
-  },
+  render: () => <ThemeChoice />,
 };
 
-export const Small: Story = {
-  render: () => {
-    function SegmentedControlDemo(): React.JSX.Element {
-      const [value, setValue] = useState<Period>('today');
-      return (
-        <SegmentedControl
-          ariaLabel="Chat scope"
-          options={PERIODS}
-          value={value}
-          size="sm"
-          onSelect={setValue}
-        />
-      );
-    }
-    return <SegmentedControlDemo />;
-  },
+/** System, Light and Dark, with Dark chosen, in both themes. */
+export const Sheet: Story = {
+  render: () => (
+    <ThemePair>
+      <ThemeChoice />
+    </ThemePair>
+  ),
+};
+
+export const Phone: Story = {
+  render: () => (
+    <ThemePair>
+      <PhoneWidth>
+        <ThemeChoice size="touch" />
+      </PhoneWidth>
+    </ThemePair>
+  ),
 };

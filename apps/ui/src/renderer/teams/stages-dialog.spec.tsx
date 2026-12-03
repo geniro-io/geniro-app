@@ -80,13 +80,43 @@ function type(el: HTMLInputElement | HTMLTextAreaElement, value: string): void {
 }
 
 const button = (name: string): HTMLButtonElement | null =>
-  [...container.querySelectorAll('button')].find(
+  [...document.querySelectorAll('button')].find(
     (b) => b.textContent?.trim() === name,
   ) ?? null;
 
 const rows = (): HTMLElement[] => [
-  ...container.querySelectorAll<HTMLElement>('[data-slot="stage-row"]'),
+  ...document.querySelectorAll<HTMLElement>('[data-slot="stage-row"]'),
 ];
+/** The next-stage chips, each as its label: "2 · Review". */
+const nextChipLabels = (): string[] =>
+  [
+    ...document.querySelectorAll<HTMLElement>(
+      '[data-slot="next-stage-chips"] > span',
+    ),
+  ].map((chip) => chip.textContent ?? '');
+const isNext = (name: string): boolean =>
+  nextChipLabels().some((label) => label.endsWith(` · ${name}`));
+/** Adds a next stage through "+ Add", or removes it through its chip's ×. */
+const toggleNext = (name: string): void => {
+  if (isNext(name)) {
+    click(
+      document.querySelector<HTMLElement>(
+        `button[aria-label$=" · ${name} from the next stages"]`,
+      ),
+    );
+    return;
+  }
+  click(
+    document.querySelector<HTMLElement>(
+      'button[aria-label="Add a next stage"]',
+    ),
+  );
+  click(
+    [...document.querySelectorAll<HTMLElement>('[role="option"]')].find(
+      (option) => option.textContent?.endsWith(` · ${name}`),
+    ) ?? null,
+  );
+};
 const rowTitles = (): (string | null | undefined)[] =>
   rows().map(
     (row) => row.querySelector('[data-slot="stage-row-title"]')?.textContent,
@@ -96,17 +126,17 @@ const rowWords = (id: string): string | null | undefined =>
     .find((row) => row.dataset.stageId === id)!
     .querySelector('[data-slot="stage-row-words"]')?.textContent;
 const card = (id: string): HTMLElement =>
-  container.querySelector<HTMLElement>(
+  document.querySelector<HTMLElement>(
     `[data-slot="stage-journey"] [data-slot="stage-card"][data-stage-id="${id}"]`,
   )!;
 const fieldIssues = (tone: 'error' | 'warning'): string[] =>
   [
-    ...container.querySelectorAll(
+    ...document.querySelectorAll(
       `[data-slot="stage-field-issue"][data-tone="${tone}"]`,
     ),
   ].map((issue) => issue.textContent);
 const field = (label: string): HTMLInputElement | HTMLTextAreaElement => {
-  const htmlFor = [...container.querySelectorAll('label')].find(
+  const htmlFor = [...document.querySelectorAll('label')].find(
     (l) => l.textContent === label,
   )!.htmlFor;
   return document.getElementById(htmlFor) as
@@ -114,7 +144,7 @@ const field = (label: string): HTMLInputElement | HTMLTextAreaElement => {
 };
 const doneButton = (): HTMLButtonElement => button('Done')!;
 const errorAlert = (): Element | null =>
-  container.querySelector('[role="alert"]');
+  document.querySelector('[role="alert"]');
 
 function pickRowMenuItem(rowIndex: number, label: string): void {
   click(rows()[rowIndex]!.querySelector('[data-menu-trigger]'));
@@ -124,6 +154,13 @@ function pickRowMenuItem(rowIndex: number, label: string): void {
   click(option ?? null);
 }
 
+function previewState(): string | null | undefined {
+  return document
+    .querySelector('[data-slot="stage-preview"]')
+    ?.closest('[data-slot="expand"]')
+    ?.getAttribute('data-state');
+}
+
 function lastSaved(): TeamStage[] {
   return onSave.mock.calls.at(-1)![0] as TeamStage[];
 }
@@ -131,7 +168,7 @@ function lastSaved(): TeamStage[] {
 describe('StagesDialog', () => {
   it('adds stages one after another as a line, with stable ids minted from their titles', () => {
     render(undefined);
-    expect(container.textContent).toContain('No stages yet');
+    expect(document.body.textContent).toContain('No stages yet');
 
     click(button('Add stage'));
     type(field('Title'), 'Fix the Build');
@@ -168,11 +205,11 @@ describe('StagesDialog', () => {
     expect(rowTitles()).toEqual(['Investigate', 'Repair']);
   });
 
-  it('builds an ordered Responsible list whose first member leads, and clears it', () => {
+  it('builds an ordered Responsible list, and clears it', () => {
     render(LINE);
     const addMember = (name: string): void => {
       click(
-        container.querySelector<HTMLElement>(
+        document.querySelector<HTMLElement>(
           'button[aria-label="Add a responsible member"]',
         ),
       );
@@ -184,28 +221,25 @@ describe('StagesDialog', () => {
     };
     const listed = (): (string | undefined)[] =>
       [
-        ...container.querySelectorAll<HTMLElement>(
+        ...document.querySelectorAll<HTMLElement>(
           '[data-slot="responsible-row"]',
         ),
       ].map((row) => row.dataset.memberId);
-    expect(container.textContent).toContain('No one in particular');
+    expect(document.body.textContent).toContain('No one in particular');
 
     addMember('Reviewer');
     addMember('Coder');
     expect(listed()).toEqual(['reviewer', 'coder']);
-    expect(
-      container.querySelector('[data-slot="responsible-row"]')!.textContent,
-    ).toContain('leads');
-    expect(rowWords('investigate')).toBe('start · Reviewer');
+    expect(rowWords('investigate')).toBeUndefined();
 
-    click(container.querySelector('button[aria-label="Move Coder up"]'));
+    click(document.querySelector('button[aria-label="Move Coder up"]'));
     expect(listed()).toEqual(['coder', 'reviewer']);
-    expect(rowWords('investigate')).toBe('start · Coder');
+    expect(rowWords('investigate')).toBeUndefined();
     click(doneButton());
     expect(lastSaved()[0]!.responsible).toEqual(['coder', 'reviewer']);
 
-    click(container.querySelector('button[aria-label="Remove Coder"]'));
-    click(container.querySelector('button[aria-label="Remove Reviewer"]'));
+    click(document.querySelector('button[aria-label="Remove Coder"]'));
+    click(document.querySelector('button[aria-label="Remove Reviewer"]'));
     click(doneButton());
     expect('responsible' in lastSaved()[0]!).toBe(false);
   });
@@ -213,7 +247,7 @@ describe('StagesDialog', () => {
   it('offers only the members not already responsible', () => {
     render([{ ...LINE[0]!, responsible: ['coder'] }, LINE[1]!]);
     click(
-      container.querySelector<HTMLElement>(
+      document.querySelector<HTMLElement>(
         'button[aria-label="Add a responsible member"]',
       ),
     );
@@ -222,6 +256,45 @@ describe('StagesDialog', () => {
         (o) => o.textContent,
       ),
     ).toEqual(['Reviewer', 'Tester']);
+  });
+
+  it('sets Responsible and Next stages side by side, and the goals switch after its label on a phone', () => {
+    render(LINE);
+
+    const grid = document
+      .querySelector('[data-slot="responsible-pick"]')
+      ?.closest('.grid');
+    expect(grid?.className).toContain('sm:grid-cols-2');
+    expect(grid?.textContent).toContain('Next stages');
+    const goalsSwitch = document.querySelector(
+      'button[role="switch"][aria-label^="Require the run"]',
+    );
+    expect(goalsSwitch?.className).toContain('max-sm:order-last');
+  });
+
+  it('draws the Goal as a field that wraps, not one cut line', () => {
+    render(LINE);
+
+    expect(field('Goal')).toBeInstanceOf(HTMLTextAreaElement);
+  });
+
+  it('hides the move arrows of a Responsible chip until the chip is hovered or focused', () => {
+    render([{ ...LINE[0]!, responsible: ['coder', 'reviewer'] }, LINE[1]!]);
+    const arrowClasses = ['Coder', 'Reviewer'].flatMap((name) =>
+      ['up', 'down'].map(
+        (way) =>
+          document.querySelector<HTMLElement>(
+            `button[aria-label="Move ${name} ${way}"]`,
+          )?.className ?? '',
+      ),
+    );
+
+    expect(arrowClasses).toHaveLength(4);
+    for (const className of arrowClasses) {
+      expect(className).toContain('invisible');
+      expect(className).toContain('group-hover/chip:visible');
+      expect(className).toContain('group-focus-within/chip:visible');
+    }
   });
 
   it('moves a stage up and down from its menu, and offers neither past the ends', () => {
@@ -257,39 +330,26 @@ describe('StagesDialog', () => {
     ]);
   });
 
-  it('says in the hint line where the run goes: one stage, a fork, or the end', () => {
+  it('draws no hint under Next stages, and a stage row names only its problems', () => {
     render([
       { id: 'a', title: 'A', goal: 'a', next: ['b'] },
       { id: 'b', title: 'B', goal: 'b' },
       { id: 'c', title: 'C', goal: 'c' },
     ]);
-    const hint = (): string =>
-      container.querySelector('[data-slot="stage-next-hint"]')!.textContent;
-    expect(hint()).toBe('Then B');
+    expect(document.querySelector('[data-slot="stage-next-hint"]')).toBeNull();
+    expect(document.body.textContent).not.toContain(
+      'Pick two or more for a fork',
+    );
+    expect(rowWords('a')).toBeUndefined();
 
-    const next = (name: string): HTMLButtonElement =>
-      [...container.querySelectorAll<HTMLButtonElement>('[aria-pressed]')].find(
-        (b) => b.textContent === name,
-      )!;
-    expect(rowWords('a')).toBe('start');
-    click(next('C'));
-    expect(hint()).toBe('Fork — the run takes one of 2');
-    expect(next('B').getAttribute('aria-pressed')).toBe('true');
-    expect(next('C').getAttribute('aria-pressed')).toBe('true');
-    expect(rowWords('a')).toBe('start · fork');
-
-    click(next('B'));
-    expect(hint()).toBe('Then C');
-    click(next('C'));
-    expect(hint()).toBe('Final stage — the run ends here');
-    expect(rowWords('a')).toBe('start · final');
+    toggleNext('C');
+    expect(isNext('B')).toBe(true);
+    expect(isNext('C')).toBe(true);
+    expect(rowWords('a')).toBeUndefined();
   });
 
   it('names a next stage that does not exist by its id', () => {
     render([{ id: 'a', title: 'A', goal: 'a', next: ['ghost'] }]);
-    expect(
-      container.querySelector('[data-slot="stage-next-hint"]')!.textContent,
-    ).toBe('Then ghost');
     expect(errorAlert()).toBeNull();
     click(doneButton());
     expect(onSave).not.toHaveBeenCalled();
@@ -303,11 +363,11 @@ describe('StagesDialog', () => {
       { id: 'b', title: 'B', goal: 'b', next: ['c'] },
       { id: 'c', title: 'C', goal: 'c', next: ['b'] },
     ]);
-    expect(container.querySelector('[data-slot="stage-errors"]')).toBeNull();
+    expect(document.querySelector('[data-slot="stage-errors"]')).toBeNull();
     expect(rowWords('b')).toBeUndefined();
     click(doneButton());
     expect(onSave).not.toHaveBeenCalled();
-    const alert = container.querySelector('[data-slot="stage-errors"]')!;
+    const alert = document.querySelector('[data-slot="stage-errors"]')!;
     expect(alert.getAttribute('role')).toBe('alert');
     expect(alert.textContent).toContain('Error');
     expect(alert.textContent).toContain('B: The stages loop back');
@@ -317,14 +377,8 @@ describe('StagesDialog', () => {
     expect(card('a').dataset.error).toBeUndefined();
 
     click(rows()[2]!.querySelector('button'));
-    click(
-      [
-        ...container.querySelectorAll<HTMLButtonElement>(
-          '[aria-pressed="true"]',
-        ),
-      ].find((b) => b.textContent === 'B') ?? null,
-    );
-    expect(container.querySelector('[data-slot="stage-errors"]')).toBeNull();
+    toggleNext('B');
+    expect(document.querySelector('[data-slot="stage-errors"]')).toBeNull();
     click(doneButton());
     expect(lastSaved()).toHaveLength(3);
   });
@@ -350,17 +404,11 @@ describe('StagesDialog', () => {
     click(button('Add stage'));
     type(field('Goal'), 'b');
     click(rows()[0]!.querySelector('button'));
-    click(
-      [
-        ...container.querySelectorAll<HTMLButtonElement>(
-          '[aria-pressed="true"]',
-        ),
-      ].find((b) => b.textContent === 'Stage 2') ?? null,
-    );
+    toggleNext('Stage 2');
     click(doneButton());
     expect(onSave).toHaveBeenCalledTimes(1);
     expect(
-      container.querySelector('[data-slot="stage-errors"]')!.textContent,
+      document.querySelector('[data-slot="stage-errors"]')!.textContent,
     ).toContain('Only one stage may start');
   });
 
@@ -378,7 +426,7 @@ describe('StagesDialog', () => {
   it('shows a field’s error once the field is edited or left, and the rest only after Done is pressed', () => {
     render([{ id: 'a', title: 'A', goal: 'a' }]);
     click(button('Add stage'));
-    const goal = field('Goal') as HTMLInputElement;
+    const goal = field('Goal') as HTMLTextAreaElement;
     expect(fieldIssues('error')).toEqual([]);
 
     act(() => goal.focus());
@@ -398,7 +446,7 @@ describe('StagesDialog', () => {
     expect(onClose).not.toHaveBeenCalled();
     expect(fieldIssues('error')).toEqual(['Error: A stage needs a goal']);
     const alert = errorAlert()!;
-    expect(alert).toBe(container.querySelector('[data-slot="stage-errors"]'));
+    expect(alert).toBe(document.querySelector('[data-slot="stage-errors"]'));
     expect(alert.textContent).toContain('Stage 3');
     expect(rowWords('stage-3')).toContain('error');
     expect(rowWords('stage-4')).toContain('error');
@@ -435,7 +483,7 @@ describe('StagesDialog', () => {
   it('writes how to work from the expandable field', () => {
     render(LINE);
     expect(
-      container.querySelector('button[aria-label="Expand How to work"]'),
+      document.querySelector('button[aria-label="Expand How to work"]'),
     ).not.toBeNull();
     type(field('How to work'), ' Find it ');
     click(doneButton());
@@ -448,16 +496,18 @@ describe('StagesDialog', () => {
       { id: 'twin-1', title: 'Twin', goal: 't' },
       { id: 'twin-2', title: 'Twin', goal: 't' },
     ]);
-    const options = (): string[] =>
-      [...container.querySelectorAll('[aria-pressed]')].map(
-        (b) => b.textContent,
-      );
-    expect(options()).toEqual(['Twin (twin-1)', 'Twin (twin-2)']);
+    expect(nextChipLabels()).toEqual(['2 · Twin']);
     click(
-      [...container.querySelectorAll<HTMLButtonElement>('[aria-pressed]')].find(
-        (b) => b.textContent === 'Twin (twin-2)',
-      ) ?? null,
+      document.querySelector<HTMLElement>(
+        'button[aria-label="Add a next stage"]',
+      ),
     );
+    expect(
+      [...document.querySelectorAll<HTMLElement>('[role="option"]')].map(
+        (option) => option.textContent,
+      ),
+    ).toEqual(['3 · Twin']);
+    click(document.querySelector<HTMLElement>('[role="option"]'));
     click(doneButton());
     expect(lastSaved()[0]!.next).toEqual(['twin-1', 'twin-2']);
   });
@@ -467,12 +517,12 @@ describe('StagesDialog', () => {
       { id: 'a', title: 'A', goal: 'a', next: ['b'] },
       { id: 'b', title: 'B', goal: 'b', responsible: ['ghost'] },
     ]);
-    const warning = container.querySelector('[data-slot="stage-warnings"]')!;
+    const warning = document.querySelector('[data-slot="stage-warnings"]')!;
     expect(warning.textContent).toContain('Warning');
     expect(warning.textContent).toContain(
       "B: Stage 'b' names 'ghost' as responsible",
     );
-    expect(rowWords('b')).toBe('warning · final · ghost');
+    expect(rowWords('b')).toBe('warning');
     expect(fieldIssues('warning')).toEqual([]);
 
     click(rows()[1]!.querySelector('button'));
@@ -482,10 +532,10 @@ describe('StagesDialog', () => {
       ),
     ]);
     expect(
-      container.querySelector('[data-slot="responsible-row"]')!.textContent,
+      document.querySelector('[data-slot="responsible-row"]')!.textContent,
     ).toContain('ghost (not in this team)');
-    expect(container.querySelector('[data-slot="stage-warnings"]')).toBeNull();
-    expect(container.querySelector('[data-slot="stage-errors"]')).toBeNull();
+    expect(document.querySelector('[data-slot="stage-warnings"]')).toBeNull();
+    expect(document.querySelector('[data-slot="stage-errors"]')).toBeNull();
     click(doneButton());
     expect(lastSaved()[1]!.responsible).toEqual(['ghost']);
   });
@@ -498,6 +548,8 @@ describe('StagesDialog', () => {
       { id: 'c', title: '  ', goal: 'c', next: ['d'] },
       { id: 'd', title: 'Review', goal: 'd' },
     ]);
+    click(button('Preview graph'));
+    expect(previewState()).toBe('open');
     expect(
       ['a', 'b', 'c', 'd'].map((id) => card(id).getAttribute('aria-label')),
     ).toEqual([
@@ -529,7 +581,7 @@ describe('StagesDialog', () => {
   it('announces a move to assistive tech', () => {
     render(LINE);
     pickRowMenuItem(1, 'Move up');
-    expect(container.querySelector('[aria-live="polite"]')?.textContent).toBe(
+    expect(document.querySelector('[aria-live="polite"]')?.textContent).toBe(
       'Fix moved to position 1 of 2',
     );
   });
@@ -647,6 +699,20 @@ describe('StagesDialog', () => {
     );
     render(LINE);
     expect(rows().length).toBe(2);
+  });
+
+  it('keeps the preview shut until Preview graph opens it, and shuts it again', () => {
+    stubResizeObserver();
+    render(LINE);
+    expect(previewState()).toBe('closed');
+    click(button('Preview graph'));
+    expect(previewState()).toBe('open');
+    expect(button('Preview graph')?.getAttribute('aria-expanded')).toBe('true');
+    click(button('Preview graph'));
+    expect(previewState()).toBe('closed');
+    expect(button('Preview graph')?.getAttribute('aria-expanded')).toBe(
+      'false',
+    );
   });
 
   it('closes without saving on Cancel', () => {

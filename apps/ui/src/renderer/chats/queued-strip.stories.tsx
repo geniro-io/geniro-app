@@ -1,0 +1,52 @@
+import type { Meta, StoryObj } from '@storybook/react-vite';
+
+import { QueuedStrip, type QueuedStripMessage } from './queued-strip';
+
+const noop = (): void => {};
+
+const queue: QueuedStripMessage[] = [
+  {
+    id: 'q1',
+    text: 'Also check that refunds are not retried twice.',
+    images: [],
+  },
+  {
+    id: 'q2',
+    text: 'Then open the pull request as a draft.',
+    images: [],
+  },
+  {
+    id: 'q3',
+    text: 'Use the release branch for it.',
+    images: [],
+  },
+];
+
+const meta = {
+  title: 'Chats/QueuedStrip',
+  component: QueuedStrip,
+  args: {
+    messages: queue,
+    paused: false,
+    turnInFlight: true,
+    steerUnavailableReason: null,
+    steerStatus: null,
+    onEdit: noop,
+    onRemove: noop,
+    onReorder: noop,
+    onSteer: noop,
+    onTogglePause: noop,
+  },
+  decorators: [
+    (story) => <div className="w-[760px] bg-background p-5">{story()}</div>,
+  ],
+} satisfies Meta<typeof QueuedStrip>;
+
+export default meta;
+type Story = StoryObj<typeof meta>;
+
+export const ReferenceRows: Story = {};
+
+export const Paused: Story = {
+  args: { paused: true, turnInFlight: false, advancing: false },
+};

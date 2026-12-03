@@ -58,11 +58,14 @@ import type {
   RecoveredSubagentOutcome,
   SessionPullRequest,
   SessionPullRequestsInput,
+  SessionResumability,
+  SessionResumableInput,
   SubagentRecoveryRef,
   ToolCallMetric,
   TurnDriver,
   TurnImage,
 } from '../adapter.types';
+import { AGENT_OPTION_TIMING } from '../adapter.types';
 import { AgentAdapter } from '../agent-adapter';
 import { readFileSafe } from '../utils/fs-safe.utils';
 import {
@@ -74,6 +77,7 @@ import {
 import { readConfigForRewrite } from '../utils/strict-json.utils';
 import { titlePrompt } from '../utils/title-prompt.utils';
 import {
+  CLAUDE_AI_CONNECTOR_NAME_PREFIX,
   CLAUDE_APPEND_SYSTEM_PROMPT_FILE_FLAG,
   CLAUDE_APPEND_SYSTEM_PROMPT_FLAG,
   CLAUDE_ARTIFACT_ENV,
@@ -153,6 +157,7 @@ import {
   CLAUDE_READ_ONLY_TOOLS,
   CLAUDE_RELOAD_COMMANDS_REQUEST_ID,
   CLAUDE_RESUME_FLAG,
+  CLAUDE_SESSION_ID_FLAG,
   CLAUDE_SESSION_STATE_EVENTS_ENV,
   CLAUDE_SET_PERMISSION_MODE_SUBTYPE,
   CLAUDE_SETTINGS_FLAG,
@@ -168,6 +173,7 @@ import {
   CLAUDE_TITLE_TIMEOUT_MS,
   CLAUDE_TODO_TOOLS_ENV,
   CLAUDE_TOOLS_FLAG,
+  CLAUDE_URL_MATCHED_MCP_TRANSPORTS,
   CLAUDE_USER_DATA_TMP_DIR_NAME,
 } from './claude.const';
 import type { ClaudeAdapterOptions, ClaudeModeProbe } from './claude.types';
@@ -176,7 +182,10 @@ import {
   ClaudeProbeService,
   supportFromVerdict,
 } from './claude-probe.service';
-import { ClaudeTurnDriver } from './claude-turn.driver';
+import {
+  announceAssignedSession,
+  ClaudeTurnDriver,
+} from './claude-turn.driver';
 import {
   codeModeModelRefusal,
   codeModeParameter,
@@ -253,10 +262,14 @@ import {
   carryClaudeSession,
   claudeProjectDirName,
   deleteClaudeSession,
+  findSessionFile,
   listClaudeSessions,
   readClaudeSessionHistory,
 } from './utils/claude-sessions.utils';
-import { claudeSettingsArgs } from './utils/claude-settings.utils';
+import {
+  type ClaudeAllowedMcpServer,
+  claudeSettingsArgs,
+} from './utils/claude-settings.utils';
 import { recoverClaudeSubagent } from './utils/claude-subagent-recovery.utils';
 import {
   sweepStaleTurnSystemPrompts,
@@ -529,9 +542,8 @@ export class ClaudeAdapter extends AgentAdapter {
         {
           id: CLAUDE_BROWSER_TOOLS_OPTION,
           label: 'Let claude drive your browser (Claude in Chrome)',
-          description:
-            'Needs Anthropic’s Chrome extension and a browser running it. Off by default: 22 extra tools in every prompt, paid for on each. Applies to new chats.',
-          defaultValue: false,
+          description: `Needs Anthropic’s Chrome extension in a running Chrome. ${AGENT_OPTION_TIMING}`,
+          defaultValue: true,
         },
       ],
       // This CLI has no reopen-without-prompting mechanism wired here: the
@@ -677,6 +689,8 @@ export class ClaudeAdapter extends AgentAdapter {
          * bundle).
          */
         turnToggleUnavailableReason: null,
+        allowListUnavailableReason: null,
+        accountConnectorPrefix: CLAUDE_AI_CONNECTOR_NAME_PREFIX,
         /**
          * Probe-verified on 2.1.226, and the reason it is a NOTE rather than
          * extra rows: the CLI's own `/mcp` panel carries a
@@ -822,10 +836,10 @@ export class ClaudeAdapter extends AgentAdapter {
           // inheriting this ran every chat that named none under a different
           // account, resuming session ids that profile does not hold.
           CLAUDE_CONFIG_DIR_ENV,
-          // A feature switch, not a credential: `buildEnv` sets it only when the
-          // user turned the browser tools on, and Claude Code's own terminal
-          // exports `=1` — inherited, it put 22 tool schemas into every prompt
-          // with the setting off and nothing on screen saying so.
+          // A feature switch, not a credential: `buildEnv` sets it only while the
+          // browser-tools option is on, and Claude Code's own terminal exports
+          // `=1` — inherited, it would decide the tools for the user, whatever the
+          // option says.
           CLAUDE_BROWSER_TOOLS_ENV,
           ...CLAUDE_CREDENTIAL_ENV_KEYS,
         ],
@@ -1103,6 +1117,8 @@ export class ClaudeAdapter extends AgentAdapter {
   /** Each turn's Code Mode, read once: `sessionKey` and the argv both ask. */
   private readonly turnCodeModes = new WeakMap<AgentTurnInput, boolean>();
   private readonly systemPromptPaths = new WeakMap<AgentTurnInput, string>();
+  /** The id `buildArgs` opened a fresh process's session under, for its driver. */
+  private readonly assignedSessionIds = new WeakMap<AgentTurnInput, string>();
 
   /**
    * The `--permission-mode` probe for the installed binary, or null when this
@@ -1630,6 +1646,24 @@ export class ClaudeAdapter extends AgentAdapter {
     ref: SubagentRecoveryRef,
   ): Promise<RecoveredSubagentOutcome | null> {
     return recoverClaudeSubagent(this.profileDir(ref.configDir), ref);
+  }
+
+  /**
+   * The transcript file exists in the profile. The CLI writes it only once it
+   * reads the first prompt, so an id assigned at spawn names nothing on disk
+   * when the process died before that (`CLAUDE_SESSION_ID_FLAG`). The asked
+   * prompt is not looked for in it.
+   */
+  override async sessionResumable(
+    input: SessionResumableInput,
+  ): Promise<SessionResumability> {
+    return (await findSessionFile(
+      this.profileDir(input.configDir),
+      input.sessionId,
+      input.cwd,
+    )) !== null
+      ? 'resumable'
+      : 'unsaved';
   }
 
   /** The `pr-link` lines the session's transcript carries. */
@@ -2326,6 +2360,10 @@ export class ClaudeAdapter extends AgentAdapter {
         // is that figure plus the turn. Registered here, read at its `init`.
         this.seedRestoredCost(input);
       }
+    } else {
+      const sessionId = randomUUID();
+      this.assignedSessionIds.set(input, sessionId);
+      args.push(CLAUDE_SESSION_ID_FLAG, sessionId);
     }
     // Claude's endpoint is a per-turn config file `prepareTurn` writes from
     // this same field, so having it IS the grant.
@@ -2428,8 +2466,8 @@ export class ClaudeAdapter extends AgentAdapter {
       // which is what ends a turn held for a background delegate without a
       // timer — see `CLAUDE_SESSION_STATE_SUBTYPE`.
       [CLAUDE_SESSION_STATE_EVENTS_ENV]: '1',
-      // Claude in Chrome, only when the user switched it on: 22 tool schemas
-      // in every prompt, useless without their browser extension.
+      // Claude in Chrome, only while the option is on (on by default): its tool
+      // schemas are deferred behind the CLI's own tool search.
       ...(this.agentOption(input, CLAUDE_BROWSER_TOOLS_OPTION)
         ? { [CLAUDE_BROWSER_TOOLS_ENV]: '1' }
         : {}),
@@ -2548,8 +2586,59 @@ export class ClaudeAdapter extends AgentAdapter {
         this.switchedOffServers(input),
         input.mcpEndpoint?.serverName ?? null,
       ).sort(),
+      allowedMcpServers: this.allowedServers(input),
       blockEveryTool: input.promptCacheWarmup === true,
     });
+  }
+
+  /**
+   * An account connector can only be allowed by its URL, so one the listing
+   * gave no URL for is left out. Once one is in, every remote server — geniro's
+   * own among them — is listed by its URL as well as its name
+   * (`CLAUDE_URL_MATCHED_MCP_TRANSPORTS`). Sorted: the settings string is part
+   * of `sessionKey`.
+   */
+  private allowedServers(
+    input: AgentTurnInput,
+  ): ClaudeAllowedMcpServer[] | undefined {
+    if (input.mcpAllowed === undefined) {
+      return undefined;
+    }
+    const entries = new Map<string, ClaudeAllowedMcpServer>();
+    const add = (entry: ClaudeAllowedMcpServer): void => {
+      entries.set(JSON.stringify(entry), entry);
+    };
+    const isConnector = (name: string): boolean =>
+      name.startsWith(CLAUDE_AI_CONNECTOR_NAME_PREFIX);
+    const byUrl = input.mcpAllowed.some(
+      (server) => isConnector(server.name) && server.target,
+    );
+    if (input.mcpEndpoint) {
+      add({ serverName: input.mcpEndpoint.serverName });
+      if (byUrl) {
+        add({ serverUrl: input.mcpEndpoint.url });
+      }
+    }
+    for (const server of input.mcpAllowed) {
+      if (isConnector(server.name)) {
+        if (server.target) {
+          add({ serverUrl: server.target });
+        }
+        continue;
+      }
+      add({ serverName: server.name });
+      if (
+        byUrl &&
+        server.target &&
+        server.transport !== null &&
+        CLAUDE_URL_MATCHED_MCP_TRANSPORTS.has(server.transport)
+      ) {
+        add({ serverUrl: server.target });
+      }
+    }
+    return [...entries.entries()]
+      .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
+      .map(([, entry]) => entry);
   }
 
   /**
@@ -2826,6 +2915,7 @@ export class ClaudeAdapter extends AgentAdapter {
     }
     const delegateSettler = this.delegateSettlerFor(input);
     const mapMessage = this.messageMapperFor(input);
+    const assignedSessionId = this.assignedSessionIds.get(input) ?? null;
     if (!this.waitsForMcpServers(input)) {
       // The base's stateless literal, which has no `awaitPromptReady` at all —
       // absence is what keeps the opening write SYNCHRONOUS for a turn with
@@ -2836,6 +2926,7 @@ export class ClaudeAdapter extends AgentAdapter {
       return {
         ...driver,
         onStdinReady: (io) => {
+          announceAssignedSession(io, assignedSessionId);
           delegateSettler.attach(io);
           driver.onStdinReady?.(io);
         },
@@ -2862,6 +2953,7 @@ export class ClaudeAdapter extends AgentAdapter {
         this.buildApprovalResponse(id, allow, updatedInput, option),
       logger: this.options.logger,
       delegateSettler,
+      assignedSessionId,
     });
   }
 

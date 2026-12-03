@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { act } from 'react';
+import { act, StrictMode } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import {
   afterEach,
@@ -33,6 +33,7 @@ vi.mock('./chats/Chats', async () => {
       onActiveRunChange?: (runId: string | null) => void;
       onWaitingChange?: (readings: readonly WaitReading[]) => void;
       transcriptPageCap?: number;
+      chatSearchSignal?: number;
     }) => {
       // Honours a thread request the way the real screen does: opens it,
       // reports it open, and clears the request.
@@ -47,6 +48,9 @@ vi.mock('./chats/Chats', async () => {
       return (
         <>
           <output data-slot="home-signal">{props.phoneHomeSignal ?? 0}</output>
+          <output data-slot="chat-search-signal">
+            {props.chatSearchSignal ?? 0}
+          </output>
           <output data-slot="page-cap">
             {props.transcriptPageCap ?? 'none'}
           </output>
@@ -80,10 +84,18 @@ vi.mock('./chats/Chats', async () => {
     },
   };
 });
+const daemonClients = vi.hoisted(() => ({ live: new Set<object>() }));
 vi.mock('./daemon-client', () => ({
   DaemonClient: class {
-    connect(): void {}
-    close(): void {}
+    connect(): void {
+      daemonClients.live.add(this);
+    }
+    close(): void {
+      daemonClients.live.delete(this);
+    }
+    isActive(): boolean {
+      return daemonClients.live.has(this);
+    }
     // The Stats page subscribes on mount, and the tab-bar test opens it.
     onUsageRecorded(): () => void {
       return () => {};
@@ -112,24 +124,60 @@ vi.mock('./daemon-client', () => ({
     onResourceAlertsChanged(): () => void {
       return () => {};
     }
+    onRunStatus(): () => void {
+      return () => {};
+    }
   },
 }));
+const runtimeOverride = vi.hoisted(() => ({ remote: null as boolean | null }));
+vi.mock('./remote/remote-session', async (importOriginal) => {
+  const actual = await importOriginal<typeof remoteSessionModule>();
+  return {
+    ...actual,
+    isRemoteRuntime: () => runtimeOverride.remote ?? actual.isRemoteRuntime(),
+  };
+});
 const commandCenterMock = vi.hoisted(() => ({ mounts: 0 }));
 vi.mock('./command-center/CommandCenter', async () => {
   const { useEffect } = await import('react');
+  const { useNotice } = await import('./components/action-notice');
   return {
-    CommandCenter: ({ active }: { active?: boolean }) => {
+    CommandCenter: ({
+      active,
+      phoneHomeSignal,
+    }: {
+      active?: boolean;
+      phoneHomeSignal?: number;
+    }) => {
+      const notice = useNotice();
       useEffect(() => {
         commandCenterMock.mounts += 1;
       }, []);
       return (
-        <output data-slot="command-center-stub">
-          {active === undefined ? 'no active prop' : String(active)}
-        </output>
+        <>
+          <output data-slot="command-center-home-signal">
+            {phoneHomeSignal ?? 0}
+          </output>
+          <output data-slot="command-center-stub">
+            {active === undefined ? 'no active prop' : String(active)}
+          </output>
+          <button
+            type="button"
+            onClick={() =>
+              notice.show({ icon: null, title: 'Saved to memory' })
+            }>
+            show a notice
+          </button>
+        </>
       );
     },
   };
 });
+vi.mock('./teams/Teams', () => ({
+  Teams: (props: { phoneHomeSignal?: number }) => (
+    <output data-slot="teams-home-signal">{props.phoneHomeSignal ?? 0}</output>
+  ),
+}));
 vi.mock('./terminal/terminal-panel', () => ({ TerminalPanel: () => null }));
 vi.mock('./debug/debug-panel', () => ({ DebugPanel: () => null }));
 
@@ -146,6 +194,7 @@ import { App } from './App';
 import { REMOTE_HISTORY_PAGE } from './chats/use-chat-run';
 import type { WaitReading } from './chats/waiting';
 import { DaemonClient } from './daemon-client';
+import type * as remoteSessionModule from './remote/remote-session';
 
 (
   globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
@@ -205,6 +254,7 @@ afterEach(async () => {
   act(() => root.unmount());
   container.remove();
   delete (window as { geniro?: unknown }).geniro;
+  runtimeOverride.remote = null;
   // A test that navigates leaves its hash behind, and the next App would open
   // on that screen rather than the one its test is about.
   history.replaceState(null, '', '/');
@@ -338,6 +388,67 @@ describe('App — while the daemon starts', () => {
   });
 });
 
+describe('App — its daemon effect run again', () => {
+  it('opens a new socket when the effect runs again after closing the held one for the same handle', async () => {
+    daemonClients.live.clear();
+    window.geniro = createPreloadStub({
+      ensureDaemon: () => Promise.resolve(HANDLE),
+      onDaemonRestarted: (listener) => {
+        listener({ ...HANDLE });
+        return () => undefined;
+      },
+    });
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(() => Promise.reject(new Error('no daemon in this spec'))),
+    );
+    onTestFinished(() => {
+      vi.unstubAllGlobals();
+    });
+
+    await act(async () => {
+      root.render(
+        <StrictMode>
+          <App />
+        </StrictMode>,
+      );
+    });
+    await flush();
+
+    expect(daemonClients.live.size).toBe(1);
+  });
+
+  it('opens a new socket on Retry when the daemon ended the held one and the handle is unchanged', async () => {
+    daemonClients.live.clear();
+    window.geniro = createPreloadStub({
+      ensureDaemon: () => Promise.resolve(HANDLE),
+    });
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(() => Promise.reject(new Error('no daemon in this spec'))),
+    );
+    onTestFinished(() => {
+      vi.unstubAllGlobals();
+    });
+
+    await act(async () => {
+      root.render(<App />);
+    });
+    await flush();
+    const [ended] = [...daemonClients.live];
+    expect(ended).toBeDefined();
+    daemonClients.live.delete(ended!);
+
+    await act(async () => {
+      buttonNamed('Retry')!.click();
+    });
+    await flush();
+
+    expect(daemonClients.live.size).toBe(1);
+    expect(daemonClients.live.has(ended!)).toBe(false);
+  });
+});
+
 describe('App — What’s new across an in-app update', () => {
   it('records nothing when an update is staged, so the relaunch still opens What’s new', async () => {
     const writes: Partial<Settings>[] = [];
@@ -428,6 +539,35 @@ describe('App — the connection banner’s Retry', () => {
     expect(ensureDaemon).toHaveBeenCalledTimes(2);
     // The supervisor's own reason reaches the banner.
     expect(container.textContent).toContain('not answering its health check');
+  });
+
+  it('draws the connection line above the columns, with Retry, and no title bar in a browser', async () => {
+    window.geniro = createPreloadStub({
+      ensureDaemon: () => Promise.resolve(HANDLE),
+    });
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(() => Promise.reject(new Error('no daemon in this spec'))),
+    );
+    onTestFinished(() => {
+      vi.unstubAllGlobals();
+    });
+
+    await act(async () => {
+      root.render(<App />);
+    });
+    await flush();
+
+    const strip = container.querySelector('[data-slot="alert-strip"]');
+    const retry = [...(strip?.querySelectorAll('button') ?? [])].find(
+      (button) => button.textContent?.trim() === 'Retry',
+    );
+    expect(retry).toBeDefined();
+    expect(
+      strip!.compareDocumentPosition(container.querySelector('main')!) &
+        Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+    expect(container.querySelector('[data-slot="titlebar"]')).toBeNull();
   });
 });
 
@@ -551,21 +691,27 @@ describe('App — the phone’s navigation', () => {
         .querySelector('button[aria-current="page"]')
         ?.getAttribute('aria-label');
     expect(current()).toBe('Chats');
-    // The rail stays for wider widths only, and the hamburger is gone.
-    const rail = container.querySelector('button[aria-label="Collapse menu"]');
+    // The rail stays for wider widths only, and carries no collapse control.
+    const rail = container.querySelector('[data-slot="nav-rail"]');
     expect(rail).not.toBeNull();
-    expect(rail!.closest('.max-sm\\:hidden')).not.toBeNull();
+    expect(rail!.closest('[class*="max-sm:hidden"]')).not.toBeNull();
+    expect(
+      container.querySelector('button[aria-label="Collapse menu"]'),
+    ).toBeNull();
+    expect(
+      container.querySelector('button[aria-label="Expand menu"]'),
+    ).toBeNull();
     expect(
       container.querySelector('button[aria-label="Open navigation"]'),
     ).toBeNull();
 
     await act(async () => {
       bar
-        .querySelector<HTMLButtonElement>('button[aria-label="Stats"]')!
+        .querySelector<HTMLButtonElement>('button[aria-label="Tasks"]')!
         .click();
     });
     await flush();
-    expect(current()).toBe('Stats');
+    expect(current()).toBe('Tasks');
   });
 
   it('leaves the usage and background work glyphs out of a phone’s title bar, whose trailing edge is the run-details opener’s', async () => {
@@ -573,6 +719,7 @@ describe('App — the phone’s navigation', () => {
       container.querySelector('[data-slot="app-usage-trigger"]');
     const background = (): Element | null =>
       container.querySelector('[data-slot="background-jobs-trigger"]');
+    runtimeOverride.remote = false;
     // The glyph needs a daemon to read; none answers here.
     const handle: DaemonHandle = {
       host: '127.0.0.1',
@@ -628,8 +775,30 @@ describe('App — phone pages and the tab bar', () => {
   };
   const tabBar = (): Element | null =>
     container.querySelector('[data-slot="bottom-tab-bar"]');
-  const title = (): string | null | undefined =>
-    container.querySelector('[data-slot="titlebar-title"]')?.textContent;
+  const phoneBand = (): Element | null =>
+    container.querySelector('[data-slot="phone-thread-bar"]');
+  const pressTab = async (name: string): Promise<void> => {
+    await act(async () => {
+      tabBar()!
+        .querySelector<HTMLButtonElement>('button[aria-label^="' + name + '"]')!
+        .click();
+    });
+    await flush();
+  };
+  const pressMoreRow = async (label: string): Promise<void> => {
+    await act(async () => {
+      container
+        .querySelector<HTMLButtonElement>(
+          'nav[aria-label="More"] button[aria-label="' + label + '"]',
+        )!
+        .click();
+    });
+    await flush();
+  };
+  const openSettingsFromMore = async (): Promise<void> => {
+    await pressTab('More');
+    await pressMoreRow('Settings');
+  };
   const sectionsNav = (): Element | null =>
     container.querySelector('nav[aria-label="Settings sections"]');
   /** Whether the phone shows a Settings SECTION rather than the list of them. */
@@ -687,17 +856,114 @@ describe('App — phone pages and the tab bar', () => {
     vi.restoreAllMocks();
   });
 
-  it('keeps the tab bar on every phone page — a chat detail page too — and names the list page after the tab', async () => {
+  it('takes the tab bar away on a chat detail page, whose band carries no second title, and keeps it on the list', async () => {
     expect(tabBar()).not.toBeNull();
-    expect(title()).toBe('Chats');
+    expect(phoneBand()).toBeNull();
 
     await press('open a thread');
-    expect(tabBar()).not.toBeNull();
-    expect(title()).toBe('New chat');
+    expect(tabBar()).toBeNull();
+    expect(phoneBand()?.classList.contains('h-11')).toBe(true);
+    expect(phoneBand()?.textContent).toBe('');
 
     await press('back to the list');
     expect(tabBar()).not.toBeNull();
-    expect(title()).toBe('Chats');
+    expect(phoneBand()).toBeNull();
+    expect(
+      tabBar()!
+        .querySelector('button[aria-current="page"]')
+        ?.getAttribute('aria-label'),
+    ).toBe('Chats');
+  });
+
+  it('never lays the hidden board out on a phone, and draws no page title over the board’s own project picker', async () => {
+    const tasksView = (): Element =>
+      container.querySelector('[data-slot="tasks-view"]')!;
+    expect(tasksView().classList.contains('hidden')).toBe(true);
+    expect(tasksView().classList.contains('max-sm:flex')).toBe(false);
+    expect(tasksView().querySelector('h2')).toBeNull();
+
+    await pressTab('Tasks');
+    for (
+      let tries = 0;
+      tries < 250 && tasksView().classList.contains('hidden');
+      tries += 1
+    ) {
+      await act(async () => {
+        await new Promise((resolve) => {
+          setTimeout(resolve, 20);
+        });
+      });
+    }
+    expect(tasksView().classList.contains('hidden')).toBe(false);
+    expect(tasksView().classList.contains('max-sm:flex')).toBe(true);
+
+    await pressTab('Chats');
+    expect(tasksView().classList.contains('hidden')).toBe(true);
+    expect(tasksView().classList.contains('max-sm:flex')).toBe(false);
+  });
+
+  it('opens More from its tab, and a row opens its view while More stays the current tab', async () => {
+    await pressTab('More');
+    expect(container.querySelector('[data-slot="more-page"]')).not.toBeNull();
+    expect(
+      tabBar()!
+        .querySelector('button[aria-current="page"]')
+        ?.getAttribute('aria-label'),
+    ).toBe('More');
+
+    await pressMoreRow('Stats');
+    for (
+      let tries = 0;
+      tries < 250 &&
+      container.querySelector('[data-slot="more-page"]') !== null;
+      tries += 1
+    ) {
+      await act(async () => {
+        await new Promise((resolve) => {
+          setTimeout(resolve, 20);
+        });
+      });
+    }
+    expect(container.querySelector('[data-slot="more-page"]')).toBeNull();
+    expect(
+      container
+        .querySelector('[data-slot="nav-rail"] button[aria-label="Stats"]')
+        ?.getAttribute('aria-current'),
+    ).toBe('page');
+    expect(
+      tabBar()!
+        .querySelector('button[aria-current="page"]')
+        ?.getAttribute('aria-label'),
+    ).toBe('More');
+  });
+
+  it('bumps only the Teams view’s home signal when its tab is pressed again', async () => {
+    const signal = (): string | null | undefined =>
+      container.querySelector('[data-slot="teams-home-signal"]')?.textContent;
+    await pressTab('Teams');
+    expect(signal()).toBe('0');
+
+    await pressTab('Teams');
+
+    expect(signal()).toBe('1');
+    expect(
+      container.querySelector('[data-slot="home-signal"]')?.textContent,
+    ).toBe('0');
+  });
+
+  it('bumps only the Command view’s home signal when its tab is pressed again', async () => {
+    const signal = (): string | null | undefined =>
+      container.querySelector('[data-slot="command-center-home-signal"]')
+        ?.textContent;
+    await pressTab('Command');
+    expect(signal()).toBe('0');
+
+    await pressTab('Command');
+
+    expect(signal()).toBe('1');
+    expect(
+      container.querySelector('[data-slot="home-signal"]')?.textContent,
+    ).toBe('0');
   });
 
   it('caps the transcript page in a browser, which parses and draws every row it holds', async () => {
@@ -723,11 +989,7 @@ describe('App — phone pages and the tab bar', () => {
   });
 
   it('answers the phone’s own back gesture in a Settings section by returning to the list of sections', async () => {
-    await act(async () => {
-      tabBar()!
-        .querySelector<HTMLButtonElement>('button[aria-label="Settings"]')!
-        .click();
-    });
+    await openSettingsFromMore();
     await waitForSettings();
     await press('Fast actions');
     expect(sectionOpen()).toBe(true);
@@ -740,41 +1002,30 @@ describe('App — phone pages and the tab bar', () => {
     expect(location.hash).toBe('#/settings');
   });
 
-  it('draws no back button of its own — the tab bar is the navigation', async () => {
-    await act(async () => {
-      tabBar()!
-        .querySelector<HTMLButtonElement>('button[aria-label="Settings"]')!
-        .click();
-    });
+  it('goes back from a section to the list through its back header, one history step', async () => {
+    await openSettingsFromMore();
     await waitForSettings();
     await press('Fast actions');
     expect(sectionOpen()).toBe(true);
 
-    expect(container.querySelector('button[aria-label^="Back to"]')).toBeNull();
+    const back = container.querySelector<HTMLButtonElement>(
+      'button[aria-label="Back to Settings"]',
+    );
+    expect(back).not.toBeNull();
+    await afterPop(() => back?.click());
+    expect(sectionOpen()).toBe(false);
+    expect(location.hash).toBe('#/settings');
   });
 
   it('reuses the section’s entry after a hop to another tab and back, so one back still reaches the list', async () => {
     const push = vi.spyOn(history, 'pushState');
-    await act(async () => {
-      tabBar()!
-        .querySelector<HTMLButtonElement>('button[aria-label="Settings"]')!
-        .click();
-    });
+    await openSettingsFromMore();
     await waitForSettings();
     await press('Fast actions');
     // The hop rewrites the section's entry to the other tab's hash — which
     // must keep the entry's mark, or the section cannot recognise it again.
-    await act(async () => {
-      tabBar()!
-        .querySelector<HTMLButtonElement>('button[aria-label="Chats"]')!
-        .click();
-    });
-    await flush();
-    await act(async () => {
-      tabBar()!
-        .querySelector<HTMLButtonElement>('button[aria-label="Settings"]')!
-        .click();
-    });
+    await pressTab('Chats');
+    await openSettingsFromMore();
     await waitForSettings();
     expect(sectionOpen()).toBe(true);
 
@@ -801,7 +1052,7 @@ describe('App — phone pages and the tab bar', () => {
     expect(push).not.toHaveBeenCalled();
   });
 
-  it('lands a jump from the composer page INSIDE the Settings section, with the tab bar back, and back from it stays in Settings', async () => {
+  it('lands a jump from the composer page INSIDE the Settings section, with the tab bar back', async () => {
     // The real jump ("Manage fast actions") is pressed on the composer — a
     // DETAIL page, which has hidden the tab bar — and flips the view and the
     // section open in ONE commit.
@@ -811,17 +1062,10 @@ describe('App — phone pages and the tab bar', () => {
     expect(sectionOpen()).toBe(true);
     expect(tabBar()).not.toBeNull();
 
-    // Re-pressing the Settings tab pops the section's entry. The entry under
-    // it must name Settings, not the Chats screen the jump came from.
-    await afterPop(() =>
-      tabBar()!
-        .querySelector<HTMLButtonElement>('button[aria-label="Settings"]')!
-        .click(),
-    );
-
-    expect(sectionOpen()).toBe(false);
-    expect(sectionsNav()).not.toBeNull();
-    expect(location.hash).toBe('#/settings');
+    // More on the tab bar leaves the section for the More page.
+    await pressTab('More');
+    expect(sectionsNav()).toBeNull();
+    expect(container.querySelector('[data-slot="more-page"]')).not.toBeNull();
   });
 });
 
@@ -839,6 +1083,7 @@ describe('App — ⌘J to what waits on the user', () => {
 
   async function boot(): Promise<void> {
     chatsMock.opened = [];
+    runtimeOverride.remote = false;
     window.geniro = createPreloadStub({
       ensureDaemon: () => Promise.resolve(HANDLE),
     });
@@ -886,6 +1131,9 @@ describe('App — ⌘J to what waits on the user', () => {
         .querySelector('[data-slot="waiting-status"]')
         ?.getAttribute('aria-label'),
     ).toContain('1 asking, 1 unread');
+    expect(
+      container.querySelector('[data-slot="waiting-total"]')?.textContent,
+    ).toBe('2 need you');
 
     await pressJump();
     expect(chatsMock.opened).toEqual(['approval']);
@@ -1053,7 +1301,7 @@ describe('App — the menu counts what waits on you', () => {
 
   function tabLabel(label: string): string | null {
     const tab = container.querySelector<HTMLButtonElement>(
-      `[data-slot="bottom-tab-bar"] button[title="${label}"]`,
+      `[data-slot="bottom-tab-bar"] button[title^="${label}"]`,
     );
     expect(tab, `${label} in the tab bar`).not.toBeNull();
     return tab!.getAttribute('aria-label');
@@ -1105,9 +1353,245 @@ describe('App — the menu counts what waits on you', () => {
 
     expect(tabLabel('Chats')).toBe('Chats, 3 waiting');
     expect(tabLabel('Tasks')).toBe('Tasks');
-    expect(tabLabel('Knowledge')).toBe('Knowledge, 5 waiting');
-    expect(tabLabel('Settings')).toBe('Settings, 4 waiting');
-    expect(tabLabel('Projects')).toBe('Projects');
-    expect(tabLabel('Stats')).toBe('Stats');
+    expect(tabLabel('More')).toBe('More, 9 waiting: 4 waiting for your review');
+
+    await act(async () => {
+      container
+        .querySelector<HTMLButtonElement>(
+          '[data-slot="bottom-tab-bar"] button[aria-label^="More"]',
+        )!
+        .click();
+    });
+    await flush();
+    expect(
+      container.querySelector(
+        'nav[aria-label="More"] button[aria-label="Knowledge, 5 waiting"]',
+      ),
+    ).not.toBeNull();
+    expect(
+      container.querySelector(
+        'nav[aria-label="More"] button[aria-label="Settings, 4 waiting: 4 waiting for your review"]',
+      ),
+    ).not.toBeNull();
+    expect(
+      container.querySelector(
+        'nav[aria-label="More"] button[aria-label="Projects"]',
+      ),
+    ).not.toBeNull();
+    expect(
+      container.querySelector(
+        'nav[aria-label="More"] button[aria-label="Stats"]',
+      ),
+    ).not.toBeNull();
+  });
+});
+
+describe('App — the title bar, the chat search and the notice host', () => {
+  const jsonResponse = (body: unknown): Response =>
+    new Response(JSON.stringify(body), {
+      headers: { 'content-type': 'application/json' },
+    });
+  const lowDisk = {
+    id: 'disk-1',
+    kind: 'low-disk',
+    raisedAt: '2026-10-21T10:00:00.000Z',
+    runId: null,
+    title: null,
+    agentKind: null,
+    memberId: null,
+    command: null,
+    threadRssBytes: null,
+    growthBytesPerMinute: null,
+    freeDiskBytes: 900_000_000,
+    minFreeDiskBytes: 10_000_000_000,
+    stoppable: false,
+  };
+
+  async function bootAt(
+    hash: string,
+    remote: boolean,
+    alerts: readonly object[] = [],
+  ): Promise<void> {
+    history.replaceState(null, '', hash);
+    runtimeOverride.remote = remote;
+    window.geniro = createPreloadStub({
+      ensureDaemon: () => Promise.resolve(HANDLE),
+    });
+    vi.stubGlobal(
+      'fetch',
+      vi.fn((input: RequestInfo | URL) =>
+        String(input).includes('/v1/resource-alerts')
+          ? Promise.resolve(jsonResponse({ alerts }))
+          : Promise.reject(new Error('no daemon in this spec')),
+      ),
+    );
+    onTestFinished(() => {
+      vi.unstubAllGlobals();
+    });
+    await act(async () => {
+      root.render(<App />);
+    });
+    await flush();
+  }
+
+  const waitUntil = async (ready: () => boolean): Promise<void> => {
+    for (let tries = 0; tries < 100 && !ready(); tries += 1) {
+      await act(async () => {
+        await new Promise((resolve) => {
+          setTimeout(resolve, 20);
+        });
+      });
+    }
+  };
+  const railCurrent = (): string | null | undefined =>
+    container
+      .querySelector('[data-slot="nav-rail"] button[aria-current="page"]')
+      ?.getAttribute('aria-label');
+  const chatSearchSignal = (): string | null | undefined =>
+    container.querySelector('[data-slot="chat-search-signal"]')?.textContent;
+  const alertsChip = (): HTMLButtonElement | null =>
+    document.querySelector<HTMLButtonElement>(
+      'button[aria-label="1 more alert"]',
+    );
+  const lowDiskItem = (): HTMLElement | null =>
+    document.querySelector<HTMLElement>('[data-slot="alert-strip-item"]');
+  const findButton = (label: string): HTMLButtonElement | undefined =>
+    [...document.querySelectorAll<HTMLButtonElement>('button')].find(
+      (button) => button.textContent?.trim() === label,
+    );
+
+  it('draws no title bar in a browser, where the window keeps its own controls', async () => {
+    await bootAt('#/chats', true);
+
+    expect(container.querySelector('[data-slot="titlebar"]')).toBeNull();
+  });
+
+  it('draws the title bar with the chat search field on the desktop', async () => {
+    await bootAt('#/chats', false);
+
+    expect(container.querySelector('[data-slot="titlebar"]')).not.toBeNull();
+    expect(
+      container.querySelector('[data-slot="titlebar-search"]')?.textContent,
+    ).toContain('Search chats…');
+  });
+
+  it('opens the chat search with ⌘K from another view, and switches to Chats', async () => {
+    await bootAt('#/command-center', false);
+    expect(railCurrent()).toBe('Command center');
+
+    await act(async () => {
+      window.dispatchEvent(
+        new KeyboardEvent('keydown', {
+          metaKey: true,
+          code: 'KeyK',
+          key: 'k',
+          bubbles: true,
+          cancelable: true,
+        }),
+      );
+    });
+    await flush();
+
+    expect(railCurrent()).toBe('Chats');
+    expect(chatSearchSignal()).toBe('1');
+  });
+
+  it('opens the chat search from the title bar’s field the same way', async () => {
+    await bootAt('#/command-center', false);
+
+    await act(async () => {
+      container
+        .querySelector<HTMLButtonElement>('[data-slot="titlebar-search"]')!
+        .click();
+    });
+    await flush();
+
+    expect(railCurrent()).toBe('Chats');
+    expect(chatSearchSignal()).toBe('1');
+  });
+
+  it('draws an in-app notice inside the window’s main column', async () => {
+    await bootAt('#/command-center', false);
+
+    await act(async () => {
+      buttonNamed('show a notice')!.click();
+    });
+    await flush();
+
+    const host = container.querySelector('[data-slot="notice-host"]');
+    expect(host?.textContent).toContain('Saved to memory');
+    expect(container.querySelector('main')!.contains(host)).toBe(true);
+  });
+
+  it('offers Open Storage for a low-disk alert on the desktop, and opens Settings on Storage', async () => {
+    await bootAt('#/chats', false, [lowDisk]);
+    await waitUntil(() => alertsChip() !== null);
+    await act(async () => {
+      alertsChip()!.click();
+    });
+    await waitUntil(() => findButton('Open Storage') !== undefined);
+
+    await act(async () => {
+      findButton('Open Storage')!.click();
+    });
+    await waitUntil(
+      () =>
+        container.querySelector('nav[aria-label="Settings sections"]') !== null,
+    );
+
+    expect(
+      container
+        .querySelector(
+          'nav[aria-label="Settings sections"] button[aria-current="page"]',
+        )
+        ?.textContent?.trim(),
+    ).toBe('Storage');
+  });
+
+  it('offers no Open Storage in a browser, where the window cannot open its Storage', async () => {
+    await bootAt('#/chats', true, [lowDisk]);
+    await waitUntil(() => alertsChip() !== null);
+    await act(async () => {
+      alertsChip()!.click();
+    });
+    await waitUntil(() => lowDiskItem() !== null);
+
+    expect(lowDiskItem()?.textContent).toContain('free on the disk');
+    expect(findButton('Open Storage')).toBeUndefined();
+  });
+
+  it('does nothing on ⌘K while no daemon answers, and Settings stays on show', async () => {
+    history.replaceState(null, '', '#/settings');
+    window.geniro = createPreloadStub({
+      ensureDaemon: () => new Promise<DaemonHandle>(() => {}),
+    });
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(() => Promise.reject(new Error('no daemon in this spec'))),
+    );
+    onTestFinished(() => {
+      vi.unstubAllGlobals();
+    });
+    await act(async () => {
+      root.render(<App />);
+    });
+    await flush();
+    expect(railCurrent()).toBe('Settings');
+
+    await act(async () => {
+      window.dispatchEvent(
+        new KeyboardEvent('keydown', {
+          metaKey: true,
+          code: 'KeyK',
+          key: 'k',
+          bubbles: true,
+          cancelable: true,
+        }),
+      );
+    });
+    await flush();
+
+    expect(railCurrent()).toBe('Settings');
+    expect(chatSearchSignal() ?? '0').toBe('0');
   });
 });

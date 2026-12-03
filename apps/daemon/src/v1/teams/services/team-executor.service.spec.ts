@@ -25,6 +25,7 @@ import {
 
 import { CallTokenRegistry } from '../../../auth/call-token.registry';
 import type * as stopCauseModule from '../../../utils/stop-cause';
+import type { InterruptCause } from '../../../utils/stop-cause';
 import { type FakeChild, fakeSpawn } from '../../agents/__tests__/fake-child';
 import { fakeEntityManager } from '../../agents/__tests__/fake-entity-manager';
 import { FakeWallTurnDao } from '../../agents/__tests__/fake-wall-turn-dao';
@@ -45,6 +46,8 @@ import type {
   InstalledApprovalSupport,
   LiveStreamSupport,
   SessionCloseCause,
+  SessionResumability,
+  SessionResumableInput,
   TurnInstructionInput,
 } from '../../agents/adapters/adapter.types';
 import type { AgentAdapter } from '../../agents/adapters/agent-adapter';
@@ -58,6 +61,7 @@ import type {
   HostRowWire,
   HostUiCall,
   HostWake,
+  MemberTurnReading,
   SurfacePublisher,
 } from '../../agents/chat.types';
 import {
@@ -91,6 +95,7 @@ import { ActionPublishService } from '../../agents/services/action-publish.servi
 import { AgentAdapterRegistry } from '../../agents/services/agent-adapter.registry';
 import { AgentEventBus } from '../../agents/services/agent-events.bus';
 import type { AgentMcpService } from '../../agents/services/agent-mcp.service';
+import { AgentOptionsService } from '../../agents/services/agent-options.service';
 import { AgentSessionRegistry } from '../../agents/services/agent-session.registry';
 import { ApprovalRegistry } from '../../agents/services/approval-registry';
 import { ArtifactBroker } from '../../agents/services/artifact.broker';
@@ -98,13 +103,16 @@ import type { ArtifactStoreService } from '../../agents/services/artifact-store.
 import type { AttachmentStoreService } from '../../agents/services/attachment-store.service';
 import { BrowserBroker } from '../../agents/services/browser.broker';
 import { ChatActionsService } from '../../agents/services/chat-actions.service';
+import { ChatArtifactsService } from '../../agents/services/chat-artifacts.service';
 import type { ChatUploadStoreService } from '../../agents/services/chat-upload-store.service';
 import {
   COMMAND_END_WAKE_BATCH_MS,
   CommandEndWakeService,
 } from '../../agents/services/command-end-wake.service';
 import type { FlagBroker } from '../../agents/services/flag.broker';
+import type { FreshSessionContextRecorder } from '../../agents/services/fresh-session-context.recorder';
 import { GoalWritersBroker } from '../../agents/services/goal-writers.broker';
+import type { HeldWorkService } from '../../agents/services/held-work.service';
 import { HostWakeBus } from '../../agents/services/host-wake.bus';
 import { ItemSeqAllocator } from '../../agents/services/item-seq.allocator';
 import type { McpHarvestStore } from '../../agents/services/mcp-harvest.store';
@@ -116,6 +124,7 @@ import { ProcessRegistry } from '../../agents/services/process-registry';
 import { ProjectInstructionsBroker } from '../../agents/services/project-instructions.broker';
 import type { PromptCacheKeepAliveService } from '../../agents/services/prompt-cache-keep-alive.service';
 import type { PullRequestCaptureService } from '../../agents/services/pull-request-capture.service';
+import { QuestionAttachmentsService } from '../../agents/services/question-attachments.service';
 import type { RunGroupsService } from '../../agents/services/run-groups.service';
 import { RunOutcomeBroker } from '../../agents/services/run-outcome.broker';
 import { RunOutcomeHistoryService } from '../../agents/services/run-outcome-history.service';
@@ -190,13 +199,15 @@ import {
 } from '../utils/callee-text';
 import { callerKey } from '../utils/caller-key';
 import { teamInstructionsHashOf } from '../utils/conversation-instructions';
+import { foldFreshStarts } from '../utils/fresh-session-base';
+import { unreachableConnectorsNotice } from '../utils/mcp-allow-list-notice';
+import { turnsLeftForContinuation } from '../utils/open-call-work';
 import { runTeamHashOf } from '../utils/team-snapshot';
 import { CallBroker } from './call-broker.service';
 import { HostWakeGraphDelivery } from './host-wake-graph-delivery.service';
 import { InstructionSizesService } from './instruction-sizes.service';
 import { RunTeamService } from './run-team.service';
 import { StageService } from './stage.service';
-import { StageWakeService } from './stage-wake.service';
 import { TeamExecutorService } from './team-executor.service';
 import type { TeamHealthService } from './team-health.service';
 import { TeamOverlayService } from './team-overlay.service';
@@ -584,8 +595,44 @@ class FakeItemDao {
     }
     return [...counts.values()];
   }
+  async artifactRows(runId: string): Promise<Item[]> {
+    return this.rowsOfKinds(runId, ['show_artifact']);
+  }
+  async rowsOfKindsBetween(
+    runId: string,
+    kinds: readonly string[],
+    afterSeq: number,
+    throughSeq: number,
+  ): Promise<Item[]> {
+    return this.items
+      .filter(
+        (i) =>
+          i.runId === runId &&
+          kinds.includes(i.kind) &&
+          i.seq > afterSeq &&
+          i.seq <= throughSeq,
+      )
+      .sort((a, b) => a.seq - b.seq);
+  }
+  async latestUserMessage(runId: string): Promise<Item | null> {
+    return (
+      this.items
+        .filter(
+          (i) => i.runId === runId && i.kind === 'message' && i.role === 'user',
+        )
+        .sort((a, b) => b.seq - a.seq)[0] ?? null
+    );
+  }
   async rowsOfKinds(runId: string, kinds: readonly string[]): Promise<Item[]> {
     return this.ofKinds(runId, kinds);
+  }
+  async callHandOffRows(runId: string): Promise<Item[]> {
+    return this.ofKinds(runId, ['system']).filter((row) => {
+      const payload = JSON.parse(row.payload) as Record<string, unknown> | null;
+      return (
+        typeof payload?.callId === 'string' && payload.member !== undefined
+      );
+    });
   }
   async poolHandOffRows(runId: string): Promise<Item[]> {
     return this.ofKinds(runId, ['system']).filter(
@@ -908,6 +955,29 @@ class FakeAdapter {
   sessionsOpened = 0;
   /** When set, the NEXT start() throws synchronously (prepareTurn-fs failure). */
   throwNextStart: Error | null = null;
+  /** Session ids this CLI never wrote, so `sessionResumable` answers `unsaved`. */
+  readonly unwrittenSessions = new Set<string>();
+  /** Session ids that saved no asked prompt, so `sessionResumable` answers `prompt-missing` when one is asked. */
+  readonly briefLessSessions = new Set<string>();
+  /** Every `sessionResumable` the executor asked, in order. */
+  readonly resumableAsked: SessionResumableInput[] = [];
+  /** When set, `sessionResumable` rejects with it. */
+  resumableFailure: Error | null = null;
+  async sessionResumable(
+    input: SessionResumableInput,
+  ): Promise<SessionResumability> {
+    this.resumableAsked.push(input);
+    if (this.resumableFailure !== null) {
+      throw this.resumableFailure;
+    }
+    if (this.unwrittenSessions.has(input.sessionId)) {
+      return 'unsaved';
+    }
+    return input.prompts.length > 0 &&
+      this.briefLessSessions.has(input.sessionId)
+      ? 'prompt-missing'
+      : 'resumable';
+  }
 
   /**
    * The SHIPPED adapter's session key for a turn — what decides whether a kept
@@ -1294,13 +1364,18 @@ function setup(
     /** The group a claiming rule would file this run's team under. */
     autoGroupId?: string | null;
     /** The MCP service a member turn's server report is checked against. */
-    agentMcp?: Pick<AgentMcpService, 'turnMismatchNotice'>;
+    agentMcp?: Pick<AgentMcpService, 'turnMismatchNotice'> &
+      Partial<Pick<AgentMcpService, 'listedTargetsOf'>>;
+    /** Where a fresh member session's context breakdown is recorded, when a test reads it. */
+    contextRecorder?: Pick<FreshSessionContextRecorder, 'record'>;
     /** Windows measured before this daemon ran, by `FakeContextWindowStore.key`. */
     contextWindows?: Record<string, number>;
     /** What claude resolves each name to — see `FakeAdapter.resolutions`. */
     resolutions?: Record<string, string>;
     /** The model catalog the claude adapter prices and sizes models from. */
     prices?: ModelPriceLookup;
+    /** The switches the user has pushed since the run started, read by every member turn. */
+    agentOptionsLive?: AgentOptionsService;
     /**
      * Runs claude members on the REAL adapter over this spawn instead of the
      * double — for what only the shipped turn machinery does, such as holding
@@ -1324,6 +1399,8 @@ function setup(
     goalWriters?: GoalWritersBroker;
     /** The lead's `save_plugin` gate, when a test reads it. */
     pluginCards?: PluginProposalBroker;
+    /** How long cards held a member's CLI-timed turns, when a test drives it. */
+    heldWork?: Pick<HeldWorkService, 'catchUpRun'>;
     /** Wakes for members' commands that end after their turn, when a test drives them. */
     commandEndWakes?: CommandEndWakeService;
     /** geniro's own `ask_user_question`, when a test drives it. */
@@ -1749,6 +1826,14 @@ function setup(
     runTeams,
     new RunWriteQueue(),
   );
+  const questionAttachments = new QuestionAttachmentsService(
+    new ChatArtifactsService(
+      em,
+      runDao as unknown as RunDao,
+      itemDao as unknown as ItemDao,
+      {} as unknown as ArtifactStoreService,
+    ),
+  );
   const service = new TeamExecutorService(
     em,
     runDao as unknown as RunDao,
@@ -1889,6 +1974,10 @@ function setup(
     surfaceSinks,
     surfaces,
     opts.pluginCards,
+    opts.contextRecorder as FreshSessionContextRecorder | undefined,
+    questionAttachments,
+    opts.heldWork as HeldWorkService | undefined,
+    opts.agentOptionsLive,
   );
   // What Nest does at boot, done by hand: the executor's session-close hook.
   service.onModuleInit();
@@ -3132,11 +3221,6 @@ describe('TeamExecutorService', () => {
         teamOf([member('a')], { name: 'bare', triggers: [] }),
       ),
     ).rejects.toMatchObject({ errorCode: 'TEAM_TRIGGER_COUNT' });
-    await expect(
-      service.assertRunnable(
-        teamOf([member('a')], { name: 'relay', mode: 'relay' }),
-      ),
-    ).resolves.toMatchObject({ dropped: [] });
     await expect(
       service.assertRunnable(teamOf([member('a')], { name: 'ok' })),
     ).resolves.toMatchObject({ dropped: [] });
@@ -5110,35 +5194,32 @@ describe('TeamExecutorService', () => {
     });
   });
 
-  it('boot reconcile settles the turns and calls the transcript left open', async () => {
-    // The renderer reads a member's liveness and a call block's status off the
-    // TRANSCRIPT before node_state, so failing the member rows alone left the
-    // card and the call block spinning under the failed run.
-    const { service, runDao, nodeDao, itemDao } = setup();
-    const orphan = await runDao.create({
+  const openCallRows = [
+    ['orch', 'status', { nodeId: 'orch', status: 'running' }],
+    [
+      'orch',
+      'call_started',
+      {
+        callId: 'c1',
+        callerNodeId: 'orch',
+        calleeNodeId: 'poet',
+        mode: 'sync',
+        message: 'write',
+      },
+    ],
+    ['poet', 'status', { nodeId: 'poet', status: 'running', callId: 'c1' }],
+  ] as const;
+
+  async function seedOpenCall(ctx: ReturnType<typeof setup>) {
+    const orphan = await ctx.runDao.create({
       teamId: 'ghost',
       status: 'running',
       cwd: dir,
     });
-    await nodeDao.createPending(orphan.id, 'orch');
-    await nodeDao.setStatus(orphan.id, 'orch', { status: 'running' });
-    const rows = [
-      ['orch', 'status', { nodeId: 'orch', status: 'running' }],
-      [
-        'orch',
-        'call_started',
-        {
-          callId: 'c1',
-          callerNodeId: 'orch',
-          calleeNodeId: 'poet',
-          mode: 'sync',
-          message: 'write',
-        },
-      ],
-      ['poet', 'status', { nodeId: 'poet', status: 'running', callId: 'c1' }],
-    ] as const;
-    for (const [index, [memberId, kind, payload]] of rows.entries()) {
-      await itemDao.create({
+    await ctx.nodeDao.createPending(orphan.id, 'orch');
+    await ctx.nodeDao.setStatus(orphan.id, 'orch', { status: 'running' });
+    for (const [index, [memberId, kind, payload]] of openCallRows.entries()) {
+      await ctx.itemDao.create({
         runId: orphan.id,
         memberId,
         seq: index,
@@ -5146,11 +5227,83 @@ describe('TeamExecutorService', () => {
         payload: JSON.stringify(payload),
       });
     }
+    return orphan;
+  }
+
+  it('names HOW the previous daemon ended on the row of a run it holds for the user', async () => {
+    const ctx = setup();
+    const orphan = await seedOpenCall(ctx);
+
+    await ctx.service.reconcileOrphanedRuns(
+      'unknown',
+      'killed by SIGKILL, memory 1.2 GB',
+    );
+
+    const written = ctx.itemDao.items
+      .filter((i) => i.runId === orphan.id && i.seq >= openCallRows.length)
+      .map((i) => JSON.parse(i.payload) as Record<string, unknown>);
+    expect(written).toContainEqual({
+      message:
+        'team run interrupted — the daemon stopped unexpectedly (killed by SIGKILL, memory 1.2 GB) while it was running — it continues once you choose to continue it',
+      interrupted: true,
+      interruptCause: 'unknown',
+      interruptDetail: 'killed by SIGKILL, memory 1.2 GB',
+      continues: true,
+    });
+  });
+
+  it('names HOW the previous daemon ended on the interrupted row and on the call it closed', async () => {
+    const ctx = setup();
+    const orphan = await seedOpenCall(ctx);
+    ctx.runDao.runs.get(orphan.id)!.archivedAt = new Date();
+
+    await ctx.service.reconcileOrphanedRuns(
+      'unknown',
+      'killed by SIGKILL, memory 1.2 GB',
+    );
+
+    const written = ctx.itemDao.items
+      .filter((i) => i.runId === orphan.id && i.seq >= openCallRows.length)
+      .map((i) => ({
+        memberId: i.memberId,
+        kind: i.kind,
+        payload: JSON.parse(i.payload) as Record<string, unknown>,
+      }));
+    expect(written.find((i) => i.kind === 'error')?.payload).toEqual({
+      message:
+        'team run interrupted — the daemon stopped unexpectedly (killed by SIGKILL, memory 1.2 GB) while it was running',
+      interrupted: true,
+      interruptCause: 'unknown',
+      interruptDetail: 'killed by SIGKILL, memory 1.2 GB',
+    });
+    expect(written).toContainEqual(
+      expect.objectContaining({
+        memberId: 'orch',
+        kind: 'call_result',
+        payload: expect.objectContaining({
+          callId: 'c1',
+          calleeNodeId: 'poet',
+          status: 'error',
+          error:
+            'CALLEE_FAILED: interrupted — the daemon stopped unexpectedly (killed by SIGKILL, memory 1.2 GB) before the call finished',
+        }),
+      }),
+    );
+  });
+
+  it('boot reconcile settles the turns and calls the transcript left open', async () => {
+    // The renderer reads a member's liveness and a call block's status off the
+    // TRANSCRIPT before node_state, so failing the member rows alone left the
+    // card and the call block spinning under the failed run.
+    const ctx = setup();
+    const { service, itemDao } = ctx;
+    const orphan = await seedOpenCall(ctx);
+    ctx.runDao.runs.get(orphan.id)!.archivedAt = new Date();
 
     await service.reconcileOrphanedRuns('crash');
 
     const written = itemDao.items
-      .filter((i) => i.runId === orphan.id && i.seq >= rows.length)
+      .filter((i) => i.runId === orphan.id && i.seq >= openCallRows.length)
       .map((i) => ({
         memberId: i.memberId,
         kind: i.kind,
@@ -5232,9 +5385,15 @@ describe('TeamExecutorService', () => {
       return orphan;
     }
 
-    it.each(['self-update', 'restart'] as const)(
-      'after a %s keeps the run running and records its cut-off turn and call for the drain',
-      async (cause) => {
+    it.each([
+      ['self-update', false],
+      ['restart', false],
+      ['quit', false],
+      ['crash', true],
+      ['unknown', true],
+    ] as const)(
+      'after a %s keeps the run running and records its cut-off turn and call, waiting for the user: %s',
+      async (cause, held) => {
         const ctx = setup();
         const orphan = await cutOffRun(ctx);
         ctx.callContextDao.sessions.set('call-1', ['sess-poet']);
@@ -5245,6 +5404,7 @@ describe('TeamExecutorService', () => {
         expect(run.status).toBe('running');
         expect(readRestartContinuation(run.restartContinuation)).toEqual({
           cause,
+          held,
           turns: [{ memberId: 'orch' }],
           calls: [
             {
@@ -5276,11 +5436,17 @@ describe('TeamExecutorService', () => {
             .filter((i) => i.kind === 'status')
             .map((i) => JSON.parse(i.payload) as { status: string }),
         ).toEqual([
-          { nodeId: 'orch', status: 'cancelled', continues: true },
+          {
+            nodeId: 'orch',
+            status: 'cancelled',
+            continues: true,
+            ...(held ? { held: true } : {}),
+          },
           {
             nodeId: 'poet',
             status: 'cancelled',
             continues: true,
+            ...(held ? { held: true } : {}),
             callId: 'call-1',
           },
         ]);
@@ -5288,57 +5454,108 @@ describe('TeamExecutorService', () => {
       },
     );
 
-    it('fails a call it already continued once, naming its thread', async () => {
-      const ctx = setup();
-      const orphan = await cutOffRun(ctx, [
-        [
-          'poet',
-          'system',
-          {
-            callId: 'call-1',
-            message: 'continued',
-            restartContinued: 'call-1',
-          },
-        ],
-      ]);
-      ctx.callContextDao.sessions.set('call-1', ['sess-poet']);
-
-      await ctx.service.reconcileOrphanedRuns('restart');
-
-      const result = ctx.itemDao.items.find(
-        (i) => i.runId === orphan.id && i.kind === 'call_result',
-      );
-      expect(JSON.parse(result!.payload)).toMatchObject({
-        callId: 'call-1',
-        status: 'error',
-        error: expect.stringMatching(
-          /^CALLEE_FAILED\[daemon_restart\]: .*thread: 'call-1'/,
-        ),
-      });
-      const run = ctx.runDao.runs.get(orphan.id)!;
-      const record = readRestartContinuation(run.restartContinuation);
-      expect(record?.calls).toEqual([]);
-      expect(record?.failedCalls).toEqual([
+    const continuedOnce = [
+      [
+        'poet',
+        'system',
         {
           callId: 'call-1',
-          callerMemberId: 'orch',
-          callerConversationId: null,
-          calleeMemberId: 'poet',
-          again: true,
+          message: 'continued',
+          restartContinued: 'call-1',
         },
-      ]);
-      expect(
-        ctx.itemDao.items
-          .filter((i) => i.runId === orphan.id && i.kind === 'status')
-          .map((i) => JSON.parse(i.payload) as Record<string, unknown>)
-          .filter(
-            (payload) =>
-              payload.callId === 'call-1' && payload.status !== 'running',
+      ],
+    ] as const;
+
+    it.each(['quit', 'crash', 'unknown'] as const)(
+      'after a %s continues a call it already continued once again',
+      async (cause) => {
+        const ctx = setup();
+        const orphan = await cutOffRun(ctx, continuedOnce);
+        ctx.callContextDao.sessions.set('call-1', ['sess-poet']);
+
+        await ctx.service.reconcileOrphanedRuns(cause);
+
+        const record = readRestartContinuation(
+          ctx.runDao.runs.get(orphan.id)!.restartContinuation,
+        );
+        expect(record?.calls.map((call) => call.callId)).toEqual(['call-1']);
+        expect(record?.failedCalls).toEqual([]);
+        expect(
+          ctx.itemDao.items.some(
+            (i) => i.runId === orphan.id && i.kind === 'call_result',
           ),
-      ).toEqual([{ nodeId: 'poet', status: 'failed', callId: 'call-1' }]);
+        ).toBe(false);
+      },
+    );
+
+    it('keeps a call continued after an update for the user when a crash cuts it off again', async () => {
+      const ctx = setup();
+      const orphan = await cutOffRun(ctx);
+      ctx.callContextDao.sessions.set('call-1', ['sess-poet']);
+      await ctx.service.reconcileOrphanedRuns('self-update');
+      ctx.runDao.runs.get(orphan.id)!.restartContinuation = null;
+      await ctx.itemDao.create({
+        runId: orphan.id,
+        memberId: 'poet',
+        seq: (await ctx.itemDao.maxSeq(orphan.id)) + 1,
+        kind: 'system',
+        payload: JSON.stringify(continuedOnce[0][2]),
+      });
+
+      await ctx.service.reconcileOrphanedRuns('crash');
+
+      const record = readRestartContinuation(
+        ctx.runDao.runs.get(orphan.id)!.restartContinuation,
+      );
+      expect(record).toMatchObject({ cause: 'crash', held: true });
+      expect(record?.calls.map((call) => call.callId)).toEqual(['call-1']);
+      expect(record?.failedCalls).toEqual([]);
     });
 
-    it('a crash after the record was written drops it and fails the run as today', async () => {
+    it.each(['self-update', 'restart'] as const)(
+      'after a %s fails a call it already continued once, naming its thread',
+      async (cause) => {
+        const ctx = setup();
+        const orphan = await cutOffRun(ctx, continuedOnce);
+        ctx.callContextDao.sessions.set('call-1', ['sess-poet']);
+
+        await ctx.service.reconcileOrphanedRuns(cause);
+
+        const result = ctx.itemDao.items.find(
+          (i) => i.runId === orphan.id && i.kind === 'call_result',
+        );
+        expect(JSON.parse(result!.payload)).toMatchObject({
+          callId: 'call-1',
+          status: 'error',
+          error: expect.stringMatching(
+            /^CALLEE_FAILED\[daemon_restart\]: .*thread: 'call-1'/,
+          ),
+        });
+        const run = ctx.runDao.runs.get(orphan.id)!;
+        const record = readRestartContinuation(run.restartContinuation);
+        expect(record?.calls).toEqual([]);
+        expect(record?.failedCalls).toEqual([
+          {
+            callId: 'call-1',
+            callerMemberId: 'orch',
+            callerConversationId: null,
+            calleeMemberId: 'poet',
+            again: true,
+          },
+        ]);
+        expect(
+          ctx.itemDao.items
+            .filter((i) => i.runId === orphan.id && i.kind === 'status')
+            .map((i) => JSON.parse(i.payload) as Record<string, unknown>)
+            .filter(
+              (payload) =>
+                payload.callId === 'call-1' && payload.status !== 'running',
+            ),
+        ).toEqual([{ nodeId: 'poet', status: 'failed', callId: 'call-1' }]);
+      },
+    );
+
+    it('a crash after the record was written holds it for the user and says so on a new row', async () => {
       const ctx = setup();
       const orphan = await cutOffRun(ctx);
       await ctx.service.reconcileOrphanedRuns('self-update');
@@ -5346,17 +5563,41 @@ describe('TeamExecutorService', () => {
       await ctx.service.reconcileOrphanedRuns('crash');
 
       const run = ctx.runDao.runs.get(orphan.id)!;
-      expect(run.status).toBe('failed');
-      expect(run.restartContinuation).toBeNull();
+      expect(run.status).toBe('running');
+      expect(readRestartContinuation(run.restartContinuation)).toMatchObject({
+        cause: 'crash',
+        held: true,
+        turns: [{ memberId: 'orch' }],
+      });
       const errors = ctx.itemDao.items.filter(
         (i) => i.runId === orphan.id && i.kind === 'error',
       );
-      expect(JSON.parse(errors.at(-1)!.payload)).toEqual({
+      expect(errors).toHaveLength(2);
+      expect(JSON.parse(errors.at(-1)!.payload)).toMatchObject({
         message:
-          'team run interrupted — the daemon crashed while it was running',
-        interrupted: true,
+          'team run interrupted — the daemon crashed while it was running — it continues once you choose to continue it',
         interruptCause: 'crash',
+        continues: true,
       });
+    });
+
+    it('a quit after a crash keeps the run waiting for the user, under the crash', async () => {
+      const ctx = setup();
+      const orphan = await cutOffRun(ctx);
+      await ctx.service.reconcileOrphanedRuns('crash');
+
+      await ctx.service.reconcileOrphanedRuns('quit');
+
+      expect(
+        readRestartContinuation(
+          ctx.runDao.runs.get(orphan.id)!.restartContinuation,
+        ),
+      ).toMatchObject({ cause: 'crash', held: true });
+      expect(
+        ctx.itemDao.items.filter(
+          (i) => i.runId === orphan.id && i.kind === 'error',
+        ),
+      ).toHaveLength(1);
     });
 
     it('a second restart before the drain keeps one record and writes no second boot row', async () => {
@@ -5377,17 +5618,6 @@ describe('TeamExecutorService', () => {
       expect(record?.cause).toBe('self-update');
       expect(record?.calls.map((call) => call.callId)).toEqual(['call-1']);
       expect(record?.turns).toEqual([{ memberId: 'orch' }]);
-    });
-
-    it('quit is not continued: the run fails as today', async () => {
-      const ctx = setup();
-      const orphan = await cutOffRun(ctx);
-
-      await ctx.service.reconcileOrphanedRuns('quit');
-
-      const run = ctx.runDao.runs.get(orphan.id)!;
-      expect(run.status).toBe('failed');
-      expect(run.restartContinuation ?? null).toBeNull();
     });
 
     async function soloTurnRun(
@@ -5773,6 +6003,121 @@ describe('TeamExecutorService — a usage-limit continue a restart carried over'
 });
 
 describe('TeamExecutorService — follow-up messages', () => {
+  it('asks a member’s CLI for its context once when its session opens, and never on the turn that resumes it', async () => {
+    const record = vi.fn(async () => undefined);
+    const { service, claude, storeGet } = setup(undefined, {
+      contextRecorder: { record },
+    });
+    storeGet.mockResolvedValue({ slug: 'linear', team: LINEAR });
+    const run = await service.startRun({
+      slug: 'linear',
+      team: LINEAR,
+      cwd: dir,
+      prompt: 'first',
+    });
+    await drain();
+    claude.starts[0]!.emit({ type: 'session', sessionId: 'sess-a' });
+    claude.starts[0]!.emit({ type: 'session', sessionId: 'sess-a' });
+    completeTurn(claude.starts[0]!, 'A1');
+    await drain();
+
+    await service.sendMessage(run.id, 'again');
+    await drain();
+    expect(claude.starts[1]!.input.resumeSessionId).toBe('sess-a');
+    claude.starts[1]!.emit({ type: 'session', sessionId: 'sess-a' });
+    completeTurn(claude.starts[1]!, 'A2');
+    await drain();
+
+    expect(record).toHaveBeenCalledTimes(1);
+    expect(record).toHaveBeenCalledWith(
+      expect.objectContaining({
+        runId: run.id,
+        memberId: LINEAR.members[0]!.id,
+        poolMember: null,
+        sessionId: 'sess-a',
+        agent: 'claude',
+      }),
+    );
+  });
+
+  it('stamps every member’s turn ending with its session, so the fresh-session base counts an unpooled lead and its callee', async () => {
+    const { service, claude, callBroker, itemDao } = setup();
+    const run = await service.startRun({
+      slug: 'two',
+      team: LEAD_AND_PEER,
+      cwd: dir,
+      prompt: 'go',
+    });
+    await drain();
+    const a = turnsOf(claude, 'role-a')[0]!;
+    a.emit({ type: 'session', sessionId: 'sess-a' });
+    await callBroker.callAgent(run.id, 'a', {
+      title: 'side work',
+      agent: 'b',
+      message: 'do it',
+      mode: 'async',
+    });
+    await drain();
+    const b = turnsOf(claude, 'role-b')[0]!;
+    b.emit({ type: 'session', sessionId: 'sess-b' });
+    for (const [turn, tokens] of [
+      [b, 30_000],
+      [a, 50_000],
+    ] as const) {
+      turn.emit({
+        type: 'turn_complete',
+        usage: {
+          ...NO_USAGE,
+          contextTokens: tokens + 5_000,
+          firstRequestContextTokens: tokens,
+        },
+        stopReason: 'end_turn',
+        finalText: 'done',
+      });
+      turn.finish();
+      await drain();
+    }
+
+    const readings: MemberTurnReading[] = itemDao.items
+      .filter(
+        (item) =>
+          item.runId === run.id &&
+          item.kind === 'turn_complete' &&
+          item.memberId !== null,
+      )
+      .map((item) => {
+        const payload = JSON.parse(item.payload) as {
+          sessionId?: string;
+          usage: { contextTokens: number; firstRequestContextTokens: number };
+        };
+        return {
+          runId: item.runId,
+          seq: item.seq,
+          kind: 'turn_complete',
+          memberId: item.memberId!,
+          createdAt: item.createdAt,
+          sessionId: payload.sessionId ?? null,
+          contextTokens: payload.usage.contextTokens,
+          firstRequestContextTokens: payload.usage.firstRequestContextTokens,
+          numTurns: null,
+          agent: null,
+          model: null,
+          poolMember: null,
+        };
+      });
+    const folds = foldFreshStarts(
+      [{ id: run.id, cwd: dir, group: { projectId: null, name: 'repo' } }],
+      readings,
+    );
+
+    expect(
+      folds.map((fold) => [fold.memberId, fold.starts, fold.baseTokens]),
+    ).toEqual([
+      ['a', 1, 50_000],
+      ['b', 1, 30_000],
+    ]);
+  });
+
   it('walks a SETTLED run again from its trigger member, resuming its own session', async () => {
     const { service, claude, itemDao, runDao, storeGet } = setup();
     const team = LINEAR;
@@ -10115,6 +10460,31 @@ describe('TeamExecutorService — agent calls', () => {
     expect(cursor.starts[0]!.input.agentOptions).toEqual({ maxMode: false });
   });
 
+  it('hands a member the switches pushed since the run started, over the run’s own copy', async () => {
+    // The run snapshot says browserTools is on; the user has since switched it
+    // off, and the member's next turn must read the switch, not the snapshot.
+    const live = new AgentOptionsService();
+    live.set({ claude: { browserTools: false } });
+    const { service, claude, storeGet } = setup(undefined, {
+      agentOptionsLive: live,
+    });
+    storeGet.mockResolvedValue({
+      slug: 'solo',
+      team: teamOf([member('a')], { name: 'solo' }),
+    });
+
+    await service.startRunBySlug('solo', {
+      cwd: dir,
+      prompt: 'go',
+      agentOptions: { claude: { browserTools: true } },
+    });
+    await drain();
+
+    expect(claude.starts[0]!.input.agentOptions).toEqual({
+      browserTools: false,
+    });
+  });
+
   it('startRunBySlug carries a card’s task instructions to their own column and every member', async () => {
     // A task run's label block and report ask are the card's, not the user's,
     // so they must land apart from `customInstructions` (which the user can
@@ -10569,6 +10939,237 @@ describe('TeamExecutorService — agent calls', () => {
       });
       completeTurn(claude.starts[0]!, 'done');
       await drain();
+    });
+
+    it.each([
+      ['an unpooled', false],
+      ['a pooled', true],
+    ])(
+      'opens %s callee’s woken turn with a running row of its own, so the team clock measures it',
+      async (_label, pooled) => {
+        const { claude, eng, res, itemDao } = await engineerDelegating(pooled);
+        const engineerRunning = (): number =>
+          itemDao.items.filter((item) => {
+            const payload = JSON.parse(item.payload) as Record<string, unknown>;
+            return (
+              item.kind === 'status' &&
+              item.memberId === 'eng' &&
+              payload.status === 'running' &&
+              payload.callId === 'call-1'
+            );
+          }).length;
+        expect(engineerRunning()).toBe(1);
+        completeTurn(eng, 'research dispatched');
+        await drain();
+
+        completeTurn(res, 'RESEARCH RESULT');
+        await drain();
+
+        expect(claude.starts[3]!.input.resumeSessionId).toBe('s-eng');
+        expect(engineerRunning()).toBe(2);
+        completeTurn(claude.starts[3]!, 'REPORT WITH RESEARCH');
+        await drain();
+        completeTurn(claude.starts[0]!, 'done');
+        await drain();
+      },
+    );
+
+    it('starts a pooled callee’s hand-on turn with a running row of its own, after the failed turn ended', async () => {
+      const { claude, cursor, eng, res, itemDao } =
+        await engineerDelegating(true);
+      const engineerRunning = (): number =>
+        itemDao.items.filter((item) => {
+          const payload = JSON.parse(item.payload) as Record<string, unknown>;
+          return (
+            item.kind === 'status' &&
+            item.memberId === 'eng' &&
+            payload.status === 'running' &&
+            payload.callId === 'call-1'
+          );
+        }).length;
+      completeTurn(eng, 'Research is still running.');
+      await drain();
+      completeTurn(res, 'Use the red theme.');
+      await drain();
+      const resumed = claude.starts[3]!;
+      resumed.emit({
+        type: 'error',
+        message: "You've hit your session limit · resets 7:30pm (Asia/Almaty)",
+      });
+      resumed.finish();
+      await drain();
+
+      expect(cursor.starts).toHaveLength(1);
+      expect(engineerRunning()).toBe(3);
+      completeTurn(cursor.starts[0]!, 'Built it.');
+      await drain();
+      completeTurn(claude.starts[0]!, 'done');
+      await drain();
+    });
+
+    describe('work a held callee’s process does by itself', () => {
+      const engineerRows = (
+        itemDao: Awaited<ReturnType<typeof engineerDelegating>>['itemDao'],
+      ): string[] =>
+        itemDao.items
+          .filter(
+            (item) =>
+              item.memberId === 'eng' &&
+              (item.kind === 'status' || item.kind === 'turn_complete'),
+          )
+          .map((item) => {
+            const payload = JSON.parse(item.payload) as Record<string, unknown>;
+            return item.kind === 'status'
+              ? `${String(payload.status)}${payload.offTurn === true ? ' off-turn' : ''} ${String(payload.callId)}`
+              : `turn_complete ${String(payload.callId)}`;
+          });
+
+      it('says the stretch with a running row of its own, keeps the call open, and ends it on the CLI’s own row', async () => {
+        const { claude, eng, res, itemDao, nodeDao, run } =
+          await engineerDelegating();
+        completeTurn(eng, 'research dispatched');
+        await drain();
+
+        eng.emitOffTurn({ type: 'text', text: 'the build finished' });
+        eng.emitOffTurn({ type: 'text', text: 'and the tests too' });
+        await drain();
+
+        expect(engineerRows(itemDao)).toEqual([
+          'running call-1',
+          'turn_complete call-1',
+          'running off-turn call-1',
+        ]);
+        expect(nodeDao.row(run.id, 'eng')?.status).toBe('running');
+
+        eng.emitOffTurn({
+          type: 'turn_complete',
+          usage: null,
+          stopReason: 'end_turn',
+          finalText: 'all green',
+        });
+        await drain();
+        expect(engineerRows(itemDao)).toEqual([
+          'running call-1',
+          'turn_complete call-1',
+          'running off-turn call-1',
+          'turn_complete call-1',
+        ]);
+        expect(nodeDao.row(run.id, 'eng')?.status).toBe('running');
+
+        completeTurn(res, 'RESEARCH RESULT');
+        await drain();
+        completeTurn(claude.starts[3]!, 'REPORT WITH RESEARCH');
+        await drain();
+        expect(engineerRows(itemDao).slice(4)).toEqual([
+          'running call-1',
+          'turn_complete call-1',
+          'completed call-1',
+        ]);
+        completeTurn(claude.starts[0]!, 'done');
+        await drain();
+      });
+
+      it('ends a stretch that has no terminal row of its own on a turn ending it writes, the call still open', async () => {
+        const { claude, eng, res, itemDao, nodeDao, run } =
+          await engineerDelegating();
+        completeTurn(eng, 'research dispatched');
+        await drain();
+        eng.emitOffTurn({ type: 'text', text: 'checking one more thing' });
+        await drain();
+
+        eng.emitOffTurn({ type: 'late_work_ended' });
+        await drain();
+
+        expect(engineerRows(itemDao)).toEqual([
+          'running call-1',
+          'turn_complete call-1',
+          'running off-turn call-1',
+          'turn_complete call-1',
+        ]);
+        expect(nodeDao.row(run.id, 'eng')?.status).toBe('running');
+        completeTurn(res, 'RESEARCH RESULT');
+        await drain();
+        completeTurn(claude.starts[3]!, 'REPORT WITH RESEARCH');
+        await drain();
+        completeTurn(claude.starts[0]!, 'done');
+        await drain();
+      });
+
+      it('closes a stretch that ends in an error on a turn ending it writes too, so the hold after it is not counted', async () => {
+        const { claude, eng, res, itemDao } = await engineerDelegating();
+        completeTurn(eng, 'research dispatched');
+        await drain();
+        eng.emitOffTurn({ type: 'text', text: 'one more look' });
+        await drain();
+
+        eng.emitOffTurn({ type: 'error', message: 'stream broke' });
+        await drain();
+
+        expect(engineerRows(itemDao)).toEqual([
+          'running call-1',
+          'turn_complete call-1',
+          'running off-turn call-1',
+          'turn_complete call-1',
+        ]);
+        completeTurn(res, 'RESEARCH RESULT');
+        await drain();
+        completeTurn(claude.starts[3]!, 'REPORT WITH RESEARCH');
+        await drain();
+        completeTurn(claude.starts[0]!, 'done');
+        await drain();
+      });
+
+      it('ends an open stretch measured ahead of the call’s ending when the run is stopped', async () => {
+        const { service, eng, itemDao, run } = await engineerDelegating();
+        completeTurn(eng, 'research dispatched');
+        await drain();
+        eng.emitOffTurn({ type: 'text', text: 'still checking' });
+        await drain();
+
+        await service.cancel(run.id);
+        await drain();
+
+        expect(engineerRows(itemDao)).toEqual([
+          'running call-1',
+          'turn_complete call-1',
+          'running off-turn call-1',
+          'turn_complete call-1',
+          'cancelled call-1',
+        ]);
+        eng.emitOffTurn({
+          type: 'turn_complete',
+          usage: null,
+          stopReason: 'end_turn',
+          finalText: 'late result',
+        });
+        await drain();
+        expect(engineerRows(itemDao).slice(5)).toEqual([
+          'turn_complete call-1',
+        ]);
+      });
+
+      it('ends a stretch still open when a wake starts the call’s next turn', async () => {
+        const { claude, eng, res, itemDao } = await engineerDelegating();
+        completeTurn(eng, 'research dispatched');
+        await drain();
+        eng.emitOffTurn({ type: 'text', text: 'still looking' });
+        await drain();
+
+        completeTurn(res, 'RESEARCH RESULT');
+        await drain();
+
+        expect(engineerRows(itemDao)).toEqual([
+          'running call-1',
+          'turn_complete call-1',
+          'running off-turn call-1',
+          'turn_complete call-1',
+          'running call-1',
+        ]);
+        completeTurn(claude.starts[3]!, 'REPORT WITH RESEARCH');
+        await drain();
+        completeTurn(claude.starts[0]!, 'done');
+        await drain();
+      });
     });
 
     it('tells the last callee in a chain where its answer goes, as its own part ahead of the “May call” block', async () => {
@@ -12948,8 +13549,8 @@ describe('TeamExecutorService — agent calls', () => {
         .map((payload) => payload.status)
         .filter((status) => status !== 'running');
       expect(endings).toEqual(['completed']);
-      // …and ONE start: the renderer balances a call's `running` rows against
-      // its endings, so a second start would leave the callee working forever.
+      // …and a start for each member's turn: member 2's hand-on is a turn of
+      // its own, which every reader keys onto the call's one open stretch.
       const starts = rows
         .filter((row) => row.kind === 'status')
         .map((row) => JSON.parse(row.payload) as Record<string, unknown>)
@@ -12957,7 +13558,7 @@ describe('TeamExecutorService — agent calls', () => {
           (payload) =>
             payload.callId !== undefined && payload.status === 'running',
         );
-      expect(starts).toHaveLength(1);
+      expect(starts).toHaveLength(2);
 
       completeTurn(claude.starts[0]!, 'done');
       await drain();
@@ -13060,7 +13661,7 @@ describe('TeamExecutorService — agent calls', () => {
           .map((row) => JSON.parse(row.payload) as Record<string, unknown>)
           .filter((payload) => payload.callId === 'call-3')
           .map((payload) => payload.status),
-      ).toEqual(['running', 'completed']);
+      ).toEqual(['running', 'running', 'completed']);
       expect(rows.some((row) => row.payload.includes('"resetWake"'))).toBe(
         false,
       );
@@ -13657,6 +14258,151 @@ describe('TeamExecutorService — agent calls', () => {
 
       completeTurn(harness.claude.starts[0]!, 'done');
       await drain();
+    });
+
+    it('hands a member’s allow list to its turn with every listed target beside an account connector, only on a CLI that applies one', async () => {
+      const listedTargetsOf = vi.fn(
+        async () =>
+          new Map([
+            [
+              'claude.ai Slack',
+              {
+                target: 'https://mcp.slack.com/mcp',
+                transport: 'http' as const,
+              },
+            ],
+            [
+              'codegraph',
+              { target: 'codegraph serve', transport: 'stdio' as const },
+            ],
+          ]),
+      );
+      const harness = setup(4870, {
+        agentMcp: { turnMismatchNotice: async () => null, listedTargetsOf },
+      });
+      const run = await harness.service.startRun({
+        slug: 'pool-allow',
+        team: {
+          ...CALL_WF,
+          members: CALL_WF.members.map((node) =>
+            node.id === 'orch'
+              ? {
+                  ...node,
+                  mcpAllowed: [
+                    'codegraph',
+                    'claude.ai Slack',
+                    'claude.ai Gmail',
+                  ],
+                }
+              : {
+                  ...node,
+                  pool: [
+                    { agent: 'cursor-agent' as const, mcpAllowed: ['linear'] },
+                  ],
+                },
+          ),
+        },
+        cwd: dir,
+        prompt: 'go',
+      });
+      await drain();
+      expect(harness.claude.starts[0]!.input.mcpAllowed).toEqual([
+        { name: 'codegraph', target: 'codegraph serve', transport: 'stdio' },
+        {
+          name: 'claude.ai Slack',
+          target: 'https://mcp.slack.com/mcp',
+          transport: 'http',
+        },
+        { name: 'claude.ai Gmail', target: null, transport: null },
+      ]);
+      expect(listedTargetsOf).toHaveBeenCalledWith(
+        'claude',
+        realpathSync(dir),
+        null,
+        {
+          accountConnectors: ['claude.ai Slack', 'claude.ai Gmail'],
+          inFolder: ['codegraph'],
+        },
+      );
+
+      const first = harness.callBroker.callAgent(run.id, 'orch', {
+        title: 'on member 1',
+        agent: 'helper',
+        message: 'x',
+        member: 1,
+      });
+      await drain();
+      expect(harness.claude.starts[1]!.input.mcpAllowed).toBeUndefined();
+      completeTurn(harness.claude.starts[1]!, 'ok');
+      await first;
+
+      const second = harness.callBroker.callAgent(run.id, 'orch', {
+        title: 'on member 2',
+        agent: 'helper',
+        message: 'y',
+        member: 2,
+      });
+      await drain();
+      expect(harness.cursor.starts[0]!.input.mcpAllowed).toBeUndefined();
+      completeTurn(harness.cursor.starts[0]!, 'ok');
+      await second;
+
+      expect(listedTargetsOf).toHaveBeenCalledTimes(1);
+      completeTurn(harness.claude.starts[0]!, 'done');
+      await drain();
+    });
+
+    it('tells the transcript once which allowed account connectors a member goes without, and files no harvest from its narrowed turn', async () => {
+      const harness = setup(4870, {
+        agentMcp: {
+          turnMismatchNotice: async () => null,
+          listedTargetsOf: async () => new Map(),
+        },
+      });
+      const team = teamOf(
+        [member('a', { mcpAllowed: ['qa-echo', 'claude.ai Booking.com'] })],
+        { name: 'allow' },
+      );
+      harness.storeGet.mockResolvedValue({ slug: 'allow', team });
+      const run = await harness.service.startRun({
+        slug: 'allow',
+        team,
+        cwd: dir,
+        prompt: 'go',
+      });
+      await drain();
+      harness.claude.starts[0]!.emit({
+        type: 'mcp_servers',
+        servers: [
+          {
+            name: 'qa-echo',
+            target: null,
+            transport: null,
+            status: 'connected',
+            detail: null,
+          },
+        ],
+      });
+      completeTurn(harness.claude.starts[0]!, 'A1');
+      await drain();
+      await harness.service.sendMessage(run.id, 'again');
+      await drain();
+      completeTurn(harness.claude.starts[1]!, 'A2');
+      await drain();
+
+      const warnings = harness.itemDao.items
+        .filter((item) => item.runId === run.id && item.kind === 'system')
+        .map((item) => JSON.parse(item.payload) as Record<string, unknown>)
+        .filter((payload) =>
+          String(payload['message']).includes('claude.ai Booking.com'),
+        );
+      expect(warnings).toEqual([
+        expect.objectContaining({
+          message: unreachableConnectorsNotice(['claude.ai Booking.com']),
+          severity: 'warning',
+        }),
+      ]);
+      expect(harness.mcpHarvest.record).not.toHaveBeenCalled();
     });
 
     it('refuses a member the pool does not have', async () => {
@@ -17011,6 +17757,211 @@ describe('TeamExecutorService — a callee process outlives its turn', () => {
     await drain();
   });
 
+  it("closes a callee's off-turn thinking under its previous call when a continuation takes the conversation", async () => {
+    // The kept process woke by itself inside settled call-1 and began thinking
+    // under call-1's live key; call-2 continued the conversation a second
+    // later, so the rest of that stretch, its close and its durable row all
+    // went to call-2's key. Nothing closed call-1's, and every client joining
+    // the run was handed a thinking bubble whose clock ran for hours.
+    const { service, claude, callBroker, partials, deltas } = setup();
+    const run = await service.startRun({
+      slug: 'bg',
+      team: CALL_TEAM,
+      cwd: dir,
+      prompt: 'go',
+    });
+    await drain();
+    const call = callBroker.callAgent(run.id, 'a', {
+      title: 'why',
+      agent: 'callee',
+      message: 'launch the reviewers',
+    });
+    await drain();
+    const callee = claude.starts[1]!;
+    callee.emit({ type: 'session', sessionId: 'sess-callee' });
+    completeTurn(callee, 'reviewers launched');
+    await call;
+    await drain();
+    const liveOf = (key: string) =>
+      partials.snapshot(run.id).find((event) => event.ownerKey === key);
+
+    callee.emitOffTurn({
+      type: 'reasoning_delta',
+      text: 'Both reviewers are back',
+    });
+    await drain();
+    expect(liveOf('callee::call-1')?.thinkingStretch).not.toBeNull();
+
+    // One still in flight as the continuation starts leaves nothing open either.
+    callee.emitOffTurn({ type: 'reasoning_delta', text: ', both agree' });
+    await callBroker.callAgent(run.id, 'a', {
+      title: 'more',
+      agent: 'callee',
+      message: 'fold their findings in',
+      thread: 'call-1',
+      mode: 'async',
+    });
+    await drain();
+
+    expect(liveOf('callee::call-1')?.thinkingStretch ?? null).toBeNull();
+    expect(
+      deltas.filter((delta) => delta.ownerKey === 'callee::call-1').at(-1),
+    ).toMatchObject({ thinkingStretch: null, thinkingSince: null, text: '' });
+
+    // What the process writes from here on is the new call's.
+    callee.emitOffTurn({ type: 'reasoning_delta', text: 'Folding them in' });
+    await drain();
+    expect(liveOf('callee::call-1')?.thinkingStretch ?? null).toBeNull();
+    expect(liveOf('callee::call-2')?.thinkingText).toBe('Folding them in');
+
+    completeTurn(claude.starts[claude.starts.length - 1]!, 'done');
+    completeTurn(claude.starts[0]!, 'done');
+    await drain();
+  });
+
+  it('stamps how long a callee thought on the reasoning row its stretch became', async () => {
+    const { service, claude, callBroker, itemDao } = setup();
+    const run = await service.startRun({
+      slug: 'bg',
+      team: CALL_TEAM,
+      cwd: dir,
+      prompt: 'go',
+    });
+    await drain();
+    const call = callBroker.callAgent(run.id, 'a', {
+      title: 'why',
+      agent: 'callee',
+      message: 'think about it',
+    });
+    await drain();
+    const callee = claude.starts[1]!;
+    const now = vi.spyOn(Date, 'now');
+    try {
+      now.mockReturnValue(1_000_000);
+      callee.emit({ type: 'reasoning_delta', text: 'Weighing the options' });
+      await drain();
+      now.mockReturnValue(1_012_000);
+      callee.emit({ type: 'reasoning', text: 'Weighing the options' });
+      callee.emit({ type: 'text', text: 'decided' });
+      await drain();
+    } finally {
+      now.mockRestore();
+    }
+    const rowOf = (kind: string) =>
+      itemDao.items
+        .filter((item) => item.kind === kind && item.memberId === 'callee')
+        .map((item) => JSON.parse(item.payload) as { thoughtMs?: number });
+    expect(rowOf('reasoning')).toEqual([
+      expect.objectContaining({ thoughtMs: 12_000 }),
+    ]);
+    expect(rowOf('message').every((row) => row.thoughtMs === undefined)).toBe(
+      true,
+    );
+
+    completeTurn(callee, 'decided');
+    await call;
+    completeTurn(claude.starts[0]!, 'done');
+    await drain();
+  });
+
+  it('stamps how long a callee thought by itself after its call settled', async () => {
+    const { service, claude, callBroker, itemDao } = setup();
+    const run = await service.startRun({
+      slug: 'bg',
+      team: CALL_TEAM,
+      cwd: dir,
+      prompt: 'go',
+    });
+    await drain();
+    const call = callBroker.callAgent(run.id, 'a', {
+      title: 'why',
+      agent: 'callee',
+      message: 'launch the reviewers',
+    });
+    await drain();
+    const callee = claude.starts[1]!;
+    completeTurn(callee, 'reviewers launched');
+    await call;
+    await drain();
+    const now = vi.spyOn(Date, 'now');
+    try {
+      now.mockReturnValue(5_000_000);
+      callee.emitOffTurn({ type: 'reasoning_delta', text: 'They are back' });
+      await drain();
+      now.mockReturnValue(5_009_000);
+      callee.emitOffTurn({ type: 'reasoning', text: 'They are back' });
+      await drain();
+    } finally {
+      now.mockRestore();
+    }
+
+    const reasoning = itemDao.items.filter(
+      (item) => item.kind === 'reasoning' && item.memberId === 'callee',
+    );
+    expect(
+      reasoning.map(
+        (item) => JSON.parse(item.payload) as Record<string, unknown>,
+      ),
+    ).toEqual([
+      expect.objectContaining({ thoughtMs: 9_000, callId: 'call-1' }),
+    ]);
+
+    completeTurn(claude.starts[0]!, 'done');
+    await drain();
+  });
+
+  it("closes a callee's off-turn thinking under its call when a LATER pass continues the conversation", async () => {
+    const { service, claude, callBroker, partials, runDao } = setup();
+    const run = await service.startRun({
+      slug: 'bg',
+      team: CALL_TEAM,
+      cwd: dir,
+      prompt: 'go',
+    });
+    await drain();
+    const call = callBroker.callAgent(run.id, 'a', {
+      title: 'why',
+      agent: 'callee',
+      message: 'launch the reviewers',
+    });
+    await drain();
+    claude.starts[1]!.emit({ type: 'session', sessionId: 'sess-callee' });
+    completeTurn(claude.starts[1]!, 'reviewers launched');
+    await call;
+    await drain();
+    completeTurn(claude.starts[0]!, 'done');
+    await drain();
+    expect(runDao.runs.get(run.id)?.status).toBe('completed');
+    claude.starts[1]!.emitOffTurn({
+      type: 'reasoning_delta',
+      text: 'Both reviewers are back',
+    });
+    await drain();
+    const liveOf = (key: string) =>
+      partials.snapshot(run.id).find((event) => event.ownerKey === key);
+    expect(liveOf('callee::call-1')?.thinkingStretch).not.toBeNull();
+
+    await service.sendMessage(run.id, 'fold the findings in');
+    await drain();
+    await callBroker.callAgent(run.id, 'a', {
+      title: 'fold',
+      agent: 'callee',
+      message: 'fold their findings in',
+      thread: 'call-1',
+      mode: 'async',
+    });
+    await drain();
+
+    expect(liveOf('callee::call-1')?.thinkingStretch ?? null).toBeNull();
+
+    for (const turn of claude.starts) {
+      if (!turn.settled) {
+        completeTurn(turn, 'done');
+      }
+    }
+    await drain();
+  });
+
   it('ends a held off-turn stretch when a LATER pass continues the conversation', async () => {
     // The stretch is remembered by the run, not by the pass that saw it open:
     // a user message starts a new pass, and that pass's continuation is the
@@ -17808,7 +18759,7 @@ describe('TeamExecutorService — a callee process outlives its turn', () => {
     ).toEqual([]);
   });
 
-  it.each(['self-update', 'restart'] as const)(
+  it.each(['self-update', 'restart', 'quit'] as const)(
     'keeps the usage of a turn a %s cut off, on its turn_cancelled row marked as continued',
     async (cause) => {
       stopCause.peek.mockReturnValueOnce(cause);
@@ -17872,8 +18823,8 @@ describe('TeamExecutorService — a callee process outlives its turn', () => {
     },
   );
 
-  it('keeps the usage of a turn a quit cut off, on a plain turn_cancelled row as before', async () => {
-    stopCause.peek.mockReturnValueOnce('quit');
+  it('keeps the usage of a turn a stop nobody announced cut off, on a plain turn_cancelled row as before', async () => {
+    stopCause.peek.mockReturnValueOnce('unknown');
     const { service, claude, itemDao } = setup();
     const run = await service.startRun({
       slug: 'bg',
@@ -17897,12 +18848,60 @@ describe('TeamExecutorService — a callee process outlives its turn', () => {
     ).toEqual([{ usage: { ...NO_USAGE, costUsd: 0.24 }, nodeId: 'a' }]);
   });
 
+  it("records the session id a callee is assigned at spawn for its call, and not for a member's own turn", async () => {
+    const ctx = setup();
+    const run = await ctx.service.startRun({
+      slug: 'bg',
+      team: CALL_TEAM,
+      cwd: dir,
+      prompt: 'go',
+    });
+    await drain();
+    ctx.claude.starts[0]!.emit({
+      type: 'session_assigned',
+      sessionId: 'sess-lead-early',
+    });
+    await ctx.callBroker.callAgent(run.id, 'a', {
+      title: 'work',
+      agent: 'callee',
+      message: 'build it',
+      mode: 'async',
+    });
+    await drain();
+    ctx.claude.starts[1]!.emit({
+      type: 'session_assigned',
+      sessionId: 'sess-callee-early',
+    });
+    await drain();
+
+    expect(ctx.callContextDao.sessions.get('call-1')).toEqual([
+      'sess-callee-early',
+    ]);
+    expect(ctx.nodeDao.rows.get(`${run.id}:callee`)?.agentSessionId).toBe(
+      'sess-callee-early',
+    );
+    expect(
+      ctx.nodeDao.rows.get(`${run.id}:a`)?.agentSessionId ?? null,
+    ).toBeNull();
+    expect(ctx.nodeDao.history.get(`${run.id}/a`)).toBeUndefined();
+    expect(
+      ctx.itemDao.items.some(
+        (i) => i.runId === run.id && i.payload.includes('sess-lead-early'),
+      ),
+    ).toBe(false);
+  });
+
   describe('continued after an update or a restart', () => {
-    async function cutOffByUpdate(leadCutOff: boolean) {
+    async function cutOffByUpdate(
+      leadCutOff: boolean,
+      cause: InterruptCause = 'self-update',
+      team: Team = CALL_TEAM,
+      runCallee?: (ctx: ReturnType<typeof setup>) => Promise<FakeTurn>,
+    ) {
       const ctx = setup();
       const run = await ctx.service.startRun({
         slug: 'bg',
-        team: CALL_TEAM,
+        team,
         cwd: dir,
         prompt: 'go',
       });
@@ -17914,15 +18913,38 @@ describe('TeamExecutorService — a callee process outlives its turn', () => {
         mode: 'async',
       });
       await drain();
-      completeTurn(ctx.claude.starts[1]!, 'half done');
+      completeTurn(
+        runCallee === undefined ? ctx.claude.starts[1]! : await runCallee(ctx),
+        'half done',
+      );
       completeTurn(ctx.claude.starts[0]!, 'waiting');
       await drain();
       while (ctx.registry.has(run.id)) {
         completeTurn(ctx.claude.starts.at(-1)!, 'collected');
         await drain();
       }
+      if (runCallee === undefined) {
+        ctx.callContextDao.sessions.set('call-1', ['sess-callee']);
+      }
+      return cutOffAt(ctx, run, 'call-1', leadCutOff, cause);
+    }
+
+    /**
+     * The rows a stop after `callId` opened leave behind — its call and its
+     * callee's turn with no ending — and the boot's continuation record.
+     */
+    async function cutOffAt(
+      ctx: ReturnType<typeof setup>,
+      run: { readonly id: string },
+      callId: string,
+      leadCutOff: boolean,
+      cause: InterruptCause,
+    ) {
       const cutSeq = ctx.itemDao.items.find(
-        (i) => i.runId === run.id && i.kind === 'call_started',
+        (i) =>
+          i.runId === run.id &&
+          i.kind === 'call_started' &&
+          i.payload.includes(`"callId":"${callId}"`),
       )!.seq;
       ctx.itemDao.items = ctx.itemDao.items.filter((i) => {
         if (i.runId !== run.id || i.seq <= cutSeq) {
@@ -17950,13 +18972,382 @@ describe('TeamExecutorService — a callee process outlives its turn', () => {
         });
       }
       ctx.runDao.runs.get(run.id)!.status = 'running';
-      ctx.callContextDao.sessions.set('call-1', ['sess-callee']);
-      await ctx.service.reconcileOrphanedRuns('self-update');
+      await ctx.service.reconcileOrphanedRuns(cause);
       const record = readRestartContinuation(
         ctx.runDao.runs.get(run.id)!.restartContinuation,
       );
       return { ...ctx, run, record: record! };
     }
+
+    /** A second call on call-1's thread, cut off by a quit while its callee worked. */
+    async function cutOffOnThread() {
+      const ctx = setup();
+      const run = await ctx.service.startRun({
+        slug: 'bg',
+        team: CALL_TEAM,
+        cwd: dir,
+        prompt: 'go',
+      });
+      await drain();
+      const first = ctx.callBroker.callAgent(run.id, 'a', {
+        title: 'ready',
+        agent: 'callee',
+        message: 'Reply READY',
+      });
+      await drain();
+      ctx.claude.starts[1]!.emit({ type: 'session', sessionId: 'sess-callee' });
+      completeTurn(ctx.claude.starts[1]!, 'READY');
+      await first;
+      await ctx.callBroker.callAgent(run.id, 'a', {
+        title: 'zebra',
+        agent: 'callee',
+        message: 'New task: reply ZEBRA-1',
+        thread: 'call-1',
+        mode: 'async',
+      });
+      await drain();
+      expect(ctx.claude.starts[2]!.input.resumeSessionId).toBe('sess-callee');
+      completeTurn(ctx.claude.starts[2]!, 'half done');
+      completeTurn(ctx.claude.starts[0]!, 'waiting');
+      await drain();
+      while (ctx.registry.has(run.id)) {
+        completeTurn(ctx.claude.starts.at(-1)!, 'collected');
+        await drain();
+      }
+      return cutOffAt(ctx, run, 'call-2', false, 'quit');
+    }
+
+    it('resumes a cut-off call on a thread in its session with its brief given again when the session never saved it', async () => {
+      const ctx = await cutOffOnThread();
+      ctx.claude.briefLessSessions.add('sess-callee');
+      const before = ctx.claude.starts.length;
+
+      expect(
+        await ctx.service.continueAfterRestart(ctx.run.id, ctx.record),
+      ).toBe('continued');
+      await drain();
+
+      const callee = ctx.claude.starts
+        .slice(before)
+        .find((t) => t.input.prompt.includes('on this call'));
+      expect(ctx.claude.resumableAsked).toEqual([
+        {
+          sessionId: 'sess-callee',
+          configDir: null,
+          cwd: dir,
+          prompts: ['Reply READY', 'New task: reply ZEBRA-1'],
+        },
+      ]);
+      expect(callee!.input.resumeSessionId).toBe('sess-callee');
+      expect(callee!.input.prompt).not.toContain('Your session is intact');
+      expect(callee!.input.prompt).toMatch(
+        /\n\nThis call's brief:\nNew task: reply ZEBRA-1$/,
+      );
+    });
+
+    it('resumes a cut-off call on a thread as before when its session saved the brief', async () => {
+      const ctx = await cutOffOnThread();
+      const before = ctx.claude.starts.length;
+
+      await ctx.service.continueAfterRestart(ctx.run.id, ctx.record);
+      await drain();
+
+      const callee = ctx.claude.starts
+        .slice(before)
+        .find((t) => t.input.prompt.includes('on this call'));
+      expect(callee!.input.resumeSessionId).toBe('sess-callee');
+      expect(callee!.input.prompt).toContain('Your session is intact');
+      expect(callee!.input.prompt).not.toContain("This call's brief");
+    });
+
+    it('continues a run a quit cut off: the call under its own id in its session, and the lead told it was a quit', async () => {
+      const ctx = await cutOffByUpdate(true, 'quit');
+      expect(ctx.record).toMatchObject({ cause: 'quit', held: false });
+      const before = ctx.claude.starts.length;
+
+      expect(
+        await ctx.service.continueAfterRestart(ctx.run.id, ctx.record),
+      ).toBe('continued');
+      await drain();
+
+      const fresh = ctx.claude.starts.slice(before);
+      const lead = fresh.find((t) => t.input.prompt.includes('collect it'));
+      const callee = fresh.find((t) => t.input.prompt.includes('on this call'));
+      expect(lead!.input.prompt).toMatch(
+        /^\[geniro\] The app was quit while you were working\. That stop was geniro's, not the user's: /,
+      );
+      expect(callee!.input.prompt).toMatch(
+        /^\[geniro\] The app was quit while you were working on this call\./,
+      );
+      expect(callee!.input.resumeSessionId).toBe('sess-callee');
+      expect(callee!.input.prompt).toContain('Your session is intact');
+      expect(
+        ctx.itemDao.items.filter(
+          (i) => i.runId === ctx.run.id && i.kind === 'call_started',
+        ),
+      ).toHaveLength(1);
+    });
+
+    it('continues a cut-off call fresh, with its brief, when its CLI never wrote the saved session', async () => {
+      const ctx = await cutOffByUpdate(true, 'quit');
+      ctx.claude.unwrittenSessions.add('sess-callee');
+      const before = ctx.claude.starts.length;
+
+      expect(
+        await ctx.service.continueAfterRestart(ctx.run.id, ctx.record),
+      ).toBe('continued');
+      await drain();
+
+      const callee = ctx.claude.starts
+        .slice(before)
+        .find((t) => t.input.prompt.includes('on this call'));
+      expect(ctx.claude.resumableAsked).toEqual([
+        { sessionId: 'sess-callee', configDir: null, cwd: dir, prompts: [] },
+      ]);
+      expect(callee!.input.resumeSessionId ?? null).toBeNull();
+      expect(callee!.input.prompt).not.toContain('Your session is intact');
+      expect(callee!.input.prompt).toContain('build it');
+    });
+
+    it('resumes a cut-off call in its session as before when its CLI cannot answer whether it wrote it', async () => {
+      const ctx = await cutOffByUpdate(true, 'quit');
+      ctx.claude.resumableFailure = new Error('store unreadable');
+      const before = ctx.claude.starts.length;
+
+      await ctx.service.continueAfterRestart(ctx.run.id, ctx.record);
+      await drain();
+
+      const callee = ctx.claude.starts
+        .slice(before)
+        .find((t) => t.input.prompt.includes('on this call'));
+      expect(callee!.input.resumeSessionId).toBe('sess-callee');
+    });
+
+    it('continues a cut-off call that was handed on to another pool member on that member, resuming its session', async () => {
+      const profile = join(dir, 'second-account');
+      mkdirSync(profile, { recursive: true });
+      const ctx = await cutOffByUpdate(
+        true,
+        'quit',
+        teamOf(
+          [
+            member('a'),
+            member('callee', {
+              pool: [{ agent: 'claude', configDir: profile }],
+            }),
+          ],
+          { name: 'bg' },
+        ),
+        async ({ claude }) => {
+          claude.starts[1]!.emit({ type: 'error', message: 'unknown model' });
+          claude.starts[1]!.finish();
+          await drain();
+          const second = claude.starts[2]!;
+          second.emit({ type: 'session', sessionId: 'sess-member-2' });
+          await drain();
+          return second;
+        },
+      );
+      expect(ctx.claude.starts[2]!.input.configDir).toBe(profile);
+      const before = ctx.claude.starts.length;
+
+      await ctx.service.continueAfterRestart(ctx.run.id, ctx.record);
+      await drain();
+
+      const callee = ctx.claude.starts
+        .slice(before)
+        .find((t) => t.input.prompt.includes('on this call'));
+      expect(ctx.claude.resumableAsked).toEqual([
+        {
+          sessionId: 'sess-member-2',
+          configDir: profile,
+          cwd: dir,
+          prompts: [],
+        },
+      ]);
+      expect(callee!.input.configDir).toBe(profile);
+      expect(callee!.input.resumeSessionId).toBe('sess-member-2');
+      expect(callee!.input.prompt).toContain('Your session is intact');
+    });
+
+    it('continues a run a crash cut off when the user writes into it, delivering the message in the same pass', async () => {
+      const ctx = await cutOffByUpdate(true, 'crash');
+      expect(ctx.record).toMatchObject({ cause: 'crash', held: true });
+      ctx.service.setHeldContinuation(
+        async (runId, message) => {
+          ctx.runDao.runs.get(runId)!.restartContinuation = null;
+          return (
+            await ctx.service.continueWithMessage(
+              runId,
+              { ...ctx.record, held: false },
+              message,
+            )
+          ).item;
+        },
+        async () => false,
+      );
+      const before = ctx.claude.starts.length;
+
+      const item = await ctx.service.sendMessage(ctx.run.id, 'PONG-HELD');
+      await drain();
+
+      expect(item).toMatchObject({ kind: 'message', role: 'user' });
+      expect(JSON.stringify(item.payload)).toContain('PONG-HELD');
+      expect(JSON.stringify(item.payload)).not.toContain('[geniro]');
+      const fresh = ctx.claude.starts.slice(before);
+      const lead = fresh.find((t) => t.input.prompt.includes('PONG-HELD'));
+      expect(lead!.input.prompt).toMatch(
+        /^\[geniro\] The daemon crashed while you were working\.[\s\S]*\n\nPONG-HELD$/,
+      );
+      expect(fresh.some((t) => t.input.prompt.includes('on this call'))).toBe(
+        true,
+      );
+    });
+
+    it('sends a message into a run no crash holds without continuing anything first', async () => {
+      const ctx = await cutOffByUpdate(true, 'self-update');
+      const continued = vi.fn(async () => null);
+      ctx.service.setHeldContinuation(continued, async () => false);
+      ctx.runDao.runs.get(ctx.run.id)!.restartContinuation = null;
+
+      await ctx.service.sendMessage(ctx.run.id, 'carry on');
+
+      expect(continued).not.toHaveBeenCalled();
+    });
+
+    it('stops a held run by declining it', async () => {
+      const ctx = await cutOffByUpdate(true, 'crash');
+      const declined = vi.fn(async () => true);
+      ctx.service.setHeldContinuation(async () => null, declined);
+
+      expect(await ctx.service.cancel(ctx.run.id)).toEqual({ cancelled: true });
+      expect(declined).toHaveBeenCalledWith(ctx.run.id);
+    });
+
+    it('ends a stretch the callee ran by itself inside its call, at the run’s last row, when the daemon stopped under it', async () => {
+      const ctx = setup();
+      const run = await ctx.service.startRun({
+        slug: 'bg',
+        team: CALL_TEAM,
+        cwd: dir,
+        prompt: 'go',
+      });
+      await drain();
+      await ctx.callBroker.callAgent(run.id, 'a', {
+        title: 'work',
+        agent: 'callee',
+        message: 'build it',
+        mode: 'async',
+      });
+      await drain();
+      completeTurn(ctx.claude.starts[1]!, 'half done');
+      completeTurn(ctx.claude.starts[0]!, 'waiting');
+      await drain();
+      while (ctx.registry.has(run.id)) {
+        completeTurn(ctx.claude.starts.at(-1)!, 'collected');
+        await drain();
+      }
+      const cutSeq = ctx.itemDao.items.find(
+        (i) => i.runId === run.id && i.kind === 'call_started',
+      )!.seq;
+      ctx.itemDao.items = ctx.itemDao.items.filter(
+        (i) =>
+          i.runId !== run.id ||
+          i.seq <= cutSeq ||
+          (i.kind === 'status' &&
+            (JSON.parse(i.payload) as { nodeId: string; status: string })
+              .nodeId === 'callee' &&
+            (JSON.parse(i.payload) as { status: string }).status === 'running'),
+      );
+      const append = async (
+        kind: string,
+        atMs: number,
+        payload: Record<string, unknown>,
+      ): Promise<void> => {
+        await ctx.itemDao.create({
+          runId: run.id,
+          memberId: 'callee',
+          seq: (await ctx.itemDao.maxSeq(run.id)) + 1,
+          kind: kind as Item['kind'],
+          createdAt: new Date(atMs),
+          payload: JSON.stringify({
+            nodeId: 'callee',
+            callId: 'call-1',
+            ...payload,
+          }),
+        });
+      };
+      await append('turn_complete', 10_000, { usage: null });
+      await append('status', 40_000, { status: 'running', offTurn: true });
+      await append('tool_call', 52_000, { id: 'toolu_1', name: 'Bash' });
+      ctx.runDao.runs.get(run.id)!.status = 'running';
+      ctx.callContextDao.sessions.set('call-1', ['sess-callee']);
+
+      await ctx.service.reconcileOrphanedRuns('crash');
+
+      const tail = ctx.itemDao.items
+        .filter(
+          (i) =>
+            i.runId === run.id &&
+            i.memberId === 'callee' &&
+            i.seq > cutSeq &&
+            (i.kind === 'status' || i.kind === 'turn_complete'),
+        )
+        .map((i) => ({
+          kind: i.kind,
+          at: i.createdAt.getTime(),
+          status: (JSON.parse(i.payload) as { status?: string }).status,
+        }));
+      expect(tail.slice(-2)).toEqual([
+        { kind: 'turn_complete', at: 52_000, status: undefined },
+        { kind: 'status', at: expect.any(Number), status: 'cancelled' },
+      ]);
+    });
+
+    it("marks the turns a crash keeps for the user's choice as held", async () => {
+      const ctx = await cutOffByUpdate(true, 'crash');
+
+      const kept = ctx.itemDao.items
+        .filter((i) => i.runId === ctx.run.id && i.kind === 'status')
+        .map((i) => JSON.parse(i.payload) as Record<string, unknown>)
+        .filter((payload) => payload.continues === true);
+      expect(kept).not.toHaveLength(0);
+      expect(kept.every((payload) => payload.held === true)).toBe(true);
+    });
+
+    it('ends a run the user chose not to continue, saying so', async () => {
+      const ctx = await cutOffByUpdate(true, 'crash');
+
+      await ctx.service.abandonRestartContinuation(ctx.run.id, 'crash', true);
+
+      expect(ctx.runDao.runs.get(ctx.run.id)!.status).toBe('failed');
+      const errors = ctx.itemDao.items.filter(
+        (i) => i.runId === ctx.run.id && i.kind === 'error',
+      );
+      expect(JSON.parse(errors.at(-1)!.payload)).toMatchObject({
+        message:
+          'team run interrupted — the daemon crashed while it was running, and you chose not to continue it',
+        interruptCause: 'crash',
+      });
+      expect(
+        ctx.itemDao.items.some(
+          (i) => i.runId === ctx.run.id && i.kind === 'call_result',
+        ),
+      ).toBe(true);
+      const statuses = ctx.itemDao.items
+        .filter((i) => i.runId === ctx.run.id && i.kind === 'status')
+        .map((i) => JSON.parse(i.payload) as Record<string, unknown>);
+      expect(statuses.at(-1)).toMatchObject({
+        nodeId: 'callee',
+        status: 'failed',
+        callId: 'call-1',
+      });
+      expect(
+        turnsLeftForContinuation(
+          ctx.itemDao.items.filter((i) => i.runId === ctx.run.id),
+        ),
+      ).toEqual([]);
+    });
 
     it('continues the cut-off call under its own id in its session, and the lead with one note', async () => {
       const ctx = await cutOffByUpdate(true);
@@ -17972,7 +19363,7 @@ describe('TeamExecutorService — a callee process outlives its turn', () => {
       const lead = fresh.find((t) => t.input.prompt.includes('collect it'));
       const callee = fresh.find((t) => t.input.prompt.includes('on this call'));
       expect(lead!.input.prompt).toMatch(
-        /^\[geniro\] The app was updated while you were working\. That stop was geniro's, not the user's: .* Check what is already done, run the interrupted command again, then carry on\. Still open: call-1 \(callee\) continues; collect it with await_agent\(call-1\)\.\n\nYour earlier session could not be resumed after the restart/,
+        /^\[geniro\] The app was updated while you were working\. That stop was geniro's, not the user's: .* Check what is already done, run the interrupted command again, then carry on\. The interrupted command may still be running: check for it before you run it again\. Still open: call-1 \(callee\) continues; collect it with await_agent\(call-1\)\.\n\nYour earlier session could not be resumed after the restart/,
       );
       expect(callee!.input.resumeSessionId).toBe('sess-callee');
       const rows = ctx.itemDao.items.filter((i) => i.runId === ctx.run.id);
@@ -18123,6 +19514,7 @@ describe('TeamExecutorService — a callee process outlives its turn', () => {
       expect(
         await ctx.service.continueAfterRestart(run.id, {
           cause: 'restart',
+          held: false,
           turns: [],
           calls: [],
           failedCalls: [
@@ -18163,6 +19555,7 @@ describe('TeamExecutorService — a callee process outlives its turn', () => {
 
       await ctx.service.continueAfterRestart(run.id, {
         cause: 'restart',
+        held: false,
         turns: [],
         calls: [],
         failedCalls: [
@@ -18198,6 +19591,7 @@ describe('TeamExecutorService — a callee process outlives its turn', () => {
 
       await ctx.service.continueAfterRestart(run.id, {
         cause: 'self-update',
+        held: false,
         turns: [],
         calls: [],
         failedCalls: [],
@@ -18866,6 +20260,131 @@ describe('TeamExecutorService — a member’s context reading', () => {
     await drain();
 
     expect(note).toHaveBeenCalledWith(run.id, refused);
+  });
+
+  describe('the card-held time of a member turn', () => {
+    const ONE_NODE: Team = teamOf([member('a')], { name: 'one' });
+
+    /** A turn the CLI timed at `durationMs`. */
+    const timedTurn = (durationMs: number) => ({
+      type: 'turn_complete' as const,
+      usage: { ...NO_USAGE, durationMs },
+      stopReason: 'end_turn' as const,
+      finalText: null,
+    });
+
+    /** A held-time double that records each catch-up it is asked for. */
+    function heldWorkDouble(
+      onCatchUp: (runId: string) => void = () => undefined,
+    ) {
+      const catchUpRun = vi.fn(async (runId: string) => {
+        onCatchUp(runId);
+        return new Map();
+      });
+      return {
+        catchUpRun,
+        held: { catchUpRun } as unknown as Pick<HeldWorkService, 'catchUpRun'>,
+      };
+    }
+
+    it('catches up a CLI-timed turn once its row is written', async () => {
+      const rowsAtCatchUp: number[] = [];
+      let itemRows: FakeItemDao | null = null;
+      const { catchUpRun, held } = heldWorkDouble((runId) => {
+        rowsAtCatchUp.push(
+          (itemRows?.items ?? []).filter(
+            (row) => row.runId === runId && row.kind === 'turn_complete',
+          ).length,
+        );
+      });
+      const { service, claude, itemDao } = setup(undefined, { heldWork: held });
+      itemRows = itemDao;
+      const run = await service.startRun({
+        slug: 'one',
+        team: ONE_NODE,
+        cwd: dir,
+        prompt: 'task',
+      });
+      await drain();
+      claude.starts[0]!.emit({ type: 'text', text: 'done' });
+      claude.starts[0]!.emit(timedTurn(5_000));
+      claude.starts[0]!.finish();
+      await drain();
+
+      expect(catchUpRun).toHaveBeenCalledTimes(1);
+      expect(catchUpRun.mock.calls[0]?.[0]).toBe(run.id);
+      expect(rowsAtCatchUp).toEqual([1]);
+    });
+
+    it('leaves a member turn the CLI did not time to the wall clock', async () => {
+      const { catchUpRun, held } = heldWorkDouble();
+      const { service, claude } = setup(undefined, { heldWork: held });
+      await service.startRun({
+        slug: 'one',
+        team: ONE_NODE,
+        cwd: dir,
+        prompt: 'task',
+      });
+      await drain();
+      completeTurn(claude.starts[0]!, 'done');
+      await drain();
+
+      expect(catchUpRun).not.toHaveBeenCalled();
+    });
+
+    it("catches up a member's failed turn its CLI timed, so its own time counts too", async () => {
+      const { catchUpRun, held } = heldWorkDouble();
+      const { service, claude } = setup(undefined, { heldWork: held });
+      const run = await service.startRun({
+        slug: 'one',
+        team: ONE_NODE,
+        cwd: dir,
+        prompt: 'task',
+      });
+      await drain();
+      claude.starts[0]!.emit({
+        type: 'error',
+        message: 'the model refused',
+        usage: { ...NO_USAGE, durationMs: 4_000 },
+      });
+      claude.starts[0]!.finish();
+      await drain();
+
+      expect(catchUpRun.mock.calls.map(([runId]) => runId)).toContain(run.id);
+    });
+
+    it('catches up a CLI-timed continuation of a callee between turns', async () => {
+      const { catchUpRun, held } = heldWorkDouble();
+      const { service, claude, callBroker } = setup(undefined, {
+        heldWork: held,
+      });
+      const run = await service.startRun({
+        slug: 'bg',
+        team: CALL_TEAM,
+        cwd: dir,
+        prompt: 'go',
+      });
+      await drain();
+      const call = callBroker.callAgent(run.id, 'a', {
+        title: 'why',
+        agent: 'callee',
+        message: 'start the build',
+      });
+      await drain();
+      claude.starts[1]!.emit({ type: 'session', sessionId: 'sess-callee' });
+      completeTurn(claude.starts[1]!, 'build launched');
+      await call;
+      await drain();
+      expect(catchUpRun).not.toHaveBeenCalled();
+
+      claude.starts[1]!.emitOffTurn(timedTurn(7_000));
+      await drain();
+
+      expect(catchUpRun).toHaveBeenCalledTimes(1);
+      expect(catchUpRun.mock.calls[0]?.[0]).toBe(run.id);
+      completeTurn(claude.starts[0]!, 'done');
+      await drain();
+    });
   });
 
   describe('the wall-clock ledger of a member turn its CLI did not time', () => {
@@ -22523,102 +24042,36 @@ describe('TeamExecutorService — team stages', () => {
   });
 });
 
-describe('TeamExecutorService — relay mode', () => {
-  const RELAY: Team = teamOf(
+describe('TeamExecutorService — the lead is the trigger member', () => {
+  const TEAM: Team = teamOf(
     [
       member('ada', { name: 'Ada', instructions: 'You Ada.' }),
       member('bob', { name: 'Bob', instructions: 'You Bob.' }),
       member('cy', { name: 'Cy', instructions: 'You Cy.' }),
     ],
     {
-      name: 'relay',
-      mode: 'relay',
+      name: 'lead',
       stages: [
         {
           id: 'plan',
           title: 'Plan',
           goal: 'a plan',
-          responsible: ['ada'],
+          responsible: ['bob'],
           next: ['build'],
         },
-        {
-          id: 'build',
-          title: 'Build',
-          goal: 'built',
-          responsible: ['bob', 'cy'],
-          next: ['review'],
-        },
-        {
-          id: 'review',
-          title: 'Review',
-          goal: 'approved',
-          responsible: ['bob'],
-        },
+        { id: 'build', title: 'Build', goal: 'built', responsible: ['cy'] },
       ],
     },
   );
 
-  /** A harness with the stage wakes and the host-wake delivery wired, as the module wires them. */
-  function relaySetup(opts: Parameters<typeof setup>[1] = {}) {
-    const harness = setup(4870, opts);
-    const wakes = new HostWakeBus();
-    new HostWakeGraphDelivery(
-      wakes,
-      harness.service,
-      harness.sessions,
-    ).onModuleInit();
-    new StageWakeService(
-      harness.stages,
-      harness.service,
-      wakes,
-      { publishRunStatus: () => undefined } as unknown as AgentEventBus,
-      harness.teamNotes,
-    ).onModuleInit();
-    return harness;
-  }
-
-  const handOffRows = (itemDao: FakeItemDao, runId: string) =>
-    itemDao.items
-      .filter((item) => item.runId === runId && item.kind === 'stage_change')
-      .map((item) => JSON.parse(item.payload) as Record<string, unknown>)
-      .filter((payload) => payload.action === 'handoff');
-
-  /** Answer every turn from `from` on, the nudge a settle may start included. */
-  async function answerAll(claude: FakeAdapter, from: number): Promise<void> {
-    for (let index = from; index < claude.starts.length; index += 1) {
-      completeTurn(claude.starts[index]!, `R${index}`);
-      await drain();
-    }
-  }
-
-  async function handedToBob() {
-    const harness = relaySetup();
-    const run = await harness.service.startRun({
-      slug: 'relay',
-      team: RELAY,
-      cwd: dir,
-      prompt: 'ship the feature',
-    });
-    await drain();
-    const ada = turnsOf(harness.claude, 'You Ada.')[0]!;
-    const moved = await harness.stages.move(
-      run.id,
-      { action: 'complete', stage: 'plan', text: 'planned it in PLAN.md' },
-      { kind: 'agent', nodeId: 'ada' },
-    );
-    expect(moved.ok).toBe(true);
-    await drain();
-    return { ...harness, run, ada };
-  }
-
-  it('moves the lead-only team tools to the new lead on a hand-off', async () => {
+  it('offers the lead-only team tools to the trigger member alone, whoever a stage names', async () => {
     const teamProposals = new TeamProposalBroker();
     const projectInstructionCards = new ProjectInstructionsBroker();
-    const harness = relaySetup({ teamProposals, projectInstructionCards });
+    const harness = setup(4870, { teamProposals, projectInstructionCards });
     harness.service.useLeadProjectCards(async () => ({ status: 'posted' }));
     const run = await harness.service.startRun({
-      slug: 'relay',
-      team: RELAY,
+      slug: 'lead',
+      team: TEAM,
       cwd: dir,
       prompt: 'ship the feature',
     });
@@ -22626,270 +24079,60 @@ describe('TeamExecutorService — relay mode', () => {
     expect(teamProposals.canPropose(run.id, 'ada', null)).toBe(true);
     expect(teamProposals.canPropose(run.id, 'bob', null)).toBe(false);
     expect(teamProposals.canPropose(run.id, 'cy', null)).toBe(false);
-
-    const moved = await harness.stages.move(
-      run.id,
-      { action: 'complete', stage: 'plan', text: 'planned' },
-      { kind: 'agent', nodeId: 'ada' },
-    );
-    expect(moved.ok).toBe(true);
-    await drain();
-    expect(turnsOf(harness.claude, 'You Bob.')).toHaveLength(1);
-
-    expect(teamProposals.canPropose(run.id, 'bob', null)).toBe(true);
-    expect(teamProposals.canPropose(run.id, 'ada', null)).toBe(false);
-    expect(projectInstructionCards.canPropose(run.id, 'bob', null)).toBe(true);
-    expect(projectInstructionCards.canPropose(run.id, 'ada', null)).toBe(false);
+    expect(projectInstructionCards.canPropose(run.id, 'ada', null)).toBe(true);
+    expect(projectInstructionCards.canPropose(run.id, 'bob', null)).toBe(false);
+    expect(turnsOf(harness.claude, 'You Bob.')).toHaveLength(0);
   });
 
-  it("moves the right to write the run's goals to the new lead on a hand-off, and refuses the former lead", async () => {
+  it("gives the right to write the run's goals to the trigger member alone", async () => {
     const goalWriters = new GoalWritersBroker();
-    const harness = relaySetup({ goalWriters });
+    const harness = setup(4870, { goalWriters });
     const run = await harness.service.startRun({
-      slug: 'relay',
-      team: RELAY,
+      slug: 'lead',
+      team: TEAM,
       cwd: dir,
       prompt: 'ship the feature',
     });
     await drain();
     expect(goalWriters.canWrite(run.id, 'ada', null)).toBe(true);
+    expect(goalWriters.canWrite(run.id, 'ada', 'call-1')).toBe(false);
     expect(goalWriters.canWrite(run.id, 'bob', null)).toBe(false);
-    expect(goalWriters.canWrite(run.id, 'cy', null)).toBe(false);
-
-    const moved = await harness.stages.move(
-      run.id,
-      { action: 'complete', stage: 'plan', text: 'planned' },
-      { kind: 'agent', nodeId: 'ada' },
-    );
-    expect(moved.ok).toBe(true);
-    await drain();
-    expect(turnsOf(harness.claude, 'You Bob.')).toHaveLength(1);
-
-    expect(goalWriters.canWrite(run.id, 'bob', null)).toBe(true);
-    expect(goalWriters.canWrite(run.id, 'bob', 'call-1')).toBe(false);
-    expect(goalWriters.canWrite(run.id, 'ada', null)).toBe(false);
     expect(goalWriters.canWrite(run.id, 'cy', null)).toBe(false);
     expect(goalWriters.isTeamMember(run.id, 'ada')).toBe(true);
   });
 
-  it('hands the run to the next stage lead on move_stage with a brief', async () => {
-    const { claude, itemDao, runDao, run, ada } = await handedToBob();
-    expect(ada.input.prompt.startsWith('ship the feature')).toBe(true);
-    expect(ada.input.stageMapPrompt).toContain('led by Ada');
-
-    const [bob] = turnsOf(claude, 'You Bob.');
-    expect(bob).toBeDefined();
-    expect(bob!.input.prompt).toContain(
-      'You (Bob) lead the run now, handed over from Ada.',
-    );
-    expect(bob!.input.prompt).toContain('Now: Build (build) (2/3).');
-    expect(bob!.input.prompt).toContain('Involve: Cy');
-    expect(bob!.input.prompt).toContain(
-      'The run\'s request: "ship the feature"',
-    );
-    expect(bob!.input.prompt).toContain(
-      '- Plan — done by Ada: "planned it in PLAN.md"',
-    );
-    expect(bob!.input.resumeSessionId ?? null).toBeNull();
-    expect(handOffRows(itemDao, run.id)).toEqual([
-      expect.objectContaining({
-        lead: 'bob',
-        stageId: 'build',
-        by: { kind: 'system' },
-      }),
-    ]);
-    expect(runDao.runs.get(run.id)!.currentLead).toBe('bob');
-    expect(ada.sendUserMessage).not.toHaveBeenCalled();
-    completeTurn(ada, 'handed on');
-    completeTurn(bob!, 'building');
-    await drain();
-  });
-
-  it('keeps the same conversation when consecutive stages share a lead', async () => {
-    const { claude, itemDao, stages, run, ada } = await handedToBob();
-    const [bob] = turnsOf(claude, 'You Bob.');
-    bob!.emit({ type: 'session', sessionId: 'sess-bob' });
-    completeTurn(ada, 'handed on');
-    await drain();
-    const before = claude.starts.length;
-
-    const moved = await stages.move(
-      run.id,
-      { action: 'complete', stage: 'build', text: 'built it' },
-      { kind: 'agent', nodeId: 'bob' },
-    );
-    expect(moved).toMatchObject({ ok: true, lead: 'bob', previousLead: 'bob' });
-    await drain();
-    expect(claude.starts).toHaveLength(before);
-    expect(handOffRows(itemDao, run.id)).toHaveLength(1);
-    completeTurn(bob!, 'reviewing');
-    await drain();
-  });
-
-  it('routes a user message to the current lead', async () => {
-    const { claude, service, run, ada } = await handedToBob();
-    const [bob] = turnsOf(claude, 'You Bob.');
-    bob!.emit({ type: 'session', sessionId: 'sess-bob' });
-    await drain();
-
-    await service.sendMessage(run.id, 'use the old API', [], 'mid-1');
-    await drain();
-    expect(bob!.sendUserMessage).toHaveBeenCalledWith(
-      expect.objectContaining({ text: 'use the old API' }),
-    );
-    expect(ada.sendUserMessage).not.toHaveBeenCalled();
-
-    await answerAll(claude, 0);
-    expect(turnsOf(claude, 'You Bob.').at(-1)!.input.prompt).toContain(
-      'Stage Build is still open',
-    );
-    await service.sendMessage(run.id, 'and add tests', [], 'after-1');
-    await drain();
-    const next = claude.starts.at(-1)!;
-    expect(next.input.systemPrompt).toBe('You Bob.');
-    expect(next.input.prompt.startsWith('and add tests')).toBe(true);
-    expect(next.input.resumeSessionId).toBe('sess-bob');
-    expect(turnsOf(claude, 'You Ada.')).toHaveLength(1);
-    completeTurn(next, 'done');
-    await drain();
-  });
-
-  it('records the first stage’s lead as the run’s lead, and continues an idle run only through the lead', async () => {
-    const { service, claude, runDao } = relaySetup();
+  it('continues an idle run only through the trigger member', async () => {
+    const { service, claude } = setup(4870);
     const run = await service.startRun({
-      slug: 'relay',
-      team: { ...RELAY, triggers: [{ kind: 'first-message', member: 'cy' }] },
+      slug: 'lead',
+      team: { ...TEAM, triggers: [{ kind: 'first-message', member: 'cy' }] },
       cwd: dir,
       prompt: 'go',
     });
-    expect(runDao.runs.get(run.id)!.currentLead).toBe('ada');
     await drain();
     expect(claude.starts.map((turn) => turn.input.systemPrompt)).toEqual([
-      'You Ada.',
+      'You Cy.',
     ]);
-    await answerAll(claude, 0);
+    completeTurn(claude.starts[0]!, 'done');
+    await drain();
     const before = claude.starts.length;
 
     await expect(
-      service.continueAsHost(run.id, 'cy', 'wake cy', {
+      service.continueAsHost(run.id, 'ada', 'wake ada', {
         severity: 'info',
         message: 'x',
       }),
     ).resolves.toBe(false);
     await expect(
-      service.continueAsHost(run.id, 'ada', 'The user reopened Plan', {
+      service.continueAsHost(run.id, 'cy', 'The user reopened Plan', {
         severity: 'info',
         message: 'x',
       }),
     ).resolves.toBe(true);
     await drain();
     expect(claude.starts).toHaveLength(before + 1);
-    expect(claude.starts.at(-1)!.input.systemPrompt).toBe('You Ada.');
-    await answerAll(claude, before);
-  });
-
-  it('holds a message until the new lead’s hand-off turn has opened, so the brief comes first', async () => {
-    const { service, claude, stages } = relaySetup();
-    const run = await service.startRun({
-      slug: 'relay',
-      team: RELAY,
-      cwd: dir,
-      prompt: 'ship the feature',
-    });
-    await drain();
-    await stages.move(
-      run.id,
-      { action: 'complete', stage: 'plan', text: 'planned it' },
-      { kind: 'agent', nodeId: 'ada' },
-    );
-    await expect(
-      service.sendMessage(run.id, 'too early', [], 'early-1'),
-    ).rejects.toMatchObject({ errorCode: 'RUN_BUSY' });
-    await drain();
-    const [bob] = turnsOf(claude, 'You Bob.');
-    expect(bob!.input.prompt).toContain('You (Bob) lead the run now');
-    expect(bob!.input.prompt).not.toContain('too early');
-
-    await service.sendMessage(run.id, 'now it can', [], 'later-1');
-    await drain();
-    expect(bob!.sendUserMessage).toHaveBeenCalledWith(
-      expect.objectContaining({ text: 'now it can' }),
-    );
-    await answerAll(claude, 0);
-  });
-
-  it('counts a lead the run returns to while its own turn still runs, and never a former lead woken by its monitor', async () => {
-    const { service, claude, stages, run, rootsEvents } = await handedToBob();
-    const roots = () =>
-      rootsEvents.filter((event) => event.runId === run.id).at(-1)
-        ?.rootsWorking;
-    const reopened = await stages.move(
-      run.id,
-      { action: 'reopen', stage: 'plan', text: 'redo the plan' },
-      { kind: 'agent', nodeId: 'bob' },
-    );
-    expect(reopened).toMatchObject({ ok: true, lead: 'ada' });
-    expect(roots()).toBe(1);
-    await answerAll(claude, 0);
-    expect(roots()).toBe(0);
-
-    await stages.move(
-      run.id,
-      { action: 'complete', stage: 'plan', text: 'planned again' },
-      { kind: 'agent', nodeId: 'ada' },
-    );
-    await drain();
-    await answerAll(claude, 0);
-    expect(roots()).toBe(0);
-    const before = claude.starts.length;
-    expect(
-      service.wakeConversation(run.id, 'ada', 'CI output', {
-        severity: 'info',
-        message: 'CI · monitor m1: 1 line.',
-        monitors: [],
-        woke: true,
-      }),
-    ).toBe('woken');
-    await drain();
-    expect(claude.starts.at(before)?.input.systemPrompt).toBe('You Ada.');
-    expect(roots()).toBe(0);
-    await answerAll(claude, before);
-  });
-
-  it('resumes a non-trigger lead after a daemon restart', async () => {
-    const { claude, callBroker, stages, run, itemDao } = await handedToBob();
-    const [bob] = turnsOf(claude, 'You Bob.');
-    bob!.emit({ type: 'session', sessionId: 'sess-bob' });
-    await answerAll(claude, 0);
-    callBroker.unregisterRun(run.id);
-    stages.forget(run.id);
-    await drain();
-    const walked = claude.starts.length;
-
-    callBroker.restoreResetWakes(run.id, [
-      {
-        instant: Date.now() - 120_000,
-        continuesAt: Date.now() - 60_000,
-        resetsAt: '6:10pm (UTC)',
-        owners: [{ owner: 'bob', calls: [{ callId: 'call-3', callee: 'Cy' }] }],
-      },
-    ]);
-    await new Promise((resolve) => {
-      setTimeout(resolve, 5);
-    });
-    await drain();
-
-    const resumed = claude.starts[walked];
-    expect(resumed?.input.systemPrompt).toBe('You Bob.');
-    expect(resumed?.input.resumeSessionId).toBe('sess-bob');
-    expect(resumed?.input.prompt).toContain('thread: "call-3"');
-    expect(
-      itemDao.items.some(
-        (item) =>
-          item.runId === run.id && item.payload.includes('"unreachable"'),
-      ),
-    ).toBe(false);
-    completeTurn(resumed!, 'done');
+    expect(claude.starts.at(-1)!.input.systemPrompt).toBe('You Cy.');
+    completeTurn(claude.starts.at(-1)!, 'done');
     await drain();
   });
 
@@ -23267,8 +24510,17 @@ describe("TeamExecutorService — geniro's own question tool", () => {
       onScreen?: string;
     }[] = [];
     const retired: string[] = [];
+    const deferredArtifacts: (readonly string[])[] = [];
     harness.service.useMemberQuestionCards({
-      ask: async (_runId, memberId, _questions, title, onScreen) => {
+      ask: async (
+        _runId,
+        memberId,
+        _questions,
+        title,
+        onScreen,
+        artifacts = [],
+      ) => {
+        deferredArtifacts.push([...artifacts]);
         deferred.push({
           memberId,
           title,
@@ -23280,7 +24532,7 @@ describe("TeamExecutorService — geniro's own question tool", () => {
         retired.push(runId);
       },
     });
-    return { ...harness, userQuestions, deferred, retired };
+    return { ...harness, userQuestions, deferred, retired, deferredArtifacts };
   }
 
   it('offers it to a member whose CLI has no question tool of its own, never to a claude member', async () => {
@@ -23337,6 +24589,138 @@ describe("TeamExecutorService — geniro's own question tool", () => {
     await service.sendMessage(run.id, 'never mind, use SQLite');
     await drain();
     expect(retired).toEqual([run.id]);
+  });
+
+  describe('the pages a question card carries', () => {
+    const PAGE_CARD_QUESTIONS = [
+      {
+        question: 'Which database?',
+        header: null,
+        multiSelect: false,
+        options: [{ label: 'Postgres', description: null, preview: null }],
+      },
+    ];
+
+    function publish(
+      itemDao: Pick<FakeItemDao, 'create'>,
+      runId: string,
+      seq: number,
+      artifactId: string,
+      title: string,
+    ): Promise<unknown> {
+      return itemDao.create({
+        runId,
+        seq,
+        kind: 'show_artifact',
+        payload: JSON.stringify({
+          artifactId,
+          version: 1,
+          title,
+          key: 'k'.repeat(64),
+        }),
+      });
+    }
+
+    function cardPayload(itemDao: FakeItemDao): Record<string, unknown> {
+      const row = itemDao.items.find((i) => i.kind === 'approval_request');
+      return JSON.parse(String(row?.payload)) as Record<string, unknown>;
+    }
+
+    it('writes exactly the pages a blocking member question passes, never one it only names', async () => {
+      const { service, cursor, userQuestions, approvals, itemDao } =
+        questionSetup();
+      cursor.holdsQuestionCallsOpen = true;
+      const run = await service.startRun({
+        slug: 'q',
+        team: teamOf([member('a', { agent: 'cursor-agent' })], { name: 'q' }),
+        cwd: dir,
+        prompt: 'go',
+      });
+      await drain();
+      await publish(itemDao, run.id, -2, 'plan-page', 'Launch plan');
+      await publish(itemDao, run.id, -1, 'chart-page', 'Quarterly chart');
+
+      const answer = userQuestions.ask(
+        run.id,
+        'a',
+        [
+          {
+            question: 'Show the Quarterly chart?',
+            options: [{ label: 'Yes' }],
+          },
+        ],
+        null,
+        new AbortController().signal,
+        ['plan-page'],
+      );
+      await drain();
+
+      expect(cardPayload(itemDao)).toMatchObject({
+        attachments: [
+          {
+            kind: 'artifact',
+            artifactId: 'plan-page',
+            title: 'Launch plan',
+            version: 1,
+          },
+        ],
+      });
+      approvals.resolve(
+        run.id,
+        approvals.listByRun(run.id)[0]!.requestId,
+        true,
+        'Yes',
+      );
+      expect(await answer).toEqual({ status: 'answered', answer: 'Yes' });
+      await drain();
+      completeTurn(cursor.starts[0]!, 'done');
+      await drain();
+    });
+
+    it('hands a deferred member question its explicit pages for the card', async () => {
+      const { service, userQuestions, deferredArtifacts } = questionSetup();
+      const run = await service.startRun({
+        slug: 'q',
+        team: teamOf([member('a', { agent: 'cursor-agent' })], { name: 'q' }),
+        cwd: dir,
+        prompt: 'go',
+      });
+      await drain();
+
+      expect(
+        await userQuestions.ask(run.id, 'a', QUESTIONS, null, undefined, [
+          'plan-page',
+        ]),
+      ).toEqual({ status: 'posted' });
+      expect(deferredArtifacts).toEqual([['plan-page']]);
+    });
+
+    it('writes no page on a member’s CLI question, even one its turn published', async () => {
+      const { service, claude, itemDao } = setup();
+      const run = await service.startRun({
+        slug: 'q',
+        team: teamOf([member('a')], { name: 'q' }),
+        cwd: dir,
+        prompt: 'go',
+      });
+      await drain();
+      await publish(itemDao, run.id, 100, 'chart-page', 'Quarterly chart');
+
+      claude.starts[0]!.emit({
+        type: 'approval_request',
+        id: 'q-1',
+        toolName: 'AskUserQuestion',
+        input: { questions: PAGE_CARD_QUESTIONS },
+        questions: PAGE_CARD_QUESTIONS,
+        requiresUserInteraction: true,
+      });
+      await drain();
+
+      expect(cardPayload(itemDao)).toMatchObject({
+        questions: expect.any(Array),
+        attachments: [],
+      });
+    });
   });
 
   it('on a CLI that holds the call open, raises one card in the member’s flow and answers the call with the user’s words', async () => {
@@ -23828,7 +25212,6 @@ describe('TeamExecutorService — chat teams', () => {
     expect(promoted).toMatchObject({
       teamId: `chat:${chat.id}`,
       teamOrigin: 'chat',
-      currentLead: 'agent',
     });
     expect(promoted?.teamSnapshot).toBe(promoted?.teamBaseSnapshot);
     expect(typeof opened).toBe('number');

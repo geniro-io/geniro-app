@@ -1,14 +1,10 @@
-import { Bookmark, Plus, SlidersHorizontal } from 'lucide-react';
+import { ChevronDown, Plus, SlidersHorizontal, SquarePen } from 'lucide-react';
 import * as React from 'react';
 
 import type { RunConfig } from '../../shared/contracts';
-import { Button } from '../components/ui/button';
-import { Menu, MENU_PANEL_SELECTOR } from '../components/ui/menu';
-import { usePointerGrace } from '../components/use-pointer-grace';
+import { Menu } from '../components/ui/menu';
 import type { ProjectRef } from '../projects/use-projects';
-import { teamSlugOf } from './composer-values';
-import { shortenPath } from './directory-select';
-import { groupRunConfigsByProject } from './run-config';
+import { runConfigMenuGroups } from './run-config-picker';
 
 /**
  * The two rows that are commands rather than configurations. Prefixed so they
@@ -18,21 +14,9 @@ const NEW_CONFIG = 'action:new-configuration';
 const MANAGE_CONFIGS = 'action:manage-configurations';
 
 /**
- * The sidebar's `+`: one click starts a new thread, hovering offers the saved
- * setups to start it from.
- *
- * A split control rather than two buttons. The `+` keeps its one-click meaning —
- * the common act stays the cheapest — while the configurations, which ask
- * *which one?*, live in the menu that the same button reveals on hover. That
- * replaces a second, always-visible button beside it: the configurations are a way of
- * starting a new chat, so hanging them off the control that starts one puts
- * them where the user is already aiming. That holds for a pointer that can
- * hover; a touch screen, or any screen narrower than `sm`, also gets a
- * bookmark button beside the `+` that opens the same menu.
- *
- * Creating and managing are ROWS in that menu rather than another button, for
- * the same reason — everything about "how does this new chat start" is reached
- * from one place.
+ * The list header's new-chat split button: the left half starts a new thread,
+ * the arrow opens the saved configurations grouped by project, with New
+ * configuration… and Manage configurations… after them.
  */
 export function NewChatButton({
   configs,
@@ -53,17 +37,6 @@ export function NewChatButton({
 }): React.JSX.Element {
   const [open, setOpen] = React.useState(false);
   const triggerRef = React.useRef<HTMLButtonElement | null>(null);
-  const grace = usePointerGrace();
-  /**
-   * The kind of pointer that last reached the button. A tap on a phone is
-   * followed by compatibility mouse events, and iOS Safari drops the `click`
-   * when the synthesized `mouseover` changes what is on screen — so opening
-   * the menu on a touch "hover" would swallow the tap that starts a chat.
-   */
-  const pointerType = React.useRef<string | null>(null);
-  /** Whether the menu was open when the bookmark was pressed. */
-  const openAtPress = React.useRef(false);
-
   const groups = React.useMemo(() => {
     const commands = {
       items: [
@@ -88,97 +61,41 @@ export function NewChatButton({
     if (configs.length === 0) {
       return [commands];
     }
-    return [
-      ...groupRunConfigsByProject(configs, projects).map((group) => ({
-        label: group.project?.name ?? 'No project',
-        items: group.configs.map((config) => ({
-          value: config.id,
-          label: config.name,
-          icon: <Bookmark />,
-          hint: teamSlugOf(config.target) ?? config.target,
-          title: `${config.name} · ${shortenPath(config.cwd)}`,
-        })),
-      })),
-      commands,
-    ];
+    return [...runConfigMenuGroups(configs, projects), commands];
   }, [configs, projects]);
 
   return (
     <span
-      className="relative inline-flex"
-      onPointerEnter={(event) => {
-        pointerType.current = event.pointerType;
-      }}
-      onPointerDown={(event) => {
-        pointerType.current = event.pointerType;
-      }}
-      // The panel is a descendant, so arriving on it — after crossing the gap
-      // that started the grace — is an enter here, and must call it off.
-      onMouseEnter={grace.stop}
-      onMouseLeave={(event) =>
-        grace.start(
-          event.nativeEvent,
-          event.currentTarget.querySelector(MENU_PANEL_SELECTOR),
-          () => setOpen(false),
-        )
-      }>
-      <Button
+      data-slot="new-chat-button"
+      className="relative ml-[4px] inline-flex h-[28px] shrink-0 items-center rounded-control bg-accent text-foreground">
+      <button
         type="button"
-        variant="ghost"
-        size="icon"
-        className="hidden size-7 max-sm:inline-flex pointer-coarse:inline-flex"
-        aria-label="Saved configurations"
-        aria-haspopup="menu"
-        aria-expanded={open}
-        // The menu closes itself on any outside press, this button included,
-        // before the click lands — so the click reads the state the press saw.
-        onMouseDown={() => {
-          openAtPress.current = open;
-        }}
-        onClick={() => setOpen(!openAtPress.current)}>
-        <Bookmark className="shrink-0" />
-      </Button>
-      <Button
-        ref={triggerRef}
-        type="button"
-        variant="ghost"
-        size="icon"
-        data-menu-trigger
-        className="size-7"
-        // Hover opens from the + itself, so pointing at the bookmark beside it
-        // does not open the menu the bookmark is about to toggle.
-        onMouseEnter={() => {
-          if (pointerType.current !== null && pointerType.current !== 'mouse') {
-            return;
-          }
-          grace.stop();
-          setOpen(true);
-        }}
         aria-label="New chat"
-        aria-haspopup="menu"
-        aria-expanded={open}
-        title="New chat — hover for saved configurations"
+        title="New chat"
         onClick={() => {
           setOpen(false);
           onNewChat();
         }}
-        // The keyboard's way in. Without it the configurations would be
-        // pointer-only, since this button's own click is the new thread.
-        onKeyDown={(event) => {
-          if (event.key === 'ArrowDown') {
-            event.preventDefault();
-            setOpen(true);
-          }
-        }}>
-        <Plus className="shrink-0" />
-      </Button>
+        className="flex h-full cursor-pointer items-center rounded-l-control pr-[1px] pl-[7px] transition-colors duration-fast ease-standard focus-outline is-hover:bg-secondary is-active:bg-foreground/[0.12]">
+        <SquarePen aria-hidden="true" className="size-[15px] shrink-0" />
+      </button>
+      <button
+        ref={triggerRef}
+        type="button"
+        data-menu-trigger
+        aria-label="Saved configurations"
+        aria-haspopup="menu"
+        aria-expanded={open}
+        title="Saved configurations"
+        onClick={() => setOpen((current) => !current)}
+        className="flex h-full cursor-pointer items-center rounded-r-control pr-[3px] pl-[1px] transition-colors duration-fast ease-standard focus-outline is-hover:bg-secondary is-active:bg-foreground/[0.12]">
+        <ChevronDown aria-hidden="true" className="size-[12px] shrink-0" />
+      </button>
       <Menu
         open={open}
         groups={groups}
         side="bottom"
         align="end"
-        // The sidebar column scrolls and is narrow, so this panel escapes it
-        // the same way a picker inside a dialog does.
         anchor="viewport"
         triggerRef={triggerRef}
         onSelect={(value) => {

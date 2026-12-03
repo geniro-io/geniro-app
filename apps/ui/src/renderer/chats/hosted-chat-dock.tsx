@@ -96,11 +96,11 @@ export function HostedChatDock({
           type="button"
           variant="ghost"
           size={startOverPress.label === undefined ? 'icon' : 'sm'}
-          className={cn(
+          className={
             startOverPress.label === undefined
-              ? 'size-6'
-              : 'h-6 gap-1 px-1.5 text-xs',
-          )}
+              ? undefined
+              : 'gap-1 px-1.5 text-xs'
+          }
           aria-label={startOverPress.ariaLabel}
           title={startOverPress.title}
           disabled={discard === null}
@@ -122,7 +122,6 @@ export function HostedChatDock({
             type="button"
             variant="ghost"
             size="icon"
-            className="size-6"
             aria-label={`Hide the ${panelName}`}
             title="Hide — the conversation is kept"
             onClick={onClose}>

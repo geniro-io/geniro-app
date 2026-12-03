@@ -1,4 +1,10 @@
-import { mkdirSync, mkdtempSync, symlinkSync, writeFileSync } from 'node:fs';
+import {
+  linkSync,
+  mkdirSync,
+  mkdtempSync,
+  symlinkSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -141,9 +147,9 @@ describe('LocalImageService', () => {
     await expect(
       new LocalImageService(daoFor(cwd)).read('r1', link),
     ).rejects.toThrow(/does not resolve to one of/);
-    await expect(
-      new LocalImageService(daoFor(cwd)).readAbsolute(link),
-    ).rejects.toThrow(/does not resolve to one of/);
+    expect(() =>
+      new LocalImageService(daoFor(cwd)).readWithin(link, [root]),
+    ).toThrow(/does not resolve to one of/);
   });
 
   it('still serves a `.png` link to a real image, typed by the image itself', async () => {
@@ -175,5 +181,85 @@ describe('LocalImageService', () => {
     await expect(
       new LocalImageService(daoFor(cwd)).read('r1', '   '),
     ).rejects.toThrow(/no image path/);
+  });
+});
+
+describe('LocalImageService.readWithin', () => {
+  let allowed: string;
+  let outside: string;
+
+  beforeEach(() => {
+    allowed = join(root, 'allowed');
+    outside = join(root, 'outside');
+    mkdirSync(allowed);
+    mkdirSync(outside);
+  });
+
+  const readWithin = (path: string) =>
+    new LocalImageService(daoFor(cwd)).readWithin(path, [allowed]);
+
+  const refusalOf = (path: string): unknown => {
+    try {
+      readWithin(path);
+    } catch (error) {
+      return error;
+    }
+    return null;
+  };
+
+  it('serves an image inside an allowed folder, from its own bytes', () => {
+    const shot = join(allowed, 'shot.png');
+    writeFileSync(shot, PNG);
+
+    expect(readWithin(shot)).toEqual({
+      path: shot,
+      mediaType: 'image/png',
+      data: PNG.toString('base64'),
+    });
+  });
+
+  it('refuses a path outside the folders, the same whether or not it exists', () => {
+    const real = join(outside, 'real.png');
+    writeFileSync(real, PNG);
+
+    expect(refusalOf(real)).toMatchObject({
+      errorCode: 'IMAGE_OUTSIDE_ALLOWED_FOLDERS',
+    });
+    expect(refusalOf(join(outside, 'missing.png'))).toMatchObject({
+      errorCode: 'IMAGE_OUTSIDE_ALLOWED_FOLDERS',
+    });
+  });
+
+  it('refuses a link inside a folder that leads out of them', () => {
+    const real = join(outside, 'real.png');
+    writeFileSync(real, PNG);
+    const link = join(allowed, 'link.png');
+    symlinkSync(real, link);
+
+    expect(refusalOf(link)).toMatchObject({
+      errorCode: 'IMAGE_OUTSIDE_ALLOWED_FOLDERS',
+    });
+  });
+
+  it('refuses a hard link, whose bytes may live outside the folders', () => {
+    const real = join(outside, 'real.png');
+    writeFileSync(real, PNG);
+    const twin = join(allowed, 'twin.png');
+    linkSync(real, twin);
+
+    expect(refusalOf(twin)).toMatchObject({ errorCode: 'IMAGE_SHARED_FILE' });
+  });
+
+  it('refuses a relative path, having no folder to measure it against', () => {
+    expect(refusalOf('shot.png')).toMatchObject({
+      errorCode: 'IMAGE_PATH_NOT_ABSOLUTE',
+    });
+  });
+
+  it('refuses an image over the display limit', () => {
+    const big = join(allowed, 'big.png');
+    writeFileSync(big, Buffer.alloc(MAX_LOCAL_IMAGE_BYTES + 1));
+
+    expect(refusalOf(big)).toMatchObject({ errorCode: 'IMAGE_TOO_LARGE' });
   });
 });

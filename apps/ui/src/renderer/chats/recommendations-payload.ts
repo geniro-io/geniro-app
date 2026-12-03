@@ -255,12 +255,7 @@ function readPullRequestsAfterDone(
   const perPullRequest =
     row?.perPullRequest === null
       ? null
-      : counts(record(row?.perPullRequest), [
-          'botThreads',
-          'humanThreads',
-          'pushes',
-          'failedChecks',
-        ] as const);
+      : readPerPullRequest(record(row?.perPullRequest));
   if (
     row === null ||
     pullRequests === null ||
@@ -276,6 +271,26 @@ function readPullRequestsAfterDone(
     measured,
     perPullRequest,
   };
+}
+
+function readPerPullRequest(
+  row: Record<string, unknown> | null,
+): TeamPullRequestsAfterDoneView['perPullRequest'] {
+  if (row === null) {
+    return null;
+  }
+  const figure = (key: string): number | null | undefined =>
+    row[key] === null ? null : (count(row[key]) ?? undefined);
+  const botThreads = figure('botThreads');
+  const humanThreads = figure('humanThreads');
+  const pushes = figure('pushes');
+  const failedChecks = figure('failedChecks');
+  return botThreads === undefined ||
+    humanThreads === undefined ||
+    pushes === undefined ||
+    failedChecks === undefined
+    ? null
+    : { botThreads, humanThreads, pushes, failedChecks };
 }
 
 function readPopulation(value: unknown): TeamPopulationView | null {

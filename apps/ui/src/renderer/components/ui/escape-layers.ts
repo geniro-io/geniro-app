@@ -35,6 +35,11 @@ export function closeTopEscapeLayer(): boolean {
   return true;
 }
 
+/** Whether an overlay is open on the Escape stack. */
+export function hasEscapeLayer(): boolean {
+  return layers.length > 0;
+}
+
 /** Put an overlay on top of the Escape stack; answers the call that takes it off. */
 export function pushEscapeLayer(layer: { close: () => void }): () => void {
   if (layers.length === 0) {

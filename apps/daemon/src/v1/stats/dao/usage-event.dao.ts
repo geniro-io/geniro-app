@@ -55,6 +55,27 @@ export class UsageEventDao extends BaseDao<UsageEvent> {
   }
 
   /**
+   * File each turn's card hold (`UsageEvent.heldMs`) on the run's ledger rows
+   * that hold none yet, by seq. A row that already holds one keeps it, so the
+   * boot sweep never overwrites what the live recorder wrote. Returns how many
+   * rows it filled.
+   */
+  async fillHeld(
+    runId: string,
+    heldBySeq: ReadonlyMap<number, number>,
+    txEm?: EntityManager,
+  ): Promise<number> {
+    let filled = 0;
+    for (const [seq, heldMs] of heldBySeq) {
+      filled += await this.getRepo(txEm).nativeUpdate(
+        { runId, seq, heldMs: null },
+        { heldMs },
+      );
+    }
+    return filled;
+  }
+
+  /**
    * Write one run's POLLED spend — its whole set of rows (`polledSpendRows`,
    * one per day and model) — replacing whatever the ledger held for it, or
    * write nothing when nothing moved. Answers whether anything changed, which

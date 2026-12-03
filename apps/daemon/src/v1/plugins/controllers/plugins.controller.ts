@@ -7,6 +7,7 @@ import {
   Param,
   Patch,
   Post,
+  Put,
 } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { ZodResponse } from 'nestjs-zod';
@@ -15,7 +16,7 @@ import {
   PluginApproveRequestDto,
   PluginBlockListDto,
   PluginDetailDto,
-  PluginFolderRunRequestDto,
+  PluginFileSaveRequestDto,
   PluginListDto,
   PluginPatchRequestDto,
   PluginPressRequestDto,
@@ -36,8 +37,8 @@ import type {
 import { PluginsService } from '../services/plugins.service';
 
 /**
- * The user's plugins: list, read, approve, switch, re-folder, delete, and run
- * in a thread's folder or one the user picks. Open to paired devices on every route — the user
+ * The user's plugins: list, read, edit, approve, switch, re-folder, delete, and run
+ * in a thread's folder. Open to paired devices on every route — the user
  * decided a phone or tablet may do all of it, approving a command included.
  */
 @Controller('v1/plugins')
@@ -78,17 +79,6 @@ export class PluginsController {
     return this.plugins.run(slug, body.runId, body.force ?? false);
   }
 
-  @Post(':slug/run-in-folder')
-  @HttpCode(200)
-  @ApiOperation({ operationId: 'runPluginInFolder' })
-  @ZodResponse({ status: 200, type: PluginRunResultDto })
-  runInFolder(
-    @Param('slug') slug: string,
-    @Body() body: PluginFolderRunRequestDto,
-  ): Promise<PluginRunResult> {
-    return this.plugins.runInFolder(slug, body.folder, body.force ?? false);
-  }
-
   @Post(':slug/buttons/:buttonId/press')
   @HttpCode(200)
   @ApiOperation({ operationId: 'pressPluginButton' })
@@ -110,6 +100,16 @@ export class PluginsController {
     @Body() body: PluginApproveRequestDto,
   ): Promise<PluginSummary> {
     return this.plugins.approve(slug, body.hash);
+  }
+
+  @Put(':slug/file')
+  @ApiOperation({ operationId: 'savePluginFile' })
+  @ZodResponse({ status: 200, type: PluginSummaryDto })
+  saveFile(
+    @Param('slug') slug: string,
+    @Body() body: PluginFileSaveRequestDto,
+  ): Promise<PluginSummary> {
+    return this.plugins.saveFile(slug, body.text, body.baseHash);
   }
 
   @Patch(':slug')

@@ -2,9 +2,31 @@ import { GitBranch } from 'lucide-react';
 
 import type { GitInfo } from '../../shared/contracts';
 import { Chip } from '../components/ui/chip';
+import type { MenuGroup } from '../components/ui/menu';
 import { Select } from '../components/ui/select';
 import { cn } from '../components/ui/utils';
 import { branchGroups } from './branch-groups';
+
+/**
+ * The switch menu's rows: every branch of the folder, a branch checked out in
+ * another worktree named where it is.
+ *
+ * Named where it is, and still PICKABLE. git will not check it out twice, so the
+ * switch is refused either way — but a disabled row would be a dead end, where
+ * picking it produces the strip's offer to run in the folder that already has it.
+ * The leaf alone: the full path is what the offer states, and a menu row this wide
+ * would push every branch name out of view.
+ */
+export function branchMenuGroups(info: GitInfo): MenuGroup[] {
+  return branchGroups(info.branches, (b) => {
+    const held = info.worktrees.find((entry) => entry.branch === b);
+    return {
+      value: b,
+      label: b,
+      ...(held ? { hint: `in ${leafOf(held.path)}` } : {}),
+    };
+  });
+}
 
 /**
  * The composer's git-branch chip — rendered only when the working folder is a
@@ -76,20 +98,7 @@ export function BranchSelect(
       className={cn('max-w-40', className)}
       flexible
       leadingIcon={<GitBranch />}
-      groups={branchGroups(info.branches, (b) => {
-        const held = info.worktrees.find((entry) => entry.branch === b);
-        return {
-          value: b,
-          label: b,
-          // Named where it is, and still PICKABLE. git will not check it out
-          // twice, so the switch is refused either way — but a disabled row
-          // would be a dead end, where picking it produces the strip's offer
-          // to run in the folder that already has it. The leaf alone: the full
-          // path is what the offer states, and a menu row this wide would push
-          // every branch name out of view.
-          ...(held ? { hint: `in ${leafOf(held.path)}` } : {}),
-        };
-      })}
+      groups={branchMenuGroups(info)}
       onValueChange={onSwitch}
     />
   );

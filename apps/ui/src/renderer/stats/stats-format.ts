@@ -121,6 +121,43 @@ export function formatMoment(iso: string): string {
  * deliberate one. Grouped in the same notation as the money, for the reason
  * `formatUsd` records: the digits are the app's, not the locale's.
  */
+/**
+ * The dates a period covers, for the page header: "Nov 23 – 29" within one
+ * month, "Oct 31 – Nov 29" across two, one day alone ("Nov 29"), and "since
+ * Aug 4" for all time. Local days, like `dayRangeTitle`; the year appears
+ * only when the two ends are in different years.
+ */
+export function formatPeriodDates(
+  fromIso: string,
+  toIso: string,
+  sinceStart: boolean,
+): string {
+  const from = new Date(fromIso);
+  const to = new Date(toIso);
+  const sameYear = from.getFullYear() === to.getFullYear();
+  const full = (at: Date): string =>
+    at.toLocaleDateString('en-US', {
+      month: 'short',
+      day: 'numeric',
+      ...(sameYear ? {} : { year: 'numeric' }),
+    });
+  if (sinceStart) {
+    return `since ${full(from)}`;
+  }
+  if (localDayKey(fromIso) === localDayKey(toIso)) {
+    return full(to);
+  }
+  if (sameYear && from.getMonth() === to.getMonth()) {
+    return `${full(from)} – ${to.getDate()}`;
+  }
+  return `${full(from)} – ${full(to)}`;
+}
+
+/** A per-day rate: one decimal, none when it is whole ("3.6", "2"). */
+export function formatRate(value: number): string {
+  return String(Number(value.toFixed(1)));
+}
+
 const COUNT = new Intl.NumberFormat('en-US');
 
 export function formatCount(value: number): string {

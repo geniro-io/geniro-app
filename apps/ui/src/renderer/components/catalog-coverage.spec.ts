@@ -42,6 +42,7 @@ const COMPONENTS_DIR = __dirname;
 const NAMESPACES: Record<string, string> = {
   '': 'Components/',
   ui: 'Primitives/',
+  foundations: 'Foundations/',
 };
 
 const FEATURE_NAMESPACES = {
@@ -51,7 +52,9 @@ const FEATURE_NAMESPACES = {
   projects: 'Projects/',
   knowledge: 'Knowledge/',
   settings: 'Settings/',
+  'stats/charts': 'Stats/',
   'command-center': 'Command center/',
+  changelog: 'Changelog/',
 };
 
 /**

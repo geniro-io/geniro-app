@@ -70,6 +70,11 @@ const EXAMPLES: readonly { label: string; hash: string; route: Route }[] = [
     route: { view: 'command-center' },
   },
   {
+    label: 'the phone’s More page',
+    hash: '#/more',
+    route: { view: 'more' },
+  },
+  {
     label: 'a run id with characters that need encoding',
     hash: '#/chats/a%2Fb%20c%3F%23d',
     route: { view: 'chats', runId: 'a/b c?#d' },

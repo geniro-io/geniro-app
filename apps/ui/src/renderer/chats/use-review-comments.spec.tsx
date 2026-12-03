@@ -5,8 +5,11 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { ACTION_RETRY_MS } from './use-chat-actions';
 import {
+  type ReviewComment,
   type ReviewCommentInput,
   type ReviewController,
+  unsentCommentCount,
+  unsentCommentsPhrase,
   useReviewComments,
 } from './use-review-comments';
 
@@ -70,6 +73,46 @@ afterEach(() => {
   root = null;
   seen = null;
   vi.useRealTimers();
+});
+
+function comment(id: string, status: ReviewComment['status']): ReviewComment {
+  return {
+    id,
+    number: 1,
+    folder: '/repo',
+    path: 'src/a.ts',
+    side: 'new',
+    startLine: 1,
+    endLine: 1,
+    quote: 'const a = 1;',
+    body: 'Extract this.',
+    status,
+    sentSeq: status === 'sent' ? 7 : null,
+    sentAt: status === 'sent' ? '2026-11-24T10:01:00.000Z' : null,
+    agentStatus: null,
+    agentReply: null,
+    agentRepliedAt: null,
+    agentMemberId: null,
+    createdAt: '2026-11-24T10:00:00.000Z',
+    updatedAt: '2026-11-24T10:00:00.000Z',
+  };
+}
+
+describe('unsentCommentCount', () => {
+  it('counts only the drafts', () => {
+    expect(
+      unsentCommentCount([
+        comment('c1', 'draft'),
+        comment('c2', 'sent'),
+        comment('c3', 'draft'),
+      ]),
+    ).toBe(2);
+  });
+
+  it('words one and several', () => {
+    expect(unsentCommentsPhrase(1)).toBe('1 comment not sent');
+    expect(unsentCommentsPhrase(3)).toBe('3 comments not sent');
+  });
 });
 
 describe('useReviewComments', () => {

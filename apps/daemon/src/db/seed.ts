@@ -3,26 +3,27 @@ import { join } from 'node:path';
 import { SeedManager } from '@mikro-orm/seeder';
 import { MikroORM } from '@mikro-orm/sqlite';
 
+import { environment } from '../environments';
+import { consumeStopCause } from '../utils/stop-cause';
 import config from './mikro-orm.config';
 import { DatabaseSeeder } from './seeders/database.seeder';
 
 /**
  * Run the seeders — an ENTRY POINT of its own, launched the way `main.ts` is.
  *
- * The sibling repo uses `mikro-orm seeder:run` and this deliberately does not,
- * for a reason that belongs to this app rather than to taste: that CLI runs
- * under host Node, and this daemon's `better-sqlite3` is built against
- * ELECTRON's ABI (`pnpm rebuild:native`, because the shell spawns the daemon
- * with `ELECTRON_RUN_AS_NODE`). A CLI-driven seed therefore cannot open the
- * database at all on a correctly set up machine — it fails on the native
- * module before it reaches a seeder. Sharing an entry point's launch shape with
- * `dev` and `test:unit` is what keeps that from being a per-command surprise.
+ * The sibling repo uses `mikro-orm seeder:run` and this deliberately does not:
+ * that CLI runs under host Node, while the daemon and its tests run under
+ * Electron's Node (the shell spawns the daemon with `ELECTRON_RUN_AS_NODE`).
+ * Sharing an entry point's launch shape with `dev` and `test:unit` keeps the
+ * seed on the runtime the database is opened under everywhere else.
  *
- * It also does the two things a seeder cannot do for itself: SYNC THE SCHEMA
+ * It also does the three things a seeder cannot do for itself: SYNC THE SCHEMA
  * first, so a throwaway directory with no database is a valid target rather
- * than an error, and print where the rows went — the whole hazard here is
- * writing to a profile nobody meant, so the destination is stated out loud on
- * the way out as well as guarded on the way in.
+ * than an error; drop the previous daemon's stop note, so a boot after a
+ * planned restart cannot continue the fixtures' running chat with a real CLI;
+ * and print where the rows went — the whole hazard here is writing to a
+ * profile nobody meant, so the destination is stated out loud on the way out
+ * as well as guarded on the way in.
  */
 async function seed(): Promise<void> {
   const orm = await MikroORM.init({
@@ -52,6 +53,7 @@ async function seed(): Promise<void> {
     // destructive, so seeding twice adds rows rather than replacing them.
     await orm.schema.update({ safe: true });
     await orm.seeder.seed(DatabaseSeeder);
+    consumeStopCause(environment.userDataDir);
 
     console.log(`seeded ${orm.config.get('dbName')}`);
   } finally {

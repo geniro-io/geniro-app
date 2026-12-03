@@ -10,6 +10,7 @@ import {
   payloadString,
 } from '../../agents/utils/json-util';
 import { bareToolName } from '../../agents/utils/mcp-tool-name';
+import { pullRequestLabel } from '../../agents/utils/pull-request-ref';
 import type { Run } from '../../runs/entity/run.entity';
 import type { ThreadMessage } from '../../runs/entity/thread-message.entity';
 import type { UsageActivity } from '../../stats/entity/usage-activity.entity';
@@ -20,6 +21,7 @@ import { oneLine, type TimedRow } from './timeline-page';
 export interface TimelineCandidate extends TimedRow {
   kind: CommandCenterTimelineKind;
   threadRunId: string | null;
+  taskId: string | null;
   fallbackTitle: string | null;
   text: string | null;
   detail: string | null;
@@ -44,6 +46,7 @@ function candidate(
     at,
     kind,
     threadRunId: null,
+    taskId: null,
     fallbackTitle: null,
     text: null,
     detail: null,
@@ -106,11 +109,11 @@ export function threadStartedEvent(
 }
 
 export function startRequestEvent(
-  task: Pick<Task, 'id' | 'title' | 'startApprovedAt'>,
+  task: Pick<Task, 'id' | 'startApprovedAt'>,
   at: Date,
 ): TimelineCandidate {
   return candidate('start_requested', task.id, at, {
-    text: oneLine(task.title),
+    taskId: task.id,
     detail: task.startApprovedAt === null ? 'waiting for Start' : 'approved',
   });
 }
@@ -118,7 +121,7 @@ export function startRequestEvent(
 export function pullRequestEvent(
   row: Pick<
     UsageActivity,
-    'id' | 'runId' | 'occurredAt' | 'prOwner' | 'prRepo' | 'prNumber'
+    'id' | 'runId' | 'occurredAt' | 'prOwner' | 'prRepo' | 'prNumber' | 'prUrl'
   >,
 ): TimelineCandidate {
   return candidate('pull_request', row.id, row.occurredAt, {
@@ -127,7 +130,15 @@ export function pullRequestEvent(
       row.prOwner === null || row.prRepo === null
         ? null
         : `${row.prOwner}/${row.prRepo}`,
-    detail: row.prNumber === null ? null : String(row.prNumber),
+    detail:
+      row.prNumber === null
+        ? null
+        : pullRequestLabel({
+            owner: row.prOwner ?? '',
+            repo: row.prRepo ?? '',
+            number: row.prNumber,
+            url: row.prUrl ?? undefined,
+          }),
   });
 }
 

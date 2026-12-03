@@ -1,36 +1,38 @@
 import { cva } from 'class-variance-authority';
 import {
   CircleCheckBig,
+  Flag,
   type LucideIcon,
-  Sparkles,
   TriangleAlert,
 } from 'lucide-react';
 
+import { EventRow } from '../components/transcript-card';
 import type { MilestoneKind, MilestonePayload } from './milestone-payload';
 
-const KIND_VIEW: Record<MilestoneKind, { label: string; Icon: LucideIcon }> = {
-  progress: { label: 'Step', Icon: Sparkles },
-  problem: { label: 'Problem found', Icon: TriangleAlert },
-  done: { label: 'Done', Icon: CircleCheckBig },
+const KIND_VIEW: Record<
+  MilestoneKind,
+  { label: string; Icon: LucideIcon; tone: 'hint' | 'warning' | 'success' }
+> = {
+  progress: { label: 'Milestone', Icon: Flag, tone: 'hint' },
+  problem: { label: 'Problem found', Icon: TriangleAlert, tone: 'warning' },
+  done: { label: 'Done', Icon: CircleCheckBig, tone: 'success' },
 };
 
-const badgeVariants = cva(
-  'flex size-5 shrink-0 items-center justify-center rounded-md',
-  {
-    variants: {
-      kind: {
-        progress: 'bg-accent text-accent-foreground',
-        problem: 'bg-warning/10 text-warning',
-        done: 'bg-success/15 text-success',
-      },
+const iconVariants = cva('', {
+  variants: {
+    tone: {
+      hint: '',
+      warning: 'text-attention',
+      success: 'text-success',
     },
   },
-);
+});
 
 /**
- * A step an agent reported to its run's timeline (`milestone`), as one compact
- * line in the transcript. The icon and its words name the kind; the colour
- * only repeats it.
+ * A step an agent reported to its run's timeline (`milestone`), as one quiet
+ * line: icon, what happened with its kind in ink, the time. The icon's colour
+ * carries the kind (attention for a problem, success for a finish); the words
+ * say it too.
  */
 export function MilestoneRow({
   milestone,
@@ -42,29 +44,17 @@ export function MilestoneRow({
   author: string | null;
   time?: string;
 }): React.JSX.Element {
-  const { label, Icon } = KIND_VIEW[milestone.kind];
+  const { label, Icon, tone } = KIND_VIEW[milestone.kind];
   return (
-    <div
+    <EventRow
       data-slot="milestone"
       data-kind={milestone.kind}
-      className="flex w-full min-w-0 items-start gap-2 rounded-md px-2 py-1 text-xs">
-      <span className={badgeVariants({ kind: milestone.kind })}>
-        <span className="sr-only">{label}</span>
-        <Icon aria-hidden="true" className="size-3.5" />
-      </span>
-      <div className="flex min-w-0 flex-1 items-baseline gap-1.5">
-        <p className="m-0 min-w-0 break-words">
-          <span className="font-semibold text-foreground">
-            {author ?? 'Agent'}
-          </span>{' '}
-          <span className="text-muted-foreground">{milestone.text}</span>
-        </p>
-        {time === undefined || time === '' ? null : (
-          <time className="ml-auto shrink-0 pl-2 text-[11px] text-muted-foreground tabular-nums">
-            {time}
-          </time>
-        )}
-      </div>
-    </div>
+      icon={<Icon aria-hidden="true" className={iconVariants({ tone })} />}
+      time={time === undefined || time === '' ? null : <time>{time}</time>}>
+      <b>{label}</b>
+      {author === null ? null : <> · {author}</>}
+      {' — '}
+      {milestone.text}
+    </EventRow>
   );
 }

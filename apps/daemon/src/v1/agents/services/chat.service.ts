@@ -89,6 +89,8 @@ import {
   type HostProjectInstructionsOutcome,
   type HostQuestion,
   type HostQuestionOutcome,
+  type HostResourceCard,
+  type HostResourceOutcome,
   type HostRowWire,
   type ItemWire,
   type ProjectChatSource,
@@ -96,6 +98,7 @@ import {
   type ReviewPayload,
   type RunAwaiting,
   type RunGroupColor,
+  type RunHoldUnit,
   type RunListPage,
   type RunPreview,
   type RunSeenWire,
@@ -194,6 +197,12 @@ import {
   hostQuestionCardInput,
   isHostQuestionCall,
 } from '../utils/host-question';
+import {
+  hostResourceResultText,
+  isHostResourceCall,
+  resourceCardKey,
+  resourceVerdict,
+} from '../utils/host-resource-card';
 import { isHostAnswerReviewCommentCall } from '../utils/host-review-comments';
 import {
   isHostBuilderTeamCall,
@@ -268,12 +277,13 @@ import {
   unanswerablePayload,
   unansweredRequests,
 } from '../utils/unanswerable';
-import { cliTurnDurationMs } from '../utils/wall-worked';
+import { cliTurnDurationMs, endsCliTimedTurn } from '../utils/wall-worked';
 import { ActionBroker } from './action.broker';
 import { ActionPublishService } from './action-publish.service';
 import { AgentAdapterRegistry } from './agent-adapter.registry';
 import { AgentEventBus } from './agent-events.bus';
 import { AgentMcpService } from './agent-mcp.service';
+import { AgentOptionsService } from './agent-options.service';
 import { AgentSessionRegistry } from './agent-session.registry';
 import { AnalysisBroker } from './analysis.broker';
 import { AnalysisReportsService } from './analysis-reports.service';
@@ -300,6 +310,7 @@ import { ConfigDirPinService } from './config-dir-pin.service';
 import { EffortsService } from './efforts.service';
 import { FlagBroker } from './flag.broker';
 import { GalleryBroker } from './gallery.broker';
+import { HeldWorkService } from './held-work.service';
 import { failedInside, type HostSinkUnavailable } from './host-sink.broker';
 import { ItemCallIndexService } from './item-call-index.service';
 import { ItemSeqAllocator } from './item-seq.allocator';
@@ -319,6 +330,9 @@ import { ProjectChatBroker } from './project-chat.broker';
 import { ProjectInstructionsBroker } from './project-instructions.broker';
 import { ProjectInstructionsChangeService } from './project-instructions-change.service';
 import { PullRequestCaptureService } from './pull-request-capture.service';
+import { QuestionAttachmentsService } from './question-attachments.service';
+import { ResourceCardBroker } from './resource-card.broker';
+import { ResourceCardService } from './resource-card.service';
 import { RunContextRegistry } from './run-context.registry';
 import { RunGroupsService } from './run-groups.service';
 import { RunHoldRegistry } from './run-hold.registry';
@@ -413,6 +427,8 @@ function deferredCardInput(snapshot: PendingCardSnapshot): unknown {
       return projectInstructionsCardInput(snapshot.change);
     case 'plugin':
       return pluginCardInput(snapshot.proposal);
+    case 'resource':
+      return snapshot.card.input;
   }
 }
 
@@ -427,6 +443,8 @@ function deferredCardTool(snapshot: PendingCardSnapshot): string {
       return HOST_PROJECT_INSTRUCTIONS_TOOL;
     case 'plugin':
       return HOST_PLUGIN_TOOL;
+    case 'resource':
+      return snapshot.card.toolName;
   }
 }
 
@@ -450,6 +468,8 @@ function adoptsStanding(standing: PendingCardSnapshot, key: string): boolean {
       return projectInstructionsCardKey(standing.change) === key;
     case 'plugin':
       return pluginCardKey(standing.proposal) === key;
+    case 'resource':
+      return resourceCardKey(standing.card) === key;
   }
 }
 
@@ -658,6 +678,7 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
         | HostPlanOutcome
         | HostProjectInstructionsOutcome
         | HostPluginOutcome
+        | HostResourceOutcome
       >;
     }
   >();
@@ -825,7 +846,10 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
    * nothing else to read it off, and would put the user's next message into a
    * queue that will not drain for minutes.
    */
-  private readonly heldRuns = new Map<string, number>();
+  private readonly heldRuns = new Map<
+    string,
+    { open: number; unit: RunHoldUnit }
+  >();
   /** Main-thread tool calls of the stretch the CLI is running by itself. */
   private readonly offTurnToolCalls = new Map<string, number>();
 
@@ -974,6 +998,15 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
     @Optional() private readonly surfaces?: SurfaceService,
     /** `save_plugin`'s sink and the writer behind its Approve. Optional for the positional specs. */
     @Optional() private readonly pluginCards?: PluginProposalBroker,
+    /** The pages a question card is about. Optional for the positional specs. */
+    @Optional()
+    private readonly questionAttachments?: QuestionAttachmentsService,
+    @Optional() private readonly heldWork?: HeldWorkService,
+    // Optional for the positional specs.
+    @Optional() private readonly agentOptionsLive?: AgentOptionsService,
+    /** The resource tools' sink and the writes behind their cards. Optional for the positional specs. */
+    @Optional() private readonly resourceCards?: ResourceCardBroker,
+    @Optional() private readonly resourceWrites?: ResourceCardService,
   ) {}
 
   /**
@@ -1002,7 +1035,10 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
    * carries it so the task board can tell a stop it may continue from a crash it
    * must not (`TaskSettleService`).
    */
-  async reconcileOrphanedRuns(cause: InterruptCause): Promise<void> {
+  async reconcileOrphanedRuns(
+    cause: InterruptCause,
+    detail: string | null = null,
+  ): Promise<void> {
     try {
       const em = this.em.fork();
       const stale = await this.runDao.listRunningChats(em);
@@ -1026,13 +1062,14 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
             'error',
             null,
             {
-              message: `run interrupted — ${interruptCauseClause(cause)} while this turn was running${continues ? ' — work continues' : ''}`,
+              message: `run interrupted — ${interruptCauseClause(cause, detail)} while this turn was running${continues ? ' — work continues' : ''}`,
               // Written at BOOT, which can be hours after the work stopped — so
               // a clock reading this row as the turn's end must not (the
               // renderer's wall-clock fallback ends such a turn at its last
               // real row).
               interrupted: true,
               interruptCause: cause,
+              ...(detail !== null ? { interruptDetail: detail } : {}),
               ...(continues ? { continues: true } : {}),
             },
           );
@@ -1072,6 +1109,7 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
             restartContinuationColumn(
               mergeRestartContinuations(owed, {
                 cause,
+                held: false,
                 turns: [{ memberId: SINGLE_AGENT_NODE }],
                 calls: [],
                 failedCalls: [],
@@ -1149,6 +1187,10 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
     // writing `running` is dated by its own start (`off_turn_started`).
     if (isTerminalRunStatus(status)) {
       this.holds.forget(runId);
+    } else if (announce.hold === undefined) {
+      // A `running` carries the hold it is written under, so a client never
+      // reads the status itself as the hold's end.
+      announce = { ...announce, hold: this.heldTurnOf(runId) };
     }
     const previous = this.statusWrites.get(runId) ?? Promise.resolve();
     // A failed earlier write must not prevent a later Stop from settling the run.
@@ -1195,19 +1237,30 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
     runId: string,
     open: number,
     activity: string | null,
+    unit?: 'command',
   ): void {
     if (open > 0) {
-      this.heldRuns.set(runId, open);
+      this.heldRuns.set(runId, { open, unit: unit ?? 'subagent' });
     } else {
       this.heldRuns.delete(runId);
     }
     this.holds.hold(runId, open);
+    const hold = this.heldTurnOf(runId);
     this.bus.publishRunStatus({
       runId,
       status: null,
       activity,
-      holdingFor: open,
+      holdingFor: hold.open,
+      holdingUnit: hold.unit,
     });
+  }
+
+  /** The hold the run's turn stands in right now, for the wire. */
+  private heldTurnOf(runId: string): {
+    open: number;
+    unit: RunHoldUnit | null;
+  } {
+    return this.heldRuns.get(runId) ?? { open: 0, unit: null };
   }
 
   /**
@@ -1391,6 +1444,18 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
           ...pluginVerdict(outcome),
         };
       }
+      case 'resource': {
+        const outcome: HostResourceOutcome = allow
+          ? await this.writeResource(runId, snapshot.card, {
+              requestId: snapshot.requestId,
+              ...(answer === undefined ? {} : { answer }),
+            })
+          : { status: 'declined' };
+        return {
+          message: hostResourceResultText(outcome, snapshot.card),
+          ...resourceVerdict(outcome),
+        };
+      }
     }
   }
 
@@ -1404,6 +1469,21 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
       Promise.resolve({
         status: 'stale',
         reason: 'this daemon cannot write project instructions',
+      })
+    );
+  }
+
+  /** A resource card's press, through the adapter its owning module registered. */
+  private writeResource(
+    runId: string,
+    card: HostResourceCard,
+    press: { requestId: string; answer?: string },
+  ): Promise<HostResourceOutcome> {
+    return (
+      this.resourceWrites?.write(card, { runId, ...press }) ??
+      Promise.resolve({
+        status: 'not-saved',
+        reason: 'this daemon cannot write it',
       })
     );
   }
@@ -2227,9 +2307,10 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
     key: string,
     questions: HostQuestion[],
     title: string | null,
+    artifacts: readonly string[],
   ): Promise<HostQuestionOutcome> {
     return this.withDeferredClaim(runId, key, () =>
-      this.raiseDeferredQuestion(em, runId, key, questions, title),
+      this.raiseDeferredQuestion(em, runId, key, questions, title, artifacts),
     );
   }
 
@@ -2302,6 +2383,21 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
     );
   }
 
+  private proposeResourceDeferred(
+    em: EntityManager,
+    runId: string,
+    card: HostResourceCard,
+  ): Promise<HostResourceOutcome> {
+    const key = resourceCardKey(card);
+    return this.withDeferredClaim(runId, key, () =>
+      this.raiseDeferredCard(em, runId, key, async (requestId) => ({
+        kind: 'resource',
+        requestId,
+        card,
+      })),
+    );
+  }
+
   /**
    * Claim the run's one deferred slot SYNCHRONOUSLY, before the first await.
    *
@@ -2315,7 +2411,8 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
       | HostQuestionOutcome
       | HostPlanOutcome
       | HostProjectInstructionsOutcome
-      | HostPluginOutcome,
+      | HostPluginOutcome
+      | HostResourceOutcome,
   >(runId: string, key: string, raise: () => Promise<T>): Promise<T> {
     const inFlight = this.deferredAsks.get(runId);
     if (inFlight !== undefined) {
@@ -2362,12 +2459,14 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
     key: string,
     questions: HostQuestion[],
     title: string | null,
+    artifacts: readonly string[],
   ): Promise<HostQuestionOutcome> {
     const standing = await this.standingCard(em, runId, key);
     if (standing !== null) {
       return standing;
     }
     const requestId = randomUUID();
+    const cardQuestions = hostCardQuestions(questions);
     const snapshot: PendingQuestionSnapshot = {
       kind: 'question',
       requestId,
@@ -2382,7 +2481,12 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
         id: requestId,
         toolName: HOST_QUESTION_TOOL,
         input: deferredCardInput(snapshot),
-        questions: hostCardQuestions(questions),
+        questions: cardQuestions,
+        ...(await this.questionAttachments?.cardFields(
+          runId,
+          cardQuestions,
+          artifacts,
+        )),
       },
       'the question card could not be written',
     );
@@ -3191,7 +3295,7 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
     if (
       this.registry.has(runId) ||
       run.status === 'running' ||
-      (this.heldRuns.get(runId) ?? 0) > 0
+      (this.heldRuns.get(runId)?.open ?? 0) > 0
     ) {
       throw new ConflictException(
         'RUN_BUSY',
@@ -3949,14 +4053,39 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
   async listChats(
     scope: ChatListScope = 'active',
     page: RunListPage = {},
+    reach: { includeSystem?: boolean } = {},
   ): Promise<RunWire[]> {
     const em = this.em.fork();
-    const runs = await this.runDao.listChats(scope, em, page);
+    const runs = await this.runDao.listChats(scope, em, page, reach);
     // Incremental and error-swallowing by construction, so this is a `max(seq)`
     // read per run in the steady state and can never fail the listing.
     await this.pullRequests.sync(runs, em);
     const previews = await this.wireReads(runs, em);
     return runs.map((run) => this.toRunWire(run, previews.of(run.id)));
+  }
+
+  /**
+   * These runs as the chat list draws them, whatever their kind — chats and
+   * team runs, archived ones included — in the order asked; an id with no live
+   * run is left out.
+   */
+  async runWiresOf(runIds: readonly string[]): Promise<RunWire[]> {
+    if (runIds.length === 0) {
+      return [];
+    }
+    const em = this.em.fork();
+    const runs = await this.runDao.getAll(
+      { id: { $in: [...runIds] } },
+      { disableIdentityMap: true },
+      em,
+    );
+    await this.pullRequests.sync(runs, em);
+    const previews = await this.wireReads(runs, em);
+    const byId = new Map(runs.map((run) => [run.id, run]));
+    return runIds.flatMap((runId) => {
+      const run = byId.get(runId);
+      return run === undefined ? [] : [this.toRunWire(run, previews.of(runId))];
+    });
   }
 
   /**
@@ -4749,6 +4878,10 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
               event.toolName,
               event.input,
             )),
+            ...(await this.questionAttachments?.cardFields(
+              runId,
+              mapped.payload.questions,
+            )),
           },
         );
       } catch (err) {
@@ -4928,6 +5061,7 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
           runId,
           event.open,
           heldActivity(event.open, event.unit),
+          event.unit,
         );
       }
       return;
@@ -5115,8 +5249,21 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
         await this.seqs.reserve(runId),
         mapped.kind,
         mapped.role,
-        mapped.payload,
+        ownsLivePlane
+          ? {
+              ...mapped.payload,
+              ...this.partials.thoughtFields(
+                runId,
+                SINGLE_AGENT_NODE,
+                mapped.kind,
+                endsReasoningStretch(event),
+              ),
+            }
+          : mapped.payload,
       );
+      if (endsCliTimedTurn(event)) {
+        await this.catchUpHeldWork(runId);
+      }
       // Main thread only, exactly as in the in-turn path above: the tail holds
       // the main agent's words, so a delegate's durable message must not take
       // them away.
@@ -6701,6 +6848,8 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
         // `save_plugin` on the same reading: the call writes nothing, and its
         // card showing the command is the gate.
         isHostPluginCall(hostServerName, toolName) ||
+        // The resource tools on the same reading: each write's card is the gate.
+        isHostResourceCall(hostServerName, toolName) ||
         // The plan tool, on the same reading and one step further from the
         // disk: proposing a plan does not even offer to change a file. Its card
         // is the gate; a permission card in front of it would ask the user to
@@ -6798,11 +6947,15 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
       // the team's brief reads differently now, so an unchanged brief keeps
       // the conversation's CLI process.
       const teamInstructions = settings.teamInstructions ?? undefined;
-      // Off the ROW for the same reason, and only this run's own CLI's slice —
-      // an id the slice does not carry reads as that option's default, which
-      // is the right reading of a run created before the option existed.
+      // The user's current switches, not the row's: a flip reaches this chat from
+      // its next turn and replaces its kept process (`sessionKey`). Only this
+      // run's own CLI's slice rides the turn; an id the slice does not carry
+      // reads as that option's default.
+      const runOptions = readAgentOptions(settings.agentOptions);
       const agentOptions = settings.agentKind
-        ? readAgentOptions(settings.agentOptions)[settings.agentKind]
+        ? this.agentOptionsLive
+          ? this.agentOptionsLive.forTurn(settings.agentKind, runOptions)
+          : runOptions[settings.agentKind]
         : undefined;
 
       // Store the bytes BEFORE persisting the item: the payload records only
@@ -7095,13 +7248,23 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
        * and therefore the one the transcript has just shown the user — an
        * `Edit` issued alongside a slow `Bash` should not report the Bash it was
        * batched with. Null when nothing is out.
+       *
+       * When every call still out launched a sub-agent the agent waits on (the
+       * adapter's `subagents.launchToolNames`), the agent is doing nothing but
+       * waiting, and says so: "running Agent" read as work of its own.
        */
+      const launchToolNames = new Set(
+        adapter.getConfig().subagents.launchToolNames,
+      );
       const runningToolActivity = (): string | null => {
-        let latest: string | null = null;
-        for (const name of openMainTools.values()) {
-          latest = name;
+        const names = [...openMainTools.values()];
+        if (names.length === 0) {
+          return null;
         }
-        return latest === null ? null : `running ${latest}`;
+        if (names.every((name) => launchToolNames.has(name))) {
+          return heldActivity(names.length);
+        }
+        return `running ${names[names.length - 1]}`;
       };
       /**
        * What to say when the MAIN thread is not itself running a tool: either
@@ -7210,6 +7373,10 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
       const outstandingPlugins = new Set<
         (outcome: HostPluginOutcome) => boolean
       >();
+      /** And for the resource tools. */
+      const outstandingResources = new Set<
+        (outcome: HostResourceOutcome) => boolean
+      >();
       /**
        * Close a parked host-tool card whose CALLER has given up on it.
        *
@@ -7284,6 +7451,7 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
         questions: HostQuestion[],
         title: string | null,
         signal?: AbortSignal,
+        artifacts: readonly string[] = [],
       ): Promise<HostQuestionOutcome> => {
         // What IDENTIFIES an ask: every word the card shows. A retry after the
         // client's deadline re-sends exactly this — observed on the reported
@@ -7298,7 +7466,14 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
         // is the BLOCKING path, whose whole premise is that the call is still
         // there to be resolved when the user presses a button.
         if (adapter.getConfig().hostQuestionDeferredReason !== null) {
-          return await this.askUserDeferred(em, runId, key, questions, title);
+          return await this.askUserDeferred(
+            em,
+            runId,
+            key,
+            questions,
+            title,
+            artifacts,
+          );
         }
         const input = hostQuestionCardInput(title, questions);
         return await askThroughStanding(
@@ -7319,6 +7494,11 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
                   toolName: HOST_QUESTION_TOOL,
                   input,
                   questions: hostCardQuestions(questions),
+                  ...(await this.questionAttachments?.cardFields(
+                    runId,
+                    hostCardQuestions(questions),
+                    artifacts,
+                  )),
                 },
               );
             } catch (err) {
@@ -7399,7 +7579,11 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
         /** What the card is, for the log line when it cannot be written. */
         what: string;
         outstanding: Set<(outcome: TOutcome) => boolean>;
-        write: () => Promise<TOutcome>;
+        /** The press's write, given the card's id and what the verdict carried. */
+        write: (press: {
+          requestId: string;
+          answer?: string;
+        }) => Promise<TOutcome>;
         verdictOf: (outcome: TOutcome) => Record<string, unknown>;
         declined: TOutcome;
         unavailable: (reason: string) => TOutcome;
@@ -7445,7 +7629,7 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
             toolName: card.toolName,
             input: card.input,
             question: false,
-            respond: (allow) => {
+            respond: (allow, answer) => {
               // Liveness is answered SYNCHRONOUSLY, because that is what the
               // registry's contract returns — while the write itself is async,
               // so it is queued and the promise settles after it.
@@ -7457,7 +7641,12 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
                 runningToolActivity() ?? idleActivity(),
               );
               enqueue(async () => {
-                const outcome = allow ? await card.write() : card.declined;
+                const outcome = allow
+                  ? await card.write({
+                      requestId,
+                      ...(answer === undefined ? {} : { answer }),
+                    })
+                  : card.declined;
                 // Settled first, so the agent is released the moment the write
                 // is done rather than behind the row.
                 settle(outcome);
@@ -7537,6 +7726,30 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
           outstanding: outstandingPlugins,
           write: () => this.writePlugin(proposal),
           verdictOf: pluginVerdict,
+          declined: { status: 'declined' },
+          unavailable: (reason) => ({ status: 'unavailable', reason }),
+          signal,
+        });
+      };
+      /**
+       * A resource tool's card (a project, a label instruction, a group, a
+       * team, a plugin, app settings) in every approval mode, and the write
+       * behind its primary button — {@link proposeProjectInstructions}'s terms.
+       */
+      const proposeResource = async (
+        card: HostResourceCard,
+        signal?: AbortSignal,
+      ): Promise<HostResourceOutcome> => {
+        if (adapter.getConfig().hostQuestionDeferredReason !== null) {
+          return this.proposeResourceDeferred(em, runId, card);
+        }
+        return parkWriteCard({
+          toolName: card.toolName,
+          input: card.input,
+          what: 'a resource card',
+          outstanding: outstandingResources,
+          write: (press) => this.writeResource(runId, card, press),
+          verdictOf: resourceVerdict,
           declined: { status: 'declined' },
           unavailable: (reason) => ({ status: 'unavailable', reason }),
           signal,
@@ -7799,6 +8012,15 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
               answersAtOnce,
             })
           : null;
+      const disposeResourceCards =
+        mcpEndpoint && this.resourceCards !== undefined
+          ? this.resourceCards.register(
+              runId,
+              SINGLE_AGENT_NODE,
+              proposeResource,
+              { answersAtOnce },
+            )
+          : null;
       // Idempotent by construction — each disposer only deletes the entry it
       // installed — which is what lets the settle path call it for ORDERING
       // (before the sweep) while the two failure paths call it for COVERAGE,
@@ -7816,6 +8038,7 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
         }
         disposeProjectCards?.();
         disposePluginCards?.();
+        disposeResourceCards?.();
         disposeProjectChat?.();
         disposeCommandCenter?.();
       };
@@ -8211,7 +8434,12 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
               // The agent has stopped talking, so nothing it was doing is still
               // true — a tool left open by a turn that ended is not running.
               openMainTools.clear();
-              this.announceRunHold(runId, event.open, idleActivity());
+              this.announceRunHold(
+                runId,
+                event.open,
+                idleActivity(),
+                event.unit,
+              );
               return;
             }
             // Above the row gate for the same reason `turn_held` is: this is
@@ -8259,12 +8487,12 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
               // keeps their rows in their own blocks; this is the one channel
               // that still leaked them upward.
               //
-              // What the badge shows instead is the `running Agent` this same
-              // branch announced when the delegating tool call started, which
-              // stands until the parent itself does something else — and
-              // "running Agent" is the truth for the whole delegation.
+              // What the badge shows instead is the phrase this same branch
+              // announced when the delegating tool call started — waiting on
+              // its sub-agents — which stands until the parent itself does
+              // something else.
               openMainTools.set(event.id, event.name);
-              this.announceActivity(runId, `running ${event.name}`);
+              this.announceActivity(runId, runningToolActivity());
             }
             if (
               event.type === 'tool_result' &&
@@ -8379,6 +8607,10 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
                       event.toolName,
                       event.input,
                     )),
+                    ...(await this.questionAttachments?.cardFields(
+                      runId,
+                      mapped.payload.questions,
+                    )),
                   },
                 );
               } catch (err) {
@@ -8490,7 +8722,15 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
               await this.seqs.reserve(runId),
               mapped.kind,
               mapped.role,
-              mapped.payload,
+              {
+                ...mapped.payload,
+                ...this.partials.thoughtFields(
+                  runId,
+                  SINGLE_AGENT_NODE,
+                  mapped.kind,
+                  endsReasoningStretch(event),
+                ),
+              },
             );
             // ONLY a message retires the tail: it is the durable copy of the
             // very words being streamed. Retiring on any item would let a
@@ -8552,6 +8792,11 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
               // see the turn end, and BEFORE the settle below, whose announce
               // reads the served figure back.
               await this.catchUpWallWork(runId);
+            } else if (endsCliTimedTurn(event)) {
+              // Same placement, for a CLI-timed turn however it ended: the
+              // card time inside it, and a failed or stopped turn's own time,
+              // are read off rows written by now, and the settle reads them.
+              await this.catchUpHeldWork(runId);
             }
             if (status) {
               // What the settle SAYS, for whoever is not looking at this chat.
@@ -8778,6 +9023,12 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
             settle({
               status: 'unavailable',
               reason: 'the turn ended before the plugin was answered',
+            });
+          }
+          for (const settle of [...outstandingResources]) {
+            settle({
+              status: 'unavailable',
+              reason: 'the turn ended before the card was answered',
             });
           }
           // Sweep BEFORE the branches below — the failure path early-returns,
@@ -9800,6 +10051,19 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
   }
 
   /**
+   * Record how long cards held this chat's CLI-timed turns
+   * (`HeldWorkService.catchUpRun`). Bookkeeping, logged and never thrown, as
+   * {@link catchUpWallWork} is.
+   */
+  private async catchUpHeldWork(runId: string): Promise<void> {
+    await this.heldWork?.catchUpRun(runId).catch((err: unknown) => {
+      this.logger.warn(
+        `run ${runId}: card-held time not measured: ${err instanceof Error ? err.message : String(err)}`,
+      );
+    });
+  }
+
+  /**
    * The run row for the wire, with its live "parked on the user" reading folded
    * in from the registry.
    *
@@ -9813,7 +10077,7 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
       run,
       reads.preview,
       this.awaitingOf(run.id),
-      this.heldRuns.get(run.id) ?? 0,
+      this.heldRuns.get(run.id)?.open ?? 0,
       this.configDirPins.forRun(run.agentKind, run.cwd),
       this.backgroundWork.shellsOpen(run.id),
       this.backgroundWork.subagentsOut(run.id),
@@ -9823,6 +10087,8 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
       this.monitors?.list(run.id).length ?? 0,
       reads.projectName,
       reads.sessionStarted,
+      this.heldRuns.get(run.id)?.unit ?? null,
+      this.bus.activityOf(run.id),
     );
   }
 

@@ -44,7 +44,7 @@ export function AgentsTile({
             className={cn(
               'absolute inset-0 rounded-full border-2',
               activity === 'working'
-                ? 'animate-spin border-primary/25 border-t-primary motion-reduce:animate-none'
+                ? 'animate-spin border-info/25 border-t-info motion-reduce:animate-none'
                 : 'border-muted-foreground/40',
             )}
           />

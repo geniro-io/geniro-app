@@ -1,6 +1,7 @@
 import * as React from 'react';
 import { createPortal } from 'react-dom';
 
+import { raiseInTopLayer } from './top-layer';
 import { cn } from './utils';
 
 export const TOOLTIP_OPEN_DELAY_MS = 300;
@@ -114,6 +115,42 @@ function unpark(element: Element): void {
   }
 }
 
+/**
+ * The tip's surface and its arrow. `TooltipLayer` positions it beside the
+ * hovered control; the catalog draws it in place to show its look.
+ */
+export function TooltipBubble({
+  arrow,
+  className,
+  children,
+  ...props
+}: React.ComponentProps<'div'> & {
+  arrow: { side: 'top' | 'bottom'; left: number } | null;
+}): React.JSX.Element {
+  return (
+    <div
+      data-slot="tooltip"
+      className={cn(
+        'relative overflow-visible max-w-[min(24rem,calc(100vw-16px))] rounded-md bg-accent px-[8px] py-[5px] text-[12px] leading-snug font-normal break-words whitespace-pre-line text-foreground shadow-[0_0_0_1px_var(--border),0_6px_18px_rgb(0_0_0/0.25)]',
+        className,
+      )}
+      {...props}>
+      {arrow === null ? null : (
+        <span
+          aria-hidden
+          data-slot="tooltip-arrow"
+          style={{ left: arrow.left }}
+          className={cn(
+            'absolute size-[8px] -translate-x-1/2 rotate-45 bg-accent',
+            arrow.side === 'bottom' ? '-top-[4px]' : '-bottom-[4px]',
+          )}
+        />
+      )}
+      {children}
+    </div>
+  );
+}
+
 export function TooltipLayer(): React.JSX.Element | null {
   const [tip, setTip] = React.useState<{
     text: string;
@@ -182,7 +219,7 @@ export function TooltipLayer(): React.JSX.Element | null {
     };
 
     const consider = (event: PointerEvent): void => {
-      if (event.pointerType === 'touch') {
+      if (event.pointerType === 'touch' || event.buttons !== 0) {
         return;
       }
       const own = titledElement(event.target);
@@ -212,6 +249,9 @@ export function TooltipLayer(): React.JSX.Element | null {
       );
     };
     const onMove = (event: PointerEvent): void => {
+      if (event.buttons !== 0) {
+        return;
+      }
       lastMove = event;
       if (moveFrame !== 0) {
         return;
@@ -272,6 +312,9 @@ export function TooltipLayer(): React.JSX.Element | null {
       setPosition(null);
       return;
     }
+    if (tipRef.current !== null) {
+      raiseInTopLayer(tipRef.current);
+    }
     let frame = 0;
     const follow = (): void => {
       const element = tipRef.current;
@@ -305,32 +348,24 @@ export function TooltipLayer(): React.JSX.Element | null {
     return null;
   }
   return createPortal(
-    <div
+    <TooltipBubble
       ref={tipRef}
       id={tipId}
       role="tooltip"
-      data-slot="tooltip"
+      popover="manual"
       style={
         position === null
           ? { left: 0, top: 0, visibility: 'hidden' }
           : { left: position.left, top: position.top }
       }
-      className="pointer-events-none fixed z-60 max-w-[min(24rem,calc(100vw-16px))] rounded-lg border border-border bg-popover px-2.5 py-1.5 text-xs leading-snug font-medium break-words whitespace-pre-line text-popover-foreground shadow-panel-lg">
-      {position === null || position.arrow === null ? null : (
-        <span
-          aria-hidden
-          data-slot="tooltip-arrow"
-          style={{ left: position.arrow }}
-          className={cn(
-            'absolute size-2 -translate-x-1/2 rotate-45 border-border bg-popover',
-            position.side === 'bottom'
-              ? '-top-1 border-t border-l'
-              : '-bottom-1 border-r border-b',
-          )}
-        />
-      )}
+      arrow={
+        position === null || position.arrow === null
+          ? null
+          : { side: position.side, left: position.arrow }
+      }
+      className="pointer-events-none fixed inset-auto z-60 m-0 animate-fade-in">
       {tip.text}
-    </div>,
+    </TooltipBubble>,
     document.body,
   );
 }

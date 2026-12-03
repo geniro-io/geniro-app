@@ -62,7 +62,7 @@ describe('OptionList', () => {
     const many = indicatorOf(optionsOf(list('many'))[0]!)!;
     const one = indicatorOf(optionsOf(list('one'))[0]!)!;
 
-    expect(many.className).toContain('rounded-[4px]');
+    expect(many.className).toContain('rounded-sm');
     expect(one.className).toContain('rounded-full');
     expect(many.className).not.toBe(one.className);
   });
@@ -121,14 +121,53 @@ describe('OptionList', () => {
   it('marks the pick with the indicator alone, not a highlighted block', () => {
     // Reported: "давай без выделения полностью блока… оставим только точку".
     // A picked option draws exactly like an unpicked one apart from its
-    // indicator, which is filled.
+    // indicator, which is filled: the box with the primary ink, the dot's
+    // ring closed to a 4.5px primary one.
+    const picked = {
+      many: 'bg-primary',
+      one: 'inset_0_0_0_4.5px_var(--primary)',
+    };
     for (const arity of ['one', 'many'] as const) {
       const [red, blue] = optionsOf(list(arity, ['Red']));
       expect(red!.className).toBe(blue!.className);
       expect(red!.className).not.toContain('bg-primary');
-      expect(indicatorOf(red!)!.className).toContain('bg-primary');
-      expect(indicatorOf(blue!)!.className).not.toContain('bg-primary');
+      expect(indicatorOf(red!)!.className).toContain(picked[arity]);
+      expect(indicatorOf(blue!)!.className).not.toContain(picked[arity]);
     }
+  });
+
+  it('tints only the picked option when asked to', () => {
+    const [red, blue] = optionsOf(
+      render(
+        <OptionList
+          options={['Red', 'Blue']}
+          selected={['Red']}
+          arity="one"
+          tintChosen
+          onPick={vi.fn()}
+        />,
+      ),
+    );
+    expect(red!.className.split(/\s+/)).toContain('bg-card');
+    expect(blue!.className.split(/\s+/)).not.toContain('bg-card');
+  });
+
+  it('stretches every option to the list’s width when it tints the pick', () => {
+    const group = (tintChosen: boolean): string[] =>
+      optionsOf(
+        render(
+          <OptionList
+            options={['Red', 'Blue']}
+            selected={['Red']}
+            arity="one"
+            tintChosen={tintChosen}
+            onPick={vi.fn()}
+          />,
+        ),
+      )[0]!.parentElement!.className.split(/\s+/);
+    expect(group(true)).toContain('items-stretch');
+    expect(group(true)).not.toContain('items-start');
+    expect(group(false)).toContain('items-start');
   });
 
   it('reports the arity in the group name, not only in the drawing', () => {

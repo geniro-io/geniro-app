@@ -1,3 +1,5 @@
+import { formatRelativeTime } from '../chats/relative-time';
+
 /**
  * How a due date reads on a card, and whether it is late.
  *
@@ -65,21 +67,13 @@ export function dueDateView(
 }
 
 /**
- * A card-footer date: `Aug 19`, with the year only when it is not this one.
- *
- * Absolute rather than relative, unlike the detail panel's `formatRelativeTime`
- * — Linear's board card is the reference and it states the date, which is what
- * a footer is for: a fact to place the card by, not a clock to read. "3 months
- * ago" gives the eye nothing to sort on.
+ * A moment in words that read after "Created" or "updated": "just now",
+ * "18h ago", then "on Nov 20" once it is a week old. Empty when unparseable.
  */
-export function shortDate(iso: string, now: Date = new Date()): string | null {
-  const at = new Date(iso);
-  if (Number.isNaN(at.getTime())) {
-    return null;
+export function ageWords(iso: string, now: number = Date.now()): string {
+  const words = formatRelativeTime(iso, now);
+  if (words === '' || words === 'just now') {
+    return words;
   }
-  const month = MONTHS[at.getMonth()] ?? '';
-  const day = at.getDate();
-  return at.getFullYear() === now.getFullYear()
-    ? `${month} ${day}`
-    : `${month} ${day}, ${at.getFullYear()}`;
+  return /^\d+[mhd]$/.test(words) ? `${words} ago` : `on ${words}`;
 }

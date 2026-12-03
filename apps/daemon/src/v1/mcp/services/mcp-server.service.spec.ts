@@ -59,11 +59,13 @@ import {
   HOST_PUBLISH_ACTION_TOOL,
   HOST_QUESTION_TOOL,
   HOST_READ_CHAT_CONTEXT_TOOL,
+  HOST_READ_SETTINGS_TOOL,
   HOST_READ_TEAMS_TOOL,
   HOST_RECOMMENDATION_MARKS_TOOL,
   HOST_RECOMMENDATIONS_TOOL,
   HOST_RECORD_OUTCOME_TOOL,
   HOST_REMOVE_ACTION_TOOL,
+  HOST_RESOURCE_CARD_TOOLS,
   HOST_RUN_TEAM_TOOL,
   HOST_SEARCH_CHATS_TOOL,
   HOST_STOP_MONITOR_TOOL,
@@ -107,6 +109,9 @@ import { ProcessRegistry } from '../../agents/services/process-registry';
 import { ProjectChatBroker } from '../../agents/services/project-chat.broker';
 import { ProjectInstructionsBroker } from '../../agents/services/project-instructions.broker';
 import type { ProjectInstructionsChangeService } from '../../agents/services/project-instructions-change.service';
+import type { QuestionAttachmentsService } from '../../agents/services/question-attachments.service';
+import { ResourceCardBroker } from '../../agents/services/resource-card.broker';
+import type { ResourceCardService } from '../../agents/services/resource-card.service';
 import type { ReviewCommentsService } from '../../agents/services/review-comments.service';
 import { RunOutcomeBroker } from '../../agents/services/run-outcome.broker';
 import { SurfaceBroker } from '../../agents/services/surface.broker';
@@ -139,6 +144,7 @@ import {
   MAX_HOST_QUESTION_TITLE_LENGTH,
 } from '../../agents/utils/host-question';
 import { RemoteImageError } from '../../agents/utils/remote-image';
+import type { AppSettingsSnapshotService } from '../../app-settings/services/app-settings-snapshot.service';
 import type { BrowserOp } from '../../browser/browser.types';
 import { BROWSER_NO_WINDOW_REASON } from '../../browser/services/browser-bridge.service';
 import type { KnowledgeService } from '../../knowledge/services/knowledge.service';
@@ -191,6 +197,7 @@ import { GoalsTool } from '../tools/goals/goals.tool';
 import { createMcpTools } from '../tools/mcp-tools';
 import { MoveStageTool } from '../tools/move-stage/move-stage.tool';
 import { proposePlanInstructions } from '../tools/propose-plan/propose-plan.instructions';
+import { showArtifactInstructions } from '../tools/show-artifact/show-artifact.instructions';
 import { ShowArtifactTool } from '../tools/show-artifact/show-artifact.tool';
 import { ShowUiTool } from '../tools/show-ui/show-ui.tool';
 import { McpServerService } from './mcp-server.service';
@@ -256,6 +263,22 @@ function broker(
   instance.registerRun('run-1', capability);
   return instance;
 }
+function serviceWith(index: number, value: unknown): McpServerService {
+  const args: unknown[] = [];
+  args[index] = value;
+  return service(...(args as Parameters<typeof service>));
+}
+
+function serviceAskingPages(
+  questions: UserQuestionBroker,
+  questionPages: unknown,
+): McpServerService {
+  const args: unknown[] = [];
+  args[1] = questions;
+  args[35] = questionPages;
+  return service(...(args as Parameters<typeof service>));
+}
+
 function service(
   callBroker = broker(),
   questions = new UserQuestionBroker(),
@@ -307,10 +330,14 @@ function service(
   milestones = milestoneBroker(),
   surfaces = new SurfaceBroker(),
   pluginCards = new PluginProposalBroker(),
+  questionPages?: QuestionAttachmentsService,
+  // Off unless a case registers a sink: no resource tool is listed.
+  resourceCards = new ResourceCardBroker(),
 ): McpServerService {
   return new McpServerService(
     createMcpTools({
       threadDelivery: {} as ThreadDeliveryService,
+      questionPages: questionPages,
       commandCenters,
       commandCenterOps: new CommandCenterOpsBroker(),
       calls: callBroker,
@@ -363,6 +390,10 @@ function service(
       knowledgeItems: {} as KnowledgeItemsService,
       lessons: {} as LessonFilingService,
       lessonChecks: {} as LessonCheckService,
+      resourceCards,
+      // Never asked by the cases that list tools.
+      resources: {} as ResourceCardService,
+      appSettings: {} as AppSettingsSnapshotService,
     }),
     {
       token: 'launch',
@@ -413,6 +444,8 @@ async function everyHostTool(): Promise<ToolListing[]> {
   surfaces.register('run-1', 'agent', noop);
   const pluginCards = new PluginProposalBroker();
   pluginCards.register('run-1', 'agent', noop);
+  const resourceCards = new ResourceCardBroker();
+  resourceCards.register('run-1', 'agent', noop);
   for (const broker of [
     questions,
     charts,
@@ -487,6 +520,8 @@ async function everyHostTool(): Promise<ToolListing[]> {
     milestones,
     surfaces,
     pluginCards,
+    undefined,
+    resourceCards,
   );
   const listedOn = async (runId: string): Promise<ToolListing[]> =>
     (
@@ -1054,9 +1089,130 @@ describe('McpServerService', () => {
             }[];
           }
         ).tools.find((t) => t.name === HOST_MEMORY_READ_TOOL)!.inputSchema;
-        expect(Object.keys(schema.properties)).toEqual(['ids', 'id']);
+        expect(Object.keys(schema.properties)).toEqual([
+          'ids',
+          'handles',
+          'id',
+          'handle',
+        ]);
         expect(schema.properties.id!.description).toContain('instead of `ids`');
         expect(schema.required ?? []).toEqual([]);
+      } finally {
+        await db.orm.close();
+      }
+    });
+
+    it('reads entries sent as handles through tools/call, as ids are read', async () => {
+      const db = await memoryDb();
+      try {
+        db.service.setConfig(DEFAULT_MEMORY_CONFIG);
+        const target = memoryService(db.service);
+        const saved = await db.service.save(
+          { kind: 'user' },
+          { title: 'Use pnpm', body: 'Never npm here.', type: 'feedback' },
+          { projectId: null, teamSlug: null },
+        );
+        if (saved.kind !== 'created') {
+          throw new Error('expected a saved entry');
+        }
+        const { json } = await post(
+          target,
+          'run-1',
+          'agent',
+          rpc('tools/call', {
+            name: HOST_MEMORY_READ_TOOL,
+            arguments: { handles: [saved.entry.handle] },
+          }),
+        );
+        const result = json().result as {
+          isError?: boolean;
+          content: { text: string }[];
+        };
+
+        expect(result.isError).toBe(false);
+        expect(result.content[0]!.text).toContain('Never npm here.');
+      } finally {
+        await db.orm.close();
+      }
+    });
+
+    it('reads the first three of four entries named by ids, and names the fourth as not read', async () => {
+      const db = await memoryDb();
+      try {
+        db.service.setConfig(DEFAULT_MEMORY_CONFIG);
+        const target = memoryService(db.service);
+        const handles: string[] = [];
+        const entries = [
+          { title: 'Use pnpm', body: 'Never npm here.' },
+          { title: 'Pin Node', body: 'Node 24 or newer.' },
+          { title: 'Daemon port', body: 'The daemon prefers 47615.' },
+          { title: 'Seed data', body: 'Seeds are synthetic only.' },
+        ];
+        for (const entry of entries) {
+          const saved = await db.service.save(
+            { kind: 'user' },
+            { ...entry, type: 'feedback' },
+            { projectId: null, teamSlug: null },
+          );
+          if (saved.kind !== 'created') {
+            throw new Error('expected a saved entry');
+          }
+          handles.push(saved.entry.handle);
+        }
+        const { json } = await post(
+          target,
+          'run-1',
+          'agent',
+          rpc('tools/call', {
+            name: HOST_MEMORY_READ_TOOL,
+            arguments: { ids: handles },
+          }),
+        );
+        const result = json().result as {
+          isError?: boolean;
+          content: { text: string }[];
+        };
+        const text = result.content[0]!.text;
+
+        expect(result.isError).toBe(false);
+        expect(text).toContain('Never npm here.');
+        expect(text).toContain('Node 24 or newer.');
+        expect(text).toContain('The daemon prefers 47615.');
+        expect(text).not.toContain('Seeds are synthetic only.');
+        expect(text).toContain(
+          'Not read — at most 3 per call: ' + handles[3] + '.',
+        );
+      } finally {
+        await db.orm.close();
+      }
+    });
+
+    it('searches memory through tools/call with keywords and max_results', async () => {
+      const db = await memoryDb();
+      try {
+        db.service.setConfig(DEFAULT_MEMORY_CONFIG);
+        const target = memoryService(db.service);
+        await db.service.save(
+          { kind: 'user' },
+          { title: 'Use pnpm', body: 'Never npm here.', type: 'feedback' },
+          { projectId: null, teamSlug: null },
+        );
+        const { json } = await post(
+          target,
+          'run-1',
+          'agent',
+          rpc('tools/call', {
+            name: HOST_MEMORY_SEARCH_TOOL,
+            arguments: { keywords: 'pnpm', max_results: 3 },
+          }),
+        );
+        const result = json().result as {
+          isError?: boolean;
+          content: { text: string }[];
+        };
+
+        expect(result.isError).toBe(false);
+        expect(result.content[0]!.text).toContain('Use pnpm');
       } finally {
         await db.orm.close();
       }
@@ -1405,7 +1561,7 @@ describe('McpServerService', () => {
       ],
       [
         'call_agent',
-        { agent: 'helper', agent_id: 'helper', message: 'm', title: 'T' },
+        { agent: 'helper', message: 'm', title: 'T', timeout: 5 },
         "'agent'",
       ],
       [
@@ -1743,6 +1899,74 @@ describe('McpServerService', () => {
     expect(result.isError).toBe(false);
   });
 
+  it('tools/call ask_user_question refuses an artifacts id the thread never published, naming it, and asks nobody', async () => {
+    const questions = new UserQuestionBroker();
+    const asked: unknown[] = [];
+    questions.register('run-1', 'agent', async (qs, title) => {
+      asked.push([qs, title]);
+      return { status: 'answered', answer: 'Postgres' };
+    });
+    const pages = {
+      unknownPages: async (_runId: string, ids: readonly string[]) => ({
+        unknown: ids.filter((id) => id !== 'plan-page'),
+        published: ['plan-page'],
+      }),
+    };
+    const { json } = await post(
+      serviceAskingPages(questions, pages),
+      'run-1',
+      'agent',
+      rpc('tools/call', {
+        name: HOST_QUESTION_TOOL,
+        arguments: {
+          questions: [
+            { question: 'Which database?', options: [{ label: 'Postgres' }] },
+          ],
+          artifacts: ['plan-page', 'ghost-page'],
+        },
+      }),
+    );
+    const result = json().result as {
+      content: { type: string; text: string }[];
+      isError: boolean;
+    };
+    expect(asked).toEqual([]);
+    expect(result.isError).toBe(true);
+    expect(result.content[0]!.text).toContain('ghost-page');
+    expect(result.content[0]!.text).toContain('plan-page');
+  });
+
+  it('tools/call ask_user_question hands a published page id to the broker as its artifacts', async () => {
+    const questions = new UserQuestionBroker();
+    const asked: unknown[] = [];
+    questions.register(
+      'run-1',
+      'agent',
+      async (_qs, _title, _signal, artifacts) => {
+        asked.push(artifacts);
+        return { status: 'answered', answer: 'Postgres' };
+      },
+    );
+    const pages = {
+      unknownPages: async () => ({ unknown: [], published: ['plan-page'] }),
+    };
+    await post(
+      serviceAskingPages(questions, pages),
+      'run-1',
+      'agent',
+      rpc('tools/call', {
+        name: HOST_QUESTION_TOOL,
+        arguments: {
+          questions: [
+            { question: 'Which database?', options: [{ label: 'Postgres' }] },
+          ],
+          artifacts: ['plan-page'],
+        },
+      }),
+    );
+    expect(asked).toEqual([['plan-page']]);
+  });
+
   it('tools/call ask_user_question refuses an over-long question instead of cutting it', async () => {
     const questions = new UserQuestionBroker();
     const asked: string[] = [];
@@ -1776,6 +2000,36 @@ describe('McpServerService', () => {
     expect(result.content[0]!.text).toContain(
       `questions[0].question is ${MAX_HOST_QUESTION_TEXT_LENGTH + 1} characters; the limit is ${MAX_HOST_QUESTION_TEXT_LENGTH}`,
     );
+  });
+
+  it('tells an agent that no page is ever attached to its question for it', async () => {
+    const questions = new UserQuestionBroker();
+    questions.register('run-1', 'agent', async () => ({ status: 'declined' }));
+    const { json } = await post(
+      service(new CallBroker(), questions),
+      'run-1',
+      'agent',
+      rpc('tools/list', {}),
+    );
+    const tool = (
+      json().result as {
+        tools: {
+          name: string;
+          description: string;
+          inputSchema: { properties: { artifacts: { description: string } } };
+        }[];
+      }
+    ).tools.find((entry) => entry.name === HOST_QUESTION_TOOL)!;
+    expect(tool.description).toContain(
+      'No page is ever attached to the card for you',
+    );
+    expect(tool.description).not.toContain('exact title');
+    expect(tool.inputSchema.properties.artifacts.description).toContain(
+      'no page is ever attached for you',
+    );
+    const pages = showArtifactInstructions(false, false);
+    expect(pages).toContain('never one by itself');
+    expect(pages).not.toContain('exact title');
   });
 
   it('states each text limit of ask_user_question in its schema, before the model calls it', async () => {
@@ -2055,6 +2309,33 @@ describe('McpServerService', () => {
     expect(JSON.parse(result.content[0]!.text)).toEqual({
       status: 'ok',
       result: { call_id: 'call-1', agent: 'helper', text: 'research done' },
+    });
+  });
+
+  it('hands call_agent a callee sent as agent_id, and async as its mode', async () => {
+    const callBroker = broker();
+    const callSpy = vi
+      .spyOn(callBroker, 'callAgent')
+      .mockResolvedValue({ status: 'ok', result: {} });
+    const { json } = await post(
+      service(callBroker),
+      'run-1',
+      'orch',
+      rpc('tools/call', {
+        name: 'call_agent',
+        arguments: {
+          agent_id: 'helper',
+          message: 'find X',
+          title: 'Find X',
+          async: true,
+        },
+      }),
+    );
+
+    expect((json().result as { isError: boolean }).isError).toBe(false);
+    expect(callSpy.mock.calls[0]![2]).toMatchObject({
+      agent: 'helper',
+      mode: 'async',
     });
   });
 
@@ -3558,8 +3839,6 @@ const PREAMBLE_EXEMPT: Readonly<Record<string, string>> = {
   [HOST_TEAM_NOTE_TOOL]: 'team members only; their own descriptions carry it',
   [HOST_TEAM_NOTES_TOOL]: 'team members only; their own descriptions carry it',
   [HOST_MOVE_STAGE_TOOL]: 'staged team runs only; the stage map names it',
-  [HOST_QUESTION_TOOL]:
-    'the CLI’s own question tool comes first; the preamble words every question',
   [HOST_REMOVE_ACTION_TOOL]:
     'companion of publish_action, named in its description',
   [HOST_STOP_MONITOR_TOOL]: 'companion of monitor, named in its description',
@@ -3599,6 +3878,86 @@ describe('McpServerService — the host preamble names every tool', () => {
         (name) => !names.includes(name) || section.includes(`\`${name}\``),
       ),
     ).toEqual([]);
+  });
+});
+
+describe('McpServerService — the resource tools', () => {
+  const RESOURCE_TOOLS = [...HOST_RESOURCE_CARD_TOOLS, HOST_READ_SETTINGS_TOOL];
+
+  const listedFor = async (memberId: string): Promise<ToolListing[]> => {
+    const resourceCards = new ResourceCardBroker();
+    resourceCards.register('run-1', 'lead', async () => ({
+      status: 'declined',
+    }));
+    const server = service(
+      new CallBroker(),
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      resourceCards,
+    );
+    return (
+      (await post(server, 'run-1', memberId, rpc('tools/list', {}))).json()
+        .result as { tools: ToolListing[] }
+    ).tools;
+  };
+
+  it('lists every resource tool to a member holding the card sink — a chat, or a lead in its own conversation', async () => {
+    const names = (await listedFor('lead')).map((tool) => tool.name);
+
+    expect(RESOURCE_TOOLS.filter((name) => !names.includes(name))).toEqual([]);
+  });
+
+  it('lists none to a member with no card sink, as a team member answering a call', async () => {
+    const names = (await listedFor('reviewer')).map((tool) => tool.name);
+
+    expect(RESOURCE_TOOLS.filter((name) => names.includes(name))).toEqual([]);
+  });
+
+  it('says when to use each resource tool and when not to', async () => {
+    for (const tool of await listedFor('lead')) {
+      if (!RESOURCE_TOOLS.includes(tool.name)) {
+        continue;
+      }
+      expect(tool.description, `${tool.name} never says when`).toMatch(
+        /Use it (when|whenever)/,
+      );
+      expect(tool.description, `${tool.name} never says when NOT`).toMatch(
+        /Do NOT/,
+      );
+    }
   });
 });
 
@@ -3677,10 +4036,14 @@ describe('McpServerService — the board tools', () => {
       title: 'Ship it',
     });
 
-    expect(call).toHaveBeenCalledWith('run-1', 'create_task', {
-      project: 'GEN',
-      title: 'Ship it',
-    });
+    expect(call).toHaveBeenCalledWith(
+      expect.objectContaining({ runId: 'run-1' }),
+      'create_task',
+      {
+        project: 'GEN',
+        title: 'Ship it',
+      },
+    );
     expect(result.isError).toBe(false);
     expect(result.content[0]?.text).toBe('Created GEN-54 in backlog.');
   });
@@ -4078,6 +4441,46 @@ describe('McpServerService — what the descriptions tell a model', () => {
     expect(move).toContain('TaskCreate');
     expect(find(tools, HOST_TEAM_NOTE_TOOL)).toContain('move_stage');
     expect(find(tools, HOST_RECORD_OUTCOME_TOOL)).toContain('move_stage');
+  });
+
+  it('hands move_stage a summary as the stage text, through tools/call', async () => {
+    const requests: unknown[] = [];
+    const stages = stageService(
+      { runId: 'run-1', memberId: 'agent' },
+      async (_runId, request) => {
+        requests.push(request);
+        return {
+          ok: false,
+          code: 'NEXT_REQUIRED',
+          message: 'name one of: fix',
+        };
+      },
+    );
+    const args: Parameters<typeof service> = [];
+    args[22] = stages;
+    const { json } = await post(
+      service(...args),
+      'run-1',
+      'agent',
+      rpc('tools/call', {
+        name: HOST_MOVE_STAGE_TOOL,
+        arguments: { action: 'complete', stage: 'build', summary: 'built' },
+      }),
+    );
+    const result = json().result as {
+      isError: boolean;
+      content: { text: string }[];
+    };
+
+    expect(result.isError).toBe(true);
+    expect(result.content[0]!.text).toBe('NEXT_REQUIRED: name one of: fix');
+    expect(requests).toEqual([
+      expect.objectContaining({
+        action: 'complete',
+        stage: 'build',
+        text: 'built',
+      }),
+    ]);
   });
 
   it('answers a move with the stage to work on next, and a refusal with its fix', async () => {
@@ -6365,6 +6768,29 @@ describe('McpServerService — the monitor tools', () => {
     }
   });
 
+  it('stops a monitor named by monitor, through tools/call', async () => {
+    const { broker, registry } = monitorBroker();
+    const subject = monitorService(broker);
+    try {
+      await call(subject, 'monitor', {
+        command: 'sleep 30',
+        description: 'nap',
+        timeout_ms: 60_000,
+      });
+
+      const stopped = await call(subject, 'stop_monitor', { monitor: 'm1' });
+
+      expect(stopped.isError).toBe(false);
+      expect(stopped.content[0]?.text).toBe(
+        'Stopped monitor m1. Nothing more is sent from it.',
+      );
+      expect(registry.isRunning('run-1')).toBe(false);
+    } finally {
+      registry.stopRun('run-1', 'teardown');
+      await registry.settled('run-1', 5000);
+    }
+  });
+
   it('refuses a second monitor on the command the conversation already runs, and names the others on a new start', async () => {
     const { broker, registry } = monitorBroker();
     const subject = monitorService(broker);
@@ -6582,6 +7008,161 @@ describe('McpServerService — the team-note tools', () => {
     return (json().result as { tools: ToolListing[] }).tools.map((t) => t.name);
   };
 
+  it('declares every synonym of seven tools after its target, and drops a target a synonym stands for from required', async () => {
+    const notes = teamNoteBroker();
+    notes.register('run-1', 'agent', sinkOf([]));
+    const cases: {
+      tool: string;
+      subject: McpServerService;
+      member: string;
+      adjacent: [string, string[]][];
+      after: [string, string[]][];
+      present: string[];
+      annotated: string[];
+      required: string[];
+    }[] = [
+      {
+        tool: HOST_STOP_MONITOR_TOOL,
+        subject: serviceWith(18, monitorBroker().broker),
+        member: 'agent',
+        adjacent: [['id', ['monitor_id', 'monitor']]],
+        after: [],
+        present: [],
+        annotated: ['id'],
+        required: [],
+      },
+      {
+        tool: HOST_MOVE_STAGE_TOOL,
+        subject: serviceWith(
+          22,
+          stageService({ runId: 'run-1', memberId: 'agent' }),
+        ),
+        member: 'agent',
+        adjacent: [['text', ['summary', 'reason']]],
+        after: [],
+        present: [],
+        annotated: ['text'],
+        required: ['action', 'stage'],
+      },
+      {
+        tool: HOST_TEAM_NOTE_TOOL,
+        subject: serviceWith(19, notes),
+        member: 'agent',
+        adjacent: [['text', ['message']]],
+        after: [],
+        present: ['title', 'action'],
+        annotated: ['text'],
+        required: ['kind'],
+      },
+      {
+        tool: HOST_TEAM_NOTES_TOOL,
+        subject: serviceWith(19, notes),
+        member: 'agent',
+        adjacent: [['since', ['after']]],
+        after: [],
+        present: [],
+        annotated: [],
+        required: [],
+      },
+      {
+        tool: HOST_MEMORY_SEARCH_TOOL,
+        subject: serviceWith(24, fakeMemory(true).service),
+        member: 'agent',
+        adjacent: [
+          ['query', ['keywords']],
+          ['limit', ['max_results']],
+        ],
+        after: [],
+        present: [],
+        annotated: ['query'],
+        required: [],
+      },
+      {
+        tool: HOST_MEMORY_READ_TOOL,
+        subject: serviceWith(24, fakeMemory(true).service),
+        member: 'agent',
+        adjacent: [
+          ['ids', ['handles']],
+          ['id', ['handle']],
+        ],
+        after: [],
+        present: [],
+        annotated: [],
+        required: [],
+      },
+      {
+        tool: 'call_agent',
+        subject: service(),
+        member: 'orch',
+        adjacent: [
+          ['agent', ['agent_id']],
+          ['mode', ['async']],
+        ],
+        after: [['mode', ['sync']]],
+        present: [],
+        annotated: ['agent'],
+        required: ['message', 'title'],
+      },
+    ];
+    for (const c of cases) {
+      const { json } = await post(
+        c.subject,
+        'run-1',
+        c.member,
+        rpc('tools/list', {}),
+      );
+      const listed = (
+        json().result as {
+          tools: {
+            name: string;
+            inputSchema: {
+              properties: Record<string, { description?: string }>;
+              required?: string[];
+            };
+          }[];
+        }
+      ).tools.find((t) => t.name === c.tool)!;
+      const { properties, required = [] } = listed.inputSchema;
+      const keys = Object.keys(properties);
+      for (const [target, synonyms] of c.adjacent) {
+        const at = keys.indexOf(target);
+        expect({
+          tool: c.tool,
+          placed: keys.slice(at, at + 1 + synonyms.length),
+        }).toEqual({
+          tool: c.tool,
+          placed: [target, ...synonyms],
+        });
+      }
+      for (const [target, synonyms] of c.after) {
+        const at = keys.indexOf(target);
+        expect({
+          tool: c.tool,
+          later: synonyms.map((synonym) => keys.indexOf(synonym) > at),
+        }).toEqual({ tool: c.tool, later: synonyms.map(() => true) });
+      }
+      expect({
+        tool: c.tool,
+        missing: c.present.filter((name) => !keys.includes(name)),
+      }).toEqual({ tool: c.tool, missing: [] });
+      for (const target of c.annotated) {
+        expect({
+          tool: c.tool,
+          target,
+          description: properties[target]?.description,
+        }).toEqual(
+          expect.objectContaining({
+            description: expect.stringContaining('Required (or one of'),
+          }),
+        );
+      }
+      expect({ tool: c.tool, required }).toEqual({
+        tool: c.tool,
+        required: c.required,
+      });
+    }
+  });
+
   it('lists both tools to an agent with a sink and neither to an endpoint without one', async () => {
     const teamNotes = teamNoteBroker();
     teamNotes.register('run-1', 'agent', sinkOf([]));
@@ -6626,6 +7207,78 @@ describe('McpServerService — the team-note tools', () => {
       .text;
     expect(text).toContain('note 1 · pitfall · Writer');
     expect(text).toContain('npm ci fails here; use pnpm');
+  });
+
+  it('takes a note sent as message with a title, and reads it back joined', async () => {
+    const rows: { seq: number; payload: string; createdAt: Date }[] = [];
+    const teamNotes = teamNoteBroker(rows);
+    teamNotes.register('run-1', 'agent', sinkOf(rows));
+    teamNotes.register('run-1', 'other', sinkOf(rows));
+    const subject = teamService(teamNotes);
+
+    const { json: wrote } = await post(
+      subject,
+      'run-1',
+      'agent',
+      rpc('tools/call', {
+        name: HOST_TEAM_NOTE_TOOL,
+        arguments: {
+          kind: 'fact',
+          title: 'CI',
+          message: 'uses pnpm',
+          action: 'write',
+        },
+      }),
+    );
+    expect(
+      (wrote().result as { content: { text: string }[] }).content[0]!.text,
+    ).toBe('Saved as note 1.');
+
+    const { json: read } = await post(
+      subject,
+      'run-1',
+      'other',
+      rpc('tools/call', { name: HOST_TEAM_NOTES_TOOL, arguments: {} }),
+    );
+    expect(
+      (read().result as { content: { text: string }[] }).content[0]!.text,
+    ).toContain('CI\nuses pnpm');
+  });
+
+  it('reads the notes after a number sent as after, through tools/call', async () => {
+    const rows: { seq: number; payload: string; createdAt: Date }[] = [];
+    const teamNotes = teamNoteBroker(rows);
+    teamNotes.register('run-1', 'agent', sinkOf(rows));
+    const subject = teamService(teamNotes);
+    for (const text of ['first fact', 'second fact']) {
+      await post(
+        subject,
+        'run-1',
+        'agent',
+        rpc('tools/call', {
+          name: HOST_TEAM_NOTE_TOOL,
+          arguments: { kind: 'fact', text },
+        }),
+      );
+    }
+
+    const { json } = await post(
+      subject,
+      'run-1',
+      'agent',
+      rpc('tools/call', {
+        name: HOST_TEAM_NOTES_TOOL,
+        arguments: { after: 1 },
+      }),
+    );
+    const result = json().result as {
+      isError?: boolean;
+      content: { text: string }[];
+    };
+
+    expect(result.isError).toBe(false);
+    expect(result.content[0]!.text).toContain('note 2 · fact · Writer');
+    expect(result.content[0]!.text).not.toContain('note 1 · fact');
   });
 
   it('answers a refused write as invalid arguments', async () => {
@@ -6933,23 +7586,23 @@ describe('goals through the MCP endpoint', () => {
     });
   });
 
-  it('moves the write to whoever leads at the call on a relay hand-off, and refuses the former lead', async () => {
-    await db.seedRun('relay-1', { teamId: 'relay-team' });
+  it('lets write only the member the sink offers the tool to at the call, and refuses one it no longer offers it to', async () => {
+    await db.seedRun('offer-1', { teamId: 'offer-team' });
     let lead = 'ada';
-    const relayWriters = new GoalWritersBroker();
+    const offerWriters = new GoalWritersBroker();
     for (const memberId of ['ada', 'bob']) {
-      relayWriters.register(
-        'relay-1',
+      offerWriters.register(
+        'offer-1',
         memberId,
-        { runId: 'relay-1' },
+        { runId: 'offer-1' },
         {
           offeredTo: (conversationId) =>
             conversationId === null && lead === memberId,
         },
       );
     }
-    const relay = new McpServerService(
-      [new GoalsTool(db.service, relayWriters)],
+    const offered = new McpServerService(
+      [new GoalsTool(db.service, offerWriters)],
       { token: 'launch', version: '9.9.9', startedAt: 0, port: 4870 },
       new HostToolResultLedger(),
       NO_TOOL_FLAGS,
@@ -6958,27 +7611,27 @@ describe('goals through the MCP endpoint', () => {
     );
     const add = (member: string, text: string) =>
       callGoals(
-        relay,
+        offered,
         member,
         { action: 'add', goals: [{ text, source: 'agent' }] },
-        { runId: 'relay-1' },
+        { runId: 'offer-1' },
       );
     const texts = async (): Promise<string[]> =>
-      (await db.service.list('relay-1'))!.map((goal) => goal.text);
+      (await db.service.list('offer-1'))!.map((goal) => goal.text);
 
-    expect(await add('ada', 'plan goal')).toMatchObject({ isError: false });
-    const bobBefore = await add('bob', 'early build goal');
+    expect(await add('ada', 'first goal')).toMatchObject({ isError: false });
+    const bobBefore = await add('bob', 'early goal');
     expect(bobBefore.isError).toBe(true);
     expect(bobBefore.text).toMatch(/^Not changed: only the lead/);
-    expect(await texts()).toEqual(['plan goal']);
+    expect(await texts()).toEqual(['first goal']);
 
     lead = 'bob';
 
-    expect(await add('bob', 'build goal')).toMatchObject({ isError: false });
-    const adaAfter = await add('ada', 'late plan goal');
+    expect(await add('bob', 'second goal')).toMatchObject({ isError: false });
+    const adaAfter = await add('ada', 'late goal');
     expect(adaAfter.isError).toBe(true);
     expect(adaAfter.text).toMatch(/^Not changed: only the lead/);
-    expect(await texts()).toEqual(['plan goal', 'build goal']);
+    expect(await texts()).toEqual(['first goal', 'second goal']);
   });
 
   it('refuses the lead a write while it answers a call, and lets it list there', async () => {

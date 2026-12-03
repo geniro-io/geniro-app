@@ -8,14 +8,13 @@ export function member(
   return { id, name: id, agent: 'claude', approval: 'auto', ...overrides };
 }
 
-/** A lead-mode team of `members`, the first handling the first message unless `overrides` say otherwise. */
+/** A team of `members`, the first handling the first message unless `overrides` say otherwise. */
 export function teamOf(
   members: TeamMember[],
   overrides: Partial<Team> = {},
 ): Team {
   return {
     name: 'team',
-    mode: 'lead',
     members,
     triggers:
       members[0] === undefined

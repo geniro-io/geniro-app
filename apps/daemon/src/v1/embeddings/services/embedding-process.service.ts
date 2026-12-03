@@ -289,7 +289,13 @@ export class EmbeddingProcessService implements OnApplicationShutdown {
       }, timeoutMs);
       this.pending.set(id, { op: request.op, resolve, reject, timer });
       try {
-        running.child.send({ id, ...request });
+        running.child.send({ id, ...request }, (err) => {
+          if (err) {
+            this.logger.warn(
+              `could not send ${request.op} to the embedding child: ${err.message}`,
+            );
+          }
+        });
       } catch (err) {
         clearTimeout(timer);
         this.pending.delete(id);

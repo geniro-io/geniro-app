@@ -1,0 +1,114 @@
+import { cva } from 'class-variance-authority';
+import { Check, TriangleAlert } from 'lucide-react';
+import * as React from 'react';
+
+import { Button } from './ui/button';
+import { Spinner } from './ui/spinner';
+
+export type SaveStateKind =
+  'saved' | 'saving' | 'error' | 'changed-elsewhere' | 'chat-working';
+
+const wordVariants = cva(
+  'col-start-1 row-start-1 flex items-center gap-[5px] whitespace-nowrap type-meta transition-[opacity,visibility] duration-fast ease-standard',
+  {
+    variants: {
+      tone: {
+        hint: 'text-hint',
+        attention: 'text-attention',
+      },
+      active: {
+        true: 'visible opacity-100',
+        false: 'invisible opacity-0',
+      },
+    },
+    defaultVariants: { tone: 'hint', active: false },
+  },
+);
+
+/**
+ * One line that says whether the page's edits are saved. Every state sits in
+ * one grid cell, so the box keeps the width of its widest state and swapping
+ * states moves nothing. `chat-working` is autosave held while a chat's agent
+ * changes the same thing, with Open chat when `onOpenChat` is given.
+ * `errorReason` follows Not saved after a dash when the page knows why.
+ */
+export function SaveState({
+  state,
+  onRetry,
+  onReload,
+  onOpenChat,
+  chatWorkingLabel = 'A chat is changing this',
+  elsewhereLabel = 'Changed elsewhere',
+  errorReason,
+}: {
+  state: SaveStateKind;
+  onRetry?: () => void;
+  onReload?: () => void;
+  onOpenChat?: () => void;
+  chatWorkingLabel?: string;
+  elsewhereLabel?: string;
+  errorReason?: string;
+}): React.JSX.Element {
+  return (
+    <span
+      data-slot="save-state"
+      data-state={state}
+      aria-live="polite"
+      className="inline-grid min-w-0 shrink items-center">
+      <Cell active={state === 'saved'} tone="hint">
+        <Check aria-hidden="true" className="size-[12px] shrink-0" />
+        Saved
+      </Cell>
+      <Cell active={state === 'saving'} tone="hint">
+        <Spinner className="size-[12px] text-hint" />
+        Saving…
+      </Cell>
+      <Cell active={state === 'chat-working'} tone="hint">
+        <Spinner className="size-[12px] text-hint" />
+        <span className="min-w-0 truncate">{chatWorkingLabel}</span>
+        {onOpenChat === undefined ? null : (
+          <Button type="button" variant="ghost" size="sm" onClick={onOpenChat}>
+            Open chat
+          </Button>
+        )}
+      </Cell>
+      <Cell active={state === 'error'} tone="attention">
+        <TriangleAlert aria-hidden="true" className="size-[12px] shrink-0" />
+        <span className="min-w-0 truncate">
+          {errorReason === undefined
+            ? 'Not saved'
+            : `Not saved — ${errorReason}`}
+        </span>
+        <Button type="button" variant="secondary" size="sm" onClick={onRetry}>
+          Retry
+        </Button>
+      </Cell>
+      <Cell active={state === 'changed-elsewhere'} tone="attention">
+        <TriangleAlert aria-hidden="true" className="size-[12px] shrink-0" />
+        <span className="min-w-0 truncate">{elsewhereLabel}</span>
+        <Button type="button" variant="secondary" size="sm" onClick={onReload}>
+          Reload
+        </Button>
+      </Cell>
+    </span>
+  );
+}
+
+function Cell({
+  active,
+  tone,
+  children,
+}: {
+  active: boolean;
+  tone: 'hint' | 'attention';
+  children: React.ReactNode;
+}): React.JSX.Element {
+  return (
+    <span
+      aria-hidden={active ? undefined : true}
+      inert={!active}
+      className={wordVariants({ tone, active })}>
+      {children}
+    </span>
+  );
+}

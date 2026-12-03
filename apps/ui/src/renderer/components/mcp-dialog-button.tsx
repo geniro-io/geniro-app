@@ -29,8 +29,10 @@ import { cn } from './ui/utils';
  *
  * Shared by the chat Agents panel (an icon beside the terminal one, on a card
  * with no room for a word) and the graph builder's node inspector (a chip in
- * the node's settings row, where its neighbours are all chips). The trigger is
- * the only thing that differs, and it is a {@link variant} rather than two
+ * the node's settings row, where its neighbours are all chips), or none where
+ * another control on the surface opens it (a solo chat's MCP servers section
+ * and its Manage). The trigger is the only thing that differs, and it is a
+ * {@link variant} rather than two
  * components: what a press opens, what the dialog is titled and which of the
  * section's write paths are offered are the parts that must not drift.
  */
@@ -56,8 +58,8 @@ export function McpDialogButton({
 }: {
   /** Names the dialog, so several openable ones stay tellable apart. */
   title: string;
-  /** `icon` for a control row, `chip` beside other chips. */
-  variant?: 'icon' | 'chip';
+  /** `icon` for a control row, `chip` beside other chips, `none` when the caller's own control opens it. */
+  variant?: 'icon' | 'chip' | 'none';
   /**
    * Whether the `chip` names ITSELF — `MCP · 10` rather than `10 servers`.
    *
@@ -168,7 +170,7 @@ export function McpDialogButton({
             </span>
           )}
         </button>
-      ) : (
+      ) : variant === 'none' ? null : (
         <Button
           type="button"
           variant="ghost"
@@ -176,7 +178,7 @@ export function McpDialogButton({
           aria-expanded={open}
           aria-label="MCP servers"
           title="MCP servers this agent loads here"
-          className={cn('size-6 shrink-0 text-muted-foreground', className)}
+          className={cn('shrink-0 text-muted-foreground', className)}
           onClick={toggle}>
           <Plug aria-hidden="true" className="size-3.5 shrink-0" />
           {count > 0 ? <span className="sr-only">{count} servers</span> : null}

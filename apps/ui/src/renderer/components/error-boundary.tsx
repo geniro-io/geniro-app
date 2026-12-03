@@ -1,7 +1,24 @@
+import { RotateCw } from 'lucide-react';
 import { Component, type ErrorInfo, type ReactNode } from 'react';
 
 import { isStaleBundleError, reloadForNewBundle } from '../stale-bundle';
+import { CopyButton } from './copy-button';
+import { ErrorDetails } from './error-details';
 import { Button } from './ui/button';
+import { Row } from './ui/row';
+
+/**
+ * What the crashed screen shows, and what Copy details copies: the error's
+ * stack, which starts with its message. An error whose stack does not carry
+ * its message gets the message in front of it.
+ */
+export function errorDetails(error: Error): string {
+  const stack = error.stack ?? '';
+  if (stack.includes(error.message)) {
+    return stack;
+  }
+  return [error.message, stack].filter((part) => part !== '').join('\n');
+}
 
 /**
  * Root error boundary — a rendering crash anywhere below must surface the
@@ -47,25 +64,21 @@ export class ErrorBoundary extends Component<
         </div>
       );
     }
+    const details = errorDetails(this.state.error);
     return (
-      <div className="flex h-full flex-col items-center justify-center gap-4 p-8">
+      <div className="flex h-full flex-col items-center justify-center gap-[16px] p-[32px] text-center">
         <p className="text-sm font-semibold">Something went wrong.</p>
-        {/* `w-full min-w-0` is what makes the `overflow-auto` beside it MEAN
-            anything. A `<pre>` does not wrap, so its min-content width is the
-            whole line, and a flex item's automatic `min-width: auto` refuses
-            to shrink below that — so the box grew past the padding and crossed
-            the card's own border instead of ever scrolling. Reported against a
-            384px catalog frame, and reachable in the app in any narrow window:
-            this is the ROOT boundary, so it renders wherever the crash left
-            the layout. `min-w-0` lifts that floor and `w-full` gives the box a
-            width to be capped from, with `max-w-xl` still holding the wide
-            case. */}
-        <pre className="max-h-48 w-full min-w-0 max-w-xl overflow-auto rounded-lg border border-destructive/30 bg-destructive/10 p-3 text-xs text-destructive">
-          {this.state.error.message}
-        </pre>
-        <Button type="button" onClick={() => window.location.reload()}>
-          Reload
-        </Button>
+        <ErrorDetails text={details} className="w-full max-w-[540px]" />
+        <Row gap={2}>
+          <Button
+            type="button"
+            className="gap-1.5"
+            onClick={() => window.location.reload()}>
+            <RotateCw aria-hidden="true" className="size-[12px]" />
+            Reload
+          </Button>
+          <CopyButton text={details} label="Copy details" showLabel />
+        </Row>
       </div>
     );
   }

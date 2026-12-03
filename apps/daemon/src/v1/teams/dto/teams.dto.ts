@@ -148,9 +148,9 @@ export const runTeamSchema = z
     /** The user's reply language, snapshotted onto the run like a chat's. */
     replyLanguage: ReplyLanguageSchema.optional(),
     /**
-     * The user's per-CLI switches, snapshotted onto the run exactly as a chat
-     * snapshots them ({@link Run.agentOptions}); each member's turn carries
-     * its own CLI's slice.
+     * The user's per-CLI switches; the run records the copy it was created with
+     * ({@link Run.agentOptions}), and each member's turn carries its own CLI's
+     * current slice.
      */
     agentOptions: AgentOptionsSchema.optional(),
     /**

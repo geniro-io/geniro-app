@@ -21,6 +21,7 @@ import { ToolCallIcon, ToolOperationIcon, toolRowAccent } from './tool-icon';
 import {
   formatToolName,
   shortenPath,
+  type ToolBody,
   toolInputBody,
   toolLocationsBody,
   toolResultBody,
@@ -77,6 +78,50 @@ export function toolPairStatus(pair: ToolPair, settled: boolean): BlockStatus {
  * instead of inside a tooltip-sized surface — and the chevron is the affordance
  * that says so.
  */
+/**
+ * Lines added and removed going from `oldText` to `newText`, counted by line
+ * content: a line that survives the edit is neither, whatever its place. An
+ * approximation of a diff's own count, and the one this row can state without
+ * the file.
+ */
+function lineChanges(
+  oldText: string | null,
+  newText: string,
+): { added: number; removed: number } {
+  const before = new Map<string, number>();
+  for (const line of (oldText ?? '').split('\n')) {
+    before.set(line, (before.get(line) ?? 0) + 1);
+  }
+  let added = 0;
+  for (const line of newText.split('\n')) {
+    const left = before.get(line) ?? 0;
+    if (left > 0) {
+      before.set(line, left - 1);
+    } else {
+      added += 1;
+    }
+  }
+  const removed = [...before.values()].reduce((sum, count) => sum + count, 0);
+  return { added, removed };
+}
+
+/** A tool row's result, as far as the call itself states it; null when it does not. */
+type ToolRowResult =
+  { kind: 'failed' } | { kind: 'changed'; added: number; removed: number };
+
+function toolRowResultOf(
+  status: BlockStatus,
+  change: ToolBody | null,
+): ToolRowResult | null {
+  if (status === 'error') {
+    return { kind: 'failed' };
+  }
+  if (change?.kind !== 'diff') {
+    return null;
+  }
+  return { kind: 'changed', ...lineChanges(change.oldText, change.newText) };
+}
+
 function ToolRow({
   pair,
   settled,
@@ -120,6 +165,13 @@ function ToolRow({
   const status = toolPairStatus(pair, settled);
   const mark = useContext(JumpMarkContext);
   const key = `tool:${pair.call.id}`;
+  const change =
+    body?.kind === 'diff'
+      ? body
+      : resultBody.kind === 'diff'
+        ? resultBody
+        : null;
+  const outcome = toolRowResultOf(status, change);
   return (
     // A place a jump can land — for the call, and for its result, which is
     // drawn once the row is open (`jump-folds.ts` opens it).
@@ -135,16 +187,8 @@ function ToolRow({
         data-slot="tool-row"
         onClick={() => setOverride(!open)}
         className={cn(
-          'flex w-full items-center gap-2 rounded-lg border px-2.5 py-1.5 text-left text-xs transition-colors',
-          status === 'error'
-            ? 'border-destructive/30 bg-destructive/5 hover:bg-destructive/10'
-            : // The operation stripe is withheld from an ERROR row on purpose:
-              // that row already carries a tone, and two edge colours on one
-              // box would name two different things at once.
-              cn(
-                'border-border/50 bg-muted/40 hover:bg-muted/70',
-                toolRowAccent(payload),
-              ),
+          'flex min-h-[26px] w-full items-center gap-2 pl-2 text-left text-[12.5px] text-muted-foreground transition-colors hover:text-foreground',
+          status === 'error' ? undefined : toolRowAccent(payload),
         )}>
         <ChevronRight
           aria-hidden="true"
@@ -156,14 +200,30 @@ function ToolRow({
         <ToolCallIcon payload={payload} status={status} className="size-3.5" />
         <span
           className={cn(
-            'shrink-0 font-mono',
-            status === 'error' ? 'font-semibold text-destructive' : undefined,
+            'shrink-0',
+            status === 'error'
+              ? 'font-medium text-destructive'
+              : 'text-muted-foreground',
           )}>
           {formatToolName(name)}
         </span>
-        <span className="min-w-0 flex-1 truncate text-muted-foreground">
+        <span className="min-w-0 flex-1 truncate font-mono text-[12px] text-foreground">
           {summary}
         </span>
+        {outcome === null ? null : outcome.kind === 'failed' ? (
+          <span
+            data-slot="tool-row-result"
+            className="shrink-0 text-destructive">
+            failed
+          </span>
+        ) : (
+          <span
+            data-slot="tool-row-result"
+            className="shrink-0 font-mono text-[12px] tabular-nums">
+            <span className="text-success">+{outcome.added}</span>{' '}
+            <span className="text-destructive">−{outcome.removed}</span>
+          </span>
+        )}
       </button>
       {open ? (
         <div className="flex flex-col gap-1.5 py-1 pl-6 pr-1.5">
@@ -237,6 +297,7 @@ function FileChangeBlock({
   // The diff's own caption is the path it is about; `toolCallSummary` is the
   // fallback for the edit that renders as something other than a diff.
   const pathTitle = change?.caption ?? toolCallSummary(pair.call);
+  const outcome = toolRowResultOf(status, change);
   return (
     <div className="flex w-full flex-col gap-1.5 text-sm">
       <span className="flex items-center gap-2 text-xs text-muted-foreground">
@@ -254,6 +315,14 @@ function FileChangeBlock({
         <span className="min-w-0 flex-1 truncate font-mono" title={pathTitle}>
           {shortenPath(pathTitle)}
         </span>
+        {outcome?.kind === 'changed' ? (
+          <span
+            data-slot="tool-row-result"
+            className="shrink-0 font-mono tabular-nums">
+            <span className="text-success">+{outcome.added}</span>{' '}
+            <span className="text-destructive">−{outcome.removed}</span>
+          </span>
+        ) : null}
       </span>
       {/* INDENTED under the caption, so the diff reads as this block's
           content rather than as a sibling of it — "все еще саб-левел в этом
@@ -347,7 +416,7 @@ const GroupedTools = memo(function GroupedTools({
         type="button"
         aria-expanded={open}
         onClick={() => setOverride(!open)}
-        className="flex items-center gap-1.5 text-left text-xs font-semibold text-muted-foreground transition-colors hover:text-foreground">
+        className="flex items-center gap-[7px] text-left text-[12.5px] text-muted-foreground transition-colors hover:text-foreground">
         <ChevronRight
           aria-hidden="true"
           className={cn(
@@ -396,7 +465,7 @@ const GroupedTools = memo(function GroupedTools({
         {running ? <Spinner /> : null}
       </button>
       {open ? (
-        <div className="flex flex-col gap-1.5 text-muted-foreground">
+        <div className="ml-[21px] flex flex-col gap-px text-muted-foreground">
           {group.pairs.map((pair) => {
             const browser = browserToolEntryOf(pair);
             return browser === null ? (

@@ -1,14 +1,26 @@
 // @vitest-environment jsdom
-import { act } from 'react';
+import { act, useState } from 'react';
 import { describe, expect, it, vi } from 'vitest';
 
 import { mountIntoDocument } from '../__tests__/mount-into-document';
 import {
   ThreadArchiveContext,
   type ThreadArchiveOf,
+  ThreadUnarchiveContext,
 } from '../components/thread-archive';
 import type { ThreadIdentity } from '../components/thread-head';
+import { CardLayoutProvider } from '../components/transcript-card';
+import {
+  type ThreadArchived,
+  ThreadArchivedContext,
+  type ThreadDoneDismissals,
+  ThreadDoneDismissalsContext,
+  ThreadDoneNewestContext,
+  ThreadFinishKeysContext,
+  ThreadReportsContext,
+} from './thread-done-context';
 import { ThreadEventCard, ThreadEventRow } from './thread-event-card';
+import type { ThreadMessageRow } from './thread-message-payload';
 import { ThreadIdentityContext, ThreadOpenContext } from './thread-title';
 
 (
@@ -20,7 +32,11 @@ const render = mountIntoDocument();
 const PELICAN: ThreadIdentity = {
   title: 'Pelican — fix the login redirect',
   face: { kind: 'agent', icon: 'terminal', name: 'claude' },
-  pullRequest: { number: 88, state: 'open' },
+  pullRequest: {
+    number: 88,
+    state: 'open',
+    url: 'https://github.com/acme/app/pull/88',
+  },
   status: { attention: 'working', text: 'Working' },
   agentLabel: 'claude',
   isTeam: false,
@@ -82,6 +98,50 @@ describe('ThreadEventCard', () => {
       el.querySelector<HTMLElement>('[data-slot="thread-event-project-dot"]')
         ?.dataset.color,
     ).toBe('teal');
+  });
+
+  it("opens a finished thread's pull request from its label, at the pull request's own address", () => {
+    const el = render(
+      <ThreadIdentityContext.Provider value={IDENTITIES}>
+        <ThreadEventCard kind="done" runId="r-pelican" title="Pelican" />
+      </ThreadIdentityContext.Provider>,
+    );
+
+    const link = el.querySelector<HTMLAnchorElement>(
+      '[data-slot="thread-event-pull-request-link"]',
+    );
+    expect(link?.getAttribute('href')).toBe(
+      'https://github.com/acme/app/pull/88',
+    );
+    expect(
+      link?.querySelector('[data-slot="thread-event-pull-request"]')
+        ?.textContent,
+    ).toContain(`#${88}`);
+  });
+
+  it('draws a pull request whose address is unknown as a plain label, and none for a thread without one', () => {
+    const unknown = render(
+      <ThreadEventCard
+        kind="done"
+        runId="r-otter"
+        title="Otter"
+        pullRequest={146}
+      />,
+    );
+    expect(
+      unknown.querySelector('[data-slot="thread-event-pull-request"]')
+        ?.textContent,
+    ).toContain(`#${146}`);
+    expect(
+      unknown.querySelector('[data-slot="thread-event-pull-request-link"]'),
+    ).toBeNull();
+
+    const none = render(
+      <ThreadEventCard kind="done" runId="r-otter" title="Otter" />,
+    );
+    expect(
+      none.querySelector('[data-slot="thread-event-pull-request"]'),
+    ).toBeNull();
   });
 
   it('spans the transcript column rather than stopping short of it', () => {
@@ -199,7 +259,7 @@ describe('ThreadEventCard', () => {
 });
 
 describe('ThreadEventRow', () => {
-  it('draws each received message as a card of its own', () => {
+  it('draws each received message as one quiet line of its own', () => {
     const el = render(
       <ThreadEventRow
         row={{
@@ -225,20 +285,22 @@ describe('ThreadEventRow', () => {
         }}
       />,
     );
-    const cards = el.querySelectorAll<HTMLElement>(
-      '[data-slot="thread-event-card"]',
+    expect(el.querySelector('[data-slot="thread-event-card"]')).toBeNull();
+    const lines = el.querySelectorAll<HTMLElement>(
+      '[data-slot="thread-event-line"]',
     );
-    expect([...cards].map((c) => c.dataset.run)).toEqual([
+    expect([...lines].map((line) => line.dataset.run)).toEqual([
       'r-pelican',
       'r-otter',
     ]);
-    expect(cards[1]?.textContent).toContain('Backend Engineer');
-    expect(
-      cards[1]?.querySelector('[data-slot="thread-event-reply-to"]'),
-    ).not.toBeNull();
-    expect(
-      cards[0]?.querySelector('[data-slot="thread-event-reply-to"]'),
-    ).toBeNull();
+    expect(lines[0]?.textContent).toBe('From “Pelican” — hi there');
+    expect(lines[1]?.textContent).toBe(
+      'From “Otter” · Backend Engineer — the migration is in',
+    );
+    expect(lines[1]?.getAttribute('title')).toContain(
+      'In reply to your message: status?',
+    );
+    expect(lines[0]?.getAttribute('title')).toBe('hi there');
   });
 
   it('shows a sent message with its text and what became of it', () => {
@@ -419,9 +481,261 @@ describe('ThreadEventRow', () => {
   });
 });
 
+describe('ThreadEventCard in the gallery layout', () => {
+  it("draws a finished thread's Open chat in the footer, with no node head", () => {
+    const el = render(
+      <CardLayoutProvider value="gallery">
+        <ThreadIdentityContext.Provider value={IDENTITIES}>
+          <ThreadOpenContext.Provider value={vi.fn()}>
+            <ThreadEventCard kind="done" runId="r-pelican" title="Pelican" />
+          </ThreadOpenContext.Provider>
+        </ThreadIdentityContext.Provider>
+      </CardLayoutProvider>,
+    );
+    expect(el.querySelector('[data-slot="thread-event-head"]')).toBeNull();
+    const footer = el.querySelector<HTMLElement>(
+      '[data-slot="transcript-card-footer"]',
+    )!;
+    expect(
+      footer.querySelector('[data-slot="thread-event-open"]'),
+    ).not.toBeNull();
+  });
+
+  it('keeps the node head and no footer row in the manager chat', () => {
+    const el = render(
+      <ThreadIdentityContext.Provider value={IDENTITIES}>
+        <ThreadOpenContext.Provider value={vi.fn()}>
+          <ThreadEventCard kind="done" runId="r-pelican" title="Pelican" />
+        </ThreadOpenContext.Provider>
+      </ThreadIdentityContext.Provider>,
+    );
+    expect(el.querySelector('[data-slot="thread-event-head"]')).not.toBeNull();
+    expect(el.querySelector('[data-slot="transcript-card-footer"]')).toBeNull();
+    expect(el.querySelector('[data-slot="thread-event-open"]')).not.toBeNull();
+  });
+});
+
+describe('ThreadEventCard — the gallery footer and links', () => {
+  const ADDRESS =
+    'https://docs.example.com/atlas/crawler/queue-design/revision-four/retry-budget-and-backoff-table';
+
+  function drawDone(gallery: boolean, text: string | null): HTMLElement {
+    const dismissals: ThreadDoneDismissals = {
+      through: new Map(),
+      finishes: new Map(),
+      dismiss: vi.fn(),
+    };
+    const node = (
+      <ThreadIdentityContext.Provider value={IDENTITIES}>
+        <ThreadOpenContext.Provider value={vi.fn()}>
+          <ThreadDoneDismissalsContext.Provider value={dismissals}>
+            <ThreadArchiveContext.Provider value={() => vi.fn()}>
+              <ThreadEventCard
+                kind="done"
+                runId="r-pelican"
+                title="Pelican"
+                seq={5}
+                text={text}
+              />
+            </ThreadArchiveContext.Provider>
+          </ThreadDoneDismissalsContext.Provider>
+        </ThreadOpenContext.Provider>
+      </ThreadIdentityContext.Provider>
+    );
+    return render(
+      gallery ? (
+        <CardLayoutProvider value="gallery">{node}</CardLayoutProvider>
+      ) : (
+        node
+      ),
+    );
+  }
+
+  function actionSlots(el: HTMLElement): (string | undefined)[] {
+    return [...el.querySelectorAll<HTMLButtonElement>('button')]
+      .map((button) => button.dataset.slot)
+      .filter(
+        (slot) =>
+          slot === 'thread-event-archive' ||
+          slot === 'thread-event-open' ||
+          slot === 'thread-event-dismiss',
+      );
+  }
+
+  function addressLink(el: HTMLElement): HTMLAnchorElement {
+    const link = [...el.querySelectorAll<HTMLAnchorElement>('a')].find(
+      (anchor) => anchor.getAttribute('href') === ADDRESS,
+    );
+    if (link === undefined) {
+      throw new Error('no link to the address');
+    }
+    return link;
+  }
+
+  it('puts Archive first, then Open chat, then Dismiss in the gallery footer', () => {
+    const el = drawDone(true, null);
+    expect(actionSlots(el)).toEqual([
+      'thread-event-archive',
+      'thread-event-open',
+      'thread-event-dismiss',
+    ]);
+  });
+
+  it('keeps Open chat first and Archive last in the manager chat', () => {
+    const el = drawDone(false, null);
+    expect(actionSlots(el)).toEqual([
+      'thread-event-open',
+      'thread-event-dismiss',
+      'thread-event-archive',
+    ]);
+  });
+
+  it('shortens a long address in the gallery, keeping the whole address as its link', () => {
+    const el = drawDone(true, `Design note: ${ADDRESS}`);
+    const link = addressLink(el);
+    expect(link.getAttribute('href')).toBe(ADDRESS);
+    expect(link.getAttribute('title')).toBe(ADDRESS);
+    expect(link.textContent).not.toBe(ADDRESS);
+    expect(link.textContent.startsWith('docs.example.com/')).toBe(true);
+  });
+
+  it('keeps the whole address as the link text in the manager chat', () => {
+    const el = drawDone(false, `Design note: ${ADDRESS}`);
+    expect(addressLink(el).textContent).toBe(ADDRESS);
+  });
+});
+
+describe("ThreadEventCard — a finished thread drawn as the graph's card", () => {
+  const CREW: ThreadIdentity = {
+    ...PELICAN,
+    face: {
+      kind: 'team',
+      total: 4,
+      people: [
+        { key: 'lead', name: 'Lead' },
+        { key: 'senior', name: 'Senior Engineer' },
+        { key: 'qa', name: 'QA' },
+      ],
+    },
+    isTeam: true,
+    agentLabel: 'Dev Team',
+  };
+
+  it("heads it with the node's full head: the title folds onto two lines instead of being cut beside the labels", () => {
+    const el = render(
+      <ThreadIdentityContext.Provider value={IDENTITIES}>
+        <ThreadEventCard kind="done" runId="r-pelican" title="Pelican" />
+      </ThreadIdentityContext.Provider>,
+    );
+    const head = el.querySelector<HTMLElement>(
+      '[data-slot="thread-event-head"]',
+    )!;
+    expect(head.dataset.compact).toBeUndefined();
+    const title = el.querySelector('[data-slot="thread-event-title"]')!;
+    expect(title.className).toContain('line-clamp-2');
+    expect(title.className).not.toContain('truncate');
+    expect(
+      title.parentElement?.contains(
+        el.querySelector('[data-slot="thread-event-project"]'),
+      ),
+    ).toBe(false);
+  });
+
+  it('says Done once, in its event line, with no status chip in its head', () => {
+    const finished: ThreadIdentity = {
+      ...PELICAN,
+      status: { attention: 'done', text: 'Done' },
+    };
+    const el = render(
+      <ThreadIdentityContext.Provider
+        value={new Map([['r-pelican', finished]])}>
+        <ThreadEventCard kind="done" runId="r-pelican" title="Pelican" />
+      </ThreadIdentityContext.Provider>,
+    );
+
+    expect(el.querySelector('[data-slot="thread-event-status"]')).toBeNull();
+    expect(el.textContent?.match(/Done/g)).toHaveLength(1);
+    expect(
+      el.querySelector('[data-slot="thread-event-project"]'),
+    ).not.toBeNull();
+  });
+
+  it('keeps the one-line head on every other event', () => {
+    const el = render(
+      <ThreadIdentityContext.Provider value={IDENTITIES}>
+        <ThreadEventCard kind="received" runId="r-pelican" title="Pelican" />
+      </ThreadIdentityContext.Provider>,
+    );
+    expect(
+      el.querySelector<HTMLElement>('[data-slot="thread-event-head"]')?.dataset
+        .compact,
+    ).toBe('true');
+  });
+
+  it("shows a team thread's members' faces, as its node does", () => {
+    const el = render(
+      <ThreadIdentityContext.Provider value={new Map([['r-crew', CREW]])}>
+        <ThreadEventCard kind="done" runId="r-crew" title="Crew" />
+      </ThreadIdentityContext.Provider>,
+    );
+    const face = el.querySelector<HTMLElement>(
+      '[data-slot="thread-event-face"]',
+    )!;
+    expect(face.dataset.face).toBe('team');
+    expect(face.dataset.size).toBe('md');
+    expect(face.getAttribute('aria-label')).toBe('4 members');
+  });
+
+  it('puts the time it finished and its actions in a foot, Archive worded with its icon', () => {
+    const el = render(
+      <ThreadDoneDismissalsContext.Provider
+        value={{ through: new Map(), finishes: new Map(), dismiss: vi.fn() }}>
+        <ThreadArchiveContext.Provider value={() => vi.fn()}>
+          <ThreadOpenContext.Provider value={vi.fn()}>
+            <ThreadIdentityContext.Provider value={IDENTITIES}>
+              <ThreadEventCard
+                kind="done"
+                runId="r-pelican"
+                title="Pelican"
+                text="Merged."
+                at="2026-11-26T09:00:00Z"
+                seq={9}
+              />
+            </ThreadIdentityContext.Provider>
+          </ThreadOpenContext.Provider>
+        </ThreadArchiveContext.Provider>
+      </ThreadDoneDismissalsContext.Provider>,
+    );
+    const foot = el.querySelector<HTMLElement>(
+      '[data-slot="thread-event-foot"]',
+    )!;
+    expect(
+      foot
+        .querySelector('[data-slot="thread-event-time"]')
+        ?.getAttribute('title'),
+    ).toContain('2026');
+    const archive = foot.querySelector<HTMLElement>(
+      '[data-slot="thread-event-archive"]',
+    )!;
+    expect(archive.textContent).toBe('Archive');
+    expect(archive.querySelector('svg')).not.toBeNull();
+    expect(
+      foot.querySelector('[data-slot="thread-event-open"]'),
+    ).not.toBeNull();
+    expect(
+      foot.querySelector('[data-slot="thread-event-dismiss"]'),
+    ).not.toBeNull();
+    expect(el.querySelector('[data-slot="thread-event-actions"]')).toBeNull();
+    expect(card(el).lastElementChild).toBe(foot);
+  });
+});
+
 describe('ThreadEventCard — archive', () => {
-  it.each(['sent', 'received', 'woken', 'done'] as const)(
-    'heads a %s event with the archive icon of its thread, once the provider offers one',
+  const ARCHIVE_CONTROLS =
+    '[data-slot="thread-head-archive"], [data-slot="thread-event-archive"], [data-slot="thread-event-unarchive"]';
+
+  it.each(['sent', 'received', 'woken'] as const)(
+    'heads a %s event with the archive icon of its thread as its one archive control',
     (kind) => {
       const el = render(
         <ThreadArchiveContext.Provider value={() => vi.fn()}>
@@ -430,10 +744,28 @@ describe('ThreadEventCard — archive', () => {
       );
 
       expect(
-        el.querySelector('[data-slot="thread-head-archive"]'),
-      ).not.toBeNull();
+        [...el.querySelectorAll<HTMLElement>(ARCHIVE_CONTROLS)].map(
+          (control) => control.dataset.slot,
+        ),
+      ).toEqual(['thread-head-archive']);
     },
   );
+
+  it('offers a finished thread one Archive control, the worded button, and no head icon beside it', () => {
+    const el = render(
+      <ThreadArchiveContext.Provider value={() => vi.fn()}>
+        <ThreadIdentityContext.Provider value={IDENTITIES}>
+          <ThreadEventCard kind="done" runId="r-pelican" title="Pelican" />
+        </ThreadIdentityContext.Provider>
+      </ThreadArchiveContext.Provider>,
+    );
+
+    expect(
+      [...el.querySelectorAll<HTMLElement>(ARCHIVE_CONTROLS)].map(
+        (control) => control.dataset.slot,
+      ),
+    ).toEqual(['thread-event-archive']);
+  });
 
   it('draws the Archive button on a finished thread only, and archives its thread from it', () => {
     const archive = vi.fn();
@@ -496,5 +828,315 @@ describe('ThreadEventCard — archive', () => {
 
     expect(el.querySelector('[data-slot="thread-head-archive"]')).toBeNull();
     expect(el.querySelector('[data-slot="thread-event-archive"]')).toBeNull();
+  });
+
+  describe('a finished thread', () => {
+    const DONE_ROW = (
+      runId: string,
+      summary: string | null,
+    ): ThreadMessageRow => ({
+      kind: 'done',
+      done: [
+        { runId, title: 'Otter', handle: 't22', summary, pullRequest: null },
+      ],
+    });
+
+    function press(el: HTMLElement, slot: string): void {
+      act(() => {
+        el.querySelector<HTMLButtonElement>(`[data-slot="${slot}"]`)!.click();
+      });
+    }
+
+    it('draws only the entry in the newest row of its thread, and nothing from an older duplicate', () => {
+      const newest = new Map([['r-otter', 9]]);
+      const old = render(
+        <ThreadDoneNewestContext.Provider value={newest}>
+          <ThreadEventRow row={DONE_ROW('r-otter', 'old')} seq={3} />
+        </ThreadDoneNewestContext.Provider>,
+      );
+      expect(old.querySelector('[data-slot="thread-event-card"]')).toBeNull();
+      expect(old.querySelector('[data-slot="thread-event-stack"]')).toBeNull();
+
+      const latest = render(
+        <ThreadDoneNewestContext.Provider value={newest}>
+          <ThreadEventRow row={DONE_ROW('r-otter', 'new')} seq={9} />
+        </ThreadDoneNewestContext.Provider>,
+      );
+      expect(card(latest).dataset.run).toBe('r-otter');
+    });
+
+    it('shows the live report in place of the frozen summary, and the frozen one without it', () => {
+      const live = render(
+        <ThreadReportsContext.Provider
+          value={new Map([['r-otter', 'Live report from the thread']])}>
+          <ThreadEventCard
+            kind="done"
+            runId="r-otter"
+            title="Otter"
+            text="Frozen summary"
+          />
+        </ThreadReportsContext.Provider>,
+      );
+      const text = live.querySelector(
+        '[data-slot="thread-event-text"]',
+      )?.textContent;
+      expect(text).toContain('Live report from the thread');
+      expect(text).not.toContain('Frozen summary');
+
+      const frozen = render(
+        <ThreadReportsContext.Provider value={new Map()}>
+          <ThreadEventCard
+            kind="done"
+            runId="r-otter"
+            title="Otter"
+            text="Frozen summary"
+          />
+        </ThreadReportsContext.Provider>,
+      );
+      expect(
+        frozen.querySelector('[data-slot="thread-event-text"]')?.textContent,
+      ).toContain('Frozen summary');
+    });
+
+    function Dismissable({
+      initial = new Map(),
+      seq,
+      newest,
+      onDismiss = () => undefined,
+    }: {
+      initial?: ReadonlyMap<string, number>;
+      seq: number;
+      newest: ReadonlyMap<string, number>;
+      onDismiss?: (runId: string, seq: number | null) => void;
+    }): React.ReactElement {
+      const [through, setThrough] = useState(initial);
+      const dismissals: ThreadDoneDismissals = {
+        through,
+        finishes: new Map(),
+        dismiss: (runId, dismissedSeq) => {
+          onDismiss(runId, dismissedSeq);
+          if (dismissedSeq !== null) {
+            setThrough(new Map(through).set(runId, dismissedSeq));
+          }
+        },
+      };
+      return (
+        <ThreadDoneDismissalsContext.Provider value={dismissals}>
+          <ThreadDoneNewestContext.Provider value={newest}>
+            <ThreadEventRow row={DONE_ROW('r-otter', 'Finished')} seq={seq} />
+          </ThreadDoneNewestContext.Provider>
+        </ThreadDoneDismissalsContext.Provider>
+      );
+    }
+
+    function finishDismissals(
+      finishes: ReadonlyMap<string, string | null>,
+      dismiss: ThreadDoneDismissals['dismiss'] = vi.fn(),
+    ): ThreadDoneDismissals {
+      return { through: new Map(), finishes, dismiss };
+    }
+
+    it("draws nothing for the newest row while the board names the finish dismissed from the gallery, and the card again for the thread's next finish", () => {
+      const row = (finishKey: string): HTMLElement =>
+        render(
+          <ThreadDoneDismissalsContext.Provider
+            value={finishDismissals(new Map([['r-otter', 'fk-1']]))}>
+            <ThreadFinishKeysContext.Provider
+              value={new Map([['r-otter', finishKey]])}>
+              <ThreadDoneNewestContext.Provider
+                value={new Map([['r-otter', 20]])}>
+                <ThreadEventRow
+                  row={DONE_ROW('r-otter', 'Finished')}
+                  seq={20}
+                />
+              </ThreadDoneNewestContext.Provider>
+            </ThreadFinishKeysContext.Provider>
+          </ThreadDoneDismissalsContext.Provider>,
+        );
+
+      expect(
+        row('fk-1').querySelector('[data-slot="thread-event-card"]'),
+      ).toBeNull();
+      expect(card(row('fk-2')).dataset.run).toBe('r-otter');
+    });
+
+    it('dismisses the finish itself from a card with no row, as the gallery draws it, once the board names the finish', () => {
+      const dismiss = vi.fn();
+      const withFinish = render(
+        <ThreadDoneDismissalsContext.Provider
+          value={finishDismissals(new Map(), dismiss)}>
+          <ThreadFinishKeysContext.Provider
+            value={new Map([['r-otter', 'fk-1']])}>
+            <ThreadEventCard kind="done" runId="r-otter" title="Otter" />
+          </ThreadFinishKeysContext.Provider>
+        </ThreadDoneDismissalsContext.Provider>,
+      );
+      press(withFinish, 'thread-event-dismiss');
+      expect(dismiss).toHaveBeenCalledWith('r-otter', null);
+
+      const unknown = render(
+        <ThreadDoneDismissalsContext.Provider
+          value={finishDismissals(new Map(), dismiss)}>
+          <ThreadEventCard kind="done" runId="r-otter" title="Otter" />
+        </ThreadDoneDismissalsContext.Provider>,
+      );
+      expect(
+        unknown.querySelector('[data-slot="thread-event-dismiss"]'),
+      ).toBeNull();
+    });
+
+    it('removes the card on Dismiss, handing the daemon its thread and row, with no fold left behind', () => {
+      const dismissed: [string, number | null][] = [];
+      const el = render(
+        <Dismissable
+          seq={9}
+          newest={new Map([['r-otter', 9]])}
+          onDismiss={(runId, seq) => dismissed.push([runId, seq])}
+        />,
+      );
+      expect(
+        el
+          .querySelector('[data-slot="thread-event-dismiss"]')
+          ?.getAttribute('title'),
+      ).toBe(
+        "Remove this card on every device; the thread's next finish brings a new one",
+      );
+
+      press(el, 'thread-event-dismiss');
+
+      expect(dismissed).toEqual([['r-otter', 9]]);
+      expect(el.querySelector('[data-slot="thread-event-card"]')).toBeNull();
+      expect(
+        el.querySelector('[data-slot="thread-event-dismissed"]'),
+      ).toBeNull();
+    });
+
+    it('draws nothing for a card the daemon says was dismissed, on any device', () => {
+      const el = render(
+        <Dismissable
+          initial={new Map([['r-otter', 9]])}
+          seq={9}
+          newest={new Map([['r-otter', 9]])}
+        />,
+      );
+      expect(el.querySelector('[data-slot="thread-event-card"]')).toBeNull();
+    });
+
+    it("draws the thread's next finish as a new card after its last one was dismissed", () => {
+      const el = render(
+        <Dismissable
+          initial={new Map([['r-otter', 9]])}
+          seq={14}
+          newest={new Map([['r-otter', 14]])}
+        />,
+      );
+      expect(card(el).dataset.run).toBe('r-otter');
+      expect(
+        el.querySelector('[data-slot="thread-event-dismiss"]'),
+      ).not.toBeNull();
+    });
+
+    it('offers no Dismiss where no dismissal is kept, outside the manager chat', () => {
+      const el = render(
+        <ThreadEventRow row={DONE_ROW('r-otter', 'Finished')} seq={9} />,
+      );
+      expect(card(el).dataset.run).toBe('r-otter');
+      expect(el.querySelector('[data-slot="thread-event-dismiss"]')).toBeNull();
+    });
+
+    it('offers Dismiss on a finished thread only', () => {
+      const sent = render(
+        <ThreadEventCard kind="sent" runId="r-otter" title="Otter" />,
+      );
+      expect(
+        sent.querySelector('[data-slot="thread-event-dismiss"]'),
+      ).toBeNull();
+    });
+  });
+});
+
+describe('ThreadEventCard — archived Done card', () => {
+  const slot = (el: HTMLElement, name: string) =>
+    el.querySelector<HTMLButtonElement>(`[data-slot="${name}"]`);
+
+  function drawDone(
+    archived: ThreadArchived | null,
+    unarchive: () => void,
+  ): React.ReactElement {
+    return (
+      <ThreadArchivedContext.Provider value={archived}>
+        <ThreadArchiveContext.Provider value={() => vi.fn()}>
+          <ThreadUnarchiveContext.Provider value={() => unarchive}>
+            <ThreadOpenContext.Provider value={() => undefined}>
+              <ThreadEventCard
+                kind="done"
+                runId="r-otter"
+                title="Otter"
+                text="Frozen summary"
+              />
+            </ThreadOpenContext.Provider>
+          </ThreadUnarchiveContext.Provider>
+        </ThreadArchiveContext.Provider>
+      </ThreadArchivedContext.Provider>
+    );
+  }
+
+  it('shows the Archived badge and Unarchive, no Archive and no summary, and unarchives through the provided action', () => {
+    const unarchive = vi.fn();
+    const el = render(
+      drawDone(new Map([['r-otter', '2026-11-20T10:00:00Z']]), unarchive),
+    );
+
+    expect(
+      el.querySelector('[data-slot="thread-archived-badge"]')?.textContent,
+    ).toBe('Archived');
+    expect(
+      [
+        ...el.querySelectorAll<HTMLElement>(
+          '[data-slot="thread-head-archive"], [data-slot="thread-event-archive"], [data-slot="thread-event-unarchive"]',
+        ),
+      ].map((control) => control.dataset.slot),
+    ).toEqual(['thread-event-unarchive']);
+    expect(slot(el, 'thread-event-open')).not.toBeNull();
+    expect(el.querySelector('[data-slot="thread-event-text"]')).toBeNull();
+    expect(
+      el.querySelector('[data-slot="thread-event-archived"]')?.className,
+    ).toContain('opacity-70');
+
+    act(() => slot(el, 'thread-event-unarchive')!.click());
+    expect(unarchive).toHaveBeenCalledTimes(1);
+  });
+
+  it('flips back to the whole card when the same card sees the map change to null', () => {
+    let setMap: (next: ThreadArchived) => void = () => undefined;
+    function Flip(): React.ReactElement {
+      const [map, set] = useState<ThreadArchived>(
+        new Map([['r-otter', '2026-11-20T10:00:00Z']]),
+      );
+      setMap = set;
+      return drawDone(map, vi.fn());
+    }
+    const el = render(<Flip />);
+    expect(
+      el.querySelector('[data-slot="thread-archived-badge"]'),
+    ).not.toBeNull();
+
+    act(() => setMap(new Map([['r-otter', null]])));
+    expect(el.querySelector('[data-slot="thread-archived-badge"]')).toBeNull();
+    expect(
+      [
+        ...el.querySelectorAll<HTMLElement>(
+          '[data-slot="thread-head-archive"], [data-slot="thread-event-archive"], [data-slot="thread-event-unarchive"]',
+        ),
+      ].map((control) => control.dataset.slot),
+    ).toEqual(['thread-event-archive']);
+    expect(
+      el.querySelector('[data-slot="thread-event-text"]')?.textContent,
+    ).toContain('Frozen summary');
+  });
+
+  it('does not dim a thread the map has not read yet', () => {
+    const el = render(drawDone(new Map(), vi.fn()));
+    expect(el.querySelector('[data-slot="thread-event-archived"]')).toBeNull();
   });
 });

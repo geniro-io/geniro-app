@@ -21,9 +21,43 @@ describe('openNodeTurns', () => {
     ]);
 
     expect(turns).toEqual([
-      { memberId: 'a', callId: null },
-      { memberId: 'b', callId: 'c1' },
+      { memberId: 'a', callId: null, stretchOpen: false },
+      { memberId: 'b', callId: 'c1', stretchOpen: false },
     ]);
+  });
+
+  it('reads a second running row on an open call as that same turn, so one ending settles it', () => {
+    const turns = openNodeTurns([
+      row('status', 'b', { nodeId: 'b', status: 'running', callId: 'c1' }),
+      row('status', 'b', { nodeId: 'b', status: 'running', callId: 'c1' }),
+      row('status', 'b', { nodeId: 'b', status: 'completed', callId: 'c1' }),
+    ]);
+
+    expect(turns).toEqual([]);
+  });
+
+  it('names a stretch the callee runs by itself inside its call until a turn ending ends it', () => {
+    const stretch = row('status', 'b', {
+      nodeId: 'b',
+      status: 'running',
+      callId: 'c1',
+      offTurn: true,
+    });
+    const open = [
+      row('status', 'b', { nodeId: 'b', status: 'running', callId: 'c1' }),
+      row('turn_complete', 'b', { usage: null, callId: 'c1' }),
+      stretch,
+    ];
+
+    expect(openNodeTurns(open)).toEqual([
+      { memberId: 'b', callId: 'c1', stretchOpen: true },
+    ]);
+    expect(
+      openNodeTurns([
+        ...open,
+        row('turn_complete', 'b', { usage: null, callId: 'c1' }),
+      ]),
+    ).toEqual([{ memberId: 'b', callId: 'c1', stretchOpen: false }]);
   });
 
   it('never lets a start-less terminal row settle a later turn', () => {
@@ -32,7 +66,9 @@ describe('openNodeTurns', () => {
       row('status', 'a', { nodeId: 'a', status: 'running' }),
     ]);
 
-    expect(turns).toEqual([{ memberId: 'a', callId: null }]);
+    expect(turns).toEqual([
+      { memberId: 'a', callId: null, stretchOpen: false },
+    ]);
   });
 });
 
@@ -114,6 +150,35 @@ describe('openCalls', () => {
 
     expect(calls.map((call) => call.member)).toEqual([null, null, null]);
   });
+
+  it("names the member of a call's newest hand-off, and leaves other calls on their start's", () => {
+    const calls = openCalls(
+      [
+        row('call_started', 'orch', {
+          callId: 'moved',
+          callerNodeId: 'orch',
+          calleeNodeId: 'critic',
+          member: 1,
+        }),
+        row('call_started', 'orch', {
+          callId: 'stayed',
+          callerNodeId: 'orch',
+          calleeNodeId: 'critic',
+          member: 1,
+        }),
+      ],
+      [
+        row('system', 'critic', { callId: 'moved', member: 2 }),
+        row('system', 'critic', { callId: 'moved', member: 3 }),
+        row('system', 'critic', { callId: 'elsewhere', member: 2 }),
+      ],
+    );
+
+    expect(calls.map((call) => [call.callId, call.member])).toEqual([
+      ['moved', 3],
+      ['stayed', 1],
+    ]);
+  });
 });
 
 describe('OPEN_WORK_KINDS', () => {
@@ -138,6 +203,13 @@ describe('OPEN_WORK_KINDS', () => {
         callerNodeId: 'a',
         calleeNodeId: 'b',
       }),
+      row('status', 'b', {
+        nodeId: 'b',
+        status: 'running',
+        callId: 'c3',
+        offTurn: true,
+      }),
+      row('turn_complete', 'b', { usage: null, callId: 'c3' }),
     ];
     const kinds: readonly string[] = OPEN_WORK_KINDS;
     const loaded = transcript.filter((item) => kinds.includes(item.kind));
@@ -146,7 +218,8 @@ describe('OPEN_WORK_KINDS', () => {
     expect(openCalls(loaded)).toEqual(openCalls(transcript));
     expect(openCalls(transcript).map((call) => call.callId)).toEqual(['c2']);
     expect(openNodeTurns(transcript)).toEqual([
-      { memberId: 'a', callId: null },
+      { memberId: 'a', callId: null, stretchOpen: false },
+      { memberId: 'b', callId: 'c3', stretchOpen: false },
     ]);
   });
 });

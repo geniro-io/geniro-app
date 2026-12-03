@@ -45,7 +45,6 @@ export interface ThreadMessageDraft {
   fromMember: string | null;
   toRunId: string;
   text: string;
-  wake: boolean;
   /** Until when the first reply from the receiver may wake the sender past its budgets. */
   replyCreditUntil?: Date | null;
 }
@@ -156,7 +155,7 @@ export class ThreadInboxService {
         fromSessionKey: hostWakeSessionKey(draft.from),
         toRunId: draft.toRunId,
         text,
-        wake: draft.wake,
+        wake: true,
         replyCreditUntil: draft.replyCreditUntil ?? null,
       },
       em,
@@ -329,11 +328,11 @@ export class ThreadInboxService {
     }));
   }
 
-  /**
-   * The user asked for a waiting message now: from here on it may open a turn,
-   * whatever its sender asked. Answers the row as it now stands.
-   */
-  async requestWake(runId: string, messageId: string): Promise<ThreadMessage> {
+  /** The waiting message the user asked for now, as it stands. */
+  async waitingMessage(
+    runId: string,
+    messageId: string,
+  ): Promise<ThreadMessage> {
     const em = this.em.fork();
     const row = await this.messages.getById(messageId, em);
     if (row === null || row.toRunId !== runId || row.status !== 'waiting') {
@@ -341,10 +340,6 @@ export class ThreadInboxService {
         'THREAD_MESSAGE_NOT_FOUND',
         `no message ${messageId} waits in ${runId}`,
       );
-    }
-    if (!row.wake) {
-      await this.messages.markWake(row.id, em);
-      row.wake = true;
     }
     return row;
   }

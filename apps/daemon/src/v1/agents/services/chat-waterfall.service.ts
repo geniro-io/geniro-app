@@ -26,6 +26,16 @@ import { ItemDao } from '../dao/item.dao';
 import { NodeStateDao } from '../dao/node-state.dao';
 import { RunDao } from '../dao/run.dao';
 import { isUserQuestion } from '../utils/approval-answer';
+import {
+  type CardTime,
+  cardTimeOf,
+  type ClosedCard,
+  closedCards,
+  heldMs,
+  holdsWithin,
+  workedByAgent,
+  workedNetOfCards,
+} from '../utils/card-holds';
 import { asBoolean, asNumber, asRecord, asString } from '../utils/json-util';
 import { splitOf } from '../utils/model-costs';
 import { delegateIdOf } from '../utils/open-delegates';
@@ -52,6 +62,8 @@ import {
   turnAgentKindOf,
   turnMemberOf,
   USAGE_ITEM_KINDS,
+  type UsageFigures,
+  usageFiguresFrom,
 } from '../utils/usage-figures';
 import { PolledSpendService } from './polled-spend.service';
 import { RunKindRowsCache } from './run-kind-rows.cache';
@@ -245,7 +257,7 @@ export class ChatWaterfallService {
     const finished = foldTurns(payloadRows, laneRows(spine), pooled);
     const unfinished =
       run.teamId === null
-        ? foldUnfinishedChatTurns(spine, working, to)
+        ? foldUnfinishedChatTurns(spine, payloadRows, working, to)
         : foldUnfinishedNodeTurns(
             [...payloadRows, ...handOffs].sort((a, b) => a.seq - b.seq),
             finished.ends,
@@ -253,15 +265,20 @@ export class ChatWaterfallService {
             to,
             pooled,
           );
-    const turns = withToolCounts(
-      [...finished.turns, ...unfinished].sort(
-        (a, b) => Date.parse(a.startedAt) - Date.parse(b.startedAt),
+    const closed = closedCards(payloadRows);
+    const waits = foldWaits(closed);
+    const cards = cardTimeOf(closed);
+    const turns = withHolds(
+      withToolCounts(
+        [...finished.turns, ...unfinished].sort(
+          (a, b) => Date.parse(a.startedAt) - Date.parse(b.startedAt),
+        ),
+        spine,
+        delegated,
       ),
-      spine,
-      delegated,
+      cards,
     );
     const calls = foldCalls(payloadRows, working, to);
-    const waits = foldWaits(payloadRows);
     const delegates = foldDelegates(payloadRows);
     // A CHAT is decided by the run, never by the emptiness of `nodeStates` —
     // and that distinction is the whole of a defect this shipped with.
@@ -309,7 +326,9 @@ export class ChatWaterfallService {
     }
 
     const lanes = foldLanes({
-      selfPricedCost: selfPricedCost(payloadRows, agentKinds, pollsSpend),
+      spend: spendByMember(payloadRows, agentKinds, pollsSpend),
+      warmed: warmupsByMember(isChat ? [] : nodeStates),
+      worked: workedByAgent(payloadRows, cards),
       spine,
       delegated,
       turnStarts: laneTurnStarts(payloadRows),
@@ -336,11 +355,14 @@ export class ChatWaterfallService {
       // REPLACES, while a team's self-pricing members priced their own turns
       // and the polled member's bill goes on top.
       totals: withPolledSpend(
-        sumUsagePayloads(
-          payloadRows
-            .filter((row) => carriesUsage(row.kind))
-            .map((row) => row.payload),
-        ),
+        {
+          ...sumUsagePayloads(
+            payloadRows
+              .filter((row) => carriesUsage(row.kind))
+              .map((row) => row.payload),
+          ),
+          workedMs: workedNetOfCards(payloadRows, cards),
+        },
         // A team's own figure judged per TURN, as `ChatMetricsService`
         // totals it: a polled CLI's turns are its bill's to account for.
         sumUsagePayloads(
@@ -538,6 +560,8 @@ function foldTurns(
       toolCalls: 0,
       delegateToolCalls: 0,
       durationMs,
+      workedMs: durationMs,
+      holds: [],
       apiMs: asNumber(usage.apiMs),
       ttftMs: asNumber(usage.ttftMs),
       timeToRequestMs: asNumber(usage.timeToRequestMs),
@@ -631,9 +655,34 @@ function turnKey(memberId: string | null, callId: string | null): string {
 }
 
 /**
- * A turn bracketed by rows rather than reported by its CLI: a span and an
- * outcome, and no figure — the CLI states those only on the `turn_complete`
- * this turn never wrote.
+ * What the usage rows ending a bracketed turn spent — its `error` or its
+ * `turn_cancelled`, the rows the lane is priced from too.
+ */
+interface TurnSpend {
+  costUsd: number | null;
+  estimatedCostUsd: number | null;
+}
+
+function addSpend(
+  spend: TurnSpend | undefined,
+  figures: UsageFigures | null,
+): TurnSpend | undefined {
+  if (figures === null) {
+    return spend;
+  }
+  return {
+    costUsd: addMeasured(spend?.costUsd ?? null, figures.costUsd),
+    estimatedCostUsd: addMeasured(
+      spend?.estimatedCostUsd ?? null,
+      figures.estimatedCostUsd,
+    ),
+  };
+}
+
+/**
+ * A turn bracketed by rows rather than reported by its CLI: a span, an
+ * outcome and what its own usage rows spent — the CLI states its other figures
+ * only on the `turn_complete` this turn never wrote.
  *
  * Null for a span past what the card will draw, on `foldTurns`' own bound.
  */
@@ -646,6 +695,7 @@ function bracketedTurn(
   seq: number,
   member: TurnMember | null,
   callId: string | null,
+  spent: TurnSpend | null,
 ): RunWaterfallTurn | null {
   const durationMs = Math.max(0, endMs - startMs);
   if (durationMs > MAX_SPAN_MS) {
@@ -661,12 +711,14 @@ function bracketedTurn(
     toolCalls: 0,
     delegateToolCalls: 0,
     durationMs,
+    workedMs: durationMs,
+    holds: [],
     apiMs: null,
     ttftMs: null,
     timeToRequestMs: null,
     numTurns: null,
-    costUsd: null,
-    estimatedCostUsd: null,
+    costUsd: spent?.costUsd ?? null,
+    estimatedCostUsd: spent?.estimatedCostUsd ?? null,
     modelCosts: null,
     model: null,
     member,
@@ -711,6 +763,7 @@ function foldUnfinishedNodeTurns(
   // ended without a `turn_complete`.
   const members = new Map<string, TurnMember | null>();
   const handedTo = new Map<string, TurnMember | null>();
+  const spent = new Map<string, TurnSpend>();
   const out: RunWaterfallTurn[] = [];
   const settle = (
     key: string,
@@ -723,6 +776,8 @@ function foldUnfinishedNodeTurns(
     endMs: number,
     outcome: RunWaterfallTurn['outcome'],
   ): void => {
+    const spend = spent.get(key) ?? null;
+    spent.delete(key);
     const reported = (ends.get(key) ?? []).some(
       (ended) => ended >= started.startMs && ended <= endMs,
     );
@@ -737,6 +792,7 @@ function foldUnfinishedNodeTurns(
       started.seq,
       members.get(key) ?? null,
       started.callId,
+      spend,
     );
     if (turn !== null) {
       out.push(turn);
@@ -775,6 +831,10 @@ function foldUnfinishedNodeTurns(
         const key = turnKey(row.memberId, asString(body?.callId));
         if (open.has(key)) {
           members.set(key, poolMemberOf(pooled, row.memberId, body));
+          const spend = addSpend(spent.get(key), usageFiguresFrom(body));
+          if (spend !== undefined) {
+            spent.set(key, spend);
+          }
         }
       }
       continue;
@@ -816,6 +876,7 @@ function foldUnfinishedNodeTurns(
     ) {
       settle(key, started, atMs, status);
     }
+    spent.delete(key);
   }
   if (working) {
     for (const [key, started] of open) {
@@ -836,12 +897,22 @@ function foldUnfinishedNodeTurns(
  */
 function foldUnfinishedChatTurns(
   spine: readonly SpineRow[],
+  payloadRows: readonly PayloadRow[],
   working: boolean,
   to: number,
 ): RunWaterfallTurn[] {
+  const usageAt = new Map(
+    payloadRows
+      .filter((row) => carriesUsage(row.kind))
+      .map((row) => [row.seq, usageFiguresFrom(parsed(row.payload))]),
+  );
   const out: RunWaterfallTurn[] = [];
   let open: { atMs: number; seq: number } | null = null;
-  const close = (endMs: number, outcome: RunWaterfallTurn['outcome']): void => {
+  const close = (
+    endMs: number,
+    outcome: RunWaterfallTurn['outcome'],
+    closingSeq: number | null,
+  ): void => {
     if (open === null) {
       return;
     }
@@ -853,6 +924,9 @@ function foldUnfinishedChatTurns(
       open.seq,
       null,
       null,
+      closingSeq === null
+        ? null
+        : (addSpend(undefined, usageAt.get(closingSeq) ?? null) ?? null),
     );
     if (turn !== null) {
       out.push(turn);
@@ -868,12 +942,12 @@ function foldUnfinishedChatTurns(
     } else if (row.kind === 'turn_complete') {
       open = null;
     } else if (row.kind === 'error' || row.kind === 'turn_cancelled') {
-      close(atMs, row.kind === 'error' ? 'failed' : 'cancelled');
+      close(atMs, row.kind === 'error' ? 'failed' : 'cancelled', row.seq);
       open = null;
     }
   }
   if (working) {
-    close(to, 'running');
+    close(to, 'running', null);
   }
   return out;
 }
@@ -1141,60 +1215,26 @@ function boundedLabel(value: string | null): string | null {
 }
 
 /**
- * An approval card and the verdict that answered it.
- *
- * A card the user never answered has no span: its stretch has not ended, and
- * drawing it to the end of the run would report a wait nobody has finished
- * waiting as though they had.
+ * An approval card and the verdict that answered it (`closedCards`). A card the
+ * user never answered has no span.
  */
-function foldWaits(rows: readonly PayloadRow[]): RunWaterfallWait[] {
-  const open = new Map<
-    string,
-    { row: PayloadRow; body: Record<string, unknown> }
-  >();
-  const out: RunWaterfallWait[] = [];
-  for (const row of rows) {
-    const body = parsed(row.payload);
-    const id = asString(body?.id);
-    if (body === null || id === null) {
-      continue;
-    }
-    if (row.kind === 'approval_request') {
-      open.set(id, { row, body });
-      continue;
-    }
-    if (row.kind !== 'approval_verdict') {
-      continue;
-    }
-    const started = open.get(id);
-    if (started === undefined) {
-      continue;
-    }
-    open.delete(id);
-    out.push({
-      memberId: started.row.memberId,
-      // TWO ways a card is a question, because the two channels state it
-      // differently: a CLI with a question tool of its own sets the flag, while
-      // a question raised through geniro's own `ask_user_question` names that
-      // tool and sets nothing — so reading the flag alone labelled every
-      // host-raised question a permission request.
-      question:
-        asBoolean(started.body.requiresUserInteraction) === true ||
-        isUserQuestion(
-          HOST_QUESTION_TOOL,
-          asString(started.body.toolName) ?? '',
-        ),
-      toolName: asString(started.body.toolName),
-      allowed: asBoolean(body.allow),
-      startedAt: started.row.createdAt.toISOString(),
-      seq: started.row.seq,
-      durationMs: Math.max(
-        0,
-        row.createdAt.getTime() - started.row.createdAt.getTime(),
-      ),
-    });
-  }
-  return out;
+function foldWaits(cards: readonly ClosedCard[]): RunWaterfallWait[] {
+  return cards.map((card) => ({
+    memberId: card.memberId,
+    // TWO ways a card is a question, because the two channels state it
+    // differently: a CLI with a question tool of its own sets the flag, while
+    // a question raised through geniro's own `ask_user_question` names that
+    // tool and sets nothing — so reading the flag alone labelled every
+    // host-raised question a permission request.
+    question:
+      asBoolean(card.request.requiresUserInteraction) === true ||
+      isUserQuestion(HOST_QUESTION_TOOL, asString(card.request.toolName) ?? ''),
+    toolName: asString(card.request.toolName),
+    allowed: asBoolean(card.verdict.allow),
+    startedAt: new Date(card.startMs).toISOString(),
+    seq: card.seq,
+    durationMs: card.endMs - card.startMs,
+  }));
 }
 
 /**
@@ -1281,43 +1321,121 @@ function laneTurnStarts(
 }
 
 /**
- * Per lane, the cost of the turns run on a CLI that prices itself — what a
- * priced polled bill is ADDED to. Judged per TURN: a pooled member's calls run on
- * several CLIs, and a turn another member ran names its own (`turnAgentKindOf`).
+ * What one member's usage rows spent: the figures its lane is priced from.
  */
-function selfPricedCost(
+interface MemberSpend {
+  /** The rows that priced themselves; a polled bill is added on top ({@link laneCost}). */
+  selfPricedCostUsd: number | null;
+  /** Every row the member wrote with an estimate, as the header sums them. */
+  estimatedCostUsd: number | null;
+}
+
+/**
+ * What each member's usage rows spent, read off EVERY usage row it wrote: a
+ * turn the lane draws, a failed attempt, a cancelled one. The header sums all of
+ * them, so a lane counting only its drawn turns would not add up to the run. A
+ * row of a polled-spend CLI is left out of the self-priced figure, since that
+ * CLI's bill is its price.
+ */
+function spendByMember(
   rows: readonly PayloadRow[],
   agentKinds: ReadonlyMap<string | null, AgentKind | null>,
   pollsSpend: (kind: string | null) => boolean,
-): Map<string | null, number> {
-  const costs = new Map<string | null, number>();
+): Map<string | null, MemberSpend> {
+  const spend = new Map<string | null, MemberSpend>();
   for (const row of rows) {
     if (!carriesUsage(row.kind)) {
       continue;
     }
     const body = parsed(row.payload);
-    const cost = asNumber(asRecord(body?.usage)?.costUsd);
-    if (
-      cost === null ||
-      pollsSpend(turnAgentKindOf(body) ?? agentKinds.get(row.memberId) ?? null)
-    ) {
+    const figures = usageFiguresFrom(body);
+    if (figures === null) {
       continue;
     }
-    costs.set(row.memberId, (costs.get(row.memberId) ?? 0) + cost);
+    const current = spend.get(row.memberId) ?? {
+      selfPricedCostUsd: null,
+      estimatedCostUsd: null,
+    };
+    const selfPriced =
+      figures.costUsd !== null &&
+      !pollsSpend(
+        turnAgentKindOf(body) ?? agentKinds.get(row.memberId) ?? null,
+      );
+    spend.set(row.memberId, {
+      selfPricedCostUsd: selfPriced
+        ? addMeasured(current.selfPricedCostUsd, figures.costUsd)
+        : current.selfPricedCostUsd,
+      estimatedCostUsd: addMeasured(
+        current.estimatedCostUsd,
+        figures.estimatedCostUsd,
+      ),
+    });
   }
-  return costs;
+  return spend;
+}
+
+/** A total with one measured figure added; an unmeasured figure adds nothing. */
+function addMeasured(
+  total: number | null,
+  figure: number | null,
+): number | null {
+  return figure === null ? total : (total ?? 0) + figure;
 }
 
 /**
- * A lane's price: a priced polled bill plus what its self-pricing turns cost
- * (the bill alone on a lane with none), else the lane's own priced turns.
+ * A lane's price: its self-priced spend with a priced polled bill added on top
+ * (the bill alone on a lane with none). Null, not 0, when neither was measured:
+ * reporting unmeasured work as free is a claim about money nothing made.
  */
 function laneCost(
   polled: number | null,
-  turns: number | null,
   selfPriced: number | null,
 ): number | null {
-  return polled === null ? turns : polled + (selfPriced ?? 0);
+  return polled === null ? selfPriced : polled + (selfPriced ?? 0);
+}
+
+/** Each member's node-state warm-ups, the spend {@link addPromptCacheWarmupSpend} adds to its lane. */
+function warmupsByMember(
+  states: readonly {
+    memberId: string | null;
+    promptCacheWarmupCostUsd: number;
+  }[],
+): Map<string | null, PromptCacheWarmupSpent[]> {
+  const byMember = new Map<string | null, PromptCacheWarmupSpent[]>();
+  for (const state of states) {
+    const own = byMember.get(state.memberId);
+    if (own === undefined) {
+      byMember.set(state.memberId, [state]);
+    } else {
+      own.push(state);
+    }
+  }
+  return byMember;
+}
+
+/** Each turn's card stretches, and its span less them as the time it worked. */
+function withHolds(
+  turns: readonly RunWaterfallTurn[],
+  cards: CardTime,
+): RunWaterfallTurn[] {
+  return turns.map((turn) => {
+    const startMs = Date.parse(turn.startedAt);
+    const holds = holdsWithin(
+      cards,
+      turn.memberId,
+      turn.callId,
+      startMs,
+      startMs + turn.durationMs,
+    );
+    return {
+      ...turn,
+      workedMs: Math.max(0, turn.durationMs - heldMs(holds)),
+      holds: holds.map((stretch) => ({
+        startedAt: new Date(stretch.startMs).toISOString(),
+        durationMs: stretch.endMs - stretch.startMs,
+      })),
+    };
+  });
 }
 
 /**
@@ -1339,8 +1457,12 @@ function foldLanes(input: {
   turns: readonly RunWaterfallTurn[];
   agentKinds: ReadonlyMap<string | null, AgentKind | null>;
   polledByNode: ReadonlyMap<string | null, PolledSpend>;
-  /** Per lane, what its self-pricing turns cost ({@link selfPricedCost}). */
-  selfPricedCost: ReadonlyMap<string | null, number>;
+  /** Per lane, what its usage rows spent ({@link spendByMember}). */
+  spend: ReadonlyMap<string | null, MemberSpend>;
+  /** Per lane, the prompt-cache warm-ups its member's node recorded. */
+  warmed: ReadonlyMap<string | null, readonly PromptCacheWarmupSpent[]>;
+  /** Per lane, its CLI-timed usage rows less card holds ({@link workedByAgent}). */
+  worked: ReadonlyMap<string | null, number>;
 }): RunWaterfallLane[] {
   const {
     spine,
@@ -1349,7 +1471,9 @@ function foldLanes(input: {
     turns,
     agentKinds,
     polledByNode,
-    selfPricedCost,
+    spend,
+    warmed,
+    worked,
   } = input;
   type LaneCounts = {
     toolCalls: number;
@@ -1404,32 +1528,24 @@ function foldLanes(input: {
   return (
     [...lanes.entries()]
       .map(([memberId, lane]) => {
-        const own = turns.filter((turn) => turn.memberId === memberId);
-        const costed = own.filter((turn) => turn.costUsd !== null);
-        const estimated = own.filter((turn) => turn.estimatedCostUsd !== null);
-        const timed = own.filter((turn) => turn.timingSource === 'cli');
+        const memberSpend = spend.get(memberId);
+        const priced = addPromptCacheWarmupSpend(
+          {
+            // A polled-spend lane's price is the POLLED bill plus what its other
+            // turns cost; a lane with no polled bill is priced by its own rows.
+            costUsd: laneCost(
+              polledDollars(polledByNode.get(memberId)),
+              memberSpend?.selfPricedCostUsd ?? null,
+            ),
+            estimatedCostUsd: memberSpend?.estimatedCostUsd ?? null,
+          },
+          warmed.get(memberId) ?? [],
+        );
         return {
           memberId,
           agentKind: agentKinds.get(memberId) ?? null,
-          // A polled-spend lane's price is the POLLED one — that CLI reports none
-          // per turn — plus any turn a self-pricing pool member ran, and
-          // otherwise the lane's own turns. Null, not 0, when neither exists:
-          // reporting unmeasured work as free is a claim about money nothing
-          // made.
-          costUsd: laneCost(
-            polledDollars(polledByNode.get(memberId)),
-            costed.length === 0
-              ? null
-              : costed.reduce((sum, turn) => sum + (turn.costUsd ?? 0), 0),
-            selfPricedCost.get(memberId) ?? null,
-          ),
-          estimatedCostUsd:
-            estimated.length === 0
-              ? null
-              : estimated.reduce(
-                  (sum, turn) => sum + (turn.estimatedCostUsd ?? 0),
-                  0,
-                ),
+          costUsd: priced.costUsd,
+          estimatedCostUsd: priced.estimatedCostUsd,
           // Whichever channel saw more of this lane's turns. They record
           // different moments — a status row when a turn OPENS (written by the
           // executor alone), a `turn_complete` when one ENDS — so neither is
@@ -1441,12 +1557,10 @@ function foldLanes(input: {
           turns: Math.max(lane.turnRows, turnStarts.get(memberId) ?? 0),
           toolCalls: lane.toolCalls,
           delegateToolCalls: lane.delegateToolCalls,
-          // The CLI's OWN time only. A derived span is drawn so the lane is
-          // visible; summing it here would report a measurement nobody made.
-          workedMs:
-            timed.length === 0
-              ? null
-              : timed.reduce((sum, turn) => sum + turn.durationMs, 0),
+          // The CLI's OWN time only — failed and stopped turns included — less
+          // the cards that held each turn. A derived span is drawn so the lane
+          // is visible; summing it here would report a measurement nobody made.
+          workedMs: worked.get(memberId) ?? null,
         } satisfies RunWaterfallLane;
       })
       // A lane survives on EVIDENCE OF WORK — a tool call, or a turn that can

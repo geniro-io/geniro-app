@@ -1,3 +1,4 @@
+import { formatDateTime, formatRelativeTime } from '../chats/relative-time';
 import { ThreadFace, type ThreadFaceLook } from './thread-face';
 import {
   PullRequestLabel,
@@ -5,6 +6,7 @@ import {
   type ThreadLabelsView,
   type ThreadPullRequest,
 } from './thread-labels';
+import { GALLERY_ACTION_CLASS, useCardLayout } from './transcript-card';
 import { Button } from './ui/button';
 import { cn } from './ui/utils';
 
@@ -90,10 +92,13 @@ export function ThreadHead({
   ringClassName,
   wrap = false,
   compact = false,
+  linkPullRequest,
 }: {
   identity: ThreadIdentity;
   slot: string;
   onOpen?: () => void;
+  /** Makes the pull request's label open it, where the view can open a link. */
+  linkPullRequest?: (url: string, label: React.ReactNode) => React.ReactNode;
   /** Drawn at the end of the title line. */
   aside?: React.ReactNode;
   ringClassName?: string;
@@ -114,13 +119,18 @@ export function ThreadHead({
       )}
     />
   );
-  const pullRequest =
+  const pullRequestLabel =
     identity.pullRequest === null ? null : (
       <PullRequestLabel
         pullRequest={identity.pullRequest}
         slot={`${slot}-pull-request`}
       />
     );
+  const pullRequestUrl = identity.pullRequest?.url ?? null;
+  const pullRequest =
+    pullRequestUrl === null || linkPullRequest === undefined
+      ? pullRequestLabel
+      : linkPullRequest(pullRequestUrl, pullRequestLabel);
   const trailing =
     aside === undefined ? null : (
       <span className="ml-auto flex shrink-0 items-center gap-1.5">
@@ -186,6 +196,45 @@ export function ThreadHead({
   );
 }
 
+/**
+ * A thread card's foot: when it last moved, after an optional mark, and its
+ * actions at the end of the line, off the title so the title keeps its room.
+ */
+export function ThreadFoot({
+  slot,
+  at,
+  now,
+  lead,
+  children,
+}: {
+  slot: string;
+  /** The moment the foot dates the card by; null draws no time. */
+  at: string | null;
+  now?: number;
+  /** Drawn before the time, e.g. a mark that the thread sat idle. */
+  lead?: React.ReactNode;
+  children: React.ReactNode;
+}): React.JSX.Element {
+  return (
+    <div
+      data-slot={`${slot}-foot`}
+      className="flex h-6 shrink-0 items-center justify-between gap-2">
+      {at === null ? (
+        <span />
+      ) : (
+        <span
+          data-slot={`${slot}-time`}
+          title={formatDateTime(at)}
+          className="flex min-w-0 shrink-0 items-center gap-1 text-[11.5px] whitespace-nowrap text-hint tabular-nums">
+          {lead}
+          {formatRelativeTime(at, now)}
+        </span>
+      )}
+      <span className="flex shrink-0 items-center gap-1.5">{children}</span>
+    </div>
+  );
+}
+
 /** The quiet icon buttons at the end of a thread head. */
 export function ThreadHeadIcon({
   slot,
@@ -206,7 +255,7 @@ export function ThreadHeadIcon({
       variant="ghost"
       size="icon"
       data-slot={slot}
-      className="size-6 shrink-0 text-muted-foreground hover:text-foreground [&_svg]:size-3.5"
+      className="shrink-0 text-muted-foreground hover:text-foreground [&_svg]:size-3.5"
       aria-label={label}
       title={title}
       onClick={onClick}>
@@ -216,6 +265,12 @@ export function ThreadHeadIcon({
 }
 
 /** A quiet worded action on a thread: a borderless ghost button, its icon before the word. */
+const GALLERY_VARIANT = {
+  primary: 'default',
+  secondary: 'secondary',
+  quiet: 'ghost',
+} as const;
+
 export function ThreadActionButton({
   slot,
   label,
@@ -223,6 +278,7 @@ export function ThreadActionButton({
   icon,
   children,
   onClick,
+  emphasis,
 }: {
   slot: string;
   label: string;
@@ -230,18 +286,26 @@ export function ThreadActionButton({
   icon: React.ReactNode;
   children: React.ReactNode;
   onClick: (anchor: HTMLButtonElement) => void;
+  /** How it stands among a Needs you gallery card's large footer buttons; without it, or outside the gallery, it is the small quiet press. */
+  emphasis?: keyof typeof GALLERY_VARIANT;
 }): React.JSX.Element {
+  const large = useCardLayout() === 'gallery' && emphasis !== undefined;
   return (
     <Button
       type="button"
       size="sm"
-      variant="ghost"
+      variant={large ? GALLERY_VARIANT[emphasis] : 'ghost'}
       data-slot={slot}
+      data-emphasis={large ? emphasis : undefined}
       aria-label={label}
       title={title}
-      className="h-6 shrink-0 gap-1 px-2 text-xs text-muted-foreground hover:text-foreground [&_svg]:size-3.5"
+      className={
+        large
+          ? cn(GALLERY_ACTION_CLASS, 'shrink-0')
+          : 'shrink-0 gap-1 px-2 text-xs text-muted-foreground hover:text-foreground [&_svg]:size-3.5'
+      }
       onClick={(event) => onClick(event.currentTarget)}>
-      {icon}
+      {large ? null : icon}
       {children}
     </Button>
   );

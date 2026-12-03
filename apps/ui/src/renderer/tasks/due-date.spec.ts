@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { dueDateView } from './due-date';
+import { ageWords, dueDateView } from './due-date';
 
 /** A local-time instant, so the tests read in the same frame the code works in. */
 const at = (iso: string): Date => new Date(iso);
@@ -58,5 +58,29 @@ describe('dueDateView', () => {
     expect(dueDateView('soon')).toBeNull();
     expect(dueDateView('2026-9-3')).toBeNull();
     expect(dueDateView('')).toBeNull();
+  });
+});
+
+describe('ageWords', () => {
+  const now = new Date('2026-09-30T12:00:00').getTime();
+
+  it('reads after "Created": an age with "ago", then "on" a date once it is a week old', () => {
+    expect(ageWords(new Date('2026-09-30T11:22:00').toISOString(), now)).toBe(
+      '38m ago',
+    );
+    expect(ageWords(new Date('2026-09-29T18:00:00').toISOString(), now)).toBe(
+      '18h ago',
+    );
+    expect(ageWords(new Date('2026-09-28T12:00:00').toISOString(), now)).toBe(
+      '2d ago',
+    );
+    expect(ageWords(new Date('2026-09-01T12:00:00').toISOString(), now)).toBe(
+      'on Sep 1',
+    );
+  });
+
+  it('says just now within the minute, and nothing for a time that does not parse', () => {
+    expect(ageWords(new Date(now).toISOString(), now)).toBe('just now');
+    expect(ageWords('soon', now)).toBe('');
   });
 });

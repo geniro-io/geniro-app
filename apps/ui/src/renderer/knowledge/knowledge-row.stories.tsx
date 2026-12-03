@@ -6,9 +6,16 @@ import { KnowledgeRow } from './knowledge-row';
 const meta: Meta<typeof KnowledgeRow> = {
   title: 'Knowledge/KnowledgeRow',
   component: KnowledgeRow,
+  decorators: [(story) => <div className="w-[332px] p-[6px]">{story()}</div>],
   args: {
     document: aKnowledgeHead(),
     placeName: 'Atlas',
+    place: {
+      key: 'project:p1',
+      label: 'Atlas',
+      kind: 'project',
+      color: 'blue',
+    },
     onOpen: () => {},
   },
 };
@@ -18,6 +25,8 @@ type Story = StoryObj<typeof KnowledgeRow>;
 
 export const Active: Story = {};
 
+export const Selected: Story = { args: { selected: true } };
+
 export const ChangeWaiting: Story = {
   args: { document: aKnowledgeHead({ pending: 1 }) },
 };
@@ -26,8 +35,24 @@ export const NewWaiting: Story = {
   args: { document: aKnowledgeHead({ status: 'proposed', rev: 0 }) },
 };
 
+export const SearchOnly: Story = {
+  args: { document: aKnowledgeHead({ approvedAt: null }) },
+};
+
 export const Archived: Story = {
   args: { document: aKnowledgeHead({ status: 'archived' }) },
+};
+
+export const GlobalPlace: Story = {
+  args: {
+    document: aKnowledgeHead({ place: 'global' }),
+    placeName: 'Global',
+    place: { key: 'global', label: 'Global', kind: 'global' },
+  },
+};
+
+export const SearchHighlight: Story = {
+  args: { query: 'release version' },
 };
 
 export const LongContent: Story = {
@@ -37,7 +62,6 @@ export const LongContent: Story = {
         'Release checklist for the desktop app, the daemon and every package we publish from the monorepo',
       whenToRead:
         'Cutting a release, bumping a version, writing the changelog, checking that the update feed serves the new build on both chips, and rolling a bad build back when a user reports it.',
-      handle: 'release-checklist-desktop-daemon-packages',
       bodyBytes: 248_000,
     }),
   },

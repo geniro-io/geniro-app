@@ -12,6 +12,7 @@ import type {
   GitChanges,
   GitUpstreamBase,
 } from '../shared/contracts';
+import { GITHUB_HOST } from '../shared/pull-request-ref';
 import { IGNORE_SUBMODULE_WORKTREES, readSafeConfig } from './git-safe-config';
 import { readWorktreeEntries } from './worktree-list';
 
@@ -23,7 +24,7 @@ const execFileAsync = promisify(execFile);
  * That module reads local refs for a chip the composer draws on every folder
  * change, so it is tuned to never make the user wait; a diff against a commit
  * from days ago walks the whole tree and returns text rather than a word. The
- * same split `github-prs.ts` already documents for the opposite reason — a
+ * same split `pull-requests.ts` already documents for the opposite reason — a
  * network client on a longer leash.
  */
 const DIFF_TIMEOUT_MS = 20_000;
@@ -488,13 +489,27 @@ async function defaultRemoteBranch(
   return null;
 }
 
-/** `owner/repo` of the `origin` remote, in lower case, from any URL form. */
+/**
+ * The repository path of the `origin` remote, in lower case, from any URL form:
+ * `owner/repo` on GitHub, the whole `group/subgroup/project` on any other host.
+ */
 async function originRepository(
   dir: string,
   config: readonly string[],
 ): Promise<string | null> {
-  const url = await git(dir, ['remote', 'get-url', 'origin'], config);
-  const match = /[:/]([^/:]+\/[^/]+?)(?:\.git)?\/?$/u.exec(url?.trim() ?? '');
+  const url = (await git(dir, ['remote', 'get-url', 'origin'], config))?.trim();
+  const remote =
+    /^[a-z][a-z0-9+.-]*:\/\/(?:[^@/]+@)?([^/:]+)(?::\d+)?\/(.+)$/iu.exec(
+      url ?? '',
+    ) ?? /^[^@/\s]+@([^:/]+):(.+)$/u.exec(url ?? '');
+  const path = remote?.[2]?.replace(/(?:\.git)?\/*$/u, '');
+  if (remote?.[1] !== undefined && path !== undefined && path.includes('/')) {
+    const host = remote[1].toLowerCase();
+    return (
+      host === GITHUB_HOST ? path.split('/').slice(-2).join('/') : path
+    ).toLowerCase();
+  }
+  const match = /[:/]([^/:]+\/[^/]+?)(?:\.git)?\/?$/u.exec(url ?? '');
   return match?.[1]?.toLowerCase() ?? null;
 }
 

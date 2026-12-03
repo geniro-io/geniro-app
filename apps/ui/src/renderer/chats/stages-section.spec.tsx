@@ -77,7 +77,7 @@ const DEFINITIONS: TeamStage[] = [
 const NAMES: Record<string, string> = { lead: 'Lead', reviewer: 'Reviewer' };
 const agentName = (memberId: string): string => NAMES[memberId] ?? memberId;
 
-function mount(over: Partial<RunStages> = {}): HTMLDivElement {
+function mount(over: Partial<RunStages> = {}): HTMLElement {
   container = document.createElement('div');
   document.body.appendChild(container);
   root = createRoot(container);
@@ -95,7 +95,7 @@ function mount(over: Partial<RunStages> = {}): HTMLDivElement {
       />,
     );
   });
-  return container;
+  return document.body;
 }
 
 const row = (el: HTMLElement, id: string): HTMLElement =>
@@ -159,7 +159,7 @@ describe('StagesSection', () => {
     ).toHaveLength(1);
   });
 
-  it('names every responsible member of the current stage, the first as the one who leads', () => {
+  it('names every responsible member of the current stage, in their order, marking none as a lead', () => {
     const el = mount({
       definitions: DEFINITIONS.map((stage) =>
         stage.id === 'review'
@@ -170,7 +170,7 @@ describe('StagesSection', () => {
     expect(
       row(el, 'review').querySelector('[data-slot="stage-responsible"]')
         ?.textContent,
-    ).toBe('Responsible Reviewer (leads), Lead');
+    ).toBe('Responsible Reviewer, Lead');
   });
 
   it('draws no how-to-work, goal or responsible line for a stage that defines none', () => {

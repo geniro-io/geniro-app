@@ -88,7 +88,7 @@ describe('useMemberFixes', () => {
       agent: 'codex',
       configDir: '/p/work',
     });
-    expect(container.textContent).toContain('Waiting for you to finish');
+    expect(document.body.textContent).toContain('Waiting for you to finish');
   });
 
   it('opens the MCP dialog for the problem’s agent and profile', async () => {
@@ -139,7 +139,7 @@ describe('useMemberFixes', () => {
   it('routes the setting kinds to Settings or to the member', () => {
     const { fixOf, openMember, openSettings } = mount(null);
     act(() => fixOf(problem({ kind: 'cli_missing' }))!.run());
-    expect(openSettings).toHaveBeenCalledWith('general');
+    expect(openSettings).toHaveBeenCalledWith('agents');
     const choose = fixOf(problem({ kind: 'model_not_offered' }));
     expect(choose?.label).toBe('Choose model');
     act(() => choose!.run());

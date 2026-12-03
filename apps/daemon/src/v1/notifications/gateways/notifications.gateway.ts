@@ -11,6 +11,7 @@ import {
 } from '@nestjs/websockets';
 import type { Subscription } from 'rxjs';
 import type { Server, Socket } from 'socket.io';
+import { z } from 'zod';
 
 import { cameViaRemote } from '../../../auth/remote-marker';
 import { RUNTIME_TOKEN, type RuntimeInfo } from '../../../auth/runtime';
@@ -21,6 +22,10 @@ import {
 } from '../../agents/chat.types';
 import { AgentEventBus } from '../../agents/services/agent-events.bus';
 import { ApprovalRegistry } from '../../agents/services/approval-registry';
+import {
+  CARD_REPORT_WAIT_MS,
+  CardReportsService,
+} from '../../agents/services/card-reports.service';
 import { PartialStreamService } from '../../agents/services/partial-stream.service';
 import { ResourceAlertEventBus } from '../../agents/services/resource-alert-events.bus';
 import { SubagentRecoveryService } from '../../agents/services/subagent-recovery.service';
@@ -123,6 +128,25 @@ function extractRunId(data: unknown): string | null {
 /** The room every socket of the Mac's own windows joins — never a paired device's. */
 const DESKTOP_ROOM = 'desktop';
 
+/** The key a settings card's report is matched on: the run and the card's request. */
+function cardReportKey(runId: string, requestId: string): string {
+  return JSON.stringify([runId, requestId]);
+}
+
+/**
+ * A settings card's report from the window that applied it.
+ *
+ * TWIN PARSER: `sendCardReport` in apps/ui/src/renderer/daemon-client.ts writes
+ * this shape.
+ */
+const CardReportWireSchema = z.object({
+  runId: z.string().min(1).max(128),
+  requestId: z.string().min(1).max(128),
+  outcome: z.enum(['saved', 'not-saved']),
+  revision: z.string().min(1).max(128).optional(),
+  reason: z.string().min(1).max(500).optional(),
+});
+
 /**
  * Loopback notifications gateway (Socket.IO). The renderer authenticates with
  * the per-launch loopback token via the handshake `auth` payload (browsers
@@ -149,6 +173,11 @@ export class NotificationsGateway
     OnModuleDestroy
 {
   private readonly logger = new Logger(NotificationsGateway.name);
+  /** The window that applied each settings card, until its report or the wait the daemon gives it. */
+  private readonly cardReportSenders = new Map<
+    string,
+    { socketId: string; expiry: ReturnType<typeof setTimeout> }
+  >();
   private busSubscription?: Subscription;
   private deltaSubscription?: Subscription;
   private statusSubscription?: Subscription;
@@ -204,6 +233,7 @@ export class NotificationsGateway
     @Optional() private readonly systemAnalyses?: SystemAnalysisEventBus,
     @Optional() private readonly embeddings?: EmbeddingIndexService,
     @Optional() private readonly plugins?: PluginEventBus,
+    @Optional() private readonly cardReports?: CardReportsService,
   ) {}
 
   afterInit(server: Server): void {
@@ -627,6 +657,10 @@ export class NotificationsGateway
   }
 
   onModuleDestroy(): void {
+    for (const sender of this.cardReportSenders.values()) {
+      clearTimeout(sender.expiry);
+    }
+    this.cardReportSenders.clear();
     this.busSubscription?.unsubscribe();
     this.deltaSubscription?.unsubscribe();
     this.statusSubscription?.unsubscribe();
@@ -769,7 +803,10 @@ export class NotificationsGateway
    * here must be mirrored there, and vice versa.
    */
   @SubscribeMessage('verdict')
-  verdict(@MessageBody() data: unknown): WsResponse<{
+  verdict(
+    @MessageBody() data: unknown,
+    @ConnectedSocket() client?: Socket,
+  ): WsResponse<{
     runId: string | null;
     requestId: string | null;
     status: 'applied' | 'expired' | 'invalid';
@@ -792,6 +829,9 @@ export class NotificationsGateway
       parsed.answer,
       parsed.optionId,
     );
+    if (applied && client !== undefined) {
+      this.expectCardReport(parsed.runId, parsed.requestId, client.id);
+    }
     return {
       event: 'verdict_ack',
       data: {
@@ -800,6 +840,50 @@ export class NotificationsGateway
         status: applied ? 'applied' : 'expired',
       },
     };
+  }
+
+  /**
+   * A settings card's report. Only the window that applied the card may send
+   * it, within the wait the daemon gives the card; any other report is refused.
+   *
+   * TWIN PARSER: `sendCardReport` in apps/ui/src/renderer/daemon-client.ts writes
+   * this shape.
+   */
+  @SubscribeMessage('card_report')
+  cardReport(
+    @MessageBody() data: unknown,
+    @ConnectedSocket() client: Socket,
+  ): void {
+    const parsed = CardReportWireSchema.safeParse(data);
+    if (!parsed.success) {
+      return;
+    }
+    const key = cardReportKey(parsed.data.runId, parsed.data.requestId);
+    const sender = this.cardReportSenders.get(key);
+    if (sender === undefined || sender.socketId !== client.id) {
+      this.logger.warn(
+        `card_report refused: not from the window that applied its card (run ${parsed.data.runId})`,
+      );
+      return;
+    }
+    clearTimeout(sender.expiry);
+    this.cardReportSenders.delete(key);
+    this.cardReports?.report(parsed.data);
+  }
+
+  /** A card a window applied expects that window's report for the wait the daemon gives it. */
+  private expectCardReport(
+    runId: string,
+    requestId: string,
+    socketId: string,
+  ): void {
+    const key = cardReportKey(runId, requestId);
+    clearTimeout(this.cardReportSenders.get(key)?.expiry);
+    const expiry = setTimeout(() => {
+      this.cardReportSenders.delete(key);
+    }, CARD_REPORT_WAIT_MS);
+    expiry.unref();
+    this.cardReportSenders.set(key, { socketId, expiry });
   }
 
   @SubscribeMessage('echo')

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 
 import type {
   KnowledgeCountsDto,
@@ -21,6 +21,8 @@ export interface KnowledgeQuery {
 export interface KnowledgeListState {
   /** Null until the first answer. */
   documents: KnowledgeHead[] | null;
+  /** What the daemon says a search left to words while search by meaning is on. */
+  meaningNote: string | null;
   error: string | null;
   hasMore: boolean;
   loadMore: () => void;
@@ -28,6 +30,28 @@ export interface KnowledgeListState {
 }
 
 const PAGE = 50;
+
+/** The daemon's list cap: every document waiting as new is read at once. */
+const PROPOSED_LIMIT = 200;
+
+/**
+ * The "All" list: the active documents and the new ones waiting for review,
+ * newest first; a search keeps its ranking and lists the waiting ones last.
+ */
+export function withProposed(
+  active: readonly KnowledgeHead[],
+  proposed: readonly KnowledgeHead[],
+  searching: boolean,
+): KnowledgeHead[] {
+  const held = new Set(active.map((row) => row.id));
+  const extra = proposed.filter((row) => !held.has(row.id));
+  const rows = [...active, ...extra];
+  return searching
+    ? rows
+    : rows.toSorted(
+        (a, b) => Date.parse(b.updatedAt) - Date.parse(a.updatedAt),
+      );
+}
 
 /** A search waits for a pause in the typing. */
 const SEARCH_DELAY_MS = 250;
@@ -42,7 +66,9 @@ export function useKnowledgeList(
   { place, status, q }: KnowledgeQuery,
 ): KnowledgeListState {
   const [documents, setDocuments] = useState<KnowledgeHead[] | null>(null);
+  const [proposed, setProposed] = useState<KnowledgeHead[]>([]);
   const [next, setNext] = useState<string | null>(null);
+  const [meaningNote, setMeaningNote] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const generation = useRef(0);
 
@@ -52,17 +78,37 @@ export function useKnowledgeList(
         return;
       }
       const mine = ++generation.current;
-      void apis.knowledge
-        .listKnowledge({
+      const query = q.trim().length > 0 ? q.trim() : undefined;
+      const waiting =
+        cursor === null && status === 'active'
+          ? apis.knowledge
+              .listKnowledge({
+                place: place ?? undefined,
+                status: 'waiting',
+                q: query,
+                limit: PROPOSED_LIMIT,
+              })
+              .then((page) =>
+                page.documents.filter((row) => row.status === 'proposed'),
+              )
+              .catch(() => null)
+          : Promise.resolve(null);
+      void Promise.all([
+        apis.knowledge.listKnowledge({
           place: place ?? undefined,
           status,
-          q: q.trim().length > 0 ? q.trim() : undefined,
+          q: query,
           limit: PAGE,
           cursor: cursor ?? undefined,
-        })
-        .then((page) => {
+        }),
+        waiting,
+      ])
+        .then(([page, proposedRows]) => {
           if (mine !== generation.current) {
             return;
+          }
+          if (cursor === null) {
+            setProposed(proposedRows ?? []);
           }
           setDocuments((held) =>
             cursor === null
@@ -70,6 +116,9 @@ export function useKnowledgeList(
               : [...(held ?? []), ...page.documents],
           );
           setNext(page.next);
+          if (cursor === null) {
+            setMeaningNote(page.meaningNote);
+          }
           setError(null);
         })
         .catch((err: unknown) => {
@@ -98,8 +147,18 @@ export function useKnowledgeList(
     };
   }, [client, read]);
 
+  const searching = q.trim().length > 0;
+  const shown = useMemo(
+    () =>
+      documents === null || status !== 'active'
+        ? documents
+        : withProposed(documents, proposed, searching),
+    [documents, proposed, status, searching],
+  );
+
   return {
-    documents,
+    documents: shown,
+    meaningNote,
     error,
     hasMore: next !== null,
     loadMore: () => read(next),
@@ -134,4 +193,86 @@ export function useKnowledgeCounts(
   }, [apis, client, read]);
 
   return counts;
+}
+
+/** What the quick filters count: All, Waiting and Archived, in the place on show. */
+export interface KnowledgeTotals {
+  all: number;
+  waiting: number;
+  archived: number;
+  /** Every document not archived, whatever place is on show. */
+  overall: number;
+  /** The places that hold at least one document. */
+  holding: ReadonlySet<string>;
+}
+
+/**
+ * The counts the store holds, read again on every knowledge write. `all` adds
+ * the new documents waiting for review to the active ones, and `archived` is
+ * what is left of a place's documents.
+ */
+export function useKnowledgeTotals(
+  apis: DaemonApis | null,
+  client: DaemonClient | null,
+  place: string | null,
+): KnowledgeTotals | null {
+  const counts = useKnowledgeCounts(apis, client);
+  const [proposedBy, setProposedBy] = useState<Map<string, number> | null>(
+    null,
+  );
+  const read = useLatestCallback(() => {
+    void apis?.knowledge
+      .listKnowledge({ status: 'waiting', limit: PROPOSED_LIMIT })
+      .then((page) => {
+        const by = new Map<string, number>();
+        for (const row of page.documents) {
+          if (row.status === 'proposed') {
+            by.set(row.place, (by.get(row.place) ?? 0) + 1);
+          }
+        }
+        setProposedBy(by);
+      })
+      .catch(() => undefined);
+  }, [apis]);
+
+  useEffect(() => {
+    read();
+    if (client === null) {
+      return;
+    }
+    const offChanged = client.onKnowledgeChanged(read);
+    const offConnected = client.onReconnect(read);
+    return () => {
+      offChanged();
+      offConnected();
+    };
+  }, [apis, client, read]);
+
+  if (counts === null || proposedBy === null) {
+    return null;
+  }
+  const rows =
+    place === null
+      ? counts.places
+      : counts.places.filter((row) => row.place === place);
+  let all = 0;
+  let archived = 0;
+  let overall = 0;
+  for (const row of counts.places) {
+    overall += row.active + (proposedBy.get(row.place) ?? 0);
+  }
+  for (const row of rows) {
+    const proposed = proposedBy.get(row.place) ?? 0;
+    all += row.active + proposed;
+    archived += Math.max(row.documents - row.active - proposed, 0);
+  }
+  return {
+    all,
+    waiting: place === null ? counts.waiting : (rows[0]?.waiting ?? 0),
+    archived,
+    overall,
+    holding: new Set(
+      counts.places.filter((row) => row.documents > 0).map((row) => row.place),
+    ),
+  };
 }

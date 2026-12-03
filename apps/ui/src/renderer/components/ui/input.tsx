@@ -2,6 +2,16 @@ import * as React from 'react';
 
 import { cn } from './utils';
 
+/**
+ * The sheet's text field: 32px, radius 8, the page ground inside a 1px inset
+ * hairline. Focus thickens the inset (`focus-field`), an error turns it
+ * crimson; neither changes the box. The error line itself is `FieldError`.
+ * `max-sm:text-[16px]` is iOS's no-zoom floor, in px because this app's rem
+ * is 15px.
+ */
+const FIELD_SURFACE =
+  'bg-card text-[13px] text-foreground shadow-[inset_0_0_0_1px_var(--border)] placeholder:text-hint selection:bg-primary selection:text-primary-foreground transition-shadow duration-fast ease-standard focus-field aria-invalid:shadow-[inset_0_0_0_1.5px_var(--destructive)] disabled:cursor-not-allowed disabled:opacity-45 max-sm:text-[16px]';
+
 function Input({
   className,
   type,
@@ -12,16 +22,8 @@ function Input({
       type={type}
       data-slot="input"
       className={cn(
-        // `border-border-strong`, not `border-border`: a text field's edge is a
-        // CONTROL boundary, which WCAG 1.4.11 holds to 3:1, where the divider
-        // token is 1.22:1 by design. Measured on the old palette at 1.30:1 —
-        // on a bright screen the field simply had no visible edge. See the
-        // two-border note in `styles/themes/light.css`. `max-sm:text-[16px]`
-        // is iOS's no-zoom floor, in px because this app's rem is 15px — see
-        // `input.spec.tsx`.
-        'file:text-foreground placeholder:text-muted-foreground selection:bg-primary selection:text-primary-foreground border-border-strong flex h-9 w-full min-w-0 rounded-md border px-3 py-1 text-sm bg-input-background transition-[color,box-shadow] outline-none file:inline-flex file:h-7 file:border-0 file:bg-transparent file:text-sm file:font-medium disabled:pointer-events-none disabled:cursor-not-allowed disabled:opacity-50 max-sm:text-[16px]',
-        'focus-visible:border-ring focus-visible:ring-ring/50 focus-visible:ring-[3px]',
-        'aria-invalid:ring-destructive/20 aria-invalid:border-destructive',
+        FIELD_SURFACE,
+        'flex h-field w-full min-w-0 rounded-lg px-[10px] file:inline-flex file:h-[28px] file:border-0 file:bg-transparent file:text-sm file:font-medium file:text-foreground max-sm:h-[34px]',
         className,
       )}
       {...props}
@@ -29,4 +31,31 @@ function Input({
   );
 }
 
-export { Input };
+/**
+ * The 12px crimson line 5px under a field. Its row is always there, empty
+ * when the field is fine, so an error never pushes what follows.
+ */
+function FieldError({
+  id,
+  children,
+  className,
+}: {
+  id?: string;
+  children?: React.ReactNode;
+  className?: string;
+}): React.JSX.Element {
+  return (
+    <p
+      id={id}
+      data-slot="field-error"
+      aria-live="polite"
+      className={cn(
+        'mt-[5px] min-h-[17px] text-[12px] leading-[17px] text-destructive',
+        className,
+      )}>
+      {children}
+    </p>
+  );
+}
+
+export { FIELD_SURFACE, FieldError, Input };

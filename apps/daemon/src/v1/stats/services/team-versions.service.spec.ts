@@ -188,6 +188,40 @@ describe('TeamVersionsService (in-memory sqlite)', () => {
     expect(newest!.changes!.diff).toContain('+  - id: qa');
   });
 
+  it('names each member whose role changed, with its old and new role, in the words of the diff', async () => {
+    const before: Team = teamOf([member('lead', { role: 'Planner' })], {
+      name: 'Dev Team',
+    });
+    const after: Team = {
+      ...before,
+      members: [member('lead', { role: 'Reviewer' })],
+    };
+    const BEFORE = teamVersionOf(before);
+    const AFTER = teamVersionOf(after);
+    for (const [team, version, at] of [
+      [before, BEFORE, created],
+      [after, AFTER, new Date('2026-10-02T10:00:00.000Z')],
+    ] as const) {
+      await versionDao.register(
+        'dev-team',
+        version,
+        canonicalGraphJson(canonicalGraphOf(team)),
+        at,
+      );
+      await teamThread(`run-${version}`, version, at);
+    }
+
+    get.mockResolvedValue({ slug: 'dev-team', team: after, hash: 'h' });
+    const [newest] = (await service.read('dev-team')).versions;
+
+    expect(newest!.changes!.teamDiff.changedMembers).toEqual([
+      {
+        id: 'lead',
+        fields: [{ field: 'role', before: '"Planner"', after: '"Reviewer"' }],
+      },
+    ]);
+  });
+
   it('names no current version when the library file is gone', async () => {
     await teamThread('run-1');
     get.mockRejectedValueOnce(new NotFoundException('TEAM_NOT_FOUND'));
@@ -213,7 +247,6 @@ describe('TeamVersionsService (in-memory sqlite)', () => {
         name: 'Dev Team',
         description: 'Ships things',
         maxActiveTurns: 2,
-        mode: 'lead',
         triggers: [{ kind: 'first-message', member: 'dev' }],
         instructionBlocks: [
           { id: 'style', title: 'Style', text: 'Be brief', audience: ['qa'] },
@@ -259,7 +292,6 @@ describe('TeamVersionsService (in-memory sqlite)', () => {
       expect(team).toMatchObject({
         name: 'Dev Team',
         description: 'Ships things',
-        mode: 'lead',
         members: older.members,
         triggers: [{ kind: 'first-message', member: 'lead' }],
         instructionBlocks: [],
@@ -290,7 +322,6 @@ describe('TeamVersionsService (in-memory sqlite)', () => {
       );
       const nowFaced: Team = {
         ...newer,
-        mode: 'relay',
         members: newer.members.map((one, index) =>
           index === 0
             ? { ...one, avatar: { kind: 'emoji' as const, value: '🦊' } }
@@ -303,16 +334,14 @@ describe('TeamVersionsService (in-memory sqlite)', () => {
       await restoring.restore('dev-team', TARGET, hash);
 
       const { team } = await store.get('dev-team');
-      expect(team.mode).toBe(newer.mode);
       expect(team.members.map((one) => one.avatar)).toEqual(
         nowFaced.members.map((one) => one.avatar),
       );
     });
 
-    it('restores the mode, cap, trigger and blocks of a version over a file that differs in each', async () => {
+    it('restores the cap, trigger and blocks of a version over a file that differs in each', async () => {
       const differingFile: Team = {
         ...newer,
-        mode: 'relay',
         maxActiveTurns: undefined,
         instructionBlocks: [],
       };
@@ -335,7 +364,6 @@ describe('TeamVersionsService (in-memory sqlite)', () => {
 
       const { team } = await store.get('dev-team');
       expect(team).toMatchObject({
-        mode: 'lead',
         maxActiveTurns: 5,
         triggers: [{ kind: 'first-message', member: 'qa' }],
         instructionBlocks: newer.instructionBlocks,

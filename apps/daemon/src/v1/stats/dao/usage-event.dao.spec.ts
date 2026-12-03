@@ -542,4 +542,33 @@ describe('UsageEventDao (in-memory sqlite)', () => {
       expect(await dao.latestReportedModel('run-a', null)).toBeNull();
     });
   });
+
+  describe('fillHeld', () => {
+    it('fills only the rows holding no card time, and counts them', async () => {
+      await dao.recordOnce(input({ seq: 0 }));
+      await dao.recordOnce(input({ seq: 1, heldMs: 500 }));
+      await dao.recordOnce(input({ seq: 2 }));
+      await dao.recordOnce(input({ runId: 'run-b', seq: 0 }));
+
+      const filled = await dao.fillHeld(
+        'run-a',
+        new Map([
+          [0, 2_000],
+          [1, 9_000],
+        ]),
+      );
+
+      expect(filled).toBe(1);
+      const held = new Map(
+        (await dao.getAll({})).map((row) => [
+          `${row.runId}:${row.seq}`,
+          row.heldMs,
+        ]),
+      );
+      expect(held.get('run-a:0')).toBe(2_000);
+      expect(held.get('run-a:1')).toBe(500);
+      expect(held.get('run-a:2')).toBeNull();
+      expect(held.get('run-b:0')).toBeNull();
+    });
+  });
 });

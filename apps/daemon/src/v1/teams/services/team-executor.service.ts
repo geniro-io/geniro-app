@@ -23,9 +23,11 @@ import {
   type InterruptCause,
   interruptCauseClause,
   peekStopCause,
+  resumesUnattended,
 } from '../../../utils/stop-cause';
 import {
   type AgentEvent,
+  type AgentMcpAllowedServer,
   type AgentMcpServer,
   type AgentSession,
   type AgentTurnHandle,
@@ -56,6 +58,8 @@ import {
   type HostProjectInstructionsOutcome,
   type HostQuestion,
   type HostQuestionOutcome,
+  type HostResourceCard,
+  type HostResourceOutcome,
   type HostRowWire,
   type HostWakeOpener,
   type ItemWire,
@@ -85,7 +89,11 @@ import {
 } from '../../agents/services/action-publish.service';
 import { AgentAdapterRegistry } from '../../agents/services/agent-adapter.registry';
 import { AgentEventBus } from '../../agents/services/agent-events.bus';
-import { AgentMcpService } from '../../agents/services/agent-mcp.service';
+import {
+  type AgentMcpListedTarget,
+  AgentMcpService,
+} from '../../agents/services/agent-mcp.service';
+import { AgentOptionsService } from '../../agents/services/agent-options.service';
 import { AgentSessionRegistry } from '../../agents/services/agent-session.registry';
 import { ApprovalRegistry } from '../../agents/services/approval-registry';
 import { ArtifactBroker } from '../../agents/services/artifact.broker';
@@ -102,7 +110,9 @@ import {
   memberWakeOwner,
 } from '../../agents/services/command-end-wake.service';
 import { FlagBroker } from '../../agents/services/flag.broker';
+import { FreshSessionContextRecorder } from '../../agents/services/fresh-session-context.recorder';
 import { GoalWritersBroker } from '../../agents/services/goal-writers.broker';
+import { HeldWorkService } from '../../agents/services/held-work.service';
 import { failedInside } from '../../agents/services/host-sink.broker';
 import { ItemCallIndexService } from '../../agents/services/item-call-index.service';
 import { ItemSeqAllocator } from '../../agents/services/item-seq.allocator';
@@ -120,6 +130,8 @@ import { ProcessRegistry } from '../../agents/services/process-registry';
 import { ProjectInstructionsBroker } from '../../agents/services/project-instructions.broker';
 import { PromptCacheKeepAliveService } from '../../agents/services/prompt-cache-keep-alive.service';
 import { PullRequestCaptureService } from '../../agents/services/pull-request-capture.service';
+import { QuestionAttachmentsService } from '../../agents/services/question-attachments.service';
+import { ResourceCardBroker } from '../../agents/services/resource-card.broker';
 import { RunGroupsService } from '../../agents/services/run-groups.service';
 import { RunKindRowsCache } from '../../agents/services/run-kind-rows.cache';
 import { RunOutcomeBroker } from '../../agents/services/run-outcome.broker';
@@ -170,6 +182,7 @@ import {
 import { withCarriedContext } from '../../agents/utils/carried-context';
 import { readTeamDepartures } from '../../agents/utils/chat-team';
 import { CompactionRows } from '../../agents/utils/compaction-rows';
+import { foldConversationTotals } from '../../agents/utils/conversation-totals';
 import { effortListed } from '../../agents/utils/effort-listed';
 import {
   COMPACTING_ACTIVITY,
@@ -195,6 +208,7 @@ import {
   hostQuestionCardInput,
   isHostQuestionCall,
 } from '../../agents/utils/host-question';
+import { isHostResourceCall } from '../../agents/utils/host-resource-card';
 import { isHostAnswerReviewCommentCall } from '../../agents/utils/host-review-comments';
 import {
   isHostTeamProposalCall,
@@ -306,6 +320,7 @@ import {
 } from '../../agents/utils/usage-figures';
 import {
   cliTurnDurationMs,
+  endsCliTimedTurn,
   servedWorkedMs,
 } from '../../agents/utils/wall-worked';
 import { KnowledgeService } from '../../knowledge/services/knowledge.service';
@@ -337,6 +352,7 @@ import {
 } from '../teams.types';
 import { CALL_START_BRIEF_MAX } from '../teams.types';
 import {
+  callBriefsOf,
   callPoolHandOffPrompt,
   conversationStartMember,
   fallsThroughPool,
@@ -369,6 +385,7 @@ import {
   readConversationInstructions,
   teamInstructionsHashOf,
 } from '../utils/conversation-instructions';
+import { unreachableConnectorsNotice } from '../utils/mcp-allow-list-notice';
 import {
   callToolsAdmitted,
   instructionBlocksByMember,
@@ -378,7 +395,9 @@ import {
   OPEN_WORK_KINDS,
   type OpenCall,
   openCalls,
+  type OpenNodeTurn,
   openNodeTurns,
+  turnsLeftForContinuation,
 } from '../utils/open-call-work';
 import { MAX_PARALLEL_AGENTS } from '../utils/parallelism';
 import {
@@ -394,8 +413,6 @@ import { stageLabel, stageMapOf, stageNotice } from '../utils/stage-text';
 import {
   calleeMapOf,
   onDemandMemberIds,
-  possibleLeadsOf,
-  startingLeadOf,
   triggerMemberId,
 } from '../utils/team-roster';
 import { runTeamHashOf, teamSnapshotOf } from '../utils/team-snapshot';
@@ -527,9 +544,6 @@ export interface StartTeamRunInput {
    */
   projectId?: string | null;
 }
-
-/** How long a message waits for a relay hand-off's turn to open before it goes to the new lead anyway. */
-export const HANDOFF_START_GRACE_MS = 15_000;
 
 /**
  * What each of the team's CLIs has proved about its approval modes, keyed
@@ -709,6 +723,21 @@ interface RestartPass {
    * counts them live before it could find itself settled.
    */
   afterRegister: () => void;
+}
+
+/** A user's message into a run a crash holds, carried by the pass that continues it. */
+export interface HeldRunMessage {
+  text: string;
+  images: SendMessageImage[];
+  storedText?: string;
+  review?: ReviewPayload;
+}
+
+/** How a continuation's start went, and the user's row when a message started it. */
+export interface RestartContinued {
+  outcome: 'continued' | 'busy' | 'gone';
+  /** The user's message row, when the pass that continues the run wrote it. */
+  item: ItemWire | null;
 }
 
 /** A review sent to a team run: kept on the user's row, and refused `RUN_BUSY` while a lead's turn runs. */
@@ -974,7 +1003,7 @@ export class TeamExecutorService
 
   beforeApplicationShutdown(): void {
     this.shuttingDown = true;
-    this.shutdownContinues = continuesUnattended(
+    this.shutdownContinues = resumesUnattended(
       peekStopCause(environment.userDataDir),
     );
   }
@@ -1000,6 +1029,8 @@ export class TeamExecutorService
    * turn of it ran, by run then member — applied when its next turn starts.
    */
   private readonly poolChoices = new Map<string, Map<string, number>>();
+  /** The unreachable account connectors already told of, by run then lane. */
+  private readonly connectorWarnings = new Map<string, Map<string, string>>();
   private readonly runSettledListeners = new Set<(runId: string) => void>();
 
   constructor(
@@ -1084,8 +1115,99 @@ export class TeamExecutorService
     @Optional() private readonly surfaces?: SurfaceService,
     /** The lead's `save_plugin`, optional on `artifacts`' terms. */
     @Optional() private readonly pluginCards?: PluginProposalBroker,
+    @Optional() private readonly contextRecorder?: FreshSessionContextRecorder,
+    /** The pages a question card is about, optional on `artifacts`' terms. */
+    @Optional()
+    private readonly questionAttachments?: QuestionAttachmentsService,
+    @Optional() private readonly heldWork?: HeldWorkService,
+    // Optional for the positional specs.
+    @Optional() private readonly agentOptionsLive?: AgentOptionsService,
+    /** The lead's resource tools, optional on `artifacts`' terms. */
+    @Optional() private readonly resourceCards?: ResourceCardBroker,
   ) {
     this.parallelism = parallelism ?? MAX_PARALLEL_AGENTS;
+  }
+
+  /**
+   * The member's allow list as its turn carries it, or undefined when the
+   * member has none or its CLI cannot apply one. An account connector is
+   * allowed by its address, so each one gets the target a listing of the
+   * CLI's gives it; `unreachable` names those no listing gave one. Beside a
+   * connector every other server on the list gets its target too, since a
+   * CLI that matches remote servers by address there matches them by
+   * nothing else.
+   */
+  private async mcpAllowedFor(
+    member: Pick<TeamMember, 'agent' | 'configDir' | 'mcpAllowed'>,
+    adapter: AgentAdapter,
+    cwd: string,
+  ): Promise<
+    { servers: AgentMcpAllowedServer[]; unreachable: string[] } | undefined
+  > {
+    const names = member.mcpAllowed;
+    const { allowListUnavailableReason, accountConnectorPrefix: prefix } =
+      adapter.getConfig().mcp;
+    if (names === undefined || allowListUnavailableReason !== null) {
+      return undefined;
+    }
+    const connectors =
+      prefix === null ? [] : names.filter((name) => name.startsWith(prefix));
+    const targets: ReadonlyMap<string, AgentMcpListedTarget> =
+      connectors.length === 0 || this.agentMcp === undefined
+        ? new Map()
+        : await this.agentMcp
+            .listedTargetsOf(member.agent, cwd, member.configDir ?? null, {
+              accountConnectors: connectors,
+              inFolder: names.filter((name) => !connectors.includes(name)),
+            })
+            .catch((err: unknown) => {
+              this.logger.warn(
+                `MCP targets for ${member.agent} in ${cwd} not read: ${err instanceof Error ? err.message : String(err)}`,
+              );
+              return new Map();
+            });
+    const unreachable = connectors.filter((name) => !targets.has(name));
+    if (unreachable.length > 0) {
+      this.logger.warn(
+        `allowed account connectors stay off for ${member.agent} in ${cwd}, no listing of the CLI's gave a URL for them: ${unreachable.join(', ')}`,
+      );
+    }
+    return {
+      servers: names.map((name) => ({
+        name,
+        target: targets.get(name)?.target ?? null,
+        transport: targets.get(name)?.transport ?? null,
+      })),
+      unreachable,
+    };
+  }
+
+  /**
+   * Say in the transcript which allowed account connectors a turn goes
+   * without — once per lane until the set changes, so a member is never left
+   * without a server it was told to keep and nobody knowing.
+   */
+  private async warnUnreachableConnectors(
+    runId: string,
+    memberId: string,
+    poolMember: number | null,
+    names: readonly string[],
+    write: (message: string) => Promise<unknown>,
+  ): Promise<void> {
+    const lane = `${memberId}\u0000${poolMember ?? 1}`;
+    const said = names.join(', ');
+    const warned =
+      this.connectorWarnings.get(runId) ?? new Map<string, string>();
+    if (warned.get(lane) === said) {
+      return;
+    }
+    warned.set(lane, said);
+    this.connectorWarnings.set(runId, warned);
+    await write(unreachableConnectorsNotice(names)).catch((err: unknown) => {
+      this.logger.warn(
+        `run ${runId}: could not note the account connectors member ${memberId} goes without: ${err instanceof Error ? err.message : String(err)}`,
+      );
+    });
   }
 
   private recordPromptCacheWarmup(
@@ -1177,6 +1299,11 @@ export class TeamExecutorService
       ) => Promise<HostPluginOutcome>)
     | null = null;
 
+  /** How the lead's resource cards are raised — set by `TeamCardsService`. */
+  private leadResourceCards:
+    | ((runId: string, card: HostResourceCard) => Promise<HostResourceOutcome>)
+    | null = null;
+
   /** How a member's deferred question card is raised and retired — set by `TeamCardsService`. */
   private memberQuestionCards: MemberQuestionCards | null = null;
 
@@ -1213,6 +1340,22 @@ export class TeamExecutorService
    */
   private monitorOutputHeld: (runId: string, caller: string) => boolean = () =>
     false;
+
+  /**
+   * Continues a run a crash cut off that waits for the user's choice, with the
+   * user's message delivered in the pass that continues it — the restart
+   * continuation's, installed by it. Null when the run is no longer held.
+   */
+  private heldContinuation: (
+    runId: string,
+    message: HeldRunMessage,
+  ) => Promise<ItemWire | null> = async () => null;
+
+  /**
+   * Ends a run a crash cut off as the user's "Don't continue" ends it — the
+   * restart continuation's, installed by it, so Stop on a held run stops it.
+   */
+  private heldDecline: (runId: string) => Promise<boolean> = async () => false;
 
   /**
    * What to do when one of a LIVE run's sessions is closed by something other
@@ -1283,7 +1426,12 @@ export class TeamExecutorService
    */
   private readonly offTurnNodes = new Map<
     string,
-    { memberId: string; callId: string | null; restoreTo: NodeOutcome }
+    {
+      memberId: string;
+      callId: string | null;
+      /** Null for a stretch inside a call still open: the member stays running. */
+      restoreTo: NodeOutcome | null;
+    }
   >();
 
   /**
@@ -1346,9 +1494,6 @@ export class TeamExecutorService
     }
   }
 
-  /** Each live pass's hook for the run's lead changing, by run. */
-  private readonly leadWatchers = new Map<string, (lead: string) => void>();
-
   /**
    * Each run's newest pass's hook for a change to its team (`changeRunTeam`),
    * kept after the pass ends, since a wake continues the lead in it. A run with
@@ -1362,20 +1507,6 @@ export class TeamExecutorService
   /** The members removed from each run's team while it ran, read off the run each pass. */
   private readonly departedMembers = new Map<string, readonly string[]>();
 
-  /**
-   * Who leads a run now — the member a message, a press and a pass go to:
-   * the trigger's member in `lead` mode, the current stage's lead in `relay`
-   * mode (`StageService` holds it with the progress).
-   */
-  private async leadNow(runId: string, team: Team): Promise<string | null> {
-    return leadIn(
-      team,
-      team.mode === 'relay'
-        ? (await this.stages?.current(runId))?.leadId
-        : undefined,
-    );
-  }
-
   onModuleInit(): void {
     // Every way a run is destroyed announces it here — this executor's own
     // delete and the archive sweep's shared teardown alike — so the per-key
@@ -1383,7 +1514,6 @@ export class TeamExecutorService
     this.bus.allDeleted().subscribe((runId) => {
       this.forgetCompactions(runId);
       this.workingRoots.delete(runId);
-      this.leadWatchers.delete(runId);
       this.liveRosters.delete(runId);
       this.departedMembers.delete(runId);
       this.disposeHostPublishers(runId);
@@ -1391,11 +1521,6 @@ export class TeamExecutorService
       // only through the shared teardown, so without this line a swept run's
       // detached commands stayed counted for the life of the daemon.
       this.backgroundWork.forget(runId);
-    });
-    this.stages?.onMoved((runId, moved) => {
-      if (moved.lead !== null) {
-        this.leadWatchers.get(runId)?.(moved.lead);
-      }
     });
     this.sessions.onClosed((key, _interrupted, _exited, cause) => {
       const closer = this.sessionClosers.get(key);
@@ -1593,7 +1718,7 @@ export class TeamExecutorService
         return;
       }
       const team = await this.runTeams.teamOf(assertTeamRun(run, runId), em);
-      const lead = await this.leadNow(runId, team);
+      const lead = triggerMemberId(team);
       if (
         !wake.owners.every(
           (owner) =>
@@ -1637,9 +1762,8 @@ export class TeamExecutorService
    * seed row — never `sendMessage`, which would write the user's row and
    * retire member cards: the lead's turn only when its own turn was cut off,
    * it owns a stopped monitor or a call of its failed, each cut-off call
-   * re-opened under its own id in its callee's session, each cut-off relay
-   * member woken in its own conversation. A conversation with no saved
-   * session gets the transcript
+   * re-opened under its own id in its callee's session. A conversation with
+   * no saved session gets the transcript
    * excerpt a pool hand-off gives a fresh one. When a pass the user started
    * is already live, the user's message continues the lead and the rest is
    * re-opened into that pass. `busy` when the run is still settling a pass.
@@ -1648,6 +1772,29 @@ export class TeamExecutorService
     runId: string,
     record: RestartContinuation,
   ): Promise<'continued' | 'busy' | 'gone'> {
+    return (await this.continueCutOff(runId, record, null)).outcome;
+  }
+
+  /**
+   * A run a crash held, continued because the user wrote into it: its message
+   * is delivered in the pass that continues the run — handed to the lead after
+   * its own continuation note — so it is never refused while that pass starts.
+   * `item` is null when the run was already live, whose own delivery then
+   * takes the message.
+   */
+  async continueWithMessage(
+    runId: string,
+    record: RestartContinuation,
+    message: HeldRunMessage,
+  ): Promise<RestartContinued> {
+    return this.continueCutOff(runId, record, message);
+  }
+
+  private async continueCutOff(
+    runId: string,
+    record: RestartContinuation,
+    message: HeldRunMessage | null,
+  ): Promise<RestartContinued> {
     const em = this.em.fork();
     const found = await this.runDao.getById(runId, em);
     if (
@@ -1656,11 +1803,11 @@ export class TeamExecutorService
       found.archivedAt !== null ||
       found.status === 'cancelled'
     ) {
-      return 'gone';
+      return { outcome: 'gone', item: null };
     }
     const run = assertTeamRun(found, runId);
     const team = await this.runTeams.teamOf(run, em);
-    const lead = await this.leadNow(runId, team);
+    const lead = triggerMemberId(team);
     const nameOf = (memberId: string): string =>
       team.members.find((member) => member.id === memberId)?.name ?? memberId;
     const monitorsOf = (
@@ -1720,18 +1867,27 @@ export class TeamExecutorService
           );
     };
     const clause = interruptCauseClause(record.cause);
+    const briefsOf = await this.conversationBriefs(runId, record.calls, em);
     const calls = await Promise.all(
       [...record.calls]
         .sort(
           (a, b) => (callNumber(a.callId) ?? 0) - (callNumber(b.callId) ?? 0),
         )
-        .map(async (call) => {
+        .map(async (recorded) => {
+          const resumable = await this.resumableCallSession(
+            team,
+            recorded,
+            run.cwd,
+            briefsOf.get(recorded.callId) ?? [],
+          );
+          const call = { ...recorded, sessionId: resumable.sessionId };
           const prompt = restartContinuationPrompt(record.cause, {
             working: 'call',
             calls: callsOf(call.calleeMemberId, call.conversationId),
             failedCalls: failedOf(call.calleeMemberId, call.conversationId),
             monitors: monitorsOf(call.calleeMemberId, call.conversationId),
             fresh: call.sessionId === null,
+            brief: resumable.missingBrief,
           });
           return {
             call,
@@ -1847,32 +2003,55 @@ export class TeamExecutorService
         owedNews(lead, null);
       }
       afterRegister();
-      return 'continued';
+      return { outcome: 'continued', item: null };
     }
     const named = [
       ...(leadTurn && lead !== null ? [nameOf(lead)] : []),
       ...calls.map(({ call }) => call.callId),
       ...wakes.map(({ memberId }) => nameOf(memberId)),
     ];
+    const continuing = {
+      severity: 'info',
+      message: `${clause.charAt(0).toUpperCase()}${clause.slice(1)} — continuing ${named.join(', ') || 'the run'}.`,
+    };
+    const leadNote = leadTurn && lead !== null ? await ownPrompt(lead) : null;
     try {
-      await this.walkAgain(
+      if (message === null) {
+        await this.walkAgain(em, run, leadNote ?? '', [], continuing, {
+          leadTurn,
+          afterRegister,
+        });
+        return { outcome: 'continued', item: null };
+      }
+      if (this.registry.has(runId)) {
+        return { outcome: 'busy', item: null };
+      }
+      await this.persist(
+        em,
+        runId,
+        null,
+        await this.seqs.reserve(runId),
+        'system',
+        null,
+        continuing,
+      );
+      const item = await this.walkAgain(
         em,
         run,
-        leadTurn && lead !== null ? await ownPrompt(lead) : '',
-        [],
-        {
-          severity: 'info',
-          message: `${clause.charAt(0).toUpperCase()}${clause.slice(1)} — continuing ${named.join(', ') || 'the run'}.`,
-        },
-        { leadTurn, afterRegister },
+        leadNote === null ? message.text : `${leadNote}\n\n${message.text}`,
+        message.images,
+        null,
+        { leadTurn: true, afterRegister },
+        message.storedText ?? message.text,
+        message.review,
       );
+      return { outcome: 'continued', item };
     } catch (err) {
       if (err instanceof ConflictException && err.errorCode === 'RUN_BUSY') {
-        return 'busy';
+        return { outcome: 'busy', item: null };
       }
       throw err;
     }
-    return 'continued';
   }
 
   /**
@@ -1882,7 +2061,8 @@ export class TeamExecutorService
    */
   async abandonRestartContinuation(
     runId: string,
-    cause: RestartContinuation['cause'],
+    cause: InterruptCause,
+    declined = false,
   ): Promise<void> {
     if (this.registry.has(runId)) {
       return;
@@ -1892,7 +2072,7 @@ export class TeamExecutorService
     const lastActivity = (
       await this.itemDao.latestItemAtPerRun([runId], em)
     ).get(runId);
-    const message = `team run interrupted — ${clause} while it was running, and it could not be continued`;
+    const message = `team run interrupted — ${clause} while it was running, and ${declined ? 'you chose not to continue it' : 'it could not be continued'}`;
     const seq = await this.seqs.reserve(runId);
     await this.persist(em, runId, null, seq, 'error', null, {
       message,
@@ -1906,7 +2086,12 @@ export class TeamExecutorService
       undefined,
       em,
     );
-    const closing = openNodeTurns(history).length + openCalls(history).length;
+    const openTurns = openNodeTurns(history);
+    const closing =
+      openTurns.length +
+      openTurns.filter((turn) => turn.stretchOpen).length +
+      turnsLeftForContinuation(history).length +
+      openCalls(history).length;
     await this.closeOpenMemberWork(
       em,
       runId,
@@ -1916,6 +2101,7 @@ export class TeamExecutorService
         member: 'interrupted',
         call: `${CALLEE_INTERRUPTED_ERROR} — ${clause} before the call finished`,
       },
+      lastActivity,
     );
     await this.setRunStatus(em, runId, 'failed');
   }
@@ -1939,6 +2125,78 @@ export class TeamExecutorService
       detail: message,
       minutesLost: minutesLostBetween(lastActivityAt?.getTime() ?? now, now),
     });
+  }
+
+  /**
+   * A cut-off call's saved session, or null when its CLI never wrote it — a
+   * session assigned at spawn whose process died before the CLI read its
+   * prompt — so the call continues fresh with its transcript excerpt.
+   * `missingBrief` is the last of `briefs`, a call on a thread, when its
+   * session saved the thread's earlier prompts but not this one, so it is
+   * given again.
+   */
+  private async resumableCallSession(
+    team: Team,
+    call: RestartContinuationCall,
+    cwd: string | null,
+    briefs: readonly string[],
+  ): Promise<{ sessionId: string | null; missingBrief: string | null }> {
+    const sessionId = call.sessionId;
+    const callee = team.members.find(
+      (member) => member.id === call.calleeMemberId,
+    );
+    if (sessionId === null || callee === undefined) {
+      return { sessionId, missingBrief: null };
+    }
+    const runner =
+      (call.member !== null ? poolMemberNode(callee, call.member) : null) ??
+      callee;
+    const resumability = await this.adapterFor(runner.agent)
+      .sessionResumable({
+        sessionId,
+        configDir: runner.configDir ?? null,
+        cwd,
+        prompts: briefs,
+      })
+      .catch(() => 'resumable' as const);
+    return {
+      sessionId: resumability === 'unsaved' ? null : sessionId,
+      missingBrief:
+        resumability === 'prompt-missing' ? (briefs.at(-1) ?? null) : null,
+    };
+  }
+
+  /**
+   * For each cut-off call on a thread, the briefs of its conversation's calls
+   * up to it, oldest first — what its resumed session should hold, in order.
+   * A first call has none: its session holds no earlier call.
+   */
+  private async conversationBriefs(
+    runId: string,
+    calls: readonly RestartContinuationCall[],
+    em: EntityManager,
+  ): Promise<Map<string, string[]>> {
+    const onThread = calls.filter(
+      (call) => call.conversationId !== call.callId,
+    );
+    if (onThread.length === 0) {
+      return new Map();
+    }
+    const records = readCallSeed(
+      await this.kindRows.rowsOfView(runId, CALL_RECORDS, 'fresh'),
+    ).records;
+    const briefs = new Map<string, string[]>();
+    for (const call of onThread) {
+      const upTo = callNumber(call.callId) ?? 0;
+      const callIds = (
+        callConversation(records, call.callId)?.callIds ?? [call.callId]
+      ).filter((callId) => (callNumber(callId) ?? 0) <= upTo);
+      briefs.set(
+        call.callId,
+        callBriefsOf(await this.itemDao.callRowsOf(runId, callIds, em)),
+      );
+    }
+    return briefs;
   }
 
   /** A cut-off call the continuation could not re-open, closed as today. */
@@ -2047,7 +2305,7 @@ export class TeamExecutorService
     // say nothing: it ignores an unusable --plugin-dir silently
     // (probe-verified), which reads as "this member has no MCP servers".
     const { team, dropped } = await this.assertRunnable(effective.team);
-    const lead = startingLeadOf(team);
+    const lead = triggerMemberId(team);
 
     // Which sidebar group claims this run — by the TEAM first, which is the
     // rule a team exists for: one team runs over a dozen repositories,
@@ -2089,7 +2347,6 @@ export class TeamExecutorService
           ? JSON.stringify(effective.overlay)
           : null,
         stageProgress: initialStageProgress(effective.team),
-        currentLead: lead,
         groupId,
         status: 'running',
         agentKind: null,
@@ -2219,7 +2476,13 @@ export class TeamExecutorService
     const em = this.em.fork();
     // Kind-guarded mirror of ChatService.cancel (shared assert — the two
     // cancels converge on one registry key) + the 404 the chat siblings return.
-    assertTeamRun(await this.runDao.getById(runId, em), runId);
+    const run = assertTeamRun(await this.runDao.getById(runId, em), runId);
+    if (
+      !this.registry.has(runId) &&
+      readRestartContinuation(run.restartContinuation ?? null)?.held === true
+    ) {
+      return { cancelled: await this.heldDecline(runId) };
+    }
     // Before the cancel, which can end a process at once: whatever closes the
     // run's processes from here — that, or a later close, since they are kept
     // past the Stop — says it was the Stop's.
@@ -2298,7 +2561,7 @@ export class TeamExecutorService
       }
       const run = assertTeamRun(found, runId);
       const team = await this.runTeams.teamOf(run, em);
-      if ((await this.leadNow(runId, team)) !== memberId) {
+      if (triggerMemberId(team) !== memberId) {
         return false;
       }
       await this.walkAgain(em, run, text, [], row);
@@ -2336,7 +2599,7 @@ export class TeamExecutorService
       return 'refused';
     }
     const run = assertTeamRun(found, runId);
-    const lead = await this.leadNow(runId, await this.runTeams.teamOf(run, em));
+    const lead = triggerMemberId(await this.runTeams.teamOf(run, em));
     if (lead === null) {
       return 'refused';
     }
@@ -2363,8 +2626,7 @@ export class TeamExecutorService
     if (found === null || found.teamId === null) {
       return null;
     }
-    const lead = await this.leadNow(
-      runId,
+    const lead = triggerMemberId(
       await this.runTeams.teamOf(assertTeamRun(found, runId), em),
     );
     return lead === null ? null : callerKey(lead, null);
@@ -2469,6 +2731,21 @@ export class TeamExecutorService
     }
   }
 
+  /**
+   * Installed by the restart continuation — see {@link heldContinuation} and
+   * {@link heldDecline}.
+   */
+  setHeldContinuation(
+    continueHeld: (
+      runId: string,
+      message: HeldRunMessage,
+    ) => Promise<ItemWire | null>,
+    declineHeld: (runId: string) => Promise<boolean>,
+  ): void {
+    this.heldContinuation = continueHeld;
+    this.heldDecline = declineHeld;
+  }
+
   /** Installed by the monitor delivery — see {@link monitorOutputHeld}. */
   setMonitorOutputHeld(
     check: (runId: string, caller: string) => boolean,
@@ -2511,6 +2788,8 @@ export class TeamExecutorService
     const em = this.em.fork();
     const run = await this.assertRunTakesMessage(em, runId, text, images);
     this.commandEndWakes?.userSpoke(runId);
+    const held =
+      readRestartContinuation(run.restartContinuation ?? null)?.held === true;
     return this.messageSends.send(
       runId,
       storedText ?? text,
@@ -2519,6 +2798,17 @@ export class TeamExecutorService
         // Not awaited: the message must reach the run in this same tick, ahead
         // of any wake already scheduled for it.
         void this.memberQuestionCards?.retireForUserMessage(runId);
+        if (held) {
+          const continued = await this.heldContinuation(runId, {
+            text,
+            images,
+            storedText,
+            review: review?.payload,
+          });
+          if (continued !== null) {
+            return continued;
+          }
+        }
         const live = this.liveRuns.get(runId);
         if (live) {
           const item = await live.deliver(
@@ -2592,7 +2882,6 @@ export class TeamExecutorService
         teamOverlaySnapshot: null,
         teamDeparted: null,
         stageProgress: initialStageProgress(team),
-        currentLead: SINGLE_AGENT_NODE,
         agentKind: null,
         approval: null,
         // The chat's session ran with no team instructions, so the lead's
@@ -2943,7 +3232,7 @@ export class TeamExecutorService
     // A CALL-ONLY member that already has a row keeps it. A pass never starts
     // it, so `pending` there would promise a turn no pass gives it, and erase
     // how its last call ended.
-    const lead = await this.leadNow(run.id, team);
+    const lead = triggerMemberId(team);
     const leadTurn = restart?.leadTurn !== false;
     const hasRow = new Set(states.map((state) => state.memberId));
     for (const node of team.members) {
@@ -3071,6 +3360,7 @@ export class TeamExecutorService
   private disposeHostPublishers(runId: string): void {
     this.commandEndWakes?.forgetRun(runId);
     this.poolChoices.delete(runId);
+    this.connectorWarnings.delete(runId);
     for (const disposers of [
       this.artifactDisposers,
       this.surfaceDisposers,
@@ -3602,20 +3892,17 @@ export class TeamExecutorService
     for (const dispose of this.leadCardDisposers.get(runId) ?? []) {
       dispose();
     }
-    const leads = possibleLeadsOf(team);
+    const lead = triggerMemberId(team);
     const disposers: (() => void)[] = [];
     for (const node of hostToolNodes) {
       const offeredTo = (conversationId: string | null): boolean =>
-        leads.has(node.id) &&
-        conversationId === null &&
-        ownTurnLive(node.id) &&
-        this.isLeadNow(runId, team, node.id);
+        node.id === lead && conversationId === null && ownTurnLive(node.id);
       if (this.goalWriters !== undefined) {
         disposers.push(
           this.goalWriters.register(runId, node.id, { runId }, { offeredTo }),
         );
       }
-      if (!leads.has(node.id)) {
+      if (node.id !== lead) {
         continue;
       }
       if (this.teamProposals !== undefined) {
@@ -3650,21 +3937,19 @@ export class TeamExecutorService
           ),
         );
       }
+      const proposeResource = this.leadResourceCards;
+      if (this.resourceCards !== undefined && proposeResource !== null) {
+        disposers.push(
+          this.resourceCards.register(
+            runId,
+            node.id,
+            (card) => proposeResource(runId, card),
+            { offeredTo, answersAtOnce: true },
+          ),
+        );
+      }
     }
     this.leadCardDisposers.set(runId, disposers);
-  }
-
-  /**
-   * {@link leadNow}, answered synchronously for a tool listing. A relay run
-   * whose progress is not loaded yet (a restart mid-stage) offers nobody until
-   * it is, rather than the starting lead.
-   */
-  private isLeadNow(runId: string, team: Team, memberId: string): boolean {
-    if (team.mode !== 'relay' || this.stages === undefined) {
-      return leadIn(team, undefined) === memberId;
-    }
-    const loaded = this.stages.cached(runId);
-    return loaded !== null && leadIn(team, loaded.leadId) === memberId;
   }
 
   /** Install how the lead's project card is raised (`TeamCardsService`). */
@@ -3687,6 +3972,16 @@ export class TeamExecutorService
     this.leadPluginCards = propose;
   }
 
+  /** Install how the lead's resource cards are raised (`TeamCardsService`). */
+  useLeadResourceCards(
+    propose: (
+      runId: string,
+      card: HostResourceCard,
+    ) => Promise<HostResourceOutcome>,
+  ): void {
+    this.leadResourceCards = propose;
+  }
+
   useMemberQuestionCards(cards: MemberQuestionCards): void {
     this.memberQuestionCards = cards;
   }
@@ -3697,9 +3992,17 @@ export class TeamExecutorService
     memberId: string,
     questions: HostQuestion[],
     title: string | null,
+    artifacts: readonly string[],
   ): Promise<HostQuestionOutcome> {
     return (
-      this.memberQuestionCards?.ask(runId, memberId, questions, title) ??
+      this.memberQuestionCards?.ask(
+        runId,
+        memberId,
+        questions,
+        title,
+        undefined,
+        artifacts,
+      ) ??
       Promise.resolve({
         status: 'unavailable',
         reason: 'no question card can be put up in this run',
@@ -3707,15 +4010,14 @@ export class TeamExecutorService
     );
   }
 
-  /** Who leads a team run now, or null for no team run or no lead. */
+  /** Who leads a team run — its trigger's member — or null for no team run or no lead. */
   async currentLead(runId: string): Promise<string | null> {
     const em = this.em.fork();
     const run = await this.runDao.getById(runId, em);
     if (run === null || run.teamId === null) {
       return null;
     }
-    return this.leadNow(
-      runId,
+    return triggerMemberId(
       await this.runTeams.teamOf(assertTeamRun(run, runId), em),
     );
   }
@@ -3928,7 +4230,19 @@ export class TeamExecutorService
     const poolChoices = this.poolChoices.get(runId);
     // Spend over EVERY turn the run wrote, per member, per call and per member's
     // own conversation — the figures a client's loaded window cannot sum.
-    const nodeTotals = new Map<string, ChatTotalsWire>();
+    const usageRows = await this.kindRows.rowsOf(runId, USAGE_ITEM_KINDS);
+    // Each turn's worked time on the chat totals' rule: the CLI's own time
+    // less what a card held of it, plus what the daemon measured of a turn
+    // its CLI timed nothing of.
+    const holds =
+      (await this.heldWork?.turnHoldsOf(runId)) ??
+      new Map<number, { heldMs: number }>();
+    const wallBySeq = await this.wallTurns.nodeTurnsBySeq(runId, em);
+    const { byMember, byOwnConversation, byCall } = foldConversationTotals(
+      usageRows,
+      holds,
+      wallBySeq,
+    );
     // The part of each member's spend run on a CLI that prices its own turns —
     // what a polled bill is added to (`withNodePolledSpend`).
     const selfPriced = new Map<string, ChatTotalsWire>();
@@ -3936,30 +4250,31 @@ export class TeamExecutorService
     const stampKinds = new Map(
       rows.map((row) => [row.memberId, row.agentKind]),
     );
-    const mainTotals = new Map<string, ChatTotalsWire>();
-    const callTotals = new Map<
-      string,
-      { memberId: string; totals: ChatTotalsWire }
-    >();
     // Each conversation's newest turn ending and the lifetime last stated for
     // it, per call and per member's own conversation — what its prompt-cache
     // expiry is read from.
     const callCache = new Map<string, TurnCacheClock>();
     const mainCache = new Map<string, TurnCacheClock>();
     const nodeTtl = new Map<string, number>();
+    const totalsIn = <K>(
+      map: Map<K, ChatTotalsWire>,
+      key: K,
+    ): ChatTotalsWire => {
+      const totals = map.get(key) ?? emptyTotals();
+      map.set(key, totals);
+      return totals;
+    };
     const addTo = <K>(
       map: Map<K, ChatTotalsWire>,
       key: K,
       figures: UsageFigures,
     ): void => {
-      const totals = map.get(key) ?? emptyTotals();
-      addUsage(totals, figures);
-      map.set(key, totals);
+      addUsage(totalsIn(map, key), figures);
     };
     // The newest model each member's turns named, on the transcript fold's rule:
     // a turn that named none says nothing about a switch.
     const models = new Map<string, string>();
-    for (const turn of await this.kindRows.rowsOf(runId, USAGE_ITEM_KINDS)) {
+    for (const turn of usageRows) {
       if (turn.memberId === null) {
         continue;
       }
@@ -4009,7 +4324,6 @@ export class TeamExecutorService
       if (figures === null) {
         continue;
       }
-      addTo(nodeTotals, turn.memberId, figures);
       if (
         !pollsSpendFor(
           adapters,
@@ -4021,16 +4335,6 @@ export class TeamExecutorService
           addTo(callSelfPriced, callId, figures);
         }
       }
-      if (callId === null) {
-        addTo(mainTotals, turn.memberId, figures);
-        continue;
-      }
-      const call = callTotals.get(callId) ?? {
-        memberId: turn.memberId,
-        totals: emptyTotals(),
-      };
-      addUsage(call.totals, figures);
-      callTotals.set(callId, call);
     }
     // Each call's START as its own row recorded it, keyed by call — what a
     // client whose window opens after that row needs to title the call's card.
@@ -4118,7 +4422,7 @@ export class TeamExecutorService
     for (const [callId, started] of starts) {
       callNodes.set(callId, started.memberId);
     }
-    for (const [callId, spent] of callTotals) {
+    for (const [callId, spent] of byCall) {
       if (!callNodes.has(callId)) {
         callNodes.set(callId, spent.memberId);
       }
@@ -4155,7 +4459,7 @@ export class TeamExecutorService
       forNode.push({
         callId,
         totals: withNodePolledSpend(
-          callTotals.get(callId)?.totals ?? emptyTotals(),
+          byCall.get(callId)?.totals ?? emptyTotals(),
           callSelfPriced.get(callId) ?? emptyTotals(),
           conversationsBill(
             ledgers.get(memberId) ?? new Map<string, ConversationSpend>(),
@@ -4209,7 +4513,7 @@ export class TeamExecutorService
       // A polled-spend member's turns carry no price; its polled bill stands for
       // them, beside whatever a self-pricing pool member's turns cost.
       totals: withNodePolledSpend(
-        nodeTotals.get(row.memberId) ?? emptyTotals(),
+        byMember.get(row.memberId) ?? emptyTotals(),
         selfPriced.get(row.memberId) ?? emptyTotals(),
         nodePolledSpend(
           row,
@@ -4217,9 +4521,9 @@ export class TeamExecutorService
           poolKinds.get(row.memberId),
         ),
       ),
-      mainTotals: mainTotals.get(row.memberId) ?? emptyTotals(),
+      mainTotals: byOwnConversation.get(row.memberId) ?? emptyTotals(),
       promptCacheExpiresAt: cacheExpiryOf(mainCache.get(row.memberId)),
-      workedMs: servedWorkedMs(row.workedMs, wallByNode.get(row.memberId)),
+      workedMs: servedWorkedMs(row.workedMs, wallByNode.get(row.memberId), row),
       toolCalls: row.toolCalls,
       startedAt: row.startedAt,
       endedAt: row.endedAt,
@@ -4363,7 +4667,10 @@ export class TeamExecutorService
    * never-started `pending` members go `skipped`, and the run rolls up `failed`.
    * `cause` is written onto the run's row as the chat twin's is.
    */
-  async reconcileOrphanedRuns(cause: InterruptCause): Promise<void> {
+  async reconcileOrphanedRuns(
+    cause: InterruptCause,
+    detail: string | null = null,
+  ): Promise<void> {
     try {
       const em = this.em.fork();
       const stale = await this.runDao.listRunningTeamRuns(em);
@@ -4378,7 +4685,7 @@ export class TeamExecutorService
         }
         let seq = (await this.itemDao.maxSeq(run.id, em)) + 1;
         const owed = readRestartContinuation(run.restartContinuation ?? null);
-        const continues = continuesUnattended(cause) && run.archivedAt === null;
+        const continues = run.archivedAt === null;
         // The kill took the in-memory registry with it, so no settle path ever
         // swept these — without this the cards come back looking answerable.
         // Not the lead's standing cards, which are put back at boot from their
@@ -4412,28 +4719,30 @@ export class TeamExecutorService
           );
         }
         if (continues) {
+          const held = !resumesUnattended(cause);
           const kept = await this.keepOpenForContinuation(
             em,
             run,
             history,
             seq,
-            { cause, owed },
+            { cause, held, owed, endedAt: lastActivity.get(run.id) },
           );
           if (kept !== null) {
-            const message = `team run interrupted — ${interruptCauseClause(cause)} while it was running — work continues`;
-            if (owed === null) {
+            const message = `team run interrupted — ${interruptCauseClause(cause, detail)} while it was running — ${held ? 'it continues once you choose to continue it' : 'work continues'}`;
+            if (owed === null || (held && !owed.held)) {
               await this.persist(em, run.id, null, kept, 'error', null, {
                 message,
                 // Written at BOOT — see the chat twin in `ChatService`.
                 interrupted: true,
                 interruptCause: cause,
+                ...(detail !== null ? { interruptDetail: detail } : {}),
                 continues: true,
               });
             }
             await this.flagInterrupted(
               run.id,
               cause,
-              owed === null ? kept : null,
+              owed === null || (held && !owed.held) ? kept : null,
               message,
               lastActivity.get(run.id),
             );
@@ -4443,12 +4752,13 @@ export class TeamExecutorService
         if (owed !== null) {
           await this.runDao.setRestartContinuation(run.id, null, em);
         }
-        const message = `team run interrupted — ${interruptCauseClause(cause)} while it was running`;
+        const message = `team run interrupted — ${interruptCauseClause(cause, detail)} while it was running`;
         const interruptedSeq = seq++;
         await this.persist(em, run.id, null, interruptedSeq, 'error', null, {
           message,
           interrupted: true,
           interruptCause: cause,
+          ...(detail !== null ? { interruptDetail: detail } : {}),
         });
         await this.flagInterrupted(
           run.id,
@@ -4457,10 +4767,17 @@ export class TeamExecutorService
           message,
           lastActivity.get(run.id),
         );
-        await this.closeOpenMemberWork(em, run.id, history, seq, {
-          member: 'interrupted',
-          call: `${CALLEE_INTERRUPTED_ERROR} — ${interruptCauseClause(cause)} before the call finished`,
-        });
+        await this.closeOpenMemberWork(
+          em,
+          run.id,
+          history,
+          seq,
+          {
+            member: 'interrupted',
+            call: `${CALLEE_INTERRUPTED_ERROR} — ${interruptCauseClause(cause, detail)} before the call finished`,
+          },
+          lastActivity.get(run.id),
+        );
         await this.setRunStatus(em, run.id, 'failed');
         reconciled += 1;
       }
@@ -4479,15 +4796,17 @@ export class TeamExecutorService
   }
 
   /**
-   * The boot half of a team run an update or a restart cut off: what it was
-   * doing is written into `Run.restartContinuation` for the drain after
-   * listen, and the run stays `running`. Each cut-off own turn and each call
+   * The boot half of a team run a stop cut off: what it was doing is written
+   * into `Run.restartContinuation` for the drain after listen — held for the
+   * user's choice after a crash — and the run stays `running`. Each cut-off own turn and each call
    * whose callee was working is kept; the rows that opened them are closed
    * here, marked `continues` so the transcript reads no ending into them, and
    * the turn the drain opens is the only one shown working. A member whose
-   * standing card waits on the user is left to its answer, and a call already
-   * continued once after a restart is not continued again: it fails
-   * `CALLEE_FAILED[daemon_restart]`, naming its thread. Every call closed here
+   * standing card waits on the user is left to its answer. A call already
+   * continued once is continued again after a quit or a crash, which only the
+   * user's own relaunch or choice continues; an update or a restart cutting it
+   * off again fails it `CALLEE_FAILED[daemon_restart]`, naming its thread, so
+   * no loop runs with nobody acting. Every call closed here
    * is told to its caller in the continuation (`failedCalls`). Answers the
    * next free seq, or null — nothing written — when nothing is left to continue, so the
    * run is closed as a stop nobody continues.
@@ -4499,8 +4818,16 @@ export class TeamExecutorService
     from: number,
     {
       cause,
+      held,
       owed,
-    }: { cause: 'self-update' | 'restart'; owed: RestartContinuation | null },
+      endedAt,
+    }: {
+      cause: InterruptCause;
+      held: boolean;
+      owed: RestartContinuation | null;
+      /** The run's last row before the stop — where an open stretch ended. */
+      endedAt: Date | undefined;
+    },
   ): Promise<number | null> {
     let seq = from;
     const carded = new Set(
@@ -4518,12 +4845,14 @@ export class TeamExecutorService
       sessionId: string | null;
       again: boolean;
     }[] = [];
-    for (const call of openCalls(history)) {
+    const handOffs = await this.itemDao.callHandOffRows(run.id, undefined, em);
+    for (const call of openCalls(history, handOffs)) {
       const record = seed.records.find((entry) => entry.callId === call.callId);
       const conversation = callConversation(seed.records, call.callId);
       const sessionId =
         sessions.get(call.callId)?.at(-1) ?? conversation?.sessionId ?? null;
-      const again = record?.continuedAfterRestart === true;
+      const again =
+        record?.continuedAfterRestart === true && continuesUnattended(cause);
       if (
         call.callerMemberId !== null &&
         call.calleeMemberId !== null &&
@@ -4552,6 +4881,7 @@ export class TeamExecutorService
     );
     const record = mergeRestartContinuations(owed, {
       cause,
+      held,
       turns: [...turns].map((memberId) => ({ memberId })),
       calls,
       failedCalls: closing.flatMap(({ call, again }) =>
@@ -4606,6 +4936,7 @@ export class TeamExecutorService
       );
     }
     const keptCalls = new Set(calls.map((call) => call.callId));
+    seq = await this.endOpenStretches(em, run.id, openTurns, seq, endedAt);
     for (const turn of openTurns) {
       const kept =
         turn.callId === null
@@ -4615,6 +4946,7 @@ export class TeamExecutorService
         nodeId: turn.memberId,
         status: kept ? 'cancelled' : 'failed',
         ...(kept ? { continues: true } : {}),
+        ...(kept && record.held ? { held: true } : {}),
         ...(turn.callId !== null ? { callId: turn.callId } : {}),
       });
     }
@@ -4668,6 +5000,7 @@ export class TeamExecutorService
           member: 'its ending was not saved',
           call: 'CALLEE_FAILED: the call ended, but its result was not saved',
         },
+        (await this.itemDao.latestItemAtPerRun([run.id], em)).get(run.id),
       );
     }
     if (runs.length > 0) {
@@ -4675,6 +5008,45 @@ export class TeamExecutorService
         `settled the members of ${runs.length} ended team run(s) still shown as working`,
       );
     }
+  }
+
+  /**
+   * End each stretch a callee was running by itself inside its call when the
+   * daemon stopped, as a turn ends, at the run's last row: so the stretch is
+   * measured up to its last sign of work and the downtime is not. Answers the
+   * next free seq.
+   */
+  private async endOpenStretches(
+    em: EntityManager,
+    runId: string,
+    turns: readonly OpenNodeTurn[],
+    from: number,
+    endedAt: Date | undefined,
+  ): Promise<number> {
+    let seq = from;
+    for (const turn of turns) {
+      if (!turn.stretchOpen) {
+        continue;
+      }
+      await this.persist(
+        em,
+        runId,
+        turn.memberId,
+        seq++,
+        'turn_complete',
+        null,
+        { usage: null, nodeId: turn.memberId, callId: turn.callId },
+        endedAt,
+      );
+      await this.wallWork
+        .catchUpNode(runId, turn.memberId, em)
+        .catch((err: unknown) => {
+          this.logger.warn(
+            `wall work for team run ${runId} member ${turn.memberId} not measured: ${err instanceof Error ? err.message : String(err)}`,
+          );
+        });
+    }
+    return seq;
   }
 
   /**
@@ -4689,9 +5061,20 @@ export class TeamExecutorService
     history: readonly Item[],
     from: number,
     reason: { member: string; call: string },
+    /** The run's last row before the stop — where an open stretch ended. */
+    endedAt?: Date,
   ): Promise<number> {
-    let seq = from;
-    for (const turn of openNodeTurns(history)) {
+    let seq = await this.endOpenStretches(
+      em,
+      runId,
+      openNodeTurns(history),
+      from,
+      endedAt,
+    );
+    for (const turn of [
+      ...openNodeTurns(history),
+      ...turnsLeftForContinuation(history),
+    ]) {
       await this.persist(em, runId, turn.memberId, seq++, 'status', null, {
         nodeId: turn.memberId,
         status: 'failed',
@@ -4874,10 +5257,9 @@ export class TeamExecutorService
     let cwd = passCwd;
     const nodes = team.members;
     const nodesById = new Map(nodes.map((n) => [n.id, n]));
-    // What a pass starts: the run's lead as the pass begins, and only it.
-    // Every other member runs per CallBroker call or, in `relay` mode, in its
-    // own conversation once the run is handed to it — never in the settled
-    // denominator (an uncalled one settles 'skipped' at run end).
+    // What a pass starts: the run's lead, and only it. Every other member runs
+    // per CallBroker call — never in the settled denominator (an uncalled one
+    // settles 'skipped' at run end).
     const passMembers = nodes.filter(
       (n) => n.id === run.lead && run.restart?.leadTurn !== false,
     );
@@ -5050,20 +5432,10 @@ export class TeamExecutorService
      */
     const cancelledCalls = new Set<string>();
     // The run's lead — where the seed goes, and where a follow-up goes while
-    // the run is live. A relay hand-off moves it mid-pass.
+    // the run is live.
     const leadIds = new Set<string>(run.lead === null ? [] : [run.lead]);
-    /**
-     * Leads the run was just handed to, until their hand-off turn opens: a
-     * message waits (RUN_BUSY) so the brief reaches the new lead first.
-     * Bounded, so a hand-off wake that never arrives holds nothing for good.
-     */
-    const handingOver = new Map<string, ReturnType<typeof setTimeout>>();
     /** Members whose own turn is HELD for background sub-agents right now. */
     const heldOwnTurns = new Set<string>();
-    const tookOver = (memberId: string): void => {
-      clearTimeout(handingOver.get(memberId));
-      handingOver.delete(memberId);
-    };
     // Every turn the pass started counts: a message sent while the pass is
     // still under way waits for it — only CALLS run on past an idle Manager.
     // Going idle during a cancel is recorded silently: an idle announce is
@@ -5417,6 +5789,15 @@ export class TeamExecutorService
           `wall work for team run ${runId} member ${memberId} not measured: ${err instanceof Error ? err.message : String(err)}`,
         );
       });
+
+    /** How long cards held the run's CLI-timed turns (`HeldWorkService`), on the same terms. */
+    const catchUpHeldWork = async (): Promise<void> => {
+      await this.heldWork?.catchUpRun(runId, em).catch((err: unknown) => {
+        this.logger.warn(
+          `card-held time for team run ${runId} not measured: ${err instanceof Error ? err.message : String(err)}`,
+        );
+      });
+    };
 
     /**
      * Drop one member's pending approvals NOW and hand back the work that
@@ -6007,7 +6388,7 @@ export class TeamExecutorService
       pool: {
         /** The settings holding the member's own conversation. */
         stamp: TeamMember;
-        /** False for a later attempt: the call's first one already said so. */
+        /** False for a launch the pool retries on its next member: the first launch already said so. */
         announce: boolean;
       } = { stamp: node, announce: true },
     ): void => {
@@ -6026,8 +6407,9 @@ export class TeamExecutorService
           },
           em,
         );
-        // One `running` row per CALL, balanced by its one ending: an attempt
-        // the pool hands on writes no ending, so a later one writes no start.
+        // A wake and a pool hand-on start turns of their own and say so too:
+        // every reader takes a second `running` on an open stretch as that
+        // same stretch.
         if (pool.announce) {
           await persistItem(node.id, 'status', null, {
             nodeId: node.id,
@@ -6069,6 +6451,25 @@ export class TeamExecutorService
       if (this.offTurnNodes.has(sessionKey)) {
         return;
       }
+      // Inside a call still open the member is `running` already, and the
+      // call's own ending is still owed: only the stretch is said.
+      if (
+        callId !== null &&
+        this.callBroker.callOpenBetweenTurns(runId, callId)
+      ) {
+        this.offTurnNodes.set(sessionKey, {
+          memberId,
+          callId,
+          restoreTo: null,
+        });
+        await persistItem(memberId, 'status', null, {
+          nodeId: memberId,
+          status: 'running',
+          callId,
+          offTurn: true,
+        });
+        return;
+      }
       const status = (await this.nodeStateDao.getByRunNode(runId, memberId, em))
         ?.status;
       // Only a member whose turn has ENDED has a badge to take — see
@@ -6108,12 +6509,29 @@ export class TeamExecutorService
      */
     const restoreOffTurnNodeBadge = async (
       sessionKey: string,
+      /** The stretch's own `turn_complete` was just written. */
+      endedByRow = false,
     ): Promise<void> => {
       const held = this.offTurnNodes.get(sessionKey);
       if (held === undefined) {
         return;
       }
       this.offTurnNodes.delete(sessionKey);
+      if (held.restoreTo === null) {
+        // A stretch with no `turn_complete` of its own (ACP late work, an
+        // error, the process closing, a wake starting, the call ending) still
+        // ends as a turn does, so every clock closes it and `wall_turns`
+        // measures it; an ending status would close it unmeasured.
+        if (!endedByRow) {
+          await persistItem(held.memberId, 'turn_complete', null, {
+            usage: null,
+            nodeId: held.memberId,
+            callId: held.callId,
+          });
+          await catchUpWallWork(held.memberId);
+        }
+        return;
+      }
       await this.nodeStateDao.setStatus(
         runId,
         held.memberId,
@@ -6125,6 +6543,27 @@ export class TeamExecutorService
         status: held.restoreTo,
         ...(held.callId ? { callId: held.callId } : {}),
       });
+    };
+
+    /** End `memberId`'s open stretch inside `callId` ahead of the call's own ending. */
+    const endStretchInCall = async (
+      memberId: string,
+      callId: string | null,
+    ): Promise<void> => {
+      if (callId === null) {
+        return;
+      }
+      const prefix = runSessionKeyPrefix(runId);
+      for (const [key, held] of [...this.offTurnNodes]) {
+        if (
+          key.startsWith(prefix) &&
+          held.restoreTo === null &&
+          held.memberId === memberId &&
+          held.callId === callId
+        ) {
+          await restoreOffTurnNodeBadge(key);
+        }
+      }
     };
 
     /**
@@ -6493,6 +6932,7 @@ export class TeamExecutorService
         questions: HostQuestion[],
         title: string | null,
         signal?: AbortSignal,
+        artifacts: readonly string[] = [],
       ): Promise<HostQuestionOutcome> => {
         const key = StandingQuestions.keyFor(title, questions);
         const input = hostQuestionCardInput(title, questions);
@@ -6508,6 +6948,11 @@ export class TeamExecutorService
                 toolName: HOST_QUESTION_TOOL,
                 input,
                 questions: hostCardQuestions(questions),
+                ...(await this.questionAttachments?.cardFields(
+                  runId,
+                  hostCardQuestions(questions),
+                  artifacts,
+                )),
                 nodeId: node.id,
               });
             } catch (err) {
@@ -6561,6 +7006,7 @@ export class TeamExecutorService
       // A member a pass starts owns a separate conversation. Its call
       // turns must never overwrite that conversation's session or context.
       // A call-only member keeps pool member 1's readings on its member row.
+      const turnPoolMember = extras.poolMember ?? callContext?.poolMember;
       const otherPoolMember =
         callContext?.poolMember !== undefined && callContext.poolMember !== 1;
       const separateCallState =
@@ -6589,6 +7035,13 @@ export class TeamExecutorService
         em,
         separateCallState,
       );
+      const rememberCallSession = (callId: string, sessionId: string): void => {
+        enqueue(() =>
+          this.callContextDao
+            .rememberSession(runId, callId, node.id, sessionId, em)
+            .catch(() => {}),
+        );
+      };
       /**
        * Every member's turn can raise a question — a callee's goes to its
        * caller, any other to the user's card — so every turn spawns in the
@@ -6647,6 +7100,23 @@ export class TeamExecutorService
         (await this.runDao.getById(runId, this.em.fork()))
           ?.conversationInstructions ?? null,
       )[sessionKey];
+      const allowList = await this.mcpAllowedFor(node, adapter, turnCwd);
+      const mcpAllowed = allowList?.servers;
+      if (allowList !== undefined && allowList.unreachable.length > 0) {
+        await this.warnUnreachableConnectors(
+          runId,
+          node.id,
+          turnPoolMember ?? null,
+          allowList.unreachable,
+          (message) =>
+            persistItem(node.id, 'system', null, {
+              message,
+              severity: 'warning',
+              ...(callContext ? { callId: callContext.callId } : {}),
+            }),
+        );
+      }
+      let contextReadingAsked = false;
       const instructionsChanged =
         plainTurn &&
         resumeSessionId !== null &&
@@ -6714,9 +7184,12 @@ export class TeamExecutorService
         nativeMemoryOff,
         // A peer on the same terms; ranked right after the user's own text.
         taskInstructions,
-        // This member's own CLI's slice; an option it does not carry reads as
-        // that option's declared default, never as off.
-        agentOptions: agentOptions[node.agent],
+        // This member's own CLI's slice, the user's current switches first (the
+        // run's copy until Electron has pushed any); an option it does not carry
+        // reads as that option's declared default, never as off.
+        agentOptions: this.agentOptionsLive
+          ? this.agentOptionsLive.forTurn(node.agent, agentOptions)
+          : agentOptions[node.agent],
         // A questionCapable AUTO member spawns in ask mode when its CLI's
         // question channel COSTS that posture (the daemon auto-approves plain
         // permissions below, so unattended semantics survive).
@@ -6741,6 +7214,7 @@ export class TeamExecutorService
         // continuation and the member's own compaction turn all come through
         // here. Each CLI applies them in its own adapter.
         ...(node.mcpDisabled?.length ? { mcpDisabled: node.mcpDisabled } : {}),
+        ...(mcpAllowed !== undefined ? { mcpAllowed } : {}),
       };
       // This turn's compaction, until the row recording it is written — the
       // chat path's `compactions`, for a member's or a callee's own window.
@@ -6921,6 +7395,16 @@ export class TeamExecutorService
             }
             return;
           }
+          if (event.type === 'session_assigned') {
+            // Recorded before the CLI's own `session` so a call cut off while
+            // its CLI starts is continued in this session; nothing in memory
+            // takes it, since the CLI may never write it.
+            if (callContext) {
+              await saveSessionId(event.sessionId);
+              rememberCallSession(callContext.callId, event.sessionId);
+            }
+            return;
+          }
           if (event.type === 'session') {
             capturedSessionId = event.sessionId;
             if (!callContext) {
@@ -6931,19 +7415,23 @@ export class TeamExecutorService
               noteConversation,
               event.sessionId,
             );
+            if (resumeSessionId === null && !contextReadingAsked) {
+              contextReadingAsked = true;
+              void this.contextRecorder?.record({
+                adapter,
+                live: turnSession ?? this.sessions.peek(sessionKey),
+                runId,
+                memberId: node.id,
+                poolMember: turnPoolMember ?? null,
+                sessionId: event.sessionId,
+                agent: node.agent,
+                model: node.model ?? null,
+                configDir: node.configDir ?? null,
+              });
+            }
             await saveSessionId(event.sessionId);
             if (callContext) {
-              enqueue(() =>
-                this.callContextDao
-                  .rememberSession(
-                    runId,
-                    callContext.callId,
-                    node.id,
-                    event.sessionId,
-                    em,
-                  )
-                  .catch(() => {}),
-              );
+              rememberCallSession(callContext.callId, event.sessionId);
             }
             return;
           }
@@ -6998,12 +7486,15 @@ export class TeamExecutorService
             // servers: two members on one CLI pointed at different ones load
             // genuinely different sets, and filing both under the folder alone
             // would serve each the other's answer.
-            this.mcpHarvest.record(
-              node.agent,
-              turnCwd,
-              node.configDir ?? null,
-              event.servers,
-            );
+            // An allow-listed turn reports only its list, not the folder's servers.
+            if (mcpAllowed === undefined) {
+              this.mcpHarvest.record(
+                node.agent,
+                turnCwd,
+                node.configDir ?? null,
+                event.servers,
+              );
+            }
             this.noteMcpMismatch(
               runId,
               node.id,
@@ -7260,7 +7751,15 @@ export class TeamExecutorService
             // `turn_complete` row, which the fold needs to see the turn end.
             if (cliTurnDurationMs({ usage: event.usage }) === null) {
               enqueue(() => catchUpWallWork(node.id));
+            } else {
+              // Same placement, for the card time inside a CLI-timed turn.
+              enqueue(catchUpHeldWork);
             }
+          }
+          if (event.type !== 'turn_complete' && endsCliTimedTurn(event)) {
+            // A failed or stopped turn's own CLI time counts too, on the same
+            // chain, after its terminal row is written.
+            enqueue(catchUpHeldWork);
           }
           if (event.type === 'error') {
             lastError = event.message;
@@ -7365,15 +7864,16 @@ export class TeamExecutorService
                 isHostProjectInstructionsCall(
                   hostMcpServerName(runId),
                   event.toolName,
-                ))
+                ) ||
+                isHostResourceCall(hostMcpServerName(runId), event.toolName))
             ) {
               // The shared memory and the knowledge store, at every approval
               // level, as in a chat: their limits live in their services — see
               // `isHostMemoryCall` and `isHostKnowledgeCall`; reading back the
               // run's own page answers likewise (`isHostArtifactAnswersCall`), and
               // a step writes only its own row (`isHostMilestoneCall`). The lead's
-              // `propose_team` and `save_project_instructions` write nothing:
-              // their own card is the gate.
+              // `propose_team`, `save_project_instructions` and resource tools
+              // write nothing: their own card is the gate.
               handle.respondApproval(event.id, true, event.input);
               return;
             }
@@ -7411,26 +7911,39 @@ export class TeamExecutorService
             try {
               await persistItem(node.id, mapped.kind, mapped.role, {
                 ...mapped.payload,
+                ...this.partials.thoughtFields(
+                  runId,
+                  ownerKey,
+                  mapped.kind,
+                  endsReasoningStretch(event),
+                ),
                 // A card row carries the CARD id, which is what the renderer
                 // sends back as the verdict's `requestId`.
                 ...(cardId !== null ? { id: cardId } : {}),
                 ...(event.type === 'approval_request'
-                  ? await threadCardFields(
-                      this.runDao,
-                      this.em.fork(),
-                      hostMcpServerName(runId),
-                      event.toolName,
-                      event.input,
-                    )
+                  ? {
+                      ...(await threadCardFields(
+                        this.runDao,
+                        this.em.fork(),
+                        hostMcpServerName(runId),
+                        event.toolName,
+                        event.input,
+                      )),
+                      ...(await this.questionAttachments?.cardFields(
+                        runId,
+                        mapped.payload.questions,
+                      )),
+                    }
                   : {}),
                 nodeId: node.id,
                 ...(callContext ? { callId: callContext.callId } : {}),
                 ...usageOwner(mapped.kind),
-                ...(mapped.kind === 'turn_complete' &&
-                extras.poolMember !== undefined
+                ...(mapped.kind === 'turn_complete'
                   ? {
-                      nodePoolMember: extras.poolMember,
                       sessionId: capturedSessionId,
+                      ...(turnPoolMember !== undefined
+                        ? { nodePoolMember: turnPoolMember }
+                        : {}),
                     }
                   : {}),
               });
@@ -7821,6 +8334,14 @@ export class TeamExecutorService
           }
           await persistItem(node.id, mapped.kind, mapped.role, {
             ...mapped.payload,
+            ...(ownsLivePlane
+              ? this.partials.thoughtFields(
+                  runId,
+                  ownerKey,
+                  mapped.kind,
+                  endsReasoningStretch(event),
+                )
+              : {}),
             nodeId: node.id,
             ...(callId ? { callId } : {}),
             ...usageOwner(mapped.kind),
@@ -7856,12 +8377,17 @@ export class TeamExecutorService
             cliTurnDurationMs({ usage: event.usage }) === null
           ) {
             await catchUpWallWork(node.id);
+          } else if (endsCliTimedTurn(event)) {
+            await catchUpHeldWork();
           }
           // AFTER the terminal row, which is the continuation ENDING: the badge
           // goes back to whatever this stretch took it from.
           if (settles && ownsLivePlane) {
             offTurnBadgeAskedAt = 0;
-            await restoreOffTurnNodeBadge(sessionKey);
+            await restoreOffTurnNodeBadge(
+              sessionKey,
+              mapped.kind === 'turn_complete',
+            );
           }
         });
       };
@@ -7912,7 +8438,8 @@ export class TeamExecutorService
         isHostProjectInstructionsCall(
           hostMcpServerName(runId),
           request.toolName,
-        )
+        ) ||
+        isHostResourceCall(hostMcpServerName(runId), request.toolName)
           ? true
           : null;
       // One registry key per CONVERSATION, never per member: a member
@@ -7941,6 +8468,20 @@ export class TeamExecutorService
       // "2 active · 2 threads" above it. The published nodeId stays the member's,
       // so a client can still attribute the reading.
       const ownerKey = partialOwnerKey(node.id, callContext?.callId ?? null);
+      // One conversation, one live tail. A continuation can arrive while the
+      // kept process is still writing an off-turn stretch under the previous
+      // call's key; that key is closed on the write chain, behind the events
+      // its sink already queued, or its stretch would stay open for good.
+      const supersededOwner = this.partials.moveConversation(
+        runId,
+        sessionKey,
+        ownerKey,
+      );
+      if (supersededOwner !== null) {
+        enqueue(() => {
+          this.partials.closeOwner(runId, supersededOwner, node.id);
+        });
+      }
       // The turn's spend starts from nothing, as a chat turn's does — and
       // BEFORE the turn can emit a reading: a member's own key is reused by
       // every pass, and a figure a previous process left on it (persisted
@@ -7954,12 +8495,18 @@ export class TeamExecutorService
           ? this.userQuestions.register(
               runId,
               caller,
-              (questions, title, signal) =>
+              (questions, title, signal, artifacts = []) =>
                 callContext !== undefined
                   ? askCaller(callContext.callId, questions, title, signal)
                   : deferQuestions
-                    ? this.askMemberDeferred(runId, node.id, questions, title)
-                    : askUser(questions, title, signal),
+                    ? this.askMemberDeferred(
+                        runId,
+                        node.id,
+                        questions,
+                        title,
+                        artifacts,
+                      )
+                    : askUser(questions, title, signal, artifacts),
               { answersAtOnce: deferQuestions },
             )
           : null;
@@ -9034,6 +9581,7 @@ export class TeamExecutorService
               },
               em,
             );
+            await endStretchInCall(callee.id, callId);
             await persistItem(callee.id, 'status', null, {
               nodeId: callee.id,
               status: outcome.status,
@@ -9090,8 +9638,6 @@ export class TeamExecutorService
       const runAttempt = async (
         callee: TeamMember,
         member: number | undefined,
-        /** Whether this is the call's first attempt. */
-        first: boolean,
         prompt: string,
         resumeSessionId: string | null,
         /** Null for the last attempt, which nothing can hand on. */
@@ -9147,7 +9693,7 @@ export class TeamExecutorService
                         teamMember,
                         nodePoolMembers.get(callee.id) ?? 1,
                       )!,
-                  announce: first,
+                  announce: true,
                 }
               : undefined,
           );
@@ -9204,6 +9750,7 @@ export class TeamExecutorService
             // the 'running' status item, and the renderer only balances it
             // against a terminal one — without this the agents panel counts
             // the callee as live for the rest of the run.
+            await endStretchInCall(callee.id, callId).catch(() => {});
             await persistItem(callee.id, 'status', null, {
               nodeId: callee.id,
               status: 'failed',
@@ -9389,6 +9936,7 @@ export class TeamExecutorService
                 },
                 em,
               );
+              await endStretchInCall(callee.id, callId);
               await persistItem(callee.id, 'status', null, {
                 nodeId: callee.id,
                 status: ending,
@@ -9479,7 +10027,7 @@ export class TeamExecutorService
           first: CalleeTurnOutcome,
           firstHold: Promise<CallHoldRelease> | null,
           asReported: (outcome: CalleeTurnOutcome) => CalleeTurnOutcome,
-          handsOn: Parameters<typeof runAttempt>[5],
+          handsOn: Parameters<typeof runAttempt>[4],
         ): Promise<{ outcome: CalleeTurnOutcome; handedOn: boolean }> => {
           let reported = first;
           let pending = firstHold;
@@ -9554,7 +10102,6 @@ export class TeamExecutorService
             const woken = await runAttempt(
               node,
               member,
-              false,
               // What was sent between the wake and its turn's start — the
               // caller's queued messages first, as a held wake orders them —
               // and the note that the reply is the result, said last.
@@ -9693,7 +10240,7 @@ export class TeamExecutorService
                     member: attempt.member,
                     ...(skipped.length > 0 ? { poolSkipped: skipped } : {}),
                   };
-            const handsOn: Parameters<typeof runAttempt>[5] = isLast
+            const handsOn: Parameters<typeof runAttempt>[4] = isLast
               ? null
               : (result, madeToolCalls) => {
                   const handing =
@@ -9709,7 +10256,6 @@ export class TeamExecutorService
             const attempted = await runAttempt(
               attempt.node,
               member,
-              index === 0,
               attemptPrompt,
               attemptSession,
               handsOn,
@@ -9823,7 +10369,6 @@ export class TeamExecutorService
         wokenOnlyByMonitors = false;
       }
       const starting = reserveContinuation(node.id);
-      tookOver(node.id);
       if (leadIds.has(node.id)) {
         markRootWorking(node.id, true);
       }
@@ -10010,8 +10555,7 @@ export class TeamExecutorService
     /** Why nothing can be handed to the run's roots right now, or null. */
     const whyRootsNotReady = (roots: readonly TeamMember[]): string | null => {
       // A root the pass's cap has held back has no conversation to carry on yet,
-      // and its own turn is about to start from the seed. A lead the run was
-      // handed to mid-pass is no pass member: it has a turn or takes one now.
+      // and its own turn is about to start from the seed.
       if (
         roots.some(
           (root) =>
@@ -10022,15 +10566,6 @@ export class TeamExecutorService
         )
       ) {
         return 'the team is still starting';
-      }
-      const takingOver = roots.find(
-        (root) =>
-          handingOver.has(root.id) &&
-          !runningHandles.has(root.id) &&
-          !continuationHandles.has(root.id),
-      );
-      if (takingOver) {
-        return `${takingOver.name ?? takingOver.id} is taking over the run`;
       }
       // Never delivered into a compaction: on a CLI whose compaction replaces
       // the session, a message landing in it would be summarised away.
@@ -10378,45 +10913,6 @@ export class TeamExecutorService
     // every tool call after the first of them was refused by the guard.
     //
     // Every call-capable agent, not only a board task's — see `holdsEndpoint`.
-    const watchLead = (lead: string): void => {
-      if (leadIds.has(lead) || !nodesById.has(lead)) {
-        return;
-      }
-      for (const previous of leadIds) {
-        markRootWorking(previous, false);
-      }
-      leadIds.clear();
-      leadIds.add(lead);
-      if (cancelRequested || (runFinished && !reopened)) {
-        return;
-      }
-      if (
-        runningHandles.has(lead) ||
-        continuationHandles.has(lead) ||
-        startingContinuations.has(lead)
-      ) {
-        if (!heldOwnTurns.has(lead)) {
-          markRootWorking(lead, true);
-        }
-        return;
-      }
-      markRootWorking(lead, true);
-      tookOver(lead);
-      const timer = setTimeout(() => {
-        if (
-          !handingOver.delete(lead) ||
-          this.leadWatchers.get(runId) !== watchLead
-        ) {
-          return;
-        }
-        if (!continuationHandles.has(lead) && !runningHandles.has(lead)) {
-          markRootWorking(lead, false);
-        }
-      }, HANDOFF_START_GRACE_MS);
-      timer.unref();
-      handingOver.set(lead, timer);
-    };
-    this.leadWatchers.set(runId, watchLead);
     const registerMemberTools = (): void => {
       for (const node of nodes) {
         if (callCapable(node)) {
@@ -10429,17 +10925,11 @@ export class TeamExecutorService
         hostToolNodes.map((node) => node.id),
         persistItem,
       );
-      // A relay run's press goes to whoever leads at the press, so every
-      // publisher says who it is.
-      this.registerActionPublishers(
-        runId,
-        hostToolNodes,
-        team.mode === 'relay' ? new Set() : leadIds,
-      );
+      this.registerActionPublishers(runId, hostToolNodes, leadIds);
       this.registerSurfacePublishers(
         runId,
         hostToolNodes,
-        team.mode === 'relay' ? new Set() : leadIds,
+        leadIds,
         persistItem,
       );
       this.registerMonitorSinks(
@@ -10941,6 +11431,7 @@ export class TeamExecutorService
     kind: ItemKind,
     role: string | null,
     payload: unknown,
+    createdAt?: Date,
   ): Promise<ItemWire> {
     return persistItemAndEmit(
       {
@@ -10957,6 +11448,7 @@ export class TeamExecutorService
         kind,
         role,
         payload,
+        createdAt,
       },
     );
   }
@@ -10964,15 +11456,4 @@ export class TeamExecutorService
 
 function isCallMode(value: string): value is CallMode {
   return (CALL_MODES as readonly string[]).includes(value);
-}
-
-/** Who leads: the trigger's member in `lead` mode, else the stage lead the progress names or the starting lead. */
-function leadIn(
-  team: Team,
-  stageLead: string | null | undefined,
-): string | null {
-  if (team.mode !== 'relay') {
-    return triggerMemberId(team);
-  }
-  return stageLead ?? startingLeadOf(team);
 }

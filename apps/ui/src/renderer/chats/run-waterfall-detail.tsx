@@ -18,19 +18,19 @@ import {
   markEstimate,
 } from './agent-activity';
 import {
+  answersCall,
   blocksCaller,
   BY_SUB_AGENTS,
   callFailed,
   type ClockWindow,
   CONTEXT_PRESSURE,
-  endOf,
   laneIndexOf,
   onCriticalPath,
-  overlapMs,
   splitParts,
   turnCacheShare,
   turnContextFill,
   type WaterfallMark,
+  workedWithin,
 } from './run-waterfall-geometry';
 import { formatDuration as formatTurnDuration } from './turn-duration';
 
@@ -199,15 +199,10 @@ function describe(
       }
       const from = Date.parse(call.startedAt);
       const to = from + call.durationMs;
-      const answering = data.turns.filter(
-        (turn) =>
-          turn.memberId === call.calleeMemberId &&
-          overlapMs(Date.parse(turn.startedAt), endOf(turn), { from, to }) > 0,
-      );
+      const answers = answersCall(data);
+      const answering = data.turns.filter((turn) => answers(call, turn));
       const worked = answering.reduce(
-        (sum, turn) =>
-          sum +
-          overlapMs(Date.parse(turn.startedAt), endOf(turn), { from, to }),
+        (sum, turn) => sum + workedWithin(turn, { from, to }),
         0,
       );
       const priced = answering.filter((turn) => turn.costUsd !== null);
@@ -383,7 +378,7 @@ function describeTurn(
       })),
       {
         label: turn.outcome === 'running' ? 'so far' : 'worked',
-        value: formatTurnDuration(turn.durationMs),
+        value: formatTurnDuration(turn.workedMs),
       },
       turn.apiMs === null
         ? null

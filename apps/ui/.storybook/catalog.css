@@ -12,6 +12,7 @@
  */
 @import '../src/renderer/styles/global.css';
 @source '../src/renderer/**/*.stories.tsx';
+@source '../src/renderer/**/__stories__/**';
 
 /*
  * Give the catalog's document its scroll back.

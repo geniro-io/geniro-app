@@ -52,6 +52,8 @@ export function ExpandableTextarea({
   autoFocus,
   onFocus,
   onBlur,
+  onKeyDown,
+  fieldRef,
   invalid,
   expandable = true,
 }: {
@@ -66,6 +68,9 @@ export function ExpandableTextarea({
   autoFocus?: boolean;
   onFocus?: () => void;
   onBlur?: () => void;
+  onKeyDown?: (event: React.KeyboardEvent<HTMLTextAreaElement>) => void;
+  /** The field's element, for a caller that places the caret or focus. */
+  fieldRef?: React.RefObject<HTMLTextAreaElement | null>;
   value: string;
   onChange: (next: string) => void;
   /**
@@ -88,10 +93,11 @@ export function ExpandableTextarea({
   className?: string;
 }): React.JSX.Element {
   const [expanded, setExpanded] = useState(false);
-  const fieldRef = useRef<HTMLTextAreaElement | null>(null);
+  const innerRef = useRef<HTMLTextAreaElement | null>(null);
+  const field = fieldRef ?? innerRef;
 
   const fit = useLatestCallback((): void => {
-    const el = fieldRef.current;
+    const el = field.current;
     if (el === null) {
       return;
     }
@@ -130,7 +136,7 @@ export function ExpandableTextarea({
   // the same text onto more lines — so width is a second input to the height
   // and nothing else would tell us it changed.
   useLayoutEffect(() => {
-    const el = fieldRef.current;
+    const el = field.current;
     if (el === null || typeof ResizeObserver === 'undefined') {
       return;
     }
@@ -143,7 +149,7 @@ export function ExpandableTextarea({
     <div className="relative">
       <Textarea
         id={id}
-        ref={fieldRef}
+        ref={field}
         value={value}
         rows={rows}
         placeholder={placeholder}
@@ -153,6 +159,7 @@ export function ExpandableTextarea({
         autoFocus={autoFocus}
         onFocus={onFocus}
         onBlur={onBlur}
+        onKeyDown={onKeyDown}
         // pr-9 keeps typed text from running under the expand button.
         className={cn(expandable && 'pr-9', className)}
         onPaste={onPaste}
@@ -166,7 +173,7 @@ export function ExpandableTextarea({
             size="icon"
             aria-label={`Expand ${title}`}
             title="Open in editor"
-            className="absolute top-1 right-1 size-7 text-muted-foreground [&_svg]:size-3.5"
+            className="absolute top-1 right-1 text-muted-foreground [&_svg]:size-3.5"
             onClick={() => setExpanded(true)}>
             <Maximize2 />
           </Button>

@@ -37,6 +37,8 @@ export class AgentEventBus {
   private readonly subject = new Subject<RunItemEvent>();
   private readonly deltas = new Subject<RunDeltaEvent>();
   private readonly statuses = new Subject<RunStatusEvent>();
+  /** Each run's standing activity phrase — see {@link activityOf}. */
+  private readonly activities = new Map<string, string>();
   private readonly deleted = new Subject<string>();
   private readonly threadMessageChanges = new Subject<ThreadMessagesChange>();
   private readonly reviewCommentChanges = new Subject<ReviewCommentsChange>();
@@ -89,7 +91,28 @@ export class AgentEventBus {
    * attention decide whether it is accurate.
    */
   publishRunStatus(event: RunStatusEvent): void {
+    this.rememberActivity(event);
     this.statuses.next(this.withContextReading(event));
+  }
+
+  /**
+   * The activity phrase a run's announces left standing, for the snapshot a
+   * window reads when it opens or reconnects (`RunWire.activity`). The phrase
+   * is announced only as it changes, so a window that joined after the announce
+   * read "Working…" over an agent that was only waiting for its sub-agents.
+   */
+  activityOf(runId: string): string | null {
+    return this.activities.get(runId) ?? null;
+  }
+
+  /** The renderer's own rule (`activityAfterAnnounce`), kept per run. */
+  private rememberActivity(event: RunStatusEvent): void {
+    const stopped = event.status !== null && event.status !== 'running';
+    if (stopped || event.activity === null || event.activity === '') {
+      this.activities.delete(event.runId);
+    } else if (event.activity !== undefined) {
+      this.activities.set(event.runId, event.activity);
+    }
   }
 
   /**

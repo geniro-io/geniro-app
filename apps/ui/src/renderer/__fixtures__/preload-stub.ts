@@ -105,9 +105,8 @@ const REMOTE_ACCESS_OFF: RemoteAccessState = {
 export function createPreloadStub(
   overrides: Partial<GeniroApi> = {},
 ): GeniroApi {
-  // Settings are the one piece of state the stub keeps: `useSidebarCollapsed`
-  // writes then re-reads, and a stub that forgot would make the rail's toggle
-  // appear not to work.
+  // Settings are the one piece of state the stub keeps, so a component that
+  // writes then re-reads them sees its own write.
   let settings: Settings = { ...DEFAULT_SETTINGS, onboardingComplete: true };
 
   return {
@@ -165,6 +164,10 @@ export function createPreloadStub(
       note('updateSettings');
       settings = { ...settings, ...patch };
       return Promise.resolve(settings);
+    },
+    applySettingsChange: () => {
+      note('applySettingsChange');
+      return Promise.resolve({ ok: true as const, revision: 'stub' });
     },
     completeOnboarding: () => {
       note('completeOnboarding');
@@ -247,6 +250,7 @@ export function createPreloadStub(
       return Promise.resolve(IDLE_UPDATE);
     },
     onUpdateState: () => noSubscription('onUpdateState'),
+    onWindowFullScreen: () => noSubscription('onWindowFullScreen'),
     getSearchModelState: () => {
       note('getSearchModelState');
       return Promise.resolve(IDLE_SEARCH_MODEL);

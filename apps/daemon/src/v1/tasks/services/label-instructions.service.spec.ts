@@ -128,8 +128,8 @@ describe('LabelInstructionsService (in-memory sqlite)', () => {
     });
   });
 
-  it('refuses a duplicate label within the SAME scope', async () => {
-    await service.create({
+  it('refuses a duplicate label within the SAME scope, naming the row that holds it', async () => {
+    const first = await service.create({
       label: 'bug',
       projectId,
       instructions: 'first',
@@ -142,7 +142,9 @@ describe('LabelInstructionsService (in-memory sqlite)', () => {
         instructions: 'second',
       }),
     ).rejects.toMatchObject({
-      message: expect.stringContaining('already exists'),
+      message: expect.stringContaining(
+        `already exists in that scope as id ${first.id}`,
+      ),
     });
   });
 

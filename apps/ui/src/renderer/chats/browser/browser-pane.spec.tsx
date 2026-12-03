@@ -10,6 +10,7 @@ import type {
   GeniroApi,
 } from '../../../shared/contracts';
 import { createPreloadStub } from '../../__fixtures__/preload-stub';
+import { afterPopstate } from '../../__tests__/after-popstate';
 import { stubResizeObserver } from '../../__tests__/stub-resize-observer';
 import { Dialog } from '../../components/ui/dialog';
 import { readThreadFlag, ThreadUiMemoryContext } from '../thread-ui-memory';
@@ -68,6 +69,14 @@ let listeners: ((event: BrowserStateEvent) => void)[];
 function showState(state: BrowserRunState): void {
   overrides.browserState = () => Promise.resolve(state);
   window.geniro = createPreloadStub(overrides);
+}
+
+function emit(event: BrowserStateEvent): void {
+  act(() => {
+    for (const listener of listeners) {
+      listener(event);
+    }
+  });
 }
 
 beforeEach(() => {
@@ -148,7 +157,7 @@ async function render(element: React.ReactElement): Promise<void> {
 }
 
 function button(label: string): HTMLButtonElement {
-  const found = [...container.querySelectorAll('button')].find(
+  const found = [...document.querySelectorAll('button')].find(
     (candidate) =>
       candidate.getAttribute('aria-label') === label ||
       candidate.textContent?.trim() === label,
@@ -240,7 +249,7 @@ describe('BrowserPane', () => {
     expect(
       container.querySelector('[data-slot="browser-driving-banner"]')
         ?.textContent,
-    ).toContain('Engineer is driving this tab');
+    ).toContain('Engineer is reading');
 
     await act(async () => button('Stop').click());
 
@@ -252,6 +261,31 @@ describe('BrowserPane', () => {
     expect(
       container.querySelector('[data-slot="browser-driving-banner"]'),
     ).toBeNull();
+  });
+
+  it('keeps the page area where it is while an agent drives the tab', async () => {
+    const rowsOfPane = (): string[] =>
+      [...container.querySelector('[data-slot="browser-pane"]')!.children].map(
+        (row) =>
+          row.getAttribute('data-slot') ??
+          row.getAttribute('role') ??
+          row.tagName,
+      );
+    await render(<BrowserPane runId={RUN} visible onClose={() => undefined} />);
+    const idleRows = rowsOfPane();
+
+    emit({
+      state: run([tab({ drivenBy: 'Engineer' })]),
+      agentOpenedTabId: null,
+      dockedBack: false,
+    });
+
+    expect(rowsOfPane()).toEqual(idleRows);
+    const banner = container.querySelector(
+      '[data-slot="browser-driving-banner"]',
+    );
+    expect(banner).not.toBeNull();
+    expect(button('Back').parentElement?.contains(banner)).toBe(true);
   });
 
   it('offers Continue anyway on a certificate error, and hides the view for it', async () => {
@@ -329,13 +363,15 @@ describe('BrowserPane', () => {
     });
   });
 
-  it('marks an own-cookie tab and an agent-opened one', async () => {
+  it('marks an own-cookie tab, and names the agent that opened a tab in its title', async () => {
     showState(run([tab({ ownCookiesLabel: 'anna', openedBy: 'Engineer' })]));
     await render(<BrowserPane runId={RUN} visible onClose={() => undefined} />);
 
     const marks = container.querySelector('[data-slot="browser-tab-marks"]');
     expect(marks?.textContent).toContain('anna · own cookies');
-    expect(marks?.textContent).toContain('Engineer');
+    expect(
+      container.querySelector('[role="tab"]')?.getAttribute('title'),
+    ).toContain('Opened by Engineer');
   });
 
   it('shows Dock back instead of the view while popped out', async () => {
@@ -542,14 +578,6 @@ describe('BrowserPane', () => {
 });
 
 describe('the chat grid and the pane it hosts', () => {
-  function emit(event: BrowserStateEvent): void {
-    act(() => {
-      for (const listener of listeners) {
-        listener(event);
-      }
-    });
-  }
-
   const grid = (): React.ReactElement => (
     <ThreadUiMemoryContext.Provider value={RUN}>
       <BrowserGrid runId={RUN}>
@@ -760,6 +788,10 @@ describe('BrowserColumn — full screen', () => {
     </ThreadUiMemoryContext.Provider>
   );
 
+  beforeEach(() => {
+    history.replaceState(null, '');
+  });
+
   async function openPane(): Promise<void> {
     await render(column());
     act(() => {
@@ -781,12 +813,12 @@ describe('BrowserColumn — full screen', () => {
     capture.mockClear();
     await act(async () => option('Open full screen')!.click());
 
-    const dialog = container.querySelector('[role="dialog"]');
+    const dialog = document.querySelector('[role="dialog"]');
     expect(
       dialog?.querySelector('[data-slot="browser-full-screen"]'),
     ).not.toBeNull();
     expect(
-      container.querySelectorAll('[data-slot="browser-pane"]'),
+      document.querySelectorAll('[data-slot="browser-pane"]'),
     ).toHaveLength(1);
     expect(capture).not.toHaveBeenCalled();
     expect(setBounds).toHaveBeenLastCalledWith(RUN, {
@@ -799,12 +831,10 @@ describe('BrowserColumn — full screen', () => {
       dialog?.querySelector('button[aria-label="Close browser"]'),
     ).toBeNull();
 
-    await act(async () => button('Close').click());
+    await afterPopstate(() => button('Close').click(), 'the ✕');
 
-    expect(container.querySelector('[role="dialog"]')).toBeNull();
-    expect(
-      container.querySelector('[data-slot="browser-pane"]'),
-    ).not.toBeNull();
+    expect(document.querySelector('[role="dialog"]')).toBeNull();
+    expect(document.querySelector('[data-slot="browser-pane"]')).not.toBeNull();
   });
 
   it('still hides the page behind a menu opened over the full-screen view', async () => {

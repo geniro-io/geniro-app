@@ -1,6 +1,7 @@
 import 'reflect-metadata';
 
 import { statSync } from 'node:fs';
+import { uptime } from 'node:os';
 import { join } from 'node:path';
 
 import { MikroORM } from '@mikro-orm/core';
@@ -28,7 +29,7 @@ import {
 } from './utils/instance-lock';
 import { closeInterruptedRuns } from './utils/interrupted-runs';
 import { writeCrashMark, writePidfile } from './utils/pidfile';
-import { consumeStopCause } from './utils/stop-cause';
+import { readPreviousStop, writeLastError } from './utils/previous-stop';
 import { MAX_REQUEST_BODY_BYTES } from './v1/agents/chat.types';
 import { RunDao } from './v1/agents/dao/run.dao';
 import { AgentAdapterRegistry } from './v1/agents/services/agent-adapter.registry';
@@ -48,6 +49,10 @@ import {
   configureChildJournal,
 } from './v1/agents/utils/child-journal';
 import {
+  installChildKillGuard,
+  KILL_GUARD_DIR_NAME,
+} from './v1/agents/utils/child-kill-guard';
+import {
   configureDebugSink,
   DEBUG_LOG_DIR_NAME,
 } from './v1/diagnostics/utils/debug-sink';
@@ -62,6 +67,7 @@ import { MIGRATION_FAILED_EXIT_CODE } from './v1/migrations/migrations.types';
 import { MigrationRunnerService } from './v1/migrations/services/migration-runner.service';
 import { MigrationFailedError } from './v1/migrations/utils/migration-failed-error';
 import { ShareService } from './v1/shares/services/share.service';
+import { HeldWorkSweepService } from './v1/stats/services/held-work-sweep.service';
 import { TeamLedgerService } from './v1/stats/services/team-ledger.service';
 import { UsageCounterBackfillService } from './v1/stats/services/usage-counter-backfill.service';
 import { StorageService } from './v1/storage/services/storage.service';
@@ -83,6 +89,8 @@ interface SqlitePragmas {
 
 installCrashGuards({
   markCrash: () => writeCrashMark(environment.userDataDir, process.pid),
+  recordError: (err) =>
+    writeLastError(environment.userDataDir, process.pid, err, Date.now()),
 });
 
 const startedAt = Date.now();
@@ -111,6 +119,9 @@ registerSecret(token, 'launch token');
 // WHY a boot failed. Console output is unchanged: SinkLogger extends
 // ConsoleLogger and only adds a destination.
 Logger.overrideLogger(new SinkLogger());
+
+// Before any child is spawned: every shell a child starts reads it.
+installChildKillGuard(join(environment.userDataDir, KILL_GUARD_DIR_NAME));
 const runtime: RuntimeInfo = {
   token,
   version: environment.version,
@@ -147,6 +158,7 @@ let restartContinuations: RestartContinuationService | null = null;
 let shares: ShareService | null = null;
 let threadDelivery: ThreadDeliveryService | null = null;
 let wallWork: WallWorkService | null = null;
+let heldWorkSweep: HeldWorkSweepService | null = null;
 let payloadRefs: PayloadRefsSweepService | null = null;
 let memoryUsage: MemoryUsageBackfillService | null = null;
 let toolUsage: UsageCounterBackfillService | null = null;
@@ -228,6 +240,10 @@ bootstrapper.addExtension(
         // The tool journal's history into the usage counters, once, window by
         // window; live counting already covers everything after its cutoff.
         void toolUsage?.runQuietly();
+        // Off the boot path too: it files the card time inside turns that ended
+        // before it was recorded, and only ever raises a hold the live path
+        // filed beside it.
+        void heldWorkSweep?.sweepAllQuietly();
         // Off the boot path for the same reason: it copies the payload fields
         // lookups filter on into their columns for every row written before
         // the columns existed — a run it has not reached is read the slow way.
@@ -305,13 +321,19 @@ bootstrapper.addExtension(
       // (after the schema sync, before listen), in this explicit order. Nest's
       // OnApplicationBootstrap hooks fire later, inside `listen()`, with no
       // order among them that this sequence could rely on.
-      const stopCause = await closeInterruptedRuns({
-        readCause: () => consumeStopCause(environment.userDataDir),
+      const { cause: stopCause } = await closeInterruptedRuns({
+        readStop: () =>
+          readPreviousStop(
+            environment.userDataDir,
+            Date.now() - uptime() * 1000,
+          ),
         chats: app.get(ChatService),
         teams: app.get(TeamExecutorService),
         tasks: app.get(TaskSettleService),
-        dropRestartContinuations: () =>
-          app.get(RunDao).clearRestartContinuations(),
+        dropChatRestartContinuations: () =>
+          app.get(RunDao).clearChatRestartContinuations(),
+        holdTeamRestartContinuations: () =>
+          app.get(RestartContinuationService).holdTeamContinuations(),
         logError: (message) => new Logger('TaskSettleService').error(message),
       });
 
@@ -363,6 +385,7 @@ bootstrapper.addExtension(
       shares = app.get(ShareService);
       threadDelivery = app.get(ThreadDeliveryService);
       wallWork = app.get(WallWorkService);
+      heldWorkSweep = app.get(HeldWorkSweepService);
       payloadRefs = app.get(PayloadRefsSweepService);
       memoryUsage = app.get(MemoryUsageBackfillService);
       toolUsage = app.get(UsageCounterBackfillService);

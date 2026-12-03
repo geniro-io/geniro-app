@@ -6,22 +6,11 @@ import { type AvatarLook, AvatarStack } from '../components/member-avatar';
 import { Button } from '../components/ui/button';
 import { Popover } from '../components/ui/popover';
 import { cn } from '../components/ui/utils';
+import { WarnPill } from '../components/warn-pill';
 
-const pillVariants = cva(
-  'inline-flex h-7 items-center gap-1.5 rounded-pill px-3 text-sm font-medium transition-colors outline-none focus-visible:ring-2 focus-visible:ring-ring active:scale-[.97] motion-reduce:active:scale-100',
-  {
-    variants: {
-      blocking: {
-        true: 'bg-destructive/10 text-destructive hover:bg-destructive/15',
-        false: 'bg-warning/15 text-warning hover:bg-warning/20',
-      },
-    },
-  },
-);
-
-const problemIconVariants = cva('mt-0.5 size-4 shrink-0', {
+const problemIconVariants = cva('mt-[1px] size-[16px] shrink-0', {
   variants: {
-    level: { error: 'text-destructive', warning: 'text-warning' },
+    level: { error: 'text-destructive', warning: 'text-attention' },
   },
 });
 
@@ -74,7 +63,7 @@ function ProblemRow({
     <li
       data-slot="team-problem"
       data-level={problem.level}
-      className="flex items-start gap-2.5 rounded-control p-2">
+      className="flex items-start gap-[12px] px-[10px] py-[10px]">
       {problem.members.length === 0 ? (
         <TriangleAlert
           aria-hidden="true"
@@ -90,16 +79,16 @@ function ProblemRow({
           max={3}
           size={20}
           ringClassName="ring-popover"
-          className="mt-0.5 shrink-0"
+          className="mt-[1px] shrink-0"
         />
       )}
-      <div className="flex min-w-0 flex-1 flex-col gap-1">
-        <p className="text-sm font-medium">{problem.message}</p>
+      <div className="flex min-w-0 flex-1 flex-col gap-[4px]">
+        <p className="m-0 text-[13px] font-medium">{problem.message}</p>
         {context.map((line) => (
           <p
             key={line}
             data-slot="team-problem-context"
-            className="truncate text-xs text-muted-foreground"
+            className="m-0 truncate text-[12.5px] text-muted-foreground"
             title={line}>
             {line}
           </p>
@@ -107,23 +96,23 @@ function ProblemRow({
         {detailsOpen && problem.details ? (
           <ul
             data-slot="team-problem-details"
-            className="flex max-h-40 flex-wrap gap-1 overflow-y-auto py-0.5">
+            className="flex max-h-40 flex-wrap gap-[4px] overflow-y-auto py-[2px]">
             {problem.details.map((name) => (
               <li
                 key={name}
-                className="max-w-full truncate rounded-pill bg-muted px-2 py-0.5 text-xs text-muted-foreground">
+                className="max-w-full truncate rounded-pill bg-accent px-[8px] py-[2px] text-[12px] text-muted-foreground">
                 {name}
               </li>
             ))}
           </ul>
         ) : null}
-        <div className="flex flex-wrap gap-1.5 pt-0.5">
+        <div className="flex flex-wrap gap-[6px] pt-[2px]">
           {problem.fix ? (
             <Button
               type="button"
               size="sm"
               variant="outline"
-              className="h-6 px-2 text-xs"
+              className="px-[8px] text-[12px]"
               onClick={() => {
                 onDone();
                 problem.fix?.run();
@@ -137,7 +126,7 @@ function ProblemRow({
               size="sm"
               variant="ghost"
               aria-expanded={detailsOpen}
-              className="h-6 px-2 text-xs text-muted-foreground"
+              className="px-[8px] text-[12px] text-muted-foreground"
               onClick={() => setDetailsOpen((open) => !open)}>
               {detailsOpen
                 ? 'Hide servers'
@@ -149,7 +138,7 @@ function ProblemRow({
               type="button"
               size="sm"
               variant="ghost"
-              className="h-6 px-2 text-xs text-muted-foreground"
+              className="px-[8px] text-[12px] text-muted-foreground"
               onClick={() => {
                 onDone();
                 onGoToMember(only.id);
@@ -185,18 +174,18 @@ export function WarningPill({
   const blocking = problems.some((problem) => problem.level === 'error');
   return (
     <span className={cn('relative inline-flex', className)}>
-      <button
+      <WarnPill
         ref={triggerRef}
-        type="button"
+        asButton
+        tone={blocking ? 'destructive' : 'attention'}
         data-slot="warning-pill"
         data-menu-trigger
         aria-haspopup="dialog"
         aria-expanded={open}
-        className={pillVariants({ blocking })}
+        icon={<TriangleAlert aria-hidden="true" className="size-[14px]" />}
         onClick={() => setOpen((wasOpen) => !wasOpen)}>
-        <TriangleAlert aria-hidden="true" className="size-3.5" />
         {problems.length} need{problems.length === 1 ? 's' : ''} setup
-      </button>
+      </WarnPill>
       <Popover
         open={open}
         onClose={() => setOpen(false)}
@@ -205,7 +194,7 @@ export function WarningPill({
         align="start"
         anchor="viewport"
         label="Setup problems"
-        className="w-96 max-w-[calc(100vw-2rem)] p-2">
+        className="w-96 max-w-[calc(100vw-2rem)] p-[6px]">
         <ul className="flex flex-col divide-y divide-border/60">
           {problems.map((problem) => (
             <ProblemRow
@@ -218,5 +207,75 @@ export function WarningPill({
         </ul>
       </Popover>
     </span>
+  );
+}
+
+/**
+ * The phone's setup line under the summary: the first problem, its member and
+ * its fix in one row. `onShowAll` opens the full list when there is more.
+ */
+export function ProblemBanner({
+  problems,
+  onShowAll,
+  className,
+}: {
+  problems: readonly TeamProblem[];
+  onShowAll?: () => void;
+  className?: string;
+}): React.JSX.Element | null {
+  const [first] = problems;
+  if (first === undefined) {
+    return null;
+  }
+  const more = problems.length - 1;
+  const blocking = first.level === 'error';
+  const text =
+    first.members.length === 1
+      ? `${first.members[0]!.name} · ${first.message}`
+      : first.message;
+  return (
+    <div
+      data-slot="problem-banner"
+      data-level={first.level}
+      className={cn(
+        'flex min-h-[40px] items-center gap-[10px] rounded-control px-[12px] py-[8px] text-[13px]',
+        blocking ? 'bg-destructive-soft' : 'bg-attention-soft',
+        className,
+      )}>
+      <TriangleAlert
+        aria-hidden="true"
+        className={cn(
+          'size-[14px] shrink-0',
+          blocking ? 'text-destructive' : 'text-attention',
+        )}
+      />
+      <span className="min-w-0 flex-1 truncate">{text}</span>
+      {first.fix ? (
+        <Button
+          type="button"
+          size="sm"
+          variant="outline"
+          className="shrink-0"
+          onClick={() => first.fix?.run()}>
+          {first.fix.label}
+        </Button>
+      ) : null}
+      {more > 0 ? (
+        onShowAll === undefined ? (
+          <span className="shrink-0 text-[12px] text-muted-foreground">
+            +{more} more
+          </span>
+        ) : (
+          <Button
+            type="button"
+            size="sm"
+            variant="ghost"
+            className="shrink-0 px-[8px] text-[12px] text-muted-foreground"
+            onClick={onShowAll}>
+            +{more} more
+          </Button>
+        )
+      ) : null}
+    </div>
   );
 }

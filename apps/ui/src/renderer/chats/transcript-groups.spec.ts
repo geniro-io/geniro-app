@@ -24,6 +24,7 @@ import {
   collectSubagentBlocks,
   countTools,
   entryStartSeq,
+  groupCallActivity,
   groupTranscript,
   indexCallBlocks,
   isCallContinuation,
@@ -32,6 +33,7 @@ import {
   openCallBlocks,
   type PairCardEntry,
   pullFileChangesOutOfGroups,
+  questionToolCallIdsOf,
   resolveCallChains,
   runningCallCallees,
   type SubagentBlockEntry,
@@ -45,6 +47,7 @@ import {
   type TranscriptEntry,
   transcriptEntryKey,
   type TurnBlockEntry,
+  turnBlockFigures,
   withDurableTaskLists,
   withLiveText,
 } from './transcript-groups';
@@ -4489,6 +4492,73 @@ describe('withLiveText', () => {
     });
   });
 
+  describe('a live key its conversation has finished with', () => {
+    const call = (callId: string, extra: Record<string, unknown> = {}) =>
+      item(
+        'call_started',
+        { callId, calleeNodeId: 'researcher', message: 'look', ...extra },
+        'orch',
+      );
+    const callee = (
+      kind: ChatItem['kind'],
+      payload: Record<string, unknown>,
+      callId: string,
+    ): ChatItem =>
+      item(kind, { ...payload, callId, nodeId: 'researcher' }, 'researcher');
+    const thinkingIn = (key: string) =>
+      [
+        key,
+        live({ thinkingStretch: 1, thinkingText: `thinking under ${key}` }),
+      ] as const;
+    const liveRows = (entries: readonly TranscriptEntry[]): string[] =>
+      entries.flatMap((entry): string[] => {
+        if (entry.type === 'item') {
+          return liveRowKind(entry.item.payload) === null
+            ? []
+            : [entry.item.id];
+        }
+        return 'entries' in entry ? liveRows(entry.entries) : [];
+      });
+
+    it('draws nothing for a call whose card settled with its callee idle', () => {
+      // The thinking bubble that counted to 2h 46m at the end of the
+      // transcript: its stretch was never closed under this call's key.
+      const blocks = buildTurnBlocks(
+        groupTranscript([
+          call('call-2'),
+          callee('status', { status: 'running' }, 'call-2'),
+          callee('message', { text: 'Both reviewers are back.' }, 'call-2'),
+          callee('status', { status: 'completed' }, 'call-2'),
+        ]),
+      );
+
+      const entries = withLiveText(
+        blocks,
+        new Map([thinkingIn('researcher::call-2')]),
+      );
+
+      expect(liveRows(entries)).toEqual([]);
+    });
+
+    it('still draws a callee carrying on by itself in its settled call', () => {
+      const blocks = buildTurnBlocks(
+        groupTranscript([
+          call('call-2'),
+          callee('status', { status: 'running' }, 'call-2'),
+          callee('status', { status: 'completed' }, 'call-2'),
+          callee('status', { status: 'running', offTurn: true }, 'call-2'),
+        ]),
+      );
+
+      const entries = withLiveText(
+        blocks,
+        new Map([thinkingIn('researcher::call-2')]),
+      );
+
+      expect(liveRows(entries)).toHaveLength(1);
+    });
+  });
+
   it('draws NO working row for a callee the open call already narrates', () => {
     // The reported bug: an all-but-empty `Engineer · Working… 2s` block at the
     // root of the transcript, beside the call block that had just said
@@ -4812,6 +4882,43 @@ describe('withLiveText', () => {
     );
 
     expect(block.status).toBe('completed');
+  });
+
+  const heldAfterCrash = (...after: ChatItem[]): CallBlockEntry =>
+    calleeBlock(
+      buildTurnBlocks(
+        groupTranscript([
+          item(
+            'call_started',
+            { callId: 'call-1', calleeNodeId: 'poet', message: 'Write it.' },
+            'orch',
+          ),
+          item('status', { status: 'running', callId: 'call-1' }, 'poet'),
+          item(
+            'status',
+            {
+              status: 'cancelled',
+              callId: 'call-1',
+              continues: true,
+              held: true,
+            },
+            'poet',
+          ),
+          ...after,
+        ]),
+      ),
+    );
+
+  it('reads a call a crash holds for the user as stopped, not working', () => {
+    expect(heldAfterCrash().status).toBe('cancelled');
+  });
+
+  it('reads a held call working again once the user continues it', () => {
+    expect(
+      heldAfterCrash(
+        item('status', { status: 'running', callId: 'call-1' }, 'poet'),
+      ).status,
+    ).toBe('running');
   });
 
   /**
@@ -5314,11 +5421,16 @@ describe('withLiveText', () => {
       new Map([[CHAT_LIVE_KEY, live({ text: 'working on it' })]]),
     );
 
-    expect(overlaid.map((e) => e.type)).toEqual([
-      'turn-block',
-      'item',
-      'turn-block',
-    ]);
+    // The answered card stays in the agent's open block, so the live row
+    // lands after it there, where the durable reply joins the same block.
+    expect(overlaid.map((e) => e.type)).toEqual(['turn-block']);
+    const block = overlaid[0] as TurnBlockEntry;
+    expect(
+      block.entries.map((entry) =>
+        entry.type === 'item' ? entry.item.kind : entry.type,
+      ),
+    ).toEqual(['message', 'approval_verdict', 'message']);
+    expect(liveRowPayload(overlaid)).toMatchObject({ text: 'working on it' });
   });
 });
 
@@ -7412,5 +7524,324 @@ describe('show_ui rows', () => {
     ]);
 
     expect(entries).toEqual([]);
+  });
+});
+
+describe('groupCallActivity', () => {
+  it('draws the adjacent calls of a turn as one activity unit, and an entry between them splits the run', () => {
+    const started = (n: number): ChatItem =>
+      item(
+        'call_started',
+        { callId: `call-${n}`, calleeNodeId: 'poet', message: `brief ${n}` },
+        'orch',
+      );
+    const units = groupCallActivity(
+      groupTranscript([
+        started(1),
+        started(2),
+        item('system', { message: 'a note between the calls' }, 'orch'),
+        started(3),
+      ]),
+    );
+    expect(units.map((unit) => unit.type)).toEqual([
+      'call-activity',
+      'entry',
+      'call-activity',
+    ]);
+    const [first, middle, last] = units;
+    expect(first).toMatchObject({
+      type: 'call-activity',
+      blocks: [{ callId: 'call-1' }, { callId: 'call-2' }],
+    });
+    expect(middle).toMatchObject({ type: 'entry' });
+    expect(last).toMatchObject({
+      type: 'call-activity',
+      blocks: [{ callId: 'call-3' }],
+    });
+  });
+});
+
+describe('a question tool call whose approval card follows', () => {
+  const card = (
+    toolName: string,
+    questions: unknown[] | undefined,
+    memberId: string | null = 'orch',
+  ): ChatItem =>
+    item(
+      'approval_request',
+      { id: 'card-1', toolName, questions, nodeId: memberId },
+      memberId,
+    );
+  const types = (entries: TranscriptEntry[]): string[] =>
+    entries.map((entry) => entry.type);
+
+  it('hides the call and its result, keeping the card', () => {
+    const entries = groupTranscript([
+      call('AskQ', 'q-1', { questions: [] }),
+      card('AskQ', [{ question: 'Which?' }]),
+      item('approval_verdict', { id: 'card-1', verdict: 'allow' }),
+      result('q-1'),
+    ]);
+    expect(types(entries)).not.toContain('tools');
+    expect(
+      entries.some((e) => e.type === 'item' && e.item.kind === 'tool_result'),
+    ).toBe(false);
+    expect(
+      entries.some(
+        (e) => e.type === 'item' && e.item.kind === 'approval_request',
+      ),
+    ).toBe(true);
+  });
+
+  it('keeps a same-named call that no card follows', () => {
+    const entries = groupTranscript([call('AskQ', 'q-1'), result('q-1')]);
+    expect(types(entries)).toEqual(['tools']);
+  });
+
+  it('keeps the call of a plain permission card without questions', () => {
+    const entries = groupTranscript([
+      call('Bash', 'b-1'),
+      card('Bash', undefined),
+      result('b-1'),
+    ]);
+    expect(types(entries)).toContain('tools');
+  });
+
+  it('does not hide another member’s call', () => {
+    const entries = groupTranscript([
+      call('AskQ', 'q-1', {}, 'other'),
+      card('AskQ', [{ question: 'Which?' }], 'orch'),
+      result('q-1', 'ok', 'other'),
+    ]);
+    expect(types(entries)).toContain('tools');
+  });
+
+  it('does not hide a call its result already answered before the card', () => {
+    const entries = groupTranscript([
+      call('AskQ', 'q-1'),
+      result('q-1'),
+      card('AskQ', [{ question: 'Which?' }]),
+    ]);
+    expect(types(entries)).toContain('tools');
+  });
+
+  it('pairs each card with its own call when two questions follow one another', () => {
+    const first = call('AskQ', 'q-1');
+    const second = call('AskQ', 'q-2');
+    const ids = questionToolCallIdsOf([
+      first,
+      card('AskQ', [{ question: 'Which?' }]),
+      result('q-1'),
+      second,
+      card('AskQ', [{ question: 'And then?' }]),
+      result('q-2'),
+    ]);
+    expect([...ids]).toEqual(['q-1', 'q-2']);
+  });
+
+  it('hides nothing for a card whose question list is empty', () => {
+    expect(
+      questionToolCallIdsOf([call('AskQ', 'q-1'), card('AskQ', [])]).size,
+    ).toBe(0);
+  });
+
+  it('does not take a sub-agent’s call for its parent’s card', () => {
+    const delegated = item('tool_call', {
+      id: 'q-1',
+      name: 'AskQ',
+      input: {},
+      parentToolUseId: 'task-1',
+    });
+    expect(
+      questionToolCallIdsOf([delegated, card('AskQ', [{ question: 'Which?' }])])
+        .size,
+    ).toBe(0);
+  });
+
+  it('does not take a call from another call conversation', () => {
+    const inCall = { ...call('AskQ', 'q-1'), inCall: 'call-3' };
+    expect(
+      questionToolCallIdsOf([inCall, card('AskQ', [{ question: 'Which?' }])])
+        .size,
+    ).toBe(0);
+    expect([
+      ...questionToolCallIdsOf([
+        inCall,
+        { ...card('AskQ', [{ question: 'Which?' }]), inCall: 'call-3' },
+      ]),
+    ]).toEqual(['q-1']);
+  });
+});
+
+describe('one member turn cut by rows no agent owns', () => {
+  const say = (text: string, memberId = 'rev'): ChatItem =>
+    item('message', { text }, memberId, 'assistant');
+  const end = (usage: Record<string, number>, memberId = 'rev'): ChatItem =>
+    item('turn_complete', { usage, stopReason: 'end_turn' }, memberId);
+  const blocks = (rows: ChatItem[]): TurnBlockEntry[] =>
+    buildTurnBlocks(groupTranscript(rows)).filter(
+      (entry): entry is TurnBlockEntry => entry.type === 'turn-block',
+    );
+
+  it('keeps the member’s milestone and question card inside its open block, with the turn’s figures', () => {
+    const entries = buildTurnBlocks(
+      groupTranscript([
+        say('Reading the draft.'),
+        item(
+          'milestone',
+          { text: 'One question left.', kind: 'progress' },
+          'rev',
+        ),
+        item(
+          'approval_request',
+          {
+            id: 'card-1',
+            toolName: 'AskQ',
+            questions: [{ question: 'Which?' }],
+          },
+          'rev',
+        ),
+        item('approval_verdict', { id: 'card-1', allow: true }, 'rev'),
+        say('Reviewed.'),
+        end({ costUsd: 0.38, durationMs: 240_000 }),
+      ]),
+    );
+    expect(entries.map((entry) => entry.type)).toEqual(['turn-block']);
+    const block = entries[0] as TurnBlockEntry;
+    expect(
+      block.entries.map((entry) =>
+        entry.type === 'item' ? entry.item.kind : entry.type,
+      ),
+    ).toEqual([
+      'message',
+      'milestone',
+      'approval_request',
+      'approval_verdict',
+      'message',
+      'turn_complete',
+    ]);
+    expect(block.continuesIn).toBeUndefined();
+    expect(turnBlockFigures(block)).toMatchObject({
+      costUsd: 0.38,
+      durationMs: 240_000,
+    });
+  });
+
+  it('leaves a milestone or card of another member, or of a turn with no open block, outside', () => {
+    const entries = buildTurnBlocks(
+      groupTranscript([
+        say('Reading the draft.'),
+        item('milestone', { text: 'Lead’s note.', kind: 'progress' }, 'lead'),
+        item(
+          'approval_request',
+          {
+            id: 'card-2',
+            toolName: 'AskQ',
+            questions: [{ question: 'Which?' }],
+          },
+          'lead',
+        ),
+      ]),
+    );
+    expect(
+      entries.map((entry) =>
+        entry.type === 'item' ? entry.item.kind : entry.type,
+      ),
+    ).toEqual(['turn-block', 'milestone', 'approval_request']);
+  });
+
+  it('leaves a call the member makes as a card of its own, which links the turn’s two parts', () => {
+    const entries = buildTurnBlocks(
+      groupTranscript([
+        say('Asking QA.'),
+        item(
+          'call_started',
+          {
+            callId: 'call-1',
+            calleeNodeId: 'qa',
+            callerNodeId: 'rev',
+            title: 'Check',
+            message: 'Check it.',
+            mode: 'async',
+          },
+          'rev',
+        ),
+        say('Asked.'),
+      ]),
+    );
+    expect(entries.map((entry) => entry.type)).toEqual([
+      'turn-block',
+      'call-block',
+      'turn-block',
+    ]);
+    expect((entries[0] as TurnBlockEntry).continuesIn).toBe(
+      (entries[2] as TurnBlockEntry).id,
+    );
+  });
+
+  it('links the earlier part to the part the turn goes on in only when another member’s rows cut it', () => {
+    const [first, lead, last] = blocks([
+      say('Reading the draft.'),
+      say('Meanwhile, on my side.', 'lead'),
+      say('Reviewed.'),
+      end({ costUsd: 0.38, durationMs: 240_000 }),
+    ]);
+    expect(lead!.memberId).toBe('lead');
+    expect(first!.continuesIn).toBe(last!.id);
+    expect(last!.continuesIn).toBeUndefined();
+    expect(turnBlockFigures(first!)).toBeNull();
+    expect(turnBlockFigures(last!)).toMatchObject({ costUsd: 0.38 });
+    expect(last!.open).toBeUndefined();
+  });
+
+  it('does not link across the user’s message or the member’s next turn', () => {
+    const acrossUser = blocks([
+      say('First.'),
+      item('message', { text: 'Go on.' }, null, 'user'),
+      say('Second.'),
+    ]);
+    expect(acrossUser[0]!.continuesIn).toBeUndefined();
+    const acrossTurn = blocks([
+      say('First.'),
+      item('status', { status: 'running', nodeId: 'rev' }, 'rev'),
+      say('Second.'),
+    ]);
+    expect(acrossTurn[0]!.continuesIn).toBeUndefined();
+  });
+
+  it('ends a block at the member’s turn end, so its next turn is a block of its own', () => {
+    const [first, second] = blocks([
+      say('First.'),
+      end({ costUsd: 0.1 }),
+      say('Second.'),
+    ]);
+    expect(second).toBeDefined();
+    expect(first!.continuesIn).toBeUndefined();
+    expect(second!.open).toBe(true);
+  });
+
+  it('reads a failed turn’s figures off the error it ended on, and none when nothing measured it', () => {
+    const [failed] = blocks([
+      say('Opening the draft.'),
+      item(
+        'error',
+        {
+          message: 'refused',
+          usage: {
+            costUsd: 0.06,
+            contextTokens: 22_900,
+            contextWindowTokens: 200_000,
+          },
+        },
+        'rev',
+      ),
+    ]);
+    expect(turnBlockFigures(failed!)).toMatchObject({
+      costUsd: 0.06,
+      contextTokens: 22_900,
+      contextWindowTokens: 200_000,
+    });
+    const [bare] = blocks([say('Only words.')]);
+    expect(turnBlockFigures(bare!)).toBeNull();
   });
 });

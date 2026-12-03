@@ -545,4 +545,32 @@ describe('SystemAnalysisPage', () => {
     expect(listed[0]!.textContent).toContain('Reflect on the build');
     expect(listed[0]!.textContent).toContain('4 failed tool calls');
   });
+
+  it('keeps a long title on one line and the strength bar on its row', async () => {
+    const longTitle =
+      'A thread title that runs on far past the width of the dialog '
+        .repeat(6)
+        .trim();
+    const threads = [digestThread('t1', longTitle, 'chat')];
+    await renderPage({
+      api: asApi(fakeApi((days) => scopeOf(days, 1, threads))),
+    });
+
+    await press(button(container, 'Show threads'));
+    const row = document.body.querySelector<HTMLElement>(
+      '[data-slot="system-analysis-thread"]',
+    );
+    const line = row!.firstElementChild as HTMLElement;
+    const [text, bar] = [...line.children] as HTMLElement[];
+    const title = text!.firstElementChild as HTMLElement;
+
+    expect(line.children).toHaveLength(2);
+    expect(line.classList.contains('flex-wrap')).toBe(false);
+    expect(title.textContent).toBe(longTitle);
+    expect(title.classList.contains('truncate')).toBe(true);
+    expect(bar!.getAttribute('title')).toBe(
+      'How strongly its signals point at it',
+    );
+    expect(bar!.classList.contains('shrink-0')).toBe(true);
+  });
 });

@@ -40,9 +40,8 @@ asarUnpack:
   # `app.asar.unpacked` when it builds the helper's path.
   - '**/node_modules/node-pty/prebuilds/**/spawn-helper'
 
-# Nothing to rebuild: better-sqlite3 is Electron-ABI rebuilt by the build script
-# in the daemon staging, and node-pty ships an N-API prebuild that loads under
-# any ABI.
+# Nothing to rebuild: better-sqlite3 and node-pty ship N-API prebuilds that load
+# under Electron as they are; build-mac.mjs checks the packaged daemon's load.
 npmRebuild: false
 
 mac:

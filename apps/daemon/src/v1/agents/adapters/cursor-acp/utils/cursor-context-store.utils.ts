@@ -340,8 +340,7 @@ export function readCursorStoreRoot<T>(
   let db: DatabaseSync | null = null;
   try {
     // node's OWN sqlite, not the daemon's `better-sqlite3`: this reads a file
-    // that has nothing to do with geniro's ORM, and the built-in costs no
-    // dependency and no native rebuild against Electron's ABI.
+    // that has nothing to do with geniro's ORM.
     db = new DatabaseSync(storePath, { readOnly: true });
     const meta = db.prepare('SELECT value FROM meta LIMIT 1').get() as
       { value?: unknown } | undefined;

@@ -48,8 +48,8 @@ const fetchSpec = async (baseUrl, token) => {
 };
 
 /**
- * Boot the built daemon under Electron's node (its `better-sqlite3` is built
- * for Electron's ABI — see `pnpm rebuild:native`), read the spec, shut it down.
+ * Boot the built daemon under Electron's node, as the app runs it, read the
+ * spec, shut it down.
  */
 const fromThrowawayDaemon = async () => {
   const userData = mkdtempSync(join(tmpdir(), 'geniro-openapi-'));

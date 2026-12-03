@@ -11,14 +11,11 @@ import { DatabaseSeeder } from './seeders/database.seeder';
 /**
  * Run the seeders — an ENTRY POINT of its own, launched the way `main.ts` is.
  *
- * The sibling repo uses `mikro-orm seeder:run` and this deliberately does not,
- * for a reason that belongs to this app rather than to taste: that CLI runs
- * under host Node, and this daemon's `better-sqlite3` is built against
- * ELECTRON's ABI (`pnpm rebuild:native`, because the shell spawns the daemon
- * with `ELECTRON_RUN_AS_NODE`). A CLI-driven seed therefore cannot open the
- * database at all on a correctly set up machine — it fails on the native
- * module before it reaches a seeder. Sharing an entry point's launch shape with
- * `dev` and `test:unit` is what keeps that from being a per-command surprise.
+ * The sibling repo uses `mikro-orm seeder:run` and this deliberately does not:
+ * that CLI runs under host Node, while the daemon and its tests run under
+ * Electron's Node (the shell spawns the daemon with `ELECTRON_RUN_AS_NODE`).
+ * Sharing an entry point's launch shape with `dev` and `test:unit` keeps the
+ * seed on the runtime the database is opened under everywhere else.
  *
  * It also does the three things a seeder cannot do for itself: SYNC THE SCHEMA
  * first, so a throwaway directory with no database is a valid target rather

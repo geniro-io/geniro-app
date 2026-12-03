@@ -122,8 +122,7 @@ function startStatic() {
 /**
  * Electron's own binary, or null to fall back to whatever node is running this.
  * Resolved from the workspace install rather than PATH — there is no `electron`
- * on PATH, and the one that matters is the version this repo's native modules
- * were built against.
+ * on PATH, and the one that matters is the version the app ships with.
  */
 function ELECTRON_BIN() {
   for (const rel of ['node_modules/electron/dist/Electron.app/Contents/MacOS/Electron',
@@ -138,12 +137,8 @@ function startDaemon() {
   return new Promise((resolve, reject) => {
     fs.rmSync(UD, { recursive: true, force: true });
     fs.mkdirSync(path.join(UD, 'teams'), { recursive: true });
-    // Under ELECTRON's node, exactly as `pnpm dev` and the packaged app run it
-    // — NOT host node. `better-sqlite3` is native, so it loads under one ABI or
-    // the other and the repo builds it for Electron (`pnpm rebuild:native`,
-    // which `pnpm install` runs). Spawning host node here meant the harness and
-    // the real app could never both work: whichever ABI was on disk broke the
-    // other, and the symptom is a NODE_MODULE_VERSION error at daemon boot.
+    // Under ELECTRON's node, exactly as `pnpm dev` and the packaged app run it;
+    // host node only where the Electron binary was never downloaded.
     const electron = ELECTRON_BIN();
     const child = spawn(electron ?? process.execPath, [DAEMON_MAIN], {
       env: {
@@ -161,7 +156,7 @@ function startDaemon() {
       }
     });
     child.stderr.on('data', (d) => { buf += d.toString(); });
-    child.on('exit', (c) => reject(new Error('daemon exited code=' + c + '. Is better-sqlite3 built for the runtime the daemon ran under (Electron present in node_modules/electron/dist: `pnpm rebuild:native`; Electron absent, host Node: `pnpm rebuild better-sqlite3`), and is the daemon built (`pnpm build`)?\n' + buf.slice(-1200))));
+    child.on('exit', (c) => reject(new Error('daemon exited code=' + c + '. Does better-sqlite3 load (Electron present in node_modules/electron/dist: `pnpm rebuild:native` checks it), and is the daemon built (`pnpm build`)?\n' + buf.slice(-1200))));
     setTimeout(() => reject(new Error('daemon ready timeout\n' + buf.slice(-1200))), 30000);
   });
 }

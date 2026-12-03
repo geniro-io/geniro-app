@@ -27,15 +27,16 @@ function reasonOf(error) {
   return thrown ?? (stderr || String(error?.message ?? error));
 }
 
-/** Opens a database with better-sqlite3 under Electron's Node from the daemon's folder, as the daemon and its tests do. */
+/** Opens a database with better-sqlite3 under Electron's Node, resolving the module from `moduleDir` — the daemon's folder by default, as the daemon and its tests do. */
 export function betterSqliteUnderElectron({
   root = REPO_ROOT,
+  moduleDir = join(root, 'apps', 'daemon'),
   electron,
   env = process.env,
 } = {}) {
   try {
     const output = execFileSync(electron ?? electronBinary(root), ['-e', PROBE], {
-      cwd: join(root, 'apps', 'daemon'),
+      cwd: moduleDir,
       env: { ...env, ELECTRON_RUN_AS_NODE: '1' },
       encoding: 'utf8',
       stdio: ['ignore', 'pipe', 'pipe'],

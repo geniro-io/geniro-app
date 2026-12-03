@@ -20,7 +20,7 @@ type TextareaProps = Omit<ComponentProps<typeof Textarea>, 'onPaste'>;
  */
 export type ComposerLook = 'start' | 'thread' | 'dock' | 'line';
 
-const CARD_CLASS: Record<ComposerLook, string> = {
+export const CARD_CLASS: Record<ComposerLook, string> = {
   start:
     'rounded-[14px] bg-card pt-[14px] pr-[10px] pb-[10px] pl-[16px] shadow-[0_0_0_1px_var(--border)]',
   thread:
@@ -29,7 +29,7 @@ const CARD_CLASS: Record<ComposerLook, string> = {
   line: 'flex flex-wrap items-center gap-[4px] rounded-[12px] bg-card py-[6px] pr-[8px] pl-[6px] shadow-[0_0_0_1px_var(--border)]',
 };
 
-const FIELD_CLASS: Record<ComposerLook, string> = {
+export const FIELD_CLASS: Record<ComposerLook, string> = {
   start: 'min-h-[52px] text-[14px]/[21px]',
   thread: 'min-h-[44px] text-[14px]/[21px]',
   dock: 'min-h-[30px] text-[16px]/[24px]',

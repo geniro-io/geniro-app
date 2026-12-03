@@ -51,7 +51,11 @@ import { COMPOSER_MAX_LINES } from './composer-card';
 import { PARKED_SEND_TITLE } from './follow-up-delivery';
 import type { HostedThread } from './hosted-thread';
 import type { LiveTextEvent } from './live-text';
-import { AGENTS_PANEL_COLLAPSED_FLAG, setInspectorOpen } from './panel-flags';
+import {
+  AGENTS_PANEL_COLLAPSED_FLAG,
+  revealInspectorTab,
+  setInspectorOpen,
+} from './panel-flags';
 import {
   COLUMN_SETTLE_MS,
   PIN_QUESTION_MIN_COLUMN_PX,
@@ -14058,6 +14062,86 @@ describe('Chats sidebar list', () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+
+  it('opens Processes from the header menu without opening the inspector', async () => {
+    const { client } = makeClient();
+    const container = await mount(client);
+    await clickRun(container, 'My chat');
+
+    await pickHeaderAction(container, 'Processes');
+
+    expect(
+      document.querySelector('[role="dialog"] [data-slot="dialog-title"]')
+        ?.textContent,
+    ).toContain('Processes');
+    expect(api.readRunProcesses).toHaveBeenCalledWith({ runId: 'r1' });
+    expect(
+      container.querySelector('[data-slot="thread-inspector"]'),
+    ).toBeNull();
+  });
+
+  it('opens Where the run went from the header menu without opening the inspector', async () => {
+    const { client } = makeClient();
+    const container = await mount(client);
+    await clickRun(container, 'My chat');
+
+    await pickHeaderAction(container, 'Where the run went');
+
+    expect(api.readRunWaterfall).toHaveBeenCalledWith({ runId: 'r1' });
+    expect(
+      document.querySelector('[role="dialog"] [data-slot="dialog-title"]')
+        ?.textContent,
+    ).toContain('Where the run went');
+    expect(
+      container.querySelector('[data-slot="thread-inspector"]'),
+    ).toBeNull();
+  });
+
+  it('leaves the inspector on its tab when a popup from the header menu opens and closes', async () => {
+    revealInspectorTab('r1', 'timeline');
+    const { client } = makeClient();
+    const container = await mount(client);
+    await clickRun(container, 'My chat');
+    const onTimeline = (): Element | null =>
+      container.querySelector(
+        '[data-slot="thread-inspector"] [data-slot="thread-inspector-tab"][data-tab="timeline"]',
+      );
+    expect(onTimeline()).not.toBeNull();
+
+    await pickHeaderAction(container, 'Processes');
+    expect(
+      document.querySelector('[role="dialog"] [data-slot="dialog-title"]')
+        ?.textContent,
+    ).toContain('Processes');
+    expect(onTimeline()).not.toBeNull();
+
+    await clickEl(
+      document.querySelector<HTMLElement>(
+        '[role="dialog"] button[aria-label="Close"]',
+      )!,
+    );
+    expect(document.querySelector('[role="dialog"]')).toBeNull();
+    expect(onTimeline()).not.toBeNull();
+  });
+
+  it('opens the processes popup a resource alert asks for, without the inspector', async () => {
+    const onProcessesOpened = vi.fn();
+    const { client } = makeClient();
+    const container = await mount(client, undefined, {
+      openRunId: 'r1',
+      processesRequest: 'r1',
+      onProcessesOpened,
+    });
+
+    expect(
+      document.querySelector('[role="dialog"] [data-slot="dialog-title"]')
+        ?.textContent,
+    ).toContain('Processes');
+    expect(
+      container.querySelector('[data-slot="thread-inspector"]'),
+    ).toBeNull();
+    expect(onProcessesOpened).toHaveBeenCalledTimes(1);
   });
 
   /**

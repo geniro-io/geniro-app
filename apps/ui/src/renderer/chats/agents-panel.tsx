@@ -1,6 +1,5 @@
 import {
   Bot as SubagentIcon,
-  ChartGantt,
   ChevronDown,
   ChevronRight,
   ChevronUp,
@@ -490,15 +489,6 @@ export function AnalyzeThreadButton({
   );
 }
 
-/**
- * The popups the panel's control row opens. Each is something ABOUT the
- * thread rather than part of it — where it went, its load on the machine —
- * so none of them takes room in the column; the column holds the thread's
- * agents, pull requests and pages. The notes popup is the owner's: the shelf
- * and the transcript open it too.
- *
- * One at a time, because each is a modal dialog.
- */
 /** A terminal a member's card asks the owner to open: its name, folder and tint. */
 export interface AgentTerminalTarget {
   label: string;
@@ -506,7 +496,58 @@ export interface AgentTerminalTarget {
   color: string | null;
 }
 
+/**
+ * The popups about the run — where it went, what it has running. Each is
+ * ABOUT the thread rather than part of it, so none takes room in the column.
+ * Chats owns which one is open and draws them beside the inspector, never in
+ * it: picking one from the thread's ⋯ menu or a resource alert shows it and
+ * leaves the panel as it was. One at a time, because each is a modal dialog.
+ */
 export type AgentsPanelPopup = 'waterfall' | 'processes';
+
+export function RunPopups({
+  popup,
+  onClose,
+  waterfall,
+  waterfallSubtitle,
+  processes,
+  onJump,
+}: {
+  /** The popup open now, or null. */
+  popup: AgentsPanelPopup | null;
+  onClose: () => void;
+  waterfall: RunWaterfallState;
+  /** The chat's title, drawn beside the waterfall's own. */
+  waterfallSubtitle?: string;
+  processes: RunProcessesState;
+  /** Open a transcript row by seq — the waterfall's Open in chat. */
+  onJump?: (seq: number) => void;
+}): React.JSX.Element {
+  return (
+    <>
+      <RunWaterfallPopup
+        open={popup === 'waterfall'}
+        onClose={onClose}
+        state={waterfall}
+        onJump={onJump}
+        subtitle={waterfallSubtitle}
+      />
+      <Dialog
+        open={popup === 'processes'}
+        onClose={onClose}
+        title={<PopupTitle icon={Cpu}>Processes</PopupTitle>}
+        className="max-w-xl">
+        <RunProcesses
+          key={processes.runId}
+          data={processes.data}
+          loading={processes.loading}
+          error={processes.error}
+          onStopDetached={processes.stopDetached}
+        />
+      </Dialog>
+    </>
+  );
+}
 
 /**
  * A popup's title, led by the glyph of the control that opened it — the same
@@ -558,56 +599,6 @@ export function ThreadNotesButton({
         className,
       )}>
       <NotebookPen className="size-4" />
-    </Button>
-  );
-}
-
-/**
- * "Where the run went": opens the run's money, order and timing in its full
- * view. A panel control for Export's reason — it is about the whole run.
- */
-export function RunWaterfallButton({
-  onOpen,
-  className,
-}: {
-  onOpen: () => void;
-  className?: string;
-}): React.JSX.Element {
-  return (
-    <Button
-      type="button"
-      variant="ghost"
-      size="icon"
-      aria-label="Where the run went"
-      title="Where the run went — who worked when, and what it cost"
-      onClick={onOpen}
-      className={cn('shrink-0 text-muted-foreground', className)}>
-      <ChartGantt className="size-4" />
-    </Button>
-  );
-}
-
-/**
- * "Processes": opens what this thread has running right now — every agent CLI
- * geniro started for it and the tree under each, with CPU and memory.
- */
-export function RunProcessesButton({
-  onOpen,
-  className,
-}: {
-  onOpen: () => void;
-  className?: string;
-}): React.JSX.Element {
-  return (
-    <Button
-      type="button"
-      variant="ghost"
-      size="icon"
-      aria-label="Processes"
-      title="Processes — what this thread has running, with CPU and memory"
-      onClick={onOpen}
-      className={cn('shrink-0 text-muted-foreground', className)}>
-      <Cpu className="size-4" />
     </Button>
   );
 }
@@ -1998,18 +1989,13 @@ export function AgentsTab({
   activityByAgent,
   workFolder = null,
   onOpenSubagent,
-  timeline,
   onResolveHandoff,
   onSetPoolMember,
   terminalReasons,
   metricsRunId = null,
   metricsByNode = false,
-  waterfall,
-  waterfallSubtitle,
   processes,
-  onPopupChange,
-  popupRequest = null,
-  onPopupRequestHandled,
+  onProcessesShown,
 }: {
   agents: AgentDisplay[];
   /** The members the run removed mid-run; each reads leaving or left in its card. */
@@ -2058,35 +2044,17 @@ export function AgentsTab({
    */
   metricsByNode?: boolean;
   /**
-   * This run as money, order and timing, shown in a popup from the control
-   * row. Absent draws no control.
-   *
-   * Handed in already-read rather than fetched here, like every other figure on
-   * this panel: the owner holds the one read, and pays for it only while
-   * {@link onPopupChange} says the popup is open.
-   */
-  waterfall?: RunWaterfallState;
-  /** The chat's title, drawn beside the waterfall's own. */
-  waterfallSubtitle?: string;
-  /**
    * What this thread has running right now — every agent CLI geniro started
-   * for it and the tree under each, with CPU and memory — shown in a popup
-   * from the control row. Polled by the owner, on {@link waterfall}'s rule.
-   * Absent draws no control.
+   * for it and the tree under each, with CPU and memory. Shown as the Agents
+   * tab's Processes section and in the Processes popup; absent draws neither.
+   * The owner polls it while either one shows.
    */
   processes?: RunProcessesState;
   /**
-   * Told whenever one of the panel's popups opens or closes (null: none).
-   *
-   * Which popup is open is the panel's own state, but the owner holds the reads
-   * only an open popup should pay for: the waterfall walks the run's whole
-   * spine and the processes readout polls the process table, and neither may
-   * run for a popup nobody opened.
+   * Told whether the Processes section is on screen: true on mount, false when
+   * the panel goes away. The owner's processes read waits on it, with the popup.
    */
-  onPopupChange?: (popup: AgentsPanelPopup | null) => void;
-  /** A popup another screen asked to open; told back once it is open. */
-  popupRequest?: AgentsPanelPopup | null;
-  onPopupRequestHandled?: () => void;
+  onProcessesShown?: (shown: boolean) => void;
   /**
    * MCP servers per {@link mcpScopeKey}, fetched by the owner.
    *
@@ -2205,21 +2173,6 @@ export function AgentsTab({
    * it cannot render a stale one.
    */
   /** Find a message inside this conversation. */
-  /**
-   * The conversation timeline, as DATA rather than a node.
-   *
-   * The panel renders the control twice — once in the row, once on the folded
-   * rail — at two different sizes, so a pre-composed node could only be right
-   * in one of them. Which size a control in this column takes is the column's
-   * own business, the same way `OpenFolderTerminalButton` and
-   * `ExportChatButton` beside it are given a callback and draw themselves.
-   */
-  timeline?: {
-    /** Open the inspector's Timeline tab. */
-    onOpen: () => void;
-    /** Take the reader to a transcript row — the waterfall's Open in chat. */
-    onJump: (seq: number) => void;
-  };
   /** What the thread's analysis is doing, for that button — see `useThreadAnalysis`. */
   /** Start a lessons reflection on this run. Absent draws no button. */
   /** Whether that button can start one now — see `useThreadLessons`. */
@@ -2328,36 +2281,22 @@ export function AgentsTab({
    */
 }): React.JSX.Element {
   const identities = useContext(AgentIdentityContext);
-  // Which of the panel's popups is open. Not per thread and not
-  // remembered: a popup is something opened to look at now, and the panel is
-  // remounted per run, so a switch closes it.
-  const [popup, setPopup] = useState<AgentsPanelPopup | null>(null);
-  // Through a ref for the MCP gate's reason below: the effects key on the open
-  // popup alone, never on the callback's identity.
-  const notifyPopup = useRef(onPopupChange);
-  notifyPopup.current = onPopupChange;
+  // Through a ref, so the effect below keys on whether the section shows and
+  // never on the callback's identity.
+  const notifyProcessesShown = useRef(onProcessesShown);
+  notifyProcessesShown.current = onProcessesShown;
   const readsProcesses = processes !== undefined;
   useEffect(() => {
-    notifyPopup.current?.(popup ?? (readsProcesses ? 'processes' : null));
-  }, [popup, readsProcesses]);
-  // Unmounting the panel (a run switch) discards the popup; the owner's read
-  // gate has to hear about it, or the processes poll outlives the popup.
+    notifyProcessesShown.current?.(readsProcesses);
+  }, [readsProcesses]);
+  // Unmounting the panel (a run switch) hides the section; the owner's read
+  // gate has to hear about it, or the processes poll outlives the section.
   useEffect(
     () => () => {
-      notifyPopup.current?.(null);
+      notifyProcessesShown.current?.(false);
     },
     [],
   );
-  const handledPopupRequest = useRef(onPopupRequestHandled);
-  handledPopupRequest.current = onPopupRequestHandled;
-  useEffect(() => {
-    if (popupRequest === null) {
-      return;
-    }
-    setPopup(popupRequest);
-    handledPopupRequest.current?.();
-  }, [popupRequest]);
-  const closePopup = (): void => setPopup(null);
   // ONE at a time, and that is a statement of fact rather than a policy:
   // `Popover` closes on any pointer press outside its own trigger, so pressing
   // a second card's trigger closes the first before it opens. A set of open
@@ -2447,35 +2386,6 @@ export function AgentsTab({
   const toggleInstance = (key: string, wasOpen: boolean): void => {
     folds.set(`instance:${key}`, !wasOpen);
   };
-  // The popups the thread's header menu and the panel's own rows open.
-  const popups = (
-    <>
-      {waterfall ? (
-        <RunWaterfallPopup
-          open={popup === 'waterfall'}
-          onClose={closePopup}
-          state={waterfall}
-          onJump={timeline?.onJump}
-          subtitle={waterfallSubtitle}
-        />
-      ) : null}
-      {processes ? (
-        <Dialog
-          open={popup === 'processes'}
-          onClose={closePopup}
-          title={<PopupTitle icon={Cpu}>Processes</PopupTitle>}
-          className="max-w-xl">
-          <RunProcesses
-            key={processes.runId}
-            data={processes.data}
-            loading={processes.loading}
-            error={processes.error}
-            onStopDetached={processes.stopDetached}
-          />
-        </Dialog>
-      ) : null}
-    </>
-  );
   const working = agents.filter((agent) => agent.status === 'running').length;
   const subagentRows = orderSubagents(
     agents.flatMap((agent) => {
@@ -3229,7 +3139,6 @@ export function AgentsTab({
           <WorkflowsSection workflows={workflows} onReveal={onRevealWorkflow} />
         ) : null}
       </div>
-      {popups}
     </div>
   );
 }

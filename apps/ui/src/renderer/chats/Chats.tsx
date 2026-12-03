@@ -137,7 +137,11 @@ import {
   conversationTaskLists,
   type InstanceTaskList,
 } from './agent-instances';
-import type { AgentsPanelPopup, AgentTerminalTarget } from './agents-panel';
+import {
+  type AgentsPanelPopup,
+  type AgentTerminalTarget,
+  RunPopups,
+} from './agents-panel';
 import {
   type AnalysisSubject,
   AnalyzeThreadDialog,
@@ -7804,22 +7808,41 @@ export function Chats({
     (): void => toggleInspector(false),
     [toggleInspector],
   );
-  const [agentsPopupRequest, setAgentsPopupRequest] =
-    useState<AgentsPanelPopup | null>(null);
-  const agentsPopupRequestShown: AgentsPanelPopup | null =
-    processesRequest !== null && processesRequest === activeRunId
-      ? 'processes'
-      : agentsPopupRequest;
-  const openAgentsPopup = useLatestCallback(
+  /**
+   * The run popup open now — "Where the run went" or "Processes" — and the run
+   * it is about. Drawn beside the inspector, so opening one never opens the
+   * panel. A popup is for looking at now: a change of thread closes it.
+   */
+  const [runPopup, setRunPopup] = useState<{
+    popup: AgentsPanelPopup;
+    runId: string;
+  } | null>(null);
+  const runPopupShown: AgentsPanelPopup | null =
+    runPopup !== null && runPopup.runId === activeRunId ? runPopup.popup : null;
+  const openRunPopup = useLatestCallback(
     (popup: AgentsPanelPopup): void => {
-      openInspector('agents');
-      setAgentsPopupRequest(popup);
+      if (activeRunId !== null) {
+        setRunPopup({ popup, runId: activeRunId });
+      }
     },
-    [openInspector],
+    [activeRunId],
+  );
+  const closeRunPopup = useLatestCallback((): void => setRunPopup(null), []);
+  useEffect(() => {
+    setRunPopup(null);
+  }, [activeRunId]);
+  const openRequestedProcesses = useLatestCallback(
+    (runId: string): void => {
+      setRunPopup({ popup: 'processes', runId });
+      onProcessesOpened?.();
+    },
+    [onProcessesOpened],
   );
   useEffect(() => {
-    setAgentsPopupRequest(null);
-  }, [activeRunId]);
+    if (processesRequest !== null && processesRequest === activeRunId) {
+      openRequestedProcesses(processesRequest);
+    }
+  }, [processesRequest, activeRunId, openRequestedProcesses]);
   /** The team note the inspector's Notes tab opens on, read when that tab mounts. */
   const [notesSelected, setNotesSelected] = useState<number | null>(null);
   const openNotes = useLatestCallback(
@@ -8015,17 +8038,6 @@ export function Chats({
     [activeRunId, chatApi, refreshRunState, setError],
   );
 
-  /**
-   * The timeline as the agents panel takes it — its markers plus the jump.
-   *
-   * Memoized rather than built inline at the call site: the panel draws this
-   * control twice (the row and the folded rail), and a fresh object per render
-   * would churn both on every streamed token.
-   */
-  const timelinePanel = useMemo(
-    () => ({ onOpen: openProgressTimeline, onJump: jumpToSeq }),
-    [openProgressTimeline, jumpToSeq],
-  );
   /**
    * What the header states about the thread as a WHOLE — the daemon's answer
    * where it has one, this component's fold where it does not.
@@ -9522,10 +9534,10 @@ export function Chats({
     return [...byKey.values()];
   }, [inspectorOpen, agents]);
   /**
-   * Which of the agents panel's popups is open, as the panel itself reports
-   * it. Held here only to decide which reads to pay for.
+   * Whether the Agents tab's Processes section is on screen, as the panel
+   * reports it. Held here only to decide which reads to pay for.
    */
-  const [panelPopup, setPanelPopup] = useState<AgentsPanelPopup | null>(null);
+  const [processesShown, setProcessesShown] = useState(false);
   /**
    * This run folded into money, order and timing — read only while its popup
    * is open, for `mcpScopes`' reason above: the daemon walks the run's whole
@@ -9534,13 +9546,13 @@ export function Chats({
   const runWaterfall = useRunWaterfall(
     apis,
     activeRun?.id ?? null,
-    panelPopup === 'waterfall',
+    runPopupShown === 'waterfall',
   );
-  /** The thread's live processes, polled only while their popup is open. */
+  /** The thread's live processes, polled while its popup or its section shows them. */
   const runProcesses = useRunProcesses(
     apis,
     activeRun?.id ?? null,
-    panelPopup === 'processes',
+    processesShown || runPopupShown === 'processes',
   );
   // Read only while a list is actually open. The read health-checks each
   // server — it LAUNCHES the user's own MCP processes — so doing it on mount
@@ -11686,8 +11698,8 @@ export function Chats({
                             }
                             onSearch={openChatSearch}
                             onTimeline={openProgressTimeline}
-                            onWaterfall={() => openAgentsPopup('waterfall')}
-                            onProcesses={() => openAgentsPopup('processes')}
+                            onWaterfall={() => openRunPopup('waterfall')}
+                            onProcesses={() => openRunPopup('processes')}
                             onNotes={() => openNotes(null)}
                             notesCount={
                               teamNotes.length > 0 ? teamNotes.length : null
@@ -12561,7 +12573,6 @@ export function Chats({
                           publishedArtifacts,
                           workflows: runWorkflows,
                           onRevealWorkflow: revealWorkflow,
-                          timeline: timelinePanel,
                           tasksByAgent,
                           shellsByAgent,
                           workByAgent,
@@ -12572,15 +12583,8 @@ export function Chats({
                           terminalReasons,
                           metricsRunId: activeRun.id,
                           metricsByNode: Boolean(activeRun.teamId),
-                          waterfall: runWaterfall,
-                          waterfallSubtitle: runLabel(activeRun, teamNames),
                           processes: runProcesses,
-                          onPopupChange: setPanelPopup,
-                          popupRequest: agentsPopupRequestShown,
-                          onPopupRequestHandled: () => {
-                            setAgentsPopupRequest(null);
-                            onProcessesOpened?.();
-                          },
+                          onProcessesShown: setProcessesShown,
                           mcpByScope: mcp.byScope,
                           mcpLoading: mcp.loading,
                           onRefreshMcp: mcp.refresh,
@@ -12677,6 +12681,17 @@ export function Chats({
                           initialSelected: notesSelected,
                           onJump: jumpToSeq,
                         }}
+                      />
+                    ) : null}
+
+                    {activeRun ? (
+                      <RunPopups
+                        popup={runPopupShown}
+                        onClose={closeRunPopup}
+                        waterfall={runWaterfall}
+                        waterfallSubtitle={runLabel(activeRun, teamNames)}
+                        processes={runProcesses}
+                        onJump={jumpToSeq}
                       />
                     ) : null}
 

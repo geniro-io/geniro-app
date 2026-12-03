@@ -3185,6 +3185,30 @@ export const AgentOptionsConfigSchema = z.object({
 });
 
 /**
+ * How agents reach geniro's own tools: `code` offers the one `execute` tool,
+ * whose script calls every other tool as `geniro.<name>(input)`; `classic`
+ * offers each tool by its own name. Electron pushes the user's pick
+ * (`PUT /v1/agents/geniro-tools`); a turn reads the current one, so a flip
+ * reaches open chats and team members from their next turn.
+ */
+export const GeniroToolsModeSchema = z
+  .enum(['code', 'classic'])
+  .meta({ id: 'GeniroToolsMode' });
+export type GeniroToolsMode = z.infer<typeof GeniroToolsModeSchema>;
+
+/** What the daemon offers until Electron's first push lands. */
+export const DEFAULT_GENIRO_TOOLS_MODE: GeniroToolsMode = 'code';
+
+/**
+ * The body of `PUT /v1/agents/geniro-tools`.
+ *
+ * TWIN PARSER: `GeniroToolsConfig` in `apps/ui/src/main/geniro-tools-push.ts`.
+ */
+export const GeniroToolsConfigSchema = z.object({
+  mode: GeniroToolsModeSchema,
+});
+
+/**
  * The bounds of an auto-compact threshold. The ceiling exists because past it a
  * turn's own growth overruns the window before a settle can compact.
  *

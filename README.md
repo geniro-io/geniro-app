@@ -84,7 +84,7 @@ bash /tmp/geniro-install.sh
 <td width="33%" valign="top">
 
 <b>💬 Chats</b><br>
-Pick the agent, model, effort, context window, Fast mode (where the CLI offers it for that model), Claude Code's experimental Code mode (one script that calls many tools; set per chat, team member, project, task or run configuration, and kept for the life of each conversation) and approval mode. Watch the reply and the agent's thinking stream in as they are written, and see how long each finished thought took. Queue follow-ups, import sessions from the CLIs, search every chat, and export to Markdown.
+Pick the agent, model, effort, context window, Fast mode (where the CLI offers it for that model), Claude Code's experimental Code mode (one script that calls many tools; set per chat, team member, project, task or run configuration, and kept for the life of each conversation) and approval mode. Watch the reply and the agent's thinking stream in as they are written, and see how long each finished thought took. Queue follow-ups, import sessions from the CLIs, search every chat, and export to Markdown. In Geniro's own **code mode** (on by default, for claude, codex and cursor) an agent reaches every Geniro tool through one short script it writes — read the board, filter and update in one step — with the same approval cards and one row per call in the chat; Settings → Agents → **Geniro tools** switches back to the classic tools.
 
 </td>
 <td width="33%" valign="top">

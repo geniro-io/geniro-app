@@ -182,23 +182,20 @@ describe('TeamProposalCard', () => {
 
   it('shows an added agent’s public role in its entry and keeps its private instructions off the card', () => {
     const el = render(card());
-    expect(changeRow(el, 'member:tester').textContent).toContain(
-      'Runs the suite',
-    );
+    expect(
+      changeRow(el, 'member:tester').querySelector(
+        '[data-slot="team-change-role"]',
+      )?.textContent,
+    ).toContain('Runs the suite');
     expect(el.textContent).not.toContain('Run the suite and report failures.');
   });
 
   it('marks every agent that runs unasked in its entry', () => {
     const el = render(card());
-    expect(
-      changeRow(el, 'member:coder').querySelector('.text-warning'),
-    ).not.toBeNull();
-    expect(
-      changeRow(el, 'member:tester').querySelector('.text-warning'),
-    ).not.toBeNull();
-    expect(
-      changeRow(el, 'member:reviewer').querySelector('.text-warning'),
-    ).toBeNull();
+    const shield = 'button span[title="Runs without asking"]';
+    expect(changeRow(el, 'member:coder').querySelector(shield)).not.toBeNull();
+    expect(changeRow(el, 'member:tester').querySelector(shield)).not.toBeNull();
+    expect(changeRow(el, 'member:reviewer').querySelector(shield)).toBeNull();
     expect(changeRow(el, 'member:tester').textContent).toContain(
       'Accepts edits, asks for the rest',
     );
@@ -234,7 +231,10 @@ describe('TeamProposalCard', () => {
     expect(block.querySelector('[data-slot="change-tag"]')?.textContent).toBe(
       'New',
     );
-    expect(block.textContent).toContain('Coder');
+    expect(
+      block.querySelector('[data-slot="team-change-audience"] .sr-only')
+        ?.textContent,
+    ).toBe('Coder');
   });
 
   it('shows what an added instruction block says', () => {
@@ -772,6 +772,16 @@ describe('TeamProposalCard', () => {
     expect(changeRow(el, 'stage:build').textContent).toContain(
       'Next: Ship → Review',
     );
+    expect(
+      changeRow(el, 'stage:review').querySelector(
+        '[data-slot="team-change-goal"]',
+      )?.textContent,
+    ).toContain('The reviewer approved the change.');
+    expect(
+      changeRow(el, 'stage:ship').querySelector(
+        '[data-slot="team-change-removed"]',
+      )?.textContent,
+    ).toContain('The change is merged.');
     expect(chipKeys(el)).toEqual(['stage:review', 'stage:build', 'stage:ship']);
   });
 
@@ -874,7 +884,11 @@ describe('TeamProposalCard', () => {
       changeRow(el, 'member:tester').querySelector('[data-slot="change-tag"]')
         ?.textContent,
     ).toBe('New');
-    expect(changeRow(el, 'block:style').textContent).toContain('Coder');
+    expect(
+      changeRow(el, 'block:style').querySelector(
+        '[data-slot="team-change-audience"] .sr-only',
+      )?.textContent,
+    ).toBe('Coder');
   });
 
   it('draws the agents of a new team unfolded, none of them marked', () => {
@@ -918,7 +932,13 @@ describe('TeamProposalCard', () => {
     expect(text?.querySelector('[data-slot="diff"]')).not.toBeNull();
     expect(text?.textContent).toContain(before);
     expect(text?.textContent).toContain(after);
-    expect(text?.querySelectorAll('[data-changed]').length).toBeGreaterThan(0);
+    const marks = [...(text?.querySelectorAll('[data-changed]') ?? [])].map(
+      (mark) => mark.textContent ?? '',
+    );
+    expect(marks).toHaveLength(2);
+    expect(marks[0]).toContain('Never push to main.');
+    expect(marks[1]).toContain('Save verified notes.');
+    expect(marks.join(' ')).not.toContain('report the result');
     expect(text?.textContent ?? '').not.toContain('→');
   });
 
@@ -1064,7 +1084,11 @@ describe('TeamProposalCard', () => {
     expect(chipOf(el, 'block:old-note')?.textContent).toContain(
       '− instruction block “Old note”',
     );
-    expect(changeRow(el, 'block:old-note').textContent).toContain('Legacy bot');
+    expect(
+      changeRow(el, 'block:old-note').querySelector(
+        '[data-slot="team-change-audience"] .sr-only',
+      )?.textContent,
+    ).toContain('Legacy bot');
   });
 
   it('shows seven members whole, and folds an eighth into Show 2 more', () => {

@@ -63,9 +63,8 @@ import {
   type CardFold,
   cardFoldKey,
   SettledCardHeader,
-  settledFoldKey,
   settledSummary,
-  startsCollapsed,
+  useCardFold,
   useSettledFold,
 } from './settled-fold';
 import { TeamProposalCard } from './team-proposal-card';
@@ -78,7 +77,6 @@ import {
   type ThreadQuestionRelay,
 } from './thread-question-card';
 import { useThreadIdentity } from './thread-title';
-import { useThreadOverride } from './thread-ui-memory';
 import { disclosesInput } from './tool-render';
 import { recordOf } from './tool-result-text';
 import { type StagedAttachment, useAttachments } from './use-attachments';
@@ -607,9 +605,7 @@ function QuestionCard({
     transcript fold, so a card folded in one visit stays folded in the next. A
     settled card starts folded; the reader's own press overrides that.
   */
-  const [foldPress, setFoldPress] = useThreadOverride(
-    fold === undefined ? settledFoldKey(memoryKey, verdict) : undefined,
-  );
+  const [folded, setCollapsed] = useCardFold(memoryKey, verdict, fold);
   const cardId = useId();
   const secretHintId = `${cardId}-secret-hint`;
   const tabRefs = useRef<(HTMLButtonElement | null)[]>([]);
@@ -645,11 +641,7 @@ function QuestionCard({
   const layout = useCardLayout();
   const gallery = layout === 'gallery';
   const docked = layout === 'docked';
-  const collapsed =
-    gallery || docked
-      ? false
-      : (fold?.collapsed ?? startsCollapsed(foldPress, verdict));
-  const setCollapsed = fold?.setCollapsed ?? setFoldPress;
+  const collapsed = gallery || docked ? false : folded;
   // One tab per question, and only while the card can still be answered —
   // a settled card is a transcript row, so it lists every question instead.
   const showTabs = pending && questions.length > 1;
@@ -2176,17 +2168,15 @@ function RelayedRequestCard({
               ? `${firstLineOf(plainMarkdownText(first.question))} (+${parsed.length - 1} more)`
               : firstLineOf(plainMarkdownText(first.question)),
         };
-  const [press, setPress] = useThreadOverride(
-    settledFoldKey(
-      asksQuestion ? questionMemoryKey(requestId) : cardFoldKey(requestId),
-      verdict,
-    ),
+  const [collapsed, setCollapsed] = useCardFold(
+    asksQuestion ? questionMemoryKey(requestId) : cardFoldKey(requestId),
+    verdict,
   );
   const known = useThreadIdentity(relay.threadRunId);
   // A request closed with no answer starts open, as an expired card does.
   const fold: CardFold = {
-    collapsed: startsCollapsed(press, verdict),
-    setCollapsed: setPress,
+    collapsed,
+    setCollapsed,
     askedBy: known?.title ?? relay.threadTitle,
   };
   return (

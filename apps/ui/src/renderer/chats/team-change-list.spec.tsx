@@ -8,6 +8,7 @@ import { ApprovalCard } from './approval-card';
 import { PROPOSE_TEAM } from './geniro-tool';
 import { changeLineCounts, LineCounts } from './team-change-list';
 import { NOT_SET, type PhrasedChange } from './team-proposal-changes';
+import { ThreadUiMemoryContext } from './thread-ui-memory';
 
 (
   globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
@@ -105,6 +106,27 @@ describe('changeLineCounts', () => {
     ).toEqual({ added: 3, removed: 0 });
   });
 
+  it('counts the whole text of an added block as added, and of a removed one as removed', () => {
+    const block = (kind: PhrasedChange['kind']): PhrasedChange => ({
+      key: 'block:style',
+      scope: 'block',
+      id: 'style',
+      kind,
+      name: 'Style',
+      toAuto: false,
+      lines: [],
+    });
+    expect(changeLineCounts(block('added'), 'a\nb\nc')).toEqual({
+      added: 3,
+      removed: 0,
+    });
+    expect(changeLineCounts(block('removed'), 'a\nb')).toEqual({
+      added: 0,
+      removed: 2,
+    });
+    expect(changeLineCounts(block('added'))).toBeNull();
+  });
+
   it('is null for a change with no long text', () => {
     expect(
       changeLineCounts(
@@ -126,8 +148,8 @@ describe('changeLineCounts', () => {
 describe('LineCounts', () => {
   it('draws the added and removed counts in their colours', () => {
     const el = render(<LineCounts counts={{ added: 3, removed: 1 }} />);
-    expect(el.querySelector('.text-success')?.textContent).toBe('+3');
-    expect(el.querySelector('.text-destructive')?.textContent).toBe('−1');
+    expect(el.querySelector('[data-count="added"]')?.textContent).toBe('+3');
+    expect(el.querySelector('[data-count="removed"]')?.textContent).toBe('−1');
   });
 });
 
@@ -172,12 +194,35 @@ describe('a replacement’s change entries', () => {
       '[data-slot="team-change-chips"] button[data-change="member:coder"]',
     )!;
     expect(
-      chip.querySelector('[data-slot="change-line-counts"] .text-success')
-        ?.textContent,
+      chip.querySelector(
+        '[data-slot="change-line-counts"] [data-count="added"]',
+      )?.textContent,
     ).toBe('+1');
     expect(
-      chip.querySelector('[data-slot="change-line-counts"] .text-destructive')
-        ?.textContent,
+      chip.querySelector(
+        '[data-slot="change-line-counts"] [data-count="removed"]',
+      )?.textContent,
     ).toBe('−0');
+  });
+
+  it('remembers a folded entry in the thread, so it stays folded when the card is drawn again', () => {
+    const inThread = () => (
+      <ThreadUiMemoryContext.Provider value="run-entry-folds">
+        {card()}
+      </ThreadUiMemoryContext.Provider>
+    );
+    const headOf = (el: HTMLElement) =>
+      changeRow(el, 'member:reviewer').querySelector<HTMLButtonElement>(
+        'button[aria-expanded]',
+      )!;
+    const first = render(inThread());
+    click(headOf(first));
+    expect(headOf(first).getAttribute('aria-expanded')).toBe('false');
+    act(() => {
+      root?.unmount();
+    });
+    container?.remove();
+    const again = render(inThread());
+    expect(headOf(again).getAttribute('aria-expanded')).toBe('false');
   });
 });

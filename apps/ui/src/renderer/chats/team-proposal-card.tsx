@@ -22,7 +22,12 @@ import {
   useSettledFold,
 } from './settled-fold';
 import { chipText, TeamChangeChips } from './team-change-chips';
-import { TeamChangeList, useChangeFolds } from './team-change-list';
+import {
+  changeLineCounts,
+  entryText,
+  TeamChangeList,
+  useChangeFolds,
+} from './team-change-list';
 import {
   ApprovalText,
   ChangeLines,
@@ -272,7 +277,14 @@ function LibraryTeamCard({
     <>
       {proposal.mode === 'replace' ? (
         <>
-          <TeamChangeChips changes={changes.list} onJump={jump} detailed />
+          <TeamChangeChips
+            changes={changes.list}
+            onJump={jump}
+            detailed
+            lineCounts={(change) =>
+              changeLineCounts(change, entryText(change, team, changes))
+            }
+          />
           <TeamChangeList
             changes={changes}
             team={team}

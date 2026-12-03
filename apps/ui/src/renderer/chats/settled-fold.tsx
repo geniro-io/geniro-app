@@ -54,19 +54,34 @@ export interface SettledFold {
  * header, and the reader's press opens it, remembered per thread. A card in
  * the gallery or docked above the composer never folds.
  */
+/**
+ * Whether a card is folded and how to fold it: the card around it decides when
+ * it owns the fold, otherwise the reader's press, remembered per thread, or
+ * folded once answered.
+ */
+export function useCardFold(
+  memoryKey: string | undefined,
+  verdict: boolean | null,
+  fold?: CardFold,
+): [boolean, (collapsed: boolean) => void] {
+  const [press, setPress] = useThreadOverride(
+    fold === undefined ? settledFoldKey(memoryKey, verdict) : undefined,
+  );
+  return [
+    fold?.collapsed ?? startsCollapsed(press, verdict),
+    fold?.setCollapsed ?? setPress,
+  ];
+}
+
 export function useSettledFold(
   memoryKey: string | undefined,
   verdict: boolean | null,
   fold?: CardFold,
 ): SettledFold {
   const layout = useCardLayout();
-  const [press, setPress] = useThreadOverride(
-    fold === undefined ? settledFoldKey(memoryKey, verdict) : undefined,
-  );
+  const [folded, setCollapsed] = useCardFold(memoryKey, verdict, fold);
   const foldable = verdict !== null && layout === 'chat';
-  const collapsed =
-    foldable && (fold?.collapsed ?? startsCollapsed(press, verdict));
-  const setCollapsed = fold?.setCollapsed ?? setPress;
+  const collapsed = foldable && folded;
   return {
     foldable,
     collapsed,
@@ -144,6 +159,7 @@ export function SettledCardHeader({
           fold.collapsed ? (
             <span
               data-slot="settled-card-summary"
+              data-outcome={outcome ? 'yes' : 'no'}
               title={summary}
               className={cn(
                 'min-w-0 truncate text-[12px]',

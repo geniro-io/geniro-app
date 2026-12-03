@@ -69,10 +69,44 @@ function oldSideOf(line: ChangeLine): string | null {
   return line.before === NOT_SET ? null : line.before;
 }
 
-/** The lines a change's long texts add and remove, or null when it changes none. */
+/** The whole text an added or removed instruction block brings or takes away, or null. */
+export function entryText(
+  change: PhrasedChange,
+  team: Team,
+  changes: PhrasedChanges,
+): string | null {
+  if (change.scope !== 'block') {
+    return null;
+  }
+  if (change.kind === 'added') {
+    return (
+      team.instructionBlocks.find((block) => block.id === change.id)?.text ??
+      null
+    );
+  }
+  if (change.kind === 'removed') {
+    return (
+      changes.removedBlocks.find((block) => block.id === change.id)?.text ??
+      null
+    );
+  }
+  return null;
+}
+
+/**
+ * The lines a change adds and removes — its long texts', or the whole text of
+ * a block it adds or removes — or null when it changes no text.
+ */
 export function changeLineCounts(
   change: PhrasedChange,
+  wholeText: string | null = null,
 ): { added: number; removed: number } | null {
+  if (wholeText !== null && change.kind !== 'changed') {
+    const lines = diffLineCounts(null, wholeText).added;
+    return change.kind === 'added'
+      ? { added: lines, removed: 0 }
+      : { added: 0, removed: lines };
+  }
   const long = change.lines.filter((line) => line.long);
   if (long.length === 0) {
     return null;
@@ -102,8 +136,12 @@ export function LineCounts({
     <span
       data-slot="change-line-counts"
       className="inline-flex shrink-0 gap-[4px] text-[12px] tabular-nums">
-      <span className="text-success">+{counts.added}</span>
-      <span className="text-destructive">−{counts.removed}</span>
+      <span data-count="added" className="text-success">
+        +{counts.added}
+      </span>
+      <span data-count="removed" className="text-destructive">
+        −{counts.removed}
+      </span>
     </span>
   );
 }
@@ -265,7 +303,7 @@ function ChangeEntry({
   onToggle: () => void;
   flash: boolean;
 }): React.JSX.Element {
-  const counts = changeLineCounts(change);
+  const counts = changeLineCounts(change, entryText(change, team, changes));
   const short = change.lines.filter((line) => !line.long);
   const long = change.lines.filter((line) => line.long);
   const removed = change.kind === 'removed';

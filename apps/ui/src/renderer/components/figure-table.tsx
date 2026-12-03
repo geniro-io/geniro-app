@@ -143,7 +143,7 @@ export function FigureTable<Row>({
                       title={`Sort by ${column.header}`}
                       onClick={() => sort?.onSort(sortKey)}
                       className={cn(
-                        'focus-outline inline-flex cursor-pointer items-center gap-1 rounded-sm font-medium transition-colors hover:text-foreground',
+                        'focus-outline inline-flex cursor-pointer items-center gap-1 rounded-sm text-[11.5px] font-medium transition-colors hover:text-foreground',
                         sorted && 'text-foreground',
                       )}>
                       {column.header}

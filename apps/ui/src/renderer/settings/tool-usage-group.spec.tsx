@@ -297,6 +297,14 @@ describe('ToolUsageGroup', () => {
     });
     await renderGroup(statsApi(async () => listOf({ neverCalled: [never] })));
     expect(container.textContent).toContain('Never called');
+    for (const id of [
+      'system-analysis.toolsCountedSince',
+      'system-analysis.toolsNeverCalled',
+    ]) {
+      expect(
+        container.querySelector(`[data-setting-id="${id}"]`),
+      ).not.toBeNull();
+    }
     await press(button('Show', container));
     const dialog = document.querySelector<HTMLElement>(
       '[data-slot="tool-usage-all"]',

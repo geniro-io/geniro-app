@@ -2880,6 +2880,10 @@ describe('Settings — every catalog row is drawn on its screen', () => {
   const SKIPPED: Readonly<Record<string, string>> = {
     'storage.archivedChats':
       "drawn only once the daemon's storage listing counts archived chats; storage.spec.tsx draws it from that listing",
+    'system-analysis.toolsCountedSince':
+      "drawn only once the daemon's tool usage read answers; tool-usage-group.spec.tsx draws it from that read",
+    'system-analysis.toolsNeverCalled':
+      "drawn only once the daemon's tool usage read answers; tool-usage-group.spec.tsx draws it from that read",
   };
 
   /** The Settings values a row is drawn from only once they hold a value. */

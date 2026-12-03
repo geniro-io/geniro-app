@@ -222,7 +222,7 @@ describe('FeatureTour', () => {
     await click(featureButton('Your agents'));
 
     expect(container.querySelector('section h2')?.textContent).toBe(
-      'Your agents · Claude (long name), Cursor (long name) and Codex (long name), through their own CLIs.',
+      'Your agents · Claude (long name), Cursor (long name), Grok Build and Codex (long name), through their own CLIs.',
     );
   });
 

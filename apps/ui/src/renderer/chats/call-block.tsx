@@ -13,14 +13,6 @@ import { HoverPopover } from '../components/hover-popover';
 import type { AvatarLook } from '../components/member-avatar';
 import { Tag } from '../components/ui/tag';
 import { cn } from '../components/ui/utils';
-import {
-  CONTEXT_ESTIMATE_NOTE,
-  costEstimateTitle,
-  formatExactUsd,
-  formatTokens,
-  markContextEstimate,
-  markEstimate,
-} from './agent-activity';
 import { AvatarPair } from './avatar-pair';
 import {
   BlockPendingLine,

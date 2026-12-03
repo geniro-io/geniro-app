@@ -1,4 +1,7 @@
-import type { AppView } from './components/nav-rail';
+import {
+  SETTINGS_SECTIONS,
+  type SettingsSection,
+} from './settings/settings-sections';
 
 /**
  * The address bar's view of the app — one member per `AppView` (see
@@ -15,19 +18,9 @@ export type Route =
   | { view: 'projects'; projectId: string | null }
   | { view: 'knowledge'; documentId: string | null }
   | { view: 'command-center' }
-  | { view: 'settings' }
+  | { view: 'settings'; section: SettingsSection | null }
   | { view: 'stats' }
   | { view: 'more' };
-
-// Explicitly `AppView`-typed (rather than `Route['view']`) so a typo here
-// that names something outside `nav-rail.tsx`'s own union is a type error.
-const ID_VIEWS: ReadonlySet<AppView> = new Set([
-  'chats',
-  'teams',
-  'tasks',
-  'projects',
-  'knowledge',
-]);
 
 /** The teams view's hash before the rename, still found in saved links. */
 const LEGACY_TEAMS_VIEW = 'workflows';
@@ -74,9 +67,13 @@ export function parseRoute(hash: string): Route | null {
         return { view: 'projects', projectId: id };
       case 'knowledge':
         return { view: 'knowledge', documentId: id };
+      case 'settings': {
+        const section = sectionNamed(id);
+        return section === null ? null : { view: 'settings', section };
+      }
       default:
-        // `settings`/`stats` take no id at all — a stray segment names no
-        // route rather than one this build merely ignores.
+        // `stats` takes no id at all — a stray segment names no route rather
+        // than one this build merely ignores.
         return null;
     }
   }
@@ -95,7 +92,7 @@ export function parseRoute(hash: string): Route | null {
     case 'command-center':
       return { view: 'command-center' };
     case 'settings':
-      return { view: 'settings' };
+      return { view: 'settings', section: null };
     case 'stats':
       return { view: 'stats' };
     case 'more':
@@ -105,24 +102,40 @@ export function parseRoute(hash: string): Route | null {
   }
 }
 
+function sectionNamed(name: string): SettingsSection | null {
+  return SETTINGS_SECTIONS.find((section) => section === name) ?? null;
+}
+
+/**
+ * The id a route's address carries after its view, or null when it carries
+ * none. Exhaustive over the views, so a new one must say what it carries.
+ */
+function idOf(route: Route): string | null {
+  switch (route.view) {
+    case 'chats':
+      return route.runId;
+    case 'teams':
+      return route.slug;
+    case 'tasks':
+    case 'projects':
+      return route.projectId;
+    case 'knowledge':
+      return route.documentId;
+    case 'settings':
+      return route.section;
+    case 'command-center':
+    case 'stats':
+    case 'more':
+      return null;
+  }
+}
+
 /**
  * The inverse of {@link parseRoute} — `parseRoute(formatRoute(route))` must
  * round-trip for every arm, which is what `routing.spec.ts` pins.
  */
 export function formatRoute(route: Route): string {
-  if (!ID_VIEWS.has(route.view)) {
-    return `#/${route.view}`;
-  }
-  const id =
-    route.view === 'chats'
-      ? route.runId
-      : route.view === 'teams'
-        ? route.slug
-        : route.view === 'tasks' || route.view === 'projects'
-          ? route.projectId
-          : route.view === 'knowledge'
-            ? route.documentId
-            : null;
+  const id = idOf(route);
   return id === null
     ? `#/${route.view}`
     : `#/${route.view}/${encodeURIComponent(id)}`;

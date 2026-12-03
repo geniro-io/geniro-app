@@ -1,0 +1,75 @@
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+
+import { describe, expect, it } from 'vitest';
+
+import type { Route } from './routing';
+import { SETTINGS_SECTIONS } from './settings/settings-sections';
+
+/**
+ * Every view an address can name. Typed as the whole `Route` union, so a view
+ * added there is a type error here until the preamble is told about it.
+ */
+const ROUTE_VIEWS: Record<Route['view'], true> = {
+  chats: true,
+  teams: true,
+  tasks: true,
+  projects: true,
+  knowledge: true,
+  'command-center': true,
+  settings: true,
+  stats: true,
+  more: true,
+};
+
+const PREAMBLE_START = 'export const GENIRO_UI_PREAMBLE = `';
+
+/**
+ * The daemon's host preamble, read from its source: the UI imports no daemon
+ * code, so the source text is the one thing both sides share. Its template
+ * literal escapes every backtick, so those are unescaped before matching.
+ */
+function preamble(): string {
+  const source = readFileSync(
+    join(
+      __dirname,
+      '../../../daemon/src/v1/agents/utils/agent-instructions.ts',
+    ),
+    'utf8',
+  );
+  const start = source.indexOf(PREAMBLE_START);
+  const end = source.indexOf('`;\n', start);
+  if (start < 0 || end < 0) {
+    throw new Error('GENIRO_UI_PREAMBLE is not in agent-instructions.ts');
+  }
+  return source
+    .slice(start + PREAMBLE_START.length, end)
+    .replaceAll('\\`', '`');
+}
+
+describe('the daemon preamble and the renderer agree on the screens an address opens', () => {
+  const text = preamble();
+
+  it('names an address for every Route view', () => {
+    for (const view of Object.keys(ROUTE_VIEWS)) {
+      expect(text, view).toContain(`#/${view}`);
+    }
+  });
+
+  it('names no address whose view does not exist', () => {
+    const named = [...text.matchAll(/#\/([a-z-]+)/g)].map(
+      (match) => match[1] ?? '',
+    );
+    expect(named.length).toBeGreaterThan(0);
+    for (const view of named) {
+      expect(ROUTE_VIEWS, view).toHaveProperty(view);
+    }
+  });
+
+  it('lists every settings section, and only real ones', () => {
+    const list = /settings section \(([^)]*)\)/.exec(text);
+    expect(list, 'the settings section list').not.toBeNull();
+    const named = (list?.[1] ?? '').split(', ');
+    expect([...named].sort()).toEqual([...SETTINGS_SECTIONS].sort());
+  });
+});

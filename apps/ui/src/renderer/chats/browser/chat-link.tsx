@@ -7,6 +7,7 @@ import { ContextMenu, useContextMenu } from '../../components/ui/context-menu';
 import type { MenuGroup } from '../../components/ui/menu';
 import { POPOVER_PANEL_SELECTOR } from '../../components/ui/popover';
 import { useLatestCallback } from '../../components/use-latest-callback';
+import { parseRoute } from '../../routing';
 import { localPathOf } from '../markdown-paths';
 import { pathToOpen, useShowInFinder } from '../use-show-in-finder';
 import {
@@ -18,6 +19,11 @@ const WEB_ADDRESS = /^https?:\/\//i;
 
 /** How long a path link's failure stays beside it. */
 export const PATH_LINK_NOTICE_MS = 6000;
+
+/** The app's own address a link names (`#/…`), or null for any other address. */
+function appAddressOf(href: string | undefined): string | null {
+  return href !== undefined && href.startsWith('#/') ? href : null;
+}
 
 /** The local file or folder a link's address names, or null when it names none. */
 export function localPathOfHref(href: string | undefined): string | null {
@@ -64,6 +70,8 @@ function isModifiedClick(event: React.MouseEvent): boolean {
 
 export interface ChatLinkHandlers {
   onClick?: (event: React.MouseEvent<HTMLAnchorElement>) => void;
+  /** A middle click on an app address, which must not open a window of its own. */
+  onAuxClick?: (event: React.MouseEvent<HTMLAnchorElement>) => void;
   onContextMenu?: (event: React.MouseEvent) => void;
   title?: string;
   /** Render beside the link: its right-click menu, why its path was not shown, or nothing. */
@@ -73,15 +81,17 @@ export interface ChatLinkHandlers {
 /**
  * The chat's rules for one link: a plain click opens a web address in the chat
  * browser while its pane is open, and a right-click offers both browsers and
- * copying; a plain click on a local path shows it in Finder. Where the chat has no
- * browser, or the address is neither web nor a path, it returns no handlers and
- * nothing beside, so the link keeps the system's behaviour.
+ * copying; a plain click on a local path shows it in Finder; a plain click on an
+ * app address (`#/…`) moves the app to that screen. Where the chat has no
+ * browser, or the address is none of these, it returns no handlers and nothing
+ * beside, so the link keeps the system's behaviour.
  */
 export function useChatLink(href: string | undefined): ChatLinkHandlers {
   const pane = useBrowserPane();
   const contextMenu = useContextMenu();
   const finder = useShowInFinder();
   const [menuHost, setMenuHost] = useState<Element | null>(null);
+  const app = appAddressOf(href);
   const web = href !== undefined && WEB_ADDRESS.test(href) ? href : null;
   const localPath = web === null ? localPathOfHref(href) : null;
 
@@ -109,6 +119,13 @@ export function useChatLink(href: string | undefined): ChatLinkHandlers {
 
   const onClick = useLatestCallback(
     (event: React.MouseEvent<HTMLAnchorElement>): void => {
+      if (app !== null) {
+        event.preventDefault();
+        if (!isModifiedClick(event) && parseRoute(app) !== null) {
+          window.location.hash = app;
+        }
+        return;
+      }
       if (localPath !== null) {
         event.preventDefault();
         if (!isModifiedClick(event)) {
@@ -123,7 +140,7 @@ export function useChatLink(href: string | undefined): ChatLinkHandlers {
         event.preventDefault();
       }
     },
-    [pane, web, localPath, finder.show],
+    [pane, web, localPath, app, finder.show],
   );
 
   const choose = useLatestCallback(
@@ -142,6 +159,9 @@ export function useChatLink(href: string | undefined): ChatLinkHandlers {
     [pane, web],
   );
 
+  if (app !== null) {
+    return { onClick, onAuxClick: cancelDefault, beside: null };
+  }
   if (localPath !== null) {
     return {
       onClick,
@@ -186,6 +206,10 @@ function stopEvent(event: React.SyntheticEvent): void {
   event.stopPropagation();
 }
 
+function cancelDefault(event: React.SyntheticEvent): void {
+  event.preventDefault();
+}
+
 /** An outward `<a>` in the chat, opened and right-clicked by {@link useChatLink}. */
 export function ChatLink({
   href,
@@ -196,15 +220,17 @@ export function ChatLink({
   'onClick' | 'onContextMenu'
 >): React.JSX.Element {
   const link = useChatLink(href);
+  const opensWindow = appAddressOf(href) === null;
   return (
     <>
       <a
         {...anchor}
         href={href}
         title={title ?? link.title}
-        target="_blank"
-        rel="noreferrer"
+        target={opensWindow ? '_blank' : undefined}
+        rel={opensWindow ? 'noreferrer' : undefined}
         onClick={link.onClick}
+        onAuxClick={link.onAuxClick}
         onContextMenu={link.onContextMenu}
       />
       {link.beside}

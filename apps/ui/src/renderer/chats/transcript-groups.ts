@@ -1295,53 +1295,6 @@ export function buildTurnBlocks(
   return out;
 }
 
-/** What one agent turn reported about itself: its spend, its length, its window. */
-export interface TurnFigures {
-  costUsd: number | null;
-  durationMs: number | null;
-  contextTokens: number | null;
-  contextWindowTokens: number | null;
-  contextEstimated: boolean;
-}
-
-/**
- * The figures the turn a block holds reported on its own last row — its
- * `turn_complete`, `turn_cancelled`, or the error a failed turn ended on —
- * or null when no row of the block carries any.
- */
-export function turnBlockFigures(block: TurnBlockEntry): TurnFigures | null {
-  for (let index = block.entries.length - 1; index >= 0; index -= 1) {
-    const entry = block.entries[index]!;
-    if (
-      entry.type !== 'item' ||
-      (entry.item.kind !== 'turn_complete' &&
-        entry.item.kind !== 'turn_cancelled' &&
-        entry.item.kind !== 'error')
-    ) {
-      continue;
-    }
-    const usage = recordOf(recordOf(entry.item.payload)?.usage);
-    if (usage === undefined) {
-      continue;
-    }
-    const figures: TurnFigures = {
-      costUsd: measured(usage.costUsd),
-      durationMs: measured(usage.durationMs),
-      contextTokens: measured(usage.contextTokens),
-      contextWindowTokens: measured(usage.contextWindowTokens),
-      contextEstimated: usage.contextEstimated === true,
-    };
-    if (
-      figures.costUsd !== null ||
-      figures.durationMs !== null ||
-      figures.contextTokens !== null
-    ) {
-      return figures;
-    }
-  }
-  return null;
-}
-
 /** A member's own turn-end row: what its turn spent, read back by its block. */
 function isMemberTurnEnd(item: ChatItem): boolean {
   return (

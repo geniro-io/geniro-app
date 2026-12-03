@@ -47,7 +47,6 @@ import {
   type TranscriptEntry,
   transcriptEntryKey,
   type TurnBlockEntry,
-  turnBlockFigures,
   withDurableTaskLists,
   withLiveText,
 } from './transcript-groups';
@@ -7683,7 +7682,7 @@ describe('one member turn cut by rows no agent owns', () => {
       (entry): entry is TurnBlockEntry => entry.type === 'turn-block',
     );
 
-  it('keeps the member’s milestone and question card inside its open block, with the turn’s figures', () => {
+  it('keeps the member’s milestone and question card inside its open block', () => {
     const entries = buildTurnBlocks(
       groupTranscript([
         say('Reading the draft.'),
@@ -7721,10 +7720,6 @@ describe('one member turn cut by rows no agent owns', () => {
       'turn_complete',
     ]);
     expect(block.continuesIn).toBeUndefined();
-    expect(turnBlockFigures(block)).toMatchObject({
-      costUsd: 0.38,
-      durationMs: 240_000,
-    });
   });
 
   it('leaves a milestone or card of another member, or of a turn with no open block, outside', () => {
@@ -7789,8 +7784,6 @@ describe('one member turn cut by rows no agent owns', () => {
     expect(lead!.memberId).toBe('lead');
     expect(first!.continuesIn).toBe(last!.id);
     expect(last!.continuesIn).toBeUndefined();
-    expect(turnBlockFigures(first!)).toBeNull();
-    expect(turnBlockFigures(last!)).toMatchObject({ costUsd: 0.38 });
     expect(last!.open).toBeUndefined();
   });
 
@@ -7818,30 +7811,5 @@ describe('one member turn cut by rows no agent owns', () => {
     expect(second).toBeDefined();
     expect(first!.continuesIn).toBeUndefined();
     expect(second!.open).toBe(true);
-  });
-
-  it('reads a failed turn’s figures off the error it ended on, and none when nothing measured it', () => {
-    const [failed] = blocks([
-      say('Opening the draft.'),
-      item(
-        'error',
-        {
-          message: 'refused',
-          usage: {
-            costUsd: 0.06,
-            contextTokens: 22_900,
-            contextWindowTokens: 200_000,
-          },
-        },
-        'rev',
-      ),
-    ]);
-    expect(turnBlockFigures(failed!)).toMatchObject({
-      costUsd: 0.06,
-      contextTokens: 22_900,
-      contextWindowTokens: 200_000,
-    });
-    const [bare] = blocks([say('Only words.')]);
-    expect(turnBlockFigures(bare!)).toBeNull();
   });
 });

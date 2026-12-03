@@ -3,13 +3,14 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import {} from '@mikro-orm/sqlite';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import { Project } from '../../v1/projects/entity/project.entity';
 import { Run } from '../../v1/runs/entity/run.entity';
 import { RunGroup } from '../../v1/runs/entity/run-group.entity';
+import { AgentKind } from '../../v1/runs/runs.types';
 import { ArtifactShare } from '../../v1/shares/entity/artifact-share.entity';
+import { UsageActivityDao } from '../../v1/stats/dao/usage-activity.dao';
 import { UsageActivity } from '../../v1/stats/entity/usage-activity.entity';
 import { UsageEvent } from '../../v1/stats/entity/usage-event.entity';
 import { Task } from '../../v1/tasks/entity/task.entity';
@@ -91,6 +92,7 @@ describe('the readme scenario', () => {
       projects: await em.count(Project, readmeProjects),
       cards: await em.count(Task, readmeCards),
       usage: await em.count(UsageEvent, readmeUsage),
+      activity: await em.count(UsageActivity, readmeUsage),
       shares: await em.count(ArtifactShare, { runId: README_RELEASE_RUN_ID }),
     };
   }
@@ -278,6 +280,7 @@ describe('the readme scenario', () => {
       const first = await readmeCounts();
       expect(first).toMatchObject({ projects: 2, cards: 10, shares: 1 });
       expect(first.usage).toBeGreaterThan(0);
+      expect(first.activity).toBeGreaterThan(0);
 
       await seed(['readme']);
 
@@ -286,9 +289,11 @@ describe('the readme scenario', () => {
   });
 
   describe('a seed that names no scenario', () => {
-    it('removes the README runs, projects, cards, usage rows and share', async () => {
+    it('removes the README runs, projects, cards, usage rows and share, and keeps its usage activity rows (no seed deletes those)', async () => {
       await seed(['readme']);
-      expect(await readmeCounts()).toMatchObject({ projects: 2, cards: 10 });
+      const before = await readmeCounts();
+      expect(before).toMatchObject({ projects: 2, cards: 10 });
+      expect(before.activity).toBeGreaterThan(0);
 
       await seed([]);
 
@@ -297,8 +302,104 @@ describe('the readme scenario', () => {
         projects: 0,
         cards: 0,
         usage: 0,
+        activity: before.activity,
         shares: 0,
       });
+    });
+  });
+
+  describe('rows the seed does not own', () => {
+    const OWN_RUN_ID = '0b1e5e00-0000-4000-8000-000000000001';
+    const OWN_RUN = {
+      id: OWN_RUN_ID,
+      status: 'completed',
+      title: 'Fix the flaky login test',
+      cwd: '/Users/dev/own',
+      agentKind: AgentKind.Claude,
+      approval: 'ask',
+    } as const;
+    const OWN_EVENT = {
+      runId: OWN_RUN_ID,
+      seq: 1,
+      model: 'claude-opus-5-5',
+      costUsd: 0.25,
+      inputTokens: 1200,
+      outputTokens: 300,
+      numTurns: 1,
+    } as const;
+    const OWN_ACTIVITY = {
+      runId: OWN_RUN_ID,
+      kind: 'thread',
+      dedupKey: `thread:${OWN_RUN_ID}`,
+    } as const;
+    const OWN_PROJECT = {
+      name: 'My own project',
+      folder: '/Users/dev/own',
+    } as const;
+    const OWN_CARD = { title: 'Own card', number: 1, status: 'todo' } as const;
+    const OWN_SHARE = {
+      runId: OWN_RUN_ID,
+      artifactId: 'own-page',
+      title: 'My own page',
+      destination: 'own-destination',
+      objectId: 'own0page',
+      linkBase: 'https://example.test/own/',
+      sharedVersion: 1,
+      sharedBy: 'user',
+      status: 'live',
+    } as const;
+
+    it('keeps a run, its spend and activity, a project, its card and a share made outside the seed through every seed', async () => {
+      const em = orm.em.fork();
+      em.persist(Object.assign(new Run(), OWN_RUN));
+      em.persist(
+        Object.assign(new UsageEvent(), {
+          ...OWN_EVENT,
+          occurredAt: new Date(Date.now() - 3_600_000),
+        }),
+      );
+      const project = Object.assign(new Project(), OWN_PROJECT);
+      em.persist(project);
+      em.persist(
+        Object.assign(new Task(), { ...OWN_CARD, projectId: project.id }),
+      );
+      const sharedAt = new Date(Date.now() - 3_600_000);
+      em.persist(
+        Object.assign(new ArtifactShare(), {
+          ...OWN_SHARE,
+          createdAt: sharedAt,
+          updatedAt: sharedAt,
+        }),
+      );
+      await em.flush();
+      await new UsageActivityDao(em).insertThreadOnce(
+        OWN_RUN_ID,
+        new Date(),
+        em,
+      );
+      await em.flush();
+
+      await seed(['readme']);
+      await seed(['readme']);
+      await seed([]);
+
+      const after = orm.em.fork();
+      expect(await after.findOneOrFail(Run, OWN_RUN_ID)).toMatchObject(OWN_RUN);
+      expect(await after.find(UsageEvent, { runId: OWN_RUN_ID })).toMatchObject(
+        [OWN_EVENT],
+      );
+      expect(
+        await after.find(UsageActivity, { runId: OWN_RUN_ID }),
+      ).toMatchObject([OWN_ACTIVITY]);
+      expect(await after.findOneOrFail(Project, project.id)).toMatchObject(
+        OWN_PROJECT,
+      );
+      expect(await after.find(Task, { projectId: project.id })).toMatchObject([
+        OWN_CARD,
+      ]);
+      expect(
+        await after.find(ArtifactShare, { runId: OWN_RUN_ID }),
+      ).toMatchObject([OWN_SHARE]);
     });
   });
 

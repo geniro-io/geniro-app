@@ -40,7 +40,7 @@ const meta = {
     workers: null,
     busy: false,
     error: null,
-    lessons: null,
+    lessons: { state: 'off' },
     extractLessons: false,
     lessonModel: null,
     onExtractLessonsChange: () => undefined,
@@ -134,7 +134,7 @@ export const FinishedRunWithNamedProcesses: Story = {
 
 export const WithExtractLessons: Story = {
   args: {
-    lessons: LESSONS,
+    lessons: { state: 'answered', estimate: LESSONS },
     extractLessons: true,
     lessonModel: 'Claude Haiku',
   },
@@ -142,9 +142,23 @@ export const WithExtractLessons: Story = {
 
 export const WithExtractLessonsNotMeasured: Story = {
   args: {
-    lessons: { ...LESSONS, typical: null },
+    lessons: { state: 'answered', estimate: { ...LESSONS, typical: null } },
     extractLessons: true,
     lessonModel: 'Claude Haiku',
+  },
+};
+
+export const WithExtractLessonsChecking: Story = {
+  args: {
+    lessons: { state: 'checking' },
+    extractLessons: false,
+  },
+};
+
+export const WithExtractLessonsNone: Story = {
+  args: {
+    lessons: { state: 'answered', estimate: { ...LESSONS, signals: 0 } },
+    extractLessons: false,
   },
 };
 

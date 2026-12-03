@@ -1,9 +1,9 @@
 import {
   Archive,
   History,
+  Inbox,
   Info,
   Layers,
-  MessageCircleQuestion,
   MessageSquare,
   RadioTower,
   X,
@@ -59,6 +59,10 @@ import {
   archiveWorkOf,
   useArchiveThread,
 } from '../components/archive-thread-dialog';
+import {
+  ATTENTION_CHIP_CLASS,
+  ATTENTION_CHIP_ICON_CLASS,
+} from '../components/attention-chip';
 import { CountBadge } from '../components/count-badge';
 import { EmptyState } from '../components/empty-state';
 import { ErrorBanner } from '../components/error-banner';
@@ -964,28 +968,32 @@ export function CommandCenter({
       aria-haspopup="dialog"
       aria-expanded={galleryOpen}
       aria-label={
-        narrow
-          ? `Needs you${needsCount === 0 ? '' : `, ${needsCount}`}`
-          : undefined
+        narrow ? `Inbox${needsCount === 0 ? '' : `, ${needsCount}`}` : undefined
       }
       title={
         needsSplit === ''
-          ? 'Nothing waits on you'
-          : `Waiting on you: ${needsSplit}`
+          ? 'Your inbox is empty'
+          : `In your inbox: ${needsSplit}`
       }
       onClick={() => setGalleryOpen(true)}
       className={cn(
         'inline-flex h-control shrink-0 cursor-pointer items-center gap-[6px] rounded-lg px-[10px] text-[12.5px] font-medium whitespace-nowrap transition-colors duration-fast ease-standard focus-outline is-active:opacity-72',
         needsCount > 0
-          ? 'bg-attention-soft text-foreground is-hover:bg-[color-mix(in_srgb,var(--attention-soft),var(--foreground)_6%)]'
+          ? cn(
+              ATTENTION_CHIP_CLASS,
+              'is-hover:bg-[color-mix(in_srgb,var(--attention-soft),var(--foreground)_6%)]',
+            )
           : 'text-muted-foreground is-hover:bg-card is-hover:text-foreground',
         narrow && 'h-[34px] px-[9px]',
       )}>
-      <MessageCircleQuestion
+      <Inbox
         aria-hidden="true"
-        className={cn('size-[14px]', needsCount > 0 && 'text-attention')}
+        className={cn(
+          'size-[14px]',
+          needsCount > 0 && ATTENTION_CHIP_ICON_CLASS,
+        )}
       />
-      {narrow ? null : <span>Needs you</span>}
+      {narrow ? null : <span>Inbox</span>}
       {needsCount === 0 ? null : (
         <span data-slot="command-center-needs-count" className="flex">
           <CountBadge count={needsCount} />

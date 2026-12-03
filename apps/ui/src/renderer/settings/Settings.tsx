@@ -9,7 +9,6 @@ import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
 import type { DaemonHandle } from '../../shared/contracts';
 import {
   CLI_KINDS,
-  type CliDetection,
   type CliKind,
   type ConfigProfile,
   DAEMON_INSPECT_PORT,
@@ -125,11 +124,7 @@ import {
 import { Sharing } from './sharing';
 import { Storage } from './storage';
 import { SystemAnalysisPage } from './system-analysis';
-import {
-  countCliSignInsNeeded,
-  countCliUpdatesAvailable,
-} from './use-cli-attention';
-import { useCliUpdates } from './use-cli-updates';
+import { useCliAttention } from './use-cli-attention';
 
 /**
  * The value the `Keep for ever` row carries.
@@ -281,7 +276,6 @@ export function Settings({
   memoryConflicts = false,
   onMemoryConflictsOpened,
   memoryWaiting = null,
-  onClisDetected,
   onOpenThread,
   onLeave,
   onOpenKnowledge,
@@ -315,7 +309,6 @@ export function Settings({
    */
   sectionOpen?: boolean;
   onSectionOpenChange?: (open: boolean) => void;
-  onClisDetected?: (detections: CliDetection[]) => void;
   /** Open a chat on the Chats screen — a system analysis's report. */
   onOpenThread?: (runId: string) => void;
 }): React.JSX.Element {
@@ -325,7 +318,11 @@ export function Settings({
     [handle],
   );
   const projects = useProjects(apis, client).projects ?? NO_PROJECTS;
-  const [clis, setClis] = useState<CliDetection[] | null>(null);
+  const cliAttention = useCliAttention();
+  const showClis = cliAttention.adopt;
+  const [rechecking, setRechecking] = useState(false);
+  const detections = cliAttention.detections;
+  const clis = rechecking ? null : detections;
   /** A system analysis's report: its chat on the Chats screen, brought back from the archive first. */
   const openSystemReport = useLatestCallback(
     (run: Pick<RunDto, 'id'> & { archivedAt?: string | null }): void => {
@@ -336,19 +333,10 @@ export function Settings({
     },
     [apis, onOpenThread],
   );
-  const showClis = useLatestCallback(
-    (detected: CliDetection[]): void => {
-      setClis(detected);
-      onClisDetected?.(detected);
-    },
-    [onClisDetected],
-  );
-  const cliUpdates = useCliUpdates(() => {
-    void window.geniro.detectClis().then(showClis);
-  });
+  const cliUpdates = cliAttention.updates;
   const waitingInput = {
-    cliUpdatesAvailable: clis === null ? 0 : countCliUpdatesAvailable(clis),
-    cliSignInsNeeded: clis === null ? 0 : countCliSignInsNeeded(clis),
+    cliUpdatesAvailable: cliAttention.updatesAvailable,
+    cliSignInsNeeded: cliAttention.signInsNeeded,
     memoryWaiting,
   };
   const waiting = settingsWaitingCounts(waitingInput);
@@ -362,9 +350,10 @@ export function Settings({
     memory: waitingTitles.memory,
   };
   const readyAgents =
-    clis === null
+    detections === null
       ? null
-      : clis.filter((cli) => cli.found && signedOutAccounts(cli) === 0).length;
+      : detections.filter((cli) => cli.found && signedOutAccounts(cli) === 0)
+          .length;
   const [remoteAccessOn, setRemoteAccessOn] = useState(false);
   useEffect(
     () =>
@@ -921,8 +910,12 @@ export function Settings({
   }, []);
 
   const refreshClis = useLatestCallback(async (): Promise<void> => {
-    setClis(null);
-    showClis(await window.geniro.detectClis());
+    setRechecking(true);
+    try {
+      showClis(await window.geniro.detectClis());
+    } finally {
+      setRechecking(false);
+    }
   }, [showClis]);
 
   /**

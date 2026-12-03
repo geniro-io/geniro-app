@@ -1,5 +1,9 @@
 import { MessageCircleQuestion } from 'lucide-react';
 
+import {
+  ATTENTION_CHIP_CLASS,
+  ATTENTION_CHIP_ICON_CLASS,
+} from '../components/attention-chip';
 import { TITLE_BAR_CONTROL } from '../components/title-bar';
 import { Kbd } from '../components/ui/kbd';
 import { cn } from '../components/ui/utils';
@@ -21,10 +25,10 @@ const COUNT_WORDS: Record<OwedState, string> = {
 };
 
 /**
- * The title bar's "N need you ⌘J": how many threads wait on the user, and the
- * chord that goes to the longest one. A waiting thread never moves itself to
- * the front — this line says it is there, and a press (or the chord) goes to
- * it. Nothing at all while nothing waits.
+ * The title bar's "N threads waiting ⌘J": how many threads wait on the user,
+ * and the chord that goes to the longest one. A waiting thread never moves
+ * itself to the front — this line says it is there, and a press (or the chord)
+ * goes to it. Nothing at all while nothing waits.
  */
 export function WaitingStatus({
   readings,
@@ -43,6 +47,7 @@ export function WaitingStatus({
   const spoken = parts
     .map((state) => `${counts[state]} ${COUNT_WORDS[state]}`)
     .join(', ');
+  const waiting = total === 1 ? '1 thread waiting' : `${total} threads waiting`;
   return (
     <button
       type="button"
@@ -52,14 +57,15 @@ export function WaitingStatus({
       title={`${spoken}. Open the thread that has waited longest (${NEXT_WAITING_KEYS})`}
       className={cn(
         TITLE_BAR_CONTROL,
-        'flex h-[24px] items-center gap-[6px] px-[4px] text-[12px] font-medium whitespace-nowrap text-attention hover:text-attention',
+        ATTENTION_CHIP_CLASS,
+        'flex h-[24px] items-center gap-[6px] rounded-lg px-[8px]',
       )}>
       <MessageCircleQuestion
         aria-hidden="true"
-        className="size-[14px] shrink-0"
+        className={cn('size-[14px] shrink-0', ATTENTION_CHIP_ICON_CLASS)}
       />
       <span data-slot="waiting-total" className="tabular-nums">
-        {total} need you
+        {waiting}
       </span>
       <Kbd aria-hidden="true">{NEXT_WAITING_KEYS}</Kbd>
     </button>

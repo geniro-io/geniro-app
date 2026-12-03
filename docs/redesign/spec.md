@@ -259,6 +259,7 @@ The page is always the graph (no second view, no view switch); one block per pro
 ### Proposal (restyle in direction A, same structure)
 
 - Header: one 46px row — title, project filter, the state counters (Blocked / Question / Working / Quiet) as a legend, "Needs you N" as an attention pill, Timeline toggle. On narrow widths the legend collapses to dots with figures.
+- Follow-up, 2026-12-03 (user decision): the header button is named **Inbox** (it was "Needs you N"), and the title bar's pill reads "N threads waiting"; both wear one attention chip look.
 - Canvas: a quiet dot grid; solid 1px wires with square elbows.
 - Manager node: icon tile, name, state chip, one line "CLI · activity · N threads".
 - Project block: a tonal panel with the project colour as a dot in its header and a 2px line along its top edge (replaces the dashed coloured frame); header says "N threads · M working"; "Show N more" under the cap.

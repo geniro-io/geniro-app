@@ -7,6 +7,7 @@ import type { DaemonHandle } from '../../shared/contracts';
 import type * as chatsUseThreadPullRequestsModule from '../chats/use-thread-pull-requests';
 import type { WorkingThread } from '../chats/working-threads-card';
 import { NoticeHost, NoticeHostProvider } from '../components/action-notice';
+import { ATTENTION_CHIP_CLASS } from '../components/attention-chip';
 import type * as componentsUiSelectModule from '../components/ui/select';
 import type * as daemonApiModule from '../daemon-api';
 import type { DaemonClient } from '../daemon-client';
@@ -838,7 +839,7 @@ describe('CommandCenter — the phone sidebar and the focus', () => {
   });
 });
 
-describe('CommandCenter — the Needs you gallery', () => {
+describe('CommandCenter — the Inbox gallery', () => {
   const needsToggle = (): HTMLButtonElement =>
     container.querySelector<HTMLButtonElement>(
       '[data-slot="command-center-needs-toggle"]',
@@ -913,6 +914,18 @@ describe('CommandCenter — the Needs you gallery', () => {
         ),
       ].map((card) => card.dataset.kind),
     ).toEqual(['question', 'finished']);
+    expect(needsToggle().textContent).toContain('Inbox');
+    expect(
+      document.body.querySelector('[data-slot="attention-gallery-title"]')
+        ?.textContent,
+    ).toContain('Inbox');
+  });
+
+  it('names the narrow button Inbox with its count', async () => {
+    stubMatchMedia(true);
+    await renderPage();
+
+    expect(needsToggle().getAttribute('aria-label')).toBe('Inbox, 2');
   });
 
   it('keeps a finished thread in the gallery only, handing the manager chat no list of finished threads', async () => {
@@ -929,7 +942,12 @@ describe('CommandCenter — the Needs you gallery', () => {
       container.querySelector('[data-slot="command-center-needs-count"]')
         ?.textContent,
     ).toBe('2');
-    expect(needsToggle().title).toBe('Waiting on you: 1 question · 1 finished');
+    expect(needsToggle().title).toBe('In your inbox: 1 question · 1 finished');
+    expect(
+      ATTENTION_CHIP_CLASS.split(' ').every((name) =>
+        needsToggle().classList.contains(name),
+      ),
+    ).toBe(true);
   });
 
   it('drops the badge once the only finished card is dismissed and nothing else waits', async () => {
@@ -943,6 +961,8 @@ describe('CommandCenter — the Needs you gallery', () => {
     expect(
       container.querySelector('[data-slot="command-center-needs-count"]'),
     ).toBeNull();
+    expect(needsToggle().title).toBe('Your inbox is empty');
+    expect(needsToggle().classList.contains('bg-attention-soft')).toBe(false);
     clickOn(needsToggle());
     expect(
       document.body.querySelector('[data-slot="attention-gallery-empty"]')

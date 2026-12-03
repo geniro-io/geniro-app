@@ -13,15 +13,17 @@ export function openReceipt(el: HTMLElement): HTMLElement {
   return el;
 }
 
-/** A settled question card starts folded to its summary: a press on its header opens it. */
+/** A settled card starts folded to its header and summary: a press on its header opens it. */
 export function openFold(el: HTMLElement): HTMLElement {
-  const toggle = el.querySelector<HTMLButtonElement>(
-    '[data-slot="question-card-toggle"]',
+  const toggles = el.querySelectorAll<HTMLButtonElement>(
+    '[data-slot="question-card-toggle"], [data-slot="settled-card-toggle"]',
   );
-  if (toggle !== null && toggle.getAttribute('aria-expanded') === 'false') {
-    act(() => {
-      toggle.click();
-    });
+  for (const toggle of toggles) {
+    if (toggle.getAttribute('aria-expanded') === 'false') {
+      act(() => {
+        toggle.click();
+      });
+    }
   }
   return el;
 }

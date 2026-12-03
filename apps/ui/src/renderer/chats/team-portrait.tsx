@@ -316,7 +316,7 @@ export function teamTarget(field: string): string {
 }
 
 /** The data-jump-key a change's chip brings into view. */
-function jumpKeyOf(change: PhrasedChange): string {
+export function jumpKeyOf(change: PhrasedChange): string {
   return change.scope === 'team' ? `team:${teamTarget(change.id)}` : change.key;
 }
 

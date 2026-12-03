@@ -4,6 +4,7 @@ import { memo } from 'react';
 import { Chip } from '../components/ui/chip';
 import { cn } from '../components/ui/utils';
 import { RUNS_UNASKED_LABEL } from '../teams/member-schema';
+import { changeLineCounts, LineCounts } from './team-change-list';
 import type { ChangeKind, PhrasedChange } from './team-proposal-changes';
 
 const DOT: Record<ChangeKind, string> = {
@@ -68,10 +69,20 @@ export function chipText(change: PhrasedChange, detailed = false): string {
   return `${sign}${change.name}`;
 }
 
+function ChipCounts({
+  change,
+}: {
+  change: PhrasedChange;
+}): React.JSX.Element | null {
+  const counts = changeLineCounts(change);
+  return counts === null ? null : <LineCounts counts={counts} />;
+}
+
 /**
  * "What changes": one short chip per member, stage, block or team field a
- * change touches, those that make an agent run unasked first with a shield.
- * Pressing a chip asks the card to bring its row into view.
+ * change touches, those that make an agent run unasked first with a shield,
+ * and, `detailed`, the lines a text change adds and removes. Pressing a chip
+ * asks the card to bring its row into view.
  */
 export const TeamChangeChips = memo(function TeamChangeChips({
   changes,
@@ -128,6 +139,7 @@ export const TeamChangeChips = memo(function TeamChangeChips({
                       ? `, ${RUNS_UNASKED_LABEL.toLowerCase()}`
                       : ''}
                   </span>
+                  {detailed ? <ChipCounts change={change} /> : null}
                   {change.toAuto ? (
                     <ShieldAlert
                       aria-hidden="true"

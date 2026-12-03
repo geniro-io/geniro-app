@@ -4,7 +4,11 @@ import { memo, useMemo, useState } from 'react';
 import { Button } from '../components/ui/button';
 import { cn } from '../components/ui/utils';
 import { formatCount } from '../stats/stats-format';
-import { changedSpans, type DiffLineKind } from './diff-word-spans';
+import {
+  changedSpans,
+  type DiffLineKind,
+  type WordSpan,
+} from './diff-word-spans';
 import { isProposedChange, SAVE_PROJECT_INSTRUCTIONS } from './geniro-tool';
 
 /**
@@ -238,6 +242,62 @@ function cappedRows(rows: DiffRow[], limit: number): DiffRow[] {
   return shown;
 }
 
+/** How many lines a change adds and removes, as its diff counts them. */
+export function diffLineCounts(
+  oldText: string | null | undefined,
+  newText: string,
+): { added: number; removed: number } {
+  const rows = diffRows(oldText, newText);
+  return {
+    added: rows.filter((row) => row.kind === 'added').length,
+    removed: rows.filter((row) => row.kind === 'removed').length,
+  };
+}
+
+/** A diff line with the words that changed in it marked. */
+function MarkedLine({
+  text,
+  span,
+  removed,
+}: {
+  text: string;
+  span: WordSpan | undefined;
+  removed: boolean;
+}): React.JSX.Element {
+  if (span === undefined) {
+    return <>{text}</>;
+  }
+  return (
+    <>
+      {text.slice(0, span.start)}
+      <span
+        data-changed
+        className={cn(
+          'rounded-sm',
+          removed ? 'bg-destructive/25' : 'bg-success/25',
+        )}>
+        {text.slice(span.start, span.end)}
+      </span>
+      {text.slice(span.end)}
+    </>
+  );
+}
+
+/** The changed words of each paired removed and added row, offsets into the row's text. */
+function rowSpans(rows: readonly DiffRow[]): Map<number, WordSpan> {
+  const lines = rows.map((row) =>
+    row.kind === 'gap' ? '' : `${ROW_SIGN[row.kind]}${row.text}`,
+  );
+  const kinds = rows.map((row): DiffLineKind =>
+    row.kind === 'removed' || row.kind === 'added' ? row.kind : 'other',
+  );
+  const spans = new Map<number, WordSpan>();
+  for (const [index, span] of changedSpans(lines, kinds)) {
+    spans.set(index, { start: span.start - 1, end: span.end - 1 });
+  }
+  return spans;
+}
+
 const ROW_CLASS: Record<Exclude<DiffRow['kind'], 'gap'>, string> = {
   removed: REMOVED_CLASS,
   added: ADDED_CLASS,
@@ -260,9 +320,15 @@ const ROW_SIGN: Record<Exclude<DiffRow['kind'], 'gap'>, string> = {
 export const DiffView = memo(function DiffView({
   oldText,
   newText,
+  wordLevel = false,
+  rowLimit = DIFF_ROW_LIMIT,
 }: {
   oldText?: string | null;
   newText: string;
+  /** Mark the words that changed inside each removed/added line pair. */
+  wordLevel?: boolean;
+  /** Rows shown until the reader asks for all. */
+  rowLimit?: number;
 }): React.JSX.Element {
   const rows = useMemo(() => diffRows(oldText, newText), [oldText, newText]);
   // Keyed to the texts it was pressed for, so new texts start capped again.
@@ -274,7 +340,8 @@ export const DiffView = memo(function DiffView({
     expanded !== null &&
     expanded.oldText === oldText &&
     expanded.newText === newText;
-  const shown = showAll ? rows : cappedRows(rows, DIFF_ROW_LIMIT);
+  const shown = showAll ? rows : cappedRows(rows, rowLimit);
+  const spans = wordLevel ? rowSpans(shown) : null;
   return (
     <div
       data-slot="diff"
@@ -296,7 +363,11 @@ export const DiffView = memo(function DiffView({
               {ROW_SIGN[row.kind]}
             </span>
             <span className="whitespace-pre-wrap break-all pr-2">
-              {row.text}
+              <MarkedLine
+                text={row.text}
+                span={spans?.get(index)}
+                removed={row.kind === 'removed'}
+              />
             </span>
           </div>
         ),
@@ -410,7 +481,7 @@ export function UnifiedDiff({
   const classes = unifiedLineClasses(lines);
   const changed = wordLevel
     ? changedSpans(lines, classes.map(kindOfClass))
-    : new Map<number, { start: number; end: number }>();
+    : new Map<number, WordSpan>();
   return (
     <div
       data-slot="unified-diff"
@@ -426,22 +497,12 @@ export function UnifiedDiff({
                 diff reads as having fewer lines than it has. */}
             {line === '' ? (
               ' '
-            ) : span === undefined ? (
-              line
             ) : (
-              <>
-                {line.slice(0, span.start)}
-                <span
-                  data-changed
-                  className={
-                    line.startsWith('-')
-                      ? 'rounded-sm bg-destructive/25'
-                      : 'rounded-sm bg-success/25'
-                  }>
-                  {line.slice(span.start, span.end)}
-                </span>
-                {line.slice(span.end)}
-              </>
+              <MarkedLine
+                text={line}
+                span={span}
+                removed={line.startsWith('-')}
+              />
             )}
           </div>
         );

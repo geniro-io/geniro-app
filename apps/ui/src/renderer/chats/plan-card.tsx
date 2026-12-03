@@ -5,11 +5,16 @@ import {
   TranscriptCard,
   TranscriptCardBody,
   TranscriptCardFooter,
-  TranscriptCardHeader,
   useCardLayout,
 } from '../components/transcript-card';
 import { Button } from '../components/ui/button';
 import { cn } from '../components/ui/utils';
+import {
+  type CardFold,
+  SettledCardHeader,
+  settledSummary,
+  useSettledFold,
+} from './settled-fold';
 import { useOneShotVerdict } from './use-one-shot-verdict';
 import { CardVerdict, PHONE_BUTTON_CLASS } from './verdict-footer';
 import { useVerdictNote, VerdictNoteField } from './verdict-note';
@@ -90,8 +95,8 @@ export function readPlan(input: unknown): ParsedPlan | null {
  * parser alone" redirects it in the same press. It is optional on purpose:
  * Approve with nothing typed is the common case and must stay one click.
  *
- * Once settled the card keeps the plan on screen with the verdict against it,
- * because a plan is what the rest of the conversation refers back to.
+ * Once settled it folds to its header and the verdict; a press opens the plan
+ * with the verdict against it.
  */
 export function PlanCard({
   plan,
@@ -100,6 +105,8 @@ export function PlanCard({
   verdictTime = null,
   note = null,
   expired,
+  foldKey,
+  fold,
   onRespond,
 }: {
   plan: ParsedPlan;
@@ -113,92 +120,105 @@ export function PlanCard({
   note?: string | null;
   /** The turn ended before an answer — no verdict can apply anymore. */
   expired: boolean;
+  /** Where the answered card's fold is remembered within the thread. */
+  foldKey?: string;
+  /** The fold, when the card around it owns it. */
+  fold?: CardFold;
   onRespond: (allow: boolean, answer?: string) => void;
 }): React.JSX.Element {
   const { sending, respond } = useOneShotVerdict(verdict, expired, onRespond);
   const { draft, setDraft, tooLong, send } = useVerdictNote(respond);
   const gallery = useCardLayout() === 'gallery';
+  const settledFold = useSettledFold(foldKey, verdict, fold);
+  const verb = verdict ? 'You approved' : 'You declined';
   return (
     <TranscriptCard needsYou={verdict === null && !expired}>
-      <TranscriptCardHeader
+      <SettledCardHeader
+        fold={settledFold}
+        outcome={verdict === true}
+        summary={settledSummary(verb, plan.title)}
         icon={<ListChecks aria-hidden="true" />}
         title={`${requester ?? 'Agent'} proposes a plan`}
         meta={`${plan.steps.length} ${plan.steps.length === 1 ? 'step' : 'steps'}`}
       />
-      {/* An ordered list, and semantically so: the order IS the plan, and a
+      {settledFold.collapsed ? null : (
+        <>
+          {/* An ordered list, and semantically so: the order IS the plan, and a
           screen reader announcing "list of 4" over unordered rows would lose
           it. The numbers are drawn rather than left to the marker so they line
           up with the text of a step that wraps. */}
-      <TranscriptCardBody className="flex flex-col gap-[8px]">
-        <p className="m-0 font-medium break-words">{plan.title}</p>
-        <ol className="m-0 flex list-none flex-col gap-[4px] p-0 text-[13px]">
-          {plan.steps.map((step, index) => (
-            <li key={index} className="flex gap-[9px] py-[3px]">
-              <span
-                aria-hidden="true"
-                className="mt-[2px] flex size-[16px] shrink-0 items-center justify-center rounded-full bg-accent text-[10.5px] font-medium text-muted-foreground tabular-nums">
-                {index + 1}
-              </span>
-              <span className="flex min-w-0 flex-col gap-[2px]">
-                <span className="break-words">{step.title}</span>
-                {step.detail === null ? null : (
-                  <span className="text-[12.5px] break-words text-muted-foreground">
-                    {step.detail}
+          <TranscriptCardBody className="flex flex-col gap-[8px]">
+            <p className="m-0 font-medium break-words">{plan.title}</p>
+            <ol className="m-0 flex list-none flex-col gap-[4px] p-0 text-[13px]">
+              {plan.steps.map((step, index) => (
+                <li key={index} className="flex gap-[9px] py-[3px]">
+                  <span
+                    aria-hidden="true"
+                    className="mt-[2px] flex size-[16px] shrink-0 items-center justify-center rounded-full bg-accent text-[10.5px] font-medium text-muted-foreground tabular-nums">
+                    {index + 1}
                   </span>
-                )}
-              </span>
-            </li>
-          ))}
-        </ol>
-      </TranscriptCardBody>
-      {expired && verdict === null ? (
-        <TranscriptCardFooter>
-          <p className="m-0 text-[12px] text-hint">
-            ⏱ expired — the turn ended before an answer
-          </p>
-        </TranscriptCardFooter>
-      ) : sending ? (
-        <TranscriptCardFooter>
-          <p className="m-0 text-[12px] text-hint">Sending…</p>
-        </TranscriptCardFooter>
-      ) : verdict === null ? (
-        <TranscriptCardFooter className="flex-col items-stretch">
-          <VerdictNoteField
-            draft={draft}
-            onChange={setDraft}
-            tooLong={tooLong}
-            placeholder="Optional — anything to change, or to keep in mind"
-          />
-          <div className="flex flex-wrap items-center gap-[8px]">
-            <Button
-              type="button"
-              className={cn(
-                PHONE_BUTTON_CLASS,
-                gallery && GALLERY_ACTION_CLASS,
-              )}
-              onClick={() => send(true)}
-              disabled={tooLong}>
-              Approve plan
-            </Button>
-            <Button
-              type="button"
-              variant="destructive"
-              className={cn(gallery && GALLERY_ACTION_CLASS, 'ml-auto')}
-              onClick={() => send(false)}
-              disabled={tooLong}>
-              Decline
-            </Button>
-          </div>
-        </TranscriptCardFooter>
-      ) : (
-        <TranscriptCardFooter className="flex-col items-stretch">
-          <CardVerdict
-            outcome={verdict}
-            verb={verdict ? 'You approved' : 'You declined'}
-            time={verdictTime}
-            note={note}
-          />
-        </TranscriptCardFooter>
+                  <span className="flex min-w-0 flex-col gap-[2px]">
+                    <span className="break-words">{step.title}</span>
+                    {step.detail === null ? null : (
+                      <span className="text-[12.5px] break-words text-muted-foreground">
+                        {step.detail}
+                      </span>
+                    )}
+                  </span>
+                </li>
+              ))}
+            </ol>
+          </TranscriptCardBody>
+          {expired && verdict === null ? (
+            <TranscriptCardFooter>
+              <p className="m-0 text-[12px] text-hint">
+                ⏱ expired — the turn ended before an answer
+              </p>
+            </TranscriptCardFooter>
+          ) : sending ? (
+            <TranscriptCardFooter>
+              <p className="m-0 text-[12px] text-hint">Sending…</p>
+            </TranscriptCardFooter>
+          ) : verdict === null ? (
+            <TranscriptCardFooter className="flex-col items-stretch">
+              <VerdictNoteField
+                draft={draft}
+                onChange={setDraft}
+                tooLong={tooLong}
+                placeholder="Optional — anything to change, or to keep in mind"
+              />
+              <div className="flex flex-wrap items-center gap-[8px]">
+                <Button
+                  type="button"
+                  className={cn(
+                    PHONE_BUTTON_CLASS,
+                    gallery && GALLERY_ACTION_CLASS,
+                  )}
+                  onClick={() => send(true)}
+                  disabled={tooLong}>
+                  Approve plan
+                </Button>
+                <Button
+                  type="button"
+                  variant="destructive"
+                  className={cn(gallery && GALLERY_ACTION_CLASS, 'ml-auto')}
+                  onClick={() => send(false)}
+                  disabled={tooLong}>
+                  Decline
+                </Button>
+              </div>
+            </TranscriptCardFooter>
+          ) : (
+            <TranscriptCardFooter className="flex-col items-stretch">
+              <CardVerdict
+                outcome={verdict}
+                verb={verb}
+                time={verdictTime}
+                note={note}
+              />
+            </TranscriptCardFooter>
+          )}
+        </>
       )}
     </TranscriptCard>
   );

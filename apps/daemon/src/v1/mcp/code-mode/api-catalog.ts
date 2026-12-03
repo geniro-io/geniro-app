@@ -1,8 +1,6 @@
+import { HOST_EXECUTE_TOOL } from '../../agents/chat.types';
 import type { McpListContext, McpTool, McpToolListing } from '../mcp.types';
 import { jsonSchemaToTypeScript } from './json-schema-to-ts';
-
-/** The one tool code mode offers in place of every other. */
-export const CODE_MODE_TOOL = 'execute';
 
 /** The longest first sentence the index line keeps of a tool's description. */
 const INDEX_SUMMARY_MAX = 160;
@@ -25,7 +23,7 @@ export function offeredFunctions(
   const functions = new Map<string, ApiFunction>();
   for (const tool of tools) {
     for (const listing of tool.list(context)) {
-      if (listing.name !== CODE_MODE_TOOL) {
+      if (listing.name !== HOST_EXECUTE_TOOL) {
         functions.set(listing.name, { tool, listing });
       }
     }

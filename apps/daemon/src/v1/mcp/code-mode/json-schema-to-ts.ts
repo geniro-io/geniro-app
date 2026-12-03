@@ -68,9 +68,10 @@ function typeOf(schema: Schema, depth: number): string {
   if (Array.isArray(schema.oneOf)) {
     return union(schema.oneOf, depth);
   }
-  if (Array.isArray(schema.type)) {
+  const types: unknown = schema.type;
+  if (Array.isArray(types)) {
     return union(
-      schema.type.map((type) => ({ ...schema, type })),
+      types.map((type: unknown) => ({ ...schema, type })),
       depth,
     );
   }

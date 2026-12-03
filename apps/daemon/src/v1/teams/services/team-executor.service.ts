@@ -105,6 +105,7 @@ import {
   BrowserBroker,
   type BrowserSink,
 } from '../../agents/services/browser.broker';
+import { CodeModeBroker } from '../../agents/services/code-mode.broker';
 import {
   CommandEndWakeService,
   memberWakeOwner,
@@ -194,26 +195,14 @@ import {
 } from '../../agents/utils/event-to-item';
 import { firstTurnWindow } from '../../agents/utils/first-turn-window';
 import { subagentsWouldBeCancelled } from '../../agents/utils/follow-up-background-work';
-import { isHostArtifactAnswersCall } from '../../agents/utils/host-artifact';
-import { isHostBrowserCall } from '../../agents/utils/host-browser';
 import { hostEndpointPath } from '../../agents/utils/host-endpoint';
-import { isHostFlagIssueCall } from '../../agents/utils/host-flag-issue';
-import { isHostKnowledgeCall } from '../../agents/utils/host-knowledge';
-import { isHostMemoryCall } from '../../agents/utils/host-memory';
-import { isHostMilestoneCall } from '../../agents/utils/host-milestone';
-import { isHostProjectInstructionsCall } from '../../agents/utils/host-project-instructions';
+import { isHostExecuteCall } from '../../agents/utils/host-execute';
 import {
   hostCardQuestions,
   hostMcpServerName,
   hostQuestionCardInput,
-  isHostQuestionCall,
 } from '../../agents/utils/host-question';
-import { isHostResourceCall } from '../../agents/utils/host-resource-card';
-import { isHostAnswerReviewCommentCall } from '../../agents/utils/host-review-comments';
-import {
-  isHostTeamProposalCall,
-  standingProposalCardId,
-} from '../../agents/utils/host-teams';
+import { standingProposalCardId } from '../../agents/utils/host-teams';
 import { threadCardFields } from '../../agents/utils/host-thread-message';
 import { isHostToolCall } from '../../agents/utils/host-tool';
 import { asRecord, parseJsonColumn } from '../../agents/utils/json-util';
@@ -411,6 +400,7 @@ import {
 import { resetWakePrompt } from '../utils/reset-wake-prompt';
 import { initialStageProgress } from '../utils/stage-fold';
 import { stageLabel, stageMapOf, stageNotice } from '../utils/stage-text';
+import { teamApprovesHostTool } from '../utils/team-host-approvals';
 import {
   calleeMapOf,
   onDemandMemberIds,
@@ -1125,6 +1115,8 @@ export class TeamExecutorService
     @Optional() private readonly agentOptionsLive?: AgentOptionsService,
     /** The lead's resource tools, optional on `artifacts`' terms. */
     @Optional() private readonly resourceCards?: ResourceCardBroker,
+    /** `execute`'s sink, optional on `artifacts`' terms. */
+    @Optional() private readonly codeModeSinks?: CodeModeBroker,
   ) {
     this.parallelism = parallelism ?? MAX_PARALLEL_AGENTS;
   }
@@ -1277,6 +1269,10 @@ export class TeamExecutorService
   /** Each run's `record_outcome` sinks, on the same terms. */
   private readonly runOutcomeDisposers = new Map<string, (() => void)[]>();
   private readonly flagDisposers = new Map<string, (() => void)[]>();
+  /** Each run's code-mode sinks, on the same terms. */
+  private readonly codeModeDisposers = new Map<string, (() => void)[]>();
+  /** Per `<runId>::<memberId>`: the `execute` calls that member has open, oldest first. */
+  private readonly openExecuteCalls = new Map<string, string[]>();
 
   /** Each run's browser sinks, on the same terms. */
   private readonly browserDisposers = new Map<string, (() => void)[]>();
@@ -3360,6 +3356,11 @@ export class TeamExecutorService
    */
   private disposeHostPublishers(runId: string): void {
     this.commandEndWakes?.forgetRun(runId);
+    for (const key of [...this.openExecuteCalls.keys()]) {
+      if (key.startsWith(`${runId}::`)) {
+        this.openExecuteCalls.delete(key);
+      }
+    }
     this.poolChoices.delete(runId);
     this.connectorWarnings.delete(runId);
     for (const disposers of [
@@ -3370,6 +3371,7 @@ export class TeamExecutorService
       this.teamNoteDisposers,
       this.runOutcomeDisposers,
       this.flagDisposers,
+      this.codeModeDisposers,
       this.browserDisposers,
       this.leadCardDisposers,
     ]) {
@@ -4119,6 +4121,96 @@ export class TeamExecutorService
         brokers.map((broker) => broker.register(runId, node.id, sink)),
       ),
     );
+  }
+
+  /**
+   * `execute` for each member of this pass (`CodeModeSink`): the member's own
+   * rule for each call its script makes — an `auto` member's run, the tools a
+   * team member calls at every level (`teamApprovesHostTool`), a card for the
+   * rest — and its rows filed under the call its conversation answers.
+   */
+  private registerCodeModeSinks(
+    runId: string,
+    hostToolNodes: readonly TeamMember[],
+    approvalOf: (node: TeamMember) => string,
+    persistItem: (
+      memberId: string | null,
+      kind: ItemKind,
+      role: string | null,
+      payload: unknown,
+    ) => Promise<ItemWire>,
+  ): void {
+    const broker = this.codeModeSinks;
+    if (broker === undefined) {
+      return;
+    }
+    for (const dispose of this.codeModeDisposers.get(runId) ?? []) {
+      dispose();
+    }
+    const serverName = hostMcpServerName(runId);
+    this.codeModeDisposers.set(
+      runId,
+      hostToolNodes.map((node) =>
+        broker.register(runId, node.id, {
+          toolCallDeadlineMs: () =>
+            this.adapterFor(node.agent).getConfig().mcp.toolCallDeadlineMs,
+          toolOutputLimitChars: () =>
+            this.adapterFor(node.agent).getConfig().mcp.toolOutputLimitChars,
+          decide: (_caller, toolName) =>
+            approvalOf(node) === 'auto' ||
+            teamApprovesHostTool(serverName, toolName)
+              ? true
+              : null,
+          persist: async (caller, kind, role, payload) => {
+            const callId = this.callBroker.callAnsweredBy(runId, caller);
+            const row = await persistItem(node.id, kind, role, {
+              ...payload,
+              nodeId: node.id,
+              ...(callId === null ? {} : { callId }),
+            });
+            return row.seq;
+          },
+          announceAwaiting: () => this.announceAwaiting(runId),
+          openExecuteCall: () =>
+            this.openExecuteCalls.get(`${runId}::${node.id}`)?.at(-1) ?? null,
+          deliverLater: async (caller, text) => {
+            const callId = this.callBroker.callAnsweredBy(runId, caller);
+            if (callId === null) {
+              await this.sendMessage(runId, text);
+            } else {
+              await this.sendCallMessage(runId, node.id, callId, text);
+            }
+          },
+        }),
+      ),
+    );
+  }
+
+  /** Track one member's open `execute` calls from the events its CLI streams. */
+  private trackExecuteCall(
+    runId: string,
+    memberId: string,
+    event: AgentEvent,
+  ): void {
+    const key = `${runId}::${memberId}`;
+    if (
+      event.type === 'tool_call' &&
+      event.parentToolUseId === undefined &&
+      isHostExecuteCall(hostMcpServerName(runId), event.name)
+    ) {
+      this.openExecuteCalls.set(key, [
+        ...(this.openExecuteCalls.get(key) ?? []),
+        event.id,
+      ]);
+    } else if (event.type === 'tool_result') {
+      const open = this.openExecuteCalls.get(key);
+      if (open !== undefined) {
+        this.openExecuteCalls.set(
+          key,
+          open.filter((id) => id !== event.id),
+        );
+      }
+    }
   }
 
   /** Drop every per-key fact of one run — its keys are `<runId>::…`. */
@@ -7869,37 +7961,8 @@ export class TeamExecutorService
             }
             if (
               !isQuestion &&
-              (isHostMemoryCall(hostMcpServerName(runId), event.toolName) ||
-                isHostFlagIssueCall(hostMcpServerName(runId), event.toolName) ||
-                isHostQuestionCall(hostMcpServerName(runId), event.toolName) ||
-                isHostKnowledgeCall(hostMcpServerName(runId), event.toolName) ||
-                isHostArtifactAnswersCall(
-                  hostMcpServerName(runId),
-                  event.toolName,
-                ) ||
-                isHostAnswerReviewCommentCall(
-                  hostMcpServerName(runId),
-                  event.toolName,
-                ) ||
-                isHostBrowserCall(hostMcpServerName(runId), event.toolName) ||
-                isHostMilestoneCall(hostMcpServerName(runId), event.toolName) ||
-                isHostTeamProposalCall(
-                  hostMcpServerName(runId),
-                  event.toolName,
-                ) ||
-                isHostProjectInstructionsCall(
-                  hostMcpServerName(runId),
-                  event.toolName,
-                ) ||
-                isHostResourceCall(hostMcpServerName(runId), event.toolName))
+              teamApprovesHostTool(hostMcpServerName(runId), event.toolName)
             ) {
-              // The shared memory and the knowledge store, at every approval
-              // level, as in a chat: their limits live in their services — see
-              // `isHostMemoryCall` and `isHostKnowledgeCall`; reading back the
-              // run's own page answers likewise (`isHostArtifactAnswersCall`), and
-              // a step writes only its own row (`isHostMilestoneCall`). The lead's
-              // `propose_team`, `save_project_instructions` and resource tools
-              // write nothing: their own card is the gate.
               handle.respondApproval(event.id, true, event.input);
               return;
             }
@@ -7919,6 +7982,7 @@ export class TeamExecutorService
             this.partials.endThinking(runId, ownerKey, node.id);
           }
           this.backgroundWork.record(runId, event, node.id);
+          this.trackExecuteCall(runId, node.id, event);
           const mapped = markedForContinuation(event, mapEventToItem(event));
           // A compaction the agent finished: stamped onto its summary, or
           // written on its own ahead of this row — nothing else records one.
@@ -8449,23 +8513,7 @@ export class TeamExecutorService
             adapter.getConfig().questionToolName,
             request.toolName,
           )) ||
-        isHostMemoryCall(hostMcpServerName(runId), request.toolName) ||
-        isHostFlagIssueCall(hostMcpServerName(runId), request.toolName) ||
-        isHostQuestionCall(hostMcpServerName(runId), request.toolName) ||
-        isHostKnowledgeCall(hostMcpServerName(runId), request.toolName) ||
-        isHostArtifactAnswersCall(hostMcpServerName(runId), request.toolName) ||
-        isHostAnswerReviewCommentCall(
-          hostMcpServerName(runId),
-          request.toolName,
-        ) ||
-        isHostBrowserCall(hostMcpServerName(runId), request.toolName) ||
-        isHostMilestoneCall(hostMcpServerName(runId), request.toolName) ||
-        isHostTeamProposalCall(hostMcpServerName(runId), request.toolName) ||
-        isHostProjectInstructionsCall(
-          hostMcpServerName(runId),
-          request.toolName,
-        ) ||
-        isHostResourceCall(hostMcpServerName(runId), request.toolName)
+        teamApprovesHostTool(hostMcpServerName(runId), request.toolName)
           ? true
           : null;
       // One registry key per CONVERSATION, never per member: a member
@@ -10970,6 +11018,12 @@ export class TeamExecutorService
       );
       this.registerTeamNoteSinks(runId, hostToolNodes, nodes, persistItem);
       this.registerRunOutcomeSinks(runId, hostToolNodes, persistItem);
+      this.registerCodeModeSinks(
+        runId,
+        hostToolNodes,
+        (node) => resolveApproval(node).mode,
+        persistItem,
+      );
       this.registerFlagSinks(runId, hostToolNodes);
       this.registerBrowserSinks(
         runId,

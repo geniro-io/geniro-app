@@ -53,7 +53,9 @@ describe('ScriptSandbox', () => {
       {
         onCall: async (_name, input) => {
           order.push(`start ${JSON.stringify(input)}`);
-          await new Promise((resolve) => setTimeout(resolve, 20));
+          await new Promise((resolve) => {
+            setTimeout(resolve, 20);
+          });
           order.push(`end ${JSON.stringify(input)}`);
           return { ok: true, value: { echoed: input } };
         },
@@ -87,7 +89,9 @@ describe('ScriptSandbox', () => {
     const { outcome } = run("await geniro.echo({}); return 'done';", {
       limits: { runMs: 150 },
       onCall: async () => {
-        await new Promise((resolve) => setTimeout(resolve, 400));
+        await new Promise((resolve) => {
+          setTimeout(resolve, 400);
+        });
         return { ok: true, value: null };
       },
     });

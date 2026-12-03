@@ -36,7 +36,7 @@ through their own CLIs and your own logins. No cloud, no account, no telemetry.
 
 <br>
 
-<img src="docs/screenshots/chat-transcript.png" alt="A Geniro chat: the agent's reasoning, its task list, the diff it wrote and its answer, with the agents panel showing spend, tasks and where the run went" width="100%">
+<img src="docs/screenshots/chat-transcript.png" alt="A Geniro chat: the agent's task list, the diff it wrote and its answer, with the agents panel showing its model, context, spend and tasks" width="100%">
 
 </div>
 
@@ -230,7 +230,7 @@ flowchart LR
   F -. call_agent .-> X["📚 Researcher"]
 ```
 
-![A team's page: its members' faces as a portrait over the name and description, the Team, Memory and Statistics tabs, and a profile card per member with its role, character, CLI and model, and the stages it owns](docs/screenshots/team-page.png)
+![A team's page: its members' faces beside its runs, spend and time, the Team, Memory and Statistics tabs, a row per member with its role, CLI and model, the stages with the members who own them, and the team instructions](docs/screenshots/team-page.png)
 
 - **A page per team.** The library shows each team as a card: its members' faces, its name, two lines of what it is for, how many members and stages it has, and the project it runs by default. Open one for its page: a header with the team's name, whether your edits are saved and its actions, one line of what its runs have done, then three tabs — **Team** (members, stages, team instructions), **Memory** and **Statistics**. A long description folds to three lines. Each team instruction block shows roughly how many tokens it takes, and under the blocks every member's always-on instructions are totalled, member by member. **Fresh session** shows what a member's new CLI session already holds before any work, per project its runs worked in: the context it started at in the team's newest runs (the first request of each session's first turn), split into Geniro's instructions, the repository's instruction files (`CLAUDE.md`, what it imports, rules that always load) and what the CLI adds itself, with the MCP servers the CLI last reported and when. When a member's session opens, Geniro asks Claude once what that context is made of, at no token cost, and shows its own breakdown: the system prompt, built-in tools, skills, memory files, what each MCP server puts in the window (a tool known only by name costs its name, which Claude does not count), the tool schemas that load only on use, kept apart, and how the first request compares with Claude's own total. Runs from before this, and every part a CLI does not report, are marked "not measured" rather than counted as zero. A team analysis reads the same figures.
 - **Members as rows.** The Members block lists each member as a row with its face, name, role, CLI and model, and the stages it is responsible for; a mark in the row says when it needs setting up. Click a row to open the member in a panel beside the page, with **Role**, **Model**, **Tools** and **Results** tabs, and change anything about it; another row switches it, and on a phone it opens as a page of its own.
@@ -240,14 +240,14 @@ flowchart LR
 - **Each member's performance.** A member's **Results** tab shows how it has worked for the team: its runs, turns, cost and time with their spread per run, every change made to it behind a **changes** button that opens each one with what its runs measured before and after — better, worse, mixed or too few runs to tell — and every analysis's marks of it (the newest in full, the earlier ones folded) — how useful its work was and how well it held up, 1 to 5 each (or "not judged" when the runs gave too little to go on), over which runs and versions, the verdict (keep, tune, reconfigure, replace or remove), why, who judged it, and whether the changes behind the verdict were applied. When most of a team runs on the same vendor's models as the agent you pick to analyse it, the dialog says so and offers another, since a judge tends to mark its own vendor's work high.
 - **Faces.** Give a member your own picture (cropped to a square on your Mac and stored there), an emoji, or initials on a colour. The face follows the member into every chat it works in, so you can tell at a glance who said what.
 
-![A member opened beside the team page: a picture avatar with a pencil to change it, the character, the public role and private instructions, and how much its always-on instructions take](docs/screenshots/team-member.png)
+![A member opened beside the team page: its picture, its character, its public role and private instructions, and how much its always-on instructions take](docs/screenshots/team-member.png)
 
 - **Members, not wires.** Each member has a **name**, a public **role** (what it does — every other member reads it to decide whom to call), private **instructions** (how it works — only its own turns see them) and an optional **character** (its manner and tone). Nothing is wired: any member may call any other.
 - **One lead.** The team's trigger is your first message, and you choose the member that handles it. That member runs the whole job; the others work when called. A member never calls one that is waiting on its own answer, so calls cannot loop back on themselves.
 - **Instruction blocks** hold text several members need, like a house style guide, addressed to **everyone** or to the members you pick.
 - **Stages** are the steps every run walks, each with how to work in it, its goal and the members responsible for it, who usually move it on. The page draws them as a chain of rows joined by one line, starting from the one that says who takes your first message; alternatives branch off the line and join it again at the next stage. A click on a stage opens it to edit, and **Add stage** at the end of the chain adds one.
 
-![The stages as a journey: the First message card handing to Ada, then Plan, Build and Review, each with its goal and the faces of the members responsible for it, and the team instructions below](docs/screenshots/team-stages.png)
+![The stages: the first message goes to Ada, then Plan, Build, Review and Ship, each with its goal and the faces of the members responsible for it, and the team instructions below](docs/screenshots/team-stages.png)
 - **Agents talk to each other.** A member can `call_agent` a teammate, `message_agent` it mid-task, `await_agent` its answer, `answer_agent` its questions, or `cancel_agent` it when plans change. Every member can ask, whatever its CLI: a Cursor or Codex member puts up the same question card a Claude one does, its own to you and a called member's to the agent that called it. Each call's card, and each of an agent's conversations in the side panel, shows how long the called agent has been on it, ticking while the call is open, beside its context and cost: its waits on its own monitors and calls count, its waits on you do not. When the agent has ended its turn and the call waits on its monitor or its own calls, the card says `waiting`, and once it wakes the card says what it is doing rather than what it said before. A call an agent makes while answering one is drawn inside that call's card, as a sub-agent is inside a chat, rather than in the thread's own flow. An analysis reads how long each callee worked inside its calls by its CLI's own clock, so it can tell a callee that worked from one that waited. While an agent sits waiting on a call, its working line in the chat names whom it waits for — `Waiting for Tony Stark · call-3` — instead of a rotating word.
 - **Call a teammate into one project.** Start a team in a folder that holds several projects, and an agent can `call_agent` a teammate with a `folder` — a subfolder of the chat's folder — so the teammate works there, with that project's own instructions and repository. A conversation stays in the folder it started in; a path outside the chat's folder, or one that does not exist, is refused. The call's card names the subfolder.
 - **Updates, restarts and quits don't stop the work.** When the app updates itself, its daemon is restarted, or you quit Geniro and open it again, a team run that was working carries on by itself in the same agent sessions (a plain chat carries on after an update or a restart): each cut-off agent gets a short note to check what it already did and continue, a call that was in flight continues under the same call number in its own conversation (one a second update or restart cuts off while it is being continued is reported failed instead), and an agent whose monitors were stopped is told which ones, with their commands. The thread shows a grey "work continues" note instead of an error. After a crash nothing continues unasked: on start-up Geniro shows one dialog listing the team runs the crash cut off, to continue all of them or the ones you choose; the rest stay stopped, and writing in one of their threads continues it.
@@ -291,7 +291,7 @@ A project board for agents. Write a card and hit start, or let **autopilot** pic
 - **Projects page.** **Projects** in the sidebar opens a gallery of cards, one per project: its colour, name, card key and folder, whether its autopilot is on, its board at a glance (a bar split by column and how many tasks it holds, how many are in review and how many are done), who runs its board, and how many of its tasks are running and waiting. A card opens the project's own page: a header with its name, whether your edits are saved, **Change with chat** — the project's own chat, opened in Chats, where you ask for a change to its instructions or to how its team works in it and approve it on a card — and **Open board**, one line of what it holds, then two tabs. **Instructions** holds the description and standing instructions — titled blocks, like a team's, each showing how many tokens it adds to every run — that save as you type, and how many tokens of instructions a run in the project carries on every turn for each CLI — Geniro's preamble, your custom instructions, the project's instructions, the memory index and the knowledge index — opening into what each total is made of. **Settings** holds its run settings (the agent or team its tasks run as, with model, effort, context window, model options, approval mode and profile, all of which you can also pick when you create the project), its **default agent or team** (what its board's cards and autopilot run as, and what a new chat picks when you choose the project in the composer — you can still pick another) — a project that runs as one agent is offered to run as a team instead, with a picker of your teams — then, when the default is a team, the team as this project runs it, where its overrides are edited — see *One team, many projects* — with **Manage team**, the board (its running and waiting counts and autopilot), the project's run configurations, which you create, edit, reorder and delete there, its lessons and knowledge, and the overrides it kept of a team it no longer defaults to, with **Remove**. Rename or delete the project from the header's ⋯. **Open project page** in the board's project picker takes you there.
 - **Project instructions.** Every chat and team started in a project receives its instructions after your own custom instructions, every member of a team included. A run belongs to the project its run configuration or the composer's project chip names; otherwise to its card's project, else to the project whose folder holds the run's folder (the closest one, never your home folder or `/`). A chat keeps what it started with, so an edit reaches new chats. Any chat, and the lead of a team run (the member you talk to), can change a project's instructions when you ask: it reads them and puts the change on a card with the old and new text, written only when you press **Apply**, and only if nobody changed them since.
 
-![The tasks board with a card open: its properties, the run configuration it will use, its description and the report the agent wrote](docs/screenshots/tasks-board.png)
+![The tasks board with a card open: its description, its properties and the run configuration it will use; the agent's report is on its Result tab](docs/screenshots/tasks-board.png)
 
 ## 🌐 Browser
 
@@ -426,7 +426,7 @@ On a team, **Analyze & improve** reads the runs of the period you pick together,
 
 Each fix shows the time and money it should save per run, or add, and what the next runs look like with it. Ticking fixes projects the time and cost per run with exactly those.
 
-![The same analysis's fixes: W-1, ticked, saves 18 seconds and $0.15 per run with its evidence quoted from both runs; W-2 adds 12 seconds and $0.10 per run to stop shipping a known defect; the projection reads 45s to 27s and $0.62 to $0.47 per run with the one selected](docs/screenshots/workflow-analysis-fixes.png)
+![The same analysis's fixes: W-1, which drops the pointless pass, is ticked and W-2 is not; with the one selected the projection reads 45s to 27s and $0.62 to $0.47 per run](docs/screenshots/workflow-analysis-fixes.png)
 
 ### Flags and the system analysis
 
@@ -504,14 +504,14 @@ Agents repeat mistakes from one thread to the next. When you **archive** a threa
 
 <table>
 <tr>
-<td width="50%"><img src="docs/screenshots/stats.png" alt="The Stats page: spend, cost per turn, turns and agent time, tokens and cache, a per-day chart, and breakdowns by agent, model and project"></td>
+<td width="50%"><img src="docs/screenshots/stats.png" alt="The Stats page: spend, agent time, threads and pull requests, cost per turn and turns, a per-day chart, where it went by agent, model, project, team and thread, and tokens and cache"></td>
 <td width="50%"><img src="docs/screenshots/run-waterfall.png" alt="Where the run went: a waterfall of each agent's turns on one clock with their cost, and a breakdown of the tools the run used"></td>
 </tr>
 </table>
 
 <table>
 <tr>
-<td width="38%" valign="top"><img src="docs/screenshots/app-usage.png" alt="The title-bar usage meter: 33 processes using 3.11 GB, split across four threads and Geniro itself, each with its CPU and memory"></td>
+<td width="38%" valign="top"><img src="docs/screenshots/app-usage.png" alt="The title-bar usage meter: 10 processes using 1.21 GB, split across three threads and Geniro itself, each with its CPU and memory"></td>
 <td width="62%" valign="top"><img src="docs/screenshots/processes.png" alt="One thread's processes: the claude agent, its two MCP servers, and a detached node dev server with Stop and Stop all"></td>
 </tr>
 <tr>
@@ -539,7 +539,7 @@ Agents repeat mistakes from one thread to the next. When you **archive** a threa
 - **Settings:** thirteen sections under four headings — App (General first, where Settings opens), Agents, What agents know and Access — in one centred column, and a **Search settings** field that finds any setting by its name or its explanation, opens its section, scrolls to it and tints it blue for a moment. Every setting has its own **?** saying what it does and when you would change it, and every button says what pressing it does when you point at it. Long lists (memory entries, shared pages, devices, fast actions) show their first few, with the rest one press away. On a phone, Settings is in **More**, one section per screen.
 - **And the small stuff:** a message queue you can drag to reorder (or **Send now**, which asks first if it would cancel running sub-agents and says why when the agent cannot take it yet, as during a compaction; queued messages wait for your answer to a question card; an agent waiting on a background command or on sub-agents it started in the background says so and reads your message at once, while one waiting on sub-agents it started in the foreground queues it, since Claude reads it only once they return; a cursor agent whose background command finishes after its turn is started again to carry on with the result), a pull-request chip above the message box (several fold into one list), a "what changed" diff view, macOS notifications, light and dark themes, archive with optional auto-cleanup (Settings → General → Archive: delete archived chats after a day, a week, a month or up to a year, or keep them), and a debug log on <kbd>⌥</kbd> <kbd>⌘</kbd> <kbd>L</kbd>.
 
-![A new chat: hovering New chat lists three saved run configurations (Opus with high effort, Codex, Cursor), and four fast-action buttons sit under the message box](docs/screenshots/run-configs.png)
+![A new chat: the New chat menu lists three saved run configurations (Opus with high effort, Codex, Cursor); under the message box sit four fast-action buttons and the same three configurations](docs/screenshots/run-configs.png)
 
 ## ⌨️ Keyboard shortcuts
 
@@ -609,9 +609,9 @@ Geniro has **no cloud backend, no account and no telemetry**. Chats, teams and t
 
 All screenshots use synthetic data from a fictional `acme-web` / `acme-api` project.
 
-![A finished team run: each agent's messages and tool calls in one transcript, and the agents panel with every member's model, spend, time and tool count](docs/screenshots/workflow-run.png)
+![A finished team run: the lead's plan, the stage moves and each call to a member in one transcript, and the agents panel with every member's model, context, spend and time](docs/screenshots/workflow-run.png)
 
-![Settings: the three agent CLIs detected with their versions, notification delivery, theme and archive retention](docs/screenshots/settings.png)
+![Settings, General: the theme, keyboard shortcuts, notifications and their delivery, the transcript and archive retention](docs/screenshots/settings.png)
 
 ![The same chat in the dark theme](docs/screenshots/theme-dark.png)
 

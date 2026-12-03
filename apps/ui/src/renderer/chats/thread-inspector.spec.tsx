@@ -402,7 +402,7 @@ describe('ThreadInspector Plugins tab', () => {
     expect(tabNamed(el, 'Plugins')?.getAttribute('aria-selected')).toBe('true');
   });
 
-  it('marks the tab, and says why on it, while a block waits for review or failed', async () => {
+  it('marks the tab, and says why on it, while a block waits for review', async () => {
     const failing = pluginApi(async () => ({
       ...OK_RESULT,
       data: null,
@@ -424,8 +424,32 @@ describe('ThreadInspector Plugins tab', () => {
     expect(tab.getAttribute('title')).toBe(
       'Plugins · 2 · 1 waits for review · 1 failed',
     );
-    expect(tab.querySelector('[data-slot="plugins-need"]')).not.toBeNull();
+    const mark = tab.querySelector('[data-slot="plugins-need"]');
+    expect(mark).not.toBeNull();
+    expect(mark!.getAttribute('class')).toContain('text-attention');
+    expect(mark!.getAttribute('class')).not.toContain('text-destructive');
     expect(tab.textContent).toContain('1 waits for review, 1 failed');
+  });
+
+  it('draws no mark for a failed block, and the tab title still names it', async () => {
+    const failing = pluginApi(async () => ({
+      ...OK_RESULT,
+      data: null,
+      error: 'exit 3',
+      exitCode: 3,
+    }));
+    const el = render(
+      inspector({
+        tab: 'agents',
+        ...withPlugins([pluginBlock('deploys')], failing),
+      }),
+    );
+    await flushRuns();
+
+    const tab = tabNamed(el, 'Plugins')!;
+    expect(tab.getAttribute('title')).toBe('Plugins · 1 · 1 failed');
+    expect(tab.querySelector('[data-slot="plugins-need"]')).toBeNull();
+    expect(tab.textContent).not.toContain('failed');
   });
 
   it('carries no mark while every block runs fine', async () => {

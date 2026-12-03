@@ -2724,12 +2724,15 @@ describe('ApprovalCard — hazardous-character warning', () => {
           onRespond={vi.fn()}
         />,
       );
+      const summary = el.querySelector<HTMLElement>(
+        '[data-slot="question-card-summary"]',
+      );
+      expect(summary?.textContent).toBe('✗ declined');
+      expect(summary?.title).toContain('Which color should the header be?');
       expect(
-        el.querySelector('[data-slot="question-card-question"]')?.textContent,
-      ).toBe('Which color should the header be?');
-      expect(
-        el.querySelector('[data-slot="question-card-summary"]')?.textContent,
-      ).toBe('✗ declined');
+        summary?.closest('[data-slot="transcript-card-header"]'),
+      ).not.toBeNull();
+      expect(el.querySelector('[data-slot="transcript-card-body"]')).toBeNull();
       expect(toggleOf(el).getAttribute('aria-expanded')).toBe('false');
 
       openFold(el);
@@ -2752,8 +2755,9 @@ describe('ApprovalCard — hazardous-character warning', () => {
         />,
       );
       expect(
-        el.querySelector('[data-slot="question-card-question"]')?.textContent,
-      ).toBe('Which color? (+1 more)');
+        el.querySelector<HTMLElement>('[data-slot="question-card-summary"]')
+          ?.title,
+      ).toContain('Which color? (+1 more)');
     });
 
     it('a pending card answered while it is open folds to its summary', () => {
@@ -2784,7 +2788,7 @@ describe('ApprovalCard — hazardous-character warning', () => {
       ).toBe('✓ answered · Blue');
     });
 
-    it('a card the user folded and reopened while pending stays open once answered', () => {
+    it('a card the user folded and reopened while pending folds once answered, and a press after the answer opens it', () => {
       const el = render(
         <ApprovalCard
           toolName="AskUserQuestion"
@@ -2809,6 +2813,8 @@ describe('ApprovalCard — hazardous-character warning', () => {
           />,
         );
       });
+      expect(toggleOf(el).getAttribute('aria-expanded')).toBe('false');
+      click(toggleOf(el));
       expect(toggleOf(el).getAttribute('aria-expanded')).toBe('true');
       expect(verdictOf(el).dataset.outcome).toBe('yes');
     });

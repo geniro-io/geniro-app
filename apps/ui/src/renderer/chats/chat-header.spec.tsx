@@ -658,8 +658,7 @@ describe('ChatHeader — how long this thread WORKED', () => {
     // Never a fabricated zero: the rule that outlived both renderings.
     expect(metrics(el)).not.toContain('$');
     // Not lost, moved: the hover is where "free or broken?" is answered.
-    expect(metricsTitle(el)).toContain('No cost reported');
-    expect(metricsTitle(el)).toContain('6 turns');
+    expect(metricsTitle(el)).toBe('Worked 4m 12s · 6 turns\nCost not reported');
   });
 
   it('claims nothing while the totals have simply not been read yet', () => {
@@ -680,7 +679,7 @@ describe('ChatHeader — how long this thread WORKED', () => {
     );
 
     expect(metrics(el)).not.toContain('—');
-    expect(metricsTitle(el)).not.toContain('No cost reported');
+    expect(metricsTitle(el)).not.toContain('Cost');
   });
 
   it('shows the PRICE on a thread that reported one', () => {
@@ -697,7 +696,7 @@ describe('ChatHeader — how long this thread WORKED', () => {
 
     expect(metrics(el)).toContain('$1.25');
     expect(metrics(el)).not.toContain('—');
-    expect(metricsTitle(el)).not.toContain('No cost reported');
+    expect(metricsTitle(el)).toBe('Worked 4m 12s · 6 turns\nCost $1.25');
   });
 
   it('marks a price geniro computed itself as an estimate, and says so on hover', () => {
@@ -714,7 +713,27 @@ describe('ChatHeader — how long this thread WORKED', () => {
     );
 
     expect(metrics(el)).toContain('≈$1.25');
-    expect(metricsTitle(el)).toContain("geniro's estimate");
+    expect(metricsTitle(el)).toBe(
+      'Worked 4m 12s · 6 turns\nCost ≈$1.25\nAll of it estimated from tokens',
+    );
+  });
+
+  it('names the estimated part of a cost on a line of its own, capitalised', () => {
+    const el = render(
+      <ChatHeader
+        {...baseProps}
+        status="completed"
+        workedMs={252_000}
+        turnCount={6}
+        costUsd={302.7}
+        estimatedCostUsd={26.45}
+        costedTurns={6}
+      />,
+    );
+
+    expect(metricsTitle(el)).toBe(
+      'Worked 4m 12s · 6 turns\nCost ≈$302.70\nOf it estimated ≈$26.45',
+    );
   });
 
   it('says "1 turn" rather than "1 turns" for a single-turn thread', () => {
@@ -730,8 +749,7 @@ describe('ChatHeader — how long this thread WORKED', () => {
     );
 
     expect(metrics(el)).toContain('7.6s');
-    expect(metricsTitle(el)).toContain('across 1 turn ');
-    expect(metricsTitle(el)).not.toContain('turns');
+    expect(metricsTitle(el)).toBe('Worked 7.6s · 1 turn');
   });
 });
 
@@ -791,7 +809,7 @@ describe('ChatHeader — the worked total while a turn is in flight', () => {
       />,
     );
 
-    expect(metricsTitle(el)).toContain('across 6 turns');
+    expect(metricsTitle(el)).toContain('· 6 turns');
   });
 
   it('freezes while the turn waits on the user, and never resumes late', () => {
@@ -872,7 +890,7 @@ describe('ChatHeader — the worked total while a turn is in flight', () => {
 
     expect(metrics(el)).toBe('1h 35m 0s');
     expect(metricsTitle(el)).toBe(
-      'Worked 1h 35m 0s by the clock, agents working at the same time counted once — not the span since the thread started. Agent time 4h 15m across 8 turns',
+      'Worked 1h 35m 0s (wall clock)\nAgent time 4h 15m · 8 turns',
     );
   });
 
@@ -887,9 +905,7 @@ describe('ChatHeader — the worked total while a turn is in flight', () => {
       />,
     );
 
-    expect(metricsTitle(el)).toBe(
-      'Worked 10m 0s across 5 turns — not the span since the thread started',
-    );
+    expect(metricsTitle(el)).toBe('Worked 10m 0s · 5 turns');
   });
 
   it('stands still once the run has no turn in flight', () => {

@@ -25,10 +25,6 @@ import {
 import { CliLoginContext, type SignInResolver } from './cli-login-context';
 import { CommandConfirmDialog } from './command-confirm-dialog';
 import {
-  type MemberTurnReading,
-  MemberTurnReadingContext,
-} from './context-figures';
-import {
   type KnowledgeLoader,
   KnowledgeLoaderContext,
   KnowledgeOpenContext,
@@ -176,7 +172,6 @@ export function ChatProviders({
   signIn,
   retry,
   callContext,
-  memberTurnReading = null,
   approvalRequestBody = null,
   queuedMessages = 0,
   callChannel,
@@ -230,8 +225,6 @@ export function ChatProviders({
    * team card), and this component wraps all of them.
    */
   callContext: CalleeContextResolver | null;
-  /** How a member's block reads its own running turn — see `MemberTurnReadingContext`. */
-  memberTurnReading?: ((memberId: string) => MemberTurnReading | null) | null;
   /** How a member's block draws its own question — see `ApprovalRequestBodyContext`. */
   approvalRequestBody?: ((item: ItemDto) => React.ReactNode) | null;
   /** Messages the open chat's composer queue holds; a team card's Start waits on them. */
@@ -323,114 +316,108 @@ export function ChatProviders({
     <CliLoginContext.Provider value={signIn}>
       <RetryContext.Provider value={retry}>
         <CalleeContextResolverContext.Provider value={callContext}>
-          <MemberTurnReadingContext.Provider value={memberTurnReading}>
-            <ApprovalRequestBodyContext.Provider value={approvalRequestBody}>
-              <LiveDelegatesContext.Provider value={liveDelegates}>
-                <DelegateConversationContext.Provider
-                  value={delegateConversations}>
-                  <CallConversationContext.Provider value={callConversations}>
-                    <JumpMarkContext.Provider value={jumpMark}>
-                      <CallMessageChannelContext.Provider value={callChannel}>
-                        <ArtifactUrlContext.Provider value={artifactUrl}>
-                          <ArtifactAnswersContext.Provider
-                            value={artifactAnswers}>
-                            <ArtifactShareContext.Provider
-                              value={artifactSharing}>
-                              <ThreadUiMemoryContext.Provider value={threadId}>
-                                <AttachmentLoaderContext.Provider
-                                  value={loadAttachment}>
-                                  <RunSettledContext.Provider
-                                    value={runSettledAt}>
-                                    <RecommendationsApplyContext.Provider
-                                      value={applyRecommendations}>
-                                      <SystemRecommendationsApplyContext.Provider
-                                        value={applySystemRecommendations}>
-                                        <NotSentMessagesContext.Provider
-                                          value={notSent}>
-                                          <ChatActionsContext.Provider
-                                            value={chatActions}>
-                                            <MemoryLoaderContext.Provider
-                                              value={loadMemory}>
-                                              <KnowledgeLoaderContext.Provider
-                                                value={loadKnowledge}>
-                                                <LessonsApiContext.Provider
-                                                  value={lessonsApi}>
-                                                  <LessonsKnowledgeApiContext.Provider
-                                                    value={lessonsKnowledgeApi}>
-                                                    <AgentsApiContext.Provider
-                                                      value={agentsApi}>
-                                                      <LessonsJumpContext.Provider
-                                                        value={lessonsJump}>
-                                                        <TaskReaderContext.Provider
-                                                          value={taskReader}>
-                                                          <ThreadContextReaderContext.Provider
-                                                            value={
-                                                              threadContext
-                                                            }>
-                                                            <SurfaceHostContext.Provider
+          <ApprovalRequestBodyContext.Provider value={approvalRequestBody}>
+            <LiveDelegatesContext.Provider value={liveDelegates}>
+              <DelegateConversationContext.Provider
+                value={delegateConversations}>
+                <CallConversationContext.Provider value={callConversations}>
+                  <JumpMarkContext.Provider value={jumpMark}>
+                    <CallMessageChannelContext.Provider value={callChannel}>
+                      <ArtifactUrlContext.Provider value={artifactUrl}>
+                        <ArtifactAnswersContext.Provider
+                          value={artifactAnswers}>
+                          <ArtifactShareContext.Provider
+                            value={artifactSharing}>
+                            <ThreadUiMemoryContext.Provider value={threadId}>
+                              <AttachmentLoaderContext.Provider
+                                value={loadAttachment}>
+                                <RunSettledContext.Provider
+                                  value={runSettledAt}>
+                                  <RecommendationsApplyContext.Provider
+                                    value={applyRecommendations}>
+                                    <SystemRecommendationsApplyContext.Provider
+                                      value={applySystemRecommendations}>
+                                      <NotSentMessagesContext.Provider
+                                        value={notSent}>
+                                        <ChatActionsContext.Provider
+                                          value={chatActions}>
+                                          <MemoryLoaderContext.Provider
+                                            value={loadMemory}>
+                                            <KnowledgeLoaderContext.Provider
+                                              value={loadKnowledge}>
+                                              <LessonsApiContext.Provider
+                                                value={lessonsApi}>
+                                                <LessonsKnowledgeApiContext.Provider
+                                                  value={lessonsKnowledgeApi}>
+                                                  <AgentsApiContext.Provider
+                                                    value={agentsApi}>
+                                                    <LessonsJumpContext.Provider
+                                                      value={lessonsJump}>
+                                                      <TaskReaderContext.Provider
+                                                        value={taskReader}>
+                                                        <ThreadContextReaderContext.Provider
+                                                          value={threadContext}>
+                                                          <SurfaceHostContext.Provider
+                                                            value={surfaceHost}>
+                                                            <ThreadStartReaderContext.Provider
                                                               value={
-                                                                surfaceHost
+                                                                threadStartReader
                                                               }>
-                                                              <ThreadStartReaderContext.Provider
+                                                              <QueuedMessagesContext.Provider
                                                                 value={
-                                                                  threadStartReader
+                                                                  queuedMessages
                                                                 }>
-                                                                <QueuedMessagesContext.Provider
-                                                                  value={
-                                                                    queuedMessages
-                                                                  }>
-                                                                  {children}
-                                                                </QueuedMessagesContext.Provider>
-                                                              </ThreadStartReaderContext.Provider>
-                                                            </SurfaceHostContext.Provider>
-                                                          </ThreadContextReaderContext.Provider>
-                                                        </TaskReaderContext.Provider>
-                                                      </LessonsJumpContext.Provider>
-                                                    </AgentsApiContext.Provider>
-                                                  </LessonsKnowledgeApiContext.Provider>
-                                                </LessonsApiContext.Provider>
-                                                {chatActions === null ? null : (
-                                                  <CommandConfirmDialog
-                                                    action={
-                                                      chatActions.confirming
-                                                    }
-                                                    changed={
-                                                      chatActions.confirming !==
-                                                        null &&
-                                                      !chatActions.actions.some(
-                                                        (a) =>
-                                                          a.seq ===
-                                                          chatActions.confirming
-                                                            ?.seq,
-                                                      )
-                                                    }
-                                                    onCancel={
-                                                      chatActions.cancelCommand
-                                                    }
-                                                    onConfirm={
-                                                      chatActions.confirmCommand
-                                                    }
-                                                  />
-                                                )}
-                                              </KnowledgeLoaderContext.Provider>
-                                            </MemoryLoaderContext.Provider>
-                                          </ChatActionsContext.Provider>
-                                        </NotSentMessagesContext.Provider>
-                                      </SystemRecommendationsApplyContext.Provider>
-                                    </RecommendationsApplyContext.Provider>
-                                  </RunSettledContext.Provider>
-                                </AttachmentLoaderContext.Provider>
-                              </ThreadUiMemoryContext.Provider>
-                            </ArtifactShareContext.Provider>
-                          </ArtifactAnswersContext.Provider>
-                        </ArtifactUrlContext.Provider>
-                      </CallMessageChannelContext.Provider>
-                    </JumpMarkContext.Provider>
-                  </CallConversationContext.Provider>
-                </DelegateConversationContext.Provider>
-              </LiveDelegatesContext.Provider>
-            </ApprovalRequestBodyContext.Provider>
-          </MemberTurnReadingContext.Provider>
+                                                                {children}
+                                                              </QueuedMessagesContext.Provider>
+                                                            </ThreadStartReaderContext.Provider>
+                                                          </SurfaceHostContext.Provider>
+                                                        </ThreadContextReaderContext.Provider>
+                                                      </TaskReaderContext.Provider>
+                                                    </LessonsJumpContext.Provider>
+                                                  </AgentsApiContext.Provider>
+                                                </LessonsKnowledgeApiContext.Provider>
+                                              </LessonsApiContext.Provider>
+                                              {chatActions === null ? null : (
+                                                <CommandConfirmDialog
+                                                  action={
+                                                    chatActions.confirming
+                                                  }
+                                                  changed={
+                                                    chatActions.confirming !==
+                                                      null &&
+                                                    !chatActions.actions.some(
+                                                      (a) =>
+                                                        a.seq ===
+                                                        chatActions.confirming
+                                                          ?.seq,
+                                                    )
+                                                  }
+                                                  onCancel={
+                                                    chatActions.cancelCommand
+                                                  }
+                                                  onConfirm={
+                                                    chatActions.confirmCommand
+                                                  }
+                                                />
+                                              )}
+                                            </KnowledgeLoaderContext.Provider>
+                                          </MemoryLoaderContext.Provider>
+                                        </ChatActionsContext.Provider>
+                                      </NotSentMessagesContext.Provider>
+                                    </SystemRecommendationsApplyContext.Provider>
+                                  </RecommendationsApplyContext.Provider>
+                                </RunSettledContext.Provider>
+                              </AttachmentLoaderContext.Provider>
+                            </ThreadUiMemoryContext.Provider>
+                          </ArtifactShareContext.Provider>
+                        </ArtifactAnswersContext.Provider>
+                      </ArtifactUrlContext.Provider>
+                    </CallMessageChannelContext.Provider>
+                  </JumpMarkContext.Provider>
+                </CallConversationContext.Provider>
+              </DelegateConversationContext.Provider>
+            </LiveDelegatesContext.Provider>
+          </ApprovalRequestBodyContext.Provider>
         </CalleeContextResolverContext.Provider>
       </RetryContext.Provider>
     </CliLoginContext.Provider>

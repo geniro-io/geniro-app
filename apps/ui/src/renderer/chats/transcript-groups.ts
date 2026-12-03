@@ -1156,7 +1156,7 @@ function ownerOf(entry: TranscriptEntry): EntryOwner | typeof NO_OWNER {
   if (
     item.kind === 'reasoning' ||
     item.kind === 'error' ||
-    item.kind === 'system'
+    (item.kind === 'system' && !isPoolHandOff(item))
   ) {
     return { memberId: item.memberId, subagentId: subagentIdOf(item) };
   }
@@ -1197,7 +1197,8 @@ function entryCreatedAt(entry: TranscriptEntry): string {
 
 /**
  * The member whose open turn a row no agent owns still belongs to: its
- * milestone, its question or approval card. Such a row joins that member's
+ * milestone, its question or approval card, the note that it moved to another
+ * pool member. Such a row joins that member's
  * block while the block is open around it, and never opens one. A call stays
  * its own card: a block around it is a second frame holding one card.
  */
@@ -1209,7 +1210,8 @@ function turnRowOwnerOf(entry: TranscriptEntry): EntryOwner | null {
   if (
     item.kind === 'milestone' ||
     item.kind === 'approval_request' ||
-    item.kind === 'approval_verdict'
+    item.kind === 'approval_verdict' ||
+    isPoolHandOff(item)
   ) {
     return { memberId: item.memberId, subagentId: subagentIdOf(item) };
   }
@@ -1293,53 +1295,6 @@ export function buildTurnBlocks(
     block.open = true;
   }
   return out;
-}
-
-/** What one agent turn reported about itself: its spend, its length, its window. */
-export interface TurnFigures {
-  costUsd: number | null;
-  durationMs: number | null;
-  contextTokens: number | null;
-  contextWindowTokens: number | null;
-  contextEstimated: boolean;
-}
-
-/**
- * The figures the turn a block holds reported on its own last row — its
- * `turn_complete`, `turn_cancelled`, or the error a failed turn ended on —
- * or null when no row of the block carries any.
- */
-export function turnBlockFigures(block: TurnBlockEntry): TurnFigures | null {
-  for (let index = block.entries.length - 1; index >= 0; index -= 1) {
-    const entry = block.entries[index]!;
-    if (
-      entry.type !== 'item' ||
-      (entry.item.kind !== 'turn_complete' &&
-        entry.item.kind !== 'turn_cancelled' &&
-        entry.item.kind !== 'error')
-    ) {
-      continue;
-    }
-    const usage = recordOf(recordOf(entry.item.payload)?.usage);
-    if (usage === undefined) {
-      continue;
-    }
-    const figures: TurnFigures = {
-      costUsd: measured(usage.costUsd),
-      durationMs: measured(usage.durationMs),
-      contextTokens: measured(usage.contextTokens),
-      contextWindowTokens: measured(usage.contextWindowTokens),
-      contextEstimated: usage.contextEstimated === true,
-    };
-    if (
-      figures.costUsd !== null ||
-      figures.durationMs !== null ||
-      figures.contextTokens !== null
-    ) {
-      return figures;
-    }
-  }
-  return null;
 }
 
 /** A member's own turn-end row: what its turn spent, read back by its block. */
@@ -4101,7 +4056,7 @@ function latestPoolHandOff(shell: CallShell): ChatItem | null {
  * apps/daemon/src/v1/teams/services/graph-executor.service.ts and anchored by
  * `ItemDao.callHandOffRows`.
  */
-function isPoolHandOff(item: ChatItem): boolean {
+export function isPoolHandOff(item: ChatItem): boolean {
   if (item.kind !== 'system') {
     return false;
   }

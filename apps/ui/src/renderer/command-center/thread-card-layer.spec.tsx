@@ -350,6 +350,26 @@ describe('ThreadCardLayer — the cards over the canvas', () => {
     expect(bar.parentElement!.style.height).toBe(`${CARD_HEAD_HEIGHT}px`);
   });
 
+  it('cuts a long title with an ellipsis inside its own cell, before the head’s buttons', () => {
+    drawLayer({
+      cards: [card('a', 400, 300)],
+      slots: new Map([['a', box(0, 0)]]),
+    });
+
+    const title = headOf('a').querySelector<HTMLElement>(
+      '[data-slot="thread-canvas-card-title"]',
+    )!;
+    expect(title.className.split(/\s+/)).toEqual(
+      expect.arrayContaining(['block', 'max-w-full', 'truncate']),
+    );
+    expect(title.parentElement!.className.split(/\s+/)).toEqual(
+      expect.arrayContaining(['min-w-0', 'flex-1']),
+    );
+    expect(title.parentElement!.nextElementSibling!.className).toContain(
+      'shrink-0',
+    );
+  });
+
   it('draws an open card with no project stripe and a dotted grip in its corner', () => {
     drawLayer({
       cards: [

@@ -197,7 +197,10 @@ export function useThreadOverride(
   key: string | undefined,
 ): [boolean | null, (value: boolean) => void] {
   const runId = useContext(ThreadUiMemoryContext);
-  const [local, setLocal] = useState<boolean | null>(null);
+  const [local, setLocal] = useState<{
+    key: string | undefined;
+    value: boolean;
+  } | null>(null);
   const scopedRun = key === undefined ? null : runId;
   const subscribeToRun = useLatestCallback(
     (notify: () => void) =>
@@ -212,14 +215,21 @@ export function useThreadOverride(
   const set = useLatestCallback(
     (value: boolean) => {
       if (scopedRun === null || key === undefined) {
-        setLocal(value);
+        setLocal({ key, value });
       } else {
         writeThreadFlag(scopedRun, key, value);
       }
     },
     [scopedRun, key],
   );
-  return [scopedRun === null ? local : remembered, set];
+  return [
+    scopedRun === null
+      ? local !== null && local.key === key
+        ? local.value
+        : null
+      : remembered,
+    set,
+  ];
 }
 
 /**

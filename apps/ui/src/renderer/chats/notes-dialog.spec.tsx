@@ -118,7 +118,9 @@ const card = (seq: number): HTMLElement =>
 const body = (seq: number): HTMLElement =>
   card(seq).querySelector<HTMLElement>('[class*="break-words"]')!;
 const heading = (seq: number): HTMLButtonElement =>
-  card(seq).querySelector<HTMLButtonElement>('li > button')!;
+  card(seq).querySelector<HTMLButtonElement>(
+    '[data-slot="team-note-body"] > button[aria-expanded]',
+  )!;
 const buttonIn = (
   element: HTMLElement,
   label: string,

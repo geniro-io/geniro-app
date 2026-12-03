@@ -334,7 +334,7 @@ function ThreadTitle({
 }): React.JSX.Element {
   const className = cn(
     'min-w-0 text-left text-[13px] leading-[1.35] font-medium text-foreground max-sm:text-[15px]',
-    wrap ? 'line-clamp-2 break-words' : 'truncate',
+    wrap ? 'line-clamp-2 break-words' : 'block max-w-full truncate',
   );
   if (onOpen === undefined) {
     return (

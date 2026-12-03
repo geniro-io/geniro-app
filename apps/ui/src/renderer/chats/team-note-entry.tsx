@@ -8,9 +8,9 @@ import { formatClockTime, formatDateTime } from './relative-time';
 import { TeamNoteKindBadge } from './team-note-kind';
 
 /**
- * One team note as a row of a pickable list: its kind, its first three lines
- * until it is picked (then every word and the ways on from it), and its author
- * and time under the text.
+ * One team note as a row of a pickable list: one meta line (its kind, author
+ * and time), its first three lines until it is picked (then every word), and
+ * the ways on from it, all on one left edge.
  */
 export function TeamNoteEntry({
   note,
@@ -44,75 +44,76 @@ export function TeamNoteEntry({
         onSelect(note.seq);
       }}
       className={cn(
-        'group flex flex-col gap-1 border-b border-border py-2.5 last:border-b-0 motion-safe:transition-colors',
+        'group rounded-lg border-b border-border px-3 py-2.5 last:border-b-0 motion-safe:transition-colors',
         selected ? 'bg-accent' : 'cursor-pointer hover:bg-accent',
         superseded && !selected && 'opacity-60',
       )}>
-      <div className="flex min-w-0 items-start gap-2">
-        <TeamNoteKindBadge kind={note.kind} />
+      <div data-slot="team-note-body" className="flex min-w-0 flex-col gap-1.5">
+        <button
+          type="button"
+          data-slot="team-note-meta"
+          onClick={() => onSelect(note.seq)}
+          aria-expanded={selected}
+          aria-label={`${note.kind} note by ${author}`}
+          className="flex min-w-0 items-center gap-1.5 self-start rounded-sm text-left type-meta text-hint focus-outline">
+          <TeamNoteKindBadge kind={note.kind} />
+          <span className="truncate">{author}</span>
+          <span aria-hidden>·</span>
+          <time
+            dateTime={note.createdAt}
+            title={formatDateTime(note.createdAt)}
+            className="shrink-0 whitespace-nowrap tabular-nums">
+            {formatClockTime(note.createdAt)}
+          </time>
+          {superseded ? (
+            <span title="A newer note replaces this one" className="shrink-0">
+              · superseded
+            </span>
+          ) : null}
+        </button>
         <MarkdownContent
           content={note.text}
           className={cn(
-            'min-w-0 flex-1 text-[13px] leading-[1.45]',
+            'min-w-0 text-[13px] leading-[1.45]',
             !selected && 'line-clamp-3',
             superseded && 'line-through decoration-muted-foreground/50',
           )}
         />
-      </div>
-      <button
-        type="button"
-        onClick={() => onSelect(note.seq)}
-        aria-expanded={selected}
-        aria-label={`${note.kind} note by ${author}`}
-        className="-mx-1 flex min-w-0 items-center gap-1.5 rounded px-1 text-left text-[12px] text-hint focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none">
-        <span className="truncate">{author}</span>
-        <span aria-hidden>·</span>
-        <time
-          dateTime={note.createdAt}
-          title={formatDateTime(note.createdAt)}
-          className="shrink-0 whitespace-nowrap tabular-nums">
-          {formatClockTime(note.createdAt)}
-        </time>
-        {superseded ? (
-          <span title="A newer note replaces this one" className="shrink-0">
-            superseded
-          </span>
+        {selected ? (
+          <div
+            data-slot="team-note-actions"
+            className="flex flex-wrap items-center gap-1">
+            {onJump === undefined ? null : (
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() => onJump(note.seq)}>
+                <ArrowUpRight />
+                Open in chat
+              </Button>
+            )}
+            {newer === null ? null : (
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                onClick={() => onSelect(newer)}>
+                Show the newer note
+              </Button>
+            )}
+            {earlier === null ? null : (
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                onClick={() => onSelect(earlier)}>
+                Show the note it replaces
+              </Button>
+            )}
+          </div>
         ) : null}
-      </button>
-      {selected ? (
-        <div
-          data-slot="team-note-actions"
-          className="flex flex-wrap items-center gap-1">
-          {onJump === undefined ? null : (
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              onClick={() => onJump(note.seq)}>
-              <ArrowUpRight />
-              Open in chat
-            </Button>
-          )}
-          {newer === null ? null : (
-            <Button
-              type="button"
-              variant="ghost"
-              size="sm"
-              onClick={() => onSelect(newer)}>
-              Show the newer note
-            </Button>
-          )}
-          {earlier === null ? null : (
-            <Button
-              type="button"
-              variant="ghost"
-              size="sm"
-              onClick={() => onSelect(earlier)}>
-              Show the note it replaces
-            </Button>
-          )}
-        </div>
-      ) : null}
+      </div>
     </li>
   );
 }

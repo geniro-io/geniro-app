@@ -1,10 +1,10 @@
-import { ChevronUp, History } from 'lucide-react';
+import { ChevronDown, ChevronUp } from 'lucide-react';
 import { useContext, useEffect, useRef, useState } from 'react';
 
 import { ThreadActionButton } from '../components/thread-head';
 import { useLatestCallback } from '../components/use-latest-callback';
-import { ClampedBlock, isLongMarkdown } from './clamped-markdown';
 import { MarkdownContent } from './markdown-content';
+import { MarkdownImage } from './markdown-image';
 import { QuestionAttachments } from './question-attachments';
 import type { QuestionAttachmentSet } from './question-attachments-payload';
 import {
@@ -12,18 +12,10 @@ import {
   ThreadContextReaderContext,
 } from './thread-question-context';
 import { ThreadRunBindings } from './thread-run-bindings';
-
-/** The lines the messages before a question may fill before they fold. */
-const MESSAGES_LINES = 8;
+import { useThreadFlag } from './thread-ui-memory';
 
 function messageLabel(role: ThreadContextMessage['role']): string {
   return role === 'user' ? 'Sent to the thread' : 'The thread';
-}
-
-function messagesText(messages: ThreadContextMessage[]): string {
-  return messages
-    .map((message) => `${messageLabel(message.role)}\n${message.text}`)
-    .join('\n');
 }
 
 type ContextState =
@@ -32,20 +24,88 @@ type ContextState =
   | { kind: 'shown'; messages: ThreadContextMessage[] }
   | { kind: 'failed' };
 
-/** The messages fold under one Show more. */
+const PICTURE = /!\[([^\]]*)\]\(\s*<?([^)\s>]+)>?[^)]*\)/g;
+
+/** A message's text without its pictures, and the pictures it names, in order. */
+function splitPictures(text: string): {
+  text: string;
+  pictures: { alt: string; src: string }[];
+} {
+  const pictures = [...text.matchAll(PICTURE)].map((match) => ({
+    alt: match[1] ?? '',
+    src: match[2] ?? '',
+  }));
+  return { text: text.replace(PICTURE, '').trim(), pictures };
+}
+
+function ContextMessage({
+  message,
+  preview = false,
+}: {
+  message: ThreadContextMessage;
+  preview?: boolean;
+}): React.JSX.Element {
+  if (preview) {
+    const { text, pictures } = splitPictures(message.text);
+    return (
+      <div
+        data-slot="thread-question-context-message"
+        data-role={message.role}
+        className="flex min-w-0 flex-col gap-1">
+        <span className="text-[11px] font-medium text-muted-foreground">
+          {messageLabel(message.role)}
+        </span>
+        {text === '' ? null : (
+          <MarkdownContent
+            content={text}
+            className="line-clamp-3 text-xs [mask-image:linear-gradient(to_bottom,black_55%,transparent)]"
+          />
+        )}
+        {pictures.length === 0 ? null : (
+          <div
+            data-slot="thread-question-context-pictures"
+            className="flex flex-wrap items-start gap-1.5 [&_img]:max-h-[96px] [&_img]:w-auto [&_img]:rounded-md">
+            {pictures.map((picture, index) => (
+              <MarkdownImage
+                key={`${index}-${picture.src}`}
+                src={picture.src}
+                alt={picture.alt}
+              />
+            ))}
+          </div>
+        )}
+      </div>
+    );
+  }
+  return (
+    <div
+      data-slot="thread-question-context-message"
+      data-role={message.role}
+      className="flex min-w-0 flex-col gap-0.5">
+      <span className="text-[11px] font-medium text-muted-foreground">
+        {messageLabel(message.role)}
+      </span>
+      <MarkdownContent content={message.text} className="text-xs" />
+    </div>
+  );
+}
+
+/** The messages before the question: the last one as a preview, or all of them. */
 function ContextMessages({
   state,
-  memoryKey,
+  expanded,
 }: {
   state: Exclude<ContextState, { kind: 'hidden' }>;
-  memoryKey: string;
+  expanded: boolean;
 }): React.JSX.Element {
   const messages = state.kind === 'shown' ? state.messages : [];
+  const last = messages.at(-1);
   return (
     <div
       data-slot="thread-question-context"
       data-state={state.kind}
-      className="flex w-full min-w-0 flex-col gap-[6px] border-l-2 border-border pl-[10px] py-[1px] text-[12.5px] text-muted-foreground">
+      data-expanded={expanded}
+      className="flex w-full min-w-0 flex-col gap-[6px] border-l-2 border-border py-[1px] pl-[10px] text-[12.5px] text-muted-foreground">
       {state.kind === 'loading' ? (
         <p role="status" className="text-xs text-muted-foreground">
           Reading the thread…
@@ -54,46 +114,35 @@ function ContextMessages({
         <p className="text-xs text-destructive">
           Could not read the thread’s messages.
         </p>
-      ) : messages.length === 0 ? (
+      ) : last === undefined ? (
         <p className="text-xs text-muted-foreground">
           The thread said nothing before this question.
         </p>
+      ) : expanded ? (
+        <div
+          data-slot="thread-question-context-messages"
+          className="flex min-w-0 flex-col gap-2">
+          {messages.map((message) => (
+            <ContextMessage key={message.seq} message={message} />
+          ))}
+        </div>
       ) : (
-        <ClampedBlock
-          long={isLongMarkdown(messagesText(messages), MESSAGES_LINES)}
-          lines={MESSAGES_LINES}
-          slot="thread-question-context-messages"
-          toggleClassName="text-xs"
-          memoryKey={memoryKey}>
-          <div className="flex min-w-0 flex-col gap-2">
-            {messages.map((message) => (
-              <div
-                key={message.seq}
-                data-slot="thread-question-context-message"
-                data-role={message.role}
-                className="flex min-w-0 flex-col gap-0.5">
-                <span className="text-[11px] font-medium text-muted-foreground">
-                  {messageLabel(message.role)}
-                </span>
-                <MarkdownContent content={message.text} className="text-xs" />
-              </div>
-            ))}
-          </div>
-        </ClampedBlock>
+        <ContextMessage message={last} preview />
       )}
     </div>
   );
 }
 
 /**
- * The messages a relayed question's thread sent right before it, read as they
- * stand and drawn expanded, with a toggle that folds them and reads them again.
- * Folded, they start hidden and nothing is read until the toggle is pressed.
- * Drawn wherever the question is answered: the manager chat's card and the
- * canvas popover. Nothing is drawn where no reader is provided.
+ * The messages a relayed question's thread sent right before it. Folded, the
+ * last one shows as a short preview that fades out; open, every one shows in
+ * full. A question no longer open starts with nothing read, and its toggle
+ * reads them. Drawn wherever the question is answered: the manager chat's
+ * card, the canvas popover and the Needs you gallery. Nothing is drawn where no
+ * reader is provided.
  *
- * The pages the question was asked about are drawn beneath the toggle, never
- * folded with it: exactly the `attachments` of its row, and none for a question
+ * The pages the question was asked about are drawn beneath, never folded with
+ * the messages: exactly the `attachments` of its row, and none for a question
  * written before attachments existed. The pages are bound to the thread's run:
  * what the user picks on a page is kept for the thread, and no page is shared
  * from here. A question no longer open draws its attachments as chips, loading
@@ -112,12 +161,16 @@ export function QuestionContextMessages({
   /** Undefined for a question written before attachments existed. */
   attachments?: QuestionAttachmentSet;
   attachmentsVariant?: 'preview' | 'chips';
-  /** Starts hidden: nothing is read until the toggle is pressed. */
+  /** Starts with nothing read until the toggle is pressed. */
   folded?: boolean;
 }): React.JSX.Element | null {
   const readContext = useContext(ThreadContextReaderContext);
   const [context, setContext] = useState<ContextState>(
     folded ? { kind: 'hidden' } : { kind: 'loading' },
+  );
+  const [expanded, setExpanded] = useThreadFlag(
+    `question-context:${threadRunId}:${threadRequestId ?? 'latest'}:open`,
+    false,
   );
   const hiddenRef = useRef(folded);
   const reading = useRef(0);
@@ -153,47 +206,53 @@ export function QuestionContextMessages({
     return null;
   }
   const hidden = context.kind === 'hidden';
+  const open = !hidden && expanded;
   const toggle = (): void => {
     if (hidden) {
+      setExpanded(true);
       load();
       return;
     }
-    reading.current += 1;
-    hiddenRef.current = true;
-    setContext({ kind: 'hidden' });
+    setExpanded(!expanded);
   };
+  const more =
+    hidden ||
+    context.kind !== 'shown' ||
+    context.messages.length > 1 ||
+    expanded ||
+    (context.messages[0]?.text.split('\n').length ?? 0) > 3 ||
+    (context.messages[0]?.text.length ?? 0) > 240;
   return (
     <div className="flex min-w-0 flex-col items-start gap-1.5">
-      <ThreadActionButton
-        slot="thread-question-show-context"
-        label={
-          hidden
-            ? 'Show the messages before the question'
-            : 'Hide the messages before the question'
-        }
-        title={
-          hidden
-            ? 'Show the last few messages of the thread before it asked'
-            : 'Hide them'
-        }
-        icon={
-          hidden ? (
-            <History aria-hidden="true" />
-          ) : (
-            <ChevronUp aria-hidden="true" />
-          )
-        }
-        onClick={toggle}>
-        {hidden ? 'Show a few messages' : 'Hide messages'}
-      </ThreadActionButton>
       {hidden ? null : (
         <ThreadRunBindings reader={readContext} threadRunId={threadRunId}>
-          <ContextMessages
-            state={context}
-            memoryKey={`question-context:${threadRunId}:${threadRequestId ?? 'latest'}`}
-          />
+          <ContextMessages state={context} expanded={open} />
         </ThreadRunBindings>
       )}
+      {more ? (
+        <ThreadActionButton
+          slot="thread-question-show-context"
+          label={
+            open
+              ? 'Hide the messages before the question'
+              : 'Show the messages before the question'
+          }
+          title={
+            open
+              ? 'Show only the last message'
+              : 'Show the last few messages of the thread before it asked'
+          }
+          icon={
+            open ? (
+              <ChevronUp aria-hidden="true" />
+            ) : (
+              <ChevronDown aria-hidden="true" />
+            )
+          }
+          onClick={toggle}>
+          {open ? 'Hide messages' : 'Show messages'}
+        </ThreadActionButton>
+      ) : null}
       {attachments === undefined ? null : (
         <div className="w-full min-w-0">
           <QuestionAttachments

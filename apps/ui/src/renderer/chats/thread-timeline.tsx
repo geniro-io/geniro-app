@@ -7,7 +7,7 @@ import { EmptyState } from '../components/empty-state';
 import { ErrorText } from '../components/error-text';
 import { groupTimelineDays } from '../components/timeline-days';
 import { TimelineEventRow } from '../components/timeline-event-row';
-import { SegmentedControl } from '../components/ui/segmented-control';
+import { Select } from '../components/ui/select';
 import { Spinner } from '../components/ui/spinner';
 import { Tag } from '../components/ui/tag';
 import { ChatLink } from './browser/chat-link';
@@ -27,8 +27,6 @@ import {
   useNowWhile,
 } from './timeline-figures';
 import type { ChatTimelineState } from './use-chat-timeline';
-
-type Density = 'key' | 'everything';
 
 type TimelineEntry =
   | { kind: 'message'; at: string; seq: number; marker: ChatTimelineMarker }
@@ -64,6 +62,31 @@ function newestFirst(a: TimelineEntry, b: TimelineEntry): number {
   );
 }
 
+/** The Timeline's density filter, remembered per thread (`timeline:everything`). */
+export function TimelineDensity(): React.JSX.Element {
+  const [everything, setEverything] = useThreadFlag(
+    'timeline:everything',
+    false,
+  );
+  return (
+    <Select
+      groups={[
+        {
+          items: [
+            { value: 'key', label: 'Key steps' },
+            { value: 'everything', label: 'Everything' },
+          ],
+        },
+      ]}
+      value={everything ? 'everything' : 'key'}
+      onValueChange={(id) => setEverything(id === 'everything')}
+      variant="ghost"
+      className="h-[24px]"
+      aria-label="Which events to show"
+    />
+  );
+}
+
 /**
  * The inspector Timeline tab's events: the user's messages and what happened on
  * the thread, newest first, by day, on one rail. Key steps by default; Everything
@@ -76,10 +99,7 @@ export function ThreadTimeline({
   onJump,
   onShowGoals,
 }: ThreadTimelineProps): React.JSX.Element {
-  const [everything, setEverything] = useThreadFlag(
-    'timeline:everything',
-    false,
-  );
+  const [everything] = useThreadFlag('timeline:everything', false);
   const newestMarkerSeq = timeline.markers.at(-1)?.seq ?? null;
   const now = useNowWhile(inProgress && newestMarkerSeq !== null);
   const entries = useMemo<TimelineEntry[]>(
@@ -112,18 +132,6 @@ export function ThreadTimeline({
       aria-label="Timeline"
       data-slot="thread-timeline"
       className="flex flex-col gap-[10px]">
-      <div className="flex justify-end">
-        <SegmentedControl<Density>
-          ariaLabel="Which events to show"
-          size="sm"
-          options={[
-            { id: 'key', label: 'Key steps' },
-            { id: 'everything', label: 'Everything' },
-          ]}
-          value={everything ? 'everything' : 'key'}
-          onSelect={(id) => setEverything(id === 'everything')}
-        />
-      </div>
       {timeline.status === 'error' ? (
         <ErrorText data-slot="timeline-error">
           Could not read the timeline.

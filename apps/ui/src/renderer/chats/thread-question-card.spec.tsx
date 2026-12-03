@@ -189,7 +189,7 @@ describe('a thread question relayed into the manager chat', () => {
       container.querySelector<HTMLButtonElement>(
         '[data-slot="thread-question-show-context"]',
       )!.textContent,
-    ).toBe('Hide messages');
+    ).toBe('Show messages');
     expect(
       container.querySelector<HTMLElement>(
         '[data-slot="thread-question-context"]',
@@ -204,11 +204,8 @@ describe('a thread question relayed into the manager chat', () => {
         '[data-slot="thread-question-context-message"]',
       ),
     ];
-    expect(shown.map((message) => message.dataset.role)).toEqual([
-      'user',
-      'assistant',
-    ]);
-    expect(shown[1]!.textContent).toContain('Two caches could be meant');
+    expect(shown.map((message) => message.dataset.role)).toEqual(['assistant']);
+    expect(shown[0]!.textContent).toContain('Two caches could be meant');
     expect(
       head.compareDocumentPosition(shown[0]!) &
         Node.DOCUMENT_POSITION_FOLLOWING,
@@ -216,12 +213,11 @@ describe('a thread question relayed into the manager chat', () => {
     expect(container.textContent).toContain('Which cache should I clear?');
   });
 
-  it('folds the messages on Hide messages, and reads them again on Show a few messages', async () => {
-    const reader = vi
-      .fn()
-      .mockResolvedValue([
-        { seq: 5, role: 'assistant', text: 'Two caches could be meant' },
-      ]);
+  it('previews the last message, opens them all on Show messages and folds back on Hide messages', async () => {
+    const reader = vi.fn().mockResolvedValue([
+      { seq: 4, role: 'user', text: 'Clear the cache' },
+      { seq: 5, role: 'assistant', text: 'Two caches could be meant' },
+    ]);
     act(() =>
       root.render(
         <ThreadContextReaderContext.Provider
@@ -244,23 +240,20 @@ describe('a thread question relayed into the manager chat', () => {
         '[data-slot="thread-question-show-context"]',
       )!;
 
-    act(() => toggle().click());
-    expect(
-      container.querySelector('[data-slot="thread-question-context"]'),
-    ).toBeNull();
-    expect(toggle().textContent).toBe('Show a few messages');
+    const shown = (): number =>
+      container.querySelectorAll(
+        '[data-slot="thread-question-context-message"]',
+      ).length;
+    expect(shown()).toBe(1);
+    expect(toggle().textContent).toBe('Show messages');
 
     act(() => toggle().click());
-    expect(reader).toHaveBeenCalledTimes(2);
-    await act(async () => {
-      await Promise.resolve();
-    });
-    expect(
-      container.querySelector<HTMLElement>(
-        '[data-slot="thread-question-context"]',
-      )?.dataset.state,
-    ).toBe('shown');
+    expect(shown()).toBe(2);
     expect(toggle().textContent).toBe('Hide messages');
+
+    act(() => toggle().click());
+    expect(shown()).toBe(1);
+    expect(reader).toHaveBeenCalledTimes(1);
   });
 
   it('says so when the thread’s messages cannot be read', async () => {
@@ -446,7 +439,7 @@ describe('a thread question relayed into the manager chat', () => {
     );
   });
 
-  it('reads nothing for a closed question on mount, and its messages on Show a few messages', async () => {
+  it('reads nothing for a closed question on mount, and its messages on Show messages', async () => {
     const reader = vi.fn().mockResolvedValue([
       { seq: 4, role: 'user', text: 'Clear the cache' },
       { seq: 5, role: 'assistant', text: 'Two caches could be meant' },
@@ -475,7 +468,7 @@ describe('a thread question relayed into the manager chat', () => {
       )!;
 
     expect(reader).not.toHaveBeenCalled();
-    expect(showMessages().textContent).toBe('Show a few messages');
+    expect(showMessages().textContent).toBe('Show messages');
 
     act(() => showMessages().click());
     expect(reader).toHaveBeenCalledTimes(1);
@@ -662,10 +655,12 @@ describe('a relayed question once settled', () => {
     expect(card().dataset.folded).toBe('true');
     expect(card().dataset.state).toBe('answered');
     expect(slotText('question-card-title')).toBe('Question from Billing cache');
-    expect(slotText('question-card-question')).toBe(
-      'Which cache should I clear?',
-    );
     expect(slotText('question-card-summary')).toBe('✓ answered · Redis');
+    expect(
+      container.querySelector<HTMLElement>(
+        '[data-slot="question-card-summary"]',
+      )?.title,
+    ).toContain('Which cache should I clear?');
     expect(
       container.querySelector('[data-slot="thread-question-label"]'),
     ).toBeNull();

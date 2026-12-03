@@ -1,6 +1,5 @@
 import {
   Bot as SubagentIcon,
-  ChartGantt,
   ChevronDown,
   ChevronRight,
   ChevronUp,
@@ -490,15 +489,6 @@ export function AnalyzeThreadButton({
   );
 }
 
-/**
- * The popups the panel's control row opens. Each is something ABOUT the
- * thread rather than part of it — where it went, its load on the machine —
- * so none of them takes room in the column; the column holds the thread's
- * agents, pull requests and pages. The notes popup is the owner's: the shelf
- * and the transcript open it too.
- *
- * One at a time, because each is a modal dialog.
- */
 /** A terminal a member's card asks the owner to open: its name, folder and tint. */
 export interface AgentTerminalTarget {
   label: string;
@@ -506,7 +496,58 @@ export interface AgentTerminalTarget {
   color: string | null;
 }
 
+/**
+ * The popups about the run — where it went, what it has running. Each is
+ * ABOUT the thread rather than part of it, so none takes room in the column.
+ * Chats owns which one is open and draws them beside the inspector, never in
+ * it: picking one from the thread's ⋯ menu or a resource alert shows it and
+ * leaves the panel as it was. One at a time, because each is a modal dialog.
+ */
 export type AgentsPanelPopup = 'waterfall' | 'processes';
+
+export function RunPopups({
+  popup,
+  onClose,
+  waterfall,
+  waterfallSubtitle,
+  processes,
+  onJump,
+}: {
+  /** The popup open now, or null. */
+  popup: AgentsPanelPopup | null;
+  onClose: () => void;
+  waterfall: RunWaterfallState;
+  /** The chat's title, drawn beside the waterfall's own. */
+  waterfallSubtitle?: string;
+  processes: RunProcessesState;
+  /** Open a transcript row by seq — the waterfall's Open in chat. */
+  onJump?: (seq: number) => void;
+}): React.JSX.Element {
+  return (
+    <>
+      <RunWaterfallPopup
+        open={popup === 'waterfall'}
+        onClose={onClose}
+        state={waterfall}
+        onJump={onJump}
+        subtitle={waterfallSubtitle}
+      />
+      <Dialog
+        open={popup === 'processes'}
+        onClose={onClose}
+        title={<PopupTitle icon={Cpu}>Processes</PopupTitle>}
+        className="max-w-xl">
+        <RunProcesses
+          key={processes.runId}
+          data={processes.data}
+          loading={processes.loading}
+          error={processes.error}
+          onStopDetached={processes.stopDetached}
+        />
+      </Dialog>
+    </>
+  );
+}
 
 /**
  * A popup's title, led by the glyph of the control that opened it — the same
@@ -558,56 +599,6 @@ export function ThreadNotesButton({
         className,
       )}>
       <NotebookPen className="size-4" />
-    </Button>
-  );
-}
-
-/**
- * "Where the run went": opens the run's money, order and timing in its full
- * view. A panel control for Export's reason — it is about the whole run.
- */
-export function RunWaterfallButton({
-  onOpen,
-  className,
-}: {
-  onOpen: () => void;
-  className?: string;
-}): React.JSX.Element {
-  return (
-    <Button
-      type="button"
-      variant="ghost"
-      size="icon"
-      aria-label="Where the run went"
-      title="Where the run went — who worked when, and what it cost"
-      onClick={onOpen}
-      className={cn('shrink-0 text-muted-foreground', className)}>
-      <ChartGantt className="size-4" />
-    </Button>
-  );
-}
-
-/**
- * "Processes": opens what this thread has running right now — every agent CLI
- * geniro started for it and the tree under each, with CPU and memory.
- */
-export function RunProcessesButton({
-  onOpen,
-  className,
-}: {
-  onOpen: () => void;
-  className?: string;
-}): React.JSX.Element {
-  return (
-    <Button
-      type="button"
-      variant="ghost"
-      size="icon"
-      aria-label="Processes"
-      title="Processes — what this thread has running, with CPU and memory"
-      onClick={onOpen}
-      className={cn('shrink-0 text-muted-foreground', className)}>
-      <Cpu className="size-4" />
     </Button>
   );
 }
@@ -1214,15 +1205,18 @@ function InstanceCounts({
 function InstanceSummary({
   instance,
   open,
+  soleInstance,
 }: {
   instance: AgentInstance;
   open: boolean;
+  soleInstance: boolean;
 }): React.JSX.Element {
   const { thread } = instance;
   // What this conversation COST, and nothing about tokens beside it. The pair
   // `117.6k in/out` stood here and is gone — see {@link AgentCost}, which
-  // carried the same figure and drew the same report.
-  const usd = measured(thread.spentUsd);
+  // carried the same figure and drew the same report. With one instance the
+  // card's own figures line states both, so they are not drawn twice.
+  const usd = soleInstance ? null : measured(thread.spentUsd);
   const running = thread.status === 'running';
   const clockMs = useCallClockMs(thread.clocks, running);
   const rawLatest = thread.latest ?? null;
@@ -1235,12 +1229,12 @@ function InstanceSummary({
   return (
     <p
       data-slot="agent-instance-latest"
-      className="m-0 flex items-center gap-2 pr-1.5 pb-1 pl-7 text-[11px] text-muted-foreground">
+      className="m-0 flex items-center gap-2 pb-1 pl-7 text-[11px] text-muted-foreground">
       <span className="min-w-0 flex-1 truncate" title={latest ?? undefined}>
         {latest ?? RUN_STATUS_META[thread.status].label}
       </span>
       {open ? null : <InstanceCounts instance={instance} />}
-      {clockMs === null || clockMs <= 0 ? null : (
+      {soleInstance || clockMs === null || clockMs <= 0 ? null : (
         <span
           data-slot="agent-instance-worked"
           title={callClockTitle(clockMs, running)}
@@ -1278,9 +1272,7 @@ function BriefBody({ lines }: { lines: readonly string[] }): React.JSX.Element {
   }
   const prose = text.join('\n').trim();
   return (
-    <div
-      data-slot="agent-instance-brief"
-      className="flex flex-col gap-0.5 px-1">
+    <div data-slot="agent-instance-brief" className="flex flex-col gap-0.5">
       {prose.length > 0 ? (
         <p className="m-0 line-clamp-3 text-[11px] whitespace-pre-wrap text-muted-foreground">
           {prose}
@@ -1393,6 +1385,7 @@ function InstanceBlock({
   member = null,
   terminal,
   open,
+  soleInstance,
   onToggle,
   settledOpen,
   onToggleSettled,
@@ -1413,6 +1406,8 @@ function InstanceBlock({
   member?: InstanceMember | null;
   terminal: { reason: string | null } | null;
   open: boolean;
+  /** The card's only instance: its summary leaves the figures to the card. */
+  soleInstance: boolean;
   onToggle: () => void;
   settledOpen: boolean;
   onToggleSettled: () => void;
@@ -1501,14 +1496,18 @@ function InstanceBlock({
         onOpenThread={onOpenThread}
         onResolveHandoff={onResolveHandoff}
       />
-      <InstanceSummary instance={instance} open={open} />
+      <InstanceSummary
+        instance={instance}
+        open={open}
+        soleInstance={soleInstance}
+      />
       {open ? (
         <div
           data-slot="agent-instance-body"
-          className="flex flex-col gap-1.5 border-t border-border/60 px-1.5 py-1.5">
+          className="flex flex-col gap-1.5 border-t border-border/60 py-1.5">
           {briefRest.length > 0 ? <BriefBody lines={briefRest} /> : null}
           {briefRest.length === 0 && !content ? (
-            <p className="m-0 px-1 text-[11px] text-muted-foreground">
+            <p className="m-0 text-[11px] text-muted-foreground">
               Nothing else happened in this conversation.
             </p>
           ) : null}
@@ -1530,7 +1529,7 @@ function InstanceBlock({
             type="button"
             data-slot="agent-instance-collapse"
             onClick={onToggle}
-            className="flex items-center gap-1 self-start rounded px-1 py-0.5 text-[11px] font-normal text-muted-foreground transition-colors hover:text-foreground">
+            className="flex items-center gap-1 self-start rounded py-0.5 text-[11px] font-normal text-muted-foreground transition-colors hover:text-foreground">
             <ChevronUp aria-hidden="true" className="size-3" />
             Hide details
           </button>
@@ -1581,19 +1580,22 @@ function AgentIdentityText({
  */
 function AgentModelPrice({
   agent,
+  member,
 }: {
   agent: AgentDisplay;
+  member?: PoolMember;
 }): React.JSX.Element | null {
   const slot =
-    agent.ownPool === undefined
+    member ??
+    (agent.ownPool === undefined
       ? undefined
-      : poolMembersOf(agent)[agent.ownPool.member - 1];
+      : poolMembersOf(agent)[agent.ownPool.member - 1]);
   return (
     <ModelPrice
       compact
       price={useModelPrice(
         slot?.agent ?? agent.agent,
-        agent.model,
+        member === undefined ? agent.model : member.model,
         slot === undefined ? agent.configDir : slot.configDir,
       )}
     />
@@ -1987,18 +1989,13 @@ export function AgentsTab({
   activityByAgent,
   workFolder = null,
   onOpenSubagent,
-  timeline,
   onResolveHandoff,
   onSetPoolMember,
   terminalReasons,
   metricsRunId = null,
   metricsByNode = false,
-  waterfall,
-  waterfallSubtitle,
   processes,
-  onPopupChange,
-  popupRequest = null,
-  onPopupRequestHandled,
+  onProcessesShown,
 }: {
   agents: AgentDisplay[];
   /** The members the run removed mid-run; each reads leaving or left in its card. */
@@ -2047,35 +2044,17 @@ export function AgentsTab({
    */
   metricsByNode?: boolean;
   /**
-   * This run as money, order and timing, shown in a popup from the control
-   * row. Absent draws no control.
-   *
-   * Handed in already-read rather than fetched here, like every other figure on
-   * this panel: the owner holds the one read, and pays for it only while
-   * {@link onPopupChange} says the popup is open.
-   */
-  waterfall?: RunWaterfallState;
-  /** The chat's title, drawn beside the waterfall's own. */
-  waterfallSubtitle?: string;
-  /**
    * What this thread has running right now — every agent CLI geniro started
-   * for it and the tree under each, with CPU and memory — shown in a popup
-   * from the control row. Polled by the owner, on {@link waterfall}'s rule.
-   * Absent draws no control.
+   * for it and the tree under each, with CPU and memory. Shown as the Agents
+   * tab's Processes section and in the Processes popup; absent draws neither.
+   * The owner polls it while either one shows.
    */
   processes?: RunProcessesState;
   /**
-   * Told whenever one of the panel's popups opens or closes (null: none).
-   *
-   * Which popup is open is the panel's own state, but the owner holds the reads
-   * only an open popup should pay for: the waterfall walks the run's whole
-   * spine and the processes readout polls the process table, and neither may
-   * run for a popup nobody opened.
+   * Told whether the Processes section is on screen: true on mount, false when
+   * the panel goes away. The owner's processes read waits on it, with the popup.
    */
-  onPopupChange?: (popup: AgentsPanelPopup | null) => void;
-  /** A popup another screen asked to open; told back once it is open. */
-  popupRequest?: AgentsPanelPopup | null;
-  onPopupRequestHandled?: () => void;
+  onProcessesShown?: (shown: boolean) => void;
   /**
    * MCP servers per {@link mcpScopeKey}, fetched by the owner.
    *
@@ -2194,21 +2173,6 @@ export function AgentsTab({
    * it cannot render a stale one.
    */
   /** Find a message inside this conversation. */
-  /**
-   * The conversation timeline, as DATA rather than a node.
-   *
-   * The panel renders the control twice — once in the row, once on the folded
-   * rail — at two different sizes, so a pre-composed node could only be right
-   * in one of them. Which size a control in this column takes is the column's
-   * own business, the same way `OpenFolderTerminalButton` and
-   * `ExportChatButton` beside it are given a callback and draw themselves.
-   */
-  timeline?: {
-    /** Open the inspector's Timeline tab. */
-    onOpen: () => void;
-    /** Take the reader to a transcript row — the waterfall's Open in chat. */
-    onJump: (seq: number) => void;
-  };
   /** What the thread's analysis is doing, for that button — see `useThreadAnalysis`. */
   /** Start a lessons reflection on this run. Absent draws no button. */
   /** Whether that button can start one now — see `useThreadLessons`. */
@@ -2317,36 +2281,22 @@ export function AgentsTab({
    */
 }): React.JSX.Element {
   const identities = useContext(AgentIdentityContext);
-  // Which of the panel's popups is open. Not per thread and not
-  // remembered: a popup is something opened to look at now, and the panel is
-  // remounted per run, so a switch closes it.
-  const [popup, setPopup] = useState<AgentsPanelPopup | null>(null);
-  // Through a ref for the MCP gate's reason below: the effects key on the open
-  // popup alone, never on the callback's identity.
-  const notifyPopup = useRef(onPopupChange);
-  notifyPopup.current = onPopupChange;
+  // Through a ref, so the effect below keys on whether the section shows and
+  // never on the callback's identity.
+  const notifyProcessesShown = useRef(onProcessesShown);
+  notifyProcessesShown.current = onProcessesShown;
   const readsProcesses = processes !== undefined;
   useEffect(() => {
-    notifyPopup.current?.(popup ?? (readsProcesses ? 'processes' : null));
-  }, [popup, readsProcesses]);
-  // Unmounting the panel (a run switch) discards the popup; the owner's read
-  // gate has to hear about it, or the processes poll outlives the popup.
+    notifyProcessesShown.current?.(readsProcesses);
+  }, [readsProcesses]);
+  // Unmounting the panel (a run switch) hides the section; the owner's read
+  // gate has to hear about it, or the processes poll outlives the section.
   useEffect(
     () => () => {
-      notifyPopup.current?.(null);
+      notifyProcessesShown.current?.(false);
     },
     [],
   );
-  const handledPopupRequest = useRef(onPopupRequestHandled);
-  handledPopupRequest.current = onPopupRequestHandled;
-  useEffect(() => {
-    if (popupRequest === null) {
-      return;
-    }
-    setPopup(popupRequest);
-    handledPopupRequest.current?.();
-  }, [popupRequest]);
-  const closePopup = (): void => setPopup(null);
   // ONE at a time, and that is a statement of fact rather than a policy:
   // `Popover` closes on any pointer press outside its own trigger, so pressing
   // a second card's trigger closes the first before it opens. A set of open
@@ -2436,35 +2386,6 @@ export function AgentsTab({
   const toggleInstance = (key: string, wasOpen: boolean): void => {
     folds.set(`instance:${key}`, !wasOpen);
   };
-  // The popups the thread's header menu and the panel's own rows open.
-  const popups = (
-    <>
-      {waterfall ? (
-        <RunWaterfallPopup
-          open={popup === 'waterfall'}
-          onClose={closePopup}
-          state={waterfall}
-          onJump={timeline?.onJump}
-          subtitle={waterfallSubtitle}
-        />
-      ) : null}
-      {processes ? (
-        <Dialog
-          open={popup === 'processes'}
-          onClose={closePopup}
-          title={<PopupTitle icon={Cpu}>Processes</PopupTitle>}
-          className="max-w-xl">
-          <RunProcesses
-            key={processes.runId}
-            data={processes.data}
-            loading={processes.loading}
-            error={processes.error}
-            onStopDetached={processes.stopDetached}
-          />
-        </Dialog>
-      ) : null}
-    </>
-  );
   const working = agents.filter((agent) => agent.status === 'running').length;
   const subagentRows = orderSubagents(
     agents.flatMap((agent) => {
@@ -2649,6 +2570,16 @@ export function AgentsTab({
                   allInstancesShown,
                 );
                 const role = nodes?.get(agent.id)?.role || null;
+                const ownSlot = agent.ownPool;
+                const pickable =
+                  ownSlot !== undefined &&
+                  members.length > 1 &&
+                  onSetPoolMember !== undefined;
+                const pickerMembers = members.map((member, index) =>
+                  index === 0 && agent.configuredModel !== undefined
+                    ? { ...member, model: agent.configuredModel }
+                    : member,
+                );
                 const departure = departureWord(
                   departedMembers.includes(agent.id),
                   agent.status,
@@ -2746,38 +2677,40 @@ export function AgentsTab({
                                 </span>
                               </>
                             ) : null}
-                            <AgentIdentityText
+                            {pickable && ownSlot !== undefined ? (
+                              <PoolSlotControl
+                                members={pickerMembers}
+                                ownPool={ownSlot}
+                                nameOf={(kind) =>
+                                  agentShortName(identities, kind)
+                                }
+                                onSelect={(member) =>
+                                  onSetPoolMember(agent.id, member)
+                                }
+                              />
+                            ) : (
+                              <AgentIdentityText
+                                agent={agent}
+                                members={members}
+                                identities={identities}
+                                // Beside a role, the role gives way first.
+                                className={
+                                  role === null
+                                    ? undefined
+                                    : 'shrink-0 max-w-[75%]'
+                                }
+                              />
+                            )}
+                            <AgentModelPrice
                               agent={agent}
-                              members={members}
-                              identities={identities}
-                              // Beside a role, the role gives way first.
-                              className={
-                                role === null
-                                  ? undefined
-                                  : 'shrink-0 max-w-[75%]'
+                              member={
+                                pickable && ownSlot !== undefined
+                                  ? pickerMembers[ownSlot.member - 1]
+                                  : undefined
                               }
                             />
-                            <AgentModelPrice agent={agent} />
                           </span>
                         </div>
-                        {agent.ownPool !== undefined &&
-                        members.length > 1 &&
-                        onSetPoolMember !== undefined ? (
-                          <PoolSlotControl
-                            members={members.map((member, index) =>
-                              index === 0 && agent.configuredModel !== undefined
-                                ? { ...member, model: agent.configuredModel }
-                                : member,
-                            )}
-                            ownPool={agent.ownPool}
-                            nameOf={(kind) => agentShortName(identities, kind)}
-                            onSelect={
-                              onSetPoolMember === undefined
-                                ? undefined
-                                : (member) => onSetPoolMember(agent.id, member)
-                            }
-                          />
-                        ) : null}
                         <AgentActivityLine
                           agent={agent}
                           activity={activityByAgent?.get(agent.id) ?? null}
@@ -2923,12 +2856,12 @@ export function AgentsTab({
                       onOpenShell={onOpenShell}
                       onKillShell={onKillShell}
                       leftRunningOf={leftRunningOf}
-                      className="border-t border-border px-2 py-1.5"
+                      className="border-t border-border px-3 py-1.5"
                     />
                     {shownInstances.length > 0 ? (
                       <div
                         data-slot="agent-instances"
-                        className="flex flex-col border-t border-border px-2 py-1.5">
+                        className="flex flex-col border-t border-border px-3 py-1.5">
                         {/* Counted off the BLOCKS below it, on the rule the flat
                           caption follows: a caption that disagrees with its own
                           list is read as a bug in the counting.
@@ -2939,19 +2872,21 @@ export function AgentsTab({
                           row of the list it heads. The running count is drawn
                           only when there is one — `0 running` beside four
                           finished calls is a figure nobody needs. */}
-                        <p
-                          data-slot="agent-instances-caption"
-                          className="m-0 flex items-center gap-1.5 px-1 pb-1.5 text-[11px] font-semibold tracking-wide text-muted-foreground uppercase">
-                          <span>Instances</span>
-                          <span className="font-normal tabular-nums">
-                            {shownInstances.length}
-                          </span>
-                          {activeInstances > 0 ? (
-                            <span className="font-normal normal-case">
-                              · {activeInstances} running
+                        {shownInstances.length > 1 ? (
+                          <p
+                            data-slot="agent-instances-caption"
+                            className="m-0 flex items-center gap-1.5 pb-1.5 text-[11px] font-semibold tracking-wide text-muted-foreground uppercase">
+                            <span>Instances</span>
+                            <span className="font-normal tabular-nums">
+                              {shownInstances.length}
                             </span>
-                          ) : null}
-                        </p>
+                            {activeInstances > 0 ? (
+                              <span className="font-normal normal-case">
+                                · {activeInstances} running
+                              </span>
+                            ) : null}
+                          </p>
+                        ) : null}
                         {/* ONE list with rules between its rows, not a bordered
                           box per instance: four stacked boxes, each a heading
                           and a status word, drew eight borders around four
@@ -2964,15 +2899,9 @@ export function AgentsTab({
                           {visible.shown.map((instance) => {
                             const identity = instanceIdentity(instance.thread);
                             const key = instanceKey(agent.id, identity);
-                            // Open by default only when it is the ONE instance at
-                            // work: three live calls opened at once stacked three
-                            // briefs and their sections into one tall card
-                            // ("now it's overloaded"). A folded block still counts
-                            // what it holds on its summary line.
-                            const open =
-                              instanceOverride(key) ??
-                              (activeInstances === 1 &&
-                                isInstanceLive(instance));
+                            // Folded until the reader opens it; its summary line
+                            // counts what it holds.
+                            const open = instanceOverride(key) ?? false;
                             return (
                               <InstanceBlock
                                 key={identity}
@@ -2985,6 +2914,7 @@ export function AgentsTab({
                                 )}
                                 terminal={terminal}
                                 open={open}
+                                soleInstance={shownInstances.length === 1}
                                 onToggle={() => toggleInstance(key, open)}
                                 settledOpen={isSettledShown(key)}
                                 onToggleSettled={() => toggleSettled(key)}
@@ -3003,7 +2933,7 @@ export function AgentsTab({
                             type="button"
                             data-slot="agent-instances-more"
                             aria-expanded={allInstancesShown}
-                            className="mt-1 flex items-center gap-1 rounded-control px-1 py-1 text-left text-xs text-muted-foreground hover:bg-accent/50 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+                            className="mt-1 flex items-center gap-1 rounded-control py-1 text-left text-xs text-muted-foreground hover:bg-accent/50 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
                             onClick={() => toggleAllInstances(agent.id)}>
                             {allInstancesShown ? (
                               <ChevronUp aria-hidden className="size-3.5" />
@@ -3209,7 +3139,6 @@ export function AgentsTab({
           <WorkflowsSection workflows={workflows} onReveal={onRevealWorkflow} />
         ) : null}
       </div>
-      {popups}
     </div>
   );
 }

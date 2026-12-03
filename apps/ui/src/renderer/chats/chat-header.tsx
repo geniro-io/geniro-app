@@ -55,7 +55,7 @@ import { useNarrowViewport } from '../components/use-narrow-viewport';
 import { useSecondTick } from '../components/use-second-tick';
 import { formatDuration as formatAgentTime } from '../stats/stats-format';
 import {
-  costEstimateNote,
+  estimatedCostPart,
   formatExactUsd,
   markEstimate,
 } from './agent-activity';
@@ -170,66 +170,50 @@ function metricsReadingOf({
         : threadMetricsTitle(
             worked,
             turns,
-            openTurns.length > 0,
             spend,
             unpriced,
-            costEstimateNote(costUsd, estimatedCostUsd),
+            estimatedCostPart(costUsd, estimatedCostUsd),
             clock ? formatAgentTime(summedMs) : null,
           ),
   };
 }
 
-/**
- * The sentence behind the readout — everything the row stopped spelling out.
- * Kept as a `title` rather than a hover panel: it is two clauses of prose.
- */
+/** The readout's hover: one labelled line per figure, no prose. */
 function threadMetricsTitle(
   worked: string | null,
   turns: number,
-  running: boolean,
   spend: string | null,
   unpriced: boolean,
-  estimateNote: string | null,
+  estimated: 'all' | number | null,
   /**
    * A team's agents' time added up, as "Where the run went" names and formats
    * it; null for a 1:1 chat, whose row is that sum already.
    */
   agentTime: string | null = null,
 ): string {
-  const parts: string[] = [];
   const turnsWord = `${turns} ${turns === 1 ? 'turn' : 'turns'}`;
-  if (worked !== null && agentTime !== null) {
-    parts.push(
-      running
-        ? `Worked ${worked} by the clock, agents working at the same time counted once — the turns in flight included, paused while it waits on you`
-        : `Worked ${worked} by the clock, agents working at the same time counted once — not the span since the thread started`,
-    );
-  } else if (worked !== null) {
-    parts.push(
-      running
-        ? `Worked ${worked} across ${turnsWord} — the turn in flight included, paused while it waits on you`
-        : `Worked ${worked} across ${turnsWord} — not the span since the thread started`,
+  const lines: string[] = [];
+  if (worked !== null) {
+    lines.push(
+      agentTime === null
+        ? `Worked ${worked} · ${turnsWord}`
+        : `Worked ${worked} (wall clock)`,
     );
   }
   if (agentTime !== null) {
-    parts.push(`Agent time ${agentTime} across ${turnsWord}`);
+    lines.push(`Agent time ${agentTime} · ${turnsWord}`);
   }
   if (unpriced) {
-    // The one clause that says something the row cannot: nothing this thread
-    // ran was priced. Worded from the COUNT, so it stays true when a priced
-    // agent has an unpriced turn and when a new agent is added.
-    parts.push(
-      turns === 1
-        ? "No cost reported — this thread's one turn did not tell geniro what it cost"
-        : `No cost reported — none of this thread's ${turns} turns told geniro what it cost`,
-    );
+    lines.push('Cost not reported');
   } else if (spend !== null) {
-    parts.push(`Cost ${spend}, summed over every turn that reported one`);
-    if (estimateNote !== null) {
-      parts.push(estimateNote);
+    lines.push(`Cost ${spend}`);
+    if (estimated === 'all') {
+      lines.push('All of it estimated from tokens');
+    } else if (estimated !== null) {
+      lines.push(`Of it estimated ≈${formatExactUsd(estimated)}`);
     }
   }
-  return parts.join('. ');
+  return lines.join('\n');
 }
 
 /**

@@ -144,7 +144,11 @@ import {
   conversationTaskLists,
   type InstanceTaskList,
 } from './agent-instances';
-import type { AgentsPanelPopup, AgentTerminalTarget } from './agents-panel';
+import {
+  type AgentsPanelPopup,
+  type AgentTerminalTarget,
+  RunPopups,
+} from './agents-panel';
 import {
   type AnalysisSubject,
   AnalyzeThreadDialog,
@@ -189,6 +193,7 @@ import type { CallMessageChannel } from './call-message-box';
 import { memberCallWaits } from './call-waits';
 import { cancelRun } from './cancel-run';
 import { ChangesReviewDialog } from './changes-review-dialog';
+import { DOCK_COLUMN_GUTTER, TRANSCRIPT_COLUMN_GUTTER } from './chat-column';
 import {
   chatContextFigures,
   type ContextFigures,
@@ -229,7 +234,6 @@ import {
   targetAgentKind,
   teamSlugOf,
 } from './composer-values';
-import type { MemberTurnReading } from './context-figures';
 import { AutoCompactHint, ContextMeter } from './context-meter';
 import { useContextReadings } from './context-reading';
 import {
@@ -296,7 +300,6 @@ import {
 } from './panel-flags';
 import {
   awaitingKindOf,
-  DOCK_COLUMN_GUTTER,
   PinnedRequests,
   waitingNoteOf,
 } from './pinned-requests';
@@ -679,7 +682,6 @@ function PaneRoom({
   onCollapseList,
   onRestoreList,
   onShutInspector,
-  onInspectorFits,
 }: {
   runId: string;
   inspectorOpen: boolean;
@@ -691,7 +693,6 @@ function PaneRoom({
   onCollapseList: () => void;
   onRestoreList: () => void;
   onShutInspector: () => void;
-  onInspectorFits: (fits: boolean) => void;
 }): React.JSX.Element {
   const [browserOpen] = useThreadFlag(BROWSER_PANE_OPEN_KEY, false);
   const browser = useDockedBrowserWidth();
@@ -763,9 +764,6 @@ function PaneRoom({
       }
       return;
     }
-    onInspectorFits(
-      width >= list + THREAD_MIN_PX + INSPECTOR_COLUMN_PX + browser,
-    );
   }, [
     width,
     runId,
@@ -778,7 +776,6 @@ function PaneRoom({
     onCollapseList,
     onRestoreList,
     onShutInspector,
-    onInspectorFits,
     browser,
   ]);
   return <span ref={anchor} hidden />;
@@ -1213,7 +1210,6 @@ export function Chats({
   const narrowViewport = useNarrowViewport() && !isHosted;
   const tabletMatch = useMediaQuery('(max-width: 1100px)');
   const tabletViewport = tabletMatch && !narrowViewport;
-  const [inspectorFits, setInspectorFits] = useState(true);
   const [listAutoHidden, setListAutoHidden] = useState(false);
   const [listPinned, setListPinned] = useState(false);
   const [listHiddenByUser, setListHiddenByUser] = useState(false);
@@ -5987,32 +5983,6 @@ export function Chats({
     }),
     [liveText, nodeReadings, ownToolSeqs, callClocks],
   );
-  const resolveMemberTurnReading = useLatestCallback(
-    (memberId: string): MemberTurnReading | null => {
-      const live = liveText.get(memberId);
-      const row = nodeReadings.get(memberId);
-      if (live === undefined && row?.status !== 'running') {
-        return null;
-      }
-      const ownRow = row !== undefined && row.calls.length === 0 ? row : null;
-      const contextTokens =
-        live?.contextTokens ?? ownRow?.contextTokens ?? null;
-      const runningCost = liveCostOf(live);
-      if (contextTokens === null && runningCost === null) {
-        return null;
-      }
-      return {
-        contextTokens,
-        contextWindowTokens:
-          live?.contextWindowTokens ?? ownRow?.contextWindowTokens ?? null,
-        contextEstimated:
-          (live?.contextTokens === null || live?.contextTokens === undefined) &&
-          ownRow?.contextEstimated === true,
-        runningCost,
-      };
-    },
-    [liveText, nodeReadings],
-  );
   /**
    * The direct line to a running call's callee, past the agent that called it.
    * Team runs only — a chat holds no calls. The queues live here, above
@@ -7812,11 +7782,7 @@ export function Chats({
   const inspectorOpen =
     activeRunId !== null &&
     hosted?.hideHeader !== true &&
-    (inspectorShut === false ||
-      (inspectorShut === null &&
-        inspectorPlacement === 'column' &&
-        !compactComposer &&
-        inspectorFits));
+    inspectorShut === false;
   const showAgentsPanel = inspectorOpen && inspectorPlacement === 'column';
   const listCollapsed =
     activeRunId !== null &&
@@ -7865,22 +7831,41 @@ export function Chats({
     (): void => toggleInspector(false),
     [toggleInspector],
   );
-  const [agentsPopupRequest, setAgentsPopupRequest] =
-    useState<AgentsPanelPopup | null>(null);
-  const agentsPopupRequestShown: AgentsPanelPopup | null =
-    processesRequest !== null && processesRequest === activeRunId
-      ? 'processes'
-      : agentsPopupRequest;
-  const openAgentsPopup = useLatestCallback(
+  /**
+   * The run popup open now — "Where the run went" or "Processes" — and the run
+   * it is about. Drawn beside the inspector, so opening one never opens the
+   * panel. A popup is for looking at now: a change of thread closes it.
+   */
+  const [runPopup, setRunPopup] = useState<{
+    popup: AgentsPanelPopup;
+    runId: string;
+  } | null>(null);
+  const runPopupShown: AgentsPanelPopup | null =
+    runPopup !== null && runPopup.runId === activeRunId ? runPopup.popup : null;
+  const openRunPopup = useLatestCallback(
     (popup: AgentsPanelPopup): void => {
-      openInspector('agents');
-      setAgentsPopupRequest(popup);
+      if (activeRunId !== null) {
+        setRunPopup({ popup, runId: activeRunId });
+      }
     },
-    [openInspector],
+    [activeRunId],
+  );
+  const closeRunPopup = useLatestCallback((): void => setRunPopup(null), []);
+  useEffect(() => {
+    setRunPopup(null);
+  }, [activeRunId]);
+  const openRequestedProcesses = useLatestCallback(
+    (runId: string): void => {
+      setRunPopup({ popup: 'processes', runId });
+      onProcessesOpened?.();
+    },
+    [onProcessesOpened],
   );
   useEffect(() => {
-    setAgentsPopupRequest(null);
-  }, [activeRunId]);
+    if (processesRequest !== null && processesRequest === activeRunId) {
+      openRequestedProcesses(processesRequest);
+    }
+  }, [processesRequest, activeRunId, openRequestedProcesses]);
   /** The team note the inspector's Notes tab opens on, read when that tab mounts. */
   const [notesSelected, setNotesSelected] = useState<number | null>(null);
   const openNotes = useLatestCallback(
@@ -8076,17 +8061,6 @@ export function Chats({
     [activeRunId, chatApi, refreshRunState, setError],
   );
 
-  /**
-   * The timeline as the agents panel takes it — its markers plus the jump.
-   *
-   * Memoized rather than built inline at the call site: the panel draws this
-   * control twice (the row and the folded rail), and a fresh object per render
-   * would churn both on every streamed token.
-   */
-  const timelinePanel = useMemo(
-    () => ({ onOpen: openProgressTimeline, onJump: jumpToSeq }),
-    [openProgressTimeline, jumpToSeq],
-  );
   /**
    * What the header states about the thread as a WHOLE — the daemon's answer
    * where it has one, this component's fold where it does not.
@@ -9583,10 +9557,10 @@ export function Chats({
     return [...byKey.values()];
   }, [inspectorOpen, agents]);
   /**
-   * Which of the agents panel's popups is open, as the panel itself reports
-   * it. Held here only to decide which reads to pay for.
+   * Whether the Agents tab's Processes section is on screen, as the panel
+   * reports it. Held here only to decide which reads to pay for.
    */
-  const [panelPopup, setPanelPopup] = useState<AgentsPanelPopup | null>(null);
+  const [processesShown, setProcessesShown] = useState(false);
   /**
    * This run folded into money, order and timing — read only while its popup
    * is open, for `mcpScopes`' reason above: the daemon walks the run's whole
@@ -9595,13 +9569,13 @@ export function Chats({
   const runWaterfall = useRunWaterfall(
     apis,
     activeRun?.id ?? null,
-    panelPopup === 'waterfall',
+    runPopupShown === 'waterfall',
   );
-  /** The thread's live processes, polled only while their popup is open. */
+  /** The thread's live processes, polled while its popup or its section shows them. */
   const runProcesses = useRunProcesses(
     apis,
     activeRun?.id ?? null,
-    panelPopup === 'processes',
+    processesShown || runPopupShown === 'processes',
   );
   // Read only while a list is actually open. The read health-checks each
   // server — it LAUNCHES the user's own MCP processes — so doing it on mount
@@ -10666,16 +10640,6 @@ export function Chats({
             agentNameOf={activeRun?.teamId ? shelfAgentName : undefined}
             onStop={handleStopMonitor}
           />
-          {activeRun?.teamId ? (
-            <WorkingAgentsChip
-              rows={startedAgents}
-              runId={activeRun.id}
-              api={chatApi}
-              client={client}
-              work={startedAgentsWork}
-              onOpenConversation={(row) => setCallPopup({ row, target: null })}
-            />
-          ) : null}
           <RunningSubagentChips
             running={sidePanelLive.subagents}
             threads={sidePanelLive.subagentThreads}
@@ -10727,6 +10691,16 @@ export function Chats({
               onOpen={openProgressTimeline}
             />
           )}
+          {activeRun?.teamId ? (
+            <WorkingAgentsChip
+              rows={startedAgents}
+              runId={activeRun.id}
+              api={chatApi}
+              client={client}
+              work={startedAgentsWork}
+              onOpenConversation={(row) => setCallPopup({ row, target: null })}
+            />
+          ) : null}
         </>
       }>
       {/* FIRST in the row, and the one chip here that is
@@ -10915,9 +10889,6 @@ export function Chats({
           signIn={resolveSignIn}
           retry={retryActiveRun}
           callContext={resolveCallReading}
-          memberTurnReading={
-            activeRun?.teamId ? resolveMemberTurnReading : null
-          }
           approvalRequestBody={approvalRequestBody}
           callChannel={callChannel}
           artifactUrl={artifactUrl}
@@ -10993,7 +10964,6 @@ export function Chats({
                         onCollapseList={collapseList}
                         onRestoreList={restoreList}
                         onShutInspector={shutInspector}
-                        onInspectorFits={setInspectorFits}
                       />
                     ) : null}
                     {/* On a phone the list is a PAGE of its own: hidden (and its
@@ -11867,8 +11837,8 @@ export function Chats({
                             }
                             onSearch={openChatSearch}
                             onTimeline={openProgressTimeline}
-                            onWaterfall={() => openAgentsPopup('waterfall')}
-                            onProcesses={() => openAgentsPopup('processes')}
+                            onWaterfall={() => openRunPopup('waterfall')}
+                            onProcesses={() => openRunPopup('processes')}
                             onNotes={() => openNotes(null)}
                             notesCount={
                               teamNotes.length > 0 ? teamNotes.length : null
@@ -12051,7 +12021,8 @@ export function Chats({
                             }>
                             <div
                               data-slot="transcript"
-                              className="flex min-h-0 flex-1 flex-col gap-2.5 overflow-x-hidden overflow-y-auto px-[max(16px,calc((100%_-_720px)/2))] py-4 [overflow-anchor:none] [&>*:first-child]:mt-auto">
+                              style={TRANSCRIPT_COLUMN_GUTTER}
+                              className="flex min-h-0 flex-1 flex-col gap-2.5 overflow-x-hidden overflow-y-auto py-4 [overflow-anchor:none] [&>*:first-child]:mt-auto">
                               {/* A chat opens on its newest 1,000 items, so a long one
                     begins part-way through itself. SAID, rather than left as a
                     conversation that appears to start mid-sentence — and it is
@@ -12246,18 +12217,6 @@ export function Chats({
                               )}
                               <div ref={transcriptEndRef} />
                             </div>
-                            {activeRun === null ||
-                            hosted?.workingThreads === undefined ||
-                            hosted.workingThreads.length === 0 ? null : (
-                              <div
-                                data-slot="transcript-corner"
-                                className="flex shrink-0 justify-end px-4 pt-2">
-                                <WorkingThreadsCard
-                                  threads={hosted.workingThreads}
-                                  onOpenThread={hosted.onOpenThread}
-                                />
-                              </div>
-                            )}
 
                             {/* Between the scroller and the composer, and drawn OVER
                   the transcript from a zero-height row — see
@@ -12362,12 +12321,25 @@ export function Chats({
                         boundary of anything. The transcript's own scroll and
                         the card's elevation are what separate the two. */}
                         <div
-                          className={`flex flex-col gap-2 py-3 ${DOCK_COLUMN_GUTTER}`}>
+                          style={DOCK_COLUMN_GUTTER}
+                          className="flex flex-col gap-2 py-3">
                           <WaitingMessagesStrip
                             messages={waitingMessages.messages}
                             onDeliver={waitingMessages.deliver}
                             onRemove={waitingMessages.remove}
                           />
+                          {activeRun === null ||
+                          hosted?.workingThreads === undefined ||
+                          hosted.workingThreads.length === 0 ? null : (
+                            <div
+                              data-slot="transcript-corner"
+                              className="flex justify-end">
+                              <WorkingThreadsCard
+                                threads={hosted.workingThreads}
+                                onOpenThread={hosted.onOpenThread}
+                              />
+                            </div>
+                          )}
                           {/* The queue and the shelf share ONE reserved line. The
                           shelf keeps its row's height even when it holds no
                           chip (so a chip coming or going never moves the
@@ -12752,7 +12724,6 @@ export function Chats({
                           publishedArtifacts,
                           workflows: runWorkflows,
                           onRevealWorkflow: revealWorkflow,
-                          timeline: timelinePanel,
                           tasksByAgent,
                           shellsByAgent,
                           workByAgent,
@@ -12763,15 +12734,8 @@ export function Chats({
                           terminalReasons,
                           metricsRunId: activeRun.id,
                           metricsByNode: Boolean(activeRun.teamId),
-                          waterfall: runWaterfall,
-                          waterfallSubtitle: runLabel(activeRun, teamNames),
                           processes: runProcesses,
-                          onPopupChange: setPanelPopup,
-                          popupRequest: agentsPopupRequestShown,
-                          onPopupRequestHandled: () => {
-                            setAgentsPopupRequest(null);
-                            onProcessesOpened?.();
-                          },
+                          onProcessesShown: setProcessesShown,
                           mcpByScope: mcp.byScope,
                           mcpLoading: mcp.loading,
                           onRefreshMcp: mcp.refresh,
@@ -12868,6 +12832,17 @@ export function Chats({
                           initialSelected: notesSelected,
                           onJump: jumpToSeq,
                         }}
+                      />
+                    ) : null}
+
+                    {activeRun ? (
+                      <RunPopups
+                        popup={runPopupShown}
+                        onClose={closeRunPopup}
+                        waterfall={runWaterfall}
+                        waterfallSubtitle={runLabel(activeRun, teamNames)}
+                        processes={runProcesses}
+                        onJump={jumpToSeq}
                       />
                     ) : null}
 

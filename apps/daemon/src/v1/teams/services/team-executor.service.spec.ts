@@ -105,6 +105,7 @@ import { BrowserBroker } from '../../agents/services/browser.broker';
 import { ChatActionsService } from '../../agents/services/chat-actions.service';
 import { ChatArtifactsService } from '../../agents/services/chat-artifacts.service';
 import type { ChatUploadStoreService } from '../../agents/services/chat-upload-store.service';
+import { CodeModeBroker } from '../../agents/services/code-mode.broker';
 import {
   COMMAND_END_WAKE_BATCH_MS,
   CommandEndWakeService,
@@ -1483,6 +1484,7 @@ function setup(
   runOutcomes: RunOutcomeBroker;
   /** `milestone`'s broker, over the fake `items` table. */
   milestones: MilestoneBroker;
+  codeModeSinks: CodeModeBroker;
   stages: StageService;
   chatActions: ChatActionsService;
   /** The page store's answer, switchable per test: a refusal names its reason. */
@@ -1834,6 +1836,7 @@ function setup(
       {} as unknown as ArtifactStoreService,
     ),
   );
+  const codeModeSinks = new CodeModeBroker();
   const service = new TeamExecutorService(
     em,
     runDao as unknown as RunDao,
@@ -1978,6 +1981,8 @@ function setup(
     questionAttachments,
     opts.heldWork as HeldWorkService | undefined,
     opts.agentOptionsLive,
+    undefined,
+    codeModeSinks,
   );
   // What Nest does at boot, done by hand: the executor's session-close hook.
   service.onModuleInit();
@@ -2023,6 +2028,7 @@ function setup(
     teamNotes,
     runOutcomes,
     milestones,
+    codeModeSinks,
     stages,
     chatActions,
     pageStore,
@@ -15535,6 +15541,129 @@ describe('TeamExecutorService — Q&A bridge guards (round 2)', () => {
     completeTurn(callee, 'done');
     completeTurn(caller, 'done');
     await drain();
+  });
+});
+
+describe('TeamExecutorService — code-mode sinks', () => {
+  const ASK_NODE: Team = teamOf([member('a', { approval: 'ask' })], {
+    name: 'ask',
+  });
+  const AUTO_NODE: Team = teamOf([member('a', { approval: 'auto' })], {
+    name: 'auto',
+  });
+
+  it("lends a member's sink under its approval rule: an 'ask' member's delete_task waits on a card, its memory and execute calls run", async () => {
+    const ctx = setup();
+    const run = await ctx.service.startRun({
+      slug: 'ask',
+      team: ASK_NODE,
+      cwd: dir,
+      prompt: 'go',
+    });
+    await drain();
+
+    const server = hostMcpServerName(run.id);
+    const sink = ctx.codeModeSinks.sinkFor(run.id, 'a');
+    expect(sink).toBeDefined();
+    expect(sink!.decide('a', `mcp__${server}__delete_task`, {})).toBeNull();
+    expect(sink!.decide('a', `mcp__${server}__memory_search`, {})).toBe(true);
+    expect(sink!.decide('a', `mcp__${server}__execute`, {})).toBe(true);
+    completeTurn(ctx.claude.starts[0]!, 'done');
+    await drain();
+  });
+
+  it("an 'auto' member's sink runs delete_task without a card", async () => {
+    const ctx = setup();
+    const run = await ctx.service.startRun({
+      slug: 'auto',
+      team: AUTO_NODE,
+      cwd: dir,
+      prompt: 'go',
+    });
+    await drain();
+
+    const sink = ctx.codeModeSinks.sinkFor(run.id, 'a');
+    expect(
+      sink!.decide('a', `mcp__${hostMcpServerName(run.id)}__delete_task`, {}),
+    ).toBe(true);
+    completeTurn(ctx.claude.starts[0]!, 'done');
+    await drain();
+  });
+
+  it("tracks the member's open execute call from its CLI's stream until the result comes back", async () => {
+    const ctx = setup();
+    const run = await ctx.service.startRun({
+      slug: 'ask',
+      team: ASK_NODE,
+      cwd: dir,
+      prompt: 'go',
+    });
+    await drain();
+
+    const turn = ctx.claude.starts[0]!;
+    const sink = ctx.codeModeSinks.sinkFor(run.id, 'a')!;
+    const execute = `mcp__${hostMcpServerName(run.id)}__execute`;
+    expect(sink.openExecuteCall('a')).toBeNull();
+
+    turn.emit({ type: 'tool_call', id: 'tu-x', name: execute, input: {} });
+    await drain();
+    expect(sink.openExecuteCall('a')).toBe('tu-x');
+
+    turn.emit({
+      type: 'tool_result',
+      id: 'tu-x',
+      name: execute,
+      result: '{}',
+      isError: false,
+    });
+    await drain();
+    expect(sink.openExecuteCall('a')).toBeNull();
+    completeTurn(turn, 'done');
+    await drain();
+  });
+
+  it("writes the member's sink rows through the run's writer, each carrying the member's node id", async () => {
+    const ctx = setup();
+    const run = await ctx.service.startRun({
+      slug: 'ask',
+      team: ASK_NODE,
+      cwd: dir,
+      prompt: 'go',
+    });
+    await drain();
+
+    const sink = ctx.codeModeSinks.sinkFor(run.id, 'a')!;
+    const seq = await sink.persist('a', 'tool_call', null, {
+      id: 'tu-p',
+      name: `mcp__${hostMcpServerName(run.id)}__execute`,
+    });
+
+    const row = ctx.itemDao.items.find(
+      (item) =>
+        item.runId === run.id &&
+        item.kind === 'tool_call' &&
+        (JSON.parse(item.payload) as { id?: unknown }).id === 'tu-p',
+    );
+    expect(row?.seq).toBe(seq);
+    expect(JSON.parse(row!.payload)).toMatchObject({ id: 'tu-p', nodeId: 'a' });
+    completeTurn(ctx.claude.starts[0]!, 'done');
+    await drain();
+  });
+
+  it("drops the run's sinks when the run is deleted", async () => {
+    const ctx = setup();
+    const run = await ctx.service.startRun({
+      slug: 'ask',
+      team: ASK_NODE,
+      cwd: dir,
+      prompt: 'go',
+    });
+    await drain();
+    expect(ctx.codeModeSinks.sinkFor(run.id, 'a')).toBeDefined();
+
+    await ctx.service.deleteRun(run.id);
+
+    expect(ctx.codeModeSinks.sinkFor(run.id, 'a')).toBeUndefined();
   });
 });
 

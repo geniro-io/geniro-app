@@ -1115,16 +1115,6 @@ describe('TaskDetail — where things live', () => {
   });
 });
 
-/**
- * The three smaller reports from the same sitting.
- */
-const slotOf = (el: HTMLElement, name: string): Element | null => {
-  const rows = [...el.querySelectorAll('div')];
-  return (
-    rows.find((row) => row.firstElementChild?.textContent === name) ?? null
-  );
-};
-
 describe('TaskDetail — the panel’s remaining corrections', () => {
   it('leads the header with the card’s identifier', () => {
     // Where Linear puts its breadcrumb: it is the one string a user quotes

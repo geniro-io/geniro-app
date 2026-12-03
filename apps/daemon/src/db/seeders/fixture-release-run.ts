@@ -24,7 +24,6 @@ export const RELEASE_TEAM_ID = 'stand-release-crew';
 
 const RELEASE_TEAM = TeamSchema.parse({
   name: 'Release crew',
-  mode: 'relay',
   members: [
     {
       id: 'planner',
@@ -159,12 +158,12 @@ export interface ReleaseTeamRun {
   team: TeamRunSpec;
   items: SeedItem[];
   pullRequests: PullRequestRef[];
-  extra: { stageProgress: string; currentLead: string; goals: string };
+  extra: { stageProgress: string; goals: string };
 }
 
 /**
- * A team run on a four-stage relay, at stage 2: the plan is done and the
- * builder leads the build. Its goals sit in `run_goals`, which the seeder
+ * A team run of four stages, at stage 2: the plan is done and the build is
+ * under way. Its goals sit in `run_goals`, which the seeder
  * writes here, and its stage moves are the rows the stage service folds.
  */
 export function releaseTeamRun(
@@ -221,15 +220,6 @@ export function releaseTeamRun(
     rev: 1,
     by: { kind: 'agent', nodeId: 'planner' },
   };
-  const handOff: StageChangePayload = {
-    action: 'handoff',
-    stageId: 'build',
-    stageTitle: 'Build',
-    text: 'Plan agreed; the builder takes the release branch.',
-    rev: 2,
-    by: { kind: 'system' },
-    lead: 'builder',
-  };
   const prResult = toolResult('builder', 1_660, PR_CREATE, PR_URL);
   const items: SeedItem[] = [
     message(
@@ -281,7 +271,6 @@ export function releaseTeamRun(
     },
     turnComplete('planner', 1_755),
     { kind: 'stage_change', secondsAgo: 1_740, payload: planDone },
-    { kind: 'stage_change', secondsAgo: 1_738, payload: handOff },
     message(
       'assistant',
       'builder',
@@ -376,7 +365,6 @@ export function releaseTeamRun(
       stageProgress: writeRunStageProgress(
         foldStages(RELEASE_TEAM.stages ?? [], moves),
       ),
-      currentLead: 'builder',
       goals: writeRunGoals(projection),
     },
   };

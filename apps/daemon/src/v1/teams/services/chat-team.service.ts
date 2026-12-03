@@ -34,6 +34,7 @@ import {
 } from '../teams.types';
 import { checkTeam } from '../utils/team-check';
 import { diffTeams } from '../utils/team-diff';
+import { triggerMemberId } from '../utils/team-roster';
 import { runTeamHashOf } from '../utils/team-snapshot';
 import { agentsThatRunAuto } from '../utils/unattended';
 import { RunTeamService } from './run-team.service';
@@ -119,7 +120,6 @@ export class ChatTeamService {
     );
     const team: Team = {
       name: request.team.name,
-      mode: 'lead',
       members: [lead, ...members],
       triggers: [{ kind: 'first-message', member: SINGLE_AGENT_NODE }],
       instructionBlocks: [],
@@ -183,7 +183,7 @@ export class ChatTeamService {
     const departed = new Set(
       readTeamDepartures(run.teamDeparted).map((left) => left.memberId),
     );
-    const lead = run.currentLead;
+    const lead = triggerMemberId(current);
     const approval =
       current.members.find((member) => member.id === lead)?.approval ??
       memberApprovalOf(null);

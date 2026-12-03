@@ -8313,8 +8313,6 @@ export interface RunStatusEvent {
    */
   taskList?: RunTaskGroup[];
   stages?: StageProgress;
-  /** The team member a run's messages go to now; sent when it changes. */
-  currentLead?: string | null;
   /** The run's whole goal list, sent after every goals write; the client replaces its copy. */
   goals?: RunGoal[];
   /** The thread's outcome as it stands after a goals write or a recorded outcome. */
@@ -9348,12 +9346,6 @@ export const RunWireSchema = z.object({
   stages: StageProgressSchema.nullable().describe(
     "Where the run stands in its team's stage graph, folded by the daemon from every stage change; null when the team has no stages",
   ),
-  currentLead: z
-    .string()
-    .nullable()
-    .describe(
-      "A team run's member that leads it now — the one a message goes to; null for a chat or a run started before the lead was recorded",
-    ),
   goals: z
     .array(RunGoalSchema)
     .describe(

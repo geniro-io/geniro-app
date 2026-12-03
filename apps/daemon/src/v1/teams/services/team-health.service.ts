@@ -33,7 +33,7 @@ import {
   memberHealthOf,
   type TeamFacts,
 } from '../utils/member-health';
-import { startingLeadOf } from '../utils/team-roster';
+import { triggerMemberId } from '../utils/team-roster';
 import { TeamOverlayService } from './team-overlay.service';
 
 type McpMode = 'none' | 'known' | 'probe';
@@ -139,7 +139,7 @@ export class TeamHealthService {
     members: readonly TeamMember[],
     mcp: McpMode,
   ): Promise<TeamFacts> {
-    const lead = startingLeadOf(team);
+    const lead = triggerMemberId(team);
     const gathering: Gathering = {
       mcp,
       installs: new Map(),

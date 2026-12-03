@@ -199,7 +199,6 @@ describe('UiFixturesSeeder', () => {
     const runId = fixtureId('release-team-run');
     const run = await em.findOneOrFail(Run, runId);
     expect(run.teamId).toBe('stand-release-crew');
-    expect(run.currentLead).toBe('builder');
     expect(readRunStageProgress(run.stageProgress)).toMatchObject({
       current: 'build',
       position: { index: 2, total: 4 },

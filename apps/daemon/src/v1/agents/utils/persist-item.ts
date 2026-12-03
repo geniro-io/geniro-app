@@ -310,7 +310,6 @@ export function runToWire(
     // earliest announcements.
     taskList: readRunTaskList(run.taskList),
     stages: readRunStageProgress(run.stageProgress),
-    currentLead: run.currentLead,
     goals: readRunGoals(run.goals),
     outcome: threadOutcomeOf(
       readThreadOutcome(run.threadOutcome),

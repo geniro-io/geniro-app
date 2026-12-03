@@ -8,7 +8,7 @@ import {
   HOST_RECOMMENDATIONS_TOOL,
   HOST_TEAM_CHANGE_TOOL,
 } from '../../agents/chat.types';
-import { ApprovalModeSchema, TEAM_MODES } from '../teams.types';
+import { ApprovalModeSchema } from '../teams.types';
 import { composeTeamChatInstructions } from './team-chat-instructions';
 
 const LIBRARY = '/Users/x/Library/Application Support/Geniro/teams';
@@ -110,12 +110,6 @@ describe('composeTeamChatInstructions', () => {
 
   // Each meaning is a `Record` over its enum, so a new member fails the build;
   // these pin that the rendered brief carries every one of them.
-  it('explains every coordination mode the schema accepts', () => {
-    for (const mode of TEAM_MODES) {
-      expect(BRIEF).toMatch(new RegExp(`^\\s*- ${mode}: \\S`, 'm'));
-    }
-  });
-
   it('explains every approval mode the schema accepts', () => {
     for (const mode of ApprovalModeSchema.options) {
       expect(BRIEF).toMatch(new RegExp(`^\\s*- ${mode}: \\S`, 'm'));

@@ -531,8 +531,6 @@ export interface RunStatusEvent {
   taskList?: RunTaskGroup[];
   /** TWIN PARSER: RunStatusEvent.stages in the daemon. */
   stages?: StageProgress;
-  /** TWIN PARSER: RunStatusEvent.currentLead in the daemon. */
-  currentLead?: string | null;
   /** TWIN PARSER: RunStatusEvent.goals in the daemon (`chats/run-goals.ts`). */
   goals?: RunGoal[];
   /** TWIN PARSER: RunStatusEvent.outcome in the daemon (`chats/run-goals.ts`). */
@@ -769,7 +767,6 @@ export function parseRunStatus(data: unknown): RunStatusEvent | null {
     pullRequests,
     taskList,
     stages,
-    currentLead,
     goals,
     outcome,
     resetWakes,
@@ -902,9 +899,6 @@ export function parseRunStatus(data: unknown): RunStatusEvent | null {
     // snapshot that cleared it) is a real reading the chip has to act on.
     ...(Array.isArray(taskList) ? { taskList: readTaskGroups(taskList) } : {}),
     ...(readStages === null ? {} : { stages: readStages }),
-    ...(currentLead === null || typeof currentLead === 'string'
-      ? { currentLead }
-      : {}),
     ...(readGoals === undefined ? {} : { goals: readGoals }),
     ...(readOutcome === undefined ? {} : { outcome: readOutcome }),
     // An array whatever it holds, the empty one included — see the field.

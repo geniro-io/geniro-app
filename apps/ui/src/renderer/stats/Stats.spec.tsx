@@ -152,7 +152,6 @@ function stats(overrides: Partial<UsageStatsDto> = {}): UsageStatsDto {
         recorded: 0,
         derived: 0,
       },
-      handOffs: null,
       tools: [],
       mcpServers: [],
       stages: [],

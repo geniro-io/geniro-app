@@ -22,7 +22,6 @@ const SUMMARY: TargetTeam = {
 
 const TEAM: Team = {
   name: 'Release crew',
-  mode: 'lead',
   members: [
     {
       id: 'pm',

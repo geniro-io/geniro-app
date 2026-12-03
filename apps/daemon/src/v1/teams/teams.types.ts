@@ -49,7 +49,7 @@ import type { TeamEdit } from './utils/team-edits';
  * The team domain model. A team is a set of MEMBERS — CLI coding agents, each
  * with a public role every other member sees and private instructions only it
  * reads — plus the stages a run walks, instruction blocks addressed to an
- * audience, the one trigger that starts a run and the coordination mode. Any
+ * audience and the one trigger that starts a run. Any
  * member may call any other; nothing is wired. YAML files (`*.team.yaml`) are
  * the source of truth for these shapes; SQLite stores runtime/history only.
  *
@@ -232,15 +232,6 @@ export const TeamAgentPoolMemberSchema = z
     ),
   })
   .meta({ id: 'TeamAgentPoolMember' });
-
-/**
- * How a team coordinates: `lead` — the trigger's member runs the work and
- * calls the others; `relay` — each stage is run by its responsible member and
- * handed on to the next.
- */
-export const TEAM_MODES = ['lead', 'relay'] as const;
-export const TeamModeSchema = z.enum(TEAM_MODES).meta({ id: 'TeamMode' });
-export type TeamMode = z.infer<typeof TeamModeSchema>;
 
 /** TWIN: the member limits in apps/ui/src/renderer/teams/member-validate.ts. */
 export const MAX_MEMBER_NAME_LENGTH = 80;
@@ -552,7 +543,7 @@ export const TeamStageSchema = z
       .array(z.string().min(1).refine(argvSafe, NO_CONTROL_CHARACTERS))
       .optional()
       .describe(
-        'Ids of the members responsible for this stage; the first one leads it',
+        'Ids of the members responsible for this stage, who usually move it',
       ),
     next: z
       .array(z.string().min(1))
@@ -589,9 +580,6 @@ export const TeamSchema = z
       .describe(
         'Cap on callee turns working at once across the run; omitted = the machine ceiling',
       ),
-    mode: TeamModeSchema.describe(
-      "How the team coordinates: 'lead' (the trigger's member runs the work) or 'relay' (stages pass between their responsible members)",
-    ),
     members: z.array(TeamMemberSchema),
     triggers: z
       .array(TeamTriggerSchema)
@@ -615,7 +603,6 @@ export const TeamSchema = z
  * so a field added above is accepted here too.
  */
 export const TeamYamlSchema = TeamSchema.extend({
-  mode: TeamModeSchema.default('lead'),
   members: z
     .array(
       TeamMemberSchema.extend({
@@ -710,7 +697,7 @@ export type TeamOverlayMember = z.infer<typeof TeamOverlayMemberSchema>;
  * What one project changes about a shared team it defaults to — the
  * `<userData>/teams/overlays/<slug>/<projectId>.overlay.yaml` shape and its
  * wire shape. Only listed keys override; members, stages' structure,
- * triggers, mode, identity stay the team's.
+ * triggers, identity stay the team's.
  */
 export const TeamOverlaySchema = z
   .object({
@@ -3117,9 +3104,8 @@ export type StageMoveResult =
       progress: StageProgress;
       resets: string[];
       payload: StageChangePayload;
-      /** Who leads the run after the move, and who led it before. */
+      /** The run's lead, the trigger's member; null when the trigger names no member. */
       lead: string | null;
-      previousLead: string | null;
     }
   | {
       ok: false;

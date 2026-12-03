@@ -9,7 +9,6 @@ import {
 
 const TEAM: Team = {
   name: 'Dev',
-  mode: 'lead',
   members: [
     {
       id: 'lead',

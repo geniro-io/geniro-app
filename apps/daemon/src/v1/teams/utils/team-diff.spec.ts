@@ -196,11 +196,10 @@ describe('diffTeams — members, blocks and team fields', () => {
     const members = [member('lead')];
     const diff = diffTeams(
       teamOf(members, { maxActiveTurns: 2 }),
-      teamOf(members, { maxActiveTurns: 3, mode: 'relay' }),
+      teamOf(members, { maxActiveTurns: 3 }),
     );
 
     expect(diff.teamFields).toEqual([
-      { field: 'mode', before: '"lead"', after: '"relay"' },
       { field: 'maxActiveTurns', before: '2', after: '3' },
     ]);
   });

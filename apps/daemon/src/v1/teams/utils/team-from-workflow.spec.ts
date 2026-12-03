@@ -31,7 +31,7 @@ describe('teamFromWorkflow', () => {
   it('maps the Dev Team: 6 members, Manager as trigger member, 5 blocks with their audiences, 9 stages with responsible from ownerHint', () => {
     const { team, notes } = teamFromWorkflow(DEV_TEAM_GRAPH);
 
-    expect(team.mode).toBe('lead');
+    expect(team).not.toHaveProperty('mode');
     expect(team.members.map((m) => [m.id, m.name])).toEqual([
       ['manager', 'Manager'],
       ['engineer', 'Senior Engineer'],

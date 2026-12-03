@@ -70,7 +70,6 @@ const TEAMS: TargetTeam[] = [
 const DEV_TEAM: Team = {
   name: 'Dev Team',
   description: 'Builds and reviews changes for the app.',
-  mode: 'lead',
   members: [
     {
       id: 'mira',
@@ -100,7 +99,6 @@ const DEV_TEAM: Team = {
 
 const FIGURES_TEAM: Team = {
   name: 'Figures team',
-  mode: 'lead',
   members: [
     { id: 'ada', name: 'Ada', agent: 'claude', approval: 'acceptEdits' },
   ],

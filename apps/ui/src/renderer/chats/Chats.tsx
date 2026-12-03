@@ -411,7 +411,7 @@ import {
   taskProgress,
 } from './task-payload';
 import { agentNameOf } from './team-note-author';
-import { firstMessageMemberOf, rootAgentOf, runLeadOf } from './team-root';
+import { rootAgentOf } from './team-root';
 import {
   newestDoneSeqByRun,
   threadDoneDismissalsOf,
@@ -971,7 +971,7 @@ interface RunTrigger {
 }
 
 function runTriggersOf(team: Team): RunTrigger[] {
-  const id = firstMessageMemberOf(team);
+  const id = rootAgentOf(team);
   const member = team.members.find((m) => m.id === id);
   return member === undefined
     ? []
@@ -6305,28 +6305,18 @@ export function Chats({
      * so its rows need no identity (see {@link rootAgentOf}).
      */
     rootId: string | null;
-    /** Whether the run's team hands stages between their leads. */
-    relay: boolean;
   }>({
     agents: [],
     triggers: [],
     allIds: new Set(),
     rootId: null,
-    relay: false,
   });
   /**
-   * The member a message written into the open team run goes to now — the
-   * run's lead (see {@link runLeadOf}); null for a chat and until the run's
-   * snapshot has loaded.
+   * The member a message written into the open team run goes to — the run's
+   * lead, its trigger's member; null for a chat and until the run's snapshot
+   * has loaded.
    */
-  const runLead = activeRun?.teamId
-    ? runLeadOf(activeRun.currentLead, wfNodes.allIds, wfNodes.rootId)
-    : null;
-  /** A relay run's lead by name — what the shelf chip and the placeholder say; null otherwise. */
-  const relayLeadName =
-    wfNodes.relay && runLead !== null
-      ? (wfNodes.agents.find((agent) => agent.id === runLead)?.name ?? runLead)
-      : null;
+  const runLead = activeRun?.teamId ? wfNodes.rootId : null;
   const feedIds = useMemo(
     (): string[] => (runLead === null ? [] : [runLead]),
     [runLead],
@@ -6942,7 +6932,6 @@ export function Chats({
         triggers: [],
         allIds: new Set(),
         rootId: null,
-        relay: false,
       });
       return;
     }
@@ -6960,7 +6949,6 @@ export function Chats({
           triggers: runTriggersOf(team),
           allIds: new Set(team.members.map((member) => member.id)),
           rootId: rootAgentOf(team),
-          relay: team.mode === 'relay',
         });
         setRunStageDefinitions(team.stages ?? null);
       })
@@ -6973,7 +6961,6 @@ export function Chats({
           triggers: [],
           allIds: new Set(),
           rootId: null,
-          relay: false,
         });
         // A deleted team is not a failure to report as one: the request
         // worked, the graph is simply gone. Say that in the user's terms and
@@ -12089,9 +12076,7 @@ export function Chats({
                                           activeRun?.agentKind ?? null
                                         }
                                         soloAgent={soloAgent}
-                                        soloNodeId={
-                                          wfNodes.relay ? null : wfNodes.rootId
-                                        }
+                                        soloNodeId={wfNodes.rootId}
                                       />,
                                     );
                                   }
@@ -12357,7 +12342,6 @@ export function Chats({
                                           working: streaming && !activeRunHeld,
                                           team: Boolean(activeRun?.teamId),
                                           narrow: narrowViewport,
-                                          lead: relayLeadName,
                                         }),
                                   onKeyDown: (event) => {
                                     if (handleSkillMenuKeys(event)) {
@@ -12529,12 +12513,7 @@ export function Chats({
                                 ) : activeRun?.teamId &&
                                   wfNodes.triggers.length > 0 ? (
                                   <>
-                                    <WhoChip
-                                      who={
-                                        relayLeadName ??
-                                        wfNodes.triggers[0]!.name
-                                      }
-                                    />
+                                    <WhoChip who={wfNodes.triggers[0]!.name} />
                                     <Chip className="shrink">
                                       <Zap />
                                       <span className="max-w-52 truncate">

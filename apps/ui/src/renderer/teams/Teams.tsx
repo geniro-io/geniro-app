@@ -72,7 +72,6 @@ import { AgentPoolEditor } from './agent-pool-editor';
 import { HeldProblems } from './held-problems';
 import { InstructionSizeCard } from './instruction-size-card';
 import { InstructionsCard } from './instructions-card';
-import { LeadModeControl } from './lead-mode-control';
 import { MemberMcpRow } from './member-mcp-row';
 import { MemberMeta } from './member-meta';
 import { MemberModelGroup } from './member-model-group';
@@ -1705,25 +1704,7 @@ export function Teams({
 
         <SettingsGroup
           title="Stages"
-          count={
-            stages.length === 0 ? null : (
-              <span className="whitespace-nowrap">
-                {`${stages.length}${team.mode === 'relay' ? ' · relay' : ''}`}
-              </span>
-            )
-          }
-          actions={
-            stages.length > 0 || team.mode === 'relay' ? (
-              <span className="max-sm:hidden">
-                <LeadModeControl
-                  mode={team.mode}
-                  onChange={(mode) =>
-                    editTeam((current) => ({ ...current, mode }))
-                  }
-                />
-              </span>
-            ) : null
-          }>
+          count={stages.length === 0 ? null : stages.length}>
           <div data-slot="team-stages" className="flex flex-col gap-[8px]">
             <StageJourney
               stages={stages}
@@ -2096,8 +2077,6 @@ export function Teams({
         triggerMemberId={handlerKnown}
         initialSelectedId={stagesDialog?.stageId ?? null}
         addOnOpen={stagesDialog?.add ?? false}
-        mode={team.mode}
-        onModeChange={(mode) => editTeam((current) => ({ ...current, mode }))}
         onClose={() => setStagesDialog(null)}
         onSave={(saved) => {
           editTeam((current) => ({

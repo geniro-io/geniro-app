@@ -208,7 +208,6 @@ import { HostWakeGraphDelivery } from './host-wake-graph-delivery.service';
 import { InstructionSizesService } from './instruction-sizes.service';
 import { RunTeamService } from './run-team.service';
 import { StageService } from './stage.service';
-import { StageWakeService } from './stage-wake.service';
 import { TeamExecutorService } from './team-executor.service';
 import type { TeamHealthService } from './team-health.service';
 import { TeamOverlayService } from './team-overlay.service';
@@ -3222,11 +3221,6 @@ describe('TeamExecutorService', () => {
         teamOf([member('a')], { name: 'bare', triggers: [] }),
       ),
     ).rejects.toMatchObject({ errorCode: 'TEAM_TRIGGER_COUNT' });
-    await expect(
-      service.assertRunnable(
-        teamOf([member('a')], { name: 'relay', mode: 'relay' }),
-      ),
-    ).resolves.toMatchObject({ dropped: [] });
     await expect(
       service.assertRunnable(teamOf([member('a')], { name: 'ok' })),
     ).resolves.toMatchObject({ dropped: [] });
@@ -24048,102 +24042,36 @@ describe('TeamExecutorService — team stages', () => {
   });
 });
 
-describe('TeamExecutorService — relay mode', () => {
-  const RELAY: Team = teamOf(
+describe('TeamExecutorService — the lead is the trigger member', () => {
+  const TEAM: Team = teamOf(
     [
       member('ada', { name: 'Ada', instructions: 'You Ada.' }),
       member('bob', { name: 'Bob', instructions: 'You Bob.' }),
       member('cy', { name: 'Cy', instructions: 'You Cy.' }),
     ],
     {
-      name: 'relay',
-      mode: 'relay',
+      name: 'lead',
       stages: [
         {
           id: 'plan',
           title: 'Plan',
           goal: 'a plan',
-          responsible: ['ada'],
+          responsible: ['bob'],
           next: ['build'],
         },
-        {
-          id: 'build',
-          title: 'Build',
-          goal: 'built',
-          responsible: ['bob', 'cy'],
-          next: ['review'],
-        },
-        {
-          id: 'review',
-          title: 'Review',
-          goal: 'approved',
-          responsible: ['bob'],
-        },
+        { id: 'build', title: 'Build', goal: 'built', responsible: ['cy'] },
       ],
     },
   );
 
-  /** A harness with the stage wakes and the host-wake delivery wired, as the module wires them. */
-  function relaySetup(opts: Parameters<typeof setup>[1] = {}) {
-    const harness = setup(4870, opts);
-    const wakes = new HostWakeBus();
-    new HostWakeGraphDelivery(
-      wakes,
-      harness.service,
-      harness.sessions,
-    ).onModuleInit();
-    new StageWakeService(
-      harness.stages,
-      harness.service,
-      wakes,
-      { publishRunStatus: () => undefined } as unknown as AgentEventBus,
-      harness.teamNotes,
-    ).onModuleInit();
-    return harness;
-  }
-
-  const handOffRows = (itemDao: FakeItemDao, runId: string) =>
-    itemDao.items
-      .filter((item) => item.runId === runId && item.kind === 'stage_change')
-      .map((item) => JSON.parse(item.payload) as Record<string, unknown>)
-      .filter((payload) => payload.action === 'handoff');
-
-  /** Answer every turn from `from` on, the nudge a settle may start included. */
-  async function answerAll(claude: FakeAdapter, from: number): Promise<void> {
-    for (let index = from; index < claude.starts.length; index += 1) {
-      completeTurn(claude.starts[index]!, `R${index}`);
-      await drain();
-    }
-  }
-
-  async function handedToBob() {
-    const harness = relaySetup();
-    const run = await harness.service.startRun({
-      slug: 'relay',
-      team: RELAY,
-      cwd: dir,
-      prompt: 'ship the feature',
-    });
-    await drain();
-    const ada = turnsOf(harness.claude, 'You Ada.')[0]!;
-    const moved = await harness.stages.move(
-      run.id,
-      { action: 'complete', stage: 'plan', text: 'planned it in PLAN.md' },
-      { kind: 'agent', nodeId: 'ada' },
-    );
-    expect(moved.ok).toBe(true);
-    await drain();
-    return { ...harness, run, ada };
-  }
-
-  it('moves the lead-only team tools to the new lead on a hand-off', async () => {
+  it('offers the lead-only team tools to the trigger member alone, whoever a stage names', async () => {
     const teamProposals = new TeamProposalBroker();
     const projectInstructionCards = new ProjectInstructionsBroker();
-    const harness = relaySetup({ teamProposals, projectInstructionCards });
+    const harness = setup(4870, { teamProposals, projectInstructionCards });
     harness.service.useLeadProjectCards(async () => ({ status: 'posted' }));
     const run = await harness.service.startRun({
-      slug: 'relay',
-      team: RELAY,
+      slug: 'lead',
+      team: TEAM,
       cwd: dir,
       prompt: 'ship the feature',
     });
@@ -24151,288 +24079,60 @@ describe('TeamExecutorService — relay mode', () => {
     expect(teamProposals.canPropose(run.id, 'ada', null)).toBe(true);
     expect(teamProposals.canPropose(run.id, 'bob', null)).toBe(false);
     expect(teamProposals.canPropose(run.id, 'cy', null)).toBe(false);
-
-    const moved = await harness.stages.move(
-      run.id,
-      { action: 'complete', stage: 'plan', text: 'planned' },
-      { kind: 'agent', nodeId: 'ada' },
-    );
-    expect(moved.ok).toBe(true);
-    await drain();
-    expect(turnsOf(harness.claude, 'You Bob.')).toHaveLength(1);
-
-    expect(teamProposals.canPropose(run.id, 'bob', null)).toBe(true);
-    expect(teamProposals.canPropose(run.id, 'ada', null)).toBe(false);
-    expect(projectInstructionCards.canPropose(run.id, 'bob', null)).toBe(true);
-    expect(projectInstructionCards.canPropose(run.id, 'ada', null)).toBe(false);
-  });
-
-  it('offers the lead-only team tools to the starting lead of a relay team with no stages', async () => {
-    const teamProposals = new TeamProposalBroker();
-    const projectInstructionCards = new ProjectInstructionsBroker();
-    const harness = relaySetup({ teamProposals, projectInstructionCards });
-    harness.service.useLeadProjectCards(async () => ({ status: 'posted' }));
-    const run = await harness.service.startRun({
-      slug: 'relay',
-      team: teamOf(RELAY.members, { name: 'relay', mode: 'relay' }),
-      cwd: dir,
-      prompt: 'ship the feature',
-    });
-    await drain();
-
-    expect(teamProposals.canPropose(run.id, 'ada', null)).toBe(true);
     expect(projectInstructionCards.canPropose(run.id, 'ada', null)).toBe(true);
-    expect(teamProposals.canPropose(run.id, 'bob', null)).toBe(false);
+    expect(projectInstructionCards.canPropose(run.id, 'bob', null)).toBe(false);
+    expect(turnsOf(harness.claude, 'You Bob.')).toHaveLength(0);
   });
 
-  it("moves the right to write the run's goals to the new lead on a hand-off, and refuses the former lead", async () => {
+  it("gives the right to write the run's goals to the trigger member alone", async () => {
     const goalWriters = new GoalWritersBroker();
-    const harness = relaySetup({ goalWriters });
+    const harness = setup(4870, { goalWriters });
     const run = await harness.service.startRun({
-      slug: 'relay',
-      team: RELAY,
+      slug: 'lead',
+      team: TEAM,
       cwd: dir,
       prompt: 'ship the feature',
     });
     await drain();
     expect(goalWriters.canWrite(run.id, 'ada', null)).toBe(true);
+    expect(goalWriters.canWrite(run.id, 'ada', 'call-1')).toBe(false);
     expect(goalWriters.canWrite(run.id, 'bob', null)).toBe(false);
-    expect(goalWriters.canWrite(run.id, 'cy', null)).toBe(false);
-
-    const moved = await harness.stages.move(
-      run.id,
-      { action: 'complete', stage: 'plan', text: 'planned' },
-      { kind: 'agent', nodeId: 'ada' },
-    );
-    expect(moved.ok).toBe(true);
-    await drain();
-    expect(turnsOf(harness.claude, 'You Bob.')).toHaveLength(1);
-
-    expect(goalWriters.canWrite(run.id, 'bob', null)).toBe(true);
-    expect(goalWriters.canWrite(run.id, 'bob', 'call-1')).toBe(false);
-    expect(goalWriters.canWrite(run.id, 'ada', null)).toBe(false);
     expect(goalWriters.canWrite(run.id, 'cy', null)).toBe(false);
     expect(goalWriters.isTeamMember(run.id, 'ada')).toBe(true);
   });
 
-  it('hands the run to the next stage lead on move_stage with a brief', async () => {
-    const { claude, itemDao, runDao, run, ada } = await handedToBob();
-    expect(ada.input.prompt.startsWith('ship the feature')).toBe(true);
-    expect(ada.input.stageMapPrompt).toContain('led by Ada');
-
-    const [bob] = turnsOf(claude, 'You Bob.');
-    expect(bob).toBeDefined();
-    expect(bob!.input.prompt).toContain(
-      'You (Bob) lead the run now, handed over from Ada.',
-    );
-    expect(bob!.input.prompt).toContain('Now: Build (build) (2/3).');
-    expect(bob!.input.prompt).toContain('Involve: Cy');
-    expect(bob!.input.prompt).toContain(
-      'The run\'s request: "ship the feature"',
-    );
-    expect(bob!.input.prompt).toContain(
-      '- Plan — done by Ada: "planned it in PLAN.md"',
-    );
-    expect(bob!.input.resumeSessionId ?? null).toBeNull();
-    expect(handOffRows(itemDao, run.id)).toEqual([
-      expect.objectContaining({
-        lead: 'bob',
-        stageId: 'build',
-        by: { kind: 'system' },
-      }),
-    ]);
-    expect(runDao.runs.get(run.id)!.currentLead).toBe('bob');
-    expect(ada.sendUserMessage).not.toHaveBeenCalled();
-    completeTurn(ada, 'handed on');
-    completeTurn(bob!, 'building');
-    await drain();
-  });
-
-  it('keeps the same conversation when consecutive stages share a lead', async () => {
-    const { claude, itemDao, stages, run, ada } = await handedToBob();
-    const [bob] = turnsOf(claude, 'You Bob.');
-    bob!.emit({ type: 'session', sessionId: 'sess-bob' });
-    completeTurn(ada, 'handed on');
-    await drain();
-    const before = claude.starts.length;
-
-    const moved = await stages.move(
-      run.id,
-      { action: 'complete', stage: 'build', text: 'built it' },
-      { kind: 'agent', nodeId: 'bob' },
-    );
-    expect(moved).toMatchObject({ ok: true, lead: 'bob', previousLead: 'bob' });
-    await drain();
-    expect(claude.starts).toHaveLength(before);
-    expect(handOffRows(itemDao, run.id)).toHaveLength(1);
-    completeTurn(bob!, 'reviewing');
-    await drain();
-  });
-
-  it('routes a user message to the current lead', async () => {
-    const { claude, service, run, ada } = await handedToBob();
-    const [bob] = turnsOf(claude, 'You Bob.');
-    bob!.emit({ type: 'session', sessionId: 'sess-bob' });
-    await drain();
-
-    await service.sendMessage(run.id, 'use the old API', [], 'mid-1');
-    await drain();
-    expect(bob!.sendUserMessage).toHaveBeenCalledWith(
-      expect.objectContaining({ text: 'use the old API' }),
-    );
-    expect(ada.sendUserMessage).not.toHaveBeenCalled();
-
-    await answerAll(claude, 0);
-    expect(turnsOf(claude, 'You Bob.').at(-1)!.input.prompt).toContain(
-      'Stage Build is still open',
-    );
-    await service.sendMessage(run.id, 'and add tests', [], 'after-1');
-    await drain();
-    const next = claude.starts.at(-1)!;
-    expect(next.input.systemPrompt).toBe('You Bob.');
-    expect(next.input.prompt.startsWith('and add tests')).toBe(true);
-    expect(next.input.resumeSessionId).toBe('sess-bob');
-    expect(turnsOf(claude, 'You Ada.')).toHaveLength(1);
-    completeTurn(next, 'done');
-    await drain();
-  });
-
-  it('records the first stage’s lead as the run’s lead, and continues an idle run only through the lead', async () => {
-    const { service, claude, runDao } = relaySetup();
+  it('continues an idle run only through the trigger member', async () => {
+    const { service, claude } = setup(4870);
     const run = await service.startRun({
-      slug: 'relay',
-      team: { ...RELAY, triggers: [{ kind: 'first-message', member: 'cy' }] },
+      slug: 'lead',
+      team: { ...TEAM, triggers: [{ kind: 'first-message', member: 'cy' }] },
       cwd: dir,
       prompt: 'go',
     });
-    expect(runDao.runs.get(run.id)!.currentLead).toBe('ada');
     await drain();
     expect(claude.starts.map((turn) => turn.input.systemPrompt)).toEqual([
-      'You Ada.',
+      'You Cy.',
     ]);
-    await answerAll(claude, 0);
+    completeTurn(claude.starts[0]!, 'done');
+    await drain();
     const before = claude.starts.length;
 
     await expect(
-      service.continueAsHost(run.id, 'cy', 'wake cy', {
+      service.continueAsHost(run.id, 'ada', 'wake ada', {
         severity: 'info',
         message: 'x',
       }),
     ).resolves.toBe(false);
     await expect(
-      service.continueAsHost(run.id, 'ada', 'The user reopened Plan', {
+      service.continueAsHost(run.id, 'cy', 'The user reopened Plan', {
         severity: 'info',
         message: 'x',
       }),
     ).resolves.toBe(true);
     await drain();
     expect(claude.starts).toHaveLength(before + 1);
-    expect(claude.starts.at(-1)!.input.systemPrompt).toBe('You Ada.');
-    await answerAll(claude, before);
-  });
-
-  it('holds a message until the new lead’s hand-off turn has opened, so the brief comes first', async () => {
-    const { service, claude, stages } = relaySetup();
-    const run = await service.startRun({
-      slug: 'relay',
-      team: RELAY,
-      cwd: dir,
-      prompt: 'ship the feature',
-    });
-    await drain();
-    await stages.move(
-      run.id,
-      { action: 'complete', stage: 'plan', text: 'planned it' },
-      { kind: 'agent', nodeId: 'ada' },
-    );
-    await expect(
-      service.sendMessage(run.id, 'too early', [], 'early-1'),
-    ).rejects.toMatchObject({ errorCode: 'RUN_BUSY' });
-    await drain();
-    const [bob] = turnsOf(claude, 'You Bob.');
-    expect(bob!.input.prompt).toContain('You (Bob) lead the run now');
-    expect(bob!.input.prompt).not.toContain('too early');
-
-    await service.sendMessage(run.id, 'now it can', [], 'later-1');
-    await drain();
-    expect(bob!.sendUserMessage).toHaveBeenCalledWith(
-      expect.objectContaining({ text: 'now it can' }),
-    );
-    await answerAll(claude, 0);
-  });
-
-  it('counts a lead the run returns to while its own turn still runs, and never a former lead woken by its monitor', async () => {
-    const { service, claude, stages, run, rootsEvents } = await handedToBob();
-    const roots = () =>
-      rootsEvents.filter((event) => event.runId === run.id).at(-1)
-        ?.rootsWorking;
-    const reopened = await stages.move(
-      run.id,
-      { action: 'reopen', stage: 'plan', text: 'redo the plan' },
-      { kind: 'agent', nodeId: 'bob' },
-    );
-    expect(reopened).toMatchObject({ ok: true, lead: 'ada' });
-    expect(roots()).toBe(1);
-    await answerAll(claude, 0);
-    expect(roots()).toBe(0);
-
-    await stages.move(
-      run.id,
-      { action: 'complete', stage: 'plan', text: 'planned again' },
-      { kind: 'agent', nodeId: 'ada' },
-    );
-    await drain();
-    await answerAll(claude, 0);
-    expect(roots()).toBe(0);
-    const before = claude.starts.length;
-    expect(
-      service.wakeConversation(run.id, 'ada', 'CI output', {
-        severity: 'info',
-        message: 'CI · monitor m1: 1 line.',
-        monitors: [],
-        woke: true,
-      }),
-    ).toBe('woken');
-    await drain();
-    expect(claude.starts.at(before)?.input.systemPrompt).toBe('You Ada.');
-    expect(roots()).toBe(0);
-    await answerAll(claude, before);
-  });
-
-  it('resumes a non-trigger lead after a daemon restart', async () => {
-    const { claude, callBroker, stages, run, itemDao } = await handedToBob();
-    const [bob] = turnsOf(claude, 'You Bob.');
-    bob!.emit({ type: 'session', sessionId: 'sess-bob' });
-    await answerAll(claude, 0);
-    callBroker.unregisterRun(run.id);
-    stages.forget(run.id);
-    await drain();
-    const walked = claude.starts.length;
-
-    callBroker.restoreResetWakes(run.id, [
-      {
-        instant: Date.now() - 120_000,
-        continuesAt: Date.now() - 60_000,
-        resetsAt: '6:10pm (UTC)',
-        owners: [{ owner: 'bob', calls: [{ callId: 'call-3', callee: 'Cy' }] }],
-      },
-    ]);
-    await new Promise((resolve) => {
-      setTimeout(resolve, 5);
-    });
-    await drain();
-
-    const resumed = claude.starts[walked];
-    expect(resumed?.input.systemPrompt).toBe('You Bob.');
-    expect(resumed?.input.resumeSessionId).toBe('sess-bob');
-    expect(resumed?.input.prompt).toContain('thread: "call-3"');
-    expect(
-      itemDao.items.some(
-        (item) =>
-          item.runId === run.id && item.payload.includes('"unreachable"'),
-      ),
-    ).toBe(false);
-    completeTurn(resumed!, 'done');
+    expect(claude.starts.at(-1)!.input.systemPrompt).toBe('You Cy.');
+    completeTurn(claude.starts.at(-1)!, 'done');
     await drain();
   });
 
@@ -25512,7 +25212,6 @@ describe('TeamExecutorService — chat teams', () => {
     expect(promoted).toMatchObject({
       teamId: `chat:${chat.id}`,
       teamOrigin: 'chat',
-      currentLead: 'agent',
     });
     expect(promoted?.teamSnapshot).toBe(promoted?.teamBaseSnapshot);
     expect(typeof opened).toBe('number');

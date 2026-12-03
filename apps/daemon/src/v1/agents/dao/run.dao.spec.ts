@@ -1763,7 +1763,6 @@ describe('RunDao (in-memory sqlite)', () => {
       teamBaseSnapshot: '{"name":"Builders"}',
       teamOverlaySnapshot: null,
       teamDeparted: null,
-      currentLead: 'agent',
       agentKind: null,
       approval: null,
     };
@@ -1786,7 +1785,6 @@ describe('RunDao (in-memory sqlite)', () => {
         teamOrigin: 'chat',
         teamSnapshot: '{"name":"Builders"}',
         teamBaseSnapshot: '{"name":"Builders"}',
-        currentLead: 'agent',
         agentKind: null,
         approval: null,
       });

@@ -48,7 +48,6 @@ interface Harness {
   run: {
     stageProgress: string | null;
     teamId: string | null;
-    currentLead?: string | null;
   };
   announced: RunStatusEvent[];
   archive: () => Promise<void>;
@@ -147,14 +146,13 @@ function setUp(
     },
     updateWithoutActivity: async (
       _id: string,
-      data: { stageProgress: string; currentLead: string | null },
+      data: { stageProgress: string },
     ) => {
       if (harness.failColumn) {
         throw new Error('the column is locked');
       }
       harness.log.push('column');
       harness.run.stageProgress = data.stageProgress;
-      harness.run.currentLead = data.currentLead;
     },
   } as unknown as RunDao;
   const seqs = {
@@ -516,7 +514,6 @@ describe('StageService.current', () => {
     const restarted = h.fresh();
     const loaded = await restarted.current('run-1');
     expect(loaded?.progress.current).toBe('fix');
-    expect(loaded?.leadId).toBe(null);
     expect(restarted.canUse('run-1', 'lead')).toBe(false);
     expect(h.run.stageProgress).toBe(column);
     expect(h.announced).toHaveLength(1);
@@ -576,11 +573,10 @@ describe('StageService cache lifetime', () => {
     text: 'x',
   };
 
-  it('caches the run’s lead with its stages and progress', async () => {
+  it('caches the run’s stages with its progress', async () => {
     const h = setUp(STAGES, { withLead: true });
     await h.service.move('run-1', MOVE, AGENT);
     const cached = h.service.cached('run-1');
-    expect(cached?.leadId).toBe('lead');
     expect(cached?.progress.current).toBe('fix');
     expect(cached?.stages.map((stage) => stage.id)).toEqual(
       STAGES.map((stage) => stage.id),
@@ -961,44 +957,36 @@ describe('StageService generations', () => {
   });
 });
 
-describe('StageService in relay mode', () => {
-  const RELAY = teamOf([member('lead'), member('fixer'), member('reviewer')], {
-    mode: 'relay',
-    stages: STAGES.map((stage) =>
-      stage.id === 'fix'
-        ? { ...stage, responsible: ['fixer'] }
-        : stage.id === 'review'
-          ? { ...stage, responsible: ['reviewer'] }
-          : { ...stage, responsible: ['lead'] },
-    ),
-  });
+describe('StageService with responsible members', () => {
+  const STAFFED = teamOf(
+    [member('lead'), member('fixer'), member('reviewer')],
+    {
+      stages: STAGES.map((stage) =>
+        stage.id === 'fix'
+          ? { ...stage, responsible: ['fixer'] }
+          : stage.id === 'review'
+            ? { ...stage, responsible: ['reviewer'] }
+            : { ...stage, responsible: ['lead'] },
+      ),
+    },
+  );
 
-  it('writes the lead with the progress, announces it, and rewrites a stale lead on a cold read', async () => {
-    const h = setUp(STAGES, { team: RELAY });
+  it('names the trigger member as the lead whatever stage is next, and writes only the move', async () => {
+    const h = setUp(STAGES, { team: STAFFED });
     const moved = await h.service.move(
       'run-1',
       { action: 'complete', stage: 'investigation', next: 'fix', text: 'x' },
       AGENT,
     );
-    expect(moved).toMatchObject({
-      ok: true,
-      lead: 'fixer',
-      previousLead: 'lead',
-    });
-    expect(h.run.currentLead).toBe('fixer');
-    expect(h.announced.at(-1)).toMatchObject({ currentLead: 'fixer' });
-
-    h.run.currentLead = 'lead';
-    const before = h.announced.length;
-    const loaded = await h.fresh().current('run-1');
-    expect(loaded?.leadId).toBe('fixer');
-    expect(h.run.currentLead).toBe('fixer');
-    expect(h.announced.length).toBe(before + 1);
+    expect(moved).toMatchObject({ ok: true, lead: 'lead' });
+    expect(moved).not.toHaveProperty('previousLead');
+    expect(h.rows.map((row) => row.payload.action)).toEqual(['complete']);
+    expect(h.announced.at(-1)).not.toHaveProperty('currentLead');
   });
 
   it('keeps a written move when a move listener throws', async () => {
     vi.spyOn(Logger.prototype, 'error').mockImplementation(() => {});
-    const h = setUp(STAGES, { team: RELAY });
+    const h = setUp(STAGES, { team: STAFFED });
     h.service.onMoved(() => {
       throw new Error('listener boom');
     });
@@ -1011,7 +999,6 @@ describe('StageService in relay mode', () => {
     );
     expect(moved.ok).toBe(true);
     expect(h.rows).toHaveLength(1);
-    expect(h.run.currentLead).toBe('fixer');
-    expect(heard).toEqual(['fixer']);
+    expect(heard).toEqual(['lead']);
   });
 });

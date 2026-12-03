@@ -1488,7 +1488,6 @@ describe('Projects page', () => {
   describe('when the default is a team', () => {
     const CREW = {
       name: 'Crew',
-      mode: 'lead',
       members: [
         {
           id: 'lead',

@@ -46,7 +46,6 @@ function chatRun(overrides: Partial<Run> = {}): Run {
     teamOrigin: null,
     teamSnapshot: null,
     teamDeparted: null,
-    currentLead: null,
     approval: 'plan',
     agentKind: 'claude',
     model: 'sonnet',
@@ -71,7 +70,6 @@ function teamRunOf(runId: string, team: Team): Run {
     teamId: `chat:${runId}`,
     teamOrigin: 'chat',
     teamSnapshot: JSON.stringify(team),
-    currentLead: 'agent',
   });
 }
 

@@ -11,12 +11,7 @@ import {
   WHAT_GOES_WHERE,
 } from '../../agents/utils/any-team-or-project';
 import { builderChatAnalysisGuide } from '../../agents/utils/thread-analysis-guide';
-import {
-  type ApprovalMode,
-  ApprovalModeSchema,
-  TEAM_MODES,
-  type TeamMode,
-} from '../teams.types';
+import { type ApprovalMode, ApprovalModeSchema } from '../teams.types';
 
 /**
  * What geniro tells the agent behind the team builder's chat panel.
@@ -35,17 +30,10 @@ import {
  * from the validator (`teamJsonSchema`), and the brief only points at it,
  * because a hand-written field list drifts the first time a field is added.
  * What the schema cannot carry is rendered from the constants that define it:
- * the meaning of each mode and approval mode is a `Record` over that enum, so
+ * the meaning of each approval mode is a `Record` over that enum, so
  * a new one fails the build until it is described here. The team rules are
  * `team-validate.ts`'s, stated in prose — change one there, change it here.
  */
-
-/** What each coordination mode means for a run. */
-const MODE_MEANING: Record<TeamMode, string> = {
-  lead: 'the member the first message goes to runs the whole job and calls the others as it decides; the others run only when called. The only mode a run takes today.',
-  relay:
-    'each stage is run by its first responsible member and handed on to the next stage’s — not available yet; a team set to it does not start.',
-};
 
 /** What each approval mode means for a run. */
 const APPROVAL_MEANING: Record<ApprovalMode, string> = {
@@ -76,7 +64,7 @@ own ids:
 - \`instructionBlocks\`: blocks only this project's runs carry, shaped like
   the team's (\`id\`, \`title\`, \`text\`, \`audience\`).
 
-Members, stages, the trigger, the mode, names, roles and avatars are shared
+Members, stages, the trigger, names, roles and avatars are shared
 and cannot be changed per project.`;
 
 export interface BuilderOverlayRef {
@@ -242,9 +230,9 @@ from what each one's role says. A member never calls one that is waiting on
 its own answer.
 
 - \`triggers\`: exactly one, \`{kind: first-message, member: <id>}\` — the
-  member the user's first message and every later one go to.
-- \`mode\`:
-${TEAM_MODES.map((mode) => `  - ${mode}: ${MODE_MEANING[mode]}`).join('\n')}
+  member the user's first message and every later one go to. That member runs
+  the whole job and calls the others as it decides; the others run only when
+  called.
 - A member's \`approval\`:
 ${ApprovalModeSchema.options.map((mode) => `  - ${mode}: ${APPROVAL_MEANING[mode]}`).join('\n')}
 - \`instructionBlocks\`: text added to the instructions of its \`audience\` —
@@ -282,8 +270,8 @@ review"), write it as stages:
 - exactly one stage starts the walk, and the stages never loop back;
 - the walk ends when the last stage is completed, so add no closing "Done" or
   "Finished" stage: one nobody completes leaves the run with an open stage;
-- \`responsible\` lists the members that do the stage, the first one leading
-  it; leave it out when any member may.
+- \`responsible\` lists the members that do the stage and usually move it;
+  leave it out when any member may.
 
 WRITING THE TEXT INSIDE IT
 Every \`role\`, \`instructions\`, \`character\` and instruction block is text an
@@ -322,7 +310,7 @@ to optimize or review the team, apply all of the above throughout.
 A NEW TEAM
 When the file has no members yet, or the user asks for one from scratch, read
 the schema and propose every part of it on one ${HOST_PROPOSE_TEAM_TOOL} card,
-one path edit each: \`name\`, a one-line \`description\`, \`mode: lead\`, the
+one path edit each: \`name\`, a one-line \`description\`, the
 \`members\` (each with a name, role and instructions), the \`triggers\` naming
 the member that coordinates, and any \`instructionBlocks\` and \`stages\`.
 </team-editing>

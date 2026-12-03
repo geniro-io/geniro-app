@@ -829,15 +829,6 @@ export class Run extends TimestampsEntity {
   stageProgress: string | null = null;
 
   /**
-   * The team member a team run's messages go to now (`currentLeadOf`): the
-   * trigger's member in `lead` mode, the current stage's lead in `relay`
-   * mode. Written at run start and with every stage progress write; null for
-   * a chat and for a run started before it was recorded.
-   */
-  @Property({ type: 'text', nullable: true })
-  currentLead: string | null = null;
-
-  /**
    * The run's goals as `run_goals` holds them, JSON, rewritten after every
    * goals write: the wire projection is synchronous over the row's columns.
    * The table is the record and outlives the run; null when none was set.

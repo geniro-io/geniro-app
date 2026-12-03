@@ -4,7 +4,6 @@ import {
   ApprovalModeSchema,
   InstructionBlockSchema,
   TEAM_AGENT_KINDS,
-  TEAM_MODES,
   TEAM_TRIGGER_KINDS,
   TeamAgentPoolMemberSchema,
   TeamMemberSchema,
@@ -47,7 +46,7 @@ describe('teamJsonSchema', () => {
   it('carries every value of the enums the validator accepts', () => {
     expect(SCHEMA.$defs.AgentKind!.enum).toEqual([...TEAM_AGENT_KINDS]);
     expect(SCHEMA.$defs.ApprovalMode!.enum).toEqual(ApprovalModeSchema.options);
-    expect(SCHEMA.$defs.TeamMode!.enum).toEqual([...TEAM_MODES]);
+    expect(SCHEMA.$defs).not.toHaveProperty('TeamMode');
     expect(SCHEMA.$defs.TeamTrigger!.properties.kind).toMatchObject({
       enum: [...TEAM_TRIGGER_KINDS],
     });

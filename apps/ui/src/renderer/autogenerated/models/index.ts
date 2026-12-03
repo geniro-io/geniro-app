@@ -4637,12 +4637,6 @@ export interface CommandCenterCardRun {
      */
     stages: StageProgress | null;
     /**
-     * 
-     * @type {string}
-     * @memberof CommandCenterCardRun
-     */
-    currentLead: string | null;
-    /**
      * The run's goals as the goals tool and the user left them, open and closed
      * @type {Array<RunGoal>}
      * @memberof CommandCenterCardRun
@@ -16202,12 +16196,6 @@ export interface RunDto {
      */
     stages: StageProgress | null;
     /**
-     * 
-     * @type {string}
-     * @memberof RunDto
-     */
-    currentLead: string | null;
-    /**
      * The run's goals as the goals tool and the user left them, open and closed
      * @type {Array<RunGoal>}
      * @memberof RunDto
@@ -21046,12 +21034,6 @@ export interface Team {
      */
     maxActiveTurns?: number;
     /**
-     * How the team coordinates: 'lead' (the trigger's member runs the work) or 'relay' (stages pass between their responsible members)
-     * @type {TeamMode}
-     * @memberof Team
-     */
-    mode: TeamMode;
-    /**
      * 
      * @type {Array<TeamMember>}
      * @memberof Team
@@ -21377,17 +21359,6 @@ export interface TeamMember {
     pool?: Array<TeamAgentPoolMember>;
 }
 
-
-
-/**
- * 
- * @export
- */
-export const TeamMode = {
-    Lead: 'lead',
-    Relay: 'relay'
-} as const;
-export type TeamMode = typeof TeamMode[keyof typeof TeamMode];
 
 /**
  * 
@@ -21865,7 +21836,7 @@ export interface TeamStage {
      */
     requireGoals?: boolean;
     /**
-     * Ids of the members responsible for this stage; the first one leads it
+     * Ids of the members responsible for this stage, who usually move it
      * @type {Array<string>}
      * @memberof TeamStage
      */
@@ -22491,12 +22462,6 @@ export interface ThreadMetrics {
      */
     outcomes: ThreadOutcomeCounts;
     /**
-     * 
-     * @type {number}
-     * @memberof ThreadMetrics
-     */
-    handOffs: number | null;
-    /**
      * most called first
      * @type {Array<ToolUse>}
      * @memberof ThreadMetrics
@@ -23029,12 +22994,6 @@ export interface ThreadOverviewDtoAnalysisAnalysis {
      * @memberof ThreadOverviewDtoAnalysisAnalysis
      */
     stages: StageProgress | null;
-    /**
-     * 
-     * @type {string}
-     * @memberof ThreadOverviewDtoAnalysisAnalysis
-     */
-    currentLead: string | null;
     /**
      * The run's goals as the goals tool and the user left them, open and closed
      * @type {Array<RunGoal>}

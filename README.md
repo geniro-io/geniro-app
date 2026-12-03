@@ -75,7 +75,7 @@ bash /tmp/geniro-install.sh
 > [!NOTE]
 > The app is signed but not notarized. Both methods above handle macOS quarantine, so install with one of them. Updates install from inside the app. If an update cannot replace your copy, run `brew upgrade --cask geniro` or the script again.
 
-**First run:** a four-step setup guide shows how a team works, connects your agent CLIs, sets up profiles and starts your first chat or team; A missing CLI installs with one press, from onboarding or from Settings. No terminal needed.
+**First run:** a six-step setup guide says what Geniro is, plays a short animated tour of its main features (chats, your agents, teams, teams on the fly, the command center, the task board, memory and knowledge, lessons and analysis), connects your agent CLIs, sets up profiles, lets you switch the important settings on or off — each with a one-line explanation and a **Why?** — and starts your first chat or team. A missing CLI installs with one press, from onboarding or from Settings. No terminal needed. The tour opens again any time from **Help → Geniro guide**.
 
 ## ✨ What's inside
 
@@ -191,6 +191,12 @@ After an update, Geniro opens a dialog in the middle of the window with the vers
 
 <b>🔍 Review changes</b><br>
 Press a thread's changes chip to read everything it changed as a GitHub-style diff with line numbers and highlighting. Tick files Viewed, comment on a line, a range or a whole file right in the diff, and send the comments to the agent as one review; it answers under each one. Until you send them, the changes chip says how many comments are not sent. Comments stay in Geniro, never in git.
+
+</td>
+<td valign="top">
+
+<b>🧭 Geniro guide</b><br>
+Help → Geniro guide opens the onboarding's feature tour over the app: each main feature as a short scene on sample data, with an example and where to find it. After the update that brings it, it opens once by itself.
 
 </td>
 </tr>
@@ -541,7 +547,7 @@ Start [Ollama](https://ollama.com) on your Mac and download a model that support
 
 ## 📱 Your phone
 
-In **Settings → Remote access**, scan the QR code and enter the pairing code shown on your Mac. Your phone opens the same live chats, teams, board and projects over your Wi-Fi, with five tabs along the bottom — Chats, Command, Tasks, Teams and More (Projects, Knowledge, Stats and Settings); inside a chat they step aside for the message box. For access away from home, **Get an address** starts the `cloudflared` or `ngrok` you already have installed and opens a tunnel from the Mac. The address appears only once the Mac has reached itself through it from the internet, so it opens on your phone the first time; if it does not answer within 5 minutes, the panel says which part failed and asks you to get a new address. On a network where the Mac cannot run that check, the address appears after about 30 seconds with a warning that it could not be verified.
+Remote access is off on a new install: turn it on in onboarding's Settings step or in **Settings → Remote access**. There, scan the QR code and enter the pairing code shown on your Mac. Your phone opens the same live chats, teams, board and projects over your Wi-Fi, with five tabs along the bottom — Chats, Command, Tasks, Teams and More (Projects, Knowledge, Stats and Settings); inside a chat they step aside for the message box. For access away from home, **Get an address** starts the `cloudflared` or `ngrok` you already have installed and opens a tunnel from the Mac. The address appears only once the Mac has reached itself through it from the internet, so it opens on your phone the first time; if it does not answer within 5 minutes, the panel says which part failed and asks you to get a new address. On a network where the Mac cannot run that check, the address appears after about 30 seconds with a warning that it could not be verified.
 
 To stay quick on a phone, a long chat opens on its newest 250 items (scroll up for more), and everything the Mac sends is compressed. The row of chips above the message box scrolls sideways when it holds more than fits. On a tablet or phone, when the chat is short — a tablet in landscape — a question waiting on you stays in the conversation at its place instead of being pinned above the message box, so the whole chat scrolls; on the Mac it stays pinned. There, too, a page an agent published shows its top in the chat without a scroll of its own, fading out with **Open full screen** when it is longer, so a swipe over it scrolls the chat while taps on it still work.
 

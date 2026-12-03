@@ -6799,7 +6799,7 @@ describe('Chats team runs', () => {
     expect(block?.textContent).not.toContain('1214');
   });
 
-  it('states each instance’s and each card’s spend over the WHOLE run, from the daemon’s totals', async () => {
+  it('states a card’s spend over the WHOLE run, from the daemon’s totals, and not again on its only instance', async () => {
     // REPORTED: "we always need real cost everywhere it is shown, based on all
     // messages". The window's fold summed only the loaded page, so a call
     // older than it showed no spend at all and the card a fraction of its cost.
@@ -6870,7 +6870,7 @@ describe('Chats team runs', () => {
     expect(
       instance?.querySelector('[data-slot="agent-instance-latest"]')
         ?.textContent,
-    ).toContain('$52.38');
+    ).not.toContain('$52.38');
     const spends = [
       ...container.querySelectorAll('[data-slot="agent-spend"]'),
     ].map((node) => node.textContent);
@@ -6971,9 +6971,10 @@ describe('Chats team runs', () => {
     ].filter((node) => node.dataset.instanceId?.startsWith('call-'));
     expect(instances.map((node) => node.dataset.instanceId)).toHaveLength(1);
     expect(
-      instances[0]!.querySelector('[data-slot="agent-instance-latest"]')
-        ?.textContent,
-    ).toContain('$5.00');
+      instances[0]!
+        .closest('[data-slot="agent-cards"] > li')
+        ?.querySelector('[data-slot="agent-spend"]')?.textContent,
+    ).toBe('$5.00');
   });
 
   it('keeps a callee’s ring after the live plane is gone, from the durable call row', async () => {
@@ -19310,6 +19311,13 @@ describe('Chats — running shells', () => {
     expect(rows[0]!.text.toLowerCase()).toContain('left running');
     // The agents panel names the same command the same way, under the
     // call's own instance.
+    act(() => {
+      container
+        .querySelector<HTMLButtonElement>(
+          '[data-slot="agent-instance"][data-instance-id="call-22"] > div button[aria-expanded="false"]',
+        )
+        ?.click();
+    });
     const panelRow = container.querySelector(
       '[data-slot="agent-shell-list"] [data-slot="shell-row"]',
     );
@@ -19391,6 +19399,13 @@ describe('Chats — running shells', () => {
         '[data-slot="agent-cards"] > li',
       ),
     ].find((card) => card.textContent?.includes('Engineer'));
+    act(() => {
+      engineerCard
+        ?.querySelector<HTMLButtonElement>(
+          '[data-slot="agent-instance"] > div button[aria-expanded="false"]',
+        )
+        ?.click();
+    });
     const panelList = engineerCard?.querySelector(
       '[data-slot="agent-task-list"]',
     );

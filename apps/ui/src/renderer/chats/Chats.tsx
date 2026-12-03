@@ -1216,6 +1216,7 @@ export function Chats({
   const [inspectorFits, setInspectorFits] = useState(true);
   const [listAutoHidden, setListAutoHidden] = useState(false);
   const [listPinned, setListPinned] = useState(false);
+  const [listHiddenByUser, setListHiddenByUser] = useState(false);
   const [listRenameRequest, setListRenameRequest] = useState(0);
   const [composerSettingsRequest, setComposerSettingsRequest] = useState(0);
   /**
@@ -7821,10 +7822,16 @@ export function Chats({
     activeRunId !== null &&
     !isHosted &&
     !narrowViewport &&
-    (tabletViewport ? !listPinned : listAutoHidden && !listPinned);
+    (listHiddenByUser ||
+      (tabletViewport ? !listPinned : listAutoHidden && !listPinned));
   const showList = useLatestCallback((): void => {
     setListPinned(true);
     setListAutoHidden(false);
+    setListHiddenByUser(false);
+  }, []);
+  const hideList = useLatestCallback((): void => {
+    setListPinned(false);
+    setListHiddenByUser(true);
   }, []);
   const collapseList = useLatestCallback((): void => {
     setListPinned(false);
@@ -10340,20 +10347,13 @@ export function Chats({
         if (listCollapsed) {
           showList();
         } else if (activeRunId !== null && !narrowViewport) {
-          collapseList();
+          hideList();
         }
         return;
       }
       newChat();
     },
-    [
-      listCollapsed,
-      activeRunId,
-      narrowViewport,
-      showList,
-      collapseList,
-      newChat,
-    ],
+    [listCollapsed, activeRunId, narrowViewport, showList, hideList, newChat],
   );
   const commandSeen = useRef(command?.seq ?? 0);
   useEffect(() => {
@@ -10985,7 +10985,10 @@ export function Chats({
                         listCollapsed={listCollapsed}
                         listPinned={listPinned}
                         listFoldedForRoom={
-                          listAutoHidden && !listPinned && !tabletViewport
+                          listAutoHidden &&
+                          !listPinned &&
+                          !listHiddenByUser &&
+                          !tabletViewport
                         }
                         onCollapseList={collapseList}
                         onRestoreList={restoreList}

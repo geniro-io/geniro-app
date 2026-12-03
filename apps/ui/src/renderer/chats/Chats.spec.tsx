@@ -1747,6 +1747,53 @@ describe('Chats — room for the inspector', () => {
     ).not.toBeNull();
   });
 
+  it('keeps the chat list hidden after ⌘B in a window wide enough for it, until ⌘B again', async () => {
+    const resized: ((entries: unknown[]) => void)[] = [];
+    globals.ResizeObserver = class {
+      constructor(callback: (entries: unknown[]) => void) {
+        resized.push(callback);
+      }
+      observe(): void {}
+      unobserve(): void {}
+      disconnect(): void {}
+    };
+    stubGridWidth(3000);
+    const { client } = makeClient();
+    Object.assign(client, {
+      onUsageRecorded: () => () => undefined,
+      onSharesChanged: () => () => undefined,
+    });
+    const container = await mount(client);
+    await clickRun(container, 'My chat');
+    const list = (): Element =>
+      container.querySelector('[data-slot="chat-list"]')!;
+    const toggle = async (seq: number): Promise<void> => {
+      await act(async () => {
+        roots
+          .at(-1)!
+          .render(
+            <Chats
+              client={client}
+              handle={handle}
+              command={{ kind: 'toggle-sidebar', seq }}
+            />,
+          );
+      });
+      await act(async () => {
+        for (const callback of resized) {
+          callback([]);
+        }
+      });
+    };
+    expect(classesOf(list())).not.toContain('hidden');
+
+    await toggle(1);
+    expect(classesOf(list())).toContain('hidden');
+
+    await toggle(2);
+    expect(classesOf(list())).not.toContain('hidden');
+  });
+
   it('shuts the older of the inspector and the browser pane when both cannot fit', async () => {
     stubGridWidth(1000);
     writeThreadFlag('r1', BROWSER_PANE_OPEN_KEY, true);

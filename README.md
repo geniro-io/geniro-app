@@ -557,7 +557,7 @@ Geniro uses the keys Claude Code's desktop app uses. ⌘/ (or Help → Keyboard 
 | ⌘↑ / ⌘↓ | Top of the conversation / latest message |
 | ⌘F | Find in the open thread |
 | ⌘K, ⇧⌘K, ⇧⌘F | Search chats |
-| ⌘B | Show or hide the chat list |
+| ⌘B | Show or hide the chat list beside the open thread, at any window width |
 | ⌘J or ⌃` | Show or hide the terminal |
 | ⇧⌘B | Show or hide the thread's browser |
 | ⌘, | Settings |

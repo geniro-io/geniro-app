@@ -86,6 +86,7 @@ import { ShareConfigPush } from './share-config-push';
 import type { RunStartDeps } from './task-run-start';
 import { TerminalSessions } from './terminal-sessions';
 import { ThreadStartConductor } from './thread-start-conductor';
+import { ToolUsageConfigPush } from './tool-usage-config-push';
 import { reportUncaughtErrors } from './uncaught-error-report';
 import { createUpdateService } from './update-service';
 import {
@@ -213,6 +214,15 @@ const keptSessionConfigPush = new KeptSessionConfigPush((message) => {
     source: 'kept-session-config',
   });
 });
+/**
+ * The tool log's retention, the same way: the daemon deletes nothing until the
+ * first push, so every daemon is told on start and after any write that changed it.
+ */
+const toolUsageConfigPush = new ToolUsageConfigPush((message) => {
+  void reportMainLog(supervisor.getHandle(), 'warn', message, {
+    source: 'tool-usage-config',
+  });
+});
 const agentOptionsPush = new AgentOptionsPush((message) => {
   void reportMainLog(supervisor.getHandle(), 'warn', message, {
     source: 'agent-options',
@@ -274,6 +284,9 @@ onSettingsWritten((settings) => {
   void keptSessionConfigPush.pushIfChanged(supervisor.getHandle(), {
     idleMinutes: settings.keptSessionIdleMinutes,
     limit: settings.keptSessionLimit,
+  });
+  void toolUsageConfigPush.pushIfChanged(supervisor.getHandle(), {
+    toolCallLogRetentionDays: settings.toolCallLogRetentionDays,
   });
   void agentOptionsPush.pushIfChanged(supervisor.getHandle(), {
     options: settings.agentOptions,
@@ -884,6 +897,9 @@ function pushDaemonConfig(handle: DaemonHandle): void {
   void keptSessionConfigPush.push(handle, {
     idleMinutes: settings.keptSessionIdleMinutes,
     limit: settings.keptSessionLimit,
+  });
+  void toolUsageConfigPush.push(handle, {
+    toolCallLogRetentionDays: settings.toolCallLogRetentionDays,
   });
   void agentOptionsPush.push(handle, { options: settings.agentOptions });
   void commandCenterInstructionsPush.push(handle, {

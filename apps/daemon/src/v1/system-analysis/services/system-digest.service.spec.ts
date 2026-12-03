@@ -5,10 +5,17 @@ import { GoalDao } from '../../agents/dao/goal.dao';
 import { ItemDao } from '../../agents/dao/item.dao';
 import { RunDao } from '../../agents/dao/run.dao';
 import { LessonProposalDao } from '../../lessons/dao/lesson-proposal.dao';
+import { ProjectDao } from '../../projects/dao/project.dao';
 import { Item } from '../../runs/entity/item.entity';
 import { Run } from '../../runs/entity/run.entity';
 import { MetricLedgerDao } from '../../stats/dao/metric-ledger.dao';
+import { UsageCounterDao } from '../../stats/dao/usage-counter.dao';
 import { ToolCallEvent } from '../../stats/entity/tool-call-event.entity';
+import { ToolUsageService } from '../../stats/services/tool-usage.service';
+import { UsageCounterService } from '../../stats/services/usage-counter.service';
+import { UsageCounterBackfillService } from '../../stats/services/usage-counter-backfill.service';
+import { UsageRegistryService } from '../../stats/services/usage-registry.service';
+import { emptyDelta } from '../../stats/utils/usage-counter-delta';
 import {
   type SystemAnalysisDb,
   systemAnalysisDb,
@@ -69,10 +76,14 @@ function failedCallRow(
 describe('SystemDigestService.build (in-memory sqlite)', () => {
   let db: SystemAnalysisDb;
   let digests: SystemDigestService;
+  let counterDao: UsageCounterDao;
+  let registry: UsageRegistryService;
 
   beforeEach(async () => {
     db = await systemAnalysisDb();
     const em = db.em.fork();
+    counterDao = new UsageCounterDao(db.em);
+    registry = new UsageRegistryService(counterDao);
     digests = new SystemDigestService(
       db.em,
       new RunDao(em),
@@ -81,7 +92,66 @@ describe('SystemDigestService.build (in-memory sqlite)', () => {
       new AgentFlagDao(em),
       new MetricLedgerDao(em),
       new LessonProposalDao(em),
+      new ToolUsageService(
+        db.em,
+        counterDao,
+        new UsageCounterService(counterDao),
+        registry,
+        new UsageCounterBackfillService(db.em, counterDao, new RunDao(em)),
+        new ProjectDao(db.em),
+      ),
     );
+  });
+
+  it('freezes the usage counters into the digest, with the most called first and every never-called subject, and their line in the totals', async () => {
+    await registry.registerGeniroTools(['note_thread', 'memory_read']);
+    await counterDao.add([
+      {
+        subjectKind: 'tool',
+        subject: 'memory_read',
+        source: 'geniro',
+        agentKind: 'claude',
+        origin: 'direct',
+        projectId: '',
+        ...emptyDelta(),
+        calls: 7,
+        errors: 2,
+        refused: 1,
+      },
+      {
+        subjectKind: 'tool',
+        subject: 'Bash',
+        source: '',
+        agentKind: 'claude',
+        origin: 'subagent',
+        projectId: '',
+        ...emptyDelta(),
+        calls: 3,
+      },
+    ]);
+
+    const { digest } = await digests.build(PERIOD);
+
+    expect(digest.toolUsage).toMatchObject({
+      asOf: PERIOD.to.toISOString(),
+      subjects: 2,
+      calls: 10,
+      leftOut: 0,
+    });
+    expect(
+      digest.toolUsage?.rows.map((row) => [row.name, row.calls, row.subagent]),
+    ).toEqual([
+      ['memory_read', 7, 0],
+      ['Bash', 3, 3],
+    ]);
+    expect(digest.toolUsage?.neverCalled.map((row) => row.name)).toContain(
+      'note_thread',
+    );
+    expect(digest.totals.toolUsage).toEqual({
+      subjects: 2,
+      calls: 10,
+      neverCalled: digest.toolUsage?.neverCalled.length,
+    });
   });
 
   afterEach(async () => {
@@ -126,7 +196,10 @@ describe('SystemDigestService.build (in-memory sqlite)', () => {
       threadsWithSignals: 3,
       flags: 4,
       failedToolCalls: 0,
+      failedToolCallsByKind: { geniro: 0, otherMcp: 0, shell: 0 },
+      geniroToolErrorGroups: 0,
       systemThreads: 2,
+      toolUsage: { subjects: 0, calls: 0, neverCalled: 0 },
     });
     expect(digest.flags.map((flag) => flag.handle)).toEqual([
       'F-b1',
@@ -144,13 +217,72 @@ describe('SystemDigestService.build (in-memory sqlite)', () => {
     );
   });
 
+  it("reads the error text of geniro's own failed calls off their result rows and only counts the rest", async () => {
+    await db.seedRun('tools-chat', { updatedAt: AT });
+    await db.seedItem('tools-chat', 0, AT);
+    for (const [seq, code] of [
+      [11, 1],
+      [12, 137],
+    ] as const) {
+      await db.seedItem('tools-chat', seq, AT, {
+        kind: 'tool_result',
+        role: 'tool',
+        payload: JSON.stringify({
+          result: `INVALID_ARGS: already ended: exit code ${code}`,
+          isError: true,
+        }),
+      });
+      await db.seedToolCall('tools-chat', AT, 'stop_monitor', 'geniro', seq);
+    }
+    await db.seedItem('tools-chat', 13, AT, {
+      kind: 'tool_result',
+      role: 'tool',
+      payload: JSON.stringify({ result: 'Exit code 2', isError: true }),
+    });
+    await db.seedToolCall('tools-chat', AT, 'Bash', null, 13);
+    await db.seedToolCall('tools-chat', AT, 'search', 'docs', 14);
+
+    await db.seedRun('shell-chat', { updatedAt: AT });
+    await db.seedItem('shell-chat', 0, AT);
+    await db.seedToolCall('shell-chat', AT, 'Bash', null, 1);
+    await db.seedToolCall('shell-chat', AT, 'Read', null, 2);
+
+    const { digest } = await digests.build(PERIOD);
+
+    expect(digest.threads.map((thread) => thread.runId)).toEqual([
+      'tools-chat',
+    ]);
+    expect(digest.threads[0]?.signals.failedToolCallsByKind).toEqual({
+      geniro: 2,
+      otherMcp: 1,
+      shell: 1,
+    });
+    expect(digest.threads[0]?.score).toBe(3);
+    expect(digest.totals.failedToolCallsByKind).toEqual({
+      geniro: 2,
+      otherMcp: 1,
+      shell: 3,
+    });
+    expect(digest.geniroToolErrors).toEqual([
+      {
+        tool: 'stop_monitor',
+        signature: 'INVALID_ARGS: already ended: exit code #',
+        count: 2,
+        threads: 1,
+        readable: true,
+        example: { runId: 'tools-chat', seq: 11 },
+        error: 'INVALID_ARGS: already ended: exit code 1',
+      },
+    ]);
+  });
+
   it("pins geniro's own threads beside the 30 user threads, though every user thread has more failed calls than the cap", async () => {
     const rows: object[] = [];
     for (let index = 0; index <= SYSTEM_ANALYSIS_MAX_THREADS; index++) {
       const runId = `user-${index}`;
       rows.push(runRow(runId), itemRow(runId, 0));
       for (let call = 0; call < 10; call++) {
-        rows.push(failedCallRow(runId, call, 'Bash', null));
+        rows.push(failedCallRow(runId, call, 'search', 'docs'));
       }
     }
     rows.push(

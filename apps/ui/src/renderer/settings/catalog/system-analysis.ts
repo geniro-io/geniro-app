@@ -19,4 +19,21 @@ export const SYSTEM_ANALYSIS_SETTINGS = defineSettings('system-analysis', {
     hint: 'What the picked model costs per million tokens, from the published price list.',
     desktopOnly: true,
   },
+  toolsCountedSince: {
+    label: 'Counted since',
+    hint: 'Counters only add up; tools start with what the call log already holds.',
+  },
+  toolsNeverCalled: {
+    label: 'Never called',
+    hint: 'Geniro tools and capabilities with no call since counting began.',
+  },
+  toolLog: {
+    label: 'Detailed tool log',
+    hint: 'One row per call, used by team stats and thread failures. Rows older than this are deleted for good, so the tool tables on the Stats page and in team stats cover only this period.',
+    desktopOnly: true,
+  },
+  toolCounters: {
+    label: 'Counters',
+    hint: 'What the table and the analysis read.',
+  },
 });

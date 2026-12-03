@@ -50,6 +50,7 @@ import { isRemoteRuntime } from '../remote/remote-session';
 import { SYSTEM_ANALYSIS_SETTINGS } from './catalog/system-analysis';
 import { ChoiceModelSettings } from './memory-triage-settings';
 import { settingRow } from './settings-catalog';
+import { ToolUsageGroup } from './tool-usage-group';
 import {
   saveAnalysisSetup,
   SYSTEM_ANALYSIS_PAGE_SIZE,
@@ -164,8 +165,9 @@ export interface SystemAnalysisPageProps {
   /** The daemon's system-analysis routes; null until the daemon is reached. */
   api: DaemonApis['systemAnalyses'] | null;
   /** Announces each start, Apply and card start, so the past analyses re-read. */
-  client: Pick<DaemonClient, 'onSystemAnalysesChanged'> | null;
+  client: Pick<DaemonClient, 'onSystemAnalysesChanged' | 'onReconnect'> | null;
   agentsApi: DaemonApis['agents'] | null;
+  statsApi: DaemonApis['stats'] | null;
   cliDetections: readonly CliDetection[] | null;
   capabilities: CapabilitiesDto | null;
   capabilitiesLoading: boolean;
@@ -179,6 +181,7 @@ export function SystemAnalysisPage({
   api,
   client,
   agentsApi,
+  statsApi,
   cliDetections,
   capabilities,
   capabilitiesLoading,
@@ -327,6 +330,8 @@ export function SystemAnalysisPage({
         </SettingsPanel>
         {startError === null ? null : <ErrorText>{startError}</ErrorText>}
       </SettingsGroup>
+
+      <ToolUsageGroup api={statsApi} client={client} remote={remote} />
 
       <SettingsGroup
         title="Past analyses"

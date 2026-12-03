@@ -44,6 +44,7 @@ export const REMOTE_REFUSED_SETTINGS_KEYS = [
   'resourceAlerts',
   'semanticSearch',
   'sharing',
+  'toolCallLogRetentionDays',
 ] as const;
 
 export interface AppSettingsSnapshot {

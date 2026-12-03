@@ -20,6 +20,9 @@ import { WallTurn } from '../../runs/entity/wall-turn.entity';
 import { TeamRecommendation } from '../../stats/entity/team-recommendation.entity';
 import { ToolCallEvent } from '../../stats/entity/tool-call-event.entity';
 import { UsageActivity } from '../../stats/entity/usage-activity.entity';
+import { UsageCounter } from '../../stats/entity/usage-counter.entity';
+import { UsageCounterBackfill } from '../../stats/entity/usage-counter-backfill.entity';
+import { UsageSubject } from '../../stats/entity/usage-subject.entity';
 import { Task } from '../../tasks/entity/task.entity';
 
 export async function systemAnalysisDb() {
@@ -37,6 +40,9 @@ export async function systemAnalysisDb() {
         LessonProposal,
         ToolCallEvent,
         UsageActivity,
+        UsageCounter,
+        UsageSubject,
+        UsageCounterBackfill,
         TeamRecommendation,
         Project,
         Task,
@@ -75,6 +81,7 @@ export async function systemAnalysisDb() {
     runId: string,
     seq: number,
     createdAt: Date,
+    extra: Partial<Item> = {},
   ): Promise<void> => {
     await persistAll([
       Object.assign(new Item(), {
@@ -85,6 +92,7 @@ export async function systemAnalysisDb() {
         payload: JSON.stringify({ text: 'hi' }),
         createdAt,
         updatedAt: createdAt,
+        ...extra,
       }),
     ]);
   };
@@ -115,11 +123,12 @@ export async function systemAnalysisDb() {
     occurredAt: Date,
     tool: string,
     mcpServer: string | null = null,
+    seq = 0,
   ): Promise<void> => {
     await persistAll([
       Object.assign(new ToolCallEvent(), {
         runId,
-        seq: 0,
+        seq,
         occurredAt,
         tool,
         mcpServer,

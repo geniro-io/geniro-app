@@ -530,6 +530,7 @@ export function registerIpc(
     // and removing unhelpful entries forgets them on the marks of other threads.
     // `resourceAlerts` reaches the daemon's desktop-only config route.
     // `lessons` picks what a reflection spends, through another such route.
+    // `toolCallLogRetentionDays` arms a sweep that deletes the tool log.
     [...REMOTE_REFUSED_SETTINGS_KEYS],
     'sets a field the desktop alone may set',
   );

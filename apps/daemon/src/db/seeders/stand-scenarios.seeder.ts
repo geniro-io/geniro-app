@@ -1018,20 +1018,21 @@ function writeLessonProposal(
   );
 }
 
-/** The stand's cursor-agent: a signed-out stub that answers the desktop's own probes, reached only through this profile's settings. */
-function writeSignedOutCursorStub(userDataDir: string): string {
+/** A stand CLI: a shell stub in the profile's stand-cli folder, reached only through this profile's settings. */
+function writeStandCliStub(
+  userDataDir: string,
+  name: string,
+  answers: readonly string[],
+): string {
   const dir = join(userDataDir, 'stand-cli');
   mkdirSync(dir, { recursive: true });
-  const path = join(dir, 'cursor-agent');
+  const path = join(dir, name);
   writeFileSync(
     path,
     [
       '#!/bin/sh',
       'case "$1" in',
-      "  --version) echo '2026.11.22-stand' ;;",
-      '  status) echo \'{"isAuthenticated": false}\' ;;',
-      '  about) echo \'{"latestStatus": "up_to_date", "latestVersion": "2026.11.22-stand"}\' ;;',
-      '  update) exit 0 ;;',
+      ...answers,
       '  *) exit 1 ;;',
       'esac',
       '',
@@ -1039,6 +1040,25 @@ function writeSignedOutCursorStub(userDataDir: string): string {
   );
   chmodSync(path, 0o755);
   return path;
+}
+
+/** The stand's cursor-agent: a signed-out stub that answers the desktop's own probes, reached only through this profile's settings. */
+function writeSignedOutCursorStub(userDataDir: string): string {
+  return writeStandCliStub(userDataDir, 'cursor-agent', [
+    "  --version) echo '2026.11.22-stand' ;;",
+    '  status) echo \'{"isAuthenticated": false}\' ;;',
+    '  about) echo \'{"latestStatus": "up_to_date", "latestVersion": "2026.11.22-stand"}\' ;;',
+    '  update) exit 0 ;;',
+  ]);
+}
+
+/** The stand's grok: signed out as the cursor stub is, and answering its own update check. */
+function writeSignedOutGrokStub(userDataDir: string): string {
+  return writeStandCliStub(userDataDir, 'grok', [
+    "  --version) echo 'grok 2.0.9 (a43f92cc35ed, public 1.0.100) [unified]' ;;",
+    "  whoami) echo 'Not logged in'; exit 1 ;;",
+    '  update) case "$2" in --check) echo \'{"currentVersion": "2.0.9", "installedVersion": "2.0.9", "latestVersion": "2.0.9", "updateAvailable": false}\' ;; *) exit 0 ;; esac ;;',
+  ]);
 }
 
 /** Points one CLI at `path` in the profile's settings.json, keeping every other key. */
@@ -1491,6 +1511,7 @@ function writeCommandCenter(
     'cursor-agent',
     writeSignedOutCursorStub(userDataDir),
   );
+  setStandCliPath(userDataDir, 'grok', writeSignedOutGrokStub(userDataDir));
   setStandCliPath(userDataDir, 'claude', writeWorkingClaudeStub(userDataDir));
 
   const questionId = fixtureId('stand-cc-question-request');

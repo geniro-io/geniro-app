@@ -153,6 +153,42 @@ describe('probeUpdate', () => {
     ).resolves.toMatchObject({ available: null });
   });
 
+  /** grok's own answer shape, verbatim from `update --check --json`. */
+  const grokCheck = (updateAvailable: boolean, latest: string): string =>
+    JSON.stringify({
+      currentVersion: '2.0.9',
+      installedVersion: '2.0.9',
+      latestVersion: latest,
+      updateAvailable,
+    });
+
+  it('reads grok’s structured update check', async () => {
+    stubExec(() => ({ stdout: grokCheck(true, '2.0.10') }));
+
+    await expect(probeUpdate('grok', '/bin/grok', NO_CONTEXT)).resolves.toEqual(
+      {
+        available: true,
+        latestVersion: '2.0.10',
+        checkUnavailableReason: null,
+      },
+    );
+    expect(mocks.calls).toEqual([
+      { path: '/bin/grok', args: ['update', '--check', '--json'] },
+    ]);
+  });
+
+  it('reports grok up to date as an answer, and an unreadable reply as none', async () => {
+    stubExec(() => ({ stdout: grokCheck(false, '2.0.9') }));
+    await expect(
+      probeUpdate('grok', '/bin/grok', NO_CONTEXT),
+    ).resolves.toMatchObject({ available: false });
+
+    stubExec(() => ({ stdout: '{ not json' }));
+    await expect(
+      probeUpdate('grok', '/bin/grok', NO_CONTEXT),
+    ).resolves.toMatchObject({ available: null, latestVersion: null });
+  });
+
   it('spawns NOTHING for a CLI with no check, and says why instead', async () => {
     stubExec(() => ({ stdout: 'never reached' }));
 
@@ -419,7 +455,7 @@ describe('runCliUpdate', () => {
   });
 
   it('runs each CLI’s own update argv', async () => {
-    for (const kind of ['claude', 'cursor-agent'] as CliKind[]) {
+    for (const kind of ['claude', 'cursor-agent', 'grok'] as CliKind[]) {
       mocks.calls.length = 0;
       mocks.binary = `/bin/${kind}`;
       stubUpdate(['1', '1']);

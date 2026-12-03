@@ -326,7 +326,7 @@ export function callerProcesses(table, pid) {
 const PROTECTED_PATH =
   /^(\/Applications\/|\/System\/|\/usr\/libexec\/|\/Library\/Apple\/)/;
 const PROTECTED_PROGRAM =
-  /(^|\/)(claude|cursor-agent|codex|colima|lima|limactl|docker|qemu-system-[\w-]+|com\.docker\.[\w.-]+)( |$)|\/claude\/versions\/|\/claude-code\/|\/@openai\/codex\/|\/cursor-agent\/|Geniro\.app\/|\/\.colima\/|\/\.lima\//;
+  /(^|\/)(claude|cursor-agent|grok|codex|colima|lima|limactl|docker|qemu-system-[\w-]+|com\.docker\.[\w.-]+)( |$)|\/claude\/versions\/|\/claude-code\/|\/@openai\/codex\/|\/cursor-agent\/|Geniro\.app\/|\/\.colima\/|\/\.lima\//;
 
 export function protectedReason(proc, { uid, keep }) {
   if (proc.pid <= 1) {

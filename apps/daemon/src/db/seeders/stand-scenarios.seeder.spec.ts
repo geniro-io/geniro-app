@@ -1455,6 +1455,37 @@ describe('StandScenariosSeeder', () => {
       expect(status.isAuthenticated).toBe(false);
     });
 
+    it('points the stand grok at a signed-out stub that answers its own probes', async () => {
+      writeFileSync(
+        join(userDataRoot, 'settings.json'),
+        JSON.stringify({ onboardingComplete: true }),
+      );
+      await seed(['command-center']);
+      const settings = JSON.parse(
+        readFileSync(join(userDataRoot, 'settings.json'), 'utf8'),
+      ) as Record<string, unknown>;
+      const stub = join(userDataRoot, 'stand-cli', 'grok');
+      expect(settings).toMatchObject({ cliPaths: { grok: stub } });
+      expect(statSync(stub).mode & 0o111).not.toBe(0);
+      const probe = (args: string[]) =>
+        spawnSync(stub, args, { encoding: 'utf8' });
+      expect(probe(['--version']).stdout).toBe(
+        'grok 2.0.9 (a43f92cc35ed, public 1.0.100) [unified]\n',
+      );
+      expect(probe(['whoami', '--format', 'json'])).toMatchObject({
+        status: 1,
+        stdout: 'Not logged in\n',
+      });
+      expect(JSON.parse(probe(['update', '--check', '--json']).stdout)).toEqual(
+        {
+          currentVersion: '2.0.9',
+          installedVersion: '2.0.9',
+          latestVersion: '2.0.9',
+          updateAvailable: false,
+        },
+      );
+    });
+
     it('stops the seed rather than write over a settings.json it cannot read', async () => {
       const file = join(userDataRoot, 'settings.json');
       writeFileSync(file, '{ not json');

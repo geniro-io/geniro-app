@@ -4,6 +4,7 @@ import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import type { CliKind } from '../../shared/contracts';
+import { subagentBlock } from '../__tests__/subagent-block-fixture';
 import type {
   AgentMcpListingDto as AgentMcpListing,
   Share,
@@ -15,7 +16,7 @@ import type { DaemonApis } from '../daemon-api';
 import type * as remoteRemoteSessionModule from '../remote/remote-session';
 import type { AgentDisplay, AgentThread } from './agent-activity';
 import { AgentsApiContext } from './agents-api-context';
-import { AgentsTab } from './agents-panel';
+import { AgentsTab, ThreadPullRequestsSection } from './agents-panel';
 import { ArtifactShareContext } from './artifact-share';
 import type { PublishedArtifact } from './published-artifact';
 import type { WorkflowEntry } from './transcript-groups';
@@ -1281,6 +1282,115 @@ function cardFor(el: HTMLDivElement, name: string): Element {
     row.querySelector('[data-slot="agent-head"]')?.textContent?.includes(name),
   )!;
 }
+
+describe('AgentsTab — the Sub-agents section', () => {
+  function delegate(
+    id: string,
+    label: string,
+    status: AgentThread['status'],
+    createdAt: string,
+  ): AgentThread {
+    return {
+      id,
+      kind: 'subagent',
+      label,
+      status,
+      sessionId: null,
+      subagent: subagentBlock({ id, createdAt, durableToolCalls: 1 }),
+    };
+  }
+
+  /** The section's rows, in the order they are drawn. */
+  function sectionRows(el: HTMLElement): HTMLElement[] {
+    return [
+      ...el.querySelectorAll<HTMLElement>('ul[aria-label="Sub-agents"] > li'),
+    ];
+  }
+
+  it('lists a running sub-agent launched last ahead of the finished ones launched before it', () => {
+    const el = render(
+      <AgentsTab
+        terminalReasons={TERMINALS}
+        agents={[
+          {
+            ...agents[0]!,
+            threads: [
+              mainThread,
+              delegate(
+                'done-1',
+                'Mapped the repo',
+                'completed',
+                '2026-08-04T00:01:00.000Z',
+              ),
+              delegate(
+                'done-2',
+                'Read the docs',
+                'completed',
+                '2026-08-04T00:02:00.000Z',
+              ),
+              delegate(
+                'live',
+                'Still mining',
+                'running',
+                '2026-08-04T00:09:00.000Z',
+              ),
+            ],
+          },
+        ]}
+        onOpenThread={vi.fn()}
+      />,
+    );
+
+    expect(
+      sectionRows(el).map(
+        (row) =>
+          row.textContent?.match(
+            /Still mining|Mapped the repo|Read the docs/,
+          )?.[0],
+      ),
+    ).toEqual(['Still mining', 'Mapped the repo']);
+  });
+
+  it('shows the running sub-agent without pressing Show more, past five finished ones', () => {
+    const finished = [1, 2, 3, 4, 5].map((n) =>
+      delegate(
+        `done-${n}`,
+        `Finished ${n}`,
+        'completed',
+        `2026-08-04T00:0${n}:00.000Z`,
+      ),
+    );
+    const el = render(
+      <AgentsTab
+        terminalReasons={TERMINALS}
+        agents={[
+          {
+            ...agents[0]!,
+            threads: [
+              mainThread,
+              ...finished,
+              delegate(
+                'live',
+                'Still mining',
+                'running',
+                '2026-08-04T00:09:00.000Z',
+              ),
+            ],
+          },
+        ]}
+        onOpenThread={vi.fn()}
+      />,
+    );
+
+    const rows = sectionRows(el);
+    expect(rows[0]?.textContent).toContain('Still mining');
+    expect(
+      rows.every(
+        (row) => row.querySelector('[data-slot="subagent-row-facts"]') !== null,
+      ),
+    ).toBe(true);
+  });
+});
 
 describe('AgentsTab — member terminal', () => {
   const member: AgentDisplay = {
@@ -4287,5 +4397,42 @@ describe('AgentsTab — the inspector blocks', () => {
         'button[aria-label="MCP servers"]',
       ),
     ).not.toBeNull();
+  });
+});
+
+describe('ThreadPullRequestsSection — a merge request glab could not read', () => {
+  it('says what is missing under its row', () => {
+    const url = 'https://gitlab.com/group/web/-/merge_requests/42';
+    const el = render(
+      <ThreadPullRequestsSection
+        outcomes={[]}
+        results={[
+          {
+            ref: {
+              kind: 'gitlab',
+              host: 'gitlab.com',
+              path: 'group/web',
+              owner: 'group',
+              repo: 'web',
+              number: 42,
+              url,
+            },
+            pullRequest: null,
+            access: {
+              reason: 'signed-out',
+              cli: 'glab',
+              host: 'gitlab.com',
+              command: null,
+            },
+          },
+        ]}
+      />,
+    );
+    expect(
+      el.querySelector('[data-slot="pull-request-access"]')?.textContent,
+    ).toBe('Not signed in to gitlab.com in glab.');
+    const detail = el.querySelector('[data-slot="pull-request-list-detail"]');
+    expect(detail?.textContent).toBe('!42');
+    expect(detail?.classList.contains('text-foreground')).toBe(true);
   });
 });

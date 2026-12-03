@@ -266,10 +266,8 @@ function readPullRequestRefs(rows: readonly unknown[]): DisplayedPullRequest[] {
     if (row === null || typeof row !== 'object') {
       continue;
     }
-    const { owner, repo, number, url, seq, opened, outcome } = row as Record<
-      string,
-      unknown
-    >;
+    const { owner, repo, number, url, seq, opened, outcome, kind, host, path } =
+      row as Record<string, unknown>;
     if (
       typeof owner === 'string' &&
       owner !== '' &&
@@ -297,6 +295,13 @@ function readPullRequestRefs(rows: readonly unknown[]): DisplayedPullRequest[] {
         // Carried on every announce: the list is replaced whole from each one,
         // so an announce read without it would wipe the shelf's badge.
         outcome: readPullRequestOutcome(outcome),
+        ...(kind === 'gitlab' &&
+        typeof host === 'string' &&
+        host !== '' &&
+        typeof path === 'string' &&
+        path !== ''
+          ? { kind, host, path }
+          : {}),
       });
     }
   }
@@ -421,6 +426,11 @@ export interface RunStatusEvent {
    * readings of one English phrase can. `0` says the hold is over.
    */
   holdingFor?: number;
+  /**
+   * What {@link holdingFor} counts waits on — `RunDto.holdingUnit` — sent
+   * beside every count; absent asserts nothing.
+   */
+  holdingUnit?: RunDto['holdingUnit'];
   /** `RunDto.sessionStarted`, announced when a chat's first CLI session is recorded; absent asserts nothing. */
   sessionStarted?: boolean;
   /**
@@ -747,6 +757,7 @@ export function parseRunStatus(data: unknown): RunStatusEvent | null {
     at,
     awaiting,
     holdingFor,
+    holdingUnit,
     sessionStarted,
     awaitingCalls,
     rootsWorking,
@@ -833,6 +844,11 @@ export function parseRunStatus(data: unknown): RunStatusEvent | null {
     // announce says nothing about the hold and must not clear it.
     ...(typeof holdingFor === 'number' && Number.isFinite(holdingFor)
       ? { holdingFor: Math.max(0, Math.trunc(holdingFor)) }
+      : {}),
+    ...(holdingUnit === 'subagent' ||
+    holdingUnit === 'command' ||
+    holdingUnit === null
+      ? { holdingUnit }
       : {}),
     ...(typeof sessionStarted === 'boolean' ? { sessionStarted } : {}),
     // The call-runtime twin of the hold, read on identical terms and absent on

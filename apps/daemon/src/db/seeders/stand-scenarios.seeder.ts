@@ -77,6 +77,8 @@ import {
   FIXTURE_ID_PREFIX,
   fixtureId,
   gallery,
+  gitlabMergeRequestRef,
+  glabMrCreate,
   reply,
   REPO_ROOT,
   say,
@@ -796,7 +798,7 @@ function writeBoardStates(em: EntityManager, cwd: string): void {
       name: 'Atlas (states)',
       taskKey: 'ATS',
       folder: `${cwd}/stand-folders/atlas-states`,
-      taskCounter: 9,
+      taskCounter: 10,
       description:
         'Payments service and its admin console: the webhook gateway, the nightly reconciliation and the React admin.',
       teamSlug: WATERFALL_TEAM_ID,
@@ -930,6 +932,32 @@ function writeBoardStates(em: EntityManager, cwd: string): void {
       },
     }),
   });
+
+  const gitlabItems: SeedItem[] = [
+    say('Open a merge request for the web client retry.'),
+    ...glabMrCreate('toolu_stand_board_glab'),
+    reply('The merge request is up for review.'),
+    turnComplete(),
+  ];
+  writeChat(em, {
+    id: 'stand-board-gitlab',
+    title: 'Retry the web client on 429',
+    minutesAgo: 90,
+    cwd,
+    pullRequests: [gitlabMergeRequestRef(3)],
+    items: gitlabItems,
+  });
+  writeBoardCard(
+    em,
+    states,
+    {
+      key: 'gitlab',
+      number: 10,
+      title: 'Retry the web client on 429',
+      status: 'in_review',
+    },
+    at,
+  );
 
   writeChat(em, {
     id: 'stand-board-failed',
@@ -1172,11 +1200,20 @@ const WORKING_THREADS_DIR = 'working-threads';
  * The stub claude's prompts, one row each: a user message carrying one of them
  * starts that behaviour in the stub (its `BEHAVIOURS`); any other message gets a
  * plain turn. A new prompt is one entry here and one behaviour there. The
- * `terminals` prompt has a twin in `scripts/stand/lib.mjs`.
+ * `terminals`, `subagents` and `backgroundSubagent` prompts have twins in
+ * `scripts/stand/lib.mjs`.
  */
 export const STAND_STUB_PROMPTS = {
   terminals: 'stand:background-terminals',
   questions: 'stand:ask-questions',
+  /** Two sub-agents that finish first, then three in one turn, two held open until the release file exists. */
+  subagents: 'stand:subagents',
+  /** One background sub-agent and a turn that ends, so a message sent meanwhile is answered at once. */
+  backgroundSubagent: 'stand:background-subagent',
+  /** A team lead that calls the builder and the reviewer through geniro's `call_agent` and ends its turn. */
+  teamLead: 'stand:team-lead',
+  /** What the lead's calls carry: a member that works until the release file exists. */
+  teamMember: 'stand:team-member',
 } as const;
 
 /** The stub's background commands: long, so the panel shows how they cut. */
@@ -1199,20 +1236,26 @@ const STAND_BACKGROUND_COMMANDS = [
 ];
 
 /**
- * claude as a stand stub: it answers the desktop's and the daemon's probes, and
- * for a plain prompt it reports one running Bash call until the release file
- * exists, then a finished turn. The prompts in {@link STAND_STUB_PROMPTS} start
- * other behaviours: `terminals` launches three long commands in the background,
- * announced the way the CLI announces one (`system/task_started`), so the agent
- * works with terminals out; `questions` asks one question card at once and a
- * second once `ask-next` exists beside the release file, so a stand shows a
- * question arriving while another is being answered. It never reaches a model
- * or the network. Every spawn is logged with its argv, so a stand shows which
- * binary a thread ran.
+ * claude as a stand stub. It answers the desktop's and the daemon's probes and
+ * never reaches a model or the network. Every spawn is logged with its argv, so
+ * a stand shows which binary a thread ran. The first user line picks one
+ * behaviour by the prompt it carries ({@link STAND_STUB_PROMPTS}): a plain
+ * prompt reports one running Bash call until the release file exists;
+ * `terminals` launches three background commands first, announced the way the
+ * CLI announces one (`system/task_started`); `questions` asks one question card
+ * at once and a second once `ask-next` exists beside the release file; the
+ * sub-agent prompts write the lines the CLI writes for an Agent call
+ * (`task_started`, the sub-agent's own lines carrying its parent id, the tool
+ * results), and the synchronous one ends its turn with a reply of its own once
+ * its sub-agents report back. `teamLead` calls two members through the
+ * geniro endpoint its `--mcp-config` names and ends its turn; `teamMember`
+ * works until the release file exists. The sub-agent behaviours keep reading stdin until
+ * EOF and answer a later user line as claude does; the others exit once
+ * released.
  */
 const WORKING_CLAUDE_STUB = `#!/usr/bin/env node
 'use strict';
-const { appendFileSync, existsSync } = require('node:fs');
+const { appendFileSync, existsSync, readFileSync } = require('node:fs');
 const { createInterface } = require('node:readline');
 const { randomUUID } = require('node:crypto');
 const STOP_FILE = __STOP_FILE__;
@@ -1222,11 +1265,241 @@ const BACKGROUND_COMMANDS = __BACKGROUND_COMMANDS__;
 const ASK_NEXT_FILE = __ASK_NEXT_FILE__;
 const STAND_QUESTIONS = __STAND_QUESTIONS__;
 const SESSION_ID = randomUUID();
+const SUB_MODEL = 'claude-haiku-4-5';
+const SUB_MODEL_USD_PER_MTOK = { input: 1, output: 5, cacheRead: 0.1, cacheWrite: 1.25 };
+const FINAL_REPLY_MS = 1000;
 const argv = process.argv.slice(2);
 appendFileSync(LOG_FILE, JSON.stringify({ argv0: process.argv0, script: process.argv[1], argv: argv, pid: process.pid }) + '\\n');
 const send = (message) => process.stdout.write(JSON.stringify(message) + '\\n');
 const usage = { input_tokens: 0, output_tokens: 0, cache_creation_input_tokens: 0, cache_read_input_tokens: 0 };
+const subUsage = (n) => ({ input_tokens: 2, output_tokens: 20 + n, cache_creation_input_tokens: 900 * n, cache_read_input_tokens: 8000 + 400 * n });
+const subSpend = { inputTokens: 0, outputTokens: 0, cacheReadInputTokens: 0, cacheCreationInputTokens: 0 };
+const noteSubSpend = (messageUsage) => {
+  subSpend.inputTokens += messageUsage.input_tokens;
+  subSpend.outputTokens += messageUsage.output_tokens;
+  subSpend.cacheReadInputTokens += messageUsage.cache_read_input_tokens;
+  subSpend.cacheCreationInputTokens += messageUsage.cache_creation_input_tokens;
+  return messageUsage;
+};
+const subSpendUsd = () => (subSpend.inputTokens * SUB_MODEL_USD_PER_MTOK.input + subSpend.outputTokens * SUB_MODEL_USD_PER_MTOK.output + subSpend.cacheReadInputTokens * SUB_MODEL_USD_PER_MTOK.cacheRead + subSpend.cacheCreationInputTokens * SUB_MODEL_USD_PER_MTOK.cacheWrite) / 1e6;
+const spendFields = () => (subSpend.outputTokens === 0 ? { total_cost_usd: 0 } : { total_cost_usd: subSpendUsd(), modelUsage: { [SUB_MODEL]: { ...subSpend, costUSD: subSpendUsd() } } });
 const finish = () => setTimeout(() => process.exit(0), 200);
+const newId = (prefix) => prefix + '_' + randomUUID().replace(/-/g, '').slice(0, 24);
+const textOf = (message) => {
+  const content = message.message && message.message.content;
+  if (typeof content === 'string') return content;
+  return Array.isArray(content) ? content.map((block) => (block && block.text) || '').join('') : '';
+};
+const initLine = (tools) => ({ type: 'system', subtype: 'init', session_id: SESSION_ID, cwd: process.cwd(), model: 'stand-stub', tools: tools, mcp_servers: [], permissionMode: 'default', apiKeySource: 'none', claude_code_version: '2.1.325' });
+const assistantLine = (content, parent, model, messageUsage, stopReason) => ({ type: 'assistant', session_id: SESSION_ID, parent_tool_use_id: parent, message: { id: newId('msg'), type: 'message', role: 'assistant', model: model, content: content, stop_reason: stopReason, stop_sequence: null, usage: messageUsage } });
+const toolResultLine = (parent, toolUseId, content, isError) => ({ type: 'user', session_id: SESSION_ID, parent_tool_use_id: parent, message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: toolUseId, content: content, is_error: isError }] } });
+const resultLine = (text, origin) => ({ type: 'result', subtype: 'success', is_error: false, session_id: SESSION_ID, result: text, num_turns: 1, duration_ms: 0, ...spendFields(), usage: usage, permission_denials: [], ...(origin ? { origin: origin } : {}) });
+const replayLine = (message) => ({ type: 'user', session_id: SESSION_ID, parent_tool_use_id: null, message: message.message, isReplay: true });
+const answer = (message) => {
+  const text = 'Got it — ' + textOf(message).slice(0, 40);
+  send(replayLine(message));
+  send(assistantLine([{ type: 'text', text: text }], null, 'stand-stub', usage, 'end_turn'));
+  send(resultLine(text));
+};
+const waitForRelease = (onRelease) => {
+  const timer = setInterval(() => {
+    if (!existsSync(STOP_FILE)) return;
+    clearInterval(timer);
+    onRelease();
+  }, 500);
+};
+const launchBackground = () => {
+  BACKGROUND_COMMANDS.forEach((entry, index) => {
+    const toolUseId = 'toolu_stand_bg_' + (index + 1);
+    const taskId = 'bstand' + (index + 1);
+    send(assistantLine([{ type: 'tool_use', id: toolUseId, name: 'Bash', input: { command: entry.command, description: entry.description, run_in_background: true } }], null, 'stand-stub', usage, 'tool_use'));
+    send({ type: 'system', subtype: 'task_started', session_id: SESSION_ID, task_id: taskId, task_type: 'local_bash', tool_use_id: toolUseId, description: entry.description });
+    send(toolResultLine(null, toolUseId, 'Command running in background with ID: ' + taskId + '.', false));
+  });
+};
+const releaseTurn = (withTerminals) => () => {
+  send(initLine(['Bash']));
+  if (withTerminals) launchBackground();
+  send(assistantLine([{ type: 'text', text: 'Waiting for the release file.' }, { type: 'tool_use', id: 'toolu_stand_1', name: 'Bash', input: { command: 'until [ -f release ]; do sleep 2; done', description: 'Wait for the release file' } }], null, 'stand-stub', usage, 'tool_use'));
+  waitForRelease(() => {
+    send(toolResultLine(null, 'toolu_stand_1', 'released', false));
+    send(assistantLine([{ type: 'text', text: 'done' }], null, 'stand-stub', usage, 'end_turn'));
+    send(resultLine('done'));
+    finish();
+  });
+  return { exitsOnEof: false, onUser: () => {} };
+};
+const agentSpec = (fields) => ({ toolUseId: newId('toolu'), taskId: newId('task'), ...fields });
+const agentCall = (agent) => ({ type: 'tool_use', id: agent.toolUseId, name: 'Agent', input: { description: agent.description, prompt: agent.prompt, subagent_type: agent.subagentType, run_in_background: agent.background } });
+const launchAgents = (agents) => {
+  send(assistantLine(agents.map(agentCall), null, 'stand-stub', usage, 'tool_use'));
+  agents.forEach((agent) => {
+    send({ type: 'system', subtype: 'task_started', session_id: SESSION_ID, task_id: agent.taskId, tool_use_id: agent.toolUseId, description: agent.description, subagent_type: agent.subagentType, is_backgrounded: agent.background, task_type: 'local_agent', prompt: agent.prompt });
+    send({ type: 'user', session_id: SESSION_ID, parent_tool_use_id: agent.toolUseId, agent_id: agent.taskId, message: { role: 'user', content: [{ type: 'text', text: agent.prompt }] } });
+  });
+};
+const fromAgent = (agent, line) => ({ ...line, agent_id: agent.taskId });
+const subBash = (agent, command, description) => {
+  const toolUseId = newId('toolu');
+  send(fromAgent(agent, assistantLine([{ type: 'tool_use', id: toolUseId, name: 'Bash', input: { command: command, description: description } }], agent.toolUseId, SUB_MODEL, noteSubSpend(subUsage(agent.n)), 'tool_use')));
+  return toolUseId;
+};
+const subResult = (agent, toolUseId, output, isError) => send(fromAgent(agent, toolResultLine(agent.toolUseId, toolUseId, output, isError)));
+const subFinal = (agent) => send(fromAgent(agent, assistantLine([{ type: 'text', text: agent.report }], agent.toolUseId, SUB_MODEL, noteSubSpend(subUsage(agent.n)), 'end_turn')));
+const notification = (agent, status) => ({ type: 'system', subtype: 'task_notification', session_id: SESSION_ID, task_id: agent.taskId, tool_use_id: agent.toolUseId, status: status, summary: agent.description, output_file: '', usage: { total_tokens: 4000 + 900 * agent.n, tool_uses: 1, duration_ms: 25000 + 20000 * agent.n } });
+const agentResult = (agent, content, isError) => send(toolResultLine(null, agent.toolUseId, content, isError));
+const asyncText = (taskId) => 'Async agent launched successfully. (This tool result is internal metadata — never quote or paste any part of it, including the agentId below, into a user-facing reply.)\\nagentId: ' + taskId + ' (internal ID - do not mention to user.)\\nThe agent is working in the background. You will be notified automatically when it completes.';
+const subagentsTurn = () => {
+  send(initLine(['Bash', 'Agent']));
+  const explore = agentSpec({ n: 1, description: 'Map the settings keys', subagentType: 'Explore', background: false, prompt: 'List the settings keys and where each one is declared.', command: 'grep -rn "interface Settings" shared', commandDescription: 'Find the settings type', output: 'shared/contracts.ts:118:export interface Settings {', report: 'Settings keys are declared in shared/contracts.ts (interface Settings). main/settings.ts reads and writes them.' });
+  const order = agentSpec({ n: 2, description: 'Check the migration order', subagentType: 'general-purpose', background: false, prompt: 'Check that the migration steps run in id order.', command: 'ls apps/daemon/src/v1/migrations/steps', commandDescription: 'List the migration steps', output: 'ls: apps/daemon/src/v1/migrations/steps: No such file or directory', failure: 'The sub-agent stopped: the migration steps folder could not be read.' });
+  const reading = agentSpec({ n: 3, description: 'Read the run-state service', subagentType: 'general-purpose', background: false, prompt: 'Read the run-state service and say what it keeps for each run.', command: 'grep -rn "class RunStateService" apps/daemon/src/v1/agents', commandDescription: 'Locate the run-state service', output: 'apps/daemon/src/v1/agents/services/run-state.service.ts:24:export class RunStateService {', report: 'RunStateService keeps each run status and its hold; the chat service reads it on every status write.' });
+  const composer = agentSpec({ n: 4, description: "Trace the composer's send path", subagentType: 'general-purpose', background: false, prompt: 'Trace what happens when the composer sends a message.', command: 'grep -rln "sendMessage" apps/ui/src/renderer/chats', commandDescription: 'Find the send path', output: 'apps/ui/src/renderer/chats/Chats.tsx', report: 'The composer sends through the chat store to POST /v1/chats/:id/messages; a message sent mid-turn waits in the queue until it is delivered.' });
+  const changelog = agentSpec({ n: 5, description: 'Scan the changelog fragments', subagentType: 'general-purpose', background: true, prompt: 'List the unreleased changelog fragments and say what they cover.', command: 'ls changelog/unreleased', commandDescription: 'List the fragments', output: 'fold-logs.md\\nstand-scenarios.md', report: 'Two fragments are unreleased; neither one mentions sub-agents.' });
+  launchAgents([explore]);
+  subResult(explore, subBash(explore, explore.command, explore.commandDescription), explore.output, false);
+  subFinal(explore);
+  send(notification(explore, 'completed'));
+  agentResult(explore, explore.report, false);
+  launchAgents([order]);
+  subResult(order, subBash(order, order.command, order.commandDescription), order.output, true);
+  send(notification(order, 'failed'));
+  agentResult(order, order.failure, true);
+  const open = [reading, composer, changelog];
+  launchAgents(open);
+  agentResult(changelog, asyncText(changelog.taskId), false);
+  open.forEach((agent) => subResult(agent, subBash(agent, agent.command, agent.commandDescription), agent.output, false));
+  const held = [];
+  let released = false;
+  waitForRelease(() => {
+    open.forEach((agent) => subFinal(agent));
+    open.forEach((agent) => send(notification(agent, 'completed')));
+    agentResult(reading, reading.report, false);
+    agentResult(composer, composer.report, false);
+    setTimeout(() => {
+      released = true;
+      const waiting = held.splice(0);
+      if (waiting.length === 0) {
+        const text = 'The sub-agents reported back.';
+        send(assistantLine([{ type: 'text', text: text }], null, 'stand-stub', usage, 'end_turn'));
+        send(resultLine(text));
+      }
+      waiting.forEach((message) => answer(message));
+    }, FINAL_REPLY_MS);
+  });
+  return { exitsOnEof: true, onUser: (message) => { if (!released) { held.push(message); return; } send(initLine(['Bash', 'Agent'])); answer(message); } };
+};
+const backgroundSubagentTurn = () => {
+  send(initLine(['Bash', 'Agent']));
+  const index = agentSpec({ n: 1, description: 'Index the docs folder', subagentType: 'general-purpose', background: true, prompt: 'Count the files under docs and report the total.', command: 'find docs -type f | wc -l', commandDescription: 'Count the docs files', output: '42', report: 'Indexed 42 files under docs.' });
+  launchAgents([index]);
+  agentResult(index, asyncText(index.taskId), false);
+  send(assistantLine([{ type: 'text', text: 'Launched it in the background.' }], null, 'stand-stub', usage, 'end_turn'));
+  send(resultLine('Launched it in the background.'));
+  const bashId = subBash(index, index.command, index.commandDescription);
+  waitForRelease(() => {
+    subResult(index, bashId, index.output, false);
+    subFinal(index);
+    send(notification(index, 'completed'));
+    send(initLine(['Bash', 'Agent']));
+    send(assistantLine([{ type: 'text', text: 'The docs index is done.' }], null, 'stand-stub', usage, 'end_turn'));
+    send(resultLine('The docs index is done.', { kind: 'task-notification', producer: 'session-task' }));
+  });
+  return { exitsOnEof: true, onUser: (message) => { send(initLine(['Bash', 'Agent'])); answer(message); } };
+};
+const geniroServer = () => {
+  for (let at = argv.indexOf('--mcp-config'); at !== -1; at = argv.indexOf('--mcp-config', at + 1)) {
+    const value = argv[at + 1] || '';
+    try {
+      const servers = JSON.parse(value.trim().startsWith('{') ? value : readFileSync(value, 'utf8')).mcpServers || {};
+      const found = Object.entries(servers).find(([, server]) => server && typeof server.url === 'string' && server.url.includes('/v1/mcp/'));
+      if (found) return { name: found[0], url: found[1].url, headers: found[1].headers || {} };
+    } catch {}
+  }
+  return null;
+};
+const callGeniroTool = async (server, name, args) => {
+  const post = async (id, method, params) => {
+    const reply = await fetch(server.url, { method: 'POST', headers: { ...server.headers, 'Content-Type': 'application/json', Accept: 'application/json, text/event-stream' }, body: JSON.stringify({ jsonrpc: '2.0', id: id, method: method, params: params }) });
+    const body = (await reply.text()).trim();
+    const json = body.startsWith('{') ? body : body.split(/\\r?\\n/).filter((line) => line.startsWith('data:')).map((line) => line.slice(5)).pop();
+    return JSON.parse(json || '{}');
+  };
+  await post(0, 'initialize', { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'stand-stub', version: '1' } });
+  const reply = await post(1, 'tools/call', { name: name, arguments: args });
+  const content = (reply.result && reply.result.content) || [];
+  return content.map((part) => part.text || '').join('\\n') || JSON.stringify(reply.error || reply);
+};
+const TEAM_CALLS = [
+  { agent: 'builder', title: 'Build the export button', task: 'Build the export button and its tests.' },
+  { agent: 'reviewer', title: 'Review the export route', task: 'Review the export route as it lands.' },
+];
+const teamLeadTurn = () => {
+  const server = geniroServer();
+  const callTool = 'mcp__' + (server ? server.name : 'geniro') + '__call_agent';
+  send(initLine(['Bash', callTool]));
+  const calls = TEAM_CALLS.map((call) => ({ ...call, toolUseId: newId('toolu'), input: { agent: call.agent, title: call.title, message: PROMPTS.teamMember + ' ' + call.task, mode: 'async' } }));
+  send(assistantLine([{ type: 'text', text: 'Splitting the work between the builder and the reviewer.' }, ...calls.map((call) => ({ type: 'tool_use', id: call.toolUseId, name: callTool, input: call.input }))], null, 'stand-stub', usage, 'tool_use'));
+  (async () => {
+    for (const call of calls) {
+      const text = server === null ? 'No geniro MCP endpoint was handed to this process.' : await callGeniroTool(server, 'call_agent', call.input).catch((error) => String(error));
+      send(toolResultLine(null, call.toolUseId, text, server === null));
+    }
+    send(assistantLine([{ type: 'text', text: 'Both are on it; their reports come back here.' }], null, 'stand-stub', usage, 'end_turn'));
+    send(resultLine('Both are on it; their reports come back here.'));
+  })();
+  return { exitsOnEof: true, onUser: (message) => { send(initLine(['Bash', callTool])); answer(message); } };
+};
+const teamMemberTurn = () => {
+  send(initLine(['Bash']));
+  const toolUseId = newId('toolu');
+  send(assistantLine([{ type: 'text', text: 'On it: working through the task until the release file exists.' }, { type: 'tool_use', id: toolUseId, name: 'Bash', input: { command: 'until [ -f release ]; do sleep 2; done', description: 'Work until the release file exists' } }], null, 'stand-stub', usage, 'tool_use'));
+  const held = [];
+  let released = false;
+  const later = (message) => { send(initLine(['Bash'])); answer(message); };
+  waitForRelease(() => {
+    send(toolResultLine(null, toolUseId, 'released', false));
+    send(assistantLine([{ type: 'text', text: 'Done: the work is in.' }], null, 'stand-stub', usage, 'end_turn'));
+    send(resultLine('Done: the work is in.'));
+    released = true;
+    held.splice(0).forEach(later);
+  });
+  return { exitsOnEof: true, onUser: (message) => (released ? later(message) : held.push(message)) };
+};
+const answered = new Set();
+const ask = (index) => {
+  const toolUseId = 'toolu_stand_q' + (index + 1);
+  const input = { questions: STAND_QUESTIONS[index] };
+  send(assistantLine([{ type: 'tool_use', id: toolUseId, name: 'AskUserQuestion', input: input }], null, 'stand-stub', usage, 'tool_use'));
+  send({ type: 'control_request', request_id: 'stand-question-' + (index + 1), request: { subtype: 'can_use_tool', tool_name: 'AskUserQuestion', input: input, tool_use_id: toolUseId, requires_user_interaction: true } });
+};
+const questionsTurn = () => {
+  send(initLine(['AskUserQuestion']));
+  send(assistantLine([{ type: 'text', text: 'I need your answers before I start.' }], null, 'stand-stub', usage, null));
+  ask(0);
+  let askedNext = false;
+  const timer = setInterval(() => {
+    if (existsSync(STOP_FILE) || answered.size === STAND_QUESTIONS.length) {
+      clearInterval(timer);
+      send(assistantLine([{ type: 'text', text: 'Thanks, that is all I needed.' }], null, 'stand-stub', usage, 'end_turn'));
+      send(resultLine('done'));
+      finish();
+    } else if (existsSync(ASK_NEXT_FILE) && !askedNext) {
+      askedNext = true;
+      ask(1);
+    }
+  }, 500);
+  return { exitsOnEof: false, onUser: () => {} };
+};
+const DEFAULT_TURN = releaseTurn(false);
+const BEHAVIOURS = {
+  terminals: releaseTurn(true),
+  questions: questionsTurn,
+  subagents: subagentsTurn,
+  backgroundSubagent: backgroundSubagentTurn,
+  teamLead: teamLeadTurn,
+  teamMember: teamMemberTurn,
+};
 if (argv.includes('--version')) {
   process.stdout.write('2.1.325 (Claude Code)\\n');
   finish();
@@ -1237,57 +1510,7 @@ if (argv.includes('--version')) {
   send({ type: 'result', subtype: 'success', is_error: false, result: '', session_id: SESSION_ID });
   finish();
 } else {
-  let turnStarted = false;
-  const launchBackground = () => {
-    BACKGROUND_COMMANDS.forEach((entry, index) => {
-      const toolUseId = 'toolu_stand_bg_' + (index + 1);
-      const taskId = 'bstand' + (index + 1);
-      send({ type: 'assistant', session_id: SESSION_ID, parent_tool_use_id: null, message: { id: 'msg_stand_bg_' + (index + 1), type: 'message', role: 'assistant', model: 'stand-stub', content: [{ type: 'tool_use', id: toolUseId, name: 'Bash', input: { command: entry.command, description: entry.description, run_in_background: true } }], stop_reason: 'tool_use', stop_sequence: null, usage: usage } });
-      send({ type: 'system', subtype: 'task_started', session_id: SESSION_ID, task_id: taskId, task_type: 'local_bash', tool_use_id: toolUseId, description: entry.description });
-      send({ type: 'user', session_id: SESSION_ID, parent_tool_use_id: null, message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: toolUseId, content: 'Command running in background with ID: ' + taskId + '.', is_error: false }] } });
-    });
-  };
-  const runTurn = (withTerminals) => {
-    send({ type: 'system', subtype: 'init', session_id: SESSION_ID, cwd: process.cwd(), model: 'stand-stub', tools: ['Bash'], mcp_servers: [], permissionMode: 'default', apiKeySource: 'none', claude_code_version: '2.1.325' });
-    if (withTerminals) launchBackground();
-    send({ type: 'assistant', session_id: SESSION_ID, parent_tool_use_id: null, message: { id: 'msg_stand_1', type: 'message', role: 'assistant', model: 'stand-stub', content: [{ type: 'text', text: 'Waiting for the release file.' }, { type: 'tool_use', id: 'toolu_stand_1', name: 'Bash', input: { command: 'until [ -f release ]; do sleep 2; done', description: 'Wait for the release file' } }], stop_reason: 'tool_use', stop_sequence: null, usage: usage } });
-    const timer = setInterval(() => {
-      if (!existsSync(STOP_FILE)) return;
-      clearInterval(timer);
-      send({ type: 'user', session_id: SESSION_ID, parent_tool_use_id: null, message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: 'toolu_stand_1', content: 'released', is_error: false }] } });
-      send({ type: 'assistant', session_id: SESSION_ID, parent_tool_use_id: null, message: { id: 'msg_stand_2', type: 'message', role: 'assistant', model: 'stand-stub', content: [{ type: 'text', text: 'done' }], stop_reason: 'end_turn', stop_sequence: null, usage: usage } });
-      send({ type: 'result', subtype: 'success', is_error: false, session_id: SESSION_ID, result: 'done', num_turns: 1, duration_ms: 0, total_cost_usd: 0, usage: usage, permission_denials: [] });
-      finish();
-    }, 500);
-  };
-  const answered = new Set();
-  const ask = (index) => {
-    const toolUseId = 'toolu_stand_q' + (index + 1);
-    const input = { questions: STAND_QUESTIONS[index] };
-    send({ type: 'assistant', session_id: SESSION_ID, parent_tool_use_id: null, message: { id: 'msg_stand_q' + (index + 1), type: 'message', role: 'assistant', model: 'stand-stub', content: [{ type: 'tool_use', id: toolUseId, name: 'AskUserQuestion', input: input }], stop_reason: 'tool_use', stop_sequence: null, usage: usage } });
-    send({ type: 'control_request', request_id: 'stand-question-' + (index + 1), request: { subtype: 'can_use_tool', tool_name: 'AskUserQuestion', input: input, tool_use_id: toolUseId, requires_user_interaction: true } });
-  };
-  const askQuestions = () => {
-    send({ type: 'system', subtype: 'init', session_id: SESSION_ID, cwd: process.cwd(), model: 'stand-stub', tools: ['AskUserQuestion'], mcp_servers: [], permissionMode: 'default', apiKeySource: 'none', claude_code_version: '2.1.325' });
-    send({ type: 'assistant', session_id: SESSION_ID, parent_tool_use_id: null, message: { id: 'msg_stand_q0', type: 'message', role: 'assistant', model: 'stand-stub', content: [{ type: 'text', text: 'I need your answers before I start.' }], stop_reason: null, stop_sequence: null, usage: usage } });
-    ask(0);
-    let askedNext = false;
-    const timer = setInterval(() => {
-      if (existsSync(STOP_FILE) || answered.size === STAND_QUESTIONS.length) {
-        clearInterval(timer);
-        send({ type: 'assistant', session_id: SESSION_ID, parent_tool_use_id: null, message: { id: 'msg_stand_q9', type: 'message', role: 'assistant', model: 'stand-stub', content: [{ type: 'text', text: 'Thanks, that is all I needed.' }], stop_reason: 'end_turn', stop_sequence: null, usage: usage } });
-        send({ type: 'result', subtype: 'success', is_error: false, session_id: SESSION_ID, result: 'done', num_turns: 1, duration_ms: 0, total_cost_usd: 0, usage: usage, permission_denials: [] });
-        finish();
-      } else if (existsSync(ASK_NEXT_FILE) && !askedNext) {
-        askedNext = true;
-        ask(1);
-      }
-    }, 500);
-  };
-  const BEHAVIOURS = {
-    terminals: () => runTurn(true),
-    questions: askQuestions,
-  };
+  let turn = null;
   const reader = createInterface({ input: process.stdin });
   reader.on('line', (line) => {
     let message;
@@ -1311,15 +1534,17 @@ if (argv.includes('--version')) {
       send({ type: 'control_response', response: { subtype: 'success', request_id: message.request_id, response: response } });
       return;
     }
-    if (message.type === 'user' && !turnStarted) {
-      turnStarted = true;
-      const text = JSON.stringify(message);
-      const behaviour = Object.keys(PROMPTS).find((name) => text.includes(PROMPTS[name]));
-      if (behaviour) BEHAVIOURS[behaviour](); else runTurn(false);
+    if (message.type !== 'user') return;
+    if (turn) {
+      turn.onUser(message);
+      return;
     }
+    const raw = JSON.stringify(message);
+    const behaviour = Object.keys(PROMPTS).find((name) => raw.includes(PROMPTS[name]));
+    turn = (behaviour ? BEHAVIOURS[behaviour] : DEFAULT_TURN)();
   });
   reader.on('close', () => {
-    if (!turnStarted) finish();
+    if (!turn || turn.exitsOnEof) finish();
   });
 }
 `;

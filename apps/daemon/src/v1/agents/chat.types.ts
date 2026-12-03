@@ -1137,7 +1137,7 @@ export type RecommendationsTeamPopulation = z.infer<
 >;
 
 /**
- * One team version's pull requests and what GitHub saw of them after the run
+ * One team version's pull requests and what GitHub or GitLab saw of them after the run
  * said each was done — averages over the measured ones (read, with a done
  * mark). TWIN PARSER: `readPullRequestsAfterDone` in
  * apps/ui/src/renderer/chats/recommendations-payload.ts.
@@ -1149,10 +1149,16 @@ export const RecommendationsPullRequestsAfterDoneSchema = z.object({
   measured: countSchema,
   perPullRequest: z
     .object({
-      botThreads: z.number().min(0),
-      humanThreads: z.number().min(0),
-      pushes: z.number().min(0),
-      failedChecks: z.number().min(0),
+      botThreads: z.number().min(0).nullable(),
+      humanThreads: z.number().min(0).nullable(),
+      pushes: z
+        .number()
+        .min(0)
+        .nullable()
+        .describe(
+          'null when the host kept none of it, as GitLab keeps no push history',
+        ),
+      failedChecks: z.number().min(0).nullable(),
     })
     .nullable(),
 });
@@ -5539,10 +5545,12 @@ export type RunPullRequestOutcomes = z.infer<
   typeof RunPullRequestOutcomesSchema
 >;
 
-/** Why a pull request's GitHub lifecycle could not be read. */
+/** Why a pull request's GitHub or GitLab lifecycle could not be read. */
 export type PullRequestLifecycleUnavailable =
   | 'gh-missing'
   | 'gh-signed-out'
+  | 'glab-missing'
+  | 'glab-signed-out'
   | 'not-found'
   | 'timed-out'
   | 'unreadable'
@@ -5601,7 +5609,23 @@ export interface PullRequestLifecycle {
   truncated: string[];
   /** False when the repository's Actions runs could not be listed. */
   actionsRunsRead: boolean;
+  /**
+   * Lists the host could not give at all (GitLab keeps no ready or draft
+   * history, for one): an empty list there means "not read", never "none".
+   */
+  unread: PullRequestLifecycleList[];
 }
+
+/** A list of {@link PullRequestLifecycle} a reading may leave unread. */
+export type PullRequestLifecycleList =
+  | 'readyEvents'
+  | 'draftedAt'
+  | 'pushes'
+  | 'forcePushes'
+  | 'reviewThreads'
+  | 'changesRequested'
+  | 'failedChecks'
+  | 'skippedWhileDraft';
 
 /** The DI token of the {@link GhCommandRunner}. */
 export const GH_COMMAND_RUNNER = Symbol('GH_COMMAND_RUNNER');
@@ -5610,6 +5634,12 @@ export const GH_COMMAND_RUNNER = Symbol('GH_COMMAND_RUNNER');
 export type GhCommandRunner = (
   command: Omit<ManagedCommandOptions, 'processes' | 'command'>,
 ) => Promise<ManagedCommandResult>;
+
+/** The DI token of the {@link GlabCommandRunner}. */
+export const GLAB_COMMAND_RUNNER = Symbol('GLAB_COMMAND_RUNNER');
+
+/** Runs one `glab` command under the daemon's process rules. */
+export type GlabCommandRunner = GhCommandRunner;
 
 export type PullRequestLifecycleRead =
   | { lifecycle: PullRequestLifecycle }
@@ -5623,13 +5653,14 @@ export interface PullRequestDoneMark {
   memberId: string | null;
 }
 
+/** Each count is null when the reading left that list unread (`PullRequestLifecycle.unread`). */
 export interface PullRequestCountsAfter {
-  pushes: number;
-  forcePushes: number;
-  botThreads: number;
-  humanThreads: number;
-  failedChecks: number;
-  changesRequested: number;
+  pushes: number | null;
+  forcePushes: number | null;
+  botThreads: number | null;
+  humanThreads: number | null;
+  failedChecks: number | null;
+  changesRequested: number | null;
 }
 
 /**
@@ -6217,6 +6248,8 @@ export interface ThreadDoneRow {
   handle: string;
   summary: string | null;
   pullRequest: number | null;
+  /** Its URL, which tells a merge request (`!N`) apart; absent on a row with no pull request. */
+  pullRequestUrl?: string;
 }
 
 export const WAITING_ITEM_KINDS = ['memory', 'lesson', 'knowledge'] as const;
@@ -7854,6 +7887,9 @@ export interface CapturedPullRequest {
   repo: string;
   number: number;
   url: string;
+  kind?: 'github' | 'gitlab';
+  host?: string;
+  path?: string;
   /** When the agent opened it: the transcript row's own time, not the moment geniro noticed. ISO-8601. */
   occurredAt: string;
 }
@@ -7866,6 +7902,10 @@ export interface PullRequestsCapturedEvent {
   runId: string;
   pullRequests: CapturedPullRequest[];
 }
+
+/** What a held turn waits on: the sub-agents it launched, or its detached commands. */
+export const RUN_HOLD_UNITS = ['subagent', 'command'] as const;
+export type RunHoldUnit = (typeof RUN_HOLD_UNITS)[number];
 
 /**
  * A run's status changed, broadcast to every client rather than to one room.
@@ -7917,6 +7957,12 @@ export interface RunStatusEvent {
    * client's reading alone.
    */
   holdingFor?: number;
+  /**
+   * What the hold {@link holdingFor} counts waits on — sub-agents or detached
+   * commands — announced beside every count; `null` with a count of 0. Absent
+   * asserts nothing, like the count.
+   */
+  holdingUnit?: RunHoldUnit | null;
   /** `RunWire.sessionStarted`, announced when a chat's first CLI session is recorded; absent asserts nothing. */
   sessionStarted?: boolean;
   /**
@@ -8676,11 +8722,24 @@ export type ConfigDirPinWire = z.infer<typeof ConfigDirPinSchema>;
  */
 export const RunPullRequestSchema = z
   .object({
-    owner: z.string(),
-    repo: z.string(),
+    owner: z
+      .string()
+      .describe('GitLab: the namespace, the path minus its last segment'),
+    repo: z
+      .string()
+      .describe('GitLab: the project, the last segment of the path'),
     number: z.number().int(),
     url: z.string(),
     seq: z.number().int(),
+    kind: z
+      .enum(['github', 'gitlab'])
+      .optional()
+      .describe('Set on a GitLab merge request; absent means GitHub'),
+    host: z.string().optional().describe('The GitLab host, with its port'),
+    path: z
+      .string()
+      .optional()
+      .describe('The GitLab project path, every group included'),
   })
   .meta({ id: 'RunPullRequest' });
 export type RunPullRequest = z.infer<typeof RunPullRequestSchema>;
@@ -8898,6 +8957,18 @@ export const RunWireSchema = z.object({
     .min(0)
     .describe(
       'Units of background work this run is being held for; 0 when the agent itself is working',
+    ),
+  holdingUnit: z
+    .enum(RUN_HOLD_UNITS)
+    .nullable()
+    .describe(
+      'What the held turn waits on: its sub-agents or its detached commands; null when it is not held',
+    ),
+  activity: z
+    .string()
+    .nullable()
+    .describe(
+      "What the run's announces last said it is doing, while it works; null when nothing is named",
     ),
   /**
    * How many of a TEAM run's agents are sitting inside a wait on their own

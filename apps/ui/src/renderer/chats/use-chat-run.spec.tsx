@@ -45,6 +45,8 @@ const run1: ChatRun = {
   editsProjectId: null,
   awaiting: null,
   holdingFor: 0,
+  holdingUnit: null,
+  activity: null,
   awaitingCalls: 0,
   rootsWorking: 0,
   shellsOpen: 0,
@@ -1966,6 +1968,78 @@ describe('useChatRun', () => {
       emitRunStatus({ runId: 'r1', status: null, holdingFor: 0 });
     });
     expect(harness.state().runs.find((r) => r.id === 'r1')?.holdingFor).toBe(0);
+  });
+
+  it('keeps a turn held through a running announce that names no count', async () => {
+    // A delegate's row restates the run as running and carries no count: the
+    // hold it stands in is still standing. Only a settle or a zero ends it,
+    // which is what the composer reads to queue or to send straight in.
+    const { client, emitRunStatus } = makeClient();
+    const harness = await mount(client);
+
+    await act(async () => {
+      emitRunStatus({
+        runId: 'r1',
+        status: null,
+        holdingFor: 1,
+        holdingUnit: 'subagent',
+      });
+    });
+    expect(harness.state().holding.has('r1')).toBe(true);
+
+    await act(async () => {
+      emitRunStatus({ runId: 'r1', status: 'running' });
+    });
+    expect(harness.state().holding.has('r1')).toBe(true);
+    expect(harness.state().runs.find((r) => r.id === 'r1')?.holdingFor).toBe(1);
+  });
+
+  it('ends the hold on a settle that names no count', async () => {
+    const { client, emitRunStatus } = makeClient();
+    const harness = await mount(client);
+
+    await act(async () => {
+      emitRunStatus({ runId: 'r1', status: null, holdingFor: 1 });
+    });
+    await act(async () => {
+      emitRunStatus({ runId: 'r1', status: 'completed' });
+    });
+
+    expect(harness.state().holding.has('r1')).toBe(false);
+    expect(harness.state().runs.find((r) => r.id === 'r1')?.holdingFor).toBe(0);
+  });
+
+  it('seeds a listed run’s standing activity from its row', async () => {
+    chatApi.listChats.mockResolvedValue([
+      { ...run1, activity: 'waiting on 2 sub-agents' },
+      run2,
+    ]);
+    const { client } = makeClient();
+    const harness = await mount(client);
+
+    expect(harness.state().activities.get('r1')).toBe(
+      'waiting on 2 sub-agents',
+    );
+    expect(harness.state().activities.has('r2')).toBe(false);
+  });
+
+  it('clears an earlier activity when a fresh listing names none for the run', async () => {
+    chatApi.listChats.mockResolvedValue([
+      { ...run1, activity: 'waiting on 2 sub-agents' },
+      run2,
+    ]);
+    const { client, fireReconnect } = makeClient();
+    const harness = await mount(client);
+    expect(harness.state().activities.get('r1')).toBe(
+      'waiting on 2 sub-agents',
+    );
+
+    chatApi.listChats.mockResolvedValue([run1, run2]);
+    await act(async () => {
+      fireReconnect();
+    });
+
+    expect(harness.state().activities.has('r1')).toBe(false);
   });
 
   it('keeps the run row’s `sessionStarted` current from a bare broadcast', async () => {

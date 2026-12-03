@@ -62,7 +62,7 @@ export function timelineFixtures(): TimelineEvent[] {
     }),
     event('evt-03', 'pull_request', '2026-11-17T11:30:00', {
       ...LOGIN,
-      detail: '418',
+      detail: `#${418}`,
     }),
     event('evt-04', 'stage', '2026-11-17T10:50:00', {
       ...RELEASE,

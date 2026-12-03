@@ -130,7 +130,8 @@ function daos(rows: Row[]) {
           row.kind === 'tool_result' &&
           row.seq > afterSeq &&
           row.seq <= throughSeq &&
-          row.payload.includes('/pull/'),
+          (row.payload.includes('/pull/') ||
+            row.payload.includes('/-/merge_requests/')),
       ) as unknown as Pick<Item, 'seq' | 'payload'>[];
     },
     // Exact id, seq order and the optional range, as the real DAO answers —
@@ -441,6 +442,120 @@ describe('PullRequestCaptureService', () => {
         (row) => row.number,
       ),
     ).toEqual([87]);
+  });
+
+  it('captures a merge request a CURSOR `git push` opened — GitLab answers on stderr', async () => {
+    const pushed = (
+      seq: number,
+      id: string,
+      command: string,
+      stderr: string,
+    ) => [
+      {
+        seq,
+        kind: 'tool_call' as const,
+        payload: JSON.stringify({
+          id,
+          name: null,
+          input: { command },
+          toolKind: 'execute',
+        }),
+      },
+      {
+        seq: seq + 1,
+        kind: 'tool_result' as const,
+        payload: JSON.stringify({
+          id,
+          name: null,
+          result: { exitCode: 0, stdout: '', stderr },
+        }),
+      },
+    ];
+    const { itemDao } = daos([
+      ...pushed(
+        1,
+        'Shell_0_a',
+        'git push -u origin feat/x -o merge_request.create',
+        [
+          'remote: ',
+          'remote: View merge request for feat/x:',
+          'remote:   https://gitlab.com/acme/web/-/merge_requests/8',
+          'remote: ',
+          'To gitlab.com:acme/web.git',
+        ].join('\n'),
+      ),
+      ...pushed(
+        3,
+        'Shell_0_b',
+        'git push -u origin feat/y',
+        [
+          'remote: To create a merge request for feat/y, visit:',
+          'remote:   https://gitlab.com/acme/web/-/merge_requests/new?merge_request%5Bsource_branch%5D=feat%2Fy',
+        ].join('\n'),
+      ),
+      ...pushed(
+        5,
+        'Shell_0_c',
+        'git fetch origin && git log -1',
+        'remote: View merge request for feat/z:\nremote:   https://gitlab.com/acme/web/-/merge_requests/9',
+      ),
+    ]);
+    const { dao, writes } = runDao();
+
+    await new PullRequestCaptureService(
+      itemDao,
+      dao,
+      settleDeps().em,
+      settleDeps().bus,
+      ...noSessionRecords(),
+    ).sync([chatRun()], em);
+
+    expect(
+      readRunPullRequests(writes[0]?.pullRequests ?? null).map((row) => ({
+        kind: row.kind,
+        number: row.number,
+        seq: row.seq,
+      })),
+    ).toEqual([{ kind: 'gitlab', number: 8, seq: 2 }]);
+  });
+
+  it('does NOT capture an MR URL a CURSOR result prints on stderr after the push notice of another stream', async () => {
+    const { itemDao } = daos([
+      {
+        seq: 1,
+        kind: 'tool_call',
+        payload: JSON.stringify({
+          id: 'Shell_0_d',
+          name: null,
+          input: { command: 'git push -o merge_request.create origin feat/x' },
+          toolKind: 'execute',
+        }),
+      },
+      {
+        seq: 2,
+        kind: 'tool_result',
+        payload: JSON.stringify({
+          id: 'Shell_0_d',
+          name: null,
+          result: {
+            exitCode: 0,
+            stdout: 'remote: View merge request for feat/x:',
+            stderr: 'https://gitlab.com/acme/web/-/merge_requests/3',
+          },
+        }),
+      },
+    ]);
+    const { dao, writes } = runDao();
+
+    await new PullRequestCaptureService(
+      itemDao,
+      dao,
+      settleDeps().em,
+      settleDeps().bus,
+      ...noSessionRecords(),
+    ).sync([chatRun()], em);
+
+    expect(writes[0]?.pullRequests).toBeNull();
   });
 
   it('does NOT capture a pull request the thread only READ', async () => {

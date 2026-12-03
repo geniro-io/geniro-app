@@ -53,12 +53,14 @@ function cardOf(
     column?: 'working' | 'waiting' | 'idle' | 'in_review' | 'done';
     awaitingReply?: boolean;
     lastAt?: number;
+    activity?: string | null;
   } = {},
 ): Parameters<typeof attentionOf>[0] {
   return {
     run: {
       status: over.status ?? 'completed',
       awaiting: over.awaiting ?? null,
+      activity: over.activity ?? null,
       lastActivityAt: new Date(over.lastAt ?? NOW - HOUR).toISOString(),
       createdAt: new Date(NOW - 30 * DAY).toISOString(),
     },
@@ -261,6 +263,22 @@ describe('statusTextOf', () => {
     ).toBe('Working');
     expect(statusTextOf(card({}), 'idle', 'quiet')).toBe('Idle');
   });
+
+  it('says what a working thread waits on when its agent only waits, as the sidebar does', () => {
+    const working = (activity: string | null) =>
+      statusTextOf(
+        cardOf({ column: 'working', status: 'running', activity }),
+        'working',
+        'working',
+      );
+
+    expect(working('waiting on 2 sub-agents')).toBe('Waiting on 2 sub-agents');
+    expect(working('waiting on 1 background command')).toBe(
+      'Waiting on 1 background command',
+    );
+    expect(working('running Bash')).toBe('Working');
+    expect(working(null)).toBe('Working');
+  });
 });
 
 const boardCard = (project: { id: string; name: string } | null) =>
@@ -364,7 +382,7 @@ describe('threadIdentitiesOf', () => {
       report: null,
     }) as unknown as Parameters<typeof threadCardViewOf>[0];
 
-  it("names the pull request the thread opened at its captured address while GitHub's answer is not in", () => {
+  it("names the pull request the thread opened at its captured address, state unknown, while the host's answer is not in", () => {
     const card = boardCard('run-web', {});
     const withPr = {
       ...card,
@@ -389,7 +407,7 @@ describe('threadIdentitiesOf', () => {
       threadCardViewOf(withPr, null, [], new Map(), NOW).pullRequest,
     ).toEqual({
       number: 9,
-      state: 'open',
+      state: null,
       url: 'https://github.com/acme/web/pull/9',
     });
   });

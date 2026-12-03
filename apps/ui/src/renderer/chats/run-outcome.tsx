@@ -3,6 +3,10 @@ import { createContext } from 'react';
 
 import type { PullRequestRefResult } from '../../shared/contracts';
 import {
+  pullRequestOutcomeKey,
+  pullRequestRepositoryKey,
+} from '../../shared/pull-request-ref';
+import {
   type DisplayedPullRequest,
   type PullRequestOutcome,
   RunOutcomeAcceptance,
@@ -47,18 +51,7 @@ const ACCEPTANCE_LOOK: Readonly<Record<RunOutcomeAcceptance, AcceptanceLook>> =
     },
   };
 
-/**
- * How a pull request is keyed between the run's list and its outcome rows:
- * owner and repo case-folded, as the daemon files outcomes and as GitHub
- * resolves them.
- */
-export function pullRequestOutcomeKey(ref: {
-  owner: string;
-  repo: string;
-  number: number;
-}): string {
-  return `${ref.owner}/${ref.repo}#${ref.number}`.toLowerCase();
-}
+export { pullRequestOutcomeKey };
 
 /** What an outcome row reads off its run. */
 export interface RunOutcomes {
@@ -83,7 +76,7 @@ export function runOutcomesOf(
   const newest = new Map<string, PullRequestOutcome>();
   const repos = new Set<string>();
   for (const row of pullRequests ?? []) {
-    repos.add(`${row.owner}/${row.repo}`);
+    repos.add(pullRequestRepositoryKey(row));
     if (row.outcome !== null && row.outcome !== undefined) {
       newest.set(pullRequestOutcomeKey(row), row.outcome);
     }

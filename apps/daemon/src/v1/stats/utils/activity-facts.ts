@@ -1,4 +1,7 @@
-import { pullRequestOutcomeKey } from '../../agents/utils/pull-request-capture';
+import {
+  pullRequestKey,
+  pullRequestOutcomeKey,
+} from '../../agents/utils/pull-request-ref';
 import type { ActivityFact, PullRequestActivityInput } from '../stats.types';
 
 /** That a run was created. One per run. */
@@ -10,7 +13,7 @@ export function threadFact(runId: string, occurredAt: Date): ActivityFact {
 export function pullRequestFact(input: PullRequestActivityInput): ActivityFact {
   return {
     kind: 'pull_request',
-    dedupKey: `pr:${input.runId}:${input.owner}/${input.repo}#${input.number}`,
+    dedupKey: `pr:${input.runId}:${pullRequestKey(input)}`,
     runId: input.runId,
     occurredAt: input.occurredAt,
     prOwner: input.owner,
@@ -30,10 +33,12 @@ export function runOutcomeKey(row: {
   prOwner: string;
   prRepo: string;
   prNumber: number;
+  prUrl: string;
 }): string {
   return `outcome:${row.runId}:${pullRequestOutcomeKey({
     owner: row.prOwner,
     repo: row.prRepo,
     number: row.prNumber,
+    url: row.prUrl,
   })}`;
 }

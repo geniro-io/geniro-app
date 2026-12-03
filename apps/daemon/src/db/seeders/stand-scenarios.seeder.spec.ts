@@ -1,4 +1,4 @@
-import { execFileSync, spawnSync } from 'node:child_process';
+import { execFileSync, spawn, spawnSync } from 'node:child_process';
 import {
   existsSync,
   mkdirSync,
@@ -7,6 +7,7 @@ import {
   writeFileSync,
 } from 'node:fs';
 import { mkdtemp, rm } from 'node:fs/promises';
+import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -692,6 +693,7 @@ describe('StandScenariosSeeder', () => {
         [7, 'backlog', false],
         [8, 'done', false],
         [9, 'done', false],
+        [10, 'in_review', true],
       ]);
       for (const card of cards.filter((each) => each.runId !== null)) {
         const run = await em.findOneOrFail(Run, card.runId ?? '');
@@ -727,6 +729,33 @@ describe('StandScenariosSeeder', () => {
       ).toMatchObject({ acceptance: 'not_yet', draft: false, reviewRounds: 1 });
       expect(await em.count(Item, { runId: run.id, kind: 'run_outcome' })).toBe(
         1,
+      );
+    });
+
+    it('the GitLab card names its self-hosted merge request, reported by the glab result', async () => {
+      await seed(['board-states']);
+      const em = db.em.fork();
+      const run = await em.findOneOrFail(Run, `${BOARD}gitlab`);
+      const pullRequests = JSON.parse(run.pullRequests ?? 'null') as {
+        seq: number;
+      }[];
+      expect(pullRequests).toEqual([
+        expect.objectContaining({
+          owner: 'acme/platform',
+          repo: 'web',
+          number: 42,
+          kind: 'gitlab',
+          host: 'git.acme.dev',
+          path: 'acme/platform/web',
+        }),
+      ]);
+      const reporter = await em.findOneOrFail(Item, {
+        runId: run.id,
+        seq: pullRequests[0]?.seq,
+      });
+      expect(reporter.kind).toBe('tool_result');
+      expect(JSON.stringify(reporter.payload)).toContain(
+        '/-/merge_requests/42',
       );
     });
 
@@ -1678,6 +1707,415 @@ describe('StandScenariosSeeder', () => {
 
     expect(await standRunIds()).toEqual(runIds);
     expect((await itemsOf(LONG)).map((row) => row.kind)).toEqual(kinds);
+  });
+
+  describe('the stub claude with sub-agents', () => {
+    type Line = Record<string, unknown>;
+    type Block = { type?: string; text?: string; tool_use_id?: string };
+    const argv = [
+      '-p',
+      '--output-format',
+      'stream-json',
+      '--verbose',
+      '--input-format',
+      'stream-json',
+    ];
+
+    const userText = (text: string): string =>
+      `${JSON.stringify({ type: 'user', message: { role: 'user', content: [{ type: 'text', text }] } })}\n`;
+    const blocksOf = (line: Line): Block[] => {
+      const content = (line.message as { content?: unknown } | undefined)
+        ?.content;
+      return Array.isArray(content) ? (content as Block[]) : [];
+    };
+    const resultsOf = (lines: Line[]) =>
+      lines.filter((line) => line.type === 'result');
+    const toolResultFor = (line: Line, toolUseId: unknown) =>
+      blocksOf(line).some(
+        (block) =>
+          block.type === 'tool_result' && block.tool_use_id === toolUseId,
+      );
+    const subResultCount = (lines: Line[]) =>
+      lines.filter(
+        (line) =>
+          typeof line.parent_tool_use_id === 'string' &&
+          blocksOf(line).some((block) => block.type === 'tool_result'),
+      ).length;
+
+    /** Starts the stub with its stdin open and collects every line it prints. */
+    function openStub(stub: string) {
+      const child = spawn(stub, argv, { stdio: ['pipe', 'pipe', 'pipe'] });
+      const lines: Line[] = [];
+      const invalid: string[] = [];
+      let pending = '';
+      child.stdout.setEncoding('utf8');
+      child.stdout.on('data', (chunk: string) => {
+        const parts = (pending + chunk).split('\n');
+        pending = parts.pop() ?? '';
+        for (const part of parts) {
+          try {
+            lines.push(JSON.parse(part) as Line);
+          } catch {
+            invalid.push(part);
+          }
+        }
+      });
+      const exit = new Promise<number | null>((resolve) => {
+        child.on('exit', (code) => resolve(code));
+      });
+      return { child, lines, invalid, exit };
+    }
+
+    async function until(done: () => boolean, label: string): Promise<void> {
+      const deadline = Date.now() + 15_000;
+      while (!done()) {
+        if (Date.now() > deadline) {
+          throw new Error(`timed out waiting for ${label}`);
+        }
+        await new Promise((resolve) => {
+          setTimeout(resolve, 25);
+        });
+      }
+    }
+
+    it('holds a message sent mid-turn until the synchronous sub-agents return, then answers it', async () => {
+      await seed(['command-center']);
+      const stub = join(userDataRoot, 'stand-cli', 'claude');
+      const releaseFile = join(userDataRoot, 'working-threads', 'release');
+      const stream = openStub(stub);
+      stream.child.stdin.write(userText(STAND_STUB_PROMPTS.subagents));
+      await until(
+        () => subResultCount(stream.lines) >= 5,
+        'the five sub-agents to finish their first step',
+      );
+      stream.child.stdin.write(userText('Also check the release notes'));
+      await new Promise((resolve) => {
+        setTimeout(resolve, 300);
+      });
+      expect(stream.lines.some((line) => line.isReplay === true)).toBe(false);
+      expect(resultsOf(stream.lines)).toHaveLength(0);
+
+      mkdirSync(join(userDataRoot, 'working-threads'), { recursive: true });
+      writeFileSync(releaseFile, '');
+      await until(
+        () => resultsOf(stream.lines).length === 1,
+        'the turn to finish',
+      );
+      stream.child.stdin.end();
+      expect(await stream.exit).toBe(0);
+      expect(stream.invalid).toEqual([]);
+
+      expect(
+        stream.lines
+          .filter((line) => line.subtype === 'task_started')
+          .map((line) => line.is_backgrounded),
+      ).toEqual([false, false, false, false, true]);
+      const echoAt = stream.lines.findIndex((line) => line.isReplay === true);
+      const syncIds = stream.lines
+        .filter(
+          (line) =>
+            line.subtype === 'task_started' && line.is_backgrounded === false,
+        )
+        .map((line) => line.tool_use_id);
+      expect(syncIds).toHaveLength(4);
+      for (const id of syncIds) {
+        const at = stream.lines.findIndex(
+          (line) => line.parent_tool_use_id === null && toolResultFor(line, id),
+        );
+        expect(at).toBeGreaterThan(-1);
+        expect(at).toBeLessThan(echoAt);
+      }
+      const lastCompletion = stream.lines.reduce(
+        (last, line, index) =>
+          line.subtype === 'task_notification' && line.status === 'completed'
+            ? index
+            : last,
+        -1,
+      );
+      expect(lastCompletion).toBeLessThan(echoAt);
+      expect(stream.lines[echoAt]?.message).toEqual({
+        role: 'user',
+        content: [{ type: 'text', text: 'Also check the release notes' }],
+      });
+      expect(resultsOf(stream.lines).map((line) => line.result)).toEqual([
+        'Got it — Also check the release notes',
+      ]);
+      const subLines = stream.lines.filter(
+        (line) =>
+          line.type === 'assistant' &&
+          typeof line.parent_tool_use_id === 'string',
+      );
+      expect(subLines.length).toBeGreaterThan(0);
+      for (const line of subLines) {
+        const message = line.message as {
+          model: string;
+          usage: {
+            input_tokens: number;
+            output_tokens: number;
+            cache_creation_input_tokens: number;
+            cache_read_input_tokens: number;
+          };
+        };
+        expect(message.model).toBe('claude-haiku-4-5');
+        expect(
+          message.usage.input_tokens +
+            message.usage.output_tokens +
+            message.usage.cache_creation_input_tokens +
+            message.usage.cache_read_input_tokens,
+        ).toBeGreaterThan(0);
+      }
+    }, 20_000);
+
+    it('ends its turn once the sub-agents report back, its result pricing the sub-agent model as claude does', async () => {
+      await seed(['command-center']);
+      const stub = join(userDataRoot, 'stand-cli', 'claude');
+      const stream = openStub(stub);
+      stream.child.stdin.write(userText(STAND_STUB_PROMPTS.subagents));
+      await until(
+        () => subResultCount(stream.lines) >= 5,
+        'the five sub-agents to finish their first step',
+      );
+      expect(resultsOf(stream.lines)).toHaveLength(0);
+
+      mkdirSync(join(userDataRoot, 'working-threads'), { recursive: true });
+      writeFileSync(join(userDataRoot, 'working-threads', 'release'), '');
+      await until(
+        () => resultsOf(stream.lines).length === 1,
+        'the turn to finish',
+      );
+      stream.child.stdin.write(userText('And the changelog?'));
+      await until(
+        () => resultsOf(stream.lines).length === 2,
+        'the next message to be answered as a turn of its own',
+      );
+      stream.child.stdin.end();
+      expect(await stream.exit).toBe(0);
+      expect(stream.invalid).toEqual([]);
+
+      const [ended, answered] = resultsOf(stream.lines);
+      const endedAt = stream.lines.indexOf(ended as Line);
+      const reply = stream.lines[endedAt - 1];
+      expect(reply?.type).toBe('assistant');
+      expect(reply?.parent_tool_use_id).toBeNull();
+      expect(
+        (reply?.message as { stop_reason?: string } | undefined)?.stop_reason,
+      ).toBe('end_turn');
+      expect(ended?.result).toBe('The sub-agents reported back.');
+      const modelUsage = ended?.modelUsage as Record<
+        string,
+        { costUSD: number; outputTokens: number }
+      >;
+      expect(Object.keys(modelUsage)).toEqual(['claude-haiku-4-5']);
+      expect(modelUsage['claude-haiku-4-5']?.outputTokens).toBeGreaterThan(0);
+      expect(modelUsage['claude-haiku-4-5']?.costUSD).toBeGreaterThan(0);
+      expect(ended?.total_cost_usd).toBe(
+        modelUsage['claude-haiku-4-5']?.costUSD,
+      );
+      expect(answered?.result).toBe('Got it — And the changelog?');
+      expect(stream.lines[endedAt + 1]?.subtype).toBe('init');
+    }, 20_000);
+
+    it('leads a team run: calls the builder and the reviewer through the geniro endpoint, then ends its turn', async () => {
+      await seed(['command-center']);
+      const stub = join(userDataRoot, 'stand-cli', 'claude');
+      const calls: { method: string; params: unknown; auth?: string }[] = [];
+      const server = createServer((request, response) => {
+        let body = '';
+        request.on('data', (chunk: Buffer) => {
+          body += chunk.toString('utf8');
+        });
+        request.on('end', () => {
+          const rpc = JSON.parse(body) as {
+            id: number;
+            method: string;
+            params: unknown;
+          };
+          calls.push({
+            method: rpc.method,
+            params: rpc.params,
+            auth: request.headers.authorization,
+          });
+          response.setHeader('content-type', 'text/event-stream');
+          response.end(
+            `event: message\ndata: ${JSON.stringify({ jsonrpc: '2.0', id: rpc.id, result: { content: [{ type: 'text', text: `started call-${calls.length}` }] } })}\n\n`,
+          );
+        });
+      });
+      await new Promise<void>((resolve) => {
+        server.listen(0, '127.0.0.1', resolve);
+      });
+      const { port } = server.address() as { port: number };
+      const config = join(userDataRoot, 'turn-mcp.json');
+      writeFileSync(
+        config,
+        JSON.stringify({
+          mcpServers: {
+            geniro: {
+              type: 'http',
+              url: `http://127.0.0.1:${port}/v1/mcp/run-1/lead`,
+              headers: { Authorization: 'Bearer stand-token' },
+            },
+          },
+        }),
+      );
+      try {
+        const child = spawn(stub, [...argv, '--mcp-config', config], {
+          stdio: ['pipe', 'pipe', 'pipe'],
+        });
+        const lines: Line[] = [];
+        let pending = '';
+        child.stdout.setEncoding('utf8');
+        child.stdout.on('data', (chunk: string) => {
+          const parts = (pending + chunk).split('\n');
+          pending = parts.pop() ?? '';
+          lines.push(...parts.map((part) => JSON.parse(part) as Line));
+        });
+        const exit = new Promise<number | null>((resolve) => {
+          child.on('exit', (code) => resolve(code));
+        });
+        child.stdin.write(userText(STAND_STUB_PROMPTS.teamLead));
+        await until(
+          () => resultsOf(lines).length === 1,
+          "the lead's turn to end",
+        );
+        child.stdin.end();
+        expect(await exit).toBe(0);
+
+        const toolCalls = calls.filter((call) => call.method === 'tools/call');
+        expect(
+          toolCalls.map((call) => {
+            const params = call.params as {
+              name: string;
+              arguments: { agent: string; message: string; mode: string };
+            };
+            return [
+              params.name,
+              params.arguments.agent,
+              params.arguments.message.startsWith(
+                STAND_STUB_PROMPTS.teamMember,
+              ),
+              params.arguments.mode,
+            ];
+          }),
+        ).toEqual([
+          ['call_agent', 'builder', true, 'async'],
+          ['call_agent', 'reviewer', true, 'async'],
+        ]);
+        expect(calls.every((call) => call.auth === 'Bearer stand-token')).toBe(
+          true,
+        );
+        const launch = lines.find(
+          (line) =>
+            line.type === 'assistant' &&
+            blocksOf(line).some((block) => block.type === 'tool_use'),
+        );
+        const launched = blocksOf(launch as Line)
+          .filter((block) => block.type === 'tool_use')
+          .map((block) => (block as { id?: string; name?: string }).name);
+        expect(launched).toEqual([
+          'mcp__geniro__call_agent',
+          'mcp__geniro__call_agent',
+        ]);
+        const answers = lines
+          .filter((line) => line.type === 'user')
+          .flatMap((line) => blocksOf(line))
+          .filter((block) => block.type === 'tool_result')
+          .map((block) => (block as { content?: unknown }).content);
+        expect(answers).toEqual(['started call-2', 'started call-4']);
+      } finally {
+        await new Promise((resolve) => {
+          server.close(resolve);
+        });
+      }
+    }, 20_000);
+
+    it('works a team call until the release file exists, then ends its turn', async () => {
+      await seed(['command-center']);
+      const stub = join(userDataRoot, 'stand-cli', 'claude');
+      const stream = openStub(stub);
+      stream.child.stdin.write(
+        userText(`${STAND_STUB_PROMPTS.teamMember} Build the export button.`),
+      );
+      await until(
+        () =>
+          stream.lines.some(
+            (line) =>
+              line.type === 'assistant' &&
+              blocksOf(line).some((block) => block.type === 'tool_use'),
+          ),
+        'the member to start working',
+      );
+      await new Promise((resolve) => {
+        setTimeout(resolve, 600);
+      });
+      expect(resultsOf(stream.lines)).toHaveLength(0);
+
+      mkdirSync(join(userDataRoot, 'working-threads'), { recursive: true });
+      writeFileSync(join(userDataRoot, 'working-threads', 'release'), '');
+      await until(
+        () => resultsOf(stream.lines).length === 1,
+        "the member's turn to end",
+      );
+      stream.child.stdin.end();
+      expect(await stream.exit).toBe(0);
+      expect(stream.invalid).toEqual([]);
+      expect(resultsOf(stream.lines)[0]?.result).toBe('Done: the work is in.');
+    }, 20_000);
+
+    it('echoes a message sent while a background sub-agent runs at once, and answers it', async () => {
+      await seed(['command-center']);
+      const stub = join(userDataRoot, 'stand-cli', 'claude');
+      const releaseFile = join(userDataRoot, 'working-threads', 'release');
+      const stream = openStub(stub);
+      stream.child.stdin.write(userText(STAND_STUB_PROMPTS.backgroundSubagent));
+      await until(
+        () =>
+          resultsOf(stream.lines).length === 1 &&
+          stream.lines.some(
+            (line) =>
+              line.type === 'assistant' &&
+              typeof line.parent_tool_use_id === 'string',
+          ),
+        'the launch turn to end with its sub-agent started',
+      );
+      stream.child.stdin.write(userText('Also list the changelog'));
+      await until(
+        () => resultsOf(stream.lines).length === 2,
+        'the answer to the message sent mid-turn',
+      );
+      expect(
+        stream.lines.find((line) => line.isReplay === true)?.message,
+      ).toEqual({
+        role: 'user',
+        content: [{ type: 'text', text: 'Also list the changelog' }],
+      });
+      expect(resultsOf(stream.lines).map((line) => line.result)).toEqual([
+        'Launched it in the background.',
+        'Got it — Also list the changelog',
+      ]);
+      expect(subResultCount(stream.lines)).toBe(0);
+
+      mkdirSync(join(userDataRoot, 'working-threads'), { recursive: true });
+      writeFileSync(releaseFile, '');
+      await until(
+        () => resultsOf(stream.lines).length === 3,
+        'the continuation after the sub-agent',
+      );
+      stream.child.stdin.end();
+      expect(await stream.exit).toBe(0);
+      expect(stream.invalid).toEqual([]);
+
+      const started = stream.lines.find(
+        (line) => line.subtype === 'task_started',
+      );
+      expect(started?.is_backgrounded).toBe(true);
+      const last = resultsOf(stream.lines).at(-1);
+      expect(last?.result).toBe('The docs index is done.');
+      expect(last?.origin).toEqual({
+        kind: 'task-notification',
+        producer: 'session-task',
+      });
+    }, 20_000);
   });
 
   describe('waterfall-figures', () => {

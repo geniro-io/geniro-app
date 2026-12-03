@@ -3,6 +3,9 @@ import { describe, expect, it } from 'vitest';
 import {
   activityAfterAnnounce,
   displayRunStatus,
+  heldActivityOf,
+  heldAfterAnnounce,
+  heldWaitPhrase,
   isSettledRunStatus,
   isWorkingRunStatus,
   RUN_STATUS_META,
@@ -541,5 +544,67 @@ describe('activityAfterAnnounce', () => {
     expect(
       activityAfterAnnounce({ status: 'completed', activity: 'running Bash' }),
     ).toBeNull();
+  });
+});
+
+describe('heldAfterAnnounce', () => {
+  it('takes the count and the unit an announce names', () => {
+    expect(
+      heldAfterAnnounce({
+        status: null,
+        holdingFor: 2,
+        holdingUnit: 'subagent',
+      }),
+    ).toEqual({ open: 2, unit: 'subagent' });
+  });
+
+  it('reads a count with no unit as a hold on nothing named', () => {
+    expect(heldAfterAnnounce({ status: null, holdingFor: 1 })).toEqual({
+      open: 1,
+      unit: null,
+    });
+  });
+
+  it('drops the unit with a zero count, since nothing is held', () => {
+    expect(
+      heldAfterAnnounce({
+        status: null,
+        holdingFor: 0,
+        holdingUnit: 'subagent',
+      }),
+    ).toEqual({ open: 0, unit: null });
+  });
+
+  it('ends a hold on a settle that names no count', () => {
+    for (const status of ['completed', 'failed', 'cancelled'] as const) {
+      expect(heldAfterAnnounce({ status })).toEqual({ open: 0, unit: null });
+    }
+  });
+
+  it('asserts nothing about a hold from a running status with no count', () => {
+    expect(heldAfterAnnounce({ status: 'running' })).toBeUndefined();
+  });
+
+  it('asserts nothing about a hold from a status-less announce with no count', () => {
+    expect(heldAfterAnnounce({ status: null })).toBeUndefined();
+  });
+});
+
+describe('heldWaitPhrase', () => {
+  it.each([
+    [1, 'subagent', 'Waiting for 1 sub-agent'],
+    [2, 'subagent', 'Waiting for 2 sub-agents'],
+    [1, 'command', 'Waiting for 1 background command'],
+    [3, null, 'Waiting for 3 background tasks'],
+  ] as const)('reads %i held for %s as "%s"', (count, unit, phrase) => {
+    expect(heldWaitPhrase(count, unit)).toBe(phrase);
+  });
+});
+
+describe('heldActivityOf', () => {
+  it('names the unit the daemon named, and the generic wording without one', () => {
+    expect(heldActivityOf('subagent')).toBe('waiting on sub-agents');
+    expect(heldActivityOf('command')).toBe('waiting on background commands');
+    expect(heldActivityOf(null)).toBe('waiting on background work');
   });
 });

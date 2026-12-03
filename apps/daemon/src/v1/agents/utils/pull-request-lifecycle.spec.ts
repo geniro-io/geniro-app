@@ -2,7 +2,10 @@ import { describe, expect, it } from 'vitest';
 
 import {
   countsAfter,
+  glabReasonText,
   lifecycleEvents,
+  lifecycleSummary,
+  parseMergeRequestLifecycle,
   parsePullRequestLifecycle,
 } from './pull-request-lifecycle';
 
@@ -410,5 +413,262 @@ describe('lifecycleEvents', () => {
       'review-thread',
       'merged',
     ]);
+  });
+});
+
+const mergeRequest = (overrides: Record<string, unknown> = {}) => ({
+  data: {
+    project: {
+      mergeRequest: {
+        state: 'opened',
+        draft: false,
+        createdAt: '2026-11-19T10:00:00Z',
+        mergedAt: null,
+        closedAt: null,
+        diffHeadSha: 'head1',
+        sourceBranch: 'feature/x',
+        detailedMergeStatus: 'MERGEABLE',
+        headPipeline: { status: 'FAILED' },
+        pipelines: { nodes: [] },
+        discussions: { nodes: [] },
+        ...overrides,
+      },
+    },
+  },
+});
+
+describe('parseMergeRequestLifecycle', () => {
+  it.each([
+    ['opened', 'open'],
+    ['locked', 'open'],
+    ['merged', 'merged'],
+    ['closed', 'closed'],
+  ])('reads state %s as %s', (state, expected) => {
+    expect(parseMergeRequestLifecycle(mergeRequest({ state }))?.state).toBe(
+      expected,
+    );
+  });
+
+  it('reads draft, head, branch and times from the merge request', () => {
+    expect(
+      parseMergeRequestLifecycle(
+        mergeRequest({
+          draft: true,
+          state: 'merged',
+          mergedAt: '2026-11-20T10:00:00Z',
+        }),
+      ),
+    ).toMatchObject({
+      isDraft: true,
+      headSha: 'head1',
+      headRef: 'feature/x',
+      createdAt: '2026-11-19T10:00:00Z',
+      mergedAt: '2026-11-20T10:00:00Z',
+      readyAt: null,
+    });
+  });
+
+  it.each([
+    ['MERGEABLE', 'MERGEABLE'],
+    ['CONFLICT', 'CONFLICTING'],
+    ['CI_STILL_RUNNING', 'UNKNOWN'],
+  ])('reads merge status %s as %s', (detailedMergeStatus, expected) => {
+    expect(
+      parseMergeRequestLifecycle(mergeRequest({ detailedMergeStatus }))
+        ?.mergeable,
+    ).toBe(expected);
+  });
+
+  it('keeps failed pipelines only, dated by their finish', () => {
+    const lifecycle = parseMergeRequestLifecycle(
+      mergeRequest({
+        pipelines: {
+          nodes: [
+            {
+              status: 'FAILED',
+              sha: 'a',
+              createdAt: '2026-11-19T11:00:00Z',
+              finishedAt: '2026-11-19T11:05:00Z',
+            },
+            {
+              status: 'SUCCESS',
+              sha: 'b',
+              createdAt: '2026-11-19T12:00:00Z',
+              finishedAt: '2026-11-19T12:05:00Z',
+            },
+          ],
+        },
+      }),
+    );
+
+    expect(lifecycle?.failedChecks).toEqual([
+      {
+        sha: 'a',
+        at: '2026-11-19T11:05:00Z',
+        workflow: 'pipeline',
+        conclusion: 'FAILED',
+      },
+    ]);
+  });
+
+  it('keeps resolvable discussions as review threads and drops plain comments', () => {
+    const note = (username: string, bot: boolean) => ({
+      nodes: [{ author: { username, bot } }],
+    });
+    const lifecycle = parseMergeRequestLifecycle(
+      mergeRequest({
+        discussions: {
+          nodes: [
+            {
+              resolvable: true,
+              resolved: true,
+              createdAt: '2026-11-19T12:00:00Z',
+              notes: note('reviewbot', true),
+            },
+            {
+              resolvable: false,
+              resolved: false,
+              createdAt: '2026-11-19T12:30:00Z',
+              notes: note('sergey', false),
+            },
+            {
+              resolvable: true,
+              resolved: false,
+              createdAt: '2026-11-19T13:00:00Z',
+              notes: note('sergey', false),
+            },
+          ],
+        },
+      }),
+    );
+
+    expect(lifecycle?.reviewThreads).toEqual([
+      {
+        openedAt: '2026-11-19T12:00:00Z',
+        author: 'reviewbot',
+        bot: true,
+        resolved: true,
+        outdated: false,
+      },
+      {
+        openedAt: '2026-11-19T13:00:00Z',
+        author: 'sergey',
+        bot: false,
+        resolved: false,
+        outdated: false,
+      },
+    ]);
+  });
+
+  it('names the lists GitLab keeps no record of as unread', () => {
+    const lifecycle = parseMergeRequestLifecycle(mergeRequest());
+
+    expect(lifecycle?.unread).toEqual([
+      'readyEvents',
+      'draftedAt',
+      'pushes',
+      'forcePushes',
+      'changesRequested',
+      'skippedWhileDraft',
+    ]);
+    expect(lifecycle?.actionsRunsRead).toBe(true);
+  });
+
+  it('adds the lists the answer did not carry to unread', () => {
+    const lifecycle = parseMergeRequestLifecycle(
+      mergeRequest({ pipelines: null, discussions: null }),
+    );
+
+    expect(lifecycle?.unread).toEqual(
+      expect.arrayContaining(['failedChecks', 'reviewThreads']),
+    );
+    expect(lifecycle?.actionsRunsRead).toBe(false);
+  });
+
+  it('is null when the project or the merge request is missing', () => {
+    expect(parseMergeRequestLifecycle({ data: { project: null } })).toBeNull();
+    expect(
+      parseMergeRequestLifecycle({ data: { project: { mergeRequest: null } } }),
+    ).toBeNull();
+  });
+});
+
+describe('unread lists', () => {
+  const merged = () => {
+    const lifecycle = parseMergeRequestLifecycle(
+      mergeRequest({
+        pipelines: {
+          nodes: [
+            {
+              status: 'FAILED',
+              sha: 'a',
+              createdAt: '2026-11-19T11:00:00Z',
+              finishedAt: '2026-11-19T11:05:00Z',
+            },
+          ],
+        },
+      }),
+    );
+    if (lifecycle === null) {
+      throw new Error('merge request not read');
+    }
+    return lifecycle;
+  };
+
+  it('counts an unread list as null, never zero, and the rest as usual', () => {
+    expect(countsAfter(merged(), '2026-11-19T10:30:00Z')).toEqual({
+      pushes: null,
+      forcePushes: null,
+      botThreads: 0,
+      humanThreads: 0,
+      failedChecks: 1,
+      changesRequested: null,
+    });
+  });
+
+  it('reports unread totals as null and names the unread lists in the summary', () => {
+    const summary = lifecycleSummary({ lifecycle: merged() }, []);
+
+    expect(summary).toMatchObject({
+      lifecycle: {
+        totals: {
+          pushes: null,
+          reviewThreads: 0,
+          failedChecks: 1,
+          changesRequested: null,
+        },
+        unread: expect.arrayContaining(['pushes', 'changesRequested']),
+      },
+    });
+  });
+
+  it('puts glab reasons into words, with the host', () => {
+    expect(glabReasonText('glab-missing', 'gitlab.com')).toBe(
+      'glab is not installed',
+    );
+    expect(glabReasonText('glab-signed-out', 'git.acme.dev')).toBe(
+      'glab is not signed in to git.acme.dev',
+    );
+    expect(glabReasonText('gh-missing', undefined)).toBeNull();
+    expect(
+      lifecycleSummary({ unavailable: 'glab-signed-out' }, [], 'git.acme.dev'),
+    ).toMatchObject({
+      lifecycle: null,
+      lifecycleUnavailableText: 'glab is not signed in to git.acme.dev',
+    });
+  });
+
+  it('leaves a GitHub reading with every list read', () => {
+    const lifecycle = parsePullRequestLifecycle(answer({}, []), [], 7);
+
+    expect(lifecycle?.unread).toEqual([]);
+    expect(countsAfter(lifecycle!, '2026-11-19T10:30:00Z')).toEqual({
+      pushes: 0,
+      forcePushes: 0,
+      botThreads: 0,
+      humanThreads: 0,
+      failedChecks: 0,
+      changesRequested: 0,
+    });
   });
 });

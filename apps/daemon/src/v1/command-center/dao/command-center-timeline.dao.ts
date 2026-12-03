@@ -225,6 +225,7 @@ export class CommandCenterTimelineDao extends BaseDao<Item> {
             'prOwner',
             'prRepo',
             'prNumber',
+            'prUrl',
           ],
           orderBy: [{ occurredAt: 'desc' }, { id: 'asc' }],
           limit,

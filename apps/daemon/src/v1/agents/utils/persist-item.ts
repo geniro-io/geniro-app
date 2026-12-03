@@ -10,6 +10,7 @@ import {
   type RunAwaiting,
   type RunGroupColor,
   RunGroupColorSchema,
+  type RunHoldUnit,
   type RunPreview,
   type RunWire,
 } from '../chat.types';
@@ -222,12 +223,18 @@ export function runToWire(
   projectName: string | null = null,
   /** Whether the chat holds a CLI session to resume (`node_state.agentSessionId`); false for a team run. */
   sessionStarted = false,
+  /** What the hold {@link holdingFor} counts waits on; null while nothing holds. */
+  holdingUnit: RunHoldUnit | null = null,
+  /** The activity phrase the run's announces left standing (`AgentEventBus.activityOf`). */
+  activity: string | null = null,
 ): RunWire {
   return {
     id: run.id,
     status: run.status,
     awaiting,
     holdingFor,
+    holdingUnit: holdingFor > 0 ? holdingUnit : null,
+    activity: run.status === 'running' ? activity : null,
     awaitingCalls,
     rootsWorking,
     shellsOpen,

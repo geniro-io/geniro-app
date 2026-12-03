@@ -771,6 +771,34 @@ describe('ChatListItem', () => {
     expect(badge?.getAttribute('title')).toContain('builder polish');
   });
 
+  it('draws a merge request as its bang number', async () => {
+    const container = await mount(
+      <ChatListItem
+        {...props({
+          pullRequest: {
+            number: 42,
+            title: 'builder polish',
+            state: 'open',
+            isDraft: false,
+            headRefName: 'fix/builder',
+            isCrossRepository: false,
+            headRepositoryOwner: 'someone',
+            author: 'someone',
+            url: 'https://gitlab.com/o/r/-/merge_requests/42',
+            updatedAt: '2026-08-01T00:00:00Z',
+            added: null,
+            removed: null,
+            changedFiles: null,
+          },
+        })}
+      />,
+    );
+
+    const badge = container.querySelector('[data-slot="current-pull-request"]');
+    expect(badge?.textContent).toContain('!42');
+    expect(badge?.textContent).not.toContain('#');
+  });
+
   it('labels a task’s thread with the card it is working', async () => {
     // ASKED FOR as "add label to threads that connected to our tasks with task
     // number. To make those threads identifiable in the list" — the run rows

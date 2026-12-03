@@ -108,6 +108,59 @@ describe('AgentEventBus', () => {
     sub.unsubscribe();
   });
 
+  it('keeps the last activity phrase a run announced, and an announce without one leaves it', () => {
+    const bus = new AgentEventBus();
+
+    bus.publishRunStatus({
+      runId: 'r1',
+      status: 'running',
+      activity: 'waiting on 2 sub-agents',
+    });
+    expect(bus.activityOf('r1')).toBe('waiting on 2 sub-agents');
+
+    bus.publishRunStatus({ runId: 'r1', status: 'running', holdingFor: 2 });
+    expect(bus.activityOf('r1')).toBe('waiting on 2 sub-agents');
+  });
+
+  it.each(['completed', 'failed', 'cancelled'] as const)(
+    'forgets the phrase once the run is %s, whatever the announce carried',
+    (status) => {
+      const bus = new AgentEventBus();
+      bus.publishRunStatus({
+        runId: 'r1',
+        status: 'running',
+        activity: 'running Bash',
+      });
+
+      bus.publishRunStatus({ runId: 'r1', status, activity: 'running Bash' });
+
+      expect(bus.activityOf('r1')).toBeNull();
+    },
+  );
+
+  it('forgets the phrase on an announce that names none or an empty one', () => {
+    const bus = new AgentEventBus();
+    bus.publishRunStatus({
+      runId: 'r1',
+      status: null,
+      activity: 'running Bash',
+    });
+    bus.publishRunStatus({ runId: 'r1', status: null, activity: null });
+    expect(bus.activityOf('r1')).toBeNull();
+
+    bus.publishRunStatus({
+      runId: 'r1',
+      status: null,
+      activity: 'running Bash',
+    });
+    bus.publishRunStatus({ runId: 'r1', status: null, activity: '' });
+    expect(bus.activityOf('r1')).toBeNull();
+  });
+
+  it('names no phrase for a run it never announced one for', () => {
+    expect(new AgentEventBus().activityOf('r-unknown')).toBeNull();
+  });
+
   it('stops delivering after unsubscribe', () => {
     const bus = new AgentEventBus();
     const received: RunItemEvent[] = [];

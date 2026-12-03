@@ -2125,6 +2125,7 @@ describe('ThreadReaderService (in-memory sqlite)', () => {
         skippedWhileDraft: ['PR Checks'],
         truncated: [],
         actionsRunsRead: true,
+        unread: [],
       };
       const lives: Record<string, RunPullRequestLife[]> = {
         'wf-new': [
@@ -2339,6 +2340,90 @@ describe('ThreadReaderService (in-memory sqlite)', () => {
         expect(answer).toMatchObject({
           error: 'UNKNOWN_PULL_REQUEST',
           pullRequests: ['o/r#7', 'o/r#9'],
+        });
+      });
+
+      describe('on GitLab', () => {
+        const merge = {
+          key: 'git.acme.dev/g/sub/p!5',
+          owner: 'g/sub',
+          repo: 'p',
+          number: 5,
+          url: 'https://git.acme.dev/g/sub/p/-/merge_requests/5',
+          kind: 'gitlab' as const,
+          host: 'git.acme.dev',
+          path: 'g/sub/p',
+          marks: [],
+          read: { unavailable: 'glab-signed-out' as const },
+        };
+        const gitlabLives = {
+          forRuns: (runs: readonly { run: { id: string } }[]) =>
+            Promise.resolve(new Map(runs.map(({ run }) => [run.id, [merge]]))),
+          mentioned: () => Promise.resolve(null),
+        } as unknown as PullRequestAfterDoneService;
+
+        it.each([
+          ['its URL', 'https://git.acme.dev/g/sub/p/-/merge_requests/5'],
+          ['its key', 'git.acme.dev/g/sub/p!5'],
+        ])(
+          'finds a merge request by %s and says in words why glab could not read it',
+          async (_name, named) => {
+            const answer = await newReader(gitlabLives).read(scope, {
+              view: 'pr',
+              runId: 'wf-new',
+              pullRequest: named,
+            });
+
+            expect(answer).toEqual({
+              pullRequest: 'git.acme.dev/g/sub/p!5',
+              url: 'https://git.acme.dev/g/sub/p/-/merge_requests/5',
+              doneMarks: [],
+              lifecycle: null,
+              lifecycleUnavailable: 'glab-signed-out',
+              lifecycleUnavailableText: 'glab is not signed in to git.acme.dev',
+            });
+          },
+        );
+
+        it('names the unread lists of a merge request instead of counting them as none', async () => {
+          const unreadLife = {
+            ...merge,
+            read: {
+              lifecycle: {
+                ...lifecycle,
+                readyAt: null,
+                readyEvents: [],
+                pushes: [],
+                changesRequested: [],
+                unread: ['pushes', 'forcePushes', 'changesRequested' as const],
+              },
+            },
+          } as unknown as typeof merge;
+          const answer = await newReader({
+            forRuns: (runs: readonly { run: { id: string } }[]) =>
+              Promise.resolve(
+                new Map(runs.map(({ run }) => [run.id, [unreadLife]])),
+              ),
+            mentioned: () => Promise.resolve(null),
+          } as unknown as PullRequestAfterDoneService).read(scope, {
+            view: 'pr',
+            runId: 'wf-new',
+          });
+
+          expect(answer).toMatchObject({
+            pullRequests: expect.arrayContaining([
+              expect.objectContaining({
+                pullRequest: 'git.acme.dev/g/sub/p!5',
+                lifecycle: expect.objectContaining({
+                  totals: expect.objectContaining({
+                    pushes: null,
+                    changesRequested: null,
+                  }),
+                  unread: ['pushes', 'forcePushes', 'changesRequested'],
+                }),
+              }),
+            ]),
+          });
         });
       });
     });

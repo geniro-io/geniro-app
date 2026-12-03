@@ -4,7 +4,9 @@ import type {
   PullRequestDoneMark,
   PullRequestFailedCheck,
   PullRequestLifecycle,
+  PullRequestLifecycleList,
   PullRequestLifecycleRead,
+  PullRequestLifecycleUnavailable,
   PullRequestPush,
   PullRequestReviewThread,
 } from '../chat.types';
@@ -23,6 +25,10 @@ export const OPENING_PUSH_MS = 60_000;
 const FAILED_CONCLUSIONS = new Set(['FAILURE', 'TIMED_OUT', 'STARTUP_FAILURE']);
 
 const MAX_SKIPPED_WHILE_DRAFT = 30;
+
+const MERGE_REQUEST_PIPELINES_PAGE = 50;
+
+const MERGE_REQUEST_DISCUSSIONS_PAGE = 100;
 
 const COMMIT_CHECKS = `oid checkSuites(first: 20) { nodes { createdAt conclusion app { slug } workflowRun { workflow { name } } checkRuns(first: 50, filterBy: { conclusions: [FAILURE, TIMED_OUT, STARTUP_FAILURE, SKIPPED] }) { nodes { name conclusion } } } }`;
 
@@ -494,6 +500,148 @@ export function parsePullRequestLifecycle(
     skippedWhileDraft: skippedWhileDraftOf(commits, runs, intervals),
     truncated,
     actionsRunsRead: actionsPages !== null,
+    unread: [],
+  };
+}
+
+/**
+ * One merge request in one GraphQL query: its state, head, pipelines and
+ * discussions. `path` and `iid` travel as variables, never in this text.
+ */
+export const MERGE_REQUEST_LIFECYCLE_QUERY = `query($path: ID!, $iid: String!) { project(fullPath: $path) { mergeRequest(iid: $iid) { state draft createdAt mergedAt closedAt diffHeadSha sourceBranch detailedMergeStatus headPipeline { status } pipelines(first: ${MERGE_REQUEST_PIPELINES_PAGE}) { nodes { status sha createdAt finishedAt } } discussions(first: ${MERGE_REQUEST_DISCUSSIONS_PAGE}) { nodes { resolvable resolved createdAt notes(first: 1) { nodes { author { username bot } } } } } } } }`;
+
+/** What a GraphQL answer says about the merge request: it, or why there is none. */
+export function mergeRequestNodeOf(
+  answer: unknown,
+): { found: Record<string, unknown> } | { missing: boolean } {
+  const data = asRecord(asRecord(answer)?.data);
+  if (data === null) {
+    return { missing: false };
+  }
+  const project = asRecord(data.project);
+  const node = asRecord(project?.mergeRequest);
+  if (node !== null) {
+    return { found: node };
+  }
+  return { missing: 'project' in data };
+}
+
+const MERGE_REQUEST_STATES: Record<string, PullRequestLifecycle['state']> = {
+  opened: 'open',
+  locked: 'open',
+  merged: 'merged',
+  closed: 'closed',
+};
+
+const MERGE_REQUEST_MERGEABLE: Record<
+  string,
+  NonNullable<PullRequestLifecycle['mergeable']>
+> = { MERGEABLE: 'MERGEABLE', CONFLICT: 'CONFLICTING' };
+
+/**
+ * A merge request's life from {@link MERGE_REQUEST_LIFECYCLE_QUERY}'s answer,
+ * or null when the answer is not a merge request. GitLab keeps no ready or
+ * draft history, pushes, review verdicts or skipped jobs: those lists are
+ * `unread`, as is any list the answer did not carry.
+ */
+export function parseMergeRequestLifecycle(
+  answer: unknown,
+): PullRequestLifecycle | null {
+  const found = mergeRequestNodeOf(answer);
+  if (!('found' in found)) {
+    return null;
+  }
+  const node = found.found;
+  const state = MERGE_REQUEST_STATES[asString(node.state)?.toLowerCase() ?? ''];
+  const createdAt = node.createdAt;
+  if (state === undefined || !isTime(createdAt)) {
+    return null;
+  }
+  const unread: PullRequestLifecycleList[] = [
+    'readyEvents',
+    'draftedAt',
+    'pushes',
+    'forcePushes',
+    'changesRequested',
+    'skippedWhileDraft',
+  ];
+  const truncated: string[] = [];
+  const pipelines = asRecord(node.pipelines);
+  const failedChecks: PullRequestFailedCheck[] = [];
+  if (pipelines === null || !Array.isArray(pipelines.nodes)) {
+    unread.push('failedChecks');
+  } else {
+    if (pipelines.nodes.length >= MERGE_REQUEST_PIPELINES_PAGE) {
+      truncated.push('pipelines');
+    }
+    for (const entry of pipelines.nodes) {
+      const pipeline = asRecord(entry);
+      const at =
+        timeOrNull(pipeline?.finishedAt) ?? timeOrNull(pipeline?.createdAt);
+      const sha = asString(pipeline?.sha);
+      if (
+        pipeline !== null &&
+        asString(pipeline.status)?.toUpperCase() === 'FAILED' &&
+        at !== null &&
+        sha !== null
+      ) {
+        failedChecks.push({
+          sha,
+          at,
+          workflow: 'pipeline',
+          conclusion: 'FAILED',
+        });
+      }
+    }
+  }
+  const discussions = asRecord(node.discussions);
+  const reviewThreads: PullRequestReviewThread[] = [];
+  if (discussions === null || !Array.isArray(discussions.nodes)) {
+    unread.push('reviewThreads');
+  } else {
+    if (discussions.nodes.length >= MERGE_REQUEST_DISCUSSIONS_PAGE) {
+      truncated.push('discussions');
+    }
+    for (const entry of discussions.nodes) {
+      const discussion = asRecord(entry);
+      if (discussion?.resolvable !== true || !isTime(discussion.createdAt)) {
+        continue;
+      }
+      const first = asRecord(asArray(asRecord(discussion.notes)?.nodes)[0]);
+      const by = asRecord(first?.author);
+      reviewThreads.push({
+        openedAt: discussion.createdAt,
+        author: asString(by?.username),
+        bot: by?.bot === true,
+        resolved: discussion.resolved === true,
+        outdated: false,
+      });
+    }
+  }
+  const status = asString(node.detailedMergeStatus);
+  return {
+    state,
+    isDraft: node.draft === true,
+    headSha: asString(node.diffHeadSha) ?? '',
+    headRef: asString(node.sourceBranch) ?? '',
+    createdAt,
+    readyAt: null,
+    readyEvents: [],
+    draftedAt: [],
+    mergedAt: timeOrNull(node.mergedAt),
+    closedAt: timeOrNull(node.closedAt),
+    mergeable:
+      status === null ? null : (MERGE_REQUEST_MERGEABLE[status] ?? 'UNKNOWN'),
+    pushes: [],
+    reviewThreads: reviewThreads.sort(
+      (a, b) => ms(a.openedAt) - ms(b.openedAt),
+    ),
+    changesRequested: [],
+    failedChecks: failedChecks.sort((a, b) => ms(a.at) - ms(b.at)),
+    skippedWhileDraft: [],
+    truncated,
+    actionsRunsRead: !unread.includes('failedChecks'),
+    unread,
   };
 }
 
@@ -505,20 +653,29 @@ export function countsAfter(
   const time = ms(at);
   const after = (value: string | null): boolean =>
     value !== null && ms(value) > time;
+  const read = (list: PullRequestLifecycleList): boolean =>
+    !lifecycle.unread.includes(list);
   const pushes = lifecycle.pushes.filter((push) => after(push.at));
   const threads = lifecycle.reviewThreads.filter((thread) =>
     after(thread.openedAt),
   );
   return {
-    pushes: pushes.length,
-    forcePushes: pushes.filter((push) => push.force).length,
-    botThreads: threads.filter((thread) => thread.bot).length,
-    humanThreads: threads.filter((thread) => !thread.bot).length,
-    failedChecks: lifecycle.failedChecks.filter((check) => after(check.at))
-      .length,
-    changesRequested: lifecycle.changesRequested.filter((review) =>
-      after(review.at),
-    ).length,
+    pushes: read('pushes') ? pushes.length : null,
+    forcePushes: read('forcePushes')
+      ? pushes.filter((push) => push.force).length
+      : null,
+    botThreads: read('reviewThreads')
+      ? threads.filter((thread) => thread.bot).length
+      : null,
+    humanThreads: read('reviewThreads')
+      ? threads.filter((thread) => !thread.bot).length
+      : null,
+    failedChecks: read('failedChecks')
+      ? lifecycle.failedChecks.filter((check) => after(check.at)).length
+      : null,
+    changesRequested: read('changesRequested')
+      ? lifecycle.changesRequested.filter((review) => after(review.at)).length
+      : null,
   };
 }
 
@@ -587,6 +744,28 @@ export function lifecycleEvents(
   return events.sort((a, b) => ms(a.at) - ms(b.at));
 }
 
+function unreadOr(
+  lifecycle: PullRequestLifecycle,
+  list: PullRequestLifecycleList,
+  count: number,
+): number | null {
+  return lifecycle.unread.includes(list) ? null : count;
+}
+
+/** In words, why a GitLab merge request's life could not be read; null for any other reason. */
+export function glabReasonText(
+  reason: PullRequestLifecycleUnavailable,
+  host: string | undefined,
+): string | null {
+  if (reason === 'glab-missing') {
+    return 'glab is not installed';
+  }
+  if (reason === 'glab-signed-out') {
+    return `glab is not signed in to ${host ?? 'this host'}`;
+  }
+  return null;
+}
+
 function msBetween(from: string | null, to: string | null): number | null {
   return from === null || to === null ? null : ms(to) - ms(from);
 }
@@ -600,9 +779,15 @@ function msBetween(from: string | null, to: string | null): number | null {
 export function lifecycleSummary(
   read: PullRequestLifecycleRead,
   marks: readonly PullRequestDoneMark[],
+  host?: string,
 ): Record<string, unknown> {
   if ('unavailable' in read) {
-    return { lifecycle: null, lifecycleUnavailable: read.unavailable };
+    const why = glabReasonText(read.unavailable, host);
+    return {
+      lifecycle: null,
+      lifecycleUnavailable: read.unavailable,
+      ...(why === null ? {} : { lifecycleUnavailableText: why }),
+    };
   }
   const lifecycle = read.lifecycle;
   const done = marks[0] ?? null;
@@ -632,12 +817,25 @@ export function lifecycleSummary(
           ? null
           : countsAfter(lifecycle, lifecycle.readyAt),
       totals: {
-        pushes: lifecycle.pushes.length,
-        reviewThreads: lifecycle.reviewThreads.length,
-        failedChecks: lifecycle.failedChecks.length,
-        changesRequested: lifecycle.changesRequested.length,
+        pushes: unreadOr(lifecycle, 'pushes', lifecycle.pushes.length),
+        reviewThreads: unreadOr(
+          lifecycle,
+          'reviewThreads',
+          lifecycle.reviewThreads.length,
+        ),
+        failedChecks: unreadOr(
+          lifecycle,
+          'failedChecks',
+          lifecycle.failedChecks.length,
+        ),
+        changesRequested: unreadOr(
+          lifecycle,
+          'changesRequested',
+          lifecycle.changesRequested.length,
+        ),
       },
       skippedWhileDraft: lifecycle.skippedWhileDraft,
+      ...(lifecycle.unread.length === 0 ? {} : { unread: lifecycle.unread }),
       ...(lifecycle.truncated.length === 0
         ? {}
         : { truncated: lifecycle.truncated }),

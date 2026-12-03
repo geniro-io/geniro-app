@@ -1051,10 +1051,51 @@ describe('pullRequestsAfterDone', () => {
     skippedWhileDraft: [],
     truncated: [],
     actionsRunsRead: true,
+    unread: [],
   });
   const done = (at: string) => [
     { seq: 5, at, source: 'done_check' as const, memberId: 'senior' },
   ];
+
+  it('skips a count the reading left unread instead of averaging it in as zero', () => {
+    const github = {
+      key: 'o/r#1',
+      marks: done('2026-11-20T08:30:00Z'),
+      read: {
+        lifecycle: lifecycleOf(
+          [{ at: '2026-11-20T09:10:00Z', bot: true }],
+          ['2026-11-20T10:00:00Z', '2026-11-20T10:05:00Z'],
+        ),
+      },
+    };
+    const gitlab = {
+      key: 'git.acme.dev/g/p!2',
+      marks: done('2026-11-20T08:30:00Z'),
+      read: {
+        lifecycle: {
+          ...lifecycleOf([{ at: '2026-11-20T09:10:00Z', bot: true }]),
+          unread: ['pushes' as const],
+        },
+      },
+    };
+
+    expect(
+      pullRequestsAfterDone(
+        [
+          {
+            folded: run('r1', [], { version: 'v-b' }),
+            pullRequests: [github, gitlab],
+          },
+        ],
+        index,
+      ),
+    ).toEqual([
+      expect.objectContaining({
+        measured: 2,
+        perPullRequest: expect.objectContaining({ pushes: 2, botThreads: 1 }),
+      }),
+    ]);
+  });
 
   it('averages what happened after each done mark per version, a pull request named twice counting once', () => {
     const first = {

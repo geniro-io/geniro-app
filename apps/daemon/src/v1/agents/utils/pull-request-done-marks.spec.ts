@@ -85,4 +85,28 @@ describe('doneMarksOf', () => {
 
     expect(marks).toEqual([]);
   });
+
+  it('marks a GitLab merge request done by its address or its !N, and not by a #N, which is an issue there', () => {
+    const merge = {
+      owner: 'acme',
+      repo: 'app',
+      number: 42,
+      url: 'https://gitlab.example.com/acme/app/-/merge_requests/42',
+      kind: 'gitlab' as const,
+      host: 'gitlab.example.com',
+      path: 'acme/app',
+    };
+
+    const marks = doneMarksOf(merge, undefined, [
+      row(
+        2,
+        'DONE CHECK\nPR: !42 https://gitlab.example.com/acme/app/-/merge_requests/42',
+      ),
+      row(3, 'DELIVERY REPORT — !42 is ready for review'),
+      row(4, 'DELIVERY REPORT — #42 is a ticket'),
+      row(5, 'DELIVERY REPORT — !421 is another'),
+    ]);
+
+    expect(marks.map((mark) => mark.seq)).toEqual([2, 3]);
+  });
 });

@@ -54,6 +54,11 @@ import {
   lifecycleEvents,
   lifecycleSummary,
 } from '../utils/pull-request-lifecycle';
+import {
+  parsePullRequestUrl,
+  type PullRequestRef,
+  storedRefFields,
+} from '../utils/pull-request-ref';
 import { threadOutcomeOf } from '../utils/run-goals';
 import { librarySlugOf } from '../utils/run-kind';
 import { runSnapshotOf } from '../utils/run-snapshots';
@@ -230,6 +235,8 @@ function matchPullRequest(
       owner: asked.owner,
       repo: asked.repo,
       number: asked.number,
+      ...(asked.ref === undefined ? {} : storedRefFields(asked.ref)),
+      ...(asked.ref === undefined ? {} : { url: asked.ref.url }),
     });
     return candidates.find((candidate) => candidate.key === key) ?? null;
   }
@@ -243,11 +250,29 @@ interface PullRequestAsked {
   owner?: string;
   repo?: string;
   number: number;
+  host?: string;
+  ref?: PullRequestRef;
 }
 
-/** What a view=pr argument names: `owner/repo#N` or its URL, else `#N` / `N`. */
+/** What a view=pr argument names: a pull or merge request URL, `owner/repo#N` or `host/path!N`, else `#N` / `N`. */
 function pullRequestAsked(named: string): PullRequestAsked | null {
   const text = named.trim();
+  const gitlabKey =
+    /^([A-Za-z0-9][A-Za-z0-9.-]*(?::\d{1,5})?)\/(.+\/[^/!]+)!(\d+)$/.exec(text);
+  const gitlab = parsePullRequestUrl(
+    gitlabKey === null
+      ? text
+      : `https://${gitlabKey[1]}/${gitlabKey[2]}/-/merge_requests/${gitlabKey[3]}`,
+  );
+  if (gitlab !== null && gitlab.kind === 'gitlab') {
+    return {
+      owner: gitlab.owner,
+      repo: gitlab.repo,
+      number: gitlab.number,
+      host: gitlab.host,
+      ref: gitlab,
+    };
+  }
   const full =
     /github\.com\/([\w.-]+)\/([\w.-]+)\/pull\/(\d+)/i.exec(text) ??
     /^([\w.-]+)\/([\w.-]+)#(\d+)$/.exec(text);
@@ -270,7 +295,9 @@ function pullRequestEntries(
   const lifeOf = new Map(lives?.map((life) => [life.key, life]));
   const lifecycle = (key: string): Answer => {
     const life = lifeOf.get(key);
-    return life === undefined ? {} : lifecycleSummary(life.read, life.marks);
+    return life === undefined
+      ? {}
+      : lifecycleSummary(life.read, life.marks, life.host);
   };
   const entries: Answer[] = recorded.flatMap(
     ({ outcomes: [newest], ...pullRequest }) => {
@@ -299,7 +326,7 @@ function pullRequestEntries(
       entries.push({
         pullRequest: life.key,
         outcomeRecorded: false,
-        ...lifecycleSummary(life.read, life.marks),
+        ...lifecycleSummary(life.read, life.marks, life.host),
       });
     }
   }
@@ -764,7 +791,7 @@ export class ThreadReaderService {
           outcomes.pullRequests,
           lives.get(run.id) ?? [],
         ),
-        next: 'view=pr pullRequest=<owner/repo#N> is one of them as a timeline beside the run.',
+        next: 'view=pr pullRequest=<owner/repo#N> (GitLab: <host/group/project!N>) is one of them as a timeline beside the run.',
       });
     }
     const candidates =
@@ -797,7 +824,7 @@ export class ThreadReaderService {
       match!;
     const summary = {
       ...(mentioned === null ? {} : { onlyLinkedFromMessages: true }),
-      ...lifecycleSummary(life.read, life.marks),
+      ...lifecycleSummary(life.read, life.marks, life.host),
     };
     if (!('lifecycle' in life.read)) {
       return maskedAnswer({

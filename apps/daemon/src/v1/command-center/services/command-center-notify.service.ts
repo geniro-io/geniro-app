@@ -22,6 +22,10 @@ import { RunNoticeWriter } from '../../agents/services/run-notice.writer';
 import { itemToWire } from '../../agents/utils/item-wire';
 import { asRecord } from '../../agents/utils/json-util';
 import { KeyedChain } from '../../agents/utils/keyed-chain';
+import {
+  pullRequestLabel,
+  pullRequestRefOf,
+} from '../../agents/utils/pull-request-ref';
 import { UNTITLED_THREAD } from '../../agents/utils/thread-message-text';
 import {
   ANSWERABILITY_KINDS,
@@ -69,7 +73,9 @@ function donePrompt(handle: string, run: RunWire): string {
   const summary = run.outcome?.summary ?? null;
   return [
     `[command center] Thread ${handle} "${title}" is done`,
-    pullRequest === undefined ? '' : ` (PR #${pullRequest.number})`,
+    pullRequest === undefined
+      ? ''
+      : ` (${pullRequestRefOf(pullRequest).kind === 'gitlab' ? 'MR' : 'PR'} ${pullRequestLabel(pullRequest)})`,
     '.',
     summary === null || clean(summary) === ''
       ? ''
@@ -115,12 +121,16 @@ function doneRowOf(
   run: RunWire,
   agentMessage: string | null,
 ): ThreadDoneRow {
+  const pullRequest = run.pullRequests.find((pr) => pr.opened);
   return {
     runId,
     title: clean(run.title ?? UNTITLED_THREAD),
     handle,
     summary: threadReportOf(run.outcome?.summary, agentMessage),
-    pullRequest: run.pullRequests.find((pr) => pr.opened)?.number ?? null,
+    pullRequest: pullRequest?.number ?? null,
+    ...(typeof pullRequest?.url === 'string'
+      ? { pullRequestUrl: pullRequest.url }
+      : {}),
   };
 }
 

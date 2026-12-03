@@ -250,3 +250,62 @@ export function workingAgentRows({
 export function isWorkingAgentBusy(row: WorkingAgentRow): boolean {
   return row.state === 'working' || row.state === 'quiet';
 }
+
+function workingAgentsCounts(
+  rows: readonly WorkingAgentRow[],
+): readonly (readonly [string, number])[] {
+  const count = (test: (row: WorkingAgentRow) => boolean): number =>
+    rows.filter(test).length;
+  return (
+    [
+      ['working', count(isWorkingAgentBusy)],
+      ['waiting', count((row) => row.state === 'waiting')],
+      ['queued', count((row) => row.state === 'queued')],
+      ['finished', count((row) => row.state === 'finished')],
+      ['failed', count((row) => row.state === 'failed')],
+      ['stopped', count((row) => row.state === 'stopped')],
+    ] as const
+  ).filter(([, figure]) => figure > 0);
+}
+
+/** "2 working · 1 queued · 3 finished · 1 failed", leaving out what there is none of. */
+export function workingAgentsSummary(rows: readonly WorkingAgentRow[]): string {
+  return workingAgentsCounts(rows)
+    .map(([word, figure]) => `${figure} ${word}`)
+    .join(' · ');
+}
+
+/**
+ * Who stands for the whole set on the folded card: whoever works, newest first,
+ * then the other live conversations, then an unseen failure, then the rest — so
+ * the face is always who is out now, and a failure leads only once nobody is.
+ * `others` counts the other live conversations, or with nobody live the run's
+ * other conversations.
+ */
+export function leadWorkingAgent(
+  rows: readonly WorkingAgentRow[],
+  isUnseenFailure: (row: WorkingAgentRow) => boolean,
+): { lead: WorkingAgentRow; others: number } | null {
+  const rank = (row: WorkingAgentRow): number => {
+    if (row.state === 'working') {
+      return 0;
+    }
+    if (isWorkingAgentLive(row)) {
+      return 1;
+    }
+    return isUnseenFailure(row) ? 2 : 3;
+  };
+  const lead = rows.reduce<WorkingAgentRow | null>(
+    (best, row) => (best === null || rank(row) < rank(best) ? row : best),
+    null,
+  );
+  if (lead === null) {
+    return null;
+  }
+  const live = rows.filter(isWorkingAgentLive);
+  const counted = live.length > 0 ? live : rows;
+  return {
+    lead,
+    others: counted.filter((row) => row !== lead).length,
+  };
+}

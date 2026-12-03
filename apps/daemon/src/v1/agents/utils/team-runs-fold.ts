@@ -619,7 +619,8 @@ function oneDecimal(value: number): number {
  * Per team version, newest run's version first: how many pull requests its
  * runs recorded, how many of them GitHub answered for and the run marked done,
  * and the average bot threads, human threads, pushes and failed checks after
- * that mark. A pull request two runs of a version named counts once. Absent
+ * that mark; a count a reading left unread (a GitLab merge request has no
+ * pushes) is skipped, not averaged in as zero. A pull request two runs of a version named counts once. Absent
  * when no run named a pull request.
  */
 export function pullRequestsAfterDone(
@@ -658,10 +659,14 @@ export function pullRequestsAfterDone(
         ? [countsAfter(pullRequest.read.lifecycle, done.at)]
         : [];
     });
-    const average = (pick: (count: PullRequestCountsAfter) => number) =>
-      oneDecimal(
-        counts.reduce((total, count) => total + pick(count), 0) / counts.length,
-      );
+    const average = (
+      pick: (count: PullRequestCountsAfter) => number | null,
+    ) => {
+      const read = counts.flatMap((count) => pick(count) ?? []);
+      return read.length === 0
+        ? null
+        : oneDecimal(read.reduce((total, n) => total + n, 0) / read.length);
+    };
     return {
       version: ref.number,
       current: ref.current,

@@ -182,6 +182,55 @@ describe('PullRequestMergeWatcher', () => {
     });
   });
 
+  it('ends the card whose GitLab merge request has been merged, handing the reader its host and path', async () => {
+    const url = 'https://gitlab.example.com/group/sub/web/-/merge_requests/42';
+    const server = daemon([
+      {
+        taskId: 'task-gitlab',
+        projectId: 'project-1',
+        title: 'task-gitlab',
+        pullRequests: [
+          {
+            owner: 'group/sub',
+            repo: 'web',
+            number: 42,
+            url,
+            kind: 'gitlab',
+            host: 'gitlab.example.com',
+            path: 'group/sub/web',
+            seq: 0,
+          },
+        ],
+        lastDoneAt: null,
+      },
+    ]);
+    vi.stubGlobal('fetch', server.fetchMock);
+    const read = github([42]);
+    const watcher = new PullRequestMergeWatcher(
+      deps({ readPullRequests: read }),
+    );
+
+    await watcher.tick();
+
+    expect(read.mock.calls[0]?.[0]).toEqual([
+      {
+        owner: 'group/sub',
+        repo: 'web',
+        number: 42,
+        url,
+        kind: 'gitlab',
+        host: 'gitlab.example.com',
+        path: 'group/sub/web',
+      },
+    ]);
+    expect(server.reports).toEqual([
+      {
+        path: '/v1/tasks/task-gitlab/pull-request-merged',
+        body: { url, mergedAt: MERGED_AT },
+      },
+    ]);
+  });
+
   it('asks GitHub nothing when no card is awaiting a merge', async () => {
     const server = daemon([]);
     vi.stubGlobal('fetch', server.fetchMock);

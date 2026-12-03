@@ -131,6 +131,34 @@ describe('thread message rows in the transcript', () => {
     expect(el.textContent).not.toContain('t22 is done');
   });
 
+  it('names a finished thread’s merge request !N on its card', () => {
+    const el = render(
+      <TranscriptItem
+        item={systemRow({
+          severity: 'info',
+          message: 't22 is done',
+          threadDone: [
+            {
+              runId: 'r-otter',
+              title: 'Otter',
+              handle: 't22',
+              summary: 'Retry added.',
+              pullRequest: 42,
+              pullRequestUrl:
+                'https://git.acme.dev/acme/platform/web/-/merge_requests/42',
+            },
+          ],
+          woke: true,
+        })}
+      />,
+    );
+    const card = el.querySelector<HTMLElement>(
+      '[data-slot="thread-event-card"]',
+    );
+    expect(card?.textContent).toContain('!42');
+    expect(card?.textContent).not.toContain('#42');
+  });
+
   it('heads the card with the thread as the view names it, through the transcript contexts', () => {
     const el = render(
       <TranscriptContexts

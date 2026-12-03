@@ -68,6 +68,7 @@ export function InspectorRow({
   trailing,
   title,
   mono = false,
+  detail,
   children,
 }: {
   icon?: LucideIcon;
@@ -75,6 +76,8 @@ export function InspectorRow({
   trailing?: React.ReactNode;
   title?: string;
   mono?: boolean;
+  /** A second line under the row, starting under its text. */
+  detail?: React.ReactNode;
   children: React.ReactNode;
 }): React.JSX.Element {
   const Icon = icon;
@@ -97,6 +100,7 @@ export function InspectorRow({
           </span>
         )}
       </Row>
+      {detail}
     </li>
   );
 }

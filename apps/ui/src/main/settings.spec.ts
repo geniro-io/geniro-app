@@ -22,6 +22,7 @@ vi.mock('electron', () => ({
 
 import {
   onSettingsWritten,
+  patchSettings,
   readSettings,
   updateSettings,
   updateSettingsIfHeld,
@@ -52,7 +53,38 @@ describe('readSettings', () => {
     expect(readSettings()).toEqual({
       ...DEFAULT_SETTINGS,
       onboardingComplete: true,
+      remoteAccessEnabled: true,
     });
+  });
+
+  it('a new install reads remote access and the feature guide off', () => {
+    expect(readSettings()).toMatchObject({
+      remoteAccessEnabled: false,
+      featureGuideShown: false,
+    });
+  });
+
+  it('an onboarding step saved by its number reads by its name, and a file without remote access keeps it on', () => {
+    writeRaw({
+      settingsVersion: 1,
+      onboardingProgress: {
+        step: 2,
+        agent: null,
+        route: 'chat',
+        teamMethod: 'ai',
+        brief: '',
+      },
+    });
+
+    const settings = readSettings();
+    expect(settings.onboardingProgress).toEqual({
+      step: 'profiles',
+      agent: null,
+      route: 'chat',
+      teamMethod: 'ai',
+      brief: '',
+    });
+    expect(settings.remoteAccessEnabled).toBe(true);
   });
 
   it('an invalid key costs only that key — valid siblings survive', () => {
@@ -68,6 +100,7 @@ describe('readSettings', () => {
     expect(readSettings()).toEqual({
       ...DEFAULT_SETTINGS,
       onboardingComplete: true,
+      remoteAccessEnabled: true,
     });
   });
 
@@ -75,7 +108,11 @@ describe('readSettings', () => {
     writeRaw({ unexpected: 'value', onboardingComplete: true });
 
     const settings = readSettings();
-    expect(settings).toEqual({ ...DEFAULT_SETTINGS, onboardingComplete: true });
+    expect(settings).toEqual({
+      ...DEFAULT_SETTINGS,
+      onboardingComplete: true,
+      remoteAccessEnabled: true,
+    });
     expect('unexpected' in settings).toBe(false);
   });
 
@@ -1194,5 +1231,43 @@ describe('updateSettingsIfHeld', () => {
       updateSettingsIfHeld({ theme: 'dark' }, { theme: 'system' }).ok,
     ).toBe(true);
     expect(readSettings().replyLanguage).toBe('French');
+  });
+});
+
+describe('patchSettings', () => {
+  it('a patch of one memory field keeps the stored switch and native-memory setting', () => {
+    writeRaw({
+      memory: { enabled: false, agentWrites: 'active', nativeMemoryOff: true },
+      onboardingComplete: true,
+    });
+
+    patchSettings({ memory: { agentWrites: 'pending' } });
+
+    expect(readSettings().memory).toEqual({
+      enabled: false,
+      agentWrites: 'pending',
+      nativeMemoryOff: true,
+    });
+  });
+
+  it('two patches to the same nested object both land', () => {
+    patchSettings({ memory: { enabled: false } });
+    patchSettings({ memory: { agentWrites: 'pending' } });
+
+    expect(readSettings().memory).toEqual({
+      enabled: false,
+      agentWrites: 'pending',
+      nativeMemoryOff: false,
+    });
+  });
+
+  it('a top-level key writes as updateSettings does, and keeps every other field', () => {
+    updateSettings({ theme: 'dark' });
+
+    const patched = patchSettings({ sidebarCollapsed: true });
+
+    expect(patched.sidebarCollapsed).toBe(true);
+    expect(patched.theme).toBe('dark');
+    expect(readSettings()).toEqual(patched);
   });
 });

@@ -52,7 +52,7 @@ vi.mock('electron', () => ({
  * same reason, as `context-menu.ts`).
  */
 
-const APP = { name: 'Geniro', version: '1.48.1' };
+const APP = { name: 'Geniro', version: '1.48.1', openGuide: vi.fn() };
 const VERSION = APP.version;
 
 const viewSubmenu = (): MenuItemConstructorOptions[] => {
@@ -183,6 +183,7 @@ describe('applicationMenuTemplate', () => {
       'editMenu',
       undefined, // View — spelled out, being the one that changes
       'windowMenu',
+      'help',
     ]);
     // The app menu keeps every row Electron's own `appMenu` role builds, in
     // order, with only the version added — so a role dropped from it (Services,
@@ -218,6 +219,19 @@ describe('applicationMenuTemplate', () => {
       'separator',
       'togglefullscreen',
     ]);
+  });
+
+  it('gives Help one row, Geniro guide, and that row opens the guide', () => {
+    const openGuide = vi.fn();
+    const help = applicationMenuTemplate({ ...APP, openGuide }).find(
+      (item) => item.role === 'help',
+    );
+    const submenu = help?.submenu;
+    const rows = Array.isArray(submenu) ? submenu : [];
+
+    expect(rows.map((row) => row.label)).toEqual(['Geniro guide']);
+    (rows[0]?.click as (() => void) | undefined)?.();
+    expect(openGuide).toHaveBeenCalledOnce();
   });
 
   it('offers Clear Agent Cache beside the reloads, with no accelerator', () => {
@@ -271,7 +285,7 @@ describe('applicationMenuTemplate', () => {
 
     vi.stubGlobal('fetch', () => Promise.resolve(new Response(null)));
 
-    installApplicationMenu({ isDev: true });
+    installApplicationMenu({ isDev: true, openGuide: vi.fn() });
     const row = catalogRow();
     expect(row).toBeDefined();
 
@@ -280,7 +294,7 @@ describe('applicationMenuTemplate', () => {
       expect(mocks.opened).toEqual([COMPONENT_CATALOG_URL]),
     );
 
-    installApplicationMenu({ isDev: false });
+    installApplicationMenu({ isDev: false, openGuide: vi.fn() });
     expect(catalogRow()).toBeUndefined();
   });
 

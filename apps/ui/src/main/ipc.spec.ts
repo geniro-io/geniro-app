@@ -38,6 +38,7 @@ const mocks = vi.hoisted(() => {
     settingsVersion: 0,
     onboardingComplete: false,
     onboardingProgress: null,
+    featureGuideShown: false,
     projectFolder: null,
     recentFolders: [],
     configDirs: {},
@@ -119,6 +120,10 @@ const mocks = vi.hoisted(() => {
       ...settings,
       ...patch,
     })),
+    patchSettings: vi.fn((patch: Partial<Settings>): Settings => ({
+      ...settings,
+      ...patch,
+    })),
     settingsHeld: vi.fn((): boolean => true),
     updateSettingsIfHeld: vi.fn((patch: Partial<Settings>): unknown => ({
       ok: true,
@@ -146,6 +151,7 @@ vi.mock('./native-appearance', () => ({ applyTheme: mocks.applyTheme }));
 vi.mock('./settings', () => ({
   readSettings: mocks.readSettings,
   updateSettings: mocks.updateSettings,
+  patchSettings: mocks.patchSettings,
   settingsHeld: mocks.settingsHeld,
   updateSettingsIfHeld: mocks.updateSettingsIfHeld,
 }));
@@ -610,6 +616,7 @@ describe('registerIpc daemon configuration refresh', () => {
     expect(mocks.updateSettings).toHaveBeenCalledWith({
       onboardingComplete: true,
       onboardingProgress: null,
+      featureGuideShown: true,
       cliPaths: { 'cursor-agent': '/opt/cursor-agent' },
     });
     expect(restart).toHaveBeenCalledOnce();
@@ -618,6 +625,37 @@ describe('registerIpc daemon configuration refresh', () => {
     );
     expect(result).toMatchObject({ onboardingComplete: true });
   });
+
+  it('a patch is written by the deep merge, never by the whole-object write', async () => {
+    await handler(IPC.patchSettings)(event, {
+      memory: { agentWrites: 'pending' },
+    });
+
+    expect(mocks.patchSettings).toHaveBeenCalledWith({
+      memory: { agentWrites: 'pending' },
+    });
+    expect(mocks.updateSettings).not.toHaveBeenCalled();
+  });
+
+  it.each([false, true])(
+    'a failed first restart writes the feature guide flag back to %s, what it was',
+    async (wasShown) => {
+      mocks.readSettings.mockReturnValueOnce({
+        ...mocks.settings,
+        featureGuideShown: wasShown,
+      });
+      restart.mockRejectedValueOnce(new Error('daemon did not start'));
+
+      await expect(handler(IPC.completeOnboarding)(event, {})).rejects.toThrow(
+        'daemon did not start',
+      );
+      expect(mocks.updateSettings).toHaveBeenLastCalledWith({
+        onboardingComplete: false,
+        onboardingProgress: null,
+        featureGuideShown: wasShown,
+      });
+    },
+  );
 });
 
 describe('registerIpc terminal channels', () => {
@@ -927,6 +965,23 @@ describe('registerIpc remote-access channels', () => {
     ).toContain('sharing');
     expect(
       entry.policy.refuseRemoteArgs?.([{ sidebarCollapsed: true }]),
+    ).toBeFalsy();
+  });
+
+  it('patchSettings is remotely callable under updateSettings’ policy, refusing sharing and lessons and passing memory', () => {
+    const entry = registry.get(IPC.patchSettings);
+    if (!entry || entry.policy.remote !== 'allow') {
+      throw new Error('patchSettings is not remotely callable');
+    }
+    expect(entry.policy).toBe(registry.get(IPC.updateSettings)?.policy);
+    expect(
+      entry.policy.refuseRemoteArgs?.([{ sharing: { destinations: [] } }]),
+    ).toContain('sharing');
+    expect(
+      entry.policy.refuseRemoteArgs?.([{ lessons: { mode: 'auto' } }]),
+    ).toContain('lessons');
+    expect(
+      entry.policy.refuseRemoteArgs?.([{ memory: { agentWrites: 'pending' } }]),
     ).toBeFalsy();
   });
 

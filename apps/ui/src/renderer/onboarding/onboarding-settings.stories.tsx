@@ -15,7 +15,7 @@ const meta = {
 export default meta;
 type Story = StoryObj<typeof meta>;
 
-/** The Settings step: seven groups of the seventeen settings, each with its "Why?". */
+/** The Settings step: six groups of the fourteen settings, each with its "Why?". */
 export const Default: Story = {};
 
 /** A phone-width column: the rows keep their controls under their labels. */

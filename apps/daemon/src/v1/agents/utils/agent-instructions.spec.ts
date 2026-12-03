@@ -275,6 +275,7 @@ describe("GENIRO_UI_PREAMBLE — geniro's own tools", () => {
     expect(line).toContain(
       "A question tool of your CLI's own carries no pages",
     );
+    expect(line).toContain('pass their ids on the same way');
   });
 
   it.each([

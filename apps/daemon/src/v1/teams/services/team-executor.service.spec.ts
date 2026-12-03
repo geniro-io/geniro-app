@@ -24731,6 +24731,60 @@ describe("TeamExecutorService — geniro's own question tool", () => {
       await drain();
     });
 
+    it('carries a callee’s pages to its caller on the call_question row and the question envelope', async () => {
+      const { service, claude, userQuestions, callBroker, itemDao } =
+        questionSetup();
+      const run = await service.startRun({
+        slug: 'q',
+        team: teamOf(
+          [member('a', { agent: 'cursor-agent' }), member('callee')],
+          { name: 'q' },
+        ),
+        cwd: dir,
+        prompt: 'go',
+      });
+      await drain();
+      await publish(itemDao, run.id, -1, 'plan-page', 'Launch plan');
+      const envelope = callBroker.callAgent(run.id, 'a', {
+        title: 'why',
+        agent: 'callee',
+        message: 'work',
+        mode: 'sync',
+      });
+      await drain();
+
+      const stop = new AbortController();
+      const asked = userQuestions.ask(
+        run.id,
+        callerKey('callee', 'call-1'),
+        [{ question: 'Ship this plan?', options: [{ label: 'Yes' }] }],
+        null,
+        stop.signal,
+        ['plan-page'],
+      );
+      await drain();
+
+      const page = {
+        artifact_id: 'plan-page',
+        title: 'Launch plan',
+        version: 1,
+      };
+      expect(
+        JSON.parse(
+          itemDao.items.find((i) => i.kind === 'call_question')!.payload,
+        ),
+      ).toMatchObject({ callId: 'call-1', artifacts: [page] });
+      expect(await envelope).toMatchObject({
+        status: 'question',
+        call_id: 'call-1',
+        artifacts: [page],
+      });
+      stop.abort();
+      await asked;
+      completeTurn(claude.starts[0]!, 'done');
+      await drain();
+    });
+
     it('hands a deferred member question its explicit pages for the card', async () => {
       const { service, userQuestions, deferredArtifacts } = questionSetup();
       const run = await service.startRun({

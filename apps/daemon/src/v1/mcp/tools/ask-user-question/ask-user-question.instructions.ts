@@ -7,7 +7,7 @@ export function askUserQuestionInstructions(answeringACall: boolean): string {
     'and never to check in on something already decided. ' +
     (answeringACall
       ? 'You are answering a call, so the question goes to the agent that called you, which answers it or puts it to the user; ' +
-        'it reads the question’s words alone, so name any page it is about in them. '
+        'the pages you pass in artifacts go with the question, so it can show them to the user. '
       : '') +
     'No page is ever attached to the card for you: when the answer depends on a page you published with show_artifact, pass its ' +
     'artifact_id in artifacts (at most three; an id this thread never published refuses the call) and the card shows exactly those ' +

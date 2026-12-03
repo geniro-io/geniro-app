@@ -340,6 +340,7 @@ import {
   type CalleeTurnOutcome,
   type CallHoldRelease,
   type CallMode,
+  type CallPublishedPage,
   type MemberQuestionCards,
   type NodeStateWire,
   type PoolSkip,
@@ -3986,6 +3987,29 @@ export class TeamExecutorService
     this.memberQuestionCards = cards;
   }
 
+  /**
+   * The pages a callee's question passed, as its caller's envelope names them:
+   * resolved against the run the same way a card's attachments are.
+   */
+  private async questionPagesOf(
+    runId: string,
+    questions: HostQuestion[],
+    artifacts: readonly string[],
+  ): Promise<CallPublishedPage[]> {
+    const fields = await this.questionAttachments?.cardFields(
+      runId,
+      questions,
+      artifacts,
+    );
+    return fields !== undefined && 'attachments' in fields
+      ? fields.attachments.map((page) => ({
+          artifact_id: page.artifactId,
+          title: page.title,
+          version: page.version,
+        }))
+      : [];
+  }
+
   /** A member's own question on a CLI that will not hold the call open. */
   private askMemberDeferred(
     runId: string,
@@ -6855,11 +6879,12 @@ export class TeamExecutorService
        * AskUserQuestion does: parked on its call and answered with
        * `answer_agent`.
        */
-      const askCaller = (
+      const askCaller = async (
         callId: string,
         questions: HostQuestion[],
         title: string | null,
         signal?: AbortSignal,
+        artifacts: readonly string[] = [],
       ): Promise<HostQuestionOutcome> => {
         const asked = adapterQuestionOf(hostCardQuestions(questions), title);
         const unparked: HostQuestionOutcome = {
@@ -6868,20 +6893,20 @@ export class TeamExecutorService
             'the call you are answering has ended, or a question of yours in it is still waiting',
         };
         if (asked === null) {
-          return Promise.resolve(unparked);
+          return unparked;
         }
         const payload = hostQuestionCardInput(title, questions);
+        const pages = await this.questionPagesOf(runId, questions, artifacts);
         if (deferQuestions) {
-          return Promise.resolve(
-            this.callBroker.parkQuestion(runId, callId, {
-              question: asked.text,
-              options: asked.options,
-              payload,
-              deferred: true,
-            })
-              ? { status: 'posted' }
-              : unparked,
-          );
+          return this.callBroker.parkQuestion(runId, callId, {
+            question: asked.text,
+            options: asked.options,
+            payload,
+            pages,
+            deferred: true,
+          })
+            ? { status: 'posted' }
+            : unparked;
         }
         const key = StandingQuestions.keyFor(title, questions);
         let parkedCard: StandingHostQuestion | null = null;
@@ -6895,6 +6920,7 @@ export class TeamExecutorService
                 question: asked.text,
                 options: asked.options,
                 payload,
+                pages,
                 keepsTurn: true,
                 deliver: (answer) => {
                   if (parkedCard === null || parkedCard.closed) {
@@ -8495,7 +8521,13 @@ export class TeamExecutorService
               caller,
               (questions, title, signal, artifacts = []) =>
                 callContext !== undefined
-                  ? askCaller(callContext.callId, questions, title, signal)
+                  ? askCaller(
+                      callContext.callId,
+                      questions,
+                      title,
+                      signal,
+                      artifacts,
+                    )
                   : deferQuestions
                     ? this.askMemberDeferred(
                         runId,

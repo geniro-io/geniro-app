@@ -247,6 +247,7 @@ interface WaitLease {
 interface ParkedQuestion {
   question: string;
   options: string[];
+  pages: readonly CallPublishedPage[];
   /**
    * The TTL clock — or null while it is SUSPENDED because the caller that
    * has to answer is itself blocked on a card of its own
@@ -641,6 +642,7 @@ interface WakeQuestion {
   callee: string;
   question: string;
   options: readonly string[];
+  pages: readonly CallPublishedPage[];
 }
 
 /** A result a woken caller is being told to collect. */
@@ -781,6 +783,11 @@ function wakePrompt(
       `- ${item.callee} is blocked on a question in ${item.callId}: "${item.question}"${options}`,
       `  Answer it with answer_agent(call_id: "${item.callId}", answer: ...) — or, if it is the user's decision rather than yours, ask the user first — then collect the result with await_agent(call_id: "${item.callId}").`,
     );
+    if (item.pages.length > 0) {
+      lines.push(
+        `  It is about ${item.pages.map((page) => `"${page.title}" (artifact_id: "${page.artifact_id}")`).join(', ')}: when you ask the user, pass ${item.pages.length === 1 ? 'that id' : 'those ids'} in ask_user_question's artifacts so the card shows ${item.pages.length === 1 ? 'the page' : 'the pages'}.`,
+      );
+    }
   }
   for (const item of finished) {
     lines.push(
@@ -3331,6 +3338,7 @@ export class CallBroker implements OnModuleInit, BeforeApplicationShutdown {
     call.parked = {
       question: input.question,
       options: input.options,
+      pages: input.pages ?? [],
       // Armed below, so a question parked while its owner is blocked on a
       // card of its own starts suspended rather than counting down toward a
       // caller that cannot answer.
@@ -3379,6 +3387,9 @@ export class CallBroker implements OnModuleInit, BeforeApplicationShutdown {
         question: input.question,
         options: input.options,
         payload: input.payload,
+        ...(input.pages === undefined || input.pages.length === 0
+          ? {}
+          : { artifacts: input.pages }),
       },
     );
     // A fire-and-forget caller never sees envelopes, so nobody can ever
@@ -3472,6 +3483,7 @@ export class CallBroker implements OnModuleInit, BeforeApplicationShutdown {
       callee: this.calleeName(state, owner, call.calleeId),
       question: call.parked.question,
       options: call.parked.options,
+      pages: call.parked.pages,
     };
     if (
       !state.capability.tellLiveNode(
@@ -4150,6 +4162,7 @@ export class CallBroker implements OnModuleInit, BeforeApplicationShutdown {
               calleeNodeId: call.calleeId,
               question: call.parked.question,
               options: call.parked.options,
+              pages: call.parked.pages,
             },
           ]
         : [];
@@ -5923,6 +5936,9 @@ function questionEnvelope(
     agent: call.calleeId,
     question: call.parked?.question ?? '',
     options: call.parked?.options ?? [],
+    ...(call.parked === null || call.parked.pages.length === 0
+      ? {}
+      : { artifacts: [...call.parked.pages] }),
   };
 }
 

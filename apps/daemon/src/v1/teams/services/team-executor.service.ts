@@ -112,6 +112,7 @@ import {
 } from '../../agents/services/command-end-wake.service';
 import { FlagBroker } from '../../agents/services/flag.broker';
 import { FreshSessionContextRecorder } from '../../agents/services/fresh-session-context.recorder';
+import { GeniroToolsModeService } from '../../agents/services/geniro-tools-mode.service';
 import { GoalWritersBroker } from '../../agents/services/goal-writers.broker';
 import { HeldWorkService } from '../../agents/services/held-work.service';
 import { failedInside } from '../../agents/services/host-sink.broker';
@@ -1117,6 +1118,8 @@ export class TeamExecutorService
     @Optional() private readonly resourceCards?: ResourceCardBroker,
     /** `execute`'s sink, optional on `artifacts`' terms. */
     @Optional() private readonly codeModeSinks?: CodeModeBroker,
+    /** Code mode or the classic tools; absent (the positional specs) reads classic. */
+    @Optional() private readonly geniroToolsMode?: GeniroToolsModeService,
   ) {
     this.parallelism = parallelism ?? MAX_PARALLEL_AGENTS;
   }
@@ -7195,6 +7198,7 @@ export class TeamExecutorService
       // the inspector's size readout measures with. Blocks are joined there
       // because the order of several blocks is the team's, which no adapter
       // could recover; the rest are peers ranked by `turnInstructionParts`.
+      const geniroTools = this.geniroToolsMode?.mode ?? 'classic';
       const teamFields = memberInstructionFields(node, {
         blocks: blocksOf.get(node.id),
         callees: calleesOf.get(node.id),
@@ -7202,6 +7206,7 @@ export class TeamExecutorService
         config: adapter.getConfig(),
         stageMap,
         serverName: hostMcpServerName(runId),
+        geniroTools,
       });
       const mcpEndpoint = mcpEndpointFor(
         node,
@@ -7302,6 +7307,7 @@ export class TeamExecutorService
         nativeMemoryOff,
         // A peer on the same terms; ranked right after the user's own text.
         taskInstructions,
+        geniroTools,
         // This member's own CLI's slice, the user's current switches first (the
         // run's copy until Electron has pushed any); an option it does not carry
         // reads as that option's declared default, never as off.

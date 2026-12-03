@@ -312,6 +312,7 @@ import { ConfigDirPinService } from './config-dir-pin.service';
 import { EffortsService } from './efforts.service';
 import { FlagBroker } from './flag.broker';
 import { GalleryBroker } from './gallery.broker';
+import { GeniroToolsModeService } from './geniro-tools-mode.service';
 import { HeldWorkService } from './held-work.service';
 import { failedInside, type HostSinkUnavailable } from './host-sink.broker';
 import { ItemCallIndexService } from './item-call-index.service';
@@ -1013,6 +1014,8 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
     @Optional() private readonly resourceWrites?: ResourceCardService,
     /** `execute`'s sink. Optional for the positional specs. */
     @Optional() private readonly codeModeSinks?: CodeModeBroker,
+    /** Code mode or the classic tools; absent (the positional specs) reads classic. */
+    @Optional() private readonly geniroToolsMode?: GeniroToolsModeService,
   ) {}
 
   /**
@@ -8089,6 +8092,7 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
           taskInstructions,
           teamInstructions,
           agentOptions,
+          geniroTools: this.geniroToolsMode?.mode ?? 'classic',
           resumeSessionId,
           // Only ever set alongside a resume id — `retry` refuses the pairing
           // without one, since a resume-only turn on a fresh session opens a

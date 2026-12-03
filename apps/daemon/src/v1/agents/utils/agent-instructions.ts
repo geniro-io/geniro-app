@@ -15,7 +15,11 @@
  */
 
 import { redactSecrets } from '../../diagnostics/utils/redact';
-import { AgentFlagCategorySchema, AgentFlagCostSchema } from '../chat.types';
+import {
+  AgentFlagCategorySchema,
+  AgentFlagCostSchema,
+  type GeniroToolsMode,
+} from '../chat.types';
 
 const quotedOptions = (values: readonly string[]): string =>
   values.map((value) => `"${value}"`).join(' | ');
@@ -150,6 +154,22 @@ Beside your CLI's tools, this app offers tools of its own, named below (in your 
 - \`save_project\`, \`delete_project\`, \`save_label_instructions\`, \`delete_label_instructions\`, \`save_group\`, \`delete_group\`, \`delete_team\`, \`import_team\`, \`export_team\`, \`delete_plugin\`, and \`read_settings\` then \`save_settings\`: the user asks you to create, change or delete something of this app itself — a project, a board label's instructions, a sidebar group, a team or plugin to delete, a team's YAML to import or export, an app setting. Each change is a card the user presses. Never write this app's database or files yourself; when no tool covers it, tell the user where in the app to do it.`;
 
 /**
+ * The preamble for a turn whose agent reaches geniro's tools through code
+ * mode's `execute`: the same text, the tools section opening on the one tool
+ * and the `geniro.<name>` mapping instead of a listing. Every "when to use"
+ * line is kept as it is — the functions carry the tools' own names.
+ */
+export const GENIRO_UI_PREAMBLE_CODE_MODE = GENIRO_UI_PREAMBLE.replace(
+  "Beside your CLI's tools, this app offers tools of its own, named below (in your tool list a name may carry a prefix naming this app's server). When a situation below comes up, use its tool rather than a workaround; the tool's own description says how. Where your CLI lists tools by name only, load the tool first. A tool missing from your list is not offered on this turn.",
+  "Beside your CLI's tools, this app offers tools of its own, through ONE tool of its server: `execute` runs a short JavaScript you write, and every tool named below — and every Geniro tool named anywhere else in your instructions — is a function of its `geniro` object, called as `await geniro.<name>(input)` with that tool's own input. Put several calls, and the logic between them, into one script rather than one call per step. When a situation below comes up, use its function rather than a workaround; `geniro.describe(name)` returns its full input and usage rules. `execute`'s own description lists every function offered on this turn; one missing there is not offered.",
+);
+
+/** The preamble for a turn, by how its agent reaches geniro's tools. */
+export function geniroUiPreamble(mode: GeniroToolsMode | undefined): string {
+  return mode === 'code' ? GENIRO_UI_PREAMBLE_CODE_MODE : GENIRO_UI_PREAMBLE;
+}
+
+/**
  * The instruction parts one turn contributes, in the order they are joined.
  *
  * Separate optional fields rather than one pre-composed string, for the reason
@@ -168,6 +188,8 @@ export interface TurnInstructionParts {
    * about a transcript it does have.
    */
   includePreamble?: boolean;
+  /** Which preamble variant this turn's agent reads — see `geniroUiPreamble`. */
+  geniroTools?: GeniroToolsMode;
   /**
    * The CLI's own word on work left running when a turn ends
    * (`AdapterConfig.backgroundWork.agentNote`). Withheld with the preamble:
@@ -323,7 +345,7 @@ export function turnInstructionParts(
 ): TurnInstructionPart[] {
   const preamble = parts.includePreamble !== false;
   const candidates: [TurnInstructionSource, string | null | undefined][] = [
-    ['preamble', preamble ? GENIRO_UI_PREAMBLE : null],
+    ['preamble', preamble ? geniroUiPreamble(parts.geniroTools) : null],
     ['backgroundWorkNote', preamble ? parts.backgroundWorkNote : null],
     [
       'replyLanguage',

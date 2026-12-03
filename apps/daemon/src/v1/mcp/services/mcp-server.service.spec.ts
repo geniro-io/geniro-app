@@ -123,7 +123,10 @@ import {
 import { TeamProposalBroker } from '../../agents/services/team-proposal.broker';
 import type { ThreadReaderService } from '../../agents/services/thread-reader.service';
 import { UserQuestionBroker } from '../../agents/services/user-question.broker';
-import { GENIRO_UI_PREAMBLE } from '../../agents/utils/agent-instructions';
+import {
+  GENIRO_UI_PREAMBLE,
+  GENIRO_UI_PREAMBLE_CODE_MODE,
+} from '../../agents/utils/agent-instructions';
 import {
   MAX_ARTIFACT_IMAGE_BYTES,
   MAX_ARTIFACT_PAGE_IMAGE_BYTES,
@@ -3881,6 +3884,24 @@ describe('McpServerService — the host preamble names every tool', () => {
         (name) => !names.includes(name) || section.includes(`\`${name}\``),
       ),
     ).toEqual([]);
+  });
+
+  it('names the same tools in its code-mode variant, as geniro functions inside execute', async () => {
+    const section = GENIRO_UI_PREAMBLE_CODE_MODE.slice(
+      GENIRO_UI_PREAMBLE_CODE_MODE.indexOf("## Geniro's own tools"),
+    );
+    const names = (await everyHostTool()).map((tool) => tool.name);
+
+    expect(
+      names.filter(
+        (name) =>
+          !section.includes(`\`${name}\``) && !(name in PREAMBLE_EXEMPT),
+      ),
+    ).toEqual([]);
+    expect(section).toContain('`execute` runs a short JavaScript you write');
+    expect(section).toContain('`await geniro.<name>(input)`');
+    expect(section).toContain('`geniro.describe(name)`');
+    expect(section).not.toContain('Where your CLI lists tools by name only');
   });
 });
 

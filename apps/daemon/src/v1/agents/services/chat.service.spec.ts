@@ -145,6 +145,7 @@ import { ChatActionsService } from './chat-actions.service';
 import { ChatArtifactsService } from './chat-artifacts.service';
 import type { ChatUploadStoreService } from './chat-upload-store.service';
 import type { CliSessionsService } from './cli-sessions.service';
+import { CodeModeBroker } from './code-mode.broker';
 import { CommandCenterBroker } from './command-center.broker';
 import {
   COMMAND_END_WAKE_BATCH_MS,
@@ -1314,6 +1315,7 @@ function setup(
     /** The resource tools' card broker and writes, for a case that raises one. */
     resourceCards?: ResourceCardBroker;
     resourceWrites?: ResourceCardService;
+    codeModeSinks?: CodeModeBroker;
     /** How long cards held a chat's CLI-timed turns, when a case drives it. */
     heldWork?: Pick<HeldWorkService, 'catchUpRun'>;
   } = {},
@@ -1628,6 +1630,7 @@ function setup(
     opts.agentOptionsLive,
     opts.resourceCards,
     opts.resourceWrites,
+    opts.codeModeSinks,
   );
   // Nest calls this for us in production; a hand-built service gets it here so
   // every spec runs against the same wiring rather than a subset of it.
@@ -13806,6 +13809,76 @@ describe('ChatService — approval modes (parity M1)', () => {
       false,
     );
     expect(approvals.listByRun(run.id)).toEqual([]);
+  });
+
+  it("lends a code-mode script the chat's own rule for each call, and never asks about execute itself", async () => {
+    const codeModeSinks = new CodeModeBroker();
+    const { service, claude, itemDao } = setup({ codeModeSinks });
+    const asked = await service.createChat({
+      agentKind: 'claude',
+      cwd: dir,
+      approval: 'ask',
+    });
+    await service.sendMessage(asked.id, 'hi');
+    await drain();
+    const named = (runId: string, tool: string): string =>
+      `mcp__${hostMcpServerName(runId)}__${tool}`;
+    const sink = codeModeSinks.sinkFor(asked.id, SINGLE_AGENT_NODE);
+    expect(sink).toBeDefined();
+    expect(
+      sink!.decide('agent', named(asked.id, 'delete_task'), {}),
+    ).toBeNull();
+    expect(
+      sink!.decide('agent', named(asked.id, HOST_COMPARISON_TOOL), {}),
+    ).toBe(true);
+    expect(sink!.toolCallDeadlineMs('agent')).toBe(300_000);
+
+    claude.emit({
+      type: 'approval_request',
+      id: 'p-exec',
+      toolName: named(asked.id, 'execute'),
+      input: { code: 'return 1;' },
+    });
+    claude.emit({
+      type: 'tool_call',
+      id: 'tu-exec',
+      name: named(asked.id, 'execute'),
+      input: { code: 'return 1;' },
+    });
+    await drain();
+    expect(claude.handles[0]!.respondApproval).toHaveBeenCalledWith(
+      'p-exec',
+      true,
+      { code: 'return 1;' },
+    );
+    expect(
+      itemDao.items.some(
+        (i) => i.runId === asked.id && i.kind === 'approval_request',
+      ),
+    ).toBe(false);
+    expect(sink!.openExecuteCall('agent')).toBe('tu-exec');
+    claude.emit({
+      type: 'tool_result',
+      id: 'tu-exec',
+      name: named(asked.id, 'execute'),
+      result: '{}',
+      isError: false,
+    });
+    await drain();
+    expect(sink!.openExecuteCall('agent')).toBeNull();
+
+    const unattended = await service.createChat({
+      agentKind: 'claude',
+      cwd: dir,
+      approval: 'auto',
+    });
+    await service.sendMessage(unattended.id, 'hi');
+    await drain();
+    expect(
+      codeModeSinks
+        .sinkFor(unattended.id, SINGLE_AGENT_NODE)!
+        .decide('agent', named(unattended.id, 'delete_task'), {}),
+    ).toBe(true);
   });
 
   it('auto-approves every board tool but delete_task in an `ask` chat', async () => {

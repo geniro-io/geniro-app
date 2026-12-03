@@ -2337,6 +2337,7 @@ export abstract class AgentAdapter {
     return turnInstructionParts({
       // An `internalProbe` turn has no transcript for the preamble to describe.
       includePreamble: input.internalProbe !== true,
+      geniroTools: input.geniroTools,
       backgroundWorkNote: this.getConfig().backgroundWork.agentNote,
       replyLanguage: input.replyLanguage,
       customInstructions: input.customInstructions,

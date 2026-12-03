@@ -7,6 +7,7 @@ import type {
   AgentApprovalProbeSchema,
   AgentOptionSpecSchema,
   DelegateFigures,
+  GeniroToolsMode,
   ProbeStatusSchema,
   PromptCacheTtlReason,
 } from '../chat.types';
@@ -3564,6 +3565,13 @@ export interface AgentTurnInput {
    */
   callSurfacePrompt?: string | null;
   /**
+   * How this turn's agent reaches geniro's own tools — through code mode's one
+   * `execute` tool, or each by name (`GeniroToolsModeService`). Absent reads
+   * `classic`, so a turn built without it is told what the classic listing
+   * offers.
+   */
+  geniroTools?: GeniroToolsMode;
+  /**
    * Set on every turn that answers a call: where that answer goes. Its own
    * field rather than part of {@link callSurfacePrompt}: a callee with no
    * callees gets no "May call" block, and that block is dropped when the call
@@ -3741,6 +3749,7 @@ export type TurnInstructionInput = Pick<
   | 'characterPrompt'
   | 'answeringACallPrompt'
   | 'callSurfacePrompt'
+  | 'geniroTools'
 >;
 
 /**

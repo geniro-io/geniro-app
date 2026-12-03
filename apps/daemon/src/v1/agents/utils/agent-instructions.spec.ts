@@ -53,6 +53,7 @@ import {
 } from '../chat.types';
 import {
   GENIRO_UI_PREAMBLE,
+  GENIRO_UI_PREAMBLE_CODE_MODE,
   joinTurnInstructionParts,
   replyLanguageInstruction,
   type TurnInstructionParts,
@@ -479,6 +480,17 @@ describe('the composed block', () => {
     } finally {
       clearSecrets();
     }
+  });
+
+  it('leads with the code-mode preamble on a turn in code mode, the classic one otherwise', () => {
+    expect(
+      composedBy(new ClaudeAdapter(), { ...TURN, geniroTools: 'code' }),
+    ).toContain(GENIRO_UI_PREAMBLE_CODE_MODE);
+    expect(
+      composedBy(new ClaudeAdapter(), { ...TURN, geniroTools: 'classic' }),
+    ).toContain(GENIRO_UI_PREAMBLE);
+    expect(composedBy(new ClaudeAdapter(), TURN)).toContain(GENIRO_UI_PREAMBLE);
+    expect(GENIRO_UI_PREAMBLE_CODE_MODE).not.toBe(GENIRO_UI_PREAMBLE);
   });
 
   it('joins projectInstructions right after customInstructions', () => {

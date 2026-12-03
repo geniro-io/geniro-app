@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { act, StrictMode } from 'react';
+import { act, type ComponentProps, StrictMode } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import {
   afterEach,
@@ -174,10 +174,28 @@ vi.mock('./command-center/CommandCenter', async () => {
   };
 });
 vi.mock('./teams/Teams', () => ({
-  Teams: (props: { phoneHomeSignal?: number }) => (
-    <output data-slot="teams-home-signal">{props.phoneHomeSignal ?? 0}</output>
+  Teams: (props: { phoneHomeSignal?: number; openRequest?: string | null }) => (
+    <>
+      <output data-slot="teams-home-signal">
+        {props.phoneHomeSignal ?? 0}
+      </output>
+      <output data-slot="teams-open-request">{props.openRequest ?? ''}</output>
+    </>
   ),
 }));
+const tasksMock = vi.hoisted(() => ({ projectRequests: [] as string[] }));
+vi.mock('./tasks/Tasks', async (importOriginal) => {
+  const actual = await importOriginal<typeof tasksModule>();
+  return {
+    ...actual,
+    Tasks: (props: ComponentProps<typeof actual.Tasks>) => {
+      if (props.projectRequest) {
+        tasksMock.projectRequests.push(props.projectRequest);
+      }
+      return <actual.Tasks {...props} />;
+    },
+  };
+});
 vi.mock('./terminal/terminal-panel', () => ({ TerminalPanel: () => null }));
 vi.mock('./debug/debug-panel', () => ({ DebugPanel: () => null }));
 
@@ -195,6 +213,7 @@ import { REMOTE_HISTORY_PAGE } from './chats/use-chat-run';
 import type { WaitReading } from './chats/waiting';
 import { DaemonClient } from './daemon-client';
 import type * as remoteSessionModule from './remote/remote-session';
+import type * as tasksModule from './tasks/Tasks';
 
 (
   globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
@@ -825,10 +844,49 @@ describe('App — phone pages and the tab bar', () => {
     await afterPopstate(go);
     await flush();
   };
+  const waitUntil = async (done: () => boolean): Promise<void> => {
+    for (let tries = 0; tries < 250 && !testOver && !done(); tries += 1) {
+      await act(async () => {
+        await new Promise((resolve) => {
+          setTimeout(resolve, 20);
+        });
+      });
+    }
+  };
+  /** A link moves the app as a pasted one does: its `hashchange`, in this same tab. */
+  const followLink = async (hash: string): Promise<void> => {
+    await act(async () => {
+      location.hash = hash;
+      await new Promise((resolve) => {
+        setTimeout(resolve, 20);
+      });
+    });
+    await flush();
+  };
+  const launchAt = async (hash: string): Promise<void> => {
+    act(() => root.unmount());
+    root = createRoot(container);
+    history.replaceState(null, '', hash);
+    await act(async () => {
+      root.render(<App />);
+    });
+    await flush();
+  };
+  const currentSection = (): string | null | undefined =>
+    sectionsNav()
+      ?.querySelector('[aria-current="page"]')
+      ?.getAttribute('data-section');
+  const currentTab = (): string | null | undefined =>
+    tabBar()
+      ?.querySelector('button[aria-current="page"]')
+      ?.getAttribute('aria-label');
+  const teamRequestShown = (): string | null | undefined =>
+    container.querySelector('[data-slot="teams-open-request"]')?.textContent;
 
   beforeEach(async () => {
     // App opens on the view the address names, and an earlier spec leaves
     // its own there.
+    tasksMock.projectRequests.length = 0;
     history.replaceState(null, '', '#/chats');
     stubMatchMedia(true);
     const handle: DaemonHandle = {
@@ -1066,6 +1124,68 @@ describe('App — phone pages and the tab bar', () => {
     await pressTab('More');
     expect(sectionsNav()).toBeNull();
     expect(container.querySelector('[data-slot="more-page"]')).not.toBeNull();
+  });
+
+  it('opens the Settings section a link names, on the phone’s section page', async () => {
+    await followLink('#/settings/fast-actions');
+    await waitUntil(() => sectionsNav() !== null);
+
+    expect(sectionOpen()).toBe(true);
+    expect(currentSection()).toBe('fast-actions');
+    expect(location.hash).toBe('#/settings/fast-actions');
+  });
+
+  it('leaves the view as it is for a Settings section a link names that does not exist', async () => {
+    await followLink('#/settings/nowhere');
+
+    expect(sectionsNav()).toBeNull();
+    expect(currentTab()).toBe('Chats');
+  });
+
+  it('hands the team a link names to the Teams view', async () => {
+    await followLink('#/teams/stand-team');
+    await waitUntil(() => teamRequestShown() !== undefined);
+
+    expect(teamRequestShown()).toBe('stand-team');
+    expect(currentTab()).toBe('Teams');
+  });
+
+  it('selects the project a link names on the board', async () => {
+    await followLink('#/tasks/p1');
+    await waitUntil(() => tasksMock.projectRequests.includes('p1'));
+
+    expect(tasksMock.projectRequests).toContain('p1');
+  });
+
+  it('writes the address back to the view when a link opens a team while Teams is on show', async () => {
+    await followLink('#/teams');
+    await waitUntil(() => teamRequestShown() !== undefined);
+    await followLink('#/teams/stand-team');
+
+    expect(teamRequestShown()).toBe('stand-team');
+    expect(location.hash).toBe('#/teams');
+  });
+
+  it('opens on the Settings section a launch address names', async () => {
+    await launchAt('#/settings/fast-actions');
+    await waitUntil(() => sectionsNav() !== null);
+
+    expect(sectionOpen()).toBe(true);
+    expect(currentSection()).toBe('fast-actions');
+  });
+
+  it('opens on the team a launch address names', async () => {
+    await launchAt('#/teams/stand-team');
+    await waitUntil(() => teamRequestShown() !== undefined);
+
+    expect(teamRequestShown()).toBe('stand-team');
+  });
+
+  it('selects the project a launch address names on the board', async () => {
+    await launchAt('#/tasks/p1');
+    await waitUntil(() => tasksMock.projectRequests.includes('p1'));
+
+    expect(tasksMock.projectRequests).toContain('p1');
   });
 });
 

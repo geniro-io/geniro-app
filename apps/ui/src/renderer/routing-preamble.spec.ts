@@ -7,10 +7,11 @@ import type { Route } from './routing';
 import { SETTINGS_SECTIONS } from './settings/settings-sections';
 
 /**
- * Every view an address can name. Typed as the whole `Route` union, so a view
- * added there is a type error here until the preamble is told about it.
+ * Every view an address can name, and whether the preamble offers it. Typed as
+ * the whole `Route` union, so a view added there is a type error here until it
+ * is listed.
  */
-const ROUTE_VIEWS: Record<Route['view'], true> = {
+const ROUTE_VIEWS: Record<Route['view'], boolean> = {
   chats: true,
   teams: true,
   tasks: true,
@@ -19,7 +20,8 @@ const ROUTE_VIEWS: Record<Route['view'], true> = {
   'command-center': true,
   settings: true,
   stats: true,
-  more: true,
+  /** A phone page: on the desktop its address opens Chats, so the preamble does not offer it. */
+  more: false,
 };
 
 const PREAMBLE_START = 'export const GENIRO_UI_PREAMBLE = `';
@@ -50,9 +52,11 @@ function preamble(): string {
 describe('the daemon preamble and the renderer agree on the screens an address opens', () => {
   const text = preamble();
 
-  it('names an address for every Route view', () => {
-    for (const view of Object.keys(ROUTE_VIEWS)) {
-      expect(text, view).toContain(`#/${view}`);
+  it('names an address for every Route view the preamble offers', () => {
+    for (const [view, offered] of Object.entries(ROUTE_VIEWS)) {
+      if (offered) {
+        expect(text, view).toContain(`#/${view}`);
+      }
     }
   });
 

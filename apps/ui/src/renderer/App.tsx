@@ -744,6 +744,12 @@ export function App(): React.JSX.Element {
    * click merely passed through onto the back stack.
    */
   const lastWrittenHashRef = useRef<string | null>(null);
+  /**
+   * Bumped by each link that moves the app: a link to the view already on show
+   * changes none of the dependencies below, and its address still has to be
+   * written back to what is shown.
+   */
+  const [linkArrivals, setLinkArrivals] = useState(0);
   useEffect(() => {
     const hash = formatRoute(
       currentRoute(
@@ -767,6 +773,7 @@ export function App(): React.JSX.Element {
     shownDocumentId,
     settingsSection,
     settingsSectionOpen,
+    linkArrivals,
   ]);
 
   // A link pasted into this SAME already-open tab fires `hashchange` rather
@@ -806,6 +813,7 @@ export function App(): React.JSX.Element {
         setSettingsSection(route.section);
         setSettingsSectionOpen(true);
       }
+      setLinkArrivals((count) => count + 1);
     };
     window.addEventListener('hashchange', onHashChange);
     return () => window.removeEventListener('hashchange', onHashChange);

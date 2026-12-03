@@ -16,6 +16,7 @@ const mocks = vi.hoisted(() => {
     settingsVersion: 0,
     onboardingComplete: false,
     onboardingProgress: null,
+    featureGuideShown: false,
     projectFolder: null,
     recentFolders: [],
     configDirs: {},
@@ -91,6 +92,10 @@ const mocks = vi.hoisted(() => {
       ...settings,
       ...patch,
     })),
+    patchSettings: vi.fn((patch: Partial<Settings>): Settings => ({
+      ...settings,
+      ...patch,
+    })),
   };
 });
 
@@ -106,6 +111,7 @@ vi.mock('./native-appearance', () => ({ applyTheme: vi.fn() }));
 vi.mock('./settings', () => ({
   readSettings: mocks.readSettings,
   updateSettings: mocks.updateSettings,
+  patchSettings: mocks.patchSettings,
 }));
 
 import { registerIpc } from './ipc';

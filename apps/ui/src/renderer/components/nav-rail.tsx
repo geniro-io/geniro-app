@@ -97,6 +97,11 @@ const RAIL_TOP: readonly NavItem[] = [
 ];
 const RAIL_BOTTOM: readonly NavItem[] = [ITEM.settings];
 
+/** One view's name and icon, as the rail draws them. */
+export function navItem(view: AppView): NavItem {
+  return ITEM[view];
+}
+
 /** Every destination the rail offers, in its order. */
 export const NAV_ITEMS: readonly NavItem[] = [...RAIL_TOP, ...RAIL_BOTTOM];
 

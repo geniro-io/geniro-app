@@ -157,7 +157,7 @@ describe('Knowledge settings', () => {
     await render();
 
     expect(container.textContent).toContain(
-      'Agents find and read documents, whatever their CLI. Off, they get no knowledge tools and no index — the documents stay here to edit.',
+      'Agents read your guides and checklists before they work.',
     );
     expect(container.textContent).toContain(
       'Wait for my review: a new document or change waits for you first.',

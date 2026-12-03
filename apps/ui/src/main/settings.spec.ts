@@ -13,7 +13,12 @@ import { join } from 'node:path';
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { DEFAULT_SETTINGS, MAX_FAST_ACTIONS } from '../shared/contracts';
+import {
+  DEFAULT_SETTINGS,
+  MAX_FAST_ACTIONS,
+  type NestedSettingsKey,
+  type SettingsDeepPatch,
+} from '../shared/contracts';
 
 const mocks = vi.hoisted(() => ({ userData: '' }));
 vi.mock('electron', () => ({
@@ -22,6 +27,7 @@ vi.mock('electron', () => ({
 
 import {
   onSettingsWritten,
+  patchSettings,
   readSettings,
   updateSettings,
   updateSettingsIfHeld,
@@ -52,7 +58,38 @@ describe('readSettings', () => {
     expect(readSettings()).toEqual({
       ...DEFAULT_SETTINGS,
       onboardingComplete: true,
+      remoteAccessEnabled: true,
     });
+  });
+
+  it('a new install reads remote access and the feature guide off', () => {
+    expect(readSettings()).toMatchObject({
+      remoteAccessEnabled: false,
+      featureGuideShown: false,
+    });
+  });
+
+  it('an onboarding step saved by its number reads by its name, and a file without remote access keeps it on', () => {
+    writeRaw({
+      settingsVersion: 1,
+      onboardingProgress: {
+        step: 2,
+        agent: null,
+        route: 'chat',
+        teamMethod: 'ai',
+        brief: '',
+      },
+    });
+
+    const settings = readSettings();
+    expect(settings.onboardingProgress).toEqual({
+      step: 'profiles',
+      agent: null,
+      route: 'chat',
+      teamMethod: 'ai',
+      brief: '',
+    });
+    expect(settings.remoteAccessEnabled).toBe(true);
   });
 
   it('an invalid key costs only that key — valid siblings survive', () => {
@@ -68,6 +105,7 @@ describe('readSettings', () => {
     expect(readSettings()).toEqual({
       ...DEFAULT_SETTINGS,
       onboardingComplete: true,
+      remoteAccessEnabled: true,
     });
   });
 
@@ -75,7 +113,11 @@ describe('readSettings', () => {
     writeRaw({ unexpected: 'value', onboardingComplete: true });
 
     const settings = readSettings();
-    expect(settings).toEqual({ ...DEFAULT_SETTINGS, onboardingComplete: true });
+    expect(settings).toEqual({
+      ...DEFAULT_SETTINGS,
+      onboardingComplete: true,
+      remoteAccessEnabled: true,
+    });
     expect('unexpected' in settings).toBe(false);
   });
 
@@ -1194,5 +1236,114 @@ describe('updateSettingsIfHeld', () => {
       updateSettingsIfHeld({ theme: 'dark' }, { theme: 'system' }).ok,
     ).toBe(true);
     expect(readSettings().replyLanguage).toBe('French');
+  });
+});
+
+describe('patchSettings', () => {
+  const MIB = 1024 ** 2;
+  const GIB = 1024 ** 3;
+  const LESSON_CHOICE = {
+    agent: 'claude',
+    configDir: null,
+    model: 'sonnet',
+    effort: null,
+    contextWindow: null,
+    modelParameters: {},
+  };
+  const GCS_DESTINATION = {
+    kind: 'gcs',
+    id: 'company',
+    name: 'Company',
+    linkBase: 'https://artifacts.example.com',
+    bucket: 'company-share',
+  };
+  const rawFile = (): unknown =>
+    JSON.parse(readFileSync(join(mocks.userData, 'settings.json'), 'utf8'));
+
+  it.each<[NestedSettingsKey, Record<string, unknown>, SettingsDeepPatch]>([
+    [
+      'memory',
+      { enabled: false, agentWrites: 'active', nativeMemoryOff: true },
+      { memory: { agentWrites: 'pending' } },
+    ],
+    [
+      'knowledge',
+      { enabled: false, agentWrites: 'review' },
+      { knowledge: { enabled: true } },
+    ],
+    [
+      'lessons',
+      { mode: 'off', reflector: LESSON_CHOICE, checker: null },
+      { lessons: { mode: 'auto' } },
+    ],
+    [
+      'resourceAlerts',
+      {
+        enabled: false,
+        threadMemoryBytes: 2 * GIB,
+        growthBytesPerMinute: 512 * MIB,
+        minFreeDiskBytes: 20 * GIB,
+      },
+      { resourceAlerts: { enabled: true } },
+    ],
+    [
+      'sharing',
+      {
+        destinations: [GCS_DESTINATION],
+        defaultDestinationId: 'company',
+        agentsMayShare: false,
+        autoRevokeAfterDays: 30,
+      },
+      { sharing: { agentsMayShare: true } },
+    ],
+  ])(
+    'a patch of one %s field keeps every sibling field',
+    (key, seed, patch) => {
+      writeRaw({ [key]: seed });
+      expect(readSettings()[key]).toEqual(seed);
+
+      patchSettings(patch);
+
+      expect(readSettings()[key]).toEqual({ ...seed, ...patch[key] });
+    },
+  );
+
+  it('a file below the current settings version keeps every other raw key as it was', () => {
+    const original = {
+      settingsVersion: 0,
+      onboardingComplete: true,
+      customInstructions: 'keep me',
+      theme: 'dark',
+      memory: { enabled: false, agentWrites: 'active', nativeMemoryOff: true },
+    };
+    writeRaw(original);
+
+    patchSettings({ memory: { agentWrites: 'pending' } });
+
+    expect(rawFile()).toEqual({
+      ...original,
+      memory: { enabled: false, agentWrites: 'pending', nativeMemoryOff: true },
+    });
+  });
+
+  it('two patches to the same nested object both land', () => {
+    patchSettings({ memory: { enabled: false } });
+    patchSettings({ memory: { agentWrites: 'pending' } });
+
+    expect(readSettings().memory).toEqual({
+      enabled: false,
+      agentWrites: 'pending',
+      nativeMemoryOff: false,
+    });
+  });
+
+  it('a top-level key writes as updateSettings does, and keeps every other field', () => {
+    updateSettings({ theme: 'dark' });
+
+    const patched = patchSettings({ sidebarCollapsed: true });
+
+    expect(patched.sidebarCollapsed).toBe(true);
+    expect(patched.theme).toBe('dark');
+    expect(readSettings()).toEqual(patched);
   });
 });

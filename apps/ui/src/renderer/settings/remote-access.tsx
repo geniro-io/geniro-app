@@ -24,8 +24,11 @@ import { Row, RowText } from '../components/ui/row';
 import { Switch } from '../components/ui/switch';
 import { useLatestCallback } from '../components/use-latest-callback';
 import { isRemoteRuntime } from '../remote/remote-session';
-import { REMOTE_ACCESS_SETTINGS } from './catalog/remote-access';
-import { settingRow } from './settings-catalog';
+import {
+  REMOTE_ACCESS_SETTINGS,
+  REMOTE_ACCESS_STATE_LINE,
+} from './catalog/remote-access';
+import { rowDescription, settingRow } from './settings-catalog';
 import { useSettingsSave } from './settings-save';
 
 /**
@@ -64,10 +67,6 @@ const EXPIRY_REREAD_MARGIN_MS = 1_000;
 const DEVICES_SHOWN = 5;
 const NO_DEVICES: RemoteAccessState['devices'] = [];
 
-const OFF_DESCRIPTION =
-  'Serves this app to your Wi-Fi so a phone can open the same live chats. Off, the port is never opened at all.';
-const ON_DESCRIPTION =
-  'Serves this app to your Wi-Fi so a phone can open the same live chats.';
 const DEVICES_DESCRIPTION =
   'A paired device can open your chats, so revoke any you no longer use or recognise.';
 const DEVICES_HINT =
@@ -613,7 +612,12 @@ export function RemoteAccess({
         <SettingsPanelRow
           {...settingRow(REMOTE_ACCESS_SETTINGS.remoteAccess)}
           htmlFor="settings-remote-access"
-          description={state?.enabled ? ON_DESCRIPTION : OFF_DESCRIPTION}>
+          description={rowDescription(
+            REMOTE_ACCESS_SETTINGS.remoteAccess,
+            state?.enabled
+              ? REMOTE_ACCESS_STATE_LINE.on
+              : REMOTE_ACCESS_STATE_LINE.off,
+          )}>
           <Switch
             id="settings-remote-access"
             checked={state?.enabled ?? false}

@@ -9,6 +9,7 @@ import {
   Plus,
   RefreshCw,
   ShieldCheck,
+  Sparkles,
   Users,
 } from 'lucide-react';
 import { createElement, useEffect, useMemo, useRef, useState } from 'react';
@@ -21,8 +22,11 @@ import {
   type DaemonHandle,
   MAX_CONFIG_PROFILES,
   type OnboardingProgress,
+  type OnboardingStepId,
+  type Settings,
 } from '../../shared/contracts';
 import {
+  agentDisplayName,
   agentIconName,
   AgentIdentityContext,
   agentShortName,
@@ -51,18 +55,83 @@ import { configDirCapabilityFrom } from '../teams/use-config-dir-capability';
 import { useSharedCapabilities } from '../use-capabilities';
 import { signInAfterInstall, useCliInstall } from '../use-cli-install';
 import { isLoginOver, useCliLogin } from '../use-cli-login';
+import { FeatureTour } from './feature-tour';
 import type { FirstLaunch } from './first-launch';
+import { MoveInSettings } from './move-in-settings';
 import { OnboardingOverview } from './onboarding-overview';
+import { OnboardingSettings } from './onboarding-settings';
+import { joinNames } from './tour-content';
 
-const STEPS = ['How it works', 'Agents', 'Profiles', 'First launch'] as const;
-const STEP_DETAILS = [
-  'A quick introduction',
-  'Connect a coding agent',
-  'Optional · separate setups',
-  'Choose where to begin',
-] as const;
+interface OnboardingStep {
+  id: OnboardingStepId;
+  /** The step's name in the rail and the header. */
+  name: string;
+  /** The rail's second line. */
+  detail: string;
+  heading: string;
+  /** `{agents}` stands for the agents' names. */
+  lead: string;
+  /** The footer's way past the step without doing it. */
+  skip?: string;
+}
+
+const ONBOARDING_STEPS: readonly [OnboardingStep, ...OnboardingStep[]] = [
+  {
+    id: 'intro',
+    name: 'Welcome',
+    detail: 'Bring your work in',
+    heading: 'Your coding agents, working as a team — right on your Mac.',
+    lead: 'Geniro drives {agents} through their own CLIs and your own logins. Start by bringing in what you already have; the tour comes next.',
+  },
+  {
+    id: 'tour',
+    name: 'What you can do',
+    detail: '8 features, 2 minutes',
+    heading: 'What you can do',
+    lead: 'Pick one to see it in action. Everything here runs on sample data.',
+    skip: 'Skip tour',
+  },
+  {
+    id: 'agents',
+    name: 'Agents',
+    detail: 'Connect a coding agent',
+    heading: 'Connect your agents',
+    lead: 'Use the coding agents you already know. Connect one to get started, or add more later.',
+    skip: 'Set up later',
+  },
+  {
+    id: 'profiles',
+    name: 'Profiles',
+    detail: 'Optional · separate setups',
+    heading: 'A setup for every side of your work',
+    lead: 'Use each agent’s default setup, or add profiles to keep accounts, instructions, and tools separate.',
+    skip: 'Skip for now',
+  },
+  {
+    id: 'settings',
+    name: 'Settings',
+    detail: 'Choose what’s on',
+    heading: 'Choose what’s on',
+    lead: 'These shape how agents work for you. Each starts at what most people want; change any now, or later in Settings.',
+  },
+  {
+    id: 'start',
+    name: 'Where to start',
+    detail: 'Choose where to begin',
+    heading: 'What would you like to do first?',
+    lead: 'Start small with a chat, assemble a team, or take a look around. Nothing runs until you send a task.',
+  },
+];
+
+function stepIndex(id: OnboardingStepId): number {
+  return Math.max(
+    0,
+    ONBOARDING_STEPS.findIndex((step) => step.id === id),
+  );
+}
+
 const INITIAL: OnboardingProgress = {
-  step: 0,
+  step: 'intro',
   agent: null,
   route: 'chat',
   teamMethod: 'ai',
@@ -133,6 +202,7 @@ export function Onboarding({
   const saveTimer = useRef<number | undefined>(undefined);
   const heading = useRef<HTMLHeadingElement>(null);
   const scroller = useRef<HTMLDivElement>(null);
+  const rail = useRef<HTMLElement>(null);
 
   const loadSettings = useLatestCallback(async (): Promise<void> => {
     try {
@@ -151,17 +221,20 @@ export function Onboarding({
     void loadSettings();
   }, [loadSettings]);
 
+  const queue = useLatestCallback(<T,>(write: () => Promise<T>): Promise<T> => {
+    const pending = saves.current.catch(() => undefined).then(write);
+    saves.current = pending;
+    return pending;
+  }, []);
+  const queueSettings = useLatestCallback(
+    (write: () => Promise<Settings>): Promise<Settings> => queue(write),
+    [queue],
+  );
   const save = useLatestCallback(
     (
       patch: Parameters<typeof window.geniro.updateSettings>[0],
-    ): Promise<unknown> => {
-      const pending = saves.current
-        .catch(() => undefined)
-        .then(() => window.geniro.updateSettings(patch));
-      saves.current = pending;
-      return pending;
-    },
-    [],
+    ): Promise<unknown> => queue(() => window.geniro.updateSettings(patch)),
+    [queue],
   );
   useEffect(() => {
     if (!loaded) {
@@ -256,6 +329,24 @@ export function Onboarding({
     () => (handle ? createDaemonApis(handle) : null),
     [handle],
   );
+  useEffect(() => {
+    const reveal = (): void => {
+      const nav = rail.current;
+      const step = nav?.querySelector<HTMLElement>('[aria-current="step"]');
+      if (!nav || !step) {
+        return;
+      }
+      const right = step.offsetLeft + step.offsetWidth;
+      if (step.offsetLeft < nav.scrollLeft) {
+        nav.scrollLeft = step.offsetLeft;
+      } else if (right > nav.scrollLeft + nav.clientWidth) {
+        nav.scrollLeft = right - nav.clientWidth;
+      }
+    };
+    reveal();
+    window.addEventListener('resize', reveal);
+    return () => window.removeEventListener('resize', reveal);
+  }, [progress.step]);
   const { capabilities, loading } = useSharedCapabilities(
     apis?.capabilities ?? null,
   );
@@ -289,8 +380,24 @@ export function Onboarding({
   const blocked = busy || settingUp || !loaded;
   const agentMissing = progress.route !== 'explore' && !ready;
   const nameOf = (kind: CliKind): string => agentShortName(identities, kind);
-  const move = (step: OnboardingProgress['step']): void => {
+  const index = stepIndex(progress.step);
+  const current = ONBOARDING_STEPS[index] ?? ONBOARDING_STEPS[0];
+  const last = index === ONBOARDING_STEPS.length - 1;
+  const agentNames = identities.map((identity) =>
+    agentDisplayName(identities, identity.agent),
+  );
+  const lead = current.lead.replace(
+    '{agents}',
+    agentNames.length > 0 ? joinNames(agentNames) : 'your coding agents',
+  );
+  const move = (step: OnboardingStepId): void => {
     setProgress((prev) => ({ ...prev, step }));
+  };
+  const moveBy = (offset: number): void => {
+    const next = ONBOARDING_STEPS[index + offset];
+    if (next) {
+      move(next.id);
+    }
   };
   const browse = async (kind: CliKind): Promise<void> => {
     try {
@@ -381,46 +488,45 @@ export function Onboarding({
             </p>
           </div>
           <nav
+            ref={rail}
             aria-label="Setup steps"
-            className="flex gap-[8px] p-[8px] md:flex-col md:gap-[2px] md:px-[8px] md:pt-0">
-            {STEPS.map((label, index) => (
+            className="relative flex gap-[8px] overflow-x-auto p-[8px] [scrollbar-width:none] md:flex-col md:gap-[2px] md:overflow-visible md:px-[8px] md:pt-0">
+            {ONBOARDING_STEPS.map((step, at) => (
               <Button
-                key={label}
+                key={step.id}
                 variant="ghost"
                 className={cn(
-                  'h-auto min-w-0 flex-1 justify-start gap-[10px] rounded-lg px-[10px] py-[8px] text-left font-normal whitespace-normal md:flex-none',
-                  progress.step === index && 'bg-accent',
+                  'h-auto justify-start gap-[10px] rounded-lg px-[10px] py-[8px] text-left font-normal md:min-w-0 md:whitespace-normal',
+                  at === index && 'bg-accent',
                 )}
                 disabled={blocked}
-                aria-current={progress.step === index ? 'step' : undefined}
-                onClick={() => move(index as OnboardingProgress['step'])}>
+                aria-current={at === index ? 'step' : undefined}
+                onClick={() => move(step.id)}>
                 <span
                   className={cn(
                     'flex size-[20px] shrink-0 items-center justify-center rounded-full text-[11px] leading-none font-semibold',
-                    progress.step === index
+                    at === index
                       ? 'bg-primary text-primary-foreground'
-                      : index < progress.step
+                      : at < index
                         ? 'bg-accent text-success'
                         : 'border-[1.5px] border-hint text-muted-foreground',
                   )}>
-                  {index < progress.step ? (
+                  {at < index ? (
                     <Check aria-hidden="true" className="size-[11px]" />
                   ) : (
-                    index + 1
+                    at + 1
                   )}
                 </span>
                 <span className="flex min-w-0 flex-col">
                   <span
                     className={cn(
-                      'truncate text-[13px] leading-[18px] font-medium',
-                      progress.step >= index
-                        ? 'text-foreground'
-                        : 'text-muted-foreground',
+                      'text-[13px] leading-[18px] font-medium md:truncate',
+                      index >= at ? 'text-foreground' : 'text-muted-foreground',
                     )}>
-                    {label}
+                    {step.name}
                   </span>
                   <span className="mt-px hidden truncate text-[12px] leading-[16px] font-normal text-hint md:block">
-                    {STEP_DETAILS[index]}
+                    {step.detail}
                   </span>
                 </span>
               </Button>
@@ -449,25 +555,25 @@ export function Onboarding({
           <header className="shrink-0 border-b border-border">
             <div className="mx-auto flex h-page-header w-full max-w-[728px] items-center gap-[14px] px-6">
               <span className="text-[13px] font-semibold whitespace-nowrap">
-                Step {progress.step + 1} of 4
+                Step {index + 1} of {ONBOARDING_STEPS.length}
               </span>
               <span
                 aria-hidden="true"
                 className="flex shrink-0 items-center gap-[4px]">
-                {STEPS.map((label, index) => (
+                {ONBOARDING_STEPS.map((step, at) => (
                   <span
-                    key={label}
+                    key={step.id}
                     data-slot="step-segment"
-                    data-on={index <= progress.step ? 'true' : undefined}
+                    data-on={at <= index ? 'true' : undefined}
                     className={cn(
                       'block h-[3px] w-[26px] rounded-full bg-accent',
-                      index <= progress.step && 'bg-foreground',
+                      at <= index && 'bg-foreground',
                     )}
                   />
                 ))}
               </span>
               <span className="min-w-0 flex-1 truncate text-[12.5px] text-hint">
-                {STEPS[progress.step]}
+                {current.name}
               </span>
               <Logo size="nav" className="md:hidden" />
             </div>
@@ -484,28 +590,28 @@ export function Onboarding({
                     ref={heading}
                     tabIndex={-1}
                     className="type-screen-title outline-none">
-                    {
-                      [
-                        'Your agents. One place to build.',
-                        'Connect your agents',
-                        'A setup for every side of your work',
-                        'What would you like to do first?',
-                      ][progress.step]
-                    }
+                    {current.heading}
                   </h1>
                   <p className="text-[13.5px] leading-[1.5] text-muted-foreground">
-                    {
-                      [
-                        'Chat with a coding agent, or bring several agents together into a team. Let’s get you ready.',
-                        'Use the coding agents you already know. Connect one to get started, or add more later.',
-                        'Use each agent’s default setup, or add profiles to keep accounts, instructions, and tools separate.',
-                        'Start small with a chat, assemble a team, or take a look around. Nothing runs until you send a task.',
-                      ][progress.step]
-                    }
+                    {lead}
                   </p>
                 </div>
-                {progress.step === 0 ? <OnboardingOverview /> : null}
-                {progress.step === 1 ? (
+                {progress.step === 'intro' ? (
+                  <>
+                    {loaded ? (
+                      <MoveInSettings
+                        apis={apis}
+                        enqueue={queueSettings}
+                        onError={setError}
+                      />
+                    ) : (
+                      <Skeleton className="h-[300px] w-full rounded-card" />
+                    )}
+                    <OnboardingOverview />
+                  </>
+                ) : null}
+                {progress.step === 'tour' ? <FeatureTour /> : null}
+                {progress.step === 'agents' ? (
                   <>
                     <AgentConfigList
                       clis={clis}
@@ -558,7 +664,7 @@ export function Onboarding({
                     </div>
                   </>
                 ) : null}
-                {progress.step === 2 ? (
+                {progress.step === 'profiles' ? (
                   <Card className="divide-y divide-border overflow-hidden p-0 shadow-none">
                     {CLI_KINDS.map((kind) => {
                       const reason =
@@ -664,14 +770,20 @@ export function Onboarding({
                     })}
                   </Card>
                 ) : null}
-                {progress.step === 2 ? (
+                {progress.step === 'profiles' ? (
                   <p className="flex min-h-[28px] items-center gap-[8px] text-[12.5px] text-hint">
                     <Info aria-hidden="true" className="size-3.5 shrink-0" />
                     Using one account per agent? Skip this step — profiles live
                     in Settings → Agents too.
                   </p>
                 ) : null}
-                {progress.step === 3 ? (
+                {progress.step === 'settings' ? (
+                  <OnboardingSettings
+                    enqueue={queueSettings}
+                    onError={setError}
+                  />
+                ) : null}
+                {progress.step === 'start' ? (
                   <Card className="divide-y divide-border overflow-hidden p-0 shadow-none">
                     {ROUTES.map(({ value, Icon: icon, title, detail }) => {
                       const chosen = progress.route === value;
@@ -828,14 +940,24 @@ export function Onboarding({
                     })}
                   </Card>
                 ) : null}
+                {progress.step === 'start' ? (
+                  <p className="flex min-h-[28px] items-center gap-[8px] text-[12.5px] text-hint">
+                    <Sparkles
+                      aria-hidden="true"
+                      className="size-3.5 shrink-0"
+                    />
+                    The tour opens again any time from Help → Geniro guide.
+                  </p>
+                ) : null}
               </div>
             </div>
           </div>
-          {(progress.step === 3 && agentMissing) || error ? (
+          {(last && agentMissing) || error ? (
             <div className="mx-auto flex w-full max-w-[728px] shrink-0 flex-col gap-[8px] px-6 pb-[12px]">
-              {progress.step === 3 && agentMissing ? (
+              {last && agentMissing ? (
                 <OnboardingNotice>
-                  Connect an agent in step 2 first, or choose Explore Geniro.
+                  Connect an agent in step {stepIndex('agents') + 1} first, or
+                  choose Explore Geniro.
                 </OnboardingNotice>
               ) : null}
               {error ? (
@@ -878,42 +1000,32 @@ export function Onboarding({
             <div className="mx-auto flex h-full w-full max-w-[728px] items-center justify-between gap-[8px] px-6">
               <Button
                 variant="ghost"
-                disabled={blocked || progress.step === 0}
-                onClick={() =>
-                  move((progress.step - 1) as OnboardingProgress['step'])
-                }>
+                disabled={blocked || index === 0}
+                onClick={() => moveBy(-1)}>
                 <ChevronLeft className="size-4" />
                 Back
               </Button>
               <div className="flex items-center gap-[8px]">
-                {progress.step === 1 ? (
+                {current.skip === undefined ? null : (
                   <Button
                     variant="ghost"
                     disabled={blocked}
                     onClick={() =>
-                      setProgress((prev) => ({
-                        ...prev,
-                        step: 2,
-                        route: ready ? prev.route : 'explore',
-                      }))
+                      progress.step === 'agents'
+                        ? setProgress((prev) => ({
+                            ...prev,
+                            step: 'profiles',
+                            route: ready ? prev.route : 'explore',
+                          }))
+                        : moveBy(1)
                     }>
-                    Set up later
+                    {current.skip}
                   </Button>
-                ) : null}
-                {progress.step === 2 ? (
+                )}
+                {!last ? (
                   <Button
-                    variant="ghost"
-                    disabled={blocked}
-                    onClick={() => move(3)}>
-                    Skip for now
-                  </Button>
-                ) : null}
-                {progress.step < 3 ? (
-                  <Button
-                    disabled={blocked || (progress.step === 1 && !ready)}
-                    onClick={() =>
-                      move((progress.step + 1) as OnboardingProgress['step'])
-                    }>
+                    disabled={blocked || (progress.step === 'agents' && !ready)}
+                    onClick={() => moveBy(1)}>
                     Continue
                     <ArrowRight className="size-4" />
                   </Button>

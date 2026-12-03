@@ -7,6 +7,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { type RemoteAccessState, TUNNEL_OFF } from '../../shared/remote';
 import { createPreloadStub } from '../__fixtures__/preload-stub';
 import {
+  REMOTE_ACCESS_SETTINGS,
+  REMOTE_ACCESS_STATE_LINE,
+} from './catalog/remote-access';
+import {
   REMOTE_ACCESS_POLL_MS,
   REMOTE_ACCESS_POLL_WINDOW_MS,
   RemoteAccess,
@@ -791,7 +795,15 @@ describe('RemoteAccess — explanations', () => {
     geniro.getRemoteAccess.mockResolvedValue(OFF);
     await mount();
     expect(container.textContent).toContain(
-      'Off, the port is never opened at all.',
+      `${REMOTE_ACCESS_SETTINGS.remoteAccess.description} Off, the port is never opened at all.`,
+    );
+  });
+
+  it('keeps the catalog line once listening and says the Mac is listening', async () => {
+    geniro.getRemoteAccess.mockResolvedValue(LISTENING);
+    await mount();
+    expect(container.textContent).toContain(
+      `${REMOTE_ACCESS_SETTINGS.remoteAccess.description} ${REMOTE_ACCESS_STATE_LINE.on}`,
     );
   });
 

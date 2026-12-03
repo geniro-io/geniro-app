@@ -14,6 +14,7 @@ import { z } from 'zod';
 import {
   type DaemonHandle,
   IPC,
+  type Settings,
   type SettingsChangeResult,
 } from '../shared/contracts';
 import type { RemoteAccessState } from '../shared/remote';
@@ -92,6 +93,7 @@ import {
   searchByMeaningSchema,
   searchModelFailureSchema,
   settingsChangeSchema,
+  settingsDeepPatchSchema,
   settingsPatchSchema,
   storageEntryNameSchema,
   storageEntryNamesSchema,
@@ -126,6 +128,7 @@ import { saveKnowledgeExport } from './save-knowledge-export';
 import { saveMemoryExport } from './save-memory-export';
 import type { SearchModelService } from './search-model/search-model.service';
 import {
+  patchSettings,
   readSettings,
   settingsHeld,
   updateSettings,
@@ -239,6 +242,17 @@ function redactRemoteAccessForRemote(value: unknown): unknown {
     devices: state.devices.map((device) => ({ ...device, tokenHash: '' })),
   };
 }
+
+/** The settings whose write does more than change the file. */
+type SettingsWriteFields = Pick<
+  Partial<Settings>,
+  | 'semanticSearch'
+  | 'cliPaths'
+  | 'daemonInspect'
+  | 'checkForUpdates'
+  | 'remoteAccessEnabled'
+  | 'theme'
+>;
 
 export function registerIpc(
   supervisor: DaemonSupervisor,
@@ -534,19 +548,25 @@ export function registerIpc(
     [...REMOTE_REFUSED_SETTINGS_KEYS],
     'sets a field the desktop alone may set',
   );
-  handle(
-    IPC.updateSettings,
-    updateSettingsRemotePolicy,
+  const settingsWrite =
+    <P extends SettingsWriteFields>(
+      schema: z.ZodType<P>,
+      write: (patch: P) => Settings,
+    ): IpcChannelHandler =>
     async (_event, patch: unknown) => {
-      const parsed = settingsPatchSchema.parse(patch);
-      if (parsed.semanticSearch !== undefined) {
-        // The switch is setSearchByMeaning's: a failed download turns it off between the page's read and this write.
-        parsed.semanticSearch = {
-          ...parsed.semanticSearch,
-          enabled: readSettings().semanticSearch.enabled,
-        };
-      }
-      const settings = updateSettings(parsed);
+      const parsed = schema.parse(patch);
+      const settings = write(
+        parsed.semanticSearch === undefined
+          ? parsed
+          : {
+              ...parsed,
+              // The switch is setSearchByMeaning's: a failed download turns it off between the page's read and this write.
+              semanticSearch: {
+                ...parsed.semanticSearch,
+                enabled: readSettings().semanticSearch.enabled,
+              },
+            },
+      );
       // Both are read when the daemon PROCESS is launched — CLI paths ride its
       // env, the inspector is a launch flag — so neither can take effect on the
       // running one. Respawning here is what makes the toggle mean what it
@@ -578,7 +598,16 @@ export function registerIpc(
         applyTheme(parsed.theme);
       }
       return settings;
-    },
+    };
+  handle(
+    IPC.updateSettings,
+    updateSettingsRemotePolicy,
+    settingsWrite(settingsPatchSchema, updateSettings),
+  );
+  handle(
+    IPC.patchSettings,
+    updateSettingsRemotePolicy,
+    settingsWrite(settingsDeepPatchSchema, patchSettings),
   );
 
   handle(IPC.detectClis, ALLOW_REMOTELY, (_event, options: unknown) =>
@@ -1312,6 +1341,7 @@ export function registerIpc(
       const settings = updateSettings({
         onboardingComplete: true,
         onboardingProgress: null,
+        featureGuideShown: true,
         ...(lastChatTarget ? { lastChatTarget } : {}),
         cliPaths: { ...current.cliPaths, ...(cliPaths ?? {}) },
       });
@@ -1322,6 +1352,7 @@ export function registerIpc(
           updateSettings({
             onboardingComplete: false,
             onboardingProgress: current.onboardingProgress,
+            featureGuideShown: current.featureGuideShown,
           });
           throw err;
         }

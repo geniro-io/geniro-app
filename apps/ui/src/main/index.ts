@@ -21,7 +21,7 @@ import { EXTERNAL_LINK_SCHEMES } from '../shared/link-schemes';
 import { SEARCH_MODEL_DIR_NAME } from '../shared/search-model';
 import { themeWindowBackground } from '../shared/themes';
 import { AgentOptionsPush } from './agent-options-push';
-import { installApplicationMenu } from './app-menu';
+import { installApplicationMenu, showGuideIn } from './app-menu';
 import { appSettingsSnapshotOf } from './app-settings';
 import { AppSettingsSnapshotPush } from './app-settings-push';
 import { guardArtifactFrameNavigations } from './artifact-frame-navigation';
@@ -1017,6 +1017,13 @@ function focusMainWindow(): void {
   }
 }
 
+function openGuide(): void {
+  showGuideIn(mainWindow, () => {
+    createWindow();
+    return mainWindow;
+  });
+}
+
 function main(): void {
   // The app is the single owner of the daemon and its pidfile. A second launch
   // focuses the existing window instead of double-spawning the daemon and
@@ -1059,7 +1066,7 @@ function main(): void {
 
     // Before the window, because the menu bar is drawn the moment the app
     // activates and replacing it afterwards shows the default one first.
-    installApplicationMenu({ isDev });
+    installApplicationMenu({ isDev, openGuide });
     // The closure below is only ever CALLED once a request reaches one of the
     // three remote-access channels, by which time `remoteAccess` has been
     // assigned — `RemoteAccess` needs the very `IpcRegistry` `registerIpc`

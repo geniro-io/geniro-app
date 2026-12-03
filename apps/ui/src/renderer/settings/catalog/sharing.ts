@@ -3,6 +3,7 @@ import { defineSettings } from '../settings-catalog';
 export const SHARING_SETTINGS = defineSettings('sharing', {
   agentsShare: {
     label: 'Let agents share pages',
+    description: 'Agents may upload a page as an encrypted link themselves.',
     hint: 'An encrypted link lets someone outside Geniro open a page an agent made, such as a report. Here you decide whether agents may create those links themselves. Leave it off and only you can share, with the Share button on a page.\n\nWhen this is on, you can ask an agent in a chat to share a page and it will upload it and hand you the link. Agents are told to share only when you or their instructions ask, but nothing else stops one that shares anyway — leave it off if your chats read pages or files you do not trust. When it is off, agents are told they cannot share, and only your own Share button works.',
   },
   defaultPlace: {

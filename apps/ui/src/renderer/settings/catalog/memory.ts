@@ -7,14 +7,17 @@ export const MEMORY_SETTINGS = defineSettings('memory', {
   },
   sharedMemory: {
     label: 'Shared memory',
+    description: 'Agents keep notes and find them in later chats.',
     hint: 'On: agents can save notes and look them up in later chats. Off: agents get no memory tools at all, so they neither read nor write it. Your entries stay on this Mac and you can still edit them here.',
   },
   agentNotes: {
     label: 'Agent notes',
+    description: 'Whether an agent’s note is saved at once or waits for you.',
     hint: 'Saved at once: a note an agent writes is added straight away and agents can find it by searching. Wait for my review: the note is held under Waiting for review, and no agent sees it until you approve it; agents can then only add notes, not change or forget them. The same choice applies to notes made from lessons.',
   },
   nativeMemoryOff: {
     label: "Each CLI's own memory off",
+    description: 'Agents use only this shared memory, never two notebooks.',
     hint: 'Some agent programs keep a notebook of their own. On: new chats ignore those and use only this shared memory, so an agent never has two notebooks that disagree. Import the old notes first so you do not lose them; a successful import turns this on for you.',
   },
   cleanUp: {
@@ -28,6 +31,8 @@ export const MEMORY_SETTINGS = defineSettings('memory', {
   },
   import: {
     label: 'Import',
+    description:
+      'Bring the notes each CLI kept in its own memory into this one. You pick which.',
     desktopOnly: true,
     hint: "Claude and other CLIs keep their own notes in files on this Mac. Import shows you those notes and lets you pick which ones to copy into this memory. The originals are only read, never changed. A successful import also turns on Each CLI's own memory off.",
   },
@@ -42,6 +47,7 @@ export const MEMORY_SETTINGS = defineSettings('memory', {
   },
   reflections: {
     label: 'Reflections',
+    description: 'Archiving a chat files lessons from what went wrong.',
     hint: "A reflection is a model reading one finished chat to find lessons. Automatically means it happens by itself whenever you archive a chat, and it uses your agent's account, so it costs a little each time. Off stops that. You can still press Reflect now on any chat.",
   },
   memoryModel: {

@@ -22,7 +22,7 @@ Mock frames: desktop 1280×800, tablet 834×1112, phone 390×844. Compare at tho
 | GEN-423 | 4 Teams, Tasks, Projects | `shots/step-6/`, `shots/step-7/`, `shots/step-8/` |
 | GEN-424 | 5 Knowledge and Stats | `shots/step-9/`, `shots/step-10/` |
 | GEN-425 | 6 Settings | `shots/step-11/`; coloured tags and the aligned row in `shots/step-13/` |
-| GEN-426 | 7 Service screens | `shots/step-12/`; the coloured What's new in `shots/step-13/colour-meaning*.png` |
+| GEN-426 | 7 Service screens | `shots/step-12/`, `shots/step-12b/`; the coloured What's new in `shots/step-13/colour-meaning*.png` |
 
 ## Step 0 — Direction and shell
 
@@ -410,6 +410,35 @@ Folder `shots/step-12/`, mock page `step-12-service.html`.
 | `spec-strips.png` | Alert strip states, dark: connection lost (Retry, retrying), memory/growth/pressure warnings with Open processes + Stop command, low disk with Open Storage, Stopping..., several alerts as one line with "2 more"/"3 more", the expanded list with each alert's actions | component · dark | partial | The connection strip tint/icon and "Stop command" use the old salmon failure tone; use crimson. Warning strips (caramel) and layout are the reference. → step-13/spec-colours.png (Failed, Soft crimson) |
 | `spec-update.png` | Title-bar update control states (none, Update 1.351.0, Updating 62% with bar, Installing..., Restart to update filled, Update failed · Retry, 1.351.0 available) and the What's new dialog (range version and first-version variant) | component · dark | partial | What's new kind labels New / Improved / Fixed are neutral; they get colour. Also "Update failed · Retry" is drawn red (salmon) although the spec says the control is neutral ink and the card rejects a red control - confirm with the owner; at least use crimson, not salmon. The other update states are the reference. → Coloured kinds: step-13/colour-meaning.png (light: step-13/colour-meaning-light.png) |
 | `t-pairing.png` | Tablet, dark: pairing screen centred - logo, "Pair this device", empty code field with dots, disabled full-width button | tablet · dark | final |  |
+
+## Step 12b — onboarding tour and settings
+
+Folder `shots/step-12b/`, mock page `step-12b-onboarding.html`. The page draws the approved onboarding (plan page v6): its frames, its `window.__DATA` scenes and settings, and the copy of the approved frames. Its switches: `?theme=dark|light`, `?narrow` (every frame narrow), `?still` (each scene at its last frame, as under reduced motion), and a Wide / Narrow switch per frame. The 1280 px shots are the desktop frame (1088 px wide); the narrow ones are the 600 px frame.
+
+| File | Shows | Device · theme | Status | Except (and its final drawing) |
+| --- | --- | --- | --- | --- |
+| `d-onboarding-intro-dark.png` | What is Geniro (step 1 of 6): rail with six steps, headline, the three rows Chat / Team / Board and the three facts, Back and Continue | desktop · dark | final | |
+| `n-onboarding-intro-dark.png` | What is Geniro (step 1 of 6): rail with six steps, headline, the three rows Chat / Team / Board and the three facts, Back and Continue; the narrow frame (600 px), the step list and the feature list as rows above the content | narrow · dark | final | |
+| `d-onboarding-intro-light.png` | What is Geniro (step 1 of 6): rail with six steps, headline, the three rows Chat / Team / Board and the three facts, Back and Continue | desktop · light | final | |
+| `n-onboarding-intro-light.png` | What is Geniro (step 1 of 6): rail with six steps, headline, the three rows Chat / Team / Board and the three facts, Back and Continue; the narrow frame (600 px), the step list and the feature list as rows above the content | narrow · light | final | |
+| `d-onboarding-tour-dark.png` | What you can do (step 2 of 6): nine features in a list, the Chats scene at its last frame, its title, line, description, Example, Where, Replay and Next, Skip tour and Continue | desktop · dark | final | |
+| `n-onboarding-tour-dark.png` | What you can do (step 2 of 6): nine features in a list, the Chats scene at its last frame, its title, line, description, Example, Where, Replay and Next, Skip tour and Continue; the narrow frame (600 px), the step list and the feature list as rows above the content | narrow · dark | final | |
+| `d-onboarding-tour-light.png` | What you can do (step 2 of 6): nine features in a list, the Chats scene at its last frame, its title, line, description, Example, Where, Replay and Next, Skip tour and Continue | desktop · light | final | |
+| `n-onboarding-tour-light.png` | What you can do (step 2 of 6): nine features in a list, the Chats scene at its last frame, its title, line, description, Example, Where, Replay and Next, Skip tour and Continue; the narrow frame (600 px), the step list and the feature list as rows above the content | narrow · light | final | |
+| `d-onboarding-settings-dark.png` | Choose what's on (step 5 of 6): the 17 settings in seven groups; each row a label, one line, Why? and its control; Memory and learning group shown | desktop · dark | final | |
+| `n-onboarding-settings-dark.png` | Choose what's on (step 5 of 6): the 17 settings in seven groups; each row a label, one line, Why? and its control; Memory and learning group shown; the narrow frame (600 px), the step list and the feature list as rows above the content | narrow · dark | final | |
+| `d-onboarding-settings-light.png` | Choose what's on (step 5 of 6): the 17 settings in seven groups; each row a label, one line, Why? and its control; Memory and learning group shown | desktop · light | final | |
+| `n-onboarding-settings-light.png` | Choose what's on (step 5 of 6): the 17 settings in seven groups; each row a label, one line, Why? and its control; Memory and learning group shown; the narrow frame (600 px), the step list and the feature list as rows above the content | narrow · light | final | |
+| `d-onboarding-start-dark.png` | What would you like to do first? (step 6 of 6): three options, Start a chat picked with its Agent select, the line on Help → Geniro guide, Open chat | desktop · dark | final | |
+| `n-onboarding-start-dark.png` | What would you like to do first? (step 6 of 6): three options, Start a chat picked with its Agent select, the line on Help → Geniro guide, Open chat; the narrow frame (600 px), the step list and the feature list as rows above the content | narrow · dark | final | |
+| `d-onboarding-start-light.png` | What would you like to do first? (step 6 of 6): three options, Start a chat picked with its Agent select, the line on Help → Geniro guide, Open chat | desktop · light | final | |
+| `n-onboarding-start-light.png` | What would you like to do first? (step 6 of 6): three options, Start a chat picked with its Agent select, the line on Help → Geniro guide, Open chat; the narrow frame (600 px), the step list and the feature list as rows above the content | narrow · light | final | |
+| `d-onboarding-guide-dark.png` | Geniro guide window: no step rail, header Geniro guide, the tour with the Chats scene, Close guide | desktop · dark | final | |
+| `n-onboarding-guide-dark.png` | Geniro guide window: no step rail, header Geniro guide, the tour with the Chats scene, Close guide; the narrow frame (600 px), the step list and the feature list as rows above the content | narrow · dark | final | |
+| `d-onboarding-guide-light.png` | Geniro guide window: no step rail, header Geniro guide, the tour with the Chats scene, Close guide | desktop · light | final | |
+| `n-onboarding-guide-light.png` | Geniro guide window: no step rail, header Geniro guide, the tour with the Chats scene, Close guide; the narrow frame (600 px), the step list and the feature list as rows above the content | narrow · light | final | |
+
+Left out: the plan page's Today / Proposed switch, its numbered callouts and side panel (review aids, not product).
 
 ## Step 13 — Design-system sheet
 

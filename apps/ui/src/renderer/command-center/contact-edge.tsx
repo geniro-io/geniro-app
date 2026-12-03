@@ -4,11 +4,10 @@ import { memo, useEffect, useState } from 'react';
 
 import { type Point, roundedPath } from '../components/stage-graph-layout';
 import { cn } from '../components/ui/utils';
+import { usePrefersReducedMotion } from '../components/use-prefers-reduced-motion';
 
 export const CONTACT_LIT_MS = 5 * 60 * 1000;
 export const PULSE_TRAVEL_MS = 1200;
-
-const REDUCED_MOTION_QUERY = '(prefers-reduced-motion: reduce)';
 
 export interface ContactState {
   lastAt: string | null;
@@ -39,27 +38,6 @@ export function edgeStateOf(
   return touches.some((at) => now - Date.parse(at) < CONTACT_LIT_MS)
     ? 'lit'
     : 'idle';
-}
-
-function prefersReducedMotion(): boolean {
-  return (
-    typeof window.matchMedia === 'function' &&
-    window.matchMedia(REDUCED_MOTION_QUERY).matches
-  );
-}
-
-export function usePrefersReducedMotion(): boolean {
-  const [reduced, setReduced] = useState(prefersReducedMotion);
-  useEffect(() => {
-    if (typeof window.matchMedia !== 'function') {
-      return;
-    }
-    const query = window.matchMedia(REDUCED_MOTION_QUERY);
-    const onChange = (): void => setReduced(query.matches);
-    query.addEventListener('change', onChange);
-    return () => query.removeEventListener('change', onChange);
-  }, []);
-  return reduced;
 }
 
 const edgeVariants = cva(

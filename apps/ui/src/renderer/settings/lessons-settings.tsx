@@ -307,8 +307,7 @@ export function LessonsSettingsPanel({
       <SettingsPanel>
         <SettingsPanelRow
           {...settingRow(MEMORY_SETTINGS.reflections)}
-          hint="A reflection is a model reading one finished chat to find lessons. Automatically means it happens by itself whenever you archive a chat, and it uses your agent's account, so it costs a little each time. Off stops that. You can still press Reflect now on any chat."
-          description="Off: lessons are found only when you press Reflect now on a chat.">
+          description={MEMORY_SETTINGS.reflections.description}>
           <Select
             aria-label="Reflections"
             className="w-[286px] max-w-full"

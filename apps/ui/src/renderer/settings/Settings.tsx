@@ -34,9 +34,7 @@ import {
 import { primaryKeys } from '../../shared/shortcuts';
 import {
   DEFAULT_THEME_PREFERENCE,
-  THEME_PREFERENCES,
   type ThemePreference,
-  themePreferenceLabel,
 } from '../../shared/themes';
 import { agentDisplayName } from '../agent-identity';
 import type {
@@ -79,7 +77,7 @@ import { useProjects } from '../projects/use-projects';
 import { randomId } from '../random-id';
 import { isRemoteRuntime } from '../remote/remote-session';
 import { configDirCapabilityFrom } from '../teams/use-config-dir-capability';
-import { setThemePreference } from '../theme/apply-theme';
+import { saveThemePreference, THEME_OPTIONS } from '../theme/theme-choice';
 import { updateStatusText } from '../updates/update-status';
 import { useUpdateState } from '../updates/use-update-state';
 import { useSharedCapabilities } from '../use-capabilities';
@@ -108,6 +106,11 @@ import { PluginsSettings } from './plugins-settings';
 import { RemoteAccess } from './remote-access';
 import { SearchSettings } from './search';
 import {
+  ARCHIVE_RETENTION_OPTIONS,
+  archiveRetentionDaysOf,
+  archiveRetentionValue,
+} from './setting-choices';
+import {
   settingsWaitingCounts,
   settingsWaitingTitles,
 } from './settings-attention';
@@ -127,45 +130,6 @@ import { Sharing } from './sharing';
 import { Storage } from './storage';
 import { SystemAnalysisPage } from './system-analysis';
 import { useCliAttention } from './use-cli-attention';
-
-/**
- * The value the `Keep for ever` row carries.
- *
- * A `Select` commits STRINGS, and the setting's off state is `null` — so the
- * absence needs a spelling of its own. A sentinel rather than the empty string,
- * which a caller could plausibly produce by accident from a cleared field.
- */
-const KEEP_ARCHIVE_FOR_EVER = 'never';
-
-/**
- * How long an archived chat may be kept.
- *
- * Discrete rows rather than a number field, and that is a safety decision as
- * much as a design one: what this setting arms is an irreversible delete on a
- * clock nobody watches, so the values a user can reach are ones somebody chose,
- * and a typo cannot produce `1` where `100` was meant. `Keep for ever` LEADS
- * them because it is the default and the only row that destroys nothing.
- */
-const ARCHIVE_RETENTION_OPTIONS: SelectGroup[] = [
-  {
-    items: [
-      { value: KEEP_ARCHIVE_FOR_EVER, label: 'Keep for ever' },
-      { value: '1', label: 'Delete after a day' },
-      { value: '3', label: 'Delete after 3 days' },
-      { value: '7', label: 'Delete after a week' },
-      { value: '14', label: 'Delete after 2 weeks' },
-      { value: '30', label: 'Delete after 30 days' },
-      { value: '60', label: 'Delete after 60 days' },
-      { value: '90', label: 'Delete after 90 days' },
-      { value: '180', label: 'Delete after 180 days' },
-      { value: '365', label: 'Delete after a year' },
-    ],
-  },
-];
-
-/** The Appearance segments: the stored preference, under the words the mock uses. */
-const THEME_OPTIONS: readonly { id: ThemePreference; label: string }[] =
-  THEME_PREFERENCES.map((id) => ({ id, label: themePreferenceLabel(id) }));
 
 /**
  * The transcript page sizes, as the select offers them — the list itself is
@@ -1233,8 +1197,8 @@ export function Settings({
    */
   const onArchiveRetentionChange = useLatestCallback(
     (next: string): void => {
-      const days = next === KEEP_ARCHIVE_FOR_EVER ? null : Number(next);
-      if (days !== null && !Number.isInteger(days)) {
+      const days = archiveRetentionDaysOf(next);
+      if (days === undefined) {
         return;
       }
       archiveRetentionDirtyRef.current = true;
@@ -1289,26 +1253,14 @@ export function Settings({
       const previous = theme;
       themeDirtyRef.current = true;
       setTheme(next);
-      // Applied here as well as persisted, and the two are not the same write:
-      // main re-applies `nativeTheme.themeSource` when the patch lands, which
-      // moves this renderer's `prefers-color-scheme` and would repaint on its
-      // own — but only for a theme the media query can name. This is what makes
-      // the change immediate for any theme, including one that is neither.
-      setThemePreference(next);
-      // Rolled back on refusal, unlike the switches on this screen, and for a
-      // reason none of them have: the page is repainted HERE while the OS
-      // chrome is main's to repaint when the write lands. A swallowed rejection
-      // would leave the two disagreeing — a dark page under light traffic
-      // lights — which is the split main-side application exists to prevent.
       setError(null);
       void saveState.save
         .track(
-          () => window.geniro.updateSettings({ theme: next }),
+          () => saveThemePreference(next, previous),
           () => onThemeChange(next),
         )
         .catch((err: unknown) => {
           setTheme(previous);
-          setThemePreference(previous);
           setError(String(err));
         });
     },
@@ -1716,7 +1668,9 @@ export function Settings({
                       <SettingsPanelRow
                         {...settingRow(INSTRUCTIONS_SETTINGS.replyLanguage)}
                         htmlFor="settings-reply-language"
-                        description="Every agent answers you in this language, even when the task, files and tools around it are in English. Empty lets the agent choose.">
+                        description={
+                          INSTRUCTIONS_SETTINGS.replyLanguage.description
+                        }>
                         {/* One column, so an error wraps under the field instead
                         of widening the control and squeezing the label. */}
                         <div className="flex w-[150px] flex-col gap-[4px]">
@@ -1766,9 +1720,10 @@ export function Settings({
                         ) : null}
                         <div className="flex items-start justify-between gap-[12px]">
                           <p className="min-w-0 text-[12px] leading-[17px] text-hint">
-                            Handed to every agent at the start of each new chat
-                            or team run — one already running keeps what it
-                            started with.
+                            {
+                              INSTRUCTIONS_SETTINGS.customInstructions
+                                .description
+                            }
                           </p>
                           <Button
                             type="button"
@@ -1861,7 +1816,7 @@ export function Settings({
                       <SettingsPanelRow
                         {...settingRow(GENERAL_SETTINGS.theme)}
                         layout="choice"
-                        description="System follows your macOS appearance and changes with it.">
+                        description={GENERAL_SETTINGS.theme.description}>
                         <SegmentedControl
                           ariaLabel="Theme"
                           options={THEME_OPTIONS}
@@ -1896,7 +1851,9 @@ export function Settings({
                       <SettingsPanelRow
                         {...settingRow(GENERAL_SETTINGS.notifications)}
                         htmlFor="settings-notifications"
-                        description="Banners when an agent asks something and when a turn ends; clicking one opens that chat.">
+                        description={
+                          GENERAL_SETTINGS.notifications.description
+                        }>
                         <Switch
                           id="settings-notifications"
                           checked={notificationsEnabled}
@@ -1907,7 +1864,9 @@ export function Settings({
                         <SettingsPanelRow
                           {...settingRow(GENERAL_SETTINGS.resourceAlerts)}
                           htmlFor="settings-resource-alerts"
-                          description="A strip at the top of the window and a notification when a chat’s processes use too much memory, or the Mac runs low.">
+                          description={
+                            GENERAL_SETTINGS.resourceAlerts.description
+                          }>
                           <Switch
                             id="settings-resource-alerts"
                             checked={resourceAlerts.enabled}
@@ -1990,16 +1949,14 @@ export function Settings({
                       <SettingsPanelRow
                         {...settingRow(GENERAL_SETTINGS.archivedChats)}
                         htmlFor="settings-archive-retention"
-                        description="Deleting is permanent. Counted from when you archived the chat.">
+                        description={
+                          GENERAL_SETTINGS.archivedChats.description
+                        }>
                         <Select
                           id="settings-archive-retention"
                           className="w-auto"
                           groups={ARCHIVE_RETENTION_OPTIONS}
-                          value={
-                            archiveRetentionDays === null
-                              ? KEEP_ARCHIVE_FOR_EVER
-                              : String(archiveRetentionDays)
-                          }
+                          value={archiveRetentionValue(archiveRetentionDays)}
                           onValueChange={onArchiveRetentionChange}
                           aria-label="Archived chats"
                         />
@@ -2011,7 +1968,9 @@ export function Settings({
                       <SettingsPanelRow
                         {...settingRow(GENERAL_SETTINGS.checkForUpdates)}
                         htmlFor="settings-check-updates"
-                        description="Checks GitHub Releases on launch and every few minutes. Nothing is installed until you press Update now.">
+                        description={
+                          GENERAL_SETTINGS.checkForUpdates.description
+                        }>
                         <Switch
                           id="settings-check-updates"
                           checked={checkForUpdates}

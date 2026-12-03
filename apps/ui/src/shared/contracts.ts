@@ -286,9 +286,20 @@ export const MAX_KEPT_SESSION_IDLE_MINUTES = 180;
 export const MIN_KEPT_SESSION_LIMIT = 2;
 export const MAX_KEPT_SESSION_LIMIT = 64;
 
+/** The onboarding steps, in the order they are walked. */
+export const ONBOARDING_STEP_IDS = [
+  'intro',
+  'tour',
+  'agents',
+  'profiles',
+  'settings',
+  'start',
+] as const;
+export type OnboardingStepId = (typeof ONBOARDING_STEP_IDS)[number];
+
 /** Persisted, non-secret application settings. Secrets never live here. */
 export interface OnboardingProgress {
-  step: 0 | 1 | 2 | 3;
+  step: OnboardingStepId;
   agent: CliKind | null;
   route: 'chat' | 'team' | 'explore';
   teamMethod: 'ai' | 'example' | 'graph' | 'import';
@@ -516,6 +527,12 @@ export interface Settings {
   onboardingComplete: boolean;
   /** Resumable setup choices; contains no credentials. */
   onboardingProgress: OnboardingProgress | null;
+  /**
+   * The Geniro guide has been seen: set when onboarding finishes and when the
+   * guide closes. A profile that finished onboarding before the guide existed
+   * reads false, which is what opens the guide once after that update.
+   */
+  featureGuideShown: boolean;
   /** Absolute path to the user's working project folder (agent cwd). */
   projectFolder: string | null;
   /** Recently used project folders, most recent first (composer suggestions). */
@@ -663,7 +680,9 @@ export interface Settings {
    * Whether this machine serves the app's own interface to the local network,
    * so a phone on the same Wi-Fi can open the same live sessions.
    *
-   * Defaults ON, which is only defensible because of what stands behind it: a
+   * Defaults OFF for a new install: onboarding's Settings step offers it. A
+   * file written before that default changed keeps the value it held, and the
+   * settings migration writes `true` into one that somehow lacks the key. On, a
    * device's first visit has to type a six-digit code shown on this screen,
    * the listener refuses a Host header it does not recognise, and the daemon's
    * own token never leaves this machine. Off, the port is never opened at all.
@@ -973,11 +992,42 @@ export function runSettingsOf(
   };
 }
 
+/** The setting objects {@link GeniroApi.patchSettings} merges one level deep. */
+export const NESTED_SETTINGS_KEYS = [
+  'memory',
+  'knowledge',
+  'lessons',
+  'resourceAlerts',
+  'sharing',
+] as const;
+export type NestedSettingsKey = (typeof NESTED_SETTINGS_KEYS)[number];
+
+/** A settings patch whose nested objects carry only the fields they change. */
+export type SettingsDeepPatch = Partial<Omit<Settings, NestedSettingsKey>> & {
+  [K in NestedSettingsKey]?: Partial<Settings[K]>;
+};
+
+/** `current` with `patch` merged over it, each nested object one level deep. */
+export function applySettingsDeepPatch(
+  current: Settings,
+  patch: SettingsDeepPatch,
+): Settings {
+  const merged: Partial<Record<NestedSettingsKey, unknown>> = {};
+  for (const key of NESTED_SETTINGS_KEYS) {
+    const part = patch[key];
+    if (part !== undefined) {
+      merged[key] = { ...current[key], ...part };
+    }
+  }
+  return { ...current, ...patch, ...merged } as Settings;
+}
+
 /** Default settings written on first launch when no settings file exists. */
 export const DEFAULT_SETTINGS: Settings = {
   settingsVersion: 0,
   onboardingComplete: false,
   onboardingProgress: null,
+  featureGuideShown: false,
   projectFolder: null,
   recentFolders: [],
   configDirs: {},
@@ -1000,7 +1050,7 @@ export const DEFAULT_SETTINGS: Settings = {
   checkForUpdates: true,
   sidebarCollapsed: false,
   notificationsEnabled: true,
-  remoteAccessEnabled: true,
+  remoteAccessEnabled: false,
   sharing: DEFAULT_SHARING,
   memory: DEFAULT_MEMORY,
   lessons: DEFAULT_LESSONS,
@@ -2056,6 +2106,8 @@ export interface GeniroApi {
    * daemon cannot reach.
    */
   onClearAgentCaches(listener: () => void): () => void;
+  /** Subscribe to the menu bar's Help → Geniro guide, pushed to the main window. */
+  onOpenGuide(listener: () => void): () => void;
   /** Subscribe to the menu bar's commands that act inside this window, each pressed or reached by its accelerator. */
   onMenuCommand(listener: (command: MenuCommand) => void): () => void;
   /**
@@ -2092,6 +2144,13 @@ export interface GeniroApi {
   getSettings(): Promise<Settings>;
   /** Merge a partial patch into settings; returns the updated settings. */
   updateSettings(patch: Partial<Settings>): Promise<Settings>;
+  /**
+   * {@link updateSettings} that merges the nested setting objects one level
+   * deep, so a patch of one field keeps that object's other fields. Main reads,
+   * merges and writes in one synchronous block, so two such patches never
+   * clobber each other.
+   */
+  patchSettings(patch: SettingsDeepPatch): Promise<Settings>;
   /**
    * An agent's settings card's Apply: write `patch` only while every key it
    * touches still holds what the card showed (`expected`), in one write.
@@ -2681,6 +2740,7 @@ export const IPC = {
   onDaemonRestarted: 'geniro:onDaemonRestarted',
   onDaemonMigrating: 'geniro:onDaemonMigrating',
   onClearAgentCaches: 'geniro:onClearAgentCaches',
+  onOpenGuide: 'geniro:onOpenGuide',
   onMenuCommand: 'geniro:onMenuCommand',
   onFlushLineMeasurements: 'geniro:onFlushLineMeasurements',
   onSettingsChanged: 'geniro:onSettingsChanged',
@@ -2689,6 +2749,7 @@ export const IPC = {
   pickTaskFiles: 'geniro:pickTaskFiles',
   getSettings: 'geniro:getSettings',
   updateSettings: 'geniro:updateSettings',
+  patchSettings: 'geniro:patchSettings',
   applySettingsChange: 'geniro:applySettingsChange',
   detectClis: 'geniro:detectClis',
   updateCli: 'geniro:updateCli',

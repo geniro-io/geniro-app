@@ -22,6 +22,7 @@ import type * as daemonApiModule from '../daemon-api';
 import type * as remoteRemoteSessionModule from '../remote/remote-session';
 import { CapabilitiesContext } from '../use-capabilities';
 import { SETTINGS_CATALOG } from './catalog/every-setting';
+import { INSTRUCTIONS_SETTINGS } from './catalog/instructions';
 import { Settings, type SettingsSection } from './Settings';
 
 (
@@ -1255,6 +1256,13 @@ describe('Settings — custom instructions', () => {
     root = null;
 
     expect(geniro.updateSettings).not.toHaveBeenCalled();
+  });
+
+  it('says under the instructions box what the catalog says', async () => {
+    await mount('instructions');
+    expect(container.textContent).toContain(
+      INSTRUCTIONS_SETTINGS.customInstructions.description,
+    );
   });
 
   it('saves text of any length — far past the old 16,000-character cap', async () => {

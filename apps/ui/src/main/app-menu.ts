@@ -9,6 +9,7 @@ import {
 
 import { IPC } from '../shared/contracts';
 import { acceleratorOf, type MenuCommand } from '../shared/shortcuts';
+import { type PresentedWindow, raiseWindow } from './headless';
 
 /**
  * Where `pnpm storybook` serves the component catalog.
@@ -58,12 +59,15 @@ const CATALOG_PROBE_MS = 1500;
 export function applicationMenuTemplate({
   name,
   version,
+  openGuide,
   componentCatalogUrl = null,
 }: {
   /** What macOS calls this app — electron-builder's `productName`. */
   name: string;
   /** The running build, for the row the title bar gave up. */
   version: string;
+  /** Help → Geniro guide: bring the main window up and open the tour in it. */
+  openGuide: () => void;
   /**
    * Where the component catalog is served, or null to omit its row entirely.
    *
@@ -167,9 +171,37 @@ export function applicationMenuTemplate({
     { role: 'windowMenu' },
     {
       role: 'help',
-      submenu: [commandItem('shortcuts', 'Keyboard Shortcuts')],
+      submenu: [
+        { label: 'Geniro guide', click: () => openGuide() },
+        commandItem('shortcuts', 'Keyboard Shortcuts'),
+      ],
     },
   ];
+}
+
+/** The part of a window {@link showGuideIn} drives. */
+export interface GuideWindow extends PresentedWindow {
+  webContents: Pick<Electron.WebContents, 'send' | 'once'>;
+}
+
+/**
+ * Help → Geniro guide. The window is shown first because a ⌘W only hides it,
+ * and a hidden window's page would open the guide where nobody sees it; one
+ * that is gone is created and told once its page has loaded.
+ */
+export function showGuideIn(
+  window: GuideWindow | null,
+  create: () => GuideWindow | null,
+): void {
+  if (window && !window.isDestroyed()) {
+    raiseWindow(window);
+    window.webContents.send(IPC.onOpenGuide);
+    return;
+  }
+  const created = create();
+  created?.webContents.once('did-finish-load', () =>
+    created.webContents.send(IPC.onOpenGuide),
+  );
 }
 
 function commandItem(
@@ -256,6 +288,7 @@ async function openComponentCatalog(url: string): Promise<void> {
 /** Replace Electron's default menu with {@link applicationMenuTemplate}. */
 export function installApplicationMenu({
   isDev,
+  openGuide,
 }: {
   /**
    * Whether this launch is a development one — `main/index.ts` reads it from
@@ -264,12 +297,14 @@ export function installApplicationMenu({
    * function of its arguments, which is what makes both arms spec-testable.
    */
   isDev: boolean;
+  openGuide: () => void;
 }): void {
   Menu.setApplicationMenu(
     Menu.buildFromTemplate(
       applicationMenuTemplate({
         componentCatalogUrl: isDev ? COMPONENT_CATALOG_URL : null,
         name: app.getName(),
+        openGuide,
         // The same reading the About panel above this row and the updater's
         // `currentVersion` already take, so the three cannot disagree. Under a
         // DEV launch it is Electron's own version — there is no app bundle to

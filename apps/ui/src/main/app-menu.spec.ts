@@ -8,7 +8,9 @@ import { IPC } from '../shared/contracts';
 import {
   applicationMenuTemplate,
   COMPONENT_CATALOG_URL,
+  type GuideWindow,
   installApplicationMenu,
+  showGuideIn,
 } from './app-menu';
 
 const mocks = vi.hoisted(() => ({
@@ -52,7 +54,7 @@ vi.mock('electron', () => ({
  * same reason, as `context-menu.ts`).
  */
 
-const APP = { name: 'Geniro', version: '1.48.1' };
+const APP = { name: 'Geniro', version: '1.48.1', openGuide: vi.fn() };
 const VERSION = APP.version;
 
 const viewSubmenu = (): MenuItemConstructorOptions[] => {
@@ -220,6 +222,22 @@ describe('applicationMenuTemplate', () => {
     ]);
   });
 
+  it('leads Help with Geniro guide, and that row opens the guide', () => {
+    const openGuide = vi.fn();
+    const help = applicationMenuTemplate({ ...APP, openGuide }).find(
+      (item) => item.role === 'help',
+    );
+    const submenu = help?.submenu;
+    const rows = Array.isArray(submenu) ? submenu : [];
+
+    expect(rows.map((row) => row.label)).toEqual([
+      'Geniro guide',
+      'Keyboard Shortcuts',
+    ]);
+    (rows[0]?.click as (() => void) | undefined)?.();
+    expect(openGuide).toHaveBeenCalledOnce();
+  });
+
   it('offers Clear Agent Cache beside the reloads, with no accelerator', () => {
     // ASKED FOR as a menu-bar row ("на мыши нужно сделать сброс кэша"). It sits
     // with the Reloads because it is the same act one layer down — Reload drops
@@ -271,7 +289,7 @@ describe('applicationMenuTemplate', () => {
 
     vi.stubGlobal('fetch', () => Promise.resolve(new Response(null)));
 
-    installApplicationMenu({ isDev: true });
+    installApplicationMenu({ isDev: true, openGuide: vi.fn() });
     const row = catalogRow();
     expect(row).toBeDefined();
 
@@ -280,7 +298,7 @@ describe('applicationMenuTemplate', () => {
       expect(mocks.opened).toEqual([COMPONENT_CATALOG_URL]),
     );
 
-    installApplicationMenu({ isDev: false });
+    installApplicationMenu({ isDev: false, openGuide: vi.fn() });
     expect(catalogRow()).toBeUndefined();
   });
 
@@ -447,4 +465,82 @@ describe('applicationMenuTemplate', () => {
     expect(accelerator('Geniro', 'Settings…')).toBe('Cmd+,');
     expect(accelerator('help', 'Keyboard Shortcuts')).toBe('Cmd+/');
   });
+});
+
+describe('showGuideIn', () => {
+  function windowDouble(
+    options: { destroyed?: boolean; minimized?: boolean } = {},
+  ) {
+    const calls: string[] = [];
+    const loadListeners: (() => void)[] = [];
+    const window = {
+      isDestroyed: () => options.destroyed === true,
+      isMinimized: () => options.minimized === true,
+      restore: () => {
+        calls.push('restore');
+      },
+      show: () => {
+        calls.push('show');
+      },
+      focus: () => {
+        calls.push('focus');
+      },
+      webContents: {
+        send: (channel: string) => {
+          calls.push(`send ${channel}`);
+        },
+        once: (event: string, listener: () => void) => {
+          calls.push(`once ${event}`);
+          loadListeners.push(listener);
+        },
+      },
+    };
+    return { calls, loadListeners, window: window as unknown as GuideWindow };
+  }
+
+  it.each([
+    [
+      'minimized',
+      true,
+      ['restore', 'show', 'focus', `send ${IPC.onOpenGuide}`],
+    ],
+    ['not minimized', false, ['show', 'focus', `send ${IPC.onOpenGuide}`]],
+  ])(
+    'a live window that is %s is shown, focused and then told to open the guide, and no window is created',
+    (_label, minimized, expected) => {
+      const live = windowDouble({ minimized });
+      const create = vi.fn(() => null);
+
+      showGuideIn(live.window, create);
+
+      expect(live.calls).toEqual(expected);
+      expect(create).not.toHaveBeenCalled();
+    },
+  );
+
+  it.each([
+    ['a destroyed window', true],
+    ['no window at all', false],
+  ])(
+    '%s is replaced by a new window, told to open the guide only once its page has loaded',
+    (_label, destroyed) => {
+      const gone = windowDouble({ destroyed: true });
+      const created = windowDouble();
+      const create = vi.fn(() => created.window);
+
+      showGuideIn(destroyed ? gone.window : null, create);
+
+      expect(create).toHaveBeenCalledOnce();
+      expect(gone.calls).toEqual([]);
+      expect(created.calls).toEqual(['once did-finish-load']);
+      expect(created.loadListeners).toHaveLength(1);
+
+      created.loadListeners[0]?.();
+
+      expect(created.calls).toEqual([
+        'once did-finish-load',
+        `send ${IPC.onOpenGuide}`,
+      ]);
+    },
+  );
 });

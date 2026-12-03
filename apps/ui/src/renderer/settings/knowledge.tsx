@@ -85,7 +85,7 @@ export function Knowledge({
           <SettingsPanelRow
             {...settingRow(KNOWLEDGE_SETTINGS.agentKnowledge)}
             htmlFor="settings-knowledge-enabled"
-            description="Agents find and read documents, whatever their CLI. Off, they get no knowledge tools and no index — the documents stay here to edit.">
+            description={KNOWLEDGE_SETTINGS.agentKnowledge.description}>
             <Switch
               id="settings-knowledge-enabled"
               checked={current.enabled}

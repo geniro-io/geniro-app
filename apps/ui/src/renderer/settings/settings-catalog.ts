@@ -1,12 +1,14 @@
 import type { SettingsSection } from './settings-sections';
 
 /**
- * One searchable setting: the label and hint its row draws. A row spreads
- * {@link settingRow} into `SettingsPanelRow`, so the search index and the
- * screen read one text.
+ * One searchable setting: the label, description and hint its row draws. A row
+ * spreads {@link settingRow} into `SettingsPanelRow`, so the search index, the
+ * screen and onboarding read one text.
  */
 export interface SettingDescriptor {
   readonly label: string;
+  /** One line under the label: what the setting does. */
+  readonly description?: string;
   /** Paragraphs are separated by a blank line. */
   readonly hint: string;
   /** Left out of a paired device's screen, so left out of its search too. */
@@ -27,6 +29,14 @@ export function defineSettings<K extends string>(
     entries[key] = { ...rows[key], id: `${section}.${key}`, section };
   }
   return entries;
+}
+
+/** The row's catalog line, then the line its current state adds. */
+export function rowDescription(
+  entry: CatalogEntry,
+  stateLine?: string | null,
+): string {
+  return [entry.description, stateLine].filter(Boolean).join(' ');
 }
 
 export function settingRow(entry: CatalogEntry): {

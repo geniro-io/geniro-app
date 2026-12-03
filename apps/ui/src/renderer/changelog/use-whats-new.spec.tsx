@@ -154,6 +154,32 @@ describe('useWhatsNew', () => {
     expect(writes).toEqual([]);
   });
 
+  it('is unsettled while its dialog is open, and settles once it is dismissed', async () => {
+    await mount({ current: '1.3.0', lastSeen: '1.1.0' });
+    expect(latest?.settled).toBe(false);
+
+    await act(async () => latest?.dismiss());
+
+    expect(latest?.settled).toBe(true);
+  });
+
+  it('settles at once when nothing shows, in a build that is not packaged', async () => {
+    await mount({ current: '1.3.0', lastSeen: '1.1.0', isPackaged: false });
+
+    expect(latest?.settled).toBe(true);
+  });
+
+  it('settles when the status read fails, so the guide is not held back', async () => {
+    window.geniro = createPreloadStub({
+      getStatus: () => Promise.reject(new Error('bridge gone')),
+    });
+    await act(async () => {
+      root.render(<Probe />);
+    });
+
+    expect(latest?.settled).toBe(true);
+  });
+
   it('swallows a refused write of the version it records silently', async () => {
     window.geniro = createPreloadStub({
       getStatus: () =>

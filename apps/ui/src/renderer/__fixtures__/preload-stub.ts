@@ -1,5 +1,6 @@
 import type { SearchModelState } from '../../shared/contracts';
 import {
+  applySettingsDeepPatch,
   type BranchCarryResult,
   type BranchPullResult,
   type BranchSwitchResult,
@@ -107,7 +108,11 @@ export function createPreloadStub(
 ): GeniroApi {
   // Settings are the one piece of state the stub keeps, so a component that
   // writes then re-reads them sees its own write.
-  let settings: Settings = { ...DEFAULT_SETTINGS, onboardingComplete: true };
+  let settings: Settings = {
+    ...DEFAULT_SETTINGS,
+    onboardingComplete: true,
+    featureGuideShown: true,
+  };
 
   return {
     getStatus: () => {
@@ -132,6 +137,7 @@ export function createPreloadStub(
     onDaemonRestarted: () => noSubscription('onDaemonRestarted'),
     onDaemonMigrating: () => noSubscription('onDaemonMigrating'),
     onClearAgentCaches: () => noSubscription('onClearAgentCaches'),
+    onOpenGuide: () => noSubscription('onOpenGuide'),
     onMenuCommand: () => noSubscription('onMenuCommand'),
     onFlushLineMeasurements: () => noSubscription('onFlushLineMeasurements'),
     onSettingsChanged: () => noSubscription('onSettingsChanged'),
@@ -164,6 +170,11 @@ export function createPreloadStub(
     updateSettings: (patch: Partial<Settings>) => {
       note('updateSettings');
       settings = { ...settings, ...patch };
+      return Promise.resolve(settings);
+    },
+    patchSettings: (patch) => {
+      note('patchSettings');
+      settings = applySettingsDeepPatch(settings, patch);
       return Promise.resolve(settings);
     },
     applySettingsChange: () => {

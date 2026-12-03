@@ -3,6 +3,8 @@ import { defineSettings } from '../settings-catalog';
 export const SEARCH_SETTINGS = defineSettings('search', {
   searchByMeaning: {
     label: 'Search by meaning',
+    description:
+      'Find notes, documents and chats that mean the same, in any language.',
     hint: 'Off: agents and the app search by words only, exactly as before. On: a note, document or chat that means the same thing is found too.',
   },
   memoryNotes: {

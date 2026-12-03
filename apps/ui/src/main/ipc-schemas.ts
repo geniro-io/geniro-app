@@ -23,6 +23,7 @@ import {
   MIN_AUTO_COMPACT_PERCENT,
   MIN_KEPT_SESSION_IDLE_MINUTES,
   MIN_KEPT_SESSION_LIMIT,
+  ONBOARDING_STEP_IDS,
   PROFILE_COLORS,
   SEMANTIC_SEARCH_WINDOW_MAX_DAYS,
   SEMANTIC_SEARCH_WINDOW_MIN_DAYS,
@@ -430,7 +431,7 @@ export const settingsPatchSchema = z.strictObject({
   onboardingComplete: z.boolean().optional(),
   onboardingProgress: z
     .strictObject({
-      step: z.union([z.literal(0), z.literal(1), z.literal(2), z.literal(3)]),
+      step: z.enum(ONBOARDING_STEP_IDS),
       agent: cliKind.nullable(),
       route: z.enum(['chat', 'team', 'explore']),
       teamMethod: z.enum(['ai', 'example', 'graph', 'import']),
@@ -438,6 +439,7 @@ export const settingsPatchSchema = z.strictObject({
     })
     .nullable()
     .optional(),
+  featureGuideShown: z.boolean().optional(),
   projectFolder: absolutePath.nullable().optional(),
   recentFolders: z.array(absolutePath).max(10).optional(),
   // Per CLI, and sparse: a CLI with no entry is on its own default profile,
@@ -613,6 +615,18 @@ export const settingsPatchSchema = z.strictObject({
   // Nullable, not just optional: `null` is the "unchosen, resolve per build"
   // state, and it must be writable so a user can hand the choice back.
   daemonInspect: z.boolean().nullable().optional(),
+});
+
+/**
+ * A {@link settingsPatchSchema} patch whose nested setting objects
+ * (`NESTED_SETTINGS_KEYS`) carry only the fields they change.
+ */
+export const settingsDeepPatchSchema = settingsPatchSchema.extend({
+  memory: memorySchema.partial().optional(),
+  knowledge: knowledgeSchema.partial().optional(),
+  lessons: lessonsSchema.partial().optional(),
+  resourceAlerts: resourceAlertsSchema.partial().optional(),
+  sharing: sharingSchema.partial().optional(),
 });
 
 /** The fields an agent's settings card may patch: the app-settings copy's whitelist. */

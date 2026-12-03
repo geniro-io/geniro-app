@@ -21,7 +21,7 @@ import { EXTERNAL_LINK_SCHEMES } from '../shared/link-schemes';
 import { SEARCH_MODEL_DIR_NAME } from '../shared/search-model';
 import { themeWindowBackground } from '../shared/themes';
 import { AgentOptionsPush } from './agent-options-push';
-import { installApplicationMenu } from './app-menu';
+import { installApplicationMenu, showGuideIn } from './app-menu';
 import { appSettingsSnapshotOf } from './app-settings';
 import { AppSettingsSnapshotPush } from './app-settings-push';
 import { guardArtifactFrameNavigations } from './artifact-frame-navigation';
@@ -1012,25 +1012,11 @@ function focusMainWindow(): void {
   mainWindow.focus();
 }
 
-/**
- * Help → Geniro guide. The window is shown first because a ⌘W only hides it,
- * and a hidden window's page would open the guide where nobody sees it; one
- * that is gone is created and told once its page has loaded.
- */
 function openGuide(): void {
-  if (mainWindow && !mainWindow.isDestroyed()) {
-    mainWindow.show();
-    focusMainWindow();
-    mainWindow.webContents.send(IPC.onOpenGuide);
-    return;
-  }
-  createWindow();
-  const win = mainWindow;
-  if (win) {
-    win.webContents.once('did-finish-load', () =>
-      win.webContents.send(IPC.onOpenGuide),
-    );
-  }
+  showGuideIn(mainWindow, () => {
+    createWindow();
+    return mainWindow;
+  });
 }
 
 function main(): void {

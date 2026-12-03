@@ -1,5 +1,5 @@
 import { Settings as SettingsIcon } from 'lucide-react';
-import { useEffect, useId, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 
 import {
   applySettingsDeepPatch,
@@ -177,6 +177,7 @@ export function OnboardingSettings({
   const [replyLanguage, setReplyLanguage] = useState('');
   const [instructions, setInstructions] = useState('');
   const [remoteReason, setRemoteReason] = useState<string | null>(null);
+  const lastWrite = useRef(0);
   const search = useSearchModelState();
 
   const readRemoteReason = (): void => {
@@ -215,13 +216,17 @@ export function OnboardingSettings({
     patch: SettingsDeepPatch,
     send: () => Promise<Settings> = () => window.geniro.patchSettings(patch),
   ): Promise<void> => {
-    const before = settings;
-    setSettings(applySettingsDeepPatch(before, patch));
+    const seq = ++lastWrite.current;
+    setSettings((prev) => prev && applySettingsDeepPatch(prev, patch));
     return enqueue(send).then(
-      (saved) => setSettings(saved),
+      (saved) => {
+        if (seq === lastWrite.current) {
+          setSettings(saved);
+        }
+      },
       (err: unknown) => {
-        setSettings(before);
         onError(messageOf(err));
+        return window.geniro.getSettings().then(setSettings, () => undefined);
       },
     );
   };
@@ -229,6 +234,7 @@ export function OnboardingSettings({
   const memoryOn = settings.memory.enabled;
   const meaningOn = search.state !== null && switchReadsOn(search.state.phase);
   const languageValid = isReplyLanguage(replyLanguage);
+  const language = replyLanguage.trim();
 
   return (
     <div className="flex flex-col gap-[12px]">
@@ -443,9 +449,10 @@ export function OnboardingSettings({
                 onBlur={() => {
                   if (
                     languageValid &&
-                    replyLanguage !== (settings.replyLanguage ?? '')
+                    language !== (settings.replyLanguage ?? '')
                   ) {
-                    void write({ replyLanguage });
+                    setReplyLanguage(language);
+                    void write({ replyLanguage: language });
                   }
                 }}
               />

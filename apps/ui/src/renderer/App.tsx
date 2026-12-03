@@ -411,7 +411,17 @@ export function App(): React.JSX.Element {
     [clearAgentCaches],
   );
 
-  useEffect(() => window.geniro.onOpenGuide(() => setGuideOpen(true)), []);
+  const phaseRef = useRef(phase);
+  phaseRef.current = phase;
+  useEffect(
+    () =>
+      window.geniro.onOpenGuide(() => {
+        if (phaseRef.current === 'ready') {
+          setGuideOpen(true);
+        }
+      }),
+    [],
+  );
 
   // A profile that finished onboarding before the guide existed sees it once,
   // after What's new has had its turn; finishing onboarding marks it seen.

@@ -158,6 +158,40 @@ export function applicationMenuTemplate({
   ];
 }
 
+/** The part of a window {@link showGuideIn} drives. */
+export interface GuideWindow {
+  isDestroyed(): boolean;
+  isMinimized(): boolean;
+  restore(): void;
+  show(): void;
+  focus(): void;
+  webContents: Pick<Electron.WebContents, 'send' | 'once'>;
+}
+
+/**
+ * Help → Geniro guide. The window is shown first because a ⌘W only hides it,
+ * and a hidden window's page would open the guide where nobody sees it; one
+ * that is gone is created and told once its page has loaded.
+ */
+export function showGuideIn(
+  window: GuideWindow | null,
+  create: () => GuideWindow | null,
+): void {
+  if (window && !window.isDestroyed()) {
+    if (window.isMinimized()) {
+      window.restore();
+    }
+    window.show();
+    window.focus();
+    window.webContents.send(IPC.onOpenGuide);
+    return;
+  }
+  const created = create();
+  created?.webContents.once('did-finish-load', () =>
+    created.webContents.send(IPC.onOpenGuide),
+  );
+}
+
 /**
  * Hand one menu press to the window the user is actually looking at.
  *

@@ -363,6 +363,42 @@ describe('TurnBlock identity frame', () => {
 });
 
 describe('standalone transcript rows', () => {
+  it("draws a member's pool switch as a bare note, with no avatar or sender line", () => {
+    const entries = buildTurnBlocks(
+      groupTranscript([
+        item('message', { text: 'ask' }, null, 'user'),
+        item(
+          'system',
+          {
+            severity: 'info',
+            member: 2,
+            nodePoolHandOff: true,
+            fromMember: 1,
+            pinnedByUser: true,
+            message:
+              'Writer: switched to pool member 2 (claude · haiku) by the user — the conversation continues there in a new session.',
+          },
+          'writer',
+        ),
+      ]),
+    );
+    act(() => {
+      root.render(
+        <>
+          {entries.map((entry, index) => (
+            <TranscriptEntryView key={index} entry={entry} nodes={NODES} />
+          ))}
+        </>,
+      );
+    });
+
+    expect(container.querySelector('[data-slot="sender-row"]')).toBeNull();
+    expect(container.querySelector('[data-slot="agent-who"]')).toBeNull();
+    expect(container.textContent).toContain(
+      'Writer: switched to pool member 2',
+    );
+  });
+
   it('renders a solo agent’s message without a sender row', () => {
     const entry = groupTranscript([
       item('error', { message: 'it broke' }, null),

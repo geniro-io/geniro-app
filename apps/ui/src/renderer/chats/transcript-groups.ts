@@ -4056,7 +4056,7 @@ function latestPoolHandOff(shell: CallShell): ChatItem | null {
  * apps/daemon/src/v1/teams/services/graph-executor.service.ts and anchored by
  * `ItemDao.callHandOffRows`.
  */
-function isPoolHandOff(item: ChatItem): boolean {
+export function isPoolHandOff(item: ChatItem): boolean {
   if (item.kind !== 'system') {
     return false;
   }

@@ -1044,4 +1044,18 @@ describe('RunConfigSummary — the line a configuration reads as', () => {
     expect(container.textContent).toContain('/Users/dev/geniro-app');
     expect(container.textContent).toContain('auto-approves');
   });
+
+  it('words auto review the way the run line words the other modes', async () => {
+    const { RunConfigSummary } = await import('./run-config-picker');
+    await act(async () =>
+      root.render(
+        <RunConfigSummary
+          config={config({ target: 'grok', approval: 'autoReview' })}
+          projectName={null}
+        />,
+      ),
+    );
+
+    expect(container.textContent).toContain('auto-reviews');
+  });
 });

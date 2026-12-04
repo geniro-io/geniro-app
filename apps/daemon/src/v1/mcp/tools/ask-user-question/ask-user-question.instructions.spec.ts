@@ -10,7 +10,9 @@ describe('askUserQuestionInstructions', () => {
 
       expect(text).toContain('EVERY question');
       expect(text).toContain('ONE call');
-      expect(text).toContain('each with 2–4 options and your recommended one first');
+      expect(text).toContain(
+        'each with 2–4 options and your recommended one first',
+      );
     },
   );
 

@@ -125,10 +125,13 @@ describe('the questions section that leads the preamble', () => {
   it.each([
     ['classic', GENIRO_UI_PREAMBLE],
     ['code', GENIRO_UI_PREAMBLE_CODE_MODE],
-  ])('%s preamble opens with it, ahead of the display section', (_mode, preamble) => {
-    expect(preamble.startsWith('## Questions to the user\n')).toBe(true);
-    expect(questionsSectionOf(preamble)).toBe(section);
-  });
+  ])(
+    '%s preamble opens with it, ahead of the display section',
+    (_mode, preamble) => {
+      expect(preamble.startsWith('## Questions to the user\n')).toBe(true);
+      expect(questionsSectionOf(preamble)).toBe(section);
+    },
+  );
 
   it.each([
     'goes through a question tool, never into your reply text',
@@ -370,8 +373,16 @@ describe("GENIRO_UI_PREAMBLE — geniro's own tools", () => {
     (_agent, adapter) => {
       const cases: [string, AgentTurnInput, string][] = [
         ['classic', TURN, GENIRO_UI_PREAMBLE],
-        ['classic, named', { ...TURN, geniroTools: 'classic' }, GENIRO_UI_PREAMBLE],
-        ['code', { ...TURN, geniroTools: 'code' }, GENIRO_UI_PREAMBLE_CODE_MODE],
+        [
+          'classic, named',
+          { ...TURN, geniroTools: 'classic' },
+          GENIRO_UI_PREAMBLE,
+        ],
+        [
+          'code',
+          { ...TURN, geniroTools: 'code' },
+          GENIRO_UI_PREAMBLE_CODE_MODE,
+        ],
       ];
       for (const [mode, input, preamble] of cases) {
         const block = composedBy(adapter, input);

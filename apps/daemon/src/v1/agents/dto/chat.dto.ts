@@ -485,6 +485,8 @@ export class HistoryQueryDto extends createZodDto(historyQuerySchema) {}
 
 export const callMessagesQuerySchema = z.object({
   limit: z.coerce.number().int().min(1).max(CALL_MESSAGES_MAX),
+  /** `true` answers the callee's newest steps of any kind, not only its words. */
+  steps: z.enum(['true', 'false']).optional(),
 });
 export class CallMessagesQueryDto extends createZodDto(
   callMessagesQuerySchema,

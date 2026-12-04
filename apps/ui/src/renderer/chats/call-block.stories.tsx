@@ -491,6 +491,26 @@ function SquadHarness({
               Promise.resolve({
                 messages: [
                   row(
+                    10,
+                    'reasoning',
+                    {
+                      callId: 'sq-2',
+                      text: 'The charge times out only past the gateway’s 30 s limit, so the fake has to hold the reply.',
+                    },
+                    'tess',
+                  ),
+                  row(
+                    11,
+                    'tool_call',
+                    {
+                      callId: 'sq-2',
+                      id: 'grep-fakes',
+                      name: 'Grep',
+                      input: { pattern: 'GatewayFake', path: 'src/billing' },
+                    },
+                    'tess',
+                  ),
+                  row(
                     12,
                     'message',
                     {

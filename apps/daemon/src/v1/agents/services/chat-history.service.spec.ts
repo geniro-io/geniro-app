@@ -1327,6 +1327,73 @@ describe('ChatHistoryService (in-memory sqlite)', () => {
         expect(texts(messages)).toEqual(['continued']);
       });
 
+      it('with steps, answers the newest steps of any kind — words, reasoning and named tool calls — never a result, a delegate, a person or a blank row', async () => {
+        await teamRun();
+        await row(9, 'reasoning', 'eng', {
+          text: 'Checking the fakes first',
+          callId: 'call-3',
+        });
+        await row(10, 'tool_call', 'eng', {
+          id: 't10',
+          name: 'Bash',
+          input: { command: 'pnpm test' },
+          callId: 'call-3',
+        });
+        await row(11, 'tool_result', 'eng', { id: 't10', callId: 'call-3' });
+        await row(12, 'tool_call', 'eng', {
+          id: 't12',
+          name: 'Read',
+          callId: 'call-3',
+          parentToolUseId: 'task-1',
+        });
+        await row(13, 'reasoning', 'eng', { text: ' \n ', callId: 'call-3' });
+        await row(14, 'tool_call', 'eng', { id: 't14', callId: 'call-3' });
+        await dao.create({
+          runId: 'run-a',
+          seq: 15,
+          kind: 'message',
+          memberId: 'eng',
+          role: 'user',
+          payload: JSON.stringify({ text: 'ping', callId: 'call-3' }),
+        });
+        await reply(16, 'call-3', 'Tests pass');
+
+        const { messages, hasOlder } = await readingService().callMessages(
+          'run-a',
+          'call-3',
+          3,
+          true,
+        );
+
+        expect(messages.map((item) => [item.seq, item.kind])).toEqual([
+          [9, 'reasoning'],
+          [10, 'tool_call'],
+          [16, 'message'],
+        ]);
+        expect(hasOlder).toBe(true);
+      });
+
+      it('without steps, still answers only the words when the callee also reasoned and ran tools', async () => {
+        await teamRun();
+        await row(9, 'reasoning', 'eng', {
+          text: 'thinking',
+          callId: 'call-3',
+        });
+        await row(10, 'tool_call', 'eng', {
+          id: 't10',
+          name: 'Bash',
+          callId: 'call-3',
+        });
+
+        const { messages } = await readingService().callMessages(
+          'run-a',
+          'call-3',
+          3,
+        );
+
+        expect(messages.map((item) => item.kind)).toEqual(['message']);
+      });
+
       it('answers no messages and no older rows for a call the run never made', async () => {
         await teamRun();
 

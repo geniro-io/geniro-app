@@ -304,7 +304,10 @@ describe('WorkingAgentsChip', () => {
     await settle();
 
     expect(listCallMessages).toHaveBeenCalledWith(
-      expect.objectContaining({ runId: 'run-1', callId: 'call-1' }),
+      expect.objectContaining({ runId: 'run-1', callId: 'call-1', limit: 3 }),
+    );
+    expect(listCallMessages).not.toHaveBeenCalledWith(
+      expect.objectContaining({ steps: expect.anything() }),
     );
     expect(
       [...document.querySelectorAll('[data-slot="working-agent-message"]')].map(

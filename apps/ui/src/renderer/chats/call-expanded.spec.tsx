@@ -110,7 +110,7 @@ function open(): void {
 }
 
 describe('an opened call row', () => {
-  it('draws the brief as the request block and the callee’s words as quiet lines under its name', () => {
+  it('draws the brief as the request block and the callee’s newest steps as one line each', () => {
     act(() =>
       root.render(<CallActivityBlock blocks={[blockOf()]} nodes={NODES} />),
     );
@@ -121,13 +121,14 @@ describe('an opened call row', () => {
     );
     expect(request?.textContent).toContain('Providing instructions for Tess');
     expect(request?.textContent).toContain('Replay the timed-out charge.');
-    const lines = [
-      ...container.querySelectorAll('[data-slot="call-recent-message"]'),
-    ];
+    const lines = [...container.querySelectorAll('[data-slot="call-step"]')];
     expect(lines.map((line) => line.textContent)).toEqual([
-      'Tess — Adding a gateway fake.',
+      'Adding a gateway fake.',
     ]);
-    expect(lines[0]!.querySelector('b')?.textContent).toBe('Tess');
+    expect(lines[0]!.getAttribute('data-kind')).toBe('message');
+    expect(
+      container.querySelector('[data-slot="call-steps-toggle"]'),
+    ).toBeNull();
     expect(container.querySelector('[data-slot="block-result"]')).toBeNull();
   });
 
@@ -157,7 +158,7 @@ describe('an opened call row', () => {
     ).toBeNull();
   });
 
-  it('opens the whole conversation of THIS call through the host from a filled button with its icon, and reads its newest messages from the daemon', async () => {
+  it('opens the whole conversation of THIS call through the host from a filled button with its icon, and reads its newest steps from the daemon', async () => {
     const openConversation = vi.fn();
     const listCallMessages = vi.fn(() =>
       Promise.resolve({
@@ -190,12 +191,11 @@ describe('an opened call row', () => {
       await Promise.resolve();
     });
     expect(listCallMessages).toHaveBeenCalledWith(
-      expect.objectContaining({ runId: 'run-1', callId: 'c1' }),
+      expect.objectContaining({ runId: 'run-1', callId: 'c1', steps: 'true' }),
     );
     expect(
-      container.querySelector('[data-slot="call-recent-messages"]')
-        ?.textContent,
-    ).toContain('Tess — From the daemon.');
+      container.querySelector('[data-slot="call-steps"]')?.textContent,
+    ).toContain('From the daemon.');
 
     const showWhole = container.querySelector<HTMLButtonElement>(
       '[data-slot="call-show-conversation"]',
@@ -221,7 +221,7 @@ describe('an opened call row', () => {
     );
   });
 
-  it('ends a finished call with the result block and does not repeat the result as the last quiet line', async () => {
+  it('ends a finished call with the result block, its newest steps folded above it without the result repeated', async () => {
     const items = [
       item(
         'call_started',
@@ -278,10 +278,308 @@ describe('an opened call row', () => {
     const result = container.querySelector('[data-slot="block-result"]');
     expect(result?.textContent).toContain('Result from Tess');
     expect(result?.textContent).toContain('It passes now.');
+    const toggle = container.querySelector<HTMLButtonElement>(
+      '[data-slot="call-steps-toggle"]',
+    )!;
+    expect(toggle.getAttribute('aria-expanded')).toBe('false');
     expect(
-      [...container.querySelectorAll('[data-slot="call-recent-message"]')].map(
+      [...toggle.classList]
+        .filter((name) => name.startsWith('pointer-coarse:'))
+        .sort(),
+    ).toEqual([
+      'pointer-coarse:-mb-[6px]',
+      'pointer-coarse:-mt-[14px]',
+      'pointer-coarse:-mx-[8px]',
+      'pointer-coarse:pb-[6px]',
+      'pointer-coarse:pt-[14px]',
+      'pointer-coarse:px-[8px]',
+    ]);
+    expect(container.querySelector('[data-slot="call-step"]')).toBeNull();
+    act(() => toggle.click());
+    expect(toggle.getAttribute('aria-expanded')).toBe('true');
+    expect(
+      [...container.querySelectorAll('[data-slot="call-step"]')].map(
         (line) => line.textContent,
       ),
-    ).toEqual(['Tess — Replaying.']);
+    ).toEqual(['Replaying.']);
+  });
+});
+
+describe('the latest steps of a working call', () => {
+  function hostWith(messages: ChatItem[]): {
+    host: CallDetailHost;
+    listCallMessages: ReturnType<typeof vi.fn>;
+    emit: (row: ChatItem) => void;
+  } {
+    let onItem: ((row: ChatItem) => void) | null = null;
+    const listCallMessages = vi.fn(() =>
+      Promise.resolve({ messages, hasOlder: false }),
+    );
+    return {
+      listCallMessages,
+      emit: (row) => act(() => onItem?.(row)),
+      host: {
+        runId: 'run-1',
+        api: { listCallMessages },
+        client: {
+          onItem: (handler) => {
+            onItem = handler;
+            return () => {
+              onItem = null;
+            };
+          },
+          onReconnect: () => () => undefined,
+        },
+        openConversation: vi.fn(),
+      },
+    };
+  }
+
+  function inCall(row: ChatItem): ChatItem {
+    return { ...row, inCall: 'c1' };
+  }
+
+  async function openWith(host: CallDetailHost): Promise<void> {
+    await act(async () => {
+      root.render(
+        <CallDetailHostContext.Provider value={host}>
+          <CallActivityBlock blocks={[blockOf()]} nodes={NODES} />
+        </CallDetailHostContext.Provider>,
+      );
+    });
+    await act(async () => {
+      container
+        .querySelector<HTMLButtonElement>('button[aria-expanded]')!
+        .click();
+      await Promise.resolve();
+    });
+  }
+
+  function lines(): { kind: string | null; text: string | null }[] {
+    return [...container.querySelectorAll('[data-slot="call-step"]')].map(
+      (line) => ({
+        kind: line.getAttribute('data-kind'),
+        text: line.textContent,
+      }),
+    );
+  }
+
+  it('draws a reasoning step by its first line, a tool call by the transcript’s own label, and a message as it is, oldest first', async () => {
+    const { host } = hostWith([
+      inCall(
+        item(
+          'reasoning',
+          { text: '\n  Check the fakes first.\nThen the suite.', callId: 'c1' },
+          'tess',
+        ),
+      ),
+      inCall(
+        item(
+          'tool_call',
+          {
+            id: 't1',
+            name: 'Bash',
+            input: { command: 'pnpm test --filter ui' },
+            callId: 'c1',
+          },
+          'tess',
+        ),
+      ),
+      inCall(item('message', { text: 'Tests\npass.', callId: 'c1' }, 'tess')),
+    ]);
+    await openWith(host);
+
+    expect(lines()).toEqual([
+      { kind: 'reasoning', text: 'Check the fakes first.' },
+      { kind: 'tool', text: 'Bashpnpm test --filter ui' },
+      { kind: 'message', text: 'Tests pass.' },
+    ]);
+  });
+
+  it('keeps each step on one line that fades at its end instead of wrapping', async () => {
+    const { host } = hostWith([
+      inCall(
+        item(
+          'message',
+          { text: 'A long line. '.repeat(40), callId: 'c1' },
+          'tess',
+        ),
+      ),
+    ]);
+    await openWith(host);
+
+    const text = container.querySelector('[data-slot="call-step-text"]')!;
+    expect(text.className).toContain('whitespace-nowrap');
+    expect(text.className).toContain('overflow-hidden');
+    expect(text.className).toContain('mask-image');
+  });
+
+  it('takes a new step of the callee off the socket, dropping the oldest, and ignores results and a sub-agent’s rows', async () => {
+    const { host, emit } = hostWith([
+      inCall(item('message', { text: 'One.', callId: 'c1' }, 'tess')),
+      inCall(item('reasoning', { text: 'Two.', callId: 'c1' }, 'tess')),
+      inCall(item('message', { text: 'Three.', callId: 'c1' }, 'tess')),
+    ]);
+    await openWith(host);
+
+    emit(
+      inCall(
+        item('tool_result', { id: 't9', result: 'ok', callId: 'c1' }, 'tess'),
+      ),
+    );
+    emit(
+      inCall(
+        item(
+          'tool_call',
+          {
+            id: 't8',
+            name: 'Grep',
+            input: { pattern: 'fake' },
+            parentToolUseId: 'explore',
+            callId: 'c1',
+          },
+          'tess',
+        ),
+      ),
+    );
+    expect(lines().map((line) => line.text)).toEqual([
+      'One.',
+      'Two.',
+      'Three.',
+    ]);
+
+    emit(
+      inCall(
+        item(
+          'tool_call',
+          {
+            id: 't10',
+            name: 'Read',
+            input: { file_path: '/repo/src/call-block.tsx' },
+            callId: 'c1',
+          },
+          'tess',
+        ),
+      ),
+    );
+    const after = lines();
+    expect(after.map((line) => line.kind)).toEqual([
+      'reasoning',
+      'message',
+      'tool',
+    ]);
+    expect(after[2]!.text).toContain('call-block.tsx');
+  });
+});
+
+describe('the latest steps of a finished call', () => {
+  function finishedBlock(): CallBlockEntry {
+    const items = [
+      item(
+        'call_started',
+        { callId: 'c3', calleeNodeId: 'tess', message: 'Fix the replay.' },
+        'mira',
+      ),
+      item(
+        'status',
+        { status: 'running', nodeId: 'tess', callId: 'c3' },
+        'tess',
+      ),
+      item('message', { text: 'It passes\nnow.', callId: 'c3' }, 'tess'),
+      item(
+        'status',
+        { status: 'completed', nodeId: 'tess', callId: 'c3' },
+        'tess',
+      ),
+    ];
+    return groupTranscript(items).find(
+      (entry): entry is CallBlockEntry => entry.type === 'call-block',
+    )!;
+  }
+
+  async function openFinished(messages: ChatItem[]): Promise<void> {
+    const host: CallDetailHost = {
+      runId: 'run-1',
+      api: {
+        listCallMessages: vi.fn(() =>
+          Promise.resolve({ messages, hasOlder: false }),
+        ),
+      },
+      client: {
+        onItem: () => () => undefined,
+        onReconnect: () => () => undefined,
+      },
+      openConversation: vi.fn(),
+    };
+    await act(async () => {
+      root.render(
+        <CallDetailHostContext.Provider value={host}>
+          <CallActivityBlock blocks={[finishedBlock()]} nodes={NODES} />
+        </CallDetailHostContext.Provider>,
+      );
+    });
+    await act(async () => {
+      container
+        .querySelector<HTMLButtonElement>('button[aria-expanded]')!
+        .click();
+      await Promise.resolve();
+    });
+    act(() =>
+      container
+        .querySelector<HTMLButtonElement>('[data-slot="call-steps-toggle"]')!
+        .click(),
+    );
+  }
+
+  function texts(): (string | null)[] {
+    return [...container.querySelectorAll('[data-slot="call-step"]')].map(
+      (line) => line.textContent,
+    );
+  }
+
+  it('folds three steps above the result, a multi-line last message equal to the result left out', async () => {
+    await openFinished([
+      item(
+        'reasoning',
+        { text: 'The fake drops the reply.', callId: 'c3' },
+        'tess',
+      ),
+      item(
+        'tool_call',
+        {
+          id: 't1',
+          name: 'Edit',
+          input: { file_path: '/repo/fake.ts' },
+          callId: 'c3',
+        },
+        'tess',
+      ),
+      item('message', { text: 'Replaying.', callId: 'c3' }, 'tess'),
+      item('message', { text: 'It passes\nnow.', callId: 'c3' }, 'tess'),
+    ]);
+
+    const lines = texts();
+    expect(lines).toHaveLength(3);
+    expect(lines[0]).toBe('The fake drops the reply.');
+    expect(lines[1]).toContain('fake.ts');
+    expect(lines[2]).toBe('Replaying.');
+  });
+
+  it('keeps a last tool call that ran after the final message', async () => {
+    await openFinished([
+      item('message', { text: 'It passes\nnow.', callId: 'c3' }, 'tess'),
+      item(
+        'tool_call',
+        {
+          id: 't2',
+          name: 'Bash',
+          input: { command: 'git push' },
+          callId: 'c3',
+        },
+        'tess',
+      ),
+    ]);
+
+    expect(texts()).toEqual(['It passes now.', 'Bashgit push']);
   });
 });

@@ -378,7 +378,12 @@ export class ChatController {
     @Param('callId') callId: string,
     @Query() query: CallMessagesQueryDto,
   ): Promise<CallMessagesWire> {
-    return this.history.callMessages(runId, callId, query.limit);
+    return this.history.callMessages(
+      runId,
+      callId,
+      query.limit,
+      query.steps === 'true',
+    );
   }
 
   /**

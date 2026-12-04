@@ -119,6 +119,24 @@ const OPEN_TURN_TOOLS_PER_CALL = 300;
  */
 const NAMED_TOOLS_PER_CALL = 8;
 
+/** A callee's own words, the Agents chip panel's read. */
+const CALL_MESSAGE_ROWS = {
+  kinds: ['message'],
+  said: 'text',
+} as const satisfies { kinds: readonly ItemKind[]; said: 'text' };
+
+/**
+ * A callee's steps: its words, its reasoning and its named tool calls — never a
+ * tool's result, which repeats its call.
+ */
+const CALL_STEP_ROWS = {
+  kinds: ['message', 'reasoning', 'tool_call'],
+  said: { message: 'text', reasoning: 'text', tool_call: 'name' },
+} as const satisfies {
+  kinds: readonly ItemKind[];
+  said: Partial<Record<ItemKind, 'name' | 'text'>>;
+};
+
 /**
  * One page of a run's transcript together with its ANCHORS — the rows outside
  * the page its rows refer to (`GET /v1/chats/:runId/items`).
@@ -175,11 +193,13 @@ export class ChatHistoryService {
 
   /**
    * The newest words a callee wrote in one conversation, its continuations
-   * included: never a page of the conversation, whose rows are mostly tools, and
-   * read per call off the `(runId, inCall, kind, seq)` index, so a long call is
-   * walked only as far as `limit`. One row past `limit` says whether more exist.
+   * included — with `steps`, its newest steps of any kind (its messages, its
+   * reasoning and its named tool calls, never their results): never a page of
+   * the conversation, and read per call and kind off the
+   * `(runId, inCall, kind, seq)` index, so a long call is walked only as far as
+   * `limit`. One row past `limit` says whether more exist.
    *
-   * TWIN PARSER: `isCalleeMessage` in
+   * TWIN PARSER: `isCalleeRow` in
    * apps/ui/src/renderer/chats/use-recent-call-messages.ts takes the same rows
    * off the socket.
    */
@@ -187,14 +207,14 @@ export class ChatHistoryService {
     runId: string,
     callId: string,
     limit: number,
+    steps = false,
   ): Promise<CallMessagesWire> {
     const keys = await this.conversationKeys(runId, { call: callId });
     if (keys === undefined) {
       return { messages: [], hasOlder: false };
     }
     const rows = await this.itemDao.newestRowsInCalls(runId, keys, {
-      kinds: ['message'],
-      said: 'text',
+      ...(steps ? CALL_STEP_ROWS : CALL_MESSAGE_ROWS),
       ownThread: true,
       limit: limit + 1,
     });

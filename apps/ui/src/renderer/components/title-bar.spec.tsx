@@ -80,6 +80,13 @@ function updateState(patch: Partial<UpdateState>): UpdateState {
     currentVersion: '1.2.3',
     canInstall: true,
     failedPhase: null,
+    lastFailure: null,
+    environment: {
+      os: 'macOS 15.0',
+      arch: 'arm64',
+      installPath: '/Applications/Geniro.app',
+      logPath: '/Users/test/Library/Logs/Geniro/update.log',
+    },
     ...patch,
   };
 }

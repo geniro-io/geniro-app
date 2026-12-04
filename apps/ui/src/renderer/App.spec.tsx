@@ -528,6 +528,13 @@ describe('App — What’s new across an in-app update', () => {
         message: null,
         canInstall: true,
         failedPhase: null,
+        lastFailure: null,
+        environment: {
+          os: 'macOS 15.0',
+          arch: 'arm64',
+          installPath: '/Applications/Geniro.app',
+          logPath: '/Users/test/Library/Logs/Geniro/update.log',
+        },
       });
     });
     await flush();

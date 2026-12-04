@@ -1,0 +1,178 @@
+import { afterAll, describe, expect, it } from 'vitest';
+
+import type { AgentEventBus } from '../../agents/services/agent-events.bus';
+import { ApprovalRegistry } from '../../agents/services/approval-registry';
+import {
+  CodeModeBroker,
+  type CodeModeSink,
+} from '../../agents/services/code-mode.broker';
+import type { ItemKind } from '../../runs/runs.types';
+import type {
+  McpCallContext,
+  McpListContext,
+  McpToolResult,
+} from '../mcp.types';
+import type { ToolFailureFlagsService } from '../services/tool-failure-flags.service';
+import { BaseMcpTool } from '../tools/base-mcp-tool';
+import { CodeModeService } from './code-mode.service';
+import { ScriptSandbox } from './script-sandbox';
+
+const RUN = 'run-code-mode-1';
+const MEMBER = 'agent';
+
+class FakeTool extends BaseMcpTool {
+  constructor(
+    readonly name: string,
+    private readonly answer: () => Promise<McpToolResult>,
+  ) {
+    super();
+  }
+  protected isOffered(): boolean {
+    return true;
+  }
+  protected instructions(): string {
+    return `${this.name}.`;
+  }
+  protected inputSchema(): Record<string, unknown> {
+    return { type: 'object', properties: {} };
+  }
+  protected run(): Promise<McpToolResult> {
+    return this.answer();
+  }
+}
+
+const sandbox = new ScriptSandbox();
+afterAll(() => sandbox.onModuleDestroy());
+
+function setup(sinkOverrides: Partial<CodeModeSink> = {}): {
+  service: CodeModeService;
+  approvals: ApprovalRegistry;
+  rows: { kind: ItemKind; payload: Record<string, unknown> }[];
+  delivered: string[];
+} {
+  const sinks = new CodeModeBroker();
+  const approvals = new ApprovalRegistry();
+  const rows: { kind: ItemKind; payload: Record<string, unknown> }[] = [];
+  const delivered: string[] = [];
+  sinks.register(RUN, MEMBER, {
+    toolCallDeadlineMs: () => null,
+    toolOutputLimitChars: () => 100_000,
+    decide: () => true,
+    persist: (_caller, kind, _role, payload) => {
+      rows.push({ kind, payload });
+      return Promise.resolve(rows.length);
+    },
+    announceAwaiting: () => {},
+    openExecuteCall: () => 'tu-exec',
+    deliverLater: (_caller, text) => {
+      delivered.push(text);
+      return Promise.resolve();
+    },
+    ...sinkOverrides,
+  });
+  const service = new CodeModeService(
+    sandbox,
+    sinks,
+    approvals,
+    {
+      threw: () => {},
+      answered: () => {},
+    } as unknown as ToolFailureFlagsService,
+    { publishUsageSignal: () => {} } as unknown as AgentEventBus,
+  );
+  return { service, approvals, rows, delivered };
+}
+
+function context(): McpCallContext {
+  const list: McpListContext = {
+    runId: RUN,
+    memberId: MEMBER,
+    conversationId: null,
+  };
+  return {
+    ...list,
+    caller: MEMBER,
+    requestId: 7,
+    remote: false,
+    whileCancellable: (call) => call(new AbortController().signal),
+  };
+}
+
+const ok = (text: string) => (): Promise<McpToolResult> =>
+  Promise.resolve({ content: [{ type: 'text', text }], isError: false });
+
+function answerOf(result: McpToolResult): Record<string, unknown> {
+  return JSON.parse(result.content[0]!.text) as Record<string, unknown>;
+}
+
+describe('CodeModeService', () => {
+  it('closes the row of a call that threw inside Geniro and throws it in the script', async () => {
+    const { service, rows } = setup();
+    const broken = new FakeTool('broken', () =>
+      Promise.reject(new Error('disk is full at /secret/path')),
+    );
+    const result = await service.execute(
+      'try { await geniro.broken({}); } catch (e) { return [e.kind, e.message]; }',
+      context(),
+      [broken],
+    );
+
+    expect(answerOf(result).result).toEqual([
+      'tool',
+      'geniro.broken failed inside Geniro',
+    ]);
+    expect(rows.map((row) => row.kind)).toEqual(['tool_call', 'tool_result']);
+    expect(rows[1]!.payload).toMatchObject({ isError: true });
+    expect(JSON.stringify(rows)).not.toContain('/secret/path');
+  });
+
+  it('hands back at the next call once the hand-back time passed while the script computed', async () => {
+    const { service, delivered } = setup({ toolCallDeadlineMs: () => 500 });
+    const chart = new FakeTool('show_chart', ok('drawn'));
+    const result = await service.execute(
+      'const end = Date.now() + 700; while (Date.now() < end) {} await geniro.show_chart({}); return "late";',
+      context(),
+      [chart],
+    );
+
+    expect(answerOf(result)).toMatchObject({
+      error: { kind: 'waiting' },
+      waiting: { tool: 'show_chart' },
+    });
+    await expect.poll(() => delivered).toHaveLength(1);
+    expect(delivered[0]).toContain('geniro.show_chart');
+    expect(delivered[0]).toContain('drawn');
+  });
+
+  it('keeps the logs it returns within the output limit', async () => {
+    const { service } = setup({ toolOutputLimitChars: () => 1_000 });
+    const result = await service.execute(
+      "for (let i = 0; i < 500; i++) console.log('x'.repeat(100)); return 1;",
+      context(),
+      [new FakeTool('noop', ok('{}'))],
+    );
+    const text = result.content[0]!.text;
+
+    expect(text.length).toBeLessThanOrEqual(1_000);
+    expect(text).toContain('[logs truncated]');
+  });
+
+  it('closes the card of a call the script never awaited once the script ends', async () => {
+    const { service, approvals, rows } = setup({ decide: () => null });
+    const remove = new FakeTool('delete_task', ok('deleted'));
+    const result = await service.execute(
+      'geniro.delete_task({ task_id: "t1" }); return "done";',
+      context(),
+      [remove],
+    );
+
+    expect(answerOf(result).result).toBe('done');
+    await expect
+      .poll(() => rows.map((row) => row.kind))
+      .toContain('unanswerable');
+    expect(approvals.listByRun(RUN)).toEqual([]);
+    expect(
+      rows.find((row) => row.kind === 'tool_result')?.payload,
+    ).toMatchObject({ isError: true });
+  });
+});

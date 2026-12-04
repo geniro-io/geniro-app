@@ -7,7 +7,11 @@ import type { ClaudeModeProbe } from '../../agents/adapters/claude/claude.types'
 import { CodexAdapter } from '../../agents/adapters/codex/codex.adapter';
 import { CursorAcpAdapter } from '../../agents/adapters/cursor-acp/cursor-acp.adapter';
 import { AgentAdapterRegistry } from '../../agents/services/agent-adapter.registry';
-import { GENIRO_UI_PREAMBLE } from '../../agents/utils/agent-instructions';
+import { GeniroToolsModeService } from '../../agents/services/geniro-tools-mode.service';
+import {
+  GENIRO_UI_PREAMBLE,
+  GENIRO_UI_PREAMBLE_CODE_MODE,
+} from '../../agents/utils/agent-instructions';
 import { MAX_PARALLEL_AGENTS } from '../utils/parallelism';
 import { CapabilitiesService } from './capabilities.service';
 
@@ -84,6 +88,20 @@ describe('CapabilitiesService', () => {
     expect(subject.capabilitiesWire().hostPreamble).toContain(
       'they are not printed to a terminal',
     );
+  });
+
+  it('serves the code-mode preamble while the user has code mode on', () => {
+    const tools = new GeniroToolsModeService();
+    const subject = new CapabilitiesService(
+      new AgentAdapterRegistry([new ClaudeAdapter()]),
+      tools,
+    );
+
+    expect(subject.capabilitiesWire().hostPreamble).toBe(
+      GENIRO_UI_PREAMBLE_CODE_MODE,
+    );
+    tools.set('classic');
+    expect(subject.capabilitiesWire().hostPreamble).toBe(GENIRO_UI_PREAMBLE);
   });
 
   it('serves the machine ceiling on active callee turns the executor runs at', () => {

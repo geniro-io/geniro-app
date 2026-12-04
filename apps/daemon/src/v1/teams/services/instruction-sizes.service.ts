@@ -1,8 +1,9 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, Optional } from '@nestjs/common';
 
 import type { TurnInstructionInput } from '../../agents/adapters/adapter.types';
 import type { AgentAdapter } from '../../agents/adapters/agent-adapter';
 import { AgentAdapterRegistry } from '../../agents/services/agent-adapter.registry';
+import { GeniroToolsModeService } from '../../agents/services/geniro-tools-mode.service';
 import {
   approxInstructionTokens,
   joinTurnInstructionParts,
@@ -68,7 +69,11 @@ export interface InstructionSizesInput {
  */
 @Injectable()
 export class InstructionSizesService {
-  constructor(private readonly adapters: AgentAdapterRegistry) {}
+  constructor(
+    private readonly adapters: AgentAdapterRegistry,
+    /** Code mode or the classic tools; absent (the positional specs) reads classic. */
+    @Optional() private readonly geniroTools?: GeniroToolsModeService,
+  ) {}
 
   /** {@link measure} for the team editor: with a project's overlay, the team as that project runs it. */
   measureFor(
@@ -126,7 +131,10 @@ export class InstructionSizesService {
       agents: [...this.adapters.all().entries()].map(
         ([agent, adapter]): AgentInstructionSize => ({
           agent,
-          ...measuredParts(adapter, { ...input }),
+          ...measuredParts(adapter, {
+            ...input,
+            geniroTools: this.geniroTools?.mode,
+          }),
         }),
       ),
     };
@@ -156,6 +164,7 @@ export class InstructionSizesService {
         projectInstructions: context.projectInstructions,
         memoryIndex: context.memoryIndex,
         knowledgeIndex: context.knowledgeIndex,
+        geniroTools: this.geniroTools?.mode,
         ...memberInstructionFields(member, {
           blocks: context.blocks,
           callees: context.callees,
@@ -163,6 +172,7 @@ export class InstructionSizesService {
           config: adapter.getConfig(),
           stageMap: context.stageMap,
           serverName: READOUT_SERVER_NAME,
+          geniroTools: this.geniroTools?.mode,
         }),
       },
       // As if the CLI's delivery of the call tools succeeded — the turn the

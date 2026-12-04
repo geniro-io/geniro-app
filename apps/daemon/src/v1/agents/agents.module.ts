@@ -28,6 +28,7 @@ import { AgentOptionsController } from './controllers/agent-options.controller';
 import { ArtifactsController } from './controllers/artifacts.controller';
 import { ChatController } from './controllers/chat.controller';
 import { ChatSearchController } from './controllers/chat-search.controller';
+import { GeniroToolsController } from './controllers/geniro-tools.controller';
 import { GoalsController } from './controllers/goals.controller';
 import { KeptSessionsController } from './controllers/kept-sessions.controller';
 import { McpController } from './controllers/mcp.controller';
@@ -99,6 +100,7 @@ import { ChatTitleService } from './services/chat-title.service';
 import { ChatUploadStoreService } from './services/chat-upload-store.service';
 import { ChatWaterfallService } from './services/chat-waterfall.service';
 import { CliSessionsService } from './services/cli-sessions.service';
+import { CodeModeBroker } from './services/code-mode.broker';
 import { CommandCenterBroker } from './services/command-center.broker';
 import { CommandCenterOpsBroker } from './services/command-center-ops.broker';
 import { CommandEndWakeService } from './services/command-end-wake.service';
@@ -112,6 +114,7 @@ import { FlagBroker } from './services/flag.broker';
 import { FreshSessionContextRecorder } from './services/fresh-session-context.recorder';
 import { GalleryBroker } from './services/gallery.broker';
 import { GalleryImageService } from './services/gallery-image.service';
+import { GeniroToolsModeService } from './services/geniro-tools-mode.service';
 import { GlobalChatSearchService } from './services/global-chat-search.service';
 import { GoalWritersBroker } from './services/goal-writers.broker';
 import { GoalsService } from './services/goals.service';
@@ -241,6 +244,7 @@ import { defaultSpawn } from './utils/spawn-cli';
   controllers: [
     AgentActivityController,
     AgentOptionsController,
+    GeniroToolsController,
     ArtifactsController,
     ChatController,
     GoalsController,
@@ -258,6 +262,7 @@ import { defaultSpawn } from './utils/spawn-cli';
   providers: [
     DesktopOnlyGuard,
     AgentOptionsService,
+    GeniroToolsModeService,
     ArchiveLessonsRegistry,
     ChatShellsService,
     ChatHistoryService,
@@ -328,6 +333,7 @@ import { defaultSpawn } from './utils/spawn-cli';
     CommandCenterBroker,
     CommandCenterOpsBroker,
     ChartBroker,
+    CodeModeBroker,
     ComparisonBroker,
     MetricsBroker,
     GalleryBroker,
@@ -769,6 +775,8 @@ import { defaultSpawn } from './utils/spawn-cli';
     // `show_chart` and its siblings — through these brokers, and the turn
     // that can actually persist the row registers here.
     ChartBroker,
+    // `execute`: the turn lends a code-mode script its approval rule and writers here.
+    CodeModeBroker,
     ProjectInstructionsBroker,
     // For `v1/plugins`, which writes an approved plugin through it, and the
     // MCP host's `save_plugin`.
@@ -934,6 +942,8 @@ import { defaultSpawn } from './utils/spawn-cli';
     ArchiveLessonsRegistry,
     // For the team executor, which hands each member turn the switches the user has pushed.
     AgentOptionsService,
+    // For the MCP listing, the preamble and the team texts: code mode or the classic tools.
+    GeniroToolsModeService,
   ],
 })
 export class AgentsModule {}

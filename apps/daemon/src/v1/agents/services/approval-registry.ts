@@ -44,7 +44,8 @@ export interface PendingApproval {
   deferred?: boolean;
   /**
    * Whether this deferred card stands ACROSS turns — a card another module owns
-   * (`ChatService.raiseOwnedCard`, a team proposal), which a new turn does
+   * (`ChatService.raiseOwnedCard`, a team proposal), or a code-mode script's
+   * call once its `execute` answered (`CodeModeService`), which a new turn does
    * not retire and which counts as `awaiting` only while no turn runs. Absent
    * means false: a question, plan or project card is retired by the next turn.
    *

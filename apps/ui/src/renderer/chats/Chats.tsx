@@ -363,6 +363,7 @@ import {
   needsUser,
   type RunStatusKind,
 } from './run-status';
+import { standsAfterHandBack } from './script-payload';
 import {
   applyFrameGesture,
   createTouchScrollGuard,
@@ -5643,14 +5644,15 @@ export function Chats({
       // the same way. Counted here, every turn beside it read as blocked.
       if (
         streaming &&
-        standsAcrossTurns(payloadString(item.payload, 'toolName'))
+        (standsAcrossTurns(payloadString(item.payload, 'toolName')) ||
+          standsAfterHandBack(item, items))
       ) {
         continue;
       }
       keys.add(liveTextKey(item.memberId));
     }
     return keys;
-  }, [requestRows, openRequestId, streaming]);
+  }, [requestRows, openRequestId, streaming, items]);
   /**
    * EVERY open request, oldest first — lifted OUT of the transcript so none of
    * them can scroll away.

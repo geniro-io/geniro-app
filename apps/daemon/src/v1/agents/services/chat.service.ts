@@ -168,6 +168,7 @@ import {
 } from '../utils/host-command-center';
 import { isHostComparisonCall } from '../utils/host-comparison';
 import { hostEndpointPath } from '../utils/host-endpoint';
+import { isHostExecuteCall } from '../utils/host-execute';
 import { isHostFlagIssueCall } from '../utils/host-flag-issue';
 import { hostGalleryDownloads, isHostGalleryCall } from '../utils/host-gallery';
 import { isHostKnowledgeCall } from '../utils/host-knowledge';
@@ -299,6 +300,7 @@ import {
 } from './browser.broker';
 import { ChartBroker } from './chart.broker';
 import { CliSessionsService } from './cli-sessions.service';
+import { CodeModeBroker, type CodeModeSink } from './code-mode.broker';
 import { CommandCenterBroker } from './command-center.broker';
 import {
   chatWakeOwner,
@@ -310,6 +312,7 @@ import { ConfigDirPinService } from './config-dir-pin.service';
 import { EffortsService } from './efforts.service';
 import { FlagBroker } from './flag.broker';
 import { GalleryBroker } from './gallery.broker';
+import { GeniroToolsModeService } from './geniro-tools-mode.service';
 import { HeldWorkService } from './held-work.service';
 import { failedInside, type HostSinkUnavailable } from './host-sink.broker';
 import { ItemCallIndexService } from './item-call-index.service';
@@ -718,6 +721,8 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
    * takes; dropped when the run's session is torn down.
    */
   private readonly runPosture = new Map<string, ChatApprovalMode | undefined>();
+  /** Per run: the `execute` calls its turn has open, oldest first — what a code-mode script's rows are filed under. */
+  private readonly openExecuteCalls = new Map<string, string[]>();
 
   /**
    * Runs whose `running` badge was put there by an OFF-TURN row rather than by
@@ -1007,6 +1012,10 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
     /** The resource tools' sink and the writes behind their cards. Optional for the positional specs. */
     @Optional() private readonly resourceCards?: ResourceCardBroker,
     @Optional() private readonly resourceWrites?: ResourceCardService,
+    /** `execute`'s sink. Optional for the positional specs. */
+    @Optional() private readonly codeModeSinks?: CodeModeBroker,
+    /** Code mode or the classic tools; absent (the positional specs) reads classic. */
+    @Optional() private readonly geniroToolsMode?: GeniroToolsModeService,
   ) {}
 
   /**
@@ -6811,6 +6820,9 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
         // A step writes one line into this run's own history: `isHostMilestoneCall`.
         isHostMilestoneCall(hostServerName, toolName) ||
         isHostChartCall(hostServerName, toolName) ||
+        // Running a script decides nothing: each Geniro call it makes is held
+        // to this same rule on its own (`CodeModeService`).
+        isHostExecuteCall(hostServerName, toolName) ||
         (isHostGalleryCall(hostServerName, toolName) &&
           !hostGalleryDownloads(input)) ||
         (isHostUiCall(hostServerName, toolName) && !hostUiDownloads(input)) ||
@@ -7961,6 +7973,29 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
       if (disposeAnalysis !== null && !analysisDiesWithTurn) {
         this.keptHostTools.get(runId)?.push(disposeAnalysis);
       }
+      // A script's calls are held to the same rule the CLI's own calls are,
+      // read at each call so a chip moved mid-run applies to the next one.
+      const disposeCodeMode =
+        mcpEndpoint && this.codeModeSinks !== undefined
+          ? this.codeModeSinks.register(
+              runId,
+              SINGLE_AGENT_NODE,
+              this.codeModeSinkOf(runId, adapter, (toolName, input) =>
+                autoApproves(
+                  toolName,
+                  this.runPosture.get(runId) ?? approvalMode,
+                  input,
+                )
+                  ? true
+                  : runsReadOnly(run)
+                    ? false
+                    : null,
+              ),
+            )
+          : null;
+      if (disposeCodeMode !== null) {
+        this.keptHostTools.get(runId)?.push(disposeCodeMode);
+      }
       const disposeProjectChat =
         mcpEndpoint && isProjectChat(run) && this.projectChats !== undefined
           ? this.projectChats.register(runId, SINGLE_AGENT_NODE, {
@@ -8057,6 +8092,7 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
           taskInstructions,
           teamInstructions,
           agentOptions,
+          geniroTools: this.geniroToolsMode?.mode ?? 'classic',
           resumeSessionId,
           // Only ever set alongside a resume id — `retry` refuses the pairing
           // without one, since a resume-only turn on a fresh session opens a
@@ -8469,6 +8505,12 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
               // its sub-agents — which stands until the parent itself does
               // something else.
               openMainTools.set(event.id, event.name);
+              if (isHostExecuteCall(hostServerName, event.name)) {
+                this.openExecuteCalls.set(runId, [
+                  ...(this.openExecuteCalls.get(runId) ?? []),
+                  event.id,
+                ]);
+              }
               this.announceActivity(runId, runningToolActivity());
             }
             if (
@@ -8501,6 +8543,7 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
               // time, so retiring the phrase on the first of them reports a
               // still-running `Edit` as idle — see `openMainTools`.
               openMainTools.delete(event.id);
+              this.forgetExecuteCall(runId, event.id);
               this.announceActivity(
                 runId,
                 runningToolActivity() ?? idleActivity(),
@@ -9571,6 +9614,50 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
       dispose();
     }
     this.keptHostTools.delete(runId);
+    this.openExecuteCalls.delete(runId);
+  }
+
+  private forgetExecuteCall(runId: string, callId: string): void {
+    const open = this.openExecuteCalls.get(runId);
+    if (open !== undefined) {
+      this.openExecuteCalls.set(
+        runId,
+        open.filter((id) => id !== callId),
+      );
+    }
+  }
+
+  /**
+   * What a chat lends a code-mode script (`CodeModeSink`): its CLI's limits,
+   * `decide` — the run's own approval rule — its row writer, and its next
+   * message for a call the script stopped waiting on.
+   */
+  private codeModeSinkOf(
+    runId: string,
+    adapter: AgentAdapter,
+    decide: (toolName: string, input: unknown) => boolean | null,
+  ): CodeModeSink {
+    return {
+      toolCallDeadlineMs: () => adapter.getConfig().mcp.toolCallDeadlineMs,
+      toolOutputLimitChars: () => adapter.getConfig().mcp.toolOutputLimitChars,
+      decide: (_caller, toolName, input) => decide(toolName, input),
+      persist: async (_caller, kind, role, payload) =>
+        (
+          await this.persist(
+            this.em.fork(),
+            runId,
+            await this.seqs.reserve(runId),
+            kind,
+            role,
+            payload,
+          )
+        ).seq,
+      announceAwaiting: () => this.announceAwaiting(runId),
+      openExecuteCall: () => this.openExecuteCalls.get(runId)?.at(-1) ?? null,
+      deliverLater: async (_caller, text) => {
+        await this.sendMessage(runId, text);
+      },
+    };
   }
 
   /**

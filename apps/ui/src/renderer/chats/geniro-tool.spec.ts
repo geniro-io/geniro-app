@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import {
   BROWSER_HOST_CARD,
   GENIRO_BROWSER_TOOLS,
+  geniroBareToolOf,
   geniroBrowserToolOf,
   geniroCardKindOf,
   geniroKnowledgeToolOf,
@@ -265,5 +266,24 @@ describe('in-app browser tools', () => {
 
   it('lets a relayed thread question stand across turns', () => {
     expect(standsAcrossTurns(THREAD_QUESTION_CARD)).toBe(true);
+  });
+});
+
+describe('execute', () => {
+  it('draws the script card in both spellings, and hides its call row', () => {
+    expect(geniroCardKindOf(`mcp__${SERVER}__execute`, RUN)).toBe('script');
+    expect(geniroCardKindOf(`${SERVER}-execute: execute`, RUN)).toBe('script');
+    expect(isGeniroCardKind('script')).toBe(true);
+  });
+
+  it('reads the bare name of any tool on the run’s own server', () => {
+    expect(geniroBareToolOf(`mcp__${SERVER}__list_tasks`, RUN)).toBe(
+      'list_tasks',
+    );
+    expect(geniroBareToolOf(`${SERVER}-list_tasks: list_tasks`, RUN)).toBe(
+      'list_tasks',
+    );
+    expect(geniroBareToolOf(`mcp__geniro-mine__list_tasks`, RUN)).toBeNull();
+    expect(geniroBareToolOf(`mcp__linear__list_tasks`, RUN)).toBeNull();
   });
 });

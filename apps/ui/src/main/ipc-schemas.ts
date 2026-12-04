@@ -586,6 +586,8 @@ export const settingsPatchSchema = z.strictObject({
   agentOptions: z
     .partialRecord(cliKind, z.record(z.string().min(1).max(128), z.boolean()))
     .optional(),
+  // The tools mode every agent is given; the daemon's `GeniroToolsModeSchema` in chat.types.ts is its twin.
+  geniroTools: z.enum(['code', 'classic']).optional(),
   collapseToolSteps: z.boolean().optional(),
   // The user's own prose — no length limit, but screened for CONTROL
   // CHARACTERS: the value ends up in a spawned CLI's argv, node rejects a NUL

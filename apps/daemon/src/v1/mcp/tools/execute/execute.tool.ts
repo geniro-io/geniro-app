@@ -1,0 +1,61 @@
+import { HOST_EXECUTE_TOOL } from '../../../agents/chat.types';
+import type { GeniroToolsModeService } from '../../../agents/services/geniro-tools-mode.service';
+import { ALWAYS_LOADED_TOOL_META } from '../../../teams/teams.types';
+import { apiIndex, offeredFunctions } from '../../code-mode/api-catalog';
+import type { CodeModeService } from '../../code-mode/code-mode.service';
+import type {
+  McpCallContext,
+  McpListContext,
+  McpTool,
+  McpToolResult,
+} from '../../mcp.types';
+import { BaseMcpTool } from '../base-mcp-tool';
+import { readToolArgs } from '../tool-args';
+import { executeInstructions } from './execute.instructions';
+import { ExecuteArgsSchema, executeSchema } from './execute.schema';
+
+/**
+ * `execute` — code mode's one tool: runs an agent-written script whose
+ * `geniro` object calls every tool this agent is offered. Offered in code
+ * mode only, in place of the tools it reaches (`gatedForToolsMode`).
+ */
+export class ExecuteTool extends BaseMcpTool {
+  readonly name = HOST_EXECUTE_TOOL;
+  protected readonly meta: Record<string, unknown> | null =
+    ALWAYS_LOADED_TOOL_META;
+
+  constructor(
+    private readonly codeMode: CodeModeService,
+    private readonly mode: Pick<GeniroToolsModeService, 'mode'>,
+    /** Every other tool, as the classic listing would offer it. */
+    private readonly api: () => readonly McpTool[],
+  ) {
+    super();
+  }
+
+  protected isOffered(context: McpListContext): boolean {
+    return (
+      this.mode.mode === 'code' &&
+      offeredFunctions(this.api(), context).size > 0
+    );
+  }
+
+  protected instructions(context: McpListContext): string {
+    return executeInstructions(apiIndex(offeredFunctions(this.api(), context)));
+  }
+
+  protected inputSchema(): Record<string, unknown> {
+    return executeSchema();
+  }
+
+  protected async run(
+    args: Record<string, unknown>,
+    context: McpCallContext,
+  ): Promise<McpToolResult> {
+    const read = readToolArgs(ExecuteArgsSchema.strict(), args);
+    if (!read.ok) {
+      return this.invalidArgs(read.error);
+    }
+    return this.codeMode.execute(read.query.code, context, this.api());
+  }
+}

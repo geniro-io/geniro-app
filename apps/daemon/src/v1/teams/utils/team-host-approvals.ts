@@ -1,0 +1,41 @@
+import { isHostArtifactAnswersCall } from '../../agents/utils/host-artifact';
+import { isHostBrowserCall } from '../../agents/utils/host-browser';
+import { isHostExecuteCall } from '../../agents/utils/host-execute';
+import { isHostFlagIssueCall } from '../../agents/utils/host-flag-issue';
+import { isHostKnowledgeCall } from '../../agents/utils/host-knowledge';
+import { isHostMemoryCall } from '../../agents/utils/host-memory';
+import { isHostMilestoneCall } from '../../agents/utils/host-milestone';
+import { isHostProjectInstructionsCall } from '../../agents/utils/host-project-instructions';
+import { isHostQuestionCall } from '../../agents/utils/host-question';
+import { isHostResourceCall } from '../../agents/utils/host-resource-card';
+import { isHostAnswerReviewCommentCall } from '../../agents/utils/host-review-comments';
+import { isHostTeamProposalCall } from '../../agents/utils/host-teams';
+
+/**
+ * The geniro tools a team member calls at every approval level, as a chat
+ * does: the shared memory and the knowledge store, whose limits live in their
+ * services (`isHostMemoryCall`, `isHostKnowledgeCall`); reading back the run's
+ * own page answers (`isHostArtifactAnswersCall`); a step, which writes only
+ * its own row (`isHostMilestoneCall`); the lead's `propose_team`,
+ * `save_project_instructions` and resource tools, whose own card is the gate;
+ * and `execute`, whose every call is held to this rule on its own.
+ */
+export function teamApprovesHostTool(
+  serverName: string,
+  toolName: string,
+): boolean {
+  return (
+    isHostMemoryCall(serverName, toolName) ||
+    isHostFlagIssueCall(serverName, toolName) ||
+    isHostQuestionCall(serverName, toolName) ||
+    isHostKnowledgeCall(serverName, toolName) ||
+    isHostArtifactAnswersCall(serverName, toolName) ||
+    isHostAnswerReviewCommentCall(serverName, toolName) ||
+    isHostBrowserCall(serverName, toolName) ||
+    isHostMilestoneCall(serverName, toolName) ||
+    isHostTeamProposalCall(serverName, toolName) ||
+    isHostProjectInstructionsCall(serverName, toolName) ||
+    isHostResourceCall(serverName, toolName) ||
+    isHostExecuteCall(serverName, toolName)
+  );
+}

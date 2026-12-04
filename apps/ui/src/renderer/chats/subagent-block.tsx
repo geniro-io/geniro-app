@@ -85,6 +85,7 @@ const OPENS_BLOCK = {
   surface: true,
   'browser-screenshot': true,
   'thread-start': true,
+  script: true,
   artifact: true,
   // Never filed under a delegate — see the `action` arm of `groupTranscript`.
   action: false,
@@ -133,6 +134,7 @@ const CARD_NOUN = {
   surface: 'a card',
   'browser-screenshot': 'a screenshot',
   'thread-start': 'a new thread',
+  script: 'a script',
   artifact: 'a page',
   action: 'a button',
   workflow: 'a workflow',

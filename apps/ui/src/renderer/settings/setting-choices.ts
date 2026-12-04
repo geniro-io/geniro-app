@@ -1,6 +1,7 @@
 import type {
   KnowledgeAgentWrites,
   MemorySettings,
+  Settings,
 } from '../../shared/contracts';
 import type { SelectGroup } from '../components/ui/select';
 
@@ -54,6 +55,15 @@ export function archiveRetentionDaysOf(
   const days = Number(value);
   return Number.isInteger(days) ? days : undefined;
 }
+
+/** Settings → Agents → Geniro tools, as its segmented control words them. */
+export const GENIRO_TOOLS_OPTIONS: readonly {
+  id: Settings['geniroTools'];
+  label: string;
+}[] = [
+  { id: 'code', label: 'Code mode' },
+  { id: 'classic', label: 'Classic tools' },
+];
 
 /** Settings → Memory → Agent notes, as its segmented control words them. */
 export const MEMORY_AGENT_WRITES: readonly {

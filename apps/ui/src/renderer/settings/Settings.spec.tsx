@@ -1422,6 +1422,54 @@ describe('Settings — custom instructions', () => {
   });
 });
 
+describe('Settings — Geniro tools', () => {
+  const toolsButton = (label: string): HTMLButtonElement => {
+    const group = container.querySelector(
+      '[role="group"][aria-label="Geniro tools"]',
+    );
+    const button = [...(group?.querySelectorAll('button') ?? [])].find(
+      (b) => b.textContent === label,
+    );
+    expect(button).toBeDefined();
+    return button!;
+  };
+
+  it('offers code mode as the default and saves classic tools as the whole choice', async () => {
+    await mount('agents');
+
+    expect(toolsButton('Code mode').getAttribute('aria-pressed')).toBe('true');
+    expect(toolsButton('Classic tools').getAttribute('aria-pressed')).toBe(
+      'false',
+    );
+
+    await act(async () => {
+      toolsButton('Classic tools').dispatchEvent(
+        new MouseEvent('click', { bubbles: true }),
+      );
+    });
+
+    expect(geniro.updateSettings).toHaveBeenCalledWith(
+      expect.objectContaining({ geniroTools: 'classic' }),
+    );
+    expect(toolsButton('Classic tools').getAttribute('aria-pressed')).toBe(
+      'true',
+    );
+  });
+
+  it('shows the mode the user saved', async () => {
+    geniro.getSettings.mockResolvedValueOnce({
+      ...settings,
+      geniroTools: 'classic',
+    });
+    await mount('agents');
+
+    expect(toolsButton('Classic tools').getAttribute('aria-pressed')).toBe(
+      'true',
+    );
+    expect(toolsButton('Code mode').getAttribute('aria-pressed')).toBe('false');
+  });
+});
+
 describe('Settings — CLI sign-in', () => {
   /** The cursor row is collapsed at rest — its Sign in control renders only
    *  once the row is expanded. */

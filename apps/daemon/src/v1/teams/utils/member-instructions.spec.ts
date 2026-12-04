@@ -110,6 +110,15 @@ describe('callSurfaceText', () => {
     );
   });
 
+  it('names geniro.call_agent inside execute when the caller is in code mode', () => {
+    const text = callSurfaceText([dev], null, false, server, 'code');
+
+    expect(text).toContain(
+      'May call (via geniro.call_agent(input) inside the execute tool of MCP server geniro-ab12cd34; geniro.await_agent collects async results):',
+    );
+    expect(text).not.toContain('listed as mcp__');
+  });
+
   it('says the caller cannot escalate when its CLI has no question tool', () => {
     expect(callSurfaceText([dev], null, false, server)).toContain(
       'you cannot escalate to the user',

@@ -1,7 +1,8 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, Optional } from '@nestjs/common';
 
 import { AgentAdapterRegistry } from '../../agents/services/agent-adapter.registry';
-import { GENIRO_UI_PREAMBLE } from '../../agents/utils/agent-instructions';
+import { GeniroToolsModeService } from '../../agents/services/geniro-tools-mode.service';
+import { geniroUiPreamble } from '../../agents/utils/agent-instructions';
 import type {
   AgentApprovalCapability,
   AgentBackgroundWorkNote,
@@ -25,7 +26,11 @@ import { MAX_PARALLEL_AGENTS } from '../utils/parallelism';
  */
 @Injectable()
 export class CapabilitiesService {
-  constructor(private readonly adapters: AgentAdapterRegistry) {}
+  constructor(
+    private readonly adapters: AgentAdapterRegistry,
+    /** Code mode or the classic tools; absent (the positional specs) reads classic. */
+    @Optional() private readonly geniroTools?: GeniroToolsModeService,
+  ) {}
 
   capabilitiesWire(): CapabilitiesWire {
     return {
@@ -39,9 +44,9 @@ export class CapabilitiesService {
       modelEfforts: this.modelEffortCapabilities(),
       options: this.optionCapabilities(),
       mcpAllowLists: this.mcpAllowListCapabilities(),
-      // Served verbatim from the one constant the adapters compose, so the
-      // Settings preview cannot describe a preamble the CLIs stopped getting.
-      hostPreamble: GENIRO_UI_PREAMBLE,
+      // Served verbatim from what the adapters compose for the current mode, so
+      // the Settings preview cannot describe a preamble the CLIs stopped getting.
+      hostPreamble: geniroUiPreamble(this.geniroTools?.mode),
       backgroundWorkNotes: this.backgroundWorkNotes(),
       maxActiveTurnsCeiling: MAX_PARALLEL_AGENTS,
     };

@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import {
   HOST_ARCHIVE_THREADS_TOOL,
   HOST_RESTORE_THREADS_TOOL,
+  HOST_START_THREAD_TOOL,
   HOST_TELL_THREADS_TOOL,
 } from '../../agents/chat.types';
 import { composeManagerBrief, type RosterBriefLine } from './manager-brief';
@@ -87,6 +88,52 @@ describe('composeManagerBrief', () => {
     expect(brief).toContain(
       `Restore archived threads with \`${HOST_RESTORE_THREADS_TOOL}\` the same way: only when the user asks you to in their own words`,
     );
+  });
+
+  it('opens with the dispatcher rule right after the title and intro, ahead of the how-to, the roster and the standing instructions', () => {
+    const brief = composeManagerBrief(ROSTER, 'Answer in Russian.');
+    const rule = brief.indexOf(
+      '## First rule: you dispatch, you never do the work',
+    );
+
+    expect(brief.match(/^## .*$/m)?.[0]).toBe(
+      '## First rule: you dispatch, you never do the work',
+    );
+    expect(rule).toBeGreaterThan(
+      brief.indexOf('# You are the command center manager'),
+    );
+    expect(rule).toBeLessThan(brief.indexOf('## How to work'));
+    expect(rule).toBeLessThan(brief.indexOf('## Roster'));
+    expect(rule).toBeLessThan(
+      brief.indexOf("## The user's standing instructions for you"),
+    );
+  });
+
+  it('states the dispatcher rule and names the thread tools by wire name inside that section', () => {
+    const brief = composeManagerBrief(ROSTER);
+    const rule = brief.slice(
+      brief.indexOf('## First rule'),
+      brief.indexOf('## How to work'),
+    );
+
+    expect(rule).toContain(
+      'You are a dispatcher. You never do the work yourself: you always hand it to a thread.',
+    );
+    expect(rule).toContain(
+      'A bare link to a pull request, a ticket or a Slack message is a request in itself: start a thread for it.',
+    );
+    expect(rule).toContain(
+      'Unsure whether it is work or a lookup? It is work: delegate it.',
+    );
+    expect(rule).toContain(`\`${HOST_START_THREAD_TOOL}\``);
+    expect(rule).toContain(`\`${HOST_TELL_THREADS_TOOL}\``);
+  });
+
+  it('no longer tells the manager it does no coding, or that it starts threads only when asked', () => {
+    const brief = composeManagerBrief(ROSTER);
+
+    expect(brief).not.toContain('You do no coding yourself');
+    expect(brief).not.toContain('start new threads when asked');
   });
 
   it("closes with the user's standing instructions under their own heading", () => {

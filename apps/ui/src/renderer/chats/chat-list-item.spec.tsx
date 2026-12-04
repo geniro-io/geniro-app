@@ -695,8 +695,8 @@ describe('ChatListItem', () => {
         );
         const classes = container.querySelector('li')!.className.split(/\s+/);
         expect(classes).toContain('before:absolute');
-        expect(classes).toContain('before:top-2');
-        expect(classes).toContain('before:bottom-2');
+        expect(classes).toContain('before:top-[8px]');
+        expect(classes).toContain('before:bottom-[8px]');
         expect(classes).toContain('before:left-0');
         expect(classes).toContain('before:w-[3px]');
         expect(classes).toContain('before:bg-primary');

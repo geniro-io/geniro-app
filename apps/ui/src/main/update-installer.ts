@@ -161,7 +161,10 @@ function removeTree(path: string): Promise<void> {
 const SCRATCH_PREFIX = 'update-';
 const BACKUP_SUFFIX = '.old-';
 const STAGED_SUFFIX = '.new-';
-/** `<workDir>/partial-<version>/` holds a download until it is unpacked. */
+/**
+ * `<workDir>/partial-<version>/` holds a download until it is staged, so a retry
+ * after any later failure reuses the bytes; another version's is removed.
+ */
 const PARTIAL_PREFIX = 'partial-';
 
 /**

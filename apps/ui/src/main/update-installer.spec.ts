@@ -431,8 +431,9 @@ describe('stageUpdate', () => {
     // Nothing was staged beside the app, and the app itself is untouched.
     expect(await readdir(join(root, 'Applications'))).toEqual(['Geniro.app']);
     expect(await installedVersion()).toBe('installed-1.3.0');
-    // And the scratch is gone — the `finally` runs on this path too.
-    expect(await readdir(workDir)).toEqual([]);
+    // The scratch is gone — the `finally` runs on this path too — and only the
+    // verified archive stays, for the retry.
+    expect(await readdir(workDir)).toEqual(['partial-1.4.0']);
     // The signal reaches `ditto` itself, so a copy already running is killed
     // rather than left to finish into a bundle nobody is waiting for.
     expect(mocks.ditto.mock.calls[0]?.[2]?.signal).toBe(aborter.signal);

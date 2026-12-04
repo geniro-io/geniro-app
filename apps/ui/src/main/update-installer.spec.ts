@@ -517,7 +517,11 @@ describe('sweepUpdateDebris', () => {
     // Not ours, and never touched: the match is on the names this file writes.
     await mkdir(join(workDir, 'something-else'), { recursive: true });
 
-    const removed = await sweepUpdateDebris({ workDir, bundlePath });
+    const removed = await sweepUpdateDebris({
+      workDir,
+      bundlePath,
+      currentVersion: '1.3.0',
+    });
 
     expect(removed.sort()).toEqual(
       [
@@ -533,6 +537,27 @@ describe('sweepUpdateDebris', () => {
     expect(await installedVersion()).toBe('installed-1.3.0');
   });
 
+  it('removes partial downloads of this version or an older one, keeps a newer one, and names what it removed', async () => {
+    for (const version of ['1.3.0', '1.4.0', '1.5.0']) {
+      await mkdir(join(workDir, `partial-${version}`), { recursive: true });
+      await writeFile(
+        join(workDir, `partial-${version}`, ZIP_NAME),
+        'a download',
+      );
+    }
+
+    const removed = await sweepUpdateDebris({
+      workDir,
+      bundlePath,
+      currentVersion: '1.4.0',
+    });
+
+    expect(removed.sort()).toEqual(
+      [join(workDir, 'partial-1.3.0'), join(workDir, 'partial-1.4.0')].sort(),
+    );
+    expect(await readdir(workDir)).toEqual(['partial-1.5.0']);
+  });
+
   it("removes a release an earlier launch staged and never applied — never this launch's own", async () => {
     // A launch that crashed or was force-quit never reaches the quit that
     // applies its staging, and nothing else would ever remove it. This
@@ -540,7 +565,11 @@ describe('sweepUpdateDebris', () => {
     await mkdir(`${bundlePath}.new-111`, { recursive: true });
     await mkdir(stagedBundlePath(bundlePath), { recursive: true });
 
-    const removed = await sweepUpdateDebris({ workDir, bundlePath });
+    const removed = await sweepUpdateDebris({
+      workDir,
+      bundlePath,
+      currentVersion: '1.3.0',
+    });
 
     expect(removed).toEqual([`${bundlePath}.new-111`]);
     expect((await readdir(join(root, 'Applications'))).sort()).toEqual(
@@ -587,7 +616,11 @@ describe('sweepUpdateDebris', () => {
         });
       }
     })();
-    const removed = await sweepUpdateDebris({ workDir, bundlePath });
+    const removed = await sweepUpdateDebris({
+      workDir,
+      bundlePath,
+      currentVersion: '1.3.0',
+    });
     sampling = false;
     await sampler;
 
@@ -615,7 +648,11 @@ describe('sweepUpdateDebris', () => {
     // tell them apart rather than reporting whatever it walked.
     unremovable.add(locked);
 
-    const removed = await sweepUpdateDebris({ workDir, bundlePath });
+    const removed = await sweepUpdateDebris({
+      workDir,
+      bundlePath,
+      currentVersion: '1.3.0',
+    });
 
     expect(removed).toEqual([join(workDir, 'update-ok')]);
     // The real observable, not the injector's own say-so: the directory the
@@ -628,6 +665,7 @@ describe('sweepUpdateDebris', () => {
       await sweepUpdateDebris({
         workDir: join(root, 'never-downloaded-anything'),
         bundlePath,
+        currentVersion: '1.3.0',
       }),
     ).toEqual([]);
   });

@@ -5,6 +5,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { BottomTabBar, phoneTabOf } from './bottom-tab-bar';
 import type { AppView } from './nav-rail';
+import { registerOverlayCloser } from './overlay-closers';
 
 (
   globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
@@ -58,6 +59,21 @@ const tabNamed = (el: HTMLElement, name: string): HTMLButtonElement =>
   tabs(el).find((tab) => tab.getAttribute('aria-label')?.startsWith(name))!;
 
 describe('BottomTabBar', () => {
+  it('closes the overlays open before it navigates to the tab pressed', () => {
+    const order: string[] = [];
+    const unregister = registerOverlayCloser(() => order.push('close'));
+    const el = render('chats', {
+      onNavigate: (next) => order.push(`navigate ${next}`),
+    });
+
+    act(() => {
+      tabNamed(el, 'More').click();
+    });
+
+    expect(order).toEqual(['close', 'navigate more']);
+    unregister();
+  });
+
   it('offers exactly five tabs in order, each with its visible label', () => {
     const visible = tabs(render('chats')).map(
       (tab) => tab.querySelector('span[aria-hidden="true"]')?.textContent,

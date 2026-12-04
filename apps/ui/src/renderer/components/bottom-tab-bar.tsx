@@ -1,5 +1,6 @@
 import { navAnnouncement, NavCount } from './nav-count';
 import { type AppView, MORE_ITEMS, PHONE_TABS } from './nav-rail';
+import { closeOverlays } from './overlay-closers';
 import { cn } from './ui/utils';
 import { useSoftKeyboardOpen } from './use-soft-keyboard-open';
 
@@ -69,7 +70,10 @@ export function BottomTabBar({
             aria-label={navAnnouncement(item.label, count, detail)}
             title={navAnnouncement(item.label, 0, detail)}
             aria-current={active ? 'page' : undefined}
-            onClick={() => onNavigate(item.view)}
+            onClick={() => {
+              closeOverlays();
+              onNavigate(item.view);
+            }}
             className={cn(
               'relative flex min-w-0 flex-1 flex-col items-center justify-center gap-[3px] text-[10.5px] leading-[13px] font-medium outline-none transition-colors duration-fast ease-standard focus-visible:bg-accent',
               active ? 'text-foreground' : 'text-hint',

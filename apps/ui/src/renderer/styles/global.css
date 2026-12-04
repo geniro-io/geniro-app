@@ -356,6 +356,17 @@
     both;
 }
 
+/* A composer shelf row: the ends the chips run off fade. */
+@utility shelf-fade {
+  mask-image: linear-gradient(
+    to right,
+    transparent 0,
+    #000 var(--shelf-fade-start),
+    #000 calc(100% - var(--shelf-fade-end)),
+    transparent 100%
+  );
+}
+
 @utility animate-sheet-in-up {
   animation: slide-in-up var(--motion-panel) var(--motion-ease);
 }

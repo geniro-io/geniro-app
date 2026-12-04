@@ -1,6 +1,7 @@
 import { ChevronLeft, X } from 'lucide-react';
 import * as React from 'react';
 
+import { useBottomTabBarShown } from './bottom-tab-bar';
 import { Button } from './ui/button';
 import { pushEscapeLayer } from './ui/escape-layers';
 import { PANEL_EXIT_MS, usePresence } from './ui/use-presence';
@@ -96,6 +97,7 @@ export function SideSheet({
   }, [open, close]);
 
   const narrow = useNarrowViewport();
+  const tabBarShown = useBottomTabBarShown();
 
   if (!mounted) {
     return null;
@@ -131,7 +133,8 @@ export function SideSheet({
             : 'relative h-full min-h-0 shrink-0',
           leaving ? 'animate-sheet-out-right' : 'animate-sheet-in-right',
           page &&
-            'max-sm:fixed max-sm:inset-0 max-sm:z-40 max-sm:!w-full max-sm:border-l-0 max-sm:bg-background',
+            'max-sm:fixed max-sm:inset-x-0 max-sm:top-0 max-sm:z-40 max-sm:!w-full max-sm:border-l-0 max-sm:bg-background',
+          page && (tabBarShown ? 'max-sm:bottom-tab-bar' : 'max-sm:bottom-0'),
           className,
         )}>
         {resizeHandle}

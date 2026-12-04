@@ -1,7 +1,6 @@
 import {
   Archive,
   History,
-  Inbox,
   Info,
   Layers,
   MessageSquare,
@@ -59,10 +58,6 @@ import {
   archiveWorkOf,
   useArchiveThread,
 } from '../components/archive-thread-dialog';
-import {
-  ATTENTION_CHIP_CLASS,
-  ATTENTION_CHIP_ICON_CLASS,
-} from '../components/attention-chip';
 import { CountBadge } from '../components/count-badge';
 import { EmptyState } from '../components/empty-state';
 import { ErrorBanner } from '../components/error-banner';
@@ -108,6 +103,7 @@ import {
 } from './card-view';
 import { workingThreadsInGraphOrder } from './graph-order';
 import type { GraphFocus } from './graph-view';
+import { InboxToggle } from './inbox-toggle';
 import { ManagerDock } from './manager-dock';
 import { ManagerStart } from './manager-start';
 import { ManagerStateChip } from './manager-state-chip';
@@ -961,42 +957,13 @@ export function CommandCenter({
   );
   const legendAttentions = graphThreads.map((thread) => thread.view.attention);
   const needsToggle = (
-    <button
-      type="button"
-      data-slot="command-center-needs-toggle"
-      data-waiting={needsCount > 0 ? '' : undefined}
-      aria-haspopup="dialog"
-      aria-expanded={galleryOpen}
-      aria-label={
-        narrow ? `Inbox${needsCount === 0 ? '' : `, ${needsCount}`}` : undefined
-      }
-      title={
-        needsSplit === ''
-          ? 'Your inbox is empty'
-          : `In your inbox: ${needsSplit}`
-      }
-      onClick={() => setGalleryOpen(true)}
-      className={cn(
-        'inline-flex h-control shrink-0 cursor-pointer items-center gap-[6px] rounded-lg px-[10px] text-[12.5px] font-medium whitespace-nowrap transition-colors duration-fast ease-standard focus-outline is-active:opacity-72',
-        needsCount > 0
-          ? ATTENTION_CHIP_CLASS
-          : 'text-muted-foreground is-hover:bg-card is-hover:text-foreground',
-        narrow && 'h-[34px] px-[9px]',
-      )}>
-      <Inbox
-        aria-hidden="true"
-        className={cn(
-          'size-[14px]',
-          needsCount > 0 && ATTENTION_CHIP_ICON_CLASS,
-        )}
-      />
-      {narrow ? null : <span>Inbox</span>}
-      {needsCount === 0 ? null : (
-        <span data-slot="command-center-needs-count" className="flex">
-          <CountBadge count={needsCount} />
-        </span>
-      )}
-    </button>
+    <InboxToggle
+      count={needsCount}
+      split={needsSplit}
+      open={galleryOpen}
+      phone={narrow}
+      onOpen={() => setGalleryOpen(true)}
+    />
   );
   const timelineToggle = (
     <Button
@@ -1151,6 +1118,7 @@ export function CommandCenter({
                           />
                         )
                       }
+                      actions={narrow ? needsToggle : null}
                       open={chatOpen}
                       phone={narrow}
                       initialRect={managerWindowRect}

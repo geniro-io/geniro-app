@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { afterPopstate } from '../../__tests__/after-popstate';
 import { stubTopLayer } from '../../__tests__/stub-top-layer';
+import { closeOverlays } from '../overlay-closers';
 import { Dialog } from './dialog';
 import { Popover } from './popover';
 import { Select } from './select';
@@ -786,5 +787,103 @@ describe('Dialog — full screen', () => {
 
     expect(back).not.toHaveBeenCalled();
     expect(onClose).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('Dialog — the phone tab bar', () => {
+  const overlayOf = (): HTMLElement =>
+    document.body.querySelector<HTMLElement>(
+      '[role="dialog"][aria-modal="true"]',
+    )!;
+
+  function renderPhoneDialog(
+    props: {
+      fullScreen?: boolean;
+      dismissible?: boolean;
+      onClose?: () => void;
+    } = {},
+  ): void {
+    act(() => {
+      root.render(
+        <>
+          <textarea data-slot="composer" />
+          <Dialog
+            open
+            title="Rename chat"
+            onClose={props.onClose ?? vi.fn()}
+            fullScreen={props.fullScreen}
+            dismissible={props.dismissible}>
+            <p>Body</p>
+          </Dialog>
+        </>,
+      );
+    });
+  }
+
+  it('ends above the tab bar below sm while the keyboard is down, and does not stretch under it', () => {
+    renderPhoneDialog({ fullScreen: true });
+
+    expect(overlayOf().classList).toContain('max-sm:bottom-tab-bar');
+    expect(overlayOf().classList).toContain('max-sm:h-auto');
+  });
+
+  it('reaches the bottom edge while the keyboard is up', () => {
+    vi.stubGlobal(
+      'matchMedia',
+      vi.fn((query: string) => ({
+        matches: query === '(pointer: coarse)',
+        addEventListener: () => {},
+        removeEventListener: () => {},
+      })),
+    );
+    try {
+      renderPhoneDialog({ fullScreen: true });
+      act(() => {
+        container
+          .querySelector<HTMLTextAreaElement>('[data-slot="composer"]')!
+          .focus();
+      });
+
+      expect(overlayOf().classList).not.toContain('max-sm:bottom-tab-bar');
+      expect(overlayOf().classList).toContain('inset-0');
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it('keeps a non-dismissible dialog covering the whole screen', () => {
+    renderPhoneDialog({ fullScreen: true, dismissible: false });
+
+    expect(overlayOf().classList).not.toContain('max-sm:bottom-tab-bar');
+    expect(overlayOf().classList).toContain('h-dvh');
+  });
+
+  it('limits the overlay only below sm: the plain class list is the desktop one', () => {
+    renderPhoneDialog();
+
+    expect(overlayOf().className.split(' ')).not.toContain('bottom-tab-bar');
+    expect(overlayOf().className.split(' ')).toContain('inset-0');
+  });
+
+  it('closes a dismissible dialog when a tab is pressed', () => {
+    const onClose = vi.fn();
+    renderPhoneDialog({ onClose });
+
+    act(() => {
+      closeOverlays();
+    });
+
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it('leaves a non-dismissible dialog open when a tab is pressed', () => {
+    const onClose = vi.fn();
+    renderPhoneDialog({ onClose, dismissible: false });
+
+    act(() => {
+      closeOverlays();
+    });
+
+    expect(onClose).not.toHaveBeenCalled();
   });
 });

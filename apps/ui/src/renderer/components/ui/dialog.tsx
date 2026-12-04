@@ -2,7 +2,9 @@ import { X } from 'lucide-react';
 import * as React from 'react';
 import { createPortal } from 'react-dom';
 
+import { useBottomTabBarShown } from '../bottom-tab-bar';
 import { useReportOverlayOpen } from '../browser-occlusion';
+import { registerOverlayCloser } from '../overlay-closers';
 import { usePhoneBackEntry } from '../use-phone-back-entry';
 import { Button } from './button';
 import { pushEscapeLayer } from './escape-layers';
@@ -102,10 +104,14 @@ export function Dialog({
     open && dismissible && (isViewer || insideViewer),
     onClose,
   );
+  const tabBarShown = useBottomTabBarShown();
+  const limitedByTabBar = dismissible && tabBarShown;
   // The Escape layer must not re-register on a render: that would move an OUTER
   // dialog back to the top of the stack, over the dialog the user opened last.
   // `close` is stable and reads the latest `onClose` itself; the rest goes
   // through refs.
+  const onCloseRef = React.useRef(onClose);
+  onCloseRef.current = onClose;
   const dismissibleRef = React.useRef(dismissible);
   dismissibleRef.current = dismissible;
   const initialFocusRef = React.useRef(initialFocus);
@@ -125,6 +131,13 @@ export function Dialog({
       },
     });
   }, [open, close]);
+
+  React.useEffect(() => {
+    if (!open || !dismissible) {
+      return;
+    }
+    return registerOverlayCloser(() => onCloseRef.current());
+  }, [open, dismissible]);
 
   React.useEffect(() => {
     if (!open) {
@@ -203,6 +216,11 @@ export function Dialog({
           'h-dvh pt-[max(1rem,env(safe-area-inset-top),var(--window-controls-top,0px))] pr-[max(1rem,env(safe-area-inset-right))] pb-[max(1rem,env(safe-area-inset-bottom),var(--window-controls-top,0px))] pl-[max(1rem,env(safe-area-inset-left))]',
         !isViewer &&
           'h-full px-[16px] py-[max(16px,var(--window-controls-top,0px))]',
+        limitedByTabBar && 'max-sm:h-auto max-sm:bottom-tab-bar',
+        viewer &&
+          !fullScreen &&
+          limitedByTabBar &&
+          'max-sm:pb-[max(1rem,var(--window-controls-top,0px))]',
       )}
       onClick={dismissible ? close : undefined}>
       <div className="absolute inset-0 bg-overlay" aria-hidden="true" />

@@ -17,6 +17,7 @@ import { Select } from '../components/ui/select';
 import { Skeleton } from '../components/ui/skeleton';
 import { Stepper } from '../components/ui/stepper';
 import { Switch } from '../components/ui/switch';
+import { isRemoteRuntime } from '../remote/remote-session';
 import { AGENTS_SETTINGS } from '../settings/catalog/agents';
 import { GENERAL_SETTINGS } from '../settings/catalog/general';
 import { INSTRUCTIONS_SETTINGS } from '../settings/catalog/instructions';
@@ -71,7 +72,11 @@ export function OnboardingSettings({
     );
   };
 
-  useEffect(readRemoteReason, []);
+  useEffect(() => {
+    if (!isRemoteRuntime()) {
+      readRemoteReason();
+    }
+  }, []);
 
   if (settings === null) {
     return <Skeleton className="h-[420px] w-full rounded-card" />;
@@ -113,7 +118,8 @@ export function OnboardingSettings({
             </StepRow>
             <StepRow
               entry={MEMORY_SETTINGS.reflections}
-              htmlFor="onboarding-reflections">
+              htmlFor="onboarding-reflections"
+              macOnly>
               <Select
                 id="onboarding-reflections"
                 aria-label={MEMORY_SETTINGS.reflections.label}
@@ -173,6 +179,7 @@ export function OnboardingSettings({
             <StepRow
               entry={REMOTE_ACCESS_SETTINGS.remoteAccess}
               htmlFor="onboarding-remote-access"
+              macOnly
               note={
                 settings.remoteAccessEnabled
                   ? `${REMOTE_ACCESS_STATE_LINE.on} Pair a phone in Settings → Remote access.`
@@ -189,7 +196,8 @@ export function OnboardingSettings({
             </StepRow>
             <StepRow
               entry={SHARING_SETTINGS.agentsShare}
-              htmlFor="onboarding-agents-share">
+              htmlFor="onboarding-agents-share"
+              macOnly>
               <Switch
                 id="onboarding-agents-share"
                 checked={settings.sharing.agentsMayShare}

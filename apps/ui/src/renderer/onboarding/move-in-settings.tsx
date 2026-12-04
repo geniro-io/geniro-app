@@ -102,6 +102,7 @@ export function MoveInSettings({
         <StepRow
           entry={SEARCH_SETTINGS.searchByMeaning}
           htmlFor="onboarding-search-enabled"
+          macOnly
           note={searchNote(search.state)}>
           {search.state?.phase === 'downloading' ? (
             <Button

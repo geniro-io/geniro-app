@@ -185,6 +185,7 @@ export function App(): React.JSX.Element {
   // `useState` initialiser can do — a `useEffect` runs after that paint.
   const [initialRoute] = useState(() => parseRoute(window.location.hash));
   const [phase, setPhase] = useState<Phase>('loading');
+  const [onboardingRerun, setOnboardingRerun] = useState(false);
   const [chatLaunch, setChatLaunch] = useState<CliKind | null>(null);
   const [teamLaunch, setTeamLaunch] = useState<TeamLaunch | null>(null);
   // A library team the chat screen asked the builder to open.
@@ -599,6 +600,7 @@ export function App(): React.JSX.Element {
   const handleOnboardingDone = useLatestCallback(
     (destination?: FirstLaunch): void => {
       setPhase('ready');
+      setOnboardingRerun(false);
       if (destination?.route === 'team' && destination.agent) {
         setTeamLaunch({ ...destination, agent: destination.agent });
         setView('teams');
@@ -613,6 +615,16 @@ export function App(): React.JSX.Element {
     },
     [connectDaemon, handle],
   );
+
+  const runOnboardingAgain = useLatestCallback((): void => {
+    setOnboardingRerun(true);
+    setPhase('onboarding');
+  }, []);
+
+  const closeOnboardingRerun = useLatestCallback((): void => {
+    setOnboardingRerun(false);
+    setPhase('ready');
+  }, []);
 
   // This window's uncaught errors go to the daemon's log, so they outlive the
   // console and sit in order beside what the daemon was doing.
@@ -989,6 +1001,8 @@ export function App(): React.JSX.Element {
           <Onboarding
             onDone={handleOnboardingDone}
             identities={agentIdentities}
+            rerun={onboardingRerun}
+            onClose={onboardingRerun ? closeOnboardingRerun : undefined}
           />
         </CapabilitiesContext.Provider>
       </>
@@ -1412,6 +1426,7 @@ export function App(): React.JSX.Element {
                             onSectionChange={setSettingsSection}
                             onLeave={() => setView('more')}
                             onOpenKnowledge={() => openKnowledge({})}
+                            onRunOnboarding={runOnboardingAgain}
                             sectionOpen={settingsSectionOpen}
                             onSectionOpenChange={(open) => {
                               if (open) {

@@ -246,7 +246,10 @@ export function Settings({
   onOpenThread,
   onLeave,
   onOpenKnowledge,
+  onRunOnboarding,
 }: {
+  /** Settings → General's Run onboarding again: the shell opens onboarding at its first step. */
+  onRunOnboarding: () => void;
   /** Settings → Knowledge's Documents row: the Knowledge page. */
   onOpenKnowledge?: () => void;
   /** The phone section list's back press, to More. */
@@ -1878,6 +1881,22 @@ export function Settings({
                       open={shortcutsOpen}
                       onClose={() => setShortcutsOpen(false)}
                     />
+                  </SettingsGroup>
+                  <SettingsGroup title="Setup">
+                    <SettingsPanel>
+                      <SettingsPanelRow
+                        {...settingRow(GENERAL_SETTINGS.runOnboarding)}
+                        description={
+                          GENERAL_SETTINGS.runOnboarding.description
+                        }>
+                        <Button
+                          variant="secondary"
+                          title="Open setup again from its first step, showing your current settings"
+                          onClick={onRunOnboarding}>
+                          Start
+                        </Button>
+                      </SettingsPanelRow>
+                    </SettingsPanel>
                   </SettingsGroup>
                   <SettingsGroup title="Notifications">
                     <SettingsPanel>

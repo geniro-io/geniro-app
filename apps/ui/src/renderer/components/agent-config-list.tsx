@@ -89,6 +89,8 @@ export interface AgentConfigListProps {
   binaryPaths: Partial<Record<CliKind, string>>;
   onBinaryPathChange: (kind: CliKind, value: string) => void;
   onBrowse: (kind: CliKind) => void;
+  /** The path is shown but cannot be changed here: a paired phone may not set it. */
+  pathLocked?: boolean;
   /**
    * Sign one CLI itself back in, in the user's own terminal. Settings-only —
    * onboarding passes nothing, and a row renders no control without it: the
@@ -453,6 +455,7 @@ function AgentRowGroup({
   binaryPaths,
   onBinaryPathChange,
   onBrowse,
+  pathLocked = false,
   onSignIn,
   onSignOut,
   signingIn = null,
@@ -611,11 +614,13 @@ function AgentRowGroup({
       htmlFor={pathId}
       help={`Leave this empty and Geniro looks for ${name} by itself. Set a path when Geniro could not find it, or when you want it to use one specific copy of the program. Browse lets you pick the program file instead of typing its path.`}
       hint={
-        found
-          ? 'Detected here — edit to pin a different binary.'
-          : offerInstall
-            ? `Already have ${kind} somewhere else? Point at it instead.`
-            : `Set the full path to the ${kind} binary.`
+        pathLocked
+          ? 'Change this on your Mac.'
+          : found
+            ? 'Detected here — edit to pin a different binary.'
+            : offerInstall
+              ? `Already have ${kind} somewhere else? Point at it instead.`
+              : `Set the full path to the ${kind} binary.`
       }>
       <div className="flex gap-[8px]">
         <Input
@@ -623,15 +628,18 @@ function AgentRowGroup({
           type="text"
           placeholder="Auto-detect on PATH"
           value={binaryPaths[kind] ?? ''}
+          disabled={pathLocked}
           onChange={(event) => onBinaryPathChange(kind, event.target.value)}
         />
-        <Button
-          type="button"
-          variant="outline"
-          title="Pick the program file on this Mac instead of typing its path."
-          onClick={() => onBrowse(kind)}>
-          Browse…
-        </Button>
+        {pathLocked ? null : (
+          <Button
+            type="button"
+            variant="outline"
+            title="Pick the program file on this Mac instead of typing its path."
+            onClick={() => onBrowse(kind)}>
+            Browse…
+          </Button>
+        )}
       </div>
     </Field>
   );

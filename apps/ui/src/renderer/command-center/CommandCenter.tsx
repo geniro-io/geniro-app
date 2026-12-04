@@ -1196,7 +1196,7 @@ export function CommandCenter({
                     </FloatingWindow>
                     {narrow
                       ? null
-                      : threadWindows.windows.map((entry, index) => {
+                      : threadWindows.windows.map((entry) => {
                           const identity = threadIdentities.get(entry.runId);
                           return identity === undefined ? null : (
                             <ThreadWindow
@@ -1204,7 +1204,10 @@ export function CommandCenter({
                               entry={entry}
                               identity={identity}
                               attention={attentionOfRun(entry.runId)}
-                              zIndex={THREAD_WINDOW_Z + index}
+                              zIndex={
+                                THREAD_WINDOW_Z +
+                                threadWindows.stack.indexOf(entry.runId)
+                              }
                               remembered={threadWindows.remembered !== null}
                               resetSignal={threadWindows.resetSeq}
                               renderChat={renderWindowChat}

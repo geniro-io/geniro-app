@@ -38,6 +38,10 @@ function openIds(): string[] {
   return latest.windows.map((entry) => entry.runId);
 }
 
+function stack(): readonly string[] {
+  return latest.stack;
+}
+
 beforeEach(() => {
   localStorage.clear();
   container = document.createElement('div');
@@ -108,15 +112,17 @@ describe('threadWindowRect — where a thread window opens', () => {
 });
 
 describe('useThreadWindows — the open windows and the remembered rect', () => {
-  it('opens windows in order, and a window opened again comes to the front', () => {
+  it('opens windows in order, and a window opened again comes to the front without moving in that order', () => {
     mount();
     act(() => latest.open('a'));
     act(() => latest.open('b'));
     expect(openIds()).toEqual(['a', 'b']);
+    expect(stack()).toEqual(['a', 'b']);
     expect(latest.isOpen('a')).toBe(true);
 
     act(() => latest.open('a'));
-    expect(openIds()).toEqual(['b', 'a']);
+    expect(openIds()).toEqual(['a', 'b']);
+    expect(stack()).toEqual(['b', 'a']);
   });
 
   it('brings a window to the front, and leaves the order alone when it is already in front', () => {
@@ -124,11 +130,12 @@ describe('useThreadWindows — the open windows and the remembered rect', () => 
     act(() => latest.open('a'));
     act(() => latest.open('b'));
     act(() => latest.front('a'));
-    expect(openIds()).toEqual(['b', 'a']);
+    expect(stack()).toEqual(['b', 'a']);
+    expect(openIds()).toEqual(['a', 'b']);
 
-    const before = latest.windows;
+    const before = latest.stack;
     act(() => latest.front('a'));
-    expect(latest.windows).toBe(before);
+    expect(latest.stack).toBe(before);
   });
 
   it('closes a window', () => {
@@ -137,6 +144,7 @@ describe('useThreadWindows — the open windows and the remembered rect', () => 
     act(() => latest.open('b'));
     act(() => latest.close('a'));
     expect(openIds()).toEqual(['b']);
+    expect(stack()).toEqual(['b']);
     expect(latest.isOpen('a')).toBe(false);
   });
 
@@ -147,6 +155,7 @@ describe('useThreadWindows — the open windows and the remembered rect', () => 
     act(() => latest.open('c'));
     act(() => latest.keepOnly(new Set(['a', 'c'])));
     expect(openIds()).toEqual(['a', 'c']);
+    expect(stack()).toEqual(['a', 'c']);
 
     const before = latest.windows;
     act(() => latest.keepOnly(new Set(['a', 'c', 'z'])));

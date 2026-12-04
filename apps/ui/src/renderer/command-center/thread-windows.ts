@@ -29,8 +29,10 @@ export interface ThreadWindowEntry {
 }
 
 interface ThreadWindowsState {
-  /** In z-order: the last one stands in front. */
+  /** In the order they opened, which is the order they stand in the page, so bringing one to the front never moves it there. */
   windows: readonly ThreadWindowEntry[];
+  /** The open windows' threads in z-order: the last one stands in front. */
+  stack: readonly string[];
   remembered: WindowRect | null;
   /** Bumped by every forget, so an open window puts itself back at its default. */
   resetSeq: number;
@@ -90,19 +92,17 @@ function nextCascade(windows: readonly ThreadWindowEntry[]): number {
     : Math.max(...windows.map((entry) => entry.cascade)) + 1;
 }
 
-function raised(
-  windows: readonly ThreadWindowEntry[],
-  runId: string,
-): readonly ThreadWindowEntry[] {
-  const kept = windows.find((entry) => entry.runId === runId);
-  return kept === undefined
-    ? windows
-    : [...windows.filter((entry) => entry !== kept), kept];
+function raised(stack: readonly string[], runId: string): readonly string[] {
+  return stack.at(-1) === runId
+    ? stack
+    : [...stack.filter((id) => id !== runId), runId];
 }
 
 export interface ThreadWindows {
-  /** The open windows in z-order, the last in front. */
+  /** The open windows in the order they opened. */
   windows: readonly ThreadWindowEntry[];
+  /** The open windows' threads in z-order, the last in front. */
+  stack: readonly string[];
   isOpen: (runId: string) => boolean;
   /** Opens the thread's window in front, or brings its open window to the front. */
   open: (runId: string) => void;
@@ -122,6 +122,7 @@ export interface ThreadWindows {
 export function useThreadWindows(): ThreadWindows {
   const [state, setState] = useState<ThreadWindowsState>(() => ({
     windows: [],
+    stack: [],
     remembered: readRememberedWindowRect(),
     resetSeq: 0,
   }));
@@ -132,9 +133,10 @@ export function useThreadWindows(): ThreadWindows {
     (runId: string): void =>
       setState((current) =>
         current.windows.some((entry) => entry.runId === runId)
-          ? { ...current, windows: raised(current.windows, runId) }
+          ? { ...current, stack: raised(current.stack, runId) }
           : {
               ...current,
+              stack: [...current.stack, runId],
               windows: [
                 ...current.windows,
                 {
@@ -154,6 +156,7 @@ export function useThreadWindows(): ThreadWindows {
           ? {
               ...current,
               windows: current.windows.filter((entry) => entry.runId !== runId),
+              stack: current.stack.filter((id) => id !== runId),
             }
           : current,
       ),
@@ -163,8 +166,8 @@ export function useThreadWindows(): ThreadWindows {
     (runId: string): void =>
       setState((current) =>
         current.windows.some((entry) => entry.runId === runId) &&
-        current.windows.at(-1)?.runId !== runId
-          ? { ...current, windows: raised(current.windows, runId) }
+        current.stack.at(-1) !== runId
+          ? { ...current, stack: raised(current.stack, runId) }
           : current,
       ),
     [],
@@ -179,6 +182,7 @@ export function useThreadWindows(): ThreadWindows {
               windows: current.windows.filter((entry) =>
                 runIds.has(entry.runId),
               ),
+              stack: current.stack.filter((id) => runIds.has(id)),
             },
       ),
     [],
@@ -194,6 +198,7 @@ export function useThreadWindows(): ThreadWindows {
   const forget = useLatestCallback((): void => {
     localStorage.removeItem(THREAD_WINDOW_RECT_KEY);
     setState((current) => ({
+      ...current,
       windows: current.windows.map((entry) => ({ ...entry, anchor: null })),
       remembered: null,
       resetSeq: current.resetSeq + 1,
@@ -202,6 +207,7 @@ export function useThreadWindows(): ThreadWindows {
 
   return {
     windows: state.windows,
+    stack: state.stack,
     isOpen,
     open,
     close,

@@ -684,6 +684,13 @@ describe('CommandCenter — a thread opened from the manager’s window', () => 
     });
     expect(twLayer('run-a')).toBe('36');
     expect(twLayer('run-b')).toBe('35');
+    expect(
+      [
+        ...container.querySelectorAll<HTMLElement>(
+          '[data-slot="command-center-thread-window"]',
+        ),
+      ].map((window) => window.getAttribute('aria-label')),
+    ).toEqual(['Thread run-a', 'Thread run-b']);
   });
 
   it('brings an open thread’s window to the front instead of opening a second one', async () => {

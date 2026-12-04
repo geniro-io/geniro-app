@@ -1,13 +1,6 @@
-import {
-  existsSync,
-  mkdirSync,
-  readFileSync,
-  rmSync,
-  writeFileSync,
-} from 'node:fs';
-import { dirname, join } from 'node:path';
+import { join } from 'node:path';
 
-import { app, BrowserWindow, shell } from 'electron';
+import { app, BrowserWindow } from 'electron';
 
 import {
   IPC,
@@ -33,7 +26,12 @@ import {
   stageUpdate,
   sweepUpdateDebris,
 } from './update-installer';
-import { appendUpdateLog } from './update-log';
+import { appendUpdateLog, updateLogPath } from './update-log';
+import {
+  UPDATE_RECORD_FILE,
+  updateRecordFile,
+  type UpdateRecordStore,
+} from './update-record';
 import {
   fetchLatestRelease,
   type LatestRelease,
@@ -90,14 +88,14 @@ const LAUNCH_CHECK_DELAY_MS = 8_000;
  * moving becomes one of them.
  *
  * The download's is a STALL budget rather than a total: it is re-armed by every
- * progress callback, so a 150MB transfer over a bad connection can take as long
+ * progress callback, so a ~276MB transfer over a bad connection can take as long
  * as it takes while one that never starts still gives up. Three minutes because
  * the checksum fetch ahead of the first byte carries a 60s budget of its own.
  *
  * The other two are flat totals — neither reports progress. `checking` is a
  * metadata call the feed already bounds at 10s, so 60s here is a backstop for a
  * promise that never settles AT ALL rather than a slow answer; `installing` is
- * two `ditto` passes over ~150MB, normally well under a minute.
+ * two `ditto` passes over the ~830MB bundle, normally well under a minute.
  */
 const CHECK_DEADLINE_MS = 60_000;
 const DOWNLOAD_STALL_MS = 3 * 60_000;
@@ -169,7 +167,11 @@ export interface UpdateServiceDeps {
   /** Quit, and come back up on the release the quit puts in place. */
   relaunch: () => void;
   /** Remove what previous updates left on disk; resolves with what it removed. */
-  sweep: (input: { workDir: string; bundlePath: string }) => Promise<string[]>;
+  sweep: (input: {
+    workDir: string;
+    bundlePath: string;
+    currentVersion: string;
+  }) => Promise<string[]>;
   /** Push the new state at every renderer. */
   broadcast: (state: UpdateState) => void;
   /** Write one line where a user can read it back — see {@link UpdateLog}. */
@@ -179,24 +181,6 @@ export interface UpdateServiceDeps {
   checkDeadlineMs?: number;
   downloadStallMs?: number;
   installDeadlineMs?: number;
-}
-
-/**
- * What the quit that puts a release in place leaves for the next launch:
- * `applying` before the renames, then `applied` or `failed`.
- */
-export interface UpdateRecord {
-  status: 'applying' | 'applied' | 'failed';
-  fromVersion: string;
-  toVersion: string;
-  at: string;
-  failure: UpdateFailure | null;
-}
-
-export interface UpdateRecordStore {
-  read: () => UpdateRecord | null;
-  write: (record: UpdateRecord) => void;
-  clear: () => void;
 }
 
 const STAGE_STEP: Record<InstallStage, UpdateStep> = {
@@ -258,6 +242,8 @@ export class UpdateService {
   } | null = null;
   /** The version this launch is the first run of, once {@link restoreLastAttempt} saw it put in place. */
   private justApplied: string | null = null;
+  /** A scheduled check's last failure, so an offline machine logs it once rather than every five minutes. */
+  private lastQuietFailure: string | null = null;
 
   constructor(private readonly deps: UpdateServiceDeps) {
     this.state = {
@@ -372,12 +358,20 @@ export class UpdateService {
         return this.state;
       }
       if (!lookup.ok) {
-        const failure = this.failure(
-          lookup.cause ?? new Error(lookup.error),
-          'check',
-          null,
-          { kind: 'update-check-failed', level: 'warn', quiet: !announce },
-        );
+        const cause = lookup.cause ?? new Error(lookup.error);
+        if (!announce) {
+          const { reason, code } = classifyUpdateError(cause, 'check');
+          const key = `${reason}/${code ?? ''}`;
+          if (key === this.lastQuietFailure) {
+            return this.state;
+          }
+          this.lastQuietFailure = key;
+        }
+        const failure = this.failure(cause, 'check', null, {
+          kind: 'update-check-failed',
+          level: 'warn',
+          quiet: !announce,
+        });
         return announce
           ? this.emit({
               phase: 'error',
@@ -392,6 +386,7 @@ export class UpdateService {
           this.emit({ lastFailure: null });
         }
       }
+      this.lastQuietFailure = null;
       const { release } = lookup;
       const current = this.deps.currentVersion();
       if (!isNewerVersion(release.version, current)) {
@@ -539,7 +534,7 @@ export class UpdateService {
           // the whole transfer, so a watchdog fed by the published `progress`
           // would give up on a download that was streaming perfectly.
           this.armWatchdog(attempt, stall, downloadStalled(stall));
-          // Whole percents only: a 150MB download fires thousands of chunk
+          // Whole percents only: a ~276MB download fires thousands of chunk
           // events, and every one of them would be an IPC message and a React
           // render for a bar that cannot show the difference.
           const next =
@@ -678,12 +673,14 @@ export class UpdateService {
       return;
     }
     const running = this.deps.currentVersion();
-    if (running === record.toVersion) {
+    if (!isNewerVersion(record.toVersion, running)) {
       this.deps.record?.clear();
-      this.justApplied = record.toVersion;
+      if (running === record.toVersion) {
+        this.justApplied = record.toVersion;
+      }
       this.deps.log(
         'info',
-        `now running Geniro ${running}, updated from ${record.fromVersion}`,
+        `now running Geniro ${running}; the last update was to ${record.toVersion} from ${record.fromVersion}`,
         { kind: 'update-relaunched', version: running },
       );
       return;
@@ -762,6 +759,7 @@ export class UpdateService {
     const removed = await this.deps.sweep({
       workDir: this.deps.workDir(),
       bundlePath,
+      currentVersion: this.deps.currentVersion(),
     });
     if (removed.length > 0) {
       this.deps.log(
@@ -997,66 +995,6 @@ export class UpdateService {
   }
 }
 
-const RECORD_FILE = 'last-attempt.json';
-
-/** `<userData>/logs/update.log` — the self-update's own log, beside the daemon's. */
-export function updateLogPath(): string {
-  return join(app.getPath('userData'), 'logs', 'update.log');
-}
-
-/** Open the update log in the default app, creating it when nothing has been written yet. */
-export async function openUpdateLog(): Promise<{
-  opened: boolean;
-  reason: string | null;
-}> {
-  const path = updateLogPath();
-  if (!existsSync(path)) {
-    appendUpdateLog(path, 'info', 'no update has run yet');
-  }
-  const error = await shell.openPath(path);
-  return error
-    ? { opened: false, reason: error }
-    : { opened: true, reason: null };
-}
-
-function isUpdateRecord(value: unknown): value is UpdateRecord {
-  if (typeof value !== 'object' || value === null) {
-    return false;
-  }
-  const { status, fromVersion, toVersion, at } = value as Partial<UpdateRecord>;
-  return (
-    (status === 'applying' || status === 'applied' || status === 'failed') &&
-    typeof fromVersion === 'string' &&
-    typeof toVersion === 'string' &&
-    typeof at === 'string'
-  );
-}
-
-/** Synchronous, because the write that matters most runs on the way out of the process. */
-export function updateRecordFile(path: () => string): UpdateRecordStore {
-  return {
-    read: () => {
-      try {
-        const value: unknown = JSON.parse(readFileSync(path(), 'utf8'));
-        return isUpdateRecord(value) ? value : null;
-      } catch {
-        return null;
-      }
-    },
-    write: (record) => {
-      try {
-        mkdirSync(dirname(path()), { recursive: true });
-        writeFileSync(path(), JSON.stringify(record), { mode: 0o600 });
-      } catch {
-        // The update log still carries the outcome.
-      }
-    },
-    clear: () => {
-      rmSync(path(), { force: true });
-    },
-  };
-}
-
 /**
  * The production service, wired to electron and the real network/filesystem.
  *
@@ -1079,7 +1017,7 @@ export function createUpdateService(
     apply: applyStagedUpdate,
     canWrite: canWriteBundle,
     writeProblem: bundleWriteProblem,
-    record: updateRecordFile(() => join(workDir(), RECORD_FILE)),
+    record: updateRecordFile(() => join(workDir(), UPDATE_RECORD_FILE)),
     environment: () => ({
       os: `macOS ${process.getSystemVersion()}`,
       arch: app.runningUnderARM64Translation

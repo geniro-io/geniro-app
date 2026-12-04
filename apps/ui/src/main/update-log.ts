@@ -1,11 +1,14 @@
 import {
   appendFileSync,
   chmodSync,
+  existsSync,
   mkdirSync,
   renameSync,
   statSync,
 } from 'node:fs';
-import { dirname } from 'node:path';
+import { dirname, join } from 'node:path';
+
+import { app, shell } from 'electron';
 
 const MAX_BYTES = 1_000_000;
 
@@ -42,4 +45,24 @@ export function appendUpdateLog(
   } catch {
     // A diagnostic must never become the failure.
   }
+}
+
+/** `<userData>/logs/update.log` — the self-update's own log, beside the daemon's. */
+export function updateLogPath(): string {
+  return join(app.getPath('userData'), 'logs', 'update.log');
+}
+
+/** Open the update log in the default app, creating it when nothing has been written yet. */
+export async function openUpdateLog(): Promise<{
+  opened: boolean;
+  reason: string | null;
+}> {
+  const path = updateLogPath();
+  if (!existsSync(path)) {
+    appendUpdateLog(path, 'info', 'no update has run yet');
+  }
+  const error = await shell.openPath(path);
+  return error
+    ? { opened: false, reason: error }
+    : { opened: true, reason: null };
 }

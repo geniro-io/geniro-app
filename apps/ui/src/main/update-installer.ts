@@ -14,6 +14,7 @@ import { basename, dirname, join, resolve } from 'node:path';
 import { promisify } from 'node:util';
 
 import { UpdateFailureError } from '../shared/update-failure';
+import { isNewerVersion } from '../shared/version';
 import {
   type DownloadProgress,
   downloadTo,
@@ -354,6 +355,21 @@ async function ensureDiskSpace({
   }
 }
 
+/** Partial downloads of versions no newer than the running one. */
+async function outdatedPartials(
+  workDir: string,
+  currentVersion: string,
+): Promise<string[]> {
+  const entries = await readdir(workDir).catch(() => [] as string[]);
+  return entries
+    .filter(
+      (name) =>
+        name.startsWith(PARTIAL_PREFIX) &&
+        !isNewerVersion(name.slice(PARTIAL_PREFIX.length), currentVersion),
+    )
+    .map((name) => join(workDir, name));
+}
+
 /** Partial downloads of any version other than `keep`. */
 async function stalePartials(workDir: string, keep: string): Promise<string[]> {
   const entries = await readdir(workDir).catch(() => [] as string[]);
@@ -424,16 +440,20 @@ async function staleSiblings(bundlePath: string): Promise<string[]> {
 export async function sweepUpdateDebris({
   workDir,
   bundlePath,
+  currentVersion,
 }: {
   workDir: string;
   /** The `.app` being updated — its backups and stagings live beside it. */
   bundlePath: string;
+  /** A partial download of this version or an older one can never be installed. */
+  currentVersion: string;
 }): Promise<string[]> {
-  const [scratch, siblings] = await Promise.all([
+  const [scratch, siblings, partials] = await Promise.all([
     staleScratch(workDir),
     staleSiblings(bundlePath),
+    outdatedPartials(workDir, currentVersion),
   ]);
-  const paths = [...scratch, ...siblings];
+  const paths = [...scratch, ...siblings, ...partials];
   const gone = await Promise.all(paths.map(discard));
   // What was REMOVED, not what was attempted. The caller logs this line, and it
   // is the only record a user has of the sweep — a path it names while the

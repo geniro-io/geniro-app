@@ -98,28 +98,44 @@ function readLink(value: unknown): ErrorLink {
     path?: unknown;
     status?: unknown;
   };
+  const codeText = typeof code === 'string' ? code : null;
   return {
-    message: typeof message === 'string' ? message : String(value),
+    message:
+      typeof message === 'string' ? message || (codeText ?? '') : String(value),
     name: typeof name === 'string' ? name : null,
-    code: typeof code === 'string' ? code : null,
+    code: codeText,
     path: typeof path === 'string' ? path : null,
     status: typeof status === 'number' ? status : null,
   };
 }
 
-/** The error and its `cause` chain, outermost first, at most five deep. */
+/**
+ * The error and its `cause` chain, outermost first, with an `AggregateError`'s
+ * own errors after it — undici reports a dual-stack connect failure as one
+ * whose message is empty.
+ */
 function chainOf(err: unknown): ErrorLink[] {
   const links: ErrorLink[] = [];
   let current: unknown = err;
-  while (current !== undefined && current !== null && links.length < 5) {
+  while (current !== undefined && current !== null && links.length < 8) {
     links.push(readLink(current));
-    current =
-      typeof current === 'object'
-        ? (current as { cause?: unknown }).cause
-        : undefined;
+    if (typeof current !== 'object') {
+      break;
+    }
+    const { errors, cause } = current as { errors?: unknown; cause?: unknown };
+    if (Array.isArray(errors)) {
+      links.push(...errors.slice(0, 3).map(readLink));
+    }
+    current = cause;
   }
   return links;
 }
+
+const MESSAGE_REASONS: [RegExp, UpdateFailureReason][] = [
+  [/no space left on device/i, 'disk-full'],
+  [/operation not permitted|permission denied/i, 'no-permission'],
+  [/read-only file system/i, 'not-installable-location'],
+];
 
 /** "fetch failed: getaddrinfo ENOTFOUND github.com", never the bare outer line. */
 function unfold(links: readonly ErrorLink[]): string {
@@ -215,6 +231,11 @@ export function classifyUpdateError(
   ) {
     return { ...base, reason: 'timeout', code };
   }
+  for (const [pattern, reason] of MESSAGE_REASONS) {
+    if (links.some((link) => pattern.test(link.message))) {
+      return { ...base, reason, code };
+    }
+  }
   if (step === 'unpack') {
     return { ...base, reason: 'corrupt-archive', code };
   }
@@ -253,6 +274,32 @@ const REASON_TEXT: Record<UpdateFailureReason, string> = {
   'already-running': 'another update is already in progress.',
   unknown: 'something unexpected went wrong.',
 };
+
+/** Whether a value read back from disk is a whole {@link UpdateFailure}. */
+export function isUpdateFailure(value: unknown): value is UpdateFailure {
+  if (typeof value !== 'object' || value === null) {
+    return false;
+  }
+  const f = value as Record<string, unknown>;
+  const text = (key: string): boolean => typeof f[key] === 'string';
+  const textOrNull = (key: string): boolean => f[key] === null || text(key);
+  const countOrNull = (key: string): boolean =>
+    f[key] === null || typeof f[key] === 'number';
+  return (
+    typeof f.step === 'string' &&
+    Object.hasOwn(STEP_TEXT, f.step) &&
+    typeof f.reason === 'string' &&
+    Object.hasOwn(REASON_TEXT, f.reason) &&
+    text('error') &&
+    text('at') &&
+    text('fromVersion') &&
+    textOrNull('code') &&
+    textOrNull('path') &&
+    textOrNull('toVersion') &&
+    countOrNull('neededBytes') &&
+    countOrNull('freeBytes')
+  );
+}
 
 const GB = 1024 ** 3;
 

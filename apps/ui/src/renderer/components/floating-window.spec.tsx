@@ -490,17 +490,20 @@ describe('FloatingWindow', () => {
     expect(bounds.classList).not.toContain('fixed');
   });
 
-  it('covers the whole screen on a phone, over the app header and tab bar, with no way to move, resize, minimise or maximise it', () => {
+  it('covers the screen down to the tab bar on a phone, over the app header, with no way to move, resize, minimise or maximise it', () => {
     const el = draw({ phone: true });
     const bounds = el.querySelector<HTMLElement>(
       '[data-slot="floating-window-bounds"]',
     )!;
     expect(bounds.classList).toContain('fixed');
-    expect(bounds.classList).toContain('inset-0');
+    expect(bounds.classList).toContain('top-0');
+    expect(bounds.classList).toContain('inset-x-0');
+    expect(bounds.classList).toContain('bottom-tab-bar');
+    expect(bounds.classList).not.toContain('bottom-0');
     expect(bounds.classList).toContain('z-50');
     expect(windowOf(el).dataset.phone).toBe('true');
     expect(windowOf(el).className).toContain('inset-0');
-    expect(windowOf(el).className).toContain(
+    expect(windowOf(el).className).not.toContain(
       'pb-[env(safe-area-inset-bottom)]',
     );
     expect(
@@ -515,5 +518,45 @@ describe('FloatingWindow', () => {
     expect(
       el.querySelector('[data-slot="floating-window-maximise"]'),
     ).toBeNull();
+  });
+
+  it('reaches the bottom edge on a phone while the keyboard has put the tab bar aside', () => {
+    vi.stubGlobal(
+      'matchMedia',
+      vi.fn((query: string) => ({
+        matches: query === '(pointer: coarse)',
+        addEventListener: () => {},
+        removeEventListener: () => {},
+      })),
+    );
+    try {
+      const el = render(
+        <FloatingWindow
+          label="Manager chat"
+          title="Manager"
+          open
+          phone
+          onClose={() => undefined}>
+          <textarea data-slot="composer" />
+        </FloatingWindow>,
+      );
+      const bounds = el.querySelector<HTMLElement>(
+        '[data-slot="floating-window-bounds"]',
+      )!;
+      expect(bounds.classList).toContain('bottom-tab-bar');
+
+      act(() => {
+        el.querySelector<HTMLTextAreaElement>(
+          '[data-slot="composer"]',
+        )!.focus();
+      });
+      expect(bounds.classList).toContain('bottom-0');
+      expect(bounds.classList).not.toContain('bottom-tab-bar');
+      expect(windowOf(el).className).toContain(
+        'pb-[env(safe-area-inset-bottom)]',
+      );
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 });

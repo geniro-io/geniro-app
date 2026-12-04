@@ -2,6 +2,7 @@ import { cva } from 'class-variance-authority';
 import { Maximize2, Minimize2, X } from 'lucide-react';
 import { useRef, useState } from 'react';
 
+import { useBottomTabBarShown } from './bottom-tab-bar';
 import { Button } from './ui/button';
 import { hasEscapeLayer } from './ui/escape-layers';
 import { cn } from './ui/utils';
@@ -183,8 +184,9 @@ function HeadButton({
  * maximised to fill the page and restored, and closed from its head or Escape.
  * It stands inside the nearest positioned ancestor, which it never leaves,
  * and is drawn again inside it when that shrinks. Closed, it stays mounted and
- * hidden, so what it holds keeps its state. On a phone it covers the whole
- * screen, the app's header and tab bar included, and hides with its page.
+ * hidden, so what it holds keeps its state. On a phone it covers the screen
+ * down to the tab bar, the app's header included, reaching the bottom edge
+ * only while the keyboard has put the bar aside, and hides with its page.
  */
 export function FloatingWindow({
   label,
@@ -225,6 +227,7 @@ export function FloatingWindow({
   const [draft, setDraft] = useState<WindowRect | null>(null);
   const [maximised, setMaximised] = useState(false);
   const [moving, setMoving] = useState(false);
+  const tabBarShown = useBottomTabBarShown();
   const measured = bounds.width > 0 && bounds.height > 0;
   const start =
     placed ??
@@ -286,8 +289,13 @@ export function FloatingWindow({
       hidden={!open}
       data-slot={`${slot}-bounds`}
       className={cn(
-        'pointer-events-none inset-0 overflow-hidden',
-        phone ? 'fixed z-50' : 'absolute z-30',
+        'pointer-events-none overflow-hidden',
+        phone
+          ? cn(
+              'fixed inset-x-0 top-0 z-50',
+              tabBarShown ? 'bottom-tab-bar' : 'bottom-0',
+            )
+          : 'absolute inset-0 z-30',
       )}>
       <section
         role="region"
@@ -308,8 +316,9 @@ export function FloatingWindow({
         className={cn(
           'pointer-events-auto flex flex-col overflow-hidden bg-card',
           phone
-            ? 'absolute inset-0 pt-[env(safe-area-inset-top)] pr-[env(safe-area-inset-right)] pb-[env(safe-area-inset-bottom)] pl-[env(safe-area-inset-left)]'
+            ? 'absolute inset-0 pt-[env(safe-area-inset-top)] pr-[env(safe-area-inset-right)] pl-[env(safe-area-inset-left)]'
             : 'absolute rounded-card border border-border shadow-panel-lg',
+          phone && !tabBarShown && 'pb-[env(safe-area-inset-bottom)]',
           !phone && shown === null && 'invisible',
           // Only while moving: a layer of its own makes the window the containing block of the fixed menus and dialogs inside it.
           moving && 'will-change-transform',

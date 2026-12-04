@@ -28,7 +28,10 @@ import { AppUsageButton } from './components/app-usage-button';
 import { AvatarImageLoaderContext } from './components/avatar-images';
 import { BackgroundJobsButton } from './components/background-jobs-button';
 import { BackgroundJobsHistoryDialog } from './components/background-jobs-history-dialog';
-import { BottomTabBar } from './components/bottom-tab-bar';
+import {
+  BottomTabBar,
+  useBottomTabBarShown,
+} from './components/bottom-tab-bar';
 import { EmptyState } from './components/empty-state';
 import { MorePage } from './components/more-page';
 import { type AppView, NavRail } from './components/nav-rail';
@@ -40,7 +43,6 @@ import { chordBlockedAt, useGlobalChord } from './components/use-global-chord';
 import { useLatestCallback } from './components/use-latest-callback';
 import { useNarrowViewport } from './components/use-narrow-viewport';
 import { usePhoneBackEntry } from './components/use-phone-back-entry';
-import { useSoftKeyboardOpen } from './components/use-soft-keyboard-open';
 import { WindowDragStrip } from './components/window-drag-strip';
 import { createDaemonApis } from './daemon-api';
 import { DaemonClient } from './daemon-client';
@@ -309,7 +311,7 @@ export function App(): React.JSX.Element {
    */
   const [updateEngaged, setUpdateEngaged] = useState(false);
   const narrowViewport = useNarrowViewport();
-  const softKeyboardOpen = useSoftKeyboardOpen();
+  const tabBarShown = useBottomTabBarShown();
   /** Bumped to open the chat search: the title bar's field and ⌘K. */
   const [chatSearchSignal, setChatSearchSignal] = useState(0);
   const [chatCommand, setChatCommand] = useState<ChatCommand | null>(null);
@@ -1392,7 +1394,7 @@ export function App(): React.JSX.Element {
                 {/* The phone's navigation on every page, a chat page included;
               it steps aside while the on-screen keyboard is up, so the
               composer sits on the keyboard. */}
-                {softKeyboardOpen ? null : (
+                {tabBarShown ? (
                   <BottomTabBar
                     view={view}
                     counts={navCounts}
@@ -1415,7 +1417,7 @@ export function App(): React.JSX.Element {
                       setView(next);
                     }}
                   />
-                )}
+                ) : null}
               </div>
               <WhatsNewDialog
                 open={whatsNew.releases.length > 0}

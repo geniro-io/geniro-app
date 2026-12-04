@@ -1,11 +1,17 @@
 import { navAnnouncement, NavCount } from './nav-count';
 import { type AppView, MORE_ITEMS, PHONE_TABS } from './nav-rail';
 import { cn } from './ui/utils';
+import { useSoftKeyboardOpen } from './use-soft-keyboard-open';
 
 const MORE_VIEWS: ReadonlySet<AppView> = new Set([
   'more',
   ...MORE_ITEMS.map((item) => item.view),
 ]);
+
+/** Whether the phone's tab bar is drawn: it steps aside while the on-screen keyboard is up. */
+export function useBottomTabBarShown(): boolean {
+  return !useSoftKeyboardOpen();
+}
 
 /** The tab a view belongs to: the views More lists are under More. */
 export function phoneTabOf(view: AppView): AppView {

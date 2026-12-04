@@ -7,3 +7,4 @@
 - **Needs you counts agree:** the chat list's Needs you filter, the menu badge and the title bar count the same threads; a thread that is still working no longer counts, and a failed one counts until you open it
 - **Team chats:** the message box no longer repeats the lead's name in the first-message chip
 - **Phone:** a working thread's row in the chat list no longer leaves an empty gap after the team icon
+- **Phone:** the command center's manager chat keeps the bottom menu under it instead of covering it

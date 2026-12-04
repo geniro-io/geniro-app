@@ -129,11 +129,14 @@ describe('composeManagerBrief', () => {
     expect(rule).toContain(`\`${HOST_TELL_THREADS_TOOL}\``);
   });
 
-  it('no longer tells the manager it does no coding, or that it starts threads only when asked', () => {
+  it('no longer tells the manager it does no coding, that it starts threads only when asked, or that a new thread files a card', () => {
     const brief = composeManagerBrief(ROSTER);
 
     expect(brief).not.toContain('You do no coding yourself');
     expect(brief).not.toContain('start new threads when asked');
+    expect(brief).not.toContain(
+      'it files a task card with its own worktree and branch',
+    );
   });
 
   it("closes with the user's standing instructions under their own heading", () => {

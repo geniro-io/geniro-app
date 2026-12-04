@@ -639,6 +639,7 @@ function HeaderMembers({
           className={cn(
             'relative flex rounded-full',
             index > 0 && '-ml-[6px]',
+            member.lead && 'z-[1]',
             member.working
               ? 'ring-[1.5px] ring-info ring-offset-2 ring-offset-background'
               : 'ring-2 ring-background',

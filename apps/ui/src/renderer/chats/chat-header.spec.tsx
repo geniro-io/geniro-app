@@ -386,6 +386,8 @@ describe('ChatHeader — the members as faces', () => {
     expect(
       called!.parentElement!.querySelector('[data-slot="lead-badge"]'),
     ).toBeNull();
+    expect(lead!.parentElement!.className).toContain('z-[1]');
+    expect(called!.parentElement!.className).not.toContain('z-[1]');
   });
 
   it('names a solo chat’s agent plainly, with no lead badge and no role', () => {

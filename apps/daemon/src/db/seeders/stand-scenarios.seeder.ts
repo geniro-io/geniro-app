@@ -56,7 +56,6 @@ import {
   readTeamSnapshot,
   teamSnapshotOf,
 } from '../../v1/teams/utils/team-snapshot';
-import { writeChangesRepo } from './fixture-changes-repo';
 import {
   finishReadme,
   README_RELEASE_RUN_ID,
@@ -69,7 +68,6 @@ import {
 import {
   type BoardCard,
   linkRun,
-  patchRun,
   patchSeededRun,
   type RunPatch,
   updateStandSettings,
@@ -3273,15 +3271,12 @@ function writeRichThread(
   writeRichPage(join(artifacts, RICH_THREAD_ARTIFACT), pageKey);
 
   const items = richThreadItems(runId, screenshot, pageKey);
-  const changes = join(userDataDir, 'stand-folders', 'rich-thread-changes');
-  const startSha = writeChangesRepo(changes);
   writeChat(em, {
     id: 'stand-rich-thread',
     runId,
     title: 'Rich thread — every transcript element',
     minutesAgo: 2,
-    cwd: changes,
-    extra: { startSha, startDirty: false },
+    cwd: REPO_ROOT,
     pullRequests: [RICH_PULL_REQUEST],
     team: {
       teamId: RICH_TEAM_ID,
@@ -3293,10 +3288,6 @@ function writeRichThread(
       ],
     },
     items,
-  });
-  patchRun(em, runId, {
-    projectId: fixtureId('stand-board-project-states'),
-    projectSource: 'explicit',
   });
   writeReleaseSurface(em, runId, 'lead', items);
   writeAnsweredCards(em);

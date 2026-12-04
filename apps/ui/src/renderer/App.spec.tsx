@@ -38,7 +38,7 @@ vi.mock('./chats/Chats', async () => {
   return {
     Chats: (props: {
       phoneHomeSignal?: number;
-      onPhoneDetailChange?: (detail: boolean) => void;
+      onJumpToWaiting?: () => void;
       onOpenSettings?: (section: 'fast-actions') => void;
       openRunId?: string | null;
       onRunOpened?: () => void;
@@ -74,16 +74,6 @@ vi.mock('./chats/Chats', async () => {
           </output>
           <button
             type="button"
-            onClick={() => props.onPhoneDetailChange?.(true)}>
-            open a thread
-          </button>
-          <button
-            type="button"
-            onClick={() => props.onPhoneDetailChange?.(false)}>
-            back to the list
-          </button>
-          <button
-            type="button"
             onClick={() => props.onOpenSettings?.('fast-actions')}>
             manage fast actions
           </button>
@@ -92,6 +82,10 @@ vi.mock('./chats/Chats', async () => {
             onClick={() => props.onWaitingChange?.(chatsMock.waits)}>
             report waits
           </button>
+          <button type="button" onClick={() => props.onJumpToWaiting?.()}>
+            jump to waiting
+          </button>
+          <textarea aria-label="mock field" />
           <button
             type="button"
             onClick={() => props.onActiveRunChange?.(chatsMock.byHand)}>
@@ -1153,16 +1147,7 @@ describe('App — phone pages and the tab bar', () => {
     vi.restoreAllMocks();
   });
 
-  it('takes the tab bar away on a chat detail page, whose band carries no second title, and keeps it on the list', async () => {
-    expect(tabBar()).not.toBeNull();
-    expect(phoneBand()).toBeNull();
-
-    await press('open a thread');
-    expect(tabBar()).toBeNull();
-    expect(phoneBand()?.classList.contains('h-11')).toBe(true);
-    expect(phoneBand()?.textContent).toBe('');
-
-    await press('back to the list');
+  it('keeps the tab bar on a phone chat page, with no thread band above its header', async () => {
     expect(tabBar()).not.toBeNull();
     expect(phoneBand()).toBeNull();
     expect(
@@ -1170,6 +1155,26 @@ describe('App — phone pages and the tab bar', () => {
         .querySelector('button[aria-current="page"]')
         ?.getAttribute('aria-label'),
     ).toBe('Chats');
+  });
+
+  it('steps the tab bar aside while a text field holds the focus, and brings it back on blur', async () => {
+    // `stubMatchMedia(true)` answers every query, the touch screen's
+    // `(pointer: coarse)` among them.
+    const field = container.querySelector<HTMLTextAreaElement>(
+      'textarea[aria-label="mock field"]',
+    )!;
+
+    await act(async () => {
+      field.focus();
+    });
+    await flush();
+    expect(tabBar()).toBeNull();
+
+    await act(async () => {
+      field.blur();
+    });
+    await flush();
+    expect(tabBar()).not.toBeNull();
   });
 
   it('never lays the hidden board out on a phone, and draws no page title over the board’s own project picker', async () => {
@@ -1350,10 +1355,9 @@ describe('App — phone pages and the tab bar', () => {
   });
 
   it('lands a jump from the composer page INSIDE the Settings section, with the tab bar back', async () => {
-    // The real jump ("Manage fast actions") is pressed on the composer — a
-    // DETAIL page, which has hidden the tab bar — and flips the view and the
-    // section open in ONE commit.
-    await press('open a thread');
+    // The real jump ("Manage fast actions") is pressed on the phone's chat
+    // page, where the tab bar stays, and flips the view and the section open
+    // in ONE commit.
     await press('manage fast actions');
     await waitForSettings();
     expect(sectionOpen()).toBe(true);
@@ -1506,6 +1510,18 @@ describe('App — ⇧⌘J to what waits on the user', () => {
     await report([approval]);
     await pressJump();
     expect(chatsMock.opened).toEqual(['approval', 'reply', 'approval']);
+  });
+
+  it('opens the longest wait from the phone header’s count, as the title bar’s press does', async () => {
+    await boot();
+    await report([approval, reply]);
+
+    await act(async () => {
+      buttonNamed('jump to waiting')!.click();
+    });
+    await flush();
+
+    expect(chatsMock.opened).toEqual(['approval']);
   });
 
   it('carries on down the queue past a thread the jump opened and the user then dealt with', async () => {

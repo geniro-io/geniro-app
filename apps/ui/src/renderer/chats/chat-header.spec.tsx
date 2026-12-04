@@ -1007,23 +1007,24 @@ describe('ChatHeader — the browser globe', () => {
   });
 });
 
+/** Makes every media query match: a phone, for `useNarrowViewport`. */
+function stubPhoneViewport(): void {
+  vi.stubGlobal('matchMedia', (query: string) => ({
+    matches: true,
+    media: query,
+    onchange: null,
+    addEventListener: () => {},
+    removeEventListener: () => {},
+    addListener: () => {},
+    removeListener: () => {},
+    dispatchEvent: () => false,
+  }));
+}
+
 describe('ChatHeader — the phone sheet and the desktop header’s changes', () => {
   afterEach(() => {
     vi.unstubAllGlobals();
   });
-
-  function stubPhoneViewport(): void {
-    vi.stubGlobal('matchMedia', (query: string) => ({
-      matches: true,
-      media: query,
-      onchange: null,
-      addEventListener: () => {},
-      removeEventListener: () => {},
-      addListener: () => {},
-      removeListener: () => {},
-      dispatchEvent: () => false,
-    }));
-  }
 
   it('lists Timeline in the phone sheet, with its summary, and no Context row', () => {
     stubPhoneViewport();
@@ -1087,5 +1088,65 @@ describe('ChatHeader — the phone sheet and the desktop header’s changes', ()
 
     expect(el.querySelector('button[aria-label="Changes"]')).toBeNull();
     expect(el.textContent).not.toContain('Changes 2');
+  });
+});
+
+describe('ChatHeader — the phone header’s waiting count and status line', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it('shows the waiting count before the members on a phone', () => {
+    stubPhoneViewport();
+    const el = render(
+      <ChatHeader
+        {...baseProps}
+        agentKind="claude"
+        waiting={<span data-slot="waiting-node">2</span>}
+        members={[{ id: 'lead', name: 'Lead', colorIndex: 0, working: false }]}
+        onOpenAgents={vi.fn()}
+      />,
+    );
+    const waiting = el.querySelector('[data-slot="waiting-node"]')!;
+    const members = el.querySelector('[data-slot="header-members"]')!;
+
+    expect(
+      waiting.compareDocumentPosition(members) &
+        Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+  });
+
+  it('draws no waiting count in the desktop header', () => {
+    const el = render(
+      <ChatHeader
+        {...baseProps}
+        agentKind="claude"
+        waiting={<span data-slot="waiting-node">2</span>}
+      />,
+    );
+
+    expect(el.querySelector('[data-slot="waiting-node"]')).toBeNull();
+  });
+
+  it('lets the phone status line truncate its words rather than clip them', () => {
+    stubPhoneViewport();
+    const el = render(
+      <ChatHeader
+        {...baseProps}
+        agentKind="claude"
+        workedMs={600_000}
+        costUsd={0.42}
+      />,
+    );
+    const line = el.querySelector('[data-slot="chat-header-status-line"]')!;
+    const label = line.querySelector('span:not([aria-hidden])')!;
+
+    expect(line.classList.contains('overflow-hidden')).toBe(false);
+    expect(label.classList.contains('truncate')).toBe(true);
+    expect(
+      line
+        .querySelector('[data-slot="thread-metrics"]')
+        ?.classList.contains('truncate'),
+    ).toBe(true);
   });
 });

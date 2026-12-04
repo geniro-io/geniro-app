@@ -323,6 +323,25 @@ describe('AgentsTab — the lead mark', () => {
     expect(leadTagOf(second!)).toBeNull();
   });
 
+  it('keeps a card waiting on the user above the lead', () => {
+    const el = render(
+      <AgentsTab
+        terminalReasons={TERMINALS}
+        agents={[
+          { ...agents[0]!, id: 'boss', name: 'Boss' },
+          { ...agents[1]!, id: 'coder', name: 'Coder', status: 'needs-input' },
+        ]}
+        leadId="boss"
+        onOpenThread={vi.fn()}
+      />,
+    );
+    const [first, second] = cardsOf(el);
+
+    expect(first!.textContent).toContain('Coder');
+    expect(second!.textContent).toContain('Boss');
+    expect(leadTagOf(second!)).not.toBeNull();
+  });
+
   it('draws no lead mark on a solo chat, whose agent is no team lead', () => {
     const el = render(
       <AgentsTab

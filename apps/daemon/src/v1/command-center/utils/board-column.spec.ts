@@ -162,6 +162,26 @@ describe('boardColumnOf', () => {
     ).toBe('working');
   });
 
+  it('keeps a finished thread working while a monitor, a held turn or a background sub-agent is out, whenever it started', () => {
+    const finished = {
+      ...OUTCOME,
+      at: '2026-12-04T12:00:00.000Z',
+    } as RunWire['outcome'];
+
+    expect(
+      boardColumnOf(run({ outcome: finished, monitorsOpen: 1 }), null),
+    ).toBe('working');
+    expect(
+      boardColumnOf(run({ outcome: finished, holdingFor: 1 }), 'done'),
+    ).toBe('working');
+    expect(
+      boardColumnOf(run({ outcome: finished, subagentsOut: 1 }), null),
+    ).toBe('working');
+    expect(
+      boardColumnOf(run({ status: 'running', outcome: finished }), 'done'),
+    ).toBe('working');
+  });
+
   it('leaves a finished thread done when its open command started before the finish, or the finish time is unknown', () => {
     const at = '2026-12-04T12:00:00.000Z';
 

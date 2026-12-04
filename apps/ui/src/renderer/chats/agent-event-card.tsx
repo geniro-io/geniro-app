@@ -50,7 +50,13 @@ import type { TranscriptNodeMeta } from './transcript-payload';
 
 /** What happened between this thread and another one. */
 export type ThreadEventKind =
-  'sent' | 'received' | 'woken' | 'done' | 'resumed';
+  | 'sent'
+  | 'received'
+  | 'woken'
+  | 'done'
+  | 'resumed'
+  | 'resumed-waiting'
+  | 'resumed-failed';
 
 /** What happened between agents of one run, or with an agent's monitor. */
 export type MemberEventKind =
@@ -98,6 +104,12 @@ const KIND_META: Record<
   },
   done: { icon: CircleCheck, label: 'Done', tone: 'success' },
   resumed: { icon: CirclePlay, label: 'Working again', tone: 'info' },
+  'resumed-waiting': {
+    icon: MessageCircleQuestion,
+    label: 'Needs you',
+    tone: 'warning',
+  },
+  'resumed-failed': { icon: CircleX, label: 'Failed', tone: 'destructive' },
   finished: {
     icon: CircleCheck,
     label: 'Done',

@@ -90,7 +90,9 @@ export function statusTextOf(
   attention: ThreadAttention,
 ): string {
   if (attention === 'blocked') {
-    return card.run.status === 'failed' ? 'Failed' : 'Needs approval';
+    return card.run.status === 'failed'
+      ? THREAD_STATUS_TEXT.failed
+      : 'Needs approval';
   }
   if (attention === 'question') {
     return 'Question for you';

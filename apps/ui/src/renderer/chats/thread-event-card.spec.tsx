@@ -1054,16 +1054,38 @@ describe('ThreadEventCard — archive', () => {
       expect(el.querySelector('[data-slot="thread-event-archive"]')).toBeNull();
     });
 
-    it('reads Working again while the thread that went back to work asks the user', () => {
-      const el = render(
-        <DoneCardOf
-          identity={{
-            ...PELICAN,
-            status: { attention: 'question', text: 'Question' },
-          }}
-        />,
-      );
-      expect(card(el).dataset.kind).toBe('resumed');
+    it('reads Needs you while the thread that went back to work asks the user or waits on an approval, and Failed once it failed', () => {
+      const cases = [
+        [
+          { attention: 'question', text: 'Question for you' },
+          'resumed-waiting',
+          'Needs you',
+        ],
+        [
+          { attention: 'blocked', text: 'Needs approval' },
+          'resumed-waiting',
+          'Needs you',
+        ],
+        [{ attention: 'blocked', text: 'Failed' }, 'resumed-failed', 'Failed'],
+      ] as const;
+      for (const [status, kind, label] of cases) {
+        const el = render(<DoneCardOf identity={{ ...PELICAN, status }} />);
+        expect(card(el).dataset.kind).toBe(kind);
+        expect(card(el).textContent).toContain(label);
+        expect(card(el).textContent).not.toContain('Done');
+        expect(
+          el.querySelector('[data-slot="thread-event-status"]')?.textContent,
+        ).toBe(status.text);
+        expect(
+          el.querySelector('[data-slot="thread-event-open-chat"]'),
+        ).not.toBeNull();
+        expect(
+          el.querySelector('[data-slot="thread-event-dismiss"]'),
+        ).toBeNull();
+        expect(
+          el.querySelector('[data-slot="thread-event-archive"]'),
+        ).toBeNull();
+      }
     });
 
     it('stays Done, with Dismiss and Archive, while the board reads the thread done, idle or in review', () => {

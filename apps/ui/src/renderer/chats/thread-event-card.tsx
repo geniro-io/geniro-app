@@ -412,15 +412,19 @@ function EarlierFinishCard({
           aria-expanded={open}
           title={`${name} finished earlier; a newer finish is below`}
           onClick={() => setOpen((current) => !current)}
-          className="-mx-1 flex w-full min-w-0 items-center gap-1.5 rounded-sm px-1 text-left text-xs leading-5 outline-none hover:bg-muted/60 focus-visible:ring-2 focus-visible:ring-ring max-sm:min-h-11">
+          className="-mx-1 flex w-full min-w-0 items-center gap-1.5 rounded-sm px-1 text-left text-xs leading-5 transition-colors duration-fast hover:bg-muted/60 focus-outline max-sm:min-h-11">
           <Chevron
             aria-hidden="true"
             className="size-3.5 shrink-0 text-muted-foreground"
           />
-          <span className="min-w-0 truncate font-medium text-foreground">
+          <span
+            data-slot="thread-event-earlier-title"
+            className="min-w-0 truncate font-medium text-foreground">
             {name}
           </span>
-          <span className="shrink-0 text-muted-foreground">
+          <span
+            data-slot="thread-event-earlier-label"
+            className="min-w-0 shrink-[4] truncate text-muted-foreground">
             Finished earlier
           </span>
           {at === null ? null : (

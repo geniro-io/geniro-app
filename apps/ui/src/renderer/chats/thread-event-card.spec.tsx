@@ -988,6 +988,31 @@ describe('ThreadEventCard — archive', () => {
       expect(card(latest).dataset.run).toBe('r-otter');
     });
 
+    it("lets an earlier finish's label give way before the thread's title, its time kept whole", () => {
+      const el = render(
+        <ThreadDoneNewestContext.Provider value={new Map([['r-otter', 9]])}>
+          <ThreadEventRow
+            row={DONE_ROW('r-otter', 'old')}
+            seq={3}
+            at="2026-12-04T10:00:00Z"
+          />
+        </ThreadDoneNewestContext.Provider>,
+      );
+      const title = el.querySelector(
+        '[data-slot="thread-event-earlier-title"]',
+      );
+      const label = el.querySelector(
+        '[data-slot="thread-event-earlier-label"]',
+      );
+      expect(label?.className).toContain('shrink-[4]');
+      expect(label?.className).toContain('truncate');
+      expect(title?.className).not.toContain('shrink-[4]');
+      expect(
+        el.querySelector('[data-slot="thread-event-earlier-line"] time')
+          ?.className,
+      ).toContain('shrink-0');
+    });
+
     it('opens an earlier finish onto what it reported then, never the live report', () => {
       const el = render(
         <ThreadReportsContext.Provider

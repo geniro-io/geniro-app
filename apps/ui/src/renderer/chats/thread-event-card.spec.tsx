@@ -988,7 +988,7 @@ describe('ThreadEventCard — archive', () => {
       expect(card(latest).dataset.run).toBe('r-otter');
     });
 
-    it("lets an earlier finish's label give way before the thread's title, its time kept whole", () => {
+    it("keeps an earlier finish's label and time whole, the thread's title giving way", () => {
       const el = render(
         <ThreadDoneNewestContext.Provider value={new Map([['r-otter', 9]])}>
           <ThreadEventRow
@@ -1004,13 +1004,16 @@ describe('ThreadEventCard — archive', () => {
       const label = el.querySelector(
         '[data-slot="thread-event-earlier-label"]',
       );
-      expect(label?.className).toContain('shrink-[4]');
-      expect(label?.className).toContain('truncate');
-      expect(title?.className).not.toContain('shrink-[4]');
-      expect(
-        el.querySelector('[data-slot="thread-event-earlier-line"] time')
-          ?.className,
-      ).toContain('shrink-0');
+      const time = el.querySelector(
+        '[data-slot="thread-event-earlier-line"] time',
+      );
+      expect(label?.textContent).toBe('Finished earlier');
+      expect(label?.className).toContain('shrink-0');
+      expect(label?.className).not.toContain('truncate');
+      expect(time?.className).toContain('shrink-0');
+      expect(time?.className).not.toContain('truncate');
+      expect(title?.className).toContain('min-w-0');
+      expect(title?.className).toContain('truncate');
     });
 
     it('opens an earlier finish onto what it reported then, never the live report', () => {

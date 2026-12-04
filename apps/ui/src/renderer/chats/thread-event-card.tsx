@@ -147,7 +147,12 @@ export const ThreadEventCard = memo(function ThreadEventCard({
   const dismissals = useContext(ThreadDoneDismissalsContext);
   const finishKey = useContext(ThreadFinishKeysContext)?.get(runId) ?? null;
   const heading = identityOf(known, title, pullRequest);
-  const identity = kind === 'done' ? { ...heading, status: null } : heading;
+  const liveAttention = known?.status?.attention ?? null;
+  const resumed =
+    kind === 'done' &&
+    (liveAttention === 'working' || liveAttention === 'question');
+  const finished = kind === 'done' && !resumed;
+  const identity = finished ? { ...heading, status: null } : heading;
   const reply = inReplyTo === null ? '' : plainPreview(inReplyTo);
   if (archived) {
     return (
@@ -213,27 +218,31 @@ export const ThreadEventCard = memo(function ThreadEventCard({
         onArchive={archive}
       />
     );
-  const doneActions =
-    layout === 'gallery' ? (
-      <>
-        {archiveAction}
-        {replyParts.button}
-        {openAction}
-        <span aria-hidden="true" className="flex-1" />
-        {dismissAction}
-      </>
-    ) : (
-      <>
-        {replyParts.button}
-        {openAction}
-        {dismissAction}
-        {archiveAction}
-      </>
-    );
-  const shownText = kind === 'done' ? (reports?.get(runId) ?? text) : text;
+  const doneActions = resumed ? (
+    <>
+      {replyParts.button}
+      {openAction}
+    </>
+  ) : layout === 'gallery' ? (
+    <>
+      {archiveAction}
+      {replyParts.button}
+      {openAction}
+      <span aria-hidden="true" className="flex-1" />
+      {dismissAction}
+    </>
+  ) : (
+    <>
+      {replyParts.button}
+      {openAction}
+      {dismissAction}
+      {archiveAction}
+    </>
+  );
+  const shownText = finished ? (reports?.get(runId) ?? text) : text;
   return (
     <AgentEventCard
-      kind={kind}
+      kind={resumed ? 'resumed' : kind}
       slot="thread-event"
       identity={identity}
       handle={handle}
@@ -263,7 +272,9 @@ export const ThreadEventCard = memo(function ThreadEventCard({
       body={
         kind === 'done' ? (
           <>
-            <ThreadDonePages runId={runId} finishedAt={at} />
+            {finished ? (
+              <ThreadDonePages runId={runId} finishedAt={at} />
+            ) : null}
             {replyParts.box}
           </>
         ) : undefined

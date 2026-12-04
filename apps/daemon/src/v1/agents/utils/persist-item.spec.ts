@@ -34,6 +34,35 @@ describe('runToWire', () => {
     ).toBe(270_000);
   });
 
+  it('serves when the newest detached command still out was started, as an ISO time, and null when none is', () => {
+    const run = new Run();
+    const wire = (openedAt: number | null) =>
+      runToWire(
+        run,
+        null,
+        null,
+        0,
+        null,
+        1,
+        0,
+        0,
+        0,
+        null,
+        0,
+        null,
+        false,
+        null,
+        null,
+        openedAt,
+      ).newestShellOpenedAt;
+
+    expect(wire(Date.parse('2026-12-04T12:08:33.460Z'))).toBe(
+      '2026-12-04T12:08:33.460Z',
+    );
+    expect(wire(null)).toBeNull();
+    expect(runToWire(run).newestShellOpenedAt).toBeNull();
+  });
+
   it('projects the unit a hold waits on only while something holds', () => {
     const run = new Run();
     expect(

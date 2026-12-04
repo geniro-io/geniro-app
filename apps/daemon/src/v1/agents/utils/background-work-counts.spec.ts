@@ -50,6 +50,28 @@ describe('BackgroundWorkCounts', () => {
     ]);
   });
 
+  it('answers when the newest detached command still out was opened', () => {
+    let clock = 1_000;
+    const subject = new BackgroundWorkCounts(
+      () => undefined,
+      () => clock,
+    );
+    expect(subject.newestShellOpenedAt('r1')).toBeNull();
+
+    subject.record('r1', shellOpen('b1'));
+    clock = 2_000;
+    subject.record('r1', shellOpen('b2'));
+    clock = 3_000;
+    subject.record('r1', shellOpen('b1'));
+    expect(subject.newestShellOpenedAt('r1')).toBe(2_000);
+
+    subject.record('r1', shellClose('b2'));
+    expect(subject.newestShellOpenedAt('r1')).toBe(1_000);
+
+    subject.record('r1', shellClose('b1'));
+    expect(subject.newestShellOpenedAt('r1')).toBeNull();
+  });
+
   it('keeps two members’ shells apart when their per-process work ids collide', () => {
     const { subject } = counts();
     subject.record('r1', shellOpen('bash_1'), 'engineer');

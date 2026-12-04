@@ -96,6 +96,7 @@ export function readThreadOutcome(
     summary: bag.summary,
     source: bag.source,
     seq: bag.seq,
+    at: typeof bag.at === 'string' ? bag.at : null,
     divergesFromGoals: bag.divergesFromGoals,
   };
 }

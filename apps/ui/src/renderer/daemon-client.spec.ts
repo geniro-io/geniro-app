@@ -659,6 +659,7 @@ describe('parseRunStatus — the run_status twin', () => {
       summary: null,
       source: 'goals',
       seq: null,
+      at: '2026-11-01T00:05:00.000Z',
       divergesFromGoals: false,
     };
 
@@ -689,6 +690,14 @@ describe('parseRunStatus — the run_status twin', () => {
       expect(
         parseRunStatus({ runId: 'r1', status: null, outcome: silent }),
       ).not.toHaveProperty('outcome');
+    });
+
+    it('reads an outcome that names no finish time as finished at an unknown time', () => {
+      const { at: _unknown, ...undated } = outcome;
+      expect(
+        parseRunStatus({ runId: 'r1', status: null, outcome: undated })
+          ?.outcome,
+      ).toEqual({ ...outcome, at: null });
     });
 
     it('drops a list with an unreadable goal, keeps an empty one and a null outcome', () => {

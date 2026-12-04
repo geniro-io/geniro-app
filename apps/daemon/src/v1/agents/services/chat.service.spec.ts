@@ -17833,6 +17833,10 @@ describe('ChatService — run status is the truth, and it is broadcast', () => {
     expect(
       (await service.listChats()).find((r) => r.id === run.id)?.shellsOpen,
     ).toBe(2);
+    expect(
+      (await service.listChats()).find((r) => r.id === run.id)
+        ?.newestShellOpenedAt,
+    ).toEqual(expect.stringMatching(/^\d{4}-\d{2}-\d{2}T/));
 
     claude.emit({
       type: 'shell_info',
@@ -17864,6 +17868,10 @@ describe('ChatService — run status is the truth, and it is broadcast', () => {
     expect(
       (await service.listChats()).find((r) => r.id === run.id)?.shellsOpen,
     ).toBe(0);
+    expect(
+      (await service.listChats()).find((r) => r.id === run.id)
+        ?.newestShellOpenedAt,
+    ).toBeNull();
   });
 
   it('wakes a cursor agent when a command its turn backgrounded ends after that turn', async () => {

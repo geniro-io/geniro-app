@@ -13,6 +13,7 @@ type BoardRun = Pick<
   | 'shellsOpen'
   | 'subagentsOut'
   | 'monitorsOpen'
+  | 'newestShellOpenedAt'
 >;
 
 const OPENED_PR = {
@@ -128,6 +129,78 @@ describe('boardColumnOf', () => {
       'done',
     );
     expect(boardColumnOf(run({ shellsOpen: 1 }), 'done')).toBe('done');
+  });
+
+  it('keeps a thread working while a detached command it started after its finish still runs', () => {
+    const finishedByGoals = {
+      kind: 'success',
+      summary: null,
+      source: 'goals',
+      seq: null,
+      at: '2026-12-04T11:55:01.531Z',
+    } as unknown as RunWire['outcome'];
+
+    expect(
+      boardColumnOf(
+        run({
+          outcome: finishedByGoals,
+          shellsOpen: 1,
+          newestShellOpenedAt: '2026-12-04T12:08:33.460Z',
+        }),
+        null,
+      ),
+    ).toBe('working');
+    expect(
+      boardColumnOf(
+        run({
+          outcome: { ...OUTCOME, at: '2026-12-04T12:00:00.000Z' },
+          shellsOpen: 2,
+          newestShellOpenedAt: '2026-12-04T12:00:00.001Z',
+        } as Partial<BoardRun>),
+        'done',
+      ),
+    ).toBe('working');
+  });
+
+  it('leaves a finished thread done when its open command started before the finish, or the finish time is unknown', () => {
+    const at = '2026-12-04T12:00:00.000Z';
+
+    expect(
+      boardColumnOf(
+        run({
+          outcome: { ...OUTCOME, at } as RunWire['outcome'],
+          shellsOpen: 1,
+          newestShellOpenedAt: '2026-12-04T11:00:00.000Z',
+        }),
+        null,
+      ),
+    ).toBe('done');
+    expect(
+      boardColumnOf(
+        run({
+          outcome: { ...OUTCOME, at } as RunWire['outcome'],
+          shellsOpen: 1,
+          newestShellOpenedAt: at,
+        }),
+        null,
+      ),
+    ).toBe('done');
+    expect(
+      boardColumnOf(
+        run({
+          outcome: OUTCOME,
+          shellsOpen: 1,
+          newestShellOpenedAt: '2026-12-04T13:00:00.000Z',
+        }),
+        null,
+      ),
+    ).toBe('done');
+    expect(
+      boardColumnOf(
+        run({ shellsOpen: 1, newestShellOpenedAt: '2026-12-04T13:00:00.000Z' }),
+        'done',
+      ),
+    ).toBe('done');
   });
 
   it('moves a thread out of working into done or idle once its background work has ended', () => {

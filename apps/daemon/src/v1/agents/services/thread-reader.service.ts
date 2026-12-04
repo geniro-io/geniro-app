@@ -1275,9 +1275,13 @@ export class ThreadReaderService {
             summary: recorded.data.summary,
             source: 'recorded',
             seq: outcomeRow!.seq,
+            at: outcomeRow!.createdAt.toISOString(),
           }
         : null,
-      goals,
+      goals.map((goal) => ({
+        status: goal.status,
+        closedAt: goal.closedAt?.toISOString() ?? null,
+      })),
     );
     const servers = new Map<
       string,

@@ -5,6 +5,7 @@ import {
   ChevronRight,
   CircleCheck,
   CircleMinus,
+  CirclePlay,
   CircleSlash,
   CircleStop,
   CircleX,
@@ -48,7 +49,8 @@ import { useThreadFlag } from './thread-ui-memory';
 import type { TranscriptNodeMeta } from './transcript-payload';
 
 /** What happened between this thread and another one. */
-export type ThreadEventKind = 'sent' | 'received' | 'woken' | 'done';
+export type ThreadEventKind =
+  'sent' | 'received' | 'woken' | 'done' | 'resumed';
 
 /** What happened between agents of one run, or with an agent's monitor. */
 export type MemberEventKind =
@@ -68,7 +70,7 @@ export type MemberEventKind =
 export type AgentEventKind = ThreadEventKind | MemberEventKind;
 
 export type EventTone =
-  'muted' | 'success' | 'destructive' | 'warning' | 'primary';
+  'muted' | 'success' | 'destructive' | 'warning' | 'primary' | 'info';
 
 const ICON_TONE: Record<EventTone, string> = {
   muted: 'text-muted-foreground',
@@ -76,6 +78,7 @@ const ICON_TONE: Record<EventTone, string> = {
   destructive: 'text-destructive',
   warning: 'text-warning',
   primary: 'text-primary',
+  info: 'text-info',
 };
 
 const KIND_META: Record<
@@ -94,6 +97,7 @@ const KIND_META: Record<
     tone: 'muted',
   },
   done: { icon: CircleCheck, label: 'Done', tone: 'success' },
+  resumed: { icon: CirclePlay, label: 'Working again', tone: 'info' },
   finished: {
     icon: CircleCheck,
     label: 'Done',

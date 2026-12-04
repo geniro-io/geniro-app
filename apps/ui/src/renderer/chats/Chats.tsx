@@ -518,6 +518,7 @@ import {
 import { useChatChanges } from './use-chat-changes';
 import {
   type ChatListScope,
+  findRunRow,
   REMOTE_HISTORY_PAGE,
   useChatRun,
 } from './use-chat-run';
@@ -1618,6 +1619,7 @@ export function Chats({
     markRunSeen,
     runsLoaded,
     runsRef,
+    runRowOf,
     activeRunId,
     activeRunIdRef,
     items,
@@ -1699,15 +1701,12 @@ export function Chats({
    */
   const runPageGuard = useLatestCallback(
     async (runId: string | null): Promise<void> => {
-      const run =
-        runId === null
-          ? undefined
-          : runsRef.current.find((row) => row.id === runId);
+      const run = runRowOf(runId);
       await beforeSendGuards.run(
         run === undefined ? null : systemChatSubjectOf(run),
       );
     },
-    [beforeSendGuards],
+    [beforeSendGuards, runRowOf],
   );
 
   /**
@@ -2606,7 +2605,7 @@ export function Chats({
    */
   const handleExportRun = useLatestCallback(
     (runId: string): void => {
-      const run = runsRef.current.find((r) => r.id === runId);
+      const run = runRowOf(runId);
       if (!run) {
         return;
       }
@@ -2631,7 +2630,7 @@ export function Chats({
         }
       })();
     },
-    [chatApi, teamNames],
+    [chatApi, teamNames, runRowOf],
   );
 
   /** A recommendations card's Apply, for `RecommendationsApplyContext`. */
@@ -2754,7 +2753,7 @@ export function Chats({
    */
   const handleAnalyzeRun = useLatestCallback(
     (runId: string): void => {
-      const run = runsRef.current.find((r) => r.id === runId);
+      const run = runRowOf(runId);
       if (!run) {
         return;
       }
@@ -2773,7 +2772,7 @@ export function Chats({
         })
         .catch((err: unknown) => setError(describeDaemonError(err)));
     },
-    [chatApi, teamNames, handleActivateRun, setError],
+    [chatApi, teamNames, handleActivateRun, setError, runRowOf],
   );
 
   /** A system chat header's New analysis: the setup dialog for what it analyses. */
@@ -2865,13 +2864,16 @@ export function Chats({
   const [deleting, setDeleting] = useState<ChatRun | null>(null);
   const [deleteBusy, setDeleteBusy] = useState(false);
   const [deleteError, setDeleteError] = useState<string | null>(null);
-  const handleDeleteRun = useLatestCallback((runId: string): void => {
-    const run = runsRef.current.find((r) => r.id === runId);
-    if (run) {
-      setDeleteError(null);
-      setDeleting(run);
-    }
-  }, []);
+  const handleDeleteRun = useLatestCallback(
+    (runId: string): void => {
+      const run = runRowOf(runId);
+      if (run) {
+        setDeleteError(null);
+        setDeleting(run);
+      }
+    },
+    [runRowOf],
+  );
 
   // The selected team's trigger for the composer's trigger chip — the
   // member the first message goes to. It also records that member's agent
@@ -3692,13 +3694,13 @@ export function Chats({
     nodes: new Map(),
     loadThrough: () => Promise.resolve(false),
   });
+  const activeRun = findRunRow(runs, offScopeRuns, activeRunId) ?? null;
   /**
    * A TEAM run's window is its own flow alone, and a hit inside a call is
    * a row of that call's card: the jump finds the call, opens the card, reads
    * its conversation back to the row and lands on it there.
    */
-  const activeTeamId =
-    runs.find((run) => run.id === activeRunId)?.teamId ?? null;
+  const activeTeamId = activeRun?.teamId ?? null;
   /** Open a call's card, as the reader's own press on its header would. */
   const openCallCard = useLatestCallback(
     (blockId: string): void => {
@@ -4195,16 +4197,15 @@ export function Chats({
       chosen: string | null,
       runId: string | null = activeRunIdRef.current,
     ): void => {
-      // Reads `runs` rather than closing over `activeRun` (declared later in
-      // this component) — the run's OWN agent, since the profile chip belongs
-      // to whichever CLI this chat is already running.
-      const agent = runs.find((run) => run.id === runId)?.agentKind;
+      // The run's OWN agent: the profile chip belongs to whichever CLI this chat
+      // is already running.
+      const agent = runRowOf(runId)?.agentKind;
       if (chosen !== null && agent) {
         rememberConfigDir(agent, chosen);
       }
       void changeRunSettings({ configDir: chosen }, runId);
     },
-    [rememberConfigDir, changeRunSettings, runs],
+    [rememberConfigDir, changeRunSettings, runRowOf],
   );
 
   /** The native dialog behind that chip, applied to the open chat. */
@@ -4585,7 +4586,7 @@ export function Chats({
   });
   const handleArchiveRun = useLatestCallback(
     (runId: string): void => {
-      const run = runsRef.current.find((r) => r.id === runId);
+      const run = runRowOf(runId);
       if (!run) {
         return;
       }
@@ -4596,7 +4597,7 @@ export function Chats({
         isTeam: run.teamId !== null && run.teamId !== undefined,
       });
     },
-    [runsRef, archiveFlow, teamNames],
+    [runRowOf, archiveFlow, teamNames],
   );
 
   /**
@@ -4660,26 +4661,26 @@ export function Chats({
    */
   const handleShowScope = useLatestCallback(
     (next: ChatListScope): void => {
-      const open = runsRef.current.find((run) => run.id === activeRunId);
+      const open = runRowOf(activeRunId);
       const kept = open !== undefined && inScope(open, next, activityWindow);
       if (!kept) {
         deactivateRun();
       }
       showScope(next);
     },
-    [activeRunId, runsRef, deactivateRun, showScope, activityWindow],
+    [activeRunId, runRowOf, deactivateRun, showScope, activityWindow],
   );
 
   const handleActivityWindow = useLatestCallback(
     (preset: ActivityPreset, next: ActivityWindow | null): void => {
-      const open = runsRef.current.find((run) => run.id === activeRunId);
+      const open = runRowOf(activeRunId);
       if (open !== undefined && !inScope(open, chatScope, next)) {
         deactivateRun();
       }
       setActivityPreset(preset);
       showActivityWindow(next);
     },
-    [activeRunId, runsRef, deactivateRun, showActivityWindow, chatScope],
+    [activeRunId, runRowOf, deactivateRun, showActivityWindow, chatScope],
   );
 
   const confirmDelete = useLatestCallback(async (): Promise<void> => {
@@ -4843,10 +4844,7 @@ export function Chats({
         // idempotent, so this costs nothing when the reader is already there.
         await returnToTail();
       }
-      const before =
-        runsRef.current.find((run) => run.id === runId)?.status ??
-        statusBefore ??
-        null;
+      const before = runRowOf(runId)?.status ?? statusBefore ?? null;
       setRuns((prev) =>
         prev.map((run) =>
           run.id === runId ? { ...run, status: 'running' } : run,
@@ -4859,7 +4857,7 @@ export function Chats({
           ...(images?.length ? { images } : {}),
           ...queueTerms,
         };
-        const run = runsRef.current.find((row) => row.id === runId);
+        const run = runRowOf(runId);
         // A team run's message goes to the agents its trigger feeds,
         // which only the executor knows — the chat route refuses one.
         const userItem =
@@ -5304,7 +5302,7 @@ export function Chats({
       return;
     }
     try {
-      const activeTeamId = runsRef.current.find((r) => r.id === runId)?.teamId;
+      const activeTeamId = runRowOf(runId)?.teamId;
       const activeIsTeam = activeTeamId !== undefined && activeTeamId !== null;
       const { cancelled } = await cancelRun(
         { chats: chatApi, teams: teamApi },
@@ -5574,10 +5572,7 @@ export function Chats({
   // A builder or project chat's page writes its unsaved edits before a press
   // here starts a turn, as a hosted surface's step does.
   const pressGuarded =
-    isHosted ||
-    runs.some(
-      (run) => run.id === activeRunId && systemChatSubjectOf(run) !== null,
-    );
+    isHosted || (activeRun !== null && systemChatSubjectOf(activeRun) !== null);
   const surfaceHost = useMemo<SurfaceHost | null>(
     () =>
       activeRunId === null
@@ -5752,7 +5747,6 @@ export function Chats({
     ],
   );
 
-  const activeRun = runs.find((run) => run.id === activeRunId) ?? null;
   const activeSystemKind =
     activeRun === null || isHosted ? null : systemChatKindOf(activeRun);
 

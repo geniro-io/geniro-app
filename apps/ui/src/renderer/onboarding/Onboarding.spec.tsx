@@ -643,10 +643,28 @@ describe('Onboarding', () => {
       expect(geniro.completeOnboarding).not.toHaveBeenCalled();
     });
 
-    it('saves an agent path the user pins during a re-run, and nothing else', async () => {
+    it('shows a detected path, as Settings does, and saves none on Re-check or finish', async () => {
       await mount([], true, true);
       await click(buttonByText('claude'));
-      expect(pathInput('claude')?.value).toBe('');
+      expect(pathInput('claude')?.value).toBe('/detected/claude');
+      expect(container.textContent).toContain('Detected here');
+
+      await click(buttonByText('Re-check'));
+      expect(geniro.updateSettings).not.toHaveBeenCalled();
+
+      await click(buttonByText('Continue'));
+      await click(buttonByText('Skip for now'));
+      await click(buttonByText('Continue'));
+      await click(buttonByText('Open chat'));
+      expect(geniro.completeOnboarding).toHaveBeenCalledWith(
+        expect.objectContaining({ cliPaths: {} }),
+      );
+    });
+
+    it('saves only the agent path the user pins during a re-run', async () => {
+      await mount([], true, true);
+      await click(buttonByText('claude'));
+      expect(pathInput('claude')?.value).toBe('/detected/claude');
       vi.useFakeTimers();
 
       await typeInto(pathInput('claude')!, '/custom/claude');

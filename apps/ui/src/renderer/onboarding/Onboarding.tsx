@@ -207,6 +207,7 @@ export function Onboarding({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const savedBinaryPaths = useRef<Partial<Record<CliKind, string>>>({});
+  const shownDetected = useRef<Partial<Record<CliKind, string>>>({});
   const saves = useRef<Promise<unknown>>(Promise.resolve());
   const saveTimer = useRef<number | undefined>(undefined);
   const heading = useRef<HTMLHeadingElement>(null);
@@ -245,20 +246,31 @@ export function Onboarding({
     ): Promise<unknown> => queue(() => window.geniro.updateSettings(patch)),
     [queue],
   );
+  // A re-run shows detected paths but pins only what the user typed: a cliPaths write restarts the daemon.
+  const pathsToSave = useLatestCallback(
+    (): Partial<Record<CliKind, string>> =>
+      Object.fromEntries(
+        Object.entries(binaryPaths)
+          .filter(([, path]) => path?.trim().startsWith('/'))
+          .map(([kind, path]): [string, string] => [kind, path.trim()])
+          .filter(
+            ([kind, path]) =>
+              !rerun || path !== shownDetected.current[kind as CliKind],
+          ),
+      ),
+    [binaryPaths, rerun],
+  );
+  const pinsChanged = (paths: Partial<Record<CliKind, string>>): boolean =>
+    CLI_KINDS.some(
+      (kind) => (paths[kind] ?? '') !== (savedBinaryPaths.current[kind] ?? ''),
+    );
   useEffect(() => {
     if (!loaded) {
       return;
     }
     saveTimer.current = window.setTimeout(() => {
-      const paths = Object.fromEntries(
-        Object.entries(binaryPaths)
-          .filter(([, path]) => path?.trim().startsWith('/'))
-          .map(([kind, path]) => [kind, path.trim()]),
-      );
-      const changed = CLI_KINDS.some(
-        (kind) =>
-          (paths[kind] ?? '') !== (savedBinaryPaths.current[kind] ?? ''),
-      );
+      const paths = pathsToSave();
+      const changed = pinsChanged(paths);
       const sendPaths = changed && !remote;
       if (rerun && !sendPaths) {
         return;
@@ -296,18 +308,16 @@ export function Onboarding({
     if (!clis || !loaded) {
       return;
     }
-    // A re-run shows a path only where one is pinned: writing a detected one would pin it and restart the daemon.
-    if (!rerun) {
-      setBinaryPaths((prev) => {
-        const next = { ...prev };
-        for (const d of clis) {
-          if (d.found && d.path && !next[d.kind]) {
-            next[d.kind] = d.path;
-          }
+    setBinaryPaths((prev) => {
+      const next = { ...prev };
+      for (const d of clis) {
+        if (d.found && d.path && !next[d.kind]) {
+          next[d.kind] = d.path;
+          shownDetected.current[d.kind] = d.path;
         }
-        return next;
-      });
-    }
+      }
+      return next;
+    });
     setProgress((prev) =>
       prev.agent !== null
         ? prev
@@ -431,13 +441,11 @@ export function Onboarding({
         await refreshClis();
         return;
       }
-      await save({
-        cliPaths: Object.fromEntries(
-          Object.entries(binaryPaths)
-            .filter(([, path]) => path?.trim().startsWith('/'))
-            .map(([kind, path]) => [kind, path.trim()]),
-        ),
-      });
+      const paths = pathsToSave();
+      if (!rerun || pinsChanged(paths)) {
+        await save({ cliPaths: paths });
+        savedBinaryPaths.current = paths;
+      }
       await refreshClis();
     } catch (err) {
       setError(String(err));
@@ -469,7 +477,7 @@ export function Onboarding({
       const cliPaths: Partial<Record<CliKind, string>> = {};
       for (const kind of CLI_KINDS) {
         const path = binaryPaths[kind]?.trim();
-        if (path) {
+        if (path && !(rerun && path === shownDetected.current[kind])) {
           cliPaths[kind] = path;
         }
       }

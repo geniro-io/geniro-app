@@ -5,6 +5,7 @@ import * as React from 'react';
 import type { CliDetection, CliKind } from '../../shared/contracts';
 import { CLI_KINDS } from '../../shared/contracts';
 import {
+  agentDisplayName,
   agentIconName,
   AgentIdentityContext,
   agentShortName,
@@ -269,6 +270,7 @@ export function WhoChip({
   const kindsShown = CLI_KINDS.filter(
     (kind) =>
       q === '' ||
+      agentDisplayName(identities, kind).toLowerCase().includes(q) ||
       agentShortName(identities, kind).toLowerCase().includes(q) ||
       kind.includes(q),
   );
@@ -305,7 +307,7 @@ export function WhoChip({
                         detected?.found === true && detected.loggedIn === false;
                       return {
                         key: kind,
-                        label: agentShortName(identities, kind),
+                        label: agentDisplayName(identities, kind),
                         icon: (
                           <AgentGlyph icon={agentIconName(identities, kind)} />
                         ),

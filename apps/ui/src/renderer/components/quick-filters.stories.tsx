@@ -4,11 +4,11 @@ import { useState } from 'react';
 import { PhoneWidth, ThemePair } from '../__stories__/sheet';
 import { type QuickFilter, QuickFilters } from './quick-filters';
 
-type Filter = 'all' | 'needs' | 'working' | 'done';
+type Filter = 'all' | 'waiting' | 'working' | 'done';
 
 const FILTERS: QuickFilter<Filter>[] = [
   { id: 'all', label: 'All', count: 24 },
-  { id: 'needs', label: 'Needs you', count: 3, attention: true },
+  { id: 'waiting', label: 'Waiting', count: 3, attention: true },
   { id: 'working', label: 'Working', count: 2 },
   { id: 'done', label: 'Done' },
 ];

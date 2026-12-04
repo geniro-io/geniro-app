@@ -35,7 +35,7 @@ function Header({ archived }: { archived: boolean }): React.JSX.Element {
         onContinueSession={() => {}}
         filter={filter}
         onFilter={setFilter}
-        needsYouCount={3}
+        waitingCount={3}
         workingCount={2}
       />
     </div>

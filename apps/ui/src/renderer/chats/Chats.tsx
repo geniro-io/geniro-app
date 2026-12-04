@@ -10239,17 +10239,17 @@ export function Chats({
   const [listFilter, setListFilter] = useState<ChatListFilter>('all');
   const [systemOpen, setSystemOpen] = useState(false);
   const [ungroupedOpen, setUngroupedOpen] = useState(true);
-  // Needs you reads the same readings as the title bar and the tab bar's
+  // Waiting reads the same readings as the title bar and the tab bar's
   // badge, system chats included, so the three counts are one number.
   const listFilterMatches = (run: ChatRun, filter: ChatListFilter): boolean =>
-    filter === 'needs-you'
+    filter === 'waiting'
       ? owedRuns.has(run.id)
       : isWorkingFilterStatus(sidebarRunStatus(run));
-  const listCounts = { needsYou: 0, working: 0 };
+  const listCounts = { waiting: 0, working: 0 };
   for (const section of sections) {
     for (const run of section.runs) {
-      if (listFilterMatches(run, 'needs-you')) {
-        listCounts.needsYou += 1;
+      if (listFilterMatches(run, 'waiting')) {
+        listCounts.waiting += 1;
       }
       if (!section.system && listFilterMatches(run, 'working')) {
         listCounts.working += 1;
@@ -10292,9 +10292,9 @@ export function Chats({
       !section.system &&
       groups.length > 0 &&
       section.runs.length > 0;
-    // Needs you opens the System section, whose owed chats it counts.
+    // Waiting opens the System section, whose owed chats it counts.
     const sectionCollapsed = section.system
-      ? !systemOpen && listFilter !== 'needs-you'
+      ? !systemOpen && listFilter !== 'waiting'
       : ungroupedLabel && !ungroupedOpen;
     return {
       ...section,
@@ -11055,7 +11055,7 @@ export function Chats({
                           }}
                           filter={listFilter}
                           onFilter={setListFilter}
-                          needsYouCount={listCounts.needsYou}
+                          waitingCount={listCounts.waiting}
                           workingCount={listCounts.working}
                           newChat={
                             <NewChatButton

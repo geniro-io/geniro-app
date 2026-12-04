@@ -5,7 +5,7 @@ import { type QuickFilter, QuickFilters } from '../components/quick-filters';
 import { Button } from '../components/ui/button';
 import { Menu } from '../components/ui/menu';
 
-export type ChatListFilter = 'all' | 'needs-you' | 'working';
+export type ChatListFilter = 'all' | 'waiting' | 'working';
 
 const NEW_GROUP = 'new-group';
 const CONTINUE_SESSION = 'continue-session';
@@ -13,7 +13,7 @@ const CONTINUE_SESSION = 'continue-session';
 /**
  * The chat list's 46px header: "Chats", the archive scope as a removable chip
  * beside it, then the filter, the rare actions behind ⋯ and the new-chat split
- * button; under it the quick filters All / Needs you N / Working N.
+ * button; under it the quick filters All / Waiting N / Working N.
  */
 export function ChatListHeader({
   archived,
@@ -25,7 +25,7 @@ export function ChatListHeader({
   onContinueSession,
   filter,
   onFilter,
-  needsYouCount,
+  waitingCount,
   workingCount,
 }: {
   /** The list shows the archive: the title carries a removable chip. */
@@ -39,7 +39,7 @@ export function ChatListHeader({
   onContinueSession: () => void;
   filter: ChatListFilter;
   onFilter: (filter: ChatListFilter) => void;
-  needsYouCount: number;
+  waitingCount: number;
   workingCount: number;
 }): React.JSX.Element {
   const [moreOpen, setMoreOpen] = React.useState(false);
@@ -47,9 +47,9 @@ export function ChatListHeader({
   const filters: QuickFilter<ChatListFilter>[] = [
     { id: 'all', label: 'All' },
     {
-      id: 'needs-you',
-      label: 'Needs you',
-      count: needsYouCount,
+      id: 'waiting',
+      label: 'Waiting',
+      count: waitingCount,
       attention: true,
     },
     { id: 'working', label: 'Working', count: workingCount },

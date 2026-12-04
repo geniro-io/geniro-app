@@ -195,7 +195,7 @@ export function waitCounts(
 
 /**
  * The threads that wait on the user, by id: the attention bar a row draws, the
- * list's Needs you filter and its count read this set, the title bar and the
+ * list's Waiting filter and its count read this set, the title bar and the
  * tab bar's badge its size, so they can never disagree about a thread.
  */
 export function owedRunIds(

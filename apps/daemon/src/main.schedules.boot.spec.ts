@@ -266,7 +266,7 @@ describe('scheduled tasks over HTTP', () => {
     expect((await listedSchedules()).map((s) => s.id)).not.toContain(id);
   });
 
-  it('refuses a past once, an empty prompt and an hourly cadence of 0 or 24 hours; a manual schedule has no next run and is never handed out', async () => {
+  it('refuses a past once, a once on a day the calendar lacks, an empty prompt and an hourly cadence of 0 or 24 hours; a manual schedule has no next run and is never handed out', async () => {
     const pastOnce = await call('POST', '/v1/schedules', {
       body: scheduleBody('Past once', {
         kind: 'once',
@@ -278,6 +278,22 @@ describe('scheduled tasks over HTTP', () => {
     });
     expect(pastOnce.status).toBe(400);
     expect(codeOf(pastOnce)).toBe('SCHEDULE_INVALID');
+
+    for (const date of ['2027-02-29', '2027-04-31', '2100-02-29']) {
+      const reply = await call('POST', '/v1/schedules', {
+        body: scheduleBody(`Once on ${date}`, {
+          kind: 'once',
+          time: '10:00',
+          date,
+          weekday: null,
+          everyHours: null,
+        }),
+      });
+      expect(codeOf(reply), date).toBe('VALIDATION_ERROR');
+    }
+    expect(
+      (await listedSchedules()).filter((s) => s.name.startsWith('Once on ')),
+    ).toEqual([]);
 
     const emptyPrompt = await call('POST', '/v1/schedules', {
       body: scheduleBody('No prompt', DAILY_AT_NINE, ''),

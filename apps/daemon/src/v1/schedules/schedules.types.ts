@@ -29,10 +29,7 @@ const clockTimeSchema = z
   .regex(/^([01]\d|2[0-3]):[0-5]\d$/, 'a time as HH:MM');
 const calendarDateSchema = z
   .string()
-  .regex(
-    /^\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/,
-    'a date as YYYY-MM-DD',
-  );
+  .regex(z.regexes.date, 'a real calendar date as YYYY-MM-DD');
 
 /**
  * When a schedule fires, in the Mac's local wall time. Flat rather than one

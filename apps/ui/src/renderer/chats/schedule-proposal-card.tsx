@@ -119,7 +119,7 @@ export function ScheduleProposalCard({
   const promptToggle = (
     <button
       type="button"
-      className="ml-1 text-primary hover:underline"
+      className="text-xs font-normal text-primary hover:underline"
       onClick={() => setPromptOpen((current) => !current)}>
       {promptOpen ? 'Hide prompt' : 'Show prompt'}
     </button>

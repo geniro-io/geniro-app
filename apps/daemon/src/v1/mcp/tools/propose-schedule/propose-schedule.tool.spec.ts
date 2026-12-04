@@ -76,6 +76,20 @@ describe('readProposeScheduleArgs', () => {
     });
   });
 
+  it('refuses a once on a day the calendar lacks and keeps a leap day', () => {
+    const once = (date: string) =>
+      readProposeScheduleArgs({
+        action: 'create',
+        name: 'Once',
+        prompt: 'tidy',
+        repeat: { kind: 'once', time: '10:00', date },
+      }).ok;
+
+    expect(once('2027-02-29')).toBe(false);
+    expect(once('2027-04-31')).toBe(false);
+    expect(once('2028-02-29')).toBe(true);
+  });
+
   it('refuses an unknown field, an unknown action and an unknown repeat kind', () => {
     expect(
       readProposeScheduleArgs({ action: 'create', cron: '* * * * *' }).ok,
@@ -162,6 +176,27 @@ describe('ProposeScheduleTool', () => {
     expect(result.content[0]).toMatchObject({
       text: expect.stringContaining('No card was shown'),
     });
+  });
+
+  it('shows no card for a once on a day the calendar lacks', async () => {
+    const propose = vi.fn();
+    const tool = new ProposeScheduleTool(gate(true), {
+      propose,
+    } as unknown as ScheduleProposalsService);
+
+    const result = await tool.call(
+      'propose_schedule',
+      {
+        action: 'create',
+        name: 'Leap',
+        prompt: 'tidy',
+        repeat: { kind: 'once', time: '10:00', date: '2027-02-29' },
+      },
+      context,
+    );
+
+    expect(result.isError).toBe(true);
+    expect(propose).not.toHaveBeenCalled();
   });
 
   it('refuses a call from a chat the gate does not offer it to', async () => {

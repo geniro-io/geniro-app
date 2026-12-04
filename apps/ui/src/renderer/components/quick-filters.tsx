@@ -5,7 +5,7 @@ export interface QuickFilter<T extends string> {
   label: string;
   /** A figure after the label; null draws none. */
   count?: number | null;
-  /** The count asks for the user ("Needs you"): drawn in the attention colour. */
+  /** The count asks for the user ("Waiting"): drawn in the attention colour. */
   attention?: boolean;
 }
 

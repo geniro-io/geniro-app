@@ -56,8 +56,14 @@ function noticeStore(
 
 function doneDismissals(
   finishes: ReadonlyMap<string, string | null> = new Map(),
+  dismissedAt: ReadonlyMap<string, string> = new Map(),
 ): ThreadDoneDismissals {
-  return { through: new Map(), finishes, dismiss: () => undefined };
+  return {
+    through: new Map(),
+    finishes,
+    dismissedAt,
+    dismiss: () => undefined,
+  };
 }
 
 function waiting(memoryAt: string): WaitingItemsStore {
@@ -161,6 +167,47 @@ describe('attentionCardsOf', () => {
         }),
       ),
     ).toEqual(['finished']);
+  });
+
+  it('keeps a finish dismissed under a key read before it out, and shows the next finish', () => {
+    const dismissed = doneDismissals(
+      new Map([['t1', 'key-read-before']]),
+      new Map([['t1', '2026-12-04T10:05:00.000Z']]),
+    );
+    const finishedAt = (attentionAt: string): string[] =>
+      kinds(
+        sources({
+          boardCards: [
+            boardCard('t1', {
+              column: 'done',
+              finishKey: 'key-read-now',
+              attentionAt,
+            }),
+          ],
+          doneDismissals: dismissed,
+        }),
+      );
+
+    expect(finishedAt('2026-12-04T10:00:00.000Z')).toEqual([]);
+    expect(finishedAt('2026-12-04T10:05:00.000Z')).toEqual([]);
+    expect(finishedAt('2026-12-04T11:00:00.000Z')).toEqual(['finished']);
+  });
+
+  it('hides a finish a feed Dismiss made after it with no key, and shows a finish after that', () => {
+    const fromFeed = doneDismissals(
+      new Map([['t1', null]]),
+      new Map([['t1', '2026-12-04T10:05:00.000Z']]),
+    );
+    const finishedAt = (attentionAt: string): string[] =>
+      kinds(
+        sources({
+          boardCards: [boardCard('t1', { column: 'done', attentionAt })],
+          doneDismissals: fromFeed,
+        }),
+      );
+
+    expect(finishedAt('2026-12-04T10:00:00.000Z')).toEqual([]);
+    expect(finishedAt('2026-12-04T11:00:00.000Z')).toEqual(['finished']);
   });
 
   it('leaves out a notice dismissed or resolved on any device', () => {

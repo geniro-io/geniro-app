@@ -23351,6 +23351,12 @@ export interface ThreadDoneDismissal {
      * @memberof ThreadDoneDismissal
      */
     finishKey: string | null;
+    /**
+     * When the user last dismissed it, ISO 8601: a finish that came before it stays dismissed when the key it was dismissed under no longer reads the same
+     * @type {string}
+     * @memberof ThreadDoneDismissal
+     */
+    dismissedAt: string;
 }
 /**
  * 

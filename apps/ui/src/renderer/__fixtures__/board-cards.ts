@@ -10,6 +10,7 @@ export function boardCard(
     finishKey = column === 'done' ? `fk-${runId}` : null,
     title = `Thread ${runId}`,
     report = column === 'done' ? `${title} shipped its change.` : null,
+    attentionAt = null,
   }: {
     column?: CommandCenterCard['column'];
     status?: string;
@@ -17,6 +18,7 @@ export function boardCard(
     finishKey?: string | null;
     title?: string;
     report?: string | null;
+    attentionAt?: string | null;
   } = {},
 ): CommandCenterCard {
   return {
@@ -25,6 +27,7 @@ export function boardCard(
       title,
       createdAt: '2026-11-27T09:00:00.000Z',
       lastActivityAt,
+      attentionAt,
       status,
       awaiting: null,
       teamId: null,

@@ -137,7 +137,12 @@ export function attentionCardsOf({
       card.finishKey === null ||
       card.finishKey === undefined ||
       !dismissalsKnown ||
-      isFinishDismissed(doneDismissals, card.run.id, card.finishKey)
+      isFinishDismissed(
+        doneDismissals,
+        card.run.id,
+        card.finishKey,
+        card.run.attentionAt ?? null,
+      )
     ) {
       continue;
     }

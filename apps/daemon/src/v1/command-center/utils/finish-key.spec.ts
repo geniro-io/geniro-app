@@ -54,6 +54,25 @@ describe('finishKeyHash', () => {
     ).not.toBe(finishKeyHash(runWith()));
   });
 
+  it('changes for a goals-derived finish when the thread finishes again with the same goals', () => {
+    const goalsDone = runWith({
+      outcome: { source: 'goals', seq: null, kind: 'success', summary: null },
+      goals: [{ id: 'g1', status: 'achieved' }],
+    });
+
+    expect(
+      finishKeyHash({ ...goalsDone, attentionAt: '2026-11-27T11:00:00.000Z' }),
+    ).not.toBe(finishKeyHash(goalsDone));
+  });
+
+  it('keeps the key of a recorded outcome when the thread settles again without a new one', () => {
+    const recorded = runWith({ outcome: outcomeOf(1, 'Shipped') });
+
+    expect(
+      finishKeyHash({ ...recorded, attentionAt: '2026-11-27T11:00:00.000Z' }),
+    ).toBe(finishKeyHash(recorded));
+  });
+
   it('hashes the finish key that notifications compare, which keeps its output', () => {
     expect(finishKeyOf(runWith())).toBe(JSON.stringify(['card']));
   });

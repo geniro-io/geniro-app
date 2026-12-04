@@ -13,6 +13,8 @@ export interface ManagerNotices {
   doneDismissedThrough: ReadonlyMap<string, number>;
   /** Per thread, the board's `finishKey` of the finish the user dismissed. */
   doneDismissedFinish: ReadonlyMap<string, string | null>;
+  /** Per thread, when the user last dismissed its finish, ISO 8601. */
+  doneDismissedAt: ReadonlyMap<string, string>;
   /** The notices still waiting on the user: open and not dismissed. */
   unresolved: number;
   /** Hidden at once, and shown again if the daemon refuses it. */
@@ -39,6 +41,7 @@ export function noticeUnresolved(notice: SettingsNotice): boolean {
 
 const NO_DISMISSALS: ReadonlyMap<string, number> = new Map();
 const NO_FINISHES: ReadonlyMap<string, string | null> = new Map();
+const NO_DISMISSED_AT: ReadonlyMap<string, string> = new Map();
 
 function dismissalsOf(list: SettingsNoticesDto): ReadonlyMap<string, number> {
   return new Map(
@@ -51,6 +54,12 @@ function finishesOf(
 ): ReadonlyMap<string, string | null> {
   return new Map(
     list.doneDismissals.map(({ runId, finishKey }) => [runId, finishKey]),
+  );
+}
+
+function dismissedAtOf(list: SettingsNoticesDto): ReadonlyMap<string, string> {
+  return new Map(
+    list.doneDismissals.map(({ runId, dismissedAt }) => [runId, dismissedAt]),
   );
 }
 
@@ -71,12 +80,15 @@ export function useManagerNotices(
     useState<ReadonlyMap<string, number>>(NO_DISMISSALS);
   const [doneDismissedFinish, setDoneDismissedFinish] =
     useState<ReadonlyMap<string, string | null>>(NO_FINISHES);
+  const [doneDismissedAt, setDoneDismissedAt] =
+    useState<ReadonlyMap<string, string>>(NO_DISMISSED_AT);
   const generation = useRef(0);
 
   const adoptList = useLatestCallback((list: SettingsNoticesDto) => {
     setNotices(new Map(list.notices.map((notice) => [notice.id, notice])));
     setDoneDismissedThrough(dismissalsOf(list));
     setDoneDismissedFinish(finishesOf(list));
+    setDoneDismissedAt(dismissedAtOf(list));
   }, []);
 
   const reload = useLatestCallback(() => {
@@ -176,6 +188,7 @@ export function useManagerNotices(
       notices,
       doneDismissedThrough,
       doneDismissedFinish,
+      doneDismissedAt,
       unresolved,
       dismiss,
       dismissDone,
@@ -184,6 +197,7 @@ export function useManagerNotices(
       notices,
       doneDismissedThrough,
       doneDismissedFinish,
+      doneDismissedAt,
       unresolved,
       dismiss,
       dismissDone,

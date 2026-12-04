@@ -49,8 +49,9 @@ export class CommandCenterRosterEntry extends TimestampsEntity {
   watch: boolean = false;
 
   /**
-   * The finish the manager was last told about (`finishKeyOf`), so one finish
-   * is announced once; `tell_threads` clears it, since new work makes the next
+   * The finish the manager was last told about (`finishKeyHash`, the board's
+   * finish key; a row written before it holds `finishKeyOf`), so one finish is
+   * announced once; `tell_threads` clears it, since new work makes the next
    * finish news.
    */
   @Property({ type: 'text', nullable: true })

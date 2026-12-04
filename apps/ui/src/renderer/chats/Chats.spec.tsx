@@ -23885,7 +23885,7 @@ describe('Chats — reporting what waits on the user', () => {
     ).toEqual(['approval:asking', 'reply:unseen']);
   });
 
-  it('counts Needs you as the title bar does: a thread asking, system chats included, never a working one', async () => {
+  it('counts Waiting as the title bar does: a thread asking, system chats included, never a working one', async () => {
     api.listChats.mockResolvedValue([
       {
         ...run1,
@@ -23915,16 +23915,16 @@ describe('Chats — reporting what waits on the user', () => {
     ]);
     const { client } = makeClient();
     const container = await mount(client);
-    const needsYou = [
+    const waiting = [
       ...container.querySelectorAll<HTMLButtonElement>(
         '[data-slot="quick-filters"] button',
       ),
-    ].find((button) => button.textContent?.includes('Needs you'))!;
+    ].find((button) => button.textContent?.includes('Waiting'))!;
 
     expect(
-      needsYou.querySelector('[data-slot="quick-filter-count"]')?.textContent,
+      waiting.querySelector('[data-slot="quick-filter-count"]')?.textContent,
     ).toBe('2');
-    await clickEl(needsYou);
+    await clickEl(waiting);
 
     const titles = [
       ...container.querySelectorAll('[data-slot="chat-row-label"]'),
@@ -24716,6 +24716,7 @@ describe('Chats — one hosted conversation', () => {
       ]),
       doneDismissedThrough: new Map<string, number>(),
       doneDismissedFinish: new Map<string, string | null>(),
+      doneDismissedAt: new Map<string, string>(),
       unresolved: 1,
       dismiss: vi.fn(),
       dismissDone: vi.fn(),
@@ -24795,6 +24796,7 @@ describe('Chats — one hosted conversation', () => {
       notices: new Map(),
       doneDismissedThrough: new Map([['thread-a', 1]]),
       doneDismissedFinish: new Map<string, string | null>(),
+      doneDismissedAt: new Map<string, string>(),
       unresolved: 0,
       dismiss: vi.fn(),
       dismissDone,

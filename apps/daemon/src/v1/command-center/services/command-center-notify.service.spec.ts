@@ -84,6 +84,7 @@ interface RunFields {
   monitorsOpen?: number;
   goals?: { id: string; status: string }[];
   lastActivityAt?: string | null;
+  attentionAt?: string | null;
 }
 
 function runOf(fields: RunFields): RunWire {
@@ -720,45 +721,160 @@ describe('CommandCenterNotifyService', () => {
     expect(after?.announcedFinish).not.toBe('older');
   });
 
-  it('announces a goals-derived finish again only once the goals that derive it change', async () => {
-    await roster.join(MANAGER, [THREAD], 'auto', new Date());
+  describe('a goals-derived finish', () => {
     const goalsDone = {
       summary: null,
       seq: null,
       source: 'goals' as const,
       kind: 'success',
     };
+    const achieved = [{ id: 'g1', status: 'achieved' }];
+
+    async function finishAt(attentionAt: string): Promise<void> {
+      setThread({ id: THREAD, status: 'running', attentionAt });
+      await service.review(THREAD);
+      setThread({
+        id: THREAD,
+        outcome: goalsDone,
+        goals: achieved,
+        attentionAt,
+      });
+      await service.review(THREAD);
+    }
+
+    it('writes a new Done row when the thread works again and finishes with the same goals', async () => {
+      await roster.join(MANAGER, [THREAD], 'auto', new Date());
+      await db.seedItem(
+        THREAD,
+        1,
+        new Date(1000),
+        'message',
+        { text: 'First cut is ready' },
+        { role: 'assistant' },
+      );
+      await finishAt('2026-12-04T10:00:00.000Z');
+      await db.seedItem(
+        THREAD,
+        2,
+        new Date(2000),
+        'message',
+        { text: 'Re-recorded with the new voice' },
+        { role: 'assistant' },
+      );
+      await finishAt('2026-12-04T11:00:00.000Z');
+
+      expect(await managerRows()).toEqual([
+        expect.objectContaining({
+          threadDone: [
+            expect.objectContaining({ summary: 'First cut is ready' }),
+          ],
+        }),
+        expect.objectContaining({
+          threadDone: [
+            expect.objectContaining({
+              summary: 'Re-recorded with the new voice',
+            }),
+          ],
+        }),
+      ]);
+    });
+
+    it('writes no second row when the same finish is read again', async () => {
+      await roster.join(MANAGER, [THREAD], 'auto', new Date());
+      await finishAt('2026-12-04T10:00:00.000Z');
+      await finishAt('2026-12-04T10:00:00.000Z');
+
+      expect(await managerRows()).toHaveLength(1);
+    });
+
+    it('records the finish told in the old form at a first reading, with no row and no wake', async () => {
+      await watched(THREAD);
+      const [joined] = await roster.listOf(MANAGER);
+      await roster.markAnnounced(
+        MANAGER,
+        THREAD,
+        joined!,
+        JSON.stringify(['goals', [['g1', 'achieved']]]),
+        false,
+      );
+      setThread({
+        id: THREAD,
+        outcome: goalsDone,
+        goals: achieved,
+        attentionAt: '2026-12-04T10:00:00.000Z',
+      });
+
+      await service.review(THREAD);
+
+      expect(publish).not.toHaveBeenCalled();
+      expect(await managerRows()).toEqual([]);
+      const [row] = await roster.listOf(MANAGER);
+      expect(row?.announcedFinish).toMatch(/^[0-9a-f]{16}$/);
+      expect(row?.watch).toBe(true);
+    });
+
+    it('announces a finish after the first reading even when the old form still names its goals', async () => {
+      await roster.join(MANAGER, [THREAD], 'auto', new Date());
+      const [joined] = await roster.listOf(MANAGER);
+      await roster.markAnnounced(
+        MANAGER,
+        THREAD,
+        joined!,
+        JSON.stringify(['goals', [['g1', 'achieved']]]),
+        false,
+      );
+      setThread({ id: THREAD, status: 'running' });
+      await service.review(THREAD);
+      setThread({
+        id: THREAD,
+        outcome: goalsDone,
+        goals: achieved,
+        attentionAt: '2026-12-04T11:00:00.000Z',
+      });
+      await service.review(THREAD);
+
+      expect(await managerRows()).toHaveLength(1);
+    });
+
+    it('announces a change of the goals that derive it', async () => {
+      await roster.join(MANAGER, [THREAD], 'auto', new Date());
+      await finishAt('2026-12-04T10:00:00.000Z');
+      setThread({ id: THREAD, status: 'running' });
+      await service.review(THREAD);
+      setThread({
+        id: THREAD,
+        outcome: goalsDone,
+        goals: [...achieved, { id: 'g2', status: 'achieved' }],
+        attentionAt: '2026-12-04T10:00:00.000Z',
+      });
+      await service.review(THREAD);
+
+      expect(await managerRows()).toHaveLength(2);
+    });
+  });
+
+  it('keeps a recorded outcome told in the old form as the same finish when the thread settles again', async () => {
+    await roster.join(MANAGER, [THREAD], 'auto', new Date());
+    const outcome = {
+      summary: 'Cache cleared',
+      seq: 7,
+      source: 'recorded' as const,
+      kind: 'success',
+    };
+    const [joined] = await roster.listOf(MANAGER);
+    await roster.markAnnounced(
+      MANAGER,
+      THREAD,
+      joined!,
+      JSON.stringify(['outcome', 7, 'success', 'Cache cleared']),
+      false,
+    );
     setThread({ id: THREAD, status: 'running' });
     await service.review(THREAD);
-    setThread({
-      id: THREAD,
-      outcome: goalsDone,
-      goals: [{ id: 'g1', status: 'achieved' }],
-    });
+    setThread({ id: THREAD, outcome, attentionAt: '2026-12-04T11:00:00.000Z' });
     await service.review(THREAD);
 
-    setThread({ id: THREAD, status: 'running' });
-    await service.review(THREAD);
-    setThread({
-      id: THREAD,
-      outcome: goalsDone,
-      goals: [{ id: 'g1', status: 'achieved' }],
-    });
-    await service.review(THREAD);
-    expect(await managerRows()).toHaveLength(1);
-
-    setThread({ id: THREAD, status: 'running' });
-    await service.review(THREAD);
-    setThread({
-      id: THREAD,
-      outcome: goalsDone,
-      goals: [
-        { id: 'g1', status: 'achieved' },
-        { id: 'g2', status: 'achieved' },
-      ],
-    });
-    await service.review(THREAD);
-    expect(await managerRows()).toHaveLength(2);
+    expect(await managerRows()).toEqual([]);
   });
 
   it('announces the next finish once tell_threads cleared the one already announced', async () => {
@@ -1071,6 +1187,39 @@ describe('CommandCenterNotifyService', () => {
       expect.any(Function),
     );
     expect(publish).not.toHaveBeenCalled();
+  });
+
+  it('relays a pending tool approval of a board thread as a card too, so Needs you and the chat hold the same ones', async () => {
+    boardThreads.add(THREAD);
+    setThread({ id: THREAD, title: 'Billing cache', status: 'running' });
+    const input = { command: 'rm -rf dist' };
+    await db.seedItem(THREAD, 1, new Date(), 'approval_request', {
+      id: REQUEST,
+      toolName: 'Bash',
+      input,
+    });
+    approvals.track({
+      runId: THREAD,
+      memberId: 'member-1',
+      requestId: REQUEST,
+      toolName: 'Bash',
+      input,
+      question: false,
+      respond: vi.fn<Responder>(() => true),
+    });
+
+    await service.review(THREAD);
+
+    expect(raiseOwnedCard).toHaveBeenCalledTimes(1);
+    expect(raiseOwnedCard.mock.calls[0]?.[2]).toEqual({
+      toolName: 'thread_question',
+      input: expect.objectContaining({
+        threadRunId: THREAD,
+        threadRequestId: REQUEST,
+        toolName: 'Bash',
+        input,
+      }),
+    });
   });
 
   it('puts the thread question’s attachments on the manager card, and no count of more', async () => {

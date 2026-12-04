@@ -236,7 +236,7 @@ export const ChatListItem = memo(function ChatListItem({
   unseen?: boolean;
   /**
    * The thread waits on the user (`owedRunIds`): the attention bar, read from
-   * the same readings as the Needs you filter and the tab bar's badge.
+   * the same readings as the Waiting filter and the tab bar's badge.
    */
   owed?: boolean;
   /**

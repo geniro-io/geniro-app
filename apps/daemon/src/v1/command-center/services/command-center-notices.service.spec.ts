@@ -548,6 +548,7 @@ describe('CommandCenterNoticesService', () => {
         runId: 'thread-b',
         throughSeq: seq,
         finishKey: finishKeyHash(run),
+        dismissedAt: expect.stringMatching(/^\d{4}-\d{2}-\d{2}T/),
       };
       expect(answer.doneDismissals).toEqual([recorded]);
       expect((await make().list()).doneDismissals).toEqual([recorded]);
@@ -563,7 +564,11 @@ describe('CommandCenterNoticesService', () => {
       await service.dismissDone('thread-a', first);
 
       expect((await service.list()).doneDismissals).toEqual([
-        { runId: 'thread-a', throughSeq: second, finishKey: null },
+        expect.objectContaining({
+          runId: 'thread-a',
+          throughSeq: second,
+          finishKey: null,
+        }),
       ]);
       expect(publishChanged).not.toHaveBeenCalled();
     });
@@ -576,11 +581,11 @@ describe('CommandCenterNoticesService', () => {
       await service.dismissDone('thread-a', null);
 
       expect((await service.list()).doneDismissals).toEqual([
-        {
+        expect.objectContaining({
           runId: 'thread-a',
           throughSeq: newest,
           finishKey: finishKeyHash(run),
-        },
+        }),
       ]);
       expect(publishChanged).toHaveBeenCalledWith([MANAGER], 'notices');
     });

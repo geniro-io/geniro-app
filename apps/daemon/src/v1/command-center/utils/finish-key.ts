@@ -27,19 +27,29 @@ export function finishKeyOf(run: RunWire): string {
   ]);
 }
 
+/** Whether no recorded outcome names the thread's finish, so the time it finished must. */
+export function finishCarriesAttention(run: RunWire): boolean {
+  return (
+    run.outcome === null ||
+    run.outcome === undefined ||
+    run.outcome.source === 'goals'
+  );
+}
+
 /**
- * A short, stable name for one finish of a thread, the part of a finished
- * thread's dismissal key that tells one finish from the next. A thread with no
- * recorded outcome carries the time it last finished too (`attentionAt`), so
- * one that runs again and finishes again is a new finish, while a later row
+ * A short, stable name for one finish of a thread: the board's `finishKey`,
+ * the finish its Done news is announced once for, and the part of a
+ * dismissal that tells one finish from the next. A finish no recorded outcome
+ * names — none at all, or one its goals derive — carries the time it last
+ * finished too (`attentionAt`), so a thread that runs again and finishes again
+ * is a new finish even when its goals did not change, while a later row
  * written to a finished thread is not.
  */
 export function finishKeyHash(run: RunWire): string {
   const finish = finishKeyOf(run);
-  const basis =
-    run.outcome === null || run.outcome === undefined
-      ? JSON.stringify([finish, run.attentionAt ?? null])
-      : finish;
+  const basis = finishCarriesAttention(run)
+    ? JSON.stringify([finish, run.attentionAt ?? null])
+    : finish;
   return createHash('sha256')
     .update(basis)
     .digest('hex')

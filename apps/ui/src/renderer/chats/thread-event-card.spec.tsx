@@ -631,6 +631,7 @@ describe('ThreadEventCard — the gallery footer and links', () => {
     const dismissals: ThreadDoneDismissals = {
       through: new Map(),
       finishes: new Map(),
+      dismissedAt: new Map(),
       dismiss: vi.fn(),
     };
     const node = (
@@ -803,7 +804,12 @@ describe("ThreadEventCard — a finished thread drawn as the graph's card", () =
   it('puts the time it finished and its actions in a foot, Archive worded with its icon', () => {
     const el = render(
       <ThreadDoneDismissalsContext.Provider
-        value={{ through: new Map(), finishes: new Map(), dismiss: vi.fn() }}>
+        value={{
+          through: new Map(),
+          finishes: new Map(),
+          dismissedAt: new Map(),
+          dismiss: vi.fn(),
+        }}>
         <ThreadArchiveContext.Provider value={() => vi.fn()}>
           <CommandCenterThreads>
             <ThreadIdentityContext.Provider value={DONE_IDENTITIES}>
@@ -961,7 +967,7 @@ describe('ThreadEventCard — archive', () => {
       });
     }
 
-    it('draws only the entry in the newest row of its thread, and nothing from an older duplicate', () => {
+    it('draws the full card only in the newest row of its thread, an older row folded to one line', () => {
       const newest = new Map([['r-otter', 9]]);
       const old = render(
         <ThreadDoneNewestContext.Provider value={newest}>
@@ -969,7 +975,10 @@ describe('ThreadEventCard — archive', () => {
         </ThreadDoneNewestContext.Provider>,
       );
       expect(old.querySelector('[data-slot="thread-event-card"]')).toBeNull();
-      expect(old.querySelector('[data-slot="thread-event-stack"]')).toBeNull();
+      expect(
+        old.querySelector('[data-slot="thread-event-earlier-line"]')
+          ?.textContent,
+      ).toContain('Finished earlier');
 
       const latest = render(
         <ThreadDoneNewestContext.Provider value={newest}>
@@ -977,6 +986,101 @@ describe('ThreadEventCard — archive', () => {
         </ThreadDoneNewestContext.Provider>,
       );
       expect(card(latest).dataset.run).toBe('r-otter');
+    });
+
+    it("keeps an earlier finish's label and time whole, the thread's title giving way", () => {
+      const el = render(
+        <ThreadDoneNewestContext.Provider value={new Map([['r-otter', 9]])}>
+          <ThreadEventRow
+            row={DONE_ROW('r-otter', 'old')}
+            seq={3}
+            at="2026-12-04T10:00:00Z"
+          />
+        </ThreadDoneNewestContext.Provider>,
+      );
+      const title = el.querySelector(
+        '[data-slot="thread-event-earlier-title"]',
+      );
+      const label = el.querySelector(
+        '[data-slot="thread-event-earlier-label"]',
+      );
+      const time = el.querySelector(
+        '[data-slot="thread-event-earlier-line"] time',
+      );
+      expect(label?.textContent).toBe('Finished earlier');
+      expect(label?.className).toContain('shrink-0');
+      expect(label?.className).not.toContain('truncate');
+      expect(time?.className).toContain('shrink-0');
+      expect(time?.className).not.toContain('truncate');
+      expect(title?.className).toContain('min-w-0');
+      expect(title?.className).toContain('truncate');
+    });
+
+    it('opens an earlier finish onto what it reported then, never the live report', () => {
+      const el = render(
+        <ThreadReportsContext.Provider
+          value={new Map([['r-otter', 'Live report from the thread']])}>
+          <ThreadDoneNewestContext.Provider value={new Map([['r-otter', 9]])}>
+            <ThreadEventRow
+              row={DONE_ROW('r-otter', 'First cut ready')}
+              seq={3}
+            />
+          </ThreadDoneNewestContext.Provider>
+        </ThreadReportsContext.Provider>,
+      );
+      expect(
+        el.querySelector('[data-slot="thread-event-earlier-text"]'),
+      ).toBeNull();
+
+      press(el, 'thread-event-earlier-line');
+
+      const text = el.querySelector(
+        '[data-slot="thread-event-earlier-text"]',
+      )?.textContent;
+      expect(text).toContain('First cut ready');
+      expect(text).not.toContain('Live report');
+
+      press(el, 'thread-event-earlier-line');
+      expect(
+        el.querySelector('[data-slot="thread-event-earlier-text"]'),
+      ).toBeNull();
+    });
+
+    it('draws nothing for an earlier finish the user dismissed or of a thread archived since', () => {
+      const dismissed = render(
+        <ThreadDoneDismissalsContext.Provider
+          value={{
+            through: new Map([['r-otter', 3]]),
+            finishes: new Map(),
+            dismissedAt: new Map(),
+            dismiss: vi.fn(),
+          }}>
+          <ThreadDoneNewestContext.Provider value={new Map([['r-otter', 9]])}>
+            <ThreadEventRow row={DONE_ROW('r-otter', 'old')} seq={3} />
+          </ThreadDoneNewestContext.Provider>
+        </ThreadDoneDismissalsContext.Provider>,
+      );
+      expect(
+        dismissed.querySelector('[data-slot="thread-event-earlier-line"]'),
+      ).toBeNull();
+      expect(
+        dismissed.querySelector('[data-slot="thread-event-stack"]'),
+      ).toBeNull();
+
+      const archived = render(
+        <ThreadArchivedContext.Provider
+          value={new Map([['r-otter', '2026-12-04T12:00:00.000Z']])}>
+          <ThreadDoneNewestContext.Provider value={new Map([['r-otter', 9]])}>
+            <ThreadEventRow row={DONE_ROW('r-otter', 'old')} seq={3} />
+          </ThreadDoneNewestContext.Provider>
+        </ThreadArchivedContext.Provider>,
+      );
+      expect(
+        archived.querySelector('[data-slot="thread-event-earlier-line"]'),
+      ).toBeNull();
+      expect(
+        archived.querySelector('[data-slot="thread-event-stack"]'),
+      ).toBeNull();
     });
 
     it('shows the live report in place of the frozen summary, and the frozen one without it', () => {
@@ -1132,6 +1236,7 @@ describe('ThreadEventCard — archive', () => {
       const dismissals: ThreadDoneDismissals = {
         through,
         finishes: new Map(),
+        dismissedAt: new Map(),
         dismiss: (runId, dismissedSeq) => {
           onDismiss(runId, dismissedSeq);
           if (dismissedSeq !== null) {
@@ -1152,7 +1257,7 @@ describe('ThreadEventCard — archive', () => {
       finishes: ReadonlyMap<string, string | null>,
       dismiss: ThreadDoneDismissals['dismiss'] = vi.fn(),
     ): ThreadDoneDismissals {
-      return { through: new Map(), finishes, dismiss };
+      return { through: new Map(), finishes, dismissedAt: new Map(), dismiss };
     }
 
     it("draws nothing for the newest row while the board names the finish dismissed from the gallery, and the card again for the thread's next finish", () => {

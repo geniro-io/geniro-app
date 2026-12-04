@@ -37,7 +37,11 @@ import type { CommandCenterColumn } from '../command-center.types';
 import { CommandCenterRosterDao } from '../dao/command-center-roster.dao';
 import type { CommandCenterRosterEntry } from '../entity/command-center-roster.entity';
 import { boardColumnOf } from '../utils/board-column';
-import { finishKeyOf } from '../utils/finish-key';
+import {
+  finishCarriesAttention,
+  finishKeyHash,
+  finishKeyOf,
+} from '../utils/finish-key';
 import { managerWake } from '../utils/manager-wake';
 import { threadReportOf } from '../utils/thread-report';
 import { CommandCenterService } from './command-center.service';
@@ -113,6 +117,23 @@ function firstReadingOf(
     return 'wait';
   }
   return 'record';
+}
+
+/**
+ * Whether the roster row names this finish in the form recorded before the
+ * board's finish key became the announced one (`finishKeyOf`): at a first
+ * reading it is the finish already told, and later only a recorded outcome,
+ * which carries no finish time, can still be the same finish.
+ */
+function announcedInOldForm(
+  entry: CommandCenterRosterEntry,
+  run: RunWire,
+  firstReading: boolean,
+): boolean {
+  return (
+    entry.announcedFinish === finishKeyOf(run) &&
+    (firstReading || !finishCarriesAttention(run))
+  );
 }
 
 function doneRowOf(
@@ -325,8 +346,19 @@ export class CommandCenterNotifyService
     if (column !== 'done' || previous === 'done') {
       return;
     }
-    const finish = finishKeyOf(run);
+    const finish = finishKeyHash(run);
     if (entry.announcedFinish === finish) {
+      return;
+    }
+    if (announcedInOldForm(entry, run, previous === undefined)) {
+      await this.roster.markAnnounced(
+        managerRunId,
+        runId,
+        entry,
+        finish,
+        false,
+        em,
+      );
       return;
     }
     let wake = entry.watch;

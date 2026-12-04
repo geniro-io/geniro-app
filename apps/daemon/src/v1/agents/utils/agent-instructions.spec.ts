@@ -8,6 +8,7 @@ import { ClaudeAdapter } from '../adapters/claude/claude.adapter';
 import { CLAUDE_WITHHELD_TOOLS } from '../adapters/claude/claude.const';
 import { CodexAdapter } from '../adapters/codex/codex.adapter';
 import { CursorAcpAdapter } from '../adapters/cursor-acp/cursor-acp.adapter';
+import { GrokAdapter } from '../adapters/grok/grok.adapter';
 import {
   HOST_ANSWER_REVIEW_COMMENT_TOOL,
   HOST_ARTIFACT_ANSWERS_TOOL,
@@ -91,6 +92,15 @@ function lineStartingWith(prefix: string): string {
   return line;
 }
 
+/** The preamble's opening section: everything before its display heading. */
+function questionsSectionOf(preamble: string): string {
+  const end = preamble.indexOf('## How your response is displayed');
+  if (end < 0) {
+    throw new Error('the preamble has no display section');
+  }
+  return preamble.slice(0, end);
+}
+
 /** The preamble from its tools heading on. */
 function toolsSection(): string {
   const start = GENIRO_UI_PREAMBLE.indexOf("## Geniro's own tools");
@@ -108,6 +118,37 @@ const BOARD_TOOLS_NAMED: readonly HostBoardTool[] = [
   'delete_task',
   'list_projects',
 ];
+
+describe('the questions section that leads the preamble', () => {
+  const section = questionsSectionOf(GENIRO_UI_PREAMBLE);
+
+  it.each([
+    ['classic', GENIRO_UI_PREAMBLE],
+    ['code', GENIRO_UI_PREAMBLE_CODE_MODE],
+  ])('%s preamble opens with it, ahead of the display section', (_mode, preamble) => {
+    expect(preamble.startsWith('## Questions to the user\n')).toBe(true);
+    expect(questionsSectionOf(preamble)).toBe(section);
+  });
+
+  it.each([
+    'goes through a question tool, never into your reply text',
+    'Never end a turn on a question or offer in text that you then wait on',
+    '"Commit and open a PR?"',
+    'several questions go into ONE call',
+    '2–4 options, your recommended one first',
+    'Not covered:',
+    'When no question tool is offered on this turn, do not ask in text and wait either',
+  ])('carries the obligation "%s"', (phrase) => {
+    expect(section).toContain(phrase);
+  });
+
+  it('makes the question tool the route for every question, pages and screenshots included', () => {
+    const line = lineStartingWith('- `ask_user_question`');
+    expect(line).toContain('every question to the user');
+    expect(line).toContain('must go through this one');
+    expect(line).toContain('pass the page ids in `artifacts`');
+  });
+});
 
 describe('GENIRO_UI_PREAMBLE', () => {
   it('promises no page on a question that its agent did not pass in artifacts', () => {
@@ -313,6 +354,30 @@ describe("GENIRO_UI_PREAMBLE — geniro's own tools", () => {
       expect(composedBy(adapter, TURN)).toContain(
         lineStartingWith(`- \`${HOST_QUESTION_TOOL}\``),
       );
+    },
+  );
+
+  it.each([
+    ['claude', new ClaudeAdapter()],
+    [
+      'cursor-agent',
+      new CursorAcpAdapter({ vocabularyStore: freshVocabularyStore() }),
+    ],
+    ['codex', new CodexAdapter({ clientVersion: '1.0.0' })],
+    ['grok', new GrokAdapter({ vocabularyStore: freshVocabularyStore() })],
+  ])(
+    '%s: opens an ordinary chat turn with the questions section, classic and code mode',
+    (_agent, adapter) => {
+      const cases: [string, AgentTurnInput, string][] = [
+        ['classic', TURN, GENIRO_UI_PREAMBLE],
+        ['classic, named', { ...TURN, geniroTools: 'classic' }, GENIRO_UI_PREAMBLE],
+        ['code', { ...TURN, geniroTools: 'code' }, GENIRO_UI_PREAMBLE_CODE_MODE],
+      ];
+      for (const [mode, input, preamble] of cases) {
+        const block = composedBy(adapter, input);
+        expect(block.startsWith('## Questions to the user\n'), mode).toBe(true);
+        expect(block.startsWith(questionsSectionOf(preamble)), mode).toBe(true);
+      }
     },
   );
 

@@ -1,6 +1,7 @@
 import { HOST_EXECUTE_TOOL } from '../../agents/chat.types';
 import type { McpListContext, McpTool, McpToolListing } from '../mcp.types';
 import { jsonSchemaToTypeScript } from './json-schema-to-ts';
+import { SCRIPT_RESULT_FORMAT } from './script-result';
 
 /** The longest first sentence the index line keeps of a tool's description. */
 const INDEX_SUMMARY_MAX = 160;
@@ -51,8 +52,8 @@ export function apiIndex(functions: ReadonlyMap<string, ApiFunction>): string {
     .join('\n');
 }
 
-/** What `geniro.describe(name)` answers: the function's TypeScript signature, then the tool's whole description. */
+/** What `geniro.describe(name)` answers: the function's TypeScript signature and what it resolves with, then the tool's whole description. */
 export function describeFunction(name: string, fn: ApiFunction): string {
   const input = jsonSchemaToTypeScript(fn.listing.inputSchema);
-  return `geniro.${name}(input: ${input}): Promise<unknown>\n\n${fn.listing.description}`;
+  return `geniro.${name}(input: ${input}): Promise<unknown>\n${SCRIPT_RESULT_FORMAT}\n\n${fn.listing.description}`;
 }

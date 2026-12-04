@@ -7,6 +7,7 @@ import {
   firstSentence,
   offeredFunctions,
 } from './api-catalog';
+import { SCRIPT_RESULT_FORMAT } from './script-result';
 
 const context: McpListContext = {
   runId: 'run-1',
@@ -54,12 +55,12 @@ describe('api catalog', () => {
     expect(firstSentence('x'.repeat(400))).toHaveLength(160);
   });
 
-  it('describes a function by its input type and the whole description', () => {
+  it('describes a function by its input type, what it resolves with and the whole description', () => {
     const functions = offeredFunctions([tool([listTasks])], context);
     const fn = functions.get('list_tasks');
     expect(fn).toBeDefined();
     expect(describeFunction('list_tasks', fn!)).toBe(
-      'geniro.list_tasks(input: {\n  project_id?: string;\n}): Promise<unknown>\n\nList the board tasks. Filters by project.\nMore lines.',
+      `geniro.list_tasks(input: {\n  project_id?: string;\n}): Promise<unknown>\n${SCRIPT_RESULT_FORMAT}\n\nList the board tasks. Filters by project.\nMore lines.`,
     );
   });
 });

@@ -23,6 +23,7 @@ import { ExecuteTool } from '../tools/execute/execute.tool';
 import { gatedForToolsMode } from '../tools/tools-mode-gate';
 import type { ExecuteAnswer } from './code-mode.service';
 import { CodeModeService } from './code-mode.service';
+import { SCRIPT_RESULT_FORMAT } from './script-result';
 import { ScriptSandbox } from './script-sandbox';
 
 const RUN_ID = '7f3a9c2e-4b1d-4e8a-9c3f-1a2b3c4d5e6f';
@@ -65,7 +66,12 @@ class FakeTool extends BaseMcpTool {
 
 const FAKE_TOOLS: BaseMcpTool[] = [
   new FakeTool('list_tasks', "Lists the board's tasks.", () => ({
-    content: [{ type: 'text', text: JSON.stringify(TASKS) }],
+    content: [
+      {
+        type: 'text',
+        text: `${TASKS.length} cards match.\n\n${JSON.stringify(TASKS, null, 2)}`,
+      },
+    ],
     isError: false,
   })),
   new FakeTool('update_task', 'Changes one task on the board.', (args) => ({
@@ -254,7 +260,7 @@ function lendSink(codeMode: CodeModeBroker, options: SinkOptions = {}) {
 }
 
 describe('execute — a script of Geniro calls', () => {
-  it('runs every call a script makes and answers its result, logs, call count and picture', async () => {
+  it('runs every call a script makes and answers its result, logs, call count and picture, each call resolving with its data', async () => {
     const { server, codeMode } = build();
     const { rows } = lendSink(codeMode);
 
@@ -273,7 +279,7 @@ describe('execute — a script of Geniro calls', () => {
 
     expect(executeAnswerOf(reply)).toEqual({
       result: ['t1', 't2', 't3'],
-      logs: ['updated 3'],
+      logs: ['geniro.list_tasks: 3 cards match.', 'updated 3'],
       calls: 5,
     });
     expect(contentOf(reply)).toContainEqual({
@@ -311,6 +317,7 @@ describe('execute — a script of Geniro calls', () => {
     const tools = listingOf(await post(server, rpc('tools/list', {})));
 
     expect(tools.map((tool) => tool.name)).toEqual(['execute']);
+    expect(tools[0]?.description).toContain(SCRIPT_RESULT_FORMAT);
     for (const name of ['list_tasks', 'update_task', 'show_chart']) {
       expect(tools[0]?.description).toMatch(
         new RegExp(`^geniro\\.${name}\\(input\\) — .+$`, 'm'),

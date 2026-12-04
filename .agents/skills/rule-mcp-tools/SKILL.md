@@ -39,6 +39,7 @@ Instructions and schemas are `.ts`, never `.md` or `.json` — swc copies nothin
 - Every tool a caller would be listed is automatically a function `geniro.<name>(input)` of the script (`code-mode/api-catalog.ts`, read off each tool's own `list`), so a new tool needs nothing extra and a tool's wire name is its function name — never rename one without the preamble and the scripts in mind.
 - A script's call goes through `serveToolCall` (`utils/serve-tool-call.ts`), the same pipeline as a CLI's own call (failure flags, usage signal), and is held to the run's own approval rule through the `CodeModeSink` the turn lends (`agents/services/code-mode.broker.ts`): true runs it, false refuses it, null raises the ordinary approval card. Never add a second policy for scripts.
 - The sandbox (`code-mode/script-sandbox.ts`) is QuickJS in a worker thread, one fresh worker per script, with `geniro` and `console` only: never give it fs, network, process, timers or module loading.
+- A script receives a tool's answer as data (`code-mode/script-result.ts`): a tool that returns data answers with JSON, or a note and then its JSON running to the end of the text from the start of a line (`withJson`, `historyResultText`). Keep that shape; never put text after the JSON.
 - Inner rows carry `parentCallId` (the `execute` tool_call id), never `parentToolUseId`, which means a sub-agent's child everywhere.
 
 ## Adding a tool

@@ -30,6 +30,7 @@ import {
   describeFunction,
   offeredFunctions,
 } from './api-catalog';
+import { readScriptResult } from './script-result';
 import {
   SCRIPT_LIMITS,
   type ScriptCallAnswer,
@@ -76,6 +77,8 @@ interface ScriptCall {
   innerStop: AbortController;
   pending: Map<number, PendingCall>;
   images: McpToolImage[];
+  /** Writes one line into the script's `logs`. */
+  log: (level: string, text: string) => void;
   calls: number;
   /** Set once `execute` answered while calls were still pending. */
   handedBack: boolean;
@@ -94,15 +97,6 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 
 function resultText(result: McpToolResult): string {
   return result.content.map((part) => part.text).join('\n');
-}
-
-/** What a tool's text answer is to the script: its JSON when it is JSON, else the text. */
-function scriptValue(text: string): unknown {
-  try {
-    return JSON.parse(text) as unknown;
-  } catch {
-    return text;
-  }
 }
 
 /** A call as the agent wrote it, so two calls of one tool can be told apart. */
@@ -165,22 +159,6 @@ export class CodeModeService {
         null,
       );
     }
-    const parentCallId = sink.openExecuteCall(context.caller);
-    const script: ScriptCall = {
-      context,
-      sink,
-      functions: offeredFunctions(tools, context),
-      serverName: hostMcpServerName(context.runId),
-      rowPrefix: parentCallId ?? randomUUID(),
-      parentCallId,
-      innerStop: new AbortController(),
-      pending: new Map(),
-      images: [],
-      calls: 0,
-      handedBack: false,
-      stopScript: new AbortController(),
-      deadlinePassed: false,
-    };
     const limit =
       sink.toolOutputLimitChars(context.caller) ??
       claudeMcpOutputLimitChars({});
@@ -196,6 +174,23 @@ export class CodeModeService {
       const line = level === 'log' ? text : `${level}: ${text}`;
       logged += line.length;
       logs.push(logged > logBudget ? '[logs truncated]' : line);
+    };
+    const parentCallId = sink.openExecuteCall(context.caller);
+    const script: ScriptCall = {
+      context,
+      sink,
+      functions: offeredFunctions(tools, context),
+      serverName: hostMcpServerName(context.runId),
+      rowPrefix: parentCallId ?? randomUUID(),
+      parentCallId,
+      innerStop: new AbortController(),
+      pending: new Map(),
+      images: [],
+      log: onLog,
+      calls: 0,
+      handedBack: false,
+      stopScript: new AbortController(),
+      deadlinePassed: false,
     };
     const answer = await context.whileCancellable(async (cancelled) => {
       const stop = script.stopScript;
@@ -362,9 +357,14 @@ export class CodeModeService {
       if (result !== null && result.images !== undefined) {
         script.images.push(...result.images);
       }
-      return result !== null && result.isError
-        ? { ok: false, error: { kind: 'tool', message: text } }
-        : { ok: true, value: scriptValue(text) };
+      if (result !== null && result.isError) {
+        return { ok: false, error: { kind: 'tool', message: text } };
+      }
+      const { value, note } = readScriptResult(text);
+      if (note !== null) {
+        script.log('log', `geniro.${name}: ${note}`);
+      }
+      return { ok: true, value };
     } finally {
       script.pending.delete(index);
     }

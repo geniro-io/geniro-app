@@ -39,6 +39,7 @@ export function ThreadCardActions({
           title="Show this thread and open its chat here"
           icon={<MessageSquare aria-hidden="true" />}
           emphasis={emphasis}
+          iconOnPhone
           onClick={onOpen}>
           Open chat
         </ThreadActionButton>
@@ -50,6 +51,7 @@ export function ThreadCardActions({
           title="Open this thread's chat in a window of its own"
           icon={<AppWindow aria-hidden="true" />}
           emphasis={emphasis}
+          iconOnPhone
           onClick={onPopOut}>
           New popup
         </ThreadActionButton>
@@ -61,6 +63,7 @@ export function ThreadCardActions({
           title="Go to this thread's page in Chats"
           icon={<ArrowUpRight aria-hidden="true" />}
           emphasis={emphasis}
+          iconOnPhone
           onClick={onGoTo}>
           Go to thread
         </ThreadActionButton>

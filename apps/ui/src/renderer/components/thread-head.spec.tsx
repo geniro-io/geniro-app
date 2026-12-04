@@ -94,6 +94,7 @@ describe('ThreadActionButton', () => {
   function pressOf(
     layout: 'gallery' | 'chat',
     emphasis?: 'primary' | 'secondary' | 'quiet',
+    iconOnPhone = false,
   ): HTMLButtonElement {
     act(() =>
       root.render(
@@ -104,6 +105,7 @@ describe('ThreadActionButton', () => {
             title="Archive"
             icon={<svg data-slot="press-icon" />}
             emphasis={emphasis}
+            iconOnPhone={iconOnPhone}
             onClick={() => undefined}>
             Archive
           </ThreadActionButton>
@@ -123,6 +125,25 @@ describe('ThreadActionButton', () => {
 
     expect(pressOf('gallery', 'secondary').className).toContain('bg-accent');
     expect(pressOf('gallery', 'quiet').className).not.toContain('bg-accent');
+  });
+
+  it('draws a gallery press as its icon alone on a phone and its words from sm up, when asked to', () => {
+    const press = pressOf('gallery', 'quiet', true);
+    const icon = press.querySelector('[data-slot="press-icon"]');
+    expect(icon?.parentElement?.className).toContain('sm:hidden');
+    const words = [...press.querySelectorAll('span')].find(
+      (span) => span.textContent === 'Archive',
+    );
+    expect(words?.className).toContain('max-sm:hidden');
+    expect(press.className).toContain('max-sm:w-touch');
+    expect(press.getAttribute('aria-label')).toBe('Archive Billing fixes');
+  });
+
+  it('keeps its words on a phone and no icon in the gallery when not asked to', () => {
+    const press = pressOf('gallery', 'quiet');
+    expect(press.querySelector('[data-slot="press-icon"]')).toBeNull();
+    expect(press.className).not.toContain('max-sm:w-touch');
+    expect(press.textContent).toBe('Archive');
   });
 
   it('stays the small quiet press with its icon outside the gallery, or with no emphasis', () => {

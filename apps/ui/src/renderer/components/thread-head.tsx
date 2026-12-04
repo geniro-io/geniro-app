@@ -279,6 +279,7 @@ export function ThreadActionButton({
   children,
   onClick,
   emphasis,
+  iconOnPhone = false,
 }: {
   slot: string;
   label: string;
@@ -288,8 +289,11 @@ export function ThreadActionButton({
   onClick: (anchor: HTMLButtonElement) => void;
   /** How it stands among a Needs you gallery card's large footer buttons; without it, or outside the gallery, it is the small quiet press. */
   emphasis?: keyof typeof GALLERY_VARIANT;
+  /** A large gallery button drawn as its icon alone on a phone, its words left to the label and tooltip, so a full footer stays on one row. */
+  iconOnPhone?: boolean;
 }): React.JSX.Element {
   const large = useCardLayout() === 'gallery' && emphasis !== undefined;
+  const compact = large && iconOnPhone;
   return (
     <Button
       type="button"
@@ -301,12 +305,24 @@ export function ThreadActionButton({
       title={title}
       className={
         large
-          ? cn(GALLERY_ACTION_CLASS, 'shrink-0')
+          ? cn(
+              GALLERY_ACTION_CLASS,
+              'shrink-0',
+              compact && 'max-sm:w-touch max-sm:px-0 [&_svg]:size-4',
+            )
           : 'shrink-0 gap-1 px-2 text-xs text-muted-foreground hover:text-foreground [&_svg]:size-3.5'
       }
       onClick={(event) => onClick(event.currentTarget)}>
-      {large ? null : icon}
-      {children}
+      {large ? (
+        compact ? (
+          <span aria-hidden="true" className="contents sm:hidden">
+            {icon}
+          </span>
+        ) : null
+      ) : (
+        icon
+      )}
+      {compact ? <span className="max-sm:hidden">{children}</span> : children}
     </Button>
   );
 }

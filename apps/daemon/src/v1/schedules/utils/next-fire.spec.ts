@@ -89,22 +89,71 @@ describe('next-fire', () => {
       expect(next(r, '2026-01-29T10:00:00Z')).toBe('2026-02-05T09:00:00.000Z');
     });
 
-    it('hourly steps from time within the day', () => {
-      const r = repeat({ kind: 'hourly', time: '08:00', everyHours: 5 });
-      expect(next(r, '2026-01-01T07:00:00Z')).toBe('2026-01-01T08:00:00.000Z');
-      expect(next(r, '2026-01-01T08:00:00Z')).toBe('2026-01-01T13:00:00.000Z');
-      expect(next(r, '2026-01-01T13:30:00Z')).toBe('2026-01-01T18:00:00.000Z');
-    });
+    describe('hourly', () => {
+      const everyFive = repeat({
+        kind: 'hourly',
+        date: '2026-01-01',
+        time: '08:00',
+        everyHours: 5,
+      });
 
-    it('hourly restarts at time each day instead of continuing the step', () => {
-      const r = repeat({ kind: 'hourly', time: '08:00', everyHours: 5 });
-      expect(next(r, '2026-01-01T18:00:00Z')).toBe('2026-01-01T23:00:00.000Z');
-      expect(next(r, '2026-01-01T23:00:00Z')).toBe('2026-01-02T08:00:00.000Z');
-    });
+      it('first fires at its start time on its start day', () => {
+        expect(next(everyFive, '2025-12-30T12:00:00Z')).toBe(
+          '2026-01-01T08:00:00.000Z',
+        );
+        expect(next(everyFive, '2026-01-01T07:00:00Z')).toBe(
+          '2026-01-01T08:00:00.000Z',
+        );
+      });
 
-    it('hourly slots at or past midnight do not exist', () => {
-      const r = repeat({ kind: 'hourly', time: '00:00', everyHours: 6 });
-      expect(next(r, '2026-01-01T18:00:00Z')).toBe('2026-01-02T00:00:00.000Z');
+      it('steps from the start time within the day', () => {
+        expect(next(everyFive, '2026-01-01T08:00:00Z')).toBe(
+          '2026-01-01T13:00:00.000Z',
+        );
+        expect(next(everyFive, '2026-01-01T13:30:00Z')).toBe(
+          '2026-01-01T18:00:00.000Z',
+        );
+      });
+
+      it('keeps the step straight through midnight: 08, 13, 18, 23, 04, 09', () => {
+        const fires: string[] = [];
+        let at = '2026-01-01T07:00:00Z';
+        for (let index = 0; index < 6; index += 1) {
+          at = next(everyFive, at)!;
+          fires.push(at);
+        }
+        expect(fires).toEqual([
+          '2026-01-01T08:00:00.000Z',
+          '2026-01-01T13:00:00.000Z',
+          '2026-01-01T18:00:00.000Z',
+          '2026-01-01T23:00:00.000Z',
+          '2026-01-02T04:00:00.000Z',
+          '2026-01-02T09:00:00.000Z',
+        ]);
+      });
+
+      it('stays on the series days after its start', () => {
+        expect(next(everyFive, '2026-01-10T00:30:00Z')).toBe(
+          '2026-01-10T02:00:00.000Z',
+        );
+      });
+
+      it('a step that divides 24 lands on midnight', () => {
+        const r = repeat({
+          kind: 'hourly',
+          date: '2026-01-01',
+          time: '00:00',
+          everyHours: 6,
+        });
+        expect(next(r, '2026-01-01T18:00:00Z')).toBe(
+          '2026-01-02T00:00:00.000Z',
+        );
+      });
+
+      it('never fires without a start day', () => {
+        const r = repeat({ kind: 'hourly', time: '08:00', everyHours: 5 });
+        expect(next(r, '2026-01-01T07:00:00Z')).toBeNull();
+      });
     });
 
     it('recomputes from the current zone after the zone changes', () => {
@@ -156,9 +205,74 @@ describe('next-fire', () => {
 
     it('hourly does not fire twice at the gap end', () => {
       process.env.TZ = 'Europe/Berlin';
-      const r = repeat({ kind: 'hourly', time: '00:00', everyHours: 1 });
+      const r = repeat({
+        kind: 'hourly',
+        date: '2026-03-28',
+        time: '00:00',
+        everyHours: 1,
+      });
       expect(next(r, '2026-03-29T00:30:00Z')).toBe('2026-03-29T01:00:00.000Z');
       expect(next(r, '2026-03-29T01:00:00Z')).toBe('2026-03-29T02:00:00.000Z');
+    });
+
+    it('Berlin: an hourly step across the spring change keeps its wall times', () => {
+      process.env.TZ = 'Europe/Berlin';
+      const r = repeat({
+        kind: 'hourly',
+        date: '2026-03-28',
+        time: '22:00',
+        everyHours: 5,
+      });
+      expect(next(r, '2026-03-28T20:00:00Z')).toBe('2026-03-28T21:00:00.000Z');
+      expect(next(r, '2026-03-28T21:00:00Z')).toBe('2026-03-29T01:00:00.000Z');
+      expect(next(r, '2026-03-29T01:00:00Z')).toBe('2026-03-29T06:00:00.000Z');
+    });
+
+    it('Berlin: an hourly run inside the spring gap fires at 03:00 local', () => {
+      process.env.TZ = 'Europe/Berlin';
+      const r = repeat({
+        kind: 'hourly',
+        date: '2026-03-28',
+        time: '22:00',
+        everyHours: 4,
+      });
+      expect(next(r, '2026-03-28T21:00:00Z')).toBe('2026-03-29T01:00:00.000Z');
+      expect(next(r, '2026-03-29T01:00:00Z')).toBe('2026-03-29T04:00:00.000Z');
+    });
+
+    it('Berlin: an hourly run at a repeated time fires once, at its first occurrence', () => {
+      process.env.TZ = 'Europe/Berlin';
+      const r = repeat({
+        kind: 'hourly',
+        date: '2026-10-25',
+        time: '00:00',
+        everyHours: 2,
+      });
+      expect(next(r, '2026-10-24T22:00:00Z')).toBe('2026-10-25T00:00:00.000Z');
+      expect(next(r, '2026-10-25T00:00:00Z')).toBe('2026-10-25T03:00:00.000Z');
+    });
+
+    it('Berlin: every 6 hours stays on 00, 06, 12, 18 after the change', () => {
+      process.env.TZ = 'Europe/Berlin';
+      const r = repeat({
+        kind: 'hourly',
+        date: '2026-03-27',
+        time: '00:00',
+        everyHours: 6,
+      });
+      expect(next(r, '2026-03-30T00:00:00Z')).toBe('2026-03-30T04:00:00.000Z');
+    });
+
+    it('New York: an hourly run inside the spring gap fires at 03:00 local', () => {
+      process.env.TZ = 'America/New_York';
+      const r = repeat({
+        kind: 'hourly',
+        date: '2026-03-07',
+        time: '23:00',
+        everyHours: 3,
+      });
+      expect(next(r, '2026-03-08T04:00:00Z')).toBe('2026-03-08T07:00:00.000Z');
+      expect(next(r, '2026-03-08T07:00:00Z')).toBe('2026-03-08T09:00:00.000Z');
     });
   });
 
@@ -186,8 +300,35 @@ describe('next-fire', () => {
     });
 
     it('counts hourly fires across days', () => {
-      const r = repeat({ kind: 'hourly', time: '00:00', everyHours: 12 });
+      const r = repeat({
+        kind: 'hourly',
+        date: '2026-01-01',
+        time: '00:00',
+        everyHours: 12,
+      });
       expect(count(r, '2026-01-01T00:00:00Z', '2026-01-03T00:00:00Z')).toBe(4);
+    });
+
+    it('counts the hourly runs that cross midnight', () => {
+      const r = repeat({
+        kind: 'hourly',
+        date: '2026-01-01',
+        time: '08:00',
+        everyHours: 5,
+      });
+      expect(count(r, '2026-01-01T07:00:00Z', '2026-01-02T07:00:00Z')).toBe(5);
+    });
+
+    it('honours the cap for hourly', () => {
+      const r = repeat({
+        kind: 'hourly',
+        date: '2026-01-01',
+        time: '00:00',
+        everyHours: 1,
+      });
+      expect(count(r, '2026-01-01T00:00:00Z', '2027-01-01T00:00:00Z', 7)).toBe(
+        7,
+      );
     });
 
     it('counts a once fire in range only', () => {

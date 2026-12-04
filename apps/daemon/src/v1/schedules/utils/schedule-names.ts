@@ -25,6 +25,11 @@ export function scheduleBranchName(name: string, dueAt: Date): string {
   return `geniro/sched-${scheduleSlug(name)}-${stamp}`;
 }
 
+/** The Mac's local calendar day of an instant, as YYYY-MM-DD. */
+export function localCalendarDate(at: Date): string {
+  return `${at.getFullYear()}-${pad(at.getMonth() + 1)}-${pad(at.getDate())}`;
+}
+
 /** The fire's local time as a chat title and its first row read it. */
 export function scheduleTimeLabel(at: Date): string {
   return at.toLocaleString('en-US', {

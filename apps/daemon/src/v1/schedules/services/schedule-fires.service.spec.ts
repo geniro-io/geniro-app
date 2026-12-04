@@ -209,6 +209,7 @@ describe('ScheduleFiresService (in-memory sqlite)', () => {
       const hourly = {
         repeatKind: 'hourly' as const,
         repeatTime: '00:00',
+        repeatDate: '2030-01-15',
         repeatEveryHours: 1,
       };
 

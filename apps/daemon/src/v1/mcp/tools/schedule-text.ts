@@ -27,7 +27,7 @@ export function repeatSummary(repeat: ScheduleRepeat): string {
     case 'weekly':
       return `every ${WEEKDAYS[repeat.weekday ?? 0]} at ${repeat.time}`;
     case 'hourly':
-      return `every ${repeat.everyHours} hour(s) from ${repeat.time}, restarting each day`;
+      return `every ${repeat.everyHours} hour(s) from ${repeat.date} at ${repeat.time}, straight through midnight`;
   }
 }
 

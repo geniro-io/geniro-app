@@ -117,10 +117,10 @@ export class SchedulesService implements OnModuleInit {
 
   async create(input: CreateScheduleInput): Promise<ScheduleWire> {
     const em = this.em.fork();
-    const repeat = normalizedRepeat(input.repeat);
+    const now = new Date();
+    const repeat = normalizedRepeat(input.repeat, null, now);
     const target = targetOfInput(input.target);
     await this.assertRunnable(input.projectId, target, em);
-    const now = new Date();
     const next = nextFireAfter(repeat, now);
     this.assertRepeat(repeat, next);
     const row = Object.assign(new Schedule(), {
@@ -158,7 +158,10 @@ export class SchedulesService implements OnModuleInit {
     }
     const repeatChanged = input.repeat !== undefined;
     if (input.repeat !== undefined) {
-      this.applyRepeat(row, normalizedRepeat(input.repeat));
+      this.applyRepeat(
+        row,
+        normalizedRepeat(input.repeat, repeatOf(row), new Date()),
+      );
     }
     const switchedOn = input.enabled === true && !row.enabled;
     if (input.enabled !== undefined) {
@@ -189,7 +192,7 @@ export class SchedulesService implements OnModuleInit {
    * the schedule an agent's proposal shows on its card.
    */
   async previewCreate(input: CreateScheduleInput): Promise<ScheduleDraft> {
-    const repeat = normalizedRepeat(input.repeat);
+    const repeat = normalizedRepeat(input.repeat, null, new Date());
     const target = targetOfInput(input.target);
     await this.assertRunnable(input.projectId, target, this.em.fork());
     this.assertRepeat(repeat, nextFireAfter(repeat, new Date()));
@@ -226,7 +229,7 @@ export class SchedulesService implements OnModuleInit {
       repeat:
         input.repeat === undefined
           ? before.repeat
-          : normalizedRepeat(input.repeat),
+          : normalizedRepeat(input.repeat, before.repeat, new Date()),
       target: { ...before.target, ...input.target },
       enabled: input.enabled ?? before.enabled,
     };

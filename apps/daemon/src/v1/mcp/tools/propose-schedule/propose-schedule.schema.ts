@@ -31,7 +31,7 @@ const RepeatArgSchema = z
     everyHours: repeat.everyHours ?? null,
   }))
   .describe(
-    "When it runs, in the Mac's local time. once: date + time. daily / weekdays: time. weekly: weekday (0 = Sunday) + time. hourly: everyHours (1 to 23) + time, the first run of each day. manual: nothing, the user starts it.",
+    "When it runs, in the Mac's local time. once: date + time. daily / weekdays: time. weekly: weekday (0 = Sunday) + time. hourly: everyHours (1 to 23) + time, the first run; the step continues straight through midnight (every 5 from 08:00: 08, 13, 18, 23, 04, 09…), starting today, or on date when given. manual: nothing, the user starts it.",
   );
 
 export const ProposeScheduleArgsSchema = z.strictObject({

@@ -14,6 +14,14 @@ const daily: ScheduleRepeat = {
   everyHours: null,
 };
 
+const everyFive: ScheduleRepeat = {
+  kind: 'hourly',
+  time: '08:00',
+  date: null,
+  weekday: null,
+  everyHours: 5,
+};
+
 describe('SchedulesService (in-memory sqlite)', () => {
   let db: Awaited<ReturnType<typeof schedulesDb>>;
   let h: ReturnType<typeof buildSchedules>;
@@ -105,6 +113,13 @@ describe('SchedulesService (in-memory sqlite)', () => {
       expect(wire.target.agentKind).toBe('claude');
     });
 
+    it('starts an hourly series today and steps on from its start time', async () => {
+      const wire = await h.schedules.create(input({ repeat: everyFive }));
+
+      expect(wire.repeat).toMatchObject({ date: '2030-01-15', time: '08:00' });
+      expect(wire.nextFireAt).toBe(new Date(2030, 0, 15, 13).toISOString());
+    });
+
     it('refuses a project that does not exist', async () => {
       await expect(
         h.schedules.create(input({ projectId: 'nope' })),
@@ -142,6 +157,31 @@ describe('SchedulesService (in-memory sqlite)', () => {
       const wire = await h.schedules.update(row.id, { name: 'Weekly' });
 
       expect(wire).toMatchObject({ name: 'Weekly', failureStreak: 2 });
+    });
+
+    it('keeps an hourly series on its start day when an edit restates the same time and step', async () => {
+      const { id } = await h.schedules.create(input({ repeat: everyFive }));
+      vi.setSystemTime(new Date(2030, 0, 17, 10));
+
+      const wire = await h.schedules.update(id, {
+        name: 'Renamed',
+        repeat: everyFive,
+      });
+
+      expect(wire.repeat.date).toBe('2030-01-15');
+      expect(wire.nextFireAt).toBe(new Date(2030, 0, 17, 15).toISOString());
+    });
+
+    it('starts an hourly series again today when its time changes', async () => {
+      const { id } = await h.schedules.create(input({ repeat: everyFive }));
+      vi.setSystemTime(new Date(2030, 0, 17, 10));
+
+      const wire = await h.schedules.update(id, {
+        repeat: { ...everyFive, time: '09:00' },
+      });
+
+      expect(wire.repeat).toMatchObject({ date: '2030-01-17', time: '09:00' });
+      expect(wire.nextFireAt).toBe(new Date(2030, 0, 17, 14).toISOString());
     });
 
     it('drops the next fire when switched off', async () => {

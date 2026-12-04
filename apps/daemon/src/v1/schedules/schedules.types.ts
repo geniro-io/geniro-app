@@ -45,9 +45,13 @@ export const ScheduleRepeatSchema = z
     time: clockTimeSchema
       .nullable()
       .describe(
-        "HH:MM local; the start of the day's series for hourly; null for manual",
+        'HH:MM local; for hourly the first run, from which the step continues straight through midnight; null for manual',
       ),
-    date: calendarDateSchema.nullable().describe('YYYY-MM-DD, once only'),
+    date: calendarDateSchema
+      .nullable()
+      .describe(
+        "YYYY-MM-DD: a once's day, or the day an hourly series starts (today when left out)",
+      ),
     weekday: z
       .number()
       .int()

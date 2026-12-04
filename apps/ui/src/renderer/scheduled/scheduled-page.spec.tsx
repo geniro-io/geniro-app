@@ -269,6 +269,29 @@ describe('the Scheduled list', () => {
     expect(groups[0]!.textContent).toContain('Never');
   });
 
+  it('names the day an hourly series started from', async () => {
+    api.listSchedules.mockResolvedValue({
+      schedules: [
+        aSchedule({
+          repeat: {
+            kind: ScheduleRepeatKind.Hourly,
+            time: '08:00',
+            date: '2026-01-01',
+            weekday: null,
+            everyHours: 5,
+          },
+        }),
+      ],
+    });
+    const el = await mount();
+
+    const day = new Date('2026-01-01T00:00:00').toLocaleDateString(undefined, {
+      month: 'short',
+      day: 'numeric',
+    });
+    expect(el.textContent).toContain(`Every 5 hours from ${day} at 08:00`);
+  });
+
   it('narrows to one project through the filter', async () => {
     api.listSchedules.mockResolvedValue({
       schedules: [
@@ -543,6 +566,18 @@ describe('the editor', () => {
         everyHours: null,
       },
     });
+  });
+
+  it('shows an hourly series stepping straight through midnight', async () => {
+    api.listSchedules.mockResolvedValue({ schedules: [] });
+    await mount();
+    press(byLabel('New schedule'));
+
+    pick('Repeat', 'Every N hours');
+
+    expect(document.body.textContent).toContain(
+      'Straight through midnight: 09:00, 13:00, 17:00, 21:00, 01:00…',
+    );
   });
 
   it('shows the daemon’s sentence when it refuses the schedule', async () => {

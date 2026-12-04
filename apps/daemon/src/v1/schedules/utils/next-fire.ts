@@ -7,6 +7,7 @@ interface ScheduleRepeatLike {
 }
 
 const MINUTE_MS = 60 * 1000;
+const HOUR_MS = 60 * MINUTE_MS;
 const SEARCH_DAYS = 10;
 
 export function nextFireAfter(
@@ -15,6 +16,10 @@ export function nextFireAfter(
 ): Date | null {
   if (repeat.kind === 'manual') {
     return null;
+  }
+  if (repeat.kind === 'hourly') {
+    const found = hourlyFiresAfter(repeat, after.getTime()).next();
+    return found.done === true ? null : new Date(found.value);
   }
   const start = localDay(after);
   const lastDay = repeat.kind === 'once' ? 0 : SEARCH_DAYS;
@@ -41,6 +46,16 @@ export function missedFiresBetween(
 ): number {
   if (repeat.kind === 'manual') {
     return 0;
+  }
+  if (repeat.kind === 'hourly') {
+    let count = 0;
+    for (const fire of hourlyFiresAfter(repeat, from.getTime())) {
+      if (fire > to.getTime() || count >= cap) {
+        break;
+      }
+      count += 1;
+    }
+    return count;
   }
   const first = repeat.kind === 'once' ? localDayOf(repeat.date) : null;
   let day = first ?? shiftDay(localDay(from), -1);
@@ -131,21 +146,13 @@ function firesOn(repeat: ScheduleRepeatLike, day: Day): number[] {
         slots.push(start);
       }
       break;
-    case 'hourly': {
-      const step = (repeat.everyHours ?? 0) * 60;
-      if (step > 0) {
-        for (let slot = start; slot < 24 * 60; slot += step) {
-          slots.push(slot);
-        }
-      }
-      break;
-    }
+    case 'hourly':
     case 'manual':
       break;
   }
   const instants: number[] = [];
   for (const slot of slots) {
-    const instant = wallToInstant(day, Math.floor(slot / 60), slot % 60);
+    const instant = wallToInstant(dayKey(day) + slot * MINUTE_MS);
     if (instants.length === 0 || instant > instants[instants.length - 1]!) {
       instants.push(instant);
     }
@@ -154,13 +161,50 @@ function firesOn(repeat: ScheduleRepeatLike, day: Day): number[] {
 }
 
 /**
- * A wall time inside a spring-forward gap does not exist: it fires at the
- * gap's end. A repeated wall time resolves to its first occurrence, which is
- * what the Date constructor picks.
+ * An hourly series, strictly ascending from the first fire after `after`: the
+ * start's wall time on its start day plus whole steps of wall time, straight
+ * through midnight, so a step that divides 24 stays on the same clock times
+ * across a daylight-saving change.
  */
-function wallToInstant(day: Day, hour: number, minute: number): number {
-  const target = Date.UTC(day.year, day.month, day.day, hour, minute);
-  let instant = new Date(day.year, day.month, day.day, hour, minute).getTime();
+function* hourlyFiresAfter(
+  repeat: ScheduleRepeatLike,
+  after: number,
+): Generator<number> {
+  const day = localDayOf(repeat.date);
+  const minutes = minutesOf(repeat.time);
+  const step = (repeat.everyHours ?? 0) * HOUR_MS;
+  if (Number.isNaN(dayKey(day)) || minutes === null || step <= 0) {
+    return;
+  }
+  const startWall = dayKey(day) + minutes * MINUTE_MS;
+  // Two steps back: daylight saving moves an instant's wall time by up to an hour.
+  let index = Math.max(0, Math.floor((wallOf(after) - startWall) / step) - 2);
+  let last = after;
+  while (true) {
+    const instant = wallToInstant(startWall + index * step);
+    if (instant > last) {
+      last = instant;
+      yield instant;
+    }
+    index += 1;
+  }
+}
+
+/**
+ * A local wall time, written as UTC milliseconds, as an instant. A wall time
+ * inside a spring-forward gap does not exist: it fires at the gap's end. A
+ * repeated wall time resolves to its first occurrence, which is what the Date
+ * constructor picks.
+ */
+function wallToInstant(target: number): number {
+  const wall = new Date(target);
+  let instant = new Date(
+    wall.getUTCFullYear(),
+    wall.getUTCMonth(),
+    wall.getUTCDate(),
+    wall.getUTCHours(),
+    wall.getUTCMinutes(),
+  ).getTime();
   while (wallOf(instant - MINUTE_MS) >= target) {
     instant -= MINUTE_MS;
   }

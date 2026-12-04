@@ -18,6 +18,7 @@ import { targetOf, targetPatch } from '../tasks/task-target';
 import {
   APPROVAL_OPTIONS,
   draftErrors,
+  hourlyNote,
   MANUAL_NOTE,
   type ScheduleDraft,
   TEAM_APPROVAL_NOTE,
@@ -258,6 +259,11 @@ export function ScheduleEditor({
               ) : null}
             </div>
           )}
+          {kind === ScheduleRepeatKind.Hourly ? (
+            <p className="m-0 text-[12px] text-muted-foreground">
+              {hourlyNote(draft.time, draft.everyHours)}
+            </p>
+          ) : null}
           <FieldError>{errors.when}</FieldError>
         </Field>
 

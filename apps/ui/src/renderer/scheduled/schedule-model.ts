@@ -74,6 +74,21 @@ export const WORKTREE_NOTE =
   'Each run gets its own worktree and branch geniro/sched-<name>-<date>';
 export const TIME_NOTE = 'Mac local time — runs only while Geniro is open';
 export const MANUAL_NOTE = 'Starts only with Run now';
+const HOURLY_PREVIEW_RUNS = 5;
+
+/** The first runs of an hourly series, which steps straight through midnight. */
+export function hourlyNote(time: string, everyHours: number): string {
+  const match = /^(\d{1,2}):(\d{2})$/.exec(time);
+  if (match === null || everyHours < 1) {
+    return '';
+  }
+  const pad = (n: number): string => String(n).padStart(2, '0');
+  const runs = Array.from({ length: HOURLY_PREVIEW_RUNS }, (_, index) => {
+    const hour = (Number(match[1]) + index * everyHours) % 24;
+    return `${pad(hour)}:${match[2]}`;
+  });
+  return `Straight through midnight: ${runs.join(', ')}…`;
+}
 
 export function approvalWord(target: ScheduleTarget): string {
   if (target.teamSlug !== null) {
@@ -97,8 +112,8 @@ export function repeatSummary(repeat: ScheduleRepeat): string {
       return `Every ${WEEKDAYS[repeat.weekday ?? 0] ?? ''} at ${at}`;
     case ScheduleRepeatKind.Hourly:
       return repeat.everyHours === 1
-        ? `Every hour from ${at}`
-        : `Every ${repeat.everyHours ?? 1} hours from ${at}`;
+        ? `Every hour from ${dayWord(repeat.date)} at ${at}`
+        : `Every ${repeat.everyHours ?? 1} hours from ${dayWord(repeat.date)} at ${at}`;
     case ScheduleRepeatKind.Manual:
       return 'Manual';
   }

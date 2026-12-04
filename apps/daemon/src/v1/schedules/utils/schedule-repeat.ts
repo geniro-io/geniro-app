@@ -1,4 +1,5 @@
 import type { ScheduleRepeat } from '../schedules.types';
+import { localCalendarDate } from './schedule-names';
 
 /**
  * Why a repeat cannot be saved, or null when it can. Each kind names exactly
@@ -31,8 +32,16 @@ export function repeatProblem(
   }
 }
 
-/** Only the fields a kind fires on survive, so a stale one cannot linger. */
-export function normalizedRepeat(repeat: ScheduleRepeat): ScheduleRepeat {
+/**
+ * Only the fields a kind fires on survive, so a stale one cannot linger. An
+ * hourly series starts on the day it names, else keeps the day it started on
+ * while its time and step stay as they were, else starts today.
+ */
+export function normalizedRepeat(
+  repeat: ScheduleRepeat,
+  previous: ScheduleRepeat | null,
+  now: Date,
+): ScheduleRepeat {
   const none = { time: null, date: null, weekday: null, everyHours: null };
   switch (repeat.kind) {
     case 'manual':
@@ -54,7 +63,22 @@ export function normalizedRepeat(repeat: ScheduleRepeat): ScheduleRepeat {
         ...none,
         kind: 'hourly',
         time: repeat.time,
+        date:
+          repeat.date ??
+          keptStartDay(repeat, previous) ??
+          localCalendarDate(now),
         everyHours: repeat.everyHours,
       };
   }
+}
+
+function keptStartDay(
+  repeat: ScheduleRepeat,
+  previous: ScheduleRepeat | null,
+): string | null {
+  return previous?.kind === 'hourly' &&
+    previous.time === repeat.time &&
+    previous.everyHours === repeat.everyHours
+    ? previous.date
+    : null;
 }

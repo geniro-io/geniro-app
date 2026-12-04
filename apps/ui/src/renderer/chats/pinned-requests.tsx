@@ -214,10 +214,10 @@ export function PinnedRequests<T extends { id: string; payload?: unknown }>({
           ? 'Question waiting on your answer'
           : 'Request waiting on your answer'
       }
-      // Half of the chat column at most (on a phone, whose column is short,
-      // three fifths), so the conversation always keeps the rest.
+      // Half of the chat column at most, so the conversation keeps the rest; on
+      // a phone the whole card, which the fold hands back to the conversation.
       style={DOCK_COLUMN_GUTTER}
-      className="flex max-h-[50%] min-h-0 shrink flex-col max-sm:max-h-[60%]">
+      className="flex max-h-[50%] min-h-0 shrink flex-col max-sm:max-h-none">
       <div
         data-slot="pinned-request-panel"
         data-open={folded ? undefined : ''}

@@ -18162,7 +18162,7 @@ describe('Chats — the open question is pinned, not scrolled away', () => {
     });
   });
 
-  it('bounds the pinned card to half the chat column and lets it scroll', async () => {
+  it('bounds the pinned card to half the chat column, whole on a phone, and lets it scroll', async () => {
     // Half of the chat column, not of the window, so a short column (the
     // command center's manager window, a tablet browser) always leaves the
     // transcript the other half. The CLASSES, because jsdom lays nothing out.
@@ -18177,6 +18177,10 @@ describe('Chats — the open question is pinned, not scrolled away', () => {
     const classes = classesOf(pinned(container)!);
     expect(classes).toContain('max-h-[50%]');
     expect(classes).not.toContain('max-h-[60vh]');
+    // A phone's column is too short for half of it to hold a question card,
+    // so there the card is never cut: it is as tall as it needs.
+    expect(classes).toContain('max-sm:max-h-none');
+    expect(classes).not.toContain('max-sm:max-h-[60%]');
     expect(
       classesOf(
         container.querySelector<HTMLElement>(

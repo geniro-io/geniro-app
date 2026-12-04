@@ -3434,6 +3434,57 @@ describe('ApprovalCard in the gallery layout', () => {
   });
 });
 
+describe('ApprovalCard docked above the composer', () => {
+  const ONE_QUESTION = {
+    questions: [
+      {
+        question: 'Which color should the header be?',
+        header: 'Color',
+        options: [{ label: 'Red' }, { label: 'Blue' }],
+        multiSelect: false,
+      },
+    ],
+  };
+  const hintOf = (el: HTMLElement): HTMLElement =>
+    [
+      ...el.querySelectorAll<HTMLElement>(
+        '[data-slot="transcript-card-footer"] span',
+      ),
+    ].find((span) => span.textContent === 'Pick an option or type an answer')!;
+
+  it('keeps its footer one row, the hint giving way with an ellipsis and its full text in the tooltip', () => {
+    const el = render(
+      <CardLayoutProvider value="docked">
+        <ApprovalCard
+          toolName="AskUserQuestion"
+          {...cardRow(ONE_QUESTION)}
+          verdict={null}
+          onRespond={vi.fn()}
+        />
+      </CardLayoutProvider>,
+    );
+    const hint = hintOf(el);
+    expect(hint.className).toContain('truncate');
+    expect(hint.className).toContain('min-w-0');
+    expect(hint.className).toContain('flex-1');
+    expect(hint.title).toBe('Pick an option or type an answer');
+  });
+
+  it('lets the hint wrap in the chat, where the card has no height to keep', () => {
+    const el = render(
+      <ApprovalCard
+        toolName="AskUserQuestion"
+        {...cardRow(ONE_QUESTION)}
+        verdict={null}
+        onRespond={vi.fn()}
+      />,
+    );
+    const hint = hintOf(el);
+    expect(hint.className).not.toContain('truncate');
+    expect(hint.hasAttribute('title')).toBe(false);
+  });
+});
+
 describe('ApprovalCard answer row and receipt', () => {
   const TWO_QUESTIONS = {
     questions: [

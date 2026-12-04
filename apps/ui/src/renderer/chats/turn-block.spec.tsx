@@ -922,6 +922,74 @@ describe('a turn block draws no figures line, and a turn cut in two', () => {
     ).not.toBeNull();
   });
 
+  it('draws a team lead’s turn that a call cut in two bare, with no fold and no “continued below”', () => {
+    const rows = [
+      item('message', { text: 'Lead opening.' }, 'manager', 'assistant'),
+      item('message', { text: 'Meanwhile, my part.' }, 'writer', 'assistant'),
+      item('message', { text: 'Lead closing.' }, 'manager', 'assistant'),
+      item('turn_complete', { usage, stopReason: 'end_turn' }, 'manager'),
+    ];
+    const entries = buildTurnBlocks(groupTranscript(rows));
+    act(() => {
+      root.render(
+        <>
+          {entries.map((entry, index) => (
+            <TranscriptEntryView
+              key={index}
+              entry={entry}
+              nodes={NODES}
+              soloNodeId="manager"
+            />
+          ))}
+        </>,
+      );
+    });
+    const [lead] = [
+      ...container.querySelectorAll<HTMLElement>('[data-role="turn-block"]'),
+    ];
+    expect(lead!.getAttribute('data-solo')).toBe('true');
+    expect(container.querySelectorAll('[data-role="turn-block"]')).toHaveLength(
+      3,
+    );
+    expect(lead!.querySelector('[data-slot="turn-block-header"]')).toBeNull();
+    expect(
+      lead!.querySelector('[data-slot="turn-block-continues"]'),
+    ).toBeNull();
+    expect(lead!.textContent).toContain('Lead opening.');
+  });
+
+  it('still folds a member’s cut turn with its “continued below” control beside a team lead', () => {
+    const rows = [
+      item('message', { text: 'Writer opening.' }, 'writer', 'assistant'),
+      item('message', { text: 'Lead, meanwhile.' }, 'manager', 'assistant'),
+      item('message', { text: 'Writer closing.' }, 'writer', 'assistant'),
+      item('turn_complete', { usage, stopReason: 'end_turn' }, 'writer'),
+    ];
+    const entries = buildTurnBlocks(groupTranscript(rows));
+    act(() => {
+      root.render(
+        <>
+          {entries.map((entry, index) => (
+            <TranscriptEntryView
+              key={index}
+              entry={entry}
+              nodes={NODES}
+              soloNodeId="manager"
+            />
+          ))}
+        </>,
+      );
+    });
+    const [earlier] = [
+      ...container.querySelectorAll<HTMLElement>('[data-role="turn-block"]'),
+    ];
+    expect(earlier!.getAttribute('data-solo')).toBeNull();
+    expect(
+      earlier!.querySelector('[data-slot="turn-block-continued-where"]')
+        ?.textContent,
+    ).toBe('continued below');
+  });
+
   it('draws the member’s milestone and question inside its one block, through the chat screen’s renderer', () => {
     const rows = [
       say('Reading the draft against the plan.'),

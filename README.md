@@ -91,7 +91,7 @@ Pick the agent, model, effort, context window, Fast mode (where the CLI offers i
 <td width="33%" valign="top">
 
 <b>🧩 Teams</b><br>
-Give each member a face, a role and its own instructions. A lead takes your message; any member can call, message, question and cancel any other.
+Give each member a face, a role and its own instructions. A lead takes your message; any member can call, message, question and cancel any other. The lead is marked as the lead in the member list, the agents panel and the chat header.
 
 </td>
 <td width="33%" valign="top">

@@ -4297,7 +4297,7 @@ function richReviewerCalls(): SeedItem[] {
             callee: 'Reviewer',
             calleeNodeId: 'reviewer',
             reason: 'finished',
-            status: 'error',
+            status: 'failed',
             result: 'Weekly usage limit reached before the review finished.',
           },
         ],

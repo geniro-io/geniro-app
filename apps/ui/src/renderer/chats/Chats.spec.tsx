@@ -253,7 +253,10 @@ vi.mock('../remote/remote-session', async (importOriginal) => {
   };
 });
 // Counts the chat screen's own renders through a child it redraws on every one.
-const chatHeaderRenders = vi.hoisted(() => ({ count: 0 }));
+const chatHeaderRenders = vi.hoisted(() => ({
+  count: 0,
+  members: [] as readonly { name: string; lead: boolean; called: boolean }[],
+}));
 vi.mock('./chat-header', async (importOriginal) => {
   const actual = await importOriginal<typeof chatHeaderModule>();
   const { createElement } = await import('react');
@@ -263,6 +266,7 @@ vi.mock('./chat-header', async (importOriginal) => {
       props: Parameters<typeof actual.ChatHeader>[0],
     ) {
       chatHeaderRenders.count += 1;
+      chatHeaderRenders.members = props.members ?? [];
       return createElement(actual.ChatHeader, props);
     },
   };
@@ -14978,6 +14982,22 @@ describe('Chats sidebar list', () => {
     expect(container.querySelector('textarea')).toBeNull();
 
     // …and the one control that can make it usable again is on the bar.
+    // Once unarchived, the daemon lists the thread under Active.
+    api.unarchiveChat.mockImplementation(() => {
+      api.listChats.mockImplementation(
+        (params?: { scope?: string }): Promise<ChatRun[]> =>
+          Promise.resolve(
+            params?.scope === 'archived'
+              ? []
+              : [{ ...run1, status: 'completed', archivedAt: null }],
+          ),
+      );
+      return Promise.resolve({
+        ...run1,
+        status: 'completed',
+        archivedAt: null,
+      });
+    });
     const unarchive = bar.querySelector<HTMLButtonElement>('button')!;
     await act(async () => {
       unarchive.click();
@@ -14991,6 +15011,166 @@ describe('Chats sidebar list', () => {
     // `unarchiveChat` was called is what let exactly that ship green.
     expect(container.querySelector('textarea')?.disabled).toBe(false);
     expect(container.querySelector('[data-slot="archived-bar"]')).toBeNull();
+  });
+
+  describe('a team thread the sidebar does not list', () => {
+    const teamRun: ChatRun = {
+      ...run1,
+      id: 'w1',
+      title: 'Review team',
+      status: 'completed',
+      agentKind: null,
+      teamId: 'review-team',
+      archivedAt: 'then',
+    };
+    const reviewTeam = {
+      name: 'Review team',
+      members: [
+        {
+          id: 'manager',
+          name: 'Nick Fury · Manager',
+          agent: 'claude',
+          approval: 'auto',
+        },
+        {
+          id: 'eng',
+          name: 'Tony Stark · Engineer',
+          agent: 'claude',
+          approval: 'auto',
+        },
+      ],
+      triggers: [{ kind: 'first-message', member: 'manager' }],
+      instructionBlocks: [],
+    };
+    const rowOf = (
+      seq: number,
+      kind: ChatItem['kind'],
+      memberId: string | null,
+      extra: Partial<ChatItem> = {},
+    ): ChatItem => ({
+      id: `w1-${seq}`,
+      runId: 'w1',
+      memberId,
+      seq,
+      kind,
+      role: null,
+      payload: {},
+      createdAt: 'now',
+      ...extra,
+    });
+    /** The lead's turn is cut in two by the call it hands to the engineer. */
+    const callStart: ChatItem = {
+      ...rowOf(3, 'call_started', 'manager'),
+      payload: {
+        callId: 'call-1',
+        callerNodeId: 'manager',
+        calleeNodeId: 'eng',
+        title: 'Build the card',
+        message: 'Build it.',
+        mode: 'async',
+      },
+    };
+    const turns: ChatItem[] = [
+      rowOf(1, 'message', null, {
+        role: 'user',
+        payload: { text: 'Build the card.' },
+      }),
+      rowOf(2, 'message', 'manager', {
+        role: 'assistant',
+        payload: { text: 'On it, handing it over.' },
+      }),
+      rowOf(4, 'status', 'eng', {
+        payload: { nodeId: 'eng', status: 'running', callId: 'call-1' },
+      }),
+      rowOf(5, 'message', 'eng', {
+        role: 'assistant',
+        payload: { text: 'Building the card now.', callId: 'call-1' },
+      }),
+      rowOf(6, 'message', 'manager', {
+        role: 'assistant',
+        payload: { text: 'Waiting on the engineer.' },
+      }),
+      rowOf(7, 'turn_complete', null),
+    ];
+    const leadTurns = (container: HTMLElement): HTMLElement[] => [
+      ...container.querySelectorAll<HTMLElement>(
+        '[data-role="turn-block"][data-solo="true"]',
+      ),
+    ];
+
+    it('draws the lead bare, names the engineer from the run’s team, and keeps the header and the archived composer', async () => {
+      api.listChats.mockResolvedValue([]);
+      teamApi.listTeamRuns.mockImplementation((params?: { scope?: string }) =>
+        Promise.resolve(params?.scope === 'all' ? [teamRun] : []),
+      );
+      teamApi.getTeamRunSnapshot.mockResolvedValue({ team: reviewTeam });
+      api.listRunItems.mockResolvedValue({
+        items: turns,
+        anchors: [callStart],
+      });
+      const { client } = makeClient();
+      const container = await mount(client, undefined, { openRunId: 'w1' });
+      await flushChats();
+      await flushChats();
+
+      const lead = leadTurns(container);
+      expect(lead.map((turn) => turn.textContent).join(' ')).toContain(
+        'On it, handing it over.',
+      );
+      expect(
+        lead.some((turn) =>
+          turn.textContent?.includes('Building the card now.'),
+        ),
+      ).toBe(false);
+      expect(
+        container.querySelector('[data-slot="turn-block-continues"]'),
+      ).toBeNull();
+      expect(
+        container.querySelector('[data-slot="turn-block-header"]'),
+      ).toBeNull();
+      expect(container.textContent).toContain('Tony Stark · Engineer');
+      expect(container.textContent).not.toContain('Nick Fury · Manager');
+      const leadMember = chatHeaderRenders.members.find(
+        (member) => member.lead,
+      );
+      expect(leadMember?.name).toBe('Nick Fury · Manager');
+      expect(
+        chatHeaderRenders.members
+          .filter((member) => member.called)
+          .map((member) => member.name),
+      ).toEqual(['Tony Stark · Engineer']);
+
+      expect(
+        container.querySelector('[data-slot="chat-header"]')?.textContent,
+      ).toContain('Review team');
+      expect(
+        container.querySelector('[data-slot="archived-bar"]')?.textContent,
+      ).toContain('This chat is archived');
+      expect(container.querySelector('textarea')).toBeNull();
+    });
+
+    it('keeps an in-scope team thread as it was: its lead bare, the team composer', async () => {
+      const live: ChatRun = { ...teamRun, archivedAt: null };
+      teamApi.listTeamRuns.mockResolvedValue([live]);
+      teamApi.getTeamRunSnapshot.mockResolvedValue({ team: reviewTeam });
+      api.listRunItems.mockResolvedValue({
+        items: turns,
+        anchors: [callStart],
+      });
+      const { client } = makeClient();
+      const container = await mount(client);
+      await clickRun(container, 'Review team');
+      await flushChats();
+
+      expect(leadTurns(container).length).toBeGreaterThan(0);
+      expect(
+        container.querySelector('[data-slot="turn-block-continues"]'),
+      ).toBeNull();
+      expect(container.querySelector('[data-slot="archived-bar"]')).toBeNull();
+      expect(container.querySelector('textarea')?.placeholder).toContain(
+        'Message the team',
+      );
+    });
   });
 
   it('switching sides closes the thread on screen', async () => {

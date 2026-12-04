@@ -20,6 +20,7 @@ import type { LiveTextEvent } from './live-text';
 import { RUN_LIST_MAX, RUN_LIST_PAGE } from './run-list-pages';
 import {
   type ChatRunState,
+  findRunRow,
   HISTORY_PAGE,
   type PinnedRun,
   REMOTE_HISTORY_PAGE,
@@ -355,6 +356,29 @@ async function open(harness: Harness, runId: string): Promise<void> {
     await harness.state().activateRun(runId);
   });
 }
+
+describe('findRunRow', () => {
+  const listed: ChatRun = { ...run1, id: 'r1', title: 'Listed' };
+  const kept: ChatRun = {
+    ...run1,
+    id: 'r2',
+    title: 'Kept off the listing',
+    archivedAt: 'then',
+  };
+
+  it('reads the listing on show before the rows kept off it', () => {
+    expect(findRunRow([listed], [{ ...kept, id: 'r1' }], 'r1')).toBe(listed);
+  });
+
+  it('finds a row kept off the listing on show', () => {
+    expect(findRunRow([listed], [kept], 'r2')).toBe(kept);
+  });
+
+  it('finds nothing for an unknown run or for no open run', () => {
+    expect(findRunRow([listed], [kept], 'r9')).toBeUndefined();
+    expect(findRunRow([listed], [kept], null)).toBeUndefined();
+  });
+});
 
 describe('useChatRun', () => {
   it('loads the run list on mount and reports the fetch as settled', async () => {

@@ -192,6 +192,47 @@ describe('WorkingAgentsChip', () => {
     expect(slot(toggle, 'working-agents-count')?.textContent).toBe('2');
   });
 
+  it('badges the lead’s face and titles it, and a called member that is not the lead gets neither', () => {
+    const spies = doubles();
+    const lead = mount(
+      <ThreadUiMemoryContext.Provider value="thread-1">
+        <WorkingAgentsChip
+          rows={[named('call-1', 'Mira', 'working')]}
+          leadId="mira"
+          runId="run-1"
+          api={spies.api}
+          client={spies.client}
+          onOpenConversation={vi.fn()}
+        />
+      </ThreadUiMemoryContext.Provider>,
+    );
+    const face = slot(lead, 'working-agents-tile')!;
+    expect(slot(face, 'lead-badge')).not.toBeNull();
+    expect(
+      face.querySelector('[data-slot="avatar"]')?.getAttribute('title'),
+    ).toBe('Mira — lead');
+
+    const other = doubles();
+    const called = mount(
+      <ThreadUiMemoryContext.Provider value="thread-1">
+        <WorkingAgentsChip
+          rows={[named('call-2', 'Mira', 'working')]}
+          leadId="boss"
+          runId="run-1"
+          api={other.api}
+          client={other.client}
+          onOpenConversation={vi.fn()}
+        />
+      </ThreadUiMemoryContext.Provider>,
+    );
+    expect(slot(called, 'lead-badge')).toBeNull();
+    expect(
+      slot(called, 'working-agents-tile')
+        ?.querySelector('[data-slot="avatar"]')
+        ?.getAttribute('title'),
+    ).toBe('Mira');
+  });
+
   it('draws nothing with no agent started', () => {
     const { el } = renderChip([]);
 

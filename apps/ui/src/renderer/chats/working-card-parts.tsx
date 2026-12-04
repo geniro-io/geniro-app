@@ -1,3 +1,4 @@
+import { LeadBadge, leadFaceTitle } from '../components/lead-mark';
 import { type AvatarLook, MemberAvatar } from '../components/member-avatar';
 import { cn } from '../components/ui/utils';
 
@@ -16,6 +17,8 @@ export interface AgentsTileFace {
   name: string;
   colorKey: string;
   avatar?: AvatarLook;
+  /** The team's lead: badged, and titled "— lead". */
+  lead?: boolean;
 }
 
 /** The folded card at rest: one readable face, how many more, and whether anyone works. */
@@ -54,7 +57,9 @@ export function AgentsTile({
           name={face.name}
           colorKey={face.colorKey}
           avatar={face.avatar}
+          title={face.lead === true ? leadFaceTitle(face.name) : undefined}
         />
+        {face.lead === true ? <LeadBadge /> : null}
       </span>
       {others > 0 ? (
         <span

@@ -109,6 +109,24 @@ function patchKeptRow(
  */
 const NO_OFF_SCOPE_RUNS: readonly ChatRun[] = [];
 
+/**
+ * The row of a run this window holds: the listing on show first, then the rows
+ * kept off it. Undefined when neither holds the run, or when there is no run.
+ */
+export function findRunRow(
+  listed: readonly ChatRun[],
+  offScope: readonly ChatRun[],
+  runId: string | null,
+): ChatRun | undefined {
+  if (runId === null) {
+    return undefined;
+  }
+  return (
+    listed.find((run) => run.id === runId) ??
+    offScope.find((run) => run.id === runId)
+  );
+}
+
 /** The Chats screen lists the system chats too, for its System section. */
 const WITH_SYSTEM = { includeSystem: 'true' } as const;
 
@@ -579,6 +597,11 @@ export interface ChatRunState {
    */
   offScopeRuns: readonly ChatRun[];
   /**
+   * {@link findRunRow} over the listing and the kept rows as they stand — a
+   * stable callback, for event handlers. A render reads the two lists itself.
+   */
+  runRowOf: (runId: string | null) => ChatRun | undefined;
+  /**
    * Notifications the AGENTS asked for (`notify_user`), oldest first, as they
    * arrived on the client-wide broadcast — for every run, not only the open
    * one, since a notification is only ever for a thread nobody is looking at.
@@ -848,6 +871,11 @@ export function useChatRun(scope: ChatRunScope): ChatRunState {
   useEffect(() => {
     offScopeRef.current = offScopeRuns;
   }, [offScopeRuns]);
+  const runRowOf = useLatestCallback(
+    (runId: string | null): ChatRun | undefined =>
+      findRunRow(runsRef.current, offScopeRef.current, runId),
+    [],
+  );
   /**
    * Runs this window saw DELETED, which a later listing's silence about them
    * must not read as "merely off scope" — a deleted thread kept among the
@@ -2078,10 +2106,9 @@ export function useChatRun(scope: ChatRunScope): ChatRunState {
   const adoptUnknownRun = useLatestCallback(
     (runId: string): void => {
       if (
-        runsRef.current.some((run) => run.id === runId) ||
         // Known, merely off the listing on show — its announces already reach
         // its kept row.
-        offScopeRef.current.some((run) => run.id === runId) ||
+        runRowOf(runId) !== undefined ||
         resolvedRunIdsRef.current.has(runId)
       ) {
         return;
@@ -2089,7 +2116,7 @@ export function useChatRun(scope: ChatRunScope): ChatRunState {
       resolvedRunIdsRef.current.add(runId);
       takeInRun(runId);
     },
-    [takeInRun],
+    [takeInRun, runRowOf],
   );
 
   const activateRun = useLatestCallback(
@@ -3399,6 +3426,7 @@ export function useChatRun(scope: ChatRunScope): ChatRunState {
     quietSettles,
     settleOwed,
     offScopeRuns,
+    runRowOf,
     agentNotices,
     deadRequestKeys,
     pendingScrollRef,

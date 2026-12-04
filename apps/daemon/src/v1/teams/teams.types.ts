@@ -68,14 +68,15 @@ export const SLUG_RE = /^[a-z0-9][a-z0-9-_]*$/i;
  * `ask` routes tool-permission requests to the renderer as elicitation cards
  * and blocks the tool call until a verdict comes back; `acceptEdits`
  * auto-approves file edits on the CLI side and routes everything else to the
- * `ask` card path. `plan` is deliberately absent — it is chat-only
+ * `ask` card path. `autoReview` lets the CLI's own reviewer approve routine
+ * calls and ask about the rest (Grok Build only). `plan` is deliberately absent — it is chat-only
  * (CHAT_APPROVAL_MODES in v1/agents/chat.types.ts). NOTE: widening this enum
  * is a one-way door — narrowing it back silently drops saved YAML teams
  * carrying the removed value from the library listing (team-store skips
  * unparseable files).
  */
 export const ApprovalModeSchema = z
-  .enum(['auto', 'ask', 'acceptEdits'])
+  .enum(['auto', 'ask', 'acceptEdits', 'autoReview'])
   .meta({ id: 'ApprovalMode' });
 export type ApprovalMode = z.infer<typeof ApprovalModeSchema>;
 

@@ -824,6 +824,7 @@ describe('AgentConfigList — the install band', () => {
     clis: [
       det('claude'),
       det('cursor-agent', { found: false, path: null, version: null }),
+      det('grok'),
     ],
     open: { claude: true, 'cursor-agent': true },
     onToggle: vi.fn(),
@@ -848,6 +849,7 @@ describe('AgentConfigList — the install band', () => {
         clis={[
           det('claude'),
           det('cursor-agent', { found: false, path: null, version: null }),
+          det('grok'),
           det('codex'),
         ]}
         onInstall={onInstall}
@@ -949,7 +951,7 @@ describe('AgentConfigList — the install band', () => {
     const marks = [...el.querySelectorAll('[data-slot="status-dot"]')].map(
       (mark) => mark.textContent,
     );
-    expect(marks).toEqual(['Ready', 'Installing…', 'Not installed']);
+    expect(marks).toEqual(['Ready', 'Installing…', 'Ready', 'Not installed']);
   });
 
   it('says why an install failed, offers a retry, and keeps the output on hover', () => {
@@ -981,7 +983,7 @@ describe('AgentConfigList — the install band', () => {
 
 describe('AgentConfigList — the card header', () => {
   const baseProps = {
-    clis: [det('claude'), det('cursor-agent'), det('codex')],
+    clis: [det('claude'), det('cursor-agent'), det('grok'), det('codex')],
     open: {},
     onToggle: vi.fn(),
     binaryPaths: {},
@@ -1003,6 +1005,7 @@ describe('AgentConfigList — the card header', () => {
     expect(names(el).map((name) => name.textContent)).toEqual([
       'Claude',
       'Cursor',
+      'grok',
       'Codex',
     ]);
     // The readiness beside the name is untouched by the rename.
@@ -1017,10 +1020,11 @@ describe('AgentConfigList — the card header', () => {
         <AgentConfigList {...baseProps} />
       </AgentIdentityContext.Provider>,
     );
-    const [claude, cursor, codex] = names(el);
+    const [claude, cursor, grok, codex] = names(el);
 
     expect(claude!.querySelector('svg.lucide-bot')).not.toBeNull();
     expect(cursor!.querySelector('svg.lucide-square-terminal')).not.toBeNull();
+    expect(grok!.querySelector('svg.lucide-square-terminal')).not.toBeNull();
     expect(codex!.querySelector('svg.lucide-code')).not.toBeNull();
   });
 
@@ -1030,6 +1034,7 @@ describe('AgentConfigList — the card header', () => {
     expect(names(el).map((name) => name.textContent)).toEqual([
       'claude',
       'cursor-agent',
+      'grok',
       'codex',
     ]);
     for (const name of names(el)) {

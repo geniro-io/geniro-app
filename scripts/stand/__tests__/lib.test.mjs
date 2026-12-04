@@ -247,6 +247,23 @@ describe('kill list', () => {
     assert.equal(overCap, false);
   });
 
+  it('keeps the grok agent CLI and everything under it', () => {
+    const agent = new Map([
+      ...table,
+      proc(410, 1, '/Users/dev/.grok/bin/grok agent --no-leader stdio'),
+      proc(411, 410, 'node grok-helper.js'),
+    ]);
+    const { kill, kept } = buildKillList(agent, [410, 411], {
+      uid: 501,
+      keep: new Set(),
+    });
+    assert.deepEqual(kill, []);
+    assert.deepEqual(
+      kept.map((p) => p.pid),
+      [410, 411],
+    );
+  });
+
   it('keeps everything under an agent CLI, found by cwd or not', () => {
     const agent = new Map([
       ...table,

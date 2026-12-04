@@ -54,6 +54,10 @@ describe('codexTurnPolicy', () => {
     });
   });
 
+  it('runs `autoReview` exactly as `ask`, since codex offers no review mode', () => {
+    expect(codexTurnPolicy('autoReview')).toEqual(codexTurnPolicy('ask'));
+  });
+
   it('runs `plan` in codex’s plan mode under a read-only sandbox', () => {
     expect(codexTurnPolicy('plan')).toEqual({
       approvalPolicy: 'untrusted',

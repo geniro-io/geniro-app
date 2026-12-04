@@ -410,6 +410,7 @@ import {
 import { runTeamHashOf, teamSnapshotOf } from '../utils/team-snapshot';
 import { assertValidTeam } from '../utils/team-validate';
 import { createTurnSemaphore, type TurnSlot } from '../utils/turn-semaphore';
+import { isUnattendedApproval } from '../utils/unattended';
 import { CallBroker } from './call-broker.service';
 import { RunTeamService } from './run-team.service';
 import { StageService } from './stage.service';
@@ -3771,7 +3772,8 @@ export class TeamExecutorService
           memberName: node.name ?? node.id,
           approvesEveryHost: () =>
             members.every(
-              (member) => member !== null && approvalOf(member) === 'auto',
+              (member) =>
+                member !== null && isUnattendedApproval(approvalOf(member)),
             ),
           askHost: (ask) =>
             this.raiseBrowserHostCard(broker, runId, node, persistItem, ask),
@@ -7323,7 +7325,7 @@ export class TeamExecutorService
         // an unwatched team on a human verdict that never comes.
         approvalMode:
           questionCapable &&
-          approval === 'auto' &&
+          isUnattendedApproval(approval) &&
           adapter.getConfig().questionsCostAskPosture
             ? 'ask'
             : approval,
@@ -7955,7 +7957,11 @@ export class TeamExecutorService
               }
               return;
             }
-            if (questionCapable && approval === 'auto' && !isQuestion) {
+            if (
+              questionCapable &&
+              isUnattendedApproval(approval) &&
+              !isQuestion
+            ) {
               // The daemon-side stand-in for --dangerously-skip-permissions:
               // ONLY an 'auto' member spawned in ask mode (for the question
               // channel) skips plain permissions — approve with the input
@@ -8514,7 +8520,7 @@ export class TeamExecutorService
         toolName: string;
       }): boolean | null =>
         (questionCapable &&
-          approval === 'auto' &&
+          isUnattendedApproval(approval) &&
           !isUserQuestion(
             adapter.getConfig().questionToolName,
             request.toolName,

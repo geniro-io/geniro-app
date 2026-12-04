@@ -2814,6 +2814,14 @@ export abstract class AgentAdapter {
   }
 
   /**
+   * Why `command` must not be started for a turn, or null. A sentence ends the
+   * turn as its error before anything spawns. Default: never refused.
+   */
+  protected spawnRefusal(_command: string): string | null {
+    return null;
+  }
+
+  /**
    * What this CLI says its context window currently holds, or null when it has
    * no way to say.
    *
@@ -3074,9 +3082,11 @@ export abstract class AgentAdapter {
         ...local.env,
         ...opts.runTag,
       };
+      const refusal = this.spawnRefusal(command);
       session = runCliSession({
         command,
         args,
+        ...(refusal === null ? {} : { refusal }),
         cwd: input.cwd,
         env,
         stdinLifetime: runScoped

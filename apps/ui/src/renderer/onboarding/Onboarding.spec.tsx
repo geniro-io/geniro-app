@@ -212,11 +212,12 @@ describe('Onboarding', () => {
     geniro.detectClis.mockResolvedValue([
       det('claude'),
       det('cursor-agent'),
+      det('grok'),
       det('codex'),
     ]);
     await mount(PUBLISHED_IDENTITIES);
 
-    expect(agentNames()).toEqual(['Claude', 'Cursor', 'Codex']);
+    expect(agentNames()).toEqual(['Claude', 'Cursor', 'grok', 'Codex']);
   });
 
   it('scrolls the PANE, not the reading column', async () => {
@@ -635,7 +636,7 @@ describe('Onboarding', () => {
     });
     await mount([], false);
     expect(container.textContent).toContain('Checking profile support…');
-    expect(container.querySelectorAll('[data-slot="skeleton"]').length).toBe(3);
+    expect(container.querySelectorAll('[data-slot="skeleton"]').length).toBe(4);
     expect(container.textContent).not.toContain('Add profile');
   });
 

@@ -3,6 +3,7 @@ import type { CliAgentDescriptor } from './agent-descriptor';
 import { CLAUDE_DESCRIPTOR } from './claude';
 import { CODEX_DESCRIPTOR } from './codex';
 import { CURSOR_AGENT_DESCRIPTOR } from './cursor-agent';
+import { GROK_DESCRIPTOR } from './grok';
 
 /**
  * Every agent CLI the main process can probe, keyed by kind. A total `Record`,
@@ -13,6 +14,7 @@ export const AGENT_DESCRIPTORS: Readonly<Record<CliKind, CliAgentDescriptor>> =
   {
     claude: CLAUDE_DESCRIPTOR,
     'cursor-agent': CURSOR_AGENT_DESCRIPTOR,
+    grok: GROK_DESCRIPTOR,
     codex: CODEX_DESCRIPTOR,
   };
 

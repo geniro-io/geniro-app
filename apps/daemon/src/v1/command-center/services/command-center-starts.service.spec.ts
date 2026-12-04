@@ -333,6 +333,20 @@ describe('CommandCenterStartsService', () => {
       expect(announcedIds()).toEqual([taskId]);
     });
 
+    it('treats an autoReview manager as attended: it puts the Start card to the user', async () => {
+      await db.seedRun('manager-review', {
+        commandCenter: true,
+        approval: 'autoReview',
+        title: 'Manager (auto review)',
+      });
+      const answer = await service.start('manager-review', input());
+      const taskId = taskIdOf(answer);
+
+      expect(answer).toMatchObject({ status: 'card_shown', taskId });
+      expect(raiseOwnedCard).toHaveBeenCalledTimes(1);
+      expect((await taskOf(taskId)).startApprovedAt).toBeNull();
+    });
+
     it('refuses CARD_NOT_SHOWN and clears the request when the Start card cannot be shown', async () => {
       raiseOwnedCard.mockRejectedValueOnce(new Error('no window'));
 

@@ -198,6 +198,29 @@ describe('phraseLibraryChanges', () => {
     });
   });
 
+  it('words autoReview as Auto review and never flags it as running unasked', () => {
+    const changes = phraseLibraryChanges(
+      library(
+        withDiff(RECORDED_REPLACE_PROPOSAL, {
+          changedMembers: [
+            {
+              id: 'reviewer',
+              fields: [
+                { field: 'approval', before: '"ask"', after: '"autoReview"' },
+              ],
+            },
+          ],
+        }),
+      ),
+      agentName,
+    );
+    expect(changeOf(changes, 'member:reviewer').lines[0]).toMatchObject({
+      before: 'Asks first',
+      after: 'Auto review',
+      toAuto: false,
+    });
+  });
+
   it('labels the technical fields in words', () => {
     const changes = phraseLibraryChanges(library(BIG_TEAM_CHANGE), agentName);
     expect(changeOf(changes, 'member:release').lines).toEqual([

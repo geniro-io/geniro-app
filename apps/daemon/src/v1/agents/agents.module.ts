@@ -17,6 +17,7 @@ import type { AdapterDaemonDeps } from './adapters/adapter.types';
 import { ClaudeAdapter } from './adapters/claude/claude.adapter';
 import { CodexAdapter } from './adapters/codex/codex.adapter';
 import { CursorAcpAdapter } from './adapters/cursor-acp/cursor-acp.adapter';
+import { GrokAdapter } from './adapters/grok/grok.adapter';
 import {
   GH_COMMAND_RUNNER,
   type GhCommandRunner,
@@ -741,6 +742,7 @@ import { defaultSpawn } from './utils/spawn-cli';
         return [
           ClaudeAdapter.forDaemon(deps),
           CursorAcpAdapter.forDaemon(deps),
+          GrokAdapter.forDaemon(deps),
           CodexAdapter.forDaemon(deps),
         ];
       },

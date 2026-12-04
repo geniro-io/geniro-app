@@ -36,6 +36,7 @@ import { TaskBoardBroker } from '../../teams/services/task-board.broker';
 import { TeamStoreService } from '../../teams/services/team-store.service';
 import type { BoardCaller, TaskBoardToolAnswer } from '../../teams/teams.types';
 import { configDirToken } from '../../teams/utils/config-dir-redaction';
+import { isUnattendedApproval } from '../../teams/utils/unattended';
 import { LabelInstructionDao } from '../dao/label-instruction.dao';
 import { TaskDao } from '../dao/task.dao';
 import { createTaskSchema, updateTaskSchema } from '../dto/task.dto';
@@ -819,11 +820,18 @@ export class TaskBoardToolService implements OnModuleInit, OnModuleDestroy {
       (write.changesCard ||
         (write.landing !== null &&
           landsInArmedIntake(write.project, write.landing)));
-    if (!armed && write.approval !== 'auto' && !write.changesRunConfig) {
+    if (
+      !armed &&
+      !isUnattendedApproval(write.approval) &&
+      !write.changesRunConfig
+    ) {
       return;
     }
     const run = await this.runDao.getById(runId, em);
-    if (run !== null && (run.teamId !== null || run.approval === 'auto')) {
+    if (
+      run !== null &&
+      (run.teamId !== null || isUnattendedApproval(run.approval))
+    ) {
       return;
     }
     const mode =
@@ -841,7 +849,7 @@ export class TaskBoardToolService implements OnModuleInit, OnModuleDestroy {
       );
     }
     throw new BoardAnswer(
-      write.approval === 'auto'
+      isUnattendedApproval(write.approval)
         ? `Refused: this conversation ${mode}, so it may not set a card's approval to \`auto\` — a person's next Run ` +
             'press would then start it unattended. Nothing was changed. Leave approval out (it inherits the ' +
             "project's) and tell the user if it should be `auto`."

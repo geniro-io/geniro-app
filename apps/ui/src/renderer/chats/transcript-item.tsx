@@ -189,6 +189,9 @@ export function errorRecovery(
       onClick: signIn,
     };
   }
+  if (verdict === 'service-refusal') {
+    return undefined;
+  }
   if (retry) {
     return {
       label: 'Retry',

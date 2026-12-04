@@ -12,6 +12,7 @@ import {
   renameSync,
   rmSync,
   statSync,
+  symlinkSync,
   utimesSync,
   writeFileSync,
 } from 'node:fs';
@@ -72,6 +73,7 @@ import {
   CURSOR_PLUGIN_SCAN_TTL_MS,
   CURSOR_SESSION_MISSING_MESSAGE,
   CURSOR_SILENTLY_DECLINED_METHODS,
+  CURSOR_SWITCHED_TO_GROK_MESSAGE,
   CURSOR_TRANSIENT_RESUME_DELAYS_MS,
   CURSOR_TRANSIENT_RESUME_PROMPT,
   CURSOR_UNREACHABLE_FAILURE_PATTERN,
@@ -463,6 +465,82 @@ class KillableAcpChild extends FakeChild {
     return true;
   }
 }
+
+describe('CursorAcpAdapter identity', () => {
+  it('is named Cursor (legacy), so Settings and its rows say which CLI it is (documented shape)', () => {
+    const config = new CursorAcpAdapter({
+      vocabularyStore: freshVocabularyStore(),
+    }).getConfig();
+    expect(config.identity.displayName).toBe('Cursor (legacy)');
+  });
+});
+
+describe('CursorAcpAdapter — a binary switched to Grok Build', () => {
+  /** A cursor-agent link into Grok Build's agent host, as `cursor-agent update --channel grok` leaves it. */
+  function switchedBinary(): string {
+    const dir = mkdtempSync(join(tmpdir(), 'cursor-switched-spec-'));
+    dirs.push(dir);
+    const host = join(dir, 'agent-host-2.0.9-macos-aarch64');
+    writeFileSync(host, '', { mode: 0o755 });
+    const link = join(dir, 'cursor-agent');
+    symlinkSync(host, link);
+    return link;
+  }
+
+  it('refuses the turn before anything spawns, ending it with the switch message (documented shape)', async () => {
+    vi.stubEnv(
+      'GENIRO_CLI_PATHS',
+      JSON.stringify({ 'cursor-agent': switchedBinary() }),
+    );
+    const { spawn, captured } = fakeSpawn();
+    const events: AgentEvent[] = [];
+    const handle = new CursorAcpAdapter({
+      vocabularyStore: freshVocabularyStore(),
+      spawn,
+    }).start(BASE, (event) => events.push(event));
+    await handle.done;
+
+    expect(captured.command).toBeUndefined();
+    expect(events).toEqual([
+      { type: 'error', message: CURSOR_SWITCHED_TO_GROK_MESSAGE },
+    ]);
+  });
+
+  it('serves the next turn after a refused one, with nothing left running (documented shape)', async () => {
+    vi.stubEnv(
+      'GENIRO_CLI_PATHS',
+      JSON.stringify({ 'cursor-agent': switchedBinary() }),
+    );
+    const adapter = new CursorAcpAdapter({
+      vocabularyStore: freshVocabularyStore(),
+      spawn: fakeSpawn().spawn,
+    });
+    const first: AgentEvent[] = [];
+    const second: AgentEvent[] = [];
+    await adapter.start(BASE, (event) => first.push(event)).done;
+    await adapter.start(BASE, (event) => second.push(event)).done;
+
+    expect(first).toEqual(second);
+    expect(second.at(-1)).toEqual({
+      type: 'error',
+      message: CURSOR_SWITCHED_TO_GROK_MESSAGE,
+    });
+  });
+
+  it('keeps the ACP server for an ordinary cursor-agent binary (documented shape)', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'cursor-ordinary-spec-'));
+    dirs.push(dir);
+    const binary = join(dir, 'cursor-agent');
+    writeFileSync(binary, '', { mode: 0o755 });
+    vi.stubEnv('GENIRO_CLI_PATHS', JSON.stringify({ 'cursor-agent': binary }));
+    const { spawn, captured } = fakeSpawn();
+    new CursorAcpAdapter({
+      vocabularyStore: freshVocabularyStore(),
+      spawn,
+    }).start(BASE, () => {});
+    expect(captured.args).toEqual(['acp']);
+  });
+});
 
 describe('CursorAcpAdapter self-reported commands', () => {
   /**

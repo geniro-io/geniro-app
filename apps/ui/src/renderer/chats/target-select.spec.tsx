@@ -94,32 +94,43 @@ function rowLabelled(rows: HTMLElement[], label: string): HTMLElement {
 }
 
 describe('TargetSelect', () => {
-  it('names each agent by the identity the daemon published, not by its binary', () => {
+  it('names each agent in full by the identity the daemon published, not by its binary', () => {
     const rows = options(render({}, PUBLISHED_IDENTITIES));
 
-    expect(rows.map(labelOf)).toEqual(['Claude', 'Cursor', 'Codex']);
+    expect(rows.map(labelOf)).toEqual([
+      'Claude (long name)',
+      'Cursor (long name)',
+      'Grok Build',
+      'Codex (long name)',
+    ]);
   });
 
   it('draws the published glyph beside each agent', () => {
     const rows = options(render({}, PUBLISHED_IDENTITIES));
 
     expect(
-      rowLabelled(rows, 'Claude').querySelector('svg.lucide-bot'),
+      rowLabelled(rows, 'Claude (long name)').querySelector('svg.lucide-bot'),
     ).not.toBeNull();
     expect(
-      rowLabelled(rows, 'Cursor').querySelector('svg.lucide-square-terminal'),
+      rowLabelled(rows, 'Cursor (long name)').querySelector(
+        'svg.lucide-square-terminal',
+      ),
     ).not.toBeNull();
     expect(
-      rowLabelled(rows, 'Codex').querySelector('svg.lucide-code'),
+      rowLabelled(rows, 'Codex (long name)').querySelector('svg.lucide-code'),
+    ).not.toBeNull();
+    expect(
+      rowLabelled(rows, 'Grok Build').querySelector(
+        'svg.lucide-square-terminal',
+      ),
     ).not.toBeNull();
   });
 
-  it('reads the same name on the closed chip as on its menu row', () => {
+  it('keeps the short name on the closed chip while its menu row reads in full', () => {
     const el = render({ value: 'cursor-agent' }, PUBLISHED_IDENTITIES);
-    const chip = trigger(el).textContent;
 
-    expect(chip).toBe('Cursor');
-    expect(options(el).map(labelOf)).toContain(chip);
+    expect(trigger(el).textContent).toBe('Cursor');
+    expect(options(el).map(labelOf)).toContain('Cursor (long name)');
   });
 
   it('still finds an agent by its binary name, which its label no longer says', () => {
@@ -128,7 +139,7 @@ describe('TargetSelect', () => {
 
     typeInSearch(el, 'cursor-agent');
 
-    expect(rowsOf(el).map(labelOf)).toEqual(['Cursor']);
+    expect(rowsOf(el).map(labelOf)).toEqual(['Cursor (long name)']);
   });
 
   it('carries each agent’s binary name on its row, for the hover', () => {
@@ -137,6 +148,7 @@ describe('TargetSelect', () => {
     expect(rows.map((row) => row.getAttribute('title'))).toEqual([
       'claude',
       'cursor-agent',
+      'grok',
       'codex',
     ]);
   });
@@ -146,7 +158,7 @@ describe('TargetSelect', () => {
     const rows = options(render({ onChange }, PUBLISHED_IDENTITIES));
 
     act(() => {
-      rowLabelled(rows, 'Cursor').click();
+      rowLabelled(rows, 'Cursor (long name)').click();
     });
 
     expect(onChange).toHaveBeenCalledWith('cursor-agent');
@@ -157,7 +169,12 @@ describe('TargetSelect', () => {
     const rows = options(el);
 
     expect(trigger(el).textContent).toBe('cursor-agent');
-    expect(rows.map(labelOf)).toEqual(['claude', 'cursor-agent', 'codex']);
+    expect(rows.map(labelOf)).toEqual([
+      'claude',
+      'cursor-agent',
+      'grok',
+      'codex',
+    ]);
     for (const row of rows) {
       expect(row.querySelector('svg.lucide-bot')).not.toBeNull();
     }
@@ -179,7 +196,7 @@ describe('TargetSelect', () => {
     const rows = options(
       render({ cliDetections: [missing] }, PUBLISHED_IDENTITIES),
     );
-    const codex = rowLabelled(rows, 'Codex') as HTMLButtonElement;
+    const codex = rowLabelled(rows, 'Codex (long name)') as HTMLButtonElement;
 
     expect(codex.disabled).toBe(true);
     expect(
@@ -195,9 +212,10 @@ describe('TargetSelect', () => {
     const team = rowLabelled(rows, 'Dev team');
 
     expect(rows.map(labelOf)).toEqual([
-      'Claude',
-      'Cursor',
-      'Codex',
+      'Claude (long name)',
+      'Cursor (long name)',
+      'Grok Build',
+      'Codex (long name)',
       'Dev team',
     ]);
     expect(team.querySelector('svg.lucide-users-round')).not.toBeNull();

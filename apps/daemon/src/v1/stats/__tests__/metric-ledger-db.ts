@@ -46,6 +46,7 @@ const METRICS: Record<
   claude: claudeToolCallMetric,
   codex: codexToolCallMetric,
   'cursor-agent': cursorToolCallMetric,
+  grok: (name) => ({ tool: name, server: null }),
 };
 
 /** The ledger service over an in-memory database, with helpers to feed it rows. */

@@ -5,7 +5,7 @@
 ### Your coding agents, working as a team — right on your Mac.
 
 Chat with one agent, put a whole crew together as a team, or hand them a board<br>
-of tasks and go make coffee. ☕ **Claude Code**, **Cursor Agent** and **Codex**, driven<br>
+of tasks and go make coffee. ☕ **Claude Code**, **Grok Build**, **Cursor (legacy)** and **Codex**, driven<br>
 through their own CLIs and your own logins. No cloud, no account, no telemetry.
 
 <p>
@@ -16,7 +16,8 @@ through their own CLIs and your own logins. No cloud, no account, no telemetry.
 </p>
 <p>
   <img src="https://img.shields.io/badge/Claude%20Code-D97757?style=flat-square&logo=claude&logoColor=white" alt="Claude Code">
-  <img src="https://img.shields.io/badge/Cursor%20Agent-000000?style=flat-square&logo=cursor&logoColor=white" alt="Cursor Agent">
+  <img src="https://img.shields.io/badge/Grok%20Build-000000?style=flat-square" alt="Grok Build">
+  <img src="https://img.shields.io/badge/Cursor%20(legacy)-000000?style=flat-square&logo=cursor&logoColor=white" alt="Cursor (legacy)">
   <img src="https://img.shields.io/badge/Codex-412991?style=flat-square" alt="Codex">
   <img src="https://img.shields.io/badge/Ollama-local%20models-ffffff?style=flat-square&logo=ollama&logoColor=black" alt="Ollama local models">
   <img src="https://img.shields.io/badge/MCP-ready-6b5b95?style=flat-square" alt="MCP ready">
@@ -44,7 +45,7 @@ through their own CLIs and your own logins. No cloud, no account, no telemetry.
 
 ## 🤔 Wait, what is this?
 
-You already pay for Claude Code, Cursor or Codex. They are brilliant, and each one lives in its own terminal tab.
+You already pay for Claude Code, Grok Build, Cursor or Codex. They are brilliant, and each one lives in its own terminal tab.
 
 **Geniro is the desk they share.** One native window where you can:
 
@@ -84,7 +85,7 @@ bash /tmp/geniro-install.sh
 <td width="33%" valign="top">
 
 <b>💬 Chats</b><br>
-Pick the agent, model, effort, context window, Fast mode (where the CLI offers it for that model), Claude Code's experimental Code mode (one script that calls many tools; set per chat, team member, project, task or run configuration, and kept for the life of each conversation) and approval mode. Watch the reply and the agent's thinking stream in as they are written, and see how long each finished thought took. Queue follow-ups, import sessions from the CLIs, search every chat, and export to Markdown. In Geniro's own **code mode** (on by default, for claude, codex and cursor) an agent reaches every Geniro tool through one short script it writes — read the board, filter and update in one step — with the same approval cards and one row per call in the chat; Settings → Agents → **Geniro tools** switches back to the classic tools.
+Pick the agent, model, effort, context window, Fast mode (where the CLI offers it for that model), Claude Code's experimental Code mode (one script that calls many tools; set per chat, team member, project, task or run configuration, and kept for the life of each conversation) and approval mode (Grok Build also offers Auto review: its own reviewer approves routine tool calls and asks you about risky ones). Watch the reply and the agent's thinking stream in as they are written, and see how long each finished thought took. Queue follow-ups, import sessions from the CLIs, search every chat, and export to Markdown. In Geniro's own **code mode** (on by default, for claude, codex and cursor) an agent reaches every Geniro tool through one short script it writes — read the board, filter and update in one step — with the same approval cards and one row per call in the chat; Settings → Agents → **Geniro tools** switches back to the classic tools.
 
 </td>
 <td width="33%" valign="top">
@@ -217,7 +218,8 @@ Geniro drives each agent headlessly through its own CLI. No SDKs and no API keys
 | Agent | How Geniro talks to it | Good to know |
 | --- | --- | --- |
 | <img src="https://img.shields.io/badge/-Claude%20Code-D97757?style=flat-square&logo=claude&logoColor=white" alt="Claude Code"> | `claude -p`, streaming JSON | Runs Ollama models too |
-| <img src="https://img.shields.io/badge/-Cursor%20Agent-000000?style=flat-square&logo=cursor&logoColor=white" alt="Cursor Agent"> | `cursor-agent acp` (Agent Client Protocol) | Account spend shown from your own login, for every config profile's own account, down to each call of a team member |
+| <img src="https://img.shields.io/badge/-Cursor%20(legacy)-000000?style=flat-square&logo=cursor&logoColor=white" alt="Cursor (legacy)"> | `cursor-agent acp` (Agent Client Protocol) | Account spend shown from your own login, for every config profile's own account, down to each call of a team member |
+| <img src="https://img.shields.io/badge/-Grok%20Build-000000?style=flat-square" alt="Grok Build"> | `grok agent --no-leader stdio` (Agent Client Protocol) | Spend per conversation and plan limits from your own login. Approval mode **Auto review**: Grok Build's own reviewer approves routine tool calls and asks you about risky ones. Needs an account with Grok Build access |
 | <img src="https://img.shields.io/badge/-Codex-412991?style=flat-square" alt="Codex"> | `codex app-server` (JSON-RPC) | Runs Ollama models too |
 
 - **Install, sign in and update from the app.** Geniro runs each vendor's official installer when you press the button, and signs you in without opening a terminal. When a CLI says a newer version exists, its card shows **Update available** in its own colour, and the Settings icon and the **Agents** section count the CLIs waiting. **Update** runs the CLI's own updater and stays busy until the new version answers, even if you leave Settings meanwhile. When an account is signed out, a CLI or a named configuration, the Settings icon shows an amber warning, the **Agents** section counts the accounts that need signing in, and the card and the configuration's row say **Not signed in**.
@@ -233,7 +235,7 @@ A team is a set of **members**, each one agent with its own CLI, model and profi
 flowchart LR
   T(["▶ You: ship dark mode"]) --> M["🧠 Manager<br/>Claude Code · leads"]
   M -. call_agent .-> B["⚙️ Backend<br/>Codex"]
-  M -. call_agent .-> F["🎨 Frontend<br/>Cursor Agent"]
+  M -. call_agent .-> F["🎨 Frontend<br/>Cursor (legacy)"]
   B -. call_agent .-> R["🔍 Reviewer<br/>pool: 2× Claude + Codex"]
   F -. call_agent .-> X["📚 Researcher"]
 ```
@@ -256,11 +258,11 @@ flowchart LR
 - **Stages** are the steps every run walks, each with how to work in it, its goal and the members responsible for it, who usually move it on. The page draws them as a chain of rows joined by one line, starting from the one that says who takes your first message; alternatives branch off the line and join it again at the next stage. A click on a stage opens it to edit, and **Add stage** at the end of the chain adds one.
 
 ![The stages: the first message goes to Ada, then Plan, Build, Review and Ship, each with its goal and the faces of the members responsible for it, and the team instructions below](docs/screenshots/team-stages.png)
-- **Agents talk to each other.** A member can `call_agent` a teammate, `message_agent` it mid-task, `await_agent` its answer, `answer_agent` its questions, or `cancel_agent` it when plans change. Every member can ask, whatever its CLI: a Cursor or Codex member puts up the same question card a Claude one does, its own to you and a called member's to the agent that called it. Each call's card, and each of an agent's conversations in the side panel, shows how long the called agent has been on it, ticking while the call is open, beside its context and cost: its waits on its own monitors and calls count, its waits on you do not. When the agent has ended its turn and the call waits on its monitor or its own calls, the card says `waiting`, and once it wakes the card says what it is doing rather than what it said before. A call an agent makes while answering one is drawn inside that call's card, as a sub-agent is inside a chat, rather than in the thread's own flow. An analysis reads how long each callee worked inside its calls by its CLI's own clock, so it can tell a callee that worked from one that waited. While an agent sits waiting on a call, its working line in the chat names whom it waits for — `Waiting for Tony Stark · call-3` — instead of a rotating word.
+- **Agents talk to each other.** A member can `call_agent` a teammate, `message_agent` it mid-task, `await_agent` its answer, `answer_agent` its questions, or `cancel_agent` it when plans change. Every member can ask, whatever its CLI: a Grok Build, Cursor (legacy) or Codex member puts up the same question card a Claude one does, its own to you and a called member's to the agent that called it. Each call's card, and each of an agent's conversations in the side panel, shows how long the called agent has been on it, ticking while the call is open, beside its context and cost: its waits on its own monitors and calls count, its waits on you do not. When the agent has ended its turn and the call waits on its monitor or its own calls, the card says `waiting`, and once it wakes the card says what it is doing rather than what it said before. A call an agent makes while answering one is drawn inside that call's card, as a sub-agent is inside a chat, rather than in the thread's own flow. An analysis reads how long each callee worked inside its calls by its CLI's own clock, so it can tell a callee that worked from one that waited. While an agent sits waiting on a call, its working line in the chat names whom it waits for — `Waiting for Tony Stark · call-3` — instead of a rotating word.
 - **Call a teammate into one project.** Start a team in a folder that holds several projects, and an agent can `call_agent` a teammate with a `folder` — a subfolder of the chat's folder — so the teammate works there, with that project's own instructions and repository. A conversation stays in the folder it started in; a path outside the chat's folder, or one that does not exist, is refused. The call's card names the subfolder.
 - **Updates, restarts and quits don't stop the work.** When the app updates itself, its daemon is restarted, or you quit Geniro and open it again, a team run that was working carries on by itself in the same agent sessions (a plain chat carries on after an update or a restart): each cut-off agent gets a short note to check what it already did and continue, a call that was in flight continues under the same call number in its own conversation (one a second update or restart cuts off while it is being continued is reported failed instead), and an agent whose monitors were stopped is told which ones, with their commands. The thread shows a grey "work continues" note instead of an error. After a crash nothing continues unasked: on start-up Geniro shows one dialog listing the team runs the crash cut off, to continue all of them or the ones you choose; the rest stay stopped, and writing in one of their threads continues it.
 - **Sub-agents show their work.** A sub-agent's card shows its model requests, messages, tokens processed and an estimated cost, live while it runs, and when you open it loads its own earlier steps. The list behind the Sub-agents chip and the one in the side panel put the running ones first, in the order they started, and each row says what the sub-agent is, its model, how long it has worked, the tokens it spent, its tool calls and its cost, where its CLI reports them. An agent that is only waiting for its sub-agents says `waiting on 2 sub-agents` in the thread, its row, its card and its card on the Command center.
-- **Live as they write.** Every member's reply and thinking stream into its part of the thread, or into the card of the call it is answering, as they are written, as in a chat. Claude shows a summary of its thinking where its CLI can send one; Cursor and Codex stream their own.
+- **Live as they write.** Every member's reply and thinking stream into its part of the thread, or into the card of the call it is answering, as they are written, as in a chat. Claude shows a summary of its thinking where its CLI can send one; Cursor (legacy) and Codex stream their own.
 - **See who's working.** A round chip at the bottom right of a team's chat, among the counters above the message box, shows the face of whoever is working now and how many agents are out; its ring spins while someone works and a red dot marks a failure you haven't seen yet (the failed agent's face takes the chip only once nobody is working); a run cut off by quitting Geniro or a restart reads as stopped, not failed, and raises no dot. The members' faces in the thread's header say who works too. Hover it, or press it to keep it open, for what's running now: every current run as a card of its own — three runs of one agent are three cards — with the agent's face, its state (`waiting for` the teammate it called, while it holds for that call), who asked, how long they've run and their last three messages, each held to ten lines with **Show more**, beside its name the same terminal, monitor, sub-agent and task counters as the chips row, counting only that run's own (click one for its list), and below them a fold of the runs that have finished. Click any run to open its whole conversation in a popup — with its time, context, cost and tool count, a **Message** box for an agent still working, and **Show in chat** to open its card in the thread. Its bottom bar also carries that run's own terminals, monitors, sub-agents, tasks, team notes and live buttons, above the time and cost line, which act and open there as they do in the chat.
 - **Team notes:** every agent in a run can write to and read from one shared notebook.
 - **A waiting lead stays cheap to wake.** While a Claude Code lead waits on a teammate's call or on a monitor, Geniro sends a small side request just before its prompt cache would expire (an hour, or five minutes on extra usage), so the reply that wakes it reads its context from the cache instead of paying for all of it again. Each one costs about a thirtieth of a cold wake; it counts in the run's cost and in Stats, adds nothing to the transcript, stops as soon as the lead works again or nothing is owed to it, and gives up after 10 in a row. A lead waiting only for you is not kept warm.
@@ -383,7 +385,7 @@ Every chat and team run can say what it set out to do and whether it did it.
 
 ## ✉️ Messages between threads
 
-An agent in one thread can tell another thread something while it works: a finding, a decision, a warning. It looks the thread up with `list_threads` and writes with `message_thread`, on claude, cursor-agent and codex alike, in chats and team runs; a team's lead receives what is sent to its run.
+An agent in one thread can tell another thread something while it works: a finding, a decision, a warning. It looks the thread up with `list_threads` and writes with `message_thread`, on claude, grok, cursor-agent and codex alike, in chats and team runs; a team's lead receives what is sent to its run.
 
 - **It works like any other tool.** It follows the sending chat's approval mode: in `auto` it goes out with no question, and otherwise you approve it on a card that shows the target thread and the whole text, unless the mode refuses tools outright, as claude's `plan` does. The receiving thread's mode does not matter: its agent reads an ordinary message, marked as coming from another agent, and it gives no permission to anything.
 - **It finds its way in.** A working agent reads it at its next step, without stopping what is running; cursor-agent gets it when its turn ends. An idle thread opens a turn for it. A stopped or failed thread, or one with a question for you, starts nothing, and the message goes out with its next turn.
@@ -451,7 +453,7 @@ Long guides do not belong in instructions every run pays for. Put them in a docu
 - Agents write, and you choose what every chat starts with. By default `knowledge_save` saves an agent's document at once: other agents find it by search right away, and the page marks it **Search only** until you choose **Load into every chat** in its More menu, which puts it in the index; **Search only** in the same menu takes one back out. Settings → Knowledge can instead make agent writes wait for review — a new document or a change waits under **Waiting**, and the document itself shows who proposed it and from which thread, with the diff and its added and removed lines, **Reject** and **Approve**; other agents keep reading the current text until then — let agents only read, or switch the tools off. A change whose document moved on cannot overwrite it.
 - Every save is a version, and invisible characters in text you save are removed: the document's **History** tab lists every version with its added and removed lines and shows the diff from the one before, and a restore becomes a new version. A document can be archived, or exported as Markdown.
 - The project page shows how many documents it holds. Deleting a project or team that holds documents asks whether to move them to Global or delete them.
-- It works on all three CLIs and from your phone: read, edit and approve there. Export happens on the Mac.
+- It works on every agent CLI and from your phone: read, edit and approve there. Export happens on the Mac.
 
 ## 🧠 Shared memory
 

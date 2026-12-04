@@ -257,6 +257,7 @@ export type ItemKind = z.infer<typeof ItemKindSchema>;
 export const AgentKind = {
   Claude: 'claude',
   CursorAgent: 'cursor-agent',
+  Grok: 'grok',
   Codex: 'codex',
 } as const;
 

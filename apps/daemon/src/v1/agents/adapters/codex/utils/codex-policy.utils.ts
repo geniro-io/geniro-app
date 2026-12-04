@@ -40,6 +40,7 @@ export const CODEX_READ_ONLY_TURN_POLICY: CodexTurnPolicy = {
  *   `--dangerously-skip-permissions` is.
  * - `ask` — `untrusted`: codex runs only the commands it classes as safe reads
  *   without asking, and asks before every other command and every patch.
+ *   `autoReview`, which codex does not offer, runs as `ask`.
  * - `acceptEdits` — `ask`'s gate with file changes answered `accept` by the
  *   driver, so edits land and commands still ask.
  * - `plan` — codex's own plan collaboration mode, under a read-only sandbox.
@@ -60,6 +61,7 @@ export function codexTurnPolicy(
         autoAcceptFileChanges: false,
       };
     case 'ask':
+    case 'autoReview':
       return {
         approvalPolicy: 'untrusted',
         sandbox: 'workspace-write',

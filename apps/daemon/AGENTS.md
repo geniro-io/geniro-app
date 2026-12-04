@@ -30,6 +30,7 @@ Each area's invariants are a rule in `.claude/rules/` (table below), loaded when
 | Stats | `daemon-stats.md` |
 | Agent instructions | `daemon-agent-instructions.md` |
 | ACP and cursor transport | `daemon-cursor-acp.md` |
+| Grok Build transport | `daemon-grok.md` |
 | Auto-compaction | `daemon-auto-compaction.md` |
 | Agent caches and MCP configuration | `daemon-mcp-config.md` |
 | Plan limits | `daemon-plan-limits.md` |

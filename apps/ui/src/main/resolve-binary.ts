@@ -10,11 +10,23 @@ import { isAbsolute, join, resolve } from 'node:path';
  */
 const WELL_KNOWN_DIRS = [
   join(homedir(), '.local', 'bin'),
+  join(homedir(), '.grok', 'bin'),
   '/opt/homebrew/bin',
   '/usr/local/bin',
   join(homedir(), '.bun', 'bin'),
   join(homedir(), '.npm-global', 'bin'),
 ];
+
+/**
+ * `path` with every well-known install directory it lacks appended, so a
+ * process given it — the daemon, which spawns the agent CLIs — finds a CLI
+ * wherever {@link resolveBinary} does.
+ */
+export function withWellKnownDirs(path: string | undefined): string {
+  const entries = (path ?? '').split(':').filter((dir) => dir.length > 0);
+  const missing = WELL_KNOWN_DIRS.filter((dir) => !entries.includes(dir));
+  return [...entries, ...missing].join(':');
+}
 
 function isExecutable(path: string): boolean {
   try {

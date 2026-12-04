@@ -33,6 +33,7 @@ body:
       options:
         - claude
         - cursor-agent
+        - grok
         - codex
         - A workflow (several agents)
         - None / not agent-related
@@ -42,7 +43,7 @@ body:
     id: agent-version
     attributes:
       label: Agent CLI version
-      description: For example the output of `claude --version`, `cursor-agent --version` or `codex --version`.
+      description: For example the output of `claude --version`, `cursor-agent --version`, `grok --version` or `codex --version`.
   - type: textarea
     id: steps
     attributes:

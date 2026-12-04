@@ -182,13 +182,19 @@ describe('SessionPicker', () => {
     expect(upward).toBe(false);
   });
 
-  it('offers each agent under the name the daemon published, with its glyph', () => {
+  it('offers each agent under the full name the daemon published, with its glyph', () => {
     const rows = agentRows(mount({}, PUBLISHED_IDENTITIES).container);
 
-    expect(rows.map(labelOf)).toEqual(['Claude', 'Cursor', 'Codex']);
+    expect(rows.map(labelOf)).toEqual([
+      'Claude (long name)',
+      'Cursor (long name)',
+      'Grok Build',
+      'Codex (long name)',
+    ]);
     expect(rows[0]!.querySelector('svg.lucide-bot')).not.toBeNull();
     expect(rows[1]!.querySelector('svg.lucide-square-terminal')).not.toBeNull();
-    expect(rows[2]!.querySelector('svg.lucide-code')).not.toBeNull();
+    expect(rows[2]!.querySelector('svg.lucide-square-terminal')).not.toBeNull();
+    expect(rows[3]!.querySelector('svg.lucide-code')).not.toBeNull();
   });
 
   it('carries each agent’s binary name on its row, for the hover', () => {
@@ -197,6 +203,7 @@ describe('SessionPicker', () => {
     expect(rows.map((row) => row.getAttribute('title'))).toEqual([
       'claude',
       'cursor-agent',
+      'grok',
       'codex',
     ]);
   });
@@ -215,7 +222,12 @@ describe('SessionPicker', () => {
   it('falls back to the kind and the generic glyph before identities have loaded', () => {
     const rows = agentRows(mount().container);
 
-    expect(rows.map(labelOf)).toEqual(['claude', 'cursor-agent', 'codex']);
+    expect(rows.map(labelOf)).toEqual([
+      'claude',
+      'cursor-agent',
+      'grok',
+      'codex',
+    ]);
     for (const row of rows) {
       expect(row.querySelector('svg.lucide-bot')).not.toBeNull();
     }

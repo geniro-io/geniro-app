@@ -1,3 +1,4 @@
+import { isUnattendedApproval } from '../../teams/utils/unattended';
 import type { AdapterConfig } from '../adapters/adapter.types';
 
 /**
@@ -10,5 +11,7 @@ export function offersMonitorTools(
   config: Pick<AdapterConfig, 'hostToolCallUngatedReason'>,
   mode: string | null | undefined,
 ): boolean {
-  return mode === 'auto' || config.hostToolCallUngatedReason === null;
+  return (
+    isUnattendedApproval(mode) || config.hostToolCallUngatedReason === null
+  );
 }

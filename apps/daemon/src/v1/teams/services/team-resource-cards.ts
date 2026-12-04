@@ -23,6 +23,7 @@ import { notSavedOf, refusalOf } from '../../agents/utils/resource-card-values';
 import { ProjectDao } from '../../projects/dao/project.dao';
 import type { Team } from '../teams.types';
 import { isAbsoluteYamlPath } from '../utils/team-file-paths';
+import { isUnattendedApproval } from '../utils/unattended';
 import { TeamChatService } from './team-chat.service';
 import { TeamStoreService } from './team-store.service';
 
@@ -267,7 +268,7 @@ export class ImportTeamCard
       agent: source.agent,
       model: source.model ?? null,
       approval: source.approval,
-      runsUnasked: source.approval === 'auto',
+      runsUnasked: isUnattendedApproval(source.approval),
       profile:
         source.configDir === undefined
           ? null

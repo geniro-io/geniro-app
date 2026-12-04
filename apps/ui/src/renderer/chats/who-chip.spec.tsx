@@ -362,6 +362,39 @@ describe('WhoChip', () => {
     expect(chip(el).querySelector('.lucide-chevron-down')).not.toBeNull();
   });
 
+  it('names each agent in full on its menu row, while the chip keeps the short name', () => {
+    const el = render({ target: 'cursor-agent' });
+
+    expect(row(el, 'cursor-agent').textContent).toContain('Cursor (long name)');
+    expect(row(el, 'grok').textContent).toContain('Grok Build');
+    expect(chip(el).textContent).toContain('Cursor');
+    expect(chip(el).textContent).not.toContain('Cursor (long name)');
+  });
+
+  it('finds an agent by its full name, its short name or its binary', () => {
+    const el = render();
+    const input = el.querySelector<HTMLInputElement>(
+      'input[placeholder="Search agents, teams…"]',
+    )!;
+    const search = (text: string): void => {
+      act(() => {
+        Object.getOwnPropertyDescriptor(
+          HTMLInputElement.prototype,
+          'value',
+        )!.set!.call(input, text);
+        input.dispatchEvent(new Event('input', { bubbles: true }));
+      });
+    };
+
+    for (const text of ['grok build', 'grok', 'cursor-agent']) {
+      search(text);
+      expect(el.textContent).not.toContain('No matches');
+    }
+    search('grok build');
+    expect(row(el, 'grok')).not.toBeNull();
+    expect(row(el, 'claude')).toBeNull();
+  });
+
   it('a CLI this machine cannot run is listed disabled with its state', () => {
     const el = render();
     expect(row(el, 'codex').disabled).toBe(true);

@@ -60,6 +60,7 @@ import type {
   ClaudeModesVerdict,
 } from '../adapters/claude/claude.types';
 import { CursorAcpAdapter } from '../adapters/cursor-acp/cursor-acp.adapter';
+import { GrokAdapter } from '../adapters/grok/grok.adapter';
 import type {
   ChatListScope,
   HostPluginProposal,
@@ -9556,6 +9557,22 @@ describe('ChatService', () => {
       'acceptEdits',
     );
     expect(service.offeredApproval('claude', null)).toBe(undefined);
+  });
+
+  it('drops a stored autoReview on every CLI but Grok Build, which keeps it', () => {
+    const { service } = setup();
+    const registry = service['adapters'];
+    const forKind = registry.for.bind(registry);
+    const grok = new GrokAdapter({ vocabularyStore: freshVocabularyStore() });
+    vi.spyOn(registry, 'for').mockImplementation((kind) =>
+      kind === 'grok' ? grok : forKind(kind),
+    );
+
+    expect(service.offeredApproval('claude', 'autoReview')).toBeUndefined();
+    expect(
+      service.offeredApproval('cursor-agent', 'autoReview'),
+    ).toBeUndefined();
+    expect(service.offeredApproval('grok', 'autoReview')).toBe('autoReview');
   });
 
   it('closes a held card its CLI withdrew while the card was still being filed', async () => {

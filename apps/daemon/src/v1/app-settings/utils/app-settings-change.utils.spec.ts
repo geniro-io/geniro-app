@@ -292,6 +292,23 @@ describe('planSettingsChange', () => {
     ]);
   });
 
+  it('does not warn about an added run configuration on autoReview, which can still ask', () => {
+    const input = cardOf({
+      runConfigs: {
+        add: [
+          {
+            name: 'Reviewed',
+            cwd: '/work/reviewed',
+            target: 'grok',
+            approval: 'autoReview',
+          },
+        ],
+      },
+    });
+
+    expect(input.notices ?? []).toEqual([]);
+  });
+
   it('refuses a value the settings schema does not hold, before any card', () => {
     expect(
       planSettingsChange(base, { keptSessionIdleMinutes: 999 }, dirs),

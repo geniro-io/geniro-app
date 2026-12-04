@@ -31,6 +31,14 @@ describe('createConfigProfileDir', () => {
     expect(statSync(second).mode & 0o777).toBe(0o700);
   });
 
+  it('puts a grok configuration under agent-configs/grok', async () => {
+    const userData = mkdtempSync(join(tmpdir(), 'geniro-config-dir-'));
+
+    await expect(
+      createConfigProfileDir(userData, 'grok', 'Work'),
+    ).resolves.toBe(join(userData, 'agent-configs', 'grok', 'work'));
+  });
+
   it('skips a name held by a file, not only by a folder', async () => {
     const userData = mkdtempSync(join(tmpdir(), 'geniro-config-dir-'));
     await createConfigProfileDir(userData, 'claude', 'seed');

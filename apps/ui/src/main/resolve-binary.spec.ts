@@ -36,7 +36,7 @@ vi.mock('node:os', async (importOriginal) => {
   return { ...actual, homedir: () => home };
 });
 
-const { resolveBinary } = await import('./resolve-binary');
+const { resolveBinary, withWellKnownDirs } = await import('./resolve-binary');
 
 let pathDir = '';
 let originalPath = '';
@@ -58,6 +58,7 @@ afterEach(() => {
   process.env.PATH = originalPath;
   rmSync(pathDir, { recursive: true, force: true });
   rmSync(join(home, '.local'), { recursive: true, force: true });
+  rmSync(join(home, '.grok'), { recursive: true, force: true });
 });
 
 afterAll(() => {
@@ -84,6 +85,13 @@ describe('resolveBinary', () => {
     process.env.PATH = pathDir;
 
     expect(resolveBinary('geniro-probe')).toBe(onPath);
+  });
+
+  it('finds grok in its own ~/.grok/bin', () => {
+    const expected = putBinary(join(home, '.grok', 'bin'), 'grok');
+    process.env.PATH = pathDir;
+
+    expect(resolveBinary('grok')).toBe(expected);
   });
 
   it('takes an executable override ahead of any search', () => {
@@ -114,5 +122,27 @@ describe('resolveBinary', () => {
     process.env.PATH = pathDir;
 
     expect(resolveBinary('geniro-definitely-absent')).toBeNull();
+  });
+});
+
+describe('withWellKnownDirs', () => {
+  it('appends the well-known install dirs a PATH lacks, ~/.grok/bin included, keeping its own order', () => {
+    const path = withWellKnownDirs(`/usr/bin:${join(home, '.local', 'bin')}`);
+
+    expect(path.split(':')).toEqual([
+      '/usr/bin',
+      join(home, '.local', 'bin'),
+      join(home, '.grok', 'bin'),
+      '/opt/homebrew/bin',
+      '/usr/local/bin',
+      join(home, '.bun', 'bin'),
+      join(home, '.npm-global', 'bin'),
+    ]);
+  });
+
+  it('gives a process with no PATH the well-known dirs alone', () => {
+    expect(withWellKnownDirs(undefined).split(':')).toContain(
+      join(home, '.grok', 'bin'),
+    );
   });
 });

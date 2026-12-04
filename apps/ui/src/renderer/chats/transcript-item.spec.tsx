@@ -1306,6 +1306,10 @@ describe('errorRecovery — which cure an error row offers', () => {
     expect(errorRecovery('cli-login', null, retry)).toBeUndefined();
   });
 
+  it('offers no retry for a service refusal, which a retry would meet again', () => {
+    expect(errorRecovery('service-refusal', signIn, retry)).toBeUndefined();
+  });
+
   it('offers retry for a failure with no recognised cure', () => {
     expect(errorRecovery(null, signIn, retry)).toMatchObject({
       label: 'Retry',

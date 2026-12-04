@@ -29,6 +29,7 @@ import { TaskEventBus } from '../../tasks/services/task-events.bus';
 import { TaskRunsService } from '../../tasks/services/task-runs.service';
 import { TasksService } from '../../tasks/services/tasks.service';
 import type { ProjectRunStart } from '../../tasks/tasks.types';
+import { isUnattendedApproval } from '../../teams/utils/unattended';
 import type {
   CommandCenterStart,
   CommandCenterThreadStartState,
@@ -156,7 +157,7 @@ export class CommandCenterStartsService
     if (!input.card) {
       return this.startWithoutCard(
         managerRunId,
-        manager.approval === 'auto',
+        isUnattendedApproval(manager.approval),
         project,
         input,
       );
@@ -172,7 +173,7 @@ export class CommandCenterStartsService
       ...(input.team === undefined ? {} : { teamSlug: input.team }),
     });
     const requestedAt = new Date();
-    const auto = manager.approval === 'auto';
+    const auto = isUnattendedApproval(manager.approval);
     await this.taskDao.setStartRequest(
       task.id,
       {

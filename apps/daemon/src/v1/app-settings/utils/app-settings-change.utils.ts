@@ -7,6 +7,7 @@ import {
   type ResourceCardInput,
   type ResourceCardVocabulary,
 } from '../../agents/chat.types';
+import { isUnattendedApproval } from '../../teams/utils/unattended';
 import {
   APP_SETTINGS_FIELDS,
   type AppSettingsField,
@@ -291,7 +292,10 @@ function changeNotices(
   }
   for (const config of values.runConfigs) {
     const before = current.runConfigs.find((item) => item.id === config.id);
-    if (config.approval === 'auto' && before?.approval !== 'auto') {
+    if (
+      isUnattendedApproval(config.approval) &&
+      !isUnattendedApproval(before?.approval)
+    ) {
       notices.push(`${config.name} runs without asking`);
     }
     const profileMoved =

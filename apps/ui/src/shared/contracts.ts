@@ -1334,7 +1334,7 @@ export interface RunNotification {
 // ─────────────────────────────────────────────────────────────────────────────
 
 /** CLI agents geniro can drive in v1 (all headless). */
-export type CliKind = 'claude' | 'cursor-agent' | 'codex';
+export type CliKind = 'claude' | 'cursor-agent' | 'grok' | 'codex';
 
 /**
  * Every CLI kind, keyed so the compiler rejects a record missing one: an array
@@ -1346,6 +1346,7 @@ export type CliKind = 'claude' | 'cursor-agent' | 'codex';
 const CLI_KIND_RECORD = {
   claude: true,
   'cursor-agent': true,
+  grok: true,
   codex: true,
 } satisfies Record<CliKind, true>;
 

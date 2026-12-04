@@ -152,6 +152,7 @@ import {
   CURSOR_SESSION_STORE_WAL_NAME,
   CURSOR_SILENTLY_DECLINED_METHODS,
   CURSOR_SUBAGENT_STEPS_UNAVAILABLE_REASON,
+  CURSOR_SWITCHED_TO_GROK_MESSAGE,
   CURSOR_TASK_LAUNCH_MARKER,
   CURSOR_TASK_METHOD,
   CURSOR_TODOS_METHOD,
@@ -217,6 +218,7 @@ import {
 } from './utils/cursor-question.utils';
 import { readCursorSessionTitle } from './utils/cursor-session-meta.utils';
 import { readSpawnedConversationIds } from './utils/cursor-spawned-conversations.utils';
+import { isSwitchedToGrok } from './utils/cursor-switched.utils';
 import {
   readCursorLaunchIsBackground,
   readCursorSubagentToolCallId,
@@ -368,7 +370,7 @@ export class CursorAcpAdapter extends AgentAdapter {
         leftovers: ['cursor-probe', 'cursor-probe.json'],
       },
       identity: {
-        displayName: 'Cursor',
+        displayName: 'Cursor (legacy)',
         // The binary is `cursor-agent`; a row of chrome has room for one word.
         shortName: 'cursor',
         summary: 'cursor-agent CLI — honours per-member tool approvals.',
@@ -2363,6 +2365,11 @@ export class CursorAcpAdapter extends AgentAdapter {
       hostToolResults: deps.hostToolResults,
       prices: deps.prices,
     });
+  }
+
+  /** A cursor-agent switched to Grok Build has no `acp` and would open Grok's terminal UI instead. */
+  protected override spawnRefusal(command: string): string | null {
+    return isSwitchedToGrok(command) ? CURSOR_SWITCHED_TO_GROK_MESSAGE : null;
   }
 
   protected buildArgs(_input: AgentTurnInput): string[] {

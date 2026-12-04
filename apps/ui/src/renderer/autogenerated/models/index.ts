@@ -894,6 +894,7 @@ export interface AgentInstructionSize {
 export const AgentKind = {
     Claude: 'claude',
     CursorAgent: 'cursor-agent',
+    Grok: 'grok',
     Codex: 'codex'
 } as const;
 export type AgentKind = typeof AgentKind[keyof typeof AgentKind];
@@ -2232,6 +2233,7 @@ export interface AppSettingsSnapshotDtoSettingsConfigProfilesInner {
 export const AppSettingsSnapshotDtoSettingsConfigProfilesInnerAgentEnum = {
     Claude: 'claude',
     CursorAgent: 'cursor-agent',
+    Grok: 'grok',
     Codex: 'codex'
 } as const;
 export type AppSettingsSnapshotDtoSettingsConfigProfilesInnerAgentEnum = typeof AppSettingsSnapshotDtoSettingsConfigProfilesInnerAgentEnum[keyof typeof AppSettingsSnapshotDtoSettingsConfigProfilesInnerAgentEnum];
@@ -2394,6 +2396,7 @@ export interface AppSettingsSnapshotDtoSettingsLessonsReflector {
 export const AppSettingsSnapshotDtoSettingsLessonsReflectorAgentEnum = {
     Claude: 'claude',
     CursorAgent: 'cursor-agent',
+    Grok: 'grok',
     Codex: 'codex'
 } as const;
 export type AppSettingsSnapshotDtoSettingsLessonsReflectorAgentEnum = typeof AppSettingsSnapshotDtoSettingsLessonsReflectorAgentEnum[keyof typeof AppSettingsSnapshotDtoSettingsLessonsReflectorAgentEnum];
@@ -2616,7 +2619,8 @@ export interface ApplyRecommendationsDto {
 export const ApprovalMode = {
     Auto: 'auto',
     Ask: 'ask',
-    AcceptEdits: 'acceptEdits'
+    AcceptEdits: 'acceptEdits',
+    AutoReview: 'autoReview'
 } as const;
 export type ApprovalMode = typeof ApprovalMode[keyof typeof ApprovalMode];
 
@@ -3206,7 +3210,8 @@ export const ChatApprovalMode = {
     Auto: 'auto',
     Ask: 'ask',
     AcceptEdits: 'acceptEdits',
-    Plan: 'plan'
+    Plan: 'plan',
+    AutoReview: 'autoReview'
 } as const;
 export type ChatApprovalMode = typeof ChatApprovalMode[keyof typeof ChatApprovalMode];
 

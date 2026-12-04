@@ -84,6 +84,9 @@ describe('installCommand', () => {
     expect(installCommand('codex')).toBe(
       "set -o pipefail; /usr/bin/curl -fsSL 'https://chatgpt.com/codex/install.sh' | /bin/sh",
     );
+    expect(installCommand('grok')).toBe(
+      "set -o pipefail; /usr/bin/curl -fsSL 'https://x.ai/cli/unified/install.sh' | /bin/bash",
+    );
   });
 });
 
@@ -111,6 +114,36 @@ describe('runCliInstall', () => {
       {
         file: '/bin/bash',
         args: ['-c', installCommand('claude')],
+        env: expect.any(Object),
+      },
+    ]);
+  });
+
+  it('runs grok’s own installer, then reports the version its binary answers', async () => {
+    let installed = false;
+    mocks.resolve = (name) => (installed ? `/home/u/.grok/bin/${name}` : null);
+    stubExec((file) => {
+      if (file === '/bin/bash') {
+        installed = true;
+        return { stdout: 'Installed grok\n' };
+      }
+      return {
+        stdout: 'grok 2.0.9 (a43f92cc35ed, public 1.0.100) [unified]\n',
+      };
+    });
+
+    await expect(runCliInstall('grok', DEFAULT_SETTINGS)).resolves.toEqual({
+      kind: 'grok',
+      ok: true,
+      version: 'grok 2.0.9 (a43f92cc35ed, public 1.0.100) [unified]',
+      path: '/home/u/.grok/bin/grok',
+      output: null,
+      reason: null,
+    });
+    expect(installerCalls()).toEqual([
+      {
+        file: '/bin/bash',
+        args: ['-c', installCommand('grok')],
         env: expect.any(Object),
       },
     ]);

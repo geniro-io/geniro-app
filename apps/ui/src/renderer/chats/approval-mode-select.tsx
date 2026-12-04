@@ -20,6 +20,7 @@ export const MODE_LABELS: readonly {
   { value: 'acceptEdits', label: 'accept edits' },
   { value: 'plan', label: 'plan' },
   { value: 'auto', label: 'auto-approve' },
+  { value: 'autoReview', label: 'auto-review' },
 ];
 
 /**

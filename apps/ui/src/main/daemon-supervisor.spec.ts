@@ -1,6 +1,6 @@
 import { EventEmitter } from 'node:events';
 import { mkdtempSync, rmSync, statSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -429,6 +429,16 @@ describe('DaemonSupervisor.start', () => {
     expect(
       JSON.parse(h.spawned[0]?.env?.GENIRO_CLI_PATHS ?? '{}') as unknown,
     ).toEqual({ claude: '/opt/tools/claude' });
+  });
+
+  it('puts ~/.grok/bin on the daemon PATH, so its spawns find grok where Settings does', async () => {
+    const h = harness({ pidfile: null });
+
+    await h.supervisor.start();
+
+    expect(h.spawned[0]?.env?.PATH?.split(':')).toContain(
+      join(homedir(), '.grok', 'bin'),
+    );
   });
 
   it('opens the inspector in dev by default, ahead of the entry script', async () => {

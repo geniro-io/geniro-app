@@ -721,6 +721,118 @@ describe('detectClis', () => {
     });
   });
 
+  describe('sign-in status (grok)', () => {
+    const GROK_VERSION = 'grok 2.0.9 (a43f92cc35ed, public 1.0.100) [unified]';
+
+    function grokDetection(
+      loginStdout: () => { stdout: string } | Error,
+    ): Promise<CliDetection | undefined> {
+      const binDir = sandboxDir('bin');
+      fakeBinary(binDir, 'grok');
+      vi.stubEnv('PATH', binDir);
+      stubExec((_file, args) =>
+        args[0] === 'whoami' ? loginStdout() : { stdout: `${GROK_VERSION}\n` },
+      );
+      return detectClis(settingsWith({})).then((detections) =>
+        detections.find((d) => d.kind === 'grok'),
+      );
+    }
+
+    it("reads the CLI's structured answer, not its prose", async () => {
+      const grok = await grokDetection(() => ({
+        stdout: JSON.stringify({
+          status: 'authenticated',
+          isAuthenticated: true,
+        }),
+      }));
+
+      expect(grok).toMatchObject({
+        found: true,
+        version: GROK_VERSION,
+        loggedIn: true,
+      });
+      expect(
+        mocks.calls.some(
+          (c) =>
+            c.path.endsWith('grok') &&
+            c.args.join(' ') === 'whoami --format json',
+        ),
+      ).toBe(true);
+    });
+
+    it('reads a signed-out answer from its plain wording and failing exit', async () => {
+      const grok = await grokDetection(() =>
+        Object.assign(new Error('Command failed'), {
+          code: 1,
+          stdout: 'Not logged in\n',
+          stderr: '',
+        }),
+      );
+
+      expect(grok?.loggedIn).toBe(false);
+    });
+
+    it('reports null — never a guessed false — when the sign-in probe itself fails', async () => {
+      const grok = await grokDetection(() =>
+        Object.assign(new Error('spawn ETIMEDOUT'), { code: 'ETIMEDOUT' }),
+      );
+
+      expect(grok?.loggedIn).toBeNull();
+      expect(grok?.found).toBe(true);
+    });
+
+    it('asks each named grok configuration under its own GROK_HOME', async () => {
+      const binDir = sandboxDir('bin');
+      fakeBinary(binDir, 'grok');
+      vi.stubEnv('PATH', binDir);
+      mocks.execFile.mockImplementation(
+        (
+          file: string,
+          args: string[],
+          opts: { env?: NodeJS.ProcessEnv } | undefined,
+          cb: ExecFileCallback,
+        ) => {
+          mocks.calls.push({ path: file, args, options: opts });
+          if (args[0] !== 'whoami') {
+            cb(null, { stdout: `${GROK_VERSION}\n`, stderr: '' });
+            return;
+          }
+          cb(null, {
+            stdout: JSON.stringify({
+              isAuthenticated: opts?.env?.GROK_HOME === '/p/grok-work',
+            }),
+            stderr: '',
+          });
+        },
+      );
+
+      const detections = await detectClis({
+        ...settingsWith({}),
+        configProfiles: [
+          {
+            id: 'a',
+            name: 'grok work',
+            agent: 'grok',
+            dir: '/p/grok-work',
+            color: 'blue',
+          },
+          {
+            id: 'b',
+            name: 'grok lab',
+            agent: 'grok',
+            dir: '/p/grok-lab',
+            color: 'red',
+          },
+        ],
+      });
+
+      expect(detections.find((d) => d.kind === 'grok')?.profileLogins).toEqual({
+        '/p/grok-work': true,
+        '/p/grok-lab': false,
+      });
+    });
+  });
+
   describe('sign-in status (codex)', () => {
     /** A codex binary whose `login status` answers `reply`, as 0.157.1 does. */
     function stubCodexStatus(reply: {

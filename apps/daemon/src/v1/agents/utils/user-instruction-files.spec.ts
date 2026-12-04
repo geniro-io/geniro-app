@@ -10,6 +10,7 @@ import type { AgentAdapter } from '../adapters/agent-adapter';
 import { ClaudeAdapter } from '../adapters/claude/claude.adapter';
 import { CodexAdapter } from '../adapters/codex/codex.adapter';
 import { CursorAcpAdapter } from '../adapters/cursor-acp/cursor-acp.adapter';
+import { GrokAdapter } from '../adapters/grok/grok.adapter';
 import type { AgentAdapterRegistry } from '../services/agent-adapter.registry';
 import {
   sizedUserInstructionFiles,
@@ -22,6 +23,7 @@ const adapters: Record<AgentKind, AgentAdapter> = {
   'cursor-agent': new CursorAcpAdapter({
     vocabularyStore: freshVocabularyStore(),
   }),
+  grok: new GrokAdapter({ vocabularyStore: freshVocabularyStore() }),
 };
 const registry = {
   for: (kind: AgentKind) => adapters[kind],

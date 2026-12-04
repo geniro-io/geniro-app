@@ -25117,6 +25117,33 @@ describe("TeamExecutorService — geniro's own question tool", () => {
     },
   );
 
+  it('leaves an autoReview member’s plain permission request to a card, never the unattended stand-in', async () => {
+    const { service, cursor, approvals } = questionSetup();
+    const run = await service.startRun({
+      slug: 'q',
+      team: teamOf(
+        [member('a', { agent: 'cursor-agent', approval: 'autoReview' })],
+        { name: 'q' },
+      ),
+      cwd: dir,
+      prompt: 'go',
+    });
+    await drain();
+    const turn = cursor.starts[0]!;
+    turn.emit({
+      type: 'approval_request',
+      id: 'p-plain',
+      toolName: 'Bash',
+      input: { command: 'ls' },
+    });
+    await drain();
+
+    expect(turn.respondApproval).not.toHaveBeenCalled();
+    expect(() => cardIdFor(approvals, run.id, 'p-plain')).not.toThrow();
+    completeTurn(turn, 'done');
+    await drain();
+  });
+
   it('on a CLI that holds the call open, answers a Deny with declined', async () => {
     const { service, cursor, userQuestions, approvals, itemDao } =
       questionSetup();

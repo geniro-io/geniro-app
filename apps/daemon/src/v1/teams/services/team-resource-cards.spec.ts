@@ -238,6 +238,31 @@ describe('ImportTeamCard members', () => {
   });
 });
 
+describe('ImportTeamCard autoReview', () => {
+  it('does not mark an autoReview member as running without asking', async () => {
+    const team = {
+      name: 'Crew',
+      members: [{ name: 'Ada', agent: 'grok', approval: 'autoReview' }],
+    };
+    const card = new ImportTeamCard(
+      store({ previewImport: vi.fn(async () => ({ team, hash: 'h1' })) }),
+      {
+        register: vi.fn(),
+        profileName: vi.fn(),
+      } as unknown as ResourceCardService,
+    );
+    const prepared = await card.prepare({ path: '/Users/me/crew.yaml' });
+    expect(prepared.ok).toBe(true);
+    if (!prepared.ok) {
+      return;
+    }
+    expect(prepared.card.input.members).toMatchObject([
+      { approval: 'autoReview', runsUnasked: false },
+    ]);
+    expect(prepared.card.input.notices ?? []).toEqual([]);
+  });
+});
+
 describe('DeleteTeamCard consequences', () => {
   it('names the team file it deletes', async () => {
     const card = new DeleteTeamCard(

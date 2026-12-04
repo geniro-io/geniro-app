@@ -5,6 +5,7 @@ import {
   type ResourceCardVocabulary,
 } from '../../agents/chat.types';
 import { configDirToken } from '../../teams/utils/config-dir-redaction';
+import { isUnattendedApproval } from '../../teams/utils/unattended';
 import { PROJECT_DEFAULT_MAX_CONCURRENT } from '../projects.types';
 
 /** The fields a project card shows, each under the label its row carries. */
@@ -191,7 +192,7 @@ export function noticesOf(
         ' at a time.',
     );
   }
-  if (next.approval === 'auto' && changed.has('approval')) {
+  if (isUnattendedApproval(next.approval) && changed.has('approval')) {
     notices.push(
       'Runs without asking: the agent runs every tool without a question.',
     );

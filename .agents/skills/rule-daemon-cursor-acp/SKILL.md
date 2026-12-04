@@ -6,6 +6,7 @@ description: "ACP and cursor transport — the throwaway config dir, named confi
 
 # ACP and cursor transport
 
+- The `grok` adapter (`adapters/grok/`, see `daemon-grok.md`) composes this same ACP client; Cursor is shown as "Cursor (legacy)".
 - **The cursor transport**: each turn runs under a throwaway `CURSOR_CONFIG_DIR` seeded from the user's `cli-config.json` only (ACP model/effort changes persist into it).
   - Non-`auto` turns write `approvalMode: "allowlist"` and `autoAcceptWebSearch: false`; failing to write that fails the turn. Whether a turn asks is part of `sessionKey`.
   - Never copy or symlink `mcp.json`.

@@ -83,6 +83,7 @@ export const CHAT_APPROVAL_MODES = [
   'ask',
   'acceptEdits',
   'plan',
+  'autoReview',
 ] as const;
 export const ChatApprovalModeSchema = z
   .enum(CHAT_APPROVAL_MODES)

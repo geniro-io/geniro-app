@@ -571,6 +571,32 @@ describe('runHeadlessCli spawn failure', () => {
   });
 });
 
+describe('a session refused before it spawns', () => {
+  it('starts no process and ends its first turn with the refusal, alone', async () => {
+    const spawn = vi.fn();
+    const events: AgentEvent[] = [];
+    const session = runCliSession({
+      command: 'cursor-agent',
+      args: ['acp'],
+      cwd: '/proj',
+      stdinLifetime: 'session',
+      mapper: noopMapper,
+      refusal: 'switched to another CLI',
+      spawn,
+    });
+
+    const handle = session.startTurn({ onEvent: (e) => events.push(e) });
+    await handle?.done;
+
+    expect(spawn).not.toHaveBeenCalled();
+    expect(events).toEqual([
+      { type: 'error', message: 'switched to another CLI' },
+    ]);
+    expect(session.alive).toBe(false);
+    expect(session.startTurn({ onEvent: (e) => events.push(e) })).toBeNull();
+  });
+});
+
 describe('approval seam edges', () => {
   it('answers before the terminal event, refuses after it', () => {
     const { spawn, child } = fakeSpawn();

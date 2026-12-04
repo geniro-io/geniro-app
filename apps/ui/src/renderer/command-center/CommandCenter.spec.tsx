@@ -130,6 +130,18 @@ vi.mock('./manager-dock', () => ({
     );
   },
 }));
+vi.mock('./thread-card-chat', () => ({
+  ThreadCardChat: (props: ThreadCardChatProps) => (
+    <div data-slot="stub-thread-chat" data-run={props.runId}>
+      <button
+        type="button"
+        data-slot="stub-thread-link"
+        onClick={() => props.onOpenThread('run-a')}>
+        Link to run-a
+      </button>
+    </div>
+  ),
+}));
 vi.mock('../components/ui/select', async (importOriginal) => ({
   ...(await importOriginal<typeof componentsUiSelectModule>()),
   Select: ({
@@ -361,12 +373,16 @@ describe('CommandCenter — the identities a card’s chat heads threads with', 
 });
 
 describe('CommandCenter — showing a thread on the canvas', () => {
-  it('shows a thread from the board as a card on the canvas, and brings it into view', async () => {
+  it('shows a thread linked from a card as a card on the canvas, and brings it into view', async () => {
     await renderPage();
     expect(probes.graph!.openCards).toEqual([]);
 
     act(() => {
-      probes.dock!.onOpenThread('run-b');
+      (
+        probes.graph!.renderCardChat(
+          'run-a',
+        ) as React.ReactElement<ThreadCardChatProps>
+      ).props.onOpenThread('run-b');
     });
 
     expect(probes.graph!.openCards.map((card) => card.runId)).toEqual([
@@ -526,148 +542,225 @@ describe('CommandCenter — a thread opened from the manager’s window', () => 
     );
   }
 
-  const aboveWindowOf = (runId: string): boolean | undefined =>
-    probes.graph!.openCards.find((card) => card.runId === runId)?.aboveWindow;
+  const twWindowOf = (runId: string): HTMLElement | null =>
+    container.querySelector<HTMLElement>(
+      '[data-slot="command-center-thread-window"][aria-label="Thread ' +
+        runId +
+        '"]',
+    );
+  const twCount = (): number =>
+    container.querySelectorAll('[data-slot="command-center-thread-window"]')
+      .length;
+  const twLayer = (runId: string): string =>
+    twWindowOf(runId)!.parentElement!.style.zIndex;
+  const twHead = (runId: string): HTMLElement =>
+    twWindowOf(runId)!.querySelector<HTMLElement>(
+      '[data-slot="command-center-thread-window-head"]',
+    )!;
+  const twOpenCards = (): string[] =>
+    probes.graph!.openCards.map((card) => card.runId);
+  const twOpenInManager = (): void => {
+    clickOn(container.querySelector('[data-slot="stub-open-chat"]'));
+  };
 
-  it('draws a card opened on the graph under the manager’s window, not over it', async () => {
+  it('draws a card opened on the graph as a card, with no thread window', async () => {
     await openManager();
     act(() => {
       probes.graph!.onToggleCard('run-b');
     });
-    expect(aboveWindowOf('run-b')).toBe(false);
+    expect(twOpenCards()).toEqual(['run-b']);
+    expect(twCount()).toBe(0);
   });
 
-  it('keeps the opened card over the manager’s window while the user presses, maximises and reopens the window', async () => {
+  it('opens a thread from the manager’s window in a thread window over it, not as a card on the graph', async () => {
     await openManager();
-
-    clickOn(container.querySelector('[data-slot="stub-open-chat"]'));
-    expect(probes.graph!.openCards.map((card) => card.runId)).toEqual([
-      'run-b',
-    ]);
-    expect(aboveWindowOf('run-b')).toBe(true);
-
-    act(() => {
-      container
-        .querySelector('[data-slot="stub-manager-dock"]')!
-        .dispatchEvent(new MouseEvent('pointerdown', { bubbles: true }));
-    });
-    expect(aboveWindowOf('run-b')).toBe(true);
-
-    for (const control of [
-      'command-center-chat-maximise',
-      'command-center-chat-maximise',
-    ]) {
-      clickOn(container.querySelector(`[data-slot="${control}"]`));
-    }
-    clickOn(
-      container.querySelector('[data-slot="command-center-chat-toggle"]'),
-    );
-    clickOn(
-      container.querySelector('[data-slot="command-center-chat-toggle"]'),
-    );
-    expect(managerWindow().hidden).toBe(false);
-    expect(aboveWindowOf('run-b')).toBe(true);
+    twOpenInManager();
+    expect(twOpenCards()).toEqual([]);
+    expect(twCount()).toBe(1);
+    expect(twLayer('run-b')).toBe('35');
   });
 
-  it('leaves a card opened on the graph under the window, and the window opens it over', async () => {
-    await openManager();
-    act(() => {
-      probes.graph!.onToggleCard('run-b');
-    });
-    expect(aboveWindowOf('run-b')).toBe(false);
-
-    act(() => {
-      container
-        .querySelector('[data-slot="stub-manager-dock"]')!
-        .dispatchEvent(new MouseEvent('pointerdown', { bubbles: true }));
-    });
-    expect(aboveWindowOf('run-b')).toBe(false);
-
-    clickOn(container.querySelector('[data-slot="stub-open-chat"]'));
-    expect(aboveWindowOf('run-b')).toBe(true);
-  });
-  it('shows a card from a link in another card under the window, without keeping it over', async () => {
-    await openManager();
-    act(() => {
-      container
-        .querySelector('[data-slot="stub-manager-dock"]')!
-        .dispatchEvent(new MouseEvent('pointerdown', { bubbles: true }));
-    });
-
-    act(() => {
-      (
-        probes.graph!.renderCardChat(
-          'run-a',
-        ) as React.ReactElement<ThreadCardChatProps>
-      ).props.onOpenThread('run-b');
-    });
-
-    expect(aboveWindowOf('run-b')).toBe(false);
-  });
-  it('keeps a maximised manager’s window maximised while the opened card stands over it', async () => {
+  it('opens over a maximised manager window, and keeps the window through a press in the manager and its reopening', async () => {
     await openManager();
     clickOn(
       container.querySelector('[data-slot="command-center-chat-maximise"]'),
     );
+    twOpenInManager();
+    act(() => {
+      container
+        .querySelector('[data-slot="stub-manager-dock"]')!
+        .dispatchEvent(new MouseEvent('pointerdown', { bubbles: true }));
+    });
+    clickOn(
+      container.querySelector('[data-slot="command-center-chat-toggle"]'),
+    );
+    clickOn(
+      container.querySelector('[data-slot="command-center-chat-toggle"]'),
+    );
+    expect(twCount()).toBe(1);
+    expect(managerWindow().hidden).toBe(false);
     expect(managerWindow().dataset.state).toBe('maximised');
+  });
 
-    clickOn(container.querySelector('[data-slot="stub-open-chat"]'));
+  it('keeps a thread in one place: its window closes when it opens on the graph, and its card closes when it opens in the window', async () => {
+    await openManager();
+    twOpenInManager();
+    act(() => {
+      probes.graph!.onToggleCard('run-b');
+    });
+    expect(twCount()).toBe(0);
+    expect(twOpenCards()).toEqual(['run-b']);
 
-    expect(aboveWindowOf('run-b')).toBe(true);
-    expect(managerWindow().dataset.state).toBe('maximised');
+    twOpenInManager();
+    expect(twOpenCards()).toEqual([]);
+    expect(twCount()).toBe(1);
+  });
+
+  it('closes on Escape and gives the keyboard back to the control that opened it', async () => {
+    await openManager();
+    const opener = container.querySelector<HTMLButtonElement>(
+      '[data-slot="stub-open-chat"]',
+    )!;
+    act(() => {
+      opener.focus();
+    });
+    clickOn(opener);
+    act(() => {
+      opener.blur();
+    });
+    act(() => {
+      twWindowOf('run-b')!.dispatchEvent(
+        new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }),
+      );
+    });
+    expect(twCount()).toBe(0);
+    expect(document.activeElement).toBe(opener);
+  });
+
+  it('closes from its Close control, which is the last of its head’s controls, with no up-chevron', async () => {
+    await openManager();
+    twOpenInManager();
+    const slots = [...twHead('run-b').querySelectorAll('button')].map(
+      (button) => button.dataset.slot,
+    );
+    expect(slots.at(-1)).toBe('command-center-thread-window-close');
+    expect(slots.at(-2)).toBe('command-center-thread-window-maximise');
+    expect(slots.indexOf('thread-head-open-in-chats')).toBeLessThan(
+      slots.indexOf('command-center-thread-window-maximise'),
+    );
     expect(
-      container.querySelector<HTMLElement>(
-        '[data-slot="command-center-chat-bounds"]',
-      )!.hidden,
-    ).toBe(false);
+      twHead('run-b').querySelector('[data-slot="thread-head-hide-chat"]'),
+    ).toBeNull();
+    expect(
+      twHead('run-b')
+        .querySelector('[data-slot="command-center-thread-window-close"]')!
+        .getAttribute('title'),
+    ).toBe('Close');
+
+    clickOn(
+      twHead('run-b').querySelector(
+        '[data-slot="command-center-thread-window-close"]',
+      ),
+    );
+    expect(twCount()).toBe(0);
   });
 
-  it('gives the keyboard back to the window’s Open chat once the card it opened is closed', async () => {
+  it('opens each further thread as a window in front of the earlier ones, and a press brings a window to the front', async () => {
     await openManager();
-    const opener = container.querySelector<HTMLButtonElement>(
-      '[data-slot="stub-open-chat"]',
-    )!;
     act(() => {
-      opener.focus();
+      probes.dock!.onOpenThread('run-a');
     });
-    clickOn(opener);
     act(() => {
-      opener.blur();
-    });
-    expect(document.activeElement).not.toBe(opener);
-
-    act(() => {
-      probes.graph!.onCloseCard('run-b');
-    });
-
-    expect(probes.graph!.openCards).toEqual([]);
-    expect(document.activeElement).toBe(opener);
-  });
-
-  it('keeps the first opener when an open card is shown again, and leaves another open card where it stood', async () => {
-    await openManager();
-    const opener = container.querySelector<HTMLButtonElement>(
-      '[data-slot="stub-open-chat"]',
-    )!;
-    act(() => {
-      opener.focus();
-    });
-    clickOn(opener);
-    act(() => {
-      opener.blur();
       probes.dock!.onOpenThread('run-b');
-      probes.graph!.onToggleCard('run-a');
     });
+    expect(twCount()).toBe(2);
+    expect(twLayer('run-b')).toBe('36');
+    expect(twLayer('run-a')).toBe('35');
 
     act(() => {
-      probes.graph!.onCloseCard('run-b');
+      twWindowOf('run-a')!.dispatchEvent(
+        new MouseEvent('pointerdown', { bubbles: true }),
+      );
     });
+    expect(twLayer('run-a')).toBe('36');
+    expect(twLayer('run-b')).toBe('35');
+  });
+
+  it('brings an open thread’s window to the front instead of opening a second one', async () => {
+    await openManager();
+    act(() => {
+      probes.dock!.onOpenThread('run-a');
+    });
+    act(() => {
+      probes.dock!.onOpenThread('run-b');
+    });
+    act(() => {
+      probes.dock!.onOpenThread('run-a');
+    });
+    expect(twCount()).toBe(2);
+    expect(twLayer('run-a')).toBe('36');
+    expect(twLayer('run-b')).toBe('35');
+  });
+
+  it('opens a thread linked from inside a thread window in a window of its own', async () => {
+    await openManager();
+    twOpenInManager();
+    clickOn(container.querySelector('[data-slot="stub-thread-link"]'));
+    expect(twOpenCards()).toEqual([]);
+    expect(twCount()).toBe(2);
+    expect(twWindowOf('run-a')).not.toBeNull();
+  });
+
+  it('offers Reset size only while a window’s place is remembered, and pressing it forgets the place', async () => {
+    localStorage.setItem(
+      'commandCenter.threadWindowRect',
+      JSON.stringify({ x: 40, y: 40, width: 600, height: 420 }),
+    );
+    await openManager();
+    twOpenInManager();
+    const reset = twHead('run-b').querySelector<HTMLElement>(
+      '[data-slot="thread-window-reset-size"]',
+    );
+    expect(reset).not.toBeNull();
+    clickOn(reset);
+    expect(localStorage.getItem('commandCenter.threadWindowRect')).toBeNull();
+    expect(
+      twHead('run-b').querySelector('[data-slot="thread-window-reset-size"]'),
+    ).toBeNull();
+  });
+
+  it('draws no Reset size on a window opened with no place remembered', async () => {
+    await openManager();
+    twOpenInManager();
+    expect(
+      twHead('run-b').querySelector('[data-slot="thread-window-reset-size"]'),
+    ).toBeNull();
+  });
+
+  it('keeps the first opener when an open window is shown again, and leaves an open card where it stood', async () => {
+    await openManager();
+    const opener = container.querySelector<HTMLButtonElement>(
+      '[data-slot="stub-open-chat"]',
+    )!;
+    act(() => {
+      opener.focus();
+    });
+    clickOn(opener);
+    act(() => {
+      opener.blur();
+      probes.graph!.onToggleCard('run-a');
+      probes.dock!.onOpenThread('run-b');
+    });
+    expect(twCount()).toBe(1);
+
+    clickOn(
+      twHead('run-b').querySelector(
+        '[data-slot="command-center-thread-window-close"]',
+      ),
+    );
 
     expect(document.activeElement).toBe(opener);
-    expect(probes.graph!.openCards.map((card) => card.runId)).toEqual([
-      'run-a',
-    ]);
-    expect(aboveWindowOf('run-a')).toBe(false);
+    expect(twOpenCards()).toEqual(['run-a']);
   });
 
   function outsideButton(): HTMLButtonElement {
@@ -683,7 +776,7 @@ describe('CommandCenter — a thread opened from the manager’s window', () => 
     }
   });
 
-  it('moves no focus on close when the control that opened the card is gone', async () => {
+  it('moves no focus on close when the control that opened the window is gone', async () => {
     await openManager();
     const outside = outsideButton();
     act(() => {
@@ -694,27 +787,23 @@ describe('CommandCenter — a thread opened from the manager’s window', () => 
     const other = outsideButton();
     act(() => {
       other.focus();
-      probes.graph!.onCloseCard('run-b');
     });
+    clickOn(
+      twHead('run-b').querySelector(
+        '[data-slot="command-center-thread-window-close"]',
+      ),
+    );
     expect(document.activeElement).toBe(other);
   });
 
-  it('moves no focus on close when the card was last opened from its node', async () => {
+  it('moves no focus on close when the card was opened from its node', async () => {
     await openManager();
     const other = outsideButton();
     act(() => {
       other.focus();
-      probes.dock!.onOpenThread('run-a');
-    });
-    act(() => {
       probes.graph!.onToggleCard('run-a');
     });
-    act(() => {
-      probes.graph!.onToggleCard('run-a');
-    });
-    expect(probes.graph!.openCards.map((card) => card.runId)).toEqual([
-      'run-a',
-    ]);
+    expect(twOpenCards()).toEqual(['run-a']);
     const elsewhere = outsideButton();
     act(() => {
       elsewhere.focus();
@@ -723,22 +812,29 @@ describe('CommandCenter — a thread opened from the manager’s window', () => 
     expect(document.activeElement).toBe(elsewhere);
   });
 
+  it('shows a thread opened from the manager’s window as the card on a phone, with no thread window', async () => {
+    stubMatchMedia(true);
+    await renderPage();
+    act(() => {
+      probes.dock!.onOpenThread('run-b');
+    });
+    expect(twOpenCards()).toEqual(['run-b']);
+    expect(twCount()).toBe(0);
+  });
+
   it('keeps a card opened on the graph under the manager’s window when the window opens, or its own thread is shown', async () => {
     await renderPage();
     act(() => {
       probes.graph!.onToggleCard('run-a');
     });
-    expect(aboveWindowOf('run-a')).toBe(false);
-
     clickOn(
       container.querySelector('[data-slot="command-center-chat-toggle"]'),
     );
-    expect(aboveWindowOf('run-a')).toBe(false);
-
     act(() => {
       probes.dock!.onOpenThread('manager-run');
     });
-    expect(aboveWindowOf('run-a')).toBe(false);
+    expect(twOpenCards()).toEqual(['run-a']);
+    expect(twCount()).toBe(0);
   });
 });
 
@@ -1929,7 +2025,7 @@ describe('CommandCenter — the working threads in the manager chat’s corner',
     expect(workingOf()).toEqual([]);
   });
 
-  it('opens a pressed thread as its card over the window, as the window’s own Open chat does, and keeps it there through a press in the window', async () => {
+  it('opens a pressed working thread in a thread window over the manager’s window, and keeps it open through a press in the manager', async () => {
     fakes.board = boardOf([
       cardOf('run-w', 'p1', 'working'),
       cardOf('run-a', 'p1'),
@@ -1942,9 +2038,10 @@ describe('CommandCenter — the working threads in the manager chat’s corner',
         '[data-slot="stub-working-thread"][data-run="run-w"]',
       ),
     );
-    expect(probes.graph!.openCards).toEqual([
-      expect.objectContaining({ runId: 'run-w', aboveWindow: true }),
-    ]);
+    expect(probes.graph!.openCards).toEqual([]);
+    expect(
+      container.querySelectorAll('[data-slot="command-center-thread-window"]'),
+    ).toHaveLength(1);
     expect(onOpenThread).not.toHaveBeenCalled();
 
     act(() => {
@@ -1952,7 +2049,11 @@ describe('CommandCenter — the working threads in the manager chat’s corner',
         .querySelector('[data-slot="stub-manager-dock"]')!
         .dispatchEvent(new MouseEvent('pointerdown', { bubbles: true }));
     });
-    expect(probes.graph!.openCards[0]!.aboveWindow).toBe(true);
+    expect(
+      container.querySelector(
+        '[data-slot="command-center-thread-window"][aria-label="Thread run-w"]',
+      ),
+    ).not.toBeNull();
   });
 
   it('follows the block order the user set, older thread first', async () => {
@@ -2119,7 +2220,7 @@ describe('CommandCenter — its notices and the phone’s Command tab', () => {
         .click();
     });
     act(() => {
-      probes.dock!.onOpenThread('run-b');
+      probes.graph!.onToggleCard('run-b');
     });
 
     await renderPage({ phoneHomeSignal: 1 });

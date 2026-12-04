@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { act } from 'react';
+import { act, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -18,6 +18,28 @@ import { pushEscapeLayer } from './ui/escape-layers';
 ).IS_REACT_ACT_ENVIRONMENT = true;
 
 const BOUNDS = { width: 1000, height: 700 };
+
+function Resettable(): React.JSX.Element {
+  const [seq, setSeq] = useState(0);
+  return (
+    <>
+      <button
+        type="button"
+        data-slot="bump"
+        onClick={() => setSeq((now) => now + 1)}
+      />
+      <FloatingWindow
+        label="Thread"
+        title="Thread"
+        open
+        initialRect={() => ({ x: 500, y: 200, width: 400, height: 400 })}
+        onClose={() => undefined}
+        resetSignal={seq}>
+        <span>chat</span>
+      </FloatingWindow>
+    </>
+  );
+}
 
 describe('window geometry', () => {
   it('opens in the bottom-right corner of its bounds', () => {
@@ -558,5 +580,74 @@ describe('FloatingWindow', () => {
     } finally {
       vi.unstubAllGlobals();
     }
+  });
+
+  it('takes its head height from headHeight, and the default head height when none is given', () => {
+    const head = draw({ headHeight: 66 }).querySelector<HTMLElement>(
+      '[data-slot="floating-window-head"]',
+    )!;
+    expect(head.style.height).toBe('66px');
+    expect(
+      draw().querySelector<HTMLElement>('[data-slot="floating-window-head"]')!
+        .style.height,
+    ).toBe('44px');
+  });
+
+  it('stacks at the zIndex it is given, and at the default layer when none is given', () => {
+    const el = draw({ zIndex: 36 });
+    expect(
+      el.querySelector<HTMLElement>('[data-slot="floating-window-bounds"]')!
+        .style.zIndex,
+    ).toBe('36');
+    expect(
+      draw().querySelector<HTMLElement>('[data-slot="floating-window-bounds"]')!
+        .style.zIndex,
+    ).toBe('');
+  });
+
+  it('reports a press inside it to onActivate', () => {
+    const onActivate = vi.fn();
+    const el = draw({ onActivate });
+    act(() => {
+      el.querySelector('[data-slot="window-content"]')!.dispatchEvent(
+        new MouseEvent('pointerdown', { bubbles: true }),
+      );
+    });
+    expect(onActivate).toHaveBeenCalledTimes(1);
+  });
+
+  it('reports the rect a move leaves the window at, and nothing for a press that does not move it', () => {
+    const onPlaced = vi.fn();
+    const el = draw({ onPlaced });
+    const head = el.querySelector('[data-slot="floating-window-head"]')!;
+    press(head, 'pointerdown', 100, 100);
+    press(head, 'pointermove', 40, 160);
+    press(head, 'pointerup', 40, 160);
+    expect(onPlaced).toHaveBeenCalledWith({
+      x: 440,
+      y: 260,
+      width: 400,
+      height: 400,
+    });
+    expect(onPlaced).toHaveBeenCalledTimes(1);
+
+    press(head, 'pointerdown', 100, 100);
+    press(head, 'pointerup', 100, 100);
+    expect(onPlaced).toHaveBeenCalledTimes(1);
+  });
+
+  it('goes back to its initial rect when its reset signal changes, forgetting where the user left it', () => {
+    const el = render(<Resettable />);
+    const head = el.querySelector('[data-slot="floating-window-head"]')!;
+    press(head, 'pointerdown', 100, 100);
+    press(head, 'pointermove', 40, 160);
+    press(head, 'pointerup', 40, 160);
+    expect(windowOf(el).style.left).toBe('440px');
+
+    act(() => {
+      el.querySelector<HTMLButtonElement>('[data-slot="bump"]')!.click();
+    });
+    expect(windowOf(el).style.left).toBe('500px');
+    expect(windowOf(el).style.top).toBe('200px');
   });
 });

@@ -199,6 +199,11 @@ export function FloatingWindow({
   onClose,
   children,
   slot = 'floating-window',
+  headHeight = WINDOW_HEAD_HEIGHT,
+  zIndex,
+  onActivate,
+  onPlaced,
+  resetSignal = 0,
 }: {
   label: string;
   title: React.ReactNode;
@@ -213,6 +218,16 @@ export function FloatingWindow({
   onClose: () => void;
   children: React.ReactNode;
   slot?: string;
+  /** The head's height in pixels; the window's own default when absent. */
+  headHeight?: number;
+  /** The stacking order among the page's windows; the default layer when absent. */
+  zIndex?: number;
+  /** Called when the user presses inside the window, before it takes the press. */
+  onActivate?: () => void;
+  /** Called with the rect a move or resize leaves the window at. */
+  onPlaced?: (rect: WindowRect) => void;
+  /** Each change puts the window back at its initial rect, forgetting where the user left it. */
+  resetSignal?: number;
 }): React.JSX.Element {
   const [measure, measuredBounds] = useElementSize();
   const [bounds, setBounds] = useState(measuredBounds);
@@ -227,6 +242,12 @@ export function FloatingWindow({
   const [draft, setDraft] = useState<WindowRect | null>(null);
   const [maximised, setMaximised] = useState(false);
   const [moving, setMoving] = useState(false);
+  const [seenReset, setSeenReset] = useState(resetSignal);
+  if (resetSignal !== seenReset) {
+    setSeenReset(resetSignal);
+    setPlaced(null);
+    setMaximised(false);
+  }
   const tabBarShown = useBottomTabBarShown();
   const measured = bounds.width > 0 && bounds.height > 0;
   const start =
@@ -266,7 +287,9 @@ export function FloatingWindow({
       setMoving(false);
       setDraft(null);
       if (next !== null) {
-        setPlaced(clampWindow(next, bounds));
+        const at = clampWindow(next, bounds);
+        setPlaced(at);
+        onPlaced?.(at);
       }
     },
   });
@@ -288,6 +311,7 @@ export function FloatingWindow({
       ref={measure}
       hidden={!open}
       data-slot={`${slot}-bounds`}
+      style={zIndex === undefined ? undefined : { zIndex }}
       className={cn(
         'pointer-events-none overflow-hidden',
         phone
@@ -303,6 +327,7 @@ export function FloatingWindow({
         data-slot={slot}
         data-state={maximised ? 'maximised' : 'open'}
         data-phone={phone || undefined}
+        onPointerDownCapture={onActivate}
         onKeyDown={(event) => {
           if (
             event.key === 'Escape' &&
@@ -339,7 +364,7 @@ export function FloatingWindow({
             'flex shrink-0 items-center gap-1 border-b border-border pr-1.5 pl-3',
             !phone && !maximised && 'cursor-grab touch-none select-none',
           )}
-          style={{ height: WINDOW_HEAD_HEIGHT }}
+          style={{ height: headHeight }}
           onPointerDown={(event) =>
             begin(event, (origin) => ({ kind: 'move', origin }))
           }

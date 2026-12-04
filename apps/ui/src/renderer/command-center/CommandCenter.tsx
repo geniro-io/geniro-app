@@ -112,6 +112,8 @@ import { type CardBand, useOpenCards } from './open-cards';
 import { projectColorsOf } from './project-colors';
 import { StateLegend } from './state-legend';
 import { ThreadCardChat } from './thread-card-chat';
+import { ThreadWindow } from './thread-window';
+import { useThreadWindows } from './thread-windows';
 import { TimelinePanel } from './timeline-panel';
 import { attentionSplitText, useAttentionCards } from './use-attention-cards';
 import { useCommandCenterBoard } from './use-command-center-board';
@@ -139,6 +141,8 @@ const CLOCK_TICK_MS = 30_000;
 type SidebarTab = 'timeline';
 
 const CHAT_BUTTON_ROOM = 72;
+/** Above the manager's chat window, so a thread opened from it stands over it. */
+const THREAD_WINDOW_Z = 35;
 const WINDOW_INSET = 16;
 
 /** Where the manager's chat first opens: the page's bottom-right corner, above its chat button. */
@@ -203,7 +207,7 @@ export function CommandCenter({
   const identities = useContext(AgentIdentityContext);
   const narrow = useNarrowViewport();
   const [chatOpen, setChatOpen] = useState(false);
-  const cardOpeners = useRef(new Map<string, Element | null>());
+  const threadOpeners = useRef(new Map<string, Element | null>());
   const [teamFaces, setTeamFaces] = useState<ReadonlyMap<string, TeamFace>>(
     () => new Map(),
   );
@@ -255,6 +259,7 @@ export function CommandCenter({
   }, [apis, unknownTeams]);
   const [sidebar, setSidebar] = useState<SidebarTab | null>(null);
   const cards = useOpenCards(narrow);
+  const threadWindows = useThreadWindows();
   const nodePositions = useNodePositions();
   const blockPlaces = useBlockPlaces();
   const blockOrders = useBlockOrders();
@@ -353,12 +358,14 @@ export function CommandCenter({
     if (boardRunIds !== null) {
       const onBoard = new Set(boardRunIds === '' ? [] : boardRunIds.split(','));
       cards.keepOnly(onBoard);
+      threadWindows.keepOnly(onBoard);
       nodePositions.keepOnly(onBoard);
       blockOrders.keepOnly(onBoard);
     }
   }, [
     boardRunIds,
     cards.keepOnly,
+    threadWindows.keepOnly,
     nodePositions.keepOnly,
     blockOrders.keepOnly,
   ]);
@@ -510,17 +517,25 @@ export function CommandCenter({
   const toggleCard = (runId: string): void => {
     const card = board.cards?.find((entry) => entry.run.id === runId);
     if (card !== undefined) {
-      cardOpeners.current.delete(runId);
+      threadOpeners.current.delete(runId);
+      threadWindows.close(runId);
       cards.toggle(runId, bandOf(card));
+    }
+  };
+  const focusOpenerOf = (runId: string): void => {
+    const opener = threadOpeners.current.get(runId);
+    threadOpeners.current.delete(runId);
+    if (opener instanceof HTMLElement && opener.isConnected) {
+      opener.focus({ preventScroll: true });
     }
   };
   const closeCard = useLatestCallback((runId: string): void => {
     cards.close(runId);
-    const opener = cardOpeners.current.get(runId);
-    cardOpeners.current.delete(runId);
-    if (opener instanceof HTMLElement && opener.isConnected) {
-      opener.focus({ preventScroll: true });
-    }
+    focusOpenerOf(runId);
+  }, []);
+  const closeThreadWindow = useLatestCallback((runId: string): void => {
+    threadWindows.close(runId);
+    focusOpenerOf(runId);
   }, []);
   const openThread = (
     runId: string,
@@ -550,11 +565,18 @@ export function CommandCenter({
     ) {
       setProjectFilter(card.run.project?.id ?? NO_PROJECT);
     }
-    if (openCard) {
-      if (!cards.cards.some((open) => open.runId === runId)) {
-        cardOpeners.current.set(runId, document.activeElement);
+    if (openCard && fromWindow && !narrow) {
+      if (!threadWindows.isOpen(runId)) {
+        threadOpeners.current.set(runId, document.activeElement);
       }
-      cards.open(runId, bandOf(card), fromWindow);
+      cards.close(runId);
+      threadWindows.open(runId);
+    } else if (openCard) {
+      threadWindows.close(runId);
+      if (!cards.cards.some((open) => open.runId === runId)) {
+        threadOpeners.current.set(runId, document.activeElement);
+      }
+      cards.open(runId, bandOf(card));
     }
     focusSeq.current += 1;
     setFocus({ runId, seq: focusSeq.current });
@@ -587,21 +609,33 @@ export function CommandCenter({
         : { runId, anchor: row, title, from: 'timeline' },
     );
   };
+  const threadChat = (
+    runId: string,
+    onThreadOpen: (runId: string) => void,
+  ): React.ReactNode =>
+    client === null ? null : (
+      <ThreadCardChat
+        runId={runId}
+        apis={apis}
+        handle={handle}
+        client={client}
+        active={active}
+        onOpenThread={onThreadOpen}
+        threadIdentities={threadIdentities}
+      />
+    );
   const renderCardChat = useLatestCallback(
-    (runId: string): React.ReactNode =>
-      client === null ? null : (
-        <ThreadCardChat
-          runId={runId}
-          apis={apis}
-          handle={handle}
-          client={client}
-          active={active}
-          onOpenThread={showThread}
-          threadIdentities={threadIdentities}
-        />
-      ),
+    (runId: string): React.ReactNode => threadChat(runId, showThread),
     [],
   );
+  const renderWindowChat = useLatestCallback(
+    (runId: string): React.ReactNode => threadChat(runId, showThreadFromWindow),
+    [],
+  );
+  const attentionOfRun = (runId: string) => {
+    const card = board.cards?.find((entry) => entry.run.id === runId);
+    return card === undefined ? 'quiet' : viewOf(card).attention;
+  };
 
   const archiveFlow = useArchiveThread({
     lessonsApi: apis.lessons,
@@ -1160,6 +1194,30 @@ export function CommandCenter({
                         />
                       )}
                     </FloatingWindow>
+                    {narrow
+                      ? null
+                      : threadWindows.windows.map((entry, index) => {
+                          const identity = threadIdentities.get(entry.runId);
+                          return identity === undefined ? null : (
+                            <ThreadWindow
+                              key={entry.runId}
+                              entry={entry}
+                              identity={identity}
+                              attention={attentionOfRun(entry.runId)}
+                              zIndex={THREAD_WINDOW_Z + index}
+                              remembered={threadWindows.remembered !== null}
+                              resetSignal={threadWindows.resetSeq}
+                              renderChat={renderWindowChat}
+                              onActivate={() =>
+                                threadWindows.front(entry.runId)
+                              }
+                              onPlaced={threadWindows.remember}
+                              onReset={threadWindows.forget}
+                              onOpenInChats={() => onOpenThread(entry.runId)}
+                              onClose={() => closeThreadWindow(entry.runId)}
+                            />
+                          );
+                        })}
                     {answering !== null && !answeringHidden ? (
                       <AnswerPopover
                         anchor={answering.anchor}

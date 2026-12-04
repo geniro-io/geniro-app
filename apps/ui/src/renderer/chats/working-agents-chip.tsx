@@ -346,9 +346,12 @@ export function WorkingAgentsChip({
   api,
   client,
   work,
+  leadId = null,
   onOpenConversation,
 }: {
   rows: readonly WorkingAgentRow[];
+  /** The team run's lead, by member id: its face carries the lead mark. */
+  leadId?: string | null;
   runId: string;
   api: Pick<ChatsApi, 'listCallMessages'>;
   client: Pick<DaemonClient, 'onItem' | 'onReconnect'>;
@@ -404,6 +407,7 @@ export function WorkingAgentsChip({
                 name: tile.lead.callee,
                 colorKey: tile.lead.calleeKey,
                 avatar: tile.lead.calleeAvatar,
+                lead: tile.lead.calleeKey === leadId,
               }}
               others={tile.others}
               activity={activity}

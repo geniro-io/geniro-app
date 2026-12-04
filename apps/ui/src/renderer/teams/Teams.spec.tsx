@@ -1385,6 +1385,12 @@ describe('Teams — the members', () => {
   });
 });
 
+/** Whether a member's row carries the lead tag, read off the tag itself. */
+const hasLeadTag = (row: HTMLElement | null): boolean =>
+  [...(row?.querySelectorAll('[data-slot="tag"]') ?? [])].some(
+    (tag) => tag.textContent === 'lead',
+  );
+
 describe('Teams — who handles the first message', () => {
   beforeEach(() => {
     getTeam.mockImplementation(async ({ slug }: { slug: string }) => ({
@@ -1398,8 +1404,7 @@ describe('Teams — who handles the first message', () => {
 
   it('hands the trigger to the member picked', async () => {
     await openBuilder();
-    const handles = (name: string): boolean =>
-      memberRowOf(name)?.textContent?.includes('first message') ?? false;
+    const handles = (name: string): boolean => hasLeadTag(memberRowOf(name));
     expect(handles('Lead')).toBe(true);
 
     await press('First message goes to Lead');
@@ -1411,6 +1416,24 @@ describe('Teams — who handles the first message', () => {
     ]);
     expect(handles('QA')).toBe(true);
     expect(handles('lead')).toBe(false);
+  });
+
+  it('marks the trigger member as the lead, and a member named Lead that is not the trigger gets no mark', async () => {
+    getTeam.mockImplementation(async ({ slug }: { slug: string }) => ({
+      slug,
+      team: teamOf({
+        members: [
+          { ...LEAD, id: 'boss', name: 'Boss' },
+          { ...LEAD, id: 'coder', name: 'Lead' },
+        ],
+        triggers: [{ kind: 'first-message', member: 'boss' }],
+      }),
+      hash: 'loaded-2',
+    }));
+    await openBuilder();
+
+    expect(hasLeadTag(memberRowOf('Boss'))).toBe(true);
+    expect(hasLeadTag(memberRowOf('Lead'))).toBe(false);
   });
 });
 

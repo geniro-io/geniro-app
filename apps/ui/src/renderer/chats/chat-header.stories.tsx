@@ -8,9 +8,30 @@ const hoursAgo = (hours: number): string =>
   new Date(Date.now() - hours * 3_600_000).toISOString();
 
 const TEAM: HeaderMember[] = [
-  { id: 'mira', name: 'Mira', colorIndex: 0, working: true },
-  { id: 'tess', name: 'Tess', colorIndex: 2, working: true },
-  { id: 'kenji', name: 'Kenji', colorIndex: 1, working: false },
+  {
+    id: 'mira',
+    name: 'Mira',
+    colorIndex: 0,
+    working: true,
+    lead: true,
+    called: false,
+  },
+  {
+    id: 'tess',
+    name: 'Tess',
+    colorIndex: 2,
+    working: true,
+    lead: false,
+    called: true,
+  },
+  {
+    id: 'kenji',
+    name: 'Kenji',
+    colorIndex: 1,
+    working: false,
+    lead: false,
+    called: true,
+  },
 ];
 
 const meta = {

@@ -242,8 +242,22 @@ describe('ChatHeader', () => {
             status="completed"
             lastActivityAt={new Date(Date.now() - 2 * 3_600_000).toISOString()}
             members={[
-              { id: 'lead', name: 'Lead', colorIndex: 0, working: true },
-              { id: 'qa', name: 'QA', colorIndex: 1, working: false },
+              {
+                id: 'lead',
+                name: 'Lead',
+                colorIndex: 0,
+                working: true,
+                lead: false,
+                called: false,
+              },
+              {
+                id: 'qa',
+                name: 'QA',
+                colorIndex: 1,
+                working: false,
+                lead: false,
+                called: false,
+              },
             ]}
             onOpenAgents={vi.fn()}
             onTogglePanel={vi.fn()}
@@ -334,6 +348,60 @@ describe('ChatHeader', () => {
       el.querySelector('[data-slot="thread-identity"]')?.textContent,
     ).toContain('geniro-app');
     expect(el.textContent).not.toContain('/Users/me');
+  });
+});
+
+describe('ChatHeader — the members as faces', () => {
+  const faces = (el: HTMLElement): HTMLElement[] => [
+    ...el.querySelectorAll<HTMLElement>(
+      '[data-slot="header-members"] [data-slot="avatar"]',
+    ),
+  ];
+  const member = (
+    id: string,
+    name: string,
+    colorIndex: number,
+    role: { lead: boolean; called: boolean },
+  ) => ({ id, name, colorIndex, working: false, ...role });
+
+  it('draws the lead first, badged and titled, and each other member as a called member', () => {
+    const el = render(
+      <ChatHeader
+        {...baseProps}
+        members={[
+          member('worker', 'Worker', 0, { lead: false, called: true }),
+          member('boss', 'Boss', 1, { lead: true, called: false }),
+        ]}
+        onOpenAgents={vi.fn()}
+      />,
+    );
+    const [lead, called] = faces(el);
+
+    expect(lead!.getAttribute('title')).toBe('Boss — lead');
+    expect(called!.getAttribute('title')).toBe('Worker — called member');
+    expect(el.querySelectorAll('[data-slot="lead-badge"]')).toHaveLength(1);
+    expect(
+      lead!.parentElement!.querySelector('[data-slot="lead-badge"]'),
+    ).not.toBeNull();
+    expect(
+      called!.parentElement!.querySelector('[data-slot="lead-badge"]'),
+    ).toBeNull();
+  });
+
+  it('names a solo chat’s agent plainly, with no lead badge and no role', () => {
+    const el = render(
+      <ChatHeader
+        {...baseProps}
+        isTeam={false}
+        members={[
+          member(CHAT_AGENT_KEY, 'Claude', 0, { lead: false, called: false }),
+        ]}
+        onOpenAgents={vi.fn()}
+      />,
+    );
+
+    expect(faces(el)[0]!.getAttribute('title')).toBe('Claude');
+    expect(el.querySelector('[data-slot="lead-badge"]')).toBeNull();
   });
 });
 
@@ -1103,7 +1171,16 @@ describe('ChatHeader — the phone header’s waiting count and status line', ()
         {...baseProps}
         agentKind="claude"
         waiting={<span data-slot="waiting-node">2</span>}
-        members={[{ id: 'lead', name: 'Lead', colorIndex: 0, working: false }]}
+        members={[
+          {
+            id: 'lead',
+            name: 'Lead',
+            colorIndex: 0,
+            working: false,
+            lead: false,
+            called: false,
+          },
+        ]}
         onOpenAgents={vi.fn()}
       />,
     );

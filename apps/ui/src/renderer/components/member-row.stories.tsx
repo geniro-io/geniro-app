@@ -1,8 +1,9 @@
 import type { Meta, StoryObj } from '@storybook/react-vite';
-import { TriangleAlert, Zap } from 'lucide-react';
+import { TriangleAlert } from 'lucide-react';
 import { useState } from 'react';
 
 import { ThemePair } from '../__stories__/sheet';
+import { LeadTag } from './lead-mark';
 import { MemberAvatar } from './member-avatar';
 import { MemberDisclosureRow, MemberRow } from './member-row';
 import { SettingsList } from './settings-panel';
@@ -17,7 +18,7 @@ function Rows(): React.JSX.Element {
         onOpen={() => {}}
         avatar={<MemberAvatar name="Mira" colorKey="mira" size={28} />}
         name="Mira"
-        marks={<Tag icon={<Zap />}>first message</Tag>}
+        marks={<LeadTag />}
         role="Manager — runs the work and answers the user"
         meta="claude · fable"
         size="~3.3k"
@@ -87,7 +88,7 @@ export const Playground: Story = {
   ],
 };
 
-/** Rows in one block: first message, a pool, a problem on the open row, a long name and role cut. */
+/** Rows in one block: the lead, a pool, a problem on the open row, a long name and role cut. */
 export const Sheet: Story = {
   render: () => (
     <ThemePair surface="page">
@@ -103,7 +104,7 @@ function Disclosures(): React.JSX.Element {
       <MemberDisclosureRow
         avatar={<MemberAvatar name="Mira" colorKey="mira" size={24} />}
         name="Mira"
-        marks={<Tag icon={<Zap />}>first message</Tag>}
+        marks={<LeadTag />}
         role="Manager — runs the work and answers the user"
         run="claude · fable · high"
         approval={<span>Asks first</span>}

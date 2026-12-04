@@ -138,6 +138,7 @@ export function MemberAvatar({
   solid = false,
   labelled = false,
   className,
+  title,
 }: {
   name: string;
   avatar?: AvatarLook | null;
@@ -148,6 +149,8 @@ export function MemberAvatar({
   /** Announce the name — only where no visible name stands beside it. */
   labelled?: boolean;
   className?: string;
+  /** The hover text; the name when none is given. */
+  title?: string;
 }): React.JSX.Element {
   const look = avatar ?? undefined;
   const picture = useAvatarImage(
@@ -171,7 +174,7 @@ export function MemberAvatar({
       role={labelled ? 'img' : undefined}
       aria-label={labelled ? name : undefined}
       aria-hidden={labelled ? undefined : true}
-      title={name}
+      title={title ?? name}
       className={cn(
         avatarVariants({ size, look: kind }),
         (kind === 'initials' || kind === 'emoji') && toneClass(tone),

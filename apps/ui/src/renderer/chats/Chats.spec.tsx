@@ -253,7 +253,10 @@ vi.mock('../remote/remote-session', async (importOriginal) => {
   };
 });
 // Counts the chat screen's own renders through a child it redraws on every one.
-const chatHeaderRenders = vi.hoisted(() => ({ count: 0 }));
+const chatHeaderRenders = vi.hoisted(() => ({
+  count: 0,
+  members: [] as readonly { name: string; lead: boolean; called: boolean }[],
+}));
 vi.mock('./chat-header', async (importOriginal) => {
   const actual = await importOriginal<typeof chatHeaderModule>();
   const { createElement } = await import('react');
@@ -263,6 +266,7 @@ vi.mock('./chat-header', async (importOriginal) => {
       props: Parameters<typeof actual.ChatHeader>[0],
     ) {
       chatHeaderRenders.count += 1;
+      chatHeaderRenders.members = props.members ?? [];
       return createElement(actual.ChatHeader, props);
     },
   };
@@ -15126,6 +15130,15 @@ describe('Chats sidebar list', () => {
       ).toBeNull();
       expect(container.textContent).toContain('Tony Stark · Engineer');
       expect(container.textContent).not.toContain('Nick Fury · Manager');
+      const leadMember = chatHeaderRenders.members.find(
+        (member) => member.lead,
+      );
+      expect(leadMember?.name).toBe('Nick Fury · Manager');
+      expect(
+        chatHeaderRenders.members
+          .filter((member) => member.called)
+          .map((member) => member.name),
+      ).toEqual(['Tony Stark · Engineer']);
 
       expect(
         container.querySelector('[data-slot="chat-header"]')?.textContent,

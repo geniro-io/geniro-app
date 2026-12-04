@@ -8,7 +8,6 @@ import {
   Sparkles,
   Trash2,
   TriangleAlert,
-  Zap,
 } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 
@@ -37,6 +36,7 @@ import { CliServerLoginProgress } from '../components/cli-login-progress';
 import { ConfirmDialog } from '../components/confirm-dialog';
 import { EmptyState } from '../components/empty-state';
 import { ErrorText } from '../components/error-text';
+import { LeadTag } from '../components/lead-mark';
 import { MemberAvatar } from '../components/member-avatar';
 import { MemberRow } from '../components/member-row';
 import { SaveState } from '../components/save-state';
@@ -1660,9 +1660,7 @@ export function Teams({
                   name={labels.get(member.id) ?? member.id}
                   marks={
                     <>
-                      {member.id === handlerKnown ? (
-                        <Tag icon={<Zap />}>first message</Tag>
-                      ) : null}
+                      {member.id === handlerKnown ? <LeadTag /> : null}
                       {poolSize > 0 ? (
                         <Tag>{`pool of ${poolSize + 1}`}</Tag>
                       ) : null}

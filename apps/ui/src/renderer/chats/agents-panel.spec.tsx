@@ -294,6 +294,49 @@ describe('AgentsTab — Pages', () => {
   });
 });
 
+describe('AgentsTab — the lead mark', () => {
+  const cardsOf = (el: HTMLDivElement): Element[] => [
+    ...el.querySelectorAll('[data-slot="agent-cards"] > li'),
+  ];
+  const leadTagOf = (card: Element): Element | null =>
+    [...card.querySelectorAll('[data-slot="tag"]')].find(
+      (tag) => tag.textContent === 'lead',
+    ) ?? null;
+
+  it('lists the lead first, marks its card alone, and reads the lead by id', () => {
+    const el = render(
+      <AgentsTab
+        terminalReasons={TERMINALS}
+        agents={[
+          { ...agents[1]!, id: 'coder', name: 'Lead' },
+          { ...agents[0]!, id: 'boss', name: 'Boss' },
+        ]}
+        leadId="boss"
+        onOpenThread={vi.fn()}
+      />,
+    );
+    const [first, second] = cardsOf(el);
+
+    expect(first!.textContent).toContain('Boss');
+    expect(leadTagOf(first!)).not.toBeNull();
+    expect(second!.textContent).toContain('Lead');
+    expect(leadTagOf(second!)).toBeNull();
+  });
+
+  it('draws no lead mark on a solo chat, whose agent is no team lead', () => {
+    const el = render(
+      <AgentsTab
+        terminalReasons={TERMINALS}
+        agents={[agents[0]!]}
+        leadId={null}
+        onOpenThread={vi.fn()}
+      />,
+    );
+
+    expect(cardsOf(el).map((card) => leadTagOf(card))).toEqual([null]);
+  });
+});
+
 describe('AgentsTab', () => {
   it('prices the model each card names, asked by its own agent and model', async () => {
     const getModelPrice = vi.fn(({ model }: { agent: string; model: string }) =>

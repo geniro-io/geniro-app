@@ -29,3 +29,11 @@ export function triggerFedAgentIds(team: Team): string[] {
     ? [id]
     : [];
 }
+
+/** The members with the lead first, the rest in the order they came. */
+export function leadFirst<T>(
+  members: readonly T[],
+  isLead: (member: T) => boolean,
+): T[] {
+  return [...members].sort((a, b) => Number(isLead(b)) - Number(isLead(a)));
+}

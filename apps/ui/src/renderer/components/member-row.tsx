@@ -73,7 +73,7 @@ function MemberRowLead({
 /**
  * One member as a row of a block (a `SettingsList` with `overflow-hidden`):
  * padding 9/12, items 12 apart on one centre line — the avatar, the name
- * (13/500) with its `marks` (first message, a pool, a problem, what a
+ * (13/500) with its `marks` (the lead, a pool, a problem, what a
  * project changed) over the role line (12.5, secondary), then at the right
  * the `meta` (`claude · fable`) and the `size` (`~3.3k`) in the hint
  * colour and a chevron. Text gives way with an ellipsis, the role before the

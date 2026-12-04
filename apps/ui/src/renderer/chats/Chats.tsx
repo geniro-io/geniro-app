@@ -10687,6 +10687,7 @@ export function Chats({
           {activeRun?.teamId ? (
             <WorkingAgentsChip
               rows={startedAgents}
+              leadId={runLead}
               runId={activeRun.id}
               api={chatApi}
               client={client}
@@ -11815,6 +11816,8 @@ export function Chats({
                               name: agent.name,
                               colorIndex: index,
                               working: isWorkingRunStatus(agent.status),
+                              lead: agent.id === runLead,
+                              called: runLead !== null && agent.id !== runLead,
                             }))}
                             onOpenAgents={() => openInspector('agents')}
                             changesCount={chatChanges.summary?.files ?? null}
@@ -12726,6 +12729,7 @@ export function Chats({
                         }}
                         agents={{
                           agents,
+                          leadId: runLead,
                           departedMembers: activeRun.departedMembers,
                           nodes: nodeMeta,
                           artifacts,

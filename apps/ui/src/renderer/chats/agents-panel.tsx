@@ -43,6 +43,7 @@ import type {
 import { AgentGlyph } from '../components/agent-glyph';
 import { CopyButton } from '../components/copy-button';
 import { ErrorBanner } from '../components/error-banner';
+import { LeadTag } from '../components/lead-mark';
 import type { McpConfigActions } from '../components/mcp-add-dialog';
 import { McpDialogButton } from '../components/mcp-dialog-button';
 import { avatarToneOf, MemberAvatar } from '../components/member-avatar';
@@ -116,6 +117,7 @@ import { ShellRows } from './shell-list';
 import { orderSubagents, SubagentFacts, SubagentRows } from './subagent-list';
 import { TaskCount, TaskIcon, TaskScrollRows } from './task-list';
 import { type AgentTaskRow, taskProgress } from './task-payload';
+import { leadFirst } from './team-root';
 import { useThreadFlag, useThreadFlags } from './thread-ui-memory';
 import type { WorkflowEntry } from './transcript-groups';
 import type { TranscriptNodeMeta } from './transcript-payload';
@@ -1957,6 +1959,7 @@ function WorkflowsSection({
 
 export function AgentsTab({
   agents,
+  leadId = null,
   departedMembers = [],
   nodes,
   artifacts = [],
@@ -1998,6 +2001,8 @@ export function AgentsTab({
   onProcessesShown,
 }: {
   agents: AgentDisplay[];
+  /** The team run's lead, by member id: the one card that carries the lead mark and comes first. */
+  leadId?: string | null;
   /** The members the run removed mid-run; each reads leaving or left in its card. */
   departedMembers?: readonly string[];
   /** The run snapshot's members by id, for each card's avatar. */
@@ -2463,10 +2468,14 @@ export function AgentsTab({
                 No agents in this run
               </li>
             ) : (
-              // Most urgent first — a card waiting on the user, then a failed
-              // one, then the working ones — each tier in the workflow's own
-              // order, since a node carries no moment its wait began.
-              rankByUrgency(agents, nodeWaitState).map((agent) => {
+              // The lead's card first. The others most urgent first — a card
+              // waiting on the user, then a failed one, then the working ones —
+              // each tier in the workflow's own order, since a node carries no
+              // moment its wait began.
+              leadFirst(
+                rankByUrgency(agents, nodeWaitState),
+                (agent) => agent.id === leadId,
+              ).map((agent) => {
                 // Bound here so the toggle closure below carries a NARROWED kind
                 // rather than a non-null assertion on a field re-read at call time.
                 // Every member of the agent's pool, member 1 (the node's own
@@ -2617,6 +2626,7 @@ export function AgentsTab({
                             <RowText className="text-[13px] font-medium">
                               {agent.name}
                             </RowText>
+                            {agent.id === leadId ? <LeadTag /> : null}
                             {departure === null ? null : (
                               <span
                                 data-slot="agent-departure"

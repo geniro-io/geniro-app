@@ -27,6 +27,7 @@ import { paletteMenuItems } from '../components/ui/palette-menu';
 import { Row, RowText } from '../components/ui/row';
 import { cn } from '../components/ui/utils';
 import { plainPreview } from './brief-text';
+import { openSchedule } from './open-schedule';
 import { PullRequestBadge } from './pull-request-row';
 import { formatRelativeTime, runDatesTitle } from './relative-time';
 import {
@@ -50,6 +51,7 @@ import {
   isQuietThread,
   QUIET_TITLE_CLASS,
   RunStatusGlyph,
+  ScheduledRunMark,
   TaskIdentifierMark,
   TeamMark,
   threadAgentLabel,
@@ -122,6 +124,8 @@ export const ChatListItem = memo(function ChatListItem({
   systemKind = null,
   agentKind = null,
   taskIdentifier = null,
+  scheduleId = null,
+  onOpenSchedule = openSchedule,
   pullRequest = null,
   active,
   unseen = false,
@@ -214,6 +218,9 @@ export const ChatListItem = memo(function ChatListItem({
    * (see `Run.taskIdentifier`).
    */
   taskIdentifier?: string | null;
+  /** The schedule that started this thread, or null; draws a clock that opens it. */
+  scheduleId?: string | null;
+  onOpenSchedule?: (scheduleId: string) => void;
   /**
    * The pull request this thread's folder is on, or null when there is none.
    *
@@ -816,6 +823,9 @@ export const ChatListItem = memo(function ChatListItem({
           <span data-slot="system-kind" className="shrink-0 text-hint">
             {systemKind}
           </span>
+        )}
+        {scheduleId === null ? null : (
+          <ScheduledRunMark onOpen={() => onOpenSchedule(scheduleId)} />
         )}
         {taskIdentifier === null ? null : (
           <TaskIdentifierMark identifier={taskIdentifier} />

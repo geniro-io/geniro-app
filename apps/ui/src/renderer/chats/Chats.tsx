@@ -11145,6 +11145,7 @@ export function Chats({
                                       systemKind={systemKindLabelOf(run)}
                                       agentKind={run.agentKind}
                                       taskIdentifier={run.taskIdentifier}
+                                      scheduleId={run.scheduleId}
                                       pullRequest={
                                         rowPullRequestByRun.get(run.id) ?? null
                                       }

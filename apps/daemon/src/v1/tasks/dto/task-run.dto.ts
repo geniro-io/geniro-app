@@ -120,9 +120,11 @@ export const startTaskRunSchema = z.object({
    * documented as the line the queue's own narrowing is only a convenience in
    * front of, so each is inert while this is dropped at the edge.
    */
-  startedBy: TaskRunStarterSchema.optional().describe(
-    'Who pressed Run — `user` (default) or the `autopilot` timer, which is held to the project cap, the failure breaker and a forced approval mode',
-  ),
+  startedBy: TaskRunStarterSchema.exclude(['schedule'])
+    .optional()
+    .describe(
+      'Who pressed Run — `user` (default) or the `autopilot` timer, which is held to the project cap, the failure breaker and a forced approval mode',
+    ),
 });
 export class StartTaskRunDto extends createZodDto(startTaskRunSchema) {}
 

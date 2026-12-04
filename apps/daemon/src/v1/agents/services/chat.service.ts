@@ -206,6 +206,7 @@ import {
   resourceVerdict,
 } from '../utils/host-resource-card';
 import { isHostAnswerReviewCommentCall } from '../utils/host-review-comments';
+import { isHostScheduleCall } from '../utils/host-schedules';
 import {
   isHostBuilderTeamCall,
   isHostLibraryReadCall,
@@ -1716,6 +1717,22 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
       'unanswerable',
       null,
       { id: requestId, toolName } satisfies UnanswerableWire,
+    );
+  }
+
+  /**
+   * Write an informational system row the host authored — a scheduled run's
+   * opening line naming its schedule, time and branch.
+   */
+  async noteInfo(runId: string, message: string): Promise<void> {
+    const em = this.em.fork();
+    await this.persist(
+      em,
+      runId,
+      await this.seqs.reserve(runId),
+      'system',
+      null,
+      { message, severity: 'info' },
     );
   }
 
@@ -6863,6 +6880,9 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
         // `read_teams` is NOT here, nor below: like the history tools, a read of
         // the user's data outside this chat is the user's to allow.
         isHostTeamProposalCall(hostServerName, toolName) ||
+        // The schedule tools, on the same reading: the proposal's card is the
+        // gate, and the list is the user's own schedules.
+        isHostScheduleCall(hostServerName, toolName) ||
         // A builder chat's own read and check — see
         // `isHostBuilderTeamCall`.
         (run.editsTeamSlug !== null &&

@@ -1,3 +1,5 @@
+import { existsSync } from 'node:fs';
+
 import { EntityManager } from '@mikro-orm/sqlite';
 import { Injectable, Logger, Optional } from '@nestjs/common';
 import {
@@ -59,7 +61,11 @@ import {
   TASK_REPORT_INSTRUCTIONS,
   TASK_REPORT_INSTRUCTIONS_TEAM,
 } from '../utils/task-prompt';
-import { taskRunFolder, taskWorktreesRoot } from '../utils/task-worktree';
+import {
+  scheduleFireFolder,
+  taskRunFolder,
+  taskWorktreesRoot,
+} from '../utils/task-worktree';
 import { LabelInstructionsService } from './label-instructions.service';
 import { TasksService } from './tasks.service';
 
@@ -363,6 +369,7 @@ export class TaskRunsService {
   async startProjectRun(input: ProjectRunStart): Promise<{ runId: string }> {
     const em = this.em.fork();
     const project = await this.requireProject(input.projectId, em);
+    const cwd = this.projectRunFolder(project, input.schedule);
     const levels = [input.target, project];
     const target = resolveRunTarget(
       levels,
@@ -376,7 +383,7 @@ export class TaskRunsService {
       );
     }
     const run = await this.newRun(target, {
-      cwd: project.folder,
+      cwd,
       title: input.title,
       prompt: input.prompt,
       settings: input,
@@ -384,6 +391,20 @@ export class TaskRunsService {
       taskInstructions: () => undefined,
       owner: { projectId: project.id },
     });
+    if (input.schedule !== undefined) {
+      try {
+        await this.runDao.linkSchedule(
+          run.id,
+          input.schedule.scheduleId,
+          input.schedule.fireId,
+          em,
+        );
+        await this.chats.noteInfo(run.id, input.schedule.firstRow);
+      } catch (error) {
+        await this.discardRun(run.id, target.kind);
+        throw error;
+      }
+    }
     if (target.kind === 'agent') {
       try {
         await this.chats.sendMessage(run.id, input.prompt);
@@ -394,6 +415,27 @@ export class TaskRunsService {
     }
     this.announceStart(run.id, input.startedBy);
     return { runId: run.id };
+  }
+
+  /**
+   * The folder a cardless run works in: a schedule fire's own worktree when
+   * main cut one, else the project's folder.
+   */
+  private projectRunFolder(
+    project: Project,
+    schedule: ProjectRunStart['schedule'],
+  ): string {
+    if (schedule === undefined || !schedule.worktree) {
+      return project.folder;
+    }
+    const folder = scheduleFireFolder(this.worktreesRoot, schedule.fireId);
+    if (!existsSync(folder)) {
+      throw new BadRequestException(
+        'SCHEDULE_WORKTREE_MISSING',
+        `the worktree for this scheduled run is not at ${folder}`,
+      );
+    }
+    return folder;
   }
 
   /** A run started for the board, for the usage counters: the autopilot's, or a person's or the manager's. */

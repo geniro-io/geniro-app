@@ -33,6 +33,7 @@ import { detectionExpectsNewer, runCliUpdate } from './cli-update';
 import { createCliUpdateService } from './cli-update-service';
 import { createConfigProfileDir } from './config-profile-dir';
 import type { DaemonSupervisor } from './daemon-supervisor';
+import { readFinishedScheduleFires } from './finished-schedule-fires';
 import { readFinishedTasks } from './finished-tasks';
 import {
   readChangesSince,
@@ -266,6 +267,8 @@ export function registerIpc(
   browser?: () => BrowserService,
   /** What a board card's Run press starts with — the deps autopilot's starts use. */
   cardRuns?: RunStartDeps,
+  /** Looks for due scheduled fires now; the schedules page asks after a save or a run-now. */
+  nudgeSchedules?: () => void,
 ): IpcRegistry {
   // One instance for the app's lifetime, reading settings through the same
   // function every other handler here does — so the toggle it consults is
@@ -917,6 +920,17 @@ export function registerIpc(
       ? Promise.resolve(null)
       : readFinishedTasks(daemon, taskIds);
   };
+  const finishedFires = (
+    fireIds: string[],
+  ): Promise<ReadonlySet<string> | null> => {
+    const daemon = supervisor.getHandle();
+    return daemon === null
+      ? Promise.resolve(null)
+      : readFinishedScheduleFires(daemon, fireIds);
+  };
+  handle(IPC.nudgeSchedules, ALLOW_REMOTELY, () => {
+    nudgeSchedules?.();
+  });
   handle(IPC.pruneTaskWorktree, ALLOW_REMOTELY, (_event, taskId: unknown) =>
     pruneWorktreeForTask(taskIdSchema.parse(taskId)),
   );
@@ -992,6 +1006,7 @@ export function registerIpc(
       removeWorktreeOnRequest(
         storageEntryNameSchema.parse(name),
         finishedCards,
+        finishedFires,
       ),
   );
   handle(

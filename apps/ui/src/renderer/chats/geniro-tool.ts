@@ -46,6 +46,7 @@ export type GeniroCardKind =
   | 'team'
   | 'thread-start'
   | 'resource'
+  | 'schedule'
   | 'script';
 
 /**
@@ -77,6 +78,9 @@ export type GeniroCardKind =
  */
 /** `propose_team` — its card stands across turns ({@link standsAcrossTurns}). */
 export const PROPOSE_TEAM = 'propose_team';
+
+/** `propose_schedule` — an agent's change to a schedule, put on its own approval card. TWIN: the daemon's `HOST_SCHEDULE_TOOL` in `chat.types.ts`. */
+export const PROPOSE_SCHEDULE = 'propose_schedule';
 
 /** `run_team` — starts a team in this chat or changes a running one; its card stands across turns too. TWIN: `HOST_RUN_TEAM_TOOL` in the daemon's `chat.types.ts`. */
 export const RUN_TEAM = 'run_team';
@@ -179,6 +183,8 @@ const GENIRO_TOOLS: Readonly<Record<string, GeniroCardKind | null>> = {
   [PROPOSE_TEAM]: 'team',
   [LEGACY_PROPOSE_TEAM]: 'team',
   [RUN_TEAM]: 'team',
+  // The card is the `approval_request` row the daemon writes, as `propose_team`'s is.
+  [PROPOSE_SCHEDULE]: 'schedule',
   // Each write is a card the user presses; a refused call keeps its row (`transcript-groups.ts`).
   save_project: 'resource',
   delete_project: 'resource',
@@ -473,7 +479,8 @@ export function standsAcrossTurns(toolName: string | null): boolean {
   return (
     isTeamProposalTool(toolName) ||
     toolName === BROWSER_HOST_CARD ||
-    toolName === THREAD_QUESTION_CARD
+    toolName === THREAD_QUESTION_CARD ||
+    toolName === PROPOSE_SCHEDULE
   );
 }
 

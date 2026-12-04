@@ -4553,6 +4553,12 @@ export interface CommandCenterCardRun {
     taskIdentifier: string | null;
     /**
      * 
+     * @type {string}
+     * @memberof CommandCenterCardRun
+     */
+    scheduleId: string | null;
+    /**
+     * 
      * @type {RunProjectRef}
      * @memberof CommandCenterCardRun
      */
@@ -5845,6 +5851,100 @@ export interface CreateRunGroupDto {
 /**
  * 
  * @export
+ * @interface CreateScheduleDto
+ */
+export interface CreateScheduleDto {
+    /**
+     * 
+     * @type {string}
+     * @memberof CreateScheduleDto
+     */
+    projectId: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof CreateScheduleDto
+     */
+    name: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof CreateScheduleDto
+     */
+    prompt: string;
+    /**
+     * 
+     * @type {CreateScheduleDtoTarget}
+     * @memberof CreateScheduleDto
+     */
+    target?: CreateScheduleDtoTarget;
+    /**
+     * 
+     * @type {ScheduleRepeat}
+     * @memberof CreateScheduleDto
+     */
+    repeat: ScheduleRepeat;
+    /**
+     * 
+     * @type {boolean}
+     * @memberof CreateScheduleDto
+     */
+    enabled?: boolean;
+}
+/**
+ * Who runs it; anything left out falls back to the project. Approval defaults to auto
+ * @export
+ * @interface CreateScheduleDtoTarget
+ */
+export interface CreateScheduleDtoTarget {
+    /**
+     * 
+     * @type {AgentKind}
+     * @memberof CreateScheduleDtoTarget
+     */
+    agentKind?: AgentKind | null;
+    /**
+     * 
+     * @type {string}
+     * @memberof CreateScheduleDtoTarget
+     */
+    teamSlug?: string | null;
+    /**
+     * 
+     * @type {string}
+     * @memberof CreateScheduleDtoTarget
+     */
+    model?: string | null;
+    /**
+     * 
+     * @type {string}
+     * @memberof CreateScheduleDtoTarget
+     */
+    effort?: string | null;
+    /**
+     * 
+     * @type {{ [key: string]: string; }}
+     * @memberof CreateScheduleDtoTarget
+     */
+    modelParameters?: { [key: string]: string; };
+    /**
+     * 
+     * @type {ChatApprovalMode}
+     * @memberof CreateScheduleDtoTarget
+     */
+    approval?: ChatApprovalMode | null;
+    /**
+     * 
+     * @type {string}
+     * @memberof CreateScheduleDtoTarget
+     */
+    configDir?: string | null;
+}
+
+
+/**
+ * 
+ * @export
  * @interface CreateShareDto
  */
 export interface CreateShareDto {
@@ -6690,6 +6790,74 @@ export type DisplayedPullRequestKindEnum = typeof DisplayedPullRequestKindEnum[k
 /**
  * 
  * @export
+ * @interface DueScheduleFire
+ */
+export interface DueScheduleFire {
+    /**
+     * 
+     * @type {string}
+     * @memberof DueScheduleFire
+     */
+    fireId: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof DueScheduleFire
+     */
+    scheduleId: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof DueScheduleFire
+     */
+    scheduleName: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof DueScheduleFire
+     */
+    projectId: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof DueScheduleFire
+     */
+    folder: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof DueScheduleFire
+     */
+    dueAt: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof DueScheduleFire
+     */
+    branch: string;
+}
+/**
+ * 
+ * @export
+ * @interface DueScheduleFiresDto
+ */
+export interface DueScheduleFiresDto {
+    /**
+     * 
+     * @type {Array<DueScheduleFire>}
+     * @memberof DueScheduleFiresDto
+     */
+    fires: Array<DueScheduleFire>;
+    /**
+     * Whether anything can still fire — Electron main holds the daemon open while it can
+     * @type {boolean}
+     * @memberof DueScheduleFiresDto
+     */
+    anyEnabled: boolean;
+}
+/**
+ * 
+ * @export
  * @interface EditLessonDto
  */
 export interface EditLessonDto {
@@ -7165,6 +7333,32 @@ export interface FindFinishedTasksDto {
      * @memberof FindFinishedTasksDto
      */
     taskIds: Array<string>;
+}
+/**
+ * 
+ * @export
+ * @interface FinishedScheduleWorktreesDto
+ */
+export interface FinishedScheduleWorktreesDto {
+    /**
+     * 
+     * @type {Array<string>}
+     * @memberof FinishedScheduleWorktreesDto
+     */
+    finished: Array<string>;
+}
+/**
+ * 
+ * @export
+ * @interface FinishedScheduleWorktreesQueryDto
+ */
+export interface FinishedScheduleWorktreesQueryDto {
+    /**
+     * 
+     * @type {Array<string>}
+     * @memberof FinishedScheduleWorktreesQueryDto
+     */
+    fireIds: Array<string>;
 }
 /**
  * 
@@ -16332,6 +16526,12 @@ export interface RunDto {
     taskIdentifier: string | null;
     /**
      * 
+     * @type {string}
+     * @memberof RunDto
+     */
+    scheduleId: string | null;
+    /**
+     * 
      * @type {RunProjectRef}
      * @memberof RunDto
      */
@@ -18195,6 +18395,425 @@ export interface SaveTeamOverlayDto {
 /**
  * 
  * @export
+ * @interface Schedule
+ */
+export interface Schedule {
+    /**
+     * 
+     * @type {string}
+     * @memberof Schedule
+     */
+    id: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof Schedule
+     */
+    projectId: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof Schedule
+     */
+    name: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof Schedule
+     */
+    prompt: string;
+    /**
+     * 
+     * @type {ScheduleTarget}
+     * @memberof Schedule
+     */
+    target: ScheduleTarget;
+    /**
+     * 
+     * @type {ScheduleRepeat}
+     * @memberof Schedule
+     */
+    repeat: ScheduleRepeat;
+    /**
+     * 
+     * @type {boolean}
+     * @memberof Schedule
+     */
+    enabled: boolean;
+    /**
+     * 
+     * @type {SchedulePausedReason}
+     * @memberof Schedule
+     */
+    pausedReason: SchedulePausedReason | null;
+    /**
+     * 
+     * @type {number}
+     * @memberof Schedule
+     */
+    failureStreak: number;
+    /**
+     * 
+     * @type {string}
+     * @memberof Schedule
+     */
+    nextFireAt: string | null;
+    /**
+     * 
+     * @type {ScheduleMissed}
+     * @memberof Schedule
+     */
+    missed: ScheduleMissed | null;
+    /**
+     * 
+     * @type {string}
+     * @memberof Schedule
+     */
+    pausedNotifiedAt: string | null;
+    /**
+     * 
+     * @type {ScheduleLastRun}
+     * @memberof Schedule
+     */
+    lastRun: ScheduleLastRun | null;
+    /**
+     * 
+     * @type {string}
+     * @memberof Schedule
+     */
+    createdAt: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof Schedule
+     */
+    updatedAt: string;
+}
+
+
+/**
+ * 
+ * @export
+ * @interface ScheduleFire
+ */
+export interface ScheduleFire {
+    /**
+     * 
+     * @type {string}
+     * @memberof ScheduleFire
+     */
+    id: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof ScheduleFire
+     */
+    scheduleId: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof ScheduleFire
+     */
+    dueAt: string;
+    /**
+     * 
+     * @type {ScheduleFireState}
+     * @memberof ScheduleFire
+     */
+    state: ScheduleFireState;
+    /**
+     * 
+     * @type {string}
+     * @memberof ScheduleFire
+     */
+    reason: string | null;
+    /**
+     * 
+     * @type {string}
+     * @memberof ScheduleFire
+     */
+    runId: string | null;
+    /**
+     * 
+     * @type {string}
+     * @memberof ScheduleFire
+     */
+    branch: string | null;
+    /**
+     * 
+     * @type {number}
+     * @memberof ScheduleFire
+     */
+    missedCount: number;
+    /**
+     * 
+     * @type {string}
+     * @memberof ScheduleFire
+     */
+    createdAt: string;
+}
+
+
+/**
+ * 
+ * @export
+ * @interface ScheduleFireFailedDto
+ */
+export interface ScheduleFireFailedDto {
+    /**
+     * 
+     * @type {string}
+     * @memberof ScheduleFireFailedDto
+     */
+    reason: string;
+}
+
+/**
+ * 
+ * @export
+ */
+export const ScheduleFireState = {
+    Claimed: 'claimed',
+    Started: 'started',
+    Skipped: 'skipped',
+    Missed: 'missed',
+    Failed: 'failed',
+    Done: 'done'
+} as const;
+export type ScheduleFireState = typeof ScheduleFireState[keyof typeof ScheduleFireState];
+
+/**
+ * 
+ * @export
+ * @interface ScheduleFiresDto
+ */
+export interface ScheduleFiresDto {
+    /**
+     * 
+     * @type {Array<ScheduleFire>}
+     * @memberof ScheduleFiresDto
+     */
+    fires: Array<ScheduleFire>;
+    /**
+     * 
+     * @type {boolean}
+     * @memberof ScheduleFiresDto
+     */
+    more: boolean;
+}
+/**
+ * 
+ * @export
+ * @interface ScheduleLastRun
+ */
+export interface ScheduleLastRun {
+    /**
+     * 
+     * @type {string}
+     * @memberof ScheduleLastRun
+     */
+    fireId: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof ScheduleLastRun
+     */
+    runId: string | null;
+    /**
+     * 
+     * @type {ScheduleFireState}
+     * @memberof ScheduleLastRun
+     */
+    state: ScheduleFireState;
+    /**
+     * 
+     * @type {string}
+     * @memberof ScheduleLastRun
+     */
+    at: string;
+}
+
+
+/**
+ * 
+ * @export
+ * @interface ScheduleMissed
+ */
+export interface ScheduleMissed {
+    /**
+     * 
+     * @type {string}
+     * @memberof ScheduleMissed
+     */
+    dueAt: string;
+    /**
+     * 
+     * @type {number}
+     * @memberof ScheduleMissed
+     */
+    count: number;
+    /**
+     * 
+     * @type {string}
+     * @memberof ScheduleMissed
+     */
+    notifiedAt: string | null;
+}
+/**
+ * 
+ * @export
+ * @interface ScheduleNotifiedDto
+ */
+export interface ScheduleNotifiedDto {
+    /**
+     * 
+     * @type {string}
+     * @memberof ScheduleNotifiedDto
+     */
+    kind: ScheduleNotifiedDtoKindEnum;
+}
+
+
+/**
+ * @export
+ */
+export const ScheduleNotifiedDtoKindEnum = {
+    Missed: 'missed',
+    Paused: 'paused'
+} as const;
+export type ScheduleNotifiedDtoKindEnum = typeof ScheduleNotifiedDtoKindEnum[keyof typeof ScheduleNotifiedDtoKindEnum];
+
+
+/**
+ * 
+ * @export
+ */
+export const SchedulePausedReason = {
+    Failures: 'failures'
+} as const;
+export type SchedulePausedReason = typeof SchedulePausedReason[keyof typeof SchedulePausedReason];
+
+/**
+ * 
+ * @export
+ * @interface ScheduleRepeat
+ */
+export interface ScheduleRepeat {
+    /**
+     * 
+     * @type {ScheduleRepeatKind}
+     * @memberof ScheduleRepeat
+     */
+    kind: ScheduleRepeatKind;
+    /**
+     * 
+     * @type {string}
+     * @memberof ScheduleRepeat
+     */
+    time: string | null;
+    /**
+     * 
+     * @type {string}
+     * @memberof ScheduleRepeat
+     */
+    date: string | null;
+    /**
+     * 
+     * @type {number}
+     * @memberof ScheduleRepeat
+     */
+    weekday: number | null;
+    /**
+     * 
+     * @type {number}
+     * @memberof ScheduleRepeat
+     */
+    everyHours: number | null;
+}
+
+
+
+/**
+ * 
+ * @export
+ */
+export const ScheduleRepeatKind = {
+    Once: 'once',
+    Daily: 'daily',
+    Weekdays: 'weekdays',
+    Weekly: 'weekly',
+    Hourly: 'hourly',
+    Manual: 'manual'
+} as const;
+export type ScheduleRepeatKind = typeof ScheduleRepeatKind[keyof typeof ScheduleRepeatKind];
+
+/**
+ * 
+ * @export
+ * @interface ScheduleTarget
+ */
+export interface ScheduleTarget {
+    /**
+     * 
+     * @type {AgentKind}
+     * @memberof ScheduleTarget
+     */
+    agentKind: AgentKind | null;
+    /**
+     * 
+     * @type {string}
+     * @memberof ScheduleTarget
+     */
+    teamSlug: string | null;
+    /**
+     * 
+     * @type {string}
+     * @memberof ScheduleTarget
+     */
+    model: string | null;
+    /**
+     * 
+     * @type {string}
+     * @memberof ScheduleTarget
+     */
+    effort: string | null;
+    /**
+     * 
+     * @type {{ [key: string]: string; }}
+     * @memberof ScheduleTarget
+     */
+    modelParameters: { [key: string]: string; };
+    /**
+     * 
+     * @type {ChatApprovalMode}
+     * @memberof ScheduleTarget
+     */
+    approval: ChatApprovalMode | null;
+    /**
+     * 
+     * @type {string}
+     * @memberof ScheduleTarget
+     */
+    configDir: string | null;
+}
+
+
+/**
+ * 
+ * @export
+ * @interface SchedulesDto
+ */
+export interface SchedulesDto {
+    /**
+     * 
+     * @type {Array<Schedule>}
+     * @memberof SchedulesDto
+     */
+    schedules: Array<Schedule>;
+}
+/**
+ * 
+ * @export
  * @interface SendMessageDto
  */
 export interface SendMessageDto {
@@ -19595,6 +20214,49 @@ export interface StartProjectChatDto {
 }
 
 
+/**
+ * 
+ * @export
+ * @interface StartScheduleFireDto
+ */
+export interface StartScheduleFireDto {
+    /**
+     * 
+     * @type {string}
+     * @memberof StartScheduleFireDto
+     */
+    startSha?: string;
+    /**
+     * 
+     * @type {boolean}
+     * @memberof StartScheduleFireDto
+     */
+    startDirty?: boolean;
+    /**
+     * 
+     * @type {string}
+     * @memberof StartScheduleFireDto
+     */
+    customInstructions?: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof StartScheduleFireDto
+     */
+    replyLanguage?: string;
+    /**
+     * 
+     * @type {{ [key: string]: { [key: string]: boolean; }; }}
+     * @memberof StartScheduleFireDto
+     */
+    agentOptions?: { [key: string]: { [key: string]: boolean; }; };
+    /**
+     * 
+     * @type {string}
+     * @memberof StartScheduleFireDto
+     */
+    branch: string | null;
+}
 /**
  * 
  * @export
@@ -23174,6 +23836,12 @@ export interface ThreadOverviewDtoAnalysisAnalysis {
     taskIdentifier: string | null;
     /**
      * 
+     * @type {string}
+     * @memberof ThreadOverviewDtoAnalysisAnalysis
+     */
+    scheduleId: string | null;
+    /**
+     * 
      * @type {RunProjectRef}
      * @memberof ThreadOverviewDtoAnalysisAnalysis
      */
@@ -24268,6 +24936,49 @@ export interface UpdateRunGroupDto {
 }
 
 
+/**
+ * 
+ * @export
+ * @interface UpdateScheduleDto
+ */
+export interface UpdateScheduleDto {
+    /**
+     * 
+     * @type {string}
+     * @memberof UpdateScheduleDto
+     */
+    projectId?: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof UpdateScheduleDto
+     */
+    name?: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof UpdateScheduleDto
+     */
+    prompt?: string;
+    /**
+     * 
+     * @type {CreateScheduleDtoTarget}
+     * @memberof UpdateScheduleDto
+     */
+    target?: CreateScheduleDtoTarget;
+    /**
+     * 
+     * @type {ScheduleRepeat}
+     * @memberof UpdateScheduleDto
+     */
+    repeat?: ScheduleRepeat;
+    /**
+     * 
+     * @type {boolean}
+     * @memberof UpdateScheduleDto
+     */
+    enabled?: boolean;
+}
 /**
  * 
  * @export

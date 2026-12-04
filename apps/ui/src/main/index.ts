@@ -43,6 +43,7 @@ import {
 } from './daemon-ready-notify';
 import { DaemonSupervisor } from './daemon-supervisor';
 import { installFetchDispatcher } from './fetch-dispatcher';
+import { readFinishedScheduleFires } from './finished-schedule-fires';
 import { readFinishedTasks } from './finished-tasks';
 import { GeniroToolsPush } from './geniro-tools-push';
 import { readGitStamp } from './git-info';
@@ -70,6 +71,7 @@ import { PullRequestMergeWatcher } from './pull-request-merge-watcher';
 import { teardownThenQuit } from './quit-teardown';
 import { RemoteAccess } from './remote/remote-access';
 import { ResourceAlertsConfigPush } from './resource-alerts-config-push';
+import { ScheduleConductor } from './schedule-conductor';
 import {
   type SearchConfig,
   searchConfigOf,
@@ -99,9 +101,13 @@ import {
   shouldReloadAfterRendererGone,
 } from './window-diagnostics';
 import {
+  prepareFireWorktree,
   prepareWorktree,
+  pruneFireWorktree,
   pruneWorktreeForTask,
+  readFireRegistry,
   reapFinishedWorktrees,
+  settleFireWorktree,
 } from './worktree-service';
 
 /**
@@ -454,6 +460,37 @@ const threadStarts = new ThreadStartConductor({
   log: (message) => {
     void reportMainLog(supervisor.getHandle(), 'info', message, {
       source: 'thread-starts',
+    });
+  },
+});
+
+/**
+ * The tick that starts the runs of due schedules and collects the worktrees of
+ * the ones that are over. It holds the same keep-alive for as long as any
+ * schedule is enabled.
+ */
+const schedules = new ScheduleConductor({
+  ...runStartDeps,
+  handle: () => supervisor.getHandle(),
+  holdDaemon: (held) => {
+    keepAlive.useDaemon(supervisor.getHandle());
+    keepAlive.hold('schedules', held);
+  },
+  prepareFireWorktree: (input) =>
+    prepareFireWorktree(input, {
+      log: (level, message) => {
+        void reportMainLog(supervisor.getHandle(), level, message, {
+          source: 'worktree',
+        });
+      },
+    }),
+  discardFireWorktree: pruneFireWorktree,
+  settleFireWorktree,
+  standingFireIds: () => readFireRegistry().map((row) => row.fireId),
+  finishedFires: readFinishedScheduleFires,
+  log: (message) => {
+    void reportMainLog(supervisor.getHandle(), 'info', message, {
+      source: 'schedules',
     });
   },
 });
@@ -866,7 +903,10 @@ function reapWorktrees(handle: DaemonHandle): void {
     return;
   }
   reaping = true;
-  void reapFinishedWorktrees((taskIds) => readFinishedTasks(handle, taskIds))
+  void reapFinishedWorktrees(
+    (taskIds) => readFinishedTasks(handle, taskIds),
+    (fireIds) => readFinishedScheduleFires(handle, fireIds),
+  )
     .then(({ removed }) => {
       if (removed.length > 0) {
         void reportMainLog(
@@ -947,6 +987,7 @@ function daemonCameUp(handle: DaemonHandle): void {
   // about its own load has been waiting for an address to send it to.
   void flushMainLogs(handle);
   reapWorktrees(handle);
+  void schedules.tick();
   keepAwake.poke();
 }
 
@@ -1106,6 +1147,7 @@ function main(): void {
         return browser;
       },
       runStartDeps,
+      () => void schedules.tick(),
     );
     const access = new RemoteAccess({
       ipcRegistry,
@@ -1143,6 +1185,7 @@ function main(): void {
     // worktree and neither has to wait for the other.
     autopilot.start();
     threadStarts.start();
+    schedules.start();
     mergeWatcher.start();
     // Before the window exists, so no page it loads ever runs without it. A
     // failure is logged and does not hold the window: the resolver rules were
@@ -1246,6 +1289,7 @@ function main(): void {
         // idle window rather than being held open by a process that is ending.
         () => autopilot.stop(),
         () => threadStarts.stop(),
+        () => schedules.stop(),
         () => mergeWatcher.stop(),
         () => keepAlive.dispose(),
         () => keepAwake.dispose(),

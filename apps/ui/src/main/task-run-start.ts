@@ -64,7 +64,7 @@ export interface RunTask {
  * default applies.
  */
 export interface RunStarter {
-  startedBy: 'autopilot' | 'manager' | 'user';
+  startedBy: 'autopilot' | 'manager' | 'user' | 'schedule';
   approval?: string;
 }
 
@@ -138,7 +138,10 @@ export interface RunSnapshot extends RunSettings {
 }
 
 export async function runSnapshotOf(
-  deps: RunStartDeps,
+  deps: Pick<
+    RunStartDeps,
+    'customInstructions' | 'replyLanguage' | 'agentOptions' | 'gitStamp'
+  >,
   dir: string,
 ): Promise<RunSnapshot> {
   const runSettings = runSettingsOf({
@@ -294,7 +297,7 @@ function sentenceOf(error: unknown): string {
 
 /** Tell the daemon a card's worktree could not be made or its start refused. */
 export async function reportFailure(
-  deps: RunStartDeps,
+  deps: Pick<RunStartDeps, 'fetchTimeoutMs'>,
   handle: DaemonHandle,
   path: string,
   line: string,
@@ -398,6 +401,26 @@ export async function daemonPost(
   body: unknown,
   timeoutMs: number = DAEMON_CALL_TIMEOUT_MS,
 ): Promise<void> {
+  await postJson(handle, path, body, timeoutMs);
+}
+
+/** {@link daemonPost} for a route that answers with a body. */
+export async function daemonPostRead<T>(
+  handle: DaemonHandle,
+  path: string,
+  body: unknown,
+  timeoutMs: number = DAEMON_CALL_TIMEOUT_MS,
+): Promise<T> {
+  const res = await postJson(handle, path, body, timeoutMs);
+  return (await res.json()) as T;
+}
+
+async function postJson(
+  handle: DaemonHandle,
+  path: string,
+  body: unknown,
+  timeoutMs: number,
+): Promise<Response> {
   const res = await fetch(`http://${handle.host}:${handle.port}${path}`, {
     method: 'POST',
     headers: {
@@ -410,6 +433,7 @@ export async function daemonPost(
   if (!res.ok) {
     throw await refusalOf('POST', path, res);
   }
+  return res;
 }
 
 /**

@@ -491,10 +491,38 @@ export const TASKS_AWAITING_MERGE_MAX = 100;
  * would otherwise fan out as fast as the queue allows, and the breaker exists
  * to stop unattended work — a user pressing Run is attending, and refusing
  * them is how they would be prevented from checking whether the thing that
- * broke is fixed before re-arming.
+ * broke is fixed before re-arming. A `schedule` start is a Run press set for
+ * a time: none of the autopilot's gates apply, its approval is the
+ * schedule's own, and its schedule pauses itself after failures.
+ *
+ * TWIN: `RunStarter` in `apps/ui/src/main/task-run-start.ts`.
  */
-export const TaskRunStarterSchema = z.enum(['user', 'autopilot', 'manager']);
+export const TaskRunStarterSchema = z.enum([
+  'user',
+  'autopilot',
+  'manager',
+  'schedule',
+]);
 export type TaskRunStarter = z.infer<typeof TaskRunStarterSchema>;
+
+/**
+ * One rung of the resolution: a request, a card, or a project.
+ *
+ * All three carry the same six fields, which is what lets them be read as a
+ * list rather than as three hand-written `??` chains — the shape that let
+ * `input.model ?? project.model` hand a cursor model to a claude run.
+ */
+export interface RunTargetLevel {
+  agentKind?: AgentKind | null;
+  model?: string | null;
+  effort?: string | null;
+  contextWindow?: string | null;
+  /** JSON `{parameterId: value}`, as the project row stores it. */
+  modelParameters?: string | null;
+  approval?: ChatApprovalMode | null;
+  configDir?: string | null;
+  teamSlug?: string | null;
+}
 
 /** A thread started in a project's folder with no board card (`TaskRunsService.startProjectRun`). */
 export interface ProjectRunStart extends Pick<
@@ -508,9 +536,19 @@ export interface ProjectRunStart extends Pick<
   projectId: string;
   title: string;
   prompt: string;
-  /** The agent or team the request named, read before the project's default. */
-  target: { agentKind?: AgentKind | null; teamSlug?: string | null };
+  /** The agent or team the request named and its settings, read before the project's. */
+  target: RunTargetLevel;
   startedBy: TaskRunStarter;
+  /**
+   * A schedule's run: it works in the fire's own worktree when main cut one
+   * (`worktree`), is linked to its schedule, and opens with `firstRow`.
+   */
+  schedule?: {
+    scheduleId: string;
+    fireId: string;
+    worktree: boolean;
+    firstRow: string;
+  };
 }
 
 export interface StartTaskRun {

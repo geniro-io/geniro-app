@@ -163,6 +163,7 @@ import { DEFAULT_MEMORY_CONFIG } from '../../memory/memory.types';
 import type { MemoryService } from '../../memory/services/memory.service';
 import type { PluginProposalService } from '../../plugins/services/plugin-proposal.service';
 import { AgentKind } from '../../runs/runs.types';
+import type { ScheduleProposalsService } from '../../schedules/services/schedule-proposals.service';
 import type { ShareService } from '../../shares/services/share.service';
 import type { AgentShareOutcome } from '../../shares/shares.types';
 import type { TeamHistoryService } from '../../stats/services/team-history.service';
@@ -385,6 +386,7 @@ function service(
       teamStore,
       teamOverlays: {} as TeamOverlayService,
       // Never asked by the cases that list tools.
+      scheduleProposals: {} as ScheduleProposalsService,
       teamProposals: {} as TeamProposalService,
       chatTeams: {} as ChatTeamService,
       shares,
@@ -5160,6 +5162,7 @@ describe('McpServerService — what the descriptions tell a model', () => {
       projectChats: new ProjectChatBroker(),
       teamStore: {} as TeamStoreService,
       teamOverlays: {} as TeamOverlayService,
+      scheduleProposals: {} as ScheduleProposalsService,
       teamProposals: {} as TeamProposalService,
       chatTeams: {} as ChatTeamService,
       shares: fakeShares(false).service,
@@ -5270,6 +5273,7 @@ describe('McpServerService — what the descriptions tell a model', () => {
       projectChats,
       teamStore,
       teamOverlays,
+      scheduleProposals: {} as ScheduleProposalsService,
       teamProposals,
       chatTeams: {} as ChatTeamService,
       shares: fakeShares(false).service,
@@ -5600,6 +5604,7 @@ describe('McpServerService — what the descriptions tell a model', () => {
             },
           ]),
       } as unknown as TeamOverlayService,
+      scheduleProposals: {} as ScheduleProposalsService,
       teamProposals: {
         projectsRunning: () =>
           Promise.resolve([
@@ -5740,6 +5745,7 @@ describe('McpServerService — what the descriptions tell a model', () => {
         projectChats: new ProjectChatBroker(),
         teamStore: {} as TeamStoreService,
         teamOverlays: {} as TeamOverlayService,
+        scheduleProposals: {} as ScheduleProposalsService,
         teamProposals: proposals as unknown as TeamProposalService,
         chatTeams: {} as ChatTeamService,
         shares: fakeShares(false).service,
@@ -5895,6 +5901,7 @@ describe('McpServerService — what the descriptions tell a model', () => {
       projectChats: new ProjectChatBroker(),
       teamStore: {} as TeamStoreService,
       teamOverlays: {} as TeamOverlayService,
+      scheduleProposals: {} as ScheduleProposalsService,
       teamProposals: { propose } as unknown as TeamProposalService,
       chatTeams: {} as ChatTeamService,
       shares: fakeShares(false).service,
@@ -5985,6 +5992,7 @@ describe('McpServerService — what the descriptions tell a model', () => {
               },
             ]),
         } as unknown as TeamOverlayService,
+        scheduleProposals: {} as ScheduleProposalsService,
         teamProposals: teamProposals as TeamProposalService,
         chatTeams: {} as ChatTeamService,
         shares: fakeShares(false).service,

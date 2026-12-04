@@ -14,6 +14,19 @@ export function taskWorktreesRoot(): string {
 }
 
 /**
+ * Where a scheduled run works when its project is a git repository: the
+ * worktree main cut for that one fire.
+ *
+ * TWIN: `fireWorktreePath` in `apps/ui/src/main/worktree-service.ts`.
+ */
+export function scheduleFireFolder(
+  worktreesRoot: string,
+  fireId: string,
+): string {
+  return join(worktreesRoot, `sched-${fireId}`);
+}
+
+/**
  * Where a card's run works: its worktree when the start names the branch main
  * checked out there, else the folder itself, which is in no git repository.
  */

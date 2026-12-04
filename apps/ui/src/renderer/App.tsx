@@ -53,6 +53,7 @@ import { useHeldRuns } from './held-runs/use-held-runs';
 import type { KnowledgeRequest } from './knowledge/Knowledge';
 import { projectPlace } from './knowledge/knowledge-text';
 import { useKnowledgeCounts } from './knowledge/use-knowledge';
+import { useScheduleNotifications } from './notifications/use-schedule-notifications';
 import type { FirstLaunch, TeamLaunch } from './onboarding/first-launch';
 import { GuideDialog } from './onboarding/guide-dialog';
 import { Onboarding } from './onboarding/Onboarding';
@@ -60,6 +61,9 @@ import type { ProjectsRequest } from './projects/Projects';
 import { isRemoteRuntime } from './remote/remote-session';
 import { useResourceAlerts } from './resource-alerts/use-resource-alerts';
 import { formatRoute, parseRoute, type Route } from './routing';
+import { attentionCount } from './scheduled/schedule-model';
+import type { ScheduledRequest } from './scheduled/Scheduled';
+import { useSchedules } from './scheduled/use-schedules';
 import { answerLineFlush } from './stats/line-flush';
 import type { BoardRequest } from './tasks/Tasks';
 import { TerminalPanel } from './terminal/terminal-panel';
@@ -106,6 +110,9 @@ const Stats = lazy(() =>
 const Tasks = lazy(() =>
   import('./tasks/Tasks').then((m) => ({ default: m.Tasks })),
 );
+const Scheduled = lazy(() =>
+  import('./scheduled/Scheduled').then((m) => ({ default: m.Scheduled })),
+);
 const Projects = lazy(() =>
   import('./projects/Projects').then((m) => ({ default: m.Projects })),
 );
@@ -146,6 +153,7 @@ function currentRoute(
   shownProjectId: string | null,
   shownDocumentId: string | null,
   settingsPage: SettingsSection | null,
+  shownScheduleId: string | null,
 ): Route {
   switch (view) {
     case 'chats':
@@ -154,6 +162,8 @@ function currentRoute(
       return { view: 'teams', slug: null };
     case 'tasks':
       return { view: 'tasks', projectId: null };
+    case 'scheduled':
+      return { view: 'scheduled', scheduleId: shownScheduleId };
     case 'projects':
       return { view: 'projects', projectId: shownProjectId };
     case 'knowledge':
@@ -227,6 +237,16 @@ export function App(): React.JSX.Element {
   );
   const [shownProjectId, setShownProjectId] = useState<string | null>(() =>
     initialRoute?.view === 'projects' ? initialRoute.projectId : null,
+  );
+  /** Inbound and one-shot; `shownScheduleId` is its outbound twin. */
+  const [scheduleRequest, setScheduleRequest] =
+    useState<ScheduledRequest | null>(() =>
+      initialRoute?.view === 'scheduled' && initialRoute.scheduleId !== null
+        ? { scheduleId: initialRoute.scheduleId }
+        : null,
+    );
+  const [shownScheduleId, setShownScheduleId] = useState<string | null>(() =>
+    initialRoute?.view === 'scheduled' ? initialRoute.scheduleId : null,
   );
   const [boardProjectRequest, setBoardProjectRequest] =
     useState<BoardRequest | null>(() =>
@@ -614,6 +634,11 @@ export function App(): React.JSX.Element {
           setView('chats');
           return;
         }
+        if (activation.kind === 'schedule') {
+          setScheduleRequest({ scheduleId: activation.scheduleId });
+          setView('scheduled');
+          return;
+        }
         setSettingsSection(activation.section);
         setSettingsSectionOpen(true);
         setView('settings');
@@ -687,6 +712,21 @@ export function App(): React.JSX.Element {
     }
   }, [openRunId]);
   const knowledgeCounts = useKnowledgeCounts(apis, clientRef.current);
+  const schedules = useSchedules(apis, clientRef.current);
+  const ackScheduleNotice = useLatestCallback(
+    (scheduleId: string, kind: 'missed' | 'paused'): Promise<unknown> =>
+      apis === null
+        ? Promise.resolve()
+        : apis.schedules.markScheduleNotified({
+            scheduleId,
+            scheduleNotifiedDto: { kind },
+          }),
+    [apis],
+  );
+  useScheduleNotifications({
+    schedules: isRemoteRuntime() ? null : schedules.schedules,
+    ack: ackScheduleNotice,
+  });
   const backgroundJobs = useBackgroundJobs(apis, clientRef.current);
   const backgroundHistory = useBackgroundJobHistory(
     apis,
@@ -809,11 +849,13 @@ export function App(): React.JSX.Element {
     () => ({
       chats: owedCount(waiting),
       knowledge: knowledgeCounts?.waiting ?? 0,
+      scheduled: attentionCount(schedules.schedules),
       settings: settingsWaitingCounts(settingsWaitingInput).total,
     }),
     [
       waiting,
       knowledgeCounts,
+      schedules.schedules,
       memoryWaiting,
       cliAttention.updatesAvailable,
       cliAttention.signInsNeeded,
@@ -854,6 +896,7 @@ export function App(): React.JSX.Element {
         shownProjectId,
         shownDocumentId,
         settingsSectionOpen ? settingsSection : null,
+        shownScheduleId,
       ),
     );
     if (hash !== window.location.hash) {
@@ -867,6 +910,7 @@ export function App(): React.JSX.Element {
     openRunId,
     shownProjectId,
     shownDocumentId,
+    shownScheduleId,
     settingsSection,
     settingsSectionOpen,
     linkArrivals,
@@ -895,6 +939,9 @@ export function App(): React.JSX.Element {
       }
       if (route.view === 'projects') {
         setProjectRequest({ projectId: route.projectId });
+      }
+      if (route.view === 'scheduled') {
+        setScheduleRequest({ scheduleId: route.scheduleId });
       }
       if (route.view === 'knowledge' && route.documentId !== null) {
         setKnowledgeRequest({ documentId: route.documentId });
@@ -1243,6 +1290,20 @@ export function App(): React.JSX.Element {
                           ) : null}
                         </div>
                       </div>
+                      {view === 'scheduled' && !showStartup ? (
+                        <div className="min-h-0 flex-1">
+                          <Scheduled
+                            apis={apis}
+                            client={clientRef.current}
+                            list={schedules}
+                            request={scheduleRequest}
+                            onRequestHandled={() => setScheduleRequest(null)}
+                            onScheduleShown={setShownScheduleId}
+                            onOpenThread={openThreadFromPage}
+                            onBackToMore={() => setView('more')}
+                          />
+                        </div>
+                      ) : null}
                       {view === 'projects' && !showStartup ? (
                         <div className="min-h-0 flex-1">
                           <Projects

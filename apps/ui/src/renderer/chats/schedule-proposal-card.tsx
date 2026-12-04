@@ -1,0 +1,237 @@
+import { CalendarClock } from 'lucide-react';
+import { useState } from 'react';
+
+import {
+  TranscriptCard,
+  TranscriptCardBody,
+} from '../components/transcript-card';
+import { Button } from '../components/ui/button';
+import { openSchedule } from './open-schedule';
+import {
+  proposalTitle,
+  scheduleChanges,
+  type ScheduleField,
+  scheduleFields,
+  type ScheduleProposal,
+} from './schedule-proposal-payload';
+import {
+  type CardFold,
+  SettledCardHeader,
+  settledSummary,
+  useSettledFold,
+} from './settled-fold';
+import { readProposalOutcome } from './team-proposal-payload';
+import { HazardWarning, useHazardGate } from './text-hazard-gate';
+import { useOneShotVerdict } from './use-one-shot-verdict';
+import { CardVerdict, VerdictFooter } from './verdict-footer';
+import { useVerdictNote, VerdictNoteField } from './verdict-note';
+
+function Row({
+  label,
+  children,
+}: {
+  label: string;
+  children: React.ReactNode;
+}): React.JSX.Element {
+  return (
+    <div className="grid grid-cols-[6rem_1fr] gap-2 text-xs">
+      <span className="text-muted-foreground">{label}</span>
+      <div className="min-w-0 break-words">{children}</div>
+    </div>
+  );
+}
+
+function PromptText({
+  text,
+  open,
+}: {
+  text: string;
+  open: boolean;
+}): React.JSX.Element {
+  return (
+    <p
+      className={
+        open
+          ? 'm-0 whitespace-pre-wrap'
+          : 'm-0 line-clamp-2 whitespace-pre-wrap'
+      }>
+      {text}
+    </p>
+  );
+}
+
+/**
+ * The approval card of an agent's change to a schedule: the schedule as it
+ * would be after Approve, or for an update only the fields that change, before
+ * and after. Only Approve applies it. Edit… opens the Scheduled page and
+ * leaves the card standing.
+ */
+export function ScheduleProposalCard({
+  proposal,
+  requester = null,
+  verdict,
+  verdictTime = null,
+  answer,
+  outcome,
+  expired,
+  foldKey,
+  fold,
+  onRespond,
+  onEdit = openSchedule,
+}: {
+  proposal: ScheduleProposal;
+  requester?: string | null;
+  verdict: boolean | null;
+  verdictTime?: string | null;
+  answer: string | null;
+  outcome: unknown;
+  expired: boolean;
+  foldKey?: string;
+  fold?: CardFold;
+  onRespond: (allow: boolean, answer?: string) => void;
+  onEdit?: (scheduleId: string | null) => void;
+}): React.JSX.Element {
+  const { sending, respond } = useOneShotVerdict(verdict, expired, onRespond);
+  const { draft, setDraft, tooLong, send } = useVerdictNote(respond);
+  const [promptOpen, setPromptOpen] = useState(false);
+  const { action, proposed, before } = proposal;
+  const changes =
+    action === 'update' && before !== null
+      ? scheduleChanges(before, proposed)
+      : null;
+  const gate = useHazardGate(
+    `${proposed.name} ${proposed.prompt} ${before?.name ?? ''} ${before?.prompt ?? ''}`.replace(
+      /[\n\t\r]/g,
+      ' ',
+    ),
+  );
+  const notApplied =
+    verdict === true && readProposalOutcome(outcome)?.kind === 'not-saved';
+  const verb = verdict ? 'You approved' : 'You declined';
+  const detail = notApplied
+    ? ['Not applied', answer].filter((part) => part !== null).join(' — ')
+    : verdict
+      ? 'Applied'
+      : null;
+  const settledFold = useSettledFold(foldKey, verdict, fold);
+  const fields: ScheduleField[] = scheduleFields(proposed);
+  const worked = verdict === true && !notApplied;
+  const promptToggle = (
+    <button
+      type="button"
+      className="text-xs font-normal text-primary hover:underline"
+      onClick={() => setPromptOpen((current) => !current)}>
+      {promptOpen ? 'Hide prompt' : 'Show prompt'}
+    </button>
+  );
+  return (
+    <TranscriptCard
+      data-slot="schedule-proposal-card"
+      needsYou={verdict === null && !expired}>
+      <SettledCardHeader
+        fold={settledFold}
+        outcome={worked}
+        summary={settledSummary(verb, detail, proposed.name)}
+        icon={<CalendarClock aria-hidden />}
+        title={proposalTitle(action)}
+      />
+      {settledFold.collapsed ? null : (
+        <>
+          <TranscriptCardBody className="flex min-w-0 flex-col gap-[10px]">
+            <HazardWarning hazards={gate.hazards} subject="this schedule" />
+            <div className="flex flex-col gap-1.5">
+              <Row label="Project">{proposal.projectName}</Row>
+              {changes === null ? (
+                fields.map((field) => (
+                  <Row key={field.key} label={field.label}>
+                    {field.key === 'prompt' ? (
+                      <>
+                        <PromptText text={field.value} open={promptOpen} />
+                        {promptToggle}
+                      </>
+                    ) : (
+                      field.value
+                    )}
+                  </Row>
+                ))
+              ) : (
+                <>
+                  <Row label="Schedule">{proposed.name}</Row>
+                  {changes.length === 0 ? (
+                    <Row label="Changes">Nothing differs from now.</Row>
+                  ) : (
+                    changes.map((change) => (
+                      <Row key={change.key} label={change.label}>
+                        {change.key === 'prompt' ? (
+                          <>
+                            <span className="text-muted-foreground">Was</span>
+                            <PromptText
+                              text={change.before}
+                              open={promptOpen}
+                            />
+                            <span className="text-muted-foreground">Now</span>
+                            <PromptText text={change.after} open={promptOpen} />
+                            {promptToggle}
+                          </>
+                        ) : (
+                          <>
+                            <span className="text-muted-foreground line-through">
+                              {change.before}
+                            </span>{' '}
+                            → <span>{change.after}</span>
+                          </>
+                        )}
+                      </Row>
+                    ))
+                  )}
+                </>
+              )}
+              {action === 'pause' || action === 'resume' ? (
+                <Row label="After">
+                  {action === 'pause' ? 'Paused' : 'Running on its repeat'}
+                </Row>
+              ) : null}
+            </div>
+          </TranscriptCardBody>
+          <VerdictFooter
+            verdict={verdict}
+            expired={expired}
+            sending={sending}
+            gate={gate}
+            respond={send}
+            denyLabel="Reject"
+            optionButtons={
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => onEdit(proposal.scheduleId)}>
+                Edit…
+              </Button>
+            }
+            notes={
+              <VerdictNoteField
+                draft={draft}
+                onChange={setDraft}
+                tooLong={tooLong}
+                placeholder={
+                  requester === null
+                    ? 'Optional — a note for the agent'
+                    : `Optional — a note for ${requester}`
+                }
+              />
+            }
+            verdictLine={
+              <CardVerdict
+                outcome={worked}
+                verb={verb}
+                detail={detail}
+                time={verdictTime}
+                note={verdict === false ? answer : null}
+              />
+            }
+          />
+        </>
+      )}
+    </TranscriptCard>
+  );
+}

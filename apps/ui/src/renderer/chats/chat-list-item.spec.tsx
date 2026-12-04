@@ -1665,4 +1665,32 @@ describe('ChatListItem — the time room a working row keeps on a phone', () => 
       container.querySelector('[data-slot="chat-row-time-room"]'),
     ).toBeNull();
   });
+
+  describe('scheduled run mark', () => {
+    it('is absent for a run no schedule started', async () => {
+      const container = await mount(<ChatListItem {...props()} />);
+      expect(
+        container.querySelector('[data-slot="scheduled-run-mark"]'),
+      ).toBeNull();
+    });
+
+    it('opens the schedule that started the run, without opening the row', async () => {
+      const onOpenSchedule = vi.fn();
+      const onActivate = vi.fn();
+      const container = await mount(
+        <ChatListItem
+          {...props({ onActivate })}
+          scheduleId="s1"
+          onOpenSchedule={onOpenSchedule}
+        />,
+      );
+      const mark = buttonLabelled(container, 'Scheduled run');
+      expect(mark.title).toBe('Scheduled run');
+      await act(async () => {
+        mark.click();
+      });
+      expect(onOpenSchedule).toHaveBeenCalledWith('s1');
+      expect(onActivate).not.toHaveBeenCalled();
+    });
+  });
 });

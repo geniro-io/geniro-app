@@ -15,6 +15,7 @@ import {
   parseMemoryChanged,
   parseProjectsChanged,
   parseRunStatus,
+  parseSchedulesChanged,
   parseSystemAnalysesChanged,
   parseTaskChanged,
   parseThreadMessagesChanged,
@@ -1263,6 +1264,43 @@ describe('parseProjectsChanged — the projects_changed twin', () => {
     mocks.ref.any?.('lessons_changed', { runId: 5 });
 
     expect(seen).toEqual(['r-otter']);
+  });
+});
+
+describe('parseSchedulesChanged — the schedules_changed twin', () => {
+  it('reads the schedule a write named, or null for many, and the reason', () => {
+    expect(
+      parseSchedulesChanged({ scheduleId: 's1', reason: 'fired' }),
+    ).toEqual({
+      scheduleId: 's1',
+      reason: 'fired',
+    });
+    expect(
+      parseSchedulesChanged({ scheduleId: null, reason: 'settled' }),
+    ).toEqual({ scheduleId: null, reason: 'settled' });
+  });
+
+  it('drops a payload with an unknown reason or a malformed id', () => {
+    expect(
+      parseSchedulesChanged({ scheduleId: 's1', reason: 'exploded' }),
+    ).toBeNull();
+    expect(
+      parseSchedulesChanged({ scheduleId: 4, reason: 'saved' }),
+    ).toBeNull();
+    expect(parseSchedulesChanged({ reason: 'saved' })).toBeNull();
+    expect(parseSchedulesChanged(null)).toBeNull();
+  });
+
+  it('hands a schedules_changed event to every schedules listener', () => {
+    const client = new DaemonClient(handle, {});
+    const seen: (string | null)[] = [];
+    client.onSchedulesChanged((event) => seen.push(event.scheduleId));
+    client.connect();
+
+    mocks.ref.any?.('schedules_changed', { scheduleId: 's1', reason: 'saved' });
+    mocks.ref.any?.('schedules_changed', { scheduleId: 7, reason: 'saved' });
+
+    expect(seen).toEqual(['s1']);
   });
 });
 

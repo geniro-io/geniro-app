@@ -12,7 +12,11 @@ import type {
 } from '../shared/contracts';
 import { SEARCH_MODEL_DIR_NAME } from '../shared/search-model';
 import { PARTITION_DIR_PREFIX } from './browser/browser-sessions';
-import { readRegistry, WORKTREES_DIR_NAME } from './worktree-service';
+import {
+  readFireRegistry,
+  readRegistry,
+  WORKTREES_DIR_NAME,
+} from './worktree-service';
 
 const execFileAsync = promisify(execFile);
 
@@ -119,15 +123,20 @@ export async function readAppStorage(
   const taskIds = [...registry.values()].map((row) => row.taskId);
   const finished =
     taskIds.length === 0 ? new Set<string>() : await isFinished(taskIds);
+  const fires = new Map(
+    readFireRegistry().map((row) => [resolve(row.path), row]),
+  );
   const worktrees: StorageWorktree[] = worktreeNames.map((name) => {
     const path = join(root, WORKTREES_DIR_NAME, name);
     const record = registry.get(resolve(path));
+    const fire = fires.get(resolve(path));
     return {
       name,
       bytes: sizes.get(`${WORKTREES_DIR_NAME}/${name}`) ?? 0,
       kind: kindOf(path),
       taskId: record?.taskId ?? null,
-      branch: headBranchOf(path) ?? record?.branch ?? null,
+      fireId: fire?.fireId ?? null,
+      branch: headBranchOf(path) ?? record?.branch ?? fire?.branch ?? null,
       cardFinished:
         record === undefined || finished === null
           ? null

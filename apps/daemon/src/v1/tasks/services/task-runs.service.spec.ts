@@ -11,6 +11,7 @@ import {
 import { BadRequestException } from '@packages/common';
 import {
   afterAll,
+  afterEach,
   beforeAll,
   beforeEach,
   describe,
@@ -113,6 +114,7 @@ describe('TaskRunsService (in-memory sqlite)', () => {
   let worktreesRoot: string;
   let createChat: Mock;
   let sendMessage: Mock;
+  let noteInfo: Mock;
   let updateSettings: ReturnType<typeof vi.fn>;
   let offeredApproval: ReturnType<typeof vi.fn>;
   let startTeamRun: ReturnType<typeof vi.fn>;
@@ -136,6 +138,7 @@ describe('TaskRunsService (in-memory sqlite)', () => {
     id,
     status: 'pending',
     taskIdentifier: null,
+    scheduleId: null,
     project: null,
     analysisSourceRunId: null,
     analysisSourceSeq: null,
@@ -273,6 +276,7 @@ describe('TaskRunsService (in-memory sqlite)', () => {
       },
     );
     sendMessage = vi.fn(async () => undefined);
+    noteInfo = vi.fn(async () => undefined);
     // A REAL purge, not a stub answering `{ deleted: true }` about nothing —
     // the "does NOT delete the run" spec below asserts the row SURVIVES, and
     // that assertion means nothing against a double that removes no row.
@@ -303,6 +307,7 @@ describe('TaskRunsService (in-memory sqlite)', () => {
       updateSettings,
       offeredApproval,
       delete: deleteChat,
+      noteInfo,
     } as unknown as ChatService;
     // The team engine's double writes a real run row for `createChat`'s own
     // reason: the double-start guard asks the RUN whether it has settled, and
@@ -2565,6 +2570,122 @@ describe('TaskRunsService (in-memory sqlite)', () => {
 
       expect(deleteChat).toHaveBeenCalledWith('run-1');
       expect(await runDao.getById('run-1')).toBeNull();
+    });
+
+    describe('for a schedule', () => {
+      const scheduled = (
+        over: Partial<NonNullable<ProjectRunStart['schedule']>> = {},
+      ): ProjectRunStart =>
+        cardless({
+          startedBy: 'schedule',
+          schedule: {
+            scheduleId: 'sched-1',
+            fireId: 'fire-1',
+            worktree: true,
+            firstRow: "Scheduled run of 'Nightly'",
+            ...over,
+          },
+        });
+
+      afterEach(() => {
+        rmSync(join(worktreesRoot, 'sched-fire-1'), {
+          recursive: true,
+          force: true,
+        });
+      });
+
+      const cutFireWorktree = (fireId: string): string => {
+        const folder = join(worktreesRoot, `sched-${fireId}`);
+        mkdirSync(folder);
+        return folder;
+      };
+
+      it("runs in the fire's own worktree, filed under the project, and links the run to its schedule and fire", async () => {
+        const folder = cutFireWorktree('fire-1');
+
+        const started = await service.startProjectRun(scheduled());
+
+        expect(createChat.mock.calls[0]![0]).toMatchObject({
+          cwd: folder,
+          groupId: 'group-7',
+          projectId,
+        });
+        const run = await runDao.getById(started.runId, em.fork());
+        expect(run).toMatchObject({
+          scheduleId: 'sched-1',
+          scheduleFireId: 'fire-1',
+        });
+      });
+
+      it('writes the first info row before the prompt reaches the agent', async () => {
+        cutFireWorktree('fire-1');
+
+        await service.startProjectRun(scheduled());
+
+        expect(noteInfo).toHaveBeenCalledWith(
+          'run-1',
+          "Scheduled run of 'Nightly'",
+        );
+        expect(noteInfo.mock.invocationCallOrder[0]).toBeLessThan(
+          sendMessage.mock.invocationCallOrder[0]!,
+        );
+      });
+
+      it('refuses with SCHEDULE_WORKTREE_MISSING when main cut no worktree, and makes no run', async () => {
+        const failure = await service
+          .startProjectRun(scheduled({ fireId: 'fire-without-folder' }))
+          .then(
+            () => null,
+            (error: unknown) => error,
+          );
+
+        expect(failure).toMatchObject({
+          errorCode: 'SCHEDULE_WORKTREE_MISSING',
+        });
+        expect(createChat).not.toHaveBeenCalled();
+      });
+
+      it("works in the project's folder when the schedule has no worktree", async () => {
+        await service.startProjectRun(scheduled({ worktree: false }));
+
+        expect(createChat.mock.calls[0]![0]).toMatchObject({
+          cwd: '/tmp/geniro-task-runs-spec',
+        });
+      });
+
+      it("keeps the schedule's own approval instead of forcing auto", async () => {
+        cutFireWorktree('fire-1');
+
+        await service.startProjectRun({
+          ...scheduled(),
+          target: { approval: 'ask' },
+        });
+
+        expect(createChat.mock.calls[0]![0]).toMatchObject({ approval: 'ask' });
+      });
+
+      it('forces auto for the autopilot, so the check above is not trivially true', async () => {
+        await service.startProjectRun({
+          ...cardless({ startedBy: 'autopilot' }),
+          target: { approval: 'ask' },
+        });
+
+        expect(createChat.mock.calls[0]![0]).toMatchObject({
+          approval: 'auto',
+        });
+      });
+
+      it('deletes the run and rethrows when the first info row cannot be written', async () => {
+        cutFireWorktree('fire-1');
+        noteInfo.mockRejectedValueOnce(new Error('disk full'));
+
+        await expect(service.startProjectRun(scheduled())).rejects.toThrow(
+          'disk full',
+        );
+
+        expect(deleteChat).toHaveBeenCalledWith('run-1');
+        expect(sendMessage).not.toHaveBeenCalled();
+      });
     });
   });
 });

@@ -1,6 +1,7 @@
 import {
   BarChart3,
   Braces,
+  CalendarClock,
   Camera,
   FileDiff,
   Gauge,
@@ -69,6 +70,11 @@ const KIND_META: Record<
   plan: { icon: ListChecks, noun: 'a plan', label: 'Proposed plan' },
   plugin: { icon: Puzzle, noun: 'a plugin', label: 'Proposed plugin' },
   team: { icon: TeamIcon, noun: 'a team', label: 'Proposed team' },
+  schedule: {
+    icon: CalendarClock,
+    noun: 'a schedule change',
+    label: 'Proposed schedule',
+  },
   'thread-start': { icon: ListPlus, noun: 'a new thread', label: 'New thread' },
   script: { icon: Braces, noun: 'a script', label: 'Script' },
   resource: {
@@ -282,6 +288,7 @@ function Skeleton({ kind }: { kind: GeniroCardKind }): React.JSX.Element {
       );
     case 'plan':
     case 'recommendations':
+    case 'schedule':
     case 'resource':
       // One silhouette for the cards that are an ordered run of rows, each a
       // marker and a line. Splitting them would copy the same JSX, and the copies

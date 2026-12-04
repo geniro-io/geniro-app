@@ -208,6 +208,32 @@ describe('NotificationService', () => {
     expect(onActivate).toHaveBeenCalledWith({ kind: 'run', runId: 'run-1' });
   });
 
+  it("opens the schedule, not a chat, when a schedule's banner is clicked", () => {
+    const notifier = fakeNotifier();
+    const service = new NotificationService(
+      () => ({ notificationsEnabled: true }),
+      notifier,
+    );
+    const onActivate = vi.fn();
+
+    service.post(
+      {
+        kind: 'scheduled-missed',
+        runId: '',
+        scheduleId: 'schedule-1',
+        title: 'Nightly triage',
+        body: 'Did not run at 09:00 — Geniro was closed',
+      },
+      { window: fakeWindow(), onActivate },
+    );
+    notifier.click();
+
+    expect(onActivate).toHaveBeenCalledWith({
+      kind: 'schedule',
+      scheduleId: 'schedule-1',
+    });
+  });
+
   it('reports the run when the sender has no window at all', () => {
     const notifier = fakeNotifier();
     const service = new NotificationService(

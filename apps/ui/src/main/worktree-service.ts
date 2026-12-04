@@ -40,14 +40,31 @@ const execFileAsync = promisify(execFile);
 /** Long enough for a worktree checkout of a large repository. */
 const GIT_TIMEOUT_MS = 120_000;
 
-/** One worktree this app created, as the registry records it. */
-export interface WorktreeRecord {
+/** One task worktree this app created, as the registry records it. */
+export interface TaskWorktreeRecord {
   taskId: string;
   path: string;
   branch: string;
   /** The repository the worktree was cut from — what `git worktree` is run in. */
   folder: string;
   createdAt: string;
+}
+
+/** The worktree of one scheduled fire, keyed by the fire rather than a task. */
+export interface FireWorktreeRecord {
+  owner: 'schedule-fire';
+  fireId: string;
+  scheduleId: string;
+  path: string;
+  branch: string;
+  folder: string;
+  createdAt: string;
+}
+
+export type WorktreeRecord = TaskWorktreeRecord | FireWorktreeRecord;
+
+function isFireRecord(record: WorktreeRecord): record is FireWorktreeRecord {
+  return 'owner' in record;
 }
 
 export interface PreparedWorktree {
@@ -100,7 +117,7 @@ function registryPath(): string {
  * reaper then removes nothing, which is the safe direction, since the only
  * thing the registry authorizes is a delete.
  */
-export function readRegistry(): WorktreeRecord[] {
+function readAllRows(): WorktreeRecord[] {
   try {
     const parsed: unknown = JSON.parse(readFileSync(registryPath(), 'utf8'));
     if (!Array.isArray(parsed)) {
@@ -110,17 +127,34 @@ export function readRegistry(): WorktreeRecord[] {
       if (typeof row !== 'object' || row === null) {
         return false;
       }
-      const record = row as Partial<WorktreeRecord>;
-      return (
-        typeof record.taskId === 'string' &&
-        typeof record.path === 'string' &&
-        typeof record.branch === 'string' &&
-        typeof record.folder === 'string'
-      );
+      const record = row as Record<string, unknown>;
+      if (
+        typeof record.path !== 'string' ||
+        typeof record.branch !== 'string' ||
+        typeof record.folder !== 'string'
+      ) {
+        return false;
+      }
+      return record.owner === 'schedule-fire'
+        ? typeof record.fireId === 'string' &&
+            typeof record.scheduleId === 'string'
+        : record.owner === undefined && typeof record.taskId === 'string';
     });
   } catch {
     return [];
   }
+}
+
+/** The task worktrees; a fire's row is never among them. */
+export function readRegistry(): TaskWorktreeRecord[] {
+  return readAllRows().filter(
+    (row): row is TaskWorktreeRecord => !isFireRecord(row),
+  );
+}
+
+/** The scheduled fires' worktrees; a task's row is never among them. */
+export function readFireRegistry(): FireWorktreeRecord[] {
+  return readAllRows().filter(isFireRecord);
 }
 
 function writeRegistry(rows: WorktreeRecord[]): void {
@@ -133,13 +167,13 @@ function writeRegistry(rows: WorktreeRecord[]): void {
 
 function remember(record: WorktreeRecord): void {
   writeRegistry([
-    ...readRegistry().filter((row) => row.path !== record.path),
+    ...readAllRows().filter((row) => row.path !== record.path),
     record,
   ]);
 }
 
 function forget(path: string): void {
-  writeRegistry(readRegistry().filter((row) => row.path !== path));
+  writeRegistry(readAllRows().filter((row) => row.path !== path));
 }
 
 /**
@@ -584,6 +618,94 @@ export async function prepareWorktree(
 }
 
 /**
+ * Where a scheduled fire's worktree stands.
+ *
+ * TWIN: `scheduleFireFolder` in
+ * `apps/daemon/src/v1/tasks/utils/task-worktree.ts`, where the daemon finds a
+ * fire's run folder. Change one and change the other.
+ */
+export function fireWorktreePath(fireId: string): string {
+  return join(worktreesRoot(), `sched-${fireId}`);
+}
+
+/**
+ * Make the worktree and branch one scheduled fire runs in, cut from the
+ * folder's current HEAD with no fetch — or hand back this fire's own, already
+ * standing, so a retried start is idempotent.
+ *
+ * A branch name that is already taken gets the fire's id appended rather than
+ * being continued: a schedule fires at distinct minutes, so a clash is someone
+ * else's branch. A folder in no repository is worked in directly, with no
+ * branch, and nothing is recorded.
+ */
+export async function prepareFireWorktree(
+  input: {
+    fireId: string;
+    scheduleId: string;
+    folder: string;
+    branch: string;
+  },
+  options: PrepareWorktreeOptions = {},
+): Promise<PreparedWorktree> {
+  const real = realDirectoryOf(input.folder);
+  if (real === null) {
+    throw new Error(
+      `the folder ${input.folder} does not exist — set the project's folder to the folder the schedule works in`,
+    );
+  }
+  if (!isInRepository(real)) {
+    return { path: input.folder, branch: null, reused: false };
+  }
+  const path = fireWorktreePath(input.fireId);
+  mkdirSync(worktreesRoot(), { recursive: true });
+  const existing = readFireRegistry().find((row) => row.path === path);
+
+  if (existsSync(path)) {
+    if (
+      existing !== undefined &&
+      (await holdsBranch(input.folder, path, existing.branch))
+    ) {
+      return { path, branch: existing.branch, reused: true };
+    }
+    if (readdirSync(path).length !== 0) {
+      throw new Error(
+        `a directory already exists at ${path} and is not this scheduled run's worktree — clear it before the run is retried`,
+      );
+    }
+    rmSync(path, { recursive: true, force: true });
+  }
+
+  const branch = (await branchExists(input.folder, input.branch))
+    ? `${input.branch}-${input.fireId.slice(0, 8)}`
+    : input.branch;
+  const reuseBranch = await branchExists(input.folder, branch);
+  if (reuseBranch) {
+    await releaseBranchFromMissingWorktree(input.folder, branch);
+  }
+  await git(
+    input.folder,
+    reuseBranch
+      ? ['worktree', 'add', path, branch]
+      : ['worktree', 'add', '-b', branch, path],
+  );
+  remember({
+    owner: 'schedule-fire',
+    fireId: input.fireId,
+    scheduleId: input.scheduleId,
+    path,
+    branch,
+    folder: input.folder,
+    createdAt: new Date().toISOString(),
+  });
+  await copyWorktreeIncludeFiles({
+    folder: input.folder,
+    worktree: path,
+    log: options.log ?? logToConsole,
+  });
+  return { path, branch, reused: false };
+}
+
+/**
  * Judged on the filesystem: git's refusal is translated prose, and its exit
  * code does not tell "not a repository" from its other failures.
  */
@@ -659,7 +781,7 @@ async function inspect(
  * leftover; that reading ended with collect-on-settle, and kept, it would take
  * the cwd out from under every reviewed conversation at the next restart.
  *
- * Which cards are finished is the DAEMON's answer (`isFinished`), because both
+ * Which cards are finished is the DAEMON's answer (`isFinishedTasks`), because both
  * facts it takes — the card's column, and whether its run is still working —
  * are rows this process cannot read. It catches what the board's own
  * collection misses: a run that settled under a Done card while no window was
@@ -675,12 +797,13 @@ async function inspect(
  * registry does not name is never touched.
  */
 export async function reapFinishedWorktrees(
-  isFinished: (taskIds: string[]) => Promise<ReadonlySet<string> | null>,
+  isFinishedTasks: (taskIds: string[]) => Promise<ReadonlySet<string> | null>,
+  isFinishedFires?: (fireIds: string[]) => Promise<ReadonlySet<string> | null>,
 ): Promise<{ removed: string[]; kept: string[] }> {
   const removed: string[] = [];
   const kept: string[] = [];
   const standing: WorktreeRecord[] = [];
-  for (const record of readRegistry()) {
+  for (const record of readAllRows()) {
     if (!existsSync(record.path)) {
       // Gone from disk already — drop the row so it is not re-examined on
       // every pass. Nothing is deleted here.
@@ -699,11 +822,25 @@ export async function reapFinishedWorktrees(
   if (standing.length === 0) {
     return { removed, kept };
   }
-  const finished = await isFinished(
-    standing.map((record) => record.taskId),
-  ).catch(() => null);
+  const taskIds = standing.flatMap((record) =>
+    isFireRecord(record) ? [] : [record.taskId],
+  );
+  const fireIds = standing.flatMap((record) =>
+    isFireRecord(record) ? [record.fireId] : [],
+  );
+  const finishedTasks =
+    taskIds.length === 0
+      ? null
+      : await isFinishedTasks(taskIds).catch(() => null);
+  // A fire row with no fire oracle is kept: nothing can say its run is over.
+  const finishedFires =
+    fireIds.length === 0 || isFinishedFires === undefined
+      ? null
+      : await isFinishedFires(fireIds).catch(() => null);
   for (const record of standing) {
-    if (finished === null || !finished.has(record.taskId)) {
+    const finished = isFireRecord(record) ? finishedFires : finishedTasks;
+    const id = isFireRecord(record) ? record.fireId : record.taskId;
+    if (finished === null || !finished.has(id)) {
       kept.push(record.path);
       continue;
     }
@@ -715,7 +852,12 @@ export async function reapFinishedWorktrees(
       kept.push(record.path);
       continue;
     }
-    const outcome = await settleFinishedWorktree(record.taskId, isFinished);
+    const outcome = isFireRecord(record)
+      ? await settleFinishedFireWorktree(
+          record.fireId,
+          isFinishedFires ?? (async () => null),
+        )
+      : await settleFinishedWorktree(record.taskId, isFinishedTasks);
     (outcome.removed ? removed : kept).push(record.path);
   }
   return { removed, kept };
@@ -730,9 +872,19 @@ export async function reapFinishedWorktrees(
  */
 export async function pruneWorktreeForTask(taskId: string): Promise<boolean> {
   const record = readRegistry().find((row) => row.taskId === taskId);
-  if (record === undefined) {
-    return false;
-  }
+  return record === undefined ? false : pruneRecord(record);
+}
+
+/**
+ * {@link pruneWorktreeForTask} for a scheduled fire's worktree: the
+ * failed-start path, which refuses a dirty tree or one off its branch.
+ */
+export async function pruneFireWorktree(fireId: string): Promise<boolean> {
+  const record = readFireRegistry().find((row) => row.fireId === fireId);
+  return record === undefined ? false : pruneRecord(record);
+}
+
+async function pruneRecord(record: WorktreeRecord): Promise<boolean> {
   // The ROW is refused here rather than at the delete, because everything
   // below RUNS GIT IN the path it names — and a directory this app does not
   // own is not one to run anything in, let alone remove.
@@ -764,8 +916,10 @@ export async function pruneWorktreeForTask(taskId: string): Promise<boolean> {
  * this one included. A message that cannot be committed is work that cannot be
  * rescued.
  */
-function rescueCommitMessage(taskId: string): string {
-  return `chore(geniro): unfinished work from task ${taskId}`;
+function rescueCommitMessage(record: WorktreeRecord): string {
+  return isFireRecord(record)
+    ? `chore(geniro): unfinished work from scheduled run ${record.fireId}`
+    : `chore(geniro): unfinished work from task ${record.taskId}`;
 }
 
 /**
@@ -782,13 +936,10 @@ function rescueCommitMessage(taskId: string): string {
  * identity configured — one is never invented here, since a commit authored as
  * somebody the user did not choose is worse than a directory left on disk.
  */
-async function commitUnfinishedWork(
-  path: string,
-  taskId: string,
-): Promise<boolean> {
+async function commitUnfinishedWork(record: WorktreeRecord): Promise<boolean> {
   try {
-    await git(path, ['add', '-A']);
-    await git(path, ['commit', '-m', rescueCommitMessage(taskId)]);
+    await git(record.path, ['add', '-A']);
+    await git(record.path, ['commit', '-m', rescueCommitMessage(record)]);
     return true;
   } catch {
     return false;
@@ -824,9 +975,29 @@ export async function settleWorktreeForTask(taskId: string): Promise<{
   committed: boolean;
 }> {
   const record = readRegistry().find((row) => row.taskId === taskId);
-  if (record === undefined) {
-    return { removed: false, committed: false };
-  }
+  return record === undefined
+    ? { removed: false, committed: false }
+    : settleRecord(record);
+}
+
+/**
+ * {@link settleWorktreeForTask} for a scheduled fire's worktree: the same
+ * commit-then-remove, the same keep rules, the branch left behind.
+ */
+export async function settleFireWorktree(fireId: string): Promise<{
+  removed: boolean;
+  committed: boolean;
+}> {
+  const record = readFireRegistry().find((row) => row.fireId === fireId);
+  return record === undefined
+    ? { removed: false, committed: false }
+    : settleRecord(record);
+}
+
+async function settleRecord(record: WorktreeRecord): Promise<{
+  removed: boolean;
+  committed: boolean;
+}> {
   // Refused at the LOOKUP, before anything runs git in the path — the same
   // bound, and the same reason, as its sibling above.
   if (!isInsideWorktreesRoot(record.path)) {
@@ -852,9 +1023,7 @@ export async function settleWorktreeForTask(taskId: string): Promise<{
   }
   // A CLEAN tree needs no rescue commit: an empty one would put a commit on
   // every task branch saying nothing happened.
-  const committed = dirty
-    ? await commitUnfinishedWork(record.path, taskId)
-    : false;
+  const committed = dirty ? await commitUnfinishedWork(record) : false;
   if (dirty && !committed) {
     return { removed: false, committed: false };
   }
@@ -880,6 +1049,21 @@ export async function settleFinishedWorktree(
 }
 
 /**
+ * {@link settleFireWorktree}, once the daemon says, right before it, that the
+ * fire's run is finished. An answer that could not be had collects nothing.
+ */
+export async function settleFinishedFireWorktree(
+  fireId: string,
+  isFinished: (fireIds: string[]) => Promise<ReadonlySet<string> | null>,
+): Promise<{ removed: boolean; committed: boolean }> {
+  const finished = await isFinished([fireId]).catch(() => null);
+  if (finished === null || !finished.has(fireId)) {
+    return { removed: false, committed: false };
+  }
+  return settleFireWorktree(fireId);
+}
+
+/**
  * Remove one entry of the worktrees directory because the user pressed
  * Remove on it, named by its directory name.
  *
@@ -896,25 +1080,33 @@ export async function settleFinishedWorktree(
  */
 export async function removeWorktreeOnRequest(
   name: string,
-  isFinished: (taskIds: string[]) => Promise<ReadonlySet<string> | null>,
+  isFinishedTasks: (taskIds: string[]) => Promise<ReadonlySet<string> | null>,
+  isFinishedFires?: (fireIds: string[]) => Promise<ReadonlySet<string> | null>,
 ): Promise<WorktreeRemoval> {
   const path = join(worktreesRoot(), name);
   if (!isInsideWorktreesRoot(path) || !existsSync(path)) {
     return { removed: false, reason: 'it is no longer there' };
   }
-  const record = readRegistry().find((row) => resolve(row.path) === path);
+  const record = readAllRows().find((row) => resolve(row.path) === path);
   if (record !== undefined) {
-    const finished = await isFinished([record.taskId]).catch(() => null);
-    if (finished === null) {
+    const fire = isFireRecord(record);
+    const id = fire ? record.fireId : record.taskId;
+    const oracle = fire ? isFinishedFires : isFinishedTasks;
+    const finished = await oracle?.([id]).catch(() => null);
+    if (finished === undefined || finished === null) {
       return {
         removed: false,
-        reason: 'the app could not ask whether its card is finished',
+        reason: fire
+          ? 'the app could not ask whether its scheduled run is finished'
+          : 'the app could not ask whether its card is finished',
       };
     }
-    if (!finished.has(record.taskId)) {
+    if (!finished.has(id)) {
       return {
         removed: false,
-        reason: 'its card is still open — finish or delete the card first',
+        reason: fire
+          ? 'its scheduled run is still working'
+          : 'its card is still open — finish or delete the card first',
       };
     }
   }
@@ -963,7 +1155,7 @@ export async function removeWorktreeOnRequest(
         reason: 'it holds unsaved changes — commit or discard them first',
       };
     }
-    const outcome = await settleWorktreeForTask(record.taskId);
+    const outcome = await settleRecord(record);
     return outcome.removed
       ? { removed: true, reason: null }
       : {

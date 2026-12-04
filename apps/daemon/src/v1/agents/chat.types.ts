@@ -376,6 +376,14 @@ export type HostResourceCardTool = (typeof HOST_RESOURCE_CARD_TOOLS)[number];
  */
 export const HOST_READ_TEAMS_TOOL = 'read_teams';
 export const HOST_PROPOSE_TEAM_TOOL = 'propose_team';
+
+/**
+ * Scheduled tasks from a chat: `list_schedules` reads them, and
+ * `propose_schedule` raises a card whose Approve creates, changes, pauses or
+ * resumes one.
+ */
+export const HOST_LIST_SCHEDULES_TOOL = 'list_schedules';
+export const HOST_PROPOSE_SCHEDULE_TOOL = 'propose_schedule';
 /**
  * Run a team from a chat without creating it first (this chat becomes the
  * team), or change a running team for that run only — both on a card.
@@ -9425,6 +9433,12 @@ export const RunWireSchema = z.object({
     .nullable()
     .describe(
       "That card's own identifier — `GEN-12` — or null for a run no card started, and for a task run made before this was recorded. Denormalized onto the run so the chat list can label a thread with the card it is working without joining two more tables",
+    ),
+  scheduleId: z
+    .string()
+    .nullable()
+    .describe(
+      'The schedule that opened this run; null for a run no schedule started. The sidebar draws a clock on it',
     ),
   project: RunProjectRefSchema.nullable().describe(
     'The project this run was settled into when it was created, while that project exists; null for none, a deleted one, and a run from before projects were recorded on runs. Fixed for the run’s life',

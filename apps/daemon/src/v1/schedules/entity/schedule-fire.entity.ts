@@ -1,0 +1,39 @@
+import { randomUUID } from 'node:crypto';
+
+import { DateTimeType } from '@mikro-orm/core';
+import { Entity, PrimaryKey, Property } from '@mikro-orm/decorators/legacy';
+import { TimestampsEntity } from '@packages/mikroorm';
+
+import type { ScheduleFireState } from '../schedules.types';
+
+/**
+ * One time a schedule came due, or was run by hand: started, skipped, missed
+ * or failed. Kept as the schedule's history after the schedule is deleted.
+ */
+@Entity({ tableName: 'schedule_fires' })
+export class ScheduleFire extends TimestampsEntity {
+  @PrimaryKey({ type: 'string' })
+  id: string = randomUUID();
+
+  @Property({ type: 'string', index: true })
+  scheduleId!: string;
+
+  @Property({ type: DateTimeType })
+  dueAt!: Date;
+
+  @Property({ type: 'string' })
+  state!: ScheduleFireState;
+
+  @Property({ type: 'text', nullable: true })
+  reason: string | null = null;
+
+  @Property({ type: 'string', nullable: true, index: true })
+  runId: string | null = null;
+
+  @Property({ type: 'string', nullable: true })
+  branch: string | null = null;
+
+  /** How many fires a missed row stands for. */
+  @Property({ type: 'integer', default: 0 })
+  missedCount: number = 0;
+}

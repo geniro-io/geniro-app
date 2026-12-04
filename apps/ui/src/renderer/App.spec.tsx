@@ -115,6 +115,9 @@ vi.mock('./daemon-client', () => ({
     onProjectsChanged(): () => void {
       return () => {};
     }
+    onSchedulesChanged(): () => void {
+      return () => {};
+    }
     onKnowledgeChanged(): () => void {
       return () => {};
     }

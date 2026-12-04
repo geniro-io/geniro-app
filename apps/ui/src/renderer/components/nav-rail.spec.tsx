@@ -68,6 +68,7 @@ describe('NavRail', () => {
       'Command center',
       'Teams',
       'Tasks',
+      'Scheduled',
       'Projects',
       'Knowledge',
       'Stats',
@@ -150,7 +151,7 @@ describe('NavRail', () => {
 
     expect(el.querySelector('[aria-label="Collapse menu"]')).toBeNull();
     expect(el.querySelector('[aria-label="Expand menu"]')).toBeNull();
-    expect(buttons(el)).toHaveLength(8);
+    expect(buttons(el)).toHaveLength(9);
     expect(
       [...el.querySelectorAll('svg')].every((svg) => svg.closest('button')),
     ).toBe(true);
@@ -171,6 +172,7 @@ describe('NavRail', () => {
       'command-center': 'Command center',
       teams: 'Teams',
       tasks: 'Tasks',
+      scheduled: 'Scheduled',
       projects: 'Projects',
       knowledge: 'Knowledge',
       stats: 'Stats',

@@ -1,0 +1,442 @@
+import { EntityManager } from '@mikro-orm/sqlite';
+import { Injectable, Logger } from '@nestjs/common';
+import { ConflictException, NotFoundException } from '@packages/common';
+
+import { RunDao } from '../../agents/dao/run.dao';
+import { ProjectDao } from '../../projects/dao/project.dao';
+import { TaskRunsService } from '../../tasks/services/task-runs.service';
+import { ScheduleFireDao } from '../dao/schedule-fire.dao';
+import type { StartScheduleFireInput } from '../dto/schedules.dto';
+import type { Schedule } from '../entity/schedule.entity';
+import { ScheduleFire } from '../entity/schedule-fire.entity';
+import {
+  type DueScheduleFire,
+  SCHEDULE_MISSED_GRACE_MS,
+  type ScheduleFireWire,
+} from '../schedules.types';
+import { missedFiresBetween, nextFireAfter } from '../utils/next-fire';
+import {
+  currentTimeZone,
+  scheduleBranchName,
+  scheduleTimeLabel,
+} from '../utils/schedule-names';
+import { ScheduleEventBus } from './schedule-events.bus';
+import { ScheduleRunsService } from './schedule-runs.service';
+import { repeatOf, SchedulesService, targetOf } from './schedules.service';
+
+const SKIPPED_BUSY_REASON = 'previous run still working';
+
+/**
+ * When a schedule fires: the clock's claims, Run now, and the start of each
+ * claimed fire by Electron main, which cuts its worktree.
+ *
+ * Every claim and start goes through one in-process queue, so two ticks or a
+ * tick and a Run now press never claim the same fire twice; a start also moves
+ * the fire from `claimed` with a compare-and-set, so a second start of one
+ * fire is refused. One daemon per userData dir makes the queue sufficient.
+ */
+@Injectable()
+export class ScheduleFiresService {
+  private readonly logger = new Logger(ScheduleFiresService.name);
+  private queue: Promise<unknown> = Promise.resolve();
+
+  constructor(
+    private readonly em: EntityManager,
+    private readonly fireDao: ScheduleFireDao,
+    private readonly projectDao: ProjectDao,
+    private readonly runDao: RunDao,
+    private readonly schedules: SchedulesService,
+    private readonly runs: ScheduleRunsService,
+    private readonly taskRuns: TaskRunsService,
+    private readonly events: ScheduleEventBus,
+  ) {}
+
+  /**
+   * Claim every fire that has come due, record the ones that cannot start,
+   * and hand main the claimed fires to start — those just claimed and those
+   * an earlier pass claimed that main has not started yet.
+   */
+  claimDue(
+    now: Date = new Date(),
+  ): Promise<{ fires: DueScheduleFire[]; anyEnabled: boolean }> {
+    return this.serialized(() => this.claimDueNow(now));
+  }
+
+  /** Start a schedule by hand: a claimed fire, unless its last run is still at work. */
+  runNow(scheduleId: string): Promise<ScheduleFireWire> {
+    return this.serialized(async () => {
+      const em = this.em.fork();
+      const schedule = await this.schedules.require(scheduleId, em);
+      const waiting = await this.fireDao.claimedOf(scheduleId, em);
+      if (waiting !== null) {
+        return this.toWire(waiting, new Set());
+      }
+      const now = new Date();
+      if (await this.runs.previousRunBusy(scheduleId, em)) {
+        this.record(em, schedule, now, 'skipped', SKIPPED_BUSY_REASON);
+        await em.flush();
+        this.events.publish({ scheduleId, reason: 'skipped' });
+        throw new ConflictException(
+          'SCHEDULE_RUN_ACTIVE',
+          'the previous run of this schedule is still working',
+        );
+      }
+      const fire = this.record(em, schedule, now, 'claimed', null);
+      await em.flush();
+      this.events.publish({ scheduleId, reason: 'fired' });
+      return this.toWire(fire, new Set());
+    });
+  }
+
+  /** Start a claimed fire's run in the worktree main cut for it. */
+  start(
+    fireId: string,
+    input: StartScheduleFireInput,
+  ): Promise<ScheduleFireWire> {
+    return this.serialized(() => this.startNow(fireId, input));
+  }
+
+  /** Main could not cut the fire's worktree: the fire fails and counts against the schedule. */
+  async failed(fireId: string, reason: string): Promise<void> {
+    const fire = await this.fireDao.read(fireId);
+    if (fire === null) {
+      throw new NotFoundException(
+        'SCHEDULE_FIRE_NOT_FOUND',
+        `no fire ${fireId}`,
+      );
+    }
+    if (
+      await this.fireDao.transition(fireId, 'claimed', {
+        state: 'failed',
+        reason,
+      })
+    ) {
+      await this.countFailure(fire.scheduleId);
+    }
+  }
+
+  /**
+   * Which fires' worktrees main may collect: a fire that is not being
+   * started, whose chat is archived or gone — or that opened none. A fire
+   * this daemon does not know is not finished: a stray worktree costs disk,
+   * a guess costs a run its folder.
+   */
+  async finishedWorktrees(fireIds: readonly string[]): Promise<string[]> {
+    const fires = await this.fireDao.listByIds(fireIds);
+    const em = this.em.fork();
+    const finished: string[] = [];
+    for (const fire of fires) {
+      // A fire being claimed or started has no run yet, and its worktree is
+      // about to be worked in.
+      if (
+        fire.state === 'claimed' ||
+        (fire.state === 'started' && fire.runId === null)
+      ) {
+        continue;
+      }
+      const run =
+        fire.runId === null ? null : await this.runDao.getById(fire.runId, em);
+      if (run === null || run.archivedAt !== null) {
+        finished.push(fire.id);
+      }
+    }
+    return finished;
+  }
+
+  async page(
+    scheduleId: string,
+    before: Date | null,
+    limit: number,
+  ): Promise<{ fires: ScheduleFireWire[]; more: boolean }> {
+    const rows = await this.fireDao.page(scheduleId, before, limit + 1);
+    const shown = rows.slice(0, limit);
+    const live = await this.runDao.existingIds(
+      shown.flatMap((fire) => (fire.runId === null ? [] : [fire.runId])),
+    );
+    return {
+      fires: shown.map((fire) => this.toWire(fire, live)),
+      more: rows.length > limit,
+    };
+  }
+
+  private async claimDueNow(
+    now: Date,
+  ): Promise<{ fires: DueScheduleFire[]; anyEnabled: boolean }> {
+    const em = this.em.fork();
+    const zone = currentTimeZone();
+    const timed = await this.schedules.listTimed(em);
+    const changed = new Map<string, 'fired' | 'skipped' | 'missed'>();
+    for (const schedule of timed) {
+      if (schedule.nextFireZone !== zone) {
+        schedule.nextFireAt = nextFireAfter(repeatOf(schedule), now);
+        schedule.nextFireZone = zone;
+        continue;
+      }
+      const due = schedule.nextFireAt;
+      if (due === null || due > now) {
+        continue;
+      }
+      const repeat = repeatOf(schedule);
+      if (now.getTime() - due.getTime() > SCHEDULE_MISSED_GRACE_MS) {
+        await this.markMissed(
+          em,
+          schedule,
+          due,
+          1 + missedFiresBetween(repeat, due, now),
+        );
+        changed.set(schedule.id, 'missed');
+      } else if (
+        (await this.fireDao.claimedOf(schedule.id, em)) !== null ||
+        (await this.runs.previousRunBusy(schedule.id, em))
+      ) {
+        this.record(em, schedule, due, 'skipped', SKIPPED_BUSY_REASON);
+        changed.set(schedule.id, 'skipped');
+      } else {
+        this.record(em, schedule, due, 'claimed', null);
+        changed.set(schedule.id, 'fired');
+      }
+      schedule.nextFireAt = nextFireAfter(repeat, now);
+      if (repeat.kind === 'once') {
+        schedule.enabled = false;
+      }
+    }
+    await em.flush();
+    const due = await this.handOut(em, now);
+    for (const [scheduleId, reason] of changed) {
+      this.events.publish({ scheduleId, reason });
+    }
+    return {
+      fires: due,
+      anyEnabled: timed.some((schedule) => schedule.enabled) || due.length > 0,
+    };
+  }
+
+  /**
+   * The claimed fires main should start. One claimed longer ago than the
+   * grace was never started — Geniro quit mid-start — and is missed instead.
+   */
+  private async handOut(
+    em: EntityManager,
+    now: Date,
+  ): Promise<DueScheduleFire[]> {
+    const stalled = await this.fireDao.listStartedWithoutRun(
+      new Date(now.getTime() - SCHEDULE_MISSED_GRACE_MS),
+      em,
+    );
+    for (const fire of stalled) {
+      fire.state = 'failed';
+      fire.reason = 'Geniro stopped while it was starting';
+    }
+    const claimed = await this.fireDao.listClaimed(em);
+    const out: DueScheduleFire[] = [];
+    const stale: string[] = [];
+    for (const fire of claimed) {
+      const schedule = await this.schedules.find(fire.scheduleId, em);
+      const project =
+        schedule === null
+          ? null
+          : await this.projectDao.getById(schedule.projectId, em);
+      if (schedule === null || project === null) {
+        fire.state = 'failed';
+        fire.reason = 'its schedule or project was deleted';
+        continue;
+      }
+      if (now.getTime() - fire.createdAt.getTime() > SCHEDULE_MISSED_GRACE_MS) {
+        fire.state = 'missed';
+        fire.reason = 'Geniro could not start it in time';
+        fire.missedCount = 1;
+        const streak = schedule.missedDueAt !== null;
+        await this.markMissed(em, schedule, fire.dueAt, 0);
+        if (streak) {
+          schedule.missedCount += 1;
+        }
+        stale.push(schedule.id);
+        continue;
+      }
+      out.push({
+        fireId: fire.id,
+        scheduleId: schedule.id,
+        scheduleName: schedule.name,
+        projectId: project.id,
+        folder: project.folder,
+        dueAt: fire.dueAt.toISOString(),
+        branch: scheduleBranchName(schedule.name, fire.dueAt),
+      });
+    }
+    await em.flush();
+    for (const scheduleId of stale) {
+      this.events.publish({ scheduleId, reason: 'missed' });
+    }
+    return out;
+  }
+
+  private async startNow(
+    fireId: string,
+    input: StartScheduleFireInput,
+  ): Promise<ScheduleFireWire> {
+    const fire = await this.fireDao.read(fireId);
+    if (fire === null) {
+      throw new NotFoundException(
+        'SCHEDULE_FIRE_NOT_FOUND',
+        `no fire ${fireId}`,
+      );
+    }
+    if (
+      !(await this.fireDao.transition(fireId, 'claimed', {
+        state: 'started',
+        branch: input.branch,
+      }))
+    ) {
+      throw new ConflictException(
+        'SCHEDULE_FIRE_TAKEN',
+        `fire ${fireId} is not waiting to be started`,
+      );
+    }
+    const em = this.em.fork();
+    const schedule = await this.schedules.find(fire.scheduleId, em);
+    if (schedule === null) {
+      await this.fireDao.transition(fireId, 'started', {
+        state: 'failed',
+        reason: 'its schedule was deleted',
+      });
+      throw new NotFoundException(
+        'SCHEDULE_NOT_FOUND',
+        `no schedule ${fire.scheduleId}`,
+      );
+    }
+    const at = scheduleTimeLabel(fire.dueAt);
+    const place =
+      input.branch === null ? 'project folder' : `branch ${input.branch}`;
+    let runId: string;
+    try {
+      ({ runId } = await this.taskRuns.startProjectRun({
+        projectId: schedule.projectId,
+        title: `${schedule.name} — ${at}`,
+        prompt: schedule.prompt,
+        target: {
+          ...targetOf(schedule),
+          modelParameters: schedule.modelParameters,
+        },
+        startedBy: 'schedule',
+        schedule: {
+          scheduleId: schedule.id,
+          fireId,
+          worktree: input.branch !== null,
+          firstRow: `Scheduled run of '${schedule.name}' · ${at} · ${place}`,
+        },
+        startSha: input.startSha,
+        startDirty: input.startDirty,
+        customInstructions: input.customInstructions,
+        replyLanguage: input.replyLanguage,
+        agentOptions: input.agentOptions,
+      }));
+    } catch (error) {
+      await this.fireDao.transition(fireId, 'started', {
+        state: 'failed',
+        reason: error instanceof Error ? error.message : String(error),
+      });
+      await this.countFailure(schedule.id);
+      throw error;
+    }
+    await this.fireDao.linkRun(fireId, runId);
+    schedule.missedDueAt = null;
+    schedule.missedCount = 0;
+    schedule.missedNotifiedAt = null;
+    await em.flush();
+    this.events.publish({ scheduleId: schedule.id, reason: 'fired' });
+    void this.runs.archiveBeyondKept(schedule.id).catch((error: unknown) => {
+      this.logger.warn(
+        `could not put away old chats of schedule ${schedule.id}: ${error instanceof Error ? error.message : String(error)}`,
+      );
+    });
+    const started = await this.fireDao.read(fireId);
+    return this.toWire(started ?? fire, new Set([runId]));
+  }
+
+  /** A failed start or run: the streak grows, and at the threshold the schedule pauses. */
+  async countFailure(scheduleId: string): Promise<void> {
+    if (await this.schedules.recordFailure(scheduleId)) {
+      this.events.publish({ scheduleId, reason: 'paused' });
+    } else {
+      this.events.publish({ scheduleId, reason: 'settled' });
+    }
+  }
+
+  /**
+   * One missed marker per streak: the first missed fire starts it with a
+   * history row, later ones add to its count.
+   */
+  private async markMissed(
+    em: EntityManager,
+    schedule: Schedule,
+    due: Date,
+    count: number,
+  ): Promise<void> {
+    if (schedule.missedDueAt === null) {
+      schedule.missedDueAt = due;
+      schedule.missedCount = Math.max(count, 1);
+      schedule.missedNotifiedAt = null;
+      if (count > 0) {
+        const row = this.record(
+          em,
+          schedule,
+          due,
+          'missed',
+          'Geniro was closed',
+        );
+        row.missedCount = count;
+      }
+      return;
+    }
+    schedule.missedCount += count;
+    const row = await this.fireDao.missedSince(
+      schedule.id,
+      schedule.missedDueAt,
+      em,
+    );
+    if (row !== null) {
+      row.missedCount += count;
+    }
+  }
+
+  private record(
+    em: EntityManager,
+    schedule: Schedule,
+    dueAt: Date,
+    state: ScheduleFire['state'],
+    reason: string | null,
+  ): ScheduleFire {
+    const fire = Object.assign(new ScheduleFire(), {
+      scheduleId: schedule.id,
+      dueAt,
+      state,
+      reason,
+    });
+    em.persist(fire);
+    return fire;
+  }
+
+  private toWire(
+    fire: ScheduleFire,
+    liveRuns: ReadonlySet<string>,
+  ): ScheduleFireWire {
+    return {
+      id: fire.id,
+      scheduleId: fire.scheduleId,
+      dueAt: fire.dueAt.toISOString(),
+      state: fire.state,
+      reason: fire.reason,
+      runId:
+        fire.runId !== null && liveRuns.has(fire.runId) ? fire.runId : null,
+      branch: fire.branch,
+      missedCount: fire.missedCount,
+      createdAt: fire.createdAt.toISOString(),
+    };
+  }
+
+  private serialized<T>(work: () => Promise<T>): Promise<T> {
+    const next = this.queue.then(work, work);
+    this.queue = next.catch(() => undefined);
+    return next;
+  }
+}

@@ -2,6 +2,7 @@ import type { ChatApprovalMode } from '../../agents/chat.types';
 import { readModelParameters } from '../../agents/utils/model-parameters';
 import type { AgentKind } from '../../runs/runs.types';
 import type {
+  RunTargetLevel,
   RunTargetProblem,
   RunTargetProblemReason,
   RunTargetResolution,
@@ -86,25 +87,6 @@ export function isRunTargetProblem(
   resolution: RunTargetResolution,
 ): resolution is RunTargetProblem {
   return resolution.kind === 'problem';
-}
-
-/**
- * One rung of the resolution: a request, a card, or a project.
- *
- * All three carry the same six fields, which is what lets them be read as a
- * list rather than as three hand-written `??` chains — the shape that let
- * `input.model ?? project.model` hand a cursor model to a claude run.
- */
-export interface RunTargetLevel {
-  agentKind?: AgentKind | null;
-  model?: string | null;
-  effort?: string | null;
-  contextWindow?: string | null;
-  /** JSON `{parameterId: value}`, as the project row stores it. */
-  modelParameters?: string | null;
-  approval?: ChatApprovalMode | null;
-  configDir?: string | null;
-  teamSlug?: string | null;
 }
 
 /**

@@ -46,6 +46,16 @@ const EXAMPLES: readonly { label: string; hash: string; route: Route }[] = [
     route: { view: 'tasks', projectId: null },
   },
   {
+    label: 'the scheduled list',
+    hash: '#/scheduled',
+    route: { view: 'scheduled', scheduleId: null },
+  },
+  {
+    label: 'one schedule',
+    hash: '#/scheduled/sched-1',
+    route: { view: 'scheduled', scheduleId: 'sched-1' },
+  },
+  {
     label: 'settings',
     hash: '#/settings',
     route: { view: 'settings', section: null },

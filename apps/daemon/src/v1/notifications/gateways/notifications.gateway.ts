@@ -44,6 +44,7 @@ import { LessonsEventBus } from '../../lessons/services/lessons-events.bus';
 import { MemoryEventBus } from '../../memory/services/memory-events.bus';
 import { PluginEventBus } from '../../plugins/services/plugin-events.bus';
 import { ProjectEventBus } from '../../projects/services/project-events.bus';
+import { ScheduleEventBus } from '../../schedules/services/schedule-events.bus';
 import { ShareEventBus } from '../../shares/services/share-events.bus';
 import { UsageEventBus } from '../../stats/services/usage-events.bus';
 import { SystemAnalysisEventBus } from '../../system-analysis/services/system-analysis-events.bus';
@@ -200,6 +201,7 @@ export class NotificationsGateway
   private commandCenterSubscription?: Subscription;
   private commandCenterContactSubscription?: Subscription;
   private projectSubscription?: Subscription;
+  private scheduleSubscription?: Subscription;
   private resourceAlertSubscription?: Subscription;
   /**
    * Debug fan-out failures, counted rather than logged.
@@ -234,6 +236,7 @@ export class NotificationsGateway
     @Optional() private readonly embeddings?: EmbeddingIndexService,
     @Optional() private readonly plugins?: PluginEventBus,
     @Optional() private readonly cardReports?: CardReportsService,
+    @Optional() private readonly schedules?: ScheduleEventBus,
   ) {}
 
   afterInit(server: Server): void {
@@ -540,6 +543,21 @@ export class NotificationsGateway
       error: (err: unknown) =>
         this.logger.error(`project event bus errored: ${String(err)}`),
     });
+    // A schedule write or fire goes to every client, paired devices included:
+    // the Scheduled page reads it on any of them.
+    this.scheduleSubscription = this.schedules?.allChanges().subscribe({
+      next: (change) => {
+        try {
+          server.emit('schedules_changed', change);
+        } catch (err) {
+          this.logger.error(
+            `failed to broadcast schedules_changed for ${change.scheduleId ?? 'all'}: ${err instanceof Error ? err.message : String(err)}`,
+          );
+        }
+      },
+      error: (err: unknown) =>
+        this.logger.error(`schedule event bus errored: ${String(err)}`),
+    });
     // A DESTROYED run goes to every client, and it is the one announcement
     // whose absence a client cannot recover from on its own.
     //
@@ -665,6 +683,7 @@ export class NotificationsGateway
     this.deltaSubscription?.unsubscribe();
     this.statusSubscription?.unsubscribe();
     this.taskSubscription?.unsubscribe();
+    this.scheduleSubscription?.unsubscribe();
     this.shareSubscription?.unsubscribe();
     this.memorySubscription?.unsubscribe();
     this.lessonsSubscription?.unsubscribe();

@@ -1179,6 +1179,49 @@ export function parseProjectsChanged(
     : null;
 }
 
+/** What a schedule write was. */
+export type ScheduleChangeReason =
+  'saved' | 'deleted' | 'fired' | 'skipped' | 'missed' | 'paused' | 'settled';
+
+const SCHEDULE_CHANGE_REASONS: readonly string[] = [
+  'saved',
+  'deleted',
+  'fired',
+  'skipped',
+  'missed',
+  'paused',
+  'settled',
+];
+
+/** One schedule written, fired, skipped, missed, paused or settled; null id = many. */
+export interface SchedulesChangedEvent {
+  scheduleId: string | null;
+  reason: ScheduleChangeReason;
+}
+
+/**
+ * Read a `schedules_changed` payload, or null when it is not one.
+ *
+ * TWIN PARSER: mirrors the daemon's `SchedulesChangedEvent`
+ * (`apps/daemon/src/v1/schedules/schedules.types.ts`). Change one and change the other.
+ */
+export function parseSchedulesChanged(
+  data: unknown,
+): SchedulesChangedEvent | null {
+  if (typeof data !== 'object' || data === null) {
+    return null;
+  }
+  const { scheduleId, reason } = data as Record<string, unknown>;
+  if (
+    (scheduleId !== null && typeof scheduleId !== 'string') ||
+    typeof reason !== 'string' ||
+    !SCHEDULE_CHANGE_REASONS.includes(reason)
+  ) {
+    return null;
+  }
+  return { scheduleId, reason: reason as ScheduleChangeReason };
+}
+
 /** One write to the shared memory — never an entry's text. */
 export interface MemoryChangedEvent {
   /** Null for a change to many entries at once. */
@@ -1637,6 +1680,9 @@ export class DaemonClient {
   private readonly projectsChangedListeners = new Set<
     (event: ProjectsChangedEvent) => void
   >();
+  private readonly schedulesChangedListeners = new Set<
+    (event: SchedulesChangedEvent) => void
+  >();
   private readonly joinWaiters = new Map<string, Set<JoinWaiter>>();
   private readonly debugListeners = new Set<(entry: DebugLogEntry) => void>();
   /**
@@ -1835,6 +1881,14 @@ export class DaemonClient {
         if (project) {
           for (const listener of this.projectsChangedListeners) {
             listener(project);
+          }
+        }
+      }
+      if (event === 'schedules_changed') {
+        const schedule = parseSchedulesChanged(data);
+        if (schedule) {
+          for (const listener of this.schedulesChangedListeners) {
+            listener(schedule);
           }
         }
       }
@@ -2109,6 +2163,16 @@ export class DaemonClient {
     this.projectsChangedListeners.add(listener);
     return () => {
       this.projectsChangedListeners.delete(listener);
+    };
+  }
+
+  /** Subscribe to every schedule write, client-wide like {@link onProjectsChanged}. */
+  onSchedulesChanged(
+    listener: (event: SchedulesChangedEvent) => void,
+  ): () => void {
+    this.schedulesChangedListeners.add(listener);
+    return () => {
+      this.schedulesChangedListeners.delete(listener);
     };
   }
 

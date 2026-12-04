@@ -312,6 +312,10 @@ const api: GeniroApi = {
     ipcRenderer.invoke(IPC.settleTaskWorktree, taskId) as ReturnType<
       GeniroApi['settleTaskWorktree']
     >,
+  nudgeSchedules: () =>
+    ipcRenderer.invoke(IPC.nudgeSchedules) as ReturnType<
+      GeniroApi['nudgeSchedules']
+    >,
   switchBranch: (dir, branch) =>
     ipcRenderer.invoke(IPC.switchBranch, dir, branch) as ReturnType<
       GeniroApi['switchBranch']

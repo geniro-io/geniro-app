@@ -3,7 +3,7 @@ export function askUserQuestionInstructions(answeringACall: boolean): string {
   return (
     'Ask the USER a multiple-choice question and WAIT for their answer. ' +
     'Use it whenever you put a question to the user, EVERY question: a choice between options, a confirmation before a step ("commit and open a PR?"), a clarification of the task, a decision only they can make — instead of asking in your reply text: a question in text does not mark the thread as waiting on them and gives them no card to answer on. ' +
-    'Put all the questions you have into ONE call, each with 2–4 options and your recommended one first. ' +
+    'Put all the questions you have into ONE call: one question per decision (two decisions are two questions, never one question mixing their options), each with 2–4 options and your recommended one first. Do not repeat the questions or options in your reply text — the card shows them. ' +
     'Do NOT use it for questions you can answer yourself from the code or your instructions, and never to check in on something already decided. ' +
     (answeringACall
       ? 'You are answering a call, so the question goes to the agent that called you, which answers it or puts it to the user; ' +

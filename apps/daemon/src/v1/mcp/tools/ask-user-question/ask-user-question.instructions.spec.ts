@@ -17,6 +17,18 @@ describe('askUserQuestionInstructions', () => {
   );
 
   it.each([true, false])(
+    'answeringACall=%s: one question per decision, and the reply repeats none of them',
+    (answeringACall) => {
+      const text = askUserQuestionInstructions(answeringACall);
+
+      expect(text).toContain('one question per decision');
+      expect(text).toContain(
+        'Do not repeat the questions or options in your reply text',
+      );
+    },
+  );
+
+  it.each([true, false])(
     'answeringACall=%s: keeps its page rule and drops the old scope',
     (answeringACall) => {
       const text = askUserQuestionInstructions(answeringACall);

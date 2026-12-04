@@ -127,7 +127,9 @@ export function ScheduleEditor({
             placeholder="Morning dependency check"
             onChange={(event) => patch({ name: event.target.value })}
           />
-          <FieldError>{errors.name}</FieldError>
+          {errors.name === undefined ? null : (
+            <FieldError>{errors.name}</FieldError>
+          )}
         </Field>
 
         <Field label="Project">
@@ -145,7 +147,9 @@ export function ScheduleEditor({
             ]}
             onValueChange={(projectId) => patch({ projectId })}
           />
-          <FieldError>{errors.project}</FieldError>
+          {errors.project === undefined ? null : (
+            <FieldError>{errors.project}</FieldError>
+          )}
         </Field>
 
         <Field label="Prompt" htmlFor="schedule-prompt">
@@ -160,7 +164,9 @@ export function ScheduleEditor({
             invalid={errors.prompt !== undefined}
             onChange={(prompt) => patch({ prompt })}
           />
-          <FieldError>{errors.prompt}</FieldError>
+          {errors.prompt === undefined ? null : (
+            <FieldError>{errors.prompt}</FieldError>
+          )}
         </Field>
 
         <Field label="Runs as">
@@ -264,7 +270,9 @@ export function ScheduleEditor({
               {hourlyNote(draft.time, draft.everyHours)}
             </p>
           ) : null}
-          <FieldError>{errors.when}</FieldError>
+          {errors.when === undefined ? null : (
+            <FieldError>{errors.when}</FieldError>
+          )}
         </Field>
 
         <Field label="Approval">

@@ -74,8 +74,8 @@ export function ScheduleFireRow({
             </Button>
           )}
           {fire.branch === null ? null : (
-            <span className="flex min-w-0 items-center gap-[4px]">
-              <code className="min-w-0 truncate type-mono text-muted-foreground">
+            <span className="flex min-w-0 flex-1 items-center gap-[4px]">
+              <code className="min-w-0 flex-1 truncate type-mono text-muted-foreground">
                 {fire.branch}
               </code>
               <CopyButton text={fire.branch} label="Copy branch name" />

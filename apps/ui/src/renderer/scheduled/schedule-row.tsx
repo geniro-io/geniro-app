@@ -82,7 +82,7 @@ function Fact({
   children: React.ReactNode;
 }): React.JSX.Element {
   return (
-    <div className="flex min-w-[116px] flex-col gap-[3px]">
+    <div className="flex w-[132px] shrink-0 flex-col gap-[3px]">
       <dt className="text-[11px] leading-none text-hint">{label}</dt>
       <dd className="m-0 text-[12.5px] leading-[16px] text-foreground">
         {children}
@@ -150,7 +150,7 @@ export function ScheduleRow({
           </Fact>
           <Fact label="Next run">{nextRunWord(schedule)}</Fact>
         </dl>
-        <div className="flex items-center gap-[4px]">
+        <div className="flex w-[196px] shrink-0 items-center gap-[4px]">
           <ScheduleButtons
             schedule={schedule}
             busy={busy}
@@ -160,6 +160,7 @@ export function ScheduleRow({
           <RowActionsMenu
             label={`Actions for ${schedule.name}`}
             items={SCHEDULE_MENU_ITEMS}
+            className="ml-auto"
             onSelect={(value) =>
               actions.onMenu(schedule, value as ScheduleMenuAction)
             }

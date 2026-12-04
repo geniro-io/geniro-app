@@ -570,8 +570,8 @@ import {
   waitReadings,
   waitsOnUser,
 } from './waiting';
-import { WaitingStatus } from './waiting-status';
 import { WaitingMessagesStrip } from './waiting-messages-strip';
+import { WaitingStatus } from './waiting-status';
 import { WherePill, type WhereProject } from './where-pill';
 import { WhoChip } from './who-chip';
 import { type WorkingAgentRow, workingAgentRows } from './working-agents';
@@ -10292,8 +10292,9 @@ export function Chats({
       !section.system &&
       groups.length > 0 &&
       section.runs.length > 0;
+    // A quick filter opens the System section, whose owed chats it counts.
     const sectionCollapsed = section.system
-      ? !systemOpen
+      ? !systemOpen && listFilter === 'all'
       : ungroupedLabel && !ungroupedOpen;
     return {
       ...section,

@@ -208,7 +208,9 @@ export function waitCounts(
 }
 
 /** The threads that wait on the user, by id. */
-export function owedRunIds(ranked: readonly WaitReading[]): ReadonlySet<string> {
+export function owedRunIds(
+  ranked: readonly WaitReading[],
+): ReadonlySet<string> {
   return new Set(
     ranked
       .filter((reading) => waitsOnUser(reading.state))

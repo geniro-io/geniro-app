@@ -282,6 +282,18 @@ describe('an opened call row', () => {
       '[data-slot="call-steps-toggle"]',
     )!;
     expect(toggle.getAttribute('aria-expanded')).toBe('false');
+    expect(
+      [...toggle.classList]
+        .filter((name) => name.startsWith('pointer-coarse:'))
+        .sort(),
+    ).toEqual([
+      'pointer-coarse:-mb-[6px]',
+      'pointer-coarse:-mt-[14px]',
+      'pointer-coarse:-mx-[8px]',
+      'pointer-coarse:pb-[6px]',
+      'pointer-coarse:pt-[14px]',
+      'pointer-coarse:px-[8px]',
+    ]);
     expect(container.querySelector('[data-slot="call-step"]')).toBeNull();
     act(() => toggle.click());
     expect(toggle.getAttribute('aria-expanded')).toBe('true');

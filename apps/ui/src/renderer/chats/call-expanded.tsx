@@ -211,7 +211,7 @@ export const CallSteps = memo(function CallSteps({
             aria-expanded={fold.open}
             data-slot="call-steps-toggle"
             onClick={fold.toggle}
-            className="inline-flex items-center gap-[4px] rounded-sm tracking-wide text-muted-foreground uppercase transition-colors focus-outline hover:text-foreground">
+            className="inline-flex items-center gap-[4px] rounded-sm tracking-wide text-muted-foreground uppercase transition-colors focus-outline hover:text-foreground pointer-coarse:-mx-[8px] pointer-coarse:-mt-[14px] pointer-coarse:-mb-[6px] pointer-coarse:px-[8px] pointer-coarse:pt-[14px] pointer-coarse:pb-[6px]">
             <ChevronRight
               aria-hidden="true"
               className={cn(

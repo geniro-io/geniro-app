@@ -15,6 +15,7 @@ export type Route =
   | { view: 'chats'; runId: string | null }
   | { view: 'teams'; slug: string | null }
   | { view: 'tasks'; projectId: string | null }
+  | { view: 'scheduled'; scheduleId: string | null }
   | { view: 'projects'; projectId: string | null }
   | { view: 'knowledge'; documentId: string | null }
   | { view: 'command-center' }
@@ -63,6 +64,8 @@ export function parseRoute(hash: string): Route | null {
         return { view: 'teams', slug: id };
       case 'tasks':
         return { view: 'tasks', projectId: id };
+      case 'scheduled':
+        return { view: 'scheduled', scheduleId: id };
       case 'projects':
         return { view: 'projects', projectId: id };
       case 'knowledge':
@@ -85,6 +88,8 @@ export function parseRoute(hash: string): Route | null {
       return { view: 'teams', slug: null };
     case 'tasks':
       return { view: 'tasks', projectId: null };
+    case 'scheduled':
+      return { view: 'scheduled', scheduleId: null };
     case 'projects':
       return { view: 'projects', projectId: null };
     case 'knowledge':
@@ -119,6 +124,8 @@ function idOf(route: Route): string | null {
     case 'tasks':
     case 'projects':
       return route.projectId;
+    case 'scheduled':
+      return route.scheduleId;
     case 'knowledge':
       return route.documentId;
     case 'settings':

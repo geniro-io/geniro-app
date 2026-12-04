@@ -19,6 +19,7 @@ import {
   type Middleware,
   PluginsApi,
   ProjectsApi,
+  SchedulesApi,
   SharesApi,
   StatsApi,
   StorageApi,
@@ -288,6 +289,8 @@ export interface DaemonApis {
   stats: StatsApi;
   /** The folders a task board is scoped to (`/v1/projects`). */
   projects: ProjectsApi;
+  /** Recurring and one-off agent runs (`/v1/schedules`). */
+  schedules: SchedulesApi;
   /**
    * The cards on a board (`/v1/tasks`). `moveTaskStatus` is a compare-and-set:
    * it carries the status the caller believes the task is in, and answers
@@ -371,6 +374,7 @@ export function createDaemonApis(handle: DaemonHandle): DaemonApis {
     diagnostics: new DiagnosticsApi(config),
     stats: new StatsApi(config),
     projects: new ProjectsApi(config),
+    schedules: new SchedulesApi(config),
     tasks: new TasksApi(config),
     labelInstructions: new LabelInstructionsApi(config),
     shares: new SharesApi(config),

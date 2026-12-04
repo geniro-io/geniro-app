@@ -618,6 +618,18 @@ export class Run extends TimestampsEntity {
   projectSource: ProjectSource | null = null;
 
   /**
+   * The schedule that opened this run, or null for a run no schedule started.
+   * A plain id like {@link projectId}: deleting the schedule leaves it here,
+   * and every reader asks for the live schedule.
+   */
+  @Property({ type: 'string', nullable: true, index: true })
+  scheduleId: string | null = null;
+
+  /** The one fire of {@link scheduleId} this run was opened for. */
+  @Property({ type: 'string', nullable: true })
+  scheduleFireId: string | null = null;
+
+  /**
    * The run this chat was started to ANALYSE ("Analyze thread"), or null for
    * every other chat.
    *

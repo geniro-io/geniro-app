@@ -79,6 +79,7 @@ const APP: AppStorageUsage = {
       bytes: 1.4 * GB,
       kind: 'worktree',
       taskId: 'task-1',
+      fireId: null,
       branch: 'feat/thing',
       cardFinished: true,
     },

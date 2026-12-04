@@ -303,6 +303,18 @@ A project board for agents. Write a card and hit start, or let **autopilot** pic
 
 ![The tasks board with a card open: its description, its properties and the run configuration it will use; the agent's report is on its Result tab](docs/screenshots/tasks-board.png)
 
+## ⏰ Scheduled tasks
+
+A project's prompt that runs by itself. Open **Scheduled** in the rail (on a phone, **More**).
+
+- **A prompt, a time, a project.** A schedule belongs to a project and repeats once, every day, on weekdays, every week, every N hours (1 to 23) or never (**Manual**: it starts only when you press **Run now**). Times are the Mac's local time. It runs as the project's default agent or team, or as an agent or team of its own, with an approval mode of its own: Auto by default, or Accept edits, Ask or Plan; a team's members each keep theirs.
+- **Every run is a new chat in its own git worktree** and branch, `geniro/sched-<name>-<date>`, cut from the project's current checkout. A project folder that is not a git repository runs in the folder itself. Geniro never deletes the branch; when you archive the chat, what the agent left unsaved is committed to its branch and the worktree goes.
+- **Runs happen only while Geniro is open.** A run whose time passed while Geniro was closed or the Mac slept is not started on its own: the schedule is marked missed, you get a "Missed scheduled run" notification, and **Run now** starts it. Several missed times of one schedule make one marker and one run.
+- **No pile-up.** A run due while the previous one still works, or waits on a question or an approval, is skipped and recorded as such. After 3 failed runs in a row the schedule pauses itself and says why; a usage limit or a stopped app does not count against it.
+- **History and tidying.** Each schedule lists its runs with their result, their chat and their branch. Only the newest 5 chats of a schedule stay open: older ones that are finished and seen are archived. Deleting a schedule keeps its chats and branches.
+- **Agents can propose schedules.** Any chat can read a project's schedules and propose a new one, a change, a pause or a resume; nothing changes until you approve it on a card.
+- **On your phone too**: view, create, edit, pause and press **Run now** from a paired phone; the run itself always starts on the Mac.
+
 ## 🌐 Browser
 
 A browser beside every chat, for your preview stands and any other page.

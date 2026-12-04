@@ -53,9 +53,9 @@ const rows = (el: HTMLElement): HTMLButtonElement[] => [
 ];
 
 describe('MorePage', () => {
-  it('lists Projects, Knowledge, Stats and Settings in order, one row each', () => {
+  it('lists Scheduled, Projects, Knowledge, Stats and Settings in order, one row each', () => {
     expect(rows(render()).map((row) => row.getAttribute('aria-label'))).toEqual(
-      ['Projects', 'Knowledge', 'Stats', 'Settings'],
+      ['Scheduled', 'Projects', 'Knowledge', 'Stats', 'Settings'],
     );
   });
 
@@ -70,6 +70,7 @@ describe('MorePage', () => {
     }
 
     expect(onNavigate.mock.calls).toEqual([
+      ['scheduled'],
       ['projects'],
       ['knowledge'],
       ['stats'],

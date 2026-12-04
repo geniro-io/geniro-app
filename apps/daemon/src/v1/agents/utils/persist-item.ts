@@ -275,6 +275,7 @@ export function runToWire(
     groupId: run.groupId,
     taskId: run.taskId,
     taskIdentifier: run.taskIdentifier,
+    scheduleId: run.scheduleId,
     project: runProjectRefOf(run.projectId, projectName),
     analysisSourceRunId: run.analysisSourceRunId,
     analysisSourceSeq: run.analysisSourceSeq,

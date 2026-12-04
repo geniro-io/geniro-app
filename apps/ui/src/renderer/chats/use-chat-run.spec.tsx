@@ -35,6 +35,7 @@ const run1: ChatRun = {
   id: 'r1',
   status: 'running',
   taskIdentifier: null,
+  scheduleId: null,
   project: null,
   analysisSourceRunId: null,
   analysisSourceSeq: null,

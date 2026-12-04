@@ -50,6 +50,8 @@ import { MemoryModule } from '../memory/memory.module';
 import { MemoryService } from '../memory/services/memory.service';
 import { PluginsModule } from '../plugins/plugins.module';
 import { PluginProposalService } from '../plugins/services/plugin-proposal.service';
+import { SchedulesModule } from '../schedules/schedules.module';
+import { ScheduleProposalsService } from '../schedules/services/schedule-proposals.service';
 import { ShareService } from '../shares/services/share.service';
 import { SharesModule } from '../shares/shares.module';
 import { TeamHistoryService } from '../stats/services/team-history.service';
@@ -99,6 +101,7 @@ import { createMcpTools, MCP_TOOLS } from './tools/mcp-tools';
     LessonsModule,
     SystemAnalysisModule,
     PluginsModule,
+    SchedulesModule,
   ],
   controllers: [McpController],
   providers: [
@@ -143,6 +146,7 @@ import { createMcpTools, MCP_TOOLS } from './tools/mcp-tools';
         teamStore: TeamStoreService,
         teamOverlays: TeamOverlayService,
         teamProposals: TeamProposalService,
+        scheduleProposals: ScheduleProposalsService,
         shares: ShareService,
         threadDelivery: ThreadDeliveryService,
         knowledgeItems: KnowledgeItemsService,
@@ -203,6 +207,7 @@ import { createMcpTools, MCP_TOOLS } from './tools/mcp-tools';
           teamStore,
           teamOverlays,
           teamProposals,
+          scheduleProposals,
           shares,
           threadDelivery,
           knowledgeItems,
@@ -260,6 +265,7 @@ import { createMcpTools, MCP_TOOLS } from './tools/mcp-tools';
         TeamStoreService,
         TeamOverlayService,
         TeamProposalService,
+        ScheduleProposalsService,
         ShareService,
         ThreadDeliveryService,
         KnowledgeItemsService,

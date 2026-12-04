@@ -82,6 +82,7 @@ const APP: AppStorageUsage = {
       bytes: 1.4 * GB,
       kind: 'worktree',
       taskId: 'task-1',
+      fireId: null,
       branch: 'feat/thing',
       cardFinished: true,
     },
@@ -913,6 +914,33 @@ describe('Storage', () => {
     expect(container.textContent).toContain(
       'Kept: it holds unsaved changes — commit or discard them first',
     );
+  });
+
+  it('names a scheduled run’s worktree as one', async () => {
+    getAppStorage.mockResolvedValue({
+      ...APP,
+      worktrees: [
+        {
+          ...APP.worktrees[0]!,
+          name: 'sched-f1',
+          taskId: null,
+          fireId: 'f1',
+          cardFinished: null,
+        },
+      ],
+    });
+    const api = {
+      getStorageUsage: vi.fn(() => Promise.resolve(usage())),
+      getStorageJob: vi.fn(() => Promise.resolve({ job: null })),
+      cleanStorage: vi.fn(),
+    };
+    await act(async () => root.render(<Storage api={api} remote={false} />));
+    await flush();
+
+    await unfold('Task worktrees');
+
+    expect(container.textContent).toContain('a scheduled run');
+    expect(container.textContent).not.toContain('not tracked by the board');
   });
 
   it('shows the failure of a clean-up the daemon refused', async () => {

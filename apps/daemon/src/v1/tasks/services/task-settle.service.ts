@@ -9,8 +9,8 @@ import { AgentEventBus } from '../../agents/services/agent-events.bus';
 import { AgentSessionRegistry } from '../../agents/services/agent-session.registry';
 import { RunIdleReapService } from '../../agents/services/run-idle-reap.service';
 import { RunTeardownService } from '../../agents/services/run-teardown.service';
-import { parseJsonColumn, payloadString } from '../../agents/utils/json-util';
 import { interruptionOf } from '../../agents/utils/run-interruption';
+import { rateLimitEndingOf } from '../../agents/utils/run-rate-limit';
 import { ProjectDao } from '../../projects/dao/project.dao';
 import type { Project } from '../../projects/entity/project.entity';
 import {
@@ -427,23 +427,14 @@ export class TaskSettleService implements OnModuleInit {
     agentKind: AgentKind | null,
     em: EntityManager,
   ): Promise<Date | null> {
-    const last = await this.itemDao.getOne(
-      { runId, kind: 'error' },
-      { orderBy: { seq: 'desc' }, disableIdentityMap: true },
+    const limit = await rateLimitEndingOf(
+      this.itemDao,
+      this.adapters,
+      runId,
+      agentKind,
       em,
     );
-    const message = payloadString(parseJsonColumn(last?.payload), 'message');
-    if (message === null) {
-      return null;
-    }
-    const adapters =
-      agentKind !== null
-        ? [this.adapters.for(agentKind)]
-        : [...this.adapters.all().values()];
-    const limit = adapters
-      .map((adapter) => adapter.failureFrom(message))
-      .find((failure) => failure.class === 'rate_limited');
-    if (limit === undefined) {
+    if (limit === null) {
       return null;
     }
     const now = Date.now();

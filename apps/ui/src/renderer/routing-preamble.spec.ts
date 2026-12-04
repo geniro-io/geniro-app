@@ -15,6 +15,7 @@ const ROUTE_VIEWS: Record<Route['view'], boolean> = {
   chats: true,
   teams: true,
   tasks: true,
+  scheduled: false,
   projects: true,
   knowledge: true,
   'command-center': true,

@@ -1,0 +1,151 @@
+import { EntityManager } from '@mikro-orm/sqlite';
+import { Injectable } from '@nestjs/common';
+import { BaseDao } from '@packages/mikroorm';
+
+import { ScheduleFire } from '../entity/schedule-fire.entity';
+import type { ScheduleFireState } from '../schedules.types';
+
+/** `schedule_fires` — each schedule's history of starts, skips and misses. */
+@Injectable()
+export class ScheduleFireDao extends BaseDao<ScheduleFire> {
+  constructor(em: EntityManager) {
+    super(em, ScheduleFire);
+  }
+
+  read(
+    id: string,
+    em: EntityManager = this.em.fork(),
+  ): Promise<ScheduleFire | null> {
+    return this.getRepo(em).findOne({ id }, { disableIdentityMap: true });
+  }
+
+  listByIds(ids: readonly string[]): Promise<ScheduleFire[]> {
+    return this.getRepo(this.em.fork()).find(
+      { id: { $in: [...ids] } },
+      { disableIdentityMap: true },
+    );
+  }
+
+  /** A schedule's history, newest first, one page before `before`. */
+  page(
+    scheduleId: string,
+    before: Date | null,
+    limit: number,
+  ): Promise<ScheduleFire[]> {
+    return this.getRepo(this.em.fork()).find(
+      {
+        scheduleId,
+        ...(before === null ? {} : { createdAt: { $lt: before } }),
+      },
+      {
+        orderBy: { createdAt: 'desc', id: 'desc' },
+        limit,
+        disableIdentityMap: true,
+      },
+    );
+  }
+
+  /** The newest fire of each schedule named. */
+  async latestOf(
+    scheduleIds: readonly string[],
+  ): Promise<Map<string, ScheduleFire>> {
+    const rows =
+      scheduleIds.length === 0
+        ? []
+        : await this.getRepo(this.em.fork()).find(
+            {
+              scheduleId: { $in: [...scheduleIds] },
+              state: { $ne: 'claimed' },
+            },
+            { orderBy: { createdAt: 'desc' }, disableIdentityMap: true },
+          );
+    const latest = new Map<string, ScheduleFire>();
+    for (const row of rows) {
+      if (!latest.has(row.scheduleId)) {
+        latest.set(row.scheduleId, row);
+      }
+    }
+    return latest;
+  }
+
+  /** The newest fire of a schedule that opened a chat. */
+  latestWithRun(
+    scheduleId: string,
+    em: EntityManager = this.em.fork(),
+  ): Promise<ScheduleFire | null> {
+    return this.getRepo(em).findOne(
+      { scheduleId, runId: { $ne: null } },
+      { orderBy: { createdAt: 'desc' }, disableIdentityMap: true },
+    );
+  }
+
+  /** Every fire of a schedule that opened a chat, newest first. */
+  listWithRuns(scheduleId: string): Promise<ScheduleFire[]> {
+    return this.getRepo(this.em.fork()).find(
+      { scheduleId, runId: { $ne: null } },
+      { orderBy: { createdAt: 'desc' }, disableIdentityMap: true },
+    );
+  }
+
+  listClaimed(em: EntityManager): Promise<ScheduleFire[]> {
+    return this.getRepo(em).find(
+      { state: 'claimed' },
+      { orderBy: { createdAt: 'asc' } },
+    );
+  }
+
+  claimedOf(
+    scheduleId: string,
+    em: EntityManager,
+  ): Promise<ScheduleFire | null> {
+    return this.getRepo(em).findOne({ scheduleId, state: 'claimed' });
+  }
+
+  /** The missed row of the streak that began at `since`. */
+  missedSince(
+    scheduleId: string,
+    since: Date,
+    em: EntityManager,
+  ): Promise<ScheduleFire | null> {
+    return this.getRepo(em).findOne(
+      { scheduleId, state: 'missed', dueAt: { $gte: since } },
+      { orderBy: { createdAt: 'desc' } },
+    );
+  }
+
+  /**
+   * Link a fire to the run it opened, whatever state it has reached: a run
+   * that settles before its start returns has already moved the fire on.
+   */
+  async linkRun(id: string, runId: string): Promise<void> {
+    await this.getRepo(this.em.fork()).nativeUpdate({ id }, { runId });
+  }
+
+  /** Started fires whose run never got linked, older than `before`: the daemon stopped mid-start. */
+  listStartedWithoutRun(
+    before: Date,
+    em: EntityManager,
+  ): Promise<ScheduleFire[]> {
+    return this.getRepo(em).find({
+      state: 'started',
+      runId: null,
+      updatedAt: { $lt: before },
+    });
+  }
+
+  /** Move a fire on only from the state its caller saw; false when it had moved already. */
+  async transition(
+    id: string,
+    from: ScheduleFireState,
+    fields: Partial<
+      Pick<ScheduleFire, 'state' | 'reason' | 'runId' | 'branch'>
+    >,
+  ): Promise<boolean> {
+    return (
+      (await this.getRepo(this.em.fork()).nativeUpdate(
+        { id, state: from },
+        fields,
+      )) === 1
+    );
+  }
+}

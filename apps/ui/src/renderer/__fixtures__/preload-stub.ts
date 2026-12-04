@@ -358,6 +358,10 @@ export function createPreloadStub(
       note('settleTaskWorktree');
       return Promise.resolve({ removed: true, committed: true });
     },
+    nudgeSchedules: (): Promise<void> => {
+      note('nudgeSchedules');
+      return Promise.resolve();
+    },
     switchBranch: (
       _dir: string,
       branch: string,

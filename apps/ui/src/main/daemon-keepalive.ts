@@ -2,8 +2,8 @@ import { io, type Socket } from 'socket.io-client';
 
 import type { DaemonHandle } from '../shared/contracts';
 
-/** Why the daemon is held open: an armed project's autopilot, or an approved thread start waiting. */
-export type KeepAliveReason = 'armed-project' | 'thread-start';
+/** Why the daemon is held open: an armed project's autopilot, an approved thread start waiting, or an enabled schedule. */
+export type KeepAliveReason = 'armed-project' | 'thread-start' | 'schedules';
 
 /**
  * One socket, held open so the daemon does not idle out while the autopilot

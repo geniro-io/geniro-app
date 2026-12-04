@@ -11,6 +11,7 @@ import { LessonsModule } from '../lessons/lessons.module';
 import { MemoryModule } from '../memory/memory.module';
 import { PluginsModule } from '../plugins/plugins.module';
 import { ProjectsModule } from '../projects/projects.module';
+import { SchedulesModule } from '../schedules/schedules.module';
 import { SharesModule } from '../shares/shares.module';
 import { StatsModule } from '../stats/stats.module';
 import { SystemAnalysisModule } from '../system-analysis/system-analysis.module';
@@ -54,6 +55,7 @@ import { WsPresenceService } from './services/ws-presence.service';
     BackgroundJobsModule,
     SystemAnalysisModule,
     CommandCenterModule,
+    SchedulesModule,
   ],
   providers: [NotificationsGateway, WsPresenceService],
   // Exported for the idle shutdown: "is anyone connected?" is a fact only this

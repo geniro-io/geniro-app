@@ -421,6 +421,17 @@ describe('notificationSchema', () => {
         .success,
     ).toBe(false);
   });
+
+  it('takes a schedule banner with no thread only when it names its schedule', () => {
+    const missed = { ...banner, kind: 'scheduled-missed', runId: '' };
+    expect(
+      notificationSchema.safeParse({ ...missed, scheduleId: 's1' }).success,
+    ).toBe(true);
+    expect(notificationSchema.safeParse(missed).success).toBe(false);
+    expect(
+      notificationSchema.safeParse({ ...banner, scheduleId: 's1' }).success,
+    ).toBe(false);
+  });
 });
 
 describe('settingsDeepPatchSchema', () => {

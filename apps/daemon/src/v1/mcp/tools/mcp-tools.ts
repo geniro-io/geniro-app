@@ -42,6 +42,7 @@ import type { LessonCheckService } from '../../lessons/services/lesson-check.ser
 import type { LessonFilingService } from '../../lessons/services/lesson-filing.service';
 import type { MemoryService } from '../../memory/services/memory.service';
 import type { PluginProposalService } from '../../plugins/services/plugin-proposal.service';
+import type { ScheduleProposalsService } from '../../schedules/services/schedule-proposals.service';
 import type { ShareService } from '../../shares/services/share.service';
 import type { TeamHistoryService } from '../../stats/services/team-history.service';
 import type { SystemAnalysisHistoryService } from '../../system-analysis/services/system-analysis-history.service';
@@ -83,6 +84,7 @@ import { KnowledgeSaveTool } from './knowledge-save/knowledge-save.tool';
 import { KnowledgeSearchTool } from './knowledge-search/knowledge-search.tool';
 import { ListAgentThreadsTool } from './list-agent-threads/list-agent-threads.tool';
 import { ListMonitorsTool } from './list-monitors/list-monitors.tool';
+import { ListSchedulesTool } from './list-schedules/list-schedules.tool';
 import { ListThreadsTool } from './list-threads/list-threads.tool';
 import { MarkRecommendationsTool } from './mark-recommendations/mark-recommendations.tool';
 import { MemoryFeedbackTool } from './memory-feedback/memory-feedback.tool';
@@ -99,6 +101,7 @@ import { NoteThreadTool } from './note-thread/note-thread.tool';
 import { NotifyUserTool } from './notify-user/notify-user.tool';
 import { ProposeLessonsTool } from './propose-lessons/propose-lessons.tool';
 import { ProposePlanTool } from './propose-plan/propose-plan.tool';
+import { ProposeScheduleTool } from './propose-schedule/propose-schedule.tool';
 import { ProposeTeamTool } from './propose-team/propose-team.tool';
 import { PublishActionTool } from './publish-action/publish-action.tool';
 import { ReadAnalyzedThreadTool } from './read-analyzed-thread/read-analyzed-thread.tool';
@@ -183,6 +186,7 @@ export interface McpToolDeps {
   teamStore: TeamStoreService;
   teamOverlays: TeamOverlayService;
   teamProposals: TeamProposalService;
+  scheduleProposals: ScheduleProposalsService;
   chatTeams: ChatTeamService;
   /** Checks `ask_user_question`'s `artifacts`; optional for the positional specs. */
   questionPages?: QuestionAttachmentsService;
@@ -290,6 +294,8 @@ function allMcpTools(deps: McpToolDeps): McpTool[] {
       deps.teamProposals,
     ),
     new RunTeamTool(deps.teamGate, deps.teamProposals, deps.chatTeams),
+    new ListSchedulesTool(deps.teamGate, deps.scheduleProposals),
+    new ProposeScheduleTool(deps.teamGate, deps.scheduleProposals),
     new ReadAnalyzedThreadTool(
       deps.analysis,
       deps.threads,

@@ -1303,20 +1303,30 @@ export const CHAT_LIST_WIDTH = 280;
  * a reflection's card landing with lessons saved or waiting on the user.
  */
 export type RunNotificationKind =
-  'question' | 'turn-end' | 'share-sign-in' | 'resource-alert' | 'lessons';
+  | 'question'
+  | 'turn-end'
+  | 'share-sign-in'
+  | 'resource-alert'
+  | 'lessons'
+  | 'scheduled-missed'
+  | 'scheduled-paused';
 
 /**
  * Where a clicked notification leads. A run opens its chat; the search-model
- * banner opens Settings → Search.
+ * banner opens Settings → Search; a schedule's banner opens that schedule.
  */
 export type NotificationActivation =
-  { kind: 'run'; runId: string } | { kind: 'settings'; section: 'search' };
+  | { kind: 'run'; runId: string }
+  | { kind: 'settings'; section: 'search' }
+  | { kind: 'schedule'; scheduleId: string };
 
 /** One notification the renderer asks main to post. */
 export interface RunNotification {
   kind: RunNotificationKind;
   /** The run it is about — clicking the banner opens this chat. */
   runId: string;
+  /** The schedule a scheduled-* banner is about; clicking it opens the schedule instead. */
+  scheduleId?: string;
   /** The thread's sidebar label, so the banner names which chat. */
   title: string;
   /** One line under the title. */
@@ -2448,6 +2458,11 @@ export interface GeniroApi {
    */
   settleTaskWorktree(taskId: string): Promise<TaskWorktreeSettleResult>;
   /**
+   * Ask main to look for due scheduled fires now rather than at its next tick,
+   * for a schedule just saved or run by hand.
+   */
+  nudgeSchedules(): Promise<void>;
+  /**
    * Settings → Storage: size the data folder's entries the daemon did not
    * claim (its `unclaimed` answer) — the task worktrees one by one, the
    * window's caches, the rest of the app's own files.
@@ -2723,6 +2738,8 @@ export interface StorageWorktree {
   kind: 'worktree' | 'folder' | 'file';
   /** The card it was made for, when the registry records it. */
   taskId: string | null;
+  /** The scheduled run it was made for, when the registry records it. */
+  fireId: string | null;
   branch: string | null;
   /** Whether that card's work is finished; null when unknown or not a card's. */
   cardFinished: boolean | null;
@@ -2797,6 +2814,7 @@ export const IPC = {
   startTaskRun: 'geniro:startTaskRun',
   pruneTaskWorktree: 'geniro:pruneTaskWorktree',
   settleTaskWorktree: 'geniro:settleTaskWorktree',
+  nudgeSchedules: 'geniro:nudgeSchedules',
   openInTerminal: 'geniro:openInTerminal',
   terminalCreate: 'geniro:terminalCreate',
   terminalWrite: 'geniro:terminalWrite',

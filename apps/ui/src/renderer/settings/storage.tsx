@@ -1158,6 +1158,9 @@ function worktreeState(worktree: StorageWorktree): string {
   if (worktree.kind === 'folder') {
     return 'not a git worktree';
   }
+  if (worktree.fireId !== null) {
+    return 'a scheduled run';
+  }
   if (worktree.taskId === null) {
     return 'not tracked by the board';
   }

@@ -991,17 +991,38 @@ export const notificationSchema = z
       'share-sign-in',
       'resource-alert',
       'lessons',
+      'scheduled-missed',
+      'scheduled-paused',
     ]),
     runId: z.string().max(128),
+    scheduleId: z.string().min(1).max(128).optional(),
     title: z.string().min(1).max(120),
     body: z.string().max(240),
     retractable: z.boolean().optional(),
   })
   .refine(
     (notification) =>
-      notification.runId !== '' || notification.kind === 'resource-alert',
-    { message: 'only a resource alert may name no thread', path: ['runId'] },
+      notification.runId !== '' ||
+      notification.kind === 'resource-alert' ||
+      isScheduleNotification(notification.kind),
+    {
+      message: 'only a resource alert or a schedule banner may name no thread',
+      path: ['runId'],
+    },
+  )
+  .refine(
+    (notification) =>
+      isScheduleNotification(notification.kind) ===
+      (notification.scheduleId !== undefined),
+    {
+      message: 'a schedule banner names its schedule, and only it does',
+      path: ['scheduleId'],
+    },
   );
+
+function isScheduleNotification(kind: string): boolean {
+  return kind === 'scheduled-missed' || kind === 'scheduled-paused';
+}
 
 /** The run whose retractable banner is withdrawn — bounded like a post's. */
 export const retractNotificationSchema = z.string().min(1).max(128);

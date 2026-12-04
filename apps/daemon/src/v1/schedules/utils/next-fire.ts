@@ -1,0 +1,179 @@
+interface ScheduleRepeatLike {
+  kind: 'once' | 'daily' | 'weekdays' | 'weekly' | 'hourly' | 'manual';
+  time: string | null;
+  date: string | null;
+  weekday: number | null;
+  everyHours: number | null;
+}
+
+const MINUTE_MS = 60 * 1000;
+const SEARCH_DAYS = 10;
+
+export function nextFireAfter(
+  repeat: ScheduleRepeatLike,
+  after: Date,
+): Date | null {
+  if (repeat.kind === 'manual') {
+    return null;
+  }
+  const start = localDay(after);
+  const lastDay = repeat.kind === 'once' ? 0 : SEARCH_DAYS;
+  if (repeat.kind === 'once') {
+    const fire = firesOn(repeat, localDayOf(repeat.date))[0];
+    return fire !== undefined && fire > after.getTime() ? new Date(fire) : null;
+  }
+  for (let offset = -1; offset <= lastDay; offset += 1) {
+    const found = firesOn(repeat, shiftDay(start, offset)).find(
+      (fire) => fire > after.getTime(),
+    );
+    if (found !== undefined) {
+      return new Date(found);
+    }
+  }
+  return null;
+}
+
+export function missedFiresBetween(
+  repeat: ScheduleRepeatLike,
+  from: Date,
+  to: Date,
+  cap = 10000,
+): number {
+  if (repeat.kind === 'manual') {
+    return 0;
+  }
+  const first = repeat.kind === 'once' ? localDayOf(repeat.date) : null;
+  let day = first ?? shiftDay(localDay(from), -1);
+  const lastDay = first ?? shiftDay(localDay(to), 1);
+  let count = 0;
+  while (dayKey(day) <= dayKey(lastDay)) {
+    for (const fire of firesOn(repeat, day)) {
+      if (fire > from.getTime() && fire <= to.getTime()) {
+        count += 1;
+        if (count >= cap) {
+          return cap;
+        }
+      }
+    }
+    day = shiftDay(day, 1);
+  }
+  return count;
+}
+
+interface Day {
+  year: number;
+  month: number;
+  day: number;
+}
+
+function localDay(at: Date): Day {
+  return { year: at.getFullYear(), month: at.getMonth(), day: at.getDate() };
+}
+
+function localDayOf(date: string | null): Day {
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(date ?? '');
+  if (!match) {
+    return { year: NaN, month: NaN, day: NaN };
+  }
+  return {
+    year: Number(match[1]),
+    month: Number(match[2]) - 1,
+    day: Number(match[3]),
+  };
+}
+
+function shiftDay(day: Day, by: number): Day {
+  const moved = new Date(Date.UTC(day.year, day.month, day.day + by));
+  return {
+    year: moved.getUTCFullYear(),
+    month: moved.getUTCMonth(),
+    day: moved.getUTCDate(),
+  };
+}
+
+function dayKey(day: Day): number {
+  return Date.UTC(day.year, day.month, day.day);
+}
+
+function minutesOf(time: string | null): number | null {
+  const match = /^(\d{1,2}):(\d{2})$/.exec(time ?? '');
+  if (!match) {
+    return null;
+  }
+  const hour = Number(match[1]);
+  const minute = Number(match[2]);
+  return hour > 23 || minute > 59 ? null : hour * 60 + minute;
+}
+
+/** Ascending, distinct fire instants that fall on one local calendar day. */
+function firesOn(repeat: ScheduleRepeatLike, day: Day): number[] {
+  if (Number.isNaN(dayKey(day))) {
+    return [];
+  }
+  const start = minutesOf(repeat.time);
+  if (start === null) {
+    return [];
+  }
+  const weekday = new Date(dayKey(day)).getUTCDay();
+  const slots: number[] = [];
+  switch (repeat.kind) {
+    case 'once':
+    case 'daily':
+      slots.push(start);
+      break;
+    case 'weekdays':
+      if (weekday >= 1 && weekday <= 5) {
+        slots.push(start);
+      }
+      break;
+    case 'weekly':
+      if (weekday === repeat.weekday) {
+        slots.push(start);
+      }
+      break;
+    case 'hourly': {
+      const step = (repeat.everyHours ?? 0) * 60;
+      if (step > 0) {
+        for (let slot = start; slot < 24 * 60; slot += step) {
+          slots.push(slot);
+        }
+      }
+      break;
+    }
+    case 'manual':
+      break;
+  }
+  const instants: number[] = [];
+  for (const slot of slots) {
+    const instant = wallToInstant(day, Math.floor(slot / 60), slot % 60);
+    if (instants.length === 0 || instant > instants[instants.length - 1]!) {
+      instants.push(instant);
+    }
+  }
+  return instants;
+}
+
+/**
+ * A wall time inside a spring-forward gap does not exist: it fires at the
+ * gap's end. A repeated wall time resolves to its first occurrence, which is
+ * what the Date constructor picks.
+ */
+function wallToInstant(day: Day, hour: number, minute: number): number {
+  const target = Date.UTC(day.year, day.month, day.day, hour, minute);
+  let instant = new Date(day.year, day.month, day.day, hour, minute).getTime();
+  while (wallOf(instant - MINUTE_MS) >= target) {
+    instant -= MINUTE_MS;
+  }
+  return instant;
+}
+
+function wallOf(instant: number): number {
+  const at = new Date(instant);
+  return Date.UTC(
+    at.getFullYear(),
+    at.getMonth(),
+    at.getDate(),
+    at.getHours(),
+    at.getMinutes(),
+  );
+}

@@ -1333,6 +1333,19 @@ export class RunDao extends BaseDao<Run> {
     await this.getRepo(txEm).nativeUpdate({ id: runId }, { resetWakes: value });
   }
 
+  /** Link a run to the schedule fire that opened it (`Run.scheduleId`). */
+  async linkSchedule(
+    runId: string,
+    scheduleId: string,
+    fireId: string,
+    txEm?: EntityManager,
+  ): Promise<void> {
+    await this.getRepo(txEm).nativeUpdate(
+      { id: runId },
+      { scheduleId, scheduleFireId: fireId },
+    );
+  }
+
   /**
    * Every run holding a promised continue — what the boot rehydration reads,
    * so a daemon restart before the reset does not drop the promise. Archived

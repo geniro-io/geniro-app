@@ -1,5 +1,6 @@
 import {
   BookOpen,
+  CalendarClock,
   ChartColumn,
   Ellipsis,
   FolderGit2,
@@ -24,6 +25,7 @@ export type AppView =
   | 'command-center'
   | 'teams'
   | 'tasks'
+  | 'scheduled'
   | 'projects'
   | 'knowledge'
   | 'stats'
@@ -59,6 +61,12 @@ const ITEM: Record<AppView, NavItem> = {
     shortLabel: 'Tasks',
     icon: KanbanSquare,
   },
+  scheduled: {
+    view: 'scheduled',
+    label: 'Scheduled',
+    shortLabel: 'Scheduled',
+    icon: CalendarClock,
+  },
   projects: {
     view: 'projects',
     label: 'Projects',
@@ -91,6 +99,7 @@ const RAIL_TOP: readonly NavItem[] = [
   ITEM['command-center'],
   ITEM.teams,
   ITEM.tasks,
+  ITEM.scheduled,
   ITEM.projects,
   ITEM.knowledge,
   ITEM.stats,
@@ -116,6 +125,7 @@ export const PHONE_TABS: readonly NavItem[] = [
 
 /** What the phone's More page lists, in its order. */
 export const MORE_ITEMS: readonly NavItem[] = [
+  ITEM.scheduled,
   ITEM.projects,
   ITEM.knowledge,
   ITEM.stats,

@@ -89,7 +89,9 @@ export class NotificationService {
     return this.show(
       notification.title,
       notification.body,
-      { kind: 'run', runId: notification.runId },
+      notification.scheduleId === undefined
+        ? { kind: 'run', runId: notification.runId }
+        : { kind: 'schedule', scheduleId: notification.scheduleId },
       target,
       notification.retractable ? notification.runId : null,
     );

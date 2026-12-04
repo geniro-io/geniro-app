@@ -59,6 +59,8 @@ import {
   settingsWaitForMac,
   wasAppliedByThisWindow,
 } from './resource-change-card';
+import { ScheduleProposalCard } from './schedule-proposal-card';
+import { readScheduleProposal } from './schedule-proposal-payload';
 import {
   type CardFold,
   cardFoldKey,
@@ -1985,6 +1987,7 @@ export function ApprovalCard({
     () => (isTeamProposalTool(toolName) ? readTeamProposal(input) : null),
     [toolName, input],
   );
+  const scheduleProposal = readScheduleProposal(toolName, input);
   // A managed thread's request, relayed into the command center manager's
   // chat: the thread's own card under the thread's name.
   if (relay !== null) {
@@ -2016,6 +2019,22 @@ export function ApprovalCard({
         onRespond={onRespond}
         onOpenTeam={onOpenTeam}
         onOpenProject={onOpenProject}
+      />
+    );
+  }
+  if (scheduleProposal !== null) {
+    return (
+      <ScheduleProposalCard
+        requester={requester}
+        proposal={scheduleProposal}
+        verdict={verdict}
+        verdictTime={verdictTime}
+        answer={answer}
+        outcome={outcome}
+        expired={expired}
+        foldKey={cardFoldKey(requestId)}
+        fold={fold}
+        onRespond={onRespond}
       />
     );
   }

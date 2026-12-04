@@ -1,0 +1,102 @@
+import { vi } from 'vitest';
+
+import type { AgentAdapterRegistry } from '../../agents/services/agent-adapter.registry';
+import { AgentEventBus } from '../../agents/services/agent-events.bus';
+import type { ApprovalRegistry } from '../../agents/services/approval-registry';
+import type { ChatService } from '../../agents/services/chat.service';
+import { ProjectEventBus } from '../../projects/services/project-events.bus';
+import { fakeLiveWork } from '../../tasks/__tests__/fake-live-work';
+import type { TaskRunsService } from '../../tasks/services/task-runs.service';
+import type { SchedulesChangedEvent } from '../schedules.types';
+import { ScheduleEventBus } from '../services/schedule-events.bus';
+import { ScheduleFiresService } from '../services/schedule-fires.service';
+import { ScheduleRunsService } from '../services/schedule-runs.service';
+import { ScheduleSettleService } from '../services/schedule-settle.service';
+import { SchedulesService } from '../services/schedules.service';
+import type { schedulesDb } from './schedules-db';
+
+/**
+ * The schedules services wired over a real database; the doubles stand in for
+ * what lives outside the module: the run starter, live work, the approval
+ * registry, the chat archive and the agent adapters.
+ */
+export function buildSchedules(db: Awaited<ReturnType<typeof schedulesDb>>) {
+  const events = new ScheduleEventBus();
+  const emitted: SchedulesChangedEvent[] = [];
+  events.allChanges().subscribe((event) => emitted.push(event));
+  const projectEvents = new ProjectEventBus();
+  const live = fakeLiveWork();
+  const approvalRuns = new Set<string>();
+  const approvals = {
+    listByRun: (runId: string) => (approvalRuns.has(runId) ? [{}] : []),
+  } as unknown as ApprovalRegistry;
+  const archive = vi.fn(async (_runId: string) => undefined);
+  const chats = { archive } as unknown as ChatService;
+  let started = 0;
+  const startProjectRun = vi.fn(async (_input: unknown) => ({
+    runId: `started-run-${(started += 1)}`,
+  }));
+  const taskRuns = { startProjectRun } as unknown as TaskRunsService;
+  const adapters = {
+    for: () => adapterReadingLimits,
+    all: () => new Map([['claude', adapterReadingLimits]]),
+  } as unknown as AgentAdapterRegistry;
+
+  const schedules = new SchedulesService(
+    db.em,
+    db.scheduleDao,
+    db.fireDao,
+    db.projectDao,
+    db.runDao,
+    projectEvents,
+    events,
+  );
+  const runs = new ScheduleRunsService(
+    db.em,
+    db.runDao,
+    db.fireDao,
+    approvals,
+    live.liveWork,
+    chats,
+  );
+  const fires = new ScheduleFiresService(
+    db.em,
+    db.fireDao,
+    db.projectDao,
+    db.runDao,
+    schedules,
+    runs,
+    taskRuns,
+    events,
+  );
+  const settle = new ScheduleSettleService(
+    db.em,
+    new AgentEventBus(),
+    db.runDao,
+    db.itemDao,
+    adapters,
+    db.fireDao,
+    schedules,
+    fires,
+    events,
+  );
+  return {
+    events,
+    emitted,
+    projectEvents,
+    live,
+    approvalRuns,
+    archive,
+    startProjectRun,
+    schedules,
+    runs,
+    fires,
+    settle,
+  };
+}
+
+const adapterReadingLimits = {
+  failureFrom: (message: string) => ({
+    class: message.includes('usage limit') ? 'rate_limited' : 'unknown',
+  }),
+};

@@ -26,11 +26,17 @@ import { HoverPopover } from '../components/hover-popover';
 import { Button } from '../components/ui/button';
 import { POPOVER_PANEL_SELECTOR } from '../components/ui/popover';
 import { cn } from '../components/ui/utils';
+import { useLatestCallback } from '../components/use-latest-callback';
 import { describeDaemonError } from '../daemon-api';
 import type { AgentThread } from './agent-activity';
+import { SectionLabel } from './block-shell';
 import type { ChangesSummary } from './changes-tree';
 import { RunSettledContext } from './live-row';
-import { MonitorRows } from './monitor-list';
+import {
+  type MonitorGroup,
+  MonitorGroupRows,
+  MonitorRows,
+} from './monitor-list';
 import { revealThreadPullRequests, revealWorkflows } from './panel-flags';
 import { PullRequestListRow, ThreadPullRequestChip } from './pull-request-row';
 import { formatClockTime, formatRelativeTime } from './relative-time';
@@ -373,6 +379,73 @@ export function FolderChangesChip({
   );
 }
 
+/** One thread's pull requests under its name, in a list of several threads'. */
+export interface PullRequestGroup {
+  id: string;
+  name: string;
+  results: readonly PullRequestRefResult[];
+}
+
+const isOpenPullRequest = (row: PullRequestRefResult): boolean =>
+  row.pullRequest?.state === 'open';
+
+function openFirst(
+  results: readonly PullRequestRefResult[],
+): PullRequestRefResult[] {
+  return [
+    ...results.filter(isOpenPullRequest),
+    ...results.filter((row) => !isOpenPullRequest(row)),
+  ];
+}
+
+function PullRequestListChip({
+  results,
+  children,
+}: {
+  results: readonly PullRequestRefResult[];
+  children: (close: () => void, showRepo: boolean) => React.ReactNode;
+}): React.JSX.Element {
+  const open = results.filter(isOpenPullRequest).length;
+  const count = `${results.length} ${results.length === 1 ? 'pull request' : 'pull requests'}`;
+  const summary = open === 0 ? count : `${count} · ${open} open`;
+  const showRepo =
+    new Set(results.map((row) => pullRequestRepositoryKey(row.ref))).size > 1;
+  return (
+    <HoverPopover
+      slot="thread-pull-requests"
+      openOn="click"
+      label={`${summary} — show the list`}
+      title={`Pull requests · ${open} open of ${results.length}`}
+      panelLabel="Pull requests"
+      side="top"
+      align="start"
+      className={SHELF_CHIP_WRAPPER_CLASS}
+      triggerClassName={SHELF_CHIP_TRIGGER_CLASS}
+      panelClassName="w-[24rem] max-w-[calc(100vw-2rem)] p-1.5"
+      trigger={
+        <>
+          <GitPullRequest
+            aria-hidden="true"
+            className={cn(
+              'size-3.5 shrink-0',
+              open > 0 ? 'text-info' : 'text-muted-foreground',
+            )}
+          />
+          <span className="tabular-nums">{count}</span>
+        </>
+      }>
+      {(close) => (
+        <div data-slot="thread-pull-request-list" className="flex flex-col">
+          <p className="m-0 px-2 pt-0.5 pb-1 text-[11px] text-muted-foreground">
+            {summary}
+          </p>
+          {children(close, showRepo)}
+        </div>
+      )}
+    </HoverPopover>
+  );
+}
+
 /**
  * The thread's pull requests as ONE shelf chip.
  *
@@ -385,12 +458,61 @@ export function FolderChangesChip({
 export function ThreadPullRequestChips({
   results,
   outcomes = new Map(),
+  groups,
 }: {
   results: readonly PullRequestRefResult[];
   /** The thread's newest recorded outcome per pull request, as the daemon states it. */
   outcomes?: ReadonlyMap<string, PullRequestOutcome>;
+  /**
+   * Pull requests split per thread, drawn in place of `results` as one block
+   * each under the thread's name — the command center manager's list of what
+   * its threads opened. Empty groups are left out.
+   */
+  groups?: readonly PullRequestGroup[];
 }): React.JSX.Element | null {
   const runId = useContext(ThreadUiMemoryContext);
+  if (groups !== undefined) {
+    const shown = groups.filter((group) => group.results.length > 0);
+    return shown.length === 0 ? null : (
+      <PullRequestListChip results={shown.flatMap((group) => group.results)}>
+        {(_close, showRepo) => (
+          <div className="flex max-h-[26rem] flex-col gap-3 overflow-y-auto overscroll-contain px-0.5">
+            {shown.map((group) => {
+              const open = group.results.filter(isOpenPullRequest).length;
+              return (
+                <section key={group.id} data-slot="pull-request-group">
+                  <SectionLabel>
+                    <span className="flex items-baseline gap-2 px-1.5">
+                      <span
+                        data-slot="pull-request-group-name"
+                        className="min-w-0 flex-1 truncate"
+                        title={group.name}>
+                        {group.name}
+                      </span>
+                      {open === 0 ? null : (
+                        <span className="shrink-0 normal-case tabular-nums">
+                          {open} open
+                        </span>
+                      )}
+                    </span>
+                  </SectionLabel>
+                  <div className="flex flex-col gap-0.5">
+                    {openFirst(group.results).map((result) => (
+                      <PullRequestListRow
+                        key={result.ref.url}
+                        result={result}
+                        showRepo={showRepo}
+                      />
+                    ))}
+                  </div>
+                </section>
+              );
+            })}
+          </div>
+        )}
+      </PullRequestListChip>
+    );
+  }
   const [newest] = shelfThreadPullRequests(results);
   if (newest === undefined) {
     return null;
@@ -406,47 +528,12 @@ export function ThreadPullRequestChips({
       />
     );
   }
-  const showRepo =
-    new Set(results.map((row) => pullRequestRepositoryKey(row.ref))).size > 1;
-  const isOpen = (row: PullRequestRefResult): boolean =>
-    row.pullRequest?.state === 'open';
-  const open = results.filter(isOpen);
-  const ordered = [...open, ...results.filter((row) => !isOpen(row))];
-  const summary =
-    open.length === 0
-      ? `${results.length} pull requests`
-      : `${results.length} pull requests · ${open.length} open`;
   return (
-    <HoverPopover
-      slot="thread-pull-requests"
-      openOn="click"
-      label={`${summary} — show the list`}
-      title={`Pull requests · ${open.length} open of ${results.length}`}
-      panelLabel="Pull requests"
-      side="top"
-      align="start"
-      className={SHELF_CHIP_WRAPPER_CLASS}
-      triggerClassName={SHELF_CHIP_TRIGGER_CLASS}
-      panelClassName="w-[24rem] p-1.5"
-      trigger={
+    <PullRequestListChip results={results}>
+      {(close, showRepo) => (
         <>
-          <GitPullRequest
-            aria-hidden="true"
-            className={cn(
-              'size-3.5 shrink-0',
-              open.length > 0 ? 'text-info' : 'text-muted-foreground',
-            )}
-          />
-          <span className="tabular-nums">{results.length} pull requests</span>
-        </>
-      }>
-      {(close) => (
-        <div data-slot="thread-pull-request-list" className="flex flex-col">
-          <p className="m-0 px-2 pt-0.5 pb-1 text-[11px] text-muted-foreground">
-            {summary}
-          </p>
           <div className="flex max-h-80 flex-col gap-0.5 overflow-y-auto overscroll-contain">
-            {ordered.map((result) => (
+            {openFirst(results).map((result) => (
               <PullRequestListRow
                 key={result.ref.url}
                 result={result}
@@ -468,9 +555,9 @@ export function ThreadPullRequestChips({
               Show in the panel
             </Button>
           </div>
-        </div>
+        </>
       )}
-    </HoverPopover>
+    </PullRequestListChip>
   );
 }
 
@@ -558,13 +645,31 @@ export function RunningMonitorChips({
   monitors,
   agentNameOf,
   onStop,
+  groups,
+  onOpen,
 }: {
   monitors: readonly OpenMonitor[];
   /** Names each row's agent; absent in a 1:1 chat. */
   agentNameOf?: (memberId: string) => string;
   onStop?: (monitor: OpenMonitor) => void | Promise<void>;
+  /** Told each time the list opens. */
+  onOpen?: () => void;
+  /**
+   * Monitors split per conversation, drawn as one block each in place of
+   * `monitors`, and counted together. Empty groups are left out.
+   */
+  groups?: readonly MonitorGroup[];
 }): React.JSX.Element | null {
-  const count = monitors.length;
+  const reportOpen = useLatestCallback((open: boolean): void => {
+    if (open) {
+      onOpen?.();
+    }
+  }, []);
+  const shownGroups = groups?.filter((group) => group.monitors.length > 0);
+  const count =
+    shownGroups === undefined
+      ? monitors.length
+      : shownGroups.reduce((sum, group) => sum + group.monitors.length, 0);
   if (count === 0) {
     return null;
   }
@@ -572,6 +677,7 @@ export function RunningMonitorChips({
     <HoverPopover
       slot="running-monitors"
       openOn="click"
+      onOpenChange={reportOpen}
       label={`${count} monitor${count === 1 ? '' : 's'} running`}
       title={`Monitors · ${count} running`}
       panelLabel="Monitors"
@@ -579,18 +685,25 @@ export function RunningMonitorChips({
       align="end"
       className={SHELF_CHIP_WRAPPER_CLASS}
       triggerClassName={SHELF_STATUS_TRIGGER_CLASS}
-      panelClassName="max-h-80 w-[26rem] max-w-[calc(100vw-2rem)] overflow-y-auto"
+      panelClassName={cn(
+        'w-[26rem] max-w-[calc(100vw-2rem)] overflow-y-auto',
+        shownGroups === undefined ? 'max-h-80' : 'max-h-[26rem]',
+      )}
       trigger={
         <StatusFigure icon={MonitorGlyph} live>
           {count}
         </StatusFigure>
       }>
       <ShelfPanelHeader title="Monitors" summary={`${count} running`} />
-      <MonitorRows
-        monitors={monitors}
-        agentNameOf={agentNameOf}
-        onStop={onStop}
-      />
+      {shownGroups === undefined ? (
+        <MonitorRows
+          monitors={monitors}
+          agentNameOf={agentNameOf}
+          onStop={onStop}
+        />
+      ) : (
+        <MonitorGroupRows groups={shownGroups} />
+      )}
     </HoverPopover>
   );
 }

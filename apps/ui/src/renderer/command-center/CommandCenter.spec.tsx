@@ -2632,3 +2632,91 @@ describe('CommandCenter — its notices and the phone’s Command tab', () => {
     expect(chatBounds().hidden).toBe(false);
   });
 });
+
+describe('CommandCenter — the manager chat’s shelf', () => {
+  it('hands the manager chat the board threads’ running monitors and open pull requests, under their names', async () => {
+    const watched = cardOf('run-a', 'p1') as { run: Record<string, unknown> };
+    Object.assign(watched.run, {
+      monitorsOpen: 1,
+      pullRequests: [
+        {
+          owner: 'acme',
+          repo: 'web',
+          number: 9,
+          url: 'https://github.com/acme/web/pull/9',
+          seq: 1,
+          opened: true,
+        },
+      ],
+    });
+    fakes.board = boardOf([watched, cardOf('run-b', 'p2')]);
+    const readRunState = vi.fn(() =>
+      Promise.resolve({
+        monitors: [
+          {
+            id: 'm1',
+            description: 'CI on #9',
+            command: 'gh pr checks 9 --watch',
+            memberId: null,
+            callId: null,
+            startedAt: NOW_ISO,
+            endsAt: NOW_ISO,
+          },
+        ],
+      }),
+    );
+    fakes.apis = {
+      teams: { listTeams: () => Promise.resolve([]) },
+      chats: { readRunState, stopDetachedProcesses: vi.fn() },
+    };
+    fakes.pullRequests = {
+      byKey: new Map([
+        [
+          'acme/web#9',
+          {
+            ref: {
+              owner: 'acme',
+              repo: 'web',
+              number: 9,
+              url: 'https://github.com/acme/web/pull/9',
+            },
+            pullRequest: { number: 9, state: 'open' },
+          },
+        ],
+      ]),
+    };
+
+    await renderPage();
+    clickOn(
+      container.querySelector('[data-slot="command-center-chat-toggle"]'),
+    );
+    await settle();
+
+    const roster = (
+      probes.dock as unknown as {
+        shelfRoster: {
+          ownName: string;
+          monitors: { id: string; name: string; monitors: { id: string }[] }[];
+          pullRequests: { id: string; name: string; results: unknown[] }[];
+        };
+      }
+    ).shelfRoster;
+    expect(readRunState).toHaveBeenCalledTimes(1);
+    expect(readRunState).toHaveBeenCalledWith({ runId: 'run-a' });
+    expect(roster.ownName).toBe('Manager');
+    expect(
+      roster.monitors.map((group) => [
+        group.id,
+        group.name,
+        group.monitors.map((monitor) => monitor.id),
+      ]),
+    ).toEqual([['run-a', 'Thread run-a', ['m1']]]);
+    expect(
+      roster.pullRequests.map((group) => [
+        group.id,
+        group.name,
+        group.results.length,
+      ]),
+    ).toEqual([['run-a', 'Thread run-a', 1]]);
+  });
+});

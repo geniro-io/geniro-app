@@ -22,6 +22,7 @@ import type {
   ItemDto as ChatItem,
   ItemKind,
   NodeStateDto,
+  OpenMonitor,
   ProjectDto,
   RunDto as ChatRun,
   RunGroupDto,
@@ -24959,6 +24960,136 @@ describe('Chats — one hosted conversation', () => {
         .getAttribute('data-look'),
     ).toBe('line');
     expect(container.querySelector('textarea')!.rows).toBe(1);
+  });
+
+  it('draws the composer shelf in a compact chat whose surface asks for it, its threads’ monitors grouped after its own', async () => {
+    const at = (offsetMs: number): string =>
+      new Date(Date.now() + offsetMs).toISOString();
+    const openMonitor = (id: string, description: string): OpenMonitor => ({
+      id,
+      description,
+      command: 'gh pr checks --watch',
+      memberId: null,
+      callId: null,
+      startedAt: at(-60_000),
+      endsAt: at(600_000),
+    });
+    api.readRunState.mockResolvedValue({
+      ...emptyRunState(),
+      monitors: [openMonitor('own-1', 'Manager watch')],
+    });
+    const stopThreadMonitor = vi.fn();
+    const refreshMonitors = vi.fn();
+    const container = await mount(makeClient().client, undefined, {
+      hosted: hostedThread({
+        compact: true,
+        shelf: true,
+        shelfRoster: {
+          ownName: 'Manager',
+          monitors: [
+            {
+              id: 'run-a',
+              name: 'Fix the login redirect',
+              monitors: [openMonitor('thread-1', 'CI on #42')],
+              onStop: stopThreadMonitor,
+            },
+          ],
+          refreshMonitors,
+          pullRequests: [
+            {
+              id: 'run-b',
+              name: 'Cache rebase',
+              results: [
+                {
+                  ref: {
+                    owner: 'acme',
+                    repo: 'web',
+                    number: 9,
+                    url: 'https://github.com/acme/web/pull/9',
+                  },
+                  pullRequest: null,
+                },
+              ],
+            },
+          ],
+        },
+      }),
+    });
+
+    expect(
+      container.querySelector('[data-slot="composer-shelf"]'),
+    ).not.toBeNull();
+    expect(container.querySelector('textarea')!.rows).toBe(1);
+    const chip = container.querySelector('[data-slot="running-monitors"]')!;
+    expect(chip.textContent).toBe('2');
+
+    await act(async () => {
+      chip
+        .querySelector('button')!
+        .dispatchEvent(new MouseEvent('click', { bubbles: true }));
+    });
+    const groups = [
+      ...document.querySelectorAll<HTMLElement>('[data-slot="monitor-group"]'),
+    ];
+    expect(
+      groups.map(
+        (group) =>
+          group.querySelector('[data-slot="monitor-group-name"]')!.textContent,
+      ),
+    ).toEqual(['Manager', 'Fix the login redirect']);
+    expect(refreshMonitors).toHaveBeenCalledTimes(1);
+    await act(async () => {
+      groups[1]!
+        .querySelector<HTMLButtonElement>('[data-slot="monitor-stop"]')!
+        .click();
+    });
+    expect(stopThreadMonitor).toHaveBeenCalledWith(
+      expect.objectContaining({ id: 'thread-1' }),
+    );
+
+    const pullRequests = container.querySelector(
+      '[data-slot="thread-pull-requests"]',
+    )!;
+    expect(pullRequests.textContent).toBe('1 pull request');
+    await act(async () => {
+      pullRequests
+        .querySelector('button')!
+        .dispatchEvent(new MouseEvent('click', { bubbles: true }));
+    });
+    expect(
+      [
+        ...document.querySelectorAll('[data-slot="pull-request-group-name"]'),
+      ].map((name) => name.textContent),
+    ).toEqual(['Cache rebase']);
+  });
+
+  it('rides the shelf in the queue header of a compact chat whose surface asks for it', async () => {
+    const container = await mount(makeClient().client, undefined, {
+      hosted: hostedThread({
+        compact: true,
+        shelf: true,
+        open: vi.fn(async () => ({ ...HOSTED, status: 'running' as const })),
+      }),
+    });
+    const textarea = container.querySelector('textarea')!;
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(
+        HTMLTextAreaElement.prototype,
+        'value',
+      )!.set!.call(textarea, 'actually, do this');
+      textarea.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    await act(async () => {
+      container
+        .querySelector('button[aria-label="Queue"]')!
+        .dispatchEvent(new MouseEvent('click', { bubbles: true }));
+    });
+
+    const shelves = [
+      ...container.querySelectorAll('[data-slot="composer-shelf"]'),
+    ];
+    expect(shelves).toHaveLength(1);
+    expect(shelves[0]!.closest('[data-slot="queued-header"]')).not.toBeNull();
   });
 
   it('opens the side panel of a compact chat beside its conversation when its header asks, and only then', async () => {

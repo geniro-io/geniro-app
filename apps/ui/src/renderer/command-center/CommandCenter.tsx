@@ -120,6 +120,10 @@ import { ManagerStateChip } from './manager-state-chip';
 import { useNodePositions } from './node-positions';
 import { type CardBand, useOpenCards } from './open-cards';
 import { projectColorsOf } from './project-colors';
+import {
+  rosterMonitorThreadsOf,
+  rosterPullRequestGroupsOf,
+} from './shelf-roster';
 import { StateLegend } from './state-legend';
 import { readRun, ThreadCardChat } from './thread-card-chat';
 import { ThreadWindow } from './thread-window';
@@ -136,6 +140,7 @@ import {
   type OpenRequest,
   useOpenRequests,
 } from './use-open-requests';
+import { useRosterMonitors } from './use-roster-monitors';
 
 const GraphView = lazy(() =>
   import('./graph-view').then((m) => ({ default: m.GraphView })),
@@ -899,6 +904,40 @@ export function CommandCenter({
   });
   const openBands = new Map(cards.cards.map((card) => [card.runId, card]));
   const cardOfRun = new Map(shown.map((card) => [card.run.id, card]));
+  const rosterMonitorThreads = useMemo(
+    () => rosterMonitorThreadsOf(board.cards ?? [], threadIdentities),
+    [board.cards, threadIdentities],
+  );
+  const showMonitorStopFailed = useLatestCallback(
+    (message: string): void => {
+      inAppNotice.show({
+        id: 'roster-monitor-stop',
+        icon: <Info className="size-[14px]" />,
+        title: message,
+      });
+    },
+    [inAppNotice],
+  );
+  const { groups: rosterMonitors, refresh: refreshRosterMonitors } =
+    useRosterMonitors(apis.chats, rosterMonitorThreads, showMonitorStopFailed);
+  const rosterPullRequests = useMemo(
+    () =>
+      rosterPullRequestGroupsOf(
+        board.cards ?? [],
+        pullRequests.byKey,
+        threadIdentities,
+      ),
+    [board.cards, pullRequests.byKey, threadIdentities],
+  );
+  const shelfRoster = useMemo(
+    () => ({
+      ownName: 'Manager',
+      monitors: rosterMonitors,
+      refreshMonitors: refreshRosterMonitors,
+      pullRequests: rosterPullRequests,
+    }),
+    [rosterMonitors, refreshRosterMonitors, rosterPullRequests],
+  );
   const managerWorkingThreads = workingThreadsInGraphOrder(
     graphThreads,
     shownProjects,
@@ -1355,6 +1394,7 @@ export function CommandCenter({
                           threadIdentities={threadIdentities}
                           threadReports={threadReports}
                           workingThreads={managerWorkingThreads}
+                          shelfRoster={shelfRoster}
                           onOpenThread={showThreadFromWindow}
                           onOpenMemoryConflicts={onOpenMemoryConflicts}
                           managerNotices={managerNotices}

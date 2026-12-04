@@ -199,6 +199,8 @@ export function ThreadHead({
 /**
  * A thread card's foot: when it last moved, after an optional mark, and its
  * actions at the end of the line, off the title so the title keeps its room.
+ * Narrower than 480px, its worded actions draw their icons alone, so they keep
+ * one line.
  */
 export function ThreadFoot({
   slot,
@@ -218,7 +220,7 @@ export function ThreadFoot({
   return (
     <div
       data-slot={`${slot}-foot`}
-      className="flex h-6 shrink-0 items-center justify-between gap-2">
+      className="@container/foot flex h-6 shrink-0 items-center justify-between gap-2">
       {at === null ? (
         <span />
       ) : (
@@ -286,10 +288,11 @@ export function ThreadActionButton({
   icon: React.ReactNode;
   children: React.ReactNode;
   onClick: (anchor: HTMLButtonElement) => void;
-  /** How it stands among a Needs you gallery card's large footer buttons; without it, or outside the gallery, it is the small quiet press. */
+  /** How it stands among a Needs you gallery card's large footer buttons; without it, or outside the gallery, it is the small quiet press. On a phone every one but the primary is drawn as its icon alone, its words left to the label and tooltip, so a full footer keeps one row. */
   emphasis?: keyof typeof GALLERY_VARIANT;
 }): React.JSX.Element {
   const large = useCardLayout() === 'gallery' && emphasis !== undefined;
+  const compact = large && emphasis !== 'primary';
   return (
     <Button
       type="button"
@@ -301,12 +304,30 @@ export function ThreadActionButton({
       title={title}
       className={
         large
-          ? cn(GALLERY_ACTION_CLASS, 'shrink-0')
-          : 'shrink-0 gap-1 px-2 text-xs text-muted-foreground hover:text-foreground [&_svg]:size-3.5'
+          ? cn(
+              GALLERY_ACTION_CLASS,
+              'shrink-0',
+              compact && 'max-sm:w-touch max-sm:px-0 [&_svg]:size-4',
+            )
+          : 'shrink-0 gap-1 px-2 text-xs text-muted-foreground hover:text-foreground @max-[480px]/foot:px-1.5 [&_svg]:size-3.5'
       }
       onClick={(event) => onClick(event.currentTarget)}>
-      {large ? null : icon}
-      {children}
+      {large ? (
+        compact ? (
+          <span aria-hidden="true" className="contents sm:hidden">
+            {icon}
+          </span>
+        ) : null
+      ) : (
+        icon
+      )}
+      {compact ? (
+        <span className="max-sm:hidden">{children}</span>
+      ) : large ? (
+        children
+      ) : (
+        <span className="@max-[480px]/foot:hidden">{children}</span>
+      )}
     </Button>
   );
 }

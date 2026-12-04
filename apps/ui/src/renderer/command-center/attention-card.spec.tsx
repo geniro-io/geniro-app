@@ -5,7 +5,11 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { boardCard } from '../__fixtures__/board-cards';
 import { questionRequest } from '../__fixtures__/open-requests';
-import { ThreadOpenContext } from '../chats/thread-title';
+import { readReplyDraft, ThreadReplyContext } from '../chats/thread-reply';
+import {
+  ThreadDestinationsContext,
+  ThreadOpenContext,
+} from '../chats/thread-title';
 import { CardLayoutProvider } from '../components/transcript-card';
 import { AttentionCardBody } from './attention-card';
 
@@ -16,6 +20,7 @@ import { AttentionCardBody } from './attention-card';
 const mounted: { root: Root; container: HTMLElement }[] = [];
 
 afterEach(() => {
+  localStorage.clear();
   for (const { root, container } of mounted.splice(0)) {
     act(() => root.unmount());
     container.remove();
@@ -35,17 +40,20 @@ function drawGalleryQuestion(onOpen: (runId: string) => void): HTMLElement {
   return mountCard(
     <CardLayoutProvider value="gallery">
       <ThreadOpenContext.Provider value={onOpen}>
-        <AttentionCardBody
-          card={{
-            key: 'request:q:q-1',
-            at: null,
-            kind: 'question',
-            request: questionRequest('q', 'q-1', {
-              title: 'Fix the login redirect',
-            }),
-          }}
-          onAnswer={() => undefined}
-        />
+        <ThreadDestinationsContext.Provider
+          value={{ openChat: null, popOut: null, goToPage: () => undefined }}>
+          <AttentionCardBody
+            card={{
+              key: 'request:q:q-1',
+              at: null,
+              kind: 'question',
+              request: questionRequest('q', 'q-1', {
+                title: 'Fix the login redirect',
+              }),
+            }}
+            onAnswer={() => undefined}
+          />
+        </ThreadDestinationsContext.Provider>
       </ThreadOpenContext.Provider>
     </CardLayoutProvider>,
   );
@@ -123,5 +131,147 @@ describe('AttentionCardBody — a failed thread', () => {
     expect(
       container.querySelector('[data-slot="attention-failed-retry"]'),
     ).toBeNull();
+  });
+
+  describe('where it can reach its thread', () => {
+    const slot = (container: HTMLElement, name: string) =>
+      container.querySelector<HTMLButtonElement>(
+        `[data-slot="attention-failed-${name}"]`,
+      );
+
+    it('offers Open chat, New popup and Go to thread when destinations are provided, each reaching its own place', () => {
+      const onOpen = vi.fn();
+      const openChat = vi.fn();
+      const popOut = vi.fn();
+      const goToPage = vi.fn();
+      const card = boardCard('f-1', { status: 'failed', title: 'Flaky e2e' });
+      const container = mountCard(
+        <ThreadOpenContext.Provider value={onOpen}>
+          <ThreadDestinationsContext.Provider
+            value={{ openChat, popOut, goToPage }}>
+            <AttentionCardBody
+              card={{ key: 'failed:f-1', at: null, kind: 'failed', card }}
+              onAnswer={() => undefined}
+            />
+          </ThreadDestinationsContext.Provider>
+        </ThreadOpenContext.Provider>,
+      );
+
+      act(() => slot(container, 'open-chat')!.click());
+      expect(openChat).toHaveBeenCalledWith('f-1');
+      expect(onOpen).not.toHaveBeenCalled();
+      expect(popOut).not.toHaveBeenCalled();
+      expect(goToPage).not.toHaveBeenCalled();
+      act(() => slot(container, 'popup')!.click());
+      expect(popOut).toHaveBeenCalledWith('f-1');
+      expect(goToPage).not.toHaveBeenCalled();
+      act(() => slot(container, 'go')!.click());
+      expect(goToPage).toHaveBeenCalledWith('f-1');
+    });
+
+    it('opens the thread in place from Open chat on a phone, where there is no window', () => {
+      const onOpen = vi.fn();
+      const card = boardCard('f-1', { status: 'failed', title: 'Flaky e2e' });
+      const container = mountCard(
+        <ThreadOpenContext.Provider value={onOpen}>
+          <ThreadDestinationsContext.Provider
+            value={{ openChat: null, popOut: null, goToPage: () => undefined }}>
+            <AttentionCardBody
+              card={{ key: 'failed:f-1', at: null, kind: 'failed', card }}
+              onAnswer={() => undefined}
+            />
+          </ThreadDestinationsContext.Provider>
+        </ThreadOpenContext.Provider>,
+      );
+
+      act(() => slot(container, 'open-chat')!.click());
+      expect(onOpen).toHaveBeenCalledExactlyOnceWith('f-1');
+    });
+
+    it('offers only Go to thread, opening in place, without destinations', () => {
+      const onOpen = vi.fn();
+      const card = boardCard('f-1', { status: 'failed' });
+      const container = mountCard(
+        <ThreadOpenContext.Provider value={onOpen}>
+          <AttentionCardBody
+            card={{ key: 'failed:f-1', at: null, kind: 'failed', card }}
+            onAnswer={() => undefined}
+          />
+        </ThreadOpenContext.Provider>,
+      );
+
+      expect(slot(container, 'open-chat')).toBeNull();
+      expect(slot(container, 'popup')).toBeNull();
+      act(() => slot(container, 'go')!.click());
+      expect(onOpen).toHaveBeenCalledWith('f-1');
+    });
+
+    it('sends what is typed in Reply to its thread and clears the draft', async () => {
+      const send = vi.fn(() => Promise.resolve());
+      const card = boardCard('f-1', { status: 'failed', title: 'Flaky e2e' });
+      const container = mountCard(
+        <ThreadReplyContext.Provider
+          value={{ send, upload: () => Promise.resolve('') }}>
+          <AttentionCardBody
+            card={{ key: 'failed:f-1', at: null, kind: 'failed', card }}
+            onAnswer={() => undefined}
+          />
+        </ThreadReplyContext.Provider>,
+      );
+
+      act(() => slot(container, 'reply')!.click());
+      const field = container.querySelector<HTMLTextAreaElement>(
+        'textarea[aria-label="Reply to Flaky e2e"]',
+      )!;
+      act(() => {
+        Object.getOwnPropertyDescriptor(
+          HTMLTextAreaElement.prototype,
+          'value',
+        )!.set!.call(field, 'Try the retry flag');
+        field.dispatchEvent(new Event('input', { bubbles: true }));
+      });
+      expect(readReplyDraft('f-1')).toBe('Try the retry flag');
+
+      await act(async () => {
+        container
+          .querySelector<HTMLButtonElement>('[aria-label="Send to Flaky e2e"]')!
+          .click();
+        await Promise.resolve();
+      });
+
+      expect(send).toHaveBeenCalledExactlyOnceWith('f-1', {
+        text: 'Try the retry flag',
+        clientMessageId: expect.any(String),
+      });
+      expect(readReplyDraft('f-1')).toBe('');
+    });
+
+    it('offers Reply only where the page can write to threads', () => {
+      const card = boardCard('f-1', { status: 'failed' });
+      const draw = (
+        sender: React.ComponentProps<
+          typeof ThreadReplyContext.Provider
+        >['value'],
+      ) =>
+        mountCard(
+          <ThreadReplyContext.Provider value={sender}>
+            <AttentionCardBody
+              card={{ key: 'failed:f-1', at: null, kind: 'failed', card }}
+              onAnswer={() => undefined}
+            />
+          </ThreadReplyContext.Provider>,
+        );
+
+      expect(slot(draw(null), 'reply')).toBeNull();
+      expect(
+        slot(
+          draw({
+            send: () => Promise.resolve(),
+            upload: () => Promise.resolve(''),
+          }),
+          'reply',
+        ),
+      ).not.toBeNull();
+    });
   });
 });

@@ -21,7 +21,12 @@ import {
 } from './thread-done-context';
 import { ThreadEventCard, ThreadEventRow } from './thread-event-card';
 import type { ThreadMessageRow } from './thread-message-payload';
-import { ThreadIdentityContext, ThreadOpenContext } from './thread-title';
+import {
+  type ThreadDestinations,
+  ThreadDestinationsContext,
+  ThreadIdentityContext,
+  ThreadOpenContext,
+} from './thread-title';
 
 (
   globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
@@ -46,6 +51,24 @@ const PELICAN: ThreadIdentity = {
 };
 
 const IDENTITIES = new Map([['r-pelican', PELICAN]]);
+
+function CommandCenterThreads({
+  open = vi.fn(),
+  destinations = { openChat: vi.fn(), popOut: vi.fn(), goToPage: vi.fn() },
+  children,
+}: {
+  open?: (runId: string) => void;
+  destinations?: ThreadDestinations;
+  children: React.ReactNode;
+}): React.JSX.Element {
+  return (
+    <ThreadOpenContext.Provider value={open}>
+      <ThreadDestinationsContext.Provider value={destinations}>
+        {children}
+      </ThreadDestinationsContext.Provider>
+    </ThreadOpenContext.Provider>
+  );
+}
 
 function card(el: HTMLElement): HTMLElement {
   const found = el.querySelector<HTMLElement>(
@@ -187,36 +210,115 @@ describe('ThreadEventCard', () => {
     expect(opened).toEqual(['r-otter']);
   });
 
-  it('offers Open chat on a finished thread only, opening that thread', () => {
-    const opened: string[] = [];
-    const done = render(
-      <ThreadOpenContext.Provider value={(runId) => opened.push(runId)}>
-        <ThreadEventCard kind="done" runId="r-otter" title="Otter" />
-      </ThreadOpenContext.Provider>,
-    );
-    const button = done.querySelector<HTMLButtonElement>(
-      '[data-slot="thread-event-open"]',
-    );
-    expect(button?.textContent).toBe('Open chat');
-    act(() => {
-      button?.click();
+  describe('the presses into the thread of a finished card', () => {
+    const press = (el: HTMLElement, name: string): void => {
+      act(() => {
+        el.querySelector<HTMLButtonElement>(`[data-slot="${name}"]`)?.click();
+      });
+    };
+
+    it('with destinations, Open chat opens in the chat window, New popup pops out and Go to thread goes to its page', () => {
+      const open = vi.fn();
+      const destinations = {
+        openChat: vi.fn(),
+        popOut: vi.fn(),
+        goToPage: vi.fn(),
+      };
+      const el = render(
+        <CommandCenterThreads open={open} destinations={destinations}>
+          <ThreadEventCard kind="done" runId="r-otter" title="Otter" />
+        </CommandCenterThreads>,
+      );
+      const labels = ['open-chat', 'popup', 'go'].map(
+        (name) =>
+          el.querySelector(`[data-slot="thread-event-${name}"]`)?.textContent,
+      );
+      expect(labels).toEqual(['Open chat', 'New popup', 'Go to thread']);
+
+      press(el, 'thread-event-open-chat');
+      expect(destinations.openChat).toHaveBeenCalledExactlyOnceWith('r-otter');
+      expect(open).not.toHaveBeenCalled();
+
+      press(el, 'thread-event-popup');
+      expect(destinations.popOut).toHaveBeenCalledExactlyOnceWith('r-otter');
+      expect(destinations.goToPage).not.toHaveBeenCalled();
+      expect(open).not.toHaveBeenCalled();
+
+      press(el, 'thread-event-go');
+      expect(destinations.goToPage).toHaveBeenCalledExactlyOnceWith('r-otter');
+      expect(open).not.toHaveBeenCalled();
     });
-    expect(opened).toEqual(['r-otter']);
 
-    const sent = render(
-      <ThreadOpenContext.Provider value={(runId) => opened.push(runId)}>
-        <ThreadEventCard kind="sent" runId="r-otter" title="Otter" />
-      </ThreadOpenContext.Provider>,
-    );
-    expect(sent.querySelector('[data-slot="thread-event-open"]')).toBeNull();
-  });
+    it('on a phone, where Open chat has no window, opens the thread in place through the view', () => {
+      const open = vi.fn();
+      const el = render(
+        <CommandCenterThreads
+          open={open}
+          destinations={{ openChat: null, popOut: null, goToPage: vi.fn() }}>
+          <ThreadEventCard kind="done" runId="r-otter" title="Otter" />
+        </CommandCenterThreads>,
+      );
 
-  it('draws no Open chat where the view cannot open a thread', () => {
-    const el = render(
-      <ThreadEventCard kind="done" runId="r-otter" title="Otter" />,
-    );
+      press(el, 'thread-event-open-chat');
+      expect(open).toHaveBeenCalledExactlyOnceWith('r-otter');
+    });
 
-    expect(el.querySelector('[data-slot="thread-event-open"]')).toBeNull();
+    it('draws no New popup where the view cannot pop a thread out', () => {
+      const el = render(
+        <CommandCenterThreads
+          destinations={{ openChat: vi.fn(), popOut: null, goToPage: vi.fn() }}>
+          <ThreadEventCard kind="done" runId="r-otter" title="Otter" />
+        </CommandCenterThreads>,
+      );
+      expect(el.querySelector('[data-slot="thread-event-popup"]')).toBeNull();
+      expect(
+        el.querySelector('[data-slot="thread-event-open-chat"]'),
+      ).not.toBeNull();
+      expect(el.querySelector('[data-slot="thread-event-go"]')).not.toBeNull();
+    });
+
+    it('without destinations, offers only Go to thread, which calls the open of the view', () => {
+      const opened: string[] = [];
+      const el = render(
+        <ThreadOpenContext.Provider value={(runId) => opened.push(runId)}>
+          <ThreadEventCard kind="done" runId="r-otter" title="Otter" />
+        </ThreadOpenContext.Provider>,
+      );
+      expect(
+        el.querySelector('[data-slot="thread-event-open-chat"]'),
+      ).toBeNull();
+      expect(el.querySelector('[data-slot="thread-event-popup"]')).toBeNull();
+      expect(
+        el.querySelector('[data-slot="thread-event-go"]')?.textContent,
+      ).toBe('Go to thread');
+
+      press(el, 'thread-event-go');
+      expect(opened).toEqual(['r-otter']);
+    });
+
+    it('offers them on a finished thread only', () => {
+      const el = render(
+        <CommandCenterThreads>
+          <ThreadEventCard kind="sent" runId="r-otter" title="Otter" />
+        </CommandCenterThreads>,
+      );
+      for (const name of ['open-chat', 'popup', 'go']) {
+        expect(
+          el.querySelector(`[data-slot="thread-event-${name}"]`),
+        ).toBeNull();
+      }
+    });
+
+    it('draws none where the view cannot open a thread', () => {
+      const el = render(
+        <ThreadEventCard kind="done" runId="r-otter" title="Otter" />,
+      );
+      for (const name of ['open-chat', 'popup', 'go']) {
+        expect(
+          el.querySelector(`[data-slot="thread-event-${name}"]`),
+        ).toBeNull();
+      }
+    });
   });
 
   it('labels each kind by what happened', () => {
@@ -486,9 +588,9 @@ describe('ThreadEventCard in the gallery layout', () => {
     const el = render(
       <CardLayoutProvider value="gallery">
         <ThreadIdentityContext.Provider value={IDENTITIES}>
-          <ThreadOpenContext.Provider value={vi.fn()}>
+          <CommandCenterThreads>
             <ThreadEventCard kind="done" runId="r-pelican" title="Pelican" />
-          </ThreadOpenContext.Provider>
+          </CommandCenterThreads>
         </ThreadIdentityContext.Provider>
       </CardLayoutProvider>,
     );
@@ -497,21 +599,23 @@ describe('ThreadEventCard in the gallery layout', () => {
       '[data-slot="transcript-card-footer"]',
     )!;
     expect(
-      footer.querySelector('[data-slot="thread-event-open"]'),
+      footer.querySelector('[data-slot="thread-event-open-chat"]'),
     ).not.toBeNull();
   });
 
   it('keeps the node head and no footer row in the manager chat', () => {
     const el = render(
       <ThreadIdentityContext.Provider value={IDENTITIES}>
-        <ThreadOpenContext.Provider value={vi.fn()}>
+        <CommandCenterThreads>
           <ThreadEventCard kind="done" runId="r-pelican" title="Pelican" />
-        </ThreadOpenContext.Provider>
+        </CommandCenterThreads>
       </ThreadIdentityContext.Provider>,
     );
     expect(el.querySelector('[data-slot="thread-event-head"]')).not.toBeNull();
     expect(el.querySelector('[data-slot="transcript-card-footer"]')).toBeNull();
-    expect(el.querySelector('[data-slot="thread-event-open"]')).not.toBeNull();
+    expect(
+      el.querySelector('[data-slot="thread-event-open-chat"]'),
+    ).not.toBeNull();
   });
 });
 
@@ -527,7 +631,7 @@ describe('ThreadEventCard — the gallery footer and links', () => {
     };
     const node = (
       <ThreadIdentityContext.Provider value={IDENTITIES}>
-        <ThreadOpenContext.Provider value={vi.fn()}>
+        <CommandCenterThreads>
           <ThreadDoneDismissalsContext.Provider value={dismissals}>
             <ThreadArchiveContext.Provider value={() => vi.fn()}>
               <ThreadEventCard
@@ -539,7 +643,7 @@ describe('ThreadEventCard — the gallery footer and links', () => {
               />
             </ThreadArchiveContext.Provider>
           </ThreadDoneDismissalsContext.Provider>
-        </ThreadOpenContext.Provider>
+        </CommandCenterThreads>
       </ThreadIdentityContext.Provider>
     );
     return render(
@@ -557,7 +661,9 @@ describe('ThreadEventCard — the gallery footer and links', () => {
       .filter(
         (slot) =>
           slot === 'thread-event-archive' ||
-          slot === 'thread-event-open' ||
+          slot === 'thread-event-open-chat' ||
+          slot === 'thread-event-popup' ||
+          slot === 'thread-event-go' ||
           slot === 'thread-event-dismiss',
       );
   }
@@ -572,19 +678,23 @@ describe('ThreadEventCard — the gallery footer and links', () => {
     return link;
   }
 
-  it('puts Archive first, then Open chat, then Dismiss in the gallery footer', () => {
+  it('puts Archive first, then the thread openers, then Dismiss in the gallery footer', () => {
     const el = drawDone(true, null);
     expect(actionSlots(el)).toEqual([
       'thread-event-archive',
-      'thread-event-open',
+      'thread-event-open-chat',
+      'thread-event-popup',
+      'thread-event-go',
       'thread-event-dismiss',
     ]);
   });
 
-  it('keeps Open chat first and Archive last in the manager chat', () => {
+  it('keeps the thread openers first and Archive last in the manager chat', () => {
     const el = drawDone(false, null);
     expect(actionSlots(el)).toEqual([
-      'thread-event-open',
+      'thread-event-open-chat',
+      'thread-event-popup',
+      'thread-event-go',
       'thread-event-dismiss',
       'thread-event-archive',
     ]);
@@ -691,7 +801,7 @@ describe("ThreadEventCard — a finished thread drawn as the graph's card", () =
       <ThreadDoneDismissalsContext.Provider
         value={{ through: new Map(), finishes: new Map(), dismiss: vi.fn() }}>
         <ThreadArchiveContext.Provider value={() => vi.fn()}>
-          <ThreadOpenContext.Provider value={vi.fn()}>
+          <CommandCenterThreads>
             <ThreadIdentityContext.Provider value={IDENTITIES}>
               <ThreadEventCard
                 kind="done"
@@ -702,7 +812,7 @@ describe("ThreadEventCard — a finished thread drawn as the graph's card", () =
                 seq={9}
               />
             </ThreadIdentityContext.Provider>
-          </ThreadOpenContext.Provider>
+          </CommandCenterThreads>
         </ThreadArchiveContext.Provider>
       </ThreadDoneDismissalsContext.Provider>,
     );
@@ -720,7 +830,7 @@ describe("ThreadEventCard — a finished thread drawn as the graph's card", () =
     expect(archive.textContent).toBe('Archive');
     expect(archive.querySelector('svg')).not.toBeNull();
     expect(
-      foot.querySelector('[data-slot="thread-event-open"]'),
+      foot.querySelector('[data-slot="thread-event-open-chat"]'),
     ).not.toBeNull();
     expect(
       foot.querySelector('[data-slot="thread-event-dismiss"]'),
@@ -1067,14 +1177,14 @@ describe('ThreadEventCard — archived Done card', () => {
       <ThreadArchivedContext.Provider value={archived}>
         <ThreadArchiveContext.Provider value={() => vi.fn()}>
           <ThreadUnarchiveContext.Provider value={() => unarchive}>
-            <ThreadOpenContext.Provider value={() => undefined}>
+            <CommandCenterThreads>
               <ThreadEventCard
                 kind="done"
                 runId="r-otter"
                 title="Otter"
                 text="Frozen summary"
               />
-            </ThreadOpenContext.Provider>
+            </CommandCenterThreads>
           </ThreadUnarchiveContext.Provider>
         </ThreadArchiveContext.Provider>
       </ThreadArchivedContext.Provider>
@@ -1097,7 +1207,7 @@ describe('ThreadEventCard — archived Done card', () => {
         ),
       ].map((control) => control.dataset.slot),
     ).toEqual(['thread-event-unarchive']);
-    expect(slot(el, 'thread-event-open')).not.toBeNull();
+    expect(slot(el, 'thread-event-open-chat')).not.toBeNull();
     expect(el.querySelector('[data-slot="thread-event-text"]')).toBeNull();
     expect(
       el.querySelector('[data-slot="thread-event-archived"]')?.className,

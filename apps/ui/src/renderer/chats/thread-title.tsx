@@ -18,6 +18,68 @@ export const ThreadIdentityContext = createContext<
   ReadonlyMap<string, ThreadIdentity>
 >(new Map());
 
+/**
+ * Where a card can take a thread in a view that shows threads in place (the
+ * command center): the shared chat window over the page, a window of its own,
+ * and its own page in Chats. A null window means the view has none (a phone),
+ * where Open chat falls back to {@link ThreadOpenContext}. Absent in a view
+ * whose open already goes to the thread's page.
+ */
+export interface ThreadDestinations {
+  openChat: ((runId: string) => void) | null;
+  popOut: ((runId: string) => void) | null;
+  goToPage: (runId: string) => void;
+}
+
+export const ThreadDestinationsContext =
+  createContext<ThreadDestinations | null>(null);
+
+/** The presses a card offers for a thread, each null where this view has no such way. */
+export interface ThreadCardOpeners {
+  onOpen: (() => void) | null;
+  onPopOut: (() => void) | null;
+  onGoTo: (() => void) | null;
+}
+
+const NO_OPENERS: ThreadCardOpeners = {
+  onOpen: null,
+  onPopOut: null,
+  onGoTo: null,
+};
+
+export function hasOpeners(openers: ThreadCardOpeners): boolean {
+  return (
+    openers.onOpen !== null ||
+    openers.onPopOut !== null ||
+    openers.onGoTo !== null
+  );
+}
+
+/**
+ * Open chat, New popup and Go to thread for `runId`, as this view offers
+ * them. Where the open itself goes to the thread's page, it is offered once,
+ * as Go to thread.
+ */
+export function useThreadCardOpeners(runId: string | null): ThreadCardOpeners {
+  const open = useContext(ThreadOpenContext);
+  const destinations = useContext(ThreadDestinationsContext);
+  if (runId === null) {
+    return NO_OPENERS;
+  }
+  if (destinations === null) {
+    return open === null
+      ? NO_OPENERS
+      : { onOpen: null, onPopOut: null, onGoTo: () => open(runId) };
+  }
+  const { openChat, popOut, goToPage } = destinations;
+  const openIn = openChat ?? open;
+  return {
+    onOpen: openIn === null ? null : () => openIn(runId),
+    onPopOut: popOut === null ? null : () => popOut(runId),
+    onGoTo: () => goToPage(runId),
+  };
+}
+
 export function useThreadIdentity(runId: string): ThreadIdentity | null {
   return useContext(ThreadIdentityContext).get(runId) ?? null;
 }

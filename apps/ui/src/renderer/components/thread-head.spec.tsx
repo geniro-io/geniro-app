@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import {
   ThreadActionButton,
+  ThreadFoot,
   ThreadHead,
   type ThreadIdentity,
 } from './thread-head';
@@ -123,6 +124,53 @@ describe('ThreadActionButton', () => {
 
     expect(pressOf('gallery', 'secondary').className).toContain('bg-accent');
     expect(pressOf('gallery', 'quiet').className).not.toContain('bg-accent');
+  });
+
+  it('draws every gallery press but the primary as its icon alone on a phone, and its words from sm up', () => {
+    for (const emphasis of ['secondary', 'quiet'] as const) {
+      const press = pressOf('gallery', emphasis);
+      const icon = press.querySelector('[data-slot="press-icon"]');
+      expect(icon?.parentElement?.className).toContain('sm:hidden');
+      const words = [...press.querySelectorAll('span')].find(
+        (span) => span.textContent === 'Archive',
+      );
+      expect(words?.className).toContain('max-sm:hidden');
+      expect(press.className).toContain('max-sm:w-touch');
+      expect(press.getAttribute('aria-label')).toBe('Archive Billing fixes');
+    }
+  });
+
+  it('keeps the primary gallery press in words on a phone', () => {
+    const press = pressOf('gallery', 'primary');
+    expect(press.querySelector('[data-slot="press-icon"]')).toBeNull();
+    expect(press.className).not.toContain('max-sm:w-touch');
+    expect(press.textContent).toBe('Archive');
+  });
+
+  it('draws a small press as its icon alone where its foot is narrower than 480px', () => {
+    act(() =>
+      root.render(
+        <ThreadFoot slot="card" at={null}>
+          <ThreadActionButton
+            slot="press"
+            label="Reply to Billing fixes"
+            title="Reply"
+            icon={<svg data-slot="press-icon" />}
+            onClick={() => undefined}>
+            Reply
+          </ThreadActionButton>
+        </ThreadFoot>,
+      ),
+    );
+    const foot = container.querySelector('[data-slot="card-foot"]')!;
+    expect(foot.className).toContain('@container/foot');
+    const press = container.querySelector('[data-slot="press"]')!;
+    expect(press.querySelector('[data-slot="press-icon"]')).not.toBeNull();
+    const words = [...press.querySelectorAll('span')].find(
+      (span) => span.textContent === 'Reply',
+    );
+    expect(words?.className).toContain('@max-[480px]/foot:hidden');
+    expect(press.getAttribute('aria-label')).toBe('Reply to Billing fixes');
   });
 
   it('stays the small quiet press with its icon outside the gallery, or with no emphasis', () => {

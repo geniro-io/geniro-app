@@ -263,3 +263,57 @@ describe('useThreadWindows — the open windows and the remembered rect', () => 
     expect(latest.remembered).toBeNull();
   });
 });
+
+describe('useThreadWindows — the shared window that Open chat reuses', () => {
+  it('opens the shared window for a thread with no window, in front', () => {
+    mount();
+    act(() => latest.reuse('a'));
+    expect(openIds()).toEqual(['a']);
+    expect(latest.windows.map((entry) => entry.shared)).toEqual([true]);
+    expect(stack()).toEqual(['a']);
+  });
+
+  it('shows another thread in the shared window, keeping its cascade and anchor, and the thread it leaves stands out of the stack', () => {
+    mount();
+    act(() => latest.remember(RECT));
+    act(() => latest.reuse('a'));
+    act(() => latest.open('b'));
+    act(() => latest.reuse('c'));
+    expect(openIds()).toEqual(['c', 'b']);
+    expect(
+      latest.windows.map((entry) => [
+        entry.cascade,
+        entry.anchor,
+        entry.shared,
+      ]),
+    ).toEqual([
+      [0, RECT, true],
+      [1, RECT, false],
+    ]);
+    expect(stack()).toEqual(['b', 'c']);
+  });
+
+  it('raises a thread that already has a window, opening none', () => {
+    mount();
+    act(() => latest.open('a'));
+    act(() => latest.open('b'));
+    act(() => latest.reuse('a'));
+    expect(openIds()).toEqual(['a', 'b']);
+    expect(stack()).toEqual(['b', 'a']);
+    expect(latest.windows.map((entry) => entry.shared)).toEqual([false, false]);
+  });
+
+  it('makes the shared window’s thread its own when opened, so the next reuse opens a new shared window', () => {
+    mount();
+    act(() => latest.reuse('a'));
+    act(() => latest.open('a'));
+    expect(latest.windows.map((entry) => entry.shared)).toEqual([false]);
+
+    act(() => latest.reuse('b'));
+    expect(latest.windows.map((entry) => [entry.runId, entry.shared])).toEqual([
+      ['a', false],
+      ['b', true],
+    ]);
+    expect(stack()).toEqual(['a', 'b']);
+  });
+});

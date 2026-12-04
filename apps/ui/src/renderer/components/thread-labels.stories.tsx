@@ -3,7 +3,6 @@ import { Bot, Folder, Users } from 'lucide-react';
 
 import {
   BoardCardLabel,
-  GoToThreadButton,
   PullRequestLabel,
   type ThreadAttention,
   ThreadLabelChip,
@@ -88,9 +87,6 @@ function ThreadLabels(): React.JSX.Element {
           projectColor: 'orange',
         }}
       />
-      <div>
-        <GoToThreadButton onGo={() => undefined} />
-      </div>
     </div>
   );
 }

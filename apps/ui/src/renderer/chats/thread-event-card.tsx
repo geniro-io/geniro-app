@@ -1,4 +1,4 @@
-import { Mail, MessageSquare, Reply, X } from 'lucide-react';
+import { Mail, Reply, X } from 'lucide-react';
 import { memo, useContext } from 'react';
 
 import {
@@ -9,6 +9,7 @@ import {
   useThreadArchive,
   useThreadUnarchive,
 } from '../components/thread-archive';
+import { ThreadCardActions } from '../components/thread-card-actions';
 import {
   bareThreadIdentity,
   ThreadActionButton,
@@ -44,7 +45,12 @@ import {
   sentOutcomeWords,
   type ThreadMessageRow,
 } from './thread-message-payload';
-import { ThreadOpenContext, useThreadIdentity } from './thread-title';
+import { useThreadReplyParts } from './thread-reply';
+import {
+  ThreadOpenContext,
+  useThreadCardOpeners,
+  useThreadIdentity,
+} from './thread-title';
 
 export type { ThreadEventKind } from './agent-event-card';
 
@@ -124,6 +130,14 @@ export const ThreadEventCard = memo(function ThreadEventCard({
 }: ThreadEventCardProps): React.JSX.Element {
   const known = useThreadIdentity(runId);
   const open = useContext(ThreadOpenContext);
+  const openers = useThreadCardOpeners(runId);
+  const layout = useCardLayout();
+  const replyParts = useThreadReplyParts({
+    runId,
+    title: (known ?? bareThreadIdentity(title)).title,
+    slot: 'thread-event',
+    emphasis: 'secondary',
+  });
   const archive = useThreadArchive(runId);
   const unarchive = useThreadUnarchive(runId);
   const archivedMap = useContext(ThreadArchivedContext);
@@ -132,7 +146,6 @@ export const ThreadEventCard = memo(function ThreadEventCard({
   const reports = useContext(ThreadReportsContext);
   const dismissals = useContext(ThreadDoneDismissalsContext);
   const finishKey = useContext(ThreadFinishKeysContext)?.get(runId) ?? null;
-  const layout = useCardLayout();
   const heading = identityOf(known, title, pullRequest);
   const identity = kind === 'done' ? { ...heading, status: null } : heading;
   const reply = inReplyTo === null ? '' : plainPreview(inReplyTo);
@@ -152,16 +165,11 @@ export const ThreadEventCard = memo(function ThreadEventCard({
           }
           actions={
             <>
-              {open === null ? null : (
-                <ThreadActionButton
-                  slot="thread-event-open"
-                  label={`Open ${identity.title}`}
-                  title="Open this thread's chat"
-                  icon={<MessageSquare aria-hidden="true" />}
-                  onClick={() => open(runId)}>
-                  Open chat
-                </ThreadActionButton>
-              )}
+              <ThreadCardActions
+                slot="thread-event"
+                title={identity.title}
+                {...openers}
+              />
               {unarchive === null ? null : (
                 <UnarchiveThreadButton
                   slot="thread-event-unarchive"
@@ -176,18 +184,14 @@ export const ThreadEventCard = memo(function ThreadEventCard({
       </div>
     );
   }
-  const openAction =
-    open === null ? null : (
-      <ThreadActionButton
-        slot="thread-event-open"
-        label={`Open ${identity.title}`}
-        title="Open this thread's chat"
-        icon={<MessageSquare aria-hidden="true" />}
-        emphasis="secondary"
-        onClick={() => open(runId)}>
-        Open chat
-      </ThreadActionButton>
-    );
+  const openAction = (
+    <ThreadCardActions
+      slot="thread-event"
+      title={identity.title}
+      emphasis="quiet"
+      {...openers}
+    />
+  );
   const dismissAction =
     dismissals === null || (seq === null && finishKey === null) ? null : (
       <ThreadActionButton
@@ -213,12 +217,14 @@ export const ThreadEventCard = memo(function ThreadEventCard({
     layout === 'gallery' ? (
       <>
         {archiveAction}
+        {replyParts.button}
         {openAction}
         <span aria-hidden="true" className="flex-1" />
         {dismissAction}
       </>
     ) : (
       <>
+        {replyParts.button}
         {openAction}
         {dismissAction}
         {archiveAction}
@@ -256,7 +262,10 @@ export const ThreadEventCard = memo(function ThreadEventCard({
       memoryKey={memoryKey}
       body={
         kind === 'done' ? (
-          <ThreadDonePages runId={runId} finishedAt={at} />
+          <>
+            <ThreadDonePages runId={runId} finishedAt={at} />
+            {replyParts.box}
+          </>
         ) : undefined
       }
       foot={

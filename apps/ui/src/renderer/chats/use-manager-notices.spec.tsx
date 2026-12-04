@@ -96,6 +96,7 @@ beforeEach(() => {
             runId,
             throughSeq: dismissThreadDoneDto.seq ?? 12,
             finishKey: dismissThreadDoneDto.seq === undefined ? 'fk-a' : null,
+            dismissedAt: '2026-12-04T10:30:00.000Z',
           },
         ],
       }),
@@ -234,7 +235,12 @@ describe('useManagerNotices', () => {
     });
 
     list.doneDismissals = [
-      { runId: 'thread-a', throughSeq: 7, finishKey: null },
+      {
+        runId: 'thread-a',
+        throughSeq: 7,
+        finishKey: null,
+        dismissedAt: '2026-12-04T10:30:00.000Z',
+      },
     ];
     await act(async () => {
       changed({ runIds: ['manager'], reason: 'notices' });
@@ -262,6 +268,7 @@ describe('useManagerNotices', () => {
       seen!.dismissDone('thread-a', null, 'fk-a');
     });
     expect(seen?.doneDismissedFinish.get('thread-a')).toBe('fk-a');
+    expect(seen?.doneDismissedAt.has('thread-a')).toBe(false);
     expect(seen?.doneDismissedThrough.has('thread-a')).toBe(false);
     expect(dismissCommandCenterThreadDone).toHaveBeenCalledWith({
       runId: 'thread-a',
@@ -273,5 +280,8 @@ describe('useManagerNotices', () => {
     });
     expect(seen?.doneDismissedFinish.get('thread-a')).toBe('fk-a');
     expect(seen?.doneDismissedThrough.get('thread-a')).toBe(12);
+    expect(seen?.doneDismissedAt.get('thread-a')).toBe(
+      '2026-12-04T10:30:00.000Z',
+    );
   });
 });

@@ -1,4 +1,4 @@
-import { Mail, Reply, X } from 'lucide-react';
+import { ChevronDown, ChevronRight, Mail, Reply, X } from 'lucide-react';
 import { memo, useContext } from 'react';
 
 import { THREAD_STATUS_TEXT } from '../command-center/thread-card';
@@ -33,6 +33,7 @@ import { plainPreview } from './brief-text';
 import { ChatLink } from './browser/chat-link';
 import { formatClockTime, formatRelativeTime } from './relative-time';
 import {
+  drawsDoneCard,
   isDoneDismissed,
   isNewestDone,
   ThreadArchivedContext,
@@ -52,6 +53,7 @@ import {
   useThreadCardOpeners,
   useThreadIdentity,
 } from './thread-title';
+import { useThreadFlag } from './thread-ui-memory';
 
 export type { ThreadEventKind } from './agent-event-card';
 
@@ -374,6 +376,68 @@ function ThreadMessageLine({
   );
 }
 
+/**
+ * A thread's earlier Done card once a newer one stands below it: one line —
+ * the thread and that it finished earlier — that opens onto what it reported
+ * then.
+ */
+function EarlierFinishCard({
+  runId,
+  title,
+  summary,
+  at,
+  seq,
+}: {
+  runId: string;
+  title: string;
+  summary: string | null;
+  at: string | null;
+  seq: number;
+}): React.JSX.Element {
+  const known = useThreadIdentity(runId);
+  const [open, setOpen] = useThreadFlag(
+    `thread-done-earlier:${runId}:${seq}`,
+    false,
+  );
+  const name = known?.title ?? title;
+  const Chevron = open ? ChevronDown : ChevronRight;
+  return (
+    <AgentEventCard
+      kind="done"
+      slot="thread-event-earlier"
+      line={
+        <button
+          type="button"
+          data-slot="thread-event-earlier-line"
+          aria-expanded={open}
+          title={`${name} finished earlier; a newer finish is below`}
+          onClick={() => setOpen((current) => !current)}
+          className="-mx-1 flex w-full min-w-0 items-center gap-1.5 rounded-sm px-1 text-left text-xs leading-5 outline-none hover:bg-muted/60 focus-visible:ring-2 focus-visible:ring-ring max-sm:min-h-11">
+          <Chevron
+            aria-hidden="true"
+            className="size-3.5 shrink-0 text-muted-foreground"
+          />
+          <span className="min-w-0 truncate font-medium text-foreground">
+            {name}
+          </span>
+          <span className="shrink-0 text-muted-foreground">
+            Finished earlier
+          </span>
+          {at === null ? null : (
+            <time
+              dateTime={at}
+              className="ml-auto shrink-0 pl-1 text-muted-foreground tabular-nums">
+              {formatRelativeTime(at)}
+            </time>
+          )}
+        </button>
+      }
+      text={open ? summary : null}
+      data={{ 'data-run': runId }}
+    />
+  );
+}
+
 /** A transcript row about another thread, drawn as its event cards. */
 export function ThreadEventRow({
   row,
@@ -388,6 +452,7 @@ export function ThreadEventRow({
   const newest = useContext(ThreadDoneNewestContext);
   const dismissals = useContext(ThreadDoneDismissalsContext);
   const finishKeys = useContext(ThreadFinishKeysContext);
+  const archived = useContext(ThreadArchivedContext);
   switch (row.kind) {
     case 'received':
       return (
@@ -427,19 +492,32 @@ export function ThreadEventRow({
       const shown = row.done.filter(
         (done) =>
           seq === undefined ||
-          (isNewestDone(newest, done.runId, seq) &&
-            !isDoneDismissed(
-              dismissals,
-              done.runId,
-              seq,
-              finishKeys?.get(done.runId) ?? null,
-            )),
+          drawsDoneCard(newest, dismissals, finishKeys, done.runId, seq),
       );
-      if (shown.length === 0) {
+      const earlier =
+        seq === undefined
+          ? []
+          : row.done.filter(
+              (done) =>
+                !isNewestDone(newest, done.runId, seq) &&
+                !isDoneDismissed(dismissals, done.runId, seq) &&
+                (archived?.get(done.runId) ?? null) === null,
+            );
+      if (shown.length === 0 && earlier.length === 0) {
         return null;
       }
       return (
         <ThreadEventStack>
+          {earlier.map((done) => (
+            <EarlierFinishCard
+              key={`earlier:${done.runId}`}
+              runId={done.runId}
+              title={done.title}
+              summary={done.summary}
+              at={at}
+              seq={seq ?? 0}
+            />
+          ))}
           {shown.map((done) => (
             <ThreadEventCard
               key={done.runId}

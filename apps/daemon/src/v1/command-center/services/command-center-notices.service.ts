@@ -163,11 +163,14 @@ export class CommandCenterNoticesService
     ]);
     return {
       notices: notices.map(noticeToWire),
-      doneDismissals: dismissals.map(({ runId, throughSeq, finishKey }) => ({
-        runId,
-        throughSeq,
-        finishKey,
-      })),
+      doneDismissals: dismissals.map(
+        ({ runId, throughSeq, finishKey, dismissedAt }) => ({
+          runId,
+          throughSeq,
+          finishKey,
+          dismissedAt: dismissedAt.toISOString(),
+        }),
+      ),
     };
   }
 

@@ -315,6 +315,11 @@ export const ThreadDoneDismissalSchema = z
       .describe(
         "The board card's finishKey when the thread's finish was dismissed: while the card names the same one it stays dismissed; null when the thread was not on the board",
       ),
+    dismissedAt: z
+      .string()
+      .describe(
+        'When the user last dismissed it, ISO 8601: a finish that came before it stays dismissed when the key it was dismissed under no longer reads the same',
+      ),
   })
   .meta({ id: 'ThreadDoneDismissal' });
 export type ThreadDoneDismissal = z.infer<typeof ThreadDoneDismissalSchema>;

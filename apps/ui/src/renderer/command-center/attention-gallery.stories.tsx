@@ -73,6 +73,7 @@ const meta = {
           value={{
             through: new Map(),
             finishes: new Map(),
+            dismissedAt: new Map(),
             dismiss: () => undefined,
           }}>
           <ThreadFinishKeysContext.Provider value={new Map([['t1', 'fk-t1']])}>

@@ -244,6 +244,7 @@ function managerNoticesOf(unresolved: number) {
     notices: new Map(),
     doneDismissedThrough: new Map(),
     doneDismissedFinish: new Map(),
+    doneDismissedAt: new Map(),
     unresolved,
     dismiss: vi.fn(),
     dismissDone: vi.fn(),

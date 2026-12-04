@@ -17,6 +17,8 @@ export interface ThreadDoneDismissals {
   through: ReadonlyMap<string, number>;
   /** Per thread, the board's `finishKey` of the finish dismissed. */
   finishes: ReadonlyMap<string, string | null>;
+  /** Per thread, when the user last dismissed its finish, ISO 8601. */
+  dismissedAt: ReadonlyMap<string, string>;
   /** A Done row's seq, or null to dismiss the finish itself, as the gallery does. */
   dismiss: (runId: string, seq: number | null) => void;
 }
@@ -32,13 +34,30 @@ export const ThreadFinishKeysContext = createContext<ThreadFinishKeys | null>(
   null,
 );
 
-/** Whether the finish `finishKey` names of `runId` is the one the user dismissed. */
+/**
+ * Whether the finish `finishKey` names of `runId` is the one the user
+ * dismissed: the same key, or — given when the thread last finished — a
+ * dismissal made after that finish, which a key recorded under an earlier
+ * reading of the same finish no longer matches.
+ */
 export function isFinishDismissed(
   dismissals: ThreadDoneDismissals | null,
   runId: string,
   finishKey: string | null,
+  finishedAt: string | null = null,
 ): boolean {
-  return finishKey !== null && dismissals?.finishes.get(runId) === finishKey;
+  if (finishKey === null || dismissals === null) {
+    return false;
+  }
+  if (dismissals.finishes.get(runId) === finishKey) {
+    return true;
+  }
+  const dismissedAt = dismissals.dismissedAt.get(runId);
+  return (
+    finishedAt !== null &&
+    dismissedAt !== undefined &&
+    Date.parse(dismissedAt) >= Date.parse(finishedAt)
+  );
 }
 
 /**
@@ -58,6 +77,24 @@ export function isDoneDismissed(
   );
 }
 
+/**
+ * Whether the Done entry of `runId` in the row at `seq` draws its full card:
+ * the thread's newest Done row, not dismissed — the feed's twin of the Needs
+ * you gallery's finished card.
+ */
+export function drawsDoneCard(
+  newest: ThreadDoneNewest | null,
+  dismissals: ThreadDoneDismissals | null,
+  finishKeys: ThreadFinishKeys | null,
+  runId: string,
+  seq: number,
+): boolean {
+  return (
+    isNewestDone(newest, runId, seq) &&
+    !isDoneDismissed(dismissals, runId, seq, finishKeys?.get(runId) ?? null)
+  );
+}
+
 /** The manager's Done dismissals, a Dismiss recording the finish the board names now. */
 export function threadDoneDismissalsOf(
   notices: ManagerNotices,
@@ -66,6 +103,7 @@ export function threadDoneDismissalsOf(
   return {
     through: notices.doneDismissedThrough,
     finishes: notices.doneDismissedFinish,
+    dismissedAt: notices.doneDismissedAt,
     dismiss: (runId, seq) =>
       notices.dismissDone(runId, seq, finishKeys?.get(runId) ?? null),
   };

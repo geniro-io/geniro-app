@@ -1189,6 +1189,39 @@ describe('CommandCenterNotifyService', () => {
     expect(publish).not.toHaveBeenCalled();
   });
 
+  it('relays a pending tool approval of a board thread as a card too, so Needs you and the chat hold the same ones', async () => {
+    boardThreads.add(THREAD);
+    setThread({ id: THREAD, title: 'Billing cache', status: 'running' });
+    const input = { command: 'rm -rf dist' };
+    await db.seedItem(THREAD, 1, new Date(), 'approval_request', {
+      id: REQUEST,
+      toolName: 'Bash',
+      input,
+    });
+    approvals.track({
+      runId: THREAD,
+      memberId: 'member-1',
+      requestId: REQUEST,
+      toolName: 'Bash',
+      input,
+      question: false,
+      respond: vi.fn<Responder>(() => true),
+    });
+
+    await service.review(THREAD);
+
+    expect(raiseOwnedCard).toHaveBeenCalledTimes(1);
+    expect(raiseOwnedCard.mock.calls[0]?.[2]).toEqual({
+      toolName: 'thread_question',
+      input: expect.objectContaining({
+        threadRunId: THREAD,
+        threadRequestId: REQUEST,
+        toolName: 'Bash',
+        input,
+      }),
+    });
+  });
+
   it('puts the thread question’s attachments on the manager card, and no count of more', async () => {
     boardThreads.add(THREAD);
     setThread({ id: THREAD, title: 'Billing cache', status: 'running' });

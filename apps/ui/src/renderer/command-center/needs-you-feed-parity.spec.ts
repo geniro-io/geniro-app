@@ -7,7 +7,7 @@ import {
   newestDoneSeqByRun,
   type ThreadDoneDismissals,
 } from '../chats/thread-done-context';
-import { attentionCardsOf } from './use-attention-cards';
+import { attentionCardsOf, attentionCountsOf } from './use-attention-cards';
 
 const DISMISSED_AT = '2026-12-04T10:30:00.000Z';
 
@@ -92,7 +92,7 @@ describe('Needs you and the manager chat feed', () => {
       ),
     );
 
-    const gallery = attentionCardsOf({
+    const cards = attentionCardsOf({
       requests: [],
       boardCards,
       waiting: null,
@@ -102,7 +102,8 @@ describe('Needs you and the manager chat feed', () => {
         detections: [],
       } as unknown as SettingsNoticesStore,
       doneDismissals: dismissals,
-    })
+    });
+    const gallery = cards
       .filter((card) => card.kind === 'finished')
       .map((card) => (card.kind === 'finished' ? card.card.run.id : ''));
     const newest = newestDoneSeqByRun(rows);
@@ -117,5 +118,8 @@ describe('Needs you and the manager chat feed', () => {
 
     expect(gallery.sort()).toEqual(['again', 'fresh']);
     expect(feed.sort()).toEqual(gallery.sort());
+    const counts = attentionCountsOf(cards);
+    expect(counts.finished).toBe(feed.length);
+    expect(counts.total).toBe(cards.length);
   });
 });

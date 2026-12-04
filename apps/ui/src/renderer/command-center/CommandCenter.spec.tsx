@@ -1021,6 +1021,140 @@ describe('CommandCenter — the Inbox gallery', () => {
   });
 });
 
+describe('CommandCenter — the Inbox in the manager chat’s head on a phone', () => {
+  const chatHead = (): HTMLElement =>
+    container.querySelector<HTMLElement>(
+      '[data-slot="command-center-chat-head"]',
+    )!;
+  const headToggle = (): HTMLButtonElement | null =>
+    chatHead().querySelector<HTMLButtonElement>(
+      '[data-slot="command-center-needs-toggle"]',
+    );
+  const pageToggle = (): HTMLButtonElement =>
+    container
+      .querySelector('header')!
+      .querySelector<HTMLButtonElement>(
+        '[data-slot="command-center-needs-toggle"]',
+      )!;
+  const gallery = (): Element | null =>
+    document.body.querySelector('[data-slot="attention-gallery"]');
+  const openChat = (): void =>
+    clickOn(
+      container.querySelector('[data-slot="command-center-chat-toggle"]'),
+    );
+
+  beforeEach(() => {
+    fakes.board = boardOf([
+      cardOf('run-a', 'p1'),
+      cardOf('run-b', 'p2'),
+      cardOf('run-c', 'p2'),
+    ]);
+    fakes.requests = {
+      requests: [
+        openRequestOf('run-a', 'item-7', 'How should the export retry?'),
+        openRequestOf('run-b', 'item-8', 'Which bucket holds the exports?'),
+      ],
+      error: null,
+      answer: vi.fn(),
+    };
+  });
+
+  it('shows the Inbox in the chat’s head with the count the page header shows', async () => {
+    stubMatchMedia(true);
+    await renderPage();
+    openChat();
+
+    expect(headToggle()!.getAttribute('aria-label')).toBe('Inbox, 2');
+    expect(
+      headToggle()!.querySelector('[data-slot="command-center-needs-count"]')!
+        .textContent,
+    ).toBe('2');
+    expect(pageToggle().getAttribute('aria-label')).toBe('Inbox, 2');
+  });
+
+  it('opens the gallery over the chat from its head, and answers a question card there', async () => {
+    stubMatchMedia(true);
+    const answer = vi.fn();
+    fakes.requests = {
+      requests: [
+        openRequestOf('run-a', 'item-7', 'How should the export retry?'),
+      ],
+      error: null,
+      answer,
+    };
+    await renderPage();
+    openChat();
+
+    clickOn(headToggle());
+    expect(gallery()).not.toBeNull();
+
+    const retry = [
+      ...document.body.querySelectorAll<HTMLButtonElement>(
+        '[data-slot="attention-card"][data-kind="question"] button',
+      ),
+    ].find((button) => button.textContent?.includes('Retry'));
+    clickOn(retry ?? null);
+
+    expect(answer).toHaveBeenCalledTimes(1);
+    expect(answer.mock.calls[0]![0]).toMatchObject({ runId: 'run-a' });
+  });
+
+  it('follows the count as cards arrive and are answered, in the chat’s head and the page header', async () => {
+    stubMatchMedia(true);
+    await renderPage();
+    openChat();
+
+    fakes.requests = {
+      requests: [
+        openRequestOf('run-a', 'item-7', 'How should the export retry?'),
+        openRequestOf('run-b', 'item-8', 'Which bucket holds the exports?'),
+        openRequestOf('run-c', 'item-9', 'Keep the old export?'),
+      ],
+      error: null,
+      answer: vi.fn(),
+    };
+    drawPage();
+    await settle();
+
+    expect(headToggle()!.getAttribute('aria-label')).toBe('Inbox, 3');
+    expect(pageToggle().getAttribute('aria-label')).toBe('Inbox, 3');
+
+    fakes.requests = { requests: [], error: null, answer: vi.fn() };
+    drawPage();
+    await settle();
+
+    expect(headToggle()!.getAttribute('aria-label')).toBe('Inbox');
+    expect(
+      headToggle()!.querySelector('[data-slot="command-center-needs-count"]'),
+    ).toBeNull();
+    expect(pageToggle().getAttribute('aria-label')).toBe('Inbox');
+  });
+
+  it('returns to the open chat when the gallery closes', async () => {
+    stubMatchMedia(true);
+    await renderPage();
+    openChat();
+    clickOn(headToggle());
+
+    clickOn(document.body.querySelector('button[aria-label="Close"]'));
+
+    expect(gallery()).toBeNull();
+    expect(
+      container.querySelector<HTMLElement>(
+        '[data-slot="command-center-chat-bounds"]',
+      )!.hidden,
+    ).toBe(false);
+  });
+
+  it('draws no Inbox in the manager window’s head on a wide screen, where the page header has it', async () => {
+    await renderPage();
+    openChat();
+
+    expect(headToggle()).toBeNull();
+    expect(pageToggle()).not.toBeNull();
+  });
+});
+
 describe('CommandCenter — the places nodes were moved to', () => {
   it('hands the graph the places this device keeps, and forgets those of threads that left the board', async () => {
     localStorage.setItem(

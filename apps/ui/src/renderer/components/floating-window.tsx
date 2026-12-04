@@ -1,6 +1,6 @@
 import { cva } from 'class-variance-authority';
 import { Maximize2, Minimize2, X } from 'lucide-react';
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 
 import { useBottomTabBarShown } from './bottom-tab-bar';
 import { Button } from './ui/button';
@@ -197,6 +197,7 @@ export function FloatingWindow({
   titleAside,
   actions,
   onClose,
+  onEscape = onClose,
   children,
   slot = 'floating-window',
   headHeight = WINDOW_HEAD_HEIGHT,
@@ -204,6 +205,7 @@ export function FloatingWindow({
   onActivate,
   onPlaced,
   resetSignal = 0,
+  focusSignal,
 }: {
   label: string;
   title: React.ReactNode;
@@ -216,6 +218,8 @@ export function FloatingWindow({
   /** Controls drawn in the head before maximise and close. */
   actions?: React.ReactNode;
   onClose: () => void;
+  /** What Escape pressed inside the window does; closing it when absent. */
+  onEscape?: () => void;
   children: React.ReactNode;
   slot?: string;
   /** The head's height in pixels; the window's own default when absent. */
@@ -228,6 +232,8 @@ export function FloatingWindow({
   onPlaced?: (rect: WindowRect) => void;
   /** Each change puts the window back at its initial rect, forgetting where the user left it. */
   resetSignal?: number;
+  /** Each value moves the keyboard into the window once it is on show, the first one included. */
+  focusSignal?: number;
 }): React.JSX.Element {
   const [measure, measuredBounds] = useElementSize();
   const [bounds, setBounds] = useState(measuredBounds);
@@ -265,6 +271,21 @@ export function FloatingWindow({
     : maximised
       ? { x: 0, y: 0, width: bounds.width, height: bounds.height }
       : rect;
+
+  const section = useRef<HTMLElement>(null);
+  const focusedSignal = useRef<number | undefined>(undefined);
+  const onShow = open && (phone || shown !== null);
+  useEffect(() => {
+    if (
+      focusSignal === undefined ||
+      !onShow ||
+      focusedSignal.current === focusSignal
+    ) {
+      return;
+    }
+    focusedSignal.current = focusSignal;
+    section.current?.focus({ preventScroll: true });
+  }, [focusSignal, onShow]);
 
   const followed = useRef<WindowRect | null>(null);
   const pointer = usePointerGesture<WindowGesture>({
@@ -322,8 +343,10 @@ export function FloatingWindow({
           : 'absolute inset-0 z-30',
       )}>
       <section
+        ref={section}
         role="region"
         aria-label={label}
+        tabIndex={focusSignal === undefined ? undefined : -1}
         data-slot={slot}
         data-state={maximised ? 'maximised' : 'open'}
         data-phone={phone || undefined}
@@ -335,11 +358,11 @@ export function FloatingWindow({
             !hasEscapeLayer() &&
             event.currentTarget.contains(event.target as Node)
           ) {
-            onClose();
+            onEscape();
           }
         }}
         className={cn(
-          'pointer-events-auto flex flex-col overflow-hidden bg-card',
+          'pointer-events-auto flex flex-col overflow-hidden bg-card outline-none',
           phone
             ? 'absolute inset-0 pt-[env(safe-area-inset-top)] pr-[env(safe-area-inset-right)] pl-[env(safe-area-inset-left)]'
             : 'absolute rounded-card border border-border shadow-panel-lg',

@@ -537,6 +537,14 @@ export function CommandCenter({
     threadWindows.close(runId);
     focusOpenerOf(runId);
   }, []);
+  const closeTopLayer = useLatestCallback((): void => {
+    const front = narrow ? undefined : threadWindows.stack.at(-1);
+    if (front === undefined) {
+      setChatOpen(false);
+    } else {
+      closeThreadWindow(front);
+    }
+  }, []);
   const openThread = (
     runId: string,
     fromWindow: boolean,
@@ -1156,7 +1164,8 @@ export function CommandCenter({
                       open={chatOpen}
                       phone={narrow}
                       initialRect={managerWindowRect}
-                      onClose={() => setChatOpen(false)}>
+                      onClose={() => setChatOpen(false)}
+                      onEscape={closeTopLayer}>
                       {managerRunId === null ? (
                         managerChoice.choice === null ? null : (
                           <ManagerStart

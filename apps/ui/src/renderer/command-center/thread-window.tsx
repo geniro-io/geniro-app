@@ -62,6 +62,7 @@ export function ThreadWindow({
         threadWindowRect(bounds, entry.anchor, entry.cascade)
       }
       resetSignal={resetSignal}
+      focusSignal={entry.focusSeq}
       onActivate={onActivate}
       onPlaced={onPlaced}
       actions={

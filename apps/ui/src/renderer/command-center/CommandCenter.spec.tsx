@@ -637,6 +637,101 @@ describe('CommandCenter — a thread opened from the manager’s window', () => 
     expect(document.activeElement).toBe(opener);
   });
 
+  describe('with the page measured', () => {
+    beforeEach(() => {
+      vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(
+        1440,
+      );
+      vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockReturnValue(
+        900,
+      );
+    });
+    afterEach(() => {
+      vi.restoreAllMocks();
+    });
+
+    const managerShown = (): boolean =>
+      !container.querySelector<HTMLElement>(
+        '[data-slot="command-center-chat-bounds"]',
+      )!.hidden;
+    const escapeAt = (target: Element): void => {
+      act(() => {
+        target.dispatchEvent(
+          new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }),
+        );
+      });
+    };
+
+    it('moves the keyboard into a window opened from the maximised manager, so Escape closes that window and not the manager', async () => {
+      await openManager();
+      clickOn(
+        container.querySelector('[data-slot="command-center-chat-maximise"]'),
+      );
+      const opener = container.querySelector<HTMLButtonElement>(
+        '[data-slot="stub-open-chat"]',
+      )!;
+      act(() => {
+        opener.focus();
+      });
+      clickOn(opener);
+      expect(document.activeElement).toBe(twWindowOf('run-b'));
+
+      escapeAt(document.activeElement!);
+      expect(twCount()).toBe(0);
+      expect(managerShown()).toBe(true);
+      expect(document.activeElement).toBe(opener);
+    });
+
+    it('moves the keyboard into an open window brought to the front from the manager', async () => {
+      await openManager();
+      act(() => {
+        probes.dock!.onOpenThread('run-a');
+      });
+      act(() => {
+        probes.dock!.onOpenThread('run-b');
+      });
+      expect(document.activeElement).toBe(twWindowOf('run-b'));
+
+      act(() => {
+        probes.dock!.onOpenThread('run-a');
+      });
+      expect(document.activeElement).toBe(twWindowOf('run-a'));
+    });
+
+    it('closes the front thread window on Escape pressed in the manager, and the manager only once no thread window is open', async () => {
+      await openManager();
+      act(() => {
+        probes.dock!.onOpenThread('run-a');
+      });
+      act(() => {
+        probes.dock!.onOpenThread('run-b');
+      });
+      const dock = container.querySelector('[data-slot="stub-manager-dock"]')!;
+
+      escapeAt(dock);
+      expect(twWindowOf('run-b')).toBeNull();
+      expect(twWindowOf('run-a')).not.toBeNull();
+      expect(managerShown()).toBe(true);
+
+      escapeAt(dock);
+      expect(twCount()).toBe(0);
+      expect(managerShown()).toBe(true);
+
+      escapeAt(dock);
+      expect(managerShown()).toBe(false);
+    });
+
+    it('closes the manager from its Close control while thread windows are open', async () => {
+      await openManager();
+      twOpenInManager();
+      clickOn(
+        container.querySelector('[data-slot="command-center-chat-close"]'),
+      );
+      expect(managerShown()).toBe(false);
+      expect(twCount()).toBe(1);
+    });
+  });
+
   it('closes from its Close control, which is the last of its head’s controls, with no up-chevron', async () => {
     await openManager();
     twOpenInManager();

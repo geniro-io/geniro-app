@@ -26,6 +26,8 @@ export interface ThreadWindowEntry {
   cascade: number;
   /** The rect remembered when this window opened; null once Reset size forgets it. */
   anchor: WindowRect | null;
+  /** Bumped each time the window is opened or opened again, so it takes the keyboard. */
+  focusSeq: number;
 }
 
 interface ThreadWindowsState {
@@ -68,22 +70,28 @@ function centredRect(bounds: WindowBounds): WindowRect {
   };
 }
 
-/** Where a thread window opens: the remembered rect, else centred in the area, moved down and right by its cascade step, and kept inside the area. */
+/** `start` moved `step` cascade steps along an axis of `room`: forward while that fits, then back from `start`, then round again. */
+function cascadeAlong(start: number, room: number, step: number): number {
+  const ahead = Math.floor((room - start) / THREAD_WINDOW_CASCADE);
+  const behind = Math.floor(start / THREAD_WINDOW_CASCADE);
+  const at = step % (ahead + behind + 1);
+  return at <= ahead
+    ? start + at * THREAD_WINDOW_CASCADE
+    : start - (at - ahead) * THREAD_WINDOW_CASCADE;
+}
+
+/** Where a thread window opens: the remembered rect, else centred in the area, kept inside the area and moved by its cascade step — down and right while the area has room, up and left from there once it has none. */
 export function threadWindowRect(
   bounds: WindowBounds,
   remembered: WindowRect | null,
   cascade: number,
 ): WindowRect {
-  const base = remembered ?? centredRect(bounds);
-  return clampWindow(
-    {
-      x: base.x + cascade * THREAD_WINDOW_CASCADE,
-      y: base.y + cascade * THREAD_WINDOW_CASCADE,
-      width: base.width,
-      height: base.height,
-    },
-    bounds,
-  );
+  const base = clampWindow(remembered ?? centredRect(bounds), bounds);
+  return {
+    ...base,
+    x: cascadeAlong(base.x, bounds.width - base.width, cascade),
+    y: cascadeAlong(base.y, bounds.height - base.height, cascade),
+  };
 }
 
 function nextCascade(windows: readonly ThreadWindowEntry[]): number {
@@ -133,7 +141,15 @@ export function useThreadWindows(): ThreadWindows {
     (runId: string): void =>
       setState((current) =>
         current.windows.some((entry) => entry.runId === runId)
-          ? { ...current, stack: raised(current.stack, runId) }
+          ? {
+              ...current,
+              stack: raised(current.stack, runId),
+              windows: current.windows.map((entry) =>
+                entry.runId === runId
+                  ? { ...entry, focusSeq: entry.focusSeq + 1 }
+                  : entry,
+              ),
+            }
           : {
               ...current,
               stack: [...current.stack, runId],
@@ -143,6 +159,7 @@ export function useThreadWindows(): ThreadWindows {
                   runId,
                   cascade: nextCascade(current.windows),
                   anchor: current.remembered,
+                  focusSeq: 0,
                 },
               ],
             },

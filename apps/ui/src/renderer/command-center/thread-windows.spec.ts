@@ -88,12 +88,43 @@ describe('threadWindowRect — where a thread window opens', () => {
     expect(second.y - first.y).toBeCloseTo(48);
   });
 
-  it('keeps a cascaded window inside a small area', () => {
-    const rect = threadWindowRect({ width: 400, height: 300 }, null, 3);
-    expect(rect.x).toBeCloseTo(48);
-    expect(rect.y).toBeCloseTo(36);
-    expect(rect.x + rect.width).toBeLessThanOrEqual(400);
-    expect(rect.y + rect.height).toBeLessThanOrEqual(300);
+  it('keeps a cascaded window inside a small area, stepping back once the area has no room ahead', () => {
+    const second = threadWindowRect({ width: 400, height: 300 }, null, 1);
+    const third = threadWindowRect({ width: 400, height: 300 }, null, 2);
+    expect(second.x).toBeCloseTo(48);
+    expect(third.x).toBeCloseTo(0);
+    for (const rect of [second, third]) {
+      expect(rect.x + rect.width).toBeLessThanOrEqual(400);
+      expect(rect.y + rect.height).toBeLessThanOrEqual(300);
+    }
+  });
+
+  it('steps up and to the left from a remembered rect in the area’s bottom-right corner, so no two windows share a rect', () => {
+    const bounds = { width: 1000, height: 700 };
+    const corner = { x: 600, y: 300, width: 400, height: 400 };
+    const rects = Array.from({ length: 12 }, (_, step) =>
+      threadWindowRect(bounds, corner, step),
+    );
+    expect(rects[0]).toEqual(corner);
+    expect(rects[1]).toEqual({ x: 576, y: 276, width: 400, height: 400 });
+    expect(new Set(rects.map((rect) => `${rect.x},${rect.y}`)).size).toBe(
+      rects.length,
+    );
+    for (const rect of rects) {
+      expect(rect.x).toBeGreaterThanOrEqual(0);
+      expect(rect.y).toBeGreaterThanOrEqual(0);
+      expect(rect.x + rect.width).toBeLessThanOrEqual(bounds.width);
+      expect(rect.y + rect.height).toBeLessThanOrEqual(bounds.height);
+    }
+  });
+
+  it('cascades from a remembered rect clamped into the corner of an area it no longer fits', () => {
+    const rect = threadWindowRect(
+      { width: 1000, height: 700 },
+      { x: 900, y: 600, width: 500, height: 400 },
+      1,
+    );
+    expect(rect).toEqual({ x: 476, y: 276, width: 500, height: 400 });
   });
 
   it('opens at the remembered rect, and keeps it when it fits the area', () => {
@@ -136,6 +167,20 @@ describe('useThreadWindows — the open windows and the remembered rect', () => 
     const before = latest.stack;
     act(() => latest.front('a'));
     expect(latest.stack).toBe(before);
+  });
+
+  it('bumps a window’s focus step each time it is opened again, and never on a press that brings it forward', () => {
+    mount();
+    act(() => latest.open('a'));
+    act(() => latest.open('b'));
+    const steps = (): number[] => latest.windows.map((entry) => entry.focusSeq);
+    expect(steps()).toEqual([0, 0]);
+
+    act(() => latest.open('a'));
+    expect(steps()).toEqual([1, 0]);
+
+    act(() => latest.front('b'));
+    expect(steps()).toEqual([1, 0]);
   });
 
   it('closes a window', () => {

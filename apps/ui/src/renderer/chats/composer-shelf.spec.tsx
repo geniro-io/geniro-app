@@ -1376,6 +1376,28 @@ describe('ComposerShelf — status at the right end, and fading ends', () => {
     expect(statusOf(el).classList).toContain('sticky');
     expect(statusOf(el).classList).toContain('right-0');
     expect(statusOf(el).classList).toContain('bg-background');
+    expect(statusOf(el).classList).toContain('before:to-background');
+    expect(statusOf(el).classList).toContain('pl-[8px]');
+  });
+
+  it('leaves the right end to the status cluster, and fades it only in a row without one', () => {
+    const withStatus = mount(
+      <ComposerShelf status={<span>2/6</span>}>
+        <FolderChangesChip summary={summary} onOpen={() => {}} />
+      </ComposerShelf>,
+    );
+    expect(rowOf(withStatus).className).not.toContain(
+      'data-[overflow-end]:[--shelf-fade-end:24px]',
+    );
+
+    const bare = mount(
+      <ComposerShelf>
+        <FolderChangesChip summary={summary} onOpen={() => {}} />
+      </ComposerShelf>,
+    );
+    expect(rowOf(bare).className).toContain(
+      'data-[overflow-end]:[--shelf-fade-end:24px]',
+    );
   });
 
   it('gives the status the card background in the queue header, where the row sits on a card', () => {
@@ -1386,6 +1408,7 @@ describe('ComposerShelf — status at the right end, and fading ends', () => {
     );
 
     expect(statusOf(el).classList).toContain('bg-card');
+    expect(statusOf(el).classList).toContain('before:to-card');
     expect(statusOf(el).classList).not.toContain('bg-background');
   });
 

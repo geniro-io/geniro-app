@@ -95,10 +95,12 @@ function revealFocusedChip(event: React.FocusEvent<HTMLDivElement>): void {
 
 /**
  * The ends of a shelf row fade where chips run off them; the `data-overflow-*`
- * marks come from `useOverflowEdges`, and the fade stops at the status cluster.
+ * marks come from `useOverflowEdges`. A row with a status cluster leaves its right
+ * end to the cluster, whose own lead-in hides the chips passing beneath it.
  */
 const SHELF_FADE_CLASS =
-  'shelf-fade [--shelf-fade-start:0px] [--shelf-fade-end:0px] data-[overflow-start]:[--shelf-fade-start:24px] data-[overflow-end]:[--shelf-fade-end:24px]';
+  'shelf-fade [--shelf-fade-start:0px] [--shelf-fade-end:0px] data-[overflow-start]:[--shelf-fade-start:24px]';
+const SHELF_FADE_END_CLASS = 'data-[overflow-end]:[--shelf-fade-end:24px]';
 
 /**
  * The row of small cards directly above the composer.
@@ -161,6 +163,7 @@ export function ComposerShelf({
         'flex min-h-7 scroll-px-1 items-center gap-1.5 overflow-x-auto overflow-y-hidden overscroll-x-contain px-1 [scrollbar-width:none] *:shrink-0',
         SHELF_FOCUS_INSIDE_CLASS,
         SHELF_FADE_CLASS,
+        status === undefined && SHELF_FADE_END_CLASS,
         inline && '-mx-2 min-w-0 flex-1 [&:not(:has(>:not(:empty)))]:hidden',
       )}>
       {children}
@@ -170,8 +173,10 @@ export function ComposerShelf({
           data-slot="shelf-status"
           className={cn(
             SHELF_STATUS_GROUP_CLASS,
-            'sticky right-0 z-10',
-            inline ? 'bg-card' : 'bg-background',
+            'sticky right-0 z-10 self-stretch pl-[8px] before:pointer-events-none before:absolute before:inset-y-0 before:right-full before:w-[20px] before:bg-linear-to-r before:from-transparent',
+            inline
+              ? 'bg-card before:to-card'
+              : 'bg-background before:to-background',
           )}>
           {status}
         </div>

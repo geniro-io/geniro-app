@@ -356,15 +356,14 @@
     both;
 }
 
-/* A composer shelf row: its status stays put and the ends the chips run off fade. */
+/* A composer shelf row: the ends the chips run off fade. */
 @utility shelf-fade {
   mask-image: linear-gradient(
     to right,
     transparent 0,
     #000 var(--shelf-fade-start),
-    #000 calc(100% - var(--shelf-status-width, 0px) - var(--shelf-fade-end)),
-    transparent calc(100% - var(--shelf-status-width, 0px)),
-    #000 calc(100% - var(--shelf-status-width, 0px))
+    #000 calc(100% - var(--shelf-fade-end)),
+    transparent 100%
   );
 }
 

@@ -465,7 +465,8 @@ export function AttentionGallery({
             <div
               data-slot="attention-gallery-column"
               className={cn(
-                '@container relative min-h-0 flex-1',
+                '@container relative min-h-0',
+                phone ? 'flex-initial' : 'flex-1',
                 COLUMN_WIDTH,
                 SLIDE_WIDTH,
               )}>
@@ -491,7 +492,8 @@ export function AttentionGallery({
                       aria-label={`${at + 1} of ${cards.length}`}
                       aria-current={at === index ? 'true' : undefined}
                       className={cn(
-                        'relative flex w-[var(--slide)] min-w-0 shrink-0 snap-center snap-always flex-col justify-center transition-[opacity,scale] duration-panel ease-standard motion-reduce:transition-opacity',
+                        'relative flex w-[var(--slide)] min-w-0 shrink-0 snap-center snap-always flex-col transition-[opacity,scale] duration-panel ease-standard motion-reduce:transition-opacity',
+                        phone ? 'justify-start' : 'justify-center',
                         at === index
                           ? 'opacity-100'
                           : 'scale-[.96] opacity-40 motion-reduce:scale-100',

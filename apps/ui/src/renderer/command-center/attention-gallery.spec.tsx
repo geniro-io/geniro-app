@@ -468,6 +468,21 @@ describe('AttentionGallery as one large card', () => {
     expect(body.className).not.toMatch(/min-h-full|flex-1|mt-auto/);
   });
 
+  it('puts the card under the header on a phone, with the position right under the card', () => {
+    paint([QUESTION, APPROVAL], vi.fn(), true);
+    const slide = document.body.querySelector<HTMLElement>(
+      '[data-slot="attention-card"]',
+    )!;
+    const column = document.body.querySelector<HTMLElement>(
+      '[data-slot="attention-gallery-column"]',
+    )!;
+
+    expect(slide.className).toContain('justify-start');
+    expect(slide.className).not.toContain('justify-center');
+    expect(column.className).toContain('flex-initial');
+    expect(column.className.split(' ')).not.toContain('flex-1');
+  });
+
   it('draws the position under the track and the arrows at its sides', () => {
     paint([QUESTION, APPROVAL]);
     const column = document.body.querySelector<HTMLElement>(

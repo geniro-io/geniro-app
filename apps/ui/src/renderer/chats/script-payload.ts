@@ -47,6 +47,10 @@ export interface ScriptCallView {
 export interface ScriptView {
   status: 'running' | 'waiting' | 'done' | 'error';
   code: string | null;
+  /** The agent's own line on what the script is for, when it wrote one. */
+  description: string | null;
+  /** From the `execute` call to its answer; null while it runs. */
+  durationMs: number | null;
   calls: ScriptCallView[];
   /** The parsed answer; null while it runs or when its text is not one. */
   answer: ScriptAnswer | null;
@@ -145,6 +149,8 @@ export function scriptViewOf(pair: ToolPair): ScriptView {
   return {
     status: statusOf(pair.result, answer),
     code: codeOf(pair.call),
+    description: descriptionOf(pair.call),
+    durationMs: durationOf(pair.call, pair.result),
     calls: (pair.scriptCalls ?? []).map(callViewOf),
     answer,
     text: answer === null ? text : null,
@@ -170,6 +176,23 @@ function statusOf(
 function codeOf(call: ChatItem): string | null {
   const code = recordOf(recordOf(call.payload)?.input)?.code;
   return typeof code === 'string' ? code : null;
+}
+
+function descriptionOf(call: ChatItem): string | null {
+  const description = recordOf(recordOf(call.payload)?.input)?.description;
+  if (typeof description !== 'string') {
+    return null;
+  }
+  const line = description.trim().split('\n')[0]?.trim() ?? '';
+  return line === '' ? null : line;
+}
+
+function durationOf(call: ChatItem, result: ChatItem | null): number | null {
+  if (result === null) {
+    return null;
+  }
+  const ms = Date.parse(result.createdAt) - Date.parse(call.createdAt);
+  return Number.isFinite(ms) && ms >= 0 ? ms : null;
 }
 
 function callViewOf(pair: ToolPair): ScriptCallView {

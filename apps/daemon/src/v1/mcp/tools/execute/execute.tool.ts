@@ -56,6 +56,11 @@ export class ExecuteTool extends BaseMcpTool {
     if (!read.ok) {
       return this.invalidArgs(read.error);
     }
-    return this.codeMode.execute(read.query.code, context, this.api());
+    return this.codeMode.execute(
+      read.query.code,
+      context,
+      this.api(),
+      read.query.description ?? null,
+    );
   }
 }

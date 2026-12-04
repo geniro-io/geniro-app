@@ -88,6 +88,15 @@ afterEach(() => {
   document.body.replaceChildren();
 });
 
+function openFold(container: HTMLElement, slot: string): void {
+  const toggle = container.querySelector<HTMLButtonElement>(
+    `[data-slot="${slot}"] > button`,
+  );
+  act(() => {
+    toggle?.click();
+  });
+}
+
 function stateOf(container: HTMLElement): string | null {
   return (
     container
@@ -110,7 +119,7 @@ describe('ScriptBlock', () => {
     expect(stateOf(container)).toBe('done');
   });
 
-  it('lists each call bare, with its state, when opened', () => {
+  it('lists each call by what it did, with its state, when opened', () => {
     const container = render(
       <ScriptBlock
         pair={scriptPair(
@@ -126,8 +135,8 @@ describe('ScriptBlock', () => {
       'denied',
     ]);
     expect(rows.map((row) => row.textContent)).toEqual([
-      expect.stringContaining('list_tasks'),
-      expect.stringContaining('delete_team'),
+      expect.stringContaining('Listed cards'),
+      expect.stringContaining('Deleted team'),
     ]);
   });
 
@@ -179,7 +188,7 @@ describe('ScriptBlock', () => {
     ).toBe('waiting for your decision');
   });
 
-  it('draws the logs and the result as JSON when opened', () => {
+  it('draws the logs and the result as JSON under their fold', () => {
     const container = render(
       <ScriptBlock
         pair={scriptPair(
@@ -192,6 +201,8 @@ describe('ScriptBlock', () => {
         defaultOpen
       />,
     );
+    expect(container.querySelector('[data-slot="script-logs"]')).toBeNull();
+    openFold(container, 'script-output');
     expect(
       container.querySelector('[data-slot="script-logs"]')?.textContent,
     ).toBe('first\nsecond');
@@ -205,6 +216,7 @@ describe('ScriptBlock', () => {
         defaultOpen
       />,
     );
+    openFold(container, 'script-output');
     expect(container.textContent).toContain('[truncated 90 chars]');
   });
 });

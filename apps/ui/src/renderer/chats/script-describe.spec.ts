@@ -1,0 +1,352 @@
+import { describe, expect, it } from 'vitest';
+
+import {
+  answerValueOf,
+  clip,
+  DEEPER,
+  formatScriptDuration,
+  MASKED_VALUE,
+  maskSecrets,
+  RESPONSE_PREVIEW_CHARS,
+  responsePreview,
+  summarizeCall,
+  summarizeScript,
+} from './script-describe';
+import type { ScriptCallView, ScriptView } from './script-payload';
+
+function call(
+  tool: string,
+  input: unknown,
+  text: string | null = null,
+  state: ScriptCallView['state'] = 'done',
+): ScriptCallView {
+  return { key: tool, tool, state, input, text };
+}
+
+function view(
+  calls: ScriptCallView[],
+  description: string | null = null,
+): ScriptView {
+  return {
+    status: 'done',
+    code: 'return 1;',
+    description,
+    durationMs: null,
+    calls,
+    answer: null,
+    text: null,
+  };
+}
+
+const CREATED_CARD = `Created GEN-468 in Geniro.\n\n${JSON.stringify(
+  { key: 'GEN-468', id: 'task-1', project: { id: 'proj-1' }, title: 'Fix it' },
+  null,
+  2,
+)}`;
+
+describe('answerValueOf', () => {
+  it('reads a whole JSON answer', () => {
+    expect(answerValueOf('{"a":1}')).toEqual({ a: 1 });
+  });
+
+  it('reads the JSON that runs to the end after a note', () => {
+    expect(answerValueOf(CREATED_CARD)).toMatchObject({ key: 'GEN-468' });
+  });
+
+  it('reads nothing from plain text', () => {
+    expect(answerValueOf('refused: no such project')).toBeNull();
+  });
+});
+
+describe('maskSecrets', () => {
+  it('masks every field named like a secret, at any depth', () => {
+    expect(
+      maskSecrets({
+        token: 't',
+        nested: { password: 'p', apiKey: 'k', secretKey: 's', Cookie: 'c' },
+        list: [{ authorization: 'Bearer z', accessToken: 'a' }],
+        title: 'kept',
+      }),
+    ).toEqual({
+      token: MASKED_VALUE,
+      nested: {
+        password: MASKED_VALUE,
+        apiKey: MASKED_VALUE,
+        secretKey: MASKED_VALUE,
+        Cookie: MASKED_VALUE,
+      },
+      list: [{ authorization: MASKED_VALUE, accessToken: MASKED_VALUE }],
+      title: 'kept',
+    });
+  });
+
+  it("keeps a board card's key and token counts readable", () => {
+    expect(
+      maskSecrets({ key: 'GEN-468', inputTokens: 1200, maxTokens: 64 }),
+    ).toEqual({ key: 'GEN-468', inputTokens: 1200, maxTokens: 64 });
+  });
+
+  it('shows a structure nested past the depth it reads as "…", never unmasked', () => {
+    let deep: unknown = { token: 'leak' };
+    for (let level = 0; level < 8; level += 1) {
+      deep = { inner: deep };
+    }
+    expect(JSON.stringify(maskSecrets(deep))).not.toContain('leak');
+    expect(JSON.stringify(maskSecrets(deep))).toContain(DEEPER);
+  });
+});
+
+describe('clip', () => {
+  it('cuts a long value with an ellipsis on one line', () => {
+    const cut = clip(`${'a'.repeat(70)}\nb`, 60);
+    expect(cut).toHaveLength(60);
+    expect(cut.endsWith('…')).toBe(true);
+  });
+});
+
+describe('responsePreview', () => {
+  it('caps a long answer', () => {
+    const preview = responsePreview('x'.repeat(RESPONSE_PREVIEW_CHARS + 50));
+    expect(preview).toHaveLength(RESPONSE_PREVIEW_CHARS + 1);
+    expect(preview?.endsWith('…')).toBe(true);
+  });
+
+  it('masks a JSON answer', () => {
+    expect(responsePreview('{"token":"abc"}')).toContain(MASKED_VALUE);
+  });
+});
+
+describe('formatScriptDuration', () => {
+  it('reads seconds under a minute and minutes past it', () => {
+    expect(formatScriptDuration(1400)).toBe('1.4s');
+    expect(formatScriptDuration(65_000)).toBe('1m 5s');
+    expect(formatScriptDuration(59_950)).toBe('1m 0s');
+    expect(formatScriptDuration(59_940)).toBe('59.9s');
+  });
+});
+
+describe('summarizeCall', () => {
+  it('names the card a create_task call made and links it', () => {
+    const told = summarizeCall(
+      call('create_task', { title: 'Fix it' }, CREATED_CARD),
+    );
+    expect(told.kind).toBe('create');
+    expect(told.phrase).toBe('Created card GEN-468');
+    expect(told.refs).toEqual([
+      {
+        kind: 'task',
+        key: 'task:GEN-468',
+        label: 'GEN-468',
+        projectId: 'proj-1',
+        taskId: 'task-1',
+      },
+    ]);
+  });
+
+  it('links every thread tell_threads reached', () => {
+    const told = summarizeCall(
+      call(
+        'tell_threads',
+        {},
+        JSON.stringify({
+          sent: [
+            { to: 't1', runId: 'run-1', title: 'Review PR', outcome: 'woken' },
+            { to: 't2', runId: 'run-2', title: 'Ship it', outcome: 'joined' },
+          ],
+          unresolved: [],
+        }),
+      ),
+    );
+    expect(told.phrase).toBe('Messaged 2 threads');
+    expect(told.refs.map((ref) => ref.label)).toEqual(['Review PR', 'Ship it']);
+  });
+
+  it('counts what a read returned', () => {
+    const told = summarizeCall(
+      call(
+        'read_command_center',
+        {},
+        JSON.stringify({ threads: [{}, {}, {}] }),
+      ),
+    );
+    expect(told.phrase).toBe('Read the command center roster');
+    expect(told.note).toBe('3 threads');
+  });
+
+  it('finds a pull request link anywhere in the answer', () => {
+    const told = summarizeCall(
+      call(
+        'get_task',
+        { task: 'GEN-1' },
+        JSON.stringify({
+          key: 'GEN-1',
+          pr: { url: 'https://github.com/a/b/pull/9764' },
+        }),
+      ),
+    );
+    expect(told.refs).toContainEqual(
+      expect.objectContaining({ kind: 'pr', label: 'PR #9764' }),
+    );
+  });
+
+  it('names an unknown tool by its name and masks its arguments', () => {
+    const told = summarizeCall(
+      call('list_monitors', { token: 'abc', all: true }),
+    );
+    expect(told.phrase).toBe('Called list monitors');
+    expect(told.args).toBe(`token: ${MASKED_VALUE} · all: true`);
+  });
+
+  it('reads no answer from a call that failed', () => {
+    const told = summarizeCall(
+      call('create_task', { title: 'Fix it' }, CREATED_CARD, 'failed'),
+    );
+    expect(told.phrase).toBe('Created card: Fix it');
+    expect(told.refs).toEqual([]);
+  });
+});
+
+describe('summarizeScript', () => {
+  it("takes the agent's own description first", () => {
+    expect(
+      summarizeScript(view([call('list_tasks', {})], 'Find stale cards')).title,
+    ).toBe('Find stale cards');
+  });
+
+  it('leads with the first call that changes something', () => {
+    const summary = summarizeScript(
+      view([
+        call('read_command_center', {}, '{"threads":[]}'),
+        call('start_thread', {
+          title: 'Review PR #9764',
+          project: 'ManifestOS',
+        }),
+      ]),
+    );
+    expect(summary.title).toBe('Started thread: Review PR #9764 and 1 more');
+    expect(summary.kind).toBe('create');
+  });
+
+  it('is a script when it made no call', () => {
+    expect(summarizeScript(view([])).title).toBe('Script');
+  });
+});
+
+describe('summarizeCall — a phrase for each tool the card knows', () => {
+  it.each([
+    ['update_task', { task: 'GEN-7' }, null, 'change', 'Updated card GEN-7'],
+    ['delete_task', { task: 'GEN-7' }, null, 'delete', 'Deleted card GEN-7'],
+    [
+      'list_tasks',
+      {},
+      '[{"key":"GEN-1"},{"key":"GEN-2"}]',
+      'read',
+      'Listed cards',
+    ],
+    [
+      'message_thread',
+      { thread: 't33', text: 'hi' },
+      null,
+      'send',
+      'Sent message to t33',
+    ],
+    [
+      'archive_threads',
+      {},
+      '{"archived":[{"runId":"r1","title":"Old"}],"unresolved":[]}',
+      'change',
+      'Archived 1 thread',
+    ],
+    [
+      'restore_threads',
+      {},
+      '{"restored":[{"runId":"r1","title":"Old"},{"runId":"r2","title":"Older"}],"unresolved":[]}',
+      'change',
+      'Restored 2 threads',
+    ],
+    [
+      'list_threads',
+      {},
+      '{"threads":[{}],"nextPage":null}',
+      'read',
+      'Listed threads',
+    ],
+    ['call_agent', { agent: 'qa' }, null, 'send', 'Called agent: qa'],
+    [
+      'memory_search',
+      { query: 'stand boot' },
+      null,
+      'read',
+      'Searched memory: stand boot',
+    ],
+    [
+      'memory_save',
+      { title: 'A fact' },
+      null,
+      'create',
+      'Saved to memory: A fact',
+    ],
+    [
+      'memory_forget',
+      { id: 'm12' },
+      null,
+      'delete',
+      'Forgot memory entry: m12',
+    ],
+    [
+      'knowledge_save',
+      { title: 'Guide' },
+      null,
+      'create',
+      'Saved knowledge: Guide',
+    ],
+    [
+      'team_note',
+      { title: 'Pitfall' },
+      null,
+      'create',
+      'Wrote team note: Pitfall',
+    ],
+    [
+      'milestone',
+      { text: 'Found it' },
+      null,
+      'generic',
+      'Marked a step: Found it',
+    ],
+    ['notify_user', { title: 'Done' }, null, 'send', 'Notified you: Done'],
+    [
+      'save_project',
+      { name: 'Geniro' },
+      null,
+      'change',
+      'Saved project: Geniro',
+    ],
+    ['delete_group', { name: 'Old' }, null, 'delete', 'Deleted group: Old'],
+  ])('%s', (tool, input, answer, kind, phrase) => {
+    const told = summarizeCall(call(tool, input, answer));
+    expect(told.kind).toBe(kind);
+    expect(told.phrase).toBe(phrase);
+  });
+
+  it('counts a bare-array answer', () => {
+    expect(
+      summarizeCall(call('list_tasks', {}, '[{"key":"GEN-1"},{"key":"GEN-2"}]'))
+        .note,
+    ).toBe('2 cards');
+  });
+
+  it('links the threads archive_threads reached', () => {
+    expect(
+      summarizeCall(
+        call(
+          'archive_threads',
+          {},
+          '{"archived":[{"runId":"r1","title":"Old"}]}',
+        ),
+      ).refs,
+    ).toEqual([
+      { kind: 'thread', key: 'thread:r1', label: 'Old', runId: 'r1' },
+    ]);
+  });
+});

@@ -12,6 +12,7 @@ import {
   createBeforeSendGuards,
 } from './chats/before-send-guards';
 import { type ChatCommand, Chats } from './chats/Chats';
+import { TaskOpenContext } from './chats/thread-title';
 import { REMOTE_HISTORY_PAGE } from './chats/use-chat-run';
 import { useNextWaitingShortcut } from './chats/use-next-waiting-shortcut';
 import { useNoticeReadingsReport } from './chats/use-notice-readings-report';
@@ -1132,339 +1133,347 @@ export function App(): React.JSX.Element {
           push the whole layout wider than the window and the transcript
           auto-scroll would then drag the document sideways, clipping the rail. */}
                   <main className="relative flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden bg-background sm:rounded-tl-card">
-                    {/* Above every view, because every view is made of daemon calls: a
+                    <TaskOpenContext.Provider value={openTaskFromTitleBar}>
+                      {/* Above every view, because every view is made of daemon calls: a
             failure here explains an empty chat list, a Send that does nothing
             and a builder that cannot save, all at once. Outside the per-view
             wrappers so it survives a nav switch — the connection is app state,
             not any one screen's. */}
-                    {/* Not while the daemon is still starting: that is the startup
+                      {/* Not while the daemon is still starting: that is the startup
             screen's to say, and a start is not a failure. On Settings, with no
             daemon yet, it appears once the start has actually failed. */}
-                    <BackgroundJobsHistoryDialog
-                      open={backgroundHistoryOpen}
-                      onClose={() => setBackgroundHistoryOpen(false)}
-                      jobs={backgroundHistory.jobs}
-                      hasMore={backgroundHistory.hasMore}
-                      loading={backgroundHistory.loading}
-                      error={backgroundHistory.error}
-                      onLoadMore={backgroundHistory.loadMore}
-                      onOpenThread={openThreadFromTitleBar}
-                      onReview={openLessonsReview}
-                    />
-                    {showStartup ? (
-                      <StartupScreen
-                        since={waitingSince}
-                        reason={startError}
-                        migrating={migrating}
-                        onRetry={() => {
-                          // Back to the starting view, clock and all: this is a
-                          // fresh start, and its failure brings the reason back.
-                          setStartError(null);
-                          setWaitingSince(Date.now());
-                          void connectDaemon();
-                        }}
+                      <BackgroundJobsHistoryDialog
+                        open={backgroundHistoryOpen}
+                        onClose={() => setBackgroundHistoryOpen(false)}
+                        jobs={backgroundHistory.jobs}
+                        hasMore={backgroundHistory.hasMore}
+                        loading={backgroundHistory.loading}
+                        error={backgroundHistory.error}
+                        onLoadMore={backgroundHistory.loadMore}
+                        onOpenThread={openThreadFromTitleBar}
+                        onReview={openLessonsReview}
                       />
-                    ) : null}
-                    {/* No update strip here. It and the nav rail's version row were two
+                      {showStartup ? (
+                        <StartupScreen
+                          since={waitingSince}
+                          reason={startError}
+                          migrating={migrating}
+                          onRetry={() => {
+                            // Back to the starting view, clock and all: this is a
+                            // fresh start, and its failure brings the reason back.
+                            setStartError(null);
+                            setWaitingSince(Date.now());
+                            void connectDaemon();
+                          }}
+                        />
+                      ) : null}
+                      {/* No update strip here. It and the nav rail's version row were two
             controls for one action in one window; the row is where the running
             version is already written, so that is the one that stayed. The
             connection banner above is NOT the same case and keeps its strip: a
             daemon that is not answering breaks the view under it, while an
             update is an offer with no deadline. */}
-                    {/* Chats stays mounted (hidden) across nav switches so its live WS room
+                      {/* Chats stays mounted (hidden) across nav switches so its live WS room
             and active-run selection survive a trip to Settings/Teams. */}
-                    <div
-                      className={cn(
-                        'min-h-0 flex-1',
-                        (view !== 'chats' || showStartup) && 'hidden',
-                      )}>
-                      {handle && clientRef.current ? (
-                        <Chats
-                          client={clientRef.current}
-                          handle={handle}
-                          active={view === 'chats'}
-                          transcriptPageCap={
-                            isRemoteRuntime() ? REMOTE_HISTORY_PAGE : undefined
-                          }
-                          firstLaunchAgent={chatLaunch}
-                          onFirstLaunchHandled={() => setChatLaunch(null)}
-                          onActiveRunChange={setOpenRunId}
-                          heldRunIds={heldRuns.runIds}
-                          onOpenTerminal={openTerminal}
-                          onOpenAgentTerminal={(agent) =>
-                            terminals.openAgentTab(agent)
-                          }
-                          terminalOpen={terminals.open}
-                          onFolderChange={setChatFolder}
-                          // Chats has no route of its own to Settings — the nav rail is
-                          // this component's. Handing it one callback is what lets the
-                          // composer's "Manage fast actions" land ON the editor rather
-                          // than on General with a hunt for it.
-                          onOpenSettings={(section) => {
-                            setSettingsSection(section);
-                            setSettingsSectionOpen(true);
-                            setView('settings');
-                          }}
-                          onOpenKnowledge={openKnowledge}
-                          onOpenMemory={openMemory}
-                          onOpenTeam={(slug) => {
-                            setTeamRequest(slug);
-                            setView('teams');
-                          }}
-                          onOpenProject={(projectId) => {
-                            setProjectRequest({ projectId });
-                            setView('projects');
-                          }}
-                          onWaitingChange={setWaiting}
-                          onJumpToWaiting={jumpToNextWaiting}
-                          phoneHomeSignal={homeSignals.chats ?? 0}
-                          chatSearchSignal={chatSearchSignal}
-                          command={chatCommand}
-                          openRunId={threadRequest}
-                          openRunDraft={threadDraft}
-                          onRunOpened={() => {
-                            setThreadRequest(null);
-                            setThreadDraft(null);
-                          }}
-                          processesRequest={processesRequest}
-                          onProcessesOpened={() => {
-                            setProcessesRequest(null);
-                          }}
-                        />
-                      ) : null}
-                    </div>
-                    <Suspense fallback={<EmptyState>Loading…</EmptyState>}>
-                      {/* `min-h-0 flex-1`, not `h-full`: `main` is now a flex COLUMN whose
-              first child can be the connection strip, so a child claiming the
-              full height would push the views past the bottom of the window
-              by exactly the strip's height. */}
                       <div
                         className={cn(
                           'min-h-0 flex-1',
-                          (view !== 'teams' || showStartup) && 'hidden',
+                          (view !== 'chats' || showStartup) && 'hidden',
                         )}>
-                        {teamsMounted ? (
-                          <Teams
-                            phoneHomeSignal={homeSignals.teams ?? 0}
-                            handle={handle}
+                        {handle && clientRef.current ? (
+                          <Chats
                             client={clientRef.current}
-                            active={view === 'teams'}
-                            firstLaunch={teamLaunch}
-                            onFirstLaunchHandled={() => setTeamLaunch(null)}
-                            openRequest={teamRequest}
-                            onOpenRequestHandled={() => setTeamRequest(null)}
+                            handle={handle}
+                            active={view === 'chats'}
+                            transcriptPageCap={
+                              isRemoteRuntime()
+                                ? REMOTE_HISTORY_PAGE
+                                : undefined
+                            }
+                            firstLaunchAgent={chatLaunch}
+                            onFirstLaunchHandled={() => setChatLaunch(null)}
+                            onActiveRunChange={setOpenRunId}
+                            heldRunIds={heldRuns.runIds}
+                            onOpenTerminal={openTerminal}
+                            onOpenAgentTerminal={(agent) =>
+                              terminals.openAgentTab(agent)
+                            }
+                            terminalOpen={terminals.open}
+                            onFolderChange={setChatFolder}
+                            // Chats has no route of its own to Settings — the nav rail is
+                            // this component's. Handing it one callback is what lets the
+                            // composer's "Manage fast actions" land ON the editor rather
+                            // than on General with a hunt for it.
                             onOpenSettings={(section) => {
                               setSettingsSection(section);
                               setSettingsSectionOpen(true);
                               setView('settings');
                             }}
-                            onOpenProject={(projectId) => {
-                              setProjectRequest({ projectId });
-                              setView('projects');
-                            }}
-                            onOpenThread={openThreadFromPage}
-                          />
-                        ) : null}
-                      </div>
-                      <div
-                        data-slot="tasks-view"
-                        className={cn(
-                          'min-h-0 flex-1',
-                          view !== 'tasks' || showStartup
-                            ? 'hidden'
-                            : 'max-sm:flex max-sm:flex-col',
-                        )}>
-                        <div className="h-full max-sm:h-auto max-sm:min-h-0 max-sm:flex-1">
-                          {tasksMounted ? (
-                            <Tasks
-                              handle={handle}
-                              client={clientRef.current}
-                              active={view === 'tasks'}
-                              waitingByRun={waitingByRun}
-                              // Both writes, in this order: the request is what `Chats`
-                              // acts on, and switching first would show the previous
-                              // thread for a frame.
-                              onOpenThread={(runId) => {
-                                setThreadRequest(runId);
-                                setView('chats');
-                              }}
-                              projectRequest={boardProjectRequest}
-                              onProjectRequestHandled={() =>
-                                setBoardProjectRequest(null)
-                              }
-                              onOpenProjectPage={(projectId, tab) => {
-                                setProjectRequest(
-                                  tab === undefined
-                                    ? { projectId }
-                                    : { projectId, tab },
-                                );
-                                setView('projects');
-                              }}
-                            />
-                          ) : null}
-                        </div>
-                      </div>
-                      {view === 'scheduled' && !showStartup ? (
-                        <div className="min-h-0 flex-1">
-                          <Scheduled
-                            apis={apis}
-                            client={clientRef.current}
-                            list={schedules}
-                            request={scheduleRequest}
-                            onRequestHandled={() => setScheduleRequest(null)}
-                            onScheduleShown={setShownScheduleId}
-                            onOpenThread={openThreadFromPage}
-                            onBackToMore={() => setView('more')}
-                          />
-                        </div>
-                      ) : null}
-                      {view === 'projects' && !showStartup ? (
-                        <div className="min-h-0 flex-1">
-                          <Projects
-                            handle={handle}
-                            client={clientRef.current}
-                            request={projectRequest}
-                            onRequestHandled={() => setProjectRequest(null)}
-                            onProjectShown={setShownProjectId}
-                            onBackToMore={() => setView('more')}
-                            onOpenBoard={(projectId) => {
-                              setBoardProjectRequest({ projectId });
-                              setView('tasks');
-                            }}
+                            onOpenKnowledge={openKnowledge}
+                            onOpenMemory={openMemory}
                             onOpenTeam={(slug) => {
                               setTeamRequest(slug);
                               setView('teams');
                             }}
-                            onOpenTeams={() => setView('teams')}
-                            onOpenKnowledge={(projectId) => {
-                              setKnowledgeRequest({
-                                place: projectPlace(projectId),
-                              });
-                              setView('knowledge');
+                            onOpenProject={(projectId) => {
+                              setProjectRequest({ projectId });
+                              setView('projects');
                             }}
-                            onOpenThread={openThreadFromPage}
+                            onWaitingChange={setWaiting}
+                            onJumpToWaiting={jumpToNextWaiting}
+                            phoneHomeSignal={homeSignals.chats ?? 0}
+                            chatSearchSignal={chatSearchSignal}
+                            command={chatCommand}
+                            openRunId={threadRequest}
+                            openRunDraft={threadDraft}
+                            onRunOpened={() => {
+                              setThreadRequest(null);
+                              setThreadDraft(null);
+                            }}
+                            processesRequest={processesRequest}
+                            onProcessesOpened={() => {
+                              setProcessesRequest(null);
+                            }}
                           />
-                        </div>
-                      ) : null}
-                      {commandCenterMounted && handle !== null ? (
+                        ) : null}
+                      </div>
+                      <Suspense fallback={<EmptyState>Loading…</EmptyState>}>
+                        {/* `min-h-0 flex-1`, not `h-full`: `main` is now a flex COLUMN whose
+              first child can be the connection strip, so a child claiming the
+              full height would push the views past the bottom of the window
+              by exactly the strip's height. */}
                         <div
                           className={cn(
                             'min-h-0 flex-1',
-                            (view !== 'command-center' || showStartup) &&
-                              'hidden',
+                            (view !== 'teams' || showStartup) && 'hidden',
                           )}>
-                          <CommandCenter
-                            phoneHomeSignal={homeSignals['command-center'] ?? 0}
-                            handle={handle}
-                            client={clientRef.current}
-                            active={view === 'command-center' && !showStartup}
-                            onOpenThread={(runId) => {
-                              setThreadRequest(runId);
-                              setView('chats');
-                            }}
-                            onOpenMemoryConflicts={openMemoryConflicts}
-                            onOpenMemory={openMemory}
-                            onOpenKnowledge={openKnowledge}
-                          />
+                          {teamsMounted ? (
+                            <Teams
+                              phoneHomeSignal={homeSignals.teams ?? 0}
+                              handle={handle}
+                              client={clientRef.current}
+                              active={view === 'teams'}
+                              firstLaunch={teamLaunch}
+                              onFirstLaunchHandled={() => setTeamLaunch(null)}
+                              openRequest={teamRequest}
+                              onOpenRequestHandled={() => setTeamRequest(null)}
+                              onOpenSettings={(section) => {
+                                setSettingsSection(section);
+                                setSettingsSectionOpen(true);
+                                setView('settings');
+                              }}
+                              onOpenProject={(projectId) => {
+                                setProjectRequest({ projectId });
+                                setView('projects');
+                              }}
+                              onOpenThread={openThreadFromPage}
+                            />
+                          ) : null}
                         </div>
-                      ) : null}
-                      {view === 'knowledge' && !showStartup ? (
-                        <div className="min-h-0 flex-1">
-                          <Knowledge
-                            handle={handle}
-                            client={clientRef.current}
-                            place={knowledgePlace}
-                            onPlaceChange={setKnowledgePlace}
-                            request={knowledgeRequest}
-                            onRequestHandled={() => setKnowledgeRequest(null)}
-                            onDocumentShown={setShownDocumentId}
-                            onBack={() => setView('more')}
-                          />
+                        <div
+                          data-slot="tasks-view"
+                          className={cn(
+                            'min-h-0 flex-1',
+                            view !== 'tasks' || showStartup
+                              ? 'hidden'
+                              : 'max-sm:flex max-sm:flex-col',
+                          )}>
+                          <div className="h-full max-sm:h-auto max-sm:min-h-0 max-sm:flex-1">
+                            {tasksMounted ? (
+                              <Tasks
+                                handle={handle}
+                                client={clientRef.current}
+                                active={view === 'tasks'}
+                                waitingByRun={waitingByRun}
+                                // Both writes, in this order: the request is what `Chats`
+                                // acts on, and switching first would show the previous
+                                // thread for a frame.
+                                onOpenThread={(runId) => {
+                                  setThreadRequest(runId);
+                                  setView('chats');
+                                }}
+                                projectRequest={boardProjectRequest}
+                                onProjectRequestHandled={() =>
+                                  setBoardProjectRequest(null)
+                                }
+                                onOpenProjectPage={(projectId, tab) => {
+                                  setProjectRequest(
+                                    tab === undefined
+                                      ? { projectId }
+                                      : { projectId, tab },
+                                  );
+                                  setView('projects');
+                                }}
+                              />
+                            ) : null}
+                          </div>
                         </div>
-                      ) : null}
-                      {/* Unmounted when hidden, like Settings and unlike Chats/Teams:
+                        {view === 'scheduled' && !showStartup ? (
+                          <div className="min-h-0 flex-1">
+                            <Scheduled
+                              apis={apis}
+                              client={clientRef.current}
+                              list={schedules}
+                              request={scheduleRequest}
+                              onRequestHandled={() => setScheduleRequest(null)}
+                              onScheduleShown={setShownScheduleId}
+                              onOpenThread={openThreadFromPage}
+                              onBackToMore={() => setView('more')}
+                            />
+                          </div>
+                        ) : null}
+                        {view === 'projects' && !showStartup ? (
+                          <div className="min-h-0 flex-1">
+                            <Projects
+                              handle={handle}
+                              client={clientRef.current}
+                              request={projectRequest}
+                              onRequestHandled={() => setProjectRequest(null)}
+                              onProjectShown={setShownProjectId}
+                              onBackToMore={() => setView('more')}
+                              onOpenBoard={(projectId) => {
+                                setBoardProjectRequest({ projectId });
+                                setView('tasks');
+                              }}
+                              onOpenTeam={(slug) => {
+                                setTeamRequest(slug);
+                                setView('teams');
+                              }}
+                              onOpenTeams={() => setView('teams')}
+                              onOpenKnowledge={(projectId) => {
+                                setKnowledgeRequest({
+                                  place: projectPlace(projectId),
+                                });
+                                setView('knowledge');
+                              }}
+                              onOpenThread={openThreadFromPage}
+                            />
+                          </div>
+                        ) : null}
+                        {commandCenterMounted && handle !== null ? (
+                          <div
+                            className={cn(
+                              'min-h-0 flex-1',
+                              (view !== 'command-center' || showStartup) &&
+                                'hidden',
+                            )}>
+                            <CommandCenter
+                              phoneHomeSignal={
+                                homeSignals['command-center'] ?? 0
+                              }
+                              handle={handle}
+                              client={clientRef.current}
+                              active={view === 'command-center' && !showStartup}
+                              onOpenThread={(runId) => {
+                                setThreadRequest(runId);
+                                setView('chats');
+                              }}
+                              onOpenMemoryConflicts={openMemoryConflicts}
+                              onOpenMemory={openMemory}
+                              onOpenKnowledge={openKnowledge}
+                            />
+                          </div>
+                        ) : null}
+                        {view === 'knowledge' && !showStartup ? (
+                          <div className="min-h-0 flex-1">
+                            <Knowledge
+                              handle={handle}
+                              client={clientRef.current}
+                              place={knowledgePlace}
+                              onPlaceChange={setKnowledgePlace}
+                              request={knowledgeRequest}
+                              onRequestHandled={() => setKnowledgeRequest(null)}
+                              onDocumentShown={setShownDocumentId}
+                              onBack={() => setView('more')}
+                            />
+                          </div>
+                        ) : null}
+                        {/* Unmounted when hidden, like Settings and unlike Chats/Teams:
               the page holds no unsaved edit and no live subscription, and a
               fresh mount is how a revisit gets figures that are current
               rather than however stale the last visit left them. */}
-                      {view === 'stats' && !showStartup ? (
-                        <div className="min-h-0 flex-1">
-                          <Stats
-                            handle={handle}
-                            client={clientRef.current}
-                            onBack={() => setView('more')}
-                          />
-                        </div>
-                      ) : null}
-                      {view === 'more' ? (
-                        <div className="min-h-0 flex-1">
-                          <MorePage
-                            counts={navCounts}
-                            details={navDetails}
-                            onNavigate={setView}
-                          />
-                        </div>
-                      ) : null}
-                      {view === 'settings' ? (
-                        <div className="min-h-0 flex-1">
-                          <Settings
-                            handle={handle}
-                            client={clientRef.current}
-                            memoryFocus={
-                              settingsSection === 'memory' ? memoryFocus : null
-                            }
-                            onMemoryFocusDone={() => setMemoryFocus(null)}
-                            memoryConflicts={
-                              settingsSection === 'memory' &&
-                              memoryConflictsRequest
-                            }
-                            onMemoryConflictsOpened={() =>
-                              setMemoryConflictsRequest(false)
-                            }
-                            memoryWaiting={memoryWaiting}
-                            onOpenThread={openThreadFromPage}
-                            section={settingsSection}
-                            onSectionChange={setSettingsSection}
-                            onLeave={() => setView('more')}
-                            onOpenKnowledge={() => openKnowledge({})}
-                            onRunOnboarding={runOnboardingAgain}
-                            sectionOpen={settingsSectionOpen}
-                            onSectionOpenChange={(open) => {
-                              if (open) {
-                                setSettingsSectionOpen(true);
-                              } else {
-                                settingsBack();
+                        {view === 'stats' && !showStartup ? (
+                          <div className="min-h-0 flex-1">
+                            <Stats
+                              handle={handle}
+                              client={clientRef.current}
+                              onBack={() => setView('more')}
+                            />
+                          </div>
+                        ) : null}
+                        {view === 'more' ? (
+                          <div className="min-h-0 flex-1">
+                            <MorePage
+                              counts={navCounts}
+                              details={navDetails}
+                              onNavigate={setView}
+                            />
+                          </div>
+                        ) : null}
+                        {view === 'settings' ? (
+                          <div className="min-h-0 flex-1">
+                            <Settings
+                              handle={handle}
+                              client={clientRef.current}
+                              memoryFocus={
+                                settingsSection === 'memory'
+                                  ? memoryFocus
+                                  : null
                               }
-                            }}
-                          />
-                        </div>
-                      ) : null}
-                    </Suspense>
-                    {/* Above the debug drawer and, like it, below every view. */}
-                    <TerminalPanel
-                      terminals={terminals}
-                      onNewTab={() =>
-                        terminals.openTab(
-                          newTerminalFolder(
-                            view === 'chats' ? chatFolder : null,
-                            terminals,
-                          ),
-                        )
-                      }
-                    />
-                    {/* BELOW the views and inside `main`, so it spans whatever screen is
+                              onMemoryFocusDone={() => setMemoryFocus(null)}
+                              memoryConflicts={
+                                settingsSection === 'memory' &&
+                                memoryConflictsRequest
+                              }
+                              onMemoryConflictsOpened={() =>
+                                setMemoryConflictsRequest(false)
+                              }
+                              memoryWaiting={memoryWaiting}
+                              onOpenThread={openThreadFromPage}
+                              section={settingsSection}
+                              onSectionChange={setSettingsSection}
+                              onLeave={() => setView('more')}
+                              onOpenKnowledge={() => openKnowledge({})}
+                              onRunOnboarding={runOnboardingAgain}
+                              sectionOpen={settingsSectionOpen}
+                              onSectionOpenChange={(open) => {
+                                if (open) {
+                                  setSettingsSectionOpen(true);
+                                } else {
+                                  settingsBack();
+                                }
+                              }}
+                            />
+                          </div>
+                        ) : null}
+                      </Suspense>
+                      {/* Above the debug drawer and, like it, below every view. */}
+                      <TerminalPanel
+                        terminals={terminals}
+                        onNewTab={() =>
+                          terminals.openTab(
+                            newTerminalFolder(
+                              view === 'chats' ? chatFolder : null,
+                              terminals,
+                            ),
+                          )
+                        }
+                      />
+                      {/* BELOW the views and inside `main`, so it spans whatever screen is
             open rather than belonging to one — the question it answers ("what
             just happened when I did that") is always about the thing still on
             screen above it. Mounted only while open: mounting it hidden would
             keep the daemon streaming every agent-stdio line to a panel nobody
             is looking at. */}
-                    {debugOpen && apis && clientRef.current ? (
-                      <DebugPanel
-                        apis={apis}
-                        client={clientRef.current}
-                        onClose={() => setDebugOpen(false)}
-                      />
-                    ) : null}
-                    <NoticeHost />
+                      {debugOpen && apis && clientRef.current ? (
+                        <DebugPanel
+                          apis={apis}
+                          client={clientRef.current}
+                          onClose={() => setDebugOpen(false)}
+                        />
+                      ) : null}
+                      <NoticeHost />
+                    </TaskOpenContext.Provider>
                   </main>
                 </div>
                 {/* The phone's navigation on every page, a chat page included;

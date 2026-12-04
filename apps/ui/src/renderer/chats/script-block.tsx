@@ -1,4 +1,13 @@
-import { Braces } from 'lucide-react';
+import {
+  BookOpen,
+  Braces,
+  ChevronDown,
+  FilePlus2,
+  Pencil,
+  Send,
+  Trash2,
+} from 'lucide-react';
+import { useContext } from 'react';
 
 import { CodeBlock } from '../components/ui/code-block';
 import { Spinner } from '../components/ui/spinner';
@@ -10,6 +19,17 @@ import {
   WorkRow,
   WorkRows,
 } from './block-shell';
+import { ChatLink } from './browser/chat-link';
+import {
+  formatScriptDuration,
+  maskSecrets,
+  responsePreview,
+  type ScriptActionKind,
+  type ScriptCallSummary,
+  type ScriptRef,
+  type ScriptSummary,
+  summarizeScript,
+} from './script-describe';
 import {
   type ScriptCallState,
   type ScriptCallView,
@@ -18,13 +38,15 @@ import {
   scriptViewOf,
   waitingLine,
 } from './script-payload';
+import { TaskOpenContext, ThreadOpenContext } from './thread-title';
 import { plural } from './tool-row-parts';
 import type { ToolPair } from './transcript-groups';
 
 /**
- * The `execute` call as one block: the script the agent wrote, each geniro
- * call it made with its state and input, the logs and what the script returned.
- * Shut, it names how many calls it made and, when it failed or waits, why.
+ * The `execute` call as one card a person reads without the code: a title
+ * saying what the script did (the agent's own line, else words read from its
+ * calls), the objects it created or reached, how it ended, then each call as
+ * a row. The script itself, its logs and its raw result sit folded below.
  */
 export function ScriptBlock({
   pair,
@@ -36,60 +58,176 @@ export function ScriptBlock({
   defaultOpen?: boolean;
 }): React.JSX.Element {
   const view = scriptViewOf(pair);
+  const summary = summarizeScript(view);
   const issue = issueOf(view);
+  const meta = [
+    plural(view.calls.length, 'call'),
+    view.durationMs === null ? null : formatScriptDuration(view.durationMs),
+  ]
+    .filter((part) => part !== null)
+    .join(' · ');
+  const hasOutcome =
+    issue !== null || summary.refs.length > 0 || summary.note !== null;
+  const outcome = hasOutcome ? (
+    <ScriptOutcome summary={summary} issue={issue} view={view} />
+  ) : undefined;
   return (
-    <BlockShell
-      eyebrow="Script"
-      eyebrowIcon={<Braces aria-hidden="true" />}
-      title="Script"
-      meta={plural(view.calls.length, 'call')}
-      status={view.status}
-      statusTitle={issue ?? undefined}
-      summary={issue ?? undefined}
-      memoryKey={memoryKey}
-      collapsible
-      toggleLabel="Script"
-      defaultOpen={defaultOpen}>
-      <div data-slot="script-body" className="flex flex-col gap-[8px]">
-        {view.code === null ? null : (
-          <CodeBlock
-            code={view.code}
-            language="javascript"
-            header
-            languageLabel="javascript"
-          />
-        )}
-        {view.calls.length === 0 ? null : (
-          <WorkRows>
-            {view.calls.map((call) => (
-              <ScriptCallRow
-                key={call.key}
-                call={call}
+    <div data-slot="script-card" data-kind={summary.kind} className="min-w-0">
+      <BlockShell
+        eyebrow="Script"
+        eyebrowIcon={KIND_ICON[summary.kind]}
+        title={summary.title}
+        meta={meta}
+        status={view.status}
+        statusTitle={issue ?? undefined}
+        summary={outcome}
+        memoryKey={memoryKey}
+        collapsible
+        toggleLabel="Script"
+        defaultOpen={defaultOpen}>
+        <div data-slot="script-body" className="flex flex-col">
+          {outcome === undefined ? null : (
+            <div className="flex px-[12px] pt-[8px] pb-[4px] text-[12px] text-muted-foreground">
+              {outcome}
+            </div>
+          )}
+          {view.calls.length === 0 ? null : (
+            <WorkRows>
+              {view.calls.map((call, index) => (
+                <ScriptCallRow
+                  key={call.key}
+                  call={call}
+                  told={summary.calls[index]}
+                  memoryKey={
+                    memoryKey === undefined
+                      ? undefined
+                      : `${memoryKey}:${call.key}`
+                  }
+                />
+              ))}
+            </WorkRows>
+          )}
+          <div className="flex flex-col gap-[8px] px-[12px] pt-[4px] pb-[10px]">
+            <ScriptFold
+              slot="script-code"
+              label="Code"
+              memoryKey={
+                memoryKey === undefined ? undefined : `${memoryKey}:code`
+              }>
+              {view.code === null ? null : (
+                <CodeBlock
+                  code={view.code}
+                  language="javascript"
+                  header
+                  languageLabel="javascript"
+                />
+              )}
+            </ScriptFold>
+            {hasOutput(view) ? (
+              <ScriptFold
+                slot="script-output"
+                label="Logs and result"
                 memoryKey={
-                  memoryKey === undefined
-                    ? undefined
-                    : `${memoryKey}:${call.key}`
-                }
-              />
-            ))}
-          </WorkRows>
-        )}
-        {issue === null ? null : (
-          <p
-            data-slot="script-issue"
-            data-state={view.status}
-            className={cn(
-              'm-0 font-mono text-[12px] break-words',
-              view.status === 'error'
-                ? 'text-destructive'
-                : 'text-muted-foreground',
-            )}>
-            {issue}
-          </p>
-        )}
-        <ScriptOutput view={view} />
-      </div>
-    </BlockShell>
+                  memoryKey === undefined ? undefined : `${memoryKey}:output`
+                }>
+                <ScriptOutput view={view} />
+              </ScriptFold>
+            ) : null}
+          </div>
+        </div>
+      </BlockShell>
+    </div>
+  );
+}
+
+const KIND_ICON: Record<ScriptActionKind, React.ReactNode> = {
+  create: <FilePlus2 aria-hidden="true" />,
+  send: <Send aria-hidden="true" />,
+  read: <BookOpen aria-hidden="true" />,
+  change: <Pencil aria-hidden="true" />,
+  delete: <Trash2 aria-hidden="true" />,
+  generic: <Braces aria-hidden="true" />,
+};
+
+/** What the script left behind, on one wrapping line: its refs, else what it read, and why it failed. */
+function ScriptOutcome({
+  summary,
+  issue,
+  view,
+}: {
+  summary: ScriptSummary;
+  issue: string | null;
+  view: ScriptView;
+}): React.JSX.Element {
+  return (
+    <span
+      data-slot="script-outcome"
+      className="flex min-w-0 flex-wrap items-center gap-x-[8px] gap-y-[2px]">
+      {summary.refs.map((ref) => (
+        <ScriptRefLink key={ref.key} refTo={ref} />
+      ))}
+      {summary.refs.length === 0 && summary.note !== null ? (
+        <span>{summary.note}</span>
+      ) : null}
+      {issue === null ? null : (
+        <span
+          data-slot="script-issue"
+          data-state={view.status}
+          className={cn(
+            'min-w-0 font-mono break-words',
+            view.status === 'error'
+              ? 'text-destructive'
+              : 'text-muted-foreground',
+          )}>
+          {issue}
+        </span>
+      )}
+    </span>
+  );
+}
+
+const REF_CLASS =
+  'max-w-full truncate rounded-sm font-medium text-foreground underline-offset-2 hover:underline focus-outline';
+
+function ScriptRefLink({ refTo }: { refTo: ScriptRef }): React.JSX.Element {
+  const openThread = useContext(ThreadOpenContext);
+  const openTask = useContext(TaskOpenContext);
+  if (refTo.kind === 'pr') {
+    return (
+      <ChatLink
+        data-slot="script-ref"
+        data-ref-kind="pr"
+        href={refTo.url}
+        className={REF_CLASS}>
+        {refTo.label}
+      </ChatLink>
+    );
+  }
+  const open =
+    refTo.kind === 'thread'
+      ? openThread !== null && refTo.runId !== null
+        ? () => openThread(refTo.runId as string)
+        : null
+      : openTask !== null && refTo.projectId !== null && refTo.taskId !== null
+        ? () => openTask(refTo.projectId as string, refTo.taskId as string)
+        : null;
+  return open === null ? (
+    <span
+      data-slot="script-ref"
+      data-ref-kind={refTo.kind}
+      className="max-w-full truncate font-medium text-foreground">
+      {refTo.label}
+    </span>
+  ) : (
+    <button
+      type="button"
+      data-slot="script-ref"
+      data-ref-kind={refTo.kind}
+      title={refTo.kind === 'thread' ? 'Open thread' : 'Open card'}
+      onClick={open}
+      className={REF_CLASS}>
+      {refTo.label}
+    </button>
   );
 }
 
@@ -109,9 +247,11 @@ const CALL_STATE_TONE: Record<ScriptCallState, string> = {
 
 function ScriptCallRow({
   call,
+  told,
   memoryKey,
 }: {
   call: ScriptCallView;
+  told: ScriptCallSummary | undefined;
   memoryKey?: string;
 }): React.JSX.Element {
   const fold = useWorkFold({
@@ -123,12 +263,18 @@ function ScriptCallRow({
     call.state === 'failed' || call.state === 'denied'
       ? firstLine(call.text)
       : null;
+  const response = responsePreview(call.text);
   return (
     <WorkRow
       data-slot="script-call"
       data-state={call.state}
-      title={<span className="font-mono">{call.tool}</span>}
-      detail={reason ?? undefined}
+      title={told?.phrase ?? call.tool}
+      detail={
+        reason ??
+        (told?.args === null || told?.args === undefined ? undefined : (
+          <span data-slot="script-call-args">{told.args}</span>
+        ))
+      }
       state={
         <span
           className={cn(
@@ -140,33 +286,81 @@ function ScriptCallRow({
         </span>
       }
       fold={{
-        toggleLabel: `Input of ${call.tool}`,
+        toggleLabel: `Details of ${call.tool}`,
         open: fold.open,
         onToggle: fold.toggle,
         onCollapse: fold.collapse,
         onJumpToEnd: fold.jumpToEnd,
         rootRef: fold.rootRef,
       }}>
-      <CodeBlock
-        code={JSON.stringify(call.input ?? null, null, 2)}
-        language="json"
-        header
-        languageLabel="input"
-      />
+      <div className="flex flex-col gap-[8px]">
+        <div data-slot="script-call-input">
+          <CodeBlock
+            code={JSON.stringify(maskSecrets(call.input ?? null), null, 2)}
+            language="json"
+            header
+            languageLabel={`geniro.${call.tool}`}
+          />
+        </div>
+        {response === null ? null : (
+          <div data-slot="script-call-response">
+            <CodeBlock code={response} header languageLabel="answer" />
+          </div>
+        )}
+      </div>
     </WorkRow>
   );
 }
 
-function ScriptOutput({
-  view,
+/** A section of the card that stays folded until pressed, remembered per thread. */
+function ScriptFold({
+  slot,
+  label,
+  memoryKey,
+  children,
 }: {
-  view: ScriptView;
-}): React.JSX.Element | null {
+  slot: string;
+  label: string;
+  memoryKey?: string;
+  children: React.ReactNode;
+}): React.JSX.Element {
+  const fold = useWorkFold({
+    memoryKey,
+    collapsible: true,
+    defaultOpen: false,
+  });
+  return (
+    <div data-slot={slot} className="flex flex-col gap-[6px]">
+      <button
+        type="button"
+        aria-expanded={fold.open}
+        onClick={fold.toggle}
+        className="flex w-fit items-center gap-[4px] rounded-md text-[12px] text-muted-foreground transition-colors duration-fast hover:text-foreground focus-outline">
+        <ChevronDown
+          aria-hidden="true"
+          className={cn(
+            'size-[14px] transition-transform duration-fast ease-standard',
+            !fold.open && '-rotate-90',
+          )}
+        />
+        {label}
+      </button>
+      {fold.open ? children : null}
+    </div>
+  );
+}
+
+function hasOutput(view: ScriptView): boolean {
+  return (
+    view.answer?.result !== undefined ||
+    (view.answer?.logs.length ?? 0) > 0 ||
+    view.text !== null
+  );
+}
+
+function ScriptOutput({ view }: { view: ScriptView }): React.JSX.Element {
   const answer = view.answer;
   const logs = answer?.logs ?? [];
-  if (answer?.result === undefined && logs.length === 0 && view.text === null) {
-    return null;
-  }
   return (
     <>
       {logs.length === 0 ? null : (
@@ -183,7 +377,7 @@ function ScriptOutput({
         <div className="flex flex-col gap-[4px]">
           <SectionLabel>Result</SectionLabel>
           <CodeBlock
-            code={JSON.stringify(answer.result, null, 2)}
+            code={JSON.stringify(maskSecrets(answer.result), null, 2)}
             language="json"
             header
             languageLabel="json"
@@ -199,7 +393,7 @@ function ScriptOutput({
   );
 }
 
-/** The line a shut block names: why the script stopped or waits; null when it went through. */
+/** Why the script stopped or waits; null when it went through. */
 function issueOf(view: ScriptView): string | null {
   const answer = view.answer;
   if (answer !== null) {

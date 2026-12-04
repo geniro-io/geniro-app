@@ -73,6 +73,8 @@ interface ScriptCall {
   serverName: string;
   rowPrefix: string;
   parentCallId: string | null;
+  /** The agent's one line on what the script is for, put on every card its calls raise. */
+  purpose: string | null;
   /** Trips the inner calls: the agent cancelled `execute`, or its request went away, before it answered. */
   innerStop: AbortController;
   pending: Map<number, PendingCall>;
@@ -142,6 +144,7 @@ export class CodeModeService {
     code: string,
     context: McpCallContext,
     tools: readonly McpTool[],
+    purpose: string | null = null,
   ): Promise<McpToolResult> {
     const sink = this.sinks.sinkFor(context.runId, context.memberId);
     if (sink === undefined) {
@@ -183,6 +186,7 @@ export class CodeModeService {
       serverName: hostMcpServerName(context.runId),
       rowPrefix: parentCallId ?? randomUUID(),
       parentCallId,
+      purpose,
       innerStop: new AbortController(),
       pending: new Map(),
       images: [],
@@ -494,6 +498,7 @@ export class CodeModeService {
           ...(script.parentCallId === null
             ? {}
             : { parentCallId: script.parentCallId }),
+          ...(script.purpose === null ? {} : { scriptPurpose: script.purpose }),
         })
         .then(() => {
           const onStop = (): void => {

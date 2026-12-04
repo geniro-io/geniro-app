@@ -264,3 +264,61 @@ describe('standsAfterHandBack', () => {
     expect(standsAfterHandBack(own, [resultOf('x1', 'done')])).toBe(false);
   });
 });
+
+describe('scriptViewOf — what a card needs to title and time a script', () => {
+  function timed(
+    input: unknown,
+    callAt: string,
+    resultAt: string | null,
+  ): ToolPair {
+    return {
+      call: {
+        ...callOf('x1', 'mcp__geniro-abc12345__execute', input),
+        createdAt: callAt,
+      },
+      result:
+        resultAt === null
+          ? null
+          : {
+              ...resultOf('x1', '{"logs":[],"calls":0}'),
+              createdAt: resultAt,
+            },
+      scriptCalls: [],
+    };
+  }
+
+  it("reads the description's first line, trimmed", () => {
+    const view = scriptViewOf(
+      timed(
+        { code: 'return 1', description: '  Find stale cards \nmore' },
+        '2026-12-04T10:00:00.000Z',
+        null,
+      ),
+    );
+    expect(view.description).toBe('Find stale cards');
+  });
+
+  it('has no description when the agent wrote none', () => {
+    const view = scriptViewOf(
+      timed({ code: 'return 1' }, '2026-12-04T10:00:00.000Z', null),
+    );
+    expect(view.description).toBeNull();
+  });
+
+  it('times the script from its call to its answer, and not while it runs', () => {
+    expect(
+      scriptViewOf(
+        timed(
+          { code: 'return 1' },
+          '2026-12-04T10:00:00.000Z',
+          '2026-12-04T10:00:01.400Z',
+        ),
+      ).durationMs,
+    ).toBe(1400);
+    expect(
+      scriptViewOf(
+        timed({ code: 'return 1' }, '2026-12-04T10:00:00.000Z', null),
+      ).durationMs,
+    ).toBeNull();
+  });
+});

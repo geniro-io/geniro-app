@@ -5710,6 +5710,7 @@ export function Chats({
           requestId={requestId}
           threadTitle={payloadString(item.payload, 'threadTitle')}
           threadText={payloadString(item.payload, 'threadText')}
+          scriptPurpose={payloadString(item.payload, 'scriptPurpose')}
           verdict={settled?.allow ?? null}
           verdictOption={settled?.optionLabel ?? null}
           verdictTime={settled?.at ?? null}

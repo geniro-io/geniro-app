@@ -1,4 +1,5 @@
 import {
+  Braces,
   ChevronDown,
   FileText,
   Folder,
@@ -1857,6 +1858,40 @@ function ThreadMessageApproval({
 }
 
 /**
+ * One open request as its card. A request a code-mode script's call raised
+ * also names that script's purpose above the card, so the user knows what the
+ * call is part of wherever the card is drawn — the thread or the Needs you
+ * gallery.
+ */
+export function ApprovalCard({
+  scriptPurpose = null,
+  ...card
+}: React.ComponentProps<typeof ApprovalCardBody> & {
+  /**
+   * The `execute` call's description, from the request row's `scriptPurpose`.
+   * TWIN: the key `CodeModeService.ask` writes in
+   * `apps/daemon/src/v1/mcp/code-mode/code-mode.service.ts`.
+   */
+  scriptPurpose?: string | null;
+}): React.JSX.Element {
+  const body = <ApprovalCardBody {...card} />;
+  return scriptPurpose === null ? (
+    body
+  ) : (
+    <div className="flex min-w-0 flex-col gap-[6px]">
+      <Row
+        data-slot="approval-script-purpose"
+        gap={1.5}
+        className="px-[4px] text-[12px] text-muted-foreground">
+        <Braces aria-hidden="true" className="size-[14px] shrink-0 text-hint" />
+        <RowText>From the agent’s script: “{scriptPurpose}”</RowText>
+      </Row>
+      {body}
+    </div>
+  );
+}
+
+/**
  * Elicitation card for an `ask`-node's paused tool call — a two-line router.
  *
  * Once the persisted `approval_verdict` item arrives (or replays after a
@@ -1869,7 +1904,7 @@ function ThreadMessageApproval({
  * answer the daemon would refuse to deliver, and a question whose payload read
  * as none renders the permission body.
  */
-export function ApprovalCard({
+function ApprovalCardBody({
   toolName,
   input,
   requester = null,

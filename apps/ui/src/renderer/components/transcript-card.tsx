@@ -21,6 +21,7 @@ export function TranscriptCard({
   needsYou?: boolean;
   docked?: boolean;
 } & React.ComponentProps<'div'>): React.JSX.Element {
+  const caption = useContext(CardCaptionContext);
   return (
     <div
       data-slot="transcript-card"
@@ -32,10 +33,24 @@ export function TranscriptCard({
       )}
       {...props}>
       {needsYou ? <AttentionBar inset="card" /> : null}
-      {children}
+      <CardCaptionContext.Provider value={null}>
+        <HeaderCaptionContext.Provider value={caption}>
+          {children}
+        </HeaderCaptionContext.Provider>
+      </CardCaptionContext.Provider>
     </div>
   );
 }
+
+const CardCaptionContext = createContext<React.ReactNode>(null);
+const HeaderCaptionContext = createContext<React.ReactNode>(null);
+
+/**
+ * A muted line the card's own header draws under its title — where a card
+ * came from, said by whoever draws the card around it. Only the outermost card
+ * below it takes the line, never one nested inside that card.
+ */
+export const CardCaptionProvider = CardCaptionContext.Provider;
 
 /**
  * A card's header row, 36px: kind icon, title, a muted meta, and whatever the
@@ -62,7 +77,8 @@ export function TranscriptCardHeader({
   className?: string;
 }): React.JSX.Element {
   const gallery = useCardLayout() === 'gallery';
-  return (
+  const caption = useContext(HeaderCaptionContext);
+  const row = (
     <Row
       gap={2}
       data-slot="transcript-card-header"
@@ -109,6 +125,22 @@ export function TranscriptCardHeader({
         </Row>
       )}
     </Row>
+  );
+  if (caption === null || caption === undefined) {
+    return row;
+  }
+  return (
+    <div className="min-w-0">
+      {row}
+      <Row
+        data-slot="transcript-card-caption"
+        className={cn(
+          '-mt-[6px] pr-[10px] pb-[6px] text-[12px] text-muted-foreground',
+          icon === undefined ? 'pl-[12px]' : 'pl-[34px]',
+        )}>
+        {caption}
+      </Row>
+    </div>
   );
 }
 

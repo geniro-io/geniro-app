@@ -3,6 +3,10 @@ import {
   Braces,
   ChevronDown,
   FilePlus2,
+  GitPullRequest,
+  KanbanSquare,
+  type LucideIcon,
+  MessageSquare,
   Pencil,
   Send,
   Trash2,
@@ -11,6 +15,7 @@ import { useContext } from 'react';
 
 import { CodeBlock } from '../components/ui/code-block';
 import { Spinner } from '../components/ui/spinner';
+import { Tag } from '../components/ui/tag';
 import { cn } from '../components/ui/utils';
 import {
   BlockShell,
@@ -162,7 +167,7 @@ function ScriptOutcome({
   return (
     <span
       data-slot="script-outcome"
-      className="flex min-w-0 flex-wrap items-center gap-x-[8px] gap-y-[2px]">
+      className="flex min-w-0 flex-wrap items-center gap-x-[6px] gap-y-[4px]">
       {summary.refs.map((ref) => (
         <ScriptRefLink key={ref.key} refTo={ref} />
       ))}
@@ -174,7 +179,7 @@ function ScriptOutcome({
           data-slot="script-issue"
           data-state={view.status}
           className={cn(
-            'min-w-0 font-mono break-words',
+            'min-w-0 break-words',
             view.status === 'error'
               ? 'text-destructive'
               : 'text-muted-foreground',
@@ -186,9 +191,37 @@ function ScriptOutcome({
   );
 }
 
-const REF_CLASS =
-  'max-w-full truncate rounded-sm font-medium text-foreground underline-offset-2 hover:underline focus-outline';
+const REF_ICON: Record<ScriptRef['kind'], LucideIcon> = {
+  thread: MessageSquare,
+  task: KanbanSquare,
+  pr: GitPullRequest,
+};
 
+const REF_NOUN: Record<ScriptRef['kind'], string> = {
+  thread: 'Thread',
+  task: 'Board card',
+  pr: 'Pull request',
+};
+
+const REF_TAG_CLASS = 'max-w-[240px] min-w-0 shrink gap-1 px-1.5 font-normal';
+
+const REF_PRESS_CLASS =
+  'inline-flex max-w-full min-w-0 rounded-sm text-left focus-outline [&>[data-slot=tag]]:transition-colors is-hover:[&>[data-slot=tag]]:bg-muted is-hover:[&>[data-slot=tag]]:text-foreground';
+
+function RefTag({
+  refTo,
+  ...props
+}: { refTo: ScriptRef } & React.ComponentProps<typeof Tag>): React.JSX.Element {
+  const Icon = REF_ICON[refTo.kind];
+  return (
+    <Tag className={REF_TAG_CLASS} {...props}>
+      <Icon aria-hidden="true" className="size-[12px] shrink-0" />
+      <span className="truncate">{refTo.label}</span>
+    </Tag>
+  );
+}
+
+/** What the script created or reached, as the labels a thread's card wears: its kind's glyph and its name, a press away where this view can open it. */
 function ScriptRefLink({ refTo }: { refTo: ScriptRef }): React.JSX.Element {
   const openThread = useContext(ThreadOpenContext);
   const openTask = useContext(TaskOpenContext);
@@ -198,8 +231,9 @@ function ScriptRefLink({ refTo }: { refTo: ScriptRef }): React.JSX.Element {
         data-slot="script-ref"
         data-ref-kind="pr"
         href={refTo.url}
-        className={REF_CLASS}>
-        {refTo.label}
+        title={`${REF_NOUN.pr} ${refTo.label}`}
+        className={REF_PRESS_CLASS}>
+        <RefTag refTo={refTo} />
       </ChatLink>
     );
   }
@@ -211,22 +245,23 @@ function ScriptRefLink({ refTo }: { refTo: ScriptRef }): React.JSX.Element {
       : openTask !== null && refTo.projectId !== null && refTo.taskId !== null
         ? () => openTask(refTo.projectId as string, refTo.taskId as string)
         : null;
+  const name = `${REF_NOUN[refTo.kind]} ${refTo.label}`;
   return open === null ? (
-    <span
+    <RefTag
+      refTo={refTo}
       data-slot="script-ref"
       data-ref-kind={refTo.kind}
-      className="max-w-full truncate font-medium text-foreground">
-      {refTo.label}
-    </span>
+      title={name}
+    />
   ) : (
     <button
       type="button"
       data-slot="script-ref"
       data-ref-kind={refTo.kind}
-      title={refTo.kind === 'thread' ? 'Open thread' : 'Open card'}
+      title={`Open ${name.charAt(0).toLowerCase()}${name.slice(1)}`}
       onClick={open}
-      className={REF_CLASS}>
-      {refTo.label}
+      className={REF_PRESS_CLASS}>
+      <RefTag refTo={refTo} />
     </button>
   );
 }

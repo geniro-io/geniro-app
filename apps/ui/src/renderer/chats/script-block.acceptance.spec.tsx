@@ -410,6 +410,26 @@ describe('ScriptBlock refs in the shut summary', () => {
     expect(open).toHaveBeenCalledWith('run-b');
   });
 
+  it('draws each ref as a label with its kind’s glyph, never as bare text', () => {
+    const container = render(
+      <ThreadOpenContext.Provider value={vi.fn()}>
+        <ScriptBlock
+          pair={scriptPair(ANSWERED, [
+            innerCall('x1#1', 'tell_threads', { message: 'Status?' }, SENT),
+          ])}
+        />
+      </ThreadOpenContext.Provider>,
+    );
+    const refs = refsOf(container, 'thread');
+    expect(refs).toHaveLength(2);
+    for (const ref of refs) {
+      const label = ref.querySelector('[data-slot="tag"]');
+      expect(label).not.toBeNull();
+      expect(label!.querySelector('svg')).not.toBeNull();
+    }
+    expect(refs[0]!.getAttribute('title')).toBe('Open thread Pricing review');
+  });
+
   it('draws the same refs as plain spans when no context can open them', () => {
     const task = render(
       <ScriptBlock

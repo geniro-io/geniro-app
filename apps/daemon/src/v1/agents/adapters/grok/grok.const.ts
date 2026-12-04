@@ -58,7 +58,7 @@ export const GROK_SUBAGENT_STEPS_REASON = NO_DOCUMENTED_SOURCE(
   "a sub-agent's own steps on the agent's stdio",
 );
 export const GROK_QUESTION_TOOL_REASON =
-  'geniro switches grok’s own question card off (GROK_ASK_USER_QUESTION=0) because the documentation gives no shape for it; the agent asks through geniro’s ask_user_question or in plain text';
+  'geniro switches grok’s own question card off (GROK_ASK_USER_QUESTION=0) because the documentation gives no shape for it; the agent asks through geniro’s ask_user_question';
 export const GROK_QUESTION_DEFERRED_REASON = NO_DOCUMENTED_SOURCE(
   'how long grok holds one MCP tools/call open, so a question is answered at once and the reply arrives as the next message',
 );

@@ -1447,41 +1447,21 @@ describe('ChatListItem — a live unread row keeps its state glyph', () => {
 });
 
 describe('ChatListItem — the attention bar marks a row that needs the user', () => {
-  it.each([
-    ['needs-input', false],
-    ['needs-input', true],
-    ['failed', true],
-    ['completed', true],
-    ['monitoring', true],
-  ] as const)(
-    'draws the bar on a %s row, unread: %s',
-    async (status, unseen) => {
-      const container = await mount(
-        <ChatListItem {...props({ status, unseen })} />,
-      );
-      const bar = container.querySelector('[data-slot="attention-bar"]');
+  it('draws the bar on a row the user owes something to', async () => {
+    const container = await mount(
+      <ChatListItem {...props({ status: 'completed', owed: true })} />,
+    );
+    const bar = container.querySelector('[data-slot="attention-bar"]');
 
-      expect(bar).not.toBeNull();
-      expect(bar!.parentElement!.tagName).toBe('LI');
-    },
-  );
+    expect(bar).not.toBeNull();
+    expect(bar!.parentElement!.tagName).toBe('LI');
+  });
 
-  it.each(['running', 'held', 'completed', 'failed'] as const)(
-    'draws no bar on a read %s row',
+  it.each(['needs-input', 'running', 'completed', 'failed'] as const)(
+    'draws no bar on a %s row the user owes nothing, unread or not',
     async (status) => {
       const container = await mount(
-        <ChatListItem {...props({ status, unseen: false })} />,
-      );
-
-      expect(container.querySelector('[data-slot="attention-bar"]')).toBeNull();
-    },
-  );
-
-  it.each(['running', 'held'] as const)(
-    'draws no bar on a working %s row, even an unread one',
-    async (status) => {
-      const container = await mount(
-        <ChatListItem {...props({ status, unseen: true })} />,
+        <ChatListItem {...props({ status, unseen: true, owed: false })} />,
       );
 
       expect(container.querySelector('[data-slot="attention-bar"]')).toBeNull();

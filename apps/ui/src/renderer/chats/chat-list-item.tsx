@@ -55,7 +55,6 @@ import {
   threadAgentLabel,
 } from './thread-row-parts';
 import { LESSONS_BUTTON, type ThreadLessonsMark } from './use-thread-lessons';
-import { owesUser } from './waiting';
 
 /** Menu values for the colour rows — prefixed so they cannot collide with an action. */
 const COLOR_ROW_PREFIX = 'color:';
@@ -126,6 +125,7 @@ export const ChatListItem = memo(function ChatListItem({
   pullRequest = null,
   active,
   unseen = false,
+  owed = false,
   naming = false,
   renameRequest = 0,
   onActivate,
@@ -231,6 +231,11 @@ export const ChatListItem = memo(function ChatListItem({
    * nothing else about it moves.
    */
   unseen?: boolean;
+  /**
+   * The thread waits on the user (`owedRunIds`): the attention bar, read from
+   * the same readings as the Needs you filter and the tab bar's badge.
+   */
+  owed?: boolean;
   /**
    * The daemon is working out a NAME for this run right now, so the label on
    * screen is the placeholder it is about to replace.
@@ -587,7 +592,7 @@ export const ChatListItem = memo(function ChatListItem({
       )}
       activateLabel={label}
       suspendActivation={editing}
-      attention={owesUser({ status, unseen })}
+      attention={owed}
       // Not while renaming: a text field inside a draggable element cannot be
       // selected with the mouse, because the drag starts instead.
       draggable={onDragStartRun !== undefined && !editing}

@@ -5,11 +5,11 @@ import {
   nextWaiting,
   owedCount,
   owedRunIds,
-  owesUser,
   rankByUrgency,
   waitCounts,
   type WaitReading,
   waitReadings,
+  waitsOnUser,
   waitStateOf,
 } from './waiting';
 
@@ -258,7 +258,15 @@ describe('owedCount', () => {
   });
 });
 
-describe('owesUser', () => {
+describe('a thread the user owes something to', () => {
+  const owesUser = (reading: {
+    status: RunStatusKind;
+    unseen: boolean;
+  }): boolean => {
+    const state = waitStateOf(reading);
+    return state !== null && waitsOnUser(state);
+  };
+
   it('is true for a thread with a question or approval card open, read or not', () => {
     expect(owesUser({ status: 'needs-input', unseen: false })).toBe(true);
     expect(owesUser({ status: 'needs-input', unseen: true })).toBe(true);

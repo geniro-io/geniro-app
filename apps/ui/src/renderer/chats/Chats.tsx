@@ -10292,9 +10292,9 @@ export function Chats({
       !section.system &&
       groups.length > 0 &&
       section.runs.length > 0;
-    // A quick filter opens the System section, whose owed chats it counts.
+    // Needs you opens the System section, whose owed chats it counts.
     const sectionCollapsed = section.system
-      ? !systemOpen && listFilter === 'all'
+      ? !systemOpen && listFilter !== 'needs-you'
       : ungroupedLabel && !ungroupedOpen;
     return {
       ...section,
@@ -11104,6 +11104,7 @@ export function Chats({
                                       runId={run.id}
                                       active={run.id === activeRunId}
                                       unseen={unseen.has(run.id)}
+                                      owed={owedRuns.has(run.id)}
                                       naming={namingRunIds.has(run.id)}
                                       renameRequest={
                                         run.id === activeRunId

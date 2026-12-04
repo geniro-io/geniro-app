@@ -23726,6 +23726,24 @@ describe('Chats — reporting what waits on the user', () => {
     // The filter opens the System section, so the asking system chat it
     // counts is on show too, and the working thread is not.
     expect(titles).toEqual(['Approval', 'Analysis: Planning notes']);
+    await clickEl(
+      [
+        ...container.querySelectorAll<HTMLButtonElement>(
+          '[data-slot="quick-filters"] button',
+        ),
+      ].find((button) => button.textContent?.trim() === 'All')!,
+    );
+    const barOn = (title: string): boolean =>
+      [...container.querySelectorAll('li')]
+        .find(
+          (row) =>
+            row.querySelector('[data-slot="chat-row-label"]')?.textContent ===
+            title,
+        )
+        ?.querySelector('[data-slot="attention-bar"]') !== null;
+    // The row's bar reads the same set: the unread working thread has none.
+    expect(barOn('Approval')).toBe(true);
+    expect(barOn('Busy')).toBe(false);
   });
 
   it('reports nothing waiting once it unmounts, so the shell holds no stale count', async () => {

@@ -72,6 +72,39 @@ async function blur(element: HTMLElement): Promise<void> {
 }
 
 describe('useSoftKeyboardOpen', () => {
+  it('reads a focus leaving for another field from the event, as the body already holds the focus then', async () => {
+    stubPointer(true);
+    const span = await mount();
+    const second = field(document.createElement('input'));
+    // A browser's `focusout` runs with the focus already on the body; the
+    // field it is moving to is only on the event.
+    expect(document.activeElement).toBe(document.body);
+
+    await act(async () => {
+      document.body.dispatchEvent(
+        new FocusEvent('focusout', { bubbles: true, relatedTarget: second }),
+      );
+    });
+
+    expect(span.textContent).toBe('open');
+  });
+
+  it('is open at once for a field that already held the focus when it mounted', async () => {
+    stubPointer(true);
+    container = document.createElement('div');
+    document.body.appendChild(container);
+    const textarea = document.createElement('textarea');
+    document.body.appendChild(textarea);
+    textarea.focus();
+    root = createRoot(container);
+    await act(async () => {
+      root!.render(<Probe />);
+    });
+
+    expect(container.querySelector('span')!.textContent).toBe('open');
+    textarea.remove();
+  });
+
   it('is open while a field that takes typing holds the focus on a touch screen', async () => {
     stubPointer(true);
     const span = await mount();

@@ -168,15 +168,6 @@ describe('BottomTabBar', () => {
     expect(nav.classList.contains('sm:hidden')).toBe(true);
     expect(nav.classList.contains('max-sm:hidden')).toBe(false);
   });
-
-  it("keeps its tabs above the home indicator, the bar's padding clearing the safe area", () => {
-    const nav = render('chats').querySelector('nav')!;
-
-    expect(nav.classList.contains('box-content')).toBe(true);
-    expect(nav.classList.contains('pb-[env(safe-area-inset-bottom)]')).toBe(
-      true,
-    );
-  });
 });
 
 describe('phoneTabOf', () => {

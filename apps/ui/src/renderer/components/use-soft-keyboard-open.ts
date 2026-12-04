@@ -45,12 +45,21 @@ export function useSoftKeyboardOpen(): boolean {
       return;
     }
     const read = (): void => setTyping(takesTyping(document.activeElement));
+    // While `focusout` runs the focus already sits on the body, so the field
+    // it is moving to is read from the event: a move between two fields keeps
+    // the keyboard up instead of flashing the tab bar back for a frame.
+    const leave = (event: FocusEvent): void =>
+      setTyping(
+        takesTyping(
+          event.relatedTarget instanceof Element ? event.relatedTarget : null,
+        ),
+      );
     read();
     document.addEventListener('focusin', read);
-    document.addEventListener('focusout', read);
+    document.addEventListener('focusout', leave);
     return () => {
       document.removeEventListener('focusin', read);
-      document.removeEventListener('focusout', read);
+      document.removeEventListener('focusout', leave);
     };
   }, [touch]);
 

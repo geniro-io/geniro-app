@@ -169,7 +169,7 @@ Page `redesign-step-2` (file `step-2-chats-thread.html`, screenshots `shots/step
 - Queue strip between the shelf and the composer; every row says when it will go ("sends when the turn ends", "after the first", "kept — a question card is waiting for you"), Send now, edit, delete, drag handle.
 - Composer: one chip "who answers · model" (the same chip as the new-chat screen in variant `where-above`), the context ring with its figures (amber near the limit, with the auto-compact hint), and one right-hand button that names what will happen: Send, Queue (menu: Send now) beside Stop, or Stop alone. States: waiting on a question card, drag-and-drop, archived.
 - The floating working-agents card is replaced by the header avatars. In a team run the shelf's status counters also carry a round Agents chip (the lead working face and the live count) whose panel lists the current runs over a fold of the finished, each opening its conversation — the old card's content, brought back by the user's decision of 2026-12-02 (see `working-agents`).
-- Phone: one header with a sub-line (status · worked · cost), no bottom tab bar in a thread, shelf as scrolling pills, a compact queue row, the composer docked; all thread actions in a sheet from the menu button.
+- Phone: one header with a sub-line (status · worked · cost) and the waiting count (user's decision of 2026-12-04: the bottom tab bar stays in a thread too and steps aside only while the keyboard is up), shelf as scrolling pills, a compact queue row, the composer docked over the tab bar; all thread actions in a sheet from the menu button.
 - Tablet: with a thread open the chat list collapses into a button at the left of the header.
 
 ### Decisions (answered 2026-11-29T14:17Z)

@@ -160,7 +160,7 @@ export function ComposerShelf({
       data-slot="composer-shelf"
       onFocus={revealFocusedChip}
       className={cn(
-        'flex min-h-7 scroll-px-1 items-center gap-1.5 overflow-x-auto overflow-y-hidden overscroll-x-contain px-1 [scrollbar-width:none] *:shrink-0',
+        'group/shelf flex min-h-7 scroll-px-1 items-center gap-1.5 overflow-x-auto overflow-y-hidden overscroll-x-contain px-1 [scrollbar-width:none] *:shrink-0',
         SHELF_FOCUS_INSIDE_CLASS,
         SHELF_FADE_CLASS,
         status === undefined && SHELF_FADE_END_CLASS,
@@ -173,7 +173,7 @@ export function ComposerShelf({
           data-slot="shelf-status"
           className={cn(
             SHELF_STATUS_GROUP_CLASS,
-            'sticky right-0 z-10 self-stretch pl-[8px] before:pointer-events-none before:absolute before:inset-y-0 before:right-full before:w-[20px] before:bg-linear-to-r before:from-transparent',
+            'sticky right-0 z-10 self-stretch pl-[8px] before:pointer-events-none before:absolute before:inset-y-0 before:right-full before:hidden before:w-[20px] before:bg-linear-to-r before:from-transparent group-data-[overflow-end]/shelf:before:block',
             inline
               ? 'bg-card before:to-card'
               : 'bg-background before:to-background',

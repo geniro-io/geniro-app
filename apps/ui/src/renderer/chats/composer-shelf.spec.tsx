@@ -1378,6 +1378,11 @@ describe('ComposerShelf — status at the right end, and fading ends', () => {
     expect(statusOf(el).classList).toContain('bg-background');
     expect(statusOf(el).classList).toContain('before:to-background');
     expect(statusOf(el).classList).toContain('pl-[8px]');
+    expect(statusOf(el).classList).toContain('before:hidden');
+    expect(statusOf(el).classList).toContain(
+      'group-data-[overflow-end]/shelf:before:block',
+    );
+    expect(rowOf(el).classList).toContain('group/shelf');
   });
 
   it('leaves the right end to the status cluster, and fades it only in a row without one', () => {

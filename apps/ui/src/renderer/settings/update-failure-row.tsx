@@ -1,7 +1,4 @@
-import type {
-  UpdateEnvironment,
-  UpdateFailure,
-} from '../../shared/contracts';
+import type { UpdateEnvironment, UpdateFailure } from '../../shared/contracts';
 import {
   manualDownloadUrl,
   updateFailureAdvice,
@@ -63,7 +60,8 @@ export function UpdateFailureRow({
           {failure.code ? `${failure.error} (${failure.code})` : failure.error}
         </p>
         <p className="m-0 text-[12px] leading-[1.45] break-words text-muted-foreground">
-          {localTime(failure.at)} · Geniro {version} · Log: {environment.logPath}
+          {localTime(failure.at)} · Geniro {version} · Log:{' '}
+          {environment.logPath}
         </p>
       </div>
       <div className="flex flex-wrap items-center gap-[8px]">
@@ -84,7 +82,11 @@ export function UpdateFailureRow({
           size="sm"
           title="Open the release page with the installer in your browser"
           onClick={() =>
-            window.open(manualDownloadUrl(failure.toVersion), '_blank', 'noopener')
+            window.open(
+              manualDownloadUrl(failure.toVersion),
+              '_blank',
+              'noopener',
+            )
           }>
           Download manually
         </Button>

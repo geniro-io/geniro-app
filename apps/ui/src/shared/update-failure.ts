@@ -114,7 +114,9 @@ function chainOf(err: unknown): ErrorLink[] {
   while (current !== undefined && current !== null && links.length < 5) {
     links.push(readLink(current));
     current =
-      typeof current === 'object' ? (current as { cause?: unknown }).cause : undefined;
+      typeof current === 'object'
+        ? (current as { cause?: unknown }).cause
+        : undefined;
   }
   return links;
 }
@@ -141,12 +143,24 @@ function isTlsCode(code: string): boolean {
 }
 
 function reasonOfCode(code: string): UpdateFailureReason | null {
-  if (OFFLINE_CODES.has(code)) return 'offline';
-  if (TIMEOUT_CODES.has(code)) return 'timeout';
-  if (isTlsCode(code)) return 'proxy-or-certificate';
-  if (DISK_CODES.has(code)) return 'disk-full';
-  if (PERMISSION_CODES.has(code)) return 'no-permission';
-  if (READ_ONLY_CODES.has(code)) return 'not-installable-location';
+  if (OFFLINE_CODES.has(code)) {
+    return 'offline';
+  }
+  if (TIMEOUT_CODES.has(code)) {
+    return 'timeout';
+  }
+  if (isTlsCode(code)) {
+    return 'proxy-or-certificate';
+  }
+  if (DISK_CODES.has(code)) {
+    return 'disk-full';
+  }
+  if (PERMISSION_CODES.has(code)) {
+    return 'no-permission';
+  }
+  if (READ_ONLY_CODES.has(code)) {
+    return 'not-installable-location';
+  }
   return null;
 }
 
@@ -230,7 +244,8 @@ const REASON_TEXT: Record<UpdateFailureReason, string> = {
     'this copy of Geniro runs from a place it cannot update — a disk image, a read-only or network volume, or a copy macOS opened in quarantine.',
   'checksum-mismatch':
     'the download does not match the checksum GitHub publishes for it.',
-  'corrupt-archive': 'the downloaded archive is damaged and could not be unpacked.',
+  'corrupt-archive':
+    'the downloaded archive is damaged and could not be unpacked.',
   'missing-checksums':
     'this release publishes no checksum file, so Geniro will not install it.',
   'daemon-not-stopped': "Geniro's background service did not stop in time.",

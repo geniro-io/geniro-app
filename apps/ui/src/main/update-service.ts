@@ -27,8 +27,8 @@ import {
   applyStagedUpdate,
   bundleWriteProblem,
   canWriteBundle,
-  type InstallStage,
   type InstallInput,
+  type InstallStage,
   resolveBundlePath,
   stageUpdate,
   sweepUpdateDebris,
@@ -859,9 +859,7 @@ export class UpdateService {
     return this.deps.now?.() ?? new Date();
   }
 
-  private writeProblem(
-    bundlePath: string,
-  ): Promise<UpdateFailureError | null> {
+  private writeProblem(bundlePath: string): Promise<UpdateFailureError | null> {
     return this.deps.writeProblem?.(bundlePath) ?? Promise.resolve(null);
   }
 
@@ -1016,7 +1014,9 @@ export async function openUpdateLog(): Promise<{
     appendUpdateLog(path, 'info', 'no update has run yet');
   }
   const error = await shell.openPath(path);
-  return error ? { opened: false, reason: error } : { opened: true, reason: null };
+  return error
+    ? { opened: false, reason: error }
+    : { opened: true, reason: null };
 }
 
 function isUpdateRecord(value: unknown): value is UpdateRecord {

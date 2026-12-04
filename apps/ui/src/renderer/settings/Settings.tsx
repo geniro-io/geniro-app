@@ -80,7 +80,6 @@ import { configDirCapabilityFrom } from '../teams/use-config-dir-capability';
 import { saveThemePreference, THEME_OPTIONS } from '../theme/theme-choice';
 import { updateStatusLine, updateStatusText } from '../updates/update-status';
 import { useUpdateState } from '../updates/use-update-state';
-import { UpdateFailureRow } from './update-failure-row';
 import { useSharedCapabilities } from '../use-capabilities';
 import { signInAfterInstall, useCliInstall } from '../use-cli-install';
 import { isLoginOver, useCliLogin } from '../use-cli-login';
@@ -131,6 +130,7 @@ import {
 import { Sharing } from './sharing';
 import { Storage } from './storage';
 import { SystemAnalysisPage } from './system-analysis';
+import { UpdateFailureRow } from './update-failure-row';
 import { useCliAttention } from './use-cli-attention';
 
 /**

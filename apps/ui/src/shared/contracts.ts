@@ -1222,13 +1222,7 @@ export interface UpdateState {
 
 /** The step of an update that was running when it failed. */
 export type UpdateStep =
-  | 'check'
-  | 'download'
-  | 'verify'
-  | 'unpack'
-  | 'stage'
-  | 'apply'
-  | 'relaunch';
+  'check' | 'download' | 'verify' | 'unpack' | 'stage' | 'apply' | 'relaunch';
 
 /** Why an update failed, one class per thing the user can do about it. */
 export type UpdateFailureReason =

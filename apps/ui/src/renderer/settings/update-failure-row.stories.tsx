@@ -27,8 +27,7 @@ const meta = {
       os: 'macOS 26.1',
       arch: 'arm64',
       installPath: '/Applications/Geniro.app',
-      logPath:
-        '/Users/me/Library/Application Support/Geniro/logs/update.log',
+      logPath: '/Users/me/Library/Application Support/Geniro/logs/update.log',
     },
     onRetry: fn(),
     onOpenLog: fn(),
@@ -67,7 +66,8 @@ export const PutInPlaceFailed: Story = {
       ...FAILURE,
       step: 'apply',
       reason: 'no-permission',
-      error: "EPERM: operation not permitted, rename '/Applications/Geniro.app'",
+      error:
+        "EPERM: operation not permitted, rename '/Applications/Geniro.app'",
       code: 'EPERM',
       path: '/Applications/Geniro.app',
     },

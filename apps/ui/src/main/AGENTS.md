@@ -150,7 +150,10 @@ Smaller rules:
 - Main owns the state, and the renderer reports presses. Every non-terminal phase has a deadline. A trip bumps `attempt` and aborts the work.
 - `sweepUpdateDebris` runs at launch and matches only the names this code writes.
 - `failedPhase` is derived in `emit`. `updateStatusText` is the one composition, joined with a colon. Never capitalise the fragment.
-- Failures go to the daemon log through the injected `UpdateLog`.
+- Every step (check, download, verify, unpack, stage, apply, relaunch) is logged with its duration to `<userData>/logs/update.log` (`update-log.ts`, synchronous, 0600, ~1 MB plus `.1`) and to the daemon log, through the injected `UpdateLog`.
+- A failure is classified once, by `classifyUpdateError` (`shared/update-failure.ts`, which unfolds undici's `cause`), into `UpdateState.lastFailure`; the renderer words it with `updateFailureHeadline` / `updateFailureAdvice` and never re-classifies.
+- The download has a stall budget and no total one, and resumes from `<userData>/updates/partial-<version>/`. Free space is checked before the first byte.
+- The put-in-place at quit writes `<userData>/updates/last-attempt.json` (`applying`, then `applied` or `failed`) synchronously; `restoreLastAttempt` reads it at launch, and `noteMigrationFailure` pins a migration failure on the first launch after an update.
 - Nothing installs unasked. The check runs at launch and every 5 minutes when `checkForUpdates` is on. The download needs a press.
 
 ### Security

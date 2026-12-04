@@ -13,13 +13,13 @@ import {
 import { basename, dirname, join, resolve } from 'node:path';
 import { promisify } from 'node:util';
 
+import { UpdateFailureError } from '../shared/update-failure';
 import {
   type DownloadProgress,
   downloadTo,
   fetchText,
   parseChecksums,
 } from './download';
-import { UpdateFailureError } from '../shared/update-failure';
 import type { LatestRelease } from './updater';
 
 /**
@@ -195,7 +195,8 @@ export type InstallProgress = DownloadProgress;
  * The download reports a fraction; the rest cannot (`ditto` gives no progress),
  * so each says only that it has started.
  */
-export type InstallStage = 'downloading' | 'verifying' | 'unpacking' | 'staging';
+export type InstallStage =
+  'downloading' | 'verifying' | 'unpacking' | 'staging';
 
 export interface InstallInput {
   release: LatestRelease;

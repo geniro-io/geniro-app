@@ -326,6 +326,187 @@ describe('RunningMonitorChips', () => {
     });
     expect(stopped).toEqual(['m3']);
   });
+
+  it('lists grouped monitors under each conversation, counts them together and stops each through its own group', async () => {
+    const stoppedHere: string[] = [];
+    const stoppedThere: string[] = [];
+    const el = mount(
+      <RunningMonitorChips
+        monitors={[]}
+        groups={[
+          {
+            id: 'manager',
+            name: 'Manager',
+            monitors: [monitor({ id: 'own' })],
+            onStop: (m) => {
+              stoppedHere.push(m.id);
+            },
+          },
+          { id: 'idle', name: 'Quiet thread', monitors: [] },
+          {
+            id: 'run-a',
+            name: 'Fix the login redirect',
+            monitors: [
+              monitor({ id: 'a1', description: 'deploy' }),
+              monitor({ id: 'a2', description: 'logs' }),
+            ],
+            onStop: (m) => {
+              stoppedThere.push(m.id);
+            },
+          },
+        ]}
+      />,
+    );
+    expect(
+      el.querySelector('[data-slot="running-monitors"]')!.textContent,
+    ).toBe('3');
+
+    await press(el, 'running-monitors');
+
+    const groups = [
+      ...document.querySelectorAll<HTMLElement>('[data-slot="monitor-group"]'),
+    ];
+    expect(
+      groups.map((group) => group.querySelector('p')!.textContent),
+    ).toEqual(['Manager1 running', 'Fix the login redirect2 running']);
+    await act(async () => {
+      groups[1]!
+        .querySelector<HTMLButtonElement>('[data-slot="monitor-stop"]')!
+        .click();
+    });
+    await act(async () => {
+      groups[0]!
+        .querySelector<HTMLButtonElement>('[data-slot="monitor-stop"]')!
+        .click();
+    });
+    expect(stoppedThere).toEqual(['a1']);
+    expect(stoppedHere).toEqual(['own']);
+  });
+
+  it('tells its owner each time the list opens', async () => {
+    const onOpen = vi.fn();
+    const el = mount(
+      <RunningMonitorChips monitors={[monitor()]} onOpen={onOpen} />,
+    );
+    expect(onOpen).not.toHaveBeenCalled();
+
+    await press(el, 'running-monitors');
+
+    expect(onOpen).toHaveBeenCalledTimes(1);
+  });
+
+  it('draws nothing when every group is empty', () => {
+    const el = mount(
+      <RunningMonitorChips
+        monitors={[monitor()]}
+        groups={[{ id: 'manager', name: 'Manager', monitors: [] }]}
+      />,
+    );
+    expect(el.querySelector('[data-slot="running-monitors"]')).toBeNull();
+  });
+});
+
+describe('ThreadPullRequestChips with groups', () => {
+  const result = (
+    number: number,
+    state: 'open' | 'merged' | null,
+  ): PullRequestRefResult =>
+    ({
+      ref: {
+        owner: 'acme',
+        repo: 'web',
+        number,
+        url: `https://github.com/acme/web/pull/${number}`,
+      },
+      pullRequest:
+        state === null
+          ? null
+          : {
+              number,
+              title: `Change ${number}`,
+              state,
+              url: `https://github.com/acme/web/pull/${number}`,
+              isDraft: false,
+              headRefName: `branch-${number}`,
+              isCrossRepository: false,
+              headRepositoryOwner: 'acme',
+              author: 'sam',
+              updatedAt: '2026-12-01T10:00:00Z',
+            },
+    }) as PullRequestRefResult;
+
+  it('lists each thread’s pull requests under its name, open ones first, behind one chip', async () => {
+    const el = mount(
+      <ThreadPullRequestChips
+        results={[]}
+        groups={[
+          { id: 'manager', name: 'Manager', results: [] },
+          {
+            id: 'run-a',
+            name: 'Fix the login redirect',
+            results: [result(7, 'merged'), result(9, 'open')],
+          },
+          { id: 'run-b', name: 'Cache rebase', results: [result(12, null)] },
+        ]}
+      />,
+    );
+    const chip = el.querySelector('[data-slot="thread-pull-requests"]')!;
+    expect(chip.textContent).toBe('3 pull requests');
+    expect(chip.querySelector('button')!.getAttribute('aria-label')).toBe(
+      '3 pull requests · 1 open — show the list',
+    );
+
+    await press(el, 'thread-pull-requests');
+
+    const groups = [
+      ...document.querySelectorAll<HTMLElement>(
+        '[data-slot="pull-request-group"]',
+      ),
+    ];
+    expect(
+      groups.map(
+        (group) =>
+          group.querySelector('[data-slot="pull-request-group-name"]')!
+            .textContent,
+      ),
+    ).toEqual(['Fix the login redirect', 'Cache rebase']);
+    expect(groups[0]!.textContent).toContain('1 open');
+    const firstGroupLinks = [
+      ...groups[0]!.querySelectorAll<HTMLElement>(
+        '[data-slot="pull-request-list-row"]',
+      ),
+    ].map((link) => link.getAttribute('href'));
+    expect(firstGroupLinks.indexOf('https://github.com/acme/web/pull/9')).toBe(
+      0,
+    );
+  });
+
+  it('names a single pull request in the singular and still says whose it is', async () => {
+    const el = mount(
+      <ThreadPullRequestChips
+        results={[]}
+        groups={[{ id: 'run-a', name: 'Fix it', results: [result(9, 'open')] }]}
+      />,
+    );
+    expect(
+      el.querySelector('[data-slot="thread-pull-requests"]')!.textContent,
+    ).toBe('1 pull request');
+    await press(el, 'thread-pull-requests');
+    expect(
+      document.querySelector('[data-slot="pull-request-group-name"]')!
+        .textContent,
+    ).toBe('Fix it');
+  });
+
+  it('draws nothing when no thread has one', () => {
+    const el = mount(
+      <ThreadPullRequestChips
+        results={[]}
+        groups={[{ id: 'manager', name: 'Manager', results: [] }]}
+      />,
+    );
+    expect(el.querySelector('[data-slot="thread-pull-requests"]')).toBeNull();
+  });
 });
 
 describe('RunningSubagentChips', () => {

@@ -284,6 +284,42 @@ export const OnTheShelf: Story = {
   ),
 };
 
+/** The command center manager's shelf: its threads' monitors and pull requests grouped beside its own. */
+export const CommandCenterManager: Story = {
+  render: () => (
+    <div className="w-[760px] bg-background p-5">
+      <ComposerShelf
+        status={
+          <RunningMonitorChips
+            monitors={[]}
+            groups={[
+              { id: 'manager', name: 'Manager', monitors, onStop: () => {} },
+              {
+                id: 'run-a',
+                name: 'Fix the login redirect',
+                monitors: [
+                  { ...monitors[0]!, id: 'm2', description: 'Preview deploy' },
+                ],
+                onStop: () => {},
+              },
+            ]}
+          />
+        }>
+        <ThreadPullRequestChips
+          results={[]}
+          groups={[
+            {
+              id: 'run-a',
+              name: 'Fix the login redirect',
+              results: [pullRequest],
+            },
+          ]}
+        />
+      </ComposerShelf>
+    </div>
+  ),
+};
+
 export const ChangesCutShort: Story = {
   render: () => (
     <div className="w-[760px] bg-background p-5">

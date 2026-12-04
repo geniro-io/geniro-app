@@ -10,7 +10,7 @@ import {
 } from '../../shared/contracts';
 import { createPreloadStub } from '../__fixtures__/preload-stub';
 import { stubResizeObserver } from '../__tests__/stub-resize-observer';
-import type { HostedThread } from '../chats/hosted-thread';
+import type { HostedThread, ShelfRoster } from '../chats/hosted-thread';
 import type { ThreadIdentity } from '../components/thread-head';
 import type { DaemonApis } from '../daemon-api';
 import type { DaemonClient } from '../daemon-client';
@@ -126,6 +126,12 @@ const IDENTITIES = new Map<string, ThreadIdentity>([
 ]);
 
 const REPORTS: ReadonlyMap<string, string> = new Map([['r1', 'Shipped it']]);
+const ROSTER: ShelfRoster = {
+  ownName: 'Manager',
+  monitors: [],
+  refreshMonitors: () => {},
+  pullRequests: [],
+};
 
 async function paint(): Promise<void> {
   await act(async () => {
@@ -139,6 +145,7 @@ async function paint(): Promise<void> {
         threadIdentities={IDENTITIES}
         threadReports={REPORTS}
         workingThreads={[]}
+        shelfRoster={ROSTER}
         active
         onOpenThread={vi.fn()}
         onTurnSettled={vi.fn()}
@@ -187,6 +194,14 @@ describe('ManagerDock', () => {
     expect(drawn.hosted?.threadReports).toBe(REPORTS);
     expect(drawn.hosted?.workingThreads).toEqual([]);
     expect(drawn.hosted?.commandCenterManager).toBe(true);
+  });
+
+  it('draws the composer shelf in the compact manager chat, with the board threads’ readings on it', async () => {
+    await paint();
+
+    expect(drawn.hosted?.compact).toBe(true);
+    expect(drawn.hosted?.shelf).toBe(true);
+    expect(drawn.hosted?.shelfRoster).toBe(ROSTER);
   });
 
   it('starts a new manager chat from its header, after the confirmation, without re-opening the old one', async () => {

@@ -217,6 +217,7 @@ import {
   ActiveWorkflowChips,
   ComposerShelf,
   FolderChangesChip,
+  type PullRequestGroup,
   ResetWakeChip,
   RunningMonitorChips,
   RunningShellChips,
@@ -279,6 +280,7 @@ import { AttachmentLoaderContext } from './message-attachments';
 import { MessageBubble } from './message-bubble';
 import { MessageComposer } from './message-composer';
 import { withModelParameter } from './model-parameter-select';
+import type { MonitorGroup } from './monitor-list';
 import { NewChatButton } from './new-chat-button';
 import { NewChatSetup } from './new-chat-setup';
 import { browserImageCodec } from './normalize-image';
@@ -1210,6 +1212,7 @@ export function Chats({
   hostedRef.current = hosted;
   const isHosted = hosted !== null;
   const compactComposer = hosted?.compact === true;
+  const drawShelf = !compactComposer || hosted?.shelf === true;
   const narrowViewport = useNarrowViewport() && !isHosted;
   const tabletMatch = useMediaQuery('(max-width: 1100px)');
   const tabletViewport = tabletMatch && !narrowViewport;
@@ -10604,6 +10607,31 @@ export function Chats({
   // fell into. Without it a team whose call never returned reads `running`
   // on the chip for the life of the chat, and the chip's whole point is that it
   // goes away.
+  const shelfRoster = hosted?.shelfRoster;
+  const ownShelfGroupId = activeRunId ?? 'own';
+  const shelfMonitorGroups: readonly MonitorGroup[] | undefined =
+    shelfRoster === undefined
+      ? undefined
+      : [
+          {
+            id: ownShelfGroupId,
+            name: shelfRoster.ownName,
+            monitors: runState.monitors,
+            onStop: handleStopMonitor,
+          },
+          ...shelfRoster.monitors,
+        ];
+  const shelfPullRequestGroups: readonly PullRequestGroup[] | undefined =
+    shelfRoster === undefined
+      ? undefined
+      : [
+          {
+            id: ownShelfGroupId,
+            name: shelfRoster.ownName,
+            results: openedByActiveThread,
+          },
+          ...shelfRoster.pullRequests,
+        ];
   const renderComposerShelf = (
     inQueueHeader: boolean,
     queueControl?: React.ReactNode,
@@ -10632,6 +10660,8 @@ export function Chats({
             monitors={runState.monitors}
             agentNameOf={activeRun?.teamId ? shelfAgentName : undefined}
             onStop={handleStopMonitor}
+            groups={shelfMonitorGroups}
+            onOpen={shelfRoster?.refreshMonitors}
           />
           <RunningSubagentChips
             running={sidePanelLive.subagents}
@@ -10750,6 +10780,7 @@ export function Chats({
       <ThreadPullRequestChips
         results={openedByActiveThread}
         outcomes={activeRunOutcomes.newest}
+        groups={shelfPullRequestGroups}
       />
       {/* Mounted only while open and keyed by the run, so its search and
           filters start clean on every open and never carry to another thread,
@@ -12378,13 +12409,13 @@ export function Chats({
                             onSteer={(id) => void messageQueue.steer(id)}
                             onTogglePause={messageQueue.togglePause}
                             leading={
-                              hosted?.compact === true
-                                ? undefined
-                                : (control) =>
+                              drawShelf
+                                ? (control) =>
                                     renderComposerShelf(true, control)
+                                : undefined
                             }
                           />
-                          {queued.length === 0 && hosted?.compact !== true
+                          {queued.length === 0 && drawShelf
                             ? renderComposerShelf(false)
                             : null}
 

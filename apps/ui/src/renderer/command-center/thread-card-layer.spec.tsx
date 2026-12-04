@@ -126,7 +126,6 @@ function card(runId: string, width: number, height: number): CanvasCard {
     identity: bareThreadIdentity(`Thread ${runId}`),
     attention: 'working',
     size: { width, height },
-    aboveWindow: false,
   };
 }
 
@@ -238,44 +237,18 @@ function headOf(runId: string): HTMLElement {
 }
 
 describe('ThreadCardLayer — the cards over the canvas', () => {
-  it('stands a card under the manager’s window until it is pressed, and never over it', () => {
+  it('stands a card at the default layer, raised one step while its head is pressed', () => {
     drawLayer();
     expect(placedOf('a').style.zIndex).toBe('20');
-    expect(placedOf('a').dataset.overWindow).toBeUndefined();
 
     act(() => {
       headOf('a').dispatchEvent(pointer('pointerdown', 10, 10));
     });
     expect(placedOf('a').style.zIndex).toBe('21');
-    expect(placedOf('a').dataset.overWindow).toBeUndefined();
   });
-  it('stands a card opened from the manager’s window over it, and a card opened elsewhere under it, however either is pressed', () => {
-    const cards = [
-      { ...card('a', 400, 300), aboveWindow: true },
-      card('b', 400, 300),
-    ];
-    const slots = new Map([
-      ['a', box(0, 0)],
-      ['b', box(600, 0)],
-    ]);
-    drawLayer({ cards, slots });
-    expect(placedOf('a').style.zIndex).toBe('35');
-    expect(placedOf('b').style.zIndex).toBe('20');
-
-    act(() => {
-      headOf('b').dispatchEvent(pointer('pointerdown', 610, 10));
-      headOf('b').dispatchEvent(pointer('pointerup', 610, 10));
-    });
-    expect(placedOf('a').style.zIndex).toBe('35');
-    expect(placedOf('b').style.zIndex).toBe('21');
-  });
-
-  it('raises the card pressed last above the others on its side of the window', () => {
+  it('raises the card pressed last above the others', () => {
     drawLayer({
-      cards: [
-        { ...card('a', 400, 300), aboveWindow: true },
-        { ...card('b', 400, 300), aboveWindow: true },
-      ],
+      cards: [card('a', 400, 300), card('b', 400, 300)],
       slots: new Map([
         ['a', box(0, 0)],
         ['b', box(600, 0)],
@@ -285,8 +258,8 @@ describe('ThreadCardLayer — the cards over the canvas', () => {
       headOf('b').dispatchEvent(pointer('pointerdown', 610, 10));
       headOf('b').dispatchEvent(pointer('pointerup', 610, 10));
     });
-    expect(placedOf('b').style.zIndex).toBe('36');
-    expect(placedOf('a').style.zIndex).toBe('35');
+    expect(placedOf('b').style.zIndex).toBe('21');
+    expect(placedOf('a').style.zIndex).toBe('20');
   });
   it('draws one card per open thread that has a slot, each with its chat, and none for one without', () => {
     drawLayer({

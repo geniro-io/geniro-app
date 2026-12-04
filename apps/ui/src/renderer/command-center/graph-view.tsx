@@ -110,7 +110,6 @@ export interface GraphOpenCard {
   runId: string;
   band: CardBand;
   size: CardSize;
-  aboveWindow: boolean;
 }
 
 /** The thread to bring into view, once per `seq`. */
@@ -1423,7 +1422,6 @@ function GraphCanvas({
         identity: threadCardIdentity(thread.view),
         attention: thread.view.attention,
         size: card.size,
-        aboveWindow: card.aboveWindow,
       });
     }
     const wire = drawn.routes.get(id);
@@ -1532,7 +1530,6 @@ function GraphCanvas({
                 identity: threadCardIdentity(phoneThread.view),
                 attention: phoneThread.view.attention,
                 size: phoneCard.size,
-                aboveWindow: phoneCard.aboveWindow,
               }}
               active={active}
               onClose={() => onCloseCard(phoneThread.id)}

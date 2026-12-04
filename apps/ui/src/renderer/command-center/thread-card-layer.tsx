@@ -41,8 +41,7 @@ export const ZOOM_SETTLE_MS = 160;
 
 /** The room a card leaves the graph pane's edges when it is as big as it may get. */
 const PANE_INSET = 16;
-const CARD_UNDER_WINDOW_Z = 20;
-const CARD_OVER_WINDOW_Z = 35;
+const CARD_Z = 20;
 
 /** A thread open as a card on the canvas. */
 export interface CanvasCard {
@@ -50,7 +49,6 @@ export interface CanvasCard {
   identity: ThreadIdentity;
   attention: ThreadAttention;
   size: CardSize;
-  aboveWindow: boolean;
 }
 
 type ResizeEdge = 's' | 'e' | 'se';
@@ -477,12 +475,9 @@ export function ThreadCardLayer({
             }
           }}
           data-slot="thread-canvas-card-place"
-          data-over-window={card.aboveWindow || undefined}
           className="absolute"
           style={{
-            zIndex:
-              (card.aboveWindow ? CARD_OVER_WINDOW_Z : CARD_UNDER_WINDOW_Z) +
-              (front === card.runId ? 1 : 0),
+            zIndex: CARD_Z + (front === card.runId ? 1 : 0),
           }}
           onPointerDownCapture={() => {
             setFront(card.runId);

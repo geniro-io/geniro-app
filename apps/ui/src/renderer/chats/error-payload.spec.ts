@@ -20,6 +20,14 @@ describe('errorRecoveryOf', () => {
     ).toBe('cli-login');
   });
 
+  it('reads a service refusal the daemon stamped', () => {
+    expect(
+      errorRecoveryOf(
+        errorItem({ message: 'refused', recovery: 'service-refusal' }),
+      ),
+    ).toBe('service-refusal');
+  });
+
   it('reads an ordinary failure as having no cure', () => {
     // The common case by far — the daemon stamps the key only for a failure
     // whose cure its adapter actually recognised.

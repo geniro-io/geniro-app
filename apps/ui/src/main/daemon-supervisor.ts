@@ -38,6 +38,7 @@ import {
   writeStopCause,
 } from './daemon-pidfile';
 import { adoptLoginShellPath } from './process-path';
+import { withWellKnownDirs } from './resolve-binary';
 import { readSettings } from './settings';
 
 /**
@@ -1023,6 +1024,7 @@ export class DaemonSupervisor {
     const child = this.spawn(process.execPath, [...inspectArgs, entry], {
       env: {
         ...process.env,
+        PATH: withWellKnownDirs(process.env.PATH),
         // Run the daemon under Electron's bundled Node — no external runtime.
         ELECTRON_RUN_AS_NODE: '1',
         GENIRO_USER_DATA: app.getPath('userData'),

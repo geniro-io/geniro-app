@@ -5,7 +5,10 @@ import { AcpSession } from '../acp/acp-session';
 import type { AgentEvent, AgentTurnInput } from '../adapter.types';
 import type { JsonRpcId } from '../utils/json-rpc.utils';
 import { grokSessionMeta } from './utils/grok-approval.utils';
-import { surfaceErrorData } from './utils/grok-error-frame.utils';
+import {
+  surfaceErrorData,
+  withoutRefusalPrefix,
+} from './utils/grok-error-frame.utils';
 import { tagSubagentLaunch } from './utils/grok-subagent.utils';
 import { hoistPromptUsage } from './utils/grok-usage.utils';
 
@@ -46,8 +49,8 @@ export class GrokAcpSession extends AcpSession {
   }
 
   override onMessage(obj: unknown): AgentEvent[] {
-    return super.onMessage(
-      tagSubagentLaunch(hoistPromptUsage(surfaceErrorData(obj))),
-    );
+    return super
+      .onMessage(tagSubagentLaunch(hoistPromptUsage(surfaceErrorData(obj))))
+      .map(withoutRefusalPrefix);
   }
 }

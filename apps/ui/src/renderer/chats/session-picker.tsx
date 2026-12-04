@@ -4,6 +4,7 @@ import * as React from 'react';
 import type { CliKind } from '../../shared/contracts';
 import { CLI_KINDS } from '../../shared/contracts';
 import {
+  agentDisplayName,
   agentIconName,
   AgentIdentityContext,
   agentShortName,
@@ -128,12 +129,13 @@ export function SessionPicker({
               aria-label="Agent"
               side="bottom"
               value={agent}
+              triggerLabel={agentName}
               onValueChange={(value: string) => onAgentChange(value as CliKind)}
               groups={[
                 {
                   items: CLI_KINDS.map((kind) => ({
                     value: kind,
-                    label: agentShortName(identities, kind),
+                    label: agentDisplayName(identities, kind),
                     icon: <AgentGlyph icon={agentIconName(identities, kind)} />,
                     title: kind,
                   })),

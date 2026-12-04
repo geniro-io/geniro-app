@@ -24,6 +24,7 @@ import {
   type AdapterConfig,
   type AdapterDaemonDeps,
   type AgentCommandOptions,
+  type AgentErrorRecovery,
   type AgentModel,
   type AgentModelsInput,
   type AgentPlanLimits,
@@ -174,6 +175,7 @@ export class GrokAdapter extends AgentAdapter {
         stepsUnavailableReason: GROK_SUBAGENT_STEPS_REASON,
         launchToolNames: [],
       },
+      // grok's own tool descriptions tell its agent that a finished background command or sub-agent wakes it; geniro holds and wakes nothing for grok.
       backgroundWork: { agentNote: null },
       artifactToolNames: [],
       approval: {
@@ -291,6 +293,16 @@ export class GrokAdapter extends AgentAdapter {
       },
       handoff: { kind: 'unavailable', reason: GROK_HANDOFF_REASON },
     };
+  }
+
+  /** Grok refusing the account is cured by no retry, so the row offers none. */
+  override errorRecovery(message: string): AgentErrorRecovery | null {
+    return (
+      super.errorRecovery(message) ??
+      (this.getConfig().auth.serviceRefusalMarkers.includes(message.trim())
+        ? 'service-refusal'
+        : null)
+    );
   }
 
   protected override resolveBinaryVersion(

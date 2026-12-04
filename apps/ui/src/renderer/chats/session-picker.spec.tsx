@@ -182,10 +182,15 @@ describe('SessionPicker', () => {
     expect(upward).toBe(false);
   });
 
-  it('offers each agent under the name the daemon published, with its glyph', () => {
+  it('offers each agent under the full name the daemon published, with its glyph', () => {
     const rows = agentRows(mount({}, PUBLISHED_IDENTITIES).container);
 
-    expect(rows.map(labelOf)).toEqual(['Claude', 'Cursor', 'grok', 'Codex']);
+    expect(rows.map(labelOf)).toEqual([
+      'Claude (long name)',
+      'Cursor (long name)',
+      'Grok Build',
+      'Codex (long name)',
+    ]);
     expect(rows[0]!.querySelector('svg.lucide-bot')).not.toBeNull();
     expect(rows[1]!.querySelector('svg.lucide-square-terminal')).not.toBeNull();
     expect(rows[2]!.querySelector('svg.lucide-square-terminal')).not.toBeNull();

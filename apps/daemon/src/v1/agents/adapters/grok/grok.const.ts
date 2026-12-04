@@ -127,5 +127,5 @@ export const GROK_ENTITLEMENT_REFUSAL = "isn't available for this account";
 export const GROK_ENTITLEMENT_HINT =
   'An admin of your Cursor team has to unify the team with Grok Build first. Until then, use Cursor (legacy).';
 
-/** The whole failure a refused prompt ends with, as the driver renders it — matched exactly as a service refusal. */
-export const GROK_ENTITLEMENT_FAILURE = `acp prompt failed: Permission Denied: Grok Build isn't available for this account yet. ${GROK_ENTITLEMENT_HINT}`;
+/** The whole failure a refused prompt ends with — matched exactly as a service refusal. */
+export const GROK_ENTITLEMENT_FAILURE = `Grok Build isn't available for this account yet. ${GROK_ENTITLEMENT_HINT}`;

@@ -411,7 +411,7 @@ describe('GrokAdapter turn', () => {
     });
   });
 
-  it('surfaces the refusal and what to do about it, not "Invalid params" (recorded frame)', async () => {
+  it('surfaces the refusal and what to do about it, with no retry offered, not "Invalid params" (recorded frame)', async () => {
     const { child, events, handle } = startTurn();
     handshake(child);
     child.stdout.emitData(line(ENTITLEMENT_ERROR_FRAME));
@@ -419,8 +419,21 @@ describe('GrokAdapter turn', () => {
     await handle.done;
 
     const error = events.find((event) => event.type === 'error');
-    expect(error).toEqual({ type: 'error', message: GROK_ENTITLEMENT_FAILURE });
+    expect(error).toEqual({
+      type: 'error',
+      message: GROK_ENTITLEMENT_FAILURE,
+      recovery: 'service-refusal',
+    });
     expect(JSON.stringify(events)).not.toContain('Invalid params');
+    expect(JSON.stringify(events)).not.toContain('acp prompt failed');
+  });
+
+  it('offers retry for any other grok failure (documented shape)', () => {
+    const adapter = newAdapter({ vocabularyStore: freshVocabularyStore() });
+    expect(adapter.errorRecovery('grok exited with code 1')).toBeNull();
+    expect(adapter.errorRecovery(GROK_ENTITLEMENT_FAILURE)).toBe(
+      'service-refusal',
+    );
   });
 
   it('classifies the entitlement refusal as the vendor service refusing (recorded frame)', () => {

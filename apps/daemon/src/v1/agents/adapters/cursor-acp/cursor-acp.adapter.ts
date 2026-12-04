@@ -152,7 +152,6 @@ import {
   CURSOR_SESSION_STORE_WAL_NAME,
   CURSOR_SILENTLY_DECLINED_METHODS,
   CURSOR_SUBAGENT_STEPS_UNAVAILABLE_REASON,
-  CURSOR_SWITCHED_PROBE_ARGS,
   CURSOR_SWITCHED_TO_GROK_MESSAGE,
   CURSOR_TASK_LAUNCH_MARKER,
   CURSOR_TASK_METHOD,
@@ -2368,10 +2367,12 @@ export class CursorAcpAdapter extends AgentAdapter {
     });
   }
 
+  /** A cursor-agent switched to Grok Build has no `acp` and would open Grok's terminal UI instead. */
+  protected override spawnRefusal(command: string): string | null {
+    return isSwitchedToGrok(command) ? CURSOR_SWITCHED_TO_GROK_MESSAGE : null;
+  }
+
   protected buildArgs(_input: AgentTurnInput): string[] {
-    if (isSwitchedToGrok(this.command)) {
-      return [...CURSOR_SWITCHED_PROBE_ARGS];
-    }
     // Every per-turn parameter that has an ACP home (cwd, MCP servers, the
     // prompt, the resumed session, the mode, the model) travels in the protocol
     // instead of argv — which is also what keeps the call token off `ps`.
@@ -3480,14 +3481,6 @@ export class CursorAcpAdapter extends AgentAdapter {
   }
 
   protected override createTurnDriver(input: AgentTurnInput): TurnDriver {
-    if (isSwitchedToGrok(this.command)) {
-      return {
-        onMessage: () => [],
-        onProcessEnded: () => [
-          { type: 'error', message: CURSOR_SWITCHED_TO_GROK_MESSAGE },
-        ],
-      };
-    }
     const endpoint = input.mcpEndpoint ?? null;
     const served = this.cursorOptions.hostToolResults;
     return new AcpSession(

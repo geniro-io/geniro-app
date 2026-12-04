@@ -487,36 +487,44 @@ describe('CursorAcpAdapter — a binary switched to Grok Build', () => {
     return link;
   }
 
-  it('runs --version instead of acp, so the turn never waits on the terminal UI (documented shape)', () => {
+  it('refuses the turn before anything spawns, ending it with the switch message (documented shape)', async () => {
     vi.stubEnv(
       'GENIRO_CLI_PATHS',
       JSON.stringify({ 'cursor-agent': switchedBinary() }),
     );
     const { spawn, captured } = fakeSpawn();
-    new CursorAcpAdapter({
+    const events: AgentEvent[] = [];
+    const handle = new CursorAcpAdapter({
       vocabularyStore: freshVocabularyStore(),
       spawn,
-    }).start(BASE, () => {});
-    expect(captured.args).toEqual(['--version']);
+    }).start(BASE, (event) => events.push(event));
+    await handle.done;
+
+    expect(captured.command).toBeUndefined();
+    expect(events).toEqual([
+      { type: 'error', message: CURSOR_SWITCHED_TO_GROK_MESSAGE },
+    ]);
   });
 
-  it('ends its turn with the switch message, which names the way back (documented shape)', () => {
+  it('serves the next turn after a refused one, with nothing left running (documented shape)', async () => {
     vi.stubEnv(
       'GENIRO_CLI_PATHS',
       JSON.stringify({ 'cursor-agent': switchedBinary() }),
     );
-    class Exposed extends CursorAcpAdapter {
-      constructor() {
-        super({ vocabularyStore: freshVocabularyStore() });
-      }
+    const adapter = new CursorAcpAdapter({
+      vocabularyStore: freshVocabularyStore(),
+      spawn: fakeSpawn().spawn,
+    });
+    const first: AgentEvent[] = [];
+    const second: AgentEvent[] = [];
+    await adapter.start(BASE, (event) => first.push(event)).done;
+    await adapter.start(BASE, (event) => second.push(event)).done;
 
-      turnDriver(input: AgentTurnInput) {
-        return this['createTurnDriver'](input);
-      }
-    }
-    expect(new Exposed().turnDriver(BASE).onProcessEnded?.()).toEqual([
-      { type: 'error', message: CURSOR_SWITCHED_TO_GROK_MESSAGE },
-    ]);
+    expect(first).toEqual(second);
+    expect(second.at(-1)).toEqual({
+      type: 'error',
+      message: CURSOR_SWITCHED_TO_GROK_MESSAGE,
+    });
   });
 
   it('keeps the ACP server for an ordinary cursor-agent binary (documented shape)', () => {

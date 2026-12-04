@@ -264,6 +264,11 @@ export interface CliTurnOptions {
 export interface CliSessionOptions {
   command: string;
   args: string[];
+  /**
+   * Why this process must not be started at all: nothing spawns, and the first
+   * turn ends with this sentence as its error.
+   */
+  refusal?: string;
   cwd: string;
   /** Extra env merged over `process.env` for the child. */
   env?: Record<string, string>;
@@ -1124,6 +1129,9 @@ function withContinuedSegment(
  *   TERMINAL EVENT. Waiting for the process would never resolve at all.
  */
 export function runCliSession(opts: CliSessionOptions): CliSession {
+  if (opts.refusal !== undefined) {
+    return deadSession(opts.refusal);
+  }
   const spawnFn = opts.spawn ?? defaultSpawn;
   const settlesOnTerminalEvent = opts.stdinLifetime === 'session';
 

@@ -23,7 +23,8 @@ The `grok` adapter (`adapters/grok/`) composes the shared ACP client in `adapter
 ## Account refusal
 
 - An account whose Cursor team is not unified with Grok Build gets JSON-RPC `-32602` with `data` "Permission Denied: Grok Build isn't available for this account yet." on every prompt. Grok also sends it as `_x.ai/session_notification` `turn_completed` with `stop_reason: "error"`.
-- The turn fails with that sentence and "An admin of your Cursor team has to unify the team with Grok Build first. Until then, use Cursor (legacy)." Nothing is remembered: the next message tries again.
+- The turn fails with that sentence, without its "Permission Denied:" category or the driver's "acp prompt failed:", followed by "An admin of your Cursor team has to unify the team with Grok Build first. Until then, use Cursor (legacy)." The error carries the `service-refusal` recovery, so its row offers no Retry. Nothing is remembered: the next message tries again.
+- A background command or sub-agent is described to grok's agent by grok's own tools, which say its end wakes the agent; geniro holds and wakes nothing for grok, so `backgroundWork.agentNote` stays null.
 
 ## Evidence classes
 

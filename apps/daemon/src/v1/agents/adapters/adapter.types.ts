@@ -696,14 +696,15 @@ export type LiveWordsEvent = Extract<
  *
  * Stamped by the adapter layer, because recognising the failure is a fact about
  * one CLI's wording; acted on by the renderer, which only ever reads the verdict
- * and so never learns a CLI's name. `cli-login` is the only member today: an
- * expired account session, cured by signing the CLI back in.
+ * and so never learns a CLI's name. `cli-login`: an expired account session,
+ * cured by signing the CLI back in. `service-refusal`: the vendor refuses this
+ * account, so no action is offered — a retry would meet the same refusal.
  *
  * Absent means "no known recovery" — the row renders as an ordinary error. That
  * is the honest default: a wrong action offered on an unrelated failure sends
  * the user to a command that cannot fix what they hit.
  */
-export type AgentErrorRecovery = 'cli-login';
+export type AgentErrorRecovery = 'cli-login' | 'service-refusal';
 
 /**
  * WHY a turn failed, in the one vocabulary another AGENT can act on.

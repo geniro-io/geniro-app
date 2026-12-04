@@ -20,7 +20,7 @@ describe('surfaceErrorData', () => {
       error: {
         code: -32602,
         message:
-          "Permission Denied: Grok Build isn't available for this account yet. An admin of your Cursor team has to unify the team with Grok Build first. Until then, use Cursor (legacy).",
+          "Grok Build isn't available for this account yet. An admin of your Cursor team has to unify the team with Grok Build first. Until then, use Cursor (legacy).",
       },
     });
   });

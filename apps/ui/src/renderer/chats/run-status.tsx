@@ -443,14 +443,6 @@ export function isWorkingFilterStatus(status: RunStatusKind): boolean {
 }
 
 /**
- * A row that waits on the user: asking, failed, or unread. It draws the
- * attention bar, and the sidebar's Needs you filter counts it.
- */
-export function needsUser(status: RunStatusKind, unseen: boolean): boolean {
-  return status === 'needs-input' || status === 'failed' || unseen;
-}
-
-/**
  * This run has stopped for good — nothing further will arrive for it.
  *
  * Deliberately takes the status {@link displayRunStatus} produced rather than

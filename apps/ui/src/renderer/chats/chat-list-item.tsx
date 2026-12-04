@@ -40,7 +40,6 @@ import {
   isWorkingFilterStatus,
   isWorkingRunStatus,
   monitoringPhrase,
-  needsUser,
   type RowAwaiting,
   type RunStatusKind,
   STANDING_ACTIVITY,
@@ -56,6 +55,7 @@ import {
   threadAgentLabel,
 } from './thread-row-parts';
 import { LESSONS_BUTTON, type ThreadLessonsMark } from './use-thread-lessons';
+import { owesUser } from './waiting';
 
 /** Menu values for the colour rows — prefixed so they cannot collide with an action. */
 const COLOR_ROW_PREFIX = 'color:';
@@ -587,7 +587,7 @@ export const ChatListItem = memo(function ChatListItem({
       )}
       activateLabel={label}
       suspendActivation={editing}
-      attention={needsUser(status, unseen)}
+      attention={owesUser({ status, unseen })}
       // Not while renaming: a text field inside a draggable element cannot be
       // selected with the mouse, because the drag starts instead.
       draggable={onDragStartRun !== undefined && !editing}
@@ -716,7 +716,8 @@ export const ChatListItem = memo(function ChatListItem({
             {isWorkingRunStatus(status) ? (
               <span
                 aria-hidden="true"
-                className="col-start-1 row-start-1 min-w-[24px]"
+                data-slot="chat-row-time-room"
+                className="col-start-1 row-start-1 min-w-[24px] max-sm:hidden pointer-coarse:hidden"
               />
             ) : (
               <time

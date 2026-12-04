@@ -15,8 +15,9 @@ export function phoneTabOf(view: AppView): AppView {
 /**
  * The phone's main navigation: five labelled tabs along the bottom edge —
  * Chats, Command, Tasks, Teams and More, which lists the rest. Drawn only
- * below `sm`, where the rail has no room; the shell leaves it out while a
- * thread is open, so the composer has the bottom edge.
+ * below `sm`, where the rail has no room, on every page; the shell leaves it
+ * out only while the on-screen keyboard is up. Its tabs keep their height
+ * above the home indicator, which the bar's own padding clears.
  */
 export function BottomTabBar({
   view,
@@ -47,7 +48,7 @@ export function BottomTabBar({
       aria-label="Main"
       data-slot="bottom-tab-bar"
       className={cn(
-        'flex h-tab-bar shrink-0 items-stretch border-t border-border bg-sidebar sm:hidden',
+        'box-content flex h-tab-bar shrink-0 items-stretch border-t border-border bg-sidebar pb-[env(safe-area-inset-bottom)] sm:hidden',
         className,
       )}>
       {PHONE_TABS.map((item) => {

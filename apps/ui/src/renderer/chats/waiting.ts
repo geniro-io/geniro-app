@@ -60,6 +60,19 @@ export function waitsOnUser(state: WaitState): state is OwedState {
 }
 
 /**
+ * A row that waits on the user: the attention bar it draws, the title bar's
+ * count, the tab bar's badge and the list's Needs you filter all read this one
+ * rule, so they can never disagree about which thread is owed.
+ */
+export function owesUser(reading: {
+  status: RunStatusKind;
+  unseen: boolean;
+}): boolean {
+  const state = waitStateOf(reading);
+  return state !== null && waitsOnUser(state);
+}
+
+/**
  * Most urgent first; within a state the longest wait first. Stable, so items
  * with no `since` (a team node has none) keep the order they came in.
  * Items with no state sink below every ranked one, also in their own order.
@@ -194,7 +207,16 @@ export function waitCounts(
   return counts;
 }
 
+/** The threads that wait on the user, by id. */
+export function owedRunIds(ranked: readonly WaitReading[]): ReadonlySet<string> {
+  return new Set(
+    ranked
+      .filter((reading) => waitsOnUser(reading.state))
+      .map((reading) => reading.runId),
+  );
+}
+
 /** How many threads wait on the user. */
 export function owedCount(ranked: readonly WaitReading[]): number {
-  return ranked.filter((reading) => waitsOnUser(reading.state)).length;
+  return owedRunIds(ranked).size;
 }

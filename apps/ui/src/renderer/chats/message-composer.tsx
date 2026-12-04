@@ -16,7 +16,8 @@ type TextareaProps = Omit<ComponentProps<typeof Textarea>, 'onPaste'>;
 /**
  * The composer's four shapes: the new-chat box and a thread's box share one
  * look, the phone's new-chat page docks a rounder one at the bottom, and a
- * thread with a question pinned above it keeps one line.
+ * thread with a question pinned above it keeps one line — on a phone two: the
+ * field across the card, its controls in one row under it.
  */
 export type ComposerLook = 'start' | 'thread' | 'dock' | 'line';
 
@@ -41,7 +42,7 @@ export const FIELD_CLASS: Record<ComposerLook, string> = {
   start: 'min-h-[52px] text-[14px]/[21px]',
   thread: 'min-h-[44px] text-[14px]/[21px]',
   dock: 'min-h-[30px] text-[16px]/[24px]',
-  line: 'min-h-[24px] min-w-0 flex-1 text-[14px]/[21px] not-placeholder-shown:order-first not-placeholder-shown:basis-full not-placeholder-shown:px-[6px]',
+  line: 'min-h-[24px] min-w-0 flex-1 text-[14px]/[21px] not-placeholder-shown:order-first not-placeholder-shown:basis-full not-placeholder-shown:px-[6px] max-sm:order-first max-sm:basis-full max-sm:px-[6px]',
 };
 
 const isFileDrag = (event: React.DragEvent): boolean =>
@@ -173,7 +174,7 @@ export function MessageComposer({
           <>
             {attach}
             {field}
-            <div className="flex min-w-0 shrink-0 items-center gap-[2px]">
+            <div className="flex min-w-0 shrink-0 items-center gap-[2px] max-sm:shrink max-sm:grow max-sm:basis-0 max-sm:[&>*]:min-w-0">
               {fastActions}
               {children}
             </div>

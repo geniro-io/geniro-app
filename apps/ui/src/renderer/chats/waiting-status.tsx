@@ -28,15 +28,18 @@ const COUNT_WORDS: Record<OwedState, string> = {
  * The title bar's "N threads waiting ⇧⌘J": how many threads wait on the user,
  * and the chord that goes to the longest one. A waiting thread never moves
  * itself to the front — this line says it is there, and a press (or the chord)
- * goes to it. Nothing at all while nothing waits.
+ * goes to it. Nothing at all while nothing waits. `compact` is the phone chat
+ * header's: the glyph and the figure, with no chord a phone cannot press.
  */
 export function WaitingStatus({
   readings,
   onJump,
+  compact = false,
 }: {
   /** Every thread's wait, ranked (`waitReadings`). */
   readings: readonly WaitReading[];
   onJump: () => void;
+  compact?: boolean;
 }): React.JSX.Element | null {
   const counts = waitCounts(readings);
   const parts = OWED_STATES.filter((state) => counts[state] > 0);
@@ -53,10 +56,19 @@ export function WaitingStatus({
       type="button"
       data-slot="waiting-status"
       onClick={onJump}
-      aria-label={`${spoken} — open the one that has waited longest (${NEXT_WAITING_KEYS})`}
-      title={`${spoken}. Open the thread that has waited longest (${NEXT_WAITING_KEYS})`}
+      aria-label={
+        compact
+          ? `${spoken} — open the one that has waited longest`
+          : `${spoken} — open the one that has waited longest (${NEXT_WAITING_KEYS})`
+      }
+      title={
+        compact
+          ? `${spoken}. Open the thread that has waited longest`
+          : `${spoken}. Open the thread that has waited longest (${NEXT_WAITING_KEYS})`
+      }
       className={cn(
-        'app-no-drag flex h-[24px] items-center gap-[6px] rounded-lg px-[8px]',
+        'app-no-drag flex shrink-0 items-center rounded-lg',
+        compact ? 'h-[28px] gap-[4px] px-[7px]' : 'h-[24px] gap-[6px] px-[8px]',
         ATTENTION_CHIP_CLASS,
       )}>
       <MessageCircleQuestion
@@ -64,9 +76,9 @@ export function WaitingStatus({
         className={cn('size-[14px] shrink-0', ATTENTION_CHIP_ICON_CLASS)}
       />
       <span data-slot="waiting-total" className="tabular-nums">
-        {waiting}
+        {compact ? total : waiting}
       </span>
-      <Kbd aria-hidden="true">{NEXT_WAITING_KEYS}</Kbd>
+      {compact ? null : <Kbd aria-hidden="true">{NEXT_WAITING_KEYS}</Kbd>}
     </button>
   );
 }

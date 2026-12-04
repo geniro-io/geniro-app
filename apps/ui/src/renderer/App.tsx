@@ -39,6 +39,7 @@ import { cn } from './components/ui/utils';
 import { chordBlockedAt, useGlobalChord } from './components/use-global-chord';
 import { useLatestCallback } from './components/use-latest-callback';
 import { useNarrowViewport } from './components/use-narrow-viewport';
+import { useSoftKeyboardOpen } from './components/use-soft-keyboard-open';
 import { usePhoneBackEntry } from './components/use-phone-back-entry';
 import { WindowDragStrip } from './components/window-drag-strip';
 import { createDaemonApis } from './daemon-api';
@@ -308,6 +309,7 @@ export function App(): React.JSX.Element {
    */
   const [updateEngaged, setUpdateEngaged] = useState(false);
   const narrowViewport = useNarrowViewport();
+  const softKeyboardOpen = useSoftKeyboardOpen();
   /** Bumped to open the chat search: the title bar's field and ⌘K. */
   const [chatSearchSignal, setChatSearchSignal] = useState(0);
   const [chatCommand, setChatCommand] = useState<ChatCommand | null>(null);
@@ -316,12 +318,6 @@ export function App(): React.JSX.Element {
   if (view === 'more' && !narrowViewport) {
     setView('chats');
   }
-  /**
-   * Whether the Chats screen is showing a DETAIL page on a phone — an open
-   * thread or the new-chat composer, reported up by `Chats` — which decides
-   * what the title bar names.
-   */
-  const [chatsPhoneDetail, setChatsPhoneDetail] = useState(false);
   /**
    * Bumped when the Chats tab is pressed while Chats is on show: the phone's
    * way back to the chat list, since the tab bar is its only navigation.
@@ -935,8 +931,6 @@ export function App(): React.JSX.Element {
   // failed may be fixed there (an agent's binary path, the inspector switch).
   const showStartup = handle === null && view !== 'settings';
   const remote = isRemoteRuntime();
-  const phoneThread =
-    narrowViewport && view === 'chats' && chatsPhoneDetail && !showStartup;
 
   if (phase === 'onboarding') {
     return (
@@ -1058,16 +1052,6 @@ export function App(): React.JSX.Element {
                     wrap={remote}
                   />
                 )}
-                {phoneThread ? (
-                  // A phone chat page's own band for its back button and its
-                  // run-details opener (`MobileBarButton`); the thread's header
-                  // under it names the chat.
-                  <div
-                    data-slot="phone-thread-bar"
-                    aria-hidden="true"
-                    className="h-11 shrink-0 border-b border-border bg-sidebar"
-                  />
-                ) : null}
                 <div className="flex min-h-0 flex-1">
                   {/* The rail is the navigation at `sm` and wider; below it the
             bottom tab bar is. `flex` because NavRail carries no `h-full` of
@@ -1168,8 +1152,8 @@ export function App(): React.JSX.Element {
                             setProjectRequest({ projectId });
                             setView('projects');
                           }}
-                          onPhoneDetailChange={setChatsPhoneDetail}
                           onWaitingChange={setWaiting}
+                          onJumpToWaiting={jumpToNextWaiting}
                           phoneHomeSignal={homeSignals.chats ?? 0}
                           chatSearchSignal={chatSearchSignal}
                           command={chatCommand}
@@ -1405,9 +1389,10 @@ export function App(): React.JSX.Element {
                     <NoticeHost />
                   </main>
                 </div>
-                {/* The phone's navigation on every page but an open thread,
-              where the composer takes the bottom edge. */}
-                {phoneThread ? null : (
+                {/* The phone's navigation on every page, a chat page included;
+              it steps aside while the on-screen keyboard is up, so the
+              composer sits on the keyboard. */}
+                {softKeyboardOpen ? null : (
                   <BottomTabBar
                     view={view}
                     counts={navCounts}

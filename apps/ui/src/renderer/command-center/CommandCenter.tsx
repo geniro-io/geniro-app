@@ -26,6 +26,7 @@ import {
 } from '../chats/knowledge-tool-row';
 import { MemoryOpenContext } from '../chats/memory-tool-row';
 import { SettingsNoticesContext } from '../chats/settings-notices-context';
+import { deliverToThread } from '../chats/thread-delivery';
 import {
   ThreadDoneDismissalsContext,
   threadDoneDismissalsOf,
@@ -37,9 +38,17 @@ import {
   threadContextReaderOf,
 } from '../chats/thread-question-context';
 import {
+  ThreadReplyContext,
+  type ThreadReplySender,
+} from '../chats/thread-reply';
+import {
+  type ThreadDestinations,
+  ThreadDestinationsContext,
   ThreadIdentityContext,
   ThreadOpenContext,
 } from '../chats/thread-title';
+import { readAsBase64 } from '../chats/use-attachments';
+import { CHAT_UPLOAD_TIMEOUT_MS } from '../chats/use-file-attach';
 import { useManagerNotices } from '../chats/use-manager-notices';
 import { useSettingsNotices } from '../chats/use-settings-notices';
 import {
@@ -112,7 +121,7 @@ import { useNodePositions } from './node-positions';
 import { type CardBand, useOpenCards } from './open-cards';
 import { projectColorsOf } from './project-colors';
 import { StateLegend } from './state-legend';
-import { ThreadCardChat } from './thread-card-chat';
+import { readRun, ThreadCardChat } from './thread-card-chat';
 import { ThreadWindow } from './thread-window';
 import { useThreadWindows } from './thread-windows';
 import { TimelinePanel } from './timeline-panel';
@@ -156,6 +165,48 @@ export function managerWindowRect(bounds: WindowBounds): WindowRect {
     width,
     height,
   };
+}
+
+/** What every thread card on the page reads: its thread's messages, where else it can go, and how to write to it. */
+function ThreadCardContexts({
+  reader,
+  destinations,
+  reply,
+  children,
+}: {
+  reader: React.ContextType<typeof ThreadContextReaderContext>;
+  destinations: ThreadDestinations;
+  reply: ThreadReplySender | null;
+  children: React.ReactNode;
+}): React.JSX.Element {
+  return (
+    <ThreadDestinationsContext.Provider value={destinations}>
+      <ThreadReplyContext.Provider value={reply}>
+        <ThreadContextReaderContext.Provider value={reader}>
+          {children}
+        </ThreadContextReaderContext.Provider>
+      </ThreadReplyContext.Provider>
+    </ThreadDestinationsContext.Provider>
+  );
+}
+
+/** How a gallery card opens its thread: each way closes the gallery first. */
+function ThreadOpenersContexts({
+  open,
+  destinations,
+  children,
+}: {
+  open: (runId: string) => void;
+  destinations: ThreadDestinations;
+  children: React.ReactNode;
+}): React.JSX.Element {
+  return (
+    <ThreadOpenContext.Provider value={open}>
+      <ThreadDestinationsContext.Provider value={destinations}>
+        {children}
+      </ThreadDestinationsContext.Provider>
+    </ThreadOpenContext.Provider>
+  );
 }
 
 function useClock(): number {
@@ -567,6 +618,7 @@ export function CommandCenter({
     runId: string,
     fromWindow: boolean,
     openCard = true,
+    shared = false,
   ): void => {
     if (board.cards === null) {
       return;
@@ -596,7 +648,11 @@ export function CommandCenter({
         threadOpeners.current.set(runId, document.activeElement);
       }
       cards.close(runId);
-      threadWindows.open(runId);
+      if (shared) {
+        threadWindows.reuse(runId);
+      } else {
+        threadWindows.open(runId);
+      }
     } else if (openCard) {
       threadWindows.close(runId);
       if (!cards.cards.some((open) => open.runId === runId)) {
@@ -946,6 +1002,89 @@ export function CommandCenter({
     setGalleryOpen(false);
     showThread(runId);
   }, []);
+  const openChatWindow = useLatestCallback(
+    (runId: string): void => openThread(runId, true, true, true),
+    [],
+  );
+  const popOutWindow = useLatestCallback(
+    (runId: string): void => openThread(runId, true),
+    [],
+  );
+  const openChatFromGallery = useLatestCallback((runId: string): void => {
+    setGalleryOpen(false);
+    openChatWindow(runId);
+  }, []);
+  const popOutFromGallery = useLatestCallback((runId: string): void => {
+    setGalleryOpen(false);
+    popOutWindow(runId);
+  }, []);
+  const goToPageFromGallery = useLatestCallback((runId: string): void => {
+    setGalleryOpen(false);
+    onOpenThread(runId);
+  }, []);
+  const goToPage = useLatestCallback(
+    (runId: string): void => onOpenThread(runId),
+    [],
+  );
+  const destinations = useMemo(
+    (): ThreadDestinations => ({
+      openChat: narrow ? null : openChatWindow,
+      popOut: narrow ? null : popOutWindow,
+      goToPage,
+    }),
+    [narrow, openChatWindow, popOutWindow, goToPage],
+  );
+  const galleryDestinations = useMemo(
+    (): ThreadDestinations => ({
+      openChat: narrow ? null : openChatFromGallery,
+      popOut: narrow ? null : popOutFromGallery,
+      goToPage: goToPageFromGallery,
+    }),
+    [narrow, openChatFromGallery, popOutFromGallery, goToPageFromGallery],
+  );
+  const sendReply = useLatestCallback(
+    async (
+      runId: string,
+      message: Parameters<ThreadReplySender['send']>[1],
+    ): Promise<void> => {
+      if (client === null) {
+        throw new Error('Not connected to the daemon.');
+      }
+      const card = board.cards?.find((entry) => entry.run.id === runId);
+      const teamId =
+        card === undefined
+          ? (await readRun(apis, runId)).teamId
+          : card.run.teamId;
+      await deliverToThread(
+        { runId, isTeam: teamId !== null },
+        message,
+        apis,
+        client,
+      );
+      board.reload();
+    },
+    [],
+  );
+  const uploadReplyFile = useLatestCallback(
+    async (file: File): Promise<string> =>
+      (
+        await apis.chats.uploadChatFile(
+          {
+            uploadChatFileDto: {
+              name: file.name,
+              data: await readAsBase64(file),
+            },
+          },
+          { signal: AbortSignal.timeout(CHAT_UPLOAD_TIMEOUT_MS) },
+        )
+      ).path,
+    [],
+  );
+  const replySender = useMemo(
+    (): ThreadReplySender | null =>
+      client === null ? null : { send: sendReply, upload: uploadReplyFile },
+    [client, sendReply, uploadReplyFile],
+  );
 
   const graph = (
     <main
@@ -1047,7 +1186,10 @@ export function CommandCenter({
   );
 
   return (
-    <ThreadContextReaderContext.Provider value={contextReader}>
+    <ThreadCardContexts
+      reader={contextReader}
+      destinations={destinations}
+      reply={replySender}>
       <ThreadArchiveContext.Provider value={archiveOf}>
         <ThreadUnarchiveContext.Provider value={unarchiveOf}>
           <ThreadDoneDismissalsContext.Provider value={doneDismissals}>
@@ -1299,7 +1441,9 @@ export function CommandCenter({
                     </aside>
                   )}
                 </div>
-                <ThreadOpenContext.Provider value={openFromGallery}>
+                <ThreadOpenersContexts
+                  open={openFromGallery}
+                  destinations={galleryDestinations}>
                   <ThreadIdentityContext.Provider value={threadIdentities}>
                     <ThreadReportsContext.Provider value={threadReports}>
                       <WaitingItemsContext.Provider value={waitingItems}>
@@ -1330,13 +1474,13 @@ export function CommandCenter({
                       </WaitingItemsContext.Provider>
                     </ThreadReportsContext.Provider>
                   </ThreadIdentityContext.Provider>
-                </ThreadOpenContext.Provider>
+                </ThreadOpenersContexts>
                 {archiveFlow.dialog}
               </div>
             </ThreadFinishKeysContext.Provider>
           </ThreadDoneDismissalsContext.Provider>
         </ThreadUnarchiveContext.Provider>
       </ThreadArchiveContext.Provider>
-    </ThreadContextReaderContext.Provider>
+    </ThreadCardContexts>
   );
 }

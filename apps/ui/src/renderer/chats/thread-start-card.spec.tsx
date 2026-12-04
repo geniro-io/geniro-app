@@ -17,7 +17,11 @@ import {
   type ThreadStartReader,
   ThreadStartReaderContext,
 } from './thread-start-card';
-import { ThreadOpenContext } from './thread-title';
+import {
+  type ThreadDestinations,
+  ThreadDestinationsContext,
+  ThreadOpenContext,
+} from './thread-title';
 import { ThreadUiMemoryContext } from './thread-ui-memory';
 import {
   groupTranscript,
@@ -431,12 +435,15 @@ describe('ThreadStartCard — a thread filed with no board card', () => {
   async function renderThread(
     reader: ThreadStartReader | null,
     open: ((runId: string) => void) | null = null,
+    destinations: ThreadDestinations | null = null,
   ): Promise<void> {
     await act(async () => {
       root.render(
         <ThreadStartReaderContext.Provider value={reader}>
           <ThreadOpenContext.Provider value={open}>
-            <ThreadStartCard pair={pair(STARTED_ANSWER, ARGS)} />
+            <ThreadDestinationsContext.Provider value={destinations}>
+              <ThreadStartCard pair={pair(STARTED_ANSWER, ARGS)} />
+            </ThreadDestinationsContext.Provider>
           </ThreadOpenContext.Provider>
         </ThreadStartReaderContext.Provider>,
       );
@@ -606,6 +613,84 @@ describe('ThreadStartCard — a thread filed with no board card', () => {
     expect(button).not.toBeNull();
     act(() => button!.click());
     expect(open).toHaveBeenCalledWith('run-7');
+  });
+
+  describe('the presses into the thread that started', () => {
+    const startedReader = () =>
+      fakeThreadReader(() =>
+        Promise.resolve(start('started', { runId: 'run-7' })),
+      ).reader;
+    const pressSlot = (name: string): void =>
+      act(() =>
+        container
+          .querySelector<HTMLButtonElement>(`[data-slot="${name}"]`)!
+          .click(),
+      );
+
+    it('with destinations, Open chat opens in place, New popup pops out and Go to thread goes to the page, each with the run', async () => {
+      const open = vi.fn<(runId: string) => void>();
+      const destinations = {
+        popOut: vi.fn<(runId: string) => void>(),
+        goToPage: vi.fn<(runId: string) => void>(),
+      };
+      await renderThread(startedReader(), open, destinations);
+
+      pressSlot('thread-start-go');
+      expect(destinations.goToPage).toHaveBeenCalledExactlyOnceWith('run-7');
+      expect(open).not.toHaveBeenCalled();
+
+      pressSlot('thread-start-popup');
+      expect(destinations.popOut).toHaveBeenCalledExactlyOnceWith('run-7');
+      expect(open).not.toHaveBeenCalled();
+
+      pressSlot('thread-start-open-chat');
+      expect(open).toHaveBeenCalledExactlyOnceWith('run-7');
+      expect(destinations.goToPage).toHaveBeenCalledTimes(1);
+      expect(destinations.popOut).toHaveBeenCalledTimes(1);
+    });
+
+    it('draws no New popup where the view cannot pop a thread out', async () => {
+      await renderThread(startedReader(), vi.fn(), {
+        popOut: null,
+        goToPage: vi.fn(),
+      });
+      expect(
+        container.querySelector('[data-slot="thread-start-popup"]'),
+      ).toBeNull();
+      expect(
+        container.querySelector('[data-slot="thread-start-open-chat"]'),
+      ).not.toBeNull();
+      expect(
+        container.querySelector('[data-slot="thread-start-go"]'),
+      ).not.toBeNull();
+    });
+
+    it('without destinations, offers only Go to thread, which calls the open of the view', async () => {
+      const open = vi.fn<(runId: string) => void>();
+      await renderThread(startedReader(), open);
+      expect(
+        container.querySelector('[data-slot="thread-start-open-chat"]'),
+      ).toBeNull();
+      expect(
+        container.querySelector('[data-slot="thread-start-popup"]'),
+      ).toBeNull();
+
+      pressSlot('thread-start-go');
+      expect(open).toHaveBeenCalledExactlyOnceWith('run-7');
+    });
+
+    it('draws none before the thread has started', async () => {
+      const { reader } = fakeThreadReader(() =>
+        Promise.resolve(start('waiting')),
+      );
+      await renderThread(reader, vi.fn(), {
+        popOut: vi.fn(),
+        goToPage: vi.fn(),
+      });
+      expect(
+        container.querySelector('[data-slot="thread-start-actions"]'),
+      ).toBeNull();
+    });
   });
 
   it('reads the start again when a start change names its manager run, and not another', async () => {

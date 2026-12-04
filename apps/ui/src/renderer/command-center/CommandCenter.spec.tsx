@@ -14,7 +14,7 @@ import {
 import { pushEscapeLayer } from '../components/ui/escape-layers';
 import type * as componentsUiSelectModule from '../components/ui/select';
 import type * as daemonApiModule from '../daemon-api';
-import type { DaemonClient } from '../daemon-client';
+import type { DaemonClient, RunStatusEvent } from '../daemon-client';
 import { CommandCenter } from './CommandCenter';
 import type { GraphViewProps } from './graph-view';
 import { ThreadCard } from './thread-card';
@@ -102,6 +102,11 @@ vi.mock('./graph-view', () => ({
       </div>
     );
   },
+}));
+vi.mock('./thread-card-chat', () => ({
+  ThreadCardChat: (props: ThreadCardChatProps) => (
+    <div data-slot="stub-thread-card-chat" data-run={props.runId} />
+  ),
 }));
 vi.mock('./manager-dock', () => ({
   ManagerDock: (props: {
@@ -307,16 +312,20 @@ async function settle(): Promise<void> {
   }
 }
 
-function drawPage(
-  options: { active?: boolean; phoneHomeSignal?: number } = {},
-): void {
+interface PageOptions {
+  active?: boolean;
+  phoneHomeSignal?: number;
+  client?: DaemonClient;
+}
+
+function drawPage(options: PageOptions = {}): void {
   act(() => {
     root.render(
       <NoticeHostProvider>
         <NoticeHost />
         <CommandCenter
           handle={{} as DaemonHandle}
-          client={{} as DaemonClient}
+          client={options.client ?? ({} as DaemonClient)}
           active={options.active ?? true}
           phoneHomeSignal={options.phoneHomeSignal}
           onOpenThread={onOpenThread}
@@ -326,9 +335,7 @@ function drawPage(
   });
 }
 
-async function renderPage(
-  options: { active?: boolean; phoneHomeSignal?: number } = {},
-): Promise<void> {
+async function renderPage(options: PageOptions = {}): Promise<void> {
   drawPage(options);
   await settle();
 }
@@ -1206,7 +1213,7 @@ describe('CommandCenter — the Inbox gallery', () => {
 
     clickOn(
       document.body.querySelector(
-        '[data-slot="attention-card"][data-kind="finished"] [data-slot="thread-event-open"]',
+        '[data-slot="attention-card"][data-kind="finished"] [data-slot="thread-event-open-chat"]',
       ),
     );
 
@@ -1225,6 +1232,276 @@ describe('CommandCenter — the Inbox gallery', () => {
       container.querySelector('[data-slot="command-center-sidebar"]')
         ?.textContent,
     ).toContain('Timeline');
+  });
+});
+
+describe('CommandCenter — where an Inbox card takes its thread', () => {
+  const needsToggle = (): HTMLButtonElement =>
+    container.querySelector<HTMLButtonElement>(
+      '[data-slot="command-center-needs-toggle"]',
+    )!;
+  const gallery = (): Element | null =>
+    document.body.querySelector('[data-slot="attention-gallery"]');
+  const finishedCard = (): ParentNode =>
+    document.body.querySelector(
+      '[data-slot="attention-card"][data-kind="finished"]',
+    )!;
+  const questionCard = (): ParentNode =>
+    document.body.querySelector(
+      '[data-slot="attention-card"][data-kind="question"]',
+    )!;
+  const press = (card: ParentNode, slot: string): void =>
+    clickOn(card.querySelector(`[data-slot="${slot}"]`));
+  const popups = (): HTMLElement[] => [
+    ...document.body.querySelectorAll<HTMLElement>(
+      '[data-slot="command-center-popup"]',
+    ),
+  ];
+  const popupBoundsOf = (label: string): HTMLElement =>
+    popups()
+      .find((popup) => popup.getAttribute('aria-label') === label)!
+      .closest<HTMLElement>('[data-slot="command-center-popup-bounds"]')!;
+
+  beforeEach(() => {
+    fakes.board = boardOf([
+      cardOf('run-a', 'p1'),
+      cardOf('run-b', 'p2', 'done'),
+    ]);
+    fakes.requests = {
+      requests: [
+        openRequestOf('run-a', 'item-7', 'How should the export retry?'),
+      ],
+      error: null,
+      answer: vi.fn(),
+    };
+  });
+
+  it('goes to the thread’s page from a finished card, closing the gallery and opening no card on the canvas', async () => {
+    await renderPage();
+    clickOn(needsToggle());
+
+    press(finishedCard(), 'thread-event-go');
+
+    expect(onOpenThread).toHaveBeenCalledExactlyOnceWith('run-b');
+    expect(gallery()).toBeNull();
+    expect(probes.graph!.openCards).toEqual([]);
+  });
+
+  it('goes to the thread’s page from a question card, closing the gallery and opening no card on the canvas', async () => {
+    await renderPage();
+    clickOn(needsToggle());
+
+    press(questionCard(), 'attention-request-go');
+
+    expect(onOpenThread).toHaveBeenCalledExactlyOnceWith('run-a');
+    expect(gallery()).toBeNull();
+    expect(probes.graph!.openCards).toEqual([]);
+  });
+
+  it('opens the thread’s chat in a window of its own, closing the gallery', async () => {
+    await renderPage();
+    clickOn(needsToggle());
+    expect(popups()).toHaveLength(0);
+
+    press(finishedCard(), 'thread-event-popup');
+
+    expect(gallery()).toBeNull();
+    expect(popups().map((popup) => popup.getAttribute('aria-label'))).toEqual([
+      'Chat of Thread run-b',
+    ]);
+    expect(onOpenThread).not.toHaveBeenCalled();
+    expect(probes.graph!.openCards).toEqual([]);
+  });
+
+  it('opens one window per thread', async () => {
+    await renderPage();
+    clickOn(needsToggle());
+    press(finishedCard(), 'thread-event-popup');
+    clickOn(needsToggle());
+    press(questionCard(), 'attention-request-popup');
+
+    expect(
+      popups()
+        .map((popup) => popup.getAttribute('aria-label'))
+        .sort(),
+    ).toEqual(['Chat of Thread run-a', 'Chat of Thread run-b']);
+  });
+
+  it('keeps one window when a thread is popped out again', async () => {
+    await renderPage();
+    clickOn(needsToggle());
+    press(finishedCard(), 'thread-event-popup');
+    clickOn(needsToggle());
+    press(finishedCard(), 'thread-event-popup');
+
+    expect(popups()).toHaveLength(1);
+  });
+
+  it('removes a window when it is closed', async () => {
+    await renderPage();
+    clickOn(needsToggle());
+    press(finishedCard(), 'thread-event-popup');
+
+    clickOn(
+      document.body.querySelector('[data-slot="command-center-popup-close"]'),
+    );
+
+    expect(popups()).toHaveLength(0);
+  });
+
+  it('stands the window pressed last over the other', async () => {
+    await renderPage();
+    clickOn(needsToggle());
+    press(finishedCard(), 'thread-event-popup');
+    clickOn(needsToggle());
+    press(questionCard(), 'attention-request-popup');
+    const zOf = (label: string): number =>
+      Number(popupBoundsOf(label).style.zIndex);
+    expect(zOf('Chat of Thread run-a')).toBeGreaterThan(
+      zOf('Chat of Thread run-b'),
+    );
+
+    act(() => {
+      popups()
+        .find(
+          (popup) =>
+            popup.getAttribute('aria-label') === 'Chat of Thread run-b',
+        )!
+        .dispatchEvent(new MouseEvent('pointerdown', { bubbles: true }));
+    });
+
+    expect(zOf('Chat of Thread run-b')).toBeGreaterThan(
+      zOf('Chat of Thread run-a'),
+    );
+  });
+
+  it('offers no popup on a phone, where windows have no room', async () => {
+    stubMatchMedia(true);
+    await renderPage();
+    clickOn(needsToggle());
+
+    expect(
+      document.body.querySelector('[data-slot="thread-event-popup"]'),
+    ).toBeNull();
+    expect(
+      document.body.querySelector('[data-slot="attention-request-popup"]'),
+    ).toBeNull();
+    expect(
+      document.body.querySelector('[data-slot="thread-event-go"]'),
+    ).not.toBeNull();
+  });
+
+  describe('replying from a finished card', () => {
+    const type = (text: string): void => {
+      const field = document.body.querySelector<HTMLTextAreaElement>(
+        'textarea[aria-label="Reply to Thread run-b"]',
+      )!;
+      act(() => {
+        Object.getOwnPropertyDescriptor(
+          HTMLTextAreaElement.prototype,
+          'value',
+        )!.set!.call(field, text);
+        field.dispatchEvent(new Event('input', { bubbles: true }));
+      });
+    };
+    const reply = async (): Promise<void> => {
+      clickOn(needsToggle());
+      press(finishedCard(), 'thread-event-reply');
+      type('Ship it, please');
+      clickOn(
+        document.body.querySelector('[aria-label="Send to Thread run-b"]'),
+      );
+      await settle();
+    };
+
+    it('sends the typed text to the chat and reloads the board', async () => {
+      const sendChatMessage = vi.fn().mockResolvedValue({});
+      fakes.apis = {
+        teams: { listTeams: () => Promise.resolve([]) },
+        chats: { sendChatMessage },
+      };
+      await renderPage();
+
+      await reply();
+
+      expect(sendChatMessage).toHaveBeenCalledExactlyOnceWith({
+        runId: 'run-b',
+        sendMessageDto: expect.objectContaining({ text: 'Ship it, please' }),
+      });
+      expect((fakes.board as { reload: unknown }).reload).toHaveBeenCalled();
+    });
+
+    it('waits out a busy thread and sends again once its run settles, then shows the sent line', async () => {
+      const busy = new Error(
+        'daemon POST /v1/chats/run-b/messages failed (409): ' +
+          '{"statusCode":409,"code":"RUN_BUSY",' +
+          '"message":"a turn is already in progress for this run",' +
+          '"fullMessage":"[RUN_BUSY] a turn is already in progress for this run",' +
+          '"fields":[]}',
+      );
+      const sendChatMessage = vi
+        .fn()
+        .mockRejectedValueOnce(busy)
+        .mockResolvedValueOnce({});
+      fakes.apis = {
+        teams: { listTeams: () => Promise.resolve([]) },
+        chats: { sendChatMessage },
+      };
+      const listeners = new Set<(event: RunStatusEvent) => void>();
+      const client = {
+        onRunStatus: (listener: (event: RunStatusEvent) => void) => {
+          listeners.add(listener);
+          return () => listeners.delete(listener);
+        },
+      } as unknown as DaemonClient;
+      await renderPage({ client });
+
+      await reply();
+      expect(sendChatMessage).toHaveBeenCalledTimes(1);
+      expect(
+        document.body.querySelector('[data-slot="thread-event-reply-sent"]'),
+      ).toBeNull();
+
+      await act(async () => {
+        for (const listener of listeners) {
+          listener({ runId: 'run-b', status: 'completed' });
+        }
+      });
+      await settle();
+
+      expect(sendChatMessage).toHaveBeenCalledTimes(2);
+      expect(sendChatMessage).toHaveBeenLastCalledWith({
+        runId: 'run-b',
+        sendMessageDto: expect.objectContaining({ text: 'Ship it, please' }),
+      });
+      expect(
+        document.body.querySelector('[data-slot="thread-event-reply-sent"]'),
+      ).not.toBeNull();
+    });
+
+    it('sends it through the team route for a team run', async () => {
+      const team = cardOf('run-b', 'p2', 'done') as {
+        run: { teamId: string | null };
+      };
+      team.run.teamId = 'team-1';
+      fakes.board = boardOf([cardOf('run-a', 'p1'), team]);
+      const sendChatMessage = vi.fn();
+      const sendTeamRunMessage = vi.fn().mockResolvedValue({});
+      fakes.apis = {
+        teams: { listTeams: () => Promise.resolve([]), sendTeamRunMessage },
+        chats: { sendChatMessage },
+      };
+      await renderPage();
+
+      await reply();
+
+      expect(sendTeamRunMessage).toHaveBeenCalledExactlyOnceWith({
+        runId: 'run-b',
+        sendMessageDto: expect.objectContaining({ text: 'Ship it, please' }),
+      });
+      expect(sendChatMessage).not.toHaveBeenCalled();
+      expect((fakes.board as { reload: unknown }).reload).toHaveBeenCalled();
+    });
   });
 });
 

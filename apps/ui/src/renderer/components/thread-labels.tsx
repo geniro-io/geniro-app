@@ -1,6 +1,5 @@
 import { cva } from 'class-variance-authority';
 import {
-  ArrowRight,
   Bot,
   Folder,
   GitMerge,
@@ -8,14 +7,12 @@ import {
   GitPullRequestClosed,
   GitPullRequestDraft,
   type LucideIcon,
-  MessageSquareText,
   Users,
 } from 'lucide-react';
 
 import type { ProfileColor } from '../../shared/contracts';
 import { pullRequestLabel } from '../../shared/pull-request-ref';
 import { taskStatusMeta } from '../tasks/task-status';
-import { Button } from './ui/button';
 import { PaletteDot } from './ui/palette-dot';
 import { Tag } from './ui/tag';
 import { cn } from './ui/utils';
@@ -275,29 +272,5 @@ export function ThreadLabelsRow({
         />
       )}
     </div>
-  );
-}
-
-/** The way into a thread: a small outlined pill with the thread's glyph and an arrow. */
-export function GoToThreadButton({
-  onGo,
-}: {
-  onGo: () => void;
-}): React.JSX.Element {
-  return (
-    <Button
-      type="button"
-      variant="outline"
-      size="sm"
-      data-slot="thread-card-go"
-      className="group/go shrink-0 gap-1 rounded-full px-2.5 text-xs font-medium"
-      onClick={onGo}>
-      <MessageSquareText aria-hidden="true" className="size-3.5" />
-      Go to thread
-      <ArrowRight
-        aria-hidden="true"
-        className="size-3 transition-transform group-hover/go:translate-x-0.5 motion-reduce:transition-none"
-      />
-    </Button>
   );
 }

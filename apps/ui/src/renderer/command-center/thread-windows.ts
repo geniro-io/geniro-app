@@ -26,6 +26,8 @@ export interface ThreadWindowEntry {
   cascade: number;
   /** The rect remembered when this window opened; null once Reset size forgets it. */
   anchor: WindowRect | null;
+  /** The one window a card's Open chat shows its thread in, taking the next thread in its place; a New popup window keeps its own. */
+  shared: boolean;
 }
 
 interface ThreadWindowsState {
@@ -104,14 +106,36 @@ function raised(stack: readonly string[], runId: string): readonly string[] {
     : [...stack.filter((id) => id !== runId), runId];
 }
 
+function withWindow(
+  current: ThreadWindowsState,
+  runId: string,
+  shared: boolean,
+): ThreadWindowsState {
+  return {
+    ...current,
+    stack: [...current.stack, runId],
+    windows: [
+      ...current.windows,
+      {
+        runId,
+        cascade: nextCascade(current.windows),
+        anchor: current.remembered,
+        shared,
+      },
+    ],
+  };
+}
+
 export interface ThreadWindows {
   /** The open windows in the order they opened. */
   windows: readonly ThreadWindowEntry[];
   /** The open windows' threads in z-order, the last in front. */
   stack: readonly string[];
   isOpen: (runId: string) => boolean;
-  /** Opens the thread's window in front, or brings its open window to the front. */
+  /** Opens the thread's window in front, or brings its open window to the front, keeping it as the thread's own. */
   open: (runId: string) => void;
+  /** Shows the thread in the shared window, in front: its own window when it has one, else the shared one, opened when there is none. */
+  reuse: (runId: string) => void;
   close: (runId: string) => void;
   front: (runId: string) => void;
   /** Close every window whose thread is not in `runIds`. */
@@ -139,20 +163,40 @@ export function useThreadWindows(): ThreadWindows {
     (runId: string): void =>
       setState((current) =>
         current.windows.some((entry) => entry.runId === runId)
-          ? { ...current, stack: raised(current.stack, runId) }
-          : {
+          ? {
               ...current,
-              stack: [...current.stack, runId],
-              windows: [
-                ...current.windows,
-                {
-                  runId,
-                  cascade: nextCascade(current.windows),
-                  anchor: current.remembered,
-                },
-              ],
-            },
+              windows: current.windows.map((entry) =>
+                entry.runId === runId && entry.shared
+                  ? { ...entry, shared: false }
+                  : entry,
+              ),
+              stack: raised(current.stack, runId),
+            }
+          : withWindow(current, runId, false),
       ),
+    [],
+  );
+  const reuse = useLatestCallback(
+    (runId: string): void =>
+      setState((current) => {
+        if (current.windows.some((entry) => entry.runId === runId)) {
+          return { ...current, stack: raised(current.stack, runId) };
+        }
+        const shared = current.windows.find((entry) => entry.shared);
+        if (shared === undefined) {
+          return withWindow(current, runId, true);
+        }
+        return {
+          ...current,
+          windows: current.windows.map((entry) =>
+            entry === shared ? { ...entry, runId } : entry,
+          ),
+          stack: raised(
+            current.stack.filter((id) => id !== shared.runId),
+            runId,
+          ),
+        };
+      }),
     [],
   );
   const close = useLatestCallback(
@@ -216,6 +260,7 @@ export function useThreadWindows(): ThreadWindows {
     stack: state.stack,
     isOpen,
     open,
+    reuse,
     close,
     front,
     keepOnly,

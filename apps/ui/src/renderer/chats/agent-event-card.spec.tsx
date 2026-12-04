@@ -18,7 +18,7 @@ import {
 import { RevealCallContext } from './call-block';
 import type { MonitorEnd, MonitorEntry } from './monitor-payload';
 import { ThreadEventCard } from './thread-event-card';
-import { ThreadOpenContext } from './thread-title';
+import { ThreadDestinationsContext, ThreadOpenContext } from './thread-title';
 
 (
   globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
@@ -853,12 +853,15 @@ describe('compact event cards', () => {
   it("draws Open chat in a finished thread's foot, not on its event line", () => {
     const el = render(
       <ThreadOpenContext.Provider value={vi.fn()}>
-        <ThreadEventCard kind="done" runId="run-9" title="Billing fixes" />
+        <ThreadDestinationsContext.Provider
+          value={{ popOut: vi.fn(), goToPage: vi.fn() }}>
+          <ThreadEventCard kind="done" runId="run-9" title="Billing fixes" />
+        </ThreadDestinationsContext.Provider>
       </ThreadOpenContext.Provider>,
     );
     const article = card(el, 'thread-event');
     const open = el.querySelector<HTMLElement>(
-      '[data-slot="thread-event-open"]',
+      '[data-slot="thread-event-open-chat"]',
     );
     expect((article.firstElementChild as HTMLElement).contains(open)).toBe(
       false,

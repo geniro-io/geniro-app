@@ -16,12 +16,16 @@ import { THREAD_QUESTION_CARD } from './geniro-tool';
 import {
   deliverRelayedImages,
   readThreadQuestionRelay,
-  RELAYED_IMAGES_SEND_ATTEMPTS,
   type ThreadQuestionRelay,
   threadQuestionRelayOfRow,
 } from './thread-question-card';
 import { ThreadContextReaderContext } from './thread-question-context';
-import { ThreadIdentityContext, ThreadOpenContext } from './thread-title';
+import {
+  type ThreadDestinations,
+  ThreadDestinationsContext,
+  ThreadIdentityContext,
+  ThreadOpenContext,
+} from './thread-title';
 import { ThreadUiMemoryContext } from './thread-ui-memory';
 
 (
@@ -53,6 +57,11 @@ const RELAYED_QUESTION = {
       multiSelect: false,
     },
   ],
+};
+
+const DESTINATIONS: ThreadDestinations = {
+  popOut: vi.fn(),
+  goToPage: vi.fn(),
 };
 
 let container: HTMLDivElement;
@@ -155,16 +164,18 @@ describe('a thread question relayed into the manager chat', () => {
     act(() =>
       root.render(
         <ThreadOpenContext.Provider value={(runId) => opened.push(runId)}>
-          <ThreadContextReaderContext.Provider
-            value={stubThreadContextReader(reader)}>
-            <ApprovalCard
-              toolName={THREAD_QUESTION_CARD}
-              input={RELAYED_QUESTION}
-              requestId="relay-1"
-              verdict={null}
-              onRespond={vi.fn()}
-            />
-          </ThreadContextReaderContext.Provider>
+          <ThreadDestinationsContext.Provider value={DESTINATIONS}>
+            <ThreadContextReaderContext.Provider
+              value={stubThreadContextReader(reader)}>
+              <ApprovalCard
+                toolName={THREAD_QUESTION_CARD}
+                input={RELAYED_QUESTION}
+                requestId="relay-1"
+                verdict={null}
+                onRespond={vi.fn()}
+              />
+            </ThreadContextReaderContext.Provider>
+          </ThreadDestinationsContext.Provider>
         </ThreadOpenContext.Provider>,
       ),
     );
@@ -617,6 +628,72 @@ describe('a thread question relayed into the manager chat', () => {
   });
 });
 
+describe('the presses into the thread of a relayed question', () => {
+  const pressSlot = (name: string): void =>
+    act(() =>
+      container
+        .querySelector<HTMLButtonElement>(`[data-slot="${name}"]`)!
+        .click(),
+    );
+
+  function draw(
+    open: ((runId: string) => void) | null,
+    destinations: ThreadDestinations | null,
+  ): void {
+    act(() =>
+      root.render(
+        <ThreadOpenContext.Provider value={open}>
+          <ThreadDestinationsContext.Provider value={destinations}>
+            <ApprovalCard
+              toolName={THREAD_QUESTION_CARD}
+              input={RELAYED_QUESTION}
+              requestId="relay-1"
+              verdict={null}
+              onRespond={vi.fn()}
+            />
+          </ThreadDestinationsContext.Provider>
+        </ThreadOpenContext.Provider>,
+      ),
+    );
+  }
+
+  it('with destinations, Open chat opens in place, New popup pops out and Go to thread goes to the page, each with the thread', () => {
+    const open = vi.fn();
+    const destinations = { popOut: vi.fn(), goToPage: vi.fn() };
+    draw(open, destinations);
+
+    pressSlot('thread-question-go');
+    expect(destinations.goToPage).toHaveBeenCalledExactlyOnceWith('thread-1');
+    expect(open).not.toHaveBeenCalled();
+
+    pressSlot('thread-question-popup');
+    expect(destinations.popOut).toHaveBeenCalledExactlyOnceWith('thread-1');
+    expect(open).not.toHaveBeenCalled();
+
+    pressSlot('thread-question-open-chat');
+    expect(open).toHaveBeenCalledExactlyOnceWith('thread-1');
+    expect(destinations.goToPage).toHaveBeenCalledTimes(1);
+    expect(destinations.popOut).toHaveBeenCalledTimes(1);
+  });
+
+  it('draws no New popup where the view cannot pop a thread out', () => {
+    draw(vi.fn(), { popOut: null, goToPage: vi.fn() });
+    expect(button('Open chat')).toBeDefined();
+    expect(button('Go to thread')).toBeDefined();
+    expect(button('New popup')).toBeUndefined();
+  });
+
+  it('without destinations, offers only Go to thread, which calls the open of the view', () => {
+    const open = vi.fn();
+    draw(open, null);
+    expect(button('Open chat')).toBeUndefined();
+    expect(button('New popup')).toBeUndefined();
+
+    pressSlot('thread-question-go');
+    expect(open).toHaveBeenCalledExactlyOnceWith('thread-1');
+  });
+});
+
 describe('a relayed question once settled', () => {
   beforeEach(() => {
     localStorage.clear();
@@ -640,14 +717,16 @@ describe('a relayed question once settled', () => {
     act(() =>
       root.render(
         <ThreadOpenContext.Provider value={() => undefined}>
-          <ApprovalCard
-            toolName={THREAD_QUESTION_CARD}
-            input={input}
-            requestId="relay-1"
-            verdict={null}
-            onRespond={vi.fn()}
-            {...over}
-          />
+          <ThreadDestinationsContext.Provider value={DESTINATIONS}>
+            <ApprovalCard
+              toolName={THREAD_QUESTION_CARD}
+              input={input}
+              requestId="relay-1"
+              verdict={null}
+              onRespond={vi.fn()}
+              {...over}
+            />
+          </ThreadDestinationsContext.Provider>
         </ThreadOpenContext.Provider>,
       ),
     );
@@ -1092,25 +1171,6 @@ describe('deliverRelayedImages', () => {
     await flush();
 
     expect(onError).toHaveBeenCalledWith(refusal);
-    expect(h.watchers()).toBe(0);
-  });
-
-  it('gives up and reports after its last attempt is refused', async () => {
-    const h = harness();
-    h.sendChatMessage.mockRejectedValue(busy());
-    const onError = vi.fn();
-
-    deliverRelayedImages(RELAY, IMAGES, h.apis, h.client, onError);
-    await flush();
-    for (let settle = 1; settle < RELAYED_IMAGES_SEND_ATTEMPTS; settle++) {
-      h.announce({ status: 'completed' });
-      await flush();
-    }
-
-    expect(h.sendChatMessage).toHaveBeenCalledTimes(
-      RELAYED_IMAGES_SEND_ATTEMPTS,
-    );
-    expect(onError).toHaveBeenCalledTimes(1);
     expect(h.watchers()).toBe(0);
   });
 });

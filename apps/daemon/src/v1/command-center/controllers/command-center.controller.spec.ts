@@ -116,6 +116,14 @@ describe('CommandCenterController', () => {
       ).toBe(false);
     });
 
+    it('refuses the Geniro update reading, which the desktop window no longer reports', () => {
+      expect(
+        SettingsNoticeReadingsDto.schema.safeParse({
+          readings: [{ kind: 'app-update', items: ['2.4.0'], unsettled: [] }],
+        }).success,
+      ).toBe(false);
+    });
+
     it("takes a Done card's dismissal with its seq, or with none as the gallery sends it", () => {
       const schema = DismissThreadDoneDto.schema;
       expect(schema.safeParse({ seq: 4 }).success).toBe(true);

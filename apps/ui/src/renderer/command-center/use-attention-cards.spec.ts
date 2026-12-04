@@ -176,6 +176,22 @@ describe('attentionCardsOf', () => {
     ).toEqual([]);
   });
 
+  it('leaves out an app-update notice an earlier build wrote, which draws no card', () => {
+    expect(
+      kinds(
+        sources({
+          notices: noticeStore([
+            notice('n1', {
+              kind: 'app-update',
+              key: 'app-update',
+              items: ['2.4.0'],
+            }),
+          ]),
+        }),
+      ),
+    ).toEqual([]);
+  });
+
   it('leaves out an open notice while its card would draw nothing: the live reading says nothing waits', () => {
     expect(kinds(sources({ notices: noticeStore([NOTICE], false) }))).toEqual(
       [],

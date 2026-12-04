@@ -25,9 +25,16 @@ export interface ManagerNotices {
   ) => void;
 }
 
-/** A notice still waiting on the user. */
+/**
+ * A notice still waiting on the user. An app-update notice draws no card, so
+ * a row an earlier build wrote waits for nothing either.
+ */
 export function noticeUnresolved(notice: SettingsNotice): boolean {
-  return notice.resolvedAt === null && notice.dismissedAt === null;
+  return (
+    notice.resolvedAt === null &&
+    notice.dismissedAt === null &&
+    notice.kind !== 'app-update'
+  );
 }
 
 const NO_DISMISSALS: ReadonlyMap<string, number> = new Map();

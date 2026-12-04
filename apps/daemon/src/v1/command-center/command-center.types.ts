@@ -259,7 +259,6 @@ export const SettingsNoticeKindSchema = z
 
 /** The kinds whose readings live in Electron main, reported by the desktop window. */
 export const REPORTED_NOTICE_KINDS = [
-  'app-update',
   'agent-updates',
   'agent-sign-in',
 ] as const satisfies readonly (typeof SETTINGS_NOTICE_KINDS)[number][];

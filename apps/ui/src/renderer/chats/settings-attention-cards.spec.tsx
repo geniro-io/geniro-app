@@ -3,15 +3,10 @@ import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import type {
-  CliDetection,
-  CliUpdates,
-  UpdateState,
-} from '../../shared/contracts';
+import type { CliDetection, CliUpdates } from '../../shared/contracts';
 import {
   detection as det,
   updateAvailable as withUpdate,
-  updateState,
   waitingShare as share,
 } from '../__tests__/settings-attention-fixtures';
 import type {
@@ -56,7 +51,6 @@ function notice(
 /** One open notice per card a test may draw, each standing at its own row. */
 function everyNotice(): SettingsNotice[] {
   return [
-    notice('app-update'),
     notice('agent-updates', 'agent-updates:claude'),
     notice('agent-updates', 'agent-updates:codex'),
     notice('agent-sign-in', 'agent-sign-in:claude:'),
@@ -74,10 +68,7 @@ let root: Root;
 let detections: CliDetection[];
 let detectClis: ReturnType<typeof vi.fn>;
 let updateCli: ReturnType<typeof vi.fn>;
-let installUpdate: ReturnType<typeof vi.fn>;
-let relaunchForUpdate: ReturnType<typeof vi.fn>;
 let pushCliUpdates: (state: CliUpdates) => void;
-let appUpdate: UpdateState;
 let shares: Share[];
 let findings: MemoryFinding[];
 let listShares: ReturnType<typeof vi.fn>;
@@ -231,16 +222,11 @@ beforeEach(() => {
     );
     return Promise.resolve(notices.find((entry) => entry.id === noticeId));
   });
-  appUpdate = updateState({});
   shares = [];
   findings = [];
   theApis.current = null;
   detectClis = vi.fn(() => Promise.resolve(detections));
   updateCli = vi.fn(() => Promise.resolve({ kind: 'claude', ok: true }));
-  installUpdate = vi.fn(() =>
-    Promise.resolve(updateState({ phase: 'downloading' })),
-  );
-  relaunchForUpdate = vi.fn(() => Promise.resolve(appUpdate));
   listShares = vi.fn(() => Promise.resolve({ shares, configReceivedAt: null }));
   listMemoryFindings = vi.fn(() => Promise.resolve({ findings }));
   startShareSignIn = vi.fn(() =>
@@ -290,11 +276,6 @@ beforeEach(() => {
         pushCliUpdates = listener;
         return () => undefined;
       },
-      getUpdateState: () => Promise.resolve(appUpdate),
-      onUpdateState: () => () => undefined,
-      checkForUpdates: vi.fn(),
-      installUpdate,
-      relaunchForUpdate,
       getSettings: () => Promise.resolve({ configProfiles: [] }),
       onSettingsChanged: () => () => undefined,
     },
@@ -389,59 +370,15 @@ describe('SettingsNoticeCard', () => {
     });
   });
 
-  it('offers Update now for an available Geniro update and Restart now once it is installed', async () => {
-    appUpdate = updateState({ phase: 'available' });
-    await draw();
-    let card = cards('app-update')[0] as HTMLElement;
-    expect(button(card, 'Restart now')).toBeNull();
-    await act(async () => {
-      button(card, 'Update now')?.click();
-    });
-    expect(installUpdate).toHaveBeenCalledTimes(1);
-
-    act(() => root.unmount());
-    root = createRoot(container);
-    appUpdate = updateState({ phase: 'ready' });
-    await draw();
-    card = cards('app-update')[0] as HTMLElement;
-    expect(button(card, 'Update now')).toBeNull();
-    await act(async () => {
-      button(card, 'Restart now')?.click();
-    });
-    expect(relaunchForUpdate).toHaveBeenCalledTimes(1);
-  });
-
-  it('names the offered Geniro version while a check fails, and the failure only of an install the user pressed', async () => {
-    appUpdate = updateState({
-      phase: 'error',
-      failedPhase: 'checking',
-      message: 'HTTP 403',
-    });
+  it('draws nothing for an app-update notice an earlier build wrote, in the manager chat or the gallery', async () => {
     notices = [notice('app-update', 'app-update', { items: ['2.4.0'] })];
     await draw({ rows: notices });
-    expect(cards('app-update')[0]?.textContent).toContain(
-      'Geniro 2.4.0 is available.',
-    );
-    expect(cards('app-update')[0]?.textContent).not.toContain('HTTP 403');
 
-    appUpdate = updateState({
-      phase: 'error',
-      failedPhase: 'downloading',
-      message: 'disk full',
-    });
-    await remount({ rows: notices });
-    expect(cards('app-update')[0]?.textContent).toContain('disk full');
-  });
+    expect(container.innerHTML).toBe('');
 
-  it('draws the Geniro update without its Mac-only buttons on a paired device', async () => {
-    appUpdate = updateState({ phase: 'ready' });
-    await draw({ remote: true });
+    await remount({ rows: notices, gallery: true });
 
-    const card = cards('app-update')[0] as HTMLElement;
-    expect(
-      [...card.querySelectorAll('button')].map((node) => node.textContent),
-    ).toEqual(['Dismiss']);
-    expect(card.textContent).toContain('Install it on the Mac.');
+    expect(container.innerHTML).toBe('');
   });
 
   it('draws one card per place whose shares wait on a sign-in, with how many wait', async () => {
@@ -669,13 +606,6 @@ const ONE_OF_EACH: {
     key: 'agent-sign-in:claude:',
     once: () => {
       detections = [det('claude', { loggedIn: false })];
-    },
-  },
-  {
-    kind: 'app-update',
-    key: 'app-update',
-    once: () => {
-      appUpdate = updateState({ phase: 'available', version: '2.4.0' });
     },
   },
   {
@@ -967,7 +897,6 @@ describe('dismissing a settings card', () => {
   });
 
   it('keeps drawing an open notice from what it holds while this launch does not know its answer yet', async () => {
-    appUpdate = updateState({ phase: 'idle', version: null });
     detections = [
       det('claude', {
         loggedIn: null,
@@ -979,7 +908,6 @@ describe('dismissing a settings card', () => {
       }),
     ];
     notices = [
-      notice('app-update', 'app-update', { items: ['2.4.0'] }),
       notice('agent-updates', 'agent-updates:claude', {
         items: ['claude@2.0.0'],
       }),
@@ -987,9 +915,6 @@ describe('dismissing a settings card', () => {
     ];
     await draw({ rows: notices });
 
-    expect(cards('app-update')[0]?.textContent).toContain(
-      'Geniro 2.4.0 is available.',
-    );
     expect(
       cards('agent-updates')[0]?.querySelector(
         '[data-slot="settings-attention-update"]',

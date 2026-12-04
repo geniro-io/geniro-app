@@ -18,9 +18,9 @@ function notice(
 ): SettingsNotice {
   return {
     id,
-    kind: 'app-update',
-    key: 'app-update',
-    items: ['1.0.0'],
+    kind: 'agent-updates',
+    key: 'agent-updates:claude',
+    items: ['claude@1.0.0'],
     label: null,
     openedAt: '2026-11-27T10:00:00.000Z',
     resolvedAt: null,
@@ -124,6 +124,16 @@ describe('useManagerNotices', () => {
     await mount();
 
     expect(seen?.unresolved).toBe(2);
+  });
+
+  it('does not count an app-update notice an earlier build wrote, which draws nothing', async () => {
+    list.notices = [
+      notice('open'),
+      notice('legacy', { kind: 'app-update', key: 'app-update' }),
+    ];
+    await mount();
+
+    expect(seen?.unresolved).toBe(1);
   });
 
   it('follows a new notice, a resolution and a dismissal made on another device', async () => {

@@ -19153,7 +19153,6 @@ export interface SettingsNoticeReadingsDtoReadingsInner {
  * @export
  */
 export const SettingsNoticeReadingsDtoReadingsInnerKindEnum = {
-    AppUpdate: 'app-update',
     AgentUpdates: 'agent-updates',
     AgentSignIn: 'agent-sign-in'
 } as const;

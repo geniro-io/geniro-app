@@ -87,11 +87,11 @@ function announcesDone(payload: unknown, runId: string): boolean {
 /**
  * The manager chat's Settings notices: each one a row written into the chat
  * when its first reading lands, then resolved, widened or dismissed there.
- * Shares waiting on a sign-in and memory conflicts are read here; the Geniro
- * update and the agent CLIs live in Electron main, so the desktop window
- * reports them, and the last report is kept so a manager started later gets
- * its rows. Every change of one manager runs in order. It also keeps how far
- * the user dismissed each thread's Done cards.
+ * Shares waiting on a sign-in and memory conflicts are read here; the agent
+ * CLIs live in Electron main, so the desktop window reports them, and the last
+ * report is kept so a manager started later gets its rows. Every change of one
+ * manager runs in order. It also keeps how far the user dismissed each thread's
+ * Done cards.
  */
 @Injectable()
 export class CommandCenterNoticesService

@@ -4,11 +4,9 @@ import type { ConfigProfile } from '../../shared/contracts';
 import {
   detection,
   updateAvailable,
-  updateState,
   waitingShare,
 } from '../__tests__/settings-attention-fixtures';
 import {
-  appUpdateWaits,
   configDirName,
   reportedNoticeReadings,
   shareWaitOf,
@@ -51,24 +49,6 @@ describe('shareWaitsByPlace', () => {
   });
 });
 
-describe('appUpdateWaits', () => {
-  it('waits for an update this install can apply, one under way and one installed', () => {
-    expect(appUpdateWaits(updateState({ phase: 'available' }))).toBe(true);
-    expect(appUpdateWaits(updateState({ phase: 'downloading' }))).toBe(true);
-    expect(appUpdateWaits(updateState({ phase: 'installing' }))).toBe(true);
-    expect(appUpdateWaits(updateState({ phase: 'ready' }))).toBe(true);
-  });
-
-  it('does not wait for an update this install cannot apply, a check or nothing', () => {
-    expect(
-      appUpdateWaits(updateState({ phase: 'available', canInstall: false })),
-    ).toBe(false);
-    expect(appUpdateWaits(updateState({ phase: 'checking' }))).toBe(false);
-    expect(appUpdateWaits(updateState({ phase: 'up-to-date' }))).toBe(false);
-    expect(appUpdateWaits(null)).toBe(false);
-  });
-});
-
 describe('configDirName', () => {
   it('names a configuration by its saved name, else by its folder', () => {
     const profiles: ConfigProfile[] = [
@@ -87,23 +67,19 @@ describe('configDirName', () => {
 
 describe('reportedNoticeReadings', () => {
   it('leaves out what Electron main has not read yet', () => {
-    expect(reportedNoticeReadings(null, null)).toEqual([]);
+    expect(reportedNoticeReadings(null)).toEqual([]);
   });
 
-  it('names the Geniro version, each CLI update and each signed-out account as the notices key them', () => {
+  it('names each CLI update and each signed-out account as the notices key them', () => {
     expect(
-      reportedNoticeReadings(
-        [
-          detection('claude', { update: updateAvailable('2.0.0') }),
-          detection('codex', {
-            loggedIn: false,
-            profileLogins: { '/cfg/work': false },
-          }),
-        ],
-        updateState({ phase: 'available', version: '2.4.0' }),
-      ),
+      reportedNoticeReadings([
+        detection('claude', { update: updateAvailable('2.0.0') }),
+        detection('codex', {
+          loggedIn: false,
+          profileLogins: { '/cfg/work': false },
+        }),
+      ]),
     ).toEqual([
-      { kind: 'app-update', items: ['2.4.0'], unsettled: [] },
       { kind: 'agent-updates', items: ['claude@2.0.0'], unsettled: ['codex@'] },
       {
         kind: 'agent-sign-in',
@@ -113,23 +89,22 @@ describe('reportedNoticeReadings', () => {
     ]);
   });
 
+  it('never reports the Geniro update, which the Command Center draws no card for', () => {
+    const kinds = reportedNoticeReadings([
+      detection('claude', { update: updateAvailable('2.0.0') }),
+    ]).map((reading) => reading.kind);
+    expect(kinds).not.toContain('app-update');
+  });
+
   it('reports what is not known right now as unsettled, never as nothing waiting', () => {
-    for (const phase of ['idle', 'checking', 'error'] as const) {
-      expect(
-        reportedNoticeReadings(null, updateState({ phase, version: null }))[0],
-      ).toEqual({ kind: 'app-update', items: [], unsettled: ['unknown'] });
-    }
     expect(
-      reportedNoticeReadings(
-        [
-          detection('claude', {
-            loggedIn: null,
-            profileLogins: { '/cfg/work': null, '/cfg/home': false },
-          }),
-          detection('codex', { found: false, loggedIn: null }),
-        ],
-        null,
-      ),
+      reportedNoticeReadings([
+        detection('claude', {
+          loggedIn: null,
+          profileLogins: { '/cfg/work': null, '/cfg/home': false },
+        }),
+        detection('codex', { found: false, loggedIn: null }),
+      ]),
     ).toEqual([
       { kind: 'agent-updates', items: [], unsettled: ['claude@'] },
       {
@@ -142,20 +117,16 @@ describe('reportedNoticeReadings', () => {
 
   it('reports a kind it read with nothing waiting as empty, so its notice closes', () => {
     expect(
-      reportedNoticeReadings(
-        [
-          detection('claude', {
-            update: {
-              available: false,
-              latestVersion: null,
-              checkUnavailableReason: null,
-            },
-          }),
-        ],
-        updateState({ phase: 'up-to-date' }),
-      ),
+      reportedNoticeReadings([
+        detection('claude', {
+          update: {
+            available: false,
+            latestVersion: null,
+            checkUnavailableReason: null,
+          },
+        }),
+      ]),
     ).toEqual([
-      { kind: 'app-update', items: [], unsettled: [] },
       { kind: 'agent-updates', items: [], unsettled: [] },
       { kind: 'agent-sign-in', items: [], unsettled: [] },
     ]);

@@ -78,8 +78,9 @@ import { randomId } from '../random-id';
 import { isRemoteRuntime } from '../remote/remote-session';
 import { configDirCapabilityFrom } from '../teams/use-config-dir-capability';
 import { saveThemePreference, THEME_OPTIONS } from '../theme/theme-choice';
-import { updateStatusText } from '../updates/update-status';
+import { updateStatusLine, updateStatusText } from '../updates/update-status';
 import { useUpdateState } from '../updates/use-update-state';
+import { UpdateFailureRow } from './update-failure-row';
 import { useSharedCapabilities } from '../use-capabilities';
 import { signInAfterInstall, useCliInstall } from '../use-cli-install';
 import { isLoginOver, useCliLogin } from '../use-cli-login';
@@ -482,7 +483,11 @@ export function Settings({
   // The live update state, pushed by main — the same one the app-wide strip
   // reads, so this screen cannot show a stale reading of a running download.
   const update = useUpdateState();
-  const updateLine = update.state ? updateStatusText(update.state) : '';
+  const updateLine = !update.state
+    ? ''
+    : update.state.phase === 'error' && update.state.lastFailure
+      ? updateStatusLine(update.state)
+      : updateStatusText(update.state);
   const updatePhase = update.state?.phase;
   // The STORED tri-state, not the effective one: `null` means "not chosen",
   // and the switch below renders what that resolves to for this build.
@@ -2076,6 +2081,20 @@ export function Settings({
                           </Button>
                         )}
                       </SettingsPanelRow>
+                      {update.state?.lastFailure ? (
+                        <UpdateFailureRow
+                          failure={update.state.lastFailure}
+                          environment={update.state.environment}
+                          busy={
+                            updatePhase === 'checking' ||
+                            updatePhase === 'downloading' ||
+                            updatePhase === 'installing'
+                          }
+                          remote={remote}
+                          onRetry={() => void update.retry()}
+                          onOpenLog={() => void window.geniro.openUpdateLog()}
+                        />
+                      ) : null}
                     </SettingsPanel>
                   </SettingsGroup>
                   <SettingsGroup title="Diagnostics">

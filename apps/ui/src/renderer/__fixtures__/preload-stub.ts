@@ -69,6 +69,13 @@ const IDLE_UPDATE: UpdateState = {
   failedPhase: null,
   currentVersion: '0.0.0-storybook',
   canInstall: false,
+  lastFailure: null,
+  environment: {
+    os: 'macOS 26.1',
+    arch: 'arm64',
+    installPath: '/Applications/Geniro.app',
+    logPath: '/tmp/geniro-stub/logs/update.log',
+  },
 };
 
 const IDLE_SEARCH_MODEL: SearchModelState = {
@@ -260,6 +267,13 @@ export function createPreloadStub(
     relaunchForUpdate: () => {
       note('relaunchForUpdate');
       return Promise.resolve(IDLE_UPDATE);
+    },
+    openUpdateLog: () => {
+      note('openUpdateLog');
+      return Promise.resolve({
+        opened: false,
+        reason: 'Storybook has no file to open.',
+      });
     },
     onUpdateState: () => noSubscription('onUpdateState'),
     onWindowFullScreen: () => noSubscription('onWindowFullScreen'),

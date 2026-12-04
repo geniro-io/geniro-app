@@ -157,6 +157,10 @@ const api: GeniroApi = {
     ipcRenderer.invoke(IPC.relaunchForUpdate) as ReturnType<
       GeniroApi['relaunchForUpdate']
     >,
+  openUpdateLog: () =>
+    ipcRenderer.invoke(IPC.openUpdateLog) as ReturnType<
+      GeniroApi['openUpdateLog']
+    >,
   onUpdateState: (listener) => {
     const handler = (_event: IpcRendererEvent, state: unknown): void => {
       listener(state as Parameters<typeof listener>[0]);

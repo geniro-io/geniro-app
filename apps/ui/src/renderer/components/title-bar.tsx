@@ -29,6 +29,7 @@ export function TitleBar({
   update,
   onInstallUpdate,
   onRelaunchUpdate,
+  onShowUpdateDetails,
   usage,
   background,
   waiting,
@@ -38,6 +39,7 @@ export function TitleBar({
   update: FooterUpdate;
   onInstallUpdate?: () => void;
   onRelaunchUpdate?: () => void;
+  onShowUpdateDetails?: () => void;
   /** The app-wide usage control (`AppUsageButton`), handed in already wired. */
   usage?: React.ReactNode;
   /** The app's background work (`BackgroundJobsButton`), handed in already wired. */
@@ -73,6 +75,7 @@ export function TitleBar({
           update={update}
           onInstall={onInstallUpdate}
           onRelaunch={onRelaunchUpdate}
+          onShowDetails={onShowUpdateDetails}
         />
         {waiting}
         {background}

@@ -1,4 +1,5 @@
 import { UPDATE_COMMAND, type UpdateState } from '../../shared/contracts';
+import { updateFailureHeadline } from '../../shared/update-failure';
 
 /**
  * What the nav rail's version row offers for an update, if anything.
@@ -25,7 +26,7 @@ export type FooterUpdate =
   | { kind: 'progress'; label: string; title: string; fraction: number | null }
   /** Installed and waiting — pressing it restarts into the new bundle. */
   | { kind: 'restart'; label: string; title: string }
-  /** An install the user STARTED and which failed; pressing it tries again. */
+  /** An update the user STARTED and which failed; pressing it opens Settings → General, where the reason and Retry are. */
   | { kind: 'error'; label: string; title: string }
   /**
    * An offer this install CANNOT apply — a Homebrew install, a translocated
@@ -103,10 +104,10 @@ export function footerUpdate(
       return engaged
         ? {
             kind: 'error',
-            label: 'Update failed · Retry',
-            // main's own words (the checksum that did not match, the command
-            // for an install the app cannot replace) — never re-worded here.
-            title: updateStatusText(state),
+            label: 'Update failed · Details',
+            title: state.lastFailure
+              ? updateFailureHeadline(state.lastFailure)
+              : updateStatusText(state),
           }
         : { kind: 'none' };
     default:

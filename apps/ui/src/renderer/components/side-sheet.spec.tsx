@@ -309,4 +309,55 @@ describe('SideSheet', () => {
       el.querySelector('[data-slot="side-sheet"]')?.getAttribute('aria-label'),
     ).toBe('Planner');
   });
+  it('stops a phone page above the tab bar while the keyboard is down', () => {
+    const el = render(
+      <SideSheet
+        open
+        onClose={() => {}}
+        title="Lead"
+        phoneBar={{ title: 'Team' }}>
+        <p>body</p>
+      </SideSheet>,
+    );
+    const sheet = el.querySelector('[data-slot="side-sheet"]')!;
+
+    expect(sheet.classList).toContain('max-sm:bottom-tab-bar');
+    expect(sheet.classList).not.toContain('max-sm:inset-0');
+  });
+
+  it('lets a phone page reach the bottom edge while the keyboard is up', () => {
+    vi.stubGlobal(
+      'matchMedia',
+      vi.fn((query: string) => ({
+        matches: query === '(pointer: coarse)',
+        addEventListener: () => {},
+        removeEventListener: () => {},
+      })),
+    );
+    try {
+      const el = render(
+        <>
+          <textarea data-slot="composer" />
+          <SideSheet
+            open
+            onClose={() => {}}
+            title="Lead"
+            phoneBar={{ title: 'Team' }}>
+            <p>body</p>
+          </SideSheet>
+        </>,
+      );
+      act(() => {
+        el.querySelector<HTMLTextAreaElement>(
+          '[data-slot="composer"]',
+        )!.focus();
+      });
+      const sheet = el.querySelector('[data-slot="side-sheet"]')!;
+
+      expect(sheet.classList).toContain('max-sm:bottom-0');
+      expect(sheet.classList).not.toContain('max-sm:bottom-tab-bar');
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
 });

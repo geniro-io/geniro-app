@@ -102,6 +102,20 @@ describe('MessageComposer one-line look', () => {
     expect(send.parentElement!.className).toContain('ml-auto');
   });
 
+  it('takes the card’s first row on a phone for the one-line look’s field', () => {
+    const field = render('line').querySelector('textarea')!;
+
+    expect(field.className).toContain('max-sm:basis-full');
+    expect(field.className).toContain('max-sm:order-first');
+  });
+
+  it('keeps the thread look’s field off the phone’s first-row rule', () => {
+    const field = render('thread').querySelector('textarea')!;
+
+    expect(field.className).not.toContain('max-sm:basis-full');
+    expect(field.className).not.toContain('max-sm:order-first');
+  });
+
   it('keeps the thread look on two rows, field first', () => {
     const card = render('thread');
     const field = card.querySelector('textarea')!;

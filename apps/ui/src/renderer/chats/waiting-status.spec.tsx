@@ -21,7 +21,11 @@ function reading(runId: string, state: WaitReading['state']): WaitReading {
 let root: Root | null = null;
 let host: HTMLDivElement | null = null;
 
-function render(readings: WaitReading[], onJump = vi.fn()): HTMLDivElement {
+function render(
+  readings: WaitReading[],
+  onJump = vi.fn(),
+  compact = false,
+): HTMLDivElement {
   act(() => {
     root?.unmount();
   });
@@ -30,7 +34,9 @@ function render(readings: WaitReading[], onJump = vi.fn()): HTMLDivElement {
   document.body.append(host);
   root = createRoot(host);
   act(() => {
-    root?.render(<WaitingStatus readings={readings} onJump={onJump} />);
+    root?.render(
+      <WaitingStatus readings={readings} onJump={onJump} compact={compact} />,
+    );
   });
   return host;
 }
@@ -124,5 +130,55 @@ describe('WaitingStatus', () => {
         ?.click();
     });
     expect(onJump).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps the chord and the words off the phone header, which shows only the figure', () => {
+    const view = render(
+      [reading('a', 'asking'), reading('b', 'unseen')],
+      vi.fn(),
+      true,
+    );
+    const button = view.querySelector<HTMLButtonElement>(
+      '[data-slot="waiting-status"]',
+    );
+
+    expect(view.querySelector('[data-slot="waiting-total"]')?.textContent).toBe(
+      '2',
+    );
+    expect(button?.querySelector('kbd')).toBeNull();
+    expect(button?.textContent).not.toContain('⇧⌘J');
+    expect(button?.getAttribute('aria-label')).toBe(
+      '1 asking, 1 unread — open the one that has waited longest',
+    );
+  });
+
+  it('jumps on a press in the compact phone header too', () => {
+    const onJump = vi.fn();
+    const view = render([reading('a', 'failed')], onJump, true);
+    act(() => {
+      view
+        .querySelector<HTMLButtonElement>('[data-slot="waiting-status"]')
+        ?.click();
+    });
+    expect(onJump).toHaveBeenCalledTimes(1);
+  });
+
+  it('draws nothing in the compact header while nothing waits', () => {
+    expect(
+      render([reading('busy', 'working')], vi.fn(), true).querySelector(
+        '[data-slot="waiting-status"]',
+      ),
+    ).toBeNull();
+  });
+
+  it('keeps the words and the chord in the title bar form', () => {
+    const view = render([reading('a', 'asking'), reading('b', 'unseen')]);
+
+    expect(view.querySelector('[data-slot="waiting-total"]')?.textContent).toBe(
+      '2 threads waiting',
+    );
+    expect(
+      view.querySelector('[data-slot="waiting-status"] kbd')?.textContent,
+    ).toBe('⇧⌘J');
   });
 });

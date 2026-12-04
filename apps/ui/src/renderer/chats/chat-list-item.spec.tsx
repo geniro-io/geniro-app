@@ -1449,10 +1449,9 @@ describe('ChatListItem — a live unread row keeps its state glyph', () => {
 describe('ChatListItem — the attention bar marks a row that needs the user', () => {
   it.each([
     ['needs-input', false],
-    ['failed', false],
+    ['needs-input', true],
+    ['failed', true],
     ['completed', true],
-    ['running', true],
-    ['held', true],
     ['monitoring', true],
   ] as const)(
     'draws the bar on a %s row, unread: %s',
@@ -1467,7 +1466,7 @@ describe('ChatListItem — the attention bar marks a row that needs the user', (
     },
   );
 
-  it.each(['running', 'held', 'completed'] as const)(
+  it.each(['running', 'held', 'completed', 'failed'] as const)(
     'draws no bar on a read %s row',
     async (status) => {
       const container = await mount(
@@ -1478,16 +1477,25 @@ describe('ChatListItem — the attention bar marks a row that needs the user', (
     },
   );
 
-  it('keeps the bar on an unread running row beside its spinner and corner dot, with no wash', async () => {
+  it.each(['running', 'held'] as const)(
+    'draws no bar on a working %s row, even an unread one',
+    async (status) => {
+      const container = await mount(
+        <ChatListItem {...props({ status, unseen: true })} />,
+      );
+
+      expect(container.querySelector('[data-slot="attention-bar"]')).toBeNull();
+    },
+  );
+
+  it('keeps an unread running row’s spinner and corner dot, with no wash and no bar', async () => {
     const container = await mount(
       <ChatListItem {...props({ status: 'running', unseen: true })} />,
     );
     const row = container.querySelector('li')!;
     const slot = container.querySelector('[data-slot="chat-row-glyph"]')!;
 
-    expect(
-      container.querySelector('[data-slot="attention-bar"]'),
-    ).not.toBeNull();
+    expect(container.querySelector('[data-slot="attention-bar"]')).toBeNull();
     expect(
       slot.querySelector(`[aria-label="${RUN_STATUS_META.running.label}"]`),
     ).not.toBeNull();
@@ -1650,5 +1658,31 @@ describe('ChatListItem — a chat that became a team', () => {
     expect(
       container.querySelector('[data-slot="agent-kind"]')?.textContent,
     ).toBe('team · 1 agent');
+  });
+});
+
+describe('ChatListItem — the time room a working row keeps on a phone', () => {
+  it('is an empty spacer the phone and a touch screen both hide', async () => {
+    const container = await mount(
+      <ChatListItem {...props({ status: 'running' })} />,
+    );
+    const room = container.querySelector<HTMLElement>(
+      '[data-slot="chat-row-time-room"]',
+    );
+
+    expect(room).not.toBeNull();
+    expect(room!.classList.contains('max-sm:hidden')).toBe(true);
+    expect(room!.classList.contains('pointer-coarse:hidden')).toBe(true);
+  });
+
+  it('a settled row shows its time and keeps no time room', async () => {
+    const container = await mount(
+      <ChatListItem {...props({ status: 'completed' })} />,
+    );
+
+    expect(container.querySelector('time')).not.toBeNull();
+    expect(
+      container.querySelector('[data-slot="chat-row-time-room"]'),
+    ).toBeNull();
   });
 });

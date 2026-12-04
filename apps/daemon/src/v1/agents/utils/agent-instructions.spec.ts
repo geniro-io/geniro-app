@@ -141,6 +141,7 @@ describe('the questions section that leads the preamble', () => {
     'one question per decision',
     'never merged into one question',
     "Do not repeat the card's questions or options in your reply text",
+    'naming neither the questions nor their options',
     '2–4 options, your recommended one first',
     'Not covered:',
     'When no question tool is offered on this turn, do not ask in text and wait either',

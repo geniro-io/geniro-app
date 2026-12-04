@@ -100,6 +100,7 @@ describe('the deferred arm', () => {
     expect(posted).toMatch(/stop/i);
     expect(posted).toMatch(/again/i);
     expect(posted).toMatch(/next user message/i);
+    expect(posted).toMatch(/do not restate the questions or their options/i);
     // It is not an ending, so it must not read like the other three.
     expect(posted).not.toBe(hostQuestionResultText({ status: 'declined' }));
   });

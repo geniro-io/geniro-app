@@ -117,9 +117,10 @@ export function hostQuestionResultText(
  * pointless. **Do not ask again** — a re-ask raises nothing new (the standing
  * card is adopted) and only spends a turn; this replaces the retry loop that
  * got reported, where an agent timed out twice and then wrote the options into
- * the chat as lettered choices. **The answer arrives as a message** — without
+ * the chat as lettered choices. **Do not restate** — a reply that lists the card's
+ * questions again duplicates the card. **The answer arrives as a message** — without
  * that the model reads its next user turn as a non sequitur rather than as the
  * reply to the card, which is the one thing it needs to know to use it.
  */
 export const POSTED_QUESTION_RESULT =
-  'The question is now on the user’s screen, waiting for them. STOP HERE and end your turn: do not answer it yourself, do not guess, and do not call this tool again for the same question — a repeat call raises no new card. When they answer, their reply arrives as your next user message; continue from there.';
+  'The question is now on the user’s screen, waiting for them. STOP HERE and end your turn: do not restate the questions or their options in your reply (the card shows them; one short line that you asked is enough), do not answer it yourself, do not guess, and do not call this tool again for the same question — a repeat call raises no new card. When they answer, their reply arrives as your next user message; continue from there.';

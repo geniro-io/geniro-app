@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import {
   ThreadActionButton,
+  ThreadFoot,
   ThreadHead,
   type ThreadIdentity,
 } from './thread-head';
@@ -144,6 +145,32 @@ describe('ThreadActionButton', () => {
     expect(press.querySelector('[data-slot="press-icon"]')).toBeNull();
     expect(press.className).not.toContain('max-sm:w-touch');
     expect(press.textContent).toBe('Archive');
+  });
+
+  it('draws a small press as its icon alone where its foot is narrower than 480px', () => {
+    act(() =>
+      root.render(
+        <ThreadFoot slot="card" at={null}>
+          <ThreadActionButton
+            slot="press"
+            label="Reply to Billing fixes"
+            title="Reply"
+            icon={<svg data-slot="press-icon" />}
+            onClick={() => undefined}>
+            Reply
+          </ThreadActionButton>
+        </ThreadFoot>,
+      ),
+    );
+    const foot = container.querySelector('[data-slot="card-foot"]')!;
+    expect(foot.className).toContain('@container/foot');
+    const press = container.querySelector('[data-slot="press"]')!;
+    expect(press.querySelector('[data-slot="press-icon"]')).not.toBeNull();
+    const words = [...press.querySelectorAll('span')].find(
+      (span) => span.textContent === 'Reply',
+    );
+    expect(words?.className).toContain('@max-[480px]/foot:hidden');
+    expect(press.getAttribute('aria-label')).toBe('Reply to Billing fixes');
   });
 
   it('stays the small quiet press with its icon outside the gallery, or with no emphasis', () => {

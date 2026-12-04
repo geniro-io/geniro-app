@@ -199,6 +199,8 @@ export function ThreadHead({
 /**
  * A thread card's foot: when it last moved, after an optional mark, and its
  * actions at the end of the line, off the title so the title keeps its room.
+ * Narrower than 480px, its worded actions draw their icons alone, so they keep
+ * one line.
  */
 export function ThreadFoot({
   slot,
@@ -218,7 +220,7 @@ export function ThreadFoot({
   return (
     <div
       data-slot={`${slot}-foot`}
-      className="flex h-6 shrink-0 items-center justify-between gap-2">
+      className="@container/foot flex h-6 shrink-0 items-center justify-between gap-2">
       {at === null ? (
         <span />
       ) : (
@@ -307,7 +309,7 @@ export function ThreadActionButton({
               'shrink-0',
               compact && 'max-sm:w-touch max-sm:px-0 [&_svg]:size-4',
             )
-          : 'shrink-0 gap-1 px-2 text-xs text-muted-foreground hover:text-foreground [&_svg]:size-3.5'
+          : 'shrink-0 gap-1 px-2 text-xs text-muted-foreground hover:text-foreground @max-[480px]/foot:px-1.5 [&_svg]:size-3.5'
       }
       onClick={(event) => onClick(event.currentTarget)}>
       {large ? (
@@ -319,7 +321,13 @@ export function ThreadActionButton({
       ) : (
         icon
       )}
-      {compact ? <span className="max-sm:hidden">{children}</span> : children}
+      {compact ? (
+        <span className="max-sm:hidden">{children}</span>
+      ) : large ? (
+        children
+      ) : (
+        <span className="@max-[480px]/foot:hidden">{children}</span>
+      )}
     </Button>
   );
 }

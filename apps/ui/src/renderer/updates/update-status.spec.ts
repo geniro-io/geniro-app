@@ -1,7 +1,24 @@
 import { describe, expect, it } from 'vitest';
 
-import { UPDATE_COMMAND, type UpdateState } from '../../shared/contracts';
+import {
+  UPDATE_COMMAND,
+  type UpdateFailure,
+  type UpdateState,
+} from '../../shared/contracts';
 import { footerUpdate, updateStatusText } from './update-status';
+
+const DOWNLOAD_FAILURE: UpdateFailure = {
+  step: 'download',
+  reason: 'offline',
+  error: 'fetch failed: getaddrinfo ENOTFOUND github.com',
+  code: 'ENOTFOUND',
+  path: null,
+  at: '2026-12-04T10:15:00.000Z',
+  fromVersion: '1.4.0',
+  toVersion: '1.5.0',
+  neededBytes: null,
+  freeBytes: null,
+};
 
 /** An `UpdateState` with only the fields a case cares about spelled out. */
 function updateState(patch: Partial<UpdateState>): UpdateState {
@@ -13,6 +30,13 @@ function updateState(patch: Partial<UpdateState>): UpdateState {
     currentVersion: '1.2.3',
     canInstall: true,
     failedPhase: null,
+    lastFailure: null,
+    environment: {
+      os: 'macOS 15.0',
+      arch: 'arm64',
+      installPath: '/Applications/Geniro.app',
+      logPath: '/Users/test/Library/Logs/Geniro/update.log',
+    },
     ...patch,
   };
 }
@@ -86,7 +110,55 @@ describe('footerUpdate', () => {
         }),
         true,
       ),
-    ).toMatchObject({ kind: 'error', label: 'Update failed · Retry' });
+    ).toMatchObject({ kind: 'error', label: 'Update failed · Details' });
+  });
+
+  it('titles a failed install with its headline when the failure is recorded', () => {
+    expect(
+      footerUpdate(
+        updateState({
+          phase: 'error',
+          failedPhase: 'downloading',
+          message: 'fetch failed',
+          lastFailure: DOWNLOAD_FAILURE,
+        }),
+        true,
+      ),
+    ).toEqual({
+      kind: 'error',
+      label: 'Update failed · Details',
+      title: 'Downloading Geniro 1.5.0 failed: Geniro could not reach GitHub.',
+    });
+  });
+
+  it('titles a failed install with its status line when no failure is recorded', () => {
+    expect(
+      footerUpdate(
+        updateState({
+          phase: 'error',
+          failedPhase: 'downloading',
+          message: 'fetch failed',
+        }),
+        true,
+      ),
+    ).toEqual({
+      kind: 'error',
+      label: 'Update failed · Details',
+      title: 'The download failed: fetch failed',
+    });
+  });
+
+  it('shows no failure to a window the user did not start the install from', () => {
+    expect(
+      footerUpdate(
+        updateState({
+          phase: 'error',
+          failedPhase: 'downloading',
+          lastFailure: DOWNLOAD_FAILURE,
+        }),
+        false,
+      ),
+    ).toEqual({ kind: 'none' });
   });
 
   it('labels a download with no progress yet as "Updating", never "0%"', () => {

@@ -16,10 +16,18 @@ function controller(phase: UpdateState['phase']): UpdateController {
       failedPhase: null,
       currentVersion: '2.3.1',
       canInstall: true,
+      lastFailure: null,
+      environment: {
+        os: 'macOS 15.0',
+        arch: 'arm64',
+        installPath: '/Applications/Geniro.app',
+        logPath: '/Users/test/Library/Logs/Geniro/update.log',
+      },
     },
     check: resolved,
     install: resolved,
     relaunch: resolved,
+    retry: resolved,
   };
 }
 

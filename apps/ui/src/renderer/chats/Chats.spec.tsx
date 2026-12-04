@@ -23720,12 +23720,12 @@ describe('Chats — reporting what waits on the user', () => {
     ).toBe('2');
     await clickEl(needsYou);
 
-    const titles = [...container.querySelectorAll('li[draggable="true"]')].map(
-      (row) => row.querySelector('[data-slot="chat-row-label"]')?.textContent,
-    );
-    // The asking system chat is in the figure; its section stays folded, so
-    // the loose thread is the only row on show.
-    expect(titles).toEqual(['Approval']);
+    const titles = [
+      ...container.querySelectorAll('[data-slot="chat-row-label"]'),
+    ].map((label) => label.textContent);
+    // The filter opens the System section, so the asking system chat it
+    // counts is on show too, and the working thread is not.
+    expect(titles).toEqual(['Approval', 'Analysis: Planning notes']);
   });
 
   it('reports nothing waiting once it unmounts, so the shell holds no stale count', async () => {

@@ -2,7 +2,9 @@ import { Check } from 'lucide-react';
 import * as React from 'react';
 import { createPortal } from 'react-dom';
 
+import { useBottomTabBarShown } from '../bottom-tab-bar';
 import { useReportOverlayOpen } from '../browser-occlusion';
+import { registerOverlayCloser } from '../overlay-closers';
 import { usePhoneBackEntry } from '../use-phone-back-entry';
 import { pushEscapeLayer } from './escape-layers';
 import { showInTopLayer } from './top-layer';
@@ -35,7 +37,10 @@ export function BottomSheet({
   className?: string;
 }): React.JSX.Element | null {
   const { mounted, leaving } = usePresence(open, PANEL_EXIT_MS);
+  const tabBarShown = useBottomTabBarShown();
   const close = usePhoneBackEntry(BOTTOM_SHEET_BACK_OWNER, open, onClose);
+  const onCloseRef = React.useRef(onClose);
+  onCloseRef.current = onClose;
   useReportOverlayOpen(open);
 
   React.useEffect(() => {
@@ -44,6 +49,13 @@ export function BottomSheet({
     }
     return pushEscapeLayer({ close });
   }, [open, close]);
+
+  React.useEffect(() => {
+    if (!open) {
+      return;
+    }
+    return registerOverlayCloser(() => onCloseRef.current());
+  }, [open]);
 
   if (!mounted) {
     return null;
@@ -61,7 +73,10 @@ export function BottomSheet({
       aria-modal="true"
       data-slot="bottom-sheet"
       data-state={leaving ? 'closed' : 'open'}
-      className="app-no-drag fixed inset-0 z-50 m-0 flex h-dvh w-full items-end overflow-visible border-0 bg-transparent p-0 text-foreground"
+      className={cn(
+        'app-no-drag fixed inset-0 z-50 m-0 flex h-dvh w-full items-end overflow-visible border-0 bg-transparent p-0 text-foreground',
+        tabBarShown && 'max-sm:h-auto max-sm:bottom-tab-bar',
+      )}
       onClick={close}>
       <div
         aria-hidden="true"
@@ -74,6 +89,7 @@ export function BottomSheet({
         className={cn(
           'relative z-10 flex max-h-[85dvh] w-full flex-col rounded-t-sheet bg-card px-[8px] pt-[8px] pb-[max(22px,env(safe-area-inset-bottom))]',
           leaving ? 'animate-sheet-out-down' : 'animate-sheet-in-up',
+          tabBarShown && 'max-sm:pb-[22px]',
           className,
         )}
         onClick={(event) => event.stopPropagation()}>

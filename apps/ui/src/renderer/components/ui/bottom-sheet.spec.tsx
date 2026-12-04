@@ -3,6 +3,7 @@ import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
+import { closeOverlays } from '../overlay-closers';
 import { BottomSheet, BottomSheetOptions } from './bottom-sheet';
 
 (
@@ -95,6 +96,77 @@ describe('BottomSheet', () => {
     await new Promise((resolve) => {
       setTimeout(resolve, 20);
     });
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('BottomSheet — the phone tab bar', () => {
+  it('ends above the tab bar below sm while the keyboard is down, and keeps its card off the safe area there', () => {
+    render(
+      <BottomSheet open onClose={() => undefined} title="Sort">
+        <p>Body</p>
+      </BottomSheet>,
+    );
+    const sheet = document.body.querySelector<HTMLElement>(
+      '[data-slot="bottom-sheet"]',
+    )!;
+
+    expect(sheet.classList).toContain('max-sm:bottom-tab-bar');
+    expect(sheet.classList).toContain('max-sm:h-auto');
+    expect(
+      sheet.querySelector<HTMLElement>('div.rounded-t-sheet')!.className,
+    ).toContain('max-sm:pb-[22px]');
+  });
+
+  it('reaches the bottom edge while the keyboard is up', () => {
+    vi.stubGlobal(
+      'matchMedia',
+      vi.fn((query: string) => ({
+        matches: query === '(pointer: coarse)',
+        addEventListener: () => {},
+        removeEventListener: () => {},
+      })),
+    );
+    try {
+      const el = document.createElement('div');
+      document.body.appendChild(el);
+      container = el;
+      root = createRoot(el);
+      const field = document.createElement('textarea');
+      document.body.appendChild(field);
+      act(() => {
+        root!.render(
+          <BottomSheet open onClose={() => undefined} title="Sort">
+            <p>Body</p>
+          </BottomSheet>,
+        );
+      });
+      act(() => {
+        field.focus();
+      });
+
+      const sheet = document.body.querySelector<HTMLElement>(
+        '[data-slot="bottom-sheet"]',
+      )!;
+      expect(sheet.classList).not.toContain('max-sm:bottom-tab-bar');
+      field.remove();
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it('closes when a tab is pressed', () => {
+    const onClose = vi.fn();
+    render(
+      <BottomSheet open onClose={onClose} title="Sort">
+        <p>Body</p>
+      </BottomSheet>,
+    );
+
+    act(() => {
+      closeOverlays();
+    });
+
     expect(onClose).toHaveBeenCalledTimes(1);
   });
 });

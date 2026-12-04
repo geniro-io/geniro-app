@@ -64,35 +64,20 @@ export const PALETTE_BORDER_CLASS: Record<ProfileColor, string> = {
 
 /**
  * The same palette as a ROW WASH — the whole background of a list row the
- * user tinted, with a stronger step on hover so the row still answers the
- * pointer.
+ * user tinted. Kept faint, so the open row's neutral tone stands out beside
+ * it, with a step stronger on hover so the row still answers the pointer.
  *
  * A translucent wash rather than the solid token: the row's text is drawn in
  * the foreground colour on top of it, and a solid hue would leave that text
  * unreadable in at least one theme.
  */
 export const PALETTE_ROW_CLASS: Record<ProfileColor, string> = {
-  blue: 'bg-group-blue/15 hover:bg-group-blue/25',
-  purple: 'bg-group-purple/15 hover:bg-group-purple/25',
-  green: 'bg-group-green/15 hover:bg-group-green/25',
-  orange: 'bg-group-orange/15 hover:bg-group-orange/25',
-  pink: 'bg-group-pink/15 hover:bg-group-pink/25',
-  indigo: 'bg-group-indigo/15 hover:bg-group-indigo/25',
-  teal: 'bg-group-teal/15 hover:bg-group-teal/25',
-  red: 'bg-group-red/15 hover:bg-group-red/25',
-};
-
-/**
- * The row wash of the OPEN row: the same hue a step stronger, and the row's
- * current-row bar in that hue, so selecting a tinted row keeps its colour.
- */
-export const PALETTE_ROW_ACTIVE_CLASS: Record<ProfileColor, string> = {
-  blue: 'bg-group-blue/30 hover:bg-group-blue/35 before:bg-group-blue',
-  purple: 'bg-group-purple/30 hover:bg-group-purple/35 before:bg-group-purple',
-  green: 'bg-group-green/30 hover:bg-group-green/35 before:bg-group-green',
-  orange: 'bg-group-orange/30 hover:bg-group-orange/35 before:bg-group-orange',
-  pink: 'bg-group-pink/30 hover:bg-group-pink/35 before:bg-group-pink',
-  indigo: 'bg-group-indigo/30 hover:bg-group-indigo/35 before:bg-group-indigo',
-  teal: 'bg-group-teal/30 hover:bg-group-teal/35 before:bg-group-teal',
-  red: 'bg-group-red/30 hover:bg-group-red/35 before:bg-group-red',
+  blue: 'bg-group-blue/8 hover:bg-group-blue/15',
+  purple: 'bg-group-purple/8 hover:bg-group-purple/15',
+  green: 'bg-group-green/8 hover:bg-group-green/15',
+  orange: 'bg-group-orange/8 hover:bg-group-orange/15',
+  pink: 'bg-group-pink/8 hover:bg-group-pink/15',
+  indigo: 'bg-group-indigo/8 hover:bg-group-indigo/15',
+  teal: 'bg-group-teal/8 hover:bg-group-teal/15',
+  red: 'bg-group-red/8 hover:bg-group-red/15',
 };

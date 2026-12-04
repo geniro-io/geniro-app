@@ -660,15 +660,15 @@ describe('ChatListItem', () => {
       expect(onSetColor).toHaveBeenCalledWith('run-1', null);
     });
 
-    it('tints the row with the colour’s token wash', async () => {
+    it('tints the row with a faint wash of the colour’s token', async () => {
       const container = await mount(
         <ChatListItem {...props({ color: 'teal' })} />,
       );
       const classes = container.querySelector('li')!.className.split(/\s+/);
-      expect(classes).toContain('bg-group-teal/15');
+      expect(classes).toContain('bg-group-teal/8');
       // The pointer still gets a response: NavListItem's own hover wash would
       // otherwise replace the tint with the neutral accent.
-      expect(classes).toContain('hover:bg-group-teal/25');
+      expect(classes).toContain('hover:bg-group-teal/15');
       expect(classes).not.toContain('hover:bg-accent/50');
     });
 
@@ -677,34 +677,50 @@ describe('ChatListItem', () => {
       expect(container.querySelector('li')!.className).not.toMatch(/bg-group-/);
     });
 
-    it('keeps the tint on the ACTIVE row, a step stronger, with a bar in its hue', async () => {
+    it('gives the ACTIVE coloured row the neutral selected tone, with no hue', async () => {
       const container = await mount(
         <ChatListItem {...props({ color: 'teal', active: true })} />,
       );
       const classes = container.querySelector('li')!.className.split(/\s+/);
-      expect(classes).toContain('bg-group-teal/30');
-      expect(classes).toContain('hover:bg-group-teal/35');
-      expect(classes).toContain('before:bg-group-teal');
-      expect(classes).not.toContain('bg-accent');
-      expect(classes).not.toContain('bg-group-teal/15');
-      expect(classes).not.toContain('before:bg-foreground/70');
-    });
-
-    it('marks the ACTIVE uncoloured row with a bar as well as the highlight', async () => {
-      const container = await mount(
-        <ChatListItem {...props({ active: true })} />,
-      );
-      const classes = container.querySelector('li')!.className.split(/\s+/);
       expect(classes).toContain('bg-accent');
-      expect(classes).toContain('before:w-[3px]');
-      expect(classes).toContain('before:bg-foreground/70');
+      expect(classes).toContain('shadow-[inset_0_0_0_1px_var(--border)]');
+      expect(classes.filter((c) => c.includes('group-teal'))).toEqual([]);
     });
 
-    it('draws no bar on an inactive seen row', async () => {
+    it.each([{}, { color: 'teal' as const }])(
+      'draws a straight primary bar at the left edge of the ACTIVE row, %o',
+      async (overrides) => {
+        const container = await mount(
+          <ChatListItem {...props({ active: true, ...overrides })} />,
+        );
+        const classes = container.querySelector('li')!.className.split(/\s+/);
+        expect(classes).toContain('before:absolute');
+        expect(classes).toContain('before:top-[8px]');
+        expect(classes).toContain('before:bottom-[8px]');
+        expect(classes).toContain('before:left-0');
+        expect(classes).toContain('before:w-[3px]');
+        expect(classes).toContain('before:bg-primary');
+        expect(classes).not.toContain('before:rounded-full');
+        expect(classes).not.toContain('before:content-none');
+      },
+    );
+
+    it('draws no selection bar on an inactive row', async () => {
       const container = await mount(<ChatListItem {...props()} />);
-      expect(container.querySelector('li')!.className).toContain(
-        'before:content-none',
-      );
+      const classes = container.querySelector('li')!.className.split(/\s+/);
+      expect(classes).not.toContain('before:bg-primary');
+      expect(classes).not.toContain('before:w-[3px]');
+    });
+
+    it('sets the title of the ACTIVE row in semibold and no other row', async () => {
+      const open = await mount(<ChatListItem {...props({ active: true })} />);
+      expect(
+        open.querySelector('[data-slot="chat-row-label"]')!.className,
+      ).toContain('font-semibold');
+      const closed = await mount(<ChatListItem {...props()} />);
+      expect(
+        closed.querySelector('[data-slot="chat-row-label"]')!.className,
+      ).not.toContain('font-semibold');
     });
 
     it('keeps the group colour on an unseen row, with the attention bar and no wash', async () => {
@@ -712,7 +728,7 @@ describe('ChatListItem', () => {
         <ChatListItem {...props({ color: 'teal', unseen: true })} />,
       );
       const classes = container.querySelector('li')!.className.split(/\s+/);
-      expect(classes).toContain('bg-group-teal/15');
+      expect(classes).toContain('bg-group-teal/8');
       expect(classes).not.toContain('bg-attention/10');
       expect(classes).not.toContain('before:bg-attention');
     });
@@ -1455,6 +1471,19 @@ describe('ChatListItem — the attention bar marks a row that needs the user', (
 
     expect(bar).not.toBeNull();
     expect(bar!.parentElement!.tagName).toBe('LI');
+  });
+
+  it('gives the open row’s left edge to the selection bar, not the attention bar', async () => {
+    const container = await mount(
+      <ChatListItem
+        {...props({ status: 'completed', owed: true, active: true })}
+      />,
+    );
+
+    expect(container.querySelector('[data-slot="attention-bar"]')).toBeNull();
+    expect(container.querySelector('li')!.className).toContain(
+      'before:bg-primary',
+    );
   });
 
   it.each(['needs-input', 'running', 'completed', 'failed'] as const)(

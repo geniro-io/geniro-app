@@ -30,11 +30,7 @@ import { plainPreview } from './brief-text';
 import { openSchedule } from './open-schedule';
 import { PullRequestBadge } from './pull-request-row';
 import { formatRelativeTime, runDatesTitle } from './relative-time';
-import {
-  GROUP_COLOR_LABEL,
-  GROUP_ROW_ACTIVE_TINT_CLASS,
-  GROUP_ROW_TINT_CLASS,
-} from './run-group';
+import { GROUP_COLOR_LABEL, GROUP_ROW_TINT_CLASS } from './run-group';
 import {
   awaitingPhrase,
   HELD_ACTIVITY,
@@ -589,12 +585,9 @@ export const ChatListItem = memo(function ChatListItem({
       // selection instead of the drag, which is what "gets selected, but
       // doesn't drag" looks like from the other side of the screen.
       className={cn(
-        'group mx-[6px] gap-[2px] rounded-lg px-[10px] py-[7px] shadow-none select-none before:content-none hover:bg-card',
+        'group mx-[6px] gap-[2px] rounded-lg px-[10px] py-[7px] select-none hover:bg-card',
         active && 'bg-accent hover:bg-accent',
-        color !== null &&
-          (active
-            ? GROUP_ROW_ACTIVE_TINT_CLASS[color]
-            : GROUP_ROW_TINT_CLASS[color]),
+        color !== null && !active && GROUP_ROW_TINT_CLASS[color],
         dragging && 'opacity-40',
       )}
       activateLabel={label}
@@ -682,6 +675,7 @@ export const ChatListItem = memo(function ChatListItem({
             data-slot="chat-row-label"
             className={cn(
               'flex-1 text-[13px] font-medium text-foreground',
+              active && 'font-semibold',
               isQuietThread(status, archived) &&
                 !unseen &&
                 !active &&

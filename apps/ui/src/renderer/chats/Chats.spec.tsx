@@ -15397,7 +15397,7 @@ describe('Chats sidebar list', () => {
       runId: 'r1',
       setRunColorDto: { color: 'teal' },
     });
-    expect(row.className.split(/\s+/)).toContain('bg-group-teal/15');
+    expect(row.className.split(/\s+/)).toContain('bg-group-teal/8');
   });
 
   it('deletes a run only after confirming, then drops its row', async () => {
@@ -20987,6 +20987,20 @@ describe('Chats — the sidebar groups threads into folders', () => {
       runId: 'r1',
       setRunGroupDto: { groupId: 'g1' },
     });
+  });
+
+  it('stands the rows of the loose list and of a group 2px apart, so tinted rows never touch', async () => {
+    api.listChats.mockResolvedValue([run2, { ...run1, groupId: 'g1' }]);
+    groupApi.listRunGroups.mockResolvedValue([work]);
+    const container = await mount(makeClient().client);
+
+    const looseRow = [
+      ...container.querySelectorAll<HTMLElement>('li[draggable="true"]'),
+    ].find((li) => li.textContent?.includes('Second chat'))!;
+    expect(looseRow.parentElement!.className).toContain('gap-[2px]');
+    expect(
+      container.querySelector('[data-slot="group-runs"]')!.className,
+    ).toContain('gap-[2px]');
   });
 
   it('accepts a chat dropped anywhere in an EXPANDED group, not just its header', async () => {

@@ -1039,6 +1039,11 @@ export function App(): React.JSX.Element {
                       void update.install();
                     }}
                     onRelaunchUpdate={() => void update.relaunch()}
+                    onShowUpdateDetails={() => {
+                      setSettingsSection('general');
+                      setSettingsSectionOpen(true);
+                      setView('settings');
+                    }}
                     // Not on a phone, for the usage control's reason below — and a
                     // phone has no keyboard for the chord the line names.
                     waiting={

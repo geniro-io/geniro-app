@@ -186,6 +186,7 @@ const DENIED_CHANNEL_KEYS: (keyof typeof IPC)[] = [
   'closeWindow',
   'installUpdate',
   'relaunchForUpdate',
+  'openUpdateLog',
   'setSearchByMeaning',
   'cancelSearchModelDownload',
   'retrySearchModelDownload',

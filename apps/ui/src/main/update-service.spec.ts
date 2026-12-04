@@ -1,7 +1,13 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { UPDATE_COMMAND, type UpdateState } from '../shared/contracts';
+import {
+  UPDATE_COMMAND,
+  type UpdateFailure,
+  type UpdateState,
+} from '../shared/contracts';
+import { UpdateFailureError } from '../shared/update-failure';
 import type { InstallInput } from './update-installer';
+import type { UpdateRecord, UpdateRecordStore } from './update-record';
 import {
   createUpdateService,
   UpdateService,
@@ -25,8 +31,16 @@ vi.mock('electron', () => ({
 
 const RELEASE: LatestRelease = {
   version: '1.4.0',
-  zip: { name: 'Geniro-1.4.0-arm64-mac.zip', url: 'https://example.test/zip' },
-  checksums: { name: 'SHA256SUMS.txt', url: 'https://example.test/sums' },
+  zip: {
+    name: 'Geniro-1.4.0-arm64-mac.zip',
+    url: 'https://example.test/zip',
+    size: null,
+  },
+  checksums: {
+    name: 'SHA256SUMS.txt',
+    url: 'https://example.test/sums',
+    size: null,
+  },
 };
 
 interface LogLine {
@@ -346,7 +360,7 @@ describe('UpdateService.install', () => {
       install: async ({ onProgress, onStage }) => {
         onProgress?.({ fraction: 0.5, receivedBytes: 50, totalBytes: 100 });
         onProgress?.({ fraction: 1, receivedBytes: 100, totalBytes: 100 });
-        onStage?.('installing');
+        onStage?.('unpacking');
       },
     });
     await service.check();
@@ -599,7 +613,7 @@ describe('UpdateService deadlines', () => {
       downloadStallMs: 1000,
       installDeadlineMs: 5000,
       install: ({ onStage }) => {
-        onStage?.('installing');
+        onStage?.('unpacking');
         return new Promise<void>(() => {});
       },
     });
@@ -705,7 +719,11 @@ describe('UpdateService.sweepDebris', () => {
 
     expect(await service.sweepDebris()).toHaveLength(2);
     expect(swept).toEqual([
-      { workDir: '/tmp/updates', bundlePath: '/Applications/Geniro.app' },
+      {
+        workDir: '/tmp/updates',
+        bundlePath: '/Applications/Geniro.app',
+        currentVersion: '1.0.0',
+      },
     ]);
     expect(logged.at(-1)?.message).toContain('Geniro.app.old-111');
   });
@@ -868,7 +886,79 @@ describe('UpdateService reporting', () => {
   });
 });
 
+describe('UpdateService scheduled check failures in the log', () => {
+  let lookup: ReleaseLookup;
+  const failures = () =>
+    logged.filter((l) => l.context.kind === 'update-check-failed');
+  const scheduledService = () =>
+    build({ fetchLatest: () => Promise.resolve(lookup) });
+  const fresh: ReleaseLookup = {
+    ok: true,
+    release: RELEASE,
+    published: RELEASE.version,
+  };
+  const http504: ReleaseLookup = {
+    ok: false,
+    error: 'release feed returned HTTP 504',
+  };
+  const dnsDown: ReleaseLookup = {
+    ok: false,
+    error: 'fetch failed',
+    cause: new TypeError('fetch failed', {
+      cause: {
+        code: 'ENOTFOUND',
+        message: 'getaddrinfo ENOTFOUND github.com',
+      },
+    }),
+  };
+
+  it('logs a repeated scheduled failure once', async () => {
+    const service = scheduledService();
+    lookup = http504;
+
+    await service.check({ announce: false });
+    await service.check({ announce: false });
+
+    expect(failures()).toHaveLength(1);
+  });
+
+  it('logs a scheduled failure again when its reason or code changes', async () => {
+    const service = scheduledService();
+    lookup = http504;
+    await service.check({ announce: false });
+
+    lookup = dnsDown;
+    await service.check({ announce: false });
+
+    expect(failures()).toHaveLength(2);
+    expect(failures()[1]?.context).toMatchObject({
+      reason: 'offline',
+      code: 'ENOTFOUND',
+    });
+  });
+
+  it('logs a repeated failure again after a check that succeeded in between', async () => {
+    const service = scheduledService();
+    lookup = http504;
+    await service.check({ announce: false });
+    lookup = fresh;
+    await service.check({ announce: false });
+
+    lookup = http504;
+    await service.check({ announce: false });
+
+    expect(failures()).toHaveLength(2);
+  });
+});
+
 describe('createUpdateService', () => {
+  beforeEach(() => {
+    Object.assign(process, { getSystemVersion: () => '15.0' });
+  });
+  afterEach(() => {
+    Reflect.deleteProperty(process, 'getSystemVersion');
+  });
+
   it("tells its caller the coming quit is the update's relaunch, before quitting", () => {
     // The quit is what stops the daemon; told after it, the supervisor would
     // already have recorded the stop as the user's own quit.
@@ -881,5 +971,429 @@ describe('createUpdateService', () => {
     (service as unknown as { deps: UpdateServiceDeps }).deps.relaunch();
 
     expect(electron.calls).toEqual(['before-relaunch', 'relaunch', 'quit']);
+  });
+});
+
+function recordStore(initial: UpdateRecord | null = null): {
+  store: UpdateRecordStore;
+  writes: UpdateRecord[];
+  cleared: () => number;
+} {
+  let current = initial;
+  let clears = 0;
+  const writes: UpdateRecord[] = [];
+  return {
+    store: {
+      read: () => current,
+      write: (record) => {
+        current = record;
+        writes.push(record);
+      },
+      clear: () => {
+        current = null;
+        clears += 1;
+      },
+    },
+    writes,
+    cleared: () => clears,
+  };
+}
+
+describe('UpdateService failure record', () => {
+  it('keeps the reason and code of a failed manual check', async () => {
+    const service = build({
+      fetchLatest: () =>
+        Promise.resolve({
+          ok: false,
+          error: 'fetch failed',
+          cause: new TypeError('fetch failed', {
+            cause: {
+              code: 'ENOTFOUND',
+              message: 'getaddrinfo ENOTFOUND github.com',
+            },
+          }),
+        }),
+    });
+
+    await service.check();
+
+    expect(service.getState()).toMatchObject({
+      phase: 'error',
+      lastFailure: {
+        step: 'check',
+        reason: 'offline',
+        code: 'ENOTFOUND',
+        error: 'fetch failed: getaddrinfo ENOTFOUND github.com',
+        fromVersion: '1.0.0',
+        toVersion: null,
+      },
+    });
+  });
+
+  it('keeps a failed scheduled check out of the status, and writes it to the log only', async () => {
+    const service = build({
+      fetchLatest: () => Promise.resolve({ ok: false, error: 'HTTP 504' }),
+    });
+
+    await service.check({ announce: false });
+
+    expect(service.getState()).toMatchObject({
+      phase: 'idle',
+      lastFailure: null,
+    });
+    expect(
+      logged.find((l) => l.context.kind === 'update-check-failed'),
+    ).toMatchObject({
+      level: 'warn',
+      message: 'check: failed (scheduled check) — unknown: HTTP 504',
+    });
+  });
+
+  it('records a failed install at the step it was in, between the two versions', async () => {
+    const service = build({
+      install: async ({ onStage }) => {
+        onStage?.('unpacking');
+        throw new Error('ditto: Archive read error');
+      },
+    });
+    await service.check();
+
+    await service.install();
+
+    expect(service.getState().lastFailure).toMatchObject({
+      step: 'unpack',
+      reason: 'corrupt-archive',
+      error: 'ditto: Archive read error',
+      fromVersion: '1.0.0',
+      toVersion: '1.4.0',
+    });
+  });
+
+  it('records a stalled download as a timeout once its watchdog gives up', async () => {
+    vi.useFakeTimers();
+    const service = build({
+      downloadStallMs: 1000,
+      install: () => new Promise<void>(() => {}),
+    });
+    await service.check();
+
+    void service.install();
+    await vi.advanceTimersByTimeAsync(1000);
+
+    expect(service.getState().lastFailure).toMatchObject({
+      step: 'download',
+      reason: 'timeout',
+      toVersion: '1.4.0',
+    });
+  });
+
+  it('clears the failure once a later install succeeds', async () => {
+    let attempts = 0;
+    const service = build({
+      install: () => {
+        attempts += 1;
+        return attempts === 1
+          ? Promise.reject(new Error('network down'))
+          : Promise.resolve();
+      },
+    });
+    await service.check();
+    await service.install();
+    expect(service.getState().lastFailure).not.toBeNull();
+
+    expect(await service.install()).toMatchObject({
+      phase: 'ready',
+      lastFailure: null,
+    });
+  });
+
+  it('logs a second install press as already running, and changes nothing', async () => {
+    let started!: () => void;
+    const downloading = new Promise<void>((resolve) => {
+      started = resolve;
+    });
+    let finish!: () => void;
+    const service = build({
+      install: () => {
+        started();
+        return new Promise<void>((resolve) => {
+          finish = resolve;
+        });
+      },
+    });
+    await service.check();
+    const first = service.install();
+    await downloading;
+    const pushed = broadcasts.length;
+
+    await service.install();
+
+    expect(broadcasts).toHaveLength(pushed);
+    expect(
+      logged.find((l) => l.context.kind === 'update-already-running'),
+    ).toMatchObject({
+      level: 'info',
+      message:
+        'an update was asked for while one is already in progress (downloading)',
+    });
+    finish();
+    await first;
+  });
+
+  it('takes the reason for a bundle that cannot be replaced from the probe that found it', async () => {
+    const service = build({
+      canWrite: () => Promise.resolve(false),
+      writeProblem: () =>
+        Promise.resolve(
+          new UpdateFailureError(
+            'no-permission',
+            '/Applications is not writable by this user (EACCES)',
+            { code: 'EACCES', path: '/Applications' },
+          ),
+        ),
+    });
+    await service.check();
+
+    const state = await service.install();
+
+    expect(state).toMatchObject({
+      phase: 'error',
+      lastFailure: {
+        step: 'download',
+        reason: 'no-permission',
+        code: 'EACCES',
+        path: '/Applications',
+        toVersion: '1.4.0',
+      },
+    });
+    expect(state.message).toContain(UPDATE_COMMAND);
+  });
+
+  it('writes a put-in-place as applying, then applied', async () => {
+    const records = recordStore();
+    const service = build({
+      record: records.store,
+      now: () => new Date('2026-12-04T10:00:00.000Z'),
+    });
+    await service.check();
+    await service.install();
+
+    await service.applyStaged();
+
+    expect(records.writes.map((r) => r.status)).toEqual([
+      'applying',
+      'applied',
+    ]);
+    expect(records.writes.at(-1)).toMatchObject({
+      fromVersion: '1.0.0',
+      toVersion: '1.4.0',
+      failure: null,
+      at: '2026-12-04T10:00:00.000Z',
+    });
+  });
+
+  it('writes a put-in-place the system refused as failed, at the apply step', async () => {
+    const records = recordStore();
+    const service = build({
+      record: records.store,
+      apply: () =>
+        Promise.reject(
+          Object.assign(
+            new Error(
+              "EPERM: operation not permitted, rename '/Applications/Geniro.app'",
+            ),
+            { code: 'EPERM', path: '/Applications/Geniro.app' },
+          ),
+        ),
+    });
+    await service.check();
+    await service.install();
+
+    expect(await service.applyStaged()).toBe(false);
+
+    expect(records.writes.at(-1)).toMatchObject({
+      status: 'failed',
+      failure: {
+        step: 'apply',
+        reason: 'no-permission',
+        code: 'EPERM',
+        path: '/Applications/Geniro.app',
+        fromVersion: '1.0.0',
+        toVersion: '1.4.0',
+      },
+    });
+  });
+
+  it('shows a failed put-in-place from the last launch as the last attempt', () => {
+    const failure: UpdateFailure = {
+      step: 'apply',
+      reason: 'no-permission',
+      error:
+        "EPERM: operation not permitted, rename '/Applications/Geniro.app'",
+      code: 'EPERM',
+      path: '/Applications/Geniro.app',
+      at: '2026-12-04T10:00:00.000Z',
+      fromVersion: '1.0.0',
+      toVersion: '1.4.0',
+      neededBytes: null,
+      freeBytes: null,
+    };
+    const records = recordStore({
+      status: 'failed',
+      fromVersion: '1.0.0',
+      toVersion: '1.4.0',
+      at: '2026-12-04T10:00:00.000Z',
+      failure,
+    });
+    const service = build({ record: records.store });
+
+    service.restoreLastAttempt();
+
+    expect(service.getState().lastFailure).toEqual(failure);
+    expect(broadcasts.at(-1)?.lastFailure).toEqual(failure);
+    expect(
+      logged.find((l) => l.context.kind === 'update-apply-failed'),
+    ).toMatchObject({ level: 'error' });
+  });
+
+  it('counts a record still at applying as a put-in-place that never finished', () => {
+    const records = recordStore({
+      status: 'applying',
+      fromVersion: '1.0.0',
+      toVersion: '1.4.0',
+      at: '2026-12-04T10:00:00.000Z',
+      failure: null,
+    });
+    const service = build({ record: records.store });
+
+    service.restoreLastAttempt();
+
+    expect(records.writes.at(-1)).toMatchObject({
+      status: 'failed',
+      failure: {
+        step: 'apply',
+        error: 'Geniro quit before 1.4.0 was put in place',
+      },
+    });
+    expect(service.getState().lastFailure).toMatchObject({
+      step: 'apply',
+      fromVersion: '1.0.0',
+      toVersion: '1.4.0',
+    });
+  });
+
+  it('clears the record of an update that is already running', () => {
+    const records = recordStore({
+      status: 'applied',
+      fromVersion: '0.9.0',
+      toVersion: '1.0.0',
+      at: '2026-12-04T10:00:00.000Z',
+      failure: null,
+    });
+    const service = build({ record: records.store });
+
+    service.restoreLastAttempt();
+
+    expect(records.cleared()).toBe(1);
+    expect(service.getState().lastFailure).toBeNull();
+  });
+
+  it('pins a migration failure on the update that has just run', () => {
+    const records = recordStore({
+      status: 'applied',
+      fromVersion: '0.9.0',
+      toVersion: '1.0.0',
+      at: '2026-12-04T10:00:00.000Z',
+      failure: null,
+    });
+    const service = build({ record: records.store });
+    service.restoreLastAttempt();
+
+    service.noteMigrationFailure('the database could not be upgraded to v12');
+
+    expect(service.getState().lastFailure).toMatchObject({
+      step: 'relaunch',
+      reason: 'migration-failed',
+      error: 'the database could not be upgraded to v12',
+      toVersion: '1.0.0',
+    });
+  });
+
+  it.each(['0.9.5', '1.0.0'])(
+    'clears a failed record of %s, which is not newer than the running app, without a failure',
+    (toVersion) => {
+      const records = recordStore({
+        status: 'failed',
+        fromVersion: '0.9.0',
+        toVersion,
+        at: '2026-12-04T10:00:00.000Z',
+        failure: null,
+      });
+      const service = build({ record: records.store });
+
+      service.restoreLastAttempt();
+
+      expect(records.cleared()).toBe(1);
+      expect(service.getState().lastFailure).toBeNull();
+      expect(broadcasts).toHaveLength(0);
+    },
+  );
+
+  it('treats an applied record for a version newer than the running app as a failure, and rewrites it', () => {
+    const records = recordStore({
+      status: 'applied',
+      fromVersion: '1.0.0',
+      toVersion: '1.1.0',
+      at: '2026-12-04T10:00:00.000Z',
+      failure: null,
+    });
+    const service = build({ record: records.store });
+
+    service.restoreLastAttempt();
+
+    expect(records.writes.at(-1)).toMatchObject({
+      status: 'failed',
+      failure: { step: 'apply', fromVersion: '1.0.0', toVersion: '1.1.0' },
+    });
+    expect(service.getState().lastFailure).toMatchObject({
+      step: 'apply',
+      toVersion: '1.1.0',
+    });
+  });
+
+  it('ignores a migration failure when no update has just been applied', () => {
+    const service = build();
+
+    service.noteMigrationFailure('the database could not be upgraded');
+
+    expect(service.getState().lastFailure).toBeNull();
+    expect(broadcasts).toHaveLength(0);
+  });
+
+  it('writes each step with its start, and its duration when it ends', async () => {
+    let clock = Date.parse('2026-12-04T10:00:00.000Z');
+    const service = build({
+      now: () => new Date(clock),
+      install: async ({ onStage }) => {
+        clock += 2000;
+        onStage?.('unpacking');
+        clock += 1500;
+      },
+    });
+    await service.check();
+
+    await service.install();
+
+    expect(
+      logged.map((l) => l.message).filter((m) => /^(download|unpack):/.test(m)),
+    ).toEqual([
+      'download: started (Geniro 1.4.0)',
+      'download: done in 2.0s',
+      'unpack: started (Geniro 1.4.0)',
+      'unpack: done in 1.5s',
+    ]);
+    expect(
+      logged.find((l) => l.message === 'download: done in 2.0s')?.context,
+    ).toMatchObject({ step: 'download', durationMs: '2000', version: '1.4.0' });
   });
 });

@@ -41,7 +41,10 @@ import {
   notifyDaemonMigrating,
   notifyDaemonReady,
 } from './daemon-ready-notify';
-import { DaemonSupervisor } from './daemon-supervisor';
+import {
+  DaemonMigrationFailedError,
+  DaemonSupervisor,
+} from './daemon-supervisor';
 import { installFetchDispatcher } from './fetch-dispatcher';
 import { readFinishedScheduleFires } from './finished-schedule-fires';
 import { readFinishedTasks } from './finished-tasks';
@@ -1037,6 +1040,9 @@ function startBrowserSweep(handle: DaemonHandle | null): void {
 function ensureDaemon(): void {
   supervisor.start().catch((err: unknown) => {
     console.error('[ui] daemon failed to start:', err);
+    if (err instanceof DaemonMigrationFailedError) {
+      updates.noteMigrationFailure(err.message);
+    }
     startBrowserSweep(null);
   });
 }
@@ -1161,6 +1167,7 @@ function main(): void {
     // Never awaited: a listener that cannot bind is a degraded feature, not a
     // reason to delay the window — see `RemoteAccess.sync`'s own doc block.
     void access.sync();
+    updates.restoreLastAttempt();
     // Armed here, but the first check is deliberately delayed inside the
     // service — launch is busy enough, and an update banner is worth nothing
     // before the window has painted.

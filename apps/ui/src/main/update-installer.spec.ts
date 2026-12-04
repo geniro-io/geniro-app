@@ -7,8 +7,11 @@ import {
   readdir,
   readFile,
   rm,
+  stat,
   writeFile,
 } from 'node:fs/promises';
+import { createServer, type Server, type ServerResponse } from 'node:http';
+import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
 
@@ -44,9 +47,10 @@ type DittoCallback = (err: Error | null, result?: unknown) => void;
  * the test currently running. Registered by the test, cleared between them,
  * and consulted by the injectors below.
  */
-const { unremovable, unrenamable } = vi.hoisted(() => ({
+const { unremovable, unrenamable, unaccessible } = vi.hoisted(() => ({
   unremovable: new Set<string>(),
   unrenamable: new Set<string>(),
+  unaccessible: new Map<string, string>(),
 }));
 
 vi.mock('node:fs/promises', async (importOriginal) => {
@@ -81,6 +85,23 @@ vi.mock('node:fs/promises', async (importOriginal) => {
             ),
           )
         : actual.rename(from, to),
+    access: (
+      path: Parameters<typeof actual.access>[0],
+      mode?: Parameters<typeof actual.access>[1],
+    ) => {
+      const code =
+        typeof path === 'string' ? unaccessible.get(path) : undefined;
+      return code === undefined
+        ? actual.access(path, mode)
+        : Promise.reject(
+            Object.assign(
+              new Error(
+                `${code}: operation not permitted, access '${String(path)}'`,
+              ),
+              { code },
+            ),
+          );
+    },
   };
 });
 
@@ -117,7 +138,13 @@ vi.mock('node:child_process', () => ({
 }));
 
 import {
+  classifyUpdateError,
+  UpdateFailureError,
+} from '../shared/update-failure';
+import { DownloadStalledError } from './download';
+import {
   applyStagedUpdate,
+  bundleWriteProblem,
   canWriteBundle,
   resolveBundlePath,
   stagedBundlePath,
@@ -138,8 +165,8 @@ function digestOf(bytes: Buffer): string {
 function release(overrides: Partial<LatestRelease> = {}): LatestRelease {
   return {
     version: '1.4.0',
-    zip: { name: ZIP_NAME, url: ZIP_URL },
-    checksums: { name: 'SHA256SUMS.txt', url: SUMS_URL },
+    zip: { name: ZIP_NAME, url: ZIP_URL, size: ZIP_BYTES.length },
+    checksums: { name: 'SHA256SUMS.txt', url: SUMS_URL, size: null },
     ...overrides,
   };
 }
@@ -204,6 +231,7 @@ afterEach(async () => {
   // be refused while the next test's temp tree is being torn down.
   unremovable.clear();
   unrenamable.clear();
+  unaccessible.clear();
   await rm(root, { recursive: true, force: true });
 });
 
@@ -269,7 +297,12 @@ describe('stageUpdate', () => {
     );
     // And no scratch directory left in userData.
     expect(await readdir(workDir)).toEqual([]);
-    expect(stages).toEqual(['downloading', 'installing']);
+    expect(stages).toEqual([
+      'downloading',
+      'verifying',
+      'unpacking',
+      'staging',
+    ]);
   });
 
   it('does NOT fail the update when the scratch cleanup cannot finish', async () => {
@@ -284,7 +317,7 @@ describe('stageUpdate', () => {
       bundlePath,
       workDir,
       onStage: (stage) => {
-        if (stage === 'installing') {
+        if (stage === 'unpacking') {
           // The scratch is named by `mkdtemp`, so it can only be identified
           // once it exists. Registering it HERE is what makes its later
           // removal fail — the one in the `finally` — while the unpack that is
@@ -388,7 +421,7 @@ describe('stageUpdate', () => {
         workDir,
         signal: aborter.signal,
         onStage: (stage) => {
-          if (stage === 'installing') {
+          if (stage === 'staging') {
             aborter.abort(new Error('the update made no progress'));
           }
         },
@@ -398,8 +431,9 @@ describe('stageUpdate', () => {
     // Nothing was staged beside the app, and the app itself is untouched.
     expect(await readdir(join(root, 'Applications'))).toEqual(['Geniro.app']);
     expect(await installedVersion()).toBe('installed-1.3.0');
-    // And the scratch is gone — the `finally` runs on this path too.
-    expect(await readdir(workDir)).toEqual([]);
+    // The scratch is gone — the `finally` runs on this path too — and only the
+    // verified archive stays, for the retry.
+    expect(await readdir(workDir)).toEqual(['partial-1.4.0']);
     // The signal reaches `ditto` itself, so a copy already running is killed
     // rather than left to finish into a bundle nobody is waiting for.
     expect(mocks.ditto.mock.calls[0]?.[2]?.signal).toBe(aborter.signal);
@@ -483,7 +517,11 @@ describe('sweepUpdateDebris', () => {
     // Not ours, and never touched: the match is on the names this file writes.
     await mkdir(join(workDir, 'something-else'), { recursive: true });
 
-    const removed = await sweepUpdateDebris({ workDir, bundlePath });
+    const removed = await sweepUpdateDebris({
+      workDir,
+      bundlePath,
+      currentVersion: '1.3.0',
+    });
 
     expect(removed.sort()).toEqual(
       [
@@ -499,6 +537,27 @@ describe('sweepUpdateDebris', () => {
     expect(await installedVersion()).toBe('installed-1.3.0');
   });
 
+  it('removes partial downloads of this version or an older one, keeps a newer one, and names what it removed', async () => {
+    for (const version of ['1.3.0', '1.4.0', '1.5.0']) {
+      await mkdir(join(workDir, `partial-${version}`), { recursive: true });
+      await writeFile(
+        join(workDir, `partial-${version}`, ZIP_NAME),
+        'a download',
+      );
+    }
+
+    const removed = await sweepUpdateDebris({
+      workDir,
+      bundlePath,
+      currentVersion: '1.4.0',
+    });
+
+    expect(removed.sort()).toEqual(
+      [join(workDir, 'partial-1.3.0'), join(workDir, 'partial-1.4.0')].sort(),
+    );
+    expect(await readdir(workDir)).toEqual(['partial-1.5.0']);
+  });
+
   it("removes a release an earlier launch staged and never applied — never this launch's own", async () => {
     // A launch that crashed or was force-quit never reaches the quit that
     // applies its staging, and nothing else would ever remove it. This
@@ -506,7 +565,11 @@ describe('sweepUpdateDebris', () => {
     await mkdir(`${bundlePath}.new-111`, { recursive: true });
     await mkdir(stagedBundlePath(bundlePath), { recursive: true });
 
-    const removed = await sweepUpdateDebris({ workDir, bundlePath });
+    const removed = await sweepUpdateDebris({
+      workDir,
+      bundlePath,
+      currentVersion: '1.3.0',
+    });
 
     expect(removed).toEqual([`${bundlePath}.new-111`]);
     expect((await readdir(join(root, 'Applications'))).sort()).toEqual(
@@ -553,7 +616,11 @@ describe('sweepUpdateDebris', () => {
         });
       }
     })();
-    const removed = await sweepUpdateDebris({ workDir, bundlePath });
+    const removed = await sweepUpdateDebris({
+      workDir,
+      bundlePath,
+      currentVersion: '1.3.0',
+    });
     sampling = false;
     await sampler;
 
@@ -581,7 +648,11 @@ describe('sweepUpdateDebris', () => {
     // tell them apart rather than reporting whatever it walked.
     unremovable.add(locked);
 
-    const removed = await sweepUpdateDebris({ workDir, bundlePath });
+    const removed = await sweepUpdateDebris({
+      workDir,
+      bundlePath,
+      currentVersion: '1.3.0',
+    });
 
     expect(removed).toEqual([join(workDir, 'update-ok')]);
     // The real observable, not the injector's own say-so: the directory the
@@ -594,7 +665,304 @@ describe('sweepUpdateDebris', () => {
       await sweepUpdateDebris({
         workDir: join(root, 'never-downloaded-anything'),
         bundlePath,
+        currentVersion: '1.3.0',
       }),
     ).toEqual([]);
+  });
+});
+
+describe('bundleWriteProblem', () => {
+  it('finds nothing in the way of a bundle this process can write', async () => {
+    expect(await bundleWriteProblem(bundlePath)).toBeNull();
+  });
+
+  it('names the folder the bundle sits in when macOS refuses this user write to it', async () => {
+    unaccessible.set(join(root, 'Applications'), 'EACCES');
+
+    const problem = await bundleWriteProblem(bundlePath);
+
+    expect(problem).toBeInstanceOf(UpdateFailureError);
+    expect(classifyUpdateError(problem, 'download')).toMatchObject({
+      reason: 'no-permission',
+      code: 'EACCES',
+      path: join(root, 'Applications'),
+    });
+  });
+
+  it('calls a read-only volume a place to move the app out of', async () => {
+    unaccessible.set(join(root, 'Applications'), 'EROFS');
+
+    expect(
+      classifyUpdateError(await bundleWriteProblem(bundlePath), 'download')
+        .reason,
+    ).toBe('not-installable-location');
+  });
+});
+
+const PART_BYTES = 1024;
+const PARTS = 12;
+const PAYLOAD = Buffer.concat(
+  Array.from({ length: PARTS }, (_, i) =>
+    Buffer.alloc(PART_BYTES, `part-${i}|`),
+  ),
+);
+const realFetch = globalThis.fetch;
+
+interface ArchiveServer {
+  url: string;
+  ranges: (string | undefined)[];
+  close: () => Promise<void>;
+}
+
+function part(index: number): Buffer {
+  return PAYLOAD.subarray(index * PART_BYTES, (index + 1) * PART_BYTES);
+}
+
+function pause(ms: number, res?: ServerResponse): Promise<void> {
+  return new Promise((resolve) => {
+    const timer = setTimeout(resolve, ms);
+    res?.once('close', () => {
+      clearTimeout(timer);
+      resolve();
+    });
+  });
+}
+
+async function serveArchive(
+  respond: (res: ServerResponse, range: string | undefined) => Promise<void>,
+): Promise<ArchiveServer> {
+  const ranges: (string | undefined)[] = [];
+  const server: Server = createServer((req, res) => {
+    ranges.push(req.headers.range);
+    respond(res, req.headers.range).catch(() => res.destroy());
+  });
+  await new Promise<void>((resolve) => {
+    server.listen(0, '127.0.0.1', resolve);
+  });
+  const { port } = server.address() as AddressInfo;
+  return {
+    url: `http://127.0.0.1:${port}/${ZIP_NAME}`,
+    ranges,
+    close: () =>
+      new Promise<void>((resolve) => {
+        server.closeAllConnections();
+        server.close(() => resolve());
+      }),
+  };
+}
+
+function stubChecksums(sumsText: string): void {
+  vi.stubGlobal(
+    'fetch',
+    vi.fn((url: string, init?: RequestInit) =>
+      url === SUMS_URL
+        ? Promise.resolve(new Response(sumsText))
+        : realFetch(url, init),
+    ),
+  );
+}
+
+function archiveRelease(
+  url: string,
+  size: number | null = PAYLOAD.length,
+): LatestRelease {
+  return release({ zip: { name: ZIP_NAME, url, size } });
+}
+
+async function failureOf(run: Promise<unknown>): Promise<unknown> {
+  return run.then(
+    () => {
+      throw new Error('the install was expected to fail');
+    },
+    (err: unknown) => err,
+  );
+}
+
+async function cutOff(res: ServerResponse, bytes: number): Promise<void> {
+  res.writeHead(200, { 'content-length': String(PAYLOAD.length) });
+  res.write(PAYLOAD.subarray(0, bytes));
+  await pause(200);
+  res.destroy();
+}
+
+function resumeFrom(res: ServerResponse, range: string | undefined): void {
+  const from = Number(/^bytes=(\d+)-$/.exec(range ?? '')?.[1]);
+  res.writeHead(206, {
+    'content-length': String(PAYLOAD.length - from),
+    'content-range': `bytes ${from}-${PAYLOAD.length - 1}/${PAYLOAD.length}`,
+  });
+  res.end(PAYLOAD.subarray(from));
+}
+
+describe('stageUpdate over the network', () => {
+  it('keeps going while bytes keep arriving, however long the whole download takes', async () => {
+    const stallTimeoutMs = 500;
+    const server = await serveArchive(async (res) => {
+      res.writeHead(200, { 'content-length': String(PAYLOAD.length) });
+      for (let i = 0; i < PARTS; i++) {
+        res.write(part(i));
+        if (i < PARTS - 1) {
+          await pause(150);
+        }
+      }
+      res.end();
+    });
+    stubChecksums(`${digestOf(PAYLOAD)}  ${ZIP_NAME}\n`);
+    const started = Date.now();
+
+    try {
+      await stageUpdate({
+        release: archiveRelease(server.url),
+        bundlePath,
+        workDir,
+        stallTimeoutMs,
+      });
+    } finally {
+      await server.close();
+    }
+
+    expect(Date.now() - started).toBeGreaterThan(3 * stallTimeoutMs);
+    expect(await installedVersion()).toBe('installed-1.3.0');
+    expect(
+      await readFile(join(stagedBundlePath(bundlePath), 'marker'), 'utf8'),
+    ).toBe('installed-1.4.0');
+  });
+
+  it('gives up on a download that goes quiet for longer than its stall budget', async () => {
+    const server = await serveArchive(async (res) => {
+      res.writeHead(200, { 'content-length': String(PAYLOAD.length) });
+      res.write(part(0));
+      await pause(5000, res);
+    });
+    stubChecksums(`${digestOf(PAYLOAD)}  ${ZIP_NAME}\n`);
+
+    const error = await failureOf(
+      stageUpdate({
+        release: archiveRelease(server.url),
+        bundlePath,
+        workDir,
+        stallTimeoutMs: 300,
+      }),
+    );
+    await server.close();
+
+    expect(error).toBeInstanceOf(DownloadStalledError);
+    expect(classifyUpdateError(error, 'download').reason).toBe('timeout');
+    expect(await installedVersion()).toBe('installed-1.3.0');
+  });
+
+  it('resumes a cut-off download from the bytes on disk, and verifies the whole archive', async () => {
+    const server = await serveArchive(async (res, range) => {
+      if (range === undefined) {
+        await cutOff(res, 5 * PART_BYTES);
+      } else {
+        resumeFrom(res, range);
+      }
+    });
+    stubChecksums(`${digestOf(PAYLOAD)}  ${ZIP_NAME}\n`);
+    const release = archiveRelease(server.url);
+
+    await failureOf(stageUpdate({ release, bundlePath, workDir }));
+    const cutAt = (await stat(join(workDir, 'partial-1.4.0', ZIP_NAME))).size;
+    await stageUpdate({ release, bundlePath, workDir });
+    await server.close();
+
+    expect(cutAt).toBeGreaterThan(0);
+    expect(cutAt).toBeLessThan(PAYLOAD.length);
+    expect(server.ranges).toEqual([undefined, `bytes=${cutAt}-`]);
+    expect(
+      await readFile(join(stagedBundlePath(bundlePath), 'marker'), 'utf8'),
+    ).toBe('installed-1.4.0');
+  });
+
+  it("keeps the partial download of this version and removes every other version's", async () => {
+    await mkdir(join(workDir, 'partial-1.3.0'), { recursive: true });
+    await writeFile(
+      join(workDir, 'partial-1.3.0', ZIP_NAME),
+      'an older download',
+    );
+    const server = await serveArchive((res) => cutOff(res, 5 * PART_BYTES));
+    stubChecksums(`${digestOf(PAYLOAD)}  ${ZIP_NAME}\n`);
+
+    await failureOf(
+      stageUpdate({ release: archiveRelease(server.url), bundlePath, workDir }),
+    );
+    await server.close();
+
+    expect(await readdir(workDir)).toEqual(['partial-1.4.0']);
+  });
+
+  it('throws checksum-mismatch, and clears the partial download it refuses', async () => {
+    serve(`${digestOf(Buffer.from('some other build'))}  ${ZIP_NAME}\n`);
+
+    const error = await failureOf(
+      stageUpdate({ release: release(), bundlePath, workDir }),
+    );
+
+    expect(error).toBeInstanceOf(UpdateFailureError);
+    expect(classifyUpdateError(error, 'verify').reason).toBe(
+      'checksum-mismatch',
+    );
+    expect(await readdir(workDir)).toEqual([]);
+  });
+
+  it('refuses a release that publishes no checksum file as missing-checksums', async () => {
+    const error = await failureOf(
+      stageUpdate({
+        release: release({ checksums: null }),
+        bundlePath,
+        workDir,
+      }),
+    );
+
+    expect(error).toBeInstanceOf(UpdateFailureError);
+    expect(classifyUpdateError(error, 'download').reason).toBe(
+      'missing-checksums',
+    );
+  });
+
+  it('refuses before the first byte when the volume cannot hold the update', async () => {
+    const server = await serveArchive(async (res) => {
+      res.end(PAYLOAD);
+    });
+    stubChecksums(`${digestOf(PAYLOAD)}  ${ZIP_NAME}\n`);
+
+    const error = await failureOf(
+      stageUpdate({
+        release: archiveRelease(server.url),
+        bundlePath,
+        workDir,
+        freeBytes: () => Promise.resolve(1000),
+      }),
+    );
+    await server.close();
+
+    expect(classifyUpdateError(error, 'download')).toMatchObject({
+      reason: 'disk-full',
+      code: 'ENOSPC',
+      freeBytes: 1000,
+    });
+    expect(classifyUpdateError(error, 'download').neededBytes).toBeGreaterThan(
+      PAYLOAD.length,
+    );
+    expect(server.ranges).toEqual([]);
+  });
+
+  it('skips the space check when the feed did not say how big the archive is', async () => {
+    const freeBytes = vi.fn(() => Promise.resolve(0));
+
+    await stageUpdate({
+      release: release({
+        zip: { name: ZIP_NAME, url: ZIP_URL, size: null },
+      }),
+      bundlePath,
+      workDir,
+      freeBytes,
+    });
+
+    expect(freeBytes).not.toHaveBeenCalled();
+    expect(
+      await readFile(join(stagedBundlePath(bundlePath), 'marker'), 'utf8'),
+    ).toBe('installed-1.4.0');
   });
 });

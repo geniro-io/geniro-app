@@ -66,6 +66,8 @@ function feedFailure(err: unknown): string {
 export interface ReleaseAsset {
   name: string;
   url: string;
+  /** Bytes, as the feed declares them; null when it does not. */
+  size: number | null;
 }
 
 /** The latest published release, reduced to what an update needs. */
@@ -100,19 +102,28 @@ export type ReleaseLookup =
        */
       published: string | null;
     }
-  | { ok: false; error: string };
+  | { ok: false; error: string; cause?: unknown };
 
 /** One entry of the GitHub release feed's `assets` array, as far as we read it. */
 function readAsset(value: unknown): ReleaseAsset | null {
   if (typeof value !== 'object' || value === null) {
     return null;
   }
-  const { name, browser_download_url: url } = value as {
+  const {
+    name,
+    browser_download_url: url,
+    size,
+  } = value as {
     name?: unknown;
     browser_download_url?: unknown;
+    size?: unknown;
   };
   return typeof name === 'string' && typeof url === 'string'
-    ? { name, url }
+    ? {
+        name,
+        url,
+        size: typeof size === 'number' && Number.isFinite(size) ? size : null,
+      }
     : null;
 }
 
@@ -192,17 +203,22 @@ export async function fetchLatestRelease(): Promise<ReleaseLookup> {
       signal: AbortSignal.timeout(CHECK_TIMEOUT_MS),
     });
   } catch (err) {
-    return { ok: false, error: feedFailure(err) };
+    return { ok: false, error: feedFailure(err), cause: err };
   }
   if (!res.ok) {
-    return { ok: false, error: `release feed returned HTTP ${res.status}` };
+    const error = `release feed returned HTTP ${res.status}`;
+    return {
+      ok: false,
+      error,
+      cause: Object.assign(new Error(error), { status: res.status }),
+    };
   }
 
   let body: unknown;
   try {
     body = await res.json();
   } catch (err) {
-    return { ok: false, error: feedFailure(err) };
+    return { ok: false, error: feedFailure(err), cause: err };
   }
   if (!Array.isArray(body)) {
     return { ok: false, error: 'could not read the release feed' };

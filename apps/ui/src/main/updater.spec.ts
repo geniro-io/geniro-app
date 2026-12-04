@@ -59,10 +59,12 @@ describe('fetchLatestRelease', () => {
         zip: {
           name: 'Geniro-1.4.0-arm64-mac.zip',
           url: 'https://example.test/download/Geniro-1.4.0-arm64-mac.zip',
+          size: null,
         },
         checksums: {
           name: 'SHA256SUMS.txt',
           url: 'https://example.test/download/SHA256SUMS.txt',
+          size: null,
         },
       },
       // The newest tag and the newest installable one are the same release
@@ -231,6 +233,7 @@ describe('fetchLatestRelease', () => {
     expect(lookup).toEqual({
       ok: false,
       error: 'release feed returned HTTP 503',
+      cause: expect.objectContaining({ status: 503 }),
     });
   });
 
@@ -257,6 +260,7 @@ describe('fetchLatestRelease', () => {
     expect(lookup).toEqual({
       ok: false,
       error: 'GitHub did not answer within 10s',
+      cause: timedOut.reason,
     });
   });
 

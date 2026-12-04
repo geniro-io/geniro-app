@@ -21,6 +21,8 @@ export interface UpdateController {
   install: () => Promise<void>;
   /** Restart into an update that has finished installing (`ready`). */
   relaunch: () => Promise<void>;
+  /** Run again what failed last: a check re-checks, anything later re-installs. */
+  retry: () => Promise<void>;
 }
 
 export function useUpdateState(): UpdateController {
@@ -58,14 +60,18 @@ export function useUpdateState(): UpdateController {
    * that visibly does nothing.
    */
   const run = useLatestCallback(
-    async (call: () => Promise<UpdateState>): Promise<void> => {
+    async (call: () => Promise<UpdateState>): Promise<UpdateState | null> => {
       try {
-        setState(await call());
+        const next = await call();
+        setState(next);
+        return next;
       } catch (err) {
         setState((prev) => ({
           version: null,
           currentVersion: '',
           canInstall: false,
+          lastFailure: null,
+          environment: { os: '', arch: '', installPath: null, logPath: '' },
           ...prev,
           phase: 'error',
           // The CHANNEL failed, not a phase of the update — a window torn down
@@ -78,25 +84,38 @@ export function useUpdateState(): UpdateController {
           progress: null,
           message: err instanceof Error ? err.message : String(err),
         }));
+        return null;
       }
     },
     [],
   );
 
-  const check = useLatestCallback(
-    () => run(() => window.geniro.checkForUpdates()),
-    [run],
-  );
+  const check = useLatestCallback(async () => {
+    await run(() => window.geniro.checkForUpdates());
+  }, [run]);
 
-  const install = useLatestCallback(
-    () => run(() => window.geniro.installUpdate()),
-    [run],
-  );
+  const install = useLatestCallback(async () => {
+    await run(() => window.geniro.installUpdate());
+  }, [run]);
 
-  const relaunch = useLatestCallback(
-    () => run(() => window.geniro.relaunchForUpdate()),
-    [run],
-  );
+  const relaunch = useLatestCallback(async () => {
+    await run(() => window.geniro.relaunchForUpdate());
+  }, [run]);
 
-  return { state, check, install, relaunch };
+  const retry = useLatestCallback(async () => {
+    const offered =
+      state !== null &&
+      state.lastFailure?.step !== 'check' &&
+      (state.phase === 'error' || state.phase === 'available');
+    if (offered) {
+      await install();
+      return;
+    }
+    const next = await run(() => window.geniro.checkForUpdates());
+    if (next?.phase === 'available' && next.canInstall) {
+      await install();
+    }
+  }, [state, run, install]);
+
+  return { state, check, install, relaunch, retry };
 }

@@ -36,7 +36,9 @@ export class DownloadHttpError extends Error {
   }
 }
 
-export class DownloadStalledError extends Error {}
+export class DownloadStalledError extends Error {
+  override name = 'DownloadStalledError';
+}
 
 /**
  * The caller's abandon signal and the step's own limits, as one signal.

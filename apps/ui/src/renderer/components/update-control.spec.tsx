@@ -24,9 +24,11 @@ function render(update: FooterUpdate): {
   el: HTMLDivElement;
   onInstall: ReturnType<typeof vi.fn>;
   onRelaunch: ReturnType<typeof vi.fn>;
+  onShowDetails: ReturnType<typeof vi.fn>;
 } {
   const onInstall = vi.fn();
   const onRelaunch = vi.fn();
+  const onShowDetails = vi.fn();
   container = document.createElement('div');
   document.body.append(container);
   root = createRoot(container);
@@ -36,10 +38,11 @@ function render(update: FooterUpdate): {
         update={update}
         onInstall={onInstall}
         onRelaunch={onRelaunch}
+        onShowDetails={onShowDetails}
       />,
     ),
   );
-  return { el: container, onInstall, onRelaunch };
+  return { el: container, onInstall, onRelaunch, onShowDetails };
 }
 
 const press = (el: HTMLElement): void => {
@@ -113,8 +116,8 @@ describe('UpdateControl', () => {
     );
   });
 
-  it('marks a failed install with a crimson glyph alone, keeping its words neutral, and retries on a press', () => {
-    const { el, onInstall } = render({
+  it('marks a failed install with a crimson glyph alone, keeping its words neutral, and opens its details on a press', () => {
+    const { el, onInstall, onShowDetails } = render({
       kind: 'error',
       label: 'Update failed · Retry',
       title: 'The checksum did not match',
@@ -126,7 +129,8 @@ describe('UpdateControl', () => {
       'text-destructive',
     );
     press(el);
-    expect(onInstall).toHaveBeenCalledTimes(1);
+    expect(onShowDetails).toHaveBeenCalledTimes(1);
+    expect(onInstall).not.toHaveBeenCalled();
   });
 
   it('reads a version this install cannot apply as text, not a button', () => {

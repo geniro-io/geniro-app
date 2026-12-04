@@ -138,6 +138,7 @@ import {
 import { showInFinder } from './show-in-finder';
 import { type RunStartDeps, startCardPress } from './task-run-start';
 import type { TerminalSessions } from './terminal-sessions';
+import { openUpdateLog } from './update-log';
 import type { UpdateService } from './update-service';
 import { reportMainLog } from './window-diagnostics';
 import {
@@ -692,6 +693,11 @@ export function registerIpc(
     IPC.relaunchForUpdate,
     denyRemotely('quits and relaunches the app on the computer running geniro'),
     () => updates.relaunch(),
+  );
+  handle(
+    IPC.openUpdateLog,
+    denyRemotely('opens a file on the computer running geniro'),
+    () => openUpdateLog(),
   );
 
   // Reads answer the same to every caller. Every write is the desktop's alone:

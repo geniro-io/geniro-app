@@ -5,18 +5,33 @@ import { app, BrowserWindow } from 'electron';
 import {
   IPC,
   UPDATE_COMMAND,
+  type UpdateEnvironment,
+  type UpdateFailure,
   type UpdatePhase,
   type UpdateState,
+  type UpdateStep,
 } from '../shared/contracts';
+import {
+  classifyUpdateError,
+  UpdateFailureError,
+} from '../shared/update-failure';
 import { isNewerVersion } from '../shared/version';
 import {
   applyStagedUpdate,
+  bundleWriteProblem,
   canWriteBundle,
   type InstallInput,
+  type InstallStage,
   resolveBundlePath,
   stageUpdate,
   sweepUpdateDebris,
 } from './update-installer';
+import { appendUpdateLog, updateLogPath } from './update-log';
+import {
+  UPDATE_RECORD_FILE,
+  updateRecordFile,
+  type UpdateRecordStore,
+} from './update-record';
 import {
   fetchLatestRelease,
   type LatestRelease,
@@ -73,14 +88,14 @@ const LAUNCH_CHECK_DELAY_MS = 8_000;
  * moving becomes one of them.
  *
  * The download's is a STALL budget rather than a total: it is re-armed by every
- * progress callback, so a 150MB transfer over a bad connection can take as long
+ * progress callback, so a ~276MB transfer over a bad connection can take as long
  * as it takes while one that never starts still gives up. Three minutes because
  * the checksum fetch ahead of the first byte carries a 60s budget of its own.
  *
  * The other two are flat totals — neither reports progress. `checking` is a
  * metadata call the feed already bounds at 10s, so 60s here is a backstop for a
  * promise that never settles AT ALL rather than a slow answer; `installing` is
- * two `ditto` passes over ~150MB, normally well under a minute.
+ * two `ditto` passes over the ~830MB bundle, normally well under a minute.
  */
 const CHECK_DEADLINE_MS = 60_000;
 const DOWNLOAD_STALL_MS = 3 * 60_000;
@@ -143,10 +158,20 @@ export interface UpdateServiceDeps {
   /** Put the staged release in place. Only ever called at quit. */
   apply: (bundlePath: string) => Promise<void>;
   canWrite: (bundlePath: string) => Promise<boolean>;
+  /** Why the bundle cannot be replaced, asked once `canWrite` said it cannot. */
+  writeProblem?: (bundlePath: string) => Promise<UpdateFailureError | null>;
+  /** The outcome of the last put-in-place, kept across the quit that runs it. */
+  record?: UpdateRecordStore;
+  environment?: () => UpdateEnvironment;
+  now?: () => Date;
   /** Quit, and come back up on the release the quit puts in place. */
   relaunch: () => void;
   /** Remove what previous updates left on disk; resolves with what it removed. */
-  sweep: (input: { workDir: string; bundlePath: string }) => Promise<string[]>;
+  sweep: (input: {
+    workDir: string;
+    bundlePath: string;
+    currentVersion: string;
+  }) => Promise<string[]>;
   /** Push the new state at every renderer. */
   broadcast: (state: UpdateState) => void;
   /** Write one line where a user can read it back — see {@link UpdateLog}. */
@@ -156,6 +181,17 @@ export interface UpdateServiceDeps {
   checkDeadlineMs?: number;
   downloadStallMs?: number;
   installDeadlineMs?: number;
+}
+
+const STAGE_STEP: Record<InstallStage, UpdateStep> = {
+  downloading: 'download',
+  verifying: 'verify',
+  unpacking: 'unpack',
+  staging: 'stage',
+};
+
+function seconds(ms: number): string {
+  return `${(ms / 1000).toFixed(1)}s`;
 }
 
 export class UpdateService {
@@ -198,6 +234,16 @@ export class UpdateService {
    * the bundle it was staged FOR, and because nothing a check does may drop it.
    */
   private staged: { bundlePath: string; version: string } | null = null;
+  /** The step of the attempt in flight, for the log's durations and a failure's step. */
+  private step: {
+    name: UpdateStep;
+    version: string | null;
+    startedAt: number;
+  } | null = null;
+  /** The version this launch is the first run of, once {@link restoreLastAttempt} saw it put in place. */
+  private justApplied: string | null = null;
+  /** A scheduled check's last failure, so an offline machine logs it once rather than every five minutes. */
+  private lastQuietFailure: string | null = null;
 
   constructor(private readonly deps: UpdateServiceDeps) {
     this.state = {
@@ -210,6 +256,13 @@ export class UpdateService {
       currentVersion: deps.currentVersion(),
       canInstall: false,
       failedPhase: null,
+      lastFailure: null,
+      environment: deps.environment?.() ?? {
+        os: 'unknown',
+        arch: process.arch,
+        installPath: deps.bundlePath(),
+        logPath: '',
+      },
     };
   }
 
@@ -298,19 +351,42 @@ export class UpdateService {
     try {
       if (announce) {
         this.emit({ phase: 'checking', message: null, progress: null });
+        this.enterStep('check', null);
       }
       const lookup = await this.deps.fetchLatest();
       if (this.abandoned(attempt)) {
         return this.state;
       }
       if (!lookup.ok) {
-        this.deps.log('warn', `the update check failed: ${lookup.error}`, {
+        const cause = lookup.cause ?? new Error(lookup.error);
+        if (!announce) {
+          const { reason, code } = classifyUpdateError(cause, 'check');
+          const key = `${reason}/${code ?? ''}`;
+          if (key === this.lastQuietFailure) {
+            return this.state;
+          }
+          this.lastQuietFailure = key;
+        }
+        const failure = this.failure(cause, 'check', null, {
           kind: 'update-check-failed',
+          level: 'warn',
+          quiet: !announce,
         });
         return announce
-          ? this.emit({ phase: 'error', message: lookup.error })
+          ? this.emit({
+              phase: 'error',
+              message: failure.error,
+              lastFailure: failure,
+            })
           : this.state;
       }
+      if (announce) {
+        this.finishStep();
+        if (this.state.lastFailure?.step === 'check') {
+          this.emit({ lastFailure: null });
+        }
+      }
+      this.lastQuietFailure = null;
       const { release } = lookup;
       const current = this.deps.currentVersion();
       if (!isNewerVersion(release.version, current)) {
@@ -371,6 +447,11 @@ export class UpdateService {
     // by then, not `available` — and overwrite a running download with "there
     // is no update ready to install".
     if (this.busy) {
+      this.deps.log(
+        'info',
+        `an update was asked for while one is already in progress (${this.state.phase})`,
+        { kind: 'update-already-running', phase: this.state.phase },
+      );
       return this.state;
     }
     const release = this.release;
@@ -394,20 +475,33 @@ export class UpdateService {
     const aborter = new AbortController();
     this.aborter = aborter;
     try {
+      this.deps.log(
+        'info',
+        `updating Geniro ${this.deps.currentVersion()} to ${release.version}`,
+        { kind: 'update-install-started', version: release.version },
+      );
+      this.enterStep('download', release.version);
       const bundlePath = this.deps.bundlePath();
       if (!bundlePath || !(await this.resolveCanInstall())) {
+        const problem =
+          (bundlePath && (await this.writeProblem(bundlePath))) ??
+          new UpdateFailureError(
+            'not-installable-location',
+            'this copy of Geniro is not running from an app bundle it can replace',
+            bundlePath ? { path: bundlePath } : {},
+          );
+        const failure = this.failure(problem, 'download', release.version, {
+          kind: 'update-install-failed',
+        });
         return this.emit({
           phase: 'error',
           message: `this copy of Geniro cannot replace itself — update with: ${UPDATE_COMMAND}`,
+          lastFailure: failure,
         });
       }
       if (this.abandoned(attempt)) {
         return this.state;
       }
-      this.deps.log('info', `downloading Geniro ${release.version}`, {
-        kind: 'update-install-started',
-        version: release.version,
-      });
       this.emit({ phase: 'downloading', progress: 0, message: null });
       await this.deps.install({
         release,
@@ -415,7 +509,14 @@ export class UpdateService {
         workDir: this.deps.workDir(),
         signal: aborter.signal,
         onStage: (stage) => {
-          if (this.abandoned(attempt) || stage !== 'installing') {
+          if (this.abandoned(attempt)) {
+            return;
+          }
+          const step = STAGE_STEP[stage];
+          if (this.step?.name !== step) {
+            this.enterStep(step, release.version);
+          }
+          if (stage === 'downloading' || this.state.phase === 'installing') {
             return;
           }
           // A different budget for a different kind of wait: `ditto` reports
@@ -433,7 +534,7 @@ export class UpdateService {
           // the whole transfer, so a watchdog fed by the published `progress`
           // would give up on a download that was streaming perfectly.
           this.armWatchdog(attempt, stall, downloadStalled(stall));
-          // Whole percents only: a 150MB download fires thousands of chunk
+          // Whole percents only: a ~276MB download fires thousands of chunk
           // events, and every one of them would be an IPC message and a React
           // render for a bar that cannot show the difference.
           const next =
@@ -457,22 +558,26 @@ export class UpdateService {
         // words about the stall rather than about an AbortError.
         return this.state;
       }
-      const message = `${err instanceof Error ? err.message : String(err)} — you can still update with: ${UPDATE_COMMAND}`;
-      this.deps.log(
-        'error',
-        `the update to ${release.version} failed: ${message}`,
-        {
-          kind: 'update-install-failed',
-          version: release.version,
-        },
+      const failure = this.failure(
+        err,
+        this.step?.name ?? 'download',
+        release.version,
+        { kind: 'update-install-failed' },
       );
-      return this.emit({ phase: 'error', progress: null, message });
+      return this.emit({
+        phase: 'error',
+        progress: null,
+        message: `${failure.error} — you can still update with: ${UPDATE_COMMAND}`,
+        lastFailure: failure,
+      });
     } finally {
       // Released on EVERY path out of the try, including the early returns:
       // leaving it latched would refuse every further check and press for the
       // rest of the launch.
       this.settle(attempt);
     }
+    this.finishStep();
+    this.deps.record?.clear();
     this.deps.log(
       'info',
       `Geniro ${release.version} is staged — it is put in place when the app quits`,
@@ -490,6 +595,7 @@ export class UpdateService {
       progress: null,
       message: null,
       currentVersion: release.version,
+      lastFailure: null,
     });
   }
 
@@ -530,21 +636,100 @@ export class UpdateService {
       return false;
     }
     this.staged = null;
+    const record = {
+      fromVersion: this.deps.currentVersion(),
+      toVersion: staged.version,
+      at: this.now().toISOString(),
+    };
+    this.deps.record?.write({ ...record, status: 'applying', failure: null });
+    this.enterStep('apply', staged.version);
     try {
       await this.deps.apply(staged.bundlePath);
+      this.finishStep();
+      this.deps.record?.write({ ...record, status: 'applied', failure: null });
       this.deps.log('info', `put Geniro ${staged.version} in place`, {
         kind: 'update-applied',
         version: staged.version,
       });
       return true;
     } catch (err) {
-      this.deps.log(
-        'error',
-        `Geniro ${staged.version} could not be put in place: ${err instanceof Error ? err.message : String(err)}`,
-        { kind: 'update-apply-failed', version: staged.version },
-      );
+      const failure = this.failure(err, 'apply', staged.version, {
+        kind: 'update-apply-failed',
+      });
+      this.deps.record?.write({ ...record, status: 'failed', failure });
       return false;
     }
+  }
+
+  /**
+   * Read what the last quit's put-in-place left behind, at launch.
+   *
+   * A failure there happened with no window open and the daemon gone, so this
+   * is the only way the user ever hears of it.
+   */
+  restoreLastAttempt(): void {
+    const record = this.deps.record?.read() ?? null;
+    if (record === null) {
+      return;
+    }
+    const running = this.deps.currentVersion();
+    if (!isNewerVersion(record.toVersion, running)) {
+      this.deps.record?.clear();
+      if (running === record.toVersion) {
+        this.justApplied = record.toVersion;
+      }
+      this.deps.log(
+        'info',
+        `now running Geniro ${running}; the last update was to ${record.toVersion} from ${record.fromVersion}`,
+        { kind: 'update-relaunched', version: running },
+      );
+      return;
+    }
+    const failure: UpdateFailure =
+      record.status === 'failed' && record.failure !== null
+        ? record.failure
+        : {
+            ...classifyUpdateError(
+              new Error(
+                record.status === 'applying'
+                  ? `Geniro quit before ${record.toVersion} was put in place`
+                  : `Geniro ${record.toVersion} was put in place, but this launch runs ${running}`,
+              ),
+              'apply',
+            ),
+            step: 'apply',
+            at: record.at,
+            fromVersion: record.fromVersion,
+            toVersion: record.toVersion,
+          };
+    if (record.status !== 'failed') {
+      this.deps.record?.write({ ...record, status: 'failed', failure });
+    }
+    this.deps.log(
+      'error',
+      `the previous update to ${record.toVersion} did not take: ${failure.reason}: ${failure.error}`,
+      { kind: 'update-apply-failed', version: record.toVersion },
+    );
+    this.emit({ lastFailure: failure });
+  }
+
+  /**
+   * The daemon of the first launch after an update failed to start. Only a
+   * migration failure is pinned on the update: anything else has its own
+   * surface and its own cause.
+   */
+  noteMigrationFailure(message: string): void {
+    const version = this.justApplied;
+    if (version === null) {
+      return;
+    }
+    const failure = this.failure(
+      new UpdateFailureError('migration-failed', message),
+      'relaunch',
+      version,
+      { kind: 'update-relaunch-failed' },
+    );
+    this.emit({ lastFailure: failure });
   }
 
   /**
@@ -574,6 +759,7 @@ export class UpdateService {
     const removed = await this.deps.sweep({
       workDir: this.deps.workDir(),
       bundlePath,
+      currentVersion: this.deps.currentVersion(),
     });
     if (removed.length > 0) {
       this.deps.log(
@@ -644,16 +830,105 @@ export class UpdateService {
       this.busy = false;
       this.aborter?.abort(new Error(timedOut));
       this.aborter = null;
-      this.deps.log('error', timedOut, {
-        kind: 'update-timed-out',
-        phase: this.state.phase,
-      });
+      const failure = this.failure(
+        new UpdateFailureError('timeout', timedOut),
+        this.step?.name ?? 'check',
+        this.state.version,
+        {
+          kind: 'update-timed-out',
+          context: { phase: this.state.phase },
+          quiet,
+        },
+      );
       if (!quiet) {
-        this.emit({ phase: 'error', progress: null, message: timedOut });
+        this.emit({
+          phase: 'error',
+          progress: null,
+          message: timedOut,
+          lastFailure: failure,
+        });
       }
     }, ms);
     // Never the reason this process stays alive.
     this.watchdog.unref?.();
+  }
+
+  private now(): Date {
+    return this.deps.now?.() ?? new Date();
+  }
+
+  private writeProblem(bundlePath: string): Promise<UpdateFailureError | null> {
+    return this.deps.writeProblem?.(bundlePath) ?? Promise.resolve(null);
+  }
+
+  private enterStep(step: UpdateStep, version: string | null): void {
+    this.finishStep();
+    this.step = { name: step, version, startedAt: this.now().getTime() };
+    this.deps.log(
+      'info',
+      `${step}: started${version ? ` (Geniro ${version})` : ''}`,
+      { kind: 'update-step-started', step, ...(version ? { version } : {}) },
+    );
+  }
+
+  private finishStep(): void {
+    const step = this.step;
+    if (step === null) {
+      return;
+    }
+    this.step = null;
+    const ms = this.now().getTime() - step.startedAt;
+    this.deps.log('info', `${step.name}: done in ${seconds(ms)}`, {
+      kind: 'update-step-finished',
+      step: step.name,
+      durationMs: String(ms),
+      ...(step.version ? { version: step.version } : {}),
+    });
+  }
+
+  /** Classify a failure, write its log line, and close the step it ended. */
+  private failure(
+    err: unknown,
+    step: UpdateStep,
+    toVersion: string | null,
+    {
+      kind,
+      level = 'error',
+      context = {},
+      quiet = false,
+    }: {
+      kind: string;
+      level?: 'warn' | 'error';
+      context?: Record<string, string>;
+      quiet?: boolean;
+    },
+  ): UpdateFailure {
+    const started = this.step?.name === step ? this.step.startedAt : null;
+    this.step = null;
+    const classified = classifyUpdateError(err, step);
+    const at = this.now();
+    const after =
+      started === null ? '' : ` after ${seconds(at.getTime() - started)}`;
+    this.deps.log(
+      level,
+      `${step}: failed${after}${quiet ? ' (scheduled check)' : ''} — ${classified.reason}: ${classified.error}`,
+      {
+        ...context,
+        kind,
+        step,
+        reason: classified.reason,
+        ...(classified.code ? { code: classified.code } : {}),
+        ...(classified.path ? { path: classified.path } : {}),
+        ...(toVersion ? { version: toVersion } : {}),
+      },
+    );
+    return {
+      ...classified,
+      step,
+      at: at.toISOString(),
+      fromVersion: this.deps.currentVersion(),
+      toVersion,
+    };
   }
 
   private disarmWatchdog(): void {
@@ -730,17 +1005,32 @@ export function createUpdateService(
   log: UpdateLog,
   beforeRelaunch: () => void = () => undefined,
 ): UpdateService {
+  const logPath = updateLogPath();
+  const workDir = (): string => join(app.getPath('userData'), 'updates');
   return new UpdateService({
     currentVersion: () => app.getVersion(),
     isPackaged: () => app.isPackaged,
     bundlePath: () => resolveBundlePath(app.getPath('exe')),
-    workDir: () => join(app.getPath('userData'), 'updates'),
+    workDir,
     fetchLatest: fetchLatestRelease,
     install: stageUpdate,
     apply: applyStagedUpdate,
     canWrite: canWriteBundle,
+    writeProblem: bundleWriteProblem,
+    record: updateRecordFile(() => join(workDir(), UPDATE_RECORD_FILE)),
+    environment: () => ({
+      os: `macOS ${process.getSystemVersion()}`,
+      arch: app.runningUnderARM64Translation
+        ? `${process.arch} (Rosetta)`
+        : process.arch,
+      installPath: resolveBundlePath(app.getPath('exe')),
+      logPath,
+    }),
     sweep: sweepUpdateDebris,
-    log,
+    log: (level, message, context) => {
+      appendUpdateLog(logPath, level, message, context);
+      log(level, message, context);
+    },
     relaunch: () => {
       // The quit is what puts the staged release in place (`will-quit` in
       // `index.ts`), and Electron spawns the replacement only after this

@@ -1,9 +1,20 @@
 import { execFile } from 'node:child_process';
 import { constants } from 'node:fs';
-import { access, mkdir, mkdtemp, readdir, rename, rm } from 'node:fs/promises';
+import {
+  access,
+  mkdir,
+  mkdtemp,
+  readdir,
+  rename,
+  rm,
+  stat,
+  statfs,
+} from 'node:fs/promises';
 import { basename, dirname, join, resolve } from 'node:path';
 import { promisify } from 'node:util';
 
+import { UpdateFailureError } from '../shared/update-failure';
+import { isNewerVersion } from '../shared/version';
 import {
   type DownloadProgress,
   downloadTo,
@@ -40,8 +51,19 @@ const execFileAsync = promisify(execFile);
 const DITTO = '/usr/bin/ditto';
 const XATTR = '/usr/bin/xattr';
 
-/** A download is a ~150MB transfer; a check's 10s budget makes no sense here. */
-const DOWNLOAD_TIMEOUT_MS = 15 * 60_000;
+/**
+ * No bytes for this long aborts the download. A stall budget rather than a
+ * total: the archive is ~276MB (v1.393.0), and any total short enough to catch
+ * a dead connection fails every slow one that is still moving.
+ */
+const DOWNLOAD_STALL_MS = 2 * 60_000;
+
+/**
+ * How much bigger the unpacked bundle is than its zip — measured on v1.393.0:
+ * 276MB archive, 831MB `Geniro.app`. The unpack and the staged copy each take
+ * that much.
+ */
+const UNPACKED_TO_ARCHIVE = 3.1;
 
 /**
  * Removing a freshly-written `.app` tree races macOS itself.
@@ -140,6 +162,11 @@ function removeTree(path: string): Promise<void> {
 const SCRATCH_PREFIX = 'update-';
 const BACKUP_SUFFIX = '.old-';
 const STAGED_SUFFIX = '.new-';
+/**
+ * `<workDir>/partial-<version>/` holds a download until it is staged, so a retry
+ * after any later failure reuses the bytes; another version's is removed.
+ */
+const PARTIAL_PREFIX = 'partial-';
 
 /**
  * Delete a tree we own, and never let the deletion be the thing that fails.
@@ -167,13 +194,13 @@ async function discard(path: string): Promise<boolean> {
 export type InstallProgress = DownloadProgress;
 
 /**
- * Which half of the install is running.
+ * Which step of the install is running.
  *
- * The download reports a fraction; the unpack-and-swap cannot (`ditto` gives no
- * progress), so it says only that it has started — a bar frozen at 100% for the
- * half-minute a 150MB copy takes reads as a hung update.
+ * The download reports a fraction; the rest cannot (`ditto` gives no progress),
+ * so each says only that it has started.
  */
-export type InstallStage = 'downloading' | 'installing';
+export type InstallStage =
+  'downloading' | 'verifying' | 'unpacking' | 'staging';
 
 export interface InstallInput {
   release: LatestRelease;
@@ -194,6 +221,9 @@ export interface InstallInput {
   signal?: AbortSignal;
   onStage?: (stage: InstallStage) => void;
   onProgress?: (progress: InstallProgress) => void;
+  /** Free bytes on the volume holding a path. Defaults to `statfs`. */
+  freeBytes?: (path: string) => Promise<number>;
+  stallTimeoutMs?: number;
 }
 
 /**
@@ -233,6 +263,122 @@ export async function canWriteBundle(bundlePath: string): Promise<boolean> {
   } catch {
     return false;
   }
+}
+
+/**
+ * Why this process cannot replace that bundle, or null when it can.
+ *
+ * A read-only volume (a disk image, a network share) is a place to move the
+ * app out of; a permission refusal is the folder's owner or macOS's App
+ * Management protection.
+ */
+export async function bundleWriteProblem(
+  bundlePath: string,
+): Promise<UpdateFailureError | null> {
+  for (const path of [dirname(bundlePath), bundlePath]) {
+    try {
+      await access(path, constants.W_OK);
+    } catch (err) {
+      const code = (err as NodeJS.ErrnoException).code ?? 'EACCES';
+      return new UpdateFailureError(
+        code === 'EROFS' ? 'not-installable-location' : 'no-permission',
+        `${path} is not writable by this user (${code})`,
+        { code, path },
+      );
+    }
+  }
+  return null;
+}
+
+async function freeBytesOf(path: string): Promise<number> {
+  const { bavail, bsize } = await statfs(path);
+  return bavail * bsize;
+}
+
+async function sizeOf(path: string): Promise<number> {
+  try {
+    return (await stat(path)).size;
+  } catch {
+    return 0;
+  }
+}
+
+async function sameVolume(a: string, b: string): Promise<boolean> {
+  try {
+    const [left, right] = await Promise.all([stat(a), stat(b)]);
+    return left.dev === right.dev;
+  } catch {
+    return true;
+  }
+}
+
+/**
+ * Refuse before the first byte when a volume cannot hold the update: the rest
+ * of the archive and its unpacked copy under `workDir`, the staged bundle
+ * beside the app. Skipped when the feed did not say how big the archive is.
+ */
+async function ensureDiskSpace({
+  release,
+  bundlePath,
+  workDir,
+  archive,
+  freeBytes,
+}: {
+  release: LatestRelease;
+  bundlePath: string;
+  workDir: string;
+  archive: string;
+  freeBytes: (path: string) => Promise<number>;
+}): Promise<void> {
+  const size = release.zip.size;
+  if (size === null) {
+    return;
+  }
+  const bundleBytes = Math.ceil(size * UNPACKED_TO_ARCHIVE);
+  const forWork = Math.max(0, size - (await sizeOf(archive))) + bundleBytes;
+  const appDir = dirname(bundlePath);
+  const needs: [string, number][] = (await sameVolume(workDir, appDir))
+    ? [[workDir, forWork + bundleBytes]]
+    : [
+        [workDir, forWork],
+        [appDir, bundleBytes],
+      ];
+  for (const [path, needed] of needs) {
+    const free = await freeBytes(path);
+    if (free < needed) {
+      throw new UpdateFailureError(
+        'disk-full',
+        `the update needs ${needed} bytes on the volume of ${path}, and ${free} are free`,
+        { code: 'ENOSPC', path, neededBytes: needed, freeBytes: free },
+      );
+    }
+  }
+}
+
+/** Partial downloads of versions no newer than the running one. */
+async function outdatedPartials(
+  workDir: string,
+  currentVersion: string,
+): Promise<string[]> {
+  const entries = await readdir(workDir).catch(() => [] as string[]);
+  return entries
+    .filter(
+      (name) =>
+        name.startsWith(PARTIAL_PREFIX) &&
+        !isNewerVersion(name.slice(PARTIAL_PREFIX.length), currentVersion),
+    )
+    .map((name) => join(workDir, name));
+}
+
+/** Partial downloads of any version other than `keep`. */
+async function stalePartials(workDir: string, keep: string): Promise<string[]> {
+  const entries = await readdir(workDir).catch(() => [] as string[]);
+  return entries
+    .filter(
+      (name) =>
+        name.startsWith(PARTIAL_PREFIX) && name !== `${PARTIAL_PREFIX}${keep}`,
+    )
+    .map((name) => join(workDir, name));
 }
 
 /**
@@ -294,16 +440,20 @@ async function staleSiblings(bundlePath: string): Promise<string[]> {
 export async function sweepUpdateDebris({
   workDir,
   bundlePath,
+  currentVersion,
 }: {
   workDir: string;
   /** The `.app` being updated — its backups and stagings live beside it. */
   bundlePath: string;
+  /** A partial download of this version or an older one can never be installed. */
+  currentVersion: string;
 }): Promise<string[]> {
-  const [scratch, siblings] = await Promise.all([
+  const [scratch, siblings, partials] = await Promise.all([
     staleScratch(workDir),
     staleSiblings(bundlePath),
+    outdatedPartials(workDir, currentVersion),
   ]);
-  const paths = [...scratch, ...siblings];
+  const paths = [...scratch, ...siblings, ...partials];
   const gone = await Promise.all(paths.map(discard));
   // What was REMOVED, not what was attempted. The caller logs this line, and it
   // is the only record a user has of the sweep — a path it names while the
@@ -337,9 +487,9 @@ export function stagedBundlePath(bundlePath: string): string {
  * requires lazily from `Resources/daemon`. So the swap waits for
  * {@link applyStagedUpdate}, at quit.
  *
- * Everything else it wrote is cleaned up on both paths — a failed update must
- * not leave a gigabyte of half-downloaded release in Application Support or a
- * half-copied bundle beside the app.
+ * The archive is kept under a per-version folder until it is unpacked, so a
+ * retry after a stalled or cut-off download continues from the bytes already
+ * on disk instead of starting over.
  */
 export async function stageUpdate({
   release,
@@ -348,53 +498,75 @@ export async function stageUpdate({
   signal,
   onStage,
   onProgress,
+  freeBytes = freeBytesOf,
+  stallTimeoutMs = DOWNLOAD_STALL_MS,
 }: InstallInput): Promise<void> {
   if (!release.checksums) {
-    throw new Error(
+    throw new UpdateFailureError(
+      'missing-checksums',
       `release v${release.version} publishes no SHA256SUMS.txt — refusing to install a download nothing can verify`,
     );
   }
-  if (!(await canWriteBundle(bundlePath))) {
-    throw new Error(`${bundlePath} is not writable by this user`);
+  const unwritable = await bundleWriteProblem(bundlePath);
+  if (unwritable) {
+    throw unwritable;
   }
 
   await mkdir(workDir, { recursive: true });
-  // Whatever an earlier run could not delete. `discard` swallows its own
-  // failure, which is right — but only because the next install sweeps up
-  // after it, or a directory macOS was holding open for a second would sit in
-  // Application Support with a release zip in it for good.
   await Promise.all((await staleScratch(workDir)).map(discard));
+  await Promise.all(
+    (await stalePartials(workDir, release.version)).map(discard),
+  );
+  const partialDir = join(workDir, `${PARTIAL_PREFIX}${release.version}`);
+  await mkdir(partialDir, { recursive: true });
+  const archive = join(partialDir, release.zip.name);
+  await ensureDiskSpace({ release, bundlePath, workDir, archive, freeBytes });
+
+  const expected = parseChecksums(
+    await fetchText(release.checksums.url, signal),
+  ).get(release.zip.name);
+  if (!expected) {
+    throw new UpdateFailureError(
+      'missing-checksums',
+      `SHA256SUMS.txt carries no entry for ${release.zip.name}`,
+    );
+  }
+
+  onStage?.('downloading');
+  const actual = await downloadTo(release.zip.url, archive, {
+    onProgress,
+    signal,
+    stallTimeoutMs,
+    resume: true,
+  });
+  onStage?.('verifying');
+  if (actual !== expected) {
+    await discard(partialDir);
+    throw new UpdateFailureError(
+      'checksum-mismatch',
+      `checksum mismatch for ${release.zip.name} — the download does not match the published release`,
+      { path: archive },
+    );
+  }
+
   const scratch = await mkdtemp(join(workDir, SCRATCH_PREFIX));
   try {
-    const expected = parseChecksums(
-      await fetchText(release.checksums.url, signal),
-    ).get(release.zip.name);
-    if (!expected) {
-      throw new Error(
-        `SHA256SUMS.txt carries no entry for ${release.zip.name}`,
-      );
-    }
-
-    const archive = join(scratch, release.zip.name);
-    onStage?.('downloading');
-    const actual = await downloadTo(release.zip.url, archive, {
-      onProgress,
-      signal,
-      timeoutMs: DOWNLOAD_TIMEOUT_MS,
-    });
-    if (actual !== expected) {
-      throw new Error(
-        `checksum mismatch for ${release.zip.name} — the download does not match the published release`,
-      );
-    }
-
-    onStage?.('installing');
+    onStage?.('unpacking');
     // `ditto -x -k` is what unpacks a macOS app archive with its symlinks,
     // resource forks and permissions intact; `unzip` flattens some of them.
     const unpacked = join(scratch, 'unpacked');
     await execFileAsync(DITTO, ['-x', '-k', archive, unpacked], { signal });
     const unpackedBundle = join(unpacked, basename(bundlePath));
-    await access(unpackedBundle, constants.F_OK);
+    try {
+      await access(unpackedBundle, constants.F_OK);
+    } catch {
+      await discard(partialDir);
+      throw new UpdateFailureError(
+        'corrupt-archive',
+        `${release.zip.name} holds no ${basename(bundlePath)}`,
+        { path: archive },
+      );
+    }
 
     // Copied beside the app rather than left in the scratch: userData need not
     // be the app's volume, and only a same-volume rename can put the bundle in
@@ -402,6 +574,7 @@ export async function stageUpdate({
     // (an earlier attempt the watchdog gave up on) is cleared first, under
     // {@link withoutAsar} — it is a bundle, with an archive to walk into.
     signal?.throwIfAborted();
+    onStage?.('staging');
     const staged = stagedBundlePath(bundlePath);
     await removeTree(staged);
     try {
@@ -419,6 +592,7 @@ export async function stageUpdate({
       await discard(staged);
       throw err;
     }
+    await discard(partialDir);
   } finally {
     await discard(scratch);
   }

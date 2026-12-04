@@ -1214,6 +1214,58 @@ export interface UpdateState {
    * than a sentence saying which command does.
    */
   canInstall: boolean;
+  /** The last update attempt that failed, until a later one succeeds; null when none has. */
+  lastFailure: UpdateFailure | null;
+  /** What "Copy details" reports about this install, read once by main. */
+  environment: UpdateEnvironment;
+}
+
+/** The step of an update that was running when it failed. */
+export type UpdateStep =
+  'check' | 'download' | 'verify' | 'unpack' | 'stage' | 'apply' | 'relaunch';
+
+/** Why an update failed, one class per thing the user can do about it. */
+export type UpdateFailureReason =
+  | 'offline'
+  | 'timeout'
+  | 'proxy-or-certificate'
+  | 'http'
+  | 'disk-full'
+  | 'no-permission'
+  | 'not-installable-location'
+  | 'checksum-mismatch'
+  | 'corrupt-archive'
+  | 'missing-checksums'
+  | 'daemon-not-stopped'
+  | 'migration-failed'
+  | 'already-running'
+  | 'unknown';
+
+export interface UpdateFailure {
+  step: UpdateStep;
+  reason: UpdateFailureReason;
+  /** The error as the system reported it, its causes unfolded. */
+  error: string;
+  /** errno, TLS or undici code, or `HTTP 404`; null when the error carried none. */
+  code: string | null;
+  path: string | null;
+  /** ISO time the attempt failed. */
+  at: string;
+  fromVersion: string;
+  toVersion: string | null;
+  /** Set for `disk-full`: what the update needs and what the volume has. */
+  neededBytes: number | null;
+  freeBytes: number | null;
+}
+
+export interface UpdateEnvironment {
+  /** e.g. `macOS 26.1`. */
+  os: string;
+  /** CPU architecture: `arm64` or `x64`. */
+  arch: string;
+  /** The `.app` this process runs from; null outside a bundle. */
+  installPath: string | null;
+  logPath: string;
 }
 
 /** The one command that updates an install this app cannot replace itself. */
@@ -2245,6 +2297,8 @@ export interface GeniroApi {
    * unless an update is actually `ready`.
    */
   relaunchForUpdate(): Promise<UpdateState>;
+  /** Open the update log (`UpdateEnvironment.logPath`) in the default app. */
+  openUpdateLog(): Promise<{ opened: boolean; reason: string | null }>;
   /** Subscribe to update-state changes (check progress, download progress). */
   onUpdateState(listener: (state: UpdateState) => void): () => void;
   /** Whether the window is in macOS full screen, where the window buttons are hidden; sent on every change and on each load. */
@@ -2793,6 +2847,7 @@ export const IPC = {
   checkForUpdates: 'geniro:checkForUpdates',
   installUpdate: 'geniro:installUpdate',
   relaunchForUpdate: 'geniro:relaunchForUpdate',
+  openUpdateLog: 'geniro:openUpdateLog',
   onUpdateState: 'geniro:onUpdateState',
   onWindowFullScreen: 'geniro:onWindowFullScreen',
   getSearchModelState: 'geniro:getSearchModelState',

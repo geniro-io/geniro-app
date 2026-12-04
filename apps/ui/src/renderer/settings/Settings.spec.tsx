@@ -165,6 +165,13 @@ function updateState(overrides: Partial<UpdateState> = {}): UpdateState {
     currentVersion: '0.1.0',
     canInstall: true,
     failedPhase: null,
+    lastFailure: null,
+    environment: {
+      os: 'macOS 15.0',
+      arch: 'arm64',
+      installPath: '/Applications/Geniro.app',
+      logPath: '/Users/test/Library/Logs/Geniro/update.log',
+    },
     ...overrides,
   };
 }
@@ -975,6 +982,38 @@ describe('Settings updates section', () => {
         b.textContent?.includes('Update now'),
       ),
     ).toBe(false);
+  });
+
+  it('shows the last update attempt that failed, with its way out', async () => {
+    geniro.getUpdateState.mockResolvedValue(
+      updateState({
+        lastFailure: {
+          step: 'download',
+          reason: 'offline',
+          error: 'fetch failed',
+          code: 'ENOTFOUND',
+          path: null,
+          at: '2026-12-04T10:15:00.000Z',
+          fromVersion: '0.1.0',
+          toVersion: '0.2.0',
+          neededBytes: null,
+          freeBytes: null,
+        },
+      }),
+    );
+
+    await mount('general');
+
+    expect(container.textContent).toContain('Last update attempt');
+    expect(container.textContent).toContain(
+      'Downloading Geniro 0.2.0 failed: Geniro could not reach GitHub.',
+    );
+  });
+
+  it('shows no last update attempt when no update has failed', async () => {
+    await mount('general');
+
+    expect(container.textContent).not.toContain('Last update attempt');
   });
 
   it('surfaces a broken channel rather than a button that visibly does nothing', async () => {

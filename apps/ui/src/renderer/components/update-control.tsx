@@ -33,6 +33,7 @@ export function UpdateControl({
   update,
   onInstall,
   onRelaunch,
+  onShowDetails,
 }: {
   /**
    * What to offer, already resolved by the caller.
@@ -41,10 +42,12 @@ export function UpdateControl({
    * itself: this RENDERS the offer, it does not decide there is one.
    */
   update: FooterUpdate;
-  /** Start the download for an `install`, or try again after an `error`. */
+  /** Start the download for an `install`. */
   onInstall?: () => void;
   /** Restart into a bundle that has finished installing (`restart`). */
   onRelaunch?: () => void;
+  /** Show why an `error` happened and what to do about it. */
+  onShowDetails?: () => void;
 }): React.JSX.Element | null {
   if (update.kind === 'none') {
     return null;
@@ -75,7 +78,13 @@ export function UpdateControl({
       // `progress` is a state, not a control: the download is already running
       // and there is nothing a press could add.
       disabled={update.kind === 'progress'}
-      onClick={update.kind === 'restart' ? onRelaunch : onInstall}
+      onClick={
+        update.kind === 'restart'
+          ? onRelaunch
+          : update.kind === 'error'
+            ? onShowDetails
+            : onInstall
+      }
       className={cn(CHIP, TONE[update.kind], 'disabled:cursor-default')}>
       {update.kind === 'restart' ? (
         <RotateCw aria-hidden="true" className="size-[12px] shrink-0" />

@@ -20,6 +20,7 @@ import {
 } from '../../shared/contracts';
 import { type RemoteAccessState, TUNNEL_OFF } from '../../shared/remote';
 import { createPreloadStub } from '../__fixtures__/preload-stub';
+import type * as remoteSessionModule from '../remote/remote-session';
 import { AGENTS_SETTINGS } from '../settings/catalog/agents';
 import { GENERAL_SETTINGS } from '../settings/catalog/general';
 import { INSTRUCTIONS_SETTINGS } from '../settings/catalog/instructions';
@@ -33,6 +34,11 @@ import { SHARING_SETTINGS } from '../settings/catalog/sharing';
 import { THEME_OPTIONS } from '../theme/theme-choice';
 import { OnboardingSettings } from './onboarding-settings';
 import type { SettingsWriteQueue } from './step-row';
+
+vi.mock('../remote/remote-session', async (importOriginal) => ({
+  ...(await importOriginal<typeof remoteSessionModule>()),
+  isRemoteRuntime: () => false,
+}));
 
 (
   globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }

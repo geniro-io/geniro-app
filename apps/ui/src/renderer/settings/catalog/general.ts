@@ -11,6 +11,12 @@ export const GENERAL_SETTINGS = defineSettings('general', {
     label: 'All shortcuts',
     hint: `Geniro uses the same keys as Claude Code: ${primaryKeys('new-thread')} opens a new thread, ${primaryKeys('close-thread')} closes the open one, ${primaryKeys('next-thread')} and ${primaryKeys('previous-thread')} move between threads, ${primaryKeys('toggle-sidebar')} shows or hides the chat list, ${primaryKeys('terminal')} opens the terminal. Show all lists every one; ${primaryKeys('shortcuts')} opens the same list from anywhere.`,
   },
+  runOnboarding: {
+    label: 'Run onboarding again',
+    description:
+      'Walk through setup from the first step. Your settings stay as they are.',
+    hint: 'Opens the setup you saw on first launch, from its first step: bringing your work in, the tour, agents, profiles, settings and where to start. Every step shows what is set now, and nothing changes unless you change it there. Close setup takes you back at any step.',
+  },
   notifications: {
     label: 'Show system notifications',
     description: 'A banner when an agent asks you something or finishes.',

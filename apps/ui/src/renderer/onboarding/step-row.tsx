@@ -11,6 +11,7 @@ import { SettingsPanelRow } from '../components/settings-panel';
 import { Button } from '../components/ui/button';
 import { Expand } from '../components/ui/expand';
 import { ProgressBar } from '../components/ui/progress-bar';
+import { isRemoteRuntime } from '../remote/remote-session';
 import {
   megabytes,
   messageOf,
@@ -32,6 +33,7 @@ export function StepRow({
   error,
   layout,
   disabled = false,
+  macOnly = false,
   children,
 }: {
   entry: CatalogEntry;
@@ -43,15 +45,19 @@ export function StepRow({
   error?: React.ReactNode;
   layout?: 'inline' | 'choice' | 'block';
   disabled?: boolean;
+  /** A setting a paired phone may not change; a catalog `desktopOnly` entry is one already. */
+  macOnly?: boolean;
   children: React.ReactNode;
 }): React.JSX.Element {
   const [why, setWhy] = useState(false);
   const whyId = useId();
+  const locked = (macOnly || entry.desktopOnly === true) && isRemoteRuntime();
   return (
     <div
       data-slot="onboarding-setting"
       data-setting-id={entry.id}
-      className={disabled ? 'opacity-45' : undefined}>
+      data-locked={locked ? 'true' : undefined}
+      className={disabled || locked ? 'opacity-45' : undefined}>
       <SettingsPanelRow
         label={label ?? entry.label}
         htmlFor={htmlFor}
@@ -63,6 +69,9 @@ export function StepRow({
             {note === undefined || note === null ? null : (
               <span className="block">{note}</span>
             )}
+            {locked ? (
+              <span className="block">Change this on your Mac.</span>
+            ) : null}
             <span className="block">
               <Button
                 variant="link"
@@ -76,7 +85,13 @@ export function StepRow({
             </span>
           </>
         }>
-        {children}
+        {locked ? (
+          <fieldset disabled className="contents">
+            {children}
+          </fieldset>
+        ) : (
+          children
+        )}
       </SettingsPanelRow>
       <Expand open={why} id={whyId}>
         <div className="flex flex-col gap-[6px] px-[14px] pb-[10px] text-[12.5px] leading-[1.45] text-muted-foreground">

@@ -228,6 +228,7 @@ function agentOptionsCaps(): unknown {
 
 let container: HTMLDivElement;
 let root: Root | null;
+const runOnboarding = vi.fn<() => void>();
 
 async function mount(
   section?: SettingsSection,
@@ -245,12 +246,14 @@ async function mount(
         section={section}
         memoryWaiting={memoryWaiting}
         onOpenThread={onOpenThread}
+        onRunOnboarding={runOnboarding}
       />,
     );
   });
 }
 
 beforeEach(() => {
+  runOnboarding.mockReset();
   // Packaged FALSE is the dev answer, and it is what makes the inspector's
   // unchosen state resolve to on — the specs below assert on that.
   geniro.getStatus.mockReset().mockResolvedValue({
@@ -598,6 +601,39 @@ async function pickRowAction(kind: string, label: string): Promise<void> {
   });
 }
 
+describe('Settings — run onboarding again', () => {
+  function startButton(): HTMLButtonElement | undefined {
+    return [
+      ...(container
+        .querySelector('[data-setting-id="general.runOnboarding"]')
+        ?.querySelectorAll('button') ?? []),
+    ].find((button) => button.textContent === 'Start');
+  }
+
+  it('asks the shell to open onboarding and writes no setting itself', async () => {
+    await mount('general');
+    geniro.updateSettings.mockClear();
+
+    await act(async () => {
+      startButton()?.click();
+    });
+
+    expect(runOnboarding).toHaveBeenCalledTimes(1);
+    expect(geniro.updateSettings).not.toHaveBeenCalled();
+  });
+
+  it('is offered on a paired phone too', async () => {
+    runtime.remote = true;
+    try {
+      await mount('general');
+
+      expect(startButton()).toBeDefined();
+    } finally {
+      runtime.remote = false;
+    }
+  });
+});
+
 describe('Settings updates section', () => {
   it('seeds the update toggle from persisted settings', async () => {
     await mount('general');
@@ -689,7 +725,11 @@ describe('Settings updates section', () => {
     await act(async () => {
       root?.render(
         <StrictMode>
-          <Settings handle={handle} section="general" />
+          <Settings
+            handle={handle}
+            section="general"
+            onRunOnboarding={runOnboarding}
+          />
         </StrictMode>,
       );
     });
@@ -1410,7 +1450,11 @@ describe('Settings — custom instructions', () => {
             } as unknown as CapabilitiesDto,
             loading: false,
           }}>
-          <Settings handle={handle} section="instructions" />
+          <Settings
+            handle={handle}
+            section="instructions"
+            onRunOnboarding={runOnboarding}
+          />
         </CapabilitiesContext.Provider>,
       );
     });
@@ -2586,6 +2630,7 @@ describe('Settings — sections as separate pages on a phone', () => {
         onSectionChange={setSection}
         sectionOpen={open}
         onSectionOpenChange={setOpen}
+        onRunOnboarding={runOnboarding}
       />
     );
   }
@@ -2675,6 +2720,7 @@ describe('Settings explains itself', () => {
     expect(groups).toEqual([
       'Appearance',
       'Keyboard shortcuts',
+      'Setup',
       'Notifications',
       'Transcript',
       'Archive',
@@ -2730,6 +2776,7 @@ describe('Settings — search across settings', () => {
         sectionOpen={open}
         onSectionOpenChange={setOpen}
         memoryWaiting={memoryWaiting}
+        onRunOnboarding={runOnboarding}
       />
     );
   }

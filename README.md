@@ -76,7 +76,7 @@ bash /tmp/geniro-install.sh
 > [!NOTE]
 > The app is signed but not notarized. Both methods above handle macOS quarantine, so install with one of them. Updates install from inside the app. If an update cannot replace your copy, run `brew upgrade --cask geniro` or the script again.
 
-**First run:** a six-step setup guide says what Geniro is and starts with the choices that bring your work in — shared memory, importing the notes your CLIs already keep, one notebook instead of each CLI's own, and search by meaning — then plays a short animated tour of its main features (chats, your agents, teams, teams on the fly, the command center, the task board, memory and knowledge, lessons and analysis), connects your agent CLIs, sets up profiles, lets you switch the important settings on or off — each with a one-line explanation and a **Why?** — and starts your first chat or team. A missing CLI installs with one press, from onboarding or from Settings. No terminal needed. The tour opens again any time from **Help → Geniro guide**.
+**First run:** a six-step setup guide says what Geniro is and starts with the choices that bring your work in — shared memory, importing the notes your CLIs already keep, one notebook instead of each CLI's own, and search by meaning — then plays a short animated tour of its main features (chats, your agents, teams, teams on the fly, the command center, the task board, memory and knowledge, lessons and analysis), connects your agent CLIs, sets up profiles, lets you switch the important settings on or off — each with a one-line explanation and a **Why?** — and starts your first chat or team. A missing CLI installs with one press, from onboarding or from Settings. No terminal needed. The tour opens again any time from **Help → Geniro guide**, and the whole setup from **Settings → General → Run onboarding again**, on the Mac or a paired phone: it starts at the first step, shows every setting as it is now, changes nothing you do not change there, and **Close setup** takes you back at any step. On a phone, the settings only the Mac may change show their value, locked.
 
 ## ✨ What's inside
 
@@ -635,7 +635,7 @@ All screenshots use synthetic data from a fictional `acme-web` / `acme-api` proj
 
 ![A finished team run: the lead's plan, the stage moves and each call to a member in one transcript, and the agents panel with every member's model, context, spend and time](docs/screenshots/workflow-run.png)
 
-![Settings, General: the theme, keyboard shortcuts, notifications and their delivery, the transcript and archive retention](docs/screenshots/settings.png)
+![Settings, General: the theme, keyboard shortcuts, running onboarding again, notifications and their delivery, the transcript and archive retention](docs/screenshots/settings.png)
 
 ![The same chat in the dark theme](docs/screenshots/theme-dark.png)
 

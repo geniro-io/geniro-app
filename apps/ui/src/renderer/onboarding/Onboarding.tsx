@@ -11,6 +11,7 @@ import {
   ShieldCheck,
   Sparkles,
   Users,
+  X,
 } from 'lucide-react';
 import { createElement, useEffect, useMemo, useRef, useState } from 'react';
 
@@ -47,6 +48,7 @@ import { Textarea } from '../components/ui/textarea';
 import { cn } from '../components/ui/utils';
 import { useLatestCallback } from '../components/use-latest-callback';
 import { createDaemonApis } from '../daemon-api';
+import { isRemoteRuntime } from '../remote/remote-session';
 import {
   addConfigProfile,
   ConfigProfileList,
@@ -183,10 +185,17 @@ const METHODS = [
 export function Onboarding({
   onDone,
   identities,
+  rerun = false,
+  onClose,
 }: {
   onDone: (destination: FirstLaunch) => void;
   identities: readonly AgentIdentityCapability[];
+  /** Opened again from Settings: starts at the first step whatever progress was saved. */
+  rerun?: boolean;
+  /** Offered as Close setup; first-run onboarding has no way out but finishing. */
+  onClose?: () => void;
 }): React.JSX.Element {
+  const remote = isRemoteRuntime();
   const [progress, setProgress] = useState<OnboardingProgress>(INITIAL);
   const [loaded, setLoaded] = useState(false);
   const [clis, setClis] = useState<CliDetection[] | null>(null);
@@ -198,6 +207,7 @@ export function Onboarding({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const savedBinaryPaths = useRef<Partial<Record<CliKind, string>>>({});
+  const shownDetected = useRef<Partial<Record<CliKind, string>>>({});
   const saves = useRef<Promise<unknown>>(Promise.resolve());
   const saveTimer = useRef<number | undefined>(undefined);
   const heading = useRef<HTMLHeadingElement>(null);
@@ -207,7 +217,7 @@ export function Onboarding({
   const loadSettings = useLatestCallback(async (): Promise<void> => {
     try {
       const settings = await window.geniro.getSettings();
-      setProgress(settings.onboardingProgress ?? INITIAL);
+      setProgress(rerun ? INITIAL : (settings.onboardingProgress ?? INITIAL));
       savedBinaryPaths.current = settings.cliPaths ?? {};
       setBinaryPaths(settings.cliPaths ?? {});
       setProfiles(settings.configProfiles);
@@ -236,33 +246,48 @@ export function Onboarding({
     ): Promise<unknown> => queue(() => window.geniro.updateSettings(patch)),
     [queue],
   );
+  // A re-run shows detected paths but pins only what the user typed: a cliPaths write restarts the daemon.
+  const pathsToSave = useLatestCallback(
+    (): Partial<Record<CliKind, string>> =>
+      Object.fromEntries(
+        Object.entries(binaryPaths)
+          .filter(([, path]) => path?.trim().startsWith('/'))
+          .map(([kind, path]): [string, string] => [kind, path.trim()])
+          .filter(
+            ([kind, path]) =>
+              !rerun || path !== shownDetected.current[kind as CliKind],
+          ),
+      ),
+    [binaryPaths, rerun],
+  );
+  const pinsChanged = (paths: Partial<Record<CliKind, string>>): boolean =>
+    CLI_KINDS.some(
+      (kind) => (paths[kind] ?? '') !== (savedBinaryPaths.current[kind] ?? ''),
+    );
   useEffect(() => {
     if (!loaded) {
       return;
     }
     saveTimer.current = window.setTimeout(() => {
-      const paths = Object.fromEntries(
-        Object.entries(binaryPaths)
-          .filter(([, path]) => path?.trim().startsWith('/'))
-          .map(([kind, path]) => [kind, path.trim()]),
-      );
-      const changed = CLI_KINDS.some(
-        (kind) =>
-          (paths[kind] ?? '') !== (savedBinaryPaths.current[kind] ?? ''),
-      );
+      const paths = pathsToSave();
+      const changed = pinsChanged(paths);
+      const sendPaths = changed && !remote;
+      if (rerun && !sendPaths) {
+        return;
+      }
       void save({
-        onboardingProgress: progress,
-        ...(changed ? { cliPaths: paths } : {}),
+        ...(rerun ? {} : { onboardingProgress: progress }),
+        ...(sendPaths ? { cliPaths: paths } : {}),
       })
         .then(() => {
-          if (changed) {
+          if (sendPaths) {
             savedBinaryPaths.current = paths;
           }
         })
         .catch((err: unknown) => setError(String(err)));
     }, 350);
     return () => window.clearTimeout(saveTimer.current);
-  }, [loaded, progress, binaryPaths, save]);
+  }, [loaded, progress, binaryPaths, save, rerun]);
   useEffect(() => {
     scroller.current?.scrollTo?.({ top: 0 });
     heading.current?.focus();
@@ -288,6 +313,7 @@ export function Onboarding({
       for (const d of clis) {
         if (d.found && d.path && !next[d.kind]) {
           next[d.kind] = d.path;
+          shownDetected.current[d.kind] = d.path;
         }
       }
       return next;
@@ -302,7 +328,7 @@ export function Onboarding({
               null,
           },
     );
-  }, [clis, loaded]);
+  }, [clis, loaded, rerun]);
 
   const [handle, setHandle] = useState<DaemonHandle | null>(null);
   useEffect(() => {
@@ -411,13 +437,15 @@ export function Onboarding({
   };
   const recheck = async (): Promise<void> => {
     try {
-      await save({
-        cliPaths: Object.fromEntries(
-          Object.entries(binaryPaths)
-            .filter(([, path]) => path?.trim().startsWith('/'))
-            .map(([kind, path]) => [kind, path.trim()]),
-        ),
-      });
+      if (remote) {
+        await refreshClis();
+        return;
+      }
+      const paths = pathsToSave();
+      if (!rerun || pinsChanged(paths)) {
+        await save({ cliPaths: paths });
+        savedBinaryPaths.current = paths;
+      }
       await refreshClis();
     } catch (err) {
       setError(String(err));
@@ -449,16 +477,35 @@ export function Onboarding({
       const cliPaths: Partial<Record<CliKind, string>> = {};
       for (const kind of CLI_KINDS) {
         const path = binaryPaths[kind]?.trim();
-        if (path) {
+        if (path && !(rerun && path === shownDetected.current[kind])) {
           cliPaths[kind] = path;
         }
       }
-      await window.geniro.completeOnboarding({
-        cliPaths,
-        ...(progress.agent === null ? {} : { lastChatTarget: progress.agent }),
-      });
+      const lastChatTarget =
+        progress.agent === null ? {} : { lastChatTarget: progress.agent };
+      if (remote) {
+        await window.geniro.updateSettings({
+          onboardingProgress: null,
+          ...lastChatTarget,
+        });
+      } else {
+        await window.geniro.completeOnboarding({ cliPaths, ...lastChatTarget });
+      }
       const { step: _step, ...destination } = progress;
       onDone(destination);
+    } catch (err) {
+      setError(String(err));
+    } finally {
+      setBusy(false);
+    }
+  };
+  const close = async (): Promise<void> => {
+    setBusy(true);
+    setError(null);
+    window.clearTimeout(saveTimer.current);
+    try {
+      await save({ onboardingProgress: null });
+      onClose?.();
     } catch (err) {
       setError(String(err));
     } finally {
@@ -575,7 +622,20 @@ export function Onboarding({
               <span className="min-w-0 flex-1 truncate text-[12.5px] text-hint">
                 {current.name}
               </span>
-              <Logo size="nav" className="md:hidden" />
+              {onClose ? (
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  className="-mr-2 shrink-0"
+                  disabled={busy}
+                  title="Close setup and go back to Geniro. What you changed here is already saved."
+                  onClick={() => void close()}>
+                  <X aria-hidden="true" />
+                  <span className="max-md:sr-only">Close setup</span>
+                </Button>
+              ) : (
+                <Logo size="nav" className="md:hidden" />
+              )}
             </div>
           </header>
           <div
@@ -624,6 +684,7 @@ export function Onboarding({
                         setBinaryPaths((prev) => ({ ...prev, [kind]: path }))
                       }
                       onBrowse={(kind) => void browse(kind)}
+                      pathLocked={remote}
                       onInstall={(kind) => void cliInstall.install(kind)}
                       installing={cliInstall.installing}
                       installResults={cliInstall.results}
@@ -693,7 +754,7 @@ export function Onboarding({
                                 ? login.starting.configDir
                                 : null
                             }
-                            busy={blocked}
+                            busy={blocked || remote}
                             logins={
                               clis?.find((cli) => cli.kind === kind)
                                 ?.profileLogins ?? {}
@@ -727,7 +788,7 @@ export function Onboarding({
                             </RowText>
                             {loading ? (
                               <Skeleton variant="button" className="w-[86px]" />
-                            ) : profilesOpen ? (
+                            ) : profilesOpen && !remote ? (
                               <Button
                                 variant="secondary"
                                 size="sm"
@@ -773,8 +834,9 @@ export function Onboarding({
                 {progress.step === 'profiles' ? (
                   <p className="flex min-h-[28px] items-center gap-[8px] text-[12.5px] text-hint">
                     <Info aria-hidden="true" className="size-3.5 shrink-0" />
-                    Using one account per agent? Skip this step — profiles live
-                    in Settings → Agents too.
+                    {remote
+                      ? 'Profiles are folders on your Mac: add or change them there.'
+                      : 'Using one account per agent? Skip this step — profiles live in Settings → Agents too.'}
                   </p>
                 ) : null}
                 {progress.step === 'settings' ? (

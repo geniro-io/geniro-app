@@ -1307,6 +1307,45 @@ describe('App — phone pages and the tab bar', () => {
     expect(location.hash).toBe('#/settings');
   });
 
+  it('runs onboarding again from Settings → General, and Close setup brings the app back', async () => {
+    const writes = vi.spyOn(window.geniro, 'updateSettings');
+    const onboarding = (): Element | null =>
+      container.querySelector('[data-slot="onboarding"]');
+    await openSettingsFromMore();
+    await waitForSettings();
+    await act(async () => {
+      container
+        .querySelector<HTMLButtonElement>('[data-section="general"]')!
+        .click();
+    });
+    await flush();
+
+    await act(async () => {
+      [
+        ...container.querySelectorAll<HTMLButtonElement>(
+          '[data-setting-id="general.runOnboarding"] button',
+        ),
+      ]
+        .find((button) => button.textContent === 'Start')!
+        .click();
+    });
+    await waitUntil(() => onboarding() !== null);
+    expect(
+      onboarding()?.querySelector('[aria-current="step"]')?.textContent,
+    ).toContain('Welcome');
+    expect(tabBar()).toBeNull();
+
+    await press('Close setup');
+    await waitUntil(() => onboarding() === null);
+
+    expect(onboarding()).toBeNull();
+    expect(tabBar()).not.toBeNull();
+    expect(writes).toHaveBeenLastCalledWith({ onboardingProgress: null });
+    for (const [patch] of writes.mock.calls) {
+      expect(Object.keys(patch)).toEqual(['onboardingProgress']);
+    }
+  });
+
   it('goes back from a section to the list through its back header, one history step', async () => {
     await openSettingsFromMore();
     await waitForSettings();

@@ -1335,3 +1335,91 @@ describe('ComposerShelf keyboard reveal', () => {
     expect(keyboardFocus(button)).not.toHaveBeenCalled();
   });
 });
+
+describe('ComposerShelf — status at the right end, and fading ends', () => {
+  function geometry(
+    row: HTMLElement,
+    g: { scrollWidth: number; clientWidth: number; scrollLeft: number },
+  ): void {
+    Object.defineProperty(row, 'scrollWidth', {
+      configurable: true,
+      value: g.scrollWidth,
+    });
+    Object.defineProperty(row, 'clientWidth', {
+      configurable: true,
+      value: g.clientWidth,
+    });
+    Object.defineProperty(row, 'scrollLeft', {
+      configurable: true,
+      writable: true,
+      value: g.scrollLeft,
+    });
+  }
+  const rowOf = (el: HTMLElement): HTMLElement =>
+    el.querySelector<HTMLElement>('[data-slot="composer-shelf"]')!;
+  const statusOf = (el: HTMLElement): HTMLElement =>
+    el.querySelector<HTMLElement>('[data-slot="shelf-status"]')!;
+  const scroll = (row: HTMLElement): void => {
+    act(() => {
+      row.dispatchEvent(new Event('scroll'));
+    });
+  };
+  const summary = { files: 2, added: 3, removed: 1 };
+
+  it('keeps the status cluster sticky at the row’s right end, on the background of the page it sits on', () => {
+    const el = mount(
+      <ComposerShelf status={<span>2/6</span>}>
+        <FolderChangesChip summary={summary} onOpen={() => {}} />
+      </ComposerShelf>,
+    );
+
+    expect(statusOf(el).classList).toContain('sticky');
+    expect(statusOf(el).classList).toContain('right-0');
+    expect(statusOf(el).classList).toContain('bg-background');
+  });
+
+  it('gives the status the card background in the queue header, where the row sits on a card', () => {
+    const el = mount(
+      <ComposerShelf inline status={<span>2/6</span>}>
+        <FolderChangesChip summary={summary} onOpen={() => {}} />
+      </ComposerShelf>,
+    );
+
+    expect(statusOf(el).classList).toContain('bg-card');
+    expect(statusOf(el).classList).not.toContain('bg-background');
+  });
+
+  it('marks the end the chips run off, and the start once the row has scrolled', () => {
+    const el = mount(
+      <ComposerShelf status={<span>2/6</span>}>
+        <FolderChangesChip summary={summary} onOpen={() => {}} />
+      </ComposerShelf>,
+    );
+    const row = rowOf(el);
+
+    geometry(row, { scrollWidth: 500, clientWidth: 300, scrollLeft: 0 });
+    scroll(row);
+    expect(row.hasAttribute('data-overflow-end')).toBe(true);
+    expect(row.hasAttribute('data-overflow-start')).toBe(false);
+
+    geometry(row, { scrollWidth: 500, clientWidth: 300, scrollLeft: 200 });
+    scroll(row);
+    expect(row.hasAttribute('data-overflow-start')).toBe(true);
+    expect(row.hasAttribute('data-overflow-end')).toBe(false);
+  });
+
+  it('marks no edge while the row fits', () => {
+    const el = mount(
+      <ComposerShelf status={<span>2/6</span>}>
+        <FolderChangesChip summary={summary} onOpen={() => {}} />
+      </ComposerShelf>,
+    );
+    const row = rowOf(el);
+
+    geometry(row, { scrollWidth: 300, clientWidth: 300, scrollLeft: 0 });
+    scroll(row);
+
+    expect(row.hasAttribute('data-overflow-start')).toBe(false);
+    expect(row.hasAttribute('data-overflow-end')).toBe(false);
+  });
+});

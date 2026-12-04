@@ -8,7 +8,7 @@ import {
   NotebookPen,
   Workflow as WorkflowIcon,
 } from 'lucide-react';
-import { useContext, useState } from 'react';
+import { useContext, useRef, useState } from 'react';
 
 import type { PullRequestRefResult } from '../../shared/contracts';
 import { pullRequestRepositoryKey } from '../../shared/pull-request-ref';
@@ -64,6 +64,7 @@ import { TeamNoteKindBadge } from './team-note-kind';
 import { waitingMessageReasonWords } from './thread-message-payload';
 import { ThreadUiMemoryContext } from './thread-ui-memory';
 import type { WorkflowEntry } from './transcript-groups';
+import { useOverflowEdges } from './use-overflow-edges';
 import { unsentCommentsPhrase } from './use-review-comments';
 import { shelfThreadPullRequests } from './use-thread-pull-requests';
 import { WorkflowChip, workflowShellStatus } from './workflow-block';
@@ -91,6 +92,13 @@ function revealFocusedChip(event: React.FocusEvent<HTMLDivElement>): void {
   }
   chip.scrollIntoView({ block: 'nearest', inline: 'nearest' });
 }
+
+/**
+ * The ends of a shelf row fade where chips run off them; the `data-overflow-*`
+ * marks come from `useOverflowEdges`, and the fade stops at the status cluster.
+ */
+const SHELF_FADE_CLASS =
+  'shelf-fade [--shelf-fade-start:0px] [--shelf-fade-end:0px] data-[overflow-start]:[--shelf-fade-start:24px] data-[overflow-end]:[--shelf-fade-end:24px]';
 
 /**
  * The row of small cards directly above the composer.
@@ -126,7 +134,9 @@ function revealFocusedChip(event: React.FocusEvent<HTMLDivElement>): void {
  *
  * `status` is the compact counter cluster pushed to the row's right end. It is
  * right-anchored, so it runs VOLATILE → DURABLE left to right: the chip that
- * comes and goes most sits furthest from the edge and shifts nothing.
+ * comes and goes most sits furthest from the edge and shifts nothing. The
+ * status stays at the row's right end while the chips scroll beneath it, and
+ * the row fades only the ends the chips run off.
  */
 export function ComposerShelf({
   children,
@@ -140,19 +150,29 @@ export function ComposerShelf({
   status?: React.ReactNode;
   inline?: boolean;
 }): React.JSX.Element {
+  const row = useRef<HTMLDivElement>(null);
+  useOverflowEdges(row);
   return (
     <div
+      ref={row}
       data-slot="composer-shelf"
       onFocus={revealFocusedChip}
       className={cn(
         'flex min-h-7 scroll-px-1 items-center gap-1.5 overflow-x-auto overflow-y-hidden overscroll-x-contain px-1 [scrollbar-width:none] *:shrink-0',
         SHELF_FOCUS_INSIDE_CLASS,
+        SHELF_FADE_CLASS,
         inline && '-mx-2 min-w-0 flex-1 [&:not(:has(>:not(:empty)))]:hidden',
       )}>
       {children}
       {trailing}
       {status === undefined ? null : (
-        <div data-slot="shelf-status" className={SHELF_STATUS_GROUP_CLASS}>
+        <div
+          data-slot="shelf-status"
+          className={cn(
+            SHELF_STATUS_GROUP_CLASS,
+            'sticky right-0 z-10',
+            inline ? 'bg-card' : 'bg-background',
+          )}>
           {status}
         </div>
       )}

@@ -12,9 +12,8 @@ export interface NoticeReading {
  * TWIN PARSER: the card keys of `SettingsNoticeCard` in
  * `apps/ui/src/renderer/chats/settings-attention-cards.tsx`.
  *
- * The notice a reported item belongs to: the Geniro update is one notice whose
- * version moves on in place, each CLI's update one notice per CLI, each
- * signed-out account one notice of its own.
+ * The notice a reported item belongs to: each CLI's update is one notice per
+ * CLI, each signed-out account one notice of its own.
  */
 export function readingsByKey(
   kind: SettingsNoticeKind,

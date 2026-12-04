@@ -121,7 +121,7 @@ export class CommandCenterController {
     return this.notices.list();
   }
 
-  /** What the desktop window reads of the Geniro update and the agent CLIs — desktop only: those readings live in Electron main. */
+  /** What the desktop window reads of the agent CLIs — desktop only: those readings live in Electron main. */
   @Put('notices/readings')
   @UseGuards(DesktopOnlyGuard)
   @HttpCode(204)

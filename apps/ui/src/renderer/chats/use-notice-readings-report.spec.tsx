@@ -3,11 +3,10 @@ import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import type { CliDetection, UpdateState } from '../../shared/contracts';
+import type { CliDetection } from '../../shared/contracts';
 import {
   detection as det,
   updateAvailable as withUpdate,
-  updateState,
 } from '../__tests__/settings-attention-fixtures';
 import type { DaemonApis } from '../daemon-api';
 import type { DaemonClient } from '../daemon-client';
@@ -34,7 +33,6 @@ const client = {
 
 function Reporter(props: {
   detections: readonly CliDetection[] | null;
-  update: UpdateState | null;
   remote: boolean;
 }): null {
   useNoticeReadingsReport({ apis, client, ...props });
@@ -44,7 +42,6 @@ function Reporter(props: {
 async function draw(
   props: Partial<{
     detections: readonly CliDetection[] | null;
-    update: UpdateState | null;
     remote: boolean;
   }> = {},
 ): Promise<void> {
@@ -52,7 +49,6 @@ async function draw(
     root.render(
       <Reporter
         detections={props.detections ?? null}
-        update={props.update ?? null}
         remote={props.remote ?? false}
       />,
     );
@@ -76,9 +72,8 @@ afterEach(() => {
 });
 
 describe('useNoticeReadingsReport', () => {
-  it('reports the Geniro update and the agent CLIs with no manager chat on screen', async () => {
+  it('reports the agent CLIs with no manager chat on screen', async () => {
     await draw({
-      update: updateState({ phase: 'available', version: '2.4.0' }),
       detections: [
         det('claude', { update: withUpdate('2.0.0') }),
         det('codex', { loggedIn: false }),
@@ -89,7 +84,6 @@ describe('useNoticeReadingsReport', () => {
     expect(reportCommandCenterNoticeReadings).toHaveBeenLastCalledWith({
       settingsNoticeReadingsDto: {
         readings: [
-          { kind: 'app-update', items: ['2.4.0'], unsettled: [] },
           {
             kind: 'agent-updates',
             items: ['claude@2.0.0'],
@@ -132,10 +126,7 @@ describe('useNoticeReadingsReport', () => {
 
   it('reports nothing from a paired device, or before main has read anything', async () => {
     await draw();
-    await draw({
-      remote: true,
-      update: updateState({ phase: 'available', version: '2.4.0' }),
-    });
+    await draw({ remote: true });
     await act(async () => {
       reconnected?.();
     });

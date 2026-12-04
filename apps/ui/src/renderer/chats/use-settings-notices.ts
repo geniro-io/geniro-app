@@ -4,7 +4,6 @@ import type { DaemonApis } from '../daemon-api';
 import type { DaemonClient } from '../daemon-client';
 import { isRemoteRuntime } from '../remote/remote-session';
 import { useCliAttention } from '../settings/use-cli-attention';
-import { useUpdateState } from '../updates/use-update-state';
 import { useCliLogin } from '../use-cli-login';
 import {
   ON_SHARES,
@@ -48,7 +47,6 @@ export function useSettingsNotices({
     }
   }, [active, notices, refresh]);
   const login = useCliLogin(apis, () => refresh(true));
-  const update = useUpdateState();
   const profiles = useConfigProfiles();
   const shares = useWaitingSet(
     apis,
@@ -85,7 +83,6 @@ export function useSettingsNotices({
       detections: cli.detections,
       cliUpdates: cli.updates,
       login,
-      update,
       profiles,
       shareWaits,
       conflictIds,
@@ -99,7 +96,6 @@ export function useSettingsNotices({
       cli.detections,
       cli.updates,
       login,
-      update,
       profiles,
       shareWaits,
       conflictIds,

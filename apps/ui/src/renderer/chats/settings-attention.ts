@@ -1,10 +1,6 @@
 import { useEffect, useState } from 'react';
 
-import type {
-  CliDetection,
-  ConfigProfile,
-  UpdateState,
-} from '../../shared/contracts';
+import type { CliDetection, ConfigProfile } from '../../shared/contracts';
 import type {
   MemoryFinding,
   SettingsNotice,
@@ -55,23 +51,6 @@ export function shareWaitsByPlace(shares: Iterable<Share>): ShareWait[] {
   );
 }
 
-/** Whether a Geniro update waits on the user here: one this install can apply, one under way, or one installed. */
-export function appUpdateWaits(state: UpdateState | null): boolean {
-  if (state === null) {
-    return false;
-  }
-  switch (state.phase) {
-    case 'available':
-      return state.canInstall;
-    case 'downloading':
-    case 'installing':
-    case 'ready':
-      return true;
-    default:
-      return false;
-  }
-}
-
 /** What a configuration directory is called: its saved name, else its folder's name. */
 export function configDirName(
   configDir: string,
@@ -81,26 +60,6 @@ export function configDirName(
     profiles.find((profile) => profile.dir === configDir)?.name ??
     configDir.replace(/\/+$/, '').split('/').pop() ??
     configDir
-  );
-}
-
-/** Whether fetching or installing a Geniro update the user pressed for failed: what the card then says, rather than the offer. */
-export function appInstallFailed(state: UpdateState | null): boolean {
-  return (
-    state?.phase === 'error' &&
-    (state.failedPhase === 'available' ||
-      state.failedPhase === 'downloading' ||
-      state.failedPhase === 'installing')
-  );
-}
-
-/** Whether nobody knows right now if a Geniro update waits: nothing checked yet this launch, a check under way, or one that failed. */
-export function appUpdateUnsettled(state: UpdateState | null): boolean {
-  return (
-    state === null ||
-    state.phase === 'idle' ||
-    state.phase === 'checking' ||
-    state.phase === 'error'
   );
 }
 
@@ -133,17 +92,8 @@ export function newestNoticeVersion(items: readonly string[]): string | null {
  */
 export function reportedNoticeReadings(
   detections: readonly CliDetection[] | null,
-  update: UpdateState | null,
 ): SettingsNoticeReadingsDtoReadingsInner[] {
   const readings: SettingsNoticeReadingsDtoReadingsInner[] = [];
-  if (update !== null) {
-    const item = update.version ?? 'unknown';
-    readings.push({
-      kind: 'app-update',
-      items: appUpdateWaits(update) ? [item] : [],
-      unsettled: appUpdateUnsettled(update) ? [item] : [],
-    });
-  }
   if (detections !== null) {
     const found = detections.filter((detection) => detection.found);
     const accounts = found.flatMap(accountLogins);

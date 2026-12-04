@@ -1,7 +1,6 @@
 import {
   CircleArrowUp,
   CircleCheck,
-  Download,
   GitCompareArrows,
   KeyRound,
   Link2,
@@ -12,7 +11,6 @@ import { useContext } from 'react';
 import type { CliDetection, ConfigProfile } from '../../shared/contracts';
 import { agentDisplayName, AgentIdentityContext } from '../agent-identity';
 import { accountLogins, type SignedOutAccount } from '../cli-sign-ins';
-import { AppUpdateActions } from '../components/app-update-actions';
 import { CliLoginProgress } from '../components/cli-login-progress';
 import { ErrorText } from '../components/error-text';
 import { SignInAction } from '../components/sign-in-action';
@@ -23,14 +21,9 @@ import {
 import { Button } from '../components/ui/button';
 import type { DaemonApis } from '../daemon-api';
 import type { CliUpdatesController } from '../settings/use-cli-updates';
-import { updateStatusText } from '../updates/update-status';
-import type { UpdateController } from '../updates/use-update-state';
 import { type CliLoginController, loginUnderWay } from '../use-cli-login';
 import { NoticeCard } from './notice-card';
 import {
-  appInstallFailed,
-  appUpdateUnsettled,
-  appUpdateWaits,
   configDirName,
   newestNoticeVersion,
   type ShareWait,
@@ -257,53 +250,6 @@ export function AgentSignInCard({
   );
 }
 
-export function AppUpdateCard({
-  update,
-  remote,
-  offered = null,
-  onDismiss,
-}: {
-  update: UpdateController;
-  remote: boolean;
-  /** The version the notice offered, said while this launch does not know whether it still waits. */
-  offered?: string | null;
-  onDismiss?: () => void;
-}): React.JSX.Element | null {
-  const state = update.state;
-  const text =
-    state !== null && (appUpdateWaits(state) || appInstallFailed(state))
-      ? updateStatusText(state)
-      : offered === null
-        ? null
-        : `Geniro ${offered} is available.`;
-  if (text === null) {
-    return null;
-  }
-  return (
-    <NoticeCard
-      slot={SLOT}
-      kind="app-update"
-      icon={Download}
-      label="Update available"
-      heading="Geniro"
-      onDismiss={onDismiss}>
-      <div className="flex min-w-0 items-center gap-3 [&>button]:shrink-0">
-        <p
-          data-slot="settings-attention-app-update"
-          className="m-0 min-w-0 flex-1 text-sm break-words">
-          {text}
-        </p>
-        {remote ? null : <AppUpdateActions update={update} />}
-      </div>
-      {remote ? (
-        <p className="m-0 text-xs text-muted-foreground">
-          Install it on the Mac.
-        </p>
-      ) : null}
-    </NoticeCard>
-  );
-}
-
 export function ShareSignInCard({
   wait,
   api,
@@ -390,7 +336,6 @@ export function MemoryConflictsCard({
 
 /** What a Settings notice's card draws now, or null while it draws nothing. */
 export type SettingsNoticeView =
-  | { kind: 'app-update'; offered: string | null }
   | { kind: 'agent-updates'; rows: CliDetection[] }
   | { kind: 'agent-sign-in'; rows: SignedOutAccount[]; ownsLogin: boolean }
   | { kind: 'share-sign-in'; wait: ShareWait }
@@ -425,10 +370,8 @@ export function settingsNoticeView(
   const detections = store.detections ?? [];
   switch (row.kind) {
     case 'app-update':
-      return appUpdateWaits(store.update.state) ||
-        appUpdateUnsettled(store.update.state)
-        ? { kind: 'app-update', offered }
-        : null;
+      // The Command Center draws no card for the Geniro update.
+      return null;
     case 'agent-updates': {
       const rows = detections
         .filter(
@@ -491,15 +434,6 @@ export function SettingsNoticeCard({
   const onDismiss = (): void => store.dismiss(row.noticeId);
   const nameOf = (kind: string): string => agentDisplayName(identities, kind);
   switch (view.kind) {
-    case 'app-update':
-      return (
-        <AppUpdateCard
-          update={store.update}
-          remote={store.remote}
-          offered={view.offered}
-          onDismiss={onDismiss}
-        />
-      );
     case 'agent-updates':
       return (
         <AgentUpdatesCard

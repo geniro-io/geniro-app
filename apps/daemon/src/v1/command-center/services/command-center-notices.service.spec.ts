@@ -152,29 +152,35 @@ describe('CommandCenterNoticesService', () => {
     Awaited<ReturnType<CommandCenterNoticesService['list']>>['notices']
   > => (await made.list()).notices;
 
-  const update = (...items: string[]) => ({
-    readings: [{ kind: 'app-update' as const, items, unsettled: [] }],
+  const update = (...versions: string[]) => ({
+    readings: [
+      {
+        kind: 'agent-updates' as const,
+        items: versions.map((version) => `claude@${version}`),
+        unsettled: [],
+      },
+    ],
   });
 
-  it('writes one chat row for a new Geniro update, named by its notice', async () => {
+  it('writes one chat row for a new agent update, named by its notice', async () => {
     await service.report(update('1.4.0'));
 
     const rows = await noticeRows();
     const [notice] = await listed();
     expect(rows).toEqual([
       expect.objectContaining({
-        message: 'A Geniro update is available',
+        message: 'Agent updates are available',
         woke: false,
         settingsNotice: {
           noticeId: notice!.id,
-          kind: 'app-update',
-          key: 'app-update',
+          kind: 'agent-updates',
+          key: 'agent-updates:claude',
         },
       }),
     ]);
     expect(notice).toMatchObject({
-      kind: 'app-update',
-      items: ['1.4.0'],
+      kind: 'agent-updates',
+      items: ['claude@1.4.0'],
       resolvedAt: null,
       dismissedAt: null,
     });
@@ -205,7 +211,7 @@ describe('CommandCenterNoticesService', () => {
     await service.report(update('1.5.0'));
 
     expect(await noticeRows()).toHaveLength(1);
-    expect((await listed())[0]!.items).toEqual(['1.5.0']);
+    expect((await listed())[0]!.items).toEqual(['claude@1.5.0']);
   });
 
   it('resolves a notice once its reason goes and opens a new row when it comes back', async () => {
@@ -233,7 +239,7 @@ describe('CommandCenterNoticesService', () => {
   it('leaves the kinds a report did not read alone', async () => {
     await service.report(update('1.4.0'));
     await service.report({
-      readings: [{ kind: 'agent-updates', items: [], unsettled: [] }],
+      readings: [{ kind: 'agent-sign-in', items: [], unsettled: [] }],
     });
 
     expect((await listed())[0]!.resolvedAt).toBeNull();
@@ -254,7 +260,7 @@ describe('CommandCenterNoticesService', () => {
   it('leaves a notice open while its reading is not known, a check under way or a restart', async () => {
     const unknown = {
       readings: [
-        { kind: 'app-update' as const, items: [], unsettled: ['unknown'] },
+        { kind: 'agent-updates' as const, items: [], unsettled: ['claude@'] },
         {
           kind: 'agent-sign-in' as const,
           items: [],
@@ -282,7 +288,9 @@ describe('CommandCenterNoticesService', () => {
     await service.dismiss((await listed())[0]!.id);
 
     await service.report({
-      readings: [{ kind: 'app-update', items: [], unsettled: ['1.4.0'] }],
+      readings: [
+        { kind: 'agent-updates', items: [], unsettled: ['claude@1.4.0'] },
+      ],
     });
     await service.report(update('1.4.0'));
 
@@ -301,10 +309,10 @@ describe('CommandCenterNoticesService', () => {
 
     const notices = await listed();
     expect(notices).toHaveLength(2);
-    expect(notices[0]).toMatchObject({ items: ['1.4.0'] });
+    expect(notices[0]).toMatchObject({ items: ['claude@1.4.0'] });
     expect(notices[0]!.resolvedAt).not.toBeNull();
     expect(notices[1]).toMatchObject({
-      items: ['1.5.0'],
+      items: ['claude@1.5.0'],
       resolvedAt: null,
       dismissedAt: null,
     });
@@ -490,10 +498,10 @@ describe('CommandCenterNoticesService', () => {
 
     await vi.waitFor(async () => {
       expect((await noticeRows()).map((row) => row.settingsNotice.key)).toEqual(
-        ['app-update'],
+        ['agent-updates:claude'],
       );
     });
-    expect((await listed())[0]!.items).toEqual(['1.4.0']);
+    expect((await listed())[0]!.items).toEqual(['claude@1.4.0']);
   });
 
   describe('Done cards', () => {

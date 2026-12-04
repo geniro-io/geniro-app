@@ -1,15 +1,13 @@
 import type { Meta, StoryObj } from '@storybook/react-vite';
 
-import type { CliDetection, UpdateState } from '../../shared/contracts';
+import type { CliDetection } from '../../shared/contracts';
 import { CardLayoutProvider } from '../components/transcript-card';
 import type { DaemonApis } from '../daemon-api';
 import type { CliUpdatesController } from '../settings/use-cli-updates';
-import type { UpdateController } from '../updates/use-update-state';
 import type { CliLoginController } from '../use-cli-login';
 import {
   AgentSignInCard,
   AgentUpdatesCard,
-  AppUpdateCard,
   MemoryConflictsCard,
   ShareSignInCard,
 } from './settings-attention-cards';
@@ -51,23 +49,6 @@ const LOGIN = {
   error: null,
   errorTarget: null,
 } as unknown as CliLoginController;
-
-function appUpdate(phase: UpdateState['phase']): UpdateController {
-  return {
-    state: {
-      phase,
-      version: '2.4.0',
-      progress: null,
-      message: null,
-      failedPhase: null,
-      currentVersion: phase === 'ready' ? '2.4.0' : '2.3.1',
-      canInstall: true,
-    },
-    check: resolved,
-    install: resolved,
-    relaunch: resolved,
-  };
-}
 
 const nameOf = (kind: string): string =>
   ({ claude: 'Claude Code', codex: 'Codex', 'cursor-agent': 'Cursor' })[kind] ??
@@ -169,24 +150,6 @@ export const AgentSigningIn: Story = {
       ]}
     />
   ),
-};
-
-export const GeniroUpdateAvailable: Story = {
-  render: () => (
-    <AppUpdateCard
-      update={appUpdate('available')}
-      remote={false}
-      onDismiss={noop}
-    />
-  ),
-};
-
-export const GeniroUpdateReady: Story = {
-  render: () => <AppUpdateCard update={appUpdate('ready')} remote={false} />,
-};
-
-export const GeniroUpdateOnPhone: Story = {
-  render: () => <AppUpdateCard update={appUpdate('ready')} remote />,
 };
 
 export const SharesWaitingForSignIn: Story = {

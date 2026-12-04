@@ -840,7 +840,6 @@ export function App(): React.JSX.Element {
     apis,
     client: clientRef.current,
     detections: cliAttention.detections,
-    update: update.state,
     remote: isRemoteRuntime(),
   });
   const agentName = useLatestCallback(

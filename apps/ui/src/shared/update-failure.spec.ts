@@ -1,13 +1,9 @@
 import { describe, expect, it } from 'vitest';
 
-import type {
-  UpdateEnvironment,
-  UpdateFailure,
-  UpdateFailureReason,
-  UpdateStep,
-} from './contracts';
+import type { UpdateEnvironment, UpdateFailure, UpdateStep } from './contracts';
 import {
   classifyUpdateError,
+  isUpdateFailure,
   manualDownloadUrl,
   updateFailureAdvice,
   updateFailureDetails,
@@ -16,23 +12,6 @@ import {
 } from './update-failure';
 
 const GB = 1024 ** 3;
-
-const REASONS: UpdateFailureReason[] = [
-  'offline',
-  'timeout',
-  'proxy-or-certificate',
-  'http',
-  'disk-full',
-  'no-permission',
-  'not-installable-location',
-  'checksum-mismatch',
-  'corrupt-archive',
-  'missing-checksums',
-  'daemon-not-stopped',
-  'migration-failed',
-  'already-running',
-  'unknown',
-];
 
 function failure(patch: Partial<UpdateFailure> = {}): UpdateFailure {
   return {
@@ -80,9 +59,12 @@ describe('classifyUpdateError', () => {
     });
   });
 
-  it.each(['ENOTFOUND', 'ECONNRESET'])('counts %s as offline', (code) => {
-    expect(classify(networkError(code, code)).reason).toBe('offline');
-  });
+  it.each(['ENOTFOUND', 'ECONNRESET', 'ECONNREFUSED'])(
+    'counts %s as offline',
+    (code) => {
+      expect(classify(networkError(code, code)).reason).toBe('offline');
+    },
+  );
 
   it('reads a connect timeout off its cause', () => {
     expect(
@@ -206,6 +188,85 @@ describe('classifyUpdateError', () => {
   });
 
   it.each([
+    ['EPERM', 'no-permission'],
+    ['ECONNREFUSED', 'offline'],
+    ['ERR_TLS_HANDSHAKE', 'proxy-or-certificate'],
+    ['UND_ERR_PROXY', 'proxy-or-certificate'],
+  ] as const)('reads %s as %s', (code, reason) => {
+    expect(classify(systemError(`${code}: test`, code)).reason).toBe(reason);
+  });
+
+  it('reads an aggregate of connection failures off its errors, not the empty message', () => {
+    const err = new TypeError('fetch failed', {
+      cause: new AggregateError(
+        [
+          Object.assign(new Error('connect ECONNREFUSED ::1:443'), {
+            code: 'ECONNREFUSED',
+          }),
+          Object.assign(new Error('connect ECONNREFUSED 127.0.0.1:443'), {
+            code: 'ECONNREFUSED',
+          }),
+        ],
+        '',
+      ),
+    });
+
+    const classified = classify(err);
+
+    expect(classified.reason).toBe('offline');
+    expect(classified.code).toBe('ECONNREFUSED');
+    expect(classified.error).toContain('ECONNREFUSED');
+    expect(classified.error).not.toBe('fetch failed');
+  });
+
+  it('names an aggregate with an empty message by its code', () => {
+    expect(
+      classify(
+        Object.assign(new AggregateError([], ''), { code: 'ECONNREFUSED' }),
+      ),
+    ).toMatchObject({
+      reason: 'offline',
+      error: 'ECONNREFUSED',
+      code: 'ECONNREFUSED',
+    });
+  });
+
+  it('reads a ditto failure by the words in its output, not its numeric exit code', () => {
+    const output =
+      'Command failed: /usr/bin/ditto -x -k Geniro.zip unpacked\nditto: Error reading archive: No space left on device';
+
+    expect(
+      classify(Object.assign(new Error(output), { code: 1 }), 'unpack'),
+    ).toMatchObject({ reason: 'disk-full', code: null });
+  });
+
+  it('reads a copy macOS refused as no-permission at the stage step', () => {
+    const output =
+      'Command failed: /usr/bin/ditto Geniro.app\nditto: Geniro.app: Operation not permitted';
+
+    expect(
+      classify(Object.assign(new Error(output), { code: 1 }), 'stage'),
+    ).toMatchObject({ reason: 'no-permission', code: null });
+  });
+
+  it('reads a copy onto a read-only volume as not-installable-location', () => {
+    const output =
+      'Command failed: /usr/bin/ditto Geniro.app\nditto: Geniro.app: Read-only file system';
+
+    expect(
+      classify(Object.assign(new Error(output), { code: 1 }), 'stage'),
+    ).toMatchObject({ reason: 'not-installable-location', code: null });
+  });
+
+  it('still reads a ditto failure with no known words as corrupt-archive at unpack', () => {
+    const output = 'Command failed: /usr/bin/ditto\nditto: Unknown';
+
+    expect(
+      classify(Object.assign(new Error(output), { code: 1 }), 'unpack'),
+    ).toMatchObject({ reason: 'corrupt-archive', code: null });
+  });
+
+  it.each([
     [
       'checksum-mismatch',
       new UpdateFailureError(
@@ -316,12 +377,60 @@ describe('updateFailureHeadline', () => {
 });
 
 describe('updateFailureAdvice', () => {
-  it.each(REASONS)('gives a %s failure a sentence to act on', (reason) => {
+  it.each([
+    [
+      'offline',
+      'Check your internet connection, proxy or VPN, then press Retry.',
+    ],
+    [
+      'timeout',
+      'Check your connection, proxy or VPN, then press Retry — the download continues where it stopped.',
+    ],
+    [
+      'proxy-or-certificate',
+      'Allow github.com and objects.githubusercontent.com in your proxy, VPN or antivirus, or download the installer manually.',
+    ],
+    [
+      'http',
+      'Wait a few minutes and press Retry. If it keeps failing, download the installer manually.',
+    ],
+    ['disk-full', 'Free some disk space, then press Retry.'],
+    [
+      'no-permission',
+      'Make sure Geniro is in /Applications and your account can change it. If macOS asked to let Geniro modify apps, allow it in System Settings → Privacy & Security → App Management, then press Retry — or download the installer manually.',
+    ],
+    [
+      'not-installable-location',
+      'Quit Geniro, drag it into /Applications, open it from there and press Retry — or download the installer manually.',
+    ],
+    [
+      'checksum-mismatch',
+      'Press Retry to download it again. If it keeps failing, something on your network changes downloads: download the installer manually.',
+    ],
+    ['corrupt-archive', 'Press Retry to download it again.'],
+    ['missing-checksums', 'Download the installer manually.'],
+    [
+      'daemon-not-stopped',
+      'Quit Geniro with ⌘Q, wait a few seconds, open it again and press Retry.',
+    ],
+    [
+      'migration-failed',
+      'Restart Geniro to try the upgrade again. If it keeps failing, copy the details and send them to the Geniro team.',
+    ],
+    [
+      'already-running',
+      'Wait for it to finish. If another Geniro window is open, quit it first.',
+    ],
+    [
+      'unknown',
+      'Press Retry. If it keeps failing, copy the details and download the installer manually.',
+    ],
+  ] as const)('tells a %s failure what to do', (reason, advice) => {
     expect(
       updateFailureAdvice(
-        failure({ reason, neededBytes: 4 * GB, freeBytes: 1 * GB }),
+        failure({ reason, neededBytes: null, freeBytes: null }),
       ),
-    ).toMatch(/\S/);
+    ).toBe(advice);
   });
 
   it('states the shortfall in GB for a disk-full failure', () => {
@@ -421,5 +530,41 @@ describe('updateFailureDetails', () => {
         'Update log: /Users/test/Library/Logs/Geniro/update.log',
       ].join('\n'),
     );
+  });
+});
+
+describe('isUpdateFailure', () => {
+  it('accepts a whole failure, with its optional fields empty or set', () => {
+    expect(isUpdateFailure(failure())).toBe(true);
+    expect(
+      isUpdateFailure(
+        failure({
+          code: 'ENOSPC',
+          path: '/work',
+          toVersion: null,
+          neededBytes: 4 * GB,
+          freeBytes: 1 * GB,
+        }),
+      ),
+    ).toBe(true);
+  });
+
+  it.each([
+    ['an unknown reason', { reason: 'bogus' }],
+    ['an unknown step', { step: 'nope' }],
+    ['an error that is not text', { error: 42 }],
+    ['a size that is not a number', { neededBytes: 'lots' }],
+    ['a version that is not text', { fromVersion: null }],
+    ['a time that is not text', { at: 1 }],
+  ])('rejects a value with %s', (_, patch) => {
+    expect(isUpdateFailure({ ...failure(), ...patch })).toBe(false);
+  });
+
+  it('rejects a value with no error text', () => {
+    expect(isUpdateFailure({ ...failure(), error: undefined })).toBe(false);
+  });
+
+  it.each([null, undefined, 'a string', 7])('rejects %s', (value) => {
+    expect(isUpdateFailure(value)).toBe(false);
   });
 });

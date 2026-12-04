@@ -7,10 +7,9 @@ import {
 } from '../shared/contracts';
 import { UpdateFailureError } from '../shared/update-failure';
 import type { InstallInput } from './update-installer';
+import type { UpdateRecord, UpdateRecordStore } from './update-record';
 import {
   createUpdateService,
-  type UpdateRecord,
-  type UpdateRecordStore,
   UpdateService,
   type UpdateServiceDeps,
 } from './update-service';
@@ -720,7 +719,11 @@ describe('UpdateService.sweepDebris', () => {
 
     expect(await service.sweepDebris()).toHaveLength(2);
     expect(swept).toEqual([
-      { workDir: '/tmp/updates', bundlePath: '/Applications/Geniro.app' },
+      {
+        workDir: '/tmp/updates',
+        bundlePath: '/Applications/Geniro.app',
+        currentVersion: '1.0.0',
+      },
     ]);
     expect(logged.at(-1)?.message).toContain('Geniro.app.old-111');
   });
@@ -880,6 +883,71 @@ describe('UpdateService reporting', () => {
     expect(
       logged.find((l) => l.context.kind === 'update-check-failed'),
     ).toMatchObject({ level: 'warn' });
+  });
+});
+
+describe('UpdateService scheduled check failures in the log', () => {
+  let lookup: ReleaseLookup;
+  const failures = () =>
+    logged.filter((l) => l.context.kind === 'update-check-failed');
+  const scheduledService = () =>
+    build({ fetchLatest: () => Promise.resolve(lookup) });
+  const fresh: ReleaseLookup = {
+    ok: true,
+    release: RELEASE,
+    published: RELEASE.version,
+  };
+  const http504: ReleaseLookup = {
+    ok: false,
+    error: 'release feed returned HTTP 504',
+  };
+  const dnsDown: ReleaseLookup = {
+    ok: false,
+    error: 'fetch failed',
+    cause: new TypeError('fetch failed', {
+      cause: {
+        code: 'ENOTFOUND',
+        message: 'getaddrinfo ENOTFOUND github.com',
+      },
+    }),
+  };
+
+  it('logs a repeated scheduled failure once', async () => {
+    const service = scheduledService();
+    lookup = http504;
+
+    await service.check({ announce: false });
+    await service.check({ announce: false });
+
+    expect(failures()).toHaveLength(1);
+  });
+
+  it('logs a scheduled failure again when its reason or code changes', async () => {
+    const service = scheduledService();
+    lookup = http504;
+    await service.check({ announce: false });
+
+    lookup = dnsDown;
+    await service.check({ announce: false });
+
+    expect(failures()).toHaveLength(2);
+    expect(failures()[1]?.context).toMatchObject({
+      reason: 'offline',
+      code: 'ENOTFOUND',
+    });
+  });
+
+  it('logs a repeated failure again after a check that succeeded in between', async () => {
+    const service = scheduledService();
+    lookup = http504;
+    await service.check({ announce: false });
+    lookup = fresh;
+    await service.check({ announce: false });
+
+    lookup = http504;
+    await service.check({ announce: false });
+
+    expect(failures()).toHaveLength(2);
   });
 });
 
@@ -1214,7 +1282,7 @@ describe('UpdateService failure record', () => {
     });
   });
 
-  it('clears the record of an update that is running, and pins a migration failure on it', () => {
+  it('clears the record of an update that is already running', () => {
     const records = recordStore({
       status: 'applied',
       fromVersion: '0.9.0',
@@ -1228,6 +1296,18 @@ describe('UpdateService failure record', () => {
 
     expect(records.cleared()).toBe(1);
     expect(service.getState().lastFailure).toBeNull();
+  });
+
+  it('pins a migration failure on the update that has just run', () => {
+    const records = recordStore({
+      status: 'applied',
+      fromVersion: '0.9.0',
+      toVersion: '1.0.0',
+      at: '2026-12-04T10:00:00.000Z',
+      failure: null,
+    });
+    const service = build({ record: records.store });
+    service.restoreLastAttempt();
 
     service.noteMigrationFailure('the database could not be upgraded to v12');
 
@@ -1236,6 +1316,48 @@ describe('UpdateService failure record', () => {
       reason: 'migration-failed',
       error: 'the database could not be upgraded to v12',
       toVersion: '1.0.0',
+    });
+  });
+
+  it.each(['0.9.5', '1.0.0'])(
+    'clears a failed record of %s, which is not newer than the running app, without a failure',
+    (toVersion) => {
+      const records = recordStore({
+        status: 'failed',
+        fromVersion: '0.9.0',
+        toVersion,
+        at: '2026-12-04T10:00:00.000Z',
+        failure: null,
+      });
+      const service = build({ record: records.store });
+
+      service.restoreLastAttempt();
+
+      expect(records.cleared()).toBe(1);
+      expect(service.getState().lastFailure).toBeNull();
+      expect(broadcasts).toHaveLength(0);
+    },
+  );
+
+  it('treats an applied record for a version newer than the running app as a failure, and rewrites it', () => {
+    const records = recordStore({
+      status: 'applied',
+      fromVersion: '1.0.0',
+      toVersion: '1.1.0',
+      at: '2026-12-04T10:00:00.000Z',
+      failure: null,
+    });
+    const service = build({ record: records.store });
+
+    service.restoreLastAttempt();
+
+    expect(records.writes.at(-1)).toMatchObject({
+      status: 'failed',
+      failure: { step: 'apply', fromVersion: '1.0.0', toVersion: '1.1.0' },
+    });
+    expect(service.getState().lastFailure).toMatchObject({
+      step: 'apply',
+      toVersion: '1.1.0',
     });
   });
 

@@ -9,9 +9,18 @@ import {
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { appendUpdateLog } from './update-log';
+import { appendUpdateLog, openUpdateLog, updateLogPath } from './update-log';
+
+const electron = vi.hoisted(() => ({
+  userData: '',
+  openPath: vi.fn<(path: string) => Promise<string>>(),
+}));
+vi.mock('electron', () => ({
+  app: { getPath: () => electron.userData },
+  shell: { openPath: electron.openPath },
+}));
 
 const NOW = new Date('2026-12-04T10:00:00.000Z');
 
@@ -21,6 +30,8 @@ let path: string;
 beforeEach(() => {
   dir = mkdtempSync(join(tmpdir(), 'update-log-'));
   path = join(dir, 'logs', 'update.log');
+  electron.userData = dir;
+  electron.openPath.mockReset().mockResolvedValue('');
 });
 
 afterEach(() => {
@@ -111,5 +122,50 @@ describe('appendUpdateLog', () => {
         { now: NOW },
       ),
     ).not.toThrow();
+  });
+});
+
+describe('openUpdateLog', () => {
+  it('creates the log with one line when nothing has been written, and opens it', async () => {
+    expect(existsSync(updateLogPath())).toBe(false);
+
+    expect(await openUpdateLog()).toEqual({ opened: true, reason: null });
+
+    expect(electron.openPath).toHaveBeenCalledWith(updateLogPath());
+    const lines = readFileSync(updateLogPath(), 'utf8').trim().split('\n');
+    expect(lines).toHaveLength(1);
+    expect(lines[0]).toContain('INFO  no update has run yet');
+  });
+
+  it('opens an existing log without writing to it', async () => {
+    appendUpdateLog(
+      updateLogPath(),
+      'info',
+      'updating Geniro 1.0.0 to 1.1.0',
+      {},
+      { now: NOW },
+    );
+    const before = readFileSync(updateLogPath(), 'utf8');
+
+    await openUpdateLog();
+
+    expect(readFileSync(updateLogPath(), 'utf8')).toBe(before);
+  });
+
+  it('reports why the system would not open the log', async () => {
+    electron.openPath.mockResolvedValueOnce(
+      'No application knows how to open the file',
+    );
+
+    expect(await openUpdateLog()).toEqual({
+      opened: false,
+      reason: 'No application knows how to open the file',
+    });
+  });
+});
+
+describe('updateLogPath', () => {
+  it('sits in logs/update.log under the user data folder', () => {
+    expect(updateLogPath()).toBe(join(dir, 'logs', 'update.log'));
   });
 });

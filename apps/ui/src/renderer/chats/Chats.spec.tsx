@@ -23746,6 +23746,37 @@ describe('Chats — reporting what waits on the user', () => {
     expect(barOn('Busy')).toBe(false);
   });
 
+  it('keeps the System section folded under the Working filter, which does not count it', async () => {
+    api.listChats.mockResolvedValue([
+      { ...run1, id: 'busy', title: 'Busy', status: 'running' },
+      {
+        ...run1,
+        id: 'analysis',
+        title: 'Analysis: Planning notes',
+        status: 'running',
+        systemKind: 'thread_analysis',
+        analysisSourceRunId: 'r1',
+      },
+    ]);
+    const { client } = makeClient();
+    const container = await mount(client);
+    const working = [
+      ...container.querySelectorAll<HTMLButtonElement>(
+        '[data-slot="quick-filters"] button',
+      ),
+    ].find((button) => button.textContent?.includes('Working'))!;
+
+    expect(
+      working.querySelector('[data-slot="quick-filter-count"]')?.textContent,
+    ).toBe('1');
+    await clickEl(working);
+
+    const titles = [
+      ...container.querySelectorAll('[data-slot="chat-row-label"]'),
+    ].map((label) => label.textContent);
+    expect(titles).toEqual(['Busy']);
+  });
+
   it('reports nothing waiting once it unmounts, so the shell holds no stale count', async () => {
     api.listChats.mockResolvedValue([
       {

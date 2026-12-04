@@ -6,11 +6,11 @@
 
 - **Command center:** open a thread's chat in a window of its own
 
-  **New popup** on a thread's card opens its chat in a separate window over the command center. Open several to keep threads side by side; the one you press comes to the front. Not on a phone, where a chat already fills the screen.
+  **New popup** on a thread's card opens its chat in a window of its own over the command center, beside the shared chat window **Open chat** uses. Open several to keep threads side by side; the one you press comes to the front. Not on a phone, where a chat already fills the screen.
 
 ### Improved
 
-- Thread cards in the command center and the Inbox offer the same three ways in: **Open chat** shows the thread on the graph, **New popup** opens it in a window, **Go to thread** opens its page in Chats
+- Thread cards in the command center and the Inbox offer the same three ways in: **Open chat** shows the thread in the shared chat window, **New popup** opens it in a window of its own, **Go to thread** opens its page in Chats
 
 ### Fixed
 

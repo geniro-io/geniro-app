@@ -52,6 +52,15 @@ describe('callMessagesQuerySchema', () => {
   ])('refuses a limit of %s', (_label, query) => {
     expect(callMessagesQuerySchema.safeParse(query).success).toBe(false);
   });
+
+  it('takes steps only as the literal true or false', () => {
+    expect(
+      callMessagesQuerySchema.parse({ limit: '3', steps: 'true' }).steps,
+    ).toBe('true');
+    expect(
+      callMessagesQuerySchema.safeParse({ limit: '3', steps: '1' }).success,
+    ).toBe(false);
+  });
 });
 
 describe('setRunNotesSchema', () => {

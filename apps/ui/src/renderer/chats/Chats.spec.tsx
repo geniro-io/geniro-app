@@ -6222,7 +6222,8 @@ describe('Chats team runs', () => {
     expect(api.listCallMessages).toHaveBeenCalledWith({
       runId: 'w1',
       callId: 'call-5',
-      limit: 3,
+      limit: 4,
+      steps: 'true',
     });
   });
 

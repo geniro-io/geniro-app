@@ -362,14 +362,14 @@ describe('CallBlock', () => {
     // Wire plumbing stays out — no mode label, no call id.
     expect(container.textContent).not.toContain('async');
     expect(container.textContent).not.toContain('call-1');
-    // The ask is the request block; the callee's newest words are quiet lines.
+    // The ask is the request block; the callee's newest steps are one line each.
     const request = container.querySelector('[data-slot="block-request"]');
     expect(request?.textContent).toContain('Providing instructions for Poet');
     expect(request?.textContent).toContain('Write a haiku about the sea.');
     const quiet = [
-      ...container.querySelectorAll('[data-slot="call-recent-message"]'),
+      ...container.querySelectorAll('[data-slot="call-step"]'),
     ].map((line) => line.textContent);
-    expect(quiet).toEqual(['Poet — Waves rise and retreat']);
+    expect(quiet).toEqual(['Waves rise and retreat']);
     // Live sub-turn: spinner + running chip + thinking line, no status rows.
     expect(container.querySelector('svg.animate-spin')).not.toBeNull();
     expect(container.textContent).toContain('running');
@@ -471,9 +471,9 @@ describe('CallBlock', () => {
       container.querySelector('[data-slot="block-request"]')?.textContent,
     ).toContain('Now one about mountains.');
     const quiet = [
-      ...container.querySelectorAll('[data-slot="call-recent-message"]'),
+      ...container.querySelectorAll('[data-slot="call-step"]'),
     ].map((line) => line.textContent);
-    expect(quiet).toEqual(['Poet — Waves rise and retreat']);
+    expect(quiet).toEqual(['Waves rise and retreat']);
   });
 
   it('a continuation that carried NO ask draws no brief of its own', () => {
@@ -612,8 +612,7 @@ describe('CallBlock', () => {
 
     expect(container.textContent).toContain('Orchestrator → Poet');
     expect(
-      container.querySelector('[data-slot="call-recent-messages"]')
-        ?.textContent,
+      container.querySelector('[data-slot="call-steps"]')?.textContent,
     ).toContain('Waves rise and retreat');
     expect(container.querySelector('[data-slot="sender-row"]')).toBeNull();
   });
@@ -2604,9 +2603,7 @@ describe('CallBlock', () => {
     expect(
       container.querySelector('[data-slot="block-result"]')?.textContent,
     ).toContain('Waves rise and retreat');
-    expect(
-      container.querySelector('[data-slot="call-recent-messages"]'),
-    ).toBeNull();
+    expect(container.querySelector('[data-slot="call-steps"]')).toBeNull();
     expect(container.textContent).toContain('completed');
     expect(container.textContent).not.toContain('is thinking');
 

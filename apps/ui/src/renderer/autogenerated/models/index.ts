@@ -3048,7 +3048,7 @@ export interface CallFigures {
  */
 export interface CallMessagesDto {
     /**
-     * The newest messages the callee itself wrote, in seq order
+     * The newest messages the callee itself wrote, or with steps its newest steps of any kind, in seq order
      * @type {Array<ChatHistoryDtoItemsInner>}
      * @memberof CallMessagesDto
      */

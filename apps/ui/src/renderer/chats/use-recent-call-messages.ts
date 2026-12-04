@@ -6,27 +6,40 @@ import type { DaemonClient } from '../daemon-client';
 import { mergeAnchorRows } from './history-anchors';
 import { payloadString } from './transcript-payload';
 
-/** How many of a callee's newest messages its row on the card shows. */
+/** How many of a callee's newest messages, or steps, its row on the card shows. */
 export const RECENT_CALL_MESSAGES = 3;
+
+function isOwnStep(item: ChatItem): boolean {
+  switch (item.kind) {
+    case 'message':
+    case 'reasoning':
+      return (payloadString(item.payload, 'text') ?? '').trim() !== '';
+    case 'tool_call':
+      return (payloadString(item.payload, 'name') ?? '').trim() !== '';
+    default:
+      return false;
+  }
+}
 
 /**
  * TWIN PARSER: what `ChatHistoryService.callMessages` keeps for the daemon's
- * read of these messages: the callee's own words, never a delegate's or a
- * person's, and never a row with no text.
+ * read of these rows: the callee's own words — with `steps`, also its
+ * reasoning and its named tool calls — never a delegate's or a person's, and
+ * never a row with no text (a tool call, no name).
  */
-function isCalleeMessage(
+function isCalleeRow(
   item: ChatItem,
   runId: string,
   callIds: readonly string[],
+  steps: boolean,
 ): boolean {
   return (
     item.runId === runId &&
-    item.kind === 'message' &&
+    (steps ? isOwnStep(item) : item.kind === 'message' && isOwnStep(item)) &&
     item.role !== 'user' &&
     typeof item.inCall === 'string' &&
     callIds.includes(item.inCall) &&
-    payloadString(item.payload, 'parentToolUseId') === null &&
-    (payloadString(item.payload, 'text') ?? '').trim() !== ''
+    payloadString(item.payload, 'parentToolUseId') === null
   );
 }
 
@@ -47,11 +60,12 @@ function withMessages(
   held: HeldMessages,
   rows: readonly ChatItem[],
   older: boolean,
+  count: number,
 ): HeldMessages {
   const merged = mergeAnchorRows(held.messages, rows);
   return {
-    messages: merged.slice(-RECENT_CALL_MESSAGES),
-    hasOlder: held.hasOlder || older || merged.length > RECENT_CALL_MESSAGES,
+    messages: merged.slice(-count),
+    hasOlder: held.hasOlder || older || merged.length > count,
   };
 }
 
@@ -66,12 +80,18 @@ export function useRecentCallMessages({
   runId,
   callId,
   callIds,
+  steps = false,
+  count = RECENT_CALL_MESSAGES,
 }: {
   api: Pick<ChatsApi, 'listCallMessages'>;
   client: Pick<DaemonClient, 'onItem' | 'onReconnect'>;
   runId: string;
   callId: string;
   callIds: readonly string[];
+  /** Read the callee's newest steps of any kind instead of only its words. */
+  steps?: boolean;
+  /** How many of the newest rows to hold. */
+  count?: number;
 }): RecentCallMessages {
   const [held, setHeld] = useState<HeldMessages>({
     messages: [],
@@ -88,10 +108,17 @@ export function useRecentCallMessages({
     setLoading(true);
     setFailed(false);
     api
-      .listCallMessages({ runId, callId, limit: RECENT_CALL_MESSAGES })
+      .listCallMessages({
+        runId,
+        callId,
+        limit: count,
+        ...(steps ? { steps: 'true' } : {}),
+      })
       .then((page) => {
         if (generationRef.current === generation) {
-          setHeld((prev) => withMessages(prev, page.messages, page.hasOlder));
+          setHeld((prev) =>
+            withMessages(prev, page.messages, page.hasOlder, count),
+          );
           setLoading(false);
         }
       })
@@ -101,12 +128,12 @@ export function useRecentCallMessages({
           setLoading(false);
         }
       });
-  }, [api, runId, callId]);
+  }, [api, runId, callId, steps, count]);
   useEffect(() => {
     read();
     const offItem = client.onItem((item) => {
-      if (isCalleeMessage(item, runId, callIdsRef.current)) {
-        setHeld((prev) => withMessages(prev, [item], false));
+      if (isCalleeRow(item, runId, callIdsRef.current, steps)) {
+        setHeld((prev) => withMessages(prev, [item], false, count));
       }
     });
     const offReconnect = client.onReconnect(() => read());
@@ -115,6 +142,6 @@ export function useRecentCallMessages({
       offItem();
       offReconnect();
     };
-  }, [client, runId, read]);
+  }, [client, runId, read, steps, count]);
   return { ...held, loading, failed, retry: read };
 }

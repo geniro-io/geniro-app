@@ -50,6 +50,8 @@ import {
   type WallClockRow,
 } from '../utils/wall-worked';
 
+type SaidField = 'name' | 'text';
+
 /**
  * The SIDEBAR PREVIEW's one exclusion: a message a DELEGATE wrote.
  *
@@ -2246,7 +2248,8 @@ export class ItemDao extends BaseDao<Item> {
     callIds: readonly string[],
     pick: {
       kinds?: readonly ItemKind[];
-      said?: 'name' | 'text';
+      /** Which payload field must be non-blank: one for every kind, or per kind. */
+      said?: SaidField | Readonly<Partial<Record<ItemKind, SaidField>>>;
       fromSeq?: ReadonlyMap<string, number>;
       snapshot?: boolean;
       /** Only the callee's own rows, never a delegate's (`parentToolUseId`). */
@@ -2297,7 +2300,12 @@ export class ItemDao extends BaseDao<Item> {
           'snapshot',
         );
       }
-      const said = pick.said;
+      const said =
+        typeof pick.said === 'object'
+          ? kind === null
+            ? undefined
+            : pick.said[kind]
+          : pick.said;
       if (said !== undefined) {
         heads = heads.where(
           (eb) =>

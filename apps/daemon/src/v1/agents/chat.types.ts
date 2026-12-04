@@ -3819,7 +3819,9 @@ export const CALL_MESSAGES_MAX = 20;
 export const CallMessagesWireSchema = z.object({
   messages: z
     .array(ItemWireSchema)
-    .describe('The newest messages the callee itself wrote, in seq order'),
+    .describe(
+      'The newest messages the callee itself wrote, or with steps its newest steps of any kind, in seq order',
+    ),
   hasOlder: z
     .boolean()
     .describe('Whether the callee wrote more messages than these'),

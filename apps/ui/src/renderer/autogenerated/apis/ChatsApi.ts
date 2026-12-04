@@ -178,6 +178,7 @@ export interface ChatsApiListCallMessagesRequest {
     runId: string;
     callId: string;
     limit: number;
+    steps?: ListCallMessagesStepsEnum;
 }
 
 export interface ChatsApiListChatsRequest {
@@ -1437,6 +1438,10 @@ export class ChatsApi extends runtime.BaseAPI {
 
         if (requestParameters['limit'] != null) {
             queryParameters['limit'] = requestParameters['limit'];
+        }
+
+        if (requestParameters['steps'] != null) {
+            queryParameters['steps'] = requestParameters['steps'];
         }
 
         const headerParameters: runtime.HTTPHeaders = {};
@@ -4041,6 +4046,14 @@ export const ArchiveChatLessonsEnum = {
     Skip: 'skip'
 } as const;
 export type ArchiveChatLessonsEnum = typeof ArchiveChatLessonsEnum[keyof typeof ArchiveChatLessonsEnum];
+/**
+ * @export
+ */
+export const ListCallMessagesStepsEnum = {
+    True: 'true',
+    False: 'false'
+} as const;
+export type ListCallMessagesStepsEnum = typeof ListCallMessagesStepsEnum[keyof typeof ListCallMessagesStepsEnum];
 /**
  * @export
  */

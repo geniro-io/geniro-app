@@ -90,7 +90,8 @@ export function NavListItem({
   onContextMenu?: (event: React.MouseEvent) => void;
   /**
    * The row waits on the user: its straight attention bar sits at the row's
-   * left edge, beside the content rather than inside it.
+   * left edge, beside the content rather than inside it. An open row shows its
+   * selection bar at that edge instead.
    */
   attention?: boolean;
   /** `data-*` attributes for the row's `li`, which specs and stands find it by. */
@@ -107,7 +108,7 @@ export function NavListItem({
       className={cn(
         'relative flex cursor-pointer flex-col gap-0.5 rounded-md px-2.5 py-2 hover:bg-accent/50',
         active &&
-          'bg-accent shadow-[inset_0_0_0_1px_var(--border)] before:absolute before:top-1.5 before:bottom-1.5 before:left-0 before:w-[3px] before:rounded-full before:bg-foreground/70',
+          'bg-accent shadow-[inset_0_0_0_1px_var(--border)] before:absolute before:top-2 before:bottom-2 before:left-0 before:w-[3px] before:bg-primary',
         className,
       )}>
       {suspendActivation ? null : (
@@ -133,7 +134,7 @@ export function NavListItem({
           </>
         )}
       </div>
-      {attention ? <AttentionBar /> : null}
+      {attention && !active ? <AttentionBar /> : null}
     </li>
   );
 }

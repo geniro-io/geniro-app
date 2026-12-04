@@ -11361,7 +11361,7 @@ export function Chats({
                                         />
                                       ) : null}
                                       {group === null ? (
-                                        <ul className="m-0 flex list-none flex-col p-0">
+                                        <ul className="m-0 flex list-none flex-col gap-[2px] p-0">
                                           {sectionCollapsed ? null : rows}
                                           {sectionCollapsed ? null : foldRow}
                                         </ul>
@@ -11380,7 +11380,7 @@ export function Chats({
                                         // below and the whole list read as flat.
                                         <ul
                                           data-slot="group-runs"
-                                          className="m-0 flex list-none flex-col p-0">
+                                          className="m-0 flex list-none flex-col gap-[2px] p-0">
                                           {rows}
                                           {foldRow}
                                         </ul>

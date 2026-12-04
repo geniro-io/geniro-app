@@ -5,7 +5,9 @@ import { describe, expect, it } from 'vitest';
 
 import {
   CardAge,
+  CardCaptionProvider,
   CardLayoutProvider,
+  TranscriptCard,
   TranscriptCardBody,
   TranscriptCardFooter,
   TranscriptCardHeader,
@@ -135,6 +137,53 @@ describe('TranscriptCardHeader', () => {
     expect(
       header.querySelector('[data-slot="test-chip"]')!.parentElement!.className,
     ).toContain('max-sm:basis-full');
+  });
+});
+
+describe('CardCaptionProvider', () => {
+  it('puts the caption inside the card, under its own header, and not under a card nested in it', () => {
+    const container = document.createElement('div');
+    document.body.appendChild(container);
+    const root = createRoot(container);
+    act(() =>
+      root.render(
+        <CardCaptionProvider
+          value={<span data-slot="test-caption">From a script</span>}>
+          <TranscriptCard data-testid="outer">
+            <TranscriptCardHeader icon={<svg />} title="Outer" />
+            <TranscriptCard data-testid="inner">
+              <TranscriptCardHeader title="Inner" />
+            </TranscriptCard>
+          </TranscriptCard>
+        </CardCaptionProvider>,
+      ),
+    );
+    const captions = container.querySelectorAll('[data-slot="test-caption"]');
+    expect(captions).toHaveLength(1);
+    const line = captions[0]!.closest('[data-slot="transcript-card-caption"]');
+    expect(line?.previousElementSibling?.textContent).toBe('Outer');
+    expect(line?.closest('[data-testid="outer"]')).not.toBeNull();
+    expect(line?.closest('[data-testid="inner"]')).toBeNull();
+    act(() => root.unmount());
+    container.remove();
+  });
+
+  it('draws no caption line without a provider', () => {
+    const container = document.createElement('div');
+    document.body.appendChild(container);
+    const root = createRoot(container);
+    act(() =>
+      root.render(
+        <TranscriptCard>
+          <TranscriptCardHeader title="Plain" />
+        </TranscriptCard>,
+      ),
+    );
+    expect(
+      container.querySelector('[data-slot="transcript-card-caption"]'),
+    ).toBeNull();
+    act(() => root.unmount());
+    container.remove();
   });
 });
 

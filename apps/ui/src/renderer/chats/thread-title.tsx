@@ -11,6 +11,14 @@ export const ThreadOpenContext = createContext<
 >(null);
 
 /**
+ * Opens a board card on its board, as the title bar opens one — or null where
+ * no board can be opened, so a card's key is plain text.
+ */
+export const TaskOpenContext = createContext<
+  ((projectId: string, taskId: string) => void) | null
+>(null);
+
+/**
  * The threads the view can name the way the canvas does, by run id. Empty
  * where the view knows none, and a thread drawn there stays neutral.
  */

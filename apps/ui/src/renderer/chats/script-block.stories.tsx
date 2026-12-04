@@ -6,7 +6,11 @@ import type { ToolPair } from './transcript-groups';
 
 const RUN_ID = 'abc12345-0000-0000-0000-000000000000';
 
-function row(kind: 'tool_call' | 'tool_result', payload: unknown): ChatItem {
+function row(
+  kind: 'tool_call' | 'tool_result',
+  payload: unknown,
+  createdAt = '2026-12-03T10:00:00.000Z',
+): ChatItem {
   return {
     id: `${kind}-${Math.random()}`,
     runId: RUN_ID,
@@ -15,7 +19,7 @@ function row(kind: 'tool_call' | 'tool_result', payload: unknown): ChatItem {
     kind,
     role: null,
     payload,
-    createdAt: '2026-12-03T10:00:00.000Z',
+    createdAt,
   };
 }
 
@@ -31,17 +35,25 @@ function scriptPair(
   result: string | null,
   calls: ToolPair[],
   isError = false,
+  description?: string,
 ): ToolPair {
   return {
     call: row('tool_call', {
       id: 'x1',
       name: 'mcp__geniro-abc12345__execute',
-      input: { code: CODE },
+      input:
+        description === undefined
+          ? { code: CODE }
+          : { code: CODE, description },
     }),
     result:
       result === null
         ? null
-        : row('tool_result', { id: 'x1', name: null, result, isError }),
+        : row(
+            'tool_result',
+            { id: 'x1', name: null, result, isError },
+            '2026-12-03T10:00:01.400Z',
+          ),
     scriptCalls: calls,
   };
 }
@@ -174,5 +186,76 @@ export const Waiting: Story = {
       }),
       [callPair('x1#1', 'run_team', { team: 'review' }, null)],
     ),
+  },
+};
+
+const CREATED_CARD = `Created GEN-468 in Geniro.\n\n${JSON.stringify(
+  {
+    key: 'GEN-468',
+    id: 'task-468',
+    project: { id: 'proj-geniro', key: 'GEN', name: 'Geniro' },
+    title: 'Readable code-mode script card',
+    status: 'backlog',
+  },
+  null,
+  2,
+)}`;
+
+/** The agent described the script: its line is the title, and the card it created is linked. */
+export const DescribedCreatesCard: Story = {
+  args: {
+    defaultOpen: false,
+    pair: scriptPair(
+      JSON.stringify({ result: 'GEN-468', logs: [], calls: 1 }),
+      [
+        callPair(
+          'x1#1',
+          'create_task',
+          { project: 'GEN', title: 'Readable code-mode script card' },
+          { text: CREATED_CARD },
+        ),
+      ],
+      false,
+      'File the script-card redesign on the Geniro board',
+    ),
+  },
+};
+
+/** No description: the title is read from the calls, and every thread reached is linked. */
+export const ComposedFromCalls: Story = {
+  args: {
+    defaultOpen: true,
+    pair: scriptPair(JSON.stringify({ result: 2, logs: [], calls: 2 }), [
+      callPair(
+        'x1#1',
+        'read_command_center',
+        {},
+        { text: JSON.stringify({ threads: [{}, {}, {}, {}] }) },
+      ),
+      callPair(
+        'x1#2',
+        'tell_threads',
+        { messages: [{ to: 't3' }, { to: 't7' }] },
+        {
+          text: JSON.stringify({
+            sent: [
+              {
+                to: 't3',
+                runId: 'run-3',
+                title: 'Review PR #9764',
+                outcome: 'woken',
+              },
+              {
+                to: 't7',
+                runId: 'run-7',
+                title: 'Fix flaky e2e',
+                outcome: 'joined',
+              },
+            ],
+            unresolved: [],
+          }),
+        },
+      ),
+    ]),
   },
 };

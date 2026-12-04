@@ -41,6 +41,7 @@ Instructions and schemas are `.ts`, never `.md` or `.json` — swc copies nothin
 - The sandbox (`code-mode/script-sandbox.ts`) is QuickJS in a worker thread, one fresh worker per script, with `geniro` and `console` only: never give it fs, network, process, timers or module loading.
 - A script receives a tool's answer as data (`code-mode/script-result.ts`): a tool that returns data answers with JSON, or a note and then its JSON running to the end of the text from the start of a line (`withJson`, `historyResultText`). Keep that shape; never put text after the JSON.
 - Inner rows carry `parentCallId` (the `execute` tool_call id), never `parentToolUseId`, which means a sub-agent's child everywhere.
+- `execute` takes an optional one-line `description` (at most `EXECUTE_DESCRIPTION_MAX_CHARS`), which the renderer draws as the script card's title (`chats/script-describe.ts` words a script without one from its calls); its instructions and the code-mode preamble tell agents to always give it. An approval card a script's call raises carries it as `scriptPurpose`, drawn above the card in the thread and the Needs you gallery.
 
 ## Adding a tool
 

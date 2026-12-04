@@ -2,12 +2,24 @@ import { z } from 'zod';
 
 import { toolInputSchema } from '../tool-args';
 
+/** How long the line `description` may be: a title, not a report. */
+export const EXECUTE_DESCRIPTION_MAX_CHARS = 200;
+
 export const ExecuteArgsSchema = z.object({
   code: z
     .string()
     .min(1)
     .describe(
       'The BODY of an async JavaScript function (TypeScript annotations are stripped before it runs). It may `await` and must `return` what you want back; call Geniro as `await geniro.<name>(input)`.',
+    ),
+  description: z
+    .string()
+    .trim()
+    .min(1)
+    .max(EXECUTE_DESCRIPTION_MAX_CHARS)
+    .optional()
+    .describe(
+      'One line, in plain words, saying what this script does and why — e.g. "Start a review thread for PR #9764". The user sees it as the title of the script on screen, so always give it.',
     ),
 });
 export type ExecuteArgs = z.infer<typeof ExecuteArgsSchema>;

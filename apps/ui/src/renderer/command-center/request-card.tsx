@@ -45,6 +45,7 @@ export function RequestCard({
       requestId={request.requestId}
       threadTitle={payloadString(request.item.payload, 'threadTitle')}
       threadText={payloadString(request.item.payload, 'threadText')}
+      scriptPurpose={payloadString(request.item.payload, 'scriptPurpose')}
       verdict={null}
       attached={questionAttachmentSetOf(request.item.payload) ?? undefined}
       runId={request.runId}

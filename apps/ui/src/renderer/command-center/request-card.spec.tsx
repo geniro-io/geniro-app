@@ -123,4 +123,23 @@ describe('RequestCard', () => {
 
     expect(document.querySelector('iframe')).not.toBeNull();
   });
+
+  it("names the script a code-mode call's approval belongs to, from the row's scriptPurpose", () => {
+    act(() => {
+      root.render(
+        <RequestCard
+          request={openRequest('thread-s1', 'q-9', {
+            toolName: 'mcp__geniro-abc12345__delete_team',
+            input: { slug: 'old-team' },
+            scriptPurpose: 'Clean up the teams nobody runs',
+          })}
+          onAnswer={vi.fn()}
+        />,
+      );
+    });
+    expect(
+      container.querySelector('[data-slot="approval-script-purpose"]')
+        ?.textContent,
+    ).toBe('From the agent’s script: “Clean up the teams nobody runs”');
+  });
 });

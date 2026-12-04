@@ -580,3 +580,114 @@ describe('execute — the answer', () => {
     );
   });
 });
+
+function executeWith(
+  server: McpServerService,
+  args: Record<string, unknown>,
+): Promise<Reply> {
+  return post(server, rpc('tools/call', { name: 'execute', arguments: args }));
+}
+
+describe('execute — the script description', () => {
+  it('runs a script given a description, and answers it as one without', async () => {
+    const { server, codeMode } = build();
+    lendSink(codeMode);
+
+    const reply = await executeWith(server, {
+      code: "return await geniro.update_task({ id: 't1' });",
+      description: 'Mark the first task done',
+    });
+
+    expect(isErrorOf(reply)).toBe(false);
+    expect(executeAnswerOf(reply)).toEqual({
+      result: { updated: 't1' },
+      logs: [],
+      calls: 1,
+    });
+  });
+
+  it('runs a script whose description is 200 characters long', async () => {
+    const { server, codeMode } = build();
+    lendSink(codeMode);
+
+    const reply = await executeWith(server, {
+      code: "return await geniro.update_task({ id: 't1' });",
+      description: 'd'.repeat(200),
+    });
+
+    expect(isErrorOf(reply)).toBe(false);
+    expect(executeAnswerOf(reply).calls).toBe(1);
+  });
+
+  it('refuses a description of 201 characters as invalid arguments, running nothing', async () => {
+    const { server, codeMode } = build();
+    const { rows } = lendSink(codeMode);
+
+    const reply = await executeWith(server, {
+      code: "return await geniro.update_task({ id: 't1' });",
+      description: 'd'.repeat(201),
+    });
+
+    expect(isErrorOf(reply)).toBe(true);
+    expect(contentOf(reply)[0]?.text).toMatch(/^INVALID_ARGS: /);
+    expect(rows).toEqual([]);
+  });
+
+  it('still runs a script sent with only its code', async () => {
+    const { server, codeMode } = build();
+    lendSink(codeMode);
+
+    const reply = await executeCall(
+      server,
+      "return await geniro.update_task({ id: 't1' });",
+    );
+
+    expect(isErrorOf(reply)).toBe(false);
+    expect(executeAnswerOf(reply).calls).toBe(1);
+  });
+
+  it('tells the agent in the execute listing to always fill in description', async () => {
+    const { server } = build('code');
+    const execute = listingOf(await post(server, rpc('tools/list', {}))).find(
+      (tool) => tool.name === 'execute',
+    );
+
+    expect(execute?.description).toMatch(
+      /\balways\b[^.]{0,120}\bdescription\b|\bdescription\b[^.]{0,120}\balways\b/i,
+    );
+  });
+
+  it('stamps the approval card of a call the script makes with the description as scriptPurpose', async () => {
+    const { server, codeMode, approvals } = build();
+    const { rows } = lendSink(codeMode, {
+      decide: (name) => (name === toolName('update_task') ? null : true),
+    });
+
+    const reply = executeWith(server, {
+      code: "return await geniro.update_task({ id: 't1' });",
+      description: 'Mark the first task done',
+    });
+    const card = await cardOf(rows);
+
+    expect(card.payload.scriptPurpose).toBe('Mark the first task done');
+    expect(approvals.resolve(RUN_ID, String(card.payload.id), true)).toBe(true);
+    expect(executeAnswerOf(await reply).calls).toBe(1);
+  });
+
+  it('leaves scriptPurpose off the approval card of a script sent without a description', async () => {
+    const { server, codeMode, approvals } = build();
+    const { rows } = lendSink(codeMode, {
+      decide: (name) => (name === toolName('update_task') ? null : true),
+    });
+
+    const reply = executeCall(
+      server,
+      "return await geniro.update_task({ id: 't1' });",
+    );
+    const card = await cardOf(rows);
+
+    expect(card.payload).not.toHaveProperty('scriptPurpose');
+    expect(approvals.resolve(RUN_ID, String(card.payload.id), true)).toBe(true);
+    expect(executeAnswerOf(await reply).calls).toBe(1);
+  });
+});

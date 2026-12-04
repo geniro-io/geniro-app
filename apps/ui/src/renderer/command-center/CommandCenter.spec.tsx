@@ -1207,7 +1207,7 @@ describe('CommandCenter — the Inbox gallery', () => {
     expect(notices.dismissDone).toHaveBeenCalledWith('run-b', null, 'fk-run-b');
   });
 
-  it('closes the gallery and shows the thread from a card’s Open chat', async () => {
+  it('closes the gallery and shows the thread from a card’s Open chat in the chat window, drawing no card on the canvas', async () => {
     await renderPage();
     clickOn(needsToggle());
 
@@ -1218,9 +1218,12 @@ describe('CommandCenter — the Inbox gallery', () => {
     );
 
     expect(gallery()).toBeNull();
-    expect(probes.graph!.openCards.map((card) => card.runId)).toEqual([
-      'run-b',
-    ]);
+    expect(probes.graph!.openCards).toEqual([]);
+    expect(
+      container.querySelector(
+        '[data-slot="command-center-thread-window"][aria-label="Thread run-b"]',
+      ),
+    ).not.toBeNull();
   });
 
   it('still opens the Timeline', async () => {
@@ -1252,15 +1255,24 @@ describe('CommandCenter — where an Inbox card takes its thread', () => {
     )!;
   const press = (card: ParentNode, slot: string): void =>
     clickOn(card.querySelector(`[data-slot="${slot}"]`));
-  const popups = (): HTMLElement[] => [
-    ...document.body.querySelectorAll<HTMLElement>(
-      '[data-slot="command-center-popup"]',
-    ),
-  ];
-  const popupBoundsOf = (label: string): HTMLElement =>
-    popups()
-      .find((popup) => popup.getAttribute('aria-label') === label)!
-      .closest<HTMLElement>('[data-slot="command-center-popup-bounds"]')!;
+  const twWindowOf = (runId: string): HTMLElement | null =>
+    container.querySelector<HTMLElement>(
+      '[data-slot="command-center-thread-window"][aria-label="Thread ' +
+        runId +
+        '"]',
+    );
+  const twTitles = (): (string | null)[] =>
+    [
+      ...container.querySelectorAll<HTMLElement>(
+        '[data-slot="command-center-thread-window"]',
+      ),
+    ].map((window) => window.getAttribute('aria-label'));
+  const twZ = (runId: string): number =>
+    Number(
+      twWindowOf(runId)!.closest<HTMLElement>(
+        '[data-slot="command-center-thread-window-bounds"]',
+      )!.style.zIndex,
+    );
 
   beforeEach(() => {
     fakes.board = boardOf([
@@ -1285,6 +1297,7 @@ describe('CommandCenter — where an Inbox card takes its thread', () => {
     expect(onOpenThread).toHaveBeenCalledExactlyOnceWith('run-b');
     expect(gallery()).toBeNull();
     expect(probes.graph!.openCards).toEqual([]);
+    expect(twTitles()).toEqual([]);
   });
 
   it('goes to the thread’s page from a question card, closing the gallery and opening no card on the canvas', async () => {
@@ -1296,86 +1309,78 @@ describe('CommandCenter — where an Inbox card takes its thread', () => {
     expect(onOpenThread).toHaveBeenCalledExactlyOnceWith('run-a');
     expect(gallery()).toBeNull();
     expect(probes.graph!.openCards).toEqual([]);
+    expect(twTitles()).toEqual([]);
   });
 
-  it('opens the thread’s chat in a window of its own, closing the gallery', async () => {
+  it('opens the thread’s chat in one window, closing the gallery and drawing no card on the canvas', async () => {
     await renderPage();
     clickOn(needsToggle());
-    expect(popups()).toHaveLength(0);
+    expect(twTitles()).toEqual([]);
 
-    press(finishedCard(), 'thread-event-popup');
+    press(finishedCard(), 'thread-event-open-chat');
 
     expect(gallery()).toBeNull();
-    expect(popups().map((popup) => popup.getAttribute('aria-label'))).toEqual([
-      'Chat of Thread run-b',
-    ]);
+    expect(twTitles()).toEqual(['Thread run-b']);
+    expect(probes.graph!.openCards).toEqual([]);
     expect(onOpenThread).not.toHaveBeenCalled();
+  });
+
+  it('shows a second thread’s chat in the same window, which takes that thread’s title', async () => {
+    await renderPage();
+    clickOn(needsToggle());
+    press(finishedCard(), 'thread-event-open-chat');
+    clickOn(needsToggle());
+
+    press(questionCard(), 'attention-request-open-chat');
+
+    expect(twTitles()).toEqual(['Thread run-a']);
     expect(probes.graph!.openCards).toEqual([]);
   });
 
-  it('opens one window per thread', async () => {
+  it('opens New popup in a window of its own, beside the shared window', async () => {
     await renderPage();
     clickOn(needsToggle());
-    press(finishedCard(), 'thread-event-popup');
+    press(finishedCard(), 'thread-event-open-chat');
     clickOn(needsToggle());
+
     press(questionCard(), 'attention-request-popup');
 
-    expect(
-      popups()
-        .map((popup) => popup.getAttribute('aria-label'))
-        .sort(),
-    ).toEqual(['Chat of Thread run-a', 'Chat of Thread run-b']);
+    expect(twTitles()).toEqual(['Thread run-b', 'Thread run-a']);
   });
 
-  it('keeps one window when a thread is popped out again', async () => {
+  it('keeps one window for a thread popped out while it is in the shared window, and opens the next Open chat in a new shared window', async () => {
     await renderPage();
     clickOn(needsToggle());
-    press(finishedCard(), 'thread-event-popup');
+    press(finishedCard(), 'thread-event-open-chat');
     clickOn(needsToggle());
     press(finishedCard(), 'thread-event-popup');
+    expect(twTitles()).toEqual(['Thread run-b']);
 
-    expect(popups()).toHaveLength(1);
+    clickOn(needsToggle());
+    press(questionCard(), 'attention-request-open-chat');
+
+    expect(twTitles()).toEqual(['Thread run-b', 'Thread run-a']);
   });
 
-  it('removes a window when it is closed', async () => {
+  it('brings a thread already in a window to the front when its Open chat or New popup is pressed', async () => {
     await renderPage();
-    clickOn(needsToggle());
-    press(finishedCard(), 'thread-event-popup');
-
-    clickOn(
-      document.body.querySelector('[data-slot="command-center-popup-close"]'),
-    );
-
-    expect(popups()).toHaveLength(0);
-  });
-
-  it('stands the window pressed last over the other', async () => {
-    await renderPage();
-    clickOn(needsToggle());
-    press(finishedCard(), 'thread-event-popup');
     clickOn(needsToggle());
     press(questionCard(), 'attention-request-popup');
-    const zOf = (label: string): number =>
-      Number(popupBoundsOf(label).style.zIndex);
-    expect(zOf('Chat of Thread run-a')).toBeGreaterThan(
-      zOf('Chat of Thread run-b'),
-    );
+    clickOn(needsToggle());
+    press(finishedCard(), 'thread-event-popup');
+    expect(twZ('run-b')).toBeGreaterThan(twZ('run-a'));
 
-    act(() => {
-      popups()
-        .find(
-          (popup) =>
-            popup.getAttribute('aria-label') === 'Chat of Thread run-b',
-        )!
-        .dispatchEvent(new MouseEvent('pointerdown', { bubbles: true }));
-    });
+    clickOn(needsToggle());
+    press(questionCard(), 'attention-request-open-chat');
+    expect(twZ('run-a')).toBeGreaterThan(twZ('run-b'));
 
-    expect(zOf('Chat of Thread run-b')).toBeGreaterThan(
-      zOf('Chat of Thread run-a'),
-    );
+    clickOn(needsToggle());
+    press(finishedCard(), 'thread-event-popup');
+    expect(twZ('run-b')).toBeGreaterThan(twZ('run-a'));
+    expect(twTitles()).toEqual(['Thread run-a', 'Thread run-b']);
   });
 
-  it('offers no popup on a phone, where windows have no room', async () => {
+  it('on a phone, offers no New popup, and Open chat shows the thread’s card on the canvas', async () => {
     stubMatchMedia(true);
     await renderPage();
     clickOn(needsToggle());
@@ -1389,6 +1394,14 @@ describe('CommandCenter — where an Inbox card takes its thread', () => {
     expect(
       document.body.querySelector('[data-slot="thread-event-go"]'),
     ).not.toBeNull();
+
+    press(finishedCard(), 'thread-event-open-chat');
+
+    expect(gallery()).toBeNull();
+    expect(probes.graph!.openCards.map((card) => card.runId)).toEqual([
+      'run-b',
+    ]);
+    expect(twTitles()).toEqual([]);
   });
 
   describe('replying from a finished card', () => {

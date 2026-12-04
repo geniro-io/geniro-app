@@ -854,7 +854,7 @@ describe('compact event cards', () => {
     const el = render(
       <ThreadOpenContext.Provider value={vi.fn()}>
         <ThreadDestinationsContext.Provider
-          value={{ popOut: vi.fn(), goToPage: vi.fn() }}>
+          value={{ openChat: vi.fn(), popOut: vi.fn(), goToPage: vi.fn() }}>
           <ThreadEventCard kind="done" runId="run-9" title="Billing fixes" />
         </ThreadDestinationsContext.Provider>
       </ThreadOpenContext.Provider>,

@@ -54,7 +54,7 @@ const IDENTITIES = new Map([['r-pelican', PELICAN]]);
 
 function CommandCenterThreads({
   open = vi.fn(),
-  destinations = { popOut: vi.fn(), goToPage: vi.fn() },
+  destinations = { openChat: vi.fn(), popOut: vi.fn(), goToPage: vi.fn() },
   children,
 }: {
   open?: (runId: string) => void;
@@ -217,9 +217,13 @@ describe('ThreadEventCard', () => {
       });
     };
 
-    it('with destinations, Open chat opens in place, New popup pops out and Go to thread goes to its page', () => {
+    it('with destinations, Open chat opens in the chat window, New popup pops out and Go to thread goes to its page', () => {
       const open = vi.fn();
-      const destinations = { popOut: vi.fn(), goToPage: vi.fn() };
+      const destinations = {
+        openChat: vi.fn(),
+        popOut: vi.fn(),
+        goToPage: vi.fn(),
+      };
       const el = render(
         <CommandCenterThreads open={open} destinations={destinations}>
           <ThreadEventCard kind="done" runId="r-otter" title="Otter" />
@@ -231,25 +235,38 @@ describe('ThreadEventCard', () => {
       );
       expect(labels).toEqual(['Open chat', 'New popup', 'Go to thread']);
 
+      press(el, 'thread-event-open-chat');
+      expect(destinations.openChat).toHaveBeenCalledExactlyOnceWith('r-otter');
+      expect(open).not.toHaveBeenCalled();
+
       press(el, 'thread-event-popup');
-      expect(destinations.popOut).toHaveBeenCalledWith('r-otter');
+      expect(destinations.popOut).toHaveBeenCalledExactlyOnceWith('r-otter');
       expect(destinations.goToPage).not.toHaveBeenCalled();
       expect(open).not.toHaveBeenCalled();
 
       press(el, 'thread-event-go');
-      expect(destinations.goToPage).toHaveBeenCalledWith('r-otter');
+      expect(destinations.goToPage).toHaveBeenCalledExactlyOnceWith('r-otter');
       expect(open).not.toHaveBeenCalled();
+    });
+
+    it('on a phone, where Open chat has no window, opens the thread in place through the view', () => {
+      const open = vi.fn();
+      const el = render(
+        <CommandCenterThreads
+          open={open}
+          destinations={{ openChat: null, popOut: null, goToPage: vi.fn() }}>
+          <ThreadEventCard kind="done" runId="r-otter" title="Otter" />
+        </CommandCenterThreads>,
+      );
 
       press(el, 'thread-event-open-chat');
       expect(open).toHaveBeenCalledExactlyOnceWith('r-otter');
-      expect(destinations.popOut).toHaveBeenCalledTimes(1);
-      expect(destinations.goToPage).toHaveBeenCalledTimes(1);
     });
 
     it('draws no New popup where the view cannot pop a thread out', () => {
       const el = render(
         <CommandCenterThreads
-          destinations={{ popOut: null, goToPage: vi.fn() }}>
+          destinations={{ openChat: vi.fn(), popOut: null, goToPage: vi.fn() }}>
           <ThreadEventCard kind="done" runId="r-otter" title="Otter" />
         </CommandCenterThreads>,
       );

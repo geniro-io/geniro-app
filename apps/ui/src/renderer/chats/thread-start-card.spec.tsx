@@ -627,30 +627,43 @@ describe('ThreadStartCard — a thread filed with no board card', () => {
           .click(),
       );
 
-    it('with destinations, Open chat opens in place, New popup pops out and Go to thread goes to the page, each with the run', async () => {
+    it('with destinations, Open chat opens in the chat window, New popup pops out and Go to thread goes to the page, each with the run', async () => {
       const open = vi.fn<(runId: string) => void>();
       const destinations = {
+        openChat: vi.fn<(runId: string) => void>(),
         popOut: vi.fn<(runId: string) => void>(),
         goToPage: vi.fn<(runId: string) => void>(),
       };
       await renderThread(startedReader(), open, destinations);
 
-      pressSlot('thread-start-go');
-      expect(destinations.goToPage).toHaveBeenCalledExactlyOnceWith('run-7');
+      pressSlot('thread-start-open-chat');
+      expect(destinations.openChat).toHaveBeenCalledExactlyOnceWith('run-7');
       expect(open).not.toHaveBeenCalled();
 
       pressSlot('thread-start-popup');
       expect(destinations.popOut).toHaveBeenCalledExactlyOnceWith('run-7');
       expect(open).not.toHaveBeenCalled();
 
+      pressSlot('thread-start-go');
+      expect(destinations.goToPage).toHaveBeenCalledExactlyOnceWith('run-7');
+      expect(open).not.toHaveBeenCalled();
+    });
+
+    it('on a phone, where Open chat has no window, opens the thread in place through the view', async () => {
+      const open = vi.fn<(runId: string) => void>();
+      await renderThread(startedReader(), open, {
+        openChat: null,
+        popOut: null,
+        goToPage: vi.fn(),
+      });
+
       pressSlot('thread-start-open-chat');
       expect(open).toHaveBeenCalledExactlyOnceWith('run-7');
-      expect(destinations.goToPage).toHaveBeenCalledTimes(1);
-      expect(destinations.popOut).toHaveBeenCalledTimes(1);
     });
 
     it('draws no New popup where the view cannot pop a thread out', async () => {
       await renderThread(startedReader(), vi.fn(), {
+        openChat: vi.fn(),
         popOut: null,
         goToPage: vi.fn(),
       });
@@ -684,6 +697,7 @@ describe('ThreadStartCard — a thread filed with no board card', () => {
         Promise.resolve(start('waiting')),
       );
       await renderThread(reader, vi.fn(), {
+        openChat: vi.fn(),
         popOut: vi.fn(),
         goToPage: vi.fn(),
       });

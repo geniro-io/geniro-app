@@ -41,7 +41,7 @@ function drawGalleryQuestion(onOpen: (runId: string) => void): HTMLElement {
     <CardLayoutProvider value="gallery">
       <ThreadOpenContext.Provider value={onOpen}>
         <ThreadDestinationsContext.Provider
-          value={{ popOut: null, goToPage: () => undefined }}>
+          value={{ openChat: null, popOut: null, goToPage: () => undefined }}>
           <AttentionCardBody
             card={{
               key: 'request:q:q-1',
@@ -141,12 +141,14 @@ describe('AttentionCardBody — a failed thread', () => {
 
     it('offers Open chat, New popup and Go to thread when destinations are provided, each reaching its own place', () => {
       const onOpen = vi.fn();
+      const openChat = vi.fn();
       const popOut = vi.fn();
       const goToPage = vi.fn();
       const card = boardCard('f-1', { status: 'failed', title: 'Flaky e2e' });
       const container = mountCard(
         <ThreadOpenContext.Provider value={onOpen}>
-          <ThreadDestinationsContext.Provider value={{ popOut, goToPage }}>
+          <ThreadDestinationsContext.Provider
+            value={{ openChat, popOut, goToPage }}>
             <AttentionCardBody
               card={{ key: 'failed:f-1', at: null, kind: 'failed', card }}
               onAnswer={() => undefined}
@@ -156,7 +158,8 @@ describe('AttentionCardBody — a failed thread', () => {
       );
 
       act(() => slot(container, 'open-chat')!.click());
-      expect(onOpen).toHaveBeenCalledWith('f-1');
+      expect(openChat).toHaveBeenCalledWith('f-1');
+      expect(onOpen).not.toHaveBeenCalled();
       expect(popOut).not.toHaveBeenCalled();
       expect(goToPage).not.toHaveBeenCalled();
       act(() => slot(container, 'popup')!.click());
@@ -164,6 +167,25 @@ describe('AttentionCardBody — a failed thread', () => {
       expect(goToPage).not.toHaveBeenCalled();
       act(() => slot(container, 'go')!.click());
       expect(goToPage).toHaveBeenCalledWith('f-1');
+    });
+
+    it('opens the thread in place from Open chat on a phone, where there is no window', () => {
+      const onOpen = vi.fn();
+      const card = boardCard('f-1', { status: 'failed', title: 'Flaky e2e' });
+      const container = mountCard(
+        <ThreadOpenContext.Provider value={onOpen}>
+          <ThreadDestinationsContext.Provider
+            value={{ openChat: null, popOut: null, goToPage: () => undefined }}>
+            <AttentionCardBody
+              card={{ key: 'failed:f-1', at: null, kind: 'failed', card }}
+              onAnswer={() => undefined}
+            />
+          </ThreadDestinationsContext.Provider>
+        </ThreadOpenContext.Provider>,
+      );
+
+      act(() => slot(container, 'open-chat')!.click());
+      expect(onOpen).toHaveBeenCalledExactlyOnceWith('f-1');
     });
 
     it('offers only Go to thread, opening in place, without destinations', () => {

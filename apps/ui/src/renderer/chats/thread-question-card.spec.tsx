@@ -60,6 +60,7 @@ const RELAYED_QUESTION = {
 };
 
 const DESTINATIONS: ThreadDestinations = {
+  openChat: vi.fn(),
   popOut: vi.fn(),
   goToPage: vi.fn(),
 };
@@ -157,6 +158,7 @@ describe('a thread question relayed into the manager chat', () => {
 
   it('offers Open chat where the view can open the thread, and shows the messages before the question expanded at once', async () => {
     const opened: string[] = [];
+    const openChat = vi.fn();
     const reader = vi.fn().mockResolvedValue([
       { seq: 4, role: 'user', text: 'Clear the cache' },
       { seq: 5, role: 'assistant', text: 'Two caches could be meant' },
@@ -164,7 +166,8 @@ describe('a thread question relayed into the manager chat', () => {
     act(() =>
       root.render(
         <ThreadOpenContext.Provider value={(runId) => opened.push(runId)}>
-          <ThreadDestinationsContext.Provider value={DESTINATIONS}>
+          <ThreadDestinationsContext.Provider
+            value={{ ...DESTINATIONS, openChat }}>
             <ThreadContextReaderContext.Provider
               value={stubThreadContextReader(reader)}>
               <ApprovalCard
@@ -194,7 +197,8 @@ describe('a thread question relayed into the manager chat', () => {
         )!
         .click(),
     );
-    expect(opened).toEqual(['thread-1']);
+    expect(openChat).toHaveBeenCalledExactlyOnceWith('thread-1');
+    expect(opened).toEqual([]);
 
     expect(reader).toHaveBeenCalledWith('thread-1', 'req-1');
     expect(
@@ -657,27 +661,38 @@ describe('the presses into the thread of a relayed question', () => {
     );
   }
 
-  it('with destinations, Open chat opens in place, New popup pops out and Go to thread goes to the page, each with the thread', () => {
+  it('with destinations, Open chat opens in the chat window, New popup pops out and Go to thread goes to the page, each with the thread', () => {
     const open = vi.fn();
-    const destinations = { popOut: vi.fn(), goToPage: vi.fn() };
+    const destinations = {
+      openChat: vi.fn(),
+      popOut: vi.fn(),
+      goToPage: vi.fn(),
+    };
     draw(open, destinations);
 
-    pressSlot('thread-question-go');
-    expect(destinations.goToPage).toHaveBeenCalledExactlyOnceWith('thread-1');
+    pressSlot('thread-question-open-chat');
+    expect(destinations.openChat).toHaveBeenCalledExactlyOnceWith('thread-1');
     expect(open).not.toHaveBeenCalled();
 
     pressSlot('thread-question-popup');
     expect(destinations.popOut).toHaveBeenCalledExactlyOnceWith('thread-1');
     expect(open).not.toHaveBeenCalled();
 
+    pressSlot('thread-question-go');
+    expect(destinations.goToPage).toHaveBeenCalledExactlyOnceWith('thread-1');
+    expect(open).not.toHaveBeenCalled();
+  });
+
+  it('on a phone, where Open chat has no window, opens the thread in place through the view', () => {
+    const open = vi.fn();
+    draw(open, { openChat: null, popOut: null, goToPage: vi.fn() });
+
     pressSlot('thread-question-open-chat');
     expect(open).toHaveBeenCalledExactlyOnceWith('thread-1');
-    expect(destinations.goToPage).toHaveBeenCalledTimes(1);
-    expect(destinations.popOut).toHaveBeenCalledTimes(1);
   });
 
   it('draws no New popup where the view cannot pop a thread out', () => {
-    draw(vi.fn(), { popOut: null, goToPage: vi.fn() });
+    draw(vi.fn(), { openChat: vi.fn(), popOut: null, goToPage: vi.fn() });
     expect(button('Open chat')).toBeDefined();
     expect(button('Go to thread')).toBeDefined();
     expect(button('New popup')).toBeUndefined();

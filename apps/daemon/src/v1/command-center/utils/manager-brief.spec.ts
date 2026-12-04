@@ -125,6 +125,12 @@ describe('composeManagerBrief', () => {
     expect(rule).toContain(
       'Unsure whether it is work or a lookup? It is work: delegate it.',
     );
+    expect(rule).toContain(
+      "Your CLI's own sub-agents, tasks and shell are not threads: never hand work to them or start it there.",
+    );
+    expect(rule).toContain(
+      'even when the user asks you to just take a quick look yourself',
+    );
     expect(rule).toContain(`\`${HOST_START_THREAD_TOOL}\``);
     expect(rule).toContain(`\`${HOST_TELL_THREADS_TOOL}\``);
   });

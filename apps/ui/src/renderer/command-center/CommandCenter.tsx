@@ -75,6 +75,7 @@ import {
 } from '../components/thread-archive';
 import { bareThreadIdentity } from '../components/thread-head';
 import { Button } from '../components/ui/button';
+import { hasEscapeLayer } from '../components/ui/escape-layers';
 import { PaletteDot } from '../components/ui/palette-dot';
 import { Select } from '../components/ui/select';
 import { cn } from '../components/ui/utils';
@@ -545,6 +546,23 @@ export function CommandCenter({
       closeThreadWindow(front);
     }
   }, []);
+  useEffect(() => {
+    if (!active) {
+      return;
+    }
+    const onKeyDown = (event: KeyboardEvent): void => {
+      if (
+        event.key === 'Escape' &&
+        event.target === document.body &&
+        !event.defaultPrevented &&
+        !hasEscapeLayer()
+      ) {
+        closeTopLayer();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [active, closeTopLayer]);
   const openThread = (
     runId: string,
     fromWindow: boolean,

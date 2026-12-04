@@ -169,20 +169,6 @@ describe('useThreadWindows — the open windows and the remembered rect', () => 
     expect(latest.stack).toBe(before);
   });
 
-  it('bumps a window’s focus step each time it is opened again, and never on a press that brings it forward', () => {
-    mount();
-    act(() => latest.open('a'));
-    act(() => latest.open('b'));
-    const steps = (): number[] => latest.windows.map((entry) => entry.focusSeq);
-    expect(steps()).toEqual([0, 0]);
-
-    act(() => latest.open('a'));
-    expect(steps()).toEqual([1, 0]);
-
-    act(() => latest.front('b'));
-    expect(steps()).toEqual([1, 0]);
-  });
-
   it('closes a window', () => {
     mount();
     act(() => latest.open('a'));

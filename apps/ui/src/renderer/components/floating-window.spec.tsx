@@ -41,34 +41,6 @@ function Resettable(): React.JSX.Element {
   );
 }
 
-function FocusBumped(): React.JSX.Element {
-  const [seq, setSeq] = useState(0);
-  const [open, setOpen] = useState(true);
-  return (
-    <>
-      <button
-        type="button"
-        data-slot="bump-focus"
-        onClick={() => setSeq((now) => now + 1)}
-      />
-      <button
-        type="button"
-        data-slot="toggle-open"
-        onClick={() => setOpen((now) => !now)}
-      />
-      <FloatingWindow
-        label="Thread"
-        title="Thread"
-        open={open}
-        initialRect={() => ({ x: 500, y: 200, width: 400, height: 400 })}
-        onClose={() => undefined}
-        focusSignal={seq}>
-        <span>chat</span>
-      </FloatingWindow>
-    </>
-  );
-}
-
 describe('window geometry', () => {
   it('opens in the bottom-right corner of its bounds', () => {
     expect(cornerWindow(BOUNDS, { width: 400, height: 500 })).toEqual({
@@ -469,45 +441,6 @@ describe('FloatingWindow', () => {
     );
     expect(onClose).toHaveBeenCalledTimes(1);
     expect(onEscape).toHaveBeenCalledTimes(1);
-  });
-
-  it('takes the keyboard when it first shows with a focus signal, and again each time the signal changes', () => {
-    const el = render(<FocusBumped />);
-    const bump = el.querySelector<HTMLButtonElement>(
-      '[data-slot="bump-focus"]',
-    )!;
-    expect(document.activeElement).toBe(windowOf(el));
-
-    act(() => {
-      bump.focus();
-    });
-    act(() => {
-      bump.click();
-    });
-    expect(document.activeElement).toBe(windowOf(el));
-  });
-
-  it('takes no keyboard when it shows again with the signal it already took', () => {
-    const el = render(<FocusBumped />);
-    const toggle = el.querySelector<HTMLButtonElement>(
-      '[data-slot="toggle-open"]',
-    )!;
-    act(() => {
-      toggle.focus();
-    });
-    act(() => {
-      toggle.click();
-    });
-    act(() => {
-      toggle.click();
-    });
-    expect(document.activeElement).toBe(toggle);
-  });
-
-  it('takes no keyboard while closed, and is no focus stop without a focus signal', () => {
-    const closed = draw({ open: false, focusSignal: 0 });
-    expect(document.activeElement).not.toBe(windowOf(closed));
-    expect(windowOf(draw()).hasAttribute('tabindex')).toBe(false);
   });
 
   it('leaves an Escape that an element inside it already took', () => {

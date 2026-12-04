@@ -26,8 +26,6 @@ export interface ThreadWindowEntry {
   cascade: number;
   /** The rect remembered when this window opened; null once Reset size forgets it. */
   anchor: WindowRect | null;
-  /** Bumped each time the window is opened or opened again, so it takes the keyboard. */
-  focusSeq: number;
 }
 
 interface ThreadWindowsState {
@@ -141,15 +139,7 @@ export function useThreadWindows(): ThreadWindows {
     (runId: string): void =>
       setState((current) =>
         current.windows.some((entry) => entry.runId === runId)
-          ? {
-              ...current,
-              stack: raised(current.stack, runId),
-              windows: current.windows.map((entry) =>
-                entry.runId === runId
-                  ? { ...entry, focusSeq: entry.focusSeq + 1 }
-                  : entry,
-              ),
-            }
+          ? { ...current, stack: raised(current.stack, runId) }
           : {
               ...current,
               stack: [...current.stack, runId],
@@ -159,7 +149,6 @@ export function useThreadWindows(): ThreadWindows {
                   runId,
                   cascade: nextCascade(current.windows),
                   anchor: current.remembered,
-                  focusSeq: 0,
                 },
               ],
             },

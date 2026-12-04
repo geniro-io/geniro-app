@@ -260,8 +260,11 @@ export function Onboarding({
           (paths[kind] ?? '') !== (savedBinaryPaths.current[kind] ?? ''),
       );
       const sendPaths = changed && !remote;
+      if (rerun && !sendPaths) {
+        return;
+      }
       void save({
-        onboardingProgress: progress,
+        ...(rerun ? {} : { onboardingProgress: progress }),
         ...(sendPaths ? { cliPaths: paths } : {}),
       })
         .then(() => {
@@ -272,7 +275,7 @@ export function Onboarding({
         .catch((err: unknown) => setError(String(err)));
     }, 350);
     return () => window.clearTimeout(saveTimer.current);
-  }, [loaded, progress, binaryPaths, save]);
+  }, [loaded, progress, binaryPaths, save, rerun]);
   useEffect(() => {
     scroller.current?.scrollTo?.({ top: 0 });
     heading.current?.focus();
@@ -293,15 +296,18 @@ export function Onboarding({
     if (!clis || !loaded) {
       return;
     }
-    setBinaryPaths((prev) => {
-      const next = { ...prev };
-      for (const d of clis) {
-        if (d.found && d.path && !next[d.kind]) {
-          next[d.kind] = d.path;
+    // A re-run shows a path only where one is pinned: writing a detected one would pin it and restart the daemon.
+    if (!rerun) {
+      setBinaryPaths((prev) => {
+        const next = { ...prev };
+        for (const d of clis) {
+          if (d.found && d.path && !next[d.kind]) {
+            next[d.kind] = d.path;
+          }
         }
-      }
-      return next;
-    });
+        return next;
+      });
+    }
     setProgress((prev) =>
       prev.agent !== null
         ? prev
@@ -312,7 +318,7 @@ export function Onboarding({
               null,
           },
     );
-  }, [clis, loaded]);
+  }, [clis, loaded, rerun]);
 
   const [handle, setHandle] = useState<DaemonHandle | null>(null);
   useEffect(() => {

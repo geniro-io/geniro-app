@@ -627,7 +627,7 @@ describe('Onboarding', () => {
       );
     });
 
-    it('saves only the step it is on while the Mac re-runs it', async () => {
+    it('writes nothing while the Mac re-runs it untouched, not even the agents it detects', async () => {
       geniro.getSettings.mockResolvedValue(SAVED_AT_START);
       vi.useFakeTimers();
       await mount([], false, true);
@@ -639,13 +639,25 @@ describe('Onboarding', () => {
         await vi.advanceTimersByTimeAsync(400);
       });
 
-      expect(geniro.updateSettings).toHaveBeenLastCalledWith({
-        onboardingProgress: expect.objectContaining({ step: 'tour' }),
-      });
-      for (const [patch] of geniro.updateSettings.mock.calls) {
-        expect(patch).not.toHaveProperty('onboardingComplete');
-      }
+      expect(geniro.updateSettings).not.toHaveBeenCalled();
       expect(geniro.completeOnboarding).not.toHaveBeenCalled();
+    });
+
+    it('saves an agent path the user pins during a re-run, and nothing else', async () => {
+      await mount([], true, true);
+      await click(buttonByText('claude'));
+      expect(pathInput('claude')?.value).toBe('');
+      vi.useFakeTimers();
+
+      await typeInto(pathInput('claude')!, '/custom/claude');
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(400);
+      });
+
+      expect(geniro.updateSettings).toHaveBeenCalledTimes(1);
+      expect(geniro.updateSettings).toHaveBeenCalledWith({
+        cliPaths: { claude: '/custom/claude' },
+      });
     });
 
     it('is not offered on first launch', async () => {
@@ -694,21 +706,15 @@ describe('Onboarding', () => {
         );
       });
 
-      it('saves the step without the CLI paths the Mac alone may set', async () => {
+      it('writes nothing while stepping through, CLI paths included', async () => {
         vi.useFakeTimers();
         await mount([], false, true);
+        await click(buttonByText('Continue'));
         await act(async () => {
           await vi.advanceTimersByTimeAsync(400);
         });
 
-        expect(geniro.updateSettings).toHaveBeenCalledWith({
-          onboardingProgress: expect.objectContaining({ step: 'intro' }),
-        });
-        expect(
-          geniro.updateSettings.mock.calls.some(
-            ([patch]) => 'cliPaths' in (patch as object),
-          ),
-        ).toBe(false);
+        expect(geniro.updateSettings).not.toHaveBeenCalled();
       });
 
       it('re-checks agents without saving CLI paths', async () => {
@@ -723,10 +729,14 @@ describe('Onboarding', () => {
       });
 
       it('shows an agent path at its value but offers no way to change it', async () => {
+        geniro.getSettings.mockResolvedValue({
+          ...DEFAULT_SETTINGS,
+          cliPaths: { claude: '/custom/claude' },
+        });
         await mount([], true, true);
         await click(buttonByText('claude'));
 
-        expect(pathInput('claude')?.value).toBe('/detected/claude');
+        expect(pathInput('claude')?.value).toBe('/custom/claude');
         expect(pathInput('claude')?.disabled).toBe(true);
         expect(
           [...container.querySelectorAll('button')].some((button) =>

@@ -4,10 +4,12 @@ import type { RunStatusKind } from './run-status';
 import {
   nextWaiting,
   owedCount,
+  owedRunIds,
   rankByUrgency,
   waitCounts,
   type WaitReading,
   waitReadings,
+  waitsOnUser,
   waitStateOf,
 } from './waiting';
 
@@ -253,5 +255,62 @@ describe('owedCount', () => {
 
   it('is zero when nothing waits on the user', () => {
     expect(owedCount(readings([row('busy', 'running', null)]))).toBe(0);
+  });
+});
+
+describe('a thread the user owes something to', () => {
+  const owesUser = (reading: {
+    status: RunStatusKind;
+    unseen: boolean;
+  }): boolean => {
+    const state = waitStateOf(reading);
+    return state !== null && waitsOnUser(state);
+  };
+
+  it('is true for a thread with a question or approval card open, read or not', () => {
+    expect(owesUser({ status: 'needs-input', unseen: false })).toBe(true);
+    expect(owesUser({ status: 'needs-input', unseen: true })).toBe(true);
+  });
+
+  it('is false for a working thread, even one with an unread reply', () => {
+    expect(owesUser({ status: 'running', unseen: true })).toBe(false);
+    expect(owesUser({ status: 'held', unseen: true })).toBe(false);
+  });
+
+  it('is true for a failure only while nobody has seen it', () => {
+    expect(owesUser({ status: 'failed', unseen: true })).toBe(true);
+    expect(owesUser({ status: 'failed', unseen: false })).toBe(false);
+  });
+
+  it('is true for an unread ending and false for a seen one', () => {
+    expect(owesUser({ status: 'completed', unseen: true })).toBe(true);
+    expect(owesUser({ status: 'completed', unseen: false })).toBe(false);
+  });
+
+  it('is false for a thread with nothing pending', () => {
+    expect(owesUser({ status: 'pending', unseen: false })).toBe(false);
+  });
+});
+
+describe('owedRunIds', () => {
+  it('holds the ids of the threads that wait on the user, and no working one', () => {
+    const ranked = readings(
+      [
+        row('ask', 'needs-input', '2026-01-01T00:00:00.000Z'),
+        row('failed', 'failed', '2026-01-01T00:00:00.000Z'),
+        row('reply', 'completed', '2026-01-01T00:00:00.000Z'),
+        row('seen', 'completed', '2026-01-01T00:00:00.000Z'),
+        row('busy', 'running', null),
+        row('busy-unread', 'running', null),
+      ],
+      ['failed', 'reply', 'busy-unread'],
+    );
+    expect(owedRunIds(ranked)).toEqual(new Set(['ask', 'failed', 'reply']));
+  });
+
+  it('is empty when nothing waits on the user', () => {
+    expect(owedRunIds(readings([row('busy', 'running', null)]))).toEqual(
+      new Set(),
+    );
   });
 });

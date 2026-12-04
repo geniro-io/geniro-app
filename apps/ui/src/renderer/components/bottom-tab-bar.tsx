@@ -1,11 +1,17 @@
 import { navAnnouncement, NavCount } from './nav-count';
 import { type AppView, MORE_ITEMS, PHONE_TABS } from './nav-rail';
 import { cn } from './ui/utils';
+import { useSoftKeyboardOpen } from './use-soft-keyboard-open';
 
 const MORE_VIEWS: ReadonlySet<AppView> = new Set([
   'more',
   ...MORE_ITEMS.map((item) => item.view),
 ]);
+
+/** Whether the phone's tab bar is drawn: it steps aside while the on-screen keyboard is up. */
+export function useBottomTabBarShown(): boolean {
+  return !useSoftKeyboardOpen();
+}
 
 /** The tab a view belongs to: the views More lists are under More. */
 export function phoneTabOf(view: AppView): AppView {
@@ -15,8 +21,8 @@ export function phoneTabOf(view: AppView): AppView {
 /**
  * The phone's main navigation: five labelled tabs along the bottom edge —
  * Chats, Command, Tasks, Teams and More, which lists the rest. Drawn only
- * below `sm`, where the rail has no room; the shell leaves it out while a
- * thread is open, so the composer has the bottom edge.
+ * below `sm`, where the rail has no room, on every page; the shell leaves it
+ * out only while the on-screen keyboard is up.
  */
 export function BottomTabBar({
   view,

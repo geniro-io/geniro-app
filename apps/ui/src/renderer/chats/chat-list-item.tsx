@@ -40,7 +40,6 @@ import {
   isWorkingFilterStatus,
   isWorkingRunStatus,
   monitoringPhrase,
-  needsUser,
   type RowAwaiting,
   type RunStatusKind,
   STANDING_ACTIVITY,
@@ -126,6 +125,7 @@ export const ChatListItem = memo(function ChatListItem({
   pullRequest = null,
   active,
   unseen = false,
+  owed = false,
   naming = false,
   renameRequest = 0,
   onActivate,
@@ -231,6 +231,11 @@ export const ChatListItem = memo(function ChatListItem({
    * nothing else about it moves.
    */
   unseen?: boolean;
+  /**
+   * The thread waits on the user (`owedRunIds`): the attention bar, read from
+   * the same readings as the Needs you filter and the tab bar's badge.
+   */
+  owed?: boolean;
   /**
    * The daemon is working out a NAME for this run right now, so the label on
    * screen is the placeholder it is about to replace.
@@ -587,7 +592,7 @@ export const ChatListItem = memo(function ChatListItem({
       )}
       activateLabel={label}
       suspendActivation={editing}
-      attention={needsUser(status, unseen)}
+      attention={owed}
       // Not while renaming: a text field inside a draggable element cannot be
       // selected with the mouse, because the drag starts instead.
       draggable={onDragStartRun !== undefined && !editing}
@@ -716,7 +721,8 @@ export const ChatListItem = memo(function ChatListItem({
             {isWorkingRunStatus(status) ? (
               <span
                 aria-hidden="true"
-                className="col-start-1 row-start-1 min-w-[24px]"
+                data-slot="chat-row-time-room"
+                className="col-start-1 row-start-1 min-w-[24px] max-sm:hidden pointer-coarse:hidden"
               />
             ) : (
               <time

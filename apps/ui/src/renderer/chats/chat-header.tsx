@@ -765,6 +765,7 @@ function changesValue(
  */
 export function ChatHeader({
   label,
+  waiting = null,
   agentKind = null,
   cwd = null,
   worktreeOf = null,
@@ -911,6 +912,8 @@ export function ChatHeader({
   progressSummary?: string | null;
   /** Phone: the back chevron at the left. */
   onBack?: () => void;
+  /** Phone: how many threads wait on the user, before the members (`WaitingStatus` compact). */
+  waiting?: React.ReactNode;
   /** Tablet: the chat list's toggle at the left, shown while the list is collapsed. */
   onShowList?: () => void;
 }): React.JSX.Element {
@@ -1185,16 +1188,29 @@ export function ChatHeader({
           <h2 className="min-w-0 truncate text-[14px] font-semibold text-foreground">
             {label}
           </h2>
-          <div className="flex min-w-0 items-center gap-[6px] overflow-hidden text-[12px] text-muted-foreground">
+          <div
+            data-slot="chat-header-status-line"
+            className="flex min-w-0 items-center gap-[6px] text-[12px] text-muted-foreground">
             {statusGlyph}
-            <span className="whitespace-nowrap">
+            <span className="min-w-0 shrink truncate">
               {pill.label}
               {pill.settled ? ` · ${formatRelativeTime(lastActivityAt)}` : null}
             </span>
             {reading.worked === null && reading.spend === null ? null : (
               <>
-                <span aria-hidden="true">·</span>
-                <MetricsReadout reading={reading} />
+                <span aria-hidden="true" className="shrink-0">
+                  ·
+                </span>
+                <span
+                  data-slot="thread-metrics"
+                  title={reading.title ?? undefined}
+                  className="min-w-0 shrink-[2] truncate tabular-nums">
+                  {reading.worked}
+                  {reading.worked !== null && reading.spend !== null
+                    ? ' · '
+                    : null}
+                  {reading.spend}
+                </span>
               </>
             )}
           </div>
@@ -1222,6 +1238,7 @@ export function ChatHeader({
 
       {phone ? (
         <div className="flex shrink-0 items-center gap-[6px]">
+          {waiting}
           {surface ? (
             <HeaderMembers members={members} onOpen={onOpenAgents} />
           ) : null}

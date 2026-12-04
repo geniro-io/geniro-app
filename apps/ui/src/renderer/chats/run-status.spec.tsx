@@ -8,41 +8,9 @@ import {
   heldWaitPhrase,
   isSettledRunStatus,
   isWorkingRunStatus,
-  needsUser,
   RUN_STATUS_META,
   type RunStatusKind,
 } from './run-status';
-
-describe('needsUser', () => {
-  it.each(['needs-input', 'failed'] as const)(
-    'is true for a %s row, read or not',
-    (status) => {
-      expect(needsUser(status, false)).toBe(true);
-    },
-  );
-
-  it.each([
-    'running',
-    'held',
-    'monitoring',
-    'completed',
-    'cancelled',
-    'skipped',
-  ] as const)('is true for an unread %s row', (status) => {
-    expect(needsUser(status, true)).toBe(true);
-  });
-
-  it.each([
-    'running',
-    'held',
-    'monitoring',
-    'completed',
-    'cancelled',
-    'skipped',
-  ] as const)('is false for a read %s row', (status) => {
-    expect(needsUser(status, false)).toBe(false);
-  });
-});
 
 describe('displayRunStatus', () => {
   it('reports a live turn as running even when the row still says completed', () => {

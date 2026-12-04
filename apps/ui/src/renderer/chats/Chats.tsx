@@ -360,7 +360,6 @@ import {
   isSettledRunStatus,
   isWorkingFilterStatus,
   isWorkingRunStatus,
-  needsUser,
   type RunStatusKind,
 } from './run-status';
 import { standsAfterHandBack } from './script-payload';
@@ -566,8 +565,14 @@ import { useUnseenRuns, useWindowWatched } from './use-unseen-runs';
 import { useWaitingItems } from './use-waiting-items';
 import { useWaitingMessages } from './use-waiting-messages';
 import { useWorktreeOrigin } from './use-worktree-origin';
-import { type WaitReading, waitReadings, waitsOnUser } from './waiting';
+import {
+  owedRunIds,
+  type WaitReading,
+  waitReadings,
+  waitsOnUser,
+} from './waiting';
 import { WaitingMessagesStrip } from './waiting-messages-strip';
+import { WaitingStatus } from './waiting-status';
 import { WherePill, type WhereProject } from './where-pill';
 import { WhoChip } from './who-chip';
 import { type WorkingAgentRow, workingAgentRows } from './working-agents';
@@ -1016,8 +1021,8 @@ export function Chats({
   onOpenAgentTerminal,
   terminalOpen = false,
   onFolderChange,
-  onPhoneDetailChange,
   onWaitingChange,
+  onJumpToWaiting,
   heldRunIds = NO_HELD_RUNS,
   phoneHomeSignal = 0,
   chatSearchSignal = 0,
@@ -1127,17 +1132,13 @@ export function Chats({
   /** Report the open thread's folder, where a terminal opened from the keyboard starts. */
   onFolderChange?: (cwd: string | null) => void;
   /**
-   * Report whether a phone is on a DETAIL page (a thread, or the new-chat
-   * composer) rather than the chat list — the shell titles the page by it.
-   * Always false at wider widths, where there are no pages.
-   */
-  onPhoneDetailChange?: (detail: boolean) => void;
-  /**
    * Report every unarchived thread's wait, ranked (`waitReadings`) — the
    * title bar's status line, the jump chord and the board's card marks are
    * the shell's, and this component is the one holding the rows they read.
    */
   onWaitingChange?: (readings: readonly WaitReading[]) => void;
+  /** Opens the thread that has waited longest — the phone header's waiting count. */
+  onJumpToWaiting?: () => void;
   /**
    * The team runs a crash cut off that wait for the user's choice in the
    * start-up dialog: each row reads as waiting on the user, not as working.
@@ -1753,9 +1754,6 @@ export function Chats({
   const phoneListPage =
     narrowViewport && activeRunId === null && !mobileComposeOpen;
   const phoneDetailPage = narrowViewport && !phoneListPage;
-  useEffect(() => {
-    onPhoneDetailChange?.(phoneDetailPage);
-  }, [onPhoneDetailChange, phoneDetailPage]);
 
   // Null unless there IS something older, so the scroll listener's own guard is
   // "can this thread page at all" rather than a second copy of that question.
@@ -10175,6 +10173,7 @@ export function Chats({
   // This screen unmounts while no daemon answers; what it last reported must
   // not stand in the title bar, or be jumped to, meanwhile.
   useEffect(() => () => onWaitingChange?.([]), [onWaitingChange]);
+  const owedRuns = useMemo(() => owedRunIds(waiting), [waiting]);
   // Each finished turn's line totals, posted to the daemon for the Stats page.
   // Here rather than in the shell because a thread's folder and start commit
   // are on the run rows this screen holds — see use-line-snapshots.
@@ -10242,22 +10241,19 @@ export function Chats({
   const [listFilter, setListFilter] = useState<ChatListFilter>('all');
   const [systemOpen, setSystemOpen] = useState(false);
   const [ungroupedOpen, setUngroupedOpen] = useState(true);
-  const listFilterMatches = (run: ChatRun, filter: ChatListFilter): boolean => {
-    const status = sidebarRunStatus(run);
-    return filter === 'needs-you'
-      ? needsUser(status, unseen.has(run.id))
-      : isWorkingFilterStatus(status);
-  };
+  // Needs you reads the same readings as the title bar and the tab bar's
+  // badge, system chats included, so the three counts are one number.
+  const listFilterMatches = (run: ChatRun, filter: ChatListFilter): boolean =>
+    filter === 'needs-you'
+      ? owedRuns.has(run.id)
+      : isWorkingFilterStatus(sidebarRunStatus(run));
   const listCounts = { needsYou: 0, working: 0 };
   for (const section of sections) {
-    if (section.system) {
-      continue;
-    }
     for (const run of section.runs) {
       if (listFilterMatches(run, 'needs-you')) {
         listCounts.needsYou += 1;
       }
-      if (listFilterMatches(run, 'working')) {
+      if (!section.system && listFilterMatches(run, 'working')) {
         listCounts.working += 1;
       }
     }
@@ -10298,8 +10294,9 @@ export function Chats({
       !section.system &&
       groups.length > 0 &&
       section.runs.length > 0;
+    // Needs you opens the System section, whose owed chats it counts.
     const sectionCollapsed = section.system
-      ? !systemOpen
+      ? !systemOpen && listFilter !== 'needs-you'
       : ungroupedLabel && !ungroupedOpen;
     return {
       ...section,
@@ -11109,6 +11106,7 @@ export function Chats({
                                       runId={run.id}
                                       active={run.id === activeRunId}
                                       unseen={unseen.has(run.id)}
+                                      owed={owedRuns.has(run.id)}
                                       naming={namingRunIds.has(run.id)}
                                       renameRequest={
                                         run.id === activeRunId
@@ -11864,6 +11862,17 @@ export function Chats({
                               narrowViewport && phoneDetailPage
                                 ? phoneBack
                                 : undefined
+                            }
+                            waiting={
+                              narrowViewport &&
+                              phoneDetailPage &&
+                              onJumpToWaiting !== undefined ? (
+                                <WaitingStatus
+                                  compact
+                                  readings={waiting}
+                                  onJump={onJumpToWaiting}
+                                />
+                              ) : null
                             }
                             project={
                               activeRun.project
@@ -12639,10 +12648,12 @@ export function Chats({
                                   wfNodes.triggers.length > 0 ? (
                                   <>
                                     <WhoChip who={wfNodes.triggers[0]!.name} />
-                                    <Chip className="shrink">
+                                    <Chip
+                                      className="shrink"
+                                      title={`${wfNodes.triggers[0]!.name} takes the ${wfNodes.triggers[0]!.trigger}`}>
                                       <Zap />
                                       <span className="max-w-52 truncate">
-                                        {`${wfNodes.triggers[0]!.name} · ${wfNodes.triggers[0]!.trigger}`}
+                                        {wfNodes.triggers[0]!.trigger}
                                       </span>
                                     </Chip>
                                     {chatContext.tokens === null ? null : (

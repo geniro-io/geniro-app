@@ -58,7 +58,6 @@ export type OwedState = Exclude<WaitState, 'working'>;
 export function waitsOnUser(state: WaitState): state is OwedState {
   return state !== 'working';
 }
-
 /**
  * Most urgent first; within a state the longest wait first. Stable, so items
  * with no `since` (a team node has none) keep the order they came in.
@@ -194,7 +193,22 @@ export function waitCounts(
   return counts;
 }
 
+/**
+ * The threads that wait on the user, by id: the attention bar a row draws, the
+ * list's Needs you filter and its count read this set, the title bar and the
+ * tab bar's badge its size, so they can never disagree about a thread.
+ */
+export function owedRunIds(
+  ranked: readonly WaitReading[],
+): ReadonlySet<string> {
+  return new Set(
+    ranked
+      .filter((reading) => waitsOnUser(reading.state))
+      .map((reading) => reading.runId),
+  );
+}
+
 /** How many threads wait on the user. */
 export function owedCount(ranked: readonly WaitReading[]): number {
-  return ranked.filter((reading) => waitsOnUser(reading.state)).length;
+  return owedRunIds(ranked).size;
 }

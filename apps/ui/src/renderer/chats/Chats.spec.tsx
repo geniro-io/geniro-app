@@ -13238,10 +13238,16 @@ describe('Chats run composer chips', () => {
       container.querySelector('[data-slot="thread-identity"] button')
         ?.textContent,
     ).toContain('proj');
-    const trigger = chips(container).find((chip) =>
-      chip.textContent?.includes('Reviewer · first message'),
+    expect(
+      container.querySelector('[data-slot="who-chip"]')?.textContent,
+    ).toContain('Reviewer');
+    const trigger = chips(container).find(
+      (chip) => chip.textContent?.trim() === 'first message',
     );
     expect(trigger).toBeDefined();
+    expect(trigger?.getAttribute('title')).toBe(
+      'Reviewer takes the first message',
+    );
     // And it is INSIDE the card, in the slot a chat's model chip holds —
     // REPORTED as "we should not have it there. It should be in textarea, in
     // same place where model suppose to be", against a lone chip on a band
@@ -18156,7 +18162,7 @@ describe('Chats — the open question is pinned, not scrolled away', () => {
     });
   });
 
-  it('bounds the pinned card to half the chat column and lets it scroll', async () => {
+  it('bounds the pinned card to half the chat column, whole on a phone, and lets it scroll', async () => {
     // Half of the chat column, not of the window, so a short column (the
     // command center's manager window, a tablet browser) always leaves the
     // transcript the other half. The CLASSES, because jsdom lays nothing out.
@@ -18171,6 +18177,10 @@ describe('Chats — the open question is pinned, not scrolled away', () => {
     const classes = classesOf(pinned(container)!);
     expect(classes).toContain('max-h-[50%]');
     expect(classes).not.toContain('max-h-[60vh]');
+    // A phone's column is too short for half of it to hold a question card,
+    // so there the card is never cut: it is as tall as it needs.
+    expect(classes).toContain('max-sm:max-h-none');
+    expect(classes).not.toContain('max-sm:max-h-[60%]');
     expect(
       classesOf(
         container.querySelector<HTMLElement>(
@@ -22295,26 +22305,19 @@ describe('Chats — the phone layout (narrow viewport)', () => {
   it('opens on the chat LIST as a page of its own, with no back button and the composer off screen', async () => {
     stubNarrowMatchMedia(true);
     const { client } = makeClient();
-    const detail: boolean[] = [];
-    const container = await mount(client, undefined, {
-      onPhoneDetailChange: (value) => detail.push(value),
-    });
+    const container = await mount(client);
 
     expect(listHidden(container)).toBe(false);
     expect(backButton(container)).toBeNull();
     // The composer's section is the page NOT on show.
     const composer = container.querySelector('textarea')!.closest('section')!;
     expect(composer.classList.contains('hidden')).toBe(true);
-    expect(detail.at(-1)).toBe(false);
   });
 
   it('turns the list’s + into the composer PAGE, and its back button returns to the list', async () => {
     stubNarrowMatchMedia(true);
     const { client } = makeClient();
-    const detail: boolean[] = [];
-    const container = await mount(client, undefined, {
-      onPhoneDetailChange: (value) => detail.push(value),
-    });
+    const container = await mount(client);
 
     await act(async () => {
       container
@@ -22322,11 +22325,9 @@ describe('Chats — the phone layout (narrow viewport)', () => {
         .click();
     });
     expect(listHidden(container)).toBe(true);
-    expect(detail.at(-1)).toBe(true);
 
     await pressBack(container);
     expect(listHidden(container)).toBe(false);
-    expect(detail.at(-1)).toBe(false);
   });
 
   it('the phone actions sheet’s Changes row opens the review screen', async () => {
@@ -22351,22 +22352,18 @@ describe('Chats — the phone layout (narrow viewport)', () => {
     stubNarrowMatchMedia(true);
     const { client } = makeClient();
     const open: (string | null)[] = [];
-    const detail: boolean[] = [];
     const container = await mount(client, undefined, {
       onActiveRunChange: (runId) => open.push(runId),
-      onPhoneDetailChange: (value) => detail.push(value),
     });
 
     await clickRun(container, 'My chat');
     expect(listHidden(container)).toBe(true);
-    expect(detail.at(-1)).toBe(true);
 
     await pressBack(container);
     // Closed rather than merely covered: the address stops naming it, and
     // tapping the same row again opens it again.
     expect(open.at(-1)).toBeNull();
     expect(listHidden(container)).toBe(false);
-    expect(detail.at(-1)).toBe(false);
 
     await clickRun(container, 'My chat');
     expect(open.at(-1)).toBe('r1');
@@ -22427,11 +22424,7 @@ describe('Chats — the phone layout (narrow viewport)', () => {
     api.listRunItems.mockResolvedValue([msg(0, 'user', 'hi')]);
     stubNarrowMatchMedia(true);
     const { client } = makeClient();
-    const detail: boolean[] = [];
-    const onPhoneDetailChange = (value: boolean): void => {
-      detail.push(value);
-    };
-    const container = await mount(client, undefined, { onPhoneDetailChange });
+    const container = await mount(client);
     await act(async () => {
       container
         .querySelector<HTMLButtonElement>('button[aria-label="New chat"]')!
@@ -22442,14 +22435,7 @@ describe('Chats — the phone layout (narrow viewport)', () => {
     await act(async () => {
       roots
         .at(-1)!
-        .render(
-          <Chats
-            client={client}
-            handle={handle}
-            openRunId="r1"
-            onPhoneDetailChange={onPhoneDetailChange}
-          />,
-        );
+        .render(<Chats client={client} handle={handle} openRunId="r1" />);
     });
     await act(async () => {
       await new Promise((resolve) => {
@@ -22460,7 +22446,6 @@ describe('Chats — the phone layout (narrow viewport)', () => {
 
     await pressBack(container);
     expect(listHidden(container)).toBe(false);
-    expect(detail.at(-1)).toBe(false);
   });
 
   it('lands a run configuration picked from the list on the composer page it seeds', async () => {
@@ -22489,10 +22474,7 @@ describe('Chats — the phone layout (narrow viewport)', () => {
     });
     stubNarrowMatchMedia(true);
     const { client } = makeClient();
-    const detail: boolean[] = [];
-    const container = await mount(client, undefined, {
-      onPhoneDetailChange: (value) => detail.push(value),
-    });
+    const container = await mount(client);
 
     // The phone's way in: the configurations' own button, not a hover.
     await act(async () => {
@@ -22515,7 +22497,6 @@ describe('Chats — the phone layout (narrow viewport)', () => {
     });
 
     expect(listHidden(container)).toBe(true);
-    expect(detail.at(-1)).toBe(true);
   });
 
   it('shows a failed listing ON the list page, the page a phone is on', async () => {
@@ -22650,15 +22631,82 @@ describe('Chats — the phone layout (narrow viewport)', () => {
     api.listRunItems.mockResolvedValue([msg(0, 'user', 'hi')]);
     stubNarrowMatchMedia(false);
     const { client } = makeClient();
-    const detail: boolean[] = [];
-    const container = await mount(client, undefined, {
-      onPhoneDetailChange: (value) => detail.push(value),
-    });
+    const container = await mount(client);
     await clickRun(container, 'My chat');
 
     expect(listHidden(container)).toBe(false);
     expect(backButton(container)).toBeNull();
-    expect(detail.every((value) => !value)).toBe(true);
+  });
+
+  it('shows the waiting count in the phone header, and a press opens the longest wait', async () => {
+    api.listRunItems.mockResolvedValue([msg(0, 'user', 'hi')]);
+    api.listChats.mockResolvedValue([
+      run1,
+      {
+        ...run1,
+        id: 'approval',
+        title: 'Approval',
+        awaiting: 'approval',
+        attentionAt: '2026-10-21T10:01:00.000Z',
+      },
+    ]);
+    stubNarrowMatchMedia(true);
+    const { client } = makeClient();
+    const onJumpToWaiting = vi.fn();
+    const container = await mount(client, undefined, { onJumpToWaiting });
+    await clickRun(container, 'My chat');
+
+    const status = container.querySelector<HTMLButtonElement>(
+      '[data-slot="waiting-status"]',
+    );
+    expect(
+      status?.querySelector('[data-slot="waiting-total"]')?.textContent,
+    ).toBe('1');
+    await clickEl(status!);
+
+    expect(onJumpToWaiting).toHaveBeenCalledTimes(1);
+  });
+
+  it('draws no waiting count in the phone header when nothing can jump to a wait', async () => {
+    api.listRunItems.mockResolvedValue([msg(0, 'user', 'hi')]);
+    api.listChats.mockResolvedValue([
+      run1,
+      {
+        ...run1,
+        id: 'approval',
+        title: 'Approval',
+        awaiting: 'approval',
+        attentionAt: '2026-10-21T10:01:00.000Z',
+      },
+    ]);
+    stubNarrowMatchMedia(true);
+    const { client } = makeClient();
+    const container = await mount(client);
+    await clickRun(container, 'My chat');
+
+    expect(container.querySelector('[data-slot="waiting-status"]')).toBeNull();
+  });
+
+  it('draws no waiting count in the desktop header, which has the title bar’s', async () => {
+    api.listRunItems.mockResolvedValue([msg(0, 'user', 'hi')]);
+    api.listChats.mockResolvedValue([
+      run1,
+      {
+        ...run1,
+        id: 'approval',
+        title: 'Approval',
+        awaiting: 'approval',
+        attentionAt: '2026-10-21T10:01:00.000Z',
+      },
+    ]);
+    stubNarrowMatchMedia(false);
+    const { client } = makeClient();
+    const container = await mount(client, undefined, {
+      onJumpToWaiting: vi.fn(),
+    });
+    await clickRun(container, 'My chat');
+
+    expect(container.querySelector('[data-slot="waiting-status"]')).toBeNull();
   });
 
   it('opens the run details as a drawer over the thread page, and Back leaves it closed for the next thread', async () => {
@@ -23633,6 +23681,104 @@ describe('Chats — reporting what waits on the user', () => {
     expect(
       reports.at(-1)?.map(({ runId, state }) => `${runId}:${state}`),
     ).toEqual(['approval:asking', 'reply:unseen']);
+  });
+
+  it('counts Needs you as the title bar does: a thread asking, system chats included, never a working one', async () => {
+    api.listChats.mockResolvedValue([
+      {
+        ...run1,
+        id: 'approval',
+        title: 'Approval',
+        awaiting: 'approval',
+        attentionAt: '2026-10-21T10:01:00.000Z',
+      },
+      {
+        ...run1,
+        id: 'analysis',
+        title: 'Analysis: Planning notes',
+        status: 'completed',
+        systemKind: 'thread_analysis',
+        analysisSourceRunId: 'r1',
+        awaiting: 'approval',
+        attentionAt: '2026-10-21T10:02:00.000Z',
+      },
+      {
+        ...run1,
+        id: 'busy',
+        title: 'Busy',
+        status: 'running',
+        attentionAt: '2026-10-21T10:03:00.000Z',
+        seenAt: '2026-10-21T10:00:00.000Z',
+      },
+    ]);
+    const { client } = makeClient();
+    const container = await mount(client);
+    const needsYou = [
+      ...container.querySelectorAll<HTMLButtonElement>(
+        '[data-slot="quick-filters"] button',
+      ),
+    ].find((button) => button.textContent?.includes('Needs you'))!;
+
+    expect(
+      needsYou.querySelector('[data-slot="quick-filter-count"]')?.textContent,
+    ).toBe('2');
+    await clickEl(needsYou);
+
+    const titles = [
+      ...container.querySelectorAll('[data-slot="chat-row-label"]'),
+    ].map((label) => label.textContent);
+    // The filter opens the System section, so the asking system chat it
+    // counts is on show too, and the working thread is not.
+    expect(titles).toEqual(['Approval', 'Analysis: Planning notes']);
+    await clickEl(
+      [
+        ...container.querySelectorAll<HTMLButtonElement>(
+          '[data-slot="quick-filters"] button',
+        ),
+      ].find((button) => button.textContent?.trim() === 'All')!,
+    );
+    const barOn = (title: string): boolean =>
+      [...container.querySelectorAll('li')]
+        .find(
+          (row) =>
+            row.querySelector('[data-slot="chat-row-label"]')?.textContent ===
+            title,
+        )
+        ?.querySelector('[data-slot="attention-bar"]') !== null;
+    // The row's bar reads the same set: the unread working thread has none.
+    expect(barOn('Approval')).toBe(true);
+    expect(barOn('Busy')).toBe(false);
+  });
+
+  it('keeps the System section folded under the Working filter, which does not count it', async () => {
+    api.listChats.mockResolvedValue([
+      { ...run1, id: 'busy', title: 'Busy', status: 'running' },
+      {
+        ...run1,
+        id: 'analysis',
+        title: 'Analysis: Planning notes',
+        status: 'running',
+        systemKind: 'thread_analysis',
+        analysisSourceRunId: 'r1',
+      },
+    ]);
+    const { client } = makeClient();
+    const container = await mount(client);
+    const working = [
+      ...container.querySelectorAll<HTMLButtonElement>(
+        '[data-slot="quick-filters"] button',
+      ),
+    ].find((button) => button.textContent?.includes('Working'))!;
+
+    expect(
+      working.querySelector('[data-slot="quick-filter-count"]')?.textContent,
+    ).toBe('1');
+    await clickEl(working);
+
+    const titles = [
+      ...container.querySelectorAll('[data-slot="chat-row-label"]'),
+    ].map((label) => label.textContent);
+    expect(titles).toEqual(['Busy']);
   });
 
   it('reports nothing waiting once it unmounts, so the shell holds no stale count', async () => {

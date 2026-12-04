@@ -1218,7 +1218,12 @@ function QuestionCard({
                       </Button>
                     )}
                     {footerNote === null ? null : (
-                      <span className="text-[12px] text-hint">
+                      <span
+                        title={docked ? footerNote : undefined}
+                        className={cn(
+                          'text-[12px] text-hint',
+                          docked && 'min-w-0 flex-1 truncate',
+                        )}>
                         {footerNote}
                       </span>
                     )}

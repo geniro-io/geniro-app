@@ -234,6 +234,7 @@ export class GrokAdapter extends AgentAdapter {
         loginFailureMarkers: [],
         approveUnavailableReason: GROK_MCP_APPROVE_REASON,
         toolCallDeadlineMs: 60_000,
+        toolOutputLimitChars: null,
       },
       auth: {
         loginArgs: ['login'],

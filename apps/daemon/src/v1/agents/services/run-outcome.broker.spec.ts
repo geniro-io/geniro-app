@@ -130,7 +130,10 @@ function sinkFor(harness: Harness): RunOutcomeSink {
         kind,
         payload: payload as RunOutcomePayload,
       });
-      return { seq: 100 + harness.rows.length } as ItemWire;
+      return {
+        seq: 100 + harness.rows.length,
+        createdAt: `2026-12-04T12:00:0${harness.rows.length}.000Z`,
+      } as ItemWire;
     },
     recorder: (caller) => {
       const [memberId, conversationId] = caller.split('/');
@@ -615,6 +618,7 @@ describe('RunOutcomeBroker — how the thread ended', () => {
       summary: 'Export works; the README is still open.',
       source: 'recorded',
       seq: 101,
+      at: '2026-12-04T12:00:01.000Z',
     });
     expect(announced).toEqual([
       {
@@ -625,6 +629,7 @@ describe('RunOutcomeBroker — how the thread ended', () => {
           summary: 'Export works; the README is still open.',
           source: 'recorded',
           seq: 101,
+          at: '2026-12-04T12:00:01.000Z',
           divergesFromGoals: false,
         },
       },

@@ -724,6 +724,39 @@ describe('ThreadReaderService (in-memory sqlite)', () => {
     );
   });
 
+  it('dates an outcome its goals derive by the last of them to close', async () => {
+    await insert(0, 'message', { text: 'go' }, 0);
+    await insert(1, 'turn_complete', { usage: { durationMs: 1_000 } }, 1);
+    const em = orm.em.fork();
+    for (const [number, closedAt] of [
+      [1, '2026-12-04T11:54:58.583Z'],
+      [2, '2026-12-04T11:55:01.531Z'],
+    ] as const) {
+      em.persist(
+        Object.assign(new Goal(), {
+          runId: 'source',
+          number,
+          text: `goal ${number}`,
+          source: 'agent',
+          status: 'achieved',
+          evidence: 'done',
+          closedAt: new Date(closedAt),
+        }),
+      );
+    }
+    await em.flush();
+
+    const answer = await reader.read(
+      { sourceRunId: 'source', snapshotSeq: 1, sourceWorking: false },
+      { view: 'overview' },
+    );
+
+    expect(answer.outcome).toMatchObject({
+      source: 'goals',
+      at: '2026-12-04T11:55:01.531Z',
+    });
+  });
+
   it('marks a recorded success the goals contradict', async () => {
     await insert(0, 'message', { text: 'go' }, 0);
     await insert(
@@ -762,6 +795,7 @@ describe('ThreadReaderService (in-memory sqlite)', () => {
       summary: 'shipped',
       source: 'recorded',
       seq: 1,
+      at: expect.any(String),
       divergesFromGoals: true,
     });
   });
@@ -914,6 +948,7 @@ describe('ThreadReaderService (in-memory sqlite)', () => {
       summary: 'after the snapshot',
       source: 'recorded',
       seq: 7,
+      at: expect.any(String),
       divergesFromGoals: false,
     });
     expect(answer.mcpServers).toEqual([

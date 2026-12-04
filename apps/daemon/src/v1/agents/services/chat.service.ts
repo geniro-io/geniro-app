@@ -10174,6 +10174,7 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
       reads.sessionStarted,
       this.heldRuns.get(run.id)?.unit ?? null,
       this.bus.activityOf(run.id),
+      this.backgroundWork.newestShellOpenedAt(run.id),
     );
   }
 

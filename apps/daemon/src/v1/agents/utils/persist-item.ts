@@ -227,6 +227,8 @@ export function runToWire(
   holdingUnit: RunHoldUnit | null = null,
   /** The activity phrase the run's announces left standing (`AgentEventBus.activityOf`). */
   activity: string | null = null,
+  /** When the newest detached command still out was started (`BackgroundWorkCounts.newestShellOpenedAt`, ms); null when none is. */
+  newestShellOpenedAt: number | null = null,
 ): RunWire {
   return {
     id: run.id,
@@ -240,6 +242,10 @@ export function runToWire(
     shellsOpen,
     subagentsOut,
     monitorsOpen,
+    newestShellOpenedAt:
+      newestShellOpenedAt === null
+        ? null
+        : new Date(newestShellOpenedAt).toISOString(),
     title: run.title,
     agentKind: run.agentKind,
     teamId: run.teamId,

@@ -277,7 +277,7 @@ function glyphStatusOf(
   statusText: string,
 ): RunStatusKind | null {
   if (attention === 'blocked') {
-    return statusText === 'Failed' ? 'failed' : 'needs-input';
+    return statusText === THREAD_STATUS_TEXT.failed ? 'failed' : 'needs-input';
   }
   if (attention === 'question') {
     return 'needs-input';

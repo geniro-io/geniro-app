@@ -4406,6 +4406,12 @@ export interface CommandCenterCardRun {
      * @type {string}
      * @memberof CommandCenterCardRun
      */
+    newestShellOpenedAt: string | null;
+    /**
+     * 
+     * @type {string}
+     * @memberof CommandCenterCardRun
+     */
     title: string | null;
     /**
      * 
@@ -16379,6 +16385,12 @@ export interface RunDto {
      * @type {string}
      * @memberof RunDto
      */
+    newestShellOpenedAt: string | null;
+    /**
+     * 
+     * @type {string}
+     * @memberof RunDto
+     */
     title: string | null;
     /**
      * 
@@ -23488,6 +23500,12 @@ export interface ThreadOutcome {
      */
     seq: number | null;
     /**
+     * 
+     * @type {string}
+     * @memberof ThreadOutcome
+     */
+    at: string | null;
+    /**
      * An agent recorded success while a goal not dropped is open or not achieved; false for an outcome derived from the goals
      * @type {boolean}
      * @memberof ThreadOutcome
@@ -23683,6 +23701,12 @@ export interface ThreadOverviewDtoAnalysisAnalysis {
      * @memberof ThreadOverviewDtoAnalysisAnalysis
      */
     monitorsOpen: number;
+    /**
+     * 
+     * @type {string}
+     * @memberof ThreadOverviewDtoAnalysisAnalysis
+     */
+    newestShellOpenedAt: string | null;
     /**
      * 
      * @type {string}

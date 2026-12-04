@@ -43,16 +43,34 @@ const recordedAs = (kind: ThreadOutcomeKind) => ({
 describe('threadOutcomeOf', () => {
   it('prefers the recorded outcome over the goals', () => {
     expect(threadOutcomeOf(recordedAs('abandoned'), goals('achieved'))).toEqual(
-      { ...recordedAs('abandoned'), divergesFromGoals: false },
+      { ...recordedAs('abandoned'), at: null, divergesFromGoals: false },
     );
     expect(threadOutcomeOf(null, goals('achieved'))).toEqual({
       kind: 'success',
       summary: null,
       source: 'goals',
       seq: null,
+      at: null,
       divergesFromGoals: false,
     });
     expect(threadOutcomeOf(null, [])).toBeNull();
+  });
+
+  it('dates a recorded outcome by its row, and one the goals derive by the last counted goal to close', () => {
+    expect(
+      threadOutcomeOf(
+        { ...recordedAs('success'), at: '2026-12-04T12:00:00.000Z' },
+        [],
+      )?.at,
+    ).toBe('2026-12-04T12:00:00.000Z');
+    expect(
+      threadOutcomeOf(null, [
+        { status: 'achieved', closedAt: '2026-12-04T11:54:58.583Z' },
+        { status: 'achieved', closedAt: '2026-12-04T11:55:01.531Z' },
+        { status: 'not_achieved', closedAt: '2026-12-04T11:55:00.476Z' },
+        { status: 'dropped', closedAt: '2026-12-04T13:00:00.000Z' },
+      ])?.at,
+    ).toBe('2026-12-04T11:55:01.531Z');
   });
 
   it('marks a recorded success that a goal not achieved or still open contradicts', () => {

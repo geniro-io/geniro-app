@@ -52,6 +52,10 @@ const PELICAN: ThreadIdentity = {
 
 const IDENTITIES = new Map([['r-pelican', PELICAN]]);
 
+const DONE_IDENTITIES = new Map([
+  ['r-pelican', { ...PELICAN, status: { attention: 'done', text: 'Done' } }],
+] as const);
+
 function CommandCenterThreads({
   open = vi.fn(),
   destinations = { openChat: vi.fn(), popOut: vi.fn(), goToPage: vi.fn() },
@@ -125,7 +129,7 @@ describe('ThreadEventCard', () => {
 
   it("opens a finished thread's pull request from its label, at the pull request's own address", () => {
     const el = render(
-      <ThreadIdentityContext.Provider value={IDENTITIES}>
+      <ThreadIdentityContext.Provider value={DONE_IDENTITIES}>
         <ThreadEventCard kind="done" runId="r-pelican" title="Pelican" />
       </ThreadIdentityContext.Provider>,
     );
@@ -587,7 +591,7 @@ describe('ThreadEventCard in the gallery layout', () => {
   it("draws a finished thread's Open chat in the footer, with no node head", () => {
     const el = render(
       <CardLayoutProvider value="gallery">
-        <ThreadIdentityContext.Provider value={IDENTITIES}>
+        <ThreadIdentityContext.Provider value={DONE_IDENTITIES}>
           <CommandCenterThreads>
             <ThreadEventCard kind="done" runId="r-pelican" title="Pelican" />
           </CommandCenterThreads>
@@ -605,7 +609,7 @@ describe('ThreadEventCard in the gallery layout', () => {
 
   it('keeps the node head and no footer row in the manager chat', () => {
     const el = render(
-      <ThreadIdentityContext.Provider value={IDENTITIES}>
+      <ThreadIdentityContext.Provider value={DONE_IDENTITIES}>
         <CommandCenterThreads>
           <ThreadEventCard kind="done" runId="r-pelican" title="Pelican" />
         </CommandCenterThreads>
@@ -630,7 +634,7 @@ describe('ThreadEventCard — the gallery footer and links', () => {
       dismiss: vi.fn(),
     };
     const node = (
-      <ThreadIdentityContext.Provider value={IDENTITIES}>
+      <ThreadIdentityContext.Provider value={DONE_IDENTITIES}>
         <CommandCenterThreads>
           <ThreadDoneDismissalsContext.Provider value={dismissals}>
             <ThreadArchiveContext.Provider value={() => vi.fn()}>
@@ -733,7 +737,7 @@ describe("ThreadEventCard — a finished thread drawn as the graph's card", () =
 
   it("heads it with the node's full head: the title folds onto two lines instead of being cut beside the labels", () => {
     const el = render(
-      <ThreadIdentityContext.Provider value={IDENTITIES}>
+      <ThreadIdentityContext.Provider value={DONE_IDENTITIES}>
         <ThreadEventCard kind="done" runId="r-pelican" title="Pelican" />
       </ThreadIdentityContext.Provider>,
     );
@@ -802,7 +806,7 @@ describe("ThreadEventCard — a finished thread drawn as the graph's card", () =
         value={{ through: new Map(), finishes: new Map(), dismiss: vi.fn() }}>
         <ThreadArchiveContext.Provider value={() => vi.fn()}>
           <CommandCenterThreads>
-            <ThreadIdentityContext.Provider value={IDENTITIES}>
+            <ThreadIdentityContext.Provider value={DONE_IDENTITIES}>
               <ThreadEventCard
                 kind="done"
                 runId="r-pelican"
@@ -864,7 +868,7 @@ describe('ThreadEventCard — archive', () => {
   it('offers a finished thread one Archive control, the worded button, and no head icon beside it', () => {
     const el = render(
       <ThreadArchiveContext.Provider value={() => vi.fn()}>
-        <ThreadIdentityContext.Provider value={IDENTITIES}>
+        <ThreadIdentityContext.Provider value={DONE_IDENTITIES}>
           <ThreadEventCard kind="done" runId="r-pelican" title="Pelican" />
         </ThreadIdentityContext.Provider>
       </ThreadArchiveContext.Provider>,
@@ -1006,6 +1010,111 @@ describe('ThreadEventCard — archive', () => {
       expect(
         frozen.querySelector('[data-slot="thread-event-text"]')?.textContent,
       ).toContain('Frozen summary');
+    });
+
+    function DoneCardOf({
+      identity,
+    }: {
+      identity: ThreadIdentity;
+    }): React.JSX.Element {
+      const archiveOf: ThreadArchiveOf = () => vi.fn();
+      return (
+        <ThreadIdentityContext.Provider
+          value={new Map([['r-pelican', identity]])}>
+          <ThreadArchiveContext.Provider value={archiveOf}>
+            <ThreadDoneDismissalsContext.Provider
+              value={finishDismissals(new Map())}>
+              <CommandCenterThreads>
+                <ThreadEventCard
+                  kind="done"
+                  runId="r-pelican"
+                  title="Pelican"
+                  text="Dependencies are still installing."
+                  seq={7}
+                />
+              </CommandCenterThreads>
+            </ThreadDoneDismissalsContext.Provider>
+          </ThreadArchiveContext.Provider>
+        </ThreadIdentityContext.Provider>
+      );
+    }
+
+    it('reads Working again, with its live status, Open chat and no Dismiss or Archive, while the thread is back at work', () => {
+      const el = render(<DoneCardOf identity={PELICAN} />);
+      expect(card(el).dataset.kind).toBe('resumed');
+      expect(card(el).textContent).toContain('Working again');
+      expect(card(el).textContent).not.toContain('Done');
+      expect(
+        el.querySelector('[data-slot="thread-event-status"]')?.textContent,
+      ).toBe('Working');
+      expect(
+        el.querySelector('[data-slot="thread-event-open-chat"]'),
+      ).not.toBeNull();
+      expect(el.querySelector('[data-slot="thread-event-dismiss"]')).toBeNull();
+      expect(el.querySelector('[data-slot="thread-event-archive"]')).toBeNull();
+    });
+
+    it('reads Needs you while the thread that went back to work asks the user or waits on an approval, and Failed once it failed', () => {
+      const cases = [
+        [
+          { attention: 'question', text: 'Question for you' },
+          'resumed-waiting',
+          'Needs you',
+        ],
+        [
+          { attention: 'blocked', text: 'Needs approval' },
+          'resumed-waiting',
+          'Needs you',
+        ],
+        [{ attention: 'blocked', text: 'Failed' }, 'resumed-failed', 'Failed'],
+      ] as const;
+      for (const [status, kind, label] of cases) {
+        const el = render(<DoneCardOf identity={{ ...PELICAN, status }} />);
+        expect(card(el).dataset.kind).toBe(kind);
+        expect(card(el).textContent).toContain(label);
+        expect(card(el).textContent).not.toContain('Done');
+        expect(
+          el.querySelector('[data-slot="thread-event-status"]')?.textContent,
+        ).toBe(status.text);
+        expect(
+          el.querySelector('[data-slot="thread-event-open-chat"]'),
+        ).not.toBeNull();
+        expect(
+          el.querySelector('[data-slot="thread-event-dismiss"]'),
+        ).toBeNull();
+        expect(
+          el.querySelector('[data-slot="thread-event-archive"]'),
+        ).toBeNull();
+      }
+    });
+
+    it('stays Done, with Dismiss and Archive, while the board reads the thread done, idle or in review', () => {
+      for (const status of [
+        { attention: 'done', text: 'Done' },
+        { attention: 'quiet', text: 'In review' },
+        { attention: 'inactive', text: 'Idle' },
+      ] as const) {
+        const el = render(<DoneCardOf identity={{ ...PELICAN, status }} />);
+        expect(card(el).dataset.kind).toBe('done');
+        expect(
+          el.querySelector('[data-slot="thread-event-status"]'),
+        ).toBeNull();
+        expect(
+          el.querySelector('[data-slot="thread-event-dismiss"]'),
+        ).not.toBeNull();
+        expect(
+          el.querySelector('[data-slot="thread-event-archive"]'),
+        ).not.toBeNull();
+      }
+    });
+
+    it('keeps a Done card whose thread the board does not know yet as it is', () => {
+      const el = render(
+        <ThreadFinishKeysContext.Provider value={new Map()}>
+          <ThreadEventCard kind="done" runId="r-otter" title="Otter" />
+        </ThreadFinishKeysContext.Provider>,
+      );
+      expect(card(el).dataset.kind).toBe('done');
     });
 
     function Dismissable({

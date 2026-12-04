@@ -4288,6 +4288,10 @@ export class TeamExecutorService
         null,
         this.monitors?.list(run.id).length ?? 0,
         projectNames.get(run.projectId ?? '') ?? null,
+        false,
+        null,
+        null,
+        this.backgroundWork.newestShellOpenedAt(run.id),
       ),
     );
   }

@@ -1,6 +1,7 @@
 import { Mail, Reply, X } from 'lucide-react';
 import { memo, useContext } from 'react';
 
+import { THREAD_STATUS_TEXT } from '../command-center/thread-card';
 import {
   ArchivedThreadBadge,
   ArchiveThreadButton,
@@ -109,6 +110,27 @@ function linkPullRequest(url: string, label: React.ReactNode): React.ReactNode {
 }
 
 /**
+ * What a Done card reads while the board says its thread is no longer
+ * finished — back at work, waiting on the user, or failed — and null while it
+ * is done, idle or in review, or the board does not know it.
+ */
+function reopenedKindOf(known: ThreadIdentity | null): ThreadEventKind | null {
+  const status = known?.status ?? null;
+  switch (status?.attention) {
+    case 'working':
+      return 'resumed';
+    case 'question':
+      return 'resumed-waiting';
+    case 'blocked':
+      return status.text === THREAD_STATUS_TEXT.failed
+        ? 'resumed-failed'
+        : 'resumed-waiting';
+    default:
+      return null;
+  }
+}
+
+/**
  * One event between this thread and another — a message sent or received, a
  * turn a message started, a thread that finished — headed by that thread the
  * way the command center's graph shows it: its face, title, pull request and
@@ -147,7 +169,10 @@ export const ThreadEventCard = memo(function ThreadEventCard({
   const dismissals = useContext(ThreadDoneDismissalsContext);
   const finishKey = useContext(ThreadFinishKeysContext)?.get(runId) ?? null;
   const heading = identityOf(known, title, pullRequest);
-  const identity = kind === 'done' ? { ...heading, status: null } : heading;
+  const reopened = kind === 'done' ? reopenedKindOf(known) : null;
+  const resumed = reopened !== null;
+  const finished = kind === 'done' && !resumed;
+  const identity = finished ? { ...heading, status: null } : heading;
   const reply = inReplyTo === null ? '' : plainPreview(inReplyTo);
   if (archived) {
     return (
@@ -213,27 +238,31 @@ export const ThreadEventCard = memo(function ThreadEventCard({
         onArchive={archive}
       />
     );
-  const doneActions =
-    layout === 'gallery' ? (
-      <>
-        {archiveAction}
-        {replyParts.button}
-        {openAction}
-        <span aria-hidden="true" className="flex-1" />
-        {dismissAction}
-      </>
-    ) : (
-      <>
-        {replyParts.button}
-        {openAction}
-        {dismissAction}
-        {archiveAction}
-      </>
-    );
-  const shownText = kind === 'done' ? (reports?.get(runId) ?? text) : text;
+  const doneActions = resumed ? (
+    <>
+      {replyParts.button}
+      {openAction}
+    </>
+  ) : layout === 'gallery' ? (
+    <>
+      {archiveAction}
+      {replyParts.button}
+      {openAction}
+      <span aria-hidden="true" className="flex-1" />
+      {dismissAction}
+    </>
+  ) : (
+    <>
+      {replyParts.button}
+      {openAction}
+      {dismissAction}
+      {archiveAction}
+    </>
+  );
+  const shownText = finished ? (reports?.get(runId) ?? text) : text;
   return (
     <AgentEventCard
-      kind={kind}
+      kind={reopened ?? kind}
       slot="thread-event"
       identity={identity}
       handle={handle}
@@ -263,7 +292,9 @@ export const ThreadEventCard = memo(function ThreadEventCard({
       body={
         kind === 'done' ? (
           <>
-            <ThreadDonePages runId={runId} finishedAt={at} />
+            {finished ? (
+              <ThreadDonePages runId={runId} finishedAt={at} />
+            ) : null}
             {replyParts.box}
           </>
         ) : undefined

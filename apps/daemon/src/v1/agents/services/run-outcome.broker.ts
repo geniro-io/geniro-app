@@ -174,6 +174,7 @@ export class RunOutcomeBroker extends HostSinkBroker<RunOutcomeSink> {
       summary: input.summary,
       source: 'recorded' as const,
       seq: item.seq,
+      at: item.createdAt,
     };
     try {
       await this.runDao.updateWithoutActivity(

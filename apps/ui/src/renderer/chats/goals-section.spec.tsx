@@ -82,6 +82,7 @@ describe('GoalsSection', () => {
         source: 'goals',
         summary: null,
         seq: null,
+        at: null,
         divergesFromGoals: false,
       },
     });
@@ -98,6 +99,7 @@ describe('GoalsSection', () => {
         source: 'recorded',
         summary: 'shipped',
         seq: 4,
+        at: null,
         divergesFromGoals: true,
       },
     });

@@ -75,14 +75,33 @@ export function outcomeDivergesFromGoals(
   );
 }
 
+/** When the last goal that counts closed, or null when none has a close time. */
+type ClosableGoal = Pick<RunGoal, 'status'> &
+  Partial<Pick<RunGoal, 'closedAt'>>;
+
+function goalsClosedAt(goals: readonly ClosableGoal[]): string | null {
+  let latest: string | null = null;
+  for (const { status, closedAt } of goals) {
+    if (
+      status !== 'dropped' &&
+      typeof closedAt === 'string' &&
+      (latest === null || Date.parse(closedAt) > Date.parse(latest))
+    ) {
+      latest = closedAt;
+    }
+  }
+  return latest;
+}
+
 /** A thread's served outcome: the recorded one, else the one its goals derive. */
 export function threadOutcomeOf(
   recorded: StoredThreadOutcome | null,
-  goals: readonly Pick<RunGoal, 'status'>[],
+  goals: readonly ClosableGoal[],
 ): ThreadOutcome | null {
   if (recorded !== null) {
     return {
       ...recorded,
+      at: recorded.at ?? null,
       divergesFromGoals: outcomeDivergesFromGoals(recorded, goals),
     };
   }
@@ -94,6 +113,7 @@ export function threadOutcomeOf(
         summary: null,
         source: 'goals',
         seq: null,
+        at: goalsClosedAt(goals),
         divergesFromGoals: false,
       };
 }

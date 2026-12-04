@@ -35,7 +35,8 @@ export type BackgroundCountsPatch =
  * is out.
  */
 export class BackgroundWorkCounts {
-  private readonly shells = new Map<string, Set<string>>();
+  /** Per run, each open shell and when it was opened (ms). */
+  private readonly shells = new Map<string, Map<string, number>>();
   private readonly delegates = new Map<string, Set<string>>();
 
   constructor(
@@ -43,6 +44,7 @@ export class BackgroundWorkCounts {
       runId: string,
       patch: BackgroundCountsPatch,
     ) => void,
+    private readonly now: () => number = Date.now,
   ) {}
 
   /**
@@ -55,7 +57,12 @@ export class BackgroundWorkCounts {
     memberId: string | null = null,
   ): void {
     if (event.type === 'shell_open') {
-      add(this.shells, runId, shellKey(memberId, event.workId));
+      openShell(
+        this.shells,
+        runId,
+        shellKey(memberId, event.workId),
+        this.now(),
+      );
       this.announce(runId, { shellsOpen: this.shellsOpen(runId) });
       return;
     }
@@ -114,6 +121,12 @@ export class BackgroundWorkCounts {
     return this.shells.get(runId)?.size ?? 0;
   }
 
+  /** When the newest detached command still out was opened (ms), or null when none is. */
+  newestShellOpenedAt(runId: string): number | null {
+    const open = this.shells.get(runId);
+    return open === undefined ? null : Math.max(...open.values());
+  }
+
   subagentsOut(runId: string): number {
     return this.delegates.get(runId)?.size ?? 0;
   }
@@ -128,6 +141,20 @@ function shellKey(memberId: string | null, workId: string): string {
   return `${memberId ?? ''}\u0000${workId}`;
 }
 
+function openShell(
+  map: Map<string, Map<string, number>>,
+  runId: string,
+  key: string,
+  at: number,
+): void {
+  const open = map.get(runId);
+  if (open === undefined) {
+    map.set(runId, new Map([[key, at]]));
+  } else if (!open.has(key)) {
+    open.set(key, at);
+  }
+}
+
 function add(map: Map<string, Set<string>>, runId: string, id: string): void {
   const set = map.get(runId);
   if (set) {
@@ -138,7 +165,7 @@ function add(map: Map<string, Set<string>>, runId: string, id: string): void {
 }
 
 function remove(
-  map: Map<string, Set<string>>,
+  map: Map<string, { delete(id: string): boolean; readonly size: number }>,
   runId: string,
   id: string,
 ): boolean {

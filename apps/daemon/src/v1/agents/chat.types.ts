@@ -6240,6 +6240,13 @@ export const StoredThreadOutcomeSchema = z.object({
     .int()
     .nullable()
     .describe('The thread_outcome row it was read from; null when derived'),
+  at: z
+    .string()
+    .nullable()
+    .optional()
+    .describe(
+      'When its thread_outcome row was written; absent on an outcome stored before it was kept',
+    ),
 });
 export type StoredThreadOutcome = z.infer<typeof StoredThreadOutcomeSchema>;
 
@@ -6249,6 +6256,12 @@ export type StoredThreadOutcome = z.infer<typeof StoredThreadOutcomeSchema>;
  * failed). Null on the wire when it has neither.
  */
 export const ThreadOutcomeSchema = StoredThreadOutcomeSchema.extend({
+  at: z
+    .string()
+    .nullable()
+    .describe(
+      'When the thread finished: its thread_outcome row was written, or for one derived from its goals the last of them closed; null when not known',
+    ),
   divergesFromGoals: z
     .boolean()
     .describe(
@@ -9307,6 +9320,12 @@ export const RunWireSchema = z.object({
     .int()
     .min(0)
     .describe('Monitors this run has running; 0 when none are'),
+  newestShellOpenedAt: z
+    .string()
+    .nullable()
+    .describe(
+      'When the newest detached command this run still has out was started; null when none is out',
+    ),
   title: z.string().nullable(),
   agentKind: AgentKindSchema.nullable(),
   teamId: z

@@ -473,7 +473,11 @@ export const ChatListItem = memo(function ChatListItem({
       const targets: MenuItem[] = moveTargets.map((group) => ({
         value: `${GROUP_ROW_PREFIX}${group.id}`,
         label: group.name,
-        icon: <PaletteDot color={group.color} />,
+        icon: (
+          <span className="flex size-3.5 shrink-0 items-center justify-center">
+            <PaletteDot color={group.color} />
+          </span>
+        ),
         checked: group.id === groupId,
       }));
       if (current !== undefined) {

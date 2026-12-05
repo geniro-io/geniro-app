@@ -6273,7 +6273,7 @@ export function Chats({
   /** The open transcript's pending queue (queues persist per run). */
   const queued = activeRunId ? (queues[activeRunId] ?? []) : [];
   // The active team's node inventory: its agent nodes (the agents panel),
-  // its triggers (the run composer's inactive info chips), and every node id
+  // its triggers (the run composer's recipient chip), and every node id
   // it knows (so trigger status items are never mistaken for an unknown
   // agent's). Filled by the snapshot effect further down; declared here
   // because the `/` autocomplete below reads it.

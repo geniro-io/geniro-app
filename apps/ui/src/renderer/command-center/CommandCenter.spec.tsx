@@ -1570,6 +1570,26 @@ describe('CommandCenter — the Inbox in the manager chat’s head on a phone', 
     expect(pageToggle().getAttribute('aria-label')).toBe('Inbox, 2');
   });
 
+  it('leaves the graph as last drawn while the chat covers it on a phone, and redraws it once the chat closes', async () => {
+    stubMatchMedia(true);
+    await renderPage();
+    openChat();
+    const drawn = probes.graph;
+
+    fakes.board = boardOf([
+      cardOf('run-a', 'p1'),
+      cardOf('run-b', 'p2'),
+      cardOf('run-c', 'p2'),
+      cardOf('run-d', 'p2'),
+    ]);
+    await renderPage();
+    expect(probes.graph).toBe(drawn);
+
+    await renderPage({ phoneHomeSignal: 1 });
+    expect(probes.graph).not.toBe(drawn);
+    expect(probes.graph!.threads.map((thread) => thread.id)).toContain('run-d');
+  });
+
   it('opens the gallery over the chat from its head, and answers a question card there', async () => {
     stubMatchMedia(true);
     const answer = vi.fn();

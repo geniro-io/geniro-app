@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { startTransition, useEffect, useMemo, useRef, useState } from 'react';
 
 import type {
   CommandCenterBoardDto,
@@ -14,6 +14,9 @@ const PULSE_KEEP_MS = 5 * 60_000;
 
 /** How often the board is read whole, so the idle marks move on. */
 const FULL_REFRESH_MS = 5 * 60_000;
+
+/** How long announced changes gather before their cards are read again, as one read. */
+export const BOARD_CHANGES_GATHER_MS = 250;
 
 /** The longest an answered thread reads as answered with no board read to confirm it. */
 export const ANSWERED_MARK_MS = 15_000;
@@ -69,8 +72,21 @@ function laidOver(
   const speaksFor = (runId: string): boolean =>
     (scope === null || scope.has(runId)) && !stale.has(runId);
   const kept = held.filter((card) => !speaksFor(card.run.id));
-  const fresh = answer.filter((card) => speaksFor(card.run.id));
-  return [...kept, ...fresh].sort(byActivity);
+  const heldById = new Map(held.map((card) => [card.run.id, card] as const));
+  const fresh = answer
+    .filter((card) => speaksFor(card.run.id))
+    .map((card) => {
+      const before = heldById.get(card.run.id);
+      return before !== undefined &&
+        JSON.stringify(before) === JSON.stringify(card)
+        ? before
+        : card;
+    });
+  const next = [...kept, ...fresh].sort(byActivity);
+  return next.length === held.length &&
+    next.every((card, at) => card === held[at])
+    ? (held as CommandCenterCard[])
+    : next;
 }
 
 /**
@@ -171,10 +187,12 @@ export function useCommandCenterBoard(
           }
         }
         wholeAppliedAt.current = issued;
-        setCards((held) => laidOver(held ?? [], board.cards, null, newer));
-        confirmed(issued, null);
-        applyBoardFields(board, issued);
-        setError(null);
+        startTransition(() => {
+          setCards((held) => laidOver(held ?? [], board.cards, null, newer));
+          confirmed(issued, null);
+          applyBoardFields(board, issued);
+          setError(null);
+        });
       })
       .catch((err: unknown) => {
         if (mine === generation.current) {
@@ -211,8 +229,10 @@ export function useCommandCenterBoard(
               runAppliedAt.current.set(runId, issued);
             }
           }
-          setCards((held) => laidOver(held ?? [], board.cards, named, newer));
-          applyBoardFields(board, issued);
+          startTransition(() => {
+            setCards((held) => laidOver(held ?? [], board.cards, named, newer));
+            applyBoardFields(board, issued);
+          });
         })
         .catch(() => {
           // One failed subset read costs only those cards' freshness; the next
@@ -228,11 +248,25 @@ export function useCommandCenterBoard(
     }
   }, [readWhole]);
 
+  const gathered = useRef<{
+    runIds: Set<string>;
+    timer: ReturnType<typeof setTimeout> | null;
+  }>({ runIds: new Set(), timer: null });
   const changed = useLatestCallback(
     (runIds: readonly string[]) => {
-      if (active) {
-        rereadSome(runIds);
+      if (!active) {
+        return;
       }
+      const pending = gathered.current;
+      for (const runId of runIds) {
+        pending.runIds.add(runId);
+      }
+      pending.timer ??= setTimeout(() => {
+        pending.timer = null;
+        const named = [...pending.runIds];
+        pending.runIds.clear();
+        rereadSome(named);
+      }, BOARD_CHANGES_GATHER_MS);
     },
     [rereadSome],
   );
@@ -280,11 +314,17 @@ export function useCommandCenterBoard(
           : held,
       );
     });
+    const pending = gathered.current;
     return () => {
       offChanged();
       offContact();
       offReconnect();
       offAck();
+      if (pending.timer !== null) {
+        clearTimeout(pending.timer);
+        pending.timer = null;
+      }
+      pending.runIds.clear();
     };
   }, [client, reload, changed, unmark]);
 

@@ -9,6 +9,8 @@ import {
 } from 'lucide-react';
 import {
   lazy,
+  memo,
+  type ReactNode,
   Suspense,
   useContext,
   useEffect,
@@ -141,6 +143,18 @@ import {
   useOpenRequests,
 } from './use-open-requests';
 import { useRosterMonitors } from './use-roster-monitors';
+
+/**
+ * The graph, left as last drawn while `held`: on a phone the manager's window
+ * covers it whole, and redrawing it for every board change only took the main
+ * thread from the keyboard.
+ */
+const HeldGraph = memo(
+  function HeldGraph({ draw }: { held: boolean; draw: () => ReactNode }) {
+    return draw();
+  },
+  (prev, next) => prev.held && next.held,
+);
 
 const GraphView = lazy(() =>
   import('./graph-view').then((m) => ({ default: m.GraphView })),
@@ -1140,41 +1154,46 @@ export function CommandCenter({
           fallback={
             <p className="p-6 text-sm text-muted-foreground">Loading graph…</p>
           }>
-          <GraphView
-            className="min-h-0 flex-1"
-            manager={manager}
-            pendingStarts={board.pendingStarts}
-            threads={graphThreads}
-            contacts={contacts}
-            pulses={pulses}
-            now={now}
-            narrow={narrow}
-            active={active}
-            onOpenInChats={onOpenThread}
-            onToggleCard={toggleCard}
-            openCards={cards.cards.map((card) => ({
-              ...card,
-              size: cards.sizeOf(card.runId),
-            }))}
-            onCloseCard={closeCard}
-            onResizeCard={cards.resize}
-            positions={nodePositions.offsets}
-            onPlaceNode={nodePositions.place}
-            onUnplaceNode={nodePositions.forget}
-            blockPlaces={blockPlaces.places}
-            onPlaceBlock={blockPlaces.place}
-            blockOrders={blockOrders.orders}
-            onOrderBlock={blockOrders.order}
-            onResetLayout={resetLayout}
-            renderCardChat={renderCardChat}
-            focus={focus}
-            onFocused={(seq) =>
-              setFocus((last) => (last?.seq === seq ? null : last))
-            }
-            projects={shownProjects}
-            asking={askingKinds}
-            onAnswer={answerFrom}
-            onViewportMove={() => setAnswering(null)}
+          <HeldGraph
+            held={narrow && chatOpen}
+            draw={() => (
+              <GraphView
+                className="min-h-0 flex-1"
+                manager={manager}
+                pendingStarts={board.pendingStarts}
+                threads={graphThreads}
+                contacts={contacts}
+                pulses={pulses}
+                now={now}
+                narrow={narrow}
+                active={active}
+                onOpenInChats={onOpenThread}
+                onToggleCard={toggleCard}
+                openCards={cards.cards.map((card) => ({
+                  ...card,
+                  size: cards.sizeOf(card.runId),
+                }))}
+                onCloseCard={closeCard}
+                onResizeCard={cards.resize}
+                positions={nodePositions.offsets}
+                onPlaceNode={nodePositions.place}
+                onUnplaceNode={nodePositions.forget}
+                blockPlaces={blockPlaces.places}
+                onPlaceBlock={blockPlaces.place}
+                blockOrders={blockOrders.orders}
+                onOrderBlock={blockOrders.order}
+                onResetLayout={resetLayout}
+                renderCardChat={renderCardChat}
+                focus={focus}
+                onFocused={(seq) =>
+                  setFocus((last) => (last?.seq === seq ? null : last))
+                }
+                projects={shownProjects}
+                asking={askingKinds}
+                onAnswer={answerFrom}
+                onViewportMove={() => setAnswering(null)}
+              />
+            )}
           />
         </Suspense>
       )}

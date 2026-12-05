@@ -589,6 +589,23 @@ describe('useChatRun', () => {
     expect(row?.updatedAt).toBe('2026-09-24T10:00:00.000Z');
   });
 
+  it('keeps the activity map when an announce says what it already holds', async () => {
+    const { client, emitRunStatus } = makeClient();
+    const harness = await mount(client);
+    await act(async () => {
+      emitRunStatus({ runId: 'r1', status: 'running', activity: 'Bash' });
+    });
+    const activities = harness.state().activities;
+
+    await act(async () => {
+      emitRunStatus({ runId: 'r1', status: null, activity: 'Bash' });
+      emitRunStatus({ runId: 'r2', status: 'completed' });
+    });
+
+    expect(harness.state().activities).toBe(activities);
+    expect(harness.state().activities.get('r1')).toBe('Bash');
+  });
+
   it('asks for the listing ONCE per unknown run, not once per announcement', async () => {
     // An activity announce fires on every tool call, several times a second,
     // and the listing runs the pull-request capture pass over every run — so
@@ -4935,6 +4952,23 @@ describe('useChatRun — a pinned run', () => {
     expect(joinRun).toHaveBeenCalledWith('h1');
     expect(chatApi.listChats).not.toHaveBeenCalled();
     expect(teamApi.listTeamRuns).not.toHaveBeenCalled();
+  });
+
+  it('leaves its runs and activities untouched when another run announces', async () => {
+    const { client, emitRunStatus } = makeClient();
+    const harness = await mount(client, undefined, undefined, {
+      open: async () => hosted,
+    });
+    const runs = harness.state().runs;
+    const activities = harness.state().activities;
+
+    await act(async () => {
+      emitRunStatus({ runId: 'r9', status: 'running', activity: 'Bash' });
+      emitRunStatus({ runId: 'r9', status: 'completed' });
+    });
+
+    expect(harness.state().runs).toBe(runs);
+    expect(harness.state().activities).toBe(activities);
   });
 
   it('never takes another run in on its announce', async () => {

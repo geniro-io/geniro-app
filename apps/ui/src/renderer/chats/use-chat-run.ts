@@ -1121,7 +1121,7 @@ export function useChatRun(scope: ChatRunScope): ChatRunState {
       if (live) {
         if (settledStatus !== null) {
           liveTurnEndedRef.current = true;
-        } else if (!isAfterTurnBookkeeping(item)) {
+        } else if (!isAfterTurnBookkeeping(item, itemsRef.current)) {
           liveTurnEndedRef.current = false;
         }
       }

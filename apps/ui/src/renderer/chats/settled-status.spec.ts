@@ -263,3 +263,89 @@ describe('replayTail', () => {
     );
   });
 });
+
+describe('replayTail past a relayed thread question', () => {
+  // The daemon writes a relayed question's card rows into a manager chat outside
+  // any turn, so they can trail the turn's own ending.
+  const ended = { ...item('turn_complete'), id: 'end', seq: 1 };
+  const question = {
+    id: 'thread_question#1',
+    toolName: 'thread_question',
+    input: {},
+  };
+
+  it('reads past a question request and its close to the turn end before them', () => {
+    const request = {
+      ...item('approval_request', question),
+      id: 'req',
+      seq: 2,
+    };
+    const closed = {
+      ...item('unanswerable', {
+        id: 'thread_question#2',
+        toolName: 'thread_question',
+      }),
+      id: 'closed',
+      seq: 3,
+    };
+
+    expect(replayTail([ended, request, closed])).toBe(ended);
+  });
+
+  it('reads past a question verdict to the turn end, its request in hand', () => {
+    const request = {
+      ...item('approval_request', question),
+      id: 'req',
+      seq: 2,
+    };
+    const verdict = {
+      ...item('approval_verdict', { id: 'thread_question#1', allow: true }),
+      id: 'verdict',
+      seq: 3,
+    };
+
+    expect(replayTail([ended, request, verdict])).toBe(ended);
+  });
+
+  it('answers a verdict whose request is not in hand, as it always did', () => {
+    const verdict = {
+      ...item('approval_verdict', { id: 'thread_question#1', allow: true }),
+      id: 'verdict',
+      seq: 2,
+    };
+
+    expect(replayTail([ended, verdict])).toBe(verdict);
+  });
+
+  it('does not read a verdict as a question when its request is another tool', () => {
+    const request = {
+      ...item('approval_request', {
+        id: 'propose_team#1',
+        toolName: 'propose_team',
+        input: {},
+      }),
+      id: 'req',
+      seq: 2,
+    };
+    const verdict = {
+      ...item('approval_verdict', { id: 'propose_team#1', allow: true }),
+      id: 'verdict',
+      seq: 3,
+    };
+
+    expect(replayTail([ended, request, verdict])).toBe(verdict);
+  });
+
+  it.each(['propose_team', 'run_team', 'browser_host', 'Bash'])(
+    'answers a %s card past the turn end — only a thread question is bookkeeping',
+    (toolName) => {
+      const request = {
+        ...item('approval_request', { id: 'x#1', toolName, input: {} }),
+        id: 'req',
+        seq: 2,
+      };
+
+      expect(replayTail([ended, request])).toBe(request);
+    },
+  );
+});

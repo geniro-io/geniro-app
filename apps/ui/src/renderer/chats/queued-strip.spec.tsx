@@ -176,7 +176,6 @@ describe('QueuedStrip', () => {
         {...base}
         messages={[]}
         steerUnavailableReason={null}
-        steerStatus={null}
         onEdit={noop}
         onRemove={noop}
         onReorder={() => {}}
@@ -194,7 +193,6 @@ describe('QueuedStrip', () => {
         {...base}
         messages={[message('a', 'hello')]}
         steerUnavailableReason={null}
-        steerStatus={null}
         onEdit={noop}
         onRemove={noop}
         onReorder={noop}
@@ -213,13 +211,12 @@ describe('QueuedStrip', () => {
     }
   });
 
-  it('lets the when-note give way before the message on a narrow row', () => {
+  it('lets the when-note give way whole, before the message, on a narrow row', () => {
     const el = render(
       <QueuedStrip
         {...base}
         messages={[message('a', 'Also check the failing lint job')]}
         steerUnavailableReason={null}
-        steerStatus={null}
         onEdit={noop}
         onRemove={noop}
         onReorder={noop}
@@ -227,10 +224,18 @@ describe('QueuedStrip', () => {
       />,
     );
     const when = el.querySelector('[data-slot="queued-when"]')!;
-    expect(when.classList).toContain('truncate');
-    expect(when.classList).not.toContain('shrink-0');
+    expect(when.classList).not.toContain('truncate');
+    const note = when.closest('[data-slot="queued-note"]')!;
+    for (const token of [
+      'flex-wrap',
+      'overflow-hidden',
+      'h-4',
+      'shrink-[1000]',
+    ]) {
+      expect(note.classList).toContain(token);
+    }
     const text = el.querySelector('[title="Also check the failing lint job"]')!;
-    expect(text.classList).toContain('min-w-[6rem]');
+    expect(text.classList).toContain('truncate');
   });
 
   it('summarises the queue as a counter beside a Pause action, on the shelf', () => {
@@ -264,7 +269,6 @@ describe('QueuedStrip', () => {
         {...base}
         messages={[message('a', 'keep me', [{}])]}
         steerUnavailableReason={null}
-        steerStatus={null}
         onEdit={onEdit}
         onRemove={noop}
         onReorder={() => {}}
@@ -287,7 +291,6 @@ describe('QueuedStrip', () => {
     const second = message('b', 'still waiting');
     const props = {
       steerUnavailableReason: null,
-      steerStatus: null,
       onEdit: noop,
       onRemove: noop,
       onReorder: noop,
@@ -319,7 +322,6 @@ describe('QueuedStrip', () => {
     const second = message('b', 'unrelated');
     const props = {
       steerUnavailableReason: null,
-      steerStatus: null,
       onEdit: noop,
       onRemove: noop,
       onReorder: noop,
@@ -346,7 +348,6 @@ describe('QueuedStrip', () => {
           message('c', 'third'),
         ]}
         steerUnavailableReason={null}
-        steerStatus={null}
         onEdit={noop}
         onRemove={noop}
         onReorder={() => {}}
@@ -371,7 +372,6 @@ describe('QueuedStrip', () => {
           message('id-c', 'third'),
         ]}
         steerUnavailableReason={null}
-        steerStatus={null}
         onEdit={noop}
         onRemove={noop}
         onReorder={onReorder}
@@ -400,7 +400,6 @@ describe('QueuedStrip', () => {
         {...base}
         messages={[message('id-a', 'first'), message('id-b', 'second')]}
         steerUnavailableReason={null}
-        steerStatus={null}
         onEdit={noop}
         onRemove={noop}
         onReorder={onReorder}
@@ -434,7 +433,6 @@ describe('QueuedStrip', () => {
         {...base}
         messages={[message('id-a', 'first'), message('id-b', 'second')]}
         steerUnavailableReason={null}
-        steerStatus={null}
         onEdit={noop}
         onRemove={noop}
         onReorder={noop}
@@ -458,7 +456,6 @@ describe('QueuedStrip', () => {
         {...base}
         messages={[message('id-a', 'first'), message('id-b', 'second')]}
         steerUnavailableReason={null}
-        steerStatus={null}
         onEdit={noop}
         onRemove={noop}
         onReorder={noop}
@@ -491,7 +488,6 @@ describe('QueuedStrip', () => {
           message('id-c', 'third'),
         ]}
         steerUnavailableReason={null}
-        steerStatus={null}
         onEdit={noop}
         onRemove={noop}
         onReorder={onReorder}
@@ -521,7 +517,6 @@ describe('QueuedStrip', () => {
         {...base}
         messages={[message('id-a', 'first'), message('id-b', 'second')]}
         steerUnavailableReason={null}
-        steerStatus={null}
         onEdit={noop}
         onRemove={noop}
         onReorder={noop}
@@ -553,7 +548,6 @@ describe('QueuedStrip', () => {
         {...base}
         messages={[message('id-a', 'first'), message('id-b', 'second')]}
         steerUnavailableReason={null}
-        steerStatus={null}
         onEdit={onEdit}
         onRemove={onRemove}
         onReorder={() => {}}
@@ -584,7 +578,6 @@ describe('QueuedStrip', () => {
         {...base}
         messages={[message('a', 'one line')]}
         steerUnavailableReason={null}
-        steerStatus={null}
         onEdit={onEdit}
         onRemove={noop}
         onReorder={() => {}}
@@ -613,7 +606,6 @@ describe('QueuedStrip', () => {
         {...base}
         messages={[message('a', 'one line')]}
         steerUnavailableReason={null}
-        steerStatus={null}
         onEdit={onEdit}
         onRemove={noop}
         onReorder={() => {}}
@@ -634,7 +626,6 @@ describe('QueuedStrip', () => {
         {...base}
         messages={[message('a', 'urgent'), message('b', 'later')]}
         steerUnavailableReason={reason}
-        steerStatus={null}
         onEdit={noop}
         onRemove={noop}
         onReorder={() => {}}
@@ -657,7 +648,6 @@ describe('QueuedStrip', () => {
     const props = {
       ...base,
       messages: [message('a', 'urgent')],
-      steerStatus: null,
       onEdit: noop,
       onRemove: noop,
       onReorder: () => {},
@@ -682,7 +672,7 @@ describe('QueuedStrip', () => {
         turnInFlight={false}
         messages={[message('a', 'urgent')]}
         steerUnavailableReason={null}
-        steerStatus={{ id: 'a', state: 'held', reason: 'busy' }}
+        steerOutcomes={new Map([['a', { state: 'held', reason: 'busy' }]])}
         onEdit={noop}
         onRemove={noop}
         onReorder={() => {}}
@@ -704,7 +694,6 @@ describe('QueuedStrip', () => {
         {...base}
         messages={[message('a', 'urgent')]}
         steerUnavailableReason="cursor-agent takes one prompt per turn"
-        steerStatus={null}
         onEdit={noop}
         onRemove={noop}
         onReorder={() => {}}
@@ -729,7 +718,7 @@ describe('QueuedStrip', () => {
         {...base}
         messages={[message('a', 'urgent')]}
         steerUnavailableReason={null}
-        steerStatus={{ id: 'a', state: 'sending' }}
+        steerOutcomes={new Map([['a', { state: 'sending' }]])}
         onEdit={noop}
         onRemove={noop}
         onReorder={() => {}}
@@ -747,7 +736,7 @@ describe('QueuedStrip', () => {
         {...base}
         messages={[message('a', 'urgent')]}
         steerUnavailableReason={null}
-        steerStatus={{ id: 'a', state: 'held' }}
+        steerOutcomes={new Map([['a', { state: 'held' }]])}
         onEdit={noop}
         onRemove={noop}
         onReorder={() => {}}
@@ -768,7 +757,7 @@ describe('QueuedStrip', () => {
         {...base}
         messages={[message('a', 'urgent'), message('b', 'later')]}
         steerUnavailableReason={null}
-        steerStatus={{ id: 'a', state: 'held', reason }}
+        steerOutcomes={new Map([['a', { state: 'held', reason }]])}
         onEdit={noop}
         onRemove={noop}
         onReorder={() => {}}
@@ -795,7 +784,7 @@ describe('QueuedStrip', () => {
         {...base}
         messages={[message('a', '', ['img'])]}
         steerUnavailableReason={null}
-        steerStatus={{ id: 'a', state: 'held', reason }}
+        steerOutcomes={new Map([['a', { state: 'held', reason }]])}
         onEdit={noop}
         onRemove={onRemove}
         onReorder={() => {}}
@@ -822,7 +811,7 @@ describe('QueuedStrip', () => {
         {...base}
         messages={[message('a', 'urgent')]}
         steerUnavailableReason={null}
-        steerStatus={{ id: 'a', state: 'held' }}
+        steerOutcomes={new Map([['a', { state: 'held' }]])}
         onEdit={noop}
         onRemove={noop}
         onReorder={() => {}}
@@ -839,7 +828,7 @@ describe('QueuedStrip', () => {
         {...base}
         messages={[message('a', 'first'), message('b', 'second')]}
         steerUnavailableReason={null}
-        steerStatus={{ id: 'b', state: 'held' }}
+        steerOutcomes={new Map([['b', { state: 'held' }]])}
         onEdit={noop}
         onRemove={noop}
         onReorder={() => {}}
@@ -852,6 +841,37 @@ describe('QueuedStrip', () => {
     expect(rows[1]!.textContent).toContain('still queued');
   });
 
+  it('keeps every refused row inert with its own reason while the turn runs', () => {
+    const onSteer = vi.fn();
+    const el = render(
+      <QueuedStrip
+        {...base}
+        messages={[message('a', 'first'), message('b', 'second')]}
+        steerUnavailableReason={null}
+        steerOutcomes={
+          new Map([
+            ['a', { state: 'held', reason: 'first refusal' }],
+            ['b', { state: 'held', reason: 'second refusal' }],
+          ])
+        }
+        onEdit={noop}
+        onRemove={noop}
+        onReorder={() => {}}
+        onSteer={onSteer}
+      />,
+    );
+    const rows = el.querySelectorAll('[data-slot="queued-message"]');
+    expect(
+      rows[0]!.querySelector('[data-slot="queued-refusal"]')?.textContent,
+    ).toBe('first refusal');
+    expect(
+      rows[1]!.querySelector('[data-slot="queued-refusal"]')?.textContent,
+    ).toBe('second refusal');
+    click(byLabel('Send queued message 1 now'));
+    click(byLabel('Send queued message 2 now'));
+    expect(onSteer).not.toHaveBeenCalled();
+  });
+
   it('refuses a second Send-now while the first is still in flight', () => {
     // Two POSTs of one queued message deliver it to the agent twice — the
     // defect the id keying fixed on the drain's path, reachable from here.
@@ -861,7 +881,7 @@ describe('QueuedStrip', () => {
         {...base}
         messages={[message('a', 'urgent')]}
         steerUnavailableReason={null}
-        steerStatus={{ id: 'a', state: 'sending' }}
+        steerOutcomes={new Map([['a', { state: 'sending' }]])}
         onEdit={noop}
         onRemove={noop}
         onReorder={() => {}}
@@ -884,7 +904,7 @@ describe('QueuedStrip', () => {
         {...base}
         messages={[message('a', 'urgent')]}
         steerUnavailableReason={null}
-        steerStatus={{ id: 'a', state: 'held' }}
+        steerOutcomes={new Map([['a', { state: 'held' }]])}
         onEdit={noop}
         onRemove={noop}
         onReorder={() => {}}
@@ -904,7 +924,6 @@ describe('QueuedStrip', () => {
         {...base}
         messages={[message('a', 'waiting')]}
         steerUnavailableReason={null}
-        steerStatus={null}
         onEdit={noop}
         onRemove={noop}
         onReorder={() => {}}
@@ -923,7 +942,6 @@ describe('QueuedStrip — the editor is a block, with its own controls', () => {
         {...base}
         messages={[message('q1', 'first')]}
         steerUnavailableReason={null}
-        steerStatus={null}
         onEdit={onEdit}
         onRemove={noop}
         onReorder={() => {}}
@@ -1014,7 +1032,6 @@ describe('QueuedStrip — what "send now" costs, per CLI', () => {
         messages={[message]}
         steerUnavailableReason={null}
         steerInterrupts
-        steerStatus={null}
         onEdit={() => {}}
         onRemove={() => {}}
         onReorder={() => {}}
@@ -1036,7 +1053,6 @@ describe('QueuedStrip — what "send now" costs, per CLI', () => {
         messages={[message]}
         steerUnavailableReason={null}
         steerInterrupts={false}
-        steerStatus={null}
         onEdit={() => {}}
         onRemove={() => {}}
         onReorder={() => {}}
@@ -1060,7 +1076,6 @@ describe('QueuedStrip — what "send now" costs, per CLI', () => {
         messages={[message]}
         steerUnavailableReason="this CLI takes one prompt per turn"
         steerInterrupts
-        steerStatus={null}
         onEdit={() => {}}
         onRemove={() => {}}
         onReorder={() => {}}
@@ -1089,7 +1104,6 @@ describe('QueuedStrip — the queue can be PAUSED', () => {
         turnInFlight={false}
         messages={[message('a', 'first')]}
         steerUnavailableReason="this CLI takes one prompt per turn"
-        steerStatus={null}
         onEdit={noop}
         onRemove={noop}
         onReorder={noop}
@@ -1118,7 +1132,6 @@ describe('QueuedStrip — the queue can be PAUSED', () => {
         paused
         messages={[message('a', 'first'), message('b', 'second')]}
         steerUnavailableReason={null}
-        steerStatus={null}
         onEdit={noop}
         onRemove={noop}
         onReorder={noop}
@@ -1140,7 +1153,6 @@ describe('QueuedStrip — the queue can be PAUSED', () => {
       ...base,
       messages,
       steerUnavailableReason: null,
-      steerStatus: null,
       onEdit: noop,
       onRemove: noop,
       onReorder: noop,
@@ -1173,7 +1185,6 @@ describe('QueuedStrip — the queue can be PAUSED', () => {
         advancing={false}
         messages={[message('a', 'first'), message('b', 'second')]}
         steerUnavailableReason={null}
-        steerStatus={null}
         onEdit={noop}
         onRemove={noop}
         onReorder={noop}
@@ -1203,7 +1214,6 @@ describe('QueuedStrip — the queue can be PAUSED', () => {
       ...base,
       messages: [message('a', 'first')],
       steerUnavailableReason: null,
-      steerStatus: null,
       onEdit: noop,
       onRemove: noop,
       onReorder: noop,
@@ -1238,7 +1248,6 @@ describe('QueuedStrip — a row whose send is IN FLIGHT', () => {
         messages={[message('a', 'going out'), message('b', 'still waiting')]}
         postingIds={new Set(['a'])}
         steerUnavailableReason={null}
-        steerStatus={null}
         onEdit={onEdit}
         onRemove={onRemove}
         onReorder={noop}

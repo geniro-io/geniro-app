@@ -5,6 +5,7 @@ import { Button } from '../components/ui/button';
 import { Textarea } from '../components/ui/textarea';
 import { cn } from '../components/ui/utils';
 import { SHELF_ACTION_CLASS, SHELF_STATIC_COUNTER_CLASS } from './shelf-chip';
+import type { SteerOutcomes } from './use-message-queue';
 
 /**
  * One message waiting to go out — text plus however many images rode with it.
@@ -23,6 +24,9 @@ export interface QueuedStripMessage {
 
 /** `postingIds` for a caller that never reports one — one instance, not one per render. */
 const NONE_POSTING: ReadonlySet<string> = new Set();
+
+/** `steerOutcomes` for a caller that has no Send-now outcomes to report. */
+const NO_OUTCOMES: SteerOutcomes = new Map();
 
 /**
  * The queue strip above the composer: what the user has written that the agent
@@ -60,7 +64,7 @@ export function QueuedStrip({
   turnInFlight,
   steerUnavailableReason,
   steerInterrupts = false,
-  steerStatus,
+  steerOutcomes = NO_OUTCOMES,
   onEdit,
   onRemove,
   onReorder,
@@ -107,19 +111,13 @@ export function QueuedStrip({
    */
   steerInterrupts?: boolean;
   /**
-   * What became of the Send-now the user last pressed, or null when none is
-   * outstanding. Both states exist because the press was otherwise SILENT: the
-   * POST takes a moment (`sending`), and the daemon may refuse it outright
-   * (`held`) — a refusal the caller deliberately does not raise as an error,
-   * since the message stays queued and goes out when the turn ends. Without
-   * this the control looked broken in both windows, which is exactly how it
-   * was reported.
+   * What became of each row's Send-now, by entry id. Both states exist because
+   * the press was otherwise SILENT: the POST takes a moment (`sending`), and
+   * the daemon may refuse it outright (`held`) — a refusal the caller
+   * deliberately does not raise as an error, since the message stays queued
+   * and goes out when the turn ends.
    */
-  steerStatus: {
-    id: string;
-    state: 'sending' | 'held';
-    reason?: string | null;
-  } | null;
+  steerOutcomes?: SteerOutcomes;
   /** Commit new text for the entry with this id. */
   onEdit: (id: string, text: string) => void;
   onRemove: (id: string) => void;
@@ -226,15 +224,9 @@ export function QueuedStrip({
         // which it may well be — so it takes that state's word and outranks
         // whatever the press last reported.
         const posting = postingIds.has(message.id);
-        const steer = posting
-          ? 'sending'
-          : steerStatus?.id === message.id
-            ? steerStatus.state
-            : null;
-        const heldReason =
-          steer === 'held' && steerStatus?.id === message.id
-            ? (steerStatus.reason ?? null)
-            : null;
+        const outcome = steerOutcomes.get(message.id);
+        const steer = posting ? 'sending' : (outcome?.state ?? null);
+        const heldReason = steer === 'held' ? (outcome?.reason ?? null) : null;
         // Pressed while the agent has no mid-turn channel: the reason is
         // drawn on the row, since a phone shows no tooltip.
         const blockedReason =
@@ -316,9 +308,7 @@ export function QueuedStrip({
               // and it was being asked for through a one-line slot barely
               // taller than its own border. That is the reported "some thin
               // line still left; it should be a proper text block".
-              editingId === message.id
-                ? 'flex flex-col gap-2 px-2 py-2'
-                : 'border-t border-border first:border-t-0',
+              editingId === message.id && 'flex flex-col gap-2 px-2 py-2',
             )}>
             {editingId === message.id ? (
               // A Textarea, not an Input: this value is a composer prompt, and
@@ -397,9 +387,14 @@ export function QueuedStrip({
               </>
             ) : (
               <>
+                {/* The border sits on this line rather than on the row, so it
+                    counts inside the 34px and a refusal below stays in-row. */}
                 <div
                   data-slot="queued-controls"
-                  className="flex min-h-[34px] items-center gap-2 pl-2 pr-1.5">
+                  className={cn(
+                    'flex min-h-[34px] items-center gap-2 pl-2 pr-1.5',
+                    index > 0 && 'border-t border-border',
+                  )}>
                   {/* The grip REPLACES the clock rather than joining it. The
                     clock said "this is waiting", which the strip's own heading,
                     the `sends next` note and the position all already say; what
@@ -440,50 +435,62 @@ export function QueuedStrip({
                     <GripVertical className="size-3 shrink-0" />
                   </Button>
                   <span
-                    className="min-w-[6rem] flex-1 truncate"
+                    className="min-w-[2.5rem] flex-auto truncate"
                     title={message.text}>
                     {label}
                   </span>
                   {message.text && imageCount > 0 ? (
-                    <span className="shrink-0">
+                    <span className="shrink-0 whitespace-nowrap">
                       {imageCount === 1 ? '+1 image' : `+${imageCount} images`}
                     </span>
                   ) : null}
-                  {/* The outcome of a Send-now outranks the standing "sends
+                  {/* The note gives way first and whole: it shrinks before the
+                    text does, and once it no longer fits it wraps onto a second
+                    line this one-line box clips, rather than shrinking to an
+                    ellipsis that reads as a stray mark. The empty first item
+                    is what lets it wrap at all. */}
+                  {steer !== null || !waitsForUser ? (
+                    <span
+                      data-slot="queued-note"
+                      className="flex h-4 min-w-0 shrink-[1000] flex-wrap overflow-hidden text-[11.5px] leading-4 text-hint">
+                      <span aria-hidden="true" className="h-full w-0" />
+                      {/* The outcome of a Send-now outranks the standing "sends
                     next": the user just acted on THIS row and is owed the
                     answer, where the position note is only ever ambient.
                     Only the HEAD goes out next — the old strip told every row
                     it was next, which on a three-deep queue was true of one. */}
-                  {steer !== null ? (
-                    <span
-                      className="shrink-0 text-[11.5px] text-hint"
-                      title={
-                        steer === 'held'
-                          ? (heldReason ??
-                            'The run would not take it mid-turn — it goes out when this turn ends')
-                          : undefined
-                      }>
-                      {steer === 'sending' ? 'sending…' : 'still queued'}
-                    </span>
-                  ) : !waitsForUser ? (
-                    // The when-note is a PROMISE, and a queue that waits for the
-                    // user — paused, or with no turn running whose ending would
-                    // send it — does not make it. There this note is gone rather
-                    // than reworded: the row carries a labelled Send instead,
-                    // which says which row is next by being the one that offers
-                    // the press — and a note beside a button that names the same
-                    // fact is the queue strip saying it twice on one line.
-                    <span
-                      data-slot="queued-when"
-                      title={
-                        index === 0
-                          ? 'sends when the turn ends'
-                          : 'after the first'
-                      }
-                      className="min-w-0 truncate text-[11.5px] text-hint">
-                      {index === 0
-                        ? 'sends when the turn ends'
-                        : 'after the first'}
+                      {steer !== null ? (
+                        <span
+                          className="whitespace-nowrap"
+                          title={
+                            steer === 'held'
+                              ? (heldReason ??
+                                'The run would not take it mid-turn — it goes out when this turn ends')
+                              : undefined
+                          }>
+                          {steer === 'sending' ? 'sending…' : 'still queued'}
+                        </span>
+                      ) : !waitsForUser ? (
+                        // The when-note is a PROMISE, and a queue that waits for the
+                        // user — paused, or with no turn running whose ending would
+                        // send it — does not make it. There this note is gone rather
+                        // than reworded: the row carries a labelled Send instead,
+                        // which says which row is next by being the one that offers
+                        // the press — and a note beside a button that names the same
+                        // fact is the queue strip saying it twice on one line.
+                        <span
+                          data-slot="queued-when"
+                          title={
+                            index === 0
+                              ? 'sends when the turn ends'
+                              : 'after the first'
+                          }
+                          className="whitespace-nowrap">
+                          {index === 0
+                            ? 'sends when the turn ends'
+                            : 'after the first'}
+                        </span>
+                      ) : null}
                     </span>
                   ) : null}
                   <button

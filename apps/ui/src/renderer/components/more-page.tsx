@@ -36,6 +36,7 @@ export function MorePage({
             <button
               key={item.view}
               type="button"
+              data-tour={item.tour}
               aria-label={navAnnouncement(item.label, count, detail)}
               onClick={() => onNavigate(item.view)}
               className="flex min-h-[48px] w-full shrink-0 items-center gap-[12px] px-[20px] text-left text-[15.5px] text-foreground transition-colors duration-fast ease-standard hover:bg-accent focus-visible:bg-accent focus-visible:outline-none">

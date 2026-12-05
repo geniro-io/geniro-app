@@ -806,6 +806,7 @@ export function RunConfigEditor({
         value={draft.name}
         placeholder="Geniro app · main"
         aria-label="Configuration name"
+        data-tour="config-name"
         maxLength={MAX_RUN_CONFIG_NAME}
         className="h-field border-transparent bg-accent text-[13px] font-medium"
         onChange={(event) => set({ name: event.target.value })}
@@ -1016,7 +1017,12 @@ export function RunConfigEditor({
             Delete
           </Button>
         )}
-        <Button type="button" variant="secondary" size="sm" onClick={onCommit}>
+        <Button
+          type="button"
+          variant="secondary"
+          size="sm"
+          data-tour="config-save"
+          onClick={onCommit}>
           Done
         </Button>
       </div>

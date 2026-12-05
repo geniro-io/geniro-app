@@ -2389,6 +2389,15 @@ describe('Projects page', () => {
     expect(el.querySelector('[data-slot="project-team"]')).toBeNull();
   });
 
+  it('tags both New project buttons of an empty list for the practice tour', async () => {
+    projectsApi.listProjects.mockResolvedValue([]);
+    await mount();
+
+    expect(
+      document.body.querySelectorAll('[data-tour="new-project"]'),
+    ).toHaveLength(2);
+  });
+
   it('creates a project from the page and opens it', async () => {
     projectsApi.listProjects.mockResolvedValue([
       aProject({ id: 'p1', name: 'Geniro' }),

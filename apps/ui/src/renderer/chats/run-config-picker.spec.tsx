@@ -191,6 +191,17 @@ describe('RunConfigPicker — editor', () => {
     return handles;
   }
 
+  it('tags the name field and Done for the practice tour', () => {
+    openEditor();
+
+    expect(
+      document.body
+        .querySelector('input[aria-label="Configuration name"]')
+        ?.getAttribute('data-tour'),
+    ).toBe('config-name');
+    expect(button('Done').getAttribute('data-tour')).toBe('config-save');
+  });
+
   it('refuses to save a configuration with no name, and does not close the editor', () => {
     const { onSave } = openEditor();
 

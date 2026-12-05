@@ -177,6 +177,8 @@ export function ProjectRunConfig({
     configDir: project.configDir,
   });
 
+  const runSet =
+    teamSlug !== null || (project.agentKind !== null && project.model !== null);
   const label = targetLabel(target, teams);
   const teamPortrait =
     teamSlug === null
@@ -198,6 +200,8 @@ export function ProjectRunConfig({
           type="button"
           ref={triggerRef}
           aria-label="Project run settings"
+          data-tour="project-run-config"
+          data-run-set={runSet ? 'true' : 'false'}
           aria-expanded={open}
           title={label === null ? 'Choose who runs tasks' : `Runs as ${label}`}
           onClick={() => {
@@ -256,7 +260,9 @@ export function ProjectRunConfig({
               the question does not arise. */}
           {agentKind !== null ? (
             <>
-              <label className="flex items-center justify-between gap-2 text-[12px] text-muted-foreground">
+              <label
+                data-tour="project-model"
+                className="flex items-center justify-between gap-2 text-[12px] text-muted-foreground">
                 Model
                 <ModelSelect
                   agentKind={agentKind}

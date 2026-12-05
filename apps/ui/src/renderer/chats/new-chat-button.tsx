@@ -84,6 +84,7 @@ export function NewChatButton({
         type="button"
         data-menu-trigger
         aria-label="Saved configurations"
+        data-tour="new-chat-menu"
         aria-haspopup="menu"
         aria-expanded={open}
         title="Saved configurations"

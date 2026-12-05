@@ -66,6 +66,7 @@ export function ProjectsLibrary({
         actions={
           <Button
             type="button"
+            data-tour="new-project"
             className="gap-[6px] rounded-control max-sm:size-[34px] max-sm:rounded-full max-sm:px-0"
             onClick={onNew}>
             <Plus aria-hidden="true" className="size-[14px] shrink-0" />
@@ -88,6 +89,7 @@ export function ProjectsLibrary({
               actions={
                 <Button
                   type="button"
+                  data-tour="new-project"
                   className="gap-[6px] rounded-control"
                   onClick={onNew}>
                   <Plus aria-hidden="true" className="size-[14px] shrink-0" />

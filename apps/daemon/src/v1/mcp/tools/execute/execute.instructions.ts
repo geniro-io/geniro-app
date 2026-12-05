@@ -12,7 +12,7 @@ export function executeInstructions(index: string): string {
     '',
     "Each call keeps its tool's rules: a call that needs the user's approval puts the same card on screen and waits for it inside the script. When a call waits longer than this agent's tool call may last, `execute` answers with `error.kind: 'waiting'`: end your turn; the call's result arrives as your next message, and you redo the rest of the script then.",
     '',
-    "The answer is JSON: `{result, logs, calls, error?: {kind, message, line?}, waiting?}`. `geniro.describe(name)` returns one function's full input type and usage rules — read it before calling a function whose input you are not sure of.",
+    "The answer is JSON: `{result, logs, calls, error?: {kind, message, line?}, waiting?, described?}`, where `described` lists the functions whose descriptions the script read. `geniro.describe(name)` returns one function's full input type and usage rules — read it before calling a function whose input you are not sure of.",
     '',
     'Functions:',
     index,

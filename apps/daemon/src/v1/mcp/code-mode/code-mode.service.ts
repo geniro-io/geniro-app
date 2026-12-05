@@ -53,6 +53,8 @@ export interface ExecuteAnswer {
   result?: unknown;
   logs: string[];
   calls: number;
+  /** The names `geniro.describe` read, unique, in the order first read; absent when it read none. */
+  described?: string[];
   error?: ScriptError;
   waiting?: { tool: string; card: string | null };
 }
@@ -82,6 +84,8 @@ interface ScriptCall {
   /** Writes one line into the script's `logs`. */
   log: (level: string, text: string) => void;
   calls: number;
+  /** The names `geniro.describe` read, in the order first read. */
+  described: Set<string>;
   /** Set once `execute` answered while calls were still pending. */
   handedBack: boolean;
   /** Stops the script itself; the calls it made go on unless `innerStop` trips. */
@@ -99,6 +103,13 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 
 function resultText(result: McpToolResult): string {
   return result.content.map((part) => part.text).join('\n');
+}
+
+/** The names the script read with `geniro.describe`, when it read any. */
+function describedOf(script: ScriptCall): Pick<ExecuteAnswer, 'described'> {
+  return script.described.size === 0
+    ? {}
+    : { described: [...script.described] };
 }
 
 /** A call as the agent wrote it, so two calls of one tool can be told apart. */
@@ -192,6 +203,7 @@ export class CodeModeService {
       images: [],
       log: onLog,
       calls: 0,
+      described: new Set(),
       handedBack: false,
       stopScript: new AbortController(),
       deadlinePassed: false,
@@ -231,14 +243,27 @@ export class CodeModeService {
           limits: SCRIPT_LIMITS,
           onCall: (name, input) => this.innerCall(script, name, input),
           onLog,
+          onDescribe: (name) => {
+            script.described.add(name);
+          },
           signal: stop.signal,
         });
         if (script.handedBack) {
           return this.handBack(script, logs);
         }
         return outcome.ok
-          ? { result: outcome.value, logs, calls: script.calls }
-          : { logs, calls: script.calls, error: outcome.error };
+          ? {
+              result: outcome.value,
+              logs,
+              calls: script.calls,
+              ...describedOf(script),
+            }
+          : {
+              logs,
+              calls: script.calls,
+              error: outcome.error,
+              ...describedOf(script),
+            };
       } finally {
         if (handBack !== null) {
           clearTimeout(handBack);
@@ -286,6 +311,7 @@ export class CodeModeService {
         message: `waiting for ${first?.card === null ? 'geniro.' + (first?.tool ?? '') + ' to finish' : "the user's decision"}: the script was stopped here; the result of each pending call arrives as your next message, so end your turn now and redo the rest of the script after it.`,
       },
       waiting: { tool: first?.tool ?? '', card: first?.card ?? null },
+      ...describedOf(script),
     };
   }
 

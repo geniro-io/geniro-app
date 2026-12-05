@@ -2,6 +2,7 @@ import {
   type Dispatch,
   type RefObject,
   type SetStateAction,
+  startTransition,
   useEffect,
   useRef,
   useState,
@@ -2322,7 +2323,7 @@ export function useChatRun(scope: ChatRunScope): ChatRunState {
     // of a chat the user is NOT looking at honest. Live items only reach the
     // focused run's room, so before this a background run's settle was
     // invisible until the next refetch.
-    const unsubscribeRunStatus = client.onRunStatus((event) => {
+    const applyRunStatus = (event: RunStatusEvent): void => {
       // A run nobody in this window started, announcing itself for the first
       // time — a card the board just ran, or the autopilot's own. The row
       // update below is a `prev.map`, so without this it would be dropped
@@ -2652,7 +2653,9 @@ export function useChatRun(scope: ChatRunScope): ChatRunState {
             : { seenAt: laterInstant(run.seenAt, event.seenAt) }),
         });
         setRuns((prev) =>
-          prev.map((run) => (run.id === event.runId ? patchRow(run) : run)),
+          prev.some((run) => run.id === event.runId)
+            ? prev.map((run) => (run.id === event.runId ? patchRow(run) : run))
+            : prev,
         );
         setOffScopeRuns((prev) => patchKeptRow(prev, event.runId, patchRow));
       }
@@ -2729,7 +2732,12 @@ export function useChatRun(scope: ChatRunScope): ChatRunState {
         // an announce with no activity key leaves the phrase standing, and a
         // terminal status clears it, since a stopped run has no current activity.
         const phrase = activityAfterAnnounce(event);
-        if (phrase === undefined) {
+        if (
+          phrase === undefined ||
+          (phrase === null
+            ? !prev.has(event.runId)
+            : prev.get(event.runId) === phrase)
+        ) {
           return prev;
         }
         const next = new Map(prev);
@@ -2986,6 +2994,15 @@ export function useChatRun(scope: ChatRunScope): ChatRunState {
         hasQueuedMessages(event.runId)
       ) {
         drainQueueRef.current(event.runId);
+      }
+    };
+    // Another run's announce only redraws the list, so it goes in as a transition
+    // that typing can interrupt. A pinned screen shows one run and ignores the rest.
+    const unsubscribeRunStatus = client.onRunStatus((event) => {
+      if (event.runId === activeRunIdRef.current) {
+        applyRunStatus(event);
+      } else if (pinnedRef.current === null) {
+        startTransition(() => applyRunStatus(event));
       }
     });
     const selectedRun = activeRunIdRef.current;

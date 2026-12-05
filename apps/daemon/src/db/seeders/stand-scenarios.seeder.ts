@@ -124,6 +124,7 @@ export const STAND_SCENARIO_NAMES = [
   'large-team-transcript',
   'board-states',
   'chat-cards',
+  'command-center-feed',
   'command-center',
   'rich-thread',
   'relay-thread',
@@ -364,6 +365,7 @@ const SCENARIOS: Record<StandScenarioName, Scenario> = {
   'large-team-transcript': writeLargeTeamTranscript,
   'board-states': writeBoardStates,
   'chat-cards': writeChatCards,
+  'command-center-feed': writeCommandCenterFeed,
   'command-center': writeCommandCenter,
   'rich-thread': writeRichThread,
   'relay-thread': writeRelayThread,
@@ -1107,6 +1109,8 @@ export const STAND_STUB_PROMPTS = {
   teamLead: 'stand:team-lead',
   /** What the lead's calls carry: a member that works until the release file exists. */
   teamMember: 'stand:team-member',
+  /** A busy thread: live text every 100 ms and a tool call with its result every 2 s, until the release file exists. */
+  chatter: 'stand:chatter',
 } as const;
 
 /** The stub's background commands: long, so the panel shows how they cut. */
@@ -1359,6 +1363,34 @@ const teamMemberTurn = () => {
   });
   return { exitsOnEof: true, onUser: (message) => (released ? later(message) : held.push(message)) };
 };
+const CHATTER_DELTA_MS = 100;
+const CHATTER_STEP_DELTAS = 20;
+const chatterTurn = () => {
+  send(initLine(['Read']));
+  let tick = 0;
+  let step = 0;
+  let words = [];
+  const timer = setInterval(() => {
+    if (existsSync(STOP_FILE)) {
+      clearInterval(timer);
+      send(assistantLine([{ type: 'text', text: 'done' }], null, 'stand-stub', usage, 'end_turn'));
+      send(resultLine('done'));
+      finish();
+      return;
+    }
+    tick += 1;
+    const word = 'word' + tick + ' ';
+    words.push(word);
+    send({ type: 'stream_event', session_id: SESSION_ID, parent_tool_use_id: null, event: { type: 'content_block_delta', index: 0, delta: { type: 'text_delta', text: word } } });
+    if (tick % CHATTER_STEP_DELTAS !== 0) return;
+    step += 1;
+    const toolUseId = newId('toolu');
+    send(assistantLine([{ type: 'text', text: words.join('') }, { type: 'tool_use', id: toolUseId, name: 'Read', input: { file_path: 'src/step-' + step + '.ts' } }], null, 'stand-stub', usage, 'tool_use'));
+    send(toolResultLine(null, toolUseId, 'export const step' + step + ' = true;', false));
+    words = [];
+  }, CHATTER_DELTA_MS);
+  return { exitsOnEof: false, onUser: () => {} };
+};
 const answered = new Set();
 const ask = (index) => {
   const toolUseId = 'toolu_stand_q' + (index + 1);
@@ -1392,6 +1424,7 @@ const BEHAVIOURS = {
   backgroundSubagent: backgroundSubagentTurn,
   teamLead: teamLeadTurn,
   teamMember: teamMemberTurn,
+  chatter: chatterTurn,
 };
 if (argv.includes('--version')) {
   process.stdout.write('2.1.325 (Claude Code)\\n');
@@ -1927,6 +1960,115 @@ function writeCrowdedThreads(em: EntityManager, cwd: string): void {
       },
       at,
     );
+  });
+}
+
+/** Rounds of the long command center feed: each is about five rows and four cards. */
+const COMMAND_CENTER_FEED_ROUNDS = 50;
+
+const FEED_THREADS = [
+  { id: 'stand-cc-audit', title: 'Audit token usage per team' },
+  { id: 'stand-cc-seed-demo', title: 'Seed data for the demo stand' },
+  { id: 'stand-cc-changelog-links', title: 'Check the changelog links' },
+  { id: 'stand-cc-release-notes', title: 'Draft release notes 4.12' },
+  {
+    id: 'stand-cc-long-title',
+    title:
+      'A deliberately very long conversation title that has to give way to the chips',
+  },
+  { id: 'stand-board-crawler', title: 'Refactor the crawler queue' },
+] as const;
+
+const feedReport = (round: number): string =>
+  [
+    `## Round ${round}: where every thread stands`,
+    '',
+    '- **Atlas**: the crawler queue is merged; checkout retries wait on staging.',
+    '- **Geniro app**: the webhook migration waits on your approval.',
+    '- Two threads are quiet since the morning.',
+    '',
+    '```ts',
+    `export const round${round} = { threads: 12, waiting: 2, done: 7 };`,
+    'const next = threads.filter((thread) => thread.status === "waiting");',
+    '```',
+    '',
+    'Nothing else needs you right now.',
+  ].join('\n');
+
+/**
+ * The command center's manager chat several hundred rows deep — Done cards,
+ * script cards, reports and pages, as a day of ten threads leaves it — for
+ * measuring how the feed and its composer keep up on a long chat. Named
+ * before `command-center`, whose own manager chat it then replaces.
+ */
+function writeCommandCenterFeed(em: EntityManager, cwd: string): void {
+  const items: SeedItem[] = [];
+  for (let round = 1; round <= COMMAND_CENTER_FEED_ROUNDS; round += 1) {
+    const thread = FEED_THREADS[round % FEED_THREADS.length]!;
+    const callId = `stand-cc-feed-${round}`;
+    items.push(
+      {
+        kind: 'system',
+        payload: {
+          severity: 'info',
+          message: `t${round} is done`,
+          woke: false,
+          threadDone: [
+            {
+              runId: fixtureId(thread.id),
+              title: thread.title,
+              handle: `t${round}`,
+              summary: `Round ${round}: ${thread.title} is finished and its report is on the board.`,
+              pullRequest: round % 3 === 0 ? 14292 : null,
+            },
+          ],
+        },
+      },
+      say(`What changed since round ${round - 1}?`),
+      {
+        kind: 'tool_call',
+        payload: {
+          id: callId,
+          name: 'execute',
+          input: {
+            description: `Read the board for round ${round}`,
+            code: 'const board = await geniro.read_command_center({});\nreturn board;',
+          },
+        },
+      },
+      {
+        kind: 'tool_result',
+        payload: {
+          id: callId,
+          name: 'execute',
+          result: JSON.stringify({
+            result: `${round} threads read`,
+            logs: [],
+            calls: 1,
+          }),
+          isError: false,
+        },
+      },
+      reply(feedReport(round)),
+      ...(round % 5 === 0
+        ? [
+            showArtifact(
+              `stand-cc-feed-page-${round}`,
+              `Status page ${round}`,
+              'Every thread on one page',
+            ),
+          ]
+        : []),
+      turnComplete(),
+    );
+  }
+  writeChat(em, {
+    id: STAND_MANAGER,
+    title: 'Command center',
+    minutesAgo: 5,
+    cwd,
+    items,
+    extra: { commandCenter: true },
   });
 }
 

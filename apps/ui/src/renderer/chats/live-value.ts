@@ -1,0 +1,54 @@
+import { useSyncExternalStore } from 'react';
+
+/**
+ * A value held outside React state, for one that changes far more often than
+ * the screen around its readers should redraw: each reader subscribes to it
+ * (or to one fact read off it) instead of receiving it as a prop.
+ */
+export interface LiveValue<T> {
+  get: () => T;
+  /** A value or an updater, as `setState` takes one; applied at once. */
+  set: (next: T | ((current: T) => T)) => void;
+  subscribe: (listener: () => void) => () => void;
+}
+
+export function createLiveValue<T>(initial: T): LiveValue<T> {
+  let value = initial;
+  const listeners = new Set<() => void>();
+  return {
+    get: () => value,
+    set: (next) => {
+      const resolved =
+        typeof next === 'function' ? (next as (current: T) => T)(value) : next;
+      if (Object.is(resolved, value)) {
+        return;
+      }
+      value = resolved;
+      for (const listener of [...listeners]) {
+        listener();
+      }
+    },
+    subscribe: (listener) => {
+      listeners.add(listener);
+      return () => {
+        listeners.delete(listener);
+      };
+    },
+  };
+}
+
+/** The whole value, for the one reader that draws it. */
+export function useLiveValue<T>(store: LiveValue<T>): T {
+  return useSyncExternalStore(store.subscribe, store.get);
+}
+
+/**
+ * One fact read off the value: the caller redraws only when it changes, so
+ * `read` must answer a primitive (or a value it keeps stable).
+ */
+export function useLiveValueFact<T, F>(
+  store: LiveValue<T>,
+  read: (value: T) => F,
+): F {
+  return useSyncExternalStore(store.subscribe, () => read(store.get()));
+}

@@ -9,6 +9,8 @@ import {
 } from 'lucide-react';
 import {
   lazy,
+  memo,
+  type ReactNode,
   Suspense,
   useContext,
   useEffect,
@@ -88,12 +90,14 @@ import { hasEscapeLayer } from '../components/ui/escape-layers';
 import { PaletteDot } from '../components/ui/palette-dot';
 import { Select } from '../components/ui/select';
 import { cn } from '../components/ui/utils';
+import { useKeptWhileSame } from '../components/use-kept-while-same';
 import { useLatestCallback } from '../components/use-latest-callback';
 import { useNarrowViewport } from '../components/use-narrow-viewport';
 import { createDaemonApis, describeDaemonError } from '../daemon-api';
 import type { DaemonClient } from '../daemon-client';
 import { useProjects } from '../projects/use-projects';
 import { useRunConfigSources } from '../projects/use-run-config-sources';
+import { sameJson } from '../same-json';
 import { useSharedCapabilities } from '../use-capabilities';
 import { AnswerPopover } from './answer-popover';
 import { AttentionCardBody } from './attention-card';
@@ -102,8 +106,8 @@ import { useBlockOrders } from './block-orders';
 import { blockIdOf, useBlockPlaces } from './block-places';
 import {
   managerIdentityOf,
+  sameStringMap,
   sameThreadIdentities,
-  sameThreadReports,
   type TeamFace,
   teamFacesOf,
   type ThreadCardView,
@@ -141,6 +145,18 @@ import {
   useOpenRequests,
 } from './use-open-requests';
 import { useRosterMonitors } from './use-roster-monitors';
+
+/**
+ * The graph, left as last drawn while `held`: on a phone the manager's window
+ * covers it whole, and redrawing it for every board change only took the main
+ * thread from the keyboard.
+ */
+const HeldGraph = memo(
+  function HeldGraph({ draw }: { held: boolean; draw: () => ReactNode }) {
+    return draw();
+  },
+  (prev, next) => prev.held && next.held,
+);
 
 const GraphView = lazy(() =>
   import('./graph-view').then((m) => ({ default: m.GraphView })),
@@ -465,16 +481,19 @@ export function CommandCenter({
     manager: managerNotices,
     onOpenMemoryConflicts: onOpenMemoryConflicts ?? null,
   });
-  const finishKeys = useMemo(
-    () =>
-      new Map(
-        (board.cards ?? []).flatMap((card) =>
-          card.finishKey === null || card.finishKey === undefined
-            ? []
-            : [[card.run.id, card.finishKey] as const],
+  const finishKeys = useKeptWhileSame(
+    useMemo(
+      () =>
+        new Map(
+          (board.cards ?? []).flatMap((card) =>
+            card.finishKey === null || card.finishKey === undefined
+              ? []
+              : [[card.run.id, card.finishKey] as const],
+          ),
         ),
-      ),
-    [board.cards],
+      [board.cards],
+    ),
+    sameStringMap,
   );
   const doneDismissals = useMemo(
     () => threadDoneDismissalsOf(managerNotices, finishKeys),
@@ -535,37 +554,16 @@ export function CommandCenter({
       colorOfProject,
     ],
   );
-  const [heldIdentities, setHeldIdentities] = useState({
-    built: builtIdentities,
-    kept: builtIdentities,
-  });
-  if (heldIdentities.built !== builtIdentities) {
-    setHeldIdentities({
-      built: builtIdentities,
-      kept: sameThreadIdentities(builtIdentities, heldIdentities.kept)
-        ? heldIdentities.kept
-        : builtIdentities,
-    });
-  }
-  const threadIdentities = heldIdentities.kept;
+  const threadIdentities = useKeptWhileSame(
+    builtIdentities,
+    sameThreadIdentities,
+  );
 
   const builtReports = useMemo(
     () => threadReportsOf(board.cards ?? []),
     [board.cards],
   );
-  const [heldReports, setHeldReports] = useState({
-    built: builtReports,
-    kept: builtReports,
-  });
-  if (heldReports.built !== builtReports) {
-    setHeldReports({
-      built: builtReports,
-      kept: sameThreadReports(builtReports, heldReports.kept)
-        ? heldReports.kept
-        : builtReports,
-    });
-  }
-  const threadReports = heldReports.kept;
+  const threadReports = useKeptWhileSame(builtReports, sameStringMap);
 
   const bandOf = (card: CommandCenterCard): CardBand => {
     const view = viewOf(card);
@@ -737,27 +735,27 @@ export function CommandCenter({
       board.reload();
     },
   });
+  const askArchive = useLatestCallback((runId: string): void => {
+    const card = board.cards?.find((entry) => entry.run.id === runId);
+    if (card === undefined) {
+      return;
+    }
+    archiveFlow.ask({
+      id: runId,
+      label:
+        threadIdentities.get(runId)?.title ??
+        card.run.title ??
+        'Untitled thread',
+      work: archiveWorkOf(card.run),
+      isTeam: card.run.teamId !== null && card.run.teamId !== undefined,
+    });
+  }, []);
+  // Keyed on which runs the board holds, not on their cards: every card reads
+  // this, and a board answer moves some card about every second.
   const archiveOf = useMemo<ThreadArchiveOf>(() => {
-    const byRun = new Map(
-      (board.cards ?? []).map((card) => [card.run.id, card] as const),
-    );
-    return (runId) => {
-      const card = byRun.get(runId);
-      if (card === undefined) {
-        return null;
-      }
-      return () =>
-        archiveFlow.ask({
-          id: runId,
-          label:
-            threadIdentities.get(runId)?.title ??
-            card.run.title ??
-            'Untitled thread',
-          work: archiveWorkOf(card.run),
-          isTeam: card.run.teamId !== null && card.run.teamId !== undefined,
-        });
-    };
-  }, [board.cards, threadIdentities, archiveFlow.ask]);
+    const onBoard = new Set(boardRunIds?.split(',') ?? []);
+    return (runId) => (onBoard.has(runId) ? () => askArchive(runId) : null);
+  }, [boardRunIds, askArchive]);
   const undoArchive = useLatestCallback(
     (
       runId: string,
@@ -904,9 +902,12 @@ export function CommandCenter({
   });
   const openBands = new Map(cards.cards.map((card) => [card.runId, card]));
   const cardOfRun = new Map(shown.map((card) => [card.run.id, card]));
-  const rosterMonitorThreads = useMemo(
-    () => rosterMonitorThreadsOf(board.cards ?? [], threadIdentities),
-    [board.cards, threadIdentities],
+  const rosterMonitorThreads = useKeptWhileSame(
+    useMemo(
+      () => rosterMonitorThreadsOf(board.cards ?? [], threadIdentities),
+      [board.cards, threadIdentities],
+    ),
+    sameJson,
   );
   const showMonitorStopFailed = useLatestCallback(
     (message: string): void => {
@@ -920,23 +921,31 @@ export function CommandCenter({
   );
   const { groups: rosterMonitors, refresh: refreshRosterMonitors } =
     useRosterMonitors(apis.chats, rosterMonitorThreads, showMonitorStopFailed);
-  const rosterPullRequests = useMemo(
-    () =>
-      rosterPullRequestGroupsOf(
-        board.cards ?? [],
-        pullRequests.byKey,
-        threadIdentities,
-      ),
-    [board.cards, pullRequests.byKey, threadIdentities],
+  const rosterPullRequests = useKeptWhileSame(
+    useMemo(
+      () =>
+        rosterPullRequestGroupsOf(
+          board.cards ?? [],
+          pullRequests.byKey,
+          threadIdentities,
+        ),
+      [board.cards, pullRequests.byKey, threadIdentities],
+    ),
+    sameJson,
   );
-  const shelfRoster = useMemo(
-    () => ({
-      ownName: 'Manager',
-      monitors: rosterMonitors,
-      refreshMonitors: refreshRosterMonitors,
-      pullRequests: rosterPullRequests,
-    }),
-    [rosterMonitors, refreshRosterMonitors, rosterPullRequests],
+  // Its functions forward to the latest render's code, so a kept copy whose
+  // data reads the same calls what a fresh one would.
+  const shelfRoster = useKeptWhileSame(
+    useMemo(
+      () => ({
+        ownName: 'Manager',
+        monitors: rosterMonitors,
+        refreshMonitors: refreshRosterMonitors,
+        pullRequests: rosterPullRequests,
+      }),
+      [rosterMonitors, refreshRosterMonitors, rosterPullRequests],
+    ),
+    sameJson,
   );
   const managerWorkingThreads = workingThreadsInGraphOrder(
     graphThreads,
@@ -1140,41 +1149,46 @@ export function CommandCenter({
           fallback={
             <p className="p-6 text-sm text-muted-foreground">Loading graph…</p>
           }>
-          <GraphView
-            className="min-h-0 flex-1"
-            manager={manager}
-            pendingStarts={board.pendingStarts}
-            threads={graphThreads}
-            contacts={contacts}
-            pulses={pulses}
-            now={now}
-            narrow={narrow}
-            active={active}
-            onOpenInChats={onOpenThread}
-            onToggleCard={toggleCard}
-            openCards={cards.cards.map((card) => ({
-              ...card,
-              size: cards.sizeOf(card.runId),
-            }))}
-            onCloseCard={closeCard}
-            onResizeCard={cards.resize}
-            positions={nodePositions.offsets}
-            onPlaceNode={nodePositions.place}
-            onUnplaceNode={nodePositions.forget}
-            blockPlaces={blockPlaces.places}
-            onPlaceBlock={blockPlaces.place}
-            blockOrders={blockOrders.orders}
-            onOrderBlock={blockOrders.order}
-            onResetLayout={resetLayout}
-            renderCardChat={renderCardChat}
-            focus={focus}
-            onFocused={(seq) =>
-              setFocus((last) => (last?.seq === seq ? null : last))
-            }
-            projects={shownProjects}
-            asking={askingKinds}
-            onAnswer={answerFrom}
-            onViewportMove={() => setAnswering(null)}
+          <HeldGraph
+            held={narrow && chatOpen}
+            draw={() => (
+              <GraphView
+                className="min-h-0 flex-1"
+                manager={manager}
+                pendingStarts={board.pendingStarts}
+                threads={graphThreads}
+                contacts={contacts}
+                pulses={pulses}
+                now={now}
+                narrow={narrow}
+                active={active}
+                onOpenInChats={onOpenThread}
+                onToggleCard={toggleCard}
+                openCards={cards.cards.map((card) => ({
+                  ...card,
+                  size: cards.sizeOf(card.runId),
+                }))}
+                onCloseCard={closeCard}
+                onResizeCard={cards.resize}
+                positions={nodePositions.offsets}
+                onPlaceNode={nodePositions.place}
+                onUnplaceNode={nodePositions.forget}
+                blockPlaces={blockPlaces.places}
+                onPlaceBlock={blockPlaces.place}
+                blockOrders={blockOrders.orders}
+                onOrderBlock={blockOrders.order}
+                onResetLayout={resetLayout}
+                renderCardChat={renderCardChat}
+                focus={focus}
+                onFocused={(seq) =>
+                  setFocus((last) => (last?.seq === seq ? null : last))
+                }
+                projects={shownProjects}
+                asking={askingKinds}
+                onAnswer={answerFrom}
+                onViewportMove={() => setAnswering(null)}
+              />
+            )}
           />
         </Suspense>
       )}

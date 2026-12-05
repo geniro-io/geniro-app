@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 
 import type { CliKind } from '../../shared/contracts';
+import { sameJson } from '../same-json';
 
 export type AgentVocabularyState<T> = {
   items: T[];
@@ -83,17 +84,50 @@ export function useAgentVocabulary<T>(
   const key = kind === null ? null : `${kind}\u0000${variant ?? ''}`;
   /** Bumped to re-run the fetch effect after a failure — see the constants. */
   const [retry, setRetry] = useState(0);
+  // A refresh asks again without touching state, and an answer that reads the
+  // same keeps the list it had: the picker's hosts are whole chat screens, and
+  // redrawing one every period for an unchanged list took the keyboard's frames.
   useEffect(() => {
-    if (key === null || refreshMs === null) {
+    if (
+      kind === null ||
+      key === null ||
+      fetchFor === null ||
+      refreshMs === null
+    ) {
       return;
     }
+    let live = true;
+    let issued = 0;
     const timer = setInterval(() => {
-      cacheRef.current.delete(key);
-      attemptsRef.current.delete(key);
-      setRetry((value) => value + 1);
+      const mine = ++issued;
+      void fetchFor(kind).then(
+        (fetched) => {
+          const held = cacheRef.current.get(key);
+          if (
+            !live ||
+            mine !== issued ||
+            (held !== undefined && sameJson(held, fetched))
+          ) {
+            return;
+          }
+          cacheRef.current.set(key, fetched);
+          setAnswered({ key, items: fetched });
+        },
+        () => {
+          if (!live || mine !== issued) {
+            return;
+          }
+          cacheRef.current.delete(key);
+          attemptsRef.current.delete(key);
+          setRetry((value) => value + 1);
+        },
+      );
     }, refreshMs);
-    return () => clearInterval(timer);
-  }, [key, refreshMs]);
+    return () => {
+      live = false;
+      clearInterval(timer);
+    };
+  }, [kind, key, fetchFor, refreshMs]);
   // What the last finished fetch answered, and WHICH kind it answered for.
   // Only ever read when it matches the kind being asked about.
   const [answered, setAnswered] = useState<{

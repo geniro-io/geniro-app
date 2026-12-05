@@ -381,6 +381,25 @@ describe('CommandCenter — the identities a card’s chat heads threads with', 
   });
 });
 
+describe('CommandCenter — what a board answer hands the manager', () => {
+  it('hands the manager the same roster, identities and reports across a board answer that reads the same', async () => {
+    const handed = (): Record<string, unknown> => ({
+      ...(probes.dock as unknown as Record<string, unknown>),
+    });
+    await renderPage();
+    const first = handed();
+
+    fakes.board = boardOf([cardOf('run-a', 'p1'), cardOf('run-b', 'p2')]);
+    await renderPage();
+    const next = handed();
+
+    expect(next.shelfRoster).toBe(first.shelfRoster);
+    expect(next.threadIdentities).toBe(first.threadIdentities);
+    expect(next.threadReports).toBe(first.threadReports);
+    expect(next.managerNotices).toBe(first.managerNotices);
+  });
+});
+
 describe('CommandCenter — showing a thread on the canvas', () => {
   it('shows a thread linked from a card as a card on the canvas, and brings it into view', async () => {
     await renderPage();
@@ -1568,6 +1587,26 @@ describe('CommandCenter — the Inbox in the manager chat’s head on a phone', 
         .textContent,
     ).toBe('2');
     expect(pageToggle().getAttribute('aria-label')).toBe('Inbox, 2');
+  });
+
+  it('leaves the graph as last drawn while the chat covers it on a phone, and redraws it once the chat closes', async () => {
+    stubMatchMedia(true);
+    await renderPage();
+    openChat();
+    const drawn = probes.graph;
+
+    fakes.board = boardOf([
+      cardOf('run-a', 'p1'),
+      cardOf('run-b', 'p2'),
+      cardOf('run-c', 'p2'),
+      cardOf('run-d', 'p2'),
+    ]);
+    await renderPage();
+    expect(probes.graph).toBe(drawn);
+
+    await renderPage({ phoneHomeSignal: 1 });
+    expect(probes.graph).not.toBe(drawn);
+    expect(probes.graph!.threads.map((thread) => thread.id)).toContain('run-d');
   });
 
   it('opens the gallery over the chat from its head, and answers a question card there', async () => {

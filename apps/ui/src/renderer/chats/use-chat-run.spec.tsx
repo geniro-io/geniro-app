@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import type * as ReactModule from 'react';
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -31,6 +32,18 @@ import { ANCHOR_ASK_DELAY_MS } from './use-live-anchor-asks';
 (
   globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
 ).IS_REACT_ACT_ENVIRONMENT = true;
+
+const transitions = vi.hoisted(() => ({ count: 0 }));
+vi.mock('react', async (importOriginal) => {
+  const actual = await importOriginal<typeof ReactModule>();
+  return {
+    ...actual,
+    startTransition: (scope: () => void) => {
+      transitions.count += 1;
+      actual.startTransition(scope);
+    },
+  };
+});
 
 const run1: ChatRun = {
   id: 'r1',
@@ -610,6 +623,59 @@ describe('useChatRun', () => {
     const row = harness.state().runs.find((run) => run.id === 'r1');
     expect(row?.lastActivityAt).toBe('2026-09-24T10:00:00.000Z');
     expect(row?.updatedAt).toBe('2026-09-24T10:00:00.000Z');
+  });
+
+  it('keeps the runs list when a run it does not list announces a row field', async () => {
+    const { client, emitRunStatus } = makeClient();
+    const harness = await mount(client);
+    const runs = harness.state().runs;
+
+    await act(async () => {
+      emitRunStatus({
+        runId: 'r9',
+        status: null,
+        attentionAt: '2026-12-05T10:00:00.000Z',
+      });
+    });
+
+    expect(harness.state().runs).toBe(runs);
+  });
+
+  it('applies another run’s announce as a transition, and the open run’s at once', async () => {
+    const { client, emitRunStatus } = makeClient();
+    const harness = await mount(client);
+    await open(harness, 'r1');
+
+    transitions.count = 0;
+    await act(async () => {
+      emitRunStatus({ runId: 'r2', status: 'running', activity: 'Read' });
+    });
+    expect(transitions.count).toBe(1);
+    expect(harness.state().activities.get('r2')).toBe('Read');
+
+    transitions.count = 0;
+    await act(async () => {
+      emitRunStatus({ runId: 'r1', status: 'running', activity: 'Bash' });
+    });
+    expect(transitions.count).toBe(0);
+    expect(harness.state().activities.get('r1')).toBe('Bash');
+  });
+
+  it('keeps the activity map when an announce says what it already holds', async () => {
+    const { client, emitRunStatus } = makeClient();
+    const harness = await mount(client);
+    await act(async () => {
+      emitRunStatus({ runId: 'r1', status: 'running', activity: 'Bash' });
+    });
+    const activities = harness.state().activities;
+
+    await act(async () => {
+      emitRunStatus({ runId: 'r1', status: null, activity: 'Bash' });
+      emitRunStatus({ runId: 'r2', status: 'completed' });
+    });
+
+    expect(harness.state().activities).toBe(activities);
+    expect(harness.state().activities.get('r1')).toBe('Bash');
   });
 
   it('asks for the listing ONCE per unknown run, not once per announcement', async () => {
@@ -5068,6 +5134,23 @@ describe('useChatRun — a pinned run', () => {
     expect(joinRun).toHaveBeenCalledWith('h1');
     expect(chatApi.listChats).not.toHaveBeenCalled();
     expect(teamApi.listTeamRuns).not.toHaveBeenCalled();
+  });
+
+  it('leaves its runs and activities untouched when another run announces', async () => {
+    const { client, emitRunStatus } = makeClient();
+    const harness = await mount(client, undefined, undefined, {
+      open: async () => hosted,
+    });
+    const runs = harness.state().runs;
+    const activities = harness.state().activities;
+
+    await act(async () => {
+      emitRunStatus({ runId: 'r9', status: 'running', activity: 'Bash' });
+      emitRunStatus({ runId: 'r9', status: 'completed' });
+    });
+
+    expect(harness.state().runs).toBe(runs);
+    expect(harness.state().activities).toBe(activities);
   });
 
   it('never takes another run in on its announce', async () => {

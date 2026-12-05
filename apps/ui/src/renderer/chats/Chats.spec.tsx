@@ -53,6 +53,7 @@ import { COMPOSER_MAX_LINES } from './composer-card';
 import { PARKED_SEND_TITLE } from './follow-up-delivery';
 import type { HostedThread } from './hosted-thread';
 import type { LiveTextEvent } from './live-text';
+import { createLiveValue } from './live-value';
 import {
   AGENTS_PANEL_COLLAPSED_FLAG,
   revealInspectorTab,
@@ -74,6 +75,7 @@ import { HISTORY_PAGE } from './use-chat-run';
 import { PROCESS_POLL_MS } from './use-run-processes';
 import { REREAD_DELAY_MS } from './use-run-state';
 import type { WaitReading } from './waiting';
+import type { WorkingThread } from './working-threads-card';
 
 // Tell React this is an act()-aware environment (testing-library sets this for
 // you; with raw react-dom/client + react's act we set it ourselves).
@@ -24758,6 +24760,62 @@ describe('Chats — one hosted conversation', () => {
     } as HostedThread & { open: ReturnType<typeof vi.fn> };
   }
 
+  it('after the first character, typing redraws no feed row and not the screen, while other threads announce', async () => {
+    api.listRunItems.mockResolvedValue([
+      hostedRow(msg(0, 'user', 'what changed?')),
+      hostedRow(msg(1, 'assistant', 'three threads finished')),
+      hostedRow(msg(2, 'user', 'and now?')),
+      hostedRow(msg(3, 'assistant', 'one waits on you')),
+    ]);
+    const { client, emitRunStatus } = makeClient();
+    turnBlockRenders.byId.clear();
+    const container = await mount(client, undefined, {
+      hosted: hostedThread(),
+    });
+    expect(turnBlockRenders.byId.size).toBeGreaterThan(0);
+    const field = container.querySelector<HTMLTextAreaElement>(
+      'textarea[aria-label="Ask for a team change"]',
+    )!;
+    const typeText = async (text: string): Promise<void> => {
+      await act(async () => {
+        Object.getOwnPropertyDescriptor(
+          HTMLTextAreaElement.prototype,
+          'value',
+        )!.set!.call(field, text);
+        field.dispatchEvent(new Event('input', { bubbles: true }));
+      });
+    };
+    await typeText('r');
+    await act(async () => {
+      emitRunStatus({ runId: 'busy', status: 'running', activity: 'Read' });
+    });
+
+    turnBlockRenders.byId.clear();
+    chatHeaderRenders.count = 0;
+    for (const [at, text] of [
+      're',
+      'reb',
+      'reba',
+      'rebas',
+      'rebase',
+    ].entries()) {
+      await act(async () => {
+        emitRunStatus({
+          runId: 'busy',
+          status: 'running',
+          activity: `Read step-${at}.ts`,
+        });
+      });
+      await typeText(text);
+    }
+
+    expect(field.value).toBe('rebase');
+    expect([...turnBlockRenders.byId.values()].reduce((a, b) => a + b, 0)).toBe(
+      0,
+    );
+    expect(chatHeaderRenders.count).toBe(0);
+  });
+
   it('draws a Settings notice at its own row of the manager transcript, not after the conversation', async () => {
     (
       window as unknown as {
@@ -24938,7 +24996,7 @@ describe('Chats — one hosted conversation', () => {
     const onOpenThread = vi.fn();
     const hosted = hostedThread({
       onOpenThread,
-      workingThreads: [
+      workingThreads: createLiveValue<readonly WorkingThread[]>([
         {
           runId: 'w1',
           identity: bareThreadIdentity('Export the CSV'),
@@ -24947,7 +25005,7 @@ describe('Chats — one hosted conversation', () => {
           lastAt: new Date().toISOString(),
           background: { held: false, subagents: 0, commands: 0, monitors: 0 },
         },
-      ],
+      ]),
     });
     const container = await mount(client, undefined, { hosted });
 
@@ -24991,7 +25049,9 @@ describe('Chats — one hosted conversation', () => {
   it('draws no working-threads card when its surface names no working thread', async () => {
     const { client } = makeClient();
     const container = await mount(client, undefined, {
-      hosted: hostedThread({ workingThreads: [] }),
+      hosted: hostedThread({
+        workingThreads: createLiveValue<readonly WorkingThread[]>([]),
+      }),
     });
 
     expect(

@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 
 import {
   CLI_KINDS,
@@ -53,25 +53,23 @@ export function useManagerChoice(
       .catch(() => undefined);
   }, []);
 
-  if (picked !== null) {
-    return { choice: picked, pick };
-  }
-  if (remembered === undefined) {
-    return { choice: null, pick };
-  }
-  const installed: readonly CliKind[] =
-    cliDetections === null
-      ? []
-      : cliDetections
-          .filter((detection) => detection.found)
-          .map((detection) => detection.kind);
-  return {
-    choice: managerChoiceFor(
+  const derived = useMemo(() => {
+    if (remembered === undefined) {
+      return null;
+    }
+    const installed: readonly CliKind[] =
+      cliDetections === null
+        ? []
+        : cliDetections
+            .filter((detection) => detection.found)
+            .map((detection) => detection.kind);
+    return managerChoiceFor(
       installed.length === 0 ? CLI_KINDS : installed,
       remembered,
-    ),
-    pick,
-  };
+    );
+  }, [cliDetections, remembered]);
+
+  return { choice: picked ?? derived, pick };
 }
 
 function managerChoiceFor(

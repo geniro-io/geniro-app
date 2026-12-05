@@ -121,6 +121,7 @@ describe('standScenariosFrom', () => {
       'large-team-transcript',
       'board-states',
       'chat-cards',
+      'command-center-feed',
       'command-center',
       'rich-thread',
       'relay-thread',
@@ -1298,6 +1299,15 @@ describe('StandScenariosSeeder', () => {
       const run = await db.em.fork().findOneOrFail(Run, { id: LARGE });
       expect(run.teamId).toBe('stand-large-team');
     }, 120_000);
+  });
+
+  describe('command-center-feed', () => {
+    it('writes a manager chat of two hundred rows or more, one board read per round', async () => {
+      await seed(['command-center-feed']);
+      const rows = await itemsOf(`${PREFIX}command-center`);
+      expect(rows.length).toBeGreaterThan(200);
+      expect(rows.filter((row) => row.kind === 'tool_call')).toHaveLength(50);
+    });
   });
 
   describe('command-center', () => {

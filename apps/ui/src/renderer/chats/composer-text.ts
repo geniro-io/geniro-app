@@ -1,4 +1,9 @@
-import { useSyncExternalStore } from 'react';
+import {
+  createLiveValue,
+  type LiveValue,
+  useLiveValue,
+  useLiveValueFact,
+} from './live-value';
 
 /**
  * The chat screen's composer text, held outside React state.
@@ -9,40 +14,15 @@ import { useSyncExternalStore } from 'react';
  * text; the screen subscribes only to the facts it draws from it
  * ({@link useComposerTextFact}), which change a few times per message.
  */
-export interface ComposerText {
-  get: () => string;
-  /** A value or an updater, as `setState` takes one; applied at once. */
-  set: (next: string | ((current: string) => string)) => void;
-  subscribe: (listener: () => void) => () => void;
-}
+export type ComposerText = LiveValue<string>;
 
 export function createComposerText(initial = ''): ComposerText {
-  let text = initial;
-  const listeners = new Set<() => void>();
-  return {
-    get: () => text,
-    set: (next) => {
-      const value = typeof next === 'function' ? next(text) : next;
-      if (value === text) {
-        return;
-      }
-      text = value;
-      for (const listener of [...listeners]) {
-        listener();
-      }
-    },
-    subscribe: (listener) => {
-      listeners.add(listener);
-      return () => {
-        listeners.delete(listener);
-      };
-    },
-  };
+  return createLiveValue(initial);
 }
 
 /** The whole text, for the field that edits it. */
 export function useComposerTextValue(store: ComposerText): string {
-  return useSyncExternalStore(store.subscribe, store.get);
+  return useLiveValue(store);
 }
 
 /**
@@ -53,5 +33,5 @@ export function useComposerTextFact<T>(
   store: ComposerText,
   read: (text: string) => T,
 ): T {
-  return useSyncExternalStore(store.subscribe, () => read(store.get()));
+  return useLiveValueFact(store, read);
 }

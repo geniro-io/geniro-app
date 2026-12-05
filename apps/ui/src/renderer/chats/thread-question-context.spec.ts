@@ -522,9 +522,39 @@ describe('the listing of a thread run a reader keeps', () => {
         title: 'Plan',
         summary: null,
         key: 'k',
+        kind: null,
       },
     ]);
     expect(second).toEqual(first);
+  });
+
+  it('names each listed page with the kind it was published as', async () => {
+    const readRunArtifacts = vi.fn().mockResolvedValue({
+      artifacts: [
+        {
+          artifactId: 'plan',
+          version: 2,
+          title: 'Plan',
+          summary: null,
+          key: 'k',
+          kind: 'plan',
+          at: '2026-09-20T00:00:00.000Z',
+          seq: 3,
+        },
+      ],
+    });
+    const reader = threadContextReaderOf(chatsWith(readRunArtifacts), HANDLE);
+
+    expect(await reader.artifacts('thread-1')).toEqual([
+      {
+        artifactId: 'plan',
+        version: 2,
+        title: 'Plan',
+        summary: null,
+        key: 'k',
+        kind: 'plan',
+      },
+    ]);
   });
 
   it('reads the listing again after a read fails, rather than keeping the failure', async () => {

@@ -1115,7 +1115,7 @@ describe('CommandCenter — the Inbox gallery', () => {
     clickOn(needsToggle());
     const retry = (): HTMLButtonElement =>
       document.body.querySelector<HTMLButtonElement>(
-        '[data-slot="attention-failed-retry"]',
+        '[data-slot="inbox-card-retry"]',
       )!;
 
     clickOn(retry());
@@ -1220,7 +1220,7 @@ describe('CommandCenter — the Inbox gallery', () => {
 
     clickOn(
       document.body.querySelector(
-        '[data-slot="attention-card"][data-kind="finished"] [data-slot="thread-event-dismiss"]',
+        '[data-slot="attention-card"][data-kind="finished"] [data-slot="inbox-card-dismiss"]',
       ),
     );
 
@@ -1233,7 +1233,7 @@ describe('CommandCenter — the Inbox gallery', () => {
 
     clickOn(
       document.body.querySelector(
-        '[data-slot="attention-card"][data-kind="finished"] [data-slot="thread-event-open-chat"]',
+        '[data-slot="attention-card"][data-kind="finished"] [data-slot="inbox-card-open-chat"]',
       ),
     );
 
@@ -1312,7 +1312,7 @@ describe('CommandCenter — where an Inbox card takes its thread', () => {
     await renderPage();
     clickOn(needsToggle());
 
-    press(finishedCard(), 'thread-event-go');
+    press(finishedCard(), 'inbox-card-go');
 
     expect(onOpenThread).toHaveBeenCalledExactlyOnceWith('run-b');
     expect(gallery()).toBeNull();
@@ -1337,7 +1337,7 @@ describe('CommandCenter — where an Inbox card takes its thread', () => {
     clickOn(needsToggle());
     expect(twTitles()).toEqual([]);
 
-    press(finishedCard(), 'thread-event-open-chat');
+    press(finishedCard(), 'inbox-card-open-chat');
 
     expect(gallery()).toBeNull();
     expect(twTitles()).toEqual(['Thread run-b']);
@@ -1348,7 +1348,7 @@ describe('CommandCenter — where an Inbox card takes its thread', () => {
   it('shows a second thread’s chat in the same window, which takes that thread’s title', async () => {
     await renderPage();
     clickOn(needsToggle());
-    press(finishedCard(), 'thread-event-open-chat');
+    press(finishedCard(), 'inbox-card-open-chat');
     clickOn(needsToggle());
 
     press(questionCard(), 'attention-request-open-chat');
@@ -1360,7 +1360,7 @@ describe('CommandCenter — where an Inbox card takes its thread', () => {
   it('opens New popup in a window of its own, beside the shared window', async () => {
     await renderPage();
     clickOn(needsToggle());
-    press(finishedCard(), 'thread-event-open-chat');
+    press(finishedCard(), 'inbox-card-open-chat');
     clickOn(needsToggle());
 
     press(questionCard(), 'attention-request-popup');
@@ -1371,9 +1371,9 @@ describe('CommandCenter — where an Inbox card takes its thread', () => {
   it('keeps one window for a thread popped out while it is in the shared window, and opens the next Open chat in a new shared window', async () => {
     await renderPage();
     clickOn(needsToggle());
-    press(finishedCard(), 'thread-event-open-chat');
+    press(finishedCard(), 'inbox-card-open-chat');
     clickOn(needsToggle());
-    press(finishedCard(), 'thread-event-popup');
+    press(finishedCard(), 'inbox-card-popup');
     expect(twTitles()).toEqual(['Thread run-b']);
 
     clickOn(needsToggle());
@@ -1387,7 +1387,7 @@ describe('CommandCenter — where an Inbox card takes its thread', () => {
     clickOn(needsToggle());
     press(questionCard(), 'attention-request-popup');
     clickOn(needsToggle());
-    press(finishedCard(), 'thread-event-popup');
+    press(finishedCard(), 'inbox-card-popup');
     expect(twZ('run-b')).toBeGreaterThan(twZ('run-a'));
 
     clickOn(needsToggle());
@@ -1395,7 +1395,7 @@ describe('CommandCenter — where an Inbox card takes its thread', () => {
     expect(twZ('run-a')).toBeGreaterThan(twZ('run-b'));
 
     clickOn(needsToggle());
-    press(finishedCard(), 'thread-event-popup');
+    press(finishedCard(), 'inbox-card-popup');
     expect(twZ('run-b')).toBeGreaterThan(twZ('run-a'));
     expect(twTitles()).toEqual(['Thread run-a', 'Thread run-b']);
   });
@@ -1406,16 +1406,16 @@ describe('CommandCenter — where an Inbox card takes its thread', () => {
     clickOn(needsToggle());
 
     expect(
-      document.body.querySelector('[data-slot="thread-event-popup"]'),
+      document.body.querySelector('[data-slot="inbox-card-popup"]'),
     ).toBeNull();
     expect(
       document.body.querySelector('[data-slot="attention-request-popup"]'),
     ).toBeNull();
     expect(
-      document.body.querySelector('[data-slot="thread-event-go"]'),
+      document.body.querySelector('[data-slot="inbox-card-go"]'),
     ).not.toBeNull();
 
-    press(finishedCard(), 'thread-event-open-chat');
+    press(finishedCard(), 'inbox-card-open-chat');
 
     expect(gallery()).toBeNull();
     expect(probes.graph!.openCards.map((card) => card.runId)).toEqual([
@@ -1439,7 +1439,7 @@ describe('CommandCenter — where an Inbox card takes its thread', () => {
     };
     const reply = async (): Promise<void> => {
       clickOn(needsToggle());
-      press(finishedCard(), 'thread-event-reply');
+      press(finishedCard(), 'inbox-card-reply');
       type('Ship it, please');
       clickOn(
         document.body.querySelector('[aria-label="Send to Thread run-b"]'),
@@ -1492,7 +1492,7 @@ describe('CommandCenter — where an Inbox card takes its thread', () => {
       await reply();
       expect(sendChatMessage).toHaveBeenCalledTimes(1);
       expect(
-        document.body.querySelector('[data-slot="thread-event-reply-sent"]'),
+        document.body.querySelector('[data-slot="inbox-card-reply-sent"]'),
       ).toBeNull();
 
       await act(async () => {
@@ -1508,7 +1508,7 @@ describe('CommandCenter — where an Inbox card takes its thread', () => {
         sendMessageDto: expect.objectContaining({ text: 'Ship it, please' }),
       });
       expect(
-        document.body.querySelector('[data-slot="thread-event-reply-sent"]'),
+        document.body.querySelector('[data-slot="inbox-card-reply-sent"]'),
       ).not.toBeNull();
     });
 

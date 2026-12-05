@@ -41,7 +41,17 @@ describe('readPublishedArtifact', () => {
       title: 'Migration plan',
       summary: 'three phases',
       key: 'a'.repeat(64),
+      kind: null,
     });
+  });
+
+  it('reads the kind the agent named, and reads a kind this build does not know as null', () => {
+    expect(readPublishedArtifact(row({ ...PAYLOAD, kind: 'plan' }))?.kind).toBe(
+      'plan',
+    );
+    expect(
+      readPublishedArtifact(row({ ...PAYLOAD, kind: 'memo' }))?.kind,
+    ).toBeNull();
   });
 
   it('leaves an absent summary null rather than inventing one', () => {

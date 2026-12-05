@@ -104,8 +104,12 @@ describe('Needs you and the manager chat feed', () => {
       doneDismissals: dismissals,
     });
     const gallery = cards
-      .filter((card) => card.kind === 'finished')
-      .map((card) => (card.kind === 'finished' ? card.card.run.id : ''));
+      .filter((card) => card.kind === 'finished' || card.kind === 'decision')
+      .map((card) =>
+        card.kind === 'finished' || card.kind === 'decision'
+          ? card.card.run.id
+          : '',
+      );
     const newest = newestDoneSeqByRun(rows);
     const feed = rows.flatMap((row) => {
       const [done] = (row.payload as { threadDone: { runId: string }[] })
@@ -119,7 +123,7 @@ describe('Needs you and the manager chat feed', () => {
     expect(gallery.sort()).toEqual(['again', 'fresh']);
     expect(feed.sort()).toEqual(gallery.sort());
     const counts = attentionCountsOf(cards);
-    expect(counts.finished).toBe(feed.length);
+    expect(counts.finished + counts.decisions).toBe(feed.length);
     expect(counts.total).toBe(cards.length);
   });
 });

@@ -60,7 +60,7 @@ function drawGalleryQuestion(onOpen: (runId: string) => void): HTMLElement {
 }
 
 describe('AttentionCardBody in the gallery', () => {
-  it('heads a question with the chat card’s own thread block: Open chat, the thread and its messages, and no fold control', () => {
+  it('heads a question with the Inbox status line and its title: Open chat, and no fold control', () => {
     const onOpen = vi.fn();
     const container = drawGalleryQuestion(onOpen);
     const card = container.querySelector<HTMLElement>(
@@ -74,10 +74,11 @@ describe('AttentionCardBody in the gallery', () => {
       '[data-slot="attention-request-open-chat"]',
     );
     expect(
-      card!.querySelector(
-        '[data-slot="attention-request-context"] [data-slot="attention-request-head"]',
-      ),
-    ).not.toBeNull();
+      card!.querySelector('[data-slot="inbox-card-status"]')?.textContent,
+    ).toContain('Question');
+    expect(
+      card!.querySelector('[data-slot="inbox-card-title"]')?.textContent,
+    ).toBe('Fix the login redirect');
     expect(go).not.toBeNull();
     expect(card!.textContent).toContain('Fix the login redirect');
     go!.click();
@@ -105,11 +106,13 @@ describe('AttentionCardBody — a failed thread', () => {
     const onRetry = vi.fn(() => Promise.resolve());
     const container = drawFailed(onRetry);
     const retry = container.querySelector<HTMLButtonElement>(
-      '[data-slot="attention-failed-retry"]',
+      '[data-slot="inbox-card-retry"]',
     )!;
-    const footer = retry.parentElement!;
 
-    expect(footer.firstElementChild).toBe(retry);
+    expect(
+      container.querySelector('[data-slot="inbox-card-primary"]')
+        ?.firstElementChild,
+    ).toBe(retry);
     await act(async () => {
       retry.click();
       await Promise.resolve();
@@ -129,14 +132,14 @@ describe('AttentionCardBody — a failed thread', () => {
     );
 
     expect(
-      container.querySelector('[data-slot="attention-failed-retry"]'),
+      container.querySelector('[data-slot="inbox-card-retry"]'),
     ).toBeNull();
   });
 
   describe('where it can reach its thread', () => {
     const slot = (container: HTMLElement, name: string) =>
       container.querySelector<HTMLButtonElement>(
-        `[data-slot="attention-failed-${name}"]`,
+        `[data-slot="inbox-card-${name}"]`,
       );
 
     it('offers Open chat, New popup and Go to thread when destinations are provided, each reaching its own place', () => {

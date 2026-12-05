@@ -483,6 +483,112 @@ describe('the Inbox thread card, as the user meets it', () => {
     });
   });
 
+  it("an open reply box takes the primary Reply's place and closes from its own button, keeping the draft", async () => {
+    const el = await draw(
+      decisionCard(
+        'r-open',
+        'Decide on the ship label.',
+        'The badge is merged.',
+      ),
+      'r-open',
+    );
+
+    act(() => {
+      slot(slot(el, 'inbox-card-primary'), 'inbox-card-reply').click();
+    });
+    const box = slot(el, 'inbox-card-reply-box');
+    expect(el.querySelector('[data-slot="inbox-card-primary"]')).toBeNull();
+    expect(el.querySelector('[data-slot="inbox-card-reply"]')).toBeNull();
+    const field = box.querySelector<HTMLTextAreaElement>('textarea')!;
+    act(() => {
+      Object.getOwnPropertyDescriptor(
+        HTMLTextAreaElement.prototype,
+        'value',
+      )!.set!.call(field, 'Half a thought');
+      field.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+
+    act(() => {
+      slot(box, 'inbox-card-reply-close').click();
+    });
+    expect(el.querySelector('[data-slot="inbox-card-reply-box"]')).toBeNull();
+    const reply = slot(slot(el, 'inbox-card-primary'), 'inbox-card-reply');
+    act(() => {
+      reply.click();
+    });
+    expect(
+      slot(el, 'inbox-card-reply-box').querySelector('textarea')!.value,
+    ).toBe('Half a thought');
+  });
+
+  it('where Reply sits in the row, the open box hides the primary and the row Reply alone closes it', async () => {
+    const onRetry = vi.fn(() => Promise.resolve());
+    const cards: [AttentionCard, string][] = [
+      [
+        finishedCard('r-row-finished', {
+          outcome: { summary: 'The badge shipped.', needsYou: '' },
+        }),
+        'r-row-finished',
+      ],
+      [failedCard('r-row-failed'), 'r-row-failed'],
+    ];
+    for (const [card, runId] of cards) {
+      const el = await draw(card, runId, { onRetry });
+      const reply = slot(slot(el, 'inbox-card-row'), 'inbox-card-reply');
+      expect(reply.getAttribute('aria-expanded')).toBe('false');
+
+      act(() => {
+        reply.click();
+      });
+      const box = slot(el, 'inbox-card-reply-box');
+      expect(el.querySelector('[data-slot="inbox-card-primary"]')).toBeNull();
+      expect(
+        box.querySelector('[data-slot="inbox-card-reply-close"]'),
+      ).toBeNull();
+      expect(
+        el.querySelectorAll('[data-slot="inbox-card-reply"]'),
+      ).toHaveLength(1);
+      expect(reply.getAttribute('aria-expanded')).toBe('true');
+
+      act(() => {
+        reply.click();
+      });
+      expect(el.querySelector('[data-slot="inbox-card-reply-box"]')).toBeNull();
+      expect(
+        slot(el, 'inbox-card-primary').querySelectorAll('button'),
+      ).toHaveLength(1);
+    }
+  });
+
+  it('the row and the apart action stay drawn while the reply field has focus, so the next tap lands where the finger is', async () => {
+    const el = await draw(
+      finishedCard('r-focus', {
+        outcome: { summary: 'The badge shipped.', needsYou: '' },
+      }),
+      'r-focus',
+    );
+    act(() => {
+      slot(slot(el, 'inbox-card-row'), 'inbox-card-reply').click();
+    });
+    const field = slot(el, 'inbox-card-reply-box').querySelector('textarea')!;
+    act(() => field.focus());
+    expect(document.activeElement).toBe(field);
+
+    const footer = el.querySelector<HTMLElement>(
+      '[data-actions="inbox-card"]',
+    )!;
+    const hiddenOnFocus = [footer, ...footer.querySelectorAll<HTMLElement>('*')]
+      .flatMap((node) => [...node.classList])
+      .filter((name) => /focus[^:]*\]?.*:hidden$/.test(name));
+    expect(hiddenOnFocus).toEqual([]);
+    expect(
+      slot(el, 'inbox-card-row').contains(slot(el, 'inbox-card-open-chat')),
+    ).toBe(true);
+    expect(
+      slot(slot(el, 'inbox-card-apart'), 'inbox-card-dismiss'),
+    ).toBeTruthy();
+  });
+
   it('every button in the row has visible text, and New popup is drawn only where the page can pop a thread out', async () => {
     const card = decisionCard(
       'r-labels',

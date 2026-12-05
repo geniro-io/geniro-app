@@ -71,7 +71,8 @@ function nonEmpty(text: string | null | undefined): string | null {
  * A finished, needs-decision or failed thread in the Inbox: what happened and
  * what is needed from the user first, its pages as buttons, the full report
  * folded, and an action block — one primary chosen by the card's kind, a
- * labelled row under it, the action that puts the card away set apart.
+ * labelled row under it, the action that puts the card away set apart. An
+ * open reply box takes the primary's place.
  */
 export function InboxThreadCard({
   cardKey,
@@ -118,6 +119,7 @@ export function InboxThreadCard({
     title,
     slot: 'inbox-card',
     form: actions.primary === 'reply' ? 'block' : 'stacked',
+    closable: actions.primary === 'reply',
   });
   const [retrying, setRetrying] = useState(false);
   const at = card.run.lastActivityAt ?? null;
@@ -248,26 +250,22 @@ export function InboxThreadCard({
       </TranscriptCardBody>
       <TranscriptCardFooter
         data-actions="inbox-card"
-        className="group/actions flex-col flex-nowrap items-stretch">
+        className="flex-col flex-nowrap items-stretch">
         {replyParts.box}
-        {actions.primary === null ? null : (
+        {actions.primary === null || replyParts.open ? null : (
           <div data-slot="inbox-card-primary" className="flex min-w-0">
             {render(actions.primary, 'block')}
           </div>
         )}
         {actions.row.length === 0 ? null : (
-          <div
-            data-slot="inbox-card-row"
-            className="flex min-w-0 gap-[8px] max-sm:group-has-[textarea:focus]/actions:hidden">
+          <div data-slot="inbox-card-row" className="flex min-w-0 gap-[8px]">
             {actions.row.map((action) => (
               <ActionSlot key={action}>{render(action, 'stacked')}</ActionSlot>
             ))}
           </div>
         )}
         {actions.apart === null ? null : (
-          <div
-            data-slot="inbox-card-apart"
-            className="flex justify-end max-sm:group-has-[textarea:focus]/actions:hidden">
+          <div data-slot="inbox-card-apart" className="flex justify-end">
             {render(actions.apart, 'apart')}
           </div>
         )}

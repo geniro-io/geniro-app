@@ -335,6 +335,7 @@ export function ThreadActionButton({
   emphasis,
   form,
   busy,
+  expanded,
 }: {
   slot: string;
   label: string;
@@ -347,6 +348,8 @@ export function ThreadActionButton({
   /** Its form in a Needs you thread card's action block, which overrides `emphasis`. */
   form?: ThreadActionForm;
   busy?: boolean;
+  /** For a press that opens and closes something beside it, whether that is open now. */
+  expanded?: boolean;
 }): React.JSX.Element {
   const layout = useCardLayout();
   if (form !== undefined) {
@@ -358,6 +361,7 @@ export function ThreadActionButton({
         data-slot={slot}
         data-form={form}
         aria-label={label}
+        aria-expanded={expanded}
         title={title}
         busy={busy}
         className={look.className}
@@ -380,6 +384,7 @@ export function ThreadActionButton({
       data-slot={slot}
       data-emphasis={large ? emphasis : undefined}
       aria-label={label}
+      aria-expanded={expanded}
       title={title}
       className={
         large

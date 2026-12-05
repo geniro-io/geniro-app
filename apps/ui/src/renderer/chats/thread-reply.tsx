@@ -1,4 +1,4 @@
-import { Reply } from 'lucide-react';
+import { Reply, X } from 'lucide-react';
 import {
   createContext,
   useContext,
@@ -19,6 +19,8 @@ import {
   ThreadActionButton,
   type ThreadActionForm,
 } from '../components/thread-head';
+import { Button } from '../components/ui/button';
+import { cn } from '../components/ui/utils';
 import { useLatestCallback } from '../components/use-latest-callback';
 import { describeDaemonError } from '../daemon-api';
 import { randomId } from '../random-id';
@@ -26,7 +28,7 @@ import { isRemoteRuntime } from '../remote/remote-session';
 import { isComposerSendKey } from './composer-keys';
 import { createComposerText, useComposerTextFact } from './composer-text';
 import { MessageComposer } from './message-composer';
-import { SendButton } from './send-button';
+import { SendButton, useComposerPressClass } from './send-button';
 import { useAttachments } from './use-attachments';
 import { appendPaths, useFileAttach } from './use-file-attach';
 
@@ -123,7 +125,9 @@ function usePendingSend(runId: string): boolean {
 /**
  * A card's Reply: its button, for the card's actions, and what it opens, for
  * under the card's content — the message box, or once sent a line saying so.
- * Both null where the view cannot write to the thread.
+ * Both null where the view cannot write to the thread. A card that hides the
+ * button while the box is open asks for `closable`, so the box carries its own
+ * close press instead.
  */
 export function useThreadReplyParts({
   runId,
@@ -131,17 +135,19 @@ export function useThreadReplyParts({
   slot,
   emphasis,
   form,
+  closable = false,
 }: {
   runId: string;
   title: string;
   slot: string;
   emphasis?: 'primary' | 'secondary' | 'quiet';
   form?: ThreadActionForm;
-}): { button: React.ReactNode; box: React.ReactNode } {
+  closable?: boolean;
+}): { button: React.ReactNode; box: React.ReactNode; open: boolean } {
   const { available, open, setOpen } = useThreadReply(runId);
   const [sent, setSent] = useState(false);
   if (!available) {
-    return { button: null, box: null };
+    return { button: null, box: null, open: false };
   }
   const button = (
     <ThreadReplyButton
@@ -165,6 +171,7 @@ export function useThreadReplyParts({
         setOpen(readReplyDraft(runId) !== '');
         setSent(true);
       }}
+      onClose={closable ? () => setOpen(false) : undefined}
     />
   ) : sent ? (
     <p
@@ -174,7 +181,7 @@ export function useThreadReplyParts({
       Sent — the thread picks it up from here.
     </p>
   ) : null;
-  return { button, box };
+  return { button, box, open };
 }
 
 /**
@@ -214,9 +221,35 @@ export function ThreadReplyButton({
       icon={<Reply aria-hidden="true" />}
       emphasis={emphasis}
       form={form}
+      expanded={open}
       onClick={onToggle}>
       Reply
     </ThreadActionButton>
+  );
+}
+
+function ReplyCloseButton({
+  slot,
+  title,
+  onClose,
+}: {
+  slot: string;
+  title: string;
+  onClose: () => void;
+}): React.JSX.Element {
+  const press = useComposerPressClass();
+  return (
+    <Button
+      type="button"
+      size="icon"
+      variant="ghost"
+      data-slot={`${slot}-reply-close`}
+      className={cn(press, 'text-muted-foreground hover:text-foreground')}
+      aria-label={`Close the reply to ${title}`}
+      title="Close the reply field — the draft is kept"
+      onClick={onClose}>
+      <X aria-hidden="true" className="size-4 shrink-0" />
+    </Button>
   );
 }
 
@@ -230,11 +263,14 @@ export function ThreadReplyComposer({
   title,
   slot,
   onSent,
+  onClose,
 }: {
   runId: string;
   title: string;
   slot: string;
   onSent: () => void;
+  /** Close the box from inside it, for a card that hides its Reply button while the box is open; the draft stays. */
+  onClose?: () => void;
 }): React.JSX.Element | null {
   const sender = useContext(ThreadReplyContext);
   const [text] = useState(() => createComposerText(readReplyDraft(runId)));
@@ -337,19 +373,24 @@ export function ThreadReplyComposer({
           },
         }}
         actions={
-          <SendButton
-            label={`Send to ${title}`}
-            title={
-              busy
-                ? 'Waiting for the attachments to finish'
-                : sending
-                  ? 'Sending — waits while the thread finishes its turn'
-                  : 'Send (Enter)'
-            }
-            disabled={!hasContent || sending}
-            busy={sending || busy}
-            onClick={() => void submit()}
-          />
+          <>
+            {onClose === undefined ? null : (
+              <ReplyCloseButton slot={slot} title={title} onClose={onClose} />
+            )}
+            <SendButton
+              label={`Send to ${title}`}
+              title={
+                busy
+                  ? 'Waiting for the attachments to finish'
+                  : sending
+                    ? 'Sending — waits while the thread finishes its turn'
+                    : 'Send (Enter)'
+              }
+              disabled={!hasContent || sending}
+              busy={sending || busy}
+              onClick={() => void submit()}
+            />
+          </>
         }>
         {null}
       </MessageComposer>

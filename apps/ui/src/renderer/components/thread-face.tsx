@@ -84,12 +84,15 @@ export function ThreadFace({
   slot,
   ringClassName = 'ring-card',
   size = 'md',
+  crewShown = 3,
 }: {
   look: ThreadFaceLook;
   slot: string;
   /** The surface the crew's faces stand on, so their rings cut them apart. */
   ringClassName?: string;
   size?: ThreadFaceSize;
+  /** How many of a team's faces the stack draws before its `+N`. */
+  crewShown?: number;
 }): React.JSX.Element {
   const glyph = glyphVariants({ size });
   switch (look.kind) {
@@ -113,7 +116,7 @@ export function ThreadFace({
           className={teamVariants({ size })}>
           <AvatarStack
             size={STACK_SIZE[size]}
-            max={3}
+            max={crewShown}
             total={look.total}
             people={look.people}
             ringClassName={ringClassName}

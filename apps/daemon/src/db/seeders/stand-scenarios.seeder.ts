@@ -51,7 +51,7 @@ import { UsageEvent } from '../../v1/stats/entity/usage-event.entity';
 import { TeamLedgerService } from '../../v1/stats/services/team-ledger.service';
 import { Task } from '../../v1/tasks/entity/task.entity';
 import { TeamStoreService } from '../../v1/teams/services/team-store.service';
-import { TeamSchema } from '../../v1/teams/teams.types';
+import { type Team, TeamSchema } from '../../v1/teams/teams.types';
 import {
   readTeamSnapshot,
   teamSnapshotOf,
@@ -127,6 +127,7 @@ export const STAND_SCENARIO_NAMES = [
   'command-center',
   'rich-thread',
   'relay-thread',
+  'crowded-threads',
   'readme',
 ] as const;
 
@@ -232,7 +233,14 @@ export class StandScenariosSeeder extends Seeder<StandScenariosContext> {
       context.scenarios.includes('waterfall-figures') ||
       context.scenarios.includes('board-states')
     ) {
-      await saveWaterfallTeam(context.teamsDir);
+      await saveLibraryTeam(
+        context.teamsDir,
+        WATERFALL_TEAM_ID,
+        WATERFALL_TEAM,
+      );
+    }
+    if (context.scenarios.includes('crowded-threads')) {
+      await saveLibraryTeam(context.teamsDir, CROWDED_TEAM_ID, CROWDED_TEAM);
     }
     if (context.scenarios.includes('readme')) {
       await finishReadme(em, { teamsDir: context.teamsDir, userDataDir });
@@ -337,12 +345,13 @@ async function stampTeamRunVersions(em: EntityManager): Promise<void> {
   ).sweep();
 }
 
-/** Puts the waterfall team in the library, the document its run's snapshot holds. */
-async function saveWaterfallTeam(teamsDir: string | undefined): Promise<void> {
-  await new TeamStoreService({ teamsDir }).save(
-    WATERFALL_TEAM_ID,
-    WATERFALL_TEAM,
-  );
+/** Puts a scenario's team in the library, the document its runs' snapshot holds. */
+async function saveLibraryTeam(
+  teamsDir: string | undefined,
+  id: string,
+  team: Team,
+): Promise<void> {
+  await new TeamStoreService({ teamsDir }).save(id, team);
 }
 
 type Scenario = (em: EntityManager, cwd: string, userDataDir: string) => void;
@@ -358,6 +367,7 @@ const SCENARIOS: Record<StandScenarioName, Scenario> = {
   'command-center': writeCommandCenter,
   'rich-thread': writeRichThread,
   'relay-thread': writeRelayThread,
+  'crowded-threads': writeCrowdedThreads,
   readme: writeReadme,
 };
 
@@ -1828,6 +1838,95 @@ function writeCommandCenter(
       turnComplete(),
     ],
     extra: { commandCenter: true },
+  });
+}
+
+const CROWDED_TEAM_ID = 'stand-crowded-team';
+
+const CROWDED_TEAM = TeamSchema.parse({
+  name: 'Dev Team',
+  members: ['lead', 'builder', 'reviewer', 'tester', 'researcher'].map(
+    (id) => ({
+      id,
+      name: id.charAt(0).toUpperCase() + id.slice(1),
+      role: 'Works the change',
+      agent: 'claude',
+      approval: 'auto',
+    }),
+  ),
+  triggers: [{ kind: 'first-message', member: 'lead' }],
+  instructionBlocks: [],
+});
+
+const CROWDED_TEAM_RUN: TeamRunSpec = {
+  teamId: CROWDED_TEAM_ID,
+  snapshot: teamSnapshotOf(CROWDED_TEAM),
+  members: CROWDED_TEAM.members.map((member) => ({
+    id: member.id,
+    agentKind: AgentKind.Claude,
+  })),
+};
+
+/** Long titles, so a narrow panel has to fold them; every other thread a five-member team. */
+const CROWDED_THREAD_TITLES = [
+  'Mobile command center: the threads popover sits off-centre on a phone',
+  'Chip strip above the composer in the command center chat',
+  'Mobile inbox: the Needs you list loses its unread marks',
+  'Agent question through ask_user_question expires while waiting',
+  'Phone chat page: the composer jumps when the keyboard opens',
+  'Release notes for 4.12 from the merged pull requests',
+  'Board card report keeps the old column after a restart',
+  'Usage panel: kept agents and the waiting queue per agent',
+  'Settings search finds nothing for a word inside a section',
+  'Teams page: a member picture larger than one megabyte',
+  'Command center graph lags when an edge is dragged',
+  'Changelog fragment check misses a heading typo',
+  'Worktree folder link is dead after the worktree is removed',
+  'Answered question rows wrap under the avatar on a phone',
+] as const;
+
+/**
+ * Fourteen threads waiting on the user, each working a card of one project, so
+ * the command center's threads panel has a long list to scroll on a phone.
+ */
+function writeCrowdedThreads(em: EntityManager, cwd: string): void {
+  const at = new Date();
+  const project = writeBoardProject(
+    em,
+    {
+      key: 'crowded-geniro-app',
+      name: 'Geniro app',
+      taskKey: 'GEN',
+      folder: `${cwd}/stand-folders/crowded-geniro-app`,
+      taskCounter: 500,
+      autopilotEnabled: false,
+    },
+    at,
+  );
+  CROWDED_THREAD_TITLES.forEach((title, index) => {
+    const id = `stand-crowded-${index + 1}`;
+    const requestId = fixtureId(`${id}-request`);
+    writeChat(em, {
+      id,
+      title,
+      minutesAgo: index + 1,
+      cwd: project.folder,
+      ...(index % 2 === 0 ? { team: CROWDED_TEAM_RUN } : {}),
+      items: waitingQuestionItems(requestId),
+      extra: waitingQuestionExtra(requestId),
+    });
+    writeBoardCard(
+      em,
+      project,
+      {
+        key: `crowded-${index + 1}`,
+        number: 479 + index,
+        title,
+        status: 'in_progress',
+        runId: fixtureId(id),
+      },
+      at,
+    );
   });
 }
 

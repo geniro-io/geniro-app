@@ -19,6 +19,13 @@ import { useMediaQuery } from './use-media-query';
 /** Below `lg`: where a page's side panel stands over the page instead of beside it. */
 export const TABLET_MAX_WIDTH_PX = 1023;
 
-export function useNarrowViewport(maxWidthPx = 639): boolean {
-  return useMediaQuery(`(max-width: ${maxWidthPx}px)`);
+/** Below `sm` (40rem at the browser's 16px, as media queries count it): a phone. */
+export const PHONE_MAX_WIDTH_PX = 639;
+
+export function narrowViewportQuery(maxWidthPx = PHONE_MAX_WIDTH_PX): string {
+  return `(max-width: ${maxWidthPx}px)`;
+}
+
+export function useNarrowViewport(maxWidthPx = PHONE_MAX_WIDTH_PX): boolean {
+  return useMediaQuery(narrowViewportQuery(maxWidthPx));
 }

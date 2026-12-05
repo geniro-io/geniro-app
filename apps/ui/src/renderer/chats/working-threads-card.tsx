@@ -1,9 +1,11 @@
 import { useRef, useState } from 'react';
 
 import { HoverPopover } from '../components/hover-popover';
+import { ThreadFace } from '../components/thread-face';
 import { ThreadHead, type ThreadIdentity } from '../components/thread-head';
 import { cn } from '../components/ui/utils';
 import { useLatestCallback } from '../components/use-latest-callback';
+import { useNarrowViewport } from '../components/use-narrow-viewport';
 import { plainMarkdownText } from './brief-text';
 import { formatDateTime, formatRelativeTime } from './relative-time';
 import {
@@ -102,9 +104,7 @@ function ThreadBackground({
   }
   const item = 'inline-flex shrink-0 items-center gap-1';
   return (
-    <div
-      data-slot="working-thread-background"
-      className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 pl-[42px] text-[11px] text-muted-foreground">
+    <span data-slot="working-thread-background" className="contents">
       {background.held ? (
         <span data-slot="working-thread-held" className={item}>
           <CallGlyph live className="size-3.5 text-info" />
@@ -129,6 +129,41 @@ function ThreadBackground({
           {plural(background.monitors, 'monitor', 'monitors')}
         </span>
       )}
+    </span>
+  );
+}
+
+/** Who works the thread and when it last moved, then what it still has running, on a line of their own. */
+function ThreadMeta({
+  thread,
+  now,
+  face,
+}: {
+  thread: WorkingThread;
+  now: number;
+  /** The thread's face leads the line, where the row has no face column. */
+  face: boolean;
+}): React.JSX.Element {
+  return (
+    <div
+      data-slot="working-thread-meta"
+      className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-muted-foreground">
+      {face ? (
+        <ThreadFace
+          look={thread.identity.face}
+          slot="working-thread-face"
+          ringClassName="ring-popover"
+          size="sm"
+          crewShown={2}
+        />
+      ) : null}
+      <span
+        data-slot="working-thread-time"
+        title={formatDateTime(thread.lastAt)}
+        className="whitespace-nowrap tabular-nums">
+        {formatRelativeTime(thread.lastAt, now)}
+      </span>
+      <ThreadBackground background={thread.background} />
     </div>
   );
 }
@@ -150,11 +185,11 @@ function ThreadMessage({
   return (
     <div
       data-slot="working-thread-rail"
-      className={cn('ml-[42px] border-l-2 pl-3', rail)}>
+      className={cn('border-l-2 pl-3 max-sm:pl-2', rail)}>
       <span
         data-slot="working-thread-message"
         title={message}
-        className="line-clamp-2 text-xs/relaxed text-muted-foreground">
+        className="line-clamp-2 text-xs/relaxed text-muted-foreground max-sm:line-clamp-3">
         {message}
       </span>
     </div>
@@ -165,11 +200,14 @@ function ThreadRow({
   thread,
   rail,
   now,
+  phone,
   onOpenThread,
 }: {
   thread: WorkingThread;
   rail: string;
   now: number;
+  /** A phone-width row gives its text the whole width and draws the face on the meta line. */
+  phone: boolean;
   onOpenThread?: (runId: string) => void;
 }): React.JSX.Element {
   const open =
@@ -198,17 +236,18 @@ function ThreadRow({
         slot="working-thread"
         onOpen={open}
         ringClassName="ring-popover"
-        aside={
-          <span
-            data-slot="working-thread-time"
-            title={formatDateTime(thread.lastAt)}
-            className="text-[11px] whitespace-nowrap text-muted-foreground tabular-nums">
-            {formatRelativeTime(thread.lastAt, now)}
-          </span>
+        wrap
+        faceSize="sm"
+        crewShown={2}
+        faceColumnClassName="w-12"
+        faceColumn={!phone}
+        below={
+          <>
+            <ThreadMeta thread={thread} now={now} face={phone} />
+            <ThreadMessage thread={thread} rail={rail} />
+          </>
         }
       />
-      <ThreadBackground background={thread.background} />
-      <ThreadMessage thread={thread} rail={rail} />
     </div>
   );
 }
@@ -233,6 +272,7 @@ export function WorkingThreadsCard({
   onOpenThread?: (runId: string) => void;
 }): React.JSX.Element | null {
   const sectionRef = useRef<HTMLElement | null>(null);
+  const phone = useNarrowViewport();
   const [opened, setOpened] = useState({ room: LIST_MAX_PX, now: 0 });
   const onOpenChange = useLatestCallback((open: boolean) => {
     if (open) {
@@ -317,6 +357,7 @@ export function WorkingThreadsCard({
                       key={thread.runId}
                       thread={thread}
                       rail={group.rail}
+                      phone={phone}
                       now={
                         opened.now === 0
                           ? Date.parse(thread.lastAt)

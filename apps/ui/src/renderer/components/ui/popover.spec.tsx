@@ -347,6 +347,95 @@ describe('Popover — anchor="viewport"', () => {
   });
 });
 
+describe('Popover — anchor="viewport" on a phone-width window', () => {
+  const realWidth = window.innerWidth;
+  const setWidth = (width: number): void => {
+    Object.defineProperty(window, 'innerWidth', {
+      configurable: true,
+      value: width,
+    });
+  };
+
+  beforeEach(() => {
+    window.matchMedia = vi.fn((query: string) => {
+      const max = /max-width: (\d+)px/.exec(query);
+      return {
+        matches: max !== null && window.innerWidth <= Number(max[1]),
+      } as MediaQueryList;
+    });
+  });
+
+  afterEach(() => {
+    setWidth(realWidth);
+    Reflect.deleteProperty(window, 'matchMedia');
+  });
+
+  it.each([375, 390, 430, 620])(
+    'spans a %ipx window between equal 12px margins, whatever width the caller asked for',
+    (width) => {
+      setWidth(width);
+      const restore = stubPanelBox({ height: 200, width: 390 });
+      try {
+        const panel = panelOf(
+          render(
+            <Harness
+              anchor="viewport"
+              rect={{ bottom: 140, right: width - 10 }}
+            />,
+          ),
+        );
+
+        expect(panel?.style.left).toBe('12px');
+        expect(panel?.style.right).toBe('12px');
+        expect(panel?.style.width).toBe('auto');
+        expect(panel?.style.maxWidth).toBe('none');
+        expect(panel?.style.top).toBe('146px');
+      } finally {
+        restore();
+      }
+    },
+  );
+
+  it('still opens on its side of the trigger and flips when that side is short', () => {
+    setWidth(390);
+    const restore = stubPanelBox({ height: 300, width: 390 });
+    try {
+      const panel = panelOf(
+        render(
+          <Harness
+            anchor="viewport"
+            rect={{ top: 680, bottom: 700, right: 380 }}
+          />,
+        ),
+      );
+
+      expect(panel?.style.bottom).toBe('94px');
+      expect(panel?.style.top).toBe('');
+      expect(panel?.style.left).toBe('12px');
+    } finally {
+      restore();
+    }
+  });
+
+  it('keeps the trigger-pinned placement from 40rem up', () => {
+    setWidth(640);
+    const restore = stubPanelBox({ height: 200, width: 390 });
+    try {
+      const panel = panelOf(
+        render(
+          <Harness anchor="viewport" rect={{ bottom: 140, right: 630 }} />,
+        ),
+      );
+
+      expect(panel?.style.right).toBe('10px');
+      expect(panel?.style.left).toBe('');
+      expect(panel?.style.width).toBe('');
+    } finally {
+      restore();
+    }
+  });
+});
+
 describe('Popover — the top layer', () => {
   let topLayer: ReturnType<typeof stubTopLayer>;
   beforeEach(() => {

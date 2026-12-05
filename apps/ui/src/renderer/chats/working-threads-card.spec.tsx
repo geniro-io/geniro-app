@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import {
   bareThreadIdentity,
@@ -242,6 +242,102 @@ describe('WorkingThreadsCard', () => {
     const face = slot(rowsOf(el)[0]!, 'working-thread-face')!;
     expect(face.dataset.face).toBe('team');
     expect(face.getAttribute('aria-label')).toBe('4 members');
+    expect(face.dataset.size).toBe('sm');
+    const stack = slot(face, 'avatar-stack')!;
+    expect(stack.children).toHaveLength(3);
+    expect(slot(stack, 'avatar-stack-rest')!.textContent).toBe('+2');
+  });
+
+  it('keeps the face beside the title on a desktop-width window', async () => {
+    const el = render([thread({ runId: 'a' })]);
+
+    await openPanel(el);
+
+    const row = rowsOf(el)[0]!;
+    const face = slot(row, 'working-thread-face')!;
+    expect(slot(row, 'working-thread-meta')!.contains(face)).toBe(false);
+    expect(slot(row, 'working-thread-head')!.contains(face)).toBe(true);
+  });
+
+  describe('on a phone-width window', () => {
+    beforeEach(() => {
+      window.matchMedia = vi.fn(
+        (query: string) =>
+          ({
+            matches: query === '(max-width: 639px)',
+            addEventListener: vi.fn(),
+            removeEventListener: vi.fn(),
+          }) as unknown as MediaQueryList,
+      );
+    });
+
+    afterEach(() => {
+      Reflect.deleteProperty(window, 'matchMedia');
+    });
+
+    it('gives the title, labels and message the whole row and draws the crew on the time’s line', async () => {
+      const el = render([
+        thread({
+          runId: 'a',
+          lastMessage: 'Rebased on main',
+          identity: {
+            face: {
+              kind: 'team',
+              people: [
+                { key: 'senior', name: 'Tony Stark', avatar: null },
+                { key: 'middle', name: 'Peter Parker', avatar: null },
+              ],
+              total: 4,
+            },
+            agentLabel: 'dev-team',
+            isTeam: true,
+          },
+        }),
+      ]);
+
+      await openPanel(el);
+
+      const row = rowsOf(el)[0]!;
+      const head = slot(row, 'working-thread-head')!;
+      const meta = slot(row, 'working-thread-meta')!;
+      const faces = row.querySelectorAll('[data-slot="working-thread-face"]');
+      expect(faces).toHaveLength(1);
+      expect(meta.contains(faces[0]!)).toBe(true);
+      expect(meta.firstElementChild).toBe(faces[0]);
+      expect(
+        slot(faces[0] as HTMLElement, 'avatar-stack')!.children,
+      ).toHaveLength(3);
+      const column = head.firstElementChild!;
+      expect(column.contains(slot(row, 'working-thread-title'))).toBe(true);
+      expect(column.contains(slot(row, 'working-thread-rail'))).toBe(true);
+    });
+  });
+
+  it('folds a long title onto a second line and runs the labels on, with the time on a line of its own', async () => {
+    const el = render([
+      thread({
+        runId: 'a',
+        identity: {
+          title: 'Mobile command center: the threads popover is shifted right',
+          boardCard: {
+            identifier: 'GEN-486',
+            title: 'Popover',
+            status: 'todo',
+          },
+          project: 'Geniro app',
+          projectColor: 'teal',
+        },
+      }),
+    ]);
+
+    await openPanel(el);
+
+    const row = rowsOf(el)[0]!;
+    const title = slot(row, 'working-thread-title')!;
+    expect(slot(row, 'working-thread-labels')!.dataset.wrap).toBe('true');
+    const time = slot(row, 'working-thread-time')!;
+    expect(slot(row, 'working-thread-meta')!.contains(time)).toBe(true);
+    expect(title.parentElement!.contains(time)).toBe(false);
   });
 
   it('names the work a thread still has out after its turn, and says nothing when it has none', async () => {
@@ -286,6 +382,15 @@ describe('WorkingThreadsCard', () => {
     );
     expect(slot(withMessage!, 'working-thread-rail')).not.toBeNull();
     expect(slot(without!, 'working-thread-rail')).toBeNull();
+  });
+
+  it('gives the latest message three lines on a phone and two elsewhere', async () => {
+    const el = render([thread({ runId: 'a', lastMessage: 'Rebased on main' })]);
+
+    await openPanel(el);
+
+    const classes = slot(rowsOf(el)[0]!, 'working-thread-message')!.className;
+    expect(classes.split(/\s+/)).toContain('max-sm:line-clamp-3');
   });
 
   it('a press on the row opens that thread by its run', async () => {

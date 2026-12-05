@@ -1,5 +1,9 @@
 import { formatDateTime, formatRelativeTime } from '../chats/relative-time';
-import { ThreadFace, type ThreadFaceLook } from './thread-face';
+import {
+  ThreadFace,
+  type ThreadFaceLook,
+  type ThreadFaceSize,
+} from './thread-face';
 import {
   PullRequestLabel,
   ThreadLabelsRow,
@@ -92,6 +96,11 @@ export function ThreadHead({
   ringClassName,
   wrap = false,
   compact = false,
+  faceSize = 'md',
+  crewShown,
+  faceColumnClassName,
+  faceColumn = true,
+  below,
   linkPullRequest,
 }: {
   identity: ThreadIdentity;
@@ -106,6 +115,15 @@ export function ThreadHead({
   wrap?: boolean;
   /** The one-line head of a transcript card: the labels share the title's line. */
   compact?: boolean;
+  faceSize?: ThreadFaceSize;
+  /** How many of a team's faces the face draws before its `+N`. */
+  crewShown?: number;
+  /** Sizes the face's column, so titles line up down a list whose faces differ in width. */
+  faceColumnClassName?: string;
+  /** False gives the title the whole width: the caller draws the face elsewhere. */
+  faceColumn?: boolean;
+  /** Drawn under the labels, in the title's column. */
+  below?: React.ReactNode;
 }): React.JSX.Element {
   const wrapped = wrap && !compact;
   const title = (
@@ -175,11 +193,17 @@ export function ThreadHead({
         'flex min-w-0 gap-2.5',
         wrapped ? 'items-start' : 'items-center',
       )}>
-      <ThreadFace
-        look={identity.face}
-        slot={`${slot}-face`}
-        ringClassName={ringClassName}
-      />
+      {faceColumn ? (
+        <span className={cn('flex shrink-0', faceColumnClassName)}>
+          <ThreadFace
+            look={identity.face}
+            slot={`${slot}-face`}
+            ringClassName={ringClassName}
+            size={faceSize}
+            crewShown={crewShown}
+          />
+        </span>
+      ) : null}
       <div className="flex min-w-0 flex-1 flex-col gap-1">
         <div
           className={cn(
@@ -191,6 +215,7 @@ export function ThreadHead({
           {trailing}
         </div>
         {labels}
+        {below}
       </div>
     </div>
   );

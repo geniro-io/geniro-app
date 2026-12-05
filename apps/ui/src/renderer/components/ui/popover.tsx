@@ -1,6 +1,8 @@
 import * as React from 'react';
 
 import { useReportOverlayOpen } from '../browser-occlusion';
+import { mediaMatches } from '../use-media-query';
+import { narrowViewportQuery } from '../use-narrow-viewport';
 import { counterZoomStyle } from './css-zoom';
 import { pushEscapeLayer } from './escape-layers';
 import { closeOnFrameFocus } from './frame-focus';
@@ -43,6 +45,22 @@ const GAP_PX = 6;
 
 /** How close to the window edge a panel may come before it is pushed back. */
 const EDGE_MARGIN_PX = 8;
+
+/** Each side's margin of a panel laid across a phone-width window. */
+const PHONE_EDGE_PX = 12;
+
+/**
+ * A phone-width panel spans the window between equal margins whatever width
+ * its caller asked for: anchored to a trigger at one edge, a fixed width
+ * leaves a lopsided gap at the other. A phone held sideways is wider than the
+ * breakpoint, so the side safe areas are zero wherever this applies.
+ */
+const PHONE_ACROSS: React.CSSProperties = {
+  left: PHONE_EDGE_PX,
+  right: PHONE_EDGE_PX,
+  width: 'auto',
+  maxWidth: 'none',
+};
 
 /**
  * The floor under a flipped panel's `max-height`.
@@ -193,8 +211,9 @@ export function Popover({
       // trigger's right edge on the first pass (width is 0 until it mounts)
       // and jump left on the second — the very flicker the hold below exists
       // to prevent.
-      const across =
-        align === 'end'
+      const across = mediaMatches(narrowViewportQuery())
+        ? PHONE_ACROSS
+        : align === 'end'
           ? {
               right: clamp(
                 window.innerWidth - rect.right,

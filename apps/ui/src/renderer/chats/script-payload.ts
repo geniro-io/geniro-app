@@ -29,6 +29,8 @@ export interface ScriptAnswer {
   result?: unknown;
   logs: string[];
   calls: number;
+  /** The functions whose descriptions the script read, in the order first read. */
+  described: string[];
   error: ScriptFailure | null;
   waiting: ScriptWaiting | null;
 }
@@ -86,6 +88,11 @@ export function readScriptAnswer(text: string): ScriptAnswer | null {
       (line): line is string => typeof line === 'string',
     ),
     calls: record.calls,
+    described: Array.isArray(record.described)
+      ? record.described.filter(
+          (name): name is string => typeof name === 'string',
+        )
+      : [],
     error: failureOf(record.error),
     waiting: waitingOf(record.waiting),
   };

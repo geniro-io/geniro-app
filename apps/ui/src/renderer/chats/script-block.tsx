@@ -65,12 +65,12 @@ export function ScriptBlock({
   const view = scriptViewOf(pair);
   const summary = summarizeScript(view);
   const issue = issueOf(view);
-  const meta = [
-    plural(view.calls.length, 'call'),
+  const described = view.answer?.described ?? [];
+  const parts = [
+    countOf(view),
     view.durationMs === null ? null : formatScriptDuration(view.durationMs),
-  ]
-    .filter((part) => part !== null)
-    .join(' · ');
+  ].filter((part): part is string => part !== null);
+  const meta = parts.length === 0 ? undefined : parts.join(' · ');
   const hasOutcome =
     issue !== null || summary.refs.length > 0 || summary.note !== null;
   const outcome = hasOutcome ? (
@@ -94,6 +94,14 @@ export function ScriptBlock({
           {outcome === undefined ? null : (
             <div className="flex px-[12px] pt-[8px] pb-[4px] text-[12px] text-muted-foreground">
               {outcome}
+            </div>
+          )}
+          {described.length === 0 ? null : (
+            <div
+              data-slot="script-described"
+              title={described.join(', ')}
+              className="min-w-0 truncate px-[12px] pt-[4px] pb-[4px] text-[12px] text-muted-foreground">
+              {`Read descriptions: ${described.join(', ')}`}
             </div>
           )}
           {view.calls.length === 0 ? null : (
@@ -426,6 +434,20 @@ function ScriptOutput({ view }: { view: ScriptView }): React.JSX.Element {
       )}
     </>
   );
+}
+
+/** What the header counts: the Geniro calls it made, else the descriptions it read, else nothing while it runs. */
+function countOf(view: ScriptView): string | null {
+  if (view.calls.length > 0) {
+    return plural(view.calls.length, 'call');
+  }
+  if (view.status === 'running') {
+    return null;
+  }
+  const described = view.answer?.described.length ?? 0;
+  return described > 0
+    ? `read ${plural(described, 'description')}`
+    : 'no calls';
 }
 
 /** Why the script stopped or waits; null when it went through. */

@@ -77,6 +77,33 @@ async function everyRunOf(
  * TWIN PARSER: `RunDto` (`cwd`, `createdAt`, `id`) and the paging of
  * `ListChatsQueryDto` in `apps/daemon/src/v1/agents/dto/chat.dto.ts`.
  */
+export async function readRunFolders(
+  handle: DaemonHandle,
+  fetchRuns: typeof fetch = fetch,
+  timeoutMs = FETCH_TIMEOUT_MS,
+): Promise<string[] | null> {
+  try {
+    const [chats, teamRuns] = await Promise.all([
+      everyRunOf(
+        handle,
+        '/v1/chats',
+        { includeSystem: 'true' },
+        fetchRuns,
+        timeoutMs,
+      ),
+      everyRunOf(handle, '/v1/teams/runs', {}, fetchRuns, timeoutMs),
+    ]);
+    if (chats === null || teamRuns === null) {
+      return null;
+    }
+    return [...chats, ...teamRuns]
+      .map((run) => run.cwd)
+      .filter((cwd): cwd is string => cwd !== null);
+  } catch {
+    return null;
+  }
+}
+
 /**
  * The folder of every live project the daemon holds, or null when it could
  * not answer in full.
@@ -114,33 +141,6 @@ export async function readProjectFolders(
     return folders.some((folder) => folder === null)
       ? null
       : (folders as string[]);
-  } catch {
-    return null;
-  }
-}
-
-export async function readRunFolders(
-  handle: DaemonHandle,
-  fetchRuns: typeof fetch = fetch,
-  timeoutMs = FETCH_TIMEOUT_MS,
-): Promise<string[] | null> {
-  try {
-    const [chats, teamRuns] = await Promise.all([
-      everyRunOf(
-        handle,
-        '/v1/chats',
-        { includeSystem: 'true' },
-        fetchRuns,
-        timeoutMs,
-      ),
-      everyRunOf(handle, '/v1/teams/runs', {}, fetchRuns, timeoutMs),
-    ]);
-    if (chats === null || teamRuns === null) {
-      return null;
-    }
-    return [...chats, ...teamRuns]
-      .map((run) => run.cwd)
-      .filter((cwd): cwd is string => cwd !== null);
   } catch {
     return null;
   }

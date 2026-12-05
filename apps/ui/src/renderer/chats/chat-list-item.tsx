@@ -27,7 +27,10 @@ import type { MenuGroup, MenuItem } from '../components/ui/menu';
 import { PaletteDot } from '../components/ui/palette-dot';
 import { paletteMenuItems } from '../components/ui/palette-menu';
 import { Row, RowText } from '../components/ui/row';
+import { Tag } from '../components/ui/tag';
 import { cn } from '../components/ui/utils';
+import { PRACTICE_SAMPLE_TAG } from '../practice/practice-content';
+import { PracticeSampleContext } from '../practice/practice-sample-context';
 import { plainPreview } from './brief-text';
 import { openSchedule } from './open-schedule';
 import { PullRequestBadge } from './pull-request-row';
@@ -649,6 +652,8 @@ export const ChatListItem = memo(function ChatListItem({
     }
   };
 
+  const sample = useContext(PracticeSampleContext).has(runId);
+
   return (
     <NavListItem
       active={active}
@@ -664,6 +669,7 @@ export const ChatListItem = memo(function ChatListItem({
       activateLabel={label}
       suspendActivation={editing}
       attention={owed}
+      data={sample ? { 'data-practice-run': runId } : undefined}
       // Not while renaming: a text field inside a draggable element cannot be
       // selected with the mouse, because the drag starts instead.
       draggable={onDragStartRun !== undefined && !editing}
@@ -755,6 +761,7 @@ export const ChatListItem = memo(function ChatListItem({
             {label}
           </RowText>
         )}
+        {sample && !editing ? <Tag>{PRACTICE_SAMPLE_TAG}</Tag> : null}
         {isTeam ? <TeamMark /> : null}
         {archived ? <ArchivedMark /> : null}
         {pinned ? (

@@ -22925,6 +22925,28 @@ describe('Chats — the phone layout (narrow viewport)', () => {
     expect(backButton(container)).toBeNull();
   });
 
+  it('re-reads the thread list when the list refresh signal changes', async () => {
+    stubNarrowMatchMedia(false);
+    const { client } = makeClient();
+    const container = await mount(client);
+    expect(container.textContent).not.toContain('Write release notes');
+
+    api.listChats.mockResolvedValue([
+      run1,
+      { ...run1, id: 'sample', title: 'Write release notes' },
+    ]);
+    await act(async () => {
+      roots
+        .at(-1)!
+        .render(
+          <Chats client={client} handle={handle} listRefreshSignal={1} />,
+        );
+    });
+    await act(async () => undefined);
+
+    expect(container.textContent).toContain('Write release notes');
+  });
+
   it('shows the waiting count in the phone header, and a press opens the longest wait', async () => {
     api.listRunItems.mockResolvedValue([msg(0, 'user', 'hi')]);
     api.listChats.mockResolvedValue([

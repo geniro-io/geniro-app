@@ -119,6 +119,7 @@ import {
   type NotificationTarget,
 } from './notifications/notifications.service';
 import { openInTerminal } from './open-terminal';
+import { createPracticeFolder, removePracticeFolder } from './practice-folder';
 import { readPullRequestsByRef } from './pull-requests';
 import { readFileLines } from './read-file-lines';
 import type { RemoteAccess } from './remote/remote-access';
@@ -641,6 +642,15 @@ export function registerIpc(
         cliKindSchema.parse(agent),
         configProfileNameSchema.parse(name),
       ),
+  );
+
+  // Allowed remotely, unlike the configuration folder above: the path is fixed
+  // inside geniro's own data folder and takes nothing from the caller.
+  handle(IPC.createPracticeFolder, ALLOW_REMOTELY, () =>
+    createPracticeFolder(app.getPath('userData')),
+  );
+  handle(IPC.removePracticeFolder, ALLOW_REMOTELY, () =>
+    removePracticeFolder(app.getPath('userData')),
   );
 
   // Allowed remotely for the updater's reason: what runs is the vendor's fixed

@@ -121,6 +121,14 @@ const api: GeniroApi = {
     ipcRenderer.on(IPC.onCliUpdates, handler);
     return () => ipcRenderer.removeListener(IPC.onCliUpdates, handler);
   },
+  createPracticeFolder: () =>
+    ipcRenderer.invoke(IPC.createPracticeFolder) as ReturnType<
+      GeniroApi['createPracticeFolder']
+    >,
+  removePracticeFolder: () =>
+    ipcRenderer.invoke(IPC.removePracticeFolder) as ReturnType<
+      GeniroApi['removePracticeFolder']
+    >,
   createConfigProfileDir: (agent, name) =>
     ipcRenderer.invoke(IPC.createConfigProfileDir, agent, name) as ReturnType<
       GeniroApi['createConfigProfileDir']

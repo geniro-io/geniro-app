@@ -1,0 +1,561 @@
+import {
+  Check,
+  ChevronDown,
+  ChevronUp,
+  Eye,
+  GraduationCap,
+  X,
+} from 'lucide-react';
+import { useState } from 'react';
+
+import { PRACTICE_STEP_IDS, type PracticeStepId } from '../../shared/contracts';
+import { ConfirmDialog } from '../components/confirm-dialog';
+import { BottomSheet } from '../components/ui/bottom-sheet';
+import { Button } from '../components/ui/button';
+import { cn } from '../components/ui/utils';
+import { PRACTICE_STEPS } from './practice-content';
+import {
+  currentStep,
+  doneCount,
+  minutesLeft,
+  practiceSettled,
+} from './practice-steps';
+import type { RemovalPlan } from './sample-items';
+import type { PracticeController, PracticeReward } from './use-practice';
+
+const TOTAL = PRACTICE_STEP_IDS.length;
+const RING_RADIUS = 12;
+const RING_LENGTH = 2 * Math.PI * RING_RADIUS;
+const BURST_DOTS = 12;
+const BURST_HUES = ['bg-success', 'bg-attention', 'bg-info'] as const;
+
+export interface PracticePanelProps {
+  controller: PracticeController;
+  onShowMe: (step: PracticeStepId) => void;
+}
+
+function progressLine(controller: PracticeController): string {
+  const { practice } = controller;
+  return practiceSettled(practice)
+    ? 'All steps done'
+    : `${doneCount(practice)} of ${TOTAL} done · about ${minutesLeft(practice)} min left`;
+}
+
+function PracticeRing({
+  done,
+  reward,
+  size = 30,
+}: {
+  done: number;
+  reward: PracticeReward | null;
+  size?: number;
+}): React.JSX.Element {
+  const shown = RING_LENGTH * (1 - done / TOTAL);
+  return (
+    <span
+      key={reward?.key ?? 0}
+      data-slot="practice-ring"
+      className={cn(
+        'relative inline-flex shrink-0 items-center justify-center',
+        reward !== null && 'practice-ring-bump',
+      )}
+      style={{ width: size, height: size }}
+      role="img"
+      aria-label={`${done} of ${TOTAL} steps done`}>
+      <svg
+        viewBox="0 0 30 30"
+        className="size-full -rotate-90"
+        aria-hidden="true">
+        <circle
+          cx="15"
+          cy="15"
+          r={RING_RADIUS}
+          fill="none"
+          strokeWidth="3"
+          className="stroke-border"
+        />
+        <circle
+          cx="15"
+          cy="15"
+          r={RING_RADIUS}
+          fill="none"
+          strokeWidth="3"
+          strokeLinecap="round"
+          strokeDasharray={RING_LENGTH}
+          strokeDashoffset={shown}
+          className="stroke-success"
+        />
+      </svg>
+      <span className="absolute inset-0 flex items-center justify-center text-[10.5px] font-semibold tabular-nums text-foreground">
+        {done}
+      </span>
+      {reward !== null ? (
+        <span
+          aria-hidden="true"
+          className="practice-plus pointer-events-none absolute -top-[6px] left-full ml-[2px] text-[13px] font-bold text-success">
+          +1
+        </span>
+      ) : null}
+    </span>
+  );
+}
+
+function RewardBurst(): React.JSX.Element {
+  return (
+    <span aria-hidden="true" className="pointer-events-none absolute inset-0">
+      {Array.from({ length: BURST_DOTS }, (_, index) => {
+        const angle = (index / BURST_DOTS) * 2 * Math.PI;
+        return (
+          <span
+            key={index}
+            className={cn(
+              'practice-burst-dot absolute top-1/2 left-1/2 -mt-[3px] -ml-[3px] size-[6px] rounded-full',
+              BURST_HUES[index % BURST_HUES.length],
+            )}
+            style={{
+              ['--dx' as string]: `${Math.round(Math.cos(angle) * 22)}px`,
+              ['--dy' as string]: `${Math.round(Math.sin(angle) * 22)}px`,
+            }}
+          />
+        );
+      })}
+    </span>
+  );
+}
+
+function StepCheck({
+  state,
+  celebrating,
+}: {
+  state: 'done' | 'skipped' | 'open';
+  celebrating: boolean;
+}): React.JSX.Element {
+  return (
+    <span className="relative flex size-[18px] shrink-0 items-center justify-center">
+      <span
+        data-slot="practice-step-check"
+        data-state={state}
+        className={cn(
+          'flex size-[18px] items-center justify-center rounded-full',
+          state === 'done' && 'bg-success text-success-foreground',
+          state === 'skipped' &&
+            'practice-skipped shadow-[inset_0_0_0_1.5px_var(--hint)]',
+          state === 'open' && 'shadow-[inset_0_0_0_1.5px_var(--hint)]',
+          celebrating && 'practice-check-pop',
+        )}>
+        {state === 'done' ? (
+          <Check aria-hidden="true" className="size-[12px]" strokeWidth={3} />
+        ) : null}
+      </span>
+      {celebrating ? <RewardBurst /> : null}
+    </span>
+  );
+}
+
+function StepList({
+  controller,
+  onShowMe,
+}: PracticePanelProps): React.JSX.Element {
+  const { practice, reward } = controller;
+  const current = currentStep(practice);
+  return (
+    <ol className="flex flex-col gap-[4px]" aria-label="Practice steps">
+      {PRACTICE_STEPS.map((step, index) => {
+        const state = practice.steps[step.id] ?? 'open';
+        const isCurrent = current === step.id;
+        const celebrating = reward?.step === step.id;
+        return (
+          <li
+            key={step.id}
+            data-slot="practice-step"
+            data-step={step.id}
+            data-state={state}
+            aria-current={isCurrent ? 'step' : undefined}
+            className={cn(
+              'rounded-xl px-[8px] py-[7px]',
+              isCurrent && 'bg-card shadow-[0_0_0_1px_var(--border)]',
+            )}>
+            <div className="flex min-h-[24px] items-center gap-[9px]">
+              <StepCheck state={state} celebrating={celebrating} />
+              <span
+                className={cn(
+                  'min-w-0 flex-1 text-[13px] font-medium',
+                  state === 'open'
+                    ? 'text-foreground'
+                    : 'text-muted-foreground',
+                )}>
+                {index + 1}. {step.title}
+              </span>
+              {state === 'skipped' ? (
+                <Button
+                  variant="ghost"
+                  className="h-[24px]"
+                  title={`Go back to ${step.title.toLowerCase()}`}
+                  onClick={() => controller.undoSkip(step.id)}>
+                  Do it
+                </Button>
+              ) : null}
+            </div>
+            {celebrating ? (
+              <p
+                key={reward?.key}
+                data-slot="practice-result"
+                className="practice-result-in mt-[6px] ml-[27px] flex items-start gap-[6px] text-[12px] leading-[17px] text-success">
+                <Check
+                  aria-hidden="true"
+                  className="mt-[2px] size-[12px] shrink-0"
+                />
+                <span className="text-foreground">{step.result}</span>
+              </p>
+            ) : null}
+            {isCurrent ? (
+              <div className="mt-[5px] ml-[27px] flex flex-col gap-[8px]">
+                <p className="text-[12.5px] leading-[18px] text-muted-foreground">
+                  {step.sentence}
+                </p>
+                <p className="rounded-lg bg-accent px-[8px] py-[5px] text-[12px] leading-[17px] text-foreground">
+                  <span className="text-hint">Example · </span>
+                  {step.example}
+                </p>
+                <div className="flex flex-wrap gap-[6px]">
+                  <Button
+                    title="Point at the control to use, step by step"
+                    onClick={() => onShowMe(step.id)}>
+                    <Eye aria-hidden="true" />
+                    Show me
+                  </Button>
+                  <Button
+                    variant="secondary"
+                    title="Leave this step for later"
+                    onClick={() => controller.skip(step.id)}>
+                    Skip
+                  </Button>
+                </div>
+              </div>
+            ) : null}
+          </li>
+        );
+      })}
+    </ol>
+  );
+}
+
+function RemovalDialog({
+  plan,
+  busy,
+  error,
+  onCancel,
+  onConfirm,
+}: {
+  plan: RemovalPlan | null;
+  busy: boolean;
+  error: string | null;
+  onCancel: () => void;
+  onConfirm: () => void;
+}): React.JSX.Element {
+  const nothing =
+    plan !== null &&
+    plan.threads.length === 0 &&
+    plan.groups.every((group) => group.keptForRealThreads) &&
+    (plan.folder === null || plan.folder.keptForRealThreads);
+  return (
+    <ConfirmDialog
+      open={plan !== null}
+      busy={busy}
+      error={error}
+      title="Remove sample items?"
+      confirmLabel="Remove"
+      busyLabel="Removing…"
+      confirmDisabled={nothing}
+      onCancel={onCancel}
+      onConfirm={onConfirm}>
+      {plan === null ? null : nothing ? (
+        <p>Nothing the practice made is left.</p>
+      ) : (
+        <>
+          <p>Only what the practice made goes. Your own threads stay.</p>
+          <ul
+            data-slot="practice-removal-list"
+            className="mt-[8px] flex list-disc flex-col gap-[3px] pl-[18px] text-foreground">
+            {plan.threads.map((thread) => (
+              <li key={thread.id}>Sample thread “{thread.title}”</li>
+            ))}
+            {plan.groups.map((group) => (
+              <li key={group.id}>
+                Group “{group.name}”
+                {group.keptForRealThreads ? (
+                  <span className="text-muted-foreground">
+                    {' '}
+                    stays: it holds your own threads
+                  </span>
+                ) : null}
+              </li>
+            ))}
+            {plan.folder === null ? null : (
+              <li>
+                The sample folder
+                {plan.folder.keptForRealThreads ? (
+                  <span className="text-muted-foreground">
+                    {' '}
+                    stays: one of your threads runs in it
+                  </span>
+                ) : null}
+              </li>
+            )}
+          </ul>
+        </>
+      )}
+    </ConfirmDialog>
+  );
+}
+
+/** Remove sample items: reads the exact list, asks, then removes it. */
+export function useSampleRemoval(controller: PracticeController): {
+  ask: () => void;
+  dialog: React.JSX.Element;
+} {
+  const [plan, setPlan] = useState<RemovalPlan | null>(null);
+  const ask = (): void => {
+    void controller.planRemoval().then(setPlan);
+  };
+  return {
+    ask,
+    dialog: (
+      <RemovalDialog
+        plan={plan}
+        busy={controller.busy === 'removing'}
+        error={plan === null ? null : controller.error}
+        onCancel={() => setPlan(null)}
+        onConfirm={() => {
+          if (plan !== null) {
+            void controller.remove(plan).then((removed) => {
+              if (removed) {
+                setPlan(null);
+              }
+            });
+          }
+        }}
+      />
+    ),
+  };
+}
+
+function PracticeEnd({
+  controller,
+}: {
+  controller: PracticeController;
+}): React.JSX.Element {
+  const removal = useSampleRemoval(controller);
+  const { practice } = controller;
+  return (
+    <section
+      data-slot="practice-end"
+      className="mb-[8px] rounded-xl bg-card px-[12px] py-[10px] shadow-[0_0_0_1px_var(--border)]">
+      <p className="text-[13px] font-semibold text-foreground">
+        You tried the thread basics
+      </p>
+      <p className="mt-[2px] text-[12.5px] leading-[18px] text-muted-foreground">
+        Keep the sample threads to play with, or remove them. Only what the
+        practice made is removed.
+      </p>
+      <ul
+        className="mt-[8px] flex flex-wrap gap-[6px]"
+        aria-label="What you tried">
+        {PRACTICE_STEPS.map((step) => (
+          <li
+            key={step.id}
+            className="inline-flex h-[22px] items-center gap-[4px] rounded-md bg-accent px-[7px] text-[11.5px] text-foreground">
+            {practice.steps[step.id] === 'done' ? (
+              <Check
+                aria-hidden="true"
+                className="size-[11px] text-success"
+                strokeWidth={3}
+              />
+            ) : (
+              <span aria-hidden="true" className="text-hint">
+                –
+              </span>
+            )}
+            {step.title}
+          </li>
+        ))}
+      </ul>
+      <div className="mt-[10px] flex flex-wrap gap-[6px]">
+        <Button title="See what goes, then remove it" onClick={removal.ask}>
+          Remove sample items
+        </Button>
+        <Button
+          variant="secondary"
+          title="Keep the sample threads; Settings → General can remove them later"
+          onClick={controller.keep}>
+          Keep them
+        </Button>
+      </div>
+      {removal.dialog}
+    </section>
+  );
+}
+
+function PanelHeader({
+  controller,
+  onClose,
+}: {
+  controller: PracticeController;
+  onClose?: () => void;
+}): React.JSX.Element {
+  return (
+    <div className="flex items-center gap-[10px] px-[14px] pt-[14px] pb-[10px]">
+      <PracticeRing
+        done={doneCount(controller.practice)}
+        reward={controller.reward}
+      />
+      <span className="flex min-w-0 flex-1 flex-col">
+        <span className="text-[13px] font-semibold text-foreground">
+          Practice
+        </span>
+        <span
+          data-slot="practice-progress"
+          className="text-[12px] leading-[16px] text-muted-foreground">
+          {progressLine(controller)}
+        </span>
+      </span>
+      {onClose ? (
+        <Button
+          variant="ghost"
+          size="icon"
+          aria-label="Close practice sheet"
+          title="Close"
+          onClick={onClose}>
+          <ChevronDown aria-hidden="true" />
+        </Button>
+      ) : null}
+      <Button
+        variant="ghost"
+        size="icon"
+        aria-label="Hide practice"
+        title="Hide practice. Bring it back from the title bar or Settings → General"
+        onClick={() => controller.setHidden(true)}>
+        <X aria-hidden="true" />
+      </Button>
+    </div>
+  );
+}
+
+function PanelBody({
+  controller,
+  onShowMe,
+  onClose,
+}: PracticePanelProps & { onClose?: () => void }): React.JSX.Element {
+  return (
+    <>
+      <PanelHeader controller={controller} onClose={onClose} />
+      <div className="min-h-0 flex-1 overflow-y-auto px-[8px] pb-[14px]">
+        {practiceSettled(controller.practice) ? (
+          <PracticeEnd controller={controller} />
+        ) : null}
+        <StepList controller={controller} onShowMe={onShowMe} />
+        {controller.error !== null && controller.busy === null ? (
+          <p className="mt-[8px] px-[8px] text-[12px] text-destructive">
+            {controller.error}
+          </p>
+        ) : null}
+      </div>
+    </>
+  );
+}
+
+/** The desktop and tablet practice: a column of its own at the window's right. */
+export function PracticeColumn(props: PracticePanelProps): React.JSX.Element {
+  return (
+    <aside
+      aria-label="Practice"
+      data-slot="practice-panel"
+      className="relative flex w-[280px] shrink-0 flex-col border-l border-border bg-sidebar max-sm:hidden">
+      <PanelBody {...props} />
+    </aside>
+  );
+}
+
+/** The phone practice: a bar above the tab bar that opens into a sheet. */
+export function PracticePhoneBar({
+  controller,
+  onShowMe,
+  sheetOpen,
+  onSheetOpenChange,
+}: PracticePanelProps & {
+  sheetOpen: boolean;
+  onSheetOpenChange: (open: boolean) => void;
+}): React.JSX.Element {
+  const { practice, reward } = controller;
+  const current = currentStep(practice);
+  const rewarded = PRACTICE_STEPS.find((step) => step.id === reward?.step);
+  const currentContent = PRACTICE_STEPS.find((step) => step.id === current);
+  const line = rewarded
+    ? rewarded.result
+    : practiceSettled(practice)
+      ? 'All steps done · tap to finish'
+      : currentContent
+        ? `${PRACTICE_STEPS.indexOf(currentContent) + 1}. ${currentContent.title}`
+        : '';
+  return (
+    <div
+      data-slot="practice-phone-bar"
+      className="shrink-0 px-[8px] pt-[6px] pb-[6px] sm:hidden">
+      <button
+        type="button"
+        aria-label="Open practice"
+        className="flex h-[52px] w-full items-center gap-[10px] rounded-xl bg-card px-[12px] text-left shadow-[0_0_0_1px_var(--border)] focus-outline"
+        onClick={() => onSheetOpenChange(true)}>
+        <PracticeRing done={doneCount(practice)} reward={reward} size={28} />
+        <span className="flex min-w-0 flex-1 flex-col">
+          <span className="text-[13px] font-semibold text-foreground">
+            Practice
+          </span>
+          <span
+            key={reward?.key ?? 'line'}
+            data-slot="practice-phone-line"
+            className={cn(
+              'truncate text-[12px] leading-[16px]',
+              rewarded
+                ? 'practice-result-in text-success'
+                : 'text-muted-foreground',
+            )}>
+            {line}
+          </span>
+        </span>
+        <ChevronUp
+          aria-hidden="true"
+          className="size-[16px] shrink-0 text-hint"
+        />
+      </button>
+      <BottomSheet open={sheetOpen} onClose={() => onSheetOpenChange(false)}>
+        <div data-slot="practice-sheet" className="flex max-h-[70dvh] flex-col">
+          <PanelBody
+            controller={controller}
+            onShowMe={onShowMe}
+            onClose={() => onSheetOpenChange(false)}
+          />
+        </div>
+      </BottomSheet>
+    </div>
+  );
+}
+
+/** The title bar's way back to a hidden practice. */
+export function PracticeTitleChip({
+  controller,
+}: {
+  controller: PracticeController;
+}): React.JSX.Element {
+  return (
+    <button
+      type="button"
+      data-slot="practice-title-chip"
+      title="Show the practice"
+      className="app-no-drag inline-flex h-[24px] items-center gap-[5px] rounded-md px-[8px] text-[12px] text-muted-foreground transition-colors duration-fast ease-standard hover:bg-accent hover:text-foreground focus-outline"
+      onClick={() => controller.setHidden(false)}>
+      <GraduationCap aria-hidden="true" className="size-[13px]" />
+      Practice {doneCount(controller.practice)}/{TOTAL}
+    </button>
+  );
+}

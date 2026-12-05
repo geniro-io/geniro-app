@@ -235,6 +235,14 @@ export function createPreloadStub(
       return Promise.resolve({ updating: [], results: {} });
     },
     onCliUpdates: () => noSubscription('onCliUpdates'),
+    createPracticeFolder: () => {
+      note('createPracticeFolder');
+      return Promise.resolve('/tmp/geniro-stub/practice/shop-website');
+    },
+    removePracticeFolder: () => {
+      note('removePracticeFolder');
+      return Promise.resolve();
+    },
     createConfigProfileDir: (agent, name) => {
       note('createConfigProfileDir');
       return Promise.resolve(`/tmp/geniro-stub/agent-configs/${agent}/${name}`);

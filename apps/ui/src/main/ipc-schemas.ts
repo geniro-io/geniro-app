@@ -24,6 +24,7 @@ import {
   MIN_KEPT_SESSION_IDLE_MINUTES,
   MIN_KEPT_SESSION_LIMIT,
   ONBOARDING_STEP_IDS,
+  PRACTICE_STEP_IDS,
   PROFILE_COLORS,
   SEMANTIC_SEARCH_WINDOW_MAX_DAYS,
   SEMANTIC_SEARCH_WINDOW_MIN_DAYS,
@@ -423,6 +424,28 @@ export const resourceAlertsSchema = z.strictObject({
     .max(1024 * GIB),
 });
 
+const daemonId = z.string().min(1).max(128);
+
+const practiceSchema = z.strictObject({
+  startedAt: z.iso.datetime().nullable(),
+  steps: z.partialRecord(
+    z.enum(PRACTICE_STEP_IDS),
+    z.enum(['done', 'skipped']),
+  ),
+  sample: z.strictObject({
+    folder: absolutePath.nullable(),
+    runIds: z.array(daemonId).max(20),
+    groupIds: z.array(daemonId).max(20),
+    groupIdsAtStart: z.array(daemonId).max(100_000),
+    projectId: daemonId.nullable(),
+    configIds: z.array(daemonId).max(20),
+    teamSlug: z.string().min(1).max(128).nullable(),
+  }),
+  outcome: z.enum(['open', 'removed', 'kept']),
+  panelHidden: z.boolean(),
+  offerShown: z.boolean(),
+});
+
 /**
  * A `Partial<Settings>` patch. `strictObject` rejects unknown keys, so the
  * renderer can't write arbitrary fields into settings.json.
@@ -440,6 +463,7 @@ export const settingsPatchSchema = z.strictObject({
     .nullable()
     .optional(),
   featureGuideShown: z.boolean().optional(),
+  practice: practiceSchema.optional(),
   projectFolder: absolutePath.nullable().optional(),
   recentFolders: z.array(absolutePath).max(10).optional(),
   // Per CLI, and sparse: a CLI with no entry is on its own default profile,
@@ -629,6 +653,7 @@ export const settingsDeepPatchSchema = settingsPatchSchema.extend({
   lessons: lessonsSchema.partial().optional(),
   resourceAlerts: resourceAlertsSchema.partial().optional(),
   sharing: sharingSchema.partial().optional(),
+  practice: practiceSchema.partial().optional(),
 });
 
 /** The fields an agent's settings card may patch: the app-settings copy's whitelist. */

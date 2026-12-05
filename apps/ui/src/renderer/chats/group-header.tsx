@@ -305,6 +305,7 @@ export const GroupHeader = memo(function GroupHeader({
         {editing ? (
           <Input
             ref={inputRef}
+            data-tour="group-rename"
             value={draft}
             disabled={busy}
             aria-label={`Rename ${group.name}`}

@@ -14,6 +14,7 @@ import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import {
+  DEFAULT_PRACTICE,
   DEFAULT_SETTINGS,
   MAX_FAST_ACTIONS,
   type NestedSettingsKey,
@@ -1345,5 +1346,44 @@ describe('patchSettings', () => {
     expect(patched.sidebarCollapsed).toBe(true);
     expect(patched.theme).toBe('dark');
     expect(readSettings()).toEqual(patched);
+  });
+});
+
+describe('practice settings', () => {
+  it('a stored practice survives a read unchanged', () => {
+    const practice = {
+      startedAt: '2026-01-01T00:00:00.000Z',
+      steps: { pin: 'done', color: 'skipped' },
+      sample: {
+        ...DEFAULT_PRACTICE.sample,
+        folder: '/data/practice/shop-website',
+        runIds: ['r1', 'r2'],
+        groupIds: ['g1'],
+        groupIdsAtStart: ['g0'],
+      },
+      outcome: 'open',
+      panelHidden: true,
+      offerShown: true,
+    };
+    writeRaw({ practice });
+
+    expect(readSettings().practice).toEqual(practice);
+  });
+
+  it('an invalid practice costs only that key and falls back to the default', () => {
+    writeRaw({
+      practice: { startedAt: 'yesterday', outcome: 'sideways' },
+      onboardingComplete: true,
+    });
+
+    const settings = readSettings();
+    expect(settings.practice).toEqual(DEFAULT_PRACTICE);
+    expect(settings.onboardingComplete).toBe(true);
+  });
+
+  it('a file without the key reads the default practice', () => {
+    writeRaw({ onboardingComplete: true });
+
+    expect(readSettings().practice).toEqual(DEFAULT_PRACTICE);
   });
 });

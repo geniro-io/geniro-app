@@ -17,6 +17,12 @@ export const GENERAL_SETTINGS = defineSettings('general', {
       'Walk through setup from the first step. Your settings stay as they are.',
     hint: 'Opens the setup you saw on first launch, from its first step: bringing your work in, the tour, agents, profiles, settings and where to start. Every step shows what is set now, and nothing changes unless you change it there. Close setup takes you back at any step.',
   },
+  practice: {
+    label: 'Practice with sample items',
+    description:
+      'Learn to pin, colour and group threads by doing it on sample threads.',
+    hint: 'Makes three sample threads in a folder of their own and opens a practice beside Chats. Each step ticks when you really do it: pin a thread, colour one, put one in a new group. Nothing of yours changes. At the end, or here, Remove sample items deletes only what the practice made.',
+  },
   notifications: {
     label: 'Show system notifications',
     description: 'A banner when an agent asks you something or finishes.',

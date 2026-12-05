@@ -1026,6 +1026,7 @@ export function Chats({
   heldRunIds = NO_HELD_RUNS,
   phoneHomeSignal = 0,
   chatSearchSignal = 0,
+  listRefreshSignal = 0,
   command = null,
   firstLaunchAgent = null,
   onFirstLaunchHandled,
@@ -1151,6 +1152,11 @@ export function Chats({
   phoneHomeSignal?: number;
   /** Bumped by the shell to open the chat search (the title bar's field, ⌘K). */
   chatSearchSignal?: number;
+  /**
+   * Bumped by the shell after it made threads this screen was not told of (the
+   * practice's sample threads): a new run is announced to no list.
+   */
+  listRefreshSignal?: number;
   /** A menu command the shell hands this screen, acted on once per `seq`. */
   command?: ChatCommand | null;
 }): React.JSX.Element {
@@ -10514,6 +10520,15 @@ export function Chats({
       }
     },
   );
+  const listRefreshSeen = useRef(listRefreshSignal);
+  useEffect(() => {
+    if (listRefreshSignal === listRefreshSeen.current) {
+      return;
+    }
+    listRefreshSeen.current = listRefreshSignal;
+    refreshRuns();
+  }, [listRefreshSignal, refreshRuns]);
+
   const homeSignalSeen = useRef(phoneHomeSignal);
   useEffect(() => {
     if (phoneHomeSignal === homeSignalSeen.current) {

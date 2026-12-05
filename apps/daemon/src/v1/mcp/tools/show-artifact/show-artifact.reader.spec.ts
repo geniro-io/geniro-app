@@ -145,12 +145,12 @@ describe('readHostArtifact', () => {
   });
 
   it('reads the kind of page the agent names, and ignores one it does not know', () => {
-    expect(readPage({ title: 'x', html: PAGE, kind: ' Acceptance ' })?.kind).toBe(
-      'acceptance',
-    );
-    expect(readPage({ title: 'x', html: PAGE, kind: 'memo' })).not.toHaveProperty(
-      'kind',
-    );
+    expect(
+      readPage({ title: 'x', html: PAGE, kind: ' Acceptance ' })?.kind,
+    ).toBe('acceptance');
+    expect(
+      readPage({ title: 'x', html: PAGE, kind: 'memo' }),
+    ).not.toHaveProperty('kind');
     expect(readPage({ title: 'x', html: PAGE })).not.toHaveProperty('kind');
   });
 

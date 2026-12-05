@@ -208,7 +208,7 @@ function decisionCard(
       title: 'Otter — ship the badge',
       outcome: { summary, needsYou },
     }),
-  } as unknown as AttentionCard;
+  };
 }
 
 function failedCard(
@@ -242,8 +242,8 @@ function page(
   };
 }
 
-describe('inbox thread card — acceptance (CONTRACT v1, Criteria 1–11)', () => {
-  it('1 · a decision card shows Needs decision, its summary, what it needs from the user, and exactly one primary button, Reply', async () => {
+describe('the Inbox thread card, as the user meets it', () => {
+  it('a decision card shows Needs decision, its summary, what it needs from the user, and exactly one primary button, Reply', async () => {
     const el = await draw(
       decisionCard(
         'r-decision',
@@ -267,7 +267,7 @@ describe('inbox thread card — acceptance (CONTRACT v1, Criteria 1–11)', () =
     expect(slot(primary, 'inbox-card-reply').textContent).toContain('Reply');
   });
 
-  it('2 · a finished card with needsYou "" reads No action needed from you, with Archive as its primary', async () => {
+  it('a finished card with needsYou "" reads No action needed from you, with Archive as its primary', async () => {
     const el = await draw(
       finishedCard('r-finished', {
         outcome: { summary: 'The badge shipped.', needsYou: '' },
@@ -286,7 +286,7 @@ describe('inbox thread card — acceptance (CONTRACT v1, Criteria 1–11)', () =
     );
   });
 
-  it('3 · a finished card whose outcome has no needsYou draws neither needs-you nor no-action', async () => {
+  it('a finished card whose outcome has no needsYou draws neither needs-you nor no-action', async () => {
     const el = await draw(
       finishedCard('r-silent', { outcome: { summary: 'The badge shipped.' } }),
       'r-silent',
@@ -300,7 +300,7 @@ describe('inbox thread card — acceptance (CONTRACT v1, Criteria 1–11)', () =
     expect(el.querySelector('[data-slot="inbox-card-no-action"]')).toBeNull();
   });
 
-  it('4 · the main page comes first, tagged Main with its kind word; a kind-less page reads Page; one page carries no Main tag', async () => {
+  it('the main page comes first, tagged Main with its kind word; a kind-less page reads Page; one page carries no Main tag', async () => {
     const el = await draw(
       finishedCard('r-pages', {
         outcome: { summary: 'The badge shipped.', mainPage: 'acc-1' },
@@ -343,7 +343,7 @@ describe('inbox thread card — acceptance (CONTRACT v1, Criteria 1–11)', () =
     expect(single?.textContent).not.toContain('Main');
   });
 
-  it('5 · a report longer than three lines is folded behind Show full report and unfolds on a press; a report equal to the summary is not drawn', async () => {
+  it('a report longer than three lines is folded behind Show full report and unfolds on a press; a report equal to the summary is not drawn', async () => {
     const report = [
       'The badge is in the footer.',
       'Tests pass on the branch.',
@@ -382,7 +382,7 @@ describe('inbox thread card — acceptance (CONTRACT v1, Criteria 1–11)', () =
     expect(same.querySelector('[data-slot="inbox-card-report"]')).toBeNull();
   });
 
-  it('6 · Dismiss on a finished card sits in the apart group, not the row, and dismisses the finish itself', async () => {
+  it('Dismiss on a finished card sits in the apart group, not the row, and dismisses the finish itself', async () => {
     const dismiss = vi.fn();
     const el = await draw(
       finishedCard('r-dismiss', {
@@ -403,7 +403,7 @@ describe('inbox thread card — acceptance (CONTRACT v1, Criteria 1–11)', () =
     expect(dismiss).toHaveBeenCalledExactlyOnceWith('r-dismiss', null);
   });
 
-  it('7 · Reply opens the reply box inside the card, and sending what is typed calls the thread sender with its run id and text', async () => {
+  it('Reply opens the reply box inside the card, and sending what is typed calls the thread sender with its run id and text', async () => {
     const send = vi.fn(() => Promise.resolve());
     const el = await draw(
       decisionCard(
@@ -447,7 +447,7 @@ describe('inbox thread card — acceptance (CONTRACT v1, Criteria 1–11)', () =
     });
   });
 
-  it('8 · every button in the row has visible text, and New popup is drawn only where the page can pop a thread out', async () => {
+  it('every button in the row has visible text, and New popup is drawn only where the page can pop a thread out', async () => {
     const card = decisionCard(
       'r-labels',
       'Decide on the ship label.',
@@ -473,7 +473,7 @@ describe('inbox thread card — acceptance (CONTRACT v1, Criteria 1–11)', () =
     expect(slot(withPopup, 'inbox-card-popup')).toBeTruthy();
   });
 
-  it('9 · a solo failed card leads with Retry and keeps Archive apart; a team run has no Retry, leads with Reply and has no apart action', async () => {
+  it('a solo failed card leads with Retry and keeps Archive apart; a team run has no Retry, leads with Reply and has no apart action', async () => {
     const onRetry = vi.fn(() => Promise.resolve());
     const solo = await draw(failedCard('f-1'), 'f-1', { onRetry });
     const primary = slot(solo, 'inbox-card-primary');
@@ -493,7 +493,7 @@ describe('inbox thread card — acceptance (CONTRACT v1, Criteria 1–11)', () =
     ).toHaveLength(0);
   });
 
-  it('10 · a finished thread back at work leads with Reply, keeps Open chat and Go to thread, and offers no Archive or Dismiss', async () => {
+  it('a finished thread back at work leads with Reply, keeps Open chat and Go to thread, and offers no Archive or Dismiss', async () => {
     const el = await draw(
       finishedCard('r-resumed', { outcome: { summary: 'The badge shipped.' } }),
       'r-resumed',
@@ -509,7 +509,7 @@ describe('inbox thread card — acceptance (CONTRACT v1, Criteria 1–11)', () =
     expect(el.querySelector('[data-slot="inbox-card-dismiss"]')).toBeNull();
   });
 
-  it('11 · a question card still draws its own answer UI, under a Question status line', async () => {
+  it('a question card still draws its own answer UI, under a Question status line', async () => {
     const el = await draw(
       {
         key: 'request:q:q-1',

@@ -148,6 +148,21 @@ describe('ArtifactStoreService', () => {
       expect(none.ok && none.stored.kind).toBeNull();
     });
 
+    it('reads a kind it does not know in meta.json as none, and keeps the page publishing', async () => {
+      const first = await publish({ id: 'plan', kind: 'plan' });
+      expect(first.ok).toBe(true);
+      const metaPath = join(root, RUN, 'plan', 'meta.json');
+      const meta = JSON.parse(readFileSync(metaPath, 'utf8')) as object;
+      writeFileSync(metaPath, JSON.stringify({ ...meta, kind: 'memo' }));
+
+      const next = await publish({ id: 'plan', html: '<p>step two' });
+
+      expect(next.ok && [next.stored.version, next.stored.kind]).toEqual([
+        2,
+        null,
+      ]);
+    });
+
     it('keeps the OLD version readable, so an older card still opens what it announced', async () => {
       const first = await publish({ id: 'plan' });
       await publish({ id: 'plan', html: '<p>step two' });

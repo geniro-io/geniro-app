@@ -107,7 +107,10 @@ const ThreadOutcomeArgsSchema = z
     main_page: z
       .string()
       .trim()
-      .min(1, 'main_page is empty: name the artifact_id of a page you published, or leave it out')
+      .min(
+        1,
+        'main_page is empty: name the artifact_id of a page you published, or leave it out',
+      )
       .optional(),
   })
   .strict();

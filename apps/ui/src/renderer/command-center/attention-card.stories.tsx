@@ -12,13 +12,13 @@ import {
   ThreadFinishKeysContext,
 } from '../chats/thread-done-context';
 import { ThreadContextReaderContext } from '../chats/thread-question-context';
-import { ThreadArchiveContext } from '../components/thread-archive';
-import { CardLayoutProvider } from '../components/transcript-card';
 import { ThreadReplyContext } from '../chats/thread-reply';
 import {
   ThreadDestinationsContext,
   ThreadOpenContext,
 } from '../chats/thread-title';
+import { ThreadArchiveContext } from '../components/thread-archive';
+import { CardLayoutProvider } from '../components/transcript-card';
 import { AttentionCardBody } from './attention-card';
 
 const READER = stubThreadContextReader(() => Promise.resolve([]), {

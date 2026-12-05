@@ -172,7 +172,11 @@ describe('readThreadOutcomeCall', () => {
       mainPage: 'accept-1',
     });
     expect(
-      readThreadOutcomeCall({ outcome: 'success', summary: 'Ready.', needs_you: '' }),
+      readThreadOutcomeCall({
+        outcome: 'success',
+        summary: 'Ready.',
+        needs_you: '',
+      }),
     ).toMatchObject({ needsYou: '' });
   });
 

@@ -15,6 +15,7 @@ import {
   practiceActive,
   type PracticeFacts,
   practiceSettled,
+  practiceStepView,
   reachedSteps,
   type SampleProjectFacts,
   sampleProjectOf,
@@ -391,5 +392,17 @@ describe('hasSampleItems', () => {
         }),
       ),
     ).toBe(false);
+  });
+});
+
+describe('practiceStepView', () => {
+  it.each([
+    ['pin', 'chats'],
+    ['color', 'chats'],
+    ['group', 'chats'],
+    ['project', 'projects'],
+    ['config', 'chats'],
+  ] as const)('opens "Show me" for %s on %s', (step, view) => {
+    expect(practiceStepView(step)).toBe(view);
   });
 });

@@ -24,6 +24,8 @@ import type {
   ProjectsChangedEvent,
   RunStatusEvent,
 } from '../daemon-client';
+import { PracticeProjectPresetContext } from '../practice/practice-project-preset';
+import type { PracticeProjectPreset } from '../practice/use-practice';
 
 const projectsApi = vi.hoisted(() => ({
   listProjects: vi.fn(),
@@ -272,6 +274,7 @@ async function settle(): Promise<void> {
 
 async function mount(
   props: Partial<React.ComponentProps<typeof Projects>> = {},
+  practicePreset: PracticeProjectPreset | null = null,
 ): Promise<HTMLDivElement> {
   container = document.createElement('div');
   document.body.appendChild(container);
@@ -279,17 +282,19 @@ async function mount(
   await act(async () => {
     root!.render(
       <BeforeSendGuardsContext.Provider value={guards}>
-        <Projects
-          handle={handle}
-          client={null}
-          request={null}
-          onRequestHandled={() => undefined}
-          onProjectShown={() => undefined}
-          onOpenBoard={() => undefined}
-          onOpenTeam={() => undefined}
-          onOpenKnowledge={() => undefined}
-          {...props}
-        />
+        <PracticeProjectPresetContext.Provider value={practicePreset}>
+          <Projects
+            handle={handle}
+            client={null}
+            request={null}
+            onRequestHandled={() => undefined}
+            onProjectShown={() => undefined}
+            onOpenBoard={() => undefined}
+            onOpenTeam={() => undefined}
+            onOpenKnowledge={() => undefined}
+            {...props}
+          />
+        </PracticeProjectPresetContext.Provider>
       </BeforeSendGuardsContext.Provider>,
     );
   });
@@ -2475,5 +2480,41 @@ describe('Projects page', () => {
     });
     expect(page.textContent).not.toContain('the disk is gone');
     expect(page.textContent).toContain(LIST_UNREAD);
+  });
+
+  it('opens New project on the sample folder while the practice waits for its project', async () => {
+    projectsApi.listProjects.mockResolvedValue([]);
+    projectsApi.createProject.mockResolvedValue(
+      aProject({
+        id: 'p9',
+        name: 'Shop website (sample)',
+        folder: '/u/practice/shop-website',
+      }),
+    );
+    await mount(
+      {},
+      { name: 'Shop website (sample)', folder: '/u/practice/shop-website' },
+    );
+
+    await act(async () => {
+      buttonReading('New project').click();
+    });
+    expect(
+      (document.getElementById('new-project-name') as HTMLInputElement).value,
+    ).toBe('Shop website (sample)');
+    expect(document.body.textContent).toContain(
+      'A sample folder Geniro made. Nothing of yours is touched.',
+    );
+    await act(async () => {
+      buttonReading('Create project').click();
+    });
+    await settle();
+
+    expect(projectsApi.createProject).toHaveBeenCalledWith({
+      createProjectDto: expect.objectContaining({
+        name: 'Shop website (sample)',
+        folder: '/u/practice/shop-website',
+      }) as unknown,
+    });
   });
 });

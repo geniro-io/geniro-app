@@ -102,7 +102,7 @@ import {
 } from './practice/practice-panel';
 import { PracticeProjectPresetContext } from './practice/practice-project-preset';
 import { PracticeSampleContext } from './practice/practice-sample-context';
-import { practiceActive } from './practice/practice-steps';
+import { practiceActive, practiceStepView } from './practice/practice-steps';
 import { usePractice } from './practice/use-practice';
 import { useSearchModelFailureNotice } from './settings/search';
 import type { SettingsSection } from './settings/Settings';
@@ -455,8 +455,7 @@ export function App(): React.JSX.Element {
   const showPracticeStep = useLatestCallback(
     (step: PracticeStepId): void => {
       setPracticeSheetOpen(false);
-      const target =
-        step === 'project' ? ('projects' as const) : ('chats' as const);
+      const target = practiceStepView(step);
       setView(target);
       if (
         narrowViewport &&

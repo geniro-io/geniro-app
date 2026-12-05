@@ -1,6 +1,10 @@
 import { describe, expect, it, vi } from 'vitest';
 
-import { readProjectFolders, readRunFolders } from './run-folders';
+import {
+  readFoldersInUse,
+  readProjectFolders,
+  readRunFolders,
+} from './run-folders';
 
 const handle = {
   host: '127.0.0.1',
@@ -113,5 +117,33 @@ describe('readProjectFolders', () => {
     });
 
     expect(await readProjectFolders(handle, malformed)).toBeNull();
+  });
+});
+
+describe('readFoldersInUse', () => {
+  it('answers the folders of runs and of live projects together', async () => {
+    const fetchAll = answering({
+      '/v1/chats': [[run('a', '/work/a')]],
+      '/v1/teams/runs': [[]],
+      '/v1/projects': [[{ id: 'p', name: 'p', folder: '/work/shop' }]],
+    });
+
+    expect(await readFoldersInUse(handle, fetchAll)).toEqual([
+      '/work/a',
+      '/work/shop',
+    ]);
+  });
+
+  it.each([
+    ['the run listing', '/v1/chats'],
+    ['the project listing', '/v1/projects'],
+  ])('answers null when %s is refused', async (_case, refusedPath) => {
+    const fetchAll = vi.fn<typeof fetch>(async (input) =>
+      new URL(String(input)).pathname === refusedPath
+        ? new Response('no', { status: 500 })
+        : Response.json([]),
+    );
+
+    expect(await readFoldersInUse(handle, fetchAll)).toBeNull();
   });
 });

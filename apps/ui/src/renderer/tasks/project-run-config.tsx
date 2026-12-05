@@ -31,7 +31,12 @@ import { Popover } from '../components/ui/popover';
 import { cn } from '../components/ui/utils';
 import type { DaemonApis } from '../daemon-api';
 import { TeamPortraitStack } from '../projects/team-portrait-stack';
-import { targetLabel, targetOf, targetPatch } from './task-target';
+import {
+  namesWhoRuns,
+  targetLabel,
+  targetOf,
+  targetPatch,
+} from './task-target';
 import { useRunConfigVocabulary } from './use-run-config-vocabulary';
 
 /** What this control may change about a project — its run defaults, only. */
@@ -177,8 +182,7 @@ export function ProjectRunConfig({
     configDir: project.configDir,
   });
 
-  const runSet =
-    teamSlug !== null || (project.agentKind !== null && project.model !== null);
+  const runSet = namesWhoRuns(project);
   const label = targetLabel(target, teams);
   const teamPortrait =
     teamSlug === null

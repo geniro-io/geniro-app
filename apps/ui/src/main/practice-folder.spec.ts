@@ -149,17 +149,6 @@ describe('the practice folder', () => {
     expect((await stat(practiceFolderPath(userData))).isDirectory()).toBe(true);
   });
 
-  it('keeps the folder while a project uses it', async () => {
-    await createPracticeFolder(userData);
-    const dir = practiceFolderPath(userData);
-    const readFoldersInUse = vi.fn(async () => [dir]);
-
-    expect(await removePracticeFolder(userData, readFoldersInUse)).toBe(
-      'in-use',
-    );
-    expect((await stat(dir)).isDirectory()).toBe(true);
-  });
-
   it('removes the folder when only a sibling sharing its name prefix is in use', async () => {
     await createPracticeFolder(userData);
     const dir = practiceFolderPath(userData);

@@ -145,3 +145,16 @@ export async function readProjectFolders(
     return null;
   }
 }
+
+/** Every folder a thread, a team run or a live project uses, or null when either listing could not answer in full. */
+export async function readFoldersInUse(
+  handle: DaemonHandle,
+  fetchFrom: typeof fetch = fetch,
+  timeoutMs = FETCH_TIMEOUT_MS,
+): Promise<string[] | null> {
+  const [runs, projects] = await Promise.all([
+    readRunFolders(handle, fetchFrom, timeoutMs),
+    readProjectFolders(handle, fetchFrom, timeoutMs),
+  ]);
+  return runs === null || projects === null ? null : [...runs, ...projects];
+}

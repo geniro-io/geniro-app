@@ -195,11 +195,6 @@ function configTarget(
   );
 }
 
-/**
- * Where the step's next move is in the window as it stands: the deepest open
- * menu row or dialog control first, the way into the right page last, null
- * when none of them is on screen.
- */
 /** The bubble's line when nothing the step needs is on screen. */
 export function coachFallbackText(
   step: PracticeStepId,
@@ -216,6 +211,11 @@ export function coachFallbackText(
   return `Open Chats and find “${context.title ?? 'the sample thread'}” in the list.`;
 }
 
+/**
+ * Where the step's next move is in the window as it stands: the deepest open
+ * menu row or dialog control first, the way into the right page last, null
+ * when none of them is on screen.
+ */
 export function coachTarget(
   step: PracticeStepId,
   context: CoachContext,

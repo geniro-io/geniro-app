@@ -128,7 +128,7 @@ import { readPullRequestsByRef } from './pull-requests';
 import { readFileLines } from './read-file-lines';
 import type { RemoteAccess } from './remote/remote-access';
 import { revealPath } from './reveal-path';
-import { readProjectFolders, readRunFolders } from './run-folders';
+import { readFoldersInUse } from './run-folders';
 import { saveArtifact } from './save-artifact';
 import { saveChatExport } from './save-chat-export';
 import { saveKnowledgeExport } from './save-knowledge-export';
@@ -667,16 +667,9 @@ export function registerIpc(
   );
   handle(IPC.removePracticeFolder, ALLOW_REMOTELY, () => {
     const daemon = supervisor.getHandle();
-    return removePracticeFolder(app.getPath('userData'), async () => {
-      if (daemon === null) {
-        return null;
-      }
-      const [runs, projects] = await Promise.all([
-        readRunFolders(daemon),
-        readProjectFolders(daemon),
-      ]);
-      return runs === null || projects === null ? null : [...runs, ...projects];
-    });
+    return removePracticeFolder(app.getPath('userData'), () =>
+      daemon === null ? Promise.resolve(null) : readFoldersInUse(daemon),
+    );
   });
 
   // Allowed remotely for the updater's reason: what runs is the vendor's fixed

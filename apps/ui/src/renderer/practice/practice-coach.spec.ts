@@ -2,7 +2,11 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { GROUP_COLOR_LABEL } from '../chats/run-group';
-import { type CoachContext, coachTarget } from './practice-coach';
+import {
+  type CoachContext,
+  coachFallbackText,
+  coachTarget,
+} from './practice-coach';
 
 const BOX = { width: 40, height: 20, top: 10, left: 10, bottom: 30, right: 50 };
 
@@ -201,4 +205,77 @@ describe('coachTarget', () => {
     expect(target?.element.dataset.tour).toBe('config-save');
     expect(target?.text).toBe('Press Done to save it.');
   });
+});
+
+describe('the ways into the project and configuration steps', () => {
+  const none: CoachContext = { runId: null, title: null, projectName: null };
+  const named: CoachContext = { ...none, projectName: 'Shop website (sample)' };
+
+  it.each([
+    [
+      'Projects in the rail',
+      'project' as const,
+      none,
+      '<a data-tour="nav-projects">Projects</a><a data-tour="nav-more">More</a>',
+      'Open Projects.',
+    ],
+    [
+      'More on a phone, where the rail is gone',
+      'project' as const,
+      none,
+      '<a data-tour="nav-more">More</a>',
+      'Tap More, then Projects.',
+    ],
+    [
+      "the sample project's Runs as while it names no model",
+      'project' as const,
+      named,
+      '<button data-tour="project-run-config" data-run-set="false">Runs as</button>',
+      'Open Runs as and pick an agent and a model.',
+    ],
+    [
+      'the arrow beside New chat',
+      'config' as const,
+      named,
+      '<button data-tour="new-chat-menu">v</button><a data-tour="nav-chats">Chats</a>',
+      'Open the arrow beside New chat.',
+    ],
+    [
+      'Chats when the list is not on screen',
+      'config' as const,
+      named,
+      '<a data-tour="nav-chats">Chats</a>',
+      'Open Chats.',
+    ],
+  ])('points at %s', (_case, step, context, markup, text) => {
+    html(markup);
+
+    expect(coachTarget(step, context)?.text).toBe(text);
+  });
+
+  it('points at New configuration… in the open menu before the arrow', () => {
+    html('<button data-tour="new-chat-menu">v</button>');
+    menu('Manage configurations…', 'New configuration…');
+
+    const target = coachTarget('config', named);
+
+    expect(label(target)).toBe('New configuration…');
+    expect(target?.beside).toBe(true);
+  });
+
+  it.each([
+    ['project' as const, none, 'Open Projects.'],
+    ['project' as const, named, 'Open “Shop website (sample)” in Projects.'],
+    ['config' as const, named, 'Open Chats.'],
+    [
+      'pin' as const,
+      { ...none, title: 'Fix the login bug' },
+      'Open Chats and find “Fix the login bug” in the list.',
+    ],
+  ])(
+    'says where to go for %s when nothing is on screen',
+    (step, context, text) => {
+      expect(coachFallbackText(step, context)).toBe(text);
+    },
+  );
 });

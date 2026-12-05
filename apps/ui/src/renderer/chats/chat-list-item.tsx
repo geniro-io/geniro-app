@@ -761,7 +761,6 @@ export const ChatListItem = memo(function ChatListItem({
             {label}
           </RowText>
         )}
-        {sample && !editing ? <Tag>{PRACTICE_SAMPLE_TAG}</Tag> : null}
         {isTeam ? <TeamMark /> : null}
         {archived ? <ArchivedMark /> : null}
         {pinned ? (
@@ -877,6 +876,11 @@ export const ChatListItem = memo(function ChatListItem({
         gap={1.5}
         data-slot="chat-row-labels"
         className="min-h-[16px] pl-[22px] text-[12px] text-muted-foreground">
+        {sample ? (
+          <Tag data-slot="chat-row-sample" className="h-[16px]">
+            {PRACTICE_SAMPLE_TAG}
+          </Tag>
+        ) : null}
         <RowText data-slot="chat-row-sub" className="flex-1">
           <span data-slot="agent-kind">
             {threadAgentLabel(

@@ -1865,6 +1865,22 @@ describe('ChatListItem — the time room a working row keeps on a phone', () => 
       expect(row.textContent).toContain('Sample');
     });
 
+    it('puts the sample tag first on the second line, leaving the title line to the name', async () => {
+      const container = await mount(
+        <PracticeSampleContext.Provider value={new Set(['run-1'])}>
+          <ChatListItem {...props()} />
+        </PracticeSampleContext.Provider>,
+      );
+      const labels = container.querySelector('[data-slot="chat-row-labels"]')!;
+      const label = container.querySelector('[data-slot="chat-row-label"]')!;
+
+      expect(labels.firstElementChild?.getAttribute('data-slot')).toBe(
+        'chat-row-sample',
+      );
+      expect(labels.firstElementChild?.textContent).toBe('Sample');
+      expect(label.parentElement?.textContent).not.toContain('Sample');
+    });
+
     it('leaves a thread the practice did not make untagged', async () => {
       const container = await mount(
         <PracticeSampleContext.Provider value={new Set(['other'])}>

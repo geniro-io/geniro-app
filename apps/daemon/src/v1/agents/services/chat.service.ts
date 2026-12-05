@@ -275,6 +275,7 @@ import {
   threadMessagesPrompt,
   threadMessagesRow,
 } from '../utils/thread-message-text';
+import { toolActivityLabel } from '../utils/tool-activity-label';
 import {
   ANSWERABILITY_KINDS,
   unanswerablePayload,
@@ -7241,7 +7242,7 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
       let heldOnUnit: 'command' | undefined;
       /**
        * The MAIN thread's tool calls that have started and not yet returned,
-       * `id → name`, newest last (a `Map` keeps insertion order).
+       * `id → { name, label }`, newest last (a `Map` keeps insertion order).
        *
        * A running tool is the most specific thing the run can be said to be
        * doing, so it wins over the background tally: without this a delegate
@@ -7257,7 +7258,7 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
        * the names is what lets the announce fall back to a tool that IS still
        * running instead of to silence.
        */
-      const openMainTools = new Map<string, string>();
+      const openMainTools = new Map<string, { name: string; label: string }>();
       /**
        * What to say while the main thread still has tools out: the most
        * recently STARTED one that has not returned.
@@ -7275,14 +7276,14 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
         adapter.getConfig().subagents.launchToolNames,
       );
       const runningToolActivity = (): string | null => {
-        const names = [...openMainTools.values()];
-        if (names.length === 0) {
+        const calls = [...openMainTools.values()];
+        if (calls.length === 0) {
           return null;
         }
-        if (names.every((name) => launchToolNames.has(name))) {
-          return heldActivity(names.length);
+        if (calls.every(({ name }) => launchToolNames.has(name))) {
+          return heldActivity(calls.length);
         }
-        return `running ${names[names.length - 1]}`;
+        return calls[calls.length - 1]?.label ?? null;
       };
       /**
        * What to say when the MAIN thread is not itself running a tool: either
@@ -8525,7 +8526,14 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
               // announced when the delegating tool call started — waiting on
               // its sub-agents — which stands until the parent itself does
               // something else.
-              openMainTools.set(event.id, event.name);
+              openMainTools.set(event.id, {
+                name: event.name,
+                label: toolActivityLabel(
+                  event.name,
+                  event.input,
+                  hostServerName,
+                ),
+              });
               if (isHostExecuteCall(hostServerName, event.name)) {
                 this.openExecuteCalls.set(runId, [
                   ...(this.openExecuteCalls.get(runId) ?? []),

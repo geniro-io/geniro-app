@@ -445,6 +445,12 @@ export function App(): React.JSX.Element {
     }
   }, [coachStep, practice.practice]);
 
+  useEffect(() => {
+    if (!narrowViewport) {
+      setPracticeSheetOpen(false);
+    }
+  }, [narrowViewport]);
+
   const showPracticeStep = useLatestCallback(
     (step: PracticeStepId): void => {
       setPracticeSheetOpen(false);

@@ -89,10 +89,24 @@ function PracticeRing({
       <span className="absolute inset-0 flex items-center justify-center text-[10.5px] font-semibold tabular-nums text-foreground">
         {done}
       </span>
+    </span>
+  );
+}
+
+function PracticeTitle({
+  reward,
+}: {
+  reward: PracticeReward | null;
+}): React.JSX.Element {
+  return (
+    <span className="relative w-fit text-[13px] font-semibold text-foreground">
+      Practice
       {reward !== null ? (
         <span
+          key={reward.key}
           aria-hidden="true"
-          className="practice-plus pointer-events-none absolute -top-[6px] left-full ml-[2px] text-[13px] font-bold text-success">
+          data-slot="practice-plus"
+          className="practice-plus pointer-events-none absolute top-0 left-full ml-[6px] text-[13px] font-bold text-success">
           +1
         </span>
       ) : null}
@@ -189,7 +203,6 @@ function StepList({
               {state === 'skipped' ? (
                 <Button
                   variant="ghost"
-                  className="h-[24px]"
                   title={`Go back to ${step.title.toLowerCase()}`}
                   onClick={() => controller.undoSkip(step.id)}>
                   Do it
@@ -355,8 +368,8 @@ function PracticeEnd({
         You tried the thread basics
       </p>
       <p className="mt-[2px] text-[12.5px] leading-[18px] text-muted-foreground">
-        Keep the sample threads to play with, or remove them. Only what the
-        practice made is removed.
+        Keep the sample threads to play with, or remove them now or later from
+        Settings → General. Only what the practice made is removed.
       </p>
       <ul
         className="mt-[8px] flex flex-wrap gap-[6px]"
@@ -381,13 +394,8 @@ function PracticeEnd({
         ))}
       </ul>
       <div className="mt-[10px] flex flex-wrap gap-[6px]">
-        <Button title="See what goes, then remove it" onClick={removal.ask}>
-          Remove sample items
-        </Button>
-        <Button
-          variant="secondary"
-          title="Keep the sample threads; Settings → General can remove them later"
-          onClick={controller.keep}>
+        <Button onClick={removal.ask}>Remove sample items</Button>
+        <Button variant="secondary" onClick={controller.keep}>
           Keep them
         </Button>
       </div>
@@ -410,9 +418,7 @@ function PanelHeader({
         reward={controller.reward}
       />
       <span className="flex min-w-0 flex-1 flex-col">
-        <span className="text-[13px] font-semibold text-foreground">
-          Practice
-        </span>
+        <PracticeTitle reward={controller.reward} />
         <span
           data-slot="practice-progress"
           className="text-[12px] leading-[16px] text-muted-foreground">
@@ -504,13 +510,11 @@ export function PracticePhoneBar({
       <button
         type="button"
         aria-label="Open practice"
-        className="flex h-[52px] w-full items-center gap-[10px] rounded-xl bg-card px-[12px] text-left shadow-[0_0_0_1px_var(--border)] focus-outline"
+        className="flex h-[52px] w-full items-center gap-[10px] rounded-xl bg-card px-[12px] text-left shadow-[0_0_0_1px_var(--border)] transition-colors duration-fast ease-standard is-hover:bg-accent focus-outline"
         onClick={() => onSheetOpenChange(true)}>
         <PracticeRing done={doneCount(practice)} reward={reward} size={28} />
         <span className="flex min-w-0 flex-1 flex-col">
-          <span className="text-[13px] font-semibold text-foreground">
-            Practice
-          </span>
+          <PracticeTitle reward={reward} />
           <span
             key={reward?.key ?? 'line'}
             data-slot="practice-phone-line"

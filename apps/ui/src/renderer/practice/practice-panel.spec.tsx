@@ -157,6 +157,9 @@ describe('PracticeColumn', () => {
     expect(
       container.querySelector('[data-slot="practice-result"]')?.textContent,
     ).toBe('Pinned. It stays first in its group.');
+    const plus = container.querySelector('[data-slot="practice-plus"]');
+    expect(plus?.parentElement?.textContent).toBe('Practice+1');
+    expect(plus?.closest('[data-slot="practice-ring"]')).toBeNull();
   });
 
   it('shows no end section while a step is open', async () => {

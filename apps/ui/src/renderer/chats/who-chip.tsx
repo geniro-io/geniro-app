@@ -235,11 +235,10 @@ export function WhoChip({
     : target === undefined
       ? (settings?.agentKind ?? null)
       : targetAgentKind(target);
-  const firstTo =
-    isTeam && firstMessageOf !== null ? `first to ${firstMessageOf}` : null;
+  const lead = isTeam ? firstMessageOf : null;
   const modelText =
     model ??
-    firstTo ??
+    lead ??
     (settings === undefined
       ? null
       : settings.model === null
@@ -419,7 +418,7 @@ export function WhoChip({
             className={cn(
               'min-w-0 truncate',
               model === undefined &&
-                (firstTo !== null || settings?.model === null) &&
+                (lead !== null || settings?.model === null) &&
                 'text-muted-foreground',
             )}>
             {modelText}

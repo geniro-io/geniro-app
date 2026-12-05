@@ -416,9 +416,10 @@ describe('WhoChip', () => {
     expect(onTargetChange).toHaveBeenCalledWith('cursor-agent');
   });
 
-  it('names the first-message member after the team on the chip', () => {
+  it('names the lead after the team on the chip, with no trigger wording', () => {
     const el = render({ target: 'team:dev-team', firstMessageOf: 'Mira' });
-    expect(chip(el).textContent).toContain('first to Mira');
+    expect(chip(el).textContent).toContain('Mira');
+    expect(chip(el).textContent).not.toContain('first to');
   });
 
   it('says no agent or team matches a search that finds nothing', () => {

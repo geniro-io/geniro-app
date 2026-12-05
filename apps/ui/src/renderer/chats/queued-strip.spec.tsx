@@ -213,6 +213,26 @@ describe('QueuedStrip', () => {
     }
   });
 
+  it('lets the when-note give way before the message on a narrow row', () => {
+    const el = render(
+      <QueuedStrip
+        {...base}
+        messages={[message('a', 'Also check the failing lint job')]}
+        steerUnavailableReason={null}
+        steerStatus={null}
+        onEdit={noop}
+        onRemove={noop}
+        onReorder={noop}
+        onSteer={noop}
+      />,
+    );
+    const when = el.querySelector('[data-slot="queued-when"]')!;
+    expect(when.classList).toContain('truncate');
+    expect(when.classList).not.toContain('shrink-0');
+    const text = el.querySelector('[title="Also check the failing lint job"]')!;
+    expect(text.classList).toContain('min-w-[6rem]');
+  });
+
   it('summarises the queue as a counter beside a Pause action, on the shelf', () => {
     const el = render(
       <QueueSummary count={2} paused={false} onTogglePause={noop} />,

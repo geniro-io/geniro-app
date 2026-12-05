@@ -420,7 +420,9 @@ export function QueuedStrip({
                   }}>
                   <GripVertical className="size-3 shrink-0" />
                 </Button>
-                <span className="min-w-0 flex-1 truncate" title={message.text}>
+                <span
+                  className="min-w-[6rem] flex-1 truncate"
+                  title={message.text}>
                   {label}
                 </span>
                 {message.text && imageCount > 0 ? (
@@ -460,7 +462,14 @@ export function QueuedStrip({
                   // which says which row is next by being the one that offers
                   // the press — and a note beside a button that names the same
                   // fact is the queue strip saying it twice on one line.
-                  <span className="shrink-0 text-[11.5px] text-hint">
+                  <span
+                    data-slot="queued-when"
+                    title={
+                      index === 0
+                        ? 'sends when the turn ends'
+                        : 'after the first'
+                    }
+                    className="min-w-0 truncate text-[11.5px] text-hint">
                     {index === 0
                       ? 'sends when the turn ends'
                       : 'after the first'}

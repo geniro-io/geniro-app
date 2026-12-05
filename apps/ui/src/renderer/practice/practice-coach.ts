@@ -91,16 +91,21 @@ function rowTarget(runId: string, title: string): CoachTarget | null {
     : { element: row, text: `Right-click “${title}” to open its menu.` };
 }
 
-function tourTarget(name: string): HTMLElement | null {
-  for (const element of document.querySelectorAll<HTMLElement>(
-    `[data-tour="${name}"]`,
-  )) {
+function firstVisible(selector: string): HTMLElement | null {
+  for (const element of document.querySelectorAll<HTMLElement>(selector)) {
     if (visible(element)) {
       return element;
     }
   }
   return null;
 }
+
+function tourTarget(name: string): HTMLElement | null {
+  return firstVisible(`[data-tour="${name}"]`);
+}
+
+const CONFIG_PROJECT_FIELD =
+  '[aria-label="Project this configuration binds its runs to"]';
 
 function tourStep(name: string, text: string): CoachTarget | null {
   const element = tourTarget(name);
@@ -170,7 +175,7 @@ function configTarget(
     if (name instanceof HTMLInputElement && name.value.trim() === '') {
       return { element: name, text: 'Name it, for example Quick fix.' };
     }
-    const project = tourTarget('config-project');
+    const project = firstVisible(CONFIG_PROJECT_FIELD);
     if (
       project !== null &&
       context.projectName !== null &&
@@ -181,7 +186,7 @@ function configTarget(
         text: `Pick “${context.projectName}” as its project.`,
       };
     }
-    return { element: save, text: 'Press Save.' };
+    return { element: save, text: 'Press Done to save it.' };
   }
   return (
     option(['New configuration…'], 'Choose New configuration….') ??

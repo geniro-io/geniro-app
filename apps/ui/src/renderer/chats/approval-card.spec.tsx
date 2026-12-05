@@ -3565,14 +3565,13 @@ describe('ApprovalCard in the gallery layout', () => {
     ],
   };
 
-  it('draws the question actions in the footer bar, the refusal last and pushed to its far end, then the age', () => {
+  it('draws the question actions in the footer bar, the refusal last and pushed to its far end, with no age of its own', () => {
     const el = render(
       <CardLayoutProvider value="gallery">
         <ApprovalCard
           toolName="AskUserQuestion"
           {...cardRow(ONE_QUESTION)}
           verdict={null}
-          age="4h"
           onRespond={vi.fn()}
         />
       </CardLayoutProvider>,
@@ -3587,9 +3586,10 @@ describe('ApprovalCard in the gallery layout', () => {
       'Decline',
     ]);
     expect(actions[1]!.className).toContain('ml-auto');
-    expect(footer.lastElementChild!.getAttribute('data-slot')).toBe(
-      'transcript-card-age',
-    );
+    expect(footer.lastElementChild).toBe(actions[1]);
+    expect(
+      footer.querySelector('[data-slot="transcript-card-age"]'),
+    ).toBeNull();
   });
 
   it('draws no fold control on an answered question, where the chat keeps one', () => {

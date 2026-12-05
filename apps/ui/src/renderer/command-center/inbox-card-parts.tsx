@@ -1,3 +1,4 @@
+import { cva } from 'class-variance-authority';
 import {
   BadgeCheck,
   Bot,
@@ -6,6 +7,7 @@ import {
   Columns2,
   File,
   FileText,
+  Flag,
   ListTodo,
   type LucideIcon,
   MousePointerClick,
@@ -26,7 +28,7 @@ import { CARD_BUTTON_CLASS } from '../components/card-hover';
 import type { ThreadIdentity } from '../components/thread-head';
 import { PullRequestLabel } from '../components/thread-labels';
 import { PaletteDot } from '../components/ui/palette-dot';
-import { Tag } from '../components/ui/tag';
+import { Tag, type TagHue } from '../components/ui/tag';
 import { cn } from '../components/ui/utils';
 import { ATTENTION_GROUP_LOOK } from './attention-kinds';
 import type { AttentionGroup } from './use-attention-cards';
@@ -116,7 +118,8 @@ export function InboxCardTop({
   );
 }
 
-const SECTION_LABEL_CLASS = 'text-[12px] font-medium text-muted-foreground';
+const SECTION_LABEL_CLASS =
+  'flex items-center gap-[5px] text-[11.5px] font-semibold tracking-[.02em] text-muted-foreground';
 
 /**
  * What happened and what is needed from the user: the agent's own summary,
@@ -151,12 +154,12 @@ export function InboxCardOutcome({
               text={summary.text}
               lines={3}
               slot="inbox-card-summary"
-              className="text-[15.5px] leading-6 text-foreground"
+              className="text-[15.5px] leading-[1.45] text-foreground"
               toggleClassName="text-[12px]"
               memoryKey={memoryKey}
             />
           ) : (
-            <p className="text-[15.5px] leading-6 text-foreground">
+            <p className="text-[15.5px] leading-[1.45] text-foreground">
               {summary.text}
             </p>
           )}
@@ -174,8 +177,11 @@ export function InboxCardOutcome({
           data-slot="inbox-card-needs-you"
           className="relative flex min-w-0 flex-col gap-1 rounded-lg bg-attention-soft py-[10px] pr-[12px] pl-[14px]">
           <AttentionBar inset="card" />
-          <h4 className={SECTION_LABEL_CLASS}>Needs your decision</h4>
-          <p className="text-[16px] leading-6 font-semibold text-foreground">
+          <h4 className={SECTION_LABEL_CLASS}>
+            <Flag aria-hidden="true" className="size-[13px] text-attention" />
+            Needs your decision
+          </h4>
+          <p className="text-[16px] leading-[1.4] font-semibold text-foreground">
             {asked}
           </p>
         </section>
@@ -184,15 +190,35 @@ export function InboxCardOutcome({
   );
 }
 
-const PAGE_KIND: Record<ArtifactKind, { word: string; icon: LucideIcon }> = {
-  plan: { word: 'Plan', icon: ListTodo },
-  report: { word: 'Report', icon: FileText },
-  acceptance: { word: 'Acceptance report', icon: BadgeCheck },
-  review: { word: 'Review', icon: SearchCheck },
-  comparison: { word: 'Comparison', icon: Columns2 },
-  prototype: { word: 'Prototype', icon: MousePointerClick },
-  other: { word: 'Page', icon: File },
+const PAGE_KIND: Record<
+  ArtifactKind,
+  { word: string; icon: LucideIcon; hue: TagHue }
+> = {
+  plan: { word: 'Plan', icon: ListTodo, hue: 'sky' },
+  report: { word: 'Report', icon: FileText, hue: 'neutral' },
+  acceptance: { word: 'Acceptance report', icon: BadgeCheck, hue: 'green' },
+  review: { word: 'Review', icon: SearchCheck, hue: 'sky' },
+  comparison: { word: 'Comparison', icon: Columns2, hue: 'violet' },
+  prototype: { word: 'Prototype', icon: MousePointerClick, hue: 'violet' },
+  other: { word: 'Page', icon: File, hue: 'neutral' },
 };
+
+/** A page's kind tile: the kind's hue on its soft ground and its glyph, grey for a plain page. */
+const pageTile = cva(
+  'flex size-[34px] shrink-0 items-center justify-center rounded-md [&>svg]:size-[18px]',
+  {
+    variants: {
+      hue: {
+        sky: 'bg-info-soft text-info',
+        green: 'bg-success-soft text-success',
+        violet: 'bg-violet-soft text-violet',
+        caramel: 'bg-attention-soft text-attention',
+        crimson: 'bg-destructive-soft text-destructive',
+        neutral: 'bg-muted text-muted-foreground',
+      },
+    },
+  },
+);
 
 const PLAIN_PAGE = PAGE_KIND.other;
 
@@ -235,13 +261,19 @@ function PageButton({
         )}>
         <span
           aria-hidden="true"
-          className="flex size-9 shrink-0 items-center justify-center rounded-md bg-accent text-muted-foreground [&>svg]:size-[18px]">
+          data-slot="inbox-card-page-tile"
+          data-hue={look.hue}
+          className={pageTile({ hue: look.hue })}>
           <Icon />
         </span>
         <span className="flex min-w-0 flex-1 flex-col">
           <span className="flex min-w-0 items-center gap-1.5 text-[12px] leading-4 text-muted-foreground">
             <span className="truncate">{look.word}</span>
-            {main ? <Tag data-slot="inbox-card-page-main">Main</Tag> : null}
+            {main ? (
+              <Tag variant="solid" data-slot="inbox-card-page-main">
+                Main
+              </Tag>
+            ) : null}
           </span>
           <span className="line-clamp-2 text-[14px] leading-5 font-medium text-foreground">
             {page.title}

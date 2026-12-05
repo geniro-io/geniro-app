@@ -214,8 +214,13 @@ function decisionCard(
 function failedCard(
   runId: string,
   teamId: string | null = null,
+  options: BoardCardOptions = {},
 ): AttentionCard {
-  const card = boardCard(runId, { status: 'failed', title: 'Flaky e2e' });
+  const card = boardCard(runId, {
+    status: 'failed',
+    title: 'Flaky e2e',
+    ...options,
+  });
   return {
     key: `failed:${runId}`,
     at: null,
@@ -524,20 +529,44 @@ describe('the Inbox thread card, as the user meets it', () => {
     ).toHaveLength(0);
   });
 
-  it('a finished thread back at work leads with Reply, keeps Open chat and Go to thread, and offers no Archive or Dismiss', async () => {
+  it("a failed card's What happened says why the thread failed, never the user's own message, and is left out when no error says", async () => {
+    const said = await draw(
+      failedCard('f-why', null, {
+        activity: 'Sync the price table from the vendor feed.',
+        failure: 'Run interrupted — the CLI exited with code 1.',
+      }),
+      'f-why',
+    );
+    const happened = slot(said, 'inbox-card-what-happened');
+    expect(happened.textContent).toContain(
+      'Run interrupted — the CLI exited with code 1.',
+    );
+    expect(said.textContent).not.toContain('Sync the price table');
+
+    const silent = await draw(
+      failedCard('f-silent', null, {
+        activity: 'Sync the price table from the vendor feed.',
+      }),
+      'f-silent',
+    );
+    expect(
+      silent.querySelector('[data-slot="inbox-card-what-happened"]'),
+    ).toBeNull();
+    expect(silent.textContent).not.toContain('Sync the price table');
+  });
+
+  it('a finished card keeps its own actions whatever the live status says; the board takes it out while the thread works', async () => {
     const el = await draw(
-      finishedCard('r-resumed', { outcome: { summary: 'The badge shipped.' } }),
-      'r-resumed',
+      finishedCard('r-working', { outcome: { summary: 'The badge shipped.' } }),
+      'r-working',
       { identity: WORKING_THREAD },
     );
 
-    const primary = slot(el, 'inbox-card-primary');
-    expect(primary.querySelectorAll('button')).toHaveLength(1);
-    expect(slot(primary, 'inbox-card-reply').textContent).toContain('Reply');
-    expect(slot(el, 'inbox-card-open-chat').textContent?.trim()).toBeTruthy();
-    expect(slot(el, 'inbox-card-go').textContent?.trim()).toBeTruthy();
-    expect(el.querySelector('[data-slot="inbox-card-archive"]')).toBeNull();
-    expect(el.querySelector('[data-slot="inbox-card-dismiss"]')).toBeNull();
+    expect(
+      slot(slot(el, 'inbox-card-primary'), 'inbox-card-archive').textContent,
+    ).toContain('Archive');
+    expect(slot(el, 'inbox-card-reply').textContent).toContain('Reply');
+    expect(slot(el, 'inbox-card-dismiss').textContent).toContain('Dismiss');
   });
 
   it('a question card still draws its own answer UI, under a Question status line', async () => {
@@ -555,5 +584,23 @@ describe('the Inbox thread card, as the user meets it', () => {
 
     expect(el.querySelector('[data-slot="question-card"]')).not.toBeNull();
     expect(slot(el, 'inbox-card-status').textContent).toContain('Question');
+  });
+
+  it('a question card shows its age once, in the status line, and none beside Decline', async () => {
+    const el = await draw(
+      {
+        key: 'request:q:q-2',
+        at: null,
+        kind: 'question',
+        request: questionRequest('q', 'q-2', {
+          title: 'Fix the login redirect',
+        }),
+      },
+      'q',
+    );
+
+    expect(el.querySelectorAll('[data-slot="inbox-card-age"]')).toHaveLength(1);
+    expect(el.querySelector('[data-slot="transcript-card-age"]')).toBeNull();
+    expect(el.querySelectorAll('time')).toHaveLength(1);
   });
 });

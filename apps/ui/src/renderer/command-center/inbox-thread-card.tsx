@@ -10,7 +10,6 @@ import {
   ThreadReportsContext,
 } from '../chats/thread-done-context';
 import { useThreadDonePages } from '../chats/thread-done-pages';
-import { reopenedKindOf } from '../chats/thread-event-card';
 import { ThreadReplyContext, useThreadReplyParts } from '../chats/thread-reply';
 import { useThreadCardOpeners, useThreadIdentity } from '../chats/thread-title';
 import {
@@ -100,9 +99,8 @@ export function InboxThreadCard({
   const finishKey = useContext(ThreadFinishKeysContext)?.get(runId) ?? null;
   const canReply = useContext(ThreadReplyContext) !== null;
   const reports = useContext(ThreadReportsContext);
-  const reopened = kind !== 'failed' && reopenedKindOf(known) !== null;
   const actions = inboxActionsOf(
-    { kind, archived, reopened },
+    { kind, archived },
     {
       reply: canReply,
       archive: archive !== null,
@@ -128,7 +126,7 @@ export function InboxThreadCard({
   const recorded = nonEmpty(outcome?.summary);
   const fallback =
     kind === 'failed'
-      ? nonEmpty(card.activity)
+      ? nonEmpty(card.failure)
       : nonEmpty(reports?.get(runId) ?? card.report);
   const agentReport = nonEmpty(card.agentReport);
   const fullReport =
@@ -207,6 +205,7 @@ export function InboxThreadCard({
 
   return (
     <TranscriptCard
+      needsYou={kind === 'decision'}
       data-slot="inbox-thread-card"
       data-kind={kind}
       data-run={runId}>

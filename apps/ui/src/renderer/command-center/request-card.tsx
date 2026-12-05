@@ -19,14 +19,11 @@ export function RequestCard({
   request,
   onAnswer,
   headline,
-  age,
 }: {
   request: OpenRequest;
   onAnswer: AnswerRequest;
   /** The gallery's title row, drawn in place of the card's own header. */
   headline?: React.ReactNode;
-  /** The gallery's age line. */
-  age?: string | null;
 }): React.JSX.Element {
   const reader = useContext(ThreadContextReaderContext);
   const payload = request.item.payload as {
@@ -37,7 +34,6 @@ export function RequestCard({
   const card = (
     <ApprovalCard
       headline={headline}
-      age={age}
       toolName={payloadString(request.item.payload, 'toolName') ?? 'tool'}
       input={payload?.input ?? null}
       questions={payload?.questions}

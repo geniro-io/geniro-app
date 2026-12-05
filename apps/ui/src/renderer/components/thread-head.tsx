@@ -342,7 +342,7 @@ export function ThreadActionButton({
   icon: React.ReactNode;
   children: React.ReactNode;
   onClick: (anchor: HTMLButtonElement) => void;
-  /** How it stands among a Needs you gallery card's large footer buttons; without it, or outside the gallery, it is the small quiet press. On a phone every one but the primary is drawn as its icon alone, its words left to the label and tooltip, so a full footer keeps one row. */
+  /** How it stands among a Needs you gallery card's large footer buttons; without it, or outside the gallery, it is the small quiet press, as tall as a phone's touch in the gallery. On a phone every one but the primary is drawn as its icon alone, its words left to the label and tooltip, so a full footer keeps one row. */
   emphasis?: keyof typeof GALLERY_VARIANT;
   /** Its form in a Needs you thread card's action block, which overrides `emphasis`. */
   form?: ThreadActionForm;
@@ -388,7 +388,10 @@ export function ThreadActionButton({
               'shrink-0',
               compact && 'max-sm:w-[44px] max-sm:px-0 [&_svg]:size-4',
             )
-          : 'shrink-0 gap-1 px-2 text-xs text-muted-foreground hover:text-foreground @max-[480px]/foot:px-1.5 [&_svg]:size-3.5'
+          : cn(
+              'shrink-0 gap-1 px-2 text-xs text-muted-foreground hover:text-foreground @max-[480px]/foot:px-1.5 [&_svg]:size-3.5',
+              layout === 'gallery' && GALLERY_ACTION_CLASS,
+            )
       }
       onClick={(event) => onClick(event.currentTarget)}>
       {large ? (

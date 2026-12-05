@@ -196,7 +196,3 @@ export function failedEvent(
     text: oneLine(errorLine),
   });
 }
-
-export function errorLineOf(row: Pick<ItemRow, 'payload'>): string | null {
-  return payloadString(parseJsonColumn(row.payload), 'message');
-}

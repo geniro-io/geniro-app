@@ -1,6 +1,5 @@
 import { useContext } from 'react';
 
-import { formatRelativeTime } from '../chats/relative-time';
 import { SettingsNoticeCard } from '../chats/settings-attention-cards';
 import { ThreadRequestContext } from '../chats/thread-question-card';
 import { useThreadIdentity } from '../chats/thread-title';
@@ -44,12 +43,7 @@ function RequestBody({
     </div>
   );
   return (
-    <RequestCard
-      request={request}
-      onAnswer={onAnswer}
-      headline={headline}
-      age={formatRelativeTime(request.item.createdAt)}
-    />
+    <RequestCard request={request} onAnswer={onAnswer} headline={headline} />
   );
 }
 

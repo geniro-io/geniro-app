@@ -111,9 +111,7 @@ function linkPullRequest(url: string, label: React.ReactNode): React.ReactNode {
  * finished — back at work, waiting on the user, or failed — and null while it
  * is done, idle or in review, or the board does not know it.
  */
-export function reopenedKindOf(
-  known: ThreadIdentity | null,
-): ThreadEventKind | null {
+function reopenedKindOf(known: ThreadIdentity | null): ThreadEventKind | null {
   const status = known?.status ?? null;
   switch (status?.attention) {
     case 'working':

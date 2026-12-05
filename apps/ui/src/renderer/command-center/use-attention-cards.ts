@@ -230,6 +230,8 @@ export type AttentionGroup = Exclude<keyof AttentionCounts, 'total'>;
 export interface AttentionSplitPart {
   group: AttentionGroup;
   count: number;
+  /** "questions", "finished": the kind in words, agreeing with the count. */
+  words: string;
   /** "3 questions", "1 finished". */
   text: string;
 }
@@ -250,8 +252,9 @@ export function attentionSplitParts(
 ): AttentionSplitPart[] {
   return GROUP_WORDS.flatMap(([group, one, many]) => {
     const count = counts[group];
+    const words = count === 1 ? one : many;
     return count > 0
-      ? [{ group, count, text: `${count} ${count === 1 ? one : many}` }]
+      ? [{ group, count, words, text: `${count} ${words}` }]
       : [];
   });
 }

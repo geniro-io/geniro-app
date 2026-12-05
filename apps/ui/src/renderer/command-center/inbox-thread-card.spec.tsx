@@ -48,11 +48,13 @@ const whatHappened = (container: HTMLElement): string =>
     ?.textContent ?? '';
 
 describe('InboxThreadCard with no recorded summary', () => {
-  it("says what a failed thread was doing, from the board's activity line", () => {
-    const card = {
-      ...boardCard('f-1', { status: 'failed', title: 'Flaky e2e' }),
-      activity: 'The e2e run timed out on the login page.',
-    };
+  it('says why a failed thread failed, from its newest error', () => {
+    const card = boardCard('f-1', {
+      status: 'failed',
+      title: 'Flaky e2e',
+      activity: 'Run the e2e suite.',
+      failure: 'The e2e run timed out on the login page.',
+    });
     const container = draw({
       key: 'failed:f-1',
       at: null,

@@ -13,6 +13,8 @@ const tagVariants = cva('inline-flex shrink-0 items-center whitespace-nowrap', {
         'h-[18px] gap-[5px] rounded-sm px-[6px] text-[11px] font-medium leading-none text-muted-foreground',
       type: 'h-[18px] gap-[5px] rounded-sm px-[6px] text-[11px] font-medium leading-none text-foreground',
       kind: 'h-[22px] gap-[6px] rounded-md pl-[6px] pr-[8px] text-[12px]/[16px] font-semibold text-foreground',
+      solid:
+        'h-[18px] gap-[5px] rounded-sm bg-primary px-[6px] text-[11px] font-semibold leading-none text-primary-foreground',
     },
     hue: {
       sky: 'bg-info-soft',
@@ -70,8 +72,9 @@ export type TagProps = Omit<React.ComponentProps<'span'>, 'color'> &
 export type TagTone = Pick<TagProps, 'variant' | 'hue'>;
 
 /**
- * A short label on a row: a neutral word, a memory type with its dot, or a
- * change kind with its icon. Colour is the meaning's: the hue stands on the dot,
+ * A short label on a row: a neutral word, a memory type with its dot, a
+ * change kind with its icon, or one solid word that marks the item it sits on
+ * as the one to open first. Colour is the meaning's: the hue stands on the dot,
  * the icon and the soft ground, never on the words.
  */
 function Tag({
@@ -86,7 +89,10 @@ function Tag({
   return (
     <span
       data-slot="tag"
-      className={cn(tagVariants({ variant, hue: tone }), className)}
+      className={cn(
+        tagVariants({ variant, hue: variant === 'solid' ? null : tone }),
+        className,
+      )}
       {...props}>
       {variant === 'type' ? (
         <span aria-hidden="true" className={markVariants({ hue: tone })} />

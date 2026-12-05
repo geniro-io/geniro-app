@@ -65,21 +65,6 @@ export class CommandCenterTimelineDao extends BaseDao<Item> {
     );
   }
 
-  async errorItems(runIds: readonly string[]) {
-    return this.scoped(runIds, () =>
-      this.em
-        .fork()
-        .getKysely<ChatTextDatabase>({ convertValues: false })
-        .selectFrom('items')
-        .select(['run_id', 'payload', 'created_at'])
-        .where('run_id', 'in', [...runIds])
-        .where('kind', '=', 'error')
-        .where('deleted_at', 'is', null)
-        .orderBy('created_at', 'desc')
-        .execute(),
-    );
-  }
-
   async managerMessages(
     managerRunId: string,
     threadRunIds: readonly string[],

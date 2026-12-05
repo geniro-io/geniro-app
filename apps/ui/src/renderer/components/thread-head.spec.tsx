@@ -217,8 +217,14 @@ describe('ThreadActionButton', () => {
     for (const press of [pressOf('chat', 'primary'), pressOf('gallery')]) {
       expect(press.dataset.emphasis).toBeUndefined();
       expect(press.className).not.toContain('bg-primary');
-      expect(press.className).not.toContain('max-sm:h-[44px]');
       expect(press.querySelector('[data-slot="press-icon"]')).not.toBeNull();
     }
+  });
+
+  it("takes a phone's touch height as the quiet press in the gallery, never in the chat", () => {
+    expect(pressOf('gallery').className).toContain('max-sm:h-[44px]');
+    expect(pressOf('chat', 'primary').className).not.toContain(
+      'max-sm:h-[44px]',
+    );
   });
 });

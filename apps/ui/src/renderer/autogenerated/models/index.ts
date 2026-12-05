@@ -4319,6 +4319,12 @@ export interface CommandCenterCard {
     agentReport: string | null;
     /**
      * 
+     * @type {string}
+     * @memberof CommandCenterCard
+     */
+    failure: string | null;
+    /**
+     * 
      * @type {CommandCenterCardContact}
      * @memberof CommandCenterCard
      */

@@ -1,12 +1,15 @@
 import { ArrowUp } from 'lucide-react';
 
+import { useCardLayout } from '../components/transcript-card';
 import { Button } from '../components/ui/button';
 import { Spinner } from '../components/ui/spinner';
+import { cn } from '../components/ui/utils';
 
 /**
  * The composer's send press: a filled square with the arrow, dimmed while there
  * is nothing to send. The arrow takes the primary's own foreground, because the
- * icon size would otherwise paint it muted.
+ * icon size would otherwise paint it muted. In a gallery card on a phone it
+ * takes the touch size.
  */
 export function SendButton({
   label,
@@ -21,11 +24,15 @@ export function SendButton({
   busy: boolean;
   onClick: () => void;
 }): React.JSX.Element {
+  const gallery = useCardLayout() === 'gallery';
   return (
     <Button
       type="button"
       size="icon"
-      className="size-[30px] shrink-0 rounded-[9px] p-0 text-primary-foreground disabled:bg-accent disabled:text-hint disabled:opacity-100"
+      className={cn(
+        'size-[30px] shrink-0 rounded-[9px] p-0 text-primary-foreground disabled:bg-accent disabled:text-hint disabled:opacity-100',
+        gallery && 'max-sm:size-[44px] max-sm:rounded-[11px]',
+      )}
       aria-label={label}
       aria-disabled={busy}
       disabled={disabled}

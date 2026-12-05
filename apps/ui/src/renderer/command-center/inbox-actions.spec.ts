@@ -39,9 +39,9 @@ type ActionCase = {
 
 function card(
   kind: InboxCardState['kind'],
-  flags: Partial<Pick<InboxCardState, 'archived' | 'reopened'>> = {},
+  flags: Partial<Pick<InboxCardState, 'archived'>> = {},
 ): InboxCardState {
-  return { kind, archived: false, reopened: false, ...flags };
+  return { kind, archived: false, ...flags };
 }
 
 function allow(
@@ -52,11 +52,6 @@ function allow(
 
 describe('inboxActionsOf — the main action of a gallery thread card', () => {
   it.each<ActionCase>([
-    {
-      name: 'a reopened finished card: reply first, no archive or dismiss',
-      state: card('finished', { reopened: true }),
-      expected: { primary: 'reply', row: [...OPENERS], apart: null },
-    },
     {
       name: 'an archived decision: unarchive first, dismiss apart',
       state: card('decision', { archived: true }),
@@ -147,16 +142,6 @@ describe('inboxActionsOf — the main action of a gallery thread card', () => {
       expect(
         inboxActionsOf(card(kind), allow({ dismiss: false })).apart,
       ).toBeNull();
-    },
-  );
-
-  it.each(['decision', 'finished', 'failed'] as const)(
-    'gives a reopened %s card neither archive nor dismiss',
-    (kind) => {
-      const actions = inboxActionsOf(card(kind, { reopened: true }), ALL);
-      const shown = [actions.primary, ...actions.row, actions.apart];
-      expect(shown).not.toContain('archive');
-      expect(shown).not.toContain('dismiss');
     },
   );
 

@@ -315,6 +315,30 @@ describe('attentionCardsOf', () => {
     );
   });
 
+  it('draws no card for a needs-decision thread while it works again, and brings it back once it is done', () => {
+    const outcome = { summary: 'Shipped.', needsYou: 'Merge it.' };
+    expect(
+      kinds(
+        sources({
+          boardCards: [
+            boardCard('merge', {
+              column: 'working',
+              status: 'running',
+              outcome,
+            }),
+          ],
+        }),
+      ),
+    ).toEqual([]);
+    expect(
+      kinds(
+        sources({
+          boardCards: [boardCard('merge', { column: 'done', outcome })],
+        }),
+      ),
+    ).toEqual(['decision']);
+  });
+
   it('draws one card per open request, never a second for its thread', () => {
     expect(
       attentionCardsOf(

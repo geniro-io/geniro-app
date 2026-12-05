@@ -1,5 +1,9 @@
 import { ChevronDown, ChevronUp } from 'lucide-react';
 
+import {
+  GALLERY_ACTION_CLASS,
+  useCardLayout,
+} from '../components/transcript-card';
 import { cn } from '../components/ui/utils';
 import { MarkdownContent } from './markdown-content';
 import { useThreadFlag } from './thread-ui-memory';
@@ -57,6 +61,7 @@ export function ClampedBlock({
   more?: string;
 }): React.JSX.Element {
   const [expanded, setExpanded] = useThreadFlag(memoryKey, false);
+  const gallery = useCardLayout() === 'gallery';
   const clamped = !expanded && long;
   return (
     <div data-slot={slot} data-clamped={clamped ? 'true' : undefined}>
@@ -83,7 +88,12 @@ export function ClampedBlock({
         <button
           type="button"
           data-slot={`${slot}-toggle`}
-          className={cn('mt-1.5', SHOW_MORE_TOGGLE_CLASS, toggleClassName)}
+          className={cn(
+            'mt-1.5',
+            SHOW_MORE_TOGGLE_CLASS,
+            gallery && ['max-sm:mt-0', GALLERY_ACTION_CLASS],
+            toggleClassName,
+          )}
           onClick={() => setExpanded((value) => !value)}>
           <ShowMoreLabel expanded={expanded} more={more} />
         </button>

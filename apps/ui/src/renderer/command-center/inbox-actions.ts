@@ -13,7 +13,6 @@ export type InboxAction =
 export interface InboxCardState {
   kind: InboxCardKind;
   archived: boolean;
-  reopened: boolean;
 }
 
 export interface InboxActions {
@@ -25,9 +24,6 @@ export interface InboxActions {
 const OPENERS: InboxAction[] = ['open-chat', 'new-popup', 'go-to-thread'];
 
 function layoutOf(state: InboxCardState, canRetry: boolean): InboxActions {
-  if (state.reopened) {
-    return { primary: 'reply', row: [...OPENERS], apart: null };
-  }
   if (state.archived) {
     return {
       primary: 'unarchive',

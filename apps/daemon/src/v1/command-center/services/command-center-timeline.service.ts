@@ -17,7 +17,6 @@ import { CommandCenterTimelineDao } from '../dao/command-center-timeline.dao';
 import { cardsByRun, taskRefOf } from '../utils/task-ref';
 import {
   approvalEvent,
-  errorLineOf,
   failedEvent,
   managerMessageEvent,
   outcomeEvent,
@@ -174,16 +173,10 @@ export class CommandCenterTimelineService {
   ): Promise<TimelineCandidate[]> {
     const runs = await this.timeline.failedRuns(threadRunIds);
     const runIds = runs.map((run) => run.id);
-    const [activity, errors] = await Promise.all([
+    const [activity, newestError] = await Promise.all([
       this.items.latestItemAtPerRun(runIds),
-      this.timeline.errorItems(runIds),
+      this.items.newestErrorMessagePerRun(runIds),
     ]);
-    const newestError = new Map<string, string | null>();
-    for (const row of errors) {
-      if (!newestError.has(row.run_id)) {
-        newestError.set(row.run_id, errorLineOf(row));
-      }
-    }
     return runs.flatMap((run) => {
       const at = activity.get(run.id) ?? run.updatedAt;
       return at.getTime() < cutoff.getTime()

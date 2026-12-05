@@ -405,10 +405,9 @@ export function AttentionGallery({
       fullScreen={phone}
       flush
       className={cn(
-        'flex flex-col',
         phone
-          ? 'h-full'
-          : 'max-h-[min(760px,calc(100vh-4rem))] w-[min(1120px,calc(100vw-4rem))] max-w-none',
+          ? 'flex h-full flex-col'
+          : 'grid max-h-[min(760px,calc(100vh-4rem))] w-[min(1120px,calc(100vw-4rem))] max-w-none grid-rows-[auto_minmax(0,1fr)]',
       )}
       title={
         <span
@@ -420,7 +419,7 @@ export function AttentionGallery({
           {split.length === 0 ? null : (
             <span
               data-slot="attention-gallery-split"
-              className="flex min-w-0 items-center gap-[6px] overflow-hidden font-normal">
+              className="flex min-w-0 items-center gap-[6px] font-normal max-sm:flex-wrap sm:overflow-hidden">
               {split.map((part) => {
                 const { hue, icon: Icon } = ATTENTION_GROUP_LOOK[part.group];
                 return (
@@ -430,8 +429,13 @@ export function AttentionGallery({
                     hue={hue}
                     icon={<Icon />}
                     data-group={part.group}
+                    title={part.text}
                     className="font-medium">
-                    {part.text}
+                    {part.count}
+                    <span className={cn(split.length > 1 && 'max-sm:sr-only')}>
+                      {' '}
+                      {part.words}
+                    </span>
                   </Tag>
                 );
               })}

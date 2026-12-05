@@ -21,6 +21,8 @@ export function boardCard(
     attentionAt = null,
     outcome = null,
     agentReport = null,
+    activity = null,
+    failure = null,
   }: {
     column?: CommandCenterCard['column'];
     status?: string;
@@ -31,6 +33,8 @@ export function boardCard(
     attentionAt?: string | null;
     outcome?: FixtureOutcome | null;
     agentReport?: string | null;
+    activity?: string | null;
+    failure?: string | null;
   } = {},
 ): CommandCenterCard {
   return {
@@ -65,9 +69,10 @@ export function boardCard(
     task: null,
     handle: null,
     note: null,
-    activity: null,
+    activity,
     report,
     finishKey,
     agentReport,
+    failure,
   } as unknown as CommandCenterCard;
 }

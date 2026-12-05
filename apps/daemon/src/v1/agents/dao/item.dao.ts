@@ -831,6 +831,46 @@ export class ItemDao extends BaseDao<Item> {
   }
 
   /**
+   * Each run's newest `error` row's message — why a failed thread stopped. A
+   * run with no error row, or whose newest one carries no message, is absent.
+   */
+  async newestErrorMessagePerRun(
+    runIds: readonly string[],
+    txEm?: EntityManager,
+  ): Promise<Map<string, string>> {
+    const db = (txEm ?? this.em.fork()).getKysely<ChatTextDatabase>({
+      convertValues: false,
+    });
+    const newest = new Map<string, string | null>();
+    for (const batch of idBatches([...new Set(runIds)])) {
+      const rows = await db
+        .selectFrom('items')
+        .select(['run_id', 'payload'])
+        .where('run_id', 'in', batch)
+        .where('kind', '=', 'error')
+        .where('deleted_at', 'is', null)
+        .orderBy('seq', 'desc')
+        .orderBy('created_at', 'desc')
+        .execute();
+      for (const row of rows) {
+        if (!newest.has(row.run_id)) {
+          newest.set(
+            row.run_id,
+            payloadString(parseJsonColumn(row.payload), 'message'),
+          );
+        }
+      }
+    }
+    const messages = new Map<string, string>();
+    for (const [runId, message] of newest) {
+      if (message !== null && message.trim() !== '') {
+        messages.set(runId, message);
+      }
+    }
+    return messages;
+  }
+
+  /**
    * When each run's newest transcript row was written — its last ACTIVITY,
    * which no write to the run row can move (`RunWire.lastActivityAt`). The one
    * reading every activity filter shares (`utils/run-activity.ts`). A run with

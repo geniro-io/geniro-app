@@ -3044,6 +3044,8 @@ describe('Settings — every catalog row is drawn on its screen', () => {
       "drawn only once the daemon's tool usage read answers; tool-usage-group.spec.tsx draws it from that read",
     'system-analysis.toolsNeverCalled':
       "drawn only once the daemon's tool usage read answers; tool-usage-group.spec.tsx draws it from that read",
+    'general.practice':
+      'drawn only once the app hands Settings its practice controller; practice-settings-row.spec.tsx draws it',
   };
 
   /** The Settings values a row is drawn from only once they hold a value. */

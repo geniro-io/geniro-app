@@ -516,6 +516,57 @@ export const DEFAULT_RESOURCE_ALERTS: ResourceAlertSettings = {
   minFreeDiskBytes: 10 * 1024 ** 3,
 };
 
+export const PRACTICE_STEP_IDS = ['pin', 'color', 'group'] as const;
+export type PracticeStepId = (typeof PRACTICE_STEP_IDS)[number];
+export type PracticeStepState = 'done' | 'skipped';
+
+/** What the practice created, by id, so removing it touches nothing else. */
+export interface PracticeSample {
+  folder: string | null;
+  runIds: string[];
+  /** Groups a sample thread was first filed into that did not exist when the practice started. */
+  groupIds: string[];
+  /** Every group that existed when the practice started: a group outside it is one the user made. */
+  groupIdsAtStart: string[];
+  projectId: string | null;
+  configIds: string[];
+  teamSlug: string | null;
+}
+
+export interface PracticeProgress {
+  startedAt: string | null;
+  steps: Partial<Record<PracticeStepId, PracticeStepState>>;
+  sample: PracticeSample;
+  outcome: 'open' | 'removed' | 'kept';
+  panelHidden: boolean;
+  offerShown: boolean;
+}
+
+export const EMPTY_PRACTICE_SAMPLE: PracticeSample = {
+  folder: null,
+  runIds: [],
+  groupIds: [],
+  groupIdsAtStart: [],
+  projectId: null,
+  configIds: [],
+  teamSlug: null,
+};
+
+export type PracticeFolderMade =
+  { ok: true; path: string } | { ok: false; error: string };
+
+/** `in-use`: a thread works in the folder; `unchecked`: the daemon could not say. Either way it is kept. */
+export type PracticeFolderRemoval = 'removed' | 'in-use' | 'unchecked';
+
+export const DEFAULT_PRACTICE: PracticeProgress = {
+  startedAt: null,
+  steps: {},
+  sample: EMPTY_PRACTICE_SAMPLE,
+  outcome: 'open',
+  panelHidden: false,
+  offerShown: false,
+};
+
 export interface Settings {
   /**
    * The settings migration this file was last brought up to
@@ -533,6 +584,8 @@ export interface Settings {
    * reads false, which is what opens the guide once after that update.
    */
   featureGuideShown: boolean;
+  /** The hands-on practice on sample items: progress, and what it created. */
+  practice: PracticeProgress;
   /** Absolute path to the user's working project folder (agent cwd). */
   projectFolder: string | null;
   /** Recently used project folders, most recent first (composer suggestions). */
@@ -1008,6 +1061,7 @@ export const NESTED_SETTINGS_KEYS = [
   'lessons',
   'resourceAlerts',
   'sharing',
+  'practice',
 ] as const;
 export type NestedSettingsKey = (typeof NESTED_SETTINGS_KEYS)[number];
 
@@ -1037,6 +1091,7 @@ export const DEFAULT_SETTINGS: Settings = {
   onboardingComplete: false,
   onboardingProgress: null,
   featureGuideShown: false,
+  practice: DEFAULT_PRACTICE,
   projectFolder: null,
   recentFolders: [],
   configDirs: {},
@@ -2256,6 +2311,10 @@ export interface GeniroApi {
    * name; a taken one gets a numeric suffix.
    */
   createConfigProfileDir(agent: CliKind, name: string): Promise<string>;
+  /** Make the practice's sample folder under geniro's own data folder and answer its path, or why it could not. */
+  createPracticeFolder(): Promise<PracticeFolderMade>;
+  /** Remove the practice's sample folder, unless a thread works in it or the daemon cannot say. */
+  removePracticeFolder(): Promise<PracticeFolderRemoval>;
   /**
    * Install one agent CLI on a machine that does not have it, by running the
    * VENDOR's own installer (`main/agents/<cli>.ts` → `installer`), and report
@@ -2839,6 +2898,8 @@ export const IPC = {
   forgetCliUpdateResults: 'geniro:forgetCliUpdateResults',
   onCliUpdates: 'geniro:onCliUpdates',
   createConfigProfileDir: 'geniro:createConfigProfileDir',
+  createPracticeFolder: 'geniro:createPracticeFolder',
+  removePracticeFolder: 'geniro:removePracticeFolder',
   installCli: 'geniro:installCli',
   completeOnboarding: 'geniro:completeOnboarding',
   pickTeamImport: 'geniro:pickTeamImport',

@@ -58,6 +58,7 @@ The root `AGENTS.md` → *Storage split* lists the kinds; this file holds the de
   - What the user picked on the page is kept in `answers.json` beside the versions, for every version of it.
   - Limits refuse rather than truncate (512KB of HTML). Dropped with the run by `RunTeardownService`.
 - **Configurations geniro made → `<userData>/agent-configs/<cli>/<slug>/`** (`apps/ui/src/main/config-profile-dir.ts`): the folder a "Sign in to a new configuration" creates; the CLI keeps that account's login in it. Removing the configuration leaves the folder, as it does a folder the user picked.
+- **The practice's sample folder → `<userData>/practice/shop-website/`** (`apps/ui/src/main/practice-folder.ts`): the folder the practice's sample threads run in, with a one-line README. Removed only by the practice's Remove sample items, and never while a thread works there: main asks the daemon right before the delete and keeps the folder when it cannot tell.
 - **Task worktrees → `<userData>/worktrees/<taskId>/`**, registry `<userData>/worktrees.json` (`apps/ui/src/main/worktree-service.ts`).
   - Every git call belongs to the Electron main process; the daemon runs no git and is only told the path. Lifetime, removal and branch rules: `apps/ui/src/main/AGENTS.md` → _Task worktrees_.
 - **Schedules → SQLite** (`schedules`, deleted with their project) and **`schedule_fires`**, one row per time a schedule came due, kept as history after the schedule goes. A fire's run link reads as none once its chat is deleted.

@@ -119,10 +119,16 @@ import {
   type NotificationTarget,
 } from './notifications/notifications.service';
 import { openInTerminal } from './open-terminal';
+import {
+  createPracticeFolder,
+  practiceFolderNames,
+  removePracticeFolder,
+} from './practice-folder';
 import { readPullRequestsByRef } from './pull-requests';
 import { readFileLines } from './read-file-lines';
 import type { RemoteAccess } from './remote/remote-access';
 import { revealPath } from './reveal-path';
+import { readRunFolders } from './run-folders';
 import { saveArtifact } from './save-artifact';
 import { saveChatExport } from './save-chat-export';
 import { saveKnowledgeExport } from './save-knowledge-export';
@@ -254,7 +260,7 @@ type SettingsWriteFields = Pick<
   | 'checkForUpdates'
   | 'remoteAccessEnabled'
   | 'theme'
->;
+> & { practice?: { sample?: { folder: string | null } } };
 
 export function registerIpc(
   supervisor: DaemonSupervisor,
@@ -559,6 +565,17 @@ export function registerIpc(
     ): IpcChannelHandler =>
     async (_event, patch: unknown) => {
       const parsed = schema.parse(patch);
+      const practiceFolder = parsed.practice?.sample?.folder;
+      if (
+        typeof practiceFolder === 'string' &&
+        !(await practiceFolderNames(app.getPath('userData'))).includes(
+          practiceFolder,
+        )
+      ) {
+        throw new Error(
+          'practice.sample.folder may only name the sample folder',
+        );
+      }
       const settings = write(
         parsed.semanticSearch === undefined
           ? parsed
@@ -642,6 +659,18 @@ export function registerIpc(
         configProfileNameSchema.parse(name),
       ),
   );
+
+  // Allowed remotely, unlike the configuration folder above: the path is fixed
+  // inside geniro's own data folder and takes nothing from the caller.
+  handle(IPC.createPracticeFolder, ALLOW_REMOTELY, () =>
+    createPracticeFolder(app.getPath('userData')),
+  );
+  handle(IPC.removePracticeFolder, ALLOW_REMOTELY, () => {
+    const daemon = supervisor.getHandle();
+    return removePracticeFolder(app.getPath('userData'), () =>
+      daemon === null ? Promise.resolve(null) : readRunFolders(daemon),
+    );
+  });
 
   // Allowed remotely for the updater's reason: what runs is the vendor's fixed
   // installer, never anything the caller supplies, and a paired device can

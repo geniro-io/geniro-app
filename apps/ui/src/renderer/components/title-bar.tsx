@@ -33,6 +33,7 @@ export function TitleBar({
   usage,
   background,
   waiting,
+  practice,
 }: {
   /** Opens the chat search; absent draws no field (no daemon yet). */
   onOpenSearch?: () => void;
@@ -46,6 +47,8 @@ export function TitleBar({
   background?: React.ReactNode;
   /** What is waiting on the user (`WaitingStatus`), handed in already wired. */
   waiting?: React.ReactNode;
+  /** The way back to a hidden practice (`PracticeTitleChip`), handed in already wired. */
+  practice?: React.ReactNode;
 }): React.JSX.Element {
   return (
     <header
@@ -77,6 +80,7 @@ export function TitleBar({
           onRelaunch={onRelaunchUpdate}
           onShowDetails={onShowUpdateDetails}
         />
+        {practice}
         {waiting}
         {background}
         {usage}

@@ -1111,3 +1111,170 @@
     animation: none;
   }
 }
+
+/*
+ * The practice's reward for a finished step and its "Show me" spotlight. Each
+ * reward plays once, on opacity and transform only.
+ */
+@keyframes practice-check-pop {
+  0% {
+    transform: scale(0.4);
+  }
+  60% {
+    transform: scale(1.25);
+  }
+  100% {
+    transform: scale(1);
+  }
+}
+
+@keyframes practice-burst {
+  0% {
+    opacity: 1;
+    transform: translate(0, 0) scale(1);
+  }
+  100% {
+    opacity: 0;
+    transform: translate(var(--dx), var(--dy)) scale(0.3);
+  }
+}
+
+@keyframes practice-plus {
+  0% {
+    opacity: 0;
+    transform: translateY(0);
+  }
+  20% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+    transform: translateY(-6px);
+  }
+}
+
+@keyframes practice-bump {
+  0%,
+  100% {
+    transform: scale(1);
+  }
+  35% {
+    transform: scale(1.2);
+  }
+}
+
+@keyframes practice-result-in {
+  from {
+    opacity: 0;
+    transform: translateY(-3px);
+  }
+}
+
+@keyframes practice-glow {
+  0%,
+  100% {
+    opacity: 0;
+  }
+  25% {
+    opacity: 1;
+  }
+}
+
+.practice-check-pop {
+  animation: practice-check-pop 600ms ease-out;
+}
+
+.practice-burst-dot {
+  opacity: 0;
+  animation: practice-burst 800ms cubic-bezier(0.2, 0.8, 0.3, 1) forwards;
+}
+
+.practice-plus {
+  opacity: 0;
+  animation: practice-plus 950ms ease-out forwards;
+}
+
+.practice-ring-bump {
+  animation: practice-bump 600ms ease-out;
+}
+
+.practice-result-in {
+  animation: practice-result-in 350ms ease-out;
+}
+
+.practice-skipped {
+  background: repeating-linear-gradient(
+    45deg,
+    transparent 0 3px,
+    var(--border) 3px 5px
+  );
+}
+
+.practice-next-fill {
+  background:
+    linear-gradient(var(--violet-soft), var(--violet-soft)), var(--card);
+}
+
+[data-practice-glow]::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  pointer-events: none;
+  box-shadow: inset 0 0 0 2px var(--success);
+  background: color-mix(in oklab, var(--success) 12%, transparent);
+  opacity: 0;
+  animation: practice-glow 1200ms ease-out forwards;
+}
+
+[data-practice-coached] [data-slot='chat-row-actions'] {
+  opacity: 1;
+}
+
+[data-practice-coached] time {
+  opacity: 0;
+}
+
+.practice-coach-spot {
+  box-shadow:
+    0 0 0 3px var(--violet),
+    0 0 0 9999px color-mix(in oklab, var(--foreground) 32%, transparent);
+}
+
+.practice-coach-bubble::before {
+  content: '';
+  position: absolute;
+  left: calc(var(--arrow-left) - 5px);
+  width: 10px;
+  height: 10px;
+  background: inherit;
+  transform: rotate(45deg);
+}
+
+.practice-coach-bubble[data-side='below']::before {
+  top: -5px;
+}
+
+.practice-coach-bubble[data-side='above']::before {
+  bottom: -5px;
+}
+
+.practice-coach-bubble[data-arrow='none']::before {
+  display: none;
+}
+
+.practice-coach-bubble[data-side='right']::before {
+  left: -5px;
+  top: calc(var(--arrow-top) - 5px);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .practice-check-pop,
+  .practice-ring-bump,
+  .practice-result-in,
+  .practice-burst-dot,
+  .practice-plus,
+  [data-practice-glow]::after {
+    animation: none;
+  }
+}

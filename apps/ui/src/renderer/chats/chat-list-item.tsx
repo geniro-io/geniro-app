@@ -27,7 +27,10 @@ import type { MenuGroup, MenuItem } from '../components/ui/menu';
 import { PaletteDot } from '../components/ui/palette-dot';
 import { paletteMenuItems } from '../components/ui/palette-menu';
 import { Row, RowText } from '../components/ui/row';
+import { Tag } from '../components/ui/tag';
 import { cn } from '../components/ui/utils';
+import { PRACTICE_SAMPLE_TAG } from '../practice/practice-content';
+import { PracticeSampleContext } from '../practice/practice-sample-context';
 import { plainPreview } from './brief-text';
 import { openSchedule } from './open-schedule';
 import { PullRequestBadge } from './pull-request-row';
@@ -649,6 +652,8 @@ export const ChatListItem = memo(function ChatListItem({
     }
   };
 
+  const sample = useContext(PracticeSampleContext).has(runId);
+
   return (
     <NavListItem
       active={active}
@@ -664,6 +669,7 @@ export const ChatListItem = memo(function ChatListItem({
       activateLabel={label}
       suspendActivation={editing}
       attention={owed}
+      data={sample ? { 'data-practice-run': runId } : undefined}
       // Not while renaming: a text field inside a draggable element cannot be
       // selected with the mouse, because the drag starts instead.
       draggable={onDragStartRun !== undefined && !editing}
@@ -870,6 +876,11 @@ export const ChatListItem = memo(function ChatListItem({
         gap={1.5}
         data-slot="chat-row-labels"
         className="min-h-[16px] pl-[22px] text-[12px] text-muted-foreground">
+        {sample ? (
+          <Tag data-slot="chat-row-sample" className="h-[16px]">
+            {PRACTICE_SAMPLE_TAG}
+          </Tag>
+        ) : null}
         <RowText data-slot="chat-row-sub" className="flex-1">
           <span data-slot="agent-kind">
             {threadAgentLabel(

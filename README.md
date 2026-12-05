@@ -209,6 +209,14 @@ Help → Geniro guide opens the onboarding's feature tour over the app: each mai
 
 </td>
 </tr>
+<tr>
+<td valign="top">
+
+<b>🎓 Learn by doing</b><br>
+**Settings → General → Practice with sample items** makes three sample threads, marked **Sample**, in a folder of their own and opens a practice beside Chats (a bar above the tabs on a phone, with **Show me** on it): pin a thread, colour one, put one in a new group. A step ticks only once you really did it, with a small reward; **Show me** points at the control to use, and any step can be skipped and picked up again. Progress is kept between launches. At the end, **Remove sample items** lists exactly what the practice made and deletes only that, or **Keep them** leaves them to play with.
+
+</td>
+</tr>
 </table>
 
 ## 🤖 Bring your own agents

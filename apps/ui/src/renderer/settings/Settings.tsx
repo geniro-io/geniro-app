@@ -73,6 +73,7 @@ import { useNarrowViewport } from '../components/use-narrow-viewport';
 import { createDaemonApis } from '../daemon-api';
 import type { DaemonClient } from '../daemon-client';
 import { formatBytes } from '../format-bytes';
+import type { PracticeController } from '../practice/use-practice';
 import { useProjects } from '../projects/use-projects';
 import { randomId } from '../random-id';
 import { isRemoteRuntime } from '../remote/remote-session';
@@ -103,6 +104,7 @@ import {
   type NewConfigProfileRequest,
 } from './new-config-profile-dialog';
 import { PluginsSettings } from './plugins-settings';
+import { PracticeSettingsRow } from './practice-settings-row';
 import { RemoteAccess } from './remote-access';
 import { SearchSettings } from './search';
 import {
@@ -248,9 +250,16 @@ export function Settings({
   onLeave,
   onOpenKnowledge,
   onRunOnboarding,
+  practice,
+  onStartPractice,
+  onContinuePractice,
 }: {
   /** Settings → General's Run onboarding again: the shell opens onboarding at its first step. */
   onRunOnboarding: () => void;
+  /** The practice on sample items, for Settings → General's row; absent draws no row. */
+  practice?: PracticeController;
+  onStartPractice?: () => void;
+  onContinuePractice?: () => void;
   /** Settings → Knowledge's Documents row: the Knowledge page. */
   onOpenKnowledge?: () => void;
   /** The phone section list's back press, to More. */
@@ -1901,6 +1910,13 @@ export function Settings({
                           Start
                         </Button>
                       </SettingsPanelRow>
+                      {practice && onStartPractice && onContinuePractice ? (
+                        <PracticeSettingsRow
+                          practice={practice}
+                          onStart={onStartPractice}
+                          onContinue={onContinuePractice}
+                        />
+                      ) : null}
                     </SettingsPanel>
                   </SettingsGroup>
                   <SettingsGroup title="Notifications">

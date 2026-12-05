@@ -234,6 +234,14 @@ export function installRemoteBridge(): void {
         GeniroApi['forgetCliUpdateResults']
       >,
     onCliUpdates: () => noSubscription(),
+    createPracticeFolder: () =>
+      invoke(IPC.createPracticeFolder, []) as ReturnType<
+        GeniroApi['createPracticeFolder']
+      >,
+    removePracticeFolder: () =>
+      invoke(IPC.removePracticeFolder, []) as ReturnType<
+        GeniroApi['removePracticeFolder']
+      >,
     createConfigProfileDir: (agent, name) =>
       invoke(IPC.createConfigProfileDir, [agent, name]) as ReturnType<
         GeniroApi['createConfigProfileDir']

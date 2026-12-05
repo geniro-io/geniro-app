@@ -105,21 +105,11 @@ function revealFocusedChip(event: React.FocusEvent<HTMLDivElement>): void {
 }
 
 /**
- * The ends of a shelf row fade where chips run off them; the `data-overflow-*`
- * marks come from `useOverflowEdges`. A row with a status cluster leaves its right
- * end to the cluster, whose own lead-in hides the chips passing beneath it.
+ * The ends of the chips' scroller fade where chips run off them; the
+ * `data-overflow-*` marks come from `useOverflowEdges`.
  */
 const SHELF_FADE_CLASS =
-  'shelf-fade [--shelf-fade-start:0px] [--shelf-fade-end:0px] data-[overflow-start]:[--shelf-fade-start:24px]';
-const SHELF_FADE_END_CLASS = 'data-[overflow-end]:[--shelf-fade-end:24px]';
-
-/**
- * The status cluster draws no ground of its own. Only while chips scroll
- * beneath it does it take one, the surface the shelf sits on: a host whose
- * column is not the page's background sets `--shelf-surface` on an ancestor.
- */
-const SHELF_STATUS_BACKING_CLASS =
-  'group-data-[overflow-end]/shelf:bg-[var(--shelf-surface,var(--background))] before:pointer-events-none before:absolute before:inset-y-0 before:right-full before:hidden before:w-[20px] before:bg-linear-to-r before:from-transparent before:to-[var(--shelf-surface,var(--background))] group-data-[overflow-end]/shelf:before:block';
+  'shelf-fade [--shelf-fade-start:0px] [--shelf-fade-end:0px] data-[overflow-start]:[--shelf-fade-start:24px] data-[overflow-end]:[--shelf-fade-end:24px]';
 
 /**
  * The row of small cards directly above the composer.
@@ -128,9 +118,9 @@ const SHELF_STATUS_BACKING_CLASS =
  * user might want to reach without scrolling the transcript, and anything added
  * later is another chip in this row, not another line above the composer. Each
  * KIND of thing is one short chip — one pull request shows itself, several are
- * one chip with the list behind it. When the chips do not fit, the row scrolls
- * sideways instead of squeezing them, at any width, and a chip the keyboard
- * reaches is scrolled whole into view.
+ * one chip with the list behind it. When the chips do not fit, they scroll
+ * sideways instead of squeezing, at any width, and a chip the keyboard reaches
+ * is scrolled whole into view.
  *
  * Every item is a `shelfChip` (`shelf-chip.ts`): a COUNTER for a reading, an
  * ACTION for a press, separate, with one gap between any two.
@@ -141,10 +131,10 @@ const SHELF_STATUS_BACKING_CLASS =
  * the 44px every chip's press target reaches.
  *
  * `trailing` follows the content chips: the message queue's summary and its
- * Pause, while anything is queued. `status` is the compact counter cluster
- * pushed to the row's right end, right-anchored, so it runs VOLATILE → DURABLE
- * left to right: the chip that comes and goes most sits furthest from the edge
- * and shifts nothing.
+ * Pause, while anything is queued. `status` is the compact counter cluster at
+ * the row's right end, beside the chips' scroller rather than over it, so no
+ * chip ever passes beneath it half-covered. It runs VOLATILE → DURABLE left to
+ * right: the chip that comes and goes most sits furthest from the edge.
  */
 export function ComposerShelf({
   children,
@@ -155,29 +145,28 @@ export function ComposerShelf({
   trailing?: React.ReactNode;
   status?: React.ReactNode;
 }): React.JSX.Element {
-  const row = useRef<HTMLDivElement>(null);
-  useOverflowEdges(row);
+  const scroller = useRef<HTMLDivElement>(null);
+  useOverflowEdges(scroller);
   return (
     <div
-      ref={row}
       data-slot="composer-shelf"
-      onFocus={revealFocusedChip}
       className={cn(
-        'group/shelf flex min-h-7 scroll-px-1 items-center gap-1.5 overflow-x-auto overflow-y-hidden overscroll-x-contain px-1 [scrollbar-width:none] *:shrink-0 pointer-coarse:min-h-[44px]',
+        'flex min-h-7 items-center gap-1.5 px-1 pointer-coarse:min-h-[44px]',
         SHELF_FOCUS_INSIDE_CLASS,
-        SHELF_FADE_CLASS,
-        status === undefined && SHELF_FADE_END_CLASS,
       )}>
-      {children}
-      {trailing}
+      <div
+        ref={scroller}
+        data-slot="composer-shelf-chips"
+        onFocus={revealFocusedChip}
+        className={cn(
+          'flex min-w-0 flex-1 scroll-px-1 items-center gap-1.5 self-stretch overflow-x-auto overflow-y-hidden overscroll-x-contain [scrollbar-width:none] *:shrink-0',
+          SHELF_FADE_CLASS,
+        )}>
+        {children}
+        {trailing}
+      </div>
       {status === undefined ? null : (
-        <div
-          data-slot="shelf-status"
-          className={cn(
-            SHELF_STATUS_GROUP_CLASS,
-            'sticky right-0 z-10 self-stretch',
-            SHELF_STATUS_BACKING_CLASS,
-          )}>
+        <div data-slot="shelf-status" className={SHELF_STATUS_GROUP_CLASS}>
           {status}
         </div>
       )}

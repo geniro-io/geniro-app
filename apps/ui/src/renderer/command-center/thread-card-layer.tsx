@@ -533,7 +533,7 @@ export function PhoneThreadCard({
       aria-label={`${card.identity.title}, its chat`}
       data-slot="thread-phone-card"
       data-run-id={card.runId}
-      className="absolute inset-0 z-20 flex flex-col bg-card [--shelf-surface:var(--card)]">
+      className="absolute inset-0 z-20 flex flex-col bg-card">
       <CardHead
         card={card}
         open={false}

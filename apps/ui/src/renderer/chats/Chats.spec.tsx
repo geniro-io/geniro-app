@@ -11132,12 +11132,17 @@ describe('Chats queued messages', () => {
     await clickButton(container, 'Queue');
 
     expect(shelves()).toHaveLength(1);
-    const shelfChildren = [...shelves()[0]!.children].map((child) =>
-      child.getAttribute('data-slot'),
-    );
-    expect(shelfChildren).toContain('queue-summary');
-    expect(shelfChildren).toContain('queue-pause');
-    expect(shelfChildren.at(-1)).toBe('shelf-status');
+    const chipSlots = [
+      ...shelves()[0]!.querySelector('[data-slot="composer-shelf-chips"]')!
+        .children,
+    ].map((child) => child.getAttribute('data-slot'));
+    expect(chipSlots).toContain('queue-summary');
+    expect(chipSlots).toContain('queue-pause');
+    expect(
+      [...shelves()[0]!.children].map((child) =>
+        child.getAttribute('data-slot'),
+      ),
+    ).toEqual(['composer-shelf-chips', 'shelf-status']);
     expect(
       container.querySelector('[data-slot="queue-summary"]')?.textContent,
     ).toContain('1 queued');

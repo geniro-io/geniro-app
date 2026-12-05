@@ -1009,11 +1009,13 @@ describe('the shelf — separate chips, one per kind', () => {
       </ComposerShelf>,
     );
     const shelf = el.querySelector('[data-slot="composer-shelf"]')!;
+    const chips = el.querySelector('[data-slot="composer-shelf-chips"]')!;
+    expect(chips.className).toContain('gap-1.5');
     expect(shelf.className).toContain('gap-1.5');
     // A scroller at every width: when the chips do not fit they scroll
     // sideways, and nothing shrinks, so a squeezed chip never runs under its
     // neighbour. Matched as whole classes, so `max-sm:overflow-x-auto` fails.
-    const classes = shelf.className.split(' ');
+    const classes = chips.className.split(' ');
     expect(classes).not.toContain('overflow-clip');
     expect(classes).toContain('overflow-x-auto');
     expect(classes).toContain('overflow-y-hidden');
@@ -1022,10 +1024,11 @@ describe('the shelf — separate chips, one per kind', () => {
     // A focus ring stays inside its chip: the shelf is one line high, so a
     // ring drawn outside the chip is cut at the top and the bottom. A chip's
     // open panel is a DOM child of the shelf and keeps its own rings.
-    expect(classes).toContain(
+    const shelfClasses = shelf.className.split(' ');
+    expect(shelfClasses).toContain(
       '[&_:focus-visible:not([data-slot=popover-panel]_*)]:ring-inset',
     );
-    expect(classes).toContain(
+    expect(shelfClasses).toContain(
       '[&_:focus-visible:not([data-slot=popover-panel]_*)]:outline-offset-[-2px]',
     );
     // The row itself wears NO card — that belongs to each chip.
@@ -1652,6 +1655,8 @@ describe('ComposerShelf — status at the right end, and fading ends', () => {
     el.querySelector<HTMLElement>('[data-slot="composer-shelf"]')!;
   const statusOf = (el: HTMLElement): HTMLElement =>
     el.querySelector<HTMLElement>('[data-slot="shelf-status"]')!;
+  const chipsOf = (el: HTMLElement): HTMLElement =>
+    el.querySelector<HTMLElement>('[data-slot="composer-shelf-chips"]')!;
   const scroll = (row: HTMLElement): void => {
     act(() => {
       row.dispatchEvent(new Event('scroll'));
@@ -1659,58 +1664,39 @@ describe('ComposerShelf — status at the right end, and fading ends', () => {
   };
   const summary = { files: 2, added: 3, removed: 1 };
 
-  it('keeps the status cluster sticky at the row’s right end, its lead-in shown only while chips run beneath it', () => {
+  it('stands the status cluster beside the chips’ scroller, never over it, with no ground of its own', () => {
     const el = mount(
       <ComposerShelf status={<span>2/6</span>}>
         <FolderChangesChip summary={summary} onOpen={() => {}} />
       </ComposerShelf>,
     );
 
-    expect(statusOf(el).classList).toContain('sticky');
-    expect(statusOf(el).classList).toContain('right-0');
-    expect(statusOf(el).classList).toContain('before:hidden');
-    expect(statusOf(el).classList).toContain(
-      'group-data-[overflow-end]/shelf:before:block',
-    );
-    expect(rowOf(el).classList).toContain('group/shelf');
+    const status = statusOf(el);
+    const chips = chipsOf(el);
+    expect(status.parentElement).toBe(rowOf(el));
+    expect(chips.contains(status)).toBe(false);
+    expect([...rowOf(el).children].at(-1)).toBe(status);
+    expect(status.classList).not.toContain('sticky');
+    expect(status.classList).not.toContain('bg-card');
+    expect(status.classList).not.toContain('bg-background');
+    expect(chips.classList).toContain('flex-1');
+    expect(chips.classList).toContain('min-w-0');
   });
 
-  it('leaves the right end to the status cluster, and fades it only in a row without one', () => {
-    const withStatus = mount(
-      <ComposerShelf status={<span>2/6</span>}>
-        <FolderChangesChip summary={summary} onOpen={() => {}} />
-      </ComposerShelf>,
-    );
-    expect(rowOf(withStatus).className).not.toContain(
-      'data-[overflow-end]:[--shelf-fade-end:24px]',
-    );
-
-    const bare = mount(
-      <ComposerShelf>
-        <FolderChangesChip summary={summary} onOpen={() => {}} />
-      </ComposerShelf>,
-    );
-    expect(rowOf(bare).className).toContain(
-      'data-[overflow-end]:[--shelf-fade-end:24px]',
-    );
-  });
-
-  it('draws no ground behind the status cluster, only the surface it sits on while chips pass beneath', () => {
-    const el = mount(
-      <ComposerShelf status={<span>2/6</span>}>
-        <FolderChangesChip summary={summary} onOpen={() => {}} />
-      </ComposerShelf>,
-    );
-
-    const status = statusOf(el).classList;
-    expect(status).not.toContain('bg-card');
-    expect(status).not.toContain('bg-background');
-    expect(status).toContain(
-      'group-data-[overflow-end]/shelf:bg-[var(--shelf-surface,var(--background))]',
-    );
-    expect(status).toContain(
-      'before:to-[var(--shelf-surface,var(--background))]',
-    );
+  it('fades both ends of the chips’ scroller where chips run off, with or without a status cluster', () => {
+    for (const status of [<span key="s">2/6</span>, undefined]) {
+      const el = mount(
+        <ComposerShelf status={status}>
+          <FolderChangesChip summary={summary} onOpen={() => {}} />
+        </ComposerShelf>,
+      );
+      expect(chipsOf(el).className).toContain(
+        'data-[overflow-end]:[--shelf-fade-end:24px]',
+      );
+      expect(chipsOf(el).className).toContain(
+        'data-[overflow-start]:[--shelf-fade-start:24px]',
+      );
+    }
   });
 
   it('marks the end the chips run off, and the start once the row has scrolled', () => {
@@ -1719,7 +1705,7 @@ describe('ComposerShelf — status at the right end, and fading ends', () => {
         <FolderChangesChip summary={summary} onOpen={() => {}} />
       </ComposerShelf>,
     );
-    const row = rowOf(el);
+    const row = chipsOf(el);
 
     geometry(row, { scrollWidth: 500, clientWidth: 300, scrollLeft: 0 });
     scroll(row);
@@ -1738,7 +1724,7 @@ describe('ComposerShelf — status at the right end, and fading ends', () => {
         <FolderChangesChip summary={summary} onOpen={() => {}} />
       </ComposerShelf>,
     );
-    const row = rowOf(el);
+    const row = chipsOf(el);
 
     geometry(row, { scrollWidth: 300, clientWidth: 300, scrollLeft: 0 });
     scroll(row);

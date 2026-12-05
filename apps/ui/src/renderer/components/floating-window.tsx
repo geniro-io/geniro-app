@@ -342,7 +342,7 @@ export function FloatingWindow({
           }
         }}
         className={cn(
-          'pointer-events-auto flex flex-col overflow-hidden bg-card [--shelf-surface:var(--card)]',
+          'pointer-events-auto flex flex-col overflow-hidden bg-card',
           phone
             ? 'absolute inset-0 pt-[env(safe-area-inset-top)] pr-[env(safe-area-inset-right)] pl-[env(safe-area-inset-left)]'
             : 'absolute rounded-card border border-border shadow-panel-lg',

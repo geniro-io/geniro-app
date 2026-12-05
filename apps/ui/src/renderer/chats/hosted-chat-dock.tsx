@@ -137,7 +137,7 @@ export function HostedChatDock({
     <aside
       hidden={hidden}
       className={cn(
-        'relative flex flex-col bg-sidebar [--shelf-surface:var(--sidebar)]',
+        'relative flex flex-col bg-sidebar',
         fill ? 'min-h-0 flex-1' : 'shrink-0 border-t border-border',
       )}
       style={fill ? undefined : { height }}

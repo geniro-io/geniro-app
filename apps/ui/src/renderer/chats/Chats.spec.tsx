@@ -13202,7 +13202,7 @@ describe('Chats run composer chips', () => {
     expect(modelTrigger(container).title).toContain('next message');
   });
 
-  it('a team run shows team + folder + trigger chips, and its send goes to the team', async () => {
+  it('a team run shows team + folder chips, and its send goes to the team', async () => {
     teamApi.listTeamRuns.mockResolvedValue([
       {
         id: 'w1',
@@ -13253,25 +13253,25 @@ describe('Chats run composer chips', () => {
     expect(
       container.querySelector('[data-slot="who-chip"]')?.textContent,
     ).toContain('Reviewer');
-    const trigger = chips(container).find(
-      (chip) => chip.textContent?.trim() === 'first message',
-    );
-    expect(trigger).toBeDefined();
-    expect(trigger?.getAttribute('title')).toBe(
-      'Reviewer takes the first message',
-    );
-    // And it is INSIDE the card, in the slot a chat's model chip holds —
-    // REPORTED as "we should not have it there. It should be in textarea, in
-    // same place where model suppose to be", against a lone chip on a band
-    // between the shelf and the card. Document order is what "above the card"
-    // versus "below the text" is made of, and it is the only half of the
-    // arrangement jsdom can see — it computes no layout.
+    // The trigger's name is no longer a chip beside the recipient, and no
+    // element carries it as a title.
+    expect(
+      chips(container).some(
+        (chip) => chip.textContent?.trim() === 'first message',
+      ),
+    ).toBe(false);
+    expect(
+      container.querySelector('[title*="takes the first message"]'),
+    ).toBeNull();
+    // The recipient sits INSIDE the card, after the textarea. Document order is
+    // what "above the card" versus "below the text" is made of, and it is the
+    // only half of the arrangement jsdom can see — it computes no layout.
     const textarea = container.querySelector(
       '[aria-label="Message the agent"]',
     )!;
+    const who = container.querySelector('[data-slot="who-chip"]')!;
     expect(
-      textarea.compareDocumentPosition(trigger!) &
-        Node.DOCUMENT_POSITION_FOLLOWING,
+      textarea.compareDocumentPosition(who) & Node.DOCUMENT_POSITION_FOLLOWING,
     ).toBeTruthy();
     expect(
       [...container.querySelectorAll<HTMLButtonElement>('button')].filter(

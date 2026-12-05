@@ -75,7 +75,6 @@ import { ErrorBanner } from '../components/error-banner';
 import { PanelResizeHandle, usePanelWidth } from '../components/panel-resize';
 import { SplitButton } from '../components/split-button';
 import { Button } from '../components/ui/button';
-import { Chip } from '../components/ui/chip';
 import { cssZoomOf } from '../components/ui/css-zoom';
 import { Dialog } from '../components/ui/dialog';
 import { hasEscapeLayer } from '../components/ui/escape-layers';
@@ -977,11 +976,10 @@ const NO_HELD_RUNS: ReadonlySet<string> = new Set();
 /** How long a link's ask to open a call card waits for the card to be drawn. */
 const OPEN_CALL_WAIT_MS = 10_000;
 
-/** A team's trigger as the composer names it: the member the first message goes to. */
+/** A team's trigger: the member the run's first message goes to. */
 interface RunTrigger {
   id: string;
   name: string;
-  trigger: string;
   agent: CliKind;
 }
 
@@ -994,7 +992,6 @@ function runTriggersOf(team: Team): RunTrigger[] {
         {
           id: member.id,
           name: member.name,
-          trigger: 'first message',
           agent: member.agent,
         },
       ];
@@ -2878,12 +2875,11 @@ export function Chats({
     [runRowOf],
   );
 
-  // The selected team's trigger for the composer's trigger chip — the
-  // member the first message goes to. It also records that member's agent
-  // KIND: the run prompt is delivered to exactly that member, so the `/`
-  // skill autocomplete resolves through it.
+  // The selected team's trigger: the member the run's prompt is delivered to.
+  // It also records that member's agent KIND, so the `/` skill autocomplete
+  // resolves through it.
   const [triggers, setTriggers] = useState<
-    { id: string; name: string; trigger: string; agentKinds: CliKind[] }[]
+    { id: string; name: string; agentKinds: CliKind[] }[]
   >([]);
   const [triggerId, setTriggerId] = useState('');
   useEffect(() => {
@@ -11652,7 +11648,7 @@ export function Chats({
                                         {
                                           items: triggers.map((entry) => ({
                                             value: entry.id,
-                                            label: `${entry.name} · ${entry.trigger}`,
+                                            label: entry.name,
                                             icon: <Zap />,
                                           })),
                                         },
@@ -12678,14 +12674,6 @@ export function Chats({
                                   wfNodes.triggers.length > 0 ? (
                                   <>
                                     <WhoChip who={wfNodes.triggers[0]!.name} />
-                                    <Chip
-                                      className="shrink"
-                                      title={`${wfNodes.triggers[0]!.name} takes the ${wfNodes.triggers[0]!.trigger}`}>
-                                      <Zap />
-                                      <span className="max-w-52 truncate">
-                                        {wfNodes.triggers[0]!.trigger}
-                                      </span>
-                                    </Chip>
                                     {chatContext.tokens === null ? null : (
                                       <ContextMeter
                                         className="mx-1.5"

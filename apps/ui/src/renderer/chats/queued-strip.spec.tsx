@@ -779,8 +779,9 @@ describe('QueuedStrip', () => {
     const line = rows[0]!.querySelector('[data-slot="queued-refusal"]');
     expect(line?.textContent).toBe(reason);
     expect(line?.className).not.toContain('truncate');
-    expect(line?.className).toContain('basis-full');
-    expect(rows[0]!.className).toContain('flex-wrap');
+    const controls = rows[0]!.querySelector('[data-slot="queued-controls"]')!;
+    expect(controls.contains(line)).toBe(false);
+    expect(controls.className).not.toContain('flex-wrap');
     expect(rows[1]!.textContent).not.toContain(reason);
   });
 

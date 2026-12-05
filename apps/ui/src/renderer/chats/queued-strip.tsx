@@ -318,7 +318,7 @@ export function QueuedStrip({
               // line still left; it should be a proper text block".
               editingId === message.id
                 ? 'flex flex-col gap-2 px-2 py-2'
-                : 'flex min-h-[34px] flex-wrap items-center gap-x-2 border-t border-border pl-2 pr-1.5 first:border-t-0',
+                : 'border-t border-border first:border-t-0',
             )}>
             {editingId === message.id ? (
               // A Textarea, not an Input: this value is a composer prompt, and
@@ -397,7 +397,10 @@ export function QueuedStrip({
               </>
             ) : (
               <>
-                {/* The grip REPLACES the clock rather than joining it. The
+                <div
+                  data-slot="queued-controls"
+                  className="flex min-h-[34px] items-center gap-2 pl-2 pr-1.5">
+                  {/* The grip REPLACES the clock rather than joining it. The
                     clock said "this is waiting", which the strip's own heading,
                     the `sends next` note and the position all already say; what
                     nothing said was that the row can be picked up. One glyph
@@ -408,176 +411,177 @@ export function QueuedStrip({
                     way to reorder otherwise, which puts the feature out of
                     reach of the keyboard entirely. `↑`/`↓` on it move the row,
                     which is the same operation the drag performs. */}
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="icon"
-                  className="shrink-0 cursor-grab text-hint active:cursor-grabbing"
-                  aria-label={`Reorder queued message ${position}`}
-                  title="Drag to reorder — or ↑ / ↓"
-                  onKeyDown={(event) => {
-                    const step =
-                      event.key === 'ArrowUp'
-                        ? -1
-                        : event.key === 'ArrowDown'
-                          ? 1
-                          : 0;
-                    if (step === 0) {
-                      return;
-                    }
-                    const target = messages[index + step];
-                    if (target === undefined) {
-                      return;
-                    }
-                    // Or the composer's own scroll container moves instead of
-                    // the row.
-                    event.preventDefault();
-                    onReorder(message.id, target.id);
-                  }}>
-                  <GripVertical className="size-3 shrink-0" />
-                </Button>
-                <span
-                  className="min-w-[6rem] flex-1 truncate"
-                  title={message.text}>
-                  {label}
-                </span>
-                {message.text && imageCount > 0 ? (
-                  <span className="shrink-0">
-                    {imageCount === 1 ? '+1 image' : `+${imageCount} images`}
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="icon"
+                    className="shrink-0 cursor-grab text-hint active:cursor-grabbing"
+                    aria-label={`Reorder queued message ${position}`}
+                    title="Drag to reorder — or ↑ / ↓"
+                    onKeyDown={(event) => {
+                      const step =
+                        event.key === 'ArrowUp'
+                          ? -1
+                          : event.key === 'ArrowDown'
+                            ? 1
+                            : 0;
+                      if (step === 0) {
+                        return;
+                      }
+                      const target = messages[index + step];
+                      if (target === undefined) {
+                        return;
+                      }
+                      // Or the composer's own scroll container moves instead of
+                      // the row.
+                      event.preventDefault();
+                      onReorder(message.id, target.id);
+                    }}>
+                    <GripVertical className="size-3 shrink-0" />
+                  </Button>
+                  <span
+                    className="min-w-[6rem] flex-1 truncate"
+                    title={message.text}>
+                    {label}
                   </span>
-                ) : null}
-                {/* The outcome of a Send-now outranks the standing "sends
+                  {message.text && imageCount > 0 ? (
+                    <span className="shrink-0">
+                      {imageCount === 1 ? '+1 image' : `+${imageCount} images`}
+                    </span>
+                  ) : null}
+                  {/* The outcome of a Send-now outranks the standing "sends
                     next": the user just acted on THIS row and is owed the
                     answer, where the position note is only ever ambient.
                     Only the HEAD goes out next — the old strip told every row
                     it was next, which on a three-deep queue was true of one. */}
-                {steer !== null ? (
-                  <span
-                    className="shrink-0 text-[11.5px] text-hint"
-                    title={
-                      steer === 'held'
-                        ? (heldReason ??
-                          'The run would not take it mid-turn — it goes out when this turn ends')
-                        : undefined
-                    }>
-                    {steer === 'sending' ? 'sending…' : 'still queued'}
-                  </span>
-                ) : !waitsForUser ? (
-                  // The when-note is a PROMISE, and a queue that waits for the
-                  // user — paused, or with no turn running whose ending would
-                  // send it — does not make it. There this note is gone rather
-                  // than reworded: the row carries a labelled Send instead,
-                  // which says which row is next by being the one that offers
-                  // the press — and a note beside a button that names the same
-                  // fact is the queue strip saying it twice on one line.
-                  <span
-                    data-slot="queued-when"
-                    title={
-                      index === 0
+                  {steer !== null ? (
+                    <span
+                      className="shrink-0 text-[11.5px] text-hint"
+                      title={
+                        steer === 'held'
+                          ? (heldReason ??
+                            'The run would not take it mid-turn — it goes out when this turn ends')
+                          : undefined
+                      }>
+                      {steer === 'sending' ? 'sending…' : 'still queued'}
+                    </span>
+                  ) : !waitsForUser ? (
+                    // The when-note is a PROMISE, and a queue that waits for the
+                    // user — paused, or with no turn running whose ending would
+                    // send it — does not make it. There this note is gone rather
+                    // than reworded: the row carries a labelled Send instead,
+                    // which says which row is next by being the one that offers
+                    // the press — and a note beside a button that names the same
+                    // fact is the queue strip saying it twice on one line.
+                    <span
+                      data-slot="queued-when"
+                      title={
+                        index === 0
+                          ? 'sends when the turn ends'
+                          : 'after the first'
+                      }
+                      className="min-w-0 truncate text-[11.5px] text-hint">
+                      {index === 0
                         ? 'sends when the turn ends'
-                        : 'after the first'
+                        : 'after the first'}
+                    </span>
+                  ) : null}
+                  <button
+                    type="button"
+                    data-slot="queued-send-now"
+                    className={cn(
+                      SHELF_ACTION_CLASS,
+                      'shrink-0 cursor-pointer text-[12px]',
+                    )}
+                    aria-label={`Send queued message ${position} now`}
+                    // `aria-disabled`, never `disabled`: the shared Button sets
+                    // `disabled:pointer-events-none`, so a truly disabled control
+                    // never fires the hover that would render `title` — the one
+                    // place the daemon's reason is written. It would also drop
+                    // out of the tab order, putting that sentence beyond a
+                    // keyboard user entirely.
+                    // Also inert while its own POST is in flight: the control
+                    // stays hoverable (see above), and a second press would send
+                    // the same message twice.
+                    aria-disabled={
+                      steerBlocked || steer === 'sending' || refusal !== null
                     }
-                    className="min-w-0 truncate text-[11.5px] text-hint">
-                    {index === 0
-                      ? 'sends when the turn ends'
-                      : 'after the first'}
-                  </span>
-                ) : null}
-                <button
-                  type="button"
-                  data-slot="queued-send-now"
-                  className={cn(
-                    SHELF_ACTION_CLASS,
-                    'shrink-0 cursor-pointer text-[12px]',
-                  )}
-                  aria-label={`Send queued message ${position} now`}
-                  // `aria-disabled`, never `disabled`: the shared Button sets
-                  // `disabled:pointer-events-none`, so a truly disabled control
-                  // never fires the hover that would render `title` — the one
-                  // place the daemon's reason is written. It would also drop
-                  // out of the tab order, putting that sentence beyond a
-                  // keyboard user entirely.
-                  // Also inert while its own POST is in flight: the control
-                  // stays hoverable (see above), and a second press would send
-                  // the same message twice.
-                  aria-disabled={
-                    steerBlocked || steer === 'sending' || refusal !== null
-                  }
-                  title={
-                    refusal !== null
-                      ? refusal
-                      : !turnInFlight
-                        ? 'Send now — it starts the next turn'
-                        : (steerUnavailableReason ??
-                          (steerInterrupts
-                            ? 'Send now — this stops what the agent is doing and answers this instead'
-                            : 'Send now — into the turn already running'))
-                  }
-                  onClick={() => {
-                    if (steerBlocked) {
-                      setExplainedId(message.id);
-                      return;
+                    title={
+                      refusal !== null
+                        ? refusal
+                        : !turnInFlight
+                          ? 'Send now — it starts the next turn'
+                          : (steerUnavailableReason ??
+                            (steerInterrupts
+                              ? 'Send now — this stops what the agent is doing and answers this instead'
+                              : 'Send now — into the turn already running'))
                     }
-                    if (steer === 'sending' || refusal !== null) {
-                      return;
-                    }
-                    onSteer(message.id);
-                  }}>
-                  Send now
-                </button>
-                {/* Both withheld while the row's POST is in the air, and by
+                    onClick={() => {
+                      if (steerBlocked) {
+                        setExplainedId(message.id);
+                        return;
+                      }
+                      if (steer === 'sending' || refusal !== null) {
+                        return;
+                      }
+                      onSteer(message.id);
+                    }}>
+                    Send now
+                  </button>
+                  {/* Both withheld while the row's POST is in the air, and by
                     `aria-disabled` for the Send control's reason: the sentence
                     saying why lives in `title`, which a truly disabled button
                     never shows. */}
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="icon"
-                  className="size-[24px] shrink-0 text-muted-foreground"
-                  aria-label={`Edit queued message ${position}`}
-                  aria-disabled={posting}
-                  title={
-                    posting
-                      ? 'Already on its way — it can no longer be changed'
-                      : 'Edit before it goes out'
-                  }
-                  onClick={() => {
-                    if (posting) {
-                      return;
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="icon"
+                    className="size-[24px] shrink-0 text-muted-foreground"
+                    aria-label={`Edit queued message ${position}`}
+                    aria-disabled={posting}
+                    title={
+                      posting
+                        ? 'Already on its way — it can no longer be changed'
+                        : 'Edit before it goes out'
                     }
-                    setDraft(message.text);
-                    setEditingId(message.id);
-                  }}>
-                  <Pencil className="size-3.5 shrink-0" />
-                </Button>
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="icon"
-                  className="size-[24px] shrink-0 text-muted-foreground"
-                  aria-label={`Remove queued message ${position}`}
-                  aria-disabled={posting}
-                  title={
-                    posting
-                      ? 'Already on its way — it can no longer be withdrawn'
-                      : 'Remove from queue'
-                  }
-                  onClick={() => {
-                    if (posting) {
-                      return;
+                    onClick={() => {
+                      if (posting) {
+                        return;
+                      }
+                      setDraft(message.text);
+                      setEditingId(message.id);
+                    }}>
+                    <Pencil className="size-3.5 shrink-0" />
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="icon"
+                    className="size-[24px] shrink-0 text-muted-foreground"
+                    aria-label={`Remove queued message ${position}`}
+                    aria-disabled={posting}
+                    title={
+                      posting
+                        ? 'Already on its way — it can no longer be withdrawn'
+                        : 'Remove from queue'
                     }
-                    onRemove(message.id);
-                  }}>
-                  <X className="size-3.5 shrink-0" />
-                </Button>
-                {/* On a line of its own, whole: a phone has no hover to read
-                    a cut-off sentence or a tooltip by. */}
+                    onClick={() => {
+                      if (posting) {
+                        return;
+                      }
+                      onRemove(message.id);
+                    }}>
+                    <X className="size-3.5 shrink-0" />
+                  </Button>
+                </div>
+                {/* Below the controls rather than among them, so a row with no
+                    reason keeps its one line at every width. */}
                 {(heldReason ?? blockedReason) !== null ? (
-                  <span
+                  <p
                     data-slot="queued-refusal"
-                    className="basis-full pb-[6px] pl-[34px] text-[11.5px] leading-snug text-hint">
+                    className="break-words pb-[6px] pl-[42px] pr-1.5 text-[11.5px] leading-snug text-hint">
                     {heldReason ?? blockedReason}
-                  </span>
+                  </p>
                 ) : null}
               </>
             )}

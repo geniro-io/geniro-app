@@ -2,6 +2,7 @@ import {
   EMPTY_PRACTICE_SAMPLE,
   type GeniroApi,
   type PracticeProgress,
+  type PracticeSample,
   type RunConfig,
 } from '../../shared/contracts';
 import { pathIsInside } from '../../shared/path-inside';
@@ -26,6 +27,14 @@ export interface SampleItemDeps {
 
 export const FOLDER_UNCHECKED =
   'The sample folder was kept: Geniro could not check that no other thread works in it.';
+
+export const FOLDER_NOT_REMOVED =
+  'The sample folder could not be removed. Close apps that use it and try again.';
+
+/** Takes removed items out of the saved practice record. */
+export type ForgetSampleItems = (
+  edit: (sample: PracticeSample) => PracticeSample,
+) => Promise<void>;
 
 /** A recorded thread counts as a sample only while it works in the sample folder. */
 function isSampleRun(run: RunDto, folder: string | null): boolean {
@@ -259,11 +268,29 @@ export async function planRemoval(
   };
 }
 
-/** Deletes what the plan names and nothing else; an item already gone is no error. */
+async function removeFolderPlainly(
+  removeFolder: SampleItemDeps['removeFolder'],
+): Promise<void> {
+  let removal: Awaited<ReturnType<SampleItemDeps['removeFolder']>>;
+  try {
+    removal = await removeFolder();
+  } catch {
+    throw new Error(FOLDER_NOT_REMOVED);
+  }
+  if (removal === 'unchecked') {
+    throw new Error(FOLDER_UNCHECKED);
+  }
+}
+
+/**
+ * Deletes what the plan names and nothing else, taking each item out of the
+ * practice record once it is gone; an item already gone is no error.
+ */
 export async function removeSampleItems(
   deps: SampleItemDeps,
   practice: PracticeProgress,
   plan: RemovalPlan,
+  forget: ForgetSampleItems,
 ): Promise<PracticeProgress> {
   const { apis } = deps;
   const { project } = plan;
@@ -274,29 +301,43 @@ export async function removeSampleItems(
         (config) => !(ids.has(config.id) && config.projectId === project.id),
       ),
     );
+    await forget((sample) => ({
+      ...sample,
+      configIds: sample.configIds.filter((id) => !ids.has(id)),
+    }));
   }
   if (project !== null) {
     await ignoringMissing(() =>
       apis.projects.deleteProject({ projectId: project.id }),
     );
+    await forget((sample) =>
+      sample.projectId === project.id ? { ...sample, projectId: null } : sample,
+    );
   }
   for (const thread of plan.threads) {
     await ignoringMissing(() => apis.chats.deleteChat({ runId: thread.id }));
+    await forget((sample) => ({
+      ...sample,
+      runIds: sample.runIds.filter((id) => id !== thread.id),
+    }));
   }
   for (const group of plan.groups) {
     if (!group.keptForRealThreads) {
       await ignoringMissing(() =>
         apis.groups.deleteRunGroup({ groupId: group.id }),
       );
+      await forget((sample) => ({
+        ...sample,
+        groupIds: sample.groupIds.filter((id) => id !== group.id),
+      }));
     }
   }
   if (
     plan.folder !== null &&
     !plan.folder.keptForRealThreads &&
-    !plan.folder.keptForRealProject &&
-    (await deps.removeFolder()) === 'unchecked'
+    !plan.folder.keptForRealProject
   ) {
-    throw new Error(FOLDER_UNCHECKED);
+    await removeFolderPlainly(deps.removeFolder);
   }
   return {
     ...practice,

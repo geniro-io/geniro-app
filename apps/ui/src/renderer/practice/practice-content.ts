@@ -18,6 +18,9 @@ export const SAMPLE_THREAD_TITLES = [
 
 export const SAMPLE_PROJECT_NAME = 'Shop website (sample)';
 
+export const SAMPLE_PROJECT_FAILED =
+  'The sample project could not be made in the sample folder. Try again, or choose Use another folder.';
+
 export const PRACTICE_STEPS: readonly PracticeStepContent[] = [
   {
     id: 'pin',

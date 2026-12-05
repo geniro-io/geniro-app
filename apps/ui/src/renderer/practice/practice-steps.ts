@@ -23,7 +23,7 @@ export type SampleConfigFacts = Pick<RunConfig, 'id' | 'projectId'>;
 /** What the practice's steps are judged from: the daemon's rows and settings.json as they stand. */
 export interface PracticeFacts {
   runs: readonly SampleRunFacts[];
-  /** The live project working in the sample folder, if any. */
+  /** The live project in the sample folder, the recorded sample project first; it may be the user's own. */
   project: SampleProjectFacts | null;
   runConfigs: readonly SampleConfigFacts[];
 }
@@ -107,19 +107,18 @@ function withRecorded(
     group !== null && !sample.groupIds.includes(group)
       ? [...sample.groupIds, group]
       : sample.groupIds;
-  const projectId = facts.project?.id ?? sample.projectId;
-  const fresh = sampleConfigIds(facts).filter(
+  const ownProject =
+    facts.project !== null && facts.project.id === sample.projectId;
+  const fresh = (ownProject ? sampleConfigIds(facts) : []).filter(
     (id) => !sample.configIds.includes(id),
   );
   const configIds =
     fresh.length === 0
       ? sample.configIds
       : [...sample.configIds, ...fresh].slice(0, MAX_SAMPLE_CONFIGS);
-  return groupIds === sample.groupIds &&
-    projectId === sample.projectId &&
-    configIds === sample.configIds
+  return groupIds === sample.groupIds && configIds === sample.configIds
     ? sample
-    : { ...sample, groupIds, projectId, configIds };
+    : { ...sample, groupIds, configIds };
 }
 
 /**

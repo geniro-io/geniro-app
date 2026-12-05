@@ -11,7 +11,9 @@ import { useNarrowViewport } from '../components/use-narrow-viewport';
 import { usePhoneBackEntry } from '../components/use-phone-back-entry';
 import { createDaemonApis, describeDaemonError } from '../daemon-api';
 import type { DaemonClient } from '../daemon-client';
+import { SAMPLE_PROJECT_FAILED } from '../practice/practice-content';
 import { PracticeProjectPresetContext } from '../practice/practice-project-preset';
+import type { PracticeProjectPreset } from '../practice/use-practice';
 import { NewProjectDialog } from '../tasks/new-project-dialog';
 import { ProjectDeleteDialog } from './project-delete-dialog';
 import {
@@ -177,7 +179,10 @@ export function Projects({
   const back = narrow ? closeForPhone : () => setOpenId(null);
 
   const create = useLatestCallback(
-    async (input: CreateProjectDto): Promise<void> => {
+    async (
+      input: CreateProjectDto,
+      sample: PracticeProjectPreset | null,
+    ): Promise<void> => {
       if (apis === null) {
         return;
       }
@@ -185,11 +190,14 @@ export function Projects({
         const project = await apis.projects.createProject({
           createProjectDto: input,
         });
+        sample?.onCreated(project.id);
         setCreated(project);
         setOpenId(project.id);
         listed.reload();
       } catch (err: unknown) {
-        setActionError(describeDaemonError(err));
+        setActionError(
+          sample === null ? describeDaemonError(err) : SAMPLE_PROJECT_FAILED,
+        );
       }
     },
     [apis, listed.reload],
@@ -368,9 +376,9 @@ export function Projects({
         configProfiles={sources.configProfiles}
         preset={practicePreset}
         onClose={() => setCreating(false)}
-        onCreate={(input) => {
+        onCreate={(input, fromPreset) => {
           setCreating(false);
-          void create(input);
+          void create(input, fromPreset ? practicePreset : null);
         }}
       />
     </div>

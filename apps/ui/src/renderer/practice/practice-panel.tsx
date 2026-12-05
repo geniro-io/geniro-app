@@ -368,9 +368,11 @@ export function useSampleRemoval(controller: PracticeController): {
         onCancel={() => setPlan(null)}
         onConfirm={() => {
           if (plan !== null) {
-            void controller.remove(plan).then((removed) => {
-              if (removed) {
+            void controller.remove(plan).then((outcome) => {
+              if (outcome.removed) {
                 setPlan(null);
+              } else if (outcome.plan !== null) {
+                setPlan(outcome.plan);
               }
             });
           }

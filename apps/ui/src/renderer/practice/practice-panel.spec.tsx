@@ -13,7 +13,11 @@ import {
   PracticeTitleChip,
 } from './practice-panel';
 import type { RemovalPlan } from './sample-items';
-import type { PracticeController, PracticeReward } from './use-practice';
+import type {
+  PracticeController,
+  PracticeReward,
+  RemovalOutcome,
+} from './use-practice';
 
 (
   globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
@@ -46,7 +50,7 @@ function controllerOf(
     undoSkip: vi.fn(),
     keep: vi.fn(),
     planRemoval: vi.fn(async () => plan),
-    remove: vi.fn(async () => true),
+    remove: vi.fn(async (): Promise<RemovalOutcome> => ({ removed: true })),
   } satisfies PracticeController;
 }
 
@@ -236,6 +240,37 @@ describe('PracticeColumn', () => {
 
       await click(button(document.body, 'Remove'));
       expect(controller.remove).toHaveBeenCalledExactlyOnceWith(PLAN);
+    });
+
+    it('lists only what is left once a removal fails part way', async () => {
+      const controller = controllerOf(settled);
+      controller.remove.mockResolvedValueOnce({
+        removed: false,
+        plan: {
+          threads: [],
+          groups: [],
+          project: null,
+          configs: [],
+          folder: {
+            path: '/practice',
+            keptForRealThreads: false,
+            keptForRealProject: false,
+          },
+        },
+      });
+      const container = await mount(
+        <PracticeColumn controller={controller} onShowMe={vi.fn()} />,
+      );
+
+      await click(button(container, 'Remove sample items'));
+      await click(button(document.body, 'Remove'));
+
+      const list = document.querySelector(
+        '[data-slot="practice-removal-list"]',
+      )!;
+      expect(
+        [...list.querySelectorAll('li')].map((item) => item.textContent),
+      ).toEqual(['The sample folder']);
     });
   });
 });

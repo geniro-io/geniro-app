@@ -24,8 +24,14 @@ import type {
   ProjectsChangedEvent,
   RunStatusEvent,
 } from '../daemon-client';
+import { SAMPLE_PROJECT_FAILED } from '../practice/practice-content';
 import { PracticeProjectPresetContext } from '../practice/practice-project-preset';
 import type { PracticeProjectPreset } from '../practice/use-practice';
+
+const SAMPLE_PRESET = {
+  name: 'Shop website (sample)',
+  folder: '/u/practice/shop-website',
+};
 
 const projectsApi = vi.hoisted(() => ({
   listProjects: vi.fn(),
@@ -2482,7 +2488,7 @@ describe('Projects page', () => {
     expect(page.textContent).toContain(LIST_UNREAD);
   });
 
-  it('opens New project on the sample folder while the practice waits for its project', async () => {
+  it('opens New project on the sample folder while the practice waits for its project, and records the project it makes', async () => {
     projectsApi.listProjects.mockResolvedValue([]);
     projectsApi.createProject.mockResolvedValue(
       aProject({
@@ -2491,10 +2497,8 @@ describe('Projects page', () => {
         folder: '/u/practice/shop-website',
       }),
     );
-    await mount(
-      {},
-      { name: 'Shop website (sample)', folder: '/u/practice/shop-website' },
-    );
+    const onCreated = vi.fn();
+    await mount({}, { ...SAMPLE_PRESET, onCreated });
 
     await act(async () => {
       buttonReading('New project').click();
@@ -2503,7 +2507,7 @@ describe('Projects page', () => {
       (document.getElementById('new-project-name') as HTMLInputElement).value,
     ).toBe('Shop website (sample)');
     expect(document.body.textContent).toContain(
-      'A sample folder Geniro made. Nothing of yours is touched.',
+      'A sample folder Geniro made for the practice.',
     );
     await act(async () => {
       buttonReading('Create project').click();
@@ -2516,5 +2520,56 @@ describe('Projects page', () => {
         folder: '/u/practice/shop-website',
       }) as unknown,
     });
+    expect(onCreated).toHaveBeenCalledExactlyOnceWith('p9');
+  });
+
+  it('never records a project made after Use another folder, even in the sample folder', async () => {
+    projectsApi.listProjects.mockResolvedValue([]);
+    projectsApi.createProject.mockResolvedValue(
+      aProject({ id: 'p8', folder: '/u/practice/shop-website' }),
+    );
+    const onCreated = vi.fn();
+    await mount({}, { ...SAMPLE_PRESET, onCreated });
+
+    await act(async () => {
+      buttonReading('New project').click();
+    });
+    await act(async () => {
+      buttonReading('Use another folder').click();
+    });
+    type(
+      document.getElementById('new-project-folder') as HTMLInputElement,
+      '/u/practice/shop-website',
+    );
+    await act(async () => {
+      buttonReading('Create project').click();
+    });
+    await settle();
+
+    expect(projectsApi.createProject).toHaveBeenCalledOnce();
+    expect(onCreated).not.toHaveBeenCalled();
+  });
+
+  it('says in a plain sentence, with no path, that the sample project could not be made', async () => {
+    projectsApi.listProjects.mockResolvedValue([]);
+    projectsApi.createProject.mockRejectedValue(
+      new Error(
+        'daemon POST /v1/projects failed (400): {"code":"BAD_REQUEST","message":"project folder is not a directory: /private/var/folders/x/practice/shop-website"}',
+      ),
+    );
+    const onCreated = vi.fn();
+    await mount({}, { ...SAMPLE_PRESET, onCreated });
+
+    await act(async () => {
+      buttonReading('New project').click();
+    });
+    await act(async () => {
+      buttonReading('Create project').click();
+    });
+    await settle();
+
+    expect(document.body.textContent).toContain(SAMPLE_PROJECT_FAILED);
+    expect(document.body.textContent).not.toContain('/private/var');
+    expect(onCreated).not.toHaveBeenCalled();
   });
 });

@@ -165,13 +165,16 @@ describe('NewProjectDialog', () => {
     click(option('High'));
     click(button('Create project'));
 
-    expect(onCreate).toHaveBeenCalledWith({
-      name: 'Mobile',
-      folder: '/Users/me/code/mobile',
-      agentKind: 'claude',
-      model: 'opus',
-      effort: 'high',
-    });
+    expect(onCreate).toHaveBeenCalledWith(
+      {
+        name: 'Mobile',
+        folder: '/Users/me/code/mobile',
+        agentKind: 'claude',
+        model: 'opus',
+        effort: 'high',
+      },
+      false,
+    );
   });
 
   it('closes its run settings on Escape and keeps the draft', async () => {
@@ -227,6 +230,7 @@ describe('NewProjectDialog', () => {
 
     expect(onCreate).toHaveBeenCalledWith(
       expect.objectContaining({ name: 'Shop website', folder: SAMPLE.folder }),
+      true,
     );
   });
 
@@ -254,6 +258,7 @@ describe('NewProjectDialog', () => {
         name: 'Shop website',
         folder: '/Users/me/code/shop',
       }),
+      false,
     );
   });
 

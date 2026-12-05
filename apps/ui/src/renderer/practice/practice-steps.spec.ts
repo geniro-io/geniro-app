@@ -211,8 +211,24 @@ describe('withReachedSteps', () => {
     expect(next?.sample.groupIds).toEqual(['g1']);
   });
 
-  it('records the sample project and its configurations once', () => {
-    const start = practice();
+  it('ticks project and config for a project of the user in the sample folder but records none of it', () => {
+    const next = withReachedSteps(
+      practice(),
+      facts({
+        project: project({ agentKind: 'claude', model: 'sonnet' }),
+        runConfigs: [{ id: 'c1', projectId: 'p1' }],
+      }),
+    );
+
+    expect(next?.steps).toEqual({ project: 'done', config: 'done' });
+    expect(next?.sample.projectId).toBeNull();
+    expect(next?.sample.configIds).toEqual([]);
+  });
+
+  it('records the configurations of the project the practice made, once', () => {
+    const start = practice({
+      sample: { ...EMPTY_PRACTICE_SAMPLE, projectId: 'p1' },
+    });
     const withProject = facts({
       project: project({ agentKind: 'claude', model: 'sonnet' }),
       runConfigs: [{ id: 'c1', projectId: 'p1' }],

@@ -24,6 +24,7 @@ import {
 } from './practice-steps';
 import {
   discardNewSampleRuns,
+  type ForgetSampleItems,
   planRemoval,
   readSampleRuns,
   type RemovalPlan,
@@ -47,7 +48,12 @@ export interface PracticeReward {
 export interface PracticeProjectPreset {
   name: string;
   folder: string;
+  /** Records the project made from this preset as the practice's own. */
+  onCreated: (projectId: string) => void;
 }
+
+export type RemovalOutcome =
+  { removed: true } | { removed: false; plan: RemovalPlan | null };
 
 export interface PracticeController {
   practice: PracticeProgress;
@@ -65,7 +71,8 @@ export interface PracticeController {
   undoSkip: (step: PracticeStepId) => void;
   keep: () => void;
   planRemoval: () => Promise<RemovalPlan | null>;
-  remove: (plan: RemovalPlan) => Promise<boolean>;
+  /** On a failure, answers what is still left to remove. */
+  remove: (plan: RemovalPlan) => Promise<RemovalOutcome>;
 }
 
 /** The agent the sample threads name: the composer's last one, else the first the daemon offers. */
@@ -387,29 +394,49 @@ export function usePractice(
     }
   }, [deps, practice]);
 
+  const forget = useLatestCallback<ForgetSampleItems>(
+    (edit) =>
+      mutate((current) => {
+        const sample = edit(current.sample);
+        return sample === current.sample ? null : { ...current, sample };
+      }),
+    [],
+  );
+
   const remove = useLatestCallback(
-    async (removal: RemovalPlan): Promise<boolean> => {
+    async (removal: RemovalPlan): Promise<RemovalOutcome> => {
       if (deps === null || busy !== null) {
-        return false;
+        return { removed: false, plan: null };
       }
       setBusy('removing');
       setError(null);
       try {
         const current = (await window.geniro.getSettings()).practice;
-        const next = await removeSampleItems(deps, current, removal);
-        setPractice(next);
-        await window.geniro.patchSettings({
-          practice: practicePatch(current, next),
-        });
-        return true;
+        const next = await removeSampleItems(deps, current, removal, forget);
+        await mutate(() => next);
+        return { removed: true };
       } catch (err) {
         setError(describeDaemonError(err));
-        return false;
+        const left = await window.geniro
+          .getSettings()
+          .then((settings) => planRemoval(deps, settings.practice))
+          .catch(() => null);
+        return { removed: false, plan: left };
       } finally {
         setBusy(null);
       }
     },
-    [deps, busy],
+    [deps, busy, forget],
+  );
+
+  const recordSampleProject = useLatestCallback(
+    (projectId: string): void =>
+      void mutate((current) =>
+        practiceActive(current) && current.sample.projectId !== projectId
+          ? { ...current, sample: { ...current.sample, projectId } }
+          : null,
+      ).catch(() => undefined),
+    [],
   );
 
   const sampleRunIds = useMemo(
@@ -423,9 +450,13 @@ export function usePractice(
       sampleFolder !== null &&
       sampleProject === null &&
       currentStep(practice) === 'project'
-        ? { name: SAMPLE_PROJECT_NAME, folder: sampleFolder }
+        ? {
+            name: SAMPLE_PROJECT_NAME,
+            folder: sampleFolder,
+            onCreated: recordSampleProject,
+          }
         : null,
-    [active, sampleFolder, sampleProject, practice],
+    [active, sampleFolder, sampleProject, practice, recordSampleProject],
   );
 
   return {

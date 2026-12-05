@@ -23,7 +23,7 @@ export function PracticeSettingsRow({
     <SettingsPanelRow
       {...settingRow(GENERAL_SETTINGS.practice)}
       description={GENERAL_SETTINGS.practice.description}
-      layout="choice"
+      layout={samples ? 'choice' : 'inline'}
       error={practice.busy === null ? practice.error : null}>
       {active ? (
         <Button

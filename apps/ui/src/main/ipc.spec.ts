@@ -149,10 +149,12 @@ const mocks = vi.hoisted(() => {
     readLinkedWorktrees: vi.fn(async (): Promise<string[]> => []),
     readChangesSince: vi.fn(async () => undefined),
     worktreesRoot: vi.fn(() => '/no/such/userData/worktrees'),
+    getPath: vi.fn((_name: string) => '/no/such/userData'),
   };
 });
 
 vi.mock('electron', () => ({
+  app: { getPath: mocks.getPath },
   dialog: {
     showOpenDialog: vi.fn(),
     showSaveDialog: vi.fn(),
@@ -1273,6 +1275,112 @@ describe('registerIpc startTaskRun', () => {
       handler(IPC.startTaskRun)({}, { taskId: '../x', from: 'todo' }),
     ).rejects.toBeInstanceOf(ZodError);
     expect(cardStarts.startCardPress).not.toHaveBeenCalled();
+  });
+});
+
+describe('registerIpc practice folder', () => {
+  const daemonHandle = {
+    host: '127.0.0.1',
+    port: 47615,
+    token: 'tok',
+    version: '0.1.0',
+    startedAt: '2026-09-07T12:00:00.000Z',
+  };
+  const event = { sender: { send: vi.fn() } };
+  let userData: string;
+
+  const register = (handle: typeof daemonHandle | null): void => {
+    vi.clearAllMocks();
+    mocks.handlers.clear();
+    userData = realpathSync(
+      mkdtempSync(join(tmpdir(), 'geniro-ipc-practice-')),
+    );
+    mocks.getPath.mockReturnValue(userData);
+    registerIpc(
+      { getHandle: () => handle } as unknown as DaemonSupervisor,
+      {} as UpdateService,
+      {} as SearchModelService,
+      noTerminals,
+    );
+  };
+
+  const practiceNaming = (folder: string): Settings['practice'] => ({
+    ...mocks.settings.practice,
+    sample: { ...mocks.settings.practice.sample, folder },
+  });
+
+  it('refuses a settings write whose practice names a folder other than the sample folder', async () => {
+    register(null);
+
+    await expect(
+      handler(IPC.updateSettings)(event, {
+        practice: practiceNaming('/Users/someone/real-project'),
+      }),
+    ).rejects.toThrow('sample folder');
+    await expect(
+      handler(IPC.patchSettings)(event, {
+        practice: { sample: practiceNaming('/elsewhere').sample },
+      }),
+    ).rejects.toThrow('sample folder');
+    expect(mocks.updateSettings).not.toHaveBeenCalled();
+    expect(mocks.patchSettings).not.toHaveBeenCalled();
+    rmSync(userData, { recursive: true, force: true });
+  });
+
+  it('accepts a practice that names the sample folder', async () => {
+    register(null);
+
+    await handler(IPC.updateSettings)(event, {
+      practice: practiceNaming(join(userData, 'practice', 'shop-website')),
+    });
+
+    expect(mocks.updateSettings).toHaveBeenCalledTimes(1);
+    rmSync(userData, { recursive: true, force: true });
+  });
+
+  it('keeps the folder when no daemon can say which threads work in it', async () => {
+    register(null);
+    const made = (await handler(IPC.createPracticeFolder)(event)) as {
+      ok: true;
+      path: string;
+    };
+
+    const result = await handler(IPC.removePracticeFolder)(event);
+
+    expect(result).toBe('unchecked');
+    expect(() => realpathSync(made.path)).not.toThrow();
+    rmSync(userData, { recursive: true, force: true });
+  });
+
+  it('asks the running daemon and keeps the folder a thread works in', async () => {
+    register(daemonHandle);
+    const made = (await handler(IPC.createPracticeFolder)(event)) as {
+      ok: true;
+      path: string;
+    };
+    const fetchSpy = vi
+      .spyOn(globalThis, 'fetch')
+      .mockImplementation(async (url) =>
+        Response.json(
+          String(url).includes('/v1/chats')
+            ? [
+                {
+                  id: 'real',
+                  createdAt: '2026-01-01T00:00:00.000Z',
+                  cwd: made.path,
+                },
+              ]
+            : [],
+        ),
+      );
+
+    const result = await handler(IPC.removePracticeFolder)(event);
+
+    expect(result).toBe('in-use');
+    expect(String(fetchSpy.mock.calls[0]?.[0])).toContain('127.0.0.1:47615');
+    expect(() => realpathSync(made.path)).not.toThrow();
+    fetchSpy.mockRestore();
+    rmSync(userData, { recursive: true, force: true });
   });
 });
 

@@ -1,0 +1,78 @@
+import { describe, expect, it, vi } from 'vitest';
+
+import { readRunFolders } from './run-folders';
+
+const handle = {
+  host: '127.0.0.1',
+  port: 47615,
+  token: 'tok',
+  version: '0.1.0',
+  startedAt: '2026-09-07T12:00:00.000Z',
+};
+
+const run = (id: string, cwd: string | null) => ({
+  id,
+  createdAt: '2026-01-01T00:00:00.000Z',
+  cwd,
+});
+
+function answering(
+  routes: Record<string, unknown[][]>,
+): ReturnType<typeof vi.fn<typeof fetch>> {
+  const served: Record<string, number> = {};
+  return vi.fn<typeof fetch>(async (input) => {
+    const url = new URL(String(input));
+    const pages = routes[url.pathname] ?? [[]];
+    const at = served[url.pathname] ?? 0;
+    served[url.pathname] = at + 1;
+    return Response.json(pages[at] ?? []);
+  });
+}
+
+describe('readRunFolders', () => {
+  it('answers the folder of every thread and team run, archived and system ones included', async () => {
+    const fetchRuns = answering({
+      '/v1/chats': [[run('a', '/work/a'), run('b', null)]],
+      '/v1/teams/runs': [[run('t', '/work/team')]],
+    });
+
+    expect(await readRunFolders(handle, fetchRuns)).toEqual([
+      '/work/a',
+      '/work/team',
+    ]);
+    const chatsUrl = new URL(String(fetchRuns.mock.calls[0]?.[0]));
+    expect(chatsUrl.searchParams.get('scope')).toBe('all');
+    expect(chatsUrl.searchParams.get('includeSystem')).toBe('true');
+    expect(fetchRuns.mock.calls[0]?.[1]?.headers).toEqual({
+      authorization: 'Bearer tok',
+    });
+  });
+
+  it('reads every page, not just the first', async () => {
+    const full = Array.from({ length: 1000 }, (_, i) => run(`r${i}`, null));
+    const fetchRuns = answering({
+      '/v1/chats': [full, [run('late', '/work/late')]],
+      '/v1/teams/runs': [[]],
+    });
+
+    expect(await readRunFolders(handle, fetchRuns)).toEqual(['/work/late']);
+    const second = fetchRuns.mock.calls
+      .map(([input]) => new URL(String(input)))
+      .filter((url) => url.pathname === '/v1/chats')[1];
+    expect(second?.searchParams.get('beforeId')).toBe('r999');
+  });
+
+  it.each([
+    ['a refused listing', async () => new Response('no', { status: 500 })],
+    ['a body that is not a list', async () => Response.json({ runs: [] })],
+    ['a row with no folder field', async () => Response.json([{ id: 'x' }])],
+    [
+      'an unreachable daemon',
+      async () => {
+        throw new TypeError('fetch failed');
+      },
+    ],
+  ])('answers null on %s', async (_case, reply) => {
+    expect(await readRunFolders(handle, vi.fn<typeof fetch>(reply))).toBeNull();
+  });
+});

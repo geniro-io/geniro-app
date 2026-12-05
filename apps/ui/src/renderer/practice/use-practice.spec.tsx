@@ -79,8 +79,9 @@ beforeEach(() => {
       return Promise.resolve(settings);
     },
     onSettingsChanged: () => () => undefined,
-    createPracticeFolder: () => Promise.resolve('/practice'),
-    removePracticeFolder: () => Promise.resolve(),
+    createPracticeFolder: () =>
+      Promise.resolve({ ok: true as const, path: '/practice' }),
+    removePracticeFolder: () => Promise.resolve('removed' as const),
   });
 });
 
@@ -297,6 +298,7 @@ describe('usePractice', () => {
           id,
           runOf(id, {
             title: SAMPLE_THREAD_TITLES[index],
+            cwd: '/practice',
             pinnedPosition: id === 'r1' ? 0 : null,
           }),
         ),

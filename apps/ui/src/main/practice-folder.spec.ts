@@ -1,8 +1,15 @@
-import { mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises';
+import {
+  mkdir,
+  mkdtemp,
+  readFile,
+  rm,
+  stat,
+  writeFile,
+} from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import {
   createPracticeFolder,
@@ -21,10 +28,13 @@ describe('the practice folder', () => {
     await rm(userData, { recursive: true, force: true });
   });
 
-  it('creates <userData>/practice/shop-website with a README and answers its path', async () => {
-    const dir = await createPracticeFolder(userData);
+  const noThreads = async (): Promise<string[]> => [];
 
-    expect(dir).toBe(join(userData, 'practice', 'shop-website'));
+  it('creates <userData>/practice/shop-website with a README and answers its path', async () => {
+    const made = await createPracticeFolder(userData);
+
+    const dir = join(userData, 'practice', 'shop-website');
+    expect(made).toEqual({ ok: true, path: dir });
     expect((await stat(dir)).isDirectory()).toBe(true);
     expect(await readFile(join(dir, 'README.md'), 'utf8')).toContain(
       'Nothing of yours is here',
@@ -32,24 +42,89 @@ describe('the practice folder', () => {
   });
 
   it('keeps a folder that is already there, with what it holds', async () => {
-    const dir = await createPracticeFolder(userData);
+    await createPracticeFolder(userData);
+    const dir = practiceFolderPath(userData);
     await writeFile(join(dir, 'README.md'), 'edited');
     await writeFile(join(dir, 'notes.txt'), 'kept');
 
-    expect(await createPracticeFolder(userData)).toBe(dir);
+    expect(await createPracticeFolder(userData)).toEqual({
+      ok: true,
+      path: dir,
+    });
     expect(await readFile(join(dir, 'README.md'), 'utf8')).toBe('edited');
     expect(await readFile(join(dir, 'notes.txt'), 'utf8')).toBe('kept');
   });
 
-  it('removes only the sample folder, and a missing one is no error', async () => {
+  it.each([
+    ['the practice folder', (root: string) => join(root, 'practice')],
+    ['the sample folder', (root: string) => practiceFolderPath(root)],
+  ])(
+    'answers one plain sentence, with no system error, when a file stands where %s goes',
+    async (_name, fileAt) => {
+      await mkdir(join(userData, 'practice'), { recursive: true }).catch(
+        () => undefined,
+      );
+      const target = fileAt(userData);
+      await rm(target, { recursive: true, force: true });
+      await writeFile(target, 'a file');
+
+      expect(await createPracticeFolder(userData)).toEqual({
+        ok: false,
+        error:
+          'The sample folder could not be made because a file is in its place.',
+      });
+    },
+  );
+
+  it('removes only the sample folder when no thread works in it, and a missing one is no error', async () => {
     await createPracticeFolder(userData);
     const sibling = join(userData, 'practice', 'other.txt');
     await writeFile(sibling, 'stays');
 
-    await removePracticeFolder(userData);
-    await removePracticeFolder(userData);
+    expect(await removePracticeFolder(userData, noThreads)).toBe('removed');
+    expect(await removePracticeFolder(userData, noThreads)).toBe('removed');
 
     await expect(stat(practiceFolderPath(userData))).rejects.toThrow();
     expect(await readFile(sibling, 'utf8')).toBe('stays');
+  });
+
+  it.each([
+    ['in the folder itself', ''],
+    ['in a folder inside it', '/src'],
+  ])(
+    'keeps the folder, with what it holds, while a thread works %s',
+    async (_where, suffix) => {
+      await createPracticeFolder(userData);
+      const dir = practiceFolderPath(userData);
+      await writeFile(join(dir, 'made-by-a-thread.txt'), 'kept');
+      const readRunFolders = vi.fn(async () => ['/work', `${dir}${suffix}`]);
+
+      expect(await removePracticeFolder(userData, readRunFolders)).toBe(
+        'in-use',
+      );
+      expect(readRunFolders).toHaveBeenCalledTimes(1);
+      expect(await readFile(join(dir, 'made-by-a-thread.txt'), 'utf8')).toBe(
+        'kept',
+      );
+    },
+  );
+
+  it('keeps the folder when it cannot learn which threads work in it', async () => {
+    await createPracticeFolder(userData);
+
+    expect(await removePracticeFolder(userData, async () => null)).toBe(
+      'unchecked',
+    );
+    expect((await stat(practiceFolderPath(userData))).isDirectory()).toBe(true);
+  });
+
+  it('removes the folder when only a sibling sharing its name prefix is in use', async () => {
+    await createPracticeFolder(userData);
+    const dir = practiceFolderPath(userData);
+
+    expect(
+      await removePracticeFolder(userData, async () => [`${dir}-copy`]),
+    ).toBe('removed');
+    await expect(stat(dir)).rejects.toThrow();
   });
 });

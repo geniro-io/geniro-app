@@ -552,6 +552,12 @@ export const EMPTY_PRACTICE_SAMPLE: PracticeSample = {
   teamSlug: null,
 };
 
+export type PracticeFolderMade =
+  { ok: true; path: string } | { ok: false; error: string };
+
+/** `in-use`: a thread works in the folder; `unchecked`: the daemon could not say. Either way it is kept. */
+export type PracticeFolderRemoval = 'removed' | 'in-use' | 'unchecked';
+
 export const DEFAULT_PRACTICE: PracticeProgress = {
   startedAt: null,
   steps: {},
@@ -2305,10 +2311,10 @@ export interface GeniroApi {
    * name; a taken one gets a numeric suffix.
    */
   createConfigProfileDir(agent: CliKind, name: string): Promise<string>;
-  /** Make the practice's sample folder under geniro's own data folder and answer its path. */
-  createPracticeFolder(): Promise<string>;
-  /** Remove the practice's sample folder, if it is there. */
-  removePracticeFolder(): Promise<void>;
+  /** Make the practice's sample folder under geniro's own data folder and answer its path, or why it could not. */
+  createPracticeFolder(): Promise<PracticeFolderMade>;
+  /** Remove the practice's sample folder, unless a thread works in it or the daemon cannot say. */
+  removePracticeFolder(): Promise<PracticeFolderRemoval>;
   /**
    * Install one agent CLI on a machine that does not have it, by running the
    * VENDOR's own installer (`main/agents/<cli>.ts` → `installer`), and report

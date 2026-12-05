@@ -23,7 +23,8 @@ function answerOutcome(result: McpToolResult): 'ok' | 'refused' | 'failed' {
 
 /** A tool's answer as the MCP wire carries it: its pictures become `image` parts after the text. */
 export function wireResult({
-  failure: _,
+  failure: _failure,
+  answerFollows: _answerFollows,
   ...result
 }: McpToolResult): CallToolResult {
   if (result.images === undefined) {

@@ -61,8 +61,8 @@ export interface ExecuteAnswer {
 interface PendingCall {
   tool: string;
   card: string | null;
-  /** Resolves with what the agent is told once the call settles after `execute` answered. */
-  settled: Promise<string>;
+  /** Resolves with what the agent is told once the call settles after `execute` answered; null when the answer is a message of its own. */
+  settled: Promise<string | null>;
 }
 
 /** One `execute` call in flight: what its inner calls share. */
@@ -262,19 +262,22 @@ export class CodeModeService {
 
   /**
    * `execute` answers while calls are still pending: each goes on, and the
-   * agent is told its outcome as its next message once it settles.
+   * agent is told its outcome as its next message once it settles, unless the
+   * outcome is a message of its own.
    */
   private handBack(script: ScriptCall, logs: string[]): ExecuteAnswer {
     const waiting = [...script.pending.values()];
     for (const call of waiting) {
       void call.settled.then((text) =>
-        script.sink
-          .deliverLater(script.context.caller, text)
-          .catch((err: unknown) =>
-            this.logger.error(
-              `run ${script.context.runId}: the result of geniro.${call.tool} could not be handed to the agent: ${err instanceof Error ? err.message : String(err)}`,
-            ),
-          ),
+        text === null
+          ? undefined
+          : script.sink
+              .deliverLater(script.context.caller, text)
+              .catch((err: unknown) =>
+                this.logger.error(
+                  `run ${script.context.runId}: the result of geniro.${call.tool} could not be handed to the agent: ${err instanceof Error ? err.message : String(err)}`,
+                ),
+              ),
       );
     }
     const first = waiting[0];
@@ -331,11 +334,14 @@ export class CodeModeService {
       pending,
     });
     const label = callLabel(name, shown);
-    pending.settled = run.then(({ text, ran }) =>
-      ran
+    pending.settled = run.then(({ text, ran, result }) => {
+      if (result?.answerFollows === true) {
+        return null;
+      }
+      return ran
         ? `The ${label} call your execute script was waiting on has finished: ${text}`
-        : `${label}, which your execute script was waiting on, did not run: ${text}`,
-    );
+        : `${label}, which your execute script was waiting on, did not run: ${text}`;
+    });
     script.pending.set(index, pending);
     if (script.deadlinePassed && !script.handedBack) {
       this.handBackNow(script);

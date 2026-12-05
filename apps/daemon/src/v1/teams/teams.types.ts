@@ -2958,6 +2958,14 @@ export interface RunCallCapability {
    */
   isNodeLive(caller: string): boolean;
   /**
+   * Whether the caller's own conversation stands on a user question card it
+   * handed over when its turn completed. The verdict is what its next turn
+   * starts on, so a question its callees parked for it waits for that verdict:
+   * not orphaned, and its TTL does not run. Only a member's own conversation
+   * can stand on one. Absent: none does.
+   */
+  standsOnUserCard?(caller: string): boolean;
+  /**
    * Whether a conversation's monitors still owe it output — one running, or
    * output held until it can be delivered. A callee turn ending while this
    * holds is held in its call, as for a call of its own still running.

@@ -95,7 +95,11 @@ export abstract class BaseMcpTool implements McpTool {
     return { ...result, images };
   }
 
-  /** A text answer to `outcome`, carrying its mark when the outcome says the call failed inside geniro. */
+  /**
+   * A text answer to `outcome`, carrying its failure mark when the outcome says
+   * the call failed inside geniro, and the answer-follows mark when it is a
+   * posted card, whose verdict starts a turn of its own.
+   */
   protected answerTo(
     outcome: object,
     text: string,
@@ -104,9 +108,12 @@ export abstract class BaseMcpTool implements McpTool {
     const failure = HostToolFailureSchema.safeParse(
       (outcome as { failure?: unknown }).failure,
     );
-    return failure.success
+    const answer = failure.success
       ? { ...this.text(text, isError), failure: failure.data }
       : this.text(text, isError);
+    return 'status' in outcome && outcome.status === 'posted'
+      ? { ...answer, answerFollows: true }
+      : answer;
   }
 
   /** A call that failed inside geniro: the error the agent reads, marked for the daemon's own flag. */

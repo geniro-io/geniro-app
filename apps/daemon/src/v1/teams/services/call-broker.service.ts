@@ -3587,6 +3587,11 @@ export class CallBroker implements OnModuleInit, BeforeApplicationShutdown {
       }
       return;
     }
+    // The conversation waits on a user card it handed over: nothing is orphaned
+    // or woken until that verdict starts a turn of its own.
+    if (this.standsOnCard(state, caller)) {
+      return;
+    }
     const questions: string[] = [];
     for (const [callId, call] of state.activeCalls) {
       if (call.owner !== caller || !call.parked) {
@@ -5439,7 +5444,10 @@ export class CallBroker implements OnModuleInit, BeforeApplicationShutdown {
       return;
     }
     stopQuestionTimer(parked);
-    if ((state.blockedOwners.get(call.owner)?.size ?? 0) > 0) {
+    if (
+      (state.blockedOwners.get(call.owner)?.size ?? 0) > 0 ||
+      this.standsOnCard(state, call.owner)
+    ) {
       return;
     }
     // Awake time only: nobody can answer while the machine sleeps, so a TTL
@@ -5614,11 +5622,22 @@ export class CallBroker implements OnModuleInit, BeforeApplicationShutdown {
     });
   }
 
+  /**
+   * Whether the caller's own conversation stands on a user card it handed over:
+   * its parked questions wait for that card's verdict.
+   */
+  private standsOnCard(state: RunCallState, caller: string): boolean {
+    return state.capability.standsOnUserCard?.(caller) === true;
+  }
+
   /** TTL fired: fail the parked call with the typed question_timeout error. */
   private expireQuestion(runId: string, callId: string): void {
     const state = this.runs.get(runId);
     const call = state?.activeCalls.get(callId);
     if (!state || !call) {
+      return;
+    }
+    if (this.standsOnCard(state, call.owner)) {
       return;
     }
     this.failParked(

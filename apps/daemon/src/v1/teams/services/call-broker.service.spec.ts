@@ -78,6 +78,8 @@ function harness(options?: {
   launch?: 'instant' | 'defer' | 'throw';
   /** Node-liveness override; default: every member has a live turn. */
   isNodeLive?: (memberId: string) => boolean;
+  /** Whether a caller's own conversation stands on a user card; default: none does. */
+  standsOnUserCard?: RunCallCapability['standsOnUserCard'];
   /** Instant turns record no resumable session (thread continuation off). */
   noSession?: boolean;
   /** Whether a caller can be woken; default: never (the pre-wake behaviour). */
@@ -224,6 +226,7 @@ function harness(options?: {
         return { delivered: true, interrupts: false };
       }),
     isNodeLive: options?.isNodeLive ?? (() => true),
+    standsOnUserCard: options?.standsOnUserCard ?? (() => false),
     turnBlocked: (caller, blocked) => {
       blockedReports.push([caller, blocked]);
     },
@@ -1913,6 +1916,42 @@ describe('CallBroker — parked questions (M4)', () => {
       resetsAt: null,
       sessionId: null,
     });
+  });
+
+  it('does not orphan a question its caller was told while the caller stands on a user card, and it stays answerable', async () => {
+    let standing = false;
+    const wakes: string[] = [];
+    const { broker } = harness({
+      launch: 'defer',
+      wakeNode: (memberId) => {
+        wakes.push(memberId);
+        return true;
+      },
+      standsOnUserCard: (caller) => caller === 'orch' && standing,
+    });
+    const sync = broker.callAgent('run-1', 'orch', {
+      title: 'why',
+      agent: 'helper',
+      message: 'm',
+    });
+    const { delivered, failed } = park(broker, { ttlMs: 60_000 });
+    expect((await sync).status).toBe('question');
+
+    // The caller's turn ended with the question unanswered: told on its wake.
+    broker.drainCaller('run-1', 'orch');
+    expect(wakes).toEqual(['orch']);
+
+    // Its own question card stands when the next turn ends: nothing is orphaned.
+    standing = true;
+    broker.drainCaller('run-1', 'orch');
+    expect(failed.count).toBe(0);
+
+    const answered = broker.answerAgent('run-1', 'orch', {
+      call_id: 'call-1',
+      answer: 'Red',
+    });
+    expect(answered.status).toBe('ok');
+    expect(delivered).toEqual(['Red']);
   });
 
   it('wakes a caller whose async result landed after its turn ended — once', async () => {
@@ -9109,6 +9148,50 @@ describe('CallBroker — the machine sleeping through a deadline', () => {
     expect(stalls(items)).toHaveLength(0);
     await vi.advanceTimersByTimeAsync(1_000);
     expect(stalls(items)).toHaveLength(1);
+  });
+
+  it('does not run a told question’s TTL while its caller stands on a user card, and orphans it once the card is gone', async () => {
+    vi.useFakeTimers();
+    let standing = false;
+    const wakes: string[] = [];
+    const { broker } = harness({
+      launch: 'defer',
+      wakeNode: (memberId) => {
+        wakes.push(memberId);
+        return true;
+      },
+      standsOnUserCard: (caller) => caller === 'orch' && standing,
+    });
+    const sync = broker.callAgent('run-1', 'orch', {
+      title: 'why',
+      agent: 'helper',
+      message: 'm',
+    });
+    const failed = { count: 0 };
+    expect(
+      broker.parkQuestion('run-1', 'call-1', {
+        question: 'Which color?',
+        options: ['Red', 'Blue'],
+        payload: { questions: [{ question: 'Which color?' }] },
+        ttlMs: 30 * 60_000,
+        deliver: () => true,
+        fail: () => {
+          failed.count += 1;
+        },
+      }),
+    ).toBe(true);
+    expect((await sync).status).toBe('question');
+    broker.drainCaller('run-1', 'orch');
+    expect(wakes).toEqual(['orch']);
+
+    standing = true;
+    await vi.advanceTimersByTimeAsync(31 * 60_000);
+    expect(failed.count).toBe(0);
+
+    standing = false;
+    broker.drainCaller('run-1', 'orch');
+    expect(failed.count).toBe(1);
+    vi.useRealTimers();
   });
 
   it('does not time a parked question out at the wake; its TTL starts again from there', async () => {

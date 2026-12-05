@@ -121,7 +121,7 @@ import {
 import { openInTerminal } from './open-terminal';
 import {
   createPracticeFolder,
-  practiceFolderPath,
+  practiceFolderNames,
   removePracticeFolder,
 } from './practice-folder';
 import { readPullRequestsByRef } from './pull-requests';
@@ -568,7 +568,9 @@ export function registerIpc(
       const practiceFolder = parsed.practice?.sample?.folder;
       if (
         typeof practiceFolder === 'string' &&
-        practiceFolder !== practiceFolderPath(app.getPath('userData'))
+        !(await practiceFolderNames(app.getPath('userData'))).includes(
+          practiceFolder,
+        )
       ) {
         throw new Error(
           'practice.sample.folder may only name the sample folder',

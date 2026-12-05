@@ -2,8 +2,10 @@ import {
   mkdir,
   mkdtemp,
   readFile,
+  realpath,
   rm,
   stat,
+  symlink,
   writeFile,
 } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -13,19 +15,28 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import {
   createPracticeFolder,
+  practiceFolderNames,
   practiceFolderPath,
   removePracticeFolder,
 } from './practice-folder';
 
 describe('the practice folder', () => {
+  let base: string;
+  let realData: string;
   let userData: string;
+  let resolvedDir: string;
 
   beforeEach(async () => {
-    userData = await mkdtemp(join(tmpdir(), 'geniro-practice-'));
+    base = await realpath(await mkdtemp(join(tmpdir(), 'geniro-practice-')));
+    realData = join(base, 'data');
+    await mkdir(realData);
+    userData = join(base, 'link');
+    await symlink(realData, userData);
+    resolvedDir = join(realData, 'practice', 'shop-website');
   });
 
   afterEach(async () => {
-    await rm(userData, { recursive: true, force: true });
+    await rm(base, { recursive: true, force: true });
   });
 
   const noThreads = async (): Promise<string[]> => [];
@@ -33,10 +44,9 @@ describe('the practice folder', () => {
   it('creates <userData>/practice/shop-website with a README and answers its path', async () => {
     const made = await createPracticeFolder(userData);
 
-    const dir = join(userData, 'practice', 'shop-website');
-    expect(made).toEqual({ ok: true, path: dir });
-    expect((await stat(dir)).isDirectory()).toBe(true);
-    expect(await readFile(join(dir, 'README.md'), 'utf8')).toContain(
+    expect(made).toEqual({ ok: true, path: resolvedDir });
+    expect((await stat(resolvedDir)).isDirectory()).toBe(true);
+    expect(await readFile(join(resolvedDir, 'README.md'), 'utf8')).toContain(
       'Nothing of yours is here',
     );
   });
@@ -49,7 +59,7 @@ describe('the practice folder', () => {
 
     expect(await createPracticeFolder(userData)).toEqual({
       ok: true,
-      path: dir,
+      path: resolvedDir,
     });
     expect(await readFile(join(dir, 'README.md'), 'utf8')).toBe('edited');
     expect(await readFile(join(dir, 'notes.txt'), 'utf8')).toBe('kept');
@@ -108,6 +118,27 @@ describe('the practice folder', () => {
       );
     },
   );
+
+  it('keeps the folder while a thread works in it under its resolved spelling, as the daemon records it', async () => {
+    await createPracticeFolder(userData);
+
+    expect(
+      await removePracticeFolder(userData, async () => [`${resolvedDir}/src`]),
+    ).toBe('in-use');
+    expect((await stat(resolvedDir)).isDirectory()).toBe(true);
+  });
+
+  it('names the folder both as spelled under userData and as resolved on disk', async () => {
+    expect(await practiceFolderNames(userData)).toEqual([
+      practiceFolderPath(userData),
+    ]);
+    await createPracticeFolder(userData);
+
+    expect(await practiceFolderNames(userData)).toEqual([
+      practiceFolderPath(userData),
+      resolvedDir,
+    ]);
+  });
 
   it('keeps the folder when it cannot learn which threads work in it', async () => {
     await createPracticeFolder(userData);

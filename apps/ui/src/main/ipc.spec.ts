@@ -1338,6 +1338,26 @@ describe('registerIpc practice folder', () => {
     rmSync(userData, { recursive: true, force: true });
   });
 
+  it('accepts the folder path main answered when userData sits under a symlink', async () => {
+    register(null);
+    const link = `${userData}-link`;
+    symlinkSync(userData, link);
+    mocks.getPath.mockReturnValue(link);
+    const made = (await handler(IPC.createPracticeFolder)(event)) as {
+      ok: true;
+      path: string;
+    };
+
+    await handler(IPC.updateSettings)(event, {
+      practice: practiceNaming(made.path),
+    });
+
+    expect(made.path).toBe(join(userData, 'practice', 'shop-website'));
+    expect(mocks.updateSettings).toHaveBeenCalledTimes(1);
+    rmSync(link, { force: true });
+    rmSync(userData, { recursive: true, force: true });
+  });
+
   it('keeps the folder when no daemon can say which threads work in it', async () => {
     register(null);
     const made = (await handler(IPC.createPracticeFolder)(event)) as {

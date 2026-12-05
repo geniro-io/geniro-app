@@ -1,4 +1,4 @@
-import { mkdir, rm, writeFile } from 'node:fs/promises';
+import { mkdir, realpath, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
 import type {
@@ -19,6 +19,13 @@ export function practiceFolderPath(userData: string): string {
   return join(userData, PRACTICE_DIR_NAME, PRACTICE_SAMPLE_FOLDER_NAME);
 }
 
+/** The sample folder as spelled under userData and as resolved on disk, which differ when userData sits under a symlink. */
+export async function practiceFolderNames(userData: string): Promise<string[]> {
+  const dir = practiceFolderPath(userData);
+  const resolved = await realpath(dir).catch(() => dir);
+  return [...new Set([dir, resolved])];
+}
+
 function errorCode(err: unknown): string | undefined {
   return (err as NodeJS.ErrnoException | null)?.code;
 }
@@ -37,7 +44,7 @@ export async function createPracticeFolder(
         }
       },
     );
-    return { ok: true, path: dir };
+    return { ok: true, path: await realpath(dir) };
   } catch (err) {
     return {
       ok: false,
@@ -56,14 +63,16 @@ export async function removePracticeFolder(
   userData: string,
   readRunFolders: () => Promise<readonly string[] | null>,
 ): Promise<PracticeFolderRemoval> {
-  const dir = practiceFolderPath(userData);
+  const names = await practiceFolderNames(userData);
   const folders = await readRunFolders();
   if (folders === null) {
     return 'unchecked';
   }
-  if (folders.some((folder) => pathIsInside(folder, dir))) {
+  if (
+    folders.some((folder) => names.some((name) => pathIsInside(folder, name)))
+  ) {
     return 'in-use';
   }
-  await rm(dir, { recursive: true, force: true });
+  await rm(practiceFolderPath(userData), { recursive: true, force: true });
   return 'removed';
 }

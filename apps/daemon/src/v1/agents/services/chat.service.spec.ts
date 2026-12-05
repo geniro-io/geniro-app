@@ -17654,6 +17654,59 @@ describe('ChatService — run status is the truth, and it is broadcast', () => {
     await drain();
   });
 
+  it("names geniro's own script call by the description it was given, while it is out", async () => {
+    const { service, claude, statuses } = setup();
+    const run = await service.createChat({
+      agentKind: 'claude',
+      cwd: process.cwd(),
+    });
+    await service.sendMessage(run.id, 'go');
+    await drain();
+    const name = `mcp__${hostMcpServerName(run.id)}__execute`;
+
+    claude.emit({
+      type: 'tool_call',
+      id: 't1',
+      name,
+      input: { code: 'return 1', description: 'Count the open threads' },
+    });
+    await drain();
+    expect(statuses.at(-1)?.activity).toBe('Count the open threads');
+
+    claude.emit({
+      type: 'tool_result',
+      id: 't1',
+      name,
+      result: 'ok',
+      isError: false,
+    });
+    await drain();
+    expect(statuses.at(-1)?.activity).toBe(null);
+    claude.finish();
+    await drain();
+  });
+
+  it("names another geniro tool by its short name, not the run's server", async () => {
+    const { service, claude, statuses } = setup();
+    const run = await service.createChat({
+      agentKind: 'claude',
+      cwd: process.cwd(),
+    });
+    await service.sendMessage(run.id, 'go');
+    await drain();
+
+    claude.emit({
+      type: 'tool_call',
+      id: 't1',
+      name: `mcp__${hostMcpServerName(run.id)}__show_chart`,
+      input: {},
+    });
+    await drain();
+    expect(statuses.at(-1)?.activity).toBe('running show_chart');
+    claude.finish();
+    await drain();
+  });
+
   it('keeps naming a tool that is still out when a SIBLING of its batch returns', async () => {
     // The other half of the same complaint ("the Running Edit line lags"): a
     // model routinely issues several tool calls in ONE assistant message and

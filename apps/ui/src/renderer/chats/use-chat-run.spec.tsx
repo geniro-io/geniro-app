@@ -169,6 +169,29 @@ function conversationReplacedRow(runId: string, seq: number): ChatItem {
   };
 }
 
+/** A row of a relayed card — the daemon writes these into a chat outside any turn. */
+function cardRow(
+  runId: string,
+  seq: number,
+  kind: 'approval_request' | 'approval_verdict' | 'unanswerable',
+  toolName = 'thread_question',
+): ChatItem {
+  const payload =
+    kind === 'approval_verdict'
+      ? { id: `${toolName}#1`, allow: true }
+      : { id: `${toolName}#1`, toolName, input: {} };
+  return {
+    id: `${runId}-q${seq}`,
+    runId,
+    memberId: null,
+    seq,
+    kind,
+    role: null,
+    payload,
+    createdAt: 'now',
+  };
+}
+
 /** A fake DaemonClient whose listeners the test fires by hand. */
 function makeClient(): {
   client: DaemonClient;
@@ -2370,6 +2393,70 @@ describe('useChatRun', () => {
     expect(harness.state().streaming).toBe(true);
   });
 
+  it('reads a reconnect replay PAST a relayed thread question that closed after the turn', async () => {
+    // The daemon writes a relayed question's card rows into the manager's chat
+    // outside any turn. Read as the tail, the card's own close said "turn not
+    // ended" over a manager whose turn had finished: Running, a working row and
+    // a held queue, with no turn behind them.
+    const { client, fireDisconnect, fireReconnect } = makeClient();
+    chatApi.listRunItems.mockResolvedValue([msg('r1', 0, 'user', 'go')]);
+    const harness = await mount(client);
+    await open(harness, 'r1');
+    expect(harness.state().streaming).toBe(true);
+
+    chatApi.listRunItems.mockResolvedValue([
+      msg('r1', 1, 'assistant', 'done'),
+      turnEnd('r1', 2),
+      cardRow('r1', 3, 'approval_request'),
+      cardRow('r1', 4, 'unanswerable'),
+    ]);
+    await act(async () => {
+      fireDisconnect();
+      fireReconnect();
+      await Promise.resolve();
+    });
+
+    expect(harness.state().streaming).toBe(false);
+  });
+
+  it('reads an opened chat PAST a relayed thread question whose verdict closed after the turn', async () => {
+    chatApi.listRunItems.mockResolvedValue([
+      msg('r1', 0, 'user', 'go'),
+      turnEnd('r1', 1),
+      cardRow('r1', 2, 'approval_request'),
+      cardRow('r1', 3, 'approval_verdict'),
+    ]);
+    const { client } = makeClient();
+    const harness = await mount(client);
+
+    await open(harness, 'r1');
+
+    expect(harness.state().streaming).toBe(false);
+  });
+
+  it.each(['Bash', 'propose_team'])(
+    'keeps a turn running when its replay ends on a %s card — only a thread question is bookkeeping',
+    async (toolName) => {
+      const { client, fireDisconnect, fireReconnect } = makeClient();
+      chatApi.listRunItems.mockResolvedValue([msg('r1', 0, 'user', 'go')]);
+      const harness = await mount(client);
+      await open(harness, 'r1');
+
+      chatApi.listRunItems.mockResolvedValue([
+        msg('r1', 1, 'assistant', 'done'),
+        turnEnd('r1', 2),
+        cardRow('r1', 3, 'approval_request', toolName),
+      ]);
+      await act(async () => {
+        fireDisconnect();
+        fireReconnect();
+        await Promise.resolve();
+      });
+
+      expect(harness.state().streaming).toBe(true);
+    },
+  );
+
   it('forgets every activity phrase on a reconnect — the settle that cleared it was missed', async () => {
     // The phrase is push-only, so "running Bash" announced before the drop
     // outlived the turn it named once the settle was sent to nobody.
@@ -2451,6 +2538,29 @@ describe('useChatRun', () => {
     expect(harness.drain).toHaveBeenCalledWith('r1');
   });
 
+  it('releases the queue after a reconnect whose replay ends on a relayed thread question closed after the turn', async () => {
+    const { client, fireDisconnect, fireReconnect } = makeClient();
+    chatApi.listRunItems.mockResolvedValue([msg('r1', 0, 'user', 'go')]);
+    const harness = await mount(client);
+    harness.queued.add('r1');
+    await open(harness, 'r1');
+
+    chatApi.listRunItems.mockResolvedValue([
+      msg('r1', 1, 'assistant', 'done'),
+      turnEnd('r1', 2),
+      cardRow('r1', 3, 'approval_request'),
+      cardRow('r1', 4, 'unanswerable'),
+    ]);
+    await act(async () => {
+      fireDisconnect();
+      fireReconnect();
+      await Promise.resolve();
+    });
+
+    expect(harness.state().streaming).toBe(false);
+    expect(harness.drain).toHaveBeenCalledWith('r1');
+  });
+
   it('releases the queue on opening a chat whose transcript ends on a compaction its row has not caught up with', async () => {
     chatApi.listRunItems.mockResolvedValue([
       msg('r1', 1, 'user', '/compact'),
@@ -2466,6 +2576,29 @@ describe('useChatRun', () => {
 
     expect(harness.state().streaming).toBe(false);
     expect(harness.drain).toHaveBeenCalledWith('r1');
+  });
+
+  it('does not count a relayed thread question arriving after the turn ended as the run resuming', async () => {
+    const { client, emitItem, emitRunStatus } = makeClient();
+    chatApi.listRunItems.mockResolvedValue([msg('r1', 0, 'user', 'go')]);
+    const harness = await mount(client);
+    await open(harness, 'r1');
+    await act(async () => {
+      emitItem(turnEnd('r1', 1));
+    });
+    await act(async () => {
+      emitItem(cardRow('r1', 2, 'approval_request'));
+    });
+    await act(async () => {
+      emitItem(cardRow('r1', 3, 'approval_verdict'));
+    });
+
+    await act(async () => {
+      emitRunStatus({ runId: 'r1', status: 'running' });
+      emitRunStatus({ runId: 'r1', status: 'completed' });
+    });
+
+    expect(harness.state().streaming).toBe(false);
   });
 
   it('shows a turn this window did NOT send as working the moment it starts', async () => {

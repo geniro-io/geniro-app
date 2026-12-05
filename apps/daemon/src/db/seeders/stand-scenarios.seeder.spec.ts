@@ -71,6 +71,7 @@ import {
   answeredCardItems,
 } from './stand-answered-cards';
 import {
+  INBOX_CARDS_RUN_ID,
   RICH_THREAD_RUN_ID,
   STAND_STUB_PROMPTS,
   type StandScenarioName,
@@ -123,6 +124,7 @@ describe('standScenariosFrom', () => {
       'chat-cards',
       'command-center-feed',
       'command-center',
+      'inbox-cards',
       'rich-thread',
       'relay-thread',
       'crowded-threads',
@@ -1152,6 +1154,73 @@ describe('StandScenariosSeeder', () => {
           false,
         );
       }
+    });
+  });
+
+  describe('inbox-cards', () => {
+    it('writes the four Inbox states: a decision, a finish with no action, a question and a failure', async () => {
+      await seed(['inbox-cards']);
+      const runs = db.em.fork();
+      const decision = await runs.findOneOrFail(Run, INBOX_CARDS_RUN_ID);
+      expect(decision.status).toBe('completed');
+      expect(JSON.parse(decision.threadOutcome ?? 'null')).toMatchObject({
+        kind: 'success',
+        summary: 'PR #412 is ready to merge; checks are green.',
+        needsYou: 'Decide whether to add the ship label to PR #412.',
+        mainPage: 'billing-acceptance',
+      });
+      const finished = await runs.findOneOrFail(Run, `${PREFIX}inbox-finished`);
+      expect(JSON.parse(finished.threadOutcome ?? 'null')).toMatchObject({
+        needsYou: '',
+      });
+      const question = await runs.findOneOrFail(Run, `${PREFIX}inbox-question`);
+      expect(readPendingQuestion(question.pendingQuestion)).toMatchObject({
+        kind: 'question',
+        questions: [{ options: [{}, {}, {}] }],
+      });
+      const failed = await runs.findOneOrFail(Run, `${PREFIX}inbox-failed`);
+      expect(failed.status).toBe('failed');
+    });
+
+    it('publishes the plan and acceptance pages under the decision run, each with its kind on disk', async () => {
+      await seed(['inbox-cards']);
+      const rows = (await itemsOf(INBOX_CARDS_RUN_ID))
+        .filter((row) => row.kind === 'show_artifact')
+        .map(
+          (row) =>
+            JSON.parse(row.payload) as { artifactId: string; kind: string },
+        );
+      expect(rows.map((row) => [row.artifactId, row.kind])).toEqual([
+        ['billing-plan', 'plan'],
+        ['billing-acceptance', 'acceptance'],
+      ]);
+      for (const row of rows) {
+        const page = join(
+          userDataRoot,
+          'artifacts',
+          INBOX_CARDS_RUN_ID,
+          row.artifactId,
+        );
+        expect(existsSync(join(page, 'v1.html'))).toBe(true);
+        expect(
+          JSON.parse(readFileSync(join(page, 'meta.json'), 'utf8')),
+        ).toMatchObject({ version: 1, kind: row.kind });
+      }
+    });
+
+    it('replaces the threads on a second seed, and a seed without them removes their rows and files', async () => {
+      await seed(['inbox-cards']);
+      const first = (await itemsOf(INBOX_CARDS_RUN_ID)).length;
+      await seed(['inbox-cards']);
+      expect(await itemsOf(INBOX_CARDS_RUN_ID)).toHaveLength(first);
+      await seed(['long-transcript']);
+      expect(await db.em.fork().count(Run, { id: INBOX_CARDS_RUN_ID })).toBe(0);
+      expect(
+        (await standRunIds()).filter((id) => id.includes('inbox')),
+      ).toEqual([]);
+      expect(
+        existsSync(join(userDataRoot, 'artifacts', INBOX_CARDS_RUN_ID)),
+      ).toBe(false);
     });
   });
 

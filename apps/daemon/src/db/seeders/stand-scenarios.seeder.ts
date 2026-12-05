@@ -14,6 +14,7 @@ import {
   type HostQuestion,
   type RunOutcomePayload,
   SINGLE_AGENT_NODE,
+  type StoredThreadOutcome,
 } from '../../v1/agents/chat.types';
 import { NodeStateDao } from '../../v1/agents/dao/node-state.dao';
 import { RunDao } from '../../v1/agents/dao/run.dao';
@@ -28,6 +29,7 @@ import {
 } from '../../v1/agents/utils/host-question';
 import { serializePendingQuestion } from '../../v1/agents/utils/pending-question';
 import { pullRequestOutcomeKey } from '../../v1/agents/utils/pull-request-capture';
+import { writeThreadOutcome } from '../../v1/agents/utils/run-goals';
 import {
   carriesUsage,
   usageFiguresFrom,
@@ -106,11 +108,15 @@ const STAND_PREFIX = `${FIXTURE_ID_PREFIX}stand-`;
  */
 export const RICH_THREAD_RUN_ID = '5eed0000-0000-4000-8000-000000000001';
 
+/** The Inbox's decision thread: a UUID too, since its two pages are stored only under a UUID run. */
+export const INBOX_CARDS_RUN_ID = '5eed0000-0000-4000-8000-000000000004';
+
 /** Rows keyed by a run the stand scenarios write: the prefix's, and the rich thread's. */
 const STAND_RUN_ROWS = {
   $or: [
     { runId: { $like: `${STAND_PREFIX}%` } },
     { runId: RICH_THREAD_RUN_ID },
+    { runId: INBOX_CARDS_RUN_ID },
     { runId: ANSWERED_CARDS_RUN_ID },
     { runId: README_RELEASE_RUN_ID },
   ],
@@ -126,6 +132,7 @@ export const STAND_SCENARIO_NAMES = [
   'chat-cards',
   'command-center-feed',
   'command-center',
+  'inbox-cards',
   'rich-thread',
   'relay-thread',
   'crowded-threads',
@@ -193,6 +200,7 @@ export class StandScenariosSeeder extends Seeder<StandScenariosContext> {
   ): Promise<void> {
     await clearFixtureRuns(em, STAND_PREFIX, [
       RICH_THREAD_RUN_ID,
+      INBOX_CARDS_RUN_ID,
       ANSWERED_CARDS_RUN_ID,
       README_RELEASE_RUN_ID,
     ]);
@@ -216,7 +224,11 @@ export class StandScenariosSeeder extends Seeder<StandScenariosContext> {
     const cwd = seedCwd();
     const userDataDir = context.userDataDir ?? environment.userDataDir;
     for (const store of ['attachments', 'artifacts']) {
-      for (const runId of [RICH_THREAD_RUN_ID, README_RELEASE_RUN_ID]) {
+      for (const runId of [
+        RICH_THREAD_RUN_ID,
+        INBOX_CARDS_RUN_ID,
+        README_RELEASE_RUN_ID,
+      ]) {
         rmSync(join(userDataDir, store, runId), {
           recursive: true,
           force: true,
@@ -265,6 +277,7 @@ async function replayLiveFigures(em: EntityManager): Promise<void> {
         id: {
           $in: [
             RICH_THREAD_RUN_ID,
+            INBOX_CARDS_RUN_ID,
             ANSWERED_CARDS_RUN_ID,
             README_RELEASE_RUN_ID,
           ],
@@ -367,6 +380,7 @@ const SCENARIOS: Record<StandScenarioName, Scenario> = {
   'chat-cards': writeChatCards,
   'command-center-feed': writeCommandCenterFeed,
   'command-center': writeCommandCenter,
+  'inbox-cards': writeInboxCards,
   'rich-thread': writeRichThread,
   'relay-thread': writeRelayThread,
   'crowded-threads': writeCrowdedThreads,
@@ -461,26 +475,37 @@ function waitingQuestionItems(requestId: string): SeedItem[] {
     reply(
       'There are two ways to fix this. I need your choice before I change the code.',
     ),
-    {
-      kind: 'approval_request',
-      payload: {
-        id: requestId,
-        toolName: HOST_QUESTION_TOOL,
-        input: hostQuestionCardInput(null, WAITING_QUESTIONS),
-        questions: hostCardQuestions(WAITING_QUESTIONS),
-      },
-    },
+    questionCardItem(requestId, WAITING_QUESTIONS),
   ];
 }
 
+/** A question card held open on its thread: the approval request a boot makes answerable. */
+function questionCardItem(
+  requestId: string,
+  questions: HostQuestion[],
+): SeedItem {
+  return {
+    kind: 'approval_request',
+    payload: {
+      id: requestId,
+      toolName: HOST_QUESTION_TOOL,
+      input: hostQuestionCardInput(null, questions),
+      questions: hostCardQuestions(questions),
+    },
+  };
+}
+
 /** The run's pointer to its open question card: a boot reads it back to make the card answerable. */
-function waitingQuestionExtra(requestId: string): { pendingQuestion: string } {
+function waitingQuestionExtra(
+  requestId: string,
+  questions: HostQuestion[] = WAITING_QUESTIONS,
+): { pendingQuestion: string } {
   return {
     pendingQuestion: serializePendingQuestion({
       kind: 'question',
       requestId,
       title: null,
-      questions: WAITING_QUESTIONS,
+      questions,
     }),
   };
 }
@@ -1855,6 +1880,11 @@ function writeCommandCenter(
     { partial: true },
   );
 
+  writeManagerChat(em, cwd);
+}
+
+/** The command center's manager chat, written once per seed: the first scenario that needs it writes it. */
+function writeManagerChat(em: EntityManager, cwd: string): void {
   if (em.getUnitOfWork().getById(Run, fixtureId(STAND_MANAGER)) !== undefined) {
     return;
   }
@@ -1872,6 +1902,241 @@ function writeCommandCenter(
     ],
     extra: { commandCenter: true },
   });
+}
+
+const INBOX_PLAN_PAGE = 'billing-plan';
+const INBOX_ACCEPTANCE_PAGE = 'billing-acceptance';
+
+const INBOX_PLAN_HTML = [
+  '<!doctype html>',
+  '<html lang="en"><head><meta charset="utf-8"><title>Plan — billing export</title></head>',
+  '<body><h1>Plan — billing export</h1>',
+  '<ol><li>Write one CSV file per invoice month.</li>',
+  '<li>Add a manifest with the row counts and a checksum.</li>',
+  '<li>Put the export route behind the beta flag.</li></ol></body></html>',
+].join('\n');
+
+const INBOX_ACCEPTANCE_HTML = [
+  '<!doctype html>',
+  '<html lang="en"><head><meta charset="utf-8"><title>Acceptance — billing export</title></head>',
+  '<body><h1>Acceptance — billing export</h1>',
+  '<p>Run on the staging copy with 1,200 synthetic invoices.</p>',
+  '<ul><li>The monthly files match the row counts in the manifest.</li>',
+  '<li>The checksum verifies on a clean copy.</li>',
+  '<li>The route stays closed while the beta flag is off.</li></ul></body></html>',
+].join('\n');
+
+const INBOX_FORMAT_QUESTIONS: HostQuestion[] = [
+  {
+    header: 'Format',
+    question: 'Which file format should the billing export use?',
+    options: [
+      {
+        label: 'CSV',
+        description: 'One row per invoice line; any spreadsheet opens it.',
+      },
+      {
+        label: 'JSON',
+        description: 'Nested per invoice; the billing API reads it as it is.',
+      },
+      {
+        label: 'Parquet',
+        description: 'Compact and columnar; the data team reads it.',
+      },
+    ],
+  },
+];
+
+const INBOX_DECISION_SUMMARY = 'PR #412 is ready to merge; checks are green.';
+const INBOX_DECISION_NEEDS = 'Decide whether to add the ship label to PR #412.';
+
+const INBOX_DECISION_REPORT = [
+  'The billing export is built and checked on the staging copy. It needs one decision from you before it can merge.',
+  '',
+  "It writes one CSV file per invoice month, plus a manifest with the row counts and a checksum. This run's checksum is `7c41e9b0d2f58a36`: a reader that recomputes it over the files gets the same value when nothing was lost.",
+  '',
+  'What changed, in the order it landed:',
+  '',
+  '- The monthly files are streamed, so a large month never loads into memory at once.',
+  '- The manifest lists every file with its row count and the checksum.',
+  '- The export route sits behind the `beta` flag, which stays off until it is turned on.',
+  '',
+  'Checks: 41 unit tests and 3 integration tests pass on this branch; lint and the type check are clean. The acceptance run on the staging copy passed all three of its criteria, and the edge cases (an empty month, a refused month name) behaved as written.',
+  '',
+  'Labels on the pull request: `ready-for-review` and `billing`. The ship label `needs-ship-label` is the one still missing.',
+].join('\n');
+
+/**
+ * The Inbox's four states, each a thread of its own. The decision thread
+ * publishes a plan page and an acceptance page, the acceptance one as its main
+ * page; the finished thread needs nothing from the user; the question waits on
+ * its card; the failed thread stopped on an error. Synthetic: invented titles
+ * and figures only.
+ */
+function writeInboxCards(
+  em: EntityManager,
+  cwd: string,
+  userDataDir: string,
+): void {
+  const planKey = mintToken();
+  const acceptanceKey = mintToken();
+  const artifacts = join(userDataDir, 'artifacts', INBOX_CARDS_RUN_ID);
+  writePage(join(artifacts, INBOX_PLAN_PAGE), INBOX_PLAN_HTML, {
+    key: planKey,
+    version: 1,
+    kind: 'plan',
+  });
+  writePage(join(artifacts, INBOX_ACCEPTANCE_PAGE), INBOX_ACCEPTANCE_HTML, {
+    key: acceptanceKey,
+    version: 1,
+    kind: 'acceptance',
+  });
+  writeFinishedThread(em, cwd, {
+    id: 'stand-inbox-decision',
+    runId: INBOX_CARDS_RUN_ID,
+    title: 'Ship the billing export',
+    minutesAgo: 20,
+    before: [
+      say('Ship the billing export and open the pull request.'),
+      pageRow(
+        INBOX_PLAN_PAGE,
+        'Plan — billing export',
+        'Monthly files, a manifest and the beta flag.',
+        planKey,
+        'plan',
+      ),
+      pageRow(
+        INBOX_ACCEPTANCE_PAGE,
+        'Acceptance — billing export',
+        'Staging copy: three criteria pass.',
+        acceptanceKey,
+        'acceptance',
+      ),
+    ],
+    summary: INBOX_DECISION_SUMMARY,
+    needsYou: INBOX_DECISION_NEEDS,
+    mainPage: INBOX_ACCEPTANCE_PAGE,
+    report: INBOX_DECISION_REPORT,
+  });
+  writeFinishedThread(em, cwd, {
+    id: 'stand-inbox-finished',
+    title: 'Rename the export folder',
+    minutesAgo: 45,
+    before: [say('Rename the export folder to match the new product name.')],
+    summary: 'Export folder renamed; the old links still work.',
+    needsYou: '',
+    report: 'The folder is renamed, and the old links redirect to the new one.',
+  });
+  const questionId = fixtureId('stand-inbox-question-request');
+  writeChat(em, {
+    id: 'stand-inbox-question',
+    title: 'Pick the billing export format',
+    minutesAgo: 6,
+    cwd,
+    items: [
+      say('Export the billing data for the accountant.'),
+      reply('Which format should I write? I need your choice before I start.'),
+      questionCardItem(questionId, INBOX_FORMAT_QUESTIONS),
+    ],
+    extra: waitingQuestionExtra(questionId, INBOX_FORMAT_QUESTIONS),
+  });
+  writeChat(em, {
+    id: 'stand-inbox-failed',
+    title: 'Sync the price table',
+    minutesAgo: 10,
+    cwd,
+    items: [
+      say('Sync the price table from the vendor feed.'),
+      {
+        kind: 'error',
+        payload: {
+          message: 'Run interrupted — the CLI exited with code 1.',
+          detail: { exitCode: 1 },
+        },
+      },
+    ],
+  });
+  patchSeededRun(em, 'stand-inbox-failed', { status: 'failed' });
+  writeManagerChat(em, cwd);
+}
+
+/**
+ * A thread that ended on its recorded outcome: the outcome row the transcript
+ * draws, the run's own column that the Done card and the Inbox read, and the
+ * final reply the folded report shows.
+ */
+function writeFinishedThread(
+  em: EntityManager,
+  cwd: string,
+  spec: {
+    id: string;
+    runId?: string;
+    title: string;
+    minutesAgo: number;
+    before: SeedItem[];
+    summary: string;
+    needsYou: string;
+    mainPage?: string;
+    report: string;
+  },
+): void {
+  const outcomeItem: SeedItem = {
+    kind: 'thread_outcome',
+    payload: {
+      kind: 'success',
+      summary: spec.summary,
+      teamSlug: null,
+      nodeId: SINGLE_AGENT_NODE,
+      conversationId: null,
+      needsYou: spec.needsYou,
+      mainPage: spec.mainPage,
+    },
+  };
+  const items = [
+    ...spec.before,
+    outcomeItem,
+    reply(spec.report),
+    turnComplete(),
+  ];
+  writeChat(em, {
+    id: spec.id,
+    runId: spec.runId,
+    title: spec.title,
+    minutesAgo: spec.minutesAgo,
+    cwd,
+    items,
+  });
+  const runId = spec.runId ?? fixtureId(spec.id);
+  const run = em.getUnitOfWork().getById(Run, runId);
+  if (run === undefined) {
+    throw new Error(
+      `the seeded run ${runId} was not written before its outcome`,
+    );
+  }
+  const outcome: StoredThreadOutcome = {
+    kind: 'success',
+    summary: spec.summary,
+    source: 'recorded',
+    seq: items.indexOf(outcomeItem) + 1,
+    at: new Date(Date.now() - spec.minutesAgo * 60_000).toISOString(),
+    needsYou: spec.needsYou,
+    mainPage: spec.mainPage,
+  };
+  run.threadOutcome = writeThreadOutcome(outcome);
+}
+
+/** A `show_artifact` row announcing a page of a solo thread, with the kind it was published as. */
+function pageRow(
+  artifactId: string,
+  title: string,
+  summary: string,
+  key: string,
+  kind: 'plan' | 'acceptance',
+): SeedItem {
+  return {
+    kind: 'show_artifact',
+    payload: { artifactId, version: 1, title, summary, key, kind },
+  };
 }
 
 const CROWDED_TEAM_ID = 'stand-crowded-team';
@@ -3766,11 +4031,18 @@ function writeRelayThread(em: EntityManager, cwd: string): void {
   });
 }
 
+/** What `meta.json` holds beside a page's version: its key, its version and, when it has one, its kind. */
+type PageMeta = { key: string; version: number; kind?: 'plan' | 'acceptance' };
+
+function writePage(dir: string, html: string, meta: PageMeta): void {
+  mkdirSync(dir, { recursive: true });
+  writeFileSync(join(dir, 'v1.html'), html);
+  writeFileSync(join(dir, 'meta.json'), JSON.stringify(meta));
+}
+
 /** A page as the artifact store keeps it: its first version and the key that opens it. */
 function writeRichPage(dir: string, key: string): void {
-  mkdirSync(dir, { recursive: true });
-  writeFileSync(join(dir, 'v1.html'), RICH_PAGE);
-  writeFileSync(join(dir, 'meta.json'), JSON.stringify({ key, version: 1 }));
+  writePage(dir, RICH_PAGE, { key, version: 1 });
 }
 
 function richThreadItems(

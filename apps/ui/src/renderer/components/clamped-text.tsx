@@ -55,11 +55,14 @@ export function ClampedText({
   expanded: expandedByCaller,
   onExpandedChange,
   toggleLabel,
+  title,
 }: {
   text: string;
   lines: 2 | 3 | 4 | 10;
   slot: string;
   className?: string;
+  /** The tooltip of the text itself. */
+  title?: string;
   toggleClassName?: string;
   onOpen?: () => void;
   openLabel?: React.ReactNode;
@@ -109,6 +112,7 @@ export function ClampedText({
       <p
         ref={bodyRef}
         data-slot={slot}
+        title={title}
         className={cn(
           clampedVariants({ clamp: expanded ? 'none' : lines }),
           className,

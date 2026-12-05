@@ -67,6 +67,7 @@ export function BottomTabBar({
           <button
             key={item.view}
             type="button"
+            data-tour={item.tour}
             aria-label={navAnnouncement(item.label, count, detail)}
             title={navAnnouncement(item.label, 0, detail)}
             aria-current={active ? 'page' : undefined}

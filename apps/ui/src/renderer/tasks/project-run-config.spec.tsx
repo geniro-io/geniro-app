@@ -286,6 +286,37 @@ describe('ProjectRunConfig', () => {
     });
   });
 
+  it('tags the trigger, and marks it set once an agent with a model, or a team, is the default', () => {
+    const trigger = () =>
+      el().querySelector('[data-tour="project-run-config"]');
+
+    render({
+      project: aProject({ agentKind: 'claude', model: null, teamSlug: null }),
+    });
+    expect(trigger()?.getAttribute('data-run-set')).toBe('false');
+
+    render({
+      project: aProject({ agentKind: 'claude', model: 'opus', teamSlug: null }),
+    });
+    expect(trigger()?.getAttribute('data-run-set')).toBe('true');
+
+    render({
+      project: aProject({ agentKind: null, teamSlug: 'review-team' }),
+      teams: [{ slug: 'review-team', name: 'Review team' }],
+    });
+    expect(trigger()?.getAttribute('data-run-set')).toBe('true');
+  });
+
+  it('tags the model row of the open popover for the practice tour', () => {
+    render({
+      project: aProject({ agentKind: 'claude', model: 'opus', teamSlug: null }),
+    });
+
+    expect(
+      document.body.querySelector('[data-tour="project-model"]'),
+    ).not.toBeNull();
+  });
+
   it('draws no Model row for a team target', () => {
     render({
       project: aProject({ agentKind: null, teamSlug: 'review-team' }),

@@ -82,6 +82,13 @@ describe('BottomTabBar', () => {
     expect(visible).toEqual(['Chats', 'Command', 'Tasks', 'Teams', 'More']);
   });
 
+  it('tags the Chats and More tabs for the practice tour', () => {
+    const el = render('chats');
+
+    expect(tabNamed(el, 'Chats').getAttribute('data-tour')).toBe('nav-chats');
+    expect(tabNamed(el, 'More').getAttribute('data-tour')).toBe('nav-more');
+  });
+
   it('names the Command tab in full, as Command center', () => {
     const names = tabs(render('chats')).map((tab) =>
       tab.getAttribute('aria-label'),

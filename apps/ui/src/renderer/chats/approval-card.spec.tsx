@@ -2581,6 +2581,7 @@ describe('ApprovalCard — hazardous-character warning', () => {
     });
     afterEach(() => {
       localStorage.clear();
+      vi.restoreAllMocks();
     });
 
     const QUESTION_INPUT = {
@@ -2689,7 +2690,89 @@ describe('ApprovalCard — hazardous-character warning', () => {
       );
       expect(
         el.querySelector('[data-slot="question-card-summary"]')?.textContent,
-      ).toBe('✓ answered · Blue · the lighter one');
+      ).toBe('✓ answered · Blue\nthe lighter one');
+    });
+
+    it('a folded settled card puts the whole answer in its body, held to three lines', () => {
+      const answer =
+        'Make the header blue. Use the lighter one, and keep the logo border as it is.';
+      const el = render(
+        <ApprovalCard
+          toolName="AskUserQuestion"
+          {...cardRow(QUESTION_INPUT)}
+          verdict={true}
+          answer={answer}
+          onRespond={vi.fn()}
+        />,
+      );
+      const summary = el.querySelector<HTMLElement>(
+        '[data-slot="question-card-summary"]',
+      );
+      expect(summary?.textContent).toBe(`✓ answered · ${answer}`);
+      expect(
+        summary?.closest('[data-slot="transcript-card-body"]'),
+      ).not.toBeNull();
+      expect(
+        summary?.closest('[data-slot="transcript-card-header"]'),
+      ).toBeNull();
+      expect(summary?.className).toContain('line-clamp-3');
+      expect(summary?.className).toContain('text-success');
+    });
+
+    it('a folded settled card keeps its title in the header, and the answer out of it', () => {
+      const el = render(
+        <ApprovalCard
+          toolName="AskUserQuestion"
+          {...cardRow(QUESTION_INPUT)}
+          verdict={true}
+          answer="Blue"
+          onRespond={vi.fn()}
+        />,
+      );
+      const header = el.querySelector<HTMLElement>(
+        '[data-slot="transcript-card-header"]',
+      );
+      expect(
+        el.querySelector('[data-slot="question-card-title"]')?.textContent,
+      ).toBe('Agent asks');
+      expect(header?.textContent).not.toContain('answered');
+      expect(
+        header?.querySelector('[data-slot="question-card-chevron"]'),
+      ).not.toBeNull();
+    });
+
+    it('Show more opens a long answer in full and leaves the card folded', () => {
+      vi.spyOn(HTMLElement.prototype, 'scrollHeight', 'get').mockReturnValue(
+        120,
+      );
+      vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockReturnValue(
+        40,
+      );
+      const answer = 'The header should be blue, in the lighter tone. '
+        .repeat(3)
+        .trim();
+      const el = render(
+        <ApprovalCard
+          toolName="AskUserQuestion"
+          {...cardRow(QUESTION_INPUT)}
+          verdict={true}
+          answer={answer}
+          onRespond={vi.fn()}
+        />,
+      );
+      const more = el.querySelector<HTMLButtonElement>(
+        '[data-slot="transcript-card-body"] button',
+      );
+      expect(more?.textContent).toContain('Show more');
+
+      click(more!);
+
+      expect(toggleOf(el).getAttribute('aria-expanded')).toBe('false');
+      const summary = el.querySelector<HTMLElement>(
+        '[data-slot="question-card-summary"]',
+      );
+      expect(summary?.className).not.toContain('line-clamp-3');
+      expect(summary?.textContent).toBe(`✓ answered · ${answer}`);
     });
 
     it('an answered card folds to its summary, and a press opens the card with its verdict', () => {
@@ -2706,6 +2789,9 @@ describe('ApprovalCard — hazardous-character warning', () => {
       expect(
         el.querySelector('[data-slot="question-card-summary"]')?.textContent,
       ).toBe('✓ answered · Blue');
+      expect(
+        el.querySelector('[data-slot="question-card-summary"]')?.className,
+      ).toContain('text-success');
       expect(answerControlsOf(el)).toHaveLength(0);
       expect(el.querySelector('[data-slot="card-verdict"]')).toBeNull();
       expect(el.textContent).not.toContain('Red');
@@ -2731,11 +2817,14 @@ describe('ApprovalCard — hazardous-character warning', () => {
         '[data-slot="question-card-summary"]',
       );
       expect(summary?.textContent).toBe('✗ declined');
-      expect(summary?.title).toContain('Which color should the header be?');
+      expect(summary?.className).toContain('text-destructive');
+      expect(
+        summary?.closest('[data-slot="transcript-card-body"]'),
+      ).not.toBeNull();
       expect(
         summary?.closest('[data-slot="transcript-card-header"]'),
-      ).not.toBeNull();
-      expect(el.querySelector('[data-slot="transcript-card-body"]')).toBeNull();
+      ).toBeNull();
+      expect(summary?.title).toContain('Which color should the header be?');
       expect(toggleOf(el).getAttribute('aria-expanded')).toBe('false');
 
       openFold(el);

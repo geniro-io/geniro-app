@@ -1211,7 +1211,8 @@
 }
 
 .practice-next-fill {
-  background: linear-gradient(var(--violet-soft), var(--violet-soft)), var(--card);
+  background:
+    linear-gradient(var(--violet-soft), var(--violet-soft)), var(--card);
 }
 
 [data-practice-glow]::after {
@@ -1270,13 +1271,10 @@
 @media (prefers-reduced-motion: reduce) {
   .practice-check-pop,
   .practice-ring-bump,
-  .practice-result-in {
-    animation: none;
-  }
-
+  .practice-result-in,
   .practice-burst-dot,
   .practice-plus,
   [data-practice-glow]::after {
-    display: none;
+    animation: none;
   }
 }

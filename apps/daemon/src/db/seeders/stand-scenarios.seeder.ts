@@ -1883,8 +1883,18 @@ function writeCommandCenter(
   writeManagerChat(em, cwd);
 }
 
-/** The command center's manager chat, written once per seed: the first scenario that needs it writes it. */
-function writeManagerChat(em: EntityManager, cwd: string): void {
+/** The command center's manager chat, written once per seed: the first scenario that needs it writes it, with its own items. */
+function writeManagerChat(
+  em: EntityManager,
+  cwd: string,
+  items: SeedItem[] = [
+    say('What needs me right now?'),
+    reply(
+      'One thread is waiting for your answer, one failed. The rest are working or quiet.',
+    ),
+    turnComplete(),
+  ],
+): void {
   if (em.getUnitOfWork().getById(Run, fixtureId(STAND_MANAGER)) !== undefined) {
     return;
   }
@@ -1893,13 +1903,7 @@ function writeManagerChat(em: EntityManager, cwd: string): void {
     title: 'Command center',
     minutesAgo: 5,
     cwd,
-    items: [
-      say('What needs me right now?'),
-      reply(
-        'One thread is waiting for your answer, one failed. The rest are working or quiet.',
-      ),
-      turnComplete(),
-    ],
+    items,
     extra: { commandCenter: true },
   });
 }
@@ -2264,7 +2268,7 @@ const feedReport = (round: number): string =>
  * The command center's manager chat several hundred rows deep — Done cards,
  * script cards, reports and pages, as a day of ten threads leaves it — for
  * measuring how the feed and its composer keep up on a long chat. Named
- * before `command-center`, whose own manager chat it then replaces.
+ * before `command-center`, which then keeps this chat instead of writing its own.
  */
 function writeCommandCenterFeed(em: EntityManager, cwd: string): void {
   const items: SeedItem[] = [];
@@ -2327,14 +2331,7 @@ function writeCommandCenterFeed(em: EntityManager, cwd: string): void {
       turnComplete(),
     );
   }
-  writeChat(em, {
-    id: STAND_MANAGER,
-    title: 'Command center',
-    minutesAgo: 5,
-    cwd,
-    items,
-    extra: { commandCenter: true },
-  });
+  writeManagerChat(em, cwd, items);
 }
 
 const LONG_TRANSCRIPT_STEPS = 100;

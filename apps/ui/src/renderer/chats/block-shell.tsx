@@ -723,7 +723,7 @@ export function BlockShell({
       {meta === undefined || meta === null ? null : (
         <span
           data-slot="block-meta"
-          className="min-w-0 truncate text-[12px] whitespace-nowrap text-hint">
+          className="shrink-0 text-[12px] whitespace-nowrap text-hint">
           {meta}
         </span>
       )}

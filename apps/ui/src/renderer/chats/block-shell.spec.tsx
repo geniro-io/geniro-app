@@ -608,7 +608,7 @@ describe('BlockShell jump to end', () => {
 });
 
 describe('BlockShell — a narrow header', () => {
-  it('lets the counts give way before the title, and folds Jump to end to its glyph on a phone', () => {
+  it('keeps the counts whole so the title is what truncates, and folds Jump to end to its glyph on a phone', () => {
     act(() =>
       root.render(
         <BlockShell
@@ -627,8 +627,11 @@ describe('BlockShell — a narrow header', () => {
 
     const meta = container.querySelector('[data-slot="block-meta"]');
     expect(meta?.textContent).toBe('read 9 descriptions · 0.9s');
-    expect(meta?.className).toContain('truncate');
-    expect(meta?.className).not.toContain('shrink-0');
+    expect(meta?.className).toContain('shrink-0');
+    expect(meta?.className).not.toContain('truncate');
+    expect(
+      container.querySelector('[data-slot="row-text"]')?.className,
+    ).toContain('truncate');
 
     const jump = container.querySelector('[data-slot="block-jump-to-end"]');
     expect(jump?.getAttribute('title')).toBeTruthy();

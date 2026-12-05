@@ -23,6 +23,8 @@ function controllerOf(practice: PracticeProgress): PracticeController {
   return {
     practice,
     sampleRunIds: new Set<string>(),
+    sampleProject: null,
+    projectPreset: null,
     reward: null,
     busy: null,
     error: null,

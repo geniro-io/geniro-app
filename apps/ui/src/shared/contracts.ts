@@ -516,7 +516,13 @@ export const DEFAULT_RESOURCE_ALERTS: ResourceAlertSettings = {
   minFreeDiskBytes: 10 * 1024 ** 3,
 };
 
-export const PRACTICE_STEP_IDS = ['pin', 'color', 'group'] as const;
+export const PRACTICE_STEP_IDS = [
+  'pin',
+  'color',
+  'group',
+  'project',
+  'config',
+] as const;
 export type PracticeStepId = (typeof PRACTICE_STEP_IDS)[number];
 export type PracticeStepState = 'done' | 'skipped';
 

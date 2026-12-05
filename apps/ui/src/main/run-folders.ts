@@ -77,6 +77,48 @@ async function everyRunOf(
  * TWIN PARSER: `RunDto` (`cwd`, `createdAt`, `id`) and the paging of
  * `ListChatsQueryDto` in `apps/daemon/src/v1/agents/dto/chat.dto.ts`.
  */
+/**
+ * The folder of every live project the daemon holds, or null when it could
+ * not answer in full.
+ *
+ * TWIN PARSER: `ProjectDto.folder` of `GET /v1/projects` in
+ * `apps/daemon/src/v1/projects/`.
+ */
+export async function readProjectFolders(
+  handle: DaemonHandle,
+  fetchProjects: typeof fetch = fetch,
+  timeoutMs = FETCH_TIMEOUT_MS,
+): Promise<string[] | null> {
+  try {
+    const res = await fetchProjects(
+      `http://${handle.host}:${handle.port}/v1/projects`,
+      {
+        headers: { authorization: `Bearer ${handle.token}` },
+        signal: AbortSignal.timeout(timeoutMs),
+      },
+    );
+    if (!res.ok) {
+      return null;
+    }
+    const body: unknown = await res.json();
+    if (!Array.isArray(body)) {
+      return null;
+    }
+    const folders = body.map((project: unknown) =>
+      typeof project === 'object' &&
+      project !== null &&
+      typeof (project as Record<string, unknown>).folder === 'string'
+        ? ((project as Record<string, unknown>).folder as string)
+        : null,
+    );
+    return folders.some((folder) => folder === null)
+      ? null
+      : (folders as string[]);
+  } catch {
+    return null;
+  }
+}
+
 export async function readRunFolders(
   handle: DaemonHandle,
   fetchRuns: typeof fetch = fetch,

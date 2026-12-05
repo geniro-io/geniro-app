@@ -91,15 +91,129 @@ function rowTarget(runId: string, title: string): CoachTarget | null {
     : { element: row, text: `Right-click “${title}” to open its menu.` };
 }
 
+function tourTarget(name: string): HTMLElement | null {
+  for (const element of document.querySelectorAll<HTMLElement>(
+    `[data-tour="${name}"]`,
+  )) {
+    if (visible(element)) {
+      return element;
+    }
+  }
+  return null;
+}
+
+function tourStep(name: string, text: string): CoachTarget | null {
+  const element = tourTarget(name);
+  return element === null ? null : { element, text };
+}
+
+/** What "Show me" knows about the sample items it points at. */
+export interface CoachContext {
+  /** The sample thread a thread step works on. */
+  runId: string | null;
+  title: string | null;
+  /** The sample project, once there is one. */
+  projectName: string | null;
+}
+
+function runDefaultsTarget(where: string): CoachTarget | null {
+  const trigger = tourTarget('project-run-config');
+  return (
+    tourStep('project-model', 'Pick a model, for example Sonnet.') ??
+    (trigger !== null && trigger.dataset.runSet !== 'true'
+      ? {
+          element: trigger,
+          text: `Open ${where} and pick an agent and a model.`,
+        }
+      : null)
+  );
+}
+
+function navTarget(view: 'projects' | 'chats'): CoachTarget | null {
+  if (view === 'projects') {
+    return (
+      tourStep('nav-projects', 'Open Projects.') ??
+      tourStep('nav-more', 'Tap More, then Projects.')
+    );
+  }
+  return tourStep('nav-chats', 'Open Chats.');
+}
+
+function projectTarget(context: CoachContext): CoachTarget | null {
+  const create = tourTarget('project-create');
+  if (create !== null) {
+    return (
+      runDefaultsTarget('Default agent or team') ?? {
+        element: create,
+        text: 'Press Create project.',
+      }
+    );
+  }
+  if (context.projectName !== null) {
+    return runDefaultsTarget('Runs as') ?? navTarget('projects');
+  }
+  return (
+    tourStep(
+      'new-project',
+      'Press New project. The sample folder is filled in for you.',
+    ) ?? navTarget('projects')
+  );
+}
+
+function configTarget(
+  context: CoachContext,
+  option: (labels: readonly string[], text: string) => CoachTarget | null,
+): CoachTarget | null {
+  const save = tourTarget('config-save');
+  if (save !== null) {
+    const name = tourTarget('config-name');
+    if (name instanceof HTMLInputElement && name.value.trim() === '') {
+      return { element: name, text: 'Name it, for example Quick fix.' };
+    }
+    const project = tourTarget('config-project');
+    if (
+      project !== null &&
+      context.projectName !== null &&
+      !(project.textContent ?? '').includes(context.projectName)
+    ) {
+      return {
+        element: project,
+        text: `Pick “${context.projectName}” as its project.`,
+      };
+    }
+    return { element: save, text: 'Press Save.' };
+  }
+  return (
+    option(['New configuration…'], 'Choose New configuration….') ??
+    tourStep('new-chat-menu', 'Open the arrow beside New chat.') ??
+    navTarget('chats')
+  );
+}
+
 /**
  * Where the step's next move is in the window as it stands: the deepest open
- * menu row first, the sample thread's menu button last, null when neither is
- * on screen.
+ * menu row or dialog control first, the way into the right page last, null
+ * when none of them is on screen.
  */
+/** The bubble's line when nothing the step needs is on screen. */
+export function coachFallbackText(
+  step: PracticeStepId,
+  context: CoachContext,
+): string {
+  if (step === 'project') {
+    return context.projectName === null
+      ? 'Open Projects.'
+      : `Open “${context.projectName}” in Projects.`;
+  }
+  if (step === 'config') {
+    return 'Open Chats.';
+  }
+  return `Open Chats and find “${context.title ?? 'the sample thread'}” in the list.`;
+}
+
 export function coachTarget(
   step: PracticeStepId,
-  runId: string,
-  title: string,
+  context: CoachContext,
 ): CoachTarget | null {
   const option = (
     labels: readonly string[],
@@ -110,6 +224,16 @@ export function coachTarget(
       ? null
       : { element: found.option, text, beside: true, avoid: found.panel };
   };
+  if (step === 'project') {
+    return projectTarget(context);
+  }
+  if (step === 'config') {
+    return configTarget(context, option);
+  }
+  const { runId, title } = context;
+  if (runId === null || title === null) {
+    return null;
+  }
   if (step === 'pin') {
     return (
       option(['Pin to top of group'], 'Choose Pin to top of group.') ??

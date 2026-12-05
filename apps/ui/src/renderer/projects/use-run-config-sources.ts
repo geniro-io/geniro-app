@@ -34,6 +34,16 @@ export interface RunConfigSources {
   configDirReasonFor: (kind: CliKind) => string | null | undefined;
 }
 
+/** Rewrites `Settings.runConfigs` from the list as settings.json holds it at this moment. */
+export async function rewriteRunConfigs(
+  edit: (current: readonly RunConfig[]) => RunConfig[],
+): Promise<RunConfig[]> {
+  const current = (await window.geniro.getSettings()).runConfigs ?? [];
+  const next = edit(current);
+  await window.geniro.updateSettings({ runConfigs: next });
+  return next;
+}
+
 /**
  * The saved run configurations and everything their editor draws from: the
  * settings lists, the CLIs this machine has, the team library and the
@@ -93,10 +103,7 @@ export function useRunConfigSources(apis: DaemonApis | null): RunConfigSources {
   const writeRunConfigs = useLatestCallback(
     (edit: (current: readonly RunConfig[]) => RunConfig[]): Promise<void> => {
       const write = writes.current.then(async () => {
-        const current = (await window.geniro.getSettings()).runConfigs ?? [];
-        const next = edit(current);
-        await window.geniro.updateSettings({ runConfigs: next });
-        setRunConfigs(next);
+        setRunConfigs(await rewriteRunConfigs(edit));
       });
       writes.current = write.catch(() => undefined);
       return write;

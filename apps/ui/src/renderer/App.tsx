@@ -100,6 +100,7 @@ import {
   PracticePhoneBar,
   PracticeTitleChip,
 } from './practice/practice-panel';
+import { PracticeProjectPresetContext } from './practice/practice-project-preset';
 import { PracticeSampleContext } from './practice/practice-sample-context';
 import { practiceActive } from './practice/practice-steps';
 import { usePractice } from './practice/use-practice';
@@ -429,7 +430,7 @@ export function App(): React.JSX.Element {
       ? undefined
       : PRACTICE_STEPS.find((step) => step.id === coachStep);
   const coachedRunId =
-    coachedStep === undefined
+    coachedStep === undefined || coachedStep.sampleTitle === null
       ? null
       : (practice.practice.sample.runIds[PRACTICE_STEPS.indexOf(coachedStep)] ??
         practice.practice.sample.runIds[0] ??
@@ -454,16 +455,21 @@ export function App(): React.JSX.Element {
   const showPracticeStep = useLatestCallback(
     (step: PracticeStepId): void => {
       setPracticeSheetOpen(false);
-      setView('chats');
-      if (narrowViewport) {
+      const target =
+        step === 'project' ? ('projects' as const) : ('chats' as const);
+      setView(target);
+      if (
+        narrowViewport &&
+        (target === 'chats' || practice.sampleProject === null)
+      ) {
         setHomeSignals((signals) => ({
           ...signals,
-          chats: (signals.chats ?? 0) + 1,
+          [target]: (signals[target] ?? 0) + 1,
         }));
       }
       setCoachStep(step);
     },
-    [narrowViewport],
+    [narrowViewport, practice.sampleProject],
   );
 
   const startPractice = useLatestCallback(async (): Promise<void> => {
@@ -1085,6 +1091,7 @@ export function App(): React.JSX.Element {
   return (
     <CapabilitiesContext.Provider value={capabilities}>
       <PracticeSampleContext.Provider value={practice.sampleRunIds}>
+        <PracticeProjectPresetContext.Provider value={practice.projectPreset}>
         <AgentIdentityContext.Provider value={agentIdentities}>
           <AvatarImageLoaderContext.Provider value={loadAvatarImage}>
             <BeforeSendGuardsContext.Provider value={beforeSendGuards}>
@@ -1629,11 +1636,15 @@ export function App(): React.JSX.Element {
                   }}
                 />
                 <GuideDialog open={guideOpen} onClose={closeGuide} />
-                {coachedStep !== undefined && coachedRunId !== null ? (
+                {coachedStep !== undefined &&
+                (coachedStep.sampleTitle === null || coachedRunId !== null) ? (
                   <CoachMark
                     step={coachedStep.id}
-                    runId={coachedRunId}
-                    title={coachedStep.sampleTitle}
+                    context={{
+                      runId: coachedRunId,
+                      title: coachedStep.sampleTitle,
+                      projectName: practice.sampleProject?.name ?? null,
+                    }}
                     onStop={() => setCoachStep(null)}
                   />
                 ) : null}
@@ -1652,6 +1663,7 @@ export function App(): React.JSX.Element {
             </BeforeSendGuardsContext.Provider>
           </AvatarImageLoaderContext.Provider>
         </AgentIdentityContext.Provider>
+        </PracticeProjectPresetContext.Provider>
       </PracticeSampleContext.Provider>
     </CapabilitiesContext.Provider>
   );

@@ -116,7 +116,7 @@ describe('RequestCard', () => {
         '[data-slot="question-attachment-chip"]',
       ),
     ];
-    expect(chips.map((chip) => chip.textContent)).toEqual(['Q2 page']);
+    expect(chips.map((chip) => chip.textContent)).toEqual(['Q2 pagev1']);
     expect(document.querySelector('iframe')).toBeNull();
 
     act(() => chips[0]!.click());
@@ -183,8 +183,8 @@ describe('RequestCard', () => {
       ),
     ];
     expect(chips.map((chip) => chip.textContent)).toEqual([
-      'Notes page',
-      'Q2 page',
+      'Notes pagev1',
+      'Q2 pagev1',
     ]);
     expect(document.querySelector('iframe')).toBeNull();
   });

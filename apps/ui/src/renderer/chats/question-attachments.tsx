@@ -89,15 +89,24 @@ function pageOf(attachment: QuestionAttachment, pages: Pages): Page {
   return pages.get(attachment.artifactId) ?? 'gone';
 }
 
-function PageGone({ title }: { title: string }): React.JSX.Element {
+function PageGone({
+  title,
+  version,
+}: {
+  title: string;
+  version: number;
+}): React.JSX.Element {
   return (
     <div
       data-slot="question-attachment-unavailable"
       className="flex min-w-0 items-start gap-[8px] rounded-lg bg-accent px-[10px] py-[7px] text-[12px] text-muted-foreground">
       <FileX aria-hidden="true" className="mt-px size-[14px] shrink-0" />
       <span className="flex min-w-0 flex-col gap-0.5">
-        <span className="truncate font-medium text-foreground" title={title}>
-          {title}
+        <span className="flex min-w-0 items-baseline gap-[6px]">
+          <span className="truncate font-medium text-foreground" title={title}>
+            {title}
+          </span>
+          <PageVersion version={version} />
         </span>
         <span>{PAGE_UNAVAILABLE_TEXT}</span>
       </span>
@@ -121,9 +130,19 @@ function PagePreview({
     );
   }
   if (page === 'gone') {
-    return <PageGone title={attachment.title} />;
+    return <PageGone title={attachment.title} version={attachment.version} />;
   }
   return <ArtifactCard artifact={page} labelledFullScreen />;
+}
+
+function PageVersion({ version }: { version: number }): React.JSX.Element {
+  return (
+    <span
+      data-slot="question-attachment-version"
+      className="shrink-0 text-muted-foreground type-figures">
+      v{version}
+    </span>
+  );
 }
 
 function PageChip({
@@ -136,7 +155,8 @@ function PageChip({
   const page = pageOf(attachment, pages);
   const [viewing, setViewing] = useState(false);
   const gone = page === 'gone';
-  const name = gone ? `${attachment.title}, unavailable` : attachment.title;
+  const titled = `${attachment.title}, version ${attachment.version}`;
+  const name = gone ? `${titled}, unavailable` : titled;
   return (
     <>
       <Chip asChild interactive tone={gone ? 'muted' : 'active'}>
@@ -146,13 +166,14 @@ function PageChip({
           data-state={
             gone ? 'unavailable' : page === null ? 'loading' : 'available'
           }
-          title={attachment.title}
+          title={`${attachment.title} · v${attachment.version}`}
           aria-label={name}
           disabled={page === null || gone}
           onClick={() => setViewing(true)}
           className="max-w-full">
           <FileText aria-hidden="true" />
           <span className="min-w-0 truncate">{attachment.title}</span>
+          <PageVersion version={attachment.version} />
         </button>
       </Chip>
       {page === null || gone ? null : (

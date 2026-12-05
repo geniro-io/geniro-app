@@ -161,6 +161,11 @@ describe('QuestionAttachments preview variant', () => {
     );
 
     expect(container.textContent).toContain(PAGE_UNAVAILABLE_TEXT);
+    expect(
+      container.querySelector(
+        '[data-slot="question-attachment-unavailable"] [data-slot="question-attachment-version"]',
+      )?.textContent,
+    ).toBe('v2');
     expect(document.querySelector('iframe')).toBeNull();
     expect(buttonsNamed('Open Plan for the cache full screen')).toHaveLength(0);
   });
@@ -234,8 +239,14 @@ describe('QuestionAttachments chips variant', () => {
     );
 
     expect(chips()).toHaveLength(1);
-    expect(chips()[0]?.getAttribute('aria-label')).toBe('Plan for the cache');
-    expect(chips()[0]?.getAttribute('title')).toBe('Plan for the cache');
+    expect(chips()[0]?.getAttribute('aria-label')).toBe(
+      'Plan for the cache, version 2',
+    );
+    expect(chips()[0]?.getAttribute('title')).toBe('Plan for the cache · v2');
+    expect(
+      chips()[0]?.querySelector('[data-slot="question-attachment-version"]')
+        ?.textContent,
+    ).toBe('v2');
     expect(document.querySelector('iframe')).toBeNull();
 
     act(() => chips()[0]?.click());
@@ -264,8 +275,8 @@ describe('QuestionAttachments chips variant', () => {
     );
 
     expect(chips().map((chip) => chip.getAttribute('aria-label'))).toEqual([
-      'Report',
-      'Plan for the cache',
+      `Report, version ${REPORT.version}`,
+      'Plan for the cache, version 2',
     ]);
   });
 
@@ -280,7 +291,7 @@ describe('QuestionAttachments chips variant', () => {
     );
 
     expect(chips()[0]?.getAttribute('aria-label')).toBe(
-      'Plan for the cache, unavailable',
+      'Plan for the cache, version 2, unavailable',
     );
     expect(chips()[0]?.disabled).toBe(true);
     expect(document.querySelector('iframe')).toBeNull();

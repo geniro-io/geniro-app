@@ -3406,8 +3406,8 @@ describe("a question the thread asked, on the thread's own card", () => {
       ),
     ];
     expect(chips.map((chip) => chip.getAttribute('aria-label'))).toEqual([
-      'Notes',
-      'Plan',
+      'Notes, version 1',
+      'Plan, version 1',
     ]);
     expect(el.querySelector('iframe')).toBeNull();
   });
@@ -3458,8 +3458,8 @@ describe("a question the thread asked, on the thread's own card", () => {
       ),
     ];
     expect(chips.map((chip) => chip.getAttribute('aria-label'))).toEqual([
-      'Plan',
-      'Notes',
+      'Plan, version 1',
+      'Notes, version 1',
     ]);
   });
 });

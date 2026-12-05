@@ -252,8 +252,8 @@ describe('AnswerPopover', () => {
       ),
     ];
     expect(chips.map((chip) => chip.textContent)).toEqual([
-      'Notes plan',
-      'Retry plan',
+      'Notes planv1',
+      'Retry planv1',
     ]);
   });
 

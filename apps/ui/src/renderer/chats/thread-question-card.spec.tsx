@@ -589,7 +589,9 @@ describe('a thread question relayed into the manager chat', () => {
       '[data-slot="question-attachment-chip"]',
     );
     expect(chip?.getAttribute('data-state')).toBe('unavailable');
-    expect(chip?.getAttribute('aria-label')).toBe('Plan, unavailable');
+    expect(chip?.getAttribute('aria-label')).toBe(
+      'Plan, version 1, unavailable',
+    );
     expect(container.querySelector('iframe')).toBeNull();
     const redis = [...container.querySelectorAll('button')].find((candidate) =>
       candidate.textContent?.startsWith('Redis'),
@@ -817,7 +819,7 @@ describe('a relayed question once settled', () => {
       '[data-slot="question-attachment-chip"]',
     );
     expect(chips).toHaveLength(1);
-    expect(chips[0]?.getAttribute('aria-label')).toBe('Plan');
+    expect(chips[0]?.getAttribute('aria-label')).toBe('Plan, version 1');
     expect(card().querySelector('iframe')).toBeNull();
 
     draw(RELAYED_QUESTION);
@@ -885,8 +887,8 @@ describe('a relayed question once settled', () => {
       ),
     ];
     expect(chips.map((chip) => chip.getAttribute('aria-label'))).toEqual([
-      'Notes',
-      'Plan',
+      'Notes, version 1',
+      'Plan, version 1',
     ]);
     expect(chips.map((chip) => chip.getAttribute('data-state'))).toEqual([
       'available',
@@ -958,8 +960,8 @@ describe('a relayed question once settled', () => {
       ),
     ];
     expect(chips.map((chip) => chip.getAttribute('aria-label'))).toEqual([
-      'Plan',
-      'Notes',
+      'Plan, version 1',
+      'Notes, version 1',
     ]);
     expect(card().querySelector('iframe')).toBeNull();
   });
@@ -1008,7 +1010,7 @@ describe('a relayed question once settled', () => {
     const chip = card().querySelector<HTMLButtonElement>(
       '[data-slot="question-attachment-chip"]',
     );
-    expect(chip?.getAttribute('aria-label')).toBe('Plan');
+    expect(chip?.getAttribute('aria-label')).toBe('Plan, version 1');
     expect(document.querySelector('iframe')).toBeNull();
 
     act(() => chip!.click());

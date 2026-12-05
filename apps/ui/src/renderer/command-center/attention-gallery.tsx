@@ -447,7 +447,7 @@ export function AttentionGallery({
         aria-roledescription="carousel"
         aria-label="Cards waiting on you"
         onKeyDown={onKeyDown}
-        className="flex h-full min-h-0 flex-col gap-[10px] pb-[14px] outline-none">
+        className="flex h-full min-h-0 flex-col gap-[10px] pb-[max(14px,env(safe-area-inset-bottom))] outline-none">
         {error === null ? null : (
           <ErrorText className="mx-5 rounded-md bg-destructive/10 px-3 py-2 text-sm">
             {error}
@@ -538,7 +538,7 @@ export function AttentionGallery({
                 size="icon"
                 data-slot="attention-gallery-step-prev"
                 aria-label="Previous card"
-                className="sm:hidden"
+                className="size-[44px] sm:hidden"
                 disabled={index <= 0}
                 onClick={() => go(-1)}>
                 <ChevronLeft aria-hidden="true" />
@@ -554,7 +554,7 @@ export function AttentionGallery({
                 size="icon"
                 data-slot="attention-gallery-step-next"
                 aria-label="Next card"
-                className="sm:hidden"
+                className="size-[44px] sm:hidden"
                 disabled={index >= cards.length - 1}
                 onClick={() => go(1)}>
                 <ChevronRight aria-hidden="true" />

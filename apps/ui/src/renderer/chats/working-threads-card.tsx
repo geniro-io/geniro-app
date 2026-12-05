@@ -251,7 +251,7 @@ export function WorkingThreadsCard({
       ref={sectionRef}
       data-slot="working-threads-card"
       aria-label="Threads working"
-      className="pointer-events-auto relative z-20 flex flex-col rounded-[14px] bg-card shadow-[0_0_0_1px_var(--border),var(--shadow-panel-md)]">
+      className="pointer-events-auto relative z-20 flex flex-col rounded-card bg-card shadow-[0_0_0_1px_var(--border),var(--shadow-panel-md)]">
       <HoverPopover
         slot="working-threads-toggle"
         label={`Threads working · ${summary}`}
@@ -259,7 +259,7 @@ export function WorkingThreadsCard({
         side="top"
         className="shrink-0"
         triggerClassName={cn(
-          'group relative min-w-0 rounded-[14px] text-left font-normal',
+          'group relative min-w-0 rounded-card text-left font-normal',
           CONTROL_HOVER,
         )}
         panelClassName="w-[26rem] max-w-[calc(100vw-1rem)] p-0"

@@ -145,6 +145,12 @@ describe('FloatingWindow', () => {
     });
   };
 
+  it('tells a composer shelf inside it that its ground is the card surface', () => {
+    const el = draw();
+    expect(windowOf(el).classList).toContain('bg-card');
+    expect(windowOf(el).classList).toContain('[--shelf-surface:var(--card)]');
+  });
+
   it('moves by its head and stays inside the page', () => {
     const el = draw();
     const head = el.querySelector('[data-slot="floating-window-head"]')!;

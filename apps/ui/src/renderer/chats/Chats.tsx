@@ -318,7 +318,7 @@ import {
   placeOpenQuestions,
   type QuestionPlacement,
 } from './question-placement';
-import { QueuedStrip } from './queued-strip';
+import { QueuedStrip, QueueSummary } from './queued-strip';
 import { readRunById } from './read-run';
 import { holdReadingPlace } from './reading-anchor';
 import type {
@@ -10633,13 +10633,34 @@ export function Chats({
           },
           ...shelfRoster.pullRequests,
         ];
-  const renderComposerShelf = (
-    inQueueHeader: boolean,
-    queueControl?: React.ReactNode,
-  ): React.JSX.Element => (
+  const queuedRows =
+    queued.length === 0 ? undefined : (
+      <QueuedStrip
+        messages={queued}
+        paused={activeRun ? pausedQueues.has(activeRun.id) : false}
+        turnInFlight={streaming}
+        advancing={streaming}
+        postingIds={postingIds}
+        steerUnavailableReason={steerUnavailableReason}
+        steerInterrupts={steerInterrupts}
+        steerStatus={steerStatus}
+        onEdit={messageQueue.edit}
+        onRemove={messageQueue.remove}
+        onReorder={messageQueue.reorder}
+        onSteer={(id) => void messageQueue.steer(id)}
+      />
+    );
+  const queueSummary = (
+    <QueueSummary
+      count={queued.length}
+      paused={activeRun ? pausedQueues.has(activeRun.id) : false}
+      advancing={streaming}
+      onTogglePause={messageQueue.togglePause}
+    />
+  );
+  const renderComposerShelf = (): React.JSX.Element => (
     <ComposerShelf
-      inline={inQueueHeader}
-      trailing={queueControl}
+      trailing={queueSummary}
       // The status counters, right-anchored, so they run VOLATILE → DURABLE:
       // a command comes and goes many times a turn, a task list outlives it.
       status={
@@ -10882,9 +10903,9 @@ export function Chats({
       const selector =
         running === undefined
           ? agent.id === runLead || agent.id === CHAT_AGENT_KEY
-            ? '[data-slot="composer-card"] textarea'
+            ? '[data-slot="composer-card"] [data-slot="composer-field"]'
             : null
-          : `[data-role="call-block"][data-call-block="${CSS.escape(running.id)}"] [data-slot="call-message-box"] textarea`;
+          : `[data-role="call-block"][data-call-block="${CSS.escape(running.id)}"] [data-slot="call-message-box"] [data-slot="composer-field"]`;
       if (running !== undefined) {
         openCall(running.callId);
       }
@@ -12381,53 +12402,27 @@ export function Chats({
                               />
                             </div>
                           )}
-                          {/* The queue and the shelf share ONE reserved line. The
-                          shelf keeps its row's height even when it holds no
-                          chip (so a chip coming or going never moves the
-                          transcript), and a queue under it used to leave that
-                          row standing EMPTY between the two — REPORTED as a
-                          permanent gap. So while anything is queued, the chips
-                          ride in the queue's own header line, which is held at
-                          the same height: the reservation is always filled by
-                          something, and a chip still cannot resize it. */}
-                          <QueuedStrip
-                            messages={queued}
-                            paused={
-                              activeRun ? pausedQueues.has(activeRun.id) : false
-                            }
-                            turnInFlight={streaming}
-                            // Only a running turn's ending releases the head; with
-                            // none — after Stop, or a send that failed — nothing
-                            // will until the user does.
-                            advancing={streaming}
-                            postingIds={postingIds}
-                            steerUnavailableReason={steerUnavailableReason}
-                            steerInterrupts={steerInterrupts}
-                            steerStatus={steerStatus}
-                            onEdit={messageQueue.edit}
-                            onRemove={messageQueue.remove}
-                            onReorder={messageQueue.reorder}
-                            onSteer={(id) => void messageQueue.steer(id)}
-                            onTogglePause={messageQueue.togglePause}
-                            leading={
-                              drawShelf
-                                ? (control) =>
-                                    renderComposerShelf(true, control)
-                                : undefined
-                            }
-                          />
-                          {queued.length === 0 && drawShelf
-                            ? renderComposerShelf(false)
-                            : null}
+                          {drawShelf ? (
+                            renderComposerShelf()
+                          ) : queued.length === 0 ? null : (
+                            <div
+                              data-slot="queue-line"
+                              className="flex items-center gap-1.5 px-1">
+                              {queueSummary}
+                            </div>
+                          )}
 
                           {activeRunArchived ? (
-                            <ArchivedBar
-                              onUnarchive={() =>
-                                activeRun === null
-                                  ? undefined
-                                  : handleUnarchiveOpenRun(activeRun.id)
-                              }
-                            />
+                            <>
+                              {queuedRows}
+                              <ArchivedBar
+                                onUnarchive={() =>
+                                  activeRun === null
+                                    ? undefined
+                                    : handleUnarchiveOpenRun(activeRun.id)
+                                }
+                              />
+                            </>
                           ) : (
                             <div className="relative">
                               {skillMenuOpen ? (
@@ -12442,6 +12437,7 @@ export function Chats({
                                 look={
                                   docked || compactComposer ? 'line' : 'thread'
                                 }
+                                queued={queuedRows}
                                 attachments={attachments.attachments}
                                 onRemoveAttachment={attachments.remove}
                                 onAttachFiles={fileAttach.attach}

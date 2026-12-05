@@ -22,7 +22,7 @@ import {
   OUTCOME_LABEL,
 } from './goals-list';
 import type { RunGoals } from './goals-section';
-import { SHELF_STATUS_TRIGGER_CLASS } from './shelf-chip';
+import { shelfChip } from './shelf-chip';
 import { type RunStages, StagesSection } from './stages-section';
 import {
   ThreadTimeline,
@@ -95,7 +95,10 @@ export function TimelineChip({
       aria-label={label}
       title={label}
       onClick={onOpen}
-      className={SHELF_STATUS_TRIGGER_CLASS}>
+      className={shelfChip({
+        role: invitesGoals ? 'action' : 'counter',
+        className: 'shrink-0',
+      })}>
       {progress === null ? null : (
         <>
           {progress.current === null ? (

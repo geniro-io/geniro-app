@@ -29,7 +29,7 @@ import {
   AcceptanceLabel,
   outcomeSentence,
 } from './run-outcome';
-import { SHELF_CHIP_CLASS } from './shelf-chip';
+import { shelfChip } from './shelf-chip';
 
 /**
  * How one state is drawn — the single mapping, so the panel's list, the sidebar
@@ -416,6 +416,14 @@ export function PullRequestListRow({
   );
 }
 
+/** An open pull request whose checks fail: its shelf chip asks for the user's eye. */
+export function failingChecks(result: PullRequestRefResult): boolean {
+  return (
+    result.pullRequest?.state === 'open' &&
+    result.pullRequest.checks === 'failing'
+  );
+}
+
 /**
  * The thread's one pull request as a shelf chip: the state glyph, the number
  * and the recorded acceptance. The title and the size are on the tooltip, so
@@ -447,7 +455,13 @@ export function ThreadPullRequestChip({
       data-slot="pull-request-chip"
       href={ref.url}
       title={label}
-      className={cn(SHELF_CHIP_CLASS, 'shrink-0')}>
+      className={cn(
+        shelfChip({
+          role: 'counter',
+          tone: failingChecks(result) ? 'destructive' : 'neutral',
+        }),
+        'shrink-0',
+      )}>
       {pullRequest === null ? (
         <GitPullRequest
           aria-hidden="true"

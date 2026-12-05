@@ -26,20 +26,29 @@ export function AgentsTile({
   face,
   others,
   activity,
+  size = 'card',
 }: {
   face: AgentsTileFace;
   others: number;
   activity: TileActivity;
+  /** `chip` fits a 24px shelf chip; `card` is the floating card's 32px tile. */
+  size?: 'card' | 'chip';
 }): React.JSX.Element {
+  const chip = size === 'chip';
   return (
     <span
       data-slot="working-agents-tile"
       data-activity={activity}
       className={cn(
-        'relative grid size-8',
+        'relative grid',
+        chip ? 'size-[24px]' : 'size-8',
         others > 0 ? 'place-items-start p-px' : 'place-items-center',
       )}>
-      <span className="relative flex size-7 items-center justify-center">
+      <span
+        className={cn(
+          'relative flex items-center justify-center',
+          chip ? 'size-[24px]' : 'size-7',
+        )}>
         {activity === 'idle' ? null : (
           <span
             aria-hidden="true"
@@ -53,7 +62,7 @@ export function AgentsTile({
           />
         )}
         <MemberAvatar
-          size={24}
+          size={chip ? 20 : 24}
           name={face.name}
           colorKey={face.colorKey}
           avatar={face.avatar}

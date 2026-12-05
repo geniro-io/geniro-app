@@ -30,6 +30,16 @@ export const CARD_CLASS: Record<ComposerLook, string> = {
   line: 'flex flex-wrap items-center gap-[4px] rounded-[12px] bg-card py-[6px] pr-[8px] pl-[6px] shadow-[0_0_0_1px_var(--border)]',
 };
 
+/**
+ * The queued messages' place inside a composer card, above its field: a
+ * one-line card wraps them onto a row of their own, a taller card gives them
+ * its top, each above a hairline.
+ */
+export const COMPOSER_QUEUE_CLASS = {
+  line: 'order-first -mt-[2px] mb-[2px] basis-full border-b border-border pb-[4px]',
+  card: '-mt-[8px] mb-[10px] -ml-[8px] border-b border-border pb-[6px]',
+} as const;
+
 /** A composer card's ring while its field holds the focus. */
 export const CARD_FOCUS_CLASS =
   'transition-shadow duration-fast ease-standard has-[textarea:focus]:shadow-[0_0_0_1px_var(--ring)]';
@@ -57,6 +67,7 @@ export function MessageComposer({
   textareaProps,
   actions,
   notice,
+  queued,
   look = 'thread',
   fastActions,
   children,
@@ -69,6 +80,8 @@ export function MessageComposer({
   textareaProps: TextareaProps;
   actions: ReactNode;
   notice?: ReactNode;
+  /** The messages queued for this thread, drawn inside the card above the field. */
+  queued?: ReactNode;
   look?: ComposerLook;
   fastActions?: ReactNode;
   children: ReactNode;
@@ -94,9 +107,14 @@ export function MessageComposer({
   const droppable = textareaProps.disabled !== true;
   const field =
     text === undefined ? (
-      <Textarea {...fieldProps} onPaste={onPaste} />
+      <Textarea {...fieldProps} data-slot="composer-field" onPaste={onPaste} />
     ) : (
-      <StoredTextarea {...fieldProps} text={text} onPaste={onPaste} />
+      <StoredTextarea
+        {...fieldProps}
+        data-slot="composer-field"
+        text={text}
+        onPaste={onPaste}
+      />
     );
   const attach = (
     <AttachFilesButton
@@ -172,6 +190,13 @@ export function MessageComposer({
         )}>
         {look === 'line' ? (
           <>
+            {queued === undefined ? null : (
+              <div
+                data-slot="composer-queue"
+                className={COMPOSER_QUEUE_CLASS.line}>
+                {queued}
+              </div>
+            )}
             {attach}
             {field}
             <div className="flex min-w-0 shrink-0 items-center gap-[2px] max-sm:shrink max-sm:grow max-sm:basis-0 max-sm:[&>*]:min-w-0">
@@ -184,6 +209,13 @@ export function MessageComposer({
           </>
         ) : (
           <>
+            {queued === undefined ? null : (
+              <div
+                data-slot="composer-queue"
+                className={COMPOSER_QUEUE_CLASS.card}>
+                {queued}
+              </div>
+            )}
             <AttachmentStrip
               attachments={attachments}
               onRemove={onRemoveAttachment}

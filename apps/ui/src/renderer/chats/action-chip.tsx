@@ -19,8 +19,7 @@ import { cn } from '../components/ui/utils';
 import { quotedArgv } from './command-confirm-dialog';
 import { shortenPath } from './directory-select';
 import {
-  SHELF_CHIP_CLASS,
-  SHELF_CHIP_TRIGGER_CLASS,
+  SHELF_ACTION_CLASS,
   SHELF_CHIP_WRAPPER_CLASS,
   SHELF_YIELD_CLASS,
 } from './shelf-chip';
@@ -144,7 +143,7 @@ export function ActionChip({
       // floor is the glyph; the label yields (`SHELF_YIELD_CLASS`), and the
       // tooltip and accessible name still carry it whole.
       className={cn(
-        SHELF_CHIP_CLASS,
+        SHELF_ACTION_CLASS,
         'min-w-min cursor-pointer focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:outline-none',
         busy && 'cursor-default',
         className,
@@ -315,7 +314,7 @@ export function ActionOverflow({
       side="top"
       align="start"
       className={cn(SHELF_CHIP_WRAPPER_CLASS, className)}
-      triggerClassName={SHELF_CHIP_TRIGGER_CLASS}
+      triggerClassName={cn(SHELF_ACTION_CLASS, 'shrink-0')}
       panelClassName="max-h-72 w-[20rem] overflow-y-auto"
       trigger={
         <>

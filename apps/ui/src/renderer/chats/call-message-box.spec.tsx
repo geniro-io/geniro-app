@@ -318,6 +318,34 @@ describe('messaging a call’s callee directly', () => {
     );
   });
 
+  it('draws the queued rows inside the message box and their summary on the line above it', async () => {
+    const send = vi
+      .fn<CallMessageSend>()
+      .mockImplementationOnce(() => new Promise<void>(() => {}))
+      .mockResolvedValue(undefined);
+    render(<Harness block={blockOf()} send={send} />);
+    openBox();
+    await pressEnter(type('first'));
+    await pressEnter(type('second'));
+    await flush();
+
+    expect(
+      container.querySelector(
+        '[data-slot="call-message-box"] [data-slot="composer-queue"] [data-slot="queued-message"]',
+      )?.textContent,
+    ).toContain('second');
+    expect(
+      container.querySelector(
+        '[data-slot="queue-line"] [data-slot="queue-summary"]',
+      )?.textContent,
+    ).toContain('1 queued');
+    expect(
+      container
+        .querySelector('[data-slot="call-message-box"]')
+        ?.querySelector('[data-slot="queue-summary"]'),
+    ).toBeNull();
+  });
+
   it('retries a refusal the callee may clear, and delivers', async () => {
     vi.useFakeTimers();
     const send = vi

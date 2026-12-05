@@ -38,15 +38,20 @@ import {
   MonitorRows,
 } from './monitor-list';
 import { revealThreadPullRequests, revealWorkflows } from './panel-flags';
-import { PullRequestListRow, ThreadPullRequestChip } from './pull-request-row';
+import {
+  failingChecks,
+  PullRequestListRow,
+  ThreadPullRequestChip,
+} from './pull-request-row';
 import { formatClockTime, formatRelativeTime } from './relative-time';
 import { pullRequestOutcomeKey } from './run-outcome';
 import {
-  SHELF_CHIP_CLASS,
-  SHELF_CHIP_TRIGGER_CLASS,
   SHELF_CHIP_WRAPPER_CLASS,
+  SHELF_COUNTER_CLASS,
+  SHELF_COUNTER_TRIGGER_CLASS,
+  SHELF_STATIC_COUNTER_CLASS,
   SHELF_STATUS_GROUP_CLASS,
-  SHELF_STATUS_TRIGGER_CLASS,
+  shelfChip,
 } from './shelf-chip';
 import { MonitorGlyph, SubagentGlyph, TerminalGlyph } from './shelf-glyphs';
 import { ShelfPanelHeader } from './shelf-panel-header';
@@ -109,54 +114,46 @@ const SHELF_FADE_CLASS =
 const SHELF_FADE_END_CLASS = 'data-[overflow-end]:[--shelf-fade-end:24px]';
 
 /**
+ * The status cluster draws no ground of its own. Only while chips scroll
+ * beneath it does it take one, the surface the shelf sits on: a host whose
+ * column is not the page's background sets `--shelf-surface` on an ancestor.
+ */
+const SHELF_STATUS_BACKING_CLASS =
+  'group-data-[overflow-end]/shelf:bg-[var(--shelf-surface,var(--background))] before:pointer-events-none before:absolute before:inset-y-0 before:right-full before:hidden before:w-[20px] before:bg-linear-to-r before:from-transparent before:to-[var(--shelf-surface,var(--background))] group-data-[overflow-end]/shelf:before:block';
+
+/**
  * The row of small cards directly above the composer.
  *
  * ONE LINE, always. What sits here is whatever the thread has produced that the
- * user might want to reach without scrolling the transcript — pull requests are
- * the first of those rather than the only one, and anything added later is
- * another chip in this row, not another line above the composer, which is how
- * the area became a stack of one-item rows in the first place. A row that
- * wrapped would push the textarea down by however much the thread happened to
- * produce, so each KIND of thing is one short chip — one pull request shows
- * itself, several are one chip with the list behind it, and the agent's
- * buttons likewise. When the chips do not fit, the row scrolls sideways instead
- * of squeezing them, at any width, and a chip the keyboard reaches is scrolled
- * whole into view.
+ * user might want to reach without scrolling the transcript, and anything added
+ * later is another chip in this row, not another line above the composer. Each
+ * KIND of thing is one short chip — one pull request shows itself, several are
+ * one chip with the list behind it. When the chips do not fit, the row scrolls
+ * sideways instead of squeezing them, at any width, and a chip the keyboard
+ * reaches is scrolled whole into view.
  *
- * The chips stay SEPARATE, with gaps — a row of distinct readings, each its own
- * object; the whole row joined into one segmented bar was rejected.
+ * Every item is a `shelfChip` (`shelf-chip.ts`): a COUNTER for a reading, an
+ * ACTION for a press, separate, with one gap between any two.
  *
  * Its height is RESERVED even when it holds nothing. The transcript above is
- * pinned to its tail, so a row appearing or vanishing resized the transcript
- * and moved every line in it — and the Terminals chip comes and goes with
- * nearly every command an agent runs. `min-h-7` is the tallest thing the row
- * can hold (the Unarchive button; chips are 22px), so no chip changes it.
+ * pinned to its tail, so a row appearing or vanishing would move every line in
+ * it. `min-h-7` is the tallest thing the row can hold; on a touch screen it is
+ * the 44px every chip's press target reaches.
  *
- * `inline` is the same row placed at the head of the queued strip's header
- * line, whose own height is held at the shelf's instead. Standing on its own
- * under a queue, the empty reservation was a blank band between the queue and
- * the composer — REPORTED as a gap that should never be there. Inline, an empty
- * shelf therefore draws nothing (the header line already keeps the height), and
- * it hangs into the header's left padding so a chip sits at the same x as it
- * does in its own row.
- *
- * `status` is the compact counter cluster pushed to the row's right end. It is
- * right-anchored, so it runs VOLATILE → DURABLE left to right: the chip that
- * comes and goes most sits furthest from the edge and shifts nothing. The
- * status stays at the row's right end while the chips scroll beneath it, and
- * the row fades only the ends the chips run off.
+ * `trailing` follows the content chips: the message queue's summary and its
+ * Pause, while anything is queued. `status` is the compact counter cluster
+ * pushed to the row's right end, right-anchored, so it runs VOLATILE → DURABLE
+ * left to right: the chip that comes and goes most sits furthest from the edge
+ * and shifts nothing.
  */
 export function ComposerShelf({
   children,
   trailing,
   status,
-  inline = false,
 }: {
   children: React.ReactNode;
-  /** Drawn after the content chips, before the right-anchored counters. */
   trailing?: React.ReactNode;
   status?: React.ReactNode;
-  inline?: boolean;
 }): React.JSX.Element {
   const row = useRef<HTMLDivElement>(null);
   useOverflowEdges(row);
@@ -166,11 +163,10 @@ export function ComposerShelf({
       data-slot="composer-shelf"
       onFocus={revealFocusedChip}
       className={cn(
-        'group/shelf flex min-h-7 scroll-px-1 items-center gap-1.5 overflow-x-auto overflow-y-hidden overscroll-x-contain px-1 [scrollbar-width:none] *:shrink-0',
+        'group/shelf flex min-h-7 scroll-px-1 items-center gap-1.5 overflow-x-auto overflow-y-hidden overscroll-x-contain px-1 [scrollbar-width:none] *:shrink-0 pointer-coarse:min-h-[44px]',
         SHELF_FOCUS_INSIDE_CLASS,
         SHELF_FADE_CLASS,
         status === undefined && SHELF_FADE_END_CLASS,
-        inline && '-mx-2 min-w-0 flex-1 [&:not(:has(>:not(:empty)))]:hidden',
       )}>
       {children}
       {trailing}
@@ -179,10 +175,8 @@ export function ComposerShelf({
           data-slot="shelf-status"
           className={cn(
             SHELF_STATUS_GROUP_CLASS,
-            'sticky right-0 z-10 self-stretch pl-[8px] before:pointer-events-none before:absolute before:inset-y-0 before:right-full before:hidden before:w-[20px] before:bg-linear-to-r before:from-transparent group-data-[overflow-end]/shelf:before:block',
-            inline
-              ? 'bg-card before:to-card'
-              : 'bg-background before:to-background',
+            'sticky right-0 z-10 self-stretch',
+            SHELF_STATUS_BACKING_CLASS,
           )}>
           {status}
         </div>
@@ -268,7 +262,7 @@ export function ResetWakeChip({
       side="top"
       align="start"
       className={SHELF_CHIP_WRAPPER_CLASS}
-      triggerClassName={SHELF_CHIP_TRIGGER_CLASS}
+      triggerClassName={SHELF_COUNTER_TRIGGER_CLASS}
       panelClassName="w-[20rem]"
       trigger={
         <>
@@ -353,7 +347,11 @@ export function FolderChangesChip({
       aria-label={label}
       title={label}
       onClick={onOpen}
-      className={cn(SHELF_CHIP_CLASS, 'shrink-0')}>
+      className={shelfChip({
+        role: 'counter',
+        tone: unsentComments > 0 ? 'attention' : 'neutral',
+        className: 'shrink-0',
+      })}>
       <GitCompare aria-hidden="true" className="size-3.5 shrink-0" />
       <span className="tabular-nums">
         {summary.files}
@@ -420,7 +418,11 @@ function PullRequestListChip({
       side="top"
       align="start"
       className={SHELF_CHIP_WRAPPER_CLASS}
-      triggerClassName={SHELF_CHIP_TRIGGER_CLASS}
+      triggerClassName={shelfChip({
+        role: 'counter',
+        tone: results.some(failingChecks) ? 'destructive' : 'neutral',
+        className: 'shrink-0',
+      })}
       panelClassName="w-[24rem] max-w-[calc(100vw-2rem)] p-1.5"
       trigger={
         <>
@@ -609,7 +611,7 @@ export function RunningShellChips({
       side="top"
       align="end"
       className={SHELF_CHIP_WRAPPER_CLASS}
-      triggerClassName={SHELF_STATUS_TRIGGER_CLASS}
+      triggerClassName={SHELF_COUNTER_TRIGGER_CLASS}
       panelClassName="max-h-80 w-[26rem] max-w-[calc(100vw-2rem)] overflow-y-auto"
       trigger={
         <StatusFigure icon={TerminalGlyph} live>
@@ -684,7 +686,7 @@ export function RunningMonitorChips({
       side="top"
       align="end"
       className={SHELF_CHIP_WRAPPER_CLASS}
-      triggerClassName={SHELF_STATUS_TRIGGER_CLASS}
+      triggerClassName={SHELF_COUNTER_TRIGGER_CLASS}
       panelClassName={cn(
         'w-[26rem] max-w-[calc(100vw-2rem)] overflow-y-auto',
         shownGroups === undefined ? 'max-h-80' : 'max-h-[26rem]',
@@ -778,7 +780,7 @@ export function RunningSubagentChips({
       side="top"
       align="end"
       className={SHELF_CHIP_WRAPPER_CLASS}
-      triggerClassName={SHELF_STATUS_TRIGGER_CLASS}
+      triggerClassName={SHELF_COUNTER_TRIGGER_CLASS}
       // Bounded and scrolling, as it was in the header: a delegating turn can
       // hold a dozen live and forty finished, and a panel that grows with them
       // runs off the top of the window. Grouped, it holds a block per agent and
@@ -867,7 +869,7 @@ export function TaskListChip({
       side="top"
       align="end"
       className={SHELF_CHIP_WRAPPER_CLASS}
-      triggerClassName={SHELF_STATUS_TRIGGER_CLASS}
+      triggerClassName={SHELF_COUNTER_TRIGGER_CLASS}
       // Grouped, the panel holds one bounded block per agent, so it needs a
       // bound of its own — three agents' blocks stack past the top of the
       // window otherwise. Flat, the single block already bounds itself and a
@@ -910,7 +912,7 @@ export function ThreadProjectChip({
     <span
       data-slot="project-chip"
       title={`Project: ${project.name} (fixed for this thread)`}
-      className={cn(SHELF_CHIP_CLASS, 'max-w-[14rem]')}>
+      className={cn(SHELF_STATIC_COUNTER_CLASS, 'max-w-[14rem]')}>
       <FolderGit2
         aria-hidden="true"
         className="size-3 shrink-0 text-muted-foreground"
@@ -951,7 +953,7 @@ export function TeamNotesChip({
       side="top"
       align="end"
       className={SHELF_CHIP_WRAPPER_CLASS}
-      triggerClassName={SHELF_STATUS_TRIGGER_CLASS}
+      triggerClassName={SHELF_COUNTER_TRIGGER_CLASS}
       panelClassName="w-[22rem]"
       trigger={<StatusFigure icon={NotebookPen}>{notes.length}</StatusFigure>}>
       {(close) => (
@@ -1038,7 +1040,7 @@ export function WaitingMessagesChip({
       side="top"
       align="end"
       className={SHELF_CHIP_WRAPPER_CLASS}
-      triggerClassName={SHELF_STATUS_TRIGGER_CLASS}
+      triggerClassName={SHELF_COUNTER_TRIGGER_CLASS}
       panelClassName="max-h-80 w-[min(20rem,calc(100vw_-_2rem))] overflow-y-auto"
       trigger={<StatusFigure icon={Mail}>{count}</StatusFigure>}>
       {() => (
@@ -1161,7 +1163,7 @@ export function ActiveWorkflowChips({
           // take. The GLYPH it did get is separable from that and is the half
           // that carries the meaning — `All 2` alone names no subject.
           className={cn(
-            SHELF_CHIP_CLASS,
+            SHELF_COUNTER_CLASS,
             'shrink-0 font-normal text-muted-foreground',
           )}
           onClick={() => revealWorkflows(runId)}>

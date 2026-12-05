@@ -17,11 +17,12 @@ import { isComposerSendKey } from './composer-keys';
 import {
   CARD_CLASS,
   CARD_FOCUS_CLASS,
+  COMPOSER_QUEUE_CLASS,
   FIELD_CLASS,
   FIELD_RESET_CLASS,
 } from './message-composer';
 import { insertPastedFilePaths } from './paste-file-paths';
-import { QueuedStrip } from './queued-strip';
+import { QueuedStrip, QueueSummary } from './queued-strip';
 import { SendButton } from './send-button';
 import { useAttachments } from './use-attachments';
 import type { CallMessageQueues, CallTarget } from './use-call-message-queues';
@@ -167,24 +168,14 @@ export function CallMessagePanel({
   return (
     <div data-slot="call-message-panel" className="flex flex-col gap-[6px]">
       {waiting > 0 ? (
-        <QueuedStrip
-          messages={queue.messages}
-          paused={queue.paused}
-          turnInFlight={running}
-          steerUnavailableReason={
-            running
-              ? (followUp?.unavailableReason ?? null)
-              : `${callee}’s call has ended`
-          }
-          steerInterrupts={followUp?.interrupts ?? false}
-          steerStatus={null}
-          onEdit={(id, next) => channel.queues.edit(target, id, next)}
-          onRemove={(id) => channel.queues.remove(target, id)}
-          onReorder={(id, overId) => channel.queues.reorder(target, id, overId)}
-          onSteer={(id) => void channel.queues.sendNow(target, id)}
-          onTogglePause={() => channel.queues.togglePause(target)}
-          flowingNote={`the next goes out as soon as ${callee} can take it`}
-        />
+        <div data-slot="queue-line" className="flex items-center gap-1.5">
+          <QueueSummary
+            count={queue.messages.length}
+            paused={queue.paused}
+            onTogglePause={() => channel.queues.togglePause(target)}
+            flowingNote={`the next goes out as soon as ${callee} can take it`}
+          />
+        </div>
       ) : null}
       {queue.inFlight === null ? null : (
         <span
@@ -207,8 +198,31 @@ export function CallMessagePanel({
         data-slot="call-message-box"
         title={refusal ?? hint}
         className={cn(CARD_FOCUS_CLASS, CARD_CLASS.line)}>
+        {waiting > 0 ? (
+          <div data-slot="composer-queue" className={COMPOSER_QUEUE_CLASS.line}>
+            <QueuedStrip
+              messages={queue.messages}
+              paused={queue.paused}
+              turnInFlight={running}
+              steerUnavailableReason={
+                running
+                  ? (followUp?.unavailableReason ?? null)
+                  : `${callee}’s call has ended`
+              }
+              steerInterrupts={followUp?.interrupts ?? false}
+              steerStatus={null}
+              onEdit={(id, next) => channel.queues.edit(target, id, next)}
+              onRemove={(id) => channel.queues.remove(target, id)}
+              onReorder={(id, overId) =>
+                channel.queues.reorder(target, id, overId)
+              }
+              onSteer={(id) => void channel.queues.sendNow(target, id)}
+            />
+          </div>
+        ) : null}
         <Textarea
           ref={field}
+          data-slot="composer-field"
           rows={1}
           aria-label={`Message ${callee}`}
           placeholder={`Message ${callee}…`}

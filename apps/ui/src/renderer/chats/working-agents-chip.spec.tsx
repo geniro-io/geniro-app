@@ -179,15 +179,25 @@ describe('WorkingAgentsChip', () => {
     expect(panel.querySelectorAll('.border-t, .border-b')).toHaveLength(1);
   });
 
-  it('wears the tile it had before the redesign: a card with the face, how many more and the working count', () => {
+  it('is a shelf counter chip with the face, how many more and the working count', () => {
     const { el } = renderChip([
       named('call-1', 'Engineer', 'working'),
       named('call-2', 'Researcher', 'working'),
     ]);
 
     const toggle = toggleOf(el);
-    expect(toggle.className).toContain('bg-card');
-    expect(toggle.className).toContain('shadow-panel-lg');
+    for (const token of [
+      'h-[24px]',
+      'rounded-md',
+      'bg-card',
+      'shadow-[0_0_0_1px_var(--border)]',
+    ]) {
+      expect(toggle.classList).toContain(token);
+    }
+    expect(toggle.classList).not.toContain('shadow-panel-lg');
+    expect(slot(toggle, 'working-agents-tile')!.classList).toContain(
+      'size-[24px]',
+    );
     expect(slot(toggle, 'working-agents-tile-more')?.textContent).toBe('+1');
     expect(slot(toggle, 'working-agents-count')?.textContent).toBe('2');
   });
@@ -374,10 +384,13 @@ describe('WorkingAgentsChip', () => {
   it('lights a failure dot until the panel has been opened, then puts it out', async () => {
     const { el } = renderChip([named('call-1', 'QA', 'failed')]);
     expect(dotOf(el)).not.toBeNull();
+    expect(toggleOf(el).classList).toContain('bg-destructive-soft');
 
     await press(toggleOf(el));
 
     expect(dotOf(el)).toBeNull();
+    expect(toggleOf(el).classList).not.toContain('bg-destructive-soft');
+    expect(toggleOf(el).classList).toContain('bg-card');
   });
 
   it('remembers a seen failure per thread', async () => {

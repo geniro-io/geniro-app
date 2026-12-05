@@ -1,9 +1,13 @@
 // @vitest-environment jsdom
-import { act } from 'react';
+import { act, type ComponentProps } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import { QueuedStrip, type QueuedStripMessage } from './queued-strip';
+import {
+  QueuedStrip,
+  type QueuedStripMessage,
+  QueueSummary,
+} from './queued-strip';
 
 (
   globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
@@ -111,13 +115,41 @@ function typeAndCommit(field: HTMLTextAreaElement, text: string): void {
 
 const noop = (): void => {};
 
+const COUNTER_MARKS = [
+  'h-[24px]',
+  'rounded-md',
+  'bg-card',
+  'shadow-[0_0_0_1px_var(--border)]',
+];
+const ACTION_MARKS = ['h-[24px]', 'rounded-md', 'bg-accent', 'font-medium'];
+
 /**
  * Props every test needs and none of them is about. `turnInFlight: true` is
  * the state this strip was written under — a queue exists because a turn is
  * running — so it is what keeps the Send-now assertions below meaning what
  * they meant before the pause was added.
  */
-const base = { paused: false, turnInFlight: true, onTogglePause: noop };
+const base = { paused: false, turnInFlight: true };
+
+/** The queue as the composer draws it: its summary on the shelf, its rows in the composer's frame. */
+function Both({
+  onTogglePause = noop,
+  ...strip
+}: ComponentProps<typeof QueuedStrip> & {
+  onTogglePause?: () => void;
+}): React.JSX.Element {
+  return (
+    <>
+      <QueueSummary
+        count={strip.messages.length}
+        paused={strip.paused}
+        advancing={strip.advancing}
+        onTogglePause={onTogglePause}
+      />
+      <QueuedStrip {...strip} />
+    </>
+  );
+}
 
 /** Type into the open editor WITHOUT committing, so a control can do it. */
 function type(field: HTMLTextAreaElement, text: string): void {
@@ -156,50 +188,50 @@ describe('QueuedStrip', () => {
     expect(el.firstChild).toBeNull();
   });
 
-  it('draws `leading` at the head of its header line and holds that line at the shelf height', () => {
-    // The chat composer passes its shelf here while anything is queued, so the
-    // two share one line rather than the shelf's reserved row standing empty
-    // under the queue. The line keeps `min-h-7` so a chip coming or going
-    // cannot resize it.
-    const props = {
-      ...base,
-      messages: [message('a', 'hello')],
-      steerUnavailableReason: null,
-      steerStatus: null,
-      onEdit: noop,
-      onRemove: noop,
-      onReorder: () => {},
-      onSteer: noop,
-    };
+  it('draws the rows alone, framed by the composer rather than a card of its own', () => {
     const el = render(
       <QueuedStrip
-        {...props}
-        leading={(control) => (
-          <span data-testid="lead">
-            <span data-testid="chip">chip</span>
-            {control}
-            <span data-testid="counters">counters</span>
-          </span>
-        )}
+        {...base}
+        messages={[message('a', 'hello')]}
+        steerUnavailableReason={null}
+        steerStatus={null}
+        onEdit={noop}
+        onRemove={noop}
+        onReorder={noop}
+        onSteer={noop}
       />,
     );
-    const header = el.querySelector('[data-slot="queued-header"]')!;
-    const line = header.firstElementChild!;
-    expect(line.getAttribute('data-testid')).toBe('lead');
-    expect(
-      [...line.children].map(
-        (child) =>
-          child.getAttribute('data-testid') ?? child.getAttribute('data-slot'),
-      ),
-    ).toEqual(['chip', 'queue-summary', 'counters']);
-    expect(header.className).toContain('min-h-7');
+    const rows = el.querySelector('[data-slot="queued-rows"]')!;
+    expect(rows.classList).not.toContain('rounded-card');
+    expect(rows.classList).not.toContain('border');
+    expect(rows.classList).not.toContain('bg-card');
+    expect(el.querySelector('[data-slot="queued-header"]')).toBeNull();
+    expect(el.querySelector('[data-slot="queue-summary"]')).toBeNull();
+    const send = byLabel('Send queued message 1 now')!;
+    for (const token of ACTION_MARKS) {
+      expect(send.classList).toContain(token);
+    }
+  });
 
-    // Without one the header keeps its own compact height — the call block's
-    // queue has no shelf to host.
-    act(() => root!.render(<QueuedStrip {...props} />));
-    expect(
-      el.querySelector('[data-slot="queued-header"]')!.className,
-    ).not.toContain('min-h-7');
+  it('summarises the queue as a counter beside a Pause action, on the shelf', () => {
+    const el = render(
+      <QueueSummary count={2} paused={false} onTogglePause={noop} />,
+    );
+    const summary = el.querySelector('[data-slot="queue-summary"]')!;
+    const pause = el.querySelector('[data-slot="queue-pause"]')!;
+    for (const token of COUNTER_MARKS) {
+      expect(summary.classList).toContain(token);
+    }
+    for (const token of ACTION_MARKS) {
+      expect(pause.classList).toContain(token);
+    }
+    expect(pause.classList).not.toContain('bg-card');
+    expect(summary.textContent).toBe(
+      '2 queued2 messages queued — the next goes out when this turn ends',
+    );
+
+    rerender(<QueueSummary count={0} paused={false} onTogglePause={noop} />);
+    expect(el.firstChild).toBeNull();
   });
 
   it('an empty edit CANCELS instead of blanking the message', () => {
@@ -943,7 +975,7 @@ describe('QueuedStrip — the queue can be PAUSED', () => {
     // `waiting` and `held` are the same row, so the mode has to be said in
     // words — and `sends when the turn ends` is a promise a paused queue does not make.
     const container = render(
-      <QueuedStrip
+      <Both
         {...base}
         paused
         messages={[message('a', 'first'), message('b', 'second')]}
@@ -976,7 +1008,7 @@ describe('QueuedStrip — the queue can be PAUSED', () => {
       onReorder: noop,
       onSteer,
     };
-    render(<QueuedStrip {...props} paused />);
+    render(<Both {...props} paused />);
 
     const head = byLabel('Send queued message 1 now')!;
     expect(head.textContent).toBe('Send now');
@@ -986,7 +1018,7 @@ describe('QueuedStrip — the queue can be PAUSED', () => {
     expect(onSteer).toHaveBeenCalledWith('a');
 
     // Running normally the queue releases itself, and the row keeps its own Send.
-    rerender(<QueuedStrip {...props} paused={false} />);
+    rerender(<Both {...props} paused={false} />);
     expect(byLabel('Send queued message 1 now')!.textContent).toBe('Send now');
     expect(container!.textContent).toContain('2 messages queued');
   });
@@ -997,7 +1029,7 @@ describe('QueuedStrip — the queue can be PAUSED', () => {
     // turn that had already ended and a send that was never coming.
     const onSteer = vi.fn();
     const el = render(
-      <QueuedStrip
+      <Both
         {...base}
         turnInFlight={false}
         advancing={false}
@@ -1040,14 +1072,14 @@ describe('QueuedStrip — the queue can be PAUSED', () => {
       onSteer: noop,
       onTogglePause,
     };
-    render(<QueuedStrip {...props} />);
+    render(<Both {...props} />);
 
     const pause = control('Pause')!;
     expect(pause.getAttribute('aria-pressed')).toBe('false');
     click(pause);
     expect(onTogglePause).toHaveBeenCalledTimes(1);
 
-    rerender(<QueuedStrip {...props} paused />);
+    rerender(<Both {...props} paused />);
     expect(control('Pause')).toBeNull();
     expect(control('Resume')!.getAttribute('aria-pressed')).toBe('true');
   });

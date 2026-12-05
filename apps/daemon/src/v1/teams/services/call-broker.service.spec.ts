@@ -1954,6 +1954,32 @@ describe('CallBroker — parked questions (M4)', () => {
     expect(delivered).toEqual(['Red']);
   });
 
+  it('still wakes a caller standing on a user card for a question it was not told about yet', async () => {
+    let live = true;
+    const wakes: string[] = [];
+    const { broker } = harness({
+      launch: 'defer',
+      isNodeLive: () => live,
+      wakeNode: (memberId) => {
+        wakes.push(memberId);
+        return true;
+      },
+      standsOnUserCard: (caller) => caller === 'orch',
+    });
+    await broker.callAgent('run-1', 'orch', {
+      title: 'why',
+      agent: 'helper',
+      message: 'm',
+      mode: 'async',
+    });
+    const { failed } = park(broker, { ttlMs: 60_000 });
+
+    live = false;
+    broker.drainCaller('run-1', 'orch');
+    expect(wakes).toEqual(['orch']);
+    expect(failed.count).toBe(0);
+  });
+
   it('wakes a caller whose async result landed after its turn ended — once', async () => {
     const wakes: { memberId: string; prompt: string }[] = [];
     let live = true;

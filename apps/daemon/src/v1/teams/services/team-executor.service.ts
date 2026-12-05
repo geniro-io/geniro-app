@@ -8671,7 +8671,10 @@ export class TeamExecutorService
           .then((outcome) => {
             cardsBeingKept.delete(node.id);
             parked?.(outcome);
-            if (outcome.status !== 'posted') {
+            if (
+              outcome.status !== 'posted' &&
+              !liveConversations.has(node.id)
+            ) {
               this.callBroker.drainCaller(runId, node.id);
             }
           });

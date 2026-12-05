@@ -3587,17 +3587,17 @@ export class CallBroker implements OnModuleInit, BeforeApplicationShutdown {
       }
       return;
     }
-    // The conversation waits on a user card it handed over: nothing is orphaned
-    // or woken until that verdict starts a turn of its own.
-    if (this.standsOnCard(state, caller)) {
-      return;
-    }
+    const standing = this.standsOnCard(state, caller);
     const questions: string[] = [];
     for (const [callId, call] of state.activeCalls) {
       if (call.owner !== caller || !call.parked) {
         continue;
       }
       if (call.parked.ownerTold) {
+        // A question the caller was told about waits for its own card's verdict.
+        if (standing) {
+          continue;
+        }
         this.orphan(
           state,
           callId,

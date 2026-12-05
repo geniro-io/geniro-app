@@ -27,10 +27,7 @@ export function followUpPlaceholder({
       : 'Agent is working — your message will queue…';
   }
   if (team) {
-    if (narrow) {
-      return 'Message the team…';
-    }
-    return 'Message the team — it goes to the same trigger…';
+    return 'Message the team…';
   }
   return 'Message the agent…';
 }

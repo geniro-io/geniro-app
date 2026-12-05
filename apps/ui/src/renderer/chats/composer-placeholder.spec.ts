@@ -25,7 +25,7 @@ describe('followUpPlaceholder', () => {
       'Message the agent…',
     );
     expect(followUpPlaceholder({ ...IDLE, team: true, narrow: false })).toBe(
-      'Message the team — it goes to the same trigger…',
+      'Message the team…',
     );
     expect(
       followUpPlaceholder({

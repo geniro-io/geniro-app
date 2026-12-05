@@ -405,10 +405,9 @@ export function AttentionGallery({
       fullScreen={phone}
       flush
       className={cn(
-        'flex flex-col',
         phone
-          ? 'h-full'
-          : 'max-h-[min(760px,calc(100vh-4rem))] w-[min(1120px,calc(100vw-4rem))] max-w-none',
+          ? 'flex h-full flex-col'
+          : 'grid max-h-[min(760px,calc(100vh-4rem))] w-[min(1120px,calc(100vw-4rem))] max-w-none grid-rows-[auto_minmax(0,1fr)]',
       )}
       title={
         <span
@@ -420,7 +419,7 @@ export function AttentionGallery({
           {split.length === 0 ? null : (
             <span
               data-slot="attention-gallery-split"
-              className="flex min-w-0 items-center gap-[6px] overflow-hidden font-normal">
+              className="flex min-w-0 items-center gap-[6px] font-normal max-sm:flex-wrap sm:overflow-hidden">
               {split.map((part) => {
                 const { hue, icon: Icon } = ATTENTION_GROUP_LOOK[part.group];
                 return (
@@ -430,8 +429,13 @@ export function AttentionGallery({
                     hue={hue}
                     icon={<Icon />}
                     data-group={part.group}
+                    title={part.text}
                     className="font-medium">
-                    {part.text}
+                    {part.count}
+                    <span className={cn(split.length > 1 && 'max-sm:sr-only')}>
+                      {' '}
+                      {part.words}
+                    </span>
                   </Tag>
                 );
               })}
@@ -447,7 +451,7 @@ export function AttentionGallery({
         aria-roledescription="carousel"
         aria-label="Cards waiting on you"
         onKeyDown={onKeyDown}
-        className="flex h-full min-h-0 flex-col gap-[10px] pb-[14px] outline-none">
+        className="flex h-full min-h-0 flex-col gap-[10px] pb-[max(14px,env(safe-area-inset-bottom))] outline-none">
         {error === null ? null : (
           <ErrorText className="mx-5 rounded-md bg-destructive/10 px-3 py-2 text-sm">
             {error}
@@ -538,7 +542,7 @@ export function AttentionGallery({
                 size="icon"
                 data-slot="attention-gallery-step-prev"
                 aria-label="Previous card"
-                className="sm:hidden"
+                className="size-[44px] sm:hidden"
                 disabled={index <= 0}
                 onClick={() => go(-1)}>
                 <ChevronLeft aria-hidden="true" />
@@ -554,7 +558,7 @@ export function AttentionGallery({
                 size="icon"
                 data-slot="attention-gallery-step-next"
                 aria-label="Next card"
-                className="sm:hidden"
+                className="size-[44px] sm:hidden"
                 disabled={index >= cards.length - 1}
                 onClick={() => go(1)}>
                 <ChevronRight aria-hidden="true" />

@@ -661,6 +661,8 @@ describe('parseRunStatus — the run_status twin', () => {
       seq: null,
       at: '2026-11-01T00:05:00.000Z',
       divergesFromGoals: false,
+      needsYou: null,
+      mainPage: null,
     };
 
     it('reads the goal list whole and the outcome', () => {
@@ -681,6 +683,8 @@ describe('parseRunStatus — the run_status twin', () => {
         summary: 'shipped',
         seq: 7,
         divergesFromGoals: true,
+        needsYou: null,
+        mainPage: null,
       };
       expect(
         parseRunStatus({ runId: 'r1', status: null, outcome: diverging })
@@ -690,6 +694,16 @@ describe('parseRunStatus — the run_status twin', () => {
       expect(
         parseRunStatus({ runId: 'r1', status: null, outcome: silent }),
       ).not.toHaveProperty('outcome');
+    });
+
+    it('reads what the user must do and the main page an outcome names', () => {
+      expect(
+        parseRunStatus({
+          runId: 'r1',
+          status: null,
+          outcome: { ...outcome, needsYou: 'Merge it.', mainPage: 'plan-1' },
+        })?.outcome,
+      ).toMatchObject({ needsYou: 'Merge it.', mainPage: 'plan-1' });
     });
 
     it('reads an outcome that names no finish time as finished at an unknown time', () => {

@@ -6,7 +6,11 @@ export function recordOutcomeInstructions(): string {
     'ends, and when a pull request you opened moves. Two kinds of call. ' +
     'A thread outcome: `outcome` (`success`, `partial`, `failed` or `abandoned`) and a `summary` ' +
     'of what was done and what is left, once at the very end of a task, or when the user calls it ' +
-    'off; a later call replaces it. Without one, geniro derives the outcome from how the goals ' +
+    'off; a later call replaces it. With it, send `needs_you`: one plain sentence saying what the ' +
+    'user must decide or do next ("Decide whether to merge PR #412."), or an empty string when ' +
+    'nothing is needed from them — the user reads it first, so keep hashes and internal names out ' +
+    'of it; and `main_page`, the artifact_id of the page you published that they should open ' +
+    'first, when there is one. Without one, geniro derives the outcome from how the goals ' +
     'closed (see goals), so record it when the goals do not tell the whole story. ' +
     'A pull request outcome: `pr_number`, `pr_url`, `draft`, `review_rounds` and `acceptance`, ' +
     'only when something changed: the draft state, the review rounds or the acceptance. A call ' +

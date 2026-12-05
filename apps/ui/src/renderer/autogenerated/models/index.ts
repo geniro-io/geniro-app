@@ -2643,6 +2643,22 @@ export interface ArtifactAnswersDto {
      */
     updatedAt: string | null;
 }
+
+/**
+ * 
+ * @export
+ */
+export const ArtifactKind = {
+    Plan: 'plan',
+    Report: 'report',
+    Acceptance: 'acceptance',
+    Review: 'review',
+    Comparison: 'comparison',
+    Prototype: 'prototype',
+    Other: 'other'
+} as const;
+export type ArtifactKind = typeof ArtifactKind[keyof typeof ArtifactKind];
+
 /**
  * 
  * @export
@@ -4295,6 +4311,18 @@ export interface CommandCenterCard {
      * @memberof CommandCenterCard
      */
     report: string | null;
+    /**
+     * 
+     * @type {string}
+     * @memberof CommandCenterCard
+     */
+    agentReport: string | null;
+    /**
+     * 
+     * @type {string}
+     * @memberof CommandCenterCard
+     */
+    failure: string | null;
     /**
      * 
      * @type {CommandCenterCardContact}
@@ -16047,7 +16075,15 @@ export interface RunArtifact {
      * @memberof RunArtifact
      */
     seq: number;
+    /**
+     * 
+     * @type {ArtifactKind}
+     * @memberof RunArtifact
+     */
+    kind: ArtifactKind | null;
 }
+
+
 /**
  * 
  * @export
@@ -23511,6 +23547,18 @@ export interface ThreadOutcome {
      * @memberof ThreadOutcome
      */
     at: string | null;
+    /**
+     * 
+     * @type {string}
+     * @memberof ThreadOutcome
+     */
+    needsYou: string | null;
+    /**
+     * 
+     * @type {string}
+     * @memberof ThreadOutcome
+     */
+    mainPage: string | null;
     /**
      * An agent recorded success while a goal not dropped is open or not achieved; false for an outcome derived from the goals
      * @type {boolean}

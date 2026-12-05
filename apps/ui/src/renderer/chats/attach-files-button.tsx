@@ -1,5 +1,6 @@
 import { Paperclip } from 'lucide-react';
 
+import { useCardLayout } from '../components/transcript-card';
 import { buttonVariants } from '../components/ui/button';
 import { cn } from '../components/ui/utils';
 
@@ -18,6 +19,7 @@ const ATTACH_LABEL = 'Attach files or images';
  * browser may ignore a scripted `click()` on a file input.
  *
  * What happens to the files is the caller's (`useFileAttach`); this only picks.
+ * In a gallery card on a phone it takes the touch size.
  */
 export function AttachFilesButton({
   onFiles,
@@ -30,12 +32,14 @@ export function AttachFilesButton({
   accept?: string;
   label?: string;
 }): React.JSX.Element {
+  const gallery = useCardLayout() === 'gallery';
   return (
     <span
       data-slot="composer-attach"
       className={cn(
         buttonVariants({ variant: 'ghost', size: 'icon' }),
         'relative shrink-0 overflow-hidden rounded-full text-muted-foreground has-[:disabled]:pointer-events-none has-[:disabled]:opacity-50 has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-ring has-[:focus-visible]:outline-solid',
+        gallery && 'max-sm:size-[44px]',
       )}>
       <Paperclip className="size-4" aria-hidden />
       <input

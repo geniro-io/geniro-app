@@ -8,6 +8,7 @@ import {
 
 import {
   type ArtifactAnswersWire,
+  ArtifactKindSchema,
   MAX_ARTIFACT_ANSWERS_BYTES,
   type RunArtifactsWire,
   type RunArtifactWire,
@@ -188,5 +189,6 @@ function readRow(row: {
     key,
     at: row.createdAt.toISOString(),
     seq: row.seq,
+    kind: ArtifactKindSchema.safeParse(bag.kind).data ?? null,
   };
 }

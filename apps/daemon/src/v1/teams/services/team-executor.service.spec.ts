@@ -1768,6 +1768,9 @@ function setup(
       announceOutcome: async () => undefined,
     } as unknown as PullRequestCaptureService,
     bus,
+    {
+      read: async () => ({ artifacts: [] }),
+    } as unknown as ChatArtifactsService,
   );
   const chatActions = new ChatActionsService(
     em,

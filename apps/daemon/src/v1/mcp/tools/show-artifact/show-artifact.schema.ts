@@ -1,4 +1,7 @@
-import { MAX_ARTIFACT_HTML_BYTES } from '../../../agents/chat.types';
+import {
+  ArtifactKindSchema,
+  MAX_ARTIFACT_HTML_BYTES,
+} from '../../../agents/chat.types';
 
 /**
  * `show_artifact`'s arguments. `share` is listed only while the user lets
@@ -63,6 +66,12 @@ export function showArtifactSchema(
         description:
           'With edits: the version the last receipt for this page named. If the page has moved on since ' +
           '(another agent revised it), the edits are refused rather than applied to a page you have not seen.',
+      },
+      kind: {
+        type: 'string',
+        enum: [...ArtifactKindSchema.options],
+        description:
+          'What kind of page this is, which a card names it by: plan, report, acceptance (an acceptance report), review, comparison, prototype or other. Send it on the first publish; a revision that leaves it out keeps it.',
       },
       summary: {
         type: 'string',

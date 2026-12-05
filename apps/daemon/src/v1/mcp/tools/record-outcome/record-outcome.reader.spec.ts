@@ -151,7 +151,48 @@ describe('readThreadOutcomeCall', () => {
     expect(isThreadOutcomeCall(ARGS)).toBe(false);
     expect(
       readThreadOutcomeCall({ outcome: 'partial', summary: ' half done ' }),
-    ).toEqual({ kind: 'partial', summary: 'half done' });
+    ).toEqual({
+      kind: 'partial',
+      summary: 'half done',
+      needsYou: null,
+      mainPage: null,
+    });
+  });
+
+  it('reads what the user must do: text, empty for nothing needed, absent for not said', () => {
+    expect(
+      readThreadOutcomeCall({
+        outcome: 'success',
+        summary: 'Ready.',
+        needs_you: ' Decide whether to merge PR #412. ',
+        main_page: ' accept-1 ',
+      }),
+    ).toMatchObject({
+      needsYou: 'Decide whether to merge PR #412.',
+      mainPage: 'accept-1',
+    });
+    expect(
+      readThreadOutcomeCall({
+        outcome: 'success',
+        summary: 'Ready.',
+        needs_you: '',
+      }),
+    ).toMatchObject({ needsYou: '' });
+  });
+
+  it('refuses a needs_you past one sentence and an empty main_page', () => {
+    const long = readThreadOutcomeCall({
+      outcome: 'success',
+      summary: 'Ready.',
+      needs_you: 'x'.repeat(301),
+    });
+    expect('error' in long && long.error).toContain('needs_you is over 300');
+    const blank = readThreadOutcomeCall({
+      outcome: 'success',
+      summary: 'Ready.',
+      main_page: '  ',
+    });
+    expect('error' in blank && blank.error).toContain('main_page is empty');
   });
 
   it('needs a summary and refuses pull request fields beside it', () => {
@@ -176,6 +217,15 @@ describe('readThreadOutcomeCall', () => {
     );
     expect(threadOutcomeResultText({ status: 'unchanged', seq: 40 })).toContain(
       'nothing was written',
+    );
+    expect(
+      threadOutcomeResultText({
+        status: 'recorded',
+        seq: 41,
+        droppedMainPage: 'nope',
+      }),
+    ).toBe(
+      'Recorded as the thread\'s outcome 41, without main_page: "nope" names no page this thread published.',
     );
   });
 });

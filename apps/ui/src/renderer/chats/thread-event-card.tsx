@@ -18,12 +18,7 @@ import {
   type ThreadIdentity,
 } from '../components/thread-head';
 import type { ThreadPullRequest } from '../components/thread-labels';
-import {
-  CardAge,
-  EventRow,
-  TranscriptCardFooter,
-  useCardLayout,
-} from '../components/transcript-card';
+import { EventRow } from '../components/transcript-card';
 import {
   AgentEventCard,
   AgentEventStack,
@@ -155,12 +150,10 @@ export const ThreadEventCard = memo(function ThreadEventCard({
   const known = useThreadIdentity(runId);
   const open = useContext(ThreadOpenContext);
   const openers = useThreadCardOpeners(runId);
-  const layout = useCardLayout();
   const replyParts = useThreadReplyParts({
     runId,
     title: (known ?? bareThreadIdentity(title)).title,
     slot: 'thread-event',
-    emphasis: 'secondary',
   });
   const archive = useThreadArchive(runId);
   const unarchive = useThreadUnarchive(runId);
@@ -215,7 +208,6 @@ export const ThreadEventCard = memo(function ThreadEventCard({
     <ThreadCardActions
       slot="thread-event"
       title={identity.title}
-      emphasis="quiet"
       {...openers}
     />
   );
@@ -226,7 +218,6 @@ export const ThreadEventCard = memo(function ThreadEventCard({
         label={`Dismiss ${identity.title}`}
         title="Remove this card on every device; the thread's next finish brings a new one"
         icon={<X aria-hidden="true" />}
-        emphasis="quiet"
         onClick={() => dismissals.dismiss(runId, seq)}>
         Dismiss
       </ThreadActionButton>
@@ -236,7 +227,6 @@ export const ThreadEventCard = memo(function ThreadEventCard({
       <ArchiveThreadButton
         slot="thread-event-archive"
         title={identity.title}
-        emphasis="primary"
         onArchive={archive}
       />
     );
@@ -244,14 +234,6 @@ export const ThreadEventCard = memo(function ThreadEventCard({
     <>
       {replyParts.button}
       {openAction}
-    </>
-  ) : layout === 'gallery' ? (
-    <>
-      {archiveAction}
-      {replyParts.button}
-      {openAction}
-      <span aria-hidden="true" className="flex-1" />
-      {dismissAction}
     </>
   ) : (
     <>
@@ -302,12 +284,7 @@ export const ThreadEventCard = memo(function ThreadEventCard({
         ) : undefined
       }
       foot={
-        kind !== 'done' ? undefined : layout === 'gallery' ? (
-          <TranscriptCardFooter>
-            {doneActions}
-            <CardAge>{at === null ? null : formatRelativeTime(at)}</CardAge>
-          </TranscriptCardFooter>
-        ) : (
+        kind !== 'done' ? undefined : (
           <ThreadFoot slot="thread-event" at={at}>
             {doneActions}
           </ThreadFoot>

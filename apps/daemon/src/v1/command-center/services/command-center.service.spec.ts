@@ -299,6 +299,45 @@ describe('CommandCenterService.board', () => {
       'working-card': 'thanks',
       'user-only': null,
     });
+    expect(
+      Object.fromEntries(
+        board.cards
+          .filter((card) => card.run.id !== 'long-report')
+          .map((card) => [card.run.id, [card.report, card.agentReport]]),
+      ),
+    ).toEqual({
+      'no-outcome': ['Cache cleared, PR is up', 'Cache cleared, PR is up'],
+      'with-outcome': ['Shipped PR #12', 'Cache cleared, PR is up'],
+      'working-card': [null, null],
+      'user-only': [null, null],
+    });
+  });
+
+  it('says why a failed thread stopped from its newest error, and nothing for one that did not fail or has no error', async () => {
+    await seedChatAged('broken', HOUR, { status: 'failed' });
+    await db.seedItem('broken', 2, new Date(now - 40 * MINUTE), 'error', {
+      message: 'Rate limited.',
+    });
+    await db.seedItem('broken', 3, new Date(now - 30 * MINUTE), 'error', {
+      message: 'Run interrupted — the CLI exited with code 1.',
+    });
+    await seedChatAged('silent', HOUR, { status: 'failed' });
+    await seedChatAged('fine', HOUR);
+    await db.seedItem('fine', 2, new Date(now - 30 * MINUTE), 'error', {
+      message: 'A turn failed and was retried.',
+    });
+
+    const board = await service.board();
+
+    expect(
+      Object.fromEntries(
+        board.cards.map((card) => [card.run.id, card.failure]),
+      ),
+    ).toEqual({
+      broken: 'Run interrupted — the CLI exited with code 1.',
+      silent: null,
+      fine: null,
+    });
   });
 
   it('answers each run’s board column, done for a thread whose card is done', async () => {

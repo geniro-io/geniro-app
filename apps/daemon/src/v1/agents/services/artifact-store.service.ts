@@ -22,9 +22,13 @@ import {
   ARTIFACT_ID_PATTERN,
   type ArtifactAnswersWire,
   ArtifactAnswersWireSchema,
+  type ArtifactKind,
+  ArtifactKindSchema,
   type ArtifactMediaFile,
   type ArtifactPatch,
   type HostArtifact,
+  type HostArtifactFields,
+  type HostArtifactRow,
   type HostToolFailure,
   type KeptArtifactAnswers,
   MAX_ARTIFACT_ANSWERS_BYTES,
@@ -82,6 +86,23 @@ export interface StoredArtifact {
   artifactId: string;
   version: number;
   key: string;
+  /** The page's kind: the one this publish named, else the one its previous version kept. */
+  kind: ArtifactKind | null;
+}
+
+/** The transcript row that announces a stored page. */
+export function hostArtifactRowOf(
+  stored: StoredArtifact,
+  artifact: HostArtifactFields,
+): HostArtifactRow {
+  return {
+    artifactId: stored.artifactId,
+    version: stored.version,
+    title: artifact.title,
+    key: stored.key,
+    ...(artifact.summary === undefined ? {} : { summary: artifact.summary }),
+    ...(stored.kind === null ? {} : { kind: stored.kind }),
+  };
 }
 
 /** A publish either landed, or was refused for a reason the agent can act on. */
@@ -101,6 +122,7 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 interface ArtifactMeta {
   key: string;
   version: number;
+  kind?: ArtifactKind;
 }
 
 /** One distinct image a page references, read and named by the hash of its bytes. */
@@ -284,9 +306,11 @@ export class ArtifactStoreService {
         atomicWriteSync(file, image.bytes);
       }
     }
+    const kind = artifact.kind ?? previous?.kind;
     const meta: ArtifactMeta = {
       key: previous?.key ?? mintToken(),
       version: (previous?.version ?? 0) + 1,
+      ...(kind === undefined ? {} : { kind }),
     };
     // Registered at the one place this credential comes into existence, which
     // is the rule `CallTokenRegistry.issue` follows for the same reason: the
@@ -318,7 +342,12 @@ export class ArtifactStoreService {
     atomicWriteSync(join(dir, 'meta.json'), JSON.stringify(meta));
     return {
       ok: true,
-      stored: { artifactId, version: meta.version, key: meta.key },
+      stored: {
+        artifactId,
+        version: meta.version,
+        key: meta.key,
+        kind: meta.kind ?? null,
+      },
     };
   }
 
@@ -883,14 +912,19 @@ export class ArtifactStoreService {
       if (typeof parsed !== 'object' || parsed === null) {
         return null;
       }
-      const { key, version } = parsed as Record<string, unknown>;
+      const { key, version, kind } = parsed as Record<string, unknown>;
       if (typeof key !== 'string' || key.length === 0) {
         return null;
       }
       if (!Number.isInteger(version) || (version as number) < 1) {
         return null;
       }
-      return { key, version: version as number };
+      const known = ArtifactKindSchema.safeParse(kind);
+      return {
+        key,
+        version: version as number,
+        ...(known.success ? { kind: known.data } : {}),
+      };
     } catch {
       return null;
     }

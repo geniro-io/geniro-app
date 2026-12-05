@@ -1,5 +1,9 @@
 import { ChevronDown, ChevronUp } from 'lucide-react';
 
+import {
+  GALLERY_ACTION_CLASS,
+  useCardLayout,
+} from '../components/transcript-card';
 import { cn } from '../components/ui/utils';
 import { MarkdownContent } from './markdown-content';
 import { useThreadFlag } from './thread-ui-memory';
@@ -10,8 +14,11 @@ export const SHOW_MORE_TOGGLE_CLASS =
 
 export function ShowMoreLabel({
   expanded,
+  more = 'Show more',
 }: {
   expanded: boolean;
+  /** What the folded toggle says. */
+  more?: string;
 }): React.JSX.Element {
   return expanded ? (
     <>
@@ -19,7 +26,7 @@ export function ShowMoreLabel({
     </>
   ) : (
     <>
-      <ChevronDown aria-hidden="true" className="size-3" /> Show more
+      <ChevronDown aria-hidden="true" className="size-3" /> {more}
     </>
   );
 }
@@ -41,6 +48,7 @@ export function ClampedBlock({
   slot,
   toggleClassName,
   memoryKey,
+  more,
 }: {
   children: React.ReactNode;
   long: boolean;
@@ -49,8 +57,11 @@ export function ClampedBlock({
   toggleClassName?: string;
   /** Where Show more is remembered within the thread. */
   memoryKey?: string;
+  /** What the folded toggle says, when not Show more. */
+  more?: string;
 }): React.JSX.Element {
   const [expanded, setExpanded] = useThreadFlag(memoryKey, false);
+  const gallery = useCardLayout() === 'gallery';
   const clamped = !expanded && long;
   return (
     <div data-slot={slot} data-clamped={clamped ? 'true' : undefined}>
@@ -77,9 +88,14 @@ export function ClampedBlock({
         <button
           type="button"
           data-slot={`${slot}-toggle`}
-          className={cn('mt-1.5', SHOW_MORE_TOGGLE_CLASS, toggleClassName)}
+          className={cn(
+            'mt-1.5',
+            SHOW_MORE_TOGGLE_CLASS,
+            gallery && ['max-sm:mt-0', GALLERY_ACTION_CLASS],
+            toggleClassName,
+          )}
           onClick={() => setExpanded((value) => !value)}>
-          <ShowMoreLabel expanded={expanded} />
+          <ShowMoreLabel expanded={expanded} more={more} />
         </button>
       ) : null}
     </div>
@@ -97,6 +113,7 @@ export function ClampedMarkdown({
   className,
   toggleClassName,
   memoryKey,
+  more,
 }: {
   text: string;
   lines: number;
@@ -106,6 +123,8 @@ export function ClampedMarkdown({
   toggleClassName?: string;
   /** Where Show more is remembered within the thread. */
   memoryKey?: string;
+  /** What the folded toggle says, when not Show more. */
+  more?: string;
 }): React.JSX.Element {
   return (
     <ClampedBlock
@@ -113,7 +132,8 @@ export function ClampedMarkdown({
       lines={lines}
       slot={slot}
       toggleClassName={toggleClassName}
-      memoryKey={memoryKey}>
+      memoryKey={memoryKey}
+      more={more}>
       <MarkdownContent content={text} className={className} />
     </ClampedBlock>
   );

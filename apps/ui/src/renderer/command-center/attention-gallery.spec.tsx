@@ -431,6 +431,48 @@ describe('AttentionGallery', () => {
       'lucide-inbox',
     );
   });
+
+  it('counts a finish that needs a decision under its own flag tag, ahead of failed and finished', () => {
+    const decision: AttentionCard = {
+      key: 'finished:t3',
+      at: '2026-11-27T10:30:00.000Z',
+      kind: 'decision',
+      card: boardCard('t3', { column: 'done' }),
+    };
+    paint([QUESTION, decision, FAILED, FINISHED]);
+    const tags = [
+      ...document.body.querySelectorAll<HTMLElement>(
+        '[data-slot="attention-gallery-split"] [data-slot="tag"]',
+      ),
+    ];
+
+    expect(tags.map((tag) => [tag.dataset.group, tag.textContent])).toEqual([
+      ['questions', '1 question'],
+      ['decisions', '1 needs decision'],
+      ['failed', '1 failed'],
+      ['finished', '1 finished'],
+    ]);
+    const flag = tags.find((tag) => tag.dataset.group === 'decisions')!;
+    expect(flag.className).toContain('bg-attention-soft');
+    expect(flag.querySelector('svg')!.getAttribute('class')).toContain(
+      'lucide-flag',
+    );
+  });
+
+  it('gives the phone pager arrows a 44px press and keeps the bottom clear of the home indicator', () => {
+    paint([QUESTION, APPROVAL], vi.fn(), true);
+
+    for (const side of ['prev', 'next']) {
+      expect(
+        document.body.querySelector(
+          `[data-slot="attention-gallery-step-${side}"]`,
+        )!.className,
+      ).toContain('size-[44px]');
+    }
+    expect(
+      document.body.querySelector('[data-slot="attention-gallery"]')!.className,
+    ).toContain('env(safe-area-inset-bottom)');
+  });
 });
 
 describe('AttentionGallery as one large card', () => {

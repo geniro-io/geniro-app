@@ -119,7 +119,7 @@ describe('ThreadActionButton', () => {
     expect(primary.dataset.emphasis).toBe('primary');
     expect(primary.className).toContain('bg-primary');
     expect(primary.className).toContain('h-control');
-    expect(primary.className).toContain('max-sm:h-touch');
+    expect(primary.className).toContain('max-sm:h-[44px]');
     expect(primary.querySelector('[data-slot="press-icon"]')).toBeNull();
 
     expect(pressOf('gallery', 'secondary').className).toContain('bg-accent');
@@ -135,7 +135,7 @@ describe('ThreadActionButton', () => {
         (span) => span.textContent === 'Archive',
       );
       expect(words?.className).toContain('max-sm:hidden');
-      expect(press.className).toContain('max-sm:w-touch');
+      expect(press.className).toContain('max-sm:w-[44px]');
       expect(press.getAttribute('aria-label')).toBe('Archive Billing fixes');
     }
   });
@@ -143,7 +143,7 @@ describe('ThreadActionButton', () => {
   it('keeps the primary gallery press in words on a phone', () => {
     const press = pressOf('gallery', 'primary');
     expect(press.querySelector('[data-slot="press-icon"]')).toBeNull();
-    expect(press.className).not.toContain('max-sm:w-touch');
+    expect(press.className).not.toContain('max-sm:w-[44px]');
     expect(press.textContent).toBe('Archive');
   });
 
@@ -173,12 +173,58 @@ describe('ThreadActionButton', () => {
     expect(press.getAttribute('aria-label')).toBe('Reply to Billing fixes');
   });
 
+  it('draws its Inbox thread card form: stacked, the icon over its visible word, and block, a full-width press', () => {
+    act(() =>
+      root.render(
+        <>
+          <ThreadActionButton
+            slot="stacked-press"
+            label="Reply to Billing fixes"
+            title="Reply"
+            icon={<svg data-slot="press-icon" />}
+            form="stacked"
+            onClick={() => undefined}>
+            Reply
+          </ThreadActionButton>
+          <ThreadActionButton
+            slot="block-press"
+            label="Reply to Billing fixes"
+            title="Reply"
+            icon={<svg data-slot="press-icon" />}
+            form="block"
+            onClick={() => undefined}>
+            Reply
+          </ThreadActionButton>
+        </>,
+      ),
+    );
+    const stacked = container.querySelector<HTMLButtonElement>(
+      '[data-slot="stacked-press"]',
+    )!;
+    expect(stacked.dataset.form).toBe('stacked');
+    expect(stacked.querySelector('[data-slot="press-icon"]')).not.toBeNull();
+    expect(stacked.textContent).toBe('Reply');
+    expect(stacked.querySelector('span')?.className).not.toContain('hidden');
+    const block = container.querySelector<HTMLButtonElement>(
+      '[data-slot="block-press"]',
+    )!;
+    expect(block.dataset.form).toBe('block');
+    expect(block.className).toContain('w-full');
+    expect(block.querySelector('[data-slot="press-icon"]')).not.toBeNull();
+  });
+
   it('stays the small quiet press with its icon outside the gallery, or with no emphasis', () => {
     for (const press of [pressOf('chat', 'primary'), pressOf('gallery')]) {
       expect(press.dataset.emphasis).toBeUndefined();
       expect(press.className).not.toContain('bg-primary');
-      expect(press.className).not.toContain('max-sm:h-touch');
       expect(press.querySelector('[data-slot="press-icon"]')).not.toBeNull();
     }
+  });
+
+  it("takes a phone's touch height as the quiet press in the gallery, never in the chat", () => {
+    expect(pressOf('gallery').className).toContain('max-sm:h-[44px]');
+    expect(pressOf('chat', 'primary').className).not.toContain(
+      'max-sm:h-[44px]',
+    );
   });
 });

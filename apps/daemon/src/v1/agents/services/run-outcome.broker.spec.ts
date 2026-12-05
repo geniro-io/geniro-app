@@ -1,5 +1,6 @@
 import type { EntityManager } from '@mikro-orm/sqlite';
 import { Logger } from '@nestjs/common';
+import { NotFoundException } from '@packages/common';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import type { Run } from '../../runs/entity/run.entity';
@@ -13,6 +14,7 @@ import type { RunDao } from '../dao/run.dao';
 import { readRunOutcomes } from '../utils/run-outcomes';
 import type { AgentAdapterRegistry } from './agent-adapter.registry';
 import { AgentEventBus } from './agent-events.bus';
+import type { ChatArtifactsService } from './chat-artifacts.service';
 import type { PullRequestCaptureService } from './pull-request-capture.service';
 import { RunOutcomeBroker, type RunOutcomeSink } from './run-outcome.broker';
 import { RunOutcomeHistoryService } from './run-outcome-history.service';
@@ -38,6 +40,11 @@ interface Harness {
   approvals: { payload: unknown }[];
   reads: { kinds: string[]; range: unknown }[];
   failColumnWrite: boolean;
+  /** The artifact ids the run's page listing holds. */
+  pages: string[];
+  /** What reading the listing throws, if anything. */
+  listingError: Error | null;
+  listingReads: number;
 }
 
 function setUp(): Harness {
@@ -58,6 +65,9 @@ function setUp(): Harness {
     approvals: [],
     reads: [],
     failColumnWrite: false,
+    pages: [],
+    listingError: null,
+    listingReads: 0,
   };
   const em = { fork: () => em } as unknown as EntityManager;
   const itemDao = {
@@ -118,6 +128,17 @@ function setUp(): Harness {
     new RunOutcomeHistoryService(em, itemDao, adapters),
     captures,
     new AgentEventBus(),
+    {
+      read: async () => {
+        harness.listingReads += 1;
+        if (harness.listingError !== null) {
+          throw harness.listingError;
+        }
+        return {
+          artifacts: harness.pages.map((artifactId) => ({ artifactId })),
+        };
+      },
+    } as unknown as ChatArtifactsService,
   );
   return harness;
 }
@@ -596,6 +617,8 @@ describe('RunOutcomeBroker — how the thread ended', () => {
       {
         kind: 'partial',
         summary: 'Export works; the README is still open.',
+        needsYou: null,
+        mainPage: null,
       },
     );
 
@@ -631,6 +654,8 @@ describe('RunOutcomeBroker — how the thread ended', () => {
           seq: 101,
           at: '2026-12-04T12:00:01.000Z',
           divergesFromGoals: false,
+          needsYou: null,
+          mainPage: null,
         },
       },
     ]);
@@ -639,7 +664,12 @@ describe('RunOutcomeBroker — how the thread ended', () => {
   it('writes nothing when the same outcome already stands', async () => {
     const harness = setUp();
     harness.broker.register('run-1', 'agent', sinkFor(harness));
-    const input = { kind: 'success' as const, summary: 'Done.' };
+    const input = {
+      kind: 'success' as const,
+      summary: 'Done.',
+      needsYou: 'Merge PR #87.',
+      mainPage: null,
+    };
     await harness.broker.recordThread('run-1', 'agent', 'agent', input);
 
     expect(
@@ -654,7 +684,154 @@ describe('RunOutcomeBroker — how the thread ended', () => {
       await harness.broker.recordThread('run-1', 'agent', 'agent', {
         kind: 'failed',
         summary: 'x',
+        needsYou: null,
+        mainPage: null,
       }),
     ).toMatchObject({ status: 'unavailable' });
+  });
+
+  it('keeps what the user must do and the main page on the row, the column and the announce', async () => {
+    const harness = setUp();
+    harness.pages = ['plan-1', 'accept-1'];
+    const bus = new AgentEventBus();
+    const announced: { outcome?: unknown }[] = [];
+    bus.allStatuses().subscribe((event) => announced.push(event));
+    (harness.broker as unknown as { bus: AgentEventBus }).bus = bus;
+    harness.broker.register('run-1', 'agent', sinkFor(harness));
+
+    const outcome = await harness.broker.recordThread(
+      'run-1',
+      'agent',
+      'agent',
+      {
+        kind: 'success',
+        summary: 'PR #87 is ready to merge.',
+        needsYou: 'Decide whether to add the ship label.',
+        mainPage: 'accept-1',
+      },
+    );
+
+    expect(outcome).toEqual({ status: 'recorded', seq: 101 });
+    expect(harness.rows[0]!.payload).toMatchObject({
+      needsYou: 'Decide whether to add the ship label.',
+      mainPage: 'accept-1',
+    });
+    expect(JSON.parse(harness.run!.threadOutcome!)).toMatchObject({
+      needsYou: 'Decide whether to add the ship label.',
+      mainPage: 'accept-1',
+    });
+    expect(announced[0]!.outcome).toMatchObject({
+      needsYou: 'Decide whether to add the ship label.',
+      mainPage: 'accept-1',
+    });
+  });
+
+  it('stores an empty needs_you as nothing needed, distinct from not saying', async () => {
+    const harness = setUp();
+    harness.broker.register('run-1', 'agent', sinkFor(harness));
+
+    await harness.broker.recordThread('run-1', 'agent', 'agent', {
+      kind: 'success',
+      summary: 'Done.',
+      needsYou: '',
+      mainPage: null,
+    });
+
+    expect(harness.rows[0]!.payload).toMatchObject({ needsYou: '' });
+    expect(JSON.parse(harness.run!.threadOutcome!).needsYou).toBe('');
+    expect(harness.rows[0]!.payload).not.toHaveProperty('mainPage');
+  });
+
+  it('records a repeat that changes only what the user must do, or only the main page, as a new row', async () => {
+    const harness = setUp();
+    harness.pages = ['accept-1'];
+    harness.broker.register('run-1', 'agent', sinkFor(harness));
+    const base = {
+      kind: 'success' as const,
+      summary: 'Done.',
+      needsYou: null,
+      mainPage: null,
+    };
+    await harness.broker.recordThread('run-1', 'agent', 'agent', base);
+
+    const asked = await harness.broker.recordThread('run-1', 'agent', 'agent', {
+      ...base,
+      needsYou: 'Merge it.',
+    });
+    const paged = await harness.broker.recordThread('run-1', 'agent', 'agent', {
+      ...base,
+      needsYou: 'Merge it.',
+      mainPage: 'accept-1',
+    });
+
+    expect(asked).toEqual({ status: 'recorded', seq: 102 });
+    expect(paged).toEqual({ status: 'recorded', seq: 103 });
+    expect(harness.rows).toHaveLength(3);
+  });
+
+  it('refuses a main page when the run vanished under the listing, and answers any other listing failure as one inside geniro', async () => {
+    const harness = setUp();
+    harness.broker.register('run-1', 'agent', sinkFor(harness));
+    const input = {
+      kind: 'success' as const,
+      summary: 'Done.',
+      needsYou: null,
+      mainPage: 'plan-1',
+    };
+
+    harness.listingError = new NotFoundException(
+      'RUN_NOT_FOUND',
+      'no such chat',
+    );
+    expect(
+      await harness.broker.recordThread('run-1', 'agent', 'agent', input),
+    ).toEqual({ status: 'refused', reason: 'this run no longer exists' });
+    harness.listingError = new Error('database is locked');
+    expect(
+      await harness.broker.recordThread('run-1', 'agent', 'agent', input),
+    ).toMatchObject({ status: 'unavailable', failure: 'internal' });
+    expect(harness.rows).toHaveLength(0);
+  });
+
+  it('reads no page listing when the call names no main page', async () => {
+    const harness = setUp();
+    harness.broker.register('run-1', 'agent', sinkFor(harness));
+
+    await harness.broker.recordThread('run-1', 'agent', 'agent', {
+      kind: 'success',
+      summary: 'Done.',
+      needsYou: '',
+      mainPage: null,
+    });
+
+    expect(harness.listingReads).toBe(0);
+  });
+
+  it('leaves out a main page the thread never published and says so', async () => {
+    const harness = setUp();
+    harness.pages = ['plan-1'];
+    harness.broker.register('run-1', 'agent', sinkFor(harness));
+
+    const outcome = await harness.broker.recordThread(
+      'run-1',
+      'agent',
+      'agent',
+      {
+        kind: 'success',
+        summary: 'Done.',
+        needsYou: '',
+        mainPage: 'nope',
+      },
+    );
+
+    expect(outcome).toEqual({
+      status: 'recorded',
+      seq: 101,
+      droppedMainPage: 'nope',
+    });
+    expect(harness.rows[0]!.payload).not.toHaveProperty('mainPage');
+    expect(JSON.parse(harness.run!.threadOutcome!)).not.toHaveProperty(
+      'mainPage',
+    );
   });
 });

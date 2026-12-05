@@ -98,5 +98,7 @@ export function readThreadOutcome(
     seq: bag.seq,
     at: typeof bag.at === 'string' ? bag.at : null,
     divergesFromGoals: bag.divergesFromGoals,
+    needsYou: typeof bag.needsYou === 'string' ? bag.needsYou : null,
+    mainPage: typeof bag.mainPage === 'string' ? bag.mainPage : null,
   };
 }

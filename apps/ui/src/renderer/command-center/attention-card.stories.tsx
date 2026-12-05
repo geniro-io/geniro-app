@@ -17,20 +17,40 @@ import {
   ThreadDestinationsContext,
   ThreadOpenContext,
 } from '../chats/thread-title';
+import { ThreadArchiveContext } from '../components/thread-archive';
+import { CardLayoutProvider } from '../components/transcript-card';
 import { AttentionCardBody } from './attention-card';
 
 const READER = stubThreadContextReader(() => Promise.resolve([]), {
   artifacts: () =>
     Promise.resolve([
       {
-        artifactId: 'report',
-        version: 1,
-        title: 'Release notes',
+        artifactId: 'plan',
+        version: 2,
+        title: 'Plan — billing export in three steps',
         summary: null,
         key: 'k',
+        kind: 'plan',
+      },
+      {
+        artifactId: 'acceptance',
+        version: 1,
+        title: 'Acceptance — billing export',
+        summary: null,
+        key: 'k',
+        kind: 'acceptance',
       },
     ]),
 });
+
+const LONG_REPORT = [
+  'The billing export now writes one file per account.',
+  '',
+  'Checks are green on the pull request and the branch is rebased on main.',
+  'The ship label is the only thing left before it merges.',
+  '',
+  'Screenshots of the export dialog are on the acceptance page.',
+].join('\n');
 
 const meta = {
   title: 'Command center/AttentionCardBody',
@@ -58,7 +78,13 @@ const meta = {
             <ThreadOpenContext.Provider value={() => undefined}>
               <ThreadDestinationsContext.Provider value={STORY_DESTINATIONS}>
                 <ThreadReplyContext.Provider value={STORY_REPLY_SENDER}>
-                  <div className="w-[560px] bg-background p-4">{story()}</div>
+                  <ThreadArchiveContext.Provider value={() => () => undefined}>
+                    <CardLayoutProvider value="gallery">
+                      <div className="w-[560px] bg-background p-4">
+                        {story()}
+                      </div>
+                    </CardLayoutProvider>
+                  </ThreadArchiveContext.Provider>
                 </ThreadReplyContext.Provider>
               </ThreadDestinationsContext.Provider>
             </ThreadOpenContext.Provider>
@@ -72,22 +98,47 @@ const meta = {
 export default meta;
 type Story = StoryObj<typeof meta>;
 
-/** A thread's question with its Go to thread button. */
+/** A thread's question under the Inbox status line, with its own answer buttons. */
 export const Question: Story = {};
 
-/** A finished thread: its report, its pages, Open chat, Dismiss and Archive. */
+/** A finish that needs the user: what happened, the decision, typed pages with the main one first, Reply as the primary. */
+export const NeedsDecision: Story = {
+  args: {
+    card: {
+      key: 'finished:t1',
+      at: null,
+      kind: 'decision',
+      card: boardCard('t1', {
+        column: 'done',
+        title: 'Ship the billing export so each account gets its own file',
+        outcome: {
+          summary: 'PR #412 is ready to merge; checks are green.',
+          needsYou: 'Decide whether to add the ship label to PR #412.',
+          mainPage: 'acceptance',
+        },
+        agentReport: LONG_REPORT,
+      }),
+    },
+  },
+};
+
+/** A finished thread that needs nothing: No action needed, Archive as the primary. */
 export const Finished: Story = {
   args: {
     card: {
       key: 'finished:t1',
       at: null,
       kind: 'finished',
-      card: boardCard('t1', { column: 'done', title: 'Ship the release' }),
+      card: boardCard('t1', {
+        column: 'done',
+        title: 'Rename the export folder',
+        outcome: { summary: 'The folder is renamed everywhere.', needsYou: '' },
+      }),
     },
   },
 };
 
-/** A failed thread: Open chat and Archive, no Dismiss. */
+/** A failed solo thread: Retry first, Archive set apart. */
 export const Failed: Story = {
   args: {
     card: {
@@ -96,5 +147,6 @@ export const Failed: Story = {
       kind: 'failed',
       card: boardCard('t2', { status: 'failed', title: 'Migrate the cache' }),
     },
+    onRetry: () => Promise.resolve(),
   },
 };

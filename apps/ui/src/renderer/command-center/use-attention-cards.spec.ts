@@ -283,6 +283,62 @@ describe('attentionCardsOf', () => {
     expect(cards[0]!.kind).toBe('failed');
   });
 
+  it('draws a finished thread whose agent named something for the user as a decision, before a failed card; an empty needsYou stays finished', () => {
+    const cards = attentionCardsOf(
+      sources({
+        requests: [questionRequest('q', 'q-1')],
+        boardCards: [
+          boardCard('quiet', {
+            column: 'done',
+            outcome: { summary: 'Shipped.', needsYou: '' },
+          }),
+          boardCard('merge', {
+            column: 'done',
+            outcome: { summary: 'Shipped.', needsYou: 'Merge it.' },
+          }),
+          boardCard('broken', { status: 'failed' }),
+        ],
+      }),
+    );
+
+    expect(cards.map((card) => card.kind)).toEqual([
+      'question',
+      'decision',
+      'failed',
+      'finished',
+    ]);
+    const counts = attentionCountsOf(cards);
+    expect(counts.decisions).toBe(1);
+    expect(counts.finished).toBe(1);
+    expect(attentionSplitText(counts)).toBe(
+      '1 question · 1 needs decision · 1 failed · 1 finished',
+    );
+  });
+
+  it('draws no card for a needs-decision thread while it works again, and brings it back once it is done', () => {
+    const outcome = { summary: 'Shipped.', needsYou: 'Merge it.' };
+    expect(
+      kinds(
+        sources({
+          boardCards: [
+            boardCard('merge', {
+              column: 'working',
+              status: 'running',
+              outcome,
+            }),
+          ],
+        }),
+      ),
+    ).toEqual([]);
+    expect(
+      kinds(
+        sources({
+          boardCards: [boardCard('merge', { column: 'done', outcome })],
+        }),
+      ),
+    ).toEqual(['decision']);
+  });
+
   it('draws one card per open request, never a second for its thread', () => {
     expect(
       attentionCardsOf(
@@ -313,6 +369,7 @@ describe('attentionCountsOf', () => {
     expect(counts).toEqual({
       total: 6,
       questions: 1,
+      decisions: 0,
       finished: 1,
       approvals: 1,
       failed: 1,

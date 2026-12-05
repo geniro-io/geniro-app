@@ -9,7 +9,10 @@ const meta = {
   component: Tag,
   args: { children: 'Current version' },
   argTypes: {
-    variant: { control: 'select', options: ['neutral', 'type', 'kind'] },
+    variant: {
+      control: 'select',
+      options: ['neutral', 'type', 'kind', 'solid'],
+    },
     hue: {
       control: 'select',
       options: ['sky', 'green', 'violet', 'caramel', 'crimson', 'neutral'],
@@ -55,6 +58,10 @@ export const AllTags: Story = {
                 Failed
               </Tag>,
             ],
+          },
+          {
+            label: 'solid',
+            cells: [<Tag variant="solid">Main</Tag>, <span />, <span />],
           },
           ...MEMORY_TYPES.map(([hue, label], index) => {
             const [kindHue, kindLabel, Icon] = CHANGE_KINDS[index]!;

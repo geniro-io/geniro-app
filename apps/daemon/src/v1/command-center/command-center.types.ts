@@ -62,6 +62,18 @@ export const CommandCenterCardSchema = z
       .describe(
         "What a finished thread reported: its recorded outcome, else its agent's newest message; null while it is not finished",
       ),
+    agentReport: z
+      .string()
+      .nullable()
+      .describe(
+        "A finished thread's agent's newest message, whether or not it recorded an outcome; null while it is not finished or said nothing",
+      ),
+    failure: z
+      .string()
+      .nullable()
+      .describe(
+        "Why a failed thread stopped: its newest error's message; null while it has not failed or no error says why",
+      ),
     contact: z.object({
       lastAt: z
         .string()

@@ -1,5 +1,4 @@
 import {
-  CardAge,
   GALLERY_ACTION_CLASS,
   ReceiptRow,
   TranscriptCardFooter,
@@ -37,7 +36,6 @@ export function VerdictFooter({
   primaryDestructive = false,
   denyLabel = 'Deny',
   primaryUnavailable,
-  age,
 }: {
   verdict: boolean | null;
   expired: boolean;
@@ -65,8 +63,6 @@ export function VerdictFooter({
   denyLabel?: string;
   /** Stands in for the filled button, saying why it is not offered here (a phone's Mac-only settings). */
   primaryUnavailable?: string;
-  /** How long the card has waited, at the end of a gallery card's row. */
-  age?: string | null;
 }): React.JSX.Element {
   const gallery = useCardLayout() === 'gallery';
   if (expired && verdict === null) {
@@ -136,7 +132,6 @@ export function VerdictFooter({
           onClick={() => respond(false)}>
           {denyLabel}
         </Button>
-        <CardAge>{age}</CardAge>
       </div>
       {notes}
     </TranscriptCardFooter>

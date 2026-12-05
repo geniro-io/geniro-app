@@ -71,6 +71,9 @@ import {
   answeredCardItems,
 } from './stand-answered-cards';
 import {
+  INBOX_CARDS_RUN_ID,
+  INBOX_ONE_PAGE_RUN_ID,
+  INBOX_TWO_PAGES_RUN_ID,
   RICH_THREAD_RUN_ID,
   STAND_STUB_PROMPTS,
   type StandScenarioName,
@@ -123,6 +126,7 @@ describe('standScenariosFrom', () => {
       'chat-cards',
       'command-center-feed',
       'command-center',
+      'inbox-cards',
       'rich-thread',
       'relay-thread',
       'crowded-threads',
@@ -1151,6 +1155,140 @@ describe('StandScenariosSeeder', () => {
         expect(existsSync(join(userDataRoot, store, RICH_THREAD_RUN_ID))).toBe(
           false,
         );
+      }
+    });
+  });
+
+  describe('inbox-cards', () => {
+    /** Each page the run's `show_artifact` rows name is on disk, with the kind its row and its meta.json give. */
+    async function expectPages(
+      runId: string,
+      expected: [string, string][],
+    ): Promise<void> {
+      const rows = (await itemsOf(runId))
+        .filter((row) => row.kind === 'show_artifact')
+        .map(
+          (row) =>
+            JSON.parse(row.payload) as { artifactId: string; kind: string },
+        );
+      expect(rows.map((row) => [row.artifactId, row.kind])).toEqual(expected);
+      for (const row of rows) {
+        const page = join(userDataRoot, 'artifacts', runId, row.artifactId);
+        expect(existsSync(join(page, 'v1.html'))).toBe(true);
+        expect(
+          JSON.parse(readFileSync(join(page, 'meta.json'), 'utf8')),
+        ).toMatchObject({ version: 1, kind: row.kind });
+      }
+    }
+
+    it('writes the four Inbox states: a decision, a finish with no action, a question and a failure', async () => {
+      await seed(['inbox-cards']);
+      const runs = db.em.fork();
+      const decision = await runs.findOneOrFail(Run, INBOX_CARDS_RUN_ID);
+      expect(decision.status).toBe('completed');
+      expect(JSON.parse(decision.threadOutcome ?? 'null')).toMatchObject({
+        kind: 'success',
+        summary: 'PR #412 is ready to merge; checks are green.',
+        needsYou: 'Decide whether to add the ship label to PR #412.',
+        mainPage: 'billing-acceptance',
+      });
+      const finished = await runs.findOneOrFail(Run, `${PREFIX}inbox-finished`);
+      expect(JSON.parse(finished.threadOutcome ?? 'null')).toMatchObject({
+        needsYou: '',
+      });
+      const question = await runs.findOneOrFail(Run, `${PREFIX}inbox-question`);
+      expect(readPendingQuestion(question.pendingQuestion)).toMatchObject({
+        kind: 'question',
+        questions: [{ options: [{}, {}, {}] }],
+      });
+      const failed = await runs.findOneOrFail(Run, `${PREFIX}inbox-failed`);
+      expect(failed.status).toBe('failed');
+    });
+
+    it('publishes the plan and acceptance pages under the decision run, each with its kind on disk', async () => {
+      await seed(['inbox-cards']);
+      await expectPages(INBOX_CARDS_RUN_ID, [
+        ['billing-plan', 'plan'],
+        ['billing-acceptance', 'acceptance'],
+      ]);
+    });
+
+    it('publishes a two-page decision thread with no main page, each page under its own kind', async () => {
+      await seed(['inbox-cards']);
+      const run = await db.em.fork().findOneOrFail(Run, INBOX_TWO_PAGES_RUN_ID);
+      const outcome = JSON.parse(run.threadOutcome ?? 'null');
+      expect(outcome).toMatchObject({
+        kind: 'success',
+        needsYou:
+          'Decide whether the nightly report should go to the whole team.',
+      });
+      expect(outcome).not.toHaveProperty('mainPage');
+      await expectPages(INBOX_TWO_PAGES_RUN_ID, [
+        ['nightly-report', 'report'],
+        ['nightly-comparison', 'comparison'],
+      ]);
+    });
+
+    it('writes a finished thread stored before its agent said what it needed, with no needs-you key anywhere', async () => {
+      await seed(['inbox-cards']);
+      const run = await db.em
+        .fork()
+        .findOneOrFail(Run, `${PREFIX}inbox-legacy-finished`);
+      const outcome = JSON.parse(run.threadOutcome ?? 'null');
+      expect(outcome).toMatchObject({
+        kind: 'success',
+        summary: 'Vendor contacts updated from the March sheet.',
+      });
+      expect(outcome).not.toHaveProperty('needsYou');
+      const outcomeRow = (await itemsOf(run.id)).find(
+        (row) => row.kind === 'thread_outcome',
+      );
+      expect(JSON.parse(outcomeRow?.payload ?? 'null')).not.toHaveProperty(
+        'needsYou',
+      );
+    });
+
+    it('writes a finished thread with one report page and nothing for the user', async () => {
+      await seed(['inbox-cards']);
+      const run = await db.em.fork().findOneOrFail(Run, INBOX_ONE_PAGE_RUN_ID);
+      expect(JSON.parse(run.threadOutcome ?? 'null')).toMatchObject({
+        needsYou: '',
+      });
+      await expectPages(INBOX_ONE_PAGE_RUN_ID, [['invoice-report', 'report']]);
+    });
+
+    it('writes a second waiting question beside the first, with its own options', async () => {
+      await seed(['inbox-cards']);
+      const timeZone = await db.em
+        .fork()
+        .findOneOrFail(Run, `${PREFIX}inbox-timezone`);
+      expect(readPendingQuestion(timeZone.pendingQuestion)).toMatchObject({
+        kind: 'question',
+        questions: [{ options: [{ label: 'UTC' }, { label: 'Asia/Almaty' }] }],
+      });
+    });
+
+    it('replaces the threads on a second seed, and a seed without them removes their rows and files', async () => {
+      await seed(['inbox-cards']);
+      const first = (await itemsOf(INBOX_CARDS_RUN_ID)).length;
+      await seed(['inbox-cards']);
+      expect(await itemsOf(INBOX_CARDS_RUN_ID)).toHaveLength(first);
+      await seed(['long-transcript']);
+      expect(await db.em.fork().count(Run, { id: INBOX_CARDS_RUN_ID })).toBe(0);
+      expect(
+        await db.em.fork().count(Run, { id: INBOX_TWO_PAGES_RUN_ID }),
+      ).toBe(0);
+      expect(await db.em.fork().count(Run, { id: INBOX_ONE_PAGE_RUN_ID })).toBe(
+        0,
+      );
+      expect(
+        (await standRunIds()).filter((id) => id.includes('inbox')),
+      ).toEqual([]);
+      expect(
+        existsSync(join(userDataRoot, 'artifacts', INBOX_CARDS_RUN_ID)),
+      ).toBe(false);
+      for (const runId of [INBOX_TWO_PAGES_RUN_ID, INBOX_ONE_PAGE_RUN_ID]) {
+        expect(existsSync(join(userDataRoot, 'artifacts', runId))).toBe(false);
       }
     });
   });

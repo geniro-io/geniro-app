@@ -1,5 +1,6 @@
 import { EntityManager } from '@mikro-orm/sqlite';
 import { Injectable, Logger } from '@nestjs/common';
+import { NotFoundException } from '@packages/common';
 
 import type { ItemKind } from '../../runs/runs.types';
 import {
@@ -32,6 +33,7 @@ import {
   withRunOutcome,
 } from '../utils/run-outcomes';
 import { AgentEventBus } from './agent-events.bus';
+import { ChatArtifactsService } from './chat-artifacts.service';
 import { HostSinkBroker, type HostSinkUnavailable } from './host-sink.broker';
 import { PullRequestCaptureService } from './pull-request-capture.service';
 import { RunOutcomeHistoryService } from './run-outcome-history.service';
@@ -84,6 +86,7 @@ export class RunOutcomeBroker extends HostSinkBroker<RunOutcomeSink> {
     private readonly history: RunOutcomeHistoryService,
     private readonly captures: PullRequestCaptureService,
     private readonly bus: AgentEventBus,
+    private readonly artifacts: ChatArtifactsService,
   ) {
     super();
   }
@@ -145,15 +148,35 @@ export class RunOutcomeBroker extends HostSinkBroker<RunOutcomeSink> {
     if (run === null) {
       return { status: 'refused', reason: 'this run no longer exists' };
     }
+    let published: boolean;
+    try {
+      published =
+        input.mainPage !== null &&
+        (await this.artifacts.read(runId)).artifacts.some(
+          (page) => page.artifactId === input.mainPage,
+        );
+    } catch (err) {
+      if (err instanceof NotFoundException) {
+        return { status: 'refused', reason: 'this run no longer exists' };
+      }
+      throw err;
+    }
+    const mainPage = published ? input.mainPage : null;
     const standing = readThreadOutcome(run.threadOutcome);
     if (
       standing?.seq !== null &&
       standing?.seq !== undefined &&
       standing.kind === input.kind &&
-      standing.summary === input.summary
+      standing.summary === input.summary &&
+      (standing.needsYou ?? null) === input.needsYou &&
+      (standing.mainPage ?? null) === mainPage
     ) {
       return { status: 'unchanged', seq: standing.seq };
     }
+    const asked = {
+      ...(input.needsYou === null ? {} : { needsYou: input.needsYou }),
+      ...(mainPage === null ? {} : { mainPage }),
+    };
     const recorder = sink.recorder(caller);
     const payload: ThreadOutcomePayload = {
       kind: input.kind,
@@ -162,6 +185,7 @@ export class RunOutcomeBroker extends HostSinkBroker<RunOutcomeSink> {
       nodeId: recorder.memberId,
       conversationId: recorder.conversationId,
       ...(recorder.callId === null ? {} : { callId: recorder.callId }),
+      ...asked,
     };
     const item = await sink.persistItem(
       memberId,
@@ -175,6 +199,7 @@ export class RunOutcomeBroker extends HostSinkBroker<RunOutcomeSink> {
       source: 'recorded' as const,
       seq: item.seq,
       at: item.createdAt,
+      ...asked,
     };
     try {
       await this.runDao.updateWithoutActivity(
@@ -192,7 +217,9 @@ export class RunOutcomeBroker extends HostSinkBroker<RunOutcomeSink> {
       status: null,
       outcome: threadOutcomeOf(outcome, readRunGoals(run.goals)),
     });
-    return { status: 'recorded', seq: item.seq };
+    return input.mainPage === null || mainPage !== null
+      ? { status: 'recorded', seq: item.seq }
+      : { status: 'recorded', seq: item.seq, droppedMainPage: input.mainPage };
   }
 
   private async recordNow(

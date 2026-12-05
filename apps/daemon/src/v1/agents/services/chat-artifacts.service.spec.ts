@@ -140,6 +140,20 @@ describe('ChatArtifactsService', () => {
     expect(artifacts[0]?.at).toBe(new Date(10_000).toISOString());
   });
 
+  it('carries the kind the row names, and null for none or one it does not know', async () => {
+    const service = build([
+      row(10, artifact('accept', 1, { kind: 'acceptance' })),
+      row(11, artifact('old', 1)),
+      row(12, artifact('odd', 1, { kind: 'memo' })),
+    ]);
+
+    const { artifacts } = await service.read('run');
+
+    expect(
+      Object.fromEntries(artifacts.map((page) => [page.artifactId, page.kind])),
+    ).toEqual({ accept: 'acceptance', old: null, odd: null });
+  });
+
   it('refuses a run that does not exist', async () => {
     const service = build([], false);
 

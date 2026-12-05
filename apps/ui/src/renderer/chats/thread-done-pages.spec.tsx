@@ -94,7 +94,7 @@ describe('ThreadDonePages', () => {
     expect(chipTitles()[0]).toContain('Release notes');
   });
 
-  it('lays the pages out as rows in the gallery and as chips in the manager chat', async () => {
+  it('lays the pages out as chips in the manager chat', async () => {
     const reader = threadContextReaderOf(
       {
         listRunItems: vi.fn(),
@@ -106,29 +106,24 @@ describe('ThreadDonePages', () => {
       },
       HANDLE,
     );
-    const draw = async (layout: 'chat' | 'gallery'): Promise<HTMLElement> => {
-      await act(async () => {
-        root.render(
-          <CardLayoutProvider value={layout}>
-            <ThreadContextReaderContext.Provider value={reader}>
-              <ThreadDonePages
-                runId="run-1"
-                finishedAt="2026-11-28T10:06:00.000Z"
-              />
-            </ThreadContextReaderContext.Provider>
-          </CardLayoutProvider>,
-        );
-        await new Promise((resolve) => {
-          setTimeout(resolve, 0);
-        });
+    await act(async () => {
+      root.render(
+        <CardLayoutProvider value="chat">
+          <ThreadContextReaderContext.Provider value={reader}>
+            <ThreadDonePages
+              runId="run-1"
+              finishedAt="2026-11-28T10:06:00.000Z"
+            />
+          </ThreadContextReaderContext.Provider>
+        </CardLayoutProvider>,
+      );
+      await new Promise((resolve) => {
+        setTimeout(resolve, 0);
       });
-      return container.querySelector<HTMLElement>(
-        '[data-slot="thread-done-pages"]',
-      )!;
-    };
-    expect((await draw('gallery')).className).toContain(
-      '[&_[data-slot=question-attachments]]:flex-col',
-    );
-    expect((await draw('chat')).className).toBe('min-w-0');
+    });
+    expect(
+      container.querySelector<HTMLElement>('[data-slot="thread-done-pages"]')!
+        .className,
+    ).toBe('min-w-0');
   });
 });

@@ -2646,6 +2646,20 @@ export interface ArtifactPatch {
   edits: ArtifactEdit[];
 }
 
+/** What kind of page an agent published, which a card names it by. */
+export const ArtifactKindSchema = z
+  .enum([
+    'plan',
+    'report',
+    'acceptance',
+    'review',
+    'comparison',
+    'prototype',
+    'other',
+  ])
+  .meta({ id: 'ArtifactKind' });
+export type ArtifactKind = z.infer<typeof ArtifactKindSchema>;
+
 /** One `show_artifact` call, as the panel will publish it: a whole page, or edits to the latest one. */
 export type HostArtifact = HostArtifactFields &
   ({ html: string } | { patch: ArtifactPatch });
@@ -2667,6 +2681,8 @@ export interface HostArtifactFields {
    * on every row.
    */
   summary?: string;
+  /** Absent keeps the kind the page's previous version had. */
+  kind?: ArtifactKind;
 }
 
 /**
@@ -2705,6 +2721,7 @@ export interface HostArtifactRow {
   title: string;
   summary?: string;
   key: string;
+  kind?: ArtifactKind;
 }
 
 /**
@@ -4042,6 +4059,9 @@ export const RunArtifactSchema = z
       ),
     at: z.string().describe('when this version was published, ISO-8601'),
     seq: z.number().int().describe('the row that announced it'),
+    kind: ArtifactKindSchema.nullable().describe(
+      'what kind of page the agent said it is; null when it named none',
+    ),
   })
   .meta({ id: 'RunArtifact' });
 export type RunArtifactWire = z.infer<typeof RunArtifactSchema>;
@@ -6209,6 +6229,9 @@ export type ThreadOutcomeKind = z.infer<typeof ThreadOutcomeKindSchema>;
 
 export const THREAD_OUTCOME_SUMMARY_MAX = 600;
 
+/** One plain sentence on what the user must decide or do next. */
+export const THREAD_NEEDS_YOU_MAX = 300;
+
 /**
  * A `thread_outcome` row: how the whole thread ended, as one of its agents
  * recorded it with `record_outcome`. The newest row is the thread's outcome.
@@ -6223,6 +6246,8 @@ export const ThreadOutcomePayloadSchema = z.object({
   nodeId: z.string(),
   conversationId: z.string().nullable(),
   callId: z.string().optional(),
+  needsYou: z.string().optional(),
+  mainPage: z.string().optional(),
 });
 export type ThreadOutcomePayload = z.infer<typeof ThreadOutcomePayloadSchema>;
 
@@ -6247,6 +6272,18 @@ export const StoredThreadOutcomeSchema = z.object({
     .describe(
       'When its thread_outcome row was written; absent on an outcome stored before it was kept',
     ),
+  needsYou: z
+    .string()
+    .optional()
+    .describe(
+      'What the user must decide or do next, as the agent wrote it; empty when nothing is needed, absent when it did not say',
+    ),
+  mainPage: z
+    .string()
+    .optional()
+    .describe(
+      'The artifact id of the page this thread published that the user should open first; absent when none was named',
+    ),
 });
 export type StoredThreadOutcome = z.infer<typeof StoredThreadOutcomeSchema>;
 
@@ -6267,6 +6304,18 @@ export const ThreadOutcomeSchema = StoredThreadOutcomeSchema.extend({
     .describe(
       'An agent recorded success while a goal not dropped is open or not achieved; false for an outcome derived from the goals',
     ),
+  needsYou: z
+    .string()
+    .nullable()
+    .describe(
+      'What the user must decide or do next; empty when the agent said nothing is needed, null when it did not say or the outcome was derived from the goals',
+    ),
+  mainPage: z
+    .string()
+    .nullable()
+    .describe(
+      'The artifact id of the page to open first, or null when none was named',
+    ),
 }).meta({ id: 'ThreadOutcome' });
 export type ThreadOutcome = z.infer<typeof ThreadOutcomeSchema>;
 
@@ -6274,10 +6323,18 @@ export type ThreadOutcome = z.infer<typeof ThreadOutcomeSchema>;
 export interface ThreadOutcomeInput {
   kind: ThreadOutcomeKind;
   summary: string;
+  /** Empty when nothing is needed from the user; null when the call did not say. */
+  needsYou: string | null;
+  mainPage: string | null;
 }
 
 export type ThreadOutcomeWriteOutcome =
-  | { status: 'recorded'; seq: number }
+  | {
+      status: 'recorded';
+      seq: number;
+      /** A main page the call named that this thread never published, left out of the record. */
+      droppedMainPage?: string;
+    }
   | { status: 'unchanged'; seq: number }
   | { status: 'refused'; reason: string };
 

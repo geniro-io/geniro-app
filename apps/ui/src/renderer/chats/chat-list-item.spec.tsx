@@ -572,6 +572,143 @@ describe('ChatListItem', () => {
     });
   });
 
+  describe('move to group', () => {
+    const GROUPS = [
+      { id: 'g-billing', name: 'Billing', color: 'green' as const },
+      { id: 'g-infra', name: 'Infra', color: 'blue' as const },
+    ];
+    const rowLabelled = (label: string): HTMLElement | undefined =>
+      [...document.querySelectorAll<HTMLElement>('[role="option"]')].find(
+        (row) =>
+          row.querySelector('[data-slot="menu-item-label"]')?.textContent ===
+          label,
+      );
+    const click = async (row: HTMLElement | undefined): Promise<void> => {
+      await act(async () => {
+        row!.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+      });
+    };
+    const submenuLabels = (): string[] => {
+      const child = [...document.querySelectorAll('[role="listbox"]')][1];
+      return child
+        ? [...child.querySelectorAll('[data-slot="menu-item-label"]')].map(
+            (el) => el.textContent ?? '',
+          )
+        : [];
+    };
+    const keyOn = async (panel: Element, key: string): Promise<void> => {
+      await act(async () => {
+        panel.dispatchEvent(
+          new KeyboardEvent('keydown', {
+            key,
+            bubbles: true,
+            cancelable: true,
+          }),
+        );
+      });
+    };
+
+    it('offers Move to group only on a live row that can be filed', async () => {
+      const plain = await mount(
+        <ChatListItem {...props({ groups: GROUPS })} />,
+      );
+      expect(await openMenu(plain)).not.toContain('Move to group');
+
+      const archived = await mount(
+        <ChatListItem
+          {...props({ groups: GROUPS, archived: true, onSetGroup: vi.fn() })}
+        />,
+      );
+      await openMenu(archived);
+      expect(rowLabelled('Move to group')).toBeUndefined();
+
+      const fileable = await mount(
+        <ChatListItem {...props({ groups: GROUPS, onSetGroup: vi.fn() })} />,
+      );
+      await openMenu(fileable);
+      expect(rowLabelled('Move to group')).toBeDefined();
+    });
+
+    it('lists the groups and New group…, and files the thread into the picked one', async () => {
+      const onSetGroup = vi.fn();
+      const container = await mount(
+        <ChatListItem
+          {...props({
+            groups: GROUPS,
+            onSetGroup,
+            onMoveToNewGroup: vi.fn(),
+          })}
+        />,
+      );
+      await openMenu(container);
+      await click(rowLabelled('Move to group'));
+
+      expect(submenuLabels()).toEqual(['Billing', 'Infra', 'New group…']);
+      await click(rowLabelled('Infra'));
+      expect(onSetGroup).toHaveBeenCalledWith('run-1', 'g-infra');
+    });
+
+    it('marks the current group, takes the thread out with No group, and ignores re-picking it', async () => {
+      const onSetGroup = vi.fn();
+      const container = await mount(
+        <ChatListItem
+          {...props({ groups: GROUPS, groupId: 'g-billing', onSetGroup })}
+        />,
+      );
+      await openMenu(container);
+      expect(
+        rowLabelled('Move to group')?.querySelector(
+          '[data-slot="menu-item-hint"]',
+        )?.textContent,
+      ).toBe('Billing');
+      await click(rowLabelled('Move to group'));
+      expect(submenuLabels()).toEqual(['Billing', 'Infra', 'No group']);
+      expect(rowLabelled('Billing')?.getAttribute('aria-selected')).toBe(
+        'true',
+      );
+      expect(rowLabelled('Infra')?.getAttribute('aria-selected')).toBe('false');
+
+      await click(rowLabelled('Billing'));
+      expect(onSetGroup).not.toHaveBeenCalled();
+
+      await openMenu(container);
+      await click(rowLabelled('Move to group'));
+      await click(rowLabelled('No group'));
+      expect(onSetGroup).toHaveBeenCalledWith('run-1', null);
+    });
+
+    it('asks for a new group holding this thread from New group…', async () => {
+      const onMoveToNewGroup = vi.fn();
+      const onSetGroup = vi.fn();
+      const container = await mount(
+        <ChatListItem {...props({ onSetGroup, onMoveToNewGroup })} />,
+      );
+      await openMenu(container);
+      await click(rowLabelled('Move to group'));
+      expect(submenuLabels()).toEqual(['New group…']);
+      await click(rowLabelled('New group…'));
+      expect(onMoveToNewGroup).toHaveBeenCalledWith('run-1');
+      expect(onSetGroup).not.toHaveBeenCalled();
+    });
+
+    it('files the thread with the keyboard alone', async () => {
+      const onSetGroup = vi.fn();
+      const container = await mount(
+        <ChatListItem {...props({ groups: GROUPS, onSetGroup })} />,
+      );
+      await openMenu(container);
+      const [panel] = document.querySelectorAll('[data-slot="menu-panel"]');
+      await keyOn(panel!, 'ArrowDown');
+      await keyOn(panel!, 'Enter');
+      expect(submenuLabels()).toEqual(['Billing', 'Infra']);
+
+      const submenu = document.querySelectorAll('[data-slot="menu-panel"]')[1];
+      await keyOn(submenu!, 'ArrowDown');
+      await keyOn(submenu!, 'Enter');
+      expect(onSetGroup).toHaveBeenCalledWith('run-1', 'g-infra');
+    });
+  });
+
   describe('row colour', () => {
     /** A menu row by its label SLOT — a coloured row's hint joins its text. */
     const rowLabelled = (label: string): HTMLElement | undefined =>

@@ -88,6 +88,28 @@ describe('GroupHeader options menu', () => {
     }
   });
 
+  it('keeps its options button visible on a touch screen and a narrow window, where nothing hovers', () => {
+    const el = render(
+      <GroupHeader
+        group={GROUP}
+        summary={SUMMARY}
+        onToggle={() => {}}
+        onRename={() => Promise.resolve()}
+        onCommand={() => {}}
+        teams={[]}
+      />,
+    );
+    const classes = el
+      .querySelector<HTMLButtonElement>(
+        `[aria-label="Group options for ${GROUP.name}"]`,
+      )!
+      .className.split(/\s+/);
+    expect(classes).toContain('opacity-0');
+    expect(classes).toContain('group-hover/header:opacity-100');
+    expect(classes).toContain('pointer-coarse:opacity-100');
+    expect(classes).toContain('max-sm:opacity-100');
+  });
+
   it('files every run of a team into the group, by picking it', () => {
     // The second auto-file rule, and the one a folder cannot express: a team
     // graph runs over many repositories, so nothing about WHERE it started

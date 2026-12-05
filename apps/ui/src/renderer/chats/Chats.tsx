@@ -2573,18 +2573,30 @@ export function Chats({
    *
    * The name is a placeholder the header immediately opens for editing —
    * there is no text-prompt dialog in this app, and adding one to name a
-   * folder would be a modal for a two-word answer. Chats are dragged in
-   * afterwards; nothing files itself here.
+   * folder would be a modal for a two-word answer. "Move to group → New
+   * group…" in a row menu files that thread into it once it exists.
    */
-  const handleNewGroup = useLatestCallback((): void => {
-    void groupApi
+  const createNamedGroup = (): Promise<RunGroupDto> =>
+    groupApi
       .createRunGroup({ createRunGroupDto: { name: 'New group' } })
       .then((created) => {
         setGroups((prev) => [...prev, created]);
         setNamingGroupId(created.id);
-      })
-      .catch((err: unknown) => setError(String(err)));
+        return created;
+      });
+
+  const handleNewGroup = useLatestCallback((): void => {
+    void createNamedGroup().catch((err: unknown) => setError(String(err)));
   }, [groupApi]);
+
+  const handleMoveToNewGroup = useLatestCallback(
+    (runId: string): void => {
+      void createNamedGroup()
+        .then((created) => handleSetRunGroup(runId, created.id))
+        .catch((err: unknown) => setError(String(err)));
+    },
+    [groupApi],
+  );
 
   /** Stable, so the memoized headers do not re-render on every keystroke. */
   const clearNamingGroup = useLatestCallback(() => setNamingGroupId(null), []);
@@ -10232,6 +10244,10 @@ export function Chats({
     () => runGroupSections(groups, orderedRuns),
     [groups, orderedRuns],
   );
+  const moveToGroupOptions = useMemo(
+    () => [...groups].sort((a, b) => a.position - b.position),
+    [groups],
+  );
   const [listFilter, setListFilter] = useState<ChatListFilter>('all');
   const [systemOpen, setSystemOpen] = useState(false);
   const [ungroupedOpen, setUngroupedOpen] = useState(true);
@@ -11238,6 +11254,18 @@ export function Chats({
                                       onSetPinned={handleSetRunPinned}
                                       color={run.color}
                                       onSetColor={handleSetRunColor}
+                                      groupId={run.groupId}
+                                      groups={moveToGroupOptions}
+                                      onSetGroup={
+                                        !isSystemChat(run)
+                                          ? handleSetRunGroup
+                                          : undefined
+                                      }
+                                      onMoveToNewGroup={
+                                        !isSystemChat(run)
+                                          ? handleMoveToNewGroup
+                                          : undefined
+                                      }
                                       onDragStartRun={handleRunDragStart}
                                       onDragOverRun={handleRunDragOver}
                                       onDragEndRun={handleDragEnd}

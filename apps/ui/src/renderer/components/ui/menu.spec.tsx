@@ -418,7 +418,9 @@ describe('Menu', () => {
     // The bounds stay: never narrower than the floor, never past the cap, and
     // a row longer than the cap still truncates the way it always did.
     expect(panel.className).toContain('min-w-[224px]');
-    expect(panel.className).toContain('max-w-[384px]');
+    expect(panel.className.split(/\s+/)).toContain(
+      'max-w-[min(384px,calc(100vw-16px))]',
+    );
   });
 
   it('takes focus on open and draws NO ring around itself for it', () => {
@@ -1935,6 +1937,132 @@ describe('Menu — a submenu beside the panel it came from', () => {
       const [first, second] = levels(el);
       expect(leftOf(second!)).toBe(494);
       expect(leftOf(second!) + PANEL_W).toBeLessThanOrEqual(leftOf(first!));
+    });
+  });
+
+  it('lays a second level OVER the first, hiding it behind a back row, when neither side has room', () => {
+    const { innerWidth } = window;
+    Object.defineProperty(window, 'innerWidth', {
+      value: 390,
+      configurable: true,
+    });
+    try {
+      withPanelGeometry(() => {
+        const el = render(
+          <Menu
+            open
+            anchor="viewport"
+            triggerRef={anchorAt({
+              top: 100,
+              bottom: 140,
+              left: 100,
+              right: 200,
+            })}
+            side="bottom"
+            groups={NESTED}
+            onSelect={() => {}}
+            onClose={() => {}}
+          />,
+        );
+        clickRow(el, 'Axis');
+        const [first, second] = levels(el);
+        expect(leftOf(second!)).toBe(leftOf(first!));
+        expect(second!.style.top).toBe(first!.style.top);
+        expect(first!.className.split(/\s+/)).toContain('invisible');
+        expect(second!.className.split(/\s+/)).toContain('visible');
+
+        const back = second!.querySelector<HTMLButtonElement>(
+          '[data-slot="menu-back"]',
+        )!;
+        expect(back.textContent).toBe('Axis');
+        act(() => {
+          back.click();
+        });
+        expect(levels(el)).toHaveLength(1);
+        expect(levels(el)[0]!.className.split(/\s+/)).not.toContain(
+          'invisible',
+        );
+      });
+    } finally {
+      Object.defineProperty(window, 'innerWidth', {
+        value: innerWidth,
+        configurable: true,
+      });
+    }
+  });
+
+  function atPhoneWidth(test: () => void): void {
+    const { innerWidth } = window;
+    Object.defineProperty(window, 'innerWidth', {
+      value: 390,
+      configurable: true,
+    });
+    try {
+      withPanelGeometry(test);
+    } finally {
+      Object.defineProperty(window, 'innerWidth', {
+        value: innerWidth,
+        configurable: true,
+      });
+    }
+  }
+
+  const phoneMenu = (): HTMLElement =>
+    render(
+      <Menu
+        open
+        anchor="viewport"
+        triggerRef={anchorAt({ top: 100, bottom: 140, left: 100, right: 200 })}
+        side="bottom"
+        groups={NESTED}
+        onSelect={() => {}}
+        onClose={() => {}}
+      />,
+    );
+
+  it('opens a level that would lie over its parent on a press only, never on the hover a tap brings', () => {
+    atPhoneWidth(() => {
+      const el = phoneMenu();
+      const axis = rows(el).find(
+        (r) => r.querySelector('span')?.textContent === 'Axis',
+      )!;
+      act(() => {
+        axis.dispatchEvent(new MouseEvent('mouseover', { bubbles: true }));
+      });
+      expect(levels(el)).toHaveLength(1);
+
+      clickRow(el, 'Axis');
+      const [first, second] = levels(el);
+      expect(leftOf(second!)).toBe(leftOf(first!));
+    });
+  });
+
+  it('lays the level Enter opens over its parent too, measured off the highlighted row', () => {
+    atPhoneWidth(() => {
+      const el = phoneMenu();
+      const [first] = levels(el);
+      act(() => {
+        first!.dispatchEvent(
+          new KeyboardEvent('keydown', {
+            key: 'Enter',
+            bubbles: true,
+            cancelable: true,
+          }),
+        );
+      });
+      const [, second] = levels(el);
+      expect(second).toBeDefined();
+      expect(leftOf(second!)).toBe(leftOf(first!));
+      expect(first!.className.split(/\s+/)).toContain('invisible');
+    });
+  });
+
+  it('keeps the first level in view and shows no back row when the second fits beside it', () => {
+    withPanelGeometry(() => {
+      const el = openNested();
+      const [first, second] = levels(el);
+      expect(first!.className.split(/\s+/)).not.toContain('invisible');
+      expect(second!.querySelector('[data-slot="menu-back"]')).toBeNull();
     });
   });
 

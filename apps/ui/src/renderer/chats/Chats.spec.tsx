@@ -21125,6 +21125,88 @@ describe('Chats — the sidebar groups threads into folders', () => {
     expect(api.setRunGroup).not.toHaveBeenCalled();
   });
 
+  describe('Move to group in the row menu', () => {
+    const optionLabelled = (label: string): HTMLElement | undefined =>
+      [...document.querySelectorAll<HTMLElement>('[role="option"]')].find(
+        (row) =>
+          row.querySelector('[data-slot="menu-item-label"]')?.textContent ===
+          label,
+      );
+    const press = async (el: HTMLElement | null | undefined): Promise<void> => {
+      await act(async () => {
+        el!.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+      });
+    };
+    const openMoveToGroup = async (
+      container: HTMLElement,
+      title: string,
+    ): Promise<void> => {
+      await press(
+        container.querySelector<HTMLButtonElement>(
+          'button[aria-label="More actions for ' + title + '"]',
+        ),
+      );
+      await press(optionLabelled('Move to group'));
+    };
+
+    it('files a chat into the group picked from its menu', async () => {
+      groupApi.listRunGroups.mockResolvedValue([work]);
+      api.setRunGroup.mockResolvedValue({ ...run1, groupId: 'g1' });
+      const container = await mount(makeClient().client);
+
+      await openMoveToGroup(container, 'My chat');
+      await press(optionLabelled('Work'));
+
+      expect(api.setRunGroup).toHaveBeenCalledWith({
+        runId: 'r1',
+        setRunGroupDto: { groupId: 'g1' },
+      });
+      const section = container.querySelector('[data-section-id="g1"]')!;
+      expect(section.textContent).toContain('My chat');
+    });
+
+    it('makes a new group from New group…, files the chat in it and opens its name for typing', async () => {
+      groupApi.createRunGroup.mockResolvedValue({
+        ...work,
+        id: 'g2',
+        name: 'New group',
+        position: 1,
+      });
+      api.setRunGroup.mockResolvedValue({ ...run1, groupId: 'g2' });
+      const container = await mount(makeClient().client);
+
+      await openMoveToGroup(container, 'My chat');
+      await press(optionLabelled('New group…'));
+
+      expect(groupApi.createRunGroup).toHaveBeenCalledWith({
+        createRunGroupDto: { name: 'New group' },
+      });
+      expect(api.setRunGroup).toHaveBeenCalledWith({
+        runId: 'r1',
+        setRunGroupDto: { groupId: 'g2' },
+      });
+      const field = container.querySelector<HTMLInputElement>(
+        '[aria-label="Rename New group"]',
+      );
+      expect(field).not.toBeNull();
+      expect(document.activeElement).toBe(field);
+      expect(
+        container.querySelector('[data-section-id="g2"]')!.textContent,
+      ).toContain('My chat');
+    });
+
+    it('shows why when New group… cannot make the group, and files nothing', async () => {
+      groupApi.createRunGroup.mockRejectedValue(new Error('disk is full'));
+      const container = await mount(makeClient().client);
+
+      await openMoveToGroup(container, 'My chat');
+      await press(optionLabelled('New group…'));
+
+      expect(api.setRunGroup).not.toHaveBeenCalled();
+      expect(container.textContent).toContain('disk is full');
+    });
+  });
+
   it('creates a group and opens its name for typing', async () => {
     groupApi.createRunGroup.mockResolvedValue({ ...work, name: 'New group' });
     const container = await mount(makeClient().client);
@@ -23239,6 +23321,23 @@ describe('Chats — system chats', () => {
       true,
     );
     expect(ordinary.some((item) => item.startsWith('Reflect'))).toBe(true);
+  });
+
+  it('offers a system chat no Move to group, where an ordinary chat offers it', async () => {
+    groupApi.listRunGroups.mockResolvedValue([WORK]);
+    api.listChats.mockResolvedValue([LOOSE, BUILDER]);
+    const { client } = makeClient();
+    const container = await mount(client);
+
+    await openSystemSection(container);
+    const system = await openRowMenu(container, 'Dev Team change');
+    expect(system.length).toBeGreaterThan(0);
+    expect(system.some((item) => item.startsWith('Move to group'))).toBe(false);
+
+    const ordinary = await openRowMenu(container, 'Second chat');
+    expect(ordinary.some((item) => item.startsWith('Move to group'))).toBe(
+      true,
+    );
   });
 
   it('does not file a system chat into a group when it is dropped on one, where a chat row files', async () => {

@@ -1546,7 +1546,7 @@ describe('ChatListItem — the running row never goes phrase-less', () => {
   });
 });
 
-describe('ChatListItem — a live unread row keeps its state glyph', () => {
+describe('ChatListItem — the state glyph stays in the slot; an unread row wears the dot on its corner', () => {
   it.each(['running', 'held', 'monitoring'] as const)(
     'draws the %s glyph with the unread dot on its corner, and only the dot goes once read',
     async (status) => {
@@ -1572,17 +1572,36 @@ describe('ChatListItem — a live unread row keeps its state glyph', () => {
     },
   );
 
-  it('still draws the dot alone in the slot for a settled unread row', async () => {
-    const container = await mount(
-      <ChatListItem {...props({ status: 'completed', unseen: true })} />,
-    );
-    const slot = container.querySelector('[data-slot="chat-row-glyph"]')!;
+  it.each([
+    ['completed', true],
+    ['completed', false],
+    ['needs-input', true],
+    ['needs-input', false],
+    ['running', true],
+    ['running', false],
+    ['held', true],
+    ['held', false],
+    ['failed', true],
+    ['failed', false],
+    ['cancelled', true],
+    ['cancelled', false],
+  ] as const)(
+    'keeps the %s glyph in the slot when unseen=%s, the dot on its corner only while unread and not waiting on the user',
+    async (status, unseen) => {
+      const container = await mount(
+        <ChatListItem {...props({ status, unseen })} />,
+      );
+      const slot = container.querySelector('[data-slot="chat-row-glyph"]')!;
+      const dot = slot.querySelector('[data-slot="unseen-dot"]');
+      const showsDot = unseen && status !== 'needs-input';
 
-    expect(slot.querySelector('[data-slot="unseen-dot"]')).not.toBeNull();
-    expect(
-      slot.querySelector(`[aria-label="${RUN_STATUS_META.completed.label}"]`),
-    ).toBeNull();
-  });
+      expect(
+        slot.querySelector(`[aria-label="${RUN_STATUS_META[status].label}"]`),
+      ).not.toBeNull();
+      expect(dot !== null).toBe(showsDot);
+      expect(dot?.className.includes('absolute') ?? false).toBe(showsDot);
+    },
+  );
 
   it('draws the question glyph, with no dot, for an unread row waiting on the user', async () => {
     const container = await mount(

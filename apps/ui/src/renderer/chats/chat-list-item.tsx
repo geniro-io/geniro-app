@@ -36,7 +36,6 @@ import { GROUP_COLOR_LABEL, GROUP_ROW_TINT_CLASS } from './run-group';
 import {
   awaitingPhrase,
   HELD_ACTIVITY,
-  isWorkingFilterStatus,
   isWorkingRunStatus,
   monitoringPhrase,
   type RowAwaiting,
@@ -650,9 +649,6 @@ export const ChatListItem = memo(function ChatListItem({
     }
   };
 
-  const working = isWorkingFilterStatus(status);
-  const unreadWorking = unseen && working;
-
   return (
     <NavListItem
       active={active}
@@ -707,14 +703,12 @@ export const ChatListItem = memo(function ChatListItem({
           data-slot="chat-row-glyph"
           data-status={status}
           className="relative flex w-[14px] shrink-0 items-center justify-center">
-          {unseen && status !== 'needs-input' && !working ? (
-            <UnseenDot />
-          ) : naming && !unreadWorking ? (
+          {naming && !unseen ? (
             <Sparkles aria-hidden="true" className="size-[12px] text-hint" />
           ) : (
             <RunStatusGlyph status={status} />
           )}
-          {unreadWorking ? (
+          {unseen && status !== 'needs-input' ? (
             <UnseenDot className="absolute -top-[3px] -right-[3px]" />
           ) : null}
         </span>

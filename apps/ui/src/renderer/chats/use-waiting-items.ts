@@ -162,18 +162,32 @@ export function useWaitingItems(
     readPendingRevisions,
     ON_KNOWLEDGE,
   );
-  if (!active || apis === null) {
-    return null;
-  }
-  return {
-    apis,
-    memories: memories.items,
-    lessons: lessons.items,
-    knowledge: knowledge.items,
-    projects,
-    teams,
-    reloadMemories: memories.reload,
-    reloadLessons: lessons.reload,
-    reloadKnowledge: knowledge.reload,
-  };
+  return useMemo(
+    () =>
+      !active || apis === null
+        ? null
+        : {
+            apis,
+            memories: memories.items,
+            lessons: lessons.items,
+            knowledge: knowledge.items,
+            projects,
+            teams,
+            reloadMemories: memories.reload,
+            reloadLessons: lessons.reload,
+            reloadKnowledge: knowledge.reload,
+          },
+    [
+      active,
+      apis,
+      memories.items,
+      lessons.items,
+      knowledge.items,
+      projects,
+      teams,
+      memories.reload,
+      lessons.reload,
+      knowledge.reload,
+    ],
+  );
 }

@@ -11,6 +11,7 @@ import {
 import { createPreloadStub } from '../__fixtures__/preload-stub';
 import { stubResizeObserver } from '../__tests__/stub-resize-observer';
 import type { HostedThread, ShelfRoster } from '../chats/hosted-thread';
+import type { WorkingThread } from '../chats/working-threads-card';
 import type { ThreadIdentity } from '../components/thread-head';
 import type { DaemonApis } from '../daemon-api';
 import type { DaemonClient } from '../daemon-client';
@@ -25,7 +26,7 @@ import { ManagerDock } from './manager-dock';
 // what ManagerDock hands the chat screen: after a discard the surface is told
 // when it asked to be, and otherwise the pinned run is opened again.
 const { drawn } = vi.hoisted(() => ({
-  drawn: { hosted: null as HostedThread | null },
+  drawn: { hosted: null as HostedThread | null, renders: 0 },
 }));
 vi.mock('../chats/Chats', async () => {
   const { createElement, Fragment, useEffect } = await import('react');
@@ -36,6 +37,7 @@ vi.mock('../chats/Chats', async () => {
       hosted: HostedThread;
     }): React.JSX.Element {
       drawn.hosted = hosted;
+      drawn.renders += 1;
       useEffect(() => {
         void hosted.open();
       }, []);
@@ -83,6 +85,8 @@ const APIS = {
 let container: HTMLDivElement;
 let root: Root;
 let onDiscarded: () => void;
+const onOpenThread = vi.fn();
+const onTurnSettled = vi.fn();
 
 beforeEach(() => {
   stubResizeObserver();
@@ -91,6 +95,7 @@ beforeEach(() => {
     getSettings: () => Promise.resolve({ ...DEFAULT_SETTINGS }),
   });
   drawn.hosted = null;
+  drawn.renders = 0;
   openCommandCenterChat
     .mockReset()
     .mockImplementation(async () => ({ id: 'manager-1', status: 'pending' }));
@@ -133,7 +138,9 @@ const ROSTER: ShelfRoster = {
   pullRequests: [],
 };
 
-async function paint(): Promise<void> {
+async function paint(
+  workingThreads: readonly WorkingThread[] = [],
+): Promise<void> {
   await act(async () => {
     root.render(
       <ManagerDock
@@ -144,11 +151,11 @@ async function paint(): Promise<void> {
         hidden={false}
         threadIdentities={IDENTITIES}
         threadReports={REPORTS}
-        workingThreads={[]}
+        workingThreads={workingThreads}
         shelfRoster={ROSTER}
         active
-        onOpenThread={vi.fn()}
-        onTurnSettled={vi.fn()}
+        onOpenThread={onOpenThread}
+        onTurnSettled={onTurnSettled}
         onDiscarded={onDiscarded}
       />,
     );
@@ -192,7 +199,7 @@ describe('ManagerDock', () => {
     await paint();
 
     expect(drawn.hosted?.threadReports).toBe(REPORTS);
-    expect(drawn.hosted?.workingThreads).toEqual([]);
+    expect(drawn.hosted?.workingThreads?.get()).toEqual([]);
     expect(drawn.hosted?.commandCenterManager).toBe(true);
   });
 
@@ -202,6 +209,26 @@ describe('ManagerDock', () => {
     expect(drawn.hosted?.compact).toBe(true);
     expect(drawn.hosted?.shelf).toBe(true);
     expect(drawn.hosted?.shelfRoster).toBe(ROSTER);
+  });
+
+  it('a board answer that moves only the working threads leaves the manager’s conversation undrawn and the corner reading the new threads', async () => {
+    await paint();
+    const renders = drawn.renders;
+    const moved: WorkingThread[] = [
+      {
+        runId: 'run-a',
+        identity: IDENTITIES.get('run-a')!,
+        status: 'working',
+        lastMessage: 'Reading the redirect handler',
+        lastAt: new Date().toISOString(),
+        background: { held: false, subagents: 0, commands: 0, monitors: 0 },
+      },
+    ];
+
+    await paint(moved);
+
+    expect(drawn.renders).toBe(renders);
+    expect(drawn.hosted?.workingThreads?.get()).toBe(moved);
   });
 
   it('starts a new manager chat from its header, after the confirmation, without re-opening the old one', async () => {

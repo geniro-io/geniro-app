@@ -14,8 +14,8 @@ import {
   isWorkingThread,
   MANAGER_TITLE,
   orderByAttention,
+  sameStringMap,
   sameThreadIdentities,
-  sameThreadReports,
   statusTextOf,
   threadCardViewOf,
   threadIdentitiesOf,
@@ -550,15 +550,15 @@ describe('threadReportsOf', () => {
   });
 });
 
-describe('sameThreadReports', () => {
+describe('sameStringMap', () => {
   it('holds equal text and tells a changed one or a missing thread apart', () => {
-    expect(
-      sameThreadReports(new Map([['a', 'x']]), new Map([['a', 'x']])),
-    ).toBe(true);
-    expect(
-      sameThreadReports(new Map([['a', 'x']]), new Map([['a', 'y']])),
-    ).toBe(false);
-    expect(sameThreadReports(new Map([['a', 'x']]), new Map())).toBe(false);
+    expect(sameStringMap(new Map([['a', 'x']]), new Map([['a', 'x']]))).toBe(
+      true,
+    );
+    expect(sameStringMap(new Map([['a', 'x']]), new Map([['a', 'y']]))).toBe(
+      false,
+    );
+    expect(sameStringMap(new Map([['a', 'x']]), new Map())).toBe(false);
   });
 });
 

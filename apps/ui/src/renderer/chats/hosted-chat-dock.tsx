@@ -1,5 +1,5 @@
 import { ChevronDown, type LucideIcon, Trash2 } from 'lucide-react';
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 
 import type { DaemonHandle } from '../../shared/contracts';
 import { ConfirmDialog } from '../components/confirm-dialog';
@@ -133,6 +133,24 @@ export function HostedChatDock({
     [onClose, confirmStartOver, startOverPress],
   );
 
+  const hosted = useMemo(
+    () => ({ ...thread, headerActions }),
+    [thread, headerActions],
+  );
+  // The same element while nothing it is given changes, so a render of the
+  // surface around the dock does not redraw the whole conversation.
+  const chats = useMemo(
+    () => (
+      <Chats
+        client={client}
+        handle={handle}
+        active={active && !hidden}
+        hosted={hosted}
+      />
+    ),
+    [client, handle, active, hidden, hosted],
+  );
+
   return (
     <aside
       hidden={hidden}
@@ -153,14 +171,7 @@ export function HostedChatDock({
           onResize={resizeTo}
         />
       )}
-      <div className="min-h-0 flex-1">
-        <Chats
-          client={client}
-          handle={handle}
-          active={active && !hidden}
-          hosted={{ ...thread, headerActions }}
-        />
-      </div>
+      <div className="min-h-0 flex-1">{chats}</div>
       {confirmStartOver === undefined ? null : (
         <ConfirmDialog
           open={pendingStartOver !== null}

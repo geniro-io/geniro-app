@@ -87,5 +87,8 @@ export function useCliUpdates(
 
   const updating = useMemo(() => new Set(state.updating), [state.updating]);
 
-  return { updating, results: state.results, update, forget };
+  return useMemo(
+    () => ({ updating, results: state.results, update, forget }),
+    [updating, state.results, update, forget],
+  );
 }

@@ -53,6 +53,7 @@ import { COMPOSER_MAX_LINES } from './composer-card';
 import { PARKED_SEND_TITLE } from './follow-up-delivery';
 import type { HostedThread } from './hosted-thread';
 import type { LiveTextEvent } from './live-text';
+import { createLiveValue } from './live-value';
 import {
   AGENTS_PANEL_COLLAPSED_FLAG,
   revealInspectorTab,
@@ -74,6 +75,7 @@ import { HISTORY_PAGE } from './use-chat-run';
 import { PROCESS_POLL_MS } from './use-run-processes';
 import { REREAD_DELAY_MS } from './use-run-state';
 import type { WaitReading } from './waiting';
+import type { WorkingThread } from './working-threads-card';
 
 // Tell React this is an act()-aware environment (testing-library sets this for
 // you; with raw react-dom/client + react's act we set it ourselves).
@@ -24994,7 +24996,7 @@ describe('Chats — one hosted conversation', () => {
     const onOpenThread = vi.fn();
     const hosted = hostedThread({
       onOpenThread,
-      workingThreads: [
+      workingThreads: createLiveValue<readonly WorkingThread[]>([
         {
           runId: 'w1',
           identity: bareThreadIdentity('Export the CSV'),
@@ -25003,7 +25005,7 @@ describe('Chats — one hosted conversation', () => {
           lastAt: new Date().toISOString(),
           background: { held: false, subagents: 0, commands: 0, monitors: 0 },
         },
-      ],
+      ]),
     });
     const container = await mount(client, undefined, { hosted });
 
@@ -25047,7 +25049,9 @@ describe('Chats — one hosted conversation', () => {
   it('draws no working-threads card when its surface names no working thread', async () => {
     const { client } = makeClient();
     const container = await mount(client, undefined, {
-      hosted: hostedThread({ workingThreads: [] }),
+      hosted: hostedThread({
+        workingThreads: createLiveValue<readonly WorkingThread[]>([]),
+      }),
     });
 
     expect(

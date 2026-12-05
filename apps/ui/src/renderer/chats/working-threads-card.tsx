@@ -7,6 +7,7 @@ import { cn } from '../components/ui/utils';
 import { useLatestCallback } from '../components/use-latest-callback';
 import { useNarrowViewport } from '../components/use-narrow-viewport';
 import { plainMarkdownText } from './brief-text';
+import { type LiveValue, useLiveValue } from './live-value';
 import { formatDateTime, formatRelativeTime } from './relative-time';
 import {
   CallGlyph,
@@ -373,5 +374,24 @@ export function WorkingThreadsCard({
         </div>
       </HoverPopover>
     </section>
+  );
+}
+
+/**
+ * The chat's corner row of working threads, reading them live, so their moves
+ * redraw this row alone and never the conversation around it.
+ */
+export function WorkingThreadsCorner({
+  threads,
+  onOpenThread,
+}: {
+  threads: LiveValue<readonly WorkingThread[]>;
+  onOpenThread?: (runId: string) => void;
+}): React.JSX.Element | null {
+  const working = useLiveValue(threads);
+  return working.length === 0 ? null : (
+    <div data-slot="transcript-corner" className="flex justify-end">
+      <WorkingThreadsCard threads={working} onOpenThread={onOpenThread} />
+    </div>
   );
 }

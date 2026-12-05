@@ -8,6 +8,7 @@ import type {
 import { useLatestCallback } from '../components/use-latest-callback';
 import { type DaemonApis, describeDaemonError } from '../daemon-api';
 import type { CommandCenterContactEvent, DaemonClient } from '../daemon-client';
+import { sameJson } from '../same-json';
 
 /** How long a contact pulse is kept for the graph — a lit edge's own lifetime. */
 const PULSE_KEEP_MS = 5 * 60_000;
@@ -77,10 +78,7 @@ function laidOver(
     .filter((card) => speaksFor(card.run.id))
     .map((card) => {
       const before = heldById.get(card.run.id);
-      return before !== undefined &&
-        JSON.stringify(before) === JSON.stringify(card)
-        ? before
-        : card;
+      return before !== undefined && sameJson(card, before) ? before : card;
     });
   const next = [...kept, ...fresh].sort(byActivity);
   return next.length === held.length &&

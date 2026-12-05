@@ -327,8 +327,8 @@ export function threadReportsOf(
   return reports;
 }
 
-/** Whether two sets of reports hold the same text for the same threads. */
-export function sameThreadReports(
+/** Whether two maps hold the same text under the same keys. */
+export function sameStringMap(
   a: ReadonlyMap<string, string>,
   b: ReadonlyMap<string, string>,
 ): boolean {

@@ -534,6 +534,7 @@ import {
 import { type GitNotice, useGitInfo } from './use-git-info';
 import type { TaskReader } from './use-live-task';
 import { type QueueSendTerms, useMessageQueue } from './use-message-queue';
+import { useMinuteClock } from './use-minute-clock';
 import { ownPoolOf, useNodeDurableReadingsState } from './use-node-context';
 import { type PluginBlocksEvents, usePluginBlocks } from './use-plugin-blocks';
 import { unsentCommentCount, useReviewComments } from './use-review-comments';
@@ -579,7 +580,7 @@ import { WherePill, type WhereProject } from './where-pill';
 import { WhoChip } from './who-chip';
 import { type WorkingAgentRow, workingAgentRows } from './working-agents';
 import { WorkingAgentsChip } from './working-agents-chip';
-import { WorkingThreadsCard } from './working-threads-card';
+import { WorkingThreadsCorner } from './working-threads-card';
 
 /**
  * A follow-up typed while the agent was still working. It carries its images
@@ -2014,16 +2015,7 @@ export function Chats({
     [teams],
   );
 
-  // Relative "last activity" labels drift as time passes — re-render the list
-  // once a minute while the tab is visible so "3m" doesn't freeze forever.
-  const [, bumpClock] = useReducer((n: number) => n + 1, 0);
-  useEffect(() => {
-    if (!active) {
-      return;
-    }
-    const id = window.setInterval(bumpClock, 60_000);
-    return () => window.clearInterval(id);
-  }, [active]);
+  useMinuteClock(active, composerText);
 
   // Stable id-keyed rename commit so the memoized ChatListItem rows do not
   // re-render on every keystroke (fresh per-row closures would defeat the
@@ -12415,16 +12407,11 @@ export function Chats({
                             onRemove={waitingMessages.remove}
                           />
                           {activeRun === null ||
-                          hosted?.workingThreads === undefined ||
-                          hosted.workingThreads.length === 0 ? null : (
-                            <div
-                              data-slot="transcript-corner"
-                              className="flex justify-end">
-                              <WorkingThreadsCard
-                                threads={hosted.workingThreads}
-                                onOpenThread={hosted.onOpenThread}
-                              />
-                            </div>
+                          hosted?.workingThreads === undefined ? null : (
+                            <WorkingThreadsCorner
+                              threads={hosted.workingThreads}
+                              onOpenThread={hosted.onOpenThread}
+                            />
                           )}
                           {drawShelf ? (
                             renderComposerShelf()

@@ -12739,9 +12739,11 @@ describe('Chats queued messages', () => {
     await clickButton(container, 'Queue');
     await clickButton(container, 'Send queued message 1 now');
 
+    const strip = container.querySelector('[aria-label="Queued messages"]');
+    expect(strip?.textContent).toContain('still queued');
     expect(
-      container.querySelector('[aria-label="Queued messages"]')?.textContent,
-    ).toContain(`still queued: ${sentence}`);
+      strip?.querySelector('[data-slot="queued-refusal"]')?.textContent,
+    ).toBe(sentence);
     expect(container.textContent).not.toContain('RUN_BUSY');
   });
 

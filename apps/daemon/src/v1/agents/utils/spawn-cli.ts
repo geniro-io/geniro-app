@@ -920,6 +920,12 @@ interface TurnState {
    */
   promptHeld: boolean;
   /**
+   * Follow-ups accepted while {@link promptHeld}, written right behind the
+   * prompt once it goes out. Reported `follow_up_dropped` when the turn ends
+   * before that, like {@link unconsumedFollowUps}.
+   */
+  heldFollowUps: FollowUpMessage[];
+  /**
    * The CLI has already answered this turn's latest prompt with a result of
    * its own — held, or dropped when the agent spoke again.
    *
@@ -2305,7 +2311,7 @@ export function runCliSession(opts: CliSessionOptions): CliSession {
     // Ending with its process already told to go (a chat's Stop closes the
     // session): what the CLI still holds queued goes with it, so it is said
     // ahead of the terminal, where every owner matches it.
-    if (groupKilled) {
+    if (groupKilled || turn.heldFollowUps.length > 0) {
       emitUntakenFollowUps(turn);
     }
     if (opts.stdinLifetime === 'turn') {
@@ -3725,10 +3731,16 @@ export function runCliSession(opts: CliSessionOptions): CliSession {
 
   /** Report the follow-ups `turn` wrote that the CLI never took, once. */
   function emitUntakenFollowUps(turn: TurnState): void {
-    const dropped = turn.unconsumedFollowUps.flatMap((followUp) =>
-      followUp.deliveryId === null ? [] : [followUp.deliveryId],
-    );
+    const dropped = [
+      ...turn.unconsumedFollowUps.flatMap((followUp) =>
+        followUp.deliveryId === null ? [] : [followUp.deliveryId],
+      ),
+      ...turn.heldFollowUps.flatMap((message) =>
+        message.deliveryId === undefined ? [] : [message.deliveryId],
+      ),
+    ];
     turn.unconsumedFollowUps = [];
+    turn.heldFollowUps = [];
     if (dropped.length > 0) {
       turn.options.onEvent({ type: 'follow_up_dropped', deliveryIds: dropped });
     }
@@ -4280,6 +4292,7 @@ export function runCliSession(opts: CliSessionOptions): CliSession {
       outstanding: new Map(),
       deferredTerminal: null,
       promptHeld: turnOptions.holdPrompt !== undefined,
+      heldFollowUps: [],
       promptAnswered: false,
       continuationAnswer: null,
       promptTaken: false,
@@ -4456,6 +4469,9 @@ export function runCliSession(opts: CliSessionOptions): CliSession {
           processGone ||
           stdinEnded
         ) {
+          if (!turn.terminalEmitted) {
+            emitUntakenFollowUps(turn);
+          }
           return;
         }
         openTurnStdin();
@@ -4464,6 +4480,18 @@ export function runCliSession(opts: CliSessionOptions): CliSession {
         // now — leaving the arm above to run through the hold would spend the
         // window on geniro's own waiting.
         armSilenceDeadline(turn);
+        const dropped = turn.heldFollowUps
+          .splice(0)
+          .filter((message) => !deliverFollowUp(message))
+          .flatMap((message) =>
+            message.deliveryId === undefined ? [] : [message.deliveryId],
+          );
+        if (dropped.length > 0) {
+          turn.options.onEvent({
+            type: 'follow_up_dropped',
+            deliveryIds: dropped,
+          });
+        }
       })();
     } else {
       openTurnStdin();
@@ -4481,6 +4509,56 @@ export function runCliSession(opts: CliSessionOptions): CliSession {
         return false;
       }
       return sessionWrite(line);
+    };
+
+    /**
+     * Write one follow-up into this turn and do its bookkeeping. False once the
+     * turn is decided or the write did not land.
+     */
+    const deliverFollowUp = (message: FollowUpMessage): boolean => {
+      const delivered = turnOptions.sendFollowUp
+        ? !turn.settled &&
+          !turn.terminalEmitted &&
+          turnOptions.sendFollowUp(message)
+        : turnWrite(() => turnOptions.buildFollowUpPayload?.(message));
+      // A new prompt the CLI has not answered — a continuation's result is
+      // again not this turn's ending (see `TurnState.promptAnswered`).
+      if (delivered) {
+        turn.promptAnswered = false;
+        turn.continuationAnswer = null;
+        // Written, not yet TAKEN — the turn must not end under it. Only on
+        // the stdin-line path, and only for a CLI that acknowledges what it
+        // takes: nothing else could ever cross it off.
+        if (
+          !turnOptions.sendFollowUp &&
+          turnOptions.followUpConsumptionReported
+        ) {
+          turn.unconsumedFollowUps.push({
+            text: message.text,
+            deliveryId: message.deliveryId ?? null,
+          });
+        }
+      }
+      // A message delivered into a HELD turn ends the hold at the write,
+      // rather than when the CLI gets round to answering. Waiting for it to
+      // speak leaves a window — measured at 8 seconds in the reported case,
+      // where a compaction was the thing it had been asked to do and said
+      // nothing for its whole first stretch — in which the run still reads as
+      // idle and the NEXT message goes straight out too. Here the fact is
+      // already known: the agent has been given work.
+      if (delivered && turn.deferredTerminal !== null) {
+        opts.logger?.debug?.(
+          `${opts.command}: releasing the hold — a follow-up was delivered into the held turn`,
+        );
+        supersedeHeldTerminal(turn);
+        announceTurnHold(turn, 0);
+        armSilenceDeadline(turn);
+      }
+      if (delivered) {
+        turn.spokenCount += 1;
+        endCommandWait(turn);
+      }
+      return delivered;
     };
 
     return {
@@ -4551,15 +4629,23 @@ export function runCliSession(opts: CliSessionOptions): CliSession {
         // because a stateful protocol's frame cannot be built without also
         // being recorded.
         //
-        // And REFUSED while the turn's own prompt is still held: written now,
-        // the follow-up would reach the CLI AHEAD of the prompt it follows.
-        // MEASURED through this daemon on claude 2.1.270 — the MCP-readiness
-        // gate held the prompt for 6,069ms, a message sent at 6.0s went in 63ms
-        // before the prompt, and the CLI answered it first, settled the turn on
-        // that answer, and ran the prompt as a further turn nobody owned: the
-        // run read `completed` while it worked. A refusal is the RUN_BUSY the
-        // caller already queues on, so the message goes in after the prompt.
+        // Written now it would reach the CLI ahead of the turn's own prompt, so
+        // it waits behind it ({@link TurnState.heldFollowUps}); a driver that
+        // writes for itself refuses instead.
         if (turn.promptHeld) {
+          if (
+            turnOptions.sendFollowUp === undefined &&
+            turnOptions.buildFollowUpPayload !== undefined &&
+            !turn.cancelRequested &&
+            !turn.settled &&
+            !turn.terminalEmitted
+          ) {
+            turn.heldFollowUps.push(message);
+            opts.logger?.debug?.(
+              `${opts.command}: keeping a follow-up until this turn's prompt has been written`,
+            );
+            return true;
+          }
           opts.logger?.debug?.(
             `${opts.command}: refusing a follow-up — this turn's prompt has not been written yet`,
           );
@@ -4577,49 +4663,7 @@ export function runCliSession(opts: CliSessionOptions): CliSession {
           );
           return false;
         }
-        const delivered = turnOptions.sendFollowUp
-          ? !turn.settled &&
-            !turn.terminalEmitted &&
-            turnOptions.sendFollowUp(message)
-          : turnWrite(() => turnOptions.buildFollowUpPayload?.(message));
-        // A new prompt the CLI has not answered — a continuation's result is
-        // again not this turn's ending (see `TurnState.promptAnswered`).
-        if (delivered) {
-          turn.promptAnswered = false;
-          turn.continuationAnswer = null;
-          // Written, not yet TAKEN — the turn must not end under it. Only on
-          // the stdin-line path, and only for a CLI that acknowledges what it
-          // takes: nothing else could ever cross it off.
-          if (
-            !turnOptions.sendFollowUp &&
-            turnOptions.followUpConsumptionReported
-          ) {
-            turn.unconsumedFollowUps.push({
-              text: message.text,
-              deliveryId: message.deliveryId ?? null,
-            });
-          }
-        }
-        // A message delivered into a HELD turn ends the hold at the write,
-        // rather than when the CLI gets round to answering. Waiting for it to
-        // speak leaves a window — measured at 8 seconds in the reported case,
-        // where a compaction was the thing it had been asked to do and said
-        // nothing for its whole first stretch — in which the run still reads as
-        // idle and the NEXT message goes straight out too. Here the fact is
-        // already known: the agent has been given work.
-        if (delivered && turn.deferredTerminal !== null) {
-          opts.logger?.debug?.(
-            `${opts.command}: releasing the hold — a follow-up was delivered into the held turn`,
-          );
-          supersedeHeldTerminal(turn);
-          announceTurnHold(turn, 0);
-          armSilenceDeadline(turn);
-        }
-        if (delivered) {
-          turn.spokenCount += 1;
-          endCommandWait(turn);
-        }
-        return delivered;
+        return deliverFollowUp(message);
       },
       subagentsAFollowUpCancels: () =>
         turn.settled || turn.terminalEmitted || turn.cancelRequested

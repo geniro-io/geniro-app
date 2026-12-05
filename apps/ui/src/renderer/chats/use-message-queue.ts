@@ -70,12 +70,16 @@ const NO_HANDLERS: MessageQueueHandlers = {
 
 const EMPTY_RESTORE: RestoredQueueState = { queues: {}, paused: new Set() };
 
-export type SteerStatus = {
-  id: string;
+export interface SteerOutcome {
   state: 'sending' | 'held';
   /** The daemon's own sentence for a `held` row; null when it gave none. */
   reason?: string | null;
-} | null;
+}
+
+/** Each queued row's Send-now outcome, by entry id. */
+export type SteerOutcomes = ReadonlyMap<string, SteerOutcome>;
+
+const NO_OUTCOMES: SteerOutcomes = new Map();
 
 /** A Send-now that would cancel running sub-agents, put to the user. */
 export interface SubagentCancelAsk {
@@ -160,23 +164,51 @@ export function useMessageQueue({
     store();
   }, [queues, pausedQueues, store]);
   /**
-   * What became of the Send-now the user last pressed — rendered on the row by
-   * `QueuedStrip`. One outstanding at a time: the answer belongs to the press,
-   * and a second press supersedes the first. The caller clears it on a run
-   * switch, so an outcome from one chat never surfaces against another's row.
+   * What became of each Send-now pressed — rendered on its row by
+   * `QueuedStrip`. Per row: a refusal answers for the turn that gave it, so a
+   * press on another row must not hand the first one back its Send now. The
+   * caller clears them on a run switch, and a settled turn retires its
+   * refusals (`drain`).
    */
-  const [steerStatus, setSteerStatus] = useState<SteerStatus>(null);
+  const [steerOutcomes, setSteerOutcomes] =
+    useState<SteerOutcomes>(NO_OUTCOMES);
   const [cancelAsk, setCancelAsk] = useState<SubagentCancelAsk | null>(null);
-  /**
-   * Retire this row's outcome — but only if a later press has not already
-   * replaced it. A steer's POST outlives the press, so a slow one resolving
-   * after the user moved to another row would otherwise wipe that row's state.
-   */
-  const clearSteerStatus = useLatestCallback((id: string): void => {
-    setSteerStatus((current) => (current?.id === id ? null : current));
+  const setSteerOutcome = useLatestCallback(
+    (id: string, outcome: SteerOutcome | null): void => {
+      setSteerOutcomes((current) => {
+        if (outcome === null && !current.has(id)) {
+          return current;
+        }
+        const next = new Map(current);
+        if (outcome === null) {
+          next.delete(id);
+        } else {
+          next.set(id, outcome);
+        }
+        return next;
+      });
+    },
+    [],
+  );
+  const clearSteerOutcome = useLatestCallback(
+    (id: string): void => setSteerOutcome(id, null),
+    [setSteerOutcome],
+  );
+  const retireRefusals = useLatestCallback((ids: readonly string[]): void => {
+    setSteerOutcomes((current) => {
+      const held = ids.filter((id) => current.get(id)?.state === 'held');
+      if (held.length === 0) {
+        return current;
+      }
+      const next = new Map(current);
+      for (const id of held) {
+        next.delete(id);
+      }
+      return next;
+    });
   }, []);
   const resetSteerStatus = useLatestCallback((): void => {
-    setSteerStatus(null);
+    setSteerOutcomes(NO_OUTCOMES);
     setCancelAsk(null);
   }, []);
   /**
@@ -248,6 +280,9 @@ export function useMessageQueue({
    *  settled turn, in order; RUN_BUSY is retried per {@link QUEUED_BUSY_RETRIES_MS}. */
   const drain = useLatestCallback(
     async (runId: string): Promise<void> => {
+      retireRefusals(
+        (queuesRef.current[runId] ?? []).map((queued) => queued.id),
+      );
       if (drainingRef.current.has(runId)) {
         return;
       }
@@ -345,10 +380,10 @@ export function useMessageQueue({
         // A Send-now press on the head this drain already owned was answered
         // `sending` with no POST of its own; this drain is the only thing that
         // knows how it ended.
-        clearSteerStatus(next.id);
+        clearSteerOutcome(next.id);
       }
     },
-    [clearSteerStatus, store, markPosting],
+    [clearSteerOutcome, retireRefusals, store, markPosting],
   );
 
   /** Rewrite a queued message before it goes out. Text only — an attachment
@@ -469,10 +504,10 @@ export function useMessageQueue({
       // The drain may already be sending this exact message — the head stays in
       // the queue while in flight — so a press would POST it twice.
       if (drainingRef.current.has(runId) && queue[0]?.id === id) {
-        setSteerStatus({ id, state: 'sending' });
+        setSteerOutcome(id, { state: 'sending' });
         return;
       }
-      setSteerStatus({ id, state: 'sending' });
+      setSteerOutcome(id, { state: 'sending' });
       const wasWorking = handlersRef.current.isWorking();
       try {
         markPosting(id, true);
@@ -493,7 +528,7 @@ export function useMessageQueue({
           ...prev,
           [runId]: (prev[runId] ?? []).filter((queued) => queued.id !== id),
         }));
-        clearSteerStatus(id);
+        clearSteerOutcome(id);
       } catch (err) {
         const wouldCancel =
           daemonErrorCode(err) === 'FOLLOW_UP_CANCELS_SUBAGENTS';
@@ -501,24 +536,17 @@ export function useMessageQueue({
           setCancelAsk({ runId, id, detail: daemonErrorDetail(err) });
         }
         if (wouldCancel || isRunBusyError(err)) {
-          // Guarded like `clearSteerStatus`: an older steer's refusal must not
-          // replace a different row's `sending`.
-          setSteerStatus((current) =>
-            current === null || current.id === id
-              ? {
-                  id,
-                  state: 'held',
-                  reason: wouldCancel ? null : daemonErrorDetail(err),
-                }
-              : current,
-          );
+          setSteerOutcome(id, {
+            state: 'held',
+            reason: wouldCancel ? null : daemonErrorDetail(err),
+          });
           return;
         }
-        clearSteerStatus(id);
+        clearSteerOutcome(id);
         handlersRef.current.onFailed(runId, err, { steer: true, wasWorking });
       }
     },
-    [clearSteerStatus, markPosting],
+    [clearSteerOutcome, setSteerOutcome, markPosting],
   );
 
   /** The user's answer to {@link cancelAsk}; declined, the message stays queued. */
@@ -544,7 +572,7 @@ export function useMessageQueue({
     queues,
     pausedQueues,
     postingIds,
-    steerStatus,
+    steerOutcomes,
     // Gone with the message: a turn that ended meanwhile has already sent it.
     subagentCancelAsk:
       cancelAsk !== null &&

@@ -210,7 +210,6 @@ export function CallMessagePanel({
                   : `${callee}’s call has ended`
               }
               steerInterrupts={followUp?.interrupts ?? false}
-              steerStatus={null}
               onEdit={(id, next) => channel.queues.edit(target, id, next)}
               onRemove={(id) => channel.queues.remove(target, id)}
               onReorder={(id, overId) =>

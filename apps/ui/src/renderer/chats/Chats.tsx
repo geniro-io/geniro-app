@@ -1529,7 +1529,7 @@ export function Chats({
     queues,
     pausedQueues,
     postingIds,
-    steerStatus,
+    steerOutcomes,
     subagentCancelAsk,
     answerCancelAsk,
     enqueue: enqueueMessage,
@@ -10647,7 +10647,7 @@ export function Chats({
         postingIds={postingIds}
         steerUnavailableReason={steerUnavailableReason}
         steerInterrupts={steerInterrupts}
-        steerStatus={steerStatus}
+        steerOutcomes={steerOutcomes}
         onEdit={messageQueue.edit}
         onRemove={messageQueue.remove}
         onReorder={messageQueue.reorder}

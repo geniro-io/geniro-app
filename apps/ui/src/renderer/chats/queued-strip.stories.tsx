@@ -34,7 +34,6 @@ const meta = {
     paused: false,
     turnInFlight: true,
     steerUnavailableReason: null,
-    steerStatus: null,
     onEdit: noop,
     onRemove: noop,
     onReorder: noop,

@@ -589,6 +589,18 @@ describe('useChatRun', () => {
     expect(row?.updatedAt).toBe('2026-09-24T10:00:00.000Z');
   });
 
+  it('keeps the runs list when an announce for an unlisted run changes no row', async () => {
+    const { client, emitRunStatus } = makeClient();
+    const harness = await mount(client);
+    const runs = harness.state().runs;
+
+    await act(async () => {
+      emitRunStatus({ runId: 'r2', status: null });
+    });
+
+    expect(harness.state().runs).toBe(runs);
+  });
+
   it('keeps the activity map when an announce says what it already holds', async () => {
     const { client, emitRunStatus } = makeClient();
     const harness = await mount(client);

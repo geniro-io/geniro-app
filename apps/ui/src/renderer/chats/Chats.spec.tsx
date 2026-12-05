@@ -24758,6 +24758,62 @@ describe('Chats — one hosted conversation', () => {
     } as HostedThread & { open: ReturnType<typeof vi.fn> };
   }
 
+  it('after the first character, typing redraws no feed row and not the screen, while other threads announce', async () => {
+    api.listRunItems.mockResolvedValue([
+      hostedRow(msg(0, 'user', 'what changed?')),
+      hostedRow(msg(1, 'assistant', 'three threads finished')),
+      hostedRow(msg(2, 'user', 'and now?')),
+      hostedRow(msg(3, 'assistant', 'one waits on you')),
+    ]);
+    const { client, emitRunStatus } = makeClient();
+    turnBlockRenders.byId.clear();
+    const container = await mount(client, undefined, {
+      hosted: hostedThread(),
+    });
+    expect(turnBlockRenders.byId.size).toBeGreaterThan(0);
+    const field = container.querySelector<HTMLTextAreaElement>(
+      'textarea[aria-label="Ask for a team change"]',
+    )!;
+    const typeText = async (text: string): Promise<void> => {
+      await act(async () => {
+        Object.getOwnPropertyDescriptor(
+          HTMLTextAreaElement.prototype,
+          'value',
+        )!.set!.call(field, text);
+        field.dispatchEvent(new Event('input', { bubbles: true }));
+      });
+    };
+    await typeText('r');
+    await act(async () => {
+      emitRunStatus({ runId: 'busy', status: 'running', activity: 'Read' });
+    });
+
+    turnBlockRenders.byId.clear();
+    chatHeaderRenders.count = 0;
+    for (const [at, text] of [
+      're',
+      'reb',
+      'reba',
+      'rebas',
+      'rebase',
+    ].entries()) {
+      await act(async () => {
+        emitRunStatus({
+          runId: 'busy',
+          status: 'running',
+          activity: `Read step-${at}.ts`,
+        });
+      });
+      await typeText(text);
+    }
+
+    expect(field.value).toBe('rebase');
+    expect([...turnBlockRenders.byId.values()].reduce((a, b) => a + b, 0)).toBe(
+      0,
+    );
+    expect(chatHeaderRenders.count).toBe(0);
+  });
+
   it('draws a Settings notice at its own row of the manager transcript, not after the conversation', async () => {
     (
       window as unknown as {

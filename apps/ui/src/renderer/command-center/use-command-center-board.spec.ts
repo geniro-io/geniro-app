@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import type * as ReactModule from 'react';
 import { act, createElement } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -20,6 +21,18 @@ import {
 (
   globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
 ).IS_REACT_ACT_ENVIRONMENT = true;
+
+const transitions = vi.hoisted(() => ({ count: 0 }));
+vi.mock('react', async (importOriginal) => {
+  const actual = await importOriginal<typeof ReactModule>();
+  return {
+    ...actual,
+    startTransition: (scope: () => void) => {
+      transitions.count += 1;
+      actual.startTransition(scope);
+    },
+  };
+});
 
 const FIVE_MINUTES_MS = 5 * 60_000;
 
@@ -163,6 +176,17 @@ describe('useCommandCenterBoard', () => {
       [{}],
       [{ runIds: 'run-1,run-2' }],
     ]);
+  });
+
+  it('applies a whole read and a read of named cards as transitions', async () => {
+    const { apis, client, announce } = fakes();
+    transitions.count = 0;
+
+    await render({ apis, client, active: true });
+    expect(transitions.count).toBe(1);
+
+    await announce(['run-1']);
+    expect(transitions.count).toBe(2);
   });
 
   it('reads once for the changes announced inside one window, naming every run they touch', async () => {

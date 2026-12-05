@@ -6,11 +6,18 @@ import { cn } from './ui/utils';
  * radius, so the accent never follows a rounded corner. A row insets it 13px
  * from the top and the bottom, a card 11px.
  */
+const TONE_FILL = {
+  attention: 'bg-attention',
+  violet: 'bg-violet',
+} as const;
+
 export function AttentionBar({
   inset = 'row',
+  tone = 'attention',
   className,
 }: {
   inset?: 'row' | 'card';
+  tone?: 'attention' | 'violet';
   className?: string;
 }): React.JSX.Element {
   return (
@@ -18,7 +25,8 @@ export function AttentionBar({
       aria-hidden="true"
       data-slot="attention-bar"
       className={cn(
-        'pointer-events-none absolute left-0 w-[3px] bg-attention',
+        'pointer-events-none absolute left-0 w-[3px]',
+        TONE_FILL[tone],
         inset === 'card'
           ? 'top-[11px] bottom-[11px]'
           : 'top-[13px] bottom-[13px]',

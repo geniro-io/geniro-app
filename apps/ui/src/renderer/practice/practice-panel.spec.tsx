@@ -106,14 +106,17 @@ describe('PracticeColumn', () => {
     ).not.toContain('Example ·');
   });
 
-  it('outlines the current step with its own border, which a scroll edge cannot clip', async () => {
+  it('shows the current step as a violet card with its own bar', async () => {
     const container = await mount(
       <PracticeColumn controller={controllerOf({})} onShowMe={vi.fn()} />,
     );
 
     const current = container.querySelector('[aria-current="step"]')!;
-    expect(current.classList).toContain('border-border');
-    expect(current.className).not.toContain('shadow-');
+    expect(current.classList).toContain('practice-next-fill');
+    expect(
+      current.querySelector('[data-slot="attention-bar"]')?.classList,
+    ).toContain('bg-violet');
+    expect(current.textContent).toContain('Next step · 1 of 3');
   });
 
   it('points at the step on Show me and marks nothing done', async () => {
@@ -244,7 +247,7 @@ describe('PracticeTitleChip', () => {
 });
 
 describe('PracticePhoneBar', () => {
-  it('names the current step on its line and opens the sheet on a press', async () => {
+  it('names the current step and its number, and opens the sheet on a press', async () => {
     const onSheetOpenChange = vi.fn();
     const container = await mount(
       <PracticePhoneBar
@@ -256,14 +259,53 @@ describe('PracticePhoneBar', () => {
     );
 
     expect(
+      container.querySelector('[data-slot="practice-phone-eyebrow"]')
+        ?.textContent,
+    ).toBe('Practice · 1 of 3');
+    expect(
       container.querySelector('[data-slot="practice-phone-line"]')?.textContent,
-    ).toBe('1. Pin a thread');
+    ).toBe('Pin a thread');
     await click(container.querySelector('button[aria-label="Open practice"]')!);
 
     expect(onSheetOpenChange).toHaveBeenCalledExactlyOnceWith(true);
   });
 
-  it("reads the reward's result line while one plays", async () => {
+  it('points at the current step on Show me and leaves the sheet shut', async () => {
+    const onShowMe = vi.fn();
+    const onSheetOpenChange = vi.fn();
+    const container = await mount(
+      <PracticePhoneBar
+        controller={controllerOf({})}
+        onShowMe={onShowMe}
+        sheetOpen={false}
+        onSheetOpenChange={onSheetOpenChange}
+      />,
+    );
+
+    await click(button(container, 'Show me'));
+
+    expect(onShowMe).toHaveBeenCalledExactlyOnceWith('pin');
+    expect(onSheetOpenChange).not.toHaveBeenCalled();
+  });
+
+  it('offers no Show me once every step is settled', async () => {
+    const container = await mount(
+      <PracticePhoneBar
+        controller={controllerOf({
+          pin: 'done',
+          color: 'skipped',
+          group: 'done',
+        })}
+        onShowMe={vi.fn()}
+        sheetOpen={false}
+        onSheetOpenChange={vi.fn()}
+      />,
+    );
+
+    expect(container.textContent).not.toContain('Show me');
+  });
+
+  it("reads the rewarded step's first sentence, its progress and the +1 while one plays", async () => {
     const container = await mount(
       <PracticePhoneBar
         controller={controllerOf({ pin: 'done' }, { step: 'pin', key: 1 })}
@@ -274,7 +316,8 @@ describe('PracticePhoneBar', () => {
     );
 
     expect(
-      container.querySelector('[data-slot="practice-phone-line"]')?.textContent,
-    ).toBe('Pinned. It stays first in its group.');
+      container.querySelector('[data-slot="practice-phone-eyebrow"]')
+        ?.textContent,
+    ).toBe('Pinned · 1 of 3 done+1');
   });
 });

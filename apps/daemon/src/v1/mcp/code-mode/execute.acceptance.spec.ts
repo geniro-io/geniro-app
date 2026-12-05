@@ -384,6 +384,49 @@ describe('execute — the sandbox', () => {
 
     expect(executeAnswerOf(reply).result).toBe('GeniroToolError');
   });
+
+  it('names the functions a script described on every kind of answer, and counts none of them as a call', async () => {
+    const { server, codeMode, approvals } = build();
+    const { rows, deliverLater } = lendSink(codeMode, {
+      toolCallDeadlineMs: 1000,
+      decide: (name) => (name === toolName('update_task') ? null : true),
+    });
+
+    const normal = await executeCall(
+      server,
+      "geniro.describe('list_tasks'); geniro.describe('update_task'); geniro.describe('list_tasks'); return 'ok';",
+    );
+    expect(executeAnswerOf(normal)).toEqual({
+      result: 'ok',
+      logs: [],
+      calls: 0,
+      described: ['list_tasks', 'update_task'],
+    });
+
+    const failed = await executeCall(
+      server,
+      "geniro.describe('list_tasks'); throw new Error('boom');",
+    );
+    expect(executeAnswerOf(failed)).toMatchObject({
+      error: { kind: 'runtime', message: 'boom' },
+      described: ['list_tasks'],
+    });
+
+    const waiting = await executeCall(
+      server,
+      "geniro.describe('update_task'); return await geniro.update_task({ id: 't1' });",
+    );
+    const card = await cardOf(rows);
+    expect(executeAnswerOf(waiting)).toMatchObject({
+      error: { kind: 'waiting' },
+      waiting: { tool: 'update_task', card: card.payload.id },
+      described: ['update_task'],
+    });
+    expect(rows.filter((row) => row.kind === 'tool_call')).toHaveLength(1);
+
+    expect(approvals.resolve(RUN_ID, String(card.payload.id), true)).toBe(true);
+    await waitFor(() => deliverLater.mock.calls[0], 'the hand-back');
+  });
 });
 
 describe('execute — approval', () => {

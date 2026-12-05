@@ -53,6 +53,8 @@ export interface ScriptRun {
   limits: ScriptLimits;
   onCall: (name: string, input: unknown) => Promise<ScriptCallAnswer>;
   onLog: (level: string, text: string) => void;
+  /** Called with each name `geniro.describe` is asked about, in the order the script asks. */
+  onDescribe: (name: string) => void;
   /** Stops the script; it then ends `cancelled`. */
   signal: AbortSignal;
 }
@@ -60,6 +62,7 @@ export interface ScriptRun {
 type WorkerMessage =
   | { t: 'call'; id: number; name: string; input: unknown }
   | { t: 'log'; level: string; text: string }
+  | { t: 'describe'; name: string }
   | { t: 'done'; value: unknown }
   | { t: 'fail'; error: ScriptError };
 
@@ -219,6 +222,7 @@ function start(QuickJS, { code, names, describes, limits }) {
   }
   const describe = vm.newFunction('describe', (nameHandle) => {
     const name = nameHandle === undefined ? '' : String(dump(nameHandle));
+    post({ t: 'describe', name });
     const text = Object.prototype.hasOwnProperty.call(describes, name)
       ? describes[name]
       : 'geniro.' + name + ' is not offered to this agent. Offered: ' + names.join(', ');
@@ -354,6 +358,9 @@ export class ScriptSandbox implements OnModuleDestroy {
         switch (message.t) {
           case 'log':
             request.onLog(message.level, message.text);
+            return;
+          case 'describe':
+            request.onDescribe(message.name);
             return;
           case 'done':
             end({ ok: true, value: message.value });

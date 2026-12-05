@@ -58,6 +58,7 @@ describe('readScriptAnswer', () => {
       result: { ok: true },
       logs: ['a'],
       calls: 2,
+      described: [],
       error: null,
       waiting: null,
     });
@@ -98,6 +99,21 @@ describe('readScriptAnswer', () => {
       }),
     );
     expect(answer?.waiting).toEqual({ tool: 'message_thread', card: 'card-1' });
+  });
+
+  it('reads the names of the functions the script described, and none when it described none', () => {
+    expect(
+      readScriptAnswer(
+        JSON.stringify({
+          logs: [],
+          calls: 0,
+          described: ['list_tasks', 2, 'create_task'],
+        }),
+      )?.described,
+    ).toEqual(['list_tasks', 'create_task']);
+    expect(
+      readScriptAnswer(JSON.stringify({ logs: [], calls: 0 }))?.described,
+    ).toEqual([]);
   });
 
   it('reads a cut answer as no answer at all', () => {

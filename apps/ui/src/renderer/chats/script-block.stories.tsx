@@ -259,3 +259,21 @@ export const ComposedFromCalls: Story = {
     ]),
   },
 };
+
+/** The agent read two function descriptions and made no call: the header says what it read, and the open block names them. */
+export const DescribedOnly: Story = {
+  args: {
+    defaultOpen: true,
+    pair: scriptPair(
+      JSON.stringify({
+        result: 'ok',
+        logs: [],
+        calls: 0,
+        described: ['list_tasks', 'create_task'],
+      }),
+      [],
+      false,
+      'Read how to list and file board cards',
+    ),
+  },
+};

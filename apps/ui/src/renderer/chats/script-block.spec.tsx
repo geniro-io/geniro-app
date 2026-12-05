@@ -220,3 +220,105 @@ describe('ScriptBlock', () => {
     expect(container.textContent).toContain('[truncated 90 chars]');
   });
 });
+
+describe('ScriptBlock — what a script read', () => {
+  it('says what it read when it made no Geniro calls, never 0 calls', () => {
+    const one = render(
+      <ScriptBlock
+        pair={scriptPair(
+          JSON.stringify({
+            result: 'ok',
+            logs: [],
+            calls: 0,
+            described: ['list_tasks'],
+          }),
+        )}
+      />,
+    );
+    expect(one.textContent).toContain('read 1 description');
+    expect(one.textContent).not.toContain('0 calls');
+
+    const two = render(
+      <ScriptBlock
+        pair={scriptPair(
+          JSON.stringify({
+            result: 'ok',
+            logs: [],
+            calls: 0,
+            described: ['list_tasks', 'create_task'],
+          }),
+        )}
+      />,
+    );
+    expect(two.textContent).toContain('read 2 descriptions');
+  });
+
+  it('keeps the count of its calls when it also read descriptions', () => {
+    const container = render(
+      <ScriptBlock
+        pair={scriptPair(
+          JSON.stringify({
+            result: 1,
+            logs: [],
+            calls: 2,
+            described: ['list_tasks'],
+          }),
+          TWO_CALLS,
+        )}
+      />,
+    );
+    expect(container.textContent).toContain('2 calls');
+    expect(container.textContent).not.toContain('read 1 description');
+  });
+
+  it('says no calls, not 0 calls, when it made none and read none', () => {
+    const container = render(
+      <ScriptBlock
+        pair={scriptPair(JSON.stringify({ result: 1, logs: [], calls: 0 }))}
+      />,
+    );
+    expect(container.textContent).toContain('no calls');
+    expect(container.textContent).not.toContain('0 calls');
+  });
+
+  it('shows no count while it runs and no call has arrived, then the calls as they arrive', () => {
+    const none = render(<ScriptBlock pair={scriptPair(null)} />);
+    expect(none.textContent).not.toMatch(/\d+ calls?|no calls|read \d/);
+
+    const first = render(
+      <ScriptBlock pair={scriptPair(null, TWO_CALLS.slice(0, 1))} />,
+    );
+    expect(first.textContent).toContain('1 call');
+    expect(first.textContent).not.toContain('0 calls');
+  });
+
+  it('names the descriptions it read in the open block, and only when it read any', () => {
+    const open = render(
+      <ScriptBlock
+        pair={scriptPair(
+          JSON.stringify({
+            result: 'ok',
+            logs: [],
+            calls: 0,
+            described: ['list_tasks', 'create_task'],
+          }),
+        )}
+        defaultOpen
+      />,
+    );
+    expect(
+      open.querySelector('[data-slot="script-described"]')?.textContent,
+    ).toBe('Read descriptions: list_tasks, create_task');
+
+    const calls = render(
+      <ScriptBlock
+        pair={scriptPair(
+          JSON.stringify({ result: 1, logs: [], calls: 2 }),
+          TWO_CALLS,
+        )}
+        defaultOpen
+      />,
+    );
+    expect(calls.querySelector('[data-slot="script-described"]')).toBeNull();
+  });
+});

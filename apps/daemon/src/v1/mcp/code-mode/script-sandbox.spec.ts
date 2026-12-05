@@ -19,6 +19,7 @@ function run(
 ) {
   const logs: string[] = [];
   const calls: { name: string; input: unknown }[] = [];
+  const described: string[] = [];
   const outcome = sandbox.run({
     code,
     names: overrides.names ?? ['echo'],
@@ -31,9 +32,10 @@ function run(
         return Promise.resolve({ ok: true, value: { echoed: input } });
       }),
     onLog: (level, text) => logs.push(`${level}: ${text}`),
+    onDescribe: (name) => described.push(name),
     signal: overrides.signal ?? new AbortController().signal,
   });
-  return { outcome, logs, calls };
+  return { outcome, logs, calls, described };
 }
 
 describe('ScriptSandbox', () => {
@@ -173,6 +175,14 @@ describe('ScriptSandbox', () => {
     const [known, unknown] = (result as { value: string[] }).value;
     expect(known).toBe('geniro.echo(input)');
     expect(unknown).toContain('not offered');
+  });
+
+  it('reports each describe to the parent, in the order the script reads them', async () => {
+    const { outcome, described } = run(
+      "geniro.describe('echo'); geniro.describe('nope'); return geniro.describe('echo').length;",
+    );
+    expect(await outcome).toMatchObject({ ok: true });
+    expect(described).toEqual(['echo', 'nope', 'echo']);
   });
 
   it('ends cancelled when its signal trips', async () => {

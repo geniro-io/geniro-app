@@ -4,6 +4,7 @@ import type { GoalStatus, ThreadOutcomeKind } from '../chat.types';
 import {
   outcomeDivergesFromGoals,
   outcomeKindFromGoals,
+  readThreadOutcome,
   threadOutcomeOf,
 } from './run-goals';
 
@@ -40,10 +41,35 @@ const recordedAs = (kind: ThreadOutcomeKind) => ({
   seq: 9,
 });
 
+describe('readThreadOutcome', () => {
+  it('still reads an outcome stored before it could say what the user must do', () => {
+    expect(
+      threadOutcomeOf(
+        readThreadOutcome(
+          JSON.stringify({
+            kind: 'success',
+            summary: 'done',
+            source: 'recorded',
+            seq: 9,
+            at: '2026-12-04T12:00:00.000Z',
+          }),
+        ),
+        [],
+      ),
+    ).toMatchObject({ kind: 'success', needsYou: null, mainPage: null });
+  });
+});
+
 describe('threadOutcomeOf', () => {
   it('prefers the recorded outcome over the goals', () => {
     expect(threadOutcomeOf(recordedAs('abandoned'), goals('achieved'))).toEqual(
-      { ...recordedAs('abandoned'), at: null, divergesFromGoals: false },
+      {
+        ...recordedAs('abandoned'),
+        at: null,
+        divergesFromGoals: false,
+        needsYou: null,
+        mainPage: null,
+      },
     );
     expect(threadOutcomeOf(null, goals('achieved'))).toEqual({
       kind: 'success',
@@ -52,8 +78,25 @@ describe('threadOutcomeOf', () => {
       seq: null,
       at: null,
       divergesFromGoals: false,
+      needsYou: null,
+      mainPage: null,
     });
     expect(threadOutcomeOf(null, [])).toBeNull();
+  });
+
+  it('serves what the user must do and the main page as recorded, empty kept apart from not said', () => {
+    expect(
+      threadOutcomeOf(
+        { ...recordedAs('success'), needsYou: '', mainPage: 'accept-1' },
+        [],
+      ),
+    ).toMatchObject({ needsYou: '', mainPage: 'accept-1' });
+    expect(
+      threadOutcomeOf(
+        { ...recordedAs('success'), needsYou: 'Merge PR #87.' },
+        [],
+      ),
+    ).toMatchObject({ needsYou: 'Merge PR #87.', mainPage: null });
   });
 
   it('dates a recorded outcome by its row, and one the goals derive by the last counted goal to close', () => {

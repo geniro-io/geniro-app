@@ -170,6 +170,7 @@ function publishedOf(artifact: RunArtifact): PublishedArtifact {
     title: artifact.title,
     summary: artifact.summary,
     key: artifact.key,
+    kind: artifact.kind ?? null,
   };
 }
 

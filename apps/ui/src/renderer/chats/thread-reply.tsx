@@ -15,7 +15,10 @@ import {
   writeRunRecords,
 } from '../command-center/run-records';
 import { ErrorText } from '../components/error-text';
-import { ThreadActionButton } from '../components/thread-head';
+import {
+  ThreadActionButton,
+  type ThreadActionForm,
+} from '../components/thread-head';
 import { useLatestCallback } from '../components/use-latest-callback';
 import { describeDaemonError } from '../daemon-api';
 import { randomId } from '../random-id';
@@ -127,11 +130,13 @@ export function useThreadReplyParts({
   title,
   slot,
   emphasis,
+  form,
 }: {
   runId: string;
   title: string;
   slot: string;
   emphasis?: 'primary' | 'secondary' | 'quiet';
+  form?: ThreadActionForm;
 }): { button: React.ReactNode; box: React.ReactNode } {
   const { available, open, setOpen } = useThreadReply(runId);
   const [sent, setSent] = useState(false);
@@ -144,6 +149,7 @@ export function useThreadReplyParts({
       title={title}
       open={open}
       emphasis={emphasis}
+      form={form}
       onToggle={() => {
         setSent(false);
         setOpen(!open);
@@ -191,12 +197,14 @@ export function ThreadReplyButton({
   open,
   onToggle,
   emphasis,
+  form,
 }: {
   slot: string;
   title: string;
   open: boolean;
   onToggle: () => void;
   emphasis?: 'primary' | 'secondary' | 'quiet';
+  form?: ThreadActionForm;
 }): React.JSX.Element {
   return (
     <ThreadActionButton
@@ -205,6 +213,7 @@ export function ThreadReplyButton({
       title={open ? 'Close the reply field' : 'Write to this thread from here'}
       icon={<Reply aria-hidden="true" />}
       emphasis={emphasis}
+      form={form}
       onClick={onToggle}>
       Reply
     </ThreadActionButton>

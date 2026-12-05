@@ -1,6 +1,6 @@
 import { AppWindow, ArrowUpRight, MessageSquare } from 'lucide-react';
 
-import { ThreadActionButton } from './thread-head';
+import { ThreadActionButton, type ThreadActionForm } from './thread-head';
 
 type Emphasis = 'secondary' | 'quiet';
 
@@ -17,6 +17,7 @@ export function ThreadCardActions({
   onPopOut,
   onGoTo,
   emphasis,
+  form,
 }: {
   slot: string;
   /** The thread's title, which the buttons' labels name. */
@@ -26,6 +27,7 @@ export function ThreadCardActions({
   onGoTo: (() => void) | null;
   /** How the presses stand among a Needs you gallery card's footer buttons. */
   emphasis?: Emphasis;
+  form?: ThreadActionForm;
 }): React.JSX.Element | null {
   if (onOpen === null && onPopOut === null && onGoTo === null) {
     return null;
@@ -39,6 +41,7 @@ export function ThreadCardActions({
           title="Show this thread and open its chat here"
           icon={<MessageSquare aria-hidden="true" />}
           emphasis={emphasis}
+          form={form}
           onClick={onOpen}>
           Open chat
         </ThreadActionButton>
@@ -50,6 +53,7 @@ export function ThreadCardActions({
           title="Open this thread's chat in a window of its own"
           icon={<AppWindow aria-hidden="true" />}
           emphasis={emphasis}
+          form={form}
           onClick={onPopOut}>
           New popup
         </ThreadActionButton>
@@ -61,6 +65,7 @@ export function ThreadCardActions({
           title="Go to this thread's page in Chats"
           icon={<ArrowUpRight aria-hidden="true" />}
           emphasis={emphasis}
+          form={form}
           onClick={onGoTo}>
           Go to thread
         </ThreadActionButton>

@@ -22,15 +22,9 @@ export interface InboxActions {
   apart: InboxAction | null;
 }
 
-interface ActionLayout {
-  primary: InboxAction | null;
-  row: InboxAction[];
-  apart: InboxAction | null;
-}
-
 const OPENERS: InboxAction[] = ['open-chat', 'new-popup', 'go-to-thread'];
 
-function layoutOf(state: InboxCardState, canRetry: boolean): ActionLayout {
+function layoutOf(state: InboxCardState, canRetry: boolean): InboxActions {
   if (state.reopened) {
     return { primary: 'reply', row: [...OPENERS], apart: null };
   }

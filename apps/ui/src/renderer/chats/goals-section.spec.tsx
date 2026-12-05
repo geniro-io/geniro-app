@@ -84,6 +84,8 @@ describe('GoalsSection', () => {
         seq: null,
         at: null,
         divergesFromGoals: false,
+        needsYou: null,
+        mainPage: null,
       },
     });
     expect(
@@ -101,6 +103,8 @@ describe('GoalsSection', () => {
         seq: 4,
         at: null,
         divergesFromGoals: true,
+        needsYou: null,
+        mainPage: null,
       },
     });
     expect(

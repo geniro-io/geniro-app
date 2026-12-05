@@ -1,15 +1,9 @@
 import { useContext, useEffect, useState } from 'react';
 
-import { useCardLayout } from '../components/transcript-card';
-import { cn } from '../components/ui/utils';
 import type { PublishedArtifact } from './published-artifact';
 import { QuestionAttachments } from './question-attachments';
 import type { QuestionAttachmentSet } from './question-attachments-payload';
 import { ThreadContextReaderContext } from './thread-question-context';
-
-/** The gallery's pages: one row each, the page's icon and title cut with an ellipsis. */
-const GALLERY_ROWS_CLASS =
-  '[&_[data-slot=question-attachments]]:flex-col [&_[data-slot=question-attachments]]:flex-nowrap [&_[data-slot=question-attachments]]:items-stretch [&_[data-slot=question-attachment-chip]]:w-full [&_[data-slot=question-attachment-chip]]:justify-start [&_[data-slot=question-attachment-chip]]:rounded-md [&_[data-slot=question-attachment-chip]]:text-[13px]';
 
 /** A finished thread's published pages as a set its card draws as chips, newest listing order kept. */
 function donePagesSetOf(
@@ -26,22 +20,16 @@ function donePagesSetOf(
 }
 
 /**
- * The pages a finished thread published, as chips that open each one — read
- * from the thread's own listing, so the card shows what the thread made
- * without opening its chat. The listing is read for the finish `finishedAt`
- * names, so a thread that published pages after an earlier finish shows them.
- * Draws nothing while the listing is read, when it cannot be, or when the
- * thread published none.
+ * The pages a finished thread published, newest first, read from the thread's
+ * own listing for the finish `finishedAt` names, so a thread that published
+ * pages after an earlier finish shows them. Null while the listing is read;
+ * none when it cannot be or the view has no reader.
  */
-export function ThreadDonePages({
-  runId,
-  finishedAt,
-}: {
-  runId: string;
-  finishedAt: string | null;
-}): React.JSX.Element | null {
+export function useThreadDonePages(
+  runId: string,
+  finishedAt: string | null,
+): readonly PublishedArtifact[] | null {
   const reader = useContext(ThreadContextReaderContext);
-  const gallery = useCardLayout() === 'gallery';
   const [read, setRead] = useState<{
     runId: string;
     pages: readonly PublishedArtifact[];
@@ -67,16 +55,34 @@ export function ThreadDonePages({
       live = false;
     };
   }, [reader, runId, finishedAt]);
-  if (read === null || read.runId !== runId || read.pages.length === 0) {
+  if (reader === null) {
+    return [];
+  }
+  return read === null || read.runId !== runId ? null : read.pages;
+}
+
+/**
+ * The pages a finished thread published, as chips that open each one — so the
+ * card shows what the thread made without opening its chat. Draws nothing
+ * while the listing is read, when it cannot be, or when the thread published
+ * none.
+ */
+export function ThreadDonePages({
+  runId,
+  finishedAt,
+}: {
+  runId: string;
+  finishedAt: string | null;
+}): React.JSX.Element | null {
+  const pages = useThreadDonePages(runId, finishedAt);
+  if (pages === null || pages.length === 0) {
     return null;
   }
   return (
-    <div
-      data-slot="thread-done-pages"
-      className={cn('min-w-0', gallery && GALLERY_ROWS_CLASS)}>
+    <div data-slot="thread-done-pages" className="min-w-0">
       <QuestionAttachments
         threadRunId={runId}
-        set={donePagesSetOf(read.pages)}
+        set={donePagesSetOf(pages)}
         variant="chips"
       />
     </div>

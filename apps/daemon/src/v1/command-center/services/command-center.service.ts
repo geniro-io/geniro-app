@@ -156,13 +156,7 @@ export class CommandCenterService {
     const columnOf = (run: RunWire): CommandCenterColumn =>
       boardColumnOf(run, taskOf.get(run.id)?.status ?? null);
     const agentMessages = await this.itemDao.latestAgentMessageTextPerRun(
-      runs
-        .filter(
-          (run) =>
-            columnOf(run) === 'done' &&
-            (run.outcome?.summary?.trim() ?? '') === '',
-        )
-        .map((run) => run.id),
+      runs.filter((run) => columnOf(run) === 'done').map((run) => run.id),
       em,
     );
     const onRoster = new Map(
@@ -189,6 +183,10 @@ export class CommandCenterService {
               agentMessages.get(run.id) ?? null,
             )
           : null;
+      const agentReport =
+        column === 'done'
+          ? threadReportOf(null, agentMessages.get(run.id) ?? null)
+          : null;
       return {
         run,
         task: taskRefOf(run, task),
@@ -197,6 +195,7 @@ export class CommandCenterService {
         column,
         activity: activityOf(column === 'done' ? report : run.lastMessage),
         report,
+        agentReport,
         contact: {
           lastAt: lastMail === null ? null : new Date(lastMail).toISOString(),
           awaitingReply: awaiting.has(run.id),

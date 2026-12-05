@@ -169,8 +169,8 @@ export function useCardLayout(): CardLayout {
   return useContext(CardLayoutContext);
 }
 
-/** A plain action button in a gallery card's row: the sheet's button on a desk, the touch height on a phone. */
-export const GALLERY_ACTION_CLASS = 'max-sm:h-touch';
+/** A plain action button in a gallery card's row: the sheet's button on a desk, 44px tall on a phone. */
+export const GALLERY_ACTION_CLASS = 'max-sm:h-[44px]';
 
 /**
  * A card's action row: buttons 8px apart, the primary first and a refusal

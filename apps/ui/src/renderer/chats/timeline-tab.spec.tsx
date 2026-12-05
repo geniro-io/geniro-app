@@ -249,6 +249,8 @@ describe('TimelineTab', () => {
           seq: 9,
           at: null,
           divergesFromGoals: false,
+          needsYou: null,
+          mainPage: null,
         },
       }),
     );
@@ -277,6 +279,8 @@ describe('TimelineTab', () => {
           seq: null,
           at: null,
           divergesFromGoals: false,
+          needsYou: null,
+          mainPage: null,
         },
       }),
     );
@@ -301,6 +305,8 @@ describe('TimelineTab', () => {
           seq: 9,
           at: null,
           divergesFromGoals: true,
+          needsYou: null,
+          mainPage: null,
         },
       }),
     );

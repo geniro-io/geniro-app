@@ -1,5 +1,6 @@
 import {
   RunOutcomeAcceptanceSchema,
+  THREAD_NEEDS_YOU_MAX,
   THREAD_OUTCOME_SUMMARY_MAX,
   ThreadOutcomeKindSchema,
 } from '../../../agents/chat.types';
@@ -14,7 +15,7 @@ export function recordOutcomeSchema(): Record<string, unknown> {
         type: 'string',
         enum: [...ThreadOutcomeKindSchema.options],
         description:
-          'How the whole thread ended: success, partial, failed or abandoned. Send it with `summary` alone, never with the pull request fields.',
+          'How the whole thread ended: success, partial, failed or abandoned. Send it with `summary`, `needs_you` and `main_page`, never with the pull request fields.',
       },
       pr_number: {
         type: 'integer',
@@ -47,6 +48,17 @@ export function recordOutcomeSchema(): Record<string, unknown> {
         maxLength: Math.max(OUTCOME_SUMMARY_MAX, THREAD_OUTCOME_SUMMARY_MAX),
         description:
           'One to three sentences a person reads on the outcome. Required with `outcome`: what was done and what is left. Optional for a pull request: what the change does, what the user asked to change, or what is still open before acceptance.',
+      },
+      needs_you: {
+        type: 'string',
+        maxLength: THREAD_NEEDS_YOU_MAX,
+        description:
+          'With `outcome` only: one plain sentence saying what the user must decide or do next ("Decide whether to merge PR #412."), or an empty string when nothing is needed from them.',
+      },
+      main_page: {
+        type: 'string',
+        description:
+          'With `outcome` only: the artifact_id of the page this thread published that the user should open first.',
       },
     },
   };

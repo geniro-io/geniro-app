@@ -299,6 +299,18 @@ describe('CommandCenterService.board', () => {
       'working-card': 'thanks',
       'user-only': null,
     });
+    expect(
+      Object.fromEntries(
+        board.cards
+          .filter((card) => card.run.id !== 'long-report')
+          .map((card) => [card.run.id, [card.report, card.agentReport]]),
+      ),
+    ).toEqual({
+      'no-outcome': ['Cache cleared, PR is up', 'Cache cleared, PR is up'],
+      'with-outcome': ['Shipped PR #12', 'Cache cleared, PR is up'],
+      'working-card': [null, null],
+      'user-only': [null, null],
+    });
   });
 
   it('answers each run’s board column, done for a thread whose card is done', async () => {

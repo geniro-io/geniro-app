@@ -103,6 +103,8 @@ export function threadOutcomeOf(
       ...recorded,
       at: recorded.at ?? null,
       divergesFromGoals: outcomeDivergesFromGoals(recorded, goals),
+      needsYou: recorded.needsYou ?? null,
+      mainPage: recorded.mainPage ?? null,
     };
   }
   const kind = outcomeKindFromGoals(goals);
@@ -115,5 +117,7 @@ export function threadOutcomeOf(
         seq: null,
         at: goalsClosedAt(goals),
         divergesFromGoals: false,
+        needsYou: null,
+        mainPage: null,
       };
 }

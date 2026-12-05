@@ -72,7 +72,6 @@ import {
   HOST_QUESTION_TOOL,
   type HostArtifact,
   type HostArtifactOutcome,
-  type HostArtifactRow,
   type HostChart,
   type HostChartOutcome,
   type HostComparison,
@@ -293,7 +292,10 @@ import { AnalysisBroker } from './analysis.broker';
 import { AnalysisReportsService } from './analysis-reports.service';
 import { ApprovalRegistry, type PendingApproval } from './approval-registry';
 import { ArtifactBroker } from './artifact.broker';
-import { ArtifactStoreService } from './artifact-store.service';
+import {
+  ArtifactStoreService,
+  hostArtifactRowOf,
+} from './artifact-store.service';
 import { AttachmentStoreService } from './attachment-store.service';
 import {
   BROWSER_SESSION_OPTION,
@@ -9878,15 +9880,7 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
           ...(stored.failure === undefined ? {} : { failure: stored.failure }),
         };
       }
-      const row: HostArtifactRow = {
-        artifactId: stored.stored.artifactId,
-        version: stored.stored.version,
-        title: artifact.title,
-        key: stored.stored.key,
-        ...(artifact.summary === undefined
-          ? {}
-          : { summary: artifact.summary }),
-      };
+      const row = hostArtifactRowOf(stored.stored, artifact);
       try {
         await this.persist(
           this.em.fork(),

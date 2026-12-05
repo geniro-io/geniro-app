@@ -51,7 +51,6 @@ import {
   HOST_TEAM_NOTES_TOOL,
   type HostArtifact,
   type HostArtifactOutcome,
-  type HostArtifactRow,
   type HostPluginOutcome,
   type HostPluginProposal,
   type HostProjectInstructions,
@@ -97,7 +96,10 @@ import { AgentOptionsService } from '../../agents/services/agent-options.service
 import { AgentSessionRegistry } from '../../agents/services/agent-session.registry';
 import { ApprovalRegistry } from '../../agents/services/approval-registry';
 import { ArtifactBroker } from '../../agents/services/artifact.broker';
-import { ArtifactStoreService } from '../../agents/services/artifact-store.service';
+import {
+  ArtifactStoreService,
+  hostArtifactRowOf,
+} from '../../agents/services/artifact-store.service';
 import { AttachmentStoreService } from '../../agents/services/attachment-store.service';
 import {
   BROWSER_SESSION_OPTION,
@@ -3450,15 +3452,7 @@ export class TeamExecutorService
                   : { failure: stored.failure }),
               };
             }
-            const row: HostArtifactRow = {
-              artifactId: stored.stored.artifactId,
-              version: stored.stored.version,
-              title: artifact.title,
-              key: stored.stored.key,
-              ...(artifact.summary === undefined
-                ? {}
-                : { summary: artifact.summary }),
-            };
+            const row = hostArtifactRowOf(stored.stored, artifact);
             // Named to the call (and every call above it) BEFORE the write:
             // a call that settles while the row is written must still name
             // it. A row that then fails takes the page back from every call

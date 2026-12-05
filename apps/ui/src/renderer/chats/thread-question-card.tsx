@@ -173,6 +173,7 @@ export function ThreadRequestContext({
   closed = false,
   asked = null,
   slot = 'thread-question',
+  head,
 }: {
   threadRunId: string;
   threadRequestId: string | null;
@@ -184,6 +185,8 @@ export function ThreadRequestContext({
   /** Drawn between the thread and its messages: a closed question's own line. */
   asked?: React.ReactNode;
   slot?: string;
+  /** Drawn first, in place of the thread's own head, by a card that heads the thread itself. */
+  head?: React.ReactNode;
 }): React.JSX.Element {
   const known = useThreadIdentity(threadRunId);
   const open = useContext(ThreadOpenContext);
@@ -191,6 +194,7 @@ export function ThreadRequestContext({
   const identity = known ?? bareThreadIdentity(title);
   return (
     <>
+      {head}
       {hasOpeners(openers) ? (
         <div
           data-slot={`${slot}-actions`}
@@ -198,11 +202,13 @@ export function ThreadRequestContext({
           <ThreadCardActions slot={slot} title={identity.title} {...openers} />
         </div>
       ) : null}
-      <ThreadHead
-        identity={identity}
-        slot={slot}
-        onOpen={open === null ? undefined : () => open(threadRunId)}
-      />
+      {head === undefined ? (
+        <ThreadHead
+          identity={identity}
+          slot={slot}
+          onOpen={open === null ? undefined : () => open(threadRunId)}
+        />
+      ) : null}
       {asked}
       <QuestionContextMessages
         threadRunId={threadRunId}

@@ -4,6 +4,7 @@ import {
   RunOutcomeAcceptanceSchema,
   type RunOutcomeInput,
   type RunOutcomeWriteOutcome,
+  THREAD_NEEDS_YOU_MAX,
   THREAD_OUTCOME_SUMMARY_MAX,
   type ThreadOutcomeInput,
   ThreadOutcomeKindSchema,
@@ -91,6 +92,23 @@ const ThreadOutcomeArgsSchema = z
         (summary) => !hasHiddenText(summary, true),
         'summary holds a control or format character',
       ),
+    needs_you: z
+      .string()
+      .trim()
+      .max(
+        THREAD_NEEDS_YOU_MAX,
+        `needs_you is over ${THREAD_NEEDS_YOU_MAX} characters: say in one sentence what the user must decide or do`,
+      )
+      .refine(
+        (needsYou) => !hasHiddenText(needsYou, true),
+        'needs_you holds a control or format character',
+      )
+      .optional(),
+    main_page: z
+      .string()
+      .trim()
+      .min(1, 'main_page is empty: name the artifact_id of a page you published, or leave it out')
+      .optional(),
   })
   .strict();
 
@@ -106,10 +124,15 @@ export function readThreadOutcomeCall(
   const read = readToolArgs(ThreadOutcomeArgsSchema, args);
   if (!read.ok) {
     return {
-      error: `${read.error} — a thread outcome takes only "outcome" and "summary"; record a pull request in a call of its own`,
+      error: `${read.error} — a thread outcome takes only "outcome", "summary", "needs_you" and "main_page"; record a pull request in a call of its own`,
     };
   }
-  return { kind: read.query.outcome, summary: read.query.summary };
+  return {
+    kind: read.query.outcome,
+    summary: read.query.summary,
+    needsYou: read.query.needs_you ?? null,
+    mainPage: read.query.main_page ?? null,
+  };
 }
 
 /** The receipt for a thread outcome that was not refused. */
@@ -121,7 +144,10 @@ export function threadOutcomeResultText(
   if (outcome.status === 'unavailable') {
     return `Not recorded: ${outcome.reason}.`;
   }
-  return outcome.status === 'unchanged'
-    ? `Unchanged: outcome ${outcome.seq} already records this, so nothing was written.`
-    : `Recorded as the thread's outcome ${outcome.seq}.`;
+  if (outcome.status === 'unchanged') {
+    return `Unchanged: outcome ${outcome.seq} already records this, so nothing was written.`;
+  }
+  return outcome.droppedMainPage === undefined
+    ? `Recorded as the thread's outcome ${outcome.seq}.`
+    : `Recorded as the thread's outcome ${outcome.seq}, without main_page: "${outcome.droppedMainPage}" names no page this thread published.`;
 }

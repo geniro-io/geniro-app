@@ -144,6 +144,16 @@ describe('readHostArtifact', () => {
     expect(title).toHaveLength(MAX_ARTIFACT_TITLE_LENGTH);
   });
 
+  it('reads the kind of page the agent names, and ignores one it does not know', () => {
+    expect(readPage({ title: 'x', html: PAGE, kind: ' Acceptance ' })?.kind).toBe(
+      'acceptance',
+    );
+    expect(readPage({ title: 'x', html: PAGE, kind: 'memo' })).not.toHaveProperty(
+      'kind',
+    );
+    expect(readPage({ title: 'x', html: PAGE })).not.toHaveProperty('kind');
+  });
+
   it('leaves an absent summary absent rather than inventing one', () => {
     expect(readPage({ title: 'x', html: PAGE })).not.toHaveProperty('summary');
   });

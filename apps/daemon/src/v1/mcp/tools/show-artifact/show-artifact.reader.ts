@@ -1,6 +1,7 @@
 import {
   ARTIFACT_ID_PATTERN,
   type ArtifactEdit,
+  ArtifactKindSchema,
   type ArtifactPatch,
   type HostArtifact,
   type HostArtifactOutcome,
@@ -99,10 +100,14 @@ export function readHostArtifact(
   }
   const id = artifactId(args.artifact_id ?? args.id);
   const summary = text(args.summary, MAX_ARTIFACT_SUMMARY_LENGTH);
+  const kind = ArtifactKindSchema.safeParse(
+    typeof args.kind === 'string' ? args.kind.trim().toLowerCase() : args.kind,
+  );
   const fields = {
     title,
     ...(id === null ? {} : { id }),
     ...(summary === null ? {} : { summary }),
+    ...(kind.success ? { kind: kind.data } : {}),
   };
   if (!hasEdits) {
     return { ok: true, artifact: { ...fields, html } };

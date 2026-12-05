@@ -28,15 +28,10 @@ import {
   ThreadHead,
   type ThreadIdentity,
 } from '../components/thread-head';
-import { ThreadLabelsRow } from '../components/thread-labels';
 import {
   type ThreadLabelsView,
   ThreadStatusChip,
 } from '../components/thread-labels';
-import {
-  TranscriptCardHeader,
-  useCardLayout,
-} from '../components/transcript-card';
 import { AnsiText } from '../components/ui/ansi-text';
 import { OptionList } from '../components/ui/option-list';
 import { cn } from '../components/ui/utils';
@@ -318,7 +313,6 @@ export function AgentEventCard({
   data,
 }: AgentEventCardProps): React.JSX.Element {
   const meta = KIND_META[kind];
-  const gallery = useCardLayout() === 'gallery';
   const top = line ?? (
     <EventLine
       icon={meta.icon}
@@ -341,8 +335,7 @@ export function AgentEventCard({
         line === undefined ? 'py-[10px]' : 'py-[6px]',
       )}>
       {waiting ? <AttentionBar inset="card" /> : null}
-      {gallery && line === undefined ? null : actions === undefined ||
-        actions === null ? (
+      {actions === undefined || actions === null ? (
         top
       ) : (
         <div
@@ -356,15 +349,7 @@ export function AgentEventCard({
           </div>
         </div>
       )}
-      {gallery && line === undefined && identity !== undefined ? (
-        <TranscriptCardHeader
-          icon={
-            <meta.icon aria-hidden="true" className={ICON_TONE[meta.tone]} />
-          }
-          title={identity.title}
-          chips={<ThreadLabelsRow view={identity} slot={slot} />}
-        />
-      ) : line === undefined && identity !== undefined ? (
+      {line === undefined && identity !== undefined ? (
         <ThreadHead
           identity={identity}
           slot={slot}
@@ -376,16 +361,7 @@ export function AgentEventCard({
         />
       ) : null}
       {lead}
-      {text === null || text === '' ? null : gallery ? (
-        <ClampedMarkdown
-          text={text}
-          lines={10}
-          slot={`${slot}-text`}
-          className="text-[13px] leading-6 text-foreground"
-          toggleClassName="text-[12px]"
-          memoryKey={memoryKey}
-        />
-      ) : (
+      {text === null || text === '' ? null : (
         <div className="border-l-2 border-border py-px pl-[10px]">
           <ClampedMarkdown
             text={text}

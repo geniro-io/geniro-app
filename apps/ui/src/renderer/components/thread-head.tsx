@@ -298,6 +298,33 @@ const GALLERY_VARIANT = {
   quiet: 'ghost',
 } as const;
 
+/**
+ * The forms of a Needs you thread card's action block: the one full-width
+ * primary, a labelled button of the row under it (icon over its word), or the
+ * quiet press set apart from both.
+ */
+export type ThreadActionForm = 'block' | 'stacked' | 'apart';
+
+const ACTION_FORM: Record<
+  ThreadActionForm,
+  { variant: 'default' | 'secondary' | 'ghost'; className: string }
+> = {
+  block: {
+    variant: 'default',
+    className: 'h-[44px] w-full gap-2 text-[14px] [&_svg]:size-4',
+  },
+  stacked: {
+    variant: 'secondary',
+    className:
+      'h-[52px] min-w-0 flex-1 basis-0 flex-col gap-1 px-1 text-[12px] [&_svg]:size-4',
+  },
+  apart: {
+    variant: 'ghost',
+    className:
+      'h-[44px] gap-1.5 px-3 text-[13px] text-muted-foreground hover:text-foreground [&_svg]:size-4',
+  },
+};
+
 export function ThreadActionButton({
   slot,
   label,
@@ -306,6 +333,8 @@ export function ThreadActionButton({
   children,
   onClick,
   emphasis,
+  form,
+  busy,
 }: {
   slot: string;
   label: string;
@@ -315,8 +344,33 @@ export function ThreadActionButton({
   onClick: (anchor: HTMLButtonElement) => void;
   /** How it stands among a Needs you gallery card's large footer buttons; without it, or outside the gallery, it is the small quiet press. On a phone every one but the primary is drawn as its icon alone, its words left to the label and tooltip, so a full footer keeps one row. */
   emphasis?: keyof typeof GALLERY_VARIANT;
+  /** Its form in a Needs you thread card's action block, which overrides `emphasis`. */
+  form?: ThreadActionForm;
+  busy?: boolean;
 }): React.JSX.Element {
-  const large = useCardLayout() === 'gallery' && emphasis !== undefined;
+  const layout = useCardLayout();
+  if (form !== undefined) {
+    const look = ACTION_FORM[form];
+    return (
+      <Button
+        type="button"
+        variant={look.variant}
+        data-slot={slot}
+        data-form={form}
+        aria-label={label}
+        title={title}
+        busy={busy}
+        className={look.className}
+        onClick={(event) => onClick(event.currentTarget)}>
+        {icon}
+        <span
+          className={form === 'stacked' ? 'max-w-full truncate' : undefined}>
+          {children}
+        </span>
+      </Button>
+    );
+  }
+  const large = layout === 'gallery' && emphasis !== undefined;
   const compact = large && emphasis !== 'primary';
   return (
     <Button
@@ -332,7 +386,7 @@ export function ThreadActionButton({
           ? cn(
               GALLERY_ACTION_CLASS,
               'shrink-0',
-              compact && 'max-sm:w-touch max-sm:px-0 [&_svg]:size-4',
+              compact && 'max-sm:w-[44px] max-sm:px-0 [&_svg]:size-4',
             )
           : 'shrink-0 gap-1 px-2 text-xs text-muted-foreground hover:text-foreground @max-[480px]/foot:px-1.5 [&_svg]:size-3.5'
       }

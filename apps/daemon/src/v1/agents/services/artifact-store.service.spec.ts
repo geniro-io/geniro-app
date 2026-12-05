@@ -16,7 +16,7 @@ import { join } from 'node:path';
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { MAX_ARTIFACT_HTML_BYTES } from '../chat.types';
+import { type ArtifactKind, MAX_ARTIFACT_HTML_BYTES } from '../chat.types';
 import {
   MAX_ARTIFACT_IMAGE_BYTES,
   MAX_ARTIFACT_PAGE_IMAGES,
@@ -61,13 +61,19 @@ describe('ArtifactStoreService', () => {
   });
 
   const publish = (
-    artifact: { id?: string; title?: string; html?: string },
+    artifact: {
+      id?: string;
+      title?: string;
+      html?: string;
+      kind?: ArtifactKind;
+    },
     runId = RUN,
   ) =>
     store.publish(runId, {
       title: artifact.title ?? 'Plan',
       html: artifact.html ?? PAGE,
       ...(artifact.id === undefined ? {} : { id: artifact.id }),
+      ...(artifact.kind === undefined ? {} : { kind: artifact.kind }),
     });
 
   /** Write an image file somewhere the page may draw from, and return its path. */
@@ -128,6 +134,18 @@ describe('ArtifactStoreService', () => {
       // A rotated key would silently break every card already in the
       // scrollback, each of which carries the key it was published with.
       expect(second.stored.key).toBe(first.stored.key);
+    });
+
+    it('keeps the page kind across a revision that leaves it out, and takes a new one when named', async () => {
+      const first = await publish({ id: 'plan', kind: 'plan' });
+      const kept = await publish({ id: 'plan', html: '<p>step two' });
+      const renamed = await publish({ id: 'plan', kind: 'report' });
+      const none = await publish({ id: 'other' });
+
+      expect(first.ok && first.stored.kind).toBe('plan');
+      expect(kept.ok && kept.stored.kind).toBe('plan');
+      expect(renamed.ok && renamed.stored.kind).toBe('report');
+      expect(none.ok && none.stored.kind).toBeNull();
     });
 
     it('keeps the OLD version readable, so an older card still opens what it announced', async () => {
@@ -1098,7 +1116,7 @@ describe('ArtifactStoreService', () => {
 
       expect(result).toEqual({
         ok: true,
-        stored: { artifactId: 'plan', version: 2, key },
+        stored: { artifactId: 'plan', version: 2, key, kind: null },
       });
       expect(store.read(RUN, 'plan', 2, key)).toBe(
         '<h1>Plan</h1><p>step two</p>',

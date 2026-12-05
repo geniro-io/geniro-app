@@ -1,7 +1,11 @@
 import { Archive, ArchiveRestore } from 'lucide-react';
 import { type ComponentProps, createContext, useContext } from 'react';
 
-import { ThreadActionButton, ThreadHeadIcon } from './thread-head';
+import {
+  ThreadActionButton,
+  type ThreadActionForm,
+  ThreadHeadIcon,
+} from './thread-head';
 import { Tag } from './ui/tag';
 
 /**
@@ -68,16 +72,19 @@ export function ArchiveThreadButton({
   title,
   onArchive,
   emphasis,
+  form,
 }: {
   slot: string;
   title: string;
   onArchive: () => void;
   emphasis?: ComponentProps<typeof ThreadActionButton>['emphasis'];
+  form?: ThreadActionForm;
 }): React.JSX.Element {
   return (
     <ThreadActionButton
       slot={slot}
       emphasis={emphasis}
+      form={form}
       label={`Archive ${title}`}
       title="Archive this finished thread"
       icon={<Archive aria-hidden="true" />}
@@ -97,14 +104,17 @@ export function UnarchiveThreadButton({
   slot,
   title,
   onUnarchive,
+  form,
 }: {
   slot: string;
   title: string;
   onUnarchive: () => void;
+  form?: ThreadActionForm;
 }): React.JSX.Element {
   return (
     <ThreadActionButton
       slot={slot}
+      form={form}
       label={`Unarchive ${title}`}
       title="Put this thread back"
       icon={<ArchiveRestore aria-hidden="true" />}

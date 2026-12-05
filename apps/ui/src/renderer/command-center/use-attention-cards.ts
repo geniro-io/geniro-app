@@ -22,7 +22,7 @@ interface CardBase {
 export type AttentionCard =
   | (CardBase & { kind: 'question' | 'approval'; request: OpenRequest })
   | (CardBase & { kind: 'failed'; card: CommandCenterCard })
-  | (CardBase & { kind: 'finished'; card: CommandCenterCard })
+  | (CardBase & { kind: 'decision' | 'finished'; card: CommandCenterCard })
   | (CardBase & { kind: 'review'; review: ReviewKind; id: string })
   | (CardBase & { kind: 'notice'; notice: SettingsNotice });
 
@@ -32,6 +32,8 @@ export type AttentionKind = AttentionCard['kind'];
 export interface AttentionCounts {
   total: number;
   questions: number;
+  /** Finished threads whose agent said what the user must decide or do. */
+  decisions: number;
   finished: number;
   /** Tool approvals. */
   approvals: number;
@@ -45,10 +47,11 @@ export interface AttentionCounts {
 const GROUP: Record<AttentionKind, number> = {
   question: 0,
   approval: 0,
-  failed: 1,
-  finished: 2,
-  review: 3,
-  notice: 4,
+  decision: 1,
+  failed: 2,
+  finished: 3,
+  review: 4,
+  notice: 5,
 };
 
 export interface AttentionSources {
@@ -59,6 +62,11 @@ export interface AttentionSources {
   notices: SettingsNoticesStore;
   /** How far the user dismissed each thread's finish. */
   doneDismissals: ThreadDoneDismissals;
+}
+
+/** Whether a finished thread's agent said there is something for the user to decide or do. */
+export function needsDecision(card: CommandCenterCard): boolean {
+  return (card.run.outcome?.needsYou?.trim() ?? '') !== '';
 }
 
 function threadAt(card: CommandCenterCard): string {
@@ -102,7 +110,8 @@ function noticeRowOf(notice: SettingsNotice) {
 
 /**
  * Every card that waits on the user, in the gallery's order: questions and tool
- * approvals, failed threads, finished threads, reviews, then Settings notices;
+ * approvals, finished threads that need a decision, failed threads, the other
+ * finished threads, reviews, then Settings notices;
  * oldest first inside each group. A finish or a notice the user dismissed on
  * any device is left out, and both wait for the manager's notices to be first
  * read, so a dismissed card never flashes in; a notice whose card would draw
@@ -149,7 +158,7 @@ export function attentionCardsOf({
     cards.push({
       key: `finished:${card.run.id}`,
       at: threadAt(card),
-      kind: 'finished',
+      kind: needsDecision(card) ? 'decision' : 'finished',
       card,
     });
   }
@@ -181,6 +190,7 @@ export function attentionCountsOf(
   const counts: AttentionCounts = {
     total: cards.length,
     questions: 0,
+    decisions: 0,
     finished: 0,
     approvals: 0,
     failed: 0,
@@ -191,6 +201,9 @@ export function attentionCountsOf(
     switch (card.kind) {
       case 'question':
         counts.questions += 1;
+        break;
+      case 'decision':
+        counts.decisions += 1;
         break;
       case 'finished':
         counts.finished += 1;
@@ -224,6 +237,7 @@ export interface AttentionSplitPart {
 const GROUP_WORDS: readonly [AttentionGroup, string, string][] = [
   ['questions', 'question', 'questions'],
   ['approvals', 'approval', 'approvals'],
+  ['decisions', 'needs decision', 'need decision'],
   ['failed', 'failed', 'failed'],
   ['finished', 'finished', 'finished'],
   ['reviews', 'review', 'reviews'],

@@ -1,6 +1,7 @@
 import {
   CircleCheck,
   CircleX,
+  Flag,
   Inbox,
   type LucideIcon,
   MessageCircleQuestion,
@@ -22,6 +23,7 @@ export const ATTENTION_GROUP_LOOK: Record<
 > = {
   questions: { icon: MessageCircleQuestion, hue: 'caramel' },
   approvals: { icon: ShieldQuestion, hue: 'caramel' },
+  decisions: { icon: Flag, hue: 'caramel' },
   failed: { icon: CircleX, hue: 'crimson' },
   finished: { icon: CircleCheck, hue: 'green' },
   reviews: { icon: Inbox, hue: 'caramel' },

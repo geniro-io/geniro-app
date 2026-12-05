@@ -1,6 +1,9 @@
 import { MAX_ANSWER_LENGTH } from '../../../agents/chat.types';
 import { MAX_HOST_QUESTION_TITLE_LENGTH } from '../../../agents/utils/host-question';
-import { MAX_QUESTION_ATTACHMENTS } from '../../../agents/utils/question-attachments';
+import {
+  MAX_QUESTION_ATTACHMENTS,
+  type QuestionPage,
+} from '../../../agents/utils/question-attachments';
 
 export const MAX_QUESTION_ARTIFACT_ID_LENGTH = 200;
 
@@ -61,6 +64,21 @@ export function unknownQuestionArtifactsText(
       ? 'This thread has published no page yet.'
       : `This thread's pages: ${published.map((id) => `'${id}'`).join(', ')}.`;
   return `'artifacts' names ${named}, which this thread never published with show_artifact. ${known} The question was not asked.`;
+}
+
+/** Why the call is refused: its words name pages of this thread that 'artifacts' does not pass. */
+export function namedPagesLeftOutText(
+  leftOut: readonly QuestionPage[],
+  passed: readonly string[],
+): string {
+  const named = leftOut
+    .map((page) => `«${page.title}» ('${page.artifactId}')`)
+    .join(', ');
+  const ids = [...passed, ...leftOut.map((page) => page.artifactId)]
+    .slice(0, MAX_QUESTION_ATTACHMENTS)
+    .map((id) => `'${id}'`)
+    .join(', ');
+  return `The question names ${named}, a page this thread published, but 'artifacts' does not pass it, so the card would show no page. Ask again with artifacts: [${ids}]. The question was not asked.`;
 }
 
 /**

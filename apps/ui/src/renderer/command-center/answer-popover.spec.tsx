@@ -49,6 +49,14 @@ const RETRY_PLAN: PublishedArtifact = {
   key: 'a'.repeat(64),
 };
 
+const NOTES_PLAN: PublishedArtifact = {
+  artifactId: 'notes-plan',
+  version: 1,
+  title: 'Notes plan',
+  summary: null,
+  key: 'b'.repeat(64),
+};
+
 let root: Root;
 let container: HTMLDivElement;
 let anchor: HTMLButtonElement;
@@ -197,6 +205,56 @@ describe('AnswerPopover', () => {
     expect(page?.getAttribute('src')).toContain(
       '/v1/artifacts/run-a/retry-plan',
     );
+  });
+
+  it('draws a chip for each page its question passed, in the order it passed them', async () => {
+    const asked = question(
+      'run-a',
+      'q-1',
+      'How should the webhook be retried?',
+    );
+    draw({
+      requests: [
+        {
+          ...asked,
+          item: {
+            ...asked.item,
+            payload: {
+              ...(asked.item.payload as Record<string, unknown>),
+              toolName: 'ask_user_question',
+              attachments: [
+                {
+                  kind: 'artifact',
+                  artifactId: 'notes-plan',
+                  title: 'Notes plan',
+                  version: 1,
+                },
+                {
+                  kind: 'artifact',
+                  artifactId: 'retry-plan',
+                  title: 'Retry plan',
+                  version: 1,
+                },
+              ],
+            },
+          },
+        },
+      ],
+      pages: [RETRY_PLAN, NOTES_PLAN],
+    });
+    await act(async () => {
+      await Promise.resolve();
+    });
+
+    const chips = [
+      ...panel()!.querySelectorAll<HTMLButtonElement>(
+        '[data-slot="question-attachment-chip"]',
+      ),
+    ];
+    expect(chips.map((chip) => chip.textContent)).toEqual([
+      'Notes plan',
+      'Retry plan',
+    ]);
   });
 
   it('shows no page for a question that passed none, even one stored by an earlier build', async () => {

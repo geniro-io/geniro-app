@@ -146,6 +146,7 @@ import {
   MAX_HOST_QUESTION_TEXT_LENGTH,
   MAX_HOST_QUESTION_TITLE_LENGTH,
 } from '../../agents/utils/host-question';
+import { pagesNamedIn } from '../../agents/utils/question-attachments';
 import { RemoteImageError } from '../../agents/utils/remote-image';
 import type { AppSettingsSnapshotService } from '../../app-settings/services/app-settings-snapshot.service';
 import type { BrowserOp } from '../../browser/browser.types';
@@ -281,6 +282,29 @@ function serviceAskingPages(
   args[1] = questions;
   args[35] = questionPages;
   return service(...(args as Parameters<typeof service>));
+}
+
+const LAUNCH_PLAN = {
+  artifactId: 'plan-page',
+  title: 'Launch plan',
+  version: 1,
+};
+
+function launchPlanPages(): unknown {
+  return {
+    unknownPages: async (_runId: string, ids: readonly string[]) => ({
+      unknown: ids.filter((id) => id !== LAUNCH_PLAN.artifactId),
+      published: [LAUNCH_PLAN.artifactId],
+    }),
+    namedPagesLeftOut: async (
+      _runId: string,
+      words: Parameters<typeof pagesNamedIn>[0],
+      explicit: readonly string[] = [],
+    ) =>
+      pagesNamedIn(words, [LAUNCH_PLAN]).filter(
+        (page) => !explicit.includes(page.artifactId),
+      ),
+  };
 }
 
 function service(
@@ -1954,6 +1978,7 @@ describe('McpServerService', () => {
     );
     const pages = {
       unknownPages: async () => ({ unknown: [], published: ['plan-page'] }),
+      namedPagesLeftOut: async () => [],
     };
     await post(
       serviceAskingPages(questions, pages),
@@ -1970,6 +1995,131 @@ describe('McpServerService', () => {
       }),
     );
     expect(asked).toEqual([['plan-page']]);
+  });
+
+  it('tools/call ask_user_question asks a question naming a fourth page once three are passed, since no more fit the card', async () => {
+    const questions = new UserQuestionBroker();
+    const asked: unknown[] = [];
+    questions.register(
+      'run-1',
+      'agent',
+      async (_qs, _title, _signal, artifacts) => {
+        asked.push(artifacts);
+        return { status: 'answered', answer: 'Yes' };
+      },
+    );
+    const pages = {
+      unknownPages: async () => ({
+        unknown: [],
+        published: ['one-sheet', 'two-sheet', 'three-sheet', 'fourth-page'],
+      }),
+      namedPagesLeftOut: async () => [
+        { artifactId: 'fourth-page', title: 'Fourth sheet', version: 1 },
+      ],
+    };
+    await post(
+      serviceAskingPages(questions, pages),
+      'run-1',
+      'agent',
+      rpc('tools/call', {
+        name: HOST_QUESTION_TOOL,
+        arguments: {
+          questions: [
+            {
+              question: 'Ship the Fourth sheet too?',
+              options: [{ label: 'Yes' }],
+            },
+          ],
+          artifacts: ['one-sheet', 'two-sheet', 'three-sheet'],
+        },
+      }),
+    );
+    expect(asked).toEqual([['one-sheet', 'two-sheet', 'three-sheet']]);
+  });
+
+  it('tools/call ask_user_question refuses a question naming a page of the thread that it does not pass, and asks nobody', async () => {
+    const questions = new UserQuestionBroker();
+    const asked: unknown[] = [];
+    questions.register('run-1', 'agent', async (qs, title) => {
+      asked.push([qs, title]);
+      return { status: 'answered', answer: 'Yes' };
+    });
+    const { json } = await post(
+      serviceAskingPages(questions, launchPlanPages()),
+      'run-1',
+      'agent',
+      rpc('tools/call', {
+        name: HOST_QUESTION_TOOL,
+        arguments: {
+          questions: [
+            { question: 'Ship the Launch plan?', options: [{ label: 'Yes' }] },
+          ],
+        },
+      }),
+    );
+    const result = json().result as {
+      content: { type: string; text: string }[];
+      isError: boolean;
+    };
+    expect(asked).toEqual([]);
+    expect(result.isError).toBe(true);
+    expect(result.content[0]!.text).toMatch(/^INVALID_ARGS: /);
+    expect(result.content[0]!.text).toContain("artifacts: ['plan-page']");
+  });
+
+  it('tools/call ask_user_question hands a page its question names to the broker once it passes it', async () => {
+    const questions = new UserQuestionBroker();
+    const asked: unknown[] = [];
+    questions.register(
+      'run-1',
+      'agent',
+      async (_qs, _title, _signal, artifacts) => {
+        asked.push(artifacts);
+        return { status: 'answered', answer: 'Yes' };
+      },
+    );
+    await post(
+      serviceAskingPages(questions, launchPlanPages()),
+      'run-1',
+      'agent',
+      rpc('tools/call', {
+        name: HOST_QUESTION_TOOL,
+        arguments: {
+          questions: [
+            { question: 'Ship the Launch plan?', options: [{ label: 'Yes' }] },
+          ],
+          artifacts: ['plan-page'],
+        },
+      }),
+    );
+    expect(asked).toEqual([['plan-page']]);
+  });
+
+  it('tools/call ask_user_question asks a question that names no page of the thread, with none attached', async () => {
+    const questions = new UserQuestionBroker();
+    const asked: unknown[] = [];
+    questions.register(
+      'run-1',
+      'agent',
+      async (_qs, _title, _signal, artifacts) => {
+        asked.push(artifacts);
+        return { status: 'answered', answer: 'Postgres' };
+      },
+    );
+    await post(
+      serviceAskingPages(questions, launchPlanPages()),
+      'run-1',
+      'agent',
+      rpc('tools/call', {
+        name: HOST_QUESTION_TOOL,
+        arguments: {
+          questions: [
+            { question: 'Which database?', options: [{ label: 'Postgres' }] },
+          ],
+        },
+      }),
+    );
+    expect(asked).toEqual([[]]);
   });
 
   it('tools/call ask_user_question refuses an over-long question instead of cutting it', async () => {

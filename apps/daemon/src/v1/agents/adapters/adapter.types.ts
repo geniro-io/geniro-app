@@ -4049,6 +4049,7 @@ export interface TurnDriver {
     allow: boolean,
     updatedInput?: unknown,
     option?: ApprovalOption,
+    denyMessage?: string,
   ): string | undefined;
   /**
    * Deliver a user message into the turn this driver is running, answering
@@ -4115,12 +4116,17 @@ export interface AgentTurnHandle {
    * of those rather than plain Approve/Deny. Absent is a ONE-TIME answer, and
    * every auto-approval sends it absent, so nothing the daemon decides on its
    * own is remembered by the CLI.
+   *
+   * `denyMessage` is what the agent reads on a deny the daemon decided, in
+   * place of the CLI's "the user denied it" words; a CLI whose deny carries no
+   * text ignores it.
    */
   respondApproval(
     id: string,
     allow: boolean,
     updatedInput?: unknown,
     option?: ApprovalOption,
+    denyMessage?: string,
   ): boolean;
   /**
    * Hand the RUNNING turn another user message. Returns whether it was

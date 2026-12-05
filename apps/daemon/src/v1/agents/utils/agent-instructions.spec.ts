@@ -348,6 +348,14 @@ describe("GENIRO_UI_PREAMBLE — geniro's own tools", () => {
     expect(line).toContain('pass their ids on the same way');
   });
 
+  it('refuses a question that names a page of the thread without passing it, through either tool', () => {
+    const line = lineStartingWith(`- \`${HOST_QUESTION_TOOL}\``);
+
+    expect(line).toContain(
+      "is refused, and so is such a question through your CLI's own tool while this one can be called",
+    );
+  });
+
   it.each([
     ['claude', new ClaudeAdapter()],
     [

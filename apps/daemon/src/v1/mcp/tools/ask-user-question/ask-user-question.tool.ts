@@ -5,6 +5,7 @@ import {
   hostQuestionTextOverflow,
   readHostQuestions,
 } from '../../../agents/utils/host-question';
+import { MAX_QUESTION_ATTACHMENTS } from '../../../agents/utils/question-attachments';
 import { callerKey } from '../../../teams/utils/caller-key';
 import type {
   McpCallContext,
@@ -15,6 +16,7 @@ import { BaseMcpTool } from '../base-mcp-tool';
 import { askUserQuestionInstructions } from './ask-user-question.instructions';
 import {
   hostQuestionResultText,
+  namedPagesLeftOutText,
   readHostQuestionTitle,
   readQuestionArtifacts,
   unknownQuestionArtifactsText,
@@ -88,6 +90,18 @@ export class AskUserQuestionTool extends BaseMcpTool {
           unknownQuestionArtifactsText(unknown, published),
         );
       }
+    }
+    const leftOut =
+      this.pages === undefined ||
+      artifacts.ids.length >= MAX_QUESTION_ATTACHMENTS
+        ? []
+        : await this.pages.namedPagesLeftOut(
+            runId,
+            { title, questions },
+            artifacts.ids,
+          );
+    if (leftOut.length > 0) {
+      return this.invalidArgs(namedPagesLeftOutText(leftOut, artifacts.ids));
     }
     const outcome = await context.whileCancellable((signal) =>
       this.questions.ask(

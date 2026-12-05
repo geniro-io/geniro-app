@@ -8613,6 +8613,27 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
                 handle.respondApproval(event.id, false, undefined);
                 return;
               }
+              const refusal = isQuestion
+                ? await this.questionAttachments?.cliQuestionRefusal(runId, {
+                    questions: event.questions,
+                    hostQuestionToolReason:
+                      adapter.getConfig().hostQuestionToolReason,
+                    // claude refuses every MCP call in plan mode.
+                    hostToolCallable:
+                      approvalMode !== 'plan' &&
+                      this.userQuestions.canAsk(runId, SINGLE_AGENT_NODE),
+                  })
+                : null;
+              if (typeof refusal === 'string') {
+                handle.respondApproval(
+                  event.id,
+                  false,
+                  undefined,
+                  undefined,
+                  refusal,
+                );
+                return;
+              }
               // The CLI is now parked waiting for a verdict. Persist the card
               // first (persist-then-emit, so the user sees it), then track it
               // under the chat's one synthetic member so the WS verdict

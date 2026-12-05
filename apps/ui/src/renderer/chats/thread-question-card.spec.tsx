@@ -826,6 +826,144 @@ describe('a relayed question once settled', () => {
     ).toHaveLength(0);
   });
 
+  it('draws every page of an open relay as its own chip, in the order it was asked', async () => {
+    const reader = stubThreadContextReader(() => Promise.resolve([]), {
+      artifacts: () =>
+        Promise.resolve([
+          {
+            artifactId: 'plan',
+            version: 1,
+            title: 'Plan',
+            summary: null,
+            key: 'k',
+          },
+          {
+            artifactId: 'notes',
+            version: 1,
+            title: 'Notes',
+            summary: null,
+            key: 'k2',
+          },
+        ]),
+    });
+    await act(async () => {
+      root.render(
+        <ThreadContextReaderContext.Provider value={reader}>
+          <ApprovalCard
+            toolName={THREAD_QUESTION_CARD}
+            input={{
+              ...RELAYED_QUESTION,
+              toolName: 'ask_user_question',
+              attachments: [
+                {
+                  kind: 'artifact',
+                  artifactId: 'notes',
+                  title: 'Notes',
+                  version: 1,
+                },
+                {
+                  kind: 'artifact',
+                  artifactId: 'plan',
+                  title: 'Plan',
+                  version: 1,
+                },
+              ],
+            }}
+            requestId="relay-1"
+            verdict={null}
+            onRespond={vi.fn()}
+          />
+        </ThreadContextReaderContext.Provider>,
+      );
+      await new Promise((resolve) => {
+        setTimeout(resolve, 0);
+      });
+    });
+    const chips = [
+      ...card().querySelectorAll<HTMLElement>(
+        '[data-slot="question-attachment-chip"]',
+      ),
+    ];
+    expect(chips.map((chip) => chip.getAttribute('aria-label'))).toEqual([
+      'Notes',
+      'Plan',
+    ]);
+    expect(chips.map((chip) => chip.getAttribute('data-state'))).toEqual([
+      'available',
+      'available',
+    ]);
+    expect(card().querySelector('iframe')).toBeNull();
+  });
+
+  it('keeps every page of an answered relay as a chip under its folded card', async () => {
+    const reader = stubThreadContextReader(() => Promise.resolve([]), {
+      artifacts: () =>
+        Promise.resolve([
+          {
+            artifactId: 'plan',
+            version: 1,
+            title: 'Plan',
+            summary: null,
+            key: 'k',
+          },
+          {
+            artifactId: 'notes',
+            version: 1,
+            title: 'Notes',
+            summary: null,
+            key: 'k2',
+          },
+        ]),
+    });
+    await act(async () => {
+      root.render(
+        <ThreadContextReaderContext.Provider value={reader}>
+          <ThreadOpenContext.Provider value={() => undefined}>
+            <ApprovalCard
+              toolName={THREAD_QUESTION_CARD}
+              input={{
+                ...RELAYED_QUESTION,
+                toolName: 'ask_user_question',
+                attachments: [
+                  {
+                    kind: 'artifact',
+                    artifactId: 'plan',
+                    title: 'Plan',
+                    version: 1,
+                  },
+                  {
+                    kind: 'artifact',
+                    artifactId: 'notes',
+                    title: 'Notes',
+                    version: 1,
+                  },
+                ],
+              }}
+              requestId="relay-1"
+              verdict={true}
+              answer="Redis"
+              onRespond={vi.fn()}
+            />
+          </ThreadOpenContext.Provider>
+        </ThreadContextReaderContext.Provider>,
+      );
+      await new Promise((resolve) => {
+        setTimeout(resolve, 0);
+      });
+    });
+    expect(card().dataset.folded).toBe('true');
+    const chips = [
+      ...card().querySelectorAll<HTMLElement>(
+        '[data-slot="question-attachment-chip"]',
+      ),
+    ];
+    expect(chips.map((chip) => chip.getAttribute('aria-label'))).toEqual([
+      'Plan',
+      'Notes',
+    ]);
+    expect(card().querySelector('iframe')).toBeNull();
+  });
+
   it('draws the pages of an open card as chips, never an embedded page, and opens one full screen on a press', async () => {
     const reader = stubThreadContextReader(() => Promise.resolve([]), {
       artifacts: () =>

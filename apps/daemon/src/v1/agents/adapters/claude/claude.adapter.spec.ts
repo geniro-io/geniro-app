@@ -57,6 +57,7 @@ import {
   CLAUDE_COMMANDS_CHANGED_SUBTYPE,
   CLAUDE_CONFIG_DIR_ENV,
   CLAUDE_CONTROL_PROBE_ARGS,
+  CLAUDE_DENY_MESSAGE,
   CLAUDE_DISABLE_AUTO_MEMORY_ENV,
   CLAUDE_EMPTY_MCP_CONFIG,
   CLAUDE_FAST_MODE_PARAMETER_ID,
@@ -1308,6 +1309,52 @@ describe('ClaudeAdapter approval seam (ask mode)', () => {
       .filter(Boolean)
       .at(-1)!;
     expect(JSON.parse(responseLine).response.response.behavior).toBe('deny');
+    child.emit('close', 0, null);
+    await handle.done;
+  });
+
+  it('encodes a denial with the message the daemon gives it', async () => {
+    const { spawn, child } = fakeSpawn();
+    const handle = new ClaudeAdapter({ spawn, waitForMcpServers: false }).start(
+      { prompt: 'p', cwd: '/proj', approvalMode: 'ask' },
+      () => {},
+    );
+    child.stdout.emitData(CONTROL_REQUEST);
+    handle.respondApproval(
+      'req-1',
+      false,
+      undefined,
+      undefined,
+      'Ask it through geniro',
+    );
+    const responseLine = child.stdin.written
+      .split('\n')
+      .filter(Boolean)
+      .at(-1)!;
+    expect(JSON.parse(responseLine).response.response).toEqual({
+      behavior: 'deny',
+      message: 'Ask it through geniro',
+    });
+    child.emit('close', 0, null);
+    await handle.done;
+  });
+
+  it('encodes a denial with the CLI’s own deny message when the daemon gives none', async () => {
+    const { spawn, child } = fakeSpawn();
+    const handle = new ClaudeAdapter({ spawn, waitForMcpServers: false }).start(
+      { prompt: 'p', cwd: '/proj', approvalMode: 'ask' },
+      () => {},
+    );
+    child.stdout.emitData(CONTROL_REQUEST);
+    handle.respondApproval('req-1', false);
+    const responseLine = child.stdin.written
+      .split('\n')
+      .filter(Boolean)
+      .at(-1)!;
+    expect(JSON.parse(responseLine).response.response).toEqual({
+      behavior: 'deny',
+      message: CLAUDE_DENY_MESSAGE,
+    });
     child.emit('close', 0, null);
     await handle.done;
   });

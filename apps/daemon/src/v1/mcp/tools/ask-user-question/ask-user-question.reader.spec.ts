@@ -4,6 +4,7 @@ import { MAX_HOST_QUESTION_TITLE_LENGTH } from '../../../agents/utils/host-quest
 import {
   hostQuestionResultText,
   MAX_QUESTION_ARTIFACT_ID_LENGTH,
+  namedPagesLeftOutText,
   readHostQuestionTitle,
   readQuestionArtifacts,
   unknownQuestionArtifactsText,
@@ -103,5 +104,20 @@ describe('the deferred arm', () => {
     expect(posted).toMatch(/do not restate the questions or their options/i);
     // It is not an ending, so it must not read like the other three.
     expect(posted).not.toBe(hostQuestionResultText({ status: 'declined' }));
+  });
+});
+
+describe('namedPagesLeftOutText', () => {
+  it('names the page the card would leave out, and the artifacts to pass instead, three at most', () => {
+    const text = namedPagesLeftOutText(
+      [
+        { artifactId: 'plan', title: 'Launch plan', version: 1 },
+        { artifactId: 'report', title: 'Quarterly report', version: 1 },
+        { artifactId: 'chart', title: 'Quarterly chart', version: 1 },
+      ],
+      ['voices'],
+    );
+    expect(text).toContain("«Launch plan» ('plan')");
+    expect(text).toContain("artifacts: ['voices', 'plan', 'report']");
   });
 });

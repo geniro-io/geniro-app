@@ -29,6 +29,85 @@ export interface QuestionPage {
   version: number;
 }
 
+/** The words of a question card: everything the user reads on it. */
+export interface QuestionWords {
+  title?: string | null;
+  questions: readonly {
+    question: string;
+    header?: string | null;
+    options: readonly { label: string; description?: string | null }[];
+  }[];
+}
+
+/** A shorter title or id is too likely to occur in ordinary words, so it never counts as naming its page. */
+export const MIN_PAGE_NAME_LENGTH = 8;
+
+const QUOTE_MARKS = /["'`«»“”„‟‘’‚‛‹›]/g;
+const DASHES = /[\u2010-\u2015\u2212]/g;
+
+function normalizedWords(text: string): string {
+  return text
+    .toLowerCase()
+    .replace(QUOTE_MARKS, ' ')
+    .replace(DASHES, '-')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+function textOf(words: QuestionWords): string {
+  return [
+    words.title ?? '',
+    ...words.questions.flatMap((question) => [
+      question.question,
+      question.header ?? '',
+      ...question.options.flatMap((option) => [
+        option.label,
+        option.description ?? '',
+      ]),
+    ]),
+  ].join('\n');
+}
+
+function namesId(text: string, artifactId: string): boolean {
+  const escaped = artifactId
+    .toLowerCase()
+    .replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  return new RegExp(`(^|[^a-z0-9_-])${escaped}($|[^a-z0-9_-])`).test(text);
+}
+
+/**
+ * The run's pages a question's words name — by full title, matched without
+ * case, quote marks or runs of spaces, or by id as a whole token, either at
+ * least {@link MIN_PAGE_NAME_LENGTH} long — in the listing's order.
+ */
+export function pagesNamedIn(
+  words: QuestionWords,
+  pages: readonly QuestionPage[],
+): QuestionPage[] {
+  const raw = textOf(words);
+  const text = normalizedWords(raw);
+  const lowered = raw.toLowerCase();
+  return pages.filter((page) => {
+    const title = normalizedWords(page.title);
+    return (
+      (title.length >= MIN_PAGE_NAME_LENGTH && text.includes(title)) ||
+      (page.artifactId.length >= MIN_PAGE_NAME_LENGTH &&
+        namesId(lowered, page.artifactId))
+    );
+  });
+}
+
+/** What a CLI's own question tool is told when its words name pages it cannot carry. */
+export function cliQuestionNamesPagesText(
+  pages: readonly QuestionPage[],
+): string {
+  const named = pages
+    .map((page) => `«${page.title}» ('${page.artifactId}')`)
+    .join(', ');
+  const ids = pages.map((page) => `'${page.artifactId}'`).join(', ');
+  return `Not asked: this question names ${named}, a page this thread published, and a question tool of your CLI's own carries no page, so the user would get the card without it. Ask it again with geniro's ask_user_question and artifacts: [${ids}].`;
+}
+
 /**
  * The card's attachments: exactly the pages the asking agent passed, each once
  * at its newest version, in its order. Nothing is ever attached for it — a

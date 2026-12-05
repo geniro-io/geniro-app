@@ -4,15 +4,20 @@ import {
   DEFAULT_PRACTICE,
   EMPTY_PRACTICE_SAMPLE,
   type PracticeProgress,
+  type PracticeSample,
 } from '../../shared/contracts';
 import {
   currentStep,
   doneCount,
   hasSampleItems,
+  MAX_SAMPLE_CONFIGS,
   minutesLeft,
   practiceActive,
+  type PracticeFacts,
   practiceSettled,
   reachedSteps,
+  type SampleProjectFacts,
+  sampleProjectOf,
   type SampleRunFacts,
   withReachedSteps,
 } from './practice-steps';
@@ -27,6 +32,24 @@ function run(overrides: Partial<SampleRunFacts> = {}): SampleRunFacts {
   };
 }
 
+function project(
+  overrides: Partial<SampleProjectFacts> = {},
+): SampleProjectFacts {
+  return {
+    id: 'p1',
+    name: 'Shop',
+    folder: '/practice/shop-website',
+    agentKind: null,
+    model: null,
+    teamSlug: null,
+    ...overrides,
+  };
+}
+
+function facts(overrides: Partial<PracticeFacts> = {}): PracticeFacts {
+  return { runs: [run()], project: null, runConfigs: [], ...overrides };
+}
+
 function practice(overrides: Partial<PracticeProgress> = {}): PracticeProgress {
   return {
     ...DEFAULT_PRACTICE,
@@ -37,12 +60,12 @@ function practice(overrides: Partial<PracticeProgress> = {}): PracticeProgress {
 
 describe('reachedSteps', () => {
   it('reads nothing from untouched sample threads', () => {
-    expect([...reachedSteps([run()], EMPTY_PRACTICE_SAMPLE)]).toEqual([]);
+    expect([...reachedSteps(facts(), EMPTY_PRACTICE_SAMPLE)]).toEqual([]);
   });
 
   it('ticks pin from a pinned position, including position 0', () => {
     const reached = reachedSteps(
-      [run(), run({ id: 'r2', pinnedPosition: 0 })],
+      facts({ runs: [run(), run({ id: 'r2', pinnedPosition: 0 })] }),
       EMPTY_PRACTICE_SAMPLE,
     );
     expect([...reached]).toEqual(['pin']);
@@ -50,7 +73,7 @@ describe('reachedSteps', () => {
 
   it('ticks color from a set color', () => {
     const reached = reachedSteps(
-      [run({ color: 'red' })],
+      facts({ runs: [run({ color: 'red' })] }),
       EMPTY_PRACTICE_SAMPLE,
     );
     expect([...reached]).toEqual(['color']);
@@ -59,10 +82,93 @@ describe('reachedSteps', () => {
   it('ticks group only for a group made after the practice started', () => {
     const sample = { ...EMPTY_PRACTICE_SAMPLE, groupIdsAtStart: ['old'] };
 
-    expect([...reachedSteps([run({ groupId: 'old' })], sample)]).toEqual([]);
-    expect([...reachedSteps([run({ groupId: 'new' })], sample)]).toEqual([
-      'group',
-    ]);
+    expect([
+      ...reachedSteps(facts({ runs: [run({ groupId: 'old' })] }), sample),
+    ]).toEqual([]);
+    expect([
+      ...reachedSteps(facts({ runs: [run({ groupId: 'new' })] }), sample),
+    ]).toEqual(['group']);
+  });
+
+  it('ticks project only with an agent and a model, or a team, not an agent alone', () => {
+    const agentOnly = project({ agentKind: 'claude', model: null });
+    const modelOnly = project({ agentKind: null, model: 'sonnet' });
+    const withModel = project({ agentKind: 'claude', model: 'sonnet' });
+    const withTeam = project({ teamSlug: 'support' });
+
+    expect([
+      ...reachedSteps(facts({ project: agentOnly }), EMPTY_PRACTICE_SAMPLE),
+    ]).toEqual([]);
+    expect([
+      ...reachedSteps(facts({ project: modelOnly }), EMPTY_PRACTICE_SAMPLE),
+    ]).toEqual([]);
+    expect([
+      ...reachedSteps(facts({ project: withModel }), EMPTY_PRACTICE_SAMPLE),
+    ]).toEqual(['project']);
+    expect([
+      ...reachedSteps(facts({ project: withTeam }), EMPTY_PRACTICE_SAMPLE),
+    ]).toEqual(['project']);
+  });
+
+  it('ticks config only when a runConfig points at the sample project', () => {
+    const configs = [{ id: 'c1', projectId: 'other' }];
+
+    expect([
+      ...reachedSteps(
+        facts({ project: project(), runConfigs: configs }),
+        EMPTY_PRACTICE_SAMPLE,
+      ),
+    ]).toEqual([]);
+    expect([
+      ...reachedSteps(
+        facts({
+          project: project(),
+          runConfigs: [{ id: 'c2', projectId: 'p1' }],
+        }),
+        EMPTY_PRACTICE_SAMPLE,
+      ),
+    ]).toEqual(['config']);
+    expect([
+      ...reachedSteps(
+        facts({ project: null, runConfigs: [{ id: 'c2', projectId: 'p1' }] }),
+        EMPTY_PRACTICE_SAMPLE,
+      ),
+    ]).toEqual([]);
+  });
+});
+
+describe('sampleProjectOf', () => {
+  const sample: PracticeSample = {
+    ...EMPTY_PRACTICE_SAMPLE,
+    folder: '/practice/shop-website',
+  };
+
+  it('picks only a project whose folder is exactly the sample folder', () => {
+    expect(
+      sampleProjectOf([project({ id: 'parent', folder: '/practice' })], sample),
+    ).toBeNull();
+    expect(
+      sampleProjectOf(
+        [project({ id: 'child', folder: '/practice/shop-website/src' })],
+        sample,
+      ),
+    ).toBeNull();
+    expect(sampleProjectOf([project({ id: 'own' })], sample)?.id).toBe('own');
+  });
+
+  it('prefers the recorded project when two share the sample folder', () => {
+    const projects = [project({ id: 'a' }), project({ id: 'b' })];
+
+    expect(sampleProjectOf(projects, { ...sample, projectId: 'b' })?.id).toBe(
+      'b',
+    );
+    expect(sampleProjectOf(projects, sample)?.id).toBe('a');
+  });
+
+  it('picks nothing when the sample has no folder', () => {
+    expect(
+      sampleProjectOf([project()], { ...sample, folder: null }),
+    ).toBeNull();
   });
 });
 
@@ -71,19 +177,24 @@ describe('withReachedSteps', () => {
     const start = practice({
       sample: { ...EMPTY_PRACTICE_SAMPLE, groupIdsAtStart: ['old'] },
     });
-    const runs = [run({ pinnedPosition: 1, groupId: 'new' })];
+    const reached = facts({
+      runs: [run({ pinnedPosition: 1, groupId: 'new' })],
+    });
 
-    const next = withReachedSteps(start, runs);
+    const next = withReachedSteps(start, reached);
 
     expect(next?.steps).toEqual({ pin: 'done', group: 'done' });
     expect(next?.sample.groupIds).toEqual(['new']);
-    expect(withReachedSteps(next as PracticeProgress, runs)).toBeNull();
+    expect(withReachedSteps(next as PracticeProgress, reached)).toBeNull();
   });
 
   it('turns a skipped step into done when it is reached', () => {
     const start = practice({ steps: { color: 'skipped' } });
 
-    const next = withReachedSteps(start, [run({ color: 'blue' })]);
+    const next = withReachedSteps(
+      start,
+      facts({ runs: [run({ color: 'blue' })] }),
+    );
 
     expect(next?.steps.color).toBe('done');
   });
@@ -91,17 +202,74 @@ describe('withReachedSteps', () => {
   it('records a new group in groupIds even when its step is already done', () => {
     const start = practice({ steps: { group: 'done' } });
 
-    const next = withReachedSteps(start, [run({ groupId: 'g1' })]);
+    const next = withReachedSteps(
+      start,
+      facts({ runs: [run({ groupId: 'g1' })] }),
+    );
 
     expect(next?.sample.groupIds).toEqual(['g1']);
   });
 
+  it('records the sample project and its configurations once', () => {
+    const start = practice();
+    const withProject = facts({
+      project: project({ agentKind: 'claude', model: 'sonnet' }),
+      runConfigs: [{ id: 'c1', projectId: 'p1' }],
+    });
+
+    const next = withReachedSteps(start, withProject);
+
+    expect(next?.steps).toEqual({ project: 'done', config: 'done' });
+    expect(next?.sample.projectId).toBe('p1');
+    expect(next?.sample.configIds).toEqual(['c1']);
+
+    const again = withReachedSteps(next as PracticeProgress, withProject);
+    expect(again).toBeNull();
+
+    const added = withReachedSteps(
+      next as PracticeProgress,
+      facts({
+        project: project({ agentKind: 'claude', model: 'sonnet' }),
+        runConfigs: [
+          { id: 'c1', projectId: 'p1' },
+          { id: 'c2', projectId: 'p1' },
+        ],
+      }),
+    );
+    expect(added?.sample.configIds).toEqual(['c1', 'c2']);
+  });
+
+  it('caps the recorded configurations at MAX_SAMPLE_CONFIGS, keeping the earliest', () => {
+    const earlier = Array.from(
+      { length: MAX_SAMPLE_CONFIGS - 1 },
+      (_, index) => `old${index}`,
+    );
+    const start = practice({
+      sample: { ...EMPTY_PRACTICE_SAMPLE, projectId: 'p1', configIds: earlier },
+    });
+
+    const next = withReachedSteps(
+      start,
+      facts({
+        project: project(),
+        runConfigs: [
+          { id: 'c1', projectId: 'p1' },
+          { id: 'c2', projectId: 'p1' },
+        ],
+      }),
+    );
+
+    expect(next?.sample.configIds).toHaveLength(MAX_SAMPLE_CONFIGS);
+    expect(next?.sample.configIds).toEqual([...earlier, 'c1']);
+  });
+
   it('returns null when nothing changes', () => {
-    expect(withReachedSteps(practice(), [run()])).toBeNull();
+    expect(withReachedSteps(practice(), facts())).toBeNull();
     expect(
-      withReachedSteps(practice({ steps: { pin: 'done' } }), [
-        run({ pinnedPosition: 0 }),
-      ]),
+      withReachedSteps(
+        practice({ steps: { pin: 'done' } }),
+        facts({ runs: [run({ pinnedPosition: 0 })] }),
+      ),
     ).toBeNull();
   });
 });
@@ -116,6 +284,19 @@ describe('step progress', () => {
     expect(
       currentStep(
         practice({ steps: { pin: 'done', color: 'skipped', group: 'done' } }),
+      ),
+    ).toBe('project');
+    expect(
+      currentStep(
+        practice({
+          steps: {
+            pin: 'done',
+            color: 'skipped',
+            group: 'done',
+            project: 'done',
+            config: 'skipped',
+          },
+        }),
       ),
     ).toBeNull();
   });
@@ -132,15 +313,41 @@ describe('step progress', () => {
       practiceSettled(
         practice({ steps: { pin: 'done', color: 'skipped', group: 'done' } }),
       ),
+    ).toBe(false);
+    expect(
+      practiceSettled(
+        practice({
+          steps: {
+            pin: 'done',
+            color: 'skipped',
+            group: 'done',
+            project: 'done',
+            config: 'skipped',
+          },
+        }),
+      ),
     ).toBe(true);
   });
 
   it('minutesLeft counts open steps and never drops under one', () => {
-    expect(minutesLeft(practice())).toBe(3);
-    expect(minutesLeft(practice({ steps: { pin: 'done' } }))).toBe(2);
+    expect(minutesLeft(practice())).toBe(5);
+    expect(minutesLeft(practice({ steps: { pin: 'done' } }))).toBe(4);
     expect(
       minutesLeft(
         practice({ steps: { pin: 'done', color: 'done', group: 'done' } }),
+      ),
+    ).toBe(2);
+    expect(
+      minutesLeft(
+        practice({
+          steps: {
+            pin: 'done',
+            color: 'done',
+            group: 'done',
+            project: 'done',
+            config: 'done',
+          },
+        }),
       ),
     ).toBe(1);
   });

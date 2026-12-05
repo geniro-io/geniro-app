@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 
-import { readRunFolders } from './run-folders';
+import { readProjectFolders, readRunFolders } from './run-folders';
 
 const handle = {
   host: '127.0.0.1',
@@ -74,5 +74,44 @@ describe('readRunFolders', () => {
     ],
   ])('answers null on %s', async (_case, reply) => {
     expect(await readRunFolders(handle, vi.fn<typeof fetch>(reply))).toBeNull();
+  });
+});
+
+describe('readProjectFolders', () => {
+  const project = (id: string, folder: string) => ({ id, name: id, folder });
+
+  it('answers the folder of every live project', async () => {
+    const fetchProjects = answering({
+      '/v1/projects': [
+        [project('p1', '/work/shop'), project('p2', '/work/blog')],
+      ],
+    });
+
+    expect(await readProjectFolders(handle, fetchProjects)).toEqual([
+      '/work/shop',
+      '/work/blog',
+    ]);
+    expect(String(fetchProjects.mock.calls[0]?.[0])).toBe(
+      'http://127.0.0.1:47615/v1/projects',
+    );
+    expect(fetchProjects.mock.calls[0]?.[1]?.headers).toEqual({
+      authorization: 'Bearer tok',
+    });
+  });
+
+  it('answers null when the listing is refused', async () => {
+    const refused = vi.fn<typeof fetch>(
+      async () => new Response('no', { status: 500 }),
+    );
+
+    expect(await readProjectFolders(handle, refused)).toBeNull();
+  });
+
+  it('answers null when a row carries no folder', async () => {
+    const malformed = answering({
+      '/v1/projects': [[project('p1', '/work/shop'), { id: 'p2' }]],
+    });
+
+    expect(await readProjectFolders(handle, malformed)).toBeNull();
   });
 });

@@ -2,7 +2,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { GROUP_COLOR_LABEL } from '../chats/run-group';
-import { coachTarget } from './practice-coach';
+import { type CoachContext, coachTarget } from './practice-coach';
 
 const BOX = { width: 40, height: 20, top: 10, left: 10, bottom: 30, right: 50 };
 
@@ -64,11 +64,18 @@ function label(target: ReturnType<typeof coachTarget>): string | undefined {
 }
 
 describe('coachTarget', () => {
+  const where = (overrides: Partial<CoachContext> = {}): CoachContext => ({
+    runId: 'r1',
+    title: 'Fix the login bug',
+    projectName: null,
+    ...overrides,
+  });
+
   it('points at an open Pin to top of group row beside its menu', () => {
     html(ROW);
     const panel = menu('Change colour', 'Pin to top of group');
 
-    const target = coachTarget('pin', 'r1', 'Fix the login bug');
+    const target = coachTarget('pin', where());
 
     expect(label(target)).toBe('Pin to top of group');
     expect(target?.text).toBe('Choose Pin to top of group.');
@@ -79,7 +86,7 @@ describe('coachTarget', () => {
   it("points at the sample thread's menu button while no menu is open", () => {
     html(ROW);
 
-    const target = coachTarget('pin', 'r1', 'Fix the login bug');
+    const target = coachTarget('pin', where());
 
     expect(target?.element.dataset.slot).toBe('chat-row-more');
     expect(target?.reveal?.dataset.practiceRun).toBe('r1');
@@ -92,7 +99,7 @@ describe('coachTarget', () => {
     coarse = true;
     html(ROW);
 
-    expect(coachTarget('pin', 'r1', 'Fix the login bug')?.text).toBe(
+    expect(coachTarget('pin', where())?.text).toBe(
       'Tap ⋯ on “Fix the login bug” to open its menu.',
     );
   });
@@ -102,7 +109,7 @@ describe('coachTarget', () => {
     menu('Change colour');
     menu(GROUP_COLOR_LABEL.blue, GROUP_COLOR_LABEL.red);
 
-    const target = coachTarget('color', 'r1', 'Fix the login bug');
+    const target = coachTarget('color', where());
 
     expect(label(target)).toBe(GROUP_COLOR_LABEL.red);
     expect(target?.text).toBe('Pick red, for urgent.');
@@ -113,7 +120,7 @@ describe('coachTarget', () => {
     menu('Move to group', 'New group…');
     html('<input data-tour="group-rename" />');
 
-    const target = coachTarget('group', 'r1', 'Fix the login bug');
+    const target = coachTarget('group', where());
 
     expect(target?.element.dataset.tour).toBe('group-rename');
     expect(target?.text).toBe(
@@ -124,6 +131,74 @@ describe('coachTarget', () => {
   it('answers null when neither a menu row nor the sample thread is on screen', () => {
     html('<div data-practice-run="r1" data-hidden></div>');
 
-    expect(coachTarget('group', 'r1', 'Fix the login bug')).toBeNull();
+    expect(coachTarget('group', where())).toBeNull();
+  });
+
+  it('points at New project while no project exists yet', () => {
+    html('<button data-tour="new-project">New project</button>');
+
+    const target = coachTarget('project', where());
+
+    expect(target?.element.dataset.tour).toBe('new-project');
+    expect(target?.text).toBe(
+      'Press New project. The sample folder is filled in for you.',
+    );
+  });
+
+  it('points at the model control inside an open new-project dialog', () => {
+    html(
+      '<div role="dialog"><button data-tour="project-model">Model</button><button data-tour="project-create">Create project</button></div>',
+    );
+
+    const target = coachTarget('project', where());
+
+    expect(target?.element.dataset.tour).toBe('project-model');
+    expect(target?.text).toBe('Pick a model, for example Sonnet.');
+  });
+
+  it('points at Create project once the run defaults are set', () => {
+    html(
+      '<button data-tour="project-run-config" data-run-set="true">Runs as</button><button data-tour="project-create">Create project</button>',
+    );
+
+    const target = coachTarget('project', where());
+
+    expect(target?.element.dataset.tour).toBe('project-create');
+    expect(target?.text).toBe('Press Create project.');
+  });
+
+  it('points at the name field of a new configuration while it is empty', () => {
+    html(
+      '<input data-tour="config-name" /><button data-tour="config-save">Done</button>',
+    );
+
+    const target = coachTarget('config', where({ projectName: 'Shop' }));
+
+    expect(target?.element.dataset.tour).toBe('config-name');
+    expect(target?.text).toBe('Name it, for example Quick fix.');
+  });
+
+  it('points at the project field once the name is set but the project is not', () => {
+    html(
+      '<input data-tour="config-name" value="Quick fix" /><button aria-label="Project this configuration binds its runs to">No project</button><button data-tour="config-save">Done</button>',
+    );
+
+    const target = coachTarget('config', where({ projectName: 'Shop' }));
+
+    expect(target?.element.getAttribute('aria-label')).toBe(
+      'Project this configuration binds its runs to',
+    );
+    expect(target?.text).toBe('Pick “Shop” as its project.');
+  });
+
+  it('points at Done to save once the project is picked', () => {
+    html(
+      '<input data-tour="config-name" value="Quick fix" /><button aria-label="Project this configuration binds its runs to">Shop</button><button data-tour="config-save">Done</button>',
+    );
+
+    const target = coachTarget('config', where({ projectName: 'Shop' }));
+
+    expect(target?.element.dataset.tour).toBe('config-save');
+    expect(target?.text).toBe('Press Done to save it.');
   });
 });

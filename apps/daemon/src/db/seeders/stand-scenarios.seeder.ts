@@ -9,6 +9,7 @@ import { mintToken } from '../../auth/mint-token';
 import { environment } from '../../environments';
 import { CODEX_TOOL_NAMES } from '../../v1/agents/adapters/codex/codex.const';
 import {
+  type ArtifactKind,
   HOST_PLAN_TOOL,
   HOST_QUESTION_TOOL,
   type HostQuestion,
@@ -111,12 +112,20 @@ export const RICH_THREAD_RUN_ID = '5eed0000-0000-4000-8000-000000000001';
 /** The Inbox's decision thread: a UUID too, since its two pages are stored only under a UUID run. */
 export const INBOX_CARDS_RUN_ID = '5eed0000-0000-4000-8000-000000000004';
 
+/** The Inbox's two-page decision thread: a UUID too, since its pages are stored only under a UUID run. */
+export const INBOX_TWO_PAGES_RUN_ID = '5eed0000-0000-4000-8000-000000000005';
+
+/** The Inbox's one-page finished thread, for the same reason. */
+export const INBOX_ONE_PAGE_RUN_ID = '5eed0000-0000-4000-8000-000000000006';
+
 /** Rows keyed by a run the stand scenarios write: the prefix's, and the rich thread's. */
 const STAND_RUN_ROWS = {
   $or: [
     { runId: { $like: `${STAND_PREFIX}%` } },
     { runId: RICH_THREAD_RUN_ID },
     { runId: INBOX_CARDS_RUN_ID },
+    { runId: INBOX_TWO_PAGES_RUN_ID },
+    { runId: INBOX_ONE_PAGE_RUN_ID },
     { runId: ANSWERED_CARDS_RUN_ID },
     { runId: README_RELEASE_RUN_ID },
   ],
@@ -201,6 +210,8 @@ export class StandScenariosSeeder extends Seeder<StandScenariosContext> {
     await clearFixtureRuns(em, STAND_PREFIX, [
       RICH_THREAD_RUN_ID,
       INBOX_CARDS_RUN_ID,
+      INBOX_TWO_PAGES_RUN_ID,
+      INBOX_ONE_PAGE_RUN_ID,
       ANSWERED_CARDS_RUN_ID,
       README_RELEASE_RUN_ID,
     ]);
@@ -227,6 +238,8 @@ export class StandScenariosSeeder extends Seeder<StandScenariosContext> {
       for (const runId of [
         RICH_THREAD_RUN_ID,
         INBOX_CARDS_RUN_ID,
+        INBOX_TWO_PAGES_RUN_ID,
+        INBOX_ONE_PAGE_RUN_ID,
         README_RELEASE_RUN_ID,
       ]) {
         rmSync(join(userDataDir, store, runId), {
@@ -1910,6 +1923,9 @@ function writeManagerChat(
 
 const INBOX_PLAN_PAGE = 'billing-plan';
 const INBOX_ACCEPTANCE_PAGE = 'billing-acceptance';
+const INBOX_REPORT_PAGE = 'nightly-report';
+const INBOX_COMPARISON_PAGE = 'nightly-comparison';
+const INBOX_INVOICE_PAGE = 'invoice-report';
 
 const INBOX_PLAN_HTML = [
   '<!doctype html>',
@@ -1951,6 +1967,45 @@ const INBOX_FORMAT_QUESTIONS: HostQuestion[] = [
   },
 ];
 
+const INBOX_REPORT_HTML = [
+  '<!doctype html>',
+  '<html lang="en"><head><meta charset="utf-8"><title>Report — nightly run</title></head>',
+  '<body><h1>Report — nightly run</h1>',
+  '<table><tr><th>Area</th><th>Rows</th></tr><tr><td>Orders</td><td>1,204</td></tr><tr><td>Refunds</td><td>37</td></tr></table></body></html>',
+].join('\n');
+
+const INBOX_COMPARISON_HTML = [
+  '<!doctype html>',
+  '<html lang="en"><head><meta charset="utf-8"><title>Comparison — two layouts</title></head>',
+  '<body><h1>Comparison — two layouts</h1>',
+  '<p>Table first: every area in rows, the totals at the foot.</p>',
+  '<p>Chart first: the same totals as bars, the rows below.</p></body></html>',
+].join('\n');
+
+const INBOX_INVOICE_HTML = [
+  '<!doctype html>',
+  '<html lang="en"><head><meta charset="utf-8"><title>Report — invoice totals</title></head>',
+  '<body><h1>Report — invoice totals</h1>',
+  '<p>Every month matches the ledger. Synthetic figures: 12 months, 1,200 invoices.</p></body></html>',
+].join('\n');
+
+const INBOX_TIMEZONE_QUESTIONS: HostQuestion[] = [
+  {
+    header: 'Time zone',
+    question: 'Which time zone should the nightly report use?',
+    options: [
+      {
+        label: 'UTC',
+        description: 'One clock for every reader, wherever they sit.',
+      },
+      {
+        label: 'Asia/Almaty',
+        description: 'The clock the team reads the report by.',
+      },
+    ],
+  },
+];
+
 const INBOX_DECISION_SUMMARY = 'PR #412 is ready to merge; checks are green.';
 const INBOX_DECISION_NEEDS = 'Decide whether to add the ship label to PR #412.';
 
@@ -1970,31 +2025,51 @@ const INBOX_DECISION_REPORT = [
   'Labels on the pull request: `ready-for-review` and `billing`. The ship label `needs-ship-label` is the one still missing.',
 ].join('\n');
 
+/** Writes one page of a seeded thread's run and returns the key that opens it. */
+function writeSeededPage(
+  userDataDir: string,
+  runId: string,
+  pageId: string,
+  html: string,
+  kind: ArtifactKind,
+): string {
+  const key = mintToken();
+  writePage(join(userDataDir, 'artifacts', runId, pageId), html, {
+    key,
+    version: 1,
+    kind,
+  });
+  return key;
+}
+
 /**
- * The Inbox's four states, each a thread of its own. The decision thread
- * publishes a plan page and an acceptance page, the acceptance one as its main
- * page; the finished thread needs nothing from the user; the question waits on
- * its card; the failed thread stopped on an error. Synthetic: invented titles
- * and figures only.
+ * The Inbox's states, each a thread of its own. The decision thread publishes a
+ * plan page and an acceptance page, the acceptance one as its main page; the
+ * two-page thread asks for a decision and names no main page; the finished
+ * threads need nothing from the user, one of them stored before its agent said
+ * what it needed and one with a single report page; the questions wait on their
+ * cards; the failed thread stopped on an error. Synthetic: invented titles and
+ * figures only.
  */
 function writeInboxCards(
   em: EntityManager,
   cwd: string,
   userDataDir: string,
 ): void {
-  const planKey = mintToken();
-  const acceptanceKey = mintToken();
-  const artifacts = join(userDataDir, 'artifacts', INBOX_CARDS_RUN_ID);
-  writePage(join(artifacts, INBOX_PLAN_PAGE), INBOX_PLAN_HTML, {
-    key: planKey,
-    version: 1,
-    kind: 'plan',
-  });
-  writePage(join(artifacts, INBOX_ACCEPTANCE_PAGE), INBOX_ACCEPTANCE_HTML, {
-    key: acceptanceKey,
-    version: 1,
-    kind: 'acceptance',
-  });
+  const planKey = writeSeededPage(
+    userDataDir,
+    INBOX_CARDS_RUN_ID,
+    INBOX_PLAN_PAGE,
+    INBOX_PLAN_HTML,
+    'plan',
+  );
+  const acceptanceKey = writeSeededPage(
+    userDataDir,
+    INBOX_CARDS_RUN_ID,
+    INBOX_ACCEPTANCE_PAGE,
+    INBOX_ACCEPTANCE_HTML,
+    'acceptance',
+  );
   writeFinishedThread(em, cwd, {
     id: 'stand-inbox-decision',
     runId: INBOX_CARDS_RUN_ID,
@@ -2022,6 +2097,49 @@ function writeInboxCards(
     mainPage: INBOX_ACCEPTANCE_PAGE,
     report: INBOX_DECISION_REPORT,
   });
+  const reportKey = writeSeededPage(
+    userDataDir,
+    INBOX_TWO_PAGES_RUN_ID,
+    INBOX_REPORT_PAGE,
+    INBOX_REPORT_HTML,
+    'report',
+  );
+  const comparisonKey = writeSeededPage(
+    userDataDir,
+    INBOX_TWO_PAGES_RUN_ID,
+    INBOX_COMPARISON_PAGE,
+    INBOX_COMPARISON_HTML,
+    'comparison',
+  );
+  writeFinishedThread(em, cwd, {
+    id: 'stand-inbox-two-pages',
+    runId: INBOX_TWO_PAGES_RUN_ID,
+    title: 'Send the nightly report',
+    minutesAgo: 26,
+    before: [
+      say(
+        'Draft the nightly report and compare two layouts before it goes out.',
+      ),
+      pageRow(
+        INBOX_REPORT_PAGE,
+        'Report — nightly run',
+        'Counts and totals for the last night.',
+        reportKey,
+        'report',
+      ),
+      pageRow(
+        INBOX_COMPARISON_PAGE,
+        'Comparison — two layouts',
+        'Table first, or chart first.',
+        comparisonKey,
+        'comparison',
+      ),
+    ],
+    summary: 'The nightly report is drafted in two layouts.',
+    needsYou: 'Decide whether the nightly report should go to the whole team.',
+    report:
+      'Both layouts are ready to compare. Who receives the report is your call.',
+  });
   writeFinishedThread(em, cwd, {
     id: 'stand-inbox-finished',
     title: 'Rename the export folder',
@@ -2030,6 +2148,40 @@ function writeInboxCards(
     summary: 'Export folder renamed; the old links still work.',
     needsYou: '',
     report: 'The folder is renamed, and the old links redirect to the new one.',
+  });
+  const invoiceKey = writeSeededPage(
+    userDataDir,
+    INBOX_ONE_PAGE_RUN_ID,
+    INBOX_INVOICE_PAGE,
+    INBOX_INVOICE_HTML,
+    'report',
+  );
+  writeFinishedThread(em, cwd, {
+    id: 'stand-inbox-one-page',
+    runId: INBOX_ONE_PAGE_RUN_ID,
+    title: 'Check the invoice totals',
+    minutesAgo: 32,
+    before: [
+      say('Check the invoice totals against the ledger.'),
+      pageRow(
+        INBOX_INVOICE_PAGE,
+        'Report — invoice totals',
+        'Every month matches the ledger.',
+        invoiceKey,
+        'report',
+      ),
+    ],
+    summary: 'The invoice totals match the ledger for every month.',
+    needsYou: '',
+    report: 'The totals match the ledger, month by month.',
+  });
+  writeFinishedThread(em, cwd, {
+    id: 'stand-inbox-legacy-finished',
+    title: 'Update the vendor contact list',
+    minutesAgo: 52,
+    before: [say('Update the vendor contact list from the March sheet.')],
+    summary: 'Vendor contacts updated from the March sheet.',
+    report: 'The vendor contact list now matches the March sheet.',
   });
   const questionId = fixtureId('stand-inbox-question-request');
   writeChat(em, {
@@ -2043,6 +2195,21 @@ function writeInboxCards(
       questionCardItem(questionId, INBOX_FORMAT_QUESTIONS),
     ],
     extra: waitingQuestionExtra(questionId, INBOX_FORMAT_QUESTIONS),
+  });
+  const timeZoneId = fixtureId('stand-inbox-timezone-request');
+  writeChat(em, {
+    id: 'stand-inbox-timezone',
+    title: 'Pick the report time zone',
+    minutesAgo: 4,
+    cwd,
+    items: [
+      say('Schedule the nightly report for the team.'),
+      reply(
+        'Which time zone should the report use? I need your choice before I set the schedule.',
+      ),
+      questionCardItem(timeZoneId, INBOX_TIMEZONE_QUESTIONS),
+    ],
+    extra: waitingQuestionExtra(timeZoneId, INBOX_TIMEZONE_QUESTIONS),
   });
   writeChat(em, {
     id: 'stand-inbox-failed',
@@ -2067,7 +2234,8 @@ function writeInboxCards(
 /**
  * A thread that ended on its recorded outcome: the outcome row the transcript
  * draws, the run's own column that the Done card and the Inbox read, and the
- * final reply the folded report shows.
+ * final reply the folded report shows. A `needsYou` left out is an outcome
+ * stored before its agent said what it needed: the key is absent, not empty.
  */
 function writeFinishedThread(
   em: EntityManager,
@@ -2079,7 +2247,7 @@ function writeFinishedThread(
     minutesAgo: number;
     before: SeedItem[];
     summary: string;
-    needsYou: string;
+    needsYou?: string;
     mainPage?: string;
     report: string;
   },
@@ -2092,8 +2260,8 @@ function writeFinishedThread(
       teamSlug: null,
       nodeId: SINGLE_AGENT_NODE,
       conversationId: null,
-      needsYou: spec.needsYou,
-      mainPage: spec.mainPage,
+      ...(spec.needsYou === undefined ? {} : { needsYou: spec.needsYou }),
+      ...(spec.mainPage === undefined ? {} : { mainPage: spec.mainPage }),
     },
   };
   const items = [
@@ -2123,8 +2291,8 @@ function writeFinishedThread(
     source: 'recorded',
     seq: items.indexOf(outcomeItem) + 1,
     at: new Date(Date.now() - spec.minutesAgo * 60_000).toISOString(),
-    needsYou: spec.needsYou,
-    mainPage: spec.mainPage,
+    ...(spec.needsYou === undefined ? {} : { needsYou: spec.needsYou }),
+    ...(spec.mainPage === undefined ? {} : { mainPage: spec.mainPage }),
   };
   run.threadOutcome = writeThreadOutcome(outcome);
 }
@@ -2135,7 +2303,7 @@ function pageRow(
   title: string,
   summary: string,
   key: string,
-  kind: 'plan' | 'acceptance',
+  kind: ArtifactKind,
 ): SeedItem {
   return {
     kind: 'show_artifact',
@@ -4029,7 +4197,7 @@ function writeRelayThread(em: EntityManager, cwd: string): void {
 }
 
 /** What `meta.json` holds beside a page's version: its key, its version and, when it has one, its kind. */
-type PageMeta = { key: string; version: number; kind?: 'plan' | 'acceptance' };
+type PageMeta = { key: string; version: number; kind?: ArtifactKind };
 
 function writePage(dir: string, html: string, meta: PageMeta): void {
   mkdirSync(dir, { recursive: true });

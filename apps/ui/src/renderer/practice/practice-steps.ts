@@ -40,7 +40,9 @@ export function sampleProjectOf<T extends SampleProjectFacts>(
   if (sample.folder === null) {
     return null;
   }
-  const inFolder = projects.filter((project) => project.folder === sample.folder);
+  const inFolder = projects.filter(
+    (project) => project.folder === sample.folder,
+  );
   return (
     inFolder.find((project) => project.id === sample.projectId) ??
     inFolder[0] ??

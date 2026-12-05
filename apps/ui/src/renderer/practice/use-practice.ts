@@ -15,8 +15,8 @@ import { rewriteRunConfigs } from '../projects/use-run-config-sources';
 import { SAMPLE_PROJECT_NAME } from './practice-content';
 import {
   currentStep,
-  type PracticeFacts,
   practiceActive,
+  type PracticeFacts,
   reachedSteps,
   type SampleProjectFacts,
   sampleProjectOf,
@@ -129,8 +129,9 @@ export function usePractice(
 ): PracticeController {
   const [practice, setPractice] = useState<PracticeProgress>(DEFAULT_PRACTICE);
   const [runs, setRuns] = useState<RunDto[]>([]);
-  const [sampleProject, setSampleProject] =
-    useState<SampleProjectFacts | null>(null);
+  const [sampleProject, setSampleProject] = useState<SampleProjectFacts | null>(
+    null,
+  );
   const [runConfigs, setRunConfigs] = useState<readonly RunConfig[]>([]);
   const [reward, setReward] = useState<PracticeReward | null>(null);
   const [busy, setBusy] = useState<PracticeController['busy']>(null);

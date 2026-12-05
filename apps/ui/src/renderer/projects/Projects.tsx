@@ -10,8 +10,8 @@ import { useLatestCallback } from '../components/use-latest-callback';
 import { useNarrowViewport } from '../components/use-narrow-viewport';
 import { usePhoneBackEntry } from '../components/use-phone-back-entry';
 import { createDaemonApis, describeDaemonError } from '../daemon-api';
-import { PracticeProjectPresetContext } from '../practice/practice-project-preset';
 import type { DaemonClient } from '../daemon-client';
+import { PracticeProjectPresetContext } from '../practice/practice-project-preset';
 import { NewProjectDialog } from '../tasks/new-project-dialog';
 import { ProjectDeleteDialog } from './project-delete-dialog';
 import {

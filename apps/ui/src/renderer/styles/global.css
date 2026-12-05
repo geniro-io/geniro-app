@@ -1142,14 +1142,14 @@
 @keyframes practice-plus {
   0% {
     opacity: 0;
-    transform: translateY(4px);
+    transform: translateY(0);
   }
   20% {
     opacity: 1;
   }
   100% {
     opacity: 0;
-    transform: translateY(-14px);
+    transform: translateY(-6px);
   }
 }
 

@@ -106,7 +106,7 @@ function PracticeTitle({
           key={reward.key}
           aria-hidden="true"
           data-slot="practice-plus"
-          className="practice-plus pointer-events-none absolute top-0 left-full ml-[6px] text-[13px] font-bold text-success">
+          className="practice-plus pointer-events-none absolute top-0 left-full ml-[6px] text-[13px] leading-[13px] font-bold text-success">
           +1
         </span>
       ) : null}

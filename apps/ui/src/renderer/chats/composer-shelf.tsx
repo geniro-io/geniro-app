@@ -105,11 +105,12 @@ function revealFocusedChip(event: React.FocusEvent<HTMLDivElement>): void {
 }
 
 /**
- * The ends of the chips' scroller fade where chips run off them; the
- * `data-overflow-*` marks come from `useOverflowEdges`.
+ * The ends of the chips' scroller fade where chips run off them, and a chip an
+ * end cuts is hidden whole, so the fade lands on the gap before it rather than on
+ * a sliver of it; the marks and the cut widths come from `useOverflowEdges`.
  */
 const SHELF_FADE_CLASS =
-  'shelf-fade [--shelf-fade-start:0px] [--shelf-fade-end:0px] data-[overflow-start]:[--shelf-fade-start:24px] data-[overflow-end]:[--shelf-fade-end:24px]';
+  'shelf-fade [--shelf-fade-start:0px] [--shelf-fade-end:0px] data-[overflow-start]:[--shelf-fade-start:12px] data-[overflow-end]:[--shelf-fade-end:12px]';
 
 /**
  * The row of small cards directly above the composer.

@@ -208,7 +208,7 @@ export function QueuedStrip({
       role="group"
       aria-label="Queued messages"
       data-slot="queued-rows"
-      className="flex flex-col">
+      className="flex min-w-0 flex-col">
       {messages.map((message, index) => {
         const imageCount = message.images.length;
         const label =

@@ -36,7 +36,7 @@ export const CARD_CLASS: Record<ComposerLook, string> = {
  * its top, each above a hairline.
  */
 export const COMPOSER_QUEUE_CLASS = {
-  line: 'order-first -mt-[2px] mb-[2px] basis-full border-b border-border pb-[4px]',
+  line: 'order-first -mt-[2px] mb-[2px] min-w-0 basis-full border-b border-border pb-[4px]',
   card: '-mt-[8px] mb-[10px] -ml-[8px] border-b border-border pb-[6px]',
 } as const;
 

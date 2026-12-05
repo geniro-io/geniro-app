@@ -1691,10 +1691,10 @@ describe('ComposerShelf — status at the right end, and fading ends', () => {
         </ComposerShelf>,
       );
       expect(chipsOf(el).className).toContain(
-        'data-[overflow-end]:[--shelf-fade-end:24px]',
+        'data-[overflow-end]:[--shelf-fade-end:12px]',
       );
       expect(chipsOf(el).className).toContain(
-        'data-[overflow-start]:[--shelf-fade-start:24px]',
+        'data-[overflow-start]:[--shelf-fade-start:12px]',
       );
     }
   });
@@ -1716,6 +1716,56 @@ describe('ComposerShelf — status at the right end, and fading ends', () => {
     scroll(row);
     expect(row.hasAttribute('data-overflow-start')).toBe(true);
     expect(row.hasAttribute('data-overflow-end')).toBe(false);
+  });
+
+  it('measures how much of a chip each end cuts, so the mask hides that chip whole', () => {
+    const el = mount(
+      <ComposerShelf status={<span>2/6</span>}>
+        <FolderChangesChip summary={summary} onOpen={() => {}} />
+        <ResetWakeChip
+          wakes={[
+            {
+              instant: 0,
+              continuesAt: 60_000,
+              resetsAt: '5pm',
+              callIds: ['c'],
+            },
+          ]}
+          onCancel={() => {}}
+        />
+      </ComposerShelf>,
+    );
+    const row = chipsOf(el);
+    const rect = (left: number, width: number): DOMRect =>
+      ({
+        left,
+        right: left + width,
+        width,
+        top: 0,
+        bottom: 24,
+        height: 24,
+        x: left,
+        y: 0,
+      }) as DOMRect;
+    row.getBoundingClientRect = () => rect(0, 300);
+    Object.defineProperty(row, 'offsetWidth', {
+      configurable: true,
+      value: 300,
+    });
+    const [first, second] = [...row.children] as HTMLElement[];
+    first!.getBoundingClientRect = () => rect(-40, 100);
+    second!.getBoundingClientRect = () => rect(273, 80);
+    geometry(row, { scrollWidth: 500, clientWidth: 300, scrollLeft: 40 });
+    scroll(row);
+
+    expect(row.style.getPropertyValue('--shelf-clip-start')).toBe('60px');
+    expect(row.style.getPropertyValue('--shelf-clip-end')).toBe('27px');
+
+    first!.getBoundingClientRect = () => rect(0, 100);
+    second!.getBoundingClientRect = () => rect(106, 80);
+    scroll(row);
+    expect(row.style.getPropertyValue('--shelf-clip-start')).toBe('0px');
+    expect(row.style.getPropertyValue('--shelf-clip-end')).toBe('0px');
   });
 
   it('marks no edge while the row fits', () => {

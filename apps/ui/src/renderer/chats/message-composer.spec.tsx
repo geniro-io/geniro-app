@@ -62,6 +62,7 @@ describe('MessageComposer queued messages', () => {
       ).toBe(true);
       if (look === 'line') {
         expect(slot.classList).toContain('order-first');
+        expect(slot.classList).toContain('min-w-0');
       }
     },
   );

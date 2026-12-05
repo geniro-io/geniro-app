@@ -99,6 +99,7 @@ export function ThreadHead({
   faceSize = 'md',
   crewShown,
   faceColumnClassName,
+  faceColumn = true,
   below,
   linkPullRequest,
 }: {
@@ -119,6 +120,8 @@ export function ThreadHead({
   crewShown?: number;
   /** Sizes the face's column, so titles line up down a list whose faces differ in width. */
   faceColumnClassName?: string;
+  /** False gives the title the whole width: the caller draws the face elsewhere. */
+  faceColumn?: boolean;
   /** Drawn under the labels, in the title's column. */
   below?: React.ReactNode;
 }): React.JSX.Element {
@@ -190,15 +193,17 @@ export function ThreadHead({
         'flex min-w-0 gap-2.5',
         wrapped ? 'items-start' : 'items-center',
       )}>
-      <span className={cn('flex shrink-0', faceColumnClassName)}>
-        <ThreadFace
-          look={identity.face}
-          slot={`${slot}-face`}
-          ringClassName={ringClassName}
-          size={faceSize}
-          crewShown={crewShown}
-        />
-      </span>
+      {faceColumn ? (
+        <span className={cn('flex shrink-0', faceColumnClassName)}>
+          <ThreadFace
+            look={identity.face}
+            slot={`${slot}-face`}
+            ringClassName={ringClassName}
+            size={faceSize}
+            crewShown={crewShown}
+          />
+        </span>
+      ) : null}
       <div className="flex min-w-0 flex-1 flex-col gap-1">
         <div
           className={cn(

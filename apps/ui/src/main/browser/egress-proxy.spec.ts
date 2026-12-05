@@ -40,6 +40,43 @@ const closeServer = (server: HttpServer | TcpServer): Promise<void> =>
     server.close(() => resolve());
   });
 
+const bindsOn = (
+  server: TcpServer,
+  port: number,
+  host: string,
+): Promise<boolean> =>
+  new Promise((resolve) => {
+    const onError = (): void => {
+      server.off('listening', onListening);
+      resolve(false);
+    };
+    const onListening = (): void => {
+      server.off('error', onError);
+      resolve(true);
+    };
+    server.once('error', onError);
+    server.once('listening', onListening);
+    server.listen(port, host);
+  });
+
+const PORTS_BELOW_EPHEMERAL = { from: 20000, to: 30000 };
+
+/** A port-0 server elsewhere in the suite can hold the same number on 127.0.0.1, which the proxy tries before ::1; ports below the ephemeral range are never handed out for port 0. */
+const listenOnV6Only = async (server: TcpServer): Promise<number> => {
+  const { from, to } = PORTS_BELOW_EPHEMERAL;
+  for (let port = from; port < to; port++) {
+    const v4Probe = createTcpServer();
+    if (!(await bindsOn(v4Probe, port, '127.0.0.1'))) {
+      continue;
+    }
+    await closeServer(v4Probe);
+    if (await bindsOn(server, port, '::1')) {
+      return port;
+    }
+  }
+  throw new Error(`no port in ${from}-${to} is free on both 127.0.0.1 and ::1`);
+};
+
 const closedPort = async (): Promise<number> => {
   const server = createTcpServer();
   const port = await listen(server);
@@ -231,9 +268,7 @@ describe('egress proxy, over real sockets', () => {
       socket.on('error', () => socket.destroy());
       socket.pipe(socket);
     });
-    v6.listen(0, '::1');
-    await once(v6, 'listening');
-    const v6Port = (v6.address() as AddressInfo).port;
+    const v6Port = await listenOnV6Only(v6);
     const tunnel = await sendConnect(proxy.port, `localhost:${v6Port}`);
     try {
       expect(tunnel.head).toMatch(/^HTTP\/1\.1 200 /);

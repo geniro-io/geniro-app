@@ -37,4 +37,14 @@ describe('askUserQuestionInstructions', () => {
       expect(text).not.toContain('genuinely theirs');
     },
   );
+
+  it.each([true, false])(
+    'answeringACall=%s: a question naming one of its pages must pass it, or the call is refused, and a CLI question naming one is refused there',
+    (answeringACall) => {
+      const text = askUserQuestionInstructions(answeringACall);
+
+      expect(text).toContain('must pass it, or the call is refused');
+      expect(text).toContain('one naming a page is refused there');
+    },
+  );
 });

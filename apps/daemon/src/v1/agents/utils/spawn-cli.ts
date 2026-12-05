@@ -157,6 +157,7 @@ export interface CliTurnOptions {
     allow: boolean,
     updatedInput?: unknown,
     option?: ApprovalOption,
+    denyMessage?: string,
   ) => string | undefined;
   /**
    * Encode a user message sent while THIS turn is still running, as the stdin
@@ -4497,9 +4498,15 @@ export function runCliSession(opts: CliSessionOptions): CliSession {
         // Looked up THROUGH the live set, never off {@link delegateWork}.
         return (workId === undefined ? null : delegateWork.get(workId)) ?? null;
       },
-      respondApproval: (id, allow, updatedInput, option) => {
+      respondApproval: (id, allow, updatedInput, option, denyMessage) => {
         const delivered = turnWrite(() =>
-          turnOptions.buildApprovalResponse?.(id, allow, updatedInput, option),
+          turnOptions.buildApprovalResponse?.(
+            id,
+            allow,
+            updatedInput,
+            option,
+            denyMessage,
+          ),
         );
         if (delivered) {
           // Answered, so it must not be re-held when this turn settles.

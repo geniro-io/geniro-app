@@ -24740,6 +24740,20 @@ describe("TeamExecutorService — geniro's own question tool", () => {
       },
     ];
 
+    const NAMING_INPUT = {
+      questions: [
+        { question: 'Ship the Launch plan?', options: [{ label: 'Yes' }] },
+      ],
+    };
+    const NAMING_CARD_QUESTIONS = [
+      {
+        question: 'Ship the Launch plan?',
+        header: null,
+        multiSelect: false,
+        options: [{ label: 'Yes', description: null, preview: null }],
+      },
+    ];
+
     function publish(
       itemDao: Pick<FakeItemDao, 'create'>,
       runId: string,
@@ -24957,6 +24971,183 @@ describe("TeamExecutorService — geniro's own question tool", () => {
         questions: expect.any(Array),
         attachments: [],
       });
+    });
+
+    it('refuses a member’s CLI question that names a page of the run, and writes no card', async () => {
+      const { service, claude, itemDao } = questionSetup();
+      const run = await service.startRun({
+        slug: 'q',
+        team: teamOf([member('a')], { name: 'q' }),
+        cwd: dir,
+        prompt: 'go',
+      });
+      await drain();
+      await publish(itemDao, run.id, 100, 'plan-page', 'Launch plan');
+
+      claude.starts[0]!.emit({
+        type: 'approval_request',
+        id: 'q-1',
+        toolName: 'AskUserQuestion',
+        input: NAMING_INPUT,
+        questions: NAMING_CARD_QUESTIONS,
+        requiresUserInteraction: true,
+      });
+      await drain();
+
+      expect(itemDao.items.some((i) => i.kind === 'approval_request')).toBe(
+        false,
+      );
+      expect(claude.starts[0]!.respondApproval).toHaveBeenCalledWith(
+        'q-1',
+        false,
+        undefined,
+        undefined,
+        expect.stringMatching(/Launch plan.*artifacts: \['plan-page'\]/),
+      );
+    });
+
+    it('writes the card of a member’s CLI question that names a page when geniro’s own tool is not on the turn', async () => {
+      const { service, claude, itemDao } = setup();
+      const run = await service.startRun({
+        slug: 'q',
+        team: teamOf([member('a')], { name: 'q' }),
+        cwd: dir,
+        prompt: 'go',
+      });
+      await drain();
+      await publish(itemDao, run.id, 100, 'plan-page', 'Launch plan');
+
+      claude.starts[0]!.emit({
+        type: 'approval_request',
+        id: 'q-5',
+        toolName: 'AskUserQuestion',
+        input: NAMING_INPUT,
+        questions: NAMING_CARD_QUESTIONS,
+        requiresUserInteraction: true,
+      });
+      await drain();
+
+      expect(itemDao.items.some((i) => i.kind === 'approval_request')).toBe(
+        true,
+      );
+      expect(claude.starts[0]!.respondApproval).not.toHaveBeenCalledWith(
+        'q-5',
+        false,
+        undefined,
+        undefined,
+        expect.any(String),
+      );
+    });
+
+    it('writes the card of a member’s CLI question that names no page, though its run published one', async () => {
+      const { service, claude, itemDao } = questionSetup();
+      const run = await service.startRun({
+        slug: 'q',
+        team: teamOf([member('a')], { name: 'q' }),
+        cwd: dir,
+        prompt: 'go',
+      });
+      await drain();
+      await publish(itemDao, run.id, 100, 'plan-page', 'Launch plan');
+
+      claude.starts[0]!.emit({
+        type: 'approval_request',
+        id: 'q-2',
+        toolName: 'AskUserQuestion',
+        input: { questions: PAGE_CARD_QUESTIONS },
+        questions: PAGE_CARD_QUESTIONS,
+        requiresUserInteraction: true,
+      });
+      await drain();
+
+      expect(cardPayload(itemDao)).toMatchObject({
+        questions: expect.any(Array),
+        attachments: [],
+      });
+      expect(claude.starts[0]!.respondApproval).not.toHaveBeenCalled();
+    });
+
+    it('denies a callee question that names a page of the run, and parks nothing on its caller', async () => {
+      const { service, claude, itemDao, callBroker } = questionSetup();
+      const run = await service.startRun({
+        slug: 'q',
+        team: teamOf([member('a'), member('callee')], { name: 'q' }),
+        cwd: dir,
+        prompt: 'go',
+      });
+      await drain();
+      await publish(itemDao, run.id, 100, 'plan-page', 'Launch plan');
+      const caller = claude.starts[0]!;
+      void callBroker.callAgent(run.id, 'a', {
+        title: 'why',
+        agent: 'callee',
+        message: 'work',
+      });
+      await drain();
+      const callee = claude.starts[1]!;
+
+      callee.emit({
+        type: 'approval_request',
+        id: 'q-named',
+        toolName: 'AskUserQuestion',
+        input: NAMING_INPUT,
+        questions: NAMING_CARD_QUESTIONS,
+        requiresUserInteraction: true,
+      });
+      await drain();
+
+      expect(callee.respondApproval).toHaveBeenCalledWith(
+        'q-named',
+        false,
+        undefined,
+        undefined,
+        expect.stringMatching(/Launch plan.*artifacts: \['plan-page'\]/),
+      );
+      expect(itemDao.items.some((i) => i.kind === 'call_question')).toBe(false);
+      completeTurn(callee, 'done');
+      completeTurn(caller, 'done');
+      await drain();
+    });
+
+    it('parks a callee question that names no page on its caller, as before', async () => {
+      const { service, claude, itemDao, callBroker } = questionSetup();
+      const run = await service.startRun({
+        slug: 'q',
+        team: teamOf([member('a'), member('callee')], { name: 'q' }),
+        cwd: dir,
+        prompt: 'go',
+      });
+      await drain();
+      await publish(itemDao, run.id, 100, 'plan-page', 'Launch plan');
+      const caller = claude.starts[0]!;
+      const sync = callBroker.callAgent(run.id, 'a', {
+        title: 'why',
+        agent: 'callee',
+        message: 'work',
+      });
+      await drain();
+      const callee = claude.starts[1]!;
+
+      callee.emit({
+        type: 'approval_request',
+        id: 'q-plain',
+        toolName: 'AskUserQuestion',
+        input: { questions: PAGE_CARD_QUESTIONS },
+        questions: PAGE_CARD_QUESTIONS,
+        requiresUserInteraction: true,
+      });
+      await drain();
+
+      expect(((await sync) as { status: string }).status).toBe('question');
+      expect(itemDao.items.some((i) => i.kind === 'call_question')).toBe(true);
+      expect(callee.respondApproval).not.toHaveBeenCalled();
+      callBroker.answerAgent(run.id, 'a', {
+        call_id: 'call-1',
+        answer: 'Postgres',
+      });
+      completeTurn(callee, 'done');
+      completeTurn(caller, 'done');
+      await drain();
     });
   });
 

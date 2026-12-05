@@ -2441,6 +2441,20 @@ describe('ChatService', () => {
         },
       ];
 
+      const NAMING_INPUT = {
+        questions: [
+          { question: 'Ship the Launch plan?', options: [{ label: 'Yes' }] },
+        ],
+      };
+      const NAMING_CARD_QUESTIONS = [
+        {
+          question: 'Ship the Launch plan?',
+          header: null,
+          multiSelect: false,
+          options: [{ label: 'Yes', description: null, preview: null }],
+        },
+      ];
+
       function publish(
         itemDao: Pick<FakeItemDao, 'create'>,
         runId: string,
@@ -2677,6 +2691,107 @@ describe('ChatService', () => {
 
         expect(cardPayload(itemDao)).not.toHaveProperty('attachments');
         expect(cardPayload(itemDao)).not.toHaveProperty('moreAttachments');
+      });
+
+      it('refuses a CLI question that names a page its run published, and raises no card', async () => {
+        const { service, claude, itemDao } = setup();
+        const run = await service.createChat({ agentKind: 'claude', cwd: dir });
+        await publish(itemDao, run.id, 1, 'plan-page', 'Launch plan');
+        await service.sendMessage(run.id, 'hi');
+
+        claude.emit({
+          type: 'approval_request',
+          id: 'q-1',
+          toolName: 'AskUserQuestion',
+          input: NAMING_INPUT,
+          questions: NAMING_CARD_QUESTIONS,
+          requiresUserInteraction: true,
+        });
+        await drain();
+
+        expect(
+          itemDao.items.some((item) => item.kind === 'approval_request'),
+        ).toBe(false);
+        expect(claude.handles[0]!.respondApproval).toHaveBeenCalledWith(
+          'q-1',
+          false,
+          undefined,
+          undefined,
+          expect.stringMatching(/Launch plan.*artifacts: \['plan-page'\]/),
+        );
+      });
+
+      it('writes the card of a plan-mode CLI question that names a page, since plan mode refuses geniro’s own tool', async () => {
+        const { service, claude, itemDao } = setup();
+        const run = await service.createChat({
+          agentKind: 'claude',
+          cwd: dir,
+          approval: 'plan',
+        });
+        await publish(itemDao, run.id, 1, 'plan-page', 'Launch plan');
+        await service.sendMessage(run.id, 'hi');
+
+        claude.emit({
+          type: 'approval_request',
+          id: 'q-2',
+          toolName: 'AskUserQuestion',
+          input: NAMING_INPUT,
+          questions: NAMING_CARD_QUESTIONS,
+          requiresUserInteraction: true,
+        });
+        await drain();
+
+        expect(cardPayload(itemDao)).toMatchObject({
+          questions: expect.any(Array),
+          attachments: [],
+        });
+        expect(claude.handles[0]!.respondApproval).not.toHaveBeenCalled();
+      });
+
+      it('writes the card of a CLI question that names a page when geniro’s own tool is not on the turn', async () => {
+        const { service, claude, itemDao } = setup({ port: null });
+        const run = await service.createChat({ agentKind: 'claude', cwd: dir });
+        await publish(itemDao, run.id, 1, 'plan-page', 'Launch plan');
+        await service.sendMessage(run.id, 'hi');
+
+        claude.emit({
+          type: 'approval_request',
+          id: 'q-4',
+          toolName: 'AskUserQuestion',
+          input: NAMING_INPUT,
+          questions: NAMING_CARD_QUESTIONS,
+          requiresUserInteraction: true,
+        });
+        await drain();
+
+        expect(cardPayload(itemDao)).toMatchObject({
+          questions: expect.any(Array),
+          attachments: [],
+        });
+        expect(claude.handles[0]!.respondApproval).not.toHaveBeenCalled();
+      });
+
+      it('writes the card of a CLI question that names no page, though its run published one', async () => {
+        const { service, claude, itemDao } = setup();
+        const run = await service.createChat({ agentKind: 'claude', cwd: dir });
+        await publish(itemDao, run.id, 1, 'plan-page', 'Launch plan');
+        await service.sendMessage(run.id, 'hi');
+
+        claude.emit({
+          type: 'approval_request',
+          id: 'q-3',
+          toolName: 'AskUserQuestion',
+          input: QUESTION_INPUT,
+          questions: CARD_QUESTIONS,
+          requiresUserInteraction: true,
+        });
+        await drain();
+
+        expect(cardPayload(itemDao)).toMatchObject({
+          questions: expect.any(Array),
+          attachments: [],
+        });
+        expect(claude.handles[0]!.respondApproval).not.toHaveBeenCalled();
       });
     });
 

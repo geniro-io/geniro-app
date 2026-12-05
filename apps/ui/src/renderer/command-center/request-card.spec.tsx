@@ -116,12 +116,77 @@ describe('RequestCard', () => {
         '[data-slot="question-attachment-chip"]',
       ),
     ];
-    expect(chips.map((chip) => chip.textContent)).toEqual(['Q2 page']);
+    expect(chips.map((chip) => chip.textContent)).toEqual(['Q2 pagev1']);
     expect(document.querySelector('iframe')).toBeNull();
 
     act(() => chips[0]!.click());
 
     expect(document.querySelector('iframe')).not.toBeNull();
+  });
+
+  it('draws a chip for each page a question attached, in the order it names them', async () => {
+    const reader = stubThreadContextReader(vi.fn().mockResolvedValue([]), {
+      artifacts: () =>
+        Promise.resolve([
+          {
+            artifactId: 'q2-page',
+            version: 1,
+            title: 'Q2 page',
+            summary: null,
+            key: 'k',
+          },
+          {
+            artifactId: 'notes-page',
+            version: 1,
+            title: 'Notes page',
+            summary: null,
+            key: 'k2',
+          },
+        ]),
+    });
+
+    await act(async () => {
+      root.render(
+        <ThreadContextReaderContext.Provider value={reader}>
+          <RequestCard
+            request={openRequest('thread-q2', 'q-1', {
+              toolName: 'ask_user_question',
+              input: { questions: PICTURE_QUESTIONS },
+              questions: PICTURE_QUESTIONS,
+              attachments: [
+                {
+                  kind: 'artifact',
+                  artifactId: 'notes-page',
+                  title: 'Notes page',
+                  version: 1,
+                },
+                {
+                  kind: 'artifact',
+                  artifactId: 'q2-page',
+                  title: 'Q2 page',
+                  version: 1,
+                },
+              ],
+            })}
+            onAnswer={vi.fn()}
+          />
+        </ThreadContextReaderContext.Provider>,
+      );
+      await new Promise((resolve) => {
+        setTimeout(resolve, 0);
+      });
+    });
+
+    const chips = [
+      ...container.querySelectorAll<HTMLButtonElement>(
+        '[data-slot="question-attachment-chip"]',
+      ),
+    ];
+    expect(chips.map((chip) => chip.textContent)).toEqual([
+      'Notes pagev1',
+      'Q2 pagev1',
+    ]);
+    expect(document.querySelector('iframe')).toBeNull();
   });
 
   it("names the script a code-mode call's approval belongs to, from the row's scriptPurpose", () => {

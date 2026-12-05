@@ -64,6 +64,7 @@ export interface ClaudeTurnDriverDeps {
     allow: boolean,
     updatedInput?: unknown,
     option?: ApprovalOption,
+    denyMessage?: string,
   ) => string | undefined;
   /** Sink for the gate's account of itself; silent by default. */
   logger?: { warn(message: string): void; debug?(message: string): void };
@@ -801,12 +802,14 @@ export class ClaudeTurnDriver implements TurnDriver {
     allow: boolean,
     updatedInput?: unknown,
     option?: ApprovalOption,
+    denyMessage?: string,
   ): string | undefined {
     return this.deps.buildApprovalResponse(
       id,
       allow,
       this.questionLeadIn.withNotice(id, allow, updatedInput),
       option,
+      denyMessage,
     );
   }
 

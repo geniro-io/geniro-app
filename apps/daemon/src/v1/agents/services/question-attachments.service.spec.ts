@@ -185,4 +185,72 @@ describe('QuestionAttachmentsService (in-memory sqlite)', () => {
       published: [],
     });
   });
+
+  it('names the run’s pages its words name, leaving out the ones passed', async () => {
+    await write(1, 'show_artifact', page('plan-page', 'Launch plan'));
+    await write(2, 'show_artifact', page('chart-page', 'Quarterly chart'));
+    const words = {
+      questions: asks('Ship the Launch plan or the Quarterly chart?'),
+    };
+
+    expect(
+      (await service.namedPagesLeftOut(RUN, words, ['plan-page'])).map(
+        (p) => p.artifactId,
+      ),
+    ).toEqual(['chart-page']);
+    expect(
+      (await service.namedPagesLeftOut(RUN, words)).map((p) => p.artifactId),
+    ).toEqual(['chart-page', 'plan-page']);
+  });
+
+  it('names no page and does not throw when the run’s pages cannot be read', async () => {
+    await write(1, 'show_artifact', page('plan-page', 'Launch plan'));
+    const words = { questions: asks('Ship the Launch plan?') };
+    vi.spyOn(artifacts, 'read').mockRejectedValueOnce(
+      new Error('the page listing is gone'),
+    );
+
+    await expect(service.namedPagesLeftOut(RUN, words)).resolves.toEqual([]);
+    expect(
+      (await service.namedPagesLeftOut(RUN, words)).map((p) => p.artifactId),
+    ).toEqual(['plan-page']);
+  });
+
+  it('refuses a CLI question only when its words name a page of the run, and says which', async () => {
+    await write(1, 'show_artifact', page('plan-page', 'Launch plan'));
+    const ask = (questions: ReturnType<typeof asks> | undefined) =>
+      service.cliQuestionRefusal(RUN, {
+        questions,
+        hostQuestionToolReason: null,
+        hostToolCallable: true,
+      });
+
+    expect(await ask(undefined)).toBeNull();
+    expect(await ask([])).toBeNull();
+    expect(await ask(asks('Which colour?'))).toBeNull();
+
+    const refusal = await ask(asks('Ship the Launch plan?'));
+    expect(refusal).toContain("«Launch plan» ('plan-page')");
+    expect(refusal).toContain("artifacts: ['plan-page']");
+  });
+
+  it('raises the card of a page-naming CLI question when geniro’s own tool cannot take it instead', async () => {
+    await write(1, 'show_artifact', page('plan-page', 'Launch plan'));
+    const questions = asks('Ship the Launch plan?');
+
+    expect(
+      await service.cliQuestionRefusal(RUN, {
+        questions,
+        hostQuestionToolReason: null,
+        hostToolCallable: false,
+      }),
+    ).toBeNull();
+    expect(
+      await service.cliQuestionRefusal(RUN, {
+        questions,
+        hostQuestionToolReason: 'this CLI has no question tool of its own',
+        hostToolCallable: true,
+      }),
+    ).toBeNull();
+  });
 });

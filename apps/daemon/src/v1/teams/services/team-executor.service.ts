@@ -7922,6 +7922,26 @@ export class TeamExecutorService
                 `interactive control_request for unrecognized tool '${event.toolName}' on ${node.id} — kept on the approval path, not bridged to the caller`,
               );
             }
+            const refusal = isQuestion
+              ? await this.questionAttachments?.cliQuestionRefusal(runId, {
+                  questions: event.questions,
+                  hostQuestionToolReason:
+                    adapter.getConfig().hostQuestionToolReason,
+                  // A member never runs in plan mode.
+                  hostToolCallable:
+                    this.userQuestions?.canAsk(runId, caller) === true,
+                })
+              : null;
+            if (typeof refusal === 'string') {
+              handle.respondApproval(
+                event.id,
+                false,
+                undefined,
+                undefined,
+                refusal,
+              );
+              return;
+            }
             if (callContext && isQuestion && !asksForSecret(event.questions)) {
               // A call-initiated callee's question goes to its CALLER (the
               // M4 Q&A bridge) — never to a renderer card. The broker parks

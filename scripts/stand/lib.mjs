@@ -525,6 +525,45 @@ export const pause = (ms) => new Promise((done) => setTimeout(done, ms));
 
 export const CDP_TIMEOUT_MS = 15_000;
 
+/**
+ * The page-side probe behind `cdp.mjs click`: scroll the first match into
+ * view, then read its centre again until it holds still across reads, so a
+ * layout that moves after the scroll (a transcript snapping back to its last
+ * message) is not clicked where the element used to be. Resolves to the point
+ * to press, `{ covered }` when every match is under something, or null.
+ */
+export function clickTargetProbe(finder) {
+  return `(async () => {
+  const candidates = (${finder})();
+  const frame = () => new Promise((done) => requestAnimationFrame(() => setTimeout(done, ${CLICK_SETTLE_STEP_MS})));
+  const centre = (el) => {
+    const r = el.getBoundingClientRect();
+    return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
+  };
+  let covered = null;
+  for (const el of candidates) {
+    el.scrollIntoView({ block: 'center', inline: 'center' });
+    let at = centre(el);
+    let still = 0;
+    for (let read = 0; read < ${CLICK_SETTLE_READS} && still < 2; read += 1) {
+      await frame();
+      const next = centre(el);
+      still = Math.abs(next.x - at.x) < 0.5 && Math.abs(next.y - at.y) < 0.5 ? still + 1 : 0;
+      at = next;
+    }
+    const top = document.elementFromPoint(at.x, at.y);
+    if (top && (el === top || el.contains(top))) {
+      return { x: at.x, y: at.y, tag: el.tagName.toLowerCase() };
+    }
+    covered ??= top ? (top.closest('[role="dialog"]')?.getAttribute('aria-label') ?? top.tagName.toLowerCase() + (top.className ? '.' + String(top.className).split(' ')[0] : '')) : 'nothing';
+  }
+  return covered === null ? null : { covered };
+})()`;
+}
+
+export const CLICK_SETTLE_STEP_MS = 50;
+export const CLICK_SETTLE_READS = 40;
+
 export const isRendererTarget = (target) =>
   target.type === 'page' &&
   (target.url.startsWith('http://localhost:') ||

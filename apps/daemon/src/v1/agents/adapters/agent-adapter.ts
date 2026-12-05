@@ -2532,8 +2532,14 @@ export abstract class AgentAdapter {
   protected createTurnDriver(_input: AgentTurnInput): TurnDriver {
     return {
       onMessage: (obj) => this.mapMessage(obj),
-      buildApprovalResponse: (id, allow, updatedInput, option) =>
-        this.buildApprovalResponse(id, allow, updatedInput, option),
+      buildApprovalResponse: (id, allow, updatedInput, option, denyMessage) =>
+        this.buildApprovalResponse(
+          id,
+          allow,
+          updatedInput,
+          option,
+          denyMessage,
+        ),
     };
   }
 
@@ -2542,6 +2548,7 @@ export abstract class AgentAdapter {
     _allow: boolean,
     _updatedInput?: unknown,
     _option?: ApprovalOption,
+    _denyMessage?: string,
   ): string | undefined {
     return undefined;
   }
@@ -3242,8 +3249,20 @@ export abstract class AgentAdapter {
           stdinPayload: modeLine
             ? `${modeLine}${stdinPayload ?? ''}`
             : stdinPayload,
-          buildApprovalResponse: (id, allow, updatedInput, option) =>
-            driver.buildApprovalResponse?.(id, allow, updatedInput, option),
+          buildApprovalResponse: (
+            id,
+            allow,
+            updatedInput,
+            option,
+            denyMessage,
+          ) =>
+            driver.buildApprovalResponse?.(
+              id,
+              allow,
+              updatedInput,
+              option,
+              denyMessage,
+            ),
           buildFollowUpPayload: (message) => this.buildFollowUpPayload(message),
           followUpConsumptionReported:
             this.getConfig().followUp.consumptionReported,

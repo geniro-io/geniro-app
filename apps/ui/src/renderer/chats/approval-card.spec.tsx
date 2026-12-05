@@ -3293,6 +3293,13 @@ describe("a question the thread asked, on the thread's own card", () => {
     summary: null,
     key: 'k',
   };
+  const NOTES = {
+    artifactId: 'notes',
+    version: 1,
+    title: 'Notes',
+    summary: null,
+    key: 'k2',
+  };
 
   async function flush(): Promise<void> {
     await act(async () => {
@@ -3357,6 +3364,103 @@ describe("a question the thread asked, on the thread's own card", () => {
     expect(
       el.querySelectorAll('[data-slot="question-attachment-chip"]'),
     ).toHaveLength(0);
+  });
+
+  it('draws a chip for each page a question row attached, in the order the question names them', async () => {
+    const reader = stubThreadContextReader(() => Promise.resolve([]), {
+      artifacts: () => Promise.resolve([PLAN, NOTES]),
+    });
+    const el = render(
+      <ThreadContextReaderContext.Provider value={reader}>
+        <ApprovalCard
+          toolName="ask_user_question"
+          input={{ questions: QUESTIONS }}
+          questions={QUESTIONS}
+          verdict={null}
+          onRespond={vi.fn()}
+          runId="thread-1"
+          attached={{
+            attachments: [
+              {
+                kind: 'artifact',
+                artifactId: 'notes',
+                title: 'Notes',
+                version: 1,
+              },
+              {
+                kind: 'artifact',
+                artifactId: 'plan',
+                title: 'Plan',
+                version: 1,
+              },
+            ],
+          }}
+        />
+      </ThreadContextReaderContext.Provider>,
+    );
+    await flush();
+
+    const chips = [
+      ...el.querySelectorAll<HTMLElement>(
+        '[data-slot="question-attachment-chip"]',
+      ),
+    ];
+    expect(chips.map((chip) => chip.getAttribute('aria-label'))).toEqual([
+      'Notes, version 1',
+      'Plan, version 1',
+    ]);
+    expect(el.querySelector('iframe')).toBeNull();
+  });
+
+  it('keeps the page chips of an answered question once it is folded', async () => {
+    const reader = stubThreadContextReader(() => Promise.resolve([]), {
+      artifacts: () => Promise.resolve([PLAN, NOTES]),
+    });
+    const el = render(
+      <ThreadContextReaderContext.Provider value={reader}>
+        <ApprovalCard
+          toolName="ask_user_question"
+          input={{ questions: QUESTIONS }}
+          questions={QUESTIONS}
+          verdict={true}
+          answer="Redis"
+          onRespond={vi.fn()}
+          runId="thread-1"
+          attached={{
+            attachments: [
+              {
+                kind: 'artifact',
+                artifactId: 'plan',
+                title: 'Plan',
+                version: 1,
+              },
+              {
+                kind: 'artifact',
+                artifactId: 'notes',
+                title: 'Notes',
+                version: 1,
+              },
+            ],
+          }}
+        />
+      </ThreadContextReaderContext.Provider>,
+    );
+    await flush();
+
+    expect(
+      el
+        .querySelector('[data-slot="question-card-toggle"]')
+        ?.getAttribute('aria-expanded'),
+    ).toBe('false');
+    const chips = [
+      ...el.querySelectorAll<HTMLElement>(
+        '[data-slot="question-attachment-chip"]',
+      ),
+    ];
+    expect(chips.map((chip) => chip.getAttribute('aria-label'))).toEqual([
+      'Plan, version 1',
+      'Notes, version 1',
+    ]);
   });
 });
 

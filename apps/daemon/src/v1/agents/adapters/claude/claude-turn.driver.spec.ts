@@ -590,6 +590,7 @@ describe('the driver’s other half is the stateless default', () => {
       true,
       { a: 1 },
       undefined,
+      undefined,
     );
     // A picked option reaches the encoder too, or "this session" is lost.
     driver.buildApprovalResponse('id-2', true, { a: 1 }, option);
@@ -598,6 +599,22 @@ describe('the driver’s other half is the stateless default', () => {
       true,
       { a: 1 },
       option,
+      undefined,
+    );
+    // A deny the daemon decided keeps its words, or the agent reads "the user denied it".
+    driver.buildApprovalResponse(
+      'id-3',
+      false,
+      undefined,
+      undefined,
+      'Not asked',
+    );
+    expect(buildApprovalResponse).toHaveBeenLastCalledWith(
+      'id-3',
+      false,
+      undefined,
+      undefined,
+      'Not asked',
     );
   });
 });

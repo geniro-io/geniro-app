@@ -2755,6 +2755,7 @@ export class ClaudeAdapter extends AgentAdapter {
     allow: boolean,
     updatedInput?: unknown,
     option?: ApprovalOption,
+    denyMessage?: string,
   ): string {
     // A picked "this session" / "always" option carries the permission updates
     // claude suggested on the request; a one-time allow carries none, so an
@@ -2771,7 +2772,7 @@ export class ClaudeAdapter extends AgentAdapter {
               updatedInput: updatedInput ?? {},
               ...(updatedPermissions === null ? {} : { updatedPermissions }),
             }
-          : { behavior: 'deny', message: CLAUDE_DENY_MESSAGE },
+          : { behavior: 'deny', message: denyMessage ?? CLAUDE_DENY_MESSAGE },
       },
     })}\n`;
   }
@@ -2939,20 +2940,27 @@ export class ClaudeAdapter extends AgentAdapter {
             questionLeadIn.observe(obj, mapMessage(obj)),
           );
         },
-        buildApprovalResponse: (id, allow, updatedInput, option) =>
+        buildApprovalResponse: (id, allow, updatedInput, option, denyMessage) =>
           driver.buildApprovalResponse?.(
             id,
             allow,
             questionLeadIn.withNotice(id, allow, updatedInput),
             option,
+            denyMessage,
           ),
       };
     }
     return new ClaudeTurnDriver({
       requestedModel: input.model,
       mapMessage,
-      buildApprovalResponse: (id, allow, updatedInput, option) =>
-        this.buildApprovalResponse(id, allow, updatedInput, option),
+      buildApprovalResponse: (id, allow, updatedInput, option, denyMessage) =>
+        this.buildApprovalResponse(
+          id,
+          allow,
+          updatedInput,
+          option,
+          denyMessage,
+        ),
       logger: this.options.logger,
       delegateSettler,
       assignedSessionId,

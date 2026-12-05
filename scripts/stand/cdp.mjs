@@ -1,7 +1,12 @@
 #!/usr/bin/env node
 import { writeFileSync } from 'node:fs';
 
-import { cdpSession, isRendererTarget, pageTargets } from './lib.mjs';
+import {
+  cdpSession,
+  clickTargetProbe,
+  isRendererTarget,
+  pageTargets,
+} from './lib.mjs';
 
 const USAGE = `usage: node scripts/stand/cdp.mjs <cdp port> [tab <n>] [width <px>[x<px>]] <command>
   eval '<js>'            print the value of an expression (promises awaited)
@@ -80,23 +85,6 @@ async function pointerClick(call, box) {
   });
 }
 
-const boxOf = (finder) => `(() => {
-  const candidates = (${finder})();
-  let covered = null;
-  for (const el of candidates) {
-    el.scrollIntoView({ block: 'center', inline: 'center' });
-    const r = el.getBoundingClientRect();
-    const x = r.left + r.width / 2;
-    const y = r.top + r.height / 2;
-    const top = document.elementFromPoint(x, y);
-    if (top && (el === top || el.contains(top))) {
-      return { x, y, tag: el.tagName.toLowerCase() };
-    }
-    covered ??= top ? (top.closest('[role="dialog"]')?.getAttribute('aria-label') ?? top.tagName.toLowerCase() + (top.className ? '.' + String(top.className).split(' ')[0] : '')) : 'nothing';
-  }
-  return covered === null ? null : { covered };
-})()`;
-
 const SETTLE_MS = 1200;
 
 const SETTLE = `new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(done, ${SETTLE_MS}))))`;
@@ -139,7 +127,9 @@ async function run({ call, evaluate }, command, args) {
     case 'text-click': {
       if (!args[0]) throw new Error(`${command} needs an argument`);
       const box = await evaluate(
-        boxOf(command === 'click' ? cssFinder(args[0]) : textFinder(args[0])),
+        clickTargetProbe(
+          command === 'click' ? cssFinder(args[0]) : textFinder(args[0]),
+        ),
       );
       if (!box)
         throw new Error(

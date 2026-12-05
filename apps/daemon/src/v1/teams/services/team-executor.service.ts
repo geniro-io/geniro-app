@@ -5752,6 +5752,7 @@ export class TeamExecutorService
      * context.
      */
     const liveConversations = new Map<string, number>();
+    const cardsBeingKept = new Set<string>();
     const parkedLeadTurns = new Map<string, ParkedLeadTurn>();
     const retainConversation = (caller: string): void => {
       this.cacheKeepAlive?.stop(runId, caller);
@@ -8657,6 +8658,7 @@ export class TeamExecutorService
           return;
         }
         const parked = standingQuestions.handOver(newest.key);
+        cardsBeingKept.add(node.id);
         void cards
           .ask(runId, node.id, asked.questions, asked.title, newest.requestId)
           .catch((err: unknown): HostQuestionOutcome => {
@@ -8667,7 +8669,14 @@ export class TeamExecutorService
             return { status: 'unavailable', reason: TURN_ENDED_UNANSWERED };
           })
           .then((outcome) => {
+            cardsBeingKept.delete(node.id);
             parked?.(outcome);
+            if (
+              outcome.status !== 'posted' &&
+              !liveConversations.has(node.id)
+            ) {
+              this.callBroker.drainCaller(runId, node.id);
+            }
           });
       };
       if (disposeQuestions !== null) {
@@ -11266,6 +11275,17 @@ export class TeamExecutorService
           // Per CONVERSATION: a member's callee turns say nothing about whether
           // its own conversation — or another call's — has a turn to answer in.
           isNodeLive: (caller) => liveConversations.has(caller),
+          standsOnUserCard: (caller) =>
+            callerConversationOf(caller) === null &&
+            (cardsBeingKept.has(caller) ||
+              this.approvals
+                .listByRun(runId)
+                .some(
+                  (entry) =>
+                    entry.memberId === caller &&
+                    entry.deferred === true &&
+                    entry.toolName === HOST_QUESTION_TOOL,
+                )),
           tellLiveNode: (caller, prompt, redeliver) => {
             const node = agentNodeOfConversation(caller);
             if (

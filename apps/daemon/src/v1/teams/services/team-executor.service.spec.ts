@@ -25203,6 +25203,114 @@ describe("TeamExecutorService — geniro's own question tool", () => {
     ).toBe(false);
   });
 
+  /** A callee's question the lead was told, its lead then ending its turn with its own card up. */
+  async function callerWithTold(
+    ask: () => Promise<
+      { status: 'posted' } | { status: 'unavailable'; reason: string }
+    >,
+  ) {
+    const harness = questionSetup();
+    const { service, cursor, claude, callBroker } = harness;
+    service.useMemberQuestionCards({
+      ask,
+      retireForUserMessage: async () => {},
+    });
+    cursor.holdsQuestionCallsOpen = true;
+    const run = await service.startRun({
+      slug: 'q',
+      team: teamOf([member('a', { agent: 'cursor-agent' }), member('b')], {
+        name: 'q',
+      }),
+      cwd: dir,
+      prompt: 'go',
+    });
+    await drain();
+    await callBroker.callAgent(run.id, 'a', {
+      title: 'build',
+      agent: 'b',
+      message: 'build it',
+      mode: 'async',
+    });
+    await drain();
+    claude.starts[0]!.emit({
+      type: 'approval_request',
+      id: 'q-1',
+      toolName: 'AskUserQuestion',
+      input: {
+        questions: [
+          {
+            question: 'Which source?',
+            header: 'Source',
+            options: [{ label: 'Docs' }, { label: 'Code' }],
+            multiSelect: false,
+          },
+        ],
+      },
+      requiresUserInteraction: true,
+    });
+    await drain();
+    completeTurn(cursor.starts[0]!, 'Waiting on b.');
+    await drain();
+    expect(cursor.starts).toHaveLength(2);
+    return { ...harness, run };
+  }
+
+  const orphanedAnswers = (itemDao: {
+    items: { kind: string; payload: unknown }[];
+  }): boolean =>
+    itemDao.items.some(
+      (item) =>
+        item.kind === 'call_answer' &&
+        String(item.payload).includes('orphaned'),
+    );
+
+  it('on a CLI that holds the call open, does not orphan a question its caller was told while the caller’s own card stands', async () => {
+    let settle: (outcome: { status: 'posted' }) => void = () => undefined;
+    const { userQuestions, cursor, itemDao, run } = await callerWithTold(
+      () =>
+        new Promise((resolve) => {
+          settle = resolve;
+        }),
+    );
+    const card = userQuestions.ask(run.id, 'a', QUESTIONS, 'Storage');
+    await drain();
+    completeTurn(cursor.starts[1]!, 'Waiting for your answer on the card.');
+    await drain();
+
+    expect(orphanedAnswers(itemDao)).toBe(false);
+    settle({ status: 'posted' });
+    await drain();
+    expect(await card).toEqual({ status: 'posted' });
+  });
+
+  it.each([
+    [
+      'refuses it',
+      async () => ({
+        status: 'unavailable' as const,
+        reason: 'another question stands',
+      }),
+    ],
+    [
+      'fails',
+      async (): Promise<never> => {
+        throw new Error('disk full');
+      },
+    ],
+  ])(
+    'on a CLI that holds the call open, orphans the question its caller was told when the card its turn handed over %s',
+    async (_label, ask) => {
+      const { userQuestions, cursor, itemDao, run } = await callerWithTold(ask);
+      const card = userQuestions.ask(run.id, 'a', QUESTIONS, 'Storage');
+      await drain();
+      completeTurn(cursor.starts[1]!, 'Waiting for your answer on the card.');
+      await drain();
+
+      expect(orphanedAnswers(itemDao)).toBe(true);
+      expect(await card).toMatchObject({ status: 'unavailable' });
+    },
+  );
+
   it.each([
     [
       'refuses it',

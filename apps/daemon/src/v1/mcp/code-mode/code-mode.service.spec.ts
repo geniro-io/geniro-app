@@ -144,6 +144,40 @@ describe('CodeModeService', () => {
     expect(delivered[0]).toContain('drawn');
   });
 
+  it('does not tell the agent a handed-back call’s result again once its answer reaches the agent as a message of its own', async () => {
+    const { service, delivered } = setup({ toolCallDeadlineMs: () => 500 });
+    let answer: (result: McpToolResult) => void = () => undefined;
+    const card = new FakeTool(
+      'ask_user_question',
+      () =>
+        new Promise<McpToolResult>((resolve) => {
+          answer = resolve;
+        }),
+    );
+    const waiting = await service.execute(
+      'const end = Date.now() + 700; while (Date.now() < end) {} await geniro.ask_user_question({}); return "late";',
+      context(),
+      [card],
+    );
+    expect(answerOf(waiting)).toMatchObject({
+      error: { kind: 'waiting' },
+    });
+    answer({
+      content: [{ type: 'text', text: 'the verdict is on its way' }],
+      isError: false,
+      answerFollows: true,
+    });
+
+    const chart = new FakeTool('show_chart', ok('drawn'));
+    await service.execute(
+      'const end = Date.now() + 700; while (Date.now() < end) {} await geniro.show_chart({}); return "late";',
+      context(),
+      [chart],
+    );
+    await expect.poll(() => delivered).toHaveLength(1);
+    expect(delivered[0]).toContain('geniro.show_chart');
+  });
+
   it('keeps the logs it returns within the output limit', async () => {
     const { service } = setup({ toolOutputLimitChars: () => 1_000 });
     const result = await service.execute(

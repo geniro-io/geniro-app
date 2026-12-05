@@ -36,6 +36,8 @@ export type McpToolResult = {
   images?: McpToolImage[];
   /** Set when the call failed inside geniro (storage, the database, a bridge) rather than being refused, whether or not the answer is worded as an error; never sent to the agent. */
   failure?: HostToolFailure;
+  /** Set on a card's answer: the verdict reaches the agent as a message of its own, so a code-mode script that handed its call back is not told the outcome too. Never sent on the wire. */
+  answerFollows?: true;
 };
 
 /** WHO a listing is for: one member of one run, in one of its conversations. */

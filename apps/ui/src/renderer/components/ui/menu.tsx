@@ -1,8 +1,9 @@
-import { Check, ChevronRight } from 'lucide-react';
+import { Check, ChevronLeft, ChevronRight } from 'lucide-react';
 import * as React from 'react';
 
 import type { ProfileColor } from '../../../shared/contracts';
 import { useReportOverlayOpen } from '../browser-occlusion';
+import { useLatestCallback } from '../use-latest-callback';
 import { pointOf, useRowHoverGrace } from '../use-pointer-grace';
 import { counterZoomStyle } from './css-zoom';
 import { closeOnFrameFocus } from './frame-focus';
@@ -176,14 +177,15 @@ function placeRects(trigger: HTMLElement): {
  * first of four sides that is inside the window and clear of every panel above
  * it — right of the panel that holds its row, left of it, then right of the
  * whole stack, then left of the whole stack. Only when none fits does it take
- * the roomier side of the holder, pulled into the window.
+ * the roomier side of the holder, pulled into the window, and say so with
+ * `clear: false`.
  */
 function submenuLeft(
   { holder, above }: { holder: DOMRect; above: DOMRect[] },
   width: number,
   top: number,
   bottom: number,
-): number {
+): { left: number; clear: boolean } {
   const rightOf = holder.right + TRIGGER_GAP;
   const leftOf = holder.left - TRIGGER_GAP - width;
   const clear = (left: number): boolean =>
@@ -206,7 +208,7 @@ function submenuLeft(
     stackLeft - TRIGGER_GAP - width,
   ].find(clear);
   if (fits !== undefined) {
-    return fits;
+    return { left: fits, clear: true };
   }
   const roomRight = window.innerWidth - holder.right - TRIGGER_GAP;
   const roomLeft = holder.left - TRIGGER_GAP;
@@ -214,7 +216,15 @@ function submenuLeft(
     roomLeft > roomRight
       ? leftOf
       : Math.min(rightOf, window.innerWidth - VIEWPORT_MARGIN - width);
-  return Math.max(VIEWPORT_MARGIN, pulled);
+  return { left: Math.max(VIEWPORT_MARGIN, pulled), clear: false };
+}
+
+/** A panel `width` wide laid over `holder`, kept inside the window. */
+function replacingLeft(holder: DOMRect, width: number): number {
+  return Math.max(
+    VIEWPORT_MARGIN,
+    Math.min(holder.left, window.innerWidth - VIEWPORT_MARGIN - width),
+  );
 }
 
 /**
@@ -241,6 +251,8 @@ export function Menu({
   onSelect,
   onClose,
   onCloseSubmenu,
+  backLabel,
+  onReplaceParent,
   labelledBy,
   id,
   className,
@@ -290,6 +302,14 @@ export function Menu({
    * navigate back to where they were.
    */
   onCloseSubmenu?: () => void;
+  /** The row that opened this level, named on the back row a replacing level shows. */
+  backLabel?: string;
+  /**
+   * Given only to a second level opened from a menu panel: told whether this
+   * level is laid OVER that panel, which it is when no side of it has room (a
+   * phone). The parent hides itself while it is, so one panel shows at a time.
+   */
+  onReplaceParent?: (replacing: boolean) => void;
   labelledBy?: string;
   /** Ties this panel to the row that opened it, via that row's `aria-controls`. */
   id?: string;
@@ -348,6 +368,14 @@ export function Menu({
    * of opening, so it is already there when the child mounts.
    */
   const [submenuFor, setSubmenuFor] = React.useState<string | null>(null);
+  /** The submenu, by value, that is laid over this panel instead of beside it. */
+  const [replacedBy, setReplacedBy] = React.useState<string | null>(null);
+  /** This level is laid over the panel that opened it (see {@link onReplaceParent}). */
+  const [replacing, setReplacing] = React.useState(false);
+  const handleReplaceParent = useLatestCallback(
+    (replace: boolean) => setReplacedBy(replace ? submenuFor : null),
+    [submenuFor],
+  );
   const submenuTriggerRef = React.useRef<HTMLElement | null>(null);
   /** What the open row's `aria-controls` points at — one panel at a time. */
   const submenuPanelId = React.useId();
@@ -476,14 +504,27 @@ export function Menu({
           overhang > 0
             ? Math.max(VIEWPORT_MARGIN, currentTop - overhang)
             : currentTop;
-        const left = submenuLeft(
-          placeRects(trigger),
-          rect.width,
-          top,
-          top + rect.height,
-        );
-        if (top !== box.top || left !== box.left) {
-          setBox({ ...box, left, top });
+        const rects = placeRects(trigger);
+        const beside = submenuLeft(rects, rect.width, top, top + rect.height);
+        const replace = !beside.clear && onReplaceParent !== undefined;
+        const nextTop = replace
+          ? Math.max(
+              VIEWPORT_MARGIN,
+              Math.min(
+                rects.holder.top,
+                window.innerHeight - VIEWPORT_MARGIN - rect.height,
+              ),
+            )
+          : top;
+        const left = replace
+          ? replacingLeft(rects.holder, rect.width)
+          : beside.left;
+        if (replace !== replacing) {
+          setReplacing(replace);
+          onReplaceParent?.(replace);
+        }
+        if (nextTop !== box.top || left !== box.left) {
+          setBox({ ...box, left, top: nextTop });
           return;
         }
       }
@@ -509,7 +550,7 @@ export function Menu({
     const room = flip ? otherRoom : requestedRoom;
     setFlippedVertically(flip);
     setMaxHeight(rect.height > room ? Math.max(0, room) : null);
-  }, [open, side, floating, box, triggerRef]);
+  }, [open, side, floating, box, triggerRef, replacing, onReplaceParent]);
 
   // A fresh open is a fresh search — a stale filter would hide the very rows
   // the user just reopened the menu to see. Focus moves into the menu either
@@ -762,7 +803,9 @@ export function Menu({
         // around the box was a second, louder indicator of the same thing.
         // `Dialog`'s card carries `outline-none` for exactly this reason and
         // this panel simply never got it.
-        'flex w-max min-w-[224px] max-w-[384px] flex-col overflow-hidden outline-none',
+        'flex w-max min-w-[224px] max-w-[min(384px,calc(100vw-16px))] flex-col overflow-hidden outline-none',
+        submenuFor !== null && replacedBy === submenuFor && 'invisible',
+        replacing && 'visible',
         // The placement utilities are `absolute` offsets and belong to the
         // ancestor mode alone; the floating box above carries its own.
         box === null &&
@@ -772,6 +815,23 @@ export function Menu({
         box === null && (align === 'start' && !flipped ? 'left-0' : 'right-0'),
         className,
       )}>
+      {replacing && onCloseSubmenu ? (
+        <div className="shrink-0 border-b border-border p-[4px]">
+          <button
+            type="button"
+            data-slot="menu-back"
+            className="flex min-h-menu-item w-full cursor-pointer items-center gap-[9px] rounded-lg px-[9px] py-[4px] text-left text-[13px] font-normal text-muted-foreground transition-colors duration-fast ease-standard hover:bg-accent hover:text-accent-foreground"
+            onClick={onCloseSubmenu}>
+            <ChevronLeft
+              aria-hidden="true"
+              className="size-[14px] shrink-0 text-hint"
+            />
+            <span className="min-w-0 flex-1 truncate">
+              {backLabel ?? 'Back'}
+            </span>
+          </button>
+        </div>
+      ) : null}
       {searchPlaceholder !== undefined ? (
         <div className="shrink-0 border-b border-border px-[12px] py-[6px]">
           <input
@@ -994,6 +1054,8 @@ export function Menu({
           id={submenuPanelId}
           groups={submenuItem.submenu ?? []}
           searchPlaceholder={submenuItem.submenuSearchPlaceholder}
+          backLabel={submenuItem.label}
+          onReplaceParent={handleReplaceParent}
           side="right"
           anchor="viewport"
           triggerRef={submenuTriggerRef}

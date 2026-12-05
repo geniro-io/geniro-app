@@ -9,6 +9,7 @@ import {
   KILL_CAP,
   callerProcesses,
   buildKillList,
+  clickTargetProbe,
   checkWorktreeFacts,
   descendantsOf,
   isRealProfile,
@@ -480,5 +481,56 @@ describe('standUiEnv', () => {
     assert.equal(env.GENIRO_UI_USER_DATA, stand.profile);
     assert.equal(env.GENIRO_USER_DATA, stand.profile);
     assert.equal(env.GENIRO_PORT, '47625');
+  });
+});
+
+describe('click target', () => {
+  const box = (top) => ({ left: 0, top, width: 100, height: 20 });
+  const overlay = { tagName: 'DIV', className: 'overlay sheet', closest: () => null };
+
+  async function probe(el, hitAt) {
+    const saved = {
+      document: globalThis.document,
+      requestAnimationFrame: globalThis.requestAnimationFrame,
+      el: globalThis.__clickTarget,
+    };
+    globalThis.__clickTarget = el;
+    globalThis.requestAnimationFrame = (done) => setTimeout(done, 0);
+    globalThis.document = { elementFromPoint: (x, y) => hitAt(x, y) };
+    try {
+      return await (0, eval)(
+        clickTargetProbe('() => [globalThis.__clickTarget]'),
+      );
+    } finally {
+      globalThis.document = saved.document;
+      globalThis.requestAnimationFrame = saved.requestAnimationFrame;
+      globalThis.__clickTarget = saved.el;
+    }
+  }
+
+  it('presses where the element settles, not where the scroll first left it', async () => {
+    let reads = 0;
+    const el = {
+      tagName: 'BUTTON',
+      scrollIntoView: () => {},
+      contains: (other) => other === el,
+      getBoundingClientRect: () => box(reads++ < 2 ? 600 : 400),
+    };
+
+    assert.deepEqual(
+      await probe(el, (_x, y) => (y >= 400 && y <= 420 ? el : overlay)),
+      { x: 50, y: 410, tag: 'button' },
+    );
+  });
+
+  it('names what covers an element that holds still under something', async () => {
+    const el = {
+      tagName: 'BUTTON',
+      scrollIntoView: () => {},
+      contains: () => false,
+      getBoundingClientRect: () => box(300),
+    };
+
+    assert.deepEqual(await probe(el, () => overlay), { covered: 'div.overlay' });
   });
 });

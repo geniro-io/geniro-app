@@ -254,6 +254,30 @@ describe('QuestionAttachments chips variant', () => {
     expect(document.querySelector('iframe')).not.toBeNull();
   });
 
+  it('closes the full-screen page and opens it again from the same chip', async () => {
+    await draw(
+      <QuestionAttachments
+        threadRunId="thread-1"
+        set={PLAN_SET}
+        variant="chips"
+      />,
+      readerWith([PLAN]),
+    );
+
+    act(() => chips()[0]?.click());
+    const close = [...document.querySelectorAll('button')].find(
+      (button) => button.getAttribute('aria-label') === 'Close',
+    );
+    act(() => close?.click());
+
+    expect(document.querySelector('iframe')).toBeNull();
+    expect(chips()).toHaveLength(1);
+
+    act(() => chips()[0]?.click());
+
+    expect(document.querySelector('iframe')).not.toBeNull();
+  });
+
   it('draws one chip for each page the set names, in its order', async () => {
     await draw(
       <QuestionAttachments

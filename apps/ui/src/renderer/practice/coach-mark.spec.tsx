@@ -29,6 +29,20 @@ afterEach(async () => {
   vi.unstubAllGlobals();
 });
 
+function rectAt(top: number, height: number): DOMRect {
+  return {
+    top,
+    bottom: top + height,
+    left: 0,
+    right: 200,
+    width: 200,
+    height,
+    x: 0,
+    y: top,
+    toJSON: () => ({}),
+  };
+}
+
 async function mount(onStop: () => void): Promise<void> {
   await act(async () => {
     root.render(
@@ -78,5 +92,42 @@ describe('CoachMark', () => {
     });
 
     expect(onStop).toHaveBeenCalledOnce();
+  });
+
+  it('names the step and its number above the text', async () => {
+    await mount(vi.fn());
+
+    expect(
+      container.querySelector('[data-slot="practice-coach-heading"]')
+        ?.textContent,
+    ).toBe('1 of 3 · Pin a thread');
+  });
+
+  it('keeps the bubble above the practice phone bar', async () => {
+    const row = document.createElement('div');
+    row.setAttribute('data-practice-run', 'r1');
+    row.scrollIntoView = vi.fn();
+    row.checkVisibility = () => true;
+    row.getBoundingClientRect = () => rectAt(650, 30);
+    const bar = document.createElement('div');
+    bar.setAttribute('data-slot', 'practice-phone-bar');
+    bar.getBoundingClientRect = () => rectAt(700, 52);
+    document.body.append(row, bar);
+    const height = vi
+      .spyOn(HTMLElement.prototype, 'offsetHeight', 'get')
+      .mockReturnValue(60);
+    try {
+      await mount(vi.fn());
+
+      const bubble = container.querySelector<HTMLElement>(
+        '[data-slot="practice-coach-bubble"]',
+      )!;
+      expect(bubble.dataset.side).toBe('above');
+      expect(Number.parseFloat(bubble.style.top) + 60).toBeLessThanOrEqual(692);
+    } finally {
+      height.mockRestore();
+      row.remove();
+      bar.remove();
+    }
   });
 });

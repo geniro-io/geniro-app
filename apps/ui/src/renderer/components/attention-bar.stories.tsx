@@ -21,6 +21,19 @@ export const Playground: Story = {
   ],
 };
 
+export const Violet: Story = {
+  args: { tone: 'violet', inset: 'card' },
+  render: (args) => (
+    <ThemePair>
+      <div className="relative flex w-80 flex-col gap-1 rounded-card bg-card p-4">
+        <AttentionBar {...args} />
+        <p className="text-sm text-foreground">Next step · 1 of 3</p>
+        <p className="text-xs text-muted-foreground">Pin a thread</p>
+      </div>
+    </ThemePair>
+  ),
+};
+
 export const OnRowAndCard: Story = {
   render: () => (
     <ThemePair>

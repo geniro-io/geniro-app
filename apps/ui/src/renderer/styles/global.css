@@ -1210,6 +1210,10 @@
   );
 }
 
+.practice-next-fill {
+  background: linear-gradient(var(--violet-soft), var(--violet-soft)), var(--card);
+}
+
 [data-practice-glow]::after {
   content: '';
   position: absolute;
@@ -1232,7 +1236,7 @@
 
 .practice-coach-spot {
   box-shadow:
-    0 0 0 3px var(--attention),
+    0 0 0 3px var(--violet),
     0 0 0 9999px color-mix(in oklab, var(--foreground) 32%, transparent);
 }
 
@@ -1242,7 +1246,7 @@
   left: calc(var(--arrow-left) - 5px);
   width: 10px;
   height: 10px;
-  background: var(--foreground);
+  background: inherit;
   transform: rotate(45deg);
 }
 

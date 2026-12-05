@@ -1,14 +1,8 @@
-import {
-  Check,
-  ChevronDown,
-  ChevronUp,
-  Eye,
-  GraduationCap,
-  X,
-} from 'lucide-react';
+import { Check, ChevronDown, Eye, GraduationCap, X } from 'lucide-react';
 import { useState } from 'react';
 
 import { PRACTICE_STEP_IDS, type PracticeStepId } from '../../shared/contracts';
+import { AttentionBar } from '../components/attention-bar';
 import { ConfirmDialog } from '../components/confirm-dialog';
 import { BottomSheet } from '../components/ui/bottom-sheet';
 import { Button } from '../components/ui/button';
@@ -27,7 +21,7 @@ const TOTAL = PRACTICE_STEP_IDS.length;
 const RING_RADIUS = 12;
 const RING_LENGTH = 2 * Math.PI * RING_RADIUS;
 const BURST_DOTS = 12;
-const BURST_HUES = ['bg-success', 'bg-attention', 'bg-info'] as const;
+const BURST_HUES = ['bg-success', 'bg-violet', 'bg-info'] as const;
 
 export interface PracticePanelProps {
   controller: PracticeController;
@@ -173,7 +167,7 @@ function StepList({
   const { practice, reward } = controller;
   const current = currentStep(practice);
   return (
-    <ol className="flex flex-col gap-[4px]" aria-label="Practice steps">
+    <ol className="flex flex-col gap-[2px]" aria-label="Practice steps">
       {PRACTICE_STEPS.map((step, index) => {
         const state = practice.steps[step.id] ?? 'open';
         const isCurrent = current === step.id;
@@ -186,66 +180,78 @@ function StepList({
             data-state={state}
             aria-current={isCurrent ? 'step' : undefined}
             className={cn(
-              'rounded-xl border border-transparent px-[7px] py-[6px]',
-              isCurrent && 'border-border bg-card',
+              'rounded-xl',
+              isCurrent &&
+                'practice-next-fill relative my-[2px] px-[12px] pt-[12px] pb-[14px]',
             )}>
-            <div className="flex min-h-[24px] items-center gap-[9px]">
-              <StepCheck state={state} celebrating={celebrating} />
-              <span
-                className={cn(
-                  'min-w-0 flex-1 text-[13px] font-medium',
-                  state === 'open'
-                    ? 'text-foreground'
-                    : 'text-muted-foreground',
-                )}>
-                {index + 1}. {step.title}
-              </span>
-              {state === 'skipped' ? (
-                <Button
-                  variant="ghost"
-                  title={`Go back to ${step.title.toLowerCase()}`}
-                  onClick={() => controller.undoSkip(step.id)}>
-                  Do it
-                </Button>
-              ) : null}
-            </div>
-            {celebrating ? (
-              <p
-                key={reward?.key}
-                data-slot="practice-result"
-                className="practice-result-in mt-[6px] ml-[27px] flex items-start gap-[6px] text-[12px] leading-[17px] text-success">
-                <Check
-                  aria-hidden="true"
-                  className="mt-[2px] size-[12px] shrink-0"
-                />
-                <span className="text-foreground">{step.result}</span>
-              </p>
-            ) : null}
             {isCurrent ? (
-              <div className="mt-[5px] ml-[27px] flex flex-col gap-[8px]">
-                <p className="text-[12.5px] leading-[18px] text-muted-foreground">
-                  {step.sentence}
+              <>
+                <AttentionBar tone="violet" inset="card" />
+                <p className="ml-[30px] text-[11.5px] font-medium text-muted-foreground">
+                  Next step · {index + 1} of {TOTAL}
                 </p>
-                <p className="rounded-lg bg-accent px-[8px] py-[5px] text-[12px] leading-[17px] text-foreground">
-                  <span className="text-hint">Example · </span>
-                  {step.example}
-                </p>
-                <div className="flex flex-wrap gap-[6px]">
-                  <Button
-                    title="Point at the control to use, step by step"
-                    onClick={() => onShowMe(step.id)}>
-                    <Eye aria-hidden="true" />
-                    Show me
-                  </Button>
-                  <Button
-                    variant="secondary"
-                    title="Leave this step for later"
-                    onClick={() => controller.skip(step.id)}>
-                    Skip
-                  </Button>
+                <div className="mt-[4px] flex items-center gap-[8px] text-[15px] leading-[22px] font-semibold text-foreground">
+                  <span
+                    aria-hidden="true"
+                    className="inline-flex size-[22px] shrink-0 items-center justify-center rounded-full bg-violet text-[12px] font-bold text-violet-foreground">
+                    {index + 1}
+                  </span>
+                  {step.title}
                 </div>
-              </div>
-            ) : null}
+                <div className="ml-[30px]">
+                  <p className="mt-[6px] text-[13px] leading-[19px] text-foreground">
+                    {step.sentence}
+                  </p>
+                  <p className="mt-[10px] rounded-lg bg-card px-[9px] py-[6px] text-[12.5px] leading-[18px] text-foreground shadow-[0_0_0_1px_var(--violet-soft)]">
+                    <span className="text-hint">Example · </span>
+                    {step.example}
+                  </p>
+                  <div className="mt-[12px] flex flex-wrap gap-[6px]">
+                    <Button
+                      title="Point at the control to use, step by step"
+                      onClick={() => onShowMe(step.id)}>
+                      <Eye aria-hidden="true" />
+                      Show me
+                    </Button>
+                    <Button
+                      variant="ghost"
+                      title="Leave this step for later"
+                      onClick={() => controller.skip(step.id)}>
+                      Skip
+                    </Button>
+                  </div>
+                </div>
+              </>
+            ) : (
+              <>
+                <div className="flex min-h-[36px] items-center gap-[10px] rounded-xl py-[6px] pr-[12px] pl-[14px] text-[13px] font-medium text-muted-foreground">
+                  <StepCheck state={state} celebrating={celebrating} />
+                  <span className="min-w-0 flex-1">
+                    {index + 1}. {step.title}
+                  </span>
+                  {state === 'skipped' ? (
+                    <Button
+                      variant="ghost"
+                      title={`Go back to ${step.title.toLowerCase()}`}
+                      onClick={() => controller.undoSkip(step.id)}>
+                      Do it
+                    </Button>
+                  ) : null}
+                </div>
+                {celebrating ? (
+                  <p
+                    key={reward?.key}
+                    data-slot="practice-result"
+                    className="practice-result-in flex items-start gap-[6px] pr-[12px] pb-[6px] pl-[42px] text-[12px] leading-[17px]">
+                    <Check
+                      aria-hidden="true"
+                      className="mt-[2px] size-[12px] shrink-0 text-success"
+                    />
+                    <span className="text-foreground">{step.result}</span>
+                  </p>
+                ) : null}
+              </>
+            )}
           </li>
         );
       })}
@@ -476,7 +482,7 @@ export function PracticeColumn(props: PracticePanelProps): React.JSX.Element {
     <aside
       aria-label="Practice"
       data-slot="practice-panel"
-      className="relative flex w-[296px] shrink-0 flex-col border-l border-border bg-sidebar max-sm:hidden">
+      className="relative flex w-[296px] shrink-0 flex-col border-l border-border bg-card max-sm:hidden">
       <PanelBody {...props} />
     </aside>
   );
@@ -496,42 +502,81 @@ export function PracticePhoneBar({
   const current = currentStep(practice);
   const rewarded = PRACTICE_STEPS.find((step) => step.id === reward?.step);
   const currentContent = PRACTICE_STEPS.find((step) => step.id === current);
-  const line = rewarded
-    ? rewarded.result
-    : practiceSettled(practice)
-      ? 'All steps done · tap to finish'
-      : currentContent
-        ? `${PRACTICE_STEPS.indexOf(currentContent) + 1}. ${currentContent.title}`
-        : '';
+  const stepNumber =
+    currentContent === undefined
+      ? 0
+      : PRACTICE_STEPS.indexOf(currentContent) + 1;
   return (
     <div
       data-slot="practice-phone-bar"
-      className="shrink-0 px-[8px] pt-[6px] pb-[6px] sm:hidden">
-      <button
-        type="button"
-        aria-label="Open practice"
-        className="flex h-[52px] w-full items-center gap-[10px] rounded-xl bg-card px-[12px] text-left shadow-[0_0_0_1px_var(--border)] transition-colors duration-fast ease-standard is-hover:bg-accent focus-outline"
-        onClick={() => onSheetOpenChange(true)}>
-        <PracticeRing done={doneCount(practice)} reward={reward} size={28} />
-        <span className="flex min-w-0 flex-1 flex-col">
-          <PracticeTitle reward={reward} />
-          <span
-            key={reward?.key ?? 'line'}
-            data-slot="practice-phone-line"
-            className={cn(
-              'truncate text-[12px] leading-[16px]',
-              rewarded
-                ? 'practice-result-in text-success'
-                : 'text-muted-foreground',
-            )}>
-            {line}
+      className="shrink-0 bg-sidebar px-[8px] py-[6px] sm:hidden">
+      <div className="practice-next-fill relative flex h-[52px] items-center gap-[10px] rounded-xl pr-[8px] pl-[14px] shadow-[0_0_0_1px_var(--violet-soft)]">
+        <AttentionBar tone="violet" inset="card" />
+        <button
+          type="button"
+          aria-label="Open practice"
+          className="focus-outline flex h-full min-w-0 flex-1 items-center gap-[10px] rounded-xl text-left"
+          onClick={() => onSheetOpenChange(true)}>
+          <PracticeRing done={doneCount(practice)} reward={reward} size={28} />
+          <span className="flex min-w-0 flex-1 flex-col">
+            <span
+              key={reward?.key ?? 'eyebrow'}
+              data-slot="practice-phone-eyebrow"
+              className={cn(
+                'flex min-w-0 items-center text-[11.5px] leading-[15px] font-medium',
+                rewarded
+                  ? 'practice-result-in text-success'
+                  : 'text-muted-foreground',
+              )}>
+              {rewarded ? (
+                <>
+                  <Check
+                    aria-hidden="true"
+                    className="mr-[4px] size-[12px] shrink-0"
+                    strokeWidth={3}
+                  />
+                  <span className="min-w-0 truncate">
+                    {rewarded.result.split('.')[0]} · {doneCount(practice)} of{' '}
+                    {TOTAL} done
+                  </span>
+                  <span
+                    aria-hidden="true"
+                    data-slot="practice-plus"
+                    className="practice-plus relative ml-[2px] font-bold">
+                    +1
+                  </span>
+                </>
+              ) : (
+                <span className="min-w-0 truncate">
+                  {currentContent === undefined ? (
+                    'Practice'
+                  ) : (
+                    <>
+                      Practice · {stepNumber} of {TOTAL}
+                    </>
+                  )}
+                </span>
+              )}
+            </span>
+            <span
+              data-slot="practice-phone-line"
+              className="truncate text-[13.5px] leading-[19px] font-semibold text-foreground">
+              {practiceSettled(practice)
+                ? 'All steps done · tap to finish'
+                : (currentContent?.title ?? '')}
+            </span>
           </span>
-        </span>
-        <ChevronUp
-          aria-hidden="true"
-          className="size-[16px] shrink-0 text-hint"
-        />
-      </button>
+        </button>
+        {currentContent === undefined ? null : (
+          <Button
+            className="h-touch px-[12px]"
+            title="Point at the control to use, step by step"
+            onClick={() => onShowMe(currentContent.id)}>
+            <Eye aria-hidden="true" />
+            Show me
+          </Button>
+        )}
+      </div>
       <BottomSheet open={sheetOpen} onClose={() => onSheetOpenChange(false)}>
         <div data-slot="practice-sheet" className="flex max-h-[70dvh] flex-col">
           <PanelBody

@@ -6,6 +6,7 @@ import { pushEscapeLayer } from '../components/ui/escape-layers';
 import { showInTopLayer } from '../components/ui/top-layer';
 import { useLatestCallback } from '../components/use-latest-callback';
 import { coachTarget } from './practice-coach';
+import { PRACTICE_STEPS } from './practice-content';
 
 const BUBBLE_WIDTH = 260;
 const BUBBLE_GAP = 10;
@@ -17,6 +18,7 @@ interface Placed {
   text: string;
   beside: boolean;
   avoid: { top: number; bottom: number } | null;
+  floor: number;
 }
 
 function samePlace(a: Placed | null, b: Placed): boolean {
@@ -29,8 +31,18 @@ function samePlace(a: Placed | null, b: Placed): boolean {
     a.spot?.top === b.spot?.top &&
     a.spot?.left === b.spot?.left &&
     a.spot?.width === b.spot?.width &&
-    a.spot?.height === b.spot?.height
+    a.spot?.height === b.spot?.height &&
+    a.floor === b.floor
   );
+}
+
+function phoneBarFloor(): number {
+  const bar = document
+    .querySelector('[data-slot="practice-phone-bar"]')
+    ?.getBoundingClientRect();
+  return bar !== undefined && bar.height > 0
+    ? Math.round(bar.top)
+    : window.innerHeight;
 }
 
 /**
@@ -75,6 +87,7 @@ export function CoachMark({
       revealed = element;
     };
     const measure = (): void => {
+      const floor = phoneBarFloor();
       const target = coachTarget(step, runId, title);
       reveal(target?.reveal ?? null);
       const next: Placed =
@@ -84,6 +97,7 @@ export function CoachMark({
               text: `Open Chats and find “${title}” in the list.`,
               beside: false,
               avoid: null,
+              floor,
             }
           : (() => {
               const rect = target.element.getBoundingClientRect();
@@ -104,6 +118,7 @@ export function CoachMark({
                 },
                 text: target.text,
                 beside: target.beside === true,
+                floor,
               };
             })();
       if (!samePlace(last, next)) {
@@ -127,6 +142,9 @@ export function CoachMark({
   const viewportHeight = window.innerHeight;
   const width = Math.min(BUBBLE_WIDTH, viewportWidth - EDGE * 2);
   const spot = placed?.spot ?? null;
+  const floor = placed?.floor ?? viewportHeight;
+  const stepNumber = PRACTICE_STEPS.findIndex((item) => item.id === step) + 1;
+  const stepTitle = PRACTICE_STEPS.find((item) => item.id === step)?.title;
   let bubbleTop: number;
   let bubbleLeft: number;
   let side: 'below' | 'above' | 'right' = 'below';
@@ -142,14 +160,14 @@ export function CoachMark({
     bubbleLeft = spot.left + spot.width + BUBBLE_GAP;
     bubbleTop = Math.min(
       Math.max(EDGE, spot.top + spot.height / 2 - bubbleHeight / 2),
-      viewportHeight - bubbleHeight - EDGE,
+      floor - bubbleHeight - EDGE,
     );
     arrowTop = Math.min(
       Math.max(12, spot.top + spot.height / 2 - bubbleTop),
       Math.max(12, bubbleHeight - 12),
     );
   } else if (spot === null) {
-    bubbleTop = viewportHeight - bubbleHeight - 96;
+    bubbleTop = Math.min(viewportHeight - 96, floor - EDGE) - bubbleHeight;
     bubbleLeft = (viewportWidth - width) / 2;
   } else {
     const top = Math.min(spot.top, placed?.avoid?.top ?? spot.top);
@@ -157,7 +175,7 @@ export function CoachMark({
       spot.top + spot.height,
       placed?.avoid?.bottom ?? spot.top + spot.height,
     );
-    const below = bottom + BUBBLE_GAP + bubbleHeight <= viewportHeight - EDGE;
+    const below = bottom + BUBBLE_GAP + bubbleHeight <= floor - EDGE;
     side = below ? 'below' : 'above';
     arrow = below ? bottom === spot.top + spot.height : top === spot.top;
     bubbleTop = below
@@ -201,7 +219,7 @@ export function CoachMark({
         data-slot="practice-coach-bubble"
         data-side={side}
         data-arrow={arrow ? undefined : 'none'}
-        className="practice-coach-bubble pointer-events-auto absolute rounded-xl bg-foreground px-[12px] py-[10px] text-background shadow-panel-lg"
+        className="practice-coach-bubble pointer-events-auto absolute rounded-xl bg-violet px-[12px] py-[10px] text-violet-foreground shadow-panel-lg"
         style={{
           top: bubbleTop,
           left: bubbleLeft,
@@ -209,6 +227,11 @@ export function CoachMark({
           ['--arrow-left' as string]: `${arrowLeft}px`,
           ['--arrow-top' as string]: `${arrowTop}px`,
         }}>
+        <p
+          data-slot="practice-coach-heading"
+          className="mb-[3px] text-[11.5px] font-semibold opacity-80">
+          {stepNumber} of {PRACTICE_STEPS.length} · {stepTitle}
+        </p>
         <p className="text-[12.5px] leading-[18px]">{placed?.text}</p>
         <div className="mt-[6px] flex items-center justify-end">
           <button

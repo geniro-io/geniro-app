@@ -17,7 +17,7 @@ import {
   type ConversationWorkSource,
 } from './conversation-work-chips';
 import { formatClockTime } from './relative-time';
-import { SHELF_CHIP_WRAPPER_CLASS } from './shelf-chip';
+import { SHELF_CHIP_WRAPPER_CLASS, shelfChip } from './shelf-chip';
 import { CallGlyph } from './shelf-glyphs';
 import { useThreadFlag, useThreadFlags } from './thread-ui-memory';
 import { payloadString } from './transcript-payload';
@@ -392,12 +392,14 @@ export function WorkingAgentsChip({
       align="end"
       onOpenChange={setPanelOpen}
       className={SHELF_CHIP_WRAPPER_CLASS}
-      triggerClassName={cn(
-        'relative h-[32px] gap-[2px] rounded-[10px] border border-border bg-card text-[12px] shadow-panel-lg',
-        live.length > 0 && 'pr-[8px]',
-        CONTROL_HOVER,
-        dimmed && 'opacity-60 hover:opacity-100 focus-visible:opacity-100',
-      )}
+      triggerClassName={shelfChip({
+        role: 'counter',
+        tone: unseenFailures.length > 0 ? 'destructive' : 'neutral',
+        className: cn(
+          'shrink-0 gap-[3px] pl-px',
+          dimmed && 'opacity-60 hover:opacity-100 focus-visible:opacity-100',
+        ),
+      })}
       panelClassName="w-[300px] max-h-[390px] overflow-y-auto p-0"
       trigger={
         <>
@@ -411,6 +413,7 @@ export function WorkingAgentsChip({
               }}
               others={tile.others}
               activity={activity}
+              size="chip"
             />
           )}
           {live.length > 0 ? (

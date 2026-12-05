@@ -16,7 +16,7 @@ import {
   REVEALABLE_CARD_CLASS,
 } from './block-shell';
 import { formatElapsed, RunSettledContext, useSecondsTick } from './live-row';
-import { SHELF_CHIP_CLASS } from './shelf-chip';
+import { SHELF_COUNTER_CLASS } from './shelf-chip';
 import { useThreadOverride } from './thread-ui-memory';
 import { workflowCardStatus, type WorkflowEntry } from './transcript-groups';
 import { WorkFoldCard } from './work-fold-card';
@@ -437,7 +437,7 @@ export function WorkflowChip({
       title={facts === '' ? heading : `${heading} · ${facts}`}
       aria-label={`Show the workflow ${heading} in the transcript`}
       onClick={() => onReveal(entry.id)}
-      className={cn(SHELF_CHIP_CLASS, 'max-w-96')}>
+      className={cn(SHELF_COUNTER_CLASS, 'max-w-96')}>
       <WorkflowMark status={status} />
       <span className="min-w-0 truncate font-medium">{heading}</span>
       {facts === '' ? null : (

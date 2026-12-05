@@ -22,11 +22,15 @@ import {
   RunningSubagentChips,
   TaskListChip,
   TeamNotesChip,
+  ThreadProjectChip,
   ThreadPullRequestChips,
   WaitingMessagesChip,
 } from './composer-shelf';
+import type { GoalsActions } from './goals-list';
+import { QueueSummary } from './queued-strip';
 import type { ShellRun } from './shell-activity';
 import type { AgentTaskRow } from './task-payload';
+import { TimelineChip } from './timeline-tab';
 
 (
   globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
@@ -156,6 +160,14 @@ describe('RunningShellChips', () => {
  * harness returns the commands its rows hand back, which the other two have no
  * analogue for.
  */
+const COUNTER_MARKS = [
+  'h-[24px]',
+  'rounded-md',
+  'bg-card',
+  'shadow-[0_0_0_1px_var(--border)]',
+];
+const ACTION_MARKS = ['h-[24px]', 'rounded-md', 'bg-accent', 'font-medium'];
+
 function mount(element: React.ReactElement): HTMLElement {
   container = document.createElement('div');
   document.body.append(container);
@@ -883,7 +895,7 @@ describe('every shelf chip', () => {
     // shelf row rather than on its own trigger renders 15px medium beside 12px
     // neighbours. That was REPORTED once already, of these very counters in the
     // header ("давай сделаем меньше вот эти циферки"), and the fix travelled
-    // with them: `SHELF_CHIP_CLASS` carries `text-[12px]` and `HoverPopover` puts
+    // with them: `shelfChip` carries `text-[12px]` and `HoverPopover` puts
     // it on the button itself.
     //
     // Classes, not `getComputedStyle` — jsdom loads no stylesheet, so every
@@ -951,25 +963,20 @@ describe('the shelf — separate chips, one per kind', () => {
     expect(shelf.className).not.toContain('empty:hidden');
   });
 
-  it('INLINE (in the queue header) draws nothing when empty — the header line holds the height instead', () => {
-    // REPORTED: under a queue the reserved-but-empty row was a blank band
-    // between the queue and the composer. Inline, the queue's header keeps the
-    // reservation, so an empty shelf must not add a second one.
+  it('grows the row to a 44px press target on a touch screen, and every chip with it', () => {
     const el = mount(
-      <ComposerShelf
-        inline
-        status={<RunningShellChips shells={[]} onOpen={() => {}} />}>
-        {null}
+      <ComposerShelf>
+        <FolderChangesChip
+          summary={{ files: 2, added: 3, removed: 1 }}
+          onOpen={() => {}}
+        />
       </ComposerShelf>,
     );
     const shelf = el.querySelector('[data-slot="composer-shelf"]')!;
-    // Hidden unless some child holds something: the status cluster's wrapper
-    // is always present, so a bare `:empty` would never match.
-    expect(shelf.className).toContain('[&:not(:has(>:not(:empty)))]:hidden');
-    expect(shelf.className).toContain('min-w-0');
-    expect(
-      shelf.querySelector('[data-slot="shelf-status"]')!.childNodes,
-    ).toHaveLength(0);
+    expect(shelf.classList).toContain('pointer-coarse:min-h-[44px]');
+    const chip = el.querySelector('[data-slot="folder-changes-chip"]')!;
+    expect(chip.classList).toContain('h-[24px]');
+    expect(chip.classList).toContain('pointer-coarse:after:-inset-y-[10px]');
   });
 
   it('keeps the chips SEPARATE — each its own pill, with gaps', () => {
@@ -1002,11 +1009,13 @@ describe('the shelf — separate chips, one per kind', () => {
       </ComposerShelf>,
     );
     const shelf = el.querySelector('[data-slot="composer-shelf"]')!;
+    const chips = el.querySelector('[data-slot="composer-shelf-chips"]')!;
+    expect(chips.className).toContain('gap-1.5');
     expect(shelf.className).toContain('gap-1.5');
     // A scroller at every width: when the chips do not fit they scroll
     // sideways, and nothing shrinks, so a squeezed chip never runs under its
     // neighbour. Matched as whole classes, so `max-sm:overflow-x-auto` fails.
-    const classes = shelf.className.split(' ');
+    const classes = chips.className.split(' ');
     expect(classes).not.toContain('overflow-clip');
     expect(classes).toContain('overflow-x-auto');
     expect(classes).toContain('overflow-y-hidden');
@@ -1015,10 +1024,11 @@ describe('the shelf — separate chips, one per kind', () => {
     // A focus ring stays inside its chip: the shelf is one line high, so a
     // ring drawn outside the chip is cut at the top and the bottom. A chip's
     // open panel is a DOM child of the shelf and keeps its own rings.
-    expect(classes).toContain(
+    const shelfClasses = shelf.className.split(' ');
+    expect(shelfClasses).toContain(
       '[&_:focus-visible:not([data-slot=popover-panel]_*)]:ring-inset',
     );
-    expect(classes).toContain(
+    expect(shelfClasses).toContain(
       '[&_:focus-visible:not([data-slot=popover-panel]_*)]:outline-offset-[-2px]',
     );
     // The row itself wears NO card — that belongs to each chip.
@@ -1241,6 +1251,111 @@ describe('the shelf under a squeeze', () => {
     expect(
       chip.querySelector('[class*="minmax(0,max-content)"]')?.textContent,
     ).toContain('Action');
+  });
+  it('turns a pull-request counter destructive only while an open pull request’s checks fail', () => {
+    const failing = (number: number): PullRequestRefResult => {
+      const row = pr(number);
+      return {
+        ...row,
+        pullRequest: { ...row.pullRequest!, checks: 'failing' },
+      };
+    };
+    const single = mount(
+      <ComposerShelf>
+        <ThreadPullRequestChips results={[failing(1)]} />
+      </ComposerShelf>,
+    );
+    const chip = single.querySelector('[data-slot="pull-request-chip"]')!;
+    expect(chip.classList).toContain('bg-destructive-soft');
+    expect(chip.classList).not.toContain('bg-card');
+
+    const list = mount(
+      <ComposerShelf>
+        <ThreadPullRequestChips results={[pr(1), failing(2)]} />
+      </ComposerShelf>,
+    );
+    const listChip = list.querySelector(
+      '[data-slot="thread-pull-requests"] button',
+    )!;
+    expect(listChip.classList).toContain('bg-destructive-soft');
+
+    const passing = mount(
+      <ComposerShelf>
+        <ThreadPullRequestChips results={[pr(1), pr(2)]} />
+      </ComposerShelf>,
+    );
+    const calm = passing.querySelector(
+      '[data-slot="thread-pull-requests"] button',
+    )!;
+    expect(calm.classList).toContain('bg-card');
+    expect(calm.classList).not.toContain('bg-destructive-soft');
+  });
+
+  it('gives a counter nothing opens no hover fill, and one that opens its list the hover', () => {
+    const el = mount(
+      <ComposerShelf>
+        <ThreadProjectChip project={{ id: 'p1', name: 'Geniro' }} />
+        <ThreadPullRequestChips results={[pr(1), pr(2)]} />
+      </ComposerShelf>,
+    );
+    const project = el.querySelector('[data-slot="project-chip"]')!;
+    expect(project.classList).toContain('bg-card');
+    expect(project.classList).not.toContain('is-hover:bg-accent');
+    const list = el.querySelector('[data-slot="thread-pull-requests"] button')!;
+    expect(list.classList).toContain('is-hover:bg-accent');
+  });
+
+  it('draws every chip in the row from one chip look: readings as counters, presses as actions', () => {
+    const goalsActions: GoalsActions = {
+      add: () => Promise.resolve(),
+      edit: () => Promise.resolve(),
+      close: () => Promise.resolve(),
+      reopen: () => Promise.resolve(),
+    };
+    const el = mount(
+      <ComposerShelf
+        trailing={
+          <QueueSummary count={1} paused={false} onTogglePause={() => {}} />
+        }
+        status={
+          <TimelineChip
+            goals={{ goals: [], outcome: null, actions: goalsActions }}
+            stages={null}
+            onOpen={() => {}}
+          />
+        }>
+        <FolderChangesChip
+          summary={{ files: 2, added: 3, removed: 1 }}
+          onOpen={() => {}}
+        />
+        <ThreadPullRequestChips results={[pr(1)]} />
+        <ChatActionChips
+          actions={[liveAction(1)]}
+          phases={new Map()}
+          onPress={() => undefined}
+          onDismiss={() => undefined}
+        />
+      </ComposerShelf>,
+    );
+    const slotOf = (slot: string): HTMLElement =>
+      el.querySelector<HTMLElement>(`[data-slot="${slot}"]`)!;
+    const counters = [
+      'folder-changes-chip',
+      'pull-request-chip',
+      'queue-summary',
+    ];
+    const actions = ['action-chip', 'queue-pause', 'timeline-chip'];
+    for (const slot of counters) {
+      for (const token of COUNTER_MARKS) {
+        expect(slotOf(slot).classList).toContain(token);
+      }
+    }
+    for (const slot of actions) {
+      for (const token of ACTION_MARKS) {
+        expect(slotOf(slot).classList).toContain(token);
+      }
+      expect(slotOf(slot).classList).not.toContain('bg-card');
+    }
   });
 });
 
@@ -1540,6 +1655,8 @@ describe('ComposerShelf — status at the right end, and fading ends', () => {
     el.querySelector<HTMLElement>('[data-slot="composer-shelf"]')!;
   const statusOf = (el: HTMLElement): HTMLElement =>
     el.querySelector<HTMLElement>('[data-slot="shelf-status"]')!;
+  const chipsOf = (el: HTMLElement): HTMLElement =>
+    el.querySelector<HTMLElement>('[data-slot="composer-shelf-chips"]')!;
   const scroll = (row: HTMLElement): void => {
     act(() => {
       row.dispatchEvent(new Event('scroll'));
@@ -1547,55 +1664,39 @@ describe('ComposerShelf — status at the right end, and fading ends', () => {
   };
   const summary = { files: 2, added: 3, removed: 1 };
 
-  it('keeps the status cluster sticky at the row’s right end, on the background of the page it sits on', () => {
+  it('stands the status cluster beside the chips’ scroller, never over it, with no ground of its own', () => {
     const el = mount(
       <ComposerShelf status={<span>2/6</span>}>
         <FolderChangesChip summary={summary} onOpen={() => {}} />
       </ComposerShelf>,
     );
 
-    expect(statusOf(el).classList).toContain('sticky');
-    expect(statusOf(el).classList).toContain('right-0');
-    expect(statusOf(el).classList).toContain('bg-background');
-    expect(statusOf(el).classList).toContain('before:to-background');
-    expect(statusOf(el).classList).toContain('pl-[8px]');
-    expect(statusOf(el).classList).toContain('before:hidden');
-    expect(statusOf(el).classList).toContain(
-      'group-data-[overflow-end]/shelf:before:block',
-    );
-    expect(rowOf(el).classList).toContain('group/shelf');
+    const status = statusOf(el);
+    const chips = chipsOf(el);
+    expect(status.parentElement).toBe(rowOf(el));
+    expect(chips.contains(status)).toBe(false);
+    expect([...rowOf(el).children].at(-1)).toBe(status);
+    expect(status.classList).not.toContain('sticky');
+    expect(status.classList).not.toContain('bg-card');
+    expect(status.classList).not.toContain('bg-background');
+    expect(chips.classList).toContain('flex-1');
+    expect(chips.classList).toContain('min-w-0');
   });
 
-  it('leaves the right end to the status cluster, and fades it only in a row without one', () => {
-    const withStatus = mount(
-      <ComposerShelf status={<span>2/6</span>}>
-        <FolderChangesChip summary={summary} onOpen={() => {}} />
-      </ComposerShelf>,
-    );
-    expect(rowOf(withStatus).className).not.toContain(
-      'data-[overflow-end]:[--shelf-fade-end:24px]',
-    );
-
-    const bare = mount(
-      <ComposerShelf>
-        <FolderChangesChip summary={summary} onOpen={() => {}} />
-      </ComposerShelf>,
-    );
-    expect(rowOf(bare).className).toContain(
-      'data-[overflow-end]:[--shelf-fade-end:24px]',
-    );
-  });
-
-  it('gives the status the card background in the queue header, where the row sits on a card', () => {
-    const el = mount(
-      <ComposerShelf inline status={<span>2/6</span>}>
-        <FolderChangesChip summary={summary} onOpen={() => {}} />
-      </ComposerShelf>,
-    );
-
-    expect(statusOf(el).classList).toContain('bg-card');
-    expect(statusOf(el).classList).toContain('before:to-card');
-    expect(statusOf(el).classList).not.toContain('bg-background');
+  it('fades both ends of the chips’ scroller where chips run off, with or without a status cluster', () => {
+    for (const status of [<span key="s">2/6</span>, undefined]) {
+      const el = mount(
+        <ComposerShelf status={status}>
+          <FolderChangesChip summary={summary} onOpen={() => {}} />
+        </ComposerShelf>,
+      );
+      expect(chipsOf(el).className).toContain(
+        'data-[overflow-end]:[--shelf-fade-end:12px]',
+      );
+      expect(chipsOf(el).className).toContain(
+        'data-[overflow-start]:[--shelf-fade-start:12px]',
+      );
+    }
   });
 
   it('marks the end the chips run off, and the start once the row has scrolled', () => {
@@ -1604,7 +1705,7 @@ describe('ComposerShelf — status at the right end, and fading ends', () => {
         <FolderChangesChip summary={summary} onOpen={() => {}} />
       </ComposerShelf>,
     );
-    const row = rowOf(el);
+    const row = chipsOf(el);
 
     geometry(row, { scrollWidth: 500, clientWidth: 300, scrollLeft: 0 });
     scroll(row);
@@ -1617,13 +1718,63 @@ describe('ComposerShelf — status at the right end, and fading ends', () => {
     expect(row.hasAttribute('data-overflow-end')).toBe(false);
   });
 
+  it('measures how much of a chip each end cuts, so the mask hides that chip whole', () => {
+    const el = mount(
+      <ComposerShelf status={<span>2/6</span>}>
+        <FolderChangesChip summary={summary} onOpen={() => {}} />
+        <ResetWakeChip
+          wakes={[
+            {
+              instant: 0,
+              continuesAt: 60_000,
+              resetsAt: '5pm',
+              callIds: ['c'],
+            },
+          ]}
+          onCancel={() => {}}
+        />
+      </ComposerShelf>,
+    );
+    const row = chipsOf(el);
+    const rect = (left: number, width: number): DOMRect =>
+      ({
+        left,
+        right: left + width,
+        width,
+        top: 0,
+        bottom: 24,
+        height: 24,
+        x: left,
+        y: 0,
+      }) as DOMRect;
+    row.getBoundingClientRect = () => rect(0, 300);
+    Object.defineProperty(row, 'offsetWidth', {
+      configurable: true,
+      value: 300,
+    });
+    const [first, second] = [...row.children] as HTMLElement[];
+    first!.getBoundingClientRect = () => rect(-40, 100);
+    second!.getBoundingClientRect = () => rect(273, 80);
+    geometry(row, { scrollWidth: 500, clientWidth: 300, scrollLeft: 40 });
+    scroll(row);
+
+    expect(row.style.getPropertyValue('--shelf-clip-start')).toBe('60px');
+    expect(row.style.getPropertyValue('--shelf-clip-end')).toBe('27px');
+
+    first!.getBoundingClientRect = () => rect(0, 100);
+    second!.getBoundingClientRect = () => rect(106, 80);
+    scroll(row);
+    expect(row.style.getPropertyValue('--shelf-clip-start')).toBe('0px');
+    expect(row.style.getPropertyValue('--shelf-clip-end')).toBe('0px');
+  });
+
   it('marks no edge while the row fits', () => {
     const el = mount(
       <ComposerShelf status={<span>2/6</span>}>
         <FolderChangesChip summary={summary} onOpen={() => {}} />
       </ComposerShelf>,
     );
-    const row = rowOf(el);
+    const row = chipsOf(el);
 
     geometry(row, { scrollWidth: 300, clientWidth: 300, scrollLeft: 0 });
     scroll(row);

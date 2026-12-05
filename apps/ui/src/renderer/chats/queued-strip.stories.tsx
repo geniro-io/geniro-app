@@ -1,6 +1,10 @@
 import type { Meta, StoryObj } from '@storybook/react-vite';
 
-import { QueuedStrip, type QueuedStripMessage } from './queued-strip';
+import {
+  QueuedStrip,
+  type QueuedStripMessage,
+  QueueSummary,
+} from './queued-strip';
 
 const noop = (): void => {};
 
@@ -35,7 +39,6 @@ const meta = {
     onRemove: noop,
     onReorder: noop,
     onSteer: noop,
-    onTogglePause: noop,
   },
   decorators: [
     (story) => <div className="w-[760px] bg-background p-5">{story()}</div>,
@@ -49,4 +52,13 @@ export const ReferenceRows: Story = {};
 
 export const Paused: Story = {
   args: { paused: true, turnInFlight: false, advancing: false },
+};
+
+export const SummaryOnTheShelf: Story = {
+  render: () => (
+    <div className="flex items-center gap-1.5">
+      <QueueSummary count={3} paused={false} onTogglePause={noop} />
+      <QueueSummary count={3} paused onTogglePause={noop} />
+    </div>
+  ),
 };

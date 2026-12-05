@@ -11,6 +11,7 @@ let host: HTMLDivElement | null = null;
 function render(
   look: 'line' | 'thread',
   actions: React.ReactNode = <button type="button">Send</button>,
+  queued?: React.ReactNode,
 ): HTMLElement {
   host = document.createElement('div');
   document.body.append(host);
@@ -24,7 +25,8 @@ function render(
         onAttachFiles={() => {}}
         onPasteImages={() => false}
         textareaProps={{ 'aria-label': 'Message' }}
-        actions={actions}>
+        actions={actions}
+        queued={queued}>
         <span data-testid="chip">claude</span>
       </MessageComposer>,
     );
@@ -37,6 +39,38 @@ afterEach(() => {
   host?.remove();
   root = null;
   host = null;
+});
+
+describe('MessageComposer queued messages', () => {
+  it.each(['line', 'thread'] as const)(
+    'draws them inside the card above the field in the %s look, the field still the one named as the composer field',
+    (look) => {
+      const card = render(
+        look,
+        undefined,
+        <textarea aria-label="Edit queued message 1" />,
+      );
+      const slot = card.querySelector('[data-slot="composer-queue"]')!;
+      expect(slot.querySelector('textarea')).not.toBeNull();
+      const field = card.querySelector('[data-slot="composer-field"]')!;
+      expect(field.getAttribute('aria-label')).toBe('Message');
+      expect(
+        Boolean(
+          slot.compareDocumentPosition(field) &
+          Node.DOCUMENT_POSITION_FOLLOWING,
+        ),
+      ).toBe(true);
+      if (look === 'line') {
+        expect(slot.classList).toContain('order-first');
+        expect(slot.classList).toContain('min-w-0');
+      }
+    },
+  );
+
+  it('draws no queue slot while nothing is queued', () => {
+    const card = render('thread');
+    expect(card.querySelector('[data-slot="composer-queue"]')).toBeNull();
+  });
 });
 
 describe('MessageComposer actions', () => {

@@ -799,6 +799,13 @@ async function openThreadNotes(
 
 /** The composer's round icon actions, looked up by their accessible name. */
 /** An element's class list as exact tokens (substring checks lie about `shrink-0`). */
+/** What the queue says: its summary on the shelf and its rows in the composer card. */
+function queueText(container: HTMLElement): string {
+  return ['[data-slot="queue-summary"]', '[aria-label="Queued messages"]']
+    .map((selector) => container.querySelector(selector)?.textContent ?? '')
+    .join(' ');
+}
+
 function classesOf(el: Element): string[] {
   return (el.getAttribute('class') ?? '').split(/\s+/).filter(Boolean);
 }
@@ -11111,12 +11118,7 @@ describe('Chats queued messages', () => {
     ).toContain('actually, do this');
   });
 
-  it('puts the shelf IN the queue header line instead of leaving its reserved row empty under the queue', async () => {
-    // REPORTED as a permanent gap between the queue and the composer: the
-    // shelf keeps its row's height even with no chip in it, so under a queue
-    // that row stood blank. While anything is queued the shelf rides at the
-    // head of the queue's header line, which holds the same height, and when
-    // the queue empties it goes back to a row of its own.
+  it('keeps the shelf on its own row, the queue’s summary riding in it and its rows inside the composer card', async () => {
     const { client } = makeClient();
     const container = await mount(client);
     await clickRun(container, 'My chat');
@@ -11125,26 +11127,30 @@ describe('Chats queued messages', () => {
       ...container.querySelectorAll('[data-slot="composer-shelf"]'),
     ];
     expect(shelves()).toHaveLength(1);
-    expect(shelves()[0]!.closest('[data-slot="queued-header"]')).toBeNull();
 
     await type(container, 'actually, do this');
     await clickButton(container, 'Queue');
 
     expect(shelves()).toHaveLength(1);
-    const header = shelves()[0]!.closest('[data-slot="queued-header"]');
-    expect(header).not.toBeNull();
-    // The line takes over the reservation, so a chip still cannot resize it.
-    expect(header!.className).toContain('min-h-7');
-    // The queue's short control rides inside the shelf after its chips, so the
-    // right-anchored counters keep the end of the line.
-    const shelfChildren = [...shelves()[0]!.children].map((child) =>
-      child.getAttribute('data-slot'),
-    );
-    expect(shelfChildren.indexOf('queue-summary')).toBeGreaterThan(-1);
-    expect(shelfChildren.at(-1)).toBe('shelf-status');
+    const chipSlots = [
+      ...shelves()[0]!.querySelector('[data-slot="composer-shelf-chips"]')!
+        .children,
+    ].map((child) => child.getAttribute('data-slot'));
+    expect(chipSlots).toContain('queue-summary');
+    expect(chipSlots).toContain('queue-pause');
+    expect(
+      [...shelves()[0]!.children].map((child) =>
+        child.getAttribute('data-slot'),
+      ),
+    ).toEqual(['composer-shelf-chips', 'shelf-status']);
     expect(
       container.querySelector('[data-slot="queue-summary"]')?.textContent,
     ).toContain('1 queued');
+    expect(
+      container.querySelector(
+        '[data-slot="composer-card"] [data-slot="composer-queue"] [aria-label="Queued messages"]',
+      ),
+    ).not.toBeNull();
 
     await act(async () => {
       (
@@ -11156,8 +11162,9 @@ describe('Chats queued messages', () => {
     expect(
       container.querySelector('[aria-label="Queued messages"]'),
     ).toBeNull();
+    expect(container.querySelector('[data-slot="composer-queue"]')).toBeNull();
+    expect(container.querySelector('[data-slot="queue-summary"]')).toBeNull();
     expect(shelves()).toHaveLength(1);
-    expect(shelves()[0]!.closest('[data-slot="queued-header"]')).toBeNull();
   });
 
   it('shows a message waiting from another thread above the composer, and delivers it on a press', async () => {
@@ -11889,9 +11896,7 @@ describe('Chats queued messages', () => {
 
     await type(container, 'queued question');
     await clickButton(container, 'Queue');
-    const strip = (): string =>
-      container.querySelector('[aria-label="Queued messages"]')?.textContent ??
-      '';
+    const strip = (): string => queueText(container);
     // While the turn runs, the promise is true and is made.
     expect(strip()).toContain('goes out when this turn ends');
     expect(strip()).toContain('sends when the turn ends');
@@ -11962,7 +11967,7 @@ describe('Chats queued messages', () => {
     await act(async () => {
       [
         ...container.querySelectorAll<HTMLButtonElement>(
-          '[aria-label="Queued messages"] button',
+          '[aria-label="Queued messages"] button, [data-slot="queue-pause"]',
         ),
       ]
         .find((button) => button.textContent?.trim() === text)!
@@ -11988,10 +11993,8 @@ describe('Chats queued messages', () => {
     });
     expect(api.sendChatMessage).not.toHaveBeenCalled();
     // And it is still there, said to be held rather than about to go.
-    const strip = (): HTMLElement | null =>
-      container.querySelector('[aria-label="Queued messages"]');
-    expect(strip()!.textContent).toContain('Queue paused');
-    expect(strip()!.textContent).toContain('held back');
+    expect(queueText(container)).toContain('Queue paused');
+    expect(queueText(container)).toContain('held back');
 
     // Resuming must RELEASE it, not merely re-arm: the turn already ended, so
     // the event that would have drained it is in the past.
@@ -12004,7 +12007,9 @@ describe('Chats queued messages', () => {
         text: 'held back',
       },
     });
-    expect(strip()).toBeNull();
+    expect(
+      container.querySelector('[aria-label="Queued messages"]'),
+    ).toBeNull();
   });
 
   it('a paused queue still goes out one message at a time, on the user’s press', async () => {
@@ -12854,9 +12859,7 @@ describe('Chats queued messages', () => {
     ).toContain('later');
     expect(container.textContent).not.toContain('waiting for your answer');
     // Nothing started, so the composer is the idle one again.
-    expect(
-      container.querySelector('[aria-label="Queued messages"]')?.textContent,
-    ).toContain('waiting for you');
+    expect(queueText(container)).toContain('waiting for you');
   });
 
   it('an older “send now” refusal does not unlock a row whose own send is still in flight', async () => {
@@ -25082,7 +25085,7 @@ describe('Chats — one hosted conversation', () => {
     ).toEqual(['Cache rebase']);
   });
 
-  it('rides the shelf in the queue header of a compact chat whose surface asks for it', async () => {
+  it('draws the shelf of a compact chat whose surface asks for it, with the queue in its composer card', async () => {
     const container = await mount(makeClient().client, undefined, {
       hosted: hostedThread({
         compact: true,
@@ -25108,7 +25111,14 @@ describe('Chats — one hosted conversation', () => {
       ...container.querySelectorAll('[data-slot="composer-shelf"]'),
     ];
     expect(shelves).toHaveLength(1);
-    expect(shelves[0]!.closest('[data-slot="queued-header"]')).not.toBeNull();
+    expect(
+      shelves[0]!.querySelector('[data-slot="queue-summary"]'),
+    ).not.toBeNull();
+    expect(
+      container.querySelector(
+        '[data-slot="composer-card"] [aria-label="Queued messages"]',
+      ),
+    ).not.toBeNull();
   });
 
   it('opens the side panel of a compact chat beside its conversation when its header asks, and only then', async () => {

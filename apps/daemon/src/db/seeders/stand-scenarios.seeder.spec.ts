@@ -124,6 +124,7 @@ describe('standScenariosFrom', () => {
       'command-center',
       'rich-thread',
       'relay-thread',
+      'crowded-threads',
     ]);
   });
 
@@ -426,6 +427,27 @@ describe('StandScenariosSeeder', () => {
       expect(manager.commandCenter).toBe(true);
       const kinds = (await itemsOf(MANAGER)).map((item) => item.kind);
       expect(kinds).not.toContain('approval_request');
+    });
+  });
+
+  describe('crowded-threads', () => {
+    it('writes fourteen threads waiting on an answer, each on its own card of one project, every other one a team run', async () => {
+      await seed(['crowded-threads']);
+
+      const runs = await db.em
+        .fork()
+        .find(
+          Run,
+          { id: { $like: `${PREFIX}crowded-%` } },
+          { orderBy: { taskIdentifier: 'asc' } },
+        );
+      expect(runs).toHaveLength(14);
+      expect(runs.every((run) => run.pendingQuestion !== null)).toBe(true);
+      expect(new Set(runs.map((run) => run.projectId)).size).toBe(1);
+      expect(runs.map((run) => run.taskIdentifier)).toEqual(
+        Array.from({ length: 14 }, (_, index) => `GEN-${479 + index}`),
+      );
+      expect(runs.filter((run) => run.teamId !== null)).toHaveLength(7);
     });
   });
 

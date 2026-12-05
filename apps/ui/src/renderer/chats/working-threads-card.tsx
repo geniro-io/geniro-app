@@ -102,9 +102,7 @@ function ThreadBackground({
   }
   const item = 'inline-flex shrink-0 items-center gap-1';
   return (
-    <div
-      data-slot="working-thread-background"
-      className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 pl-[42px] text-[11px] text-muted-foreground">
+    <span data-slot="working-thread-background" className="contents">
       {background.held ? (
         <span data-slot="working-thread-held" className={item}>
           <CallGlyph live className="size-3.5 text-info" />
@@ -129,6 +127,29 @@ function ThreadBackground({
           {plural(background.monitors, 'monitor', 'monitors')}
         </span>
       )}
+    </span>
+  );
+}
+
+/** When the thread last moved, then what it still has running, on a line of their own. */
+function ThreadMeta({
+  thread,
+  now,
+}: {
+  thread: WorkingThread;
+  now: number;
+}): React.JSX.Element {
+  return (
+    <div
+      data-slot="working-thread-meta"
+      className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-muted-foreground">
+      <span
+        data-slot="working-thread-time"
+        title={formatDateTime(thread.lastAt)}
+        className="whitespace-nowrap tabular-nums">
+        {formatRelativeTime(thread.lastAt, now)}
+      </span>
+      <ThreadBackground background={thread.background} />
     </div>
   );
 }
@@ -150,11 +171,11 @@ function ThreadMessage({
   return (
     <div
       data-slot="working-thread-rail"
-      className={cn('ml-[42px] border-l-2 pl-3', rail)}>
+      className={cn('border-l-2 pl-3', rail)}>
       <span
         data-slot="working-thread-message"
         title={message}
-        className="line-clamp-2 text-xs/relaxed text-muted-foreground">
+        className="line-clamp-2 text-xs/relaxed text-muted-foreground max-sm:line-clamp-3">
         {message}
       </span>
     </div>
@@ -198,17 +219,17 @@ function ThreadRow({
         slot="working-thread"
         onOpen={open}
         ringClassName="ring-popover"
-        aside={
-          <span
-            data-slot="working-thread-time"
-            title={formatDateTime(thread.lastAt)}
-            className="text-[11px] whitespace-nowrap text-muted-foreground tabular-nums">
-            {formatRelativeTime(thread.lastAt, now)}
-          </span>
+        wrap
+        faceSize="sm"
+        crewShown={2}
+        faceColumnClassName="w-12"
+        below={
+          <>
+            <ThreadMeta thread={thread} now={now} />
+            <ThreadMessage thread={thread} rail={rail} />
+          </>
         }
       />
-      <ThreadBackground background={thread.background} />
-      <ThreadMessage thread={thread} rail={rail} />
     </div>
   );
 }

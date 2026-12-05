@@ -6,7 +6,7 @@ import { useEffect, useState } from 'react';
  * on this hook to test something else must not have to stub it. `false` is the
  * answer every desktop-focused spec already assumes.
  */
-function matches(query: string): boolean {
+export function mediaMatches(query: string): boolean {
   return (
     typeof window.matchMedia === 'function' && window.matchMedia(query).matches
   );
@@ -14,7 +14,7 @@ function matches(query: string): boolean {
 
 /** Whether the media query matches now, followed as it changes. */
 export function useMediaQuery(query: string): boolean {
-  const [matched, setMatched] = useState(() => matches(query));
+  const [matched, setMatched] = useState(() => mediaMatches(query));
 
   useEffect(() => {
     if (typeof window.matchMedia !== 'function') {

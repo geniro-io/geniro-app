@@ -2010,7 +2010,7 @@ describe('groupTranscript', () => {
   it('draws a running script with the calls it has made so far', () => {
     const entries = groupTranscript([
       call('mcp__geniro-run-1__execute', 'x2', {
-        code: 'await geniro.list_projects({})',
+        code: 'await geniro.list_projects({});\nawait geniro.list_projects({})',
       }),
       tagged(call('mcp__geniro-run-1__list_projects', 'x2#1', {}), 'x2'),
     ]);
@@ -2029,6 +2029,38 @@ describe('groupTranscript', () => {
 
     expect(entries.map((e) => e.type)).toEqual(['tools']);
     expect((entries[0] as ToolGroupEntry).pairs).toHaveLength(1);
+  });
+
+  it('draws a one-call script as the tool row its call draws, out of the card', () => {
+    const entries = groupTranscript([
+      call('mcp__geniro-run-1__execute', 'x3', {
+        code: 'return await geniro.list_projects({});',
+      }),
+      tagged(call('mcp__geniro-run-1__list_projects', 'x3#1', {}), 'x3'),
+      tagged(result('x3#1', '[]'), 'x3'),
+      result('x3', '{"result":[],"logs":[],"calls":1}'),
+    ]);
+
+    expect(entries.map((e) => e.type)).toEqual(['tools']);
+    const [group] = entries as [ToolGroupEntry];
+    expect(
+      group.pairs.map((pair) => payloadString(pair.call.payload, 'id')),
+    ).toEqual(['x3#1']);
+    expect(group.pairs[0]?.result).not.toBeNull();
+  });
+
+  it('keeps a one-call script that failed before its call as a script card', () => {
+    const entries = groupTranscript([
+      call('mcp__geniro-run-1__execute', 'x4', {
+        code: 'return await geniro.create_task({});',
+      }),
+      result(
+        'x4',
+        '{"logs":[],"calls":0,"error":{"kind":"tool","message":"no"}}',
+      ),
+    ]);
+
+    expect(entries.map((e) => e.type)).toEqual(['script']);
   });
 
   it('drops a show_gallery row that names no picture', () => {

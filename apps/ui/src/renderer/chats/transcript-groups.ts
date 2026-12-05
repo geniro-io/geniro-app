@@ -57,6 +57,7 @@ import {
   readRecommendations,
   type RecommendationsCardData,
 } from './recommendations-payload';
+import { unwrapSingleCalls } from './script-payload';
 import { TERMINAL_KINDS } from './settled-status';
 import {
   type BackgroundOutcome,
@@ -3105,7 +3106,7 @@ export function questionToolCallIdsOf(items: readonly ChatItem[]): Set<string> {
  *   hidden like geniro's own, with its result: the card is the row.
  */
 export function groupTranscript(
-  items: readonly ChatItem[],
+  rows: readonly ChatItem[],
   {
     anchorIds,
   }: {
@@ -3119,6 +3120,7 @@ export function groupTranscript(
     anchorIds?: ReadonlySet<string>;
   } = {},
 ): TranscriptEntry[] {
+  const items = unwrapSingleCalls(rows);
   // An analysis card's Apply and outcomes come in rows AFTER it; read once.
   const appliedByCard = new Map<number, string[]>();
   const outcomesByCard = new Map<

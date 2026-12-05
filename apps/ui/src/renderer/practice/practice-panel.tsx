@@ -186,8 +186,8 @@ function StepList({
             data-state={state}
             aria-current={isCurrent ? 'step' : undefined}
             className={cn(
-              'rounded-xl px-[8px] py-[7px]',
-              isCurrent && 'bg-card shadow-[0_0_0_1px_var(--border)]',
+              'rounded-xl border border-transparent px-[7px] py-[6px]',
+              isCurrent && 'border-border bg-card',
             )}>
             <div className="flex min-h-[24px] items-center gap-[9px]">
               <StepCheck state={state} celebrating={celebrating} />
@@ -363,7 +363,7 @@ function PracticeEnd({
   return (
     <section
       data-slot="practice-end"
-      className="mb-[8px] rounded-xl bg-card px-[12px] py-[10px] shadow-[0_0_0_1px_var(--border)]">
+      className="mb-[8px] rounded-xl border border-border bg-card px-[11px] py-[9px]">
       <p className="text-[13px] font-semibold text-foreground">
         You tried the thread basics
       </p>

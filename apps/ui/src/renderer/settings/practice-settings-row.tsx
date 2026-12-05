@@ -42,10 +42,7 @@ export function PracticeSettingsRow({
         </Button>
       )}
       {samples ? (
-        <Button
-          variant="secondary"
-          title="See what the practice made, then remove it"
-          onClick={removal.ask}>
+        <Button variant="secondary" onClick={removal.ask}>
           Remove sample items
         </Button>
       ) : null}

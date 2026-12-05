@@ -106,13 +106,17 @@ describe('PracticeSettingsRow', () => {
     expect(onStart).not.toHaveBeenCalled();
   });
 
-  it('asks for the removal plan on Remove sample items', async () => {
+  it('asks for the removal plan on Remove sample items, which carries no tooltip', async () => {
     const { controller } = await mount({
       ...DEFAULT_PRACTICE,
       startedAt: 'now',
       sample: WITH_SAMPLES,
     });
 
+    const removeButton = [...container!.querySelectorAll('button')].find(
+      (item) => item.textContent?.trim() === 'Remove sample items',
+    )!;
+    expect(removeButton.hasAttribute('title')).toBe(false);
     await press('Remove sample items');
 
     expect(controller.planRemoval).toHaveBeenCalledOnce();

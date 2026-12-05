@@ -106,6 +106,16 @@ describe('PracticeColumn', () => {
     ).not.toContain('Example ·');
   });
 
+  it('outlines the current step with its own border, which a scroll edge cannot clip', async () => {
+    const container = await mount(
+      <PracticeColumn controller={controllerOf({})} onShowMe={vi.fn()} />,
+    );
+
+    const current = container.querySelector('[aria-current="step"]')!;
+    expect(current.classList).toContain('border-border');
+    expect(current.className).not.toContain('shadow-');
+  });
+
   it('points at the step on Show me and marks nothing done', async () => {
     const controller = controllerOf({});
     const onShowMe = vi.fn();
@@ -188,13 +198,15 @@ describe('PracticeColumn', () => {
       expect(controller.remove).not.toHaveBeenCalled();
     });
 
-    it('lists what goes before Remove removes exactly that plan', async () => {
+    it('lists what goes, with no tooltip on its button, before Remove removes exactly that plan', async () => {
       const controller = controllerOf(settled);
       const container = await mount(
         <PracticeColumn controller={controller} onShowMe={vi.fn()} />,
       );
 
-      await click(button(container, 'Remove sample items'));
+      const removeButton = button(container, 'Remove sample items');
+      expect(removeButton.hasAttribute('title')).toBe(false);
+      await click(removeButton);
       expect(controller.planRemoval).toHaveBeenCalledOnce();
       expect(controller.remove).not.toHaveBeenCalled();
 

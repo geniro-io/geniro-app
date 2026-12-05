@@ -149,6 +149,9 @@ const VIEWPORT_MARGIN = 8;
 /** Gap between a viewport-anchored panel and the trigger it hangs off. */
 const TRIGGER_GAP = 6;
 
+/** A panel's floor width, the `min-w-[224px]` on every panel. */
+const PANEL_MIN_WIDTH = 224;
+
 export const MENU_PANEL_SELECTOR = '[data-slot="menu-panel"]';
 
 /** A menu's own panel, or a popover's: the surface a row sits in. */
@@ -669,8 +672,26 @@ export function Menu({
     onClose();
   };
 
+  /**
+   * A submenu could open beside this panel. Without room it is laid over the
+   * panel instead, so it must open on a press, never on hover: on a touch
+   * screen the hover comes from the same tap, and the panel opened under the
+   * finger would take that tap's click.
+   */
+  const roomBeside = (): boolean => {
+    const rect = panelRef.current?.getBoundingClientRect();
+    if (!rect) {
+      return true;
+    }
+    const need = PANEL_MIN_WIDTH + TRIGGER_GAP + VIEWPORT_MARGIN;
+    return window.innerWidth - rect.right >= need || rect.left >= need;
+  };
+
   const hoverRow = (index: number, item: MenuItem, row: HTMLElement): void => {
     setHighlight(index);
+    if (item.submenu && !roomBeside()) {
+      return;
+    }
     if (item.submenu) {
       submenuTriggerRef.current = row;
       setSubmenuFor(item.value);
@@ -742,6 +763,14 @@ export function Menu({
       consume();
       const item = selectable[highlight];
       if (item) {
+        if (item.submenu) {
+          const row = panelRef.current
+            ?.querySelector('[role="listbox"]')
+            ?.querySelectorAll<HTMLElement>('[role="option"]')[highlight];
+          if (row) {
+            submenuTriggerRef.current = row;
+          }
+        }
         commit(item);
       }
     }

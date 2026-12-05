@@ -1991,6 +1991,72 @@ describe('Menu — a submenu beside the panel it came from', () => {
     }
   });
 
+  function atPhoneWidth(test: () => void): void {
+    const { innerWidth } = window;
+    Object.defineProperty(window, 'innerWidth', {
+      value: 390,
+      configurable: true,
+    });
+    try {
+      withPanelGeometry(test);
+    } finally {
+      Object.defineProperty(window, 'innerWidth', {
+        value: innerWidth,
+        configurable: true,
+      });
+    }
+  }
+
+  const phoneMenu = (): HTMLElement =>
+    render(
+      <Menu
+        open
+        anchor="viewport"
+        triggerRef={anchorAt({ top: 100, bottom: 140, left: 100, right: 200 })}
+        side="bottom"
+        groups={NESTED}
+        onSelect={() => {}}
+        onClose={() => {}}
+      />,
+    );
+
+  it('opens a level that would lie over its parent on a press only, never on the hover a tap brings', () => {
+    atPhoneWidth(() => {
+      const el = phoneMenu();
+      const axis = rows(el).find(
+        (r) => r.querySelector('span')?.textContent === 'Axis',
+      )!;
+      act(() => {
+        axis.dispatchEvent(new MouseEvent('mouseover', { bubbles: true }));
+      });
+      expect(levels(el)).toHaveLength(1);
+
+      clickRow(el, 'Axis');
+      const [first, second] = levels(el);
+      expect(leftOf(second!)).toBe(leftOf(first!));
+    });
+  });
+
+  it('lays the level Enter opens over its parent too, measured off the highlighted row', () => {
+    atPhoneWidth(() => {
+      const el = phoneMenu();
+      const [first] = levels(el);
+      act(() => {
+        first!.dispatchEvent(
+          new KeyboardEvent('keydown', {
+            key: 'Enter',
+            bubbles: true,
+            cancelable: true,
+          }),
+        );
+      });
+      const [, second] = levels(el);
+      expect(second).toBeDefined();
+      expect(leftOf(second!)).toBe(leftOf(first!));
+      expect(first!.className.split(/\s+/)).toContain('invisible');
+    });
+  });
+
   it('keeps the first level in view and shows no back row when the second fits beside it', () => {
     withPanelGeometry(() => {
       const el = openNested();

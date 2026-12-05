@@ -263,8 +263,8 @@ function PageButton({
 
 /**
  * The pages a thread published, one button each: its kind as a word and a
- * glyph, Main on the page its agent named first when there are several, its
- * title; a press opens the page full screen.
+ * glyph, Main on the first when there are several (the one its agent named,
+ * else the newest), its title; a press opens the page full screen.
  */
 export function InboxCardPages({
   runId,
@@ -280,7 +280,6 @@ export function InboxCardPages({
     return null;
   }
   const ordered = orderedPages(pages, mainPage);
-  const tagged = ordered.length > 1 && ordered[0]?.artifactId === mainPage;
   return (
     <ThreadRunBindings reader={reader} threadRunId={runId}>
       <section
@@ -293,7 +292,7 @@ export function InboxCardPages({
           <PageButton
             key={page.artifactId}
             page={page}
-            main={tagged && index === 0}
+            main={ordered.length > 1 && index === 0}
           />
         ))}
       </section>

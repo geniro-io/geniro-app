@@ -343,6 +343,37 @@ describe('the Inbox thread card, as the user meets it', () => {
     expect(single?.textContent).not.toContain('Main');
   });
 
+  it.each([
+    ['names no main page', null],
+    ['names a page it never published', 'gone-1'],
+  ])(
+    'when the agent %s, the newest of several pages comes first, tagged Main',
+    async (_case, mainPage) => {
+      const el = await draw(
+        finishedCard('r-newest', {
+          outcome: { summary: 'The badge shipped.', mainPage },
+        }),
+        'r-newest',
+        {
+          pages: [
+            page('acc-2', 'acceptance', 'Acceptance, second pass', 7),
+            page('plan-1', 'plan', 'Plan for the badge', 4),
+          ],
+        },
+      );
+      const [first, second] = [
+        ...slot(el, 'inbox-card-pages').querySelectorAll<HTMLElement>(
+          '[data-slot="inbox-card-page"]',
+        ),
+      ];
+      expect(first?.dataset.main).toBe('true');
+      expect(first?.textContent).toContain('Main');
+      expect(first?.textContent).toContain('Acceptance, second pass');
+      expect(second?.dataset.main).not.toBe('true');
+      expect(second?.textContent).not.toContain('Main');
+    },
+  );
+
   it('a report longer than three lines is folded behind Show full report and unfolds on a press; a report equal to the summary is not drawn', async () => {
     const report = [
       'The badge is in the footer.',

@@ -4758,10 +4758,11 @@ describe('a turn whose prompt is held back until the CLI is ready', () => {
     await handle?.done;
   });
 
-  it('refuses a follow-up until the prompt is written, so it cannot go in ahead of it', async () => {
-    // MEASURED on claude 2.1.270: a message sent while the gate held the prompt
-    // went in first, was answered first, and the turn settled on THAT answer
-    // while the CLI went on to run the prompt as a turn nobody owned.
+  it('keeps a follow-up sent during the hold and writes it right behind the prompt', async () => {
+    // MEASURED on claude 2.1.270: a message written while the gate held the
+    // prompt went in first, was answered first, and the turn settled on THAT
+    // answer. Refusing it instead left Send now doing nothing for as long as
+    // the gate held (up to a minute), so it is kept and written after.
     const gate = heldGate();
     const { session, child } = openSession();
     const handle = session.startTurn({
@@ -4771,15 +4772,164 @@ describe('a turn whose prompt is held back until the CLI is ready', () => {
       buildFollowUpPayload: (message) => `FOLLOW ${message.text}\n`,
     });
 
-    expect(handle?.sendUserMessage({ text: 'early' })).toBe(false);
+    expect(handle?.sendUserMessage({ text: 'early' })).toBe(true);
+    expect(handle?.sendUserMessage({ text: 'second' })).toBe(true);
     expect(child.stdin.written).toBe('');
 
     gate.release();
     await Promise.resolve();
     await Promise.resolve();
 
+    expect(child.stdin.written).toBe('PROMPT\nFOLLOW early\nFOLLOW second\n');
     expect(handle?.sendUserMessage({ text: 'after' })).toBe(true);
-    expect(child.stdin.written).toBe('PROMPT\nFOLLOW after\n');
+    expect(child.stdin.written).toBe(
+      'PROMPT\nFOLLOW early\nFOLLOW second\nFOLLOW after\n',
+    );
+    line(child, { done: true });
+    await handle?.done;
+  });
+
+  it('reports a follow-up kept during the hold as dropped, ahead of the cancel, when the turn is stopped first', async () => {
+    const gate = heldGate();
+    const events: AgentEvent[] = [];
+    const { session, child } = openSession();
+    const handle = session.startTurn({
+      stdinPayload: 'PROMPT\n',
+      holdPrompt: gate.holdPrompt,
+      onEvent: (e) => events.push(e),
+      buildFollowUpPayload: (message) => `FOLLOW ${message.text}\n`,
+    });
+
+    expect(handle?.sendUserMessage({ text: 'early', deliveryId: 'd-1' })).toBe(
+      true,
+    );
+    handle?.cancel();
+
+    expect(events).toEqual([
+      { type: 'follow_up_dropped', deliveryIds: ['d-1'] },
+      { type: 'turn_cancelled' },
+    ]);
+    await handle?.done;
+
+    gate.release();
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(child.stdin.written).toBe('');
+    expect(events).toHaveLength(2);
+  });
+
+  it('reports a follow-up kept during the hold as dropped when the process ends before the prompt goes out', async () => {
+    const gate = heldGate();
+    const events: AgentEvent[] = [];
+    const { session, child } = openSession();
+    const handle = session.startTurn({
+      stdinPayload: 'PROMPT\n',
+      holdPrompt: gate.holdPrompt,
+      onEvent: (e) => events.push(e),
+      buildFollowUpPayload: (message) => `FOLLOW ${message.text}\n`,
+    });
+
+    expect(handle?.sendUserMessage({ text: 'early', deliveryId: 'd-2' })).toBe(
+      true,
+    );
+    child.emit('close', null, 'SIGKILL');
+    await handle?.done;
+
+    const dropAt = events.findIndex((e) => e.type === 'follow_up_dropped');
+    expect(events[dropAt]).toEqual({
+      type: 'follow_up_dropped',
+      deliveryIds: ['d-2'],
+    });
+    const terminalAt = events.findIndex(
+      (e) => e.type === 'error' || e.type === 'turn_cancelled',
+    );
+    expect(terminalAt).toBeGreaterThan(dropAt);
+  });
+
+  it('refuses a follow-up sent after a Stop during the hold', () => {
+    const gate = heldGate();
+    const { session } = openSession();
+    const handle = session.startTurn({
+      stdinPayload: 'PROMPT\n',
+      holdPrompt: gate.holdPrompt,
+      onEvent: () => {},
+      buildFollowUpPayload: (message) => `FOLLOW ${message.text}\n`,
+    });
+    handle?.cancel();
+    expect(handle?.sendUserMessage({ text: 'late' })).toBe(false);
+  });
+
+  it('reports a kept follow-up whose write fails behind the prompt as dropped', async () => {
+    const gate = heldGate();
+    const events: AgentEvent[] = [];
+    const { session, child } = openSession();
+    const handle = session.startTurn({
+      stdinPayload: 'PROMPT\n',
+      holdPrompt: gate.holdPrompt,
+      onEvent: (e) => events.push(e),
+      buildFollowUpPayload: (message) =>
+        message.text === 'unwritable' ? undefined : `FOLLOW ${message.text}\n`,
+    });
+    handle?.sendUserMessage({ text: 'unwritable', deliveryId: 'd-3' });
+    handle?.sendUserMessage({ text: 'fine', deliveryId: 'd-4' });
+
+    gate.release();
+    await Promise.resolve();
+    await Promise.resolve();
+
+    expect(child.stdin.written).toBe('PROMPT\nFOLLOW fine\n');
+    expect(events).toContainEqual({
+      type: 'follow_up_dropped',
+      deliveryIds: ['d-3'],
+    });
+    line(child, { done: true });
+    await handle?.done;
+  });
+
+  it('reports a kept follow-up once when the CLI never takes it after it was written', async () => {
+    const gate = heldGate();
+    const events: AgentEvent[] = [];
+    const { session, child } = openSession();
+    const handle = session.startTurn({
+      stdinPayload: 'PROMPT\n',
+      holdPrompt: gate.holdPrompt,
+      onEvent: (e) => events.push(e),
+      buildFollowUpPayload: (message) => `FOLLOW ${message.text}\n`,
+      followUpConsumptionReported: true,
+    });
+    handle?.sendUserMessage({ text: 'early', deliveryId: 'd-5' });
+    gate.release();
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(child.stdin.written).toBe('PROMPT\nFOLLOW early\n');
+
+    child.emit('close', null, 'SIGKILL');
+    await handle?.done;
+
+    const drops = events.filter((e) => e.type === 'follow_up_dropped');
+    expect(drops).toEqual([
+      { type: 'follow_up_dropped', deliveryIds: ['d-5'] },
+    ]);
+  });
+
+  it('still refuses during the hold when a driver writes follow-ups itself', async () => {
+    const gate = heldGate();
+    const sendFollowUp = vi.fn(() => true);
+    const { session, child } = openSession();
+    const handle = session.startTurn({
+      stdinPayload: 'PROMPT\n',
+      holdPrompt: gate.holdPrompt,
+      onEvent: () => {},
+      sendFollowUp,
+    });
+
+    expect(handle?.sendUserMessage({ text: 'early' })).toBe(false);
+
+    gate.release();
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(sendFollowUp).not.toHaveBeenCalled();
+    expect(child.stdin.written).toBe('PROMPT\n');
     line(child, { done: true });
     await handle?.done;
   });

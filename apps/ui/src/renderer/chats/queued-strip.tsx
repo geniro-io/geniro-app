@@ -158,6 +158,7 @@ export function QueuedStrip({
   const [editingId, setEditingId] = useState<string | null>(null);
   const [draft, setDraft] = useState('');
   const [draggingId, setDraggingId] = useState<string | null>(null);
+  const [explainedId, setExplainedId] = useState<string | null>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
   // The daemon's reason is about the MID-TURN channel, so it can only block a
   // press that would use one. With no turn running, Send-now is an ordinary
@@ -166,6 +167,12 @@ export function QueuedStrip({
   // Nothing will release the head by itself: paused, or with no turn running
   // whose ending would. Both read the same on a row, so they are drawn alike.
   const waitsForUser = paused || !advancing;
+
+  useEffect(() => {
+    if (!steerBlocked) {
+      setExplainedId(null);
+    }
+  }, [steerBlocked]);
 
   useEffect(() => {
     if (editingId !== null) {
@@ -228,6 +235,15 @@ export function QueuedStrip({
           steer === 'held' && steerStatus?.id === message.id
             ? (steerStatus.reason ?? null)
             : null;
+        // Pressed while the agent has no mid-turn channel: the reason is
+        // drawn on the row, since a phone shows no tooltip.
+        const blockedReason =
+          steerBlocked && explainedId === message.id
+            ? steerUnavailableReason
+            : null;
+        // A refusal answers for the turn that gave it; pressing again in that
+        // turn would only hear it again.
+        const refusal = turnInFlight ? heldReason : null;
         return (
           <div
             key={message.id}
@@ -302,7 +318,7 @@ export function QueuedStrip({
               // line still left; it should be a proper text block".
               editingId === message.id
                 ? 'flex flex-col gap-2 px-2 py-2'
-                : 'flex min-h-[34px] items-center gap-2 border-t border-border pl-2 pr-1.5 first:border-t-0',
+                : 'flex min-h-[34px] flex-wrap items-center gap-x-2 border-t border-border pl-2 pr-1.5 first:border-t-0',
             )}>
             {editingId === message.id ? (
               // A Textarea, not an Input: this value is a composer prompt, and
@@ -437,22 +453,14 @@ export function QueuedStrip({
                     it was next, which on a three-deep queue was true of one. */}
                 {steer !== null ? (
                   <span
-                    className={cn(
-                      heldReason === null
-                        ? 'shrink-0 text-[11.5px] text-hint'
-                        : 'max-w-[60%] min-w-0 truncate text-[11.5px] text-hint',
-                    )}
+                    className="shrink-0 text-[11.5px] text-hint"
                     title={
                       steer === 'held'
                         ? (heldReason ??
                           'The run would not take it mid-turn — it goes out when this turn ends')
                         : undefined
                     }>
-                    {steer === 'sending'
-                      ? 'sending…'
-                      : heldReason === null
-                        ? 'still queued'
-                        : `still queued: ${heldReason}`}
+                    {steer === 'sending' ? 'sending…' : 'still queued'}
                   </span>
                 ) : !waitsForUser ? (
                   // The when-note is a PROMISE, and a queue that waits for the
@@ -492,17 +500,25 @@ export function QueuedStrip({
                   // Also inert while its own POST is in flight: the control
                   // stays hoverable (see above), and a second press would send
                   // the same message twice.
-                  aria-disabled={steerBlocked || steer === 'sending'}
+                  aria-disabled={
+                    steerBlocked || steer === 'sending' || refusal !== null
+                  }
                   title={
-                    !turnInFlight
-                      ? 'Send now — it starts the next turn'
-                      : (steerUnavailableReason ??
-                        (steerInterrupts
-                          ? 'Send now — this stops what the agent is doing and answers this instead'
-                          : 'Send now — into the turn already running'))
+                    refusal !== null
+                      ? refusal
+                      : !turnInFlight
+                        ? 'Send now — it starts the next turn'
+                        : (steerUnavailableReason ??
+                          (steerInterrupts
+                            ? 'Send now — this stops what the agent is doing and answers this instead'
+                            : 'Send now — into the turn already running'))
                   }
                   onClick={() => {
-                    if (steerBlocked || steer === 'sending') {
+                    if (steerBlocked) {
+                      setExplainedId(message.id);
+                      return;
+                    }
+                    if (steer === 'sending' || refusal !== null) {
                       return;
                     }
                     onSteer(message.id);
@@ -554,6 +570,15 @@ export function QueuedStrip({
                   }}>
                   <X className="size-3.5 shrink-0" />
                 </Button>
+                {/* On a line of its own, whole: a phone has no hover to read
+                    a cut-off sentence or a tooltip by. */}
+                {(heldReason ?? blockedReason) !== null ? (
+                  <span
+                    data-slot="queued-refusal"
+                    className="basis-full pb-[6px] pl-[34px] text-[11.5px] leading-snug text-hint">
+                    {heldReason ?? blockedReason}
+                  </span>
+                ) : null}
               </>
             )}
           </div>

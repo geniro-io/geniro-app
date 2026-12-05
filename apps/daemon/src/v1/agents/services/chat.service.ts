@@ -9569,7 +9569,7 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
   ): Promise<ItemWire> {
     const busy = new ConflictException(
       'RUN_BUSY',
-      'a turn is already in progress for this run',
+      "the agent can't take a message in this turn right now — it goes out when the turn ends",
     );
     // Null for a run that is only CLAIMED — reserved microseconds ago by a
     // concurrent send, with no process to write to yet.

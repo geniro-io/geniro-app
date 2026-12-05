@@ -627,6 +627,72 @@ describe('QueuedStrip', () => {
     expect(onEdit).toHaveBeenCalledWith('a', 'line one\nline two');
   });
 
+  it('shows why Send now cannot go mid-turn on the row it was pressed on', () => {
+    const reason = 'cursor-agent takes one prompt per turn';
+    const el = render(
+      <QueuedStrip
+        {...base}
+        messages={[message('a', 'urgent'), message('b', 'later')]}
+        steerUnavailableReason={reason}
+        steerStatus={null}
+        onEdit={noop}
+        onRemove={noop}
+        onReorder={() => {}}
+        onSteer={noop}
+      />,
+    );
+    expect(el.querySelector('[data-slot="queued-refusal"]')).toBeNull();
+
+    click(byLabel('Send queued message 2 now'));
+
+    const rows = el.querySelectorAll('[data-slot="queued-message"]');
+    expect(
+      rows[1]!.querySelector('[data-slot="queued-refusal"]')?.textContent,
+    ).toBe(reason);
+    expect(rows[0]!.querySelector('[data-slot="queued-refusal"]')).toBeNull();
+  });
+
+  it('forgets the shown reason once the agent can take a message mid-turn again', () => {
+    const reason = 'cursor-agent takes one prompt per turn';
+    const props = {
+      ...base,
+      messages: [message('a', 'urgent')],
+      steerStatus: null,
+      onEdit: noop,
+      onRemove: noop,
+      onReorder: () => {},
+      onSteer: noop,
+    };
+    const el = render(
+      <QueuedStrip {...props} steerUnavailableReason={reason} />,
+    );
+    click(byLabel('Send queued message 1 now'));
+    expect(el.querySelector('[data-slot="queued-refusal"]')).not.toBeNull();
+
+    rerender(<QueuedStrip {...props} steerUnavailableReason={null} />);
+    rerender(<QueuedStrip {...props} steerUnavailableReason={reason} />);
+    expect(el.querySelector('[data-slot="queued-refusal"]')).toBeNull();
+  });
+
+  it('lets a refused row be sent again once no turn is running', () => {
+    const onSteer = vi.fn();
+    render(
+      <QueuedStrip
+        {...base}
+        turnInFlight={false}
+        messages={[message('a', 'urgent')]}
+        steerUnavailableReason={null}
+        steerStatus={{ id: 'a', state: 'held', reason: 'busy' }}
+        onEdit={noop}
+        onRemove={noop}
+        onReorder={() => {}}
+        onSteer={onSteer}
+      />,
+    );
+    click(byLabel('Send queued message 1 now'));
+    expect(onSteer).toHaveBeenCalledWith('a');
+  });
+
   it('leaves Steer reachable when the CLI has no mid-turn channel', () => {
     // `aria-disabled`, not `disabled`: the shared Button carries
     // `disabled:pointer-events-none`, so a truly disabled control never fires
@@ -694,7 +760,7 @@ describe('QueuedStrip', () => {
     ).not.toBeNull();
   });
 
-  it('says why the run would not take it when the daemon said so', () => {
+  it("writes the daemon's whole reason on a line of its own under the refused row", () => {
     const reason =
       'the agent is compacting its conversation — your message goes out once it has';
     const el = render(
@@ -710,9 +776,60 @@ describe('QueuedStrip', () => {
       />,
     );
     const rows = el.querySelectorAll('[data-slot="queued-message"]');
-    expect(rows[0]!.textContent).toContain(`still queued: ${reason}`);
-    expect(rows[0]!.querySelector(`[title="${reason}"]`)).not.toBeNull();
+    const line = rows[0]!.querySelector('[data-slot="queued-refusal"]');
+    expect(line?.textContent).toBe(reason);
+    expect(line?.className).not.toContain('truncate');
+    expect(line?.className).toContain('basis-full');
+    expect(rows[0]!.className).toContain('flex-wrap');
     expect(rows[1]!.textContent).not.toContain(reason);
+  });
+
+  it("makes a refused row's Send now inert, keeping its Edit and Remove", () => {
+    const reason =
+      "the agent can't take a message in this turn right now — it goes out when the turn ends";
+    const onSteer = vi.fn();
+    const onRemove = vi.fn();
+    render(
+      <QueuedStrip
+        {...base}
+        messages={[message('a', '', ['img'])]}
+        steerUnavailableReason={null}
+        steerStatus={{ id: 'a', state: 'held', reason }}
+        onEdit={noop}
+        onRemove={onRemove}
+        onReorder={() => {}}
+        onSteer={onSteer}
+      />,
+    );
+
+    const send = byLabel('Send queued message 1 now')!;
+    expect(send.getAttribute('aria-disabled')).toBe('true');
+    expect(send.title).toBe(reason);
+    click(send);
+    expect(onSteer).not.toHaveBeenCalled();
+
+    click(byLabel('Remove queued message 1'));
+    expect(onRemove).toHaveBeenCalledWith('a');
+    click(byLabel('Edit queued message 1'));
+    expect(editor(1)).not.toBeNull();
+  });
+
+  it('keeps Send now pressable after a refusal with no sentence, which re-opens the sub-agent confirm', () => {
+    const onSteer = vi.fn();
+    render(
+      <QueuedStrip
+        {...base}
+        messages={[message('a', 'urgent')]}
+        steerUnavailableReason={null}
+        steerStatus={{ id: 'a', state: 'held' }}
+        onEdit={noop}
+        onRemove={noop}
+        onReorder={() => {}}
+        onSteer={onSteer}
+      />,
+    );
+    click(byLabel('Send queued message 1 now'));
+    expect(onSteer).toHaveBeenCalledWith('a');
   });
 
   it('reports the outcome on the steered row alone', () => {

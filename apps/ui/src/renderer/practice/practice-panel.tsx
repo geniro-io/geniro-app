@@ -476,7 +476,7 @@ export function PracticeColumn(props: PracticePanelProps): React.JSX.Element {
     <aside
       aria-label="Practice"
       data-slot="practice-panel"
-      className="relative flex w-[280px] shrink-0 flex-col border-l border-border bg-sidebar max-sm:hidden">
+      className="relative flex w-[296px] shrink-0 flex-col border-l border-border bg-sidebar max-sm:hidden">
       <PanelBody {...props} />
     </aside>
   );

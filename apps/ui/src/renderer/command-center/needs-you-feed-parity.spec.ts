@@ -41,6 +41,7 @@ describe('Needs you and the manager chat feed', () => {
         column: 'done',
         finishKey: 'fk-fresh',
         attentionAt: '2026-12-04T10:00:00.000Z',
+        outcome: { summary: 'Ready to merge.', needsYou: 'Merge it.' },
       }),
       boardCard('dismissed', {
         column: 'done',
@@ -123,6 +124,7 @@ describe('Needs you and the manager chat feed', () => {
     expect(gallery.sort()).toEqual(['again', 'fresh']);
     expect(feed.sort()).toEqual(gallery.sort());
     const counts = attentionCountsOf(cards);
+    expect([counts.finished, counts.decisions]).toEqual([1, 1]);
     expect(counts.finished + counts.decisions).toBe(feed.length);
     expect(counts.total).toBe(cards.length);
   });

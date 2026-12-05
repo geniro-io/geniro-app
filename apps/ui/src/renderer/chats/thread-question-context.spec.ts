@@ -541,19 +541,28 @@ describe('the listing of a thread run a reader keeps', () => {
           at: '2026-09-20T00:00:00.000Z',
           seq: 3,
         },
+        {
+          artifactId: 'memo',
+          version: 1,
+          title: 'Memo',
+          summary: null,
+          key: 'k',
+          kind: 'memo',
+          at: '2026-09-20T00:00:00.000Z',
+          seq: 2,
+        },
       ],
     });
     const reader = threadContextReaderOf(chatsWith(readRunArtifacts), HANDLE);
 
-    expect(await reader.artifacts('thread-1')).toEqual([
-      {
-        artifactId: 'plan',
-        version: 2,
-        title: 'Plan',
-        summary: null,
-        key: 'k',
-        kind: 'plan',
-      },
+    expect(
+      (await reader.artifacts('thread-1')).map((page) => [
+        page.artifactId,
+        page.kind,
+      ]),
+    ).toEqual([
+      ['plan', 'plan'],
+      ['memo', null],
     ]);
   });
 

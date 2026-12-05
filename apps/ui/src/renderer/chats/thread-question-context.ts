@@ -18,6 +18,7 @@ import {
   type ArtifactUrlBuilder,
   artifactUrlBuilder,
   type PublishedArtifact,
+  readArtifactKind,
 } from './published-artifact';
 import { payloadString } from './transcript-payload';
 
@@ -170,7 +171,7 @@ function publishedOf(artifact: RunArtifact): PublishedArtifact {
     title: artifact.title,
     summary: artifact.summary,
     key: artifact.key,
-    kind: artifact.kind ?? null,
+    kind: readArtifactKind(artifact.kind),
   };
 }
 

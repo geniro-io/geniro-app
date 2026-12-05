@@ -5,7 +5,11 @@ import type { PracticeStepId } from '../../shared/contracts';
 import { pushEscapeLayer } from '../components/ui/escape-layers';
 import { showInTopLayer } from '../components/ui/top-layer';
 import { useLatestCallback } from '../components/use-latest-callback';
-import { coachTarget } from './practice-coach';
+import {
+  type CoachContext,
+  coachFallbackText,
+  coachTarget,
+} from './practice-coach';
 import { PRACTICE_STEPS } from './practice-content';
 
 const BUBBLE_WIDTH = 260;
@@ -52,15 +56,14 @@ function phoneBarFloor(): number {
  */
 export function CoachMark({
   step,
-  runId,
-  title,
+  context,
   onStop,
 }: {
   step: PracticeStepId;
-  runId: string;
-  title: string;
+  context: CoachContext;
   onStop: () => void;
 }): React.JSX.Element {
+  const { runId, title, projectName } = context;
   const [placed, setPlaced] = useState<Placed | null>(null);
   const [bubbleHeight, setBubbleHeight] = useState(0);
   const bubbleRef = useRef<HTMLDivElement>(null);
@@ -69,6 +72,9 @@ export function CoachMark({
   useEffect(() => pushEscapeLayer({ close: stop }), [stop]);
 
   useEffect(() => {
+    if (runId === null) {
+      return;
+    }
     document
       .querySelector(`[data-practice-run="${CSS.escape(runId)}"]`)
       ?.scrollIntoView({ block: 'nearest' });
@@ -88,13 +94,14 @@ export function CoachMark({
     };
     const measure = (): void => {
       const floor = phoneBarFloor();
-      const target = coachTarget(step, runId, title);
+      const where = { runId, title, projectName };
+      const target = coachTarget(step, where);
       reveal(target?.reveal ?? null);
       const next: Placed =
         target === null
           ? {
               spot: null,
-              text: `Open Chats and find “${title}” in the list.`,
+              text: coachFallbackText(step, where),
               beside: false,
               avoid: null,
               floor,
@@ -132,7 +139,7 @@ export function CoachMark({
       cancelAnimationFrame(frame);
       reveal(null);
     };
-  }, [step, runId, title]);
+  }, [step, runId, title, projectName]);
 
   useEffect(() => {
     setBubbleHeight(bubbleRef.current?.offsetHeight ?? 0);

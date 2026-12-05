@@ -39,6 +39,8 @@ export interface NavItem {
   /** What a rail item or a tab prints under its icon. */
   shortLabel: string;
   icon: LucideIcon;
+  /** The practice tour's data-tour name, on every surface that draws the item. */
+  tour?: string;
 }
 
 const ITEM: Record<AppView, NavItem> = {
@@ -47,6 +49,7 @@ const ITEM: Record<AppView, NavItem> = {
     label: 'Chats',
     shortLabel: 'Chats',
     icon: MessageSquare,
+    tour: 'nav-chats',
   },
   'command-center': {
     view: 'command-center',
@@ -72,6 +75,7 @@ const ITEM: Record<AppView, NavItem> = {
     label: 'Projects',
     shortLabel: 'Projects',
     icon: FolderGit2,
+    tour: 'nav-projects',
   },
   knowledge: {
     view: 'knowledge',
@@ -91,7 +95,13 @@ const ITEM: Record<AppView, NavItem> = {
     shortLabel: 'Settings',
     icon: Settings,
   },
-  more: { view: 'more', label: 'More', shortLabel: 'More', icon: Ellipsis },
+  more: {
+    view: 'more',
+    label: 'More',
+    shortLabel: 'More',
+    icon: Ellipsis,
+    tour: 'nav-more',
+  },
 };
 
 const RAIL_TOP: readonly NavItem[] = [
@@ -150,6 +160,7 @@ function NavButton({
     <button
       type="button"
       data-slot="nav-item"
+      data-tour={item.tour}
       aria-current={active ? 'page' : undefined}
       aria-label={navAnnouncement(item.label, count, detail)}
       title={navAnnouncement(item.label, 0, detail)}

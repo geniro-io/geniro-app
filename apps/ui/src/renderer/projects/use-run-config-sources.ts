@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 
 import type {
   CliDetection,
@@ -32,6 +32,25 @@ export interface RunConfigSources {
   configProfilesFor: (kind: CliKind) => readonly ConfigProfile[];
   approvalCapabilityFor: (kind: CliKind) => AgentApprovalCapability | undefined;
   configDirReasonFor: (kind: CliKind) => string | null | undefined;
+}
+
+let runConfigWrites: Promise<unknown> = Promise.resolve();
+
+/**
+ * Rewrites `Settings.runConfigs` from the list as settings.json holds it at
+ * the moment of writing, one write at a time across every caller in this window.
+ */
+export function rewriteRunConfigs(
+  edit: (current: readonly RunConfig[]) => RunConfig[],
+): Promise<RunConfig[]> {
+  const write = runConfigWrites.then(async () => {
+    const current = (await window.geniro.getSettings()).runConfigs ?? [];
+    const next = edit(current);
+    await window.geniro.updateSettings({ runConfigs: next });
+    return next;
+  });
+  runConfigWrites = write.catch(() => undefined);
+  return write;
 }
 
 /**
@@ -89,17 +108,11 @@ export function useRunConfigSources(apis: DaemonApis | null): RunConfigSources {
       .catch(() => setTeams([]));
   }, [apis]);
 
-  const writes = useRef<Promise<unknown>>(Promise.resolve());
   const writeRunConfigs = useLatestCallback(
-    (edit: (current: readonly RunConfig[]) => RunConfig[]): Promise<void> => {
-      const write = writes.current.then(async () => {
-        const current = (await window.geniro.getSettings()).runConfigs ?? [];
-        const next = edit(current);
-        await window.geniro.updateSettings({ runConfigs: next });
-        setRunConfigs(next);
-      });
-      writes.current = write.catch(() => undefined);
-      return write;
+    async (
+      edit: (current: readonly RunConfig[]) => RunConfig[],
+    ): Promise<void> => {
+      setRunConfigs(await rewriteRunConfigs(edit));
     },
     [],
   );

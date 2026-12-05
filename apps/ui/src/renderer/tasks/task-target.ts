@@ -19,6 +19,16 @@ export interface RunTargetFields {
   teamSlug?: string | null;
 }
 
+/** A team, or an agent with a model: what a project names before a new card runs as someone in particular. */
+export function namesWhoRuns(
+  row: RunTargetFields & { model?: string | null },
+): boolean {
+  return (
+    (row.teamSlug ?? null) !== null ||
+    ((row.agentKind ?? null) !== null && (row.model ?? null) !== null)
+  );
+}
+
 /** The composer-style target these fields name, or null when they name none. */
 export function targetOf(row: RunTargetFields): string | null {
   if (

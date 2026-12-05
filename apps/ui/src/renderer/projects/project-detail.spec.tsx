@@ -103,7 +103,7 @@ describe('ProjectDetail · Runs as preview', () => {
     const line = runsAsLine(el);
 
     expect(sentenceOf(line)).toBe(
-      'A new card on this board runs as Claude · opus',
+      'A new card on this board runs as Claude\u00a0·\u00a0opus',
     );
     expect(tagOf(line)?.getAttribute('title')).toBe('From the project');
   });
@@ -113,7 +113,7 @@ describe('ProjectDetail · Runs as preview', () => {
     const line = runsAsLine(el);
 
     expect(sentenceOf(line)).toBe(
-      'A new card on this board runs as Codex · its default model',
+      'A new card on this board runs as Codex\u00a0·\u00a0its default model',
     );
     expect(tagOf(line)?.getAttribute('title')).toBe('From the project');
   });

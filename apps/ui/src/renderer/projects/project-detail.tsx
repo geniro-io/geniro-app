@@ -99,7 +99,7 @@ function runsAsSentence(
     return `A new card on this board runs as the team ${label}`;
   }
   const agent = agentShortName(identities, target);
-  return `A new card on this board runs as ${agent} · ${project.model ?? 'its default model'}`;
+  return `A new card on this board runs as ${agent}\u00a0·\u00a0${project.model ?? 'its default model'}`;
 }
 
 /** The "Runs as" line under the run config: the sentence, the project's tag when it names one. */
@@ -115,8 +115,8 @@ function RunsAsPreview({
   return (
     <p
       data-slot="project-runs-as-preview"
-      className="type-description flex min-w-0 items-center gap-[6px] px-[12px] text-muted-foreground">
-      <span className="min-w-0 truncate">{sentence ?? NO_AGENT_YET}</span>
+      className="type-description flex min-w-0 items-baseline gap-[6px] px-[12px] text-muted-foreground">
+      <span className="min-w-0 break-words">{sentence ?? NO_AGENT_YET}</span>
       {sentence === null ? null : (
         <InheritedTag variant="project" title="From the project" />
       )}

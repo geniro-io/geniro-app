@@ -17,6 +17,9 @@ const USAGE = `usage: node scripts/stand/cdp.mjs <cdp port> [tab <n>] [width <px
   align                  list the centred rows on screen whose items' centres differ by more than 1px
   raw <Method> ['<json>'] any other CDP method
   width <w>[x<h>]        emulate a viewport <w> wide (and <h> tall) for the rest of this call, then wait for the layout to settle (0 clears); alone it prints the size
+  cpu <rate>             slow the renderer's CPU <rate> times for the rest of this call (after width, before the command)
+  type '<text>' [ms]     type <text> into the focused field one key at a time, <ms> apart (default 100); calls window.__standTypeStart() before and prints window.__standTypeEnd() after, when the page defines them
+  preload '<js>'         reload with <js> run before the page's own scripts (for this load only)
   tab                    list the page targets with their index
   tab <n> <command>      run <command> on the n-th page target (default: the renderer)`;
 
@@ -56,6 +59,10 @@ const ALIGN_PROBE = `(() => {
   }
   return { rows, findings };
 })()`;
+
+const TYPE_GAP_MS = 100;
+const TYPE_TAIL_MS = 1000;
+const sleep = (ms) => new Promise((done) => setTimeout(done, ms));
 
 const [, , portArg, ...argv] = process.argv;
 if (!portArg || !/^\d+$/.test(portArg) || argv.length === 0) {
@@ -147,6 +154,28 @@ async function run({ call, evaluate }, command, args) {
     case 'reload':
       await call('Page.reload', { ignoreCache: true });
       return 'reloaded';
+    case 'type': {
+      if (args[0] === undefined) throw new Error('type needs the text to type');
+      const gap = Number(args[1] ?? TYPE_GAP_MS);
+      await evaluate('window.__standTypeStart?.()');
+      for (const key of args[0]) {
+        await call('Input.dispatchKeyEvent', { type: 'keyDown', key, text: key, unmodifiedText: key });
+        await call('Input.dispatchKeyEvent', { type: 'keyUp', key });
+        await sleep(gap);
+      }
+      await sleep(TYPE_TAIL_MS);
+      return JSON.stringify((await evaluate('window.__standTypeEnd?.() ?? null')) ?? null, null, 2);
+    }
+    case 'preload': {
+      if (!args[0]) throw new Error('preload needs the script to run');
+      await call('Page.enable');
+      await call('Page.addScriptToEvaluateOnNewDocument', { source: args[0] });
+      await call('Page.reload', { ignoreCache: true });
+      await sleep(SETTLE_MS);
+      await evaluate("new Promise((done) => document.readyState === 'complete' ? done() : addEventListener('load', () => done(), { once: true }))");
+      await evaluate(SETTLE);
+      return 'reloaded with the preload';
+    }
     case 'align':
       return JSON.stringify(await evaluate(ALIGN_PROBE), null, 2);
     case 'raw': {
@@ -210,6 +239,12 @@ async function main() {
         );
         return;
       }
+    }
+    if (steps[0] === 'cpu') {
+      steps.shift();
+      const rate = Number(steps.shift());
+      if (!(rate >= 1)) throw new Error('cpu needs a rate of 1 or more');
+      await call('Emulation.setCPUThrottlingRate', { rate });
     }
     const [command, ...args] = steps;
     console.log(await run(session, command, args));

@@ -721,7 +721,9 @@ export function BlockShell({
       {kindIcon}
       <RowText className="font-medium text-foreground">{title}</RowText>
       {meta === undefined || meta === null ? null : (
-        <span className="shrink-0 text-[12px] whitespace-nowrap text-hint">
+        <span
+          data-slot="block-meta"
+          className="min-w-0 truncate text-[12px] whitespace-nowrap text-hint">
           {meta}
         </span>
       )}
@@ -738,7 +740,7 @@ export function BlockShell({
             onClick={jumpToEnd}
             className="flex shrink-0 items-center gap-1 rounded-md px-1 py-0.5 text-[12px] text-muted-foreground transition-colors duration-fast hover:bg-accent hover:text-foreground focus-outline">
             <ChevronDown aria-hidden="true" className="size-[14px]" />
-            Jump to end
+            <span className="max-sm:sr-only">Jump to end</span>
           </button>
         ) : null}
         {headerAction}

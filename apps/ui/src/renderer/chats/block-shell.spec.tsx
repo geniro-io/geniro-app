@@ -606,3 +606,34 @@ describe('BlockShell jump to end', () => {
     expect(scroller.scrollTop).toBe(1_000);
   });
 });
+
+describe('BlockShell — a narrow header', () => {
+  it('lets the counts give way before the title, and folds Jump to end to its glyph on a phone', () => {
+    act(() =>
+      root.render(
+        <BlockShell
+          eyebrow="Script"
+          eyebrowIcon={<span />}
+          title="Read nine descriptions"
+          meta="read 9 descriptions · 0.9s"
+          status="done"
+          collapsible
+          toggleLabel="Script"
+          defaultOpen>
+          <p>body</p>
+        </BlockShell>,
+      ),
+    );
+
+    const meta = container.querySelector('[data-slot="block-meta"]');
+    expect(meta?.textContent).toBe('read 9 descriptions · 0.9s');
+    expect(meta?.className).toContain('truncate');
+    expect(meta?.className).not.toContain('shrink-0');
+
+    const jump = container.querySelector('[data-slot="block-jump-to-end"]');
+    expect(jump?.getAttribute('title')).toBeTruthy();
+    expect(jump?.querySelector('.max-sm\\:sr-only')?.textContent).toBe(
+      'Jump to end',
+    );
+  });
+});

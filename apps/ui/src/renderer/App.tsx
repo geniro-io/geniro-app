@@ -1406,6 +1406,7 @@ export function App(): React.JSX.Element {
                               open
                               onClose={closeMigration}
                               api={apis?.mcpRegistry ?? null}
+                              projects={apis?.projects ?? null}
                               teams={apis?.teams ?? null}
                               client={clientRef.current}
                             />

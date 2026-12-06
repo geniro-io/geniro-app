@@ -336,6 +336,41 @@ describe('McpMigrationDialog', () => {
     });
   });
 
+  it('makes a project for a folder that has none and reads the servers again', async () => {
+    const projects = {
+      createProject: vi.fn().mockResolvedValue({ id: 'p-scratch' }),
+    };
+    api.listDiscoveredMcpServers.mockResolvedValue({
+      servers: [SCRATCH],
+      unreadable: [],
+    });
+    await act(async () => {
+      root?.render(
+        <McpMigrationDialog
+          open
+          onClose={() => undefined}
+          api={api}
+          projects={projects}
+          client={client}
+          remote={false}
+          readProfiles={() => Promise.resolve(PROFILES)}
+        />,
+      );
+    });
+    await flush();
+    const reads = api.listDiscoveredMcpServers.mock.calls.length;
+
+    await press(buttonIn(rowOf('k-scratch'), 'Create project'));
+    await flush();
+
+    expect(projects.createProject).toHaveBeenCalledWith({
+      createProjectDto: { name: 'scratch', folder: '/Users/me/scratch' },
+    });
+    expect(api.listDiscoveredMcpServers.mock.calls.length).toBeGreaterThan(
+      reads,
+    );
+  });
+
   it('shows the next step of each moved row: Sign in for OAuth, Copy keys for a keyed one', async () => {
     api.listDiscoveredMcpServers
       .mockResolvedValueOnce({ servers: [SENTRY, KEYED], unreadable: [] })

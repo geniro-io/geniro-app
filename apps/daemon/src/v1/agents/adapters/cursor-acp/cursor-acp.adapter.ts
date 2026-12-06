@@ -52,8 +52,6 @@ import type {
   AgentContextWindowListing,
   AgentEffortListing,
   AgentMcpConfigDocument,
-  AgentMcpServerSource,
-  AgentMcpServerSources,
   AgentMcpConfigWriteInput,
   AgentMcpConfigWriteResult,
   AgentMcpFolderFacts,
@@ -65,6 +63,8 @@ import type {
   AgentMcpServerHealth,
   AgentMcpServerHealthInput,
   AgentMcpServersInput,
+  AgentMcpServerSource,
+  AgentMcpServerSources,
   AgentModel,
   AgentModelParameterListing,
   AgentModelsInput,
@@ -91,8 +91,8 @@ import { AgentAdapter, type AgentAdapterOptions } from '../agent-adapter';
 import { readFileSafe } from '../utils/fs-safe.utils';
 import {
   MCP_CONFIG_MOVED_REASON,
-  mcpServerExistsReason,
   mcpServerEntries,
+  mcpServerExistsReason,
   mcpServerJsonEntry,
   mcpServersVersion,
   readMcpServersKey,
@@ -2115,7 +2115,9 @@ export class CursorAcpAdapter extends AgentAdapter {
       }
     };
     await read(this.userMcpConfigFile(), 'user', null);
-    const roots = new Set(input.folders.map((folder) => cursorProjectRoot(folder)));
+    const roots = new Set(
+      input.folders.map((folder) => cursorProjectRoot(folder)),
+    );
     for (const root of roots) {
       await read(
         join(root, CURSOR_HOME_DIR_NAME, CURSOR_MCP_CONFIG_NAME),

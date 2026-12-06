@@ -26,8 +26,6 @@ import type {
   AgentContextUsage,
   AgentEvent,
   AgentMcpConfigDocument,
-  AgentMcpServerSource,
-  AgentMcpServerSources,
   AgentMcpConfigWriteInput,
   AgentMcpConfigWriteResult,
   AgentMcpFolderFacts,
@@ -36,6 +34,8 @@ import type {
   AgentMcpServerHealth,
   AgentMcpServerHealthInput,
   AgentMcpServersInput,
+  AgentMcpServerSource,
+  AgentMcpServerSources,
   AgentModel,
   AgentModelParameter,
   AgentModelParameterListing,
@@ -73,8 +73,8 @@ import { AgentAdapter } from '../agent-adapter';
 import { readFileSafe } from '../utils/fs-safe.utils';
 import {
   MCP_CONFIG_MOVED_REASON,
-  mcpServerExistsReason,
   mcpServerEntries,
+  mcpServerExistsReason,
   mcpServersVersion,
   readMcpServersKey,
 } from '../utils/mcp-config.utils';

@@ -1,9 +1,11 @@
-import { Injectable, Logger, type OnModuleDestroy, type OnModuleInit } from '@nestjs/common';
 import { EntityManager } from '@mikro-orm/sqlite';
 import {
-  BadRequestException,
-  NotFoundException,
-} from '@packages/common';
+  Injectable,
+  Logger,
+  type OnModuleDestroy,
+  type OnModuleInit,
+} from '@nestjs/common';
+import { BadRequestException, NotFoundException } from '@packages/common';
 import type { Subscription } from 'rxjs';
 
 import { ProjectDao } from '../../projects/dao/project.dao';
@@ -15,7 +17,7 @@ import type {
   McpServerFile,
   McpServerInput,
 } from '../mcp-registry.types';
-import { registryFileOf, literalSecretsOf } from '../utils/mcp-cli-definition';
+import { literalSecretsOf, registryFileOf } from '../utils/mcp-cli-definition';
 import {
   mcpServerFileText,
   secretNamesOf,
@@ -146,7 +148,10 @@ export class McpRegistryService implements OnModuleInit, OnModuleDestroy {
    * it came from, or the global list — approved as shown (Move approves the
    * command it showed). The CLI's own config is never touched.
    */
-  async move(keys: readonly string[], toGlobal: boolean): Promise<McpMoveResult> {
+  async move(
+    keys: readonly string[],
+    toGlobal: boolean,
+  ): Promise<McpMoveResult> {
     const { candidates } = await this.discovery.candidates();
     const result: McpMoveResult = { moved: [], skipped: [] };
     for (const key of keys) {
@@ -162,7 +167,8 @@ export class McpRegistryService implements OnModuleInit, OnModuleDestroy {
       if (candidate.destination === 'no_project' && !toGlobal) {
         result.skipped.push({
           key,
-          reason: 'Its folder has no Geniro project — create one, or move it to the global list',
+          reason:
+            'Its folder has no Geniro project — create one, or move it to the global list',
         });
         continue;
       }
@@ -205,7 +211,10 @@ export class McpRegistryService implements OnModuleInit, OnModuleDestroy {
   ): Promise<McpRegistryServer> {
     const stored = await this.store.files(projectId).getOrThrow(name);
     if (stored.value === null) {
-      throw new BadRequestException('MCP_SERVER_INVALID', stored.error ?? 'invalid');
+      throw new BadRequestException(
+        'MCP_SERVER_INVALID',
+        stored.error ?? 'invalid',
+      );
     }
     const wanted = secretNamesOf(stored.value);
     const from = new Set((stored.value.movedFrom ?? []).map(movedKey));
@@ -236,7 +245,10 @@ export class McpRegistryService implements OnModuleInit, OnModuleDestroy {
         `No key for ${name} is left in your CLIs' config`,
       );
     }
-    await this.secrets.putSecrets(mcpServerId(projectId, name), { env, headers });
+    await this.secrets.putSecrets(mcpServerId(projectId, name), {
+      env,
+      headers,
+    });
     this.events.publish({ scope: projectId ?? 'global' });
     return this.wire(projectId, stored);
   }
@@ -248,10 +260,14 @@ export class McpRegistryService implements OnModuleInit, OnModuleDestroy {
     const em = this.em.fork();
     const project = await this.projects.getById(projectId, em);
     if (project === null) {
-      throw new NotFoundException('PROJECT_NOT_FOUND', `No project ${projectId}`);
+      throw new NotFoundException(
+        'PROJECT_NOT_FOUND',
+        `No project ${projectId}`,
+      );
     }
     const unique = [...new Set(names)].sort();
-    project.mcpRegistryDisabled = unique.length === 0 ? null : JSON.stringify(unique);
+    project.mcpRegistryDisabled =
+      unique.length === 0 ? null : JSON.stringify(unique);
     await em.flush();
     this.events.publish({ scope: projectId });
     return unique;
@@ -265,7 +281,10 @@ export class McpRegistryService implements OnModuleInit, OnModuleDestroy {
   private async requireProject(projectId: string): Promise<string> {
     const project = await this.projects.getById(projectId, this.em.fork());
     if (project === null) {
-      throw new NotFoundException('PROJECT_NOT_FOUND', `No project ${projectId}`);
+      throw new NotFoundException(
+        'PROJECT_NOT_FOUND',
+        `No project ${projectId}`,
+      );
     }
     return project.id;
   }
@@ -286,7 +305,10 @@ export class McpRegistryService implements OnModuleInit, OnModuleDestroy {
     id: string,
     secrets: { env: Record<string, string>; headers: Record<string, string> },
   ): Promise<void> {
-    if (Object.keys(secrets.env).length + Object.keys(secrets.headers).length > 0) {
+    if (
+      Object.keys(secrets.env).length + Object.keys(secrets.headers).length >
+      0
+    ) {
       await this.secrets.putSecrets(id, secrets);
     }
   }
@@ -297,13 +319,16 @@ export class McpRegistryService implements OnModuleInit, OnModuleDestroy {
   ): Promise<McpRegistryServer> {
     const id = mcpServerId(projectId, stored.key);
     const server = stored.value;
-    const secretNames = server === null ? { env: [], headers: [] } : secretNamesOf(server);
+    const secretNames =
+      server === null ? { env: [], headers: [] } : secretNamesOf(server);
     const bundle: McpSecretBundle | null =
       secretNames.env.length + secretNames.headers.length === 0
         ? null
         : await this.secrets.read(id).catch(() => null);
     const secretsMissing = [
-      ...secretNames.env.filter((key) => bundle?.secrets?.env?.[key] === undefined),
+      ...secretNames.env.filter(
+        (key) => bundle?.secrets?.env?.[key] === undefined,
+      ),
       ...secretNames.headers.filter(
         (key) => bundle?.secrets?.headers?.[key] === undefined,
       ),
@@ -372,7 +397,10 @@ function fileOf(
   file: McpServerFile;
   secrets: { env: Record<string, string>; headers: Record<string, string> };
 } {
-  const secrets = { env: {} as Record<string, string>, headers: {} as Record<string, string> };
+  const secrets = {
+    env: {} as Record<string, string>,
+    headers: {} as Record<string, string>,
+  };
   const values = (
     entries: McpServerInput['env'],
     into: Record<string, string>,

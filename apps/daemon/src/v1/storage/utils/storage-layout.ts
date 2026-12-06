@@ -16,13 +16,13 @@ import { KILL_GUARD_DIR_NAME } from '../../agents/utils/child-kill-guard';
 import { FOLDERLESS_DIR_NAME } from '../../agents/utils/folderless-dir';
 import { MANAGER_DIR_NAME } from '../../command-center/utils/manager-folder';
 import { DEBUG_LOG_DIR_NAME } from '../../diagnostics/utils/debug-sink';
+import { MCP_SERVERS_DIR_NAME } from '../../mcp-registry/mcp-registry.types';
 import { MEMORY_USAGE_MARKER_FILE } from '../../memory/services/memory-usage.service';
 import {
   MIGRATION_BACKUPS_DIR,
   MIGRATION_ERROR_FILE,
 } from '../../migrations/migrations.types';
 import { LEGACY_LIBRARY_DIR } from '../../migrations/utils/m0003-team-library-files';
-import { MCP_SERVERS_DIR_NAME } from '../../mcp-registry/mcp-registry.types';
 import { PLUGINS_DIR_NAME } from '../../plugins/plugins.types';
 import { SYSTEM_ANALYSIS_DIR_NAME } from '../../system-analysis/utils/system-analysis-folder';
 import { TASK_ATTACHMENTS_DIR_NAME } from '../../tasks/utils/task-attachments';

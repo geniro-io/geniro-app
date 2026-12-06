@@ -52,7 +52,8 @@ export class McpDiscoveryService {
       servers: candidates
         .filter((candidate) => !candidate.moved)
         .map(
-          ({ definition: _d, definitions: _ds, moved: _m, ...server }) => server,
+          ({ definition: _d, definitions: _ds, moved: _m, ...server }) =>
+            server,
         ),
       unreadable,
     };
@@ -67,8 +68,10 @@ export class McpDiscoveryService {
     const folders = projects.map((project) => project.folder);
     const profiles = this.settings.read()?.settings.configProfiles ?? [];
     const unreadable: McpDiscoveredList['unreadable'] = [];
-    const found: { source: McpDiscoveredSource; definition: CliMcpDefinition }[] =
-      [];
+    const found: {
+      source: McpDiscoveredSource;
+      definition: CliMcpDefinition;
+    }[] = [];
     await Promise.all(
       [...this.adapters.all()].map(async ([kind, adapter]) => {
         const reads = [
@@ -127,7 +130,11 @@ export class McpDiscoveryService {
       const name = registryNameOf(first.source.name);
       const projectId = project?.id ?? null;
       const destination =
-        folder === null ? 'global' : project === null ? 'no_project' : 'project';
+        folder === null
+          ? 'global'
+          : project === null
+            ? 'no_project'
+            : 'project';
       const secrets = literalSecretsOf(first.definition);
       candidates.push({
         key,

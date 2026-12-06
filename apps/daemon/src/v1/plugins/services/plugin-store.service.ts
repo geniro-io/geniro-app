@@ -36,7 +36,8 @@ export class PluginStoreService {
     private readonly events?: PluginEventBus,
   ) {
     this.files = new ApprovedFileStore<Plugin>({
-      dir: options.pluginsDir ?? join(environment.userDataDir, PLUGINS_DIR_NAME),
+      dir:
+        options.pluginsDir ?? join(environment.userDataDir, PLUGINS_DIR_NAME),
       suffix: PLUGIN_SUFFIX,
       key: PLUGIN_SLUG_RE,
       keyRule: 'A plugin slug is lowercase letters, digits, - and _',
@@ -104,6 +105,10 @@ export class PluginStoreService {
   }
 }
 
-function pluginOf({ key, value, ...rest }: StoredApprovedFile<Plugin>): StoredPlugin {
+function pluginOf({
+  key,
+  value,
+  ...rest
+}: StoredApprovedFile<Plugin>): StoredPlugin {
   return { slug: key, plugin: value, ...rest };
 }

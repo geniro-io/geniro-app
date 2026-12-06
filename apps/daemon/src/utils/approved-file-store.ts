@@ -15,11 +15,11 @@ export const APPROVED_COPY_DIR = '.approved';
 export const BACKUP_DIR = '.backups';
 export const BACKUPS_KEPT = 20;
 
-export type ApprovedFileState = 'approved' | 'unapproved' | 'changed' | 'invalid';
+export type ApprovedFileState =
+  'approved' | 'unapproved' | 'changed' | 'invalid';
 
 export type ApprovedFileRead<V> =
-  | { ok: true; value: V }
-  | { ok: false; error: string };
+  { ok: true; value: V } | { ok: false; error: string };
 
 export interface StoredApprovedFile<V> {
   key: string;
@@ -89,9 +89,7 @@ export class ApprovedFileStore<V> {
       .filter((key) => this.options.key.test(key))
       .sort();
     const read = await Promise.all(keys.map((key) => this.get(key)));
-    return read.filter(
-      (file): file is StoredApprovedFile<V> => file !== null,
-    );
+    return read.filter((file): file is StoredApprovedFile<V> => file !== null);
   }
 
   /** The file as it stands on disk, or null when there is none. */

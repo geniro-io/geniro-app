@@ -69,7 +69,10 @@ export const McpServerFileSchema = z
   .superRefine((server, ctx) => {
     if (server.kind === 'remote') {
       if (server.url === undefined) {
-        ctx.addIssue({ code: 'custom', message: 'a remote server needs a url' });
+        ctx.addIssue({
+          code: 'custom',
+          message: 'a remote server needs a url',
+        });
       } else if (!/^https?:\/\//.test(server.url)) {
         ctx.addIssue({ code: 'custom', message: 'the url must be http(s)' });
       }
@@ -81,7 +84,10 @@ export const McpServerFileSchema = z
       }
     } else {
       if (server.command === undefined) {
-        ctx.addIssue({ code: 'custom', message: 'a command server needs a command' });
+        ctx.addIssue({
+          code: 'custom',
+          message: 'a command server needs a command',
+        });
       }
       if (server.url !== undefined || server.headers !== undefined) {
         ctx.addIssue({
@@ -147,7 +153,9 @@ export const McpRegistryListSchema = z.object({
   servers: z.array(McpRegistryServerSchema),
   projectDisabled: z
     .array(z.string())
-    .describe("The global servers the asked project switched off; [] with no project"),
+    .describe(
+      'The global servers the asked project switched off; [] with no project',
+    ),
 });
 
 export const McpDiscoveredSourceSchema = z
@@ -180,7 +188,9 @@ export const McpDiscoveredServerSchema = z
     projectId: z.string().nullable(),
     projectName: z.string().nullable(),
     blocked: z.string().nullable(),
-    nameTaken: z.boolean().describe('Its destination list already has the name'),
+    nameTaken: z
+      .boolean()
+      .describe('Its destination list already has the name'),
   })
   .meta({ id: 'McpDiscoveredServer' });
 export type McpDiscoveredServer = z.infer<typeof McpDiscoveredServerSchema>;
@@ -198,7 +208,9 @@ export const McpMoveRequestSchema = z.object({
   toGlobal: z
     .boolean()
     .optional()
-    .describe('Move folder servers to the global list instead of their project'),
+    .describe(
+      'Move folder servers to the global list instead of their project',
+    ),
 });
 
 export const McpMoveResultSchema = z.object({
@@ -208,7 +220,11 @@ export const McpMoveResultSchema = z.object({
 export type McpMoveResult = z.infer<typeof McpMoveResultSchema>;
 
 const ValueInputSchema = z.strictObject({
-  value: z.string().max(4096).nullable().describe('Null keeps a secret already stored'),
+  value: z
+    .string()
+    .max(4096)
+    .nullable()
+    .describe('Null keeps a secret already stored'),
   secret: z.boolean(),
 });
 
@@ -245,7 +261,9 @@ export const McpProjectDisabledRequestSchema = z.object({
 export const McpServerRemovedSchema = z.object({ removed: z.boolean() });
 
 /** The DI token of the command runner the Keychain writes go through. */
-export const MCP_REGISTRY_COMMAND_RUNNER = Symbol('MCP_REGISTRY_COMMAND_RUNNER');
+export const MCP_REGISTRY_COMMAND_RUNNER = Symbol(
+  'MCP_REGISTRY_COMMAND_RUNNER',
+);
 
 export interface McpRegistryChangedEvent {
   /** `global` or the project id whose list changed; null for many. */

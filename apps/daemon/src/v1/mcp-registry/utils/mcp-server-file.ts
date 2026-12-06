@@ -22,14 +22,16 @@ const KEY_ORDER = [
 ] as const satisfies readonly (keyof McpServerFile)[];
 
 export type McpServerRead =
-  | { ok: true; value: McpServerFile }
-  | { ok: false; error: string };
+  { ok: true; value: McpServerFile } | { ok: false; error: string };
 
 /** One server file's text read and checked against its file name; never throws. */
 export function readMcpServerText(text: string, name: string): McpServerRead {
   const doc = parseDocument(text);
   if (doc.errors.length > 0) {
-    return { ok: false, error: `/: YAML parse error: ${doc.errors[0]!.message}` };
+    return {
+      ok: false,
+      error: `/: YAML parse error: ${doc.errors[0]!.message}`,
+    };
   }
   const parsed = McpServerFileSchema.safeParse(doc.toJS() ?? {});
   if (!parsed.success) {
@@ -101,7 +103,9 @@ export function secretNamesOf(server: McpServerFile): {
 }
 
 /** The URL, or the command line as one string. */
-export function targetOf(server: Pick<McpServerFile, 'kind' | 'url' | 'command' | 'args'>): string {
+export function targetOf(
+  server: Pick<McpServerFile, 'kind' | 'url' | 'command' | 'args'>,
+): string {
   return server.kind === 'remote'
     ? (server.url ?? '')
     : [server.command ?? '', ...(server.args ?? [])].join(' ').trim();

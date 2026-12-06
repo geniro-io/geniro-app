@@ -26,7 +26,8 @@ export class McpSecretsService {
       what: 'MCP server secrets',
       code: 'MCP_KEYCHAIN',
       accountName: 'MCP server id',
-      account: /^(?:global|project\/[A-Za-z0-9-]{1,64})\/[a-z0-9]+(?:[-_][a-z0-9]+)*$/,
+      account:
+        /^(?:global|project\/[A-Za-z0-9-]{1,64})\/[a-z0-9]+(?:[-_][a-z0-9]+)*$/,
       value: /^[A-Za-z0-9+/]{4,65536}={0,2}$/,
     });
   }
@@ -72,9 +73,7 @@ function parseBundle(stored: string): McpSecretBundle {
     const parsed: unknown = JSON.parse(
       Buffer.from(stored, 'base64').toString('utf8'),
     );
-    return typeof parsed === 'object' && parsed !== null
-      ? (parsed as McpSecretBundle)
-      : {};
+    return typeof parsed === 'object' && parsed !== null ? parsed : {};
   } catch {
     return {};
   }

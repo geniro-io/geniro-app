@@ -20,7 +20,8 @@ export interface CliMcpDefinition {
   keyFromEnvironment: boolean;
 }
 
-const SECRET_ENV = /key|token|secret|passw|credential|auth|private|dsn|database_url|connection/i;
+const SECRET_ENV =
+  /key|token|secret|passw|credential|auth|private|dsn|database_url|connection/i;
 const SECRET_HEADER = /authorization|token|key|secret|cookie|passw|auth/i;
 /** `${VAR}` and the like: a value the CLI fills from its environment, not one written here. */
 const REFERENCE = /^\$\{[^}]+\}$|^\$[A-Za-z_][A-Za-z0-9_]*$/;
@@ -85,7 +86,10 @@ export function readCliMcpDefinition(
   return null;
 }
 
-export function isSecretValueName(where: 'env' | 'header', name: string): boolean {
+export function isSecretValueName(
+  where: 'env' | 'header',
+  name: string,
+): boolean {
   return (where === 'env' ? SECRET_ENV : SECRET_HEADER).test(name);
 }
 
@@ -102,7 +106,8 @@ export function literalSecretsOf(definition: CliMcpDefinition): {
   const pick = (where: 'env' | 'header', values: Record<string, string>) =>
     Object.fromEntries(
       Object.entries(values).filter(
-        ([name, value]) => isSecretValueName(where, name) && isLiteralSecret(value),
+        ([name, value]) =>
+          isSecretValueName(where, name) && isLiteralSecret(value),
       ),
     );
   return {
@@ -157,7 +162,8 @@ export function registryFileOf(
           args: definition.args?.length ? definition.args : undefined,
           env: marked('env', definition.env),
         }),
-    auth: signIn === 'oauth' ? 'oauth' : signIn === 'header_key' ? 'key' : 'none',
+    auth:
+      signIn === 'oauth' ? 'oauth' : signIn === 'header_key' ? 'key' : 'none',
     enabled: true,
     movedFrom,
   };

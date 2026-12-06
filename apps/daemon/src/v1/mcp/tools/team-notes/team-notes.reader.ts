@@ -9,7 +9,6 @@ import {
 import {
   TEAM_NOTES_DEFAULT_LIMIT,
   TEAM_NOTES_MAX_LIMIT,
-  type TeamNoteEntry,
   TeamNoteKindSchema,
   type TeamNotesQuery,
   type TeamNotesReadOutcome,

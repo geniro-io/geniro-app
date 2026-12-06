@@ -116,7 +116,9 @@ export function VerdictFooter({
           <p className="m-0 text-[12px] text-hint">{primaryUnavailable}</p>
         )}
         {optionButtons === undefined ? null : (
-          <div className="flex items-center gap-[8px] max-sm:order-2 max-sm:basis-full max-sm:justify-center">
+          <div
+            data-slot="verdict-options"
+            className="flex min-w-0 flex-wrap items-center gap-[8px] max-sm:order-2 max-sm:basis-full max-sm:flex-col max-sm:items-stretch">
             {optionButtons}
           </div>
         )}

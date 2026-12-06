@@ -1733,13 +1733,16 @@ function PermissionCard({
                     key={option.id}
                     type="button"
                     variant="ghost"
-                    className={gallery ? GALLERY_ACTION_CLASS : undefined}
+                    className={cn(
+                      'min-w-0 max-w-full',
+                      gallery && GALLERY_ACTION_CLASS,
+                    )}
                     title={optionScopeHint(option)}
                     disabled={option.allow && gate.blocksApprove}
                     onClick={() =>
                       respond(option.allow, undefined, undefined, option.id)
                     }>
-                    {option.label}
+                    <span className="truncate">{option.label}</span>
                   </Button>
                 ))
           }

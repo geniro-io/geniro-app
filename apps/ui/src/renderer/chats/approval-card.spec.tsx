@@ -3870,4 +3870,32 @@ describe("ApprovalCard — Geniro's gateway options", () => {
     expect(labels).toContain('Allow this tool in this chat');
     expect(labels).toContain('Allow linear in this chat');
   });
+
+  it('lets the options wrap, stack on a phone and cut a long server name, so Deny stays on the card', () => {
+    const el = render(
+      <ApprovalCard
+        toolName="mcp__geniro_a-very-long-registry-server-name__run"
+        input={{}}
+        options={[
+          {
+            id: 'geniro:mcp-server',
+            label: 'Allow a-very-long-registry-server-name in this chat',
+            allow: true,
+            scope: 'session',
+          },
+        ]}
+        verdict={null}
+        onRespond={vi.fn()}
+      />,
+    );
+
+    const row = el.querySelector('[data-slot="verdict-options"]');
+    expect(row?.className).toContain('flex-wrap');
+    expect(row?.className).toContain('max-sm:flex-col');
+    const option = [...el.querySelectorAll('button')].find((b) =>
+      b.textContent?.startsWith('Allow a-very-long'),
+    );
+    expect(option?.className).toContain('max-w-full');
+    expect(option?.querySelector('span')?.className).toContain('truncate');
+  });
 });

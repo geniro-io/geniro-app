@@ -112,9 +112,14 @@ export class McpServerRuntime implements OnModuleInit, OnModuleDestroy {
     this.stopOutcomes?.();
   }
 
+  /**
+   * `fresh` reads the Keychain now (a row the user is looking at); a turn's
+   * server list may use a read up to {@link SECRETS_CACHE_MS} old.
+   */
   async stateOf(
     projectId: string | null,
     stored: StoredMcpServer,
+    fresh = false,
   ): Promise<McpServerState> {
     const id = mcpServerId(projectId, stored.key);
     const server = stored.value;
@@ -135,7 +140,7 @@ export class McpServerRuntime implements OnModuleInit, OnModuleDestroy {
         null,
       );
     }
-    const bundle = await this.bundleOf(id, server);
+    const bundle = await this.bundleOf(id, server, fresh);
     const missing = missingSecrets(server, bundle);
     if (missing.length > 0) {
       return this.state(
@@ -169,7 +174,7 @@ export class McpServerRuntime implements OnModuleInit, OnModuleDestroy {
     folder: string,
   ): Promise<McpServerLaunch> {
     const stored = await this.store.files(projectId).getOrThrow(name);
-    const state = await this.stateOf(projectId, stored);
+    const state = await this.stateOf(projectId, stored, true);
     if (!isOfferedStatus(state.status) || stored.value === null) {
       throw new BadRequestException(
         'MCP_SERVER_NOT_READY',
@@ -279,13 +284,18 @@ export class McpServerRuntime implements OnModuleInit, OnModuleDestroy {
   private bundleOf(
     id: string,
     server: McpServerFile,
+    fresh = false,
   ): Promise<McpSecretBundle | null> {
     const names = secretNamesOf(server);
     if (names.env.length + names.headers.length === 0) {
       return Promise.resolve(null);
     }
     const cached = this.bundles.get(id);
-    if (cached !== undefined && Date.now() - cached.at < SECRETS_CACHE_MS) {
+    if (
+      !fresh &&
+      cached !== undefined &&
+      Date.now() - cached.at < SECRETS_CACHE_MS
+    ) {
       return cached.bundle;
     }
     const bundle = this.secrets.read(id).catch(() => null);

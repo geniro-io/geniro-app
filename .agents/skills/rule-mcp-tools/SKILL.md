@@ -61,3 +61,9 @@ Instructions and schemas are `.ts`, never `.md` or `.json` — swc copies nothin
 - A tool whose purpose changes, or that is renamed or removed, changes its preamble line in the same change.
 - A refactor meant to change nothing must leave `tools/list` and call results byte-identical — prove it by capturing them before and after.
 - Reader tests live in `<tool>.reader.spec.ts`; cross-tool behaviour (listing, dispatch, cancellation) in `mcp-server.service.spec.ts`.
+
+## The registry gateway
+
+- `McpController` also serves Geniro's registry servers, one route per server (`:runId/:memberId/servers/:serverName`, `McpGatewayEndpointService`): a stateless SDK server per POST that passes tools, prompts and resources to Geniro's client of that server (`McpGatewayService`, `.claude/rules/mcp-registry.md`). It is no Geniro tool: nothing of it lives under `tools/`.
+- A tool name whose `mcp__geniro_<name>__<tool>` passes 64 characters is listed shortened with a hash suffix and mapped back on the call (`utils/gateway-tool-names.ts`).
+- Code mode's `mcp` namespace is a `ScriptCapability` whose functions depend on the member (`forScript`): its tool calls are held to the run's approval rule (`PreparedScriptCall.approval`); its prompt and resource reads are not.

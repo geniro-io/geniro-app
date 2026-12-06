@@ -138,14 +138,15 @@ export class McpClientPool implements OnApplicationShutdown {
     if (existing !== undefined) {
       return existing;
     }
-    const entry: Entry = {
+    const pending: Omit<Entry, 'client'> = {
       id: launch.id,
-      client: Promise.resolve(null as unknown as Client),
       child: null,
       users: 0,
       idle: null,
     };
-    entry.client = this.connect(launch, entry);
+    const entry: Entry = Object.assign(pending, {
+      client: this.connect(launch, pending),
+    });
     entry.client.catch(() => undefined);
     this.entries.set(launch.key, entry);
     return entry;
@@ -153,7 +154,7 @@ export class McpClientPool implements OnApplicationShutdown {
 
   private async connect(
     launch: McpServerLaunch,
-    entry: Entry,
+    entry: Pick<Entry, 'child'>,
   ): Promise<Client> {
     const options = { timeout: CONNECT_TIMEOUT_MS };
     if (launch.command !== undefined) {

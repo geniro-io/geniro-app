@@ -7,7 +7,7 @@ description: "Local-first network constraints: the nine kinds of outbound call g
 
 The root `AGENTS.md` → *Constraints* states the rule; this file holds each allowed call's limits.
 
-**No cloud service of geniro's own and no remote code paths.** No geniro backend, telemetry, account or sync. geniro never holds a credential of its own, syncs user data anywhere, or talks to a machine on someone else's say-so. Exactly nine kinds of outbound call are allowed:
+**No cloud service of geniro's own and no remote code paths.** No geniro backend, telemetry, account or sync. geniro never holds a credential of its own, syncs user data anywhere, or talks to a machine on someone else's say-so. Exactly ten kinds of outbound call are allowed:
 
 1. **The user's own login, the user's own data.**
    - `main/pull-requests.ts` runs the user's `gh` CLI for GitHub pull requests and the user's `glab` CLI for GitLab merge requests (gitlab.com or a self-hosted host, recognised by the `/-/merge_requests/N` URL shape); geniro holds no token and reads no CLI config. `glab` is asked only about hosts its own `glab auth status` reports signed in, one GraphQL query per host and batch; a host without a login is never queried. A missing CLI, a missing login or a project the login cannot see is explained beside the row (`access`) with the command that fixes it, run in Terminal only on the user's press.
@@ -54,6 +54,12 @@ The root `AGENTS.md` → *Constraints* states the rule; this file holds each all
    - Commands and buttons come only from the approved file, never from command output. Data reaches a button command only as `PLUGIN_*` environment variables, read from the daemon's own cached result at the press.
    - A run has a 30 s default timeout (120 s at most) and 1 MB of output, and at most one runs per plugin and folder at a time. The timer refreshes at most once a minute; the user's own ↻ always runs, and so does the refresh right after a button press.
    - A secret a command prints is masked only if it is registered (`redactSecrets`), so an unregistered one can show in the block.
+
+10. **An MCP server the user added to Geniro** (`apps/daemon/src/v1/mcp-registry/`; user decisions): a server in Geniro's own registry, added in Settings or moved from a CLI's config, at whatever address the user gave it — loopback and private addresses included.
+   - Reached only for an agent's call in a turn (the gateway, `geniro_<name>`, or `mcp.<name>` in a script) or the user's press (Check), never on a timer.
+   - Only a server whose file equals its approved copy connects; a changed file connects nothing until reviewed.
+   - Each request carries that server's own values from its Keychain item (`geniro.mcp`) to that server's own URL, never across a redirect to another origin (`redirectPolicy: 'same-origin'`, `fetchWithinOrigin`).
+   - A command server is a process on this Mac, started from its approved command in the thread's folder with the file's env and its Keychain values (`McpServerProcesses`).
 
 **LAN gateway** (`apps/ui/src/main/remote/`, `Settings.remoteAccessEnabled`) is the one inbound exception: the Mac serves the app to the user's own devices on the same network. Mechanics: `apps/ui/src/main/AGENTS.md` → **LAN gateway**.
 

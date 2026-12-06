@@ -335,6 +335,14 @@ export const memorySchema = z.strictObject({
   nativeMemoryOff: z.boolean(),
 });
 
+/**
+ * TWIN PARSER: the `bridges` of `GeniroToolsConfigSchema` in
+ * `apps/daemon/src/v1/agents/chat.types.ts`, pushed with `geniroTools`.
+ */
+export const codeModeBridgesSchema = z.strictObject({
+  files: z.boolean(),
+});
+
 export const semanticSearchSourcesSchema = z.strictObject({
   memory: z.boolean(),
   knowledge: z.boolean(),
@@ -613,6 +621,7 @@ export const settingsPatchSchema = z.strictObject({
     .optional(),
   // The tools mode every agent is given; the daemon's `GeniroToolsModeSchema` in chat.types.ts is its twin.
   geniroTools: z.enum(['code', 'classic']).optional(),
+  codeModeBridges: codeModeBridgesSchema.optional(),
   collapseToolSteps: z.boolean().optional(),
   // The user's own prose — no length limit, but screened for CONTROL
   // CHARACTERS: the value ends up in a spawned CLI's argv, node rejects a NUL

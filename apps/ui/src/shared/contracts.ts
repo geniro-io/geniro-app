@@ -442,6 +442,16 @@ export const DEFAULT_MEMORY: MemorySettings = {
   nativeMemoryOff: false,
 };
 
+/** The bridges a code-mode script may call beyond the Geniro tools. */
+export interface CodeModeBridgesSettings {
+  /** The `fs` namespace: read, list, glob and grep over the chat's folders. */
+  files: boolean;
+}
+
+export const DEFAULT_CODE_MODE_BRIDGES: CodeModeBridgesSettings = {
+  files: false,
+};
+
 /** TWIN: the bounds of `chatWindowDays` in `EmbeddingConfigSchema`, apps/daemon/src/v1/embeddings/embeddings.types.ts. */
 export const SEMANTIC_SEARCH_WINDOW_MIN_DAYS = 1;
 export const SEMANTIC_SEARCH_WINDOW_MAX_DAYS = 3650;
@@ -894,6 +904,12 @@ export interface Settings {
    */
   geniroTools: 'code' | 'classic';
   /**
+   * The bridges a code-mode script gets beyond the Geniro tools. Pushed to the
+   * daemon with `geniroTools` (`geniro-tools-push.ts`), so a change reaches a
+   * chat from its next turn.
+   */
+  codeModeBridges: CodeModeBridgesSettings;
+  /**
    * Keep the transcript's intermediate steps FOLDED — a turn's tool calls stay
    * closed however interesting the app judges them.
    *
@@ -1148,6 +1164,7 @@ export const DEFAULT_SETTINGS: Settings = {
   preventSleepWhileWorking: true,
   agentOptions: {},
   geniroTools: 'code',
+  codeModeBridges: DEFAULT_CODE_MODE_BRIDGES,
   collapseToolSteps: false,
   daemonInspect: null,
   customInstructions: '',

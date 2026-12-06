@@ -3814,6 +3814,159 @@ describe('ClaudeAdapter — fast mode', () => {
   });
 });
 
+describe('ClaudeAdapter MCP sources (readMcpServerSources)', () => {
+  it('reads the top-level servers of the home .claude.json as user scope', async () => {
+    const home = tempDir('claude-mcp-sources-home-');
+    const file = join(home, '.claude.json');
+    writeFileSync(
+      file,
+      JSON.stringify({
+        mcpServers: {
+          linear: { type: 'http', url: 'https://mcp.linear.app/mcp' },
+        },
+      }),
+      'utf8',
+    );
+
+    const read = await new ClaudeAdapter({
+      homeDir: home,
+    }).readMcpServerSources({
+      configDir: null,
+      folders: [],
+    });
+
+    expect(read.unavailableReason).toBeNull();
+    expect(read.sources).toEqual([
+      {
+        scope: 'user',
+        folder: null,
+        name: 'linear',
+        definition: { type: 'http', url: 'https://mcp.linear.app/mcp' },
+        file,
+      },
+    ]);
+  });
+
+  it("reads a folder's local servers from its entry under projects", async () => {
+    const home = tempDir('claude-mcp-sources-home-');
+    const folder = tempDir('claude-mcp-sources-folder-');
+    const file = join(home, '.claude.json');
+    writeFileSync(
+      file,
+      JSON.stringify({
+        projects: { [folder]: { mcpServers: { db: { command: 'npx' } } } },
+      }),
+      'utf8',
+    );
+
+    const read = await new ClaudeAdapter({
+      homeDir: home,
+    }).readMcpServerSources({
+      configDir: null,
+      folders: [],
+    });
+
+    expect(read.sources).toEqual([
+      {
+        scope: 'local',
+        folder,
+        name: 'db',
+        definition: { command: 'npx' },
+        file,
+      },
+    ]);
+  });
+
+  it("reads the servers of the profile's own .claude.json, not the home one", async () => {
+    const home = tempDir('claude-mcp-sources-home-');
+    const profile = tempDir('claude-mcp-sources-profile-');
+    writeFileSync(
+      join(home, '.claude.json'),
+      JSON.stringify({ mcpServers: { linear: { command: 'linear-mcp' } } }),
+      'utf8',
+    );
+    writeFileSync(
+      join(profile, '.claude.json'),
+      JSON.stringify({ mcpServers: { billing: { command: 'billing-mcp' } } }),
+      'utf8',
+    );
+
+    const read = await new ClaudeAdapter({
+      homeDir: home,
+    }).readMcpServerSources({
+      configDir: profile,
+      folders: [],
+    });
+
+    expect(read.sources.map((source) => source.name)).toEqual(['billing']);
+    expect(read.sources[0]?.file).toBe(join(profile, '.claude.json'));
+  });
+
+  it("reads a folder's .mcp.json as project scope", async () => {
+    const home = tempDir('claude-mcp-sources-home-');
+    const folder = tempDir('claude-mcp-sources-folder-');
+    writeFileSync(
+      join(folder, '.mcp.json'),
+      JSON.stringify({
+        mcpServers: {
+          figma: { type: 'sse', url: 'https://mcp.example.com/sse' },
+        },
+      }),
+      'utf8',
+    );
+
+    const read = await new ClaudeAdapter({
+      homeDir: home,
+    }).readMcpServerSources({
+      configDir: null,
+      folders: [folder],
+    });
+
+    expect(read.sources).toEqual([
+      {
+        scope: 'project',
+        folder,
+        name: 'figma',
+        definition: { type: 'sse', url: 'https://mcp.example.com/sse' },
+        file: join(folder, '.mcp.json'),
+      },
+    ]);
+  });
+
+  it('never writes the files it reads', async () => {
+    const home = tempDir('claude-mcp-sources-home-');
+    const folder = tempDir('claude-mcp-sources-folder-');
+    const homeFile = join(home, '.claude.json');
+    const projectFile = join(folder, '.mcp.json');
+    writeFileSync(
+      homeFile,
+      JSON.stringify({ mcpServers: { linear: { command: 'linear-mcp' } } }),
+      'utf8',
+    );
+    writeFileSync(
+      projectFile,
+      JSON.stringify({ mcpServers: { db: { command: 'npx' } } }),
+      'utf8',
+    );
+    const before = [
+      readFileSync(homeFile, 'utf8'),
+      readFileSync(projectFile, 'utf8'),
+    ];
+    const homeEntries = readdirSync(home).sort();
+
+    await new ClaudeAdapter({ homeDir: home }).readMcpServerSources({
+      configDir: null,
+      folders: [folder],
+    });
+
+    expect([
+      readFileSync(homeFile, 'utf8'),
+      readFileSync(projectFile, 'utf8'),
+    ]).toEqual(before);
+    expect(readdirSync(home).sort()).toEqual(homeEntries);
+  });
+});
+
 describe('ClaudeAdapter MCP toggle (the CLI’s own disable list)', () => {
   /** A home dir holding a `.claude.json` with the given contents. */
   function home(config: unknown): string {

@@ -726,6 +726,19 @@ describe('GrokAdapter listings', () => {
   });
 });
 
+describe('GrokAdapter MCP sources', () => {
+  it("reads no server and says why, since geniro does not read grok's MCP configuration", async () => {
+    const read = await newAdapter({
+      vocabularyStore: freshVocabularyStore(),
+    }).readMcpServerSources({ configDir: null, folders: ['/repo'] });
+
+    expect(read).toEqual({
+      sources: [],
+      unavailableReason: "geniro does not read grok's MCP configuration",
+    });
+  });
+});
+
 describe('GrokAdapter config', () => {
   const config = newAdapter({
     vocabularyStore: freshVocabularyStore(),

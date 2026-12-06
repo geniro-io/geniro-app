@@ -3,19 +3,25 @@ import { cva } from 'class-variance-authority';
 import type { ThreadAttention } from '../components/thread-labels';
 import { cn } from '../components/ui/utils';
 
-export type LegendState = 'blocked' | 'question' | 'working' | 'quiet';
+export type LegendState =
+  'blocked' | 'question' | 'working' | 'monitoring' | 'quiet';
 
 export const LEGEND_STATES: readonly LegendState[] = [
   'blocked',
   'question',
   'working',
+  'monitoring',
   'quiet',
 ];
+
+/** Shown only while a thread stands in it, so the header keeps its four marks otherwise. */
+const SHOWN_WHEN_ANY: ReadonlySet<LegendState> = new Set(['monitoring']);
 
 const LEGEND_TEXT: Record<LegendState, string> = {
   blocked: 'Blocked',
   question: 'Question',
   working: 'Working',
+  monitoring: 'On a monitor',
   quiet: 'Quiet',
 };
 
@@ -25,6 +31,7 @@ export const legendDotVariants = cva('size-[6px] shrink-0 rounded-full', {
       blocked: 'bg-destructive',
       question: 'bg-attention',
       working: 'bg-info',
+      monitoring: 'bg-info/45',
       quiet: 'bg-hint',
     },
   },
@@ -42,6 +49,7 @@ export function legendCounts(
     blocked: 0,
     question: 0,
     working: 0,
+    monitoring: 0,
     quiet: 0,
   };
   for (const attention of attentions) {
@@ -73,7 +81,9 @@ export function StateLegend({
         words === 'hidden' ? 'gap-[10px]' : 'gap-[14px] max-lg:gap-[10px]',
         className,
       )}>
-      {LEGEND_STATES.map((state) => (
+      {LEGEND_STATES.filter(
+        (state) => !SHOWN_WHEN_ANY.has(state) || counts[state] > 0,
+      ).map((state) => (
         <li
           key={state}
           data-slot="graph-legend-item"

@@ -1,7 +1,15 @@
 // @vitest-environment jsdom
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import {
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  type Mock,
+  vi,
+} from 'vitest';
 
 import type {
   PullRequestInfo,
@@ -18,10 +26,12 @@ import { readThreadFlag, ThreadUiMemoryContext } from './thread-ui-memory';
 import {
   changesPullRequestsOf,
   currentThreadPullRequest,
+  OPEN_REFRESH_MS,
   refOf,
   rowPullRequestOf,
   threadPullRequestsOf,
   useThreadPullRequests,
+  VISIBLE_REFRESH_TTL_MS,
 } from './use-thread-pull-requests';
 
 const mergeRequest = (seq: number): RunPullRequest => ({
@@ -496,5 +506,168 @@ describe('rowPullRequestOf', () => {
     };
     expect(rowPullRequestOf(run, resolved(6287, 6288))?.number).toBe(6288);
     expect(rowPullRequestOf({}, resolved(6287))).toBeNull();
+  });
+});
+
+describe('useThreadPullRequests refresh triggers', () => {
+  let container: HTMLElement;
+  let root: Root | null;
+  let visibility: DocumentVisibilityState;
+  let state: PullRequestInfo['state'];
+  let asked: Mock<
+    (refs: Parameters<typeof answer>[0]) => Promise<PullRequestRefResult[]>
+  >;
+
+  const answer = (
+    refs: { owner: string; repo: string; number: number; url: string }[],
+  ) =>
+    Promise.resolve(
+      refs.map((ref) => ({
+        ref,
+        pullRequest: {
+          number: ref.number,
+          title: 'work',
+          url: ref.url,
+          state,
+          isDraft: false,
+          headRefName: 'feat/x',
+          isCrossRepository: false,
+          headRepositoryOwner: 'acme',
+          author: 'someone',
+          updatedAt: '2026-08-01T00:00:00Z',
+          added: null,
+          removed: null,
+          changedFiles: null,
+        } satisfies PullRequestInfo,
+      })),
+    );
+
+  const Probe = (): null => {
+    useThreadPullRequests([{ pullRequests: [row('platform', 5, 1)] }]);
+    return null;
+  };
+
+  const advance = (ms: number) =>
+    act(async () => {
+      await vi.advanceTimersByTimeAsync(ms);
+    });
+  const setVisibility = (next: DocumentVisibilityState) =>
+    act(async () => {
+      visibility = next;
+      document.dispatchEvent(new Event('visibilitychange'));
+    });
+
+  beforeEach(async () => {
+    vi.useFakeTimers();
+    visibility = 'visible';
+    state = 'open';
+    Object.defineProperty(document, 'visibilityState', {
+      configurable: true,
+      get: () => visibility,
+    });
+    asked = vi.fn(answer);
+    (window as unknown as { geniro: unknown }).geniro = {
+      getPullRequestsByRef: asked,
+    };
+    container = document.createElement('div');
+    root = createRoot(container);
+    await act(async () => {
+      root?.render(<Probe />);
+    });
+  });
+
+  afterEach(() => {
+    act(() => root?.unmount());
+    root = null;
+    Reflect.deleteProperty(document, 'visibilityState');
+    vi.useRealTimers();
+  });
+
+  it('re-reads on returning to a visible document once the last answer is past the TTL', async () => {
+    await setVisibility('hidden');
+    await advance(VISIBLE_REFRESH_TTL_MS + 1);
+    asked.mockClear();
+
+    await setVisibility('visible');
+
+    expect(asked).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not re-read on returning within the TTL', async () => {
+    await setVisibility('hidden');
+    await advance(VISIBLE_REFRESH_TTL_MS - 1000);
+    asked.mockClear();
+
+    await setVisibility('visible');
+
+    expect(asked).not.toHaveBeenCalled();
+  });
+
+  it('re-reads periodically while an open pull request is shown', async () => {
+    asked.mockClear();
+
+    await advance(OPEN_REFRESH_MS);
+    await advance(OPEN_REFRESH_MS);
+
+    expect(asked).toHaveBeenCalledTimes(2);
+  });
+
+  it('stops re-reading once every resolved pull request is merged', async () => {
+    state = 'merged';
+    await advance(OPEN_REFRESH_MS);
+    asked.mockClear();
+
+    await advance(OPEN_REFRESH_MS * 3);
+
+    expect(asked).not.toHaveBeenCalled();
+  });
+
+  const remount = async (): Promise<void> => {
+    act(() => root?.unmount());
+    root = createRoot(container);
+    await act(async () => {
+      root?.render(<Probe />);
+    });
+    asked.mockClear();
+  };
+
+  it('keeps re-reading a ref that has no answer yet', async () => {
+    asked.mockImplementation(() => Promise.resolve([]));
+    await remount();
+
+    await advance(OPEN_REFRESH_MS);
+    await advance(OPEN_REFRESH_MS);
+
+    expect(asked).toHaveBeenCalledTimes(2);
+  });
+
+  it('does not poll a ref the host could not be asked about', async () => {
+    asked.mockImplementation((refs) =>
+      Promise.resolve(refs.map((ref) => ({ ref, pullRequest: null }))),
+    );
+    await remount();
+
+    await advance(OPEN_REFRESH_MS * 3);
+
+    expect(asked).not.toHaveBeenCalled();
+  });
+
+  it('reads nothing on a timer while the document is hidden', async () => {
+    await setVisibility('hidden');
+    asked.mockClear();
+
+    await advance(OPEN_REFRESH_MS * 3);
+
+    expect(asked).not.toHaveBeenCalled();
+  });
+
+  it('clears its timer on unmount', async () => {
+    act(() => root?.unmount());
+    root = null;
+    asked.mockClear();
+
+    await advance(OPEN_REFRESH_MS * 3);
+
+    expect(asked).not.toHaveBeenCalled();
   });
 });

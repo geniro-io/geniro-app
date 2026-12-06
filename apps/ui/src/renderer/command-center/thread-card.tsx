@@ -39,7 +39,7 @@ import { Button } from '../components/ui/button';
 import { cn } from '../components/ui/utils';
 
 export type ThreadCardStatus =
-  'working' | 'waiting' | 'idle' | 'failed' | 'done';
+  'working' | 'monitoring' | 'waiting' | 'idle' | 'failed' | 'done';
 
 export interface ThreadCardProps {
   /** The thread's run, which the page's archive control is offered for. */
@@ -49,6 +49,8 @@ export interface ThreadCardProps {
   /** The status chip's words, which say why the card stands in its band. */
   statusText: string;
   attention: ThreadAttention;
+  /** The run's own status glyph while it works or waits on a monitor; null otherwise. */
+  glyph?: RunStatusKind | null;
   project: string | null;
   /** The project's colour, drawn as the dot on its block's header; the card itself wears none. */
   projectColor?: ProfileColor | null;
@@ -160,6 +162,7 @@ export function threadCardHeight(view: {
 
 export const THREAD_STATUS_TEXT: Record<ThreadCardStatus, string> = {
   working: 'Working',
+  monitoring: 'On a monitor',
   waiting: 'Waiting on you',
   idle: 'Idle',
   failed: 'Failed',
@@ -169,6 +172,7 @@ export const THREAD_STATUS_TEXT: Record<ThreadCardStatus, string> = {
 export const ATTENTION_TEXT: Record<ThreadAttention, string> = {
   blocked: 'Blocked',
   working: 'Working',
+  monitoring: 'On a monitor',
   question: 'Question',
   quiet: 'Quiet',
   inactive: 'Inactive a day+',
@@ -182,6 +186,7 @@ export const attentionGroundVariants = cva('bg-card', {
       blocked:
         'bg-[image:linear-gradient(var(--destructive-soft),var(--destructive-soft))]',
       working: '',
+      monitoring: '',
       question: '',
       quiet: '',
       inactive: '',
@@ -199,6 +204,7 @@ export function threadCardIdentity(
     | 'pullRequest'
     | 'attention'
     | 'statusText'
+    | 'glyph'
     | 'agentLabel'
     | 'isTeam'
     | 'boardCard'
@@ -210,7 +216,11 @@ export function threadCardIdentity(
     title: props.title,
     face: props.face,
     pullRequest: props.pullRequest,
-    status: { attention: props.attention, text: props.statusText },
+    status: {
+      attention: props.attention,
+      text: props.statusText,
+      glyph: props.glyph ?? null,
+    },
     agentLabel: props.agentLabel,
     isTeam: props.isTeam,
     boardCard: props.boardCard,
@@ -268,6 +278,7 @@ export function OpenInChatsIcon({
 const CHIP_TONE: Partial<Record<ThreadAttention, string>> = {
   blocked: 'bg-destructive-soft text-destructive',
   working: 'bg-info-soft text-info',
+  monitoring: 'bg-info-soft text-info',
   question: 'bg-attention-soft text-attention',
   done: 'bg-success-soft text-success',
 };
@@ -275,7 +286,14 @@ const CHIP_TONE: Partial<Record<ThreadAttention, string>> = {
 function glyphStatusOf(
   attention: ThreadAttention,
   statusText: string,
+  glyph: RunStatusKind | null,
 ): RunStatusKind | null {
+  if ((attention === 'working' || attention === 'monitoring') && glyph) {
+    return glyph;
+  }
+  if (attention === 'monitoring') {
+    return 'monitoring';
+  }
   if (attention === 'blocked') {
     return statusText === THREAD_STATUS_TEXT.failed ? 'failed' : 'needs-input';
   }
@@ -295,9 +313,11 @@ function glyphStatusOf(
 function ThreadGlyph({
   attention,
   statusText,
+  glyph,
 }: {
   attention: ThreadAttention;
   statusText: string;
+  glyph: RunStatusKind | null;
 }): React.JSX.Element {
   if (attention === 'working' && statusText === 'Awaiting reply') {
     return (
@@ -308,7 +328,7 @@ function ThreadGlyph({
       />
     );
   }
-  const status = glyphStatusOf(attention, statusText);
+  const status = glyphStatusOf(attention, statusText, glyph);
   if (status === null) {
     return (
       <Circle
@@ -391,7 +411,11 @@ export function ThreadCardHead({
       data-slot={`${slot}-head`}
       className={cn('flex min-w-0 flex-col gap-[7px]', className)}>
       <div className="flex min-w-0 items-start gap-[8px]">
-        <ThreadGlyph attention={attention} statusText={status?.text ?? ''} />
+        <ThreadGlyph
+          attention={attention}
+          statusText={status?.text ?? ''}
+          glyph={status?.glyph ?? null}
+        />
         <div className="min-w-0 flex-1">
           <ThreadTitle
             identity={identity}
@@ -459,6 +483,7 @@ export function ThreadCard({
   status,
   statusText,
   attention,
+  glyph = null,
   project,
   projectColor = null,
   agentLabel,
@@ -488,6 +513,7 @@ export function ThreadCard({
     pullRequest,
     attention,
     statusText,
+    glyph,
     agentLabel,
     isTeam,
     boardCard,

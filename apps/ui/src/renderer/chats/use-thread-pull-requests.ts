@@ -30,7 +30,8 @@ import { useLatestCallback } from '../components/use-latest-callback';
  * repositories costs three `gh` queries — where a per-thread call would cost
  * forty.
  */
-const REFRESH_TTL_MS = 5 * 60_000;
+export const VISIBLE_REFRESH_TTL_MS = 60_000;
+export const OPEN_REFRESH_MS = 120_000;
 
 /** How a resolved pull request is keyed, on both sides of the call. */
 const keyOf = pullRequestKey;
@@ -96,7 +97,7 @@ export function useThreadPullRequests(
   );
   /** The newest read asked for, so a slower earlier reply cannot land last. */
   const issued = useRef(0);
-  /** When the last read answered, for {@link REFRESH_TTL_MS}. */
+  /** When the last read answered, for {@link VISIBLE_REFRESH_TTL_MS}. */
   const readAt = useRef(0);
 
   // Keyed on CONTENT: `runs` is a fresh array on every render of the owner, so
@@ -167,16 +168,48 @@ export function useThreadPullRequests(
   useEffect(() => {
     // Returning to the window is when the answer may have changed: a pull
     // request is merged or closed on GitHub, which is somewhere else by
-    // definition.
-    const onFocus = (): void => {
-      if (Date.now() - readAt.current < REFRESH_TTL_MS) {
+    // definition. A phone rarely fires focus, so visibility is watched too.
+    const onReturn = (): void => {
+      if (
+        document.visibilityState !== 'visible' ||
+        Date.now() - readAt.current < VISIBLE_REFRESH_TTL_MS
+      ) {
         return;
       }
       void read(refs);
     };
-    window.addEventListener('focus', onFocus);
-    return () => window.removeEventListener('focus', onFocus);
+    window.addEventListener('focus', onReturn);
+    document.addEventListener('visibilitychange', onReturn);
+    return () => {
+      window.removeEventListener('focus', onReturn);
+      document.removeEventListener('visibilitychange', onReturn);
+    };
   }, [refs, read]);
+
+  const polling = refs.some((ref) => {
+    const answered = byKey.get(keyOf(ref));
+    return answered === undefined || answered.pullRequest?.state === 'open';
+  });
+
+  useEffect(() => {
+    if (!polling) {
+      return;
+    }
+    let timer: ReturnType<typeof setInterval> | undefined;
+    const sync = (): void => {
+      clearInterval(timer);
+      timer = undefined;
+      if (document.visibilityState === 'visible') {
+        timer = setInterval(() => void read(refs), OPEN_REFRESH_MS);
+      }
+    };
+    sync();
+    document.addEventListener('visibilitychange', sync);
+    return () => {
+      document.removeEventListener('visibilitychange', sync);
+      clearInterval(timer);
+    };
+  }, [polling, refs, read]);
 
   const refresh = useLatestCallback(() => {
     readAt.current = 0;

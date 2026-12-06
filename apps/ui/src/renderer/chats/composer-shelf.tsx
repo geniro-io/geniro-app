@@ -46,6 +46,12 @@ import {
 import { formatClockTime, formatRelativeTime } from './relative-time';
 import { pullRequestOutcomeKey } from './run-outcome';
 import {
+  monitoringPhrase,
+  RUN_STATUS_META,
+  RunStatusIcon,
+  type RunStatusKind,
+} from './run-status';
+import {
   SHELF_CHIP_WRAPPER_CLASS,
   SHELF_COUNTER_CLASS,
   SHELF_COUNTER_TRIGGER_CLASS,
@@ -371,7 +377,17 @@ export function FolderChangesChip({
 export interface PullRequestGroup {
   id: string;
   name: string;
+  /** The thread's own status, as its chat-list row reads it, beside its name — so its pull requests' CI is not read as the thread's state. */
+  status?: RunStatusKind | null;
+  /** How many monitors the thread runs, for its `monitoring` status's words. */
+  monitors?: number;
   results: readonly PullRequestRefResult[];
+}
+
+function threadStatusWord(status: RunStatusKind, monitors = 1): string {
+  return status === 'monitoring'
+    ? monitoringPhrase(monitors)
+    : RUN_STATUS_META[status].label;
 }
 
 const isOpenPullRequest = (row: PullRequestRefResult): boolean =>
@@ -481,6 +497,17 @@ export function ThreadPullRequestChips({
                         title={group.name}>
                         {group.name}
                       </span>
+                      {group.status === null ||
+                      group.status === undefined ? null : (
+                        <span
+                          data-slot="pull-request-group-status"
+                          data-status={group.status}
+                          className="inline-flex shrink-0 items-center gap-1 self-center normal-case"
+                          title={`Thread: ${threadStatusWord(group.status, group.monitors)}`}>
+                          <RunStatusIcon status={group.status} />
+                          {threadStatusWord(group.status, group.monitors)}
+                        </span>
+                      )}
                       {open === 0 ? null : (
                         <span className="shrink-0 normal-case tabular-nums">
                           {open} open

@@ -296,6 +296,34 @@ export function displayRunStatus({
   return status;
 }
 
+/** What a run row carries about the run's live state, as the daemon publishes it for every run. */
+export type RunRowReading = Pick<
+  RunDto,
+  | 'status'
+  | 'awaiting'
+  | 'holdingFor'
+  | 'shellsOpen'
+  | 'subagentsOut'
+  | 'monitorsOpen'
+>;
+
+/**
+ * {@link displayRunStatus} read off the run row alone, for a surface that holds
+ * the row and no live plane — the command center's cards and counters — so it
+ * reads a thread exactly as the chat list's unfocused row does.
+ */
+export function runRowStatus(run: RunRowReading): RunStatusKind {
+  return displayRunStatus({
+    status: run.status,
+    streaming: false,
+    awaitingAnswer: run.awaiting !== null && run.awaiting !== undefined,
+    heldForBackgroundWork: (run.holdingFor ?? 0) > 0,
+    shellsRunning: (run.shellsOpen ?? 0) > 0,
+    subagentsOut: (run.subagentsOut ?? 0) > 0,
+    monitorsRunning: (run.monitorsOpen ?? 0) > 0,
+  });
+}
+
 /**
  * The sentence under a `needs-input` badge: which kind of answer the run is
  * waiting for.

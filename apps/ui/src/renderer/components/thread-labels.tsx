@@ -12,6 +12,7 @@ import {
 
 import type { ProfileColor } from '../../shared/contracts';
 import { pullRequestLabel } from '../../shared/pull-request-ref';
+import type { RunStatusKind } from '../chats/run-status';
 import { taskStatusMeta } from '../tasks/task-status';
 import { PaletteDot } from './ui/palette-dot';
 import { Tag } from './ui/tag';
@@ -19,7 +20,13 @@ import { cn } from './ui/utils';
 
 /** Where a thread stands for the user, which colours its card and its status chip. */
 export type ThreadAttention =
-  'blocked' | 'working' | 'question' | 'quiet' | 'inactive' | 'done';
+  | 'blocked'
+  | 'working'
+  | 'monitoring'
+  | 'question'
+  | 'quiet'
+  | 'inactive'
+  | 'done';
 
 /** The board card a thread works, shown on it as a label. */
 export interface ThreadCardBoardCard {
@@ -35,6 +42,7 @@ export const threadStatusChipVariants = cva(
       attention: {
         blocked: 'bg-destructive/10 text-destructive',
         working: 'bg-success/10 text-success',
+        monitoring: 'bg-info/10 text-info',
         question: 'bg-warning/15 text-warning',
         quiet: 'bg-muted text-muted-foreground',
         inactive: 'bg-muted text-muted-foreground',
@@ -196,7 +204,12 @@ export function PullRequestLabel({
 /** What a thread's labels row shows, as its node on the command center's graph does. */
 export interface ThreadLabelsView {
   /** Where the thread stands, in its tint and words; null where the view does not know. */
-  status: { attention: ThreadAttention; text: string } | null;
+  status: {
+    attention: ThreadAttention;
+    text: string;
+    /** The run's own status glyph while it works or waits on a monitor, as its chat-list row draws it. */
+    glyph?: RunStatusKind | null;
+  } | null;
   /** The agent's short name, or the team's name for a team run. */
   agentLabel: string | null;
   isTeam: boolean;

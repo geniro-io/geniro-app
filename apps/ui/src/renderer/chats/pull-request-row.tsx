@@ -207,12 +207,14 @@ export function PullRequestBadge({
   className?: string;
 }): React.JSX.Element {
   const look = lookOf(pullRequest);
+  const ciFailing =
+    pullRequest.state === 'open' && pullRequest.checks === 'failing';
   const sign =
     parsePullRequestUrl(pullRequest.url)?.kind === 'gitlab' ? '!' : '#';
   return (
     <Tag
       data-slot="current-pull-request"
-      title={`${sign}${pullRequest.number} ${pullRequest.title} · ${look.word}`}
+      title={`${sign}${pullRequest.number} ${pullRequest.title} · ${ciFailing ? CHECKS_MARK.failing.word : look.word}`}
       className={cn(
         'gap-1 bg-transparent px-0 text-[12px] font-normal',
         className,
@@ -226,6 +228,12 @@ export function PullRequestBadge({
         {sign}
         {pullRequest.number}
       </span>
+      {ciFailing ? (
+        <>
+          <StateGlyph state={CHECKS_MARK.failing.state} className="size-3" />
+          <span className="sr-only">{CHECKS_MARK.failing.word}</span>
+        </>
+      ) : null}
     </Tag>
   );
 }
@@ -305,9 +313,9 @@ const CHECKS_MARK: Record<
   PullRequestChecks,
   { state: MarkState; word: string }
 > = {
-  passing: { state: 'completed', word: 'checks' },
-  running: { state: 'working', word: 'running' },
-  failing: { state: 'failed', word: 'failing' },
+  passing: { state: 'completed', word: 'CI passing' },
+  running: { state: 'working', word: 'CI running' },
+  failing: { state: 'failed', word: 'CI failing' },
 };
 
 export function PullRequestChecksMark({

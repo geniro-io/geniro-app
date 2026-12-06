@@ -47,6 +47,28 @@ export function useOwnLiveValue<T>(initial: T | (() => T)): LiveValue<T> {
   return store;
 }
 
+/**
+ * One field of a store's value, as a store of its own: its readers redraw when
+ * that field changes, never when a sibling field does.
+ */
+export function liveField<T extends object, K extends keyof T>(
+  store: LiveValue<T>,
+  key: K,
+): LiveValue<T[K]> {
+  return {
+    get: () => store.get()[key],
+    set: (next) =>
+      store.set((current) => ({
+        ...current,
+        [key]:
+          typeof next === 'function'
+            ? (next as (value: T[K]) => T[K])(current[key])
+            : next,
+      })),
+    subscribe: store.subscribe,
+  };
+}
+
 /** The whole value, for the one reader that draws it. */
 export function useLiveValue<T>(store: LiveValue<T>): T {
   return useSyncExternalStore(store.subscribe, store.get);

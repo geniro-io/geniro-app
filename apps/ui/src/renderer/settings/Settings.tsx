@@ -49,15 +49,16 @@ import { signedOutAccounts } from '../cli-sign-ins';
 import { AgentConfigList } from '../components/agent-config-list';
 import { AppUpdateActions } from '../components/app-update-actions';
 import { ErrorText } from '../components/error-text';
-import { ExpandableTextarea } from '../components/expandable-textarea';
+import { LiveExpandableTextarea } from '../components/expandable-textarea';
 import { InstructionPreview } from '../components/instruction-preview';
+import { LiveInput } from '../components/live-text-fields';
+import { useLiveValueFact, useOwnLiveValue } from '../components/live-value';
 import { PAGE_BODY_SCROLL, PageHeader } from '../components/page-header';
 import { SaveState } from '../components/save-state';
 import { SettingsGroup, SettingsGroups } from '../components/settings-group';
 import { SettingsPanel, SettingsPanelRow } from '../components/settings-panel';
 import { ShortcutsDialog } from '../components/shortcuts-dialog';
 import { Button } from '../components/ui/button';
-import { Input } from '../components/ui/input';
 import { Kbd } from '../components/ui/kbd';
 import { Label } from '../components/ui/label';
 import { ProgressBar } from '../components/ui/progress-bar';
@@ -459,10 +460,9 @@ export function Settings({
   >({});
   const [geniroTools, setGeniroTools] =
     useState<SettingsShape['geniroTools']>('code');
-  const [customInstructions, setCustomInstructions] = useState('');
-  const [commandCenterInstructions, setCommandCenterInstructions] =
-    useState('');
-  const [replyLanguage, setReplyLanguage] = useState('');
+  const customInstructions = useOwnLiveValue('');
+  const commandCenterInstructions = useOwnLiveValue('');
+  const replyLanguage = useOwnLiveValue('');
   const [archiveRetentionDays, setArchiveRetentionDays] = useState<
     number | null
   >(null);
@@ -566,10 +566,15 @@ export function Settings({
   const backgroundWorkNotes = (capabilities?.backgroundWorkNotes ?? []).filter(
     (entry): entry is typeof entry & { note: string } => entry.note !== null,
   );
-  const hasControlChars = hasControlCharacters(customInstructions);
-  const hasCommandCenterControlChars = hasControlCharacters(
-    commandCenterInstructions,
+  const hasControlChars = useLiveValueFact(
+    customInstructions,
+    hasControlCharacters,
   );
+  const hasCommandCenterControlChars = useLiveValueFact(
+    commandCenterInstructions,
+    hasControlCharacters,
+  );
+  const replyLanguageValid = useLiveValueFact(replyLanguage, isReplyLanguage);
 
   // Latest binary paths for the debounced persist timer (it fires after the
   // state that triggered it has committed).
@@ -633,7 +638,7 @@ export function Settings({
       // Guarded like the others: this read is async, and clobbering the box
       // would discard whatever the user typed while it was in flight.
       if (!language.dirtyRef.current) {
-        setReplyLanguage(s.replyLanguage ?? '');
+        replyLanguage.set(s.replyLanguage ?? '');
       }
       if (!instructions.dirtyRef.current) {
         // `?? ''` because this value crosses the IPC boundary and is read for
@@ -643,10 +648,10 @@ export function Settings({
         // so production always carries it — a harness stub or an older main
         // process need not, and losing the screen is far too much to pay for
         // a missing optional field. Same default `Chats.tsx` applies.
-        setCustomInstructions(s.customInstructions ?? '');
+        customInstructions.set(s.customInstructions ?? '');
       }
       if (!commandCenter.dirtyRef.current) {
-        setCommandCenterInstructions(s.commandCenterInstructions ?? '');
+        commandCenterInstructions.set(s.commandCenterInstructions ?? '');
       }
       if (!themeDirtyRef.current) {
         setTheme(s.theme);
@@ -659,7 +664,7 @@ export function Settings({
       setAppVersion(s.appVersion);
     });
     void window.geniro.detectClis().then(showClis);
-  }, [showClis]);
+  }, [showClis, customInstructions, commandCenterInstructions, replyLanguage]);
 
   // Pre-fill each detected binary's resolved path into its (empty) field, so a
   // found agent shows exactly which binary will be used. Never clobbers a saved
@@ -828,37 +833,16 @@ export function Settings({
     (value: string) => persist({ customInstructions: value }),
     savableInstructions,
   );
-  const onCustomInstructionsChange = useLatestCallback(
-    (next: string): void => {
-      setCustomInstructions(next);
-      instructions.schedule(next);
-    },
-    [instructions],
-  );
 
   const commandCenter = useDebouncedPersist(
     (value: string) => persist({ commandCenterInstructions: value }),
     savableInstructions,
-  );
-  const onCommandCenterInstructionsChange = useLatestCallback(
-    (next: string): void => {
-      setCommandCenterInstructions(next);
-      commandCenter.schedule(next);
-    },
-    [commandCenter],
   );
 
   /** Debounced like the instructions, and held on screen on the same terms. */
   const language = useDebouncedPersist(
     (value: string) => persist({ replyLanguage: value.trim() }),
     isReplyLanguage,
-  );
-  const onReplyLanguageChange = useLatestCallback(
-    (next: string): void => {
-      setReplyLanguage(next);
-      language.schedule(next);
-    },
-    [language],
   );
 
   /**
@@ -1724,21 +1708,19 @@ export function Settings({
                         {/* One column, so an error wraps under the field instead
                         of widening the control and squeezing the label. */}
                         <div className="flex w-[150px] flex-col gap-[4px]">
-                          <Input
+                          <LiveInput
                             id="settings-reply-language"
                             className="w-full"
-                            value={replyLanguage}
+                            text={replyLanguage}
                             maxLength={REPLY_LANGUAGE_MAX_LENGTH}
                             onChange={(event) =>
-                              onReplyLanguageChange(event.target.value)
+                              language.schedule(event.target.value)
                             }
                             placeholder="e.g. Russian"
-                            aria-invalid={
-                              isReplyLanguage(replyLanguage) ? undefined : true
-                            }
+                            aria-invalid={replyLanguageValid ? undefined : true}
                           />
                           <div className="min-h-[17px]">
-                            {isReplyLanguage(replyLanguage) ? null : (
+                            {replyLanguageValid ? null : (
                               <ErrorText className="text-[12px] leading-[17px]">
                                 Contains a line break or an invisible character
                                 — not saved. Type the language's name.
@@ -1753,11 +1735,11 @@ export function Settings({
                           INSTRUCTIONS_SETTINGS.customInstructions,
                         )}
                         htmlFor="settings-custom-instructions">
-                        <ExpandableTextarea
+                        <LiveExpandableTextarea
                           id="settings-custom-instructions"
                           title="Custom instructions"
-                          value={customInstructions}
-                          onChange={onCustomInstructionsChange}
+                          text={customInstructions}
+                          onChange={instructions.schedule}
                           rows={4}
                           placeholder="e.g. Always answer in British English. Prefer small, reviewable diffs."
                         />
@@ -1839,12 +1821,12 @@ export function Settings({
                       <SettingsPanelRow
                         layout="block"
                         settingId={INSTRUCTIONS_SETTINGS.commandCenter.id}>
-                        <ExpandableTextarea
+                        <LiveExpandableTextarea
                           id="settings-command-center-instructions"
                           title="Command center instructions"
                           ariaLabel="Command center instructions"
-                          value={commandCenterInstructions}
-                          onChange={onCommandCenterInstructionsChange}
+                          text={commandCenterInstructions}
+                          onChange={commandCenter.schedule}
                           rows={3}
                           placeholder="e.g. Lead with the threads that need you. Keep each summary to three lines."
                         />

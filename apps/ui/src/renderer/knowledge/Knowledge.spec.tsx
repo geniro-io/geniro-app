@@ -15,6 +15,7 @@ import { createPreloadStub } from '../__fixtures__/preload-stub';
 import { aProject } from '../__fixtures__/projects';
 import type * as daemonApiModule from '../daemon-api';
 import type { DaemonClient } from '../daemon-client';
+import type * as knowledgeDocHeadModule from './knowledge-doc-head';
 
 const knowledgeApi = vi.hoisted(() => ({
   listKnowledge: vi.fn(),
@@ -40,6 +41,21 @@ const teamsApi = vi.hoisted(() => ({
   listTeamRuns: vi.fn(),
 }));
 const chatsApi = vi.hoisted(() => ({ listChats: vi.fn() }));
+
+const renders = vi.hoisted(() => ({ editHead: 0 }));
+
+vi.mock('./knowledge-doc-head', async (importOriginal) => {
+  const actual = await importOriginal<typeof knowledgeDocHeadModule>();
+  return {
+    ...actual,
+    KnowledgeEditHead: (
+      props: Parameters<typeof actual.KnowledgeEditHead>[0],
+    ) => {
+      renders.editHead += 1;
+      return actual.KnowledgeEditHead(props);
+    },
+  };
+});
 
 vi.mock('../daemon-api', async (importOriginal) => ({
   ...(await importOriginal<typeof daemonApiModule>()),
@@ -1410,6 +1426,73 @@ describe('Knowledge — a new document', () => {
     await press(form, 'Save');
 
     expect(form.textContent).toContain('This handle is taken in this place.');
+  });
+});
+
+describe('Knowledge — typing redraws the field, not the screen', () => {
+  it('leaves the edit head alone while a new document is typed, and creates it with the typed text', async () => {
+    knowledgeApi.createKnowledge.mockResolvedValue(
+      aKnowledgeDocument({ id: 'new1', handle: 'my-guide' }),
+    );
+    const el = await mount({ place: 'project:p1' });
+    await press(el, 'New document');
+    const title = pane(el).querySelector<HTMLInputElement>(
+      'input[id$="-title"]',
+    )!;
+    await type(title, 'M');
+    const before = renders.editHead;
+
+    for (const value of ['My', 'My G', 'My Gu']) {
+      await type(title, value);
+    }
+
+    expect(renders.editHead).toBe(before);
+    await type(
+      pane(el).querySelector<HTMLTextAreaElement>('textarea[id$="-when"]')!,
+      'When writing guides.',
+    );
+    await type(
+      pane(el).querySelector<HTMLTextAreaElement>('textarea[id$="-body"]')!,
+      '# Guide',
+    );
+    await press(pane(el), 'Save');
+    expect(knowledgeApi.createKnowledge).toHaveBeenCalledWith({
+      createKnowledgeDto: expect.objectContaining({
+        title: 'My Gu',
+        whenToRead: 'When writing guides.',
+        body: '# Guide',
+        handle: 'my-gu',
+      }),
+    });
+  });
+
+  it('leaves the edit head alone while an open document text is typed, and saves the typed text', async () => {
+    knowledgeApi.updateKnowledge.mockResolvedValue(
+      aKnowledgeDocument({ rev: 8 }),
+    );
+    const el = await mount();
+    await openRow(el);
+    await press(pane(el), 'Edit');
+    const body = pane(el).querySelector<HTMLTextAreaElement>(
+      'textarea[id$="-body"]',
+    )!;
+    const text = body.value;
+    await type(body, `${text}a`);
+    const before = renders.editHead;
+
+    for (const suffix of ['ab', 'abc']) {
+      await type(body, `${text}${suffix}`);
+    }
+
+    expect(renders.editHead).toBe(before);
+    await press(pane(el), 'Save');
+    expect(knowledgeApi.updateKnowledge).toHaveBeenCalledWith(
+      expect.objectContaining({
+        updateKnowledgeDto: expect.objectContaining({
+          body: `${text}abc`,
+        }),
+      }),
+    );
   });
 });
 

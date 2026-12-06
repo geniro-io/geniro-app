@@ -297,11 +297,19 @@ export const ONBOARDING_STEP_IDS = [
 ] as const;
 export type OnboardingStepId = (typeof ONBOARDING_STEP_IDS)[number];
 
+export const ONBOARDING_ROUTES = [
+  'practice',
+  'chat',
+  'team',
+  'explore',
+] as const;
+export type OnboardingRoute = (typeof ONBOARDING_ROUTES)[number];
+
 /** Persisted, non-secret application settings. Secrets never live here. */
 export interface OnboardingProgress {
   step: OnboardingStepId;
   agent: CliKind | null;
-  route: 'chat' | 'team' | 'explore';
+  route: OnboardingRoute;
   teamMethod: 'ai' | 'example' | 'graph' | 'import';
   brief: string;
 }
@@ -2244,6 +2252,8 @@ export interface GeniroApi {
   onClearAgentCaches(listener: () => void): () => void;
   /** Subscribe to the menu bar's Help → Geniro guide, pushed to the main window. */
   onOpenGuide(listener: () => void): () => void;
+  /** Subscribe to the menu bar's Help → Practice with sample items, pushed to the main window. */
+  onOpenPractice(listener: () => void): () => void;
   /** Subscribe to the menu bar's commands that act inside this window, each pressed or reached by its accelerator. */
   onMenuCommand(listener: (command: MenuCommand) => void): () => void;
   /**
@@ -2890,6 +2900,7 @@ export const IPC = {
   onDaemonMigrating: 'geniro:onDaemonMigrating',
   onClearAgentCaches: 'geniro:onClearAgentCaches',
   onOpenGuide: 'geniro:onOpenGuide',
+  onOpenPractice: 'geniro:onOpenPractice',
   onMenuCommand: 'geniro:onMenuCommand',
   onFlushLineMeasurements: 'geniro:onFlushLineMeasurements',
   onSettingsChanged: 'geniro:onSettingsChanged',

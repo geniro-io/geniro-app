@@ -1,4 +1,6 @@
 // @vitest-environment jsdom
+import { createRequire } from 'node:module';
+
 import { act, type ComponentProps, StrictMode } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import {
@@ -115,6 +117,10 @@ vi.mock('./daemon-client', () => ({
     onProjectsChanged(): () => void {
       return () => {};
     }
+    // A started practice follows its sample threads.
+    onRunsChanged(): () => void {
+      return () => {};
+    }
     onSchedulesChanged(): () => void {
       return () => {};
     }
@@ -219,6 +225,7 @@ import {
   CLI_KINDS,
   type DaemonHandle,
   DEFAULT_SETTINGS,
+  type PracticeProgress,
   type Settings,
   type UpdateState,
 } from '../shared/contracts';
@@ -563,8 +570,9 @@ describe('App — the Geniro guide', () => {
   async function boot(
     settings: Partial<Settings>,
     overrides: Overrides = {},
+    remote = false,
   ): Promise<void> {
-    runtimeOverride.remote = false;
+    runtimeOverride.remote = remote;
     window.geniro = createPreloadStub({
       ensureDaemon: () => new Promise<DaemonHandle>(() => {}),
       getStatus: () => Promise.resolve(READY),
@@ -761,6 +769,579 @@ describe('App — the Geniro guide', () => {
     });
 
     expect(guide()).not.toBeNull();
+  });
+  describe('the practice offer', () => {
+    const offer = (): HTMLElement | null =>
+      container.querySelector<HTMLElement>('[data-slot="practice-offer"]');
+    const buttonIn = (label: string): HTMLButtonElement | undefined =>
+      [...(offer()?.querySelectorAll('button') ?? [])].find(
+        (button) => button.textContent?.trim() === label,
+      );
+    const unoffered = {
+      ...DEFAULT_SETTINGS.practice,
+      offerShown: false,
+      startedAt: null,
+    };
+    const finishedOnboarding: Partial<Settings> = {
+      featureGuideShown: true,
+      lastChatTarget: 'claude',
+      practice: unoffered,
+    };
+
+    function bootWithDaemon(
+      settings: Partial<Settings>,
+      overrides: Overrides = {},
+      remote = false,
+    ): Promise<void> {
+      return boot(
+        settings,
+        { ensureDaemon: () => Promise.resolve(HANDLE), ...overrides },
+        remote,
+      );
+    }
+
+    /** A daemon that answers what a practice start asks, and counts the threads it makes. */
+    function answersPracticeStart(threadsFail = false): {
+      threads: () => number;
+    } {
+      let made = 0;
+      vi.stubGlobal(
+        'fetch',
+        (input: string | URL | Request, init?: RequestInit) => {
+          const url = String(input);
+          const json = (body: unknown): Promise<Response> =>
+            Promise.resolve(
+              new Response(JSON.stringify(body), {
+                headers: { 'Content-Type': 'application/json' },
+              }),
+            );
+          if (init?.method === 'POST' && url.endsWith('/v1/chats')) {
+            if (threadsFail) {
+              return Promise.resolve(
+                new Response(JSON.stringify({ message: 'boom' }), {
+                  status: 500,
+                  headers: { 'Content-Type': 'application/json' },
+                }),
+              );
+            }
+            made += 1;
+            return json({ id: `run-${made}` });
+          }
+          if (url.endsWith('/v1/groups')) {
+            return json([]);
+          }
+          return Promise.reject(new Error('no daemon in this spec'));
+        },
+      );
+      onTestFinished(() => {
+        vi.unstubAllGlobals();
+      });
+      return { threads: () => made };
+    }
+
+    it('is offered once to a finished profile that has not started the practice', async () => {
+      await bootWithDaemon(finishedOnboarding);
+
+      expect(offer()).not.toBeNull();
+    });
+
+    it('stays shut once the offer has been answered', async () => {
+      await bootWithDaemon({
+        featureGuideShown: true,
+        practice: { ...unoffered, offerShown: true },
+      });
+
+      expect(offer()).toBeNull();
+    });
+
+    it('stays shut once a practice has started', async () => {
+      await bootWithDaemon({
+        featureGuideShown: true,
+        practice: { ...unoffered, startedAt: '2026-12-01T09:00:00.000Z' },
+      });
+
+      expect(offer()).toBeNull();
+    });
+
+    it('stays shut on a paired phone, which runs no practice', async () => {
+      await bootWithDaemon(finishedOnboarding, {}, true);
+
+      expect(offer()).toBeNull();
+    });
+
+    it('waits behind the guide, and comes once the guide is closed', async () => {
+      await bootWithDaemon({ featureGuideShown: false, practice: unoffered });
+      expect(guide()).not.toBeNull();
+      expect(offer()).toBeNull();
+
+      const close = [...document.querySelectorAll('button')].find(
+        (button) => button.textContent?.trim() === 'Close guide',
+      );
+      await act(async () => {
+        close?.click();
+      });
+      await flush();
+
+      expect(offer()).not.toBeNull();
+    });
+
+    it('waits behind What’s new, and comes once it is dismissed', async () => {
+      changelogOverride.releases = [WHATS_NEW_RELEASE];
+      onTestFinished(() => {
+        changelogOverride.releases = null;
+      });
+      await bootWithDaemon(
+        {
+          featureGuideShown: true,
+          lastSeenChangelogVersion: '1.0.0',
+          practice: unoffered,
+        },
+        {
+          getStatus: () => Promise.resolve({ ...READY, appVersion: '2.0.0' }),
+        },
+      );
+      const gotIt = [...document.querySelectorAll('button')].find(
+        (button) => button.textContent?.trim() === 'Got it',
+      );
+      expect(gotIt).toBeDefined();
+      expect(offer()).toBeNull();
+
+      await act(async () => {
+        gotIt?.click();
+      });
+      await flush();
+      await flush();
+
+      expect(offer()).not.toBeNull();
+    });
+
+    /** Presses one dismissal control, and checks what the press leaves behind. */
+    async function dismissWith(
+      press: () => HTMLButtonElement | null | undefined,
+    ): Promise<void> {
+      const patches: unknown[] = [];
+      await bootWithDaemon(finishedOnboarding, {
+        patchSettings: (patch) => {
+          patches.push(patch);
+          return Promise.resolve(DEFAULT_SETTINGS);
+        },
+      });
+
+      await act(async () => {
+        press()?.click();
+      });
+      await flush();
+
+      expect(patches).toContainEqual(
+        expect.objectContaining({
+          practice: expect.objectContaining({ offerShown: true }),
+        }),
+      );
+      expect(offer()).toBeNull();
+      expect(
+        container.querySelector('[data-slot="action-notice"]')?.textContent,
+      ).toContain('Find it later in Settings or Help');
+    }
+
+    it('Not now hides it, records the offer as answered and says where to find the practice', async () => {
+      await dismissWith(() => buttonIn('Not now'));
+    });
+
+    it('Dismiss hides it, records the offer as answered and says where to find the practice', async () => {
+      await dismissWith(() =>
+        offer()?.querySelector<HTMLButtonElement>(
+          'button[aria-label="Dismiss"]',
+        ),
+      );
+    });
+
+    it('Start records the offer as answered in the same write that starts the practice, once', async () => {
+      let stored: Settings = {
+        ...DEFAULT_SETTINGS,
+        onboardingComplete: true,
+        lastSeenChangelogVersion: READY.appVersion,
+        ...finishedOnboarding,
+      };
+      const practiceWrites: Partial<PracticeProgress>[] = [];
+      const createPracticeFolder = vi.fn(() =>
+        Promise.resolve({ ok: true as const, path: '/practice/shop-website' }),
+      );
+      const daemon = answersPracticeStart();
+      await bootWithDaemon(finishedOnboarding, {
+        getSettings: () => Promise.resolve(stored),
+        patchSettings: (patch) => {
+          if (patch.practice !== undefined) {
+            practiceWrites.push(patch.practice);
+            stored = {
+              ...stored,
+              practice: { ...stored.practice, ...patch.practice },
+            };
+          }
+          return Promise.resolve(stored);
+        },
+        createPracticeFolder,
+      });
+
+      await act(async () => {
+        buttonIn('Start')?.click();
+      });
+      await flush();
+      await flush();
+
+      const startWrite = practiceWrites.find(
+        (write) => typeof write.startedAt === 'string',
+      );
+      expect(startWrite).toMatchObject({ offerShown: true });
+      expect(
+        practiceWrites.filter((write) => write.offerShown === true),
+      ).toHaveLength(1);
+      expect(stored.practice.offerShown).toBe(true);
+      expect(createPracticeFolder).toHaveBeenCalledOnce();
+      expect(daemon.threads()).toBe(3);
+      expect(offer()).toBeNull();
+    });
+
+    it('starts the practice when Help asks and none is running', async () => {
+      let pushPractice: (() => void) | null = null;
+      const createPracticeFolder = vi.fn(() =>
+        Promise.resolve({ ok: true as const, path: '/practice/shop-website' }),
+      );
+      const daemon = answersPracticeStart();
+      await bootWithDaemon(finishedOnboarding, {
+        ensureDaemon: () => Promise.resolve(HANDLE),
+        createPracticeFolder,
+        onOpenPractice: (listener) => {
+          pushPractice = listener;
+          return () => undefined;
+        },
+      });
+
+      await act(async () => {
+        pushPractice?.();
+      });
+      await flush();
+      await flush();
+
+      expect(createPracticeFolder).toHaveBeenCalledOnce();
+      expect(daemon.threads()).toBe(3);
+    });
+
+    it('unhides a started practice when Help asks', async () => {
+      let pushPractice: (() => void) | null = null;
+      const patches: unknown[] = [];
+      await bootWithDaemon(
+        {
+          featureGuideShown: true,
+          practice: {
+            ...unoffered,
+            offerShown: true,
+            startedAt: '2026-12-01T09:00:00.000Z',
+            panelHidden: true,
+          },
+        },
+        {
+          patchSettings: (patch) => {
+            patches.push(patch);
+            return Promise.resolve(DEFAULT_SETTINGS);
+          },
+          onOpenPractice: (listener) => {
+            pushPractice = listener;
+            return () => undefined;
+          },
+        },
+      );
+
+      await act(async () => {
+        pushPractice?.();
+      });
+      await flush();
+
+      expect(patches).toContainEqual(
+        expect.objectContaining({
+          practice: expect.objectContaining({ panelHidden: false }),
+        }),
+      );
+    });
+
+    it('ignores a practice push while onboarding runs', async () => {
+      let pushPractice: (() => void) | null = null;
+      const createPracticeFolder = vi.fn(() =>
+        Promise.resolve({ ok: true as const, path: '/practice/shop-website' }),
+      );
+      const daemon = answersPracticeStart();
+      await bootWithDaemon(
+        {
+          onboardingComplete: false,
+          featureGuideShown: false,
+          practice: unoffered,
+        },
+        {
+          getStatus: () =>
+            Promise.resolve({ ...READY, onboardingComplete: false }),
+          ensureDaemon: () => Promise.resolve(HANDLE),
+          createPracticeFolder,
+          onOpenPractice: (listener) => {
+            pushPractice = listener;
+            return () => undefined;
+          },
+        },
+      );
+
+      await act(async () => {
+        pushPractice?.();
+      });
+      await flush();
+      await flush();
+
+      expect(
+        container.querySelector('[data-slot="onboarding"]'),
+      ).not.toBeNull();
+      expect(createPracticeFolder).not.toHaveBeenCalled();
+      expect(daemon.threads()).toBe(0);
+    });
+
+    /** The scheduler react-dom itself loaded, so a task queued here joins React's own queue. */
+    function reactScheduler(): {
+      unstable_scheduleCallback: (
+        priority: number,
+        task: () => void,
+      ) => unknown;
+      unstable_NormalPriority: number;
+    } {
+      const fromSpec = createRequire(import.meta.url);
+      return createRequire(fromSpec.resolve('react-dom'))('scheduler') as {
+        unstable_scheduleCallback: (
+          priority: number,
+          task: () => void,
+        ) => unknown;
+        unstable_NormalPriority: number;
+      };
+    }
+
+    /**
+     * Main answers completeOnboarding only after it restarted the daemon and
+     * pushed the new handle, each as its own task; with `realSequence` the
+     * press runs outside act, so React flushes those renders' effects on its
+     * own schedule, as the app does.
+     */
+    async function finishOnboardingOnLearnByDoing(
+      threadsFail = false,
+      realSequence = false,
+    ): Promise<{
+      createPracticeFolder: () => unknown;
+      threads: () => number;
+    }> {
+      let stored: Settings = {
+        ...DEFAULT_SETTINGS,
+        onboardingComplete: false,
+        featureGuideShown: false,
+        lastSeenChangelogVersion: READY.appVersion,
+        practice: unoffered,
+        onboardingProgress: {
+          step: 'start',
+          agent: 'claude',
+          route: 'practice',
+          teamMethod: 'ai',
+          brief: '',
+        },
+      };
+      const createPracticeFolder = vi.fn(() =>
+        Promise.resolve({ ok: true as const, path: '/practice/shop-website' }),
+      );
+      const daemon = answersPracticeStart(threadsFail);
+      const restartListeners = new Set<(handle: DaemonHandle) => void>();
+      runtimeOverride.remote = false;
+      window.geniro = createPreloadStub({
+        ensureDaemon: () => Promise.resolve(HANDLE),
+        onDaemonRestarted: (listener) => {
+          restartListeners.add(listener);
+          return () => restartListeners.delete(listener);
+        },
+        getStatus: () =>
+          Promise.resolve({ ...READY, onboardingComplete: false }),
+        getSettings: () => Promise.resolve(stored),
+        detectClis: () =>
+          Promise.resolve(
+            CLI_KINDS.map((kind) => ({
+              kind,
+              found: kind === 'claude',
+              path: kind === 'claude' ? '/bin/claude' : null,
+              version: null,
+              loggedIn: null,
+              update: {
+                available: null,
+                latestVersion: null,
+                checkUnavailableReason: null,
+              },
+            })),
+          ),
+        completeOnboarding: () => {
+          stored = {
+            ...stored,
+            onboardingComplete: true,
+            featureGuideShown: true,
+            lastChatTarget: 'claude',
+          };
+          if (!realSequence) {
+            return Promise.resolve(stored);
+          }
+          return new Promise<Settings>((resolve) => {
+            setTimeout(() => {
+              for (const listener of restartListeners) {
+                listener({ ...HANDLE, token: 'restarted' });
+              }
+              // The answer is React's next task after the render the push
+              // queued, as the IPC reply is in the app.
+              queueMicrotask(() =>
+                queueMicrotask(() => {
+                  const scheduler = reactScheduler();
+                  scheduler.unstable_scheduleCallback(
+                    scheduler.unstable_NormalPriority,
+                    () => resolve(stored),
+                  );
+                }),
+              );
+            });
+          });
+        },
+        createPracticeFolder,
+      });
+      await act(async () => {
+        root.render(<App />);
+      });
+      await flush();
+      await flush();
+
+      const start = [
+        ...container.querySelectorAll<HTMLButtonElement>('footer button'),
+      ].find((button) => button.textContent?.trim() === 'Start practice');
+      if (realSequence) {
+        const actEnvironment = globalThis as {
+          IS_REACT_ACT_ENVIRONMENT?: boolean;
+        };
+        actEnvironment.IS_REACT_ACT_ENVIRONMENT = false;
+        // React's scheduler yields once its 5 ms slice is spent, as a busy
+        // window does; a clock that runs ahead leaves each commit's effects for
+        // a later task, so main's answer can land before they run.
+        let clock = performance.now();
+        const slowClock = vi
+          .spyOn(performance, 'now')
+          .mockImplementation(() => (clock += 10));
+        try {
+          start?.click();
+          await vi.waitFor(() => expect(daemon.threads()).toBe(3), {
+            timeout: 3000,
+          });
+          await new Promise<void>((resolve) => {
+            setTimeout(resolve, 200);
+          });
+        } finally {
+          slowClock.mockRestore();
+          actEnvironment.IS_REACT_ACT_ENVIRONMENT = true;
+        }
+      } else {
+        await act(async () => {
+          start?.click();
+        });
+      }
+      await flush();
+      await flush();
+
+      return { createPracticeFolder, threads: daemon.threads };
+    }
+
+    it('finishing onboarding on Learn by doing starts the practice', async () => {
+      const { createPracticeFolder, threads } =
+        await finishOnboardingOnLearnByDoing();
+
+      expect(createPracticeFolder).toHaveBeenCalledOnce();
+      expect(threads()).toBe(3);
+      expect(offer()).toBeNull();
+    });
+
+    it('starts the practice exactly once when main restarts the daemon before it answers', async () => {
+      const { createPracticeFolder, threads } =
+        await finishOnboardingOnLearnByDoing(false, true);
+
+      expect(createPracticeFolder).toHaveBeenCalledOnce();
+      expect(threads()).toBe(3);
+      expect(offer()).toBeNull();
+    });
+
+    it('offers the card with the reason when the practice from onboarding cannot start', async () => {
+      await finishOnboardingOnLearnByDoing(true);
+
+      expect(offer()).not.toBeNull();
+      expect(offer()?.querySelector('[role="alert"]')).not.toBeNull();
+    });
+
+    it('keeps the card and records nothing when Start cannot start the practice', async () => {
+      const patches: unknown[] = [];
+      answersPracticeStart(true);
+      await bootWithDaemon(finishedOnboarding, {
+        patchSettings: (patch) => {
+          patches.push(patch);
+          return Promise.resolve(DEFAULT_SETTINGS);
+        },
+        createPracticeFolder: () =>
+          Promise.resolve({
+            ok: true as const,
+            path: '/practice/shop-website',
+          }),
+      });
+
+      await act(async () => {
+        buttonIn('Start')?.click();
+      });
+      await flush();
+      await flush();
+
+      expect(offer()).not.toBeNull();
+      expect(offer()?.querySelector('[role="alert"]')).not.toBeNull();
+      expect(patches).not.toContainEqual(
+        expect.objectContaining({
+          practice: expect.objectContaining({ offerShown: true }),
+        }),
+      );
+    });
+
+    it('holds a Help press made before the daemon attaches, and starts the practice once it does', async () => {
+      let attach: (handle: DaemonHandle) => void = () => undefined;
+      let pushPractice: (() => void) | null = null;
+      const createPracticeFolder = vi.fn(() =>
+        Promise.resolve({ ok: true as const, path: '/practice/shop-website' }),
+      );
+      const daemon = answersPracticeStart();
+      await bootWithDaemon(
+        { ...finishedOnboarding, practice: { ...unoffered, offerShown: true } },
+        {
+          ensureDaemon: () =>
+            new Promise<DaemonHandle>((resolve) => {
+              attach = resolve;
+            }),
+          createPracticeFolder,
+          onOpenPractice: (listener) => {
+            pushPractice = listener;
+            return () => undefined;
+          },
+        },
+      );
+
+      await act(async () => {
+        pushPractice?.();
+      });
+      await flush();
+      expect(createPracticeFolder).not.toHaveBeenCalled();
+
+      await act(async () => {
+        attach(HANDLE);
+      });
+      await flush();
+      await flush();
+
+      expect(createPracticeFolder).toHaveBeenCalledOnce();
+      expect(daemon.threads()).toBe(3);
+    });
   });
 });
 

@@ -8,9 +8,9 @@ import { IPC } from '../shared/contracts';
 import {
   applicationMenuTemplate,
   COMPONENT_CATALOG_URL,
-  type GuideWindow,
   installApplicationMenu,
-  showGuideIn,
+  type MenuTargetWindow,
+  showInMainWindow,
 } from './app-menu';
 
 const mocks = vi.hoisted(() => ({
@@ -54,7 +54,12 @@ vi.mock('electron', () => ({
  * same reason, as `context-menu.ts`).
  */
 
-const APP = { name: 'Geniro', version: '1.48.1', openGuide: vi.fn() };
+const APP = {
+  name: 'Geniro',
+  version: '1.48.1',
+  openGuide: vi.fn(),
+  openPractice: vi.fn(),
+};
 const VERSION = APP.version;
 
 const viewSubmenu = (): MenuItemConstructorOptions[] => {
@@ -232,10 +237,41 @@ describe('applicationMenuTemplate', () => {
 
     expect(rows.map((row) => row.label)).toEqual([
       'Geniro guide',
+      'Practice with sample items',
       'Keyboard Shortcuts',
     ]);
     (rows[0]?.click as (() => void) | undefined)?.();
     expect(openGuide).toHaveBeenCalledOnce();
+  });
+
+  it('opens the practice from its Help row', () => {
+    const openPractice = vi.fn();
+    const help = applicationMenuTemplate({ ...APP, openPractice }).find(
+      (item) => item.role === 'help',
+    );
+    const submenu = help?.submenu;
+    const rows = Array.isArray(submenu) ? submenu : [];
+    const practice = rows.find(
+      (row) => row.label === 'Practice with sample items',
+    );
+
+    (practice?.click as (() => void) | undefined)?.();
+    expect(openPractice).toHaveBeenCalledOnce();
+  });
+
+  it('hands the practice opener to the Help row of the installed menu', () => {
+    const openPractice = vi.fn();
+
+    installApplicationMenu({ isDev: false, openGuide: vi.fn(), openPractice });
+    const help = mocks.built.at(-1)?.find((item) => item.role === 'help');
+    const submenu = help?.submenu;
+    const rows = Array.isArray(submenu) ? submenu : [];
+    const practice = rows.find(
+      (row) => row.label === 'Practice with sample items',
+    );
+
+    (practice?.click as (() => void) | undefined)?.();
+    expect(openPractice).toHaveBeenCalledOnce();
   });
 
   it('offers Clear Agent Cache beside the reloads, with no accelerator', () => {
@@ -289,7 +325,11 @@ describe('applicationMenuTemplate', () => {
 
     vi.stubGlobal('fetch', () => Promise.resolve(new Response(null)));
 
-    installApplicationMenu({ isDev: true, openGuide: vi.fn() });
+    installApplicationMenu({
+      isDev: true,
+      openGuide: vi.fn(),
+      openPractice: vi.fn(),
+    });
     const row = catalogRow();
     expect(row).toBeDefined();
 
@@ -298,7 +338,11 @@ describe('applicationMenuTemplate', () => {
       expect(mocks.opened).toEqual([COMPONENT_CATALOG_URL]),
     );
 
-    installApplicationMenu({ isDev: false, openGuide: vi.fn() });
+    installApplicationMenu({
+      isDev: false,
+      openGuide: vi.fn(),
+      openPractice: vi.fn(),
+    });
     expect(catalogRow()).toBeUndefined();
   });
 
@@ -467,7 +511,7 @@ describe('applicationMenuTemplate', () => {
   });
 });
 
-describe('showGuideIn', () => {
+describe('showInMainWindow', () => {
   function windowDouble(
     options: { destroyed?: boolean; minimized?: boolean } = {},
   ) {
@@ -495,52 +539,57 @@ describe('showGuideIn', () => {
         },
       },
     };
-    return { calls, loadListeners, window: window as unknown as GuideWindow };
+    return {
+      calls,
+      loadListeners,
+      window: window as unknown as MenuTargetWindow,
+    };
   }
 
-  it.each([
-    [
-      'minimized',
-      true,
-      ['restore', 'show', 'focus', `send ${IPC.onOpenGuide}`],
-    ],
-    ['not minimized', false, ['show', 'focus', `send ${IPC.onOpenGuide}`]],
-  ])(
-    'a live window that is %s is shown, focused and then told to open the guide, and no window is created',
-    (_label, minimized, expected) => {
-      const live = windowDouble({ minimized });
-      const create = vi.fn(() => null);
+  describe.each([
+    ['the guide', IPC.onOpenGuide],
+    ['the practice', IPC.onOpenPractice],
+  ])('sending %s', (_name, channel) => {
+    it.each([
+      ['minimized', true, ['restore', 'show', 'focus', `send ${channel}`]],
+      ['not minimized', false, ['show', 'focus', `send ${channel}`]],
+    ])(
+      'a live window that is %s is shown, focused and then sent the channel, and no window is created',
+      (_label, minimized, expected) => {
+        const live = windowDouble({ minimized });
+        const create = vi.fn(() => null);
 
-      showGuideIn(live.window, create);
+        showInMainWindow(live.window, create, channel);
 
-      expect(live.calls).toEqual(expected);
-      expect(create).not.toHaveBeenCalled();
-    },
-  );
+        expect(live.calls).toEqual(expected);
+        expect(create).not.toHaveBeenCalled();
+      },
+    );
 
-  it.each([
-    ['a destroyed window', true],
-    ['no window at all', false],
-  ])(
-    '%s is replaced by a new window, told to open the guide only once its page has loaded',
-    (_label, destroyed) => {
-      const gone = windowDouble({ destroyed: true });
-      const created = windowDouble();
-      const create = vi.fn(() => created.window);
+    it.each([
+      ['a destroyed window', true],
+      ['no window at all', false],
+    ])(
+      '%s is replaced by a new window, sent the channel only once its page has loaded',
+      (_label, destroyed) => {
+        const gone = windowDouble({ destroyed: true });
+        const created = windowDouble();
+        const create = vi.fn(() => created.window);
 
-      showGuideIn(destroyed ? gone.window : null, create);
+        showInMainWindow(destroyed ? gone.window : null, create, channel);
 
-      expect(create).toHaveBeenCalledOnce();
-      expect(gone.calls).toEqual([]);
-      expect(created.calls).toEqual(['once did-finish-load']);
-      expect(created.loadListeners).toHaveLength(1);
+        expect(create).toHaveBeenCalledOnce();
+        expect(gone.calls).toEqual([]);
+        expect(created.calls).toEqual(['once did-finish-load']);
+        expect(created.loadListeners).toHaveLength(1);
 
-      created.loadListeners[0]?.();
+        created.loadListeners[0]?.();
 
-      expect(created.calls).toEqual([
-        'once did-finish-load',
-        `send ${IPC.onOpenGuide}`,
-      ]);
-    },
-  );
+        expect(created.calls).toEqual([
+          'once did-finish-load',
+          `send ${channel}`,
+        ]);
+      },
+    );
+  });
 });

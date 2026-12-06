@@ -98,9 +98,14 @@ export interface PracticeController {
   reward: PracticeReward | null;
   busy: 'starting' | 'removing' | null;
   error: string | null;
-  /** Answers whether the practice started. */
-  start: () => Promise<boolean>;
+  /**
+   * Answers whether the practice started. `answeringOffer` records the
+   * one-time offer as answered in the same write that records the start.
+   */
+  start: (options?: { answeringOffer?: boolean }) => Promise<boolean>;
   setHidden: (hidden: boolean) => void;
+  /** Records that the one-time offer card was answered, so it never shows again. */
+  markOfferShown: () => void;
   skip: (step: PracticeStepId) => void;
   undoSkip: (step: PracticeStepId) => void;
   keep: () => void;
@@ -513,47 +518,55 @@ export function usePractice(
     };
   }, [apis, sampleTeamSlug]);
 
-  const start = useLatestCallback(async (): Promise<boolean> => {
-    if (deps === null || busy !== null) {
-      return false;
-    }
-    setBusy('starting');
-    setError(null);
-    let before: PracticeProgress | null = null;
-    let started: PracticeProgress | null = null;
-    try {
-      const settings = await window.geniro.getSettings();
-      before = settings.practice;
-      const agentKind = sampleAgentOf(settings.lastChatTarget, fallbackAgent);
-      if (agentKind === null) {
-        setError('Connect an agent first: the sample threads need one.');
+  const start = useLatestCallback(
+    async (options: { answeringOffer?: boolean } = {}): Promise<boolean> => {
+      if (deps === null || busy !== null) {
         return false;
       }
-      started = await startPractice(
-        deps,
-        before,
-        agentKind,
-        new Date().toISOString(),
-      );
-      setRuns(
-        await readSampleRuns(deps.apis, started.sample.runIds).catch(() => []),
-      );
-      setPractice(started);
-      await window.geniro.patchSettings({
-        practice: practicePatch(before, started),
-      });
-      return true;
-    } catch (err) {
-      if (before !== null && started !== null) {
-        setPractice(before);
-        await discardNewSampleRuns(deps.apis, before, started);
+      setBusy('starting');
+      setError(null);
+      let before: PracticeProgress | null = null;
+      let started: PracticeProgress | null = null;
+      try {
+        const settings = await window.geniro.getSettings();
+        before = settings.practice;
+        const agentKind = sampleAgentOf(settings.lastChatTarget, fallbackAgent);
+        if (agentKind === null) {
+          setError('Connect an agent first: the sample threads need one.');
+          return false;
+        }
+        started = await startPractice(
+          deps,
+          before,
+          agentKind,
+          new Date().toISOString(),
+        );
+        if (options.answeringOffer === true) {
+          started = { ...started, offerShown: true };
+        }
+        setRuns(
+          await readSampleRuns(deps.apis, started.sample.runIds).catch(
+            () => [],
+          ),
+        );
+        setPractice(started);
+        await window.geniro.patchSettings({
+          practice: practicePatch(before, started),
+        });
+        return true;
+      } catch (err) {
+        if (before !== null && started !== null) {
+          setPractice(before);
+          await discardNewSampleRuns(deps.apis, before, started);
+        }
+        setError(describeDaemonError(err));
+        return false;
+      } finally {
+        setBusy(null);
       }
-      setError(describeDaemonError(err));
-      return false;
-    } finally {
-      setBusy(null);
-    }
-  }, [deps, fallbackAgent, busy]);
+    },
+    [deps, fallbackAgent, busy],
+  );
 
   const setStep = (
     step: PracticeStepId,
@@ -688,6 +701,10 @@ export function usePractice(
         current.panelHidden === hidden
           ? null
           : { ...current, panelHidden: hidden },
+      ).catch(() => undefined),
+    markOfferShown: () =>
+      void mutate((current) =>
+        current.offerShown ? null : { ...current, offerShown: true },
       ).catch(() => undefined),
     skip: (step) => setStep(step, 'skipped'),
     undoSkip: (step) => setStep(step, undefined),

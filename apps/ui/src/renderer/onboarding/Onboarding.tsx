@@ -4,6 +4,7 @@ import {
   ChevronLeft,
   CircleAlert,
   Compass,
+  GraduationCap,
   Info,
   MessageSquare,
   Plus,
@@ -44,10 +45,12 @@ import { OptionIndicator, OptionList } from '../components/ui/option-list';
 import { Row, RowText } from '../components/ui/row';
 import { Select } from '../components/ui/select';
 import { Skeleton } from '../components/ui/skeleton';
+import { Tag } from '../components/ui/tag';
 import { Textarea } from '../components/ui/textarea';
 import { cn } from '../components/ui/utils';
 import { useLatestCallback } from '../components/use-latest-callback';
 import { createDaemonApis } from '../daemon-api';
+import { PRACTICE_TIME } from '../practice/practice-content';
 import { isRemoteRuntime } from '../remote/remote-session';
 import {
   addConfigProfile,
@@ -121,7 +124,7 @@ const ONBOARDING_STEPS: readonly [OnboardingStep, ...OnboardingStep[]] = [
     name: 'Where to start',
     detail: 'Choose where to begin',
     heading: 'What would you like to do first?',
-    lead: 'Start small with a chat, assemble a team, or take a look around. Nothing runs until you send a task.',
+    lead: 'Learn by doing, start a chat, assemble a team, or look around. Nothing runs until you send a task.',
   },
 ];
 
@@ -135,28 +138,49 @@ function stepIndex(id: OnboardingStepId): number {
 const INITIAL: OnboardingProgress = {
   step: 'intro',
   agent: null,
-  route: 'chat',
+  route: 'practice',
   teamMethod: 'ai',
   brief: '',
 };
+
+/** The practice runs on the computer only: a paired device starts at Start a chat. */
+function forThisDevice(
+  progress: OnboardingProgress,
+  remote: boolean,
+): OnboardingProgress {
+  return remote && progress.route === 'practice'
+    ? { ...progress, route: 'chat' }
+    : progress;
+}
+
 const ROUTES = [
+  {
+    value: 'practice',
+    Icon: GraduationCap,
+    title: 'Learn by doing',
+    detail: `Try pins, colours, groups, projects and teams on sample items. ${PRACTICE_TIME}`,
+    isNew: true,
+  },
   {
     value: 'chat',
     Icon: MessageSquare,
     title: 'Start a chat',
     detail: 'Give one agent a task and watch it work.',
+    isNew: false,
   },
   {
     value: 'team',
     Icon: Users,
     title: 'Create a team',
     detail: 'Bring several agents together, each with a role.',
+    isNew: false,
   },
   {
     value: 'explore',
     Icon: Compass,
     title: 'Explore Geniro',
     detail: 'Look around first and set things up later.',
+    isNew: false,
   },
 ] as const;
 const METHODS = [
@@ -196,7 +220,9 @@ export function Onboarding({
   onClose?: () => void;
 }): React.JSX.Element {
   const remote = isRemoteRuntime();
-  const [progress, setProgress] = useState<OnboardingProgress>(INITIAL);
+  const [progress, setProgress] = useState<OnboardingProgress>(() =>
+    forThisDevice(INITIAL, remote),
+  );
   const [loaded, setLoaded] = useState(false);
   const [clis, setClis] = useState<CliDetection[] | null>(null);
   const [open, setOpen] = useState<Partial<Record<CliKind, boolean>>>({});
@@ -217,7 +243,12 @@ export function Onboarding({
   const loadSettings = useLatestCallback(async (): Promise<void> => {
     try {
       const settings = await window.geniro.getSettings();
-      setProgress(rerun ? INITIAL : (settings.onboardingProgress ?? INITIAL));
+      setProgress(
+        forThisDevice(
+          rerun ? INITIAL : (settings.onboardingProgress ?? INITIAL),
+          remote,
+        ),
+      );
       savedBinaryPaths.current = settings.cliPaths ?? {};
       setBinaryPaths(settings.cliPaths ?? {});
       setProfiles(settings.configProfiles);
@@ -513,13 +544,15 @@ export function Onboarding({
     }
   };
   const finishLabel =
-    progress.route === 'chat'
-      ? 'Open chat'
-      : progress.route === 'team'
-        ? progress.teamMethod === 'import'
-          ? 'Choose YAML file'
-          : 'Create team'
-        : 'Explore Geniro';
+    progress.route === 'practice'
+      ? 'Start practice'
+      : progress.route === 'chat'
+        ? 'Open chat'
+        : progress.route === 'team'
+          ? progress.teamMethod === 'import'
+            ? 'Choose YAML file'
+            : 'Create team'
+          : 'Explore Geniro';
 
   return (
     <AgentIdentityContext.Provider value={identities}>
@@ -847,7 +880,9 @@ export function Onboarding({
                 ) : null}
                 {progress.step === 'start' ? (
                   <Card className="divide-y divide-border overflow-hidden p-0 shadow-none">
-                    {ROUTES.map(({ value, Icon: icon, title, detail }) => {
+                    {ROUTES.filter(
+                      (route) => !(remote && route.value === 'practice'),
+                    ).map(({ value, Icon: icon, title, detail, isNew }) => {
                       const chosen = progress.route === value;
                       return (
                         <div key={value} className={cn(chosen && 'bg-accent')}>
@@ -873,8 +908,15 @@ export function Onboarding({
                               })}
                             </span>
                             <span className="flex min-w-0 flex-1 flex-col gap-px">
-                              <span className="text-[13px] leading-[18px] font-medium">
-                                {title}
+                              <span className="flex min-w-0 items-center gap-[8px]">
+                                <span className="text-[13px] leading-[18px] font-medium">
+                                  {title}
+                                </span>
+                                {isNew ? (
+                                  <Tag variant="type" hue="sky">
+                                    New
+                                  </Tag>
+                                ) : null}
                               </span>
                               <span className="text-[12.5px] leading-[17px] text-muted-foreground">
                                 {detail}

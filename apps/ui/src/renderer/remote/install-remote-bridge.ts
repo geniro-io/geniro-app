@@ -193,6 +193,7 @@ export function installRemoteBridge(): void {
     onDaemonMigrating: () => noSubscription(),
     onClearAgentCaches: () => noSubscription(),
     onOpenGuide: () => noSubscription(),
+    onOpenPractice: () => noSubscription(),
     onMenuCommand: () => noSubscription(),
     onFlushLineMeasurements: () => noSubscription(),
     onSettingsChanged: () => noSubscription(),

@@ -2,7 +2,7 @@ import { readFile, stat } from 'node:fs/promises';
 import { basename, join, matchesGlob } from 'node:path';
 
 import { ScriptCapabilityError } from '../script-capability';
-import { type RipgrepRun, ripgrepFiles, ripgrepSearch } from './ripgrep';
+import { ripgrepFiles, type RipgrepRun, ripgrepSearch } from './ripgrep';
 import { type FileListing, walkFiles } from './walk-files';
 
 /** How many files one listing walks before it stops and says so. */
@@ -37,7 +37,10 @@ export interface GrepListing {
 }
 
 /** The files under `base` git would not ignore — through ripgrep when there is one. */
-export async function listFiles(base: string, run: SearchRun): Promise<FileListing> {
+export async function listFiles(
+  base: string,
+  run: SearchRun,
+): Promise<FileListing> {
   if (run.ripgrep !== null) {
     const listed = await ripgrepFiles(run.ripgrep, base, WALK_MAX_FILES, run);
     if (listed !== null) {
@@ -104,7 +107,12 @@ async function walkGrep(
     if (run.signal.aborted) {
       throw new ScriptCapabilityError('the script was stopped');
     }
-    const full = await linesMatching(join(base, file), file, regex, query.maxResults - matches.length + 1);
+    const full = await linesMatching(
+      join(base, file),
+      file,
+      regex,
+      query.maxResults - matches.length + 1,
+    );
     matches.push(...full);
     if (matches.length > query.maxResults) {
       return { matches: matches.slice(0, query.maxResults), truncated: true };
@@ -119,7 +127,12 @@ export async function grepFile(
   file: string,
   query: GrepQuery,
 ): Promise<GrepListing> {
-  const found = await linesMatching(path, file, compiled(query), query.maxResults + 1);
+  const found = await linesMatching(
+    path,
+    file,
+    compiled(query),
+    query.maxResults + 1,
+  );
   return {
     matches: found.slice(0, query.maxResults),
     truncated: found.length > query.maxResults,

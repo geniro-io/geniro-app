@@ -33,17 +33,25 @@ type Options = Record<string, unknown>;
 
 function pathArg(name: string, value: unknown): string {
   if (typeof value !== 'string' || value.trim() === '') {
-    throw new ScriptCapabilityError(`fs.${name} takes a path string as its first argument`);
+    throw new ScriptCapabilityError(
+      `fs.${name} takes a path string as its first argument`,
+    );
   }
   return value;
 }
 
-function optionsArg(name: string, value: unknown, keys: readonly string[]): Options {
+function optionsArg(
+  name: string,
+  value: unknown,
+  keys: readonly string[],
+): Options {
   if (value === undefined || value === null) {
     return {};
   }
   if (typeof value !== 'object' || Array.isArray(value)) {
-    throw new ScriptCapabilityError(`fs.${name}'s options are an object: {${keys.join(', ')}}`);
+    throw new ScriptCapabilityError(
+      `fs.${name}'s options are an object: {${keys.join(', ')}}`,
+    );
   }
   const unknown = Object.keys(value).filter((key) => !keys.includes(key));
   if (unknown.length > 0) {
@@ -54,24 +62,42 @@ function optionsArg(name: string, value: unknown, keys: readonly string[]): Opti
   return value as Options;
 }
 
-function countOption(name: string, options: Options, key: string, max: number): number | undefined {
+function countOption(
+  name: string,
+  options: Options,
+  key: string,
+  max: number,
+): number | undefined {
   const value = options[key];
   if (value === undefined) {
     return undefined;
   }
-  if (typeof value !== 'number' || !Number.isInteger(value) || value < 1 || value > max) {
-    throw new ScriptCapabilityError(`fs.${name}'s ${key} is a whole number from 1 to ${max}`);
+  if (
+    typeof value !== 'number' ||
+    !Number.isInteger(value) ||
+    value < 1 ||
+    value > max
+  ) {
+    throw new ScriptCapabilityError(
+      `fs.${name}'s ${key} is a whole number from 1 to ${max}`,
+    );
   }
   return value;
 }
 
-function stringOption(name: string, options: Options, key: string): string | undefined {
+function stringOption(
+  name: string,
+  options: Options,
+  key: string,
+): string | undefined {
   const value = options[key];
   if (value === undefined) {
     return undefined;
   }
   if (typeof value !== 'string' || value === '') {
-    throw new ScriptCapabilityError(`fs.${name}'s ${key} is a non-empty string`);
+    throw new ScriptCapabilityError(
+      `fs.${name}'s ${key} is a non-empty string`,
+    );
   }
   return value;
 }
@@ -82,10 +108,16 @@ function charged<T>(scope: ScriptCallScope, value: T): T {
   return value;
 }
 
-async function folderOf(path: string, scope: ScriptCallScope, name: string): Promise<string> {
+async function folderOf(
+  path: string,
+  scope: ScriptCallScope,
+  name: string,
+): Promise<string> {
   const real = await readablePath(path, await scope.roots());
   if (!(await stat(real)).isDirectory()) {
-    throw new ScriptCapabilityError(`${path} is a file, not a folder; fs.${name} reads folders`);
+    throw new ScriptCapabilityError(
+      `${path} is a file, not a folder; fs.${name} reads folders`,
+    );
   }
   return real;
 }
@@ -134,8 +166,18 @@ export class FilesCapability implements ScriptCapability {
       prepare: (args, folder): PreparedScriptCall => {
         const path = pathArg('read', args[0]);
         const options = optionsArg('read', args[1], ['offset', 'limit']);
-        const offset = countOption('read', options, 'offset', Number.MAX_SAFE_INTEGER);
-        const limit = countOption('read', options, 'limit', Number.MAX_SAFE_INTEGER);
+        const offset = countOption(
+          'read',
+          options,
+          'offset',
+          Number.MAX_SAFE_INTEGER,
+        );
+        const limit = countOption(
+          'read',
+          options,
+          'limit',
+          Number.MAX_SAFE_INTEGER,
+        );
         return {
           row: {
             name: 'Read',
@@ -149,7 +191,9 @@ export class FilesCapability implements ScriptCapability {
             const real = await readablePath(path, await scope.roots());
             const found = await stat(real);
             if (found.isDirectory()) {
-              throw new ScriptCapabilityError(`${path} is a folder; fs.list reads a folder`);
+              throw new ScriptCapabilityError(
+                `${path} is a folder; fs.list reads a folder`,
+              );
             }
             if (found.size > READ_MAX_FILE_BYTES) {
               throw new ScriptCapabilityError(
@@ -165,7 +209,10 @@ export class FilesCapability implements ScriptCapability {
               lines.pop();
             }
             const startLine = offset ?? 1;
-            const shown = lines.slice(startLine - 1, startLine - 1 + (limit ?? READ_DEFAULT_LINES));
+            const shown = lines.slice(
+              startLine - 1,
+              startLine - 1 + (limit ?? READ_DEFAULT_LINES),
+            );
             const endLine = startLine - 1 + shown.length;
             return charged(scope, {
               path: real,
@@ -186,7 +233,8 @@ export class FilesCapability implements ScriptCapability {
       signature:
         "fs.list(path?: string): Promise<{path: string; entries: {name: string; type: 'file' | 'directory' | 'symlink' | 'other'; size: number | null}[]; truncated: boolean}>",
       summary: `a folder's entries, sorted by name, with their type and a file's size in bytes (the chat's folder when not given; at most ${LIST_MAX_ENTRIES}).`,
-      description: 'Lists every entry, ignored and hidden ones included; a symlink is named, never followed.',
+      description:
+        'Lists every entry, ignored and hidden ones included; a symlink is named, never followed.',
       prepare: (args, folder): PreparedScriptCall => {
         const path = args[0] === undefined ? '.' : pathArg('list', args[0]);
         return {
@@ -194,7 +242,9 @@ export class FilesCapability implements ScriptCapability {
           run: async (scope) => {
             const real = await folderOf(path, scope, 'list');
             const all = await readdir(real, { withFileTypes: true });
-            all.sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
+            all.sort((a, b) =>
+              a.name < b.name ? -1 : a.name > b.name ? 1 : 0,
+            );
             const kept = all.slice(0, LIST_MAX_ENTRIES);
             const entries = await Promise.all(
               kept.map(async (entry) => {
@@ -207,12 +257,19 @@ export class FilesCapability implements ScriptCapability {
                       : ('other' as const);
                 const size =
                   type === 'file'
-                    ? await stat(join(real, entry.name)).then((found) => found.size, () => null)
+                    ? await stat(join(real, entry.name)).then(
+                        (found) => found.size,
+                        () => null,
+                      )
                     : null;
                 return { name: entry.name, type, size };
               }),
             );
-            return charged(scope, { path: real, entries, truncated: all.length > kept.length });
+            return charged(scope, {
+              path: real,
+              entries,
+              truncated: all.length > kept.length,
+            });
           },
         };
       },
@@ -231,15 +288,21 @@ export class FilesCapability implements ScriptCapability {
         const options = optionsArg('glob', args[1], ['cwd']);
         const cwd = stringOption('glob', options, 'cwd') ?? '.';
         return {
-          row: { name: 'Glob', input: { pattern, path: askedPath(cwd, folder) } },
+          row: {
+            name: 'Glob',
+            input: { pattern, path: askedPath(cwd, folder) },
+          },
           run: async (scope) => {
             const base = await folderOf(cwd, scope, 'glob');
             const listing = await listFiles(base, await this.searchRun(scope));
-            const matching = listing.files.filter((file) => matchesGlob(file, pattern));
+            const matching = listing.files.filter((file) =>
+              matchesGlob(file, pattern),
+            );
             return charged(scope, {
               cwd: base,
               files: matching.slice(0, GLOB_MAX_RESULTS),
-              truncated: listing.truncated || matching.length > GLOB_MAX_RESULTS,
+              truncated:
+                listing.truncated || matching.length > GLOB_MAX_RESULTS,
             });
           },
         };
@@ -255,15 +318,26 @@ export class FilesCapability implements ScriptCapability {
       description: `\`file\` is relative to \`path\`. A \`glob\` without "/" matches the file name ("*.ts"), one with "/" the relative path. Files over 1 MB and files that are not text are skipped; a long line is cut. \`maxResults\` is at most ${GREP_MAX_RESULTS}.`,
       prepare: (args, folder): PreparedScriptCall => {
         const pattern = pathArg('grep', args[0]);
-        const options = optionsArg('grep', args[1], ['path', 'glob', 'ignoreCase', 'maxResults']);
+        const options = optionsArg('grep', args[1], [
+          'path',
+          'glob',
+          'ignoreCase',
+          'maxResults',
+        ]);
         const path = stringOption('grep', options, 'path') ?? '.';
         const glob = stringOption('grep', options, 'glob') ?? null;
-        if (options.ignoreCase !== undefined && typeof options.ignoreCase !== 'boolean') {
-          throw new ScriptCapabilityError("fs.grep's ignoreCase is true or false");
+        if (
+          options.ignoreCase !== undefined &&
+          typeof options.ignoreCase !== 'boolean'
+        ) {
+          throw new ScriptCapabilityError(
+            "fs.grep's ignoreCase is true or false",
+          );
         }
         const ignoreCase = options.ignoreCase === true;
         const maxResults =
-          countOption('grep', options, 'maxResults', GREP_MAX_RESULTS) ?? GREP_DEFAULT_RESULTS;
+          countOption('grep', options, 'maxResults', GREP_MAX_RESULTS) ??
+          GREP_DEFAULT_RESULTS;
         const query = { pattern, ignoreCase, glob, maxResults };
         return {
           row: {
@@ -282,7 +356,11 @@ export class FilesCapability implements ScriptCapability {
               const found = await grepFile(real, basename(real), query);
               return charged(scope, { path: dirname(real), ...found });
             }
-            const found = await grepFiles(real, query, await this.searchRun(scope));
+            const found = await grepFiles(
+              real,
+              query,
+              await this.searchRun(scope),
+            );
             return charged(scope, { path: real, ...found });
           },
         };

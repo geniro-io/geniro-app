@@ -38,7 +38,9 @@ export async function walkFiles(
 ): Promise<FileListing> {
   const repositoryRoot = await worktreeRootOf(base);
   const inherited =
-    repositoryRoot === null ? null : await ignoreFilesDown(repositoryRoot, base);
+    repositoryRoot === null
+      ? null
+      : await ignoreFilesDown(repositoryRoot, base);
   const files: string[] = [];
   const stack: { dir: string; rules: IgnoreFile[] | null }[] = [
     { dir: base, rules: inherited },
@@ -59,10 +61,14 @@ export async function walkFiles(
         if (rules === null || !isIgnored(rules, path, true)) {
           stack.push({
             dir: path,
-            rules: rules === null ? null : [...rules, ...(await ignoreFileOf(path))],
+            rules:
+              rules === null ? null : [...rules, ...(await ignoreFileOf(path))],
           });
         }
-      } else if (entry.isFile() && (rules === null || !isIgnored(rules, path, false))) {
+      } else if (
+        entry.isFile() &&
+        (rules === null || !isIgnored(rules, path, false))
+      ) {
         if (files.length === maxFiles) {
           return { files: files.sort(), truncated: true };
         }
@@ -74,7 +80,10 @@ export async function walkFiles(
 }
 
 /** The `.gitignore` files of `from` and every folder down to `to`, outermost first. */
-async function ignoreFilesDown(from: string, to: string): Promise<IgnoreFile[]> {
+async function ignoreFilesDown(
+  from: string,
+  to: string,
+): Promise<IgnoreFile[]> {
   const chain: string[] = [];
   for (let dir = to; ; dir = dirname(dir)) {
     chain.unshift(dir);
@@ -87,12 +96,18 @@ async function ignoreFilesDown(from: string, to: string): Promise<IgnoreFile[]> 
 }
 
 async function ignoreFileOf(dir: string): Promise<IgnoreFile[]> {
-  const text = await readFile(join(dir, '.gitignore'), 'utf8').catch(() => null);
+  const text = await readFile(join(dir, '.gitignore'), 'utf8').catch(
+    () => null,
+  );
   return text === null ? [] : [{ base: dir, rules: ignore().add(text) }];
 }
 
 /** The deepest `.gitignore` with a rule for the path decides, as git reads them. */
-function isIgnored(rules: readonly IgnoreFile[], path: string, dir: boolean): boolean {
+function isIgnored(
+  rules: readonly IgnoreFile[],
+  path: string,
+  dir: boolean,
+): boolean {
   for (let at = rules.length - 1; at >= 0; at -= 1) {
     const file = rules[at] as IgnoreFile;
     const test = file.rules.test(

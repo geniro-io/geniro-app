@@ -286,14 +286,21 @@ describe('ScriptSandbox', () => {
   });
 
   it('hangs each namespace on its own global, with every argument of a call passed on', async () => {
-    const seen: { namespace: string; name: string; args: readonly unknown[] }[] =
-      [];
+    const seen: {
+      namespace: string;
+      name: string;
+      args: readonly unknown[];
+    }[] = [];
     const described: string[] = [];
     const outcome = await sandbox.run({
       code: "const a = await fs.read('a.txt', { limit: 2 }); const b = await geniro.echo({ x: 1 }); return [a, b, fs.describe('read')];",
       namespaces: [
         GENIRO,
-        { name: 'fs', functions: ['read'], describes: { read: 'fs.read(path)' } },
+        {
+          name: 'fs',
+          functions: ['read'],
+          describes: { read: 'fs.read(path)' },
+        },
       ],
       limits: SCRIPT_LIMITS,
       onCall: (namespace, name, args) => {
@@ -321,7 +328,11 @@ describe('ScriptSandbox', () => {
       {
         namespaces: [
           GENIRO,
-          { name: 'fs', functions: ['read'], describes: { read: 'fs.read(path)' } },
+          {
+            name: 'fs',
+            functions: ['read'],
+            describes: { read: 'fs.read(path)' },
+          },
         ],
       },
     );

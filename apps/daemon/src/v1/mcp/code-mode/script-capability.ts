@@ -58,6 +58,8 @@ export function capabilityIndexLine(fn: ScriptCapabilityFunction): string {
 }
 
 /** What `<namespace>.describe(name)` answers. */
-export function describeCapabilityFunction(fn: ScriptCapabilityFunction): string {
+export function describeCapabilityFunction(
+  fn: ScriptCapabilityFunction,
+): string {
   return `${fn.signature}\n${fn.description}`;
 }

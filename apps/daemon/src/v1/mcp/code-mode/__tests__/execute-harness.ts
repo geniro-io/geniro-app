@@ -22,7 +22,7 @@ import type { ToolFailureFlagsService } from '../../services/tool-failure-flags.
 import { BaseMcpTool } from '../../tools/base-mcp-tool';
 import { ExecuteTool } from '../../tools/execute/execute.tool';
 import { gatedForToolsMode } from '../../tools/tools-mode-gate';
-import { type ExecuteAnswer, CodeModeService } from '../code-mode.service';
+import { CodeModeService, type ExecuteAnswer } from '../code-mode.service';
 import { FilesCapability } from '../files/files.capability';
 import type { ScriptSandbox } from '../script-sandbox';
 

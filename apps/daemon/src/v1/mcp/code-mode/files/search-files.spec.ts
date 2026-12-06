@@ -16,7 +16,9 @@ import {
 
 const made: string[] = [];
 afterEach(async () => {
-  await Promise.all(made.splice(0).map((dir) => rm(dir, { recursive: true, force: true })));
+  await Promise.all(
+    made.splice(0).map((dir) => rm(dir, { recursive: true, force: true })),
+  );
 });
 
 async function tree(files: Record<string, string | Buffer>): Promise<string> {
@@ -64,17 +66,29 @@ beforeAll(async () => {
 });
 
 function runs(): { rg: SearchRun; walk: SearchRun } {
-  const base = { processes: new ProcessRegistry(), signal: new AbortController().signal };
+  const base = {
+    processes: new ProcessRegistry(),
+    signal: new AbortController().signal,
+  };
   return { rg: { ...base, ripgrep }, walk: { ...base, ripgrep: null } };
 }
 
 function query(overrides: Partial<GrepQuery> = {}): GrepQuery {
-  return { pattern: 'needle', ignoreCase: false, glob: null, maxResults: 100, ...overrides };
+  return {
+    pattern: 'needle',
+    ignoreCase: false,
+    glob: null,
+    maxResults: 100,
+    ...overrides,
+  };
 }
 
 describe('listFiles', () => {
   it('needs ripgrep on PATH to check both ways of listing', () => {
-    expect(ripgrep, 'install ripgrep (rg): this spec compares it with the walk').not.toBeNull();
+    expect(
+      ripgrep,
+      'install ripgrep (rg): this spec compares it with the walk',
+    ).not.toBeNull();
   });
 
   it('lists what git would not ignore, hidden files in and .git out, the same through ripgrep and the walk', async () => {
@@ -82,24 +96,40 @@ describe('listFiles', () => {
     await symlink(join(root, 'src/a.ts'), join(root, 'src/link.ts'));
     const { rg, walk } = runs();
 
-    const [throughRipgrep, walked] = await Promise.all([listFiles(root, rg), listFiles(root, walk)]);
+    const [throughRipgrep, walked] = await Promise.all([
+      listFiles(root, rg),
+      listFiles(root, walk),
+    ]);
 
     expect(walked).toEqual({ files: EXPECTED_FILES, truncated: false });
     expect(throughRipgrep).toEqual(walked);
   });
 
   it('applies the .gitignore files above a subfolder of the repository', async () => {
-    const root = await tree({ ...REPOSITORY, 'src/build/gen.ts': 'x\n', 'src/c.log': 'x\n' });
+    const root = await tree({
+      ...REPOSITORY,
+      'src/build/gen.ts': 'x\n',
+      'src/c.log': 'x\n',
+    });
     const { rg, walk } = runs();
 
     const walked = await listFiles(join(root, 'src'), walk);
 
-    expect(walked.files).toEqual(['a.ts', 'binary.dat', 'deep/.gitignore', 'deep/b.ts']);
+    expect(walked.files).toEqual([
+      'a.ts',
+      'binary.dat',
+      'deep/.gitignore',
+      'deep/b.ts',
+    ]);
     expect(await listFiles(join(root, 'src'), rg)).toEqual(walked);
   });
 
   it('applies no .gitignore outside a repository, as git does not', async () => {
-    const root = await tree({ '.gitignore': '*.log\n', 'a.log': 'x\n', 'b.txt': 'x\n' });
+    const root = await tree({
+      '.gitignore': '*.log\n',
+      'a.log': 'x\n',
+      'b.txt': 'x\n',
+    });
     const { rg, walk } = runs();
 
     const walked = await listFiles(root, walk);
@@ -158,16 +188,22 @@ describe('grepFiles', () => {
     const root = await tree(REPOSITORY);
     const { rg } = runs();
 
-    const found = await grepFiles(root, query({ pattern: 'needle(?= two)' }), rg);
+    const found = await grepFiles(
+      root,
+      query({ pattern: 'needle(?= two)' }),
+      rg,
+    );
 
-    expect(found.matches).toEqual([{ file: 'src/a.ts', line: 2, text: 'needle two' }]);
+    expect(found.matches).toEqual([
+      { file: 'src/a.ts', line: 2, text: 'needle two' },
+    ]);
   });
 
   it('refuses a pattern that is not a regular expression', async () => {
     const root = await tree(REPOSITORY);
 
-    await expect(grepFiles(root, query({ pattern: '(' }), runs().walk)).rejects.toThrow(
-      'the pattern is not a valid regular expression',
-    );
+    await expect(
+      grepFiles(root, query({ pattern: '(' }), runs().walk),
+    ).rejects.toThrow('the pattern is not a valid regular expression');
   });
 });

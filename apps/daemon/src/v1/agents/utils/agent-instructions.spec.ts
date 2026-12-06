@@ -587,14 +587,20 @@ describe('the composed block', () => {
     const named = geniroUiPreamble('code', files);
 
     expect(named).toContain('`fs.read`, `fs.list`, `fs.glob` and `fs.grep`');
-    expect(named.replace(/ A script also reads this chat's files:[^\n]*/, '')).toBe(
+    expect(
+      named.replace(/ A script also reads this chat's files:[^\n]*/, ''),
+    ).toBe(GENIRO_UI_PREAMBLE_CODE_MODE);
+    expect(geniroUiPreamble('code')).toBe(GENIRO_UI_PREAMBLE_CODE_MODE);
+    expect(geniroUiPreamble('code', { files: false })).toBe(
       GENIRO_UI_PREAMBLE_CODE_MODE,
     );
-    expect(geniroUiPreamble('code')).toBe(GENIRO_UI_PREAMBLE_CODE_MODE);
-    expect(geniroUiPreamble('code', { files: false })).toBe(GENIRO_UI_PREAMBLE_CODE_MODE);
     expect(geniroUiPreamble('classic', files)).toBe(GENIRO_UI_PREAMBLE);
     expect(
-      composedBy(new ClaudeAdapter(), { ...TURN, geniroTools: 'code', codeModeBridges: files }),
+      composedBy(new ClaudeAdapter(), {
+        ...TURN,
+        geniroTools: 'code',
+        codeModeBridges: files,
+      }),
     ).toContain(named);
   });
 

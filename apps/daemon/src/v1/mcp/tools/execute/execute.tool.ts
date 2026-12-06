@@ -2,8 +2,8 @@ import { HOST_EXECUTE_TOOL } from '../../../agents/chat.types';
 import type { GeniroToolsModeService } from '../../../agents/services/geniro-tools-mode.service';
 import { ALWAYS_LOADED_TOOL_META } from '../../../teams/teams.types';
 import { apiIndex, offeredFunctions } from '../../code-mode/api-catalog';
-import { capabilityIndexLine } from '../../code-mode/script-capability';
 import type { CodeModeService } from '../../code-mode/code-mode.service';
+import { capabilityIndexLine } from '../../code-mode/script-capability';
 import type {
   McpCallContext,
   McpListContext,

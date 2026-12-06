@@ -40,7 +40,9 @@ export interface RipgrepMatch {
 const located = new Map<string, Promise<string | null>>();
 
 /** `rg` on the daemon's PATH, looked up once per PATH; null when there is none. */
-export function findRipgrep(path: string = process.env.PATH ?? ''): Promise<string | null> {
+export function findRipgrep(
+  path: string = process.env.PATH ?? '',
+): Promise<string | null> {
   let found = located.get(path);
   if (found === undefined) {
     found = locate(path);
@@ -164,7 +166,11 @@ async function ripgrep(
     signal: run.signal,
   });
   // 1 is "found nothing"; 2, a timeout or a kill leave the answer to the walk.
-  if (result.spawnError !== undefined || result.timedOut || (result.code !== 0 && result.code !== 1)) {
+  if (
+    result.spawnError !== undefined ||
+    result.timedOut ||
+    (result.code !== 0 && result.code !== 1)
+  ) {
     return null;
   }
   return {

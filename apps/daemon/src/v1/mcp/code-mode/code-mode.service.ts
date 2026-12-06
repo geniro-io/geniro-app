@@ -477,7 +477,10 @@ export class CodeModeService {
     if (fn === undefined) {
       return {
         ok: false,
-        error: { kind: 'tool', message: `${label} is not offered to this agent` },
+        error: {
+          kind: 'tool',
+          message: `${label} is not offered to this agent`,
+        },
       };
     }
     const index = ++script.calls;
@@ -491,7 +494,10 @@ export class CodeModeService {
       }
       prepared = fn.prepare(args, folder);
     } catch (err) {
-      return { ok: false, error: { kind: 'tool', message: this.failureText(script, label, err) } };
+      return {
+        ok: false,
+        error: { kind: 'tool', message: this.failureText(script, label, err) },
+      };
     }
     const rowId = `${script.rowPrefix}#${index}`;
     const tag =

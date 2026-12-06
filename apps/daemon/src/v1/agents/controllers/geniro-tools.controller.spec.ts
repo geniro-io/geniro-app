@@ -19,9 +19,10 @@ describe('GeniroToolsController', () => {
     const tools = new GeniroToolsModeService();
     const controller = new GeniroToolsController(tools);
 
-    expect(
-      controller.set({ mode: 'code', bridges: { files: true } }),
-    ).toEqual({ mode: 'code', bridges: { files: true } });
+    expect(controller.set({ mode: 'code', bridges: { files: true } })).toEqual({
+      mode: 'code',
+      bridges: { files: true },
+    });
     expect(tools.bridges).toEqual({ files: true });
   });
 });

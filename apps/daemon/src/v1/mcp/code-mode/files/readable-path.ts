@@ -24,7 +24,9 @@ export async function readablePath(
 ): Promise<string> {
   const [folder] = roots;
   if (folder === undefined) {
-    throw new ScriptCapabilityError('this chat has no folder a script may read');
+    throw new ScriptCapabilityError(
+      'this chat has no folder a script may read',
+    );
   }
   const asked = askedPath(path, folder);
   const outside = new ScriptCapabilityError(

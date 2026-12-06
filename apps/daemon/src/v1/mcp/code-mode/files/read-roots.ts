@@ -8,7 +8,9 @@ import { isWithin } from './readable-path';
  * worktree of its git repository (the main checkout and each linked one), all
  * as real paths. Read off the repository's own files — the daemon runs no git.
  */
-export async function scriptReadRoots(folder: string | null): Promise<string[]> {
+export async function scriptReadRoots(
+  folder: string | null,
+): Promise<string[]> {
   if (folder === null) {
     return [];
   }

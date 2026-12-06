@@ -25,7 +25,6 @@ import { ScriptSandbox } from './script-sandbox';
 
 const toolName = (tool: string): string => `mcp__geniro-7f3a9c2e__${tool}`;
 
-
 function teamCallTools(): BaseMcpTool[] {
   return ['call_agent', 'await_agent', 'message_agent'].map(
     (name) =>

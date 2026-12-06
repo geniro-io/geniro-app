@@ -72,6 +72,7 @@ import {
 import { CliLoginProgress } from '../components/cli-login-progress';
 import { ConfirmDialog } from '../components/confirm-dialog';
 import { ErrorBanner } from '../components/error-banner';
+import { useOwnLiveValue, useSettledLiveValue } from '../components/live-value';
 import { PanelResizeHandle, usePanelWidth } from '../components/panel-resize';
 import { SplitButton } from '../components/split-button';
 import { Button } from '../components/ui/button';
@@ -1355,8 +1356,11 @@ export function Chats({
    * keystroke would spawn a cursor process per keystroke. The box stays
    * instant; the ask lands once typing pauses.
    */
-  const [sessionQuery, setSessionQuery] = useState('');
-  const [sessionQueryAsked, setSessionQueryAsked] = useState('');
+  const sessionQuery = useOwnLiveValue('');
+  const sessionQueryAsked = useSettledLiveValue(
+    sessionQuery,
+    SESSION_SEARCH_DEBOUNCE_MS,
+  );
   const [sessionsLoading, setSessionsLoading] = useState(false);
   const [sessionsError, setSessionsError] = useState<string | null>(null);
   /** The strip's plain sentence for a send that failed, with its technical text and whether Retry can resend the composer. */
@@ -3073,36 +3077,13 @@ export function Chats({
     ],
   );
 
-  /**
-   * Hold the typed query back until typing stops.
-   *
-   * `SESSION_SEARCH_DEBOUNCE_MS` rather than none: the ask reads session files
-   * on the daemon and, for cursor, spawns a process — measured at ~900ms for a
-   * term matching nothing across a 3,029-session profile — so a request per
-   * keystroke would queue work the user has already typed past.
-   */
-  useEffect(() => {
-    if (!sessionPickerOpen) {
-      return;
-    }
-    if (sessionQuery === sessionQueryAsked) {
-      return;
-    }
-    const timer = setTimeout(
-      () => setSessionQueryAsked(sessionQuery),
-      SESSION_SEARCH_DEBOUNCE_MS,
-    );
-    return () => clearTimeout(timer);
-  }, [sessionPickerOpen, sessionQuery, sessionQueryAsked]);
-
   // Cleared on every open rather than kept: a filter left over from last time
   // is an empty list whose reason is off screen.
   useEffect(() => {
     if (sessionPickerOpen) {
-      setSessionQuery('');
-      setSessionQueryAsked('');
+      sessionQuery.set('');
     }
-  }, [sessionPickerOpen]);
+  }, [sessionPickerOpen, sessionQuery]);
 
   /**
    * Re-read the fast actions whenever this screen comes back into view.
@@ -13165,8 +13146,8 @@ export function Chats({
                       agent={sessionAgent}
                       onAgentChange={setSessionAgent}
                       profiles={sessionProfileDirs}
-                      query={sessionQuery}
-                      onQueryChange={setSessionQuery}
+                      query={sessionQueryAsked}
+                      search={sessionQuery}
                       listing={sessionListing}
                       loading={sessionsLoading}
                       error={sessionsError}

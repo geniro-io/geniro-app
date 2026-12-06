@@ -32,6 +32,7 @@ import { useBeforeSendGuard } from '../chats/before-send-guards';
 import { openChangeChat } from '../chats/improvement-chat-setup';
 import { mcpConfigActions } from '../chats/mcp-config-actions';
 import { openSystemChat, teamChatSubject } from '../chats/system-chat';
+import { SEARCH_DEBOUNCE_MS } from '../chats/use-chat-search';
 import { useFollowedChat } from '../chats/use-followed-chat';
 import { CliServerLoginProgress } from '../components/cli-login-progress';
 import { usePendingTexts } from '../components/committed-text';
@@ -39,6 +40,7 @@ import { ConfirmDialog } from '../components/confirm-dialog';
 import { EmptyState } from '../components/empty-state';
 import { ErrorText } from '../components/error-text';
 import { LeadTag } from '../components/lead-mark';
+import { useOwnLiveValue, useSettledLiveValue } from '../components/live-value';
 import { MemberAvatar } from '../components/member-avatar';
 import { MemberRow } from '../components/member-row';
 import { SaveState } from '../components/save-state';
@@ -305,7 +307,8 @@ export function Teams({
     add: boolean;
   } | null>(null);
   const [tab, setTab] = useState<TeamTab>('team');
-  const [memoryQuery, setMemoryQuery] = useState('');
+  const memorySearch = useOwnLiveValue('');
+  const memoryQuery = useSettledLiveValue(memorySearch, SEARCH_DEBOUNCE_MS);
   const teamStats = useTeamStats(apis, activeSlug, client, active);
   const teamMemories = useTeamMemories(apis, activeSlug, memoryQuery, client);
   const appLessonsMode = useAppLessonsMode();
@@ -2060,7 +2063,7 @@ export function Teams({
               teamName={team.name}
               memories={teamMemories}
               query={memoryQuery}
-              onQueryChange={setMemoryQuery}
+              search={memorySearch}
               lessons={{
                 value: team.lessons,
                 appMode: appLessonsMode,

@@ -1,4 +1,4 @@
-import { useState, useSyncExternalStore } from 'react';
+import { useEffect, useState, useSyncExternalStore } from 'react';
 
 /**
  * A value held outside React state, for one that changes far more often than
@@ -83,4 +83,41 @@ export function useLiveValueFact<T, F>(
   read: (value: T) => F,
 ): F {
   return useSyncExternalStore(store.subscribe, () => read(store.get()));
+}
+
+/**
+ * A text store's value as it stood once it stopped changing for `delayMs`: the
+ * caller redraws once per pause, not once per key. An emptied text settles at
+ * once, so clearing a search shows everything without a wait.
+ */
+export function useSettledLiveValue(
+  store: LiveValue<string>,
+  delayMs: number,
+): string {
+  const [settled, setSettled] = useState(() => store.get());
+  useEffect(() => {
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    const stop = (): void => {
+      if (timer !== null) {
+        clearTimeout(timer);
+        timer = null;
+      }
+    };
+    const off = store.subscribe(() => {
+      stop();
+      if (store.get() === '') {
+        setSettled('');
+        return;
+      }
+      timer = setTimeout(() => {
+        timer = null;
+        setSettled(store.get());
+      }, delayMs);
+    });
+    return () => {
+      off();
+      stop();
+    };
+  }, [store, delayMs]);
+  return settled;
 }

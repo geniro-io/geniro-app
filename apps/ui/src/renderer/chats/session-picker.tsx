@@ -12,11 +12,11 @@ import {
 import { AgentGlyph } from '../components/agent-glyph';
 import { EmptyState } from '../components/empty-state';
 import { ErrorText } from '../components/error-text';
+import type { LiveValue } from '../components/live-value';
 import {
   SearchField,
   SearchResultList,
   SearchSnippet,
-  useSearchQuery,
 } from '../components/search-panel';
 import { Dialog } from '../components/ui/dialog';
 import { Select } from '../components/ui/select';
@@ -61,7 +61,7 @@ export function SessionPicker({
   onAgentChange,
   profiles,
   query,
-  onQueryChange,
+  search,
   listing,
   loading,
   error,
@@ -74,8 +74,9 @@ export function SessionPicker({
   onAgentChange: (agent: CliKind) => void;
   /** Every profile the list was taken from; null is the CLI's own default. */
   profiles: readonly (string | null)[];
+  /** The search the listing was asked with; it decides the list's words. */
   query: string;
-  onQueryChange: (query: string) => void;
+  search: LiveValue<string>;
   listing: MergedSessions | null;
   loading: boolean;
   error: string | null;
@@ -87,7 +88,6 @@ export function SessionPicker({
   const identities = React.useContext(AgentIdentityContext);
   const agentName = agentShortName(identities, agent);
   const rows = listing?.sessions ?? [];
-  const queryText = useSearchQuery(query, onQueryChange);
 
   return (
     <Dialog
@@ -149,7 +149,7 @@ export function SessionPicker({
             className="min-w-[12rem] flex-1"
             label="Search sessions"
             placeholder="Search by what was said, or by folder…"
-            query={queryText}
+            query={search}
           />
         </div>
 

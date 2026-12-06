@@ -44,6 +44,7 @@ interface FakeProject {
 
 interface Harness {
   service: McpRegistryService;
+  events: McpRegistryEventBus;
   discovery: McpDiscoveryService;
   store: McpServerStoreService;
   secrets: McpSecretsService;
@@ -129,6 +130,7 @@ function harness(
     projectsService,
     events,
   );
+  runtime.onModuleInit();
   const service = new McpRegistryService(
     store,
     secrets,
@@ -140,6 +142,7 @@ function harness(
   );
   return {
     service,
+    events,
     discovery,
     store,
     secrets,
@@ -411,7 +414,7 @@ describe('McpRegistryService', () => {
   });
 
   it('reports a server as needs_sign_in, keys_missing or not_approved by what it lacks', async () => {
-    const { service, store, secrets } = harness(home, []);
+    const { service, store, secrets, events } = harness(home, []);
     await service.add(null, 'linear-oauth', {
       kind: 'remote',
       url: 'https://mcp.linear.app/mcp',
@@ -421,6 +424,7 @@ describe('McpRegistryService', () => {
     });
     await service.add(null, 'notion', NOTION);
     await secrets.delete('global/notion');
+    events.publish({ scope: 'global' });
     await store.files(null).write(
       'plain',
       mcpServerFileText(
@@ -580,6 +584,117 @@ describe('McpRegistryService', () => {
     expect(await service.move([key], false, [])).toEqual({
       moved: [],
       skipped: [{ key, reason: 'linear is already in your list' }],
+    });
+  });
+
+  it('moves the servers of a project to the global list with their Keychain items, and leaves a name the global list has', async () => {
+    const folder = tempDir('mcp-project-');
+    const { service, store, keychain } = harness(home, [
+      { id: 'p-1', name: 'Alpha', folder },
+    ]);
+    await service.add('p-1', 'notion', NOTION);
+    await service.add('p-1', 'linear', {
+      kind: 'remote',
+      url: 'https://mcp.linear.app/mcp',
+      transport: 'auto',
+      auth: 'none',
+      enabled: true,
+    });
+    await service.add(null, 'linear', {
+      kind: 'remote',
+      url: 'https://other.example.com/mcp',
+      transport: 'auto',
+      auth: 'none',
+      enabled: true,
+    });
+
+    expect(await service.moveProjectToGlobal('p-1')).toEqual({
+      moved: ['global/notion'],
+      skipped: [
+        { key: 'linear', reason: 'linear is already in the global list' },
+      ],
+    });
+
+    const globalText = readFileSync(
+      join(store.root, 'global', 'notion.mcp.yaml'),
+      'utf8',
+    );
+    expect(
+      readFileSync(
+        join(store.root, 'global', '.approved', 'notion.mcp.yaml'),
+        'utf8',
+      ),
+    ).toBe(globalText);
+    expect(
+      existsSync(join(store.root, 'projects', 'p-1', 'notion.mcp.yaml')),
+    ).toBe(false);
+    expect(
+      existsSync(join(store.root, 'projects', 'p-1', 'linear.mcp.yaml')),
+    ).toBe(true);
+    expect(bundleOf(keychain, 'global/notion')).toEqual({
+      secrets: {
+        env: {},
+        headers: { Authorization: 'Bearer notion-secret-0123' },
+      },
+    });
+    expect(keychain.items.has('geniro.mcp|project/p-1/notion')).toBe(false);
+  });
+
+  it('check() has the runtime reach the server, and answers the row the runtime states', async () => {
+    const store = new McpServerStoreService({
+      root: tempDir('mcp-registry-check-'),
+    });
+    const runtime = {
+      check: vi.fn(() => Promise.resolve()),
+      stateOf: vi.fn(() =>
+        Promise.resolve({
+          status: 'ready',
+          detail: null,
+          secretsMissing: [],
+          outcome: null,
+          inventory: null,
+        }),
+      ),
+      rowFields: vi.fn(() => ({
+        status: 'ready',
+        detail: null,
+        secretsMissing: [],
+        cliCopyOff: false,
+        toolCount: 3,
+        promptCount: 0,
+        resourceCount: 0,
+        lastCheckedAt: null,
+      })),
+    } as unknown as McpServerRuntime;
+    const service = new McpRegistryService(
+      store,
+      new McpSecretsService(fakeKeychain().run),
+      {} as McpDiscoveryService,
+      {} as ProjectsService,
+      new McpRegistryEventBus(),
+      new ProjectEventBus(),
+      runtime,
+    );
+    await store.files(null).write(
+      'notion',
+      mcpServerFileText(
+        McpServerFileSchema.parse({
+          name: 'notion',
+          kind: 'remote',
+          url: 'https://mcp.notion.com/mcp',
+        }),
+      ),
+      { baseHash: null, approve: true },
+    );
+
+    expect(await service.check(null, 'notion')).toMatchObject({
+      name: 'notion',
+      status: 'ready',
+      toolCount: 3,
+    });
+    expect(runtime.check).toHaveBeenCalledWith(null, 'notion');
+    await expect(service.check(null, 'ghost')).rejects.toMatchObject({
+      errorCode: 'MCP_SERVER_NOT_FOUND',
     });
   });
 

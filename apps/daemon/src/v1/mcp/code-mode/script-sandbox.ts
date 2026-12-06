@@ -8,13 +8,17 @@ export interface ScriptLimits {
   /** Time the script itself computes; time an inner call is pending does not count. */
   runMs: number;
   memoryBytes: number;
+  /** Calls of every namespace together. */
   maxCalls: number;
+  /** Bytes of file content and search results the `fs` functions hand one script. */
+  readBytes: number;
 }
 
 export const SCRIPT_LIMITS: ScriptLimits = {
   runMs: 30_000,
   memoryBytes: 64 * 1024 * 1024,
   maxCalls: 200,
+  readBytes: 8 * 1024 * 1024,
 };
 
 /** Why a script stopped without a result — what `execute` reports as `error.kind`. */
@@ -43,26 +47,37 @@ export type ScriptCallAnswer =
 export type ScriptOutcome =
   { ok: true; value: unknown } | { ok: false; error: ScriptError };
 
+/** One global object of the script's realm and the host functions it carries. */
+export interface ScriptNamespace {
+  /** The global's name: `geniro`, `fs`. */
+  name: string;
+  functions: readonly string[];
+  /** What `<name>.describe(fn)` answers, by function. */
+  describes: Readonly<Record<string, string>>;
+}
+
 export interface ScriptRun {
   /** The body of an async function, JavaScript or TypeScript. */
   code: string;
-  /** The functions the `geniro` object carries. */
-  names: readonly string[];
-  /** What `geniro.describe(name)` answers, by name. */
-  describes: Readonly<Record<string, string>>;
+  namespaces: readonly ScriptNamespace[];
   limits: ScriptLimits;
-  onCall: (name: string, input: unknown) => Promise<ScriptCallAnswer>;
+  /** One call, with every argument the script passed, in order. */
+  onCall: (
+    namespace: string,
+    name: string,
+    args: readonly unknown[],
+  ) => Promise<ScriptCallAnswer>;
   onLog: (level: string, text: string) => void;
-  /** Called with each name `geniro.describe` is asked about, in the order the script asks. */
-  onDescribe: (name: string) => void;
+  /** Called with each function `<namespace>.describe` is asked about, in the order the script asks. */
+  onDescribe: (namespace: string, name: string) => void;
   /** Stops the script; it then ends `cancelled`. */
   signal: AbortSignal;
 }
 
 type WorkerMessage =
-  | { t: 'call'; id: number; name: string; input: unknown }
+  | { t: 'call'; id: number; ns: string; name: string; args: unknown[] }
   | { t: 'log'; level: string; text: string }
-  | { t: 'describe'; name: string }
+  | { t: 'describe'; ns: string; name: string }
   | { t: 'done'; value: unknown }
   | { t: 'fail'; error: ScriptError };
 
@@ -71,8 +86,9 @@ type WorkerMessage =
  * loads QuickJS, then waits for ONE script. Each script gets a fresh worker,
  * so nothing a script leaves behind — an unsettled promise, a leaked handle, a
  * runtime an interrupt left mid-collection — can reach the next one. The
- * script's realm holds only `geniro` and `console`: QuickJS has no fetch,
- * require, process, timers or modules of its own, and none are added.
+ * script's realm holds only its namespaces (`geniro`, and `fs` when offered)
+ * and `console`, every function of them served by the host: QuickJS has no
+ * fetch, require, process, timers or modules of its own, and none are added.
  */
 const SCRIPT_WORKER_SOURCE = `
 const { parentPort, workerData } = require('node:worker_threads');
@@ -89,7 +105,7 @@ parentPort.on('message', (message) => {
   }
 });
 
-function start(QuickJS, { code, source, open, names, describes, limits }) {
+function start(QuickJS, { code, source, open, namespaces, limits }) {
   const runtime = QuickJS.newRuntime();
   runtime.setMemoryLimit(limits.memoryBytes);
   runtime.setMaxStackSize(1024 * 1024);
@@ -217,50 +233,52 @@ function start(QuickJS, { code, source, open, names, describes, limits }) {
   vm.setProp(vm.global, 'console', consoleObject);
   consoleObject.dispose();
 
-  const geniro = vm.newObject();
-  for (const name of names) {
-    const fn = vm.newFunction(name, (input) => {
-      const deferred = vm.newPromise();
-      deferred.settled.then(pump);
-      if (calls >= limits.maxCalls) {
-        const error = errorHandle('the script made more than ' + limits.maxCalls + ' Geniro calls', { name: 'GeniroLimitError', kind: 'calls' });
-        deferred.reject(error);
-        error.dispose();
+  for (const { name: ns, functions, describes } of namespaces) {
+    const target = vm.newObject();
+    for (const name of functions) {
+      const fn = vm.newFunction(name, (...argHandles) => {
+        const deferred = vm.newPromise();
+        deferred.settled.then(pump);
+        if (calls >= limits.maxCalls) {
+          const error = errorHandle('the script made more than ' + limits.maxCalls + ' calls', { name: 'GeniroLimitError', kind: 'calls' });
+          deferred.reject(error);
+          error.dispose();
+          return deferred.handle;
+        }
+        calls += 1;
+        const id = ++nextId;
+        pending.set(id, deferred);
+        const args = argHandles.map((handle) => dump(handle));
+        post({ t: 'call', id, ns, name, args });
         return deferred.handle;
-      }
-      calls += 1;
-      const id = ++nextId;
-      pending.set(id, deferred);
-      const value = input === undefined ? {} : dump(input);
-      post({ t: 'call', id, name, input: value === undefined ? {} : value });
-      return deferred.handle;
+      });
+      vm.setProp(target, name, fn);
+      fn.dispose();
+    }
+    const describe = vm.newFunction('describe', (nameHandle) => {
+      const name = nameHandle === undefined ? '' : String(dump(nameHandle));
+      post({ t: 'describe', ns, name });
+      const text = Object.prototype.hasOwnProperty.call(describes, name)
+        ? describes[name]
+        : ns + '.' + name + ' is not offered to this agent. Offered: ' + functions.join(', ');
+      return vm.newString(text);
     });
-    vm.setProp(geniro, name, fn);
-    fn.dispose();
-  }
-  const describe = vm.newFunction('describe', (nameHandle) => {
-    const name = nameHandle === undefined ? '' : String(dump(nameHandle));
-    post({ t: 'describe', name });
-    const text = Object.prototype.hasOwnProperty.call(describes, name)
-      ? describes[name]
-      : 'geniro.' + name + ' is not offered to this agent. Offered: ' + names.join(', ');
-    return vm.newString(text);
-  });
-  vm.setProp(geniro, 'describe', describe);
-  describe.dispose();
-  vm.setProp(vm.global, 'geniro', geniro);
-  geniro.dispose();
-  const guarded = vm.evalCode(
-    "globalThis.geniro = new Proxy(globalThis.geniro, { get: (target, key) => " +
-      "key in target || typeof key === 'symbol' || key === 'then' ? target[key] : () => " +
-      "Promise.reject(Object.assign(new Error('geniro.' + String(key) + ' is not offered to this agent; geniro.describe(name) names what is'), " +
-      "{ name: 'GeniroToolError', kind: 'tool' })) });",
-    'geniro.js',
-  );
-  if (guarded.error) {
-    guarded.error.dispose();
-  } else {
-    guarded.value.dispose();
+    vm.setProp(target, 'describe', describe);
+    describe.dispose();
+    vm.setProp(vm.global, ns, target);
+    target.dispose();
+    const guarded = vm.evalCode(
+      "globalThis[" + JSON.stringify(ns) + "] = new Proxy(globalThis[" + JSON.stringify(ns) + "], { get: (target, key) => " +
+        "key in target || typeof key === 'symbol' || key === 'then' ? target[key] : () => " +
+        "Promise.reject(Object.assign(new Error(" + JSON.stringify(ns + '.') + " + String(key) + ' is not offered to this agent; ' + " + JSON.stringify(ns + '.describe(name)') + " + ' names what is'), " +
+        "{ name: 'GeniroToolError', kind: 'tool' })) });",
+      ns + '.js',
+    );
+    if (guarded.error) {
+      guarded.error.dispose();
+    } else {
+      guarded.value.dispose();
+    }
   }
 
   settle = ({ id, ok, value, error }) => {
@@ -385,7 +403,7 @@ export class ScriptSandbox implements OnModuleDestroy {
             request.onLog(message.level, message.text);
             return;
           case 'describe':
-            request.onDescribe(message.name);
+            request.onDescribe(message.ns, message.name);
             return;
           case 'done':
             end({ ok: true, value: message.value });
@@ -395,7 +413,7 @@ export class ScriptSandbox implements OnModuleDestroy {
             return;
           case 'call':
             void request
-              .onCall(message.name, message.input)
+              .onCall(message.ns, message.name, message.args)
               .catch((err: unknown): ScriptCallAnswer => ({
                 ok: false,
                 error: {
@@ -439,8 +457,7 @@ export class ScriptSandbox implements OnModuleDestroy {
         code: scriptSource(request.code),
         source: wrappedScript(request.code),
         open: SCRIPT_OPEN,
-        names: request.names,
-        describes: request.describes,
+        namespaces: request.namespaces,
         limits: request.limits,
       });
     });

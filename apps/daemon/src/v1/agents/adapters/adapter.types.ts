@@ -6,6 +6,7 @@ import type { AgentKind } from '../../runs/runs.types';
 import type {
   AgentApprovalProbeSchema,
   AgentOptionSpecSchema,
+  CodeModeBridges,
   DelegateFigures,
   GeniroToolsMode,
   ProbeStatusSchema,
@@ -3574,6 +3575,11 @@ export interface AgentTurnInput {
    */
   geniroTools?: GeniroToolsMode;
   /**
+   * Which script namespaces beside `geniro` code mode's `execute` offers this
+   * turn (`GeniroToolsModeService.bridges`); absent reads none.
+   */
+  codeModeBridges?: CodeModeBridges;
+  /**
    * Set on every turn that answers a call: where that answer goes. Its own
    * field rather than part of {@link callSurfacePrompt}: a callee with no
    * callees gets no "May call" block, and that block is dropped when the call
@@ -3752,6 +3758,7 @@ export type TurnInstructionInput = Pick<
   | 'answeringACallPrompt'
   | 'callSurfacePrompt'
   | 'geniroTools'
+  | 'codeModeBridges'
 >;
 
 /**

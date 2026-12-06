@@ -1,0 +1,292 @@
+import { readdir, readFile, stat } from 'node:fs/promises';
+import { basename, dirname, join, matchesGlob } from 'node:path';
+
+import { Injectable } from '@nestjs/common';
+
+import { GeniroToolsModeService } from '../../../agents/services/geniro-tools-mode.service';
+import { ProcessRegistry } from '../../../agents/services/process-registry';
+import {
+  type PreparedScriptCall,
+  type ScriptCallScope,
+  type ScriptCapability,
+  ScriptCapabilityError,
+  type ScriptCapabilityFunction,
+} from '../script-capability';
+import { SCRIPT_LIMITS } from '../script-sandbox';
+import { askedPath, readablePath } from './readable-path';
+import { findRipgrep } from './ripgrep';
+import { grepFile, grepFiles, listFiles, type SearchRun } from './search-files';
+
+const READ_DEFAULT_LINES = 2000;
+/** A larger file is not read whole; `fs.grep` finds lines in it. */
+const READ_MAX_FILE_BYTES = 8 * 1024 * 1024;
+/** How far into a file a NUL byte marks it as not text. */
+const BINARY_SNIFF_BYTES = 8000;
+const LIST_MAX_ENTRIES = 1000;
+const GLOB_MAX_RESULTS = 1000;
+const GREP_DEFAULT_RESULTS = 100;
+const GREP_MAX_RESULTS = 1000;
+
+const FILES_INSTRUCTIONS = `\`fs\` reads the files of this chat's folder and of the other worktrees of its git repository — read and search many files in one script rather than one tool call each. A relative path is read from the chat's folder; a path outside those folders, or a link leading out of them, throws. \`fs.glob\` and \`fs.grep\` skip what the repository's \`.gitignore\` files ignore and its \`.git\` folder. Reads never wait for the user's approval. One script's \`fs\` calls hand back at most ${SCRIPT_LIMITS.readBytes / (1024 * 1024)} MB in all; a call past that throws, so read with \`offset\`/\`limit\` or narrow a search.`;
+
+type Options = Record<string, unknown>;
+
+function pathArg(name: string, value: unknown): string {
+  if (typeof value !== 'string' || value.trim() === '') {
+    throw new ScriptCapabilityError(`fs.${name} takes a path string as its first argument`);
+  }
+  return value;
+}
+
+function optionsArg(name: string, value: unknown, keys: readonly string[]): Options {
+  if (value === undefined || value === null) {
+    return {};
+  }
+  if (typeof value !== 'object' || Array.isArray(value)) {
+    throw new ScriptCapabilityError(`fs.${name}'s options are an object: {${keys.join(', ')}}`);
+  }
+  const unknown = Object.keys(value).filter((key) => !keys.includes(key));
+  if (unknown.length > 0) {
+    throw new ScriptCapabilityError(
+      `fs.${name} has no option ${unknown.join(', ')}; it takes ${keys.join(', ')}`,
+    );
+  }
+  return value as Options;
+}
+
+function countOption(name: string, options: Options, key: string, max: number): number | undefined {
+  const value = options[key];
+  if (value === undefined) {
+    return undefined;
+  }
+  if (typeof value !== 'number' || !Number.isInteger(value) || value < 1 || value > max) {
+    throw new ScriptCapabilityError(`fs.${name}'s ${key} is a whole number from 1 to ${max}`);
+  }
+  return value;
+}
+
+function stringOption(name: string, options: Options, key: string): string | undefined {
+  const value = options[key];
+  if (value === undefined) {
+    return undefined;
+  }
+  if (typeof value !== 'string' || value === '') {
+    throw new ScriptCapabilityError(`fs.${name}'s ${key} is a non-empty string`);
+  }
+  return value;
+}
+
+/** Hand the value to the script, counted against its read budget. */
+function charged<T>(scope: ScriptCallScope, value: T): T {
+  scope.charge(Buffer.byteLength(JSON.stringify(value)));
+  return value;
+}
+
+async function folderOf(path: string, scope: ScriptCallScope, name: string): Promise<string> {
+  const real = await readablePath(path, await scope.roots());
+  if (!(await stat(real)).isDirectory()) {
+    throw new ScriptCapabilityError(`${path} is a file, not a folder; fs.${name} reads folders`);
+  }
+  return real;
+}
+
+/**
+ * The script's `fs` namespace: reading and searching files, served by the
+ * daemon under the turn's folders (`read-roots.ts`). Offered in code mode
+ * when its switch, `codeModeBridges.files`, is on.
+ */
+@Injectable()
+export class FilesCapability implements ScriptCapability {
+  readonly namespace = 'fs';
+  readonly instructions = FILES_INSTRUCTIONS;
+  readonly functions: ReadonlyMap<string, ScriptCapabilityFunction>;
+
+  constructor(
+    private readonly mode: GeniroToolsModeService,
+    private readonly processes: ProcessRegistry,
+  ) {
+    this.functions = new Map([
+      ['read', this.read()],
+      ['list', this.list()],
+      ['glob', this.glob()],
+      ['grep', this.grep()],
+    ]);
+  }
+
+  offered(): boolean {
+    return this.mode.bridges.files;
+  }
+
+  private async searchRun(scope: ScriptCallScope): Promise<SearchRun> {
+    return {
+      ripgrep: await findRipgrep(),
+      processes: this.processes,
+      signal: scope.signal,
+    };
+  }
+
+  private read(): ScriptCapabilityFunction {
+    return {
+      signature:
+        'fs.read(path: string, options?: {offset?: number; limit?: number}): Promise<{path: string; content: string; startLine: number; endLine: number; totalLines: number; truncated: boolean}>',
+      summary: `a text file's lines: \`offset\` is the first line (1-based), \`limit\` how many (${READ_DEFAULT_LINES} when not given); \`truncated\` says lines follow.`,
+      description: `Resolves with the lines asked for, joined by newlines, and the real path read. Throws for a folder (fs.list reads one), a file that is not text, or one over ${READ_MAX_FILE_BYTES / (1024 * 1024)} MB (fs.grep finds lines in it).`,
+      prepare: (args, folder): PreparedScriptCall => {
+        const path = pathArg('read', args[0]);
+        const options = optionsArg('read', args[1], ['offset', 'limit']);
+        const offset = countOption('read', options, 'offset', Number.MAX_SAFE_INTEGER);
+        const limit = countOption('read', options, 'limit', Number.MAX_SAFE_INTEGER);
+        return {
+          row: {
+            name: 'Read',
+            input: {
+              file_path: askedPath(path, folder),
+              ...(offset === undefined ? {} : { offset }),
+              ...(limit === undefined ? {} : { limit }),
+            },
+          },
+          run: async (scope) => {
+            const real = await readablePath(path, await scope.roots());
+            const found = await stat(real);
+            if (found.isDirectory()) {
+              throw new ScriptCapabilityError(`${path} is a folder; fs.list reads a folder`);
+            }
+            if (found.size > READ_MAX_FILE_BYTES) {
+              throw new ScriptCapabilityError(
+                `${path} is larger than ${READ_MAX_FILE_BYTES / (1024 * 1024)} MB; fs.grep finds lines in it`,
+              );
+            }
+            const bytes = await readFile(real);
+            if (bytes.subarray(0, BINARY_SNIFF_BYTES).includes(0)) {
+              throw new ScriptCapabilityError(`${path} is not a text file`);
+            }
+            const lines = bytes.toString('utf8').split('\n');
+            if (lines.at(-1) === '') {
+              lines.pop();
+            }
+            const startLine = offset ?? 1;
+            const shown = lines.slice(startLine - 1, startLine - 1 + (limit ?? READ_DEFAULT_LINES));
+            const endLine = startLine - 1 + shown.length;
+            return charged(scope, {
+              path: real,
+              content: shown.join('\n'),
+              startLine,
+              endLine,
+              totalLines: lines.length,
+              truncated: endLine < lines.length,
+            });
+          },
+        };
+      },
+    };
+  }
+
+  private list(): ScriptCapabilityFunction {
+    return {
+      signature:
+        "fs.list(path?: string): Promise<{path: string; entries: {name: string; type: 'file' | 'directory' | 'symlink' | 'other'; size: number | null}[]; truncated: boolean}>",
+      summary: `a folder's entries, sorted by name, with their type and a file's size in bytes (the chat's folder when not given; at most ${LIST_MAX_ENTRIES}).`,
+      description: 'Lists every entry, ignored and hidden ones included; a symlink is named, never followed.',
+      prepare: (args, folder): PreparedScriptCall => {
+        const path = args[0] === undefined ? '.' : pathArg('list', args[0]);
+        return {
+          row: { name: 'LS', input: { path: askedPath(path, folder) } },
+          run: async (scope) => {
+            const real = await folderOf(path, scope, 'list');
+            const all = await readdir(real, { withFileTypes: true });
+            all.sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
+            const kept = all.slice(0, LIST_MAX_ENTRIES);
+            const entries = await Promise.all(
+              kept.map(async (entry) => {
+                const type = entry.isSymbolicLink()
+                  ? ('symlink' as const)
+                  : entry.isDirectory()
+                    ? ('directory' as const)
+                    : entry.isFile()
+                      ? ('file' as const)
+                      : ('other' as const);
+                const size =
+                  type === 'file'
+                    ? await stat(join(real, entry.name)).then((found) => found.size, () => null)
+                    : null;
+                return { name: entry.name, type, size };
+              }),
+            );
+            return charged(scope, { path: real, entries, truncated: all.length > kept.length });
+          },
+        };
+      },
+    };
+  }
+
+  private glob(): ScriptCapabilityFunction {
+    return {
+      signature:
+        'fs.glob(pattern: string, options?: {cwd?: string}): Promise<{cwd: string; files: string[]; truncated: boolean}>',
+      summary: `files whose path relative to \`cwd\` (the chat's folder when not given) matches a glob such as \`src/**/*.ts\`, sorted, at most ${GLOB_MAX_RESULTS}.`,
+      description:
+        'The pattern is matched against the whole relative path, with "/" between folders: "*.ts" matches files in cwd only, "**/*.ts" at any depth.',
+      prepare: (args, folder): PreparedScriptCall => {
+        const pattern = pathArg('glob', args[0]);
+        const options = optionsArg('glob', args[1], ['cwd']);
+        const cwd = stringOption('glob', options, 'cwd') ?? '.';
+        return {
+          row: { name: 'Glob', input: { pattern, path: askedPath(cwd, folder) } },
+          run: async (scope) => {
+            const base = await folderOf(cwd, scope, 'glob');
+            const listing = await listFiles(base, await this.searchRun(scope));
+            const matching = listing.files.filter((file) => matchesGlob(file, pattern));
+            return charged(scope, {
+              cwd: base,
+              files: matching.slice(0, GLOB_MAX_RESULTS),
+              truncated: listing.truncated || matching.length > GLOB_MAX_RESULTS,
+            });
+          },
+        };
+      },
+    };
+  }
+
+  private grep(): ScriptCapabilityFunction {
+    return {
+      signature:
+        'fs.grep(pattern: string, options?: {path?: string; glob?: string; ignoreCase?: boolean; maxResults?: number}): Promise<{path: string; matches: {file: string; line: number; text: string}[]; truncated: boolean}>',
+      summary: `lines matching a regular expression under \`path\` (a folder or one file; the chat's folder when not given); \`glob\` picks the files, \`maxResults\` defaults to ${GREP_DEFAULT_RESULTS}.`,
+      description: `\`file\` is relative to \`path\`. A \`glob\` without "/" matches the file name ("*.ts"), one with "/" the relative path. Files over 1 MB and files that are not text are skipped; a long line is cut. \`maxResults\` is at most ${GREP_MAX_RESULTS}.`,
+      prepare: (args, folder): PreparedScriptCall => {
+        const pattern = pathArg('grep', args[0]);
+        const options = optionsArg('grep', args[1], ['path', 'glob', 'ignoreCase', 'maxResults']);
+        const path = stringOption('grep', options, 'path') ?? '.';
+        const glob = stringOption('grep', options, 'glob') ?? null;
+        if (options.ignoreCase !== undefined && typeof options.ignoreCase !== 'boolean') {
+          throw new ScriptCapabilityError("fs.grep's ignoreCase is true or false");
+        }
+        const ignoreCase = options.ignoreCase === true;
+        const maxResults =
+          countOption('grep', options, 'maxResults', GREP_MAX_RESULTS) ?? GREP_DEFAULT_RESULTS;
+        const query = { pattern, ignoreCase, glob, maxResults };
+        return {
+          row: {
+            name: 'Grep',
+            input: {
+              pattern,
+              path: askedPath(path, folder),
+              ...(glob === null ? {} : { glob }),
+              ...(ignoreCase ? { '-i': true } : {}),
+              head_limit: maxResults,
+            },
+          },
+          run: async (scope) => {
+            const real = await readablePath(path, await scope.roots());
+            if ((await stat(real)).isFile()) {
+              const found = await grepFile(real, basename(real), query);
+              return charged(scope, { path: dirname(real), ...found });
+            }
+            const found = await grepFiles(real, query, await this.searchRun(scope));
+            return charged(scope, { path: real, ...found });
+          },
+        };
+      },
+    };
+  }
+}

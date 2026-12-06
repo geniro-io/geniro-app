@@ -4,6 +4,7 @@ import {
   SCRIPT_LIMITS,
   type ScriptCallAnswer,
   type ScriptLimits,
+  type ScriptNamespace,
   type ScriptRun,
   ScriptSandbox,
 } from './script-sandbox';
@@ -11,28 +12,37 @@ import {
 const sandbox = new ScriptSandbox();
 afterAll(() => sandbox.onModuleDestroy());
 
+const GENIRO: ScriptNamespace = {
+  name: 'geniro',
+  functions: ['echo'],
+  describes: { echo: 'geniro.echo(input)' },
+};
+
 function run(
   code: string,
-  overrides: Partial<Omit<ScriptRun, 'code' | 'limits'>> & {
-    limits?: Partial<ScriptLimits>;
-  } = {},
+  overrides: Partial<
+    Pick<ScriptRun, 'namespaces' | 'signal'> & {
+      limits: Partial<ScriptLimits>;
+      onCall: (name: string, input: unknown) => Promise<ScriptCallAnswer>;
+    }
+  > = {},
 ) {
   const logs: string[] = [];
   const calls: { name: string; input: unknown }[] = [];
   const described: string[] = [];
+  const onCall =
+    overrides.onCall ??
+    ((name: string, input: unknown): Promise<ScriptCallAnswer> => {
+      calls.push({ name, input });
+      return Promise.resolve({ ok: true, value: { echoed: input } });
+    });
   const outcome = sandbox.run({
     code,
-    names: overrides.names ?? ['echo'],
-    describes: overrides.describes ?? { echo: 'geniro.echo(input)' },
+    namespaces: overrides.namespaces ?? [GENIRO],
     limits: { ...SCRIPT_LIMITS, ...overrides.limits },
-    onCall:
-      overrides.onCall ??
-      ((name, input): Promise<ScriptCallAnswer> => {
-        calls.push({ name, input });
-        return Promise.resolve({ ok: true, value: { echoed: input } });
-      }),
+    onCall: (_namespace, name, args) => onCall(name, args[0]),
     onLog: (level, text) => logs.push(`${level}: ${text}`),
-    onDescribe: (name) => described.push(name),
+    onDescribe: (namespace, name) => described.push(`${namespace}.${name}`),
     signal: overrides.signal ?? new AbortController().signal,
   });
   return { outcome, logs, calls, described };
@@ -272,7 +282,78 @@ describe('ScriptSandbox', () => {
       "geniro.describe('echo'); geniro.describe('nope'); return geniro.describe('echo').length;",
     );
     expect(await outcome).toMatchObject({ ok: true });
-    expect(described).toEqual(['echo', 'nope', 'echo']);
+    expect(described).toEqual(['geniro.echo', 'geniro.nope', 'geniro.echo']);
+  });
+
+  it('hangs each namespace on its own global, with every argument of a call passed on', async () => {
+    const seen: { namespace: string; name: string; args: readonly unknown[] }[] =
+      [];
+    const described: string[] = [];
+    const outcome = await sandbox.run({
+      code: "const a = await fs.read('a.txt', { limit: 2 }); const b = await geniro.echo({ x: 1 }); return [a, b, fs.describe('read')];",
+      namespaces: [
+        GENIRO,
+        { name: 'fs', functions: ['read'], describes: { read: 'fs.read(path)' } },
+      ],
+      limits: SCRIPT_LIMITS,
+      onCall: (namespace, name, args) => {
+        seen.push({ namespace, name, args });
+        return Promise.resolve({ ok: true, value: `${namespace}.${name}` });
+      },
+      onLog: () => {},
+      onDescribe: (namespace, name) => described.push(`${namespace}.${name}`),
+      signal: new AbortController().signal,
+    });
+    expect(outcome).toEqual({
+      ok: true,
+      value: ['fs.read', 'geniro.echo', 'fs.read(path)'],
+    });
+    expect(seen).toEqual([
+      { namespace: 'fs', name: 'read', args: ['a.txt', { limit: 2 }] },
+      { namespace: 'geniro', name: 'echo', args: [{ x: 1 }] },
+    ]);
+    expect(described).toEqual(['fs.read']);
+  });
+
+  it('rejects a function a namespace does not carry inside the script, naming that namespace', async () => {
+    const { outcome } = run(
+      'try { await fs.write("a", "b"); } catch (e) { return [e.kind, e.message]; }',
+      {
+        namespaces: [
+          GENIRO,
+          { name: 'fs', functions: ['read'], describes: { read: 'fs.read(path)' } },
+        ],
+      },
+    );
+    expect(await outcome).toEqual({
+      ok: true,
+      value: [
+        'tool',
+        'fs.write is not offered to this agent; fs.describe(name) names what is',
+      ],
+    });
+  });
+
+  it('leaves a namespace it was not given undefined', async () => {
+    const { outcome } = run('return typeof fs;');
+    expect(await outcome).toEqual({ ok: true, value: 'undefined' });
+  });
+
+  it('counts calls of every namespace toward one call limit', async () => {
+    const { outcome } = run(
+      "await geniro.echo({}); await fs.read('a'); await fs.read('b'); return 1;",
+      {
+        limits: { maxCalls: 2 },
+        namespaces: [
+          GENIRO,
+          { name: 'fs', functions: ['read'], describes: {} },
+        ],
+      },
+    );
+    expect(await outcome).toMatchObject({
+      ok: false,
+      error: { kind: 'calls', message: 'the script made more than 2 calls' },
+    });
   });
 
   it('ends cancelled when its signal trips', async () => {

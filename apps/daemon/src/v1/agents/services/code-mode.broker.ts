@@ -33,6 +33,8 @@ export interface CodeModeSink {
   openExecuteCall(caller: string): string | null;
   /** Hand the agent a message as its next turn — a call it stopped waiting for has finished. */
   deliverLater(caller: string, text: string): Promise<void>;
+  /** The folder the caller's turn works in — what a script's `fs` calls read from — or null when it has none. */
+  folder(caller: string): string | null;
 }
 
 /** The rendezvous between `execute` and the turn that owns the run (`HostSinkBroker`). */

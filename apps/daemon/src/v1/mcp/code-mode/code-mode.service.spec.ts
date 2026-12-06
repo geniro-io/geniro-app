@@ -6,6 +6,8 @@ import {
   CodeModeBroker,
   type CodeModeSink,
 } from '../../agents/services/code-mode.broker';
+import { GeniroToolsModeService } from '../../agents/services/geniro-tools-mode.service';
+import { ProcessRegistry } from '../../agents/services/process-registry';
 import type { ItemKind } from '../../runs/runs.types';
 import type {
   McpCallContext,
@@ -15,6 +17,7 @@ import type {
 import type { ToolFailureFlagsService } from '../services/tool-failure-flags.service';
 import { BaseMcpTool } from '../tools/base-mcp-tool';
 import { CodeModeService } from './code-mode.service';
+import { FilesCapability } from './files/files.capability';
 import { ScriptSandbox } from './script-sandbox';
 
 const RUN = 'run-code-mode-1';
@@ -68,6 +71,7 @@ function setup(sinkOverrides: Partial<CodeModeSink> = {}): {
       delivered.push(text);
       return Promise.resolve();
     },
+    folder: () => null,
     ...sinkOverrides,
   });
   const service = new CodeModeService(
@@ -79,6 +83,7 @@ function setup(sinkOverrides: Partial<CodeModeSink> = {}): {
       answered: () => {},
     } as unknown as ToolFailureFlagsService,
     { publishUsageSignal: () => {} } as unknown as AgentEventBus,
+    new FilesCapability(new GeniroToolsModeService(), new ProcessRegistry()),
   );
   return { service, approvals, rows, delivered };
 }

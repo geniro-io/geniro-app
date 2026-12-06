@@ -2,6 +2,7 @@ import { HOST_EXECUTE_TOOL } from '../../../agents/chat.types';
 import type { GeniroToolsModeService } from '../../../agents/services/geniro-tools-mode.service';
 import { ALWAYS_LOADED_TOOL_META } from '../../../teams/teams.types';
 import { apiIndex, offeredFunctions } from '../../code-mode/api-catalog';
+import { capabilityIndexLine } from '../../code-mode/script-capability';
 import type { CodeModeService } from '../../code-mode/code-mode.service';
 import type {
   McpCallContext,
@@ -16,8 +17,9 @@ import { ExecuteArgsSchema, executeSchema } from './execute.schema';
 
 /**
  * `execute` — code mode's one tool: runs an agent-written script whose
- * `geniro` object calls every tool this agent is offered. Offered in code
- * mode only, in place of the tools it reaches (`gatedForToolsMode`).
+ * `geniro` object calls every tool this agent is offered, beside the
+ * namespaces the daemon serves itself (`fs`). Offered in code mode only, in
+ * place of the tools it reaches (`gatedForToolsMode`).
  */
 export class ExecuteTool extends BaseMcpTool {
   readonly name = HOST_EXECUTE_TOOL;
@@ -36,12 +38,22 @@ export class ExecuteTool extends BaseMcpTool {
   protected isOffered(context: McpListContext): boolean {
     return (
       this.mode.mode === 'code' &&
-      offeredFunctions(this.api(), context).size > 0
+      (offeredFunctions(this.api(), context).size > 0 ||
+        this.codeMode.offeredCapabilities().length > 0)
     );
   }
 
   protected instructions(context: McpListContext): string {
-    return executeInstructions(apiIndex(offeredFunctions(this.api(), context)));
+    const capabilities = this.codeMode.offeredCapabilities();
+    const index = [
+      apiIndex(offeredFunctions(this.api(), context)),
+      ...capabilities.flatMap((capability) =>
+        [...capability.functions.values()].map(capabilityIndexLine),
+      ),
+    ]
+      .filter((lines) => lines !== '')
+      .join('\n');
+    return executeInstructions(index, capabilities);
   }
 
   protected inputSchema(): Record<string, unknown> {

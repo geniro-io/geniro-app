@@ -2338,6 +2338,7 @@ export abstract class AgentAdapter {
       // An `internalProbe` turn has no transcript for the preamble to describe.
       includePreamble: input.internalProbe !== true,
       geniroTools: input.geniroTools,
+      codeModeBridges: input.codeModeBridges,
       backgroundWorkNote: this.getConfig().backgroundWork.agentNote,
       replyLanguage: input.replyLanguage,
       customInstructions: input.customInstructions,
@@ -2710,6 +2711,7 @@ export abstract class AgentAdapter {
       // The tools the endpoint lists and the preamble's tool section, both read
       // once by a kept process: a flip of the switch reaches it from the next turn.
       input.geniroTools ?? null,
+      input.codeModeBridges?.files === true,
       // Decides whether the host preamble is composed, so it is argv too. No
       // internal probe uses a kept session today (they all call `start()`),
       // which is exactly why it belongs here now rather than after the first

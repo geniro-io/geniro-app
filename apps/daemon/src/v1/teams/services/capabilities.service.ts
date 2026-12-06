@@ -46,7 +46,10 @@ export class CapabilitiesService {
       mcpAllowLists: this.mcpAllowListCapabilities(),
       // Served verbatim from what the adapters compose for the current mode, so
       // the Settings preview cannot describe a preamble the CLIs stopped getting.
-      hostPreamble: geniroUiPreamble(this.geniroTools?.mode),
+      hostPreamble: geniroUiPreamble(
+        this.geniroTools?.mode,
+        this.geniroTools?.bridges,
+      ),
       backgroundWorkNotes: this.backgroundWorkNotes(),
       maxActiveTurnsCeiling: MAX_PARALLEL_AGENTS,
     };

@@ -69,6 +69,7 @@ import { TeamStoreService } from '../teams/services/team-store.service';
 import { ThreadDeliveryService } from '../teams/services/thread-delivery.service';
 import { TeamsModule } from '../teams/teams.module';
 import { CodeModeService } from './code-mode/code-mode.service';
+import { FilesCapability } from './code-mode/files/files.capability';
 import { ScriptSandbox } from './code-mode/script-sandbox';
 import { McpController } from './controllers/mcp.controller';
 import { McpServerService } from './services/mcp-server.service';
@@ -290,6 +291,7 @@ import { createMcpTools, MCP_TOOLS } from './tools/mcp-tools';
     McpServerService,
     ToolFailureFlagsService,
     ScriptSandbox,
+    FilesCapability,
     CodeModeService,
   ],
 })

@@ -1,3 +1,4 @@
+import { MCP_REGISTRY_VISIBLE } from '../mcp-registry-visible';
 import type { CatalogEntry } from '../settings-catalog';
 import { AGENTS_SETTINGS } from './agents';
 import { CHANGELOG_SETTINGS } from './changelog';
@@ -5,6 +6,7 @@ import { FAST_ACTIONS_SETTINGS } from './fast-actions';
 import { GENERAL_SETTINGS } from './general';
 import { INSTRUCTIONS_SETTINGS } from './instructions';
 import { KNOWLEDGE_SETTINGS } from './knowledge';
+import { MCP_SETTINGS } from './mcp';
 import { MEMORY_SETTINGS } from './memory';
 import { PLUGINS_SETTINGS } from './plugins';
 import { REMOTE_ACCESS_SETTINGS } from './remote-access';
@@ -18,6 +20,7 @@ const BY_SECTION: readonly Readonly<Record<string, CatalogEntry>>[] = [
   INSTRUCTIONS_SETTINGS,
   FAST_ACTIONS_SETTINGS,
   PLUGINS_SETTINGS,
+  ...(MCP_REGISTRY_VISIBLE ? [MCP_SETTINGS] : []),
   MEMORY_SETTINGS,
   KNOWLEDGE_SETTINGS,
   SEARCH_SETTINGS,

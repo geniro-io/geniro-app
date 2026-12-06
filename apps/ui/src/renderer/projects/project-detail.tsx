@@ -44,6 +44,7 @@ import { projectPlace } from '../knowledge/knowledge-text';
 import { useKnowledgeCounts } from '../knowledge/use-knowledge';
 import { PRACTICE_SAMPLE_TAG } from '../practice/practice-content';
 import { PracticeSampleContext } from '../practice/practice-sample-context';
+import { MCP_REGISTRY_VISIBLE } from '../settings/mcp-registry-visible';
 import {
   ProjectRunConfig,
   projectTargetPatch,
@@ -58,6 +59,7 @@ import {
   type ProjectInstructionsActions,
   ProjectInstructionsForm,
 } from './project-instructions-form';
+import { ProjectMcpServers } from './project-mcp-servers';
 import { ProjectMoreMenu } from './project-more-menu';
 import { ProjectRunConfigs } from './project-run-configs';
 import { ProjectSummary } from './project-summary';
@@ -628,6 +630,14 @@ export function ProjectDetail({
                 onOpenTeam={onOpenTeam}
               />
             )}
+
+            {MCP_REGISTRY_VISIBLE && apis !== null ? (
+              <ProjectMcpServers
+                api={apis.mcpRegistry}
+                projectId={project.id}
+                client={client}
+              />
+            ) : null}
 
             <SettingsGroup
               title="Task board"

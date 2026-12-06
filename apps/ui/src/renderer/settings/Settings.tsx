@@ -93,6 +93,7 @@ import { ChangelogPage } from './changelog';
 import { ConfigProfileList, newConfigProfile } from './config-profiles';
 import { type FastActionDraft, FastActionsPane } from './fast-actions';
 import { Knowledge } from './knowledge';
+import { McpRegistrySettings } from './mcp-registry-settings';
 import { Memory } from './memory';
 import {
   type McpSource,
@@ -2153,6 +2154,11 @@ export function Settings({
                 />
               ) : section === 'plugins' ? (
                 <PluginsSettings api={apis?.plugins ?? null} client={client} />
+              ) : section === 'mcp' ? (
+                <McpRegistrySettings
+                  api={apis?.mcpRegistry ?? null}
+                  client={client}
+                />
               ) : section === 'search' ? (
                 <SearchSettings
                   api={apis?.embeddings ?? null}

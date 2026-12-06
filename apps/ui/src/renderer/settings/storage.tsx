@@ -98,6 +98,11 @@ const GROUP_TEXT: Record<
     about:
       'Managed in Settings → Plugins. Your plugins, the copies you approved and backups of earlier versions.',
   },
+  [StorageGroupIdEnum.McpServers]: {
+    title: 'MCP servers',
+    about:
+      'Your MCP server list, the copies you approved and backups of earlier versions.',
+  },
   [StorageGroupIdEnum.Logs]: {
     title: 'Logs',
     about:
@@ -925,6 +930,7 @@ export function Storage({
     groupSpec(StorageGroupIdEnum.Teams),
     groupSpec(StorageGroupIdEnum.TeamBackups),
     groupSpec(StorageGroupIdEnum.Plugins),
+    groupSpec(StorageGroupIdEnum.McpServers),
     groupSpec(StorageGroupIdEnum.Logs),
     groupSpec(StorageGroupIdEnum.Caches),
     groupSpec(StorageGroupIdEnum.AppState),

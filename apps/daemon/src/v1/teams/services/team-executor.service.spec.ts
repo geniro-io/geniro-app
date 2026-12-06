@@ -18101,9 +18101,8 @@ describe('TeamExecutorService — a callee process outlives its turn', () => {
 
   it('ends a held off-turn stretch when a user message leads to the continuation', async () => {
     // The stretch is remembered by the run, not by the turn that saw it open:
-    // the continuation the user's message leads to is the turn that ends it. Per pass, the later pass looked in an empty map and
-    // the stretch's `running` stood for good — measured on run `b98d7f8c` as
-    // an empty `RESEARCHER · Whittling…` block after call-5 had completed.
+    // the continuation the user's message leads to is the turn that ends it,
+    // and until then the stretch keeps the run open.
     const { service, claude, callBroker, itemDao, runDao } = setup();
     const run = await service.startRun({
       slug: 'bg',
@@ -18314,6 +18313,13 @@ describe('TeamExecutorService — a callee process outlives its turn', () => {
       );
     expect(messages.filter((m) => /Picked back up/.test(m ?? ''))).toEqual([]);
     expect(runDao.runs.get(run.id)?.status).toBe('completed');
+    const closings = itemDao.items.filter(
+      (item) =>
+        item.kind === 'turn_complete' &&
+        (JSON.parse(item.payload) as { stopReason?: string }).stopReason ===
+          'team_completed',
+    );
+    expect(closings).toHaveLength(1);
   });
 
   it('settles the run as cancelled when Stop arrives while a callee’s late work holds it open', async () => {

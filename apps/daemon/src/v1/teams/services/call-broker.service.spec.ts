@@ -9795,4 +9795,89 @@ describe('CallBroker — a later report of a settled call', () => {
       result: { call_id: 'call-1', agent: 'helper', text: 'the real answer' },
     });
   });
+
+  it('wakes nobody for a later report on a call its caller cancelled, or on a call it never made', async () => {
+    const wakeNode = vi.fn(() => true);
+    const { broker, deferred } = harness({
+      launch: 'defer',
+      isNodeLive: () => false,
+      wakeNode,
+    });
+    await broker.callAgent('run-1', 'orch', {
+      title: 'why',
+      agent: 'helper',
+      message: 'm',
+      mode: 'async',
+    });
+    broker.cancelAgent('run-1', 'orch', { call_id: 'call-1', reason: 'moot' });
+    deferred[0]!.resolve(
+      settledWith({
+        status: 'cancelled',
+        finalText: null,
+        error: 'cancelled by the calling agent',
+      }),
+    );
+    await settle();
+
+    broker.noteLateReport('run-1', 'call-1', 'later report');
+    broker.noteLateReport('run-1', 'call-9', 'later report');
+
+    expect(wakeNode).not.toHaveBeenCalled();
+    expect(
+      await broker.awaitAgent('run-1', 'orch', { call_id: 'call-1' }),
+    ).toMatchObject({
+      status: 'ok',
+      result: { state: 'cancelled', by: 'you' },
+    });
+  });
+
+  it('keeps every earlier answer when a second later report lands before the caller collects', async () => {
+    const { broker, deferred } = harness({ launch: 'defer' });
+    await broker.callAgent('run-1', 'orch', {
+      title: 'why',
+      agent: 'helper',
+      message: 'm',
+      mode: 'async',
+    });
+    deferred[0]!.resolve(settledWith({ finalText: 'first answer' }));
+    await settle();
+
+    broker.noteLateReport('run-1', 'call-1', 'report one');
+    broker.noteLateReport('run-1', 'call-1', 'report two');
+
+    expect(
+      await broker.awaitAgent('run-1', 'orch', { call_id: 'call-1' }),
+    ).toMatchObject({
+      status: 'ok',
+      result: {
+        text: 'report two',
+        earlier_text: 'first answer\n\nreport one',
+      },
+    });
+  });
+
+  it('hands a later report over alone once the earlier answers were collected', async () => {
+    const { broker, deferred } = harness({ launch: 'defer' });
+    await broker.callAgent('run-1', 'orch', {
+      title: 'why',
+      agent: 'helper',
+      message: 'm',
+      mode: 'async',
+    });
+    deferred[0]!.resolve(settledWith({ finalText: 'first answer' }));
+    await settle();
+    broker.noteLateReport('run-1', 'call-1', 'report one');
+    await broker.awaitAgent('run-1', 'orch', { call_id: 'call-1' });
+
+    broker.noteLateReport('run-1', 'call-1', 'report two');
+
+    const collected = await broker.awaitAgent('run-1', 'orch', {
+      call_id: 'call-1',
+    });
+    expect(collected).toMatchObject({
+      status: 'ok',
+      result: { text: 'report two' },
+    });
+    expect(JSON.stringify(collected)).not.toContain('earlier_text');
+  });
 });

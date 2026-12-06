@@ -3727,7 +3727,7 @@ export class CallBroker implements OnModuleInit, BeforeApplicationShutdown {
         ? Promise.resolve({ status: 'ok', result: later })
         : earlier.settled.then((envelope) => {
             const earlierText =
-              envelope.status === 'ok' ? settledTextOf(envelope.result) : null;
+              envelope.status === 'ok' ? answersOf(envelope.result) : null;
             return {
               status: 'ok',
               result:
@@ -6150,14 +6150,21 @@ interface PreferredMember {
   skipNote: string | null;
 }
 
-/** The answer an `ok` envelope's result carries, or null when it carries none. */
-function settledTextOf(result: unknown): string | null {
-  return typeof result === 'object' &&
-    result !== null &&
-    'text' in result &&
-    typeof result.text === 'string'
-    ? result.text
-    : null;
+/**
+ * Every answer an `ok` envelope's result carries, oldest first — an earlier
+ * later report's own `earlier_text` included — or null when it carries none.
+ */
+function answersOf(result: unknown): string | null {
+  if (typeof result !== 'object' || result === null) {
+    return null;
+  }
+  const answers = [
+    'earlier_text' in result && typeof result.earlier_text === 'string'
+      ? result.earlier_text
+      : null,
+    'text' in result && typeof result.text === 'string' ? result.text : null,
+  ].filter((answer) => answer !== null);
+  return answers.length === 0 ? null : answers.join('\n\n');
 }
 
 /** What a later report of a settled call says about itself (`CallBroker.noteLateReport`). */

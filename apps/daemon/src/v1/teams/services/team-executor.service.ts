@@ -6571,10 +6571,19 @@ export class TeamExecutorService
         return null;
       }
       liveSubTurns += 1;
-      if (runFinished && (await reopenRun()) !== 'awake') {
-        liveSubTurns -= 1;
-        await finishRunIfSettled();
-        return null;
+      if (runFinished) {
+        // Woken as a monitor wakes it: a stretch alone settles as a host turn,
+        // and a wake its report starts makes the run's work real again.
+        const woke = await reopenRun(true).catch(async (err: unknown) => {
+          liveSubTurns -= 1;
+          await finishRunIfSettled().catch(() => undefined);
+          throw err;
+        });
+        if (woke !== 'awake') {
+          liveSubTurns -= 1;
+          await finishRunIfSettled();
+          return null;
+        }
       }
       let held = true;
       const release = (): void => {

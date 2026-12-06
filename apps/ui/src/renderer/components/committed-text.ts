@@ -98,7 +98,7 @@ export function useCommittedText(
   value: string,
   commit: (text: string) => void,
   { pauseMs, pending }: { pauseMs: number; pending: PendingTexts | null },
-): { text: LiveValue<string>; typed: () => void } {
+): { text: LiveValue<string>; typed: () => void; commit: () => void } {
   const text = useOwnLiveValue(value);
   const committed = useRef(value);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -144,5 +144,5 @@ export function useCommittedText(
     }, pauseMs);
   }, []);
 
-  return { text, typed };
+  return { text, typed, commit: flush };
 }

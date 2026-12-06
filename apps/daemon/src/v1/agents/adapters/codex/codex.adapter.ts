@@ -29,6 +29,7 @@ import type {
   AgentMcpServerHealthInput,
   AgentMcpServersInput,
   AgentMcpServerSources,
+  AgentMcpUnreadableFile,
   AgentModel,
   AgentModelParameterListing,
   AgentModelsInput,
@@ -68,6 +69,7 @@ import {
   CODEX_ASK_TIMEOUT_MS,
   CODEX_AUTO_COMPACT_KEY,
   CODEX_COMPACT_PROMPT,
+  CODEX_CONFIG_FILE_NAME,
   CODEX_CONFIG_FLAG,
   CODEX_CONTEXT_READ_TIMEOUT_MS,
   CODEX_CONTEXT_WINDOW_KEY,
@@ -1225,22 +1227,43 @@ export class CodexAdapter extends AgentAdapter {
         { ...options, configDir: input.configDir, ...(cwd ? { cwd } : {}) },
       );
     const user = await read(undefined);
-    if (user === null || !user.ok) {
+    if (user === null) {
       return {
         sources: [],
-        unavailableReason:
-          user === null
-            ? 'codex could not be asked for its config'
-            : `codex refused to read its config: ${user.message}`,
+        unavailableReason: 'codex could not be asked for its config',
+        unreadable: [],
       };
     }
+    if (!user.ok) {
+      return {
+        sources: [],
+        unavailableReason: null,
+        unreadable: [
+          {
+            file: join(
+              input.configDir ?? this.defaultHome(),
+              CODEX_CONFIG_FILE_NAME,
+            ),
+            reason: `codex refused to read it (${user.message})`,
+          },
+        ],
+      };
+    }
+    const unreadable: AgentMcpUnreadableFile[] = [];
     const sources = readCodexMcpLayerSources(user.result, null).filter(
       (source) => source.scope === 'user',
     );
     const seen = new Set<string>();
     for (const folder of input.folders) {
       const reply = await read(folder);
-      if (reply === null || !reply.ok) {
+      if (reply === null) {
+        continue;
+      }
+      if (!reply.ok) {
+        unreadable.push({
+          file: null,
+          reason: `codex refused to read its config in ${folder} (${reply.message})`,
+        });
         continue;
       }
       for (const source of readCodexMcpLayerSources(reply.result, folder)) {
@@ -1251,7 +1274,7 @@ export class CodexAdapter extends AgentAdapter {
         }
       }
     }
-    return { sources, unavailableReason: null };
+    return { sources, unavailableReason: null, unreadable };
   }
 
   /**

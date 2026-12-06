@@ -241,6 +241,7 @@ export class McpRegistryService implements OnModuleInit, OnModuleDestroy {
       const file = registryFileOf(
         candidate.name,
         candidate.definition,
+        candidate.signIn,
         movedFrom,
       );
       try {

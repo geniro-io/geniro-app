@@ -123,5 +123,8 @@ export function signInOf(server: McpServerFile): McpSignInMethod {
   if (secrets.env.length > 0) {
     return 'env_secrets';
   }
+  if (server.auth === 'unknown') {
+    return 'unknown';
+  }
   return server.auth === 'key' ? 'header_key' : 'none';
 }

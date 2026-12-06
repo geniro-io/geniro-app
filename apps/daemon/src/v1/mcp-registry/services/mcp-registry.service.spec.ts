@@ -85,7 +85,11 @@ function harness(
   const cursorSources: AgentMcpServerSource[] = [];
   const cursor = {
     readMcpServerSources: () =>
-      Promise.resolve({ sources: cursorSources, unavailableReason: null }),
+      Promise.resolve({
+        sources: cursorSources,
+        unavailableReason: null,
+        unreadable: [],
+      }),
   } as unknown as AgentAdapter;
   const adapters = {
     all: () =>

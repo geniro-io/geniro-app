@@ -1160,6 +1160,27 @@ describe('editing the MCP servers', () => {
     });
   });
 
+  it('lists the profile’s config.toml as unreadable when codex refuses to read it', async () => {
+    const { groupSpawnFn } = oneshotSpawn(
+      '{"id":1,"result":{}}\n{"id":2,"error":{"code":-32600,"message":"bad toml"}}\n',
+    );
+    await expect(
+      adapterWith({ groupSpawnFn }).readMcpServerSources({
+        configDir: PROFILE,
+        folders: [],
+      }),
+    ).resolves.toEqual({
+      sources: [],
+      unavailableReason: null,
+      unreadable: [
+        {
+          file: '/Users/x/.codex-work/config.toml',
+          reason: 'codex refused to read it (bad toml)',
+        },
+      ],
+    });
+  });
+
   it('replaces the whole table through codex’s own writer, at the version it read', async () => {
     const { groupSpawnFn, calls } = oneshotSpawn([
       answered(userLayer({ linear: { url: 'https://mcp.linear.app/mcp' } })),

@@ -25,11 +25,14 @@ export const MCP_BLOCKED_HOSTS: Readonly<Record<string, string>> = {
 export const MCP_SERVER_KINDS = ['remote', 'command'] as const;
 export const MCP_TRANSPORTS = ['auto', 'streamable-http', 'sse'] as const;
 export const MCP_AUTH_KINDS = ['oauth', 'key', 'none'] as const;
+/** `unknown`: moved from a CLI with no key and no sign-in record, so only a connection can tell. */
+export const MCP_FILE_AUTH_KINDS = [...MCP_AUTH_KINDS, 'unknown'] as const;
 export const MCP_SIGN_IN_METHODS = [
   'oauth',
   'header_key',
   'env_secrets',
   'none',
+  'unknown',
 ] as const;
 export type McpSignInMethod = (typeof MCP_SIGN_IN_METHODS)[number];
 export const MCP_SOURCE_SCOPES = ['user', 'local', 'project'] as const;
@@ -63,7 +66,7 @@ export const McpServerFileSchema = z
     headers: z
       .record(z.string().regex(HEADER_NAME), ValueOrSecretSchema)
       .optional(),
-    auth: z.enum(MCP_AUTH_KINDS).default('none'),
+    auth: z.enum(MCP_FILE_AUTH_KINDS).default('none'),
     oauth: z
       .strictObject({ scopes: z.array(z.string().max(256)).max(50).optional() })
       .optional(),
@@ -203,8 +206,17 @@ export type McpDiscoveredServer = z.infer<typeof McpDiscoveredServerSchema>;
 export const McpDiscoveredListSchema = z.object({
   servers: z.array(McpDiscoveredServerSchema),
   unreadable: z
-    .array(z.strictObject({ cli: AgentKindSchema, reason: z.string() }))
-    .describe('CLIs whose config could not be read, and why'),
+    .array(
+      z.strictObject({
+        cli: AgentKindSchema,
+        file: z
+          .string()
+          .nullable()
+          .describe('Null when the whole CLI could not be read'),
+        reason: z.string(),
+      }),
+    )
+    .describe('CLI configs that could not be read, and why'),
 });
 export type McpDiscoveredList = z.infer<typeof McpDiscoveredListSchema>;
 

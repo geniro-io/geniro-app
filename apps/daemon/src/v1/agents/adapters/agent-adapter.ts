@@ -1157,6 +1157,7 @@ export abstract class AgentAdapter {
     return Promise.resolve({
       sources: [],
       unavailableReason: `geniro does not read ${this.getConfig().kind}'s MCP configuration`,
+      unreadable: [],
     });
   }
 

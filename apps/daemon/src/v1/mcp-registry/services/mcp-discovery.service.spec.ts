@@ -25,8 +25,9 @@ type SourcesRead = (input: {
 function answer(
   sources: AgentMcpServerSource[],
   unavailableReason: string | null = null,
+  unreadable: AgentMcpServerSources['unreadable'] = [],
 ): Promise<AgentMcpServerSources> {
-  return Promise.resolve({ sources, unavailableReason });
+  return Promise.resolve({ sources, unavailableReason, unreadable });
 }
 
 function source(
@@ -538,6 +539,7 @@ describe('McpDiscoveryService', () => {
       expect.arrayContaining([
         {
           cli: 'grok',
+          file: null,
           reason: "geniro does not read grok's MCP configuration",
         },
         expect.objectContaining({
@@ -547,5 +549,93 @@ describe('McpDiscoveryService', () => {
       ]),
     );
     expect(listed.unreadable.map((u) => u.cli)).not.toContain('claude');
+  });
+
+  it('lists a config file that does not parse, once across profiles, and keeps every other server', async () => {
+    const broken = '/home/.cursor/mcp.json';
+    const claude = fakeAdapter(() =>
+      answer([
+        source(
+          'user',
+          null,
+          'linear',
+          { url: 'https://mcp.linear.app/mcp' },
+          '/home/.claude.json',
+        ),
+      ]),
+    );
+    const cursor = fakeAdapter(() =>
+      answer(
+        [
+          source(
+            'project',
+            '/work/app',
+            'docs',
+            { command: 'uvx' },
+            '/work/app/.cursor/mcp.json',
+          ),
+        ],
+        null,
+        [{ file: broken, reason: 'not valid JSON (Unexpected end)' }],
+      ),
+    );
+    const discovery = new McpDiscoveryService(
+      fakeRegistry({ claude, 'cursor-agent': cursor }),
+      fakeProjects([]),
+      new McpServerStoreService({ root: tempDir('mcp-discovery-root-') }),
+      fakeSettings([]),
+    );
+
+    const listed = await discovery.list([
+      { agentKind: 'cursor-agent', dir: '/profiles/work' },
+    ]);
+
+    expect(listed.servers.map((s) => s.name).sort()).toEqual([
+      'docs',
+      'linear',
+    ]);
+    expect(listed.unreadable).toEqual([
+      {
+        cli: 'cursor-agent',
+        file: broken,
+        reason: `cursor-agent could not read ${broken}: not valid JSON (Unexpected end). Its servers there are not listed.`,
+      },
+    ]);
+  });
+
+  it('labels a remote server with no key OAuth only when a CLI’s sign-in record names it', async () => {
+    const claude = fakeAdapter(() =>
+      answer([
+        {
+          ...source(
+            'user',
+            null,
+            'notion',
+            { url: 'https://mcp.notion.com/mcp' },
+            '/home/.claude.json',
+          ),
+          needsSignIn: true,
+        },
+        source(
+          'user',
+          null,
+          'docs',
+          { url: 'https://docs.example.com/mcp' },
+          '/home/.claude.json',
+        ),
+      ]),
+    );
+    const discovery = new McpDiscoveryService(
+      fakeRegistry({ claude }),
+      fakeProjects([]),
+      new McpServerStoreService({ root: tempDir('mcp-discovery-root-') }),
+      fakeSettings([]),
+    );
+
+    const bySignIn = Object.fromEntries(
+      (await discovery.list([])).servers.map((s) => [s.name, s.signIn]),
+    );
+
+    expect(bySignIn).toEqual({ notion: 'oauth', docs: 'unknown' });
   });
 });

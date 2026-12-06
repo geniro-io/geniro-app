@@ -268,7 +268,9 @@ export function McpRegistrySettings({
         {discovered === null
           ? null
           : discovered.unreadable.map((item) => (
-              <p key={item.cli} className="text-[12.5px] text-muted-foreground">
+              <p
+                key={`${item.cli}\n${item.file ?? item.reason}`}
+                className="text-[12.5px] text-muted-foreground">
                 {item.reason}
               </p>
             ))}

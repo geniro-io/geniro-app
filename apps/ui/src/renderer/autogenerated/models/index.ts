@@ -11129,7 +11129,7 @@ export interface McpDiscoveredListDto {
      */
     servers: Array<McpDiscoveredServer>;
     /**
-     * CLIs whose config could not be read, and why
+     * CLI configs that could not be read, and why
      * @type {Array<McpDiscoveredListDtoUnreadableInner>}
      * @memberof McpDiscoveredListDto
      */
@@ -11147,6 +11147,12 @@ export interface McpDiscoveredListDtoUnreadableInner {
      * @memberof McpDiscoveredListDtoUnreadableInner
      */
     cli: AgentKind;
+    /**
+     * 
+     * @type {string}
+     * @memberof McpDiscoveredListDtoUnreadableInner
+     */
+    file: string | null;
     /**
      * 
      * @type {string}
@@ -11259,7 +11265,8 @@ export const McpDiscoveredServerSignInEnum = {
     Oauth: 'oauth',
     HeaderKey: 'header_key',
     EnvSecrets: 'env_secrets',
-    None: 'none'
+    None: 'none',
+    Unknown: 'unknown'
 } as const;
 export type McpDiscoveredServerSignInEnum = typeof McpDiscoveredServerSignInEnum[keyof typeof McpDiscoveredServerSignInEnum];
 
@@ -11620,7 +11627,8 @@ export const McpRegistryServerSignInEnum = {
     Oauth: 'oauth',
     HeaderKey: 'header_key',
     EnvSecrets: 'env_secrets',
-    None: 'none'
+    None: 'none',
+    Unknown: 'unknown'
 } as const;
 export type McpRegistryServerSignInEnum = typeof McpRegistryServerSignInEnum[keyof typeof McpRegistryServerSignInEnum];
 

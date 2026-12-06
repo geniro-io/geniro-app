@@ -101,14 +101,27 @@ describe('cliSignInOf', () => {
           url: 'https://mcp.example.com/mcp',
           headers: { Authorization: 'Bearer abc' },
         }),
+        false,
       ),
     ).toBe('header_key');
   });
 
-  it('reads a remote server with no key as oauth', () => {
+  it('reads a remote server with no key as unknown, and as oauth only on the CLI’s sign-in record', () => {
+    const definition = definitionOf({ url: 'https://mcp.example.com/mcp' });
+    expect(cliSignInOf(definition, false)).toBe('unknown');
+    expect(cliSignInOf(definition, true)).toBe('oauth');
+  });
+
+  it('keeps a keyed remote server keyed whatever the sign-in record says', () => {
     expect(
-      cliSignInOf(definitionOf({ url: 'https://mcp.example.com/mcp' })),
-    ).toBe('oauth');
+      cliSignInOf(
+        definitionOf({
+          url: 'https://mcp.example.com/mcp',
+          headers: { Authorization: 'Bearer abc' },
+        }),
+        true,
+      ),
+    ).toBe('header_key');
   });
 
   it('reads codex bearer_token_env_var as keyed', () => {
@@ -118,13 +131,17 @@ describe('cliSignInOf', () => {
           url: 'https://mcp.example.com/mcp',
           bearer_token_env_var: 'LINEAR_TOKEN',
         }),
+        false,
       ),
     ).toBe('header_key');
   });
 
   it('reads a command with an API_KEY env value as env_secrets', () => {
     expect(
-      cliSignInOf(definitionOf({ command: 'npx', env: { API_KEY: 'k' } })),
+      cliSignInOf(
+        definitionOf({ command: 'npx', env: { API_KEY: 'k' } }),
+        false,
+      ),
     ).toBe('env_secrets');
   });
 
@@ -136,14 +153,29 @@ describe('cliSignInOf', () => {
           args: ['server.js'],
           env: { LOG_LEVEL: 'debug' },
         }),
+        false,
       ),
     ).toBe('none');
   });
 });
 
+function fileOf(
+  name: string,
+  definition: CliMcpDefinition,
+  movedFrom: Parameters<typeof registryFileOf>[3],
+  needsSignIn = false,
+): ReturnType<typeof registryFileOf> {
+  return registryFileOf(
+    name,
+    definition,
+    cliSignInOf(definition, needsSignIn),
+    movedFrom,
+  );
+}
+
 describe('registryFileOf', () => {
   it('marks every literal header value as a secret and keeps a ${VAR} reference as written', () => {
-    const file = registryFileOf(
+    const file = fileOf(
       'linear',
       definitionOf({
         type: 'http',
@@ -175,7 +207,7 @@ describe('registryFileOf', () => {
 
   it('marks a command server’s secret env value and keeps a plain one', () => {
     expect(
-      registryFileOf(
+      fileOf(
         'notes',
         definitionOf({
           command: 'npx',
@@ -191,19 +223,19 @@ describe('registryFileOf', () => {
     });
   });
 
-  it('reads a remote server with no key as oauth', () => {
-    expect(
-      registryFileOf(
-        'linear',
-        definitionOf({ url: 'https://mcp.linear.app/mcp' }),
-        undefined,
-      ),
-    ).toMatchObject({ auth: 'oauth' });
+  it('moves a remote server with no key as auth unknown, and as oauth on the CLI’s sign-in record', () => {
+    const definition = definitionOf({ url: 'https://mcp.linear.app/mcp' });
+    expect(fileOf('linear', definition, undefined)).toMatchObject({
+      auth: 'unknown',
+    });
+    expect(fileOf('linear', definition, undefined, true)).toMatchObject({
+      auth: 'oauth',
+    });
   });
 
   it('marks the Authorization header of a codex server whose key comes from its environment', () => {
     expect(
-      registryFileOf(
+      fileOf(
         'linear',
         definitionOf({
           url: 'https://mcp.linear.app/mcp',
@@ -227,7 +259,7 @@ describe('registryFileOf', () => {
       },
     ];
     expect(
-      registryFileOf(
+      fileOf(
         'linear',
         definitionOf({ url: 'https://mcp.linear.app/mcp' }),
         movedFrom,

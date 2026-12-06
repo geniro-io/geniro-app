@@ -3933,6 +3933,75 @@ describe('ClaudeAdapter MCP sources (readMcpServerSources)', () => {
     ]);
   });
 
+  it('lists a .claude.json that does not parse as unreadable and still reads each folder’s .mcp.json', async () => {
+    const home = tempDir('claude-mcp-sources-home-');
+    const folder = tempDir('claude-mcp-sources-folder-');
+    const file = join(home, '.claude.json');
+    writeFileSync(file, '{"mcpServers": {', 'utf8');
+    writeFileSync(
+      join(folder, '.mcp.json'),
+      JSON.stringify({ mcpServers: { db: { command: 'npx' } } }),
+      'utf8',
+    );
+
+    const read = await new ClaudeAdapter({
+      homeDir: home,
+    }).readMcpServerSources({ configDir: null, folders: [folder] });
+
+    expect(read.unreadable).toEqual([
+      { file, reason: expect.stringMatching(/^not valid JSON/) },
+    ]);
+    expect(read.sources.map((source) => source.name)).toEqual(['db']);
+  });
+
+  it('lists a folder’s .mcp.json that does not parse as unreadable', async () => {
+    const home = tempDir('claude-mcp-sources-home-');
+    const folder = tempDir('claude-mcp-sources-folder-');
+    writeFileSync(join(folder, '.mcp.json'), '[1, 2]', 'utf8');
+
+    const read = await new ClaudeAdapter({
+      homeDir: home,
+    }).readMcpServerSources({ configDir: null, folders: [folder] });
+
+    expect(read.unreadable).toEqual([
+      { file: join(folder, '.mcp.json'), reason: 'not a JSON object' },
+    ]);
+    expect(read.sources).toEqual([]);
+  });
+
+  it('marks a server the profile’s needs-auth record names as needing sign-in', async () => {
+    const home = tempDir('claude-mcp-sources-home-');
+    const profile = tempDir('claude-mcp-sources-profile-');
+    writeFileSync(
+      join(profile, '.claude.json'),
+      JSON.stringify({
+        mcpServers: {
+          notion: { type: 'http', url: 'https://mcp.notion.com/mcp' },
+          docs: { type: 'http', url: 'https://docs.example.com/mcp' },
+        },
+      }),
+      'utf8',
+    );
+    writeFileSync(
+      join(profile, 'mcp-needs-auth-cache.json'),
+      JSON.stringify({ notion: { timestamp: 1 } }),
+      'utf8',
+    );
+
+    const read = await new ClaudeAdapter({
+      homeDir: home,
+    }).readMcpServerSources({ configDir: profile, folders: [] });
+
+    expect(
+      Object.fromEntries(
+        read.sources.map((source) => [
+          source.name,
+          source.needsSignIn ?? false,
+        ]),
+      ),
+    ).toEqual({ notion: true, docs: false });
+  });
+
   it('never writes the files it reads', async () => {
     const home = tempDir('claude-mcp-sources-home-');
     const folder = tempDir('claude-mcp-sources-folder-');

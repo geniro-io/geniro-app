@@ -3,7 +3,11 @@ import { realpath } from 'node:fs/promises';
 
 import { Injectable } from '@nestjs/common';
 
-import type { AgentMcpServerSource } from '../../agents/adapters/adapter.types';
+import type {
+  AgentMcpServerSource,
+  AgentMcpServerSources,
+  AgentMcpUnreadableFile,
+} from '../../agents/adapters/adapter.types';
 import { AgentAdapterRegistry } from '../../agents/services/agent-adapter.registry';
 import { AppSettingsSnapshotService } from '../../app-settings/services/app-settings-snapshot.service';
 import { ProjectDao } from '../../projects/dao/project.dao';
@@ -82,6 +86,7 @@ export class McpDiscoveryService {
     const found: {
       source: McpDiscoveredSource;
       definition: CliMcpDefinition;
+      needsSignIn: boolean;
     }[] = [];
     await Promise.all(
       [...this.adapters.all()].map(async ([kind, adapter]) => {
@@ -103,23 +108,37 @@ export class McpDiscoveryService {
         for (const profile of reads) {
           const read = await adapter
             .readMcpServerSources({ configDir: profile.dir, folders })
-            .catch((error: unknown) => ({
-              sources: [] as AgentMcpServerSource[],
+            .catch((error: unknown): AgentMcpServerSources => ({
+              sources: [],
               unavailableReason: String(error),
+              unreadable: [],
             }));
           reason ??= read.unavailableReason;
+          for (const file of read.unreadable) {
+            const line = unreadableFileReason(kind, file);
+            if (
+              !unreadable.some(
+                (entry) =>
+                  entry.cli === kind &&
+                  (entry.file ?? entry.reason) === (file.file ?? line),
+              )
+            ) {
+              unreadable.push({ cli: kind, file: file.file, reason: line });
+            }
+          }
           for (const source of read.sources) {
             const definition = readCliMcpDefinition(source.definition);
             if (definition !== null) {
               found.push({
                 source: sourceOf(kind, profile, source),
                 definition,
+                needsSignIn: source.needsSignIn === true,
               });
             }
           }
         }
         if (reason !== null && !found.some((f) => f.source.cli === kind)) {
-          unreadable.push({ cli: kind, reason });
+          unreadable.push({ cli: kind, file: null, reason });
         }
       }),
     );
@@ -179,7 +198,10 @@ export class McpDiscoveryService {
         name,
         kind: first.definition.kind,
         target: displayTargetOf(first.definition),
-        signIn: cliSignInOf(first.definition),
+        signIn: cliSignInOf(
+          first.definition,
+          entries.some((entry) => entry.needsSignIn),
+        ),
         secretCount:
           Object.keys(secrets.env).length + Object.keys(secrets.headers).length,
         sources,
@@ -234,6 +256,15 @@ function sourceOf(
     file: source.file,
     moved: false,
   };
+}
+
+function unreadableFileReason(
+  cli: AgentKind,
+  { file, reason }: AgentMcpUnreadableFile,
+): string {
+  return file === null
+    ? `${cli}: ${reason}. Its servers there are not listed.`
+    : `${cli} could not read ${file}: ${reason}. Its servers there are not listed.`;
 }
 
 /** A CLI that ignores its profile for MCP reads answers the same file under each; keep the first. */

@@ -183,7 +183,14 @@ beforeEach(() => {
     unreadable: [
       {
         cli: 'grok',
+        file: null,
         reason: "Geniro doesn't read grok's own MCP configuration.",
+      },
+      {
+        cli: 'cursor-agent',
+        file: '/Users/me/.cursor/mcp.json',
+        reason:
+          'cursor-agent could not read /Users/me/.cursor/mcp.json: not valid JSON. Its servers there are not listed.',
       },
     ],
   });
@@ -212,6 +219,9 @@ describe('McpRegistrySettings', () => {
     expect(text).toContain('Geniro servers');
     expect(text).toContain('Found in your CLIs');
     expect(text).toContain("Geniro doesn't read grok's own MCP configuration.");
+    expect(text).toContain(
+      'cursor-agent could not read /Users/me/.cursor/mcp.json: not valid JSON.',
+    );
     expect(rowOf('[data-mcp-server="linear"]').textContent).toContain(
       'Ready · 12 tools',
     );
@@ -251,6 +261,19 @@ describe('McpRegistrySettings', () => {
     const errors = document.querySelectorAll('[data-slot="field-error"]');
     expect(errors.length).toBeGreaterThan(0);
     expect(api.addMcpRegistryServer).not.toHaveBeenCalled();
+  });
+
+  it('says a remote server’s sign-in is checked after moving when no CLI recorded one, and never calls it OAuth', async () => {
+    api.listDiscoveredMcpServers.mockResolvedValue({
+      servers: [aFound({ key: 'k-open', name: 'docs', signIn: 'unknown' })],
+      unreadable: [],
+    });
+    await renderPage();
+
+    const row = rowOf('[data-mcp-key="k-open"]');
+    expect(row.textContent).toContain('Sign-in checked after moving');
+    expect(row.textContent).not.toContain('OAuth');
+    expect(row.textContent).not.toContain('Sign in again');
   });
 
   it('moves a server whose folder has no project to the global list from its own button', async () => {

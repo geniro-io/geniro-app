@@ -735,6 +735,7 @@ describe('GrokAdapter MCP sources', () => {
     expect(read).toEqual({
       sources: [],
       unavailableReason: "geniro does not read grok's MCP configuration",
+      unreadable: [],
     });
   });
 });

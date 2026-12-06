@@ -65,6 +65,7 @@ import type {
   AgentMcpServersInput,
   AgentMcpServerSource,
   AgentMcpServerSources,
+  AgentMcpUnreadableFile,
   AgentModel,
   AgentModelParameterListing,
   AgentModelsInput,
@@ -95,6 +96,7 @@ import {
   mcpServerExistsReason,
   mcpServerJsonEntry,
   mcpServersVersion,
+  parseMcpFile,
   readMcpServersKey,
 } from '../utils/mcp-config.utils';
 import { sessionResumabilityOf } from '../utils/session-prompt.utils';
@@ -2096,13 +2098,15 @@ export class CursorAcpAdapter extends AgentAdapter {
     folders: readonly string[];
   }): Promise<AgentMcpServerSources> {
     const sources: AgentMcpServerSource[] = [];
+    const unreadable: AgentMcpUnreadableFile[] = [];
     const read = async (
       file: string,
       scope: AgentMcpServerSource['scope'],
       folder: string | null,
     ): Promise<void> => {
+      const config = parseMcpFile(await readFileSafe(file), file, unreadable);
       for (const [name, definition] of mcpServerEntries(
-        parseMcpServers(await readFileSafe(file)),
+        config[CURSOR_MCP_SERVERS_KEY],
       )) {
         sources.push({ scope, folder, name, definition, file });
       }
@@ -2119,7 +2123,7 @@ export class CursorAcpAdapter extends AgentAdapter {
         folder,
       );
     }
-    return { sources, unavailableReason: null };
+    return { sources, unavailableReason: null, unreadable };
   }
 
   /**

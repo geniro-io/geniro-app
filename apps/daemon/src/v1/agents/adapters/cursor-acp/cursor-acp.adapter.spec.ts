@@ -325,6 +325,36 @@ describe('CursorAcpAdapter MCP sources (readMcpServerSources)', () => {
   });
 });
 
+describe('CursorAcpAdapter MCP sources — a file that does not parse', () => {
+  it('lists a ~/.cursor/mcp.json that does not parse as unreadable and still reads the project file', async () => {
+    const home = mkdtempSync(join(tmpdir(), 'cursor-mcp-sources-home-'));
+    const folder = mkdtempSync(join(tmpdir(), 'cursor-mcp-sources-folder-'));
+    dirs.push(home, folder);
+    mkdirSync(join(home, '.cursor'));
+    const broken = join(home, '.cursor', 'mcp.json');
+    writeFileSync(broken, '{"mcpServers": {"stripe": ');
+    mkdirSync(join(folder, '.git'));
+    mkdirSync(join(folder, '.cursor'));
+    writeFileSync(
+      join(folder, '.cursor', 'mcp.json'),
+      JSON.stringify({ mcpServers: { docs: { command: 'uvx' } } }),
+    );
+
+    const read = await new CursorAcpAdapter({
+      vocabularyStore: freshVocabularyStore(),
+      spawn: fakeSpawn().spawn,
+      profileDir: mkdtempSync(join(tmpdir(), 'cursor-mcp-sources-profile-')),
+      homeDir: home,
+    }).readMcpServerSources({ configDir: null, folders: [folder] });
+
+    expect(read.unavailableReason).toBeNull();
+    expect(read.unreadable).toEqual([
+      { file: broken, reason: expect.stringMatching(/^not valid JSON/) },
+    ]);
+    expect(read.sources.map((source) => source.name)).toEqual(['docs']);
+  });
+});
+
 describe('CursorAcpAdapter spawn', () => {
   it('runs the ACP server and keeps every turn parameter out of argv', () => {
     const { spawn, captured } = fakeSpawn();

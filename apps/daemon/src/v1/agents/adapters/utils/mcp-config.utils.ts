@@ -4,6 +4,7 @@ import { asRecord } from '../../utils/json-util';
 import type {
   AgentMcpServerDefinitions,
   AgentMcpServerSpec,
+  AgentMcpUnreadableFile,
 } from '../adapter.types';
 
 /**
@@ -27,6 +28,36 @@ export function mcpServerEntries(
     const record = asRecord(entry);
     return record === null || Array.isArray(entry) ? [] : [[name, record]];
   });
+}
+
+/**
+ * A JSON config file's top-level object; an absent file reads as empty, and one
+ * that exists but is no JSON object is added to `unreadable` and reads as empty.
+ */
+export function parseMcpFile(
+  text: string | null,
+  file: string,
+  unreadable: AgentMcpUnreadableFile[],
+): Record<string, unknown> {
+  if (text === null) {
+    return {};
+  }
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(text);
+  } catch (error) {
+    unreadable.push({
+      file,
+      reason: `not valid JSON (${error instanceof Error ? error.message : String(error)})`,
+    });
+    return {};
+  }
+  const record = asRecord(parsed);
+  if (record === null || Array.isArray(parsed)) {
+    unreadable.push({ file, reason: 'not a JSON object' });
+    return {};
+  }
+  return record;
 }
 
 /** More servers than this in one profile is a paste gone wrong, not a config. */

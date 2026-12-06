@@ -11,6 +11,7 @@ import { atomicWrite } from '../../../../utils/atomic-file';
 import { AgentKind } from '../../../runs/runs.types';
 import { adapterQuestionOf } from '../../utils/card-questions';
 import { SessionContextDelivery } from '../../utils/host-context';
+import { asRecord } from '../../utils/json-util';
 import {
   ModelVocabularyCache,
   volatile,
@@ -36,6 +37,7 @@ import type {
   AgentMcpServersInput,
   AgentMcpServerSource,
   AgentMcpServerSources,
+  AgentMcpUnreadableFile,
   AgentModel,
   AgentModelParameter,
   AgentModelParameterListing,
@@ -76,6 +78,7 @@ import {
   mcpServerEntries,
   mcpServerExistsReason,
   mcpServersVersion,
+  parseMcpFile,
   readMcpServersKey,
 } from '../utils/mcp-config.utils';
 import { readConfigForRewrite } from '../utils/strict-json.utils';
@@ -2123,8 +2126,9 @@ export class ClaudeAdapter extends AgentAdapter {
     folders: readonly string[];
   }): Promise<AgentMcpServerSources> {
     const file = this.homeConfigFile(input.configDir);
-    const text = await readFileSafe(file);
-    const config = text === null ? {} : parseHomeConfig(text);
+    const unreadable: AgentMcpUnreadableFile[] = [];
+    const config = parseMcpFile(await readFileSafe(file), file, unreadable);
+    const needsSignIn = await this.mcpNeedsSignIn(input.configDir);
     const sources: AgentMcpServerSource[] = mcpServerEntries(
       config[CLAUDE_MCP_SERVERS_KEY],
     ).map(([name, definition]) => ({
@@ -2135,10 +2139,10 @@ export class ClaudeAdapter extends AgentAdapter {
       file,
     }));
     const folders = new Set(input.folders);
-    for (const [folder, entry] of Object.entries(config.projects ?? {})) {
-      const local = mcpServerEntries(
-        (entry as Record<string, unknown> | null)?.[CLAUDE_MCP_SERVERS_KEY],
-      );
+    for (const [folder, entry] of Object.entries(
+      asRecord(config.projects) ?? {},
+    )) {
+      const local = mcpServerEntries(asRecord(entry)?.[CLAUDE_MCP_SERVERS_KEY]);
       if (local.length > 0) {
         folders.add(folder);
       }
@@ -2148,18 +2152,13 @@ export class ClaudeAdapter extends AgentAdapter {
     }
     for (const folder of folders) {
       const projectFile = join(folder, CLAUDE_PROJECT_MCP_FILE);
-      const source = await readFileSafe(projectFile);
-      if (source === null) {
-        continue;
-      }
-      let parsed: unknown;
-      try {
-        parsed = JSON.parse(source);
-      } catch {
-        continue;
-      }
+      const parsed = parseMcpFile(
+        await readFileSafe(projectFile),
+        projectFile,
+        unreadable,
+      );
       for (const [name, definition] of mcpServerEntries(
-        (parsed as Record<string, unknown> | null)?.[CLAUDE_MCP_SERVERS_KEY],
+        parsed[CLAUDE_MCP_SERVERS_KEY],
       )) {
         sources.push({
           scope: 'project',
@@ -2170,7 +2169,24 @@ export class ClaudeAdapter extends AgentAdapter {
         });
       }
     }
-    return { sources, unavailableReason: null };
+    return {
+      sources: sources.map((source) =>
+        needsSignIn.has(source.name)
+          ? { ...source, needsSignIn: true }
+          : source,
+      ),
+      unavailableReason: null,
+      unreadable,
+    };
+  }
+
+  /** The servers the profile's needs-auth record names: each answered the CLI with a 401. */
+  private async mcpNeedsSignIn(configDir: string | null): Promise<Set<string>> {
+    const text = await readFileSafe(
+      join(this.profileDir(configDir), CLAUDE_MCP_NEEDS_AUTH_CACHE_FILE),
+    );
+    const record = text === null ? {} : parseHomeConfig(text);
+    return new Set(Object.keys(record));
   }
 
   /**

@@ -87,7 +87,9 @@ export function McpDiscoveredRow({
   const identity = [
     kindLabel(server.kind),
     server.target,
-    signInLabel(server.signIn),
+    server.signIn === 'unknown'
+      ? 'Sign-in checked after moving'
+      : signInLabel(server.signIn),
   ]
     .filter(nonEmpty)
     .join(' · ');

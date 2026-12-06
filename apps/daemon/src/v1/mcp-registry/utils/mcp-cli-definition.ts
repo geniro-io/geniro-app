@@ -122,12 +122,18 @@ export function literalSecretsOf(definition: CliMcpDefinition): {
   };
 }
 
-export function cliSignInOf(definition: CliMcpDefinition): McpSignInMethod {
+/** OAuth only on the CLI's own sign-in record: a remote server with no key may need no sign-in at all. */
+export function cliSignInOf(
+  definition: CliMcpDefinition,
+  needsSignIn: boolean,
+): McpSignInMethod {
   if (definition.kind === 'remote') {
     return definition.keyFromEnvironment ||
       Object.keys(definition.headers).length > 0
       ? 'header_key'
-      : 'oauth';
+      : needsSignIn
+        ? 'oauth'
+        : 'unknown';
   }
   return Object.entries(definition.env).some(
     ([name, value]) =>
@@ -141,6 +147,7 @@ export function cliSignInOf(definition: CliMcpDefinition): McpSignInMethod {
 export function registryFileOf(
   name: string,
   definition: CliMcpDefinition,
+  signIn: McpSignInMethod,
   movedFrom: McpServerFile['movedFrom'],
 ): McpServerFile {
   const marked = (where: 'env' | 'header', values: Record<string, string>) =>
@@ -158,7 +165,6 @@ export function registryFileOf(
     ...(definition.keyFromEnvironment ? { Authorization: '' } : {}),
     ...definition.headers,
   };
-  const signIn = cliSignInOf(definition);
   return {
     name,
     kind: definition.kind,
@@ -184,7 +190,11 @@ export function registryFileOf(
           env: marked('env', definition.env),
         }),
     auth:
-      signIn === 'oauth' ? 'oauth' : signIn === 'header_key' ? 'key' : 'none',
+      signIn === 'oauth' || signIn === 'unknown'
+        ? signIn
+        : signIn === 'header_key'
+          ? 'key'
+          : 'none',
     enabled: true,
     movedFrom,
   };

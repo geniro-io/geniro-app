@@ -3004,12 +3004,22 @@ export interface AgentMcpServerSource {
   readonly definition: Readonly<Record<string, unknown>>;
   /** The file it was read from; null when the CLI answered without naming one. */
   readonly file: string | null;
+  /** The CLI's own record says this server asked to be signed in to. */
+  readonly needsSignIn?: boolean;
+}
+
+/** A config file that exists but could not be read, so its servers are missing from the list. */
+export interface AgentMcpUnreadableFile {
+  /** Null when the CLI refused its config without naming the file. */
+  readonly file: string | null;
+  readonly reason: string;
 }
 
 export interface AgentMcpServerSources {
   readonly sources: readonly AgentMcpServerSource[];
   /** Why this CLI's definitions cannot be read; null when they were. */
   readonly unavailableReason: string | null;
+  readonly unreadable: readonly AgentMcpUnreadableFile[];
 }
 
 /** A whole-document write: the servers the profile should define afterwards. */

@@ -2221,6 +2221,57 @@ describe('Menu — a third level beside every panel above it', () => {
       });
     }
   });
+
+  it('lays a level with no side free over its holder, grown left so it stays off the panel above', () => {
+    const { innerWidth } = window;
+    Object.defineProperty(window, 'innerWidth', {
+      value: 760,
+      configurable: true,
+    });
+    // The picker panel at the right, the More settings panel left of it, and an
+    // Auto-compact list too wide for either side of that panel.
+    const spy = vi
+      .spyOn(Element.prototype, 'getBoundingClientRect')
+      .mockImplementation(function (this: Element): DOMRect {
+        const own =
+          this.getAttribute('data-slot') === 'menu-panel' ? ownRows(this) : [];
+        if (own.includes('More settings')) {
+          return boxOf(502, 752, 0, 300);
+        }
+        if (own.includes('Auto-compact')) {
+          return boxOf(272, 496, 0, 300);
+        }
+        if (own.includes('50%')) {
+          return boxOf(0, 382, 0, 150);
+        }
+        return boxOf(0, 0, 0, 0);
+      });
+    try {
+      const el = open(GROUPS);
+      hover(el, 'More settings');
+      act(() => {
+        rows(el)
+          .find((row) => row.textContent === 'Auto-compact')!
+          .click();
+      });
+      const panels = el.querySelectorAll<HTMLElement>(
+        '[data-slot="menu-panel"]',
+      );
+      const list = panels[2]!;
+      expect(ownRows(list)).toEqual(['50%', '80%']);
+      expect(panels[1]!.className.split(/\s+/)).toContain('invisible');
+
+      const left = Number.parseFloat(list.style.left);
+      expect(left).toBe(496 - 382);
+      expect(left + 382 <= 502).toBe(true);
+    } finally {
+      spy.mockRestore();
+      Object.defineProperty(window, 'innerWidth', {
+        value: innerWidth,
+        configurable: true,
+      });
+    }
+  });
 });
 
 describe('Menu — stayOpenOnPick', () => {

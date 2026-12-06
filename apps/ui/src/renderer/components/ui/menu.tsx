@@ -175,6 +175,31 @@ function placeRects(trigger: HTMLElement): {
   return { holder, above: panels.length > 0 ? panels : [holder] };
 }
 
+/** Whether a panel `width` wide at `left` keeps the margin from both window edges. */
+function insideWindow(left: number, width: number): boolean {
+  return (
+    left >= VIEWPORT_MARGIN &&
+    left + width <= window.innerWidth - VIEWPORT_MARGIN
+  );
+}
+
+/** Whether a panel `width` wide at `left`, spanning `top` to `bottom`, touches none of `panels`. */
+function clearOf(
+  panels: DOMRect[],
+  left: number,
+  width: number,
+  top: number,
+  bottom: number,
+): boolean {
+  return panels.every(
+    (panel) =>
+      left + width <= panel.left ||
+      left >= panel.right ||
+      bottom <= panel.top ||
+      top >= panel.bottom,
+  );
+}
+
 /**
  * The left edge of a submenu `width` wide that spans `top` to `bottom`, always
  * beside the panel that holds its row so the pointer reaches it without
@@ -192,18 +217,9 @@ function submenuLeft(
 ): { left: number; clear: boolean } {
   const rightOf = holder.right + TRIGGER_GAP;
   const leftOf = holder.left - TRIGGER_GAP - width;
-  const inWindow = (left: number): boolean =>
-    left >= VIEWPORT_MARGIN &&
-    left + width <= window.innerWidth - VIEWPORT_MARGIN;
+  const inWindow = (left: number): boolean => insideWindow(left, width);
   const clearOfAbove = (left: number): boolean =>
-    inWindow(left) &&
-    above.every(
-      (panel) =>
-        left + width <= panel.left ||
-        left >= panel.right ||
-        bottom <= panel.top ||
-        top >= panel.bottom,
-    );
+    inWindow(left) && clearOf(above, left, width, top, bottom);
   const fits =
     [rightOf, leftOf].find(clearOfAbove) ?? [rightOf, leftOf].find(inWindow);
   if (fits !== undefined) {
@@ -218,11 +234,28 @@ function submenuLeft(
   return { left: Math.max(VIEWPORT_MARGIN, pulled), clear: false };
 }
 
-/** A panel `width` wide laid over `holder`, kept inside the window. */
-function replacingLeft(holder: DOMRect, width: number): number {
-  return Math.max(
-    VIEWPORT_MARGIN,
-    Math.min(holder.left, window.innerWidth - VIEWPORT_MARGIN - width),
+/**
+ * A panel `width` wide laid over `holder`: from its left edge, else grown left
+ * from its right edge, whichever stays inside the window and off every panel
+ * further up; failing both, from its left edge pulled into the window.
+ */
+function replacingLeft(
+  { holder, above }: { holder: DOMRect; above: DOMRect[] },
+  width: number,
+  top: number,
+  bottom: number,
+): number {
+  const further = above.filter((panel) => panel !== holder);
+  const fits = [holder.left, holder.right - width].find(
+    (left) =>
+      insideWindow(left, width) && clearOf(further, left, width, top, bottom),
+  );
+  return (
+    fits ??
+    Math.max(
+      VIEWPORT_MARGIN,
+      Math.min(holder.left, window.innerWidth - VIEWPORT_MARGIN - width),
+    )
   );
 }
 
@@ -523,7 +556,7 @@ export function Menu({
             )
           : top;
         const left = replace
-          ? replacingLeft(rects.holder, rect.width)
+          ? replacingLeft(rects, rect.width, nextTop, nextTop + rect.height)
           : beside.left;
         if (replace !== replacing) {
           setReplacing(replace);

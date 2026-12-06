@@ -328,6 +328,62 @@ describe('ComposerPanel — settings that stay open on a pick', () => {
     expect(rowOf(document.body, 'effort').textContent).toContain('high');
   });
 
+  it('keeps a level opened LEFT of the panel open through a press and a pick in it', () => {
+    const { innerWidth } = window;
+    Object.defineProperty(window, 'innerWidth', {
+      value: 900,
+      configurable: true,
+    });
+    vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(
+      function (this: Element): DOMRect {
+        const slot = this.getAttribute('data-slot');
+        const left =
+          slot === 'popover-panel'
+            ? 642
+            : slot === 'menu-panel'
+              ? Number.parseFloat((this as HTMLElement).style.left || '0')
+              : 0;
+        const width =
+          slot === 'popover-panel' ? 250 : slot === 'menu-panel' ? 224 : 0;
+        return {
+          top: 0,
+          bottom: slot === null ? 0 : 200,
+          left,
+          right: left + width,
+          width,
+          height: slot === null ? 0 : 200,
+          x: left,
+          y: 0,
+          toJSON: () => ({}),
+        };
+      },
+    );
+    try {
+      const onClose = vi.fn();
+      const el = mount(onClose);
+
+      click(rowOf(document.body, 'effort'));
+      const level = el.querySelector<HTMLElement>('[data-slot="menu-panel"]')!;
+      expect(Number.parseFloat(level.style.left)).toBe(642 - 6 - 224);
+
+      const high = optionRow('high')!;
+      act(() => {
+        high.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }));
+      });
+      click(high);
+
+      expect(onClose).not.toHaveBeenCalled();
+      expect(submenuShown(el)).toBe(true);
+      expect(optionRow('high')?.getAttribute('aria-selected')).toBe('true');
+      expect(rowOf(document.body, 'effort').textContent).toContain('high');
+    } finally {
+      Object.defineProperty(window, 'innerWidth', {
+        value: innerWidth,
+        configurable: true,
+      });
+    }
+  });
+
   it('closes on a row that commits directly', () => {
     const onClose = vi.fn();
     mount(onClose);

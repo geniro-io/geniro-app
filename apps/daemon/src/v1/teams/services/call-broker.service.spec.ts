@@ -9617,3 +9617,182 @@ describe('CallBroker — a callee started in a subfolder', () => {
     expect(after.launches[0]!.folder).toBe(join('services', 'api'));
   });
 });
+
+describe('CallBroker — a later report of a settled call', () => {
+  const settle = (): Promise<void> =>
+    new Promise((resolve) => {
+      setImmediate(resolve);
+    });
+
+  it('wakes an idle caller with the later report and hands it over under the same call id', async () => {
+    const wakes: { memberId: string; prompt: string }[] = [];
+    const { broker, items, deferred } = harness({
+      launch: 'defer',
+      isNodeLive: () => false,
+      wakeNode: (memberId, prompt) => {
+        wakes.push({ memberId, prompt });
+        return true;
+      },
+    });
+    const sync = broker.callAgent('run-1', 'orch', {
+      title: 'why',
+      agent: 'helper',
+      message: 'm',
+    });
+    deferred[0]!.resolve(settledWith({ finalText: 'first answer' }));
+    expect((await sync).status).toBe('ok');
+    expect(wakes).toEqual([]);
+
+    broker.noteLateReport('run-1', 'call-1', 'full report');
+
+    expect(wakes).toHaveLength(1);
+    expect(wakes[0]!.memberId).toBe('orch');
+    expect(wakes[0]!.prompt).toContain(
+      'kept working after call-1 returned to you',
+    );
+    expect(wakes[0]!.prompt).toContain('await_agent(call_id: "call-1")');
+    const notice = items.find(
+      (i) => i.kind === 'system' && i.memberId === 'orch',
+    );
+    expect(notice?.payload).toMatchObject({
+      severity: 'info',
+      message: 'Picked back up — Helper finished call-1.',
+      wake: [
+        {
+          callId: 'call-1',
+          callee: 'Helper',
+          reason: 'finished',
+          calleeNodeId: 'helper',
+        },
+      ],
+    });
+    expect(
+      await broker.awaitAgent('run-1', 'orch', { call_id: 'call-1' }),
+    ).toMatchObject({
+      status: 'ok',
+      result: {
+        call_id: 'call-1',
+        agent: 'helper',
+        text: 'full report',
+        later_report: true,
+        note: expect.stringContaining(
+          'after call-1 had already returned to you',
+        ),
+      },
+    });
+  });
+
+  it('tells a caller that is working about the later report, without waking it', async () => {
+    const tells: string[] = [];
+    const wakeNode = vi.fn(() => true);
+    const { broker, items, deferred } = harness({
+      launch: 'defer',
+      tellLiveNode: (_caller, prompt) => {
+        tells.push(prompt);
+        return true;
+      },
+      wakeNode,
+    });
+    const sync = broker.callAgent('run-1', 'orch', {
+      title: 'why',
+      agent: 'helper',
+      message: 'm',
+    });
+    deferred[0]!.resolve(settledWith({ finalText: 'first answer' }));
+    await sync;
+
+    broker.noteLateReport('run-1', 'call-1', 'full report');
+
+    expect(tells).toHaveLength(1);
+    expect(tells[0]).toContain(
+      'Helper kept working after call-1 returned to you',
+    );
+    expect(wakeNode).not.toHaveBeenCalled();
+    expect(
+      items.find((i) => i.kind === 'system' && i.memberId === 'orch')?.payload,
+    ).toMatchObject({
+      message:
+        'Told this agent that Helper sent its later report on call-1 while it was working.',
+    });
+  });
+
+  it('hands over an answer nobody collected yet together with the later report, which keeps it as earlier_text', async () => {
+    const { broker, deferred } = harness({ launch: 'defer' });
+    await broker.callAgent('run-1', 'orch', {
+      title: 'why',
+      agent: 'helper',
+      message: 'm',
+      mode: 'async',
+    });
+    deferred[0]!.resolve(settledWith({ finalText: 'first answer' }));
+    await settle();
+
+    broker.noteLateReport('run-1', 'call-1', 'later report');
+
+    expect(
+      await broker.awaitAgent('run-1', 'orch', { call_id: 'call-1' }),
+    ).toEqual({
+      status: 'ok',
+      result: {
+        call_id: 'call-1',
+        agent: 'helper',
+        text: 'later report',
+        later_report: true,
+        note: expect.stringContaining(
+          'after call-1 had already returned to you',
+        ),
+        earlier_text: 'first answer',
+      },
+    });
+  });
+
+  it('wakes nobody and leaves nothing to collect for a fire-and-forget call that settled', async () => {
+    const wakeNode = vi.fn(() => true);
+    const { broker, deferred } = harness({
+      launch: 'defer',
+      isNodeLive: () => false,
+      wakeNode,
+    });
+    await broker.callAgent('run-1', 'orch', {
+      title: 'why',
+      agent: 'helper',
+      message: 'm',
+      mode: 'fire_and_forget',
+    });
+    deferred[0]!.resolve(settledWith({ finalText: 'quietly done' }));
+    await settle();
+
+    broker.noteLateReport('run-1', 'call-1', 'later report');
+
+    expect(wakeNode).not.toHaveBeenCalled();
+    expect(
+      errorOf(await broker.awaitAgent('run-1', 'orch', { call_id: 'call-1' })),
+    ).toContain('UNKNOWN_CALL');
+  });
+
+  it('ignores a later report while its call is still running', async () => {
+    const wakeNode = vi.fn(() => true);
+    const { broker, deferred } = harness({
+      launch: 'defer',
+      isNodeLive: () => false,
+      wakeNode,
+    });
+    await broker.callAgent('run-1', 'orch', {
+      title: 'why',
+      agent: 'helper',
+      message: 'm',
+      mode: 'async',
+    });
+
+    broker.noteLateReport('run-1', 'call-1', 'too early');
+    expect(wakeNode).not.toHaveBeenCalled();
+
+    deferred[0]!.resolve(settledWith({ finalText: 'the real answer' }));
+    expect(
+      await broker.awaitAgent('run-1', 'orch', { call_id: 'call-1' }),
+    ).toEqual({
+      status: 'ok',
+      result: { call_id: 'call-1', agent: 'helper', text: 'the real answer' },
+    });
+  });
+});

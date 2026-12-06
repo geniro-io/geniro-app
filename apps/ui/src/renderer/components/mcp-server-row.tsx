@@ -20,23 +20,33 @@ const CLI_COPY_OFF = "Off in your CLIs on Geniro's turns";
 /**
  * One server of Geniro's own list: its name, what it reaches, how it signs in
  * and what its state needs from the user, with the one action that state
- * offers and a menu for Delete.
+ * offers and a menu for Sign out and Delete.
  */
 export function McpServerRow({
   server,
   checking,
+  remote,
   onCheck,
   onReview,
   onCopySecrets,
+  onSignIn,
+  onSignOut,
   onDelete,
+  signInPanel = null,
 }: {
   server: McpRegistryServer;
   /** True while this server's check is running. */
   checking: boolean;
+  /** On a paired phone a sign-in happens on the Mac, so the row says so instead of offering one. */
+  remote: boolean;
   onCheck: () => void;
   onReview: () => void;
   onCopySecrets: () => void;
+  onSignIn: () => void;
+  onSignOut: () => void;
   onDelete: () => void;
+  /** The sign-in panel drawn under this row while its sign-in runs. */
+  signInPanel?: React.ReactNode;
 }): React.JSX.Element {
   const [menuOpen, setMenuOpen] = useState(false);
   const triggerRef = useRef<HTMLButtonElement>(null);
@@ -52,7 +62,17 @@ export function McpServerRow({
   const keyCount = server.secretsMissing.length;
   const checkLine = registryCheckLabel(server);
 
+  const signsIn =
+    server.kind === 'remote' &&
+    (server.signIn === 'oauth' ||
+      (server.signIn === 'unknown' && server.status === 'needs_sign_in'));
+  const needsSignIn = server.status === 'needs_sign_in';
+  const signInAction = signsIn && (!server.signedIn || needsSignIn);
+
   const items: MenuItem[] = [
+    ...(signsIn && server.signedIn
+      ? [{ value: 'sign-out', label: 'Sign out', action: true }]
+      : []),
     { value: 'delete', label: 'Delete', tone: 'destructive', action: true },
   ];
 
@@ -61,8 +81,10 @@ export function McpServerRow({
       data-slot="mcp-server-row"
       data-mcp-server={server.name}
       className="relative">
-      <Row gap={3} className="min-h-row px-[14px] py-[10px]">
-        <span className="flex min-w-0 flex-1 flex-col gap-[2px]">
+      <Row
+        gap={3}
+        className="min-h-row px-[14px] py-[10px] max-sm:flex-wrap max-sm:gap-y-[6px]">
+        <span className="flex min-w-0 flex-1 flex-col gap-[2px] max-sm:basis-full">
           <span className="flex min-w-0 items-center gap-[8px] max-sm:flex-wrap max-sm:gap-y-[4px]">
             <RowText
               wrapOnPhone
@@ -109,15 +131,21 @@ export function McpServerRow({
             <RowText className="text-[12px] text-hint">{CLI_COPY_OFF}</RowText>
           ) : null}
         </span>
-        {server.status === 'needs_sign_in' ? (
+        {signInAction && remote ? (
+          <span
+            data-slot="mcp-sign-in-on-mac"
+            className="shrink-0 text-[12px] text-hint">
+            Sign in on your Mac
+          </span>
+        ) : null}
+        {signInAction && !remote ? (
           <Button
             type="button"
-            variant="outline"
+            variant={needsSignIn ? 'default' : 'outline'}
             size="sm"
-            disabled
-            title="Sign-in comes in a later update"
-            className="shrink-0">
-            Sign in
+            className="shrink-0"
+            onClick={onSignIn}>
+            {server.signedIn ? 'Sign in again' : 'Sign in'}
           </Button>
         ) : null}
         {server.status === 'not_approved' ? (
@@ -164,6 +192,7 @@ export function McpServerRow({
           <MoreHorizontal aria-hidden="true" />
         </Button>
       </Row>
+      {signInPanel}
       <Menu
         open={menuOpen}
         align="end"
@@ -174,6 +203,9 @@ export function McpServerRow({
         groups={[{ items }]}
         onSelect={(value) => {
           setMenuOpen(false);
+          if (value === 'sign-out') {
+            onSignOut();
+          }
           if (value === 'delete') {
             onDelete();
           }

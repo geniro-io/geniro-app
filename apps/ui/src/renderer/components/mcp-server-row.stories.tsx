@@ -28,6 +28,7 @@ function aServer(overrides: Partial<McpRegistryServer>): McpRegistryServer {
     resourceCount: null,
     lastCheckedAt: null,
     toolCount: 12,
+    signedIn: false,
     ...overrides,
   };
 }
@@ -84,9 +85,12 @@ const ROWS = [
 
 const handlers = {
   checking: false,
+  remote: false,
   onCheck: () => undefined,
   onReview: () => undefined,
   onCopySecrets: () => undefined,
+  onSignIn: () => undefined,
+  onSignOut: () => undefined,
   onDelete: () => undefined,
 };
 
@@ -154,3 +158,45 @@ export const Checked: Story = { args: { server: CHECKED } };
 export const CouldNotConnect: Story = { args: { server: COULD_NOT_CONNECT } };
 
 export const Checking: Story = { args: { server: CHECKED, checking: true } };
+
+const SIGNED_IN_NEEDS_AGAIN = aServer({
+  name: 'sentry',
+  kind: 'remote',
+  target: 'https://mcp.sentry.example.test/mcp',
+  signIn: 'oauth',
+  status: 'needs_sign_in',
+  signedIn: true,
+  detail: 'Its address changed since you signed in — sign in again.',
+  toolCount: null,
+});
+const SIGNED_IN = aServer({
+  name: 'linear',
+  kind: 'remote',
+  target: 'https://mcp.linear.app/mcp',
+  signIn: 'oauth',
+  status: 'ready',
+  signedIn: true,
+  toolCount: 12,
+});
+const NEEDS_SIGN_IN_ON_PHONE = aServer({
+  name: 'sentry',
+  kind: 'remote',
+  target: 'https://mcp.sentry.example.test/mcp',
+  signIn: 'oauth',
+  status: 'needs_sign_in',
+  toolCount: null,
+});
+
+/** Signed out and needing it: the primary action, on the Mac. */
+export const SignInNeeded: Story = { args: { server: NEEDS_SIGN_IN } };
+
+/** Signed in but refused now: Sign in again is the primary action. */
+export const SignInAgain: Story = { args: { server: SIGNED_IN_NEEDS_AGAIN } };
+
+/** Signed in and working: no sign-in button, Sign out is in the menu. */
+export const SignedIn: Story = { args: { server: SIGNED_IN } };
+
+/** On a paired phone the sign-in happens on the Mac, and the row says so. */
+export const SignInOnPhone: Story = {
+  args: { server: NEEDS_SIGN_IN_ON_PHONE, remote: true },
+};

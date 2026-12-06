@@ -28,20 +28,54 @@ function folderName(folder: string): string {
   );
 }
 
+function placeOf(source: DiscoveredSource): string {
+  return source.scope === 'project' && source.folder !== null
+    ? `project ${folderName(source.folder)}`
+    : source.scope;
+}
+
 function sourceLabel(source: DiscoveredSource): string {
-  const where =
-    source.scope === 'project' && source.folder !== null
-      ? `project ${folderName(source.folder)}`
-      : source.scope;
-  return [source.cli, where, source.profileName, source.moved ? 'moved' : null]
+  return [
+    source.cli,
+    placeOf(source),
+    source.profileName,
+    source.moved ? 'moved' : null,
+  ]
     .filter(nonEmpty)
     .join(' · ');
+}
+
+/** The profile a move switches a CLI's copy off in; the default profile has no name. */
+function switchOffLabel(source: DiscoveredSource): string {
+  return [source.cli, placeOf(source), source.profileName ?? 'Default'].join(
+    ' · ',
+  );
 }
 
 function notesOf(server: McpDiscoveredServer): string[] {
   const notes: string[] = [];
   if (server.blocked !== null) {
     return notes;
+  }
+  const switchOff = server.sources
+    .filter((source) => source.ticked)
+    .map(switchOffLabel);
+  if (server.inGeniro !== null) {
+    notes.push(
+      switchOff.length === 0
+        ? 'Already in Geniro'
+        : `Already in Geniro — also switch off in ${switchOff.join(', ')}`,
+    );
+  } else if (switchOff.length > 0) {
+    notes.push(`Switch off in: ${switchOff.join(', ')}`);
+  }
+  if (
+    server.signIn !== 'none' &&
+    server.sources.some((source) => !source.ticked && !source.moved)
+  ) {
+    notes.push(
+      'Other profiles keep their own copy — move them from Move servers from your CLIs…',
+    );
   }
   if (server.signIn === 'oauth') {
     notes.push('Sign in again through Geniro after moving.');

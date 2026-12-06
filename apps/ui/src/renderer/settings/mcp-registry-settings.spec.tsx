@@ -36,6 +36,25 @@ function aServer(overrides: Partial<McpRegistryServer>): McpRegistryServer {
     resourceCount: null,
     lastCheckedAt: null,
     toolCount: 3,
+    signedIn: false,
+    ...overrides,
+  };
+}
+
+function aSource(
+  overrides: Partial<McpDiscoveredServer['sources'][number]>,
+): McpDiscoveredServer['sources'][number] {
+  return {
+    id: 'claude-user',
+    cli: 'claude',
+    profile: null,
+    moved: false,
+    profileName: null,
+    scope: 'user',
+    folder: null,
+    name: 'demo',
+    file: null,
+    ticked: true,
     ...overrides,
   };
 }
@@ -48,24 +67,15 @@ function aFound(overrides: Partial<McpDiscoveredServer>): McpDiscoveredServer {
     target: 'https://mcp.example.test/mcp',
     signIn: 'none',
     secretCount: 0,
-    sources: [
-      {
-        cli: 'claude',
-        profile: null,
-        moved: false,
-        profileName: null,
-        scope: 'user',
-        folder: null,
-        name: 'demo',
-        file: null,
-      },
-    ],
+    sources: [aSource({})],
     destination: 'global',
     folder: null,
     projectId: null,
     projectName: null,
     blocked: null,
     nameTaken: false,
+    inGeniro: null,
+    renamedFrom: null,
     ...overrides,
   };
 }
@@ -80,6 +90,10 @@ function makeApi() {
     copyMcpRegistryServerSecrets: vi.fn(),
     removeMcpRegistryServer: vi.fn(),
     moveDiscoveredMcpServers: vi.fn(),
+    signInMcpRegistryServer: vi.fn(),
+    getMcpSignIn: vi.fn(),
+    setMcpRegistryServerClient: vi.fn(),
+    signOutMcpRegistryServer: vi.fn(),
   };
 }
 
@@ -137,14 +151,17 @@ const PROFILES = [
   { agentKind: 'claude' as const, dir: '/Users/me/.claude-work' },
 ];
 
-async function renderPage(): Promise<void> {
+async function renderPage(
+  options: { remote?: boolean; onOpenMigration?: () => void } = {},
+): Promise<void> {
   await act(async () => {
     root?.render(
       <McpRegistrySettings
         api={api}
         client={client}
-        remote={false}
+        remote={options.remote ?? false}
         readProfiles={() => Promise.resolve(PROFILES)}
+        onOpenMigration={options.onOpenMigration}
       />,
     );
   });
@@ -167,8 +184,8 @@ function buttonIn(
   );
 }
 
-async function press(button: HTMLButtonElement | undefined): Promise<void> {
-  if (button === undefined) {
+async function press(button: HTMLElement | null | undefined): Promise<void> {
+  if (button === undefined || button === null) {
     throw new Error('button not found');
   }
   await act(async () => {
@@ -236,13 +253,13 @@ describe('McpRegistrySettings', () => {
     expect(movable).toHaveLength(2);
   });
 
-  it('moves one server with its key and no toGlobal flag', async () => {
+  it('moves one server as an item with its key and no toGlobal flag', async () => {
     await renderPage();
 
     await press(buttonIn(rowOf('[data-mcp-key="k-remote"]'), 'Move to Geniro'));
 
     expect(api.moveDiscoveredMcpServers).toHaveBeenCalledWith({
-      mcpMoveRequestDto: { keys: ['k-remote'], profiles: PROFILES },
+      mcpMoveRequestDto: { profiles: PROFILES, items: [{ key: 'k-remote' }] },
     });
     expect(api.listDiscoveredMcpServers).toHaveBeenCalledWith({
       mcpDiscoverRequestDto: { profiles: PROFILES },
@@ -302,9 +319,8 @@ describe('McpRegistrySettings', () => {
 
     expect(api.moveDiscoveredMcpServers).toHaveBeenCalledWith({
       mcpMoveRequestDto: {
-        keys: ['k-loose'],
-        toGlobal: true,
         profiles: PROFILES,
+        items: [{ key: 'k-loose', toGlobal: true }],
       },
     });
   });
@@ -426,5 +442,242 @@ describe('Check a server', () => {
     expect(rowOf('[data-mcp-server="linear"]').textContent).toContain(
       "Off in your CLIs on Geniro's turns",
     );
+  });
+});
+
+const SENTRY_NEEDS_SIGN_IN = aServer({
+  id: 'global/sentry',
+  name: 'sentry',
+  kind: 'remote',
+  target: 'https://mcp.sentry.example.test/mcp',
+  signIn: 'oauth',
+  status: 'needs_sign_in',
+  toolCount: null,
+});
+
+const LINEAR_SIGNED_IN = aServer({
+  id: 'global/linear-remote',
+  name: 'linear-remote',
+  kind: 'remote',
+  target: 'https://mcp.linear.example.test/mcp',
+  signIn: 'oauth',
+  status: 'ready',
+  signedIn: true,
+  toolCount: 4,
+});
+
+function listOf(...servers: McpRegistryServer[]): {
+  servers: McpRegistryServer[];
+  projectDisabled: string[];
+} {
+  return { servers, projectDisabled: [] };
+}
+
+describe('McpRegistrySettings: sign-in, sign-out and moves', () => {
+  it('move all sends every movable server as an item, with no sources', async () => {
+    await renderPage();
+
+    await press(buttonIn(document.body, 'Move all (2)'));
+
+    expect(api.moveDiscoveredMcpServers).toHaveBeenCalledWith({
+      mcpMoveRequestDto: {
+        profiles: PROFILES,
+        items: [{ key: 'k-remote' }, { key: 'k-command' }],
+      },
+    });
+  });
+
+  it('lists the profiles a move switches off, and a muted line for the profiles that keep their own copy', async () => {
+    api.listDiscoveredMcpServers.mockResolvedValue({
+      servers: [
+        aFound({
+          key: 'k-oauth',
+          name: 'sentry',
+          signIn: 'oauth',
+          sources: [
+            aSource({ id: 'claude-user', ticked: true }),
+            aSource({
+              id: 'claude-work',
+              profileName: 'Work',
+              ticked: false,
+            }),
+          ],
+        }),
+      ],
+      unreadable: [],
+    });
+    await renderPage();
+
+    const row = rowOf('[data-mcp-key="k-oauth"]');
+    expect(row.textContent).toContain('Switch off in: claude · user · Default');
+    expect(row.textContent).not.toContain(
+      'Switch off in: claude · user · Work',
+    );
+    expect(row.textContent).toContain(
+      'Other profiles keep their own copy — move them from Move servers from your CLIs…',
+    );
+  });
+
+  it('a server with no sign-in has no profile line, since every profile moves with it', async () => {
+    api.listDiscoveredMcpServers.mockResolvedValue({
+      servers: [
+        aFound({
+          key: 'k-plain',
+          name: 'docs',
+          signIn: 'none',
+          sources: [
+            aSource({ id: 'claude-user', ticked: true }),
+            aSource({ id: 'claude-work', profileName: 'Work', ticked: true }),
+          ],
+        }),
+      ],
+      unreadable: [],
+    });
+    await renderPage();
+
+    const row = rowOf('[data-mcp-key="k-plain"]');
+    expect(row.textContent).not.toContain('Other profiles keep their own copy');
+  });
+
+  it('an identical server already in Geniro says so, and names the profile it also switches off in', async () => {
+    api.listDiscoveredMcpServers.mockResolvedValue({
+      servers: [
+        aFound({
+          key: 'k-same',
+          name: 'sentry',
+          inGeniro: 'global/sentry',
+          sources: [aSource({ id: 'claude-user', ticked: true })],
+        }),
+      ],
+      unreadable: [],
+    });
+    await renderPage();
+
+    expect(rowOf('[data-mcp-key="k-same"]').textContent).toContain(
+      'Already in Geniro — also switch off in claude · user · Default',
+    );
+  });
+
+  it('draws the move-from-CLIs button only when the page is given its opener, and presses it', async () => {
+    await renderPage();
+    expect(
+      buttonIn(document.body, 'Move servers from your CLIs…'),
+    ).toBeUndefined();
+
+    const open = vi.fn();
+    await renderPage({ onOpenMigration: open });
+    await press(buttonIn(document.body, 'Move servers from your CLIs…'));
+
+    expect(open).toHaveBeenCalledTimes(1);
+  });
+
+  it('offers Sign in for a remote server that needs it on the Mac, and says so instead on a phone', async () => {
+    api.listMcpRegistryServers.mockResolvedValue(listOf(SENTRY_NEEDS_SIGN_IN));
+    await renderPage();
+
+    const row = rowOf('[data-mcp-server="sentry"]');
+    expect(buttonIn(row, 'Sign in')).toBeDefined();
+    expect(row.textContent).not.toContain('Sign in on your Mac');
+
+    await renderPage({ remote: true });
+
+    const phoneRow = rowOf('[data-mcp-server="sentry"]');
+    expect(buttonIn(phoneRow, 'Sign in')).toBeUndefined();
+    expect(phoneRow.textContent).toContain('Sign in on your Mac');
+  });
+
+  it('says Sign in again for a signed-in server that needs sign-in, and offers no sign-in for a healthy signed-in one', async () => {
+    api.listMcpRegistryServers.mockResolvedValue(
+      listOf({ ...SENTRY_NEEDS_SIGN_IN, signedIn: true }, LINEAR_SIGNED_IN),
+    );
+    await renderPage();
+
+    expect(
+      buttonIn(rowOf('[data-mcp-server="sentry"]'), 'Sign in again'),
+    ).toBeDefined();
+    const linearRow = rowOf('[data-mcp-server="linear-remote"]');
+    expect(buttonIn(linearRow, 'Sign in')).toBeUndefined();
+    expect(buttonIn(linearRow, 'Sign in again')).toBeUndefined();
+  });
+
+  it('Sign out is in the menu of a signed-in server and posts the sign-out', async () => {
+    api.listMcpRegistryServers.mockResolvedValue(listOf(LINEAR_SIGNED_IN));
+    api.signOutMcpRegistryServer.mockResolvedValue(LINEAR_SIGNED_IN);
+    await renderPage();
+
+    await press(
+      document.querySelector<HTMLElement>(
+        '[aria-label="Actions for linear-remote"]',
+      ),
+    );
+    await press(
+      [...document.querySelectorAll<HTMLElement>('[role="option"]')].find(
+        (item) => item.textContent?.trim() === 'Sign out',
+      ),
+    );
+
+    expect(api.signOutMcpRegistryServer).toHaveBeenCalledWith({
+      scope: 'global',
+      name: 'linear-remote',
+    });
+    expect(api.listMcpRegistryServers).toHaveBeenCalledTimes(2);
+  });
+
+  it('pressing Sign in opens the sign-in page, polls until it is done, then reads the list again', async () => {
+    const open = vi.spyOn(window, 'open').mockReturnValue(null);
+    api.listMcpRegistryServers.mockResolvedValue(listOf(SENTRY_NEEDS_SIGN_IN));
+    api.signInMcpRegistryServer.mockResolvedValue({
+      signInId: 'sign-1',
+      authorizeUrl: 'https://auth.sentry.example.test/authorize',
+      redirectUri: 'http://127.0.0.1:47625/v1/mcp/oauth/callback',
+      clientRequired: null,
+    });
+    api.getMcpSignIn
+      .mockResolvedValueOnce({
+        signInId: 'sign-1',
+        state: 'waiting',
+        error: null,
+      })
+      .mockResolvedValueOnce({
+        signInId: 'sign-1',
+        state: 'done',
+        error: null,
+      });
+    await renderPage();
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+
+    try {
+      await press(buttonIn(rowOf('[data-mcp-server="sentry"]'), 'Sign in'));
+
+      expect(api.signInMcpRegistryServer).toHaveBeenCalledWith({
+        scope: 'global',
+        name: 'sentry',
+      });
+      expect(open).toHaveBeenCalledWith(
+        'https://auth.sentry.example.test/authorize',
+        '_blank',
+      );
+      expect(document.body.textContent).toContain(
+        'Finish signing in to sentry in your browser.',
+      );
+
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(1500);
+      });
+      expect(api.getMcpSignIn).toHaveBeenCalledTimes(1);
+      expect(api.listMcpRegistryServers).toHaveBeenCalledTimes(1);
+
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(1500);
+      });
+      expect(api.getMcpSignIn).toHaveBeenCalledTimes(2);
+      expect(api.listMcpRegistryServers).toHaveBeenCalledTimes(2);
+      expect(
+        document.querySelector('[data-slot="mcp-sign-in-panel"]'),
+      ).toBeNull();
+    } finally {
+      vi.useRealTimers();
+      open.mockRestore();
+    }
   });
 });

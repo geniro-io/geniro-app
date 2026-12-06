@@ -21,6 +21,7 @@ import type {
   AgentContextWindowListing,
   AgentEffortListing,
   AgentMcpConfigDocument,
+  AgentMcpServerSources,
   AgentMcpConfigWriteInput,
   AgentMcpConfigWriteResult,
   AgentMcpListingResult,
@@ -129,6 +130,7 @@ import {
   CodexMcpListing,
   codexMcpServerKey,
   codexMcpToggleTarget,
+  readCodexMcpLayerSources,
   readCodexUserMcpLayer,
 } from './utils/codex-mcp.utils';
 import {
@@ -1206,6 +1208,50 @@ export class CodexAdapter extends AgentAdapter {
           unavailableReason: null,
         }
       : unavailable(layer.reason);
+  }
+
+  /**
+   * The user layer of `config/read {includeLayers: true}`, and the project
+   * layer codex reports when asked from inside each folder.
+   */
+  override async readMcpServerSources(
+    input: { configDir: string | null; folders: readonly string[] },
+    options: AgentCommandOptions = {},
+  ): Promise<AgentMcpServerSources> {
+    const read = (cwd: string | undefined) =>
+      this.oneshotReply(
+        CODEX_METHODS.configRead,
+        { includeLayers: true },
+        { ...options, configDir: input.configDir, ...(cwd ? { cwd } : {}) },
+      );
+    const user = await read(undefined);
+    if (user === null || !user.ok) {
+      return {
+        sources: [],
+        unavailableReason:
+          user === null
+            ? 'codex could not be asked for its config'
+            : `codex refused to read its config: ${user.message}`,
+      };
+    }
+    const sources = readCodexMcpLayerSources(user.result, null).filter(
+      (source) => source.scope === 'user',
+    );
+    const seen = new Set<string>();
+    for (const folder of input.folders) {
+      const reply = await read(folder);
+      if (reply === null || !reply.ok) {
+        continue;
+      }
+      for (const source of readCodexMcpLayerSources(reply.result, folder)) {
+        const key = `${source.file ?? folder}\u0000${source.name}`;
+        if (source.scope === 'project' && !seen.has(key)) {
+          seen.add(key);
+          sources.push(source);
+        }
+      }
+    }
+    return { sources, unavailableReason: null };
   }
 
   /**

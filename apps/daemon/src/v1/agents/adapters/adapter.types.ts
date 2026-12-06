@@ -2989,6 +2989,29 @@ export interface AgentMcpConfigDocument {
   unavailableReason: string | null;
 }
 
+/**
+ * One MCP server definition as a CLI's own config states it, for geniro's
+ * registry to find and copy — read only, never written back.
+ *
+ * `user` is the profile's own list, `local` a folder's entry kept in the
+ * profile's file, `project` a file inside the folder itself.
+ */
+export interface AgentMcpServerSource {
+  readonly scope: 'user' | 'local' | 'project';
+  /** The folder a `local` or `project` definition belongs to; null at user scope. */
+  readonly folder: string | null;
+  readonly name: string;
+  readonly definition: Readonly<Record<string, unknown>>;
+  /** The file it was read from; null when the CLI answered without naming one. */
+  readonly file: string | null;
+}
+
+export interface AgentMcpServerSources {
+  readonly sources: readonly AgentMcpServerSource[];
+  /** Why this CLI's definitions cannot be read; null when they were. */
+  readonly unavailableReason: string | null;
+}
+
 /** A whole-document write: the servers the profile should define afterwards. */
 export interface AgentMcpConfigWriteInput {
   /** The profile, already validated; null for the CLI's own default. */

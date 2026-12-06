@@ -52,6 +52,8 @@ import type {
   AgentContextWindowListing,
   AgentEffortListing,
   AgentMcpConfigDocument,
+  AgentMcpServerSource,
+  AgentMcpServerSources,
   AgentMcpConfigWriteInput,
   AgentMcpConfigWriteResult,
   AgentMcpFolderFacts,
@@ -90,6 +92,7 @@ import { readFileSafe } from '../utils/fs-safe.utils';
 import {
   MCP_CONFIG_MOVED_REASON,
   mcpServerExistsReason,
+  mcpServerEntries,
   mcpServerJsonEntry,
   mcpServersVersion,
   readMcpServersKey,
@@ -2090,6 +2093,39 @@ export class CursorAcpAdapter extends AgentAdapter {
    * (measured — a fresh `CURSOR_CONFIG_DIR` still loads it), so ignoring it
    * keeps the editor and the turns describing one file.
    */
+  /**
+   * `~/.cursor/mcp.json` and each folder's project `.cursor/mcp.json`. The
+   * profile is ignored, as every MCP read of this CLI ignores it (see
+   * {@link readMcpConfigDocument}).
+   */
+  override async readMcpServerSources(input: {
+    configDir: string | null;
+    folders: readonly string[];
+  }): Promise<AgentMcpServerSources> {
+    const sources: AgentMcpServerSource[] = [];
+    const read = async (
+      file: string,
+      scope: AgentMcpServerSource['scope'],
+      folder: string | null,
+    ): Promise<void> => {
+      for (const [name, definition] of mcpServerEntries(
+        parseMcpServers(await readFileSafe(file)),
+      )) {
+        sources.push({ scope, folder, name, definition, file });
+      }
+    };
+    await read(this.userMcpConfigFile(), 'user', null);
+    const roots = new Set(input.folders.map((folder) => cursorProjectRoot(folder)));
+    for (const root of roots) {
+      await read(
+        join(root, CURSOR_HOME_DIR_NAME, CURSOR_MCP_CONFIG_NAME),
+        'project',
+        root,
+      );
+    }
+    return { sources, unavailableReason: null };
+  }
+
   override async readMcpConfigDocument(): Promise<AgentMcpConfigDocument> {
     const file = this.userMcpConfigFile();
     const read = await readConfigForRewrite(file);

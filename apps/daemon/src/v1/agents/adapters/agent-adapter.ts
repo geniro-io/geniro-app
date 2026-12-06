@@ -63,6 +63,7 @@ import type {
   AgentEvent,
   AgentGeniroCommand,
   AgentMcpConfigDocument,
+  AgentMcpServerSources,
   AgentMcpConfigWriteInput,
   AgentMcpConfigWriteResult,
   AgentMcpFolderFacts,
@@ -1138,6 +1139,24 @@ export abstract class AgentAdapter {
       path: null,
       version: null,
       unavailableReason: `${this.getConfig().kind} cannot have its MCP servers edited from geniro`,
+    });
+  }
+
+  /**
+   * Every MCP server definition this CLI's config holds for the profile at
+   * user scope, and for each of `folders` (plus any folder the profile's own
+   * file keeps definitions for), with the definitions as written. For
+   * geniro's own registry to find and copy; reads only, never throws.
+   *
+   * The default is the answer for a CLI whose config geniro does not read.
+   */
+  readMcpServerSources(
+    _input: { configDir: string | null; folders: readonly string[] },
+    _options: AgentCommandOptions = {},
+  ): Promise<AgentMcpServerSources> {
+    return Promise.resolve({
+      sources: [],
+      unavailableReason: `geniro does not read ${this.getConfig().kind}'s MCP configuration`,
     });
   }
 

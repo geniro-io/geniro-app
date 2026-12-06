@@ -4,9 +4,6 @@ import { hasHiddenText } from '../agents/utils/hidden-text';
 
 export const PLUGINS_DIR_NAME = 'plugins';
 export const PLUGIN_SUFFIX = '.plugin.yaml';
-export const PLUGIN_BACKUP_DIR = '.backups';
-export const PLUGIN_APPROVED_DIR = '.approved';
-export const PLUGIN_BACKUPS_KEPT = 20;
 
 /** Lowercase only: two slugs differing in case would name one file on macOS. */
 export const PLUGIN_SLUG_RE = /^[a-z0-9][a-z0-9_-]{0,63}$/;

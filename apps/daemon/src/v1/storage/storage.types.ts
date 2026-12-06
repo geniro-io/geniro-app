@@ -9,6 +9,7 @@ export const STORAGE_GROUP_IDS = [
   'teams',
   'teamBackups',
   'plugins',
+  'mcpServers',
   'logs',
   'caches',
   'appState',

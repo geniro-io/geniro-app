@@ -26,6 +26,8 @@ import type {
   AgentContextUsage,
   AgentEvent,
   AgentMcpConfigDocument,
+  AgentMcpServerSource,
+  AgentMcpServerSources,
   AgentMcpConfigWriteInput,
   AgentMcpConfigWriteResult,
   AgentMcpFolderFacts,
@@ -72,6 +74,7 @@ import { readFileSafe } from '../utils/fs-safe.utils';
 import {
   MCP_CONFIG_MOVED_REASON,
   mcpServerExistsReason,
+  mcpServerEntries,
   mcpServersVersion,
   readMcpServersKey,
 } from '../utils/mcp-config.utils';
@@ -2118,6 +2121,66 @@ export class ClaudeAdapter extends AgentAdapter {
    * Save, and a document that cannot be written back is a reason now rather
    * than a refusal after the user has typed.
    */
+  /**
+   * The profile's `.claude.json` (top-level `mcpServers`, and each folder's
+   * own under `projects`) and the `.mcp.json` of every folder named or found
+   * there.
+   */
+  override async readMcpServerSources(input: {
+    configDir: string | null;
+    folders: readonly string[];
+  }): Promise<AgentMcpServerSources> {
+    const file = this.homeConfigFile(input.configDir);
+    const text = await readFileSafe(file);
+    const config = text === null ? {} : parseHomeConfig(text);
+    const sources: AgentMcpServerSource[] = mcpServerEntries(
+      config[CLAUDE_MCP_SERVERS_KEY],
+    ).map(([name, definition]) => ({
+      scope: 'user',
+      folder: null,
+      name,
+      definition,
+      file,
+    }));
+    const folders = new Set(input.folders);
+    for (const [folder, entry] of Object.entries(config.projects ?? {})) {
+      const local = mcpServerEntries(
+        (entry as Record<string, unknown> | null)?.[CLAUDE_MCP_SERVERS_KEY],
+      );
+      if (local.length > 0) {
+        folders.add(folder);
+      }
+      for (const [name, definition] of local) {
+        sources.push({ scope: 'local', folder, name, definition, file });
+      }
+    }
+    for (const folder of folders) {
+      const projectFile = join(folder, CLAUDE_PROJECT_MCP_FILE);
+      const source = await readFileSafe(projectFile);
+      if (source === null) {
+        continue;
+      }
+      let parsed: unknown;
+      try {
+        parsed = JSON.parse(source);
+      } catch {
+        continue;
+      }
+      for (const [name, definition] of mcpServerEntries(
+        (parsed as Record<string, unknown> | null)?.[CLAUDE_MCP_SERVERS_KEY],
+      )) {
+        sources.push({
+          scope: 'project',
+          folder,
+          name,
+          definition,
+          file: projectFile,
+        });
+      }
+    }
+    return { sources, unavailableReason: null };
+  }
+
   override async readMcpConfigDocument(input: {
     configDir: string | null;
   }): Promise<AgentMcpConfigDocument> {

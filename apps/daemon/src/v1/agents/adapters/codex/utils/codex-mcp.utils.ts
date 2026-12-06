@@ -2,6 +2,7 @@ import { asArray, asRecord, asString } from '../../../utils/json-util';
 import type {
   AgentMcpServer,
   AgentMcpServerDefinitions,
+  AgentMcpServerSource,
   AgentMcpServerStatus,
 } from '../../adapter.types';
 import {
@@ -10,6 +11,7 @@ import {
   encodeRequest,
   type JsonRpcId,
 } from '../../utils/json-rpc.utils';
+import { mcpServerEntries } from '../../utils/mcp-config.utils';
 import {
   CODEX_APPS_FEATURE,
   CODEX_APPS_FEATURE_KEY,
@@ -778,6 +780,41 @@ export type CodexUserMcpLayer =
       file: string | null;
     }
   | { ok: false; reason: string };
+
+/**
+ * The server definitions of a `config/read {includeLayers: true}` result's
+ * base user layer and its project layers, as each layer states them.
+ */
+export function readCodexMcpLayerSources(
+  result: unknown,
+  folder: string | null,
+): AgentMcpServerSource[] {
+  return asArray(asRecord(result)?.layers).flatMap((entry) => {
+    const layer = asRecord(entry);
+    const name = asRecord(layer?.name);
+    const type = asString(name?.type);
+    const scope =
+      type === CODEX_USER_LAYER_TYPE &&
+      (name?.profile === null || name?.profile === undefined)
+        ? 'user'
+        : type === 'project'
+          ? 'project'
+          : null;
+    if (scope === null) {
+      return [];
+    }
+    const file = asString(name?.file);
+    return mcpServerEntries(
+      asRecord(layer?.config)?.[CODEX_MCP_SERVERS_KEY],
+    ).map(([server, definition]) => ({
+      scope,
+      folder: scope === 'user' ? null : folder,
+      name: server,
+      definition,
+      file,
+    }));
+  });
+}
 
 /**
  * The `[mcp_servers]` table of the BASE user layer of a `config/read

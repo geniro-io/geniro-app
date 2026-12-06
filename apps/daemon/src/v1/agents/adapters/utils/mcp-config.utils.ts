@@ -15,6 +15,20 @@ import type {
  * server entry" is how one of them comes to accept what another refuses.
  */
 
+/** The named object entries of an `mcpServers`-shaped value; anything else reads as none. */
+export function mcpServerEntries(
+  value: unknown,
+): [string, Record<string, unknown>][] {
+  const table = asRecord(value);
+  if (table === null || Array.isArray(value)) {
+    return [];
+  }
+  return Object.entries(table).flatMap(([name, entry]) => {
+    const record = asRecord(entry);
+    return record === null || Array.isArray(entry) ? [] : [[name, record]];
+  });
+}
+
 /** More servers than this in one profile is a paste gone wrong, not a config. */
 export const MAX_MCP_SERVER_DEFINITIONS = 200;
 

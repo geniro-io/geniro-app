@@ -9,6 +9,7 @@ import { EmbeddingsModule } from '../embeddings/embeddings.module';
 import { KnowledgeModule } from '../knowledge/knowledge.module';
 import { LessonsModule } from '../lessons/lessons.module';
 import { MemoryModule } from '../memory/memory.module';
+import { McpRegistryModule } from '../mcp-registry/mcp-registry.module';
 import { PluginsModule } from '../plugins/plugins.module';
 import { ProjectsModule } from '../projects/projects.module';
 import { SchedulesModule } from '../schedules/schedules.module';
@@ -48,6 +49,7 @@ import { WsPresenceService } from './services/ws-presence.service';
     MemoryModule,
     KnowledgeModule,
     PluginsModule,
+    McpRegistryModule,
     EmbeddingsModule,
     ProjectsModule,
     BrowserModule,

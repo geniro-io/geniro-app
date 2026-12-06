@@ -13,6 +13,7 @@ apis/HandoffApi.ts
 apis/KnowledgeApi.ts
 apis/LabelInstructionsApi.ts
 apis/LessonsApi.ts
+apis/McpRegistryApi.ts
 apis/MemoriesApi.ts
 apis/PluginsApi.ts
 apis/ProjectsApi.ts

@@ -1,0 +1,229 @@
+import { realpath } from 'node:fs/promises';
+
+import { Injectable } from '@nestjs/common';
+
+import type { AgentMcpServerSource } from '../../agents/adapters/adapter.types';
+import { AgentAdapterRegistry } from '../../agents/services/agent-adapter.registry';
+import { AppSettingsSnapshotService } from '../../app-settings/services/app-settings-snapshot.service';
+import { ProjectDao } from '../../projects/dao/project.dao';
+import type { AgentKind } from '../../runs/runs.types';
+import type {
+  McpDiscoveredList,
+  McpDiscoveredServer,
+  McpDiscoveredSource,
+  McpMovedFrom,
+} from '../mcp-registry.types';
+import {
+  blockedReasonOf,
+  type CliMcpDefinition,
+  cliSignInOf,
+  discoveredKeyOf,
+  literalSecretsOf,
+  readCliMcpDefinition,
+  registryNameOf,
+} from '../utils/mcp-cli-definition';
+import { McpServerStoreService } from './mcp-server-store.service';
+
+/** One server found in the CLIs' configs, with its definition for a move. */
+export interface McpCandidate extends McpDiscoveredServer {
+  definition: CliMcpDefinition;
+  /** Each source's own definition, for Copy key to read its values. */
+  definitions: { source: McpDiscoveredSource; definition: CliMcpDefinition }[];
+  moved: boolean;
+}
+
+/**
+ * The MCP servers the user's CLIs define — each CLI and profile, at user scope
+ * and for every Geniro project's folder — merged by URL or command line. Reads
+ * only, through each adapter's own reader; a CLI's config is never written.
+ */
+@Injectable()
+export class McpDiscoveryService {
+  constructor(
+    private readonly adapters: AgentAdapterRegistry,
+    private readonly projects: ProjectDao,
+    private readonly store: McpServerStoreService,
+    private readonly settings: AppSettingsSnapshotService,
+  ) {}
+
+  async list(): Promise<McpDiscoveredList> {
+    const { candidates, unreadable } = await this.candidates();
+    return {
+      servers: candidates
+        .filter((candidate) => !candidate.moved)
+        .map(
+          ({ definition: _d, definitions: _ds, moved: _m, ...server }) => server,
+        ),
+      unreadable,
+    };
+  }
+
+  /** Every candidate, the ones already moved included (marked). */
+  async candidates(): Promise<{
+    candidates: McpCandidate[];
+    unreadable: McpDiscoveredList['unreadable'];
+  }> {
+    const projects = await this.projects.listAll();
+    const folders = projects.map((project) => project.folder);
+    const profiles = this.settings.read()?.settings.configProfiles ?? [];
+    const unreadable: McpDiscoveredList['unreadable'] = [];
+    const found: { source: McpDiscoveredSource; definition: CliMcpDefinition }[] =
+      [];
+    await Promise.all(
+      [...this.adapters.all()].map(async ([kind, adapter]) => {
+        const reads = [
+          { dir: null as string | null, name: null as string | null },
+          ...profiles
+            .filter((profile) => profile.agent === kind)
+            .map((profile) => ({ dir: profile.dir, name: profile.name })),
+        ];
+        let reason: string | null = null;
+        for (const profile of reads) {
+          const read = await adapter
+            .readMcpServerSources({ configDir: profile.dir, folders })
+            .catch((error: unknown) => ({
+              sources: [] as AgentMcpServerSource[],
+              unavailableReason: String(error),
+            }));
+          reason ??= read.unavailableReason;
+          for (const source of read.sources) {
+            const definition = readCliMcpDefinition(source.definition);
+            if (definition !== null) {
+              found.push({
+                source: sourceOf(kind, profile, source),
+                definition,
+              });
+            }
+          }
+        }
+        if (reason !== null && !found.some((f) => f.source.cli === kind)) {
+          unreadable.push({ cli: kind, reason });
+        }
+      }),
+    );
+
+    const byFolder = new Map<string, (typeof projects)[number]>();
+    for (const project of projects) {
+      byFolder.set(project.folder, project);
+    }
+    const moved = await this.movedSources();
+    const groups = new Map<string, typeof found>();
+    for (const entry of dedupeSources(found)) {
+      const key = discoveredKeyOf(entry.definition);
+      groups.set(key, [...(groups.get(key) ?? []), entry]);
+    }
+    const candidates: McpCandidate[] = [];
+    for (const [key, entries] of groups) {
+      const first = entries[0]!;
+      const sources = entries.map((entry) => entry.source);
+      const folderOnly = sources.every((source) => source.folder !== null);
+      const folder = folderOnly ? first.source.folder : null;
+      const project =
+        folder === null
+          ? null
+          : (byFolder.get(folder) ??
+            byFolder.get(await realpath(folder).catch(() => folder)) ??
+            null);
+      const name = registryNameOf(first.source.name);
+      const projectId = project?.id ?? null;
+      const destination =
+        folder === null ? 'global' : project === null ? 'no_project' : 'project';
+      const secrets = literalSecretsOf(first.definition);
+      candidates.push({
+        key,
+        name,
+        kind: first.definition.kind,
+        target:
+          first.definition.kind === 'remote'
+            ? (first.definition.url ?? '')
+            : [first.definition.command ?? '', ...(first.definition.args ?? [])]
+                .join(' ')
+                .trim(),
+        signIn: cliSignInOf(first.definition),
+        secretCount:
+          Object.keys(secrets.env).length + Object.keys(secrets.headers).length,
+        sources,
+        destination,
+        folder,
+        projectId,
+        projectName: project?.name ?? null,
+        blocked: blockedReasonOf(first.definition),
+        nameTaken:
+          destination === 'no_project'
+            ? false
+            : (await this.store.files(projectId).get(name)) !== null,
+        definition: first.definition,
+        definitions: entries,
+        moved: sources.some((source) => moved.has(movedKey(source))),
+      });
+    }
+    candidates.sort((a, b) => a.name.localeCompare(b.name));
+    return { candidates, unreadable };
+  }
+
+  /** Every CLI source a registry file says it was moved from, global and every project. */
+  private async movedSources(): Promise<Set<string>> {
+    const projects = await this.projects.listAll();
+    const lists = await Promise.all(
+      [null, ...projects.map((project) => project.id)].map((projectId) =>
+        this.store.files(projectId).list(),
+      ),
+    );
+    const keys = new Set<string>();
+    for (const stored of lists.flat()) {
+      for (const from of stored.value?.movedFrom ?? []) {
+        keys.add(movedKey(from));
+      }
+    }
+    return keys;
+  }
+}
+
+function sourceOf(
+  cli: AgentKind,
+  profile: { dir: string | null; name: string | null },
+  source: AgentMcpServerSource,
+): McpDiscoveredSource {
+  return {
+    cli,
+    profile: profile.dir,
+    profileName: profile.name,
+    scope: source.scope,
+    folder: source.folder,
+    name: source.name,
+    file: source.file,
+  };
+}
+
+/** A CLI that ignores its profile for MCP reads answers the same file under each; keep the first. */
+function dedupeSources<T extends { source: McpDiscoveredSource }>(
+  found: readonly T[],
+): T[] {
+  const seen = new Set<string>();
+  return found.filter(({ source }) => {
+    const key = JSON.stringify([
+      source.cli,
+      source.file,
+      source.scope,
+      source.folder,
+      source.name,
+    ]);
+    if (seen.has(key)) {
+      return false;
+    }
+    seen.add(key);
+    return true;
+  });
+}
+
+export function movedKey(
+  from: Pick<McpMovedFrom, 'cli' | 'profile' | 'scope' | 'folder' | 'name'>,
+): string {
+  return JSON.stringify([
+    from.cli,
+    from.profile,
+    from.scope,
+    from.folder ?? null,
+    from.name,
+  ]);
+}

@@ -31,7 +31,9 @@ import { MarkdownContent } from '../chats/markdown-content';
 import type { TargetTeam } from '../chats/target-select';
 import { useChatTotals } from '../chats/use-chat-totals';
 import { ErrorBanner } from '../components/error-banner';
-import { ExpandableTextarea } from '../components/expandable-textarea';
+import { LiveExpandableTextarea } from '../components/expandable-textarea';
+import { LiveInput } from '../components/live-text-fields';
+import { useOwnLiveValue } from '../components/live-value';
 import { PanelResizeHandle, usePanelWidth } from '../components/panel-resize';
 import { SideSheet } from '../components/side-sheet';
 import {
@@ -42,7 +44,6 @@ import {
 import { TabStrip } from '../components/tab-strip';
 import { Button } from '../components/ui/button';
 import { Dialog } from '../components/ui/dialog';
-import { Input } from '../components/ui/input';
 import { Menu, type MenuGroup } from '../components/ui/menu';
 import { MenuAnchorContext } from '../components/ui/menu-anchor';
 import { Spinner } from '../components/ui/spinner';
@@ -234,9 +235,9 @@ export function TaskDetail({
   }) => void;
 }): React.JSX.Element {
   const [editingTitle, setEditingTitle] = useState(false);
-  const [title, setTitle] = useState(task.title);
+  const title = useOwnLiveValue(task.title);
   const [editingBody, setEditingBody] = useState(false);
-  const [body, setBody] = useState(task.description ?? '');
+  const body = useOwnLiveValue(task.description ?? '');
   const bodyFieldRef = useRef<HTMLTextAreaElement | null>(null);
   const editorRef = useRef<HTMLDivElement | null>(null);
   /** Where the caret lands once the editor opens: a source offset, or null for its end. */
@@ -330,17 +331,15 @@ export function TaskDetail({
   ].filter((part): part is string => part !== null && part !== '');
 
   const titleNode = editingTitle ? (
-    <Input
+    <LiveInput
       autoFocus
       aria-label="Task title"
-      value={title}
-      onChange={(event) => {
-        setTitle(event.target.value);
-      }}
+      text={title}
       onBlur={() => {
         setEditingTitle(false);
-        if (title.trim() && title !== task.title) {
-          onSave({ title: title.trim() });
+        const typed = title.get();
+        if (typed.trim() && typed !== task.title) {
+          onSave({ title: typed.trim() });
         }
       }}
     />
@@ -493,11 +492,11 @@ export function TaskDetail({
   /** Opens the editor on the saved text, its caret at `caret` (null: the end). */
   const startEditing = (caret: number | null): void => {
     caretRef.current = caret;
-    setBody(task.description ?? '');
+    body.set(task.description ?? '');
     setEditingBody(true);
   };
   const cancelEditing = (): void => {
-    setBody(task.description ?? '');
+    body.set(task.description ?? '');
     setEditingBody(false);
   };
   /**
@@ -509,8 +508,9 @@ export function TaskDetail({
       return;
     }
     setEditingBody(false);
-    if (body !== (task.description ?? '')) {
-      onSave({ description: body });
+    const typed = body.get();
+    if (typed !== (task.description ?? '')) {
+      onSave({ description: typed });
     }
   }, []);
   useLayoutEffect(() => {
@@ -563,16 +563,15 @@ export function TaskDetail({
       onBlur={onEditorFocusOut}
       className="flex flex-col gap-[8px]">
       {/* ExpandableTextarea opens the same markdown editor in a wide dialog. */}
-      <ExpandableTextarea
+      <LiveExpandableTextarea
         id="task-description"
         fieldRef={bodyFieldRef}
-        value={body}
+        text={body}
         title="Description"
         rows={6}
         maxRows={18}
         placeholder="What should the agent do? Paste a screenshot or a file."
         onPaste={paste.onPaste}
-        onChange={setBody}
         onKeyDown={(event) => {
           if (event.key === 'Escape' && !event.nativeEvent.isComposing) {
             event.preventDefault();
@@ -603,7 +602,7 @@ export function TaskDetail({
           onMouseDown={keepFieldFocus}
           onClick={() => {
             setEditingBody(false);
-            onSave({ description: body });
+            onSave({ description: body.get() });
           }}>
           Save
         </Button>

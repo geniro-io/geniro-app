@@ -1,4 +1,4 @@
-import { createLiveValue } from '../chats/live-value';
+import { createLiveValue } from '../components/live-value';
 
 /** Moves on every team-library write this window makes: the daemon pushes nothing for teams. */
 export const teamLibraryWrites = createLiveValue(0);

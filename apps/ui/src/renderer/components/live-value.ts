@@ -1,4 +1,4 @@
-import { useSyncExternalStore } from 'react';
+import { useState, useSyncExternalStore } from 'react';
 
 /**
  * A value held outside React state, for one that changes far more often than
@@ -35,6 +35,16 @@ export function createLiveValue<T>(initial: T): LiveValue<T> {
       };
     },
   };
+}
+
+/** A store this component owns for its life, seeded once from `initial`. */
+export function useOwnLiveValue<T>(initial: T | (() => T)): LiveValue<T> {
+  const [store] = useState(() =>
+    createLiveValue(
+      typeof initial === 'function' ? (initial as () => T)() : initial,
+    ),
+  );
+  return store;
 }
 
 /** The whole value, for the one reader that draws it. */

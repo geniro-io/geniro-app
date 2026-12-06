@@ -1,9 +1,8 @@
 import {
   createLiveValue,
   type LiveValue,
-  useLiveValue,
   useLiveValueFact,
-} from './live-value';
+} from '../components/live-value';
 
 /**
  * The chat screen's composer text, held outside React state.
@@ -18,11 +17,6 @@ export type ComposerText = LiveValue<string>;
 
 export function createComposerText(initial = ''): ComposerText {
   return createLiveValue(initial);
-}
-
-/** The whole text, for the field that edits it. */
-export function useComposerTextValue(store: ComposerText): string {
-  return useLiveValue(store);
 }
 
 /**

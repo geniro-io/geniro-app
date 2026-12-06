@@ -54,7 +54,7 @@ import { COMPOSER_MAX_LINES } from './composer-card';
 import { PARKED_SEND_TITLE } from './follow-up-delivery';
 import type { HostedThread } from './hosted-thread';
 import type { LiveTextEvent } from './live-text';
-import { createLiveValue } from './live-value';
+import { createLiveValue } from '../components/live-value';
 import {
   AGENTS_PANEL_COLLAPSED_FLAG,
   revealInspectorTab,

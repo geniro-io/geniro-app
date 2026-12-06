@@ -1,12 +1,13 @@
 import { Paperclip } from 'lucide-react';
 import { type ComponentProps, type ReactNode, useRef, useState } from 'react';
 
+import { LiveTextarea } from '../components/live-text-fields';
 import { Textarea } from '../components/ui/textarea';
 import { cn } from '../components/ui/utils';
 import { AttachFilesButton } from './attach-files-button';
 import { AttachmentStrip } from './attachment-strip';
 import { COMPOSER_TEXTAREA_GROWTH } from './composer-card';
-import { type ComposerText, useComposerTextValue } from './composer-text';
+import type { ComposerText } from './composer-text';
 import { insertPastedFilePaths } from './paste-file-paths';
 import type { StagedAttachment } from './use-attachments';
 
@@ -115,7 +116,7 @@ export function MessageComposer({
     text === undefined ? (
       <Textarea {...fieldProps} data-slot="composer-field" onPaste={onPaste} />
     ) : (
-      <StoredTextarea
+      <LiveTextarea
         {...fieldProps}
         data-slot="composer-field"
         text={text}
@@ -251,25 +252,5 @@ export function MessageComposer({
         )}
       </div>
     </div>
-  );
-}
-
-function StoredTextarea({
-  text,
-  onChange,
-  ...props
-}: ComponentProps<typeof Textarea> & {
-  text: ComposerText;
-}): React.JSX.Element {
-  const value = useComposerTextValue(text);
-  return (
-    <Textarea
-      {...props}
-      value={value}
-      onChange={(event) => {
-        text.set(event.target.value);
-        onChange?.(event);
-      }}
-    />
   );
 }

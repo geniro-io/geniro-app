@@ -189,6 +189,29 @@ describe('applyTeamOverlay', () => {
     expect(withAllowed({})).toEqual(['notes']);
   });
 
+  it('a member registry override replaces the team’s, [] runs every registry server', () => {
+    const withRegistry = (overlay: TeamOverlay) =>
+      applyTeamOverlay(
+        {
+          ...TEAM,
+          members: [
+            { ...TEAM.members[0]!, mcpRegistryDisabled: ['global/notes'] },
+          ],
+        },
+        overlay,
+        'p1',
+      ).team.members[0]!.mcpRegistryDisabled;
+    expect(
+      withRegistry({
+        members: { lead: { mcpRegistryDisabled: ['project/p1/figma'] } },
+      }),
+    ).toEqual(['project/p1/figma']);
+    expect(
+      withRegistry({ members: { lead: { mcpRegistryDisabled: [] } } }),
+    ).toBeUndefined();
+    expect(withRegistry({})).toEqual(['global/notes']);
+  });
+
   it('an agent override keeps the member’s MCP switches', () => {
     const { team } = apply({
       members: { lead: { settings: { agent: 'codex' } } },
@@ -259,6 +282,7 @@ describe('overlayCounts', () => {
             settings: { model: 'opus', effort: 'max' },
             pool: [],
             mcpDisabled: [],
+            mcpRegistryDisabled: [],
             extraInstructions: 'x',
           },
         },
@@ -266,7 +290,7 @@ describe('overlayCounts', () => {
           { id: 'o', title: '', text: '', audience: 'everyone' },
         ],
       }),
-    ).toEqual({ overrides: 5, blocks: 1, notes: 1 });
+    ).toEqual({ overrides: 6, blocks: 1, notes: 1 });
   });
 });
 
@@ -286,6 +310,19 @@ describe('team overlay YAML', () => {
         reviewer: { mcpDisabled: [] },
       },
     });
+  });
+
+  it('keeps a member’s registry switches, [] included', () => {
+    const overlay = {
+      members: {
+        lead: { mcpRegistryDisabled: ['global/notes'] },
+        reviewer: { mcpRegistryDisabled: [] },
+      },
+    };
+
+    expect(parseTeamOverlayYaml(serializeTeamOverlayYaml(overlay))).toEqual(
+      overlay,
+    );
   });
 
   it('reads a file written with stage addenda, dropping them', () => {

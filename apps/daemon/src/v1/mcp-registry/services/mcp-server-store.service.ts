@@ -2,6 +2,7 @@ import { rm } from 'node:fs/promises';
 import { join } from 'node:path';
 
 import { Injectable } from '@nestjs/common';
+import { BadRequestException } from '@packages/common';
 
 import { environment } from '../../../environments';
 import {
@@ -82,7 +83,10 @@ export class McpServerStoreService {
       return join(this.root, MCP_GLOBAL_DIR);
     }
     if (!PROJECT_ID_RE.test(projectId)) {
-      throw new Error(`not a project id: ${projectId}`);
+      throw new BadRequestException(
+        'MCP_SERVER_SCOPE_INVALID',
+        `not a project id: ${projectId}`,
+      );
     }
     return join(this.root, MCP_PROJECTS_DIR, projectId);
   }

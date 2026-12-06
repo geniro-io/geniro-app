@@ -2114,14 +2114,6 @@ export class ClaudeAdapter extends AgentAdapter {
   }
 
   /**
-   * The profile's user-scope servers — `mcpServers` at the TOP of its
-   * `.claude.json`, and nothing else from that file, which holds the user's
-   * whole CLI state (their history, their account record, every project's
-   * settings). Read strictly, like a rewrite: the editor is about to offer a
-   * Save, and a document that cannot be written back is a reason now rather
-   * than a refusal after the user has typed.
-   */
-  /**
    * The profile's `.claude.json` (top-level `mcpServers`, and each folder's
    * own under `projects`) and the `.mcp.json` of every folder named or found
    * there.
@@ -2181,6 +2173,14 @@ export class ClaudeAdapter extends AgentAdapter {
     return { sources, unavailableReason: null };
   }
 
+  /**
+   * The profile's user-scope servers — `mcpServers` at the TOP of its
+   * `.claude.json`, and nothing else from that file, which holds the user's
+   * whole CLI state (their history, their account record, every project's
+   * settings). Read strictly, like a rewrite: the editor is about to offer a
+   * Save, and a document that cannot be written back is a reason now rather
+   * than a refusal after the user has typed.
+   */
   override async readMcpConfigDocument(input: {
     configDir: string | null;
   }): Promise<AgentMcpConfigDocument> {

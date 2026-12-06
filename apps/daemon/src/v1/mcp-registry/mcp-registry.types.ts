@@ -64,7 +64,7 @@ export const McpServerFileSchema = z
       .strictObject({ scopes: z.array(z.string().max(256)).max(50).optional() })
       .optional(),
     enabled: z.boolean().default(true),
-    movedFrom: z.array(McpMovedFromSchema).max(50).optional(),
+    movedFrom: z.array(McpMovedFromSchema).max(500).optional(),
   })
   .superRefine((server, ctx) => {
     if (server.kind === 'remote') {

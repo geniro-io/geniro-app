@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { realpath } from 'node:fs/promises';
 
 import { Injectable } from '@nestjs/common';
@@ -18,6 +19,7 @@ import {
   type CliMcpDefinition,
   cliSignInOf,
   discoveredKeyOf,
+  displayTargetOf,
   literalSecretsOf,
   readCliMcpDefinition,
   registryNameOf,
@@ -115,6 +117,22 @@ export class McpDiscoveryService {
       const key = discoveredKeyOf(entry.definition);
       groups.set(key, [...(groups.get(key) ?? []), entry]);
     }
+    for (const [key, entries] of [...groups]) {
+      if (entries.some((entry) => entry.source.folder === null)) {
+        continue;
+      }
+      const folders = new Set(entries.map((entry) => entry.source.folder!));
+      if (folders.size < 2) {
+        continue;
+      }
+      groups.delete(key);
+      for (const folder of folders) {
+        groups.set(
+          `${key}-${createHash('sha256').update(folder).digest('hex').slice(0, 8)}`,
+          entries.filter((entry) => entry.source.folder === folder),
+        );
+      }
+    }
     const candidates: McpCandidate[] = [];
     for (const [key, entries] of groups) {
       const first = entries[0]!;
@@ -140,12 +158,7 @@ export class McpDiscoveryService {
         key,
         name,
         kind: first.definition.kind,
-        target:
-          first.definition.kind === 'remote'
-            ? (first.definition.url ?? '')
-            : [first.definition.command ?? '', ...(first.definition.args ?? [])]
-                .join(' ')
-                .trim(),
+        target: displayTargetOf(first.definition),
         signIn: cliSignInOf(first.definition),
         secretCount:
           Object.keys(secrets.env).length + Object.keys(secrets.headers).length,

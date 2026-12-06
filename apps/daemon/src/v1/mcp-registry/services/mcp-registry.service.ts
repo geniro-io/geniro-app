@@ -1,4 +1,3 @@
-import { EntityManager } from '@mikro-orm/sqlite';
 import {
   Injectable,
   Logger,
@@ -8,8 +7,8 @@ import {
 import { BadRequestException, NotFoundException } from '@packages/common';
 import type { Subscription } from 'rxjs';
 
-import { ProjectDao } from '../../projects/dao/project.dao';
 import { ProjectEventBus } from '../../projects/services/project-events.bus';
+import { ProjectsService } from '../../projects/services/projects.service';
 import type {
   McpMoveResult,
   McpRegistryServer,
@@ -47,8 +46,7 @@ export class McpRegistryService implements OnModuleInit, OnModuleDestroy {
     private readonly store: McpServerStoreService,
     private readonly secrets: McpSecretsService,
     private readonly discovery: McpDiscoveryService,
-    private readonly projects: ProjectDao,
-    private readonly em: EntityManager,
+    private readonly projects: ProjectsService,
     private readonly events: McpRegistryEventBus,
     private readonly projectBus: ProjectEventBus,
   ) {}
@@ -85,7 +83,9 @@ export class McpRegistryService implements OnModuleInit, OnModuleDestroy {
     return {
       servers,
       projectDisabled:
-        projectId === null ? [] : await this.projectDisabled(projectId),
+        projectId === null
+          ? []
+          : await this.projects.mcpRegistryDisabled(projectId),
     };
   }
 
@@ -99,10 +99,17 @@ export class McpRegistryService implements OnModuleInit, OnModuleDestroy {
       await this.requireProject(projectId);
     }
     const { file, secrets } = fileOf(name, input, null);
-    const stored = await this.store
-      .files(projectId)
-      .write(name, mcpServerFileText(file), { baseHash: null, approve: true });
-    await this.putSecrets(mcpServerId(projectId, name), secrets);
+    const files = this.store.files(projectId);
+    const stored = await files.write(name, mcpServerFileText(file), {
+      baseHash: null,
+      approve: true,
+    });
+    try {
+      await this.putSecrets(mcpServerId(projectId, name), secrets);
+    } catch (error) {
+      await files.delete(name);
+      throw error;
+    }
     return this.wire(projectId, stored);
   }
 
@@ -121,7 +128,11 @@ export class McpRegistryService implements OnModuleInit, OnModuleDestroy {
       mcpServerFileText(file, current.text),
       { baseHash, approve: false },
     );
-    await this.putSecrets(mcpServerId(projectId, name), secrets);
+    await this.secrets.putSecrets(
+      mcpServerId(projectId, name),
+      secrets,
+      secretNamesOf(file),
+    );
     return this.wire(projectId, stored);
   }
 
@@ -192,10 +203,18 @@ export class McpRegistryService implements OnModuleInit, OnModuleDestroy {
           name: source.name,
         })),
       );
-      await files.write(candidate.name, mcpServerFileText(file), {
-        baseHash: null,
-        approve: true,
-      });
+      try {
+        await files.write(candidate.name, mcpServerFileText(file), {
+          baseHash: null,
+          approve: true,
+        });
+      } catch (error) {
+        if (!(error instanceof BadRequestException)) {
+          throw error;
+        }
+        result.skipped.push({ key, reason: error.message });
+        continue;
+      }
       result.moved.push(mcpServerId(projectId, candidate.name));
     }
     return result;
@@ -257,44 +276,29 @@ export class McpRegistryService implements OnModuleInit, OnModuleDestroy {
     projectId: string,
     names: readonly string[],
   ): Promise<string[]> {
-    const em = this.em.fork();
-    const project = await this.projects.getById(projectId, em);
-    if (project === null) {
-      throw new NotFoundException(
-        'PROJECT_NOT_FOUND',
-        `No project ${projectId}`,
-      );
-    }
-    const unique = [...new Set(names)].sort();
-    project.mcpRegistryDisabled =
-      unique.length === 0 ? null : JSON.stringify(unique);
-    await em.flush();
+    const stored = await this.projects.setMcpRegistryDisabled(projectId, names);
     this.events.publish({ scope: projectId });
-    return unique;
-  }
-
-  private async projectDisabled(projectId: string): Promise<string[]> {
-    const project = await this.projects.getById(projectId, this.em.fork());
-    return parseNames(project?.mcpRegistryDisabled ?? null);
+    return stored;
   }
 
   private async requireProject(projectId: string): Promise<string> {
-    const project = await this.projects.getById(projectId, this.em.fork());
-    if (project === null) {
-      throw new NotFoundException(
-        'PROJECT_NOT_FOUND',
-        `No project ${projectId}`,
-      );
-    }
-    return project.id;
+    return (await this.projects.get(projectId)).id;
   }
 
   private async dropIfProjectGone(projectId: string): Promise<void> {
-    if ((await this.projects.getById(projectId, this.em.fork())) !== null) {
+    const gone = await this.projects.get(projectId).then(
+      () => false,
+      (error: unknown) => {
+        if (error instanceof NotFoundException) {
+          return true;
+        }
+        throw error;
+      },
+    );
+    if (!gone) {
       return;
     }
-    const files = this.store.files(projectId);
-    const stored = await files.list().catch(() => []);
+    const stored = await this.store.files(projectId).list();
     for (const server of stored) {
       await this.secrets.delete(mcpServerId(projectId, server.key));
     }
@@ -444,18 +448,4 @@ function fileOf(
     ...(current?.movedFrom ? { movedFrom: current.movedFrom } : {}),
   };
   return { file, secrets };
-}
-
-function parseNames(stored: string | null): string[] {
-  if (stored === null) {
-    return [];
-  }
-  try {
-    const parsed: unknown = JSON.parse(stored);
-    return Array.isArray(parsed)
-      ? parsed.filter((name): name is string => typeof name === 'string')
-      : [];
-  } catch {
-    return [];
-  }
 }

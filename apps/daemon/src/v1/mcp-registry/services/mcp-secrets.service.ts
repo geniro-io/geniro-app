@@ -42,19 +42,46 @@ export class McpSecretsService {
     return bundle;
   }
 
-  /** Add or replace these values, keeping every other value the item holds. */
+  /**
+   * Add or replace these values. With `keep`, every other env and header
+   * value the item holds is dropped unless `keep` names it; an item left with
+   * nothing is deleted.
+   */
   async putSecrets(
     id: string,
     values: { env?: Record<string, string>; headers?: Record<string, string> },
+    keep?: { env: readonly string[]; headers: readonly string[] },
   ): Promise<void> {
     const current = (await this.read(id)) ?? {};
+    const kept = (
+      stored: Record<string, string> | undefined,
+      names: readonly string[] | undefined,
+    ): Record<string, string> =>
+      Object.fromEntries(
+        Object.entries(stored ?? {}).filter(
+          ([name]) => names === undefined || names.includes(name),
+        ),
+      );
     const next: McpSecretBundle = {
       ...current,
       secrets: {
-        env: { ...current.secrets?.env, ...values.env },
-        headers: { ...current.secrets?.headers, ...values.headers },
+        env: { ...kept(current.secrets?.env, keep?.env), ...values.env },
+        headers: {
+          ...kept(current.secrets?.headers, keep?.headers),
+          ...values.headers,
+        },
       },
     };
+    const { secrets, ...rest } = next;
+    if (
+      Object.keys(rest).length === 0 &&
+      Object.keys(secrets?.env ?? {}).length +
+        Object.keys(secrets?.headers ?? {}).length ===
+        0
+    ) {
+      await this.store.delete(id);
+      return;
+    }
     registerBundle(next);
     await this.store.write(
       id,

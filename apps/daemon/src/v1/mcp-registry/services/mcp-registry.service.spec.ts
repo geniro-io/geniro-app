@@ -90,7 +90,7 @@ function harness(home: string, list: FakeProject[]): Harness {
     projectDao,
     em,
     new McpRegistryEventBus(),
-    { allChanges: () => EMPTY } as unknown as ProjectEventBus,
+    { allChanges: () => EMPTY },
   );
   return {
     service,

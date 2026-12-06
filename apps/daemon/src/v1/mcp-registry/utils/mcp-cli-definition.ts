@@ -20,11 +20,14 @@ export interface CliMcpDefinition {
   keyFromEnvironment: boolean;
 }
 
-const SECRET_ENV =
-  /key|token|secret|passw|credential|auth|private|dsn|database_url|connection/i;
-const SECRET_HEADER = /authorization|token|key|secret|cookie|passw|auth/i;
+/** Env names whose values are settings, never keys; every other literal value is kept as a secret. */
+const PLAIN_ENV =
+  /^(?:NODE_ENV|LOG_LEVEL|DEBUG|PORT|HOST|TZ|LANG|LC_ALL|NO_COLOR|FORCE_COLOR|PYTHONUNBUFFERED)$/;
 /** `${VAR}` and the like: a value the CLI fills from its environment, not one written here. */
 const REFERENCE = /^\$\{[^}]+\}$|^\$[A-Za-z_][A-Za-z0-9_]*$/;
+const KEY_FLAG =
+  /^--?(?:api[-_]?key|access[-_]?token|token|secret|password|auth(?:orization)?)(?:=|$)/i;
+const KEY_PARAM = /key|token|secret|passw|auth|sig/i;
 
 function strings(value: unknown): Record<string, string> {
   if (typeof value !== 'object' || value === null || Array.isArray(value)) {
@@ -86,16 +89,20 @@ export function readCliMcpDefinition(
   return null;
 }
 
-export function isSecretValueName(
+/**
+ * Whether a value written in the CLI's config is a secret, kept only in the
+ * Keychain: every header value, and every env value but a known setting. A
+ * reference the CLI fills from its environment is no secret of the file's.
+ */
+export function isSecretValue(
   where: 'env' | 'header',
   name: string,
+  value: string,
 ): boolean {
-  return (where === 'env' ? SECRET_ENV : SECRET_HEADER).test(name);
-}
-
-/** A secret value the CLI's file itself holds, so Copy key can take it. */
-export function isLiteralSecret(value: string): boolean {
-  return value.length > 0 && !REFERENCE.test(value);
+  if (value.length === 0 || REFERENCE.test(value)) {
+    return false;
+  }
+  return where === 'header' || !PLAIN_ENV.test(name);
 }
 
 /** The secret values written in the definition, by where they go. */
@@ -105,9 +112,8 @@ export function literalSecretsOf(definition: CliMcpDefinition): {
 } {
   const pick = (where: 'env' | 'header', values: Record<string, string>) =>
     Object.fromEntries(
-      Object.entries(values).filter(
-        ([name, value]) =>
-          isSecretValueName(where, name) && isLiteralSecret(value),
+      Object.entries(values).filter(([name, value]) =>
+        isSecretValue(where, name, value),
       ),
     );
   return {
@@ -118,15 +124,14 @@ export function literalSecretsOf(definition: CliMcpDefinition): {
 
 export function cliSignInOf(definition: CliMcpDefinition): McpSignInMethod {
   if (definition.kind === 'remote') {
-    const keyed =
-      definition.keyFromEnvironment ||
-      Object.keys(definition.headers).some((name) =>
-        isSecretValueName('header', name),
-      );
-    return keyed ? 'header_key' : 'oauth';
+    return definition.keyFromEnvironment ||
+      Object.keys(definition.headers).length > 0
+      ? 'header_key'
+      : 'oauth';
   }
-  return Object.keys(definition.env).some((name) =>
-    isSecretValueName('env', name),
+  return Object.entries(definition.env).some(
+    ([name, value]) =>
+      isSecretValue('env', name, value) || REFERENCE.test(value),
   )
     ? 'env_secrets'
     : 'none';
@@ -144,9 +149,15 @@ export function registryFileOf(
       : Object.fromEntries(
           Object.entries(values).map(([key, value]) => [
             key,
-            isSecretValueName(where, key) ? { secret: true as const } : value,
+            isSecretValue(where, key, value)
+              ? { secret: true as const }
+              : value,
           ]),
         );
+  const headers = {
+    ...(definition.keyFromEnvironment ? { Authorization: '' } : {}),
+    ...definition.headers,
+  };
   const signIn = cliSignInOf(definition);
   return {
     name,
@@ -155,7 +166,17 @@ export function registryFileOf(
       ? {
           url: definition.url,
           transport: definition.transport,
-          headers: marked('header', definition.headers),
+          headers:
+            Object.keys(headers).length === 0
+              ? undefined
+              : Object.fromEntries(
+                  Object.entries(headers).map(([key, value]) => [
+                    key,
+                    value === '' || isSecretValue('header', key, value)
+                      ? { secret: true as const }
+                      : value,
+                  ]),
+                ),
         }
       : {
           command: definition.command,
@@ -189,13 +210,64 @@ export function registryNameOf(name: string): string {
   return cleaned.length > 0 ? cleaned : 'server';
 }
 
-/** Why a server cannot move, or null. */
+/** Why a server cannot move, or null: a catalog-only host, or a key written into its address or command line. */
 export function blockedReasonOf(definition: CliMcpDefinition): string | null {
-  if (definition.kind !== 'remote' || definition.url === undefined) {
+  if (definition.kind === 'command') {
+    return (definition.args ?? []).some((arg) => KEY_FLAG.test(arg))
+      ? 'Its command line holds a key, so Geniro does not copy it. Add it by hand with the key in a secret field.'
+      : null;
+  }
+  const url = parseUrl(definition.url);
+  if (url === null) {
     return null;
   }
+  const catalogOnly = MCP_BLOCKED_HOSTS[url.hostname];
+  if (catalogOnly !== undefined) {
+    return catalogOnly;
+  }
+  return url.username !== '' ||
+    url.password !== '' ||
+    [...url.searchParams.keys()].some((key) => KEY_PARAM.test(key))
+    ? 'Its address holds a key, so Geniro does not copy it. Add it by hand with the key in a header.'
+    : null;
+}
+
+/** The URL or command line to show, with any key in an address masked. */
+export function displayTargetOf(definition: CliMcpDefinition): string {
+  if (definition.kind === 'command') {
+    const parts = [definition.command ?? '', ...(definition.args ?? [])];
+    return parts
+      .map((part, index) =>
+        KEY_FLAG.test(part)
+          ? part.replace(/=.*$/, '=•••')
+          : index > 0 &&
+              /^--?[^=]+$/.test(parts[index - 1]!) &&
+              KEY_FLAG.test(parts[index - 1]!)
+            ? '•••'
+            : part,
+      )
+      .join(' ')
+      .trim();
+  }
+  const url = parseUrl(definition.url);
+  if (url === null) {
+    return definition.url ?? '';
+  }
+  if (url.username !== '' || url.password !== '') {
+    url.username = '•••';
+    url.password = '';
+  }
+  for (const key of [...url.searchParams.keys()]) {
+    if (KEY_PARAM.test(key)) {
+      url.searchParams.set(key, '•••');
+    }
+  }
+  return url.toString();
+}
+
+function parseUrl(value: string | undefined): URL | null {
   try {
-    return MCP_BLOCKED_HOSTS[new URL(definition.url).hostname] ?? null;
+    return value === undefined ? null : new URL(value);
   } catch {
     return null;
   }

@@ -2087,15 +2087,8 @@ export class CursorAcpAdapter extends AgentAdapter {
   }
 
   /**
-   * The user-scope servers — `mcpServers` of `~/.cursor/mcp.json`, the file
-   * the ACP sessions read beside the project's own. The profile is ignored, as
-   * every MCP read of this CLI ignores it: the file is the HOME directory's
-   * (measured — a fresh `CURSOR_CONFIG_DIR` still loads it), so ignoring it
-   * keeps the editor and the turns describing one file.
-   */
-  /**
-   * `~/.cursor/mcp.json` and each folder's project `.cursor/mcp.json`. The
-   * profile is ignored, as every MCP read of this CLI ignores it (see
+   * `~/.cursor/mcp.json` and the project `.cursor/mcp.json` each folder loads
+   * (its repository root's), named under that folder. The profile is ignored, as every MCP read of this CLI ignores it (see
    * {@link readMcpConfigDocument}).
    */
   override async readMcpServerSources(input: {
@@ -2115,19 +2108,27 @@ export class CursorAcpAdapter extends AgentAdapter {
       }
     };
     await read(this.userMcpConfigFile(), 'user', null);
-    const roots = new Set(
-      input.folders.map((folder) => cursorProjectRoot(folder)),
-    );
-    for (const root of roots) {
+    for (const folder of new Set(input.folders)) {
       await read(
-        join(root, CURSOR_HOME_DIR_NAME, CURSOR_MCP_CONFIG_NAME),
+        join(
+          cursorProjectRoot(folder),
+          CURSOR_HOME_DIR_NAME,
+          CURSOR_MCP_CONFIG_NAME,
+        ),
         'project',
-        root,
+        folder,
       );
     }
     return { sources, unavailableReason: null };
   }
 
+  /**
+   * The user-scope servers — `mcpServers` of `~/.cursor/mcp.json`, the file
+   * the ACP sessions read beside the project's own. The profile is ignored, as
+   * every MCP read of this CLI ignores it: the file is the HOME directory's
+   * (measured — a fresh `CURSOR_CONFIG_DIR` still loads it), so ignoring it
+   * keeps the editor and the turns describing one file.
+   */
   override async readMcpConfigDocument(): Promise<AgentMcpConfigDocument> {
     const file = this.userMcpConfigFile();
     const read = await readConfigForRewrite(file);

@@ -235,6 +235,51 @@ describe('McpRegistrySettings', () => {
     });
   });
 
+  it('draws a field error in the add dialog only once there is one', async () => {
+    await renderPage();
+
+    await press(buttonIn(document.body, 'Add server'));
+    expect(document.querySelectorAll('[data-slot="field-error"]')).toHaveLength(
+      0,
+    );
+
+    const buttons = [...document.querySelectorAll('button')].filter(
+      (button) => button.textContent?.trim() === 'Add server',
+    );
+    await press(buttons.at(-1));
+
+    const errors = document.querySelectorAll('[data-slot="field-error"]');
+    expect(errors.length).toBeGreaterThan(0);
+    expect(api.addMcpRegistryServer).not.toHaveBeenCalled();
+  });
+
+  it('moves a server whose folder has no project to the global list from its own button', async () => {
+    api.listDiscoveredMcpServers.mockResolvedValue({
+      servers: [
+        aFound({
+          key: 'k-loose',
+          name: 'reporter',
+          destination: 'no_project',
+          folder: '/Users/me/scratch',
+        }),
+      ],
+      unreadable: [],
+    });
+    await renderPage();
+
+    const row = rowOf('[data-mcp-key="k-loose"]');
+    expect(buttonIn(row, 'Move to Geniro')).toBeUndefined();
+    await press(buttonIn(row, 'Move to global list'));
+
+    expect(api.moveDiscoveredMcpServers).toHaveBeenCalledWith({
+      mcpMoveRequestDto: {
+        keys: ['k-loose'],
+        toGlobal: true,
+        profiles: PROFILES,
+      },
+    });
+  });
+
   it('draws a blocked server with its reason, no Move and no notes about moving it', async () => {
     await renderPage();
 

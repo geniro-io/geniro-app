@@ -119,7 +119,7 @@ export function McpServerDialog({
             aria-invalid={shown.name !== undefined}
             onChange={(event) => update({ name: event.target.value })}
           />
-          <FieldError>{shown.name}</FieldError>
+          <DraftError message={shown.name} />
         </Field>
 
         <Field label="Kind">
@@ -145,7 +145,7 @@ export function McpServerDialog({
                 aria-invalid={shown.url !== undefined}
                 onChange={(event) => update({ url: event.target.value })}
               />
-              <FieldError>{shown.url}</FieldError>
+              <DraftError message={shown.url} />
             </Field>
 
             <Field label="Sign-in">
@@ -170,7 +170,7 @@ export function McpServerDialog({
                       update({ headerName: event.target.value })
                     }
                   />
-                  <FieldError>{shown.headerName}</FieldError>
+                  <DraftError message={shown.headerName} />
                 </Field>
                 <Field label="Key" htmlFor="mcp-server-key">
                   <SecretField
@@ -181,7 +181,7 @@ export function McpServerDialog({
                       update({ headerValue: event.target.value })
                     }
                   />
-                  <FieldError>{shown.headerValue}</FieldError>
+                  <DraftError message={shown.headerValue} />
                 </Field>
               </>
             ) : null}
@@ -198,7 +198,7 @@ export function McpServerDialog({
                 aria-invalid={shown.command !== undefined}
                 onChange={(event) => update({ command: event.target.value })}
               />
-              <FieldError>{shown.command}</FieldError>
+              <DraftError message={shown.command} />
             </Field>
 
             <Field
@@ -223,7 +223,7 @@ export function McpServerDialog({
                   onRemove={() => removeEnv(row.id)}
                 />
               ))}
-              <FieldError>{shown.env}</FieldError>
+              <DraftError message={shown.env} />
               <div>
                 <Button
                   type="button"
@@ -252,6 +252,17 @@ export function McpServerDialog({
         </div>
       </div>
     </Dialog>
+  );
+}
+
+/** A field's error, drawn only when there is one, so an empty slot never widens the gap between fields. */
+function DraftError({
+  message,
+}: {
+  message: string | undefined;
+}): React.JSX.Element | null {
+  return message === undefined ? null : (
+    <FieldError className="mt-0">{message}</FieldError>
   );
 }
 

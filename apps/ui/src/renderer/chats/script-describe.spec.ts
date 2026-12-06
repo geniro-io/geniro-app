@@ -214,42 +214,48 @@ describe('summarizeCall — the file rows a code-mode script runs', () => {
       size: 1,
     }));
 
-  it('names the file a Read call read, by its name and the lines it returned', () => {
+  const readOf = (startLine: number, endLine: number, totalLines: number) =>
+    JSON.stringify({
+      path: '/work/src/app.ts',
+      content: '…',
+      startLine,
+      endLine,
+      totalLines,
+      truncated: endLine < totalLines,
+    });
+
+  it('names the file a Read call read, by its name and how many lines it has', () => {
     const told = summarizeCall(
-      call(
-        'Read',
-        { file_path: '/work/src/app.ts' },
-        JSON.stringify({
-          path: '/work/src/app.ts',
-          content: 'export {};',
-          startLine: 1,
-          endLine: 120,
-          totalLines: 340,
-          truncated: false,
-        }),
-      ),
+      call('Read', { file_path: '/work/src/app.ts' }, readOf(1, 120, 120)),
     );
     expect(told.kind).toBe('read');
     expect(told.phrase).toBe('Read file: app.ts');
     expect(told.note).toBe('120 lines');
   });
 
-  it('marks a Read answer that was cut short', () => {
-    const told = summarizeCall(
-      call(
-        'Read',
-        { file_path: 'big.log' },
-        JSON.stringify({
-          path: '/work/big.log',
-          content: '…',
-          startLine: 1,
-          endLine: 2000,
-          totalLines: 90000,
-          truncated: true,
-        }),
-      ),
-    );
-    expect(told.note).toBe('2000 lines (truncated)');
+  it('names the window of lines a Read call read out of the whole file', () => {
+    expect(
+      summarizeCall(
+        call(
+          'Read',
+          { file_path: 'app.ts', offset: 10, limit: 5 },
+          readOf(10, 14, 3000),
+        ),
+      ).note,
+    ).toBe('lines 10–14 of 3000');
+    expect(
+      summarizeCall(
+        call('Read', { file_path: 'big.log' }, readOf(1, 2000, 90000)),
+      ).note,
+    ).toBe('lines 1–2000 of 90000');
+  });
+
+  it('says a Read window past the end of the file found no lines', () => {
+    expect(
+      summarizeCall(
+        call('Read', { file_path: 'app.ts', offset: 50 }, readOf(50, 49, 40)),
+      ).note,
+    ).toBe('no lines from 50 of 40');
   });
 
   it('names the folder a LS call listed, with its entries', () => {

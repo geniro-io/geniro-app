@@ -386,6 +386,41 @@ describe('fs bridge — limits', () => {
     expect(result.read).toBeLessThan(bigFiles);
   }, 60_000);
 
+  it('reads a window of a file larger than the budget, refuses a window past it in a way the script catches, and reads on', async () => {
+    const fx = await fixture();
+    const line = `${'b'.repeat(1023)}\n`;
+    const lines = Math.ceil((SCRIPT_LIMITS.readBytes + MIB) / line.length);
+    await writeFile(join(fx.root, 'huge.log'), line.repeat(lines));
+    const { server, codeMode } = build(true);
+    lendFilesSink(codeMode, fx.root);
+
+    const reply = await executeCall(
+      server,
+      `
+        const head = await fs.read('huge.log', { offset: 1, limit: 3 });
+        let refused = null;
+        try {
+          await fs.read('huge.log', { limit: ${lines} });
+        } catch (err) {
+          refused = err.message;
+        }
+        const after = await fs.read('notes.txt', { limit: 1 });
+        return { head: head.content.length, total: head.totalLines, refused, after: after.content };
+      `,
+    );
+
+    const answer = executeAnswerOf(reply);
+    expect(answer.error).toBeUndefined();
+    expect(answer.result).toEqual({
+      head: 3 * 1023 + 2,
+      total: lines,
+      refused: expect.stringContaining(
+        `passed their limit of ${SCRIPT_LIMITS.readBytes / MIB} MB read (readBytes)`,
+      ) as unknown,
+      after: 'line 1',
+    });
+  }, 60_000);
+
   it('cuts a grep at maxResults and says it was truncated', async () => {
     const fx = await fixture();
     const { server, codeMode } = build(true);

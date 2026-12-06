@@ -345,6 +345,31 @@ describe('ScriptSandbox', () => {
     });
   });
 
+  it('reads a describe asked with the namespace written in, as the same function', async () => {
+    const described: string[] = [];
+    const outcome = await sandbox.run({
+      code: "return [fs.describe('fs.read'), fs.describe('read')];",
+      namespaces: [
+        GENIRO,
+        {
+          name: 'fs',
+          functions: ['read'],
+          describes: { read: 'fs.read(path)' },
+        },
+      ],
+      limits: SCRIPT_LIMITS,
+      onCall: () => Promise.resolve({ ok: true, value: null }),
+      onLog: () => {},
+      onDescribe: (namespace, name) => described.push(`${namespace}.${name}`),
+      signal: new AbortController().signal,
+    });
+    expect(outcome).toEqual({
+      ok: true,
+      value: ['fs.read(path)', 'fs.read(path)'],
+    });
+    expect(described).toEqual(['fs.read', 'fs.read']);
+  });
+
   it('leaves a namespace it was not given undefined', async () => {
     const { outcome } = run('return typeof fs;');
     expect(await outcome).toEqual({ ok: true, value: 'undefined' });

@@ -21,7 +21,7 @@ import {
 import { FilesCapability } from './files.capability';
 
 const MIB = 1024 * 1024;
-const READ_MAX_FILE_BYTES = 8 * MIB;
+const BUDGET_BYTES = 8 * MIB;
 const LIST_MAX_ENTRIES = 1000;
 const GLOB_MAX_RESULTS = 1000;
 
@@ -137,10 +137,8 @@ function rowOf(h: Harness, name: string, args: unknown[]) {
 }
 
 describe('fs.read', () => {
-  it('refuses a folder, a file that is not text and a file over the size limit, each with its own message', async () => {
-    const h = await harness({
-      'big.log': Buffer.alloc(READ_MAX_FILE_BYTES + 1, 'a'),
-    });
+  it('refuses a folder and a file that is not text, each with its own message', async () => {
+    const h = await harness();
 
     expect(await refusalOf(h, 'read', ['src'])).toBe(
       'src is a folder; fs.list reads a folder',
@@ -148,10 +146,24 @@ describe('fs.read', () => {
     expect(await refusalOf(h, 'read', ['bin.dat'])).toBe(
       'bin.dat is not a text file',
     );
-    expect(await refusalOf(h, 'read', ['big.log'])).toBe(
-      'big.log is larger than 8 MB; fs.grep finds lines in it',
-    );
     expect(h.charge).not.toHaveBeenCalled();
+  });
+
+  it('reads a window of a file larger than the whole read budget, charging only the window', async () => {
+    const line = `${'a'.repeat(1023)}\n`;
+    const lines = Math.ceil((BUDGET_BYTES + MIB) / line.length);
+    const h = await harness({ 'big.log': line.repeat(lines) });
+
+    const read = (await answer(h, 'read', [
+      'big.log',
+      { offset: 1, limit: 3 },
+    ])) as { content: string; totalLines: number; truncated: boolean };
+
+    expect(read.content).toBe(Array(3).fill('a'.repeat(1023)).join('\n'));
+    expect(read.totalLines).toBe(lines);
+    expect(read.truncated).toBe(true);
+    expect(h.charge).toHaveBeenCalledTimes(1);
+    expect(h.charge.mock.calls[0]?.[0]).toBeLessThan(4 * 1024);
   });
 
   it('returns the lines from offset for limit lines, and says lines follow', async () => {

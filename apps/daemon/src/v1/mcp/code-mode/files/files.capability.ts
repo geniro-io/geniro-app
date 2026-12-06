@@ -1,5 +1,7 @@
-import { readdir, readFile, stat } from 'node:fs/promises';
+import { createReadStream } from 'node:fs';
+import { open, readdir, stat } from 'node:fs/promises';
 import { basename, dirname, join } from 'node:path';
+import { createInterface } from 'node:readline';
 
 import { Injectable } from '@nestjs/common';
 
@@ -24,8 +26,6 @@ import {
 } from './search-files';
 
 const READ_DEFAULT_LINES = 2000;
-/** A larger file is not read whole; `fs.grep` finds lines in it. */
-const READ_MAX_FILE_BYTES = 8 * 1024 * 1024;
 /** How far into a file a NUL byte marks it as not text. */
 const BINARY_SNIFF_BYTES = 8000;
 const LIST_MAX_ENTRIES = 1000;
@@ -108,6 +108,55 @@ function stringOption(
   return value;
 }
 
+/** Whether a file's first bytes hold a NUL, as a binary file's do. */
+async function looksBinary(path: string): Promise<boolean> {
+  const handle = await open(path, 'r');
+  try {
+    const head = Buffer.alloc(BINARY_SNIFF_BYTES);
+    const { bytesRead } = await handle.read(head, 0, BINARY_SNIFF_BYTES, 0);
+    return head.subarray(0, bytesRead).includes(0);
+  } finally {
+    await handle.close();
+  }
+}
+
+/**
+ * The `count` lines from `startLine` and the file's line count, read as a
+ * stream so a file of any size costs only its window in memory. A window
+ * larger than a whole script's budget is refused as soon as it grows past it.
+ */
+async function lineWindow(
+  path: string,
+  startLine: number,
+  count: number,
+  scope: ScriptCallScope,
+): Promise<{ lines: string[]; totalLines: number }> {
+  const stream = createReadStream(path, { encoding: 'utf8' });
+  const reader = createInterface({ input: stream, crlfDelay: Infinity });
+  const lines: string[] = [];
+  let totalLines = 0;
+  let bytes = 0;
+  try {
+    for await (const line of reader) {
+      totalLines += 1;
+      if (totalLines >= startLine && lines.length < count) {
+        lines.push(line);
+        bytes += Buffer.byteLength(line) + 1;
+        if (bytes > SCRIPT_LIMITS.readBytes) {
+          scope.charge(bytes);
+        }
+      }
+      if (scope.signal.aborted) {
+        throw new ScriptCapabilityError('the script was stopped');
+      }
+    }
+  } finally {
+    reader.close();
+    stream.destroy();
+  }
+  return { lines, totalLines };
+}
+
 /** Hand the value to the script, counted against its read budget. */
 function charged<T>(scope: ScriptCallScope, value: T): T {
   scope.charge(Buffer.byteLength(JSON.stringify(value)));
@@ -168,7 +217,7 @@ export class FilesCapability implements ScriptCapability {
       signature:
         'fs.read(path: string, options?: {offset?: number; limit?: number}): Promise<{path: string; content: string; startLine: number; endLine: number; totalLines: number; truncated: boolean}>',
       summary: `a text file's lines: \`offset\` is the first line (1-based), \`limit\` how many (${READ_DEFAULT_LINES} when not given); \`truncated\` says lines follow.`,
-      description: `Resolves with the lines asked for, joined by newlines, and the real path read. Throws for a folder (fs.list reads one), a file that is not text, or one over ${READ_MAX_FILE_BYTES / (1024 * 1024)} MB (fs.grep finds lines in it).`,
+      description: `Resolves with the lines asked for, joined by newlines, and the real path read. A file of any size is read a window at a time; only the lines handed back count against the script's budget. Throws for a folder (fs.list reads one) or a file that is not text.`,
       prepare: (args, folder): PreparedScriptCall => {
         const path = pathArg('read', args[0]);
         const options = optionsArg('read', args[1], ['offset', 'limit']);
@@ -195,38 +244,29 @@ export class FilesCapability implements ScriptCapability {
           },
           run: async (scope) => {
             const real = await readablePath(path, await scope.roots());
-            const found = await stat(real);
-            if (found.isDirectory()) {
+            if ((await stat(real)).isDirectory()) {
               throw new ScriptCapabilityError(
                 `${path} is a folder; fs.list reads a folder`,
               );
             }
-            if (found.size > READ_MAX_FILE_BYTES) {
-              throw new ScriptCapabilityError(
-                `${path} is larger than ${READ_MAX_FILE_BYTES / (1024 * 1024)} MB; fs.grep finds lines in it`,
-              );
-            }
-            const bytes = await readFile(real);
-            if (bytes.subarray(0, BINARY_SNIFF_BYTES).includes(0)) {
+            if (await looksBinary(real)) {
               throw new ScriptCapabilityError(`${path} is not a text file`);
             }
-            const lines = bytes.toString('utf8').split('\n');
-            if (lines.at(-1) === '') {
-              lines.pop();
-            }
             const startLine = offset ?? 1;
-            const shown = lines.slice(
-              startLine - 1,
-              startLine - 1 + (limit ?? READ_DEFAULT_LINES),
+            const { lines, totalLines } = await lineWindow(
+              real,
+              startLine,
+              limit ?? READ_DEFAULT_LINES,
+              scope,
             );
-            const endLine = startLine - 1 + shown.length;
+            const endLine = startLine - 1 + lines.length;
             return charged(scope, {
               path: real,
-              content: shown.join('\n'),
+              content: lines.join('\n'),
               startLine,
               endLine,
-              totalLines: lines.length,
-              truncated: endLine < lines.length,
+              totalLines,
+              truncated: endLine < totalLines,
             });
           },
         };

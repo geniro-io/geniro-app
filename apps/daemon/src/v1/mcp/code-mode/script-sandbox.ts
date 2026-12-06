@@ -256,7 +256,8 @@ function start(QuickJS, { code, source, open, namespaces, limits }) {
       fn.dispose();
     }
     const describe = vm.newFunction('describe', (nameHandle) => {
-      const name = nameHandle === undefined ? '' : String(dump(nameHandle));
+      const asked = nameHandle === undefined ? '' : String(dump(nameHandle));
+      const name = asked.startsWith(ns + '.') ? asked.slice(ns.length + 1) : asked;
       post({ t: 'describe', ns, name });
       const text = Object.prototype.hasOwnProperty.call(describes, name)
         ? describes[name]

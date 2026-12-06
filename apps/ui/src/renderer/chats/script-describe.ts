@@ -298,12 +298,22 @@ function fieldList(
   return Array.isArray(list) ? list : null;
 }
 
-/** The lines a fs read returned: its range, or the file's total without one. */
-function linesRead(read: Record<string, unknown>): number | null {
-  if (typeof read.startLine === 'number' && typeof read.endLine === 'number') {
-    return Math.max(0, read.endLine - read.startLine + 1);
+/** What a fs read returned: the whole file's line count, or the window of it read. */
+function readNote(read: Record<string, unknown>): string | null {
+  const { startLine, endLine, totalLines } = read;
+  if (
+    typeof startLine !== 'number' ||
+    typeof endLine !== 'number' ||
+    typeof totalLines !== 'number'
+  ) {
+    return null;
   }
-  return typeof read.totalLines === 'number' ? read.totalLines : null;
+  if (startLine === 1 && endLine === totalLines) {
+    return counted(totalLines, 'line');
+  }
+  return endLine < startLine
+    ? `no lines from ${startLine} of ${totalLines}`
+    : `lines ${startLine}–${endLine} of ${totalLines}`;
 }
 
 /** A fs answer's count, marked when the answer was cut short. */
@@ -483,12 +493,11 @@ const DESCRIBERS: Readonly<Record<string, Describer>> = {
   Read: (input, answer) => {
     const read = recordOf(answer);
     const path = str(input.file_path) ?? str(read?.path);
-    const lines = read === null ? null : linesRead(read);
     return {
       kind: 'read',
       phrase:
         path === null ? 'Read file' : `Read file: ${clip(fileName(path))}`,
-      note: lines === null ? null : fsNote(counted(lines, 'line'), read),
+      note: read === null ? null : readNote(read),
     };
   },
   LS: (input, answer) => {

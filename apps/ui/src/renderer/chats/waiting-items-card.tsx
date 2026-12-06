@@ -351,9 +351,6 @@ function MemoryItem({
           saving={editor.saving}
           error={editor.formError}
           submitLabel="Save"
-          onChange={(value) =>
-            editor.setEditing({ ...editing, value, vouched: [] })
-          }
           onSubmit={() => void editor.submit()}
           onCancel={editor.close}
         />

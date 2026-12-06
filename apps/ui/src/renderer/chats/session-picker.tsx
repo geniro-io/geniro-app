@@ -16,6 +16,7 @@ import {
   SearchField,
   SearchResultList,
   SearchSnippet,
+  useSearchQuery,
 } from '../components/search-panel';
 import { Dialog } from '../components/ui/dialog';
 import { Select } from '../components/ui/select';
@@ -86,6 +87,7 @@ export function SessionPicker({
   const identities = React.useContext(AgentIdentityContext);
   const agentName = agentShortName(identities, agent);
   const rows = listing?.sessions ?? [];
+  const queryText = useSearchQuery(query, onQueryChange);
 
   return (
     <Dialog
@@ -147,8 +149,7 @@ export function SessionPicker({
             className="min-w-[12rem] flex-1"
             label="Search sessions"
             placeholder="Search by what was said, or by folder…"
-            value={query}
-            onValueChange={onQueryChange}
+            query={queryText}
           />
         </div>
 

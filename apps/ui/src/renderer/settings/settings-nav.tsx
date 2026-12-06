@@ -2,6 +2,11 @@ import { ChevronLeft, ChevronRight } from 'lucide-react';
 import type * as React from 'react';
 
 import { CountBadge } from '../components/count-badge';
+import {
+  type LiveValue,
+  useLiveValue,
+  useLiveValueFact,
+} from '../components/live-value';
 import { SearchField } from '../components/search-panel';
 import { cn } from '../components/ui/utils';
 import type { CatalogEntry } from './settings-catalog';
@@ -23,9 +28,9 @@ export interface SettingsNavProps {
   countTitles: Partial<Record<SettingsSection, string>>;
   /** The phone list's value at the right ("3 ready", "On"). */
   values: Partial<Record<SettingsSection, string>>;
-  query: string;
-  onQueryChange: (query: string) => void;
-  results: readonly CatalogEntry[];
+  query: LiveValue<string>;
+  /** The settings a search text finds; the list reads it as the text is typed. */
+  resultsOf: (query: string) => readonly CatalogEntry[];
   onPick: (entry: CatalogEntry) => void;
   resultCount: (entry: CatalogEntry) => number;
   /** The phone list's back press, to More. */
@@ -42,7 +47,8 @@ export function settingPath(entry: CatalogEntry): string {
  * page of its own, reached from More.
  */
 export function SettingsNav(props: SettingsNavProps): React.JSX.Element {
-  const { narrow, sectionOpen, onBack, query, onQueryChange } = props;
+  const { narrow, sectionOpen, onBack, query } = props;
+  const searching = useLiveValueFact(query, (text) => text.trim() !== '');
   return (
     <nav
       aria-label="Settings sections"
@@ -68,8 +74,7 @@ export function SettingsNav(props: SettingsNavProps): React.JSX.Element {
         </h1>
       </header>
       <SearchField
-        value={query}
-        onValueChange={onQueryChange}
+        query={query}
         label="Search settings"
         placeholder="Search settings"
         clearable
@@ -77,11 +82,7 @@ export function SettingsNav(props: SettingsNavProps): React.JSX.Element {
         inputClassName="h-[30px] max-sm:h-[34px]"
       />
       <div className="flex min-h-0 flex-1 flex-col overflow-y-auto pb-[12px]">
-        {query.trim() === '' ? (
-          <SectionList {...props} />
-        ) : (
-          <SearchResults {...props} />
-        )}
+        {searching ? <SearchResults {...props} /> : <SectionList {...props} />}
       </div>
     </nav>
   );
@@ -166,10 +167,12 @@ function SectionList({
 }
 
 function SearchResults({
-  results,
+  query,
+  resultsOf,
   onPick,
   resultCount,
 }: SettingsNavProps): React.JSX.Element {
+  const results = resultsOf(useLiveValue(query));
   if (results.length === 0) {
     return (
       <p

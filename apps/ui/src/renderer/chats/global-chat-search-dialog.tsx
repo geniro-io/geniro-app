@@ -13,6 +13,7 @@ import {
   SearchField,
   SearchResultList,
   SearchSnippet,
+  useSearchQuery,
 } from '../components/search-panel';
 import { Dialog } from '../components/ui/dialog';
 import { Row, RowText } from '../components/ui/row';
@@ -99,6 +100,7 @@ export function GlobalChatSearchDialog({
     [hits],
   );
   const pullRequests = useThreadPullRequests(runs);
+  const queryText = useSearchQuery(query, setQuery);
 
   return (
     <Dialog
@@ -124,8 +126,7 @@ export function GlobalChatSearchDialog({
         <SearchField
           label="Search all chats"
           placeholder="Words you remember"
-          value={query}
-          onValueChange={setQuery}
+          query={queryText}
           autoFocus
           className="shrink-0"
         />

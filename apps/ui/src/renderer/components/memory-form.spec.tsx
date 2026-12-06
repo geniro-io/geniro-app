@@ -1,9 +1,11 @@
 // @vitest-environment jsdom
-import { act, useState } from 'react';
+import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, describe, expect, it, type Mock, vi } from 'vitest';
 
 import { MEMORY_PROJECTS, MEMORY_TEAMS } from '../__fixtures__/memories';
+import type * as fieldModule from './field';
+import { createLiveValue, type LiveValue } from './live-value';
 import {
   MEMORY_BODY_MAX_BYTES,
   MEMORY_TITLE_MAX_CHARS,
@@ -13,6 +15,19 @@ import {
   scopeSelectValue,
   teamSlugOfScope,
 } from './memory-form';
+
+const renders = vi.hoisted(() => ({ field: 0 }));
+
+vi.mock('./field', async (importOriginal) => {
+  const actual = await importOriginal<typeof fieldModule>();
+  return {
+    ...actual,
+    Field: (props: Parameters<typeof actual.Field>[0]) => {
+      renders.field += 1;
+      return actual.Field(props);
+    },
+  };
+});
 
 (
   globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
@@ -41,7 +56,7 @@ const VALID: MemoryFormValue = {
 interface Spies {
   onSubmit: Mock<() => void>;
   onCancel: Mock<() => void>;
-  latest: { value: MemoryFormValue };
+  store: LiveValue<MemoryFormValue>;
 }
 
 function render(
@@ -55,33 +70,25 @@ function render(
   const spies: Spies = {
     onSubmit: vi.fn<() => void>(),
     onCancel: vi.fn<() => void>(),
-    latest: { value: initial },
+    store: createLiveValue(initial),
   };
-  function Harness(): React.JSX.Element {
-    const [value, setValue] = useState(initial);
-    return (
+  container = document.createElement('div');
+  document.body.appendChild(container);
+  root = createRoot(container);
+  act(() => {
+    root!.render(
       <MemoryForm
-        value={value}
+        value={spies.store}
         projects={MEMORY_PROJECTS}
         teams={MEMORY_TEAMS}
         scopeLocked={props.locked ?? false}
         saving={props.saving ?? false}
         error={props.error ?? null}
         submitLabel="Save note"
-        onChange={(next) => {
-          spies.latest.value = next;
-          setValue(next);
-        }}
         onSubmit={spies.onSubmit}
         onCancel={spies.onCancel}
-      />
+      />,
     );
-  }
-  container = document.createElement('div');
-  document.body.appendChild(container);
-  root = createRoot(container);
-  act(() => {
-    root!.render(<Harness />);
   });
   return { el: container, spies };
 }
@@ -207,14 +214,22 @@ describe('MemoryForm', () => {
     expect(spies.onCancel).toHaveBeenCalledTimes(2);
   });
 
-  it('reports the typed title and note through onChange', () => {
+  it('keeps the typed title and note in its store', () => {
     const { el, spies } = render(VALID);
     type(titleField(el), 'New title');
     type(bodyField(el), 'New note');
-    expect(spies.latest.value).toMatchObject({
+    expect(spies.store.get()).toMatchObject({
       title: 'New title',
       body: 'New note',
     });
+  });
+
+  it('leaves the other fields alone while the title and note are typed', () => {
+    const { el } = render(VALID);
+    const before = renders.field;
+    type(titleField(el), 'New title');
+    type(bodyField(el), 'New note');
+    expect(renders.field).toBe(before);
   });
 
   it('offers the four memory types, each with a line saying what it holds, and reports the chosen one', () => {
@@ -241,32 +256,32 @@ describe('MemoryForm', () => {
       options.map((option) => option.getAttribute('aria-pressed')),
     ).toEqual(['false', 'false', 'true', 'false']);
     act(() => options[0]!.click());
-    expect(spies.latest.value.type).toBe('project');
+    expect(spies.store.get().type).toBe('project');
   });
 
   it('maps Global to a null project and a project to its id', () => {
     const { el, spies } = render({ ...VALID, projectId: 'project-billing' });
     pick(el, 0, 'Global');
-    expect(spies.latest.value.projectId).toBeNull();
+    expect(spies.store.get().projectId).toBeNull();
     pick(el, 0, 'Website');
-    expect(spies.latest.value.projectId).toBe('project-website');
+    expect(spies.store.get().projectId).toBe('project-website');
   });
 
   it('files a note under a team and clears the project, and back', () => {
     const { el, spies } = render({ ...VALID, projectId: 'project-billing' });
     pick(el, 0, 'Review crew');
-    expect(spies.latest.value).toMatchObject({
+    expect(spies.store.get()).toMatchObject({
       projectId: null,
       teamSlug: 'review-crew',
     });
     pick(el, 0, 'Website');
-    expect(spies.latest.value).toMatchObject({
+    expect(spies.store.get()).toMatchObject({
       projectId: 'project-website',
       teamSlug: null,
     });
     pick(el, 0, 'Release train');
     pick(el, 0, 'Global');
-    expect(spies.latest.value).toMatchObject({
+    expect(spies.store.get()).toMatchObject({
       projectId: null,
       teamSlug: null,
     });

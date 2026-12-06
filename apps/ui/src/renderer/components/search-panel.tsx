@@ -1,11 +1,18 @@
 import { Search, X } from 'lucide-react';
 import type * as React from 'react';
+import { useEffect } from 'react';
 
 import { EmptyState } from './empty-state';
+import { LiveInput } from './live-text-fields';
+import {
+  type LiveValue,
+  useLiveValueFact,
+  useOwnLiveValue,
+} from './live-value';
 import { NoteBox } from './note-box';
-import { Input } from './ui/input';
 import { Spinner } from './ui/spinner';
 import { cn } from './ui/utils';
+import { useLatestCallback } from './use-latest-callback';
 
 /**
  * A search field, a scrolling list of results, and the quote that says WHY a
@@ -25,10 +32,33 @@ import { cn } from './ui/utils';
  * list fetched from somewhere can be loading, unanswerable, empty, or short.
  */
 
-/** A search box with its magnifier — the caller places it. */
+/**
+ * A search box's text as a store, for an owner that keeps the search in its own
+ * state: the box redraws alone while it is typed, and `onChange` hears every
+ * change. A `query` the owner sets from outside replaces the text.
+ */
+export function useSearchQuery(
+  query: string,
+  onChange: (query: string) => void,
+): LiveValue<string> {
+  const text = useOwnLiveValue(query);
+  const notify = useLatestCallback(onChange, []);
+  useEffect(() => {
+    if (text.get() !== query) {
+      text.set(query);
+    }
+  }, [query, text]);
+  useEffect(() => text.subscribe(() => notify(text.get())), [notify, text]);
+  return text;
+}
+
+/**
+ * A search box with its magnifier — the caller places it. Its text lives in
+ * `query`, so a key redraws this field alone; the list it filters subscribes
+ * to `query` itself.
+ */
 export function SearchField({
-  value,
-  onValueChange,
+  query,
   label,
   placeholder,
   className,
@@ -36,8 +66,7 @@ export function SearchField({
   autoFocus,
   clearable = false,
 }: {
-  value: string;
-  onValueChange: (value: string) => void;
+  query: LiveValue<string>;
   /** Accessible name — every caller searches something different. */
   label: string;
   placeholder: string;
@@ -47,6 +76,7 @@ export function SearchField({
   /** Draws a clear button inside the field while it holds text. */
   clearable?: boolean;
 }): React.JSX.Element {
+  const empty = useLiveValueFact(query, (value) => value === '');
   return (
     <label
       data-slot="search-field"
@@ -55,7 +85,8 @@ export function SearchField({
         className="pointer-events-none absolute left-[10px] size-[14px] text-hint"
         aria-hidden="true"
       />
-      <Input
+      <LiveInput
+        text={query}
         aria-label={label}
         className={cn(
           'bg-card pl-[32px] shadow-none',
@@ -63,17 +94,15 @@ export function SearchField({
           inputClassName,
         )}
         placeholder={placeholder}
-        value={value}
-        onChange={(event) => onValueChange(event.target.value)}
         autoFocus={autoFocus}
       />
-      {clearable && value !== '' ? (
+      {clearable && !empty ? (
         <button
           type="button"
           data-slot="search-field-clear"
           title="Clear the search"
           aria-label="Clear the search"
-          onClick={() => onValueChange('')}
+          onClick={() => query.set('')}
           className="absolute right-[6px] flex size-[20px] items-center justify-center rounded-md text-hint transition-colors duration-fast ease-standard hover:bg-accent hover:text-foreground focus-outline">
           <X aria-hidden="true" className="size-[13px]" />
         </button>

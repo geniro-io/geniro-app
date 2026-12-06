@@ -10,6 +10,7 @@ import {
   AgentConfigList,
   type AgentConfigListProps,
 } from './agent-config-list';
+import { useOwnLiveValue } from './live-value';
 
 /** Nothing has been asked, or the CLI could not answer. */
 const NO_UPDATE_INFO: CliUpdateState = {
@@ -79,9 +80,7 @@ function AgentConfigListDemo(
   const [open, setOpen] = useState<Partial<Record<CliKind, boolean>>>({
     claude: true,
   });
-  const [binaryPaths, setBinaryPaths] = useState<
-    Partial<Record<CliKind, string>>
-  >({});
+  const binaryPaths = useOwnLiveValue<Partial<Record<CliKind, string>>>({});
   return (
     <div className="w-[420px]">
       <AgentConfigList
@@ -92,7 +91,7 @@ function AgentConfigListDemo(
         }
         binaryPaths={binaryPaths}
         onBinaryPathChange={(kind, value) =>
-          setBinaryPaths((prev) => ({ ...prev, [kind]: value }))
+          binaryPaths.set((prev) => ({ ...prev, [kind]: value }))
         }
       />
     </div>

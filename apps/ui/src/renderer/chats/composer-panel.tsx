@@ -1,7 +1,7 @@
 import { Check, ChevronRight } from 'lucide-react';
 import * as React from 'react';
 
-import { SearchField } from '../components/search-panel';
+import { SearchField, useSearchQuery } from '../components/search-panel';
 import { BottomSheet } from '../components/ui/bottom-sheet';
 import {
   Menu,
@@ -339,6 +339,23 @@ function drillLevels(
  * as a bottom sheet, one above the other, and a row with a second level drills
  * into it.
  */
+/** A pane's filter field, its text kept by the field so that typing redraws the field alone. */
+function PaneSearch({
+  search,
+}: {
+  search: NonNullable<PanelPane['search']>;
+}): React.JSX.Element {
+  const text = useSearchQuery(search.value, search.onValueChange);
+  return (
+    <SearchField
+      label={search.label}
+      placeholder={search.placeholder}
+      query={text}
+      className="h-[34px]"
+    />
+  );
+}
+
 export function ComposerPanel({
   open,
   onClose,
@@ -434,13 +451,7 @@ export function ComposerPanel({
           )}
           {search === undefined ? null : (
             <div className="mb-[4px] border-b border-border">
-              <SearchField
-                label={search.label}
-                placeholder={search.placeholder}
-                value={search.value}
-                onValueChange={search.onValueChange}
-                className="h-[34px]"
-              />
+              <PaneSearch search={search} />
             </div>
           )}
           {sections.map((section, index) => (
@@ -490,13 +501,7 @@ export function ComposerPanel({
             )}>
             {pane.search === undefined ? null : (
               <div className="-mx-[4px] mb-[4px] border-b border-border px-[4px]">
-                <SearchField
-                  label={pane.search.label}
-                  placeholder={pane.search.placeholder}
-                  value={pane.search.value}
-                  onValueChange={pane.search.onValueChange}
-                  className="h-[34px]"
-                />
+                <PaneSearch search={pane.search} />
               </div>
             )}
             {pane.sections.map((section, sectionIndex) => (

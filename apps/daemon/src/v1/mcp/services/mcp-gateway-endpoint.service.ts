@@ -132,10 +132,12 @@ export class McpGatewayEndpointService {
     ): boolean => client.getServerCapabilities()?.[what] !== undefined;
 
     server.setRequestHandler(ListToolsRequestSchema, async () => {
-      if (!listsTools) {
-        return { tools: [] };
-      }
       return via(async (client) => {
+        // Still reached in code mode: the CLI's listing at start is what
+        // records the server as reached (its CLI copy goes off from then on).
+        if (!listsTools) {
+          return { tools: [] };
+        }
         if (!offers(client, 'tools')) {
           return { tools: [] };
         }

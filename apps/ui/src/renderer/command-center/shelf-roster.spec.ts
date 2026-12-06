@@ -102,24 +102,33 @@ describe('rosterPullRequestGroupsOf', () => {
         [card('a', [row(1, true)], monitorsOpen, over)],
         open,
         new Map(),
-      )[0]!.status;
+      )[0]!.status?.status;
 
     expect(statusOf(2)).toBe('monitoring');
     expect(statusOf(0)).toBe('completed');
     expect(statusOf(2, { awaiting: 'question' })).toBe('needs-input');
   });
 
-  it('carries the thread’s open monitor count on its group', () => {
+  it('carries what the thread waits on, so its status reads as its chat header says it', () => {
     const open = new Map([resolved(1, 'open')]);
-    const monitorsOf = (monitorsOpen: number) =>
+    const readingOf = (
+      monitorsOpen: number,
+      over: Record<string, unknown> = {},
+    ) =>
       rosterPullRequestGroupsOf(
-        [card('a', [row(1, true)], monitorsOpen)],
+        [card('a', [row(1, true)], monitorsOpen, over)],
         open,
         new Map(),
-      )[0]!.monitors;
+      )[0]!.status;
 
-    expect(monitorsOf(2)).toBe(2);
-    expect(monitorsOf(0)).toBe(0);
+    expect(readingOf(2)?.monitors).toBe(2);
+    expect(readingOf(0)?.monitors).toBe(0);
+    expect(readingOf(0, { awaiting: 'approval' })?.awaiting).toBe('approval');
+    expect(readingOf(0, { shellsOpen: 3 })?.commands).toBe(3);
+    expect(
+      readingOf(0, { status: 'running', activity: 'waiting on 2 sub-agents' })
+        ?.activity,
+    ).toBe('waiting on 2 sub-agents');
   });
 
   it('leaves out an opened pull request the host could not be asked about', () => {

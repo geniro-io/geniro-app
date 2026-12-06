@@ -65,9 +65,9 @@ import { folderName } from './directory-select';
 import { formatRelativeTime } from './relative-time';
 import { accountConfigDir } from './run-profile';
 import {
-  awaitingPhrase,
   type RowAwaiting,
   type RunStatusKind,
+  threadStatusPhrase,
 } from './run-status';
 import type { SystemChatSource } from './system-chat';
 import type { SystemChatAction } from './system-chat-actions';
@@ -255,12 +255,14 @@ function pillReadingOf({
   archived,
   commands,
   monitors,
+  activity,
 }: {
   status: RunStatusKind;
   awaiting: RowAwaiting | null;
   archived: boolean;
   commands: number;
   monitors: number;
+  activity: string | null;
 }): PillReading {
   if (archived) {
     return {
@@ -272,15 +274,17 @@ function pillReadingOf({
       settled: false,
     };
   }
+  const label = threadStatusPhrase({
+    status,
+    awaiting,
+    commands,
+    monitors,
+    activity,
+  });
   switch (status) {
     case 'needs-input':
       return {
-        label:
-          awaiting === 'continue'
-            ? capitalised(awaitingPhrase('continue'))
-            : awaiting === 'approval'
-              ? 'Needs your approval'
-              : 'Needs your answer',
+        label,
         icon: MessageCircleQuestion,
         glyphClass: 'text-attention',
         spin: false,
@@ -289,7 +293,7 @@ function pillReadingOf({
       };
     case 'failed':
       return {
-        label: 'Failed',
+        label,
         icon: CircleX,
         glyphClass: 'text-destructive',
         spin: false,
@@ -298,7 +302,7 @@ function pillReadingOf({
       };
     case 'completed':
       return {
-        label: 'Done',
+        label,
         icon: Check,
         glyphClass: 'text-success',
         spin: false,
@@ -307,7 +311,7 @@ function pillReadingOf({
       };
     case 'cancelled':
       return {
-        label: 'Stopped',
+        label,
         icon: Square,
         glyphClass: 'text-hint',
         spin: false,
@@ -317,7 +321,7 @@ function pillReadingOf({
     case 'held':
       if (commands > 0) {
         return {
-          label: `Waiting on ${commands === 1 ? 'a command' : `${commands} commands`}`,
+          label,
           icon: Pause,
           glyphClass: 'text-muted-foreground',
           spin: false,
@@ -325,10 +329,10 @@ function pillReadingOf({
           settled: false,
         };
       }
-      return workingPill();
+      return workingPill(label);
     case 'monitoring':
       return {
-        label: `Waiting on ${monitors > 1 ? `${monitors} monitors` : 'a monitor'}`,
+        label,
         icon: Timer,
         glyphClass: 'text-info',
         spin: false,
@@ -336,21 +340,20 @@ function pillReadingOf({
         settled: false,
       };
     case 'running':
-      return workingPill();
+      return workingPill(label);
     case 'pending':
-      return quietPill('Pending', Clock, 'text-muted-foreground');
     case 'queued':
-      return quietPill('Queued', Clock, 'text-muted-foreground');
+      return quietPill(label, Clock, 'text-muted-foreground');
     case 'untracked':
-      return quietPill('Untracked', EyeOff, 'text-warning');
+      return quietPill(label, EyeOff, 'text-warning');
     case 'skipped':
-      return quietPill('Skipped', Square, 'text-hint');
+      return quietPill(label, Square, 'text-hint');
   }
 }
 
-function workingPill(): PillReading {
+function workingPill(label: string): PillReading {
   return {
-    label: 'Running',
+    label,
     icon: Loader2,
     glyphClass: 'text-info',
     spin: true,
@@ -372,10 +375,6 @@ function quietPill(
     ground: 'none',
     settled: false,
   };
-}
-
-function capitalised(text: string): string {
-  return text.length === 0 ? text : text[0]!.toUpperCase() + text.slice(1);
 }
 
 /**
@@ -822,6 +821,7 @@ export function ChatHeader({
   onTogglePanel,
   commandsRunning = 0,
   monitorsOpen = 0,
+  activity = null,
   archived = false,
   onUnarchive,
   onSearch,
@@ -910,6 +910,8 @@ export function ChatHeader({
   commandsRunning?: number;
   /** Monitors this run waits on. */
   monitorsOpen?: number;
+  /** The daemon's activity phrase for the run, which names a wait on sub-agents. */
+  activity?: string | null;
   /** An archived thread: no where, faces or panel buttons; an Unarchive button instead. */
   archived?: boolean;
   onUnarchive?: () => void;
@@ -962,6 +964,7 @@ export function ChatHeader({
     archived,
     commands: commandsRunning,
     monitors: monitorsOpen,
+    activity,
   });
   const menuTrigger = React.useRef<HTMLButtonElement | null>(null);
   const [menuOpen, setMenuOpen] = React.useState(false);

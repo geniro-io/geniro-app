@@ -9,6 +9,7 @@ import { useNarrowViewport } from '../components/use-narrow-viewport';
 import { plainMarkdownText } from './brief-text';
 import { type LiveValue, useLiveValue } from './live-value';
 import { formatDateTime, formatRelativeTime } from './relative-time';
+import { threadStatusPhrase } from './run-status';
 import {
   CallGlyph,
   MonitorGlyph,
@@ -46,7 +47,11 @@ const GROUPS: readonly { status: ThreadStatus; title: string; rail: string }[] =
   [
     { status: 'waiting', title: 'Waiting on you', rail: 'border-warning/50' },
     { status: 'working', title: 'Working', rail: 'border-success/50' },
-    { status: 'monitoring', title: 'On a monitor', rail: 'border-info/50' },
+    {
+      status: 'monitoring',
+      title: threadStatusPhrase({ status: 'monitoring' }),
+      rail: 'border-info/50',
+    },
   ];
 
 /**

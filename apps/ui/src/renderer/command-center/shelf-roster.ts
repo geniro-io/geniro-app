@@ -39,8 +39,13 @@ export function rosterPullRequestGroupsOf(
           {
             id: card.run.id,
             name: nameOf(card, identities),
-            status: runRowStatus(card.run),
-            monitors: card.run.monitorsOpen ?? 0,
+            status: {
+              status: runRowStatus(card.run),
+              awaiting: card.run.awaiting,
+              commands: card.run.shellsOpen,
+              monitors: card.run.monitorsOpen,
+              activity: card.run.activity,
+            },
             results,
           },
         ];

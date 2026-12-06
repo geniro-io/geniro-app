@@ -74,7 +74,7 @@ describe('ChatHeader', () => {
   it('shows the sidebar identity — label + status — and hides the date while running', () => {
     const el = render(<ChatHeader {...baseProps} />);
     expect(el.querySelector('h2')?.textContent).toBe('Review team');
-    expect(el.textContent).toContain('Running');
+    expect(el.textContent).toContain('Working');
     expect(el.querySelector('svg.animate-spin')).not.toBeNull();
     expect(el.textContent).not.toContain('1m');
     // The working directory moved to the composer's folder chip — the header

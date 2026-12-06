@@ -28,7 +28,7 @@ import {
 } from './composer-shelf';
 import type { GoalsActions } from './goals-list';
 import { QueueSummary } from './queued-strip';
-import { RUN_STATUS_META } from './run-status';
+import { threadStatusPhrase } from './run-status';
 import type { ShellRun } from './shell-activity';
 import type { AgentTaskRow } from './task-payload';
 import { TimelineChip } from './timeline-tab';
@@ -519,14 +519,13 @@ describe('ThreadPullRequestChips with groups', () => {
           {
             id: 'a',
             name: 'Many',
-            status: 'monitoring',
-            monitors: 3,
+            status: { status: 'monitoring', monitors: 3 },
             results: [result(1, 'open')],
           },
           {
             id: 'b',
             name: 'Unknown count',
-            status: 'monitoring',
+            status: { status: 'monitoring' },
             results: [result(2, 'open')],
           },
         ]}
@@ -538,7 +537,7 @@ describe('ThreadPullRequestChips with groups', () => {
       [
         ...document.querySelectorAll('[data-slot="pull-request-group-status"]'),
       ].map((status) => status.textContent),
-    ).toEqual(['on 3 monitors', 'on a monitor']);
+    ).toEqual(['On 3 monitors', 'On a monitor']);
   });
 
   it('draws each thread’s own status beside its name, and none without one', async () => {
@@ -549,13 +548,13 @@ describe('ThreadPullRequestChips with groups', () => {
           {
             id: 'a',
             name: 'Monitored',
-            status: 'monitoring',
+            status: { status: 'monitoring' },
             results: [result(1, 'open')],
           },
           {
             id: 'b',
             name: 'Done',
-            status: 'completed',
+            status: { status: 'completed' },
             results: [result(2, 'open')],
           },
           {
@@ -585,15 +584,19 @@ describe('ThreadPullRequestChips with groups', () => {
       null,
       null,
     ]);
-    expect(statuses[0]!.textContent).toBe('on a monitor');
-    expect(statuses[1]!.textContent).toBe(RUN_STATUS_META.completed.label);
+    expect(statuses[0]!.textContent).toBe('On a monitor');
+    expect(statuses[1]!.textContent).toBe(
+      threadStatusPhrase({ status: 'completed' }),
+    );
   });
 
   it('draws nothing when every thread’s list is empty', () => {
     const el = mount(
       <ThreadPullRequestChips
         results={[]}
-        groups={[{ id: 'a', name: 'A', status: 'running', results: [] }]}
+        groups={[
+          { id: 'a', name: 'A', status: { status: 'running' }, results: [] },
+        ]}
       />,
     );
     expect(el.querySelector('[data-slot="thread-pull-requests"]')).toBeNull();

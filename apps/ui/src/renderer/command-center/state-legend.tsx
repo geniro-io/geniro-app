@@ -1,5 +1,6 @@
 import { cva } from 'class-variance-authority';
 
+import { threadStatusPhrase } from '../chats/run-status';
 import type { ThreadAttention } from '../components/thread-labels';
 import { cn } from '../components/ui/utils';
 
@@ -21,7 +22,7 @@ const LEGEND_TEXT: Record<LegendState, string> = {
   blocked: 'Blocked',
   question: 'Question',
   working: 'Working',
-  monitoring: 'On a monitor',
+  monitoring: threadStatusPhrase({ status: 'monitoring' }),
   quiet: 'Quiet',
 };
 

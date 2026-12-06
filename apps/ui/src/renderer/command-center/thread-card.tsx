@@ -12,7 +12,11 @@ import {
 
 import type { ProfileColor } from '../../shared/contracts';
 import { plainPreview } from '../chats/brief-text';
-import { RunStatusIcon, type RunStatusKind } from '../chats/run-status';
+import {
+  RunStatusIcon,
+  type RunStatusKind,
+  threadStatusPhrase,
+} from '../chats/run-status';
 import { AttentionBar } from '../components/attention-bar';
 import { CARD_HOVER_CLASS } from '../components/card-hover';
 import {
@@ -161,18 +165,21 @@ export function threadCardHeight(view: {
 }
 
 export const THREAD_STATUS_TEXT: Record<ThreadCardStatus, string> = {
-  working: 'Working',
-  monitoring: 'On a monitor',
+  working: threadStatusPhrase({ status: 'running' }),
+  monitoring: threadStatusPhrase({ status: 'monitoring' }),
   waiting: 'Waiting on you',
-  idle: 'Idle',
-  failed: 'Failed',
-  done: 'Done',
+  idle: threadStatusPhrase({ status: 'completed' }),
+  failed: threadStatusPhrase({ status: 'failed' }),
+  done: threadStatusPhrase({ status: 'completed' }),
 };
+
+/** The chip of a thread the manager awaits a reply from — a state only the board knows. */
+export const AWAITING_REPLY_TEXT = 'Awaiting reply';
 
 export const ATTENTION_TEXT: Record<ThreadAttention, string> = {
   blocked: 'Blocked',
   working: 'Working',
-  monitoring: 'On a monitor',
+  monitoring: THREAD_STATUS_TEXT.monitoring,
   question: 'Question',
   quiet: 'Quiet',
   inactive: 'Inactive a day+',
@@ -288,7 +295,7 @@ function glyphStatusOf(
   statusText: string,
   glyph: RunStatusKind | null,
 ): RunStatusKind | null {
-  if ((attention === 'working' || attention === 'monitoring') && glyph) {
+  if (glyph !== null) {
     return glyph;
   }
   if (attention === 'monitoring') {
@@ -319,7 +326,7 @@ function ThreadGlyph({
   statusText: string;
   glyph: RunStatusKind | null;
 }): React.JSX.Element {
-  if (attention === 'working' && statusText === 'Awaiting reply') {
+  if (attention === 'working' && statusText === AWAITING_REPLY_TEXT) {
     return (
       <Pause
         aria-hidden="true"

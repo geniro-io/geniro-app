@@ -3549,7 +3549,7 @@ describe('Chats sidebar badges stay honest for runs you are not watching', () =>
     expect(rowStatus(secondRow())).toBe('needs-input');
     expect(rowStatus(secondRow())).not.toBe('running');
     // …and which kind of answer is wanted, which the label alone cannot say.
-    expect(secondRow().textContent).toContain('waiting for your answer');
+    expect(secondRow().textContent).toContain('needs your answer');
 
     // Answered: the daemon clears it explicitly, and the badge goes back to the
     // row's own status rather than staying blamed on the user.
@@ -3596,7 +3596,7 @@ describe('Chats sidebar badges stay honest for runs you are not watching', () =>
     // phrase comes with it, which is the half that used to be missing: it was
     // published as an activity string, and the activity plane is events-only.
     expect(rowStatus(secondRow())).toBe('needs-input');
-    expect(secondRow().textContent).toContain('waiting for your answer');
+    expect(secondRow().textContent).toContain('needs your answer');
 
     await act(async () => {
       emitRunStatus({ runId: 'r2', status: null, activity: 'running Bash' });
@@ -3903,7 +3903,7 @@ describe('Chats — the system notifications a thread earns', () => {
       kind: 'question',
       runId: 'r2',
       title: 'Second chat',
-      body: 'Waiting for your answer.',
+      body: 'Needs your answer.',
     });
   });
 
@@ -17949,7 +17949,7 @@ describe('Chats — what the status badge says the run is doing', () => {
     await clickRun(container, 'My chat');
 
     expect(headerStatus(container)).not.toContain('Needs your answer');
-    expect(headerStatus(container)).toContain('Running');
+    expect(headerStatus(container)).toContain('Working');
   });
 
   it('never shows completed while the live plane is still streaming', async () => {
@@ -17960,7 +17960,7 @@ describe('Chats — what the status badge says the run is doing', () => {
     const { client, emitRunStatus } = makeClient();
     const container = await mount(client);
     await clickRun(container, 'My chat');
-    expect(headerStatus(container)).toContain('Running');
+    expect(headerStatus(container)).toContain('Working');
 
     await act(async () => {
       emitRunStatus({ runId: 'r1', status: 'completed', activity: null });
@@ -17968,7 +17968,7 @@ describe('Chats — what the status badge says the run is doing', () => {
 
     // The row now holds `completed`; the badge must not repeat it, because no
     // terminal item has arrived and the turn is still in flight.
-    expect(headerStatus(container)).toContain('Running');
+    expect(headerStatus(container)).toContain('Working');
     expect(headerStatus(container)).not.toContain('Completed');
   });
 });

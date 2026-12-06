@@ -287,21 +287,24 @@ describe('statusTextOf', () => {
     );
     expect(
       statusTextOf(card({ awaiting: 'approval' }), 'waiting', 'blocked'),
-    ).toBe('Needs approval');
+    ).toBe('Needs your approval');
     expect(
       statusTextOf(card({ awaiting: 'question' }), 'waiting', 'question'),
-    ).toBe('Question for you');
+    ).toBe('Needs your answer');
     expect(statusTextOf(card({ awaitingReply: true }), 'idle', 'working')).toBe(
       'Awaiting reply',
     );
     expect(
       statusTextOf(
-        card({ awaitingReply: true, column: 'working' }),
+        card({ awaitingReply: true, column: 'working', status: 'running' }),
         'working',
         'working',
       ),
     ).toBe('Working');
-    expect(statusTextOf(card({}), 'idle', 'quiet')).toBe('Idle');
+    expect(statusTextOf(card({}), 'idle', 'quiet')).toBe('Done');
+    expect(statusTextOf(card({ status: 'cancelled' }), 'idle', 'quiet')).toBe(
+      'Stopped',
+    );
   });
 
   it('says what a working thread waits on when its agent only waits, as the sidebar does', () => {

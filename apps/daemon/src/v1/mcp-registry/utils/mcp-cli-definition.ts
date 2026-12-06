@@ -23,8 +23,8 @@ export interface CliMcpDefinition {
 /** Env names whose values are settings, never keys; every other literal value is kept as a secret. */
 const PLAIN_ENV =
   /^(?:NODE_ENV|LOG_LEVEL|DEBUG|PORT|HOST|TZ|LANG|LC_ALL|NO_COLOR|FORCE_COLOR|PYTHONUNBUFFERED)$/;
-/** `${VAR}` and the like: a value the CLI fills from its environment, not one written here. */
-const REFERENCE = /^\$\{[^}]+\}$|^\$[A-Za-z_][A-Za-z0-9_]*$/;
+/** `${VAR}` and the like, anywhere in a value: the CLI fills it from its environment, so the file holds no key. */
+const REFERENCE = /\$\{[^}]+\}|\$[A-Za-z_][A-Za-z0-9_]*/;
 const KEY_FLAG =
   /^--?(?:api[-_]?key|access[-_]?token|token|secret|password|auth(?:orization)?)(?:=|$)/i;
 const KEY_PARAM = /key|token|secret|passw|auth|sig/i;

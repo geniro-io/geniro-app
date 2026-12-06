@@ -4,7 +4,11 @@ import {
   type OnModuleDestroy,
   type OnModuleInit,
 } from '@nestjs/common';
-import { BadRequestException, NotFoundException } from '@packages/common';
+import {
+  BadRequestException,
+  ConflictException,
+  NotFoundException,
+} from '@packages/common';
 import type { Subscription } from 'rxjs';
 
 import { ProjectEventBus } from '../../projects/services/project-events.bus';
@@ -208,18 +212,29 @@ export class McpRegistryService implements OnModuleInit, OnModuleDestroy {
           continue;
         }
         const server = existing.value;
-        await files.update(candidate.name, existing.hash, (text) =>
-          mcpServerFileText(
-            {
-              ...server,
-              movedFrom: [
-                ...(server.movedFrom ?? []),
-                ...movedFrom.filter((from) => !own.has(movedKey(from))),
-              ],
-            },
-            text,
-          ),
-        );
+        try {
+          await files.update(candidate.name, existing.hash, (text) =>
+            mcpServerFileText(
+              {
+                ...server,
+                movedFrom: [
+                  ...(server.movedFrom ?? []),
+                  ...movedFrom.filter((from) => !own.has(movedKey(from))),
+                ],
+              },
+              text,
+            ),
+          );
+        } catch (error) {
+          if (
+            !(error instanceof BadRequestException) &&
+            !(error instanceof ConflictException)
+          ) {
+            throw error;
+          }
+          result.skipped.push({ key, reason: error.message });
+          continue;
+        }
         result.moved.push(mcpServerId(projectId, candidate.name));
         continue;
       }

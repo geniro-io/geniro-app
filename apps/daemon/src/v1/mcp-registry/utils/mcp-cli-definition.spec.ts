@@ -237,7 +237,7 @@ describe('registryFileOf', () => {
 });
 
 describe('literalSecretsOf', () => {
-  it('keeps each literal header value written in a remote definition and skips ${VAR} references', () => {
+  it('keeps each literal header value written in a remote definition and skips values holding a ${VAR} reference', () => {
     expect(
       literalSecretsOf(
         definitionOf({
@@ -245,6 +245,7 @@ describe('literalSecretsOf', () => {
           headers: {
             Authorization: 'Bearer sk-live-0123456789',
             'X-Api-Key': '${LINEAR_KEY}',
+            'X-Auth': 'Bearer ${LINEAR_TOKEN}',
             'X-Team': 'eng',
           },
         }),

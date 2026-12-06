@@ -1,7 +1,7 @@
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
-import { NotFoundException } from '@packages/common';
+import { ConflictException, NotFoundException } from '@packages/common';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import {
@@ -508,6 +508,35 @@ describe('McpRegistryService', () => {
         name: 'linear',
       },
     ]);
+  });
+
+  it('skips a profile’s copy whose merge into the listed server is refused, and keeps moving the rest', async () => {
+    const work = tempDir('mcp-profile-refused-');
+    writeFileSync(
+      join(work, '.claude.json'),
+      JSON.stringify({
+        mcpServers: {
+          linear: { type: 'http', url: 'https://mcp.linear.app/mcp' },
+        },
+      }),
+    );
+    writeClaudeConfig(home, {
+      mcpServers: {
+        linear: { type: 'http', url: 'https://mcp.linear.app/mcp' },
+      },
+    });
+    const workProfile = [{ agentKind: 'claude' as const, dir: work }];
+    const { service, discovery, store } = harness(home, []);
+    const key = await keyOf(discovery, 'linear');
+    await service.move([key], false, []);
+    vi.spyOn(store.files(null), 'update').mockRejectedValueOnce(
+      new ConflictException('MCP_SERVER_CHANGED', 'MCP server linear changed'),
+    );
+
+    expect(await service.move([key], false, workProfile)).toEqual({
+      moved: [],
+      skipped: [{ key, reason: 'MCP server linear changed' }],
+    });
   });
 
   it('skips a found server whose name the list already holds from another server', async () => {

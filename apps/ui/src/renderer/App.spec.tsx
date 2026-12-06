@@ -225,6 +225,7 @@ import {
   CLI_KINDS,
   type DaemonHandle,
   DEFAULT_SETTINGS,
+  type PracticeProgress,
   type Settings,
   type UpdateState,
 } from '../shared/contracts';
@@ -954,17 +955,29 @@ describe('App — the Geniro guide', () => {
       );
     });
 
-    it('Start records the offer as answered and starts the practice', async () => {
-      const patches: unknown[] = [];
+    it('Start records the offer as answered in the same write that starts the practice, once', async () => {
+      let stored: Settings = {
+        ...DEFAULT_SETTINGS,
+        onboardingComplete: true,
+        lastSeenChangelogVersion: READY.appVersion,
+        ...finishedOnboarding,
+      };
+      const practiceWrites: Partial<PracticeProgress>[] = [];
       const createPracticeFolder = vi.fn(() =>
         Promise.resolve({ ok: true as const, path: '/practice/shop-website' }),
       );
       const daemon = answersPracticeStart();
       await bootWithDaemon(finishedOnboarding, {
-        ensureDaemon: () => Promise.resolve(HANDLE),
+        getSettings: () => Promise.resolve(stored),
         patchSettings: (patch) => {
-          patches.push(patch);
-          return Promise.resolve(DEFAULT_SETTINGS);
+          if (patch.practice !== undefined) {
+            practiceWrites.push(patch.practice);
+            stored = {
+              ...stored,
+              practice: { ...stored.practice, ...patch.practice },
+            };
+          }
+          return Promise.resolve(stored);
         },
         createPracticeFolder,
       });
@@ -975,13 +988,17 @@ describe('App — the Geniro guide', () => {
       await flush();
       await flush();
 
-      expect(patches).toContainEqual(
-        expect.objectContaining({
-          practice: expect.objectContaining({ offerShown: true }),
-        }),
+      const startWrite = practiceWrites.find(
+        (write) => typeof write.startedAt === 'string',
       );
+      expect(startWrite).toMatchObject({ offerShown: true });
+      expect(
+        practiceWrites.filter((write) => write.offerShown === true),
+      ).toHaveLength(1);
+      expect(stored.practice.offerShown).toBe(true);
       expect(createPracticeFolder).toHaveBeenCalledOnce();
       expect(daemon.threads()).toBe(3);
+      expect(offer()).toBeNull();
     });
 
     it('starts the practice when Help asks and none is running', async () => {

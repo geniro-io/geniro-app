@@ -453,14 +453,17 @@ export function App(): React.JSX.Element {
     setCoachStep(step);
   }, []);
 
-  const startPractice = useLatestCallback(async (): Promise<boolean> => {
-    if (!(await practice.start())) {
-      return false;
-    }
-    setChatListRefresh((count) => count + 1);
-    setView('chats');
-    return true;
-  }, [practice]);
+  const startPractice = useLatestCallback(
+    async (answeringOffer = false): Promise<boolean> => {
+      if (!(await practice.start({ answeringOffer }))) {
+        return false;
+      }
+      setChatListRefresh((count) => count + 1);
+      setView('chats');
+      return true;
+    },
+    [practice],
+  );
 
   const continuePractice = useLatestCallback((): void => {
     practice.setHidden(false);
@@ -468,13 +471,16 @@ export function App(): React.JSX.Element {
   }, [practice]);
 
   /** Help, the offer card and onboarding's Learn by doing: continue a running practice, else start one. */
-  const openPractice = useLatestCallback(async (): Promise<boolean> => {
-    if (practiceActive(practice.practice)) {
-      continuePractice();
-      return true;
-    }
-    return startPractice();
-  }, [practice, continuePractice, startPractice]);
+  const openPractice = useLatestCallback(
+    async (answeringOffer = false): Promise<boolean> => {
+      if (practiceActive(practice.practice)) {
+        continuePractice();
+        return true;
+      }
+      return startPractice(answeringOffer);
+    },
+    [practice, continuePractice, startPractice],
+  );
 
   const [practiceQueued, setPracticeQueued] = useState(false);
   const [offerOpen, setOfferOpen] = useState(false);
@@ -499,7 +505,7 @@ export function App(): React.JSX.Element {
 
   const answerOffer = useLatestCallback(
     async (start: boolean): Promise<void> => {
-      if (start && !(await openPractice())) {
+      if (start && !(await openPractice(true))) {
         return;
       }
       setOfferOpen(false);

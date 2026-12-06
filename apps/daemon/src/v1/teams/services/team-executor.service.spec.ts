@@ -18099,10 +18099,9 @@ describe('TeamExecutorService — a callee process outlives its turn', () => {
     await drain();
   });
 
-  it('ends a held off-turn stretch when a LATER pass continues the conversation', async () => {
-    // The stretch is remembered by the run, not by the pass that saw it open:
-    // a user message starts a new pass, and that pass's continuation is the
-    // turn that ends it. Per pass, the later pass looked in an empty map and
+  it('ends a held off-turn stretch when a user message leads to the continuation', async () => {
+    // The stretch is remembered by the run, not by the turn that saw it open:
+    // the continuation the user's message leads to is the turn that ends it. Per pass, the later pass looked in an empty map and
     // the stretch's `running` stood for good — measured on run `b98d7f8c` as
     // an empty `RESEARCHER · Whittling…` block after call-5 had completed.
     const { service, claude, callBroker, itemDao, runDao } = setup();
@@ -18130,7 +18129,7 @@ describe('TeamExecutorService — a callee process outlives its turn', () => {
     await drain();
     completeTurn(claude.starts[0]!, 'done');
     await drain();
-    expect(runDao.runs.get(run.id)?.status).toBe('completed');
+    expect(runDao.runs.get(run.id)?.status).toBe('running');
 
     await service.sendMessage(run.id, 'reshoot the pictures');
     await drain();
@@ -21687,7 +21686,7 @@ describe('TeamExecutorService — work still out when a process ends', () => {
       'cd web && pnpm dev:web',
     ]);
     expect(envelope.result.note).toBe(
-      "callee answered while 1 command(s) it started in the background were still running: `cd web && pnpm dev:web`. Its work may not be finished: they keep running after this result, and what they print arrives in its conversation (call_agent with thread: 'call-1'), which is also where it can be asked to stop them.",
+      "callee answered while 1 command(s) it started in the background were still running: `cd web && pnpm dev:web`. Its work may not be finished: they keep running after this result. When callee reports after they end, that report is delivered to you as a later result of this call, collected with await_agent(call_id: 'call-1'), and you are woken for it if your turn has ended. It can be asked to stop them in its conversation (call_agent with thread: 'call-1').",
     );
   });
 

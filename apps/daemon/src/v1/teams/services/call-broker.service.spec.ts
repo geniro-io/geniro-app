@@ -8607,7 +8607,7 @@ describe('CallBroker — pages published inside a call', () => {
     expect(result.commands_still_running).toBe(3);
     expect(result.running_commands).toEqual(['cd api && pnpm dev:api', cut]);
     expect(result.note).toBe(
-      `helper answered while 3 command(s) it started in the background were still running: \`cd api && pnpm dev:api\`; \`${cut}\`. Its work may not be finished: they keep running after this result, and what they print arrives in its conversation (call_agent with thread: 'call-1'), which is also where it can be asked to stop them.`,
+      `helper answered while 3 command(s) it started in the background were still running: \`cd api && pnpm dev:api\`; \`${cut}\`. Its work may not be finished: they keep running after this result. When helper reports after they end, that report is delivered to you as a later result of this call, collected with await_agent(call_id: 'call-1'), and you are woken for it if your turn has ended. It can be asked to stop them in its conversation (call_agent with thread: 'call-1').`,
     );
   });
 

@@ -1434,6 +1434,8 @@ export class TeamExecutorService
       callId: string | null;
       /** Null for a stretch inside a call still open: the member stays running. */
       restoreTo: NodeOutcome | null;
+      /** Lets go of the run this stretch holds open; null when it holds none. */
+      release: (() => void) | null;
     }
   >();
 
@@ -4215,9 +4217,10 @@ export class TeamExecutorService
   /** Drop every per-key fact of one run — its keys are `<runId>::…`. */
   private forgetCompactions(runId: string): void {
     const prefix = runSessionKeyPrefix(runId);
-    for (const key of [...this.offTurnNodes.keys()]) {
+    for (const [key, held] of [...this.offTurnNodes]) {
       if (key.startsWith(prefix)) {
         this.offTurnNodes.delete(key);
+        held.release?.();
       }
     }
     for (const key of [...this.carriedSummaries.keys()]) {
@@ -6078,6 +6081,11 @@ export class TeamExecutorService
           }
           // A call HELD for its callee's own calls runs no turn to cancel.
           this.callBroker.releaseHolds(runId);
+          // A kept process may go on working by itself; a stopped run is not
+          // held open for it.
+          for (const release of [...stretchHolds]) {
+            release();
+          }
           // Nodes that never started settle as cancelled in the next pass.
           enqueue(() => schedule());
         },
@@ -6129,6 +6137,8 @@ export class TeamExecutorService
     let closingRowStatus: RunStatus | null = null;
     /** The run is AWAKE again, for work its own agents started. */
     let reopened = false;
+    /** The off-turn stretches holding this pass's run open — see {@link holdRunForStretch}. */
+    const stretchHolds = new Set<() => void>();
     /**
      * The pass's roll-up while it is being written, so a call arriving in that
      * window waits for it instead of racing it — see {@link reopenRun}.
@@ -6550,6 +6560,48 @@ export class TeamExecutorService
     };
 
     /**
+     * Keep the run open while a member works by itself between turns, as a
+     * sub-turn does, waking a run whose pass has already settled: a member
+     * still working is not a finished team, and its report may wake a caller.
+     * Null when the run must not wake (stopped, archived, or claimed by the
+     * next pass); otherwise what lets go, once.
+     */
+    const holdRunForStretch = async (): Promise<(() => void) | null> => {
+      if (cancelRequested) {
+        return null;
+      }
+      liveSubTurns += 1;
+      if (runFinished && (await reopenRun()) !== 'awake') {
+        liveSubTurns -= 1;
+        await finishRunIfSettled();
+        return null;
+      }
+      let held = true;
+      const release = (): void => {
+        if (!held) {
+          return;
+        }
+        held = false;
+        stretchHolds.delete(release);
+        liveSubTurns -= 1;
+        enqueue(() => finishRunIfSettled());
+      };
+      stretchHolds.add(release);
+      return release;
+    };
+
+    /** Hold the run open for the stretch `sessionKey` just claimed, unless it has ended meanwhile. */
+    const holdForClaimedStretch = async (sessionKey: string): Promise<void> => {
+      const claim = this.offTurnNodes.get(sessionKey);
+      const release = await holdRunForStretch();
+      if (claim !== undefined && this.offTurnNodes.get(sessionKey) === claim) {
+        claim.release = release;
+      } else {
+        release?.();
+      }
+    };
+
+    /**
      * Say a member is working again, for an off-turn row that means it is.
      *
      * A team member's liveness is read off its `status` ROWS and nothing
@@ -6581,7 +6633,9 @@ export class TeamExecutorService
           memberId,
           callId,
           restoreTo: null,
+          release: null,
         });
+        await holdForClaimedStretch(sessionKey);
         await persistItem(memberId, 'status', null, {
           nodeId: memberId,
           status: 'running',
@@ -6602,7 +6656,9 @@ export class TeamExecutorService
         memberId,
         callId,
         restoreTo: status as NodeOutcome,
+        release: null,
       });
+      await holdForClaimedStretch(sessionKey);
       await this.nodeStateDao.setStatus(
         runId,
         memberId,
@@ -6637,6 +6693,17 @@ export class TeamExecutorService
         return;
       }
       this.offTurnNodes.delete(sessionKey);
+      try {
+        await writeStretchEnding(held, endedByRow);
+      } finally {
+        held.release?.();
+      }
+    };
+
+    const writeStretchEnding = async (
+      held: { memberId: string; callId: string | null; restoreTo: NodeOutcome | null },
+      endedByRow: boolean,
+    ): Promise<void> => {
       if (held.restoreTo === null) {
         // A stretch with no `turn_complete` of its own (ACP late work, an
         // error, the process closing, a wake starting, the call ending) still
@@ -8241,6 +8308,8 @@ export class TeamExecutorService
       // The main-thread tool calls of a stretch the CLI runs by itself, added
       // to the member's totals with its ending, as a turn of ours adds its own.
       let offTurnToolCalls = 0;
+      /** The stretch's own words so far — its report when its result line carries none. */
+      let stretchText: string[] = [];
       /**
        * The process this turn runs in, set once `startTurn` returns. A process
        * the registry has since replaced may still flush stdout through this
@@ -8274,6 +8343,16 @@ export class TeamExecutorService
             event.ending,
             () => liveConversations.has(caller),
           );
+        }
+        if (event.type === 'text') {
+          stretchText.push(event.text);
+        }
+        const report =
+          event.type === 'turn_complete' && event.insideTurn !== true
+            ? (event.finalText ?? stretchText.join('')).trim()
+            : '';
+        if (event.type === 'off_turn_started' || terminalStatus(event) !== null) {
+          stretchText = [];
         }
         if (event.type === 'tool_call' && event.parentToolUseId === undefined) {
           offTurnToolCalls += 1;
@@ -8500,6 +8579,12 @@ export class TeamExecutorService
             await catchUpWallWork(node.id);
           } else if (endsCliTimedTurn(event)) {
             await catchUpHeldWork();
+          }
+          // A call that has settled took an earlier answer as its result: this
+          // one reaches its caller too. Before the restore below lets go of
+          // the run, so a wake it starts is counted first.
+          if (callId !== null && ownsLivePlane && report !== '') {
+            this.callBroker.noteLateReport(runId, callId, report);
           }
           // AFTER the terminal row, which is the continuation ENDING: the badge
           // goes back to whatever this stretch took it from.

@@ -227,6 +227,8 @@ interface AsyncCallEntry {
   told: boolean;
   /** How the call ended, once its callee settled — what the caller's card of it shows. */
   outcome?: CallSettleOutcome;
+  /** The result is the callee's report from after the call returned (`CallBroker.noteLateReport`). */
+  later?: true;
 }
 
 /** A call its caller stopped itself, once the stopped turn has settled: what the caller collects of it. */
@@ -465,6 +467,11 @@ interface ThreadRecord {
   /** The resumable CLI session; null = the turn recorded none. */
   sessionId: string | null;
   /**
+   * How the call was made. Absent on a record read back after a restart. A
+   * fire-and-forget caller collects nothing, so it is owed no later report.
+   */
+  mode?: CallMode;
+  /**
    * The FIRST call of this conversation — the id every continuation of it
    * is keyed by, however many calls deep it is.
    *
@@ -649,6 +656,8 @@ interface WakeQuestion {
 interface WakeResult {
   callId: string;
   callee: string;
+  /** The callee's report from after the call had returned to the caller. */
+  later?: boolean;
 }
 
 /** A question a woken caller is told about, with the member that asked it. */
@@ -792,7 +801,9 @@ function wakePrompt(
   for (const item of finished) {
     lines.push(
       '',
-      `- ${item.callee} has finished ${item.callId}. Collect its result with await_agent(call_id: "${item.callId}") and carry on from there.`,
+      item.later === true
+        ? `- ${item.callee} kept working after ${item.callId} returned to you, and has now sent its report. Collect it with await_agent(call_id: "${item.callId}") and carry on from there.`
+        : `- ${item.callee} has finished ${item.callId}. Collect its result with await_agent(call_id: "${item.callId}") and carry on from there.`,
     );
   }
   if (unreadLine !== null) {
@@ -1882,6 +1893,7 @@ export class CallBroker implements OnModuleInit, BeforeApplicationShutdown {
           owner: caller,
           calleeId: callee.id,
           sessionId: outcome.sessionId,
+          mode: call.mode,
           conversationId: call.conversationId,
           member,
           preferredMember: selected.plan?.preferred ?? null,
@@ -3668,10 +3680,83 @@ export class CallBroker implements OnModuleInit, BeforeApplicationShutdown {
     // A live caller is told inside its running turn; one that then ends
     // without collecting is woken by `drainCaller`.
     if (state.capability.isNodeLive(call.owner)) {
-      this.tellWorkingOwnerFinished(state, call.owner, callId, call);
+      this.tellWorkingOwnerFinished(state, call.owner, callId, {
+        calleeId: call.calleeId,
+        outcome: call.outcome ?? null,
+        later: false,
+      });
       return;
     }
     this.wakeOwner(runId, state, call.owner, [], [callId]);
+  }
+
+  /**
+   * The callee of a call that has already SETTLED ended a stretch of work it
+   * ran by itself afterwards — a background command it answered over exited
+   * and it reported on it — with `report`. The caller took the earlier answer
+   * as the call's result and nothing else would ever show it this one, so the
+   * report becomes the call's result again: collectable with await_agent, told
+   * to a working caller and woken for by one that has ended, as a finished
+   * call's is. A result still uncollected rides along as `earlier_text`.
+   *
+   * Called by the executor BEFORE the stretch stops holding the run open, for
+   * the reason {@link noteCalleeSettling} is.
+   */
+  noteLateReport(runId: string, callId: string, report: string): void {
+    const state = this.runs.get(runId);
+    const thread = state?.threads.get(callId);
+    if (
+      !state ||
+      !thread ||
+      thread.mode === 'fire_and_forget' ||
+      state.activeCalls.has(callId) ||
+      state.ownCancellations.has(callId)
+    ) {
+      return;
+    }
+    const later: CallSettledResult = {
+      call_id: callId,
+      agent: thread.calleeId,
+      text: report,
+      later_report: true,
+      note: laterReportNote(thread.calleeId, callId),
+    };
+    const earlier = state.pendingAsync.get(callId);
+    const settled: Promise<CallEnvelope> =
+      earlier === undefined
+        ? Promise.resolve({ status: 'ok', result: later })
+        : earlier.settled.then((envelope) => {
+            const earlierText =
+              envelope.status === 'ok' ? settledTextOf(envelope.result) : null;
+            return {
+              status: 'ok',
+              result:
+                earlierText === null
+                  ? later
+                  : { ...later, earlier_text: earlierText },
+            };
+          });
+    const outcome: CallSettleOutcome = {
+      status: 'completed',
+      result: cappedRowText(report),
+    };
+    state.pendingAsync.set(callId, {
+      owner: thread.owner,
+      calleeId: thread.calleeId,
+      settled,
+      told: false,
+      outcome,
+      later: true,
+    });
+    if (state.capability.isNodeLive(thread.owner)) {
+      this.tellWorkingOwnerFinished(state, thread.owner, callId, {
+        calleeId: thread.calleeId,
+        outcome,
+        later: true,
+      });
+      return;
+    }
+    this.wakeOwner(runId, state, thread.owner, [], [callId]);
   }
 
   /**
@@ -3697,14 +3782,19 @@ export class CallBroker implements OnModuleInit, BeforeApplicationShutdown {
     state: RunCallState,
     owner: string,
     callId: string,
-    call: ActiveCall,
+    settled: {
+      calleeId: string;
+      outcome: CallSettleOutcome | null;
+      later: boolean;
+    },
   ): void {
     if ((state.waitingOwners.get(owner) ?? 0) > 0) {
       return;
     }
     const finished: WakeResult = {
       callId,
-      callee: this.calleeName(state, owner, call.calleeId),
+      callee: this.calleeName(state, owner, settled.calleeId),
+      ...(settled.later ? { later: true } : {}),
     };
     if (
       !state.capability.tellLiveNode(
@@ -3717,13 +3807,15 @@ export class CallBroker implements OnModuleInit, BeforeApplicationShutdown {
     state.capability.persistItem(callerNodeOf(owner), 'system', null, {
       severity: 'info',
       ...inAnsweredCall(state, owner),
-      message: `Told this agent that ${finished.callee} finished ${callId} while it was working.`,
+      message: settled.later
+        ? `Told this agent that ${finished.callee} sent its later report on ${callId} while it was working.`
+        : `Told this agent that ${finished.callee} finished ${callId} while it was working.`,
       toldWorking: {
         callId,
         callee: finished.callee,
-        calleeNodeId: call.calleeId,
+        calleeNodeId: settled.calleeId,
         reason: 'finished',
-        ...endingKeys(call.outcome ?? null),
+        ...endingKeys(settled.outcome),
       },
     } satisfies CallNoticeRowWire);
   }
@@ -4181,6 +4273,7 @@ export class CallBroker implements OnModuleInit, BeforeApplicationShutdown {
               callee: this.calleeName(state, owner, entry.calleeId),
               calleeNodeId: entry.calleeId,
               outcome: entry.outcome ?? null,
+              ...(entry.later === true ? { later: true } : {}),
             },
           ]
         : [];
@@ -6057,6 +6150,21 @@ interface PreferredMember {
   skipNote: string | null;
 }
 
+/** The answer an `ok` envelope's result carries, or null when it carries none. */
+function settledTextOf(result: unknown): string | null {
+  return typeof result === 'object' &&
+    result !== null &&
+    'text' in result &&
+    typeof result.text === 'string'
+    ? result.text
+    : null;
+}
+
+/** What a later report of a settled call says about itself (`CallBroker.noteLateReport`). */
+function laterReportNote(calleeId: string, callId: string): string {
+  return `This is ${calleeId}'s report from after ${callId} had already returned to you: it kept working on its own after answering, and this is what it reported when that work ended.`;
+}
+
 function toEnvelope(
   callId: string,
   calleeId: string,
@@ -6096,7 +6204,7 @@ function toEnvelope(
         ? [
             // Facts, not orders: a test run still going is as likely as a
             // server the caller asked for, and nothing here tells them apart.
-            `${calleeId} answered while ${commandsOut} command(s) it started in the background were still running${listed.length > 0 ? `: ${listed.join('; ')}` : ''}. Its work may not be finished: they keep running after this result, and what they print arrives in its conversation (call_agent with thread: '${callId}'), which is also where it can be asked to stop them.`,
+            `${calleeId} answered while ${commandsOut} command(s) it started in the background were still running${listed.length > 0 ? `: ${listed.join('; ')}` : ''}. Its work may not be finished: they keep running after this result. When ${calleeId} reports after they end, that report is delivered to you as a later result of this call, collected with await_agent(call_id: '${callId}'), and you are woken for it if your turn has ended. It can be asked to stop them in its conversation (call_agent with thread: '${callId}').`,
           ]
         : []),
       ...(published.size > 0 ? [PUBLISHED_PAGES_NOTE] : []),

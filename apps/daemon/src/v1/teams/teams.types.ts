@@ -1717,9 +1717,9 @@ export interface CalleeTurnOutcome {
    * when it settled — a dev server it left up, a test run it answered over —
    * oldest first, an earlier call's on the same thread included. They keep
    * running after the result is handed back, inside the callee's kept
-   * process, and what they print arrives in that conversation, so the caller
-   * is told rather than left to take the answer as finished. Absent or empty
-   * means none.
+   * process, and the callee's report once they end reaches the caller as a
+   * later result of the call, so the caller is told rather than left to take
+   * the answer as finished. Absent or empty means none.
    */
   shellsStillOut?: ShellStillOut[];
   /**
@@ -1875,6 +1875,10 @@ export interface CallSettledResult {
   commands_still_running?: number;
   /** Those commands' words, each on one line — the ones that were recorded. */
   running_commands?: string[];
+  /** `text` is the callee's report from after the call had returned (`CallBroker.noteLateReport`). */
+  later_report?: true;
+  /** The call's earlier answer, when a later report arrived before the caller collected it. */
+  earlier_text?: string;
   /** What the text alone would leave the caller to misread. */
   note?: string;
   artifacts?: CallPublishedPage[];

@@ -121,6 +121,8 @@
   --transition-duration-fast: var(--motion-fast);
   --transition-duration-base: var(--motion-base);
   --transition-duration-panel: var(--motion-panel);
+  --transition-duration-reward: var(--motion-reward);
+  --transition-duration-celebrate: var(--motion-celebrate);
   --ease-standard: var(--motion-ease);
   --default-transition-duration: var(--motion-fast);
   --default-transition-timing-function: var(--motion-ease);

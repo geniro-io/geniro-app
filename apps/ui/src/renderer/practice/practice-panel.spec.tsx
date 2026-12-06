@@ -24,6 +24,8 @@ import type {
 ).IS_REACT_ACT_ENVIRONMENT = true;
 
 const PLAN: RemovalPlan = {
+  overlays: [],
+  team: null,
   threads: [{ id: 'r1', title: 'Fix the login bug' }],
   groups: [{ id: 'g1', name: 'Billing', keptForRealThreads: true }],
   project: null,
@@ -40,6 +42,7 @@ function controllerOf(
     practice: { ...DEFAULT_PRACTICE, startedAt: 'now', steps },
     sampleRunIds: new Set<string>(),
     sampleProject: null,
+    sampleTeamName: null,
     projectPreset: null,
     reward,
     busy: null,
@@ -101,7 +104,7 @@ describe('PracticeColumn', () => {
     expect(container.textContent).toContain('Practice');
     expect(
       container.querySelector('[data-slot="practice-progress"]')?.textContent,
-    ).toBe('1 of 5 done · about 4 min left');
+    ).toBe('1 of 7 done · about 6 min left');
     const current = container.querySelector('[aria-current="step"]')!;
     expect((current as HTMLElement).dataset.step).toBe('color');
     expect(current.textContent).toContain(
@@ -125,7 +128,7 @@ describe('PracticeColumn', () => {
     expect(
       current.querySelector('[data-slot="attention-bar"]')?.classList,
     ).toContain('bg-violet');
-    expect(current.textContent).toContain('Next step · 1 of 5');
+    expect(current.textContent).toContain('Next step · 1 of 7');
   });
 
   it('points at the step on Show me and marks nothing done', async () => {
@@ -199,6 +202,8 @@ describe('PracticeColumn', () => {
       group: 'done',
       project: 'done',
       config: 'skipped',
+      team: 'done',
+      rule: 'skipped',
     } as const;
 
     it('keeps the sample items on Keep them', async () => {
@@ -247,6 +252,8 @@ describe('PracticeColumn', () => {
       controller.remove.mockResolvedValueOnce({
         removed: false,
         plan: {
+          overlays: [],
+          team: null,
           threads: [],
           groups: [],
           project: null,
@@ -285,7 +292,7 @@ describe('PracticeTitleChip', () => {
     const chip = container.querySelector<HTMLButtonElement>(
       '[data-slot="practice-title-chip"]',
     )!;
-    expect(chip.textContent).toBe('Practice 1/5');
+    expect(chip.textContent).toBe('Practice 1/7');
     await click(chip);
 
     expect(controller.setHidden).toHaveBeenCalledExactlyOnceWith(false);
@@ -307,7 +314,7 @@ describe('PracticePhoneBar', () => {
     expect(
       container.querySelector('[data-slot="practice-phone-eyebrow"]')
         ?.textContent,
-    ).toBe('Practice · 1 of 5');
+    ).toBe('Practice · 1 of 7');
     expect(
       container.querySelector('[data-slot="practice-phone-line"]')?.textContent,
     ).toBe('Pin a thread');
@@ -343,6 +350,8 @@ describe('PracticePhoneBar', () => {
           group: 'done',
           project: 'done',
           config: 'skipped',
+          team: 'done',
+          rule: 'skipped',
         })}
         onShowMe={vi.fn()}
         sheetOpen={false}
@@ -366,7 +375,7 @@ describe('PracticePhoneBar', () => {
     expect(
       container.querySelector('[data-slot="practice-phone-eyebrow"]')
         ?.textContent,
-    ).toBe('Pinned · 1 of 5 done+1');
+    ).toBe('Pinned · 1 of 7 done+1');
   });
 });
 
@@ -379,9 +388,13 @@ describe('practice removal and finale', () => {
         group: 'done',
         project: 'done',
         config: 'skipped',
+        team: 'done',
+        rule: 'skipped',
       },
       null,
       {
+        overlays: [],
+        team: null,
         threads: [],
         groups: [],
         project: { id: 'p1', name: 'Shop', cards: 0 },
@@ -417,9 +430,13 @@ describe('practice removal and finale', () => {
           group: 'done',
           project: 'done',
           config: 'skipped',
+          team: 'done',
+          rule: 'skipped',
         },
         null,
         {
+          overlays: [],
+          team: null,
           threads: [],
           groups: [],
           project: { id: 'p1', name: 'Shop', cards },
@@ -442,7 +459,7 @@ describe('practice removal and finale', () => {
     },
   );
 
-  it('shows the finale once every step is settled, not after step 3', async () => {
+  it('shows the finale once every step is settled, not after step 3 or step 5', async () => {
     const threeDone = await mount(
       <PracticeColumn
         controller={controllerOf({ pin: 'done', color: 'done', group: 'done' })}
@@ -450,6 +467,19 @@ describe('practice removal and finale', () => {
       />,
     );
     expect(threeDone.querySelector('[data-slot="practice-end"]')).toBeNull();
+    const fiveDone = await mount(
+      <PracticeColumn
+        controller={controllerOf({
+          pin: 'done',
+          color: 'done',
+          group: 'done',
+          project: 'done',
+          config: 'done',
+        })}
+        onShowMe={vi.fn()}
+      />,
+    );
+    expect(fiveDone.querySelector('[data-slot="practice-end"]')).toBeNull();
 
     const settled = await mount(
       <PracticeColumn
@@ -459,6 +489,8 @@ describe('practice removal and finale', () => {
           group: 'done',
           project: 'done',
           config: 'skipped',
+          team: 'done',
+          rule: 'skipped',
         })}
         onShowMe={vi.fn()}
       />,
@@ -466,5 +498,162 @@ describe('practice removal and finale', () => {
     expect(
       settled.querySelector('[data-slot="practice-end"]')?.textContent,
     ).toContain('You tried the basics');
+  });
+});
+
+describe('the team and project rule steps in the panel', () => {
+  const upToTeam = {
+    pin: 'done',
+    color: 'done',
+    group: 'done',
+    project: 'done',
+    config: 'done',
+  } as const;
+
+  it('warns on the team step that the agent and model are replaced', async () => {
+    const container = await mount(
+      <PracticeColumn controller={controllerOf(upToTeam)} onShowMe={vi.fn()} />,
+    );
+    const current = container.querySelector('[aria-current="step"]')!;
+    expect(current.textContent).toContain('Next step · 6 of 7');
+    expect(current.textContent).toContain('Use a team in the project');
+    expect(
+      current.querySelector('[data-slot="practice-step-warning"]')?.textContent,
+    ).toBe('Replaces its agent and model.');
+  });
+
+  it('shows no warning on the rule step', async () => {
+    const container = await mount(
+      <PracticeColumn
+        controller={controllerOf({ ...upToTeam, team: 'done' })}
+        onShowMe={vi.fn()}
+      />,
+    );
+    const current = container.querySelector('[aria-current="step"]')!;
+    expect(current.textContent).toContain('Add a rule just for this project');
+    expect(
+      current.querySelector('[data-slot="practice-step-warning"]'),
+    ).toBeNull();
+  });
+
+  it('names the short word of the team result on the phone bar', async () => {
+    const container = await mount(
+      <PracticePhoneBar
+        controller={controllerOf(
+          { ...upToTeam, team: 'done' },
+          { step: 'team', key: 1 },
+        )}
+        onShowMe={vi.fn()}
+        sheetOpen={false}
+        onSheetOpenChange={vi.fn()}
+      />,
+    );
+    expect(
+      container.querySelector('[data-slot="practice-phone-eyebrow"]')
+        ?.textContent,
+    ).toBe('Team on · 6 of 7 done+1');
+  });
+
+  it('lists the sample team and the project’s team changes before removing them', async () => {
+    const plan: RemovalPlan = {
+      overlays: [
+        { slug: 'sample-team', teamName: 'Plan, build, review (sample)' },
+      ],
+      team: {
+        slug: 'sample-team',
+        name: 'Plan, build, review (sample)',
+        keptForOtherProjects: false,
+      },
+      threads: [],
+      groups: [],
+      project: null,
+      configs: [],
+      folder: null,
+    };
+    const container = await mount(
+      <PracticeColumn
+        controller={controllerOf(
+          { ...upToTeam, team: 'done', rule: 'done' },
+          null,
+          plan,
+        )}
+        onShowMe={vi.fn()}
+      />,
+    );
+    await click(button(container, 'Remove sample items'));
+
+    const list = document.querySelector('[data-slot="practice-removal-list"]')!;
+    expect(
+      [...list.querySelectorAll('li')].map((item) => item.textContent),
+    ).toEqual([
+      'Changes to “Plan, build, review (sample)” for the sample project',
+      'Sample team “Plan, build, review (sample)”',
+    ]);
+  });
+
+  it('says a sample team another project uses stays', async () => {
+    const plan: RemovalPlan = {
+      overlays: [],
+      team: {
+        slug: 'sample-team',
+        name: 'Plan, build, review (sample)',
+        keptForOtherProjects: true,
+      },
+      threads: [{ id: 'r1', title: 'Fix the login bug' }],
+      groups: [],
+      project: null,
+      configs: [],
+      folder: null,
+    };
+    const container = await mount(
+      <PracticeColumn
+        controller={controllerOf(
+          { ...upToTeam, team: 'done', rule: 'done' },
+          null,
+          plan,
+        )}
+        onShowMe={vi.fn()}
+      />,
+    );
+    await click(button(container, 'Remove sample items'));
+
+    const list = document.querySelector('[data-slot="practice-removal-list"]')!;
+    expect(
+      [...list.querySelectorAll('li')].map((item) => item.textContent),
+    ).toEqual([
+      'Sample thread “Fix the login bug”',
+      'Sample team “Plan, build, review (sample)” stays: one of your projects uses it',
+    ]);
+  });
+
+  it('offers nothing to remove when the only item is a sample team another project uses', async () => {
+    const plan: RemovalPlan = {
+      overlays: [],
+      team: {
+        slug: 'sample-team',
+        name: 'Plan, build, review (sample)',
+        keptForOtherProjects: true,
+      },
+      threads: [],
+      groups: [],
+      project: null,
+      configs: [],
+      folder: null,
+    };
+    const container = await mount(
+      <PracticeColumn
+        controller={controllerOf(
+          { ...upToTeam, team: 'done', rule: 'done' },
+          null,
+          plan,
+        )}
+        onShowMe={vi.fn()}
+      />,
+    );
+    await click(button(container, 'Remove sample items'));
+
+    expect(document.body.textContent).toContain(
+      'Nothing the practice made is left.',
+    );
   });
 });

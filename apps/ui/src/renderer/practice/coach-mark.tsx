@@ -63,7 +63,7 @@ export function CoachMark({
   context: CoachContext;
   onStop: () => void;
 }): React.JSX.Element {
-  const { runId, title, projectName } = context;
+  const { runId, title, projectName, runsAsTeam, teamName } = context;
   const [placed, setPlaced] = useState<Placed | null>(null);
   const [bubbleHeight, setBubbleHeight] = useState(0);
   const bubbleRef = useRef<HTMLDivElement>(null);
@@ -94,7 +94,7 @@ export function CoachMark({
     };
     const measure = (): void => {
       const floor = phoneBarFloor();
-      const where = { runId, title, projectName };
+      const where = { runId, title, projectName, runsAsTeam, teamName };
       const target = coachTarget(step, where);
       reveal(target?.reveal ?? null);
       const next: Placed =
@@ -139,7 +139,7 @@ export function CoachMark({
       cancelAnimationFrame(frame);
       reveal(null);
     };
-  }, [step, runId, title, projectName]);
+  }, [step, runId, title, projectName, runsAsTeam, teamName]);
 
   useEffect(() => {
     setBubbleHeight(bubbleRef.current?.offsetHeight ?? 0);

@@ -102,7 +102,11 @@ import {
 } from './practice/practice-panel';
 import { PracticeProjectPresetContext } from './practice/practice-project-preset';
 import { PracticeSampleContext } from './practice/practice-sample-context';
-import { practiceActive, practiceStepView } from './practice/practice-steps';
+import {
+  practiceActive,
+  practiceStepView,
+  projectTeamOf,
+} from './practice/practice-steps';
 import { usePractice } from './practice/use-practice';
 import { useSearchModelFailureNotice } from './settings/search';
 import type { SettingsSection } from './settings/Settings';
@@ -1651,6 +1655,10 @@ export function App(): React.JSX.Element {
                         runId: coachedRunId,
                         title: coachedStep.sampleTitle,
                         projectName: practice.sampleProject?.name ?? null,
+                        runsAsTeam:
+                          practice.sampleProject !== null &&
+                          projectTeamOf(practice.sampleProject) !== null,
+                        teamName: practice.sampleTeamName,
                       }}
                       onStop={() => setCoachStep(null)}
                     />

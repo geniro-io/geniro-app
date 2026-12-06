@@ -43,12 +43,19 @@ function project(
     agentKind: null,
     model: null,
     teamSlug: null,
+    instructionBlocks: [],
     ...overrides,
   };
 }
 
 function facts(overrides: Partial<PracticeFacts> = {}): PracticeFacts {
-  return { runs: [run()], project: null, runConfigs: [], ...overrides };
+  return {
+    runs: [run()],
+    project: null,
+    runConfigs: [],
+    overlay: null,
+    ...overrides,
+  };
 }
 
 function practice(overrides: Partial<PracticeProgress> = {}): PracticeProgress {
@@ -108,7 +115,7 @@ describe('reachedSteps', () => {
     ]).toEqual(['project']);
     expect([
       ...reachedSteps(facts({ project: withTeam }), EMPTY_PRACTICE_SAMPLE),
-    ]).toEqual(['project']);
+    ]).toEqual(['project', 'team']);
   });
 
   it('ticks config only when a runConfig points at the sample project', () => {
@@ -315,6 +322,35 @@ describe('step progress', () => {
           },
         }),
       ),
+    ).toBe('team');
+    expect(
+      currentStep(
+        practice({
+          steps: {
+            pin: 'done',
+            color: 'skipped',
+            group: 'done',
+            project: 'done',
+            config: 'skipped',
+            team: 'done',
+          },
+        }),
+      ),
+    ).toBe('rule');
+    expect(
+      currentStep(
+        practice({
+          steps: {
+            pin: 'done',
+            color: 'skipped',
+            group: 'done',
+            project: 'done',
+            config: 'skipped',
+            team: 'done',
+            rule: 'skipped',
+          },
+        }),
+      ),
     ).toBeNull();
   });
 
@@ -343,15 +379,38 @@ describe('step progress', () => {
           },
         }),
       ),
+    ).toBe(false);
+    expect(
+      practiceSettled(
+        practice({
+          steps: {
+            pin: 'done',
+            color: 'skipped',
+            group: 'done',
+            project: 'done',
+            config: 'skipped',
+            team: 'done',
+            rule: 'skipped',
+          },
+        }),
+      ),
     ).toBe(true);
   });
 
   it('minutesLeft counts open steps and never drops under one', () => {
-    expect(minutesLeft(practice())).toBe(5);
-    expect(minutesLeft(practice({ steps: { pin: 'done' } }))).toBe(4);
+    expect(minutesLeft(practice())).toBe(7);
+    expect(minutesLeft(practice({ steps: { pin: 'done' } }))).toBe(6);
     expect(
       minutesLeft(
-        practice({ steps: { pin: 'done', color: 'done', group: 'done' } }),
+        practice({
+          steps: {
+            pin: 'done',
+            color: 'done',
+            group: 'done',
+            project: 'done',
+            config: 'done',
+          },
+        }),
       ),
     ).toBe(2);
     expect(
@@ -363,6 +422,8 @@ describe('step progress', () => {
             group: 'done',
             project: 'done',
             config: 'done',
+            team: 'done',
+            rule: 'done',
           },
         }),
       ),
@@ -396,6 +457,13 @@ describe('hasSampleItems', () => {
         practice({ sample: { ...EMPTY_PRACTICE_SAMPLE, folder: '/p' } }),
       ),
     ).toBe(true);
+    expect(
+      hasSampleItems(
+        practice({
+          sample: { ...EMPTY_PRACTICE_SAMPLE, teamSlug: 'plan-build-review' },
+        }),
+      ),
+    ).toBe(true);
   });
 
   it('is false for an empty sample, and once the items are removed', () => {
@@ -418,7 +486,103 @@ describe('practiceStepView', () => {
     ['group', 'chats'],
     ['project', 'projects'],
     ['config', 'chats'],
+    ['team', 'projects'],
+    ['rule', 'projects'],
   ] as const)('opens "Show me" for %s on %s', (step, view) => {
     expect(practiceStepView(step)).toBe(view);
+  });
+});
+
+describe('the team and project rule steps', () => {
+  it('never ticks team for an empty team slug', () => {
+    expect(
+      reachedSteps(
+        facts({ project: project({ teamSlug: '' }) }),
+        EMPTY_PRACTICE_SAMPLE,
+      ).has('team'),
+    ).toBe(false);
+  });
+
+  it('ticks rule from a project block with text', () => {
+    const reached = reachedSteps(
+      facts({
+        project: project({
+          instructionBlocks: [
+            { id: 'b1', title: 'Tests', text: 'Run the e2e tests.' },
+          ],
+        }),
+      }),
+      EMPTY_PRACTICE_SAMPLE,
+    );
+    expect(reached.has('rule')).toBe(true);
+  });
+
+  it('ticks rule from a member’s extra instructions in the overlay', () => {
+    const reached = reachedSteps(
+      facts({
+        project: project({ teamSlug: 'crew' }),
+        overlay: {
+          members: { reviewer: { extraInstructions: 'Also run e2e.' } },
+        },
+      }),
+      EMPTY_PRACTICE_SAMPLE,
+    );
+    expect(reached.has('rule')).toBe(true);
+  });
+
+  it('ticks rule from a team block only in this project', () => {
+    const reached = reachedSteps(
+      facts({
+        project: project({ teamSlug: 'crew' }),
+        overlay: {
+          instructionBlocks: [
+            { id: 'o1', title: '', text: 'Ship small.', audience: 'everyone' },
+          ],
+        },
+      }),
+      EMPTY_PRACTICE_SAMPLE,
+    );
+    expect(reached.has('rule')).toBe(true);
+  });
+
+  it('does not tick rule for blank blocks, blank extra instructions or no project', () => {
+    expect(
+      reachedSteps(
+        facts({
+          project: project({
+            teamSlug: 'crew',
+            instructionBlocks: [{ id: 'b1', title: 'Empty', text: '   ' }],
+          }),
+          overlay: {
+            members: { reviewer: { extraInstructions: '  ' } },
+            instructionBlocks: [
+              { id: 'o1', title: 'x', text: '', audience: 'everyone' },
+            ],
+          },
+        }),
+        EMPTY_PRACTICE_SAMPLE,
+      ).has('rule'),
+    ).toBe(false);
+    expect(
+      reachedSteps(
+        facts({
+          overlay: { members: { reviewer: { extraInstructions: 'x' } } },
+        }),
+        EMPTY_PRACTICE_SAMPLE,
+      ).has('rule'),
+    ).toBe(false);
+  });
+
+  it('marks team and rule done in the practice record', () => {
+    const next = withReachedSteps(
+      practice(),
+      facts({
+        project: project({
+          teamSlug: 'crew',
+          instructionBlocks: [{ id: 'b1', title: 'T', text: 'Rule.' }],
+        }),
+      }),
+    );
+    expect(next?.steps).toMatchObject({ team: 'done', rule: 'done' });
   });
 });

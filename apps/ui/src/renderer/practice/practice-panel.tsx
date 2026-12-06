@@ -1,4 +1,11 @@
-import { Check, ChevronDown, Eye, GraduationCap, X } from 'lucide-react';
+import {
+  Check,
+  ChevronDown,
+  Eye,
+  GraduationCap,
+  TriangleAlert,
+  X,
+} from 'lucide-react';
 import { useState } from 'react';
 
 import { PRACTICE_STEP_IDS, type PracticeStepId } from '../../shared/contracts';
@@ -206,6 +213,17 @@ function StepList({
                     <span className="text-hint">Example · </span>
                     {step.example}
                   </p>
+                  {step.warning === null ? null : (
+                    <p
+                      data-slot="practice-step-warning"
+                      className="mt-[8px] flex items-start gap-[6px] text-[12.5px] leading-[18px] text-foreground">
+                      <TriangleAlert
+                        aria-hidden="true"
+                        className="mt-[3px] size-[12px] shrink-0 text-attention"
+                      />
+                      <span>{step.warning}</span>
+                    </p>
+                  )}
                   <div className="mt-[12px] flex flex-wrap gap-[6px]">
                     <Button
                       title="Point at the control to use, step by step"
@@ -276,6 +294,8 @@ function RemovalDialog({
     plan !== null &&
     plan.threads.length === 0 &&
     plan.project === null &&
+    plan.overlays.length === 0 &&
+    (plan.team === null || plan.team.keptForOtherProjects) &&
     plan.configs.length === 0 &&
     plan.groups.every((group) => group.keptForRealThreads) &&
     (plan.folder === null ||
@@ -324,6 +344,22 @@ function RemovalDialog({
                     ? null
                     : ` and ${plan.project.cards} ${plan.project.cards === 1 ? 'card' : 'cards'}`}
                 </span>
+              </li>
+            )}
+            {plan.overlays.map((overlay) => (
+              <li key={overlay.slug}>
+                Changes to “{overlay.teamName}” for the sample project
+              </li>
+            ))}
+            {plan.team === null ? null : (
+              <li>
+                Sample team “{plan.team.name}”
+                {plan.team.keptForOtherProjects ? (
+                  <span className="text-muted-foreground">
+                    {' '}
+                    stays: one of your projects uses it
+                  </span>
+                ) : null}
               </li>
             )}
             {plan.configs.map((config) => (
@@ -421,7 +457,7 @@ function PracticeEnd({
                 –
               </span>
             )}
-            {step.title}
+            {step.chip}
           </li>
         ))}
       </ul>
@@ -562,8 +598,7 @@ export function PracticePhoneBar({
                     strokeWidth={3}
                   />
                   <span className="min-w-0 truncate">
-                    {rewarded.result.split('.')[0]} · {doneCount(practice)} of{' '}
-                    {TOTAL} done
+                    {rewarded.doneWord} · {doneCount(practice)} of {TOTAL} done
                   </span>
                   <span
                     aria-hidden="true"

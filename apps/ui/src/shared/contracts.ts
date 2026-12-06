@@ -522,6 +522,8 @@ export const PRACTICE_STEP_IDS = [
   'group',
   'project',
   'config',
+  'team',
+  'rule',
 ] as const;
 export type PracticeStepId = (typeof PRACTICE_STEP_IDS)[number];
 export type PracticeStepState = 'done' | 'skipped';

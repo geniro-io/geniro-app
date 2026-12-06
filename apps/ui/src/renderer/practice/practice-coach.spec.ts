@@ -72,6 +72,8 @@ describe('coachTarget', () => {
     runId: 'r1',
     title: 'Fix the login bug',
     projectName: null,
+    runsAsTeam: false,
+    teamName: null,
     ...overrides,
   });
 
@@ -208,7 +210,13 @@ describe('coachTarget', () => {
 });
 
 describe('the ways into the project and configuration steps', () => {
-  const none: CoachContext = { runId: null, title: null, projectName: null };
+  const none: CoachContext = {
+    runId: null,
+    title: null,
+    projectName: null,
+    runsAsTeam: false,
+    teamName: null,
+  };
   const named: CoachContext = { ...none, projectName: 'Shop website (sample)' };
 
   it.each([
@@ -278,4 +286,106 @@ describe('the ways into the project and configuration steps', () => {
       expect(coachFallbackText(step, context)).toBe(text);
     },
   );
+});
+
+describe('the team and project rule steps', () => {
+  const sample: CoachContext = {
+    runId: null,
+    title: null,
+    projectName: 'Shop website (sample)',
+    runsAsTeam: false,
+    teamName: 'Plan, build, review (sample)',
+  };
+
+  it.each([
+    [
+      "the sample project's card in the gallery",
+      'team' as const,
+      sample,
+      '<div data-slot="library-card"><button aria-label="Open Shop website (sample)">card</button></div><a data-tour="nav-projects">Projects</a>',
+      'Open “Shop website (sample)”.',
+    ],
+    [
+      'Projects when no card is on screen',
+      'team' as const,
+      sample,
+      '<a data-tour="nav-projects">Projects</a>',
+      'Open Projects.',
+    ],
+    [
+      'the Settings tab while another tab is open',
+      'team' as const,
+      sample,
+      '<button id="project-tab-settings" aria-selected="false">Settings</button>',
+      'Open the Settings tab.',
+    ],
+    [
+      'Choose a team… on the Settings tab',
+      'team' as const,
+      sample,
+      '<button id="project-tab-settings" aria-selected="true">Settings</button><button aria-label="Choose a team for Shop website (sample)">Choose a team…</button>',
+      'Open Choose a team… and pick a team. Its members then run this project.',
+    ],
+    [
+      "the Reviewer in the project's team",
+      'rule' as const,
+      { ...sample, runsAsTeam: true },
+      '<div data-slot="project-team"><button aria-label="Open Builder">B</button><button aria-label="Open Reviewer">R</button></div>',
+      'Open a member to give it a rule only for this project.',
+    ],
+    [
+      "the member's extra instructions once its sheet is open",
+      'rule' as const,
+      { ...sample, runsAsTeam: true },
+      '<div data-slot="project-team"><button aria-label="Open Reviewer">R</button></div><textarea id="member-project-instructions"></textarea>',
+      'Write a rule, for example: also run the end-to-end tests. It saves by itself.',
+    ],
+    [
+      'the Instructions tab when the project runs as no team',
+      'rule' as const,
+      sample,
+      '<button id="project-tab-instructions" aria-selected="false">Instructions</button>',
+      'Open the Instructions tab.',
+    ],
+    [
+      'Add block on the Instructions tab',
+      'rule' as const,
+      sample,
+      '<div id="project-panel-instructions"><button>Add block</button></div>',
+      'Press Add block, then write a rule, for example: run the end-to-end tests.',
+    ],
+  ])('points at %s', (_case, step, context, markup, text) => {
+    html(markup);
+
+    expect(coachTarget(step, context)?.text).toBe(text);
+  });
+
+  it('points at the sample team in the open team picker first', () => {
+    html(
+      '<button aria-label="Choose a team for Shop website (sample)">Choose a team…</button>',
+    );
+    menu('Mine', 'Plan, build, review (sample)');
+
+    const target = coachTarget('team', sample);
+
+    expect(label(target)).toBe('Plan, build, review (sample)');
+    expect(target?.text).toBe('Pick “Plan, build, review (sample)”.');
+  });
+
+  it('points at the Reviewer row rather than the first member', () => {
+    html(
+      '<div data-slot="project-team"><button aria-label="Open Builder">B</button><button aria-label="Open Reviewer">R</button></div>',
+    );
+
+    expect(label(coachTarget('rule', { ...sample, runsAsTeam: true }))).toBe(
+      'R',
+    );
+  });
+
+  it.each([
+    ['team' as const, 'Open “Shop website (sample)” in Projects.'],
+    ['rule' as const, 'Open “Shop website (sample)” in Projects.'],
+  ])('says where to go for %s when nothing is on screen', (step, text) => {
+    expect(coachFallbackText(step, sample)).toBe(text);
+  });
 });

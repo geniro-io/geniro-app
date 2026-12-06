@@ -48,7 +48,13 @@ async function mount(onStop: () => void): Promise<void> {
     root.render(
       <CoachMark
         step="pin"
-        context={{ runId: 'r1', title: 'Fix the login bug', projectName: null }}
+        context={{
+          runId: 'r1',
+          title: 'Fix the login bug',
+          projectName: null,
+          runsAsTeam: false,
+          teamName: null,
+        }}
         onStop={onStop}
       />,
     );
@@ -99,7 +105,7 @@ describe('CoachMark', () => {
     expect(
       container.querySelector('[data-slot="practice-coach-heading"]')
         ?.textContent,
-    ).toBe('1 of 5 · Pin a thread');
+    ).toBe('1 of 7 · Pin a thread');
   });
 
   it('keeps the bubble above the practice phone bar', async () => {

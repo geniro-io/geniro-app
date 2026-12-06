@@ -30,6 +30,8 @@ export function analysisSummary(summary: TeamAnalysisSummary): string {
   return `${items} · ${runs}`;
 }
 
+const RESTORE_TITLE = 'Bring this analysis back from the archive and open it';
+
 function archived(summary: TeamAnalysisSummary): boolean {
   return summary.archivedAt !== null && summary.archivedAt !== undefined;
 }
@@ -51,10 +53,32 @@ function StateTags({
   ) : null;
 }
 
+/** An earlier analysis's two lines: when it ran, its state, and what it came to. */
+function EarlierLines({
+  summary,
+}: {
+  summary: TeamAnalysisSummary;
+}): React.JSX.Element {
+  return (
+    <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+      <Row gap={2}>
+        <RowText className="text-[13px] text-foreground">
+          {analysisDate(summary.createdAt)}
+        </RowText>
+        <StateTags summary={summary} />
+      </Row>
+      <RowText className="text-[12px] text-muted-foreground">
+        {analysisSummary(summary)}
+      </RowText>
+    </div>
+  );
+}
+
 /**
  * "Analyze & improve" on a team that has analysed before: continue its latest
  * analysis — restored from the archive by this press only — or start a new
- * one, and its earlier analyses to open again.
+ * one, and its earlier analyses to open again, an archived one only through
+ * its own Restore.
  */
 export function TeamAnalysisChooser({
   teamName,
@@ -103,11 +127,7 @@ export function TeamAnalysisChooser({
               <Button
                 type="button"
                 data-slot="team-analysis-continue"
-                title={
-                  archived(latest)
-                    ? 'Bring this analysis back from the archive and open it'
-                    : 'Open this analysis'
-                }
+                title={archived(latest) ? RESTORE_TITLE : 'Open this analysis'}
                 onClick={() => onOpen(latest)}>
                 {archived(latest) ? (
                   <ArchiveRestore aria-hidden="true" />
@@ -135,26 +155,33 @@ export function TeamAnalysisChooser({
                 className="m-0 flex list-none flex-col p-0">
                 {list.shown.map((summary) => (
                   <li key={summary.runId}>
-                    <button
-                      type="button"
-                      data-slot="team-analysis-earlier"
-                      title={
-                        archived(summary)
-                          ? 'Bring this analysis back from the archive and open it'
-                          : 'Open this analysis'
-                      }
-                      onClick={() => onOpen(summary)}
-                      className="flex w-full min-w-0 flex-col gap-0.5 rounded-lg px-[8px] py-[6px] text-left focus-outline is-hover:bg-accent">
-                      <Row gap={2}>
-                        <RowText className="text-[13px] text-foreground">
-                          {analysisDate(summary.createdAt)}
-                        </RowText>
-                        <StateTags summary={summary} />
+                    {archived(summary) ? (
+                      <Row
+                        gap={2}
+                        data-slot="team-analysis-earlier"
+                        className="rounded-lg px-[8px] py-[6px]">
+                        <EarlierLines summary={summary} />
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="secondary"
+                          data-slot="team-analysis-restore"
+                          title={RESTORE_TITLE}
+                          onClick={() => onOpen(summary)}>
+                          <ArchiveRestore aria-hidden="true" />
+                          Restore
+                        </Button>
                       </Row>
-                      <RowText className="text-[12px] text-muted-foreground">
-                        {analysisSummary(summary)}
-                      </RowText>
-                    </button>
+                    ) : (
+                      <button
+                        type="button"
+                        data-slot="team-analysis-earlier"
+                        title="Open this analysis"
+                        onClick={() => onOpen(summary)}
+                        className="flex w-full min-w-0 items-center rounded-lg px-[8px] py-[6px] text-left focus-outline is-hover:bg-accent">
+                        <EarlierLines summary={summary} />
+                      </button>
+                    )}
                   </li>
                 ))}
               </ul>

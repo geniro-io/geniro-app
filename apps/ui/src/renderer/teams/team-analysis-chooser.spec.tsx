@@ -130,6 +130,51 @@ describe('TeamAnalysisChooser', () => {
     ).toContain('no recommendations yet · 1 run read');
   });
 
+  it('opens an archived earlier analysis only through its own Restore', () => {
+    const { onOpen } = render([
+      summary('a3'),
+      summary('a2'),
+      summary('a1', { archivedAt: '2026-11-01T10:00:00.000Z' }),
+    ]);
+
+    const [desk, shelved] = [
+      ...document.querySelectorAll<HTMLElement>(
+        '[data-slot="team-analysis-earlier"]',
+      ),
+    ];
+    expect(desk!.tagName).toBe('BUTTON');
+    expect(
+      desk!.querySelector('[data-slot="team-analysis-restore"]'),
+    ).toBeNull();
+    expect(shelved!.tagName).not.toBe('BUTTON');
+    expect(
+      shelved!.querySelector('[data-slot="analysis-archived"]')?.textContent,
+    ).toBe('Archived');
+
+    act(() => {
+      shelved!.click();
+    });
+    expect(onOpen).not.toHaveBeenCalled();
+
+    act(() => {
+      shelved!
+        .querySelector<HTMLButtonElement>(
+          '[data-slot="team-analysis-restore"]',
+        )!
+        .click();
+    });
+    expect(onOpen).toHaveBeenCalledWith(
+      expect.objectContaining({ runId: 'a1' }),
+    );
+
+    act(() => {
+      desk!.click();
+    });
+    expect(onOpen).toHaveBeenLastCalledWith(
+      expect.objectContaining({ runId: 'a2' }),
+    );
+  });
+
   it('draws nothing while it has no analyses', () => {
     render([]);
 

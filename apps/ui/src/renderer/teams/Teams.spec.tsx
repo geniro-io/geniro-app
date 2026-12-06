@@ -2596,9 +2596,41 @@ describe('Teams — the builder header', () => {
     await act(async () => {
       earlier()[3]!.click();
     });
+    expect(unarchiveChat).not.toHaveBeenCalled();
+    expect(onOpenThread).not.toHaveBeenCalled();
+
+    await act(async () => {
+      earlier()[3]!
+        .querySelector<HTMLButtonElement>(
+          '[data-slot="team-analysis-restore"]',
+        )!
+        .click();
+    });
 
     expect(unarchiveChat).toHaveBeenCalledWith({ runId: 'a1' });
+    expect(unarchiveChat.mock.invocationCallOrder[0]!).toBeLessThan(
+      onOpenThread.mock.invocationCallOrder[0]!,
+    );
     expect(onOpenThread).toHaveBeenCalledWith('a1');
+  });
+
+  it('opens an earlier analysis on the desk without unarchiving anything', async () => {
+    listTeamAnalyses.mockImplementation(async () => ({
+      analyses: [analysisSummary('a2'), analysisSummary('a1')],
+    }));
+    await openBuilder();
+
+    await menuRow('Analyze & improve…');
+    await act(async () => {
+      document
+        .querySelector<HTMLButtonElement>(
+          '[data-slot="team-analysis-earlier"]',
+        )!
+        .click();
+    });
+
+    expect(onOpenThread).toHaveBeenCalledWith('a1');
+    expect(unarchiveChat).not.toHaveBeenCalled();
   });
 
   it('opens the open team’s versions from the overflow, reading them only then', async () => {

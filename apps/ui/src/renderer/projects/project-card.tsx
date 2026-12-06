@@ -24,7 +24,7 @@ import { TASK_STATUS_META } from '../tasks/task-status';
 import { targetLabel, targetOf } from '../tasks/task-target';
 import { FolderPath } from './folder-path';
 import { TeamPortraitStack } from './team-portrait-stack';
-import type { ProjectQueueReading } from './use-project-queues';
+import { type ProjectQueueReading, queueParts } from './use-project-queues';
 
 const monogramVariants = cva(
   'inline-flex shrink-0 items-center justify-center rounded-control bg-primary/10 font-mono font-semibold tracking-tight text-primary ring-1 ring-primary/20',
@@ -127,7 +127,7 @@ export function RunsAs({
 /**
  * One project in the gallery: its colour, name and key, its autopilot, its
  * folder, what it is for, its board by column, who runs it and how much of it
- * is running or waiting. The whole card opens the project.
+ * is running, waiting or cannot start. The whole card opens the project.
  */
 export const ProjectCard = memo(function ProjectCard({
   project,
@@ -141,7 +141,7 @@ export const ProjectCard = memo(function ProjectCard({
   teams: readonly ProjectTeam[];
   /** The project's colour on the board; null when none is drawn. */
   color: ProfileColor | null;
-  /** The daemon's count of the board's live and waiting tasks; null until read. */
+  /** The daemon's queue read: live, waiting and cannot-start tasks; null until read. */
   queue: ProjectQueueReading | null;
   /** The card's ⋯, shown on hover. */
   menu?: React.ReactNode;
@@ -253,10 +253,7 @@ function QueueFigures({
   if (queue === null) {
     return null;
   }
-  const parts = [
-    queue.running > 0 ? `${queue.running} running` : null,
-    queue.waiting > 0 ? `${queue.waiting} waiting` : null,
-  ].filter((part): part is string => part !== null);
+  const parts = queueParts(queue);
   if (parts.length === 0) {
     return null;
   }

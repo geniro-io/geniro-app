@@ -26,7 +26,11 @@ afterEach(() => {
   container = null;
 });
 
-const queue = (running: number, waiting: number): ProjectQueueDto => ({
+const queue = (
+  running: number,
+  waiting: number,
+  cannotStart = 0,
+): ProjectQueueDto => ({
   projectId: 'p1',
   enabled: false,
   intakeStatus: TaskStatus.Todo,
@@ -37,7 +41,14 @@ const queue = (running: number, waiting: number): ProjectQueueDto => ({
   failureStreak: 0,
   eligible: [],
   queued: [],
-  blocked: [],
+  blocked: Array.from({ length: cannotStart }, (_unused, index) => ({
+    id: `b${index}`,
+    title: `Card ${index}`,
+    identifier: null,
+    reason: 'no agent or team',
+    kind: 'run-target' as const,
+    retryInMs: null,
+  })),
   active: [],
   statusCounts: {},
 });
@@ -120,6 +131,22 @@ describe('ProjectCard', () => {
 
     const unread = render({ queue: null });
     expect(unread.querySelector('[data-slot="project-card-queue"]')).toBeNull();
+  });
+
+  it('names the cards that cannot start apart from the waiting ones', () => {
+    const el = render({ queue: queue(1, 1, 2) });
+
+    expect(
+      el.querySelector('[data-slot="project-card-queue"]')?.textContent,
+    ).toBe('1 running · 1 waiting · 2 cannot start');
+  });
+
+  it('shows the cannot-start count alone while nothing runs or waits', () => {
+    const el = render({ queue: queue(0, 0, 1) });
+
+    expect(
+      el.querySelector('[data-slot="project-card-queue"]')?.textContent,
+    ).toBe('1 cannot start');
   });
 
   it('draws the board by column, and says how many tasks, how many in review and how many done', () => {

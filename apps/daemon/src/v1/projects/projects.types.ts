@@ -494,7 +494,6 @@ export interface ProjectQueueRaw {
   intakeStatus: TaskStatus;
   cap: number;
   running: number;
-  waiting: number;
   statusCounts: Record<TaskStatus, number>;
   breakerOpen: boolean;
   failureStreak: number;
@@ -573,11 +572,11 @@ export interface ProjectQueueRaw {
  * the cap rather than reporting a queue and trusting the conductor to count,
  * because the daemon is the only place that can see every window's runs.
  *
- * `waiting` is the whole intake column, so a screen can say how much is queued
- * behind what may start — which makes `blocked` its necessary companion: a
- * card that will never start is counted in `waiting` too, and without the
- * second list the two are indistinguishable. No `.meta({ id })` on this ROOT —
- * it backs a response DTO; see `ProjectWireSchema` above.
+ * `waiting` is `queued.length`: the cards the autopilot would start, the same
+ * count every screen shows. A card that will never start is in `blocked` and
+ * not in `waiting`, so the two together name every card in the intake column.
+ * No `.meta({ id })` on this ROOT — it backs a response DTO; see
+ * `ProjectWireSchema` above.
  */
 export const ProjectQueueSchema = z.object({
   projectId: z.string(),
@@ -591,7 +590,9 @@ export const ProjectQueueSchema = z.object({
   waiting: z
     .number()
     .int()
-    .describe('How many tasks sit in the intake column in total'),
+    .describe(
+      'How many cards the autopilot would start: the length of `queued`. Cards that cannot start are in `blocked`',
+    ),
   breakerOpen: z
     .boolean()
     .describe('True once consecutive failures reached the threshold'),

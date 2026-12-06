@@ -184,7 +184,7 @@ export function ProjectDetail({
   apis: DaemonApis | null;
   client: DaemonClient | null;
   sources: RunConfigSources;
-  /** The daemon's count of the board's live and waiting tasks; null until read. */
+  /** The daemon's queue read: live, waiting and cannot-start tasks; null until read. */
   queue: ProjectQueueReading | null;
   /** The page's error strip, drawn above the tabs. */
   banner: React.ReactNode;
@@ -595,7 +595,7 @@ export function ProjectDetail({
                   <ArrowUpRight className="size-[14px]" aria-hidden />
                 </Button>
               }>
-              <div className="grid grid-cols-2 divide-x divide-border rounded-card bg-card">
+              <div className="grid grid-cols-3 divide-x divide-border rounded-card bg-card">
                 <QueueFigure label="Running" value={queue?.running ?? null} />
                 <QueueFigure
                   label={
@@ -604,6 +604,10 @@ export function ProjectDetail({
                       : `Waiting in ${taskStatusMeta(queue.intakeStatus).label}`
                   }
                   value={queue?.waiting ?? null}
+                />
+                <QueueFigure
+                  label="Cannot start"
+                  value={queue?.blocked.length ?? null}
                 />
               </div>
               <ProjectAutopilotRows

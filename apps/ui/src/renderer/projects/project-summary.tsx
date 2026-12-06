@@ -10,7 +10,7 @@ import { targetOf } from '../tasks/task-target';
 import { FolderPath } from './folder-path';
 import { type ProjectTeam, runsAsLabel } from './project-card';
 import { TeamPortraitStack } from './team-portrait-stack';
-import type { ProjectQueueReading } from './use-project-queues';
+import { type ProjectQueueReading, queueParts } from './use-project-queues';
 
 /**
  * The project's facts on one line: its key, folder, who runs it, what the board
@@ -76,16 +76,13 @@ function WhoRuns({
   );
 }
 
-/** The board's live and waiting counts; the slot keeps its place before the read and at zero. */
+/** The board's live, waiting and cannot-start counts; the slot keeps its place before the read and at zero. */
 function Queue({
   queue,
 }: {
   queue: ProjectQueueReading | null;
 }): React.JSX.Element {
-  const parts = [
-    queue !== null && queue.running > 0 ? `${queue.running} running` : null,
-    queue !== null && queue.waiting > 0 ? `${queue.waiting} waiting` : null,
-  ].filter((part): part is string => part !== null);
+  const parts = queueParts(queue);
   return (
     <span
       data-slot="project-queue"

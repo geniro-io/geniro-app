@@ -462,22 +462,22 @@ describe('AutopilotControl', () => {
       expect(panelText()).not.toContain('running');
     });
 
-    it('says so, instead of counting the held cards as waiting', () => {
+    it('shows the daemon’s waiting count beside the cards that cannot start', () => {
       openPanel(
         control({ autopilotEnabled: true }, { waiting: 2, blocked: stuck(2) }),
       );
 
+      expect(panelText()).toContain('2 waiting');
       expect(panelText()).toContain('2 tasks cannot start');
-      expect(panelText()).not.toContain('waiting');
     });
 
-    it('SUBTRACTS the held cards from the waiting count', () => {
+    it('does not subtract the held cards from the waiting count', () => {
       openPanel(
         control({ autopilotEnabled: true }, { waiting: 3, blocked: stuck(2) }),
       );
 
-      expect(panelText()).toContain('1 waiting');
-      expect(panelText().split('2 tasks cannot start')).toHaveLength(2);
+      expect(panelText()).toContain('3 waiting');
+      expect(panelText()).toContain('2 tasks cannot start');
     });
 
     it('spells the singular rather than deriving it', () => {

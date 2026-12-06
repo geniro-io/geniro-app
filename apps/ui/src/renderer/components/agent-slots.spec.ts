@@ -120,13 +120,14 @@ describe('agentSlotsOf', () => {
     expect(slots.anyArmed).toBe(true);
   });
 
-  it('counts every queued card the autopilot is not starting now as waiting', () => {
+  it('takes the waiting count from the daemon, cards it will start included', () => {
     const slots = agentSlotsOf(
       [project('web')],
       new Map([
         [
           'web',
           queue('web', {
+            waiting: 3,
             eligible: [card('1')],
             queued: [card('1'), card('2'), card('3')],
           }),
@@ -134,8 +135,8 @@ describe('agentSlotsOf', () => {
       ]),
     );
 
-    expect(slots.entries[0]).toMatchObject({ kind: 'armed', waiting: 2 });
-    expect(slots.waiting).toBe(2);
+    expect(slots.entries[0]).toMatchObject({ kind: 'armed', waiting: 3 });
+    expect(slots.waiting).toBe(3);
     expect(slots.tone).toBe('info');
   });
 
@@ -149,15 +150,30 @@ describe('agentSlotsOf', () => {
     expect(slots.waiting).toBe(0);
   });
 
-  it('leaves a card that cannot start out of the waiting count', () => {
+  it('counts the same waiting cards as the project card, the blocked ones aside', () => {
     const slots = agentSlotsOf(
       [project('web')],
       new Map([
-        ['web', queue('web', { queued: [card('1')], blocked: [blocked('2')] })],
+        [
+          'web',
+          queue('web', {
+            cap: 2,
+            active: [live('a')],
+            waiting: 1,
+            queued: [card('3')],
+            blocked: [blocked('1'), blocked('2')],
+          }),
+        ],
       ]),
     );
 
+    expect(slots.entries[0]).toMatchObject({
+      kind: 'armed',
+      waiting: 1,
+      free: 1,
+    });
     expect(slots.waiting).toBe(1);
+    expect(slots.tone).toBe('info');
   });
 
   it('does not light for a card that cannot start alone', () => {
@@ -174,7 +190,7 @@ describe('agentSlotsOf', () => {
     const paused = project('web', { autopilotFailureStreak: 3 });
     const slots = agentSlotsOf(
       [paused],
-      new Map([['web', queue('web', { queued: [card('1')] })]]),
+      new Map([['web', queue('web', { waiting: 1, queued: [card('1')] })]]),
     );
 
     expect(slots.tone).toBe('attention');
@@ -201,6 +217,7 @@ describe('agentSlotsOf', () => {
           'docs',
           queue('docs', {
             enabled: false,
+            waiting: 1,
             queued: [card('1')],
             blocked: [blocked('2')],
           }),

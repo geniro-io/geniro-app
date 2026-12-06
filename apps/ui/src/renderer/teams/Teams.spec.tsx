@@ -1731,6 +1731,42 @@ describe('Teams — instruction blocks', () => {
 
     expect(lastSaved().instructionBlocks).toEqual([]);
   });
+
+  it('redraws only the block while its text is typed, and writes it once the user pauses', async () => {
+    await openBuilder();
+    await press('Add instruction block');
+    await wait(900);
+    const field = container.querySelector<HTMLTextAreaElement>(
+      '#block-block-1-text',
+    );
+    const before = memberRowRenders.count;
+    const saves = savedRequests().length;
+
+    await type(field, 'R');
+    await type(field, 'Ru');
+    await type(field, 'Run tests.');
+
+    expect(field?.value).toBe('Run tests.');
+    expect(memberRowRenders.count).toBe(before);
+    expect(savedRequests()).toHaveLength(saves);
+
+    await wait(AUTOSAVE_DELAY_MS);
+
+    expect(lastSaved().instructionBlocks[0]!.text).toBe('Run tests.');
+  });
+
+  it('writes the block text typed just before Back, though the pause never came', async () => {
+    await openBuilder();
+    await press('Add instruction block');
+    await wait(900);
+    await type(container.querySelector('#block-block-1-title'), 'Checklist');
+
+    await backToTeams();
+    await wait(0);
+
+    expect(inBuilder()).toBe(false);
+    expect(lastSaved().instructionBlocks[0]!.title).toBe('Checklist');
+  });
 });
 
 describe('Teams — a team the daemon would refuse', () => {

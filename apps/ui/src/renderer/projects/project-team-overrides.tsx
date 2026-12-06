@@ -668,6 +668,7 @@ export function ProjectTeamOverrides({
               overlaySizeOf={(blockId) =>
                 instructionSizes.blocks?.get(`project:${projectId}:${blockId}`)
               }
+              pendingTexts={overlayState.pendingTexts}
               onChange={patchBlock}
               onRemove={removeBlock}
             />

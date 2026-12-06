@@ -1790,6 +1790,7 @@ export function Teams({
               issues={problems.blocks}
               warnings={blockWarnings}
               blockSizes={instructionSizes.blocks}
+              pendingTexts={pendingTexts}
               onAdd={addBlock}
               onChange={patchBlock}
               onRemove={removeBlock}

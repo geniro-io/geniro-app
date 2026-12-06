@@ -1,7 +1,8 @@
-import { createServer } from 'node:http';
+import { createServer, type IncomingMessage } from 'node:http';
 import type { AddressInfo } from 'node:net';
 
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
+import { SSEServerTransport } from '@modelcontextprotocol/sdk/server/sse.js';
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js';
 
 export interface LoopbackMcpOffers {
@@ -14,6 +15,8 @@ export interface LoopbackMcpOffers {
 
 export interface LoopbackMcpServer {
   url: string;
+  /** Sessions opened so far: an initialize request, or an SSE stream for the older transport. */
+  initializes(): number;
   close(): Promise<void>;
 }
 
@@ -25,18 +28,28 @@ export interface LoopbackMcpServer {
 export async function startLoopbackMcpServer(
   offers: LoopbackMcpOffers = {},
 ): Promise<LoopbackMcpServer> {
+  let initializes = 0;
   const http = createServer((request, response) => {
-    const mcp = offeredServer(offers);
-    const transport = new StreamableHTTPServerTransport({
-      sessionIdGenerator: undefined,
-    });
-    response.on('close', () => {
-      void transport.close();
-      void mcp.close();
-    });
-    void mcp
-      .connect(transport)
-      .then(() => transport.handleRequest(request, response));
+    void bodyOf(request)
+      .then((body) => {
+        if (isInitialize(body)) {
+          initializes += 1;
+        }
+        const mcp = offeredServer(offers);
+        const transport = new StreamableHTTPServerTransport({
+          sessionIdGenerator: undefined,
+        });
+        response.on('close', () => {
+          void transport.close();
+          void mcp.close();
+        });
+        return mcp
+          .connect(transport)
+          .then(() => transport.handleRequest(request, response, body));
+      })
+      .catch(() => {
+        response.writeHead(400).end();
+      });
   });
   await new Promise<void>((resolve) => {
     http.listen(offers.port ?? 0, '127.0.0.1', resolve);
@@ -44,12 +57,81 @@ export async function startLoopbackMcpServer(
   const { port } = http.address() as AddressInfo;
   return {
     url: `http://127.0.0.1:${port}/mcp`,
+    initializes: () => initializes,
     close: () =>
       new Promise<void>((resolve) => {
         http.closeAllConnections();
         http.close(() => resolve());
       }),
   };
+}
+
+/**
+ * An SSE-only MCP server on 127.0.0.1, the older transport: GET /sse opens the
+ * stream and names where to POST, and every other request, a Streamable HTTP
+ * one included, answers 404.
+ */
+export async function startLoopbackSseMcpServer(
+  offers: LoopbackMcpOffers = {},
+): Promise<LoopbackMcpServer> {
+  const streams = new Map<string, SSEServerTransport>();
+  let opened = 0;
+  const http = createServer((request, response) => {
+    const url = new URL(request.url ?? '/', 'http://127.0.0.1');
+    if (request.method === 'GET' && url.pathname === '/sse') {
+      opened += 1;
+      const mcp = offeredServer(offers);
+      const transport = new SSEServerTransport('/messages', response);
+      streams.set(transport.sessionId, transport);
+      response.on('close', () => {
+        streams.delete(transport.sessionId);
+        void mcp.close();
+      });
+      void mcp.connect(transport);
+      return;
+    }
+    const stream =
+      request.method === 'POST' && url.pathname === '/messages'
+        ? streams.get(url.searchParams.get('sessionId') ?? '')
+        : undefined;
+    if (stream === undefined) {
+      response.writeHead(404).end();
+      return;
+    }
+    void stream.handlePostMessage(request, response);
+  });
+  await new Promise<void>((resolve) => {
+    http.listen(0, '127.0.0.1', resolve);
+  });
+  const { port } = http.address() as AddressInfo;
+  return {
+    url: `http://127.0.0.1:${port}/sse`,
+    initializes: () => opened,
+    close: () =>
+      new Promise<void>((resolve) => {
+        http.closeAllConnections();
+        http.close(() => resolve());
+      }),
+  };
+}
+
+async function bodyOf(request: IncomingMessage): Promise<unknown> {
+  if (request.method !== 'POST') {
+    return undefined;
+  }
+  const chunks: Buffer[] = [];
+  for await (const chunk of request) {
+    chunks.push(chunk as Buffer);
+  }
+  return JSON.parse(Buffer.concat(chunks).toString('utf8'));
+}
+
+function isInitialize(body: unknown): boolean {
+  return (
+    typeof body === 'object' &&
+    body !== null &&
+    (body as { method?: unknown }).method === 'initialize'
+  );
 }
 
 /** A loopback port nothing listens on: bound, read and released. */

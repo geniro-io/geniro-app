@@ -22,6 +22,7 @@ import type { AppSettingsSnapshotService } from '../../app-settings/services/app
 import type { ProjectDao } from '../../projects/dao/project.dao';
 import { ProjectEventBus } from '../../projects/services/project-events.bus';
 import type { ProjectsService } from '../../projects/services/projects.service';
+import { startLoopbackMcpServer } from '../__tests__/loopback-mcp-server';
 import {
   McpServerFileSchema,
   type McpServerInput,
@@ -640,62 +641,82 @@ describe('McpRegistryService', () => {
     expect(keychain.items.has('geniro.mcp|project/p-1/notion')).toBe(false);
   });
 
-  it('check() has the runtime reach the server, and answers the row the runtime states', async () => {
-    const store = new McpServerStoreService({
-      root: tempDir('mcp-registry-check-'),
+  it('skips a server whose Keychain read fails when a project moves to the global list, and moves the rest', async () => {
+    const folder = tempDir('mcp-project-read-');
+    let keychainLocked = false;
+    const failingRead =
+      (run: KeychainCommandRunner): KeychainCommandRunner =>
+      (call) =>
+        keychainLocked &&
+        call.args[0] === 'find-generic-password' &&
+        call.args[call.args.indexOf('-a') + 1] === 'project/p-1/notion'
+          ? Promise.reject(new Error('the login keychain is locked'))
+          : run(call);
+    const { service, store, keychain } = harness(
+      home,
+      [{ id: 'p-1', name: 'Alpha', folder }],
+      failingRead,
+    );
+    await service.add('p-1', 'notion', NOTION);
+    await service.add('p-1', 'linear', {
+      kind: 'remote',
+      url: 'https://mcp.linear.app/mcp',
+      transport: 'auto',
+      auth: 'none',
+      enabled: true,
     });
-    const runtime = {
-      check: vi.fn(() => Promise.resolve()),
-      stateOf: vi.fn(() =>
-        Promise.resolve({
-          status: 'ready',
-          detail: null,
-          secretsMissing: [],
-          outcome: null,
-          inventory: null,
-        }),
-      ),
-      rowFields: vi.fn(() => ({
-        status: 'ready',
-        detail: null,
-        secretsMissing: [],
-        cliCopyOff: false,
-        toolCount: 3,
-        promptCount: 0,
-        resourceCount: 0,
-        lastCheckedAt: null,
-      })),
-    } as unknown as McpServerRuntime;
-    const service = new McpRegistryService(
-      store,
-      new McpSecretsService(fakeKeychain().run),
-      {} as McpDiscoveryService,
-      {} as ProjectsService,
-      new McpRegistryEventBus(),
-      new ProjectEventBus(),
-      runtime,
-    );
-    await store.files(null).write(
-      'notion',
-      mcpServerFileText(
-        McpServerFileSchema.parse({
-          name: 'notion',
-          kind: 'remote',
-          url: 'https://mcp.notion.com/mcp',
-        }),
-      ),
-      { baseHash: null, approve: true },
-    );
+    keychainLocked = true;
 
-    expect(await service.check(null, 'notion')).toMatchObject({
-      name: 'notion',
-      status: 'ready',
-      toolCount: 3,
+    expect(await service.moveProjectToGlobal('p-1')).toEqual({
+      moved: ['global/linear'],
+      skipped: [
+        {
+          key: 'notion',
+          reason:
+            'its keys could not be read from the Keychain: the login keychain is locked',
+        },
+      ],
     });
-    expect(runtime.check).toHaveBeenCalledWith(null, 'notion');
-    await expect(service.check(null, 'ghost')).rejects.toMatchObject({
-      errorCode: 'MCP_SERVER_NOT_FOUND',
+    expect(
+      existsSync(join(store.root, 'projects', 'p-1', 'notion.mcp.yaml')),
+    ).toBe(true);
+    expect(existsSync(join(store.root, 'global', 'notion.mcp.yaml'))).toBe(
+      false,
+    );
+    expect(keychain.items.has('geniro.mcp|project/p-1/notion')).toBe(true);
+    expect(existsSync(join(store.root, 'global', 'linear.mcp.yaml'))).toBe(
+      true,
+    );
+    expect(
+      existsSync(join(store.root, 'projects', 'p-1', 'linear.mcp.yaml')),
+    ).toBe(false);
+  });
+
+  it('check() has the runtime reach the server, and answers the row the runtime states', async () => {
+    const server = await startLoopbackMcpServer({
+      tools: ['echo', 'add', 'ping'],
     });
+    try {
+      const { service } = harness(home, []);
+      await service.add(null, 'loopback', {
+        kind: 'remote',
+        url: server.url,
+        transport: 'streamable-http',
+        auth: 'none',
+        enabled: true,
+      });
+
+      expect(await service.check(null, 'loopback')).toMatchObject({
+        name: 'loopback',
+        status: 'ready',
+        toolCount: 3,
+      });
+      await expect(service.check(null, 'ghost')).rejects.toMatchObject({
+        errorCode: 'MCP_SERVER_NOT_FOUND',
+      });
+    } finally {
+      await server.close();
+    }
   });
 
   it('hands the names a project switches off to ProjectsService, and lists them back from it', async () => {

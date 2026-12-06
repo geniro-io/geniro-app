@@ -111,6 +111,7 @@ import type { WallTurnDao } from '../dao/wall-turn.dao';
 import { hostPluginResultText } from '../utils/host-plugin';
 import { hostCardQuestions, hostMcpServerName } from '../utils/host-question';
 import { hostResourceResultText } from '../utils/host-resource-card';
+import { MCP_GRANT_TOOL_OPTION } from '../utils/mcp-gateway';
 import {
   readPendingQuestion,
   serializePendingQuestion,
@@ -157,10 +158,13 @@ import { ComparisonBroker } from './comparison.broker';
 import { ConfigDirPinService } from './config-dir-pin.service';
 import { EffortsService } from './efforts.service';
 import { GalleryBroker } from './gallery.broker';
+import { GeniroToolsModeService } from './geniro-tools-mode.service';
 import type { HeldWorkService } from './held-work.service';
 import { HostWakeBus } from './host-wake.bus';
 import { HostWakeChatDelivery } from './host-wake-chat-delivery.service';
 import { ItemSeqAllocator } from './item-seq.allocator';
+import { McpGatewayDirectory } from './mcp-gateway-directory';
+import { McpGatewayGrants } from './mcp-gateway-grants';
 import type { McpHarvestStore } from './mcp-harvest.store';
 import { MessageSendService } from './message-send.service';
 import { MetricsBroker } from './metrics.broker';
@@ -1317,6 +1321,9 @@ function setup(
     resourceCards?: ResourceCardBroker;
     resourceWrites?: ResourceCardService;
     codeModeSinks?: CodeModeBroker;
+    geniroToolsMode?: GeniroToolsModeService;
+    mcpGateway?: McpGatewayDirectory;
+    mcpGrants?: McpGatewayGrants;
     /** How long cards held a chat's CLI-timed turns, when a case drives it. */
     heldWork?: Pick<HeldWorkService, 'catchUpRun'>;
   } = {},
@@ -1632,6 +1639,9 @@ function setup(
     opts.resourceCards,
     opts.resourceWrites,
     opts.codeModeSinks,
+    opts.geniroToolsMode,
+    opts.mcpGateway,
+    opts.mcpGrants,
   );
   // Nest calls this for us in production; a hand-built service gets it here so
   // every spec runs against the same wiring rather than a subset of it.
@@ -13625,6 +13635,138 @@ describe('ChatService — approval modes (parity M1)', () => {
     expect(itemDao.items.some((i) => i.kind === 'approval_request')).toBe(
       false,
     );
+  });
+
+  it('hands the gateway a read-only turn as read-only', async () => {
+    const forTurn = vi.fn(async () => ({ servers: [], cliOff: [] }));
+    const gateway = new McpGatewayDirectory();
+    gateway.use({ forTurn });
+    const { service } = setup({ mcpGateway: gateway });
+    const run = await service.createChat({
+      agentKind: 'claude',
+      cwd: dir,
+      approval: 'ask',
+      analysisSource: {
+        runId: 'source',
+        seq: 5,
+        working: false,
+        purpose: 'lessons',
+      },
+    });
+    await service.sendMessage(run.id, 'hi');
+
+    expect(forTurn).toHaveBeenCalledWith(
+      expect.objectContaining({
+        runId: run.id,
+        memberId: SINGLE_AGENT_NODE,
+        agent: 'claude',
+        readOnly: true,
+      }),
+    );
+  });
+
+  it('starts a turn with the registry servers it is offered and the CLI copies it switches off', async () => {
+    const gateway = new McpGatewayDirectory();
+    gateway.use({
+      forTurn: async () => ({ servers: ['linear'], cliOff: ['linear'] }),
+    });
+    const { service, claude, callTokens } = setup({ mcpGateway: gateway });
+    const run = await service.createChat({ agentKind: 'claude', cwd: dir });
+    await service.sendMessage(run.id, 'hi');
+
+    const startArg = claude.start.mock.calls[0]?.[0] as AgentTurnInput;
+    expect(startArg.mcpGateway).toEqual([
+      {
+        serverName: 'geniro_linear',
+        url: expect.stringMatching(
+          /^http:\/\/127\.0\.0\.1:4870\/.+\/servers\/geniro_linear$/,
+        ),
+        token: callTokens.get(run.id, SINGLE_AGENT_NODE),
+      },
+    ]);
+    expect(startArg.mcpDisabled).toEqual(['linear']);
+  });
+
+  it('points a code-mode turn at the gateway endpoint that hides its tools', async () => {
+    const gateway = new McpGatewayDirectory();
+    gateway.use({
+      forTurn: async () => ({ servers: ['linear'], cliOff: [] }),
+    });
+    const modes = new GeniroToolsModeService();
+    modes.set('code');
+    const { service, claude } = setup({
+      mcpGateway: gateway,
+      geniroToolsMode: modes,
+    });
+    const run = await service.createChat({ agentKind: 'claude', cwd: dir });
+    await service.sendMessage(run.id, 'hi');
+
+    const startArg = claude.start.mock.calls[0]?.[0] as AgentTurnInput;
+    expect(startArg.mcpGateway?.[0]?.url).toMatch(
+      /\/servers\/geniro_linear\?tools=hidden$/,
+    );
+  });
+
+  it('answers a gateway call the user allowed for this chat with a one-time allow, then asks no more', async () => {
+    const { service, claude, approvals, itemDao } = setup({
+      mcpGrants: new McpGatewayGrants(),
+    });
+    const run = await service.createChat({
+      agentKind: 'claude',
+      cwd: dir,
+      approval: 'ask',
+    });
+    await service.sendMessage(run.id, 'hi');
+
+    claude.emit({
+      type: 'approval_request',
+      id: 'g-1',
+      toolName: 'mcp__geniro_linear__x',
+      input: {},
+    });
+    await drain();
+    const [card] = approvals.listByRun(run.id);
+    expect(card).toBeDefined();
+    expect(
+      approvals.resolve(
+        run.id,
+        card!.requestId,
+        true,
+        undefined,
+        MCP_GRANT_TOOL_OPTION,
+      ),
+    ).toBe(true);
+    await drain();
+
+    // The CLI hears a plain allow: the grant is Geniro's to keep, not the CLI's.
+    expect(claude.handles[0]!.respondApproval).toHaveBeenCalledWith(
+      'g-1',
+      true,
+      {},
+    );
+
+    const cardsBefore = itemDao.items.filter(
+      (item) => item.runId === run.id && item.kind === 'approval_request',
+    ).length;
+    claude.emit({
+      type: 'approval_request',
+      id: 'g-2',
+      toolName: 'mcp__geniro_linear__x',
+      input: {},
+    });
+    await drain();
+
+    expect(claude.handles[0]!.respondApproval).toHaveBeenLastCalledWith(
+      'g-2',
+      true,
+      {},
+    );
+    expect(approvals.listByRun(run.id)).toEqual([]);
+    expect(
+      itemDao.items.filter(
+        (item) => item.runId === run.id && item.kind === 'approval_request',
+      ).length,
+    ).toBe(cardsBefore);
   });
 
   it('leaves an ordinary chat’s turns with their full toolset', async () => {

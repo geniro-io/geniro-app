@@ -89,7 +89,14 @@ async function press(el: HTMLElement | undefined): Promise<void> {
   });
 }
 
-function apisWith(servers: McpRegistryServer[], calls: string[]): DaemonApis {
+function apisWith(
+  servers: McpRegistryServer[],
+  calls: string[],
+  moveResult: {
+    moved: string[];
+    skipped: { key: string; reason: string }[];
+  } = { moved: [], skipped: [] },
+): DaemonApis {
   return {
     knowledge: {
       knowledgeCounts: vi.fn(async () => ({ places: [] })),
@@ -101,7 +108,7 @@ function apisWith(servers: McpRegistryServer[], calls: string[]): DaemonApis {
       })),
       moveProjectMcpServersToGlobal: vi.fn(async () => {
         calls.push('move');
-        return { moved: [], skipped: [] };
+        return moveResult;
       }),
     },
     projects: {
@@ -132,6 +139,34 @@ describe('ProjectDeleteDialog — the MCP servers the project holds', () => {
       },
     );
     expect(calls).toEqual(['move', 'delete']);
+  });
+
+  it('keeps the project when a server could not move: nothing is deleted, and the reason shows', async () => {
+    const calls: string[] = [];
+    const apis = apisWith(
+      [projectServer('linear'), projectServer('sentry')],
+      calls,
+      {
+        moved: ['global/sentry'],
+        skipped: [
+          {
+            key: 'linear',
+            reason:
+              'its keys could not be read from the Keychain: the login keychain is locked',
+          },
+        ],
+      },
+    );
+    await mount(apis);
+
+    await press(optionWith('Move them to the global list'));
+    await press(buttonWith('Delete project'));
+
+    expect(calls).toEqual(['move']);
+    expect(apis.projects.deleteProject).not.toHaveBeenCalled();
+    expect(document.body.textContent).toContain(
+      'Not deleted — these servers could not move to the global list: its keys could not be read from the Keychain: the login keychain is locked',
+    );
   });
 
   it('deletes them with the project by default, moving nothing', async () => {

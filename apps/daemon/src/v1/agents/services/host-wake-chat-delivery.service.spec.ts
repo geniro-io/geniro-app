@@ -354,6 +354,20 @@ describe('HostWakeChatDelivery', () => {
     expect(h.warnings).toEqual([]);
   });
 
+  it('drops a wake for a chat copied from another profile: no retry, no warning row', async () => {
+    const h = harness();
+    h.delivery.startDelivering();
+    h.sendMessage.mockRejectedValueOnce(
+      new ConflictException('RUN_FROM_ANOTHER_PROFILE', 'copied'),
+    );
+
+    h.bus.publish(wake());
+
+    await expect.poll(() => h.oweKeyNote.mock.calls.length).toBe(1);
+    expect(h.sendMessage).toHaveBeenCalledTimes(1);
+    expect(h.warnings).toEqual([]);
+  });
+
   it('starts no turn after the user’s Stop: what it held becomes a note', async () => {
     const h = harness();
     h.delivery.startDelivering();

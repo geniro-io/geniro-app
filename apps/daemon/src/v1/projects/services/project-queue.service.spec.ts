@@ -8,9 +8,19 @@ import {
   MikroORM,
   UnderscoreNamingStrategy,
 } from '@mikro-orm/sqlite';
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import {
+  afterAll,
+  afterEach,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from 'vitest';
 
 import { GENIRO_ORM_RUNTIME } from '../../../db/sqlite.driver';
+import type * as environments from '../../../environments';
 import { ItemDao } from '../../agents/dao/item.dao';
 import { RunDao } from '../../agents/dao/run.dao';
 import { Item } from '../../runs/entity/item.entity';
@@ -21,6 +31,20 @@ import { ProjectDao } from '../dao/project.dao';
 import { Project } from '../entity/project.entity';
 import { PROJECT_FAILURE_BREAKER_THRESHOLD } from '../projects.types';
 import { ProjectQueueService } from './project-queue.service';
+
+const stand = vi.hoisted(() => ({ on: false }));
+vi.mock('../../../environments', async (importOriginal) => {
+  const actual = await importOriginal<typeof environments>();
+  return {
+    ...actual,
+    environment: {
+      ...actual.environment,
+      get standMode() {
+        return stand.on;
+      },
+    },
+  };
+});
 
 /**
  * Real database, real DAOs. What is under test is a count taken over rows —
@@ -400,6 +424,24 @@ describe('ProjectQueueService (in-memory sqlite)', () => {
     expect(queue.running).toBe(0);
     // Only 'next' sits in the intake column — 'reviewed' moved to in_review.
     expect(queue.waitingTasks.map((task) => task.title)).toEqual(['next']);
+  });
+
+  describe('on a stand (GENIRO_STAND=1)', () => {
+    afterEach(() => {
+      stand.on = false;
+    });
+
+    it('hands out nothing on an armed board with free slots, and still reports the column', async () => {
+      stand.on = true;
+      await addTask('a', 'todo', 0);
+
+      const queue = await service.readRaw(projectId);
+
+      expect(queue.enabled).toBe(true);
+      expect(queue.freeSlots).toBeGreaterThan(0);
+      expect(queue.handOutWork).toBe(false);
+      expect(queue.waiting).toBe(1);
+    });
   });
 
   it('hands out nothing while the project is disarmed, and still reports the column', async () => {

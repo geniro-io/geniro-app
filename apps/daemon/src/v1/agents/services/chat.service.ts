@@ -364,6 +364,7 @@ import { PartialStreamService } from './partial-stream.service';
 import { PlanBroker } from './plan.broker';
 import { PluginProposalBroker } from './plugin-proposal.broker';
 import { ProcessRegistry } from './process-registry';
+import { ProfileIdentityService } from './profile-identity.service';
 import { ProjectChatBroker } from './project-chat.broker';
 import { ProjectInstructionsBroker } from './project-instructions.broker';
 import { ProjectInstructionsChangeService } from './project-instructions-change.service';
@@ -1062,6 +1063,8 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
     @Optional() private readonly mcpGrants?: ChatGrants,
     /** Where a late script result wakes the agent. Optional for the positional specs. */
     @Optional() private readonly hostWakes?: HostWakeBus,
+    /** Which runs are this profile's own; absent (the positional specs) owns every run. */
+    @Optional() private readonly profiles?: ProfileIdentityService,
   ) {}
 
   /**
@@ -1093,10 +1096,16 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
   async reconcileOrphanedRuns(
     cause: InterruptCause,
     detail: string | null = null,
+    /** False on a stand: no chat continues by itself after any stop. */
+    unattended = true,
   ): Promise<void> {
     try {
       const em = this.em.fork();
-      const stale = await this.runDao.listRunningChats(em);
+      const listed = await this.runDao.listRunningChats(em);
+      // A run copied from another profile is left as it was copied.
+      const stale = this.profiles
+        ? await this.profiles.ownedOf(listed)
+        : listed;
       let reconciled = 0;
       for (const run of stale) {
         if (this.registry.has(run.id)) {
@@ -1106,6 +1115,7 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
         // A standing question card waits for the user's answer, which is what
         // continues that turn.
         const continues =
+          unattended &&
           continuesUnattended(cause) &&
           run.archivedAt === null &&
           readPendingQuestion(run.pendingQuestion ?? null) === null;
@@ -1707,7 +1717,9 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
   async rehydrateDeferredQuestions(): Promise<void> {
     try {
       const em = this.em.fork();
-      const runs = await this.runDao.listRunsWithPendingQuestion(em);
+      const listed = await this.runDao.listRunsWithPendingQuestion(em);
+      // A copied run's card is not put back: nothing could answer it.
+      const runs = this.profiles ? await this.profiles.ownedOf(listed) : listed;
       let restored = 0;
       for (const run of runs) {
         const snapshot = readPendingQuestion(run.pendingQuestion);
@@ -2841,6 +2853,7 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
     const run = await this.runDao.create(
       {
         teamId: null,
+        profileId: (await this.profiles?.ownId()) ?? null,
         status: 'pending',
         agentKind: input.agentKind,
         cwd,
@@ -6575,6 +6588,9 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
         'this chat is archived — unarchive it before retrying',
       );
     }
+    // Before the close below, which would end a process this profile never
+    // started.
+    this.profiles?.assertOwns(run);
     const node = await this.nodeStateDao.getByRunNode(
       runId,
       SINGLE_AGENT_NODE,
@@ -6763,6 +6779,7 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
         'this chat is archived — unarchive it to send a message',
       );
     }
+    this.profiles?.assertOwns(run);
     if (options.hostRow === undefined) {
       this.commandEndWakes?.userSpoke(runId);
     }

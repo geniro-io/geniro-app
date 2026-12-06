@@ -800,6 +800,17 @@ export class Run extends TimestampsEntity {
   restartContinuation: string | null = null;
 
   /**
+   * The profile that started this run (`ProfileIdentity.id`). A run whose
+   * stamp is not this profile's — a row copied in from another profile's
+   * database, or one inserted unstamped after the profile got its identity —
+   * is never continued, woken or given a turn here (`ProfileIdentityService`).
+   * Null only on rows written before the profile had an identity, which the
+   * boot that creates it stamps as its own.
+   */
+  @Property({ type: 'string', nullable: true })
+  profileId: string | null = null;
+
+  /**
    * How far {@link pullRequests} has been scanned — the highest item `seq` the
    * capture pass has looked at, or null when it never ran.
    *

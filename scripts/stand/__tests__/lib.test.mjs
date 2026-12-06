@@ -482,6 +482,13 @@ describe('standUiEnv', () => {
     assert.equal(env.GENIRO_USER_DATA, stand.profile);
     assert.equal(env.GENIRO_PORT, '47625');
   });
+
+  it('marks the daemon as a stand, so it starts nothing by itself', () => {
+    assert.equal(
+      standUiEnv({}, { ...stand, headless: false }).GENIRO_STAND,
+      '1',
+    );
+  });
 });
 
 describe('click target', () => {

@@ -138,8 +138,12 @@ export class HostWakeChatDelivery implements OnModuleInit {
         this.putBack(runId, wakes);
         return;
       }
+      // Neither an archived chat nor one copied from another profile takes a
+      // turn: no retry, and no warning row in it.
       const archived =
-        err instanceof ConflictException && err.errorCode === 'RUN_ARCHIVED';
+        err instanceof ConflictException &&
+        (err.errorCode === 'RUN_ARCHIVED' ||
+          err.errorCode === 'RUN_FROM_ANOTHER_PROFILE');
       const failures = (this.failures.get(runId)?.count ?? 0) + 1;
       this.forgetFailures(runId);
       if (!archived && !opened && failures < HOST_WAKE_SEND_ATTEMPTS) {

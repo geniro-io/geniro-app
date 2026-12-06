@@ -103,8 +103,12 @@ export class MonitorChatDelivery implements OnModuleInit {
    * every boot reconcile (the deferred cards a wake would otherwise retire,
    * the adapters' stale-state sweep) has run.
    */
-  startDelivering(): void {
+  startDelivering(restoreInterrupted = true): void {
     this.listening = true;
+    if (!restoreInterrupted) {
+      this.held.clear();
+      return;
+    }
     for (const runId of [...this.held.keys()]) {
       void this.release(runId);
     }

@@ -140,6 +140,7 @@ import {
 } from '../../agents/services/partial-stream.service';
 import { PluginProposalBroker } from '../../agents/services/plugin-proposal.broker';
 import { ProcessRegistry } from '../../agents/services/process-registry';
+import { ProfileIdentityService } from '../../agents/services/profile-identity.service';
 import { ProjectInstructionsBroker } from '../../agents/services/project-instructions.broker';
 import { PromptCacheKeepAliveService } from '../../agents/services/prompt-cache-keep-alive.service';
 import { PullRequestCaptureService } from '../../agents/services/pull-request-capture.service';
@@ -1166,6 +1167,8 @@ export class TeamExecutorService
     @Optional() private readonly mcpGrants?: ChatGrants,
     /** Where a late script result wakes the member. Optional for the positional specs. */
     @Optional() private readonly hostWakes?: HostWakeBus,
+    /** Which runs are this profile's own; absent (the positional specs) owns every run. */
+    @Optional() private readonly profiles?: ProfileIdentityService,
   ) {
     this.parallelism = parallelism ?? MAX_PARALLEL_AGENTS;
   }
@@ -1693,7 +1696,10 @@ export class TeamExecutorService
    */
   async rehydrateResetWakes(): Promise<void> {
     const em = this.em.fork();
-    for (const run of await this.runDao.listRunsWithResetWakes(em)) {
+    const listed = await this.runDao.listRunsWithResetWakes(em);
+    for (const run of this.profiles
+      ? await this.profiles.ownedOf(listed)
+      : listed) {
       // A shelved run is inert, so its promise will never be kept — and the
       // row would go on saying it will, to whoever puts the run back.
       if (run.archivedAt !== null) {
@@ -2443,6 +2449,7 @@ export class TeamExecutorService
     const run = await this.runDao.create(
       {
         teamId: input.slug,
+        profileId: (await this.profiles?.ownId()) ?? null,
         // The team as it is NOW, kept with the run: a later edit of the
         // library team must not reach this run (`Run.teamSnapshot`).
         teamSnapshot: teamSnapshotOf(effective.team),
@@ -2891,6 +2898,7 @@ export class TeamExecutorService
   ): Promise<ItemWire> {
     const em = this.em.fork();
     const run = await this.assertRunTakesMessage(em, runId, text, images);
+    this.profiles?.assertOwns(run);
     this.commandEndWakes?.userSpoke(runId);
     const held =
       readRestartContinuation(run.restartContinuation ?? null)?.held === true;
@@ -3217,6 +3225,9 @@ export class TeamExecutorService
     storedText?: string,
     review?: ReviewPayload,
   ): Promise<ItemWire> {
+    // Every pass of an existing run starts here: a run another profile
+    // started never resumes its members' sessions in this one.
+    this.profiles?.assertOwns(run);
     if (!this.registry.tryClaim(run.id)) {
       throw new ConflictException(
         'RUN_BUSY',
@@ -4957,10 +4968,16 @@ export class TeamExecutorService
   async reconcileOrphanedRuns(
     cause: InterruptCause,
     detail: string | null = null,
+    /** False on a stand: every kept team run waits for the user's choice. */
+    unattended = true,
   ): Promise<void> {
     try {
       const em = this.em.fork();
-      const stale = await this.runDao.listRunningTeamRuns(em);
+      const listed = await this.runDao.listRunningTeamRuns(em);
+      // A run copied from another profile is left as it was copied.
+      const stale = this.profiles
+        ? await this.profiles.ownedOf(listed)
+        : listed;
       const lastActivity = await this.itemDao.latestItemAtPerRun(
         stale.map((run) => run.id),
         em,
@@ -5006,7 +5023,7 @@ export class TeamExecutorService
           );
         }
         if (continues) {
-          const held = !resumesUnattended(cause);
+          const held = !unattended || !resumesUnattended(cause);
           const kept = await this.keepOpenForContinuation(
             em,
             run,

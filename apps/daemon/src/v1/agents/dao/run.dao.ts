@@ -1395,10 +1395,20 @@ export class RunDao extends BaseDao<Run> {
     );
   }
 
-  /** Forget every chat's continuation record at once. */
-  async clearChatRestartContinuations(txEm?: EntityManager): Promise<void> {
+  /**
+   * Forget every chat's continuation record at once — only the chats
+   * `profileId` started when one is named, so a copied chat keeps its record.
+   */
+  async clearChatRestartContinuations(
+    txEm?: EntityManager,
+    profileId?: string,
+  ): Promise<void> {
     await this.getRepo(txEm).nativeUpdate(
-      { restartContinuation: { $ne: null }, teamId: null },
+      {
+        restartContinuation: { $ne: null },
+        teamId: null,
+        ...(profileId === undefined ? {} : { profileId }),
+      },
       { restartContinuation: null },
     );
   }

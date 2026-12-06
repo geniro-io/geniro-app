@@ -555,7 +555,7 @@ export interface ProjectQueueRaw {
   freeSlots: number;
   /**
    * Whether the autopilot may hand out ANY work at all right now — armed, the
-   * breaker shut, and at least one slot free. A splitter must ask this
+   * breaker shut, at least one slot free, and not on a stand. A splitter must ask this
    * BEFORE applying the cap: a blocked card must never occupy one of the
    * slots the handout is narrowed to, or one misconfigured card at the head
    * of a cap-1 column would starve every runnable card behind it.

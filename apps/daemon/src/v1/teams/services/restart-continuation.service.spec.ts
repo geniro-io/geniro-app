@@ -3,9 +3,11 @@ import { ConflictException } from '@packages/common';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { RestartContinuation } from '../../agents/chat.types';
+import type { ProfileIdentityDao } from '../../agents/dao/profile-identity.dao';
 import type { RunDao } from '../../agents/dao/run.dao';
 import type { AgentSessionRegistry } from '../../agents/services/agent-session.registry';
 import type { ChatService } from '../../agents/services/chat.service';
+import { ProfileIdentityService } from '../../agents/services/profile-identity.service';
 import {
   callSessionKey,
   nodeSessionKey,
@@ -47,7 +49,9 @@ const CHAT_RECORD: RestartContinuation = {
   commands: [],
 };
 
-function setup(runs: Partial<Run>[]) {
+const OWN_PROFILE = 'own-profile';
+
+function setup(runs: Partial<Run>[], profiled = false) {
   const rows = new Map(runs.map((run) => [run.id!, { ...run } as Run]));
   const runDao = {
     getById: vi.fn(async (id: string) => rows.get(id) ?? null),
@@ -90,6 +94,11 @@ function setup(runs: Partial<Run>[]) {
     chats as unknown as ChatService,
     teams as unknown as TeamExecutorService,
     sessions as unknown as AgentSessionRegistry,
+    profiled
+      ? new ProfileIdentityService(em, {
+          ensure: async () => OWN_PROFILE,
+        } as unknown as ProfileIdentityDao)
+      : undefined,
   );
   return { service, runDao, chats, teams, sessions, rows };
 }
@@ -353,6 +362,74 @@ const HELD_RECORD: RestartContinuation = {
   ],
   commands: [],
 };
+
+describe('RestartContinuationService with a run copied from another profile', () => {
+  const copied = (id: string, record: RestartContinuation): Partial<Run> => ({
+    id,
+    teamId: 'crew',
+    title: `Run ${id}`,
+    status: 'running',
+    archivedAt: null,
+    profileId: 'another-profile',
+    restartContinuation: JSON.stringify(record),
+  });
+
+  it('continues only the runs this profile started, leaving a copied record as it was', async () => {
+    const ctx = setup(
+      [
+        copied('copied-1', TEAM_RECORD),
+        {
+          id: 'own-1',
+          teamId: 'crew',
+          profileId: OWN_PROFILE,
+          restartContinuation: JSON.stringify(TEAM_RECORD),
+        },
+      ],
+      true,
+    );
+
+    await ctx.service.drain();
+
+    expect(ctx.teams.continueAfterRestart).toHaveBeenCalledTimes(1);
+    expect(ctx.teams.continueAfterRestart).toHaveBeenCalledWith(
+      'own-1',
+      TEAM_RECORD,
+    );
+    expect(ctx.rows.get('copied-1')!.restartContinuation).toBe(
+      JSON.stringify(TEAM_RECORD),
+    );
+  });
+
+  it('neither holds, lists nor continues with a message a copied run’s record', async () => {
+    const held = { ...TEAM_RECORD, held: true, cause: 'unknown' as const };
+    const ctx = setup(
+      [copied('copied-1', TEAM_RECORD), copied('copied-2', held)],
+      true,
+    );
+    ctx.service.onModuleInit();
+    const [continueHeld] = ctx.teams.setHeldContinuation.mock
+      .calls[0] as unknown as [
+      (
+        runId: string,
+        message: { text: string; images: [] },
+      ) => Promise<unknown>,
+    ];
+
+    await ctx.service.holdTeamContinuations();
+
+    expect(ctx.rows.get('copied-1')!.restartContinuation).toBe(
+      JSON.stringify(TEAM_RECORD),
+    );
+    expect(await ctx.service.listHeld()).toEqual([]);
+    expect(
+      await continueHeld('copied-2', { text: 'carry on', images: [] }),
+    ).toBeNull();
+    expect(ctx.teams.continueWithMessage).not.toHaveBeenCalled();
+    expect(ctx.rows.get('copied-2')!.restartContinuation).toBe(
+      JSON.stringify(held),
+    );
+  });
+});
 
 describe('RestartContinuationService with runs a crash cut off', () => {
   beforeEach(() => {

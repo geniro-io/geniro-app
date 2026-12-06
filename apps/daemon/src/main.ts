@@ -40,6 +40,7 @@ import { ItemCallIndexService } from './v1/agents/services/item-call-index.servi
 import { MonitorChatDelivery } from './v1/agents/services/monitor-chat-delivery.service';
 import { PartialStreamService } from './v1/agents/services/partial-stream.service';
 import { PayloadRefsSweepService } from './v1/agents/services/payload-refs-sweep.service';
+import { ProfileIdentityService } from './v1/agents/services/profile-identity.service';
 import { PullRequestCaptureService } from './v1/agents/services/pull-request-capture.service';
 import { StrandedChildReaper } from './v1/agents/services/stranded-child-reaper.service';
 import { StrandedWorkReconcileService } from './v1/agents/services/stranded-work-reconcile.service';
@@ -223,16 +224,24 @@ bootstrapper.addExtension(
         // Only now can a woken chat turn be handed geniro's tools, and every
         // boot reconcile it must not race has run — the interrupted-monitor
         // wakes the boot sweep held go out from here.
-        monitorChats?.startDelivering();
+        // A stand restores none of them: its database may hold runs copied
+        // from a real profile, and their monitors are that profile's.
+        monitorChats?.startDelivering(!environment.standMode);
         // On the same terms: an agent still owed the outcome of a share that
         // waited on the user's sign-in is woken again, once per boot.
         hostWakeChats?.startDelivering();
         // What an update or a restart cut off continues by itself, on the
         // same terms: its agents need geniro's tools, and the monitor wakes
         // above must already be held for the chats it does not continue.
-        void restartContinuations?.drain();
-        void shares?.republishOwedWakes();
-        void threadDelivery?.republishOwed();
+        if (!environment.standMode) {
+          void restartContinuations?.drain();
+        }
+        // A stand wakes nothing it did not start in this launch: its database
+        // may be a copy of a real profile's, identity and all.
+        if (!environment.standMode) {
+          void shares?.republishOwedWakes();
+          void threadDelivery?.republishOwed();
+        }
         // Off the boot path too: it folds every agent of every run settled
         // before the wall ledger existed, and the ledger's per-turn key makes
         // it safe beside the live catch-up.
@@ -317,6 +326,13 @@ bootstrapper.addExtension(
       await app.get(MemoryTextIndexService).ensure();
       await app.get(KnowledgeTextIndexService).ensure();
 
+      // This profile's identity, AFTER the schema sync (it reads and stamps
+      // `runs.profile_id`) and BEFORE the reconciles, which act only on the
+      // runs it started: a run copied in from another profile is never
+      // reconciled, continued or woken here. The boot that creates it stamps
+      // every run already in the database as this profile's.
+      const profileId = await app.get(ProfileIdentityService).ownId();
+
       // Reconcile chat runs left `running` by a prior crash / SIGKILL. Runs HERE
       // (after the schema sync, before listen), in this explicit order. Nest's
       // OnApplicationBootstrap hooks fire later, inside `listen()`, with no
@@ -331,10 +347,11 @@ bootstrapper.addExtension(
         teams: app.get(TeamExecutorService),
         tasks: app.get(TaskSettleService),
         dropChatRestartContinuations: () =>
-          app.get(RunDao).clearChatRestartContinuations(),
+          app.get(RunDao).clearChatRestartContinuations(undefined, profileId),
         holdTeamRestartContinuations: () =>
           app.get(RestartContinuationService).holdTeamContinuations(),
         logError: (message) => new Logger('TaskSettleService').error(message),
+        unattended: !environment.standMode,
       });
 
       // Close the background sub-agents, detached commands, command actions
@@ -360,7 +377,9 @@ bootstrapper.addExtension(
       // usage-limit reset. Its agents were told to wait for it rather than set
       // a timer of their own, so without this a restart in those hours leaves
       // a team waiting on a promise nothing is keeping any more.
-      await app.get(TeamExecutorService).rehydrateResetWakes();
+      if (!environment.standMode) {
+        await app.get(TeamExecutorService).rehydrateResetWakes();
+      }
 
       // Put back what every agent had spent and no row records yet. Without it
       // a restart mid-turn made the header read the recorded total as the

@@ -84,6 +84,7 @@ import {
 } from '../../agents/dao/call-context.dao';
 import type { ItemDao } from '../../agents/dao/item.dao';
 import type { NodeStateDao } from '../../agents/dao/node-state.dao';
+import type { ProfileIdentityDao } from '../../agents/dao/profile-identity.dao';
 import type { RunDao } from '../../agents/dao/run.dao';
 import type { WallTurnDao } from '../../agents/dao/wall-turn.dao';
 import { FakeContextWindowStore } from '../../agents/services/__tests__/fake-context-window-store';
@@ -124,6 +125,7 @@ import type { MonitorRegistry } from '../../agents/services/monitor.registry';
 import { PartialStreamService } from '../../agents/services/partial-stream.service';
 import { PluginProposalBroker } from '../../agents/services/plugin-proposal.broker';
 import { ProcessRegistry } from '../../agents/services/process-registry';
+import { ProfileIdentityService } from '../../agents/services/profile-identity.service';
 import { ProjectInstructionsBroker } from '../../agents/services/project-instructions.broker';
 import type { PromptCacheKeepAliveService } from '../../agents/services/prompt-cache-keep-alive.service';
 import type { PullRequestCaptureService } from '../../agents/services/pull-request-capture.service';
@@ -1411,6 +1413,8 @@ function setup(
     threadInbox?: ThreadInboxService;
     /** The in-app browser's tools, when a test drives them. */
     browser?: BrowserBroker;
+    /** Which runs are this profile's, when a test copies one in. */
+    profiles?: ProfileIdentityService;
     /** `flag_issue` and the daemon's own flags, when a test reads them. */
     flags?: Pick<FlagBroker, 'raiseAutomatic'>;
     /** The lead's `read_teams` / `propose_team` gate, when a test reads it. */
@@ -2012,6 +2016,7 @@ function setup(
     opts.mcpGateway,
     undefined,
     opts.hostWakes,
+    opts.profiles,
   );
   // What Nest does at boot, done by hand: the executor's session-close hook.
   service.onModuleInit();
@@ -5082,6 +5087,139 @@ describe('TeamExecutorService', () => {
       (i) => i.runId === orphan.id && i.kind === 'error',
     );
     expect(errorItem).toBeDefined();
+  });
+
+  describe('a team run copied in from another profile', () => {
+    const OWN_PROFILE = 'own-profile';
+    const profiles = () =>
+      new ProfileIdentityService(
+        { fork: () => ({}) } as unknown as EntityManager,
+        { ensure: async () => OWN_PROFILE } as unknown as ProfileIdentityDao,
+      );
+
+    it('stamps a run it starts as this profile’s', async () => {
+      const { service, runDao, storeGet } = setup(undefined, {
+        profiles: profiles(),
+      });
+      storeGet.mockResolvedValue({ slug: 'linear', team: LINEAR });
+
+      const run = await service.startRun({
+        slug: 'linear',
+        team: LINEAR,
+        cwd: dir,
+        prompt: 'first',
+      });
+      await drain();
+
+      expect(runDao.runs.get(run.id)?.profileId).toBe(OWN_PROFILE);
+    });
+
+    it('refuses a message into a copied run and resumes no member', async () => {
+      const { service, runDao, storeGet, claude } = setup(undefined, {
+        profiles: profiles(),
+      });
+      storeGet.mockResolvedValue({ slug: 'linear', team: LINEAR });
+      const run = await service.startRun({
+        slug: 'linear',
+        team: LINEAR,
+        cwd: dir,
+        prompt: 'first',
+      });
+      await drain();
+      completeTurn(claude.starts[0]!, 'A1');
+      await drain();
+      runDao.runs.get(run.id)!.profileId = 'another-profile';
+
+      await expect(service.sendMessage(run.id, 'again')).rejects.toMatchObject({
+        errorCode: 'RUN_FROM_ANOTHER_PROFILE',
+      });
+      await drain();
+      expect(claude.starts).toHaveLength(1);
+    });
+
+    it('refuses a restart continuation of a copied run before any member resumes', async () => {
+      const { service, runDao, storeGet, claude } = setup(undefined, {
+        profiles: profiles(),
+      });
+      storeGet.mockResolvedValue({ slug: 'linear', team: LINEAR });
+      const run = await service.startRun({
+        slug: 'linear',
+        team: LINEAR,
+        cwd: dir,
+        prompt: 'first',
+      });
+      await drain();
+      completeTurn(claude.starts[0]!, 'A1');
+      await drain();
+      runDao.runs.get(run.id)!.profileId = 'another-profile';
+
+      await expect(
+        service.continueAfterRestart(run.id, {
+          cause: 'self-update',
+          held: false,
+          turns: [{ memberId: LINEAR.members[0]!.id }],
+          calls: [],
+          failedCalls: [],
+          monitors: [],
+        }),
+      ).rejects.toMatchObject({ errorCode: 'RUN_FROM_ANOTHER_PROFILE' });
+      await drain();
+      expect(claude.starts).toHaveLength(1);
+    });
+
+    it('leaves a copied running run as it was at boot, and closes its own', async () => {
+      const { service, runDao, itemDao } = setup(undefined, {
+        profiles: profiles(),
+      });
+      const own = await runDao.create({
+        teamId: 'ghost',
+        status: 'running',
+        cwd: dir,
+        profileId: OWN_PROFILE,
+      });
+      const copied = await runDao.create({
+        teamId: 'ghost',
+        status: 'running',
+        cwd: dir,
+        profileId: 'another-profile',
+      });
+
+      await service.reconcileOrphanedRuns('unknown');
+
+      expect(runDao.runs.get(own.id)?.status).toBe('failed');
+      expect(runDao.runs.get(copied.id)?.status).toBe('running');
+      expect(
+        runDao.runs.get(copied.id)?.restartContinuation ?? null,
+      ).toBeNull();
+      expect(itemDao.items.filter((i) => i.runId === copied.id)).toEqual([]);
+    });
+
+    it('holds its own run for the user’s choice after a quit when the stand switch turns continuation off', async () => {
+      const { service, runDao, nodeDao, itemDao } = setup(undefined, {
+        profiles: profiles(),
+      });
+      const own = await runDao.create({
+        teamId: 'ghost',
+        status: 'running',
+        cwd: dir,
+        profileId: OWN_PROFILE,
+      });
+      await nodeDao.createPending(own.id, 'orch');
+      await nodeDao.setStatus(own.id, 'orch', { status: 'running' });
+      await itemDao.create({
+        runId: own.id,
+        memberId: 'orch',
+        seq: 0,
+        kind: 'status',
+        payload: JSON.stringify({ nodeId: 'orch', status: 'running' }),
+      });
+
+      await service.reconcileOrphanedRuns('quit', null, false);
+
+      const record = runDao.runs.get(own.id)?.restartContinuation;
+      expect(record).toBeTruthy();
+      expect(JSON.parse(record!)).toMatchObject({ held: true });
+    });
   });
 
   it("spares the lead's standing cards at boot, closing every other unanswered card", async () => {

@@ -492,6 +492,9 @@ export function standUiEnv(base, { profile, daemonPort, headless }) {
     GENIRO_UI_USER_DATA: profile,
     GENIRO_USER_DATA: profile,
     GENIRO_PORT: String(daemonPort),
+    // The stand's daemon continues no run, starts no card and restores no
+    // monitor by itself: its profile may hold rows copied from a real one.
+    GENIRO_STAND: '1',
   };
   if (headless) {
     env.GENIRO_UI_HEADLESS = '1';

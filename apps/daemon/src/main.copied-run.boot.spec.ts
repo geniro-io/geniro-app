@@ -1,0 +1,250 @@
+import type { ChildProcess } from 'node:child_process';
+import {
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+
+import { defineConfig, MikroORM } from '@mikro-orm/sqlite';
+import type { Kysely } from 'kysely';
+import { afterEach, describe, expect, it } from 'vitest';
+
+import {
+  BOOT_TIMEOUT_MS,
+  bootDaemon,
+  seedProfile,
+  stopDaemon,
+} from './__tests__/boot-daemon';
+import { GENIRO_ORM_RUNTIME } from './db/sqlite.driver';
+import { DAEMON_STOP_CAUSE_NAME } from './utils/handshake';
+import { restartContinuationColumn } from './v1/agents/utils/run-restart-continuation';
+
+/**
+ * Boots the REAL daemon on a profile holding a team run copied from another
+ * profile, after a stop the daemon continues by itself (`self-update`): the
+ * copied run must come out of the boot exactly as it went in, with no CLI
+ * started for it, while the profile's own running chat beside it is continued
+ * — the proof the continuation ran at all.
+ */
+
+/** The default fixtures' running chat: this profile's own. */
+const OWN_CHAT = 'seed-fixture-shelf-fan-out';
+/** The default fixtures' team run, turned into a copied running one below. */
+const COPIED_TEAM_RUN = 'seed-fixture-release-team-run';
+const OTHER_PROFILE = 'profile-of-another-mac';
+const CONTINUING = 'continuing this chat';
+/** Long enough for the drain to reach every run it lists after the first. */
+const DRAIN_SETTLE_MS = 3_000;
+const WAIT_MS = 30_000;
+
+const pause = (ms: number): Promise<void> =>
+  new Promise<void>((resolve) => {
+    setTimeout(resolve, ms);
+  });
+
+interface ProfileDb {
+  runs: {
+    id: string;
+    status: string;
+    profile_id: string | null;
+    restart_continuation: string | null;
+    cwd: string | null;
+  };
+  items: { run_id: string; seq: number; kind: string; payload: string };
+}
+
+async function withDb<T>(
+  userData: string,
+  read: (db: Kysely<ProfileDb>) => Promise<T>,
+): Promise<T> {
+  const orm = await MikroORM.init(
+    defineConfig({
+      ...GENIRO_ORM_RUNTIME,
+      dbName: join(userData, 'geniro.db'),
+      entities: [],
+      discovery: { warnWhenNoEntities: false },
+    }),
+  );
+  try {
+    return await read(orm.em.fork().getKysely<ProfileDb>());
+  } finally {
+    await orm.close(true);
+  }
+}
+
+const copiedRow = (userData: string) =>
+  withDb(userData, (db) =>
+    db
+      .selectFrom('runs')
+      .selectAll()
+      .where('id', '=', COPIED_TEAM_RUN)
+      .executeTakeFirstOrThrow(),
+  );
+
+const itemsOf = (userData: string, runId: string) =>
+  withDb(userData, (db) =>
+    db
+      .selectFrom('items')
+      .select(['seq', 'kind', 'payload'])
+      .where('run_id', '=', runId)
+      .orderBy('seq')
+      .execute(),
+  );
+
+async function waitFor(
+  what: string,
+  check: () => Promise<boolean>,
+): Promise<void> {
+  const until = Date.now() + WAIT_MS;
+  while (!(await check())) {
+    if (Date.now() > until) {
+      throw new Error(`no ${what} within ${WAIT_MS}ms`);
+    }
+    await pause(200);
+  }
+}
+
+interface Profile {
+  userData: string;
+  copiedFolder: string;
+  marker: string;
+  cliPaths: string;
+}
+
+/**
+ * A seeded profile whose team run is made a COPY: running, stamped by another
+ * profile, owing a continuation the drain would start, in a folder of its own.
+ * Its claude is a stub that writes the folder it is started in.
+ */
+async function copiedRunProfile(): Promise<Profile> {
+  const userData = mkdtempSync(join(tmpdir(), 'geniro-copied-run-'));
+  const work = join(userData, 'work');
+  const copiedFolder = join(userData, 'copied-run-folder');
+  mkdirSync(work);
+  mkdirSync(copiedFolder);
+  seedProfile(userData, [], work);
+  await withDb(userData, (db) =>
+    db
+      .updateTable('runs')
+      .set({
+        status: 'running',
+        profile_id: OTHER_PROFILE,
+        cwd: copiedFolder,
+        restart_continuation: restartContinuationColumn({
+          cause: 'self-update',
+          held: false,
+          turns: [{ memberId: 'planner' }],
+          calls: [],
+          failedCalls: [],
+          monitors: [],
+        }),
+      })
+      .where('id', '=', COPIED_TEAM_RUN)
+      .execute(),
+  );
+  writeFileSync(join(userData, DAEMON_STOP_CAUSE_NAME), 'self-update');
+  const marker = join(userData, 'cli-started-in');
+  const claude = join(userData, 'claude');
+  writeFileSync(
+    claude,
+    [
+      '#!/bin/sh',
+      'case "$1" in --version) echo "2.1.300 (Claude Code)"; exit 0;; esac',
+      `pwd >> '${marker}'`,
+      'exit 1',
+      '',
+    ].join('\n'),
+  );
+  chmodSync(claude, 0o755);
+  return {
+    userData,
+    copiedFolder,
+    marker,
+    cliPaths: JSON.stringify({ claude }),
+  };
+}
+
+const foldersStarted = (marker: string): string[] =>
+  existsSync(marker)
+    ? readFileSync(marker, 'utf8').split('\n').filter(Boolean)
+    : [];
+
+const continuedRows = async (userData: string) =>
+  (await itemsOf(userData, OWN_CHAT)).filter((row) =>
+    row.payload.includes(CONTINUING),
+  );
+
+let child: ChildProcess | null = null;
+let profile: Profile | null = null;
+
+afterEach(async () => {
+  if (child !== null) {
+    await stopDaemon(child);
+    child = null;
+  }
+  if (profile !== null) {
+    rmSync(profile.userData, { recursive: true, force: true });
+    profile = null;
+  }
+});
+
+describe('a run copied in from another profile', () => {
+  it(
+    'boots untouched and starts no CLI, while the profile’s own running chat is continued',
+    async () => {
+      profile = await copiedRunProfile();
+      const before = await copiedRow(profile.userData);
+      const itemsBefore = await itemsOf(profile.userData, COPIED_TEAM_RUN);
+
+      ({ child } = await bootDaemon(profile.userData, {
+        GENIRO_CLI_PATHS: profile.cliPaths,
+      }));
+      const { userData } = profile;
+      await waitFor(
+        'continuation of the own chat',
+        async () => (await continuedRows(userData)).length > 0,
+      );
+      await pause(DRAIN_SETTLE_MS);
+
+      expect(await copiedRow(userData)).toEqual(before);
+      expect(await itemsOf(userData, COPIED_TEAM_RUN)).toEqual(itemsBefore);
+      expect(foldersStarted(profile.marker)).not.toContain(
+        profile.copiedFolder,
+      );
+    },
+    BOOT_TIMEOUT_MS + WAIT_MS + 60_000,
+  );
+});
+
+describe('a stand daemon (GENIRO_STAND=1)', () => {
+  it(
+    'continues nothing by itself after a self-update: its own running chat is closed as interrupted',
+    async () => {
+      profile = await copiedRunProfile();
+      const before = await copiedRow(profile.userData);
+
+      ({ child } = await bootDaemon(profile.userData, {
+        GENIRO_CLI_PATHS: profile.cliPaths,
+        GENIRO_STAND: '1',
+      }));
+      const { userData } = profile;
+      await pause(DRAIN_SETTLE_MS);
+
+      const interrupted = (await itemsOf(userData, OWN_CHAT)).filter((row) =>
+        row.payload.includes('"interrupted":true'),
+      );
+      expect(interrupted).toHaveLength(1);
+      expect(interrupted[0]?.payload).not.toContain('"continues":true');
+      expect(await continuedRows(userData)).toEqual([]);
+      expect(foldersStarted(profile.marker)).toEqual([]);
+      expect(await copiedRow(userData)).toEqual(before);
+    },
+    BOOT_TIMEOUT_MS + 60_000,
+  );
+});

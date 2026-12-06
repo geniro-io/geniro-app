@@ -21,6 +21,7 @@ import {
 import { ItemDao } from '../../agents/dao/item.dao';
 import { RunDao } from '../../agents/dao/run.dao';
 import { ChatService } from '../../agents/services/chat.service';
+import { ProfileIdentityService } from '../../agents/services/profile-identity.service';
 import { instructionsDiff } from '../../agents/utils/host-project-instructions';
 import {
   standingProposalCardId,
@@ -145,6 +146,8 @@ export class TeamProposalService {
     @Optional() private readonly teamCards?: TeamCardsService,
     /** `run_team`'s cards; optional for the same reason. */
     @Optional() private readonly chatTeams?: ChatTeamService,
+    /** Absent (the positional specs): every run is this profile's. */
+    @Optional() private readonly profiles?: ProfileIdentityService,
   ) {}
 
   /** Who raises and answers this run's card: its lead's host for a team run, else the chat. */
@@ -439,7 +442,11 @@ export class TeamProposalService {
   async rehydrate(): Promise<void> {
     let runs: Awaited<ReturnType<RunDao['listRunsWithPendingTeamProposal']>>;
     try {
-      runs = await this.runDao.listRunsWithPendingTeamProposal(this.em.fork());
+      const listed = await this.runDao.listRunsWithPendingTeamProposal(
+        this.em.fork(),
+      );
+      // A copied run's card is not put back: nothing could answer it.
+      runs = this.profiles ? await this.profiles.ownedOf(listed) : listed;
     } catch (error) {
       this.logger.error(
         `team proposal rehydration failed: ${error instanceof Error ? error.message : String(error)}`,

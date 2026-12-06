@@ -5,6 +5,7 @@ import { MikroORM } from '@mikro-orm/sqlite';
 
 import { environment } from '../environments';
 import { consumeStopCause } from '../utils/stop-cause';
+import { ProfileIdentityDao } from '../v1/agents/dao/profile-identity.dao';
 import config from './mikro-orm.config';
 import { DatabaseSeeder } from './seeders/database.seeder';
 
@@ -52,7 +53,13 @@ async function seed(): Promise<void> {
     // the same reason (`main.ts`), and additively — nothing here is
     // destructive, so seeding twice adds rows rather than replacing them.
     await orm.schema.update({ safe: true });
+    // The fixtures are this profile's own runs, stamped as the daemon stamps
+    // the runs it starts; a run already unstamped here (copied in) is not.
+    const identity = new ProfileIdentityDao(orm.em.fork());
+    const profileId = await identity.ensure();
+    const copied = await identity.unstampedRunIds();
     await orm.seeder.seed(DatabaseSeeder);
+    await identity.stampUnstampedRuns(profileId, copied);
     consumeStopCause(environment.userDataDir);
 
     console.log(`seeded ${orm.config.get('dbName')}`);

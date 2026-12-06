@@ -15,6 +15,7 @@ import { RunDao } from '../dao/run.dao';
 import type { ActionOutcomeSweep } from './action-outcome-sweep.service';
 import type { ChatService } from './chat.service';
 import type { MonitorOutcomeSweep } from './monitor-outcome-sweep.service';
+import type { ProfileIdentityService } from './profile-identity.service';
 import { StrandedWorkReconcileService } from './stranded-work-reconcile.service';
 
 type Mark = {
@@ -32,6 +33,7 @@ function harness(
     actions?: string[];
     monitors?: string[];
   } = {},
+  ownRuns?: readonly string[],
 ) {
   const em = {
     fork: () => em,
@@ -65,6 +67,12 @@ function harness(
     } as unknown as ChatService,
     { sweep: actionSweep } as unknown as ActionOutcomeSweep,
     { sweep: monitorSweep } as unknown as MonitorOutcomeSweep,
+    ownRuns === undefined
+      ? undefined
+      : ({
+          ownedIdsOf: async (runIds: readonly string[]) =>
+            runIds.filter((runId) => ownRuns.includes(runId)),
+        } as unknown as ProfileIdentityService),
   );
   return {
     service,
@@ -78,6 +86,29 @@ function harness(
 }
 
 describe('StrandedWorkReconcileService', () => {
+  it('reads no run another profile started: a copied run keeps what it was copied with', async () => {
+    const h = harness(
+      [
+        { runId: 'own', newestSeq: 4, reconciledThroughSeq: null },
+        { runId: 'copied', newestSeq: 7, reconciledThroughSeq: null },
+      ],
+      [
+        { runId: 'own', newestSeq: 4, reconciledThroughSeq: null },
+        { runId: 'copied', newestSeq: 7, reconciledThroughSeq: null },
+      ],
+      {},
+      ['own'],
+    );
+
+    await h.service.reconcile('self-update');
+
+    expect(h.reconcileStrandedDelegates).toHaveBeenCalledWith(['own']);
+    expect(h.monitorSweep).toHaveBeenCalledWith('self-update', ['own']);
+    expect(h.markReconciledThrough.mock.calls.map(([runId]) => runId)).toEqual([
+      'own',
+    ]);
+  });
+
   it('hands every reconcile only the runs written to since their mark, or never marked', async () => {
     const h = harness(
       [

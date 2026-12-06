@@ -367,6 +367,29 @@ describe('MonitorChatDelivery', () => {
     });
   });
 
+  it('restores no monitor a previous daemon left when told not to (a stand), and still delivers live output', async () => {
+    const chat = fakeChat();
+    const { service } = delivery(chat, false);
+    service.holdInterrupted(
+      { runId: 'run-1', memberId: null, callId: null, conversationId: null },
+      [{ id: 'm4', description: 'CI', batch: { lines: ['red'], omitted: 0 } }],
+    );
+
+    service.startDelivering(false);
+    registry.start({
+      owner,
+      command: 'echo live',
+      description: 'live',
+      timeoutMs: 5000,
+    });
+    await registry.settled(owner.runId, 5000);
+
+    await until(() => chat.sendMessage.mock.calls.length >= 1);
+    const sent = chat.sendMessage.mock.calls.map((call) => String(call[1]));
+    expect(sent.join('\n')).toContain('live');
+    expect(sent.join('\n')).not.toContain('red');
+  });
+
   it('tries a failed send again on its own once the retry is due, with no turn settling', async () => {
     vi.useFakeTimers();
     try {

@@ -143,7 +143,6 @@ export function ConfigProfileList({
    */
   logins?: Readonly<Record<string, boolean | null>>;
 }): React.JSX.Element {
-  // Which name field is being typed in, and what is in it. Held here rather
   const replace = (id: string, patch: Partial<ConfigProfile>): void => {
     onChange(
       profiles.map((profile) =>
@@ -427,8 +426,10 @@ function ProfileNameField({
           text.set(profile.name);
           return;
         }
-        onRename(typed);
         text.set(typed);
+        if (typed !== profile.name) {
+          onRename(typed);
+        }
       }}
     />
   );

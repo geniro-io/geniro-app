@@ -2,12 +2,11 @@ import type { EntityManager } from '@mikro-orm/sqlite';
 import { ConflictException } from '@packages/common';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { profileOwning } from '../../agents/__tests__/fake-profile-identity';
 import type { RestartContinuation } from '../../agents/chat.types';
-import type { ProfileIdentityDao } from '../../agents/dao/profile-identity.dao';
 import type { RunDao } from '../../agents/dao/run.dao';
 import type { AgentSessionRegistry } from '../../agents/services/agent-session.registry';
 import type { ChatService } from '../../agents/services/chat.service';
-import { ProfileIdentityService } from '../../agents/services/profile-identity.service';
 import {
   callSessionKey,
   nodeSessionKey,
@@ -94,11 +93,7 @@ function setup(runs: Partial<Run>[], profiled = false) {
     chats as unknown as ChatService,
     teams as unknown as TeamExecutorService,
     sessions as unknown as AgentSessionRegistry,
-    profiled
-      ? new ProfileIdentityService(em, {
-          ensure: async () => OWN_PROFILE,
-        } as unknown as ProfileIdentityDao)
-      : undefined,
+    profiled ? profileOwning(OWN_PROFILE) : undefined,
   );
   return { service, runDao, chats, teams, sessions, rows };
 }

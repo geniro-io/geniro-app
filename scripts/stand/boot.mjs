@@ -650,6 +650,8 @@ async function main() {
       ...env,
       GENIRO_USER_DATA: profile,
       GENIRO_SEED_CWD: worktree,
+      // The seed takes the stand's identity the way its daemon will.
+      GENIRO_STAND: '1',
     };
     if (seed.rows) {
       seedEnv.GENIRO_SEED_SCENARIOS = seed.rows;

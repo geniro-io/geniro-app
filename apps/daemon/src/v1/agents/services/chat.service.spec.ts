@@ -39,6 +39,7 @@ import type { Run } from '../../runs/entity/run.entity';
 import type { AgentKind } from '../../runs/runs.types';
 import { fakeSpawn } from '../__tests__/fake-child';
 import { fakeEntityManager } from '../__tests__/fake-entity-manager';
+import { profileOwning } from '../__tests__/fake-profile-identity';
 import { FakeWallTurnDao } from '../__tests__/fake-wall-turn-dao';
 import { NO_CALL_INDEX } from '../__tests__/no-call-index';
 import { NO_COMMANDS } from '../__tests__/no-commands';
@@ -106,7 +107,6 @@ import {
 import type { CallContextDao } from '../dao/call-context.dao';
 import type { ItemDao } from '../dao/item.dao';
 import type { NodeStateDao } from '../dao/node-state.dao';
-import type { ProfileIdentityDao } from '../dao/profile-identity.dao';
 import type { RunDao } from '../dao/run.dao';
 import type { WallTurnDao } from '../dao/wall-turn.dao';
 import { LEFT_RUNNING_COMMAND_MAX } from '../utils/command-text';
@@ -180,7 +180,7 @@ import { PartialStreamService } from './partial-stream.service';
 import { PlanBroker } from './plan.broker';
 import { PluginProposalBroker } from './plugin-proposal.broker';
 import { ProcessRegistry } from './process-registry';
-import { ProfileIdentityService } from './profile-identity.service';
+import type { ProfileIdentityService } from './profile-identity.service';
 import { ProjectChatBroker } from './project-chat.broker';
 import { ProjectInstructionsBroker } from './project-instructions.broker';
 import type { ProjectInstructionsChangeService } from './project-instructions-change.service';
@@ -10836,11 +10836,7 @@ describe('ChatService', () => {
 
   describe('a chat copied in from another profile', () => {
     const OWN_PROFILE = 'own-profile';
-    const profiles = () =>
-      new ProfileIdentityService(
-        { fork: () => ({}) } as unknown as EntityManager,
-        { ensure: async () => OWN_PROFILE } as unknown as ProfileIdentityDao,
-      );
+    const profiles = () => profileOwning(OWN_PROFILE);
 
     it('stamps a chat it creates as this profile’s', async () => {
       const { service, runDao } = setup({ profiles: profiles() });

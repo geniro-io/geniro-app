@@ -1,6 +1,7 @@
 import type { ChildProcess } from 'node:child_process';
 import {
   chmodSync,
+  copyFileSync,
   existsSync,
   mkdirSync,
   mkdtempSync,
@@ -22,7 +23,7 @@ import {
   stopDaemon,
 } from './__tests__/boot-daemon';
 import { GENIRO_ORM_RUNTIME } from './db/sqlite.driver';
-import { DAEMON_STOP_CAUSE_NAME } from './utils/handshake';
+import { DAEMON_STOP_CAUSE_NAME, type DaemonInfo } from './utils/handshake';
 import { restartContinuationColumn } from './v1/agents/utils/run-restart-continuation';
 
 /**
@@ -57,6 +58,7 @@ interface ProfileDb {
     cwd: string | null;
   };
   items: { run_id: string; seq: number; kind: string; payload: string };
+  profile_identity: { id: string };
 }
 
 async function withDb<T>(
@@ -149,8 +151,13 @@ async function copiedRunProfile(): Promise<Profile> {
       .execute(),
   );
   writeFileSync(join(userData, DAEMON_STOP_CAUSE_NAME), 'self-update');
-  const marker = join(userData, 'cli-started-in');
-  const claude = join(userData, 'claude');
+  return { userData, copiedFolder, ...claudeStub(userData) };
+}
+
+/** A claude that writes the folder it is started in to `marker`, and fails. */
+function claudeStub(dir: string): { marker: string; cliPaths: string } {
+  const marker = join(dir, 'cli-started-in');
+  const claude = join(dir, 'claude');
   writeFileSync(
     claude,
     [
@@ -162,12 +169,67 @@ async function copiedRunProfile(): Promise<Profile> {
     ].join('\n'),
   );
   chmodSync(claude, 0o755);
-  return {
-    userData,
-    copiedFolder,
-    marker,
-    cliPaths: JSON.stringify({ claude }),
-  };
+  return { marker, cliPaths: JSON.stringify({ claude }) };
+}
+
+/**
+ * A seeded profile whose team run is running in a folder of its own, its
+ * database then taken whole into a stand the way a cloned profile is:
+ * `unstamped` — its identity dropped and every stamp cleared, so nothing
+ * tells the rows apart; `cloned` — geniro.db copied as it is, identity and
+ * stamps included, into another folder.
+ */
+async function wholeDatabaseCopy(
+  how: 'unstamped' | 'cloned',
+): Promise<Profile> {
+  const source = mkdtempSync(join(tmpdir(), 'geniro-whole-db-'));
+  dirs.push(source);
+  const copiedFolder = join(source, 'copied-run-folder');
+  const work = join(source, 'work');
+  mkdirSync(work);
+  mkdirSync(copiedFolder);
+  seedProfile(source, [], work);
+  await withDb(source, async (db) => {
+    await db
+      .updateTable('runs')
+      .set({ status: 'running', cwd: copiedFolder })
+      .where('id', '=', COPIED_TEAM_RUN)
+      .execute();
+    if (how === 'unstamped') {
+      await db.deleteFrom('profile_identity').execute();
+      await db.updateTable('runs').set({ profile_id: null }).execute();
+    }
+  });
+  let userData = source;
+  if (how === 'cloned') {
+    userData = mkdtempSync(join(tmpdir(), 'geniro-cloned-db-'));
+    dirs.push(userData);
+    for (const name of ['geniro.db', 'geniro.db-wal', 'geniro.db-shm']) {
+      if (existsSync(join(source, name))) {
+        copyFileSync(join(source, name), join(userData, name));
+      }
+    }
+  }
+  return { userData, copiedFolder, ...claudeStub(userData) };
+}
+
+async function sendTeamMessage(
+  info: DaemonInfo,
+  runId: string,
+): Promise<number> {
+  const res = await fetch(
+    `http://${info.host}:${info.port}/v1/teams/runs/${runId}/messages`,
+    {
+      method: 'POST',
+      headers: {
+        authorization: `Bearer ${info.token}`,
+        'content-type': 'application/json',
+      },
+      body: JSON.stringify({ text: 'carry on' }),
+    },
+  );
+  await res.arrayBuffer();
+  return res.status;
 }
 
 const foldersStarted = (marker: string): string[] =>
@@ -182,6 +244,7 @@ const continuedRows = async (userData: string) =>
 
 let child: ChildProcess | null = null;
 let profile: Profile | null = null;
+const dirs: string[] = [];
 
 afterEach(async () => {
   if (child !== null) {
@@ -191,6 +254,9 @@ afterEach(async () => {
   if (profile !== null) {
     rmSync(profile.userData, { recursive: true, force: true });
     profile = null;
+  }
+  for (const dir of dirs.splice(0)) {
+    rmSync(dir, { recursive: true, force: true });
   }
 });
 
@@ -246,5 +312,49 @@ describe('a stand daemon (GENIRO_STAND=1)', () => {
       expect(await copiedRow(userData)).toEqual(before);
     },
     BOOT_TIMEOUT_MS + 60_000,
+  );
+});
+
+describe('a whole database taken into a profile', () => {
+  it.each([
+    ['its rows unstamped and its identity dropped', 'unstamped'],
+    ['cloned from another folder, identity and all', 'cloned'],
+  ] as const)(
+    'on a stand, %s: every run is foreign, a message is refused and no CLI starts',
+    async (_what, how) => {
+      const copy = await wholeDatabaseCopy(how);
+      let info: DaemonInfo;
+      ({ child, info } = await bootDaemon(copy.userData, {
+        GENIRO_CLI_PATHS: copy.cliPaths,
+        GENIRO_STAND: '1',
+      }));
+
+      expect(await sendTeamMessage(info, COPIED_TEAM_RUN)).toBe(409);
+      await pause(DRAIN_SETTLE_MS);
+      expect(foldersStarted(copy.marker)).toEqual([]);
+    },
+    BOOT_TIMEOUT_MS + 60_000,
+  );
+
+  it.each([
+    ['its rows unstamped, as a profile from before identities', 'unstamped'],
+    ['moved to another folder', 'cloned'],
+  ] as const)(
+    'on a real profile, %s: the runs stay its own and a message starts the team',
+    async (_what, how) => {
+      const copy = await wholeDatabaseCopy(how);
+      let info: DaemonInfo;
+      ({ child, info } = await bootDaemon(copy.userData, {
+        GENIRO_CLI_PATHS: copy.cliPaths,
+      }));
+
+      expect(await sendTeamMessage(info, COPIED_TEAM_RUN)).toBe(201);
+      await waitFor('the lead’s CLI starting', async () =>
+        foldersStarted(copy.marker).some((dir) =>
+          dir.endsWith('copied-run-folder'),
+        ),
+      );
+    },
+    BOOT_TIMEOUT_MS + WAIT_MS + 60_000,
   );
 });

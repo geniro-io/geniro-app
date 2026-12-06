@@ -28,6 +28,7 @@ import type * as stopCauseModule from '../../../utils/stop-cause';
 import type { InterruptCause } from '../../../utils/stop-cause';
 import { type FakeChild, fakeSpawn } from '../../agents/__tests__/fake-child';
 import { fakeEntityManager } from '../../agents/__tests__/fake-entity-manager';
+import { profileOwning } from '../../agents/__tests__/fake-profile-identity';
 import { FakeWallTurnDao } from '../../agents/__tests__/fake-wall-turn-dao';
 import { kindRowsPassthrough } from '../../agents/__tests__/kind-rows-passthrough';
 import { NO_CALL_INDEX } from '../../agents/__tests__/no-call-index';
@@ -84,7 +85,6 @@ import {
 } from '../../agents/dao/call-context.dao';
 import type { ItemDao } from '../../agents/dao/item.dao';
 import type { NodeStateDao } from '../../agents/dao/node-state.dao';
-import type { ProfileIdentityDao } from '../../agents/dao/profile-identity.dao';
 import type { RunDao } from '../../agents/dao/run.dao';
 import type { WallTurnDao } from '../../agents/dao/wall-turn.dao';
 import { FakeContextWindowStore } from '../../agents/services/__tests__/fake-context-window-store';
@@ -125,7 +125,7 @@ import type { MonitorRegistry } from '../../agents/services/monitor.registry';
 import { PartialStreamService } from '../../agents/services/partial-stream.service';
 import { PluginProposalBroker } from '../../agents/services/plugin-proposal.broker';
 import { ProcessRegistry } from '../../agents/services/process-registry';
-import { ProfileIdentityService } from '../../agents/services/profile-identity.service';
+import type { ProfileIdentityService } from '../../agents/services/profile-identity.service';
 import { ProjectInstructionsBroker } from '../../agents/services/project-instructions.broker';
 import type { PromptCacheKeepAliveService } from '../../agents/services/prompt-cache-keep-alive.service';
 import type { PullRequestCaptureService } from '../../agents/services/pull-request-capture.service';
@@ -5091,11 +5091,7 @@ describe('TeamExecutorService', () => {
 
   describe('a team run copied in from another profile', () => {
     const OWN_PROFILE = 'own-profile';
-    const profiles = () =>
-      new ProfileIdentityService(
-        { fork: () => ({}) } as unknown as EntityManager,
-        { ensure: async () => OWN_PROFILE } as unknown as ProfileIdentityDao,
-      );
+    const profiles = () => profileOwning(OWN_PROFILE);
 
     it('stamps a run it starts as this profile’s', async () => {
       const { service, runDao, storeGet } = setup(undefined, {

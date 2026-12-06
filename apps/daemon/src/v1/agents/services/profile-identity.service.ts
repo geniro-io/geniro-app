@@ -1,11 +1,24 @@
+import { realpathSync } from 'node:fs';
+import { resolve } from 'node:path';
+
 import { EntityManager } from '@mikro-orm/sqlite';
 import { Injectable } from '@nestjs/common';
 import { ConflictException, InternalException } from '@packages/common';
 
+import { environment } from '../../../environments';
 import type { Run } from '../../runs/entity/run.entity';
 import { ProfileIdentityDao } from '../dao/profile-identity.dao';
 
 type Stamped = Pick<Run, 'id' | 'profileId'>;
+
+/** The data folder as one path, so a folder reached through a link is the same one. */
+function canonicalProfileDir(dir: string): string {
+  try {
+    return realpathSync(dir);
+  } catch {
+    return resolve(dir);
+  }
+}
 
 /**
  * Which runs are this profile's own. A run another profile started — its row
@@ -25,7 +38,7 @@ export class ProfileIdentityService {
 
   /** This profile's id, created on the first call against a new database. */
   ownId(): Promise<string> {
-    this.own ??= this.dao.ensure(this.em.fork()).then(
+    this.own ??= this.resolveId().then(
       (id) => {
         this.known = id;
         return id;
@@ -36,6 +49,30 @@ export class ProfileIdentityService {
       },
     );
     return this.own;
+  }
+
+  /**
+   * The id this database names, or a new one. A real profile's first boot
+   * stamps every run already there as its own (its history from before
+   * identities), and a moved folder keeps its id. A stand never takes a run
+   * it did not stamp as its own: rows it finds unstamped stay foreign, and a
+   * database created under another folder — a clone of another profile,
+   * identity and all — gets an id of its own, so every run in it is foreign.
+   */
+  private async resolveId(): Promise<string> {
+    const stand = environment.standMode;
+    const here = canonicalProfileDir(environment.userDataDir);
+    return await this.em.fork().transactional(async (tx) => {
+      const current = await this.dao.current(tx);
+      if (current !== null && !(stand && current.profileDir !== here)) {
+        return current.id;
+      }
+      const id = await this.dao.replace(here, tx);
+      if (current === null && !stand) {
+        await this.dao.stampUnstampedRuns(id, [], tx);
+      }
+      return id;
+    });
   }
 
   async owns(run: Stamped): Promise<boolean> {

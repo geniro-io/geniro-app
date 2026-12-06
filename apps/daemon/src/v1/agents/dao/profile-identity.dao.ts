@@ -11,27 +11,26 @@ export class ProfileIdentityDao extends BaseDao<ProfileIdentity> {
     super(em, ProfileIdentity);
   }
 
-  /**
-   * This profile's id, created on the first call against a database that has
-   * none. The call that creates it stamps every run already there as this
-   * profile's, in the same transaction: those rows predate the identity, so
-   * they are this profile's own history.
-   */
-  async ensure(txEm?: EntityManager): Promise<string> {
-    return await (txEm ?? this.em).transactional(async (tx) => {
-      const existing = await tx.findOne(
-        ProfileIdentity,
-        {},
-        { orderBy: { createdAt: 'asc' } },
-      );
-      if (existing !== null) {
-        return existing.id;
-      }
-      const created = tx.create(ProfileIdentity, {}, { partial: true });
-      await tx.flush();
-      await this.stampUnstampedRuns(created.id, [], tx);
-      return created.id;
-    });
+  /** The profile's identity row, or null before its first boot. */
+  async current(txEm?: EntityManager): Promise<ProfileIdentity | null> {
+    return await (txEm ?? this.em).findOne(
+      ProfileIdentity,
+      {},
+      { orderBy: { createdAt: 'desc' }, disableIdentityMap: true },
+    );
+  }
+
+  /** A new identity for `profileDir`, in place of any the database held. */
+  async replace(profileDir: string, txEm?: EntityManager): Promise<string> {
+    const em = txEm ?? this.em;
+    await em.nativeDelete(ProfileIdentity, {});
+    const created = em.create(
+      ProfileIdentity,
+      { profileDir },
+      { partial: true },
+    );
+    await em.flush();
+    return created.id;
   }
 
   /** Those of `runIds` stamped as `profileId`'s. */

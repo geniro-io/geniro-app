@@ -4,19 +4,39 @@ import {
   MikroORM,
   UnderscoreNamingStrategy,
 } from '@mikro-orm/sqlite';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import mikroOrmConfig from '../../../db/mikro-orm.config';
 import { GENIRO_ORM_RUNTIME } from '../../../db/sqlite.driver';
+import type * as environments from '../../../environments';
 import { ProfileIdentity } from '../../runs/entity/profile-identity.entity';
 import { Run } from '../../runs/entity/run.entity';
 import { ProfileIdentityService } from '../services/profile-identity.service';
 import { ProfileIdentityDao } from './profile-identity.dao';
 
+const env = vi.hoisted(() => ({ stand: false, dir: '/profiles/real' }));
+vi.mock('../../../environments', async (importOriginal) => {
+  const actual = await importOriginal<typeof environments>();
+  return {
+    ...actual,
+    environment: {
+      ...actual.environment,
+      get standMode() {
+        return env.stand;
+      },
+      get userDataDir() {
+        return env.dir;
+      },
+    },
+  };
+});
+
 let orm: MikroORM;
 let em: EntityManager;
 
 beforeEach(async () => {
+  env.stand = false;
+  env.dir = '/profiles/real';
   orm = await MikroORM.init(
     defineConfig({
       ...GENIRO_ORM_RUNTIME,
@@ -51,38 +71,101 @@ async function stampOf(id: string): Promise<string | null> {
   return run.profileId;
 }
 
-describe('ProfileIdentityDao', () => {
-  it('creates the profile’s id once and reads the same one back on every later boot', async () => {
-    const first = await new ProfileIdentityDao(em).ensure(em.fork());
-    const second = await new ProfileIdentityDao(em).ensure(em.fork());
+/** One daemon boot: a fresh service reads the id the way `main.ts` does. */
+const boot = (): Promise<string> =>
+  new ProfileIdentityService(em, new ProfileIdentityDao(em)).ownId();
 
-    expect(second).toBe(first);
+describe('ProfileIdentityService on a real profile', () => {
+  it('creates the id once and reads the same one back on every later boot', async () => {
+    const first = await boot();
+
+    expect(await boot()).toBe(first);
     expect(await em.fork().count(ProfileIdentity, {})).toBe(1);
   });
 
-  it('stamps the runs already there as this profile’s when it creates the id, and only then', async () => {
+  it('stamps the runs already there as its own on the boot that creates the id, and only then', async () => {
     await seedRun('history', null);
-    const dao = new ProfileIdentityDao(em);
 
-    const own = await dao.ensure(em.fork());
-    await seedRun('copied-in-later', null);
-    await dao.ensure(em.fork());
+    const own = await boot();
+    await seedRun('inserted-later', null);
+    await boot();
 
     expect(await stampOf('history')).toBe(own);
-    expect(await stampOf('copied-in-later')).toBeNull();
+    expect(await stampOf('inserted-later')).toBeNull();
   });
 
   it('keeps the stamp a copied run arrived with', async () => {
     await seedRun('copied', 'another-profile');
 
-    await new ProfileIdentityDao(em).ensure(em.fork());
+    await boot();
 
     expect(await stampOf('copied')).toBe('another-profile');
   });
 
+  it('keeps its id and its runs when the profile folder moves', async () => {
+    await seedRun('history', null);
+    const own = await boot();
+
+    env.dir = '/profiles/moved';
+
+    expect(await boot()).toBe(own);
+    expect(await stampOf('history')).toBe(own);
+  });
+});
+
+describe('ProfileIdentityService on a stand (GENIRO_STAND=1)', () => {
+  beforeEach(() => {
+    env.stand = true;
+    env.dir = '/stands/slot0';
+  });
+
+  it('leaves the runs it finds unstamped as foreign on the boot that creates the id', async () => {
+    await seedRun('copied-unstamped', null);
+
+    const own = await boot();
+
+    expect(own).toBeTruthy();
+    expect(await stampOf('copied-unstamped')).toBeNull();
+  });
+
+  it('keeps its id across its own boots in the same folder', async () => {
+    const own = await boot();
+
+    expect(await boot()).toBe(own);
+  });
+
+  it('takes an id of its own for a database cloned from another folder, so every run in it is foreign', async () => {
+    env.stand = false;
+    env.dir = '/profiles/real';
+    await seedRun('history', null);
+    const real = await boot();
+    await seedRun('real-later', real);
+
+    env.stand = true;
+    env.dir = '/stands/slot0';
+    const stand = await boot();
+
+    expect(stand).not.toBe(real);
+    expect(await em.fork().count(ProfileIdentity, {})).toBe(1);
+    expect(await stampOf('history')).toBe(real);
+    expect(await stampOf('real-later')).toBe(real);
+  });
+
+  it('takes an id of its own for a database whose identity names no folder', async () => {
+    const dao = new ProfileIdentityDao(em);
+    const old = await dao.replace('/stands/slot0', em.fork());
+    await em
+      .fork()
+      .nativeUpdate(ProfileIdentity, { id: old }, { profileDir: null });
+
+    expect(await boot()).not.toBe(old);
+  });
+});
+
+describe('ProfileIdentityDao', () => {
   it('stamps the unstamped runs but the ones it is told to leave', async () => {
     const dao = new ProfileIdentityDao(em);
-    const own = await dao.ensure(em.fork());
+    const own = await boot();
     await seedRun('copied', null);
     const copied = await dao.unstampedRunIds(em.fork());
     await seedRun('seeded', null);

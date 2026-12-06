@@ -28,6 +28,19 @@ const MCP_SERVER_FATES: readonly FateOption<McpServerFate>[] = [
   },
 ];
 
+const MCP_SERVER_FATES_OF_ONE: readonly FateOption<McpServerFate>[] = [
+  {
+    fate: 'delete',
+    label: 'Delete it',
+    detail: 'It goes with the project.',
+  },
+  {
+    fate: 'move',
+    label: 'Move it to the global list',
+    detail: 'Every chat and member gets it from now on.',
+  },
+];
+
 /**
  * How many MCP servers of its own the project holds, read when it is named:
  * undefined while the read runs, null when it failed.
@@ -94,17 +107,17 @@ function ProjectMcpServersPick({
     );
   }
   return (
-    <>
+    <div data-slot="mcp-server-fate" className="flex flex-col gap-2">
       <p>
         Its {count} MCP {count === 1 ? 'server' : 'servers'}:
       </p>
       <FateOptions
         label={`MCP servers of ${projectName}`}
-        fates={MCP_SERVER_FATES}
+        fates={count === 1 ? MCP_SERVER_FATES_OF_ONE : MCP_SERVER_FATES}
         value={value}
         onChange={onChange}
       />
-    </>
+    </div>
   );
 }
 
@@ -228,23 +241,25 @@ export function ProjectDeleteDialog({
       busyLabel="Deleting…"
       onCancel={onClose}
       onConfirm={() => void confirmDelete()}>
-      Its board and its tasks, its instructions and its team overrides are
-      deleted. This cannot be undone — there is no trash, and nothing in the app
-      can bring them back. The folder and its chats stay.
-      {linkedCount > 0
-        ? ` Its ${linkedCount} run ${linkedCount === 1 ? 'configuration stays' : 'configurations stay'} on the Projects page, waiting for another project.`
-        : null}
-      <KnowledgeFatePick
-        held={knowledgeHeld}
-        value={knowledgeFate}
-        onChange={setKnowledgeFate}
-      />
-      <ProjectMcpServersPick
-        count={serverCount}
-        projectName={project?.name ?? 'the project'}
-        value={serverFate}
-        onChange={setServerFate}
-      />
+      <div className="flex flex-col gap-2">
+        Its board and its tasks, its instructions and its team overrides are
+        deleted. This cannot be undone — there is no trash, and nothing in the
+        app can bring them back. The folder and its chats stay.
+        {linkedCount > 0
+          ? ` Its ${linkedCount} run ${linkedCount === 1 ? 'configuration stays' : 'configurations stay'} on the Projects page, waiting for another project.`
+          : null}
+        <KnowledgeFatePick
+          held={knowledgeHeld}
+          value={knowledgeFate}
+          onChange={setKnowledgeFate}
+        />
+        <ProjectMcpServersPick
+          count={serverCount}
+          projectName={project?.name ?? 'the project'}
+          value={serverFate}
+          onChange={setServerFate}
+        />
+      </div>
     </ConfirmDialog>
   );
 }

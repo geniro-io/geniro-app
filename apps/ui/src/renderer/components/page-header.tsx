@@ -27,6 +27,7 @@ export const PAGE_BODY_SCROLL =
 export function PageHeader({
   title,
   titleLead,
+  titleTail,
   parents = [],
   count,
   saveState,
@@ -38,6 +39,7 @@ export function PageHeader({
   title: string;
   /** Drawn just before the title, on its line: a project's colour dot. */
   titleLead?: React.ReactNode;
+  titleTail?: React.ReactNode;
   /** Breadcrumb parents drawn before the title, as `Settings › Memory`. */
   parents?: readonly string[];
   /** Null or absent draws nothing; a library's count is null until its first read lands. */
@@ -125,6 +127,7 @@ export function PageHeader({
               )}>
               {title}
             </h2>
+            {titleTail}
             {count === null || count === undefined ? null : (
               <span className="shrink-0 text-[13px] font-normal text-hint tabular-nums">
                 {count}

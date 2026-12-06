@@ -21,6 +21,7 @@ import type {
   AgentKind,
   InstructionBlock,
   Team,
+  TeamAgentPoolMember,
   TeamAnalysisSummary,
   TeamMember,
   TeamSummaryDto as TeamSummary,
@@ -98,7 +99,7 @@ import { MemberMeta } from './member-meta';
 import { MemberModelGroup } from './member-model-group';
 import { MemberPerformance } from './member-performance';
 import { memberLabels } from './member-pick';
-import { memberProblemsOf } from './member-problems';
+import { type MemberProblem, memberProblemsOf } from './member-problems';
 import { MemberSheet } from './member-sheet';
 import {
   type MemberField,
@@ -151,7 +152,11 @@ import {
   type InstructionDraftSource,
   useInstructionSizes,
 } from './use-instruction-sizes';
-import { useMemberFixes } from './use-member-fixes';
+import {
+  type McpWindowParts,
+  type MemberMcpOpen,
+  useMemberFixes,
+} from './use-member-fixes';
 import { useMemberProfileSources } from './use-member-profile-sources';
 import { useMemberRegistryServers, useNodeMcp } from './use-node-mcp';
 import { useSignInHealth } from './use-sign-in-health';
@@ -260,7 +265,7 @@ function drawnFactsOf(team: Team | null): string {
 const NOTICE_TTL_MS = 6_000;
 
 /** The member the sheet shows. */
-type Selection = { kind: 'member'; id: string } | null;
+type Selection = { kind: 'member'; id: string; mcpOpen?: boolean } | null;
 
 /** An inspector edit to a member: any field but its id. */
 type MemberPatch = Partial<Omit<TeamMember, 'id'>>;
@@ -602,18 +607,6 @@ export function Teams({
     agentLabelOf: (agent) =>
       agentDisplayName(capabilities?.agents ?? [], agent),
     refreshKey: signInRefresh,
-  });
-  const memberFixes = useMemberFixes({
-    apis,
-    openMember: (memberId) => {
-      setFocusNameOf(null);
-      setSelection({ kind: 'member', id: memberId });
-    },
-    openSettings: (section) => onOpenSettings?.(section),
-    onFixed: () => {
-      teamHealth.reload();
-      setSignInRefresh((count) => count + 1);
-    },
   });
   const handlerId = team === null ? null : triggerMemberOf(team);
 
@@ -1365,6 +1358,69 @@ export function Teams({
   } | null>(null);
   const [poolMcpSettled, setPoolMcpSettled] = useState(0);
   const mcpLoginPanel = <CliServerLoginProgress login={login} />;
+  const openMember = (memberId: string): void => {
+    setFocusNameOf(null);
+    setSelection({ kind: 'member', id: memberId });
+  };
+  const openMemberMcp = ({
+    memberId,
+    agent,
+    configDir,
+    server,
+  }: MemberMcpOpen): void => {
+    setFocusNameOf(null);
+    setSelection({ kind: 'member', id: memberId, mcpOpen: true });
+    if (server !== null) {
+      setPoolMcpScope(null);
+      void login.startMcp({ kind: agent, server, configDir });
+    }
+  };
+  const poolMcpWindowOf = (problem: MemberProblem): McpWindowParts => {
+    const member = members.find((entry) => entry.id === problem.memberId);
+    const pool = member?.pool ?? [];
+    const index = (problem.poolMember ?? 0) - 2;
+    const entry = index < 0 ? undefined : pool[index];
+    if (member === undefined || entry === undefined) {
+      return {};
+    }
+    const writeEntry = (patch: Partial<TeamAgentPoolMember>): void =>
+      patchMember(member.id, {
+        pool: pool.map((item, at) =>
+          at === index ? { ...item, ...patch } : item,
+        ),
+      });
+    return {
+      mcpDisabled: entry.mcpDisabled,
+      registry: memberRegistryOf({
+        agent: entry.agent,
+        state: memberRegistryState,
+        disabled: entry.mcpRegistryDisabled,
+        onSetEnabled: (id, enabled) =>
+          writeEntry({
+            mcpRegistryDisabled: nextMcpDisabled(
+              entry.mcpRegistryDisabled,
+              id,
+              enabled,
+            ),
+          }),
+      }),
+      onSetEnabled: (server, enabled) =>
+        writeEntry({
+          mcpDisabled: nextMcpDisabled(entry.mcpDisabled, server, enabled),
+        }),
+    };
+  };
+  const memberFixes = useMemberFixes({
+    apis,
+    openMember,
+    openSettings: (section) => onOpenSettings?.(section),
+    openMemberMcp,
+    poolMcpWindowOf,
+    onFixed: () => {
+      teamHealth.reload();
+      setSignInRefresh((count) => count + 1);
+    },
+  });
 
   const configDirCapability = configDirCapabilityFrom(
     capabilities,
@@ -1550,10 +1606,6 @@ export function Teams({
     stages
       .filter((stage) => stage.responsible?.includes(memberId))
       .map(stageTitle);
-  const openMember = (memberId: string): void => {
-    setFocusNameOf(null);
-    setSelection({ kind: 'member', id: memberId });
-  };
   const setupProblemsOf = (memberId: string) =>
     memberProblemsOf(
       memberId,
@@ -2021,6 +2073,14 @@ export function Teams({
           <MemberMcpRow
             title={`MCP servers — ${memberLabels(open.members).get(selected.id) ?? selected.id}`}
             mcp={memberMcp}
+            open={selection?.mcpOpen === true}
+            onOpenChange={(isOpen) =>
+              setSelection({
+                kind: 'member',
+                id: selected.id,
+                mcpOpen: isOpen,
+              })
+            }
             mcpDisabled={selected.mcpDisabled}
             registry={memberRegistryOf({
               agent: selected.agent,

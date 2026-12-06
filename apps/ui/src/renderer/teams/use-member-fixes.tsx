@@ -17,6 +17,7 @@ import {
   useCliLogin,
 } from '../use-cli-login';
 import type { MemberProblem } from './member-problems';
+import { type MemberRegistry, withNodeSwitches } from './node-mcp-switches';
 import { useNodeMcp } from './use-node-mcp';
 
 export interface MemberFix {
@@ -24,9 +25,30 @@ export interface MemberFix {
   run: () => void;
 }
 
-interface McpTarget {
+/** The switches a member or a pool member lays over its CLI servers, with its Geniro servers. */
+export interface McpWindowParts {
+  mcpDisabled?: readonly string[];
+  registry?: MemberRegistry;
+  onSetEnabled?: (server: string, enabled: boolean) => void;
+}
+
+interface McpTarget extends McpWindowParts {
   agent: CliKind;
   configDir: string | null;
+}
+
+/** The pool member's dialog a fix opened: read again on every render, so its switches follow the team. */
+interface McpRequest {
+  problem: MemberProblem;
+  agent: CliKind;
+}
+
+/** A request to open a member's own MCP window, with the sign-in of a named server when there is one. */
+export interface MemberMcpOpen {
+  memberId: string;
+  agent: CliKind;
+  configDir: string | null;
+  server: string | null;
 }
 
 function McpFixDialog({
@@ -62,7 +84,13 @@ function McpFixDialog({
           onClose();
         }
       }}
-      listing={mcp.listing}
+      listing={withNodeSwitches(
+        mcp.listing,
+        target.mcpDisabled,
+        target.registry?.movedNames,
+      )}
+      registry={target.registry}
+      onSetEnabled={target.onSetEnabled}
       loading={mcp.loading}
       hint={
         target.configDir
@@ -135,17 +163,23 @@ export function useMemberFixes({
   apis,
   openMember,
   openSettings,
+  openMemberMcp,
+  poolMcpWindowOf,
   onFixed,
 }: {
   apis: DaemonApis | null;
   openMember: (memberId: string) => void;
   openSettings: (section: 'agents') => void;
+  /** Opens the member's own MCP window on its screen; a named server's sign-in starts there. */
+  openMemberMcp: (request: MemberMcpOpen) => void;
+  /** The switches and Geniro servers of the pool member a problem belongs to. */
+  poolMcpWindowOf: (problem: MemberProblem) => McpWindowParts;
   onFixed: () => void;
 }): {
   fixOf: (problem: MemberProblem) => MemberFix | undefined;
   dialogs: React.ReactNode;
 } {
-  const [mcpTarget, setMcpTarget] = useState<McpTarget | null>(null);
+  const [mcpTarget, setMcpTarget] = useState<McpRequest | null>(null);
   const [settledToken, setSettledToken] = useState(0);
   const login = useCliLogin(apis, (settled) => {
     if (settled.server === null) {
@@ -168,6 +202,30 @@ export function useMemberFixes({
     onFixed();
   }, [endSignIn, onFixed]);
 
+  const openMcp = (
+    problem: MemberProblem,
+    agent: CliKind,
+    server: string | null,
+  ): void => {
+    if (problem.poolMember === null) {
+      openMemberMcp({
+        memberId: problem.memberId,
+        agent,
+        configDir: problem.configDir,
+        server,
+      });
+      return;
+    }
+    setMcpTarget({ problem, agent });
+    if (server !== null) {
+      void login.startMcp({
+        kind: agent,
+        server,
+        configDir: problem.configDir,
+      });
+    }
+  };
+
   const fixOf = (problem: MemberProblem): MemberFix | undefined => {
     const agent = problem.agent;
     switch (problem.kind) {
@@ -177,23 +235,14 @@ export function useMemberFixes({
           ? undefined
           : {
               label: 'Open MCP',
-              run: () => setMcpTarget({ agent, configDir: problem.configDir }),
+              run: () => openMcp(problem, agent, null),
             };
       case 'mcp_needs_auth':
         return agent === null || apis === null
           ? undefined
           : {
               label: problem.server === null ? 'Open MCP' : 'Sign in',
-              run: () => {
-                setMcpTarget({ agent, configDir: problem.configDir });
-                if (problem.server !== null) {
-                  void login.startMcp({
-                    kind: agent,
-                    server: problem.server,
-                    configDir: problem.configDir,
-                  });
-                }
-              },
+              run: () => openMcp(problem, agent, problem.server),
             };
       case 'signed_out':
       case 'sign_in_unknown':
@@ -236,7 +285,11 @@ export function useMemberFixes({
       {apis !== null && mcpTarget !== null ? (
         <McpFixDialog
           apis={apis}
-          target={mcpTarget}
+          target={{
+            agent: mcpTarget.agent,
+            configDir: mcpTarget.problem.configDir,
+            ...poolMcpWindowOf(mcpTarget.problem),
+          }}
           login={login}
           settledToken={settledToken}
           onClose={closeMcp}

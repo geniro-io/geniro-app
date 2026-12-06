@@ -36,6 +36,8 @@ export function MemberMcpRow({
   configDirUnavailableReason,
   scope = null,
   allowList,
+  open: controlledOpen,
+  onOpenChange: onControlledOpenChange,
   ...actions
 }: {
   title: string;
@@ -52,8 +54,13 @@ export function MemberMcpRow({
     McpAllowListControlProps,
     'allowed' | 'capability' | 'scope' | 'onChange'
   >;
+  /** The window's open state, held by a screen that opens it from outside; omitted, the row holds its own. */
+  open?: boolean;
+  onOpenChange?: (open: boolean) => void;
 } & DialogActions): React.JSX.Element {
-  const [open, setOpen] = useState(false);
+  const [ownOpen, setOwnOpen] = useState(false);
+  const open = controlledOpen ?? ownOpen;
+  const setOpen = onControlledOpenChange ?? setOwnOpen;
   return (
     <>
       {mcp.invalidConfigDir === null ? (

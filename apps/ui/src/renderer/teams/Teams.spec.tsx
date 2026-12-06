@@ -126,6 +126,7 @@ const {
   deleteTeam,
   getCapabilities,
   listAgentMcpServers,
+  listMcpRegistryServers,
   measureInstructionSizes,
   measureFreshSessionBases,
   readTeamVersions,
@@ -158,6 +159,12 @@ const {
   readTeamVersions: vi.fn(),
   restoreTeamVersion: vi.fn(),
   listAgentMcpServers: vi.fn(),
+  listMcpRegistryServers: vi.fn(
+    async (): Promise<{ servers: unknown[]; projectDisabled: string[] }> => ({
+      servers: [],
+      projectDisabled: [],
+    }),
+  ),
   getCapabilities: vi.fn(),
   createTeam: vi.fn(),
   listTeams: vi.fn(),
@@ -212,6 +219,7 @@ vi.mock('../daemon-api', async (importOriginal) => ({
     memories: { listMemories },
     projects: { listProjects: vi.fn(async () => []) },
     knowledge: { knowledgeCounts },
+    mcpRegistry: { listMcpRegistryServers },
     chats: withHistoryPages({
       readRunState: vi.fn(async () => emptyRunState()),
       listRunItems,
@@ -2193,6 +2201,62 @@ describe('Teams — a member’s MCP switches', () => {
     expect(
       document.body.querySelector(
         '[aria-label="comes with a plugin — not switched here"]',
+      ),
+    ).not.toBeNull();
+  });
+
+  it('opens the member’s MCP window from its Open MCP fix, with the Geniro servers and the moved CLI server locked off', async () => {
+    readTeamHealth.mockImplementation(async ({ slug }) => ({
+      slug,
+      checkedAt: '2026-11-02T10:00:00.000Z',
+      blocking: false,
+      team: [],
+      members: [
+        {
+          memberId: 'lead',
+          seats: [{ agent: 'codex', configDir: null, poolMember: null }],
+          checking: false,
+          status: 'warning',
+          mcpCheckedAt: '2026-11-02T09:00:00.000Z',
+          problems: [
+            {
+              kind: 'mcp_failed',
+              level: 'warning',
+              message: 'MCP server "linear" failed to connect for this member.',
+              agent: 'codex',
+              poolMember: null,
+              configDir: null,
+              server: 'linear',
+              model: null,
+            },
+          ],
+        },
+      ],
+    }));
+    listMcpRegistryServers.mockImplementation(async () => ({
+      servers: [
+        {
+          id: 'global/linear',
+          name: 'linear',
+          scope: 'global',
+          status: 'ready',
+          toolCount: null,
+          cliCopyOff: true,
+          movedFrom: [{ cli: 'codex', name: 'linear' }],
+        },
+      ],
+      projectDisabled: [],
+    }));
+    await openBuilder();
+    await selectMember('Lead');
+    await wait(700);
+    await press('Open MCP');
+    await wait(700);
+
+    expect(document.body.textContent).toContain('Geniro servers');
+    expect(
+      document.body.querySelector(
+        '[aria-label="Moved to Geniro · off on Geniro\'s turns"]',
       ),
     ).not.toBeNull();
   });

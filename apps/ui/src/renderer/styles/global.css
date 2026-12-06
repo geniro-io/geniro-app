@@ -1285,6 +1285,12 @@
   top: calc(var(--arrow-top) - 5px);
 }
 
+.practice-coach-bubble[data-side='left']::before {
+  left: auto;
+  right: -5px;
+  top: calc(var(--arrow-top) - 5px);
+}
+
 @media (prefers-reduced-motion: reduce) {
   .practice-check-pop,
   .practice-ring-bump,

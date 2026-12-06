@@ -181,9 +181,9 @@ describe('removalBlocks', () => {
     });
 
     expect(views.map((view) => [view.id, view.line, view.stays])).toEqual([
-      ['team', 'Stays · one of your projects uses it', true],
+      ['team', 'One of your projects uses it', true],
       ['threads', 'The group “Billing” stays: it holds your threads', false],
-      ['folder', 'Stays · one of your threads works in it', true],
+      ['folder', 'One of your threads works in it', true],
     ]);
   });
 
@@ -374,7 +374,8 @@ describe('useSampleRemoval', () => {
     ).toBe('Stays');
     expect(
       team.querySelector('[data-slot="practice-removal-line"]')?.textContent,
-    ).toBe('Stays · one of your projects uses it');
+    ).toBe('One of your projects uses it');
+    expect(team.textContent?.match(/Stays/g)).toHaveLength(1);
 
     controller.remove.mockImplementationOnce(async () => ({ kind: 'removed' }));
     await click(button(document.body, 'Remove sample items'));

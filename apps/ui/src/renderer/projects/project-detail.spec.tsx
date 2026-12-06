@@ -118,11 +118,10 @@ describe('ProjectDetail · practice sample', () => {
       { runIds: new Set(), projectId: 'p1', teamSlug: null },
     );
     const title = el.querySelector('header h2');
+    const tag = title?.parentElement?.nextElementSibling?.firstElementChild;
 
-    expect(title?.nextElementSibling?.getAttribute('data-slot')).toBe(
-      'practice-sample',
-    );
-    expect(title?.nextElementSibling?.textContent).toBe('Sample');
+    expect(tag?.getAttribute('data-slot')).toBe('practice-sample');
+    expect(tag?.textContent).toBe('Sample');
   });
 
   it('leaves another project’s header untagged', () => {

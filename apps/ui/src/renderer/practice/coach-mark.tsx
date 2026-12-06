@@ -163,17 +163,24 @@ export function CoachMark({
   const stepTitle = PRACTICE_STEPS.find((item) => item.id === step)?.title;
   let bubbleTop: number;
   let bubbleLeft: number;
-  let side: 'below' | 'above' | 'right' = 'below';
+  let side: 'below' | 'above' | 'right' | 'left' = 'below';
   let arrowLeft = width / 2;
   let arrowTop = 0;
   let arrow = true;
-  if (
+  const besideRight =
     spot !== null &&
     placed?.beside === true &&
-    spot.left + spot.width + BUBBLE_GAP + width <= rightEdge - EDGE
-  ) {
-    side = 'right';
-    bubbleLeft = spot.left + spot.width + BUBBLE_GAP;
+    spot.left + spot.width + BUBBLE_GAP + width <= rightEdge - EDGE;
+  const besideLeft =
+    spot !== null &&
+    placed?.beside === true &&
+    !besideRight &&
+    spot.left - BUBBLE_GAP - width >= EDGE;
+  if (spot !== null && (besideRight || besideLeft)) {
+    side = besideRight ? 'right' : 'left';
+    bubbleLeft = besideRight
+      ? spot.left + spot.width + BUBBLE_GAP
+      : spot.left - BUBBLE_GAP - width;
     bubbleTop = Math.min(
       Math.max(EDGE, spot.top + spot.height / 2 - bubbleHeight / 2),
       floor - bubbleHeight - EDGE,

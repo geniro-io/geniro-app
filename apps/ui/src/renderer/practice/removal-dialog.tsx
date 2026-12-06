@@ -131,7 +131,7 @@ export function removalBlocks(plan: RemovalPlan): RemovalBlockView[] {
       icon: Users,
       name: team.name,
       line: team.keptForOtherProjects
-        ? 'Stays · one of your projects uses it'
+        ? 'One of your projects uses it'
         : 'Made by the practice for step 6',
       lineTitle: null,
       stays: team.keptForOtherProjects,
@@ -152,7 +152,7 @@ export function removalBlocks(plan: RemovalPlan): RemovalBlockView[] {
     const line =
       plan.threads.length === 0
         ? firstGoing === undefined
-          ? 'Stays · it holds your own threads'
+          ? 'It holds your own threads'
           : 'Made by you during the practice'
         : firstGoing !== undefined
           ? goingGroups.length === 1
@@ -192,9 +192,9 @@ export function removalBlocks(plan: RemovalPlan): RemovalBlockView[] {
       icon: Folder,
       name: 'Sample folder',
       line: folder.keptForRealThreads
-        ? 'Stays · one of your threads works in it'
+        ? 'One of your threads works in it'
         : folder.keptForRealProject
-          ? 'Stays · one of your projects uses it'
+          ? 'One of your projects uses it'
           : pathTail(folder.path),
       lineTitle: stays ? null : folder.path,
       stays,
@@ -625,7 +625,7 @@ export function useSampleRemoval(controller: PracticeController): {
                         keptNow
                           ? {
                               ...view,
-                              line: 'Stays · one of your projects uses it',
+                              line: 'One of your projects uses it',
                             }
                           : view
                       }

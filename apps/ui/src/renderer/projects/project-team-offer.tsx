@@ -50,6 +50,7 @@ export function ProjectTeamOffer({
             <Select
               value={null}
               placeholder="Choose a team…"
+              align="end"
               aria-label={`Choose a team for ${projectName}`}
               title="Run this project's chats, cards and autopilot as a team"
               {...(teams.length > 6

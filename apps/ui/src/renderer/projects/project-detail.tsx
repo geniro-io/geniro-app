@@ -436,7 +436,9 @@ export function ProjectDetail({
                 }
                 onClick={() => void openProjectChat()}>
                 <MessagesSquare className="size-[14px]" aria-hidden />
-                <span className="max-lg:sr-only">Change with chat</span>
+                <span className="@max-[768px]/page-header:sr-only">
+                  Change with chat
+                </span>
                 {chatWaits ? (
                   <span
                     data-slot="chat-awaiting-mark"
@@ -453,7 +455,9 @@ export function ProjectDetail({
               className="max-sm:hidden"
               onClick={() => onOpenBoard(project.id)}>
               <KanbanSquare className="size-[14px]" aria-hidden />
-              <span className="max-md:sr-only">Open board</span>
+              <span className="@max-[768px]/page-header:sr-only">
+                Open board
+              </span>
             </Button>
             <ProjectMoreMenu
               project={project}

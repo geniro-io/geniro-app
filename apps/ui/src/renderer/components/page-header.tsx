@@ -23,6 +23,8 @@ export const PAGE_BODY_SCROLL =
  * the first parent is a press back to it, and a phone draws a ‹ before the
  * title instead of the parents. Given `phoneSub` as well, a phone draws a
  * detail page's bar: 54px with its hairline, a 15px title over a 12px line.
+ * The band is the `page-header` container, so actions can fold their labels
+ * by the band's own width when a side panel narrows the page.
  */
 export function PageHeader({
   title,
@@ -39,7 +41,7 @@ export function PageHeader({
   title: string;
   /** Drawn just before the title, on its line: a project's colour dot. */
   titleLead?: React.ReactNode;
-  /** Drawn just after the title, on its line: a tag such as Sample. */
+  /** Drawn just after the title, on its line, only while the whole title fits beside it: a tag such as Sample. */
   titleTail?: React.ReactNode;
   /** Breadcrumb parents drawn before the title, as `Settings › Memory`. */
   parents?: readonly string[];
@@ -57,10 +59,21 @@ export function PageHeader({
 }): React.JSX.Element {
   const narrow = useNarrowViewport();
   const stacked = phoneSub !== undefined && narrow;
+  const heading = (
+    <h2
+      className={cn(
+        'min-w-0 truncate text-foreground',
+        stacked
+          ? 'text-[15px] font-semibold'
+          : 'type-page-header max-sm:type-phone-title',
+      )}>
+      {title}
+    </h2>
+  );
   return (
     <header
       className={cn(
-        'overflow-hidden border-b border-border [scrollbar-gutter:stable]',
+        '@container/page-header overflow-hidden border-b border-border [scrollbar-gutter:stable]',
         stacked
           ? 'h-[54px]'
           : 'h-page-header max-sm:h-[52px] max-sm:border-b-0',
@@ -119,16 +132,20 @@ export function PageHeader({
           )}>
           <div className="flex min-w-0 items-center gap-[10px]">
             {titleLead}
-            <h2
-              className={cn(
-                'min-w-0 truncate text-foreground',
-                stacked
-                  ? 'text-[15px] font-semibold'
-                  : 'type-page-header max-sm:type-phone-title',
-              )}>
-              {title}
-            </h2>
-            {titleTail}
+            {titleTail === undefined || titleTail === null ? (
+              heading
+            ) : (
+              <div
+                data-slot="page-header-title-line"
+                className="flex h-[28px] min-w-0 flex-wrap content-start items-center gap-x-[10px] overflow-hidden">
+                <span className="flex h-[28px] min-w-0 items-center">
+                  {heading}
+                </span>
+                <span className="flex h-[28px] shrink-0 items-center">
+                  {titleTail}
+                </span>
+              </div>
+            )}
             {count === null || count === undefined ? null : (
               <span className="shrink-0 text-[13px] font-normal text-hint tabular-nums">
                 {count}

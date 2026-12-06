@@ -33,6 +33,7 @@ function aServer(overrides: Partial<McpRegistryServer>): McpRegistryServer {
     resourceCount: null,
     lastCheckedAt: null,
     toolCount: null,
+    signedIn: false,
     ...overrides,
   };
 }

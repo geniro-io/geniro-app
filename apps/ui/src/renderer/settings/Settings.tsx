@@ -53,6 +53,10 @@ import { LiveExpandableTextarea } from '../components/expandable-textarea';
 import { InstructionPreview } from '../components/instruction-preview';
 import { LiveInput } from '../components/live-text-fields';
 import { useLiveValueFact, useOwnLiveValue } from '../components/live-value';
+import {
+  countServersToMove,
+  McpMigrationDialog,
+} from '../components/mcp-migration-dialog';
 import { PAGE_BODY_SCROLL, PageHeader } from '../components/page-header';
 import { SettingsGroup, SettingsGroups } from '../components/settings-group';
 import { SettingsPanel, SettingsPanelRow } from '../components/settings-panel';
@@ -737,6 +741,34 @@ export function Settings({
     [saveState.save],
   );
 
+  /** The migration popup, for every CLI profile or for the one just added. */
+  const [migration, setMigration] = useState<{
+    only: { agentKind: CliKind; dir: string } | null;
+  } | null>(null);
+
+  const offerMigrationFor = useLatestCallback(
+    (agentKind: CliKind, dir: string): void => {
+      if (!apis || remote) {
+        return;
+      }
+      void countServersToMove(apis.mcpRegistry, apis.teams, { agentKind, dir })
+        .then((count) => {
+          if (count > 0) {
+            setMigration({ only: { agentKind, dir } });
+          }
+        })
+        .catch(() => undefined);
+    },
+    [apis, remote],
+  );
+
+  const closeMigration = useLatestCallback((): void => {
+    setMigration(null);
+    void window.geniro
+      .updateSettings({ mcpMigrationOffered: true })
+      .catch(() => undefined);
+  }, []);
+
   /**
    * Write the whole configuration list, rolling back on refusal — the same
    * shape as {@link persistFastActions} and for the same reason: `persist`
@@ -752,11 +784,22 @@ export function Settings({
     (next: ConfigProfile[], previous: ConfigProfile[]): void => {
       setConfigProfiles(next);
       setError(null);
+      const added = next.filter(
+        (profile) =>
+          !previous.some(
+            (old) => old.agent === profile.agent && old.dir === profile.dir,
+          ),
+      );
       void saveState.save
         .track(
           () => window.geniro.updateSettings({ configProfiles: next }),
           () => persistConfigProfiles(next, previous),
         )
+        .then(() => {
+          for (const profile of added) {
+            offerMigrationFor(profile.agent, profile.dir);
+          }
+        })
         .catch((err: unknown) => {
           setConfigProfiles(previous);
           setError(String(err));
@@ -1136,13 +1179,14 @@ export function Settings({
       setNewConfigFor(null);
       setOpen((prev) => ({ ...prev, [kind]: true }));
       await signInToCli(kind, dir);
+      offerMigrationFor(kind, dir);
       if (copyError !== null) {
         setError(
           `${request.name} was created, but its MCP servers were not copied: ${copyError}`,
         );
       }
     },
-    [apis, configProfiles, saveState.save, signInToCli],
+    [apis, configProfiles, saveState.save, signInToCli, offerMigrationFor],
   );
 
   const onToggleUpdates = useLatestCallback(
@@ -2159,6 +2203,9 @@ export function Settings({
                   api={apis?.mcpRegistry ?? null}
                   teams={apis?.teams ?? null}
                   client={client}
+                  onOpenMigration={
+                    remote ? undefined : () => setMigration({ only: null })
+                  }
                 />
               ) : section === 'search' ? (
                 <SearchSettings
@@ -2187,6 +2234,16 @@ export function Settings({
           </div>
         </div>
       </div>
+      {migration !== null ? (
+        <McpMigrationDialog
+          open
+          onClose={closeMigration}
+          only={migration.only}
+          api={apis?.mcpRegistry ?? null}
+          teams={apis?.teams ?? null}
+          client={client}
+        />
+      ) : null}
     </SettingsSaveContext.Provider>
   );
 }

@@ -25,10 +25,10 @@ import {
   McpGatewayService,
   McpServerUnreachableError,
 } from './mcp-gateway.service';
+import { McpOAuthService } from './mcp-oauth.service';
 import { McpRegistryEventBus } from './mcp-registry-events.bus';
 import { McpSecretsService } from './mcp-secrets.service';
 import { McpServerProcesses } from './mcp-server-processes.service';
-import { McpOAuthService } from './mcp-oauth.service';
 import { McpServerRuntime } from './mcp-server-runtime.service';
 import { McpServerStoreService } from './mcp-server-store.service';
 

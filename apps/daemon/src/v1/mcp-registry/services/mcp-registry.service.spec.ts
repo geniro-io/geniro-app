@@ -37,11 +37,11 @@ import {
 import { mcpServerFileText } from '../utils/mcp-server-file';
 import { McpClientPool } from './mcp-client-pool.service';
 import { McpDiscoveryService } from './mcp-discovery.service';
+import { McpOAuthService } from './mcp-oauth.service';
 import { McpRegistryService } from './mcp-registry.service';
 import { McpRegistryEventBus } from './mcp-registry-events.bus';
 import { McpSecretsService } from './mcp-secrets.service';
 import { McpServerProcesses } from './mcp-server-processes.service';
-import { McpOAuthService } from './mcp-oauth.service';
 import { McpServerRuntime } from './mcp-server-runtime.service';
 import { McpServerStoreService } from './mcp-server-store.service';
 
@@ -244,7 +244,8 @@ describe('McpRegistryService', () => {
     const before = readFileSync(configFile, 'utf8');
     const { service, discovery, store } = harness(home, []);
 
-    const result = await moveKeys(service, 
+    const result = await moveKeys(
+      service,
       [await keyOf(discovery, 'linear')],
       false,
       [],
@@ -526,7 +527,8 @@ describe('McpRegistryService', () => {
     );
     const workProfile = [{ agentKind: 'claude' as const, dir: work }];
     const { service, discovery, keychain } = harness(home, []);
-    await moveKeys(service, 
+    await moveKeys(
+      service,
       [await keyOf(discovery, 'linear', workProfile)],
       false,
       workProfile,
@@ -819,7 +821,8 @@ describe('McpRegistryService', () => {
     const { service, discovery, store } = harness(home, []);
     const brokenKey = await keyOf(discovery, 'broken');
 
-    const result = await moveKeys(service, 
+    const result = await moveKeys(
+      service,
       [brokenKey, await keyOf(discovery, 'linear')],
       false,
       [],

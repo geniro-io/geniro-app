@@ -96,7 +96,10 @@ export class McpRegistryService implements OnModuleInit, OnModuleDestroy {
     };
   }
 
-  async get(projectId: string | null, name: string): Promise<McpRegistryServer> {
+  async get(
+    projectId: string | null,
+    name: string,
+  ): Promise<McpRegistryServer> {
     return this.wire(
       projectId,
       await this.store.files(projectId).getOrThrow(name),
@@ -284,7 +287,8 @@ export class McpRegistryService implements OnModuleInit, OnModuleDestroy {
       const sameServer =
         item.name === undefined &&
         candidate.inGeniro !== null &&
-        candidate.inGeniro === mcpServerId(projectId, candidate.inGeniroName ?? '')
+        candidate.inGeniro ===
+          mcpServerId(projectId, candidate.inGeniroName ?? '')
           ? candidate.inGeniroName
           : null;
       const name = sameServer ?? item.name ?? candidate.name;
@@ -514,7 +518,11 @@ function signInLabelOf(
   if (label !== 'unknown') {
     return label;
   }
-  return status === 'ready' ? 'none' : status === 'needs_sign_in' ? 'oauth' : label;
+  return status === 'ready'
+    ? 'none'
+    : status === 'needs_sign_in'
+      ? 'oauth'
+      : label;
 }
 
 /** The file for an Add or an Edit, and the secret values that go to the Keychain. */

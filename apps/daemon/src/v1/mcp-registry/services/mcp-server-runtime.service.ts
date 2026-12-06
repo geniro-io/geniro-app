@@ -92,6 +92,7 @@ export class McpServerRuntime implements OnModuleInit, OnModuleDestroy {
     string,
     { at: number; bundle: Promise<McpSecretBundle | null> }
   >();
+  private readonly settling = new Map<string, Promise<void>>();
   private changes: Subscription | null = null;
   private stopOutcomes: (() => void) | null = null;
 
@@ -110,10 +111,7 @@ export class McpServerRuntime implements OnModuleInit, OnModuleDestroy {
       .subscribe(() => this.bundles.clear());
     this.stopOutcomes = this.pool.onOutcome((id) => {
       this.events.publish({ scope: scopeOfId(id) });
-      if (this.pool.lastOutcome(id)?.unauthorized === true) {
-        const { projectId, name } = partsOfId(id);
-        void this.oauth.settleAuth(projectId, name, 'oauth').catch(() => undefined);
-      }
+      void this.settleIfRefused(id).catch(() => undefined);
     });
   }
 
@@ -203,9 +201,16 @@ export class McpServerRuntime implements OnModuleInit, OnModuleDestroy {
   }
 
   /** Whether Geniro holds a sign-in for the server's current URL. */
-  async signedIn(projectId: string | null, stored: StoredMcpServer): Promise<boolean> {
+  async signedIn(
+    projectId: string | null,
+    stored: StoredMcpServer,
+  ): Promise<boolean> {
     const server = stored.value;
-    if (server === null || server.kind !== 'remote' || server.auth !== 'oauth') {
+    if (
+      server === null ||
+      server.kind !== 'remote' ||
+      server.auth !== 'oauth'
+    ) {
       return false;
     }
     const id = mcpServerId(projectId, stored.key);
@@ -334,6 +339,7 @@ export class McpServerRuntime implements OnModuleInit, OnModuleDestroy {
     } else {
       this.inventories.set(launch.id, { revision: launch.revision, inventory });
     }
+    await this.settleIfRefused(launch.id);
     this.events.publish({ scope: projectId ?? 'global' });
   }
 
@@ -365,6 +371,23 @@ export class McpServerRuntime implements OnModuleInit, OnModuleDestroy {
     };
   }
 
+  /** A server moved with an unknown sign-in that answered 401 is written as OAuth. */
+  private settleIfRefused(id: string): Promise<void> {
+    if (this.pool.lastOutcome(id)?.unauthorized !== true) {
+      return Promise.resolve();
+    }
+    const running = this.settling.get(id);
+    if (running !== undefined) {
+      return running;
+    }
+    const { projectId, name } = partsOfId(id);
+    const settle = this.oauth
+      .settleAuth(projectId, name, 'oauth')
+      .finally(() => this.settling.delete(id));
+    this.settling.set(id, settle);
+    return settle;
+  }
+
   /** Forget a removed server's clients and outcome. */
   forget(id: string): void {
     this.pool.forget(id);
@@ -380,7 +403,10 @@ export class McpServerRuntime implements OnModuleInit, OnModuleDestroy {
     fresh = false,
   ): Promise<McpSecretBundle | null> {
     const names = secretNamesOf(server);
-    if (names.env.length + names.headers.length === 0 && server.auth !== 'oauth') {
+    if (
+      names.env.length + names.headers.length === 0 &&
+      server.auth !== 'oauth'
+    ) {
       return Promise.resolve(null);
     }
     const cached = this.bundles.get(id);

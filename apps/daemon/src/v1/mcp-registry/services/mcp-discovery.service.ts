@@ -258,8 +258,7 @@ export class McpDiscoveryService {
           registered.some(
             (server) => server.projectId === projectId && server.name === name,
           ),
-        inGeniro:
-          same === undefined ? null : mcpServerId(projectId, same.name),
+        inGeniro: same === undefined ? null : mcpServerId(projectId, same.name),
         inGeniroName: same?.name ?? null,
         renamedFrom: null,
         definition: first.definition,
@@ -303,8 +302,7 @@ export class McpDiscoveryService {
         servers.push({
           projectId: scopes[index] ?? null,
           name: stored.key,
-          identity:
-            stored.value === null ? '' : discoveredKeyOf(stored.value),
+          identity: stored.value === null ? '' : discoveredKeyOf(stored.value),
         });
       }
     });

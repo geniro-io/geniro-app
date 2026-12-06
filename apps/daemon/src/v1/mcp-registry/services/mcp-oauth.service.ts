@@ -13,11 +13,11 @@ import {
   InvalidGrantError,
   UnauthorizedClientError,
 } from '@modelcontextprotocol/sdk/server/auth/errors.js';
-import { checkResourceAllowed } from '@modelcontextprotocol/sdk/shared/auth-utils.js';
 import type {
   AuthorizationServerMetadata,
   OAuthTokens,
 } from '@modelcontextprotocol/sdk/shared/auth.js';
+import { checkResourceAllowed } from '@modelcontextprotocol/sdk/shared/auth-utils.js';
 import { Inject, Injectable, Logger } from '@nestjs/common';
 import { BadRequestException } from '@packages/common';
 
@@ -701,7 +701,10 @@ function sameResource(resource: string, url: string | undefined): boolean {
   }
   return (
     resource.replace(/\/+$/, '') === url.replace(/\/+$/, '') ||
-    checkResourceAllowed({ requestedResource: url, configuredResource: resource })
+    checkResourceAllowed({
+      requestedResource: url,
+      configuredResource: resource,
+    })
   );
 }
 

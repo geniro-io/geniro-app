@@ -34,6 +34,10 @@ import {
   useBottomTabBarShown,
 } from './components/bottom-tab-bar';
 import { EmptyState } from './components/empty-state';
+import {
+  countServersToMove,
+  McpMigrationDialog,
+} from './components/mcp-migration-dialog';
 import { MorePage } from './components/more-page';
 import { type AppView, NavRail } from './components/nav-rail';
 import { ShortcutsDialog } from './components/shortcuts-dialog';
@@ -499,6 +503,9 @@ export function App(): React.JSX.Element {
   const [practiceQueued, setPracticeQueued] = useState(false);
   const [offerOpen, setOfferOpen] = useState(false);
   const offerChecked = useRef(false);
+  const [offerSettled, setOfferSettled] = useState(false);
+  const [migrationOpen, setMigrationOpen] = useState(false);
+  const migrationChecked = useRef(false);
 
   useEffect(() => {
     if (
@@ -641,8 +648,45 @@ export function App(): React.JSX.Element {
           setOfferOpen(true);
         }
       })
-      .catch(() => undefined);
+      .catch(() => undefined)
+      .finally(() => setOfferSettled(true));
   }, [remote, phase, guideSettled, guideOpen]);
+
+  // The CLIs' MCP servers are offered for a move once, on the computer, after
+  // What's new, the guide and the practice offer have had their turn, and only
+  // when there is something to move.
+  useEffect(() => {
+    if (
+      migrationChecked.current ||
+      remote ||
+      phase !== 'ready' ||
+      apis === null ||
+      !offerSettled ||
+      offerOpen ||
+      guideOpen
+    ) {
+      return;
+    }
+    migrationChecked.current = true;
+    void window.geniro
+      .getSettings()
+      .then(async (settings) => {
+        if (!settings.onboardingComplete || settings.mcpMigrationOffered) {
+          return;
+        }
+        if ((await countServersToMove(apis.mcpRegistry, apis.teams)) > 0) {
+          setMigrationOpen(true);
+        }
+      })
+      .catch(() => undefined);
+  }, [remote, phase, apis, offerSettled, offerOpen, guideOpen]);
+
+  const closeMigration = useLatestCallback((): void => {
+    setMigrationOpen(false);
+    void window.geniro
+      .updateSettings({ mcpMigrationOffered: true })
+      .catch(() => undefined);
+  }, []);
 
   const closeGuide = useLatestCallback((): void => {
     setGuideOpen(false);
@@ -1355,6 +1399,15 @@ export function App(): React.JSX.Element {
                               }
                               onStart={() => void answerOffer(true)}
                               onDismiss={() => void answerOffer(false)}
+                            />
+                          ) : null}
+                          {migrationOpen && !showStartup ? (
+                            <McpMigrationDialog
+                              open
+                              onClose={closeMigration}
+                              api={apis?.mcpRegistry ?? null}
+                              teams={apis?.teams ?? null}
+                              client={clientRef.current}
                             />
                           ) : null}
                           {/* No update strip here. It and the nav rail's version row were two

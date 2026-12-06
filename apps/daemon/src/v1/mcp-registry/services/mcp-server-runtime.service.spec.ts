@@ -20,10 +20,10 @@ import {
 import { putServer, rewriteServer } from '../__tests__/mcp-registry-fixtures';
 import type { McpRegistryChangedEvent } from '../mcp-registry.types';
 import { McpClientPool } from './mcp-client-pool.service';
+import { McpOAuthService } from './mcp-oauth.service';
 import { McpRegistryEventBus } from './mcp-registry-events.bus';
 import { McpSecretsService } from './mcp-secrets.service';
 import { McpServerProcesses } from './mcp-server-processes.service';
-import { McpOAuthService } from './mcp-oauth.service';
 import { McpServerRuntime } from './mcp-server-runtime.service';
 import { mcpServerId, McpServerStoreService } from './mcp-server-store.service';
 

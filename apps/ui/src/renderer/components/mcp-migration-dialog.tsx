@@ -444,6 +444,25 @@ function MovedRow({
 }
 
 /**
+ * How many servers the CLIs hold that Geniro could move now — for a profile
+ * alone with `only` — so an opener shows the popup only when it has rows.
+ */
+export async function countServersToMove(
+  api: Pick<McpRegistryApi, 'listDiscoveredMcpServers'>,
+  teams: TeamsClient | null,
+  only: McpDiscoverRequestDtoOnly | null = null,
+  readProfiles: (
+    teams: TeamsClient | null,
+  ) => Promise<CliProfileDir[]> = readCliProfileDirs,
+): Promise<number> {
+  const profiles = await readProfiles(teams);
+  const list = await api.listDiscoveredMcpServers({
+    mcpDiscoverRequestDto: only === null ? { profiles } : { profiles, only },
+  });
+  return list.servers.filter((server) => server.blocked === null).length;
+}
+
+/**
  * The migration popup: every server the CLIs hold that Geniro has not moved,
  * grouped into Global, each project and the folders without one. Move copies
  * the ticked rows into Geniro; it writes no CLI config, signs in to nothing
@@ -631,7 +650,13 @@ export function McpMigrationDialog({
       const errors: Record<string, string> = {};
       for (const view of selected) {
         const reason = skipped.get(view.server.key);
-        const registryId = registryIdOf(view.plan);
+        const joins =
+          view.server.inGeniro !== null &&
+          view.edit?.name === undefined &&
+          !view.plan.toGlobal;
+        const registryId = joins
+          ? view.server.inGeniro
+          : registryIdOf(view.plan);
         if (reason !== undefined) {
           errors[view.server.key] = reason;
         } else if (
@@ -642,7 +667,7 @@ export function McpMigrationDialog({
           const row: DoneRow = {
             server: view.server,
             scope: view.plan.scope,
-            name: view.plan.name,
+            name: registryId.slice(registryId.lastIndexOf('/') + 1),
           };
           nowDone[`${view.server.key}\n${row.scope}\n${row.name}`] = row;
         } else {

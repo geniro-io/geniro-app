@@ -90,6 +90,14 @@ const chatsApi = vi.hoisted(() => ({
   sweepArchivedChats: vi.fn(() => Promise.resolve({ deleted: 0 })),
   unarchiveChat: vi.fn(),
 }));
+const mcpRegistryApi = vi.hoisted(() => ({
+  listDiscoveredMcpServers: vi.fn(() =>
+    Promise.resolve({ servers: [] as unknown[], unreadable: [] }),
+  ),
+  listMcpRegistryServers: vi.fn(() =>
+    Promise.resolve({ servers: [], projectDisabled: [] }),
+  ),
+}));
 const systemAnalysesApi = vi.hoisted(() => ({
   readSystemAnalysisScope: vi.fn(),
   listSystemAnalyses: vi.fn(),
@@ -157,6 +165,7 @@ vi.mock('../daemon-api', async (importOriginal) => ({
     projects: projectsApi,
     systemAnalyses: systemAnalysesApi,
     knowledge: knowledgeApi,
+    mcpRegistry: mcpRegistryApi,
   })),
 }));
 
@@ -1827,6 +1836,120 @@ describe('Settings — CLI sign-in', () => {
 
 describe('Settings — sign in to a new configuration', () => {
   const NEW_DIR = '/data/agent-configs/claude/work';
+
+  it('opens the migration popup for the new configuration when it holds servers Geniro has not moved', async () => {
+    mcpRegistryApi.listDiscoveredMcpServers.mockResolvedValue({
+      servers: [
+        {
+          key: 'k-github',
+          name: 'github',
+          kind: 'command',
+          target: 'gh',
+          signIn: 'none',
+          secretCount: 0,
+          sources: [
+            {
+              cli: 'claude',
+              profile: NEW_DIR,
+              profileName: 'Work',
+              scope: 'user',
+              folder: null,
+              name: 'github',
+              file: null,
+              moved: false,
+              id: 'src-work',
+              ticked: true,
+            },
+          ],
+          destination: 'global',
+          folder: null,
+          projectId: null,
+          projectName: null,
+          blocked: null,
+          nameTaken: false,
+          inGeniro: null,
+          renamedFrom: null,
+        },
+      ],
+      unreadable: [],
+    });
+    capabilitiesApi.getCapabilities.mockResolvedValue({
+      hostPreamble: '',
+      approvals: [],
+      configDirs: [{ agent: 'claude', unavailableReason: null }],
+    } as unknown as Awaited<
+      ReturnType<typeof capabilitiesApi.getCapabilities>
+    >);
+    geniro.detectClis.mockResolvedValue([det('claude')]);
+    geniro.createConfigProfileDir.mockResolvedValue(NEW_DIR);
+    agentsApi.readAgentMcpConfig.mockImplementation(
+      (request: { configDir?: string }) =>
+        Promise.resolve(
+          request.configDir === NEW_DIR
+            ? {
+                servers: {},
+                path: `${NEW_DIR}/.claude.json`,
+                version: 'v-new',
+                unavailableReason: null,
+              }
+            : {
+                servers: { github: { command: 'gh' } },
+                path: '/home/.claude.json',
+                version: 'v0',
+                unavailableReason: null,
+              },
+        ),
+    );
+    agentsApi.writeAgentMcpConfig.mockResolvedValue({
+      servers: { github: { command: 'gh' } },
+      path: `${NEW_DIR}/.claude.json`,
+      version: 'v-new-2',
+      unavailableReason: null,
+    });
+    cliAuthApi.startCliLogin.mockResolvedValue({
+      id: 'login-1',
+      agent: 'claude',
+      status: 'waiting',
+      url: 'https://claude.ai/login',
+      message: 'Waiting',
+    });
+    await mount('agents');
+    const press = async (text: string): Promise<void> => {
+      const target = [...document.querySelectorAll('button')].find((b) =>
+        b.textContent?.includes(text),
+      );
+      expect(target, `no button "${text}"`).toBeDefined();
+      await act(async () => {
+        target!.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+      });
+    };
+    await press('claude');
+    await press('Sign in to a new configuration');
+    const name = document.querySelector<HTMLInputElement>(
+      '#new-config-profile-name',
+    )!;
+    act(() => {
+      Object.getOwnPropertyDescriptor(
+        HTMLInputElement.prototype,
+        'value',
+      )?.set?.call(name, 'Work');
+      name.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    await press('github');
+    await press('Create and sign in');
+    await act(async () => {
+      await Promise.resolve();
+    });
+
+    expect(mcpRegistryApi.listDiscoveredMcpServers).toHaveBeenCalledWith({
+      mcpDiscoverRequestDto: expect.objectContaining({
+        only: { agentKind: 'claude', dir: NEW_DIR },
+      }),
+    });
+    expect(document.body.textContent).toContain(
+      'Move your MCP servers to Geniro',
+    );
+  });
 
   it('makes the folder, copies the ticked MCP server into it, lists it and signs in there', async () => {
     capabilitiesApi.getCapabilities.mockResolvedValue({

@@ -29,11 +29,13 @@ export class McpOAuthCallbackController {
     const done = await this.oauth.complete(query);
     if (done.ok && done.server !== null) {
       const { projectId, name } = done.server;
-      void this.registry.check(projectId, name).catch((error: unknown) =>
-        this.logger.warn(
-          `could not reach MCP server ${name} after its sign-in: ${String(error)}`,
-        ),
-      );
+      void this.registry
+        .check(projectId, name)
+        .catch((error: unknown) =>
+          this.logger.warn(
+            `could not reach MCP server ${name} after its sign-in: ${String(error)}`,
+          ),
+        );
     }
     void reply
       .code(done.ok ? 200 : 400)
@@ -44,7 +46,9 @@ export class McpOAuthCallbackController {
         'content-security-policy',
         "default-src 'none'; style-src 'unsafe-inline'",
       )
-      .send(pageOf(done.ok ? 'Signed in' : 'Sign-in not finished', done.message));
+      .send(
+        pageOf(done.ok ? 'Signed in' : 'Sign-in not finished', done.message),
+      );
   }
 }
 

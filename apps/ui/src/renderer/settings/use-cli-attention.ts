@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 
 import type { CliDetection } from '../../shared/contracts';
 import { signedOutAccounts } from '../cli-sign-ins';
+import { keepIfSame } from '../components/same-read';
 import { useLatestCallback } from '../components/use-latest-callback';
 import { DETECTION_MAX_AGE_MS } from '../teams/use-sign-in-health';
 import { type CliUpdatesController, useCliUpdates } from './use-cli-updates';
@@ -93,7 +94,7 @@ export function useCliAttention(): CliAttention {
         return;
       }
       shown.current = request;
-      setReadings(summarizeCliReading(detections));
+      setReadings((held) => keepIfSame(held, summarizeCliReading(detections)));
     },
     [],
   );

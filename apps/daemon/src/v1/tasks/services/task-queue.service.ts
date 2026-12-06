@@ -310,7 +310,7 @@ export class TaskQueueService {
       intakeStatus: raw.intakeStatus,
       cap: raw.cap,
       running: raw.running,
-      waiting: raw.waiting,
+      waiting: queued.length,
       breakerOpen: raw.breakerOpen,
       failureStreak: raw.failureStreak,
       eligible: raw.handOutWork ? queued.slice(0, raw.freeSlots) : [],

@@ -132,7 +132,7 @@ describe('ProjectQueueService (in-memory sqlite)', () => {
       'first',
       'second',
     ]);
-    expect(queue.waiting).toBe(2);
+    expect(queue.waitingTasks).toHaveLength(2);
     expect(queue.running).toBe(0);
     expect(queue.cap).toBe(2);
   });
@@ -193,7 +193,7 @@ describe('ProjectQueueService (in-memory sqlite)', () => {
 
     expect(queue.running).toBe(1);
     // Two waiting, a cap of two, one slot taken — one slot free, not two.
-    expect(queue.waiting).toBe(2);
+    expect(queue.waitingTasks).toHaveLength(2);
     expect(queue.freeSlots).toBe(1);
     expect(queue.handOutWork).toBe(true);
   });
@@ -333,7 +333,7 @@ describe('ProjectQueueService (in-memory sqlite)', () => {
     const queue = await service.readRaw(projectId);
 
     expect(queue.stoppedTaskIds).toEqual([stopped.id]);
-    expect(queue.waiting).toBe(2);
+    expect(queue.waitingTasks).toHaveLength(2);
   });
 
   it('names as finished only a card whose run completed, not one cancelled, failed or still running', async () => {
@@ -398,7 +398,7 @@ describe('ProjectQueueService (in-memory sqlite)', () => {
 
     expect(queue.enabled).toBe(false);
     expect(queue.handOutWork).toBe(false);
-    expect(queue.waiting).toBe(1);
+    expect(queue.waitingTasks).toHaveLength(1);
   });
 
   it('hands out nothing while the breaker is open', async () => {

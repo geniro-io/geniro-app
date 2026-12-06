@@ -278,6 +278,7 @@ export function slotsScenario(scenario: SlotsScenario): SlotsFixture {
   }
   for (const queue of Object.values(queues)) {
     queue.running = queue.active.length;
+    queue.waiting = queue.queued.length;
   }
   return {
     slots: {

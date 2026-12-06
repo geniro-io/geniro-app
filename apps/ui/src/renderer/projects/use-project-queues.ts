@@ -12,6 +12,18 @@ export const QUEUE_REREAD_MS = 400;
 /** One project's queue as last read; a read that changes nothing keeps the previous object. */
 export type ProjectQueueReading = ProjectQueueDto;
 
+/** The non-zero counts of a board's queue, in the words every screen uses. */
+export function queueParts(queue: ProjectQueueReading | null): string[] {
+  if (queue === null) {
+    return [];
+  }
+  return [
+    queue.running > 0 ? `${queue.running} running` : null,
+    queue.waiting > 0 ? `${queue.waiting} waiting` : null,
+    queue.blocked.length > 0 ? `${queue.blocked.length} cannot start` : null,
+  ].filter((part): part is string => part !== null);
+}
+
 const NO_QUEUES: ReadonlyMap<string, ProjectQueueReading> = new Map();
 
 function readsTheSame(a: ProjectQueueReading, b: ProjectQueueReading): boolean {
@@ -19,13 +31,13 @@ function readsTheSame(a: ProjectQueueReading, b: ProjectQueueReading): boolean {
 }
 
 /**
- * Each listed project's queue as the daemon reads it — tasks with a live run,
- * tasks waiting in its intake column — by project id. A project is read again
- * after its own task changes (the daemon announces a card whose own run starts
- * or settles, too), after any change to it but a text edit, and once a card's
- * timed hold (`retryInMs`) has run out, which nothing announces; every
- * project after a reconnect. A queue that cannot be read is left out rather
- * than shown as zero.
+ * Each listed project's queue as the daemon reads it: tasks with a live run,
+ * tasks the autopilot would start, and tasks that cannot start, by project id.
+ * A project is read again after its own task changes (the daemon announces a
+ * card whose own run starts or settles, too), after any change to it but a
+ * text edit, and once a card's timed hold (`retryInMs`) has run out, which
+ * nothing announces; every project after a reconnect. A queue that cannot be
+ * read is left out rather than shown as zero.
  */
 export function useProjectQueues(
   apis: DaemonApis | null,

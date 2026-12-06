@@ -536,9 +536,9 @@ describe('TaskQueueService (in-memory sqlite)', () => {
         retryInMs: null,
       },
     ]);
-    // Still WAITING: it is in the intake column, which is what that count
-    // means. `blocked` is what tells the two apart.
-    expect(queue.waiting).toBe(1);
+    // Not waiting: the autopilot would never start it, so `waiting` leaves
+    // it out and `blocked` names it.
+    expect(queue.waiting).toBe(0);
   });
 
   it('starts a card the CARD itself names an agent for, project silent', async () => {
@@ -986,6 +986,33 @@ describe('TaskQueueService (in-memory sqlite)', () => {
 
       expect(queue.queued.map((task) => task.identifier)).toEqual(['WEB-47']);
       expect(queue.blocked.map((task) => task.identifier)).toEqual(['WEB-45']);
+    });
+
+    it('counts as waiting only the cards the autopilot would start, not the blocked or running ones in the intake column', async () => {
+      await arm({ autopilotMaxConcurrent: 1 });
+      const running = await addTask(
+        'running',
+        'in_progress',
+        0,
+        (await addRun('running')).id,
+      );
+      const first = await addTask('blocked one', 'todo', 1);
+      const second = await addTask('blocked two', 'todo', 2);
+      await addTask('free', 'todo', 3);
+      first.blockedBy = JSON.stringify([running.id]);
+      second.blockedBy = JSON.stringify([running.id]);
+      await em.flush();
+
+      const queue = await service.read(projectId);
+
+      expect(queue.running).toBe(1);
+      expect(queue.waiting).toBe(1);
+      expect(queue.queued.map((task) => task.title)).toEqual(['free']);
+      expect(queue.blocked.map((task) => [task.title, task.kind])).toEqual([
+        ['blocked one', 'dependency'],
+        ['blocked two', 'dependency'],
+      ]);
+      expect(queue.eligible).toEqual([]);
     });
 
     it('reports every live run, past the cap a Run press can exceed', async () => {

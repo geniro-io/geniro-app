@@ -123,6 +123,7 @@ function aQueue(
   projectId: string,
   running: number,
   waiting: number,
+  cannotStart = 0,
 ): ProjectQueueDto {
   return {
     projectId,
@@ -135,7 +136,14 @@ function aQueue(
     failureStreak: 0,
     eligible: [],
     queued: [],
-    blocked: [],
+    blocked: Array.from({ length: cannotStart }, (_unused, index) => ({
+      id: `b${index}`,
+      title: `Card ${index}`,
+      identifier: null,
+      reason: 'no agent or team',
+      kind: 'run-target' as const,
+      retryInMs: null,
+    })),
     active: [],
     statusCounts: {},
   };
@@ -470,7 +478,12 @@ describe('Projects page', () => {
     ]);
     projectsApi.readProjectQueue.mockImplementation(
       async ({ projectId }: { projectId: string }) =>
-        aQueue(projectId, projectId === 'p2' ? 2 : 0, 5),
+        aQueue(
+          projectId,
+          projectId === 'p2' ? 2 : 0,
+          5,
+          projectId === 'p2' ? 1 : 0,
+        ),
     );
     const shown = vi.fn();
 
@@ -490,7 +503,10 @@ describe('Projects page', () => {
       [...el.querySelectorAll('[data-slot="project-queue-figure"]')].map(
         (figure) => figure.textContent,
       ),
-    ).toEqual(['Running2', 'Waiting in To do5']);
+    ).toEqual(['Running2', 'Waiting in To do5', 'Cannot start1']);
+    expect(el.querySelector('[data-slot="project-queue"]')?.textContent).toBe(
+      '2 running · 5 waiting · 1 cannot start',
+    );
 
     await act(async () => {
       buttonNamed('Back to projects').click();

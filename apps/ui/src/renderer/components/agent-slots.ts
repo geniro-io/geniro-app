@@ -23,7 +23,7 @@ export interface ArmedSlots {
   free: number;
   /** Why it starts nothing right now, in the autopilot's own words; null while it may. */
   paused: string | null;
-  /** Cards waiting for a slot: queued, and not among those the autopilot starts now. */
+  /** Cards waiting for a slot: the daemon's `waiting`, the ones the autopilot would start. */
   waiting: number;
 }
 
@@ -118,7 +118,6 @@ export function agentSlotsOf(
       }
       continue;
     }
-    const starting = new Set(queue.eligible.map((task) => task.id));
     armed.push({
       kind: 'armed',
       project,
@@ -128,7 +127,7 @@ export function agentSlotsOf(
       cells: slotCells(queue.active.length, queue.cap),
       free: Math.max(0, queue.cap - queue.active.length),
       paused: autopilotPauseSentence(project),
-      waiting: queue.queued.filter((task) => !starting.has(task.id)).length,
+      waiting: queue.waiting,
     });
   }
   const waiting = armed.reduce((sum, entry) => sum + entry.waiting, 0);

@@ -15067,7 +15067,7 @@ export interface ProjectQueueDto {
      */
     running: number;
     /**
-     * How many tasks sit in the intake column in total
+     * How many cards the autopilot would start: the length of `queued`. Cards that cannot start are in `blocked`
      * @type {number}
      * @memberof ProjectQueueDto
      */

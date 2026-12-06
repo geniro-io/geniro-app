@@ -82,7 +82,6 @@ export class ProjectQueueService {
       intakeStatus: project.autopilotIntakeStatus,
       cap: project.autopilotMaxConcurrent,
       running,
-      waiting: waitingTasks.length,
       statusCounts: countByStatus(tasks),
       breakerOpen,
       failureStreak: project.autopilotFailureStreak,

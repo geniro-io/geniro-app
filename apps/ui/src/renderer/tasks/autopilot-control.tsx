@@ -59,10 +59,9 @@ export function autopilotIsPaused(project: ProjectDto): boolean {
 /**
  * What the autopilot is doing, in the fewest words that are still true.
  *
- * The count comes from the daemon's own queue, not from the column on screen:
- * a card's column is written optimistically the moment it is dragged. A
- * blocked card is subtracted from the waiting count and named once, in the
- * cannot-start list, so `2 waiting` beside `2 cannot start` reads as four cards.
+ * The count is the daemon's `waiting`, taken as it is: the cards the autopilot
+ * would start. A card that cannot start is named once, in the cannot-start
+ * list, and is not in the count.
  *
  * Null while nothing has been read.
  */
@@ -70,11 +69,10 @@ function queueLine(waiting: number | null, blocked: number): string | null {
   if (waiting === null) {
     return null;
   }
-  const queued = Math.max(0, waiting - blocked);
-  if (queued === 0 && blocked === 0) {
-    return 'Nothing waiting in the intake column.';
+  if (waiting > 0) {
+    return `${waiting} waiting`;
   }
-  return queued > 0 ? `${queued} waiting` : null;
+  return blocked === 0 ? 'Nothing waiting in the intake column.' : null;
 }
 
 /**

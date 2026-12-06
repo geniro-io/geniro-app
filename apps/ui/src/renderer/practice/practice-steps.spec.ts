@@ -14,6 +14,7 @@ import {
   minutesLeft,
   practiceActive,
   type PracticeFacts,
+  practicePanelShown,
   practiceSettled,
   practiceStepView,
   reachedSteps,
@@ -437,6 +438,19 @@ describe('practiceActive', () => {
     expect(practiceActive(DEFAULT_PRACTICE)).toBe(false);
     expect(practiceActive(practice({ outcome: 'kept' }))).toBe(false);
     expect(practiceActive(practice({ outcome: 'removed' }))).toBe(false);
+  });
+});
+
+describe('practicePanelShown', () => {
+  it('shows an open, unhidden practice on the desktop', () => {
+    expect(practicePanelShown(practice(), false)).toBe(true);
+    expect(practicePanelShown(practice({ panelHidden: true }), false)).toBe(
+      false,
+    );
+  });
+
+  it('never shows the practice on a paired device, however wide', () => {
+    expect(practicePanelShown(practice(), true)).toBe(false);
   });
 });
 

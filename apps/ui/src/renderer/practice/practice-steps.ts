@@ -241,6 +241,14 @@ export function practiceActive(practice: PracticeProgress): boolean {
   return practice.startedAt !== null && practice.outcome === 'open';
 }
 
+/** Whether the practice panel shows: never on a paired device, which runs no practice. */
+export function practicePanelShown(
+  practice: PracticeProgress,
+  remote: boolean,
+): boolean {
+  return !remote && practiceActive(practice) && !practice.panelHidden;
+}
+
 export function hasSampleItems(practice: PracticeProgress): boolean {
   const { sample } = practice;
   return (

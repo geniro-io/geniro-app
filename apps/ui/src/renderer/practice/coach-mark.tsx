@@ -40,15 +40,6 @@ function samePlace(a: Placed | null, b: Placed): boolean {
   );
 }
 
-function phoneBarFloor(): number {
-  const bar = document
-    .querySelector('[data-slot="practice-phone-bar"]')
-    ?.getBoundingClientRect();
-  return bar !== undefined && bar.height > 0
-    ? Math.round(bar.top)
-    : window.innerHeight;
-}
-
 /**
  * "Show me": dims the window around the control the step needs next, with a
  * bubble beside it that follows the menus as the user opens them. Escape or
@@ -93,7 +84,7 @@ export function CoachMark({
       revealed = element;
     };
     const measure = (): void => {
-      const floor = phoneBarFloor();
+      const floor = window.innerHeight;
       const where = { runId, title, projectName, runsAsTeam, teamName };
       const target = coachTarget(step, where);
       reveal(target?.reveal ?? null);

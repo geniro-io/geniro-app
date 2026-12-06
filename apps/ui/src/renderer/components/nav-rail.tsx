@@ -39,7 +39,7 @@ export interface NavItem {
   /** What a rail item or a tab prints under its icon. */
   shortLabel: string;
   icon: LucideIcon;
-  /** The practice tour's data-tour name, on every surface that draws the item. */
+  /** The practice tour's data-tour name on the rail. */
   tour?: string;
 }
 
@@ -100,7 +100,6 @@ const ITEM: Record<AppView, NavItem> = {
     label: 'More',
     shortLabel: 'More',
     icon: Ellipsis,
-    tour: 'nav-more',
   },
 };
 

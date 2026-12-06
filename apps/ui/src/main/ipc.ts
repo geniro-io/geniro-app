@@ -555,6 +555,7 @@ export function registerIpc(
     // `resourceAlerts` reaches the daemon's desktop-only config route.
     // `lessons` picks what a reflection spends, through another such route.
     // `toolCallLogRetentionDays` arms a sweep that deletes the tool log.
+    // `practice` names the items Remove sample items deletes.
     [...REMOTE_REFUSED_SETTINGS_KEYS],
     'sets a field the desktop alone may set',
   );
@@ -660,17 +661,21 @@ export function registerIpc(
       ),
   );
 
-  // Allowed remotely, unlike the configuration folder above: the path is fixed
-  // inside geniro's own data folder and takes nothing from the caller.
-  handle(IPC.createPracticeFolder, ALLOW_REMOTELY, () =>
-    createPracticeFolder(app.getPath('userData')),
+  handle(
+    IPC.createPracticeFolder,
+    denyRemotely('the practice runs on the desktop only'),
+    () => createPracticeFolder(app.getPath('userData')),
   );
-  handle(IPC.removePracticeFolder, ALLOW_REMOTELY, () => {
-    const daemon = supervisor.getHandle();
-    return removePracticeFolder(app.getPath('userData'), () =>
-      daemon === null ? Promise.resolve(null) : readFoldersInUse(daemon),
-    );
-  });
+  handle(
+    IPC.removePracticeFolder,
+    denyRemotely('the practice runs on the desktop only'),
+    () => {
+      const daemon = supervisor.getHandle();
+      return removePracticeFolder(app.getPath('userData'), () =>
+        daemon === null ? Promise.resolve(null) : readFoldersInUse(daemon),
+      );
+    },
+  );
 
   // Allowed remotely for the updater's reason: what runs is the vendor's fixed
   // installer, never anything the caller supplies, and a paired device can

@@ -1910,7 +1910,10 @@ export function Settings({
                           Start
                         </Button>
                       </SettingsPanelRow>
-                      {practice && onStartPractice && onContinuePractice ? (
+                      {!remote &&
+                      practice &&
+                      onStartPractice &&
+                      onContinuePractice ? (
                         <PracticeSettingsRow
                           practice={practice}
                           onStart={onStartPractice}

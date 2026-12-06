@@ -1014,6 +1014,23 @@ describe('registerIpc remote-access channels', () => {
     ).toBeFalsy();
   });
 
+  it('refuses a remote settings write that names the practice, and passes one that does not', () => {
+    for (const channel of [IPC.updateSettings, IPC.patchSettings]) {
+      const entry = registry.get(channel);
+      if (!entry || entry.policy.remote !== 'allow') {
+        throw new Error(`${channel} is not remotely callable`);
+      }
+      expect(
+        entry.policy.refuseRemoteArgs?.([
+          { practice: { sample: { projectId: 'someone-elses-project' } } },
+        ]),
+      ).toContain('practice');
+      expect(
+        entry.policy.refuseRemoteArgs?.([{ sidebarCollapsed: true }]),
+      ).toBeFalsy();
+    }
+  });
+
   it('refuses a remote settings write of the tool log retention, which arms a sweep that deletes it', () => {
     const entry = registry.get(IPC.updateSettings);
     if (!entry || entry.policy.remote !== 'allow') {
@@ -1052,6 +1069,23 @@ describe('registerIpc remote-access channels', () => {
       ]),
     ).toBeFalsy();
     expect(entry.policy.refuseRemoteArgs?.(['not a change'])).toBeFalsy();
+  });
+
+  it('the remote policy of applySettingsChange refuses a change to the practice', () => {
+    const entry = registry.get(IPC.applySettingsChange);
+    if (!entry || entry.policy.remote !== 'allow') {
+      throw new Error('applySettingsChange is not remotely callable');
+    }
+    expect(
+      entry.policy.refuseRemoteArgs?.([
+        {
+          patch: {
+            practice: { sample: { projectId: 'someone-elses-project' } },
+          },
+          expected: {},
+        },
+      ]),
+    ).toContain('practice');
   });
 
   it('a paired device cannot arm the sweep', () => {

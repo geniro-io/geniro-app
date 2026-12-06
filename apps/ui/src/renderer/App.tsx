@@ -95,15 +95,12 @@ const Teams = lazy(() =>
 );
 import { CoachMark } from './practice/coach-mark';
 import { PRACTICE_STEPS } from './practice/practice-content';
-import {
-  PracticeColumn,
-  PracticePhoneBar,
-  PracticeTitleChip,
-} from './practice/practice-panel';
+import { PracticeColumn, PracticeTitleChip } from './practice/practice-panel';
 import { PracticeProjectPresetContext } from './practice/practice-project-preset';
 import { PracticeSampleContext } from './practice/practice-sample-context';
 import {
   practiceActive,
+  practicePanelShown,
   practiceStepView,
   projectTeamOf,
 } from './practice/practice-steps';
@@ -419,16 +416,15 @@ export function App(): React.JSX.Element {
     narrowViewport ? null : clientRef.current,
   );
   const agentIdentities = useAgentIdentities(capabilities.capabilities);
+  const remote = isRemoteRuntime();
   const practice = usePractice(
-    apis,
-    clientRef.current,
+    remote ? null : apis,
+    remote ? null : clientRef.current,
     capabilities.capabilities?.agents[0]?.agent ?? null,
   );
   const [coachStep, setCoachStep] = useState<PracticeStepId | null>(null);
-  const [practiceSheetOpen, setPracticeSheetOpen] = useState(false);
   const [chatListRefresh, setChatListRefresh] = useState(0);
-  const practiceShown =
-    practiceActive(practice.practice) && !practice.practice.panelHidden;
+  const practiceShown = practicePanelShown(practice.practice, remote);
   const coachedStep =
     coachStep === null
       ? undefined
@@ -450,30 +446,10 @@ export function App(): React.JSX.Element {
     }
   }, [coachStep, practice.practice]);
 
-  useEffect(() => {
-    if (!narrowViewport) {
-      setPracticeSheetOpen(false);
-    }
-  }, [narrowViewport]);
-
-  const showPracticeStep = useLatestCallback(
-    (step: PracticeStepId): void => {
-      setPracticeSheetOpen(false);
-      const target = practiceStepView(step);
-      setView(target);
-      if (
-        narrowViewport &&
-        (target === 'chats' || practice.sampleProject === null)
-      ) {
-        setHomeSignals((signals) => ({
-          ...signals,
-          [target]: (signals[target] ?? 0) + 1,
-        }));
-      }
-      setCoachStep(step);
-    },
-    [narrowViewport, practice.sampleProject],
-  );
+  const showPracticeStep = useLatestCallback((step: PracticeStepId): void => {
+    setView(practiceStepView(step));
+    setCoachStep(step);
+  }, []);
 
   const startPractice = useLatestCallback(async (): Promise<void> => {
     if (await practice.start()) {
@@ -1073,7 +1049,6 @@ export function App(): React.JSX.Element {
   // of them is daemon calls. Settings is the exception, because a start that
   // failed may be fixed there (an agent's binary path, the inspector switch).
   const showStartup = handle === null && view !== 'settings';
-  const remote = isRemoteRuntime();
 
   if (phase === 'onboarding') {
     return (
@@ -1596,14 +1571,6 @@ export function App(): React.JSX.Element {
                         />
                       ) : null}
                     </div>
-                    {practiceShown && !showStartup && tabBarShown ? (
-                      <PracticePhoneBar
-                        controller={practice}
-                        onShowMe={showPracticeStep}
-                        sheetOpen={practiceSheetOpen}
-                        onSheetOpenChange={setPracticeSheetOpen}
-                      />
-                    ) : null}
                     {/* The phone's navigation on every page, a chat page included;
               it steps aside while the on-screen keyboard is up, so the
               composer sits on the keyboard. */}

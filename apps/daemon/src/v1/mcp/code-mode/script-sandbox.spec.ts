@@ -210,6 +210,17 @@ describe('ScriptSandbox', () => {
     expect(error?.message).toMatch(/ — line 4: null\.x;$/);
   });
 
+  it('quotes the line of a TypeScript script as the agent wrote it, types included', async () => {
+    const outcome = await run(
+      'const r: unknown = undefined;\nconst c = JSON.parse(r as unknown as string);',
+    ).outcome;
+    const error = outcome.ok ? null : outcome.error;
+    expect(error).toMatchObject({ kind: 'runtime', line: 2 });
+    expect(error?.message).toMatch(
+      / — line 2: const c = JSON\.parse\(r as unknown as string\);$/,
+    );
+  });
+
   it('runs undefined, null, nullish and optional access, template strings, annotations, an await in a loop and a return', async () => {
     const { outcome } = run(
       [

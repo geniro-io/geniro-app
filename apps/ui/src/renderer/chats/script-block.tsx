@@ -465,7 +465,10 @@ function issueOf(view: ScriptView): string | null {
 function errorLineOf(error: ScriptFailure): string {
   const head =
     error.message === '' ? error.kind : `${error.kind}: ${error.message}`;
-  return error.line === null ? head : `${head} (line ${error.line})`;
+  return error.line === null ||
+    error.message.includes(` — line ${error.line}: `)
+    ? head
+    : `${head} (line ${error.line})`;
 }
 
 function firstLine(text: string | null): string | null {

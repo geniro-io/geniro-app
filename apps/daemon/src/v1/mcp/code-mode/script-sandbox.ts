@@ -89,7 +89,7 @@ parentPort.on('message', (message) => {
   }
 });
 
-function start(QuickJS, { code, open, names, describes, limits }) {
+function start(QuickJS, { code, source, open, names, describes, limits }) {
   const runtime = QuickJS.newRuntime();
   runtime.setMemoryLimit(limits.memoryBytes);
   runtime.setMaxStackSize(1024 * 1024);
@@ -132,7 +132,7 @@ function start(QuickJS, { code, open, names, describes, limits }) {
     post(message);
   };
   const lineNote = (number) => {
-    const text = code.split('\\n')[number - 1] || '';
+    const text = source.split('\\n')[number - 1] || '';
     const body = number === 1 && text.startsWith(open) ? text.slice(open.length) : text;
     const trimmed = body.trim();
     if (trimmed === '') {
@@ -328,9 +328,14 @@ function stripTypes(code: string): string {
 
 const SCRIPT_OPEN = '(async () => {';
 
-/** The script as QuickJS evaluates it: the body inside an async function, its first line on line 1. */
+/** The script as the agent wrote it, its body inside an async function, its first line on line 1. */
+function wrappedScript(body: string): string {
+  return `${SCRIPT_OPEN}${body}\n})()`;
+}
+
+/** The script as QuickJS evaluates it: its types stripped, every line where the agent wrote it. */
 export function scriptSource(body: string): string {
-  return stripTypes(`${SCRIPT_OPEN}${body}\n})()`);
+  return stripTypes(wrappedScript(body));
 }
 
 /**
@@ -432,6 +437,7 @@ export class ScriptSandbox implements OnModuleDestroy {
       worker.postMessage({
         t: 'run',
         code: scriptSource(request.code),
+        source: wrappedScript(request.code),
         open: SCRIPT_OPEN,
         names: request.names,
         describes: request.describes,

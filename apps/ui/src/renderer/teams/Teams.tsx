@@ -2074,13 +2074,17 @@ export function Teams({
             title={`MCP servers — ${memberLabels(open.members).get(selected.id) ?? selected.id}`}
             mcp={memberMcp}
             open={selection?.mcpOpen === true}
-            onOpenChange={(isOpen) =>
+            onOpenChange={(isOpen) => {
               setSelection({
                 kind: 'member',
                 id: selected.id,
                 mcpOpen: isOpen,
-              })
-            }
+              });
+              if (!isOpen) {
+                teamHealth.reload();
+                setSignInRefresh((count) => count + 1);
+              }
+            }}
             mcpDisabled={selected.mcpDisabled}
             registry={memberRegistryOf({
               agent: selected.agent,

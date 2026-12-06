@@ -764,9 +764,6 @@ export function Settings({
 
   const closeMigration = useLatestCallback((): void => {
     setMigration(null);
-    void window.geniro
-      .updateSettings({ mcpMigrationOffered: true })
-      .catch(() => undefined);
   }, []);
 
   /**

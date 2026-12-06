@@ -24,7 +24,7 @@ import {
   type McpConnectionOutcome,
   type McpServerLaunch,
 } from './mcp-client-pool.service';
-import { McpOAuthService, tokenDigest } from './mcp-oauth.service';
+import { McpOAuthService } from './mcp-oauth.service';
 import { McpRegistryEventBus } from './mcp-registry-events.bus';
 import { McpSecretsService } from './mcp-secrets.service';
 import {
@@ -243,7 +243,7 @@ export class McpServerRuntime implements OnModuleInit, OnModuleDestroy {
       if (server.auth === 'oauth') {
         const token = await this.oauth.accessToken(id, server, bundle);
         headers.Authorization = `Bearer ${token}`;
-        key = `${revision}\u0000${tokenDigest(token)}`;
+        key = `${revision}\u0000${createHash('sha256').update(token).digest('hex').slice(0, 16)}`;
       }
       return {
         id,

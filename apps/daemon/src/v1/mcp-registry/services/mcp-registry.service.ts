@@ -173,6 +173,18 @@ export class McpRegistryService implements OnModuleInit, OnModuleDestroy {
     return removed;
   }
 
+  /**
+   * Reach a server right after its sign-in, with nothing kept from the
+   * connections made before it: their 401 was for the sign-in it lacked.
+   */
+  async checkAfterSignIn(
+    projectId: string | null,
+    name: string,
+  ): Promise<McpRegistryServer> {
+    this.runtime.forget(mcpServerId(projectId, name));
+    return this.check(projectId, name);
+  }
+
   /** Connect and list what it offers — the user's press. */
   async check(
     projectId: string | null,

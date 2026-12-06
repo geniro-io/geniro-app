@@ -1,4 +1,4 @@
-import { createHash, randomBytes, randomUUID } from 'node:crypto';
+import { randomBytes, randomUUID } from 'node:crypto';
 
 import {
   discoverAuthorizationServerMetadata,
@@ -268,7 +268,10 @@ export class McpOAuthService {
     };
   }
 
-  /** Revoke where the server offers it, then forget the tokens and the client. */
+  /**
+   * Revoke where the server offers it, then forget the tokens and the client
+   * Geniro registered; a client id the user entered by hand is kept.
+   */
   async signOut(projectId: string | null, name: string): Promise<void> {
     const id = mcpServerId(projectId, name);
     await this.store.files(projectId).getOrThrow(name);
@@ -280,8 +283,11 @@ export class McpOAuthService {
         ),
       );
     }
-    const { tokens: _t, client: _c, ...rest } = bundle ?? {};
-    await this.putBundle(id, rest);
+    const { tokens: _t, client, ...rest } = bundle ?? {};
+    await this.putBundle(
+      id,
+      client?.via === 'manual' ? { ...rest, client } : rest,
+    );
     this.refreshFailures.delete(id);
     this.rejected.delete(id);
     this.events.publish({ scope: projectId ?? 'global' });
@@ -483,12 +489,7 @@ export class McpOAuthService {
     scope: string | undefined,
   ): Promise<{ client: McpOAuthClient } | { required: string }> {
     if (stored?.via === 'manual') {
-      return {
-        client:
-          stored.redirectUri === redirectUri
-            ? stored
-            : { ...stored, redirectUri },
-      };
+      return { client: { ...stored, redirectUri, issuer } };
     }
     if (
       stored !== undefined &&
@@ -715,9 +716,4 @@ function scopeOfId(id: string): string {
 function errorText(error: unknown): string {
   const text = error instanceof Error ? error.message : String(error);
   return text.length > 300 ? `${text.slice(0, 300)}…` : text;
-}
-
-/** A stable short digest of a token, to key a client by the token it carries. */
-export function tokenDigest(token: string): string {
-  return createHash('sha256').update(token).digest('hex').slice(0, 16);
 }

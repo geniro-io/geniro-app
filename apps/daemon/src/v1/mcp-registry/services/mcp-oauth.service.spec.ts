@@ -117,7 +117,12 @@ interface StoredTokens {
 
 interface StoredBundle {
   tokens?: StoredTokens;
-  client?: { via: string; clientId: string; redirectUri: string };
+  client?: {
+    via: string;
+    clientId: string;
+    redirectUri: string;
+    issuer: string | null;
+  };
 }
 
 function bundleOf(keychain: FakeKeychain, id: string): StoredBundle {
@@ -312,6 +317,29 @@ describe('McpOAuthService sign-in', () => {
     expect(fake.seen('/register')).toHaveLength(0);
   });
 
+  it('keeps the authorization server a hand-entered client signed in with, and keeps that client after a sign-out', async () => {
+    await fake.close();
+    fake = await startFakeOAuthServer({ registration: false });
+    await putRemote(h, fake, 'remote-tools');
+    await h.oauth.setManualClient(null, 'remote-tools', 'my-client', null);
+
+    expect(await signIn(h, 'remote-tools')).toMatchObject({ ok: true });
+    expect(bundleOf(h.keychain, 'global/remote-tools').client).toMatchObject({
+      via: 'manual',
+      clientId: 'my-client',
+      issuer: fake.url,
+    });
+
+    await h.oauth.signOut(null, 'remote-tools');
+
+    const after = bundleOf(h.keychain, 'global/remote-tools');
+    expect(after.tokens).toBeUndefined();
+    expect(after.client).toMatchObject({
+      via: 'manual',
+      clientId: 'my-client',
+    });
+  });
+
   it('refuses a second return with a state already spent', async () => {
     await putRemote(h, fake, 'remote-tools');
     const { authorizeUrl } = await startSignIn(h, 'remote-tools');
@@ -474,7 +502,7 @@ describe('McpOAuthService sign-in', () => {
     });
   });
 
-  it('masks the access and refresh tokens wherever they are written to the debug log', async () => {
+  it('registers the access and refresh tokens it stores for redaction', async () => {
     await putRemote(h, fake, 'remote-tools');
     await signIn(h, 'remote-tools');
     const tokens = tokensOf(h, 'global/remote-tools');

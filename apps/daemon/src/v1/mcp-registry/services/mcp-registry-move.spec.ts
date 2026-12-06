@@ -333,6 +333,10 @@ describe('McpRegistryService moves a server out of the CLI profiles', () => {
 
     expect(listed).toHaveLength(1);
     expect(listed[0]).toMatchObject({ key, inGeniro: 'global/linear' });
+    expect(
+      (await discovery.list(profiles, { agentKind: 'claude', dir: null }))
+        .servers,
+    ).toEqual([]);
 
     expect(await registry.move([{ key }], profiles)).toEqual({
       moved: ['global/linear'],

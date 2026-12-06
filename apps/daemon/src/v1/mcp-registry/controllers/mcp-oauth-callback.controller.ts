@@ -30,7 +30,7 @@ export class McpOAuthCallbackController {
     if (done.ok && done.server !== null) {
       const { projectId, name } = done.server;
       void this.registry
-        .check(projectId, name)
+        .checkAfterSignIn(projectId, name)
         .catch((error: unknown) =>
           this.logger.warn(
             `could not reach MCP server ${name} after its sign-in: ${String(error)}`,

@@ -132,6 +132,8 @@ function makeApi() {
     listMcpRegistryServers: vi.fn(),
     moveDiscoveredMcpServers: vi.fn(),
     signInMcpRegistryServer: vi.fn(),
+    getMcpSignIn: vi.fn(),
+    setMcpRegistryServerClient: vi.fn(),
     copyMcpRegistryServerSecrets: vi.fn(),
   };
 }
@@ -388,6 +390,9 @@ describe('McpMigrationDialog', () => {
     expect(open).toHaveBeenCalledWith(
       'https://auth.example.test/authorize',
       '_blank',
+    );
+    expect(sentry.textContent).toContain(
+      'Finish signing in to sentry in your browser.',
     );
 
     await press(buttonIn(gitTools, 'Copy key(s) to Keychain'));

@@ -188,6 +188,9 @@ function storyApi(
         redirectUri: 'http://127.0.0.1/api/v1/mcp/oauth/callback',
         clientRequired: 'Add a client ID for this server first.',
       }),
+    getMcpSignIn: () =>
+      later({ signInId: 'sign-in-demo', state: 'waiting', error: null }),
+    setMcpRegistryServerClient: () => later(aRegistryServer('linear')),
     copyMcpRegistryServerSecrets: () => later(aRegistryServer('git-tools')),
   };
 }

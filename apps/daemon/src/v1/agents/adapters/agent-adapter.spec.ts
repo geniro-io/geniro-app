@@ -1350,6 +1350,63 @@ describe('AgentAdapter sessions separate on the Geniro tools mode', () => {
   });
 });
 
+describe('AgentAdapter sessions separate on the MCP gateway set', () => {
+  async function sessionWithGateway(
+    mcpGateway: AgentTurnInput['mcpGateway'],
+  ): Promise<ReturnType<AgentAdapter['startSession']>> {
+    const { spawn, child } = fakeSpawn();
+    const input: AgentTurnInput = { prompt: 'first', cwd: '/proj', mcpGateway };
+    const session = new SessionWithoutModeChangeAdapter(spawn).startSession(
+      input,
+      { runScoped: true },
+    );
+    const turn = session.startTurn(input, () => {});
+    child.stdout.emitData('{"done":true}\n');
+    await turn?.done;
+    return session;
+  }
+
+  const linear = {
+    serverName: 'geniro_linear',
+    url: 'http://127.0.0.1:1/v1/mcp/r/n/servers/geniro_linear',
+    token: 'gw-1',
+  };
+  const github = {
+    serverName: 'geniro_github',
+    url: 'http://127.0.0.1:1/v1/mcp/r/n/servers/geniro_github',
+    token: 'gw-2',
+  };
+  const secondTurn = (
+    mcpGateway: AgentTurnInput['mcpGateway'],
+  ): AgentTurnInput => ({ prompt: 'second', cwd: '/proj', mcpGateway });
+
+  it.each([
+    ['no server to one', undefined, [linear]],
+    ['one server to two', [linear], [linear, github]],
+    ['one server to another', [linear], [github]],
+    [
+      'a server’s URL to another',
+      [linear],
+      [{ ...linear, url: 'http://127.0.0.1:1/v1/mcp/r/n/servers/other' }],
+    ],
+  ])(
+    'refuses a turn whose gateway set went from %s',
+    async (_, first, later) => {
+      const session = await sessionWithGateway(first);
+
+      expect(session.startTurn(secondTurn(later), () => {})).toBeNull();
+    },
+  );
+
+  it('reuses the process for the same gateway servers in another order', async () => {
+    const session = await sessionWithGateway([linear, github]);
+
+    expect(
+      session.startTurn(secondTurn([github, linear]), () => {}),
+    ).not.toBeNull();
+  });
+});
+
 describe('AgentAdapter sessions separate on the MCP allow list', () => {
   async function sessionAllowing(
     mcpAllowed: AgentTurnInput['mcpAllowed'],

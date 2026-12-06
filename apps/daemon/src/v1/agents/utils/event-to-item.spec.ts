@@ -498,6 +498,49 @@ describe('mapEventToItem', () => {
     ).toBe(false);
   });
 
+  it('offers the two gateway grants after the CLI’s own options on a gateway call, and no grant on any other tool', () => {
+    const own = {
+      id: 'session',
+      label: 'Allow for this session',
+      allow: true,
+      scope: 'session' as const,
+    };
+    const gateway = mapEventToItem({
+      type: 'approval_request',
+      id: 'req-gateway',
+      toolName: 'mcp__geniro_linear__create_issue',
+      input: { title: 'x' },
+      options: [own],
+    });
+
+    expect(gateway?.payload.options).toEqual([
+      own,
+      {
+        id: 'geniro:mcp-tool',
+        label: 'Allow this tool in this chat',
+        allow: true,
+        scope: 'session',
+      },
+      {
+        id: 'geniro:mcp-server',
+        label: 'Allow linear in this chat',
+        allow: true,
+        scope: 'session',
+      },
+    ]);
+    for (const toolName of ['Bash', 'mcp__linear__create_issue']) {
+      expect(
+        mapEventToItem({
+          type: 'approval_request',
+          id: 'req-other',
+          toolName,
+          input: {},
+          options: [own],
+        })?.payload.options,
+      ).toEqual([own]);
+    }
+  });
+
   it('maps a flagged approval_request carrying requiresUserInteraction: true', () => {
     expect(
       mapEventToItem({

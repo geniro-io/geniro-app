@@ -782,6 +782,45 @@ describe('AcpSession session resume', () => {
     });
   });
 
+  it('lists each gateway server in session/new beside geniro’s own endpoint, each with its own URL and token', () => {
+    const h = harness({
+      input: {
+        ...BASE_INPUT,
+        mcpEndpoint: {
+          url: 'http://127.0.0.1:1/v1/mcp/r/n',
+          token: 'tok',
+          serverName: 'geniro-r',
+        },
+        mcpGateway: [
+          {
+            serverName: 'geniro_linear',
+            url: 'http://127.0.0.1:1/v1/mcp/r/n/servers/geniro_linear',
+            token: 'gw-linear',
+          },
+        ],
+      },
+    });
+    h.feed(initializeReply(1, { http: true }));
+
+    expect(h.sentMethod('session/new')?.params).toEqual({
+      cwd: '/work',
+      mcpServers: [
+        {
+          type: 'http',
+          name: 'geniro-r',
+          url: 'http://127.0.0.1:1/v1/mcp/r/n',
+          headers: [{ name: 'Authorization', value: 'Bearer tok' }],
+        },
+        {
+          type: 'http',
+          name: 'geniro_linear',
+          url: 'http://127.0.0.1:1/v1/mcp/r/n/servers/geniro_linear',
+          headers: [{ name: 'Authorization', value: 'Bearer gw-linear' }],
+        },
+      ],
+    });
+  });
+
   it('carries the call surface into the fresh session a failed load falls back to', () => {
     // The MCP servers were granted during `initialize`; a fallback that dropped
     // them would silently withhold the agent-call tools for that turn while its

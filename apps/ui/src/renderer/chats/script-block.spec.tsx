@@ -168,6 +168,26 @@ describe('ScriptBlock', () => {
     );
   });
 
+  it('does not repeat the line when the message already quotes it', () => {
+    const pair = scriptPair(
+      JSON.stringify({
+        logs: [],
+        calls: 0,
+        error: {
+          kind: 'runtime',
+          message: 'boom — line 2: const v = JSON.parse(r);',
+          line: 2,
+        },
+      }),
+      [],
+      true,
+    );
+    const open = render(<ScriptBlock pair={pair} defaultOpen />);
+    expect(open.querySelector('[data-slot="script-issue"]')?.textContent).toBe(
+      'runtime: boom — line 2: const v = JSON.parse(r);',
+    );
+  });
+
   it('asks for the decision while a script waits on a card', () => {
     const container = render(
       <ScriptBlock

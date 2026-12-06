@@ -166,6 +166,96 @@ describe('ScriptSandbox', () => {
     });
   });
 
+  it('reads a JSON.parse of a value that is not JSON text as a runtime error at its line', async () => {
+    const outcome = await run(
+      'const r = await geniro.echo({});\nconst d = JSON.parse(r.text);\nreturn d;',
+    ).outcome;
+    const error = outcome.ok ? null : outcome.error;
+    expect(error).toMatchObject({ kind: 'runtime', line: 2 });
+    expect(error?.message).toContain('JSON.parse');
+    expect(error?.message).toContain('r.text');
+  });
+
+  it('keeps a script that does not compile as syntax, and quotes its line', async () => {
+    const outcome = await run('const a = 1;\nconst = 2;').outcome;
+    const error = outcome.ok ? null : outcome.error;
+    expect(error).toMatchObject({ kind: 'syntax', line: 2 });
+    expect(error?.message).toMatch(/ — line 2: const = 2;$/);
+  });
+
+  it('ends a runtime error with the line of the agent code it failed on', async () => {
+    const outcome = await run('const a = 1;\nnull.x;').outcome;
+    const error = outcome.ok ? null : outcome.error;
+    expect(error).toMatchObject({ kind: 'runtime', line: 2 });
+    expect(error?.message).toMatch(/ — line 2: null\.x;$/);
+  });
+
+  it('cuts a long line to 120 characters in the message', async () => {
+    const line = "const v = '" + 'y'.repeat(200) + "'; null.x;";
+    const outcome = await run(line).outcome;
+    const error = outcome.ok ? null : outcome.error;
+    expect(error).toMatchObject({ kind: 'runtime', line: 1 });
+    expect(
+      error?.message.endsWith(' — line 1: ' + line.slice(0, 120) + '…'),
+    ).toBe(true);
+    expect(error?.message).not.toContain('(async');
+  });
+
+  it('keeps the agent line number in a TypeScript script', async () => {
+    const outcome = await run(
+      'type T = { a: number };\nconst v: T = { a: 1 };\nconst n: number = v.a;\nnull.x;',
+    ).outcome;
+    const error = outcome.ok ? null : outcome.error;
+    expect(error).toMatchObject({ kind: 'runtime', line: 4 });
+    expect(error?.message).toMatch(/ — line 4: null\.x;$/);
+  });
+
+  it('quotes the line of a TypeScript script as the agent wrote it, types included', async () => {
+    const outcome = await run(
+      'const r: unknown = undefined;\nconst c = JSON.parse(r as unknown as string);',
+    ).outcome;
+    const error = outcome.ok ? null : outcome.error;
+    expect(error).toMatchObject({ kind: 'runtime', line: 2 });
+    expect(error?.message).toMatch(
+      / — line 2: const c = JSON\.parse\(r as unknown as string\);$/,
+    );
+  });
+
+  it('runs undefined, null, nullish and optional access, template strings, annotations, an await in a loop and a return', async () => {
+    const { outcome } = run(
+      [
+        'const u = undefined;',
+        'const n: number | null = null;',
+        "const t = `v=${u ?? 'd'}`;",
+        'const o = { a: { b: 2 } };',
+        'let sum = 0;',
+        'for (const i of [1, 2]) { const r = await geniro.echo({ i }); sum += r.echoed.i; }',
+        "return [u === undefined, n ?? 'nil', o?.a?.b, o.x?.y ?? 'none', t, sum];",
+      ].join('\n'),
+    );
+    expect(await outcome).toEqual({
+      ok: true,
+      value: [true, 'nil', 2, 'none', 'v=d', 3],
+    });
+  });
+
+  it('says why a JSON.parse of text that is not JSON failed', async () => {
+    const outcome = await run("return JSON.parse('nope');").outcome;
+    const error = outcome.ok ? null : outcome.error;
+    expect(error).toMatchObject({ kind: 'runtime', line: 1 });
+    expect(error?.message).toContain(
+      'JSON.parse was given something that is not JSON text',
+    );
+    expect(error?.message).toContain('already resolves with parsed data');
+  });
+
+  it('keeps a runtime SyntaxError that is not from JSON.parse as runtime, without the hint', async () => {
+    const outcome = await run("return new RegExp('[');").outcome;
+    const error = outcome.ok ? null : outcome.error;
+    expect(error).toMatchObject({ kind: 'runtime', line: 1 });
+    expect(error?.message).not.toContain('JSON.parse');
+  });
+
   it('answers describe from the catalog it was given', async () => {
     const { outcome } = run(
       "return [geniro.describe('echo'), geniro.describe('nope')];",

@@ -240,14 +240,39 @@ export interface SingleCall {
 const SINGLE_CALL_HEAD =
   /^\s*(?:return\s+(?:await\s+)?|await\s+|(?:const|let)\s+(\w+)\s*=\s*await\s+)geniro\.(\w+)\(/;
 
+/** The head of a `const` or `let` declaration, its name in group 1. */
+const DECLARATION_HEAD = /^\s*(?:const|let)\s+([A-Za-z_$][\w$]*)\s*=\s*/;
+
+/** The break after a declaration: a `;`, a line end or the end of the code. */
+const DECLARATION_END = /^[ \t]*(?:;\s*|\r?\n\s*|$)/;
+
+/** A plain number, `true`, `false` or `null`. */
+const PLAIN_LITERAL =
+  /^(?:-?\d+(?:\.\d+)?(?:e[+-]?\d+)?|true|false|null)(?![\w$])/;
+
+/** A key of an object literal: a name or a quoted string. */
+const OBJECT_KEY = /^(?:[A-Za-z_$][\w$]*|"[^"\\\n]*"|'[^'\\\n]*')/;
+
+/** What a template substitution may hold: a name or a member path, nothing more. */
+const SUBSTITUTION_PATH = /^\s*[A-Za-z_$][\w$]*(?:\.[A-Za-z_$][\w$]*)*\s*$/;
+
+/**
+ * A projection of the call's result: `.then(x => x.a)` or `.then((x) => x)`. Group 1
+ * or 2 holds the parameter, group 3 the name it returns.
+ */
+const THEN_PROJECTION =
+  /^\s*\.then\(\s*(?:\(\s*([A-Za-z_$][\w$]*)\s*\)|([A-Za-z_$][\w$]*))\s*=>\s*([A-Za-z_$][\w$]*)(?:\.[A-Za-z_$][\w$]*)*\s*\)/;
+
 const BARE_END = /^\s*;?\s*$/;
 
 /**
- * The call a script makes when it makes exactly one and nothing else around it:
- * `return await geniro.x(a)`, `return geniro.x(a)`, `await geniro.x(a)` or
- * `const r = await geniro.x(a); return r;`, with `a` any argument that holds no
- * second call, statement or comment. Anything else — a filter over the result, a
- * log line, a branch — is null, and the script stays a card.
+ * The call a script makes when it makes exactly one and nothing else around it.
+ * Its arguments hold no second call, statement or comment, and a template in them
+ * may substitute only a name or a member path. Before the call the script may
+ * declare plain values (see `plainValueEnd`); after it, a `.then` may project the
+ * result, and a bound result may be returned as `r`, `r.path` or `r.path ?? r`.
+ * Anything else (a filter over the result, a log line, a branch, a value that
+ * holds a call) is null, and the script stays a card.
  *
  * The code is scanned, never run.
  */
@@ -255,27 +280,68 @@ export function singleCallOf(code: string | null): SingleCall | null {
   if (code === null) {
     return null;
   }
-  const head = SINGLE_CALL_HEAD.exec(code);
+  const start = callStartOf(code);
+  if (start === -1) {
+    return null;
+  }
+  const rest = code.slice(start);
+  const head = SINGLE_CALL_HEAD.exec(rest);
   if (head === null) {
     return null;
   }
-  const argsEnd = argsEndOf(code, head[0].length);
+  const argsEnd = argsEndOf(rest, head[0].length);
   if (argsEnd === -1) {
     return null;
   }
+  const afterCall = rest.slice(argsEnd + 1);
+  const projection = THEN_PROJECTION.exec(afterCall);
+  if (
+    projection !== null &&
+    projection[3] !== (projection[1] ?? projection[2])
+  ) {
+    return null;
+  }
+  const tail =
+    projection === null ? afterCall : afterCall.slice(projection[0].length);
   const bound = head[1];
-  const tail = code.slice(argsEnd + 1);
   const ends =
-    bound === undefined
-      ? BARE_END.test(tail)
-      : new RegExp(`^\\s*;\\s*return\\s+${bound}\\s*;?\\s*$`).test(tail);
+    bound === undefined ? BARE_END.test(tail) : boundEndOf(bound).test(tail);
   if (!ends) {
     return null;
   }
-  const arg = code.slice(head[0].length, argsEnd).trim();
+  const arg = rest.slice(head[0].length, argsEnd).trim();
   return { tool: head[2] ?? '', arg: arg === '' ? null : arg };
 }
 
+/**
+ * The index where the call starts, past the plain declarations before it, or -1
+ * when one of them holds anything but a plain value.
+ */
+function callStartOf(code: string): number {
+  let at = 0;
+  let declaration = DECLARATION_HEAD.exec(code);
+  while (declaration !== null && !SINGLE_CALL_HEAD.test(code.slice(at))) {
+    const end = plainValueEnd(code, at + declaration[0].length);
+    const separator = end === -1 ? null : DECLARATION_END.exec(code.slice(end));
+    if (separator === null) {
+      return -1;
+    }
+    at = end + separator[0].length;
+    declaration = DECLARATION_HEAD.exec(code.slice(at));
+  }
+  return at;
+}
+
+/** The end of a script that returns its bound call's result, as `r`, `r.path` or `r.path ?? r`. */
+function boundEndOf(bound: string): RegExp {
+  return new RegExp(
+    '^\\s*;?\\s*return\\s+' +
+      bound +
+      '(?:\\.\\w+)*(?:\\s*\\?\\?\\s*' +
+      bound +
+      ')?\\s*;?\\s*$',
+  );
+}
 /**
  * The index of the `)` closing the call whose arguments start at `from`, or -1
  * when they hold a second geniro call, a statement, a comment or a template
@@ -314,7 +380,7 @@ function argsEndOf(code: string, from: number): number {
 
 /**
  * The index of the quote closing the string opened at `from`, or -1 for a string
- * that never closes or holds a template's `${`.
+ * that never closes or holds a template substitution other than a name or a path.
  */
 function stringEndOf(code: string, from: number): number {
   const quote = code.charAt(from);
@@ -325,10 +391,70 @@ function stringEndOf(code: string, from: number): number {
     } else if (char === quote) {
       return at;
     } else if (quote === '`' && code.startsWith('${', at)) {
-      return -1;
+      const close = code.indexOf('}', at + 2);
+      if (close === -1 || !SUBSTITUTION_PATH.test(code.slice(at + 2, close))) {
+        return -1;
+      }
+      at = close;
     }
   }
   return -1;
+}
+
+/**
+ * The index after the plain value starting at `from`: a string, a template, a
+ * number, `true`, `false`, `null`, or an object or array of those. -1 for anything else.
+ */
+function plainValueEnd(code: string, from: number): number {
+  const at = skipSpaces(code, from);
+  const char = code.charAt(at);
+  if (char === '"' || char === "'" || char === '`') {
+    const end = stringEndOf(code, at);
+    return end === -1 ? -1 : end + 1;
+  }
+  if (char === '{' || char === '[') {
+    return containerEndOf(code, at);
+  }
+  const literal = PLAIN_LITERAL.exec(code.slice(at));
+  return literal === null ? -1 : at + literal[0].length;
+}
+
+/** The index after the object or array literal opened at `from`, or -1 when it holds anything but plain values. */
+function containerEndOf(code: string, from: number): number {
+  const close = code.charAt(from) === '{' ? '}' : ']';
+  let at = skipSpaces(code, from + 1);
+  while (code.charAt(at) !== close) {
+    if (close === '}') {
+      const key = OBJECT_KEY.exec(code.slice(at));
+      if (key === null) {
+        return -1;
+      }
+      at = skipSpaces(code, at + key[0].length);
+      if (code.charAt(at) !== ':') {
+        return -1;
+      }
+      at += 1;
+    }
+    const end = plainValueEnd(code, at);
+    if (end === -1) {
+      return -1;
+    }
+    at = skipSpaces(code, end);
+    if (code.charAt(at) === ',') {
+      at = skipSpaces(code, at + 1);
+    } else if (code.charAt(at) !== close) {
+      return -1;
+    }
+  }
+  return at + 1;
+}
+
+function skipSpaces(code: string, from: number): number {
+  let at = from;
+  while (/\s/.test(code.charAt(at))) {
+    at += 1;
+  }
+  return at;
 }
 
 /** The name a `describe` call is given, when it is a plain string literal. */

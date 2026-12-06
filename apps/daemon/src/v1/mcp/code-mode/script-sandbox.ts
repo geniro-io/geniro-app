@@ -89,7 +89,7 @@ parentPort.on('message', (message) => {
   }
 });
 
-function start(QuickJS, { code, names, describes, limits }) {
+function start(QuickJS, { code, source, open, names, describes, limits }) {
   const runtime = QuickJS.newRuntime();
   runtime.setMemoryLimit(limits.memoryBytes);
   runtime.setMaxStackSize(1024 * 1024);
@@ -131,11 +131,24 @@ function start(QuickJS, { code, names, describes, limits }) {
     finished = true;
     post(message);
   };
-  const failWith = (raw) => {
+  const lineNote = (number) => {
+    const text = source.split('\\n')[number - 1] || '';
+    const body = number === 1 && text.startsWith(open) ? text.slice(open.length) : text;
+    const trimmed = body.trim();
+    if (trimmed === '') {
+      return '';
+    }
+    const chars = Array.from(trimmed);
+    const shown = chars.length > 120 ? chars.slice(0, 120).join('') + '…' : trimmed;
+    return ' — line ' + number + ': ' + shown;
+  };
+  const failWith = (raw, compiling) => {
     const error = raw && typeof raw === 'object' ? raw : { message: String(raw) };
+    const stack = String(error.stack || '');
     const message = String(error.message || error.name || 'the script failed');
     const line = lineOf(error.stack);
     let kind = 'runtime';
+    let text = message;
     if (error.name === 'InternalError' && /interrupted/.test(message)) {
       kind = 'timeout';
     } else if (error.name === 'InternalError' && /out of memory/.test(message)) {
@@ -143,11 +156,16 @@ function start(QuickJS, { code, names, describes, limits }) {
     } else if (error.name === 'RangeError' && /stack/i.test(message)) {
       kind = 'memory';
     } else if (error.name === 'SyntaxError') {
-      kind = 'syntax';
+      kind = compiling ? 'syntax' : 'runtime';
+      if (!compiling && /at parse \\(native\\)/.test(stack)) {
+        text = 'JSON.parse: ' + message + ' — JSON.parse was given something that is not JSON text; geniro.<tool>() already resolves with parsed data, so its result needs no JSON.parse';
+      }
     } else if (['tool', 'denied', 'calls'].includes(error.kind)) {
       kind = error.kind;
     }
-    finish({ t: 'fail', error: line === undefined ? { kind, message } : { kind, message, line } });
+    const quoted = (kind === 'runtime' || kind === 'syntax') && line !== undefined;
+    const full = quoted ? text + lineNote(line) : text;
+    finish({ t: 'fail', error: line === undefined ? { kind, message: full } : { kind, message: full, line } });
   };
   const pump = () => {
     if (finished) {
@@ -157,7 +175,7 @@ function start(QuickJS, { code, names, describes, limits }) {
     if (outcome.error) {
       const error = dump(outcome.error);
       outcome.error.dispose();
-      failWith(error);
+      failWith(error, false);
     }
   };
   const json = vm.getProp(vm.global, 'JSON');
@@ -268,14 +286,14 @@ function start(QuickJS, { code, names, describes, limits }) {
   if (evaluated.error) {
     const error = dump(evaluated.error);
     evaluated.error.dispose();
-    failWith(error);
+    failWith(error, true);
     return;
   }
   vm.resolvePromise(evaluated.value).then((outcome) => {
     if (outcome.error) {
       const error = dump(outcome.error);
       outcome.error.dispose();
-      failWith(error);
+      failWith(error, false);
     } else {
       const value = dump(outcome.value);
       outcome.value.dispose();
@@ -308,9 +326,16 @@ function stripTypes(code: string): string {
   }
 }
 
-/** The script as QuickJS evaluates it: the body inside an async function, its first line on line 1. */
+const SCRIPT_OPEN = '(async () => {';
+
+/** The script as the agent wrote it, its body inside an async function, its first line on line 1. */
+function wrappedScript(body: string): string {
+  return `${SCRIPT_OPEN}${body}\n})()`;
+}
+
+/** The script as QuickJS evaluates it: its types stripped, every line where the agent wrote it. */
 export function scriptSource(body: string): string {
-  return stripTypes(`(async () => {${body}\n})()`);
+  return stripTypes(wrappedScript(body));
 }
 
 /**
@@ -412,6 +437,8 @@ export class ScriptSandbox implements OnModuleDestroy {
       worker.postMessage({
         t: 'run',
         code: scriptSource(request.code),
+        source: wrappedScript(request.code),
+        open: SCRIPT_OPEN,
         names: request.names,
         describes: request.describes,
         limits: request.limits,

@@ -408,7 +408,11 @@ describe('execute — the sandbox', () => {
       "geniro.describe('list_tasks'); throw new Error('boom');",
     );
     expect(executeAnswerOf(failed)).toMatchObject({
-      error: { kind: 'runtime', message: 'boom' },
+      error: {
+        kind: 'runtime',
+        message:
+          "boom — line 1: geniro.describe('list_tasks'); throw new Error('boom');",
+      },
       described: ['list_tasks'],
     });
 

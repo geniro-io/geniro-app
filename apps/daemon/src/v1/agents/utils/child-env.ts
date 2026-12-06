@@ -20,6 +20,7 @@
  * child is spawned, so no spawn can see a partial set.
  */
 import { withChildKillGuard } from './child-kill-guard';
+import { withUtf8Locale } from './child-locale';
 
 const isolatedKeys = new Set<string>();
 
@@ -52,7 +53,8 @@ export function registerIsolatedEnvKeys(keys: Iterable<string>): void {
  * `GENIRO_`-prefixed key, the daemon's own runtime switch
  * ({@link DAEMON_RUNTIME_ENV_KEYS}) and every registered isolated name, then
  * merging `extra` on top — which is how an adapter hands its OWN child a
- * credential or a setting the strip removed — then the kill guard's shell
+ * credential or a setting the strip removed — then a UTF-8 `LANG` when the
+ * result names no locale ({@link withUtf8Locale}), then the kill guard's shell
  * env, last, so no caller's PATH or ZDOTDIR drops it. Shared by every daemon
  * spawn path — extracted, never mirrored.
  */
@@ -69,5 +71,5 @@ export function buildChildEnv(
       env[key] = value;
     }
   }
-  return withChildKillGuard({ ...env, ...extra });
+  return withChildKillGuard(withUtf8Locale({ ...env, ...extra }));
 }

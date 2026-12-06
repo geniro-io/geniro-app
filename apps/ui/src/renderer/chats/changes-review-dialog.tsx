@@ -15,7 +15,8 @@ import type {
 import { DiffFigures } from '../components/diff-figures';
 import { EmptyState } from '../components/empty-state';
 import { ErrorText } from '../components/error-text';
-import { ExpandableTextarea } from '../components/expandable-textarea';
+import { LiveExpandableTextarea } from '../components/expandable-textarea';
+import { type LiveValue, useOwnLiveValue } from '../components/live-value';
 import { SearchResultList } from '../components/search-panel';
 import { Button } from '../components/ui/button';
 import { Dialog } from '../components/ui/dialog';
@@ -158,7 +159,7 @@ export function ChangesReviewDialog({
   const [folds, setFolds] = useState<ReadonlyMap<string, boolean>>(new Map());
   const [current, setCurrent] = useState<string | null>(null);
   const [finishing, setFinishing] = useState(false);
-  const [note, setNote] = useState('');
+  const note = useOwnLiveValue('');
   const scroller = useRef<HTMLDivElement | null>(null);
 
   const sections = useMemo<FolderSection[]>(
@@ -362,12 +363,11 @@ export function ChangesReviewDialog({
           <FinishReview
             drafts={drafts}
             note={note}
-            onNoteChange={setNote}
             onClose={() => setFinishing(false)}
             onSend={() => {
-              const text = note.trim();
+              const text = note.get().trim();
               setFinishing(false);
-              setNote('');
+              note.set('');
               void review.send(text === '' ? null : text);
             }}
           />
@@ -629,13 +629,11 @@ function FileTree({
 function FinishReview({
   drafts,
   note,
-  onNoteChange,
   onClose,
   onSend,
 }: {
   drafts: readonly ReviewComment[];
-  note: string;
-  onNoteChange: (note: string) => void;
+  note: LiveValue<string>;
   onClose: () => void;
   onSend: () => void;
 }): React.JSX.Element {
@@ -668,11 +666,10 @@ function FinishReview({
           </li>
         ))}
       </ul>
-      <ExpandableTextarea
+      <LiveExpandableTextarea
         ariaLabel="Review note"
         title="Note for the review"
-        value={note}
-        onChange={onNoteChange}
+        text={note}
         rows={2}
         autoFocus
         expandable={false}

@@ -1960,6 +1960,17 @@ export const HOST_CHART_TOOL = 'show_chart';
 export const HOST_EXECUTE_TOOL = 'execute';
 
 /**
+ * The call tools a team member in code mode is also offered beside `execute`, so
+ * one call needs no script. `mcp/tools/tools-mode-gate.ts` lists them on both
+ * modes; a script reaches the same names as `geniro.<name>(input)`.
+ */
+export const CODE_MODE_DIRECT_TOOLS = [
+  'call_agent',
+  'message_agent',
+  'await_agent',
+] as const;
+
+/**
  * The plot kinds the card can draw.
  *
  * Three, and no pie. A pie encodes magnitude as angle, which is the hardest

@@ -35,7 +35,7 @@ Instructions and schemas are `.ts`, never `.md` or `.json` — swc copies nothin
 
 ## Code mode (`execute`)
 
-- With the Settings switch on `code` (`GeniroToolsModeService`, the default), `tools/list` offers only `execute` (`tools/execute/`); every other tool is listed only on `classic` (`gatedForToolsMode`, applied once in `createMcpTools`, never per tool). A call by name still goes through.
+- With the Settings switch on `code` (`GeniroToolsModeService`, the default), `tools/list` offers `execute` (`tools/execute/`) and the direct set `CODE_MODE_DIRECT_TOOLS` (`agents/chat.types.ts`: `call_agent`, `message_agent`, `await_agent`, each listed only where its own `isOffered` holds, a member with callees); every other tool is listed only on `classic` (`gatedForToolsMode`, applied once in `createMcpTools`, never per tool). A call by name still goes through.
 - Every tool a caller would be listed is automatically a function `geniro.<name>(input)` of the script (`code-mode/api-catalog.ts`, read off each tool's own `list`), so a new tool needs nothing extra and a tool's wire name is its function name — never rename one without the preamble and the scripts in mind.
 - A script's call goes through `serveToolCall` (`utils/serve-tool-call.ts`), the same pipeline as a CLI's own call (failure flags, usage signal), and is held to the run's own approval rule through the `CodeModeSink` the turn lends (`agents/services/code-mode.broker.ts`): true runs it, false refuses it, null raises the ordinary approval card. Never add a second policy for scripts.
 - The sandbox (`code-mode/script-sandbox.ts`) is QuickJS in a worker thread, one fresh worker per script, with `geniro` and `console` only: never give it fs, network, process, timers or module loading.

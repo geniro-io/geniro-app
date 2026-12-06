@@ -90,14 +90,17 @@ export async function ripgrepFiles(
   };
 }
 
-/** Lines matching `pattern` under `base`, in path order; null when ripgrep failed or refused the pattern. */
+/**
+ * Lines matching `pattern` under `base`, in path order; null when ripgrep
+ * failed or refused the pattern. Takes no `--glob` of the caller's: ripgrep
+ * lets an included glob override `.gitignore`, so the caller filters instead.
+ */
 export async function ripgrepSearch(
   rg: string,
   base: string,
   query: {
     pattern: string;
     ignoreCase: boolean;
-    glob: string | null;
     maxFileBytes: number;
   },
   run: RipgrepRun,
@@ -117,7 +120,6 @@ export async function ripgrepSearch(
       '--max-filesize',
       String(query.maxFileBytes),
       ...(query.ignoreCase ? ['--ignore-case'] : []),
-      ...(query.glob === null ? [] : ['--glob', query.glob]),
       '--regexp',
       query.pattern,
       '.',

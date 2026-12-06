@@ -1,89 +1,30 @@
-import { createServer } from 'node:http';
-import type { AddressInfo } from 'node:net';
+import { afterAll, describe, expect, it } from 'vitest';
 
-import type { FastifyReply, FastifyRequest } from 'fastify';
-import { afterAll, describe, expect, it, vi } from 'vitest';
-
-import type { RuntimeInfo } from '../../../auth/runtime';
 import type { GeniroToolsMode } from '../../agents/chat.types';
-import { AgentEventBus } from '../../agents/services/agent-events.bus';
-import { ApprovalRegistry } from '../../agents/services/approval-registry';
+import { GeniroToolsModeService } from '../../agents/services/geniro-tools-mode.service';
+import type { McpServerService } from '../services/mcp-server.service';
+import type { BaseMcpTool } from '../tools/base-mcp-tool';
 import {
-  CodeModeBroker,
-  type CodeModeSink,
-} from '../../agents/services/code-mode.broker';
-import { HostToolResultLedger } from '../../agents/services/host-tool-result.ledger';
-import type { ItemKind } from '../../runs/runs.types';
-import type { UsageRegistryService } from '../../stats/services/usage-registry.service';
-import type { McpTool, McpToolResult } from '../mcp.types';
-import { McpServerService } from '../services/mcp-server.service';
-import type { ToolFailureFlagsService } from '../services/tool-failure-flags.service';
-import { BaseMcpTool } from '../tools/base-mcp-tool';
-import { ExecuteTool } from '../tools/execute/execute.tool';
-import { gatedForToolsMode } from '../tools/tools-mode-gate';
-import type { ExecuteAnswer } from './code-mode.service';
-import { CodeModeService } from './code-mode.service';
+  buildExecuteServer,
+  contentOf,
+  EXECUTE_CALL,
+  executeAnswerOf,
+  executeCall,
+  FakeTool,
+  isErrorOf,
+  lendSink,
+  listingOf,
+  post,
+  type Reply,
+  type Row,
+  rpc,
+  RUN_ID,
+} from './__tests__/execute-harness';
 import { SCRIPT_RESULT_FORMAT } from './script-result';
 import { ScriptSandbox } from './script-sandbox';
 
-const RUN_ID = '7f3a9c2e-4b1d-4e8a-9c3f-1a2b3c4d5e6f';
-const MEMBER_ID = 'agent';
-const EXECUTE_CALL = 'toolu_execute_1';
-
 const toolName = (tool: string): string => `mcp__geniro-7f3a9c2e__${tool}`;
 
-const TASKS = [
-  { id: 't1', title: 'Write the spec' },
-  { id: 't2', title: 'Review the pull request' },
-  { id: 't3', title: 'Ship it' },
-];
-
-class FakeTool extends BaseMcpTool {
-  constructor(
-    readonly name: string,
-    private readonly description: string,
-    private readonly handler: (args: Record<string, unknown>) => McpToolResult,
-  ) {
-    super();
-  }
-
-  protected isOffered(): boolean {
-    return true;
-  }
-
-  protected instructions(): string {
-    return this.description;
-  }
-
-  protected inputSchema(): Record<string, unknown> {
-    return { type: 'object', properties: {} };
-  }
-
-  protected run(args: Record<string, unknown>): Promise<McpToolResult> {
-    return Promise.resolve(this.handler(args));
-  }
-}
-
-const FAKE_TOOLS: BaseMcpTool[] = [
-  new FakeTool('list_tasks', "Lists the board's tasks.", () => ({
-    content: [
-      {
-        type: 'text',
-        text: `${TASKS.length} cards match.\n\n${JSON.stringify(TASKS, null, 2)}`,
-      },
-    ],
-    isError: false,
-  })),
-  new FakeTool('update_task', 'Changes one task on the board.', (args) => ({
-    content: [{ type: 'text', text: JSON.stringify({ updated: args.id }) }],
-    isError: false,
-  })),
-  new FakeTool('show_chart', 'Draws a chart in the chat.', () => ({
-    content: [{ type: 'text', text: 'chart drawn' }],
-    isError: false,
-    images: [{ data: 'aGk=', mimeType: 'image/png' }],
-  })),
-];
 
 function teamCallTools(): BaseMcpTool[] {
   return ['call_agent', 'await_agent', 'message_agent'].map(
@@ -95,103 +36,8 @@ function teamCallTools(): BaseMcpTool[] {
   );
 }
 
-const NO_TOOL_FLAGS = {
-  answered: () => undefined,
-  threw: () => undefined,
-} as unknown as ToolFailureFlagsService;
-
-const NO_USAGE_REGISTRY = {
-  registerGeniroTools: async () => undefined,
-} as unknown as UsageRegistryService;
-
-const RUNTIME = { version: '0.0.0-acceptance' } as RuntimeInfo;
-
 const sandbox = new ScriptSandbox();
 afterAll(() => sandbox.onModuleDestroy());
-
-type Reply = Record<string, unknown>;
-
-interface RpcContent {
-  type: string;
-  text?: string;
-  data?: string;
-  mimeType?: string;
-}
-
-interface Row {
-  kind: ItemKind;
-  payload: Record<string, unknown>;
-}
-
-async function post(
-  server: McpServerService,
-  payload: unknown,
-): Promise<Reply> {
-  const http = createServer((req, res) => {
-    const chunks: Buffer[] = [];
-    req.on('data', (chunk: Buffer) => chunks.push(chunk));
-    req.on('end', () => {
-      const body: unknown = chunks.length
-        ? JSON.parse(Buffer.concat(chunks).toString('utf8'))
-        : undefined;
-      void server.handlePost(
-        RUN_ID,
-        MEMBER_ID,
-        { raw: req, body, headers: req.headers } as unknown as FastifyRequest,
-        { raw: res, hijack: () => {} } as unknown as FastifyReply,
-      );
-    });
-  });
-  await new Promise<void>((resolve) => {
-    http.listen(0, '127.0.0.1', resolve);
-  });
-  const { port } = http.address() as AddressInfo;
-  try {
-    const res = await fetch(
-      `http://127.0.0.1:${port}/v1/mcp/${RUN_ID}/${MEMBER_ID}`,
-      {
-        method: 'POST',
-        headers: {
-          'content-type': 'application/json',
-          accept: 'application/json, text/event-stream',
-        },
-        body: JSON.stringify(payload),
-      },
-    );
-    return JSON.parse(await res.text()) as Reply;
-  } finally {
-    http.close();
-  }
-}
-
-function rpc(method: string, params: unknown): Reply {
-  return { jsonrpc: '2.0', id: 1, method, params };
-}
-
-function executeCall(server: McpServerService, code: string): Promise<Reply> {
-  return post(
-    server,
-    rpc('tools/call', { name: 'execute', arguments: { code } }),
-  );
-}
-
-function contentOf(reply: Reply): RpcContent[] {
-  return (reply.result as { content: RpcContent[] }).content;
-}
-
-function executeAnswerOf(reply: Reply): ExecuteAnswer {
-  const text = contentOf(reply).find((part) => part.type === 'text')?.text;
-  return JSON.parse(text ?? 'null') as ExecuteAnswer;
-}
-
-function isErrorOf(reply: Reply): boolean {
-  return (reply.result as { isError: boolean }).isError;
-}
-
-function listingOf(reply: Reply): { name: string; description: string }[] {
-  return (reply.result as { tools: { name: string; description: string }[] })
-    .tools;
-}
 
 async function waitFor<T>(read: () => T | undefined, what: string): Promise<T> {
   for (let attempt = 0; attempt < 500; attempt += 1) {
@@ -217,60 +63,9 @@ function build(
   mode: GeniroToolsMode = 'code',
   extra: readonly BaseMcpTool[] = [],
 ) {
-  const modes: { mode: GeniroToolsMode } = { mode };
-  const approvals = new ApprovalRegistry();
-  const bus = new AgentEventBus();
-  const codeMode = new CodeModeBroker();
-  const scripts = new CodeModeService(
-    sandbox,
-    codeMode,
-    approvals,
-    NO_TOOL_FLAGS,
-    bus,
-  );
-  const listed: BaseMcpTool[] = [...FAKE_TOOLS, ...extra];
-  const tools: McpTool[] = [
-    new ExecuteTool(scripts, modes, () => listed),
-    ...listed.map((tool) => gatedForToolsMode(tool, modes)),
-  ];
-  const server = new McpServerService(
-    tools,
-    RUNTIME,
-    new HostToolResultLedger(),
-    NO_TOOL_FLAGS,
-    bus,
-    NO_USAGE_REGISTRY,
-  );
-  return { server, codeMode, approvals };
-}
-
-interface SinkOptions {
-  decide?: (toolName: string) => boolean | null;
-  toolOutputLimitChars?: number;
-  toolCallDeadlineMs?: number;
-}
-
-function lendSink(codeMode: CodeModeBroker, options: SinkOptions = {}) {
-  const rows: Row[] = [];
-  const deliverLater = vi.fn((_caller: string, _text: string) =>
-    Promise.resolve(),
-  );
-  let seq = 0;
-  const sink: CodeModeSink = {
-    toolCallDeadlineMs: () => options.toolCallDeadlineMs ?? null,
-    toolOutputLimitChars: () => options.toolOutputLimitChars ?? null,
-    decide: (_caller, name) => (options.decide ?? (() => true))(name),
-    persist: (_caller, kind, _role, payload) => {
-      rows.push({ kind, payload });
-      seq += 1;
-      return Promise.resolve(seq);
-    },
-    announceAwaiting: () => {},
-    openExecuteCall: () => EXECUTE_CALL,
-    deliverLater,
-  };
-  codeMode.register(RUN_ID, MEMBER_ID, sink);
-  return { rows, deliverLater };
+  const modes = new GeniroToolsModeService();
+  modes.set(mode);
+  return buildExecuteServer(sandbox, modes, extra);
 }
 
 describe('execute — a script of Geniro calls', () => {

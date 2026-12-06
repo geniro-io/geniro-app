@@ -55,6 +55,7 @@ import {
 import {
   GENIRO_UI_PREAMBLE,
   GENIRO_UI_PREAMBLE_CODE_MODE,
+  geniroUiPreamble,
   joinTurnInstructionParts,
   replyLanguageInstruction,
   type TurnInstructionParts,
@@ -579,6 +580,22 @@ describe('the composed block', () => {
     ).toContain(GENIRO_UI_PREAMBLE);
     expect(composedBy(new ClaudeAdapter(), TURN)).toContain(GENIRO_UI_PREAMBLE);
     expect(GENIRO_UI_PREAMBLE_CODE_MODE).not.toBe(GENIRO_UI_PREAMBLE);
+  });
+
+  it('names the fs namespace in the code-mode preamble only on a turn whose scripts get it', () => {
+    const files = { files: true };
+    const named = geniroUiPreamble('code', files);
+
+    expect(named).toContain('`fs.read`, `fs.list`, `fs.glob` and `fs.grep`');
+    expect(named.replace(/ A script also reads this chat's files:[^\n]*/, '')).toBe(
+      GENIRO_UI_PREAMBLE_CODE_MODE,
+    );
+    expect(geniroUiPreamble('code')).toBe(GENIRO_UI_PREAMBLE_CODE_MODE);
+    expect(geniroUiPreamble('code', { files: false })).toBe(GENIRO_UI_PREAMBLE_CODE_MODE);
+    expect(geniroUiPreamble('classic', files)).toBe(GENIRO_UI_PREAMBLE);
+    expect(
+      composedBy(new ClaudeAdapter(), { ...TURN, geniroTools: 'code', codeModeBridges: files }),
+    ).toContain(named);
   });
 
   it('joins projectInstructions right after customInstructions', () => {

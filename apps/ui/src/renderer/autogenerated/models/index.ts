@@ -4235,6 +4235,19 @@ export type CloseRunGoalDtoGoalClosingStatus = typeof CloseRunGoalDtoGoalClosing
 /**
  * 
  * @export
+ * @interface CodeModeBridges
+ */
+export interface CodeModeBridges {
+    /**
+     * Scripts may read, list and search files of the chat folder
+     * @type {boolean}
+     * @memberof CodeModeBridges
+     */
+    files: boolean;
+}
+/**
+ * 
+ * @export
  * @interface CommandCenterBoardDto
  */
 export interface CommandCenterBoardDto {
@@ -7917,6 +7930,12 @@ export interface GeniroToolsConfigDto {
      * @memberof GeniroToolsConfigDto
      */
     mode: GeniroToolsMode;
+    /**
+     * 
+     * @type {CodeModeBridges}
+     * @memberof GeniroToolsConfigDto
+     */
+    bridges?: CodeModeBridges;
 }
 
 
@@ -7932,6 +7951,12 @@ export interface GeniroToolsConfigDtoOutput {
      * @memberof GeniroToolsConfigDtoOutput
      */
     mode: GeniroToolsMode;
+    /**
+     * 
+     * @type {CodeModeBridges}
+     * @memberof GeniroToolsConfigDtoOutput
+     */
+    bridges?: CodeModeBridges;
 }
 
 

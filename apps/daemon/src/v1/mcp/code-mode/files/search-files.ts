@@ -66,7 +66,10 @@ export async function grepFiles(
       run,
     );
     if (found !== null) {
-      const ordered = found.matches.sort(byFileAndLine);
+      const { glob } = query;
+      const ordered = found.matches
+        .filter((match) => glob === null || grepGlobMatches(match.file, glob))
+        .sort(byFileAndLine);
       return {
         matches: ordered.slice(0, query.maxResults).map(shortened),
         truncated: found.cut || ordered.length > query.maxResults,

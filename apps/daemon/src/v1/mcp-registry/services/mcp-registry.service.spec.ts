@@ -15,6 +15,7 @@ import type { AgentAdapter } from '../../agents/adapters/agent-adapter';
 import { ClaudeAdapter } from '../../agents/adapters/claude/claude.adapter';
 import type { AgentAdapterRegistry } from '../../agents/services/agent-adapter.registry';
 import type { KeychainCommandRunner } from '../../agents/utils/keychain-store';
+import type { CliProfileDirs } from '../../app-settings/app-settings.types';
 import type { AppSettingsSnapshotService } from '../../app-settings/services/app-settings-snapshot.service';
 import type { ProjectDao } from '../../projects/dao/project.dao';
 import { ProjectEventBus } from '../../projects/services/project-events.bus';
@@ -142,8 +143,11 @@ function bundleOf(keychain: FakeKeychain, id: string): unknown {
 async function keyOf(
   discovery: McpDiscoveryService,
   name: string,
+  profiles: CliProfileDirs = [],
 ): Promise<string> {
-  const found = (await discovery.list()).servers.find((s) => s.name === name);
+  const found = (await discovery.list(profiles)).servers.find(
+    (s) => s.name === name,
+  );
   if (found === undefined) {
     throw new Error(`no discovered server named ${name}`);
   }
@@ -185,6 +189,7 @@ describe('McpRegistryService', () => {
     const result = await service.move(
       [await keyOf(discovery, 'linear')],
       false,
+      [],
     );
 
     expect(result).toEqual({ moved: ['global/linear'], skipped: [] });
@@ -223,7 +228,9 @@ describe('McpRegistryService', () => {
       { id: 'p-1', name: 'Alpha', folder },
     ]);
 
-    expect(await service.move([await keyOf(discovery, 'db')], false)).toEqual({
+    expect(
+      await service.move([await keyOf(discovery, 'db')], false, []),
+    ).toEqual({
       moved: ['project/p-1/db'],
       skipped: [],
     });
@@ -245,12 +252,12 @@ describe('McpRegistryService', () => {
     const { service, discovery } = harness(home, []);
     const key = await keyOf(discovery, 'notes');
 
-    const refused = await service.move([key], false);
+    const refused = await service.move([key], false, []);
     expect(refused.moved).toEqual([]);
     expect(refused.skipped).toEqual([
       { key, reason: expect.stringContaining('no Geniro project') },
     ]);
-    expect(await service.move([key], true)).toEqual({
+    expect(await service.move([key], true, [])).toEqual({
       moved: ['global/notes'],
       skipped: [],
     });
@@ -267,7 +274,7 @@ describe('McpRegistryService', () => {
       },
     });
     const { service, discovery, keychain } = harness(home, []);
-    await service.move([await keyOf(discovery, 'linear')], false);
+    await service.move([await keyOf(discovery, 'linear')], false, []);
 
     const server = await service.copySecrets(null, 'linear');
 
@@ -292,7 +299,7 @@ describe('McpRegistryService', () => {
       },
     });
     const { service, discovery } = harness(home, []);
-    await service.move([await keyOf(discovery, 'linear')], false);
+    await service.move([await keyOf(discovery, 'linear')], false, []);
 
     await expect(service.copySecrets(null, 'linear')).rejects.toMatchObject({
       errorCode: 'MCP_SECRETS_NOT_FOUND',
@@ -310,7 +317,7 @@ describe('McpRegistryService', () => {
       },
     });
     const { service, discovery, cursorSources } = harness(home, []);
-    await service.move([await keyOf(discovery, 'linear')], false);
+    await service.move([await keyOf(discovery, 'linear')], false, []);
     cursorSources.push({
       scope: 'user',
       folder: null,
@@ -422,6 +429,109 @@ describe('McpRegistryService', () => {
     });
   });
 
+  it('reads the profile a server was moved from, so its secrets are found there', async () => {
+    const work = tempDir('mcp-profile-work-');
+    writeFileSync(
+      join(work, '.claude.json'),
+      JSON.stringify({
+        mcpServers: {
+          linear: {
+            type: 'http',
+            url: 'https://mcp.linear.app/mcp',
+            headers: { Authorization: 'Bearer work-secret-0123' },
+          },
+        },
+      }),
+    );
+    const workProfile = [{ agentKind: 'claude' as const, dir: work }];
+    const { service, discovery, keychain } = harness(home, []);
+    await service.move(
+      [await keyOf(discovery, 'linear', workProfile)],
+      false,
+      workProfile,
+    );
+
+    const server = await service.copySecrets(null, 'linear');
+
+    expect(server.secretsMissing).toEqual([]);
+    expect(bundleOf(keychain, 'global/linear')).toEqual({
+      secrets: {
+        env: {},
+        headers: { Authorization: 'Bearer work-secret-0123' },
+      },
+    });
+  });
+
+  it('adds a profile’s copy of a server to the server already in the list, and keeps its approval', async () => {
+    const work = tempDir('mcp-profile-work-');
+    writeFileSync(
+      join(work, '.claude.json'),
+      JSON.stringify({
+        mcpServers: {
+          linear: { type: 'http', url: 'https://mcp.linear.app/mcp' },
+        },
+      }),
+    );
+    writeClaudeConfig(home, {
+      mcpServers: {
+        linear: { type: 'http', url: 'https://mcp.linear.app/mcp' },
+      },
+    });
+    const workProfile = [{ agentKind: 'claude' as const, dir: work }];
+    const { service, discovery, store } = harness(home, []);
+    const key = await keyOf(discovery, 'linear');
+    expect(await service.move([key], false, [])).toEqual({
+      moved: ['global/linear'],
+      skipped: [],
+    });
+
+    expect(await service.move([key], false, workProfile)).toEqual({
+      moved: ['global/linear'],
+      skipped: [],
+    });
+
+    const stored = await store.files(null).get('linear');
+    expect(stored?.state).toBe('approved');
+    expect(stored?.value?.movedFrom).toEqual([
+      {
+        cli: 'claude',
+        profile: null,
+        scope: 'user',
+        folder: null,
+        name: 'linear',
+      },
+      {
+        cli: 'claude',
+        profile: work,
+        scope: 'user',
+        folder: null,
+        name: 'linear',
+      },
+    ]);
+  });
+
+  it('skips a found server whose name the list already holds from another server', async () => {
+    writeClaudeConfig(home, {
+      mcpServers: {
+        linear: { type: 'http', url: 'https://mcp.linear.app/mcp' },
+      },
+    });
+    const { service, discovery } = harness(home, []);
+    await service.add(null, 'linear', {
+      kind: 'remote',
+      url: 'https://other.example.com/mcp',
+      transport: 'auto',
+      auth: 'oauth',
+      enabled: true,
+    });
+    const key = await keyOf(discovery, 'linear');
+
+    expect(await service.move([key], false, [])).toEqual({
+      moved: [],
+      skipped: [{ key, reason: 'linear is already in your list' }],
+    });
+  });
+
   it('hands the names a project switches off to ProjectsService, and lists them back from it', async () => {
     const folder = tempDir('mcp-project-');
     const { service } = harness(home, [{ id: 'p-1', name: 'Alpha', folder }]);
@@ -447,7 +557,7 @@ describe('McpRegistryService', () => {
     const { service, discovery, store } = harness(home, []);
     const key = await keyOf(discovery, 'tool');
 
-    expect(await service.move([key], false)).toEqual({
+    expect(await service.move([key], false, [])).toEqual({
       moved: [],
       skipped: [{ key, reason: expect.stringContaining('key') }],
     });
@@ -471,6 +581,7 @@ describe('McpRegistryService', () => {
     const result = await service.move(
       [brokenKey, await keyOf(discovery, 'linear')],
       false,
+      [],
     );
 
     expect(result.moved).toEqual(['global/linear']);

@@ -115,7 +115,7 @@ describe('McpDiscoveryService', () => {
       fakeSettings([]),
     );
 
-    const { candidates } = await discovery.candidates();
+    const { candidates } = await discovery.candidates([]);
     const byProject = new Map(candidates.map((c) => [c.projectId, c]));
 
     expect(candidates).toHaveLength(2);
@@ -144,7 +144,7 @@ describe('McpDiscoveryService', () => {
       ]),
       { approve: true },
     );
-    expect((await discovery.list()).servers.map((s) => s.folder)).toEqual([
+    expect((await discovery.list([])).servers.map((s) => s.folder)).toEqual([
       folderB,
     ]);
   });
@@ -176,7 +176,7 @@ describe('McpDiscoveryService', () => {
       fakeSettings([]),
     );
 
-    const { candidates } = await discovery.candidates();
+    const { candidates } = await discovery.candidates([]);
 
     expect(candidates).toHaveLength(1);
     expect(candidates[0]).toMatchObject({
@@ -211,7 +211,7 @@ describe('McpDiscoveryService', () => {
       fakeSettings([]),
     );
 
-    const { candidates } = await discovery.candidates();
+    const { candidates } = await discovery.candidates([]);
     const remote = candidates.find((c) => c.name === 'remote-key');
     const tool = candidates.find((c) => c.name === 'tool');
 
@@ -255,7 +255,7 @@ describe('McpDiscoveryService', () => {
       fakeSettings([]),
     );
 
-    const { servers } = await discovery.list();
+    const { servers } = await discovery.list([]);
 
     expect(servers).toHaveLength(1);
     expect(servers[0]).toMatchObject({
@@ -308,7 +308,7 @@ describe('McpDiscoveryService', () => {
     );
 
     const byName = new Map(
-      (await discovery.list()).servers.map((s) => [s.name, s]),
+      (await discovery.list([])).servers.map((s) => [s.name, s]),
     );
 
     expect(byName.get('db')).toMatchObject({
@@ -326,7 +326,73 @@ describe('McpDiscoveryService', () => {
     });
   });
 
-  it('reads a configured profile as well as the default config', async () => {
+  it('reads only the profiles the request names, besides each CLI default', async () => {
+    const reads: (string | null)[] = [];
+    const claude = fakeAdapter(({ configDir }) => {
+      reads.push(configDir);
+      return answer([]);
+    });
+    const discovery = new McpDiscoveryService(
+      fakeRegistry({ claude }),
+      fakeProjects([]),
+      new McpServerStoreService({ root: tempDir('mcp-discovery-root-') }),
+      fakeSettings([{ agent: 'claude', dir: '/profiles/home', name: 'Home' }]),
+    );
+
+    await discovery.candidates([
+      { agentKind: 'claude', dir: '/profiles/work' },
+    ]);
+
+    expect(reads).toEqual([null, '/profiles/work']);
+  });
+
+  it('keeps a server listed while one profile that defines it is not moved, and marks each source', async () => {
+    const work = tempDir('mcp-profile-work-');
+    const claude = fakeAdapter(({ configDir }) =>
+      answer([
+        source(
+          'user',
+          null,
+          'linear',
+          { type: 'http', url: 'https://mcp.linear.app/mcp' },
+          configDir === null
+            ? '/home/.claude.json'
+            : join(configDir, '.claude.json'),
+        ),
+      ]),
+    );
+    const store = new McpServerStoreService({
+      root: tempDir('mcp-discovery-root-'),
+    });
+    await store
+      .files(null)
+      .write(
+        'linear',
+        registryFile('linear', [
+          { cli: 'claude', profile: null, scope: 'user', name: 'linear' },
+        ]),
+        { approve: true },
+      );
+    const discovery = new McpDiscoveryService(
+      fakeRegistry({ claude }),
+      fakeProjects([]),
+      store,
+      fakeSettings([]),
+    );
+
+    const { servers } = await discovery.list([
+      { agentKind: 'claude', dir: work },
+    ]);
+
+    expect(servers).toHaveLength(1);
+    expect(servers[0]).toMatchObject({ name: 'linear', nameTaken: false });
+    expect(servers[0]?.sources.map((s) => [s.profile, s.moved])).toEqual([
+      [null, true],
+      [work, false],
+    ]);
+  });
+
+  it('reads a profile the request names, as well as the default config', async () => {
     const claude = fakeAdapter(({ configDir }) =>
       answer(
         configDir === null
@@ -352,9 +418,9 @@ describe('McpDiscoveryService', () => {
       fakeSettings([{ agent: 'claude', dir: '/profiles/work', name: 'Work' }]),
     );
 
-    const billing = (await discovery.list()).servers.find(
-      (s) => s.name === 'billing',
-    );
+    const billing = (
+      await discovery.list([{ agentKind: 'claude', dir: '/profiles/work' }])
+    ).servers.find((s) => s.name === 'billing');
 
     expect(billing?.sources).toEqual([
       expect.objectContaining({
@@ -396,8 +462,8 @@ describe('McpDiscoveryService', () => {
       fakeSettings([]),
     );
 
-    expect((await discovery.list()).servers).toEqual([]);
-    const { candidates } = await discovery.candidates();
+    expect((await discovery.list([])).servers).toEqual([]);
+    const { candidates } = await discovery.candidates([]);
     expect(candidates.find((c) => c.name === 'linear')?.moved).toBe(true);
   });
 
@@ -435,7 +501,7 @@ describe('McpDiscoveryService', () => {
       fakeSettings([]),
     );
 
-    const [db] = (await discovery.list()).servers;
+    const [db] = (await discovery.list([])).servers;
     expect(db).toMatchObject({ name: 'db', nameTaken: true });
   });
 
@@ -465,7 +531,7 @@ describe('McpDiscoveryService', () => {
       fakeSettings([]),
     );
 
-    const listed = await discovery.list();
+    const listed = await discovery.list([]);
 
     expect(listed.servers.map((s) => s.name)).toEqual(['linear']);
     expect(listed.unreadable).toEqual(

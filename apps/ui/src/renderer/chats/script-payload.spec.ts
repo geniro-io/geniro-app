@@ -361,6 +361,47 @@ describe('singleCallOf', () => {
       'x',
       '{ a: "geniro.y(); // no" }',
     ],
+    [
+      'const WT = "/x";\nreturn await geniro.call_agent({ agent: "middle", message: `Work in ${WT}; don\'t stop // ok` });',
+      'call_agent',
+      '{ agent: "middle", message: `Work in ${WT}; don\'t stop // ok` }',
+    ],
+    [
+      'const description = `## Title\n\nLine one; "quoted" // kept`;\nreturn await geniro.create_task({ title: \'T\', description }).then((r) => r.key);',
+      'create_task',
+      "{ title: 'T', description }",
+    ],
+    [
+      "const c = await geniro.create_task({ title: 'T' });\nreturn c.key ?? c;",
+      'create_task',
+      "{ title: 'T' }",
+    ],
+    [
+      "const r = await geniro.call_agent({ agent: 'middle' });\nreturn r.key;",
+      'call_agent',
+      "{ agent: 'middle' }",
+    ],
+    [
+      "const opts = { agent: 'middle', tags: ['a', 1, null, true] };\nreturn await geniro.call_agent({ ...opts });",
+      'call_agent',
+      '{ ...opts }',
+    ],
+    [
+      'let n = 2;\nreturn await geniro.list_tasks({ limit: n });',
+      'list_tasks',
+      '{ limit: n }',
+    ],
+    ['return await geniro.list_tasks({}).then((t) => t);', 'list_tasks', '{}'],
+    [
+      'const r = await geniro.list_tasks({}).then((x) => x.items);\nreturn r.items ?? r;',
+      'list_tasks',
+      '{}',
+    ],
+    [
+      'return await geniro.x({ m: `hi ${user.name}` });',
+      'x',
+      '{ m: `hi ${user.name}` }',
+    ],
   ])('reads %j as one call to %s', (code, tool, arg) => {
     expect(singleCallOf(code)).toEqual({ tool, arg });
   });
@@ -368,7 +409,6 @@ describe('singleCallOf', () => {
   it.each([
     'const tasks = await geniro.list_tasks({});\nreturn tasks.filter((t) => t.open);',
     "await geniro.list_tasks({});\nconsole.log('done');",
-    'return await geniro.list_tasks({}).then((t) => t);',
     'if (x) { return await geniro.list_tasks({}); }',
     'await geniro.list_tasks({}); await geniro.list_tasks({});',
     'return await geniro.list_tasks({}) || [];',
@@ -379,9 +419,30 @@ describe('singleCallOf', () => {
     'return await geniro.x({})\n;\nfoo();',
     'return await geniro.x({}); // done',
     'return await geniro.x(1',
+    'const r = await geniro.list_tasks({});\nreturn r.filter((x) => x);',
+    'const r = await geniro.list_tasks({});\nreturn r.key ?? other;',
+    'return await geniro.list_tasks({}).then((t) => t.filter((x) => x.open));',
+    'for (const id of ids) await geniro.goals({ id });',
+    'return await geniro.x({ m: `${a + b}` });',
+    'return await geniro.x({ m: `${f()}` });',
     'return 1',
   ])(
     'leaves %j as a script of more than one call or with code around it',
+    (code) => {
+      expect(singleCallOf(code)).toBeNull();
+    },
+  );
+
+  it.each([
+    'const a = foo();\nreturn await geniro.list_tasks({});',
+    'const a = await geniro.list_projects({});\nreturn await geniro.list_tasks({});',
+    'const f = () => 1;\nreturn await geniro.list_tasks({});',
+    'const a = geniro.list_projects({});\nreturn await geniro.list_tasks({});',
+    'const n = 1 + 2;\nreturn await geniro.list_tasks({});',
+    'const a = 1; // note\nreturn await geniro.list_tasks({});',
+    'const s = `n=${a + b}`;\nreturn await geniro.list_tasks({});',
+  ])(
+    'leaves %j as a script: a declaration holds a call, an await, a function, an operator, a comment or code in a substitution',
     (code) => {
       expect(singleCallOf(code)).toBeNull();
     },

@@ -205,7 +205,7 @@ describe('Criterion 3 — one call with other code around it stays a script card
   it.each([
     'const tasks = await geniro.list_tasks({});\nreturn tasks.filter((t) => t.open);',
     "await geniro.list_tasks({});\nconsole.log('done');",
-    'return await geniro.list_tasks({}).then((tasks) => tasks);',
+    'return await geniro.list_tasks({}).then((tasks) => tasks.filter((t) => t.open));',
     'if (true) { return await geniro.list_tasks({}); }',
   ])('keeps %j as a script card', (code) => {
     const scripted = [

@@ -1,6 +1,11 @@
-import { createContext, useContext, useMemo, useRef, useState } from 'react';
+import { createContext, useContext, useMemo, useRef } from 'react';
 
-import type { SaveStateKind } from '../components/save-state';
+import {
+  type LiveValue,
+  useLiveValue,
+  useOwnLiveValue,
+} from '../components/live-value';
+import { SaveState, type SaveStateKind } from '../components/save-state';
 import { useLatestCallback } from '../components/use-latest-callback';
 
 export interface SettingsSave {
@@ -25,15 +30,27 @@ export function useSettingsSave(): SettingsSave {
   return useContext(SettingsSaveContext);
 }
 
-export interface SettingsSaveState {
+export interface SettingsSaveFacts {
   /** `null` until the first write of this visit. */
   kind: SaveStateKind | null;
   message: string | null;
   /** Why the latest write failed, in words for the save state; `null` when unknown. */
   reason: string | null;
   retry: (() => void) | null;
+}
+
+export interface SettingsSaveState {
+  /** Read by SettingsSaveStateView alone, so a write redraws that line and no other. */
+  facts: LiveValue<SettingsSaveFacts>;
   save: SettingsSave;
 }
+
+const NO_FACTS: SettingsSaveFacts = {
+  kind: null,
+  message: null,
+  reason: null,
+  retry: null,
+};
 
 const READ_ONLY_CODE = /\b(?:EACCES|EPERM|EROFS)\b/;
 
@@ -52,9 +69,7 @@ export function saveFailureReason(message: string | null): string | null {
  * keeps what Retry runs — its `again`, or else the write itself.
  */
 export function useSettingsSaveState(): SettingsSaveState {
-  const [kind, setKind] = useState<SaveStateKind | null>(null);
-  const [message, setMessage] = useState<string | null>(null);
-  const [failed, setFailed] = useState<(() => void) | null>(null);
+  const facts = useOwnLiveValue<SettingsSaveFacts>(NO_FACTS);
   const latest = useRef(0);
   const track = useLatestCallback(
     async (
@@ -62,21 +77,27 @@ export function useSettingsSaveState(): SettingsSaveState {
       again?: () => void,
     ): Promise<void> => {
       const ticket = ++latest.current;
-      setKind('saving');
-      setMessage(null);
+      facts.set((held) => ({
+        ...held,
+        kind: 'saving',
+        message: null,
+        reason: null,
+      }));
       try {
         await write();
         if (ticket === latest.current) {
-          setKind('saved');
-          setFailed(null);
+          facts.set((held) => ({ ...held, kind: 'saved', retry: null }));
         }
       } catch (err) {
         if (ticket === latest.current) {
-          setKind('error');
-          setMessage(err instanceof Error ? err.message : String(err));
-          setFailed(
-            () => again ?? (() => void track(write).catch(() => undefined)),
-          );
+          const message = err instanceof Error ? err.message : String(err);
+          facts.set((held) => ({
+            ...held,
+            kind: 'error',
+            message,
+            reason: saveFailureReason(message),
+            retry: again ?? (() => void track(write).catch(() => undefined)),
+          }));
         }
         throw err;
       }
@@ -84,14 +105,24 @@ export function useSettingsSaveState(): SettingsSaveState {
     [],
   );
   const save = useMemo<SettingsSave>(() => ({ track }), [track]);
-  const retry = useLatestCallback((): void => {
-    failed?.();
-  }, [failed]);
-  return {
-    kind,
-    message,
-    reason: saveFailureReason(message),
-    retry: failed === null ? null : retry,
-    save,
-  };
+  return { facts, save };
+}
+
+/** The page's save state, drawn from its store alone. */
+export function SettingsSaveStateView({
+  facts,
+}: {
+  facts: LiveValue<SettingsSaveFacts>;
+}): React.JSX.Element | null {
+  const { kind, reason, retry } = useLiveValue(facts);
+  if (kind === null) {
+    return null;
+  }
+  return (
+    <SaveState
+      state={kind}
+      onRetry={retry ?? undefined}
+      errorReason={reason ?? undefined}
+    />
+  );
 }

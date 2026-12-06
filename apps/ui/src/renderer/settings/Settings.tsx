@@ -54,7 +54,6 @@ import { InstructionPreview } from '../components/instruction-preview';
 import { LiveInput } from '../components/live-text-fields';
 import { useLiveValueFact, useOwnLiveValue } from '../components/live-value';
 import { PAGE_BODY_SCROLL, PageHeader } from '../components/page-header';
-import { SaveState } from '../components/save-state';
 import { SettingsGroup, SettingsGroups } from '../components/settings-group';
 import { SettingsPanel, SettingsPanelRow } from '../components/settings-panel';
 import { ShortcutsDialog } from '../components/shortcuts-dialog';
@@ -124,7 +123,11 @@ import {
   settingRow,
 } from './settings-catalog';
 import { SettingsNav } from './settings-nav';
-import { SettingsSaveContext, useSettingsSaveState } from './settings-save';
+import {
+  SettingsSaveContext,
+  SettingsSaveStateView,
+  useSettingsSaveState,
+} from './settings-save';
 import {
   SECTION_LABEL,
   SECTION_LEAD,
@@ -350,14 +353,7 @@ export function Settings({
     ...(remoteAccessOn ? { 'remote-access': 'On' } : {}),
   };
   const saveState = useSettingsSaveState();
-  const headerSaveState =
-    saveState.kind === null ? null : (
-      <SaveState
-        state={saveState.kind}
-        onRetry={saveState.retry ?? undefined}
-        errorReason={saveState.reason ?? undefined}
-      />
-    );
+  const headerSaveState = <SettingsSaveStateView facts={saveState.facts} />;
   const [searchQuery, setSearchQuery] = useState('');
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
   const searchResults = useMemo(

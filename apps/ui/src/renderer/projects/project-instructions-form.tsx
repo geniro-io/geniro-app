@@ -1,5 +1,11 @@
 import { Plus } from 'lucide-react';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import {
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from 'react';
 
 import type {
   InstructionBlockSize,
@@ -35,6 +41,7 @@ import {
   newProjectBlock,
   projectBlockIssues,
 } from './project-instruction-blocks';
+import type { ProjectInstructionSizesState } from './use-project-instruction-sizes';
 
 // TWIN: PROJECT_DESCRIPTION_MAX in apps/daemon/src/v1/projects/projects.types.ts.
 const DESCRIPTION_MAX = 2000;
@@ -75,13 +82,40 @@ function isDrift(err: unknown): boolean {
   );
 }
 
+const tokensOf = (
+  texts: Texts,
+  blocks: ReadonlyMap<string, InstructionBlockSize> | null,
+): number =>
+  texts.blocks.reduce(
+    (sum, block) => sum + (blocks?.get(block.id)?.approxTokens ?? 0),
+    0,
+  );
+
+/** The blocks' total tokens: redrawn when the texts or the measurement change. */
+function useBlockTokens(
+  store: LiveValue<Texts>,
+  sizes: LiveValue<ProjectInstructionSizesState>,
+): number {
+  return useSyncExternalStore(
+    (listener) => {
+      const offTexts = store.subscribe(listener);
+      const offSizes = sizes.subscribe(listener);
+      return () => {
+        offTexts();
+        offSizes();
+      };
+    },
+    () => tokensOf(store.get(), sizes.get().blocks),
+  );
+}
+
 /** One block's row, subscribed to its own fields: typing in it redraws this row alone. */
 function LiveBlockCard({
   store,
   id,
   index,
   projectName,
-  size,
+  sizes,
   onEdit,
   onRemove,
 }: {
@@ -89,7 +123,7 @@ function LiveBlockCard({
   id: string;
   index: number;
   projectName: string;
-  size: InstructionBlockSize | undefined;
+  sizes: LiveValue<ProjectInstructionSizesState>;
   onEdit: (
     blockId: string,
     patch: Partial<Omit<ProjectInstructionBlock, 'id'>>,
@@ -104,6 +138,7 @@ function LiveBlockCard({
     store,
     (texts) => texts.blocks.find((block) => block.id === id)?.text ?? '',
   );
+  const size = useLiveValueFact(sizes, (state) => state.blocks?.get(id));
   const issueList = useLiveValueFact(store, (texts) =>
     JSON.stringify(projectBlockIssues(texts.blocks).get(id) ?? []),
   );
@@ -143,7 +178,7 @@ function LiveBlockCard({
 export function ProjectInstructionsForm({
   project,
   api,
-  blockSizes = null,
+  sizes,
   flushRef,
   actionsRef,
   onStatus,
@@ -152,8 +187,8 @@ export function ProjectInstructionsForm({
   /** The daemon's latest copy, adopted whenever no edit is waiting on it. */
   project: ProjectDto;
   api: DaemonApis['projects'] | null;
-  /** Each saved block's measured size, by block id; null before a measurement lands. */
-  blockSizes?: ReadonlyMap<string, InstructionBlockSize> | null;
+  /** The project's measured instruction sizes: each block's own figure, and the total. */
+  sizes: LiveValue<ProjectInstructionSizesState>;
   /** Set to a write of whatever is typed and not yet saved, for the page's chat to run before it sends. */
   flushRef?: React.RefObject<(() => Promise<unknown>) | null>;
   /** Set to the page header's reload and retry. */
@@ -325,12 +360,8 @@ export function ProjectInstructionsForm({
     texts.blocks.map((block) => block.id).join('\n'),
   );
   const ids = blockIds === '' ? [] : blockIds.split('\n');
-  const tokens = useLiveValueFact(store, (texts) =>
-    texts.blocks.reduce(
-      (sum, block) => sum + (blockSizes?.get(block.id)?.approxTokens ?? 0),
-      0,
-    ),
-  );
+  const tokens = useBlockTokens(store, sizes);
+  const measured = useLiveValueFact(sizes, (state) => state.blocks !== null);
 
   return (
     <div className="flex flex-col gap-5">
@@ -406,7 +437,7 @@ export function ProjectInstructionsForm({
           <span className="type-group-title">Instructions</span>
           <span className="text-[12px]/[16px] text-hint tabular-nums">
             {ids.length === 1 ? '1 block' : `${ids.length} blocks`}
-            {blockSizes === null ? null : ` · ~${formatTokens(tokens)} tokens`}
+            {measured ? ` · ~${formatTokens(tokens)} tokens` : null}
           </span>
           <div className="ml-auto flex shrink-0 items-center gap-[8px]">
             <Button
@@ -437,7 +468,7 @@ export function ProjectInstructionsForm({
               id={id}
               index={index}
               projectName={project.name}
-              size={blockSizes?.get(id)}
+              sizes={sizes}
               onEdit={editBlock}
               onRemove={removeBlock}
             />

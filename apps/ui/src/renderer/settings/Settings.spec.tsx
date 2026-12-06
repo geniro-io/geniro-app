@@ -1635,6 +1635,29 @@ describe('Settings instructions — typing redraws the field, not the screen', (
       vi.useRealTimers();
     }
   });
+
+  it('leaves the screen alone once the text is saved, and only the save state changes', async () => {
+    vi.useFakeTimers();
+    try {
+      await mount('instructions');
+      await typeIntoField('#settings-custom-instructions', 'abcd');
+      const before = renders.panel;
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(1000);
+      });
+      expect(geniro.updateSettings).toHaveBeenCalledWith({
+        customInstructions: 'abcd',
+      });
+      expect(
+        document.body
+          .querySelector('[data-slot="save-state"]')
+          ?.getAttribute('data-state'),
+      ).toBe('saved');
+      expect(renders.panel).toBe(before);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 });
 
 describe('Settings — Geniro tools', () => {

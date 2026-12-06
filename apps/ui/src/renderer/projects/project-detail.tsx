@@ -22,6 +22,11 @@ import { projectColorsOf } from '../command-center/project-colors';
 import { InheritedTag } from '../components/inherited-tag';
 import { InlineRenameInput } from '../components/inline-rename-input';
 import { LessonsGroup, ownLessonsValue } from '../components/lessons-group';
+import {
+  type LiveValue,
+  useLiveValue,
+  useOwnLiveValue,
+} from '../components/live-value';
 import { PAGE_BODY_SCROLL, PageHeader } from '../components/page-header';
 import { SaveState, type SaveStateKind } from '../components/save-state';
 import { SettingsGroup } from '../components/settings-group';
@@ -154,6 +159,45 @@ function QueueFigure({
   );
 }
 
+interface ProjectSaveStatus {
+  status: 'saving' | 'saved' | 'error';
+  drifted: boolean;
+}
+
+/** The header's save state, subscribed alone: a save redraws this line, not the page. */
+function ProjectSaveState({
+  store,
+  chatWorking,
+  elsewhere,
+  onRetry,
+  onReload,
+  onOpenChat,
+}: {
+  store: LiveValue<ProjectSaveStatus>;
+  chatWorking: boolean;
+  elsewhere: boolean;
+  onRetry: () => void;
+  onReload: () => void;
+  onOpenChat: (() => void) | undefined;
+}): React.JSX.Element {
+  const { status, drifted } = useLiveValue(store);
+  const state: SaveStateKind = chatWorking
+    ? 'chat-working'
+    : drifted || elsewhere
+      ? 'changed-elsewhere'
+      : status;
+  return (
+    <SaveState
+      state={state}
+      chatWorkingLabel="The project chat is changing it"
+      elsewhereLabel="Changed elsewhere"
+      onRetry={onRetry}
+      onReload={onReload}
+      onOpenChat={onOpenChat}
+    />
+  );
+}
+
 /**
  * One project's page: its header with the save state and actions, a summary
  * line, then two tabs — Instructions, and Settings: who runs it (and how its
@@ -217,10 +261,14 @@ export function ProjectDetail({
     projectColorsOf(projects).find((entry) => entry.id === project.id)?.color ??
     null;
   const sample = useContext(PracticeSampleContext).projectId === project.id;
-  const [saveStatus, setSaveStatus] = useState<'saving' | 'saved' | 'error'>(
-    'saved',
-  );
-  const [drifted, setDrifted] = useState(false);
+  const saveStatus = useOwnLiveValue<ProjectSaveStatus>({
+    status: 'saved',
+    drifted: false,
+  });
+  const setStatus = (status: ProjectSaveStatus['status']): void =>
+    saveStatus.set((held) =>
+      held.status === status ? held : { ...held, status },
+    );
   const [overlayReload, setOverlayReload] = useState<
     (() => Promise<void>) | null
   >(null);
@@ -243,13 +291,15 @@ export function ProjectDetail({
       return;
     }
     if (next === 'drift') {
-      setDrifted(true);
+      saveStatus.set((held) =>
+        held.drifted ? held : { ...held, drifted: true },
+      );
       return;
     }
-    if (next === 'saved') {
-      setDrifted(false);
-    }
-    setSaveStatus(next);
+    saveStatus.set((held) => ({
+      status: next,
+      drifted: next === 'saved' ? false : held.drifted,
+    }));
   }, []);
 
   const patchProject = useLatestCallback(
@@ -257,16 +307,16 @@ export function ProjectDetail({
       if (apis === null) {
         return;
       }
-      setSaveStatus('saving');
+      setStatus('saving');
       try {
         await apis.projects.updateProject({
           projectId: project.id,
           updateProjectDto: patch,
         });
-        setSaveStatus('saved');
+        setStatus('saved');
         onChanged();
       } catch (err: unknown) {
-        setSaveStatus('error');
+        setStatus('error');
         onError(describeDaemonError(err));
       }
     },
@@ -277,13 +327,13 @@ export function ProjectDetail({
     if (apis === null) {
       return;
     }
-    setSaveStatus('saving');
+    setStatus('saving');
     try {
       await apis.projects.rearmProjectAutopilot({ projectId: project.id });
-      setSaveStatus('saved');
+      setStatus('saved');
       onChanged();
     } catch (err: unknown) {
-      setSaveStatus('error');
+      setStatus('error');
       onError(describeDaemonError(err));
     }
   }, [apis, project.id, onChanged, onError]);
@@ -358,12 +408,6 @@ export function ProjectDetail({
     }
   }, [apis, project.id, projectChat.refresh, onOpenThread, onError]);
 
-  const saveView: SaveStateKind = chatWorking
-    ? 'chat-working'
-    : drifted || overlayReload !== null
-      ? 'changed-elsewhere'
-      : saveStatus;
-
   const knowledgeCounts = useKnowledgeCounts(apis, client);
   const placed = knowledgeCounts?.places.find(
     (row) => row.place === projectPlace(project.id),
@@ -373,16 +417,16 @@ export function ProjectDetail({
   const placedWaiting = placed?.waiting ?? 0;
 
   const saveStateNode = (
-    <SaveState
-      state={saveView}
-      chatWorkingLabel="The project chat is changing it"
-      elsewhereLabel="Changed elsewhere"
+    <ProjectSaveState
+      store={saveStatus}
+      chatWorking={chatWorking}
+      elsewhere={overlayReload !== null}
       onRetry={() => instructionsActions.current?.retry()}
       onReload={() => {
         if (overlayReload !== null) {
           void overlayReload();
         }
-        if (drifted) {
+        if (saveStatus.get().drifted) {
           void instructionsActions.current?.reload();
         }
       }}
@@ -514,17 +558,13 @@ export function ProjectDetail({
             <ProjectInstructionsForm
               project={project}
               api={apis?.projects ?? null}
-              blockSizes={instructionSizes.blocks}
+              sizes={instructionSizes}
               flushRef={instructionsFlush}
               actionsRef={instructionsActions}
               onStatus={formStatus}
               onError={onError}
             />
-            <ProjectInstructionSizes
-              agents={instructionSizes.agents}
-              loading={instructionSizes.loading}
-              error={instructionSizes.error}
-            />
+            <ProjectInstructionSizes sizes={instructionSizes} />
           </div>
 
           <div
@@ -629,7 +669,7 @@ export function ProjectDetail({
               projects={projects}
               agentsApi={apis?.agents ?? null}
               sources={sources}
-              onSaved={() => setSaveStatus('saved')}
+              onSaved={() => setStatus('saved')}
               onError={onError}
             />
 

@@ -20,6 +20,7 @@ import {
   parseTaskChanged,
   parseThreadMessagesChanged,
   parseUsageRecorded,
+  RESYNC_AFTER_HIDDEN_MS,
 } from './daemon-client';
 
 // A fake Socket.IO socket whose 'connect' handler and onAny dispatcher the test
@@ -31,6 +32,7 @@ const mocks = vi.hoisted(() => {
   };
   const emit = vi.fn();
   const close = vi.fn();
+  const connect = vi.fn();
   const engineClose = vi.fn();
   const socket = {
     connected: false,
@@ -44,12 +46,14 @@ const mocks = vi.hoisted(() => {
     },
     emit,
     close,
+    connect,
   };
   return {
     handlers,
     ref,
     emit,
     close,
+    connect,
     engineClose,
     socket,
     io: vi.fn(() => socket),
@@ -92,6 +96,7 @@ beforeEach(() => {
   remote.paired = false;
   mocks.emit.mockClear();
   mocks.close.mockClear();
+  mocks.connect.mockClear();
   mocks.engineClose.mockClear();
   mocks.io.mockClear();
   mocks.socket.connected = false;
@@ -207,6 +212,110 @@ describe('DaemonClient', () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+
+  describe('resync after a silent connection', () => {
+    function stubPage(): {
+      window: EventTarget;
+      document: EventTarget & { hidden: boolean };
+    } {
+      const page = new EventTarget();
+      const doc = Object.assign(new EventTarget(), { hidden: false });
+      vi.stubGlobal('window', page);
+      vi.stubGlobal('document', doc);
+      return { window: page, document: doc };
+    }
+
+    function hideThenShow(
+      doc: EventTarget & { hidden: boolean },
+      hiddenForMs: number,
+    ): void {
+      doc.hidden = true;
+      doc.dispatchEvent(new Event('visibilitychange'));
+      vi.setSystemTime(Date.now() + hiddenForMs);
+      doc.hidden = false;
+      doc.dispatchEvent(new Event('visibilitychange'));
+    }
+
+    function connectedClient(): { client: DaemonClient; reconnects: number[] } {
+      const client = new DaemonClient(handle, {});
+      const reconnects: number[] = [];
+      client.onReconnect(() => reconnects.push(1));
+      client.connect();
+      fireConnect();
+      return { client, reconnects };
+    }
+
+    beforeEach(() => {
+      vi.useFakeTimers();
+    });
+
+    afterEach(() => {
+      vi.useRealTimers();
+      vi.unstubAllGlobals();
+    });
+
+    it('fires the reconnect listeners once when the page returns after the threshold', () => {
+      const page = stubPage();
+      const { reconnects } = connectedClient();
+      hideThenShow(page.document, RESYNC_AFTER_HIDDEN_MS);
+      expect(reconnects).toHaveLength(1);
+      expect(mocks.connect).not.toHaveBeenCalled();
+    });
+
+    it('does nothing when the page was hidden for less than the threshold', () => {
+      const page = stubPage();
+      const { reconnects } = connectedClient();
+      hideThenShow(page.document, RESYNC_AFTER_HIDDEN_MS - 1);
+      expect(reconnects).toHaveLength(0);
+      expect(mocks.connect).not.toHaveBeenCalled();
+    });
+
+    it('reconnects a disconnected socket on online and leaves the listeners to the connect path', () => {
+      const page = stubPage();
+      const { reconnects } = connectedClient();
+      mocks.socket.connected = false;
+      page.window.dispatchEvent(new Event('online'));
+      expect(mocks.connect).toHaveBeenCalledTimes(1);
+      expect(reconnects).toHaveLength(0);
+    });
+
+    it('fires one resync for an online event and a visibility return together', () => {
+      const page = stubPage();
+      const { reconnects } = connectedClient();
+      hideThenShow(page.document, RESYNC_AFTER_HIDDEN_MS);
+      page.window.dispatchEvent(new Event('online'));
+      expect(reconnects).toHaveLength(1);
+    });
+
+    it('does not resync while the document is hidden', () => {
+      const page = stubPage();
+      const { reconnects } = connectedClient();
+      page.document.hidden = true;
+      page.window.dispatchEvent(new Event('online'));
+      expect(reconnects).toHaveLength(0);
+      expect(mocks.connect).not.toHaveBeenCalled();
+    });
+
+    it('does not resync before the first connect', () => {
+      const page = stubPage();
+      const client = new DaemonClient(handle, {});
+      const reconnects: number[] = [];
+      client.onReconnect(() => reconnects.push(1));
+      client.connect();
+      page.window.dispatchEvent(new Event('online'));
+      expect(reconnects).toHaveLength(0);
+      expect(mocks.connect).not.toHaveBeenCalled();
+    });
+
+    it('stops listening once the client is closed', () => {
+      const page = stubPage();
+      const { client, reconnects } = connectedClient();
+      client.close();
+      page.window.dispatchEvent(new Event('online'));
+      hideThenShow(page.document, RESYNC_AFTER_HIDDEN_MS);
+      expect(reconnects).toHaveLength(0);
+    });
   });
 
   it('stops re-joining a room that was left', async () => {

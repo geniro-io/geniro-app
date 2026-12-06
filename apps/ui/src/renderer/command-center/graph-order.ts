@@ -98,5 +98,8 @@ export function workingThreadsInGraphOrder(
     orders,
   )
     .flatMap((block) => block.threads)
-    .filter((thread) => isWorkingThread(thread.view));
+    .filter(
+      (thread) =>
+        isWorkingThread(thread.view) || thread.view.status === 'monitoring',
+    );
 }

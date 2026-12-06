@@ -248,6 +248,7 @@ const noteVariants = cva('m-0 min-w-0 text-xs break-words', {
       blocked: 'text-destructive',
       question: 'text-warning',
       working: 'text-muted-foreground',
+      monitoring: 'text-muted-foreground',
       quiet: 'text-muted-foreground',
       inactive: 'text-muted-foreground',
       done: 'text-muted-foreground',

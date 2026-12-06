@@ -9,6 +9,7 @@ import {
   isSettledRunStatus,
   isWorkingRunStatus,
   RUN_STATUS_META,
+  runRowStatus,
   type RunStatusKind,
 } from './run-status';
 
@@ -514,6 +515,57 @@ describe('a monitor still running after its turn', () => {
   it('is neither settled nor working', () => {
     expect(isSettledRunStatus('monitoring')).toBe(false);
     expect(isWorkingRunStatus('monitoring')).toBe(false);
+  });
+});
+
+describe('runRowStatus', () => {
+  const row = (over: Partial<Parameters<typeof runRowStatus>[0]> = {}) => ({
+    status: 'completed' as const,
+    awaiting: null,
+    holdingFor: 0,
+    shellsOpen: 0,
+    subagentsOut: 0,
+    monitorsOpen: 0,
+    ...over,
+  });
+
+  it('reads a finished run with only a monitor out as monitoring', () => {
+    expect(runRowStatus(row({ monitorsOpen: 1 }))).toBe('monitoring');
+  });
+
+  it('reads a finished run with nothing out as completed', () => {
+    expect(runRowStatus(row())).toBe('completed');
+  });
+
+  it('lets a sub-agent out outrank the monitor', () => {
+    expect(runRowStatus(row({ monitorsOpen: 1, subagentsOut: 1 }))).toBe(
+      'running',
+    );
+  });
+
+  it('lets a held turn or an open command outrank the monitor', () => {
+    expect(runRowStatus(row({ monitorsOpen: 1, holdingFor: 1 }))).toBe('held');
+    expect(runRowStatus(row({ monitorsOpen: 1, shellsOpen: 1 }))).toBe('held');
+  });
+
+  it('puts an open question or approval over every working signal', () => {
+    for (const awaiting of ['question', 'approval'] as const) {
+      expect(
+        runRowStatus(
+          row({ awaiting, monitorsOpen: 1, subagentsOut: 1, holdingFor: 1 }),
+        ),
+      ).toBe('needs-input');
+    }
+  });
+
+  it('reads a running row as running', () => {
+    expect(runRowStatus(row({ status: 'running' }))).toBe('running');
+  });
+
+  it('keeps a failed run failed with a monitor out', () => {
+    expect(runRowStatus(row({ status: 'failed', monitorsOpen: 1 }))).toBe(
+      'failed',
+    );
   });
 });
 

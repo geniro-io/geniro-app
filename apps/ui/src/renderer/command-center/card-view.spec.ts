@@ -9,6 +9,7 @@ import {
 import {
   ATTENTION_ORDER,
   attentionOf,
+  BLOCK_ATTENTION_ORDER,
   IDLE_AFTER_DAYS,
   idleDaysOf,
   isWorkingThread,
@@ -54,6 +55,8 @@ function cardOf(
     awaitingReply?: boolean;
     lastAt?: number;
     activity?: string | null;
+    monitorsOpen?: number;
+    holdingFor?: number;
   } = {},
 ): Parameters<typeof attentionOf>[0] {
   return {
@@ -61,6 +64,8 @@ function cardOf(
       status: over.status ?? 'completed',
       awaiting: over.awaiting ?? null,
       activity: over.activity ?? null,
+      monitorsOpen: over.monitorsOpen ?? 0,
+      holdingFor: over.holdingFor ?? 0,
       lastActivityAt: new Date(over.lastAt ?? NOW - HOUR).toISOString(),
       createdAt: new Date(NOW - 30 * DAY).toISOString(),
     },
@@ -83,6 +88,21 @@ describe('attentionOf', () => {
   it('puts a running thread among the working', () => {
     expect(
       attentionOf(cardOf({ column: 'working', status: 'running' }), NOW),
+    ).toBe('working');
+  });
+
+  it('puts a finished thread with only monitors out in the working column among the monitoring', () => {
+    expect(
+      attentionOf(cardOf({ column: 'working', monitorsOpen: 1 }), NOW),
+    ).toBe('monitoring');
+  });
+
+  it('keeps a thread in the working column with a sub-agent or a held turn among the working', () => {
+    expect(
+      attentionOf(
+        cardOf({ column: 'working', monitorsOpen: 1, holdingFor: 1 }),
+        NOW,
+      ),
     ).toBe('working');
   });
 
@@ -148,6 +168,17 @@ describe('ATTENTION_ORDER', () => {
   it('ends with the finished threads', () => {
     expect(ATTENTION_ORDER[ATTENTION_ORDER.length - 1]).toBe('done');
   });
+
+  it('stands monitoring right after working', () => {
+    expect(
+      ATTENTION_ORDER.indexOf('monitoring') -
+        ATTENTION_ORDER.indexOf('working'),
+    ).toBe(1);
+    expect(BLOCK_ATTENTION_ORDER.slice(0, 2)).toEqual([
+      'working',
+      'monitoring',
+    ]);
+  });
 });
 
 describe('orderByAttention', () => {
@@ -177,6 +208,15 @@ describe('orderByAttention', () => {
       'middle-start',
       'old-start-just-spoke',
     ]);
+  });
+
+  it('stands monitoring threads newest started first, whichever spoke last', () => {
+    expect(
+      orderByAttention([
+        entry('old-start-just-spoke', 'monitoring', 0, 9),
+        entry('new-start-quiet-a-while', 'monitoring', 2, 1),
+      ]).map((item) => item.id),
+    ).toEqual(['new-start-quiet-a-while', 'old-start-just-spoke']);
   });
 
   it('keeps working threads started at the same moment in one fixed order, whichever spoke last', () => {
@@ -247,21 +287,24 @@ describe('statusTextOf', () => {
     );
     expect(
       statusTextOf(card({ awaiting: 'approval' }), 'waiting', 'blocked'),
-    ).toBe('Needs approval');
+    ).toBe('Needs your approval');
     expect(
       statusTextOf(card({ awaiting: 'question' }), 'waiting', 'question'),
-    ).toBe('Question for you');
+    ).toBe('Needs your answer');
     expect(statusTextOf(card({ awaitingReply: true }), 'idle', 'working')).toBe(
       'Awaiting reply',
     );
     expect(
       statusTextOf(
-        card({ awaitingReply: true, column: 'working' }),
+        card({ awaitingReply: true, column: 'working', status: 'running' }),
         'working',
         'working',
       ),
     ).toBe('Working');
-    expect(statusTextOf(card({}), 'idle', 'quiet')).toBe('Idle');
+    expect(statusTextOf(card({}), 'idle', 'quiet')).toBe('Done');
+    expect(statusTextOf(card({ status: 'cancelled' }), 'idle', 'quiet')).toBe(
+      'Stopped',
+    );
   });
 
   it('says what a working thread waits on when its agent only waits, as the sidebar does', () => {
@@ -302,6 +345,47 @@ const boardCard = (project: { id: string; name: string } | null) =>
     activity: null,
     report: null,
   }) as unknown as Parameters<typeof threadCardViewOf>[0];
+
+describe('threadCardViewOf — a run live in the working column', () => {
+  const live = (over: Parameters<typeof cardOf>[0]) => {
+    const base = boardCard(null);
+    const small = cardOf({ column: 'working', ...over });
+    return {
+      ...base,
+      run: { ...base.run, ...small.run },
+      column: small.column,
+    };
+  };
+  const viewOf = (over: Parameters<typeof cardOf>[0]) =>
+    threadCardViewOf(live(over), null, [], new Map(), NOW);
+
+  it('reads a finished run with only monitors out as on a monitor', () => {
+    const view = viewOf({ monitorsOpen: 1 });
+    expect(view).toMatchObject({
+      status: 'monitoring',
+      statusText: 'On a monitor',
+      attention: 'monitoring',
+      glyph: 'monitoring',
+    });
+    expect(isWorkingThread(view)).toBe(false);
+    expect(viewOf({ monitorsOpen: 2 }).statusText).toBe('On 2 monitors');
+  });
+
+  it('reads a running run as working with the running glyph', () => {
+    expect(viewOf({ status: 'running' })).toMatchObject({
+      attention: 'working',
+      status: 'working',
+      glyph: 'running',
+    });
+  });
+
+  it('reads a held run as working with the held glyph', () => {
+    expect(viewOf({ holdingFor: 1 })).toMatchObject({
+      status: 'working',
+      glyph: 'held',
+    });
+  });
+});
 
 describe('threadCardViewOf — the run it names', () => {
   it('names the run the card is for', () => {

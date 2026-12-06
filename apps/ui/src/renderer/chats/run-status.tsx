@@ -296,6 +296,34 @@ export function displayRunStatus({
   return status;
 }
 
+/** What a run row carries about the run's live state, as the daemon publishes it for every run. */
+export type RunRowReading = Pick<
+  RunDto,
+  | 'status'
+  | 'awaiting'
+  | 'holdingFor'
+  | 'shellsOpen'
+  | 'subagentsOut'
+  | 'monitorsOpen'
+>;
+
+/**
+ * {@link displayRunStatus} read off the run row alone, for a surface that holds
+ * the row and no live plane — the command center's cards and counters — so it
+ * reads a thread exactly as the chat list's unfocused row does.
+ */
+export function runRowStatus(run: RunRowReading): RunStatusKind {
+  return displayRunStatus({
+    status: run.status,
+    streaming: false,
+    awaitingAnswer: run.awaiting !== null && run.awaiting !== undefined,
+    heldForBackgroundWork: (run.holdingFor ?? 0) > 0,
+    shellsRunning: (run.shellsOpen ?? 0) > 0,
+    subagentsOut: (run.subagentsOut ?? 0) > 0,
+    monitorsRunning: (run.monitorsOpen ?? 0) > 0,
+  });
+}
+
 /**
  * The sentence under a `needs-input` badge: which kind of answer the run is
  * waiting for.
@@ -309,10 +337,10 @@ export function displayRunStatus({
  */
 export function awaitingPhrase(kind: RowAwaiting): string {
   return kind === 'question'
-    ? 'waiting for your answer'
+    ? 'needs your answer'
     : kind === 'continue'
       ? 'waiting for you to continue it'
-      : 'waiting for approval';
+      : 'needs your approval';
 }
 
 /**
@@ -419,6 +447,64 @@ export function heldWaitPhrase(
 /** The phrase beside a `monitoring` badge. */
 export function monitoringPhrase(monitors: number): string {
   return monitors > 1 ? `on ${monitors} monitors` : 'on a monitor';
+}
+
+export function capitalised(text: string): string {
+  return text.length === 0 ? text : text[0]!.toUpperCase() + text.slice(1);
+}
+
+/** What a thread's status phrase is read from: its display status and what it waits on. */
+export interface ThreadStatusReading {
+  status: RunStatusKind;
+  awaiting?: RowAwaiting | null;
+  /** Background commands the run has open. */
+  commands?: number | null;
+  monitors?: number | null;
+  /** The daemon's activity phrase, which names a wait on sub-agents. */
+  activity?: string | null;
+}
+
+/**
+ * A thread's status in words — the chat header's pill and the command center's
+ * chip both say this, so one state never reads two ways on two screens. The
+ * chat list row says the same {@link awaitingPhrase} and {@link monitoringPhrase}
+ * lower-cased under its glyph.
+ */
+export function threadStatusPhrase({
+  status,
+  awaiting = null,
+  commands = 0,
+  monitors = 0,
+  activity = null,
+}: ThreadStatusReading): string {
+  switch (status) {
+    case 'needs-input':
+      return capitalised(awaitingPhrase(awaiting ?? 'question'));
+    case 'monitoring':
+      return capitalised(monitoringPhrase(monitors ?? 1));
+    case 'held':
+    case 'running': {
+      const open = commands ?? 0;
+      if (status === 'held' && open > 0) {
+        return `Waiting on ${open === 1 ? 'a command' : `${open} commands`}`;
+      }
+      return waitingStatusOf(activity) ?? 'Working';
+    }
+    case 'completed':
+      return 'Done';
+    case 'failed':
+      return 'Failed';
+    case 'cancelled':
+      return 'Stopped';
+    case 'pending':
+      return 'Pending';
+    case 'queued':
+      return 'Queued';
+    case 'untracked':
+      return 'Untracked';
+    case 'skipped':
+      return 'Skipped';
+  }
 }
 
 /**

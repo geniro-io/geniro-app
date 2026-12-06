@@ -12011,6 +12011,7 @@ export function Chats({
                             }
                             commandsRunning={activeRun.shellsOpen}
                             monitorsOpen={activeRun.monitorsOpen}
+                            activity={activeActivity}
                             archived={activeRunArchived}
                             onUnarchive={() =>
                               handleUnarchiveOpenRun(activeRun.id)

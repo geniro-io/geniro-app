@@ -28,6 +28,7 @@ import {
 } from './composer-shelf';
 import type { GoalsActions } from './goals-list';
 import { QueueSummary } from './queued-strip';
+import { threadStatusPhrase } from './run-status';
 import type { ShellRun } from './shell-activity';
 import type { AgentTaskRow } from './task-payload';
 import { TimelineChip } from './timeline-tab';
@@ -554,6 +555,97 @@ describe('ThreadPullRequestChips with groups', () => {
       document.querySelector('[data-slot="pull-request-group-name"]')!
         .textContent,
     ).toBe('Fix it');
+  });
+
+  it('counts the monitors a monitoring thread runs in its status words', async () => {
+    const el = mount(
+      <ThreadPullRequestChips
+        results={[]}
+        groups={[
+          {
+            id: 'a',
+            name: 'Many',
+            status: { status: 'monitoring', monitors: 3 },
+            results: [result(1, 'open')],
+          },
+          {
+            id: 'b',
+            name: 'Unknown count',
+            status: { status: 'monitoring' },
+            results: [result(2, 'open')],
+          },
+        ]}
+      />,
+    );
+    await press(el, 'thread-pull-requests');
+
+    expect(
+      [
+        ...document.querySelectorAll('[data-slot="pull-request-group-status"]'),
+      ].map((status) => status.textContent),
+    ).toEqual(['On 3 monitors', 'On a monitor']);
+  });
+
+  it('draws each thread’s own status beside its name, and none without one', async () => {
+    const el = mount(
+      <ThreadPullRequestChips
+        results={[]}
+        groups={[
+          {
+            id: 'a',
+            name: 'Monitored',
+            status: { status: 'monitoring' },
+            results: [result(1, 'open')],
+          },
+          {
+            id: 'b',
+            name: 'Done',
+            status: { status: 'completed' },
+            results: [result(2, 'open')],
+          },
+          {
+            id: 'c',
+            name: 'Unknown',
+            status: null,
+            results: [result(3, 'open')],
+          },
+          { id: 'd', name: 'Unset', results: [result(4, 'open')] },
+        ]}
+      />,
+    );
+    await press(el, 'thread-pull-requests');
+
+    const statuses = [
+      ...document.querySelectorAll<HTMLElement>(
+        '[data-slot="pull-request-group"]',
+      ),
+    ].map((group) =>
+      group.querySelector<HTMLElement>(
+        '[data-slot="pull-request-group-status"]',
+      ),
+    );
+    expect(statuses.map((s) => s?.dataset.status ?? null)).toEqual([
+      'monitoring',
+      'completed',
+      null,
+      null,
+    ]);
+    expect(statuses[0]!.textContent).toBe('On a monitor');
+    expect(statuses[1]!.textContent).toBe(
+      threadStatusPhrase({ status: 'completed' }),
+    );
+  });
+
+  it('draws nothing when every thread’s list is empty', () => {
+    const el = mount(
+      <ThreadPullRequestChips
+        results={[]}
+        groups={[
+          { id: 'a', name: 'A', status: { status: 'running' }, results: [] },
+        ]}
+      />,
+    );
+    expect(el.querySelector('[data-slot="thread-pull-requests"]')).toBeNull();
   });
 
   it('draws nothing when no thread has one', () => {

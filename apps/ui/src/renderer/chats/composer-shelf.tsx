@@ -46,6 +46,11 @@ import {
 import { formatClockTime, formatRelativeTime } from './relative-time';
 import { pullRequestOutcomeKey } from './run-outcome';
 import {
+  RunStatusIcon,
+  threadStatusPhrase,
+  type ThreadStatusReading,
+} from './run-status';
+import {
   SHELF_CHIP_WRAPPER_CLASS,
   SHELF_COUNTER_CLASS,
   SHELF_COUNTER_TRIGGER_CLASS,
@@ -387,6 +392,8 @@ function linesPhrase(
 export interface PullRequestGroup {
   id: string;
   name: string;
+  /** The thread's own status beside its name, in the words its chat header and command center card use — so its pull requests' CI is not read as the thread's state. */
+  status?: ThreadStatusReading | null;
   results: readonly PullRequestRefResult[];
 }
 
@@ -497,6 +504,17 @@ export function ThreadPullRequestChips({
                         title={group.name}>
                         {group.name}
                       </span>
+                      {group.status === null ||
+                      group.status === undefined ? null : (
+                        <span
+                          data-slot="pull-request-group-status"
+                          data-status={group.status.status}
+                          className="inline-flex shrink-0 items-center gap-1 self-center normal-case"
+                          title={`Thread: ${threadStatusPhrase(group.status)}`}>
+                          <RunStatusIcon status={group.status.status} />
+                          {threadStatusPhrase(group.status)}
+                        </span>
+                      )}
                       {open === 0 ? null : (
                         <span className="shrink-0 normal-case tabular-nums">
                           {open} open

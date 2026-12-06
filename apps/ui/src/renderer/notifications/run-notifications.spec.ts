@@ -248,13 +248,13 @@ describe('notificationBody', () => {
         { runId: 'a', kind: 'question', status: 'needs-input' },
         'question',
       ),
-    ).toBe('Waiting for your answer.');
+    ).toBe('Needs your answer.');
     expect(
       notificationBody(
         { runId: 'a', kind: 'question', status: 'needs-input' },
         'approval',
       ),
-    ).toBe('Waiting for approval.');
+    ).toBe('Needs your approval.');
   });
 
   it('falls back to a truthful vaguer line when the row says nothing', () => {

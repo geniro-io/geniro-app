@@ -2255,6 +2255,25 @@ describe('CommandCenter — the working tile on the canvas', () => {
     ]);
   }
 
+  it('reads a completed thread that only holds a monitor as on a monitor in the tile, not working', async () => {
+    const card = cardOf('run-m', 'p1', 'working') as {
+      run: Record<string, unknown>;
+    };
+    Object.assign(card.run, {
+      holdingFor: 0,
+      shellsOpen: 0,
+      subagentsOut: 0,
+      monitorsOpen: 1,
+    });
+    fakes.board = boardOf([card, cardOf('run-a', 'p1')]);
+    await renderPage();
+
+    expect(
+      container.querySelector('[data-slot="working-threads-tile-summary"]')!
+        .textContent,
+    ).toBe('1 on a monitor');
+  });
+
   it('keeps the state legend in the one header row, beside the Needs you and Timeline toggles', async () => {
     workingBoard();
     await renderPage();

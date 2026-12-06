@@ -9,6 +9,7 @@ import { useNarrowViewport } from '../components/use-narrow-viewport';
 import { plainMarkdownText } from './brief-text';
 import { type LiveValue, useLiveValue } from './live-value';
 import { formatDateTime, formatRelativeTime } from './relative-time';
+import { threadStatusPhrase } from './run-status';
 import {
   CallGlyph,
   MonitorGlyph,
@@ -33,7 +34,7 @@ export interface WorkingThread {
   runId: string;
   /** The thread as its node on the graph shows it. */
   identity: ThreadIdentity;
-  status: 'working' | 'waiting';
+  status: 'working' | 'monitoring' | 'waiting';
   lastMessage: string | null;
   /** When the thread last moved. */
   lastAt: string;
@@ -46,6 +47,11 @@ const GROUPS: readonly { status: ThreadStatus; title: string; rail: string }[] =
   [
     { status: 'waiting', title: 'Waiting on you', rail: 'border-warning/50' },
     { status: 'working', title: 'Working', rail: 'border-success/50' },
+    {
+      status: 'monitoring',
+      title: threadStatusPhrase({ status: 'monitoring' }),
+      rail: 'border-info/50',
+    },
   ];
 
 /**
@@ -73,11 +79,17 @@ function tileFace(thread: WorkingThread): AgentsTileFace {
 }
 
 function threadsSummary(threads: readonly WorkingThread[]): string {
-  const working = threads.filter((thread) => thread.status === 'working');
-  const waiting = threads.length - working.length;
+  const count = (status: ThreadStatus): number =>
+    threads.filter((thread) => thread.status === status).length;
+  const working = count('working');
+  const monitoring = count('monitoring');
+  const waiting = count('waiting');
   const words: string[] = [];
-  if (working.length > 0) {
-    words.push(`${working.length} working`);
+  if (working > 0) {
+    words.push(`${working} working`);
+  }
+  if (monitoring > 0) {
+    words.push(`${monitoring} on a monitor`);
   }
   if (waiting > 0) {
     words.push(`${waiting} waiting on you`);

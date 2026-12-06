@@ -881,11 +881,16 @@ export function CommandCenter({
     if (card.column !== 'working' && card.column !== 'waiting') {
       return [];
     }
+    const view = viewOf(card);
     return [
       workingThreadOf(
         card,
-        viewOf(card),
-        card.column === 'working' ? 'working' : 'waiting',
+        view,
+        card.column === 'waiting'
+          ? 'waiting'
+          : view.status === 'monitoring'
+            ? 'monitoring'
+            : 'working',
       ),
     ];
   });
@@ -957,7 +962,13 @@ export function CommandCenter({
     const card = cardOfRun.get(thread.id);
     return card === undefined
       ? []
-      : [workingThreadOf(card, thread.view, 'working')];
+      : [
+          workingThreadOf(
+            card,
+            thread.view,
+            thread.view.status === 'monitoring' ? 'monitoring' : 'working',
+          ),
+        ];
   });
   const contacts = Object.fromEntries(
     shown.map((card) => [

@@ -1598,6 +1598,8 @@ export function parseCommandCenterContact(
 }
 
 const JOIN_TIMEOUT_MS = 5_000;
+export const RESYNC_AFTER_HIDDEN_MS = 15_000;
+const RESYNC_COALESCE_MS = 2_000;
 
 interface JoinWaiter {
   resolve: () => void;
@@ -1696,6 +1698,9 @@ export class DaemonClient {
    */
   private readonly joinedRunIds = new Map<string, number>();
   private hasConnected = false;
+  private hiddenAt: number | null = null;
+  private lastResyncAt = Number.NEGATIVE_INFINITY;
+  private stopWatchingPage: (() => void) | null = null;
   /**
    * The runs this client has already had the window forget the browser of
    * because they were archived, so a later `runs_changed` naming the same
@@ -1720,6 +1725,7 @@ export class DaemonClient {
       auth: { token: this.handle.token },
     });
     this.socket = socket;
+    this.watchPage();
 
     socket.on('connect', () => {
       const isReconnect = this.hasConnected;
@@ -2432,9 +2438,65 @@ export class DaemonClient {
   }
 
   close(): void {
+    this.stopWatchingPage?.();
+    this.stopWatchingPage = null;
     this.rejectAllJoins('socket closed before joining run');
     this.socket?.close();
     this.socket = null;
+  }
+
+  private watchPage(): void {
+    this.stopWatchingPage?.();
+    this.stopWatchingPage = null;
+    if (
+      typeof window === 'undefined' ||
+      typeof window.addEventListener !== 'function' ||
+      typeof document === 'undefined'
+    ) {
+      return;
+    }
+    const onOnline = (): void => this.resync();
+    const onVisibility = (): void => {
+      if (document.hidden) {
+        this.hiddenAt ??= Date.now();
+        return;
+      }
+      const hiddenFor = this.hiddenAt === null ? 0 : Date.now() - this.hiddenAt;
+      this.hiddenAt = null;
+      if (hiddenFor >= RESYNC_AFTER_HIDDEN_MS) {
+        this.resync();
+      }
+    };
+    window.addEventListener('online', onOnline);
+    document.addEventListener('visibilitychange', onVisibility);
+    this.stopWatchingPage = () => {
+      window.removeEventListener('online', onOnline);
+      document.removeEventListener('visibilitychange', onVisibility);
+      this.hiddenAt = null;
+    };
+  }
+
+  /**
+   * A reconnect starts the replay through the socket's own `connect` path;
+   * a socket that still reads connected fires the listeners directly.
+   */
+  private resync(): void {
+    const socket = this.socket;
+    if (!socket || !this.hasConnected || document.hidden) {
+      return;
+    }
+    const now = Date.now();
+    if (now - this.lastResyncAt < RESYNC_COALESCE_MS) {
+      return;
+    }
+    this.lastResyncAt = now;
+    if (!socket.connected) {
+      socket.connect();
+      return;
+    }
+    for (const listener of this.reconnectListeners) {
+      listener();
+    }
   }
 
   private waitForJoin(

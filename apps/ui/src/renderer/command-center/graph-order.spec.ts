@@ -35,7 +35,12 @@ function thread(
     view: {
       ...view,
       attention,
-      status: attention === 'working' ? 'working' : 'idle',
+      status:
+        attention === 'working'
+          ? 'working'
+          : attention === 'monitoring'
+            ? 'monitoring'
+            : 'idle',
     },
   };
 }
@@ -127,6 +132,20 @@ describe('workingThreadsInGraphOrder', () => {
         workingThreadsInGraphOrder(threads, FIXTURE_PROJECTS, new Map(), {}),
       ),
     ).toEqual(['first', 'second', 'none']);
+  });
+
+  it('keeps a thread on a monitor beside the working ones and still leaves out the others', () => {
+    const threads = [
+      thread('monitor', A, '2026-01-04T00:00:00Z', 'monitoring'),
+      thread('working', A, '2026-01-03T00:00:00Z', 'working'),
+      thread('quiet', A, '2026-01-02T00:00:00Z', 'quiet'),
+      thread('done', A, '2026-01-01T00:00:00Z', 'done'),
+    ];
+    expect(
+      idsOf(
+        workingThreadsInGraphOrder(threads, FIXTURE_PROJECTS, new Map(), {}),
+      ),
+    ).toEqual(['working', 'monitor']);
   });
 
   it('stands the newest started first inside a block, whatever order the threads come in', () => {

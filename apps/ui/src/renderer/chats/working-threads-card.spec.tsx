@@ -123,6 +123,43 @@ describe('WorkingThreadsCard', () => {
     );
   });
 
+  it('lists a thread on a monitor under its own group and names it in the summary', async () => {
+    const el = render([
+      thread({ runId: 'a' }),
+      thread({ runId: 'b', status: 'monitoring' }),
+    ]);
+
+    expect(slot(el, 'working-threads-tile-summary')!.textContent).toBe(
+      '1 working · 1 on a monitor',
+    );
+    await openPanel(el);
+
+    const groups = Array.from(
+      el.querySelectorAll<HTMLElement>('[data-slot="working-threads-group"]'),
+    );
+    expect(groups.map((group) => group.dataset.status)).toEqual([
+      'working',
+      'monitoring',
+    ]);
+    expect(groups[1]!.querySelector('h3')!.textContent).toBe('On a monitor1');
+    expect(rowsOf(el).map((row) => row.dataset.run)).toEqual(['a', 'b']);
+  });
+
+  it('still draws the card for threads that are all on a monitor, not as working', () => {
+    const el = render([
+      thread({ runId: 'a', status: 'monitoring' }),
+      thread({ runId: 'b', status: 'monitoring' }),
+    ]);
+
+    expect(slot(el, 'working-threads-card')).not.toBeNull();
+    expect(slot(el, 'working-threads-tile-summary')!.textContent).toBe(
+      '2 on a monitor',
+    );
+    expect(
+      el.querySelector('[data-activity]')!.getAttribute('data-activity'),
+    ).not.toBe('working');
+  });
+
   it('leaves out the waiting count in the label when nobody waits', () => {
     const el = render([thread({ runId: 'a' }), thread({ runId: 'b' })]);
 

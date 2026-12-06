@@ -3,6 +3,7 @@ import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
+import type { RunStatusKind } from '../chats/run-status';
 import {
   ThreadArchiveContext,
   type ThreadArchiveOf,
@@ -297,6 +298,25 @@ describe('ThreadCard — content', () => {
           `[data-slot="thread-card-head"] [data-status="${glyph}"]`,
         ),
       ).not.toBeNull();
+    },
+  );
+
+  it.each<[ThreadAttention, string, RunStatusKind, boolean]>([
+    ['monitoring', 'On a monitor', 'monitoring', false],
+    ['working', 'Working', 'held', false],
+    ['working', 'Working', 'running', true],
+  ])(
+    'draws the run’s own %s glyph "%s" as %s, spinning: %s',
+    (attention, statusText, glyph, spins) => {
+      const drawn = render({ attention, statusText, glyph }).querySelector(
+        `[data-slot="thread-card-head"] [data-status="${glyph}"]`,
+      );
+
+      expect(drawn).not.toBeNull();
+      expect(
+        drawn!.matches('.animate-spin') ||
+          drawn!.querySelector('.animate-spin') !== null,
+      ).toBe(spins);
     },
   );
 

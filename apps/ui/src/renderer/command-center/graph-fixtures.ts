@@ -9,6 +9,7 @@ const STATUSES: ThreadCardStatus[] = ['working', 'waiting', 'idle', 'failed'];
 
 const ATTENTION_OF: Record<ThreadCardStatus, ThreadAttention> = {
   working: 'working',
+  monitoring: 'monitoring',
   waiting: 'question',
   idle: 'quiet',
   failed: 'blocked',

@@ -19,19 +19,42 @@ export interface PendingTexts {
    * microtask first.
    */
   commitAll: () => void;
-  /** Called after a field committed because the user paused. */
-  paused: () => void;
+  /**
+   * A field was typed in: the document's one pause starts over, so moving to
+   * another field never commits or writes in the middle of typing.
+   */
+  typed: () => void;
 }
 
-/** The registry an owner hands its fields; `paused` may change between renders. */
-export function usePendingTexts(paused: () => void): PendingTexts {
+/**
+ * The registry an owner hands its fields: once no field has been typed in for
+ * `pauseMs`, every field commits and `paused` runs. `paused` may change
+ * between renders.
+ */
+export function usePendingTexts(
+  paused: () => void,
+  pauseMs: number,
+): PendingTexts {
   const onPause = useLatestCallback(paused, []);
+  const pause = useRef(pauseMs);
+  pause.current = pauseMs;
+  const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [registry] = useState<PendingTexts>(() => {
     const commits = new Set<() => void>();
+    const stop = (): void => {
+      if (timer.current !== null) {
+        clearTimeout(timer.current);
+        timer.current = null;
+      }
+    };
     const commitNow = (): void => {
+      stop();
       for (const commit of [...commits]) {
         commit();
       }
+    };
+    const commitAll = (): void => {
+      flushSync(commitNow);
     };
     return {
       add: (commit) => {
@@ -41,19 +64,34 @@ export function usePendingTexts(paused: () => void): PendingTexts {
         };
       },
       commitNow,
-      commitAll: () => {
-        flushSync(commitNow);
+      commitAll,
+      typed: () => {
+        stop();
+        timer.current = setTimeout(() => {
+          timer.current = null;
+          commitAll();
+          onPause();
+        }, pause.current);
       },
-      paused: () => onPause(),
     };
   });
+  useEffect(
+    () => () => {
+      if (timer.current !== null) {
+        clearTimeout(timer.current);
+        timer.current = null;
+      }
+    },
+    [],
+  );
   return registry;
 }
 
 /**
  * A field's text kept in the field while it is typed, so only the field
- * redraws: it reaches `commit` once the user pauses for `pauseMs`, when the
- * field leaves, and whenever `pending`'s owner commits every field. A
+ * redraws: it reaches `commit` once the user pauses — across the whole of
+ * `pending`'s document, or for `pauseMs` in this field when there is none —
+ * when the field leaves, and whenever `pending`'s owner commits every field. A
  * `value` that changes to anything but the last commit replaces what is typed.
  */
 export function useCommittedText(
@@ -93,13 +131,16 @@ export function useCommittedText(
   useEffect(() => () => flush(), [flush]);
 
   const typed = useLatestCallback((): void => {
+    if (pending !== null) {
+      pending.typed();
+      return;
+    }
     if (timer.current !== null) {
       clearTimeout(timer.current);
     }
     timer.current = setTimeout(() => {
       timer.current = null;
       flushSync(flush);
-      pending?.paused();
     }, pauseMs);
   }, []);
 

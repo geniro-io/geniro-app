@@ -1505,6 +1505,89 @@ describe('Teams — the members', () => {
   });
 });
 
+describe('Teams — text typed just before a write or a read-back', () => {
+  const crew = (role?: string): Team =>
+    teamOf({
+      members: [{ ...LEAD }, { ...LEAD, id: 'qa', name: 'QA', role }],
+    });
+
+  beforeEach(() => {
+    client = fakeClient();
+    getTeam.mockImplementation(async ({ slug }: { slug: string }) => ({
+      slug,
+      team: crew(),
+      hash: 'loaded-1',
+    }));
+  });
+
+  it('writes the text typed just before a message to the builder chat, before the message goes', async () => {
+    await openBuilder();
+    await selectMember('QA');
+    await type(container.querySelector('#member-role'), 'Tests changes.');
+
+    let sent = false;
+    await act(async () => {
+      void guards.run('team:dev-team').then(() => {
+        sent = true;
+      });
+    });
+    await wait(0);
+
+    expect(sent).toBe(true);
+    expect(lastSaved().members[1]).toMatchObject({
+      id: 'qa',
+      role: 'Tests changes.',
+    });
+  });
+
+  it('writes the text typed just before a version restore, ahead of the restore', async () => {
+    readTeamVersions.mockImplementation(async () => DEV_TEAM_VERSIONS);
+    restoreTeamVersion.mockReset().mockImplementation(async () => ({
+      slug: 'dev-team',
+      version: '5d06e8b741aa90c3',
+      hash: 'restored-1',
+      backup: '.backups/dev-team.2026-10-27T10-00-00.yaml',
+    }));
+    await openBuilder();
+    await selectMember('QA');
+    await type(container.querySelector('#member-role'), 'Tests changes.');
+
+    await menuRow('Versions…');
+    await press('Show version 5d06e8b7');
+    await press('Restore #1');
+    await act(async () => confirmInDialog('Restore').click());
+
+    expect(lastSaved().members[1]).toMatchObject({
+      id: 'qa',
+      role: 'Tests changes.',
+    });
+    expect(saveTeam.mock.invocationCallOrder[0]).toBeLessThan(
+      restoreTeamVersion.mock.invocationCallOrder[0]!,
+    );
+  });
+
+  it('counts the text typed while the agent worked as an edit the agent’s change replaced', async () => {
+    await openBuilder();
+    await selectMember('QA');
+    await startTurn();
+    await type(container.querySelector('#member-role'), 'Tests changes.');
+    getTeam.mockImplementation(async ({ slug }: { slug: string }) => ({
+      slug,
+      team: crew('Reviews the diff.'),
+      hash: 'agent-1',
+    }));
+
+    await endTurn();
+
+    expect(document.body.textContent).toContain(
+      'replacing the edits made while it worked',
+    );
+    expect(
+      container.querySelector<HTMLTextAreaElement>('#member-role')?.value,
+    ).toBe('Reviews the diff.');
+  });
+});
+
 /** Whether a member's row carries the lead tag, read off the tag itself. */
 const hasLeadTag = (row: HTMLElement | null): boolean =>
   [...(row?.querySelectorAll('[data-slot="tag"]') ?? [])].some(

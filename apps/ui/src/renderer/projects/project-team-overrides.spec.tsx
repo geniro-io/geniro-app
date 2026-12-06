@@ -272,6 +272,56 @@ describe('ProjectTeamOverrides — the member sheet in project mode', () => {
     expect(sheet!.querySelector('#member-project-instructions')).not.toBeNull();
   });
 
+  it('keeps the extra instructions typed while the overlay is read back after a chat turn', async () => {
+    await mountWith({}, {});
+    const reread = Promise.withResolvers<ReturnType<typeof overlayWire>>();
+    teamsApi.getTeamOverlay.mockImplementationOnce(() => reread.promise);
+    await act(async () => {
+      root!.render(
+        <ProjectPageSlotsContext.Provider value={{ sheet: sheet! }}>
+          <ProjectTeamOverrides
+            projectId="p1"
+            projectName="Billing API"
+            projectFolder="/work/billing"
+            slug="crew"
+            apis={apis}
+            chatWorking={false}
+            reloadKey={1}
+            flushRef={{ current: null }}
+            onOpenTeam={() => undefined}
+          />
+        </ProjectPageSlotsContext.Provider>,
+      );
+    });
+    const field = sheet!.querySelector<HTMLTextAreaElement>(
+      '#member-project-instructions',
+    )!;
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(
+        HTMLTextAreaElement.prototype,
+        'value',
+      )!.set!.call(field, 'Run the billing suite.');
+      field.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+
+    await act(async () => {
+      reread.resolve(
+        overlayWire({
+          members: { lead: { extraInstructions: 'From the chat.' } },
+        }),
+      );
+    });
+    await settle();
+
+    expect(
+      sheet!.querySelector<HTMLTextAreaElement>('#member-project-instructions')!
+        .value,
+    ).toBe('Run the billing suite.');
+    expect(savedLead()).toEqual({
+      extraInstructions: 'Run the billing suite.',
+    });
+  });
+
   it('writes the extra instructions typed just before the page is left, though the pause never came', async () => {
     await mountWith({}, {});
     const field = sheet!.querySelector<HTMLTextAreaElement>(

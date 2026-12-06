@@ -8,7 +8,11 @@ import {
 import { useLatestCallback } from '../components/use-latest-callback';
 import { daemonErrorCode, daemonErrorDetail } from '../daemon-api';
 import { announceOverlaySaved } from './team-write-signals';
-import { type AutosaveState, useAutosave } from './use-autosave';
+import {
+  AUTOSAVE_DELAY_MS,
+  type AutosaveState,
+  useAutosave,
+} from './use-autosave';
 
 export interface TeamOverlayState {
   /** The project's overlay as edited; null until read. */
@@ -71,6 +75,7 @@ export function useTeamOverlay(
       const changesAtRead = changesRef.current;
       try {
         const wire = await api.getTeamOverlay({ slug, projectId });
+        pendingTexts.commitNow();
         if (
           keyRef.current !== key ||
           (keepEdits && changesRef.current !== changesAtRead)
@@ -160,7 +165,7 @@ export function useTeamOverlay(
     pendingTexts.commitNow();
     return autosave.flush();
   }, [autosave.flush]);
-  const pendingTexts = usePendingTexts(() => void flush());
+  const pendingTexts = usePendingTexts(() => void flush(), AUTOSAVE_DELAY_MS);
 
   const refresh = useLatestCallback(async (): Promise<void> => {
     pendingTexts.commitNow();

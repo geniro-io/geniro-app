@@ -34,10 +34,25 @@ function Field({
   return <LiveTextarea id="field" text={text} onChange={typed} />;
 }
 
+const otherCommit = vi.fn<(text: string) => void>();
+
+function Other({ pending }: { pending: PendingTexts }): React.JSX.Element {
+  const { text, typed } = useCommittedText('', otherCommit, {
+    pauseMs: 500,
+    pending,
+  });
+  return <LiveTextarea id="other" text={text} onChange={typed} />;
+}
+
 function Owner({ value }: { value: string }): React.JSX.Element {
-  const pending = usePendingTexts(paused);
+  const pending = usePendingTexts(paused, 500);
   owner = pending;
-  return <Field value={value} pending={pending} />;
+  return (
+    <>
+      <Field value={value} pending={pending} />
+      <Other pending={pending} />
+    </>
+  );
 }
 
 function render(value: string): void {
@@ -49,13 +64,13 @@ function render(value: string): void {
 const field = (): HTMLTextAreaElement =>
   container.querySelector<HTMLTextAreaElement>('#field')!;
 
-function typeText(text: string): void {
+function typeText(text: string, into: HTMLTextAreaElement = field()): void {
   act(() => {
     Object.getOwnPropertyDescriptor(
       HTMLTextAreaElement.prototype,
       'value',
-    )!.set!.call(field(), text);
-    field().dispatchEvent(new Event('input', { bubbles: true }));
+    )!.set!.call(into, text);
+    into.dispatchEvent(new Event('input', { bubbles: true }));
   });
 }
 
@@ -85,6 +100,29 @@ describe('useCommittedText', () => {
     });
 
     expect(commit).toHaveBeenCalledExactlyOnceWith('abc');
+    expect(paused).toHaveBeenCalledOnce();
+  });
+
+  it('waits for a pause across the document: typing on in another field holds both commits', () => {
+    render('a');
+    typeText('ab');
+    act(() => {
+      vi.advanceTimersByTime(400);
+    });
+    typeText('x', container.querySelector<HTMLTextAreaElement>('#other')!);
+    act(() => {
+      vi.advanceTimersByTime(400);
+    });
+
+    expect(commit).not.toHaveBeenCalled();
+    expect(otherCommit).not.toHaveBeenCalled();
+
+    act(() => {
+      vi.advanceTimersByTime(100);
+    });
+
+    expect(commit).toHaveBeenCalledExactlyOnceWith('ab');
+    expect(otherCommit).toHaveBeenCalledExactlyOnceWith('x');
     expect(paused).toHaveBeenCalledOnce();
   });
 

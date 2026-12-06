@@ -121,7 +121,7 @@ import { TeamDeleteProjects, TeamUsedBy } from './team-used-by';
 import { validateTeam } from './team-validate';
 import { TeamVersionsDialog } from './team-versions-dialog';
 import { TeamsLibrary } from './teams-library';
-import { useAutosave } from './use-autosave';
+import { AUTOSAVE_DELAY_MS, useAutosave } from './use-autosave';
 import { configDirCapabilityFrom } from './use-config-dir-capability';
 import { useFreshSessionBases } from './use-fresh-session-bases';
 import { useInstructionSizes } from './use-instruction-sizes';
@@ -590,7 +590,10 @@ export function Teams({
     save: saveNow,
   });
 
-  const pendingTexts = usePendingTexts(() => void autosave.flush());
+  const pendingTexts = usePendingTexts(
+    () => void autosave.flush(),
+    AUTOSAVE_DELAY_MS,
+  );
 
   /** Writes what is typed but not yet in the editor, then everything pending. */
   const flushTeam = useLatestCallback(async (): Promise<boolean> => {

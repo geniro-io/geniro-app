@@ -11106,6 +11106,19 @@ export interface LogoutResultDto {
 /**
  * 
  * @export
+ * @interface McpDiscoverRequestDto
+ */
+export interface McpDiscoverRequestDto {
+    /**
+     * 
+     * @type {Array<MemoryImportPreviewRequestDtoProfilesInner>}
+     * @memberof McpDiscoverRequestDto
+     */
+    profiles: Array<MemoryImportPreviewRequestDtoProfilesInner>;
+}
+/**
+ * 
+ * @export
  * @interface McpDiscoveredListDto
  */
 export interface McpDiscoveredListDto {
@@ -11308,6 +11321,12 @@ export interface McpDiscoveredSource {
      * @memberof McpDiscoveredSource
      */
     file: string | null;
+    /**
+     * A registry file already names this source
+     * @type {boolean}
+     * @memberof McpDiscoveredSource
+     */
+    moved: boolean;
 }
 
 
@@ -11327,6 +11346,12 @@ export type McpDiscoveredSourceScopeEnum = typeof McpDiscoveredSourceScopeEnum[k
  * @interface McpMoveRequestDto
  */
 export interface McpMoveRequestDto {
+    /**
+     * 
+     * @type {Array<MemoryImportPreviewRequestDtoProfilesInner>}
+     * @memberof McpMoveRequestDto
+     */
+    profiles: Array<MemoryImportPreviewRequestDtoProfilesInner>;
     /**
      * 
      * @type {Array<string>}
@@ -13400,10 +13425,10 @@ export interface MemoryImportPreviewRequestDto {
 export interface MemoryImportPreviewRequestDtoProfilesInner {
     /**
      * 
-     * @type {AgentKind}
+     * @type {string}
      * @memberof MemoryImportPreviewRequestDtoProfilesInner
      */
-    agentKind: AgentKind;
+    agentKind: MemoryImportPreviewRequestDtoProfilesInnerAgentKindEnum;
     /**
      * 
      * @type {string}
@@ -13412,6 +13437,17 @@ export interface MemoryImportPreviewRequestDtoProfilesInner {
     dir: string;
 }
 
+
+/**
+ * @export
+ */
+export const MemoryImportPreviewRequestDtoProfilesInnerAgentKindEnum = {
+    Claude: 'claude',
+    CursorAgent: 'cursor-agent',
+    Grok: 'grok',
+    Codex: 'codex'
+} as const;
+export type MemoryImportPreviewRequestDtoProfilesInnerAgentKindEnum = typeof MemoryImportPreviewRequestDtoProfilesInnerAgentKindEnum[keyof typeof MemoryImportPreviewRequestDtoProfilesInnerAgentKindEnum];
 
 /**
  * 

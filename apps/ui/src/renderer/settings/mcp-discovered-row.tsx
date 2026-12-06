@@ -37,7 +37,9 @@ function sourceLabel(source: DiscoveredSource): string {
     source.scope === 'project' && source.folder !== null
       ? `project ${folderName(source.folder)}`
       : source.scope;
-  return [source.cli, where, source.profileName].filter(nonEmpty).join(' · ');
+  return [source.cli, where, source.profileName, source.moved ? 'moved' : null]
+    .filter(nonEmpty)
+    .join(' · ');
 }
 
 function notesOf(server: McpDiscoveredServer): string[] {

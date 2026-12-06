@@ -2157,6 +2157,7 @@ export function Settings({
               ) : section === 'mcp' ? (
                 <McpRegistrySettings
                   api={apis?.mcpRegistry ?? null}
+                  teams={apis?.teams ?? null}
                   client={client}
                 />
               ) : section === 'search' ? (

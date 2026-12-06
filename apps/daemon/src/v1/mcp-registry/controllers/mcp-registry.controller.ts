@@ -21,6 +21,7 @@ import { ZodResponse } from 'nestjs-zod';
 import { DesktopOnlyGuard } from '../../../auth/desktop-only.guard';
 import {
   McpDiscoveredListDto,
+  McpDiscoverRequestDto,
   McpMoveRequestDto,
   McpMoveResultDto,
   McpProjectDisabledDto,
@@ -117,11 +118,12 @@ export class McpRegistryController {
     return this.registry.copySecrets(projectOf(scope), name);
   }
 
-  @Get('discovered')
+  @Post('discovered')
+  @HttpCode(200)
   @ApiOperation({ operationId: 'listDiscoveredMcpServers' })
   @ZodResponse({ status: 200, type: McpDiscoveredListDto })
-  discovered(): Promise<McpDiscoveredList> {
-    return this.discovery.list();
+  discovered(@Body() body: McpDiscoverRequestDto): Promise<McpDiscoveredList> {
+    return this.discovery.list(body.profiles);
   }
 
   @Post('move')
@@ -129,7 +131,7 @@ export class McpRegistryController {
   @ApiOperation({ operationId: 'moveDiscoveredMcpServers' })
   @ZodResponse({ status: 200, type: McpMoveResultDto })
   move(@Body() body: McpMoveRequestDto): Promise<McpMoveResult> {
-    return this.registry.move(body.keys, body.toGlobal ?? false);
+    return this.registry.move(body.keys, body.toGlobal ?? false, body.profiles);
   }
 
   @Put('projects/:projectId/disabled')

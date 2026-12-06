@@ -9,6 +9,7 @@ import { AppSettingsSnapshotService } from '../../app-settings/services/app-sett
 import { ProjectDao } from '../../projects/dao/project.dao';
 import type { AgentKind } from '../../runs/runs.types';
 import type {
+  CliProfileDirs,
   McpDiscoveredList,
   McpDiscoveredServer,
   McpDiscoveredSource,
@@ -48,8 +49,8 @@ export class McpDiscoveryService {
     private readonly settings: AppSettingsSnapshotService,
   ) {}
 
-  async list(): Promise<McpDiscoveredList> {
-    const { candidates, unreadable } = await this.candidates();
+  async list(profiles: CliProfileDirs): Promise<McpDiscoveredList> {
+    const { candidates, unreadable } = await this.candidates(profiles);
     return {
       servers: candidates
         .filter((candidate) => !candidate.moved)
@@ -61,14 +62,22 @@ export class McpDiscoveryService {
     };
   }
 
-  /** Every candidate, the ones already moved included (marked). */
-  async candidates(): Promise<{
+  /**
+   * Every candidate, the ones already moved included (marked), read from each
+   * CLI's default profile and every one of `profiles` that names it.
+   */
+  async candidates(profiles: CliProfileDirs): Promise<{
     candidates: McpCandidate[];
     unreadable: McpDiscoveredList['unreadable'];
   }> {
     const projects = await this.projects.listAll();
     const folders = projects.map((project) => project.folder);
-    const profiles = this.settings.read()?.settings.configProfiles ?? [];
+    const named = new Map(
+      (this.settings.read()?.settings.configProfiles ?? []).map((profile) => [
+        `${profile.agent}\n${profile.dir}`,
+        profile.name,
+      ]),
+    );
     const unreadable: McpDiscoveredList['unreadable'] = [];
     const found: {
       source: McpDiscoveredSource;
@@ -76,11 +85,19 @@ export class McpDiscoveryService {
     }[] = [];
     await Promise.all(
       [...this.adapters.all()].map(async ([kind, adapter]) => {
+        const dirs = [
+          ...new Set(
+            profiles
+              .filter((profile) => profile.agentKind === kind)
+              .map((profile) => profile.dir),
+          ),
+        ];
         const reads = [
           { dir: null as string | null, name: null as string | null },
-          ...profiles
-            .filter((profile) => profile.agent === kind)
-            .map((profile) => ({ dir: profile.dir, name: profile.name })),
+          ...dirs.map((dir) => ({
+            dir,
+            name: named.get(`${kind}\n${dir}`) ?? null,
+          })),
         ];
         let reason: string | null = null;
         for (const profile of reads) {
@@ -136,6 +153,9 @@ export class McpDiscoveryService {
     const candidates: McpCandidate[] = [];
     for (const [key, entries] of groups) {
       const first = entries[0]!;
+      for (const entry of entries) {
+        entry.source.moved = moved.has(movedKey(entry.source));
+      }
       const sources = entries.map((entry) => entry.source);
       const folderOnly = sources.every((source) => source.folder !== null);
       const folder = folderOnly ? first.source.folder : null;
@@ -169,12 +189,12 @@ export class McpDiscoveryService {
         projectName: project?.name ?? null,
         blocked: blockedReasonOf(first.definition),
         nameTaken:
-          destination === 'no_project'
-            ? false
-            : (await this.store.files(projectId).get(name)) !== null,
+          destination !== 'no_project' &&
+          !sources.some((source) => source.moved) &&
+          (await this.store.files(projectId).get(name)) !== null,
         definition: first.definition,
         definitions: entries,
-        moved: sources.some((source) => moved.has(movedKey(source))),
+        moved: sources.every((source) => source.moved),
       });
     }
     candidates.sort((a, b) => a.name.localeCompare(b.name));
@@ -212,6 +232,7 @@ function sourceOf(
     folder: source.folder,
     name: source.name,
     file: source.file,
+    moved: false,
   };
 }
 

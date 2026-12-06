@@ -3,6 +3,7 @@ import { z } from 'zod';
 
 import {
   McpDiscoveredListSchema,
+  McpDiscoverRequestSchema,
   McpMoveRequestSchema,
   McpMoveResultSchema,
   McpProjectDisabledRequestSchema,
@@ -22,6 +23,10 @@ export class McpRegistryServerDto extends createZodDto(
 
 export class McpDiscoveredListDto extends createZodDto(
   McpDiscoveredListSchema,
+) {}
+
+export class McpDiscoverRequestDto extends createZodDto(
+  McpDiscoverRequestSchema,
 ) {}
 
 export class McpMoveRequestDto extends createZodDto(McpMoveRequestSchema) {}

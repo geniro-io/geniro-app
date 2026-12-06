@@ -18,6 +18,11 @@ import { useLatestCallback } from '../components/use-latest-callback';
 import { describeDaemonError } from '../daemon-api';
 import type { DaemonClient } from '../daemon-client';
 import { isRemoteRuntime } from '../remote/remote-session';
+import {
+  type CliProfileDir,
+  readCliProfileDirs,
+  type TeamsClient,
+} from './cli-profile-dirs';
 import { isMovable, McpDiscoveredRow } from './mcp-discovered-row';
 import { McpServerDialog } from './mcp-server-dialog';
 import { McpServerReviewDialog } from './mcp-server-review-dialog';
@@ -40,12 +45,17 @@ export type McpRegistryPageClient = Pick<
  */
 export function McpRegistrySettings({
   api,
+  teams = null,
   client = null,
   remote = isRemoteRuntime(),
+  readProfiles = readCliProfileDirs,
 }: {
   api: McpRegistryPageClient | null;
+  teams?: TeamsClient | null;
   client?: DaemonClient | null;
   remote?: boolean;
+  /** The CLI profiles discovery reads beside each CLI's default one — memory import's set. */
+  readProfiles?: (teams: TeamsClient | null) => Promise<CliProfileDir[]>;
 }): React.JSX.Element {
   const [servers, setServers] = useState<McpRegistryServer[] | null>(null);
   const [discovered, setDiscovered] = useState<McpDiscoveredListDto | null>(
@@ -66,14 +76,18 @@ export function McpRegistrySettings({
     }
     void Promise.all([
       api.listMcpRegistryServers(),
-      api.listDiscoveredMcpServers(),
+      readProfiles(teams).then((profiles) =>
+        api.listDiscoveredMcpServers({
+          mcpDiscoverRequestDto: { profiles },
+        }),
+      ),
     ])
       .then(([list, found]) => {
         setServers(list.servers.filter((server) => server.scope === 'global'));
         setDiscovered(found);
       })
       .catch((err: unknown) => setError(describeDaemonError(err)));
-  }, [api]);
+  }, [api, teams, readProfiles]);
 
   useEffect(() => {
     read();
@@ -101,8 +115,11 @@ export function McpRegistrySettings({
     setError(null);
     setMoveErrors({});
     try {
+      const profiles = await readProfiles(teams);
       const result = await api.moveDiscoveredMcpServers({
-        mcpMoveRequestDto: toGlobal ? { keys, toGlobal: true } : { keys },
+        mcpMoveRequestDto: toGlobal
+          ? { keys, toGlobal: true, profiles }
+          : { keys, profiles },
       });
       setMoveErrors(
         Object.fromEntries(

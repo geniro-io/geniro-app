@@ -10,6 +10,7 @@ import type { Subscription } from 'rxjs';
 import { ProjectEventBus } from '../../projects/services/project-events.bus';
 import { ProjectsService } from '../../projects/services/projects.service';
 import type {
+  CliProfileDirs,
   McpMoveResult,
   McpRegistryServer,
   McpSecretBundle,
@@ -162,8 +163,9 @@ export class McpRegistryService implements OnModuleInit, OnModuleDestroy {
   async move(
     keys: readonly string[],
     toGlobal: boolean,
+    profiles: CliProfileDirs,
   ): Promise<McpMoveResult> {
-    const { candidates } = await this.discovery.candidates();
+    const { candidates } = await this.discovery.candidates(profiles);
     const result: McpMoveResult = { moved: [], skipped: [] };
     for (const key of keys) {
       const candidate = candidates.find((c) => c.key === key && !c.moved);
@@ -185,23 +187,46 @@ export class McpRegistryService implements OnModuleInit, OnModuleDestroy {
       }
       const projectId = toGlobal ? null : candidate.projectId;
       const files = this.store.files(projectId);
-      if ((await files.get(candidate.name)) !== null) {
-        result.skipped.push({
-          key,
-          reason: `${candidate.name} is already in your list`,
-        });
+      const movedFrom = candidate.sources.map((source) => ({
+        cli: source.cli,
+        profile: source.profile,
+        scope: source.scope,
+        folder: source.folder,
+        name: source.name,
+      }));
+      const existing = await files.get(candidate.name);
+      if (existing !== null) {
+        const own = new Set((existing.value?.movedFrom ?? []).map(movedKey));
+        if (
+          existing.value === null ||
+          !movedFrom.some((from) => own.has(movedKey(from)))
+        ) {
+          result.skipped.push({
+            key,
+            reason: `${candidate.name} is already in your list`,
+          });
+          continue;
+        }
+        const server = existing.value;
+        await files.update(candidate.name, existing.hash, (text) =>
+          mcpServerFileText(
+            {
+              ...server,
+              movedFrom: [
+                ...(server.movedFrom ?? []),
+                ...movedFrom.filter((from) => !own.has(movedKey(from))),
+              ],
+            },
+            text,
+          ),
+        );
+        result.moved.push(mcpServerId(projectId, candidate.name));
         continue;
       }
       const file = registryFileOf(
         candidate.name,
         candidate.definition,
-        candidate.sources.map((source) => ({
-          cli: source.cli,
-          profile: source.profile,
-          scope: source.scope,
-          folder: source.folder,
-          name: source.name,
-        })),
+        movedFrom,
       );
       try {
         await files.write(candidate.name, mcpServerFileText(file), {
@@ -236,8 +261,15 @@ export class McpRegistryService implements OnModuleInit, OnModuleDestroy {
       );
     }
     const wanted = secretNamesOf(stored.value);
-    const from = new Set((stored.value.movedFrom ?? []).map(movedKey));
-    const { candidates } = await this.discovery.candidates();
+    const sources = stored.value.movedFrom ?? [];
+    const from = new Set(sources.map(movedKey));
+    const { candidates } = await this.discovery.candidates(
+      sources.flatMap((source) =>
+        source.profile === null
+          ? []
+          : [{ agentKind: source.cli, dir: source.profile }],
+      ),
+    );
     const env: Record<string, string> = {};
     const headers: Record<string, string> = {};
     for (const candidate of candidates) {

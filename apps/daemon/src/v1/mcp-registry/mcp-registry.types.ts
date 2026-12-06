@@ -1,5 +1,9 @@
 import { z } from 'zod';
 
+import {
+  type CliProfileDirs,
+  CliProfileDirsSchema,
+} from '../app-settings/app-settings.types';
 import { AgentKindSchema } from '../runs/runs.types';
 
 export const MCP_SERVERS_DIR_NAME = 'mcp-servers';
@@ -167,6 +171,7 @@ export const McpDiscoveredSourceSchema = z
     folder: z.string().nullable(),
     name: z.string(),
     file: z.string().nullable(),
+    moved: z.boolean().describe('A registry file already names this source'),
   })
   .meta({ id: 'McpDiscoveredSource' });
 export type McpDiscoveredSource = z.infer<typeof McpDiscoveredSourceSchema>;
@@ -203,7 +208,12 @@ export const McpDiscoveredListSchema = z.object({
 });
 export type McpDiscoveredList = z.infer<typeof McpDiscoveredListSchema>;
 
+export const McpDiscoverRequestSchema = z.object({
+  profiles: CliProfileDirsSchema,
+});
+
 export const McpMoveRequestSchema = z.object({
+  profiles: CliProfileDirsSchema,
   keys: z.array(z.string().min(1).max(200)).min(1).max(200),
   toGlobal: z
     .boolean()
@@ -264,6 +274,8 @@ export const McpServerRemovedSchema = z.object({ removed: z.boolean() });
 export const MCP_REGISTRY_COMMAND_RUNNER = Symbol(
   'MCP_REGISTRY_COMMAND_RUNNER',
 );
+
+export type { CliProfileDirs };
 
 export interface McpRegistryChangedEvent {
   /** `global` or the project id whose list changed; null for many. */

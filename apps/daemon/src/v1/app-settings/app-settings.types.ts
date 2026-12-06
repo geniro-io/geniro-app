@@ -53,6 +53,22 @@ export const REMOTE_REFUSED_SETTINGS_KEYS: readonly string[] = [
   'sharing',
 ];
 
+/**
+ * CLI profiles to read besides each CLI's default one, which is always read:
+ * the renderer gathers them (settings.json's profile lists, and the library
+ * teams' agents) — `importProfiles` in `apps/ui/src/renderer/settings/cli-profile-dirs.ts`.
+ */
+export const CLI_PROFILE_DIRS_MAX = 100;
+export const CliProfileDirsSchema = z
+  .array(
+    z.object({
+      agentKind: z.enum(AgentKind),
+      dir: z.string().min(2).max(4096).startsWith('/'),
+    }),
+  )
+  .max(CLI_PROFILE_DIRS_MAX);
+export type CliProfileDirs = z.infer<typeof CliProfileDirsSchema>;
+
 export const THEME_IDS = ['system', 'light', 'dark'] as const;
 
 export const MAX_RUN_CONFIGS = 50;

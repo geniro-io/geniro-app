@@ -49,6 +49,7 @@ function aFound(overrides: Partial<McpDiscoveredServer>): McpDiscoveredServer {
       {
         cli: 'claude',
         profile: null,
+        moved: false,
         profileName: null,
         scope: 'user',
         folder: null,
@@ -127,10 +128,19 @@ let api = makeApi();
 let root: Root | null = null;
 let container: HTMLDivElement | null = null;
 
+const PROFILES = [
+  { agentKind: 'claude' as const, dir: '/Users/me/.claude-work' },
+];
+
 async function renderPage(): Promise<void> {
   await act(async () => {
     root?.render(
-      <McpRegistrySettings api={api} client={client} remote={false} />,
+      <McpRegistrySettings
+        api={api}
+        client={client}
+        remote={false}
+        readProfiles={() => Promise.resolve(PROFILES)}
+      />,
     );
   });
 }
@@ -217,7 +227,10 @@ describe('McpRegistrySettings', () => {
     await press(buttonIn(rowOf('[data-mcp-key="k-remote"]'), 'Move to Geniro'));
 
     expect(api.moveDiscoveredMcpServers).toHaveBeenCalledWith({
-      mcpMoveRequestDto: { keys: ['k-remote'] },
+      mcpMoveRequestDto: { keys: ['k-remote'], profiles: PROFILES },
+    });
+    expect(api.listDiscoveredMcpServers).toHaveBeenCalledWith({
+      mcpDiscoverRequestDto: { profiles: PROFILES },
     });
   });
 

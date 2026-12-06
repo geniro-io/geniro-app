@@ -4,6 +4,10 @@ import {
   HOST_MEMORY_READ_TOOL,
   HOST_MEMORY_SEARCH_TOOL,
 } from '../agents/chat.types';
+import {
+  CLI_PROFILE_DIRS_MAX,
+  CliProfileDirsSchema,
+} from '../app-settings/app-settings.types';
 import { type AgentKind, AgentKindSchema } from '../runs/runs.types';
 import { SLUG_RE } from '../teams/teams.types';
 
@@ -690,23 +694,11 @@ export type TeamMemoryFate = (typeof TEAM_MEMORY_FATES)[number];
 export type MemoryForgetAll = z.infer<typeof MemoryForgetAllSchema>;
 
 /** TWIN: `IMPORT_PROFILES_MAX` / `IMPORT_BATCH` in `apps/ui/src/renderer/settings/memory.tsx`. */
-export const MEMORY_IMPORT_PROFILES_MAX = 100;
+export const MEMORY_IMPORT_PROFILES_MAX = CLI_PROFILE_DIRS_MAX;
 export const MEMORY_IMPORT_ROWS_MAX = 1000;
 
-/**
- * The CLI profiles to read besides each CLI's default one, which is always
- * read: the renderer gathers them (settings, and the library teams'
- * agents, which `v1/agents` cannot read). A profile of a CLI that keeps no
- * memory is ignored.
- */
-const MemoryImportProfilesSchema = z
-  .array(
-    z.object({
-      agentKind: AgentKindSchema,
-      dir: z.string().min(2).max(4096).startsWith('/'),
-    }),
-  )
-  .max(MEMORY_IMPORT_PROFILES_MAX);
+/** A profile of a CLI that keeps no memory is ignored. */
+const MemoryImportProfilesSchema = CliProfileDirsSchema;
 
 export const MemoryImportPreviewRequestSchema = z.object({
   profiles: MemoryImportProfilesSchema,

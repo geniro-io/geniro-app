@@ -15,6 +15,7 @@
 
 import * as runtime from '../runtime';
 import type {
+  McpDiscoverRequestDto,
   McpDiscoveredListDto,
   McpMoveRequestDto,
   McpMoveResultDto,
@@ -47,6 +48,10 @@ export interface McpRegistryApiEditMcpRegistryServerRequest {
     scope: string;
     name: string;
     mcpServerEditRequestDto: McpServerEditRequestDto;
+}
+
+export interface McpRegistryApiListDiscoveredMcpServersRequest {
+    mcpDiscoverRequestDto: McpDiscoverRequestDto;
 }
 
 export interface McpRegistryApiListMcpRegistryServersRequest {
@@ -301,10 +306,19 @@ export class McpRegistryApi extends runtime.BaseAPI {
     /**
      * 
      */
-    async listDiscoveredMcpServersRaw(initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<runtime.ApiResponse<McpDiscoveredListDto>> {
+    async listDiscoveredMcpServersRaw(requestParameters: McpRegistryApiListDiscoveredMcpServersRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<runtime.ApiResponse<McpDiscoveredListDto>> {
+        if (requestParameters['mcpDiscoverRequestDto'] == null) {
+            throw new runtime.RequiredError(
+                'mcpDiscoverRequestDto',
+                'Required parameter "mcpDiscoverRequestDto" was null or undefined when calling listDiscoveredMcpServers().'
+            );
+        }
+
         const queryParameters: any = {};
 
         const headerParameters: runtime.HTTPHeaders = {};
+
+        headerParameters['Content-Type'] = 'application/json';
 
         if (this.configuration && this.configuration.accessToken) {
             const token = this.configuration.accessToken;
@@ -319,9 +333,10 @@ export class McpRegistryApi extends runtime.BaseAPI {
 
         const response = await this.request({
             path: urlPath,
-            method: 'GET',
+            method: 'POST',
             headers: headerParameters,
             query: queryParameters,
+            body: requestParameters['mcpDiscoverRequestDto'],
         }, initOverrides);
 
         return new runtime.JSONApiResponse(response);
@@ -330,8 +345,8 @@ export class McpRegistryApi extends runtime.BaseAPI {
     /**
      * 
      */
-    async listDiscoveredMcpServers(initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<McpDiscoveredListDto> {
-        const response = await this.listDiscoveredMcpServersRaw(initOverrides);
+    async listDiscoveredMcpServers(requestParameters: McpRegistryApiListDiscoveredMcpServersRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<McpDiscoveredListDto> {
+        const response = await this.listDiscoveredMcpServersRaw(requestParameters, initOverrides);
         return await response.value();
     }
 

@@ -275,7 +275,9 @@ describe('McpRegistrySettings', () => {
     await renderPage();
 
     const row = rowOf('[data-mcp-key="k-open"]');
-    expect(row.textContent).toContain('Sign-in checked after moving');
+    expect(
+      row.querySelector('[data-slot="mcp-discovered-sign-in"]')?.textContent,
+    ).toBe('Sign-in checked after moving');
     expect(row.textContent).not.toContain('OAuth');
     expect(row.textContent).not.toContain('Sign in again');
   });

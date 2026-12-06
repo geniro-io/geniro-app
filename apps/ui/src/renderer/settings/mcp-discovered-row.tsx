@@ -84,15 +84,13 @@ export function McpDiscoveredRow({
   moveError: string | null;
   onMove: (toGlobal: boolean) => void;
 }): React.JSX.Element {
-  const identity = [
-    kindLabel(server.kind),
-    server.target,
-    server.signIn === 'unknown'
-      ? 'Sign-in checked after moving'
-      : signInLabel(server.signIn),
-  ]
+  const identity = [kindLabel(server.kind), server.target]
     .filter(nonEmpty)
     .join(' · ');
+  const signIn =
+    server.signIn === 'unknown'
+      ? 'Sign-in checked after moving'
+      : signInLabel(server.signIn);
   const sources = server.sources.map(sourceLabel).join(', ');
   const movable = isMovable(server);
   const globalOnly =
@@ -116,6 +114,13 @@ export function McpDiscoveredRow({
               className="text-[12.5px] text-muted-foreground">
               {identity}
             </RowText>
+          )}
+          {signIn === '' ? null : (
+            <span
+              data-slot="mcp-discovered-sign-in"
+              className="text-[12.5px] break-words text-muted-foreground">
+              {signIn}
+            </span>
           )}
           <RowText title={sources} className="text-[12px] text-hint">
             {sources}

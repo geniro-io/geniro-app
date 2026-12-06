@@ -6701,7 +6701,11 @@ export class TeamExecutorService
     };
 
     const writeStretchEnding = async (
-      held: { memberId: string; callId: string | null; restoreTo: NodeOutcome | null },
+      held: {
+        memberId: string;
+        callId: string | null;
+        restoreTo: NodeOutcome | null;
+      },
       endedByRow: boolean,
     ): Promise<void> => {
       if (held.restoreTo === null) {
@@ -8351,7 +8355,10 @@ export class TeamExecutorService
           event.type === 'turn_complete' && event.insideTurn !== true
             ? (event.finalText ?? stretchText.join('')).trim()
             : '';
-        if (event.type === 'off_turn_started' || terminalStatus(event) !== null) {
+        if (
+          event.type === 'off_turn_started' ||
+          terminalStatus(event) !== null
+        ) {
           stretchText = [];
         }
         if (event.type === 'tool_call' && event.parentToolUseId === undefined) {

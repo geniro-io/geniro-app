@@ -1850,6 +1850,7 @@ export function Teams({
         sources={profileSources}
         onBrowseConfigDir={() => void chooseMemberConfigDir()}
         onPatch={patchSelected}
+        pendingTexts={pendingTexts}
       />
     );
 
@@ -1943,6 +1944,7 @@ export function Teams({
           settledToken: poolMcpSettled,
         }}
         onChange={(pool) => patchSelected({ pool })}
+        pendingTexts={pendingTexts}
       />
     );
 

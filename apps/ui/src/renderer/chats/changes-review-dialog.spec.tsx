@@ -9,6 +9,7 @@ import type {
   ReadFileLinesRequest,
 } from '../../shared/contracts';
 import { afterPopstate } from '../__tests__/after-popstate';
+import type * as buttonModule from '../components/ui/button';
 import { ChangesReviewDialog } from './changes-review-dialog';
 import { ThreadUiMemoryContext } from './thread-ui-memory';
 import type { ReviewComment, ReviewController } from './use-review-comments';
@@ -16,6 +17,19 @@ import type { ReviewComment, ReviewController } from './use-review-comments';
 (
   globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
 ).IS_REACT_ACT_ENVIRONMENT = true;
+
+const renderCounts = vi.hoisted(() => ({ buttons: 0 }));
+
+vi.mock('../components/ui/button', async (importOriginal) => {
+  const actual = await importOriginal<typeof buttonModule>();
+  return {
+    ...actual,
+    Button: (props: Parameters<typeof actual.Button>[0]) => {
+      renderCounts.buttons += 1;
+      return actual.Button(props);
+    },
+  };
+});
 
 type DialogProps = Parameters<typeof ChangesReviewDialog>[0];
 
@@ -1215,5 +1229,40 @@ describe('ChangesReviewDialog — opened from the transcript', () => {
     await mount(screen({ changes: [FILE_A], focusComment: 4 }));
 
     expect(text()).toContain('Comment #4 was deleted.');
+  });
+});
+
+async function typeIntoFilter(
+  field: HTMLInputElement,
+  value: string,
+): Promise<void> {
+  const setValue = Object.getOwnPropertyDescriptor(
+    HTMLInputElement.prototype,
+    'value',
+  )!.set!;
+  await act(async () => {
+    setValue.call(field, value);
+    field.dispatchEvent(new Event('input', { bubbles: true }));
+  });
+}
+
+describe('ChangesReviewDialog — the file filter', () => {
+  it('leaves the dialog buttons alone while the filter is typed, and narrows the list to the match', async () => {
+    await mount(screen());
+    const filter = document.querySelector<HTMLInputElement>(
+      'input[aria-label="Filter files"]',
+    )!;
+    const list = () =>
+      document.querySelector('nav[aria-label="Changed files"]')!.textContent ??
+      '';
+    expect(list()).toContain('b.ts');
+
+    await typeIntoFilter(filter, 's');
+    const before = renderCounts.buttons;
+    await typeIntoFilter(filter, 'src/a');
+
+    expect(renderCounts.buttons).toBe(before);
+    expect(list()).toContain('a.ts');
+    expect(list()).not.toContain('b.ts');
   });
 });

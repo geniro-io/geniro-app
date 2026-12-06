@@ -17,6 +17,7 @@ import { useAgentContextWindows } from '../chats/use-agent-context-windows';
 import { useAgentEfforts } from '../chats/use-agent-efforts';
 import { useAgentModelParameters } from '../chats/use-agent-model-parameters';
 import { useAgentModels } from '../chats/use-agent-models';
+import type { PendingTexts } from '../components/committed-text';
 import { SettingsPanel } from '../components/settings-panel';
 import { Select } from '../components/ui/select';
 import type { DaemonApis } from '../daemon-api';
@@ -50,6 +51,7 @@ export function MemberModelGroup({
   sources,
   onBrowseConfigDir,
   onPatch,
+  pendingTexts = null,
 }: {
   agentsApi: DaemonApis['agents'] | null;
   capabilities: CapabilitiesDto | null;
@@ -64,6 +66,7 @@ export function MemberModelGroup({
   sources: Pick<MemberProfileSources, 'recentConfigDirs' | 'configProfiles'>;
   onBrowseConfigDir: () => void;
   onPatch: (patch: MemberPatch) => void;
+  pendingTexts?: PendingTexts | null;
 }): React.JSX.Element {
   const scope = (
     fields: OverlaySettingsField[],
@@ -205,6 +208,7 @@ export function MemberModelGroup({
           models={models}
           loading={modelsLoading}
           allowCustom
+          pending={pendingTexts}
           value={member.model ?? null}
           onChange={(model) => onPatch(modelChangePatch(model))}
         />

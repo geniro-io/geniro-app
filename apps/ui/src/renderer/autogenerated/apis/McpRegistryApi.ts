@@ -39,6 +39,11 @@ export interface McpRegistryApiApproveMcpRegistryServerRequest {
     mcpServerApproveRequestDto: McpServerApproveRequestDto;
 }
 
+export interface McpRegistryApiCheckMcpRegistryServerRequest {
+    scope: string;
+    name: string;
+}
+
 export interface McpRegistryApiCopyMcpRegistryServerSecretsRequest {
     scope: string;
     name: string;
@@ -60,6 +65,10 @@ export interface McpRegistryApiListMcpRegistryServersRequest {
 
 export interface McpRegistryApiMoveDiscoveredMcpServersRequest {
     mcpMoveRequestDto: McpMoveRequestDto;
+}
+
+export interface McpRegistryApiMoveProjectMcpServersToGlobalRequest {
+    projectId: string;
 }
 
 export interface McpRegistryApiRemoveMcpRegistryServerRequest {
@@ -184,6 +193,59 @@ export class McpRegistryApi extends runtime.BaseAPI {
      */
     async approveMcpRegistryServer(requestParameters: McpRegistryApiApproveMcpRegistryServerRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<McpRegistryServer> {
         const response = await this.approveMcpRegistryServerRaw(requestParameters, initOverrides);
+        return await response.value();
+    }
+
+    /**
+     * 
+     */
+    async checkMcpRegistryServerRaw(requestParameters: McpRegistryApiCheckMcpRegistryServerRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<runtime.ApiResponse<McpRegistryServer>> {
+        if (requestParameters['scope'] == null) {
+            throw new runtime.RequiredError(
+                'scope',
+                'Required parameter "scope" was null or undefined when calling checkMcpRegistryServer().'
+            );
+        }
+
+        if (requestParameters['name'] == null) {
+            throw new runtime.RequiredError(
+                'name',
+                'Required parameter "name" was null or undefined when calling checkMcpRegistryServer().'
+            );
+        }
+
+        const queryParameters: any = {};
+
+        const headerParameters: runtime.HTTPHeaders = {};
+
+        if (this.configuration && this.configuration.accessToken) {
+            const token = this.configuration.accessToken;
+            const tokenString = await token("bearer", []);
+
+            if (tokenString) {
+                headerParameters["Authorization"] = `Bearer ${tokenString}`;
+            }
+        }
+
+        let urlPath = `/v1/mcp-registry/servers/{scope}/{name}/check`;
+        urlPath = urlPath.replace(`{${"scope"}}`, encodeURIComponent(String(requestParameters['scope'])));
+        urlPath = urlPath.replace(`{${"name"}}`, encodeURIComponent(String(requestParameters['name'])));
+
+        const response = await this.request({
+            path: urlPath,
+            method: 'POST',
+            headers: headerParameters,
+            query: queryParameters,
+        }, initOverrides);
+
+        return new runtime.JSONApiResponse(response);
+    }
+
+    /**
+     * 
+     */
+    async checkMcpRegistryServer(requestParameters: McpRegistryApiCheckMcpRegistryServerRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<McpRegistryServer> {
+        const response = await this.checkMcpRegistryServerRaw(requestParameters, initOverrides);
         return await response.value();
     }
 
@@ -435,6 +497,51 @@ export class McpRegistryApi extends runtime.BaseAPI {
      */
     async moveDiscoveredMcpServers(requestParameters: McpRegistryApiMoveDiscoveredMcpServersRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<McpMoveResultDto> {
         const response = await this.moveDiscoveredMcpServersRaw(requestParameters, initOverrides);
+        return await response.value();
+    }
+
+    /**
+     * 
+     */
+    async moveProjectMcpServersToGlobalRaw(requestParameters: McpRegistryApiMoveProjectMcpServersToGlobalRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<runtime.ApiResponse<McpMoveResultDto>> {
+        if (requestParameters['projectId'] == null) {
+            throw new runtime.RequiredError(
+                'projectId',
+                'Required parameter "projectId" was null or undefined when calling moveProjectMcpServersToGlobal().'
+            );
+        }
+
+        const queryParameters: any = {};
+
+        const headerParameters: runtime.HTTPHeaders = {};
+
+        if (this.configuration && this.configuration.accessToken) {
+            const token = this.configuration.accessToken;
+            const tokenString = await token("bearer", []);
+
+            if (tokenString) {
+                headerParameters["Authorization"] = `Bearer ${tokenString}`;
+            }
+        }
+
+        let urlPath = `/v1/mcp-registry/projects/{projectId}/to-global`;
+        urlPath = urlPath.replace(`{${"projectId"}}`, encodeURIComponent(String(requestParameters['projectId'])));
+
+        const response = await this.request({
+            path: urlPath,
+            method: 'POST',
+            headers: headerParameters,
+            query: queryParameters,
+        }, initOverrides);
+
+        return new runtime.JSONApiResponse(response);
+    }
+
+    /**
+     * 
+     */
+    async moveProjectMcpServersToGlobal(requestParameters: McpRegistryApiMoveProjectMcpServersToGlobalRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<McpMoveResultDto> {
+        const response = await this.moveProjectMcpServersToGlobalRaw(requestParameters, initOverrides);
         return await response.value();
     }
 

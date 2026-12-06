@@ -11588,7 +11588,7 @@ export interface McpRegistryServer {
      */
     movedFrom: Array<McpMovedFrom>;
     /**
-     * 
+     * Its CLI copies are switched off on Geniro's turns
      * @type {boolean}
      * @memberof McpRegistryServer
      */
@@ -11599,6 +11599,24 @@ export interface McpRegistryServer {
      * @memberof McpRegistryServer
      */
     toolCount: number | null;
+    /**
+     * 
+     * @type {number}
+     * @memberof McpRegistryServer
+     */
+    promptCount: number | null;
+    /**
+     * 
+     * @type {number}
+     * @memberof McpRegistryServer
+     */
+    resourceCount: number | null;
+    /**
+     * 
+     * @type {string}
+     * @memberof McpRegistryServer
+     */
+    lastCheckedAt: string | null;
 }
 
 
@@ -11653,7 +11671,8 @@ export const McpRegistryServerStatusEnum = {
     NotApproved: 'not_approved',
     Invalid: 'invalid',
     Disabled: 'disabled',
-    NotChecked: 'not_checked'
+    NotChecked: 'not_checked',
+    Failed: 'failed'
 } as const;
 export type McpRegistryServerStatusEnum = typeof McpRegistryServerStatusEnum[keyof typeof McpRegistryServerStatusEnum];
 
@@ -23045,6 +23064,12 @@ export interface TeamAgentPoolMember {
      * @memberof TeamAgentPoolMember
      */
     mcpAllowed?: Array<string>;
+    /**
+     * Geniro registry servers this member’s turns run without, by id (global/<name> or project/<projectId>/<name>); omitted = none switched off
+     * @type {Array<string>}
+     * @memberof TeamAgentPoolMember
+     */
+    mcpRegistryDisabled?: Array<string>;
 }
 
 
@@ -23329,6 +23354,12 @@ export interface TeamMember {
      */
     mcpAllowed?: Array<string>;
     /**
+     * Geniro registry servers this member’s turns run without, by id (global/<name> or project/<projectId>/<name>); omitted = none switched off
+     * @type {Array<string>}
+     * @memberof TeamMember
+     */
+    mcpRegistryDisabled?: Array<string>;
+    /**
      * Further agent configurations a turn of this member can run under (members 2, 3, …); the member’s own settings are member 1
      * @type {Array<TeamAgentPoolMember>}
      * @memberof TeamMember
@@ -23563,6 +23594,12 @@ export interface TeamOverlayMember {
      * @memberof TeamOverlayMember
      */
     mcpAllowed?: Array<string> | null;
+    /**
+     * Replaces the member’s own Geniro-server switches in this project: the registry servers it runs without; [] = none off; omitted = the team’s
+     * @type {Array<string>}
+     * @memberof TeamOverlayMember
+     */
+    mcpRegistryDisabled?: Array<string>;
 }
 /**
  * 

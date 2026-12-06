@@ -389,10 +389,30 @@ describe('SystemAnalysisPage', () => {
     const start = button(container, 'Start analysis');
     expect(start.disabled).toBe(false);
 
+    await press(
+      container.querySelector<HTMLElement>(
+        '[data-menu-trigger][aria-label="Model and its settings"]',
+      )!,
+    );
+    const sheetRow = (label: string): HTMLElement | undefined =>
+      [
+        ...document.querySelectorAll<HTMLElement>(
+          '[data-slot="bottom-sheet"] [data-slot="composer-panel-row"]',
+        ),
+      ].find((row) => row.textContent?.trim().startsWith(label));
+    expect(sheetRow('Model')).toBeDefined();
+    await press(sheetRow('Model')!);
+    await press(sheetRow('Sonnet')!);
     await press(start);
 
     expect(api.startSystemAnalysis).toHaveBeenCalledWith(
-      { startSystemAnalysisDto: expect.objectContaining({ days: 7 }) },
+      {
+        startSystemAnalysisDto: {
+          agentKind: 'claude',
+          model: 'sonnet',
+          days: 7,
+        },
+      },
       expect.objectContaining({ signal: expect.any(AbortSignal) }),
     );
   });

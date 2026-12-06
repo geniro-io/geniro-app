@@ -230,6 +230,94 @@ export interface RemovalPlan {
   } | null;
 }
 
+/** One step of a removal, in the order removeSampleItems runs them. */
+export type RemovalStepId =
+  'configs' | 'overlays' | 'project' | 'team' | 'threads' | 'groups' | 'folder';
+
+/** What the removal dialog shows as one block: the steps it groups. */
+export type RemovalBlockId = 'project' | 'team' | 'threads' | 'folder';
+
+export const REMOVAL_BLOCK_OF: Readonly<Record<RemovalStepId, RemovalBlockId>> =
+  {
+    configs: 'project',
+    overlays: 'project',
+    project: 'project',
+    team: 'team',
+    threads: 'threads',
+    groups: 'threads',
+    folder: 'folder',
+  };
+
+export type RemovalStepState = 'running' | 'done' | 'failed' | 'kept';
+
+export type OnRemovalStep = (
+  step: RemovalStepId,
+  state: RemovalStepState,
+) => void;
+
+/** The steps a removal of this plan runs, in order; a kept item has none. */
+export function removalSteps(plan: RemovalPlan): RemovalStepId[] {
+  const steps: RemovalStepId[] = [];
+  if (plan.project !== null) {
+    if (plan.configs.length > 0) {
+      steps.push('configs');
+    }
+    if (plan.overlays.length > 0) {
+      steps.push('overlays');
+    }
+    steps.push('project');
+  }
+  if (plan.team !== null && !plan.team.keptForOtherProjects) {
+    steps.push('team');
+  }
+  if (plan.threads.length > 0) {
+    steps.push('threads');
+  }
+  if (plan.groups.some((group) => !group.keptForRealThreads)) {
+    steps.push('groups');
+  }
+  if (
+    plan.folder !== null &&
+    !plan.folder.keptForRealThreads &&
+    !plan.folder.keptForRealProject
+  ) {
+    steps.push('folder');
+  }
+  return steps;
+}
+
+function blockParts(plan: RemovalPlan, block: RemovalBlockId): unknown {
+  switch (block) {
+    case 'project':
+      return [plan.project, plan.configs, plan.overlays];
+    case 'team':
+      return plan.team;
+    case 'threads':
+      return [plan.threads, plan.groups];
+    case 'folder':
+      return plan.folder;
+  }
+}
+
+export const REMOVAL_BLOCKS: readonly RemovalBlockId[] = [
+  'project',
+  'team',
+  'threads',
+  'folder',
+];
+
+/** The blocks whose items differ between the plan shown and the plan read now. */
+export function changedBlocks(
+  shown: RemovalPlan,
+  now: RemovalPlan,
+): RemovalBlockId[] {
+  return REMOVAL_BLOCKS.filter(
+    (block) =>
+      JSON.stringify(blockParts(shown, block)) !==
+      JSON.stringify(blockParts(now, block)),
+  );
+}
+
 /** Exactly what Remove sample items would delete, read from the daemon and settings.json now. */
 export async function planRemoval(
   deps: Pick<SampleItemDeps, 'apis' | 'readRunConfigs'>,
@@ -343,19 +431,53 @@ async function removeFolderPlainly(
   }
 }
 
+/** A removal that stopped at one step; every step before it is done. */
+export class RemovalStepError extends Error {
+  constructor(
+    readonly step: RemovalStepId,
+    readonly reason: unknown,
+  ) {
+    super(reason instanceof Error ? reason.message : String(reason));
+  }
+}
+
 /**
  * Deletes what the plan names and nothing else, taking each item out of the
- * practice record once it is gone; an item already gone is no error.
+ * practice record once it is gone; an item already gone is no error. Reports
+ * each step as it runs, and throws a RemovalStepError naming the step that
+ * failed.
  */
 export async function removeSampleItems(
   deps: SampleItemDeps,
   practice: PracticeProgress,
   plan: RemovalPlan,
   forget: ForgetSampleItems,
+  onStep: OnRemovalStep = () => undefined,
 ): Promise<PracticeProgress> {
+  const steps = new Set(removalSteps(plan));
+  const run = async (
+    step: RemovalStepId,
+    work: () => Promise<RemovalStepState | void>,
+  ): Promise<void> => {
+    if (!steps.has(step)) {
+      return;
+    }
+    onStep(step, 'running');
+    let state: RemovalStepState | void;
+    try {
+      state = await work();
+    } catch (err) {
+      onStep(step, 'failed');
+      throw new RemovalStepError(step, err);
+    }
+    onStep(step, state ?? 'done');
+  };
   const { apis } = deps;
   const { project } = plan;
-  if (project !== null && plan.configs.length > 0) {
+  await run('configs', async () => {
+    if (project === null) {
+      return;
+    }
     const ids = new Set(plan.configs.map((config) => config.id));
     await deps.writeRunConfigs((current) =>
       current.filter(
@@ -366,8 +488,11 @@ export async function removeSampleItems(
       ...sample,
       configIds: sample.configIds.filter((id) => !ids.has(id)),
     }));
-  }
-  if (project !== null) {
+  });
+  await run('overlays', async () => {
+    if (project === null) {
+      return;
+    }
     for (const overlay of plan.overlays) {
       await ignoringMissing(() =>
         apis.teams.deleteTeamOverlay({
@@ -376,51 +501,58 @@ export async function removeSampleItems(
         }),
       );
     }
+  });
+  await run('project', async () => {
+    if (project === null) {
+      return;
+    }
     await ignoringMissing(() =>
       apis.projects.deleteProject({ projectId: project.id }),
     );
     await forget((sample) =>
       sample.projectId === project.id ? { ...sample, projectId: null } : sample,
     );
-  }
+  });
   const { team } = plan;
-  if (team !== null && !team.keptForOtherProjects) {
+  await run('team', async () => {
+    if (team === null) {
+      return;
+    }
     const usedElsewhere = (await apis.projects.listProjects()).some(
       (other) => other.id !== project?.id && other.teamSlug === team.slug,
     );
-    if (!usedElsewhere) {
-      await ignoringMissing(() => apis.teams.deleteTeam({ slug: team.slug }));
-      announceTeamsChanged();
-      await forget((sample) =>
-        sample.teamSlug === team.slug ? { ...sample, teamSlug: null } : sample,
-      );
+    if (usedElsewhere) {
+      return 'kept';
     }
-  }
-  for (const thread of plan.threads) {
-    await ignoringMissing(() => apis.chats.deleteChat({ runId: thread.id }));
-    await forget((sample) => ({
-      ...sample,
-      runIds: sample.runIds.filter((id) => id !== thread.id),
-    }));
-  }
-  for (const group of plan.groups) {
-    if (!group.keptForRealThreads) {
-      await ignoringMissing(() =>
-        apis.groups.deleteRunGroup({ groupId: group.id }),
-      );
+    await ignoringMissing(() => apis.teams.deleteTeam({ slug: team.slug }));
+    announceTeamsChanged();
+    await forget((sample) =>
+      sample.teamSlug === team.slug ? { ...sample, teamSlug: null } : sample,
+    );
+  });
+  await run('threads', async () => {
+    for (const thread of plan.threads) {
+      await ignoringMissing(() => apis.chats.deleteChat({ runId: thread.id }));
       await forget((sample) => ({
         ...sample,
-        groupIds: sample.groupIds.filter((id) => id !== group.id),
+        runIds: sample.runIds.filter((id) => id !== thread.id),
       }));
     }
-  }
-  if (
-    plan.folder !== null &&
-    !plan.folder.keptForRealThreads &&
-    !plan.folder.keptForRealProject
-  ) {
-    await removeFolderPlainly(deps.removeFolder);
-  }
+  });
+  await run('groups', async () => {
+    for (const group of plan.groups) {
+      if (!group.keptForRealThreads) {
+        await ignoringMissing(() =>
+          apis.groups.deleteRunGroup({ groupId: group.id }),
+        );
+        await forget((sample) => ({
+          ...sample,
+          groupIds: sample.groupIds.filter((id) => id !== group.id),
+        }));
+      }
+    }
+  });
+  await run('folder', () => removeFolderPlainly(deps.removeFolder));
   return {
     ...practice,
     outcome: 'removed',

@@ -9,6 +9,7 @@ import { cn } from './ui/utils';
 const TONE_FILL = {
   attention: 'bg-attention',
   violet: 'bg-violet',
+  destructive: 'bg-destructive',
 } as const;
 
 export function AttentionBar({
@@ -17,7 +18,7 @@ export function AttentionBar({
   className,
 }: {
   inset?: 'row' | 'card';
-  tone?: 'attention' | 'violet';
+  tone?: keyof typeof TONE_FILL;
   className?: string;
 }): React.JSX.Element {
   return (

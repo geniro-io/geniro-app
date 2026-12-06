@@ -108,6 +108,45 @@ describe('CoachMark', () => {
     ).toBe('1 of 7 · Pin a thread');
   });
 
+  it('keeps the bubble out of the practice column when its target sits beside it', async () => {
+    vi.stubGlobal('innerWidth', 1440);
+    vi.stubGlobal('innerHeight', 900);
+    const row = document.createElement('div');
+    row.setAttribute('data-practice-run', 'r1');
+    row.scrollIntoView = vi.fn();
+    row.checkVisibility = () => true;
+    row.getBoundingClientRect = () => ({
+      ...rectAt(100, 30),
+      left: 1000,
+      right: 1120,
+      width: 120,
+      x: 1000,
+    });
+    const column = document.createElement('aside');
+    column.setAttribute('data-slot', 'practice-panel');
+    column.getBoundingClientRect = () => ({
+      ...rectAt(0, 900),
+      left: 1144,
+      right: 1440,
+      width: 296,
+      x: 1144,
+    });
+    document.body.append(row, column);
+    try {
+      await mount(vi.fn());
+
+      const bubble = container.querySelector<HTMLElement>(
+        '[data-slot="practice-coach-bubble"]',
+      )!;
+      const left = Number.parseFloat(bubble.style.left);
+      const width = Number.parseFloat(bubble.style.width);
+      expect(left + width).toBeLessThanOrEqual(1144);
+    } finally {
+      row.remove();
+      column.remove();
+    }
+  });
+
   it('keeps the bubble above the practice phone bar', async () => {
     const row = document.createElement('div');
     row.setAttribute('data-practice-run', 'r1');

@@ -34,6 +34,19 @@ export const Violet: Story = {
   ),
 };
 
+export const Destructive: Story = {
+  args: { tone: 'destructive', inset: 'card' },
+  render: (args) => (
+    <ThemePair>
+      <div className="relative flex w-80 flex-col gap-1 rounded-card bg-destructive-soft p-4">
+        <AttentionBar {...args} />
+        <p className="text-sm text-foreground">Sample folder</p>
+        <p className="text-xs text-muted-foreground">Not removed</p>
+      </div>
+    </ThemePair>
+  ),
+};
+
 export const OnRowAndCard: Story = {
   render: () => (
     <ThemePair>

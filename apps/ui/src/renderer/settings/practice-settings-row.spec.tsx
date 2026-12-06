@@ -102,14 +102,14 @@ describe('PracticeSettingsRow', () => {
       { onContinue, onStart },
     );
 
-    expect(labels()).toEqual(['Continue', 'Remove sample items']);
+    expect(labels()).toEqual(['Continue', 'Remove sample items…']);
     await press('Continue');
 
     expect(onContinue).toHaveBeenCalledOnce();
     expect(onStart).not.toHaveBeenCalled();
   });
 
-  it('asks for the removal plan on Remove sample items, which carries no tooltip', async () => {
+  it('asks for the removal plan on Remove sample items…, which carries no tooltip', async () => {
     const { controller } = await mount({
       ...DEFAULT_PRACTICE,
       startedAt: 'now',
@@ -117,12 +117,50 @@ describe('PracticeSettingsRow', () => {
     });
 
     const removeButton = [...container!.querySelectorAll('button')].find(
-      (item) => item.textContent?.trim() === 'Remove sample items',
+      (item) => item.textContent?.trim() === 'Remove sample items…',
     )!;
     expect(removeButton.hasAttribute('title')).toBe(false);
-    await press('Remove sample items');
+    await press('Remove sample items…');
 
     expect(controller.planRemoval).toHaveBeenCalledOnce();
+  });
+
+  it('says the practice is finished, with its count, and offers Start again beside Remove', async () => {
+    const onStart = vi.fn();
+    await mount(
+      {
+        ...DEFAULT_PRACTICE,
+        startedAt: 'now',
+        sample: WITH_SAMPLES,
+        steps: {
+          pin: 'done',
+          color: 'done',
+          group: 'done',
+          project: 'done',
+          config: 'skipped',
+          team: 'skipped',
+          rule: 'skipped',
+        },
+      },
+      { onStart },
+    );
+
+    expect(container!.textContent).toContain('Finished · 4 of 7 done');
+    const labels = [...container!.querySelectorAll('button')]
+      .map((item) => item.textContent?.trim() ?? '')
+      .filter((text) => text !== '');
+    expect(labels).toEqual(['Start again', 'Remove sample items…']);
+    await press('Start again');
+
+    expect(onStart).toHaveBeenCalledOnce();
+  });
+
+  it('describes the seven steps before the practice began', async () => {
+    await mount(DEFAULT_PRACTICE);
+
+    expect(container!.textContent).toContain(
+      'Seven short steps on sample items: threads, a project, a team and its rules.',
+    );
   });
 
   it('offers Start again beside Remove when a kept practice left samples', async () => {
@@ -137,7 +175,7 @@ describe('PracticeSettingsRow', () => {
       { onStart },
     );
 
-    expect(labels()).toEqual(['Start again', 'Remove sample items']);
+    expect(labels()).toEqual(['Start again', 'Remove sample items…']);
     await press('Start again');
 
     expect(onStart).toHaveBeenCalledOnce();

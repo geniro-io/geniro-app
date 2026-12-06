@@ -53,6 +53,18 @@ export const Playground: Story = {
   render: () => <ConfirmDemo />,
 };
 
+/** A note at the footer's left, beside the buttons, for what cannot be undone. */
+export const WithNote: Story = {
+  parameters: { docs: { description: { story: PORTAL_NOTE } } },
+  args: { note: 'Can’t be undone', className: 'max-w-[440px]' },
+};
+
+/** Once the action is over the dialog only shows its outcome: no buttons. */
+export const Finished: Story = {
+  parameters: { docs: { description: { story: PORTAL_NOTE } } },
+  args: { title: 'Link revoked', busy: true, actions: false },
+};
+
 /** The destructive question: crimson Revoke at the right, Cancel beside it. */
 export const Revoke: Story = {
   parameters: { docs: { description: { story: PORTAL_NOTE } } },

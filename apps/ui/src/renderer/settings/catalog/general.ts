@@ -20,8 +20,8 @@ export const GENERAL_SETTINGS = defineSettings('general', {
   practice: {
     label: 'Practice with sample items',
     description:
-      'Learn to pin, colour and group threads by doing it on sample threads.',
-    hint: 'Makes three sample threads in a folder of their own and opens a practice beside Chats. Each step ticks when you really do it: pin a thread, colour one, put one in a new group. Nothing of yours changes. At the end, or here, Remove sample items deletes only what the practice made.',
+      'Seven short steps on sample items: threads, a project, a team and its rules.',
+    hint: 'Makes three sample threads in a folder of their own and opens a practice beside Chats. Each step ticks when you really do it: pin, colour and group a thread, make a project, save a setup, use a team in the project and give it a rule of its own. Nothing of yours changes. At the end, or here, Remove sample items deletes only what the practice made.',
   },
   notifications: {
     label: 'Show system notifications',

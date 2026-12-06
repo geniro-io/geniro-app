@@ -150,6 +150,15 @@ export function CoachMark({
   const width = Math.min(BUBBLE_WIDTH, viewportWidth - EDGE * 2);
   const spot = placed?.spot ?? null;
   const floor = placed?.floor ?? viewportHeight;
+  const column = document
+    .querySelector('[data-slot="practice-panel"]')
+    ?.getBoundingClientRect();
+  const rightEdge =
+    column !== undefined &&
+    column.width > 0 &&
+    (spot === null || spot.left + spot.width <= column.left)
+      ? column.left
+      : viewportWidth;
   const stepNumber = PRACTICE_STEPS.findIndex((item) => item.id === step) + 1;
   const stepTitle = PRACTICE_STEPS.find((item) => item.id === step)?.title;
   let bubbleTop: number;
@@ -161,7 +170,7 @@ export function CoachMark({
   if (
     spot !== null &&
     placed?.beside === true &&
-    spot.left + spot.width + BUBBLE_GAP + width <= viewportWidth - EDGE
+    spot.left + spot.width + BUBBLE_GAP + width <= rightEdge - EDGE
   ) {
     side = 'right';
     bubbleLeft = spot.left + spot.width + BUBBLE_GAP;
@@ -175,7 +184,7 @@ export function CoachMark({
     );
   } else if (spot === null) {
     bubbleTop = Math.min(viewportHeight - 96, floor - EDGE) - bubbleHeight;
-    bubbleLeft = (viewportWidth - width) / 2;
+    bubbleLeft = (rightEdge - width) / 2;
   } else {
     const top = Math.min(spot.top, placed?.avoid?.top ?? spot.top);
     const bottom = Math.max(
@@ -190,7 +199,7 @@ export function CoachMark({
       : Math.max(EDGE, top - BUBBLE_GAP - bubbleHeight);
     bubbleLeft = Math.min(
       Math.max(EDGE, spot.left + spot.width / 2 - width / 2),
-      viewportWidth - width - EDGE,
+      rightEdge - width - EDGE,
     );
     arrowLeft = Math.min(
       Math.max(14, spot.left + spot.width / 2 - bubbleLeft),

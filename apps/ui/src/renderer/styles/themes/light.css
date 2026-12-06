@@ -151,6 +151,8 @@
   --motion-fast: 120ms;
   --motion-base: 180ms;
   --motion-panel: 220ms;
+  --motion-reward: 600ms;
+  --motion-celebrate: 1600ms;
   --motion-ease: cubic-bezier(0.2, 0, 0, 1);
 
   --shadow-sm: 0 0 0 1px rgb(0 0 0 / 0.05);

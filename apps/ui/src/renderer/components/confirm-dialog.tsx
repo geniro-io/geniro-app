@@ -22,6 +22,10 @@ export function ConfirmDialog({
   confirmVariant = 'destructive',
   busyLabel,
   confirmDisabled = false,
+  cancelLabel = 'Cancel',
+  note,
+  actions = true,
+  className,
   onCancel,
   onConfirm,
   children,
@@ -43,6 +47,14 @@ export function ConfirmDialog({
   busyLabel: string;
   /** Disables the confirm button alone; Cancel stays usable. */
   confirmDisabled?: boolean;
+  /** The safe way out's label, as Close once nothing is left to cancel. */
+  cancelLabel?: string;
+  /** A short line at the footer's left, beside the buttons (Can't be undone). */
+  note?: React.ReactNode;
+  /** False once the action is over and the dialog only shows its outcome. */
+  actions?: boolean;
+  /** The card's width, for a confirm that lists more than a sentence. */
+  className?: string;
   onCancel: () => void;
   onConfirm: () => void;
   /** What is about to happen, and anything the user can't undo. */
@@ -52,7 +64,8 @@ export function ConfirmDialog({
     <Dialog
       open={open}
       onClose={busy ? () => undefined : onCancel}
-      title={title}>
+      title={title}
+      className={className}>
       <div className="flex flex-col">
         <div className="text-[13px] leading-[1.5] text-muted-foreground">
           {children}
@@ -60,23 +73,34 @@ export function ConfirmDialog({
         {error ? <ErrorText className="mt-[8px]">{error}</ErrorText> : null}
         <div
           data-slot="confirm-dialog-footer"
-          className="-mx-[16px] mt-[14px] -mb-[14px] flex items-center justify-end gap-[4px] border-t border-border px-[14px] py-[10px]">
-          <Button
-            type="button"
-            variant="ghost"
-            disabled={busy}
-            onClick={onCancel}>
-            Cancel
-          </Button>
-          <Button
-            type="button"
-            variant={confirmVariant}
-            busy={busy}
-            busyLabel={busyLabel}
-            disabled={confirmDisabled}
-            onClick={onConfirm}>
-            {confirmLabel}
-          </Button>
+          className="-mx-[16px] mt-[14px] -mb-[14px] flex min-h-[49px] items-center justify-end gap-[4px] border-t border-border px-[14px] py-[10px]">
+          {note ? (
+            <span
+              data-slot="confirm-dialog-note"
+              className="mr-auto flex min-w-0 items-center gap-[6px] text-[12px] text-muted-foreground">
+              {note}
+            </span>
+          ) : null}
+          {actions ? (
+            <>
+              <Button
+                type="button"
+                variant="ghost"
+                disabled={busy}
+                onClick={onCancel}>
+                {cancelLabel}
+              </Button>
+              <Button
+                type="button"
+                variant={confirmVariant}
+                busy={busy}
+                busyLabel={busyLabel}
+                disabled={confirmDisabled}
+                onClick={onConfirm}>
+                {confirmLabel}
+              </Button>
+            </>
+          ) : null}
         </div>
       </div>
     </Dialog>

@@ -30,12 +30,17 @@ import {
   withReachedSteps,
 } from './practice-steps';
 import {
+  changedBlocks,
   createSampleTeamIfNone,
   discardNewSampleRuns,
   type ForgetSampleItems,
+  type OnRemovalStep,
   planRemoval,
   readSampleRuns,
+  type RemovalBlockId,
   type RemovalPlan,
+  RemovalStepError,
+  type RemovalStepId,
   removeSampleItems,
   type SampleItemDeps,
   startPractice,
@@ -60,8 +65,26 @@ export interface PracticeProjectPreset {
   onCreated: (projectId: string) => void;
 }
 
+/** How long the removal dialog shows every block ticked before it closes. */
+export const PRACTICE_REMOVED_HOLD_MS = 800;
+
 export type RemovalOutcome =
-  { removed: true } | { removed: false; plan: RemovalPlan | null };
+  | { kind: 'removed' }
+  | { kind: 'changed'; plan: RemovalPlan; changed: RemovalBlockId[] }
+  | {
+      kind: 'failed';
+      /** What is still left to remove, when it could be read. */
+      plan: RemovalPlan | null;
+      step: RemovalStepId | null;
+      error: string;
+    }
+  | { kind: 'busy' };
+
+export interface RemovalProgress {
+  onStep?: OnRemovalStep;
+  /** Everything is removed; the practice records it once the hold is over. */
+  onRemoved?: () => void;
+}
 
 export interface PracticeController {
   practice: PracticeProgress;
@@ -81,9 +104,16 @@ export interface PracticeController {
   skip: (step: PracticeStepId) => void;
   undoSkip: (step: PracticeStepId) => void;
   keep: () => void;
+  /** Throws when the list cannot be read. */
   planRemoval: () => Promise<RemovalPlan | null>;
-  /** On a failure, answers what is still left to remove. */
-  remove: (plan: RemovalPlan) => Promise<RemovalOutcome>;
+  /**
+   * Reads the list again first and removes nothing when it differs from the
+   * one shown; on a failure, answers the step that failed and what is left.
+   */
+  remove: (
+    plan: RemovalPlan,
+    progress?: RemovalProgress,
+  ) => Promise<RemovalOutcome>;
 }
 
 /** The agent the sample threads name: the composer's last one, else the first the daemon offers. */
@@ -543,18 +573,11 @@ export function usePractice(
     }).catch(() => undefined);
   };
 
-  const plan = useLatestCallback(async (): Promise<RemovalPlan | null> => {
-    if (deps === null) {
-      return null;
-    }
-    setError(null);
-    try {
-      return await planRemoval(deps, practice);
-    } catch (err) {
-      setError(describeDaemonError(err));
-      return null;
-    }
-  }, [deps, practice]);
+  const plan = useLatestCallback(
+    async (): Promise<RemovalPlan | null> =>
+      deps === null ? null : planRemoval(deps, practice),
+    [deps, practice],
+  );
 
   const forget = useLatestCallback<ForgetSampleItems>(
     (edit) =>
@@ -566,24 +589,47 @@ export function usePractice(
   );
 
   const remove = useLatestCallback(
-    async (removal: RemovalPlan): Promise<RemovalOutcome> => {
+    async (
+      removal: RemovalPlan,
+      progress: RemovalProgress = {},
+    ): Promise<RemovalOutcome> => {
       if (deps === null || busy !== null) {
-        return { removed: false, plan: null };
+        return { kind: 'busy' };
       }
       setBusy('removing');
-      setError(null);
       try {
         const current = (await window.geniro.getSettings()).practice;
-        const next = await removeSampleItems(deps, current, removal, forget);
+        const fresh = await planRemoval(deps, current);
+        const changed = changedBlocks(removal, fresh);
+        if (changed.length > 0) {
+          return { kind: 'changed', plan: fresh, changed };
+        }
+        const next = await removeSampleItems(
+          deps,
+          current,
+          fresh,
+          forget,
+          progress.onStep,
+        );
+        progress.onRemoved?.();
+        await new Promise<void>((resolve) => {
+          window.setTimeout(resolve, PRACTICE_REMOVED_HOLD_MS);
+        });
         await mutate(() => next);
-        return { removed: true };
+        return { kind: 'removed' };
       } catch (err) {
-        setError(describeDaemonError(err));
         const left = await window.geniro
           .getSettings()
           .then((settings) => planRemoval(deps, settings.practice))
           .catch(() => null);
-        return { removed: false, plan: left };
+        return {
+          kind: 'failed',
+          plan: left,
+          step: err instanceof RemovalStepError ? err.step : null,
+          error: describeDaemonError(
+            err instanceof RemovalStepError ? err.reason : err,
+          ),
+        };
       } finally {
         setBusy(null);
       }

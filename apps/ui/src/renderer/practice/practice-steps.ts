@@ -206,6 +206,24 @@ export function doneCount(practice: PracticeProgress): number {
   return PRACTICE_STEP_IDS.filter((id) => practice.steps[id] === 'done').length;
 }
 
+export function skippedCount(practice: PracticeProgress): number {
+  return PRACTICE_STEP_IDS.filter((id) => practice.steps[id] === 'skipped')
+    .length;
+}
+
+/** The practice's count in words: steps done and time left, or, once settled, done and skipped. */
+export function practiceProgressLine(practice: PracticeProgress): string {
+  const total = PRACTICE_STEP_IDS.length;
+  const done = doneCount(practice);
+  if (!practiceSettled(practice)) {
+    return `${done} of ${total} done · about ${minutesLeft(practice)} min left`;
+  }
+  const skipped = skippedCount(practice);
+  return skipped === 0
+    ? `All ${total} done`
+    : `${done} of ${total} done · ${skipped} skipped`;
+}
+
 /** Every step done or skipped: the practice asks what to do with the sample items. */
 export function practiceSettled(practice: PracticeProgress): boolean {
   return currentStep(practice) === null;

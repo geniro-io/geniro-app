@@ -127,7 +127,10 @@ afterEach(async () => {
 const apis = {
   chats: {
     listChats: async ({ runId }: { runId?: string }) => {
-      const run = runId === undefined ? undefined : server.get(runId);
+      if (runId === undefined) {
+        return [...server.values()];
+      }
+      const run = server.get(runId);
       return run === undefined ? [] : [run];
     },
     createChat: (args: unknown) => createChat(args),
@@ -337,64 +340,119 @@ describe('usePractice', () => {
     expect(updates).toEqual([{ practice: { outcome: 'kept' } }]);
   });
 
-  it('removes the plan, records the removed outcome and clears busy', async () => {
-    await mount();
-    const plan: RemovalPlan = {
-      overlays: [],
-      team: null,
-      threads: SAMPLE_IDS.map((id) => ({ id, title: id })),
-      groups: [],
-      project: null,
-      configs: [],
-      folder: null,
-    };
+  describe('remove', () => {
+    function folderRuns(): void {
+      folderPractice();
+      for (const id of SAMPLE_IDS) {
+        server.set(id, runOf(id, { cwd: '/practice', title: id }));
+      }
+    }
 
-    let outcome: RemovalOutcome | null = null;
-    await act(async () => {
-      outcome = await controller.remove(plan);
+    async function planNow(): Promise<RemovalPlan> {
+      let plan: RemovalPlan | null = null;
+      await act(async () => {
+        plan = await controller.planRemoval();
+      });
+      if (plan === null) {
+        throw new Error('no plan');
+      }
+      return plan;
+    }
+
+    it('removes the plan step by step, holds the ticks, then records the removed outcome', async () => {
+      folderRuns();
+      await mount();
+      const plan = await planNow();
+      const steps: string[] = [];
+      const order: string[] = [];
+
+      let outcome: RemovalOutcome | null = null;
+      await act(async () => {
+        outcome = await controller.remove(plan, {
+          onStep: (step, state) => steps.push(`${step}:${state}`),
+          onRemoved: () => order.push(settings.practice.outcome),
+        });
+      });
+
+      expect(outcome).toEqual({ kind: 'removed' });
+      expect(steps).toEqual([
+        'threads:running',
+        'threads:done',
+        'folder:running',
+        'folder:done',
+      ]);
+      expect(order).toEqual(['open']);
+      expect([...server.keys()]).toEqual([]);
+      expect(settings.practice.outcome).toBe('removed');
+      expect(settings.practice.sample.runIds).toEqual([]);
+      expect(controller.busy).toBeNull();
     });
 
-    expect(outcome).toEqual({ removed: true });
-    expect([...server.keys()]).toEqual([]);
-    expect(settings.practice.outcome).toBe('removed');
-    expect(settings.practice.sample.runIds).toEqual([]);
-    expect(controller.busy).toBeNull();
-  });
+    it('removes nothing and answers the new list when it changed while the dialog was open', async () => {
+      folderRuns();
+      settings = {
+        ...settings,
+        practice: {
+          ...settings.practice,
+          sample: { ...settings.practice.sample, teamSlug: 'sample-team' },
+        },
+      };
+      teamList = [
+        { slug: 'sample-team', name: 'Plan, build, review (sample)' },
+      ];
+      await mount();
+      const shown = await planNow();
+      expect(shown.team?.keptForOtherProjects).toBe(false);
+      projectList = [
+        projectOf({ id: 'mine', folder: '/mine', teamSlug: 'sample-team' }),
+      ];
+      const onStep = vi.fn();
 
-  it('keeps what it removed out of the record when the folder fails, says so plainly and answers what is left', async () => {
-    folderPractice();
-    window.geniro.removePracticeFolder = () =>
-      Promise.reject(
-        new Error(
-          "Error invoking remote method 'geniro:removePracticeFolder': Error: EACCES: permission denied",
-        ),
-      );
-    await mount();
-    const plan: RemovalPlan = {
-      overlays: [],
-      team: null,
-      threads: SAMPLE_IDS.map((id) => ({ id, title: id })),
-      groups: [],
-      project: null,
-      configs: [],
-      folder: {
-        path: '/practice',
-        keptForRealThreads: false,
-        keptForRealProject: false,
-      },
-    };
+      let outcome: RemovalOutcome | null = null;
+      await act(async () => {
+        outcome = await controller.remove(shown, { onStep });
+      });
 
-    let outcome: RemovalOutcome | null = null;
-    await act(async () => {
-      outcome = await controller.remove(plan);
+      expect(outcome).toMatchObject({ kind: 'changed', changed: ['team'] });
+      expect(
+        (outcome as { plan?: RemovalPlan } | null)?.plan?.team
+          ?.keptForOtherProjects,
+      ).toBe(true);
+      expect(onStep).not.toHaveBeenCalled();
+      expect(deleteTeam).not.toHaveBeenCalled();
+      expect([...server.keys()]).toEqual(SAMPLE_IDS);
+      expect(settings.practice.outcome).toBe('open');
     });
 
-    expect(controller.error).toBe(FOLDER_NOT_REMOVED);
-    expect(settings.practice.outcome).toBe('open');
-    expect(settings.practice.sample.runIds).toEqual([]);
-    expect(outcome).toEqual({
-      removed: false,
-      plan: { ...plan, threads: [] },
+    it('names the failed step and what is left when the folder fails, keeping what it removed out of the record', async () => {
+      folderRuns();
+      window.geniro.removePracticeFolder = () =>
+        Promise.reject(
+          new Error(
+            "Error invoking remote method 'geniro:removePracticeFolder': Error: EACCES: permission denied",
+          ),
+        );
+      await mount();
+      const plan = await planNow();
+      const steps: string[] = [];
+
+      let outcome: RemovalOutcome | null = null;
+      await act(async () => {
+        outcome = await controller.remove(plan, {
+          onStep: (step, state) => steps.push(`${step}:${state}`),
+        });
+      });
+
+      expect(steps.at(-1)).toBe('folder:failed');
+      expect(outcome).toEqual({
+        kind: 'failed',
+        step: 'folder',
+        error: FOLDER_NOT_REMOVED,
+        plan: { ...plan, threads: [] },
+      });
+      expect(controller.error).toBeNull();
+      expect(settings.practice.outcome).toBe('open');
+      expect(settings.practice.sample.runIds).toEqual([]);
     });
   });
 

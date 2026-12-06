@@ -9,12 +9,18 @@ import {
 } from '../../shared/contracts';
 import { EmptyState } from '../components/empty-state';
 import { ErrorText } from '../components/error-text';
-import { ExpandableTextarea } from '../components/expandable-textarea';
+import { LiveExpandableTextarea } from '../components/expandable-textarea';
+import { LiveInput } from '../components/live-text-fields';
+import {
+  createLiveValue,
+  liveField,
+  type LiveValue,
+  useLiveValueFact,
+} from '../components/live-value';
 import { SettingsGroup, SettingsGroups } from '../components/settings-group';
 import { SettingsList, SettingsPanel } from '../components/settings-panel';
 import { ShowAllButton, useShowAll } from '../components/show-all';
 import { Button } from '../components/ui/button';
-import { Input } from '../components/ui/input';
 import { Row, RowText } from '../components/ui/row';
 import { useLatestCallback } from '../components/use-latest-callback';
 
@@ -58,7 +64,7 @@ export function FastActionsPane({
    */
   const [editing, setEditing] = React.useState<{
     id: string | null;
-    draft: FastActionDraft;
+    draft: LiveValue<FastActionDraft>;
   } | null>(null);
   /** The row whose Delete has been pressed once — the second press commits. */
   const [confirmingDelete, setConfirmingDelete] = React.useState<string | null>(
@@ -71,15 +77,16 @@ export function FastActionsPane({
   const openNew = (): void => {
     setError(null);
     setNameError(null);
-    setEditing({ id: null, draft: EMPTY_DRAFT });
+    setEditing({ id: null, draft: createLiveValue(EMPTY_DRAFT) });
   };
 
   const commit = useLatestCallback((): void => {
     if (!editing) {
       return;
     }
-    const name = editing.draft.name.trim();
-    const description = editing.draft.description.trim();
+    const draft = editing.draft.get();
+    const name = draft.name.trim();
+    const description = draft.description.trim();
     if (name === '') {
       setNameError(NAME_REQUIRED);
       return;
@@ -152,7 +159,6 @@ export function FastActionsPane({
             draft={editing.draft}
             isNew={editing.id === null}
             nameError={nameError}
-            onChange={(draft) => setEditing({ id: editing.id, draft })}
             onCancel={() => {
               setError(null);
               setNameError(null);
@@ -174,7 +180,7 @@ export function FastActionsPane({
                   setError(null);
                   setConfirmingDelete(null);
                   const { id: _id, ...draft } = action;
-                  setEditing({ id: action.id, draft });
+                  setEditing({ id: action.id, draft: createLiveValue(draft) });
                 }}
                 onDeletePress={() => setConfirmingDelete(action.id)}
                 onDeleteCancel={() => setConfirmingDelete(null)}
@@ -311,36 +317,52 @@ function FastActionEditor({
   draft,
   isNew,
   nameError,
-  onChange,
   onCancel,
   onCommit,
 }: {
-  draft: FastActionDraft;
+  draft: LiveValue<FastActionDraft>;
   isNew: boolean;
   nameError: string | null;
-  onChange: (next: FastActionDraft) => void;
   onCancel: () => void;
   onCommit: () => void;
 }): React.JSX.Element {
+  const name = React.useMemo(() => liveField(draft, 'name'), [draft]);
+  const description: LiveValue<string> = React.useMemo(
+    () => ({
+      get: () => draft.get().description,
+      set: (next) =>
+        draft.set((current) => ({
+          ...current,
+          // Capped where it is TYPED as well as where it is saved: the
+          // editor refuses the save, so someone who has pasted 6000
+          // characters would otherwise learn that only on Save.
+          description: (typeof next === 'function'
+            ? next(current.description)
+            : next
+          ).slice(0, MAX_FAST_ACTION_TEXT),
+        })),
+      subscribe: draft.subscribe,
+    }),
+    [draft],
+  );
   return (
     <SettingsPanel>
       <div className="flex min-w-0 flex-col gap-[10px] px-[14px] py-[14px]">
         <label className="flex flex-col gap-[6px]">
           <span className="flex items-baseline justify-between gap-[8px] text-[12.5px] font-medium">
             Name
-            <span className="text-[12px] font-normal text-hint tabular-nums">
-              {`${draft.name.length} / ${MAX_FAST_ACTION_NAME}`}
-            </span>
+            <FastActionCount
+              draft={draft}
+              field="name"
+              max={MAX_FAST_ACTION_NAME}
+            />
           </span>
-          <Input
-            value={draft.name}
+          <LiveInput
+            text={name}
             placeholder="Name"
             aria-label="Fast action name"
             aria-invalid={nameError !== null}
             maxLength={MAX_FAST_ACTION_NAME}
-            onChange={(event) =>
-              onChange({ ...draft, name: event.target.value })
-            }
           />
           <span
             data-slot="fast-action-name-error"
@@ -355,24 +377,17 @@ function FastActionEditor({
         <label className="flex flex-col gap-[6px]">
           <span className="flex items-baseline justify-between gap-[8px] text-[12.5px] font-medium">
             What it says
-            <span className="text-[12px] font-normal text-hint tabular-nums">
-              {`${draft.description.length.toLocaleString('en-US')} / ${MAX_FAST_ACTION_TEXT.toLocaleString('en-US')}`}
-            </span>
+            <FastActionCount
+              draft={draft}
+              field="description"
+              max={MAX_FAST_ACTION_TEXT}
+            />
           </span>
-          <ExpandableTextarea
-            value={draft.description}
+          <LiveExpandableTextarea
+            text={description}
             rows={4}
             title="What it says"
             placeholder="Review what changed on this branch and report findings."
-            onChange={(value) =>
-              onChange({
-                ...draft,
-                // Capped where it is TYPED as well as where it is saved: the
-                // editor refuses the save, so someone who has pasted 6000
-                // characters would otherwise learn that only on Save.
-                description: value.slice(0, MAX_FAST_ACTION_TEXT),
-              })
-            }
           />
         </label>
 
@@ -399,5 +414,23 @@ function FastActionEditor({
         </div>
       </div>
     </SettingsPanel>
+  );
+}
+
+/** The text's length, drawn by itself so that typing redraws only this count. */
+function FastActionCount({
+  draft,
+  field,
+  max,
+}: {
+  draft: LiveValue<FastActionDraft>;
+  field: keyof FastActionDraft;
+  max: number;
+}): React.JSX.Element {
+  const length = useLiveValueFact(draft, (current) => current[field].length);
+  return (
+    <span className="text-[12px] font-normal text-hint tabular-nums">
+      {`${length.toLocaleString('en-US')} / ${max.toLocaleString('en-US')}`}
+    </span>
   );
 }

@@ -1,5 +1,11 @@
 import { EventEmitter } from 'node:events';
-import { mkdtempSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import {
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -13,6 +19,7 @@ const mocks = vi.hoisted(() => ({
     isPackaged: false,
     getPath: vi.fn(() => '/tmp/geniro-supervisor-spec'),
     getAppPath: vi.fn(() => '/tmp/geniro-supervisor-spec/app'),
+    getSystemLocale: vi.fn(() => 'ru-RU'),
   },
   loginShellPath: vi.fn(async () => null),
   readSettings: vi.fn((): Settings => ({
@@ -43,6 +50,7 @@ import {
   defaultCheckBusy,
   defaultCheckHealth,
   defaultCheckIdentity,
+  SYSTEM_LOCALE_ENV,
 } from './daemon-supervisor';
 
 class FakeChild extends EventEmitter {
@@ -429,6 +437,24 @@ describe('DaemonSupervisor.start', () => {
     expect(
       JSON.parse(h.spawned[0]?.env?.GENIRO_CLI_PATHS ?? '{}') as unknown,
     ).toEqual({ claude: '/opt/tools/claude' });
+  });
+
+  it("hands the daemon the Mac's locale for its children's LANG", async () => {
+    const h = harness({ pidfile: null });
+
+    await h.supervisor.start();
+
+    expect(h.spawned[0]?.env?.[SYSTEM_LOCALE_ENV]).toBe('ru-RU');
+  });
+
+  it('names the locale variable the daemon reads', () => {
+    const daemon = readFileSync(
+      join(__dirname, '../../../daemon/src/v1/agents/utils/child-locale.ts'),
+      'utf8',
+    );
+    expect(daemon).toContain(
+      `export const SYSTEM_LOCALE_ENV = '${SYSTEM_LOCALE_ENV}';`,
+    );
   });
 
   it('puts ~/.grok/bin on the daemon PATH, so its spawns find grok where Settings does', async () => {

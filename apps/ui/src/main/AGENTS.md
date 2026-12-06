@@ -92,7 +92,7 @@ Smaller rules:
 - Replace a stale daemon only when it is not busy and its identity is re-confirmed. The busy check fails toward busy, because replacing a daemon kills its agent children.
 - A pid that is alive but fails health or identity is refused, never signalled, and no second daemon starts. A recycled pid's pidfile is swept.
 - The root `dev` script must stay `turbo run dev --filter=@geniro/ui`. Turbo's `^build` edge, plus the otherwise-unused `@geniro/daemon` dependency in `apps/ui/package.json`, is what rebuilds `dist/` before launch.
-- Every spawned daemon gets `GENIRO_IDLE_EXIT_MS`, so a daemon the app no longer owns can stop itself.
+- Every spawned daemon gets `GENIRO_IDLE_EXIT_MS`, so a daemon the app no longer owns can stop itself, and `GENIRO_SYSTEM_LOCALE` (`app.getSystemLocale()`), which the daemon turns into the `LANG` of a child that has no locale.
 - `ensureDaemon()` is the one path that both launch and `activate` take.
 - On darwin, closing the window (⇧⌘W, or ⌘W with no thread open) hides it rather than destroying it, because notification decisions live in the renderer. `activate` re-shows that window.
 - An owned daemon that exits unexpectedly is respawned with a capped backoff (1s → 30s, then Retry). Exits the app asked for are left alone: stop, restart, quit, and idle.

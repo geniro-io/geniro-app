@@ -401,6 +401,9 @@ export interface DaemonSupervisorOptions {
   log?: (level: 'info' | 'warn' | 'error', message: string) => void;
 }
 
+/** TWIN: `SYSTEM_LOCALE_ENV` in `apps/daemon/src/v1/agents/utils/child-locale.ts`. */
+export const SYSTEM_LOCALE_ENV = 'GENIRO_SYSTEM_LOCALE';
+
 /**
  * The Settings cliPaths overrides as the daemon reads them — ONE JSON map in
  * `GENIRO_CLI_PATHS`, keyed by agent kind, blank entries dropped; absent when
@@ -1032,6 +1035,7 @@ export class DaemonSupervisor {
         // that a UI is the only client, which is true exactly of the daemons
         // this supervisor spawns.
         GENIRO_IDLE_EXIT_MS: String(DAEMON_IDLE_EXIT_MS),
+        [SYSTEM_LOCALE_ENV]: app.getSystemLocale(),
         ...cliPathsEnv(settings.cliPaths),
         // No GENIRO_PORT: the daemon owns its default port and records the
         // actual bound host + port in the pidfile, which we read back below.

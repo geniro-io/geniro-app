@@ -2,7 +2,7 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import { buildChildEnv, registerIsolatedEnvKeys } from './child-env';
 import {
@@ -10,6 +10,7 @@ import {
   KILL_GUARD_USER_BASH_ENV_ENV,
   KILL_GUARD_USER_ZDOTDIR_ENV,
 } from './child-kill-guard';
+import { FALLBACK_UTF8_LOCALE, SYSTEM_LOCALE_ENV } from './child-locale';
 
 const TOUCHED = [
   'GENIRO_TEST_SECRET',
@@ -98,6 +99,52 @@ describe('buildChildEnv', () => {
     const env = buildChildEnv({ CHILD_ENV_SPEC_PLAIN: 'overridden' });
 
     expect(env.CHILD_ENV_SPEC_PLAIN).toBe('overridden');
+  });
+});
+
+describe('buildChildEnv locale', () => {
+  const KEYS = ['LANG', 'LC_ALL', 'LC_CTYPE', SYSTEM_LOCALE_ENV] as const;
+  const saved = Object.fromEntries(KEYS.map((key) => [key, process.env[key]]));
+
+  beforeEach(() => {
+    for (const key of KEYS) {
+      delete process.env[key];
+    }
+    process.env[SYSTEM_LOCALE_ENV] = 'not a locale';
+  });
+
+  afterEach(() => {
+    for (const key of KEYS) {
+      const value = saved[key];
+      if (value === undefined) {
+        delete process.env[key];
+      } else {
+        process.env[key] = value;
+      }
+    }
+  });
+
+  it('gives a child a UTF-8 LANG when the daemon has no locale', () => {
+    const env = buildChildEnv();
+
+    expect(env.LANG).toBe(FALLBACK_UTF8_LOCALE);
+    expect(env[SYSTEM_LOCALE_ENV]).toBeUndefined();
+  });
+
+  it("keeps the daemon's own locale", () => {
+    process.env.LC_ALL = 'de_DE.UTF-8';
+
+    const env = buildChildEnv();
+
+    expect(env.LC_ALL).toBe('de_DE.UTF-8');
+    expect(env.LANG).toBeUndefined();
+  });
+
+  it('keeps a locale the caller passes', () => {
+    const env = buildChildEnv({ LC_CTYPE: 'UTF-8' });
+
+    expect(env.LC_CTYPE).toBe('UTF-8');
+    expect(env.LANG).toBeUndefined();
   });
 });
 

@@ -90,15 +90,16 @@ interface UsageRow {
  * thread, where its own Processes section breaks it down further.
  *
  * Above the division, the agent slots: each project's autopilot slots with
- * the thread on each, its queue, and the agent CLIs kept between turns.
+ * the thread on each, how many cards wait for one, and the agent CLIs kept
+ * between turns.
  *
  * The trigger is a glyph and nothing else: the bar is for the window's own
  * business, and a figure that moved every three seconds there would be the
- * loudest thing in it. Its one mark is a dot while an autopilot card is held
- * back — the info colour while cards wait for a slot, attention once one
- * cannot start or waits on a paused autopilot. The process reading is taken
- * only while the panel is open — the OWNER polls, on `open`, so a closed
- * panel costs the daemon nothing; the slots come from the board's own events.
+ * loudest thing in it. Its one mark is a dot while autopilot cards wait for a
+ * slot — the info colour — or attention while a paused autopilot holds them.
+ * The process reading is taken only while the panel is open — the OWNER polls,
+ * on `open`, so a closed panel costs the daemon nothing; the slots come from
+ * the board's own events.
  */
 export function AppUsageButton({
   open,
@@ -108,7 +109,6 @@ export function AppUsageButton({
   error,
   slots = null,
   onOpenThread,
-  onOpenTask,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
@@ -118,8 +118,6 @@ export function AppUsageButton({
   /** Every project with its queue; null leaves the slots section out. */
   slots?: AgentSlotsReading | null;
   onOpenThread?: (runId: string) => void;
-  /** Opens a card on its board; absent, queued cards are not pressable. */
-  onOpenTask?: (projectId: string, taskId: string) => void;
 }): React.JSX.Element {
   const triggerRef = useRef<HTMLButtonElement | null>(null);
   const [metric, setMetric] = useState<UsageMetric>('memory');
@@ -132,7 +130,7 @@ export function AppUsageButton({
     () => (data === null ? null : keptSlotsOf(data.kept, agentSlots)),
     [data, agentSlots],
   );
-  const held = agentSlots?.held ?? 0;
+  const waiting = agentSlots?.waiting ?? 0;
   const tone = agentSlots?.tone ?? 'none';
   const close = (): void => onOpenChange(false);
 
@@ -143,9 +141,9 @@ export function AppUsageButton({
         type="button"
         data-slot="app-usage-trigger"
         aria-label={
-          held === 0
+          waiting === 0
             ? 'App usage'
-            : `App usage — ${held} ${held === 1 ? 'task' : 'tasks'} held`
+            : `App usage — ${waiting} ${waiting === 1 ? 'task' : 'tasks'} waiting`
         }
         aria-expanded={open}
         title="Agent slots, and how the app's CPU and memory divide across threads"
@@ -201,10 +199,6 @@ export function AppUsageButton({
                   now={now}
                   onOpenThread={(runId) => {
                     onOpenThread?.(runId);
-                    close();
-                  }}
-                  onOpenTask={(projectId, taskId) => {
-                    onOpenTask?.(projectId, taskId);
                     close();
                   }}
                 />

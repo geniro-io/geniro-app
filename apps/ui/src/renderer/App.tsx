@@ -1148,7 +1148,6 @@ export function App(): React.JSX.Element {
                               error={appProcesses.error}
                               slots={agentSlots}
                               onOpenThread={openThreadFromTitleBar}
-                              onOpenTask={openTaskFromTitleBar}
                             />
                           ) : null
                         }

@@ -91,7 +91,7 @@ describe('agentSlotsOf', () => {
       ]),
     );
 
-    expect(slots).toMatchObject({ busy: 4, capacity: 5, waiting: 0, held: 0 });
+    expect(slots).toMatchObject({ busy: 4, capacity: 5, waiting: 0 });
     expect(slots.entries[0]).toMatchObject({ kind: 'armed', free: 1 });
     expect(slots.entries[1]).toMatchObject({ kind: 'armed', free: 0 });
   });
@@ -120,7 +120,7 @@ describe('agentSlotsOf', () => {
     expect(slots.anyArmed).toBe(true);
   });
 
-  it('lists as waiting every queued card the autopilot is not starting now', () => {
+  it('counts every queued card the autopilot is not starting now as waiting', () => {
     const slots = agentSlotsOf(
       [project('web')],
       new Map([
@@ -134,25 +134,22 @@ describe('agentSlotsOf', () => {
       ]),
     );
 
-    const entry = slots.entries[0];
-    expect(
-      entry?.kind === 'armed' && entry.waiting.map((task) => task.id),
-    ).toEqual(['2', '3']);
+    expect(slots.entries[0]).toMatchObject({ kind: 'armed', waiting: 2 });
     expect(slots.waiting).toBe(2);
     expect(slots.tone).toBe('info');
   });
 
-  it('lights nothing while nothing is held', () => {
+  it('lights nothing while no card waits', () => {
     const slots = agentSlotsOf(
       [project('web')],
       new Map([['web', queue('web', { active: [live('a')] })]]),
     );
 
     expect(slots.tone).toBe('none');
-    expect(slots.held).toBe(0);
+    expect(slots.waiting).toBe(0);
   });
 
-  it('needs the user once a card cannot start', () => {
+  it('leaves a card that cannot start out of the waiting count', () => {
     const slots = agentSlotsOf(
       [project('web')],
       new Map([
@@ -160,8 +157,17 @@ describe('agentSlotsOf', () => {
       ]),
     );
 
-    expect(slots.tone).toBe('attention');
-    expect(slots.held).toBe(2);
+    expect(slots.waiting).toBe(1);
+  });
+
+  it('does not light for a card that cannot start alone', () => {
+    const slots = agentSlotsOf(
+      [project('web')],
+      new Map([['web', queue('web', { blocked: [blocked('2')] })]]),
+    );
+
+    expect(slots.tone).toBe('none');
+    expect(slots.waiting).toBe(0);
   });
 
   it('needs the user while a paused autopilot holds waiting cards, and says why', () => {
@@ -205,7 +211,6 @@ describe('agentSlotsOf', () => {
     expect(slots).toMatchObject({
       anyArmed: false,
       waiting: 0,
-      held: 0,
       tone: 'none',
     });
   });

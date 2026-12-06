@@ -115,6 +115,5 @@ export const WithAgentSlots: Story = {
   args: {
     slots: slotsScenario('longQueue').slots,
     data: { ...READING, kept: slotsScenario('longQueue').kept },
-    onOpenTask: () => undefined,
   },
 };

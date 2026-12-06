@@ -16,12 +16,10 @@ let host: HTMLDivElement | null = null;
 
 function mount(scenario: SlotsScenario): {
   onOpenThread: ReturnType<typeof vi.fn>;
-  onOpenTask: ReturnType<typeof vi.fn>;
 } {
   const { slots, kept } = slotsScenario(scenario);
   const model = agentSlotsOf(slots.projects, slots.queues);
   const onOpenThread = vi.fn();
-  const onOpenTask = vi.fn();
   host = document.createElement('div');
   document.body.append(host);
   root = createRoot(host);
@@ -32,11 +30,10 @@ function mount(scenario: SlotsScenario): {
         kept={keptSlotsOf(kept, model)}
         now={Date.now()}
         onOpenThread={onOpenThread}
-        onOpenTask={onOpenTask}
       />,
     ),
   );
-  return { onOpenThread, onOpenTask };
+  return { onOpenThread };
 }
 
 const all = (slot: string): HTMLElement[] => [
@@ -79,45 +76,30 @@ describe('AgentSlotsSection', () => {
     expect(all('agent-slots-figures')[0]?.textContent).toBe('0 of 5 busy');
   });
 
-  it('lists the first three waiting cards in order under its label, the rest behind Show all', () => {
+  it('says how many cards wait for a slot in one line, and lists none of them', () => {
     mount('longQueue');
 
-    expect(document.body.textContent).toContain('Waiting for a slot · 12');
-    const web = all('agent-slots-project')[0] as HTMLElement;
-    const waiting = () =>
-      [...web.querySelectorAll('[data-slot="agent-slot-waiting"]')].map(
-        (row) => row.textContent,
-      );
-    expect(waiting()).toEqual([
-      '1WEB-50Update the onboarding copy',
-      '2WEB-51Add an audit log for admin actions',
-      '3WEB-52Drop the legacy v0 endpoints',
-    ]);
-    act(() =>
-      web.querySelector<HTMLButtonElement>('[data-slot="show-all"]')?.click(),
-    );
-    expect(waiting()).toHaveLength(12);
+    const [web, api] = all('agent-slots-project');
+    const counterOf = (block: HTMLElement | undefined) =>
+      block?.querySelector<HTMLElement>('[data-slot="agent-slots-waiting"]');
+    expect(counterOf(web)?.textContent).toBe('12 waiting for a slot');
+    expect(counterOf(api)?.textContent).toBe('3 waiting for a slot');
+    expect(counterOf(web)?.closest('button')).toBeNull();
+    expect(all('agent-slot-waiting')).toHaveLength(0);
   });
 
-  it('opens a waiting or blocked card on its board', () => {
-    const { onOpenTask } = mount('longQueue');
+  it('draws no waiting line when no card waits', () => {
+    mount('free');
 
-    act(() => all('agent-slot-waiting')[0]?.click());
-    act(() => all('agent-slot-blocked')[0]?.click());
-
-    expect(onOpenTask.mock.calls).toEqual([
-      ['acme-web', 'task-WEB-50'],
-      ['acme-web', 'task-WEB-49'],
-    ]);
+    expect(all('agent-slots-waiting')).toHaveLength(0);
   });
 
-  it('says why a card cannot start, in the daemon’s words', () => {
+  it('draws no cannot-start block: a card that cannot start shows nowhere in the panel', () => {
     mount('longQueue');
 
-    expect(document.body.textContent).toContain('Cannot start · 2');
-    expect(all('agent-slot-blocked')[0]?.textContent).toContain(
-      'Waits on WEB-41 Fix login redirect loop (In progress).',
-    );
+    expect(document.body.textContent).not.toContain('Cannot start');
+    expect(all('agent-slot-blocked')).toHaveLength(0);
+    expect(document.body.textContent).not.toContain('Waits on WEB-41');
   });
 
   it('says why a paused autopilot starts nothing', () => {

@@ -28,7 +28,6 @@ function Scenario({
           )}
           now={Date.now()}
           onOpenThread={() => undefined}
-          onOpenTask={() => undefined}
         />
       </div>
     </ThemePair>
@@ -53,7 +52,7 @@ export const AllFree: Story = { args: { scenario: 'free' } };
 /** Slots in use, nothing waiting, and a card run by hand where autopilot is off. */
 export const EmptyQueue: Story = { args: { scenario: 'emptyQueue' } };
 
-/** Twelve cards waiting (three shown), two that cannot start, and kept agents over the limit. */
+/** Twelve cards waiting for a slot, shown as one count, and kept agents over the limit. */
 export const LongQueue: Story = { args: { scenario: 'longQueue' } };
 
 /** One project's autopilot waits out a usage limit with cards queued behind it. */
@@ -80,7 +79,6 @@ export const OverCap: Story = {
             kept={keptSlotsOf(kept, model)}
             now={Date.now()}
             onOpenThread={() => undefined}
-            onOpenTask={() => undefined}
           />
         </div>
       </ThemePair>

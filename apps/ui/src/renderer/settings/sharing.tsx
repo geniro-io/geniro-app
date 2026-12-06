@@ -29,18 +29,23 @@ import { ConfirmActionButton } from '../components/confirm-action-button';
 import { CopyButton } from '../components/copy-button';
 import { ErrorBanner } from '../components/error-banner';
 import { Field } from '../components/field';
+import { LiveInput, LiveTextarea } from '../components/live-text-fields';
+import {
+  createLiveValue,
+  liveField,
+  type LiveValue,
+  useLiveValueFact,
+} from '../components/live-value';
 import { SettingsGroup, SettingsGroups } from '../components/settings-group';
 import { SettingsPanel, SettingsPanelRow } from '../components/settings-panel';
 import { ShowAllButton, useShowAll } from '../components/show-all';
 import { SignInAction } from '../components/sign-in-action';
 import { Button } from '../components/ui/button';
 import { Dialog } from '../components/ui/dialog';
-import { Input } from '../components/ui/input';
 import { Row, RowText } from '../components/ui/row';
 import { SegmentedControl } from '../components/ui/segmented-control';
 import { Select, type SelectGroup } from '../components/ui/select';
 import { Switch } from '../components/ui/switch';
-import { Textarea } from '../components/ui/textarea';
 import { cn } from '../components/ui/utils';
 import { useLatestCallback } from '../components/use-latest-callback';
 import { BULK_REVOKE_TIMEOUT_MS, describeDaemonError } from '../daemon-api';
@@ -411,7 +416,7 @@ export function Sharing({
   const [sharing, setSharing] = useState<SharingSettings | null>(null);
   const [shares, setShares] = useState<Share[]>([]);
   const [received, setReceived] = useState<string | null>(null);
-  const [draft, setDraft] = useState<Draft | null>(null);
+  const [draft, setDraft] = useState<LiveValue<Draft> | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [checks, setChecks] = useState<Record<string, CheckState>>({});
   const [retryNotes, setRetryNotes] = useState<Record<string, string>>({});
@@ -505,7 +510,7 @@ export function Sharing({
     if (draft === null) {
       return;
     }
-    const made = destinationFrom(draft);
+    const made = destinationFrom(draft.get());
     if (typeof made === 'string') {
       setError(made);
       return;
@@ -645,7 +650,7 @@ export function Sharing({
       className="gap-[6px]"
       title="Set up a new storage place to upload shared pages to."
       disabled={sharing === null}
-      onClick={() => setDraft(EMPTY_DRAFT)}>
+      onClick={() => setDraft(createLiveValue(EMPTY_DRAFT))}>
       <Plus aria-hidden="true" className="size-3.5" />
       Add a place
     </Button>
@@ -748,7 +753,6 @@ export function Sharing({
         {draft === null ? null : (
           <DestinationForm
             draft={draft}
-            onChange={setDraft}
             onCancel={() => setDraft(null)}
             onSave={addDestination}
             saving={savingPlace}
@@ -882,18 +886,17 @@ export function Sharing({
 
 function DestinationForm({
   draft,
-  onChange,
   onCancel,
   onSave,
   saving,
 }: {
-  draft: Draft;
-  onChange: (next: Draft) => void;
+  draft: LiveValue<Draft>;
   onCancel: () => void;
   onSave: () => void;
   saving: boolean;
 }): React.JSX.Element {
   const id = useId();
+  const kind = useLiveValueFact(draft, (current) => current.kind);
   const field = (
     key: Exclude<keyof Draft, 'kind'>,
     label: string,
@@ -902,11 +905,10 @@ function DestinationForm({
     hint?: React.ReactNode,
   ): React.JSX.Element => (
     <Field label={label} htmlFor={`${id}-${key}`} help={help} hint={hint}>
-      <Input
+      <LiveInput
         id={`${id}-${key}`}
         placeholder={placeholder}
-        value={draft[key]}
-        onChange={(event) => onChange({ ...draft, [key]: event.target.value })}
+        text={liveField(draft, key)}
       />
     </Field>
   );
@@ -926,9 +928,11 @@ function DestinationForm({
                 id: kind,
                 label: KIND_SHORT[kind],
               }))}
-              value={draft.kind}
+              value={kind}
               disabled={saving}
-              onSelect={(kind) => onChange({ ...draft, kind })}
+              onSelect={(next) =>
+                draft.set((current) => ({ ...current, kind: next }))
+              }
             />
           </div>
         </Field>
@@ -945,7 +949,7 @@ function DestinationForm({
           'The web address the uploaded pages are opened from. A shared link is this address, then the folder below (if any), then a random name for the page, then the key after #.',
           'Use a domain of your own. A shared one (storage.googleapis.com, s3.amazonaws.com) lets any other page on it read the key from a link.',
         )}
-        {draft.kind === 'command' ? (
+        {kind === 'command' ? (
           <>
             <Field
               label="Upload command"
@@ -958,13 +962,10 @@ function DestinationForm({
                   name it gets in storage.
                 </>
               }>
-              <Textarea
+              <LiveTextarea
                 id={`${id}-upload`}
                 placeholder={'/usr/local/bin/upload\n--src={file}\n{object}'}
-                value={draft.upload}
-                onChange={(event) =>
-                  onChange({ ...draft, upload: event.target.value })
-                }
+                text={liveField(draft, 'upload')}
               />
             </Field>
             <Field
@@ -976,13 +977,10 @@ function DestinationForm({
                   {' {object}'} is the name of the page in storage.
                 </>
               }>
-              <Textarea
+              <LiveTextarea
                 id={`${id}-remove`}
                 placeholder={'/usr/local/bin/delete\n{object}'}
-                value={draft.remove}
-                onChange={(event) =>
-                  onChange({ ...draft, remove: event.target.value })
-                }
+                text={liveField(draft, 'remove')}
               />
             </Field>
             <p className="text-xs font-medium">Sign-in (optional)</p>
@@ -990,26 +988,20 @@ function DestinationForm({
               label="Login command"
               htmlFor={`${id}-login`}
               hint="One argument per line, never a shell. Without it a program named gcloud or aws signs in as that CLI does.">
-              <Textarea
+              <LiveTextarea
                 id={`${id}-login`}
                 placeholder={'/usr/local/bin/upload\nlogin'}
-                value={draft.login}
-                onChange={(event) =>
-                  onChange({ ...draft, login: event.target.value })
-                }
+                text={liveField(draft, 'login')}
               />
             </Field>
             <Field
               label="Sign-in required when output contains"
               htmlFor={`${id}-patterns`}
               hint="One phrase per line, any case. A failed upload whose output contains one offers Sign in instead of failing.">
-              <Textarea
+              <LiveTextarea
                 id={`${id}-patterns`}
                 placeholder={'session expired\nnot logged in'}
-                value={draft.patterns}
-                onChange={(event) =>
-                  onChange({ ...draft, patterns: event.target.value })
-                }
+                text={liveField(draft, 'patterns')}
               />
             </Field>
           </>
@@ -1027,7 +1019,7 @@ function DestinationForm({
               'reports (optional)',
               'An optional folder inside the bucket, so shared pages stay apart from everything else in it.',
             )}
-            {draft.kind === 's3' && (
+            {kind === 's3' && (
               <>
                 {field(
                   'profile',

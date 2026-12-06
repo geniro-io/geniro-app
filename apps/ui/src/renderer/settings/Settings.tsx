@@ -432,9 +432,7 @@ export function Settings({
    */
   const [configProfiles, setConfigProfiles] = useState<ConfigProfile[]>([]);
   const [open, setOpen] = useState<Partial<Record<CliKind, boolean>>>({});
-  const [binaryPaths, setBinaryPaths] = useState<
-    Partial<Record<CliKind, string>>
-  >({});
+  const binaryPaths = useOwnLiveValue<Partial<Record<CliKind, string>>>({});
   const [checkForUpdates, setCheckForUpdates] = useState(true);
   const [notificationsEnabled, setNotificationsEnabled] = useState(true);
   const [resourceAlerts, setResourceAlerts] = useState<ResourceAlertSettings>(
@@ -569,12 +567,6 @@ export function Settings({
   );
   const replyLanguageValid = useLiveValueFact(replyLanguage, isReplyLanguage);
 
-  // Latest binary paths for the debounced persist timer (it fires after the
-  // state that triggered it has committed).
-  const binaryPathsRef = useRef(binaryPaths);
-  useEffect(() => {
-    binaryPathsRef.current = binaryPaths;
-  }, [binaryPaths]);
   const pathTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   useEffect(() => {
     return () => {
@@ -583,7 +575,7 @@ export function Settings({
         pathTimer.current = null;
         void window.geniro
           .updateSettings({
-            cliPaths: normalizedCliPaths(binaryPathsRef.current),
+            cliPaths: normalizedCliPaths(binaryPaths.get()),
           })
           .catch((err: unknown) => {
             console.error('failed to flush CLI path settings on unmount', err);
@@ -597,7 +589,7 @@ export function Settings({
       setSeenChangelog(s.lastSeenChangelogVersion);
       setRemoteAccessOn(s.remoteAccessEnabled);
       // Seed saved overrides; the detection effect backfills the rest.
-      setBinaryPaths((prev) => ({ ...s.cliPaths, ...prev }));
+      binaryPaths.set((prev) => ({ ...s.cliPaths, ...prev }));
       if (!checkForUpdatesDirtyRef.current) {
         setCheckForUpdates(s.checkForUpdates);
       }
@@ -667,7 +659,7 @@ export function Settings({
     if (!clis) {
       return;
     }
-    setBinaryPaths((prev) => {
+    binaryPaths.set((prev) => {
       let changed = false;
       const next = { ...prev };
       for (const d of clis) {
@@ -808,7 +800,7 @@ export function Settings({
     pathTimer.current = setTimeout(() => {
       pathTimer.current = null;
       void persist({
-        cliPaths: normalizedCliPaths(binaryPathsRef.current),
+        cliPaths: normalizedCliPaths(binaryPaths.get()),
       });
     }, 600);
   }, [persist]);
@@ -930,7 +922,7 @@ export function Settings({
     async (kind: CliKind): Promise<void> => {
       const chosen = await window.geniro.pickAgentBinary();
       if (chosen) {
-        setBinaryPaths((prev) => ({ ...prev, [kind]: chosen }));
+        binaryPaths.set((prev) => ({ ...prev, [kind]: chosen }));
         schedulePathPersist();
       }
     },
@@ -1446,7 +1438,7 @@ export function Settings({
                       onToggle={toggle}
                       binaryPaths={binaryPaths}
                       onBinaryPathChange={(kind, value) => {
-                        setBinaryPaths((prev) => ({ ...prev, [kind]: value }));
+                        binaryPaths.set((prev) => ({ ...prev, [kind]: value }));
                         schedulePathPersist();
                       }}
                       onBrowse={(kind) => void browse(kind)}

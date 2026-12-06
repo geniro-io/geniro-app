@@ -1,5 +1,6 @@
 import type { Meta, StoryObj } from '@storybook/react-vite';
 
+import { createLiveValue } from './live-value';
 import { PairingScreen, PairingView } from './pairing-screen';
 
 const meta = {
@@ -22,7 +23,7 @@ export const Playground: Story = {};
 export const Empty: Story = {
   render: () => (
     <PairingView
-      code=""
+      code={createLiveValue('')}
       submitting={false}
       error={null}
       onCodeChange={noop}
@@ -35,7 +36,7 @@ export const Empty: Story = {
 export const CodeEntered: Story = {
   render: () => (
     <PairingView
-      code="482913"
+      code={createLiveValue('482913')}
       submitting={false}
       error={null}
       onCodeChange={noop}
@@ -48,7 +49,7 @@ export const CodeEntered: Story = {
 export const Pairing: Story = {
   render: () => (
     <PairingView
-      code="482913"
+      code={createLiveValue('482913')}
       submitting
       error={null}
       onCodeChange={noop}
@@ -61,7 +62,7 @@ export const Pairing: Story = {
 export const IncorrectCode: Story = {
   render: () => (
     <PairingView
-      code="482913"
+      code={createLiveValue('482913')}
       submitting={false}
       error="Incorrect code."
       onCodeChange={noop}
@@ -74,7 +75,7 @@ export const IncorrectCode: Story = {
 export const TooManyAttempts: Story = {
   render: () => (
     <PairingView
-      code="482913"
+      code={createLiveValue('482913')}
       submitting={false}
       error="Too many attempts — try again later. Try again in 30 minutes."
       locked
@@ -89,7 +90,7 @@ export const PhoneWidth: Story = {
   decorators: [(story) => <div className="h-[700px] w-[390px]">{story()}</div>],
   render: () => (
     <PairingView
-      code="482913"
+      code={createLiveValue('482913')}
       submitting={false}
       error={null}
       onCodeChange={noop}

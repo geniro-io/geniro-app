@@ -2,9 +2,15 @@ import * as React from 'react';
 
 import { PAIRING_CODE_LENGTH } from '../../shared/remote';
 import { submitPairingCode } from '../remote/remote-session';
+import { LiveInput } from './live-text-fields';
+import {
+  type LiveValue,
+  useLiveValueFact,
+  useOwnLiveValue,
+} from './live-value';
 import { Logo } from './logo';
 import { Button } from './ui/button';
-import { FieldError, Input } from './ui/input';
+import { FieldError } from './ui/input';
 import { Label } from './ui/label';
 
 export interface PairingScreenProps {
@@ -34,7 +40,7 @@ function formatRetryAfter(ms: number): string {
 export function PairingScreen({
   onPaired,
 }: PairingScreenProps): React.JSX.Element {
-  const [code, setCode] = React.useState('');
+  const code = useOwnLiveValue('');
   const [submitting, setSubmitting] = React.useState(false);
   const [error, setError] = React.useState<string | null>(null);
   const [lockedForMs, setLockedForMs] = React.useState<number | null>(null);
@@ -53,7 +59,7 @@ export function PairingScreen({
   function handleSubmit(event: React.FormEvent<HTMLFormElement>): void {
     event.preventDefault();
     if (
-      code.length !== PAIRING_CODE_LENGTH ||
+      code.get().length !== PAIRING_CODE_LENGTH ||
       submitting ||
       lockedForMs !== null
     ) {
@@ -62,7 +68,7 @@ export function PairingScreen({
     setSubmitting(true);
     setError(null);
     setLockedForMs(null);
-    void submitPairingCode(code).then((result) => {
+    void submitPairingCode(code.get()).then((result) => {
       setSubmitting(false);
       if (result.ok) {
         onPaired();
@@ -89,7 +95,7 @@ export function PairingScreen({
       error={error}
       locked={lockedForMs !== null}
       onCodeChange={(value) => {
-        setCode(sanitizeCode(value));
+        code.set(sanitizeCode(value));
         setError(null);
         setLockedForMs(null);
       }}
@@ -112,7 +118,7 @@ export function PairingView({
   onCodeChange,
   onSubmit,
 }: {
-  code: string;
+  code: LiveValue<string>;
   submitting: boolean;
   /** The refusal to show under the field; null while there is none. */
   error: string | null;
@@ -121,7 +127,10 @@ export function PairingView({
   onCodeChange: (value: string) => void;
   onSubmit: (event: React.FormEvent<HTMLFormElement>) => void;
 }): React.JSX.Element {
-  const complete = code.length === PAIRING_CODE_LENGTH;
+  const complete = useLiveValueFact(
+    code,
+    (text) => text.length === PAIRING_CODE_LENGTH,
+  );
 
   return (
     <div className="flex min-h-screen w-full items-center justify-center bg-background px-[24px] py-[40px]">
@@ -136,13 +145,13 @@ export function PairingView({
         </div>
         <form className="flex flex-col gap-[8px]" onSubmit={onSubmit}>
           <Label htmlFor="pairing-code">Pairing code</Label>
-          <Input
+          <LiveInput
             id="pairing-code"
             inputMode="numeric"
             autoComplete="one-time-code"
             autoFocus
             placeholder={'•'.repeat(PAIRING_CODE_LENGTH)}
-            value={code}
+            text={code}
             disabled={submitting}
             aria-invalid={error === null ? undefined : true}
             onChange={(event) => onCodeChange(event.target.value)}

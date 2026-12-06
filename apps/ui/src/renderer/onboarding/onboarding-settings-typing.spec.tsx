@@ -107,4 +107,42 @@ describe('onboarding settings — typing redraws the field, not the step rows', 
       expect.objectContaining({ replyLanguage: 'Rus' }),
     );
   });
+
+  it('leaves the other rows alone while the custom instructions are typed, and saves them on leaving', async () => {
+    const settings: Settings = { ...DEFAULT_SETTINGS, customInstructions: '' };
+    const patchSettings = vi.fn(async (patch) =>
+      applySettingsDeepPatch(settings, patch),
+    );
+    const enqueue = vi.fn((task: () => Promise<unknown>) =>
+      task(),
+    ) as unknown as SettingsWriteQueue;
+    window.geniro = createPreloadStub({
+      getSettings: () => Promise.resolve(settings),
+      patchSettings,
+    });
+    container = document.createElement('div');
+    document.body.appendChild(container);
+    root = createRoot(container);
+    await act(async () => {
+      root!.render(<OnboardingSettings enqueue={enqueue} onError={vi.fn()} />);
+    });
+    const field = document.body.querySelector<HTMLTextAreaElement>(
+      '#onboarding-custom-instructions',
+    )!;
+    typeText(field, 'P');
+    const before = renders.steps;
+
+    for (const text of ['Pr', 'Pre', 'Prefer']) {
+      typeText(field, text);
+    }
+
+    expect(field.value).toBe('Prefer');
+    expect(renders.steps).toBe(before);
+    act(() => {
+      field.dispatchEvent(new FocusEvent('focusout', { bubbles: true }));
+    });
+    expect(patchSettings).toHaveBeenCalledWith(
+      expect.objectContaining({ customInstructions: 'Prefer' }),
+    );
+  });
 });

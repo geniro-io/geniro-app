@@ -3,9 +3,23 @@ import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import type * as chipModule from '../components/ui/chip';
 import type { DaemonApis } from '../daemon-api';
 import type { DaemonClient, DebugLogEntry } from '../daemon-client';
 import { DebugPanel } from './debug-panel';
+
+const renders = vi.hoisted(() => ({ chip: 0 }));
+
+vi.mock('../components/ui/chip', async (importOriginal) => {
+  const actual = await importOriginal<typeof chipModule>();
+  return {
+    ...actual,
+    Chip: (props: Parameters<typeof actual.Chip>[0]) => {
+      renders.chip += 1;
+      return actual.Chip(props);
+    },
+  };
+});
 
 (
   globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
@@ -260,5 +274,37 @@ describe('DebugPanel', () => {
 
     await act(async () => clear.click());
     expect(container.textContent).not.toContain('line 1');
+  });
+});
+
+describe('DebugPanel — typing in the filter redraws the field, not the chips', () => {
+  it('leaves the channel chips alone while the filter is typed', async () => {
+    const { apis } = makeApis({
+      entries: [entry(1), entry(2), entry(3)],
+      lastSeq: 3,
+    });
+    const { client } = makeClient();
+    await mount(apis, client);
+    const filter = container.querySelector<HTMLInputElement>(
+      'input[aria-label="Filter debug entries"]',
+    )!;
+    const setValue = (text: string): void => {
+      const setter = Object.getOwnPropertyDescriptor(
+        HTMLInputElement.prototype,
+        'value',
+      )!.set!;
+      act(() => {
+        setter.call(filter, text);
+        filter.dispatchEvent(new Event('input', { bubbles: true }));
+      });
+    };
+    setValue('l');
+    const before = renders.chip;
+
+    setValue('li');
+    setValue('lin');
+
+    expect(renders.chip).toBe(before);
+    expect(filter.value).toBe('lin');
   });
 });

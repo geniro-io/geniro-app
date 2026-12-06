@@ -122,6 +122,12 @@ describe('NewChatButton', () => {
     expect(labels.some((l) => l?.includes('Sibling repo'))).toBe(true);
   });
 
+  it('tags the arrow for the practice tour', () => {
+    render();
+
+    expect(arrow().getAttribute('data-tour')).toBe('new-chat-menu');
+  });
+
   it('groups the configurations under their projects, the unbound ones last', () => {
     render([
       config({ id: 'a', name: 'Site main', projectId: 'p-site' }),

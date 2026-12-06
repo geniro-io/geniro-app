@@ -56,15 +56,16 @@ export async function createPracticeFolder(
 }
 
 /**
- * Removes the sample folder only when no thread works in it now, asked of the
- * daemon right before the delete; an answer it cannot get keeps the folder.
+ * Removes the sample folder only when no thread works in it and no project is
+ * set on it now, asked of the daemon right before the delete; an answer it
+ * cannot get keeps the folder.
  */
 export async function removePracticeFolder(
   userData: string,
-  readRunFolders: () => Promise<readonly string[] | null>,
+  readFoldersInUse: () => Promise<readonly string[] | null>,
 ): Promise<PracticeFolderRemoval> {
   const names = await practiceFolderNames(userData);
-  const folders = await readRunFolders();
+  const folders = await readFoldersInUse();
   if (folders === null) {
     return 'unchecked';
   }

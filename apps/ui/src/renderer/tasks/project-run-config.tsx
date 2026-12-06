@@ -31,7 +31,12 @@ import { Popover } from '../components/ui/popover';
 import { cn } from '../components/ui/utils';
 import type { DaemonApis } from '../daemon-api';
 import { TeamPortraitStack } from '../projects/team-portrait-stack';
-import { targetLabel, targetOf, targetPatch } from './task-target';
+import {
+  namesWhoRuns,
+  targetLabel,
+  targetOf,
+  targetPatch,
+} from './task-target';
 import { useRunConfigVocabulary } from './use-run-config-vocabulary';
 
 /** What this control may change about a project — its run defaults, only. */
@@ -177,6 +182,7 @@ export function ProjectRunConfig({
     configDir: project.configDir,
   });
 
+  const runSet = namesWhoRuns(project);
   const label = targetLabel(target, teams);
   const teamPortrait =
     teamSlug === null
@@ -198,6 +204,8 @@ export function ProjectRunConfig({
           type="button"
           ref={triggerRef}
           aria-label="Project run settings"
+          data-tour="project-run-config"
+          data-run-set={runSet ? 'true' : 'false'}
           aria-expanded={open}
           title={label === null ? 'Choose who runs tasks' : `Runs as ${label}`}
           onClick={() => {
@@ -256,7 +264,9 @@ export function ProjectRunConfig({
               the question does not arise. */}
           {agentKind !== null ? (
             <>
-              <label className="flex items-center justify-between gap-2 text-[12px] text-muted-foreground">
+              <label
+                data-tour="project-model"
+                className="flex items-center justify-between gap-2 text-[12px] text-muted-foreground">
                 Model
                 <ModelSelect
                   agentKind={agentKind}

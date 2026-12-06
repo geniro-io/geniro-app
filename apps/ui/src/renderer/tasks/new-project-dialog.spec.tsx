@@ -65,25 +65,55 @@ const capabilitiesApi = {
   ),
 } as unknown as DaemonApis['capabilities'];
 
-function mount(onCreate: (input: unknown) => void, onClose = vi.fn()): void {
+const SAMPLE = {
+  name: 'Shop website',
+  folder: '/Users/me/Library/Application Support/Geniro/practice/shop-website',
+};
+
+type DialogProps = {
+  open: boolean;
+  onCreate?: (input: unknown) => void;
+  onClose?: () => void;
+  preset?: { name: string; folder: string } | null;
+};
+
+function renderDialog({
+  open,
+  onCreate = vi.fn(),
+  onClose = vi.fn(),
+  preset = null,
+}: DialogProps): void {
   act(() => {
     root!.render(
       <NewProjectDialog
-        open
+        open={open}
         onClose={onClose}
         onCreate={onCreate}
         agentsApi={agentsApi}
         capabilitiesApi={capabilitiesApi}
+        preset={preset}
       />,
     );
   });
 }
 
-function button(name: string): HTMLButtonElement {
-  const found = [...document.querySelectorAll('button')].find(
+function mount(
+  onCreate: (input: unknown) => void,
+  onClose = vi.fn(),
+  preset: { name: string; folder: string } | null = null,
+): void {
+  renderDialog({ open: true, onCreate, onClose, preset });
+}
+
+function findButton(name: string): HTMLButtonElement | undefined {
+  return [...document.querySelectorAll('button')].find(
     (b) =>
       b.getAttribute('aria-label') === name || b.textContent?.trim() === name,
   );
+}
+
+function button(name: string): HTMLButtonElement {
+  const found = findButton(name);
   if (!found) {
     throw new Error(`no button "${name}"`);
   }
@@ -135,13 +165,16 @@ describe('NewProjectDialog', () => {
     click(option('High'));
     click(button('Create project'));
 
-    expect(onCreate).toHaveBeenCalledWith({
-      name: 'Mobile',
-      folder: '/Users/me/code/mobile',
-      agentKind: 'claude',
-      model: 'opus',
-      effort: 'high',
-    });
+    expect(onCreate).toHaveBeenCalledWith(
+      {
+        name: 'Mobile',
+        folder: '/Users/me/code/mobile',
+        agentKind: 'claude',
+        model: 'opus',
+        effort: 'high',
+      },
+      false,
+    );
   });
 
   it('closes its run settings on Escape and keeps the draft', async () => {
@@ -175,5 +208,98 @@ describe('NewProjectDialog', () => {
     expect(
       (document.getElementById('new-project-name') as HTMLInputElement).value,
     ).toBe('Mobile');
+  });
+
+  it('prefills the name and shows the sample folder read-only, then creates in it', async () => {
+    const onCreate = vi.fn();
+    mount(onCreate, vi.fn(), SAMPLE);
+    await flush();
+
+    expect(
+      (document.getElementById('new-project-name') as HTMLInputElement).value,
+    ).toBe('Shop website');
+    const folder = document.getElementById('new-project-folder')!;
+    expect(folder.tagName).toBe('DIV');
+    expect(folder.textContent).toBe('…/practice/shop-website');
+    expect(folder.querySelector('[title]')?.getAttribute('title')).toBe(
+      SAMPLE.folder,
+    );
+    expect(findButton('Browse')).toBeUndefined();
+
+    click(button('Create project'));
+
+    expect(onCreate).toHaveBeenCalledWith(
+      expect.objectContaining({ name: 'Shop website', folder: SAMPLE.folder }),
+      true,
+    );
+  });
+
+  it('brings back an empty editable folder and Browse when the sample folder is dropped', async () => {
+    const onCreate = vi.fn();
+    mount(onCreate, vi.fn(), SAMPLE);
+    await flush();
+
+    click(button('Use another folder'));
+    await flush();
+
+    const folder = document.getElementById(
+      'new-project-folder',
+    ) as HTMLInputElement;
+    expect(folder.tagName).toBe('INPUT');
+    expect(folder.value).toBe('');
+    expect(findButton('Browse')).toBeDefined();
+    expect(findButton('Use another folder')).toBeUndefined();
+
+    type('new-project-folder', '/Users/me/code/shop');
+    click(button('Create project'));
+
+    expect(onCreate).toHaveBeenCalledWith(
+      expect.objectContaining({
+        name: 'Shop website',
+        folder: '/Users/me/code/shop',
+      }),
+      false,
+    );
+  });
+
+  it('shows the sample folder again on the next open after a dropped one', async () => {
+    const onClose = vi.fn();
+    renderDialog({ open: true, onClose, preset: SAMPLE });
+    await flush();
+
+    click(button('Use another folder'));
+    click(button('Cancel'));
+    renderDialog({ open: false, onClose, preset: SAMPLE });
+    renderDialog({ open: true, onClose, preset: SAMPLE });
+    await flush();
+
+    expect(onClose).toHaveBeenCalledTimes(1);
+    expect(document.getElementById('new-project-folder')!.tagName).toBe('DIV');
+    expect(
+      (document.getElementById('new-project-name') as HTMLInputElement).value,
+    ).toBe('Shop website');
+  });
+
+  it('keeps an empty name and an editable folder with Browse when no preset is given', async () => {
+    mount(vi.fn());
+    await flush();
+
+    expect(
+      (document.getElementById('new-project-name') as HTMLInputElement).value,
+    ).toBe('');
+    expect(document.getElementById('new-project-folder')!.tagName).toBe(
+      'INPUT',
+    );
+    expect(findButton('Browse')).toBeDefined();
+    expect(findButton('Use another folder')).toBeUndefined();
+  });
+
+  it('marks the Create project button for the practice coach', async () => {
+    mount(vi.fn());
+    await flush();
+
+    expect(button('Create project').getAttribute('data-tour')).toBe(
+      'project-create',
+    );
   });
 });

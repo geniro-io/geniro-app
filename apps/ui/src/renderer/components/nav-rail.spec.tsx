@@ -80,6 +80,15 @@ describe('NavRail', () => {
     expect(byName(el, 'Chats').parentElement).not.toBe(settings);
   });
 
+  it('tags the Chats and Projects items for the practice tour', () => {
+    const el = rail('chats');
+
+    expect(byName(el, 'Chats').getAttribute('data-tour')).toBe('nav-chats');
+    expect(byName(el, 'Projects').getAttribute('data-tour')).toBe(
+      'nav-projects',
+    );
+  });
+
   it('shows Command center as Command, and names it Command center', () => {
     const button = byName(rail('chats'), 'Command center');
 

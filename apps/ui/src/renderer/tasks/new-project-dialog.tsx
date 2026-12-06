@@ -1,3 +1,4 @@
+import { Folder } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 
 import {
@@ -13,6 +14,7 @@ import { Dialog } from '../components/ui/dialog';
 import { Input } from '../components/ui/input';
 import { Label } from '../components/ui/label';
 import type { DaemonApis } from '../daemon-api';
+import { FolderPath } from '../projects/folder-path';
 import {
   ProjectRunConfig,
   type ProjectRunDefaults,
@@ -44,19 +46,25 @@ export function NewProjectDialog({
   capabilitiesApi = null,
   recentConfigDirs = {},
   configProfiles = [],
+  preset = null,
 }: {
   open: boolean;
   onClose: () => void;
-  onCreate: (input: CreateProjectDto) => void;
+  /** `fromPreset` is true when the project goes into the preset's folder. */
+  onCreate: (input: CreateProjectDto, fromPreset: boolean) => void;
   teams?: readonly TargetTeam[];
   cliDetections?: readonly CliDetection[] | null;
   agentsApi?: DaemonApis['agents'] | null;
   capabilitiesApi?: DaemonApis['capabilities'] | null;
   recentConfigDirs?: Partial<Record<CliKind, readonly string[]>>;
   configProfiles?: readonly ConfigProfile[];
+  preset?: { name: string; folder: string } | null;
 }): React.JSX.Element {
   const [name, setName] = useState('');
   const [folder, setFolder] = useState('');
+  const [presetDropped, setPresetDropped] = useState(false);
+  const sample = presetDropped ? null : (preset ?? null);
+  const presetName = preset?.name ?? null;
   /**
    * Seeded from the composer's own remembered target, which is what makes this
    * field cost the user nothing: a project created without touching it runs as
@@ -95,15 +103,25 @@ export function NewProjectDialog({
         // the fallback is a real answer and the picker is right there.
       });
   }, [open]);
-  const ready = name.trim().length > 0 && folder.trim().length > 0;
+  useEffect(() => {
+    if (open && presetName !== null) {
+      setName(presetName);
+    }
+  }, [open, presetName]);
+  const folderValue = sample ? sample.folder : folder;
+  const ready = name.trim().length > 0 && folderValue.trim().length > 0;
 
   // The dialog is visibility-toggled rather than remounted, so a draft
   // abandoned with Cancel, Escape or the backdrop is still sitting there on the
   // next open unless every exit clears it.
-  const close = (): void => {
+  const resetDraft = (): void => {
     setName('');
     setFolder('');
+    setPresetDropped(false);
     setRunConfigOpen(false);
+  };
+  const close = (): void => {
+    resetDraft();
     onClose();
   };
 
@@ -129,28 +147,62 @@ export function NewProjectDialog({
             so, since a field reading `Folder` on the project reads as the one
             place the answer is given. */}
         <div className="flex flex-col gap-1.5">
-          <Label htmlFor="new-project-folder">Default folder</Label>
-          <div className="flex gap-2">
-            <Input
-              id="new-project-folder"
-              value={folder}
-              placeholder="/path/to/repo"
-              onChange={(event) => {
-                setFolder(event.target.value);
-              }}
-            />
-            <Button
-              variant="outline"
-              onClick={() => {
-                void window.geniro.pickProjectFolder().then((chosen) => {
-                  if (chosen) {
-                    setFolder(chosen);
-                  }
-                });
-              }}>
-              Browse
-            </Button>
+          <div className="flex items-center justify-between gap-2">
+            <Label htmlFor="new-project-folder">Default folder</Label>
+            {sample ? (
+              <Button
+                variant="link"
+                className="h-auto px-0 text-[12px]"
+                onClick={() => {
+                  setFolder('');
+                  setPresetDropped(true);
+                }}>
+                Use another folder
+              </Button>
+            ) : null}
           </div>
+          {sample ? (
+            <>
+              <div
+                id="new-project-folder"
+                aria-readonly="true"
+                className="flex h-field w-full min-w-0 items-center gap-[8px] rounded-lg bg-accent px-[10px] text-foreground max-sm:h-[34px]">
+                <Folder
+                  aria-hidden="true"
+                  className="size-[14px] shrink-0 text-muted-foreground"
+                />
+                <FolderPath
+                  folder={sample.folder}
+                  className="text-foreground"
+                />
+              </div>
+              <p className="text-[12px] leading-[17px] text-hint">
+                A sample folder Geniro made for the practice.
+              </p>
+            </>
+          ) : (
+            <div className="flex gap-2">
+              <Input
+                id="new-project-folder"
+                value={folder}
+                placeholder="/path/to/repo"
+                onChange={(event) => {
+                  setFolder(event.target.value);
+                }}
+              />
+              <Button
+                variant="outline"
+                onClick={() => {
+                  void window.geniro.pickProjectFolder().then((chosen) => {
+                    if (chosen) {
+                      setFolder(chosen);
+                    }
+                  });
+                }}>
+                Browse
+              </Button>
+            </div>
+          )}
         </div>
         {/* DEFAULT again, on the folder's own terms — a card may name its own
             agent, and a board routinely mixes a team for the big jobs with
@@ -189,6 +241,7 @@ export function NewProjectDialog({
           </Button>
           <Button
             disabled={!ready}
+            data-tour="project-create"
             // Disabled rather than validating on submit: the two fields ARE
             // the requirement. No `title` to explain it - `buttonVariants` sets
             // `disabled:pointer-events-none`, so a disabled button never
@@ -206,23 +259,24 @@ export function NewProjectDialog({
                 approval,
                 configDir,
               } = runDefaults;
-              onCreate({
-                name: name.trim(),
-                folder: folder.trim(),
-                ...(agentKind === null ? {} : { agentKind }),
-                ...(teamSlug === null ? {} : { teamSlug }),
-                ...(model === null ? {} : { model }),
-                ...(effort === null ? {} : { effort }),
-                ...(contextWindow === null ? {} : { contextWindow }),
-                ...(Object.keys(modelParameters).length === 0
-                  ? {}
-                  : { modelParameters }),
-                ...(approval === null ? {} : { approval }),
-                ...(configDir === null ? {} : { configDir }),
-              });
-              setName('');
-              setFolder('');
-              setRunConfigOpen(false);
+              onCreate(
+                {
+                  name: name.trim(),
+                  folder: folderValue.trim(),
+                  ...(agentKind === null ? {} : { agentKind }),
+                  ...(teamSlug === null ? {} : { teamSlug }),
+                  ...(model === null ? {} : { model }),
+                  ...(effort === null ? {} : { effort }),
+                  ...(contextWindow === null ? {} : { contextWindow }),
+                  ...(Object.keys(modelParameters).length === 0
+                    ? {}
+                    : { modelParameters }),
+                  ...(approval === null ? {} : { approval }),
+                  ...(configDir === null ? {} : { configDir }),
+                },
+                sample !== null,
+              );
+              resetDraft();
             }}>
             Create project
           </Button>

@@ -275,8 +275,12 @@ function RemovalDialog({
   const nothing =
     plan !== null &&
     plan.threads.length === 0 &&
+    plan.project === null &&
+    plan.configs.length === 0 &&
     plan.groups.every((group) => group.keptForRealThreads) &&
-    (plan.folder === null || plan.folder.keptForRealThreads);
+    (plan.folder === null ||
+      plan.folder.keptForRealThreads ||
+      plan.folder.keptForRealProject);
   return (
     <ConfirmDialog
       open={plan !== null}
@@ -292,7 +296,7 @@ function RemovalDialog({
         <p>Nothing the practice made is left.</p>
       ) : (
         <>
-          <p>Only what the practice made goes. Your own threads stay.</p>
+          <p>Only what the practice made goes. Your own work stays.</p>
           <ul
             data-slot="practice-removal-list"
             className="mt-[8px] flex list-disc flex-col gap-[3px] pl-[18px] text-foreground">
@@ -310,6 +314,21 @@ function RemovalDialog({
                 ) : null}
               </li>
             ))}
+            {plan.project === null ? null : (
+              <li>
+                Sample project “{plan.project.name}”
+                <span className="text-muted-foreground">
+                  {' '}
+                  with its board
+                  {plan.project.cards === 0
+                    ? null
+                    : ` and ${plan.project.cards} ${plan.project.cards === 1 ? 'card' : 'cards'}`}
+                </span>
+              </li>
+            )}
+            {plan.configs.map((config) => (
+              <li key={config.id}>Saved configuration “{config.name}”</li>
+            ))}
             {plan.folder === null ? null : (
               <li>
                 The sample folder
@@ -317,6 +336,11 @@ function RemovalDialog({
                   <span className="text-muted-foreground">
                     {' '}
                     stays: one of your threads runs in it
+                  </span>
+                ) : plan.folder.keptForRealProject ? (
+                  <span className="text-muted-foreground">
+                    {' '}
+                    stays: one of your projects uses it
                   </span>
                 ) : null}
               </li>
@@ -347,9 +371,11 @@ export function useSampleRemoval(controller: PracticeController): {
         onCancel={() => setPlan(null)}
         onConfirm={() => {
           if (plan !== null) {
-            void controller.remove(plan).then((removed) => {
-              if (removed) {
+            void controller.remove(plan).then((outcome) => {
+              if (outcome.removed) {
                 setPlan(null);
+              } else if (outcome.plan !== null) {
+                setPlan(outcome.plan);
               }
             });
           }
@@ -371,10 +397,10 @@ function PracticeEnd({
       data-slot="practice-end"
       className="mb-[8px] rounded-xl border border-border bg-card px-[11px] py-[9px]">
       <p className="text-[13px] font-semibold text-foreground">
-        You tried the thread basics
+        You tried the basics
       </p>
       <p className="mt-[2px] text-[12.5px] leading-[18px] text-muted-foreground">
-        Keep the sample threads to play with, or remove them now or later from
+        Keep the sample items to play with, or remove them now or later from
         Settings → General. Only what the practice made is removed.
       </p>
       <ul

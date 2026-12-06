@@ -18,12 +18,13 @@ import type {
 import { AttentionBar } from './attention-bar';
 import { ClampedText } from './clamped-text';
 import { ErrorBanner } from './error-banner';
-import { ExpandableTextarea } from './expandable-textarea';
+import { LiveExpandableTextarea } from './expandable-textarea';
+import { LiveInput } from './live-text-fields';
+import { useLiveValueFact, useOwnLiveValue } from './live-value';
 import { Disclosure } from './recommendations-figures';
 import { SplitButton } from './split-button';
 import { TranscriptCard, TranscriptCardBody } from './transcript-card';
 import { Button } from './ui/button';
-import { Input } from './ui/input';
 import { Menu, type MenuGroup, type MenuItem } from './ui/menu';
 import {
   NearDuplicateError,
@@ -692,24 +693,18 @@ export function DecidedRow({
 }): React.JSX.Element {
   const [editing, setEditing] = useState(false);
   const [edited, setEdited] = useState(false);
-  const [title, setTitle] = useState(outcome.title);
-  const [rule, setRule] = useState(outcome.rule ?? lesson.rule);
+  const titleText = useOwnLiveValue(outcome.title);
+  const ruleText = useOwnLiveValue(outcome.rule ?? lesson.rule);
   const [request, setRequest] = useState<'undo' | 'edit' | 'approve' | null>(
     null,
   );
   const [error, setError] = useState<string | null>(null);
   const vouch = useVouch(setError);
-  const retitle = (next: string): void => {
-    vouch.drop();
-    setTitle(next);
-  };
-  const rerule = (next: string): void => {
-    vouch.drop();
-    setRule(next);
-  };
+  const titleFilled = useLiveValueFact(titleText, (text) => text.trim() !== '');
+  const ruleFilled = useLiveValueFact(ruleText, (text) => text.trim() !== '');
 
   const busy = request !== null;
-  const draftValid = title.trim() !== '' && rule.trim() !== '';
+  const draftValid = titleFilled && ruleFilled;
   const ownEntry =
     outcome.target.kind === 'memory' &&
     outcome.memoryHandle !== lesson.dedup.handle;
@@ -744,8 +739,8 @@ export function DecidedRow({
       'edit',
       () =>
         onEdit(lesson.id, {
-          title: title.trim(),
-          rule: rule.trim(),
+          title: titleText.get().trim(),
+          rule: ruleText.get().trim(),
           ...vouch.body,
         }),
       () => {
@@ -889,20 +884,20 @@ export function DecidedRow({
       )}
       {editing ? (
         <div className="flex min-w-0 flex-col gap-2">
-          <Input
+          <LiveInput
             aria-label="Lesson title"
-            value={title}
+            text={titleText}
             maxLength={TITLE_MAX_CHARS}
             disabled={busy}
-            onChange={(event) => retitle(event.target.value)}
+            onChange={() => vouch.drop()}
           />
-          <ExpandableTextarea
+          <LiveExpandableTextarea
             title="Lesson rule"
             ariaLabel="Lesson rule"
-            value={rule}
+            text={ruleText}
             maxLength={RULE_MAX_CHARS}
             rows={3}
-            onChange={rerule}
+            onChange={() => vouch.drop()}
           />
         </div>
       ) : (
@@ -947,8 +942,8 @@ export function DecidedRow({
               variant="ghost"
               disabled={busy}
               onClick={() => {
-                setTitle(outcome.title);
-                setRule(outcome.rule ?? lesson.rule);
+                titleText.set(outcome.title);
+                ruleText.set(outcome.rule ?? lesson.rule);
                 setEditing(false);
               }}>
               Cancel
@@ -1196,23 +1191,17 @@ export function LessonRow({
   >(null);
   const [loadingDocuments, setLoadingDocuments] = useState(false);
   const [editing, setEditing] = useState(false);
-  const [title, setTitle] = useState(lesson.title);
-  const [rule, setRule] = useState(lesson.rule);
+  const titleText = useOwnLiveValue(lesson.title);
+  const ruleText = useOwnLiveValue(lesson.rule);
+  const reasonText = useOwnLiveValue('');
   const [rejecting, setRejecting] = useState(false);
-  const [reason, setReason] = useState('');
   const [request, setRequest] = useState<
     'save' | 'update' | 'moveUp' | 'reject' | null
   >(null);
   const [error, setError] = useState<string | null>(null);
   const vouch = useVouch(setError);
-  const retitle = (next: string): void => {
-    vouch.drop();
-    setTitle(next);
-  };
-  const rerule = (next: string): void => {
-    vouch.drop();
-    setRule(next);
-  };
+  const titleFilled = useLiveValueFact(titleText, (text) => text.trim() !== '');
+  const ruleFilled = useLiveValueFact(ruleText, (text) => text.trim() !== '');
 
   const choices = choicesFor(lesson, places, documents);
   const usable = choices.filter((option) => option.unavailable === null);
@@ -1240,8 +1229,11 @@ export function LessonRow({
   const proposedUnavailable = unavailableReason(lesson.target, places);
   const busy = request !== null;
   const rejectDisabled = onReject === undefined || busy;
-  const draftValid = title.trim() !== '' && rule.trim() !== '';
-  const edits = editing ? { title: title.trim(), rule: rule.trim() } : {};
+  const draftValid = titleFilled && ruleFilled;
+  const draftEdits = (): { title?: string; rule?: string } =>
+    editing
+      ? { title: titleText.get().trim(), rule: ruleText.get().trim() }
+      : {};
 
   const settle = (work: Promise<void>, action = 'Save'): void => {
     work.then(
@@ -1288,7 +1280,10 @@ export function LessonRow({
         return;
       }
       setRequest('update');
-      settle(onUpdateRule(lesson.id, { ...edits, ...vouch.body }), 'Update');
+      settle(
+        onUpdateRule(lesson.id, { ...draftEdits(), ...vouch.body }),
+        'Update',
+      );
       return;
     }
     if (kind === 'moveUp') {
@@ -1306,7 +1301,7 @@ export function LessonRow({
     settle(
       onSave(lesson.id, {
         target: option.target,
-        ...edits,
+        ...draftEdits(),
         ...vouch.body,
       }),
     );
@@ -1318,7 +1313,7 @@ export function LessonRow({
     if (onReject === undefined) {
       return;
     }
-    const trimmed = reason.trim();
+    const trimmed = reasonText.get().trim();
     setRequest('reject');
     setError(null);
     settle(onReject(lesson.id, trimmed === '' ? null : trimmed));
@@ -1423,20 +1418,20 @@ export function LessonRow({
           <div className="min-w-0 flex-1">
             {editing ? (
               <div className="flex min-w-0 flex-col gap-2">
-                <Input
+                <LiveInput
                   aria-label="Lesson title"
-                  value={title}
+                  text={titleText}
                   maxLength={TITLE_MAX_CHARS}
                   disabled={busy}
-                  onChange={(event) => retitle(event.target.value)}
+                  onChange={() => vouch.drop()}
                 />
-                <ExpandableTextarea
+                <LiveExpandableTextarea
                   title="Lesson rule"
                   ariaLabel="Lesson rule"
-                  value={rule}
+                  text={ruleText}
                   maxLength={RULE_MAX_CHARS}
                   rows={3}
-                  onChange={rerule}
+                  onChange={() => vouch.drop()}
                 />
               </div>
             ) : (
@@ -1550,13 +1545,12 @@ export function LessonRow({
         )}
         {rejecting ? (
           <div className="flex min-w-0 flex-col gap-2">
-            <Input
+            <LiveInput
               aria-label="Reject reason"
               placeholder="Reason (optional)"
-              value={reason}
+              text={reasonText}
               maxLength={REJECT_REASON_MAX_CHARS}
               disabled={rejectDisabled}
-              onChange={(event) => setReason(event.target.value)}
             />
             <div className="flex flex-wrap items-center gap-1">
               <Button
@@ -1586,8 +1580,8 @@ export function LessonRow({
               variant="ghost"
               disabled={busy}
               onClick={() => {
-                setTitle(lesson.title);
-                setRule(lesson.rule);
+                titleText.set(lesson.title);
+                ruleText.set(lesson.rule);
                 setEditing(false);
               }}>
               Cancel
@@ -1676,20 +1670,20 @@ export function LessonRow({
       </div>
       {editing ? (
         <div className="flex min-w-0 flex-col gap-2">
-          <Input
+          <LiveInput
             aria-label="Lesson title"
-            value={title}
+            text={titleText}
             maxLength={TITLE_MAX_CHARS}
             disabled={busy}
-            onChange={(event) => retitle(event.target.value)}
+            onChange={() => vouch.drop()}
           />
-          <ExpandableTextarea
+          <LiveExpandableTextarea
             title="Lesson rule"
             ariaLabel="Lesson rule"
-            value={rule}
+            text={ruleText}
             maxLength={RULE_MAX_CHARS}
             rows={3}
-            onChange={rerule}
+            onChange={() => vouch.drop()}
           />
         </div>
       ) : (
@@ -1708,13 +1702,12 @@ export function LessonRow({
       )}
       {rejecting ? (
         <div className="flex min-w-0 flex-col gap-2">
-          <Input
+          <LiveInput
             aria-label="Reject reason"
             placeholder="Reason (optional)"
-            value={reason}
+            text={reasonText}
             maxLength={REJECT_REASON_MAX_CHARS}
             disabled={rejectDisabled}
-            onChange={(event) => setReason(event.target.value)}
           />
           <div className="flex flex-wrap items-center gap-1">
             <Button
@@ -1743,8 +1736,8 @@ export function LessonRow({
               variant="ghost"
               disabled={busy}
               onClick={() => {
-                setTitle(lesson.title);
-                setRule(lesson.rule);
+                titleText.set(lesson.title);
+                ruleText.set(lesson.rule);
                 setEditing(false);
               }}>
               Cancel

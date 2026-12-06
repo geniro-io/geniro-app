@@ -354,17 +354,14 @@ export function Settings({
   };
   const saveState = useSettingsSaveState();
   const headerSaveState = <SettingsSaveStateView facts={saveState.facts} />;
-  const [searchQuery, setSearchQuery] = useState('');
+  const searchQuery = useOwnLiveValue('');
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
-  const searchResults = useMemo(
-    () =>
-      searchSettings(SETTINGS_CATALOG, searchQuery, isRemoteRuntime()).filter(
-        (entry) =>
-          entry.id !== MEMORY_SETTINGS.waitingForReview.id ||
-          (memoryWaiting ?? 0) > 0,
-      ),
-    [searchQuery, memoryWaiting],
-  );
+  const searchResultsOf = (text: string): readonly CatalogEntry[] =>
+    searchSettings(SETTINGS_CATALOG, text, isRemoteRuntime()).filter(
+      (entry) =>
+        entry.id !== MEMORY_SETTINGS.waitingForReview.id ||
+        (memoryWaiting ?? 0) > 0,
+    );
   const scrollRef = useRef<HTMLDivElement | null>(null);
   const [found, setFound] = useState<CatalogEntry | null>(null);
   const [seenChangelog, setSeenChangelog] = useState<string | null>(null);
@@ -1371,8 +1368,7 @@ export function Settings({
           countTitles={navCountTitles}
           values={navValues}
           query={searchQuery}
-          onQueryChange={setSearchQuery}
-          results={searchResults}
+          resultsOf={searchResultsOf}
           onPick={pickSetting}
           resultCount={(entry) =>
             entry.id === MEMORY_SETTINGS.waitingForReview.id

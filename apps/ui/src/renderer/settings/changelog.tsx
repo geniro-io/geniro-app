@@ -13,8 +13,14 @@ import {
   releaseAnchorId,
 } from '../components/changelog-release';
 import { EmptyState } from '../components/empty-state';
+import {
+  type LiveValue,
+  useLiveValue,
+  useLiveValueFact,
+  useOwnLiveValue,
+} from '../components/live-value';
 import { SearchField } from '../components/search-panel';
-import { ShowAllButton, useShowAll } from '../components/show-all';
+import { ShowAllButton } from '../components/show-all';
 import { Select, type SelectGroup } from '../components/ui/select';
 
 /** How many of the newest releases show before "Show all". */
@@ -155,39 +161,10 @@ export function ChangelogPage({
   /** The newest version this profile has seen; null when none is recorded. */
   seenThrough?: string | null;
 }): React.JSX.Element {
-  const [query, setQuery] = useState('');
+  const query = useOwnLiveValue('');
   const [kind, setKind] = useState<ChangelogKind | null>(null);
+  const [expanded, setExpanded] = useState(false);
   const [jumpTo, setJumpTo] = useState<string | null>(null);
-  const filtered = useMemo(
-    () => filterReleases(releases, query, kind),
-    [releases, query, kind],
-  );
-  const { shown, expanded, setExpanded } = useShowAll(filtered, CHANGELOG_PAGE);
-  const narrowed = query.trim() !== '' || kind !== null;
-  const boundary = seenBoundary(shown, seenThrough);
-
-  useEffect(() => {
-    if (jumpTo === null) {
-      return;
-    }
-    const target = document.getElementById(
-      releaseAnchorId(jumpTo === UNRELEASED ? null : jumpTo),
-    );
-    if (target) {
-      target.scrollIntoView?.({ block: 'start', behavior: 'smooth' });
-      setJumpTo(null);
-    }
-  }, [jumpTo, shown]);
-
-  const jump = (value: string): void => {
-    const index = filtered.findIndex(
-      (release) => (release.version ?? UNRELEASED) === value,
-    );
-    if (index >= CHANGELOG_PAGE) {
-      setExpanded(true);
-    }
-    setJumpTo(value);
-  };
 
   if (releases.length === 0) {
     return (
@@ -197,17 +174,6 @@ export function ChangelogPage({
     );
   }
 
-  const releasedCount = releases.filter((r) => r.version !== null).length;
-  const entryCount = countEntries(filtered);
-  const summary = narrowed
-    ? entryCount.toLocaleString() +
-      ' matching ' +
-      (entryCount === 1 ? 'change' : 'changes') +
-      ' in ' +
-      filtered.length.toLocaleString() +
-      ' ' +
-      (filtered.length === 1 ? 'version' : 'versions')
-    : releasedCount.toLocaleString() + ' versions';
   const allChangesLabel = (
     <>
       <span className="max-sm:hidden">All changes</span>
@@ -219,8 +185,7 @@ export function ChangelogPage({
       <div data-slot="changelog-filters" className="flex items-center gap-2">
         <SearchField
           className="min-w-0 flex-1"
-          value={query}
-          onValueChange={setQuery}
+          query={query}
           label="Search the changelog"
           placeholder="Search changes or a version"
         />
@@ -237,20 +202,138 @@ export function ChangelogPage({
               title="Show only one kind of change"
             />
           </div>
-          <div className="w-[136px] max-sm:hidden">
-            <Select
-              groups={versionGroups(filtered)}
-              value={null}
-              placeholder="Jump to version"
-              searchPlaceholder="Find a version"
-              onValueChange={jump}
-              disabled={filtered.length === 0}
-              aria-label="Jump to version"
-              title="Scroll to one version’s changes"
-            />
-          </div>
+          <ChangelogJump
+            releases={releases}
+            query={query}
+            kind={kind}
+            setExpanded={setExpanded}
+            setJumpTo={setJumpTo}
+          />
         </div>
       </div>
+      <ChangelogResults
+        releases={releases}
+        query={query}
+        kind={kind}
+        current={current}
+        seenThrough={seenThrough}
+        expanded={expanded}
+        setExpanded={setExpanded}
+        jumpTo={jumpTo}
+        setJumpTo={setJumpTo}
+      />
+    </div>
+  );
+}
+
+function useFilteredReleases(
+  releases: readonly ChangelogRelease[],
+  query: LiveValue<string>,
+  kind: ChangelogKind | null,
+): ChangelogRelease[] {
+  const text = useLiveValue(query);
+  return useMemo(
+    () => filterReleases(releases, text, kind),
+    [releases, text, kind],
+  );
+}
+
+/** The jump-to-version list; it reads the search as it is typed, so the page does not. */
+function ChangelogJump({
+  releases,
+  query,
+  kind,
+  setExpanded,
+  setJumpTo,
+}: {
+  releases: readonly ChangelogRelease[];
+  query: LiveValue<string>;
+  kind: ChangelogKind | null;
+  setExpanded: (next: boolean) => void;
+  setJumpTo: (value: string | null) => void;
+}): React.JSX.Element {
+  const filtered = useFilteredReleases(releases, query, kind);
+  return (
+    <div className="w-[136px] max-sm:hidden">
+      <Select
+        groups={versionGroups(filtered)}
+        value={null}
+        placeholder="Jump to version"
+        searchPlaceholder="Find a version"
+        onValueChange={(value) => {
+          const index = filtered.findIndex(
+            (release) => (release.version ?? UNRELEASED) === value,
+          );
+          if (index >= CHANGELOG_PAGE) {
+            setExpanded(true);
+          }
+          setJumpTo(value);
+        }}
+        disabled={filtered.length === 0}
+        aria-label="Jump to version"
+        title="Scroll to one version’s changes"
+      />
+    </div>
+  );
+}
+
+/** The summary and the versions the search and the kind leave; the page only holds them. */
+function ChangelogResults({
+  releases,
+  query,
+  kind,
+  current,
+  seenThrough,
+  expanded,
+  setExpanded,
+  jumpTo,
+  setJumpTo,
+}: {
+  releases: readonly ChangelogRelease[];
+  query: LiveValue<string>;
+  kind: ChangelogKind | null;
+  current: string | null;
+  seenThrough: string | null;
+  expanded: boolean;
+  setExpanded: (next: boolean) => void;
+  jumpTo: string | null;
+  setJumpTo: (value: string | null) => void;
+}): React.JSX.Element {
+  const filtered = useFilteredReleases(releases, query, kind);
+  const narrowedByText = useLiveValueFact(query, (text) => text.trim() !== '');
+  const narrowed = narrowedByText || kind !== null;
+  const shown =
+    expanded || filtered.length <= CHANGELOG_PAGE
+      ? filtered
+      : filtered.slice(0, CHANGELOG_PAGE);
+  const boundary = seenBoundary(shown, seenThrough);
+
+  useEffect(() => {
+    if (jumpTo === null) {
+      return;
+    }
+    const target = document.getElementById(
+      releaseAnchorId(jumpTo === UNRELEASED ? null : jumpTo),
+    );
+    if (target) {
+      target.scrollIntoView?.({ block: 'start', behavior: 'smooth' });
+      setJumpTo(null);
+    }
+  }, [jumpTo, shown, setJumpTo]);
+
+  const entryCount = countEntries(filtered);
+  const releasedCount = releases.filter((r) => r.version !== null).length;
+  const summary = narrowed
+    ? entryCount.toLocaleString() +
+      ' matching ' +
+      (entryCount === 1 ? 'change' : 'changes') +
+      ' in ' +
+      filtered.length.toLocaleString() +
+      ' ' +
+      (filtered.length === 1 ? 'version' : 'versions')
+    : releasedCount.toLocaleString() + ' versions';
+  return (
+    <>
       <p className="text-[12px] text-hint" data-slot="changelog-summary">
         {summary}
         {current === null ? null : ' · this app is ' + current}
@@ -281,6 +364,6 @@ export function ChangelogPage({
           />
         </div>
       )}
-    </div>
+    </>
   );
 }

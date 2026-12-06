@@ -63,13 +63,14 @@ import {
   callerNodeOf,
 } from '../utils/caller-key';
 import {
+  COLD_RESUME_CONTEXT_TOKENS,
   COLD_RESUME_RULE,
   type ConversationCacheFacts,
   conversationContextPercent,
   conversationFacts,
-  isColdAndLarge,
   type PromptCacheStanding,
   promptCacheStanding,
+  refusesColdResume,
   statedPercent,
 } from '../utils/prompt-cache-standing';
 import { resetInstantFrom } from '../utils/reset-instant';
@@ -1435,7 +1436,8 @@ export class CallBroker implements OnModuleInit, BeforeApplicationShutdown {
       member?: number;
       /**
        * Continue a `thread` even when its prompt cache has lapsed and its
-       * window is large — see {@link isColdAndLarge}. Absent = refused.
+       * context is past the token limit — see {@link refusesColdResume}.
+       * Absent = refused.
        */
       resumeCold?: boolean;
       /**
@@ -1757,7 +1759,7 @@ export class CallBroker implements OnModuleInit, BeforeApplicationShutdown {
           state,
           callsOfConversation(state, thread.conversationId),
         );
-        if (isColdAndLarge(facts, Date.now())) {
+        if (refusesColdResume(facts, Date.now())) {
           return refuse(coldResumeRefusal(callee.id, args.thread, facts));
         }
       }
@@ -2051,7 +2053,7 @@ export class CallBroker implements OnModuleInit, BeforeApplicationShutdown {
    * What it exists for is the choice before a follow-up: a conversation whose
    * cache is warm is cheap to continue, while one whose cache has lapsed is
    * re-billed WHOLE on its next turn — which is why `callAgent` refuses one past
-   * half its window (CACHE_EXPIRED). The listing states the figures and that
+   * the token limit (CACHE_EXPIRED). The listing states the figures and that
    * refusal and recommends neither choice. The figures move with the clock,
    * which is why they are a tool's answer rather than a line of the
    * "May call" block — that block is part of the caller's session identity,
@@ -2131,7 +2133,7 @@ export class CallBroker implements OnModuleInit, BeforeApplicationShutdown {
                 },
               }),
           cache: cacheWire(standing, now),
-          ...(!busy && isColdAndLarge(facts, now)
+          ...(!busy && refusesColdResume(facts, now)
             ? { resume_refused: 'CACHE_EXPIRED' }
             : {}),
         };
@@ -6372,7 +6374,7 @@ function spanText(ms: number): string {
   return minutes < 120 ? `${minutes} min` : `${Math.round(minutes / 60)} h`;
 }
 
-/** The refusal for continuing a cold, large conversation. */
+/** The refusal for continuing a cold conversation past the token limit. */
 function coldResumeRefusal(
   calleeId: string,
   thread: string,
@@ -6383,6 +6385,10 @@ function coldResumeRefusal(
     standing.state === 'expired'
       ? ` ${spanText(Date.now() - standing.expiredAt)} ago`
       : '';
-  const percent = statedPercent(conversationContextPercent(facts) ?? 0);
-  return `CACHE_EXPIRED: the prompt cache of your conversation with '${calleeId}' (thread '${thread}') expired${ago} and its context is ${percent}% full (${facts.contextTokens ?? 0} tokens), so continuing it would re-bill all of that uncached. Start a new instance instead: call_agent without thread, with a self-contained brief of what it needs from the old conversation. Only if that history is worth the cost, call again with resume_cold: true.`;
+  const percent = conversationContextPercent(facts);
+  const share =
+    percent === null ? '' : `; ${statedPercent(percent)}% of its window`;
+  const tokens = (facts.contextTokens ?? 0).toLocaleString('en-US');
+  const limit = COLD_RESUME_CONTEXT_TOKENS.toLocaleString('en-US');
+  return `CACHE_EXPIRED: the prompt cache of your conversation with '${calleeId}' (thread '${thread}') expired${ago} and its context is ${tokens} tokens (over the ${limit}-token limit${share}), so continuing it would re-bill all of that uncached. Start a new instance instead: call_agent without thread, with a self-contained brief of what it needs from the old conversation. Only if that history is worth the cost, call again with resume_cold: true.`;
 }

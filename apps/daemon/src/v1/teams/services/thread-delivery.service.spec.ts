@@ -980,6 +980,26 @@ describe('ThreadDeliveryService: a settling status', () => {
     expect(h.messages[0]!.reason).toBe('cold_and_large');
   });
 
+  it('still wakes a cold thread past the token limit when it is under half its window', async () => {
+    const h = harness();
+    await h.send();
+    h.published.length = 0;
+    h.runs.set(
+      TARGET,
+      runOf({
+        promptCacheExpiresAt: new Date(Date.now() - 60_000),
+        promptCacheTtlMs: 300_000,
+        contextTokens: 200_000,
+        contextWindowTokens: 1_000_000,
+      }),
+    );
+
+    await h.settle('completed');
+
+    expect(h.published).toHaveLength(1);
+    expect(h.published[0]!.prompt).toBe(THREAD_WAKE_PROMPT);
+  });
+
   it('ignores a run going live', async () => {
     const h = harness(
       { status: 'running' },

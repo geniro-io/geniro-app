@@ -5,8 +5,9 @@ import {
   cacheExpiryOf,
   type ConversationCacheFacts,
   conversationFacts,
-  isColdAndLarge,
+  isColdPastHalfWindow,
   promptCacheStanding,
+  refusesColdResume,
 } from './prompt-cache-standing';
 
 const HOUR = 60 * 60_000;
@@ -45,30 +46,77 @@ describe('promptCacheStanding', () => {
   });
 });
 
-describe('isColdAndLarge', () => {
-  it('holds for an expired cache over half its window', () => {
-    expect(isColdAndLarge(facts(), 2 * HOUR)).toBe(true);
+describe('refusesColdResume', () => {
+  it('refuses an expired cache past the token limit, whatever the window', () => {
+    expect(refusesColdResume(facts({ contextTokens: 150_001 }), 2 * HOUR)).toBe(
+      true,
+    );
+    expect(refusesColdResume(facts({ contextTokens: 200_000 }), 2 * HOUR)).toBe(
+      true,
+    );
+    expect(
+      refusesColdResume(
+        facts({ contextTokens: 200_000, contextWindowTokens: null }),
+        2 * HOUR,
+      ),
+    ).toBe(true);
+  });
+
+  it('allows a resume at or under the token limit', () => {
+    expect(refusesColdResume(facts({ contextTokens: 149_999 }), 2 * HOUR)).toBe(
+      false,
+    );
+    expect(refusesColdResume(facts({ contextTokens: 150_000 }), 2 * HOUR)).toBe(
+      false,
+    );
+  });
+
+  it('never refuses a warm cache, however large the context', () => {
+    expect(refusesColdResume(facts({ contextTokens: 990_000 }), HOUR / 2)).toBe(
+      false,
+    );
+  });
+
+  it('never refuses an unknown lifetime or an unmeasured context', () => {
+    expect(refusesColdResume(facts({ promptCacheTtlMs: null }), 2 * HOUR)).toBe(
+      false,
+    );
+    expect(refusesColdResume(facts({ contextTokens: null }), 2 * HOUR)).toBe(
+      false,
+    );
+  });
+});
+
+describe('isColdPastHalfWindow', () => {
+  it('holds for an expired cache past half its window', () => {
+    expect(isColdPastHalfWindow(facts(), 2 * HOUR)).toBe(true);
   });
 
   it('does not hold while the cache is warm, however full the window', () => {
-    expect(isColdAndLarge(facts({ contextTokens: 990_000 }), HOUR / 2)).toBe(
-      false,
-    );
+    expect(
+      isColdPastHalfWindow(facts({ contextTokens: 990_000 }), HOUR / 2),
+    ).toBe(false);
   });
 
   it('does not hold at or under half the window', () => {
-    expect(isColdAndLarge(facts({ contextTokens: 500_000 }), 2 * HOUR)).toBe(
-      false,
-    );
+    expect(
+      isColdPastHalfWindow(facts({ contextTokens: 500_000 }), 2 * HOUR),
+    ).toBe(false);
+  });
+
+  it('keeps the half-window share for a wake: 200k of a 1M window does not hold', () => {
+    expect(
+      isColdPastHalfWindow(facts({ contextTokens: 200_000 }), 2 * HOUR),
+    ).toBe(false);
   });
 
   it('does not hold when the window or the lifetime was never measured', () => {
-    expect(isColdAndLarge(facts({ contextWindowTokens: null }), 2 * HOUR)).toBe(
-      false,
-    );
-    expect(isColdAndLarge(facts({ promptCacheTtlMs: null }), 2 * HOUR)).toBe(
-      false,
-    );
+    expect(
+      isColdPastHalfWindow(facts({ contextWindowTokens: null }), 2 * HOUR),
+    ).toBe(false);
+    expect(
+      isColdPastHalfWindow(facts({ promptCacheTtlMs: null }), 2 * HOUR),
+    ).toBe(false);
   });
 });
 

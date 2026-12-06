@@ -1,6 +1,6 @@
 import { withSynonymProperties } from '../../../../utils/tool-arg-synonyms';
 import { CALL_MODES } from '../../../teams/teams.types';
-import { COLD_RESUME_CONTEXT_PERCENT } from '../../../teams/utils/prompt-cache-standing';
+import { COLD_RESUME_CONTEXT_TOKENS } from '../../../teams/utils/prompt-cache-standing';
 import {
   CALL_AGENT_SYNONYMS,
   MAX_CALL_TITLE_LENGTH,
@@ -28,7 +28,7 @@ export function callAgentSchema(): Record<string, unknown> {
         },
         thread: {
           type: 'string',
-          description: `Optional: a previous call_id of YOUR call to this same agent — the callee CONTINUES its latest session with its full memory. If its pool member becomes unavailable, another member may continue in a fresh session with the original task and recent transcript; older details may be omitted. Omit to start a new thread. Before continuing a conversation, above all after a pause, check it with list_agent_threads: it reports each conversation's context size in tokens and as a percent of its model's window, and where its prompt cache stands. One whose prompt cache has EXPIRED and whose context is over ${COLD_RESUME_CONTEXT_PERCENT}% full is refused (CACHE_EXPIRED) unless you pass resume_cold, because resuming it re-bills the whole context uncached.`,
+          description: `Optional: a previous call_id of YOUR call to this same agent — the callee CONTINUES its latest session with its full memory. If its pool member becomes unavailable, another member may continue in a fresh session with the original task and recent transcript; older details may be omitted. Omit to start a new thread. Before continuing a conversation, above all after a pause, check it with list_agent_threads: it reports each conversation's context size in tokens and as a percent of its model's window, and where its prompt cache stands. One whose prompt cache has EXPIRED and whose context is over ${COLD_RESUME_CONTEXT_TOKENS.toLocaleString('en-US')} tokens is refused (CACHE_EXPIRED) unless you pass resume_cold, because resuming it re-bills the whole context uncached.`,
         },
         resume_cold: {
           type: 'boolean',

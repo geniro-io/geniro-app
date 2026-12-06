@@ -3,21 +3,26 @@ import { asNumber, asRecord } from '../../agents/utils/json-util';
 import { positive } from '../../agents/utils/positive-figure';
 
 /**
- * Past this share of its window, a callee conversation whose prompt cache has
- * lapsed costs more to resume than to replace: resuming re-writes the whole
- * conversation to the cache at full price, while a fresh instance starts from
- * the brief alone.
+ * Past this many tokens of context, a callee conversation whose prompt cache has
+ * lapsed is refused as a resume: re-writing all of it to the cache at full price
+ * costs more than a fresh instance started from its brief. An absolute count, not
+ * a share of the window, so a 1M-token window does not hide a 500k-token resume.
  *
- * TWIN: `apps/ui/src/renderer/chats/prompt-cache-badge.tsx` draws the same
- * rule for the user; a change here is mirrored there.
+ * TWIN: `apps/ui/src/renderer/chats/prompt-cache-badge.tsx` draws the same limit
+ * for the user; a change here is mirrored there.
  */
-export const COLD_RESUME_CONTEXT_PERCENT = 50;
+export const COLD_RESUME_CONTEXT_TOKENS = 150_000;
+/**
+ * Past this share of its window, a thread whose prompt cache has lapsed is not
+ * woken by a message: resuming it re-writes its whole context at full price.
+ */
+export const COLD_WAKE_CONTEXT_PERCENT = 50;
 /**
  * Said wherever a caller chooses between resuming and starting over. It states
  * the costs and the refusal, and recommends neither: windows differ per model,
  * so the caller weighs the figures `list_agent_threads` reports.
  */
-export const COLD_RESUME_RULE = `Continuing a conversation (call_agent with thread) keeps the callee's full memory, and every step of its turn re-reads that whole context at the cache-read price; once its prompt cache has EXPIRED, the turn first re-writes all of it to the cache at full price. A new instance (call_agent without thread) starts from your brief alone, so the brief must carry everything it needs from the old conversation. call_agent refuses to continue a conversation whose cache has EXPIRED and whose context is over ${COLD_RESUME_CONTEXT_PERCENT}% full (CACHE_EXPIRED), unless you pass resume_cold.`;
+export const COLD_RESUME_RULE = `Continuing a conversation (call_agent with thread) keeps the callee's full memory, and every step of its turn re-reads that whole context at the cache-read price; once its prompt cache has EXPIRED, the turn first re-writes all of it to the cache at full price. A new instance (call_agent without thread) starts from your brief alone, so the brief must carry everything it needs from the old conversation. call_agent refuses to continue a conversation whose cache has EXPIRED and whose context is over ${COLD_RESUME_CONTEXT_TOKENS.toLocaleString('en-US')} tokens (CACHE_EXPIRED), unless you pass resume_cold.`;
 
 /**
  * What one callee conversation last reported about itself — read off its
@@ -53,17 +58,9 @@ export function promptCacheStanding(
     : { state: 'expired', expiredAt: expiresAt };
 }
 
-/**
- * A percentage as a caller or the user reads it: to a tenth, but never rounded
- * DOWN onto the threshold — a window just over it must not read as at it,
- * beside a verdict that says it is over. TWIN of the badge's tooltip.
- */
+/** A percentage as a caller reads it: to a tenth. */
 export function statedPercent(percent: number): number {
-  const tenths = Math.round(percent * 10) / 10;
-  return percent > COLD_RESUME_CONTEXT_PERCENT &&
-    tenths <= COLD_RESUME_CONTEXT_PERCENT
-    ? Math.ceil(percent * 10) / 10
-    : tenths;
+  return Math.round(percent * 10) / 10;
 }
 
 /** How full the conversation's window was when it last reported, or null. */
@@ -77,12 +74,28 @@ export function conversationContextPercent(
 }
 
 /**
- * Whether resuming this conversation would re-bill a large context uncached —
- * its cache has lapsed AND its window is past {@link COLD_RESUME_CONTEXT_PERCENT}.
- * An unknown expiry or an unmeasured window is never cold-and-large: the rule
- * acts only on what was measured.
+ * Whether `call_agent` refuses to continue this conversation: its cache has
+ * lapsed AND its context is past {@link COLD_RESUME_CONTEXT_TOKENS}. An unknown
+ * expiry or an unmeasured context is never refused: the rule acts only on what
+ * was measured.
  */
-export function isColdAndLarge(
+export function refusesColdResume(
+  facts: ConversationCacheFacts,
+  now: number,
+): boolean {
+  return (
+    promptCacheStanding(facts, now).state === 'expired' &&
+    facts.contextTokens !== null &&
+    facts.contextTokens > COLD_RESUME_CONTEXT_TOKENS
+  );
+}
+
+/**
+ * Whether a message must not wake this thread: its cache has lapsed AND its
+ * window is past {@link COLD_WAKE_CONTEXT_PERCENT}. An unknown expiry or an
+ * unmeasured window never holds it back.
+ */
+export function isColdPastHalfWindow(
   facts: ConversationCacheFacts,
   now: number,
 ): boolean {
@@ -90,7 +103,7 @@ export function isColdAndLarge(
   return (
     promptCacheStanding(facts, now).state === 'expired' &&
     percent !== null &&
-    percent > COLD_RESUME_CONTEXT_PERCENT
+    percent > COLD_WAKE_CONTEXT_PERCENT
   );
 }
 

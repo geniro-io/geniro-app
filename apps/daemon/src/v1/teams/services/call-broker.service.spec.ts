@@ -8033,7 +8033,7 @@ describe('CallBroker — prompt-cache-aware continuations', () => {
     expect(listed(broker, 'other')).toEqual([]);
   });
 
-  it('refuses to continue a cold, over-half-full conversation, and lists it as refused', async () => {
+  it('refuses to continue a cold conversation past the token limit, and lists it as refused', async () => {
     vi.useFakeTimers({ toFake: ['Date'] });
     vi.setSystemTime(START);
     const { broker, launches } = harness({ instantOutcome: warmLarge });
@@ -8060,7 +8060,9 @@ describe('CallBroker — prompt-cache-aware continuations', () => {
       thread: 'call-1',
     });
     expect(errorOf(refused)).toContain('CACHE_EXPIRED');
-    expect(errorOf(refused)).toContain('70% full');
+    expect(errorOf(refused)).toContain(
+      '700,000 tokens (over the 150,000-token limit; 70% of its window)',
+    );
     expect(launches).toHaveLength(1);
   });
 
@@ -8088,11 +8090,11 @@ describe('CallBroker — prompt-cache-aware continuations', () => {
     });
   });
 
-  it('continues a cold conversation at or under half its window', async () => {
+  it('continues a cold conversation at or under the token limit', async () => {
     vi.useFakeTimers({ toFake: ['Date'] });
     vi.setSystemTime(START);
     const { broker, launches } = harness({
-      instantOutcome: { ...warmLarge, contextTokens: 500_000 },
+      instantOutcome: { ...warmLarge, contextTokens: 150_000 },
     });
     await broker.callAgent('run-1', 'orch', {
       title: 'why',
@@ -8105,6 +8107,80 @@ describe('CallBroker — prompt-cache-aware continuations', () => {
       agent: 'helper',
       message: 'follow-up',
       thread: 'call-1',
+    });
+    expect(resumed.status).toBe('ok');
+    expect(launches).toHaveLength(2);
+  });
+
+  it('continues a cold conversation at the token limit', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(START);
+    const { broker, launches } = harness({
+      instantOutcome: { ...warmLarge, contextTokens: 150_000 },
+    });
+    await broker.callAgent('run-1', 'orch', {
+      title: 'why',
+      agent: 'helper',
+      message: 'm',
+    });
+    vi.setSystemTime(START + 2 * HOUR);
+    const resumed = await broker.callAgent('run-1', 'orch', {
+      title: 'why',
+      agent: 'helper',
+      message: 'follow-up',
+      thread: 'call-1',
+    });
+    expect(resumed.status).toBe('ok');
+    expect(launches).toHaveLength(2);
+  });
+
+  it('refuses a cold conversation one token past the limit, whatever its window', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(START);
+    const { broker, launches } = harness({
+      instantOutcome: { ...warmLarge, contextTokens: 150_001 },
+    });
+    await broker.callAgent('run-1', 'orch', {
+      title: 'why',
+      agent: 'helper',
+      message: 'm',
+    });
+    vi.setSystemTime(START + 2 * HOUR);
+    const refused = await broker.callAgent('run-1', 'orch', {
+      title: 'why',
+      agent: 'helper',
+      message: 'follow-up',
+      thread: 'call-1',
+    });
+    expect(errorOf(refused)).toContain('CACHE_EXPIRED');
+    expect(launches).toHaveLength(1);
+  });
+
+  it('refuses a cold 200k conversation in a 1M window, and continues it with resumeCold', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(START);
+    const { broker, launches } = harness({
+      instantOutcome: { ...warmLarge, contextTokens: 200_000 },
+    });
+    await broker.callAgent('run-1', 'orch', {
+      title: 'why',
+      agent: 'helper',
+      message: 'm',
+    });
+    vi.setSystemTime(START + 2 * HOUR);
+    const refused = await broker.callAgent('run-1', 'orch', {
+      title: 'why',
+      agent: 'helper',
+      message: 'follow-up',
+      thread: 'call-1',
+    });
+    expect(errorOf(refused)).toContain('CACHE_EXPIRED');
+    const resumed = await broker.callAgent('run-1', 'orch', {
+      title: 'why',
+      agent: 'helper',
+      message: 'follow-up',
+      thread: 'call-1',
+      resumeCold: true,
     });
     expect(resumed.status).toBe('ok');
     expect(launches).toHaveLength(2);
@@ -8314,11 +8390,11 @@ describe('CallBroker — prompt-cache-aware continuations', () => {
     ]);
   });
 
-  it('states the percentage to a tenth, so just over the threshold never reads as exactly at it', async () => {
+  it('states the window share to a tenth', async () => {
     vi.useFakeTimers({ toFake: ['Date'] });
     vi.setSystemTime(START);
     const { broker } = harness({
-      instantOutcome: { ...warmLarge, contextTokens: 500_400 },
+      instantOutcome: { ...warmLarge, contextTokens: 333_333 },
     });
     await broker.callAgent('run-1', 'orch', {
       title: 'why',
@@ -8332,10 +8408,10 @@ describe('CallBroker — prompt-cache-aware continuations', () => {
       message: 'again',
       thread: 'call-1',
     });
-    expect(errorOf(refused)).toContain('50.1% full');
+    expect(errorOf(refused)).toContain('33.3% of its window');
     expect(listed(broker)).toEqual([
       expect.objectContaining({
-        context: expect.objectContaining({ percent: 50.1 }),
+        context: expect.objectContaining({ percent: 33.3 }),
         resume_refused: 'CACHE_EXPIRED',
       }),
     ]);

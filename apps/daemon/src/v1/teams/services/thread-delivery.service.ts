@@ -52,7 +52,7 @@ import { isMessageableThread } from '../../agents/utils/thread-runs';
 import { redactSecrets } from '../../diagnostics/utils/redact';
 import { ProjectDao } from '../../projects/dao/project.dao';
 import type { Run } from '../../runs/entity/run.entity';
-import { isColdAndLarge } from '../utils/prompt-cache-standing';
+import { isColdPastHalfWindow } from '../utils/prompt-cache-standing';
 import {
   TeamExecutorService,
   type ThreadMessageJoinAnswer,
@@ -617,11 +617,11 @@ export class ThreadDeliveryService implements OnModuleInit {
   private async isCold(run: Run): Promise<boolean> {
     if (run.teamId !== null) {
       const facts = await this.executor.leadCacheFacts(run.id);
-      return facts !== null && isColdAndLarge(facts, Date.now());
+      return facts !== null && isColdPastHalfWindow(facts, Date.now());
     }
     const expiresAt = run.promptCacheExpiresAt?.getTime() ?? null;
     const ttl = run.promptCacheTtlMs;
-    return isColdAndLarge(
+    return isColdPastHalfWindow(
       {
         endedAt: expiresAt === null || ttl === null ? null : expiresAt - ttl,
         promptCacheTtlMs: ttl,

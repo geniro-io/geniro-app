@@ -481,10 +481,6 @@ export function App(): React.JSX.Element {
   const offerChecked = useRef(false);
 
   useEffect(() => {
-    if (phase === 'onboarding') {
-      setPracticeQueued(false);
-      return;
-    }
     if (
       !practiceQueued ||
       phase !== 'ready' ||
@@ -730,6 +726,7 @@ export function App(): React.JSX.Element {
       if (status.onboardingComplete) {
         setPhase('ready');
       } else {
+        setPracticeQueued(false);
         setPhase('onboarding');
       }
       void connectDaemon();
@@ -766,6 +763,7 @@ export function App(): React.JSX.Element {
 
   const runOnboardingAgain = useLatestCallback((): void => {
     setOnboardingRerun(true);
+    setPracticeQueued(false);
     setPhase('onboarding');
   }, []);
 

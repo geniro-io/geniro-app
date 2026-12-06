@@ -1,4 +1,6 @@
 // @vitest-environment jsdom
+import { createRequire } from 'node:module';
+
 import { act, type ComponentProps, StrictMode } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import {
@@ -1081,8 +1083,33 @@ describe('App — the Geniro guide', () => {
       expect(daemon.threads()).toBe(0);
     });
 
+    /** The scheduler react-dom itself loaded, so a task queued here joins React's own queue. */
+    function reactScheduler(): {
+      unstable_scheduleCallback: (
+        priority: number,
+        task: () => void,
+      ) => unknown;
+      unstable_NormalPriority: number;
+    } {
+      const fromSpec = createRequire(import.meta.url);
+      return createRequire(fromSpec.resolve('react-dom'))('scheduler') as {
+        unstable_scheduleCallback: (
+          priority: number,
+          task: () => void,
+        ) => unknown;
+        unstable_NormalPriority: number;
+      };
+    }
+
+    /**
+     * Main answers completeOnboarding only after it restarted the daemon and
+     * pushed the new handle, each as its own task; with `realSequence` the
+     * press runs outside act, so React flushes those renders' effects on its
+     * own schedule, as the app does.
+     */
     async function finishOnboardingOnLearnByDoing(
       threadsFail = false,
+      realSequence = false,
     ): Promise<{
       createPracticeFolder: () => unknown;
       threads: () => number;
@@ -1105,9 +1132,14 @@ describe('App — the Geniro guide', () => {
         Promise.resolve({ ok: true as const, path: '/practice/shop-website' }),
       );
       const daemon = answersPracticeStart(threadsFail);
+      const restartListeners = new Set<(handle: DaemonHandle) => void>();
       runtimeOverride.remote = false;
       window.geniro = createPreloadStub({
         ensureDaemon: () => Promise.resolve(HANDLE),
+        onDaemonRestarted: (listener) => {
+          restartListeners.add(listener);
+          return () => restartListeners.delete(listener);
+        },
         getStatus: () =>
           Promise.resolve({ ...READY, onboardingComplete: false }),
         getSettings: () => Promise.resolve(stored),
@@ -1133,7 +1165,27 @@ describe('App — the Geniro guide', () => {
             featureGuideShown: true,
             lastChatTarget: 'claude',
           };
-          return Promise.resolve(stored);
+          if (!realSequence) {
+            return Promise.resolve(stored);
+          }
+          return new Promise<Settings>((resolve) => {
+            setTimeout(() => {
+              for (const listener of restartListeners) {
+                listener({ ...HANDLE, token: 'restarted' });
+              }
+              // The answer is React's next task after the render the push
+              // queued, as the IPC reply is in the app.
+              queueMicrotask(() =>
+                queueMicrotask(() => {
+                  const scheduler = reactScheduler();
+                  scheduler.unstable_scheduleCallback(
+                    scheduler.unstable_NormalPriority,
+                    () => resolve(stored),
+                  );
+                }),
+              );
+            });
+          });
         },
         createPracticeFolder,
       });
@@ -1146,9 +1198,35 @@ describe('App — the Geniro guide', () => {
       const start = [
         ...container.querySelectorAll<HTMLButtonElement>('footer button'),
       ].find((button) => button.textContent?.trim() === 'Start practice');
-      await act(async () => {
-        start?.click();
-      });
+      if (realSequence) {
+        const actEnvironment = globalThis as {
+          IS_REACT_ACT_ENVIRONMENT?: boolean;
+        };
+        actEnvironment.IS_REACT_ACT_ENVIRONMENT = false;
+        // React's scheduler yields once its 5 ms slice is spent, as a busy
+        // window does; a clock that runs ahead leaves each commit's effects for
+        // a later task, so main's answer can land before they run.
+        let clock = performance.now();
+        const slowClock = vi
+          .spyOn(performance, 'now')
+          .mockImplementation(() => (clock += 10));
+        try {
+          start?.click();
+          await vi.waitFor(() => expect(daemon.threads()).toBe(3), {
+            timeout: 3000,
+          });
+          await new Promise<void>((resolve) => {
+            setTimeout(resolve, 200);
+          });
+        } finally {
+          slowClock.mockRestore();
+          actEnvironment.IS_REACT_ACT_ENVIRONMENT = true;
+        }
+      } else {
+        await act(async () => {
+          start?.click();
+        });
+      }
       await flush();
       await flush();
 
@@ -1158,6 +1236,15 @@ describe('App — the Geniro guide', () => {
     it('finishing onboarding on Learn by doing starts the practice', async () => {
       const { createPracticeFolder, threads } =
         await finishOnboardingOnLearnByDoing();
+
+      expect(createPracticeFolder).toHaveBeenCalledOnce();
+      expect(threads()).toBe(3);
+      expect(offer()).toBeNull();
+    });
+
+    it('starts the practice exactly once when main restarts the daemon before it answers', async () => {
+      const { createPracticeFolder, threads } =
+        await finishOnboardingOnLearnByDoing(false, true);
 
       expect(createPracticeFolder).toHaveBeenCalledOnce();
       expect(threads()).toBe(3);

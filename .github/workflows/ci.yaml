@@ -102,9 +102,10 @@ jobs:
         run: pnpm rebuild:native
 
       # The daemon's kill guard specs run real zsh, the shell every agent CLI
-      # uses on macOS; the runner image ships bash only.
-      - name: Install zsh
-        run: sudo apt-get update -qq && sudo apt-get install -y -qq zsh
+      # uses on macOS; the runner image ships bash only. Code mode's `fs`
+      # specs compare ripgrep's file listing with the daemon's own walk.
+      - name: Install zsh and ripgrep
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq zsh ripgrep
 
       - name: Build packages
         run: pnpm build:packages

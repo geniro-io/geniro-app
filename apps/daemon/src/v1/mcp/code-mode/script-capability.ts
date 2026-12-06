@@ -1,0 +1,65 @@
+/**
+ * A namespace of a code-mode script beside `geniro` (`fs`), whose functions
+ * the daemon serves itself rather than through a Geniro tool.
+ */
+export interface ScriptCapability {
+  /** The global the script reaches it by. */
+  readonly namespace: string;
+  /** Whether this turn's scripts get the namespace (its switch, the tools mode). */
+  offered(): boolean;
+  /** One paragraph of `execute`'s description: what the namespace reaches and its rules. */
+  readonly instructions: string;
+  readonly functions: ReadonlyMap<string, ScriptCapabilityFunction>;
+}
+
+export interface ScriptCapabilityFunction {
+  /** The call as TypeScript, e.g. `fs.read(path: string): Promise<…>`. */
+  readonly signature: string;
+  /** One sentence for `execute`'s index of functions. */
+  readonly summary: string;
+  /** What `<namespace>.describe(name)` adds below the signature. */
+  readonly description: string;
+  /**
+   * Read the script's arguments into the call to make — a relative path read
+   * against `folder`, the turn's own — or throw a {@link ScriptCapabilityError}
+   * saying what is wrong with them.
+   */
+  prepare(args: readonly unknown[], folder: string): PreparedScriptCall;
+}
+
+export interface PreparedScriptCall {
+  /**
+   * The transcript row the call is shown as: named and shaped like the CLI's
+   * own tool for the same action, so every reader of rows draws it as one.
+   */
+  row: { name: string; input: Record<string, unknown> };
+  /** Resolves with what the script gets back, or throws a {@link ScriptCapabilityError}. */
+  run(scope: ScriptCallScope): Promise<unknown>;
+}
+
+/** What one script lends each call of a capability. */
+export interface ScriptCallScope {
+  /** The folders the script may read, real paths, the run's own first. */
+  roots(): Promise<readonly string[]>;
+  /** Trips when the script is stopped or the agent's request went away. */
+  signal: AbortSignal;
+  /** Count bytes handed to the script; throws once the script's budget is spent. */
+  charge(bytes: number): void;
+}
+
+/** A refusal the script is told about as it is, as a `GeniroToolError` of kind `tool`. */
+export class ScriptCapabilityError extends Error {
+  override readonly name = 'ScriptCapabilityError';
+}
+
+/** `execute`'s index line for one function of a capability. */
+export function capabilityIndexLine(fn: ScriptCapabilityFunction): string {
+  return `${fn.signature} — ${fn.summary}`;
+}
+
+/** What `<namespace>.describe(name)` answers. */
+export function describeCapabilityFunction(
+  fn: ScriptCapabilityFunction,
+): string {
+  return `${fn.signature}\n${fn.description}`;
+}

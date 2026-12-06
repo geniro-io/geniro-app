@@ -279,6 +279,48 @@ const resource =
     ),
   });
 
+/** The last part of a path, as a file's name reads. */
+function fileName(path: string): string {
+  return (
+    path
+      .split('/')
+      .filter((part) => part !== '')
+      .pop() ?? path
+  );
+}
+
+/** A list field of a fs answer, or null when the answer carries none. */
+function fieldList(
+  record: Record<string, unknown> | null,
+  key: string,
+): unknown[] | null {
+  const list = record?.[key];
+  return Array.isArray(list) ? list : null;
+}
+
+/** What a fs read returned: the whole file's line count, or the window of it read. */
+function readNote(read: Record<string, unknown>): string | null {
+  const { startLine, endLine, totalLines } = read;
+  if (
+    typeof startLine !== 'number' ||
+    typeof endLine !== 'number' ||
+    typeof totalLines !== 'number'
+  ) {
+    return null;
+  }
+  if (startLine === 1 && endLine === totalLines) {
+    return counted(totalLines, 'line');
+  }
+  return endLine < startLine
+    ? `no lines from ${startLine} of ${totalLines}`
+    : `lines ${startLine}–${endLine} of ${totalLines}`;
+}
+
+/** A fs answer's count, marked when the answer was cut short. */
+function fsNote(note: string, answer: Record<string, unknown> | null): string {
+  return answer?.truncated === true ? `${note} (truncated)` : note;
+}
+
 const DESCRIBERS: Readonly<Record<string, Describer>> = {
   start_thread: (input, answer) => ({
     kind: 'create',
@@ -448,6 +490,51 @@ const DESCRIBERS: Readonly<Record<string, Describer>> = {
   export_team: resource('read', 'Exported', 'team'),
   delete_plugin: resource('delete', 'Deleted', 'plugin'),
   save_settings: () => ({ kind: 'change', phrase: 'Changed settings' }),
+  Read: (input, answer) => {
+    const read = recordOf(answer);
+    const path = str(input.file_path) ?? str(read?.path);
+    return {
+      kind: 'read',
+      phrase:
+        path === null ? 'Read file' : `Read file: ${clip(fileName(path))}`,
+      note: read === null ? null : readNote(read),
+    };
+  },
+  LS: (input, answer) => {
+    const listing = recordOf(answer);
+    const entries = fieldList(listing, 'entries');
+    const path = str(input.path) ?? str(listing?.path);
+    return {
+      kind: 'read',
+      phrase: path === null ? 'Listed folder' : `Listed folder: ${clip(path)}`,
+      note:
+        entries === null
+          ? null
+          : fsNote(counted(entries.length, 'entry', 'entries'), listing),
+    };
+  },
+  Glob: (input, answer) => {
+    const found = recordOf(answer);
+    const files = fieldList(found, 'files');
+    return {
+      kind: 'read',
+      phrase: named('Found files', input.pattern),
+      note:
+        files === null ? null : fsNote(counted(files.length, 'file'), found),
+    };
+  },
+  Grep: (input, answer) => {
+    const search = recordOf(answer);
+    const matches = fieldList(search, 'matches');
+    return {
+      kind: 'read',
+      phrase: named('Searched files', input.pattern),
+      note:
+        matches === null
+          ? null
+          : fsNote(counted(matches.length, 'match', 'matches'), search),
+    };
+  },
 };
 
 function argsLine(input: Record<string, unknown>): string | null {

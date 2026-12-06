@@ -4184,6 +4184,7 @@ export class TeamExecutorService
   private registerCodeModeSinks(
     runId: string,
     hostToolNodes: readonly TeamMember[],
+    cwdOf: () => string | null,
     approvalOf: (node: TeamMember) => string,
     persistItem: (
       memberId: string | null,
@@ -4233,6 +4234,7 @@ export class TeamExecutorService
               await this.sendCallMessage(runId, node.id, callId, text);
             }
           },
+          folder: cwdOf,
         }),
       ),
     );
@@ -7453,6 +7455,7 @@ export class TeamExecutorService
         // A peer on the same terms; ranked right after the user's own text.
         taskInstructions,
         geniroTools,
+        codeModeBridges: this.geniroToolsMode?.bridges,
         // This member's own CLI's slice, the user's current switches first (the
         // run's copy until Electron has pushed any); an option it does not carry
         // reads as that option's declared default, never as off.
@@ -11249,6 +11252,7 @@ export class TeamExecutorService
       this.registerCodeModeSinks(
         runId,
         hostToolNodes,
+        () => cwd,
         (node) => resolveApproval(node).mode,
         persistItem,
       );

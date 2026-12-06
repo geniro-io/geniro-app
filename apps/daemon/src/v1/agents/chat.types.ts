@@ -3243,12 +3243,28 @@ export type GeniroToolsMode = z.infer<typeof GeniroToolsModeSchema>;
 export const DEFAULT_GENIRO_TOOLS_MODE: GeniroToolsMode = 'code';
 
 /**
+ * Which namespaces beside `geniro` a code-mode script gets, each behind its
+ * own switch so one can be turned off without the others.
+ */
+export const CodeModeBridgesSchema = z
+  .object({
+    files: z
+      .boolean()
+      .describe('Scripts may read, list and search files of the chat folder'),
+  })
+  .meta({ id: 'CodeModeBridges' });
+export type CodeModeBridges = z.infer<typeof CodeModeBridgesSchema>;
+
+export const NO_CODE_MODE_BRIDGES: CodeModeBridges = { files: false };
+
+/**
  * The body of `PUT /v1/agents/geniro-tools`.
  *
  * TWIN PARSER: `GeniroToolsConfig` in `apps/ui/src/main/geniro-tools-push.ts`.
  */
 export const GeniroToolsConfigSchema = z.object({
   mode: GeniroToolsModeSchema,
+  bridges: CodeModeBridgesSchema.optional(),
 });
 
 /**

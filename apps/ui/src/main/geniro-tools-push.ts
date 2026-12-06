@@ -4,10 +4,22 @@ import { DaemonConfigPush } from './daemon-config-push';
 /** The body of `PUT /v1/agents/geniro-tools`. */
 export interface GeniroToolsConfig {
   mode: Settings['geniroTools'];
+  bridges: Settings['codeModeBridges'];
+}
+
+/** The tools config the daemon holds, read from the settings that set it. */
+export function geniroToolsConfigOf(
+  settings: Pick<Settings, 'geniroTools' | 'codeModeBridges'>,
+): GeniroToolsConfig {
+  return {
+    mode: settings.geniroTools,
+    bridges: { files: settings.codeModeBridges.files },
+  };
 }
 
 /**
- * Hands the daemon the user's tools mode (`Settings.geniroTools`,
+ * Hands the daemon the user's tools mode and code-mode bridges
+ * (`Settings.geniroTools`, `Settings.codeModeBridges`,
  * `PUT /v1/agents/geniro-tools`) — see {@link DaemonConfigPush}. Until the first
  * push lands the daemon offers code mode, its own default.
  *

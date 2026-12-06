@@ -66,6 +66,7 @@ const mocks = vi.hoisted(() => {
     preventSleepWhileWorking: true,
     agentOptions: {},
     geniroTools: 'code',
+    codeModeBridges: { files: false },
     collapseToolSteps: false,
     daemonInspect: false,
     customInstructions: '',

@@ -434,6 +434,24 @@ describe('notificationSchema', () => {
   });
 });
 
+describe('settingsPatchSchema codeModeBridges', () => {
+  it('takes the bridges object and refuses a bridge no setting has', () => {
+    expect(
+      settingsPatchSchema.safeParse({ codeModeBridges: { files: true } })
+        .success,
+    ).toBe(true);
+    expect(
+      settingsPatchSchema.safeParse({ codeModeBridges: { files: 'yes' } })
+        .success,
+    ).toBe(false);
+    expect(
+      settingsPatchSchema.safeParse({
+        codeModeBridges: { files: true, shell: true },
+      }).success,
+    ).toBe(false);
+  });
+});
+
 describe('settingsDeepPatchSchema', () => {
   it('takes a nested setting object carrying only the field it changes, and fills in nothing else', () => {
     const parsed = settingsDeepPatchSchema.safeParse({

@@ -206,6 +206,137 @@ describe('summarizeCall', () => {
   });
 });
 
+describe('summarizeCall — the file rows a code-mode script runs', () => {
+  const entries = (count: number) =>
+    Array.from({ length: count }, (_, i) => ({
+      name: `f${i}.ts`,
+      type: 'file',
+      size: 1,
+    }));
+
+  const readOf = (startLine: number, endLine: number, totalLines: number) =>
+    JSON.stringify({
+      path: '/work/src/app.ts',
+      content: '…',
+      startLine,
+      endLine,
+      totalLines,
+      truncated: endLine < totalLines,
+    });
+
+  it('names the file a Read call read, by its name and how many lines it has', () => {
+    const told = summarizeCall(
+      call('Read', { file_path: '/work/src/app.ts' }, readOf(1, 120, 120)),
+    );
+    expect(told.kind).toBe('read');
+    expect(told.phrase).toBe('Read file: app.ts');
+    expect(told.note).toBe('120 lines');
+  });
+
+  it('names the window of lines a Read call read out of the whole file', () => {
+    expect(
+      summarizeCall(
+        call(
+          'Read',
+          { file_path: 'app.ts', offset: 10, limit: 5 },
+          readOf(10, 14, 3000),
+        ),
+      ).note,
+    ).toBe('lines 10–14 of 3000');
+    expect(
+      summarizeCall(
+        call('Read', { file_path: 'big.log' }, readOf(1, 2000, 90000)),
+      ).note,
+    ).toBe('lines 1–2000 of 90000');
+  });
+
+  it('says a Read window past the end of the file found no lines', () => {
+    expect(
+      summarizeCall(
+        call('Read', { file_path: 'app.ts', offset: 50 }, readOf(50, 49, 40)),
+      ).note,
+    ).toBe('no lines from 50 of 40');
+  });
+
+  it('names the folder a LS call listed, with its entries', () => {
+    const told = summarizeCall(
+      call(
+        'LS',
+        { path: 'src' },
+        JSON.stringify({
+          path: '/work/src',
+          entries: entries(14),
+          truncated: false,
+        }),
+      ),
+    );
+    expect(told.kind).toBe('read');
+    expect(told.phrase).toBe('Listed folder: src');
+    expect(told.note).toBe('14 entries');
+  });
+
+  it('marks a LS answer that was cut short', () => {
+    const told = summarizeCall(
+      call(
+        'LS',
+        { path: 'src' },
+        JSON.stringify({
+          path: '/work/src',
+          entries: entries(3),
+          truncated: true,
+        }),
+      ),
+    );
+    expect(told.note).toBe('3 entries (truncated)');
+  });
+
+  it('names the pattern a Glob call matched, with its files', () => {
+    const told = summarizeCall(
+      call(
+        'Glob',
+        { pattern: '**/*.ts', path: 'src' },
+        JSON.stringify({
+          cwd: '/work',
+          files: ['a.ts', 'b.ts', 'c.ts'],
+          truncated: false,
+        }),
+      ),
+    );
+    expect(told.kind).toBe('read');
+    expect(told.phrase).toBe('Found files: **/*.ts');
+    expect(told.note).toBe('3 files');
+  });
+
+  it('names the pattern a Grep call searched for, with its matches', () => {
+    const told = summarizeCall(
+      call(
+        'Grep',
+        { pattern: 'TODO', path: 'src', '-i': true },
+        JSON.stringify({
+          path: '/work/src',
+          matches: Array.from({ length: 7 }, (_, i) => ({
+            file: `f${i}.ts`,
+            line: 1,
+            text: 'TODO',
+          })),
+          truncated: true,
+        }),
+      ),
+    );
+    expect(told.kind).toBe('read');
+    expect(told.phrase).toBe('Searched files: TODO');
+    expect(told.note).toBe('7 matches (truncated)');
+  });
+
+  it('names a file call still running, with no count yet', () => {
+    const told = summarizeCall(
+      call('Grep', { pattern: 'TODO' }, null, 'running'),
+    );
+    expect(told.phrase).toBe('Searched files: TODO');
+    expect(told.note).toBeNull();
+  });
+});
+
 describe('summarizeScript', () => {
   it("takes the agent's own description first", () => {
     expect(

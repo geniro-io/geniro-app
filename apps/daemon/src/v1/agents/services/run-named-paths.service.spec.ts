@@ -390,3 +390,58 @@ describe('RunNamedPathsService', () => {
     );
   });
 });
+
+describe('RunNamedPathsService, counting only the calls outside code-mode scripts', () => {
+  const EXECUTE = 'mcp__geniro-run-a__execute';
+  const row = (runId: string, payload: Record<string, unknown>) => {
+    seq += 1;
+    return db.item(`item-${seq}`, {
+      runId,
+      seq,
+      kind: 'tool_call',
+      role: null,
+      payload: JSON.stringify({ id: `toolu_${seq}`, ...payload }),
+    });
+  };
+
+  it('takes no name from a script — its execute call or the calls it made, refused ones included', async () => {
+    await row('run-a', {
+      name: EXECUTE,
+      input: { code: `return await fs.read('${SIBLING}/a.ts');` },
+    });
+    await row('run-a', {
+      name: 'Read',
+      input: { file_path: `${SIBLING}/a.ts` },
+      parentCallId: 'toolu_1',
+    });
+
+    expect(
+      await service().named('run-a', [SIBLING], 'outside-scripts'),
+    ).toEqual({ named: [] });
+    expect(await service().named('run-a', [SIBLING])).toEqual({
+      named: [SIBLING],
+    });
+  });
+
+  it('takes a name from the agent’s own calls of its CLI’s tools', async () => {
+    await row('run-a', { name: 'Read', input: { file_path: `${OWN}/a.ts` } });
+    await ranCommand('run-a', `git -C ${SIBLING} status`);
+
+    expect(
+      await service().named('run-a', [OWN, SIBLING], 'outside-scripts'),
+    ).toEqual({ named: [OWN, SIBLING] });
+  });
+
+  it('keeps what it read of each kind apart, so asking one way never answers the other', async () => {
+    await row('run-a', {
+      name: EXECUTE,
+      input: { code: `fs.list('${SIBLING}')` },
+    });
+    const named = service();
+
+    expect(await named.named('run-a', [SIBLING])).toEqual({ named: [SIBLING] });
+    expect(await named.named('run-a', [SIBLING], 'outside-scripts')).toEqual({
+      named: [],
+    });
+  });
+});

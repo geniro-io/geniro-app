@@ -9,6 +9,7 @@ import {
   CodeModeBroker,
   type CodeModeSink,
 } from '../../agents/services/code-mode.broker';
+import { RunNamedPathsService } from '../../agents/services/run-named-paths.service';
 import {
   carriesBrowserCookies,
   maskBrowserCookies,
@@ -30,13 +31,24 @@ import {
   describeFunction,
   offeredFunctions,
 } from './api-catalog';
+import { FilesCapability } from './files/files.capability';
+import { scriptReadRoots } from './files/read-roots';
+import {
+  describeCapabilityFunction,
+  type ScriptCallScope,
+  type ScriptCapability,
+  ScriptCapabilityError,
+} from './script-capability';
 import { readScriptResult } from './script-result';
 import {
   SCRIPT_LIMITS,
   type ScriptCallAnswer,
   type ScriptError,
+  type ScriptNamespace,
   ScriptSandbox,
 } from './script-sandbox';
+
+const GENIRO_NAMESPACE = 'geniro';
 
 /**
  * The share of the CLI's own tool-call deadline a script may spend before
@@ -72,6 +84,12 @@ interface ScriptCall {
   context: McpCallContext;
   sink: CodeModeSink;
   functions: ReadonlyMap<string, ApiFunction>;
+  /** The namespaces beside `geniro` this script got, by name. */
+  capabilities: ReadonlyMap<string, ScriptCapability>;
+  /** What every capability call of this script shares: its folders, its stop, its read budget. */
+  scope: ScriptCallScope;
+  /** The longest result a capability call's row keeps — the CLI's own answer limit. */
+  rowLimit: number;
   serverName: string;
   rowPrefix: string;
   parentCallId: string | null;
@@ -84,7 +102,7 @@ interface ScriptCall {
   /** Writes one line into the script's `logs`. */
   log: (level: string, text: string) => void;
   calls: number;
-  /** The names `geniro.describe` read, in the order first read. */
+  /** The functions `<namespace>.describe` read, in the order first read: a `geniro` one by its bare name. */
   described: Set<string>;
   /** Set once `execute` answered while calls were still pending. */
   handedBack: boolean;
@@ -132,16 +150,32 @@ export function capAnswer(text: string, limit: number): string {
   return `${text.slice(0, keep)}${marker(text.length - keep)}`;
 }
 
+/** The read budget of one script, spent by every capability call it makes. */
+function readBudget(): (bytes: number) => void {
+  let left = SCRIPT_LIMITS.readBytes;
+  return (bytes) => {
+    if (bytes > left) {
+      throw new ScriptCapabilityError(
+        `this script's fs calls passed their limit of ${SCRIPT_LIMITS.readBytes / (1024 * 1024)} MB read (readBytes): read less per script — use offset and limit, or narrow the search`,
+      );
+    }
+    left -= bytes;
+  };
+}
+
 /**
  * Code mode: one `execute` call runs the agent's script, and every
  * `geniro.<tool>(input)` it makes goes through the same pipeline as a call
  * the CLI sends itself (`serveToolCall`), under the run's own approval rule
  * for that tool, and writes the same transcript rows — tagged with the
- * `execute` call they belong to (`parentCallId`).
+ * `execute` call they belong to (`parentCallId`). A namespace beside
+ * `geniro` (`ScriptCapability`) is served by the daemon itself, its rows
+ * shaped like the CLI's own tool for the same action.
  */
 @Injectable()
 export class CodeModeService {
   private readonly logger = new Logger(CodeModeService.name);
+  private readonly capabilities: readonly ScriptCapability[];
 
   constructor(
     private readonly sandbox: ScriptSandbox,
@@ -149,7 +183,16 @@ export class CodeModeService {
     private readonly approvals: ApprovalRegistry,
     private readonly toolFailures: ToolFailureFlagsService,
     private readonly bus: AgentEventBus,
-  ) {}
+    private readonly namedPaths: RunNamedPathsService,
+    files: FilesCapability,
+  ) {
+    this.capabilities = [files];
+  }
+
+  /** The namespaces beside `geniro` a script started now gets. */
+  offeredCapabilities(): ScriptCapability[] {
+    return this.capabilities.filter((capability) => capability.offered());
+  }
 
   async execute(
     code: string,
@@ -190,15 +233,40 @@ export class CodeModeService {
       logs.push(logged > logBudget ? '[logs truncated]' : line);
     };
     const parentCallId = sink.openExecuteCall(context.caller);
+    const innerStop = new AbortController();
+    let roots: Promise<string[]> | null = null;
     const script: ScriptCall = {
       context,
       sink,
       functions: offeredFunctions(tools, context),
+      capabilities: new Map(
+        this.offeredCapabilities().map((capability) => [
+          capability.namespace,
+          capability,
+        ]),
+      ),
+      scope: {
+        roots: () =>
+          (roots ??= scriptReadRoots(
+            sink.folder(context.caller),
+            async (candidates) =>
+              (
+                await this.namedPaths.named(
+                  context.runId,
+                  candidates,
+                  'outside-scripts',
+                )
+              ).named,
+          )),
+        signal: innerStop.signal,
+        charge: readBudget(),
+      },
+      rowLimit: limit,
       serverName: hostMcpServerName(context.runId),
       rowPrefix: parentCallId ?? randomUUID(),
       parentCallId,
       purpose,
-      innerStop: new AbortController(),
+      innerStop,
       pending: new Map(),
       images: [],
       log: onLog,
@@ -233,18 +301,17 @@ export class CodeModeService {
       try {
         const outcome = await this.sandbox.run({
           code,
-          names: [...script.functions.keys()],
-          describes: Object.fromEntries(
-            [...script.functions].map(([name, fn]) => [
-              name,
-              describeFunction(name, fn),
-            ]),
-          ),
+          namespaces: namespacesOf(script),
           limits: SCRIPT_LIMITS,
-          onCall: (name, input) => this.innerCall(script, name, input),
+          onCall: (namespace, name, args) =>
+            namespace === GENIRO_NAMESPACE
+              ? this.innerCall(script, name, args[0])
+              : this.capabilityCall(script, namespace, name, args),
           onLog,
-          onDescribe: (name) => {
-            script.described.add(name);
+          onDescribe: (namespace, name) => {
+            script.described.add(
+              namespace === GENIRO_NAMESPACE ? name : `${namespace}.${name}`,
+            );
           },
           signal: stop.signal,
         });
@@ -404,6 +471,92 @@ export class CodeModeService {
     } finally {
       script.pending.delete(index);
     }
+  }
+
+  /**
+   * One call of a namespace beside `geniro`: no card in any mode — the
+   * namespaces offered so far only read — its rows written as the CLI's own
+   * tool for the same action. Arguments it cannot use are refused before any
+   * row is written, as a typo is.
+   */
+  private async capabilityCall(
+    script: ScriptCall,
+    namespace: string,
+    name: string,
+    args: readonly unknown[],
+  ): Promise<ScriptCallAnswer> {
+    const label = `${namespace}.${name}`;
+    const fn = script.capabilities.get(namespace)?.functions.get(name);
+    if (fn === undefined) {
+      return {
+        ok: false,
+        error: {
+          kind: 'tool',
+          message: `${label} is not offered to this agent`,
+        },
+      };
+    }
+    const index = ++script.calls;
+    let prepared;
+    try {
+      const [folder] = await script.scope.roots();
+      if (folder === undefined) {
+        throw new ScriptCapabilityError(
+          'this chat has no folder a script may read',
+        );
+      }
+      prepared = fn.prepare(args, folder);
+    } catch (err) {
+      return {
+        ok: false,
+        error: { kind: 'tool', message: this.failureText(script, label, err) },
+      };
+    }
+    const rowId = `${script.rowPrefix}#${index}`;
+    const tag =
+      script.parentCallId === null ? {} : { parentCallId: script.parentCallId };
+    const caller = script.context.caller;
+    await script.sink.persist(caller, 'tool_call', null, {
+      id: rowId,
+      name: prepared.row.name,
+      input: prepared.row.input,
+      ...tag,
+    });
+    let answer: ScriptCallAnswer;
+    let text: string;
+    try {
+      const value = await prepared.run(script.scope);
+      answer = { ok: true, value };
+      text = JSON.stringify(value) ?? 'null';
+    } catch (err) {
+      text = this.failureText(script, label, err);
+      answer = { ok: false, error: { kind: 'tool', message: text } };
+    }
+    await script.sink
+      .persist(caller, 'tool_result', null, {
+        id: rowId,
+        name: prepared.row.name,
+        result: capAnswer(text, script.rowLimit),
+        isError: !answer.ok,
+        ...tag,
+      })
+      .catch((err: unknown) =>
+        this.logger.error(
+          `run ${script.context.runId}: the result row of ${label} could not be written: ${err instanceof Error ? err.message : String(err)}`,
+        ),
+      );
+    return answer;
+  }
+
+  /** What the script is told of a capability call that failed: a refusal as it is, anything else as a failure inside Geniro. */
+  private failureText(script: ScriptCall, label: string, err: unknown): string {
+    if (err instanceof ScriptCapabilityError) {
+      return err.message;
+    }
+    this.logger.error(
+      `run ${script.context.runId}: ${label} failed inside a script: ${err instanceof Error ? err.message : String(err)}`,
+    );
+    return `${label} failed inside Geniro`;
   }
 
   /**
@@ -597,4 +750,30 @@ export class CodeModeService {
       ...(images.length === 0 ? {} : { images }),
     };
   }
+}
+
+/** The script's globals: `geniro`, then each namespace beside it. */
+function namespacesOf(script: ScriptCall): ScriptNamespace[] {
+  return [
+    {
+      name: GENIRO_NAMESPACE,
+      functions: [...script.functions.keys()],
+      describes: Object.fromEntries(
+        [...script.functions].map(([name, fn]) => [
+          name,
+          describeFunction(name, fn),
+        ]),
+      ),
+    },
+    ...[...script.capabilities.values()].map((capability) => ({
+      name: capability.namespace,
+      functions: [...capability.functions.keys()],
+      describes: Object.fromEntries(
+        [...capability.functions].map(([name, fn]) => [
+          name,
+          describeCapabilityFunction(fn),
+        ]),
+      ),
+    })),
+  ];
 }

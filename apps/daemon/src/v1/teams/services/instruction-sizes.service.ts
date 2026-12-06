@@ -130,6 +130,7 @@ export class InstructionSizesService {
           ...measuredParts(adapter, {
             ...input,
             geniroTools: this.geniroTools?.mode,
+            codeModeBridges: this.geniroTools?.bridges,
           }),
         }),
       ),
@@ -161,6 +162,7 @@ export class InstructionSizesService {
         memoryIndex: context.memoryIndex,
         knowledgeIndex: context.knowledgeIndex,
         geniroTools: this.geniroTools?.mode,
+        codeModeBridges: this.geniroTools?.bridges,
         ...memberInstructionFields(member, {
           blocks: context.blocks,
           callees: context.callees,

@@ -8004,7 +8004,7 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
           ? this.codeModeSinks.register(
               runId,
               SINGLE_AGENT_NODE,
-              this.codeModeSinkOf(runId, adapter, (toolName, input) =>
+              this.codeModeSinkOf(runId, adapter, cwd, (toolName, input) =>
                 autoApproves(
                   toolName,
                   this.runPosture.get(runId) ?? approvalMode,
@@ -8117,6 +8117,7 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
           teamInstructions,
           agentOptions,
           geniroTools: this.geniroToolsMode?.mode ?? 'classic',
+          codeModeBridges: this.geniroToolsMode?.bridges,
           resumeSessionId,
           // Only ever set alongside a resume id — `retry` refuses the pairing
           // without one, since a resume-only turn on a fresh session opens a
@@ -9687,6 +9688,7 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
   private codeModeSinkOf(
     runId: string,
     adapter: AgentAdapter,
+    cwd: string | null,
     decide: (toolName: string, input: unknown) => boolean | null,
   ): CodeModeSink {
     return {
@@ -9709,6 +9711,7 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
       deliverLater: async (_caller, text) => {
         await this.sendMessage(runId, text);
       },
+      folder: () => cwd,
     };
   }
 

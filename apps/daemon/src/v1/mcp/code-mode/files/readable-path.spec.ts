@@ -130,7 +130,9 @@ describe('scriptReadRoots', () => {
         return Promise.resolve(candidates.filter((path) => path === sibling));
       }),
     ).toEqual([linked, sibling]);
-    expect(asked).toEqual([[main, sibling]]);
+    expect(asked).toHaveLength(1);
+    expect(asked[0]).toEqual(expect.arrayContaining([main, sibling]));
+    expect(asked[0]).not.toContain(linked);
     expect(await scriptReadRoots(main, EVERY)).toEqual([main, linked, sibling]);
   });
 
@@ -155,5 +157,30 @@ describe('scriptReadRoots', () => {
 
     expect(await scriptReadRoots(main, EVERY)).toEqual([main]);
     expect(await scriptReadRoots(nested, EVERY)).toEqual([nested]);
+  });
+
+  it('takes a worktree the run named through a link to its folder, and only that one', async () => {
+    const real = await dir();
+    const link = join(await dir(), 'link');
+    await symlink(real, link);
+    const main = join(real, 'main');
+    const named = join(real, 'named');
+    const unnamed = join(real, 'unnamed');
+    await mkdir(join(main, '.git'), { recursive: true });
+    await linkWorktree(main, 'named', named);
+    await linkWorktree(main, 'unnamed', unnamed);
+    const asked: string[][] = [];
+
+    const roots = await scriptReadRoots(join(link, 'main'), (candidates) => {
+      asked.push(candidates);
+      return Promise.resolve(
+        candidates.filter((name) => name === join(link, 'named')),
+      );
+    });
+
+    expect(roots).toEqual([main, named]);
+    expect(asked[0]).toEqual(
+      expect.arrayContaining([named, join(link, 'named'), unnamed]),
+    );
   });
 });

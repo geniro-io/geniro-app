@@ -250,7 +250,13 @@ export class CodeModeService {
           (roots ??= scriptReadRoots(
             sink.folder(context.caller),
             async (candidates) =>
-              (await this.namedPaths.named(context.runId, candidates)).named,
+              (
+                await this.namedPaths.named(
+                  context.runId,
+                  candidates,
+                  'outside-scripts',
+                )
+              ).named,
           )),
         signal: innerStop.signal,
         charge: readBudget(),

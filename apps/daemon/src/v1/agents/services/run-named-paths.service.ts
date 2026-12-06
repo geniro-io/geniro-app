@@ -7,6 +7,9 @@ import { NotFoundException } from '@packages/common';
 
 import { ItemDao } from '../dao/item.dao';
 import { RunDao } from '../dao/run.dao';
+import { isHostExecuteCall } from '../utils/host-execute';
+import { hostMcpServerName } from '../utils/host-question';
+import { asRecord } from '../utils/json-util';
 import {
   formFolder,
   namedPathForms,
@@ -14,6 +17,13 @@ import {
   namesForm,
 } from '../utils/named-paths';
 import { ItemSeqAllocator } from './item-seq.allocator';
+
+/**
+ * Which of a run's tool calls count as naming a path: every one, or only the
+ * agent's own — not a code-mode script's `execute` call nor the calls the
+ * script made (`parentCallId`), so a path a script merely wrote opens nothing.
+ */
+export type NamingCalls = 'all' | 'outside-scripts';
 
 /**
  * How many seqs one query covers. better-sqlite3 runs a statement on the event
@@ -76,10 +86,14 @@ export class RunNamedPathsService {
     private readonly seqs: ItemSeqAllocator,
   ) {}
 
-  named(runId: string, paths: readonly string[]): Promise<{ named: string[] }> {
+  named(
+    runId: string,
+    paths: readonly string[],
+    calls: NamingCalls = 'all',
+  ): Promise<{ named: string[] }> {
     const previous = this.chains.get(runId) ?? Promise.resolve();
     // A stored link never rejects (see `link`), so `previous` cannot either.
-    const next = previous.then(() => this.read(runId, paths));
+    const next = previous.then(() => this.read(runId, paths, calls));
     const link = next.catch(() => undefined);
     this.chains.set(runId, link);
     void link.then(() => {
@@ -93,6 +107,7 @@ export class RunNamedPathsService {
   private async read(
     runId: string,
     paths: readonly string[],
+    calls: NamingCalls,
   ): Promise<{ named: string[] }> {
     const em = this.em.fork();
     const run = await this.runDao.getById(runId, em);
@@ -110,7 +125,8 @@ export class RunNamedPathsService {
           ),
       )
       .map((path) => ({ path, forms: namedPathForms(path, folders) }));
-    const reading = this.readingOf(runId);
+    const reading = this.readingOf(runId, calls);
+    const counts = countsAsNaming(runId, calls);
     // Clamped to what is fully written: a row's seq is reserved before it is
     // inserted, and a watermark past an unwritten one would never read it.
     const last = this.seqs.writtenThrough(
@@ -129,8 +145,8 @@ export class RunNamedPathsService {
         parents.add(split.folder);
       }
     }
-    await this.readFolders(runId, [...parents], last, reading, em);
-    await this.readLiterals(runId, literal, last, reading, em);
+    await this.readFolders(runId, [...parents], last, reading, counts, em);
+    await this.readLiterals(runId, literal, last, reading, counts, em);
 
     return {
       named: candidates
@@ -149,6 +165,7 @@ export class RunNamedPathsService {
     folders: readonly string[],
     last: number,
     reading: RunReading,
+    counts: (payload: string) => boolean,
     em: EntityManager,
   ): Promise<void> {
     const behind = new Map<number, [string, FolderReading][]>();
@@ -166,7 +183,7 @@ export class RunNamedPathsService {
       }
     }
     for (const [after, group] of behind) {
-      await this.scanFolders(runId, group, after, last, em);
+      await this.scanFolders(runId, group, after, last, counts, em);
     }
   }
 
@@ -176,6 +193,7 @@ export class RunNamedPathsService {
     group: readonly [string, FolderReading][],
     after: number,
     through: number,
+    counts: (payload: string) => boolean,
     em: EntityManager,
   ): Promise<void> {
     for (let from = after; from < through; from += SCAN_WINDOW_SEQS) {
@@ -186,7 +204,7 @@ export class RunNamedPathsService {
         group.map(([folder]) => `${folder}/`),
         em,
       );
-      for (const { payload } of rows) {
+      for (const { payload } of rows.filter((row) => counts(row.payload))) {
         for (const [folder, held] of group) {
           for (const name of namesAfter(payload, folder)) {
             held.names.add(name);
@@ -206,14 +224,31 @@ export class RunNamedPathsService {
     forms: readonly string[],
     last: number,
     reading: RunReading,
+    counts: (payload: string) => boolean,
     em: EntityManager,
   ): Promise<void> {
     const unseen = forms.filter((form) => !reading.literal.has(form));
     const open = forms.filter((form) => reading.literal.get(form) === false);
     const found = new Set<string>();
-    await this.scanLiterals(runId, unseen, 0, reading.through, found, em);
+    await this.scanLiterals(
+      runId,
+      unseen,
+      0,
+      reading.through,
+      found,
+      counts,
+      em,
+    );
     const checked = [...unseen, ...open];
-    await this.scanLiterals(runId, checked, reading.through, last, found, em);
+    await this.scanLiterals(
+      runId,
+      checked,
+      reading.through,
+      last,
+      found,
+      counts,
+      em,
+    );
     reading.through = Math.max(reading.through, last);
     for (const form of checked) {
       reading.literal.set(form, found.has(form));
@@ -227,6 +262,7 @@ export class RunNamedPathsService {
     after: number,
     through: number,
     found: Set<string>,
+    counts: (payload: string) => boolean,
     em: EntityManager,
   ): Promise<void> {
     for (let from = after; from < through; from += SCAN_WINDOW_SEQS) {
@@ -241,7 +277,7 @@ export class RunNamedPathsService {
         pending,
         em,
       );
-      for (const { payload } of rows) {
+      for (const { payload } of rows.filter((row) => counts(row.payload))) {
         for (const form of pending) {
           if (!found.has(form) && namesForm(payload, form)) {
             found.add(form);
@@ -252,13 +288,14 @@ export class RunNamedPathsService {
     }
   }
 
-  private readingOf(runId: string): RunReading {
-    const held = this.readings.get(runId);
+  private readingOf(runId: string, calls: NamingCalls): RunReading {
+    const key = calls === 'all' ? runId : `${runId}::${calls}`;
+    const held = this.readings.get(key);
     if (held !== undefined) {
       // To the back: what is forgotten past the cap is the run least recently
       // asked about, not the first one ever asked.
-      this.readings.delete(runId);
-      this.readings.set(runId, held);
+      this.readings.delete(key);
+      this.readings.set(key, held);
       return held;
     }
     if (this.readings.size >= MAX_REMEMBERED_RUNS) {
@@ -272,9 +309,34 @@ export class RunNamedPathsService {
       through: 0,
       literal: new Map(),
     };
-    this.readings.set(runId, fresh);
+    this.readings.set(key, fresh);
     return fresh;
   }
+}
+
+/** Which tool-call rows of the run count as naming a path, by their stored payload. */
+function countsAsNaming(
+  runId: string,
+  calls: NamingCalls,
+): (payload: string) => boolean {
+  if (calls === 'all') {
+    return () => true;
+  }
+  const serverName = hostMcpServerName(runId);
+  return (payload) => {
+    let row: Record<string, unknown> | null;
+    try {
+      row = asRecord(JSON.parse(payload));
+    } catch {
+      return true;
+    }
+    return (
+      row?.parentCallId === undefined &&
+      !(
+        typeof row?.name === 'string' && isHostExecuteCall(serverName, row.name)
+      )
+    );
+  };
 }
 
 /** Whether the run names `form`, by its folder's reading or, for a form none answers, as written. */

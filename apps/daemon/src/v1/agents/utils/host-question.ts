@@ -18,8 +18,10 @@ import { isHostToolCall } from './host-tool';
  * hands the endpoint over, and the permission gate that has to recognise a
  * call BACK to it.
  */
+export const HOST_MCP_SERVER_PREFIX = 'geniro-';
+
 export function hostMcpServerName(runId: string): string {
-  return `geniro-${runId.slice(0, 8)}`;
+  return `${HOST_MCP_SERVER_PREFIX}${runId.slice(0, 8)}`;
 }
 
 /**

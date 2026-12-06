@@ -7286,7 +7286,6 @@ export class TeamExecutorService
         answeringACall: callContext !== undefined,
         config: adapter.getConfig(),
         stageMap,
-        serverName: hostMcpServerName(runId),
         geniroTools,
       });
       const mcpEndpoint = mcpEndpointFor(

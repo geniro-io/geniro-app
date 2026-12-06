@@ -10,6 +10,7 @@ import { lock } from 'proper-lockfile';
 import { atomicWrite } from '../../../../utils/atomic-file';
 import { AgentKind } from '../../../runs/runs.types';
 import { adapterQuestionOf } from '../../utils/card-questions';
+import { SessionContextDelivery } from '../../utils/host-context';
 import {
   ModelVocabularyCache,
   volatile,
@@ -259,6 +260,7 @@ import {
   withResponse,
 } from './utils/claude-question.utils';
 import { ClaudeQuestionLeadIn } from './utils/claude-question-lead-in.utils';
+import { heldSessionContext } from './utils/claude-session-context.utils';
 import {
   carryClaudeSession,
   claudeProjectDirName,
@@ -290,12 +292,16 @@ import {
  * line on stdin (`--input-format stream-json`); `--verbose` is required for
  * stream-json output. Resume passes the prior `session_id` via `--resume`.
  *
- * `--append-system-prompt` carries the whole composed instruction block —
- * host preamble, the user's custom instructions, a team member's `systemPrompt`
- * role, then the call surface — joined by `AgentAdapter.composeSystemPrompt`.
- * It is present on EVERY user-facing turn, plain chat included, because the
- * preamble always leads; only an `internalProbe` turn composes to `''` and so
- * spawns without the flag.
+ * `--append-system-prompt` carries the composed instruction block — host
+ * preamble, the user's custom instructions, a team member's `systemPrompt`
+ * role, then the call surface — joined by
+ * `AgentAdapter.composeStableSystemPrompt`. It is present on EVERY user-facing
+ * turn, plain chat included, because the preamble always leads; only an
+ * `internalProbe` turn composes to `''` and so spawns without the flag. The
+ * session context (memory and knowledge indexes, a card's instructions) rides
+ * the conversation instead (`sessionContextDelivery`): the CLI caches the
+ * appended prompt as one block, so any per-run text in it voids the reuse of
+ * all of it across sessions.
  *
  * Other extras: `approvalMode: 'ask'` switches on the stdin control protocol
  * (`--permission-prompt-tool stdio` — the CLI pauses each permission-gated
@@ -1454,8 +1460,10 @@ export class ClaudeAdapter extends AgentAdapter {
         this.mcpConfigPaths.set(input, path);
         written.push(path);
       }
-      const granted = Boolean(input.mcpEndpoint) && !input.isolateMcpServers;
-      const systemPrompt = this.composeSystemPrompt(input, granted);
+      const systemPrompt = this.composeStableSystemPrompt(
+        input,
+        this.grantsCallSurface(input),
+      );
       if (
         Buffer.byteLength(systemPrompt, 'utf8') >
         CLAUDE_SYSTEM_PROMPT_INLINE_MAX_BYTES
@@ -2367,19 +2375,14 @@ export class ClaudeAdapter extends AgentAdapter {
       this.assignedSessionIds.set(input, sessionId);
       args.push(CLAUDE_SESSION_ID_FLAG, sessionId);
     }
-    // Claude's endpoint is a per-turn config file `prepareTurn` writes from
-    // this same field, so having it IS the grant.
-    // `isolateMcpServers` WITHHOLDS the config below, geniro's own call server
-    // included — so a turn carrying both would be told to route work through
-    // `call_agent` with no such tool registered, which the adapter rules call
-    // out by name as silent by construction. Nothing sets the two together
-    // today; saying so here is what keeps that true if something ever does.
-    const granted = Boolean(input.mcpEndpoint) && !input.isolateMcpServers;
     const systemPromptPath = this.systemPromptPaths.get(input);
     if (systemPromptPath) {
       args.push(CLAUDE_APPEND_SYSTEM_PROMPT_FILE_FLAG, systemPromptPath);
     } else {
-      const systemPrompt = this.composeSystemPrompt(input, granted);
+      const systemPrompt = this.composeStableSystemPrompt(
+        input,
+        this.grantsCallSurface(input),
+      );
       if (systemPrompt) {
         args.push(CLAUDE_APPEND_SYSTEM_PROMPT_FLAG, systemPrompt);
       }
@@ -2490,6 +2493,36 @@ export class ClaudeAdapter extends AgentAdapter {
         input.mcpEndpoint.toolTimeoutMs ?? CLAUDE_MCP_TOOL_TIMEOUT_MS,
       ),
     };
+  }
+
+  /**
+   * A resumed session already holds the block its transcript shows after its
+   * last compaction, so it is not sent again; a new one holds none.
+   */
+  protected override sessionContextDelivery(
+    input: AgentTurnInput,
+  ): SessionContextDelivery {
+    const held = input.resumeSessionId
+      ? heldSessionContext(
+          this.profileDir(input.configDir ?? null),
+          input.resumeSessionId,
+          input.cwd,
+        )
+      : null;
+    return new SessionContextDelivery(held, (turn) =>
+      this.composeSessionContext(turn, this.grantsCallSurface(turn)),
+    );
+  }
+
+  /**
+   * Whether the turn's call surface is delivered: `prepareTurn` writes the
+   * `--mcp-config` from `mcpEndpoint`, so having it IS the grant, and
+   * `isolateMcpServers` withholds that config, geniro's own server included — a
+   * turn carrying both would otherwise be told to use `call_agent` with no such
+   * tool registered.
+   */
+  private grantsCallSurface(input: AgentTurnInput): boolean {
+    return Boolean(input.mcpEndpoint) && !input.isolateMcpServers;
   }
 
   protected override buildStdinPayload(input: AgentTurnInput): string {

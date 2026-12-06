@@ -313,6 +313,23 @@ export const TURN_INSTRUCTION_SOURCES = [
 
 export type TurnInstructionSource = (typeof TURN_INSTRUCTION_SOURCES)[number];
 
+/**
+ * The parts that differ from one run to the next for the same member — the
+ * memory and knowledge snapshots, and what a board card asks. A CLI that caches
+ * its system prompt as one block carries these in the conversation instead
+ * (`AgentAdapter.sessionContextDelivery`), so the rest stays byte-identical
+ * across runs and its cache is reused.
+ */
+export const SESSION_CONTEXT_SOURCES: readonly TurnInstructionSource[] = [
+  'memoryIndex',
+  'knowledgeIndex',
+  'taskInstructions',
+];
+
+export function isSessionContextSource(source: TurnInstructionSource): boolean {
+  return SESSION_CONTEXT_SOURCES.includes(source);
+}
+
 /** One non-blank part of a turn's instruction block, already trimmed. */
 export interface TurnInstructionPart {
   source: TurnInstructionSource;

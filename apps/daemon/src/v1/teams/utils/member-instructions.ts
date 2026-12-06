@@ -7,6 +7,7 @@ import {
   type GeniroToolsMode,
 } from '../../agents/chat.types';
 import { TURN_INSTRUCTION_SEPARATOR } from '../../agents/utils/agent-instructions';
+import { HOST_MCP_SERVER_PREFIX } from '../../agents/utils/host-question';
 import {
   type ComposedInstructionBlock,
   INSTRUCTION_BLOCK_EVERYONE,
@@ -88,14 +89,16 @@ export function callSurfaceText(
   questionToolName: string | null,
   /** Whether this turn answers a call — see `ANSWERING_WITH_CALLS_OUT`. */
   answeringACall: boolean,
-  serverName: string,
   /** How the caller reaches geniro's tools; absent reads `classic`. */
   geniroTools?: GeniroToolsMode,
 ): string {
+  // The server's name carries the run's id; spelled as a shape so the block
+  // reads the same in every run.
+  const tool = `mcp__${HOST_MCP_SERVER_PREFIX}<run>__`;
   const via =
     geniroTools === 'code'
-      ? `via the tools of MCP server ${serverName} — ${CODE_MODE_DIRECT_TOOLS.join(', ')} — listed as mcp__${serverName}__<name>, one call each for a single action; several calls go in one execute script as geniro.<name>(input), and answer_agent, cancel_agent and list_agent_threads are reached only as geniro.<name>(input) inside execute`
-      : `via the call_agent tool of MCP server ${serverName}, listed as mcp__${serverName}__call_agent; await_agent collects async results`;
+      ? `via the tools of this app's MCP server — ${CODE_MODE_DIRECT_TOOLS.join(', ')} — listed as ${tool}<name>, one call each for a single action; several calls go in one execute script as geniro.<name>(input), and answer_agent, cancel_agent and list_agent_threads are reached only as geniro.<name>(input) inside execute`
+      : `via the call_agent tool of this app's MCP server, listed as ${tool}call_agent; await_agent collects async results`;
   const lines = callees.map(
     (callee) => `- ${calleeSummary(callee, CALLEE_DESCRIPTION_MAX)}`,
   );
@@ -142,7 +145,6 @@ export function memberInstructionFields(
     /** The config of the CLI the member's turn runs on. */
     config: Pick<AdapterConfig, 'mcp' | 'questionToolName'>;
     stageMap: string | null;
-    serverName: string;
     /** How the member reaches geniro's tools; absent reads `classic`. */
     geniroTools?: GeniroToolsMode;
   },
@@ -155,7 +157,7 @@ export function memberInstructionFields(
   | 'answeringACallPrompt'
   | 'callSurfacePrompt'
 > {
-  const { callees, config, answeringACall, serverName } = context;
+  const { callees, config, answeringACall } = context;
   return {
     instructionBlocks: joinInstructionBlocks(context.blocks),
     stageMapPrompt: callToolsAdmitted(config) ? context.stageMap : null,
@@ -169,7 +171,6 @@ export function memberInstructionFields(
           callees,
           config.questionToolName,
           answeringACall,
-          serverName,
           context.geniroTools,
         )
       : null,

@@ -601,11 +601,11 @@ function contentBlocks(
  * `<command-args>`), the output it splices back in (`<local-command-stdout>`,
  * `<local-command-caveat>`), and the context blocks it injects
  * (`<system-reminder>`). All observed in this profile's own files. Plus
- * geniro's own `<geniro-note>`, appended to a prompt it sent
- * (`utils/session-replacement-notes.ts`).
+ * geniro's own `<geniro-note>` and `<host-context>`, appended to a prompt it
+ * sent (`utils/session-replacement-notes.ts`, `utils/host-context.ts`).
  */
 const ENVELOPE_BLOCK =
-  /<(command-[a-z-]+|local-command-[a-z-]+|system-reminder|task-notification|geniro-note)>([\s\S]*?)<\/\1>/g;
+  /<(command-[a-z-]+|local-command-[a-z-]+|system-reminder|task-notification|geniro-note|host-context)>([\s\S]*?)<\/\1>/g;
 /**
  * A text block that is wholly the editor's state, which the VS Code / Cursor
  * extension sends with a message (`<ide_opened_file>`, `<ide_selection>`,

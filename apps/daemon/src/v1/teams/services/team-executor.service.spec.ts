@@ -7791,7 +7791,10 @@ describe('TeamExecutorService — agent calls', () => {
     expect(caller.input.systemPrompt).toBe('You orchestrate.');
     expect(caller.input.callSurfacePrompt).toContain('May call');
     expect(caller.input.callSurfacePrompt).toContain(
-      `mcp__${hostMcpServerName(run.id)}__call_agent`,
+      'mcp__geniro-<run>__call_agent',
+    );
+    expect(caller.input.callSurfacePrompt).not.toContain(
+      hostMcpServerName(run.id),
     );
     expect(caller.input.callSurfacePrompt).toContain(
       'Helper (agent id: helper)',

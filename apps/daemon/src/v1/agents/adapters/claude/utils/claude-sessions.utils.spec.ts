@@ -13,6 +13,7 @@ import { join } from 'node:path';
 
 import { afterEach, describe, expect, it } from 'vitest';
 
+import { wrapHostContext } from '../../../utils/host-context';
 import { closeImportedShells } from '../../../utils/imported-shells';
 import type { AgentEvent, AgentSessionRecord } from '../../adapter.types';
 import {
@@ -400,6 +401,23 @@ describe('listClaudeSessions', () => {
           '/tmp/proj',
           'fix the build\n\n<geniro-note>\nThat stopped 1 background command\n</geniro-note>',
         ),
+      ),
+    );
+
+    const rows = await listSessions({ profileDir: root, cwd: null, limit: 10 });
+
+    expect(rows.map((row) => row.title)).toEqual(['fix the build']);
+  });
+
+  it('leaves out the session context geniro sent with a prompt', async () => {
+    const root = mkdtempSync(join(tmpdir(), 'claude-sessions-spec-'));
+    roots.push(root);
+    const dir = join(root, 'projects', 'proj');
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(
+      join(dir, 'context.jsonl'),
+      JSON.stringify(
+        userLine('/tmp/proj', wrapHostContext('fix the build', 'MEMORY INDEX')),
       ),
     );
 

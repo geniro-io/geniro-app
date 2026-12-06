@@ -37,6 +37,7 @@ import { AgentAdapterRegistry } from '../../services/agent-adapter.registry';
 import { AgentVersionService } from '../../services/agent-version.service';
 import { HostToolResultLedger } from '../../services/host-tool-result.ledger';
 import { GENIRO_UI_PREAMBLE } from '../../utils/agent-instructions';
+import { HOST_CONTEXT_NOTE, HOST_CONTEXT_TAG } from '../../utils/host-context';
 import { hostEndpointPath } from '../../utils/host-endpoint';
 import { isHostToolCall } from '../../utils/host-tool';
 import type { SpawnedProcess, SpawnFn } from '../../utils/spawn-cli';
@@ -44,8 +45,6 @@ import { fakeGroupChild } from '../__tests__/fake-group-child';
 import { freshVocabularyStore } from '../__tests__/fresh-vocabulary-store';
 import {
   DELEGATE_HOLD_IDLE_MS,
-  HOST_CONTEXT_NOTE,
-  HOST_CONTEXT_TAG,
   QUEUED_FOR_SUBAGENTS_NOTICE,
   REFUSED_TOOL_RESULT,
 } from '../acp/acp-driver';

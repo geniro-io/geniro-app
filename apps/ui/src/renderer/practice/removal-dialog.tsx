@@ -233,6 +233,13 @@ const BLOCK_NOUN: Readonly<Record<RemovalBlockId, string>> = {
   folder: 'The sample folder was',
 };
 
+const LEFT_NOUN: Readonly<Record<RemovalBlockId, string>> = {
+  project: 'Only the project is left.',
+  team: 'Only the team is left.',
+  threads: 'Only some threads are left.',
+  folder: 'Only the folder is left.',
+};
+
 function BlockStatus({
   state,
   staysWhy,
@@ -431,12 +438,16 @@ function leadLine(
     return 'All done. Your own threads, projects and teams are untouched.';
   }
   if (phase === 'failed') {
-    const rest = removalSteps(plan).filter((step) => steps[step] !== 'failed');
-    return rest.every(
-      (step) => steps[step] === 'done' || steps[step] === 'kept',
-    )
+    const failed = removalSteps(plan).find((step) => steps[step] === 'failed');
+    const rest = removalSteps(plan).filter((step) => step !== failed);
+    if (
+      !rest.every((step) => steps[step] === 'done' || steps[step] === 'kept')
+    ) {
+      return 'What is ticked is removed. The rest is still there.';
+    }
+    return failed === undefined
       ? 'Everything else is removed.'
-      : 'What is ticked is removed. The rest is still there.';
+      : `Everything else is removed. ${LEFT_NOUN[REMOVAL_BLOCK_OF[failed]]}`;
   }
   if (removalSteps(plan).length === 0) {
     return blocks.length === 0

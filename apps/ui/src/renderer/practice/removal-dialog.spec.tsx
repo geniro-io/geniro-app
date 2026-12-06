@@ -314,7 +314,7 @@ describe('useSampleRemoval', () => {
     expect(
       document.querySelector('[data-slot="practice-removal-lead"]')
         ?.textContent,
-    ).toBe('Everything else is removed.');
+    ).toBe('Everything else is removed. Only the folder is left.');
     const errors = document.querySelectorAll('[role="alert"]');
     expect(errors).toHaveLength(1);
     expect(block('folder').textContent).toContain(

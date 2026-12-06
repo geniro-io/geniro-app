@@ -80,6 +80,18 @@ export const LongWarning: Story = {
   },
 };
 
+/** A plain sentence with the technical text one press away. */
+export const WithDetail: Story = {
+  args: {
+    size: 'sm',
+    message:
+      "Couldn't reach Geniro to send this message. It's back in the box.",
+    detail:
+      'FetchError: The request failed and the interceptors did not return an alternative response',
+    action: RETRY,
+  },
+};
+
 /** A notice inside another control: the composer's cache warning. */
 export const Compact: Story = {
   args: {

@@ -407,13 +407,40 @@ describe('WhoChip', () => {
     expect(row(el, 'cursor-agent').disabled).toBe(false);
   });
 
-  it('picking an agent names its kind to the caller', () => {
+  it('picking an agent names its kind to the caller and closes the menu', () => {
     const onTargetChange = vi.fn();
     const el = render({ onTargetChange });
     act(() => {
       row(el, 'cursor-agent').click();
     });
     expect(onTargetChange).toHaveBeenCalledWith('cursor-agent');
+    expect(chip(el).getAttribute('aria-expanded')).toBe('false');
+  });
+
+  it('a model setting picked from its submenu leaves the menu open for the next one', () => {
+    const onEffortChange = vi.fn();
+    const el = render({
+      settings: {
+        ...settings(),
+        efforts: [
+          { id: 'low', label: 'Low' },
+          { id: 'high', label: 'High' },
+        ],
+        onEffortChange,
+      },
+    });
+    act(() => {
+      row(el, 'axis:effort:').click();
+    });
+    const high = [...el.querySelectorAll<HTMLElement>('[role="option"]')].find(
+      (option) => option.textContent === 'High',
+    )!;
+    act(() => {
+      high.click();
+    });
+    expect(onEffortChange).toHaveBeenCalledWith('high');
+    expect(chip(el).getAttribute('aria-expanded')).toBe('true');
+    expect(row(el, 'axis:approval:')).not.toBeNull();
   });
 
   it('names the lead after the team on the chip, with no trigger wording', () => {

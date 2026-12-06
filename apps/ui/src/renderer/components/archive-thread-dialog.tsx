@@ -17,6 +17,8 @@ import { useModelDisplayName } from '../chats/use-model-display-name';
 import type { DaemonApis } from '../daemon-api';
 import { memberLabels } from '../teams/member-pick';
 import { ConfirmDialog } from './confirm-dialog';
+import { Checkbox } from './ui/checkbox';
+import { Spinner } from './ui/spinner';
 import { useLatestCallback } from './use-latest-callback';
 
 /** What a thread still has running, every part of which an archive stops. */
@@ -344,28 +346,30 @@ export function ArchiveThreadDialog({
         </>
       )}
       {lessons.state === 'off' ? null : (
-        <label
+        <div
           data-slot="archive-extract-lessons"
           title={
             offered === null
               ? undefined
               : lessonExtractionTitle(offered, lessonModel)
           }
-          className="mt-3 grid grid-cols-[auto_1fr] items-center gap-x-2 gap-y-0.5 text-foreground">
-          <input
-            type="checkbox"
-            className="size-4 accent-primary"
-            disabled={offered === null}
-            checked={offered !== null && extractLessons}
-            onChange={(event) => onExtractLessonsChange(event.target.checked)}
-          />
-          <span>Extract lessons first</span>
-          <span
-            data-slot="archive-lessons-typical"
-            className="col-start-2 text-xs text-muted-foreground">
-            {lessonsLine(lessons, offered, lessonModel)}
-          </span>
-        </label>
+          className="mt-3 text-foreground">
+          {offered === null ? (
+            <p
+              data-slot="archive-lessons-typical"
+              className="flex items-center gap-2 text-xs text-muted-foreground">
+              {lessons.state === 'checking' ? <Spinner /> : null}
+              {lessonsLine(lessons, offered, lessonModel)}
+            </p>
+          ) : (
+            <Checkbox
+              checked={extractLessons}
+              onCheckedChange={onExtractLessonsChange}
+              label="Extract lessons first"
+              description={lessonsLine(lessons, offered, lessonModel)}
+            />
+          )}
+        </div>
       )}
     </ConfirmDialog>
   );

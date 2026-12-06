@@ -378,6 +378,7 @@ import {
 } from './scroll-follow';
 import { SectionToggle } from './section-toggle';
 import { SendButton } from './send-button';
+import { type SendFailure, sendFailureOf } from './send-failure';
 import { SenderRow } from './sender-row';
 import { SessionPicker } from './session-picker';
 import type {
@@ -1358,6 +1359,21 @@ export function Chats({
   const [sessionQueryAsked, setSessionQueryAsked] = useState('');
   const [sessionsLoading, setSessionsLoading] = useState(false);
   const [sessionsError, setSessionsError] = useState<string | null>(null);
+  /** The strip's plain sentence for a send that failed, with its technical text and whether Retry can resend the composer. */
+  const [sendFailure, setSendFailure] = useState<
+    (SendFailure & { runId: string; retry: boolean }) | null
+  >(null);
+  /**
+   * The follow-up whose send failed, by thread, text and pictures: sent again
+   * unchanged it reuses its `clientMessageId`, so a message the daemon took
+   * before the answer was lost is replayed, never run twice.
+   */
+  const failedSendRef = useRef<{
+    runId: string;
+    text: string;
+    keys: string;
+    clientMessageId: string;
+  } | null>(null);
   const [resumingSessionId, setResumingSessionId] = useState<string | null>(
     null,
   );
@@ -5056,11 +5072,15 @@ export function Chats({
           if (!wasWorking) {
             setStreaming(false);
           }
-          setError(daemonErrorDetail(err) ?? String(err));
+          const failure = sendFailureOf(err);
+          setError(failure.message);
+          setSendFailure({ runId, ...failure, retry: false });
           return;
         }
         if (runId === activeRunIdRef.current) {
-          setError(daemonErrorDetail(err) ?? String(err));
+          const failure = sendFailureOf(err);
+          setError(failure.message);
+          setSendFailure({ runId, ...failure, retry: false });
           setStreaming(false);
         }
       },
@@ -5156,7 +5176,9 @@ export function Chats({
         // already keeps. The banner and the live state are the OPEN thread's,
         // and a switch made during the send means that is somebody else's.
         if (activeRunIdRef.current === runId) {
-          setError(daemonErrorDetail(err) ?? String(err));
+          const failure = sendFailureOf(err);
+          setError(failure.message);
+          setSendFailure({ runId, ...failure, retry: true });
           if (!streaming) {
             setStreaming(false);
           }
@@ -5203,13 +5225,20 @@ export function Chats({
         skillsRef.current,
       );
       const images = attachments.toWire();
-      const clientMessageId = randomId();
       // The staged form of the same images: what a failure puts back, and the
       // KEYS the stage gives up — never the whole stage, which may hold a read
       // that landed after this press and is not part of it.
       const staged = attachments.attachments;
       const sentKeys = staged.map((attachment) => attachment.key);
       const runId = activeRunIdRef.current;
+      const failed = failedSendRef.current;
+      const clientMessageId =
+        failed !== null &&
+        failed.runId === runId &&
+        failed.text === text &&
+        failed.keys === sentKeys.join('\n')
+          ? failed.clientMessageId
+          : randomId();
       // A paste still being read is refused rather than sent without it — the
       // button says so while it lasts.
       if ((!text && images.length === 0) || !runId || attachBusy) {
@@ -5283,6 +5312,7 @@ export function Chats({
       // any of them handed the NEWEST message straight to the CLI past the older
       // ones, which is the reported "первым будет доставлено то, которое я написал
       // последним, но должно быть фифа".
+      failedSendRef.current = null;
       await deliverFollowUp(
         runId,
         { text, images, clientMessageId },
@@ -5292,7 +5322,15 @@ export function Chats({
             setInput('');
             attachments.clear(sentKeys);
           },
-          restore: () => restoreUnsent(runId, text, staged),
+          restore: () => {
+            failedSendRef.current = {
+              runId,
+              text,
+              keys: sentKeys.join('\n'),
+              clientMessageId,
+            };
+            restoreUnsent(runId, text, staged);
+          },
         },
       );
     },
@@ -6836,6 +6874,7 @@ export function Chats({
    */
   const dismissError = (): void => {
     setError(null);
+    setSendFailure(null);
     attachments.clearError();
     fileAttach.clearError();
     git.clearError();
@@ -10839,6 +10878,54 @@ export function Chats({
       <ActiveWorkflowChips workflows={runWorkflows} onReveal={revealWorkflow} />
     </ComposerShelf>
   );
+  const composerShelf = drawShelf ? (
+    renderComposerShelf()
+  ) : queued.length === 0 ? null : (
+    <div data-slot="queue-line" className="flex items-center gap-1.5 px-1">
+      {queueSummary}
+    </div>
+  );
+  const shownSendFailure =
+    sendFailure !== null &&
+    sendFailure.runId === activeRunId &&
+    sendFailure.message === transcriptError
+      ? sendFailure
+      : null;
+  const composerAlert =
+    transcriptError === null ? null : (
+      <ErrorBanner
+        key={transcriptError}
+        size="sm"
+        message={transcriptError}
+        detail={shownSendFailure?.detail ?? null}
+        action={
+          // The run outlived the team it ran: nothing to retry or fix, so the
+          // offer is removing the run, through the same confirm every delete opens.
+          missingTeam && activeRun ? (
+            <Button
+              type="button"
+              variant="link"
+              size="sm"
+              className="h-4 gap-1 p-0 text-xs"
+              onClick={() => handleDeleteRun(activeRun.id)}>
+              <Trash2 className="size-3 shrink-0" />
+              Delete this run
+            </Button>
+          ) : shownSendFailure?.retry === true && hasContent ? (
+            <Button
+              type="button"
+              variant="link"
+              size="sm"
+              data-slot="composer-retry"
+              className="h-4 p-0 text-xs"
+              onClick={() => void sendFollowUp()}>
+              Retry
+            </Button>
+          ) : null
+        }
+        onDismiss={dismissError}
+      />
+    );
 
   const contextMemberId = activeRun?.teamId ? runLead : null;
   const lastCompaction = useMemo(() => {
@@ -12348,36 +12435,6 @@ export function Chats({
                           </SettingsNoticesScope>
                         </TranscriptContexts>
 
-                        {transcriptError ? (
-                          <ErrorBanner
-                            // Was a full-bleed band with its own rule, drawn that
-                            // way because the strip had no surface to be seen by.
-                            // It has one now, so this is an inset card and the
-                            // rule would be a second separator around it.
-                            className="mx-4 mb-2"
-                            message={transcriptError}
-                            // The run outlived the team it ran: there is nothing to
-                            // retry and nothing to fix, so the only thing left to offer
-                            // is removing the run. It opens the same confirm every other
-                            // delete does — this is a shortcut to that action, not a
-                            // second, quieter way to destroy history.
-                            action={
-                              missingTeam && activeRun ? (
-                                <Button
-                                  type="button"
-                                  variant="outline"
-                                  size="sm"
-                                  className="shrink-0"
-                                  onClick={() => handleDeleteRun(activeRun.id)}>
-                                  <Trash2 className="size-3.5 shrink-0" />
-                                  Delete this run
-                                </Button>
-                              ) : null
-                            }
-                            onDismiss={dismissError}
-                          />
-                        ) : null}
-
                         {/* The ACCOUNT sign-in the transcript's error row started,
                         pinned here rather than drawn on that row. The row is
                         somewhere in a scrollback the user is free to leave, and
@@ -12428,19 +12485,12 @@ export function Chats({
                               onOpenThread={hosted.onOpenThread}
                             />
                           )}
-                          {drawShelf ? (
-                            renderComposerShelf()
-                          ) : queued.length === 0 ? null : (
-                            <div
-                              data-slot="queue-line"
-                              className="flex items-center gap-1.5 px-1">
-                              {queueSummary}
-                            </div>
-                          )}
+                          {activeRunArchived ? composerShelf : null}
 
                           {activeRunArchived ? (
                             <>
                               {queuedRows}
+                              {composerAlert}
                               <ArchivedBar
                                 onUnarchive={() =>
                                   activeRun === null
@@ -12464,6 +12514,8 @@ export function Chats({
                                   docked || compactComposer ? 'line' : 'thread'
                                 }
                                 queued={queuedRows}
+                                shelf={composerShelf}
+                                alert={composerAlert}
                                 attachments={attachments.attachments}
                                 onRemoveAttachment={attachments.remove}
                                 onAttachFiles={fileAttach.attach}

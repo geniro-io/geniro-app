@@ -2174,7 +2174,7 @@ describe('Menu — a third level beside every panel above it', () => {
     toJSON: () => ({}),
   });
 
-  it('takes the left of the whole stack when both sides of its holder are blocked', () => {
+  it('opens left of its holder, over the panel above, when the right is off the window', () => {
     const { innerWidth } = window;
     Object.defineProperty(window, 'innerWidth', {
       value: 800,
@@ -2207,14 +2207,12 @@ describe('Menu — a third level beside every panel above it', () => {
       )[2]!;
       expect(ownRows(list)).toEqual(['50%', '80%']);
 
-      // Right of the holder is off the window, left of it is over the picker,
-      // so the list sits left of the outermost panel, a gap and its own width away.
+      // Right of the holder is off the window, so the list sits right against
+      // its left edge, over the More settings panel, never across the stack.
       const left = Number.parseFloat(list.style.left);
-      expect(left).toBe(200 - 6 - 180);
-      const width = 180;
-      for (const panel of [boxOf(440, 640, 0, 300), boxOf(200, 440, 0, 300)]) {
-        expect(left + width <= panel.left || left >= panel.right).toBe(true);
-      }
+      expect(left).toBe(440 - 6 - 180);
+      const holder = boxOf(440, 640, 0, 300);
+      expect(left + 180 <= holder.left).toBe(true);
     } finally {
       spy.mockRestore();
       Object.defineProperty(window, 'innerWidth', {
@@ -2222,5 +2220,68 @@ describe('Menu — a third level beside every panel above it', () => {
         configurable: true,
       });
     }
+  });
+});
+
+describe('Menu — stayOpenOnPick', () => {
+  const NESTED: MenuGroup[] = [
+    {
+      items: [
+        {
+          value: 'axis:effort',
+          label: 'Effort',
+          submenu: [
+            {
+              items: [
+                { value: 'effort:low', label: 'low' },
+                { value: 'effort:high', label: 'high' },
+                { value: 'effort:browse', label: 'Choose…', action: true },
+              ],
+            },
+          ],
+        },
+      ],
+    },
+  ];
+
+  const pick = (el: HTMLElement, label: string): void => {
+    act(() => {
+      rows(el)
+        .find((r) => r.textContent === label)!
+        .click();
+    });
+  };
+
+  it('reports a pick two levels down and closes nothing', () => {
+    const onSelect = vi.fn();
+    const onClose = vi.fn();
+    const el = open(NESTED, { onSelect, onClose, stayOpenOnPick: true });
+
+    pick(el, 'Effort');
+    pick(el, 'high');
+
+    expect(onSelect).toHaveBeenCalledWith('effort:high');
+    expect(onClose).not.toHaveBeenCalled();
+    expect(labels(el)).toContain('low');
+  });
+
+  it('still closes on an action row', () => {
+    const onClose = vi.fn();
+    const el = open(NESTED, { onClose, stayOpenOnPick: true });
+
+    pick(el, 'Effort');
+    pick(el, 'Choose…');
+
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it('closes on a pick without it', () => {
+    const onClose = vi.fn();
+    const el = open(NESTED, { onClose });
+
+    pick(el, 'Effort');
+    pick(el, 'high');
+
+    expect(onClose).toHaveBeenCalledTimes(1);
   });
 });

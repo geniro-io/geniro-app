@@ -67,6 +67,8 @@ export function MessageComposer({
   textareaProps,
   actions,
   notice,
+  shelf,
+  alert,
   queued,
   look = 'thread',
   fastActions,
@@ -80,6 +82,10 @@ export function MessageComposer({
   textareaProps: TextareaProps;
   actions: ReactNode;
   notice?: ReactNode;
+  /** The chips over the field (pull requests, goals, the queue line), under any staged pictures. */
+  shelf?: ReactNode;
+  /** The strip saying what went wrong, right above the field at its width. */
+  alert?: ReactNode;
   /** The messages queued for this thread, drawn inside the card above the field. */
   queued?: ReactNode;
   look?: ComposerLook;
@@ -180,6 +186,16 @@ export function MessageComposer({
           className="px-0 pt-0 pb-[8px]"
         />
       ) : null}
+      {shelf === undefined || shelf === null ? null : (
+        <div data-slot="composer-shelf-slot" className="pb-[8px]">
+          {shelf}
+        </div>
+      )}
+      {alert === undefined || alert === null ? null : (
+        <div data-slot="composer-alert" className="pb-[8px]">
+          {alert}
+        </div>
+      )}
       <div
         data-slot="composer-card"
         data-look={look}

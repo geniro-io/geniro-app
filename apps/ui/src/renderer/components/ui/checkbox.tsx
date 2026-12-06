@@ -74,6 +74,7 @@ function Checkbox({
   checked,
   onCheckedChange,
   label,
+  description,
   disabled = false,
   id,
   'aria-label': ariaLabel,
@@ -81,6 +82,8 @@ function Checkbox({
   checked: boolean;
   onCheckedChange: (next: boolean) => void;
   label: React.ReactNode;
+  /** A muted line under the label, inside the same press target. */
+  description?: React.ReactNode;
   disabled?: boolean;
   id?: string;
   /** For a short label that only makes sense beside what it ticks. */
@@ -97,9 +100,24 @@ function Checkbox({
       data-slot="checkbox"
       data-state={checked ? 'checked' : 'unchecked'}
       onClick={() => onCheckedChange(!checked)}
-      className={OPTION_CLASS}>
-      <CheckIndicator checked={checked} shape="square" />
-      <span className="min-w-0 break-words">{label}</span>
+      className={cn(OPTION_CLASS, description !== undefined && 'items-start')}>
+      <CheckIndicator
+        checked={checked}
+        shape="square"
+        className={description !== undefined ? 'mt-[3px]' : undefined}
+      />
+      {description === undefined ? (
+        <span className="min-w-0 break-words">{label}</span>
+      ) : (
+        <span className="flex min-w-0 flex-col gap-[2px]">
+          <span className="break-words">{label}</span>
+          <span
+            data-slot="checkbox-description"
+            className="break-words text-[12px] text-muted-foreground">
+            {description}
+          </span>
+        </span>
+      )}
     </button>
   );
 }

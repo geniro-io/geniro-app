@@ -238,3 +238,30 @@ describe('ErrorBanner', () => {
     expect(container.querySelectorAll('button')).toHaveLength(1);
   });
 });
+
+describe('ErrorBanner detail', () => {
+  it('keeps the technical text behind a Details press', () => {
+    render({ message: 'Could not send.', detail: 'FetchError: boom' });
+
+    const toggle = container.querySelector<HTMLButtonElement>(
+      '[data-slot="error-banner-details"]',
+    )!;
+    expect(container.textContent).not.toContain('FetchError: boom');
+    expect(toggle.getAttribute('aria-expanded')).toBe('false');
+
+    act(() => toggle.click());
+
+    expect(
+      container.querySelector('[data-slot="error-banner-detail"]')?.textContent,
+    ).toBe('FetchError: boom');
+    expect(toggle.textContent).toBe('Hide details');
+  });
+
+  it('offers no Details without a detail', () => {
+    render();
+
+    expect(
+      container.querySelector('[data-slot="error-banner-details"]'),
+    ).toBeNull();
+  });
+});

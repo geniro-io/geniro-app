@@ -32,6 +32,29 @@ export const Playground: Story = {
   render: () => <CheckboxDemo />,
 };
 
+/** A second, muted line under the label; a press anywhere on either toggles. */
+export const WithDescription: Story = {
+  render: () => (
+    <ThemePair>
+      <div className="flex w-[320px] flex-col gap-3">
+        <Checkbox
+          checked
+          onCheckedChange={() => {}}
+          label="Extract lessons first"
+          description="Usually ~$0.13 and ~2m on Haiku 5.5"
+        />
+        <Checkbox
+          checked={false}
+          disabled
+          onCheckedChange={() => {}}
+          label="Extract lessons first"
+          description="Usually ~$0.13 and ~2m on Haiku 5.5"
+        />
+      </div>
+    </ThemePair>
+  ),
+};
+
 /** The one-of-these radios and the as-many-as-apply checkboxes, with a disabled one of each. */
 export const Sheet: Story = {
   render: () => (

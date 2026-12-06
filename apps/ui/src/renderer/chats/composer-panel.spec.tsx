@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import * as React from 'react';
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -242,5 +243,129 @@ describe('ComposerPanel rows on hover', () => {
       effort.dispatchEvent(new MouseEvent('click', { bubbles: true }));
     });
     expect(openRows(el)).toEqual(['effort']);
+  });
+});
+
+describe('ComposerPanel — settings that stay open on a pick', () => {
+  function Harness({ onClose }: { onClose: () => void }): React.JSX.Element {
+    const [effort, setEffort] = React.useState('low');
+    const trigger = React.useRef<HTMLButtonElement | null>(null);
+    const panes: PanelPane[] = [
+      {
+        width: 248,
+        sections: [
+          {
+            items: [
+              { key: 'agent', label: 'Agent', onSelect: () => undefined },
+              {
+                key: 'effort',
+                label: 'Effort',
+                hint: effort,
+                submenu: {
+                  stayOpen: true,
+                  onSelect: (value) => setEffort(value),
+                  groups: [
+                    {
+                      items: ['low', 'high'].map((value) => ({
+                        value,
+                        label: value,
+                        checked: value === effort,
+                      })),
+                    },
+                  ],
+                },
+              },
+            ],
+          },
+        ],
+      },
+    ];
+    return (
+      <>
+        <button ref={trigger} type="button" />
+        <ComposerPanel
+          open
+          onClose={onClose}
+          triggerRef={trigger}
+          label="Composer"
+          panes={panes}
+        />
+      </>
+    );
+  }
+
+  function mount(onClose: () => void): HTMLDivElement {
+    container = document.createElement('div');
+    document.body.appendChild(container);
+    root = createRoot(container);
+    act(() => {
+      root!.render(<Harness onClose={onClose} />);
+    });
+    return container;
+  }
+
+  const click = (target: Element | null | undefined): void => {
+    act(() => {
+      (target as HTMLElement).click();
+    });
+  };
+
+  const optionRow = (label: string): HTMLElement | undefined =>
+    [...document.querySelectorAll<HTMLElement>('[role="option"]')].find(
+      (row) => row.textContent === label,
+    );
+
+  it('keeps the panel and the level open after a pick, showing the new value', () => {
+    const onClose = vi.fn();
+    const el = mount(onClose);
+
+    click(rowOf(document.body, 'effort'));
+    click(optionRow('high'));
+
+    expect(onClose).not.toHaveBeenCalled();
+    expect(submenuShown(el)).toBe(true);
+    expect(optionRow('high')?.getAttribute('aria-selected')).toBe('true');
+    expect(rowOf(document.body, 'effort').textContent).toContain('high');
+  });
+
+  it('closes on a row that commits directly', () => {
+    const onClose = vi.fn();
+    mount(onClose);
+
+    click(rowOf(document.body, 'agent'));
+
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it('on a phone, stays on the drilled level and redraws its check', () => {
+    Object.defineProperty(window, 'matchMedia', {
+      configurable: true,
+      value: (query: string) => ({
+        matches: true,
+        media: query,
+        addEventListener: () => undefined,
+        removeEventListener: () => undefined,
+      }),
+    });
+    try {
+      const onClose = vi.fn();
+      mount(onClose);
+
+      click(rowOf(document.body, 'effort'));
+      click(rowOf(document.body, 'high'));
+
+      expect(onClose).not.toHaveBeenCalled();
+      expect(rowOf(document.body, 'high').getAttribute('aria-checked')).toBe(
+        'true',
+      );
+      expect(rowOf(document.body, 'low').getAttribute('aria-checked')).toBe(
+        'false',
+      );
+
+      click(document.querySelector('[data-slot="composer-panel-back"]'));
+      expect(rowOf(document.body, 'effort').textContent).toContain('high');
+    } finally {
+      Reflect.deleteProperty(window, 'matchMedia');
+    }
   });
 });

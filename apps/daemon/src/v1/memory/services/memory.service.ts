@@ -35,6 +35,8 @@ import {
   DEFAULT_MEMORY_CONFIG,
   MEMORY_AUTO_BATCH_PREFIX,
   MEMORY_BODY_MAX_BYTES,
+  MEMORY_BRIEF_MATCHES,
+  MEMORY_BRIEF_MAX_BYTES,
   MEMORY_EXPIRED_LESSON_BATCH_PREFIX,
   MEMORY_FEEDBACK_REASON_MAX_CHARS,
   MEMORY_FORGET_BATCH_MAX,
@@ -119,6 +121,7 @@ import {
   importedText,
   importedTextHash,
   indexMatchQuery,
+  memoryBriefText,
   memoryIndexOf,
   relevantFirst,
 } from '../utils/memory-text';
@@ -668,6 +671,53 @@ export class MemoryService implements OnModuleInit, OnApplicationShutdown {
       );
       return [];
     }
+  }
+
+  /**
+   * The block a call's opening message carries for the entries its brief
+   * matches, each one it quotes counted as a search hit; null for none, and
+   * while memory is off. Only entries the index may list are offered unasked:
+   * an unreviewed agent note stays reachable through `memory_search` alone.
+   */
+  async briefText(runId: string, brief: string): Promise<string | null> {
+    if (!this.configured || !this.enabled) {
+      return null;
+    }
+    const block = memoryBriefText(
+      await this.briefMatches(runId, brief, MEMORY_BRIEF_MATCHES),
+      MEMORY_BRIEF_MAX_BYTES,
+    );
+    if (block === null) {
+      return null;
+    }
+    await this.usage.count(block.ids, 'searchHits');
+    return block.text;
+  }
+
+  /**
+   * The entries a brief matches among those a run in `runId`'s place may have
+   * in its index, best first, at most `limit`.
+   */
+  private async briefMatches(
+    runId: string,
+    brief: string,
+    limit: number,
+  ): Promise<MemoryHit[]> {
+    const place = await this.scopeOf(runId);
+    const ids = (await this.firstMessageMatches(place, brief)).slice(0, limit);
+    if (ids.length === 0) {
+      return [];
+    }
+    const rows = new Map(
+      (await this.memories.getByIds(ids, this.em.fork())).map((row) => [
+        row.id,
+        row,
+      ]),
+    );
+    return ids
+      .map((id) => rows.get(id))
+      .filter((row): row is Memory => row !== undefined)
+      .map(toHit);
   }
 
   /**

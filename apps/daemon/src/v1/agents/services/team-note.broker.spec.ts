@@ -4,6 +4,7 @@ import { describe, expect, it } from 'vitest';
 import {
   type ItemWire,
   TEAM_NOTE_MAX_CHARS,
+  TEAM_NOTES_BRIEF_BUDGET_CHARS,
   TEAM_NOTES_PER_RUN,
   type TeamNotesQuery,
   type TeamNotesReadOutcome,
@@ -696,5 +697,114 @@ describe('TeamNoteBroker', () => {
       }),
     );
     expect(byId.notes.map((note) => note.text)).toEqual(['b']);
+  });
+  describe("a call's opening read", () => {
+    const engineerCall = { memberId: 'engineer', conversationId: 'c1' };
+
+    it('quotes what a no-filter read would show without counting it read, until markShown', async () => {
+      const { broker, items } = setUp();
+      register(broker, items, 'run-a', ['manager', 'engineer', 'reviewer']);
+      const old = written(
+        await broker.write('run-a', 'manager', 'manager', {
+          kind: 'decision',
+          text: 'old plan',
+        }),
+      );
+      written(
+        await broker.write('run-a', 'manager', 'manager', {
+          kind: 'decision',
+          text: 'new plan',
+          supersedes: old.seq,
+        }),
+      );
+      written(
+        await broker.write('run-a', 'reviewer', 'reviewer', {
+          kind: 'pitfall',
+          text: 'flaky spec',
+        }),
+      );
+      written(
+        await broker.write('run-a', 'engineer', 'engineer/c1', {
+          kind: 'fact',
+          text: 'my own note',
+        }),
+      );
+
+      const opening = read(
+        await broker.unreadForBrief('run-a', 'engineer', 'engineer/c1'),
+      );
+      expect(opening.notes.map((note) => note.text)).toEqual([
+        'flaky spec',
+        'new plan',
+      ]);
+      expect(opening.olderRemaining).toBe(0);
+      expect(broker.unreadCount('run-a', engineerCall)).toBe(2);
+
+      broker.markShown(
+        'run-a',
+        engineerCall,
+        opening.notes.map((note) => note.seq),
+      );
+      expect(broker.unreadCount('run-a', engineerCall)).toBe(0);
+      expect(
+        read(await broker.read('run-a', 'engineer', 'engineer/c1', UNREAD))
+          .notes,
+      ).toEqual([]);
+    });
+
+    it('keeps the notes read when they are marked again after a new session id forgot them', async () => {
+      const { broker, items } = setUp();
+      register(broker, items, 'run-a', ['manager', 'engineer']);
+      written(
+        await broker.write('run-a', 'manager', 'manager', {
+          kind: 'fact',
+          text: 'kept',
+        }),
+      );
+      broker.sessionOpened('run-a', engineerCall, 's1');
+      const seqs = read(
+        await broker.unreadForBrief('run-a', 'engineer', 'engineer/c1'),
+      ).notes.map((note) => note.seq);
+      broker.markShown('run-a', engineerCall, seqs);
+
+      broker.sessionOpened('run-a', engineerCall, 's2');
+      expect(broker.unreadCount('run-a', engineerCall)).toBe(1);
+      broker.markShown('run-a', engineerCall, seqs);
+      expect(
+        read(await broker.read('run-a', 'engineer', 'engineer/c1', UNREAD))
+          .notes,
+      ).toEqual([]);
+    });
+
+    it('quotes whole notes newest first within its budget and counts the rest, never a note larger than the budget', async () => {
+      const { broker, items } = setUp();
+      register(broker, items, 'run-a', ['manager', 'engineer']);
+      for (const letter of ['a', 'b', 'c', 'd']) {
+        written(
+          await broker.write('run-a', 'manager', 'manager', {
+            kind: 'fact',
+            text: letter.repeat(3_000),
+          }),
+        );
+      }
+
+      const opening = read(
+        await broker.unreadForBrief('run-a', 'engineer', 'engineer/c1'),
+      );
+      expect(opening.notes.map((note) => note.text[0])).toEqual(['d', 'c']);
+      expect(opening.olderRemaining).toBe(2);
+
+      written(
+        await broker.write('run-a', 'manager', 'manager', {
+          kind: 'fact',
+          text: 'e'.repeat(TEAM_NOTES_BRIEF_BUDGET_CHARS),
+        }),
+      );
+      const tooLong = read(
+        await broker.unreadForBrief('run-a', 'engineer', 'engineer/c1'),
+      );
+      expect(tooLong.notes).toEqual([]);
+      expect(tooLong.olderRemaining).toBe(5);
+    });
   });
 });

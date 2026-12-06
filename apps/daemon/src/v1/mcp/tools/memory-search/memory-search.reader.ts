@@ -12,8 +12,8 @@ import {
   MEMORY_SEARCH_MAX,
   type MemoryHit,
 } from '../../../memory/memory.types';
+import { memoryHitLine } from '../../../memory/utils/memory-text';
 import type { ToolArgs } from '../../mcp.types';
-import { memoryEntryLine } from '../memory-mcp-tool';
 import { readToolArgs } from '../tool-args';
 
 export const MEMORY_SEARCH_SYNONYMS: ArgSynonyms = {
@@ -85,7 +85,7 @@ export function memorySearchResultText(
         ]
       : [
           MEMORY_RESULT_PREFACE,
-          ...hits.map((hit) => `- ${memoryEntryLine(hit)}: ${hit.excerpt}`),
+          ...hits.map(memoryHitLine),
           'Read whole entries with memory_read.',
         ];
   return [...lines, ...(meaningNote === null ? [] : [meaningNote])].join('\n');

@@ -11,7 +11,9 @@ import {
   MEMORY_INDEX_MAX_BYTES,
   MEMORY_INDEX_PREFACE,
   MEMORY_INDEX_RELEVANT_MAX_BYTES,
+  MEMORY_RESULT_PREFACE,
   type MemoryEntry,
+  type MemoryHit,
 } from '../memory.types';
 
 /** A shorter word of a first message matches nearly every note, so it is not searched for. */
@@ -20,6 +22,65 @@ const MATCH_TERM_MIN_CHARS = 3;
 const EXCERPT_CHARS = 160;
 
 const DAY_MS = 24 * 60 * 60 * 1000;
+
+/**
+ * One line naming an entry: handle, revision, scope, type and title.
+ *
+ * TWIN PARSER: `memoryToolEntryOf` in `apps/ui/src/renderer/chats/memory-tool-row.tsx`
+ * reads this text for the transcript row, and `memory-usage-history.ts` beside
+ * this file for the usage backfill; reword it there too.
+ */
+export function memoryEntryLine(
+  entry: Pick<
+    MemoryHit,
+    'handle' | 'rev' | 'projectId' | 'teamSlug' | 'type' | 'title'
+  >,
+): string {
+  const scope =
+    entry.teamSlug !== null
+      ? 'this team'
+      : entry.projectId === null
+        ? 'global'
+        : 'this project';
+  return `${entry.handle} (rev ${entry.rev}, ${scope}, ${entry.type}) — ${entry.title}`;
+}
+
+/** A search hit as the memory tools list it: its line, then its excerpt. */
+export function memoryHitLine(hit: MemoryHit): string {
+  return `- ${memoryEntryLine(hit)}: ${hit.excerpt}`;
+}
+
+/**
+ * The block a call's opening message carries for the entries its brief
+ * matches, whole lines only within `maxBytes`, masked, and the ids it quoted;
+ * null for none that fit. A title is put on one line, so no entry can open a
+ * line of its own in the message.
+ */
+export function memoryBriefText(
+  hits: readonly MemoryHit[],
+  maxBytes: number,
+): { text: string; ids: string[] } | null {
+  const head = `[geniro] ${MEMORY_RESULT_PREFACE}`;
+  const foot = 'Read whole entries with memory_read.';
+  const lines: string[] = [];
+  const ids: string[] = [];
+  let bytes = Buffer.byteLength(`${head}\n${foot}`);
+  for (const hit of hits) {
+    const line = redactSecrets(
+      memoryHitLine({ ...hit, title: hit.title.replace(/\s+/g, ' ') }),
+    );
+    const size = Buffer.byteLength(`\n${line}`);
+    if (bytes + size > maxBytes) {
+      break;
+    }
+    lines.push(line);
+    ids.push(hit.id);
+    bytes += size;
+  }
+  return lines.length === 0
+    ? null
+    : { text: [head, ...lines, foot].join('\n'), ids };
+}
 
 /**
  * A run's memory index: one line per entry, in the order given, cut on whole

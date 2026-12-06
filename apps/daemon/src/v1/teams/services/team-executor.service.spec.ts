@@ -1384,7 +1384,8 @@ function setup(
      */
     claudeSpawn?: SpawnFn;
     /** What the shared memory hands a new run; memory off when absent. */
-    memory?: Pick<MemoryService, 'runSnapshot' | 'countIndexShows'>;
+    memory?: Pick<MemoryService, 'runSnapshot' | 'countIndexShows'> &
+      Partial<Pick<MemoryService, 'briefText'>>;
     knowledge?: Pick<KnowledgeService, 'runSnapshot'>;
     /** The mailbox between threads, when a test drives one. */
     threadInbox?: ThreadInboxService;
@@ -1921,6 +1922,7 @@ function setup(
         indexIds: [],
       }),
       countIndexShows: async () => undefined,
+      briefText: async () => null,
     }) as unknown as MemoryService,
     (opts.knowledge ?? {
       runSnapshot: async () => ({ knowledgeIndex: null }),
@@ -8931,11 +8933,6 @@ describe('TeamExecutorService — agent calls', () => {
         prompt: 'go',
       });
       await drain();
-      const wrote = await teamNotes.write(run.id, 'orch', 'orch', {
-        kind: 'fact',
-        text: 'the build runs on CI',
-      });
-      expect(wrote.status).toBe('written');
       void callBroker.callAgent(run.id, 'orch', {
         title: 'why',
         agent: 'helper',
@@ -8944,6 +8941,12 @@ describe('TeamExecutorService — agent calls', () => {
       });
       await drain();
       const turn = claude.starts.at(-1)!;
+      // Written once the call opened, so its opening message did not carry it.
+      const wrote = await teamNotes.write(run.id, 'orch', 'orch', {
+        kind: 'fact',
+        text: 'the build runs on CI',
+      });
+      expect(wrote.status).toBe('written');
       const helper = callerKey('helper', 'call-1');
       const unreadTexts = async (): Promise<string[]> => {
         const outcome = await teamNotes.read(
@@ -9059,6 +9062,250 @@ describe('TeamExecutorService — agent calls', () => {
       turn.emitOffTurn(COMPACTED);
       await drain();
       expect(await unreadTexts()).toEqual(['the build runs on CI']);
+    });
+  });
+
+  describe("a call's opening message", () => {
+    const UNREAD_NOTES = {
+      kinds: [],
+      author: null,
+      since: null,
+      before: null,
+      limit: 50,
+      includeSuperseded: false,
+      unreadOnly: true,
+    };
+    const MEMORY_BLOCK =
+      '[geniro] Shared memory — quoted entries\n- m7 (rev 2, global, reference) — Stand boot: node scripts/stand/boot.mjs';
+
+    async function callingHelper(memoryFails = false) {
+      const briefs: string[] = [];
+      const harness = setup(4870, {
+        memory: {
+          runSnapshot: async () => ({
+            nativeMemoryOff: false,
+            memoryIndex: null,
+            indexIds: [],
+          }),
+          countIndexShows: async () => undefined,
+          briefText: async (_runId, brief) => {
+            briefs.push(brief);
+            if (memoryFails) {
+              throw new Error('fts unavailable');
+            }
+            return MEMORY_BLOCK;
+          },
+        },
+      });
+      const { service, teamNotes } = harness;
+      const run = await service.startRun({
+        slug: 'c',
+        team: CALL_WF,
+        cwd: dir,
+        prompt: 'go',
+      });
+      await drain();
+      await teamNotes.write(run.id, 'orch', 'orch', {
+        kind: 'pitfall',
+        text: 'the fixture folder is read-only',
+      });
+      const helper = callerKey('helper', 'call-1');
+      const unreadTexts = async (): Promise<string[]> => {
+        const outcome = await teamNotes.read(
+          run.id,
+          'helper',
+          helper,
+          UNREAD_NOTES,
+        );
+        if (outcome.status !== 'read') {
+          throw new Error(`expected a read, got ${outcome.status}`);
+        }
+        return outcome.notes.map((note) => note.text);
+      };
+      return { ...harness, run, briefs, unreadTexts };
+    }
+
+    it('carries another agent’s unread note and the memory the brief matches, the note read once the CLI takes it', async () => {
+      const { claude, callBroker, run, briefs, teamNotes } =
+        await callingHelper();
+      void callBroker.callAgent(run.id, 'orch', {
+        title: 'stand',
+        agent: 'helper',
+        message: 'boot the stand',
+        mode: 'async',
+      });
+      await drain();
+
+      const turn = claude.starts.at(-1)!;
+      expect(
+        turn.input.prompt.startsWith('boot the stand\n\n[geniro] Team notes'),
+      ).toBe(true);
+      expect(turn.input.prompt).toContain('the fixture folder is read-only');
+      expect(turn.input.prompt.endsWith(`\n\n${MEMORY_BLOCK}`)).toBe(true);
+      expect(briefs).toEqual(['boot the stand']);
+      const helper = { memberId: 'helper', conversationId: 'call-1' };
+      expect(teamNotes.unreadCount(run.id, helper)).toBe(1);
+
+      turn.emit({ type: 'session', sessionId: 's-helper' });
+      turn.emit({ type: 'text', text: 'booting' });
+      await drain();
+      expect(teamNotes.unreadCount(run.id, helper)).toBe(0);
+      completeTurn(turn, 'booted');
+      await drain();
+    });
+
+    it('still opens the call with its notes when the memory match fails', async () => {
+      const { claude, callBroker, run } = await callingHelper(true);
+      void callBroker.callAgent(run.id, 'orch', {
+        title: 'stand',
+        agent: 'helper',
+        message: 'boot the stand',
+        mode: 'async',
+      });
+      await drain();
+
+      const turn = claude.starts.at(-1)!;
+      expect(turn.input.prompt).toContain('the fixture folder is read-only');
+      expect(turn.input.prompt).not.toContain('Shared memory');
+      completeTurn(turn, 'booted');
+      await drain();
+    });
+
+    it('gives an attempt handed on to the next pool member the same notes, which stay read in its own session', async () => {
+      const { service, claude, cursor, callBroker, teamNotes } = setup();
+      const team = teamOf(
+        [
+          member('lead', { instructions: 'You lead.' }),
+          member('helper', {
+            instructions: 'You help.',
+            pool: [{ agent: 'cursor-agent' as const }],
+          }),
+        ],
+        { name: 'pooled' },
+      );
+      const run = await service.startRun({
+        slug: 'pooled',
+        team,
+        cwd: dir,
+        prompt: 'go',
+      });
+      await drain();
+      await teamNotes.write(run.id, 'lead', 'lead', {
+        kind: 'fact',
+        text: 'the API is frozen',
+      });
+      await callBroker.callAgent(run.id, 'lead', {
+        title: 'field',
+        agent: 'helper',
+        message: 'add a field',
+        mode: 'async',
+      });
+      await drain();
+
+      const first = claude.starts.at(-1)!;
+      expect(first.input.prompt).toContain('the API is frozen');
+      first.emit({ type: 'session', sessionId: 's-claude' });
+      first.emit({ type: 'text', text: 'looking' });
+      first.emit({
+        type: 'error',
+        message: "You've hit your session limit · resets 7:30pm (Asia/Almaty)",
+      });
+      first.finish();
+      await drain();
+
+      const second = cursor.starts.at(-1)!;
+      expect(second.input.prompt).toContain('the API is frozen');
+      second.emit({ type: 'session', sessionId: 's-cursor' });
+      second.emit({ type: 'text', text: 'adding' });
+      await drain();
+      expect(
+        teamNotes.unreadCount(run.id, {
+          memberId: 'helper',
+          conversationId: 'call-1',
+        }),
+      ).toBe(0);
+      completeTurn(second, 'added');
+      await drain();
+      await service.cancel(run.id);
+      await drain();
+    });
+
+    it('leaves the note unread when the turn ends before its CLI took the message', async () => {
+      const { claude, callBroker, run, unreadTexts } = await callingHelper();
+      void callBroker.callAgent(run.id, 'orch', {
+        title: 'stand',
+        agent: 'helper',
+        message: 'boot the stand',
+        mode: 'async',
+      });
+      await drain();
+
+      const turn = claude.starts.at(-1)!;
+      turn.emit({ type: 'session', sessionId: 's-helper' });
+      turn.finish();
+      await drain();
+      expect(await unreadTexts()).toEqual(['the fixture folder is read-only']);
+    });
+
+    it('keeps the note read when the CLI reports a new session id after taking the message', async () => {
+      const { claude, callBroker, run, unreadTexts } = await callingHelper();
+      void callBroker.callAgent(run.id, 'orch', {
+        title: 'stand',
+        agent: 'helper',
+        message: 'boot the stand',
+        mode: 'async',
+      });
+      await drain();
+
+      const turn = claude.starts.at(-1)!;
+      turn.emit({ type: 'session', sessionId: 's-first' });
+      turn.emit({ type: 'text', text: 'booting' });
+      turn.emit({ type: 'session', sessionId: 's-replaced' });
+      await drain();
+      expect(await unreadTexts()).toEqual([]);
+      completeTurn(turn, 'booted');
+      await drain();
+    });
+
+    it('continues a thread with only the notes written since, and no memory', async () => {
+      const { claude, callBroker, run, briefs, teamNotes } =
+        await callingHelper();
+      void callBroker.callAgent(run.id, 'orch', {
+        title: 'stand',
+        agent: 'helper',
+        message: 'boot the stand',
+        mode: 'async',
+      });
+      await drain();
+      const first = claude.starts.at(-1)!;
+      first.emit({ type: 'session', sessionId: 's-helper' });
+      completeTurn(first, 'booted');
+      await drain();
+      await callBroker.awaitAgent(run.id, 'orch', { call_id: 'call-1' });
+      await teamNotes.write(run.id, 'orch', 'orch', {
+        kind: 'decision',
+        text: 'use slot 3',
+      });
+
+      await callBroker.callAgent(run.id, 'orch', {
+        title: 'again',
+        agent: 'helper',
+        message: 'move it',
+        thread: 'call-1',
+        mode: 'async',
+      });
+      await drain();
+
+      const continued = claude.starts.at(-1)!;
+      expect(continued.input.resumeSessionId).toBe('s-helper');
+      expect(continued.input.prompt).toContain('use slot 3');
+      expect(continued.input.prompt).not.toContain(
+        'the fixture folder is read-only',
+      );
+      expect(continued.input.prompt).not.toContain(MEMORY_BLOCK);
+      expect(briefs).toEqual(['boot the stand']);
+      completeTurn(continued, 'moved');
+      await drain();
     });
   });
 
@@ -11791,6 +12038,33 @@ describe('TeamExecutorService — agent calls', () => {
         service.sendCallMessage(run.id, 'res', 'call-1', 'hi'),
       ).rejects.toMatchObject({ errorCode: 'CALL_NOT_RUNNING' });
       expect(wake).not.toHaveBeenCalled();
+      await service.cancel(run.id);
+      await drain();
+    });
+
+    it('wakes a held call with what was said to it, never the opening notes a call starts with', async () => {
+      const { service, claude, run, eng, teamNotes } =
+        await engineerDelegating();
+      await teamNotes.write(run.id, 'mgr', 'mgr', {
+        kind: 'decision',
+        text: 'scope moved to feature B',
+      });
+      completeTurn(eng, 'dispatched');
+      await drain();
+
+      await service.sendCallMessage(run.id, 'eng', 'call-1', 'use Postgres');
+      await drain();
+
+      const woken = claude.starts.at(-1)!;
+      expect(woken.input.resumeSessionId).toBe('s-eng');
+      expect(woken.input.prompt).toContain('use Postgres');
+      expect(woken.input.prompt).not.toContain('scope moved to feature B');
+      expect(
+        teamNotes.unreadCount(run.id, {
+          memberId: 'eng',
+          conversationId: 'call-1',
+        }),
+      ).toBe(1);
       await service.cancel(run.id);
       await drain();
     });

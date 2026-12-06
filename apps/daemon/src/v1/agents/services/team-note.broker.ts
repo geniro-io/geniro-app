@@ -5,6 +5,8 @@ import type { ItemKind } from '../../runs/runs.types';
 import {
   type ItemWire,
   TEAM_NOTE_MAX_CHARS,
+  TEAM_NOTES_BRIEF_BUDGET_CHARS,
+  TEAM_NOTES_MAX_LIMIT,
   TEAM_NOTES_PER_RUN,
   TEAM_NOTES_REPLY_BUDGET_CHARS,
   type TeamNoteEntry,
@@ -59,6 +61,30 @@ interface RunNoteIndex {
 
 /** A per-note allowance for what a reply prints around the text. */
 const NOTE_OVERHEAD_CHARS = 200;
+
+const UNREAD_QUERY: TeamNotesQuery = {
+  kinds: [],
+  author: null,
+  since: null,
+  before: null,
+  limit: TEAM_NOTES_MAX_LIMIT,
+  includeSuperseded: false,
+  unreadOnly: true,
+};
+
+/** How a read spends its room, and whether what it shows counts as read. */
+interface ReadFit {
+  budgetChars: number;
+  /** The newest note is shown even when it alone is over the budget. */
+  firstAlways: boolean;
+  markShown: boolean;
+}
+
+const TOOL_READ: ReadFit = {
+  budgetChars: TEAM_NOTES_REPLY_BUDGET_CHARS,
+  firstAlways: true,
+  markShown: true,
+};
 
 function authorKey(memberId: string, conversationId: string | null): string {
   return `${memberId}\u0000${conversationId ?? ''}`;
@@ -146,8 +172,47 @@ export class TeamNoteBroker extends HostSinkBroker<TeamNoteSink> {
       memberId,
       'no team pass is running that could read them',
       'read the team notes',
-      (sink) => this.readNow(runId, caller, query, sink),
+      (sink) => this.readNow(runId, caller, query, sink, TOOL_READ),
     );
+  }
+
+  /**
+   * The notes a call's opening message carries: what a no-filter read would
+   * show, as whole notes within {@link TEAM_NOTES_BRIEF_BUDGET_CHARS}. Nothing
+   * counts as read until {@link markShown}, once the CLI took the message.
+   */
+  async unreadForBrief(
+    runId: string,
+    memberId: string,
+    caller: string,
+  ): Promise<TeamNotesReadOutcome | HostSinkUnavailable> {
+    return this.deliver(
+      runId,
+      memberId,
+      'no team pass is running that could read them',
+      'read the team notes',
+      (sink) =>
+        this.readNow(runId, caller, UNREAD_QUERY, sink, {
+          budgetChars: TEAM_NOTES_BRIEF_BUDGET_CHARS,
+          firstAlways: false,
+          markShown: false,
+        }),
+    );
+  }
+
+  /** The notes `seqs` reached this conversation outside a `team_notes` reply. */
+  markShown(
+    runId: string,
+    writer: { memberId: string; conversationId: string | null },
+    seqs: readonly number[],
+  ): void {
+    const seen = this.shownTo(
+      runId,
+      authorKey(writer.memberId, writer.conversationId),
+    );
+    for (const seq of seqs) {
+      seen.add(seq);
+    }
   }
 
   /**
@@ -272,6 +337,7 @@ export class TeamNoteBroker extends HostSinkBroker<TeamNoteSink> {
     caller: string,
     query: TeamNotesQuery,
     sink: TeamNoteSink,
+    fit: ReadFit,
   ): Promise<TeamNotesReadOutcome> {
     const writer = sink.writer(caller);
     const author = authorKey(writer.memberId, writer.conversationId);
@@ -306,7 +372,8 @@ export class TeamNoteBroker extends HostSinkBroker<TeamNoteSink> {
       const cost = note.text.length + NOTE_OVERHEAD_CHARS;
       if (
         shown.length >= query.limit ||
-        (shown.length > 0 && spent + cost > TEAM_NOTES_REPLY_BUDGET_CHARS)
+        ((shown.length > 0 || !fit.firstAlways) &&
+          spent + cost > fit.budgetChars)
       ) {
         break;
       }
@@ -314,8 +381,10 @@ export class TeamNoteBroker extends HostSinkBroker<TeamNoteSink> {
       spent += cost;
     }
 
-    for (const note of shown) {
-      seen.add(note.seq);
+    if (fit.markShown) {
+      for (const note of shown) {
+        seen.add(note.seq);
+      }
     }
     const olderRemaining = matching.length - shown.length;
     return {

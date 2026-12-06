@@ -9,6 +9,7 @@ import type { AgentVersionService } from '../services/agent-version.service';
 import type { ProcessRegistry } from '../services/process-registry';
 import { resolveAgentBinary } from '../utils/agent-binary';
 import {
+  isSessionContextSource,
   joinTurnInstructionParts,
   type TurnInstructionPart,
   turnInstructionParts,
@@ -17,6 +18,7 @@ import { spawnAgentVersion } from '../utils/agent-version';
 import { buildChildEnv, registerIsolatedEnvKeys } from '../utils/child-env';
 import { childProcessHandle } from '../utils/child-handle';
 import { trackDetachedChild } from '../utils/child-journal';
+import type { SessionContextDelivery } from '../utils/host-context';
 import { createGroupTerminator } from '../utils/kill-tree';
 import {
   catalogModelIds,
@@ -2326,6 +2328,44 @@ export abstract class AgentAdapter {
   }
 
   /**
+   * {@link composeSystemPrompt} without the session context, for a CLI that
+   * carries that part in the conversation ({@link sessionContextDelivery}).
+   */
+  protected composeStableSystemPrompt(
+    input: AgentTurnInput,
+    granted: boolean,
+  ): string {
+    return joinTurnInstructionParts(
+      this.turnInstructionParts(input, granted).filter(
+        (part) => !isSessionContextSource(part.source),
+      ),
+    );
+  }
+
+  /** The session context alone — what {@link composeStableSystemPrompt} leaves out. */
+  protected composeSessionContext(
+    input: AgentTurnInput,
+    granted: boolean,
+  ): string {
+    return joinTurnInstructionParts(
+      this.turnInstructionParts(input, granted).filter((part) =>
+        isSessionContextSource(part.source),
+      ),
+    );
+  }
+
+  /**
+   * The tracker that carries this session's context in its conversation, or
+   * null for a CLI that keeps it with the rest of its instructions. Asked once
+   * per process; it then opens every turn the process serves.
+   */
+  protected sessionContextDelivery(
+    _input: AgentTurnInput,
+  ): SessionContextDelivery | null {
+    return null;
+  }
+
+  /**
    * The parts {@link composeSystemPrompt} joins, each named by its source —
    * what the team inspector measures, so the sizes it shows are this
    * CLI's real block rather than a copy of the rule.
@@ -3017,6 +3057,7 @@ export abstract class AgentAdapter {
     const spawnedCwd = directoryIdentity(input.cwd);
     let session: CliSession;
     let driver: TurnDriver;
+    let sessionContext: SessionContextDelivery | null = null;
     let rememberRecovery = (events: AgentEvent[]): AgentEvent[] => events;
     try {
       // Resolved once, INSIDE the try: `command` re-reads the binary override
@@ -3028,12 +3069,14 @@ export abstract class AgentAdapter {
       // that supersedes one of them (claude's `--settings` does).
       const args = [...local.args, ...this.buildArgs(input)];
       driver = this.createTurnDriver(input);
+      sessionContext = this.sessionContextDelivery(input);
       let recoverySessionId = input.resumeSessionId ?? null;
       const recoveryRefs = new Map<string, SubagentRecoveryRef>();
       const recoveryDisabled = new Set<string>();
       rememberRecovery = (events: AgentEvent[]): AgentEvent[] => {
         const mapped: AgentEvent[] = [];
         for (const event of events) {
+          sessionContext?.observe(event);
           if (event.type === 'session') {
             recoverySessionId = event.sessionId;
           }
@@ -3184,12 +3227,16 @@ export abstract class AgentAdapter {
         // turn's rides the spawn (or is written by a driver that opens its own
         // conversation), while a later one has to say "here is the next
         // prompt" on a stdin that is already mid-conversation.
+        const opening = sessionContext?.opening(turnInput) ?? {
+          prompt: turnInput.prompt,
+          context: null,
+        };
         const stdinPayload = firstTurnTaken
           ? this.buildNextTurnPayload({
-              text: turnInput.prompt,
+              text: opening.prompt,
               images: turnInput.images,
             })
-          : this.buildStdinPayload(turnInput);
+          : this.buildStdinPayload({ ...turnInput, prompt: opening.prompt });
         // A stateful protocol has no stdin payload at all — its "here is the
         // next prompt" is a frame only the driver can build and record — so it
         // opens the turn itself through `TurnDriver.openTurn`. Without that
@@ -3266,7 +3313,7 @@ export abstract class AgentAdapter {
           buildFollowUpPayload: (message) => this.buildFollowUpPayload(message),
           followUpConsumptionReported:
             this.getConfig().followUp.consumptionReported,
-          promptText: turnInput.prompt,
+          promptText: opening.prompt,
           // A driver that owns the channel wins over the adapter's payload
           // builder — the two are alternatives, not a pair, and `sendUserMessage`
           // consults this one first. Bound only when the driver defines it, so
@@ -3358,6 +3405,9 @@ export abstract class AgentAdapter {
         });
         if (handle) {
           firstTurnTaken = true;
+          if (opening.context !== null) {
+            sessionContext?.delivered(opening.context);
+          }
           // Only once the write actually went out: a refused turn leaves the
           // process on the mode it still has, and recording the new one here
           // would make the NEXT turn skip a delivery that never happened.

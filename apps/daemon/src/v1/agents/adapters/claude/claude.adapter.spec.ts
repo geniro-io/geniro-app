@@ -33,6 +33,7 @@ import { AgentAdapterRegistry } from '../../services/agent-adapter.registry';
 import type { AgentVersionService } from '../../services/agent-version.service';
 import { ModelVocabularyStore } from '../../services/model-vocabulary.store';
 import { GENIRO_UI_PREAMBLE } from '../../utils/agent-instructions';
+import { wrapHostContext } from '../../utils/host-context';
 import type { ModelPrice } from '../../utils/model-prices';
 import type { SpawnFn } from '../../utils/spawn-cli';
 import { fakeGroupChild, spawnAnswering } from '../__tests__/fake-group-child';
@@ -103,6 +104,24 @@ class KillableChild extends FakeChild {
 
 /** What every user-facing claude turn leads with: the preamble, then its note. */
 const HOST_BLOCK = `${GENIRO_UI_PREAMBLE}\n\n${new ClaudeAdapter().getConfig().backgroundWork.agentNote}`;
+
+/** The text of every user message written to the child's stdin, in order. */
+function sentTexts(child: FakeChild): string[] {
+  return child.stdin.written
+    .split('\n')
+    .filter(Boolean)
+    .map((line) => JSON.parse(line) as Record<string, unknown>)
+    .filter((line) => line.type === 'user')
+    .map((line) => {
+      const message = line.message as { content: { text: string }[] };
+      return message.content.map((block) => block.text).join('');
+    });
+}
+
+/** The text of the last user message written to the child's stdin. */
+function sentText(child: FakeChild): string | undefined {
+  return sentTexts(child).at(-1);
+}
 
 /**
  * Answers a utility command (`runCommand`, not `start`) with canned stdout,
@@ -926,12 +945,8 @@ describe('ClaudeAdapter approval seam (ask mode)', () => {
     );
   });
 
-  it('carries a card’s task instructions into argv, right after the user’s own text', () => {
-    // `taskInstructions: input.taskInstructions` inside composeSystemPrompt is
-    // the one line delivering a card's label block and report ask to a CLI;
-    // the specs above it observe only the turn input or the pure joiner. The
-    // order pinned is user's own → the card's → the member's blocks.
-    const { spawn, captured } = fakeSpawn();
+  it('carries a card’s task instructions in the first message, never in argv', () => {
+    const { spawn, captured, child } = fakeSpawn();
     new ClaudeAdapter({ spawn, waitForMcpServers: false }).start(
       {
         prompt: 'p',
@@ -945,7 +960,10 @@ describe('ClaudeAdapter approval seam (ask mode)', () => {
 
     const idx = captured.args!.indexOf('--append-system-prompt');
     expect(captured.args![idx + 1]).toBe(
-      `${HOST_BLOCK}\n\nAlways answer in British English.\n\nLABEL BLOCK\n\nREPORT ASK\n\nPrefer short sentences.`,
+      `${HOST_BLOCK}\n\nAlways answer in British English.\n\nPrefer short sentences.`,
+    );
+    expect(sentText(child)).toBe(
+      wrapHostContext('p', 'LABEL BLOCK\n\nREPORT ASK'),
     );
   });
 
@@ -1610,7 +1628,7 @@ describe('ClaudeAdapter instruction file delivery', () => {
 
   it('cleans the MCP file if later instruction preparation fails', () => {
     class ThrowingCompositionAdapter extends ClaudeAdapter {
-      protected override composeSystemPrompt(): string {
+      protected override composeStableSystemPrompt(): string {
         throw new Error('instructions failed');
       }
     }
@@ -5612,5 +5630,239 @@ describe('ClaudeAdapter — prompt-cache warm-up support', () => {
     expect(
       new ClaudeAdapter().getConfig().promptCacheWarmupUnavailableReason,
     ).toBeNull();
+  });
+});
+
+describe('ClaudeAdapter session context', () => {
+  const RESULT =
+    '{"type":"result","is_error":false,"result":"ok","stop_reason":"end_turn"}\n';
+  const COMPACTED =
+    '{"type":"system","subtype":"compact_boundary","compact_metadata":{"trigger":"auto","pre_tokens":900,"post_tokens":90}}\n';
+
+  function runInput(
+    run: string,
+    overrides: Partial<AgentTurnInput> = {},
+  ): AgentTurnInput {
+    return {
+      prompt: 'p',
+      cwd: '/proj',
+      customInstructions: 'Always answer in British English.',
+      systemPrompt: 'You are the reviewer.',
+      memoryIndex: `MEMORY INDEX of ${run} — used 3d ago`,
+      knowledgeIndex: `KNOWLEDGE INDEX of ${run}`,
+      taskInstructions: `CARD ${run}`,
+      mcpEndpoint: {
+        url: `http://127.0.0.1:4870/v1/mcp/${run}/orch`,
+        token: `token-${run}`,
+        serverName: `geniro-${run}`,
+      },
+      ...overrides,
+    };
+  }
+
+  function contextOf(run: string): string {
+    return `MEMORY INDEX of ${run} — used 3d ago\n\nKNOWLEDGE INDEX of ${run}\n\nCARD ${run}`;
+  }
+
+  function appendedPrompt(args: readonly string[]): string {
+    return args[args.indexOf(CLAUDE_APPEND_SYSTEM_PROMPT_FLAG) + 1]!;
+  }
+
+  it('gives two runs of one member a byte-identical system prompt', () => {
+    const one = fakeSpawn();
+    const two = fakeSpawn();
+    new ClaudeAdapter({
+      spawn: one.spawn,
+      mcpConfigDir: tempDir('claude-session-context-'),
+      waitForMcpServers: false,
+    }).start(runInput('aaaa1111'), () => {});
+    new ClaudeAdapter({
+      spawn: two.spawn,
+      mcpConfigDir: tempDir('claude-session-context-'),
+      waitForMcpServers: false,
+    }).start(runInput('bbbb2222'), () => {});
+
+    expect(appendedPrompt(one.captured.args!)).toBe(
+      appendedPrompt(two.captured.args!),
+    );
+    expect(appendedPrompt(one.captured.args!)).not.toContain('aaaa1111');
+  });
+
+  it('opens a new session with the memory index, knowledge index and card after the user’s words', () => {
+    const { spawn, child } = fakeSpawn();
+    new ClaudeAdapter({
+      spawn,
+      mcpConfigDir: tempDir('claude-session-context-'),
+      waitForMcpServers: false,
+    }).start(runInput('aaaa1111'), () => {});
+
+    expect(sentText(child)).toBe(wrapHostContext('p', contextOf('aaaa1111')));
+  });
+
+  it('withholds the indexes from a turn whose call surface was not delivered', () => {
+    const { spawn, child } = fakeSpawn();
+    new ClaudeAdapter({ spawn, waitForMcpServers: false }).start(
+      runInput('aaaa1111', { mcpEndpoint: undefined }),
+      () => {},
+    );
+
+    expect(sentText(child)).toBe(wrapHostContext('p', 'CARD aaaa1111'));
+  });
+
+  it('sends the block once per session, and again on the first turn after a compaction', async () => {
+    const fake = fakeSpawn();
+    const adapter = new ClaudeAdapter({
+      spawn: fake.spawn,
+      mcpConfigDir: tempDir('claude-session-context-'),
+      waitForMcpServers: false,
+    });
+    const input = runInput('aaaa1111', { approvalMode: 'ask' });
+    const session = adapter.startSession(input, { runScoped: true });
+
+    const first = session.startTurn(input, () => {});
+    fake.child.stdout.emitData(RESULT);
+    await first?.done;
+    const second = session.startTurn({ ...input, prompt: 'second' }, () => {});
+    fake.child.stdout.emitData(COMPACTED);
+    fake.child.stdout.emitData(RESULT);
+    await second?.done;
+    const third = session.startTurn({ ...input, prompt: 'third' }, () => {});
+    fake.child.stdout.emitData(RESULT);
+    await third?.done;
+    const fourth = session.startTurn({ ...input, prompt: 'fourth' }, () => {});
+    fake.child.stdout.emitData(RESULT);
+    await fourth?.done;
+
+    expect(sentTexts(fake.child)).toEqual([
+      wrapHostContext('p', contextOf('aaaa1111')),
+      'second',
+      wrapHostContext('third', contextOf('aaaa1111')),
+      'fourth',
+    ]);
+    fake.child.emit('close', 0, null);
+  });
+
+  it('keeps the block held through a delegate’s compaction', async () => {
+    const fake = fakeSpawn();
+    const adapter = new ClaudeAdapter({
+      spawn: fake.spawn,
+      mcpConfigDir: tempDir('claude-session-context-'),
+      waitForMcpServers: false,
+    });
+    const input = runInput('aaaa1111', { approvalMode: 'ask' });
+    const session = adapter.startSession(input, { runScoped: true });
+
+    const first = session.startTurn(input, () => {});
+    fake.child.stdout.emitData(
+      '{"type":"system","subtype":"compact_boundary","parent_tool_use_id":"toolu_delegate","compact_metadata":{"trigger":"auto","pre_tokens":900,"post_tokens":90}}\n',
+    );
+    fake.child.stdout.emitData(RESULT);
+    await first?.done;
+    const second = session.startTurn({ ...input, prompt: 'second' }, () => {});
+    fake.child.stdout.emitData(RESULT);
+    await second?.done;
+
+    expect(sentTexts(fake.child).at(-1)).toBe('second');
+    fake.child.emit('close', 0, null);
+  });
+
+  it('holds the block back from a slash command and sends it with the next plain turn', async () => {
+    const fake = fakeSpawn();
+    const adapter = new ClaudeAdapter({
+      spawn: fake.spawn,
+      mcpConfigDir: tempDir('claude-session-context-'),
+      waitForMcpServers: false,
+    });
+    const input = runInput('aaaa1111', {
+      approvalMode: 'ask',
+      prompt: '/review now',
+    });
+    const session = adapter.startSession(input, { runScoped: true });
+
+    const first = session.startTurn(input, () => {});
+    fake.child.stdout.emitData(RESULT);
+    await first?.done;
+    const second = session.startTurn({ ...input, prompt: 'go on' }, () => {});
+    fake.child.stdout.emitData(RESULT);
+    await second?.done;
+
+    expect(sentTexts(fake.child)).toEqual([
+      '/review now',
+      wrapHostContext('go on', contextOf('aaaa1111')),
+    ]);
+    fake.child.emit('close', 0, null);
+  });
+
+  describe('on resume', () => {
+    const SESSION = '0f1e2d3c-4b5a-4968-8776-655443322110';
+
+    function transcript(profile: string, lines: unknown[]): void {
+      const dir = join(profile, 'projects', claudeProjectDirName('/proj'));
+      mkdirSync(dir, { recursive: true });
+      writeFileSync(
+        join(dir, `${SESSION}.jsonl`),
+        lines.map((line) => JSON.stringify(line)).join('\n') + '\n',
+      );
+    }
+
+    function userLine(text: string): unknown {
+      return {
+        type: 'user',
+        message: { role: 'user', content: [{ type: 'text', text }] },
+      };
+    }
+
+    function resumedText(profile: string): string | undefined {
+      const { spawn, child } = fakeSpawn();
+      new ClaudeAdapter({
+        spawn,
+        mcpConfigDir: tempDir('claude-session-context-'),
+        waitForMcpServers: false,
+      }).start(
+        runInput('aaaa1111', {
+          prompt: 'again',
+          resumeSessionId: SESSION,
+          configDir: profile,
+        }),
+        () => {},
+      );
+      return sentText(child);
+    }
+
+    it('sends nothing again to a conversation that already holds the block', () => {
+      const profile = tempDir('claude-profile-');
+      transcript(profile, [
+        userLine(wrapHostContext('p', contextOf('aaaa1111'))),
+        { type: 'assistant', message: { content: [] } },
+      ]);
+
+      expect(resumedText(profile)).toBe('again');
+    });
+
+    it('sends the block again when a compaction came after it', () => {
+      const profile = tempDir('claude-profile-');
+      transcript(profile, [
+        userLine(wrapHostContext('p', contextOf('aaaa1111'))),
+        {
+          type: 'system',
+          subtype: 'compact_boundary',
+          content: 'Conversation compacted',
+        },
+        userLine('summary of the conversation'),
+      ]);
+
+      expect(resumedText(profile)).toBe(
+        wrapHostContext('again', contextOf('aaaa1111')),
+      );
+    });
+
+    it('sends the newer block when the held one differs', () => {
+      const profile = tempDir('claude-profile-');
+      transcript(profile, [userLine(wrapHostContext('p', 'CARD older'))]);
+
+      expect(resumedText(profile)).toBe(
+        wrapHostContext('again', contextOf('aaaa1111')),
+      );
+    });
   });
 });

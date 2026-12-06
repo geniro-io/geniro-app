@@ -174,6 +174,13 @@ export const CLAUDE_CODE_MODE_MIN_MODEL = [5, 5] as const;
 export const CLAUDE_CODE_MODE_SESSION_LINE_TYPE = 'repl-mode';
 /** How much of a transcript's head is read for that line; it is the first one. */
 export const CLAUDE_CODE_MODE_SESSION_HEAD_BYTES = 4096;
+/**
+ * How far back a resumed transcript is read for the `<host-context>` block its
+ * conversation holds (`heldSessionContext`). A compaction lands well inside it:
+ * the window between two compactions is a few MB of transcript at most.
+ */
+export const CLAUDE_SESSION_CONTEXT_SCAN_MAX_BYTES = 32 * 1024 * 1024;
+export const CLAUDE_SESSION_CONTEXT_SCAN_CHUNK_BYTES = 1024 * 1024;
 export const CLAUDE_BASE_URL_ENV = 'ANTHROPIC_BASE_URL';
 export const CLAUDE_THIRD_PARTY_PROVIDER_ENV_KEYS = [
   'CLAUDE_CODE_USE_BEDROCK',

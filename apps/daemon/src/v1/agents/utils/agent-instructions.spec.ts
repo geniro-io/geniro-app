@@ -57,6 +57,8 @@ import {
   GENIRO_UI_PREAMBLE_CODE_MODE,
   joinTurnInstructionParts,
   replyLanguageInstruction,
+  SESSION_CONTEXT_SOURCES,
+  TURN_INSTRUCTION_SOURCES,
   type TurnInstructionParts,
   turnInstructionParts,
 } from './agent-instructions';
@@ -1048,4 +1050,58 @@ describe('turnInstructionParts', () => {
       ).toBe(adapter.getConfig().backgroundWork.agentNote?.trim());
     },
   );
+});
+
+describe('session context split', () => {
+  const EVERY: AgentTurnInput = {
+    ...TURN,
+    customInstructions: 'GLOBAL',
+    projectInstructions: 'PROJECT',
+    memoryIndex: 'MEMORY-SNAPSHOT',
+    knowledgeIndex: 'KNOWLEDGE-SNAPSHOT',
+    taskInstructions: 'CARD-ASK',
+    instructionBlocks: 'BLOCKS',
+    systemPrompt: 'ROLE',
+    callSurfacePrompt: 'CALLS',
+  };
+
+  function split(adapter: AgentAdapter): { stable: string; session: string } {
+    const seam = adapter as unknown as {
+      composeStableSystemPrompt(
+        input: AgentTurnInput,
+        granted: boolean,
+      ): string;
+      composeSessionContext(input: AgentTurnInput, granted: boolean): string;
+    };
+    return {
+      stable: seam.composeStableSystemPrompt(EVERY, true),
+      session: seam.composeSessionContext(EVERY, true),
+    };
+  }
+
+  it('names only real sources as the session context', () => {
+    expect(
+      SESSION_CONTEXT_SOURCES.every((source) =>
+        TURN_INSTRUCTION_SOURCES.includes(source),
+      ),
+    ).toBe(true);
+  });
+
+  it('splits the block into the stable part and the session context, losing nothing', () => {
+    const adapter = new ClaudeAdapter();
+    const { stable, session } = split(adapter);
+    const parts = adapter.turnInstructionParts(EVERY, true);
+
+    expect(session).toBe('MEMORY-SNAPSHOT\n\nKNOWLEDGE-SNAPSHOT\n\nCARD-ASK');
+    expect(stable).toBe(
+      joinTurnInstructionParts(
+        parts.filter((part) => !SESSION_CONTEXT_SOURCES.includes(part.source)),
+      ),
+    );
+    expect(stable).not.toMatch(/MEMORY-SNAPSHOT|KNOWLEDGE-SNAPSHOT|CARD-ASK/);
+    expect(stable).toContain('PROJECT');
+    expect(parts.map((part) => part.source)).toEqual(
+      expect.arrayContaining([...SESSION_CONTEXT_SOURCES]),
+    );
+  });
 });

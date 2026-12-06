@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { tempDir } from '../../__tests__/temp-dir';
+import { HOST_CONTEXT_NOTE, HOST_CONTEXT_TAG } from '../../utils/host-context';
 import type { AgentEvent, AgentTurnInput } from '../adapter.types';
 import type {
   AcpConversationReading,
@@ -13,8 +14,6 @@ import type {
 } from './acp-driver';
 import {
   CUT_OFF_TOOL_RESULT,
-  HOST_CONTEXT_NOTE,
-  HOST_CONTEXT_TAG,
   INTERRUPT_ACK_DEADLINE_MS,
   INTERRUPTED_TOOL_RESULT,
   permissionAnswerOptionId,

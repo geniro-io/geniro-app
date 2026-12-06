@@ -1,8 +1,15 @@
 import type { ChildProcess } from 'node:child_process';
 
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
-import { SSEClientTransport } from '@modelcontextprotocol/sdk/client/sse.js';
-import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
+import {
+  SSEClientTransport,
+  SseError,
+} from '@modelcontextprotocol/sdk/client/sse.js';
+import { UnauthorizedError } from '@modelcontextprotocol/sdk/client/auth.js';
+import {
+  StreamableHTTPClientTransport,
+  StreamableHTTPError,
+} from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 import { fetchWithinOrigin } from '@modelcontextprotocol/sdk/shared/transport.js';
 import { ErrorCode, McpError } from '@modelcontextprotocol/sdk/types.js';
 import {
@@ -43,6 +50,8 @@ export interface McpConnectionOutcome {
   ok: boolean;
   at: string;
   error: string | null;
+  /** The server answered 401: it wants a sign-in, or refused the one sent. */
+  unauthorized: boolean;
 }
 
 const CONNECT_TIMEOUT_MS = 30_000;
@@ -97,7 +106,11 @@ export class McpClientPool implements OnApplicationShutdown {
       if (reachedServer(error)) {
         this.record(launch, null);
       } else {
-        this.record(launch, connectionProblem(error));
+        this.record(
+          launch,
+          connectionProblem(error),
+          unauthorized(error),
+        );
         this.drop(launch.key, entry);
       }
       throw error;
@@ -191,7 +204,8 @@ export class McpClientPool implements OnApplicationShutdown {
         // either: its own reason is the one to give.
         if (
           remote.transport === 'streamable-http' ||
-          systemErrorOf(error) !== null
+          systemErrorOf(error) !== null ||
+          unauthorized(error)
         ) {
           throw error;
         }
@@ -247,7 +261,11 @@ export class McpClientPool implements OnApplicationShutdown {
     }
   }
 
-  private record(launch: McpServerLaunch, error: string | null): void {
+  private record(
+    launch: McpServerLaunch,
+    error: string | null,
+    refused = false,
+  ): void {
     const id = launch.id;
     const previous = this.outcomes.get(id);
     this.outcomes.set(id, {
@@ -255,10 +273,12 @@ export class McpClientPool implements OnApplicationShutdown {
       ok: error === null,
       at: new Date().toISOString(),
       error,
+      unauthorized: refused,
     });
     if (
       previous === undefined ||
       previous.ok !== (error === null) ||
+      previous.unauthorized !== refused ||
       previous.revision !== launch.revision
     ) {
       if (error !== null) {
@@ -291,5 +311,14 @@ function reachedServer(error: unknown): boolean {
     error instanceof McpError &&
     error.code !== Number(ErrorCode.ConnectionClosed) &&
     error.code !== Number(ErrorCode.RequestTimeout)
+  );
+}
+
+/** A 401 from the server: a sign-in is wanted, or the one sent was refused. */
+function unauthorized(error: unknown): boolean {
+  return (
+    error instanceof UnauthorizedError ||
+    ((error instanceof StreamableHTTPError || error instanceof SseError) &&
+      error.code === 401)
   );
 }

@@ -72,9 +72,14 @@ export class McpSecretsService {
         },
       },
     };
-    const { secrets, ...rest } = next;
+    await this.write(id, next);
+  }
+
+  /** Replace the whole item; one left holding nothing is deleted. */
+  async write(id: string, bundle: McpSecretBundle): Promise<void> {
+    const { secrets, ...rest } = bundle;
     if (
-      Object.keys(rest).length === 0 &&
+      Object.values(rest).every((value) => value === undefined) &&
       Object.keys(secrets?.env ?? {}).length +
         Object.keys(secrets?.headers ?? {}).length ===
         0
@@ -82,10 +87,10 @@ export class McpSecretsService {
       await this.store.delete(id);
       return;
     }
-    registerBundle(next);
+    registerBundle(bundle);
     await this.store.write(
       id,
-      Buffer.from(JSON.stringify(next), 'utf8').toString('base64'),
+      Buffer.from(JSON.stringify(bundle), 'utf8').toString('base64'),
     );
   }
 
@@ -110,7 +115,12 @@ function registerBundle(bundle: McpSecretBundle): void {
   for (const value of [
     ...Object.values(bundle.secrets?.env ?? {}),
     ...Object.values(bundle.secrets?.headers ?? {}),
+    bundle.tokens?.accessToken,
+    bundle.tokens?.refreshToken,
+    bundle.client?.clientSecret,
   ]) {
-    registerSecret(value, 'MCP server secret');
+    if (typeof value === 'string') {
+      registerSecret(value, 'MCP server secret');
+    }
   }
 }

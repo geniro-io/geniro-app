@@ -24,6 +24,7 @@ import {
   McpDiscoverRequestDto,
   McpMoveRequestDto,
   McpMoveResultDto,
+  McpOAuthClientRequestDto,
   McpProjectDisabledDto,
   McpProjectDisabledRequestDto,
   McpRegistryListDto,
@@ -32,13 +33,18 @@ import {
   McpServerApproveRequestDto,
   McpServerEditRequestDto,
   McpServerRemovedDto,
+  McpSignInStartDto,
+  McpSignInStateDto,
 } from '../dto/mcp-registry.dto';
 import type {
   McpDiscoveredList,
   McpMoveResult,
   McpRegistryServer,
+  McpSignInStart,
+  McpSignInState,
 } from '../mcp-registry.types';
 import { McpDiscoveryService } from '../services/mcp-discovery.service';
+import { McpOAuthService } from '../services/mcp-oauth.service';
 import { McpRegistryService } from '../services/mcp-registry.service';
 
 /**
@@ -53,6 +59,7 @@ export class McpRegistryController {
   constructor(
     private readonly registry: McpRegistryService,
     private readonly discovery: McpDiscoveryService,
+    private readonly oauth: McpOAuthService,
   ) {}
 
   @Get('servers')
@@ -130,12 +137,64 @@ export class McpRegistryController {
     return this.registry.check(projectOf(scope), name);
   }
 
+  /** Start Geniro's own sign-in: the answer names the page to open in the browser. */
+  @Post('servers/:scope/:name/sign-in')
+  @UseGuards(DesktopOnlyGuard)
+  @HttpCode(200)
+  @ApiOperation({ operationId: 'signInMcpRegistryServer' })
+  @ZodResponse({ status: 200, type: McpSignInStartDto })
+  signIn(
+    @Param('scope') scope: string,
+    @Param('name') name: string,
+  ): Promise<McpSignInStart> {
+    return this.oauth.start(projectOf(scope), name);
+  }
+
+  @Get('sign-ins/:signInId')
+  @ApiOperation({ operationId: 'getMcpSignIn' })
+  @ZodResponse({ status: 200, type: McpSignInStateDto })
+  signInState(@Param('signInId') signInId: string): McpSignInState {
+    return this.oauth.status(signInId);
+  }
+
+  @Post('servers/:scope/:name/sign-out')
+  @HttpCode(200)
+  @ApiOperation({ operationId: 'signOutMcpRegistryServer' })
+  @ZodResponse({ status: 200, type: McpRegistryServerDto })
+  async signOut(
+    @Param('scope') scope: string,
+    @Param('name') name: string,
+  ): Promise<McpRegistryServer> {
+    await this.oauth.signOut(projectOf(scope), name);
+    return this.registry.get(projectOf(scope), name);
+  }
+
+  /** A client id (and secret) registered by hand, for a server that registers no client itself. */
+  @Post('servers/:scope/:name/client')
+  @UseGuards(DesktopOnlyGuard)
+  @HttpCode(200)
+  @ApiOperation({ operationId: 'setMcpRegistryServerClient' })
+  @ZodResponse({ status: 200, type: McpRegistryServerDto })
+  async setClient(
+    @Param('scope') scope: string,
+    @Param('name') name: string,
+    @Body() body: McpOAuthClientRequestDto,
+  ): Promise<McpRegistryServer> {
+    await this.oauth.setManualClient(
+      projectOf(scope),
+      name,
+      body.clientId,
+      body.clientSecret ?? null,
+    );
+    return this.registry.get(projectOf(scope), name);
+  }
+
   @Post('discovered')
   @HttpCode(200)
   @ApiOperation({ operationId: 'listDiscoveredMcpServers' })
   @ZodResponse({ status: 200, type: McpDiscoveredListDto })
   discovered(@Body() body: McpDiscoverRequestDto): Promise<McpDiscoveredList> {
-    return this.discovery.list(body.profiles);
+    return this.discovery.list(body.profiles, body.only ?? null);
   }
 
   @Post('move')
@@ -143,7 +202,7 @@ export class McpRegistryController {
   @ApiOperation({ operationId: 'moveDiscoveredMcpServers' })
   @ZodResponse({ status: 200, type: McpMoveResultDto })
   move(@Body() body: McpMoveRequestDto): Promise<McpMoveResult> {
-    return this.registry.move(body.keys, body.toGlobal ?? false, body.profiles);
+    return this.registry.move(body.items, body.profiles);
   }
 
   /** The delete-project dialog's "move them to the global list instead". */

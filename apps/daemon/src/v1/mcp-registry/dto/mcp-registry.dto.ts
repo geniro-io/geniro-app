@@ -6,6 +6,8 @@ import {
   McpDiscoverRequestSchema,
   McpMoveRequestSchema,
   McpMoveResultSchema,
+  McpOAuthCallbackQuerySchema,
+  McpOAuthClientRequestSchema,
   McpProjectDisabledRequestSchema,
   McpRegistryListSchema,
   McpRegistryServerSchema,
@@ -13,6 +15,8 @@ import {
   McpServerApproveRequestSchema,
   McpServerEditRequestSchema,
   McpServerRemovedSchema,
+  McpSignInStartSchema,
+  McpSignInStateSchema,
 } from '../mcp-registry.types';
 
 export class McpRegistryListDto extends createZodDto(McpRegistryListSchema) {}
@@ -54,3 +58,15 @@ export class McpProjectDisabledDto extends createZodDto(
 ) {}
 
 export class McpServerRemovedDto extends createZodDto(McpServerRemovedSchema) {}
+
+export class McpSignInStartDto extends createZodDto(McpSignInStartSchema) {}
+
+export class McpSignInStateDto extends createZodDto(McpSignInStateSchema) {}
+
+export class McpOAuthClientRequestDto extends createZodDto(
+  McpOAuthClientRequestSchema,
+) {}
+
+export class McpOAuthCallbackQueryDto extends createZodDto(
+  McpOAuthCallbackQuerySchema,
+) {}

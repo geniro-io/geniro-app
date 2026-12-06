@@ -11115,7 +11115,34 @@ export interface McpDiscoverRequestDto {
      * @memberof McpDiscoverRequestDto
      */
     profiles: Array<MemoryImportPreviewRequestDtoProfilesInner>;
+    /**
+     * 
+     * @type {McpDiscoverRequestDtoOnly}
+     * @memberof McpDiscoverRequestDto
+     */
+    only?: McpDiscoverRequestDtoOnly;
 }
+/**
+ * List only the servers this profile has that are not moved yet
+ * @export
+ * @interface McpDiscoverRequestDtoOnly
+ */
+export interface McpDiscoverRequestDtoOnly {
+    /**
+     * 
+     * @type {AgentKind}
+     * @memberof McpDiscoverRequestDtoOnly
+     */
+    agentKind: AgentKind;
+    /**
+     * 
+     * @type {string}
+     * @memberof McpDiscoverRequestDtoOnly
+     */
+    dir: string | null;
+}
+
+
 /**
  * 
  * @export
@@ -11246,6 +11273,18 @@ export interface McpDiscoveredServer {
      * @memberof McpDiscoveredServer
      */
     nameTaken: boolean;
+    /**
+     * 
+     * @type {string}
+     * @memberof McpDiscoveredServer
+     */
+    inGeniro: string | null;
+    /**
+     * 
+     * @type {string}
+     * @memberof McpDiscoveredServer
+     */
+    renamedFrom: string | null;
 }
 
 
@@ -11334,6 +11373,18 @@ export interface McpDiscoveredSource {
      * @memberof McpDiscoveredSource
      */
     moved: boolean;
+    /**
+     * Names this source in a move
+     * @type {string}
+     * @memberof McpDiscoveredSource
+     */
+    id: string;
+    /**
+     * Moved by default: every profile of a server with no sign-in, only the first profile of each CLI for one signed in or keyed
+     * @type {boolean}
+     * @memberof McpDiscoveredSource
+     */
+    ticked: boolean;
 }
 
 
@@ -11361,14 +11412,39 @@ export interface McpMoveRequestDto {
     profiles: Array<MemoryImportPreviewRequestDtoProfilesInner>;
     /**
      * 
-     * @type {Array<string>}
+     * @type {Array<McpMoveRequestDtoItemsInner>}
      * @memberof McpMoveRequestDto
      */
-    keys: Array<string>;
+    items: Array<McpMoveRequestDtoItemsInner>;
+}
+/**
+ * 
+ * @export
+ * @interface McpMoveRequestDtoItemsInner
+ */
+export interface McpMoveRequestDtoItemsInner {
     /**
-     * Move folder servers to the global list instead of their project
+     * 
+     * @type {string}
+     * @memberof McpMoveRequestDtoItemsInner
+     */
+    key: string;
+    /**
+     * The registry name to move it under; its found name by default
+     * @type {string}
+     * @memberof McpMoveRequestDtoItemsInner
+     */
+    name?: string;
+    /**
+     * The source ids to move and switch off; the ticked ones by default
+     * @type {Array<string>}
+     * @memberof McpMoveRequestDtoItemsInner
+     */
+    sources?: Array<string>;
+    /**
+     * Move a folder server to the global list instead of its project
      * @type {boolean}
-     * @memberof McpMoveRequestDto
+     * @memberof McpMoveRequestDtoItemsInner
      */
     toGlobal?: boolean;
 }
@@ -11440,6 +11516,25 @@ export const McpMovedFromScopeEnum = {
 } as const;
 export type McpMovedFromScopeEnum = typeof McpMovedFromScopeEnum[keyof typeof McpMovedFromScopeEnum];
 
+/**
+ * 
+ * @export
+ * @interface McpOAuthClientRequestDto
+ */
+export interface McpOAuthClientRequestDto {
+    /**
+     * 
+     * @type {string}
+     * @memberof McpOAuthClientRequestDto
+     */
+    clientId: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof McpOAuthClientRequestDto
+     */
+    clientSecret?: string | null;
+}
 /**
  * 
  * @export
@@ -11617,6 +11712,12 @@ export interface McpRegistryServer {
      * @memberof McpRegistryServer
      */
     lastCheckedAt: string | null;
+    /**
+     * Geniro holds a sign-in for the server's current URL
+     * @type {boolean}
+     * @memberof McpRegistryServer
+     */
+    signedIn: boolean;
 }
 
 
@@ -11979,6 +12080,75 @@ export interface McpServerUse {
      */
     totalMs: number | null;
 }
+/**
+ * 
+ * @export
+ * @interface McpSignInStartDto
+ */
+export interface McpSignInStartDto {
+    /**
+     * 
+     * @type {string}
+     * @memberof McpSignInStartDto
+     */
+    signInId: string | null;
+    /**
+     * 
+     * @type {string}
+     * @memberof McpSignInStartDto
+     */
+    authorizeUrl: string | null;
+    /**
+     * The return address Geniro registered
+     * @type {string}
+     * @memberof McpSignInStartDto
+     */
+    redirectUri: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof McpSignInStartDto
+     */
+    clientRequired: string | null;
+}
+/**
+ * 
+ * @export
+ * @interface McpSignInStateDto
+ */
+export interface McpSignInStateDto {
+    /**
+     * 
+     * @type {string}
+     * @memberof McpSignInStateDto
+     */
+    signInId: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof McpSignInStateDto
+     */
+    state: McpSignInStateDtoStateEnum;
+    /**
+     * 
+     * @type {string}
+     * @memberof McpSignInStateDto
+     */
+    error: string | null;
+}
+
+
+/**
+ * @export
+ */
+export const McpSignInStateDtoStateEnum = {
+    Waiting: 'waiting',
+    Done: 'done',
+    Failed: 'failed',
+    Expired: 'expired'
+} as const;
+export type McpSignInStateDtoStateEnum = typeof McpSignInStateDtoStateEnum[keyof typeof McpSignInStateDtoStateEnum];
+
 /**
  * 
  * @export

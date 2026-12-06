@@ -41,6 +41,7 @@ import { McpRegistryService } from './mcp-registry.service';
 import { McpRegistryEventBus } from './mcp-registry-events.bus';
 import { McpSecretsService } from './mcp-secrets.service';
 import { McpServerProcesses } from './mcp-server-processes.service';
+import { McpOAuthService } from './mcp-oauth.service';
 import { McpServerRuntime } from './mcp-server-runtime.service';
 import { McpServerStoreService } from './mcp-server-store.service';
 
@@ -140,6 +141,9 @@ function harness(
     ),
     projectsService,
     events,
+    new McpOAuthService(store, secrets, events, {
+      port: 47615,
+    } as RuntimeInfo),
   );
   runtime.onModuleInit();
   const checks = vi.spyOn(runtime, 'check');
@@ -207,6 +211,19 @@ const NOTION: McpServerInput = {
   enabled: true,
 };
 
+/** Move these candidates with their default (ticked) sources. */
+function moveKeys(
+  service: McpRegistryService,
+  keys: readonly string[],
+  toGlobal: boolean,
+  profiles: CliProfileDirs,
+) {
+  return service.move(
+    keys.map((key) => ({ key, ...(toGlobal ? { toGlobal } : {}) })),
+    profiles,
+  );
+}
+
 describe('McpRegistryService', () => {
   let home: string;
 
@@ -227,7 +244,7 @@ describe('McpRegistryService', () => {
     const before = readFileSync(configFile, 'utf8');
     const { service, discovery, store } = harness(home, []);
 
-    const result = await service.move(
+    const result = await moveKeys(service, 
       [await keyOf(discovery, 'linear')],
       false,
       [],
@@ -270,7 +287,7 @@ describe('McpRegistryService', () => {
     ]);
 
     expect(
-      await service.move([await keyOf(discovery, 'db')], false, []),
+      await moveKeys(service, [await keyOf(discovery, 'db')], false, []),
     ).toEqual({
       moved: ['project/p-1/db'],
       skipped: [],
@@ -293,12 +310,12 @@ describe('McpRegistryService', () => {
     const { service, discovery } = harness(home, []);
     const key = await keyOf(discovery, 'notes');
 
-    const refused = await service.move([key], false, []);
+    const refused = await moveKeys(service, [key], false, []);
     expect(refused.moved).toEqual([]);
     expect(refused.skipped).toEqual([
       { key, reason: expect.stringContaining('no Geniro project') },
     ]);
-    expect(await service.move([key], true, [])).toEqual({
+    expect(await moveKeys(service, [key], true, [])).toEqual({
       moved: ['global/notes'],
       skipped: [],
     });
@@ -315,7 +332,7 @@ describe('McpRegistryService', () => {
       },
     });
     const { service, discovery, keychain } = harness(home, []);
-    await service.move([await keyOf(discovery, 'linear')], false, []);
+    await moveKeys(service, [await keyOf(discovery, 'linear')], false, []);
 
     const server = await service.copySecrets(null, 'linear');
 
@@ -362,7 +379,7 @@ describe('McpRegistryService', () => {
       },
     });
     const { service, discovery } = harness(home, []);
-    await service.move([await keyOf(discovery, 'linear')], false, []);
+    await moveKeys(service, [await keyOf(discovery, 'linear')], false, []);
 
     await expect(service.copySecrets(null, 'linear')).rejects.toMatchObject({
       errorCode: 'MCP_SECRETS_NOT_FOUND',
@@ -380,7 +397,7 @@ describe('McpRegistryService', () => {
       },
     });
     const { service, discovery, cursorSources } = harness(home, []);
-    await service.move([await keyOf(discovery, 'linear')], false, []);
+    await moveKeys(service, [await keyOf(discovery, 'linear')], false, []);
     cursorSources.push({
       scope: 'user',
       folder: null,
@@ -509,7 +526,7 @@ describe('McpRegistryService', () => {
     );
     const workProfile = [{ agentKind: 'claude' as const, dir: work }];
     const { service, discovery, keychain } = harness(home, []);
-    await service.move(
+    await moveKeys(service, 
       [await keyOf(discovery, 'linear', workProfile)],
       false,
       workProfile,
@@ -544,12 +561,12 @@ describe('McpRegistryService', () => {
     const workProfile = [{ agentKind: 'claude' as const, dir: work }];
     const { service, discovery, store } = harness(home, []);
     const key = await keyOf(discovery, 'linear');
-    expect(await service.move([key], false, [])).toEqual({
+    expect(await moveKeys(service, [key], false, [])).toEqual({
       moved: ['global/linear'],
       skipped: [],
     });
 
-    expect(await service.move([key], false, workProfile)).toEqual({
+    expect(await moveKeys(service, [key], false, workProfile)).toEqual({
       moved: ['global/linear'],
       skipped: [],
     });
@@ -592,12 +609,12 @@ describe('McpRegistryService', () => {
     const workProfile = [{ agentKind: 'claude' as const, dir: work }];
     const { service, discovery, store } = harness(home, []);
     const key = await keyOf(discovery, 'linear');
-    await service.move([key], false, []);
+    await moveKeys(service, [key], false, []);
     vi.spyOn(store.files(null), 'update').mockRejectedValueOnce(
       new ConflictException('MCP_SERVER_CHANGED', 'MCP server linear changed'),
     );
 
-    expect(await service.move([key], false, workProfile)).toEqual({
+    expect(await moveKeys(service, [key], false, workProfile)).toEqual({
       moved: [],
       skipped: [{ key, reason: 'MCP server linear changed' }],
     });
@@ -619,7 +636,7 @@ describe('McpRegistryService', () => {
     });
     const key = await keyOf(discovery, 'linear');
 
-    expect(await service.move([key], false, [])).toEqual({
+    expect(await moveKeys(service, [key], false, [])).toEqual({
       moved: [],
       skipped: [{ key, reason: 'linear is already in your list' }],
     });
@@ -781,7 +798,7 @@ describe('McpRegistryService', () => {
     const { service, discovery, store } = harness(home, []);
     const key = await keyOf(discovery, 'tool');
 
-    expect(await service.move([key], false, [])).toEqual({
+    expect(await moveKeys(service, [key], false, [])).toEqual({
       moved: [],
       skipped: [{ key, reason: expect.stringContaining('key') }],
     });
@@ -802,7 +819,7 @@ describe('McpRegistryService', () => {
     const { service, discovery, store } = harness(home, []);
     const brokenKey = await keyOf(discovery, 'broken');
 
-    const result = await service.move(
+    const result = await moveKeys(service, 
       [brokenKey, await keyOf(discovery, 'linear')],
       false,
       [],

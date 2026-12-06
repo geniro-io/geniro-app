@@ -7,11 +7,13 @@ import type { KeychainCommandRunner } from '../agents/utils/keychain-store';
 import { runManagedCommand } from '../agents/utils/managed-command';
 import { AppSettingsModule } from '../app-settings/app-settings.module';
 import { ProjectsModule } from '../projects/projects.module';
+import { McpOAuthCallbackController } from './controllers/mcp-oauth-callback.controller';
 import { McpRegistryController } from './controllers/mcp-registry.controller';
 import { MCP_REGISTRY_COMMAND_RUNNER } from './mcp-registry.types';
 import { McpClientPool } from './services/mcp-client-pool.service';
 import { McpDiscoveryService } from './services/mcp-discovery.service';
 import { McpGatewayService } from './services/mcp-gateway.service';
+import { McpOAuthService } from './services/mcp-oauth.service';
 import { McpRegistryService } from './services/mcp-registry.service';
 import { McpRegistryEventBus } from './services/mcp-registry-events.bus';
 import { McpSecretsService } from './services/mcp-secrets.service';
@@ -28,7 +30,7 @@ import { McpServerStoreService } from './services/mcp-server-store.service';
  */
 @Module({
   imports: [AgentsModule, ProjectsModule, AppSettingsModule],
-  controllers: [McpRegistryController],
+  controllers: [McpRegistryController, McpOAuthCallbackController],
   providers: [
     DesktopOnlyGuard,
     {
@@ -50,6 +52,7 @@ import { McpServerStoreService } from './services/mcp-server-store.service';
     McpDiscoveryService,
     McpServerProcesses,
     McpClientPool,
+    McpOAuthService,
     McpServerRuntime,
     McpRegistryService,
     McpGatewayService,

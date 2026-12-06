@@ -15,6 +15,7 @@ import { ProjectEventBus } from '../../projects/services/project-events.bus';
 import { ProjectsService } from '../../projects/services/projects.service';
 import type {
   CliProfileDirs,
+  McpMoveItem,
   McpMoveResult,
   McpRegistryServer,
   McpServerFile,
@@ -93,6 +94,13 @@ export class McpRegistryService implements OnModuleInit, OnModuleDestroy {
           ? []
           : await this.projects.mcpRegistryDisabled(projectId),
     };
+  }
+
+  async get(projectId: string | null, name: string): Promise<McpRegistryServer> {
+    return this.wire(
+      projectId,
+      await this.store.files(projectId).getOrThrow(name),
+    );
   }
 
   /** Add saves the approved copy of exactly this file: the user wrote it. */
@@ -221,20 +229,35 @@ export class McpRegistryService implements OnModuleInit, OnModuleDestroy {
   /**
    * Write each found server as a registry file — into the project whose folder
    * it came from, or the global list — approved as shown (Move approves the
-   * command it showed). The CLI's own config is never touched.
+   * command it showed). Only the chosen sources (by default the ticked ones)
+   * go into `movedFrom`, so only their CLI copies are ever switched off; a
+   * server already in Geniro with this definition just gains them. The CLI's
+   * own config is never touched.
    */
   async move(
-    keys: readonly string[],
-    toGlobal: boolean,
+    items: readonly McpMoveItem[],
     profiles: CliProfileDirs,
   ): Promise<McpMoveResult> {
     const { candidates } = await this.discovery.candidates(profiles);
     const result: McpMoveResult = { moved: [], skipped: [] };
     const reached: { projectId: string | null; name: string }[] = [];
-    for (const key of keys) {
+    for (const item of items) {
+      const { key } = item;
+      const toGlobal = item.toGlobal ?? false;
       const candidate = candidates.find((c) => c.key === key && !c.moved);
       if (candidate === undefined) {
         result.skipped.push({ key, reason: 'No such server is left to move' });
+        continue;
+      }
+      const chosen = candidate.sources.filter(
+        (source) =>
+          !source.moved &&
+          (item.sources === undefined
+            ? source.ticked
+            : item.sources.includes(source.id)),
+      );
+      if (chosen.length === 0) {
+        result.skipped.push({ key, reason: 'No profile of it is ticked' });
         continue;
       }
       if (candidate.blocked !== null) {
@@ -251,29 +274,37 @@ export class McpRegistryService implements OnModuleInit, OnModuleDestroy {
       }
       const projectId = toGlobal ? null : candidate.projectId;
       const files = this.store.files(projectId);
-      const movedFrom = candidate.sources.map((source) => ({
+      const movedFrom = chosen.map((source) => ({
         cli: source.cli,
         profile: source.profile,
         scope: source.scope,
         folder: source.folder,
         name: source.name,
       }));
-      const existing = await files.get(candidate.name);
+      const sameServer =
+        item.name === undefined &&
+        candidate.inGeniro !== null &&
+        candidate.inGeniro === mcpServerId(projectId, candidate.inGeniroName ?? '')
+          ? candidate.inGeniroName
+          : null;
+      const name = sameServer ?? item.name ?? candidate.name;
+      const existing = await files.get(name);
       if (existing !== null) {
         const own = new Set((existing.value?.movedFrom ?? []).map(movedKey));
         if (
           existing.value === null ||
-          !movedFrom.some((from) => own.has(movedKey(from)))
+          (sameServer === null &&
+            !candidate.sources.some((from) => own.has(movedKey(from))))
         ) {
           result.skipped.push({
             key,
-            reason: `${candidate.name} is already in your list`,
+            reason: `${name} is already in your list`,
           });
           continue;
         }
         const server = existing.value;
         try {
-          await files.update(candidate.name, existing.hash, (text) =>
+          await files.update(name, existing.hash, (text) =>
             mcpServerFileText(
               {
                 ...server,
@@ -295,18 +326,18 @@ export class McpRegistryService implements OnModuleInit, OnModuleDestroy {
           result.skipped.push({ key, reason: error.message });
           continue;
         }
-        result.moved.push(mcpServerId(projectId, candidate.name));
-        reached.push({ projectId, name: candidate.name });
+        result.moved.push(mcpServerId(projectId, name));
+        reached.push({ projectId, name });
         continue;
       }
       const file = registryFileOf(
-        candidate.name,
+        name,
         candidate.definition,
         candidate.signIn,
         movedFrom,
       );
       try {
-        await files.write(candidate.name, mcpServerFileText(file), {
+        await files.write(name, mcpServerFileText(file), {
           baseHash: null,
           approve: true,
         });
@@ -317,8 +348,8 @@ export class McpRegistryService implements OnModuleInit, OnModuleDestroy {
         result.skipped.push({ key, reason: error.message });
         continue;
       }
-      result.moved.push(mcpServerId(projectId, candidate.name));
-      reached.push({ projectId, name: candidate.name });
+      result.moved.push(mcpServerId(projectId, name));
+      reached.push({ projectId, name });
     }
     for (const server of reached) {
       this.checkMoved(server.projectId, server.name);
@@ -460,7 +491,7 @@ export class McpRegistryService implements OnModuleInit, OnModuleDestroy {
       name: stored.key,
       kind: server?.kind ?? null,
       target: server === null ? null : targetOf(server),
-      signIn: server === null ? null : signInOf(server),
+      signIn: server === null ? null : signInLabelOf(server, state.status),
       approval: stored.state,
       hash: stored.hash,
       text: stored.text,
@@ -468,9 +499,22 @@ export class McpRegistryService implements OnModuleInit, OnModuleDestroy {
       secretNames:
         server === null ? { env: [], headers: [] } : secretNamesOf(server),
       movedFrom: server?.movedFrom ?? [],
+      signedIn: await this.runtime.signedIn(projectId, stored),
       ...this.runtime.rowFields(state, server),
     };
   }
+}
+
+/** A server moved with an unknown sign-in reads as what its connection showed. */
+function signInLabelOf(
+  server: McpServerFile,
+  status: McpRegistryServer['status'],
+): McpRegistryServer['signIn'] {
+  const label = signInOf(server);
+  if (label !== 'unknown') {
+    return label;
+  }
+  return status === 'ready' ? 'none' : status === 'needs_sign_in' ? 'oauth' : label;
 }
 
 /** The file for an Add or an Edit, and the secret values that go to the Keychain. */

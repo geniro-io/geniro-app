@@ -200,8 +200,10 @@ export function registryFileOf(
   };
 }
 
-/** Stable for one URL, or one command line. */
-export function discoveredKeyOf(definition: CliMcpDefinition): string {
+/** Stable for one URL, or one command line — a CLI's definition or a registry file alike. */
+export function discoveredKeyOf(
+  definition: Pick<CliMcpDefinition, 'kind' | 'url' | 'command' | 'args'>,
+): string {
   const identity =
     definition.kind === 'remote'
       ? `remote ${(definition.url ?? '').replace(/\/+$/, '')}`

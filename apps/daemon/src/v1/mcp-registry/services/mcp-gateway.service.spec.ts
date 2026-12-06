@@ -28,6 +28,7 @@ import {
 import { McpRegistryEventBus } from './mcp-registry-events.bus';
 import { McpSecretsService } from './mcp-secrets.service';
 import { McpServerProcesses } from './mcp-server-processes.service';
+import { McpOAuthService } from './mcp-oauth.service';
 import { McpServerRuntime } from './mcp-server-runtime.service';
 import { McpServerStoreService } from './mcp-server-store.service';
 
@@ -92,12 +93,16 @@ function harness(folders: Record<string, string> = {}): Harness {
     { version: 'test' } as RuntimeInfo,
   );
   pools.push(pool);
+  const secrets = new McpSecretsService(fakeKeychain().run);
   const runtime = new McpServerRuntime(
     store,
-    new McpSecretsService(fakeKeychain().run),
+    secrets,
     pool,
     projects,
     events,
+    new McpOAuthService(store, secrets, events, {
+      port: 47615,
+    } as RuntimeInfo),
   );
   const directory = new McpGatewayDirectory();
   const gateway = new McpGatewayService(directory, store, runtime, projects);

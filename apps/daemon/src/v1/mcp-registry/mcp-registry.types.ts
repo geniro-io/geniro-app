@@ -107,9 +107,35 @@ export const McpServerFileSchema = z
   });
 export type McpServerFile = z.infer<typeof McpServerFileSchema>;
 
+/** Tokens Geniro's own sign-in got, bound to the server URL they were issued for. */
+export interface McpOAuthTokens {
+  accessToken: string;
+  refreshToken?: string;
+  /** Epoch ms; absent when the server named no lifetime. */
+  expiresAt?: number;
+  scope?: string;
+  /** The server URL the tokens were issued for: a changed URL needs a new sign-in. */
+  resource: string;
+}
+
+export const MCP_OAUTH_CLIENT_KINDS = ['cimd', 'dcr', 'manual'] as const;
+
+/** How Geniro is known to the server's authorization server. */
+export interface McpOAuthClient {
+  via: (typeof MCP_OAUTH_CLIENT_KINDS)[number];
+  clientId: string;
+  clientSecret?: string;
+  /** The return address it was registered with; a changed daemon port registers again. */
+  redirectUri: string;
+  /** The authorization server it belongs to; null for a manual client, which serves any. */
+  issuer: string | null;
+}
+
 /** What the Keychain item of one server holds, base64 of this JSON. */
 export interface McpSecretBundle {
   secrets?: { env?: Record<string, string>; headers?: Record<string, string> };
+  tokens?: McpOAuthTokens;
+  client?: McpOAuthClient;
 }
 
 export const MCP_APPROVALS = [
@@ -163,6 +189,9 @@ export const McpRegistryServerSchema = z
       .string()
       .nullable()
       .describe('When it was last reached, or failed to be'),
+    signedIn: z
+      .boolean()
+      .describe("Geniro holds a sign-in for the server's current URL"),
   })
   .meta({ id: 'McpRegistryServer' });
 export type McpRegistryServer = z.infer<typeof McpRegistryServerSchema>;
@@ -186,6 +215,12 @@ export const McpDiscoveredSourceSchema = z
     name: z.string(),
     file: z.string().nullable(),
     moved: z.boolean().describe('A registry file already names this source'),
+    id: z.string().describe('Names this source in a move'),
+    ticked: z
+      .boolean()
+      .describe(
+        'Moved by default: every profile of a server with no sign-in, only the first profile of each CLI for one signed in or keyed',
+      ),
   })
   .meta({ id: 'McpDiscoveredSource' });
 export type McpDiscoveredSource = z.infer<typeof McpDiscoveredSourceSchema>;
@@ -210,6 +245,18 @@ export const McpDiscoveredServerSchema = z
     nameTaken: z
       .boolean()
       .describe('Its destination list already has the name'),
+    inGeniro: z
+      .string()
+      .nullable()
+      .describe(
+        'The registry id of a server in its destination with this same URL or command line; a move adds its sources there',
+      ),
+    renamedFrom: z
+      .string()
+      .nullable()
+      .describe(
+        'The name another server of the same list was found under; this one moves under its own name',
+      ),
   })
   .meta({ id: 'McpDiscoveredServer' });
 export type McpDiscoveredServer = z.infer<typeof McpDiscoveredServerSchema>;
@@ -231,19 +278,48 @@ export const McpDiscoveredListSchema = z.object({
 });
 export type McpDiscoveredList = z.infer<typeof McpDiscoveredListSchema>;
 
-export const McpDiscoverRequestSchema = z.object({
-  profiles: CliProfileDirsSchema,
+const McpProfileFilterSchema = z.strictObject({
+  agentKind: AgentKindSchema,
+  dir: z
+    .string()
+    .min(1)
+    .max(4096)
+    .nullable()
+    .describe("The profile's folder; null for the CLI's default profile"),
 });
 
-export const McpMoveRequestSchema = z.object({
+export const McpDiscoverRequestSchema = z.object({
   profiles: CliProfileDirsSchema,
-  keys: z.array(z.string().min(1).max(200)).min(1).max(200),
+  only: McpProfileFilterSchema.optional().describe(
+    'List only the servers this profile has that are not moved yet',
+  ),
+});
+
+export const McpMoveItemSchema = z.strictObject({
+  key: z.string().min(1).max(200),
+  name: z
+    .string()
+    .min(1)
+    .max(MCP_SERVER_NAME_MAX)
+    .optional()
+    .describe('The registry name to move it under; its found name by default'),
+  sources: z
+    .array(z.string().min(1).max(8192))
+    .max(500)
+    .optional()
+    .describe(
+      'The source ids to move and switch off; the ticked ones by default',
+    ),
   toGlobal: z
     .boolean()
     .optional()
-    .describe(
-      'Move folder servers to the global list instead of their project',
-    ),
+    .describe('Move a folder server to the global list instead of its project'),
+});
+export type McpMoveItem = z.infer<typeof McpMoveItemSchema>;
+
+export const McpMoveRequestSchema = z.object({
+  profiles: CliProfileDirsSchema,
+  items: z.array(McpMoveItemSchema).min(1).max(200),
 });
 
 export const McpMoveResultSchema = z.object({
@@ -292,6 +368,48 @@ export const McpProjectDisabledRequestSchema = z.object({
 });
 
 export const McpServerRemovedSchema = z.object({ removed: z.boolean() });
+
+export const McpSignInStartSchema = z.object({
+  signInId: z.string().nullable(),
+  authorizeUrl: z
+    .string()
+    .nullable()
+    .describe("The authorization server's page, opened in the user's browser"),
+  redirectUri: z.string().describe('The return address Geniro registered'),
+  clientRequired: z
+    .string()
+    .nullable()
+    .describe(
+      'Why a client id must be entered by hand first; null when sign-in started',
+    ),
+});
+export type McpSignInStart = z.infer<typeof McpSignInStartSchema>;
+
+export const MCP_SIGN_IN_STATES = [
+  'waiting',
+  'done',
+  'failed',
+  'expired',
+] as const;
+
+export const McpSignInStateSchema = z.object({
+  signInId: z.string(),
+  state: z.enum(MCP_SIGN_IN_STATES),
+  error: z.string().nullable(),
+});
+export type McpSignInState = z.infer<typeof McpSignInStateSchema>;
+
+export const McpOAuthClientRequestSchema = z.strictObject({
+  clientId: z.string().trim().min(1).max(2048),
+  clientSecret: z.string().min(1).max(4096).nullable().optional(),
+});
+
+export const McpOAuthCallbackQuerySchema = z.object({
+  state: z.string().max(256).optional(),
+  code: z.string().max(4096).optional(),
+  error: z.string().max(256).optional(),
+  error_description: z.string().max(1024).optional(),
+});
 
 /** The DI token of the command runner the Keychain writes go through. */
 export const MCP_REGISTRY_COMMAND_RUNNER = Symbol(

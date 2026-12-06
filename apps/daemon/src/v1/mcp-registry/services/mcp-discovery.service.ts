@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto';
 import { realpath } from 'node:fs/promises';
+import { basename } from 'node:path';
 
 import { Injectable } from '@nestjs/common';
 
@@ -29,7 +30,7 @@ import {
   readCliMcpDefinition,
   registryNameOf,
 } from '../utils/mcp-cli-definition';
-import { McpServerStoreService } from './mcp-server-store.service';
+import { mcpServerId, McpServerStoreService } from './mcp-server-store.service';
 
 /** One server found in the CLIs' configs, with its definition for a move. */
 export interface McpCandidate extends McpDiscoveredServer {
@@ -37,6 +38,14 @@ export interface McpCandidate extends McpDiscoveredServer {
   /** Each source's own definition, for Copy key to read its values. */
   definitions: { source: McpDiscoveredSource; definition: CliMcpDefinition }[];
   moved: boolean;
+  /** The name of the registry server `inGeniro` names. */
+  inGeniroName: string | null;
+}
+
+/** Which profile's servers to list: those it has that are not moved yet. */
+export interface McpProfileFilter {
+  agentKind: AgentKind;
+  dir: string | null;
 }
 
 /**
@@ -53,14 +62,36 @@ export class McpDiscoveryService {
     private readonly settings: AppSettingsSnapshotService,
   ) {}
 
-  async list(profiles: CliProfileDirs): Promise<McpDiscoveredList> {
-    const { candidates, unreadable } = await this.candidates(profiles);
+  async list(
+    profiles: CliProfileDirs,
+    only: McpProfileFilter | null = null,
+  ): Promise<McpDiscoveredList> {
+    const { candidates, unreadable } = await this.candidates(
+      only === null || only.dir === null
+        ? profiles
+        : [...profiles, { agentKind: only.agentKind, dir: only.dir }],
+    );
     return {
       servers: candidates
-        .filter((candidate) => !candidate.moved)
+        .filter(
+          (candidate) =>
+            !candidate.moved &&
+            (only === null ||
+              candidate.sources.some(
+                (source) =>
+                  !source.moved &&
+                  source.cli === only.agentKind &&
+                  source.profile === only.dir,
+              )),
+        )
         .map(
-          ({ definition: _d, definitions: _ds, moved: _m, ...server }) =>
-            server,
+          ({
+            definition: _d,
+            definitions: _ds,
+            moved: _m,
+            inGeniroName: _n,
+            ...server
+          }) => server,
         ),
       unreadable,
     };
@@ -147,7 +178,7 @@ export class McpDiscoveryService {
     for (const project of projects) {
       byFolder.set(project.folder, project);
     }
-    const moved = await this.movedSources();
+    const { moved, servers: registered } = await this.registered();
     const groups = new Map<string, typeof found>();
     for (const entry of dedupeSources(found)) {
       const key = discoveredKeyOf(entry.definition);
@@ -193,15 +224,25 @@ export class McpDiscoveryService {
             ? 'no_project'
             : 'project';
       const secrets = literalSecretsOf(first.definition);
+      const signIn = cliSignInOf(
+        first.definition,
+        entries.some((entry) => entry.needsSignIn),
+      );
+      tickSources(sources, signIn === 'none');
+      const identity = discoveredKeyOf(first.definition);
+      const same =
+        destination === 'no_project'
+          ? undefined
+          : registered.find(
+              (server) =>
+                server.projectId === projectId && server.identity === identity,
+            );
       candidates.push({
         key,
         name,
         kind: first.definition.kind,
         target: displayTargetOf(first.definition),
-        signIn: cliSignInOf(
-          first.definition,
-          entries.some((entry) => entry.needsSignIn),
-        ),
+        signIn,
         secretCount:
           Object.keys(secrets.env).length + Object.keys(secrets.headers).length,
         sources,
@@ -212,32 +253,127 @@ export class McpDiscoveryService {
         blocked: blockedReasonOf(first.definition),
         nameTaken:
           destination !== 'no_project' &&
+          same === undefined &&
           !sources.some((source) => source.moved) &&
-          (await this.store.files(projectId).get(name)) !== null,
+          registered.some(
+            (server) => server.projectId === projectId && server.name === name,
+          ),
+        inGeniro:
+          same === undefined ? null : mcpServerId(projectId, same.name),
+        inGeniroName: same?.name ?? null,
+        renamedFrom: null,
         definition: first.definition,
         definitions: entries,
         moved: sources.every((source) => source.moved),
       });
     }
-    candidates.sort((a, b) => a.name.localeCompare(b.name));
+    candidates.sort(
+      (a, b) =>
+        a.name.localeCompare(b.name) ||
+        Number(hasDefaultProfile(b)) - Number(hasDefaultProfile(a)),
+    );
+    renameClashes(candidates);
     return { candidates, unreadable };
   }
 
-  /** Every CLI source a registry file says it was moved from, global and every project. */
-  private async movedSources(): Promise<Set<string>> {
+  /**
+   * Every CLI source a registry file says it was moved from, and each
+   * registry server's list, name and URL-or-command identity.
+   */
+  private async registered(): Promise<{
+    moved: Set<string>;
+    servers: { projectId: string | null; name: string; identity: string }[];
+  }> {
     const projects = await this.projects.listAll();
+    const scopes = [null, ...projects.map((project) => project.id)];
     const lists = await Promise.all(
-      [null, ...projects.map((project) => project.id)].map((projectId) =>
-        this.store.files(projectId).list(),
-      ),
+      scopes.map((projectId) => this.store.files(projectId).list()),
     );
-    const keys = new Set<string>();
-    for (const stored of lists.flat()) {
-      for (const from of stored.value?.movedFrom ?? []) {
-        keys.add(movedKey(from));
+    const moved = new Set<string>();
+    const servers: {
+      projectId: string | null;
+      name: string;
+      identity: string;
+    }[] = [];
+    lists.forEach((list, index) => {
+      for (const stored of list) {
+        for (const from of stored.value?.movedFrom ?? []) {
+          moved.add(movedKey(from));
+        }
+        servers.push({
+          projectId: scopes[index] ?? null,
+          name: stored.key,
+          identity:
+            stored.value === null ? '' : discoveredKeyOf(stored.value),
+        });
       }
+    });
+    return { moved, servers };
+  }
+}
+
+/**
+ * The sources a move takes by default: all of a server with no sign-in; for
+ * one signed in or keyed, only each CLI's first profile not yet moved (the
+ * default profile first) — another profile may hold another account, so its
+ * CLI copy stays until the user ticks it.
+ */
+function tickSources(sources: McpDiscoveredSource[], every: boolean): void {
+  const firstProfile = new Map<AgentKind, string | null>();
+  for (const source of [...sources].sort(
+    (a, b) => Number(a.profile !== null) - Number(b.profile !== null),
+  )) {
+    if (!source.moved && !firstProfile.has(source.cli)) {
+      firstProfile.set(source.cli, source.profile);
     }
-    return keys;
+  }
+  for (const source of sources) {
+    source.ticked =
+      !source.moved &&
+      (every || firstProfile.get(source.cli) === source.profile);
+  }
+}
+
+function hasDefaultProfile(candidate: McpCandidate): boolean {
+  return candidate.sources.some((source) => source.profile === null);
+}
+
+/**
+ * One name with different definitions in one list: the first keeps it, each
+ * other moves under `<name>-<profile>`.
+ */
+function renameClashes(candidates: McpCandidate[]): void {
+  const taken = new Set<string>();
+  const listOf = (candidate: McpCandidate): string =>
+    candidate.destination === 'no_project'
+      ? `folder ${candidate.folder ?? ''}`
+      : (candidate.projectId ?? 'global');
+  for (const candidate of candidates) {
+    if (candidate.moved) {
+      continue;
+    }
+    const list = listOf(candidate);
+    const own = candidate.inGeniroName ?? candidate.name;
+    if (!taken.has(`${list}\n${own}`)) {
+      taken.add(`${list}\n${own}`);
+      continue;
+    }
+    const source =
+      candidate.sources.find((s) => !s.moved) ?? candidate.sources[0];
+    const label =
+      source?.profileName ??
+      (source?.profile ? basename(source.profile) : null) ??
+      source?.cli ??
+      'other';
+    let renamed = registryNameOf(`${candidate.name}-${label}`);
+    for (let n = 2; taken.has(`${list}\n${renamed}`); n += 1) {
+      renamed = registryNameOf(`${candidate.name}-${label}-${n}`);
+    }
+    taken.add(`${list}\n${renamed}`);
+    candidate.renamedFrom = candidate.name;
+    candidate.name = renamed;
+    candidate.inGeniro = null;
+    candidate.inGeniroName = null;
   }
 }
 
@@ -255,6 +391,14 @@ function sourceOf(
     name: source.name,
     file: source.file,
     moved: false,
+    id: movedKey({
+      cli,
+      profile: profile.dir,
+      scope: source.scope,
+      folder: source.folder,
+      name: source.name,
+    }),
+    ticked: false,
   };
 }
 

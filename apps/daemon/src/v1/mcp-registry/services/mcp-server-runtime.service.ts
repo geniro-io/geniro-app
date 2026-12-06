@@ -24,6 +24,7 @@ import {
   type McpConnectionOutcome,
   type McpServerLaunch,
 } from './mcp-client-pool.service';
+import { McpOAuthService, tokenDigest } from './mcp-oauth.service';
 import { McpRegistryEventBus } from './mcp-registry-events.bus';
 import { McpSecretsService } from './mcp-secrets.service';
 import {
@@ -100,15 +101,20 @@ export class McpServerRuntime implements OnModuleInit, OnModuleDestroy {
     private readonly pool: McpClientPool,
     private readonly projects: ProjectsService,
     private readonly events: McpRegistryEventBus,
+    private readonly oauth: McpOAuthService,
   ) {}
 
   onModuleInit(): void {
     this.changes = this.events
       .allChanges()
       .subscribe(() => this.bundles.clear());
-    this.stopOutcomes = this.pool.onOutcome((id) =>
-      this.events.publish({ scope: scopeOfId(id) }),
-    );
+    this.stopOutcomes = this.pool.onOutcome((id) => {
+      this.events.publish({ scope: scopeOfId(id) });
+      if (this.pool.lastOutcome(id)?.unauthorized === true) {
+        const { projectId, name } = partsOfId(id);
+        void this.oauth.settleAuth(projectId, name, 'oauth').catch(() => undefined);
+      }
+    });
   }
 
   onModuleDestroy(): void {
@@ -155,22 +161,57 @@ export class McpServerRuntime implements OnModuleInit, OnModuleDestroy {
         null,
       );
     }
-    if (server.auth === 'oauth') {
-      return this.state('needs_sign_in', null, [], null, null);
+    const signIn =
+      server.auth === 'oauth'
+        ? this.oauth.signInProblem(id, server, bundle)
+        : null;
+    if (signIn?.final === true) {
+      return this.state('needs_sign_in', signIn.detail, [], null, null);
     }
     const revision = revisionOf(id, stored, bundle);
     const outcome = this.pool.lastOutcome(id);
     const current = outcome?.revision === revision ? outcome : null;
-    const inventory = this.inventories.get(id);
+    const inventory =
+      current?.ok === true && this.inventories.get(id)?.revision === revision
+        ? this.inventories.get(id)!.inventory
+        : null;
+    if (current?.unauthorized === true) {
+      if (server.auth !== 'oauth') {
+        return this.state(
+          'needs_sign_in',
+          'The server asks for a sign-in',
+          [],
+          current,
+          null,
+        );
+      }
+      const token = bundle?.tokens?.accessToken;
+      if (token !== undefined) {
+        this.oauth.markRejected(id, token);
+      }
+    }
+    if (signIn !== null) {
+      return this.state('failed', signIn.detail, [], current, inventory);
+    }
     return this.state(
       current === null ? 'not_checked' : current.ok ? 'ready' : 'failed',
       current?.error ?? null,
       [],
       current,
-      current?.ok === true && inventory?.revision === revision
-        ? inventory.inventory
-        : null,
+      inventory,
     );
+  }
+
+  /** Whether Geniro holds a sign-in for the server's current URL. */
+  async signedIn(projectId: string | null, stored: StoredMcpServer): Promise<boolean> {
+    const server = stored.value;
+    if (server === null || server.kind !== 'remote' || server.auth !== 'oauth') {
+      return false;
+    }
+    const id = mcpServerId(projectId, stored.key);
+    const bundle = await this.bundleOf(id, server);
+    const problem = this.oauth.signInProblem(id, server, bundle);
+    return problem === null || !problem.final;
   }
 
   /** How to reach a server for a turn in `folder`, or why it cannot be. */
@@ -192,14 +233,21 @@ export class McpServerRuntime implements OnModuleInit, OnModuleDestroy {
     const bundle = await this.bundleOf(id, server);
     const revision = revisionOf(id, stored, bundle);
     if (server.kind === 'remote') {
+      const headers = valuesOf(server.headers, bundle?.secrets?.headers);
+      let key = revision;
+      if (server.auth === 'oauth') {
+        const token = await this.oauth.accessToken(id, server, bundle);
+        headers.Authorization = `Bearer ${token}`;
+        key = `${revision}\u0000${tokenDigest(token)}`;
+      }
       return {
         id,
         revision,
-        key: revision,
+        key,
         remote: {
           url: server.url ?? '',
           transport: server.transport ?? 'auto',
-          headers: valuesOf(server.headers, bundle?.secrets?.headers),
+          headers,
         },
       };
     }
@@ -320,6 +368,7 @@ export class McpServerRuntime implements OnModuleInit, OnModuleDestroy {
   /** Forget a removed server's clients and outcome. */
   forget(id: string): void {
     this.pool.forget(id);
+    this.oauth.forget(id);
     this.inventories.delete(id);
     this.toolLists.delete(id);
     this.bundles.delete(id);
@@ -331,7 +380,7 @@ export class McpServerRuntime implements OnModuleInit, OnModuleDestroy {
     fresh = false,
   ): Promise<McpSecretBundle | null> {
     const names = secretNamesOf(server);
-    if (names.env.length + names.headers.length === 0) {
+    if (names.env.length + names.headers.length === 0 && server.auth !== 'oauth') {
       return Promise.resolve(null);
     }
     const cached = this.bundles.get(id);
@@ -356,6 +405,14 @@ export class McpServerRuntime implements OnModuleInit, OnModuleDestroy {
   ): McpServerState {
     return { status, detail, secretsMissing, outcome, inventory };
   }
+}
+
+/** The list and the name of a server id. */
+function partsOfId(id: string): { projectId: string | null; name: string } {
+  const parts = id.split('/');
+  return parts[0] === 'project'
+    ? { projectId: parts[1] ?? null, name: parts.slice(2).join('/') }
+    : { projectId: null, name: parts.slice(1).join('/') };
 }
 
 /** `global`, or the project id, of a server id. */

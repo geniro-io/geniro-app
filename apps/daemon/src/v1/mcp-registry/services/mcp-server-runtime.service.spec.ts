@@ -23,6 +23,7 @@ import { McpClientPool } from './mcp-client-pool.service';
 import { McpRegistryEventBus } from './mcp-registry-events.bus';
 import { McpSecretsService } from './mcp-secrets.service';
 import { McpServerProcesses } from './mcp-server-processes.service';
+import { McpOAuthService } from './mcp-oauth.service';
 import { McpServerRuntime } from './mcp-server-runtime.service';
 import { mcpServerId, McpServerStoreService } from './mcp-server-store.service';
 
@@ -79,7 +80,16 @@ function harness(folders: Record<string, string> = {}): Harness {
     { version: 'test' } as RuntimeInfo,
   );
   pools.push(pool);
-  const runtime = new McpServerRuntime(store, secrets, pool, projects, events);
+  const runtime = new McpServerRuntime(
+    store,
+    secrets,
+    pool,
+    projects,
+    events,
+    new McpOAuthService(store, secrets, events, {
+      port: 47615,
+    } as RuntimeInfo),
+  );
   runtime.onModuleInit();
   runtimes.push(runtime);
   return { store, secrets, keychain, events, runtime };

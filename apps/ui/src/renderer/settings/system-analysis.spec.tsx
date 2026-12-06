@@ -115,7 +115,7 @@ function digestThread(
 }
 
 function runOf(id: string, createdAt: string): CommandCenterCardRun {
-  return { id, createdAt, title: id } as unknown as CommandCenterCardRun;
+  return { id, createdAt, title: id } as CommandCenterCardRun;
 }
 
 function analysisRow(

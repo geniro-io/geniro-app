@@ -6,6 +6,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import type * as remoteRemoteSessionModule from '../remote/remote-session';
 import { CHAT_AGENT_KEY } from './agent-activity';
 import { ChatHeader } from './chat-header';
+import { systemChatActions } from './system-chat-actions';
 
 const remote = vi.hoisted(() => ({ value: false }));
 
@@ -1158,6 +1159,122 @@ describe('ChatHeader — the phone sheet and the desktop header’s changes', ()
 
     expect(el.querySelector('button[aria-label="Changes"]')).toBeNull();
     expect(el.textContent).not.toContain('Changes 2');
+  });
+});
+
+describe('ChatHeader — a system chat’s own actions', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  const handlers = () => ({
+    onNewAnalysis: vi.fn<() => void>(),
+    onNewSystemAnalysis: vi.fn<() => void>(),
+    onStartOver: vi.fn<() => void>(),
+  });
+
+  const sheetRow = (label: string): HTMLButtonElement | undefined =>
+    [...document.querySelectorAll<HTMLButtonElement>('li > button')].find(
+      (row) => row.textContent?.includes(label),
+    );
+
+  it('offers a team analysis’s New analysis as a row of the phone’s ⋯ sheet', () => {
+    stubPhoneViewport();
+    const on = handlers();
+    const el = render(
+      <ChatHeader
+        {...baseProps}
+        systemKind="Team analysis"
+        systemActions={systemChatActions('team_analysis', on)}
+      />,
+    );
+
+    expect(el.querySelector('[data-slot="chat-header-actions"]')).toBeNull();
+    act(() => {
+      el.querySelector<HTMLButtonElement>(
+        '[data-slot="chat-header-menu"]',
+      )!.click();
+    });
+    act(() => {
+      sheetRow('New analysis')!.click();
+    });
+
+    expect(on.onNewAnalysis).toHaveBeenCalledTimes(1);
+  });
+
+  it('offers the system analysis’s New analysis on a phone, which leads to Settings', () => {
+    stubPhoneViewport();
+    const on = handlers();
+    const el = render(
+      <ChatHeader
+        {...baseProps}
+        systemKind="System analysis"
+        systemActions={systemChatActions('system_analysis', on)}
+      />,
+    );
+
+    act(() => {
+      el.querySelector<HTMLButtonElement>(
+        '[data-slot="chat-header-menu"]',
+      )!.click();
+    });
+    act(() => {
+      sheetRow('New analysis')!.click();
+    });
+
+    expect(on.onNewSystemAnalysis).toHaveBeenCalledTimes(1);
+    expect(on.onNewAnalysis).not.toHaveBeenCalled();
+  });
+
+  it('draws New analysis as a labelled button on a desktop, for the system analysis too', () => {
+    const on = handlers();
+    const el = render(
+      <ChatHeader
+        {...baseProps}
+        systemKind="System analysis"
+        systemActions={systemChatActions('system_analysis', on)}
+      />,
+    );
+
+    const button = el.querySelector<HTMLButtonElement>(
+      '[data-slot="chat-header-actions"] button[aria-label="New analysis"]',
+    );
+    expect(button?.textContent).toBe('New analysis');
+    act(() => {
+      button!.click();
+    });
+    expect(on.onNewSystemAnalysis).toHaveBeenCalledTimes(1);
+  });
+
+  it('asks before Start over from the phone sheet, and starts over only on the confirm', () => {
+    stubPhoneViewport();
+    const on = handlers();
+    const el = render(
+      <ChatHeader
+        {...baseProps}
+        systemKind="Team builder"
+        systemActions={systemChatActions('builder', on)}
+      />,
+    );
+
+    act(() => {
+      el.querySelector<HTMLButtonElement>(
+        '[data-slot="chat-header-menu"]',
+      )!.click();
+    });
+    act(() => {
+      sheetRow('Start over')!.click();
+    });
+    expect(on.onStartOver).not.toHaveBeenCalled();
+    expect(document.body.textContent).toContain('Start over?');
+
+    const confirm = [
+      ...document.querySelectorAll<HTMLButtonElement>('button'),
+    ].filter((button) => button.textContent?.trim() === 'Start over');
+    act(() => {
+      confirm.at(-1)!.click();
+    });
+    expect(on.onStartOver).toHaveBeenCalledTimes(1);
   });
 });
 

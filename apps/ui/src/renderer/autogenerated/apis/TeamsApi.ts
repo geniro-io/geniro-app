@@ -53,6 +53,7 @@ import type {
   StartTeamChatDto,
   SurfaceDto,
   SystemChatLookupDto,
+  TeamAnalysesDto,
   TeamAvatarDataDto,
   TeamAvatarIdDto,
   TeamChatsDiscardedDto,
@@ -160,6 +161,10 @@ export interface TeamsApiImportTeamRequest {
 
 export interface TeamsApiListProjectTeamOverlaysRequest {
     projectId: string;
+}
+
+export interface TeamsApiListTeamAnalysesRequest {
+    slug: string;
 }
 
 export interface TeamsApiListTeamOverlaysRequest {
@@ -1340,6 +1345,51 @@ export class TeamsApi extends runtime.BaseAPI {
      */
     async listProjectTeamOverlays(requestParameters: TeamsApiListProjectTeamOverlaysRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<ProjectTeamOverlaysDto> {
         const response = await this.listProjectTeamOverlaysRaw(requestParameters, initOverrides);
+        return await response.value();
+    }
+
+    /**
+     * 
+     */
+    async listTeamAnalysesRaw(requestParameters: TeamsApiListTeamAnalysesRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<runtime.ApiResponse<TeamAnalysesDto>> {
+        if (requestParameters['slug'] == null) {
+            throw new runtime.RequiredError(
+                'slug',
+                'Required parameter "slug" was null or undefined when calling listTeamAnalyses().'
+            );
+        }
+
+        const queryParameters: any = {};
+
+        const headerParameters: runtime.HTTPHeaders = {};
+
+        if (this.configuration && this.configuration.accessToken) {
+            const token = this.configuration.accessToken;
+            const tokenString = await token("bearer", []);
+
+            if (tokenString) {
+                headerParameters["Authorization"] = `Bearer ${tokenString}`;
+            }
+        }
+
+        let urlPath = `/v1/teams/{slug}/analyses`;
+        urlPath = urlPath.replace(`{${"slug"}}`, encodeURIComponent(String(requestParameters['slug'])));
+
+        const response = await this.request({
+            path: urlPath,
+            method: 'GET',
+            headers: headerParameters,
+            query: queryParameters,
+        }, initOverrides);
+
+        return new runtime.JSONApiResponse(response);
+    }
+
+    /**
+     * 
+     */
+    async listTeamAnalyses(requestParameters: TeamsApiListTeamAnalysesRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<TeamAnalysesDto> {
+        const response = await this.listTeamAnalysesRaw(requestParameters, initOverrides);
         return await response.value();
     }
 

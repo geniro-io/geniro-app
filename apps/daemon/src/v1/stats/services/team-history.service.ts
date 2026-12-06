@@ -152,14 +152,11 @@ export class TeamHistoryService {
     const runIds = threads.map((thread) => thread.runId);
     const adapters = this.adapters.all();
     const recommendations = await this.recommendations.rowsOf(slug, em);
-    const liveChats = new Set<string>();
-    for (const chatRunId of new Set(
+    const liveChats = await this.runDao.existingIds(
       recommendations.map((row) => row.chatRunId),
-    )) {
-      if ((await this.runDao.getById(chatRunId, em)) !== null) {
-        liveChats.add(chatRunId);
-      }
-    }
+      em,
+    );
+    const followedAnalyses = await this.runDao.followedTeamAnalyses(slug, em);
     const { byMember } = await this.stats.read(slug);
     return foldTeamHistory({
       slug,
@@ -173,6 +170,7 @@ export class TeamHistoryService {
       changeLog: await this.changeLog.entriesWithOverlaysOf(slug),
       recommendations,
       liveChats,
+      followedAnalyses,
       analysedRunIds: scope.analysedRunIds,
       readerRunId: scope.readerRunId,
       members: byMember,

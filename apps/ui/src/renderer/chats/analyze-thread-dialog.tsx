@@ -143,7 +143,7 @@ export function AnalyzeThreadDialog({
 }: {
   /** What to analyse; the dialog is open while it is non-null. */
   subject: AnalysisSubject | null;
-  /** The subject already has an analysis, which starting this one replaces. */
+  /** The subject already has an analysis: a thread's is replaced by the start, a team's stays in its history. */
   replaces?: boolean;
   sourceLabel: string;
   chatApi: DaemonApis['chats'];
@@ -448,13 +448,19 @@ export function AnalyzeThreadDialog({
             data-slot="scope-note">
             {scopeCopy}
           </p>
-          {replaces ? (
+          {!replaces ? null : team === null ? (
             <p className="text-[12.5px] text-warning" data-slot="replaces-note">
-              {'Starting replaces this ' +
-                (team === null ? 'thread' : 'team') +
-                "'s current analysis — its conversation and card are deleted."}
+              Starting replaces this thread's current analysis — its
+              conversation and card are deleted.
             </p>
-          ) : null}
+          ) : (
+            <p
+              className="text-[12.5px] text-muted-foreground"
+              data-slot="replaces-note">
+              This starts a fresh analysis. The team's earlier analyses stay in
+              its history.
+            </p>
+          )}
         </div>
 
         <div className="flex flex-col gap-2">

@@ -18,10 +18,10 @@ import type {
 /**
  * One item of a recommendations card filed about a library team — by its
  * analysis or its builder chat — with what became of it: selected in an Apply,
- * then marked applied, skipped or failed. Copied from the chat's rows, which a
- * new analysis deletes with the chat it replaces; this copy is what lets the
- * next analysis see what was recommended before and how it went. Never written
- * by run teardown.
+ * then marked applied, skipped or failed. Copied from the chat's rows, which go
+ * with the chat when it is deleted; this copy is what lets the next analysis
+ * see what was recommended before and how it went. Never written by run
+ * teardown.
  */
 @Entity({ tableName: 'team_recommendations' })
 @Unique({ properties: ['chatRunId', 'cardSeq', 'itemId'] })

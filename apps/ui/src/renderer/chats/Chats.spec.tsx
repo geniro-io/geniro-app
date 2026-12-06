@@ -23514,6 +23514,28 @@ describe('Chats — system chats', () => {
     expect(onOpenSettings).toHaveBeenCalledWith('system-analysis');
   });
 
+  it('leads a system analysis’s New analysis to Settings → System analysis', async () => {
+    const SYSTEM_ANALYSIS: ChatRun = {
+      ...run1,
+      id: 'sys-analysis-1',
+      title: 'System analysis report',
+      status: 'completed',
+      systemKind: 'system_analysis',
+    };
+    api.listChats.mockResolvedValue([SYSTEM_ANALYSIS]);
+    const onOpenSettings = vi.fn();
+    const { client } = makeClient();
+    const container = await mount(client, onOpenSettings);
+    await clickRun(container, 'System analysis report');
+
+    await act(async () => {
+      buttonNamed('New analysis')!.click();
+    });
+
+    expect(onOpenSettings).toHaveBeenCalledWith('system-analysis');
+    expect(document.querySelector('[data-slot="analyze-thread"]')).toBeNull();
+  });
+
   it('activates the analysed thread from a thread analysis’s header chip', async () => {
     api.listChats.mockResolvedValue([run1, ANALYSIS]);
     const { client } = makeClient();

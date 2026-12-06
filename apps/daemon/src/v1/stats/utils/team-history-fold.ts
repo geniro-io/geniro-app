@@ -32,6 +32,8 @@ export interface TeamHistoryInput {
   recommendations: readonly TeamRecommendationRow[];
   /** The chats among `recommendations` that still exist. */
   liveChats: ReadonlySet<string>;
+  /** The team's analyses a newer one followed; their cards wait on no one. */
+  followedAnalyses: ReadonlySet<string>;
   /** The runs the reading analysis was started on. */
   analysedRunIds: readonly string[];
   /** The chat reading the history, so its own entries are told apart. */
@@ -163,7 +165,7 @@ function figuresOf(
 /** What became of one filed item: its mark, else whether an Apply took it, passed it over, or none came. */
 export function recommendationStatusOf(
   row: Pick<TeamRecommendationRow, 'outcome' | 'selectedAt'>,
-  chatStillExists: boolean,
+  cardOpen: boolean,
   cardApplied: boolean,
 ): HistoryRecommendationStatus {
   if (
@@ -179,7 +181,7 @@ export function recommendationStatusOf(
   if (cardApplied) {
     return 'not-selected';
   }
-  return chatStillExists ? 'open' : 'unanswered';
+  return cardOpen ? 'open' : 'unanswered';
 }
 
 /**
@@ -291,7 +293,7 @@ export function foldTeamHistory(input: TeamHistoryInput): TeamHistory {
     };
     const status = recommendationStatusOf(
       row,
-      chatStillExists,
+      chatStillExists && !input.followedAnalyses.has(row.chatRunId),
       appliedCards.has(key),
     );
     statuses[status] += 1;

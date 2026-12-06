@@ -14,6 +14,7 @@ import type { RunWire } from '../chat.types';
 import { HOST_TEAM_CHANGE_TOOL } from '../chat.types';
 import type { ItemDao } from '../dao/item.dao';
 import type { RunDao } from '../dao/run.dao';
+import { writeAnalysedRuns } from '../utils/analysed-runs';
 import type { AgentEventBus } from './agent-events.bus';
 import type { ChatService } from './chat.service';
 import { ThreadAnalysisService } from './thread-analysis.service';
@@ -732,22 +733,33 @@ describe('ThreadAnalysisService.startTeam', () => {
     );
   });
 
-  it('replaces the team’s earlier analysis only once the new one has its brief', async () => {
-    const { service, sendMessage, remove } = build([{ id: 'r1' }], { r1: 3 }, [
-      'old',
-    ]);
+  it('keeps the team’s earlier analyses as its history and starts a chat of its own', async () => {
+    const { service, createChat, sendMessage, remove } = build(
+      [{ id: 'r1' }],
+      { r1: 3 },
+      ['earlier-analysis-7'],
+    );
 
     const started = await service.startTeam(TARGET, {
       agentKind: 'claude',
       days: 7,
     });
 
-    expect(remove).toHaveBeenCalledWith('old');
-    expect(remove).not.toHaveBeenCalledWith('analysis');
-    expect(remove.mock.invocationCallOrder[0]).toBeGreaterThan(
-      sendMessage.mock.invocationCallOrder[0]!,
+    expect(remove).not.toHaveBeenCalled();
+    expect(createChat).toHaveBeenCalledTimes(1);
+    const [input] = createChat.mock.calls[0]!;
+    expect(input.title).toBe('Analysis: Dev Team');
+    expect(input.analysisTeam).toEqual({
+      slug: 'team',
+      runs: [{ runId: 'r1', snapshotSeq: 3, working: false }],
+    });
+    expect(JSON.stringify(input)).not.toContain('earlier-analysis-7');
+    expect(sendMessage).toHaveBeenCalledWith(
+      'analysis',
+      expect.not.stringContaining('earlier-analysis-7'),
+      [],
     );
-    expect(started.status).toBe('running');
+    expect(started).toMatchObject({ id: 'analysis', status: 'running' });
   });
 
   it('refuses a team with nothing to read, and keeps the old analysis', async () => {
@@ -854,5 +866,109 @@ describe('ThreadAnalysisService.startTeam', () => {
       service.startTeam(TARGET, { agentKind: 'claude', days: 7 }),
     ).rejects.toMatchObject({ errorCode: 'ANALYSIS_FOLDER_GONE' });
     expect(createChat).not.toHaveBeenCalled();
+  });
+});
+
+describe('ThreadAnalysisService.listTeamAnalyses', () => {
+  it('answers each analysis, newest first, with the runs it read and the items on its newest card', async () => {
+    const run = (runId: string) => ({ runId, snapshotSeq: 1, working: false });
+    const listTeamAnalyses = vi.fn(() =>
+      Promise.resolve([
+        {
+          id: 'new',
+          title: 'Analysis: Dev Team',
+          status: 'running',
+          createdAt: new Date('2026-12-05T10:00:00.000Z'),
+          archivedAt: null,
+          analysisRuns: writeAnalysedRuns([run('r3'), run('r2'), run('r1')]),
+        },
+        {
+          id: 'old',
+          title: 'Analysis: Dev Team',
+          status: 'completed',
+          createdAt: new Date('2026-11-20T10:00:00.000Z'),
+          archivedAt: new Date('2026-11-25T10:00:00.000Z'),
+          analysisRuns: writeAnalysedRuns([run('r1')]),
+        },
+        {
+          id: 'unread',
+          title: null,
+          status: 'completed',
+          createdAt: new Date('2026-11-10T10:00:00.000Z'),
+          archivedAt: null,
+          analysisRuns: null,
+        },
+        {
+          id: 'broken',
+          title: null,
+          status: 'failed',
+          createdAt: new Date('2026-11-01T10:00:00.000Z'),
+          archivedAt: null,
+          analysisRuns: null,
+        },
+      ] as Run[]),
+    );
+    const cards: Record<string, { payload: string }[]> = {
+      old: [
+        { payload: JSON.stringify({ items: [{}, {}, {}] }) },
+        { payload: JSON.stringify({ items: [{}, {}] }) },
+      ],
+      unread: [{ payload: '{}' }],
+      broken: [{ payload: '{"items": [' }],
+    };
+    const newestRowsOfKinds = vi.fn((runId: string, _kinds, limit: number) =>
+      Promise.resolve((cards[runId] ?? []).slice(-limit)),
+    );
+    const service = new ThreadAnalysisService(
+      { fork: () => ({}) } as unknown as EntityManager,
+      { listTeamAnalyses } as unknown as RunDao,
+      { newestRowsOfKinds } as unknown as ItemDao,
+      {} as ChatService,
+      {
+        allDeleted: () => new Subject<string>().asObservable(),
+      } as unknown as AgentEventBus,
+      { enabled: true } as MemoryService,
+      STORED_PROJECT,
+    );
+
+    await expect(service.listTeamAnalyses('team')).resolves.toEqual([
+      {
+        runId: 'new',
+        title: 'Analysis: Dev Team',
+        status: 'running',
+        createdAt: '2026-12-05T10:00:00.000Z',
+        archivedAt: null,
+        runsAnalysed: 3,
+        recommendations: null,
+      },
+      {
+        runId: 'old',
+        title: 'Analysis: Dev Team',
+        status: 'completed',
+        createdAt: '2026-11-20T10:00:00.000Z',
+        archivedAt: '2026-11-25T10:00:00.000Z',
+        runsAnalysed: 1,
+        recommendations: 2,
+      },
+      {
+        runId: 'unread',
+        title: null,
+        status: 'completed',
+        createdAt: '2026-11-10T10:00:00.000Z',
+        archivedAt: null,
+        runsAnalysed: 0,
+        recommendations: null,
+      },
+      {
+        runId: 'broken',
+        title: null,
+        status: 'failed',
+        createdAt: '2026-11-01T10:00:00.000Z',
+        archivedAt: null,
+        runsAnalysed: 0,
+        recommendations: null,
+      },
+    ]);
+    expect(listTeamAnalyses).toHaveBeenCalledWith('team', expect.anything());
   });
 });

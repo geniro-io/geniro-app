@@ -19,11 +19,13 @@ import {
   type RunWire,
   type StartTeamAnalysis,
   type StartThreadAnalysis,
+  type TeamAnalysisSummary,
 } from '../chat.types';
 import { ItemDao } from '../dao/item.dao';
 import { RunDao } from '../dao/run.dao';
 import { MAX_ANALYSED_TEAM_RUNS } from '../dto/chat.dto';
-import { isAnalysisRun } from '../utils/analysed-runs';
+import { isAnalysisRun, readAnalysedRuns } from '../utils/analysed-runs';
+import { parseJsonColumn } from '../utils/json-util';
 import {
   existingDirectory,
   resolveValidDirectory,
@@ -61,6 +63,15 @@ function newestExistingFolder(
     }
   }
   return null;
+}
+
+/** How many items a stored recommendations card holds, or null for one that does not read as a card. */
+function itemCountOf(payload: unknown): number | null {
+  const card = parseJsonColumn(payload);
+  if (typeof card !== 'object' || card === null || !('items' in card)) {
+    return null;
+  }
+  return Array.isArray(card.items) ? card.items.length : null;
 }
 
 /**
@@ -279,6 +290,33 @@ export class ThreadAnalysisService
   }
 
   /**
+   * Every analysis of a team, newest first, archived ones included, each with
+   * how many runs it read and how many items its newest card holds.
+   */
+  async listTeamAnalyses(slug: string): Promise<TeamAnalysisSummary[]> {
+    const em = this.em.fork();
+    const summaries: TeamAnalysisSummary[] = [];
+    for (const run of await this.runDao.listTeamAnalyses(slug, em)) {
+      const [card] = await this.itemDao.newestRowsOfKinds(
+        run.id,
+        ['recommendations'],
+        1,
+        em,
+      );
+      summaries.push({
+        runId: run.id,
+        title: run.title,
+        status: run.status,
+        createdAt: run.createdAt.toISOString(),
+        archivedAt: run.archivedAt?.toISOString() ?? null,
+        runsAnalysed: readAnalysedRuns(run.analysisRuns).length,
+        recommendations: card === undefined ? null : itemCountOf(card.payload),
+      });
+    }
+    return summaries;
+  }
+
+  /**
    * How many of a team's runs started in the last `days` days (archived ones
    * included), and how many of them a team analysis over that period reads: the
    * same set {@link startTeam} reads.
@@ -299,8 +337,8 @@ export class ThreadAnalysisService
 
   /**
    * Start a team's analysis over the runs it started in the last `input.days`
-   * days: ONE chat per team, replacing the one it had on the same terms as
-   * {@link start}. The runs are chosen here, from every run of the team, never
+   * days: a new chat beside the team's earlier analyses, which stay as its
+   * history. The runs are chosen here, from every run of the team, never
    * from a list a client loaded; each is read up to its own snapshot.
    */
   async startTeam(
@@ -334,9 +372,6 @@ export class ThreadAnalysisService
         "none of the analysed runs' folders exists any more — pick a folder to run the analysis in",
       );
     }
-    const earlier = (await this.runDao.listTeamAnalyses(target.slug, em)).map(
-      (analysis) => analysis.id,
-    );
     const run = await this.chats.createChat({
       agentKind: input.agentKind,
       cwd,
@@ -373,7 +408,6 @@ export class ThreadAnalysisService
       await this.chats.delete(run.id).catch(() => undefined);
       throw error;
     }
-    await this.deleteRuns(`team ${target.slug}`, earlier);
     return (await this.chats.findTeamAnalysis(target.slug, run.id)) ?? run;
   }
 

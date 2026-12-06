@@ -22157,6 +22157,70 @@ export interface TeamAgentPoolMember {
 /**
  * 
  * @export
+ * @interface TeamAnalysesDto
+ */
+export interface TeamAnalysesDto {
+    /**
+     * 
+     * @type {Array<TeamAnalysisSummary>}
+     * @memberof TeamAnalysesDto
+     */
+    analyses: Array<TeamAnalysisSummary>;
+}
+/**
+ * 
+ * @export
+ * @interface TeamAnalysisSummary
+ */
+export interface TeamAnalysisSummary {
+    /**
+     * 
+     * @type {string}
+     * @memberof TeamAnalysisSummary
+     */
+    runId: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof TeamAnalysisSummary
+     */
+    title: string | null;
+    /**
+     * 
+     * @type {RunStatus}
+     * @memberof TeamAnalysisSummary
+     */
+    status: RunStatus;
+    /**
+     * 
+     * @type {string}
+     * @memberof TeamAnalysisSummary
+     */
+    createdAt: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof TeamAnalysisSummary
+     */
+    archivedAt: string | null;
+    /**
+     * How many of the team runs it was started on
+     * @type {number}
+     * @memberof TeamAnalysisSummary
+     */
+    runsAnalysed: number;
+    /**
+     * 
+     * @type {number}
+     * @memberof TeamAnalysisSummary
+     */
+    recommendations: number | null;
+}
+
+
+/**
+ * 
+ * @export
  * @interface TeamAvatarDataDto
  */
 export interface TeamAvatarDataDto {

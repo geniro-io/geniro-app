@@ -1,11 +1,13 @@
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
+import { BadRequestException } from '@packages/common';
 import { describe, expect, it } from 'vitest';
 
 import { tempDir } from '../../agents/__tests__/temp-dir';
 import { McpServerFileSchema } from '../mcp-registry.types';
 import { mcpServerFileText } from '../utils/mcp-server-file';
+import { McpRegistryEventBus } from './mcp-registry-events.bus';
 import { McpServerStoreService } from './mcp-server-store.service';
 
 const LINEAR = mcpServerFileText(
@@ -80,6 +82,49 @@ describe('McpServerStoreService', () => {
     await store.removeProject('0f8fad5b');
 
     expect(existsSync(join(root, 'projects', '0f8fad5b'))).toBe(false);
+  });
+
+  it('publishes each change to a list on the registry bus, under its project or as global', async () => {
+    const bus = new McpRegistryEventBus();
+    const seen: unknown[] = [];
+    bus.allChanges().subscribe((event) => seen.push(event));
+    const store = new McpServerStoreService(
+      { root: tempDir('mcp-store-root-') },
+      bus,
+    );
+    const global = store.files(null);
+
+    const written = await global.write('linear', LINEAR, { approve: false });
+    await global.approve('linear', written.hash);
+    await global.delete('linear');
+    await store.files('0f8fad5b').write('linear', LINEAR, { approve: true });
+    await store.removeProject('0f8fad5b');
+
+    expect(seen).toEqual([
+      { scope: 'global' },
+      { scope: 'global' },
+      { scope: 'global' },
+      { scope: '0f8fad5b' },
+      { scope: '0f8fad5b' },
+    ]);
+  });
+
+  it('refuses a malformed project id with MCP_SERVER_SCOPE_INVALID', async () => {
+    const store = new McpServerStoreService({
+      root: tempDir('mcp-store-root-'),
+    });
+    let thrown: unknown = null;
+    try {
+      store.files('../x');
+    } catch (error) {
+      thrown = error;
+    }
+
+    expect(thrown).toBeInstanceOf(BadRequestException);
+    expect(thrown).toMatchObject({ errorCode: 'MCP_SERVER_SCOPE_INVALID' });
+    await expect(store.removeProject('../x')).rejects.toMatchObject({
+      errorCode: 'MCP_SERVER_SCOPE_INVALID',
+    });
   });
 
   it('refuses a project id that is not one path segment', async () => {

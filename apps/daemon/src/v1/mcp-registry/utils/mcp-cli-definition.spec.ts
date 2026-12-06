@@ -6,6 +6,7 @@ import {
   type CliMcpDefinition,
   cliSignInOf,
   discoveredKeyOf,
+  displayTargetOf,
   literalSecretsOf,
   readCliMcpDefinition,
   registryFileOf,
@@ -141,7 +142,7 @@ describe('cliSignInOf', () => {
 });
 
 describe('registryFileOf', () => {
-  it('replaces each secret value with a mark and keeps the others', () => {
+  it('marks every literal header value as a secret and keeps a ${VAR} reference as written', () => {
     const file = registryFileOf(
       'linear',
       definitionOf({
@@ -150,6 +151,7 @@ describe('registryFileOf', () => {
         headers: {
           Authorization: 'Bearer sk-live-0123456789',
           'X-Team': 'eng',
+          'X-Api-Key': '${LINEAR_KEY}',
         },
       }),
       undefined,
@@ -160,7 +162,11 @@ describe('registryFileOf', () => {
       kind: 'remote',
       url: 'https://mcp.linear.app/mcp',
       transport: 'streamable-http',
-      headers: { Authorization: { secret: true }, 'X-Team': 'eng' },
+      headers: {
+        Authorization: { secret: true },
+        'X-Team': { secret: true },
+        'X-Api-Key': '${LINEAR_KEY}',
+      },
       auth: 'key',
       enabled: true,
     });
@@ -195,6 +201,22 @@ describe('registryFileOf', () => {
     ).toMatchObject({ auth: 'oauth' });
   });
 
+  it('marks the Authorization header of a codex server whose key comes from its environment', () => {
+    expect(
+      registryFileOf(
+        'linear',
+        definitionOf({
+          url: 'https://mcp.linear.app/mcp',
+          bearer_token_env_var: 'LINEAR_TOKEN',
+        }),
+        undefined,
+      ),
+    ).toMatchObject({
+      headers: { Authorization: { secret: true } },
+      auth: 'key',
+    });
+  });
+
   it('records where the server was moved from', () => {
     const movedFrom = [
       {
@@ -215,7 +237,7 @@ describe('registryFileOf', () => {
 });
 
 describe('literalSecretsOf', () => {
-  it('keeps the secret values written in a remote definition and skips ${VAR} references', () => {
+  it('keeps each literal header value written in a remote definition and skips ${VAR} references', () => {
     expect(
       literalSecretsOf(
         definitionOf({
@@ -229,7 +251,10 @@ describe('literalSecretsOf', () => {
       ),
     ).toEqual({
       env: {},
-      headers: { Authorization: 'Bearer sk-live-0123456789' },
+      headers: {
+        Authorization: 'Bearer sk-live-0123456789',
+        'X-Team': 'eng',
+      },
     });
   });
 
@@ -303,5 +328,48 @@ describe('blockedReasonOf', () => {
       blockedReasonOf(definitionOf({ url: 'https://mcp.linear.app/mcp' })),
     ).toBeNull();
     expect(blockedReasonOf(definitionOf({ command: 'node' }))).toBeNull();
+  });
+
+  it('gives a reason for a command line or an address that holds a key', () => {
+    expect(
+      blockedReasonOf(definitionOf({ command: 'npx', args: ['--token=abc'] })),
+    ).not.toBeNull();
+    expect(
+      blockedReasonOf(
+        definitionOf({ command: 'npx', args: ['--token', 'abc'] }),
+      ),
+    ).not.toBeNull();
+    expect(
+      blockedReasonOf(definitionOf({ url: 'https://u:p@mcp.example.com/mcp' })),
+    ).not.toBeNull();
+    expect(
+      blockedReasonOf(
+        definitionOf({ url: 'https://mcp.example.com/mcp?api_key=x' }),
+      ),
+    ).not.toBeNull();
+  });
+});
+
+describe('displayTargetOf', () => {
+  it('masks the userinfo and the key parameter of an address, and keeps the rest', () => {
+    const target = displayTargetOf(
+      definitionOf({ url: 'https://u:p@mcp.example.com/mcp?api_key=x&q=1' }),
+    );
+
+    expect(target).not.toContain('u:p');
+    expect(target).not.toContain('api_key=x');
+    expect(target).toContain('mcp.example.com/mcp');
+    expect(target).toContain('q=1');
+  });
+
+  it('masks a key flag in a command line, in both its forms', () => {
+    expect(
+      displayTargetOf(
+        definitionOf({
+          command: 'npx',
+          args: ['server', '--token=abc', '--token', 'def'],
+        }),
+      ),
+    ).toBe('npx server --token=••• --token •••');
   });
 });

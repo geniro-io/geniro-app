@@ -291,6 +291,38 @@ describe('CursorAcpAdapter MCP sources (readMcpServerSources)', () => {
       file,
     });
   });
+
+  it('names a folder inside a repository by that folder, not by the repository root', async () => {
+    const home = mkdtempSync(join(tmpdir(), 'cursor-mcp-sources-home-'));
+    const repo = mkdtempSync(join(tmpdir(), 'cursor-mcp-sources-repo-'));
+    dirs.push(home, repo);
+    mkdirSync(join(repo, '.git'));
+    mkdirSync(join(repo, '.cursor'));
+    const folder = join(repo, 'packages', 'app');
+    mkdirSync(folder, { recursive: true });
+    const file = join(repo, '.cursor', 'mcp.json');
+    writeFileSync(
+      file,
+      JSON.stringify({ mcpServers: { docs: { command: 'uvx' } } }),
+    );
+
+    const read = await new CursorAcpAdapter({
+      vocabularyStore: freshVocabularyStore(),
+      spawn: fakeSpawn().spawn,
+      profileDir: mkdtempSync(join(tmpdir(), 'cursor-mcp-sources-profile-')),
+      homeDir: home,
+    }).readMcpServerSources({ configDir: null, folders: [folder] });
+
+    expect(read.sources).toEqual([
+      {
+        scope: 'project',
+        folder,
+        name: 'docs',
+        definition: { command: 'uvx' },
+        file,
+      },
+    ]);
+  });
 });
 
 describe('CursorAcpAdapter spawn', () => {

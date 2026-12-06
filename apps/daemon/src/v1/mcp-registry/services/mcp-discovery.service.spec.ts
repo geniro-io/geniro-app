@@ -81,6 +81,147 @@ function registryFile(
 }
 
 describe('McpDiscoveryService', () => {
+  it('lists one candidate per project folder for a URL two folders define, each in its own project', async () => {
+    const folderA = tempDir('mcp-folder-a-');
+    const folderB = tempDir('mcp-folder-b-');
+    const claude = fakeAdapter(() =>
+      answer([
+        source(
+          'project',
+          folderA,
+          'linear',
+          { type: 'http', url: 'https://mcp.linear.app/mcp' },
+          join(folderA, '.mcp.json'),
+        ),
+        source(
+          'project',
+          folderB,
+          'linear',
+          { type: 'http', url: 'https://mcp.linear.app/mcp' },
+          join(folderB, '.mcp.json'),
+        ),
+      ]),
+    );
+    const store = new McpServerStoreService({
+      root: tempDir('mcp-discovery-root-'),
+    });
+    const discovery = new McpDiscoveryService(
+      fakeRegistry({ claude }),
+      fakeProjects([
+        { id: 'p-a', name: 'Alpha', folder: folderA },
+        { id: 'p-b', name: 'Beta', folder: folderB },
+      ]),
+      store,
+      fakeSettings([]),
+    );
+
+    const { candidates } = await discovery.candidates();
+    const byProject = new Map(candidates.map((c) => [c.projectId, c]));
+
+    expect(candidates).toHaveLength(2);
+    expect(byProject.get('p-a')).toMatchObject({
+      name: 'linear',
+      destination: 'project',
+      folder: folderA,
+    });
+    expect(byProject.get('p-b')).toMatchObject({
+      name: 'linear',
+      destination: 'project',
+      folder: folderB,
+    });
+    expect(byProject.get('p-a')?.key).not.toBe(byProject.get('p-b')?.key);
+
+    await store.files('p-a').write(
+      'linear',
+      registryFile('linear', [
+        {
+          cli: 'claude',
+          profile: null,
+          scope: 'project',
+          folder: folderA,
+          name: 'linear',
+        },
+      ]),
+      { approve: true },
+    );
+    expect((await discovery.list()).servers.map((s) => s.folder)).toEqual([
+      folderB,
+    ]);
+  });
+
+  it('keeps one global candidate for a URL the user scope and a project folder both define', async () => {
+    const folder = tempDir('mcp-folder-');
+    const claude = fakeAdapter(() =>
+      answer([
+        source(
+          'user',
+          null,
+          'linear',
+          { type: 'http', url: 'https://mcp.linear.app/mcp' },
+          '/home/.claude.json',
+        ),
+        source(
+          'project',
+          folder,
+          'linear',
+          { type: 'http', url: 'https://mcp.linear.app/mcp' },
+          join(folder, '.mcp.json'),
+        ),
+      ]),
+    );
+    const discovery = new McpDiscoveryService(
+      fakeRegistry({ claude }),
+      fakeProjects([{ id: 'p-a', name: 'Alpha', folder }]),
+      new McpServerStoreService({ root: tempDir('mcp-discovery-root-') }),
+      fakeSettings([]),
+    );
+
+    const { candidates } = await discovery.candidates();
+
+    expect(candidates).toHaveLength(1);
+    expect(candidates[0]).toMatchObject({
+      destination: 'global',
+      folder: null,
+    });
+  });
+
+  it('masks the keys in a candidate’s address and command line, and marks it blocked', async () => {
+    const claude = fakeAdapter(() =>
+      answer([
+        source(
+          'user',
+          null,
+          'remote-key',
+          { type: 'http', url: 'https://u:p@mcp.example.com/mcp?api_key=x' },
+          '/home/.claude.json',
+        ),
+        source(
+          'user',
+          null,
+          'tool',
+          { command: 'npx', args: ['tool-mcp', '--token', 'abc'] },
+          '/home/.claude.json',
+        ),
+      ]),
+    );
+    const discovery = new McpDiscoveryService(
+      fakeRegistry({ claude }),
+      fakeProjects([]),
+      new McpServerStoreService({ root: tempDir('mcp-discovery-root-') }),
+      fakeSettings([]),
+    );
+
+    const { candidates } = await discovery.candidates();
+    const remote = candidates.find((c) => c.name === 'remote-key');
+    const tool = candidates.find((c) => c.name === 'tool');
+
+    expect(remote?.target).not.toContain('u:p');
+    expect(remote?.target).not.toContain('api_key=x');
+    expect(remote?.blocked).not.toBeNull();
+    expect(tool?.target).toBe('npx tool-mcp --token •••');
+    expect(tool?.blocked).not.toBeNull();
+  });
+
   it('merges a URL that claude and cursor both define into one candidate with both sources', async () => {
     const claude = fakeAdapter(() =>
       answer([

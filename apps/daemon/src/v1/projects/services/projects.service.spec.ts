@@ -518,6 +518,33 @@ describe('ProjectsService (in-memory sqlite)', () => {
     });
   });
 
+  it('stores the names a project switches off sorted and unique, and an empty list as no value', async () => {
+    const project = await service.create({ name: 'Board', folder });
+
+    expect(
+      await service.setMcpRegistryDisabled(project.id, [
+        'notion',
+        'linear',
+        'notion',
+      ]),
+    ).toEqual(['linear', 'notion']);
+    expect(await service.mcpRegistryDisabled(project.id)).toEqual([
+      'linear',
+      'notion',
+    ]);
+    em.clear();
+    expect((await projectDao.getById(project.id))?.mcpRegistryDisabled).toBe(
+      '["linear","notion"]',
+    );
+
+    expect(await service.setMcpRegistryDisabled(project.id, [])).toEqual([]);
+    expect(await service.mcpRegistryDisabled(project.id)).toEqual([]);
+    em.clear();
+    expect(
+      (await projectDao.getById(project.id))?.mcpRegistryDisabled,
+    ).toBeNull();
+  });
+
   it('refuses a group id that names no sidebar group, on create and on update', async () => {
     await expect(
       service.create({ name: 'Board', folder, groupId: 'ghost' }),

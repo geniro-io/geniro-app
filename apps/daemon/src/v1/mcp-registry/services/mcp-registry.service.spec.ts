@@ -1,22 +1,24 @@
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
-import type { EntityManager } from '@mikro-orm/sqlite';
-import { EMPTY } from 'rxjs';
-import { beforeEach, describe, expect, it } from 'vitest';
+import { NotFoundException } from '@packages/common';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import {
   type FakeKeychain,
   fakeKeychain,
+  keychainResult,
 } from '../../agents/__tests__/fake-keychain';
 import { tempDir } from '../../agents/__tests__/temp-dir';
 import type { AgentMcpServerSource } from '../../agents/adapters/adapter.types';
 import type { AgentAdapter } from '../../agents/adapters/agent-adapter';
 import { ClaudeAdapter } from '../../agents/adapters/claude/claude.adapter';
 import type { AgentAdapterRegistry } from '../../agents/services/agent-adapter.registry';
+import type { KeychainCommandRunner } from '../../agents/utils/keychain-store';
 import type { AppSettingsSnapshotService } from '../../app-settings/services/app-settings-snapshot.service';
 import type { ProjectDao } from '../../projects/dao/project.dao';
-import type { ProjectEventBus } from '../../projects/services/project-events.bus';
+import { ProjectEventBus } from '../../projects/services/project-events.bus';
+import type { ProjectsService } from '../../projects/services/projects.service';
 import {
   McpServerFileSchema,
   type McpServerInput,
@@ -32,7 +34,6 @@ interface FakeProject {
   id: string;
   name: string;
   folder: string;
-  mcpRegistryDisabled: string | null;
 }
 
 interface Harness {
@@ -42,21 +43,44 @@ interface Harness {
   secrets: McpSecretsService;
   keychain: FakeKeychain;
   projects: Map<string, FakeProject>;
+  projectBus: ProjectEventBus;
   /** What the fake Cursor reads back as its user servers; a test adds to it. */
   cursorSources: AgentMcpServerSource[];
 }
 
-/** The service over a real store and discovery, Claude read from `home`, and a fake Keychain. */
-function harness(home: string, list: FakeProject[]): Harness {
+/**
+ * The service over a real store and discovery, Claude read from `home`, and a
+ * fake Keychain whose runner `wrap` may change.
+ */
+function harness(
+  home: string,
+  list: FakeProject[],
+  wrap: (run: KeychainCommandRunner) => KeychainCommandRunner = (run) => run,
+): Harness {
   const projects = new Map(list.map((project) => [project.id, project]));
   const projectDao = {
     listAll: () => Promise.resolve([...projects.values()]),
     getById: (id: string) => Promise.resolve(projects.get(id) ?? null),
   } as unknown as ProjectDao;
-  const em = {
-    fork: () => em,
-    flush: () => Promise.resolve(),
-  } as unknown as EntityManager;
+  const disabled = new Map<string, string[]>();
+  const projectsService = {
+    get: (id: string) => {
+      const project = projects.get(id);
+      return project === undefined
+        ? Promise.reject(
+            new NotFoundException('PROJECT_NOT_FOUND', `No project ${id}`),
+          )
+        : Promise.resolve(project);
+    },
+    mcpRegistryDisabled: (id: string) =>
+      Promise.resolve(disabled.get(id) ?? []),
+    setMcpRegistryDisabled: (id: string, names: readonly string[]) => {
+      const stored = [...names];
+      disabled.set(id, stored);
+      return Promise.resolve(stored);
+    },
+  } as unknown as ProjectsService;
+  const projectBus = new ProjectEventBus();
   const cursorSources: AgentMcpServerSource[] = [];
   const cursor = {
     readMcpServerSources: () =>
@@ -76,7 +100,7 @@ function harness(home: string, list: FakeProject[]): Harness {
     root: tempDir('mcp-registry-root-'),
   });
   const keychain = fakeKeychain();
-  const secrets = new McpSecretsService(keychain.run);
+  const secrets = new McpSecretsService(wrap(keychain.run));
   const discovery = new McpDiscoveryService(
     adapters,
     projectDao,
@@ -87,10 +111,9 @@ function harness(home: string, list: FakeProject[]): Harness {
     store,
     secrets,
     discovery,
-    projectDao,
-    em,
+    projectsService,
     new McpRegistryEventBus(),
-    { allChanges: () => EMPTY },
+    projectBus,
   );
   return {
     service,
@@ -99,6 +122,7 @@ function harness(home: string, list: FakeProject[]): Harness {
     secrets,
     keychain,
     projects,
+    projectBus,
     cursorSources,
   };
 }
@@ -107,6 +131,12 @@ function writeClaudeConfig(home: string, config: unknown): string {
   const file = join(home, '.claude.json');
   writeFileSync(file, JSON.stringify(config, null, 2), 'utf8');
   return file;
+}
+
+/** The secret bundle an item of the fake Keychain holds, decoded. */
+function bundleOf(keychain: FakeKeychain, id: string): unknown {
+  const stored = keychain.items.get(`geniro.mcp|${id}`) ?? '';
+  return JSON.parse(Buffer.from(stored, 'base64').toString('utf8'));
 }
 
 async function keyOf(
@@ -190,7 +220,7 @@ describe('McpRegistryService', () => {
       },
     });
     const { service, discovery, store } = harness(home, [
-      { id: 'p-1', name: 'Alpha', folder, mcpRegistryDisabled: null },
+      { id: 'p-1', name: 'Alpha', folder },
     ]);
 
     expect(await service.move([await keyOf(discovery, 'db')], false)).toEqual({
@@ -392,24 +422,151 @@ describe('McpRegistryService', () => {
     });
   });
 
-  it('stores the names a project switches off on its own row, sorted and unique', async () => {
+  it('hands the names a project switches off to ProjectsService, and lists them back from it', async () => {
     const folder = tempDir('mcp-project-');
-    const { service, projects } = harness(home, [
-      { id: 'p-1', name: 'Alpha', folder, mcpRegistryDisabled: null },
-    ]);
+    const { service } = harness(home, [{ id: 'p-1', name: 'Alpha', folder }]);
 
     expect(
-      await service.setProjectDisabled('p-1', ['notion', 'linear', 'notion']),
+      await service.setProjectDisabled('p-1', ['linear', 'notion']),
     ).toEqual(['linear', 'notion']);
-    expect(projects.get('p-1')?.mcpRegistryDisabled).toBe(
-      '["linear","notion"]',
-    );
     expect((await service.list('p-1')).projectDisabled).toEqual([
       'linear',
       'notion',
     ]);
+    await expect(service.list('p-missing')).rejects.toBeInstanceOf(
+      NotFoundException,
+    );
+  });
 
-    await service.setProjectDisabled('p-1', []);
-    expect(projects.get('p-1')?.mcpRegistryDisabled).toBeNull();
+  it('skips a server whose command line holds a key, and copies nothing', async () => {
+    writeClaudeConfig(home, {
+      mcpServers: {
+        tool: { command: 'npx', args: ['tool-mcp', '--token=abc'] },
+      },
+    });
+    const { service, discovery, store } = harness(home, []);
+    const key = await keyOf(discovery, 'tool');
+
+    expect(await service.move([key], false)).toEqual({
+      moved: [],
+      skipped: [{ key, reason: expect.stringContaining('key') }],
+    });
+    expect(await store.files(null).get('tool')).toBeNull();
+  });
+
+  it('skips a server whose file does not validate, and moves the others in the same call', async () => {
+    writeClaudeConfig(home, {
+      mcpServers: {
+        broken: {
+          command: 'node',
+          args: ['broken.js'],
+          env: { 'my-var': 'plain-value' },
+        },
+        linear: { type: 'http', url: 'https://mcp.linear.app/mcp' },
+      },
+    });
+    const { service, discovery, store } = harness(home, []);
+    const brokenKey = await keyOf(discovery, 'broken');
+
+    const result = await service.move(
+      [brokenKey, await keyOf(discovery, 'linear')],
+      false,
+    );
+
+    expect(result.moved).toEqual(['global/linear']);
+    expect(result.skipped).toEqual([
+      { key: brokenKey, reason: expect.stringMatching(/\S/) },
+    ]);
+    expect(await store.files(null).get('broken')).toBeNull();
+  });
+
+  it('rolls an Add back when the Keychain write fails: no file and no approved copy', async () => {
+    const { service, store } = harness(
+      home,
+      [],
+      (run) => (call) =>
+        call.stdin?.includes('add-generic-password') === true
+          ? Promise.resolve(keychainResult({ code: 1, stderr: 'locked' }))
+          : run(call),
+    );
+
+    await expect(service.add(null, 'notion', NOTION)).rejects.toThrow();
+
+    expect(existsSync(join(store.root, 'global', 'notion.mcp.yaml'))).toBe(
+      false,
+    );
+    expect(
+      existsSync(join(store.root, 'global', '.approved', 'notion.mcp.yaml')),
+    ).toBe(false);
+  });
+
+  it('drops the Keychain value of a secret an edit removes, and the item once no secret is left', async () => {
+    const { service, keychain } = harness(home, []);
+    const added = await service.add(null, 'notion', {
+      ...NOTION,
+      headers: {
+        Authorization: { value: 'Bearer notion-secret-0123', secret: true },
+        'X-Api-Key': { value: 'key-live-9876', secret: true },
+      },
+    });
+
+    const edited = await service.edit(null, 'notion', added.hash, {
+      ...NOTION,
+      headers: { Authorization: { value: null, secret: true } },
+    });
+
+    expect(bundleOf(keychain, 'global/notion')).toEqual({
+      secrets: {
+        env: {},
+        headers: { Authorization: 'Bearer notion-secret-0123' },
+      },
+    });
+
+    await service.edit(null, 'notion', edited.hash, {
+      ...NOTION,
+      headers: { 'X-Plain': { value: 'plain', secret: false } },
+    });
+
+    expect(keychain.items.has('geniro.mcp|global/notion')).toBe(false);
+  });
+
+  it('refuses an edit or an approval made on a copy that has moved on', async () => {
+    const { service } = harness(home, []);
+    await service.add(null, 'notion', NOTION);
+
+    await expect(
+      service.edit(null, 'notion', 'stale-hash', NOTION),
+    ).rejects.toMatchObject({ errorCode: 'MCP_SERVER_CHANGED' });
+    await expect(
+      service.approve(null, 'notion', 'stale-hash'),
+    ).rejects.toMatchObject({ errorCode: 'MCP_SERVER_CHANGED' });
+  });
+
+  it('drops a removed project’s servers and their Keychain items, and nothing while the project exists', async () => {
+    const folder = tempDir('mcp-project-');
+    const { service, store, keychain, projects, projectBus } = harness(home, [
+      { id: 'p-1', name: 'Alpha', folder },
+    ]);
+    service.onModuleInit();
+    try {
+      await service.add('p-1', 'notion', NOTION);
+
+      projectBus.publish({ projectId: 'p-1' });
+      await new Promise((resolve) => {
+        setImmediate(resolve);
+      });
+      expect(
+        existsSync(join(store.root, 'projects', 'p-1', 'notion.mcp.yaml')),
+      ).toBe(true);
+
+      projects.delete('p-1');
+      projectBus.publish({ projectId: 'p-1' });
+      await vi.waitFor(() =>
+        expect(existsSync(join(store.root, 'projects', 'p-1'))).toBe(false),
+      );
+      expect(keychain.items.has('geniro.mcp|project/p-1/notion')).toBe(false);
+    } finally {
+      service.onModuleDestroy();
+    }
   });
 });

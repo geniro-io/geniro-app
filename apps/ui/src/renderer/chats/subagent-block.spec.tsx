@@ -642,6 +642,11 @@ describe('SubagentBlock', () => {
     expect(disclosure()?.textContent).not.toContain('tokens');
     expect(disclosure()?.textContent).not.toContain('took ');
     expect(
+      container.querySelector(
+        '[data-slot="block-figures"] [data-slot="subagent-meta-chips"]',
+      ),
+    ).not.toBeNull();
+    expect(
       container.querySelector('[data-slot="subagent-meta-tokens"]')
         ?.textContent,
     ).toBe('26.1k');

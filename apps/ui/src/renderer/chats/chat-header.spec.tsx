@@ -406,6 +406,44 @@ describe('ChatHeader — the members as faces', () => {
     expect(faces(el)[0]!.getAttribute('title')).toBe('Claude');
     expect(el.querySelector('[data-slot="lead-badge"]')).toBeNull();
   });
+
+  it('passes a member’s own look through and falls back to initials without one', () => {
+    const el = render(
+      <ChatHeader
+        {...baseProps}
+        members={[
+          {
+            ...member('ada', 'Ada', 0, { lead: false, called: true }),
+            avatar: { kind: 'emoji', value: '🦊' },
+          },
+          member('bob', 'Bob', 1, { lead: false, called: true }),
+        ]}
+        onOpenAgents={vi.fn()}
+      />,
+    );
+    const [withLook, without] = faces(el);
+
+    expect(withLook!.getAttribute('data-avatar-kind')).toBe('emoji');
+    expect(withLook!.textContent).toBe('🦊');
+    expect(without!.getAttribute('data-avatar-kind')).toBe('initials');
+  });
+
+  it('shows four faces and a +N bubble naming the hidden members', () => {
+    const el = render(
+      <ChatHeader
+        {...baseProps}
+        members={['A', 'B', 'C', 'D', 'E', 'F'].map((name, index) =>
+          member(name, `Member ${name}`, index, { lead: false, called: true }),
+        )}
+        onOpenAgents={vi.fn()}
+      />,
+    );
+    const rest = el.querySelector('[data-slot="header-members-rest"]');
+
+    expect(faces(el)).toHaveLength(4);
+    expect(rest!.textContent).toBe('+2');
+    expect(rest!.getAttribute('title')).toBe('Member E, Member F');
+  });
 });
 
 describe('ChatHeader — how long this turn has been running', () => {
@@ -768,6 +806,41 @@ describe('ChatHeader — how long this thread WORKED', () => {
     expect(metrics(el)).toContain('$1.25');
     expect(metrics(el)).not.toContain('—');
     expect(metricsTitle(el)).toBe('Worked 4m 12s · 6 turns\nCost $1.25');
+  });
+
+  it('tells the Done state’s figures apart as the whole thread’s', () => {
+    const el = render(
+      <ChatHeader
+        {...baseProps}
+        status="completed"
+        workedMs={252_000}
+        turnCount={6}
+        costUsd={1.25}
+        costedTurns={6}
+      />,
+    );
+    const state = el.querySelector('[data-slot="thread-status"]')!;
+
+    expect(state.textContent).toContain('Done');
+    expect(state.getAttribute('title')).toBe(
+      'Whole thread: worked 4m 12s, $1.25 in all',
+    );
+  });
+
+  it('leaves the status pill without the whole-thread title while not Done', () => {
+    const el = render(
+      <ChatHeader
+        {...baseProps}
+        status="running"
+        workedMs={252_000}
+        turnCount={6}
+        costUsd={1.25}
+        costedTurns={6}
+      />,
+    );
+    const state = el.querySelector('[data-slot="thread-status"]')!;
+
+    expect(state.getAttribute('title') ?? '').not.toContain('Whole thread');
   });
 
   it('marks a price geniro computed itself as an estimate, and says so on hover', () => {

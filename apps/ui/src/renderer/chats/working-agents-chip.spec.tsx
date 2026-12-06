@@ -166,6 +166,15 @@ describe('WorkingAgentsChip', () => {
     }
   });
 
+  it('explains itself in a tooltip and keeps its count whole', () => {
+    const { el } = renderChip([named('call-1', 'Engineer', 'working')]);
+
+    expect(toggleOf(el).getAttribute('title')).toContain('Agents · ');
+    expect(slot(el, 'working-agents-count')!.className).toContain(
+      'whitespace-nowrap',
+    );
+  });
+
   it('draws one divider between the heading and the finished runs when nobody is live', async () => {
     const { el } = renderChip([named('call-1', 'Engineer', 'finished')]);
 

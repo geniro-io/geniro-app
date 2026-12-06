@@ -126,11 +126,11 @@ const CALL_MESSAGE_ROWS = {
 } as const satisfies { kinds: readonly ItemKind[]; said: 'text' };
 
 /**
- * A callee's steps: its words, its reasoning and its named tool calls — never a
- * tool's result, which repeats its call.
+ * A callee's steps: its words, its reasoning, its named tool calls and the end
+ * of each turn it finished — never a tool's result, which repeats its call.
  */
 const CALL_STEP_ROWS = {
-  kinds: ['message', 'reasoning', 'tool_call'],
+  kinds: ['message', 'reasoning', 'tool_call', 'turn_complete'],
   said: { message: 'text', reasoning: 'text', tool_call: 'name' },
 } as const satisfies {
   kinds: readonly ItemKind[];
@@ -194,8 +194,8 @@ export class ChatHistoryService {
   /**
    * The newest words a callee wrote in one conversation, its continuations
    * included — with `steps`, its newest steps of any kind (its messages, its
-   * reasoning and its named tool calls, never their results): never a page of
-   * the conversation, and read per call and kind off the
+   * reasoning, its named tool calls, never their results, and its turn ends):
+   * never a page of the conversation, and read per call and kind off the
    * `(runId, inCall, kind, seq)` index, so a long call is walked only as far as
    * `limit`. One row past `limit` says whether more exist.
    *

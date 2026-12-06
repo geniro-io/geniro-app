@@ -159,6 +159,36 @@ describe('RunOutcomeRow', () => {
     expect(title?.className).not.toContain('shrink-[4]');
   });
 
+  it('keeps the badge whole and lets the line wrap on a phone while the title gives way', () => {
+    render({
+      outcome: {
+        ...OUTCOME,
+        acceptance: RunOutcomeAcceptance.ChangesRequested,
+      },
+      pullRequest: {
+        ref: {
+          owner: 'acme',
+          repo: 'platform',
+          number: 87,
+          url: OUTCOME.prUrl,
+        },
+        pullRequest: {
+          title: 'Retry the charge when the gateway times out twice in a row',
+        } as NonNullable<PullRequestRefResult['pullRequest']>,
+      },
+    });
+    const badge = container.querySelector('[data-slot="acceptance-badge"]');
+    expect(badge?.textContent).toBe('changes requested');
+    expect(badge?.className).toContain('shrink-0');
+    expect(badge?.className).toContain('whitespace-nowrap');
+    const title = container.querySelector('[data-slot="run-outcome-title"]');
+    expect(title?.className).toContain('min-w-0');
+    expect(title?.className).toContain('truncate');
+    expect(
+      container.querySelector('button[aria-expanded]')?.className,
+    ).toContain('max-sm:flex-wrap');
+  });
+
   it('draws a current row at full strength with no superseded tag', () => {
     render({});
     const row = container.querySelector('[data-slot="run-outcome"]');

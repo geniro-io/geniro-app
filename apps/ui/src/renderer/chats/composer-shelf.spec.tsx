@@ -221,7 +221,7 @@ describe('FolderChangesChip', () => {
 
     expect(chip.textContent).toContain('500 files');
     expect(chip.getAttribute('aria-label')).toBe(
-      '500 files changed since this chat started — open the list',
+      '500 files changed since this chat started, +41547 / −12146 lines — open the list',
     );
   });
 
@@ -252,8 +252,54 @@ describe('FolderChangesChip', () => {
       chip.querySelector('[data-slot="folder-changes-unsent"]')?.textContent,
     ).toBe('2 not sent');
     expect(chip.getAttribute('aria-label')).toBe(
-      '500 files changed since this chat started, 2 comments not sent — open the list',
+      '500 files changed since this chat started, +41547 / −12146 lines, 2 comments not sent — open the list',
     );
+  });
+
+  it('names the changed lines in the chip title and keeps each figure whole', () => {
+    const chip = chipOf(
+      mount(
+        <FolderChangesChip
+          summary={{ files: 49, added: 519, removed: 12 }}
+          onOpen={() => {}}
+        />,
+      ),
+    );
+
+    expect(chip.getAttribute('title')).toContain('+519 / −12 lines');
+    expect(chip.textContent).toContain('+519');
+    expect(chip.querySelector('.font-mono')?.className).toContain(
+      'whitespace-nowrap',
+    );
+  });
+
+  it.each([
+    [{ added: 5, removed: 0 }, '+5 / 0 lines'],
+    [{ added: null, removed: 3 }, '−3 lines'],
+  ])('words a one-sided read %j in the title', (counts, phrase) => {
+    const chip = chipOf(
+      mount(
+        <FolderChangesChip
+          summary={{ files: 2, ...counts }}
+          onOpen={() => {}}
+        />,
+      ),
+    );
+
+    expect(chip.getAttribute('title')).toContain(phrase);
+  });
+
+  it('names no lines in the title when neither count is known', () => {
+    const chip = chipOf(
+      mount(
+        <FolderChangesChip
+          summary={{ files: 2, added: null, removed: null }}
+          onOpen={() => {}}
+        />,
+      ),
+    );
+
+    expect(chip.getAttribute('title')).not.toContain('lines');
   });
 
   it('draws no unsent count while every comment is sent', () => {
@@ -707,6 +753,17 @@ describe('ResetWakeChip', () => {
     expect(el.querySelector('[data-slot="reset-wake"]')?.textContent).toContain(
       'Continues at 18:11',
     );
+  });
+
+  it('names itself in a tooltip', () => {
+    const el = mount(
+      <ResetWakeChip wakes={[wake]} onCancel={vi.fn()} now={now} />,
+    );
+    expect(
+      el
+        .querySelector('[data-slot="reset-wake"] button')
+        ?.getAttribute('title'),
+    ).toContain('Continues at 18:11');
   });
 
   it('calls the continue off from behind the chip', async () => {

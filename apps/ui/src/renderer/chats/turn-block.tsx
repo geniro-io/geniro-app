@@ -41,6 +41,13 @@ import {
 import { JUMP_MARK_CLASS, TranscriptRow } from './transcript-row';
 import { JumpMarkContext } from './use-transcript-jump';
 
+/**
+ * Reasoning inside a turn reads as the standalone reasoning bubble does: 13px,
+ * muted, at every width — never at a message's size, which on a phone is 16px.
+ */
+export const REASONING_TEXT_CLASS =
+  'text-[13px] leading-[1.55] text-muted-foreground italic';
+
 /** A framed member block's avatar, the gap after it, and the inset of its card they make. */
 export const MEMBER_AVATAR_SIZE = 24;
 const MEMBER_AVATAR_GAP = 12;
@@ -243,10 +250,7 @@ export const TurnBlock = memo(function TurnBlock({
               memoryKey={`thinking:${item.id}`}>
               <MarkdownContent
                 content={reasoning}
-                className={cn(
-                  'text-muted-foreground italic',
-                  MESSAGE_TEXT_CLASS,
-                )}
+                className={REASONING_TEXT_CLASS}
               />
             </ThinkingDisclosure>
           ) : (

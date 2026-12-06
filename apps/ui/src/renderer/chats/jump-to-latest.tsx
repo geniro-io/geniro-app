@@ -39,10 +39,12 @@ export function JumpToLatest({
     // A zero-height row so the button hangs ABOVE the composer without taking
     // part in the column's sizing, and `pointer-events-none` so the strip it
     // spans never swallows a click meant for the transcript behind it — the
-    // button itself takes its own back.
+    // button itself takes its own back. Its own layer keeps a positioned row
+    // of the transcript (a sticky header) from painting over the button.
     <div
+      data-slot="jump-to-latest-row"
       className={cn(
-        'pointer-events-none relative h-0 w-full overflow-visible',
+        'pointer-events-none relative z-10 h-0 w-full overflow-visible',
         className,
       )}>
       <button
@@ -58,12 +60,15 @@ export function JumpToLatest({
         onClick={onJump}
         className={cn(
           'pointer-events-auto absolute bottom-3 left-1/2 flex h-[28px] -translate-x-1/2 cursor-pointer items-center gap-1.5 rounded-full border border-border/60 bg-card pr-3 pl-[9px] text-[12px] font-medium text-foreground shadow-panel-lg outline-none transition-opacity duration-fast hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring/50',
+          // On a phone a round corner button: centred over the column it sat
+          // on whatever field or text ended the transcript there.
+          'max-sm:right-3 max-sm:left-auto max-sm:size-[40px] max-sm:translate-x-0 max-sm:justify-center max-sm:px-0',
           visible ? 'opacity-100' : 'pointer-events-none opacity-0',
         )}>
         <ArrowDown className="size-3.5 shrink-0" />
-        Latest
+        <span className="max-sm:sr-only">Latest</span>
         {count > 0 ? (
-          <span className="font-normal text-muted-foreground">
+          <span className="font-normal text-muted-foreground max-sm:sr-only">
             · {count} new
           </span>
         ) : null}

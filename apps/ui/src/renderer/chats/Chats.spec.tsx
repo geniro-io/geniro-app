@@ -2601,6 +2601,31 @@ describe('Chats transcript auto-scroll', () => {
     expect(jumpControl(container)?.tabIndex).toBe(0);
   });
 
+  it('lays the control over the transcript: a later sibling of the scroller on a layer of its own, which the scroller does not open', async () => {
+    api.listRunItems.mockResolvedValue([msg(0, 'user', 'hi')]);
+    const { client } = makeClient();
+    const container = await mount(client);
+    await clickRun(container, 'My chat');
+
+    const transcript = container.querySelector<HTMLElement>(
+      '[data-slot="transcript"]',
+    )!;
+    const row = container.querySelector<HTMLElement>(
+      '[data-slot="jump-to-latest-row"]',
+    )!;
+    expect(transcript.nextElementSibling).toBe(row);
+    expect(row.contains(jumpControl(container))).toBe(true);
+    expect(row.className.split(/\s+/)).toEqual(
+      expect.arrayContaining(['relative', 'z-10']),
+    );
+    expect(jumpControl(container)!.className.split(/\s+/)).toContain(
+      'absolute',
+    );
+    expect(transcript.className).not.toMatch(
+      /(^|\s)(z-|relative|absolute|isolate|transform|will-change)/,
+    );
+  });
+
   it('pressing it returns to the tail AND re-arms the follow', async () => {
     // Both halves. Scrolling alone would land at the bottom and let the next
     // streamed row leave it behind again — the same complaint one message on.
@@ -6351,6 +6376,70 @@ describe('Chats team runs', () => {
     ).not.toBeNull();
   });
 
+  it('keeps the popup’s state in step with its call: opened while it works, it reads finished once the call ends', async () => {
+    api.readRunState.mockResolvedValue({
+      ...emptyRunState(),
+      calls: [heldCall('call-5', 'running', 5)],
+    });
+    teamApi.listTeamRuns.mockResolvedValue([wfRun]);
+    api.listRunItems.mockImplementation(async (req) =>
+      req.call === 'call-5'
+        ? { items: [], anchors: [] }
+        : [
+            {
+              ...wfItem(5, 'call_started', 'orch'),
+              payload: {
+                callId: 'call-5',
+                calleeNodeId: 'helper',
+                mode: 'async',
+                message: 'look into it',
+              },
+              inCall: '',
+            },
+            {
+              ...wfItem(6, 'status', 'helper'),
+              payload: {
+                nodeId: 'helper',
+                status: 'running',
+                callId: 'call-5',
+              },
+              inCall: 'call-5',
+            },
+          ],
+    );
+    const { client, emitItem } = makeClient();
+    const container = await mount(client);
+    await clickRun(container, 'Review team');
+    const row = container.querySelector<HTMLElement>(
+      '[data-role="call-block"]',
+    )!;
+    await act(async () => {
+      row.querySelector<HTMLButtonElement>('button[aria-expanded]')?.click();
+    });
+    await act(async () => {
+      row
+        .querySelector<HTMLButtonElement>(
+          '[data-slot="call-show-conversation"]',
+        )!
+        .click();
+    });
+    const state = (): string | null | undefined =>
+      document.querySelector(
+        '[data-slot="call-conversation-dialog"] [data-slot="working-agent-state"]',
+      )?.textContent;
+    expect(state()).toBe('working');
+
+    await act(async () => {
+      emitItem({
+        ...wfItem(7, 'status', 'helper'),
+        payload: { nodeId: 'helper', status: 'completed', callId: 'call-5' },
+        inCall: 'call-5',
+      });
+    });
+
+    expect(state()).toBe('finished');
+  });
+
   it('reads a call the window has seen settle as a finished row, while the daemon’s list still says running', async () => {
     api.readRunState.mockResolvedValue({
       ...emptyRunState(),
@@ -6502,7 +6591,7 @@ describe('Chats team runs', () => {
         ?.getAttribute('aria-expanded'),
     ).toBe('true');
     expect(
-      card.querySelector('[data-slot="call-message-box"] textarea'),
+      card.querySelector('[data-slot="call-message-panel"] textarea'),
     ).not.toBeNull();
   });
 

@@ -694,38 +694,32 @@ export const SubagentBlock = memo(function SubagentBlock({
         title={title}
         meta={block.kind ?? block.model ?? undefined}
         statusTime={clockOf(block)}
-        // A real <button>, and it sits BESIDE the disclosure rather than
-        // inside it: interactive content nested in a <button> is invalid HTML
-        // whatever role it carries, and a control there also swallows presses
-        // meant for the toggle.
+        // Both sit BESIDE the disclosure: a control nested in its <button> is
+        // invalid HTML and swallows presses meant for the toggle.
+        figures={
+          <SubagentMetaChips
+            title={title}
+            model={block.model}
+            view={view}
+            durationMs={block.durationMs}
+            running={running}
+            toolCount={toolCount}
+            tasks={tasks}
+          />
+        }
         headerAction={
-          <span className="flex items-center gap-1.5">
-            {/* The figures, as one small block with the long form behind a
-                hover. HERE rather than in the header run because that run is
-                the disclosure's own <button>, and a popover trigger inside one
-                is invalid HTML — the same rule this slot exists for. */}
-            <SubagentMetaChips
-              title={title}
-              model={block.model}
-              view={view}
-              durationMs={block.durationMs}
-              running={running}
-              toolCount={toolCount}
-              tasks={tasks}
-            />
-            {openDetail ? (
-              <Button
-                type="button"
-                variant="ghost"
-                size="icon"
-                className="shrink-0 text-muted-foreground"
-                aria-label={`Open ${title} in a panel`}
-                title="Open this sub-agent's conversation"
-                onClick={() => openDetail(block)}>
-                <Maximize2 className="size-3 shrink-0" />
-              </Button>
-            ) : null}
-          </span>
+          openDetail ? (
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon"
+              className="shrink-0 text-muted-foreground"
+              aria-label={`Open ${title} in a panel`}
+              title="Open this sub-agent's conversation"
+              onClick={() => openDetail(block)}>
+              <Maximize2 className="size-3 shrink-0" />
+            </Button>
+          ) : undefined
         }>
         <SubagentThread
           block={block}

@@ -387,6 +387,7 @@ export function WorkingAgentsChip({
     <HoverPopover
       slot="working-agents-toggle"
       label={`Agents · ${summary}`}
+      title={`Agents · ${summary}`}
       panelLabel="Agents this run started"
       side="top"
       align="end"
@@ -419,7 +420,7 @@ export function WorkingAgentsChip({
           {live.length > 0 ? (
             <span
               data-slot="working-agents-count"
-              className="text-muted-foreground tabular-nums">
+              className="shrink-0 whitespace-nowrap text-muted-foreground tabular-nums">
               {live.length}
             </span>
           ) : null}

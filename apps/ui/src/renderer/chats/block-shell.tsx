@@ -235,9 +235,9 @@ export function WorkRow({
   title,
   detail,
   chips,
+  figures,
   state,
   actions,
-  indent = false,
   fold,
   children,
   className,
@@ -248,16 +248,22 @@ export function WorkRow({
   /** One muted line under the title. */
   detail?: React.ReactNode;
   chips?: React.ReactNode;
+  /**
+   * The row's own readings (clock, context, spend), beside its state. Outside
+   * the disclosure, so a popover among them stays valid HTML; on a phone they
+   * take a line of their own under the title.
+   */
+  figures?: React.ReactNode;
   state?: React.ReactNode;
   /** Buttons at the row's end, beside the state. Never with `fold`. */
   actions?: React.ReactNode;
-  /** Sits under its parent row: the mock's indented sub-row. */
-  indent?: boolean;
   fold?: WorkRowFold;
   /** The body the fold reveals; the row's own content when it has no fold. */
   children?: React.ReactNode;
 } & Omit<React.ComponentProps<'div'>, 'title'>): React.JSX.Element {
   const open = fold?.open === true;
+  const hasChips = chips !== undefined && chips !== null;
+  const hasFigures = figures !== undefined && figures !== null;
   const content = (
     <>
       {leading === undefined || leading === null ? null : (
@@ -273,80 +279,127 @@ export function WorkRow({
           </RowText>
         )}
       </span>
-      {chips === undefined || chips === null ? null : (
-        <Row gap={1.5} className="shrink-0">
-          {chips}
-        </Row>
-      )}
-      {state === undefined || state === null ? null : (
-        <span className="flex min-w-[52px] shrink-0 justify-end">{state}</span>
-      )}
+      {hasChips ? (
+        <>
+          <PhoneLineBreak />
+          <Row gap={1.5} className="shrink-0 max-sm:min-w-0 max-sm:shrink">
+            {chips}
+          </Row>
+        </>
+      ) : null}
     </>
   );
-  const headerClass = cn(
-    'flex min-h-[36px] min-w-0 items-center gap-[12px] px-[12px] py-[8px] text-[13px]',
-    indent && 'pl-[56px]',
-  );
-  const header =
+  const contentClass =
+    'flex min-w-0 flex-1 items-center gap-[12px] max-sm:flex-wrap max-sm:gap-y-[4px]';
+  const jump =
+    open && fold?.onJumpToEnd !== undefined ? (
+      <button
+        type="button"
+        data-slot="work-row-jump-to-end"
+        title="Scroll to the latest message in this row"
+        onClick={fold.onJumpToEnd}
+        className="flex shrink-0 items-center gap-1 rounded-md px-1 py-0.5 text-[12px] text-muted-foreground transition-colors duration-fast hover:bg-accent hover:text-foreground focus-outline">
+        <ChevronDown aria-hidden="true" className="size-[14px]" />
+        <span className="max-sm:sr-only">Jump to end</span>
+      </button>
+    ) : null;
+  const ends =
     fold === undefined ? (
-      <div data-slot="work-row-header" className={headerClass}>
-        {content}
-        {actions === undefined || actions === null ? null : (
-          <span className="flex shrink-0 items-center gap-[6px]">
-            {actions}
-          </span>
-        )}
-      </div>
+      (actions ?? null)
     ) : (
-      <div
-        className={cn(
-          headerClass,
-          'pr-[12px] transition-colors duration-fast hover:bg-accent',
-        )}>
-        <button
-          type="button"
-          data-slot="work-row-toggle"
-          aria-expanded={open}
-          aria-label={fold.toggleLabel}
-          onClick={fold.onToggle}
-          className="flex min-w-0 flex-1 items-center gap-[12px] rounded-md text-left text-[13px] font-normal focus-outline">
-          {content}
-        </button>
-        {fold.headerAction || (open && fold.onJumpToEnd !== undefined) ? (
-          <span className="flex shrink-0 items-center gap-[6px]">
-            {open && fold.onJumpToEnd !== undefined ? (
-              <button
-                type="button"
-                data-slot="work-row-jump-to-end"
-                title="Scroll to the latest message in this row"
-                onClick={fold.onJumpToEnd}
-                className="flex shrink-0 items-center gap-1 rounded-md px-1 py-0.5 text-[12px] text-muted-foreground transition-colors duration-fast hover:bg-accent hover:text-foreground focus-outline">
-                <ChevronDown aria-hidden="true" className="size-[14px]" />
-                Jump to end
-              </button>
-            ) : null}
-            {fold.headerAction}
-          </span>
-        ) : null}
-      </div>
+      <>
+        {jump}
+        {fold.headerAction}
+      </>
     );
+  const hasEnds =
+    fold === undefined
+      ? actions !== undefined && actions !== null
+      : jump !== null || Boolean(fold.headerAction);
   return (
     <div
       ref={fold?.rootRef}
       data-slot="work-row"
       className={cn('flex min-w-0 flex-col', className)}
       {...props}>
-      {header}
+      <div
+        data-slot="work-row-header"
+        className={cn(
+          'flex min-h-[36px] min-w-0 items-center gap-[12px] px-[12px] py-[8px] text-[13px] max-sm:flex-wrap max-sm:gap-y-[4px]',
+          fold !== undefined &&
+            'transition-colors duration-fast hover:bg-accent',
+        )}>
+        {fold === undefined ? (
+          <span className={contentClass}>{content}</span>
+        ) : (
+          <button
+            type="button"
+            data-slot="work-row-toggle"
+            aria-expanded={open}
+            aria-label={fold.toggleLabel}
+            onClick={fold.onToggle}
+            className={cn(
+              contentClass,
+              'rounded-md text-left text-[13px] font-normal focus-outline',
+            )}>
+            {content}
+          </button>
+        )}
+        {hasFigures ? (
+          <span
+            data-slot="work-row-figures"
+            className="flex min-w-0 shrink-0 items-center gap-[8px] text-[12px] text-hint max-sm:order-3 max-sm:shrink">
+            {figures}
+          </span>
+        ) : null}
+        {hasEnds ? (
+          <span className="flex shrink-0 items-center gap-[6px] max-sm:order-1">
+            {ends}
+          </span>
+        ) : null}
+        {state === undefined || state === null ? null : (
+          <span className="flex min-w-[52px] shrink-0 justify-end max-sm:order-1">
+            {state}
+          </span>
+        )}
+        {hasFigures ? <PhoneLineBreak className="max-sm:order-2" /> : null}
+      </div>
       {fold !== undefined && open ? (
         <BlockCollapseContext.Provider value={fold.onCollapse}>
-          <div
-            data-slot="work-row-body"
-            className="pt-[2px] pr-[12px] pb-[12px] pl-[56px]">
+          <div data-slot="work-row-body" className={WORK_ROW_BODY_CLASS}>
             {children}
           </div>
         </BlockCollapseContext.Provider>
       ) : null}
     </div>
+  );
+}
+
+/**
+ * An open row's body spans the card, inset only by the row's own 12px: depth
+ * is told by each nested box's own ground, never by an indent that grows.
+ */
+export const WORK_ROW_BODY_CLASS = 'px-[12px] pt-[2px] pb-[12px]';
+
+/**
+ * In a wrapping header, ends the first line below `sm`: what follows it (the
+ * chips, the figures, the state) takes a line of its own on a phone and stays
+ * inline on a wider screen.
+ */
+function PhoneLineBreak({
+  className,
+}: {
+  className?: string;
+}): React.JSX.Element {
+  return (
+    <span
+      aria-hidden="true"
+      data-slot="phone-line-break"
+      className={cn(
+        'hidden max-sm:block max-sm:h-0 max-sm:basis-full',
+        className,
+      )}
+    />
   );
 }
 
@@ -663,6 +716,7 @@ export function BlockShell({
   defaultOpen = false,
   toggleLabel,
   headerAction,
+  figures,
   summary,
   memoryKey,
   children,
@@ -684,6 +738,11 @@ export function BlockShell({
   needsYou?: boolean;
   /** A control beside the header, outside the disclosure. */
   headerAction?: React.ReactNode;
+  /**
+   * The block's figures beside its state. On a phone they move to a second
+   * line with the state, so the title keeps the first line to itself.
+   */
+  figures?: React.ReactNode;
   /** One line of where this block has got to, shown only while it is SHUT. */
   summary?: React.ReactNode;
   /** Where the fold is remembered within the open thread. */
@@ -729,27 +788,47 @@ export function BlockShell({
       )}
     </>
   );
+  const hasFigures = figures !== undefined && figures !== null;
+  const stateMark =
+    status === undefined ? null : (
+      <BlockStateMark status={status} time={statusTime} title={statusTitle} />
+    );
   const aside =
-    (collapsible && open) || headerAction || status !== undefined ? (
-      <span className="ml-auto flex shrink-0 items-center gap-[8px] pl-[8px] text-[12px] whitespace-nowrap text-hint">
+    (collapsible && open) || headerAction || hasFigures || stateMark ? (
+      <span
+        data-slot="block-aside"
+        className="ml-auto flex shrink-0 items-center gap-[8px] pl-[8px] text-[12px] whitespace-nowrap text-hint max-sm:contents">
         {collapsible && open ? (
           <button
             type="button"
             data-slot="block-jump-to-end"
             title="Scroll to the latest message in this block"
             onClick={jumpToEnd}
-            className="flex shrink-0 items-center gap-1 rounded-md px-1 py-0.5 text-[12px] text-muted-foreground transition-colors duration-fast hover:bg-accent hover:text-foreground focus-outline">
+            className="flex shrink-0 items-center gap-1 rounded-md px-1 py-0.5 text-[12px] text-muted-foreground transition-colors duration-fast hover:bg-accent hover:text-foreground focus-outline max-sm:order-1">
             <ChevronDown aria-hidden="true" className="size-[14px]" />
             <span className="max-sm:sr-only">Jump to end</span>
           </button>
         ) : null}
-        {headerAction}
-        {status === undefined ? null : (
-          <BlockStateMark
-            status={status}
-            time={statusTime}
-            title={statusTitle}
-          />
+        {hasFigures ? (
+          <span
+            data-slot="block-figures"
+            className="flex min-w-0 items-center max-sm:order-4">
+            {figures}
+          </span>
+        ) : null}
+        {headerAction ? (
+          <span className="flex shrink-0 items-center max-sm:order-1">
+            {headerAction}
+          </span>
+        ) : null}
+        {stateMark === null ? null : (
+          <span
+            className={cn(
+              'flex shrink-0 items-center',
+              hasFigures && 'max-sm:order-5 max-sm:ml-auto',
+            )}>
+            {stateMark}
+          </span>
         )}
       </span>
     ) : null;
@@ -773,6 +852,7 @@ export function BlockShell({
           headerRow,
           collapsible && 'transition-colors duration-fast hover:bg-accent',
           open && 'border-b border-border',
+          hasFigures && 'max-sm:flex-wrap max-sm:gap-y-[2px] max-sm:pb-[6px]',
         )}>
         {collapsible ? (
           <button
@@ -789,6 +869,7 @@ export function BlockShell({
           </div>
         )}
         {aside}
+        {hasFigures ? <PhoneLineBreak className="max-sm:order-3" /> : null}
       </div>
       {open ? (
         <BlockCollapseContext.Provider

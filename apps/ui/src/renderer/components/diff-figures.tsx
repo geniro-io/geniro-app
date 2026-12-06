@@ -49,7 +49,7 @@ export function DiffFigures({
   return (
     <span
       className={cn(
-        'flex shrink-0 gap-1.5 font-mono text-xs tabular-nums',
+        'flex shrink-0 gap-1.5 font-mono text-xs whitespace-nowrap tabular-nums',
         columns && 'gap-2',
         className,
       )}>

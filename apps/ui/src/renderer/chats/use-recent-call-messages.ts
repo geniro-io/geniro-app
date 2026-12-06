@@ -16,6 +16,8 @@ function isOwnStep(item: ChatItem): boolean {
       return (payloadString(item.payload, 'text') ?? '').trim() !== '';
     case 'tool_call':
       return (payloadString(item.payload, 'name') ?? '').trim() !== '';
+    case 'turn_complete':
+      return true;
     default:
       return false;
   }
@@ -24,8 +26,8 @@ function isOwnStep(item: ChatItem): boolean {
 /**
  * TWIN PARSER: what `ChatHistoryService.callMessages` keeps for the daemon's
  * read of these rows: the callee's own words — with `steps`, also its
- * reasoning and its named tool calls — never a delegate's or a person's, and
- * never a row with no text (a tool call, no name).
+ * reasoning, its named tool calls and its turn ends — never a delegate's or a
+ * person's, and never a row with no text (a tool call, no name).
  */
 function isCalleeRow(
   item: ChatItem,

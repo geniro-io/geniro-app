@@ -909,6 +909,39 @@ describe('TranscriptItem — Q&A bridge rows (M4)', () => {
     expect(container.textContent).toContain('Turn done');
   });
 
+  it('a member’s turn end reads its time off its own row when the transcript measured none, and states none for a zero', () => {
+    const memberDone = (durationMs: number): ChatItem => ({
+      ...item(
+        'turn_complete',
+        {
+          usage: { costUsd: 0.21, durationMs },
+          stopReason: 'end_turn',
+          nodeId: 'orch',
+          callId: 'call-1',
+        },
+        'orch',
+      ),
+      id: 'member-done',
+    });
+    render(
+      <MemberTurnEndsContext.Provider value={true}>
+        <TranscriptItem item={memberDone(7618)} nodes={NODES} />
+      </MemberTurnEndsContext.Provider>,
+    );
+    expect(container.querySelector('[data-slot="turn-end"]')?.textContent).toBe(
+      'Turn done · 7.6s · $0.21',
+    );
+
+    render(
+      <MemberTurnEndsContext.Provider value={true}>
+        <TranscriptItem item={memberDone(0)} nodes={NODES} />
+      </MemberTurnEndsContext.Provider>,
+    );
+    expect(container.querySelector('[data-slot="turn-end"]')?.textContent).toBe(
+      'Turn done · $0.21',
+    );
+  });
+
   it('a member’s turn_complete draws nothing in the run’s flow, a turn end line inside a member’s own conversation', () => {
     const memberDone = (payload: unknown): ChatItem => ({
       ...item('turn_complete', payload, 'orch'),

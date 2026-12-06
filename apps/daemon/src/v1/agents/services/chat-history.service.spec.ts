@@ -1373,6 +1373,38 @@ describe('ChatHistoryService (in-memory sqlite)', () => {
         expect(hasOlder).toBe(true);
       });
 
+      it('with steps, answers the turn ends the callee wrote, as the executor writes them', async () => {
+        await teamRun();
+        await row(9, 'tool_call', 'eng', {
+          id: 't9',
+          name: 'Bash',
+          callId: 'call-3',
+        });
+        await reply(10, 'call-3', 'Tests pass');
+        await row(11, 'turn_complete', 'eng', {
+          usage: { costUsd: 0.21, durationMs: 7618 },
+          stopReason: 'end_turn',
+          nodeId: 'eng',
+          callId: 'call-3',
+        });
+
+        const { messages } = await readingService().callMessages(
+          'run-a',
+          'call-3',
+          3,
+          true,
+        );
+
+        expect(messages.map((item) => [item.seq, item.kind])).toEqual([
+          [9, 'tool_call'],
+          [10, 'message'],
+          [11, 'turn_complete'],
+        ]);
+        expect(messages.at(-1)?.payload).toMatchObject({
+          usage: { costUsd: 0.21, durationMs: 7618 },
+        });
+      });
+
       it('without steps, still answers only the words when the callee also reasoned and ran tools', async () => {
         await teamRun();
         await row(9, 'reasoning', 'eng', {

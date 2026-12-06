@@ -435,6 +435,79 @@ describe('the latest steps of a working call', () => {
     expect(lines()).toEqual([{ kind: 'tool', text: 'Bashls' }]);
   });
 
+  it('closes each turn the callee finished with its end line, its time and spend read off the row the executor writes', async () => {
+    const { host } = hostWith([
+      inCall(
+        item(
+          'tool_call',
+          { id: 't1', name: 'Bash', input: { command: 'ls' }, callId: 'c1' },
+          'tess',
+        ),
+      ),
+      inCall(
+        item(
+          'turn_complete',
+          {
+            usage: { costUsd: 0.21, durationMs: 7618 },
+            stopReason: 'end_turn',
+            nodeId: 'tess',
+            callId: 'c1',
+          },
+          'tess',
+        ),
+      ),
+    ]);
+    await openWith(host);
+
+    expect(lines()).toEqual([
+      { kind: 'tool', text: 'Bashls' },
+      { kind: 'turn-end', text: 'Turn done · 7.6s · $0.21' },
+    ]);
+    expect(
+      container.querySelector(
+        '[data-kind="turn-end"] [data-slot="turn-end"][data-tone="done"]',
+      ),
+    ).not.toBeNull();
+  });
+
+  it('states no time on a turn end whose CLI reported zero, and draws no line for a stopped or continued turn', async () => {
+    const { host } = hostWith([
+      inCall(
+        item(
+          'turn_complete',
+          {
+            usage: { costUsd: 0.21, durationMs: 0 },
+            stopReason: 'end_turn',
+            callId: 'c1',
+          },
+          'tess',
+        ),
+      ),
+      inCall(
+        item(
+          'turn_complete',
+          { usage: null, stopReason: 'team_cancelled', callId: 'c1' },
+          'tess',
+        ),
+      ),
+      inCall(
+        item(
+          'turn_complete',
+          {
+            usage: { costUsd: 0.05, durationMs: 900 },
+            stopReason: 'end_turn',
+            insideTurn: true,
+            callId: 'c1',
+          },
+          'tess',
+        ),
+      ),
+    ]);
+    await openWith(host);
+
+    expect(lines()).toEqual([{ kind: 'turn-end', text: 'Turn done · $0.21' }]);
+  });
+
   it('keeps an Agent tool call with no id among the steps', async () => {
     const { host } = hostWith([
       inCall(
@@ -633,6 +706,24 @@ describe('the latest steps of a finished call', () => {
     expect(lines[0]).toBe('The fake drops the reply.');
     expect(lines[1]).toContain('fake.ts');
     expect(lines[2]).toBe('Replaying.');
+  });
+
+  it('leaves out a last message equal to the result when the turn’s end line follows it, and keeps the end line', async () => {
+    await openFinished([
+      item('message', { text: 'Replaying.', callId: 'c3' }, 'tess'),
+      item('message', { text: 'It passes\nnow.', callId: 'c3' }, 'tess'),
+      item(
+        'turn_complete',
+        {
+          usage: { costUsd: 0.42, durationMs: 12_000 },
+          stopReason: 'end_turn',
+          callId: 'c3',
+        },
+        'tess',
+      ),
+    ]);
+
+    expect(texts()).toEqual(['Replaying.', 'Turn done · 12s · $0.42']);
   });
 
   it('keeps a last tool call that ran after the final message', async () => {

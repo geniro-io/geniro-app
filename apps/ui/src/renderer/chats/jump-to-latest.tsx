@@ -39,10 +39,12 @@ export function JumpToLatest({
     // A zero-height row so the button hangs ABOVE the composer without taking
     // part in the column's sizing, and `pointer-events-none` so the strip it
     // spans never swallows a click meant for the transcript behind it — the
-    // button itself takes its own back.
+    // button itself takes its own back. Its own layer keeps a positioned row
+    // of the transcript (a sticky header) from painting over the button.
     <div
+      data-slot="jump-to-latest-row"
       className={cn(
-        'pointer-events-none relative h-0 w-full overflow-visible',
+        'pointer-events-none relative z-10 h-0 w-full overflow-visible',
         className,
       )}>
       <button

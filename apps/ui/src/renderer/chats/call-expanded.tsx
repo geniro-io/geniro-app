@@ -25,11 +25,14 @@ import {
   SectionLabel,
   useWorkFold,
 } from './block-shell';
+import { settlesOnContinuation, teamPassStatus } from './settled-status';
 import { ToolCallIcon } from './tool-icon';
 import { isAgentToolName } from './tool-kind';
 import { formatToolName } from './tool-render';
 import { toolCallSummary, type TranscriptEntry } from './transcript-groups';
-import { payloadString } from './transcript-payload';
+import { payloadBoolean, payloadString } from './transcript-payload';
+import { TurnDurationContext } from './turn-duration';
+import { TURN_DONE_LABEL, TurnEndFigures, TurnEndLine } from './turn-end-line';
 import {
   RECENT_CALL_MESSAGES,
   useRecentCallMessages,
@@ -55,11 +58,22 @@ export const CallDetailHostContext = createContext<CallDetailHost | null>(null);
 export interface CallStep {
   id: string;
   seq: number;
-  kind: 'message' | 'reasoning' | 'tool';
+  kind: 'message' | 'reasoning' | 'tool' | 'turn-end';
   text: string;
   /** A tool call's own name, as the transcript's tool row reads it. */
   tool?: string;
   payload?: unknown;
+  /** A finished turn's own row, whose figures its end line states. */
+  item?: ChatItem;
+}
+
+/** A turn the callee finished, as opposed to one stopped, failed or continued. */
+function endsTurnDone(item: ChatItem): boolean {
+  return (
+    payloadBoolean(item.payload, 'insideTurn') !== true &&
+    !settlesOnContinuation(item) &&
+    teamPassStatus(payloadString(item.payload, 'stopReason')) === null
+  );
 }
 
 function oneLine(text: string): string {
@@ -100,6 +114,11 @@ function stepOf(item: ChatItem): CallStep | null {
           text: oneLine(toolCallSummary(item)),
           payload: item.payload,
         };
+  }
+  if (item.kind === 'turn_complete') {
+    return endsTurnDone(item)
+      ? { ...base, kind: 'turn-end', text: TURN_DONE_LABEL, item }
+      : null;
   }
   return null;
 }
@@ -152,6 +171,20 @@ const CallStepLine = memo(function CallStepLine({
 }: {
   step: CallStep;
 }): React.JSX.Element {
+  const durations = useContext(TurnDurationContext);
+  if (step.kind === 'turn-end' && step.item !== undefined) {
+    return (
+      <li data-slot="call-step" data-kind={step.kind}>
+        <TurnEndLine tone="done" className="h-[22px]">
+          <TurnEndFigures
+            label={TURN_DONE_LABEL}
+            item={step.item}
+            worked={durations.get(step.item.id)}
+          />
+        </TurnEndLine>
+      </li>
+    );
+  }
   const whole =
     step.kind === 'tool' ? `${step.tool} ${step.text}`.trim() : step.text;
   return (
@@ -252,14 +285,15 @@ export function callResultLabel(callee: string): string {
 }
 
 /**
- * The newest steps to show, the last one dropped when it is the result the card
- * shows below them.
+ * The newest steps to show, the callee's last words dropped when they are the
+ * result the card shows below them, its turn's end line kept.
  */
 function latestSteps(steps: readonly CallStep[], result: string): CallStep[] {
-  const last = steps.at(-1);
+  const lastSaid = steps.findLastIndex((step) => step.kind !== 'turn-end');
+  const said = steps[lastSaid];
   const kept =
-    result !== '' && last?.kind === 'message' && last.text === oneLine(result)
-      ? steps.slice(0, -1)
+    result !== '' && said?.kind === 'message' && said.text === oneLine(result)
+      ? steps.filter((_, index) => index !== lastSaid)
       : steps;
   return kept.slice(-RECENT_CALL_MESSAGES);
 }

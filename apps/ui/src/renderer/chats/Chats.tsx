@@ -10573,6 +10573,16 @@ export function Chats({
     runState,
     callClocks,
   ]);
+  /** The open popup's conversation as it stands now, its state included. */
+  const callPopupRow = useMemo(
+    () =>
+      callPopup === null
+        ? null
+        : (startedAgents.find(
+            (row) => row.conversationId === callPopup.row.conversationId,
+          ) ?? callPopup.row),
+    [callPopup, startedAgents],
+  );
   const startedAgentsWork = useMemo((): ConversationWorkSource => {
     const byCall = conversationWorkByCall({
       agents,
@@ -12936,7 +12946,7 @@ export function Chats({
                     </Dialog>
 
                     <CallConversationDialog
-                      row={callPopup?.row ?? null}
+                      row={callPopupRow}
                       target={callPopup?.target ?? null}
                       onClose={closeCallPopup}
                       runId={activeRunId ?? ''}

@@ -13637,6 +13637,34 @@ describe('ChatService — approval modes (parity M1)', () => {
     );
   });
 
+  it('starts a read-only turn with no gateway server and no CLI copy switched off', async () => {
+    const gateway = new McpGatewayDirectory();
+    gateway.use({
+      forTurn: async (query) =>
+        query.readOnly
+          ? { servers: [], cliOff: [] }
+          : { servers: ['linear'], cliOff: ['linear'] },
+    });
+    const { service, claude } = setup({ mcpGateway: gateway });
+    const run = await service.createChat({
+      agentKind: 'claude',
+      cwd: dir,
+      approval: 'ask',
+      analysisSource: {
+        runId: 'source',
+        seq: 5,
+        working: false,
+        purpose: 'lessons',
+      },
+    });
+    await service.sendMessage(run.id, 'hi');
+
+    const startArg = claude.start.mock.calls[0]?.[0] as AgentTurnInput;
+    expect(startArg.readOnly).toBe(true);
+    expect(startArg.mcpGateway).toBeUndefined();
+    expect(startArg.mcpDisabled).toBeUndefined();
+  });
+
   it('hands the gateway a read-only turn as read-only', async () => {
     const forTurn = vi.fn(async () => ({ servers: [], cliOff: [] }));
     const gateway = new McpGatewayDirectory();

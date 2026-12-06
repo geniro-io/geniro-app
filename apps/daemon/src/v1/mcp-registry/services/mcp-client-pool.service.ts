@@ -16,6 +16,7 @@ import { RUNTIME_TOKEN, type RuntimeInfo } from '../../../auth/runtime';
 import { AgentSessionRegistry } from '../../agents/services/agent-session.registry';
 import type { McpTransport } from '../mcp-registry.types';
 import { ChildStdioTransport } from '../utils/child-stdio-transport';
+import { connectionProblem, systemErrorOf } from '../utils/connection-problem';
 import {
   type McpServerCommand,
   McpServerProcesses,
@@ -96,7 +97,7 @@ export class McpClientPool implements OnApplicationShutdown {
       if (reachedServer(error)) {
         this.record(launch, null);
       } else {
-        this.record(launch, errorText(error));
+        this.record(launch, connectionProblem(error));
         this.drop(launch.key, entry);
       }
       throw error;
@@ -186,7 +187,12 @@ export class McpClientPool implements OnApplicationShutdown {
         return client;
       } catch (error) {
         await client.close().catch(() => undefined);
-        if (remote.transport === 'streamable-http') {
+        // A host that cannot be reached at all cannot be reached over SSE
+        // either: its own reason is the one to give.
+        if (
+          remote.transport === 'streamable-http' ||
+          systemErrorOf(error) !== null
+        ) {
           throw error;
         }
       }
@@ -274,6 +280,11 @@ function cancelled(error: unknown): boolean {
   return error instanceof Error && error.name === 'AbortError';
 }
 
+/** A failure that says the server could not be reached, not one it answered with. */
+export function serverUnreachable(error: unknown): boolean {
+  return !cancelled(error) && !reachedServer(error);
+}
+
 /** An error the server answered with: it was reached, whatever it said. */
 function reachedServer(error: unknown): boolean {
   return (
@@ -281,9 +292,4 @@ function reachedServer(error: unknown): boolean {
     error.code !== Number(ErrorCode.ConnectionClosed) &&
     error.code !== Number(ErrorCode.RequestTimeout)
   );
-}
-
-function errorText(error: unknown): string {
-  const text = error instanceof Error ? error.message : String(error);
-  return text.length > 300 ? `${text.slice(0, 300)}…` : text;
 }

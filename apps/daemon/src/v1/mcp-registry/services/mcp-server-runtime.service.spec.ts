@@ -428,6 +428,54 @@ describe('McpServerRuntime.check', () => {
   });
 });
 
+describe('McpServerRuntime.check — after a server stops answering', () => {
+  it('shows no counts once a later check fails, rather than the old ones as current', async () => {
+    const h = harness();
+    const port = await freePort();
+    const live = await serve({ tools: ['echo', 'add'], port });
+    await putServer(h.store, null, 'flaky', {
+      kind: 'remote',
+      url: live.url,
+      transport: 'streamable-http',
+    });
+    await h.runtime.check(null, 'flaky');
+    await live.close();
+    servers.splice(servers.indexOf(live), 1);
+
+    await h.runtime.check(null, 'flaky');
+
+    const stored = await h.store.files(null).getOrThrow('flaky');
+    const state = await h.runtime.stateOf(null, stored);
+    expect(state).toMatchObject({ status: 'failed', inventory: null });
+    expect(state.detail).toBe(`Connection refused — 127.0.0.1:${port}`);
+    expect(h.runtime.rowFields(state, stored.value)).toMatchObject({
+      toolCount: null,
+      promptCount: null,
+      resourceCount: null,
+    });
+  });
+
+  it('joins a check already under way, and tells when it has ended', async () => {
+    const h = harness();
+    const live = await serve({ tools: ['echo'] });
+    await putServer(h.store, null, 'joined', {
+      kind: 'remote',
+      url: live.url,
+      transport: 'streamable-http',
+    });
+
+    const first = h.runtime.check(null, 'joined');
+    const second = h.runtime.check(null, 'joined');
+    await h.runtime.checkEnded(mcpServerId(null, 'joined'));
+
+    expect(second).toBe(first);
+    expect(await stateOf(h, null, 'joined')).toMatchObject({
+      status: 'ready',
+    });
+    expect(live.initializes()).toBe(1);
+  });
+});
+
 describe('McpServerRuntime.forget', () => {
   it('drops what a check found of a server, so it reads as not checked', async () => {
     const h = harness();

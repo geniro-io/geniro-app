@@ -2,6 +2,7 @@ import { realpathSync } from 'node:fs';
 import { resolve, sep } from 'node:path';
 
 import type { Client } from '@modelcontextprotocol/sdk/client/index.js';
+import type { Tool } from '@modelcontextprotocol/sdk/types.js';
 import { Injectable, type OnModuleInit } from '@nestjs/common';
 
 import {
@@ -12,7 +13,11 @@ import {
 } from '../../agents/services/mcp-gateway-directory';
 import { ProjectsService } from '../../projects/services/projects.service';
 import type { McpMovedFrom } from '../mcp-registry.types';
-import type { McpServerLaunch } from './mcp-client-pool.service';
+import { connectionProblem } from '../utils/connection-problem';
+import {
+  type McpServerLaunch,
+  serverUnreachable,
+} from './mcp-client-pool.service';
 import {
   isOfferedStatus,
   McpServerRuntime,
@@ -23,6 +28,18 @@ import {
   McpServerStoreService,
   type StoredMcpServer,
 } from './mcp-server-store.service';
+
+/** A registry server a turn was given could not be reached; `message` says why. */
+export class McpServerUnreachableError extends Error {
+  constructor(
+    readonly server: string,
+    reason: string,
+    options?: { cause?: unknown },
+  ) {
+    super(reason, options);
+    this.name = 'McpServerUnreachableError';
+  }
+}
 
 /** What one member of one run was offered, by registry name. */
 interface Offered {
@@ -84,8 +101,14 @@ export class McpGatewayService implements McpGatewayProvider, OnModuleInit {
     const servers = new Map<string, string | null>();
     const cliOff = new Set<string>();
     for (const [name, { projectId, stored }] of candidates) {
-      if (query.memberDisabled.includes(mcpServerId(projectId, name))) {
+      const id = mcpServerId(projectId, name);
+      if (query.memberDisabled.includes(id)) {
         continue;
+      }
+      if ((stored.value?.movedFrom?.length ?? 0) > 0) {
+        // A Move starts a check: its answer decides whether this turn already
+        // runs without the CLI's own copy.
+        await this.runtime.checkEnded(id);
       }
       const state = await this.runtime.stateOf(projectId, stored);
       if (!isOfferedStatus(state.status)) {
@@ -121,18 +144,76 @@ export class McpGatewayService implements McpGatewayProvider, OnModuleInit {
     name: string,
     work: (client: Client, launch: McpServerLaunch) => Promise<T>,
   ): Promise<{ value: T } | null> {
+    const launch = await this.launchFor(runId, memberId, name);
+    if (launch === null) {
+      return null;
+    }
+    return { value: await this.reach(name, launch, work) };
+  }
+
+  /**
+   * The tools of an offered server, listed by `list` — or, while it cannot be
+   * reached, the ones it listed last, so the agent keeps seeing them and a
+   * call to one is answered with the reason. Null when the turn was not
+   * offered it.
+   */
+  async tools(
+    runId: string,
+    memberId: string,
+    name: string,
+    list: (client: Client) => Promise<Tool[]>,
+  ): Promise<{ value: Tool[] } | null> {
+    const launch = await this.launchFor(runId, memberId, name);
+    if (launch === null) {
+      return null;
+    }
+    try {
+      const tools = await this.reach(name, launch, list);
+      this.runtime.rememberTools(launch, tools);
+      return { value: tools };
+    } catch (error) {
+      const known =
+        error instanceof McpServerUnreachableError
+          ? this.runtime.knownTools(launch)
+          : null;
+      if (known === null) {
+        throw error;
+      }
+      return { value: known };
+    }
+  }
+
+  private async launchFor(
+    runId: string,
+    memberId: string,
+    name: string,
+  ): Promise<McpServerLaunch | null> {
     const offered = this.offered.get(keyOf(runId, memberId));
     if (offered === undefined || !offered.servers.has(name)) {
       return null;
     }
-    const launch = await this.runtime.launch(
+    return this.runtime.launch(
       offered.servers.get(name) ?? null,
       name,
       offered.cwd,
     );
-    return {
-      value: await this.runtime.use(launch, (client) => work(client, launch)),
-    };
+  }
+
+  private async reach<T>(
+    name: string,
+    launch: McpServerLaunch,
+    work: (client: Client, launch: McpServerLaunch) => Promise<T>,
+  ): Promise<T> {
+    try {
+      return await this.runtime.use(launch, (client) => work(client, launch));
+    } catch (error) {
+      if (serverUnreachable(error)) {
+        throw new McpServerUnreachableError(name, connectionProblem(error), {
+          cause: error,
+        });
+      }
+      throw error;
+    }
   }
 
   private remember(runId: string, memberId: string, offered: Offered): void {

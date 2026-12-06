@@ -2,7 +2,14 @@ import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 import { ConflictException, NotFoundException } from '@packages/common';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import {
+  beforeEach,
+  describe,
+  expect,
+  it,
+  type MockInstance,
+  vi,
+} from 'vitest';
 
 import type { RuntimeInfo } from '../../../auth/runtime';
 import {
@@ -54,6 +61,8 @@ interface Harness {
   projectBus: ProjectEventBus;
   /** What the fake Cursor reads back as its user servers; a test adds to it. */
   cursorSources: AgentMcpServerSource[];
+  /** The runtime's checks, answered without a connection unless `reach` is set. */
+  checks: MockInstance<McpServerRuntime['check']>;
 }
 
 /**
@@ -64,6 +73,7 @@ function harness(
   home: string,
   list: FakeProject[],
   wrap: (run: KeychainCommandRunner) => KeychainCommandRunner = (run) => run,
+  { reach = false }: { reach?: boolean } = {},
 ): Harness {
   const projects = new Map(list.map((project) => [project.id, project]));
   const projectDao = {
@@ -132,6 +142,10 @@ function harness(
     events,
   );
   runtime.onModuleInit();
+  const checks = vi.spyOn(runtime, 'check');
+  if (!reach) {
+    checks.mockResolvedValue(undefined);
+  }
   const service = new McpRegistryService(
     store,
     secrets,
@@ -151,6 +165,7 @@ function harness(
     projects,
     projectBus,
     cursorSources,
+    checks,
   };
 }
 
@@ -312,6 +327,28 @@ describe('McpRegistryService', () => {
         headers: { Authorization: 'Bearer lin_secret_0123456789' },
       },
     });
+  });
+
+  it('checks each server it moves, and a moved server once its keys are copied', async () => {
+    writeClaudeConfig(home, {
+      mcpServers: {
+        linear: {
+          type: 'http',
+          url: 'https://mcp.linear.app/mcp',
+          headers: { Authorization: 'Bearer lin_secret_0123456789' },
+        },
+      },
+    });
+    const { service, discovery, checks } = harness(home, []);
+
+    await service.move([await keyOf(discovery, 'linear')], false, []);
+    expect(checks.mock.calls).toEqual([[null, 'linear']]);
+
+    await service.copySecrets(null, 'linear');
+    expect(checks.mock.calls).toEqual([
+      [null, 'linear'],
+      [null, 'linear'],
+    ]);
   });
 
   it('refuses Copy key when the CLI config holds no value for the server', async () => {
@@ -697,7 +734,7 @@ describe('McpRegistryService', () => {
       tools: ['echo', 'add', 'ping'],
     });
     try {
-      const { service } = harness(home, []);
+      const { service } = harness(home, [], undefined, { reach: true });
       await service.add(null, 'loopback', {
         kind: 'remote',
         url: server.url,

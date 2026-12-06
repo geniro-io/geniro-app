@@ -4,6 +4,7 @@ import {
   McpServer,
   ResourceTemplate,
 } from '@modelcontextprotocol/sdk/server/mcp.js';
+import type { Tool } from '@modelcontextprotocol/sdk/types.js';
 import { z } from 'zod';
 
 /** A tool whose gateway name, `mcp__geniro_linear__<tool>`, runs past the 64-character limit. */
@@ -82,6 +83,15 @@ export class FakeMcpGateway {
 
   offeredNames(_runId: string, _memberId: string): string[] {
     return [...this.servers.keys()];
+  }
+
+  tools(
+    runId: string,
+    memberId: string,
+    name: string,
+    list: (client: Client) => Promise<Tool[]>,
+  ): Promise<{ value: Tool[] } | null> {
+    return this.use(runId, memberId, name, list);
   }
 
   async use<T>(

@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 import { homedir } from 'node:os';
 
 import type { Client } from '@modelcontextprotocol/sdk/client/index.js';
+import type { Tool } from '@modelcontextprotocol/sdk/types.js';
 import {
   Injectable,
   type OnModuleDestroy,
@@ -81,6 +82,11 @@ export class McpServerRuntime implements OnModuleInit, OnModuleDestroy {
     string,
     { revision: string; inventory: McpServerInventory }
   >();
+  private readonly toolLists = new Map<
+    string,
+    { revision: string; tools: Tool[] }
+  >();
+  private readonly checks = new Map<string, Promise<void>>();
   private readonly bundles = new Map<
     string,
     { at: number; bundle: Promise<McpSecretBundle | null> }
@@ -161,7 +167,9 @@ export class McpServerRuntime implements OnModuleInit, OnModuleDestroy {
       current?.error ?? null,
       [],
       current,
-      inventory?.revision === revision ? inventory.inventory : null,
+      current?.ok === true && inventory?.revision === revision
+        ? inventory.inventory
+        : null,
     );
   }
 
@@ -216,8 +224,43 @@ export class McpServerRuntime implements OnModuleInit, OnModuleDestroy {
     return this.pool.use(launch, work);
   }
 
-  /** Connect and list what the server offers — the user's press, so an outbound call. */
-  async check(projectId: string | null, name: string): Promise<void> {
+  /** The tools a server last listed, kept for when it stops answering. */
+  rememberTools(launch: McpServerLaunch, tools: Tool[]): void {
+    this.toolLists.set(launch.id, { revision: launch.revision, tools });
+  }
+
+  /** What {@link rememberTools} kept for this file and these keys, or null. */
+  knownTools(launch: McpServerLaunch): Tool[] | null {
+    const known = this.toolLists.get(launch.id);
+    return known?.revision === launch.revision ? known.tools : null;
+  }
+
+  /**
+   * Connect and list what the server offers — the user's press (Check, Move,
+   * Copy key), so an outbound call. A check already under way is joined.
+   */
+  check(projectId: string | null, name: string): Promise<void> {
+    const id = mcpServerId(projectId, name);
+    const running = this.checks.get(id);
+    if (running !== undefined) {
+      return running;
+    }
+    const check = this.runCheck(projectId, name).finally(() => {
+      this.checks.delete(id);
+    });
+    this.checks.set(id, check);
+    return check;
+  }
+
+  /** Settles once a check of this server under way has ended; at once when none is. */
+  async checkEnded(id: string): Promise<void> {
+    await this.checks.get(id)?.catch(() => undefined);
+  }
+
+  private async runCheck(
+    projectId: string | null,
+    name: string,
+  ): Promise<void> {
     const folder =
       projectId === null
         ? homedir()
@@ -238,7 +281,9 @@ export class McpServerRuntime implements OnModuleInit, OnModuleDestroy {
         };
       })
       .catch(() => null);
-    if (inventory !== null) {
+    if (inventory === null) {
+      this.inventories.delete(launch.id);
+    } else {
       this.inventories.set(launch.id, { revision: launch.revision, inventory });
     }
     this.events.publish({ scope: projectId ?? 'global' });
@@ -276,6 +321,7 @@ export class McpServerRuntime implements OnModuleInit, OnModuleDestroy {
   forget(id: string): void {
     this.pool.forget(id);
     this.inventories.delete(id);
+    this.toolLists.delete(id);
     this.bundles.delete(id);
   }
 

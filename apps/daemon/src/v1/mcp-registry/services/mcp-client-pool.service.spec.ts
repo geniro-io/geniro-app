@@ -81,7 +81,7 @@ describe('McpClientPool', () => {
     expect(listener).toHaveBeenCalledWith(ID);
   });
 
-  it('records an unreachable server as failed, and connects afresh on the next use', async () => {
+  it('records an unreachable server as failed with the plain reason, and connects afresh on the next use', async () => {
     const port = await freePort();
     const url = `http://127.0.0.1:${port}/mcp`;
     const clients = pool();
@@ -91,7 +91,7 @@ describe('McpClientPool', () => {
     ).rejects.toThrow();
     expect(clients.lastOutcome(ID)).toMatchObject({
       ok: false,
-      error: expect.any(String),
+      error: `Connection refused — 127.0.0.1:${port}`,
     });
 
     await serve({ tools: ['echo'], port });
@@ -218,6 +218,31 @@ describe('McpClientPool — aborted calls, transports and lifetime', () => {
       error: 'Streamable HTTP error: Error POSTing to endpoint: ',
     });
     expect(legacy.initializes()).toBe(0);
+  });
+
+  it('gives the Streamable HTTP reason on the auto transport when the host refuses the connection, trying no SSE', async () => {
+    const port = await freePort();
+    const clients = pool();
+
+    const failure = clients.use(
+      {
+        id: ID,
+        revision: 'rev-1',
+        key: 'auto-refused',
+        remote: {
+          url: `http://127.0.0.1:${port}/mcp`,
+          transport: 'auto',
+          headers: {},
+        },
+      },
+      async (client) => client.listTools(),
+    );
+
+    await expect(failure).rejects.toThrow(/^fetch failed$/);
+    expect(clients.lastOutcome(ID)).toMatchObject({
+      ok: false,
+      error: `Connection refused — 127.0.0.1:${port}`,
+    });
   });
 
   it('drops a server after the idle window, and the stdio child it ran exits', async () => {

@@ -21,7 +21,10 @@ import {
 } from '../__tests__/loopback-mcp-server';
 import { putServer } from '../__tests__/mcp-registry-fixtures';
 import { McpClientPool } from './mcp-client-pool.service';
-import { McpGatewayService } from './mcp-gateway.service';
+import {
+  McpGatewayService,
+  McpServerUnreachableError,
+} from './mcp-gateway.service';
 import { McpRegistryEventBus } from './mcp-registry-events.bus';
 import { McpSecretsService } from './mcp-secrets.service';
 import { McpServerProcesses } from './mcp-server-processes.service';
@@ -405,6 +408,82 @@ describe('McpGatewayService.forTurn', () => {
       cliOff: [],
     });
     expect(await toolNamesVia(h, 'linear')).toBeNull();
+  });
+});
+
+describe('McpGatewayService.forTurn — right after a Move', () => {
+  it('waits for the check a Move started, so the first turn already runs without the CLI copy', async () => {
+    const live = await serve({ tools: ['echo'] });
+    const h = harness();
+    await putServer(h.store, null, 'linear', {
+      ...LINEAR,
+      url: live.url,
+      movedFrom: [
+        { cli: 'claude', profile: null, scope: 'user', name: 'linear' },
+      ],
+    });
+
+    void h.runtime.check(null, 'linear');
+
+    expect(await h.gateway.forTurn(turnOf())).toEqual({
+      servers: ['linear'],
+      cliOff: ['linear'],
+    });
+  });
+});
+
+describe('McpGatewayService.tools', () => {
+  it('keeps the tools a server listed last once it stops answering, and a call to it says why', async () => {
+    const port = await freePort();
+    const live = await serve({ tools: ['echo', 'add'], port });
+    const h = harness();
+    await putServer(h.store, null, 'linear', {
+      kind: 'remote',
+      url: live.url,
+      transport: 'streamable-http',
+    });
+    await h.gateway.forTurn(turnOf());
+    const names = async () =>
+      (
+        await h.gateway.tools(
+          'run-1',
+          'member-1',
+          'linear',
+          async (client) => (await client.listTools()).tools,
+        )
+      )?.value.map((tool) => tool.name);
+    expect(await names()).toEqual(['echo', 'add']);
+
+    await live.close();
+
+    expect(await names()).toEqual(['echo', 'add']);
+    const call = h.gateway.use('run-1', 'member-1', 'linear', (client) =>
+      client.callTool({ name: 'echo', arguments: {} }),
+    );
+    await expect(call).rejects.toBeInstanceOf(McpServerUnreachableError);
+    await expect(call).rejects.toThrow(
+      `Connection refused — 127.0.0.1:${port}`,
+    );
+  });
+
+  it('has no list to fall back on for a server never reached, and says why', async () => {
+    const h = harness();
+    const url = await unreachableUrl();
+    await putServer(h.store, null, 'linear', {
+      kind: 'remote',
+      url,
+      transport: 'streamable-http',
+    });
+    await h.gateway.forTurn(turnOf());
+
+    await expect(
+      h.gateway.tools(
+        'run-1',
+        'member-1',
+        'linear',
+        async (client) => (await client.listTools()).tools,
+      ),
+    ).rejects.toThrow(`Connection refused — ${new URL(url).host}`);
   });
 });
 

@@ -230,6 +230,7 @@ export class McpRegistryService implements OnModuleInit, OnModuleDestroy {
   ): Promise<McpMoveResult> {
     const { candidates } = await this.discovery.candidates(profiles);
     const result: McpMoveResult = { moved: [], skipped: [] };
+    const reached: { projectId: string | null; name: string }[] = [];
     for (const key of keys) {
       const candidate = candidates.find((c) => c.key === key && !c.moved);
       if (candidate === undefined) {
@@ -295,6 +296,7 @@ export class McpRegistryService implements OnModuleInit, OnModuleDestroy {
           continue;
         }
         result.moved.push(mcpServerId(projectId, candidate.name));
+        reached.push({ projectId, name: candidate.name });
         continue;
       }
       const file = registryFileOf(
@@ -316,6 +318,10 @@ export class McpRegistryService implements OnModuleInit, OnModuleDestroy {
         continue;
       }
       result.moved.push(mcpServerId(projectId, candidate.name));
+      reached.push({ projectId, name: candidate.name });
+    }
+    for (const server of reached) {
+      this.checkMoved(server.projectId, server.name);
     }
     return result;
   }
@@ -376,7 +382,21 @@ export class McpRegistryService implements OnModuleInit, OnModuleDestroy {
       headers,
     });
     this.events.publish({ scope: projectId ?? 'global' });
+    this.checkMoved(projectId, name);
     return this.wire(projectId, stored);
+  }
+
+  /**
+   * The check a Move or a Copy key starts, so the CLI's own copy goes off from
+   * the next turn once Geniro has reached its copy (D13, D19). A server not
+   * ready to run (a sign-in, keys still missing) is left unchecked.
+   */
+  private checkMoved(projectId: string | null, name: string): void {
+    void this.runtime.check(projectId, name).catch((error: unknown) => {
+      this.logger.debug(
+        `${name} was not checked after its move: ${error instanceof Error ? error.message : String(error)}`,
+      );
+    });
   }
 
   async setProjectDisabled(

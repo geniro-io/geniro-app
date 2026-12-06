@@ -3,6 +3,7 @@ import { Server } from '@modelcontextprotocol/sdk/server/index.js';
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js';
 import {
   CallToolRequestSchema,
+  type CallToolResult,
   ErrorCode,
   GetPromptRequestSchema,
   ListPromptsRequestSchema,
@@ -20,7 +21,10 @@ import {
   MCP_GATEWAY_SERVER_PREFIX,
   MCP_GATEWAY_TOOLS_HIDDEN_QUERY,
 } from '../../agents/utils/mcp-gateway';
-import { McpGatewayService } from '../../mcp-registry/services/mcp-gateway.service';
+import {
+  McpGatewayService,
+  McpServerUnreachableError,
+} from '../../mcp-registry/services/mcp-gateway.service';
 import { closeQuietly } from '../../teams/utils/close-quietly';
 import {
   allTools,
@@ -103,14 +107,21 @@ export class McpGatewayEndpointService {
       { name: serverName, version: this.runtime.version },
       { capabilities: { tools: {}, prompts: {}, resources: {} } },
     );
-    const via = async <T>(work: (client: Client) => Promise<T>): Promise<T> => {
+    const via = async <T>(
+      work: (client: Client) => Promise<T>,
+      serve: (
+        work: (client: Client) => Promise<T>,
+      ) => Promise<{ value: T } | null> = (work) =>
+        this.gateway.use(runId, memberId, name, (client) => work(client)),
+    ): Promise<T> => {
       let served: { value: T } | null;
       try {
-        served = await this.gateway.use(runId, memberId, name, (client) =>
-          work(client),
-        );
+        served = await serve(work);
       } catch (err) {
-        if (err instanceof McpError) {
+        if (
+          err instanceof McpError ||
+          err instanceof McpServerUnreachableError
+        ) {
           throw err;
         }
         throw new McpError(
@@ -132,48 +143,47 @@ export class McpGatewayEndpointService {
     ): boolean => client.getServerCapabilities()?.[what] !== undefined;
 
     server.setRequestHandler(ListToolsRequestSchema, async () => {
-      return via(async (client) => {
-        // Still reached in code mode: the CLI's listing at start is what
-        // records the server as reached (its CLI copy goes off from then on).
-        if (!listsTools) {
-          return { tools: [] };
-        }
-        if (!offers(client, 'tools')) {
-          return { tools: [] };
-        }
-        const tools = await allTools(client);
-        return {
-          tools: tools.map((tool) => ({
-            ...tool,
-            name: listedToolName(serverName, tool.name),
-          })),
-        };
-      });
+      // Still reached in code mode: the CLI's listing at start is what
+      // records the server as reached (its CLI copy goes off from then on).
+      const tools = await via(
+        async (client) => (offers(client, 'tools') ? allTools(client) : []),
+        (work) => this.gateway.tools(runId, memberId, name, work),
+      );
+      return {
+        tools: listsTools
+          ? tools.map((tool) => ({
+              ...tool,
+              name: listedToolName(serverName, tool.name),
+            }))
+          : [],
+      };
     });
     server.setRequestHandler(CallToolRequestSchema, (request, extra) =>
-      via(async (client) => {
-        const tools = await allTools(client);
-        const tool = originalToolName(
-          serverName,
-          request.params.name,
-          tools.map((entry) => entry.name),
-        );
-        if (tool === null) {
-          throw new McpError(
-            ErrorCode.InvalidParams,
-            `${name} has no tool ${request.params.name}`,
+      unreachableAsResult(name, () =>
+        via(async (client) => {
+          const tools = await allTools(client);
+          const tool = originalToolName(
+            serverName,
+            request.params.name,
+            tools.map((entry) => entry.name),
           );
-        }
-        return client.callTool(
-          { name: tool, arguments: request.params.arguments ?? {} },
-          undefined,
-          {
-            signal: extra.signal,
-            timeout: GATEWAY_CALL_TIMEOUT_MS,
-            resetTimeoutOnProgress: true,
-          },
-        );
-      }),
+          if (tool === null) {
+            throw new McpError(
+              ErrorCode.InvalidParams,
+              `${name} has no tool ${request.params.name}`,
+            );
+          }
+          return client.callTool(
+            { name: tool, arguments: request.params.arguments ?? {} },
+            undefined,
+            {
+              signal: extra.signal,
+              timeout: GATEWAY_CALL_TIMEOUT_MS,
+              resetTimeoutOnProgress: true,
+            },
+          );
+        }),
+      ),
     );
     server.setRequestHandler(ListPromptsRequestSchema, (request) =>
       via(async (client) =>
@@ -203,5 +213,29 @@ export class McpGatewayEndpointService {
       via((client) => client.readResource(request.params)),
     );
     return server;
+  }
+}
+
+/**
+ * A call to a server that stopped answering is the tool's failure, told to the
+ * agent with the reason — never a protocol error the CLI words as a missing
+ * tool.
+ */
+async function unreachableAsResult<T>(
+  name: string,
+  call: () => Promise<T>,
+): Promise<T | CallToolResult> {
+  try {
+    return await call();
+  } catch (err) {
+    if (!(err instanceof McpServerUnreachableError)) {
+      throw err;
+    }
+    return {
+      isError: true,
+      content: [
+        { type: 'text', text: `${name} is not answering: ${err.message}` },
+      ],
+    };
   }
 }

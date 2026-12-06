@@ -1,7 +1,10 @@
 import { describe, expect, it } from 'vitest';
 
 import type { RuntimeInfo } from '../../../auth/runtime';
-import type { McpGatewayService } from '../../mcp-registry/services/mcp-gateway.service';
+import {
+  type McpGatewayService,
+  McpServerUnreachableError,
+} from '../../mcp-registry/services/mcp-gateway.service';
 import {
   FakeMcpGateway,
   LONG_TOOL,
@@ -148,6 +151,34 @@ describe('the gateway endpoint of one registry server', () => {
       }),
     );
     expect(fromTemplate.contents[0]?.text).toBe('doc 42');
+  });
+
+  it('answers a call to a server that stopped answering as a tool error saying why', async () => {
+    const down = new McpServerUnreachableError(
+      'linear',
+      'Connection refused — 127.0.0.1:48939',
+    );
+    const gateway = {
+      use: () => Promise.reject(down),
+      tools: () =>
+        Promise.resolve({
+          value: [{ name: 'create_issue', inputSchema: { type: 'object' } }],
+        }),
+    };
+    const endpoint = new McpGatewayEndpointService(
+      gateway as unknown as McpGatewayService,
+      RUNTIME,
+    );
+
+    expect((await listedTools(endpoint)).map((tool) => tool.name)).toEqual([
+      'create_issue',
+    ]);
+    const reply = await callTool(endpoint, 'create_issue');
+    expect(reply.error).toBeUndefined();
+    expect(resultOf<{ isError: boolean }>(reply).isError).toBe(true);
+    expect(textOf(reply)).toBe(
+      'linear is not answering: Connection refused — 127.0.0.1:48939',
+    );
   });
 
   it('answers a JSON-RPC error for a server the member was not offered', async () => {

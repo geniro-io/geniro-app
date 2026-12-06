@@ -10924,7 +10924,7 @@ export function Chats({
           ? agent.id === runLead || agent.id === CHAT_AGENT_KEY
             ? '[data-slot="composer-card"] [data-slot="composer-field"]'
             : null
-          : `[data-role="call-block"][data-call-block="${CSS.escape(running.id)}"] [data-slot="call-message-box"] [data-slot="composer-field"]`;
+          : `[data-role="call-block"][data-call-block="${CSS.escape(running.id)}"] [data-slot="call-message-panel"] [data-slot="composer-field"]`;
       if (running !== undefined) {
         openCall(running.callId);
       }
@@ -11899,6 +11899,7 @@ export function Chats({
                               id: agent.id,
                               name: agent.name,
                               colorIndex: index,
+                              avatar: nodeMeta.get(agent.id)?.avatar,
                               working: isWorkingRunStatus(agent.status),
                               lead: agent.id === runLead,
                               called: runLead !== null && agent.id !== runLead,

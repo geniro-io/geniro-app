@@ -58,12 +58,15 @@ export function JumpToLatest({
         onClick={onJump}
         className={cn(
           'pointer-events-auto absolute bottom-3 left-1/2 flex h-[28px] -translate-x-1/2 cursor-pointer items-center gap-1.5 rounded-full border border-border/60 bg-card pr-3 pl-[9px] text-[12px] font-medium text-foreground shadow-panel-lg outline-none transition-opacity duration-fast hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring/50',
+          // On a phone a round corner button: centred over the column it sat
+          // on whatever field or text ended the transcript there.
+          'max-sm:right-3 max-sm:left-auto max-sm:size-[40px] max-sm:translate-x-0 max-sm:justify-center max-sm:px-0',
           visible ? 'opacity-100' : 'pointer-events-none opacity-0',
         )}>
         <ArrowDown className="size-3.5 shrink-0" />
-        Latest
+        <span className="max-sm:sr-only">Latest</span>
         {count > 0 ? (
-          <span className="font-normal text-muted-foreground">
+          <span className="font-normal text-muted-foreground max-sm:sr-only">
             · {count} new
           </span>
         ) : null}

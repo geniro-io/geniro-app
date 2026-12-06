@@ -396,6 +396,77 @@ describe('the latest steps of a working call', () => {
     ]);
   });
 
+  it('leaves the callee’s Agent and Task delegations out of the steps while its other tools stay', async () => {
+    const { host } = hostWith([
+      inCall(
+        item(
+          'tool_call',
+          {
+            id: 't1',
+            name: 'Task',
+            input: { description: 'Find fakes' },
+            callId: 'c1',
+          },
+          'tess',
+        ),
+      ),
+      inCall(
+        item(
+          'tool_call',
+          {
+            id: 't2',
+            name: 'Agent',
+            input: { description: 'Review' },
+            callId: 'c1',
+          },
+          'tess',
+        ),
+      ),
+      inCall(
+        item(
+          'tool_call',
+          { id: 't3', name: 'Bash', input: { command: 'ls' }, callId: 'c1' },
+          'tess',
+        ),
+      ),
+    ]);
+    await openWith(host);
+
+    expect(lines()).toEqual([{ kind: 'tool', text: 'Bashls' }]);
+  });
+
+  it('keeps an Agent tool call with no id among the steps', async () => {
+    const { host } = hostWith([
+      inCall(
+        item(
+          'tool_call',
+          {
+            name: 'Agent',
+            input: { description: 'Review' },
+            callId: 'c1',
+          },
+          'tess',
+        ),
+      ),
+      inCall(
+        item(
+          'tool_call',
+          {
+            id: 't2',
+            name: 'Agent',
+            input: { description: 'Review' },
+            callId: 'c1',
+          },
+          'tess',
+        ),
+      ),
+    ]);
+    await openWith(host);
+
+    expect(lines()).toHaveLength(1);
+    expect(lines()[0]?.kind).toBe('tool');
+  });
+
   it('keeps each step on one line that fades at its end instead of wrapping', async () => {
     const { host } = hostWith([
       inCall(

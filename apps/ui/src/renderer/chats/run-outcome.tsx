@@ -141,7 +141,10 @@ export function AcceptanceBadge({
 }): React.JSX.Element {
   const look = ACCEPTANCE_LOOK[acceptance];
   return (
-    <Tag {...(muted ? { variant: 'neutral' as const } : look.tone)}>
+    <Tag
+      data-slot="acceptance-badge"
+      className="shrink-0 whitespace-nowrap"
+      {...(muted ? { variant: 'neutral' as const } : look.tone)}>
       {look.word}
     </Tag>
   );

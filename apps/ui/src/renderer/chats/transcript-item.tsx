@@ -106,7 +106,11 @@ import {
   type TurnDuration,
   TurnDurationContext,
 } from './turn-duration';
-import { TurnEndLine } from './turn-end-line';
+import {
+  MemberTurnEndsContext,
+  TURN_DONE_LABEL,
+  TurnEndLine,
+} from './turn-end-line';
 import { WaitingItemsCard } from './waiting-items-card';
 
 /**
@@ -280,6 +284,7 @@ export const TranscriptItem = memo(function TranscriptItem({
   const resolveSignIn = useContext(CliLoginContext);
   const retry = useContext(RetryContext);
   const nested = useContext(NestedThreadContext);
+  const memberTurnEnds = useContext(MemberTurnEndsContext);
   const durations = useContext(TurnDurationContext);
   const runOutcomes = useContext(RunOutcomesContext);
   const answerPairs = useContext(CallAnswerPairsContext);
@@ -511,7 +516,7 @@ export const TranscriptItem = memo(function TranscriptItem({
       // row (its cost/context live in the agents panel) — only the run-level
       // note renders. That note carries the team roll-up in stopReason:
       // a failed/cancelled team must not read "✓ done".
-      if (item.memberId !== null) {
+      if (item.memberId !== null && !memberTurnEnds) {
         return null;
       }
       // The turn's footer is the continuation row just above, which carries
@@ -530,7 +535,7 @@ export const TranscriptItem = memo(function TranscriptItem({
       return (
         <TurnEndLine tone="done">
           <TurnEndFigures
-            label="Done"
+            label={TURN_DONE_LABEL}
             item={item}
             worked={durations.get(item.id)}
           />

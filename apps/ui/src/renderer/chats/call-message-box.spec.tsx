@@ -173,7 +173,11 @@ function toggleCard(): void {
 }
 
 function box(): HTMLElement | null {
-  return container.querySelector<HTMLElement>('[data-slot="call-message-box"]');
+  return container.querySelector<HTMLElement>('[data-slot="composer-card"]');
+}
+
+function field(): HTMLTextAreaElement | null {
+  return container.querySelector('textarea');
 }
 
 function openBox(): void {
@@ -232,7 +236,7 @@ describe('messaging a call’s callee directly', () => {
     const send = vi.fn(() => Promise.resolve());
     render(<Harness block={blockOf()} send={send} />);
     openBox();
-    expect(box()?.title).toContain('its answer still goes to Orchestrator');
+    expect(field()?.title).toContain('its answer still goes to Orchestrator');
     await pressEnter(type('  use the rain metaphor  '));
     await flush();
 
@@ -331,7 +335,7 @@ describe('messaging a call’s callee directly', () => {
 
     expect(
       container.querySelector(
-        '[data-slot="call-message-box"] [data-slot="composer-queue"] [data-slot="queued-message"]',
+        '[data-slot="composer-card"] [data-slot="composer-queue"] [data-slot="queued-message"]',
       )?.textContent,
     ).toContain('second');
     expect(
@@ -341,7 +345,7 @@ describe('messaging a call’s callee directly', () => {
     ).toContain('1 queued');
     expect(
       container
-        .querySelector('[data-slot="call-message-box"]')
+        .querySelector('[data-slot="composer-card"]')
         ?.querySelector('[data-slot="queue-summary"]'),
     ).toBeNull();
   });
@@ -537,8 +541,8 @@ describe('messaging a call’s callee directly', () => {
       />,
     );
     openBox();
-    expect(box()?.title).toContain('Interrupts Poet’s current step');
-    expect(box()?.title).not.toContain('Joins');
+    expect(field()?.title).toContain('Interrupts Poet’s current step');
+    expect(field()?.title).not.toContain('Joins');
   });
 
   it('is disabled, saying why, when the CLI takes nothing mid-turn — or before that is known', () => {
@@ -549,14 +553,14 @@ describe('messaging a call’s callee directly', () => {
     render(<Harness block={blockOf()} send={vi.fn()} followUp={noChannel} />);
     toggleCard();
     expect(container.querySelector('textarea')!.disabled).toBe(true);
-    expect(box()!.title).toBe('no mid-turn channel');
+    expect(field()!.title).toBe('no mid-turn channel');
 
     render(<Harness block={blockOf()} send={vi.fn()} followUp={null} />);
     if (box() === null) {
       toggleCard();
     }
     expect(container.querySelector('textarea')!.disabled).toBe(true);
-    expect(box()!.title).toContain('Checking whether Poet');
+    expect(field()!.title).toContain('Checking whether Poet');
   });
 
   it('drops the draft on Escape', () => {
@@ -598,29 +602,35 @@ describe('messaging a call’s callee directly', () => {
     expect(send).not.toHaveBeenCalled();
   });
 
-  it('is drawn as the composer’s field, its send button inside it', () => {
+  it('is drawn as the shared composer in its thread look, send button and paperclip inside it', () => {
     render(<Harness block={blockOf()} send={vi.fn()} />);
     openBox();
-    const field = box()!;
-    for (const token of CARD_CLASS.line.split(' ')) {
-      expect(field.classList.contains(token), token).toBe(true);
+    const card = box()!;
+    expect(card.getAttribute('data-look')).toBe('thread');
+    for (const token of CARD_CLASS.thread.split(' ')) {
+      expect(card.classList.contains(token), token).toBe(true);
     }
+    expect(card.querySelector('textarea')).not.toBeNull();
     expect(
-      field.querySelector('button[aria-label="Send to Poet"]'),
+      card.querySelector('button[aria-label="Send to Poet"]'),
     ).not.toBeNull();
+    expect(card.querySelector('[data-slot="composer-attach"]')).not.toBeNull();
+    expect(
+      container.querySelector('[data-slot="call-message-panel"]')?.className,
+    ).toContain('gap-[8px]');
   });
 
   it('states its figures on one line right under the field, in the open row', () => {
     render(<Harness block={blockOf()} send={vi.fn()} />);
     openBox();
-    expect(box()?.nextElementSibling?.getAttribute('data-slot')).toBe(
-      'call-figures-line',
-    );
+    expect(
+      box()?.parentElement?.nextElementSibling?.getAttribute('data-slot'),
+    ).toBe('call-figures-line');
   });
 
   it('states its figures on one line right under the field, in the whole conversation', () => {
     render(<Harness block={figuredBlock()} send={vi.fn()} footer />);
-    const line = box()?.nextElementSibling;
+    const line = box()?.parentElement?.nextElementSibling;
     expect(line?.getAttribute('data-slot')).toBe('block-footer');
     expect(
       line?.querySelector('[data-slot="call-footer-cost"]')?.textContent,

@@ -75,7 +75,7 @@ export function RunOutcomeRow({
           aria-expanded={open}
           onClick={() => setOpen((v) => !v)}
           title={open ? 'Hide the outcome' : 'Show the outcome'}
-          className="flex max-w-full min-w-0 items-center gap-1.5 text-left text-[12.5px] hover:text-foreground focus-outline">
+          className="flex max-w-full min-w-0 items-center gap-1.5 text-left max-sm:flex-wrap text-[12.5px] hover:text-foreground focus-outline">
           <b className="shrink-0">
             {author === null ? 'Pull request' : `${author} · pull request`}
           </b>

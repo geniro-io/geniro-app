@@ -192,7 +192,9 @@ function StatusFigure({
         live={live}
         className={cn('size-3.5 shrink-0', live && 'text-info')}
       />
-      <span className="text-muted-foreground tabular-nums">{children}</span>
+      <span className="shrink-0 whitespace-nowrap text-muted-foreground tabular-nums">
+        {children}
+      </span>
     </>
   );
 }
@@ -248,6 +250,7 @@ export function ResetWakeChip({
       slot="reset-wake"
       openOn="click"
       label={`geniro continues ${callIds.join(', ')} at ${at}, when the usage limit resets`}
+      title={`Continues at ${at}, when the usage limit resets`}
       panelLabel="Continue after the usage limit"
       side="top"
       align="start"
@@ -329,7 +332,8 @@ export function FolderChangesChip({
   const changed = truncated
     ? `More than ${summary.files} files changed since this chat started, and the line counts cover only those`
     : `${summary.files} ${noun} changed since this chat started`;
-  const label = `${changed}${unsentComments > 0 ? `, ${unsentCommentsPhrase(unsentComments)}` : ''} — open the list`;
+  const lines = linesPhrase(summary.added, summary.removed);
+  const label = `${changed}${lines === null ? '' : `, ${lines}`}${unsentComments > 0 ? `, ${unsentCommentsPhrase(unsentComments)}` : ''} — open the list`;
   return (
     <button
       type="button"
@@ -343,7 +347,7 @@ export function FolderChangesChip({
         className: 'shrink-0',
       })}>
       <GitCompare aria-hidden="true" className="size-3.5 shrink-0" />
-      <span className="tabular-nums">
+      <span className="shrink-0 whitespace-nowrap tabular-nums">
         {summary.files}
         {truncated ? '+' : ''} {noun}
       </span>
@@ -355,7 +359,7 @@ export function FolderChangesChip({
       {unsentComments > 0 ? (
         <span
           data-slot="folder-changes-unsent"
-          className="flex items-center gap-[3px] tabular-nums">
+          className="flex shrink-0 items-center gap-[3px] whitespace-nowrap tabular-nums">
           <MessageSquare
             aria-hidden="true"
             className="size-3.5 shrink-0 text-attention"
@@ -365,6 +369,18 @@ export function FolderChangesChip({
       ) : null}
     </button>
   );
+}
+
+function linesPhrase(
+  added: number | null,
+  removed: number | null,
+): string | null {
+  if (added === null && removed === null) {
+    return null;
+  }
+  const side = (sign: string, count: number | null): string =>
+    count === null ? '' : `${count === 0 ? '' : sign}${count}`;
+  return `${[side('+', added), side('−', removed)].filter(Boolean).join(' / ')} lines`;
 }
 
 /** One thread's pull requests under its name, in a list of several threads'. */

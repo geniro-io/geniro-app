@@ -26,6 +26,7 @@ import {
   useWorkFold,
 } from './block-shell';
 import { ToolCallIcon } from './tool-icon';
+import { isAgentToolName } from './tool-kind';
 import { formatToolName } from './tool-render';
 import { toolCallSummary, type TranscriptEntry } from './transcript-groups';
 import { payloadString } from './transcript-payload';
@@ -86,7 +87,11 @@ function stepOf(item: ChatItem): CallStep | null {
   }
   if (item.kind === 'tool_call') {
     const name = (payloadString(item.payload, 'name') ?? '').trim();
-    return name === ''
+    // A delegation with an id is drawn as its sub-agent's own row under the
+    // steps; one without has no such row, so it stays a step.
+    const delegated =
+      isAgentToolName(name) && payloadString(item.payload, 'id') !== null;
+    return name === '' || delegated
       ? null
       : {
           ...base,

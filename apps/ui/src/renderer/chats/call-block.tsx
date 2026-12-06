@@ -13,6 +13,7 @@ import { HoverPopover } from '../components/hover-popover';
 import type { AvatarLook } from '../components/member-avatar';
 import { Tag } from '../components/ui/tag';
 import { cn } from '../components/ui/utils';
+import { formatExactUsd } from './agent-activity';
 import { AvatarPair } from './avatar-pair';
 import {
   BlockPendingLine,
@@ -27,7 +28,11 @@ import {
   WorkRow,
   WorkRows,
 } from './block-shell';
-import { callClockTitle, useCallClockMs } from './call-clock';
+import {
+  callClockTitle,
+  useCallClockMs,
+  useCallClocksTotalMs,
+} from './call-clock';
 import {
   CalleeContextResolverContext,
   type LiveCost,
@@ -80,6 +85,7 @@ import type { TranscriptNodeMeta } from './transcript-item';
 import { payloadString } from './transcript-payload';
 import { JUMP_MARK_CLASS, TranscriptRow } from './transcript-row';
 import { formatDuration } from './turn-duration';
+import { MemberTurnEndsContext } from './turn-end-line';
 import { JumpMarkContext } from './use-transcript-jump';
 import type { WorkingAgentRow, WorkingAgentState } from './working-agents';
 
@@ -286,13 +292,19 @@ function CallTaskChip({
   );
 }
 
+/**
+ * A ticking clock keeps its width as its digits change, so a second ticking by
+ * never shifts the figures beside it.
+ */
+export const CLOCK_FIGURE_CLASS = 'inline-block min-w-[6.5ch] tabular-nums';
+
 /** A call's clock as the figures state it; nothing when it has none. */
 function CallClock({
   slot,
   clockMs,
   clockRunning,
 }: {
-  slot: 'call-summary' | 'call-footer';
+  slot: 'call-summary' | 'call-footer' | 'call-totals';
   clockMs: number | null;
   /** Whether the clock is still running — a call of it open, waits on its own work included. */
   clockRunning: boolean;
@@ -306,7 +318,9 @@ function CallClock({
       title={callClockTitle(clockMs, clockRunning)}
       className="flex shrink-0 items-center gap-1 tabular-nums">
       <Timer aria-hidden="true" className="size-3" />
-      {clockRunning ? formatElapsed(clockMs) : formatDuration(clockMs)}
+      <span className={clockRunning ? CLOCK_FIGURE_CLASS : 'tabular-nums'}>
+        {clockRunning ? formatElapsed(clockMs) : formatDuration(clockMs)}
+      </span>
     </span>
   );
 }
@@ -675,56 +689,66 @@ function CallConversationRows({
   const mark = useContext(JumpMarkContext);
   return (
     <NestedThreadContext.Provider value={true}>
-      {withReasoningRuns(
-        block.entries.filter((entry) => {
-          const endSeq = entryEndSeq(entry);
-          return !(drawnFrom !== null && endSeq !== null && endSeq < drawnFrom);
-        }),
-      ).map((piece) => {
-        if (piece.type === 'reasoning-run') {
-          const runSeq = piece.entries[0]!.item.seq;
+      <MemberTurnEndsContext.Provider value={true}>
+        {withReasoningRuns(
+          block.entries.filter((entry) => {
+            const endSeq = entryEndSeq(entry);
+            return !(
+              drawnFrom !== null &&
+              endSeq !== null &&
+              endSeq < drawnFrom
+            );
+          }),
+        ).map((piece) => {
+          if (piece.type === 'reasoning-run') {
+            const runSeq = piece.entries[0]!.item.seq;
+            return (
+              <TranscriptRow
+                key={piece.id}
+                className={cn(
+                  mark?.key === `card-row:${runSeq}` && JUMP_MARK_CLASS,
+                )}
+                {...jumpAnchorProps('call', runSeq, `card-row:${runSeq}`)}>
+                <ReasoningRunFold
+                  headings={piece.headings}
+                  memoryKey={reasoningRunFoldKey(piece)}
+                />
+              </TranscriptRow>
+            );
+          }
+          const entry = piece;
+          const startSeq = entryStartSeq(entry);
+          // A CONTINUED call's ask, at the point it was sent — drawn exactly
+          // as the first ask is, since the card is one conversation and each
+          // ask is a brief to the same callee.
+          if (isCallContinuation(entry)) {
+            const ask = payloadString(entry.item.payload, 'message');
+            return ask ? (
+              <BlockRequest
+                key={entry.item.id}
+                label={requestLabel}
+                text={ask}
+              />
+            ) : null;
+          }
+          // Each row is a place a jump can land (`data-call-seq`), marked
+          // the way the transcript marks its own rows.
           return (
             <TranscriptRow
-              key={piece.id}
+              key={entry.type === 'item' ? entry.item.id : entry.id}
               className={cn(
-                mark?.key === `card-row:${runSeq}` && JUMP_MARK_CLASS,
+                mark?.key === `card-row:${startSeq}` && JUMP_MARK_CLASS,
               )}
-              {...jumpAnchorProps('call', runSeq, `card-row:${runSeq}`)}>
-              <ReasoningRunFold
-                headings={piece.headings}
-                memoryKey={reasoningRunFoldKey(piece)}
+              {...jumpAnchorProps('call', startSeq, `card-row:${startSeq}`)}>
+              <TranscriptEntryView
+                entry={entry}
+                nodes={nodes}
+                chatAgentName={chatAgentName}
               />
             </TranscriptRow>
           );
-        }
-        const entry = piece;
-        const startSeq = entryStartSeq(entry);
-        // A CONTINUED call's ask, at the point it was sent — drawn exactly
-        // as the first ask is, since the card is one conversation and each
-        // ask is a brief to the same callee.
-        if (isCallContinuation(entry)) {
-          const ask = payloadString(entry.item.payload, 'message');
-          return ask ? (
-            <BlockRequest key={entry.item.id} label={requestLabel} text={ask} />
-          ) : null;
-        }
-        // Each row is a place a jump can land (`data-call-seq`), marked
-        // the way the transcript marks its own rows.
-        return (
-          <TranscriptRow
-            key={entry.type === 'item' ? entry.item.id : entry.id}
-            className={cn(
-              mark?.key === `card-row:${startSeq}` && JUMP_MARK_CLASS,
-            )}
-            {...jumpAnchorProps('call', startSeq, `card-row:${startSeq}`)}>
-            <TranscriptEntryView
-              entry={entry}
-              nodes={nodes}
-              chatAgentName={chatAgentName}
-            />
-          </TranscriptRow>
-        );
-      })}
+        })}
+      </MemberTurnEndsContext.Provider>
     </NestedThreadContext.Provider>
   );
 }
@@ -803,17 +827,60 @@ function isRunningBlock(block: CallBlockEntry): boolean {
 }
 
 /**
- * The call the team activity header states: the newest running one, else the
- * newest. `blocks` come in the order the turn made them.
+ * The block's totals: every call's clock and spend summed, so the header
+ * states the group and each row states its own call.
  */
-function headerCallOf(blocks: readonly CallBlockEntry[]): CallBlockEntry {
-  const newestFirst = [...blocks].reverse();
-  return newestFirst.find(isRunningBlock) ?? newestFirst[0]!;
+function CallTotals({
+  blocks,
+}: {
+  blocks: readonly CallBlockEntry[];
+}): React.JSX.Element | null {
+  const resolveCallReading = useContext(CalleeContextResolverContext);
+  const readings = blocks.map((block) =>
+    resolveCallReading !== null && block.calleeMemberId !== null
+      ? resolveCallReading(block.calleeMemberId, block.conversationCallIds)
+      : null,
+  );
+  const running = blocks.some(isRunningBlock);
+  const clockMs = useCallClocksTotalMs(
+    blocks.map((block, index) => ({
+      clocks: readings[index]?.clocks ?? [],
+      running: isRunningBlock(block),
+    })),
+  );
+  const costs = blocks.map(
+    (block, index) =>
+      withLiveCost(
+        readings[index]?.spend ?? callBlockUsage(block),
+        readings[index]?.liveCost ?? null,
+      ).costUsd,
+  );
+  const measured = costs.filter((cost): cost is number => cost !== null);
+  const costUsd =
+    measured.length === 0
+      ? null
+      : measured.reduce((sum, cost) => sum + cost, 0);
+  if ((clockMs === null || clockMs <= 0) && costUsd === null) {
+    return null;
+  }
+  const calls = `${blocks.length} call${blocks.length === 1 ? '' : 's'}`;
+  return (
+    <span
+      data-slot="call-totals"
+      title={`Total over ${calls}: each row states its own call`}
+      className="flex shrink-0 items-center gap-[8px] text-[12px] text-hint tabular-nums">
+      <span data-slot="call-totals-label">total</span>
+      <CallClock slot="call-totals" clockMs={clockMs} clockRunning={running} />
+      {costUsd === null ? null : (
+        <span data-slot="call-totals-cost">{formatExactUsd(costUsd)}</span>
+      )}
+    </span>
+  );
 }
 
 /**
  * One call's stats — the agent it ran on, its clock, its context ring and its
- * spend — drawn in the team activity header. The rows carry none of them.
+ * spend — drawn on its own row of the team activity block.
  */
 function CallStatsCluster({
   block,
@@ -862,7 +929,7 @@ function CallStatsCluster({
         clockRunning={readings.clockRunning}
       />
       {readings.contextFigures === null ? null : (
-        <span className="flex items-center gap-[8px] text-[12px] text-hint max-sm:hidden">
+        <span className="flex items-center gap-[8px] text-[12px] text-hint">
           {readings.contextFigures}
         </span>
       )}
@@ -902,9 +969,7 @@ export function CallActivityBlock({
       eyebrowIcon={<UsersRound aria-hidden="true" />}
       title="Team activity"
       meta={meta}
-      headerAction={
-        <CallStatsCluster block={headerCallOf(blocks)} nodes={nodes} />
-      }>
+      figures={<CallTotals blocks={blocks} />}>
       <WorkRows>
         {blocks.map((block) => (
           <CallRow
@@ -1129,6 +1194,7 @@ const CallRow = memo(function CallRow({
           ) : null}
         </>
       }
+      figures={<CallStatsCluster block={block} nodes={nodes} />}
       state={
         <BlockStateMark
           status={waiting === null ? status : 'waiting'}

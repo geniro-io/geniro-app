@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import {
   BlockPendingLine,
@@ -12,6 +12,8 @@ import {
   BlockToolFooter,
   RUN_STATUS_OF,
   SectionLabel,
+  WORK_ROW_BODY_CLASS,
+  WorkRow,
 } from './block-shell';
 import { RunStatusGlyph } from './thread-row-parts';
 
@@ -638,5 +640,124 @@ describe('BlockShell — a narrow header', () => {
     expect(jump?.querySelector('.max-sm\\:sr-only')?.textContent).toBe(
       'Jump to end',
     );
+  });
+});
+
+describe('WorkRow', () => {
+  function renderRow(
+    props: Partial<React.ComponentProps<typeof WorkRow>>,
+  ): void {
+    act(() =>
+      root.render(
+        <WorkRow
+          title="Writer"
+          fold={{
+            toggleLabel: 'Show the call',
+            open: true,
+            onToggle: vi.fn(),
+            onCollapse: vi.fn(),
+            rootRef: { current: null },
+          }}
+          {...props}>
+          <p>inner</p>
+        </WorkRow>,
+      ),
+    );
+  }
+  const slot = (name: string): Element | null =>
+    container.querySelector(`[data-slot="${name}"]`);
+
+  it('spans an open body across the card, inset by 12px and never by a left indent', () => {
+    renderRow({});
+
+    const body = slot('work-row-body');
+    expect(body?.className).toBe(WORK_ROW_BODY_CLASS);
+    expect(body?.className).not.toContain('pl-[56px]');
+  });
+
+  it('draws figures beside the state, outside the toggle, with a phone line break after them', () => {
+    renderRow({ figures: <span>1m 02s</span>, state: <span>done</span> });
+
+    const figures = slot('work-row-figures');
+    expect(figures?.textContent).toBe('1m 02s');
+    expect(figures?.className).toContain('max-sm:order-3');
+    expect(slot('work-row-toggle')?.contains(figures ?? null)).toBe(false);
+    const header = slot('work-row-header')!;
+    const lineBreak = header.querySelector(
+      ':scope > [data-slot="phone-line-break"]',
+    );
+    expect(lineBreak).toBe(header.lastElementChild);
+    expect(
+      figures!.compareDocumentPosition(lineBreak!) &
+        Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+    expect(lineBreak?.className).toContain('hidden');
+    expect(lineBreak?.className).toContain('max-sm:block');
+    expect(lineBreak?.className).toContain('max-sm:basis-full');
+    expect(lineBreak?.className).toContain('max-sm:order-2');
+  });
+
+  it('puts chips after a phone line break inside the toggle', () => {
+    renderRow({ chips: <span data-slot="a-chip">3 tools</span> });
+
+    const toggle = slot('work-row-toggle')!;
+    const lineBreak = toggle.querySelector('[data-slot="phone-line-break"]');
+    const chip = toggle.querySelector('[data-slot="a-chip"]')!;
+    expect(lineBreak).not.toBeNull();
+    expect(
+      lineBreak!.compareDocumentPosition(chip) &
+        Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+  });
+
+  it('draws no line break and no figures slot without figures or chips', () => {
+    renderRow({});
+
+    expect(slot('work-row-figures')).toBeNull();
+    expect(slot('phone-line-break')).toBeNull();
+  });
+});
+
+describe('BlockShell figures', () => {
+  function renderShell(figures?: React.ReactNode): void {
+    act(() =>
+      root.render(
+        <BlockShell
+          eyebrow="Team"
+          eyebrowIcon={<span />}
+          title="Team activity"
+          status="done"
+          figures={figures}>
+          <p>body</p>
+        </BlockShell>,
+      ),
+    );
+  }
+
+  it('draws figures in the header aside, then a phone line break, and lets the header wrap', () => {
+    renderShell(<span>total</span>);
+
+    const figures = container.querySelector('[data-slot="block-figures"]');
+    expect(figures?.textContent).toBe('total');
+    const header = container.querySelector('[data-slot="block-header"]')!;
+    expect(header.contains(figures)).toBe(true);
+    expect(header.className).toContain('max-sm:flex-wrap');
+    const lineBreak = header.querySelector(
+      ':scope > [data-slot="phone-line-break"]',
+    );
+    expect(lineBreak).not.toBeNull();
+    expect(lineBreak?.className).toContain('max-sm:basis-full');
+  });
+
+  it('draws no line break and does not wrap the header without figures', () => {
+    renderShell();
+
+    expect(container.querySelector('[data-slot="block-figures"]')).toBeNull();
+    expect(
+      container.querySelector('[data-slot="phone-line-break"]'),
+    ).toBeNull();
+    expect(
+      container.querySelector('[data-slot="block-header"]')?.className,
+    ).not.toContain('max-sm:flex-wrap');
   });
 });

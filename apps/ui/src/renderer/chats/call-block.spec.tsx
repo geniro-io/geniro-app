@@ -15,6 +15,7 @@ import {
   CallBlock,
   CallConversationBody,
   CallConversationFooter,
+  CLOCK_FIGURE_CLASS,
   RevealCallBlockContext,
 } from './call-block';
 import {
@@ -3104,6 +3105,48 @@ describe("a call's whole conversation", () => {
     );
   }
 
+  it('closes each of the callee’s finished turns with its own turn end line', () => {
+    const [block] = groupTranscript([
+      item(
+        'call_started',
+        { callId: 'call-1', calleeNodeId: 'poet', message: 'Write a haiku.' },
+        'orch',
+      ),
+      item(
+        'status',
+        { status: 'running', nodeId: 'poet', callId: 'call-1' },
+        'poet',
+      ),
+      item('message', { text: 'Waves rise.', callId: 'call-1' }, 'poet'),
+      item(
+        'turn_complete',
+        { usage: { costUsd: 0.5 }, callId: 'call-1', stopReason: 'end_turn' },
+        'poet',
+      ),
+    ]);
+    act(() =>
+      root.render(
+        <CallConversationContext.Provider
+          value={loader({
+            loading: false,
+            failed: false,
+            hasOlder: false,
+            oldestSeq: null,
+          })}>
+          <CallConversationBody
+            block={block as CallBlockEntry}
+            callee="Poet"
+            nodes={NODES}
+          />
+        </CallConversationContext.Provider>,
+      ),
+    );
+
+    expect(
+      container.querySelector('[data-slot="turn-end"]')?.textContent,
+    ).toContain('Turn done');
+  });
+
   it('is read as soon as the conversation is drawn', () => {
     const value = loader(null);
     render(value);
@@ -3470,44 +3513,16 @@ describe('a call’s figures in the team activity header', () => {
     );
   }
 
-  const headerFigures = (): Element | null =>
+  const rowFiguresOf = (row: Element): Element | null =>
+    row.querySelector('[data-slot="call-header-figures"]');
+  const totals = (): Element | null =>
     container.querySelector(
-      '[data-slot="block-header"] [data-slot="call-header-figures"]',
+      '[data-slot="block-header"] [data-slot="block-figures"] [data-slot="call-totals"]',
     );
-  const rowFigures = (): NodeListOf<Element> =>
-    container.querySelectorAll(
-      '[data-role="call-block"] [data-slot="call-header-figures"]',
-    );
+  const textOf = (root: Element | null, slot: string): string | undefined =>
+    root?.querySelector(`[data-slot="${slot}"]`)?.textContent ?? undefined;
 
-  it('draws one call’s figures in the card header, and none in its row', () => {
-    renderCalls(callsOf([{ callId: 'call-1', status: 'running' }]), {
-      'call-1': {
-        contextTokens: 50_000,
-        contextWindowTokens: 200_000,
-        spend: { tokens: null, costUsd: 0.4 },
-        clocks: [clock({ runningSince: NOW - 90_000 })],
-      },
-    });
-
-    const header = headerFigures();
-    expect(
-      header?.querySelector('[data-slot="call-summary-tokens"]')?.textContent,
-    ).toBe('50k / 200k');
-    expect(
-      header?.querySelector('[data-slot="call-summary-cost"]')?.textContent,
-    ).toBe('$0.40');
-    expect(
-      header?.querySelector('[data-slot="call-summary-worked"]')?.textContent,
-    ).toBe('1m 30s');
-    expect(rowFigures()).toHaveLength(0);
-    expect(
-      container.querySelector(
-        '[data-role="call-block"] [data-slot="call-summary-worked"]',
-      ),
-    ).toBeNull();
-  });
-
-  it('states the newest running call when several run, over a newer settled one', () => {
+  it('draws each call row’s own figures beside its state, outside its toggle', () => {
     renderCalls(
       callsOf([
         { callId: 'call-1', status: 'running' },
@@ -3536,70 +3551,168 @@ describe('a call’s figures in the team activity header', () => {
       },
     );
 
-    const header = headerFigures();
-    expect(
-      header?.querySelector('[data-slot="call-summary-tokens"]')?.textContent,
-    ).toBe('80k / 200k');
-    expect(
-      header?.querySelector('[data-slot="call-summary-cost"]')?.textContent,
-    ).toBe('$0.70');
-    expect(
-      header?.querySelector('[data-slot="call-summary-worked"]')?.textContent,
-    ).toBe('30s');
-    expect(rowFigures()).toHaveLength(0);
+    const figures = [
+      ...container.querySelectorAll('[data-slot="work-row-figures"]'),
+    ];
+    expect(figures).toHaveLength(3);
+    const read = (cell: Element): string[] => [
+      textOf(cell, 'call-summary-tokens') ?? '',
+      textOf(cell, 'call-summary-cost') ?? '',
+      textOf(cell, 'call-summary-worked') ?? '',
+    ];
+    expect(figures.map(read)).toEqual([
+      ['50k / 200k', '$0.40', '1m 30s'],
+      ['80k / 200k', '$0.70', '30s'],
+      ['10k / 200k', '$0.05', '5s'],
+    ]);
+    for (const cell of figures) {
+      expect(rowFiguresOf(cell)).not.toBeNull();
+      expect(cell.closest('[data-slot="work-row-toggle"]')).toBeNull();
+      expect(
+        cell
+          .closest('[data-slot="work-row"]')
+          ?.querySelector('[data-slot="work-row-toggle"]')
+          ?.contains(cell),
+      ).toBe(false);
+    }
   });
 
-  it('states the newest call when none runs', () => {
+  it('totals every call in the header: the summed clock and the summed cost', () => {
     renderCalls(
       callsOf([
-        { callId: 'call-1', status: 'completed' },
-        { callId: 'call-2', status: 'completed' },
+        { callId: 'call-1', status: 'running' },
+        { callId: 'call-2', status: 'running' },
+        { callId: 'call-3', status: 'completed' },
       ]),
       {
         'call-1': {
-          contextTokens: 30_000,
+          spend: { tokens: null, costUsd: 0.4 },
+          clocks: [clock({ runningSince: NOW - 90_000 })],
+          contextTokens: 50_000,
           contextWindowTokens: 200_000,
-          spend: { tokens: null, costUsd: 0.2 },
         },
         'call-2': {
-          contextTokens: 60_000,
+          spend: { tokens: null, costUsd: 0.7 },
+          clocks: [clock({ runningSince: NOW - 30_000 })],
+          contextTokens: 80_000,
           contextWindowTokens: 200_000,
-          spend: { tokens: null, costUsd: 0.6 },
+        },
+        'call-3': {
+          spend: { tokens: null, costUsd: 0.05 },
+          clocks: [clock({ closedMs: 5_000 })],
+          contextTokens: 10_000,
+          contextWindowTokens: 200_000,
         },
       },
     );
 
-    const header = headerFigures();
-    expect(
-      header?.querySelector('[data-slot="call-summary-tokens"]')?.textContent,
-    ).toBe('60k / 200k');
-    expect(
-      header?.querySelector('[data-slot="call-summary-cost"]')?.textContent,
-    ).toBe('$0.60');
+    const total = totals();
+    expect(textOf(total, 'call-totals-label')).toBe('total');
+    expect(textOf(total, 'call-totals-worked')).toBe('2m 5s');
+    expect(textOf(total, 'call-totals-cost')).toBe('$1.15');
+    expect(total?.getAttribute('title')).toBe(
+      'Total over 3 calls: each row states its own call',
+    );
+    const rowCosts = [
+      ...container.querySelectorAll(
+        '[data-slot="work-row-figures"] [data-slot="call-summary-cost"]',
+      ),
+    ].map((cost) => Number(cost.textContent?.replace('$', '')));
+    expect(rowCosts.reduce((sum, cost) => sum + cost, 0)).toBeCloseTo(1.15);
   });
 
-  it('keeps a call’s own figures in its row once the row is open', () => {
+  it('totals settled calls without a running stretch and says call in the singular for one', () => {
     renderCalls(callsOf([{ callId: 'call-1', status: 'completed' }]), {
       'call-1': {
         contextTokens: 30_000,
         contextWindowTokens: 200_000,
-        spend: { tokens: null, costUsd: 0.4 },
+        spend: { tokens: null, costUsd: 0.2 },
+        clocks: [clock({ closedMs: 12_000, runningSince: NOW - 99_000 })],
       },
     });
 
-    act(() =>
-      container
-        .querySelector<HTMLButtonElement>('[data-slot="work-row-toggle"]')!
-        .click(),
-    );
-    expect(
-      container.querySelector(
-        '[data-role="call-block"] [data-slot="call-figures-cost"]',
-      )?.textContent,
-    ).toBe('$0.40');
+    const total = totals();
+    expect(textOf(total, 'call-totals-worked')).toBe('12s');
+    expect(textOf(total, 'call-totals-cost')).toBe('$0.20');
+    expect(total?.getAttribute('title')).toContain('Total over 1 call:');
   });
 
-  it('states the callee’s context and spend in the card header, shut or open', () => {
+  it('draws no totals when nothing measured any call', () => {
+    renderCalls(callsOf([{ callId: 'call-1', status: 'completed' }]), {});
+
+    expect(container.querySelector('[data-slot="call-totals"]')).toBeNull();
+  });
+
+  it('keeps the context figures at every width and gives only a running clock a steady width', () => {
+    renderCalls(
+      callsOf([
+        { callId: 'call-1', status: 'running' },
+        { callId: 'call-2', status: 'completed' },
+      ]),
+      {
+        'call-1': {
+          contextTokens: 50_000,
+          contextWindowTokens: 200_000,
+          spend: { tokens: null, costUsd: 0.4 },
+          clocks: [clock({ runningSince: NOW - 90_000 })],
+        },
+        'call-2': {
+          contextTokens: 10_000,
+          contextWindowTokens: 200_000,
+          spend: { tokens: null, costUsd: 0.05 },
+          clocks: [clock({ closedMs: 5_000 })],
+        },
+      },
+    );
+
+    const cells = [
+      ...container.querySelectorAll(
+        '[data-slot="work-row-figures"] [data-slot="call-header-figures"]',
+      ),
+    ];
+    expect(cells).toHaveLength(2);
+    for (const cell of cells) {
+      const context = cell.querySelector(
+        '[data-slot="call-summary-context"]',
+      )?.parentElement;
+      expect(context).not.toBeNull();
+      expect(context?.className).not.toContain('max-sm:hidden');
+    }
+    const running = cells[0]!.querySelector(
+      '[data-slot="call-summary-worked"] > span',
+    );
+    const settled = cells[1]!.querySelector(
+      '[data-slot="call-summary-worked"] > span',
+    );
+    expect(running?.className).toBe(CLOCK_FIGURE_CLASS);
+    expect(settled?.className).toContain('tabular-nums');
+    expect(settled?.className).not.toContain('min-w-');
+  });
+
+  it('totals a settled call by its closed time only, never its open stretch', () => {
+    renderCalls(
+      callsOf([
+        { callId: 'call-1', status: 'running' },
+        { callId: 'call-2', status: 'completed' },
+      ]),
+      {
+        'call-1': {
+          contextTokens: null,
+          contextWindowTokens: null,
+          clocks: [clock({ runningSince: NOW - 90_000 })],
+        },
+        'call-2': {
+          contextTokens: null,
+          contextWindowTokens: null,
+          clocks: [clock({ closedMs: 5_000, runningSince: NOW - 99_000 })],
+        },
+      },
+    );
+
+    expect(textOf(totals(), 'call-totals-worked')).toBe('1m 35s');
+  });
+
+  it('states the callee’s context and spend in its row, shut or open', () => {
     act(() =>
       root.render(
         <CallBlock
@@ -3613,25 +3726,14 @@ describe('a call’s figures in the team activity header', () => {
       ),
     );
     const figures = container.querySelector(
-      '[data-slot="call-header-figures"]',
+      '[data-slot="work-row-figures"] [data-slot="call-header-figures"]',
     );
-    expect(
-      figures?.closest('[data-slot="block-header"]'),
-      'the figures sit in the card header',
-    ).not.toBeNull();
-    expect(
-      figures?.closest('[data-role="call-block"]'),
-      'the ring is a control of its own, never inside the row',
-    ).toBeNull();
+    expect(figures).not.toBeNull();
     expect(
       figures?.querySelector('[data-slot="call-summary-context"]'),
     ).not.toBeNull();
-    expect(
-      figures?.querySelector('[data-slot="call-summary-tokens"]')?.textContent,
-    ).toBe('84.2k / 200k');
-    expect(
-      figures?.querySelector('[data-slot="call-summary-cost"]')?.textContent,
-    ).toBe('$0.92');
+    expect(textOf(figures, 'call-summary-tokens')).toBe('84.2k / 200k');
+    expect(textOf(figures, 'call-summary-cost')).toBe('$0.92');
 
     act(() =>
       container
@@ -3639,15 +3741,17 @@ describe('a call’s figures in the team activity header', () => {
         .click(),
     );
     expect(
-      container.querySelector('[data-slot="call-header-figures"]'),
-      'the header keeps them open too',
+      container.querySelector(
+        '[data-slot="work-row-figures"] [data-slot="call-header-figures"]',
+      ),
+      'the row keeps them open too',
     ).not.toBeNull();
     expect(
       container.querySelector('[data-slot="call-figures-cost"]')?.textContent,
     ).toBe('$0.92');
   });
 
-  it('states a running callee’s live context in the card header', () => {
+  it('states a running callee’s live context in its row', () => {
     act(() =>
       root.render(
         <CalleeContextResolverContext.Provider
@@ -3661,12 +3765,12 @@ describe('a call’s figures in the team activity header', () => {
     );
     expect(
       container.querySelector(
-        '[data-slot="block-header"] [data-slot="call-header-figures"] [data-slot="call-summary-tokens"]',
+        '[data-slot="work-row-figures"] [data-slot="call-summary-tokens"]',
       )?.textContent,
     ).toBe('50k / 200k');
   });
 
-  it('draws no header figures when nothing measured the callee', () => {
+  it('draws no row figures when nothing measured the callee', () => {
     act(() =>
       root.render(<CallBlock block={settledBlock({})} nodes={NODES} />),
     );

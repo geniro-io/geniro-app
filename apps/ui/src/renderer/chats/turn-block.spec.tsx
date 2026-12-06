@@ -10,6 +10,7 @@ import { NestedThreadContext } from './subagent-context';
 import { TranscriptEntryView } from './transcript-entry';
 import { buildTurnBlocks, groupTranscript } from './transcript-groups';
 import type { TranscriptNodeMeta } from './transcript-item';
+import { REASONING_TEXT_CLASS } from './turn-block';
 
 (
   globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
@@ -638,6 +639,18 @@ describe('TurnBlock reasoning', () => {
     expect(row!.querySelector('strong')).toBeNull();
   });
 
+  it('draws durable reasoning at the reasoning size, never at a message’s', () => {
+    renderReasoning('Weighing the two fixes before touching the daemon.');
+
+    const body = Array.from(
+      container.querySelectorAll<HTMLElement>('[data-role="reasoning"] *'),
+    ).find((el) => el.className.includes('italic'));
+    expect(body?.className).toContain(REASONING_TEXT_CLASS);
+    expect(body?.className).toContain('text-[13px]');
+    expect(body?.className).toContain('text-muted-foreground');
+    expect(body?.className).not.toContain('max-sm:text-[16px]');
+  });
+
   it('says how long a finished thought took, under its text', () => {
     renderReasoning('Weighing the two fixes before touching the daemon.', {
       thoughtMs: 12_400,
@@ -787,7 +800,7 @@ describe('a turn end the run owns', () => {
   it('starts at the member blocks’ column when every member is framed', () => {
     renderPass(null);
     const end = container.querySelector('[data-slot="turn-end"]');
-    expect(end?.textContent).toContain('Done');
+    expect(end?.textContent).toContain('Turn done');
     const column = end?.closest<HTMLElement>('[data-slot="member-column"]');
     expect(column).not.toBeNull();
     const frame = container.querySelector<HTMLElement>(
@@ -803,7 +816,7 @@ describe('a turn end the run owns', () => {
   it('stays in the flow when the lead’s own rows sit bare', () => {
     renderPass('writer');
     const end = container.querySelector('[data-slot="turn-end"]');
-    expect(end?.textContent).toContain('Done');
+    expect(end?.textContent).toContain('Turn done');
     expect(end?.closest('[data-slot="member-column"]')).toBeNull();
   });
 });

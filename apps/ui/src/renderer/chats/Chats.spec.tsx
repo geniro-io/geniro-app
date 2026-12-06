@@ -6495,7 +6495,7 @@ describe('Chats team runs', () => {
         ?.getAttribute('aria-expanded'),
     ).toBe('true');
     expect(
-      card.querySelector('[data-slot="call-message-box"] textarea'),
+      card.querySelector('[data-slot="call-message-panel"] textarea'),
     ).not.toBeNull();
   });
 

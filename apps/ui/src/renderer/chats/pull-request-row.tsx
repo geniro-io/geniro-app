@@ -472,7 +472,7 @@ export function ThreadPullRequestChip({
       )}
       <span className="tabular-nums">{name}</span>
       {pullRequest === null ? null : (
-        <span className="text-muted-foreground">
+        <span className="shrink-0 whitespace-nowrap text-muted-foreground">
           {lookOf(pullRequest).word}
         </span>
       )}

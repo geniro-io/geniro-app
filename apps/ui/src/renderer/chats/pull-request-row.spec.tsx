@@ -294,6 +294,15 @@ describe('ThreadPullRequestChip — recorded outcome', () => {
     );
   });
 
+  it('keeps the state word whole instead of squeezing it', async () => {
+    await mount(<ThreadPullRequestChip result={result} showRepo={false} />);
+    const word = container.querySelector(
+      '[data-slot="pull-request-chip"] span.text-muted-foreground',
+    );
+    expect(word?.className).toContain('shrink-0');
+    expect(word?.className).toContain('whitespace-nowrap');
+  });
+
   it('draws no mark and no outcome line when none was recorded', async () => {
     await mount(<ThreadPullRequestChip result={result} showRepo={false} />);
     const chip = container.querySelector('[data-slot="pull-request-chip"]');

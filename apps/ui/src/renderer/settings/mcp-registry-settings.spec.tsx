@@ -32,6 +32,9 @@ function aServer(overrides: Partial<McpRegistryServer>): McpRegistryServer {
     secretsMissing: [],
     movedFrom: [],
     cliCopyOff: false,
+    promptCount: null,
+    resourceCount: null,
+    lastCheckedAt: null,
     toolCount: 3,
     ...overrides,
   };
@@ -70,6 +73,7 @@ function aFound(overrides: Partial<McpDiscoveredServer>): McpDiscoveredServer {
 function makeApi() {
   return {
     listMcpRegistryServers: vi.fn(),
+    checkMcpRegistryServer: vi.fn(),
     listDiscoveredMcpServers: vi.fn(),
     addMcpRegistryServer: vi.fn(),
     approveMcpRegistryServer: vi.fn(),
@@ -358,8 +362,67 @@ describe('McpRegistrySettings', () => {
     });
   });
 
-  it('keeps the section out of Settings while the constant is off', () => {
-    expect(MCP_REGISTRY_VISIBLE).toBe(false);
+  it('shows the section in Settings while the constant is on', () => {
+    expect(MCP_REGISTRY_VISIBLE).toBe(true);
     expect(SETTINGS_SECTIONS.includes('mcp')).toBe(MCP_REGISTRY_VISIBLE);
+  });
+});
+
+describe('Check a server', () => {
+  it('asks the daemon about that server and shows the counts and when it was checked', async () => {
+    api.checkMcpRegistryServer.mockResolvedValue(
+      aServer({
+        id: 'global/ready',
+        name: 'linear',
+        toolCount: 12,
+        promptCount: 2,
+        resourceCount: 1,
+        lastCheckedAt: new Date(Date.now() - 5 * 60_000).toISOString(),
+      }),
+    );
+    await renderPage();
+
+    await press(buttonIn(rowOf('[data-mcp-server="linear"]'), 'Check'));
+    expect(api.checkMcpRegistryServer).toHaveBeenCalledWith({
+      scope: 'global',
+      name: 'linear',
+    });
+    expect(rowOf('[data-mcp-server="linear"]').textContent).toContain(
+      '2 prompts · 1 resource · Checked 5m',
+    );
+  });
+
+  it('shows a server that could not connect with its reason', async () => {
+    api.listMcpRegistryServers.mockResolvedValue({
+      servers: [
+        aServer({
+          id: 'global/linear',
+          name: 'linear',
+          status: 'failed',
+          detail: 'connection refused on port 47615',
+          toolCount: null,
+        }),
+      ],
+      projectDisabled: [],
+    });
+    await renderPage();
+
+    const row = rowOf('[data-mcp-server="linear"]');
+    expect(row.textContent).toContain("Can't connect");
+    expect(row.textContent).toContain('connection refused on port 47615');
+  });
+
+  it("says a server's CLI copies are off on Geniro's turns when Geniro moved them", async () => {
+    api.listMcpRegistryServers.mockResolvedValue({
+      servers: [
+        aServer({ id: 'global/linear', name: 'linear', cliCopyOff: true }),
+      ],
+      projectDisabled: [],
+    });
+    await renderPage();
+
+    expect(rowOf('[data-mcp-server="linear"]').textContent).toContain(
+      "Off in your CLIs on Geniro's turns",
+    );
   });
 });

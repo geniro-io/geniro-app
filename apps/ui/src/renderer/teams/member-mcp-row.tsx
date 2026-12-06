@@ -7,7 +7,7 @@ import {
   McpAllowListControl,
   type McpAllowListControlProps,
 } from './mcp-allow-list-control';
-import { withNodeSwitches } from './node-mcp-switches';
+import { type MemberRegistry, withNodeSwitches } from './node-mcp-switches';
 import { type RowScope, ScopedSettingRow } from './overridable-row';
 import type { NodeMcpState } from './use-node-mcp';
 
@@ -30,6 +30,7 @@ export function MemberMcpRow({
   title,
   mcp,
   mcpDisabled,
+  registry,
   hint,
   configDir,
   configDirUnavailableReason,
@@ -40,6 +41,8 @@ export function MemberMcpRow({
   title: string;
   mcp: NodeMcpState;
   mcpDisabled: readonly string[] | undefined;
+  /** The member's Geniro servers; absent where the member has none to switch. */
+  registry?: MemberRegistry;
   hint: string;
   configDir: string | null;
   configDirUnavailableReason: string | null | undefined;
@@ -62,7 +65,12 @@ export function MemberMcpRow({
               title={title}
               open={open}
               onOpenChange={setOpen}
-              listing={withNodeSwitches(mcp.listing, mcpDisabled)}
+              listing={withNodeSwitches(
+                mcp.listing,
+                mcpDisabled,
+                registry?.movedNames,
+              )}
+              registry={registry}
               loading={mcp.loading}
               hint={hint}
               onRefresh={mcp.refresh}

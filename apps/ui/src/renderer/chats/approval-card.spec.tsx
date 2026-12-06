@@ -3840,3 +3840,34 @@ describe('ApprovalCard settles a proposed change to one line', () => {
     expect(verdictOf(el).dataset.outcome).toBe('yes');
   });
 });
+
+describe("ApprovalCard — Geniro's gateway options", () => {
+  it('draws the two remembering options a Geniro server call offers as buttons', () => {
+    const el = render(
+      <ApprovalCard
+        toolName="mcp__geniro_linear__create_issue"
+        input={{ title: 'Fix the login' }}
+        options={[
+          {
+            id: 'geniro:mcp-tool',
+            label: 'Allow this tool in this chat',
+            allow: true,
+            scope: 'session',
+          },
+          {
+            id: 'geniro:mcp-server',
+            label: 'Allow linear in this chat',
+            allow: true,
+            scope: 'session',
+          },
+        ]}
+        verdict={null}
+        onRespond={vi.fn()}
+      />,
+    );
+
+    const labels = [...el.querySelectorAll('button')].map((b) => b.textContent);
+    expect(labels).toContain('Allow this tool in this chat');
+    expect(labels).toContain('Allow linear in this chat');
+  });
+});

@@ -30,6 +30,7 @@ import { McpServerReviewDialog } from './mcp-server-review-dialog';
 export type McpRegistryPageClient = Pick<
   McpRegistryApi,
   | 'listMcpRegistryServers'
+  | 'checkMcpRegistryServer'
   | 'listDiscoveredMcpServers'
   | 'addMcpRegistryServer'
   | 'approveMcpRegistryServer'
@@ -69,6 +70,7 @@ export function McpRegistrySettings({
   const [deleteError, setDeleteError] = useState<string | null>(null);
   const [moveBusy, setMoveBusy] = useState(false);
   const [moveErrors, setMoveErrors] = useState<Record<string, string>>({});
+  const [checking, setChecking] = useState<string | null>(null);
 
   const read = useLatestCallback((): void => {
     if (api === null) {
@@ -132,6 +134,27 @@ export function McpRegistrySettings({
       setMoveBusy(false);
       read();
     }
+  };
+
+  const check = (server: McpRegistryServer): void => {
+    if (api === null) {
+      return;
+    }
+    setChecking(server.id);
+    void api
+      .checkMcpRegistryServer({
+        scope: registryScopeOf(server),
+        name: server.name,
+      })
+      .then((checked) =>
+        setServers((current) =>
+          current === null
+            ? current
+            : current.map((item) => (item.id === server.id ? checked : item)),
+        ),
+      )
+      .catch((err: unknown) => setError(describeDaemonError(err)))
+      .finally(() => setChecking(null));
   };
 
   const copySecrets = (server: McpRegistryServer): void => {
@@ -215,6 +238,8 @@ export function McpRegistrySettings({
               <McpServerRow
                 key={server.id}
                 server={server}
+                checking={checking === server.id}
+                onCheck={() => check(server)}
                 onReview={() => setReviewing(server)}
                 onCopySecrets={() => copySecrets(server)}
                 onDelete={() => {

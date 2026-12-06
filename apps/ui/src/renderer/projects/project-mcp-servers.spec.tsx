@@ -29,6 +29,9 @@ function aServer(overrides: Partial<McpRegistryServer>): McpRegistryServer {
     secretsMissing: [],
     movedFrom: [],
     cliCopyOff: false,
+    promptCount: null,
+    resourceCount: null,
+    lastCheckedAt: null,
     toolCount: null,
     ...overrides,
   };

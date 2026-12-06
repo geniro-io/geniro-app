@@ -32,9 +32,11 @@ import { McpAllowListControl } from './mcp-allow-list-control';
 import { memberChoice, memberChoicePatch } from './member-schema';
 import {
   allowListCapabilityOf,
+  memberRegistryOf,
   nextMcpDisabled,
   nodeMcpHint,
   projectMemberMcpHint,
+  type RegistryServers,
   withNodeSwitches,
 } from './node-mcp-switches';
 import { useNodeMcp } from './use-node-mcp';
@@ -83,6 +85,7 @@ export function AgentPoolEditor({
   agentsApi,
   capabilities,
   capabilitiesLoading,
+  registryState = null,
   defaultAgent,
   mcpFolder = null,
   nodeApproval,
@@ -99,6 +102,8 @@ export function AgentPoolEditor({
   /** `GET /v1/capabilities`: each CLI's approval modes, profile support and MCP allow-list. */
   capabilities: CapabilitiesDto | null;
   capabilitiesLoading: boolean;
+  /** The Geniro servers the members can get; absent, no member window draws them. */
+  registryState?: RegistryServers | null;
   /** The CLI a newly added member starts on — the team member's own. */
   defaultAgent: AgentKind;
   /** A project's folder, where each member's MCP servers are listed; absent, the folderless listing. */
@@ -171,6 +176,7 @@ export function AgentPoolEditor({
           agentsApi={agentsApi}
           capabilities={capabilities}
           capabilitiesLoading={capabilitiesLoading}
+          registryState={registryState ?? null}
           approval={capabilities?.approvals.find(
             (entry) => entry.agent === member.agent,
           )}
@@ -218,6 +224,7 @@ function PoolMemberRow({
   agentsApi,
   capabilities,
   capabilitiesLoading,
+  registryState,
   approval,
   allowListCapability,
   mcpFolder,
@@ -238,6 +245,7 @@ function PoolMemberRow({
   agentsApi: DaemonApis['agents'] | null;
   capabilities: CapabilitiesDto | null;
   capabilitiesLoading: boolean;
+  registryState: RegistryServers | null;
   approval: AgentApprovalCapability | undefined;
   allowListCapability: AgentMcpAllowListCapability | undefined;
   mcpFolder: string | null;
@@ -258,6 +266,23 @@ function PoolMemberRow({
   // refusal is the only thing that says this member's profile path is wrong.
   const choice = memberChoice(member);
   const mcp = useNodeMcp(agentsApi, member.agent, configDir, mcpFolder);
+  const registry =
+    registryState === null
+      ? undefined
+      : memberRegistryOf({
+          agent: member.agent,
+          state: registryState,
+          disabled: member.mcpRegistryDisabled,
+          onSetEnabled: (id, enabled) =>
+            onChange({
+              ...member,
+              mcpRegistryDisabled: nextMcpDisabled(
+                member.mcpRegistryDisabled,
+                id,
+                enabled,
+              ),
+            }),
+        });
   const [mcpOpen, setMcpOpen] = useState(false);
   // Whether the sign-in in flight is THIS member's: the panel and the busy row
   // belong to the dialog it was pressed in, and two members on one CLI share
@@ -401,7 +426,12 @@ function PoolMemberRow({
             onOpenChange={setMcpOpen}
             // This member's OWN switches over its own profile's servers —
             // never member 1's, which name another profile's servers.
-            listing={withNodeSwitches(mcp.listing, member.mcpDisabled)}
+            listing={withNodeSwitches(
+              mcp.listing,
+              member.mcpDisabled,
+              registry?.movedNames,
+            )}
+            registry={registry}
             loading={mcp.loading}
             hint={
               mcpFolder === null

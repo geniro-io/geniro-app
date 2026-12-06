@@ -24,6 +24,9 @@ function aServer(overrides: Partial<McpRegistryServer>): McpRegistryServer {
     secretsMissing: [],
     movedFrom: [],
     cliCopyOff: false,
+    promptCount: null,
+    resourceCount: null,
+    lastCheckedAt: null,
     toolCount: 12,
     ...overrides,
   };
@@ -80,6 +83,8 @@ const ROWS = [
 ];
 
 const handlers = {
+  checking: false,
+  onCheck: () => undefined,
   onReview: () => undefined,
   onCopySecrets: () => undefined,
   onDelete: () => undefined,
@@ -125,3 +130,27 @@ export const AllStates: Story = {
     </ThemePair>
   ),
 };
+
+const CHECKED = aServer({
+  name: 'linear',
+  toolCount: 12,
+  promptCount: 2,
+  resourceCount: 1,
+  lastCheckedAt: new Date(Date.now() - 5 * 60_000).toISOString(),
+  cliCopyOff: true,
+  movedFrom: [{ cli: 'claude', profile: null, scope: 'user', name: 'linear' }],
+});
+const COULD_NOT_CONNECT = aServer({
+  name: 'sentry',
+  signIn: 'none',
+  status: 'failed',
+  detail: 'connection refused on port 47615',
+  toolCount: null,
+  lastCheckedAt: new Date(Date.now() - 60_000).toISOString(),
+});
+
+export const Checked: Story = { args: { server: CHECKED } };
+
+export const CouldNotConnect: Story = { args: { server: COULD_NOT_CONNECT } };
+
+export const Checking: Story = { args: { server: CHECKED, checking: true } };

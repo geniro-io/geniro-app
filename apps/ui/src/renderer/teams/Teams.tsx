@@ -107,6 +107,7 @@ import {
 } from './member-validate';
 import {
   allowListCapabilityOf,
+  memberRegistryOf,
   nextMcpDisabled,
   nodeMcpHint,
 } from './node-mcp-switches';
@@ -152,7 +153,7 @@ import {
 } from './use-instruction-sizes';
 import { useMemberFixes } from './use-member-fixes';
 import { useMemberProfileSources } from './use-member-profile-sources';
-import { useNodeMcp } from './use-node-mcp';
+import { useMemberRegistryServers, useNodeMcp } from './use-node-mcp';
 import { useSignInHealth } from './use-sign-in-health';
 import { useLibraryHealth, useTeamHealth } from './use-team-health';
 import { useTeamMemories } from './use-team-memories';
@@ -1340,6 +1341,10 @@ export function Teams({
     selected?.agent ?? null,
     selectedConfigDir,
   );
+  const memberRegistryState = useMemberRegistryServers(
+    apis?.mcpRegistry ?? null,
+    null,
+  );
 
   /**
    * Signing a member's MCP server in. No `cwd`: the daemon signs in where it
@@ -2017,6 +2022,19 @@ export function Teams({
             title={`MCP servers — ${memberLabels(open.members).get(selected.id) ?? selected.id}`}
             mcp={memberMcp}
             mcpDisabled={selected.mcpDisabled}
+            registry={memberRegistryOf({
+              agent: selected.agent,
+              state: memberRegistryState,
+              disabled: selected.mcpRegistryDisabled,
+              onSetEnabled: (id, enabled) =>
+                patchSelected({
+                  mcpRegistryDisabled: nextMcpDisabled(
+                    selected.mcpRegistryDisabled,
+                    id,
+                    enabled,
+                  ),
+                }),
+            })}
             allowList={memberAllowList}
             hint={nodeMcpHint('member', Boolean(selected.configDir))}
             configDir={selected.configDir ?? null}
@@ -2070,6 +2088,7 @@ export function Teams({
         agentsApi={apis?.agents ?? null}
         capabilities={capabilities}
         capabilitiesLoading={capabilitiesLoading}
+        registryState={memberRegistryState}
         defaultAgent={selected.agent}
         nodeApproval={selected.approval}
         nodeAutoCompactPercent={selected.autoCompactPercent}

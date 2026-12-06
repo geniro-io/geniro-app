@@ -8,7 +8,7 @@ import {
   type McpConfigActions,
 } from './mcp-add-dialog';
 import type { AddPluginServer } from './mcp-plugin-list';
-import { McpSection } from './mcp-section';
+import { McpSection, type MemberRegistryGroup } from './mcp-section';
 import { Button } from './ui/button';
 import { chipVariants } from './ui/chip';
 import { Dialog } from './ui/dialog';
@@ -46,6 +46,7 @@ export function McpDialogButton({
   loading,
   hint,
   onRefresh,
+  registry,
   onSetEnabled,
   onSignIn,
   signingIn,
@@ -79,6 +80,8 @@ export function McpDialogButton({
   hint?: string;
   /** Re-dial each server. Absent hides the control. */
   onRefresh?: () => void;
+  /** A member window's Geniro servers, drawn under the CLI's own. */
+  registry?: MemberRegistryGroup;
   /**
    * Switch one server on or off. Absent renders every row read-only. In the
    * builder this edits the NODE's own list (`mcpDisabled`), not the CLI's
@@ -194,6 +197,7 @@ export function McpDialogButton({
           listing={listing}
           loading={loading}
           hint={hint}
+          registry={registry}
           onRefresh={onRefresh}
           onSetEnabled={onSetEnabled}
           onSignIn={onSignIn}

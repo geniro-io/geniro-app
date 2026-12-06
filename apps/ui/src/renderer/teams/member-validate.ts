@@ -24,6 +24,16 @@ export const MAX_AVATAR_VALUE_LENGTH = 512;
 export const MAX_MEMBER_MCP_DISABLED = 100;
 export const MAX_MCP_SERVER_NAME_LENGTH = 256;
 
+/**
+ * How many Geniro server switches one member or pool member may hold, and how
+ * long a registry id may be.
+ *
+ * TWIN: `MAX_MEMBER_MCP_REGISTRY_DISABLED` / `MAX_MCP_REGISTRY_SERVER_ID_LENGTH`
+ * in the daemon's `v1/teams/teams.types.ts`. Change one, change the other.
+ */
+export const MAX_MEMBER_MCP_REGISTRY_DISABLED = 500;
+export const MAX_MCP_REGISTRY_SERVER_ID_LENGTH = 128;
+
 /** The member field an issue belongs to, so the inspector shows it there. */
 export type MemberField =
   'name' | 'character' | 'role' | 'instructions' | 'settings' | 'pool';
@@ -138,6 +148,30 @@ function mcpDisabledIssues(
   return mcpNameListIssues(owner, field, names, 'switches off', 'switched-off');
 }
 
+function mcpRegistryDisabledIssues(
+  owner: string,
+  field: MemberField,
+  ids: readonly string[] | undefined,
+): MemberIssue[] {
+  if (ids === undefined) {
+    return [];
+  }
+  const issues: MemberIssue[] = [];
+  if (ids.length > MAX_MEMBER_MCP_REGISTRY_DISABLED) {
+    issues.push({
+      field,
+      message: `${owner} switches off ${ids.length} Geniro servers — at most ${MAX_MEMBER_MCP_REGISTRY_DISABLED} are allowed.`,
+    });
+  }
+  if (ids.some((id) => id.length > MAX_MCP_REGISTRY_SERVER_ID_LENGTH)) {
+    issues.push({
+      field,
+      message: `${owner}: a Geniro server id may have at most ${MAX_MCP_REGISTRY_SERVER_ID_LENGTH} characters.`,
+    });
+  }
+  return issues;
+}
+
 function mcpAllowedIssues(
   owner: string,
   field: MemberField,
@@ -183,11 +217,19 @@ export function validateMember(member: TeamMember): MemberIssue[] {
   }
   issues.push(
     ...mcpDisabledIssues('This member', 'settings', member.mcpDisabled),
+    ...mcpRegistryDisabledIssues(
+      'This member',
+      'settings',
+      member.mcpRegistryDisabled,
+    ),
     ...mcpAllowedIssues('This member', 'settings', member.mcpAllowed),
   );
   (member.pool ?? []).forEach((entry, index) => {
     const owner = `Pool member ${index + 2}`;
     issues.push(...mcpDisabledIssues(owner, 'pool', entry.mcpDisabled));
+    issues.push(
+      ...mcpRegistryDisabledIssues(owner, 'pool', entry.mcpRegistryDisabled),
+    );
     issues.push(...mcpAllowedIssues(owner, 'pool', entry.mcpAllowed));
     for (const [key, label] of POOL_MEMBER_TEXT_FIELDS) {
       const value = entry[key];

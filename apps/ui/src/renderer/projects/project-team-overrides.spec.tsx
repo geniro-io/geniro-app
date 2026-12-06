@@ -32,6 +32,9 @@ const { ProjectTeamOverrides } = await import('./project-team-overrides');
 const apis = {
   teams: teamsApi,
   capabilities: capabilitiesApi,
+  mcpRegistry: {
+    listMcpRegistryServers: async () => ({ servers: [], projectDisabled: [] }),
+  },
   agents: withVocabulary({
     listAgentModels: async () => [],
     listAgentEfforts: async () => ({ efforts: [], unavailableReason: null }),

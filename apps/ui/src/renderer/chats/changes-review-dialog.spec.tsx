@@ -1266,3 +1266,22 @@ describe('ChangesReviewDialog — the file filter', () => {
     expect(list()).not.toContain('b.ts');
   });
 });
+
+describe('ChangesReviewDialog — the review note', () => {
+  it('leaves the dialog buttons alone while the review note is typed, and keeps the whole note', async () => {
+    const ctl = review({ comments: [comment()] });
+    await mount(screen({ changes: [FILE_A], review: ctl }));
+    await press(sendHeader());
+    const note = document.querySelector<HTMLTextAreaElement>(
+      'textarea[aria-label="Review note"]',
+    )!;
+    await typeInto(note, 'a');
+    const before = renderCounts.buttons;
+
+    await typeInto(note, 'ab');
+    await typeInto(note, 'abc');
+
+    expect(renderCounts.buttons).toBe(before);
+    expect(note.value).toBe('abc');
+  });
+});

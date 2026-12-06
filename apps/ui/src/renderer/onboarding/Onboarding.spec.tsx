@@ -456,6 +456,9 @@ describe('Onboarding', () => {
       'Try pins, colours, groups, projects and teams on sample items. About 7 minutes.',
     );
     expect(learn.textContent).toContain('New');
+    expect(container.textContent).toContain(
+      'Learn by doing, start a chat, assemble a team, or look around. Nothing runs until you send a task.',
+    );
   });
 
   it('names the finish button Start practice by default, and Open chat once Start a chat is picked', async () => {

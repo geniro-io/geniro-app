@@ -124,7 +124,7 @@ const ONBOARDING_STEPS: readonly [OnboardingStep, ...OnboardingStep[]] = [
     name: 'Where to start',
     detail: 'Choose where to begin',
     heading: 'What would you like to do first?',
-    lead: 'Start small with a chat, assemble a team, or take a look around. Nothing runs until you send a task.',
+    lead: 'Learn by doing, start a chat, assemble a team, or look around. Nothing runs until you send a task.',
   },
 ];
 

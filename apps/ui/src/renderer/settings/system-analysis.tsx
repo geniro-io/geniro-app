@@ -173,7 +173,7 @@ export interface SystemAnalysisPageProps {
   capabilitiesLoading: boolean;
   /** Opens a run's report — its chat on the Chats screen. */
   onOpenReport: (run: CommandCenterCardRun) => void;
-  /** A paired device reads the history but starts nothing: the analysis runs on the Mac. */
+  /** A paired device: the tool log's desktop-only rows are left out. */
   remote?: boolean;
 }
 
@@ -196,7 +196,6 @@ export function SystemAnalysisPage({
   const state = useSystemAnalysis(api, client, days);
   const { scope } = state;
   const canStart =
-    !remote &&
     api !== null &&
     config !== null &&
     scope !== null &&
@@ -290,7 +289,7 @@ export function SystemAnalysisPage({
               Show threads
             </Button>
           </SettingsPanelRow>
-          {remote || config === null || profiles === null ? null : (
+          {config === null || profiles === null ? null : (
             <ModelRows
               config={config}
               setConfig={setConfig}
@@ -303,29 +302,19 @@ export function SystemAnalysisPage({
             />
           )}
           <Row className="min-h-row justify-between px-[14px] py-[10px]">
-            {remote ? (
-              <RowText
-                data-slot="system-analysis-remote"
-                className="text-[12.5px] text-hint">
-                Start the analysis from your Mac.
-              </RowText>
-            ) : (
-              <>
-                <RowText className="text-[12.5px] text-hint">
-                  {nothingToAnalyse
-                    ? 'Start needs at least one thread with a signal.'
-                    : 'Writes one report.'}
-                </RowText>
-                <Button
-                  type="button"
-                  size="sm"
-                  title="Start the analysis of the threads in this period, with the agent and model picked above."
-                  disabled={!canStart}
-                  onClick={() => void start()}>
-                  {starting ? 'Starting…' : 'Start analysis'}
-                </Button>
-              </>
-            )}
+            <RowText className="text-[12.5px] text-hint">
+              {nothingToAnalyse
+                ? 'Start needs at least one thread with a signal.'
+                : 'Writes one report.'}
+            </RowText>
+            <Button
+              type="button"
+              size="sm"
+              title="Start the analysis of the threads in this period, with the agent and model picked above."
+              disabled={!canStart}
+              onClick={() => void start()}>
+              {starting ? 'Starting…' : 'Start analysis'}
+            </Button>
           </Row>
         </SettingsPanel>
         {startError === null ? null : <ErrorText>{startError}</ErrorText>}

@@ -115,7 +115,7 @@ function digestThread(
 }
 
 function runOf(id: string, createdAt: string): CommandCenterCardRun {
-  return { id, createdAt, title: id } as unknown as CommandCenterCardRun;
+  return { id, createdAt, title: id } as CommandCenterCardRun;
 }
 
 function analysisRow(
@@ -310,6 +310,7 @@ beforeEach(() => {
 afterEach(() => {
   act(() => root.unmount());
   container.remove();
+  vi.unstubAllGlobals();
 });
 
 describe('SystemAnalysisPage', () => {
@@ -367,15 +368,53 @@ describe('SystemAnalysisPage', () => {
     );
   });
 
-  it('hides Start on a paired device and says the analysis starts on the Mac', async () => {
+  it('starts an analysis from a paired phone, with the agent and model to pick', async () => {
+    vi.stubGlobal('matchMedia', (query: string) => ({
+      matches: true,
+      media: query,
+      onchange: null,
+      addEventListener: () => {},
+      removeEventListener: () => {},
+      addListener: () => {},
+      removeListener: () => {},
+      dispatchEvent: () => false,
+    }));
     const api = fakeApi();
     await renderPage({ api: asApi(api), remote: true });
 
-    expect(findButton('Start analysis')).toBeUndefined();
-    expect(container.textContent).toContain(
-      'Start the analysis from your Mac.',
+    expect(container.textContent).not.toContain('from your Mac');
+    expect(
+      container.querySelector('[aria-label="Agent that runs the analysis"]'),
+    ).not.toBeNull();
+    const start = button(container, 'Start analysis');
+    expect(start.disabled).toBe(false);
+
+    await press(
+      container.querySelector<HTMLElement>(
+        '[data-menu-trigger][aria-label="Model and its settings"]',
+      )!,
     );
-    expect(api.listSystemAnalyses).toHaveBeenCalled();
+    const sheetRow = (label: string): HTMLElement | undefined =>
+      [
+        ...document.querySelectorAll<HTMLElement>(
+          '[data-slot="bottom-sheet"] [data-slot="composer-panel-row"]',
+        ),
+      ].find((row) => row.textContent?.trim().startsWith(label));
+    expect(sheetRow('Model')).toBeDefined();
+    await press(sheetRow('Model')!);
+    await press(sheetRow('Sonnet')!);
+    await press(start);
+
+    expect(api.startSystemAnalysis).toHaveBeenCalledWith(
+      {
+        startSystemAnalysisDto: {
+          agentKind: 'claude',
+          model: 'sonnet',
+          days: 7,
+        },
+      },
+      expect.objectContaining({ signal: expect.any(AbortSignal) }),
+    );
   });
 
   it('disables Start, and says so, when no thread in the period has signals', async () => {

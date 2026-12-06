@@ -53,6 +53,7 @@ describe('TeamStatsService (in-memory sqlite)', () => {
   let usageDao: UsageEventDao;
   let service: TeamStatsService;
   let liveChats: Set<string>;
+  let followedAnalyses: Set<string>;
   let changeLog: TeamChangeLogRecord[];
   let versionTable: TeamVersionsWire | Error;
 
@@ -104,8 +105,9 @@ describe('TeamStatsService (in-memory sqlite)', () => {
       new MemberAssessmentDao(em),
       new TeamRecommendationDao(em),
       {
-        getById: (id: string) =>
-          Promise.resolve(liveChats.has(id) ? { id } : null),
+        existingIds: (ids: readonly string[]) =>
+          Promise.resolve(new Set(ids.filter((id) => liveChats.has(id)))),
+        followedTeamAnalyses: () => Promise.resolve(followedAnalyses),
       } as unknown as RunDao,
       {
         read: () =>
@@ -120,6 +122,7 @@ describe('TeamStatsService (in-memory sqlite)', () => {
     );
     changeLog = [];
     liveChats = new Set();
+    followedAnalyses = new Set();
     versionTable = {
       currentVersion: 'v2',
       versions: [
@@ -908,6 +911,27 @@ describe('TeamStatsService (in-memory sqlite)', () => {
         );
       }
     }
+
+    it('reads an item of an analysis a newer one followed as unanswered, though its chat is kept', async () => {
+      await teamRun('r1');
+      await turn('r1', { memberId: 'reviewer' });
+      await filed('analysis-2', 'W-1', {});
+      liveChats.add('analysis-2');
+      followedAnalyses.add('analysis-2');
+      await new MemberAssessmentDao(orm.em.fork()).file([
+        assessment({ chatRunId: 'analysis-2' }),
+      ]);
+
+      const reviewer = (await service.read('dev-team')).byMember.find(
+        (member) => member.memberId === 'reviewer',
+      );
+
+      expect(
+        reviewer?.assessments.map((entry) =>
+          entry.items.map((item) => item.status),
+        ),
+      ).toEqual([['unanswered']]);
+    });
 
     it('lists every assessment of a member newest first, with the versions its runs ran and what became of the items that carry it out', async () => {
       await teamRun('r1');

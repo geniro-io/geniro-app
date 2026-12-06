@@ -21,6 +21,7 @@ import type {
   AgentKind,
   InstructionBlock,
   Team,
+  TeamAnalysisSummary,
   TeamMember,
   TeamSummaryDto as TeamSummary,
   TeamVersionRow,
@@ -92,6 +93,7 @@ import {
 import { StageJourney } from './stage-journey';
 import { stageTitle, validateStageFields } from './stage-validate';
 import { StagesDialog } from './stages-dialog';
+import { TeamAnalysisChooser } from './team-analysis-chooser';
 import {
   defaultMemberAgent,
   newMember,
@@ -215,6 +217,10 @@ export function Teams({
   const [renameOpen, setRenameOpen] = useState(false);
   const [versionsOpen, setVersionsOpen] = useState(false);
   const [analyzeOpen, setAnalyzeOpen] = useState(false);
+  /** The team's analyses while the chooser asks which to open, newest first. */
+  const [analysisChoice, setAnalysisChoice] = useState<
+    readonly TeamAnalysisSummary[] | null
+  >(null);
   // Which CLIs this machine can run, probed once, when the setup dialog first
   // opens; null offers every one.
   const [cliDetections, setCliDetections] = useState<CliDetection[] | null>(
@@ -849,6 +855,7 @@ export function Teams({
   // An analysis belongs to the team it was opened on.
   useEffect(() => {
     setAnalyzeOpen(false);
+    setAnalysisChoice(null);
   }, [activeSlug]);
 
   /**
@@ -877,30 +884,49 @@ export function Teams({
     [apis, builderChat.refresh, onOpenThread],
   );
 
-  /** "Analyze & improve": the team's analysis on the Chats screen when it has one, else setup. */
+  /** "Analyze & improve": the chooser when the team has analyses, else setup. */
   const openAnalysis = useLatestCallback(async (): Promise<void> => {
     if (!apis || activeSlug === null) {
       return;
     }
     const generation = openGeneration.current;
     try {
-      const { analysis } = await apis.teams.getTeamAnalysis({
+      const { analyses } = await apis.teams.listTeamAnalyses({
         slug: activeSlug,
       });
       if (openGeneration.current !== generation) {
         return;
       }
-      if (analysis === null || analysis === undefined) {
+      if (analyses.length === 0) {
         setAnalyzeOpen(true);
         return;
       }
-      await openSystemChat(apis.chats, analysis, (runId) =>
-        onOpenThread?.(runId),
-      );
+      setAnalysisChoice(analyses);
     } catch (err) {
       setError(describeDaemonError(err));
     }
-  }, [apis, activeSlug, onOpenThread]);
+  }, [apis, activeSlug]);
+
+  /** The chooser's pick: that analysis on the Chats screen, restored first when archived. */
+  const openPickedAnalysis = useLatestCallback(
+    async (summary: TeamAnalysisSummary): Promise<void> => {
+      if (!apis) {
+        return;
+      }
+      setAnalysisChoice(null);
+      try {
+        await openSystemChat(
+          apis.chats,
+          { id: summary.runId, archivedAt: summary.archivedAt },
+          (runId) => onOpenThread?.(runId),
+        );
+        teamAnalysis.refresh();
+      } catch (err) {
+        setError(describeDaemonError(err));
+      }
+    },
+    [apis, onOpenThread, teamAnalysis.refresh],
+  );
 
   /** The builder header's overflow rows; Delete is a group of its own. */
   const builderActions = useMemo((): MenuGroup[] => {
@@ -2107,6 +2133,16 @@ export function Teams({
 
       {activeSlug === null || apis === null ? null : (
         <>
+          <TeamAnalysisChooser
+            teamName={team.name}
+            analyses={analysisChoice}
+            onClose={() => setAnalysisChoice(null)}
+            onOpen={(summary) => void openPickedAnalysis(summary)}
+            onNew={() => {
+              setAnalysisChoice(null);
+              setAnalyzeOpen(true);
+            }}
+          />
           <AnalyzeThreadDialog
             subject={
               analyzeOpen && api !== null

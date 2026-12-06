@@ -67,6 +67,7 @@ describe('TeamHistoryService (in-memory sqlite)', () => {
   let recommendations: TeamRecommendationDao;
   let changeLog: TeamChangeLogService;
   let liveRuns: Set<string>;
+  let followedAnalyses: Set<string>;
   let teamRuns: Record<string, unknown>[];
   let costs: Map<string, number>;
   let members: TeamStatsMemberWire[];
@@ -110,6 +111,7 @@ describe('TeamHistoryService (in-memory sqlite)', () => {
     recommendations = new TeamRecommendationDao(em);
     changeLog = new TeamChangeLogService(new TeamChangeLogDao(em));
     liveRuns = new Set(['analysis-new']);
+    followedAnalyses = new Set();
     adapterKinds = new Map();
     projectRefs = [{ id: 'p-app', name: 'Geniro App', folder: '/work/app' }];
     const adapters = {
@@ -152,8 +154,9 @@ describe('TeamHistoryService (in-memory sqlite)', () => {
       recommendations,
       changeLog,
       {
-        getById: (id: string) =>
-          Promise.resolve(liveRuns.has(id) ? { id } : null),
+        existingIds: (ids: readonly string[]) =>
+          Promise.resolve(new Set(ids.filter((id) => liveRuns.has(id)))),
+        followedTeamAnalyses: () => Promise.resolve(followedAnalyses),
         newestTeamRuns: (slug: string, limit: number | null) =>
           Promise.resolve(
             slug === 'dev-team' && limit === null ? teamRuns : [],
@@ -631,6 +634,31 @@ describe('TeamHistoryService (in-memory sqlite)', () => {
       unanswered: 2,
       'not-selected': 0,
     });
+  });
+
+  it('counts the undecided items of an analysis a newer one followed as unanswered, while its chat is kept', async () => {
+    liveRuns.add('analysis-earlier');
+    followedAnalyses.add('analysis-earlier');
+    await recommendations.file([
+      filed('analysis-earlier', 4, 'W-1', '2026-10-05T10:00:00.000Z'),
+      filed('analysis-new', 3, 'W-2', '2026-10-12T10:00:00.000Z'),
+    ]);
+
+    const history = await service.read('dev-team', {
+      analysedRunIds: [],
+      readerRunId: null,
+    });
+
+    expect(
+      history.recommendations.map((card) => [
+        card.chatRunId,
+        card.chatStillExists,
+        card.items.map((item) => item.status),
+      ]),
+    ).toEqual([
+      ['analysis-new', true, ['open']],
+      ['analysis-earlier', true, ['unanswered']],
+    ]);
   });
 
   it('counts an item left out of an Apply as not selected, while its chat still exists too', async () => {

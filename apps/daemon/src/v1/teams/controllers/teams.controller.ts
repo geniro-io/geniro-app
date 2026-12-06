@@ -26,6 +26,7 @@ import type {
   RunWire,
   SurfaceWire,
   SystemChatLookupWire,
+  TeamAnalysesWire,
   ThreadAnalysisWire,
 } from '../../agents/chat.types';
 import {
@@ -42,6 +43,7 @@ import {
   SendReviewDto,
   SurfaceDto,
   SystemChatLookupDto,
+  TeamAnalysesDto,
   ThreadAnalysisDto,
 } from '../../agents/dto/chat.dto';
 import { runListPageOf } from '../../agents/utils/run-list-page';
@@ -603,9 +605,9 @@ export class TeamsController {
   }
 
   /**
-   * This team's analysis — the chat its "Analyze & improve" popup opens —
-   * or `analysis: null` while it has none. 404 for a team the library
-   * does not hold.
+   * This team's newest analysis — the chat its page follows — or
+   * `analysis: null` while it has none. 404 for a team the library does not
+   * hold.
    */
   @Get(':slug/analysis')
   @ApiOperation({ operationId: 'getTeamAnalysis' })
@@ -645,8 +647,20 @@ export class TeamsController {
   }
 
   /**
-   * Start this team's analysis ("Analyze & improve") over the runs it
-   * started in the last `days` days, replacing the one it had. 409
+   * Every analysis of this team, newest first, archived ones included — what
+   * the "Analyze & improve" chooser lists. 404 for a team the library does
+   * not hold.
+   */
+  @Get(':slug/analyses')
+  @ApiOperation({ operationId: 'listTeamAnalyses' })
+  @ZodResponse({ status: 200, type: TeamAnalysesDto })
+  async listAnalyses(@Param('slug') slug: string): Promise<TeamAnalysesWire> {
+    return { analyses: await this.teamAnalyses.list(slug) };
+  }
+
+  /**
+   * Start a new analysis of this team ("Analyze & improve") over the runs it
+   * started in the last `days` days; its earlier analyses stay. 409
    * `ANALYSIS_NO_RUNS` for a period with no runs, `ANALYSIS_FOLDER_GONE` until
    * a folder that exists is sent as `cwd`.
    */

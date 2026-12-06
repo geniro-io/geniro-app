@@ -6,7 +6,11 @@ import {
   type OnApplicationBootstrap,
 } from '@nestjs/common';
 
-import type { RunWire, StartTeamAnalysis } from '../../agents/chat.types';
+import type {
+  RunWire,
+  StartTeamAnalysis,
+  TeamAnalysisSummary,
+} from '../../agents/chat.types';
 import { ThreadAnalysisService } from '../../agents/services/thread-analysis.service';
 import { TeamStoreService } from './team-store.service';
 
@@ -54,7 +58,13 @@ export class TeamAnalysisService implements OnApplicationBootstrap {
     return this.analyses.findTeamAnalysis(slug);
   }
 
-  /** Start the team's analysis over the runs of its period, replacing its last. */
+  /** Every analysis of the team, newest first; 404 for a team the library lacks. */
+  async list(slug: string): Promise<TeamAnalysisSummary[]> {
+    await this.store.get(slug);
+    return this.analyses.listTeamAnalyses(slug);
+  }
+
+  /** Start a new analysis of the team over the runs of its period; its earlier ones stay. */
   async start(slug: string, input: StartTeamAnalysis): Promise<RunWire> {
     const { team } = await this.store.get(slug);
     return this.analyses.startTeam({ slug, name: team.name }, input);

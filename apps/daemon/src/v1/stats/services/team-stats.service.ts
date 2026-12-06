@@ -228,12 +228,11 @@ export class TeamStatsService {
         row.selectedAt === null ? [] : [cardKey(row.chatRunId, row.cardSeq)],
       ),
     );
-    const liveChats = new Set<string>();
-    for (const chatRunId of new Set(filed.map((row) => row.chatRunId))) {
-      if ((await this.runDao.getById(chatRunId, em)) !== null) {
-        liveChats.add(chatRunId);
-      }
-    }
+    const liveChats = await this.runDao.existingIds(
+      filed.map((row) => row.chatRunId),
+      em,
+    );
+    const followedAnalyses = await this.runDao.followedTeamAnalyses(slug, em);
     const statusOf = (
       chatRunId: string,
       cardSeq: number,
@@ -244,7 +243,7 @@ export class TeamStatsService {
         ? null
         : recommendationStatusOf(
             row,
-            liveChats.has(chatRunId),
+            liveChats.has(chatRunId) && !followedAnalyses.has(chatRunId),
             appliedCards.has(cardKey(chatRunId, cardSeq)),
           );
     };

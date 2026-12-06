@@ -33,7 +33,7 @@ paths:
 - `config-dir-select` renders nothing (never a disabled chip) when the CLI's `configDirs[]` row names a reason. `EffortSelect` and `ContextWindowSelect` return null on an empty listing.
 - `target-select`: a CLI this machine cannot run is shown disabled, never hidden. The current target is never refused.
 - `BranchSelect` switches the checkout. `BranchValueSelect` only records a name.
-- The composer's model and its axes are one control (`chats/model-settings-select.tsx`), with two levels. Do not go back to a row of separate chips.
+- The composer's model and its axes are one control (`chats/model-settings-select.tsx`), with two levels. Do not go back to a row of separate chips. Every first-level row opens a second level, and `Select`'s phone sheet lists only rows that commit a value, so on a phone `ModelSettingsSelect` opens through `ComposerPanel`'s drill-down sheet (as `WhoChip` does); never through `Select` there.
 - Axes show one loading row while listings load.
 - Context windows and model parameters come from the CLI per (CLI, model), never from a table here. Choosing a model clears the window everywhere it is stored (`modelChangePatch`).
 - Use `withModelParameter` for parameter edits. An inline spread writes `{id: undefined}`.

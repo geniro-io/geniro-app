@@ -416,7 +416,7 @@ import {
   systemChatSubjectOf,
   systemKindLabelOf,
 } from './system-chat';
-import { SystemChatActions } from './system-chat-actions';
+import { systemChatActions } from './system-chat-actions';
 import type { AgentTaskGroup } from './task-list';
 import {
   type AgentTaskRow,
@@ -11811,27 +11811,27 @@ export function Chats({
                               isHosted ? null : systemKindLabelOf(activeRun)
                             }
                             systemSource={systemSourceOf(activeRun)}
+                            systemActions={
+                              hosted === null && activeSystemKind !== null
+                                ? systemChatActions(activeSystemKind, {
+                                    onNewAnalysis: () =>
+                                      handleNewAnalysis(activeRun),
+                                    onNewSystemAnalysis: () =>
+                                      onOpenSettings?.('system-analysis'),
+                                    onStartOver: () =>
+                                      handleStartOver(activeRun),
+                                  })
+                                : undefined
+                            }
                             actions={
-                              hosted === null ? (
-                                activeSystemKind === null ? null : (
-                                  <SystemChatActions
-                                    kind={activeSystemKind}
-                                    onNewAnalysis={() =>
-                                      handleNewAnalysis(activeRun)
-                                    }
-                                    onStartOver={() =>
-                                      handleStartOver(activeRun)
-                                    }
-                                  />
-                                )
-                              ) : (
-                                (hosted.headerActions?.({
-                                  discard:
-                                    hosted.discard === undefined
-                                      ? null
-                                      : discardHosted,
-                                }) ?? null)
-                              )
+                              hosted === null
+                                ? null
+                                : (hosted.headerActions?.({
+                                    discard:
+                                      hosted.discard === undefined
+                                        ? null
+                                        : discardHosted,
+                                  }) ?? null)
                             }
                             agentKind={activeRun.agentKind}
                             // Where this conversation happens. Beside the agent

@@ -9738,6 +9738,41 @@ export const ThreadAnalysisWireSchema = z.object({
 });
 export type ThreadAnalysisWire = z.infer<typeof ThreadAnalysisWireSchema>;
 
+/** One of a team's analyses, as the "Analyze & improve" chooser lists it. */
+export const TeamAnalysisSummarySchema = z
+  .object({
+    runId: z.string(),
+    title: z.string().nullable(),
+    status: RunStatusSchema,
+    createdAt: z.string(),
+    archivedAt: z
+      .string()
+      .nullable()
+      .describe('When it was archived; null while it is on the desk'),
+    runsAnalysed: z
+      .number()
+      .int()
+      .nonnegative()
+      .describe('How many of the team runs it was started on'),
+    recommendations: z
+      .number()
+      .int()
+      .nonnegative()
+      .nullable()
+      .describe(
+        'How many items its newest card holds, or null before it filed one',
+      ),
+  })
+  .meta({ id: 'TeamAnalysisSummary' });
+export type TeamAnalysisSummary = z.infer<typeof TeamAnalysisSummarySchema>;
+
+/** Every analysis of a team, archived ones included, newest first. */
+// No `.meta({ id })` — a RESPONSE DTO ROOT.
+export const TeamAnalysesWireSchema = z.object({
+  analyses: z.array(TeamAnalysisSummarySchema),
+});
+export type TeamAnalysesWire = z.infer<typeof TeamAnalysesWireSchema>;
+
 /**
  * A team's builder chat or a project's own chat, looked up without creating
  * one: the chat, archived ones included, or null when there is none.

@@ -953,6 +953,31 @@ describe('RunDao (in-memory sqlite)', () => {
       ]);
     });
 
+    it('names every analysis of a team but its newest as followed', async () => {
+      const oldest = await dao.create({
+        createdAt: new Date(1_000),
+        analysisTeamSlug: 'review-team',
+      });
+      const older = await dao.create({
+        createdAt: new Date(2_000),
+        analysisTeamSlug: 'review-team',
+        archivedAt: new Date(5_000),
+      });
+      await dao.create({
+        createdAt: new Date(3_000),
+        analysisTeamSlug: 'review-team',
+      });
+      await dao.create({
+        createdAt: new Date(4_000),
+        analysisTeamSlug: 'other-team',
+      });
+
+      expect(
+        [...(await dao.followedTeamAnalyses('review-team'))].sort(),
+      ).toEqual([oldest.id, older.id].sort());
+      expect(await dao.followedTeamAnalyses('no-team')).toEqual(new Set());
+    });
+
     it('reads a team’s newest runs, archived ones included, newest first, up to the limit', async () => {
       await dao.create({
         id: 'w1',

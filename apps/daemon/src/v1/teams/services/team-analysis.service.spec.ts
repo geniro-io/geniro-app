@@ -19,6 +19,7 @@ describe('TeamAnalysisService', () => {
   let analyses: {
     startTeam: ReturnType<typeof vi.fn>;
     findTeamAnalysis: ReturnType<typeof vi.fn>;
+    listTeamAnalyses: ReturnType<typeof vi.fn>;
     countTeamRunsInPeriod: ReturnType<typeof vi.fn>;
     deleteTeamAnalyses: ReturnType<typeof vi.fn>;
     analysedTeamSlugs: ReturnType<typeof vi.fn>;
@@ -31,6 +32,7 @@ describe('TeamAnalysisService', () => {
     analyses = {
       startTeam: vi.fn().mockResolvedValue({ id: 'analysis' }),
       findTeamAnalysis: vi.fn().mockResolvedValue(null),
+      listTeamAnalyses: vi.fn().mockResolvedValue([]),
       countTeamRunsInPeriod: vi
         .fn()
         .mockResolvedValue({ inPeriod: 3, analysed: 3 }),
@@ -68,9 +70,26 @@ describe('TeamAnalysisService', () => {
     await expect(service.count('no-such-team', 7)).rejects.toThrow(
       NotFoundException,
     );
+    await expect(service.list('no-such-team')).rejects.toThrow(
+      NotFoundException,
+    );
     expect(analyses.startTeam).not.toHaveBeenCalled();
+    expect(analyses.listTeamAnalyses).not.toHaveBeenCalled();
     expect(analyses.findTeamAnalysis).not.toHaveBeenCalled();
     expect(analyses.countTeamRunsInPeriod).not.toHaveBeenCalled();
+  });
+
+  it('lists the team’s analyses through the analyses service', async () => {
+    const { slug } = await store.create(WF);
+    const summary = {
+      analysis: { id: 'a1' },
+      runsAnalysed: 4,
+      recommendations: 6,
+    };
+    analyses.listTeamAnalyses.mockResolvedValue([summary]);
+
+    await expect(service.list(slug)).resolves.toEqual([summary]);
+    expect(analyses.listTeamAnalyses).toHaveBeenCalledWith(slug);
   });
 
   it('counts the team’s runs in the period through the analyses that start it', async () => {

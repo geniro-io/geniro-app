@@ -60,6 +60,7 @@ import {
   SurfacePressBodySchema,
   SurfaceWireSchema,
   SystemChatLookupWireSchema,
+  TeamAnalysesWireSchema,
   THREAD_OVERVIEW_PARTS,
   ThreadAnalysisWireSchema,
   ThreadOverviewWireSchema,
@@ -583,6 +584,8 @@ export class RunDto extends createZodDto(RunWireSchema) {}
 
 /** A thread's analysis, or null when it has none — see `ThreadAnalysisWireSchema`. */
 export class ThreadAnalysisDto extends createZodDto(ThreadAnalysisWireSchema) {}
+/** Every analysis of a team — see `TeamAnalysesWireSchema`. */
+export class TeamAnalysesDto extends createZodDto(TeamAnalysesWireSchema) {}
 /** A team's builder chat or a project's own chat, or null — see `SystemChatLookupWireSchema`. */
 export class SystemChatLookupDto extends createZodDto(
   SystemChatLookupWireSchema,

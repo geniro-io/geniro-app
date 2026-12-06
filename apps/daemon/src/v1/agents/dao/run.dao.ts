@@ -393,6 +393,25 @@ export class RunDao extends BaseDao<Run> {
   }
 
   /**
+   * Every analysis of a team a newer one followed: kept as history, its card
+   * no longer waits on the user, so its undecided items read as unanswered.
+   */
+  async followedTeamAnalyses(
+    slug: string,
+    txEm?: EntityManager,
+  ): Promise<Set<string>> {
+    const [, ...followed] = await this.getRepo(txEm).find(
+      { analysisTeamSlug: slug },
+      {
+        fields: ['id'],
+        orderBy: { createdAt: 'desc' },
+        disableIdentityMap: true,
+      },
+    );
+    return new Set(followed.map((run) => run.id));
+  }
+
+  /**
    * Every chat that can file recommendations or member assessments about a
    * library team — its analyses and its builder chats, and every thread
    * analysis, whose source may be one of its runs — archived ones included.

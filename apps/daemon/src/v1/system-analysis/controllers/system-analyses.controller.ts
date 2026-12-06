@@ -1,16 +1,7 @@
-import {
-  Body,
-  Controller,
-  Get,
-  Param,
-  Post,
-  Query,
-  UseGuards,
-} from '@nestjs/common';
+import { Body, Controller, Get, Param, Post, Query } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { ZodResponse } from 'nestjs-zod';
 
-import { DesktopOnlyGuard } from '../../../auth/desktop-only.guard';
 import type { RunWire } from '../../agents/chat.types';
 import { RunDto } from '../../agents/dto/chat.dto';
 import {
@@ -60,11 +51,11 @@ export class SystemAnalysesController {
   }
 
   /**
-   * Start a system analysis over the last `days` days, from the Mac only.
-   * `SYSTEM_ANALYSIS_NOTHING` when no thread in the period shows a signal.
+   * Start a system analysis over the last `days` days, from the Mac or a
+   * paired device. `SYSTEM_ANALYSIS_NOTHING` when no thread in the period
+   * shows a signal.
    */
   @Post()
-  @UseGuards(DesktopOnlyGuard)
   @ApiOperation({ operationId: 'startSystemAnalysis' })
   @ZodResponse({ status: 201, type: RunDto })
   start(@Body() dto: StartSystemAnalysisDto): Promise<RunWire> {

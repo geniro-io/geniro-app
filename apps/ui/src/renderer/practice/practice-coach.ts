@@ -1,5 +1,6 @@
 import type { PracticeStepId } from '../../shared/contracts';
 import { GROUP_COLOR_LABEL } from '../chats/run-group';
+import { tabId, tabPanelId } from '../components/tab-strip';
 import { MENU_PANEL_SELECTOR } from '../components/ui/menu';
 import { narrowViewportQuery } from '../components/use-narrow-viewport';
 
@@ -119,6 +120,10 @@ export interface CoachContext {
   title: string | null;
   /** The sample project, once there is one. */
   projectName: string | null;
+  /** The sample project runs as a team. */
+  runsAsTeam: boolean;
+  /** The team the practice made, by name, when it made one. */
+  teamName: string | null;
 }
 
 function runDefaultsTarget(where: string): CoachTarget | null {
@@ -195,6 +200,97 @@ function configTarget(
   );
 }
 
+function unselectedTab(tab: 'settings' | 'instructions'): HTMLElement | null {
+  const element = document.getElementById(tabId('project', tab));
+  return element !== null &&
+    visible(element) &&
+    element.getAttribute('aria-selected') !== 'true'
+    ? element
+    : null;
+}
+
+/** The way onto the sample project's page: its card in the gallery, else Projects. */
+function intoProject(projectName: string | null): CoachTarget | null {
+  if (projectName === null) {
+    return navTarget('projects');
+  }
+  const card = firstVisible(
+    `[data-slot="library-card"] [aria-label="${CSS.escape(`Open ${projectName}`)}"]`,
+  );
+  return card === null
+    ? navTarget('projects')
+    : { element: card, text: `Open “${projectName}”.` };
+}
+
+function teamTarget(
+  context: CoachContext,
+  option: (labels: readonly string[], text: string) => CoachTarget | null,
+): CoachTarget | null {
+  const picked =
+    context.teamName === null
+      ? null
+      : option([context.teamName], `Pick “${context.teamName}”.`);
+  if (picked !== null) {
+    return picked;
+  }
+  const chooser = firstVisible('[aria-label^="Choose a team for"]');
+  if (chooser !== null) {
+    return {
+      element: chooser,
+      text: 'Open Choose a team… and pick a team. Its members then run this project.',
+    };
+  }
+  const settings = unselectedTab('settings');
+  return settings !== null
+    ? { element: settings, text: 'Open the Settings tab.' }
+    : intoProject(context.projectName);
+}
+
+function ruleTarget(context: CoachContext): CoachTarget | null {
+  const extra = document.getElementById('member-project-instructions');
+  if (extra !== null && visible(extra)) {
+    return {
+      element: extra,
+      text: 'Write a rule, for example: also run the end-to-end tests. It saves by itself.',
+    };
+  }
+  if (context.runsAsTeam) {
+    const team = firstVisible('[data-slot="project-team"]');
+    const member =
+      team?.querySelector<HTMLElement>('[aria-label="Open Reviewer"]') ??
+      team?.querySelector<HTMLElement>('[aria-label^="Open "]') ??
+      null;
+    if (member !== null && visible(member)) {
+      return {
+        element: member,
+        text: 'Open a member to give it a rule only for this project.',
+      };
+    }
+    const settings = unselectedTab('settings');
+    return settings !== null
+      ? { element: settings, text: 'Open the Settings tab.' }
+      : intoProject(context.projectName);
+  }
+  const panel = document.getElementById(tabPanelId('project', 'instructions'));
+  const add =
+    panel === null || panel.hidden
+      ? null
+      : ([...panel.querySelectorAll<HTMLElement>('button')].find(
+          (button) =>
+            button.textContent?.trim() === 'Add block' && visible(button),
+        ) ?? null);
+  if (add !== null) {
+    return {
+      element: add,
+      text: 'Press Add block, then write a rule, for example: run the end-to-end tests.',
+    };
+  }
+  const instructions = unselectedTab('instructions');
+  return instructions !== null
+    ? { element: instructions, text: 'Open the Instructions tab.' }
+    : intoProject(context.projectName);
+}
+
 /** The bubble's line when nothing the step needs is on screen. */
 export function coachFallbackText(
   step: PracticeStepId,
@@ -207,6 +303,11 @@ export function coachFallbackText(
   }
   if (step === 'config') {
     return 'Open Chats.';
+  }
+  if (step === 'team' || step === 'rule') {
+    return context.projectName === null
+      ? 'Open Projects.'
+      : `Open “${context.projectName}” in Projects.`;
   }
   return `Open Chats and find “${context.title ?? 'the sample thread'}” in the list.`;
 }
@@ -234,6 +335,12 @@ export function coachTarget(
   }
   if (step === 'config') {
     return configTarget(context, option);
+  }
+  if (step === 'team') {
+    return teamTarget(context, option);
+  }
+  if (step === 'rule') {
+    return ruleTarget(context);
   }
   const { runId, title } = context;
   if (runId === null || title === null) {

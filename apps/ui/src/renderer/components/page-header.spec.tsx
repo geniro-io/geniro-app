@@ -71,6 +71,28 @@ describe('PageHeader', () => {
     expect(pending.textContent).toBe('Teams');
   });
 
+  it('puts a title tail after the title on a one-line row that drops the tail before it cuts the title', () => {
+    const host = mount({
+      title: 'Shop website (sample)',
+      titleTail: <span data-testid="tail">Sample</span>,
+    });
+    const line = host.querySelector<HTMLElement>(
+      '[data-slot="page-header-title-line"]',
+    )!;
+    expect(line.firstElementChild?.firstElementChild?.tagName).toBe('H2');
+    expect(line.querySelector('[data-testid="tail"]')).not.toBeNull();
+    expect(line.className.split(' ')).toEqual(
+      expect.arrayContaining(['flex-wrap', 'overflow-hidden', 'h-[28px]']),
+    );
+  });
+
+  it('draws no title line without a title tail', () => {
+    const host = mount({ title: 'Teams' });
+    expect(
+      host.querySelector('[data-slot="page-header-title-line"]'),
+    ).toBeNull();
+  });
+
   it('draws the actions at the right of the row', () => {
     const host = mount({
       title: 'Teams',

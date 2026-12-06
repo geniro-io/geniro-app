@@ -37,6 +37,8 @@ import { type DaemonApis, describeDaemonError } from '../daemon-api';
 import type { DaemonClient } from '../daemon-client';
 import { projectPlace } from '../knowledge/knowledge-text';
 import { useKnowledgeCounts } from '../knowledge/use-knowledge';
+import { PRACTICE_SAMPLE_TAG } from '../practice/practice-content';
+import { PracticeSampleContext } from '../practice/practice-sample-context';
 import {
   ProjectRunConfig,
   projectTargetPatch,
@@ -116,7 +118,9 @@ function RunsAsPreview({
     <p
       data-slot="project-runs-as-preview"
       className="type-description flex min-w-0 items-baseline gap-[6px] px-[12px] text-muted-foreground">
-      <span className="min-w-0 break-words">{sentence ?? NO_AGENT_YET}</span>
+      <span className="min-w-0 break-words">
+        {sentence === null ? NO_AGENT_YET : `${sentence} — its card shows`}
+      </span>
       {sentence === null ? null : (
         <InheritedTag variant="project" title="From the project" />
       )}
@@ -212,6 +216,7 @@ export function ProjectDetail({
   const projectColor =
     projectColorsOf(projects).find((entry) => entry.id === project.id)?.color ??
     null;
+  const sample = useContext(PracticeSampleContext).projectId === project.id;
   const [saveStatus, setSaveStatus] = useState<'saving' | 'saved' | 'error'>(
     'saved',
   );
@@ -401,6 +406,11 @@ export function ProjectDetail({
             )}
           />
         }
+        titleTail={
+          sample ? (
+            <Tag data-slot="practice-sample">{PRACTICE_SAMPLE_TAG}</Tag>
+          ) : null
+        }
         parents={['Projects']}
         onBack={onBack}
         column={PROJECT_PAGE_COLUMN}
@@ -426,7 +436,9 @@ export function ProjectDetail({
                 }
                 onClick={() => void openProjectChat()}>
                 <MessagesSquare className="size-[14px]" aria-hidden />
-                <span className="max-lg:sr-only">Change with chat</span>
+                <span className="@max-[768px]/page-header:sr-only">
+                  Change with chat
+                </span>
                 {chatWaits ? (
                   <span
                     data-slot="chat-awaiting-mark"
@@ -443,7 +455,9 @@ export function ProjectDetail({
               className="max-sm:hidden"
               onClick={() => onOpenBoard(project.id)}>
               <KanbanSquare className="size-[14px]" aria-hidden />
-              <span className="max-md:sr-only">Open board</span>
+              <span className="@max-[768px]/page-header:sr-only">
+                Open board
+              </span>
             </Button>
             <ProjectMoreMenu
               project={project}

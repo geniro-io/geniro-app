@@ -1855,7 +1855,12 @@ describe('ChatListItem — the time room a working row keeps on a phone', () => 
   describe('practice sample', () => {
     it('tags a sample thread and marks its row for the practice to find', async () => {
       const container = await mount(
-        <PracticeSampleContext.Provider value={new Set(['run-1'])}>
+        <PracticeSampleContext.Provider
+          value={{
+            runIds: new Set(['run-1']),
+            projectId: null,
+            teamSlug: null,
+          }}>
           <ChatListItem {...props()} />
         </PracticeSampleContext.Provider>,
       );
@@ -1867,7 +1872,12 @@ describe('ChatListItem — the time room a working row keeps on a phone', () => 
 
     it('puts the sample tag first on the second line, leaving the title line to the name', async () => {
       const container = await mount(
-        <PracticeSampleContext.Provider value={new Set(['run-1'])}>
+        <PracticeSampleContext.Provider
+          value={{
+            runIds: new Set(['run-1']),
+            projectId: null,
+            teamSlug: null,
+          }}>
           <ChatListItem {...props()} />
         </PracticeSampleContext.Provider>,
       );
@@ -1883,7 +1893,12 @@ describe('ChatListItem — the time room a working row keeps on a phone', () => 
 
     it('leaves a thread the practice did not make untagged', async () => {
       const container = await mount(
-        <PracticeSampleContext.Provider value={new Set(['other'])}>
+        <PracticeSampleContext.Provider
+          value={{
+            runIds: new Set(['other']),
+            projectId: null,
+            teamSlug: null,
+          }}>
           <ChatListItem {...props()} />
         </PracticeSampleContext.Provider>,
       );

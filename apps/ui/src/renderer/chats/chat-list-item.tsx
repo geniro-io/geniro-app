@@ -652,7 +652,7 @@ export const ChatListItem = memo(function ChatListItem({
     }
   };
 
-  const sample = useContext(PracticeSampleContext).has(runId);
+  const sample = useContext(PracticeSampleContext).runIds.has(runId);
 
   return (
     <NavListItem

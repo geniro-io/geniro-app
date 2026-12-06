@@ -176,7 +176,7 @@ export function NewProjectDialog({
                   className="text-foreground"
                 />
               </div>
-              <p className="text-[12px] leading-[17px] text-hint">
+              <p className="text-[12px] leading-[17px] text-muted-foreground">
                 A sample folder Geniro made for the practice.
               </p>
             </>

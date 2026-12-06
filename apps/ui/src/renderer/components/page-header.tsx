@@ -39,6 +39,7 @@ export function PageHeader({
   title: string;
   /** Drawn just before the title, on its line: a project's colour dot. */
   titleLead?: React.ReactNode;
+  /** Drawn just after the title, on its line: a tag such as Sample. */
   titleTail?: React.ReactNode;
   /** Breadcrumb parents drawn before the title, as `Settings › Memory`. */
   parents?: readonly string[];

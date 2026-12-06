@@ -101,6 +101,8 @@ export interface PracticeController {
   /** Answers whether the practice started. */
   start: () => Promise<boolean>;
   setHidden: (hidden: boolean) => void;
+  /** Records that the one-time offer card was answered, so it never shows again. */
+  markOfferShown: () => void;
   skip: (step: PracticeStepId) => void;
   undoSkip: (step: PracticeStepId) => void;
   keep: () => void;
@@ -688,6 +690,10 @@ export function usePractice(
         current.panelHidden === hidden
           ? null
           : { ...current, panelHidden: hidden },
+      ).catch(() => undefined),
+    markOfferShown: () =>
+      void mutate((current) =>
+        current.offerShown ? null : { ...current, offerShown: true },
       ).catch(() => undefined),
     skip: (step) => setStep(step, 'skipped'),
     undoSkip: (step) => setStep(step, undefined),

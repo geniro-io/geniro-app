@@ -1397,6 +1397,7 @@ export function registerIpc(
         onboardingComplete: true,
         onboardingProgress: null,
         featureGuideShown: true,
+        practice: { ...current.practice, offerShown: true },
         ...(lastChatTarget ? { lastChatTarget } : {}),
         cliPaths: { ...current.cliPaths, ...(cliPaths ?? {}) },
       });
@@ -1408,6 +1409,7 @@ export function registerIpc(
             onboardingComplete: false,
             onboardingProgress: current.onboardingProgress,
             featureGuideShown: current.featureGuideShown,
+            practice: current.practice,
           });
           throw err;
         }

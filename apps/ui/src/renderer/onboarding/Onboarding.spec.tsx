@@ -326,6 +326,7 @@ describe('Onboarding', () => {
     await click(buttonByText('Continue'));
     await click(buttonByText('Skip for now'));
     await click(buttonByText('Continue'));
+    await click(buttonByText('Start a chat'));
     await click(buttonByText('Open chat'));
 
     expect(geniro.completeOnboarding).toHaveBeenCalledTimes(1);
@@ -353,6 +354,7 @@ describe('Onboarding', () => {
     await act(async () => {
       cursor!.dispatchEvent(new MouseEvent('click', { bubbles: true }));
     });
+    await click(buttonByText('Start a chat'));
     await click(buttonByText('Open chat'));
 
     expect(geniro.completeOnboarding).toHaveBeenCalledWith(
@@ -415,7 +417,7 @@ describe('Onboarding', () => {
       ['Back', 'Set up later', 'Continue'],
       ['Back', 'Skip for now', 'Continue'],
       ['Back', 'Continue'],
-      ['Back', 'Open chat'],
+      ['Back', 'Start practice'],
     ];
     for (const [at, labels] of footers.entries()) {
       expect(container.textContent).toContain(`Step ${at + 1} of 6`);
@@ -426,6 +428,53 @@ describe('Onboarding', () => {
     }
     expect(container.textContent).toContain(
       'The tour opens again any time from Help → Geniro guide.',
+    );
+  });
+
+  /** From the Agents step, where mount() leaves the desktop setup, to Where to start. */
+  async function reachWhereToStart(): Promise<void> {
+    await click(buttonByText('Continue'));
+    await click(buttonByText('Skip for now'));
+    await click(buttonByText('Continue'));
+  }
+
+  it('offers Learn by doing first on Where to start, picked by default, with its New tag', async () => {
+    await mount();
+    await reachWhereToStart();
+
+    const tiles = [
+      ...container.querySelectorAll<HTMLButtonElement>('button[aria-pressed]'),
+    ];
+    expect(
+      ['Learn by doing', 'Start a chat', 'Create a team', 'Explore Geniro'].map(
+        (title) => tiles.findIndex((tile) => tile.textContent?.includes(title)),
+      ),
+    ).toEqual([0, 1, 2, 3]);
+    const learn = tiles[0]!;
+    expect(learn.getAttribute('aria-pressed')).toBe('true');
+    expect(learn.textContent).toContain(
+      'Try pins, colours, groups, projects and teams on sample items. About 7 minutes.',
+    );
+    expect(learn.textContent).toContain('New');
+  });
+
+  it('names the finish button Start practice by default, and Open chat once Start a chat is picked', async () => {
+    await mount();
+    await reachWhereToStart();
+
+    expect(buttonByText('Start practice').disabled).toBe(false);
+    await click(buttonByText('Start a chat'));
+    expect(buttonByText('Open chat').disabled).toBe(false);
+  });
+
+  it('finishes Learn by doing through completeOnboarding and hands the practice route to onDone', async () => {
+    await mount();
+    await reachWhereToStart();
+    await click(buttonByText('Start practice'));
+
+    expect(geniro.completeOnboarding).toHaveBeenCalledTimes(1);
+    expect(onDone).toHaveBeenCalledWith(
+      expect.objectContaining({ route: 'practice', agent: 'claude' }),
     );
   });
 
@@ -503,6 +552,7 @@ describe('Onboarding', () => {
     await click(buttonByText('Continue'));
     await click(buttonByText('Skip for now'));
     await click(buttonByText('Continue'));
+    await click(buttonByText('Start a chat'));
     await click(buttonByText('Open chat'));
     expect(container.querySelector('[role="alert"]')?.textContent).toContain(
       'Your choices are still here',
@@ -655,6 +705,7 @@ describe('Onboarding', () => {
       await click(buttonByText('Continue'));
       await click(buttonByText('Skip for now'));
       await click(buttonByText('Continue'));
+      await click(buttonByText('Start a chat'));
       await click(buttonByText('Open chat'));
       expect(geniro.completeOnboarding).toHaveBeenCalledWith(
         expect.objectContaining({ cliPaths: {} }),
@@ -689,6 +740,7 @@ describe('Onboarding', () => {
       await click(buttonByText('Continue'));
       await click(buttonByText('Skip for now'));
       await click(buttonByText('Continue'));
+      await click(buttonByText('Start a chat'));
       await click(buttonByText('Open chat'));
 
       expect(geniro.completeOnboarding).toHaveBeenCalledWith(
@@ -702,6 +754,43 @@ describe('Onboarding', () => {
     describe('on a paired phone', () => {
       beforeEach(() => {
         runtime.remote = true;
+      });
+
+      it('offers no Learn by doing, and starts on Start a chat', async () => {
+        await mount([], true, true);
+        await reachWhereToStart();
+
+        expect(
+          [...container.querySelectorAll('button')].some((button) =>
+            button.textContent?.includes('Learn by doing'),
+          ),
+        ).toBe(false);
+        expect(buttonByText('Start a chat').getAttribute('aria-pressed')).toBe(
+          'true',
+        );
+      });
+
+      it('starts on Start a chat even when saved progress names the practice', async () => {
+        geniro.getSettings.mockResolvedValue({
+          ...DEFAULT_SETTINGS,
+          onboardingProgress: {
+            step: 'start',
+            agent: 'claude',
+            route: 'practice',
+            teamMethod: 'ai',
+            brief: '',
+          },
+        });
+        await mount([], false);
+
+        expect(
+          [...container.querySelectorAll('button')].some((button) =>
+            button.textContent?.includes('Learn by doing'),
+          ),
+        ).toBe(false);
+        expect(buttonByText('Start a chat').getAttribute('aria-pressed')).toBe(
+          'true',
+        );
       });
 
       it('finishes by clearing the saved step, never through completeOnboarding', async () => {

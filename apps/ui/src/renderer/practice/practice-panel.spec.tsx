@@ -50,6 +50,7 @@ function controllerOf(
     error: null,
     start: vi.fn(),
     setHidden: vi.fn(),
+    markOfferShown: vi.fn(),
     skip: vi.fn(),
     undoSkip: vi.fn(),
     keep: vi.fn(),

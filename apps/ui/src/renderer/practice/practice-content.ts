@@ -118,3 +118,6 @@ export const PRACTICE_STEPS: readonly PracticeStepContent[] = [
 ];
 
 export const PRACTICE_SAMPLE_TAG = 'Sample';
+
+/** How long the whole practice takes, at about a minute a step. */
+export const PRACTICE_TIME = `About ${PRACTICE_STEPS.length} minutes.`;

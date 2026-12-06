@@ -95,6 +95,7 @@ const Teams = lazy(() =>
 );
 import { CoachMark } from './practice/coach-mark';
 import { PRACTICE_STEPS } from './practice/practice-content';
+import { PracticeOffer } from './practice/practice-offer';
 import { PracticeColumn, PracticeTitleChip } from './practice/practice-panel';
 import { PracticeProjectPresetContext } from './practice/practice-project-preset';
 import { PracticeSampleContext } from './practice/practice-sample-context';
@@ -384,6 +385,7 @@ export function App(): React.JSX.Element {
   const update = useUpdateState();
   const whatsNew = useWhatsNew(CHANGELOG);
   const [guideOpen, setGuideOpen] = useState(false);
+  const [guideSettled, setGuideSettled] = useState(false);
   const guideChecked = useRef(false);
   const clientRef = useRef<DaemonClient | null>(null);
   // One set of clients per launch handle. Built here rather than inside the
@@ -451,17 +453,64 @@ export function App(): React.JSX.Element {
     setCoachStep(step);
   }, []);
 
-  const startPractice = useLatestCallback(async (): Promise<void> => {
-    if (await practice.start()) {
-      setChatListRefresh((count) => count + 1);
-      setView('chats');
+  const startPractice = useLatestCallback(async (): Promise<boolean> => {
+    if (!(await practice.start())) {
+      return false;
     }
+    setChatListRefresh((count) => count + 1);
+    setView('chats');
+    return true;
   }, [practice]);
 
   const continuePractice = useLatestCallback((): void => {
     practice.setHidden(false);
     setView('chats');
   }, [practice]);
+
+  /** Help, the offer card and onboarding's Learn by doing: continue a running practice, else start one. */
+  const openPractice = useLatestCallback(async (): Promise<boolean> => {
+    if (practiceActive(practice.practice)) {
+      continuePractice();
+      return true;
+    }
+    return startPractice();
+  }, [practice, continuePractice, startPractice]);
+
+  const [practiceQueued, setPracticeQueued] = useState(false);
+  const [offerOpen, setOfferOpen] = useState(false);
+  const offerChecked = useRef(false);
+
+  useEffect(() => {
+    if (phase === 'onboarding') {
+      setPracticeQueued(false);
+      return;
+    }
+    if (
+      !practiceQueued ||
+      phase !== 'ready' ||
+      apis === null ||
+      practice.busy !== null
+    ) {
+      return;
+    }
+    setPracticeQueued(false);
+    void openPractice().then((opened) => {
+      if (!opened) {
+        setOfferOpen(true);
+      }
+    });
+  }, [practiceQueued, phase, apis, practice.busy, openPractice]);
+
+  const answerOffer = useLatestCallback(
+    async (start: boolean): Promise<void> => {
+      if (start && !(await openPractice())) {
+        return;
+      }
+      setOfferOpen(false);
+      practice.markOfferShown();
+    },
+    [openPractice, practice],
+  );
 
   /**
    * The menu bar's Clear Agent Cache: forget, then RELOAD.
@@ -519,6 +568,15 @@ export function App(): React.JSX.Element {
       }),
     [],
   );
+  useEffect(
+    () =>
+      window.geniro.onOpenPractice(() => {
+        if (phaseRef.current !== 'onboarding') {
+          setPracticeQueued(true);
+        }
+      }),
+    [],
+  );
 
   // A profile that finished onboarding before the guide existed sees it once,
   // after What's new has had its turn; finishing onboarding marks it seen.
@@ -539,8 +597,36 @@ export function App(): React.JSX.Element {
           setGuideOpen(true);
         }
       })
-      .catch(() => undefined);
+      .catch(() => undefined)
+      .finally(() => setGuideSettled(true));
   }, [whatsNew.settled, phase]);
+
+  // A profile that finished onboarding before the practice existed is offered
+  // it once, on the computer, after What's new and the guide have had their turn.
+  useEffect(() => {
+    if (
+      offerChecked.current ||
+      remote ||
+      phase !== 'ready' ||
+      !guideSettled ||
+      guideOpen
+    ) {
+      return;
+    }
+    offerChecked.current = true;
+    void window.geniro
+      .getSettings()
+      .then((settings) => {
+        if (
+          settings.onboardingComplete &&
+          !settings.practice.offerShown &&
+          settings.practice.startedAt === null
+        ) {
+          setOfferOpen(true);
+        }
+      })
+      .catch(() => undefined);
+  }, [remote, phase, guideSettled, guideOpen]);
 
   const closeGuide = useLatestCallback((): void => {
     setGuideOpen(false);
@@ -667,12 +753,15 @@ export function App(): React.JSX.Element {
         setThreadRequest(null);
         setChatLaunch(destination.agent);
         setView('chats');
+      } else if (destination?.route === 'practice' && !remote) {
+        setView('chats');
+        setPracticeQueued(true);
       }
       if (!handle) {
         void connectDaemon();
       }
     },
-    [connectDaemon, handle],
+    [connectDaemon, handle, remote],
   );
 
   const runOnboardingAgain = useLatestCallback((): void => {
@@ -1237,6 +1326,18 @@ export function App(): React.JSX.Element {
                                 setWaitingSince(Date.now());
                                 void connectDaemon();
                               }}
+                            />
+                          ) : null}
+                          {offerOpen &&
+                          !showStartup &&
+                          practice.practice.startedAt === null ? (
+                            <PracticeOffer
+                              busy={practice.busy === 'starting'}
+                              error={
+                                practice.busy === null ? practice.error : null
+                              }
+                              onStart={() => void answerOffer(true)}
+                              onDismiss={() => void answerOffer(false)}
                             />
                           ) : null}
                           {/* No update strip here. It and the nav rail's version row were two

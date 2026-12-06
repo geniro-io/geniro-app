@@ -60,6 +60,7 @@ export function applicationMenuTemplate({
   name,
   version,
   openGuide,
+  openPractice,
   componentCatalogUrl = null,
 }: {
   /** What macOS calls this app — electron-builder's `productName`. */
@@ -68,6 +69,8 @@ export function applicationMenuTemplate({
   version: string;
   /** Help → Geniro guide: bring the main window up and open the tour in it. */
   openGuide: () => void;
+  /** Help → Practice with sample items: bring the main window up and open the practice in it. */
+  openPractice: () => void;
   /**
    * Where the component catalog is served, or null to omit its row entirely.
    *
@@ -173,34 +176,40 @@ export function applicationMenuTemplate({
       role: 'help',
       submenu: [
         { label: 'Geniro guide', click: () => openGuide() },
+        {
+          label: 'Practice with sample items',
+          click: () => openPractice(),
+        },
         commandItem('shortcuts', 'Keyboard Shortcuts'),
       ],
     },
   ];
 }
 
-/** The part of a window {@link showGuideIn} drives. */
-export interface GuideWindow extends PresentedWindow {
+/** The part of a window {@link showInMainWindow} drives. */
+export interface MenuTargetWindow extends PresentedWindow {
   webContents: Pick<Electron.WebContents, 'send' | 'once'>;
 }
 
 /**
- * Help → Geniro guide. The window is shown first because a ⌘W only hides it,
- * and a hidden window's page would open the guide where nobody sees it; one
- * that is gone is created and told once its page has loaded.
+ * A Help row that opens something in the main window (the guide, the
+ * practice). The window is shown first because a ⌘W only hides it, and a
+ * hidden window's page would open it where nobody sees it; one that is gone is
+ * created and told once its page has loaded.
  */
-export function showGuideIn(
-  window: GuideWindow | null,
-  create: () => GuideWindow | null,
+export function showInMainWindow(
+  window: MenuTargetWindow | null,
+  create: () => MenuTargetWindow | null,
+  channel: string,
 ): void {
   if (window && !window.isDestroyed()) {
     raiseWindow(window);
-    window.webContents.send(IPC.onOpenGuide);
+    window.webContents.send(channel);
     return;
   }
   const created = create();
   created?.webContents.once('did-finish-load', () =>
-    created.webContents.send(IPC.onOpenGuide),
+    created.webContents.send(channel),
   );
 }
 
@@ -289,6 +298,7 @@ async function openComponentCatalog(url: string): Promise<void> {
 export function installApplicationMenu({
   isDev,
   openGuide,
+  openPractice,
 }: {
   /**
    * Whether this launch is a development one — `main/index.ts` reads it from
@@ -298,6 +308,7 @@ export function installApplicationMenu({
    */
   isDev: boolean;
   openGuide: () => void;
+  openPractice: () => void;
 }): void {
   Menu.setApplicationMenu(
     Menu.buildFromTemplate(
@@ -305,6 +316,7 @@ export function installApplicationMenu({
         componentCatalogUrl: isDev ? COMPONENT_CATALOG_URL : null,
         name: app.getName(),
         openGuide,
+        openPractice,
         // The same reading the About panel above this row and the updater's
         // `currentVersion` already take, so the three cannot disagree. Under a
         // DEV launch it is Electron's own version — there is no app bundle to

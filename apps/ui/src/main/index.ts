@@ -21,7 +21,7 @@ import { EXTERNAL_LINK_SCHEMES } from '../shared/link-schemes';
 import { SEARCH_MODEL_DIR_NAME } from '../shared/search-model';
 import { themeWindowBackground } from '../shared/themes';
 import { AgentOptionsPush } from './agent-options-push';
-import { installApplicationMenu, showGuideIn } from './app-menu';
+import { installApplicationMenu, showInMainWindow } from './app-menu';
 import { appSettingsSnapshotOf } from './app-settings';
 import { AppSettingsSnapshotPush } from './app-settings-push';
 import { guardArtifactFrameNavigations } from './artifact-frame-navigation';
@@ -1074,11 +1074,15 @@ function focusMainWindow(): void {
   }
 }
 
-function openGuide(): void {
-  showGuideIn(mainWindow, () => {
-    createWindow();
-    return mainWindow;
-  });
+function showInMain(channel: string): void {
+  showInMainWindow(
+    mainWindow,
+    () => {
+      createWindow();
+      return mainWindow;
+    },
+    channel,
+  );
 }
 
 function main(): void {
@@ -1123,7 +1127,11 @@ function main(): void {
 
     // Before the window, because the menu bar is drawn the moment the app
     // activates and replacing it afterwards shows the default one first.
-    installApplicationMenu({ isDev, openGuide });
+    installApplicationMenu({
+      isDev,
+      openGuide: () => showInMain(IPC.onOpenGuide),
+      openPractice: () => showInMain(IPC.onOpenPractice),
+    });
     // The closure below is only ever CALLED once a request reaches one of the
     // three remote-access channels, by which time `remoteAccess` has been
     // assigned — `RemoteAccess` needs the very `IpcRegistry` `registerIpc`

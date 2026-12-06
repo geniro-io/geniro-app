@@ -23,6 +23,7 @@ import {
   MIN_AUTO_COMPACT_PERCENT,
   MIN_KEPT_SESSION_IDLE_MINUTES,
   MIN_KEPT_SESSION_LIMIT,
+  ONBOARDING_ROUTES,
   ONBOARDING_STEP_IDS,
   PRACTICE_STEP_IDS,
   PROFILE_COLORS,
@@ -456,7 +457,7 @@ export const settingsPatchSchema = z.strictObject({
     .strictObject({
       step: z.enum(ONBOARDING_STEP_IDS),
       agent: cliKind.nullable(),
-      route: z.enum(['chat', 'team', 'explore']),
+      route: z.enum(ONBOARDING_ROUTES),
       teamMethod: z.enum(['ai', 'example', 'graph', 'import']),
       brief: z.string().max(4000),
     })

@@ -646,6 +646,7 @@ describe('registerIpc daemon configuration refresh', () => {
       onboardingComplete: true,
       onboardingProgress: null,
       featureGuideShown: true,
+      practice: { ...mocks.settings.practice, offerShown: true },
       cliPaths: { 'cursor-agent': '/opt/cursor-agent' },
     });
     expect(restart).toHaveBeenCalledOnce();
@@ -666,6 +667,35 @@ describe('registerIpc daemon configuration refresh', () => {
     expect(mocks.updateSettings).not.toHaveBeenCalled();
   });
 
+  it('marks the practice offer as shown and keeps the rest of the practice', async () => {
+    const practice = { ...mocks.settings.practice, panelHidden: true };
+    mocks.readSettings.mockReturnValueOnce({ ...mocks.settings, practice });
+
+    await handler(IPC.completeOnboarding)(event, {});
+
+    expect(mocks.updateSettings).toHaveBeenCalledWith(
+      expect.objectContaining({
+        practice: { ...practice, offerShown: true },
+      }),
+    );
+  });
+
+  it('accepts a patch that saves the onboarding route as the practice', async () => {
+    const progress = {
+      step: 'start',
+      agent: 'claude',
+      route: 'practice',
+      teamMethod: 'ai',
+      brief: '',
+    };
+
+    await handler(IPC.patchSettings)(event, { onboardingProgress: progress });
+
+    expect(mocks.patchSettings).toHaveBeenCalledWith({
+      onboardingProgress: progress,
+    });
+  });
+
   it.each([false, true])(
     'a failed first restart writes the feature guide flag back to %s, what it was',
     async (wasShown) => {
@@ -682,6 +712,7 @@ describe('registerIpc daemon configuration refresh', () => {
         onboardingComplete: false,
         onboardingProgress: null,
         featureGuideShown: wasShown,
+        practice: mocks.settings.practice,
       });
     },
   );

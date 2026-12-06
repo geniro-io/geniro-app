@@ -90,6 +90,9 @@ export class McpClientPool implements OnApplicationShutdown {
       this.record(launch, null);
       return value;
     } catch (error) {
+      if (cancelled(error)) {
+        throw error;
+      }
       if (reachedServer(error)) {
         this.record(launch, null);
       } else {
@@ -264,6 +267,11 @@ export class McpClientPool implements OnApplicationShutdown {
       listener(id);
     }
   }
+}
+
+/** The caller gave the request up (a Stop, a cancelled call): nothing is known of the server. */
+function cancelled(error: unknown): boolean {
+  return error instanceof Error && error.name === 'AbortError';
 }
 
 /** An error the server answered with: it was reached, whatever it said. */

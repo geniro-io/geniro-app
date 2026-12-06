@@ -191,13 +191,22 @@ export class McpRegistryService implements OnModuleInit, OnModuleDestroy {
         });
         continue;
       }
+      const from = mcpServerId(projectId, stored.key);
+      const to = mcpServerId(null, stored.key);
+      let bundle;
+      try {
+        bundle = await this.secrets.read(from);
+      } catch (error) {
+        result.skipped.push({
+          key: stored.key,
+          reason: `its keys could not be read from the Keychain: ${error instanceof Error ? error.message : String(error)}`,
+        });
+        continue;
+      }
       await global.write(stored.key, stored.text, {
         baseHash: null,
         approve: stored.state === 'approved',
       });
-      const from = mcpServerId(projectId, stored.key);
-      const to = mcpServerId(null, stored.key);
-      const bundle = await this.secrets.read(from).catch(() => null);
       if (bundle?.secrets !== undefined) {
         await this.secrets.putSecrets(to, bundle.secrets);
       }

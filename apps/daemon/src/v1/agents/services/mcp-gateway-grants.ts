@@ -51,7 +51,14 @@ export class McpGatewayGrants {
       tools: new Set(),
       servers: new Set(),
     };
+    this.runs.delete(runId);
     this.runs.set(runId, grants);
+    for (const oldest of this.runs.keys()) {
+      if (this.runs.size <= McpGatewayGrants.LIMIT) {
+        break;
+      }
+      this.runs.delete(oldest);
+    }
     if (optionId === MCP_GRANT_SERVER_OPTION) {
       grants.servers.add(call.server);
     } else {
@@ -59,6 +66,9 @@ export class McpGatewayGrants {
     }
     return true;
   }
+
+  /** Runs whose grants are kept at once; the oldest goes first. */
+  private static readonly LIMIT = 500;
 
   forget(runId: string): void {
     this.runs.delete(runId);

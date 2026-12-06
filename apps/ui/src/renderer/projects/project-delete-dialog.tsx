@@ -167,9 +167,11 @@ export function ProjectDeleteDialog({
             projectId,
           });
         if (skipped.length > 0) {
-          onError(
-            `Not moved to the global list: ${skipped.map((item) => item.reason).join(' ')}`,
+          setDeleteError(
+            `Not deleted — these servers could not move to the global list: ${skipped.map((item) => item.reason).join(' ')}`,
           );
+          setDeleting(false);
+          return;
         }
       } catch (err: unknown) {
         setDeleteError(describeDaemonError(err));

@@ -56,13 +56,11 @@ const OFFERED: ReadonlySet<McpServerStatus> = new Set([
 
 /**
  * States in which a moved server's CLI copies are switched off on Geniro's
- * turns: its Geniro copy is ready and its last connection did not fail (D13,
- * D19). Anything else keeps the CLI copy on, so no turn loses a server.
+ * turns: its Geniro copy is ready and was last reached (D13, D19). Not yet
+ * reached since the daemon started, or since its file or keys changed, keeps
+ * the CLI copy on, so no turn loses a server.
  */
-const SWITCHES_CLI_OFF: ReadonlySet<McpServerStatus> = new Set([
-  'ready',
-  'not_checked',
-]);
+const SWITCHES_CLI_OFF: ReadonlySet<McpServerStatus> = new Set(['ready']);
 
 export const isOfferedStatus = (status: McpServerStatus): boolean =>
   OFFERED.has(status);

@@ -268,20 +268,24 @@ describe('McpGatewayService.forTurn', () => {
     mkdirSync(sibling);
     try {
       const h = harness();
+      const live = await serve();
       await putServer(h.store, null, 'linear-own', {
         ...LINEAR,
+        url: live.url,
         movedFrom: [
           { cli: 'claude', profile: null, scope: 'user', name: 'linear' },
         ],
       });
       await putServer(h.store, null, 'codex-own', {
         ...LINEAR,
+        url: live.url,
         movedFrom: [
           { cli: 'codex', profile: null, scope: 'user', name: 'codex-own' },
         ],
       });
       await putServer(h.store, null, 'profile-own', {
         ...LINEAR,
+        url: live.url,
         movedFrom: [
           {
             cli: 'claude',
@@ -293,6 +297,7 @@ describe('McpGatewayService.forTurn', () => {
       });
       await putServer(h.store, null, 'folder-own', {
         ...LINEAR,
+        url: live.url,
         movedFrom: [
           {
             cli: 'claude',
@@ -303,6 +308,14 @@ describe('McpGatewayService.forTurn', () => {
           },
         ],
       });
+      for (const name of [
+        'linear-own',
+        'codex-own',
+        'profile-own',
+        'folder-own',
+      ]) {
+        await h.runtime.check(null, name);
+      }
 
       expect(
         (await h.gateway.forTurn(turnOf({ cwd: '/elsewhere' }))).cliOff,
@@ -334,6 +347,25 @@ describe('McpGatewayService.forTurn', () => {
     } finally {
       rmSync(sibling, { recursive: true, force: true });
     }
+  });
+
+  it('keeps a moved CLI copy on until its Geniro copy has been reached', async () => {
+    const h = harness();
+    const live = await serve();
+    await putServer(h.store, null, 'linear-own', {
+      ...LINEAR,
+      url: live.url,
+      movedFrom: [
+        { cli: 'claude', profile: null, scope: 'user', name: 'linear' },
+      ],
+    });
+
+    const before = await h.gateway.forTurn(turnOf());
+    expect(before.servers).toEqual(['linear-own']);
+    expect(before.cliOff).toEqual([]);
+
+    await h.runtime.check(null, 'linear-own');
+    expect((await h.gateway.forTurn(turnOf())).cliOff).toEqual(['linear']);
   });
 
   it('switches nothing off for a moved server that is not offered', async () => {

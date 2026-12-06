@@ -23,6 +23,7 @@ import { useAgentContextWindows } from '../chats/use-agent-context-windows';
 import { useAgentEfforts } from '../chats/use-agent-efforts';
 import { useAgentModelParameters } from '../chats/use-agent-model-parameters';
 import { useAgentModels } from '../chats/use-agent-models';
+import type { PendingTexts } from '../components/committed-text';
 import { ErrorText } from '../components/error-text';
 import { McpDialogButton } from '../components/mcp-dialog-button';
 import { SettingRow } from '../components/setting-row';
@@ -95,6 +96,7 @@ export function AgentPoolEditor({
   pickFolder,
   mcpSignIn,
   onChange,
+  pendingTexts = null,
 }: {
   members: readonly TeamAgentPoolMember[];
   /** Every CLI the daemon can run, for the member's CLI picker. */
@@ -122,6 +124,7 @@ export function AgentPoolEditor({
   mcpSignIn?: PoolMcpSignIn;
   /** The whole list after an edit; undefined once the last member is removed. */
   onChange: (next: TeamAgentPoolMember[] | undefined) => void;
+  pendingTexts?: PendingTexts | null;
 }): React.JSX.Element {
   // A row key per member, moved WITH it: a member has no id of its own, and
   // keyed by position a reorder hands each row the other's fetched lists and
@@ -191,6 +194,7 @@ export function AgentPoolEditor({
           canMoveUp={index > 0}
           canMoveDown={index < members.length - 1}
           onChange={(next) => replace(index, next)}
+          pendingTexts={pendingTexts}
           onBrowse={async () => {
             const chosen = await pickFolder();
             if (chosen !== null) {
@@ -236,6 +240,7 @@ function PoolMemberRow({
   onMove,
   onRemove,
   mcpSignIn,
+  pendingTexts = null,
 }: {
   number: number;
   member: TeamAgentPoolMember;
@@ -255,6 +260,7 @@ function PoolMemberRow({
   onMove: (by: -1 | 1) => void;
   onRemove: () => void;
   mcpSignIn?: PoolMcpSignIn;
+  pendingTexts?: PendingTexts | null;
 }): React.JSX.Element {
   const configDir = member.configDir ?? null;
   const { models, loading } = useAgentModels(
@@ -412,6 +418,7 @@ function PoolMemberRow({
           models={models}
           loading={loading}
           allowCustom
+          pending={pendingTexts}
           value={member.model ?? null}
           // A window or a parameter belongs to the model that offered it.
           onChange={(model) =>

@@ -127,7 +127,7 @@ export function PlanCard({
   onRespond: (allow: boolean, answer?: string) => void;
 }): React.JSX.Element {
   const { sending, respond } = useOneShotVerdict(verdict, expired, onRespond);
-  const { draft, setDraft, tooLong, send } = useVerdictNote(respond);
+  const { text, tooLong, send } = useVerdictNote(respond);
   const gallery = useCardLayout() === 'gallery';
   const settledFold = useSettledFold(foldKey, verdict, fold);
   const verb = verdict ? 'You approved' : 'You declined';
@@ -182,8 +182,7 @@ export function PlanCard({
           ) : verdict === null ? (
             <TranscriptCardFooter className="flex-col items-stretch">
               <VerdictNoteField
-                draft={draft}
-                onChange={setDraft}
+                text={text}
                 tooLong={tooLong}
                 placeholder="Optional — anything to change, or to keep in mind"
               />

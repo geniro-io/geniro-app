@@ -565,8 +565,7 @@ function VerdictForm({
     <div className="flex flex-col gap-2">
       {above}
       <VerdictNoteField
-        draft={note.draft}
-        onChange={note.setDraft}
+        text={note.text}
         tooLong={note.tooLong}
         placeholder="Optional — what to change, or why not"
       />

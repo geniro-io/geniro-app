@@ -92,7 +92,7 @@ export function ScheduleProposalCard({
   onEdit?: (scheduleId: string | null) => void;
 }): React.JSX.Element {
   const { sending, respond } = useOneShotVerdict(verdict, expired, onRespond);
-  const { draft, setDraft, tooLong, send } = useVerdictNote(respond);
+  const { text, tooLong, send } = useVerdictNote(respond);
   const [promptOpen, setPromptOpen] = useState(false);
   const { action, proposed, before } = proposal;
   const changes =
@@ -210,8 +210,7 @@ export function ScheduleProposalCard({
             }
             notes={
               <VerdictNoteField
-                draft={draft}
-                onChange={setDraft}
+                text={text}
                 tooLong={tooLong}
                 placeholder={
                   requester === null

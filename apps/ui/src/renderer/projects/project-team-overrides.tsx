@@ -356,6 +356,7 @@ export function ProjectTeamOverrides({
               sources={profileSources}
               onBrowseConfigDir={() => void browseConfigDir()}
               onPatch={patchModel}
+              pendingTexts={overlayState.pendingTexts}
             />
           }
           toolsGroup={
@@ -473,6 +474,7 @@ export function ProjectTeamOverrides({
                     withMemberPool(current, selected.id, pool ?? []),
                   )
                 }
+                pendingTexts={overlayState.pendingTexts}
               />
             </ScopedGroup>
           }

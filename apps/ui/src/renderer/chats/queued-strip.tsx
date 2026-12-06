@@ -1,8 +1,9 @@
 import { Clock, GripVertical, Pause, Pencil, Play, X } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 
+import { LiveTextarea } from '../components/live-text-fields';
+import { useOwnLiveValue } from '../components/live-value';
 import { Button } from '../components/ui/button';
-import { Textarea } from '../components/ui/textarea';
 import { cn } from '../components/ui/utils';
 import { SHELF_ACTION_CLASS, SHELF_STATIC_COUNTER_CLASS } from './shelf-chip';
 import type { SteerOutcomes } from './use-message-queue';
@@ -154,7 +155,7 @@ export function QueuedStrip({
   postingIds?: ReadonlySet<string>;
 }): React.JSX.Element | null {
   const [editingId, setEditingId] = useState<string | null>(null);
-  const [draft, setDraft] = useState('');
+  const draft = useOwnLiveValue('');
   const [draggingId, setDraggingId] = useState<string | null>(null);
   const [explainedId, setExplainedId] = useState<string | null>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
@@ -196,7 +197,7 @@ export function QueuedStrip({
   }
 
   const commit = (id: string): void => {
-    const text = draft.trim();
+    const text = draft.get().trim();
     // An empty edit is a cancel, not a delete: removal is its own control, and
     // silently dropping the entry here would destroy an attachment that rode
     // with it. The original text stays.
@@ -325,9 +326,9 @@ export function QueuedStrip({
                     ? 'it waits for you to send it'
                     : 'it goes out when this turn ends'}
                 </span>
-                <Textarea
+                <LiveTextarea
                   ref={inputRef}
-                  value={draft}
+                  text={draft}
                   rows={3}
                   aria-label={`Edit queued message ${position}`}
                   // Sized like the composer it is a draft for, not like the row
@@ -337,7 +338,6 @@ export function QueuedStrip({
                   // the one thing a fixed block cannot know is how long THIS
                   // message is.
                   className="max-h-48 min-h-24 resize-y text-sm leading-relaxed"
-                  onChange={(event) => setDraft(event.target.value)}
                   onKeyDown={(event) => {
                     // One keystroke commits, so an Enter confirming an IME
                     // composition must not fire on a half-composed word.
@@ -555,7 +555,7 @@ export function QueuedStrip({
                       if (posting) {
                         return;
                       }
-                      setDraft(message.text);
+                      draft.set(message.text);
                       setEditingId(message.id);
                     }}>
                     <Pencil className="size-3.5 shrink-0" />

@@ -1,6 +1,6 @@
 ### Improved
 
-- Typing in a task's title or description, the New task dialog, Settings instructions, a knowledge document, a project's instructions and a team member's name, role, character and instructions no longer redraws the whole screen on every key
+- Typing in a text field no longer redraws the screen around it on every key: task cards and New task, Settings, knowledge, projects, team members, instruction blocks and stages, the question card, searches, memory, schedules, labels, run configurations, chat renames and notes, and the other dialogs that take text
 - After an edit saves itself, Settings and a project's page redraw only the save state and the figures that changed, not the whole page
 - A growing text field no longer makes the panel around it jump while you type
 

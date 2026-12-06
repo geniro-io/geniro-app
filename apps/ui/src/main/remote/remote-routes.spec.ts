@@ -5,7 +5,9 @@ import { join } from 'node:path';
 import type { IpcMainInvokeEvent } from 'electron';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { IPC } from '../../shared/contracts';
 import { REMOTE_CSRF_HEADER, REMOTE_SESSION_COOKIE } from '../../shared/remote';
+import { REMOTE_REFUSED_SETTINGS_KEYS } from '../app-settings';
 import {
   ALLOW_REMOTELY,
   allowRemotelyExceptFields,
@@ -259,6 +261,43 @@ describe('createRemoteRoutes: bridge', () => {
         code: 'REMOTE_CHANNEL_DENIED',
         channel: 'settings:update',
         reason: 'sets a field the desktop alone may set (refused: cliPaths)',
+      },
+    });
+    expect(handler).not.toHaveBeenCalled();
+  });
+
+  it('refuses a remote settings write that names the practice, before the handler runs', async () => {
+    const token = pairADevice(deps);
+    const routes = createRemoteRoutes(deps);
+    const handler = vi.fn(() => 'should never run');
+    deps.ipcRegistry.register(
+      IPC.patchSettings,
+      allowRemotelyExceptFields(
+        [...REMOTE_REFUSED_SETTINGS_KEYS],
+        'sets a field the desktop alone may set',
+      ),
+      handler,
+    );
+
+    const result = await routes.bridge(
+      makeReq({
+        cookies: { [REMOTE_SESSION_COOKIE]: token },
+        headers: { [REMOTE_CSRF_HEADER]: '1' },
+        body: {
+          channel: IPC.patchSettings,
+          args: [
+            { practice: { sample: { projectId: 'someone-elses-project' } } },
+          ],
+        },
+      }),
+    );
+
+    expect(result.status).toBe(200);
+    expect(result.body).toEqual({
+      refusal: {
+        code: 'REMOTE_CHANNEL_DENIED',
+        channel: IPC.patchSettings,
+        reason: 'sets a field the desktop alone may set (refused: practice)',
       },
     });
     expect(handler).not.toHaveBeenCalled();

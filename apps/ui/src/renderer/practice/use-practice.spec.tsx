@@ -261,14 +261,22 @@ function Probe({
   return null;
 }
 
+function ProbeWithoutDaemon(): null {
+  controller = usePractice(null, null, AgentKind.Claude);
+  return null;
+}
+
 async function mount(
   fallback: (typeof AgentKind)[keyof typeof AgentKind] | null = null,
+  daemon = true,
 ): Promise<void> {
   container = document.createElement('div');
   document.body.appendChild(container);
   root = createRoot(container);
   await act(async () => {
-    root?.render(<Probe fallback={fallback} />);
+    root?.render(
+      daemon ? <Probe fallback={fallback} /> : <ProbeWithoutDaemon />,
+    );
   });
   await act(async () => undefined);
 }
@@ -655,6 +663,33 @@ describe('usePractice', () => {
 
     expect(controller.sampleProject?.id).toBe('p1');
     expect(controller.projectPreset).toBeNull();
+  });
+
+  it('on a paired phone, with no daemon of its own, offers no preset, makes no sample team and writes nothing, yet still names the sample items', async () => {
+    folderPractice({}, { pin: 'done', color: 'done', group: 'done' });
+    await mount(null, false);
+    expect(controller.projectPreset).toBeNull();
+    expect([...controller.sampleItems.runIds]).toEqual(SAMPLE_IDS);
+
+    await act(async () => root?.unmount());
+    root = null;
+    container.remove();
+    folderPractice(
+      { projectId: 'p1' },
+      {
+        pin: 'done',
+        color: 'done',
+        group: 'done',
+        project: 'done',
+        config: 'done',
+      },
+    );
+    projectList = [projectOf({ id: 'p1' })];
+    await mount(null, false);
+    await act(async () => undefined);
+
+    expect(createTeam).not.toHaveBeenCalled();
+    expect(updates).toEqual([]);
   });
 });
 

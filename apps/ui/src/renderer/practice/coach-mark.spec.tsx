@@ -211,32 +211,4 @@ describe('CoachMark', () => {
       column.remove();
     }
   });
-
-  it('keeps the bubble above the practice phone bar', async () => {
-    const row = document.createElement('div');
-    row.setAttribute('data-practice-run', 'r1');
-    row.scrollIntoView = vi.fn();
-    row.checkVisibility = () => true;
-    row.getBoundingClientRect = () => rectAt(650, 30);
-    const bar = document.createElement('div');
-    bar.setAttribute('data-slot', 'practice-phone-bar');
-    bar.getBoundingClientRect = () => rectAt(700, 52);
-    document.body.append(row, bar);
-    const height = vi
-      .spyOn(HTMLElement.prototype, 'offsetHeight', 'get')
-      .mockReturnValue(60);
-    try {
-      await mount(vi.fn());
-
-      const bubble = container.querySelector<HTMLElement>(
-        '[data-slot="practice-coach-bubble"]',
-      )!;
-      expect(bubble.dataset.side).toBe('above');
-      expect(Number.parseFloat(bubble.style.top) + 60).toBeLessThanOrEqual(692);
-    } finally {
-      height.mockRestore();
-      row.remove();
-      bar.remove();
-    }
-  });
 });

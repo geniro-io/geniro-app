@@ -59,14 +59,6 @@ describe('MorePage', () => {
     );
   });
 
-  it('tags the Projects row for the practice tour', () => {
-    const projects = rows(render()).find(
-      (row) => row.getAttribute('aria-label') === 'Projects',
-    );
-
-    expect(projects?.getAttribute('data-tour')).toBe('nav-projects');
-  });
-
   it('opens the view each row names', () => {
     const onNavigate = vi.fn();
     const el = render({ onNavigate });

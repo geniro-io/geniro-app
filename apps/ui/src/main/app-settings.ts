@@ -41,6 +41,7 @@ export const REMOTE_REFUSED_SETTINGS_KEYS = [
   'lessons',
   'memoryAutoForgetAfterDays',
   'memoryRemoveNotUseful',
+  'practice',
   'resourceAlerts',
   'semanticSearch',
   'sharing',

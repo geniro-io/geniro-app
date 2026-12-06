@@ -10,7 +10,6 @@ import { useEffect, useRef, useState } from 'react';
 
 import { PRACTICE_STEP_IDS, type PracticeStepId } from '../../shared/contracts';
 import { AttentionBar } from '../components/attention-bar';
-import { BottomSheet } from '../components/ui/bottom-sheet';
 import { Button } from '../components/ui/button';
 import { Row } from '../components/ui/row';
 import { cn } from '../components/ui/utils';
@@ -47,11 +46,9 @@ export interface PracticePanelProps {
 function PracticeRing({
   done,
   reward,
-  size = 30,
 }: {
   done: number;
   reward: PracticeReward | null;
-  size?: number;
 }): React.JSX.Element {
   const shown = RING_LENGTH * (1 - done / TOTAL);
   return (
@@ -62,7 +59,7 @@ function PracticeRing({
         'relative inline-flex shrink-0 items-center justify-center',
         reward !== null && 'practice-ring-bump',
       )}
-      style={{ width: size, height: size }}
+      style={{ width: 30, height: 30 }}
       role="img"
       aria-label={`${done} of ${TOTAL} steps done`}>
       <svg
@@ -526,109 +523,6 @@ export function PracticeColumn(props: PracticePanelProps): React.JSX.Element {
       className="relative flex w-[296px] shrink-0 flex-col overflow-hidden border-l border-border bg-card max-sm:hidden">
       <PanelBody {...props} />
     </aside>
-  );
-}
-
-/** The phone practice: a bar above the tab bar that opens into a sheet. */
-export function PracticePhoneBar({
-  controller,
-  onShowMe,
-  sheetOpen,
-  onSheetOpenChange,
-}: PracticePanelProps & {
-  sheetOpen: boolean;
-  onSheetOpenChange: (open: boolean) => void;
-}): React.JSX.Element {
-  const { practice, reward } = controller;
-  const current = currentStep(practice);
-  const rewarded = PRACTICE_STEPS.find((step) => step.id === reward?.step);
-  const currentContent = PRACTICE_STEPS.find((step) => step.id === current);
-  const stepNumber =
-    currentContent === undefined
-      ? 0
-      : PRACTICE_STEPS.indexOf(currentContent) + 1;
-  return (
-    <div
-      data-slot="practice-phone-bar"
-      className="shrink-0 bg-sidebar px-[8px] py-[6px] sm:hidden">
-      <div className="practice-next-fill relative flex h-[52px] items-center gap-[10px] rounded-xl pr-[8px] pl-[14px] shadow-[0_0_0_1px_var(--violet-soft)]">
-        <AttentionBar tone="violet" inset="card" />
-        <button
-          type="button"
-          aria-label="Open practice"
-          className="focus-outline flex h-full min-w-0 flex-1 items-center gap-[10px] rounded-xl text-left"
-          onClick={() => onSheetOpenChange(true)}>
-          <PracticeRing done={doneCount(practice)} reward={reward} size={28} />
-          <span className="flex min-w-0 flex-1 flex-col">
-            <span
-              key={reward?.key ?? 'eyebrow'}
-              data-slot="practice-phone-eyebrow"
-              className={cn(
-                'flex min-w-0 items-center text-[11.5px] leading-[15px] font-medium',
-                rewarded
-                  ? 'practice-result-in text-success'
-                  : 'text-muted-foreground',
-              )}>
-              {rewarded ? (
-                <>
-                  <Check
-                    aria-hidden="true"
-                    className="mr-[4px] size-[12px] shrink-0"
-                    strokeWidth={3}
-                  />
-                  <span className="min-w-0 truncate">
-                    {rewarded.doneWord} · {doneCount(practice)} of {TOTAL} done
-                  </span>
-                  <span
-                    aria-hidden="true"
-                    data-slot="practice-plus"
-                    className="practice-plus relative ml-[2px] font-bold">
-                    +1
-                  </span>
-                </>
-              ) : (
-                <span className="min-w-0 truncate">
-                  {currentContent === undefined ? (
-                    'Practice'
-                  ) : (
-                    <>
-                      Practice · {stepNumber} of {TOTAL}
-                    </>
-                  )}
-                </span>
-              )}
-            </span>
-            <span
-              data-slot="practice-phone-line"
-              className="truncate text-[13.5px] leading-[19px] font-semibold text-foreground">
-              {practiceSettled(practice)
-                ? 'All steps done · tap to finish'
-                : (currentContent?.title ?? '')}
-            </span>
-          </span>
-        </button>
-        {currentContent === undefined ? null : (
-          <Button
-            className="h-touch px-[12px]"
-            title="Point at the control to use, step by step"
-            onClick={() => onShowMe(currentContent.id)}>
-            <Eye aria-hidden="true" />
-            Show me
-          </Button>
-        )}
-      </div>
-      <BottomSheet open={sheetOpen} onClose={() => onSheetOpenChange(false)}>
-        <div
-          data-slot="practice-sheet"
-          className="relative flex max-h-[70dvh] flex-col overflow-hidden">
-          <PanelBody
-            controller={controller}
-            onShowMe={onShowMe}
-            onClose={() => onSheetOpenChange(false)}
-          />
-        </div>
-      </BottomSheet>
-    </div>
   );
 }
 

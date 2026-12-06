@@ -22,6 +22,7 @@ export const GENERAL_SETTINGS = defineSettings('general', {
     description:
       'Seven short steps on sample items: threads, a project, a team and its rules.',
     hint: 'Makes three sample threads in a folder of their own and opens a practice beside Chats. Each step ticks when you really do it: pin, colour and group a thread, make a project, save a setup, use a team in the project and give it a rule of its own. Nothing of yours changes. At the end, or here, Remove sample items deletes only what the practice made.',
+    desktopOnly: true,
   },
   notifications: {
     label: 'Show system notifications',

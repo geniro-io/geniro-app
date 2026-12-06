@@ -10,8 +10,6 @@ export interface PracticeStepContent {
   result: string;
   /** The result on the step's own line while its reward plays; the whole result is its tooltip. */
   resultLine: string;
-  /** The result in a word or two, for the phone bar's one line. */
-  doneWord: string;
   /** What the step changes that the user should know before doing it. */
   warning: string | null;
   /** The sample thread a thread step's example and its "Show me" point at, by title. */
@@ -43,7 +41,6 @@ export const PRACTICE_STEPS: readonly PracticeStepContent[] = [
     example: 'Pin “Fix the login bug” so it stays first.',
     result: 'Pinned. It stays first in its group.',
     resultLine: 'Pinned · it stays first',
-    doneWord: 'Pinned',
     warning: null,
     sampleTitle: 'Fix the login bug',
   },
@@ -55,7 +52,6 @@ export const PRACTICE_STEPS: readonly PracticeStepContent[] = [
     example: 'Make the urgent one red.',
     result: 'Coloured. Spot it at a glance in the list.',
     resultLine: 'Coloured · easy to spot',
-    doneWord: 'Coloured',
     warning: null,
     sampleTitle: 'Add a dark mode toggle',
   },
@@ -67,7 +63,6 @@ export const PRACTICE_STEPS: readonly PracticeStepContent[] = [
     example: 'A “Billing” group for everything about payments.',
     result: 'Grouped. Fold it to hide what you are not working on.',
     resultLine: 'Grouped · fold it to hide',
-    doneWord: 'Grouped',
     warning: null,
     sampleTitle: 'Write release notes',
   },
@@ -80,7 +75,6 @@ export const PRACTICE_STEPS: readonly PracticeStepContent[] = [
     example: '“Shop website” always uses Claude Code with Sonnet.',
     result: 'New cards here now run as your pick, marked “from the project”.',
     resultLine: 'New cards run as your pick',
-    doneWord: 'Project set up',
     warning: null,
     sampleTitle: null,
   },
@@ -93,7 +87,6 @@ export const PRACTICE_STEPS: readonly PracticeStepContent[] = [
     example: '“Quick fix”: Haiku, low effort, in Shop website.',
     result: 'Saved. It waits on the New chat screen.',
     resultLine: 'Saved · on the New chat screen',
-    doneWord: 'Saved',
     warning: null,
     sampleTitle: null,
   },
@@ -107,7 +100,6 @@ export const PRACTICE_STEPS: readonly PracticeStepContent[] = [
     result:
       'Shop website now runs as the team. Each member picks its own model.',
     resultLine: 'Runs as the team now',
-    doneWord: 'Team on',
     warning: 'Replaces the project’s agent and model.',
     sampleTitle: null,
   },
@@ -120,7 +112,6 @@ export const PRACTICE_STEPS: readonly PracticeStepContent[] = [
     example: 'The Reviewer also runs the end-to-end tests here.',
     result: 'Saved for Shop website only. The team stays the same elsewhere.',
     resultLine: 'Saved for this project only',
-    doneWord: 'Rule saved',
     warning: null,
     sampleTitle: null,
   },

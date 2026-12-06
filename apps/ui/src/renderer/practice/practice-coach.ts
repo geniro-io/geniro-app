@@ -2,7 +2,6 @@ import type { PracticeStepId } from '../../shared/contracts';
 import { GROUP_COLOR_LABEL } from '../chats/run-group';
 import { tabId, tabPanelId } from '../components/tab-strip';
 import { MENU_PANEL_SELECTOR } from '../components/ui/menu';
-import { narrowViewportQuery } from '../components/use-narrow-viewport';
 
 export interface CoachTarget {
   element: HTMLElement;
@@ -70,11 +69,6 @@ function groupRenameField(): HTMLElement | null {
 
 const COLOR_LABELS = Object.values(GROUP_COLOR_LABEL);
 
-function touchScreen(): boolean {
-  return window.matchMedia(`${narrowViewportQuery()}, (pointer: coarse)`)
-    .matches;
-}
-
 function rowTarget(runId: string, title: string): CoachTarget | null {
   const button = rowMenuButton(runId);
   const row = sampleRow(runId);
@@ -82,9 +76,7 @@ function rowTarget(runId: string, title: string): CoachTarget | null {
     return {
       element: button,
       reveal: row,
-      text: touchScreen()
-        ? `Tap ⋯ on “${title}” to open its menu.`
-        : `Open the menu of “${title}”: press ⋯, or right-click the thread.`,
+      text: `Open the menu of “${title}”: press ⋯, or right-click the thread.`,
     };
   }
   return row === null
@@ -141,10 +133,7 @@ function runDefaultsTarget(where: string): CoachTarget | null {
 
 function navTarget(view: 'projects' | 'chats'): CoachTarget | null {
   if (view === 'projects') {
-    return (
-      tourStep('nav-projects', 'Open Projects.') ??
-      tourStep('nav-more', 'Tap More, then Projects.')
-    );
+    return tourStep('nav-projects', 'Open Projects.');
   }
   return tourStep('nav-chats', 'Open Chats.');
 }

@@ -46,16 +46,9 @@ function menu(...labels: string[]): HTMLElement {
 const ROW =
   '<div data-practice-run="r1"><button data-slot="chat-row-more">⋯</button></div>';
 
-let coarse = false;
-
 beforeEach(() => {
-  coarse = false;
   HTMLElement.prototype.checkVisibility = () => true;
   vi.stubGlobal('CSS', { escape: (value: string) => value });
-  vi.stubGlobal(
-    'matchMedia',
-    vi.fn(() => ({ matches: coarse })),
-  );
 });
 
 afterEach(() => {
@@ -98,15 +91,6 @@ describe('coachTarget', () => {
     expect(target?.reveal?.dataset.practiceRun).toBe('r1');
     expect(target?.text).toBe(
       'Open the menu of “Fix the login bug”: press ⋯, or right-click the thread.',
-    );
-  });
-
-  it('says tap on a touch screen', () => {
-    coarse = true;
-    html(ROW);
-
-    expect(coachTarget('pin', where())?.text).toBe(
-      'Tap ⋯ on “Fix the login bug” to open its menu.',
     );
   });
 
@@ -224,15 +208,8 @@ describe('the ways into the project and configuration steps', () => {
       'Projects in the rail',
       'project' as const,
       none,
-      '<a data-tour="nav-projects">Projects</a><a data-tour="nav-more">More</a>',
+      '<a data-tour="nav-projects">Projects</a>',
       'Open Projects.',
-    ],
-    [
-      'More on a phone, where the rail is gone',
-      'project' as const,
-      none,
-      '<a data-tour="nav-more">More</a>',
-      'Tap More, then Projects.',
     ],
     [
       "the sample project's Runs as while it names no model",

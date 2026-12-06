@@ -225,6 +225,8 @@ const DENIED_CHANNEL_KEYS: (keyof typeof IPC)[] = [
   'switchBranch',
   'pullBranch',
   'carryChangesToBranch',
+  'createPracticeFolder',
+  'removePracticeFolder',
   // Not "acts on the desktop" in the WebContents sense the others are — these
   // change WHERE this machine is reachable from. Opening a public address is a
   // decision for somebody at the Mac, never for whoever holds a paired phone's

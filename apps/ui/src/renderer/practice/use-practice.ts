@@ -660,6 +660,7 @@ export function usePractice(
   const projectPreset = useMemo<PracticeProjectPreset | null>(
     () =>
       active &&
+      deps !== null &&
       sampleFolder !== null &&
       sampleProject === null &&
       currentStep(practice) === 'project'
@@ -669,7 +670,7 @@ export function usePractice(
             onCreated: recordSampleProject,
           }
         : null,
-    [active, sampleFolder, sampleProject, practice, recordSampleProject],
+    [active, deps, sampleFolder, sampleProject, practice, recordSampleProject],
   );
 
   return {

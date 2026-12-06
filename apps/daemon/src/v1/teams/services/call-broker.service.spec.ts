@@ -8153,6 +8153,9 @@ describe('CallBroker — prompt-cache-aware continuations', () => {
       thread: 'call-1',
     });
     expect(errorOf(refused)).toContain('CACHE_EXPIRED');
+    expect(errorOf(refused)).toContain(
+      '200,000 tokens (over the 150,000-token limit; 20% of its window)',
+    );
     const resumed = await broker.callAgent('run-1', 'orch', {
       title: 'why',
       agent: 'helper',

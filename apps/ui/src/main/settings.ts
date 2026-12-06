@@ -12,6 +12,8 @@ import { app } from 'electron';
 
 import {
   applySettingsDeepPatch,
+  type CodeModeBridgesSettings,
+  DEFAULT_CODE_MODE_BRIDGES,
   DEFAULT_KNOWLEDGE,
   DEFAULT_LESSONS,
   DEFAULT_MEMORY,
@@ -37,6 +39,7 @@ import {
 import {
   autoRevokeAfterDaysSchema,
   cliKindSchema,
+  codeModeBridgesSchema,
   knowledgeSchema,
   lessonChoiceSchema,
   lessonsSchema,
@@ -146,6 +149,10 @@ export function readSettings(): Settings {
       }
       if (key === 'memory') {
         salvaged[key] = salvageMemory(record[key]);
+        continue;
+      }
+      if (key === 'codeModeBridges') {
+        salvaged[key] = salvageCodeModeBridges(record[key]);
         continue;
       }
       if (key === 'semanticSearch') {
@@ -299,6 +306,19 @@ function salvageSharing(value: unknown): SharingSettings {
     autoRevokeAfterDays: autoRevokeAfterDaysSchema
       .catch(null)
       .parse(record.autoRevokeAfterDays ?? null),
+  };
+}
+
+/** The code-mode bridges field by field: a bad value falls back to its default. */
+function salvageCodeModeBridges(value: unknown): CodeModeBridgesSettings {
+  if (typeof value !== 'object' || value === null) {
+    return DEFAULT_CODE_MODE_BRIDGES;
+  }
+  const record = value as Record<string, unknown>;
+  return {
+    files: codeModeBridgesSchema.shape.files
+      .catch(DEFAULT_CODE_MODE_BRIDGES.files)
+      .parse(record.files),
   };
 }
 

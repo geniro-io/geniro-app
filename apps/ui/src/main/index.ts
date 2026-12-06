@@ -48,7 +48,7 @@ import {
 import { installFetchDispatcher } from './fetch-dispatcher';
 import { readFinishedScheduleFires } from './finished-schedule-fires';
 import { readFinishedTasks } from './finished-tasks';
-import { GeniroToolsPush } from './geniro-tools-push';
+import { geniroToolsConfigOf, GeniroToolsPush } from './geniro-tools-push';
 import { readGitStamp } from './git-info';
 import { raiseWindow, readHeadless, setHeadless, showWindow } from './headless';
 import { registerIpc } from './ipc';
@@ -313,9 +313,10 @@ onSettingsWritten((settings) => {
   void agentOptionsPush.pushIfChanged(supervisor.getHandle(), {
     options: settings.agentOptions,
   });
-  void geniroToolsPush.pushIfChanged(supervisor.getHandle(), {
-    mode: settings.geniroTools,
-  });
+  void geniroToolsPush.pushIfChanged(
+    supervisor.getHandle(),
+    geniroToolsConfigOf(settings),
+  );
   void commandCenterInstructionsPush.pushIfChanged(supervisor.getHandle(), {
     instructions: settings.commandCenterInstructions,
   });
@@ -963,7 +964,7 @@ function pushDaemonConfig(handle: DaemonHandle): void {
     toolCallLogRetentionDays: settings.toolCallLogRetentionDays,
   });
   void agentOptionsPush.push(handle, { options: settings.agentOptions });
-  void geniroToolsPush.push(handle, { mode: settings.geniroTools });
+  void geniroToolsPush.push(handle, geniroToolsConfigOf(settings));
   void commandCenterInstructionsPush.push(handle, {
     instructions: settings.commandCenterInstructions,
   });

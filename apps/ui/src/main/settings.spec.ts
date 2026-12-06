@@ -940,6 +940,22 @@ describe('memory settings', () => {
   });
 });
 
+describe('code-mode bridges settings', () => {
+  it('defaults to no bridges and keeps a stored choice', () => {
+    expect(readSettings().codeModeBridges).toEqual({ files: false });
+
+    writeRaw({ codeModeBridges: { files: true }, onboardingComplete: true });
+    expect(readSettings().codeModeBridges).toEqual({ files: true });
+  });
+
+  it('a malformed bridge reads as its default, and a non-object as the whole default', () => {
+    for (const codeModeBridges of [{ files: 'yes' }, 'on', null, 3]) {
+      writeRaw({ codeModeBridges, onboardingComplete: true });
+      expect(readSettings().codeModeBridges).toEqual({ files: false });
+    }
+  });
+});
+
 describe('semantic search settings', () => {
   it('a file with only the switch reads every source on and all time', () => {
     writeRaw({ semanticSearch: { enabled: true }, onboardingComplete: true });

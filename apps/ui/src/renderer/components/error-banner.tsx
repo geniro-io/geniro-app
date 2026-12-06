@@ -33,6 +33,7 @@ export function ErrorBanner({
   tone = 'error',
   action = null,
   icon,
+  detail = null,
   announce = 'alert',
   size = 'default',
   onDismiss,
@@ -46,6 +47,8 @@ export function ErrorBanner({
   action?: React.ReactNode;
   /** A glyph ahead of the message. Left out, the tone's own glyph stands. */
   icon?: React.ReactNode;
+  /** The technical text behind a plain message, shown on a Details press. */
+  detail?: string | null;
   /**
    * How a screen reader hears the message. `alert` interrupts, which is right
    * for a failure that just happened; `status` waits its turn, which is right
@@ -66,6 +69,11 @@ export function ErrorBanner({
 >): React.JSX.Element {
   const warning = tone === 'warning';
   const sm = size === 'sm';
+  const [detailOpen, setDetailOpen] = React.useState(false);
+  const text = cn(
+    'min-w-0 break-words text-foreground',
+    sm ? 'text-xs leading-4' : 'text-[13px] leading-5',
+  );
   const Glyph = warning ? TriangleAlert : CircleAlert;
   // Every piece is one line tall and centres on it, so a wrapped message
   // leaves the glyph and the controls on its first line.
@@ -92,14 +100,31 @@ export function ErrorBanner({
         )}>
         {icon ?? <Glyph />}
       </span>
-      <ErrorText
-        role={announce}
-        className={cn(
-          'min-w-0 flex-1 break-words text-foreground',
-          sm ? 'text-xs leading-4' : 'text-[13px] leading-5',
-        )}>
-        {message}
-      </ErrorText>
+      <div className="flex min-w-0 flex-1 flex-col gap-1">
+        <ErrorText role={announce} className={text}>
+          {message}
+          {detail === null ? null : (
+            <>
+              {' '}
+              <button
+                type="button"
+                data-slot="error-banner-details"
+                aria-expanded={detailOpen}
+                className="cursor-pointer text-muted-foreground underline underline-offset-2 focus-outline is-hover:text-foreground"
+                onClick={() => setDetailOpen((open) => !open)}>
+                {detailOpen ? 'Hide details' : 'Details'}
+              </button>
+            </>
+          )}
+        </ErrorText>
+        {detail !== null && detailOpen ? (
+          <p
+            data-slot="error-banner-detail"
+            className={cn(text, 'type-mono text-muted-foreground')}>
+            {detail}
+          </p>
+        ) : null}
+      </div>
       {action !== null ? <span className={slot}>{action}</span> : null}
       <span className={slot}>
         <Button

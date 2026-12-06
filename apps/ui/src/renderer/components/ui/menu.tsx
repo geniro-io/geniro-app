@@ -175,12 +175,38 @@ function placeRects(trigger: HTMLElement): {
   return { holder, above: panels.length > 0 ? panels : [holder] };
 }
 
+/** Whether a panel `width` wide at `left` keeps the margin from both window edges. */
+function insideWindow(left: number, width: number): boolean {
+  return (
+    left >= VIEWPORT_MARGIN &&
+    left + width <= window.innerWidth - VIEWPORT_MARGIN
+  );
+}
+
+/** Whether a panel `width` wide at `left`, spanning `top` to `bottom`, touches none of `panels`. */
+function clearOf(
+  panels: DOMRect[],
+  left: number,
+  width: number,
+  top: number,
+  bottom: number,
+): boolean {
+  return panels.every(
+    (panel) =>
+      left + width <= panel.left ||
+      left >= panel.right ||
+      bottom <= panel.top ||
+      top >= panel.bottom,
+  );
+}
+
 /**
- * The left edge of a submenu `width` wide that spans `top` to `bottom`: the
- * first of four sides that is inside the window and clear of every panel above
- * it — right of the panel that holds its row, left of it, then right of the
- * whole stack, then left of the whole stack. Only when none fits does it take
- * the roomier side of the holder, pulled into the window, and say so with
+ * The left edge of a submenu `width` wide that spans `top` to `bottom`, always
+ * beside the panel that holds its row so the pointer reaches it without
+ * crossing other rows: right of the holder, then left of it, each first clear
+ * of every panel above and then merely inside the window (covering a panel
+ * further up, never the holder). Only when neither side fits the window does it
+ * take the roomier side of the holder, pulled into the window, and say so with
  * `clear: false`.
  */
 function submenuLeft(
@@ -191,25 +217,11 @@ function submenuLeft(
 ): { left: number; clear: boolean } {
   const rightOf = holder.right + TRIGGER_GAP;
   const leftOf = holder.left - TRIGGER_GAP - width;
-  const clear = (left: number): boolean =>
-    left >= VIEWPORT_MARGIN &&
-    left + width <= window.innerWidth - VIEWPORT_MARGIN &&
-    above.every(
-      (panel) =>
-        left + width <= panel.left ||
-        left >= panel.right ||
-        bottom <= panel.top ||
-        top >= panel.bottom,
-    );
-  const stack = [holder, ...above];
-  const stackRight = Math.max(...stack.map((panel) => panel.right));
-  const stackLeft = Math.min(...stack.map((panel) => panel.left));
-  const fits = [
-    rightOf,
-    leftOf,
-    stackRight + TRIGGER_GAP,
-    stackLeft - TRIGGER_GAP - width,
-  ].find(clear);
+  const inWindow = (left: number): boolean => insideWindow(left, width);
+  const clearOfAbove = (left: number): boolean =>
+    inWindow(left) && clearOf(above, left, width, top, bottom);
+  const fits =
+    [rightOf, leftOf].find(clearOfAbove) ?? [rightOf, leftOf].find(inWindow);
   if (fits !== undefined) {
     return { left: fits, clear: true };
   }
@@ -222,11 +234,28 @@ function submenuLeft(
   return { left: Math.max(VIEWPORT_MARGIN, pulled), clear: false };
 }
 
-/** A panel `width` wide laid over `holder`, kept inside the window. */
-function replacingLeft(holder: DOMRect, width: number): number {
-  return Math.max(
-    VIEWPORT_MARGIN,
-    Math.min(holder.left, window.innerWidth - VIEWPORT_MARGIN - width),
+/**
+ * A panel `width` wide laid over `holder`: from its left edge, else grown left
+ * from its right edge, whichever stays inside the window and off every panel
+ * further up; failing both, from its left edge pulled into the window.
+ */
+function replacingLeft(
+  { holder, above }: { holder: DOMRect; above: DOMRect[] },
+  width: number,
+  top: number,
+  bottom: number,
+): number {
+  const further = above.filter((panel) => panel !== holder);
+  const fits = [holder.left, holder.right - width].find(
+    (left) =>
+      insideWindow(left, width) && clearOf(further, left, width, top, bottom),
+  );
+  return (
+    fits ??
+    Math.max(
+      VIEWPORT_MARGIN,
+      Math.min(holder.left, window.innerWidth - VIEWPORT_MARGIN - width),
+    )
   );
 }
 
@@ -256,6 +285,7 @@ export function Menu({
   onCloseSubmenu,
   backLabel,
   onReplaceParent,
+  stayOpenOnPick = false,
   labelledBy,
   id,
   className,
@@ -313,6 +343,12 @@ export function Menu({
    * phone). The parent hides itself while it is, so one panel shows at a time.
    */
   onReplaceParent?: (replacing: boolean) => void;
+  /**
+   * A picked value is reported and the menu stays open, its levels included, so
+   * several settings can be changed in one visit; an `action` row still closes
+   * it. Closing is left to Escape, an outside press and the trigger.
+   */
+  stayOpenOnPick?: boolean;
   labelledBy?: string;
   /** Ties this panel to the row that opened it, via that row's `aria-controls`. */
   id?: string;
@@ -520,7 +556,7 @@ export function Menu({
             )
           : top;
         const left = replace
-          ? replacingLeft(rects.holder, rect.width)
+          ? replacingLeft(rects, rect.width, nextTop, nextTop + rect.height)
           : beside.left;
         if (replace !== replacing) {
           setReplacing(replace);
@@ -669,7 +705,9 @@ export function Menu({
       return;
     }
     onSelect(item.value);
-    onClose();
+    if (!stayOpenOnPick || item.action === true) {
+      onClose();
+    }
   };
 
   /**
@@ -1085,6 +1123,7 @@ export function Menu({
           searchPlaceholder={submenuItem.submenuSearchPlaceholder}
           backLabel={submenuItem.label}
           onReplaceParent={handleReplaceParent}
+          stayOpenOnPick={stayOpenOnPick}
           side="right"
           anchor="viewport"
           triggerRef={submenuTriggerRef}

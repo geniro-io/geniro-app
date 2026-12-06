@@ -36,6 +36,8 @@ export interface PanelItem {
   checked?: boolean;
   disabled?: boolean;
   title?: string;
+  /** A command rather than a value ("Choose folder…"): it closes the panel even where picks keep it open. */
+  action?: boolean;
   /** `true` when the pointer or the keyboard focus enters the row, `false` when it leaves. */
   onActiveChange?: (active: boolean) => void;
   onSelect?: () => void;
@@ -51,6 +53,8 @@ export interface PanelSubmenu {
   /** Receives the value of a row picked anywhere in this level. */
   onSelect: (value: string) => void;
   searchPlaceholder?: string;
+  /** A pick here leaves the panel and this level open: a level of settings changed several at a time. */
+  stayOpen?: boolean;
 }
 
 export interface PanelSection {
@@ -81,6 +85,7 @@ export interface PanelPane {
 export function menuGroupsToSections(
   groups: MenuGroup[],
   onPick: (value: string) => void,
+  stayOpen = false,
 ): PanelSection[] {
   return groups.map((group) => ({
     ...(group.label === undefined ? {} : { label: group.label }),
@@ -93,16 +98,28 @@ export function menuGroupsToSections(
       ...(item.checked === undefined ? {} : { checked: item.checked }),
       ...(item.disabled === undefined ? {} : { disabled: item.disabled }),
       ...(item.title === undefined ? {} : { title: item.title }),
+      ...(item.action === true ? { action: true } : {}),
       ...(item.submenu === undefined
         ? { onSelect: () => onPick(item.value) }
         : {
             submenu: {
               groups: item.submenu,
               onSelect: onPick,
+              stayOpen,
             },
           }),
     })),
   }));
+}
+
+function isActionRow(groups: MenuGroup[], value: string): boolean {
+  return groups.some((group) =>
+    group.items.some(
+      (item) =>
+        (item.value === value && item.action === true) ||
+        (item.submenu !== undefined && isActionRow(item.submenu, value)),
+    ),
+  );
 }
 
 export const PANEL_HEADING_CLASS =
@@ -241,12 +258,18 @@ function PanelRowView({
           value={submenu.value}
           className={submenu.wide === true ? 'w-[270px]' : undefined}
           searchPlaceholder={submenu.searchPlaceholder}
+          stayOpenOnPick={submenu.stayOpen === true}
           side="right"
           anchor="viewport"
           triggerRef={ref}
           onSelect={(value) => {
             submenu.onSelect(value);
-            onPicked();
+            if (
+              submenu.stayOpen !== true ||
+              isActionRow(submenu.groups, value)
+            ) {
+              onPicked();
+            }
           }}
           onClose={onCloseSubmenu}
           onCloseSubmenu={onCloseSubmenu}
@@ -282,6 +305,35 @@ function PanelSectionView({
 }
 
 /**
+ * The levels a phone has drilled into, by row key, read from the panes as they
+ * are now so a level shows a pick made in it; a key no longer offered ends the path.
+ */
+function drillLevels(
+  panes: PanelPane[],
+  path: readonly string[],
+): { title: string; sections: PanelSection[]; stayOpen: boolean }[] {
+  const levels: {
+    title: string;
+    sections: PanelSection[];
+    stayOpen: boolean;
+  }[] = [];
+  let sections = panes.flatMap((pane) => pane.sections);
+  for (const key of path) {
+    const item = sections
+      .flatMap((section) => section.items)
+      .find((candidate) => candidate.key === key);
+    const sub = item?.submenu;
+    if (item === undefined || sub === undefined) {
+      break;
+    }
+    const stayOpen = sub.stayOpen === true;
+    sections = menuGroupsToSections(sub.groups, sub.onSelect, stayOpen);
+    levels.push({ title: item.label, sections, stayOpen });
+  }
+  return levels;
+}
+
+/**
  * A composer's floating panel: one or more panes of rows side by side, each row
  * committing a value or opening its second level. On a phone the same panes open
  * as a bottom sheet, one above the other, and a row with a second level drills
@@ -307,9 +359,7 @@ export function ComposerPanel({
 }): React.JSX.Element | null {
   const phone = useNarrowViewport();
   const [activeKey, setActiveKey] = React.useState<string | null>(null);
-  const [drill, setDrill] = React.useState<
-    { title: string; sections: PanelSection[] }[]
-  >([]);
+  const [drill, setDrill] = React.useState<readonly string[]>([]);
   const body = React.useRef<HTMLDivElement | null>(null);
   const hover = useRowHoverGrace();
 
@@ -339,7 +389,8 @@ export function ComposerPanel({
   };
 
   if (phone) {
-    const top = drill[drill.length - 1] ?? null;
+    const levels = drillLevels(panes, drill);
+    const top = levels[levels.length - 1] ?? null;
     const sections =
       top === null ? panes.flatMap((pane) => pane.sections) : top.sections;
     const search =
@@ -354,19 +405,16 @@ export function ComposerPanel({
         openKey={null}
         hover={hover}
         onOpen={() => {
-          const sub = item.submenu;
-          if (sub !== undefined) {
-            setDrill((stack) => [
-              ...stack,
-              {
-                title: item.label,
-                sections: menuGroupsToSections(sub.groups, sub.onSelect),
-              },
-            ]);
+          if (item.submenu !== undefined) {
+            setDrill([...drill.slice(0, levels.length), item.key]);
           }
         }}
         onCloseSubmenu={() => undefined}
-        onPicked={onClose}
+        onPicked={
+          top?.stayOpen === true && item.action !== true
+            ? () => undefined
+            : onClose
+        }
       />
     );
     return (
@@ -380,7 +428,7 @@ export function ComposerPanel({
               type="button"
               data-slot="composer-panel-back"
               className={cn(ROW_CLASS, 'text-muted-foreground')}
-              onClick={() => setDrill((stack) => stack.slice(0, -1))}>
+              onClick={() => setDrill(drill.slice(0, levels.length - 1))}>
               ‹ Back
             </button>
           )}

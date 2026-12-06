@@ -162,3 +162,77 @@ describe('MessageComposer one-line look', () => {
     ).toBe(true);
   });
 });
+
+describe('MessageComposer shelf and alert', () => {
+  function renderSlots(look: 'line' | 'thread'): HTMLElement {
+    host = document.createElement('div');
+    document.body.append(host);
+    root = createRoot(host);
+    act(() => {
+      root!.render(
+        <MessageComposer
+          look={look}
+          attachments={[
+            {
+              key: 'a1',
+              mediaType: 'image/png',
+              data: '',
+              preview: 'data:image/png;base64,',
+              name: 'shot.png',
+              owner: null,
+            },
+          ]}
+          onRemoveAttachment={() => {}}
+          onAttachFiles={() => {}}
+          onPasteImages={() => false}
+          textareaProps={{ 'aria-label': 'Message' }}
+          actions={<button type="button">Send</button>}
+          shelf={<span data-testid="shelf">chips</span>}
+          alert={<span data-testid="alert">failed</span>}>
+          <span />
+        </MessageComposer>,
+      );
+    });
+    return host;
+  }
+
+  const order = (el: HTMLElement, selectors: string[]): boolean =>
+    selectors.every((selector, index) => {
+      const next = selectors[index + 1];
+      return (
+        next === undefined ||
+        Boolean(
+          el
+            .querySelector(selector)!
+            .compareDocumentPosition(el.querySelector(next)!) &
+          Node.DOCUMENT_POSITION_FOLLOWING,
+        )
+      );
+    });
+
+  it('stacks pictures, chips, the alert, then the field in the line look', () => {
+    const el = renderSlots('line');
+    expect(
+      order(el, [
+        '[data-slot="staged-attachment"]',
+        '[data-testid="shelf"]',
+        '[data-testid="alert"]',
+        '[data-slot="composer-card"]',
+      ]),
+    ).toBe(true);
+    expect(
+      el.querySelector('[data-slot="composer-card"] [data-testid="alert"]'),
+    ).toBeNull();
+  });
+
+  it('puts the alert between the chips and the card in the thread look', () => {
+    const el = renderSlots('thread');
+    expect(
+      order(el, [
+        '[data-testid="shelf"]',
+        '[data-testid="alert"]',
+        '[data-slot="composer-card"]',
+      ]),
+    ).toBe(true);
+  });
+});

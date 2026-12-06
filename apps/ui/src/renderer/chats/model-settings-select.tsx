@@ -878,7 +878,7 @@ export function ModelSettingsSelect(
           panes={[
             {
               width: 248,
-              sections: menuGroupsToSections([{ items: rows }], pick),
+              sections: menuGroupsToSections([{ items: rows }], pick, true),
             },
           ]}
         />
@@ -903,6 +903,7 @@ export function ModelSettingsSelect(
       value={null}
       groups={[{ items: rows }]}
       onValueChange={pick}
+      stayOpenOnPick
     />
   );
 }

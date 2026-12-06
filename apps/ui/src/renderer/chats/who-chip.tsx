@@ -60,7 +60,7 @@ function toPanelItem(
     ...(row.checked === undefined ? {} : { checked: row.checked }),
     ...(row.submenu === undefined
       ? { onSelect: () => onPick(row.value) }
-      : { submenu: { groups: row.submenu, onSelect: onPick } }),
+      : { submenu: { groups: row.submenu, onSelect: onPick, stayOpen: true } }),
   };
 }
 
@@ -387,7 +387,11 @@ export function WhoChip({
             key: 'more-settings',
             label: 'More settings',
             icon: <SlidersHorizontal />,
-            submenu: { groups: [{ items: more }], onSelect: pick },
+            submenu: {
+              groups: [{ items: more }],
+              onSelect: pick,
+              stayOpen: true,
+            },
           },
         ],
       });

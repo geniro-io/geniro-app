@@ -363,7 +363,6 @@ describe('ModelSettingsSelect', () => {
     act(() => {
       submenuRow(el, 'at 60%')!.click();
     });
-    open(el);
     openAxis(el, 'Auto-compact');
     act(() => {
       submenuRow(el, 'off')!.click();
@@ -444,7 +443,6 @@ describe('ModelSettingsSelect', () => {
     });
     expect(chosen).toEqual([null]);
 
-    open(el);
     openAxis(el, 'Profile');
     act(() => {
       submenuRow(el, 'Choose config directory…')!.click();
@@ -453,6 +451,7 @@ describe('ModelSettingsSelect', () => {
     // run would change profile to the sentinel before the user chose anything.
     expect(browsed).toBe(1);
     expect(chosen).toEqual([null]);
+    expect(axisRows(el)).toEqual([]);
   });
 
   it('lists a NAMED profile even when it has never been picked', () => {
@@ -749,6 +748,35 @@ describe('ModelSettingsSelect', () => {
     expect(checkedUnder('Optimize For')).toEqual(['Cost']);
   });
 
+  it('keeps the panel and the open level up after a pick, so several settings change in one visit', () => {
+    const { el, picked, rerender } = render({
+      efforts: [
+        { id: 'low', label: 'low' },
+        { id: 'high', label: 'high' },
+      ],
+      effort: 'low',
+    });
+
+    open(el);
+    openAxis(el, 'Effort');
+    act(() => {
+      submenuRow(el, 'high')!.click();
+    });
+    rerender({ effort: 'high' });
+
+    expect(picked).toEqual([['effort', 'high']]);
+    expect(trigger(el).getAttribute('aria-expanded')).toBe('true');
+    expect(axisRow(el, 'Effort')?.textContent).toContain('high');
+    expect(submenuRow(el, 'high')?.getAttribute('aria-selected')).toBe('true');
+
+    act(() => {
+      document.body.dispatchEvent(
+        new MouseEvent('mousedown', { bubbles: true }),
+      );
+    });
+    expect(axisRows(el)).toEqual([]);
+  });
+
   it('routes a pick to the axis it came from, and null for the default row', () => {
     const { el, picked } = render({
       efforts: [{ id: 'high', label: 'high' }],
@@ -760,12 +788,17 @@ describe('ModelSettingsSelect', () => {
     act(() => {
       submenuRows(el)[0]!.click();
     });
-    open(el);
+    expect(axisRows(el)).toEqual(['Effort', 'Optimize For', 'Model']);
+    expect(submenuRows(el).map((row) => row.textContent)).toEqual([
+      'Intelligence',
+      'Balance',
+      'Cost',
+      'model default',
+    ]);
     openAxis(el, 'Effort');
     act(() => {
       submenuRows(el).at(-1)!.click();
     });
-    open(el);
     openAxis(el, 'Model');
     act(() => {
       submenuRows(el)[1]!.click();
@@ -791,7 +824,6 @@ describe('ModelSettingsSelect', () => {
       submenuRow(el, 'Claude Opus 5')!.click();
     });
     rerender({ model: null });
-    open(el);
     openAxis(el, 'Model');
     act(() => {
       submenuRow(el, 'default model')!.click();
@@ -799,7 +831,6 @@ describe('ModelSettingsSelect', () => {
     expect(picked).toEqual([]);
 
     // A DIFFERENT row is still a change.
-    open(el);
     openAxis(el, 'Model');
     act(() => {
       submenuRow(el, 'Auto')!.click();

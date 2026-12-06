@@ -71,6 +71,7 @@ export function Select({
   'aria-label': ariaLabel,
   side,
   align,
+  stayOpenOnPick = false,
 }: {
   groups: MenuGroup[];
   value: string | null;
@@ -115,6 +116,8 @@ export function Select({
   'aria-label'?: string;
   side?: 'top' | 'bottom';
   align?: 'start' | 'end';
+  /** See `Menu`'s `stayOpenOnPick`: for a picker holding several settings at once. */
+  stayOpenOnPick?: boolean;
 } & VariantProps<typeof triggerVariants>): React.JSX.Element {
   const [open, setOpen] = React.useState(false);
   const ghost = variant === 'ghost';
@@ -197,6 +200,7 @@ export function Select({
         align={align}
         triggerRef={triggerRef}
         labelledBy={id}
+        stayOpenOnPick={stayOpenOnPick}
         onSelect={onValueChange}
         onClose={() => setOpen(false)}
       />

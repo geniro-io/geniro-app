@@ -305,9 +305,14 @@ function button(label: string): HTMLButtonElement {
   return found;
 }
 
-function checkbox(): HTMLInputElement | null {
-  return document.body.querySelector<HTMLInputElement>(
-    'input[type="checkbox"]',
+function checkbox(): HTMLButtonElement | null {
+  return document.body.querySelector<HTMLButtonElement>('[role="checkbox"]');
+}
+
+function lessonsLine(): string | null {
+  return (
+    document.body.querySelector('[data-slot="archive-lessons-typical"]')
+      ?.textContent ?? null
   );
 }
 
@@ -443,27 +448,25 @@ describe('ArchiveThreadDialog', () => {
     expect(document.body.textContent).toContain('Extract lessons first');
   });
 
-  it('keeps the lessons row in place, disabled and unchecked, when the thread has no signals or the read failed', () => {
+  it('says there is nothing to extract in one line, with no dead box, when the thread has no signals or the read failed', () => {
     renderDialog({ lessons: { ...LESSONS, signals: 0 }, extractLessons: true });
-    expect(checkbox()!.disabled).toBe(true);
-    expect(checkbox()!.checked).toBe(false);
-    expect(document.body.textContent).toContain(
-      'No lessons to extract from this thread',
-    );
+    expect(checkbox()).toBeNull();
+    expect(lessonsLine()).toBe('No lessons to extract from this thread');
 
     renderDialog({ lessons: null });
-    expect(checkbox()!.disabled).toBe(true);
-    expect(document.body.textContent).toContain(
-      'No lessons to extract from this thread',
-    );
+    expect(checkbox()).toBeNull();
+    expect(lessonsLine()).toBe('No lessons to extract from this thread');
   });
 
-  it('draws the lessons row at once while its estimate is pending, with the checking line', () => {
+  it('draws the checking line with a spinner, and no box, while the estimate is pending', () => {
     renderDialog({ lessonsState: { state: 'checking' } });
-    expect(checkbox()!.disabled).toBe(true);
-    expect(document.body.textContent).toContain(
-      'Checking this thread for lessons…',
-    );
+    expect(checkbox()).toBeNull();
+    expect(lessonsLine()).toBe('Checking this thread for lessons…');
+    expect(
+      document.body.querySelector(
+        '[data-slot="archive-lessons-typical"] svg[aria-hidden="true"]',
+      ),
+    ).not.toBeNull();
   });
 
   it('draws no lessons row when no estimate will come', () => {
@@ -473,22 +476,24 @@ describe('ArchiveThreadDialog', () => {
     ).toBeNull();
   });
 
-  it('lays the box and its title on one centred grid row, with the hint alone under the title', () => {
-    renderDialog({ lessons: LESSONS, lessonModel: 'Haiku 5.5' });
+  it('puts the title and the hint inside the box, so a press on either toggles it', () => {
+    const onExtractLessonsChange = vi.fn();
+    renderDialog({
+      lessons: LESSONS,
+      lessonModel: 'Haiku 5.5',
+      extractLessons: true,
+      onExtractLessonsChange,
+    });
 
-    const row = document.body.querySelector<HTMLLabelElement>(
-      '[data-slot="archive-extract-lessons"]',
+    const box = checkbox()!;
+    expect(box.getAttribute('aria-checked')).toBe('true');
+    const hint = box.querySelector<HTMLElement>(
+      '[data-slot="checkbox-description"]',
     )!;
-    expect(row.className).toContain('grid-cols-[auto_1fr]');
-    expect(row.className).toContain('items-center');
-    expect(row.className).not.toContain('items-start');
-    const [box, title, hint] = [...row.children];
-    expect(box).toBe(checkbox());
-    expect(box!.className).not.toContain('mt-0.5');
-    expect(title!.textContent).toBe('Extract lessons first');
-    expect(hint!.getAttribute('data-slot')).toBe('archive-lessons-typical');
-    expect(hint!.className).toContain('col-start-2');
-    expect(row.children).toHaveLength(3);
+    expect(hint.textContent).toBe('Usually ~$0.13 and ~2m on Haiku 5.5');
+
+    act(() => hint.click());
+    expect(onExtractLessonsChange).toHaveBeenCalledWith(false);
   });
 
   it('shows one short line of what finished runs typically cost and took', () => {
@@ -498,7 +503,7 @@ describe('ArchiveThreadDialog', () => {
       '[data-slot="archive-extract-lessons"]',
     )!;
     expect(
-      row.querySelector('[data-slot="archive-lessons-typical"]')?.textContent,
+      row.querySelector('[data-slot="checkbox-description"]')?.textContent,
     ).toBe('Usually ~$0.13 and ~2m on Haiku 5.5');
     expect(row.textContent).toBe(
       'Extract lessons firstUsually ~$0.13 and ~2m on Haiku 5.5',
@@ -522,7 +527,7 @@ describe('ArchiveThreadDialog', () => {
     renderDialog({ lessons: { ...LESSONS, typical: null } });
 
     expect(
-      document.body.querySelector('[data-slot="archive-lessons-typical"]')
+      document.body.querySelector('[data-slot="checkbox-description"]')
         ?.textContent,
     ).toBe('Cost not measured yet');
   });
@@ -635,7 +640,7 @@ describe('useArchiveThread', () => {
     });
     await openDialog();
 
-    expect(checkbox()!.disabled).toBe(true);
+    expect(checkbox()).toBeNull();
     expect(document.body.textContent).toContain(
       'Checking this thread for lessons…',
     );
@@ -644,7 +649,7 @@ describe('useArchiveThread', () => {
       answer({ ...LESSONS, signals: 0 });
     });
 
-    expect(checkbox()!.disabled).toBe(true);
+    expect(checkbox()).toBeNull();
     expect(document.body.textContent).toContain(
       'No lessons to extract from this thread',
     );

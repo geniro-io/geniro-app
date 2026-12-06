@@ -913,7 +913,6 @@ describe('Memory', () => {
     await press(triggers()[1]!);
     await pick('Model');
     await pick('GPT-5.4');
-    await press(triggers()[1]!);
     await pick('Effort');
     await pick('high');
     await press(button(document.body, 'Sort 1 note'));

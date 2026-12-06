@@ -215,3 +215,25 @@ describe('Radio', () => {
     expect(onSelect).toHaveBeenCalledTimes(1);
   });
 });
+
+describe('Checkbox description', () => {
+  it('toggles from a press on the description line, which sits inside the checkbox', () => {
+    const onCheckedChange = vi.fn();
+    const el = render(
+      <Checkbox
+        checked={false}
+        onCheckedChange={onCheckedChange}
+        label="Extract lessons first"
+        description="Usually ~$0.13"
+      />,
+    );
+    const description = el.querySelector<HTMLElement>(
+      '[data-slot="checkbox-description"]',
+    )!;
+
+    expect(checkboxOf(el).contains(description)).toBe(true);
+    act(() => description.click());
+
+    expect(onCheckedChange).toHaveBeenCalledWith(true);
+  });
+});

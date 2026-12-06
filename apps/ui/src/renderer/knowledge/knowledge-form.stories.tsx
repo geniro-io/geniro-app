@@ -1,6 +1,6 @@
 import type { Meta, StoryObj } from '@storybook/react-vite';
-import { useState } from 'react';
 
+import { useOwnLiveValue } from '../components/live-value';
 import { KnowledgeForm, type KnowledgeFormValue } from './knowledge-form';
 
 const VALUE: KnowledgeFormValue = {
@@ -20,16 +20,16 @@ const PLACES = [
 function Stateful(
   props: Omit<
     React.ComponentProps<typeof KnowledgeForm>,
-    'value' | 'onChange'
+    'draft' | 'onEdit'
   > & {
     initial: KnowledgeFormValue;
   },
 ): React.JSX.Element {
   const { initial, ...rest } = props;
-  const [value, setValue] = useState(initial);
+  const draft = useOwnLiveValue(initial);
   return (
     <div className="max-w-[860px] p-[24px]">
-      <KnowledgeForm {...rest} value={value} onChange={setValue} />
+      <KnowledgeForm {...rest} draft={draft} onEdit={() => {}} />
     </div>
   );
 }

@@ -10,6 +10,7 @@ import type {
 import { ConfirmDialog } from '../components/confirm-dialog';
 import { EmptyState } from '../components/empty-state';
 import { ErrorBanner } from '../components/error-banner';
+import { useLiveValueFact, useOwnLiveValue } from '../components/live-value';
 import { PageHeader } from '../components/page-header';
 import { Button } from '../components/ui/button';
 import { Skeleton } from '../components/ui/skeleton';
@@ -30,6 +31,8 @@ import {
   KnowledgeDocumentView,
 } from './knowledge-document-view';
 import {
+  clearErrors,
+  FormHandle,
   type KnowledgeFieldErrors,
   KnowledgeForm,
   type KnowledgeFormValue,
@@ -134,7 +137,7 @@ export function Knowledge({
   );
   const [tab, setTab] = useState<DocumentTab>('document');
   const [mode, setMode] = useState<Mode>('read');
-  const [form, setForm] = useState<KnowledgeFormValue>(EMPTY_FORM);
+  const form = useOwnLiveValue<KnowledgeFormValue>(EMPTY_FORM);
   const [formErrors, setFormErrors] = useState<KnowledgeFieldErrors>({});
   const [stale, setStale] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -209,7 +212,11 @@ export function Knowledge({
     [loadDocument, fail],
   );
 
-  const dirty = mode !== 'read' && !sameForm(form, startForm.current);
+  const dirty = useLiveValueFact(
+    form,
+    (value) => mode !== 'read' && !sameForm(value, startForm.current),
+  );
+  const formPlace = useLiveValueFact(form, (value) => value.place);
 
   const openRow = useLatestCallback(
     (head: { id: string }) => {
@@ -306,7 +313,7 @@ export function Knowledge({
     const begin = (): void => {
       closeDocument();
       setNotice(null);
-      setForm(next);
+      form.set(next);
       startForm.current = next;
       setMode('new');
     };
@@ -326,7 +333,7 @@ export function Knowledge({
       place: open.place,
     };
     setNotice(null);
-    setForm(next);
+    form.set(next);
     startForm.current = next;
     setFormErrors({});
     setStale(false);
@@ -356,13 +363,14 @@ export function Knowledge({
     }
     setBusy(true);
     try {
+      const value = form.get();
       const made = await apis.knowledge.createKnowledge({
         createKnowledgeDto: {
-          place: form.place,
-          title: form.title,
-          whenToRead: form.whenToRead,
-          body: form.body,
-          handle: form.handle.trim().length > 0 ? form.handle : undefined,
+          place: value.place,
+          title: value.title,
+          whenToRead: value.whenToRead,
+          body: value.body,
+          handle: value.handle.trim().length > 0 ? value.handle : undefined,
         },
       });
       await openDocument(made.id);
@@ -380,14 +388,15 @@ export function Knowledge({
     }
     setBusy(true);
     try {
+      const value = form.get();
       const saved = await apis.knowledge.updateKnowledge({
         id: document.id,
         updateKnowledgeDto: {
           rev: document.rev,
-          title: form.title,
-          whenToRead: form.whenToRead,
-          body: form.body,
-          handle: form.handle,
+          title: value.title,
+          whenToRead: value.whenToRead,
+          body: value.body,
+          handle: value.handle,
         },
       });
       await openDocument(saved.id);
@@ -560,15 +569,15 @@ export function Knowledge({
       <>
         <KnowledgeEditHead
           title={isNew ? 'New document' : (document?.title ?? '')}
-          place={placeOf(form.place)}
-          placeKey={form.place}
-          placeName={nameOf(form.place)}
+          place={placeOf(formPlace)}
+          placeKey={formPlace}
+          placeName={nameOf(formPlace)}
           phone={phone}
           stale={stale}
           busy={busy}
           formId={formId}
           isNew={isNew}
-          handle={form.handle}
+          handle={<FormHandle draft={form} />}
           listToggle={listToggle}
           onCancel={cancelForm}
           onReload={() => void reloadStale()}
@@ -578,14 +587,11 @@ export function Knowledge({
             {banners}
             <KnowledgeForm
               formId={formId}
-              value={form}
+              draft={form}
               places={places}
               isNew={isNew}
               errors={formErrors}
-              onChange={(value) => {
-                setFormErrors({});
-                setForm(value);
-              }}
+              onEdit={() => setFormErrors(clearErrors)}
               onSubmit={() => void (isNew ? create() : save())}
             />
           </div>

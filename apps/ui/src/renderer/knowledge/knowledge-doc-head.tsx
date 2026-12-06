@@ -291,7 +291,7 @@ export function KnowledgeEditHead({
   /** The `id` of the form Save submits. */
   formId: string;
   isNew: boolean;
-  handle: string;
+  handle: React.ReactNode;
   listToggle: ListToggle | null;
   onCancel: () => void;
   onReload: () => void;

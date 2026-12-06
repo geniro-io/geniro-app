@@ -4,9 +4,14 @@ import { useEffect, useState } from 'react';
 import { type CliKind, MAX_CONFIG_PROFILE_NAME } from '../../shared/contracts';
 import { Field } from '../components/field';
 import { HelpHint } from '../components/help-hint';
+import { LiveInput } from '../components/live-text-fields';
+import {
+  type LiveValue,
+  useLiveValueFact,
+  useOwnLiveValue,
+} from '../components/live-value';
 import { Button } from '../components/ui/button';
 import { Dialog } from '../components/ui/dialog';
-import { Input } from '../components/ui/input';
 import { OptionList } from '../components/ui/option-list';
 import {
   collectMcpServerChoices,
@@ -50,7 +55,7 @@ export function NewConfigProfileDialog({
   onCreate: (request: NewConfigProfileRequest) => Promise<void>;
   onClose: () => void;
 }): React.JSX.Element {
-  const [name, setName] = useState('');
+  const name = useOwnLiveValue('');
   const [listing, setListing] = useState<ServerListing>({ state: 'loading' });
   const [picked, setPicked] = useState<readonly string[]>([]);
   const [creating, setCreating] = useState(false);
@@ -60,7 +65,7 @@ export function NewConfigProfileDialog({
     if (!open) {
       return;
     }
-    setName('');
+    name.set('');
     setPicked([]);
     setError(null);
     setCreating(false);
@@ -74,12 +79,12 @@ export function NewConfigProfileDialog({
     return () => {
       live = false;
     };
-  }, [open, sources, readSource]);
+  }, [open, sources, readSource, name]);
 
-  const trimmed = name.trim();
   const choices = listing.state === 'ready' ? listing.choices : [];
 
   const submit = async (): Promise<void> => {
+    const trimmed = name.get().trim();
     if (trimmed === '' || creating) {
       return;
     }
@@ -120,12 +125,11 @@ export function NewConfigProfileDialog({
           label="Name"
           htmlFor="new-config-profile-name"
           help="Only for you: the name this configuration shows under when you pick it for a chat or a team member. You can rename it later.">
-          <Input
+          <LiveInput
             id="new-config-profile-name"
-            value={name}
+            text={name}
             maxLength={MAX_CONFIG_PROFILE_NAME}
             placeholder="Work, Personal, Client…"
-            onChange={(event) => setName(event.target.value)}
           />
         </Field>
         <div className="flex flex-col gap-1.5">
@@ -203,19 +207,34 @@ export function NewConfigProfileDialog({
             onClick={onClose}>
             Cancel
           </Button>
-          <Button
-            type="submit"
-            disabled={trimmed === '' || creating}
-            title={`Makes the folder, copies the ticked MCP servers into it, then opens the ${agent} sign-in there in your browser.`}>
-            {creating ? (
-              <Loader2 aria-hidden="true" className="size-3.5 animate-spin" />
-            ) : (
-              <LogIn aria-hidden="true" className="size-3.5" />
-            )}
-            {creating ? 'Creating…' : 'Create and sign in'}
-          </Button>
+          <CreateButton agent={agent} name={name} creating={creating} />
         </div>
       </form>
     </Dialog>
+  );
+}
+
+function CreateButton({
+  agent,
+  name,
+  creating,
+}: {
+  agent: CliKind;
+  name: LiveValue<string>;
+  creating: boolean;
+}): React.JSX.Element {
+  const empty = useLiveValueFact(name, (text) => text.trim() === '');
+  return (
+    <Button
+      type="submit"
+      disabled={empty || creating}
+      title={`Makes the folder, copies the ticked MCP servers into it, then opens the ${agent} sign-in there in your browser.`}>
+      {creating ? (
+        <Loader2 aria-hidden="true" className="size-3.5 animate-spin" />
+      ) : (
+        <LogIn aria-hidden="true" className="size-3.5" />
+      )}
+      {creating ? 'Creating…' : 'Create and sign in'}
+    </Button>
   );
 }

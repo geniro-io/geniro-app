@@ -8,10 +8,15 @@ import {
   MIN_KEPT_SESSION_IDLE_MINUTES,
   REPLY_LANGUAGE_MAX_LENGTH,
 } from '../../shared/contracts';
-import { ExpandableTextarea } from '../components/expandable-textarea';
+import { LiveExpandableTextarea } from '../components/expandable-textarea';
+import { LiveInput } from '../components/live-text-fields';
+import {
+  type LiveValue,
+  useLiveValueFact,
+  useOwnLiveValue,
+} from '../components/live-value';
 import { SettingsGroup, SettingsGroups } from '../components/settings-group';
 import { SettingsPanel } from '../components/settings-panel';
-import { Input } from '../components/ui/input';
 import { SegmentedControl } from '../components/ui/segmented-control';
 import { Select } from '../components/ui/select';
 import { Skeleton } from '../components/ui/skeleton';
@@ -50,15 +55,15 @@ export function OnboardingSettings({
   enqueue: SettingsWriteQueue;
   onError: (message: string) => void;
 }): React.JSX.Element {
-  const [replyLanguage, setReplyLanguage] = useState('');
-  const [instructions, setInstructions] = useState('');
+  const replyLanguage = useOwnLiveValue('');
+  const instructions = useOwnLiveValue('');
   const [remoteReason, setRemoteReason] = useState<string | null>(null);
   const { settings, write } = useStepSettings({
     enqueue,
     onError,
     onLoaded: (loaded) => {
-      setReplyLanguage(loaded.replyLanguage ?? '');
-      setInstructions(loaded.customInstructions ?? '');
+      replyLanguage.set(loaded.replyLanguage ?? '');
+      instructions.set(loaded.customInstructions ?? '');
     },
   });
 
@@ -83,8 +88,6 @@ export function OnboardingSettings({
   }
 
   const memoryOn = settings.memory.enabled;
-  const languageValid = isReplyLanguage(replyLanguage);
-  const language = replyLanguage.trim();
 
   return (
     <div className="flex flex-col gap-[12px]">
@@ -220,59 +223,16 @@ export function OnboardingSettings({
 
         <SettingsGroup title="How agents answer you">
           <SettingsPanel>
-            <StepRow
-              entry={INSTRUCTIONS_SETTINGS.replyLanguage}
-              htmlFor="onboarding-reply-language"
-              error={
-                languageValid
-                  ? null
-                  : 'Contains a line break or an invisible character — not saved.'
-              }>
-              <Input
-                id="onboarding-reply-language"
-                className="w-[150px]"
-                value={replyLanguage}
-                maxLength={REPLY_LANGUAGE_MAX_LENGTH}
-                placeholder="e.g. Russian"
-                aria-invalid={languageValid ? undefined : true}
-                onChange={(event) => setReplyLanguage(event.target.value)}
-                onBlur={() => {
-                  if (
-                    languageValid &&
-                    language !== (settings.replyLanguage ?? '')
-                  ) {
-                    setReplyLanguage(language);
-                    void write({ replyLanguage: language });
-                  }
-                }}
-              />
-            </StepRow>
-            <StepRow
-              entry={INSTRUCTIONS_SETTINGS.customInstructions}
-              htmlFor="onboarding-custom-instructions"
-              layout="block"
-              error={
-                hasControlCharacters(instructions)
-                  ? 'Contains invisible control characters — not saved.'
-                  : null
-              }>
-              <ExpandableTextarea
-                id="onboarding-custom-instructions"
-                title={INSTRUCTIONS_SETTINGS.customInstructions.label}
-                value={instructions}
-                rows={2}
-                placeholder="e.g. Prefer small diffs. Answer briefly."
-                onChange={setInstructions}
-                onBlur={() => {
-                  if (
-                    !hasControlCharacters(instructions) &&
-                    instructions !== (settings.customInstructions ?? '')
-                  ) {
-                    void write({ customInstructions: instructions });
-                  }
-                }}
-              />
-            </StepRow>
+            <ReplyLanguageRow
+              text={replyLanguage}
+              saved={settings.replyLanguage ?? ''}
+              write={write}
+            />
+            <InstructionsRow
+              text={instructions}
+              saved={settings.customInstructions ?? ''}
+              write={write}
+            />
           </SettingsPanel>
         </SettingsGroup>
 
@@ -333,5 +293,80 @@ export function OnboardingSettings({
         Everything here is also in Settings.
       </p>
     </div>
+  );
+}
+
+function ReplyLanguageRow({
+  text,
+  saved,
+  write,
+}: {
+  text: LiveValue<string>;
+  saved: string;
+  write: ReturnType<typeof useStepSettings>['write'];
+}): React.JSX.Element {
+  const valid = useLiveValueFact(text, (value) => isReplyLanguage(value));
+  return (
+    <StepRow
+      entry={INSTRUCTIONS_SETTINGS.replyLanguage}
+      htmlFor="onboarding-reply-language"
+      error={
+        valid
+          ? null
+          : 'Contains a line break or an invisible character — not saved.'
+      }>
+      <LiveInput
+        id="onboarding-reply-language"
+        className="w-[150px]"
+        text={text}
+        maxLength={REPLY_LANGUAGE_MAX_LENGTH}
+        placeholder="e.g. Russian"
+        aria-invalid={valid ? undefined : true}
+        onBlur={() => {
+          const language = text.get().trim();
+          if (isReplyLanguage(text.get()) && language !== saved) {
+            text.set(language);
+            void write({ replyLanguage: language });
+          }
+        }}
+      />
+    </StepRow>
+  );
+}
+
+function InstructionsRow({
+  text,
+  saved,
+  write,
+}: {
+  text: LiveValue<string>;
+  saved: string;
+  write: ReturnType<typeof useStepSettings>['write'];
+}): React.JSX.Element {
+  const invalid = useLiveValueFact(text, (value) =>
+    hasControlCharacters(value),
+  );
+  return (
+    <StepRow
+      entry={INSTRUCTIONS_SETTINGS.customInstructions}
+      htmlFor="onboarding-custom-instructions"
+      layout="block"
+      error={
+        invalid ? 'Contains invisible control characters — not saved.' : null
+      }>
+      <LiveExpandableTextarea
+        id="onboarding-custom-instructions"
+        title={INSTRUCTIONS_SETTINGS.customInstructions.label}
+        text={text}
+        rows={2}
+        placeholder="e.g. Prefer small diffs. Answer briefly."
+        onBlur={() => {
+          const value = text.get();
+          if (!hasControlCharacters(value) && value !== saved) {
+            void write({ customInstructions: value });
+          }
+        }}
+      />
+    </StepRow>
   );
 }

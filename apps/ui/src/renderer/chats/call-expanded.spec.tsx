@@ -467,7 +467,7 @@ describe('the latest steps of a working call', () => {
     expect(lines()[0]?.kind).toBe('tool');
   });
 
-  it('keeps each step on one line that fades at its end instead of wrapping', async () => {
+  it('keeps each step on one line cut with an ellipsis, never wrapping or fading', async () => {
     const { host } = hostWith([
       inCall(
         item(
@@ -480,9 +480,8 @@ describe('the latest steps of a working call', () => {
     await openWith(host);
 
     const text = container.querySelector('[data-slot="call-step-text"]')!;
-    expect(text.className).toContain('whitespace-nowrap');
-    expect(text.className).toContain('overflow-hidden');
-    expect(text.className).toContain('mask-image');
+    expect(text.className).toContain('truncate');
+    expect(text.className).not.toContain('mask-image');
   });
 
   it('takes a new step of the callee off the socket, dropping the oldest, and ignores results and a sub-agent’s rows', async () => {

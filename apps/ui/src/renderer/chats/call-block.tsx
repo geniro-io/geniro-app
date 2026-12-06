@@ -984,6 +984,9 @@ export function CallActivityBlock({
   );
 }
 
+/** In a call row's muted line the callee's role gives way before the words saying what the call does. */
+const ROLE_YIELDS_FIRST = 'flex min-w-0 shrink-[100] overflow-hidden';
+
 /** One call as a row of the team activity block; see {@link CallActivityBlock}. */
 const CallRow = memo(function CallRow({
   block,
@@ -1016,7 +1019,6 @@ const CallRow = memo(function CallRow({
     block.calleeMemberId === null
       ? null
       : (nodes?.get(block.calleeMemberId)?.role ?? null);
-  const memberLine = roleOf === null ? callee : `${callee} · ${roleOf}`;
   const baseToggleLabel = caller ? `${identityText} call` : `Call to ${callee}`;
   const toggleLabel = block.title
     ? `${block.title} — ${baseToggleLabel}`
@@ -1119,19 +1121,27 @@ const CallRow = memo(function CallRow({
   const hasWords = lineWords !== null && lineWords !== '';
   const words =
     (pending && !folded.open) || (folded.open && status === 'running') ? (
-      <span
-        data-slot="block-summary"
-        className="inline-flex max-w-full min-w-0 items-center align-bottom">
+      <span data-slot="block-summary" className="flex min-w-0 items-center">
         <BlockPendingLine clamp="one">{pendingLine}</BlockPendingLine>
       </span>
     ) : (
-      <span data-slot="block-summary" className="truncate">
+      <span data-slot="block-summary" className="min-w-0 truncate">
         {lineWords ?? ''}
       </span>
     );
   const detailParts: React.ReactNode[] = [
-    <span key="identity" data-slot="call-identity">
-      {memberLine}
+    <span key="identity" data-slot="call-identity" className="contents">
+      <span
+        data-slot="call-identity-name"
+        className="max-w-[45%] shrink-0 truncate">
+        {callee}
+      </span>
+      {roleOf === null ? null : (
+        <span data-slot="call-identity-role" className={ROLE_YIELDS_FIRST}>
+          <span className="shrink-0 whitespace-pre"> · </span>
+          <span className="min-w-0 truncate">{roleOf}</span>
+        </span>
+      )}
     </span>,
     hasWords ? words : null,
     block.poolHandOff !== undefined &&
@@ -1140,21 +1150,29 @@ const CallRow = memo(function CallRow({
         key="handoff"
         data-slot="call-pool-handoff"
         title={block.poolHandOff.message}
-        className="truncate">
+        className="min-w-0 truncate">
         {block.poolHandOff.message}
       </span>
     ) : null,
     heldMark,
     stalledMark,
   ];
-  const detail = detailParts
-    .filter((part) => part !== null)
-    .map((part, index) => (
-      <Fragment key={index}>
-        {index === 0 ? null : index === 1 && hasWords ? ' — ' : ' · '}
-        {part}
-      </Fragment>
-    ));
+  const detail = (
+    <span data-slot="call-detail" className="flex min-w-0 items-center">
+      {detailParts
+        .filter((part) => part !== null)
+        .map((part, index) => (
+          <Fragment key={index}>
+            {index === 0 ? null : (
+              <span className="shrink-0 whitespace-pre">
+                {index === 1 && hasWords ? ' — ' : ' · '}
+              </span>
+            )}
+            {part}
+          </Fragment>
+        ))}
+    </span>
+  );
   return (
     <WorkRow
       data-role="call-block"

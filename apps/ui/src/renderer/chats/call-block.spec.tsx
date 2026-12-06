@@ -2003,6 +2003,47 @@ describe('CallBlock', () => {
     expect(openLine?.textContent).toContain(`is running ${longCommand}`);
   });
 
+  it('keeps a running callee’s status in view on a narrow row: its role gives way first', () => {
+    // jsdom computes no layout, so the classes deciding who shrinks are the observable.
+    const block = groupTranscript([
+      item(
+        'call_started',
+        { callId: 'call-1', calleeNodeId: 'poet', message: 'Review it.' },
+        'orch',
+      ),
+      item(
+        'status',
+        { status: 'running', nodeId: 'poet', callId: 'call-1' },
+        'poet',
+      ),
+      item(
+        'tool_call',
+        { id: 'tool-1', name: 'Bash', callId: 'call-1' },
+        'poet',
+      ),
+    ])[0] as CallBlockEntry;
+    const nodes = new Map<string, TranscriptNodeMeta>([
+      ...NODES,
+      ['poet', { name: 'Poet', kind: 'agent', role: 'Writes the verses' }],
+    ]);
+    act(() => root.render(<CallBlock block={block} nodes={nodes} />));
+
+    const detail = container.querySelector('[data-slot="call-detail"]');
+    expect(detail?.className).toContain('flex');
+    expect(detail?.textContent).toBe(
+      'Poet · Writes the verses — Poet is running Bash',
+    );
+    const name = detail?.querySelector('[data-slot="call-identity-name"]');
+    expect(name?.className).toContain('shrink-0');
+    expect(name?.className).toContain('max-w-[45%]');
+    const role = detail?.querySelector('[data-slot="call-identity-role"]');
+    expect(role?.className).toContain('shrink-[100]');
+    expect(role?.className).toContain('overflow-hidden');
+    const words = detail?.querySelector('[data-slot="block-summary"]');
+    expect(words?.className).toContain('min-w-0');
+    expect(words?.className).not.toMatch(/shrink-\[/);
+  });
+
   it('opens the CALLEE conversation’s full readout from the footer ring — plan limits included', async () => {
     // REPORTED as "when hovering to context in footer - i wanna see full
     // details with subscription and so on, same as in main chat": the ring was
@@ -3522,12 +3563,13 @@ describe('a call’s figures in the team activity header', () => {
   const textOf = (root: Element | null, slot: string): string | undefined =>
     root?.querySelector(`[data-slot="${slot}"]`)?.textContent ?? undefined;
 
-  it('draws each call row’s own figures beside its state, outside its toggle', () => {
+  it('draws each call row’s own figures beside its state, outside its toggle, running rows included', () => {
     renderCalls(
       callsOf([
         { callId: 'call-1', status: 'running' },
         { callId: 'call-2', status: 'running' },
         { callId: 'call-3', status: 'completed' },
+        { callId: 'call-4', status: 'completed' },
       ]),
       {
         'call-1': {
@@ -3536,10 +3578,11 @@ describe('a call’s figures in the team activity header', () => {
           spend: { tokens: null, costUsd: 0.4 },
           clocks: [clock({ runningSince: NOW - 90_000 })],
         },
+        // A first turn still going: nothing recorded yet, only the live reading.
         'call-2': {
           contextTokens: 80_000,
           contextWindowTokens: 200_000,
-          spend: { tokens: null, costUsd: 0.7 },
+          liveCost: { costUsd: 0.7, estimatedCostUsd: null },
           clocks: [clock({ runningSince: NOW - 30_000 })],
         },
         'call-3': {
@@ -3548,13 +3591,19 @@ describe('a call’s figures in the team activity header', () => {
           spend: { tokens: null, costUsd: 0.05 },
           clocks: [clock({ closedMs: 5_000 })],
         },
+        'call-4': {
+          contextTokens: 120_000,
+          contextWindowTokens: 1_000_000,
+          spend: { tokens: null, costUsd: 1.25 },
+          clocks: [clock({ closedMs: 125_000 })],
+        },
       },
     );
 
     const figures = [
       ...container.querySelectorAll('[data-slot="work-row-figures"]'),
     ];
-    expect(figures).toHaveLength(3);
+    expect(figures).toHaveLength(4);
     const read = (cell: Element): string[] => [
       textOf(cell, 'call-summary-tokens') ?? '',
       textOf(cell, 'call-summary-cost') ?? '',
@@ -3564,6 +3613,7 @@ describe('a call’s figures in the team activity header', () => {
       ['50k / 200k', '$0.40', '1m 30s'],
       ['80k / 200k', '$0.70', '30s'],
       ['10k / 200k', '$0.05', '5s'],
+      ['120k / 1M', '$1.25', '2m 5s'],
     ]);
     for (const cell of figures) {
       expect(rowFiguresOf(cell)).not.toBeNull();
@@ -3768,6 +3818,29 @@ describe('a call’s figures in the team activity header', () => {
         '[data-slot="work-row-figures"] [data-slot="call-summary-tokens"]',
       )?.textContent,
     ).toBe('50k / 200k');
+  });
+
+  it('draws no context or spend on a running row nothing has measured, beside a running row that has', () => {
+    renderCalls(
+      callsOf([
+        { callId: 'call-1', status: 'running' },
+        { callId: 'call-2', status: 'running' },
+      ]),
+      {
+        'call-1': {
+          contextTokens: 50_000,
+          contextWindowTokens: 200_000,
+          liveCost: { costUsd: 0.3, estimatedCostUsd: null },
+        },
+      },
+    );
+
+    const rows = [...container.querySelectorAll('[data-role="call-block"]')];
+    expect(rows).toHaveLength(2);
+    expect(textOf(rows[0]!, 'call-summary-tokens')).toBe('50k / 200k');
+    expect(textOf(rows[0]!, 'call-summary-cost')).toBe('$0.30');
+    expect(textOf(rows[1]!, 'call-summary-tokens')).toBeUndefined();
+    expect(textOf(rows[1]!, 'call-summary-cost')).toBeUndefined();
   });
 
   it('draws no row figures when nothing measured the callee', () => {

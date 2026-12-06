@@ -158,9 +158,7 @@ const CallStepLine = memo(function CallStepLine({
     <li data-slot="call-step" data-kind={step.kind} title={whole}>
       <Row gap={2} className="h-[22px] text-[12.5px]">
         <StepIcon step={step} />
-        <span
-          data-slot="call-step-text"
-          className="min-w-0 flex-1 overflow-hidden whitespace-nowrap [mask-image:linear-gradient(to_right,black_calc(100%-32px),transparent)]">
+        <span data-slot="call-step-text" className="min-w-0 flex-1 truncate">
           {step.kind === 'tool' ? (
             <>
               <span className="text-muted-foreground">{step.tool}</span>

@@ -66,6 +66,9 @@ export const MEMORY_INDEX_RELEVANT_MAX_BYTES = 2048;
 export const MEMORY_INDEX_MATCH_TERMS = 30;
 /** The best full-text matches of a run's first message the index takes, among the entries it may list. */
 export const MEMORY_INDEX_MATCH_CANDIDATES = 50;
+/** The entries a call's opening message quotes for its brief, best first, and the bytes they may take. */
+export const MEMORY_BRIEF_MATCHES = 3;
+export const MEMORY_BRIEF_MAX_BYTES = 1536;
 
 /** What an agent may say about an entry it relied on or found wrong. */
 export const MEMORY_FEEDBACK_VERDICTS = [

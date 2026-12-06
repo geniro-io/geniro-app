@@ -1,8 +1,9 @@
 import { randomBytes } from 'node:crypto';
 
 import { redactSecrets } from '../../diagnostics/utils/redact';
-import type { MemoryEntry, MemoryHit } from '../../memory/memory.types';
+import type { MemoryEntry } from '../../memory/memory.types';
 import type { MemoryService } from '../../memory/services/memory.service';
+import { memoryEntryLine } from '../../memory/utils/memory-text';
 import type {
   McpCallContext,
   McpToolResult,
@@ -56,28 +57,6 @@ export abstract class MemoryMcpTool extends BaseMcpTool {
   protected masked(text: string, isError = false): McpToolResult {
     return this.text(redactSecrets(text), isError);
   }
-}
-
-/**
- * One line naming an entry: handle, revision, scope, type and title.
- *
- * TWIN PARSER: `memoryToolEntryOf` in `apps/ui/src/renderer/chats/memory-tool-row.tsx`
- * reads this text for the transcript row, and `memory-usage-history.ts` in
- * `apps/daemon/src/v1/memory/utils/` for the usage backfill; reword it there too.
- */
-export function memoryEntryLine(
-  entry: Pick<
-    MemoryHit,
-    'handle' | 'rev' | 'projectId' | 'teamSlug' | 'type' | 'title'
-  >,
-): string {
-  const scope =
-    entry.teamSlug !== null
-      ? 'this team'
-      : entry.projectId === null
-        ? 'global'
-        : 'this project';
-  return `${entry.handle} (rev ${entry.rev}, ${scope}, ${entry.type}) — ${entry.title}`;
 }
 
 /**

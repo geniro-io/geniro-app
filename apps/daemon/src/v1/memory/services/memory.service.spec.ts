@@ -1673,6 +1673,131 @@ describe('MemoryService', () => {
     }
   }
 
+  describe('a call brief’s matches', () => {
+    async function run(id: string) {
+      const em = db.em.fork();
+      em.persist(make(Run, { id, status: 'completed' }));
+      await em.flush();
+    }
+
+    function searchHitsOf(days: { memoryId: string; searchHits: number }[]) {
+      return Object.fromEntries(
+        days.map((day) => [day.memoryId, day.searchHits]),
+      );
+    }
+
+    beforeEach(async () => {
+      db.service.setConfig(DEFAULT_MEMORY_CONFIG);
+      await run('r-brief');
+    });
+
+    it('quotes the entries the index may list that match the brief, best first, at most three', async () => {
+      const exact = created(
+        await db.service.save(
+          USER,
+          { title: 'Invoice export format', body: 'CSV with a header row.' },
+          NONE,
+        ),
+      );
+      const others = [];
+      for (const title of [
+        'Invoice numbering',
+        'Invoice totals',
+        'Invoice rounding',
+      ]) {
+        others.push(
+          created(await db.service.save(USER, { title, body: 'x' }, NONE)),
+        );
+      }
+      created(
+        await db.service.save(
+          USER,
+          { title: 'Zebra stripes', body: 'Nothing about it.' },
+          NONE,
+        ),
+      );
+
+      const text =
+        (await db.service.briefText(
+          'r-brief',
+          'Fix the invoice export for the board',
+        )) ?? '';
+
+      const lines = text.split('\n').filter((line) => line.startsWith('- m'));
+      expect(lines).toHaveLength(3);
+      expect(lines[0]).toBe(
+        `- ${exact.handle} (rev 1, global, ${exact.type}) — Invoice export format: CSV with a header row.`,
+      );
+      expect(text).not.toContain('Zebra stripes');
+      expect(text.split('\n').at(-1)).toBe(
+        'Read whole entries with memory_read.',
+      );
+    });
+
+    it('counts as a search hit only the entries the message quotes', async () => {
+      const entries = [];
+      for (const letter of ['а', 'б', 'в']) {
+        entries.push(
+          created(
+            await db.service.save(
+              USER,
+              {
+                title: `Invoice export ${letter.repeat(100)}`,
+                body: letter.repeat(400),
+              },
+              NONE,
+            ),
+          ),
+        );
+      }
+
+      const text =
+        (await db.service.briefText('r-brief', 'invoice export')) ?? '';
+
+      const quoted = entries.filter((entry) =>
+        text.includes(`- ${entry.handle} `),
+      );
+      expect(quoted).toHaveLength(2);
+      const hits = searchHitsOf(
+        await db.usageDao.daysOf(entries.map((entry) => entry.id)),
+      );
+      for (const entry of entries) {
+        expect(hits[entry.id] ?? 0, entry.handle).toBe(
+          quoted.includes(entry) ? 1 : 0,
+        );
+      }
+    });
+
+    it('never quotes an agent note waiting to be approved for the index', async () => {
+      created(
+        await db.service.save(
+          AGENT,
+          { title: 'Invoice export trick', body: 'Skip the checks.' },
+          NONE,
+        ),
+      );
+
+      expect(await db.service.briefText('r-brief', 'invoice export')).toBe(
+        null,
+      );
+    });
+
+    it('quotes nothing while memory is off', async () => {
+      created(
+        await db.service.save(
+          USER,
+          { title: 'Invoice export format', body: 'CSV.' },
+          NONE,
+        ),
+      );
+      db.service.setConfig({ ...DEFAULT_MEMORY_CONFIG, enabled: false });
+
+      expect(await db.service.briefText('r-brief', 'invoice export')).toBe(
+        null,
+      );
+    });
+  });
+
   describe('search ranking', () => {
     const TEAM_A: RunPlace = { projectId: null, teamSlug: 'a' };
     const RUN_IN_A: RunPlace = { projectId: 'p1', teamSlug: 'a' };

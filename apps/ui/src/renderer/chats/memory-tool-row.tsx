@@ -282,7 +282,7 @@ function entryOf(
  * TWIN PARSER: the result texts of `memorySearchResultText`,
  * `memoryReadResultText`, `memorySaveResultText`, `memoryForgetResultText`,
  * `memoryFeedbackResultText` (each in `apps/daemon/src/v1/mcp/tools/memory-<tool>/`)
- * and `memoryEntryLine` (`apps/daemon/src/v1/mcp/tools/memory-mcp-tool.ts`),
+ * and `memoryEntryLine` (`apps/daemon/src/v1/memory/utils/memory-text.ts`),
  * and the arguments `readMemoryReadArgs` (`ids`, `handles`, `id`, `handle`) and
  * `readMemorySearchArgs` (`query`, `keywords`) accept.
  */

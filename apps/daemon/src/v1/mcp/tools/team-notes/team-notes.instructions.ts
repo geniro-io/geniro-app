@@ -8,9 +8,11 @@ import {
 export function teamNotesInstructions(): string {
   return (
     "Read this team run's shared team notes — the contracts, decisions, facts, pitfalls and " +
-    'pointers the agents of this run wrote with team_note. Use it when you start your work, before ' +
-    'you change something other agents depend on (an interface, a shared file, an agreed ' +
-    'decision), and whenever a reply says team notes are unread (`unread_team_notes`). Do not use ' +
+    'pointers the agents of this run wrote with team_note. The notes you have not read already arrive ' +
+    'in the opening message of each call you answer, and count as read there, so do not call it just ' +
+    'to start. Use it when you need more: before you change something other agents depend on (an ' +
+    'interface, a shared file, an agreed decision), whenever a message or a reply says team notes are ' +
+    'unread (`unread_team_notes`), and when that message says more notes are unread than it quoted. Do not use ' +
     'it to wait for another agent or to pass it a message: notes reach no one by themselves — use ' +
     'call_agent or message_agent for that. With no filter a reply holds only the notes you have not been shown yet and did not write — every current note the first time you read, and again after your context is compacted or your session is replaced — and says how many it left out; `since: 0` reads every note. Newest first; a note another one superseded is left out ' +
     "unless `include_superseded`. Narrow it by `kind`, by `author` (an agent's name), or by note " +

@@ -290,6 +290,7 @@ import {
   TURN_ENDED_UNANSWERED,
 } from '../../agents/utils/standing-questions';
 import { readMemberQuestions } from '../../agents/utils/team-member-questions';
+import { teamNotesBriefText } from '../../agents/utils/team-note-text';
 import { teamProjectCardId } from '../../agents/utils/team-project-card';
 import {
   threadMessagesPrompt,
@@ -602,6 +603,15 @@ async function approvalSupportByKind(
  * new run-scoped snapshot is the same shape, so the next one goes in here
  * instead of widening two signatures again.
  */
+/**
+ * What a call's opening message carries after its brief, and the notes it
+ * quotes, which count as read once a CLI took the message.
+ */
+interface CallOpeningContext {
+  text: string;
+  noteSeqs: number[];
+}
+
 interface ParkedLeadTurn {
   adapter: AgentAdapter;
   input: AgentTurnInput;
@@ -3404,6 +3414,47 @@ export class TeamExecutorService
   private async stageNoticeOf(runId: string): Promise<string | null> {
     const loaded = (await this.stages?.current(runId)) ?? null;
     return loaded === null ? null : stageNotice(loaded.stages, loaded.progress);
+  }
+
+  /**
+   * What a call's opening message carries after its brief, so the callee
+   * starts without a `team_notes` or `memory_search` round trip: the notes
+   * its conversation has not read and, for a conversation with no session yet,
+   * the shared-memory entries the brief matches. `noteSeqs` are the notes
+   * shown, to count as read once the CLI took the message.
+   */
+  private async callOpeningContext(
+    runId: string,
+    memberId: string,
+    caller: string,
+    brief: string,
+    newConversation: boolean,
+  ): Promise<CallOpeningContext | null> {
+    const parts: string[] = [];
+    let noteSeqs: number[] = [];
+    const notes = this.teamNotes?.canUse(runId, memberId)
+      ? await this.teamNotes.unreadForBrief(runId, memberId, caller)
+      : null;
+    if (notes?.status === 'read') {
+      const text = teamNotesBriefText(notes);
+      if (text !== null) {
+        parts.push(text);
+        noteSeqs = notes.notes.map((note) => note.seq);
+      }
+    }
+    if (newConversation) {
+      try {
+        const text = await this.memory.briefText(runId, brief);
+        if (text !== null) {
+          parts.push(text);
+        }
+      } catch (err) {
+        this.logger.warn(
+          `team run ${runId} could not match memory for ${memberId}'s call: ${err instanceof Error ? err.message : String(err)}`,
+        );
+      }
+    }
+    return parts.length === 0 ? null : { text: parts.join('\n\n'), noteSeqs };
   }
 
   /**
@@ -6844,6 +6895,8 @@ export class TeamExecutorService
         poolMember?: number;
         /** The conversation's subfolder of the run's folder (`utils/call-folder.ts`). */
         folder?: string;
+        /** What the call's own opening attempts carry after its brief — never a wake's. */
+        opening?: CallOpeningContext;
       },
       /**
        * What a member's OWN turn carries beyond its prompt: the session to resume
@@ -7326,6 +7379,17 @@ export class TeamExecutorService
         ranUnder !== undefined &&
         ranUnder !== teamInstructionsHash &&
         adapter.getConfig().resumeKeepsInstructionsReason !== null;
+      const openingContext = plainTurn ? (callContext?.opening ?? null) : null;
+      let openingNotesShown = false;
+      const markOpeningNotesShown = (): void => {
+        if (openingContext !== null && openingContext.noteSeqs.length > 0) {
+          this.teamNotes?.markShown(
+            runId,
+            noteConversation,
+            openingContext.noteSeqs,
+          );
+        }
+      };
       const input: AgentTurnInput = {
         ...(liveStream.partials ? { streamPartials: true } : {}),
         ...(liveStream.reasoning ? { streamReasoning: true } : {}),
@@ -7337,6 +7401,7 @@ export class TeamExecutorService
               : null,
             deliveryNotice?.prompt ?? null,
             prompt,
+            openingContext?.text ?? null,
             threadMessages.length === 0
               ? null
               : threadMessagesPrompt(threadMessages),
@@ -7619,6 +7684,11 @@ export class TeamExecutorService
               noteConversation,
               event.sessionId,
             );
+            // A new session id forgets what the conversation was shown, the
+            // notes this turn's own message carried included.
+            if (openingNotesShown) {
+              markOpeningNotesShown();
+            }
             if (resumeSessionId === null && !contextReadingAsked) {
               contextReadingAsked = true;
               void this.contextRecorder?.record({
@@ -7640,6 +7710,10 @@ export class TeamExecutorService
             return;
           }
           // Session creation alone does not mean the CLI took its prompt.
+          if (openingContext !== null && !openingNotesShown && promptTaken) {
+            openingNotesShown = true;
+            markOpeningNotesShown();
+          }
           if (
             deliveryNotice !== null &&
             !deliveryNoticeAcknowledged &&
@@ -9866,6 +9940,8 @@ export class TeamExecutorService
          * (`CallBroker.holdCall`) — false once the call has used its wakes.
          */
         mayHold: boolean,
+        /** What the call's own opening attempts carry; null for a wake. */
+        opening: CallOpeningContext | null = null,
       ): Promise<{
         outcome: CalleeTurnOutcome;
         handedOn: boolean;
@@ -9923,6 +9999,7 @@ export class TeamExecutorService
               conversationId,
               ...(member !== undefined ? { poolMember: member } : {}),
               ...(folder !== undefined ? { folder } : {}),
+              ...(opening !== null ? { opening } : {}),
             },
           ));
         } catch (err) {
@@ -10443,6 +10520,17 @@ export class TeamExecutorService
             );
             attemptPrompt = await transcriptPrompt();
           }
+          // Read once for the call, so an attempt handed on carries the same
+          // notes the one before it may already have counted as read.
+          const opening = wake
+            ? null
+            : await this.callOpeningContext(
+                runId,
+                callee.id,
+                callerKey(callee.id, conversationId),
+                message,
+                attemptSession === null,
+              );
           for (let index = 0; ; index += 1) {
             const attempt = attempts[index]!;
             const isLast = index === attempts.length - 1;
@@ -10477,6 +10565,7 @@ export class TeamExecutorService
               attemptSession,
               handsOn,
               callWakes < MAX_CALL_WAKES,
+              opening,
             );
             let { outcome } = attempted;
             const { handedOn, hold } = attempted;

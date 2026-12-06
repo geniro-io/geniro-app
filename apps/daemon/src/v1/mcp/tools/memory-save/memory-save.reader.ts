@@ -9,8 +9,12 @@ import {
   type MemorySaveInput,
   type MemorySaveOutcome,
 } from '../../../memory/memory.types';
+import {
+  memoryEntryLine,
+  memoryHitLine,
+} from '../../../memory/utils/memory-text';
 import type { ToolArgs } from '../../mcp.types';
-import { memoryEntryLine, memoryEntryText } from '../memory-mcp-tool';
+import { memoryEntryText } from '../memory-mcp-tool';
 import { readToolArgs } from '../tool-args';
 
 const HANDLE = z
@@ -119,12 +123,7 @@ export function memorySaveResultText(
       return {
         text: [
           ...(outcome.candidates.length > 0
-            ? [
-                MEMORY_RESULT_PREFACE,
-                ...outcome.candidates.map(
-                  (hit) => `- ${memoryEntryLine(hit)}: ${hit.excerpt}`,
-                ),
-              ]
+            ? [MEMORY_RESULT_PREFACE, ...outcome.candidates.map(memoryHitLine)]
             : []),
           ...(outcome.pending.length > 0
             ? [

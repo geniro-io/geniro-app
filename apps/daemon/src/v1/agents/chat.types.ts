@@ -5316,6 +5316,8 @@ export const TEAM_NOTE_MAX_CHARS = 16_000;
 export const TEAM_NOTES_DEFAULT_LIMIT = 50;
 export const TEAM_NOTES_MAX_LIMIT = 200;
 export const TEAM_NOTES_REPLY_BUDGET_CHARS = 60_000;
+/** What a call's opening message spends on the notes its conversation has not read. */
+export const TEAM_NOTES_BRIEF_BUDGET_CHARS = 8_000;
 export const TEAM_NOTES_PER_RUN = 5_000;
 
 /** What a team note is about — the only five things worth writing down for the team. */

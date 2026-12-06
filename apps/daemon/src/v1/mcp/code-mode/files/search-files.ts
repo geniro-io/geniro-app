@@ -50,8 +50,19 @@ export async function listFiles(
   return walkFiles(base, WALK_MAX_FILES, run.signal);
 }
 
+/**
+ * `path.matchesGlob`, with a wildcard also matching a hidden file or folder
+ * as ripgrep's globs do: the second try hides each leading dot from the matcher.
+ */
+export function globMatches(path: string, glob: string): boolean {
+  return (
+    matchesGlob(path, glob) ||
+    matchesGlob(path.replace(/(^|\/)\./g, '$1\u0001'), glob)
+  );
+}
+
 export function grepGlobMatches(file: string, glob: string): boolean {
-  return matchesGlob(glob.includes('/') ? file : basename(file), glob);
+  return globMatches(glob.includes('/') ? file : basename(file), glob);
 }
 
 /** Lines under `base` matching the query, in path then line order. */
@@ -60,7 +71,6 @@ export async function grepFiles(
   query: GrepQuery,
   run: SearchRun,
 ): Promise<GrepListing> {
-  const regex = compiled(query);
   if (run.ripgrep !== null) {
     const found = await ripgrepSearch(
       run.ripgrep,
@@ -79,12 +89,12 @@ export async function grepFiles(
       };
     }
   }
-  return walkGrep(base, regex, query, run);
+  return walkGrep(base, compiled(query), query, run);
 }
 
 function compiled(query: GrepQuery): RegExp {
   try {
-    return new RegExp(query.pattern, query.ignoreCase ? 'i' : '');
+    return new RegExp(query.pattern, query.ignoreCase ? 'iu' : 'u');
   } catch (err) {
     throw new ScriptCapabilityError(
       `the pattern is not a valid regular expression: ${err instanceof Error ? err.message : String(err)}`,

@@ -749,6 +749,8 @@ import { defaultSpawn } from './utils/spawn-cli';
     },
   ],
   exports: [
+    // For code mode's `fs`, which reads the worktrees a run's own calls name.
+    RunNamedPathsService,
     AnalysisBroker,
     PromptCacheKeepAliveService,
     // For the notifications gateway, which broadcasts each alert-list change.

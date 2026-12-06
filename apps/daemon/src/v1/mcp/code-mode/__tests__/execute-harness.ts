@@ -14,6 +14,7 @@ import {
 import type { GeniroToolsModeService } from '../../../agents/services/geniro-tools-mode.service';
 import { HostToolResultLedger } from '../../../agents/services/host-tool-result.ledger';
 import { ProcessRegistry } from '../../../agents/services/process-registry';
+import type { RunNamedPathsService } from '../../../agents/services/run-named-paths.service';
 import type { ItemKind } from '../../../runs/runs.types';
 import type { UsageRegistryService } from '../../../stats/services/usage-registry.service';
 import type { McpTool, McpToolResult } from '../../mcp.types';
@@ -108,6 +109,12 @@ export interface Row {
   payload: Record<string, unknown>;
 }
 
+/** A run whose calls name every folder asked about. */
+export const NAMES_EVERY_PATH = {
+  named: (_runId: string, paths: readonly string[]) =>
+    Promise.resolve({ named: [...paths] }),
+} as unknown as RunNamedPathsService;
+
 /** One JSON-RPC request to the MCP endpoint, through a real HTTP server, as a CLI sends it. */
 export async function post(
   server: McpServerService,
@@ -199,6 +206,7 @@ export function buildExecuteServer(
     approvals,
     NO_TOOL_FLAGS,
     bus,
+    NAMES_EVERY_PATH,
     new FilesCapability(modes, new ProcessRegistry()),
   );
   const listed: BaseMcpTool[] = [...FAKE_TOOLS, ...extra];

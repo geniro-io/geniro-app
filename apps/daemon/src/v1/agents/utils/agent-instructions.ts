@@ -189,7 +189,7 @@ const CODE_MODE_LAST_SENTENCE =
 
 /** The code-mode preamble's line on `fs`, for a turn whose scripts get it. */
 const CODE_MODE_FILES_LINE =
-  " A script also reads this chat's files: `fs.read`, `fs.list`, `fs.glob` and `fs.grep` read and search the chat's folder, so a batch of reads and searches is one script rather than one tool call each; `fs.describe(name)` returns each one's input.";
+  " A script also reads this chat's files: `fs.read`, `fs.list`, `fs.glob` and `fs.grep` read and search the chat's folder and the worktrees it has worked in, so a batch of reads and searches is one script rather than one tool call each; `fs.describe(name)` returns each one's input.";
 
 /** The preamble for a turn, by how its agent reaches geniro's tools and which script namespaces it gets. */
 export function geniroUiPreamble(

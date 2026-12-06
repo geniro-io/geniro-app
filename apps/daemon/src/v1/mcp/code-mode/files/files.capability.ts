@@ -1,5 +1,5 @@
 import { readdir, readFile, stat } from 'node:fs/promises';
-import { basename, dirname, join, matchesGlob } from 'node:path';
+import { basename, dirname, join } from 'node:path';
 
 import { Injectable } from '@nestjs/common';
 
@@ -15,7 +15,13 @@ import {
 import { SCRIPT_LIMITS } from '../script-sandbox';
 import { askedPath, readablePath } from './readable-path';
 import { findRipgrep } from './ripgrep';
-import { grepFile, grepFiles, listFiles, type SearchRun } from './search-files';
+import {
+  globMatches,
+  grepFile,
+  grepFiles,
+  listFiles,
+  type SearchRun,
+} from './search-files';
 
 const READ_DEFAULT_LINES = 2000;
 /** A larger file is not read whole; `fs.grep` finds lines in it. */
@@ -27,7 +33,7 @@ const GLOB_MAX_RESULTS = 1000;
 const GREP_DEFAULT_RESULTS = 100;
 const GREP_MAX_RESULTS = 1000;
 
-const FILES_INSTRUCTIONS = `\`fs\` reads the files of this chat's folder and of the other worktrees of its git repository — read and search many files in one script rather than one tool call each. A relative path is read from the chat's folder; a path outside those folders, or a link leading out of them, throws. \`fs.glob\` and \`fs.grep\` skip what the repository's \`.gitignore\` files ignore and its \`.git\` folder. Reads never wait for the user's approval. One script's \`fs\` calls hand back at most ${SCRIPT_LIMITS.readBytes / (1024 * 1024)} MB in all; a call past that throws, so read with \`offset\`/\`limit\` or narrow a search.`;
+const FILES_INSTRUCTIONS = `\`fs\` reads the files of this chat's folder, and of the other worktrees of its repository this chat has already worked in — read and search many files in one script rather than one tool call each. A relative path is read from the chat's folder; a path outside those folders, or a link leading out of them, throws. \`fs.glob\` and \`fs.grep\` skip what the repository's \`.gitignore\` files ignore and its \`.git\` folder. Reads never wait for the user's approval. One script's \`fs\` calls hand back at most ${SCRIPT_LIMITS.readBytes / (1024 * 1024)} MB in all; a call past that throws, so read with \`offset\`/\`limit\` or narrow a search.`;
 
 type Options = Record<string, unknown>;
 
@@ -296,7 +302,7 @@ export class FilesCapability implements ScriptCapability {
             const base = await folderOf(cwd, scope, 'glob');
             const listing = await listFiles(base, await this.searchRun(scope));
             const matching = listing.files.filter((file) =>
-              matchesGlob(file, pattern),
+              globMatches(file, pattern),
             );
             return charged(scope, {
               cwd: base,
@@ -315,7 +321,7 @@ export class FilesCapability implements ScriptCapability {
       signature:
         'fs.grep(pattern: string, options?: {path?: string; glob?: string; ignoreCase?: boolean; maxResults?: number}): Promise<{path: string; matches: {file: string; line: number; text: string}[]; truncated: boolean}>',
       summary: `lines matching a regular expression under \`path\` (a folder or one file; the chat's folder when not given); \`glob\` picks the files, \`maxResults\` defaults to ${GREP_DEFAULT_RESULTS}.`,
-      description: `\`file\` is relative to \`path\`. A \`glob\` without "/" matches the file name ("*.ts"), one with "/" the relative path. Files over 1 MB and files that are not text are skipped; a long line is cut. \`maxResults\` is at most ${GREP_MAX_RESULTS}.`,
+      description: `\`file\` is relative to \`path\`. The pattern is ripgrep's regular expression when the daemon has ripgrep, JavaScript's (Unicode) otherwise; the two agree on ordinary patterns. A \`glob\` without "/" matches the file name ("*.ts"), one with "/" the relative path. Files over 1 MB and files that are not text are skipped; a long line is cut. \`maxResults\` is at most ${GREP_MAX_RESULTS}.`,
       prepare: (args, folder): PreparedScriptCall => {
         const pattern = pathArg('grep', args[0]);
         const options = optionsArg('grep', args[1], [

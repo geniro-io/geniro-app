@@ -16,6 +16,7 @@ import type {
 } from '../mcp.types';
 import type { ToolFailureFlagsService } from '../services/tool-failure-flags.service';
 import { BaseMcpTool } from '../tools/base-mcp-tool';
+import { NAMES_EVERY_PATH } from './__tests__/execute-harness';
 import { CodeModeService } from './code-mode.service';
 import { FilesCapability } from './files/files.capability';
 import { ScriptSandbox } from './script-sandbox';
@@ -83,6 +84,7 @@ function setup(sinkOverrides: Partial<CodeModeSink> = {}): {
       answered: () => {},
     } as unknown as ToolFailureFlagsService,
     { publishUsageSignal: () => {} } as unknown as AgentEventBus,
+    NAMES_EVERY_PATH,
     new FilesCapability(new GeniroToolsModeService(), new ProcessRegistry()),
   );
   return { service, approvals, rows, delivered };

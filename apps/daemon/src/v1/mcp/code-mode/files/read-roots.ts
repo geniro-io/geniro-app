@@ -1,56 +1,32 @@
 import { readdir, readFile, realpath, stat } from 'node:fs/promises';
-import { basename, dirname, join, resolve } from 'node:path';
+import { dirname, join } from 'node:path';
 
+import { repositoryRootOf } from '../../../agents/utils/repository-root';
 import { isWithin } from './readable-path';
 
+/** Which of these folders the run's own tool calls name (`RunNamedPathsService.named`). */
+export type NamedByRun = (candidates: string[]) => Promise<string[]>;
+
 /**
- * The folders a script may read: the turn's own folder, then every other
- * worktree of its git repository (the main checkout and each linked one), all
- * as real paths. Read off the repository's own files — the daemon runs no git.
+ * The folders a script may read, as real paths: the turn's own folder, then
+ * each other worktree of its repository — the main checkout or a linked one —
+ * that the run's own tool calls name, the one record of which worktrees are
+ * this thread's. Read off the repository's files; the daemon runs no git.
  */
 export async function scriptReadRoots(
   folder: string | null,
+  namedByRun: NamedByRun,
 ): Promise<string[]> {
-  if (folder === null) {
-    return [];
-  }
-  const own = await realpath(folder).catch(() => null);
+  const own = folder === null ? null : await realpath(folder).catch(() => null);
   if (own === null) {
     return [];
   }
-  const roots = [own];
-  for (const worktree of await repositoryWorktrees(own)) {
-    if (!roots.some((root) => isWithin(root, worktree))) {
-      roots.push(worktree);
-    }
-  }
-  return roots;
-}
-
-async function repositoryWorktrees(folder: string): Promise<string[]> {
-  const gitDir = await gitDirOf(folder);
-  if (gitDir === null) {
-    return [];
-  }
-  const commonDir = await commonDirOf(gitDir);
-  const found: string[] = [];
-  if (basename(commonDir) === '.git') {
-    found.push(dirname(commonDir));
-  }
-  const linked = await readdir(join(commonDir, 'worktrees')).catch(() => []);
-  for (const name of linked) {
-    const pointer = await readFile(
-      join(commonDir, 'worktrees', name, 'gitdir'),
-      'utf8',
-    ).catch(() => null);
-    if (pointer !== null && pointer.trim() !== '') {
-      found.push(dirname(pointer.trim()));
-    }
-  }
-  const real = await Promise.all(
-    found.map((path) => realpath(path).catch(() => null)),
+  const candidates = (await repositoryWorktrees(own)).filter(
+    (worktree) => !isWithin(own, worktree) && !isWithin(worktree, own),
   );
-  return real.filter((path): path is string => path !== null);
+  return candidates.length === 0
+    ? [own]
+    : [own, ...(await namedByRun(candidates))];
 }
 
 /** The folder holding the `.git` that serves `folder` — its worktree's root — or null outside a repository. */
@@ -65,24 +41,35 @@ export async function worktreeRootOf(folder: string): Promise<string | null> {
   }
 }
 
-/** The `.git` directory serving `folder`: its own, or the one a linked worktree's `.git` file names. */
-async function gitDirOf(folder: string): Promise<string | null> {
-  const root = await worktreeRootOf(folder);
-  if (root === null) {
-    return null;
+/**
+ * Every worktree of the repository `folder` is in, the main checkout first —
+ * a linked one kept only when its own `.git` leads back to that checkout
+ * (`repositoryRootOf`), so a stray entry under `.git/worktrees` adds nothing.
+ */
+async function repositoryWorktrees(folder: string): Promise<string[]> {
+  if ((await worktreeRootOf(folder)) === null) {
+    return [];
   }
-  const dot = join(root, '.git');
-  if ((await stat(dot)).isDirectory()) {
-    return dot;
-  }
-  const text = await readFile(dot, 'utf8').catch(() => '');
-  const pointer = /^gitdir:\s*(.+)$/m.exec(text)?.[1]?.trim();
-  return pointer === undefined ? null : resolve(root, pointer);
-}
-
-async function commonDirOf(gitDir: string): Promise<string> {
-  const common = await readFile(join(gitDir, 'commondir'), 'utf8').catch(
-    () => null,
+  const main = await repositoryRootOf(folder);
+  const entries = await readdir(join(main, '.git', 'worktrees')).catch(
+    (): string[] => [],
   );
-  return common === null ? gitDir : resolve(gitDir, common.trim());
+  const linked = await Promise.all(
+    entries.map(async (name) => {
+      const pointer = (
+        await readFile(
+          join(main, '.git', 'worktrees', name, 'gitdir'),
+          'utf8',
+        ).catch(() => '')
+      ).trim();
+      if (pointer === '') {
+        return null;
+      }
+      const worktree = await realpath(dirname(pointer)).catch(() => null);
+      return worktree !== null && (await repositoryRootOf(worktree)) === main
+        ? worktree
+        : null;
+    }),
+  );
+  return [main, ...linked.filter((path): path is string => path !== null)];
 }

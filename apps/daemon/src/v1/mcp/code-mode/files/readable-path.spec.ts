@@ -78,66 +78,82 @@ describe('readablePath', () => {
   });
 });
 
+const EVERY = (candidates: string[]): Promise<string[]> =>
+  Promise.resolve(candidates);
+
+async function linkWorktree(
+  main: string,
+  name: string,
+  path: string,
+): Promise<void> {
+  await mkdir(join(main, '.git', 'worktrees', name), { recursive: true });
+  await writeFile(
+    join(main, '.git', 'worktrees', name, 'gitdir'),
+    `${join(path, '.git')}\n`,
+  );
+  await writeFile(
+    join(main, '.git', 'worktrees', name, 'commondir'),
+    '../..\n',
+  );
+  await mkdir(path, { recursive: true });
+  await writeFile(
+    join(path, '.git'),
+    `gitdir: ${join(main, '.git', 'worktrees', name)}\n`,
+  );
+}
+
 describe('scriptReadRoots', () => {
   it('is the folder alone outside a repository, and nothing without a folder', async () => {
     const root = await dir();
 
-    expect(await scriptReadRoots(root)).toEqual([root]);
-    expect(await scriptReadRoots(null)).toEqual([]);
+    expect(await scriptReadRoots(root, EVERY)).toEqual([root]);
+    expect(await scriptReadRoots(null, EVERY)).toEqual([]);
   });
 
-  it('adds the main checkout and the other linked worktrees of the repository, read off its files', async () => {
+  it('adds the other worktrees of the repository that the run names, read off its files', async () => {
     const main = await dir();
     const elsewhere = await dir();
     const linked = join(elsewhere, 'feature');
     const sibling = join(elsewhere, 'other');
-    for (const [name, path] of [
-      ['feature', linked],
-      ['other', sibling],
-    ] as const) {
-      await mkdir(join(main, '.git', 'worktrees', name), { recursive: true });
-      await writeFile(
-        join(main, '.git', 'worktrees', name, 'gitdir'),
-        `${join(path, '.git')}\n`,
-      );
-      await writeFile(
-        join(main, '.git', 'worktrees', name, 'commondir'),
-        '../..\n',
-      );
-      await mkdir(path, { recursive: true });
-      await writeFile(
-        join(path, '.git'),
-        `gitdir: ${join(main, '.git', 'worktrees', name)}\n`,
-      );
-    }
+    await linkWorktree(main, 'feature', linked);
+    await linkWorktree(main, 'other', sibling);
     await mkdir(join(main, '.git', 'worktrees', 'gone'), { recursive: true });
     await writeFile(
       join(main, '.git', 'worktrees', 'gone', 'gitdir'),
       join(elsewhere, 'gone', '.git'),
     );
+    const asked: string[][] = [];
 
-    expect(await scriptReadRoots(linked)).toEqual([linked, main, sibling]);
-    expect(await scriptReadRoots(main)).toEqual([main, linked, sibling]);
+    expect(
+      await scriptReadRoots(linked, (candidates) => {
+        asked.push(candidates);
+        return Promise.resolve(candidates.filter((path) => path === sibling));
+      }),
+    ).toEqual([linked, sibling]);
+    expect(asked).toEqual([[main, sibling]]);
+    expect(await scriptReadRoots(main, EVERY)).toEqual([main, linked, sibling]);
   });
 
-  it('keeps a worktree nested in the folder out of the list, the folder already covering it', async () => {
+  it('leaves out a worktree entry whose folder does not lead back to the repository', async () => {
     const main = await dir();
-    const nested = join(main, '.claude', 'worktrees', 'x');
-    await mkdir(join(main, '.git', 'worktrees', 'x'), { recursive: true });
+    const other = await dir();
+    const forged = join(await dir(), 'forged');
+    await linkWorktree(other, 'forged', forged);
+    await mkdir(join(main, '.git', 'worktrees', 'forged'), { recursive: true });
     await writeFile(
-      join(main, '.git', 'worktrees', 'x', 'gitdir'),
-      join(nested, '.git'),
-    );
-    await mkdir(nested, { recursive: true });
-    await writeFile(
-      join(nested, '.git'),
-      `gitdir: ${join(main, '.git', 'worktrees', 'x')}\n`,
-    );
-    await writeFile(
-      join(main, '.git', 'worktrees', 'x', 'commondir'),
-      '../..\n',
+      join(main, '.git', 'worktrees', 'forged', 'gitdir'),
+      join(forged, '.git'),
     );
 
-    expect(await scriptReadRoots(main)).toEqual([main]);
+    expect(await scriptReadRoots(main, EVERY)).toEqual([main]);
+  });
+
+  it('keeps a worktree nested in the folder, or holding it, out of the list', async () => {
+    const main = await dir();
+    const nested = join(main, '.claude', 'worktrees', 'x');
+    await linkWorktree(main, 'x', nested);
+
+    expect(await scriptReadRoots(main, EVERY)).toEqual([main]);
+    expect(await scriptReadRoots(nested, EVERY)).toEqual([nested]);
   });
 });

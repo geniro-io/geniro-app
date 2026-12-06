@@ -9,6 +9,7 @@ import {
   CodeModeBroker,
   type CodeModeSink,
 } from '../../agents/services/code-mode.broker';
+import { RunNamedPathsService } from '../../agents/services/run-named-paths.service';
 import {
   carriesBrowserCookies,
   maskBrowserCookies,
@@ -182,6 +183,7 @@ export class CodeModeService {
     private readonly approvals: ApprovalRegistry,
     private readonly toolFailures: ToolFailureFlagsService,
     private readonly bus: AgentEventBus,
+    private readonly namedPaths: RunNamedPathsService,
     files: FilesCapability,
   ) {
     this.capabilities = [files];
@@ -244,7 +246,12 @@ export class CodeModeService {
         ]),
       ),
       scope: {
-        roots: () => (roots ??= scriptReadRoots(sink.folder(context.caller))),
+        roots: () =>
+          (roots ??= scriptReadRoots(
+            sink.folder(context.caller),
+            async (candidates) =>
+              (await this.namedPaths.named(context.runId, candidates)).named,
+          )),
         signal: innerStop.signal,
         charge: readBudget(),
       },

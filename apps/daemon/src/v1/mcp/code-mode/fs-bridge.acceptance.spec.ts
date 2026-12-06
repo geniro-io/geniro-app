@@ -215,7 +215,7 @@ describe('fs bridge — the chat folders', () => {
   it('throws inside the script for a path outside the chat folders and for a symlink that escapes them, and the script goes on to a later call', async () => {
     const fx = await fixture();
     const { server, codeMode } = build(true);
-    lendFilesSink(codeMode, fx.root);
+    const { rows } = lendFilesSink(codeMode, fx.root);
 
     const reply = await executeCall(
       server,
@@ -244,6 +244,27 @@ describe('fs bridge — the chat folders', () => {
       linkError: expect.stringContaining(OUTSIDE_MESSAGE),
       later: 'line 1',
     });
+
+    const failed = rows.filter(
+      (row) => row.kind === 'tool_result' && row.payload.isError === true,
+    );
+    expect(failed).toHaveLength(2);
+    for (const result of failed) {
+      const call = rows.find(
+        (row) =>
+          row.kind === 'tool_call' && row.payload.id === result.payload.id,
+      );
+      expect(call).toBeDefined();
+      expect(call?.payload).toMatchObject({
+        name: 'Read',
+        parentCallId: EXECUTE_CALL,
+      });
+      expect(result.payload).toMatchObject({
+        name: 'Read',
+        parentCallId: EXECUTE_CALL,
+        isError: true,
+      });
+    }
   });
 
   it('leaves out what the root and nested .gitignore files ignore, and never lists .git', async () => {
@@ -359,7 +380,9 @@ describe('fs bridge — limits', () => {
       read: number;
       error: string | null;
     };
-    expect(result.error).toMatch(/readBytes|limit/i);
+    expect(result.error).toContain(
+      `passed their limit of ${SCRIPT_LIMITS.readBytes / MIB} MB read (readBytes)`,
+    );
     expect(result.read).toBeLessThan(bigFiles);
   }, 60_000);
 

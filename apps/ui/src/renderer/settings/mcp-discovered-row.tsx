@@ -44,6 +44,9 @@ function sourceLabel(source: DiscoveredSource): string {
 
 function notesOf(server: McpDiscoveredServer): string[] {
   const notes: string[] = [];
+  if (server.blocked !== null) {
+    return notes;
+  }
   if (server.signIn === 'oauth') {
     notes.push('Sign in again through Geniro after moving.');
   }

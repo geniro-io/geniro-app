@@ -20,6 +20,7 @@ import {
   type DraftSignIn,
   EMPTY_DRAFT,
   type EnvDraft,
+  MCP_NAME_MAX,
   type McpServerDraft,
 } from './mcp-server-draft';
 
@@ -112,6 +113,7 @@ export function McpServerDialog({
             id="mcp-server-name"
             value={draft.name}
             placeholder="linear"
+            maxLength={MCP_NAME_MAX}
             autoComplete="off"
             spellCheck={false}
             aria-invalid={shown.name !== undefined}

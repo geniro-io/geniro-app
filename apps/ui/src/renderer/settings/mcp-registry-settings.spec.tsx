@@ -113,6 +113,7 @@ const FOUND = [
   aFound({
     key: 'k-blocked',
     name: 'figma',
+    signIn: 'oauth',
     blocked: 'Figma lets only clients in its catalog connect.',
   }),
   aFound({
@@ -234,13 +235,14 @@ describe('McpRegistrySettings', () => {
     });
   });
 
-  it('draws a blocked server with its reason and no Move', async () => {
+  it('draws a blocked server with its reason, no Move and no notes about moving it', async () => {
     await renderPage();
 
     const row = rowOf('[data-mcp-key="k-blocked"]');
     expect(row.textContent).toContain(
       'Figma lets only clients in its catalog connect.',
     );
+    expect(row.textContent).not.toContain('Sign in again');
     expect(buttonIn(row, 'Move to Geniro')).toBeUndefined();
   });
 

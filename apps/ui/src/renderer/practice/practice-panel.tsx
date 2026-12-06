@@ -275,7 +275,7 @@ function RemovalDialog({
   const nothing =
     plan !== null &&
     plan.threads.length === 0 &&
-    plan.project === null &&
+    (plan.project === null || plan.project.keptForRealCards) &&
     plan.configs.length === 0 &&
     plan.groups.every((group) => group.keptForRealThreads) &&
     (plan.folder === null ||
@@ -319,7 +319,9 @@ function RemovalDialog({
                 Sample project “{plan.project.name}”
                 <span className="text-muted-foreground">
                   {' '}
-                  with its board and cards
+                  {plan.project.keptForRealCards
+                    ? 'stays: its board holds your cards'
+                    : 'with its board and cards'}
                 </span>
               </li>
             )}

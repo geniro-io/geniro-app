@@ -83,6 +83,7 @@ interface Fakes {
     listProjects: ReturnType<typeof vi.fn>;
     deleteProject: ReturnType<typeof vi.fn>;
   };
+  tasks: { listTasks: ReturnType<typeof vi.fn> };
   readRunConfigs: ReturnType<typeof vi.fn>;
   writeRunConfigs: ReturnType<typeof vi.fn<SampleItemDeps['writeRunConfigs']>>;
   createFolder: ReturnType<typeof vi.fn<SampleItemDeps['createFolder']>>;
@@ -117,6 +118,7 @@ function fakes(
     listProjects: vi.fn(async () => projectList),
     deleteProject: vi.fn(async () => undefined),
   };
+  const tasks = { listTasks: vi.fn(async () => []) };
   const readRunConfigs = vi.fn(async () => configList);
   const writeRunConfigs = vi.fn<SampleItemDeps['writeRunConfigs']>(
     async () => undefined,
@@ -128,7 +130,12 @@ function fakes(
   const forget = vi.fn<ForgetSampleItems>(async () => undefined);
   return {
     deps: {
-      apis: { chats, groups, projects } as unknown as SampleItemDeps['apis'],
+      apis: {
+        chats,
+        groups,
+        projects,
+        tasks,
+      } as unknown as SampleItemDeps['apis'],
       createFolder,
       removeFolder,
       readRunConfigs,
@@ -137,6 +144,7 @@ function fakes(
     chats,
     groups,
     projects,
+    tasks,
     readRunConfigs,
     writeRunConfigs,
     createFolder,
@@ -540,7 +548,11 @@ describe('planRemoval', () => {
       }),
     );
 
-    expect(plan.project).toEqual({ id: 'p1', name: 'Shop' });
+    expect(plan.project).toEqual({
+      id: 'p1',
+      name: 'Shop',
+      keptForRealCards: false,
+    });
     expect(plan.configs).toEqual([{ id: 'c1', name: 'Quick fix' }]);
   });
 
@@ -581,12 +593,71 @@ describe('planRemoval', () => {
       practiceWith({ folder: FOLDER, projectId: 'p1' }),
     );
 
-    expect(plan.project).toEqual({ id: 'p1', name: 'Shop' });
+    expect(plan.project).toEqual({
+      id: 'p1',
+      name: 'Shop',
+      keptForRealCards: false,
+    });
     expect(plan.folder).toEqual({
       path: FOLDER,
       keptForRealThreads: false,
       keptForRealProject: true,
     });
+  });
+
+  it('keeps a recorded project whose board holds cards, with its configurations and the folder it uses', async () => {
+    const f = fakes(
+      [],
+      [],
+      [projectDto({ id: 'p1', name: 'Shop' })],
+      [configOf({ id: 'c1', projectId: 'p1' })],
+    );
+    f.tasks.listTasks.mockResolvedValue([{ id: 't1' }]);
+
+    const plan = await planRemoval(
+      f.deps,
+      practiceWith({ folder: FOLDER, projectId: 'p1', configIds: ['c1'] }),
+    );
+
+    expect(f.tasks.listTasks).toHaveBeenCalledWith({ projectId: 'p1' });
+    expect(plan.project).toEqual({
+      id: 'p1',
+      name: 'Shop',
+      keptForRealCards: true,
+    });
+    expect(plan.configs).toEqual([]);
+    expect(plan.folder).toEqual({
+      path: FOLDER,
+      keptForRealThreads: false,
+      keptForRealProject: true,
+    });
+  });
+
+  it('offers the kept project for removal again once its board is empty', async () => {
+    const f = fakes(
+      [],
+      [],
+      [projectDto({ id: 'p1', name: 'Shop' })],
+      [configOf({ id: 'c1', projectId: 'p1' })],
+    );
+    const practice = practiceWith({
+      folder: FOLDER,
+      projectId: 'p1',
+      configIds: ['c1'],
+    });
+    f.tasks.listTasks.mockResolvedValueOnce([{ id: 't1' }]);
+
+    const withCards = await planRemoval(f.deps, practice);
+    const emptied = await planRemoval(f.deps, practice);
+
+    expect(withCards.project?.keptForRealCards).toBe(true);
+    expect(emptied.project).toEqual({
+      id: 'p1',
+      name: 'Shop',
+      keptForRealCards: false,
+    });
+    expect(emptied.configs).toEqual([{ id: 'c1', name: 'Quick fix' }]);
+    expect(emptied.folder?.keptForRealProject).toBe(false);
   });
 });
 
@@ -668,7 +739,7 @@ describe('removeSampleItems', () => {
       {
         threads: [{ id: 'a', title: 'A' }],
         groups: [],
-        project: { id: 'p1', name: 'Shop' },
+        project: { id: 'p1', name: 'Shop', keptForRealCards: false },
         configs: [{ id: 'c1', name: 'Quick fix' }],
         folder: {
           path: FOLDER,
@@ -702,7 +773,7 @@ describe('removeSampleItems', () => {
       {
         threads: [],
         groups: [],
-        project: { id: 'p1', name: 'Shop' },
+        project: { id: 'p1', name: 'Shop', keptForRealCards: false },
         configs: [{ id: 'c1', name: 'Quick fix' }],
         folder: null,
       },
@@ -728,7 +799,7 @@ describe('removeSampleItems', () => {
       {
         threads: [],
         groups: [],
-        project: { id: 'p1', name: 'Shop' },
+        project: { id: 'p1', name: 'Shop', keptForRealCards: false },
         configs: [],
         folder: null,
       },
@@ -751,7 +822,7 @@ describe('removeSampleItems', () => {
       {
         threads: [{ id: 'a', title: 'A' }],
         groups: [],
-        project: { id: 'p1', name: 'Shop' },
+        project: { id: 'p1', name: 'Shop', keptForRealCards: false },
         configs: [],
         folder: null,
       },
@@ -760,6 +831,33 @@ describe('removeSampleItems', () => {
 
     expect(f.chats.deleteChat).toHaveBeenCalledTimes(1);
     expect(next.outcome).toBe('removed');
+  });
+
+  it('never deletes a project kept for its cards, nor its configurations, and forgets it with the rest', async () => {
+    const f = fakes();
+
+    const next = await removeSampleItems(
+      f.deps,
+      practiceWith({ runIds: ['a'], folder: FOLDER, projectId: 'p1' }),
+      {
+        threads: [{ id: 'a', title: 'A' }],
+        groups: [],
+        project: { id: 'p1', name: 'Shop', keptForRealCards: true },
+        configs: [],
+        folder: {
+          path: FOLDER,
+          keptForRealThreads: false,
+          keptForRealProject: true,
+        },
+      },
+      f.forget,
+    );
+
+    expect(f.projects.deleteProject).not.toHaveBeenCalled();
+    expect(f.writeRunConfigs).not.toHaveBeenCalled();
+    expect(f.removeFolder).not.toHaveBeenCalled();
+    expect(f.chats.deleteChat.mock.calls).toEqual([[{ runId: 'a' }]]);
+    expect(next.sample).toEqual(EMPTY_PRACTICE_SAMPLE);
   });
 
   it('never removes the folder while another live project sits in it', async () => {
@@ -865,7 +963,7 @@ describe('removeSampleItems', () => {
           { id: 'b', title: 'B' },
         ],
         groups: [{ id: 'g-free', name: 'Free', keptForRealThreads: false }],
-        project: { id: 'p1', name: 'Shop' },
+        project: { id: 'p1', name: 'Shop', keptForRealCards: false },
         configs: [{ id: 'c1', name: 'Quick fix' }],
         folder: {
           path: FOLDER,

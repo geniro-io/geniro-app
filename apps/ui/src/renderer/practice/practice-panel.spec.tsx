@@ -384,7 +384,7 @@ describe('practice removal and finale', () => {
       {
         threads: [],
         groups: [],
-        project: { id: 'p1', name: 'Shop' },
+        project: { id: 'p1', name: 'Shop', keptForRealCards: false },
         configs: [{ id: 'c1', name: 'Quick fix' }],
         folder: null,
       },
@@ -402,6 +402,53 @@ describe('practice removal and finale', () => {
       'Sample project “Shop” with its board and cards',
       'Saved configuration “Quick fix”',
     ]);
+  });
+
+  it('says a sample project stays when its board holds cards, and offers nothing when that is all', async () => {
+    const steps: PracticeProgress['steps'] = {
+      pin: 'done',
+      color: 'skipped',
+      group: 'done',
+      project: 'done',
+      config: 'skipped',
+    };
+    const kept: RemovalPlan = {
+      threads: [{ id: 'r1', title: 'Fix the login bug' }],
+      groups: [],
+      project: { id: 'p1', name: 'Shop', keptForRealCards: true },
+      configs: [],
+      folder: null,
+    };
+    const withThread = await mount(
+      <PracticeColumn
+        controller={controllerOf(steps, null, kept)}
+        onShowMe={vi.fn()}
+      />,
+    );
+
+    await click(button(withThread, 'Remove sample items'));
+
+    const list = document.querySelector('[data-slot="practice-removal-list"]')!;
+    expect(
+      [...list.querySelectorAll('li')].map((item) => item.textContent),
+    ).toEqual([
+      'Sample thread “Fix the login bug”',
+      'Sample project “Shop” stays: its board holds your cards',
+    ]);
+    await click(button(document.body, 'Cancel'));
+
+    const alone = await mount(
+      <PracticeColumn
+        controller={controllerOf(steps, null, { ...kept, threads: [] })}
+        onShowMe={vi.fn()}
+      />,
+    );
+
+    await click(button(alone, 'Remove sample items'));
+
+    expect(document.body.textContent).toContain(
+      'Nothing the practice made is left.',
+    );
   });
 
   it('shows the finale once every step is settled, not after step 3', async () => {

@@ -16,7 +16,7 @@ import { SAMPLE_THREAD_TITLES } from './practice-content';
 import { sampleProjectOf } from './practice-steps';
 
 export interface SampleItemDeps {
-  apis: Pick<DaemonApis, 'chats' | 'groups' | 'projects'>;
+  apis: Pick<DaemonApis, 'chats' | 'groups' | 'projects' | 'tasks'>;
   createFolder: GeniroApi['createPracticeFolder'];
   removeFolder: GeniroApi['removePracticeFolder'];
   readRunConfigs: () => Promise<readonly RunConfig[]>;
@@ -195,8 +195,8 @@ export async function discardNewSampleRuns(
 export interface RemovalPlan {
   threads: { id: string; title: string }[];
   groups: { id: string; name: string; keptForRealThreads: boolean }[];
-  /** The sample project, with its board and cards. */
-  project: { id: string; name: string } | null;
+  /** The sample project, with its board and cards; kept while its board holds any card. */
+  project: { id: string; name: string; keptForRealCards: boolean } | null;
   configs: { id: string; name: string }[];
   folder: {
     path: string;
@@ -224,6 +224,10 @@ export async function planRemoval(
     sampleProject !== null && sampleProject.id === sample.projectId
       ? sampleProject
       : null;
+  const keptForRealCards =
+    project !== null &&
+    (await apis.tasks.listTasks({ projectId: project.id })).length > 0;
+  const removedProject = keptForRealCards ? null : project;
   const recorded = new Set(sample.runIds);
   const isSample = (run: RunDto): boolean =>
     recorded.has(run.id) && isSampleRun(run, folder);
@@ -241,15 +245,18 @@ export async function planRemoval(
         name: group.name,
         keptForRealThreads: others.some((run) => run.groupId === group.id),
       })),
-    project: project === null ? null : { id: project.id, name: project.name },
-    configs:
+    project:
       project === null
+        ? null
+        : { id: project.id, name: project.name, keptForRealCards },
+    configs:
+      removedProject === null
         ? []
         : runConfigs
             .filter(
               (config) =>
                 sample.configIds.includes(config.id) &&
-                config.projectId === project.id,
+                config.projectId === removedProject.id,
             )
             .map((config) => ({ id: config.id, name: config.name })),
     folder:
@@ -262,7 +269,8 @@ export async function planRemoval(
             ),
             keptForRealProject: projects.some(
               (other) =>
-                other.id !== project?.id && pathIsInside(other.folder, folder),
+                other.id !== removedProject?.id &&
+                pathIsInside(other.folder, folder),
             ),
           },
   };
@@ -293,7 +301,8 @@ export async function removeSampleItems(
   forget: ForgetSampleItems,
 ): Promise<PracticeProgress> {
   const { apis } = deps;
-  const { project } = plan;
+  const project =
+    plan.project?.keptForRealCards === false ? plan.project : null;
   if (project !== null && plan.configs.length > 0) {
     const ids = new Set(plan.configs.map((config) => config.id));
     await deps.writeRunConfigs((current) =>

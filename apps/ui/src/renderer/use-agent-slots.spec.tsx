@@ -9,16 +9,20 @@ import type { DaemonClient } from './daemon-client';
 
 const hooks = vi.hoisted(() => ({
   projects: null as ProjectDto[] | null,
+  projectArgs: [] as unknown[][],
   queueIds: [] as (readonly string[])[],
   queues: new Map<string, ProjectQueueDto>(),
 }));
 
 vi.mock('./projects/use-projects', () => ({
-  useProjects: () => ({
-    projects: hooks.projects,
-    error: null,
-    reload: () => undefined,
-  }),
+  useProjects: (...args: unknown[]) => {
+    hooks.projectArgs.push(args);
+    return {
+      projects: hooks.projects,
+      error: null,
+      reload: () => undefined,
+    };
+  },
 }));
 vi.mock('./projects/use-project-queues', () => ({
   useProjectQueues: (
@@ -60,6 +64,7 @@ afterEach(() => {
   host = null;
   reading = null;
   hooks.queueIds = [];
+  hooks.projectArgs = [];
 });
 
 describe('useAgentSlots', () => {
@@ -73,6 +78,13 @@ describe('useAgentSlots', () => {
       'api',
     ]);
     expect(reading?.queues).toBe(hooks.queues);
+  });
+
+  it('reads the project list without the texts of its edits', () => {
+    hooks.projects = [];
+    mount();
+
+    expect(hooks.projectArgs.at(-1)?.[2]).toEqual({ skipTextEdits: true });
   });
 
   it('reads no queue before the project list answers', () => {

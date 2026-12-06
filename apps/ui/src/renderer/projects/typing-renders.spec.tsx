@@ -5,8 +5,10 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { aProject } from '../__fixtures__/projects';
 import type * as instructionBlocksModule from '../components/instruction-blocks';
+import { createLiveValue } from '../components/live-value';
 import type { DaemonApis } from '../daemon-api';
 import { ProjectInstructionsForm } from './project-instructions-form';
+import { UNMEASURED_INSTRUCTION_SIZES } from './use-project-instruction-sizes';
 
 const renders = vi.hoisted(() => ({ blockList: 0 }));
 
@@ -52,6 +54,7 @@ function mount(
       <ProjectInstructionsForm
         project={project}
         api={api}
+        sizes={createLiveValue(UNMEASURED_INSTRUCTION_SIZES)}
         onStatus={vi.fn()}
         onError={vi.fn()}
       />,

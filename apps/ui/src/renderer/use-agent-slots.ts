@@ -15,12 +15,13 @@ export interface AgentSlotsReading {
  * Every project with its autopilot queue, for the title bar's slots section
  * and the mark on its usage glyph. Kept current by the board's own events
  * whether or not the panel is open, so the mark needs no timer of its own.
+ * Edits of a project's texts are not read: no slot draws them.
  */
 export function useAgentSlots(
   apis: DaemonApis | null,
   client: DaemonClient | null,
 ): AgentSlotsReading {
-  const { projects } = useProjects(apis, client);
+  const { projects } = useProjects(apis, client, { skipTextEdits: true });
   const listed = projects ?? NO_PROJECTS;
   const ids = useMemo(() => listed.map((project) => project.id), [listed]);
   const queues = useProjectQueues(apis, client, ids);

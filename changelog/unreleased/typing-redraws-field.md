@@ -1,6 +1,6 @@
 ### Improved
 
-- Typing in a task's title or description, and in the New task dialog, no longer redraws the whole card on every key
+- Typing in a task's title or description, the New task dialog, Settings instructions, a knowledge document and a project's instructions no longer redraws the whole screen on every key
 - A growing text field no longer makes the panel around it jump while you type
 
 ### Internal

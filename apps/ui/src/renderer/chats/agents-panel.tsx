@@ -829,7 +829,6 @@ function ThreadRow({
       <PromptCacheBadge
         expiresAt={thread.promptCacheExpiresAt}
         contextTokens={thread.contextTokens}
-        contextWindowTokens={thread.contextWindowTokens}
         live={thread.status === 'running'}
       />
       <ContextMeter

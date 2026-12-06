@@ -2,36 +2,24 @@ import { Hourglass, TriangleAlert } from 'lucide-react';
 import { useEffect, useState } from 'react';
 
 import { cn } from '../components/ui/utils';
+import { formatTokens } from './agent-activity';
 import { formatCacheSpan } from './prompt-cache';
 
 /**
- * Past this share of its window, an instance whose cache has lapsed is cheaper
- * to replace than to continue. TWIN: the daemon's `COLD_RESUME_CONTEXT_PERCENT`
- * and `isColdAndLarge` (`graphs/utils/prompt-cache-standing.ts`), the rule a
- * calling agent is held to — compared unrounded on both sides, so the badge
- * and the agent's refusal agree at the boundary.
+ * Past this many tokens of context, an instance whose cache has lapsed is cheaper
+ * to replace than to continue. TWIN: the daemon's `COLD_RESUME_CONTEXT_TOKENS`
+ * (`apps/daemon/src/v1/teams/utils/prompt-cache-standing.ts`), the limit a calling
+ * agent's resume is refused past.
  */
-const COLD_RESUME_CONTEXT_PERCENT = 50;
-
-/**
- * A percentage to a tenth, never rounded down onto the threshold. TWIN of the
- * daemon's `statedPercent`.
- */
-function statedPercent(percent: number): number {
-  const tenths = Math.round(percent * 10) / 10;
-  return percent > COLD_RESUME_CONTEXT_PERCENT &&
-    tenths <= COLD_RESUME_CONTEXT_PERCENT
-    ? Math.ceil(percent * 10) / 10
-    : tenths;
-}
+const COLD_RESUME_CONTEXT_TOKENS = 150_000;
 
 /** The badge states minutes, so a minute is as often as it can change. */
 const TICK_MS = 60_000;
 
 /**
  * Where ONE agent instance's prompt cache stands, beside its context ring: how
- * long it stays warm, or that it has lapsed — and, when it has lapsed over a
- * window more than half full, that a fresh instance is the cheaper way on.
+ * long it stays warm, or that it has lapsed — and, when it has lapsed over more
+ * than the token limit of context, that a fresh instance is the cheaper way on.
  *
  * Nothing while the instance is working (its cache is being written as it
  * goes) or when its CLI reports no cache lifetime: an expiry nobody measured
@@ -40,12 +28,10 @@ const TICK_MS = 60_000;
 export function PromptCacheBadge({
   expiresAt,
   contextTokens,
-  contextWindowTokens,
   live = false,
 }: {
   expiresAt: string | null | undefined;
   contextTokens: number | null | undefined;
-  contextWindowTokens: number | null | undefined;
   live?: boolean;
 }): React.JSX.Element | null {
   const [now, setNow] = useState(() => Date.now());
@@ -69,18 +55,13 @@ export function PromptCacheBadge({
   }
   const remaining = at - now;
   const expired = remaining <= 0;
-  const percent =
-    typeof contextTokens === 'number' &&
-    typeof contextWindowTokens === 'number' &&
-    contextTokens > 0 &&
-    contextWindowTokens > 0
-      ? (contextTokens / contextWindowTokens) * 100
-      : null;
   const startFresh =
-    expired && percent !== null && percent > COLD_RESUME_CONTEXT_PERCENT;
+    expired &&
+    typeof contextTokens === 'number' &&
+    contextTokens > COLD_RESUME_CONTEXT_TOKENS;
   const title = expired
     ? startFresh
-      ? `Prompt cache expired ${formatCacheSpan(-remaining)} ago and the context is ${statedPercent(percent ?? 0)}% full — a new instance with a brief is cheaper than continuing this one.`
+      ? `Prompt cache expired ${formatCacheSpan(-remaining)} ago and the context is ${formatTokens(contextTokens)} tokens — a new instance with a brief is cheaper than continuing this one.`
       : `Prompt cache expired ${formatCacheSpan(-remaining)} ago — continuing this instance re-caches its whole context at full price.`
     : `Prompt cache warm for ${formatCacheSpan(remaining)} more — continuing this instance until then is cheap.`;
   const Icon = expired ? TriangleAlert : Hourglass;

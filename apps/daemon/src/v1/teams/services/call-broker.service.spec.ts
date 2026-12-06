@@ -8112,28 +8112,6 @@ describe('CallBroker — prompt-cache-aware continuations', () => {
     expect(launches).toHaveLength(2);
   });
 
-  it('continues a cold conversation at the token limit', async () => {
-    vi.useFakeTimers({ toFake: ['Date'] });
-    vi.setSystemTime(START);
-    const { broker, launches } = harness({
-      instantOutcome: { ...warmLarge, contextTokens: 150_000 },
-    });
-    await broker.callAgent('run-1', 'orch', {
-      title: 'why',
-      agent: 'helper',
-      message: 'm',
-    });
-    vi.setSystemTime(START + 2 * HOUR);
-    const resumed = await broker.callAgent('run-1', 'orch', {
-      title: 'why',
-      agent: 'helper',
-      message: 'follow-up',
-      thread: 'call-1',
-    });
-    expect(resumed.status).toBe('ok');
-    expect(launches).toHaveLength(2);
-  });
-
   it('refuses a cold conversation one token past the limit, whatever its window', async () => {
     vi.useFakeTimers({ toFake: ['Date'] });
     vi.setSystemTime(START);

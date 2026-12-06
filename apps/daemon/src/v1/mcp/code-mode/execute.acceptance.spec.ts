@@ -85,6 +85,16 @@ const FAKE_TOOLS: BaseMcpTool[] = [
   })),
 ];
 
+function teamCallTools(): BaseMcpTool[] {
+  return ['call_agent', 'await_agent', 'message_agent'].map(
+    (name) =>
+      new FakeTool(name, `Calls ${name}.`, () => ({
+        content: [{ type: 'text', text: `${name} answered` }],
+        isError: false,
+      })),
+  );
+}
+
 const NO_TOOL_FLAGS = {
   answered: () => undefined,
   threw: () => undefined,
@@ -203,7 +213,10 @@ function cardOf(rows: Row[]): Promise<Row> {
   );
 }
 
-function build(mode: GeniroToolsMode = 'code') {
+function build(
+  mode: GeniroToolsMode = 'code',
+  extra: readonly BaseMcpTool[] = [],
+) {
   const modes: { mode: GeniroToolsMode } = { mode };
   const approvals = new ApprovalRegistry();
   const bus = new AgentEventBus();
@@ -215,9 +228,10 @@ function build(mode: GeniroToolsMode = 'code') {
     NO_TOOL_FLAGS,
     bus,
   );
+  const listed: BaseMcpTool[] = [...FAKE_TOOLS, ...extra];
   const tools: McpTool[] = [
-    new ExecuteTool(scripts, modes, () => FAKE_TOOLS),
-    ...FAKE_TOOLS.map((tool) => gatedForToolsMode(tool, modes)),
+    new ExecuteTool(scripts, modes, () => listed),
+    ...listed.map((tool) => gatedForToolsMode(tool, modes)),
   ];
   const server = new McpServerService(
     tools,
@@ -323,6 +337,48 @@ describe('execute — a script of Geniro calls', () => {
         new RegExp(`^geniro\\.${name}\\(input\\) — .+$`, 'm'),
       );
     }
+  });
+
+  it('lists execute and the team call tools in code mode when the member has callees', async () => {
+    const { server } = build('code', teamCallTools());
+    const tools = listingOf(await post(server, rpc('tools/list', {})));
+
+    expect(tools.map((tool) => tool.name)).toEqual([
+      'execute',
+      'call_agent',
+      'await_agent',
+      'message_agent',
+    ]);
+  });
+
+  it('keeps the team call tools in the execute listing as geniro functions', async () => {
+    const { server } = build('code', teamCallTools());
+    const execute = listingOf(await post(server, rpc('tools/list', {}))).find(
+      (tool) => tool.name === 'execute',
+    );
+
+    for (const name of ['call_agent', 'await_agent', 'message_agent']) {
+      expect(execute?.description).toMatch(
+        new RegExp(`^geniro\\.${name}\\(input\\) — .+$`, 'm'),
+      );
+    }
+  });
+
+  it('answers a team call tool called by name in code mode as in classic mode', async () => {
+    const answer = async (mode: GeniroToolsMode) => {
+      const { server } = build(mode, teamCallTools());
+      return post(
+        server,
+        rpc('tools/call', { name: 'message_agent', arguments: {} }),
+      );
+    };
+    const direct = await answer('code');
+
+    expect(isErrorOf(direct)).toBe(false);
+    expect(contentOf(direct)).toEqual([
+      { type: 'text', text: 'message_agent answered' },
+    ]);
+    expect(direct).toEqual(await answer('classic'));
   });
 
   it('lists the classic tools and no execute in classic mode', async () => {

@@ -2,7 +2,10 @@ import type {
   AdapterConfig,
   TurnInstructionInput,
 } from '../../agents/adapters/adapter.types';
-import type { GeniroToolsMode } from '../../agents/chat.types';
+import {
+  CODE_MODE_DIRECT_TOOLS,
+  type GeniroToolsMode,
+} from '../../agents/chat.types';
 import { TURN_INSTRUCTION_SEPARATOR } from '../../agents/utils/agent-instructions';
 import {
   type ComposedInstructionBlock,
@@ -91,7 +94,7 @@ export function callSurfaceText(
 ): string {
   const via =
     geniroTools === 'code'
-      ? `via geniro.call_agent(input) inside the execute tool of MCP server ${serverName}; geniro.await_agent collects async results`
+      ? `via the tools of MCP server ${serverName} — ${CODE_MODE_DIRECT_TOOLS.join(', ')} — listed as mcp__${serverName}__<name>, one call each for a single action; several calls go in one execute script as geniro.<name>(input), and answer_agent, cancel_agent and list_agent_threads are reached only as geniro.<name>(input) inside execute`
       : `via the call_agent tool of MCP server ${serverName}, listed as mcp__${serverName}__call_agent; await_agent collects async results`;
   const lines = callees.map(
     (callee) => `- ${calleeSummary(callee, CALLEE_DESCRIPTION_MAX)}`,

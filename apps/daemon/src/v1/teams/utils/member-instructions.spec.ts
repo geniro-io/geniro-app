@@ -110,13 +110,13 @@ describe('callSurfaceText', () => {
     );
   });
 
-  it('names geniro.call_agent inside execute when the caller is in code mode', () => {
+  it('names the three direct call tools and reaches the rest through execute in code mode', () => {
     const text = callSurfaceText([dev], null, false, server, 'code');
 
     expect(text).toContain(
-      'May call (via geniro.call_agent(input) inside the execute tool of MCP server geniro-ab12cd34; geniro.await_agent collects async results):',
+      'May call (via the tools of MCP server geniro-ab12cd34 — call_agent, message_agent, await_agent — listed as mcp__geniro-ab12cd34__<name>, one call each for a single action; several calls go in one execute script as geniro.<name>(input), and answer_agent, cancel_agent and list_agent_threads are reached only as geniro.<name>(input) inside execute):',
     );
-    expect(text).not.toContain('listed as mcp__');
+    expect(text).not.toContain('await_agent collects async results');
   });
 
   it('says the caller cannot escalate when its CLI has no question tool', () => {

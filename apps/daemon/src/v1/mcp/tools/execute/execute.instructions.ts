@@ -4,7 +4,7 @@ import { SCRIPT_LIMITS } from '../../code-mode/script-sandbox';
 /** What a model reads about `execute`: the contract, then one line per function it can call. */
 export function executeInstructions(index: string): string {
   return [
-    `Run a script against Geniro's own API. Every Geniro tool is a function of the \`geniro\` object, called as \`await geniro.<name>(input)\` with the same input the tool takes. ${SCRIPT_RESULT_FORMAT} It throws a \`GeniroToolError\` (\`kind\`: \`tool\` or \`denied\`) when the tool refuses or the user denies it. Use one script for several calls — read, filter, act and summarise in code — instead of calling tools one by one.`,
+    `Run a script against Geniro's own API. Every Geniro tool is a function of the \`geniro\` object, called as \`await geniro.<name>(input)\` with the same input the tool takes. ${SCRIPT_RESULT_FORMAT} It throws a \`GeniroToolError\` (\`kind\`: \`tool\` or \`denied\`) when the tool refuses or the user denies it. Use one script for several calls — read, filter, act and summarise in code. A Geniro tool your list shows beside \`execute\` is also called directly for a single call.`,
     '',
     'Always pass `description`: one line, in plain words, saying what the script does and why. The user sees it as the title of the script on screen; without it they see only your code.',
     '',

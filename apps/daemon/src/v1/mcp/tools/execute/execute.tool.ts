@@ -39,12 +39,12 @@ export class ExecuteTool extends BaseMcpTool {
     return (
       this.mode.mode === 'code' &&
       (offeredFunctions(this.api(), context).size > 0 ||
-        this.codeMode.offeredCapabilities().length > 0)
+        this.codeMode.offeredCapabilities(context).length > 0)
     );
   }
 
   protected instructions(context: McpListContext): string {
-    const capabilities = this.codeMode.offeredCapabilities();
+    const capabilities = this.codeMode.offeredCapabilities(context);
     const index = [
       apiIndex(offeredFunctions(this.api(), context)),
       ...capabilities.flatMap((capability) =>

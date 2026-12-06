@@ -708,6 +708,19 @@ export class CodexAdapter extends AgentAdapter {
               tool_timeout_sec: CODEX_GENIRO_MCP_TOOL_TIMEOUT_SEC,
             },
           }),
+      ...Object.fromEntries(
+        (input.mcpGateway ?? []).map((server) => [
+          codexMcpServerKey(server.serverName),
+          {
+            url: server.url,
+            http_headers: { Authorization: `Bearer ${server.token}` },
+            tool_timeout_sec:
+              server.toolTimeoutMs === undefined
+                ? CODEX_GENIRO_MCP_TOOL_TIMEOUT_SEC
+                : Math.ceil(server.toolTimeoutMs / 1000),
+          },
+        ]),
+      ),
       // In every thread config, endpoint or not, for a run that switches
       // native memory off.
       ...(input.nativeMemoryOff === true

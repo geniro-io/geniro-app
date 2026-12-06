@@ -217,6 +217,7 @@ import { hostUiDownloads, isHostUiCall } from '../utils/host-ui';
 import { itemToWire } from '../utils/item-wire';
 import { asArray, asRecord, asString } from '../utils/json-util';
 import { endsReasoningStretch, isLiveWordsEvent } from '../utils/live-words';
+import { gatewayTurnServers } from '../utils/mcp-gateway';
 import {
   readModelParameters,
   sanitizeModelParameters,
@@ -322,6 +323,8 @@ import { HeldWorkService } from './held-work.service';
 import { failedInside, type HostSinkUnavailable } from './host-sink.broker';
 import { ItemCallIndexService } from './item-call-index.service';
 import { ItemSeqAllocator } from './item-seq.allocator';
+import { McpGatewayDirectory } from './mcp-gateway-directory';
+import { McpGatewayGrants } from './mcp-gateway-grants';
 import { McpHarvestStore } from './mcp-harvest.store';
 import { MessageSendService } from './message-send.service';
 import { MetricsBroker } from './metrics.broker';
@@ -1021,6 +1024,10 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
     @Optional() private readonly codeModeSinks?: CodeModeBroker,
     /** Code mode or the classic tools; absent (the positional specs) reads classic. */
     @Optional() private readonly geniroToolsMode?: GeniroToolsModeService,
+    /** The registry servers a turn gets. Optional for the positional specs. */
+    @Optional() private readonly mcpGateway?: McpGatewayDirectory,
+    /** "Allow in this chat" for gateway calls. Optional for the positional specs. */
+    @Optional() private readonly mcpGrants?: McpGatewayGrants,
   ) {}
 
   /**
@@ -6838,6 +6845,8 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
         input: unknown,
       ): boolean =>
         isHostQuestionCall(hostServerName, toolName) ||
+        // A gateway call the user allowed for the rest of this chat.
+        (this.mcpGrants?.allows(runId, toolName) ?? false) ||
         // A step writes one line into this run's own history: `isHostMilestoneCall`.
         isHostMilestoneCall(hostServerName, toolName) ||
         isHostChartCall(hostServerName, toolName) ||
@@ -8086,6 +8095,32 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
       // would leave the figure blank for the whole gap between turns, which is
       // exactly when a reader is looking at what the last one cost.
       this.partials.startTurn(runId, SINGLE_AGENT_NODE);
+      const gateway =
+        mcpEndpoint === null || port === null || callToken === null
+          ? null
+          : await this.mcpGateway?.forTurn({
+              runId,
+              memberId: SINGLE_AGENT_NODE,
+              projectId: run.projectId ?? null,
+              agent: agentKind,
+              configDir: configDir ?? null,
+              cwd,
+              memberDisabled: [],
+              readOnly: runsReadOnly(run),
+            });
+      const mcpGateway =
+        gateway === null ||
+        gateway === undefined ||
+        port === null ||
+        callToken === null
+          ? []
+          : gatewayTurnServers({
+              port,
+              hostEndpoint: hostEndpointPath(runId, SINGLE_AGENT_NODE, null),
+              token: callToken,
+              names: gateway.servers,
+              toolsHidden: (this.geniroToolsMode?.mode ?? 'classic') === 'code',
+            });
       // Through the session registry, never `adapter.start`: a chat is the one
       // run kind that sends turn after turn to the same agent in the same
       // folder, so its CLI process is kept between them. That is what stops
@@ -8133,6 +8168,10 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
           // turn registered. Null only where the daemon has no bound port to
           // publish.
           ...(mcpEndpoint === null ? {} : { mcpEndpoint }),
+          ...(mcpGateway.length > 0 ? { mcpGateway } : {}),
+          // A chat's only switches: the CLI's own copies of the servers moved
+          // into Geniro, while Geniro's copy is ready (D13, D19).
+          ...(gateway?.cliOff.length ? { mcpDisabled: gateway.cliOff } : {}),
           streamPartials: liveStream.partials,
           streamReasoning: liveStream.reasoning,
           images: attachments.map((attachment) => ({
@@ -8701,7 +8740,18 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
                 toolName: event.toolName,
                 input: event.input,
                 question: isQuestion,
-                respond: (allow, answer, optionId) => {
+                respond: (allow, answer, pickedOptionId) => {
+                  // A gateway grant is Geniro's to keep, not the CLI's: the
+                  // CLI is answered with a one-time allow.
+                  const optionId =
+                    allow &&
+                    this.mcpGrants?.grant(
+                      runId,
+                      event.toolName,
+                      pickedOptionId,
+                    ) === true
+                      ? undefined
+                      : pickedOptionId;
                   const { delivered, record } = deliverApprovalAnswer(
                     adapter,
                     event,

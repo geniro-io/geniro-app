@@ -3771,6 +3771,23 @@ export interface AgentTurnInput {
     /** Override for the CLI's MCP tool timeout (sync calls run minutes). */
     toolTimeoutMs?: number;
   } | null;
+  /**
+   * Geniro's registry servers for this turn, one MCP server each, published
+   * beside {@link mcpEndpoint} under the reserved `geniro_<name>` and reached
+   * with the same call token. Registered by each adapter the way it registers
+   * `mcpEndpoint`; absent or empty adds none. Part of
+   * `AgentAdapter.sessionKey`.
+   */
+  mcpGateway?: readonly AgentMcpGatewayServer[];
+}
+
+/** One registry server of a turn (`AgentTurnInput.mcpGateway`). */
+export interface AgentMcpGatewayServer {
+  /** `geniro_<name>`. */
+  serverName: string;
+  url: string;
+  token: string;
+  toolTimeoutMs?: number;
 }
 
 /** The fields of a turn its instruction block is composed from. */

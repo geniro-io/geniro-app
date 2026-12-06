@@ -118,6 +118,18 @@ export class McpRegistryController {
     return this.registry.copySecrets(projectOf(scope), name);
   }
 
+  /** Connect and list what the server offers: an outbound call on the user's press. */
+  @Post('servers/:scope/:name/check')
+  @HttpCode(200)
+  @ApiOperation({ operationId: 'checkMcpRegistryServer' })
+  @ZodResponse({ status: 200, type: McpRegistryServerDto })
+  check(
+    @Param('scope') scope: string,
+    @Param('name') name: string,
+  ): Promise<McpRegistryServer> {
+    return this.registry.check(projectOf(scope), name);
+  }
+
   @Post('discovered')
   @HttpCode(200)
   @ApiOperation({ operationId: 'listDiscoveredMcpServers' })
@@ -132,6 +144,15 @@ export class McpRegistryController {
   @ZodResponse({ status: 200, type: McpMoveResultDto })
   move(@Body() body: McpMoveRequestDto): Promise<McpMoveResult> {
     return this.registry.move(body.keys, body.toGlobal ?? false, body.profiles);
+  }
+
+  /** The delete-project dialog's "move them to the global list instead". */
+  @Post('projects/:projectId/to-global')
+  @HttpCode(200)
+  @ApiOperation({ operationId: 'moveProjectMcpServersToGlobal' })
+  @ZodResponse({ status: 200, type: McpMoveResultDto })
+  toGlobal(@Param('projectId') projectId: string): Promise<McpMoveResult> {
+    return this.registry.moveProjectToGlobal(projectId);
   }
 
   @Put('projects/:projectId/disabled')

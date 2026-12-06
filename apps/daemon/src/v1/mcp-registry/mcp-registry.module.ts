@@ -9,17 +9,22 @@ import { AppSettingsModule } from '../app-settings/app-settings.module';
 import { ProjectsModule } from '../projects/projects.module';
 import { McpRegistryController } from './controllers/mcp-registry.controller';
 import { MCP_REGISTRY_COMMAND_RUNNER } from './mcp-registry.types';
+import { McpClientPool } from './services/mcp-client-pool.service';
 import { McpDiscoveryService } from './services/mcp-discovery.service';
+import { McpGatewayService } from './services/mcp-gateway.service';
 import { McpRegistryService } from './services/mcp-registry.service';
 import { McpRegistryEventBus } from './services/mcp-registry-events.bus';
 import { McpSecretsService } from './services/mcp-secrets.service';
+import { McpServerProcesses } from './services/mcp-server-processes.service';
+import { McpServerRuntime } from './services/mcp-server-runtime.service';
 import { McpServerStoreService } from './services/mcp-server-store.service';
 
 /**
  * Geniro's own MCP server registry (`v1/mcp-registry`): server files in
  * `<userData>/mcp-servers/`, their secrets in the Keychain (`geniro.mcp`), and
- * the move of the servers the user's CLIs define into it. Nothing in
- * `v1/agents` imports it.
+ * the move of the servers the user's CLIs define into it, and the gateway's
+ * side of every turn (`McpGatewayService`, registered into `v1/agents`'s
+ * `McpGatewayDirectory`). Nothing in `v1/agents` imports it.
  */
 @Module({
   imports: [AgentsModule, ProjectsModule, AppSettingsModule],
@@ -43,8 +48,12 @@ import { McpServerStoreService } from './services/mcp-server-store.service';
     },
     McpSecretsService,
     McpDiscoveryService,
+    McpServerProcesses,
+    McpClientPool,
+    McpServerRuntime,
     McpRegistryService,
+    McpGatewayService,
   ],
-  exports: [McpRegistryEventBus],
+  exports: [McpRegistryEventBus, McpGatewayService, McpServerProcesses],
 })
 export class McpRegistryModule {}

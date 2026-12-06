@@ -120,6 +120,8 @@ import { HeldWorkService } from '../../agents/services/held-work.service';
 import { failedInside } from '../../agents/services/host-sink.broker';
 import { ItemCallIndexService } from '../../agents/services/item-call-index.service';
 import { ItemSeqAllocator } from '../../agents/services/item-seq.allocator';
+import { McpGatewayDirectory } from '../../agents/services/mcp-gateway-directory';
+import { McpGatewayGrants } from '../../agents/services/mcp-gateway-grants';
 import { McpHarvestStore } from '../../agents/services/mcp-harvest.store';
 import { MessageSendService } from '../../agents/services/message-send.service';
 import { MilestoneBroker } from '../../agents/services/milestone.broker';
@@ -213,6 +215,7 @@ import {
   endsReasoningStretch,
   isLiveWordsEvent,
 } from '../../agents/utils/live-words';
+import { gatewayTurnServers } from '../../agents/utils/mcp-gateway';
 import { sanitizeModelParameters } from '../../agents/utils/model-parameters';
 import { offersMonitorTools } from '../../agents/utils/monitor-offer';
 import {
@@ -1133,6 +1136,10 @@ export class TeamExecutorService
     @Optional() private readonly codeModeSinks?: CodeModeBroker,
     /** Code mode or the classic tools; absent (the positional specs) reads classic. */
     @Optional() private readonly geniroToolsMode?: GeniroToolsModeService,
+    /** The registry servers a turn gets. Optional for the positional specs. */
+    @Optional() private readonly mcpGateway?: McpGatewayDirectory,
+    /** "Allow in this chat" for gateway calls. Optional for the positional specs. */
+    @Optional() private readonly mcpGrants?: McpGatewayGrants,
   ) {
     this.parallelism = parallelism ?? MAX_PARALLEL_AGENTS;
   }
@@ -4211,7 +4218,8 @@ export class TeamExecutorService
             this.adapterFor(node.agent).getConfig().mcp.toolOutputLimitChars,
           decide: (_caller, toolName) =>
             approvalOf(node) === 'auto' ||
-            teamApprovesHostTool(serverName, toolName)
+            teamApprovesHostTool(serverName, toolName) ||
+            (this.mcpGrants?.allows(runId, toolName) ?? false)
               ? true
               : null,
           persist: async (caller, kind, role, payload) => {
@@ -7374,6 +7382,35 @@ export class TeamExecutorService
             }),
         );
       }
+      const port = this.runtime.port;
+      const gateway =
+        mcpEndpoint === null || port === null || this.mcpGateway === undefined
+          ? null
+          : await this.mcpGateway.forTurn({
+              runId,
+              memberId: node.id,
+              projectId:
+                (await this.runDao.getById(runId, this.em.fork()))?.projectId ??
+                null,
+              agent: node.agent,
+              configDir: node.configDir ?? null,
+              cwd: turnCwd,
+              memberDisabled: node.mcpRegistryDisabled ?? [],
+              readOnly: false,
+            });
+      const mcpGateway =
+        gateway === null || mcpEndpoint === null || port === null
+          ? []
+          : gatewayTurnServers({
+              port,
+              hostEndpoint: hostEndpointPath(runId, node.id, null),
+              token: mcpEndpoint.token,
+              names: gateway.servers,
+              toolsHidden: geniroTools === 'code',
+            });
+      const mcpDisabled = [
+        ...new Set([...(node.mcpDisabled ?? []), ...(gateway?.cliOff ?? [])]),
+      ];
       let contextReadingAsked = false;
       const instructionsChanged =
         plainTurn &&
@@ -7485,7 +7522,10 @@ export class TeamExecutorService
         // turn of the member carries them: its own turn, a callee sub-turn, a
         // continuation and the member's own compaction turn all come through
         // here. Each CLI applies them in its own adapter.
-        ...(node.mcpDisabled?.length ? { mcpDisabled: node.mcpDisabled } : {}),
+        // …and the CLI's own copies of the servers moved into Geniro, while
+        // Geniro's copy is ready (D13, D19).
+        ...(mcpDisabled.length > 0 ? { mcpDisabled } : {}),
+        ...(mcpGateway.length > 0 ? { mcpGateway } : {}),
         ...(mcpAllowed !== undefined ? { mcpAllowed } : {}),
       };
       // This turn's compaction, until the row recording it is written — the
@@ -8148,7 +8188,8 @@ export class TeamExecutorService
             }
             if (
               !isQuestion &&
-              teamApprovesHostTool(hostMcpServerName(runId), event.toolName)
+              (teamApprovesHostTool(hostMcpServerName(runId), event.toolName) ||
+                (this.mcpGrants?.allows(runId, event.toolName) ?? false))
             ) {
               handle.respondApproval(event.id, true, event.input);
               return;
@@ -8323,8 +8364,18 @@ export class TeamExecutorService
               // Already decided above from this member's adapter — the registry
               // never re-derives it (`PendingApproval.question`).
               question: isQuestion,
-              respond: (allow, answer, optionId) => {
+              respond: (allow, answer, pickedOptionId) => {
                 openCards.delete(cardId);
+                // A gateway grant is Geniro's to keep, not the CLI's.
+                const optionId =
+                  allow &&
+                  this.mcpGrants?.grant(
+                    runId,
+                    event.toolName,
+                    pickedOptionId,
+                  ) === true
+                    ? undefined
+                    : pickedOptionId;
                 // The card is gone whatever the delivery outcome, so the
                 // window restarts either way — a refused delivery leaves the
                 // callee unblocked from this side's point of view.
@@ -8721,7 +8772,8 @@ export class TeamExecutorService
             adapter.getConfig().questionToolName,
             request.toolName,
           )) ||
-        teamApprovesHostTool(hostMcpServerName(runId), request.toolName)
+        teamApprovesHostTool(hostMcpServerName(runId), request.toolName) ||
+        (this.mcpGrants?.allows(runId, request.toolName) ?? false)
           ? true
           : null;
       // One registry key per CONVERSATION, never per member: a member

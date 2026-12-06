@@ -24,6 +24,7 @@ export const MCP_BLOCKED_HOSTS: Readonly<Record<string, string>> = {
 
 export const MCP_SERVER_KINDS = ['remote', 'command'] as const;
 export const MCP_TRANSPORTS = ['auto', 'streamable-http', 'sse'] as const;
+export type McpTransport = (typeof MCP_TRANSPORTS)[number];
 export const MCP_AUTH_KINDS = ['oauth', 'key', 'none'] as const;
 /** `unknown`: moved from a CLI with no key and no sign-in record, so only a connection can tell. */
 export const MCP_FILE_AUTH_KINDS = [...MCP_AUTH_KINDS, 'unknown'] as const;
@@ -125,7 +126,9 @@ export const MCP_SERVER_STATUSES = [
   'invalid',
   'disabled',
   'not_checked',
+  'failed',
 ] as const;
+export type McpServerStatus = (typeof MCP_SERVER_STATUSES)[number];
 
 const SecretNamesSchema = z.strictObject({
   env: z.array(z.string()),
@@ -150,8 +153,16 @@ export const McpRegistryServerSchema = z
     secretNames: SecretNamesSchema,
     secretsMissing: z.array(z.string()),
     movedFrom: z.array(McpMovedFromSchema),
-    cliCopyOff: z.boolean(),
+    cliCopyOff: z
+      .boolean()
+      .describe("Its CLI copies are switched off on Geniro's turns"),
     toolCount: z.number().int().nullable(),
+    promptCount: z.number().int().nullable(),
+    resourceCount: z.number().int().nullable(),
+    lastCheckedAt: z
+      .string()
+      .nullable()
+      .describe('When it was last reached, or failed to be'),
   })
   .meta({ id: 'McpRegistryServer' });
 export type McpRegistryServer = z.infer<typeof McpRegistryServerSchema>;

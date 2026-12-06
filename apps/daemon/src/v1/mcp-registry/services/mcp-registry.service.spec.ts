@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import { ConflictException, NotFoundException } from '@packages/common';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
+import type { RuntimeInfo } from '../../../auth/runtime';
 import {
   type FakeKeychain,
   fakeKeychain,
@@ -14,6 +15,7 @@ import type { AgentMcpServerSource } from '../../agents/adapters/adapter.types';
 import type { AgentAdapter } from '../../agents/adapters/agent-adapter';
 import { ClaudeAdapter } from '../../agents/adapters/claude/claude.adapter';
 import type { AgentAdapterRegistry } from '../../agents/services/agent-adapter.registry';
+import type { AgentSessionRegistry } from '../../agents/services/agent-session.registry';
 import type { KeychainCommandRunner } from '../../agents/utils/keychain-store';
 import type { CliProfileDirs } from '../../app-settings/app-settings.types';
 import type { AppSettingsSnapshotService } from '../../app-settings/services/app-settings-snapshot.service';
@@ -25,10 +27,13 @@ import {
   type McpServerInput,
 } from '../mcp-registry.types';
 import { mcpServerFileText } from '../utils/mcp-server-file';
+import { McpClientPool } from './mcp-client-pool.service';
 import { McpDiscoveryService } from './mcp-discovery.service';
 import { McpRegistryService } from './mcp-registry.service';
 import { McpRegistryEventBus } from './mcp-registry-events.bus';
 import { McpSecretsService } from './mcp-secrets.service';
+import { McpServerProcesses } from './mcp-server-processes.service';
+import { McpServerRuntime } from './mcp-server-runtime.service';
 import { McpServerStoreService } from './mcp-server-store.service';
 
 interface FakeProject {
@@ -112,13 +117,26 @@ function harness(
     store,
     settings,
   );
+  const events = new McpRegistryEventBus();
+  const runtime = new McpServerRuntime(
+    store,
+    secrets,
+    new McpClientPool(
+      new McpServerProcesses(),
+      { idleMinutes: 60 } as AgentSessionRegistry,
+      { version: 'test' } as RuntimeInfo,
+    ),
+    projectsService,
+    events,
+  );
   const service = new McpRegistryService(
     store,
     secrets,
     discovery,
     projectsService,
-    new McpRegistryEventBus(),
+    events,
     projectBus,
+    runtime,
   );
   return {
     service,

@@ -1462,7 +1462,11 @@ export class ClaudeAdapter extends AgentAdapter {
         // cannot be a name the user has already given one of their own servers
         // — which is what the check that used to stand here was protecting
         // them from, `--strict-mcp-config` not being passed.
-        const path = writeTurnMcpConfig(dir, input.mcpEndpoint);
+        const path = writeTurnMcpConfig(
+          dir,
+          input.mcpEndpoint,
+          input.mcpGateway,
+        );
         this.mcpConfigPaths.set(input, path);
         written.push(path);
       }
@@ -2731,6 +2735,12 @@ export class ClaudeAdapter extends AgentAdapter {
       add({ serverName: input.mcpEndpoint.serverName });
       if (byUrl) {
         add({ serverUrl: input.mcpEndpoint.url });
+      }
+    }
+    for (const server of input.mcpGateway ?? []) {
+      add({ serverName: server.serverName });
+      if (byUrl) {
+        add({ serverUrl: server.url });
       }
     }
     for (const server of input.mcpAllowed) {

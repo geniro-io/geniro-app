@@ -10,6 +10,7 @@ import { environment } from '../environments';
 import { AgentSessionRegistry } from '../v1/agents/services/agent-session.registry';
 import { ProcessRegistry } from '../v1/agents/services/process-registry';
 import { EmbeddingProcessService } from '../v1/embeddings/services/embedding-process.service';
+import { McpServerProcesses } from '../v1/mcp-registry/services/mcp-server-processes.service';
 import { DAEMON_LOCK_FILE_NAME, releaseInstanceLock } from './instance-lock';
 
 /**
@@ -40,6 +41,7 @@ export class InstanceLockLifecycle implements OnApplicationShutdown {
     private readonly processes: ProcessRegistry,
     private readonly sessions: AgentSessionRegistry,
     @Optional() private readonly embeddings?: EmbeddingProcessService,
+    @Optional() private readonly mcpServers?: McpServerProcesses,
   ) {}
 
   async onApplicationShutdown(): Promise<void> {
@@ -49,6 +51,7 @@ export class InstanceLockLifecycle implements OnApplicationShutdown {
     const drained = this.processes.drain();
     const ended = this.sessions.closeAll();
     this.embeddings?.closeAll();
+    this.mcpServers?.closeAll();
     await Promise.all([drained, ended]);
     releaseInstanceLock(join(environment.userDataDir, DAEMON_LOCK_FILE_NAME));
   }

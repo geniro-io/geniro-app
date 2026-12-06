@@ -5,11 +5,36 @@
 export interface ScriptCapability {
   /** The global the script reaches it by. */
   readonly namespace: string;
-  /** Whether this turn's scripts get the namespace (its switch, the tools mode). */
-  offered(): boolean;
+  /**
+   * Whether this turn's scripts get the namespace (its switch, the tools
+   * mode, what this member was offered).
+   */
+  offered(context?: ScriptCapabilityCaller): boolean;
   /** One paragraph of `execute`'s description: what the namespace reaches and its rules. */
   readonly instructions: string;
   readonly functions: ReadonlyMap<string, ScriptCapabilityFunction>;
+  /**
+   * The namespace one script gets, when it depends on who runs it — absent:
+   * {@link functions} as they are. Null leaves the namespace out.
+   */
+  forScript?(caller: ScriptCapabilityCaller): ScriptCapabilityView | null;
+}
+
+/** Who a script runs for. */
+export interface ScriptCapabilityCaller {
+  runId: string;
+  memberId: string;
+}
+
+/** One script's own copy of a namespace. */
+export interface ScriptCapabilityView {
+  functions: ReadonlyMap<string, ScriptCapabilityFunction>;
+  /**
+   * JavaScript run in the script's realm once the namespace exists, before
+   * the script: it may nest a dotted function name (`a.b`) into objects or
+   * wrap one in a proxy. The namespace is `globalThis[<namespace>]`.
+   */
+  setup?: string;
 }
 
 export interface ScriptCapabilityFunction {
@@ -33,6 +58,11 @@ export interface PreparedScriptCall {
    * own tool for the same action, so every reader of rows draws it as one.
    */
   row: { name: string; input: Record<string, unknown> };
+  /**
+   * Set when the call acts rather than reads: it is held to the run's rule
+   * for this tool name — a card when the rule asks — before it runs.
+   */
+  approval?: { toolName: string; input: Record<string, unknown> };
   /** Resolves with what the script gets back, or throws a {@link ScriptCapabilityError}. */
   run(scope: ScriptCallScope): Promise<unknown>;
 }

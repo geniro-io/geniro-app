@@ -17,7 +17,6 @@ import type {
   CliProfileDirs,
   McpMoveResult,
   McpRegistryServer,
-  McpSecretBundle,
   McpServerFile,
   McpServerInput,
 } from '../mcp-registry.types';
@@ -31,6 +30,7 @@ import {
 import { McpDiscoveryService, movedKey } from './mcp-discovery.service';
 import { McpRegistryEventBus } from './mcp-registry-events.bus';
 import { McpSecretsService } from './mcp-secrets.service';
+import { McpServerRuntime } from './mcp-server-runtime.service';
 import {
   mcpServerId,
   McpServerStoreService,
@@ -54,6 +54,7 @@ export class McpRegistryService implements OnModuleInit, OnModuleDestroy {
     private readonly projects: ProjectsService,
     private readonly events: McpRegistryEventBus,
     private readonly projectBus: ProjectEventBus,
+    private readonly runtime: McpServerRuntime,
   ) {}
 
   onModuleInit(): void {
@@ -155,8 +156,57 @@ export class McpRegistryService implements OnModuleInit, OnModuleDestroy {
   /** The file, its approved copy and its Keychain item. */
   async remove(projectId: string | null, name: string): Promise<boolean> {
     const removed = await this.store.files(projectId).delete(name);
-    await this.secrets.delete(mcpServerId(projectId, name));
+    const id = mcpServerId(projectId, name);
+    await this.secrets.delete(id);
+    this.runtime.forget(id);
     return removed;
+  }
+
+  /** Connect and list what it offers — the user's press. */
+  async check(
+    projectId: string | null,
+    name: string,
+  ): Promise<McpRegistryServer> {
+    await this.runtime.check(projectId, name);
+    return this.wire(
+      projectId,
+      await this.store.files(projectId).getOrThrow(name),
+    );
+  }
+
+  /**
+   * The delete-project dialog's other answer: the project's servers join the
+   * global list instead of going with it. A name the global list already has
+   * stays behind.
+   */
+  async moveProjectToGlobal(projectId: string): Promise<McpMoveResult> {
+    const own = this.store.files(projectId);
+    const global = this.store.files(null);
+    const result: McpMoveResult = { moved: [], skipped: [] };
+    for (const stored of await own.list()) {
+      if ((await global.get(stored.key)) !== null) {
+        result.skipped.push({
+          key: stored.key,
+          reason: `${stored.key} is already in the global list`,
+        });
+        continue;
+      }
+      await global.write(stored.key, stored.text, {
+        baseHash: null,
+        approve: stored.state === 'approved',
+      });
+      const from = mcpServerId(projectId, stored.key);
+      const to = mcpServerId(null, stored.key);
+      const bundle = await this.secrets.read(from).catch(() => null);
+      if (bundle?.secrets !== undefined) {
+        await this.secrets.putSecrets(to, bundle.secrets);
+      }
+      await own.delete(stored.key);
+      await this.secrets.delete(from);
+      this.runtime.forget(from);
+      result.moved.push(to);
+    }
+    return result;
   }
 
   /**
@@ -348,7 +398,9 @@ export class McpRegistryService implements OnModuleInit, OnModuleDestroy {
     }
     const stored = await this.store.files(projectId).list();
     for (const server of stored) {
-      await this.secrets.delete(mcpServerId(projectId, server.key));
+      const id = mcpServerId(projectId, server.key);
+      await this.secrets.delete(id);
+      this.runtime.forget(id);
     }
     await this.store.removeProject(projectId);
   }
@@ -371,21 +423,7 @@ export class McpRegistryService implements OnModuleInit, OnModuleDestroy {
   ): Promise<McpRegistryServer> {
     const id = mcpServerId(projectId, stored.key);
     const server = stored.value;
-    const secretNames =
-      server === null ? { env: [], headers: [] } : secretNamesOf(server);
-    const bundle: McpSecretBundle | null =
-      secretNames.env.length + secretNames.headers.length === 0
-        ? null
-        : await this.secrets.read(id).catch(() => null);
-    const secretsMissing = [
-      ...secretNames.env.filter(
-        (key) => bundle?.secrets?.env?.[key] === undefined,
-      ),
-      ...secretNames.headers.filter(
-        (key) => bundle?.secrets?.headers?.[key] === undefined,
-      ),
-    ];
-    const { status, detail } = statusOf(stored, secretsMissing);
+    const state = await this.runtime.stateOf(projectId, stored);
     return {
       id,
       scope: projectId === null ? 'global' : 'project',
@@ -395,49 +433,15 @@ export class McpRegistryService implements OnModuleInit, OnModuleDestroy {
       target: server === null ? null : targetOf(server),
       signIn: server === null ? null : signInOf(server),
       approval: stored.state,
-      status,
-      detail,
       hash: stored.hash,
       text: stored.text,
       approvedText: stored.approvedText,
-      secretNames,
-      secretsMissing,
+      secretNames:
+        server === null ? { env: [], headers: [] } : secretNamesOf(server),
       movedFrom: server?.movedFrom ?? [],
-      cliCopyOff: false,
-      toolCount: null,
+      ...this.runtime.rowFields(state, server),
     };
   }
-}
-
-function statusOf(
-  stored: StoredMcpServer,
-  secretsMissing: readonly string[],
-): Pick<McpRegistryServer, 'status' | 'detail'> {
-  if (stored.value === null) {
-    return { status: 'invalid', detail: stored.error };
-  }
-  if (!stored.value.enabled) {
-    return { status: 'disabled', detail: null };
-  }
-  if (stored.state !== 'approved') {
-    return {
-      status: 'not_approved',
-      detail:
-        stored.state === 'changed'
-          ? 'Changed since you approved it — Geniro runs nothing until you review it'
-          : 'Not approved yet — Geniro runs nothing until you review it',
-    };
-  }
-  if (secretsMissing.length > 0) {
-    return {
-      status: 'keys_missing',
-      detail: `${secretsMissing.length} ${secretsMissing.length === 1 ? 'key is' : 'keys are'} not in the Keychain`,
-    };
-  }
-  if (stored.value.auth === 'oauth') {
-    return { status: 'needs_sign_in', detail: null };
-  }
-  return { status: 'not_checked', detail: null };
 }
 
 /** The file for an Add or an Edit, and the secret values that go to the Keychain. */

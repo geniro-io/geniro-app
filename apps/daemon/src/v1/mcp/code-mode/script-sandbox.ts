@@ -54,6 +54,12 @@ export interface ScriptNamespace {
   functions: readonly string[];
   /** What `<name>.describe(fn)` answers, by function. */
   describes: Readonly<Record<string, string>>;
+  /**
+   * JavaScript run once the namespace exists, before the script — see
+   * `ScriptCapabilityView.setup`. A namespace with a function of its own
+   * named `describe` gets no built-in one.
+   */
+  setup?: string;
 }
 
 export interface ScriptRun {
@@ -233,7 +239,7 @@ function start(QuickJS, { code, source, open, namespaces, limits }) {
   vm.setProp(vm.global, 'console', consoleObject);
   consoleObject.dispose();
 
-  for (const { name: ns, functions, describes } of namespaces) {
+  for (const { name: ns, functions, describes, setup } of namespaces) {
     const target = vm.newObject();
     for (const name of functions) {
       const fn = vm.newFunction(name, (...argHandles) => {
@@ -264,10 +270,20 @@ function start(QuickJS, { code, source, open, namespaces, limits }) {
         : ns + '.' + name + ' is not offered to this agent. Offered: ' + functions.join(', ');
       return vm.newString(text);
     });
-    vm.setProp(target, 'describe', describe);
+    if (!functions.includes('describe')) {
+      vm.setProp(target, 'describe', describe);
+    }
     describe.dispose();
     vm.setProp(vm.global, ns, target);
     target.dispose();
+    if (setup) {
+      const prepared = vm.evalCode(setup, ns + '-setup.js');
+      if (prepared.error) {
+        prepared.error.dispose();
+      } else {
+        prepared.value.dispose();
+      }
+    }
     const guarded = vm.evalCode(
       "globalThis[" + JSON.stringify(ns) + "] = new Proxy(globalThis[" + JSON.stringify(ns) + "], { get: (target, key) => " +
         "key in target || typeof key === 'symbol' || key === 'then' ? target[key] : () => " +

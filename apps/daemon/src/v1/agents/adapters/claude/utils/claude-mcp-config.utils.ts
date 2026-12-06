@@ -37,6 +37,7 @@ import {
 export function writeTurnMcpConfig(
   dir: string,
   endpoint: NonNullable<AgentTurnInput['mcpEndpoint']>,
+  gateway: AgentTurnInput['mcpGateway'] = [],
 ): string {
   ensurePrivateDir(dir);
   const path = join(
@@ -53,6 +54,17 @@ export function writeTurnMcpConfig(
           headers: { Authorization: `Bearer ${endpoint.token}` },
           timeout: GENIRO_MCP_TOOL_TIMEOUT_MS,
         },
+        ...Object.fromEntries(
+          gateway.map((server) => [
+            server.serverName,
+            {
+              type: 'http',
+              url: server.url,
+              headers: { Authorization: `Bearer ${server.token}` },
+              timeout: server.toolTimeoutMs ?? GENIRO_MCP_TOOL_TIMEOUT_MS,
+            },
+          ]),
+        ),
       },
     }),
     { encoding: 'utf8', mode: CLAUDE_MCP_CONFIG_FILE_MODE },

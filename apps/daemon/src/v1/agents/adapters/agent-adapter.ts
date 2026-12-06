@@ -2804,6 +2804,7 @@ export abstract class AgentAdapter {
             ),
           ].sort(),
       input.mcpEndpoint?.url ?? null,
+      (input.mcpGateway ?? []).map((server) => server.url).sort(),
       input.env ?? null,
       // Argv too (`autoCompactArgs`), and on a KEPT process it is the one field
       // here that moves on its own: the window is learned from the turn that

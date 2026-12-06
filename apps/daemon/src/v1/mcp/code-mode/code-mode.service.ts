@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 
-import { Injectable, Logger } from '@nestjs/common';
+import { Injectable, Logger, Optional } from '@nestjs/common';
 
 import { claudeMcpOutputLimitChars } from '../../agents/adapters/claude/claude.const';
 import { AgentEventBus } from '../../agents/services/agent-events.bus';
@@ -9,6 +9,7 @@ import {
   CodeModeBroker,
   type CodeModeSink,
 } from '../../agents/services/code-mode.broker';
+import { McpGatewayGrants } from '../../agents/services/mcp-gateway-grants';
 import { RunNamedPathsService } from '../../agents/services/run-named-paths.service';
 import {
   carriesBrowserCookies,
@@ -17,6 +18,7 @@ import {
 import { hostEndpointPath } from '../../agents/utils/host-endpoint';
 import { hostMcpServerName } from '../../agents/utils/host-question';
 import { hostToolCallNames } from '../../agents/utils/host-tool';
+import { mcpGrantOptions } from '../../agents/utils/mcp-gateway';
 import { unanswerablePayload } from '../../agents/utils/unanswerable';
 import type {
   McpCallContext,
@@ -33,11 +35,15 @@ import {
 } from './api-catalog';
 import { FilesCapability } from './files/files.capability';
 import { scriptReadRoots } from './files/read-roots';
+import { McpCapability } from './mcp/mcp.capability';
 import {
   describeCapabilityFunction,
+  type PreparedScriptCall,
   type ScriptCallScope,
   type ScriptCapability,
+  type ScriptCapabilityCaller,
   ScriptCapabilityError,
+  type ScriptCapabilityView,
 } from './script-capability';
 import { readScriptResult } from './script-result';
 import {
@@ -84,8 +90,8 @@ interface ScriptCall {
   context: McpCallContext;
   sink: CodeModeSink;
   functions: ReadonlyMap<string, ApiFunction>;
-  /** The namespaces beside `geniro` this script got, by name. */
-  capabilities: ReadonlyMap<string, ScriptCapability>;
+  /** The namespaces beside `geniro` this script got, by name, as this script sees them. */
+  capabilities: ReadonlyMap<string, ScriptCapabilityView>;
   /** What every capability call of this script shares: its folders, its stop, its read budget. */
   scope: ScriptCallScope;
   /** The longest result a capability call's row keeps — the CLI's own answer limit. */
@@ -185,13 +191,32 @@ export class CodeModeService {
     private readonly bus: AgentEventBus,
     private readonly namedPaths: RunNamedPathsService,
     files: FilesCapability,
+    mcp: McpCapability,
+    @Optional() private readonly grants?: McpGatewayGrants,
   ) {
-    this.capabilities = [files];
+    this.capabilities = [files, mcp];
   }
 
   /** The namespaces beside `geniro` a script started now gets. */
-  offeredCapabilities(): ScriptCapability[] {
-    return this.capabilities.filter((capability) => capability.offered());
+  offeredCapabilities(caller?: ScriptCapabilityCaller): ScriptCapability[] {
+    return this.capabilities.filter((capability) => capability.offered(caller));
+  }
+
+  /** Each offered namespace as one script sees it. */
+  private scriptCapabilities(
+    caller: ScriptCapabilityCaller,
+  ): Map<string, ScriptCapabilityView> {
+    const views = new Map<string, ScriptCapabilityView>();
+    for (const capability of this.offeredCapabilities(caller)) {
+      const view =
+        capability.forScript === undefined
+          ? { functions: capability.functions }
+          : capability.forScript(caller);
+      if (view !== null) {
+        views.set(capability.namespace, view);
+      }
+    }
+    return views;
   }
 
   async execute(
@@ -239,12 +264,10 @@ export class CodeModeService {
       context,
       sink,
       functions: offeredFunctions(tools, context),
-      capabilities: new Map(
-        this.offeredCapabilities().map((capability) => [
-          capability.namespace,
-          capability,
-        ]),
-      ),
+      capabilities: this.scriptCapabilities({
+        runId: context.runId,
+        memberId: context.memberId,
+      }),
       scope: {
         roots: () =>
           (roots ??= scriptReadRoots(
@@ -474,10 +497,11 @@ export class CodeModeService {
   }
 
   /**
-   * One call of a namespace beside `geniro`: no card in any mode — the
-   * namespaces offered so far only read — its rows written as the CLI's own
-   * tool for the same action. Arguments it cannot use are refused before any
-   * row is written, as a typo is.
+   * One call of a namespace beside `geniro`, its rows written as the CLI's
+   * own tool for the same action. A call that only reads raises no card in any
+   * mode; one that acts (`PreparedScriptCall.approval`, an MCP server's tool)
+   * is held to the run's rule for its tool name, as a `geniro` call is.
+   * Arguments it cannot use are refused before any row is written, as a typo is.
    */
   private async capabilityCall(
     script: ScriptCall,
@@ -497,7 +521,7 @@ export class CodeModeService {
       };
     }
     const index = ++script.calls;
-    let prepared;
+    let prepared: PreparedScriptCall;
     try {
       const [folder] = await script.scope.roots();
       if (folder === undefined) {
@@ -522,30 +546,92 @@ export class CodeModeService {
       input: prepared.row.input,
       ...tag,
     });
-    let answer: ScriptCallAnswer;
-    let text: string;
+    const pending: PendingCall = {
+      tool: label,
+      card: null,
+      settled: Promise.resolve(null),
+    };
+    const outcome = this.holdAndRun(script, index, label, prepared, pending);
+    pending.settled = outcome.then(({ answer, text }) =>
+      answer.ok
+        ? `The ${label} call your execute script was waiting on has finished: ${capAnswer(text, script.rowLimit)}`
+        : `${label}, which your execute script was waiting on, did not run: ${text}`,
+    );
+    if (prepared.approval !== undefined) {
+      script.pending.set(index, pending);
+      if (script.deadlinePassed && !script.handedBack) {
+        this.handBackNow(script);
+      }
+    }
+    try {
+      const { answer, text } = await outcome;
+      await script.sink
+        .persist(caller, 'tool_result', null, {
+          id: rowId,
+          name: prepared.row.name,
+          result: capAnswer(text, script.rowLimit),
+          isError: !answer.ok,
+          ...tag,
+        })
+        .catch((err: unknown) =>
+          this.logger.error(
+            `run ${script.context.runId}: the result row of ${label} could not be written: ${err instanceof Error ? err.message : String(err)}`,
+          ),
+        );
+      return answer;
+    } finally {
+      script.pending.delete(index);
+    }
+  }
+
+  /** Hold an acting call to the run's rule — a card when it asks — then run it. Never rejects. */
+  private async holdAndRun(
+    script: ScriptCall,
+    index: number,
+    label: string,
+    prepared: PreparedScriptCall,
+    pending: PendingCall,
+  ): Promise<{ answer: ScriptCallAnswer; text: string }> {
+    if (prepared.approval !== undefined) {
+      const { toolName, input } = prepared.approval;
+      const decision = script.sink.decide(
+        script.context.caller,
+        toolName,
+        input,
+      );
+      const allowed =
+        decision === null
+          ? await this.ask(script, {
+              index,
+              mcpName: toolName,
+              args: input,
+              pending,
+            }).catch(() => false)
+          : decision;
+      if (!allowed) {
+        const text =
+          decision === false
+            ? `${label} is not allowed in this chat`
+            : `the user denied ${label}`;
+        return {
+          answer: { ok: false, error: { kind: 'denied', message: text } },
+          text,
+        };
+      }
+    }
     try {
       const value = await prepared.run(script.scope);
-      answer = { ok: true, value };
-      text = JSON.stringify(value) ?? 'null';
+      return {
+        answer: { ok: true, value },
+        text: JSON.stringify(value) ?? 'null',
+      };
     } catch (err) {
-      text = this.failureText(script, label, err);
-      answer = { ok: false, error: { kind: 'tool', message: text } };
+      const text = this.failureText(script, label, err);
+      return {
+        answer: { ok: false, error: { kind: 'tool', message: text } },
+        text,
+      };
     }
-    await script.sink
-      .persist(caller, 'tool_result', null, {
-        id: rowId,
-        name: prepared.row.name,
-        result: capAnswer(text, script.rowLimit),
-        isError: !answer.ok,
-        ...tag,
-      })
-      .catch((err: unknown) =>
-        this.logger.error(
-          `run ${script.context.runId}: the result row of ${label} could not be written: ${err instanceof Error ? err.message : String(err)}`,
-        ),
-      );
-    return answer;
   }
 
   /** What the script is told of a capability call that failed: a refusal as it is, anything else as a failure inside Geniro. */
@@ -680,6 +766,9 @@ export class CodeModeService {
           id: cardId,
           toolName: mcpName,
           input: shown,
+          ...(mcpGrantOptions(mcpName).length > 0
+            ? { options: mcpGrantOptions(mcpName) }
+            : {}),
           ...(script.parentCallId === null
             ? {}
             : { parentCallId: script.parentCallId }),
@@ -710,8 +799,11 @@ export class CodeModeService {
             get standing(): boolean {
               return script.handedBack;
             },
-            respond: (allow) => {
+            respond: (allow, _answer, optionId) => {
               script.innerStop.signal.removeEventListener('abort', onStop);
+              if (allow) {
+                this.grants?.grant(context.runId, mcpName, optionId);
+              }
               void sink
                 .persist(context.caller, 'approval_verdict', null, {
                   id: cardId,
@@ -765,15 +857,16 @@ function namespacesOf(script: ScriptCall): ScriptNamespace[] {
         ]),
       ),
     },
-    ...[...script.capabilities.values()].map((capability) => ({
-      name: capability.namespace,
-      functions: [...capability.functions.keys()],
+    ...[...script.capabilities].map(([namespace, view]) => ({
+      name: namespace,
+      functions: [...view.functions.keys()],
       describes: Object.fromEntries(
-        [...capability.functions].map(([name, fn]) => [
+        [...view.functions].map(([name, fn]) => [
           name,
           describeCapabilityFunction(fn),
         ]),
       ),
+      ...(view.setup === undefined ? {} : { setup: view.setup }),
     })),
   ];
 }

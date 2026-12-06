@@ -15,6 +15,7 @@ import type { GeniroToolsModeService } from '../../../agents/services/geniro-too
 import { HostToolResultLedger } from '../../../agents/services/host-tool-result.ledger';
 import { ProcessRegistry } from '../../../agents/services/process-registry';
 import type { RunNamedPathsService } from '../../../agents/services/run-named-paths.service';
+import type { McpGatewayService } from '../../../mcp-registry/services/mcp-gateway.service';
 import type { ItemKind } from '../../../runs/runs.types';
 import type { UsageRegistryService } from '../../../stats/services/usage-registry.service';
 import type { McpTool, McpToolResult } from '../../mcp.types';
@@ -25,6 +26,7 @@ import { ExecuteTool } from '../../tools/execute/execute.tool';
 import { gatedForToolsMode } from '../../tools/tools-mode-gate';
 import { CodeModeService, type ExecuteAnswer } from '../code-mode.service';
 import { FilesCapability } from '../files/files.capability';
+import { McpCapability } from '../mcp/mcp.capability';
 import type { ScriptSandbox } from '../script-sandbox';
 
 export const RUN_ID = '7f3a9c2e-4b1d-4e8a-9c3f-1a2b3c4d5e6f';
@@ -191,6 +193,13 @@ export function listingOf(
     .tools;
 }
 
+/** The `mcp` namespace of a member offered no registry server. */
+export function noMcpServers(): McpCapability {
+  return new McpCapability({
+    offeredNames: () => [],
+  } as unknown as McpGatewayService);
+}
+
 /** An MCP endpoint serving `execute` beside the fake tools, as the daemon wires it. */
 export function buildExecuteServer(
   sandbox: ScriptSandbox,
@@ -208,6 +217,7 @@ export function buildExecuteServer(
     bus,
     NAMES_EVERY_PATH,
     new FilesCapability(modes, new ProcessRegistry()),
+    noMcpServers(),
   );
   const listed: BaseMcpTool[] = [...FAKE_TOOLS, ...extra];
   const tools: McpTool[] = [

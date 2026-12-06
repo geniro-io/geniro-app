@@ -1,0 +1,353 @@
+import { createHash } from 'node:crypto';
+import { homedir } from 'node:os';
+
+import type { Client } from '@modelcontextprotocol/sdk/client/index.js';
+import {
+  Injectable,
+  type OnModuleDestroy,
+  type OnModuleInit,
+} from '@nestjs/common';
+import { BadRequestException } from '@packages/common';
+import type { Subscription } from 'rxjs';
+
+import { ProjectsService } from '../../projects/services/projects.service';
+import type {
+  McpRegistryServer,
+  McpSecretBundle,
+  McpServerFile,
+  McpServerStatus,
+} from '../mcp-registry.types';
+import { secretNamesOf } from '../utils/mcp-server-file';
+import {
+  McpClientPool,
+  type McpConnectionOutcome,
+  type McpServerLaunch,
+} from './mcp-client-pool.service';
+import { McpRegistryEventBus } from './mcp-registry-events.bus';
+import { McpSecretsService } from './mcp-secrets.service';
+import {
+  mcpServerId,
+  McpServerStoreService,
+  type StoredMcpServer,
+} from './mcp-server-store.service';
+
+/** What a server offered when it was last checked. */
+export interface McpServerInventory {
+  tools: number;
+  prompts: number;
+  resources: number;
+}
+
+/** A server's state as a row and a turn read it. */
+export interface McpServerState {
+  status: McpServerStatus;
+  detail: string | null;
+  secretsMissing: string[];
+  outcome: McpConnectionOutcome | null;
+  inventory: McpServerInventory | null;
+}
+
+/** States in which the gateway still offers a server: it may be reached. */
+const OFFERED: ReadonlySet<McpServerStatus> = new Set([
+  'ready',
+  'not_checked',
+  'failed',
+]);
+
+/**
+ * States in which a moved server's CLI copies are switched off on Geniro's
+ * turns: its Geniro copy is ready and its last connection did not fail (D13,
+ * D19). Anything else keeps the CLI copy on, so no turn loses a server.
+ */
+const SWITCHES_CLI_OFF: ReadonlySet<McpServerStatus> = new Set([
+  'ready',
+  'not_checked',
+]);
+
+export const isOfferedStatus = (status: McpServerStatus): boolean =>
+  OFFERED.has(status);
+export const switchesCliOff = (status: McpServerStatus): boolean =>
+  SWITCHES_CLI_OFF.has(status);
+
+/** Keychain reads behind a turn's server list are kept this long. */
+const SECRETS_CACHE_MS = 30_000;
+
+/**
+ * What it takes to run a registry server: its state (approval, keys, sign-in,
+ * last connection), its launch — the URL and headers, or the command and its
+ * env, secret values from the Keychain — and the Check press.
+ */
+@Injectable()
+export class McpServerRuntime implements OnModuleInit, OnModuleDestroy {
+  private readonly inventories = new Map<
+    string,
+    { revision: string; inventory: McpServerInventory }
+  >();
+  private readonly bundles = new Map<
+    string,
+    { at: number; bundle: Promise<McpSecretBundle | null> }
+  >();
+  private changes: Subscription | null = null;
+  private stopOutcomes: (() => void) | null = null;
+
+  constructor(
+    private readonly store: McpServerStoreService,
+    private readonly secrets: McpSecretsService,
+    private readonly pool: McpClientPool,
+    private readonly projects: ProjectsService,
+    private readonly events: McpRegistryEventBus,
+  ) {}
+
+  onModuleInit(): void {
+    this.changes = this.events
+      .allChanges()
+      .subscribe(() => this.bundles.clear());
+    this.stopOutcomes = this.pool.onOutcome((id) =>
+      this.events.publish({ scope: scopeOfId(id) }),
+    );
+  }
+
+  onModuleDestroy(): void {
+    this.changes?.unsubscribe();
+    this.stopOutcomes?.();
+  }
+
+  async stateOf(
+    projectId: string | null,
+    stored: StoredMcpServer,
+  ): Promise<McpServerState> {
+    const id = mcpServerId(projectId, stored.key);
+    const server = stored.value;
+    if (server === null) {
+      return this.state('invalid', stored.error, [], null, null);
+    }
+    if (!server.enabled) {
+      return this.state('disabled', null, [], null, null);
+    }
+    if (stored.state !== 'approved') {
+      return this.state(
+        'not_approved',
+        stored.state === 'changed'
+          ? 'Changed since you approved it — Geniro runs nothing until you review it'
+          : 'Not approved yet — Geniro runs nothing until you review it',
+        [],
+        null,
+        null,
+      );
+    }
+    const bundle = await this.bundleOf(id, server);
+    const missing = missingSecrets(server, bundle);
+    if (missing.length > 0) {
+      return this.state(
+        'keys_missing',
+        `${missing.length} ${missing.length === 1 ? 'key is' : 'keys are'} not in the Keychain`,
+        missing,
+        null,
+        null,
+      );
+    }
+    if (server.auth === 'oauth') {
+      return this.state('needs_sign_in', null, [], null, null);
+    }
+    const revision = revisionOf(id, stored, bundle);
+    const outcome = this.pool.lastOutcome(id);
+    const current = outcome?.revision === revision ? outcome : null;
+    const inventory = this.inventories.get(id);
+    return this.state(
+      current === null ? 'not_checked' : current.ok ? 'ready' : 'failed',
+      current?.error ?? null,
+      [],
+      current,
+      inventory?.revision === revision ? inventory.inventory : null,
+    );
+  }
+
+  /** How to reach a server for a turn in `folder`, or why it cannot be. */
+  async launch(
+    projectId: string | null,
+    name: string,
+    folder: string,
+  ): Promise<McpServerLaunch> {
+    const stored = await this.store.files(projectId).getOrThrow(name);
+    const state = await this.stateOf(projectId, stored);
+    if (!isOfferedStatus(state.status) || stored.value === null) {
+      throw new BadRequestException(
+        'MCP_SERVER_NOT_READY',
+        `${name} is not ready: ${state.detail ?? state.status.replace(/_/g, ' ')}`,
+      );
+    }
+    const id = mcpServerId(projectId, name);
+    const server = stored.value;
+    const bundle = await this.bundleOf(id, server);
+    const revision = revisionOf(id, stored, bundle);
+    if (server.kind === 'remote') {
+      return {
+        id,
+        revision,
+        key: revision,
+        remote: {
+          url: server.url ?? '',
+          transport: server.transport ?? 'auto',
+          headers: valuesOf(server.headers, bundle?.secrets?.headers),
+        },
+      };
+    }
+    return {
+      id,
+      revision,
+      key: `${revision}\u0000${folder}`,
+      command: {
+        id,
+        command: server.command ?? '',
+        args: server.args ?? [],
+        env: valuesOf(server.env, bundle?.secrets?.env),
+        folder,
+      },
+    };
+  }
+
+  use<T>(
+    launch: McpServerLaunch,
+    work: (client: Client) => Promise<T>,
+  ): Promise<T> {
+    return this.pool.use(launch, work);
+  }
+
+  /** Connect and list what the server offers — the user's press, so an outbound call. */
+  async check(projectId: string | null, name: string): Promise<void> {
+    const folder =
+      projectId === null
+        ? homedir()
+        : ((await this.projects.get(projectId)).folder ?? homedir());
+    const launch = await this.launch(projectId, name, folder);
+    const inventory = await this.pool
+      .use(launch, async (client) => {
+        const offers = client.getServerCapabilities() ?? {};
+        const [tools, prompts, resources] = await Promise.all([
+          offers.tools ? client.listTools() : null,
+          offers.prompts ? client.listPrompts() : null,
+          offers.resources ? client.listResources() : null,
+        ]);
+        return {
+          tools: tools?.tools.length ?? 0,
+          prompts: prompts?.prompts.length ?? 0,
+          resources: resources?.resources.length ?? 0,
+        };
+      })
+      .catch(() => null);
+    if (inventory !== null) {
+      this.inventories.set(launch.id, { revision: launch.revision, inventory });
+    }
+    this.events.publish({ scope: projectId ?? 'global' });
+  }
+
+  /** The row fields this runtime owns. */
+  rowFields(
+    state: McpServerState,
+    server: McpServerFile | null,
+  ): Pick<
+    McpRegistryServer,
+    | 'status'
+    | 'detail'
+    | 'secretsMissing'
+    | 'cliCopyOff'
+    | 'toolCount'
+    | 'promptCount'
+    | 'resourceCount'
+    | 'lastCheckedAt'
+  > {
+    return {
+      status: state.status,
+      detail: state.detail,
+      secretsMissing: state.secretsMissing,
+      cliCopyOff:
+        (server?.movedFrom?.length ?? 0) > 0 && switchesCliOff(state.status),
+      toolCount: state.inventory?.tools ?? null,
+      promptCount: state.inventory?.prompts ?? null,
+      resourceCount: state.inventory?.resources ?? null,
+      lastCheckedAt: state.outcome?.at ?? null,
+    };
+  }
+
+  /** Forget a removed server's clients and outcome. */
+  forget(id: string): void {
+    this.pool.forget(id);
+    this.inventories.delete(id);
+    this.bundles.delete(id);
+  }
+
+  private bundleOf(
+    id: string,
+    server: McpServerFile,
+  ): Promise<McpSecretBundle | null> {
+    const names = secretNamesOf(server);
+    if (names.env.length + names.headers.length === 0) {
+      return Promise.resolve(null);
+    }
+    const cached = this.bundles.get(id);
+    if (cached !== undefined && Date.now() - cached.at < SECRETS_CACHE_MS) {
+      return cached.bundle;
+    }
+    const bundle = this.secrets.read(id).catch(() => null);
+    this.bundles.set(id, { at: Date.now(), bundle });
+    return bundle;
+  }
+
+  private state(
+    status: McpServerStatus,
+    detail: string | null,
+    secretsMissing: string[],
+    outcome: McpConnectionOutcome | null,
+    inventory: McpServerInventory | null,
+  ): McpServerState {
+    return { status, detail, secretsMissing, outcome, inventory };
+  }
+}
+
+/** `global`, or the project id, of a server id. */
+function scopeOfId(id: string): string {
+  return id.startsWith('project/') ? (id.split('/')[1] ?? 'global') : 'global';
+}
+
+function missingSecrets(
+  server: McpServerFile,
+  bundle: McpSecretBundle | null,
+): string[] {
+  const names = secretNamesOf(server);
+  return [
+    ...names.env.filter((key) => bundle?.secrets?.env?.[key] === undefined),
+    ...names.headers.filter(
+      (key) => bundle?.secrets?.headers?.[key] === undefined,
+    ),
+  ];
+}
+
+/** The plain values of the file and the secret ones of the Keychain, merged. */
+function valuesOf(
+  values: McpServerFile['env'],
+  secrets: Record<string, string> | undefined,
+): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (const [key, value] of Object.entries(values ?? {})) {
+    const resolved = typeof value === 'string' ? value : secrets?.[key];
+    if (resolved !== undefined) {
+      out[key] = resolved;
+    }
+  }
+  return out;
+}
+
+/** Changes with the file's text and its secret values; never holds a value itself. */
+function revisionOf(
+  id: string,
+  stored: StoredMcpServer,
+  bundle: McpSecretBundle | null,
+): string {
+  return createHash('sha256')
+    .update(id)
+    .update('\u0000')
+    .update(stored.hash)
+    .update('\u0000')
+    .update(JSON.stringify(bundle?.secrets ?? {}))
+    .digest('hex');
+}

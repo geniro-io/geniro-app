@@ -22,12 +22,26 @@ import {
   BeforeSendGuardsContext,
   createBeforeSendGuards,
 } from '../chats/before-send-guards';
+import type * as memberRowModule from '../components/member-row';
 import type * as daemonApiModule from '../daemon-api';
 import type { DaemonClient, RunStatusEvent } from '../daemon-client';
 import { starterTeam, type TeamLaunch } from '../onboarding/first-launch';
 import { LIVE_REFRESH_DEBOUNCE_MS } from '../use-live-daemon-read';
 import { Teams } from './Teams';
 import { AUTOSAVE_DELAY_MS } from './use-autosave';
+
+const memberRowRenders = vi.hoisted(() => ({ count: 0 }));
+
+vi.mock('../components/member-row', async (importOriginal) => {
+  const actual = await importOriginal<typeof memberRowModule>();
+  return {
+    ...actual,
+    MemberRow: (props: Parameters<typeof actual.MemberRow>[0]) => {
+      memberRowRenders.count += 1;
+      return actual.MemberRow(props);
+    },
+  };
+});
 
 interface SaveRequest {
   slug: string;
@@ -1409,6 +1423,86 @@ describe('Teams — the members', () => {
     });
     expect(memberNames()).toEqual(['Lead', 'Tester']);
   });
+
+  it('redraws only the field while a member’s text is typed, and writes it once the user pauses', async () => {
+    await openBuilder();
+    await selectMember('QA');
+    const field = container.querySelector<HTMLTextAreaElement>(
+      '#member-instructions',
+    );
+    const before = memberRowRenders.count;
+
+    await type(field, 'B');
+    await type(field, 'Be');
+    await type(field, 'Be thorough.');
+
+    expect(field?.value).toBe('Be thorough.');
+    expect(memberRowRenders.count).toBe(before);
+    expect(saveTeam).not.toHaveBeenCalled();
+
+    await wait(AUTOSAVE_DELAY_MS);
+
+    expect(savedRequests()).toHaveLength(1);
+    expect(lastSaved().members[1]).toMatchObject({
+      id: 'qa',
+      instructions: 'Be thorough.',
+    });
+  });
+
+  it('writes the text typed just before Back, though the pause never came', async () => {
+    await openBuilder();
+    await selectMember('QA');
+    await type(container.querySelector('#member-role'), 'Tests changes.');
+
+    await backToTeams();
+    await wait(0);
+
+    expect(inBuilder()).toBe(false);
+    expect(lastSaved().members[1]).toMatchObject({
+      id: 'qa',
+      role: 'Tests changes.',
+    });
+  });
+
+  it('keeps the text typed just before another member is opened, on the member it was typed for', async () => {
+    await openBuilder();
+    await selectMember('QA');
+    await type(container.querySelector('#member-name'), 'Tester');
+
+    await selectMember('Lead');
+    expect(memberNames()).toEqual(['Lead', 'Tester']);
+    await backToTeams();
+    await wait(0);
+
+    expect(inBuilder()).toBe(false);
+    expect(lastSaved().members.map((member) => member.name)).toEqual([
+      'Lead',
+      'Tester',
+    ]);
+  });
+
+  it('keeps the text typed just before the sheet is closed', async () => {
+    await openBuilder();
+    await selectMember('QA');
+    await type(container.querySelector('#member-character'), 'Terse.');
+
+    const close = container.querySelector<HTMLButtonElement>(
+      '[data-slot="member-sheet"] button[aria-label="Close"]',
+    );
+    expect(close).not.toBeNull();
+    await act(async () => {
+      close!.click();
+    });
+    expect(container.querySelector('[data-slot="member-sheet"]')).toBeNull();
+    await backToTeams();
+    await wait(0);
+
+    expect(inBuilder()).toBe(false);
+    expect(lastSaved().members[1]).toMatchObject({
+      id: 'qa',
+      character: 'Terse.',
+    });
+  });
 });
 
 /** Whether a member's row carries the lead tag, read off the tag itself. */
@@ -2120,7 +2214,7 @@ describe('Teams — a member’s always-on instruction size', () => {
     );
 
     await type(container.querySelector('#member-role'), 'A NEW ROLE');
-    await wait(700);
+    await wait(AUTOSAVE_DELAY_MS + 700);
 
     const manager = lastRequest().team.members.find(
       (member) => member.id === 'manager',

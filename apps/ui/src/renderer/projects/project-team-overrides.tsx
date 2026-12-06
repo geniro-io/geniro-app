@@ -519,6 +519,7 @@ export function ProjectTeamOverrides({
                       withTeamSettings(current, selected.id),
                     ),
           }}
+          pendingTexts={overlayState.pendingTexts}
           onPatch={() => undefined}
           onRemove={() => undefined}
           onClose={() => setSelectedId(null)}

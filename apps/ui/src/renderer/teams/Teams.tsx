@@ -34,6 +34,7 @@ import { mcpConfigActions } from '../chats/mcp-config-actions';
 import { openSystemChat, teamChatSubject } from '../chats/system-chat';
 import { useFollowedChat } from '../chats/use-followed-chat';
 import { CliServerLoginProgress } from '../components/cli-login-progress';
+import { usePendingTexts } from '../components/committed-text';
 import { ConfirmDialog } from '../components/confirm-dialog';
 import { EmptyState } from '../components/empty-state';
 import { ErrorText } from '../components/error-text';
@@ -365,6 +366,7 @@ export function Teams({
       setNotice(null);
       try {
         const { team: loaded, hash } = await api.getTeam({ slug });
+        pendingTexts.commitAll();
         openGeneration.current += 1;
         loadedHashRef.current = hash;
         setStaleCopy(false);
@@ -588,6 +590,15 @@ export function Teams({
     save: saveNow,
   });
 
+  const pendingTexts = usePendingTexts(() => void autosave.flush());
+
+  /** Writes what is typed but not yet in the editor, then everything pending. */
+  const flushTeam = useLatestCallback(async (): Promise<boolean> => {
+    await Promise.resolve();
+    pendingTexts.commitAll();
+    return autosave.flush();
+  }, [pendingTexts, autosave.flush]);
+
   // Read inside `reloadAfterAgentEdit`, which must stay stable: the chat panel
   // holds it in an effect's dependencies.
   const liveSnapshotRef = useRef(liveSnapshot);
@@ -614,6 +625,7 @@ export function Teams({
       if (openGeneration.current !== generation) {
         return;
       }
+      pendingTexts.commitAll();
       loadedHashRef.current = hash;
       const onDisk = teamSnapshot(loaded);
       if (onDisk === liveSnapshotRef.current) {
@@ -668,8 +680,8 @@ export function Teams({
   const beforeChatSend = useLatestCallback(async (): Promise<unknown> => {
     await chatTurnReloadRef.current;
     await reloadAfterChatTurn();
-    return autosave.flush();
-  }, [autosave, reloadAfterChatTurn]);
+    return flushTeam();
+  }, [flushTeam, reloadAfterChatTurn]);
   useBeforeSendGuard(
     activeSlug === null ? null : teamChatSubject(activeSlug),
     beforeChatSend,
@@ -699,7 +711,7 @@ export function Teams({
         return;
       }
       const generation = openGeneration.current;
-      if (!(await autosave.flush())) {
+      if (!(await flushTeam())) {
         throw new Error(
           'The team’s edits could not be saved, so nothing was restored.',
         );
@@ -731,7 +743,7 @@ export function Teams({
       );
       reloadVersions();
     },
-    [apis, activeSlug, autosave, openTeam, reloadVersions, refreshList],
+    [apis, activeSlug, flushTeam, openTeam, reloadVersions, refreshList],
   );
 
   /**
@@ -739,13 +751,13 @@ export function Teams({
    * builder stays with its error and a dialog offers to leave anyway.
    */
   const leaveToLibrary = useLatestCallback(async (): Promise<boolean> => {
-    if (await autosave.flush()) {
+    if (await flushTeam()) {
       backToLibrary();
       return true;
     }
     setLeavePrompt(true);
     return false;
-  }, [autosave, backToLibrary]);
+  }, [flushTeam, backToLibrary]);
 
   /** Open a team another screen asked for, read against a fresh library. */
   const openRequested = useLatestCallback(
@@ -1590,7 +1602,7 @@ export function Teams({
           void openTeam(activeSlug);
         }
       }}
-      onRetry={() => void autosave.flush()}
+      onRetry={() => void flushTeam()}
     />
   );
 
@@ -1990,7 +2002,8 @@ export function Teams({
           removeWarning={removeWarningOf(selected.id)}
           canRemove={members.length > 1}
           uploadAvatar={uploadAvatar}
-          onPatch={patchSelected}
+          pendingTexts={pendingTexts}
+          onPatch={(patch) => patchMember(selected.id, patch)}
           onRemove={() => removeMember(selected.id)}
           onClose={narrow ? closeSheetForPhone : () => setSelection(null)}
         />

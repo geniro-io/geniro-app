@@ -271,4 +271,29 @@ describe('ProjectTeamOverrides — the member sheet in project mode', () => {
     expect(sheet!.textContent).toContain('Extra instructions for Billing API');
     expect(sheet!.querySelector('#member-project-instructions')).not.toBeNull();
   });
+
+  it('writes the extra instructions typed just before the page is left, though the pause never came', async () => {
+    await mountWith({}, {});
+    const field = sheet!.querySelector<HTMLTextAreaElement>(
+      '#member-project-instructions',
+    )!;
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(
+        HTMLTextAreaElement.prototype,
+        'value',
+      )!.set!.call(field, 'Run the billing suite.');
+      field.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    expect(teamsApi.saveTeamOverlay).not.toHaveBeenCalled();
+
+    act(() => root?.unmount());
+    root = null;
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(100);
+    });
+
+    expect(savedLead()).toEqual({
+      extraInstructions: 'Run the billing suite.',
+    });
+  });
 });

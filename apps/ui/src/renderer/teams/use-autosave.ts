@@ -34,6 +34,11 @@ export interface UseAutosaveOptions {
   enabled: boolean;
   /** The live team, serialized exactly as a write would store it. */
   snapshot: string;
+  /**
+   * The snapshot as edited this instant, for an owner whose edits reach
+   * `save` before they are drawn; `flush` writes it instead of `snapshot`.
+   */
+  edited?: () => string;
   /** The snapshot as last loaded/written; null until a team is open. */
   savedSnapshot: string | null;
   /** Persists the team. Resolves false when the write failed (the caller
@@ -64,6 +69,7 @@ interface WriteResult {
 export function useAutosave({
   enabled,
   snapshot,
+  edited,
   savedSnapshot,
   save,
   delayMs = AUTOSAVE_DELAY_MS,
@@ -76,8 +82,8 @@ export function useAutosave({
   // Read by `flush` AFTER an await, when the values its render closed over may
   // be stale — the in-flight write's own state updates have not necessarily
   // been rendered by the time its promise settles.
-  const latest = useRef({ enabled, snapshot, savedSnapshot, save });
-  latest.current = { enabled, snapshot, savedSnapshot, save };
+  const latest = useRef({ enabled, snapshot, edited, savedSnapshot, save });
+  latest.current = { enabled, snapshot, edited, savedSnapshot, save };
   const dirty = savedSnapshot !== null && snapshot !== savedSnapshot;
 
   const write = useLatestCallback(
@@ -122,7 +128,7 @@ export function useAutosave({
   }, [enabled, dirty, snapshot, savedSnapshot, delayMs, write]);
 
   const flush = useLatestCallback(async (): Promise<boolean> => {
-    const target = latest.current.snapshot;
+    const target = latest.current.edited?.() ?? latest.current.snapshot;
     let baseline = latest.current.savedSnapshot;
     const pending = inFlight.current;
     if (pending !== null) {

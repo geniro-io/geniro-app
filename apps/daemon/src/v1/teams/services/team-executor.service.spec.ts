@@ -18222,6 +18222,113 @@ describe('TeamExecutorService — a callee process outlives its turn', () => {
     expect(nodeDao.row(run.id, 'callee')?.status).toBe('completed');
   });
 
+  async function callerDoneWhileCalleeKeepsWorking() {
+    const ctx = setup();
+    const run = await ctx.service.startRun({
+      slug: 'bg',
+      team: CALL_TEAM,
+      cwd: dir,
+      prompt: 'go',
+    });
+    await drain();
+    const call = ctx.callBroker.callAgent(run.id, 'a', {
+      title: 'why',
+      agent: 'callee',
+      message: 'start the full-check',
+    });
+    await drain();
+    const callee = ctx.claude.starts[1]!;
+    completeTurn(callee, 'started full-check');
+    await call;
+    await drain();
+    completeTurn(ctx.claude.starts[0]!, 'done');
+    await drain();
+    expect(ctx.runDao.runs.get(run.id)?.status).toBe('completed');
+    return { ...ctx, run, callee };
+  }
+
+  it('wakes the caller with a callee’s report that comes after its call returned, and holds the run until the caller answers', async () => {
+    const { claude, itemDao, runDao, run, callee } =
+      await callerDoneWhileCalleeKeepsWorking();
+    const startsBefore = claude.starts.length;
+
+    callee.emitOffTurn({ type: 'text', text: 'pushed' });
+    await drain();
+    expect(runDao.runs.get(run.id)?.status).toBe('running');
+
+    callee.emitOffTurn({
+      type: 'turn_complete',
+      usage: null,
+      stopReason: 'end_turn',
+      finalText: 'full report: pushed, checks green',
+    });
+    await drain();
+
+    expect(claude.starts).toHaveLength(startsBefore + 1);
+    const woken = claude.starts[startsBefore]!;
+    expect(woken.input.prompt).toContain(
+      'kept working after call-1 returned to you',
+    );
+    const messages = itemDao.items
+      .filter((item) => item.kind === 'system' && item.memberId === 'a')
+      .map(
+        (item) => (JSON.parse(item.payload) as { message?: string }).message,
+      );
+    expect(messages).toContainEqual(
+      expect.stringMatching(/^Picked back up — .+ finished call-1\.$/),
+    );
+    expect(runDao.runs.get(run.id)?.status).toBe('running');
+
+    completeTurn(woken, 'collected the full report');
+    await drain();
+    expect(runDao.runs.get(run.id)?.status).toBe('completed');
+  });
+
+  it('does not wake the caller for late work that ends with no report', async () => {
+    const { claude, itemDao, runDao, run, callee } =
+      await callerDoneWhileCalleeKeepsWorking();
+    const startsBefore = claude.starts.length;
+
+    callee.emitOffTurn({
+      type: 'tool_call',
+      id: 'late-1',
+      name: 'shell',
+      input: { command: 'touch spike-two.txt' },
+    });
+    await drain();
+    expect(runDao.runs.get(run.id)?.status).toBe('running');
+
+    callee.emitOffTurn({
+      type: 'turn_complete',
+      usage: null,
+      stopReason: 'end_turn',
+      finalText: null,
+    });
+    await drain();
+
+    expect(claude.starts).toHaveLength(startsBefore);
+    const messages = itemDao.items
+      .filter((item) => item.kind === 'system' && item.memberId === 'a')
+      .map(
+        (item) => (JSON.parse(item.payload) as { message?: string }).message,
+      );
+    expect(messages.filter((m) => /Picked back up/.test(m ?? ''))).toEqual([]);
+    expect(runDao.runs.get(run.id)?.status).toBe('completed');
+  });
+
+  it('settles the run as cancelled when Stop arrives while a callee’s late work holds it open', async () => {
+    const { service, runDao, run, callee } =
+      await callerDoneWhileCalleeKeepsWorking();
+
+    callee.emitOffTurn({ type: 'text', text: 'still building' });
+    await drain();
+    expect(runDao.runs.get(run.id)?.status).toBe('running');
+
+    await service.cancel(run.id);
+    await drain();
+    expect(runDao.runs.get(run.id)?.status).toBe('cancelled');
+  });
+
   it('leaves the badge alone for a backgrounded command opening and closing', async () => {
     // A shell's own bracket is bookkeeping ABOUT work rather than an agent
     // producing any, and a close emits nothing after it — so restating one as

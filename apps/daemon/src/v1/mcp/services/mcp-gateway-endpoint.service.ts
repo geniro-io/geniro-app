@@ -22,7 +22,11 @@ import {
 } from '../../agents/utils/mcp-gateway';
 import { McpGatewayService } from '../../mcp-registry/services/mcp-gateway.service';
 import { closeQuietly } from '../../teams/utils/close-quietly';
-import { listedToolName, originalToolName } from '../utils/gateway-tool-names';
+import {
+  allTools,
+  listedToolName,
+  originalToolName,
+} from '../utils/gateway-tool-names';
 
 /** A gateway tool call's own deadline; the CLI's tool timeout is the one it lives by. */
 const GATEWAY_CALL_TIMEOUT_MS = 24 * 60 * 60 * 1000;
@@ -135,7 +139,7 @@ export class McpGatewayEndpointService {
         if (!offers(client, 'tools')) {
           return { tools: [] };
         }
-        const { tools } = await client.listTools();
+        const tools = await allTools(client);
         return {
           tools: tools.map((tool) => ({
             ...tool,
@@ -146,7 +150,7 @@ export class McpGatewayEndpointService {
     });
     server.setRequestHandler(CallToolRequestSchema, (request, extra) =>
       via(async (client) => {
-        const { tools } = await client.listTools();
+        const tools = await allTools(client);
         const tool = originalToolName(
           serverName,
           request.params.name,

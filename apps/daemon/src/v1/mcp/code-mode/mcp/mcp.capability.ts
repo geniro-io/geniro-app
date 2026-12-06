@@ -4,6 +4,7 @@ import { Injectable } from '@nestjs/common';
 
 import { gatewayServerName } from '../../../agents/utils/mcp-gateway';
 import { McpGatewayService } from '../../../mcp-registry/services/mcp-gateway.service';
+import { allTools } from '../../utils/gateway-tool-names';
 import { jsonSchemaToTypeScript } from '../json-schema-to-ts';
 import {
   type PreparedScriptCall,
@@ -86,7 +87,7 @@ export class McpCapability implements ScriptCapability {
               'describe',
               asked === null ? {} : { tool: asked },
               async (client) => {
-                const { tools } = await client.listTools();
+                const tools = await allTools(client);
                 if (asked === null) {
                   return tools
                     .map(

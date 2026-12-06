@@ -18,6 +18,7 @@ import {
   teamLibraryWrites,
 } from '../teams/team-write-signals';
 import { SAMPLE_PROJECT_NAME } from './practice-content';
+import type { PracticeSampleItems } from './practice-sample-context';
 import {
   currentStep,
   practiceActive,
@@ -64,7 +65,8 @@ export type RemovalOutcome =
 
 export interface PracticeController {
   practice: PracticeProgress;
-  sampleRunIds: ReadonlySet<string>;
+  /** What the practice made, for the Sample tags across the app. */
+  sampleItems: PracticeSampleItems;
   /** The live project in the sample folder, once there is one. */
   sampleProject: SampleProjectFacts | null;
   /** The name the practice's own team has in the library now, once it made one. */
@@ -599,9 +601,14 @@ export function usePractice(
     [],
   );
 
-  const sampleRunIds = useMemo(
-    () => new Set(runIdsKey === '' ? [] : runIdsKey.split(',')),
-    [runIdsKey],
+  const sampleProjectId = practice.sample.projectId;
+  const sampleItems = useMemo<PracticeSampleItems>(
+    () => ({
+      runIds: new Set(runIdsKey === '' ? [] : runIdsKey.split(',')),
+      projectId: sampleProjectId,
+      teamSlug: sampleTeamSlug,
+    }),
+    [runIdsKey, sampleProjectId, sampleTeamSlug],
   );
 
   const projectPreset = useMemo<PracticeProjectPreset | null>(
@@ -621,7 +628,7 @@ export function usePractice(
 
   return {
     practice,
-    sampleRunIds,
+    sampleItems,
     sampleProject,
     sampleTeamName,
     projectPreset,

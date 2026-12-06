@@ -40,7 +40,7 @@ function controllerOf(
 ) {
   return {
     practice: { ...DEFAULT_PRACTICE, startedAt: 'now', steps },
-    sampleRunIds: new Set<string>(),
+    sampleItems: { runIds: new Set<string>(), projectId: null, teamSlug: null },
     sampleProject: null,
     sampleTeamName: null,
     projectPreset: null,

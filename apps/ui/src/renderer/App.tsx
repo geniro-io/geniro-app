@@ -1093,7 +1093,7 @@ export function App(): React.JSX.Element {
 
   return (
     <CapabilitiesContext.Provider value={capabilities}>
-      <PracticeSampleContext.Provider value={practice.sampleRunIds}>
+      <PracticeSampleContext.Provider value={practice.sampleItems}>
         <PracticeProjectPresetContext.Provider value={practice.projectPreset}>
           <AgentIdentityContext.Provider value={agentIdentities}>
             <AvatarImageLoaderContext.Provider value={loadAvatarImage}>

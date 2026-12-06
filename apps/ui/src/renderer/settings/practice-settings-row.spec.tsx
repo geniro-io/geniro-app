@@ -22,7 +22,7 @@ const WITH_SAMPLES: PracticeProgress['sample'] = {
 function controllerOf(practice: PracticeProgress): PracticeController {
   return {
     practice,
-    sampleRunIds: new Set<string>(),
+    sampleItems: { runIds: new Set<string>(), projectId: null, teamSlug: null },
     sampleProject: null,
     sampleTeamName: null,
     projectPreset: null,

@@ -572,9 +572,7 @@ export interface ProjectQueueRaw {
  * the cap rather than reporting a queue and trusting the conductor to count,
  * because the daemon is the only place that can see every window's runs.
  *
- * `waiting` is `queued.length`: the cards the autopilot would start, the same
- * count every screen shows. A card that will never start is in `blocked` and
- * not in `waiting`, so the two together name every card in the intake column.
+ * `waiting` is `queued.length`: the cards the autopilot would start.
  * No `.meta({ id })` on this ROOT — it backs a response DTO; see
  * `ProjectWireSchema` above.
  */

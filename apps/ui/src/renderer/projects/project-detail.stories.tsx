@@ -1,5 +1,6 @@
 import type { Meta, StoryObj } from '@storybook/react-vite';
 
+import { blockedCard, queuedCard } from '../__fixtures__/agent-slots';
 import { aProject } from '../__fixtures__/projects';
 import {
   type AgentInstructionSize,
@@ -127,9 +128,20 @@ const QUEUE: ProjectQueueDto = {
   waiting: 4,
   breakerOpen: false,
   failureStreak: 0,
-  eligible: [],
-  queued: [],
-  blocked: [],
+  eligible: [queuedCard('BIL-21', 'Add CSV export to invoices')],
+  queued: [
+    queuedCard('BIL-21', 'Add CSV export to invoices'),
+    queuedCard('BIL-22', 'Round tax per line'),
+    queuedCard('BIL-23', 'Index the invoice search'),
+    queuedCard('BIL-24', 'Document the webhook retries'),
+  ],
+  blocked: [
+    blockedCard(
+      'BIL-30',
+      'Refactor the payment webhook',
+      'Waits on BIL-28 Fix tax rounding (In progress).',
+    ),
+  ],
   active: [],
   statusCounts: {},
 };
@@ -213,6 +225,31 @@ export const OfferedATeam: Story = {
 
 /** Before the board's queue has been read. */
 export const QueueNotRead: Story = { args: { queue: null } };
+
+/** Cards that cannot start and none waiting: the cannot-start figure carries them. */
+export const CannotStart: Story = {
+  args: {
+    queue: {
+      ...QUEUE,
+      running: 0,
+      waiting: 0,
+      eligible: [],
+      queued: [],
+      blocked: [
+        blockedCard(
+          'BIL-30',
+          'Refactor the payment webhook',
+          'Waits on BIL-28 Fix tax rounding (In progress).',
+        ),
+        blockedCard(
+          'BIL-31',
+          'Backfill invoice currencies',
+          'its team "billing-ops" no longer exists in the library — point this task at a different team, or an agent',
+        ),
+      ],
+    },
+  },
+};
 
 /** A project whose autopilot breaker has tripped. */
 export const BreakerTripped: Story = {

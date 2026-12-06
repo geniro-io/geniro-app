@@ -133,14 +133,14 @@ function QueueFigure({
   label,
   value,
 }: {
-  label: string;
+  label: React.ReactNode;
   value: number | null;
 }): React.JSX.Element {
   return (
     <div
       data-slot="project-queue-figure"
       className="flex min-w-0 flex-col gap-[4px] px-[14px] py-[10px]">
-      <span className="truncate text-[12.5px] text-muted-foreground">
+      <span className="min-w-0 break-words text-[12.5px] text-muted-foreground max-sm:min-h-[2lh]">
         {label}
       </span>
       <span
@@ -599,9 +599,16 @@ export function ProjectDetail({
                 <QueueFigure label="Running" value={queue?.running ?? null} />
                 <QueueFigure
                   label={
-                    queue === null
-                      ? 'Waiting'
-                      : `Waiting in ${taskStatusMeta(queue.intakeStatus).label}`
+                    queue === null ? (
+                      'Waiting'
+                    ) : (
+                      <>
+                        Waiting in{' '}
+                        <span className="whitespace-nowrap">
+                          {taskStatusMeta(queue.intakeStatus).label}
+                        </span>
+                      </>
+                    )
                   }
                   value={queue?.waiting ?? null}
                 />

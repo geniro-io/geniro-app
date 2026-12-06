@@ -132,6 +132,7 @@ describe('ProjectQueueService (in-memory sqlite)', () => {
       'first',
       'second',
     ]);
+    expect(queue.waitingTasks).toHaveLength(2);
     expect(queue.running).toBe(0);
     expect(queue.cap).toBe(2);
   });

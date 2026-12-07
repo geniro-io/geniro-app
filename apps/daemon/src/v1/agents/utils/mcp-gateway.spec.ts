@@ -1,9 +1,11 @@
 import { describe, expect, it } from 'vitest';
 
 import {
+  gatewayNotesRow,
   gatewayServerName,
   gatewayTurnServers,
   mcpGrantOptions,
+  noteReason,
   parseGatewayToolName,
 } from './mcp-gateway';
 
@@ -125,5 +127,48 @@ describe('mcpGrantOptions', () => {
     'Bash',
   ])('offers nothing for %s', (toolName) => {
     expect(mcpGrantOptions(toolName)).toEqual([]);
+  });
+});
+
+describe('gatewayNotesRow', () => {
+  it('says a server is skipped this turn, with its reason', () => {
+    const notes = [{ server: 'linear', copy: null, reason: 'not signed in' }];
+
+    expect(gatewayNotesRow(notes)).toEqual({
+      message: 'linear skipped this turn: not signed in.',
+      severity: 'warning',
+      mcpNotes: notes,
+    });
+  });
+
+  it('says a broken server keeps the CLI’s own copy on, and joins its sentences', () => {
+    expect(
+      gatewayNotesRow([
+        { server: 'linear', copy: 'linear', reason: 'needs sign in' },
+        { server: 'notion', copy: null, reason: 'key missing' },
+      ])?.message,
+    ).toBe(
+      'linear isn’t working (needs sign in), so the CLI’s own linear stays on. notion skipped this turn: key missing.',
+    );
+  });
+
+  it('is null when no server is in a note', () => {
+    expect(gatewayNotesRow([])).toBeNull();
+  });
+});
+
+describe('noteReason', () => {
+  it('keeps the first clause of a status detail, lower-cased, without its full stop', () => {
+    expect(
+      noteReason(
+        'Changed since you approved it — Geniro runs nothing until you review it',
+      ),
+    ).toBe('changed since you approved it');
+    expect(noteReason('Not signed in.')).toBe('not signed in');
+  });
+
+  it('leaves a status word, and a name whose capitals are not a word, as they are', () => {
+    expect(noteReason('needs sign in')).toBe('needs sign in');
+    expect(noteReason('OAuth token expired')).toBe('OAuth token expired');
   });
 });

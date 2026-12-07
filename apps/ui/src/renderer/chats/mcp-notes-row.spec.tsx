@@ -25,7 +25,7 @@ describe('isMcpNotesRow', () => {
   it('recognises the note a turn writes for a Geniro server it left out or kept beside the CLI copy', () => {
     expect(
       isMcpNotesRow({
-        message: 'Geniro’s linear is left out of this turn.',
+        message: 'linear skipped this turn: not signed in.',
         severity: 'warning',
         mcpNotes: [{ server: 'linear', copy: null, reason: 'Not signed in' }],
       }),
@@ -47,13 +47,13 @@ describe('McpNotesRow', () => {
     root = createRoot(container);
     act(() => {
       root!.render(
-        <McpNotesRow message="Geniro's linear is left out of this turn: Not signed in. Fix it in Settings → MCP servers." />,
+        <McpNotesRow message="linear skipped this turn: not signed in." />,
       );
     });
 
     const row = container.querySelector('[data-slot="mcp-notes-row"]');
     expect(row?.textContent).toContain(
-      "Geniro's linear is left out of this turn",
+      'linear skipped this turn: not signed in.',
     );
     const link = row?.querySelector('a');
     expect(link?.getAttribute('href')).toBe('#/settings/mcp');

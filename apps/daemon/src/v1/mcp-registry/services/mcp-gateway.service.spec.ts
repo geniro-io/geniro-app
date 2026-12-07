@@ -527,8 +527,8 @@ describe('McpGatewayService.forTurn', () => {
 
     expect(turn.cliOff).toEqual([]);
     expect(turn.notes).toEqual([
-      { server: 'linear', copy: null, reason: expect.any(String) },
-      { server: 'linear', copy: 'linear', reason: expect.any(String) },
+      { server: 'linear', copy: null, reason: 'not approved yet' },
+      { server: 'linear', copy: 'linear', reason: 'not approved yet' },
     ]);
   });
 

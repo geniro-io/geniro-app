@@ -128,6 +128,7 @@ function configurationProblemsOf(
 ): HealthProblem[] {
   const poolMember = index === 0 ? null : index + 1;
   const who = index === 0 ? 'this member' : `pool agent ${poolMember}`;
+  const forWho = index === 0 ? '' : ` for ${who}`;
   const about = {
     agent: facts.agent,
     poolMember,
@@ -226,8 +227,8 @@ function configurationProblemsOf(
         server: note.server,
         message:
           note.copy === null
-            ? `Geniro server "${note.server}" is left out of the turns of ${who}: ${note.reason}.`
-            : `Geniro server "${note.server}" is not working (${note.reason}), so ${facts.agentLabel}'s own "${note.copy}" stays on for ${who}.`,
+            ? `${note.server} is skipped${forWho}: ${note.reason}.`
+            : `${note.server} isn’t working (${note.reason}), so ${facts.agentLabel}’s own ${note.copy} stays on${forWho}.`,
       }),
     );
   }
@@ -241,7 +242,7 @@ function configurationProblemsOf(
         kind: 'mcp_duplicate',
         level: 'warning',
         server: name,
-        message: `MCP server "${name}" is on in ${facts.agentLabel} and in Geniro for ${who}: the agent gets it twice.`,
+        message: `${name} is on twice${forWho}: ${facts.agentLabel} and Geniro.`,
       }),
     );
   }

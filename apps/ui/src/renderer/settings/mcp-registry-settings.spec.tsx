@@ -789,13 +789,14 @@ describe('Server switches and CLI copies in the side panel', () => {
     api.setMcpRegistryServerCopy.mockResolvedValue(withCopies);
     await renderPage();
     await press(tileOf('linear').querySelector('button'));
-    const defaultCopy = 'On on Geniro’s turns: claude · Default · linear';
+    const defaultCopy = 'claude · Default · linear on Geniro’s turns';
     const pluginCopy =
-      'On on Geniro’s turns: claude · work · linear-plugin · plugin';
+      'claude · work · linear-plugin · plugin on Geniro’s turns';
     expect(switchNamed(defaultCopy).getAttribute('aria-checked')).toBe('true');
     expect(switchNamed(pluginCopy).getAttribute('aria-checked')).toBe('false');
-    expect(sheet().textContent).toContain('On on Geniro’s turns');
-    expect(sheet().textContent).toContain('Off on Geniro’s turns');
+    expect(sheet().textContent).toContain('Copies on Geniro’s turns');
+    expect(sheet().textContent).not.toContain('On on Geniro’s turns');
+    expect(sheet().textContent).not.toContain('Off on Geniro’s turns');
 
     await press(buttonIn(sheet(), 'Not this server'));
 
@@ -834,7 +835,7 @@ describe('Server switches and CLI copies in the side panel', () => {
     await renderPage();
     await press(tileOf('linear').querySelector('button'));
     expect(sheet().textContent).toContain(
-      'claude’s own copy is on too: agents get it twice.',
+      'Agents get it twice: claude’s own copy is on too.',
     );
 
     await press(buttonIn(sheet(), 'Switch off the copy'));
@@ -876,8 +877,8 @@ describe('Server switches and CLI copies in the side panel', () => {
 
     await press(tileOf('linear').querySelector('button'));
 
-    expect(sheet().textContent).not.toContain('agents get it twice');
-    expect(sheet().textContent).not.toContain('agents get neither');
+    expect(sheet().textContent).not.toContain('Agents get it twice');
+    expect(sheet().textContent).not.toContain('Agents get neither');
   });
 
   it('warns that a server and its copy are both off, and turns the copy on', async () => {
@@ -902,7 +903,7 @@ describe('Server switches and CLI copies in the side panel', () => {
     await renderPage();
     await press(tileOf('linear').querySelector('button'));
     expect(sheet().textContent).toContain(
-      'Off here and in claude: agents get neither.',
+      'Agents get neither: it’s off here and in claude.',
     );
 
     await press(buttonIn(sheet(), 'Turn the copy on'));
@@ -933,7 +934,7 @@ describe('Server switches and CLI copies in the side panel', () => {
     await renderPage();
     await press(tileOf('linear').querySelector('button'));
     expect(sheet().textContent).toContain(
-      'claude’s own copy is on too: agents get it twice.',
+      'Agents get it twice: claude’s own copy is on too.',
     );
 
     await press(buttonIn(sheet(), 'Switch off the copy'));

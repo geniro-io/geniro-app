@@ -83,10 +83,10 @@ function ServerHint({
 }): React.JSX.Element {
   return (
     <NoteBox data-slot="mcp-server-hint" className="text-[12.5px]">
-      <Row gap={3} stackOnPhone>
-        <span className="min-w-0 flex-1">{text}</span>
-        <span className="flex shrink-0 items-center gap-[4px]">{children}</span>
-      </Row>
+      <div className="flex flex-col gap-[8px]">
+        <span>{text}</span>
+        <span className="flex flex-wrap gap-[6px]">{children}</span>
+      </div>
     </NoteBox>
   );
 }
@@ -133,9 +133,7 @@ function CopyRow({
   const loose = copy.scope === 'plugin' || copy.scope === 'connector';
   return (
     <Row gap={3} className="w-full">
-      <RowText className="flex-1 text-[13px]" title={label}>
-        {label}
-      </RowText>
+      <span className="min-w-0 flex-1 break-words text-[13px]">{label}</span>
       {loose ? (
         <Button
           type="button"
@@ -147,11 +145,9 @@ function CopyRow({
           Not this server
         </Button>
       ) : null}
-      <span className="shrink-0 text-[12px] text-hint">
-        {copy.on === true ? 'On' : 'Off'} on Geniro’s turns
-      </span>
       <Switch
-        aria-label={`On on Geniro’s turns: ${label}`}
+        aria-label={`${label} on Geniro’s turns`}
+        className="shrink-0"
         checked={copy.on === true}
         onCheckedChange={(on) =>
           actions.setCopy(server, copyRequestOf(copy), on)
@@ -231,17 +227,17 @@ export function McpServerDetails({
       </Row>
       {duplicate === null ? null : (
         <ServerHint
-          text={`${duplicate.cli}’s own copy is on too: agents get it twice.`}>
+          text={`Agents get it twice: ${duplicate.cli}’s own copy is on too.`}>
           <Button
             type="button"
-            variant="ghost"
+            variant="secondary"
             size="sm"
             onClick={duplicate.switchOff}>
             Switch off the copy
           </Button>
           <Button
             type="button"
-            variant="ghost"
+            variant="secondary"
             size="sm"
             onClick={() => actions.setEnabled(server, false)}>
             Off in Geniro
@@ -250,10 +246,10 @@ export function McpServerDetails({
       )}
       {offCopy === undefined ? null : (
         <ServerHint
-          text={`Off here and in ${offCopy.cli}: agents get neither.`}>
+          text={`Agents get neither: it’s off here and in ${offCopy.cli}.`}>
           <Button
             type="button"
-            variant="ghost"
+            variant="secondary"
             size="sm"
             onClick={() =>
               actions.setCopy(server, copyRequestOf(offCopy), true)
@@ -294,7 +290,7 @@ export function McpServerDetails({
       </dl>
       {server.movedFrom.length === 0 ? null : (
         <div className="flex flex-col gap-[6px]">
-          <p className="text-[12.5px] text-hint">Copies in your CLIs</p>
+          <p className="text-[12.5px] text-hint">Copies on Geniro’s turns</p>
           {server.movedFrom.map((copy) => (
             <CopyRow
               key={JSON.stringify([

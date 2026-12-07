@@ -13,6 +13,7 @@ import {
   type McpGatewayTurnQuery,
   type McpGatewayTurnServers,
 } from '../../agents/services/mcp-gateway-directory';
+import { noteReason } from '../../agents/utils/mcp-gateway';
 import { ProjectsService } from '../../projects/services/projects.service';
 import type { McpMovedFrom, McpServerStatus } from '../mcp-registry.types';
 import { connectionProblem } from '../utils/connection-problem';
@@ -187,7 +188,7 @@ export class McpGatewayService implements McpGatewayProvider, OnModuleInit {
         }
       }
       const broken = !byUser && BROKEN.has(state.status);
-      const reason = state.detail ?? statusWords(state.status);
+      const reason = noteReason(state.detail ?? statusWords(state.status));
       if (broken && !offered) {
         notes.push({ server: name, copy: null, reason });
       }

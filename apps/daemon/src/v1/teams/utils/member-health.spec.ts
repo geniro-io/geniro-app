@@ -235,17 +235,36 @@ describe('memberHealthOf — MCP', () => {
     expect(
       health.problems.map((entry) => [entry.kind, entry.server, entry.message]),
     ).toEqual([
-      [
-        'mcp_geniro_problem',
-        'linear',
-        expect.stringContaining('left out of the turns'),
-      ],
+      ['mcp_geniro_problem', 'linear', 'linear is skipped: Not signed in.'],
       [
         'mcp_geniro_problem',
         'notion',
-        expect.stringContaining('Claude Code\'s own "notion" stays on'),
+        'notion isn’t working (Key missing), so Claude Code’s own notion stays on.',
       ],
-      ['mcp_duplicate', 'github', expect.stringContaining('gets it twice')],
+      [
+        'mcp_duplicate',
+        'github',
+        'github is on twice: Claude Code and Geniro.',
+      ],
+    ]);
+  });
+
+  it('names the pool agent a warning is for, and only a pool agent', () => {
+    const health = memberHealthOf(
+      'a',
+      facts(
+        configuration({ mcpDuplicates: ['github'] }),
+        configuration({
+          agent: 'codex',
+          agentLabel: 'Codex',
+          mcpDuplicates: ['github'],
+        }),
+      ),
+    );
+
+    expect(health.problems.map((entry) => entry.message)).toEqual([
+      'github is on twice: Claude Code and Geniro.',
+      'github is on twice for pool agent 2: Codex and Geniro.',
     ]);
   });
 

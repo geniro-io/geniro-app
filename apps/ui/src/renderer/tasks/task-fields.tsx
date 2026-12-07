@@ -498,6 +498,8 @@ export function TaskRunConfigRows({
     : null;
   // An inherited row is tagged only where the group's hint is not "from the project".
   const tagInherited = runConfigSource(value, project.target) !== 'project';
+  const projectTag = (rowInherits: boolean): React.JSX.Element | null =>
+    tagInherited && rowInherits ? <InheritedTag /> : null;
   // A team's nodes each name their own model and effort in the YAML, so
   // there is nothing here for a run-level answer to apply to.
   const agentKind: CliKind | null =
@@ -593,7 +595,9 @@ export function TaskRunConfigRows({
             }}>
             Use project agent
           </Button>
-        ) : null}
+        ) : (
+          projectTag(project.target !== null)
+        )}
       </PropertyRow>
 
       {/* WITHHELD for a team, and omitted rather than disabled — the
@@ -626,6 +630,13 @@ export function TaskRunConfigRows({
                     },
                   })}
             />
+            {projectTag(
+              inherited !== null &&
+                value.model === null &&
+                value.effort === null &&
+                value.configDir === null &&
+                Object.keys(value.modelParameters).length === 0,
+            )}
           </PropertyRow>
 
           {approvalModesLoading ? (
@@ -653,6 +664,7 @@ export function TaskRunConfigRows({
                   onChange({ approval });
                 }}
               />
+              {projectTag(inherited !== null && value.approval === null)}
             </PropertyRow>
           )}
         </>
@@ -712,9 +724,7 @@ export function TaskRunConfigRows({
             </p>
           </HoverPopover>
           {value.folder === null ? (
-            tagInherited ? (
-              <InheritedTag />
-            ) : null
+            projectTag(true)
           ) : (
             <Button
               variant="ghost"

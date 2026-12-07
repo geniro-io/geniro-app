@@ -374,6 +374,53 @@ describe('TaskRunConfigRows', () => {
     });
   });
 
+  describe('the project tag on a card that sets part of its run settings', () => {
+    const onClaudeProject = (over: Partial<TaskDto> = {}) => ({
+      value: aTask(over),
+      context: {
+        project: {
+          target: 'claude',
+          runConfig: {
+            model: 'opus',
+            effort: 'high',
+            modelParameters: {},
+            approval: 'acceptEdits' as const,
+          },
+          folder: '/work/project',
+        },
+        agentsApi: agentsApi(),
+        capabilitiesApi: capabilitiesApi(),
+      },
+    });
+
+    function taggedRows(): string[] {
+      return [...el().querySelectorAll('[data-slot="inherited-tag"]')].map(
+        (tag) => tag.parentElement?.previousElementSibling?.textContent ?? '',
+      );
+    }
+
+    it('tags every row the card takes from the project', async () => {
+      renderRunConfig(onClaudeProject({ approval: 'auto' }));
+      await flush();
+
+      expect(taggedRows()).toEqual(['Agent', 'Model', 'Folder']);
+    });
+
+    it('leaves the Model row untagged once the card names its own model', async () => {
+      renderRunConfig(onClaudeProject({ model: 'sonnet' }));
+      await flush();
+
+      expect(taggedRows()).toEqual(['Agent', 'Approval', 'Folder']);
+    });
+
+    it('tags no row while the whole group reads "from the project"', async () => {
+      renderRunConfig(onClaudeProject());
+      await flush();
+
+      expect(taggedRows()).toEqual([]);
+    });
+  });
+
   // An unread axis must not render like a CLI that genuinely offers none —
   // the composer's own rule (`model-settings-select.tsx`'s loading chip).
   it('shows a busy readout, and no picker, while the CLI has not answered', async () => {

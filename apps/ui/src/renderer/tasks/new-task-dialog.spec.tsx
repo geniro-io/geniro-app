@@ -4,6 +4,7 @@ import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { createPreloadStub } from '../__fixtures__/preload-stub';
+import { press, settingRow, valueRow } from '../__tests__/model-chip';
 import type * as remoteRemoteSessionModule from '../remote/remote-session';
 import {
   type NewTaskAttachments,
@@ -237,18 +238,9 @@ describe('the properties a draft carries', () => {
       await Promise.resolve();
       await Promise.resolve();
     });
-    act(() => {
-      (
-        document.body.querySelector(
-          '[aria-label="Config directory for this task"]',
-        ) as HTMLButtonElement
-      ).click();
-    });
-    act(() => {
-      [...document.body.querySelectorAll<HTMLElement>('[role="option"]')]
-        .find((option) => option.textContent?.includes('Claude work'))
-        ?.click();
-    });
+    openChip('Model and its settings');
+    press(settingRow('Profile'));
+    press(valueRow('Claude work'));
     act(() => {
       (
         document.body.querySelector(
@@ -361,19 +353,9 @@ describe('the properties a draft carries', () => {
       await Promise.resolve();
       await Promise.resolve();
     });
-    const trigger = document.body.querySelector(
-      '[aria-label="Config directory for this task"]',
-    ) as HTMLButtonElement;
-    act(() => {
-      trigger.click();
-    });
-    const profile = [
-      ...document.body.querySelectorAll<HTMLElement>('[role="option"]'),
-    ].find((option) => option.textContent?.includes('Claude work'));
-    expect(profile).toBeDefined();
-    act(() => {
-      profile!.click();
-    });
+    openChip('Model and its settings');
+    press(settingRow('Profile'));
+    press(valueRow('Claude work'));
 
     typeTitle('Runs as the work profile');
     submit();

@@ -346,6 +346,59 @@ describe('ModelSettingsSelect', () => {
     ]);
   });
 
+  it('states the inherited model where a card names none, and its default rows read “project default”', () => {
+    const { el } = render({
+      model: null,
+      efforts: [
+        { id: 'low', label: 'low' },
+        { id: 'high', label: 'high' },
+      ],
+      effort: null,
+      inherited: {
+        label: 'project default',
+        model: 'claude-opus-5',
+        effort: 'high',
+        parameterValues: {},
+      },
+    });
+
+    expect(trigger(el).textContent).toContain('Claude Opus 5');
+    open(el);
+    expect(axisRow(el, 'Model')?.textContent).toContain('Claude Opus 5');
+    expect(axisRow(el, 'Effort')?.textContent).toContain('high');
+    openAxis(el, 'Model');
+    expect(submenuRow(el, 'project default')).toBeDefined();
+    openAxis(el, 'Effort');
+    expect(submenuRow(el, 'project default')).toBeDefined();
+  });
+
+  it('shows an own value, checked, over the inherited one', () => {
+    const { el } = render({
+      model: 'auto-smart',
+      efforts: [
+        { id: 'low', label: 'low' },
+        { id: 'high', label: 'high' },
+      ],
+      effort: 'low',
+      inherited: {
+        label: 'project default',
+        model: 'claude-opus-5',
+        effort: 'high',
+        parameterValues: {},
+      },
+    });
+
+    expect(trigger(el).textContent).toContain('Auto');
+    open(el);
+    expect(axisRow(el, 'Model')?.textContent).toContain('Auto');
+    expect(axisRow(el, 'Effort')?.textContent).toContain('low');
+    openAxis(el, 'Effort');
+    expect(submenuRow(el, 'low')?.getAttribute('aria-selected')).toBe('true');
+    expect(
+      submenuRow(el, 'project default')?.getAttribute('aria-selected'),
+    ).not.toBe('true');
+  });
+
   it('offers an Auto-compact axis for any model, and reports a pick as a number or null', () => {
     const chosen: (number | null)[] = [];
     const { el } = render({

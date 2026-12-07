@@ -1430,7 +1430,7 @@ export function McpMigrationDialog({
             </>
           ) : (
             <>
-              <span className="mr-auto text-[12.5px] text-muted-foreground">
+              <span className="mr-auto text-[12.5px] text-muted-foreground max-sm:w-full">
                 {summary}
               </span>
               <Button

@@ -1361,7 +1361,7 @@ export function McpMigrationDialog({
       }
       className="h-[min(800px,100%)] max-w-[1000px] max-sm:h-full max-sm:max-w-none"
       flush>
-      <div className="flex min-h-0 flex-1 flex-col">
+      <div className="flex h-full min-h-0 flex-col">
         <div className="flex min-h-0 flex-1 flex-col sm:flex-row">
           <nav
             aria-label="Steps"

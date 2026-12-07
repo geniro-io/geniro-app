@@ -561,7 +561,7 @@ describe('McpDiscoveryService', () => {
       ]),
     );
     const grok = fakeAdapter(() =>
-      answer([], "geniro does not read grok's MCP configuration"),
+      answer([], "Geniro does not read grok's MCP configuration"),
     );
     const cursor = fakeAdapter(() => Promise.reject(new Error('boom')));
     const store = new McpServerStoreService({
@@ -582,7 +582,7 @@ describe('McpDiscoveryService', () => {
         {
           cli: 'grok',
           file: null,
-          reason: "geniro does not read grok's MCP configuration",
+          reason: "Geniro does not read grok's MCP configuration",
         },
         expect.objectContaining({
           cli: 'cursor-agent',

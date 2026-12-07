@@ -451,7 +451,7 @@ describe('Checking servers', () => {
     expect(cardOf('postgres').textContent).not.toContain('Checking…');
   });
 
-  it('Re-check checks every server once', async () => {
+  it('Re-check checks once every server that needs nothing from the user first', async () => {
     api.checkMcpRegistryServer.mockImplementation(
       async ({ name }: { name: string }) =>
         LIST.find((server) => server.name === name)!,
@@ -464,7 +464,7 @@ describe('Checking servers', () => {
       api.checkMcpRegistryServer.mock.calls.map(
         (call: unknown[]) => (call[0] as { name: string }).name,
       ),
-    ).toEqual(LIST.map((server) => server.name));
+    ).toEqual(['linear', 'postgres']);
   });
 
   it('reads the list once more after a burst of changes, not once per change, and reads the CLIs again only when they can have changed', async () => {

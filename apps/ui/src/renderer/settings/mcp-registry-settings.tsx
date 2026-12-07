@@ -260,7 +260,11 @@ export function McpRegistrySettings({
 
   const recheckAll = (): void => {
     for (const server of servers ?? []) {
-      if (!checking.has(server.id)) {
+      const need = needOf(server);
+      if (
+        !checking.has(server.id) &&
+        (need === null || need === 'failed' || need === 'refused')
+      ) {
         check(server);
       }
     }
@@ -357,7 +361,11 @@ export function McpRegistrySettings({
         </EmptyState>
       ) : servers === null ? null : (
         <SettingsGroup
-          title="Ready"
+          title={
+            ready.every((server) => server.status === 'ready')
+              ? 'Ready'
+              : 'Servers'
+          }
           count={ready.length === 0 ? null : ready.length}
           hint="Servers every agent can use now. Open one for its details."
           actions={

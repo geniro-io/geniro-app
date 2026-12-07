@@ -840,7 +840,7 @@ describe('McpSection — where a server came from', () => {
   });
 
   it('says nothing at all for a scope it could not place', () => {
-    // The ordinary case for a CLI whose config files geniro does not read yet
+    // The ordinary case for a CLI whose config files Geniro does not read yet
     // (claude's four scopes today), so a badge here would appear on every row
     // and report on geniro rather than on the server.
     const el = render({

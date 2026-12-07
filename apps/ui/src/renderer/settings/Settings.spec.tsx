@@ -469,6 +469,16 @@ describe('Settings notifications section', () => {
     expect(column!.className).toMatch(/\bmax-w-/);
   });
 
+  it('gives the MCP section the wide page column', async () => {
+    await mount('mcp');
+
+    const column = [
+      ...container.querySelectorAll<HTMLElement>('.max-w-\\[1120px\\]'),
+    ].find((candidate) => candidate.closest('.overflow-y-auto') !== null);
+    expect(column).toBeTruthy();
+    expect(container.querySelector('.max-w-\\[728px\\]')).toBeNull();
+  });
+
   it('opens macOS’s own Notifications pane on one press', async () => {
     // The report: the app already KNEW where to send the user ("System Settings
     // › Notifications › Geniro") and printed it as directions to follow by

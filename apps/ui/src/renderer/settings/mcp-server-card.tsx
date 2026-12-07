@@ -132,7 +132,7 @@ function SigningCard({
       <McpServerHead server={server} onOpen={() => actions.details(server)} />
       <McpStatusWord tone={words.tone} word={words.word} />
       <Why text={words.why} bad={words.whyBad} />
-      <div className="mt-auto flex flex-wrap items-center gap-[6px]">
+      <div className="mt-auto flex flex-nowrap items-center gap-[6px]">
         <McpSignInActions
           signIn={signIn}
           name={server.name}

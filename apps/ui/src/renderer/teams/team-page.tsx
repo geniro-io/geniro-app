@@ -1,6 +1,10 @@
 import { useId } from 'react';
 
-import { PAGE_BODY_SCROLL, PageHeader } from '../components/page-header';
+import {
+  PAGE_BODY_SCROLL,
+  PageHeader,
+  WIDE_PAGE_COLUMN,
+} from '../components/page-header';
 import {
   tabId,
   tabPanelId,
@@ -10,9 +14,6 @@ import {
 import { cn } from '../components/ui/utils';
 
 export type TeamTab = 'team' | 'memory' | 'stats';
-
-/** The team page's content column: the header's row and the scroll column share it. */
-const TEAM_COLUMN = 'mx-auto w-full max-w-[1120px] px-[24px] max-sm:px-[16px]';
 
 /**
  * A team's page: the 46px header (Teams › name, the save state, the actions),
@@ -82,7 +83,7 @@ export function TeamPage({
             )
           }
           actions={headerActions}
-          column={TEAM_COLUMN}
+          column={WIDE_PAGE_COLUMN}
           onBack={onBack}
           phoneSub=""
         />
@@ -90,7 +91,7 @@ export function TeamPage({
           <div
             className={cn(
               'flex flex-col gap-[22px] pt-[20px] pb-[40px]',
-              TEAM_COLUMN,
+              WIDE_PAGE_COLUMN,
             )}>
             {summary}
             {banner}

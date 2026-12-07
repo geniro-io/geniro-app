@@ -57,7 +57,11 @@ import {
   countServersToMove,
   McpMigrationDialog,
 } from '../components/mcp-migration-dialog';
-import { PAGE_BODY_SCROLL, PageHeader } from '../components/page-header';
+import {
+  PAGE_BODY_SCROLL,
+  PageHeader,
+  WIDE_PAGE_COLUMN,
+} from '../components/page-header';
 import { SettingsGroup, SettingsGroups } from '../components/settings-group';
 import { SettingsPanel, SettingsPanelRow } from '../components/settings-panel';
 import { ShortcutsDialog } from '../components/shortcuts-dialog';
@@ -358,6 +362,7 @@ export function Settings({
     ...(remoteAccessOn ? { 'remote-access': 'On' } : {}),
   };
   const saveState = useSettingsSaveState();
+  const contentColumn = section === 'mcp' ? WIDE_PAGE_COLUMN : SETTINGS_COLUMN;
   const headerSaveState = <SettingsSaveStateView facts={saveState.facts} />;
   const searchQuery = useOwnLiveValue('');
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
@@ -1419,7 +1424,7 @@ export function Settings({
           <div className="max-sm:hidden">
             <PageHeader
               title={SECTION_LABEL[section]}
-              column={SETTINGS_COLUMN}
+              column={contentColumn}
               saveState={headerSaveState}
             />
           </div>
@@ -1445,7 +1450,7 @@ export function Settings({
           <div ref={scrollRef} className={PAGE_BODY_SCROLL}>
             <div
               className={cn(
-                SETTINGS_COLUMN,
+                contentColumn,
                 'flex flex-col gap-[20px] pt-[16px] pb-[32px] max-sm:gap-[18px] max-sm:pt-[4px]',
               )}>
               <p className="text-[13px] leading-[1.5] text-muted-foreground max-sm:hidden">

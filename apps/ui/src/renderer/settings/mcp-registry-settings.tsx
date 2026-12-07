@@ -324,7 +324,7 @@ export function McpRegistrySettings({
           hint="Servers that wait on you before an agent can use them.">
           <ul
             aria-label="Servers that need you"
-            className="grid grid-cols-1 gap-[10px] @lg:grid-cols-2 @2xl:grid-cols-3">
+            className="grid grid-cols-1 gap-[10px] @lg:grid-cols-2 @4xl:grid-cols-3">
             {needs.map(({ server, need }) => (
               <McpNeedsCard
                 key={server.id}

@@ -79,18 +79,43 @@ export function trackerServer(received: ReceivedCall[] = []): McpServer {
  * `McpGatewayService.use` reaches its own.
  */
 export class FakeMcpGateway {
-  constructor(private readonly servers: ReadonlyMap<string, () => McpServer>) {}
+  constructor(
+    private readonly servers: ReadonlyMap<string, () => McpServer>,
+    private readonly cliCopiesOff: ReadonlyMap<string, string[]> = new Map(),
+  ) {}
 
   offeredNames(_runId: string, _memberId: string): string[] {
     return [...this.servers.keys()];
   }
+
+  copiesOff(_runId: string, _memberId: string): ReadonlyMap<string, string[]> {
+    return this.cliCopiesOff;
+  }
+
+  /** The wait each start-up list asked for; undefined is the gateway's own default. */
+  readonly listWaits: (number | undefined)[] = [];
 
   tools(
     runId: string,
     memberId: string,
     name: string,
     list: (client: Client) => Promise<Tool[]>,
+    waitMs?: number,
   ): Promise<{ value: Tool[] } | null> {
+    this.listWaits.push(waitMs);
+    return this.use(runId, memberId, name, list);
+  }
+
+  list<T>(
+    runId: string,
+    memberId: string,
+    name: string,
+    _kind: string | null,
+    list: (client: Client) => Promise<T>,
+    _empty: T,
+    waitMs?: number,
+  ): Promise<{ value: T } | null> {
+    this.listWaits.push(waitMs);
     return this.use(runId, memberId, name, list);
   }
 

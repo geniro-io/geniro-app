@@ -1,9 +1,11 @@
 import { describe, expect, it } from 'vitest';
 
 import {
+  gatewayNotesRow,
   gatewayServerName,
   gatewayTurnServers,
   mcpGrantOptions,
+  noteReason,
   parseGatewayToolName,
 } from './mcp-gateway';
 
@@ -125,5 +127,64 @@ describe('mcpGrantOptions', () => {
     'Bash',
   ])('offers nothing for %s', (toolName) => {
     expect(mcpGrantOptions(toolName)).toEqual([]);
+  });
+});
+
+describe('gatewayNotesRow', () => {
+  it('names a server that did not work this turn, with no reason in the line', () => {
+    const notes = [{ server: 'linear', copy: null, reason: 'not signed in' }];
+
+    expect(gatewayNotesRow(notes)).toEqual({
+      message: 'Not working this turn: linear.',
+      severity: 'warning',
+      mcpNotes: notes,
+    });
+  });
+
+  it('adds one sentence naming the servers whose CLI copy stays on', () => {
+    expect(
+      gatewayNotesRow([
+        { server: 'linear', copy: 'linear', reason: 'needs sign in' },
+        { server: 'notion', copy: null, reason: 'key missing' },
+      ])?.message,
+    ).toBe(
+      'Not working this turn: linear, notion. The CLI’s own copy stays on for linear.',
+    );
+  });
+
+  it('keeps one line however many servers failed, naming each once', () => {
+    const notes = [
+      { server: 'a2-dead', copy: 'a2-dead', reason: 'connection refused' },
+      { server: 'a2-hang', copy: null, reason: 'no answer in 30 s' },
+      { server: 'a2-dead', copy: 'a2-dead', reason: 'connection refused' },
+      { server: 'a2-slow', copy: null, reason: 'slow to answer' },
+    ];
+
+    const message = gatewayNotesRow(notes)?.message;
+    expect(message).toBe(
+      'Not working this turn: a2-dead, a2-hang, a2-slow. The CLI’s own copy stays on for a2-dead.',
+    );
+    expect(message).not.toContain('connection refused');
+    expect(gatewayNotesRow(notes)?.mcpNotes).toBe(notes);
+  });
+
+  it('is null when no server is in a note', () => {
+    expect(gatewayNotesRow([])).toBeNull();
+  });
+});
+
+describe('noteReason', () => {
+  it('keeps the first clause of a status detail, lower-cased, without its full stop', () => {
+    expect(
+      noteReason(
+        'Changed since you approved it — Geniro runs nothing until you review it',
+      ),
+    ).toBe('changed since you approved it');
+    expect(noteReason('Not signed in.')).toBe('not signed in');
+  });
+
+  it('leaves a status word, and a name whose capitals are not a word, as they are', () => {
+    expect(noteReason('needs sign in')).toBe('needs sign in');
+    expect(noteReason('OAuth token expired')).toBe('OAuth token expired');
   });
 });

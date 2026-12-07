@@ -38,8 +38,10 @@ export function SettingsGroup({
       data-slot="settings-group"
       aria-label={title}
       className={cn('flex min-w-0 flex-col gap-[8px]', className)}>
-      <header className="flex min-h-[28px] min-w-0 items-center gap-[8px]">
-        <h2 className="truncate type-group-title" title={hint}>
+      <header className="flex min-h-[28px] min-w-0 flex-wrap items-center gap-[8px]">
+        <h2
+          className="max-w-full shrink-0 truncate type-group-title"
+          title={hint}>
           {title}
         </h2>
         {note === undefined || note === null ? null : (

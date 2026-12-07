@@ -47,6 +47,7 @@ import {
   useOwnLiveValue,
   useSettledLiveValue,
 } from '../components/live-value';
+import type { CliCopy } from '../components/mcp-section';
 import { MemberAvatar } from '../components/member-avatar';
 import { MemberRow } from '../components/member-row';
 import { keepIfSame } from '../components/same-read';
@@ -108,6 +109,7 @@ import {
 } from './member-validate';
 import {
   allowListCapabilityOf,
+  copyRequestOf,
   memberRegistryOf,
   nextMcpDisabled,
   nodeMcpHint,
@@ -305,7 +307,7 @@ export function Teams({
   openRequest?: string | null;
   onOpenRequestHandled?: () => void;
   /** Opens a Settings section, for a member warning whose fix lives there. */
-  onOpenSettings?: (section: 'agents') => void;
+  onOpenSettings?: (section: 'agents' | 'mcp') => void;
   /** Opens a project's page, where its overrides of this team are edited. */
   onOpenProject?: (projectId: string) => void;
   /** Opens a chat on the Chats screen — the builder chat with `draft` in its composer, an analysis. */
@@ -1337,6 +1339,7 @@ export function Teams({
   const memberRegistryState = useMemberRegistryServers(
     apis?.mcpRegistry ?? null,
     null,
+    client,
   );
 
   /**
@@ -1375,6 +1378,17 @@ export function Teams({
       void login.startMcp({ kind: agent, server, configDir });
     }
   };
+  const connectorPrefixOf = (agent: CliKind): string | null =>
+    allowListCapabilityOf(capabilities?.mcpAllowLists, agent)
+      ?.accountConnectorPrefix ?? null;
+  const writeMemberCopy = (copy: CliCopy, on: boolean | null): void => {
+    if (apis === null) {
+      return;
+    }
+    void apis.mcpRegistry
+      .setMcpRegistryServerCopy(copyRequestOf(copy, on))
+      .catch((err: unknown) => setError(describeDaemonError(err)));
+  };
   const poolMcpWindowOf = (problem: MemberProblem): McpWindowParts => {
     const member = members.find((entry) => entry.id === problem.memberId);
     const pool = member?.pool ?? [];
@@ -1395,6 +1409,9 @@ export function Teams({
         agent: entry.agent,
         state: memberRegistryState,
         disabled: entry.mcpRegistryDisabled,
+        profile: entry.configDir ?? null,
+        connectorPrefix: connectorPrefixOf(entry.agent),
+        onSetCopy: writeMemberCopy,
         onSetEnabled: (id, enabled) =>
           writeEntry({
             mcpRegistryDisabled: nextMcpDisabled(
@@ -1834,12 +1851,15 @@ export function Teams({
                 return open.members.map((member) => {
                   const issues = problems.members.get(member.id) ?? [];
                   const setup = setupProblemsOf(member.id);
+                  const firstSetupFix = setup
+                    .map((problem) => memberFixes.fixOf(problem))
+                    .find((fix) => fix !== undefined);
                   const firstFix =
-                    issues.length > 0
-                      ? 'Fix'
-                      : (setup
-                          .map((problem) => memberFixes.fixOf(problem)?.label)
-                          .find((label) => label !== undefined) ?? null);
+                    issues.length > 0 ? 'Fix' : (firstSetupFix?.label ?? null);
+                  const pillRun =
+                    issues.length > 0 || firstSetupFix === undefined
+                      ? () => openMember(member.id)
+                      : firstSetupFix.run;
                   const hasProblem = issues.length > 0 || setup.length > 0;
                   const blocking =
                     issues.length > 0 ||
@@ -1868,14 +1888,17 @@ export function Teams({
                           ) : null}
                           {hasProblem ? (
                             <WarnPill
+                              asButton
                               tone={blocking ? 'destructive' : 'attention'}
+                              aria-label={`${firstFix ?? 'Needs setup'} for ${labels.get(member.id) ?? member.id}`}
                               className="h-[18px] text-[11px]/[16px]"
                               icon={
                                 <TriangleAlert
                                   aria-hidden="true"
                                   className="size-[12px]"
                                 />
-                              }>
+                              }
+                              onClick={() => pillRun()}>
                               <span className="max-sm:sr-only">
                                 {firstFix ?? 'Needs setup'}
                               </span>
@@ -2090,6 +2113,9 @@ export function Teams({
               agent: selected.agent,
               state: memberRegistryState,
               disabled: selected.mcpRegistryDisabled,
+              profile: selected.configDir ?? null,
+              connectorPrefix: connectorPrefixOf(selected.agent),
+              onSetCopy: writeMemberCopy,
               onSetEnabled: (id, enabled) =>
                 patchSelected({
                   mcpRegistryDisabled: nextMcpDisabled(
@@ -2153,6 +2179,7 @@ export function Teams({
         capabilities={capabilities}
         capabilitiesLoading={capabilitiesLoading}
         registryState={memberRegistryState}
+        onSetCopy={writeMemberCopy}
         defaultAgent={selected.agent}
         nodeApproval={selected.approval}
         nodeAutoCompactPercent={selected.autoCompactPercent}
@@ -2290,7 +2317,12 @@ export function Teams({
                       onGoToMember={openMember}
                     />
                   }
-                  banner={<ProblemBanner problems={teamProblems} />}
+                  banner={
+                    <ProblemBanner
+                      problems={teamProblems}
+                      onGoToMember={openMember}
+                    />
+                  }
                 />
               );
             }}

@@ -19,7 +19,10 @@ import {
   executeAnswerOf,
   executeCall,
   lendSink,
+  listingOf,
+  post,
   type Row,
+  rpc,
   RUN_ID,
   waitFor,
 } from './__tests__/execute-harness';
@@ -200,6 +203,19 @@ describe('execute — a registry server in a script', () => {
     expect(names).toBe('linear');
     expect(tools).toContain('create_issue — Creates an issue.');
     expect(tools).toContain('tool-with-dash — Has a dash in its name.');
+  });
+
+  it('names the servers it is given in execute’s description, and how to find their tools', async () => {
+    const { server } = linearBuild();
+
+    const execute = listingOf(await post(server, rpc('tools/list', {}))).find(
+      (tool) => tool.name === 'execute',
+    );
+
+    expect(execute?.description).toContain(
+      'MCP servers kept in Geniro that this agent is given: `linear`.',
+    );
+    expect(execute?.description).toContain('`mcp.describe(server)` lists');
   });
 
   it('calls a tool whose name is not a plain identifier through mcp.call', async () => {

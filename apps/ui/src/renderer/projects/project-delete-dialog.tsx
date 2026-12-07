@@ -41,18 +41,24 @@ const MCP_SERVER_FATES_OF_ONE: readonly FateOption<McpServerFate>[] = [
   },
 ];
 
+/** The project's own MCP servers by name, and those whose name the global list already has. */
+interface ProjectServers {
+  names: string[];
+  taken: string[];
+}
+
 /**
- * How many MCP servers of its own the project holds, read when it is named:
+ * The MCP servers of its own the project holds, read when it is named:
  * undefined while the read runs, null when it failed.
  */
-function useProjectServerCount(
+function useProjectServers(
   apis: DaemonApis | null,
   projectId: string | null,
-): number | null | undefined {
+): ProjectServers | null | undefined {
   const mcpRegistryApi = apis?.mcpRegistry ?? null;
   const [read, setRead] = useState<{
     projectId: string;
-    count: number | null;
+    servers: ProjectServers | null;
   } | null>(null);
 
   useEffect(() => {
@@ -63,13 +69,25 @@ function useProjectServerCount(
     void mcpRegistryApi
       .listMcpRegistryServers({ projectId })
       .then(
-        (list) =>
-          list.servers.filter((server) => server.scope === 'project').length,
+        (list) => {
+          const global = new Set(
+            list.servers
+              .filter((server) => server.scope === 'global')
+              .map((server) => server.name),
+          );
+          const names = list.servers
+            .filter((server) => server.scope === 'project')
+            .map((server) => server.name);
+          return {
+            names,
+            taken: names.filter((name) => global.has(name)),
+          };
+        },
         () => null,
       )
-      .then((count) => {
+      .then((servers) => {
         if (live) {
-          setRead({ projectId, count });
+          setRead({ projectId, servers });
         }
       });
     return () => {
@@ -77,7 +95,9 @@ function useProjectServerCount(
     };
   }, [mcpRegistryApi, projectId]);
 
-  return read !== null && read.projectId === projectId ? read.count : undefined;
+  return read !== null && read.projectId === projectId
+    ? read.servers
+    : undefined;
 }
 
 /**
@@ -85,20 +105,20 @@ function useProjectServerCount(
  * Draws nothing while the count is loading or the project holds none.
  */
 function ProjectMcpServersPick({
-  count,
+  servers,
   projectName,
   value,
   onChange,
 }: {
-  count: number | null | undefined;
+  servers: ProjectServers | null | undefined;
   projectName: string;
   value: McpServerFate;
   onChange: (fate: McpServerFate) => void;
 }): React.JSX.Element | null {
-  if (count === undefined || count === 0) {
+  if (servers === undefined || servers?.names.length === 0) {
     return null;
   }
-  if (count === null) {
+  if (servers === null) {
     return (
       <p>
         Its MCP servers could not be counted. Any it holds are deleted with the
@@ -106,10 +126,12 @@ function ProjectMcpServersPick({
       </p>
     );
   }
+  const count = servers.names.length;
   return (
     <div data-slot="mcp-server-fate" className="flex flex-col gap-2">
       <p>
-        Its {count} MCP {count === 1 ? 'server' : 'servers'}:
+        Its {count === 1 ? 'MCP server' : `${count} MCP servers`}:{' '}
+        {servers.names.join(', ')}
       </p>
       <FateOptions
         label={`MCP servers of ${projectName}`}
@@ -117,6 +139,14 @@ function ProjectMcpServersPick({
         value={value}
         onChange={onChange}
       />
+      {value === 'move' && servers.taken.length > 0 ? (
+        <p data-slot="mcp-server-name-taken" className="text-destructive">
+          The global list already has {servers.taken.join(', ')}, so{' '}
+          {count === 1 ? 'it' : 'none of them'} can move. Rename or delete{' '}
+          {servers.taken.length === 1 ? 'that server' : 'those servers'} there
+          first, or delete {count === 1 ? 'it' : 'them'} with the project.
+        </p>
+      ) : null}
     </div>
   );
 }
@@ -146,7 +176,10 @@ export function ProjectDeleteDialog({
   const [deleteError, setDeleteError] = useState<string | null>(null);
   const [knowledgeFate, setKnowledgeFate] = useState<KnowledgeFate>('global');
   const [serverFate, setServerFate] = useState<McpServerFate>('delete');
-  const serverCount = useProjectServerCount(apis, projectId);
+  const projectServers = useProjectServers(apis, projectId);
+  const serverCount = projectServers?.names.length ?? projectServers;
+  const moveBlocked =
+    serverFate === 'move' && (projectServers?.taken.length ?? 0) > 0;
   useEffect(() => {
     setDeleteError(null);
     setKnowledgeFate('global');
@@ -235,7 +268,7 @@ export function ProjectDeleteDialog({
       open={project !== null}
       busy={deleting}
       error={deleteError}
-      confirmDisabled={!knowledgeHeld.settled}
+      confirmDisabled={!knowledgeHeld.settled || moveBlocked}
       title={`Delete ${project?.name ?? 'project'}?`}
       confirmLabel="Delete project"
       busyLabel="Deleting…"
@@ -254,7 +287,7 @@ export function ProjectDeleteDialog({
           onChange={setKnowledgeFate}
         />
         <ProjectMcpServersPick
-          count={serverCount}
+          servers={projectServers}
           projectName={project?.name ?? 'the project'}
           value={serverFate}
           onChange={setServerFate}

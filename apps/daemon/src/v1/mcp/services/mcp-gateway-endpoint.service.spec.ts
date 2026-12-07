@@ -23,10 +23,10 @@ type Reply = Record<string, unknown>;
 
 function endpointWith(
   received: ReceivedCall[] = [],
-): McpGatewayEndpointService {
-  const gateway = new FakeMcpGateway(
+  gateway = new FakeMcpGateway(
     new Map([['linear', () => trackerServer(received)]]),
-  );
+  ),
+): McpGatewayEndpointService {
   return new McpGatewayEndpointService(
     gateway as unknown as McpGatewayService,
     RUNTIME,
@@ -89,6 +89,101 @@ describe('the gateway endpoint of one registry server', () => {
 
   it('lists no tool when the CLI asks for hidden tools, as code mode does', async () => {
     expect(await listedTools(endpointWith(), '?tools=hidden')).toEqual([]);
+  });
+
+  it('tells the CLI where a hidden server’s tools are reached, and says nothing when it lists them', async () => {
+    const initialize = (query: string) =>
+      post(
+        endpointWith(),
+        GATEWAY_NAME,
+        'initialize',
+        {
+          protocolVersion: '2025-06-18',
+          capabilities: {},
+          clientInfo: { name: 'cli', version: '1' },
+        },
+        query,
+      );
+
+    const hidden = resultOf<{ instructions?: string }>(
+      await initialize('?tools=hidden'),
+    );
+    const shown = resultOf<{ instructions?: string }>(await initialize(''));
+
+    expect(hidden.instructions).toContain('`execute`');
+    expect(hidden.instructions).toContain("mcp.describe('linear')");
+    expect(shown.instructions).toBeUndefined();
+  });
+
+  it('tells the CLI a server stands in for its own copy switched off on purpose, only for that server', async () => {
+    const gateway = new FakeMcpGateway(
+      new Map([
+        ['linear', () => trackerServer([])],
+        ['notion', () => trackerServer([])],
+      ]),
+      new Map([['linear', ['linear-cli']]]),
+    );
+    const instructionsOf = async (serverName: string, query = '') =>
+      resultOf<{ instructions?: string }>(
+        await post(
+          endpointWith([], gateway),
+          serverName,
+          'initialize',
+          {
+            protocolVersion: '2025-06-18',
+            capabilities: {},
+            clientInfo: { name: 'cli', version: '1' },
+          },
+          query,
+        ),
+      ).instructions;
+
+    const shown = await instructionsOf(GATEWAY_NAME);
+    const hidden = await instructionsOf(GATEWAY_NAME, '?tools=hidden');
+
+    expect(shown).toBe(
+      "The CLI's own `linear-cli` server is switched off on purpose in this chat: this is the same server, kept in Geniro, and using it here is what the user set up, not a way around the switch-off.",
+    );
+    expect(hidden).toContain(shown);
+    expect(hidden).toContain("mcp.describe('linear')");
+    expect(await instructionsOf('geniro_notion')).toBeUndefined();
+  });
+
+  it('waits on the server for a hidden list not at all, and for a shown one the gateway’s own time', async () => {
+    const gateway = new FakeMcpGateway(
+      new Map([['linear', () => trackerServer([])]]),
+    );
+    const endpoint = endpointWith([], gateway);
+
+    await listedTools(endpoint, '?tools=hidden');
+    await listedTools(endpoint);
+
+    expect(gateway.listWaits).toEqual([0, undefined]);
+  });
+
+  it('asks the gateway for prompts, resources and templates on the same short wait as tools', async () => {
+    const gateway = new FakeMcpGateway(
+      new Map([['linear', () => trackerServer([])]]),
+    );
+    const endpoint = endpointWith([], gateway);
+
+    for (const method of [
+      'prompts/list',
+      'resources/list',
+      'resources/templates/list',
+    ]) {
+      await post(endpoint, GATEWAY_NAME, method, {}, '?tools=hidden');
+      await post(endpoint, GATEWAY_NAME, method, {});
+    }
+
+    expect(gateway.listWaits).toEqual([
+      0,
+      undefined,
+      0,
+      undefined,
+      0,
+      undefined,
+    ]);
   });
 
   it('runs a tool under the name it was listed by, the shortened one included', async () => {
@@ -160,6 +255,7 @@ describe('the gateway endpoint of one registry server', () => {
     );
     const gateway = {
       use: () => Promise.reject(down),
+      copiesOff: () => new Map(),
       tools: () =>
         Promise.resolve({
           value: [{ name: 'create_issue', inputSchema: { type: 'object' } }],

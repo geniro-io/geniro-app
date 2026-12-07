@@ -35,6 +35,7 @@
         "$TURBO_ROOT$/apps/daemon/src/v1/agents/utils/artifact-page.ts",
         "$TURBO_ROOT$/apps/daemon/src/v1/agents/utils/artifact-runtime.ts",
         "$TURBO_ROOT$/apps/daemon/src/v1/agents/utils/child-locale.ts",
+        "$TURBO_ROOT$/apps/daemon/src/v1/mcp-registry/utils/secret-like.ts",
         "$TURBO_ROOT$/apps/daemon/src/v1/migrations/migrations.types.ts",
         "$TURBO_ROOT$/apps/daemon/src/v1/tasks/utils/task-worktree.ts",
         "$TURBO_ROOT$/apps/daemon/src/v1/teams/utils/prompt-cache-standing.ts"
@@ -57,6 +58,7 @@
         "$TURBO_ROOT$/apps/daemon/src/v1/agents/utils/artifact-page.ts",
         "$TURBO_ROOT$/apps/daemon/src/v1/agents/utils/artifact-runtime.ts",
         "$TURBO_ROOT$/apps/daemon/src/v1/agents/utils/child-locale.ts",
+        "$TURBO_ROOT$/apps/daemon/src/v1/mcp-registry/utils/secret-like.ts",
         "$TURBO_ROOT$/apps/daemon/src/v1/migrations/migrations.types.ts",
         "$TURBO_ROOT$/apps/daemon/src/v1/tasks/utils/task-worktree.ts",
         "$TURBO_ROOT$/apps/daemon/src/v1/teams/utils/prompt-cache-standing.ts"
@@ -79,6 +81,7 @@
         "$TURBO_ROOT$/apps/daemon/src/v1/agents/utils/artifact-page.ts",
         "$TURBO_ROOT$/apps/daemon/src/v1/agents/utils/artifact-runtime.ts",
         "$TURBO_ROOT$/apps/daemon/src/v1/agents/utils/child-locale.ts",
+        "$TURBO_ROOT$/apps/daemon/src/v1/mcp-registry/utils/secret-like.ts",
         "$TURBO_ROOT$/apps/daemon/src/v1/migrations/migrations.types.ts",
         "$TURBO_ROOT$/apps/daemon/src/v1/tasks/utils/task-worktree.ts",
         "$TURBO_ROOT$/apps/daemon/src/v1/teams/utils/prompt-cache-standing.ts"

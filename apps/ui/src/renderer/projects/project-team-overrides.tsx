@@ -24,6 +24,7 @@ import { Tag } from '../components/ui/tag';
 import { useLatestCallback } from '../components/use-latest-callback';
 import { useNarrowViewport } from '../components/use-narrow-viewport';
 import { type DaemonApis, describeDaemonError } from '../daemon-api';
+import type { DaemonClient } from '../daemon-client';
 import { AgentPoolEditor } from '../teams/agent-pool-editor';
 import type { HeldProblem } from '../teams/held-problems';
 import { LiveInstructionSizeCard } from '../teams/live-instruction-sizes';
@@ -123,6 +124,7 @@ export function ProjectTeamOverrides({
   flushRef,
   onStaleChange,
   onOpenTeam,
+  client = null,
 }: {
   projectId: string;
   projectName: string;
@@ -141,6 +143,8 @@ export function ProjectTeamOverrides({
   /** Told when the overlay goes stale and when it is fresh again, with the reload that fixes it. */
   onStaleChange?: (reload: (() => Promise<void>) | null) => void;
   onOpenTeam: (slug: string) => void;
+  /** The daemon's events: the members' Geniro servers are read again when the list changes. */
+  client?: DaemonClient | null;
 }): React.JSX.Element {
   const slots = useContext(ProjectPageSlotsContext);
   const narrow = useNarrowViewport();
@@ -189,7 +193,11 @@ export function ProjectTeamOverrides({
     [],
   );
   const health = useTeamHealth(apis, slug, { probe: false, projectId });
-  const registryState = useMemberRegistryServers(apis.mcpRegistry, projectId);
+  const registryState = useMemberRegistryServers(
+    apis.mcpRegistry,
+    projectId,
+    client,
+  );
   useEffect(() => {
     flushRef.current = () => flushOverlay.current();
     return () => {

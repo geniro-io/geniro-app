@@ -22,29 +22,41 @@ import { DesktopOnlyGuard } from '../../../auth/desktop-only.guard';
 import {
   McpDiscoveredListDto,
   McpDiscoverRequestDto,
+  McpMatchingCopiesDto,
+  McpMatchingCopiesRequestDto,
   McpMoveRequestDto,
   McpMoveResultDto,
+  McpOAuthClientRequestDto,
   McpProjectDisabledDto,
   McpProjectDisabledRequestDto,
   McpRegistryListDto,
   McpRegistryServerDto,
   McpServerAddRequestDto,
   McpServerApproveRequestDto,
+  McpServerCopyRequestDto,
   McpServerEditRequestDto,
+  McpServerEnabledRequestDto,
   McpServerRemovedDto,
+  McpServerSecretsRequestDto,
+  McpSignInStartDto,
+  McpSignInStateDto,
 } from '../dto/mcp-registry.dto';
 import type {
   McpDiscoveredList,
+  McpMatchingCopies,
   McpMoveResult,
   McpRegistryServer,
+  McpSignInStart,
+  McpSignInState,
 } from '../mcp-registry.types';
 import { McpDiscoveryService } from '../services/mcp-discovery.service';
+import { McpOAuthService } from '../services/mcp-oauth.service';
 import { McpRegistryService } from '../services/mcp-registry.service';
 
 /**
- * Geniro's own MCP server list. `:scope` is `global` or a project id. Adding a
- * server or editing one is the Mac's alone (both take secret values); the list, switches,
- * moves and Copy key are open to paired devices.
+ * Geniro's own MCP server list. `:scope` is `global` or a project id. Adding,
+ * editing and setting a server's keys are the Mac's alone (they take secret
+ * values); the list, switches, moves and Copy key are open to paired devices.
  */
 @Controller('v1/mcp-registry')
 @ApiTags('mcp-registry')
@@ -53,6 +65,7 @@ export class McpRegistryController {
   constructor(
     private readonly registry: McpRegistryService,
     private readonly discovery: McpDiscoveryService,
+    private readonly oauth: McpOAuthService,
   ) {}
 
   @Get('servers')
@@ -107,6 +120,43 @@ export class McpRegistryController {
     return this.registry.approve(projectOf(scope), name, body.hash);
   }
 
+  /** On or off for every agent; the file's approval is kept. */
+  @Put('servers/:scope/:name/enabled')
+  @ApiOperation({ operationId: 'setMcpRegistryServerEnabled' })
+  @ZodResponse({ status: 200, type: McpRegistryServerDto })
+  setEnabled(
+    @Param('scope') scope: string,
+    @Param('name') name: string,
+    @Body() body: McpServerEnabledRequestDto,
+  ): Promise<McpRegistryServer> {
+    return this.registry.setEnabled(projectOf(scope), name, body.enabled);
+  }
+
+  /** One CLI copy of the server: on or off on Geniro's turns, or no longer its copy. */
+  @Put('servers/:scope/:name/copies')
+  @ApiOperation({ operationId: 'setMcpRegistryServerCopy' })
+  @ZodResponse({ status: 200, type: McpRegistryServerDto })
+  setCopy(
+    @Param('scope') scope: string,
+    @Param('name') name: string,
+    @Body() body: McpServerCopyRequestDto,
+  ): Promise<McpRegistryServer> {
+    return this.registry.setCopy(projectOf(scope), name, body.copy, body.on);
+  }
+
+  /** New values for keys its file already names, into the Keychain; then a check with them. */
+  @Put('servers/:scope/:name/secrets')
+  @UseGuards(DesktopOnlyGuard)
+  @ApiOperation({ operationId: 'setMcpRegistryServerSecrets' })
+  @ZodResponse({ status: 200, type: McpRegistryServerDto })
+  setSecrets(
+    @Param('scope') scope: string,
+    @Param('name') name: string,
+    @Body() body: McpServerSecretsRequestDto,
+  ): Promise<McpRegistryServer> {
+    return this.registry.setSecrets(projectOf(scope), name, body);
+  }
+
   @Post('servers/:scope/:name/copy-secrets')
   @HttpCode(200)
   @ApiOperation({ operationId: 'copyMcpRegistryServerSecrets' })
@@ -130,12 +180,89 @@ export class McpRegistryController {
     return this.registry.check(projectOf(scope), name);
   }
 
+  /** Start Geniro's own sign-in: the answer names the page to open in the browser. */
+  @Post('servers/:scope/:name/sign-in')
+  @UseGuards(DesktopOnlyGuard)
+  @HttpCode(200)
+  @ApiOperation({ operationId: 'signInMcpRegistryServer' })
+  @ZodResponse({ status: 200, type: McpSignInStartDto })
+  signIn(
+    @Param('scope') scope: string,
+    @Param('name') name: string,
+  ): Promise<McpSignInStart> {
+    return this.oauth.start(projectOf(scope), name);
+  }
+
+  @Get('sign-ins/:signInId')
+  @ApiOperation({ operationId: 'getMcpSignIn' })
+  @ZodResponse({ status: 200, type: McpSignInStateDto })
+  signInState(@Param('signInId') signInId: string): McpSignInState {
+    return this.oauth.status(signInId);
+  }
+
+  /** Stop a sign-in still waiting on the browser: a late return to its page signs nothing in. */
+  @Delete('sign-ins/:signInId')
+  @ApiOperation({ operationId: 'cancelMcpSignIn' })
+  @ZodResponse({ status: 200, type: McpSignInStateDto })
+  cancelSignIn(@Param('signInId') signInId: string): McpSignInState {
+    this.oauth.cancel(signInId);
+    return this.oauth.status(signInId);
+  }
+
+  @Post('servers/:scope/:name/sign-out')
+  @HttpCode(200)
+  @ApiOperation({ operationId: 'signOutMcpRegistryServer' })
+  @ZodResponse({ status: 200, type: McpRegistryServerDto })
+  async signOut(
+    @Param('scope') scope: string,
+    @Param('name') name: string,
+  ): Promise<McpRegistryServer> {
+    await this.oauth.signOut(projectOf(scope), name);
+    return this.registry.get(projectOf(scope), name);
+  }
+
+  /** A client id (and secret) registered by hand, for a server that registers no client itself. */
+  @Post('servers/:scope/:name/client')
+  @UseGuards(DesktopOnlyGuard)
+  @HttpCode(200)
+  @ApiOperation({ operationId: 'setMcpRegistryServerClient' })
+  @ZodResponse({ status: 200, type: McpRegistryServerDto })
+  async setClient(
+    @Param('scope') scope: string,
+    @Param('name') name: string,
+    @Body() body: McpOAuthClientRequestDto,
+  ): Promise<McpRegistryServer> {
+    await this.oauth.setManualClient(
+      projectOf(scope),
+      name,
+      body.clientId,
+      body.clientSecret ?? null,
+    );
+    return this.registry.get(projectOf(scope), name);
+  }
+
   @Post('discovered')
   @HttpCode(200)
   @ApiOperation({ operationId: 'listDiscoveredMcpServers' })
   @ZodResponse({ status: 200, type: McpDiscoveredListDto })
   discovered(@Body() body: McpDiscoverRequestDto): Promise<McpDiscoveredList> {
-    return this.discovery.list(body.profiles);
+    return this.discovery.list(
+      body.profiles,
+      body.only ?? null,
+      body.split ?? [],
+    );
+  }
+
+  /** The CLI copies of a URL or command line, for Add's "switch off the copy" ticks. */
+  @Post('matching-copies')
+  @HttpCode(200)
+  @ApiOperation({ operationId: 'listMatchingMcpCopies' })
+  @ZodResponse({ status: 200, type: McpMatchingCopiesDto })
+  matchingCopies(
+    @Body() body: McpMatchingCopiesRequestDto,
+  ): Promise<McpMatchingCopies> {
+    const { profiles, ...definition } = body;
+    return this.registry.matchingCopies(profiles, definition);
   }
 
   @Post('move')
@@ -143,7 +270,7 @@ export class McpRegistryController {
   @ApiOperation({ operationId: 'moveDiscoveredMcpServers' })
   @ZodResponse({ status: 200, type: McpMoveResultDto })
   move(@Body() body: McpMoveRequestDto): Promise<McpMoveResult> {
-    return this.registry.move(body.keys, body.toGlobal ?? false, body.profiles);
+    return this.registry.move(body.items, body.profiles, body.split ?? []);
   }
 
   /** The delete-project dialog's "move them to the global list instead". */

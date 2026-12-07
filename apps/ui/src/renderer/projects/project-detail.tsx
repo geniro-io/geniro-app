@@ -623,6 +623,7 @@ export function ProjectDetail({
                 projectFolder={project.folder}
                 slug={teamSlug}
                 apis={apis}
+                client={client}
                 chatWorking={chatWorking}
                 reloadKey={chatTurns}
                 flushRef={overlayFlush}

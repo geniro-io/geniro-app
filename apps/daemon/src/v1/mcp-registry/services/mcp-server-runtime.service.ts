@@ -2,7 +2,6 @@ import { createHash } from 'node:crypto';
 import { homedir } from 'node:os';
 
 import type { Client } from '@modelcontextprotocol/sdk/client/index.js';
-import type { Tool } from '@modelcontextprotocol/sdk/types.js';
 import {
   Injectable,
   type OnModuleDestroy,
@@ -11,6 +10,7 @@ import {
 import { BadRequestException } from '@packages/common';
 import type { Subscription } from 'rxjs';
 
+import { allTools } from '../../mcp/utils/gateway-tool-names';
 import { ProjectsService } from '../../projects/services/projects.service';
 import type {
   McpRegistryServer,
@@ -24,8 +24,13 @@ import {
   type McpConnectionOutcome,
   type McpServerLaunch,
 } from './mcp-client-pool.service';
+import { McpOAuthService } from './mcp-oauth.service';
 import { McpRegistryEventBus } from './mcp-registry-events.bus';
 import { McpSecretsService } from './mcp-secrets.service';
+import {
+  type McpListKind,
+  McpServerListsStore,
+} from './mcp-server-lists.store';
 import {
   mcpServerId,
   McpServerStoreService,
@@ -46,6 +51,8 @@ export interface McpServerState {
   secretsMissing: string[];
   outcome: McpConnectionOutcome | null;
   inventory: McpServerInventory | null;
+  /** The outcome is the one kept from an earlier launch, not seen since this one began. */
+  remembered: boolean;
 }
 
 /** States in which the gateway still offers a server: it may be reached. */
@@ -59,14 +66,16 @@ const OFFERED: ReadonlySet<McpServerStatus> = new Set([
  * States in which a moved server's CLI copies are switched off on Geniro's
  * turns: its Geniro copy is ready and was last reached (D13, D19). Not yet
  * reached since the daemon started, or since its file or keys changed, keeps
- * the CLI copy on, so no turn loses a server.
+ * the CLI copy on, so no turn loses a server — a state kept from an earlier
+ * launch included.
  */
 const SWITCHES_CLI_OFF: ReadonlySet<McpServerStatus> = new Set(['ready']);
 
 export const isOfferedStatus = (status: McpServerStatus): boolean =>
   OFFERED.has(status);
-export const switchesCliOff = (status: McpServerStatus): boolean =>
-  SWITCHES_CLI_OFF.has(status);
+export const switchesCliOff = (
+  state: Pick<McpServerState, 'status' | 'remembered'>,
+): boolean => SWITCHES_CLI_OFF.has(state.status) && !state.remembered;
 
 /** Keychain reads behind a turn's server list are kept this long. */
 const SECRETS_CACHE_MS = 30_000;
@@ -82,15 +91,14 @@ export class McpServerRuntime implements OnModuleInit, OnModuleDestroy {
     string,
     { revision: string; inventory: McpServerInventory }
   >();
-  private readonly toolLists = new Map<
-    string,
-    { revision: string; tools: Tool[] }
-  >();
   private readonly checks = new Map<string, Promise<void>>();
   private readonly bundles = new Map<
     string,
     { at: number; bundle: Promise<McpSecretBundle | null> }
   >();
+  private readonly settling = new Map<string, Promise<void>>();
+  /** Each server's revision when this launch first read it: a kept outcome holds only while it stays. */
+  private readonly launchRevisions = new Map<string, string>();
   private changes: Subscription | null = null;
   private stopOutcomes: (() => void) | null = null;
 
@@ -100,15 +108,19 @@ export class McpServerRuntime implements OnModuleInit, OnModuleDestroy {
     private readonly pool: McpClientPool,
     private readonly projects: ProjectsService,
     private readonly events: McpRegistryEventBus,
+    private readonly oauth: McpOAuthService,
+    private readonly lists: McpServerListsStore,
   ) {}
 
   onModuleInit(): void {
     this.changes = this.events
       .allChanges()
       .subscribe(() => this.bundles.clear());
-    this.stopOutcomes = this.pool.onOutcome((id) =>
-      this.events.publish({ scope: scopeOfId(id) }),
-    );
+    this.stopOutcomes = this.pool.onOutcome((id) => {
+      this.keepOutcome(id);
+      this.events.publish({ scope: scopeOfId(id), reason: 'checked' });
+      void this.settleIfRefused(id).catch(() => undefined);
+    });
   }
 
   onModuleDestroy(): void {
@@ -155,22 +167,92 @@ export class McpServerRuntime implements OnModuleInit, OnModuleDestroy {
         null,
       );
     }
-    if (server.auth === 'oauth') {
-      return this.state('needs_sign_in', null, [], null, null);
+    const signIn =
+      server.auth === 'oauth'
+        ? this.oauth.signInProblem(id, server, bundle)
+        : null;
+    if (signIn?.final === true) {
+      return this.state('needs_sign_in', signIn.detail, [], null, null);
     }
     const revision = revisionOf(id, stored, bundle);
-    const outcome = this.pool.lastOutcome(id);
-    const current = outcome?.revision === revision ? outcome : null;
-    const inventory = this.inventories.get(id);
+    const live = this.pool.lastOutcome(id);
+    const current =
+      live === undefined
+        ? this.rememberedOutcome(id, stored.hash, revision)
+        : live.revision === revision
+          ? live
+          : null;
+    const remembered = current !== null && current !== live;
+    const inventory = this.inventoryOf(id, stored.hash, revision, current);
+    if (current?.unauthorized === true) {
+      if (server.auth !== 'oauth') {
+        const keys = secretNamesOf(server);
+        const count = keys.env.length + keys.headers.length;
+        return this.state(
+          'needs_sign_in',
+          count === 0
+            ? 'The server asks for a sign-in'
+            : count === 1
+              ? 'The server rejected its key. Replace it in Details.'
+              : 'The server rejected its keys. Replace them in Details.',
+          [],
+          current,
+          null,
+          remembered,
+        );
+      }
+      const token = bundle?.tokens?.accessToken;
+      if (token !== undefined && !remembered) {
+        this.oauth.markRejected(id, token);
+      }
+      if (signIn === null) {
+        return this.state(
+          'failed',
+          'The server refused the sign-in',
+          [],
+          current,
+          inventory,
+          remembered,
+        );
+      }
+    }
+    if (signIn !== null) {
+      return this.state(
+        'failed',
+        signIn.detail,
+        [],
+        current,
+        inventory,
+        remembered,
+      );
+    }
     return this.state(
       current === null ? 'not_checked' : current.ok ? 'ready' : 'failed',
       current?.error ?? null,
       [],
       current,
-      current?.ok === true && inventory?.revision === revision
-        ? inventory.inventory
-        : null,
+      inventory,
+      remembered,
     );
+  }
+
+  /** Whether Geniro holds a sign-in for the server's current URL. */
+  async signedIn(
+    projectId: string | null,
+    stored: StoredMcpServer,
+  ): Promise<boolean> {
+    const server = stored.value;
+    if (
+      server === null ||
+      server.kind !== 'remote' ||
+      server.auth !== 'oauth'
+    ) {
+      return false;
+    }
+    const id = mcpServerId(projectId, stored.key);
+    const bundle = await this.bundleOf(id, server);
+    const problem = this.oauth.signInProblem(id, server, bundle);
+    return problem === null || !problem.final;
   }
 
   /** How to reach a server for a turn in `folder`, or why it cannot be. */
@@ -192,20 +274,29 @@ export class McpServerRuntime implements OnModuleInit, OnModuleDestroy {
     const bundle = await this.bundleOf(id, server);
     const revision = revisionOf(id, stored, bundle);
     if (server.kind === 'remote') {
+      const headers = valuesOf(server.headers, bundle?.secrets?.headers);
+      let key = revision;
+      if (server.auth === 'oauth') {
+        const token = await this.oauth.accessToken(id, server, bundle);
+        headers.Authorization = `Bearer ${token}`;
+        key = `${revision}\u0000${createHash('sha256').update(token).digest('hex').slice(0, 16)}`;
+      }
       return {
         id,
         revision,
-        key: revision,
+        definition: stored.hash,
+        key,
         remote: {
           url: server.url ?? '',
           transport: server.transport ?? 'auto',
-          headers: valuesOf(server.headers, bundle?.secrets?.headers),
+          headers,
         },
       };
     }
     return {
       id,
       revision,
+      definition: stored.hash,
       key: `${revision}\u0000${folder}`,
       command: {
         id,
@@ -224,32 +315,51 @@ export class McpServerRuntime implements OnModuleInit, OnModuleDestroy {
     return this.pool.use(launch, work);
   }
 
-  /** The tools a server last listed, kept for when it stops answering. */
-  rememberTools(launch: McpServerLaunch, tools: Tool[]): void {
-    this.toolLists.set(launch.id, { revision: launch.revision, tools });
+  /** A list the server gave, kept across launches for when it is slow or stops answering. */
+  rememberList(
+    launch: McpServerLaunch,
+    kind: McpListKind,
+    value: unknown,
+  ): void {
+    this.lists.remember(launch.id, launch.definition, kind, value);
   }
 
-  /** What {@link rememberTools} kept for this file and these keys, or null. */
-  knownTools(launch: McpServerLaunch): Tool[] | null {
-    const known = this.toolLists.get(launch.id);
-    return known?.revision === launch.revision ? known.tools : null;
+  /** The last connection to this file and these keys failed. */
+  lastFailed(launch: McpServerLaunch): boolean {
+    const outcome = this.pool.lastOutcome(launch.id);
+    return outcome?.revision === launch.revision && !outcome.ok;
+  }
+
+  /** What {@link rememberList} kept for this file, or null. */
+  knownList(launch: McpServerLaunch, kind: McpListKind): unknown {
+    return this.lists.known(launch.id, launch.definition, kind);
   }
 
   /**
    * Connect and list what the server offers — the user's press (Check, Move,
-   * Copy key), so an outbound call. A check already under way is joined.
+   * Copy key), or a turn about to run with it (`folder`, the turn's), so an
+   * outbound call. A check already under way is joined.
    */
-  check(projectId: string | null, name: string): Promise<void> {
+  check(
+    projectId: string | null,
+    name: string,
+    folder?: string,
+  ): Promise<void> {
     const id = mcpServerId(projectId, name);
     const running = this.checks.get(id);
     if (running !== undefined) {
       return running;
     }
-    const check = this.runCheck(projectId, name).finally(() => {
+    const check = this.runCheck(projectId, name, folder).finally(() => {
       this.checks.delete(id);
     });
     this.checks.set(id, check);
     return check;
+  }
+
+  /** Whether a check of this server is under way. */
+  checking(id: string): boolean {
+    return this.checks.has(id);
   }
 
   /** Settles once a check of this server under way has ended; at once when none is. */
@@ -260,33 +370,77 @@ export class McpServerRuntime implements OnModuleInit, OnModuleDestroy {
   private async runCheck(
     projectId: string | null,
     name: string,
+    turnFolder?: string,
   ): Promise<void> {
     const folder =
-      projectId === null
+      turnFolder ??
+      (projectId === null
         ? homedir()
-        : ((await this.projects.get(projectId)).folder ?? homedir());
-    const launch = await this.launch(projectId, name, folder);
-    const inventory = await this.pool
-      .use(launch, async (client) => {
-        const offers = client.getServerCapabilities() ?? {};
-        const [tools, prompts, resources] = await Promise.all([
-          offers.tools ? client.listTools() : null,
-          offers.prompts ? client.listPrompts() : null,
-          offers.resources ? client.listResources() : null,
-        ]);
-        return {
-          tools: tools?.tools.length ?? 0,
-          prompts: prompts?.prompts.length ?? 0,
-          resources: resources?.resources.length ?? 0,
-        };
-      })
-      .catch(() => null);
+        : ((await this.projects.get(projectId)).folder ?? homedir()));
+    let launch = await this.launch(projectId, name, folder);
+    let inventory = await this.reach(launch);
+    const refused = this.refusedToken(launch);
+    if (inventory === null && refused !== null) {
+      this.oauth.markRejected(launch.id, refused);
+      const renewed = await this.launch(projectId, name, folder).catch(
+        () => null,
+      );
+      if (renewed !== null) {
+        launch = renewed;
+        inventory = await this.reach(launch);
+        const again = this.refusedToken(launch);
+        if (inventory === null && again !== null) {
+          this.oauth.markRefused(launch.id, again);
+        }
+      }
+    }
     if (inventory === null) {
       this.inventories.delete(launch.id);
     } else {
       this.inventories.set(launch.id, { revision: launch.revision, inventory });
     }
-    this.events.publish({ scope: projectId ?? 'global' });
+    this.keepOutcome(launch.id);
+    await this.settleIfRefused(launch.id);
+    this.events.publish({ scope: projectId ?? 'global', reason: 'changed' });
+  }
+
+  /** Connect, list what the server offers and keep the lists; null when it cannot be reached. */
+  private reach(launch: McpServerLaunch): Promise<McpServerInventory | null> {
+    return this.pool
+      .use(launch, async (client) => {
+        const offers = client.getServerCapabilities() ?? {};
+        const [tools, prompts, resources] = await Promise.all([
+          offers.tools ? allTools(client) : null,
+          offers.prompts ? client.listPrompts() : null,
+          offers.resources ? client.listResources() : null,
+        ]);
+        this.rememberList(launch, 'tools', tools ?? []);
+        if (prompts !== null) {
+          this.rememberList(launch, 'prompts', prompts);
+        }
+        if (resources !== null) {
+          this.rememberList(launch, 'resources', resources);
+        }
+        return {
+          tools: tools?.length ?? 0,
+          prompts: prompts?.prompts.length ?? 0,
+          resources: resources?.resources.length ?? 0,
+        };
+      })
+      .catch(() => null);
+  }
+
+  /** The OAuth token a launch sent when the server answered it with a 401, else null. */
+  private refusedToken(launch: McpServerLaunch): string | null {
+    const bearer = launch.remote?.headers.Authorization;
+    if (
+      bearer === undefined ||
+      !bearer.startsWith('Bearer ') ||
+      this.pool.lastOutcome(launch.id)?.unauthorized !== true
+    ) {
+      return null;
+    }
+    return bearer.slice('Bearer '.length);
   }
 
   /** The row fields this runtime owns. */
@@ -309,7 +463,8 @@ export class McpServerRuntime implements OnModuleInit, OnModuleDestroy {
       detail: state.detail,
       secretsMissing: state.secretsMissing,
       cliCopyOff:
-        (server?.movedFrom?.length ?? 0) > 0 && switchesCliOff(state.status),
+        (server?.movedFrom ?? []).some((from) => from.on !== true) &&
+        switchesCliOff(state),
       toolCount: state.inventory?.tools ?? null,
       promptCount: state.inventory?.prompts ?? null,
       resourceCount: state.inventory?.resources ?? null,
@@ -317,11 +472,30 @@ export class McpServerRuntime implements OnModuleInit, OnModuleDestroy {
     };
   }
 
+  /** A server moved with an unknown sign-in that answered 401 is written as OAuth. */
+  private settleIfRefused(id: string): Promise<void> {
+    if (this.pool.lastOutcome(id)?.unauthorized !== true) {
+      return Promise.resolve();
+    }
+    const running = this.settling.get(id);
+    if (running !== undefined) {
+      return running;
+    }
+    const { projectId, name } = partsOfId(id);
+    const settle = this.oauth
+      .settleAuth(projectId, name, 'oauth')
+      .finally(() => this.settling.delete(id));
+    this.settling.set(id, settle);
+    return settle;
+  }
+
   /** Forget a removed server's clients and outcome. */
   forget(id: string): void {
     this.pool.forget(id);
+    this.oauth.forget(id);
     this.inventories.delete(id);
-    this.toolLists.delete(id);
+    this.launchRevisions.delete(id);
+    this.lists.forget(id);
     this.bundles.delete(id);
   }
 
@@ -331,7 +505,10 @@ export class McpServerRuntime implements OnModuleInit, OnModuleDestroy {
     fresh = false,
   ): Promise<McpSecretBundle | null> {
     const names = secretNamesOf(server);
-    if (names.env.length + names.headers.length === 0) {
+    if (
+      names.env.length + names.headers.length === 0 &&
+      server.auth !== 'oauth'
+    ) {
       return Promise.resolve(null);
     }
     const cached = this.bundles.get(id);
@@ -353,9 +530,91 @@ export class McpServerRuntime implements OnModuleInit, OnModuleDestroy {
     secretsMissing: string[],
     outcome: McpConnectionOutcome | null,
     inventory: McpServerInventory | null,
+    remembered = false,
   ): McpServerState {
-    return { status, detail, secretsMissing, outcome, inventory };
+    return { status, detail, secretsMissing, outcome, inventory, remembered };
   }
+
+  /** The outcome of the pool's last connection, kept for the next launch. */
+  private keepOutcome(id: string): void {
+    const outcome = this.pool.lastOutcome(id);
+    if (outcome !== undefined) {
+      this.lists.rememberOutcome(id, outcome.definition, outcome);
+    }
+  }
+
+  /**
+   * The outcome an earlier launch kept, while this launch has not reached the
+   * server and its file and keys are as this launch first read them.
+   */
+  private rememberedOutcome(
+    id: string,
+    definition: string,
+    revision: string,
+  ): McpConnectionOutcome | null {
+    const first = this.launchRevisions.get(id);
+    if (first === undefined) {
+      this.launchRevisions.set(id, revision);
+    } else if (first !== revision) {
+      return null;
+    }
+    const known = this.lists.knownOutcome(id, definition);
+    return known === null
+      ? null
+      : {
+          revision,
+          definition,
+          ok: known.ok,
+          at: known.at,
+          error: null,
+          unauthorized: known.unauthorized,
+        };
+  }
+
+  /** What the server offers: its last check under these keys, else the lists it gave last. */
+  private inventoryOf(
+    id: string,
+    definition: string,
+    revision: string,
+    outcome: McpConnectionOutcome | null,
+  ): McpServerInventory | null {
+    if (outcome?.ok === false) {
+      return null;
+    }
+    const checked = this.inventories.get(id);
+    if (outcome !== null && checked?.revision === revision) {
+      return checked.inventory;
+    }
+    const tools = this.lists.known(id, definition, 'tools');
+    if (!Array.isArray(tools)) {
+      return null;
+    }
+    return {
+      tools: tools.length,
+      prompts: lengthOf(this.lists.known(id, definition, 'prompts'), 'prompts'),
+      resources: lengthOf(
+        this.lists.known(id, definition, 'resources'),
+        'resources',
+      ),
+    };
+  }
+}
+
+/** How many entries a kept list result holds under `key`. */
+function lengthOf(value: unknown, key: string): number {
+  const list =
+    typeof value === 'object' && value !== null
+      ? (value as Record<string, unknown>)[key]
+      : undefined;
+  return Array.isArray(list) ? list.length : 0;
+}
+
+/** The list and the name of a server id. */
+function partsOfId(id: string): { projectId: string | null; name: string } {
+  const parts = id.split('/');
+  return parts[0] === 'project'
+    ? { projectId: parts[1] ?? null, name: parts.slice(2).join('/') }
+    : { projectId: null, name: parts.slice(1).join('/') };
 }
 
 /** `global`, or the project id, of a server id. */

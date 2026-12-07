@@ -16,6 +16,7 @@ import {
   type LoopbackMcpServer,
   startLoopbackMcpServer,
   startLoopbackSseMcpServer,
+  startSilentServer,
 } from '../__tests__/loopback-mcp-server';
 import {
   STDIO_SERVER_ENV,
@@ -30,6 +31,7 @@ function launchAt(url: string, revision = 'rev-1'): McpServerLaunch {
   return {
     id: ID,
     revision,
+    definition: 'file-1',
     key: revision,
     remote: { url, transport: 'streamable-http', headers: {} },
   };
@@ -181,6 +183,7 @@ describe('McpClientPool — aborted calls, transports and lifetime', () => {
       {
         id: ID,
         revision: 'rev-1',
+        definition: 'file-1',
         key: 'auto',
         remote: { url: legacy.url, transport: 'auto', headers: {} },
       },
@@ -203,6 +206,7 @@ describe('McpClientPool — aborted calls, transports and lifetime', () => {
         {
           id: ID,
           revision: 'rev-1',
+          definition: 'file-1',
           key: 'strict',
           remote: {
             url: legacy.url,
@@ -228,6 +232,7 @@ describe('McpClientPool — aborted calls, transports and lifetime', () => {
       {
         id: ID,
         revision: 'rev-1',
+        definition: 'file-1',
         key: 'auto-refused',
         remote: {
           url: `http://127.0.0.1:${port}/mcp`,
@@ -245,6 +250,35 @@ describe('McpClientPool — aborted calls, transports and lifetime', () => {
     });
   });
 
+  it('gives a server that takes the request and never answers one deadline for the whole connect, in plain words, and tries no SSE after it', async () => {
+    const silent = await startSilentServer();
+    const clients = pool();
+    clients.connectTimeoutMs = 300;
+    const started = Date.now();
+
+    const failure = clients.use(
+      {
+        id: ID,
+        revision: 'rev-1',
+        definition: 'file-1',
+        key: 'auto-silent',
+        remote: { url: silent.url, transport: 'auto', headers: {} },
+      },
+      async (client) => client.listTools(),
+    );
+
+    await expect(failure).rejects.toThrow(
+      `No answer in 0.3 s — ${new URL(silent.url).host}`,
+    );
+    expect(Date.now() - started).toBeLessThan(2_000);
+    expect(clients.lastOutcome(ID)).toMatchObject({
+      ok: false,
+      error: `No answer in 0.3 s — ${new URL(silent.url).host}`,
+    });
+    expect(silent.requests()).not.toContain('GET');
+    await silent.close();
+  });
+
   it('drops a server after the idle window, and the stdio child it ran exits', async () => {
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
     try {
@@ -260,6 +294,7 @@ describe('McpClientPool — aborted calls, transports and lifetime', () => {
       const launch: McpServerLaunch = {
         id: ID,
         revision: 'rev-1',
+        definition: 'file-1',
         key: 'stdio',
         command: {
           id: ID,

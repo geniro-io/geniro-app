@@ -7,8 +7,11 @@ import {
   ErrorCode,
   GetPromptRequestSchema,
   ListPromptsRequestSchema,
+  type ListPromptsResult,
   ListResourcesRequestSchema,
+  type ListResourcesResult,
   ListResourceTemplatesRequestSchema,
+  type ListResourceTemplatesResult,
   ListToolsRequestSchema,
   McpError,
   ReadResourceRequestSchema,
@@ -25,7 +28,9 @@ import {
   McpGatewayService,
   McpServerUnreachableError,
 } from '../../mcp-registry/services/mcp-gateway.service';
+import type { McpListKind } from '../../mcp-registry/services/mcp-server-lists.store';
 import { closeQuietly } from '../../teams/utils/close-quietly';
+import { gatewayServerInstructions } from '../code-mode/mcp/mcp.capability';
 import {
   allTools,
   listedToolName,
@@ -103,9 +108,20 @@ export class McpGatewayEndpointService {
     const name = serverName.startsWith(MCP_GATEWAY_SERVER_PREFIX)
       ? serverName.slice(MCP_GATEWAY_SERVER_PREFIX.length)
       : '';
+    const instructions =
+      name === ''
+        ? null
+        : gatewayServerInstructions(
+            name,
+            this.gateway.copiesOff(runId, memberId).get(name) ?? [],
+            !listsTools,
+          );
     const server = new Server(
       { name: serverName, version: this.runtime.version },
-      { capabilities: { tools: {}, prompts: {}, resources: {} } },
+      {
+        capabilities: { tools: {}, prompts: {}, resources: {} },
+        ...(instructions === null ? {} : { instructions }),
+      },
     );
     const via = async <T>(
       work: (client: Client) => Promise<T>,
@@ -142,12 +158,26 @@ export class McpGatewayEndpointService {
       what: 'tools' | 'prompts' | 'resources',
     ): boolean => client.getServerCapabilities()?.[what] !== undefined;
 
+    const waitMs = listsTools ? undefined : 0;
+    const quick =
+      <T>(kind: McpListKind, cursor: string | undefined, empty: T) =>
+      (work: (client: Client) => Promise<T>) =>
+        this.gateway.list(
+          runId,
+          memberId,
+          name,
+          cursor === undefined ? kind : null,
+          work,
+          empty,
+          waitMs,
+        );
     server.setRequestHandler(ListToolsRequestSchema, async () => {
-      // Still reached in code mode: the CLI's listing at start is what
-      // records the server as reached (its CLI copy goes off from then on).
+      // In code mode the list is hidden, so the CLI gets its empty answer at
+      // once; the listing still runs behind it and records the server as
+      // reached (its CLI copy goes off from then on).
       const tools = await via(
         async (client) => (offers(client, 'tools') ? allTools(client) : []),
-        (work) => this.gateway.tools(runId, memberId, name, work),
+        (work) => this.gateway.tools(runId, memberId, name, work, waitMs),
       );
       return {
         tools: listsTools
@@ -186,27 +216,41 @@ export class McpGatewayEndpointService {
       ),
     );
     server.setRequestHandler(ListPromptsRequestSchema, (request) =>
-      via(async (client) =>
-        offers(client, 'prompts')
-          ? client.listPrompts(request.params)
-          : { prompts: [] },
+      via(
+        async (client) =>
+          offers(client, 'prompts')
+            ? client.listPrompts(request.params)
+            : { prompts: [] },
+        quick<ListPromptsResult>('prompts', request.params?.cursor, {
+          prompts: [],
+        }),
       ),
     );
     server.setRequestHandler(GetPromptRequestSchema, (request) =>
       via((client) => client.getPrompt(request.params)),
     );
     server.setRequestHandler(ListResourcesRequestSchema, (request) =>
-      via(async (client) =>
-        offers(client, 'resources')
-          ? client.listResources(request.params)
-          : { resources: [] },
+      via(
+        async (client) =>
+          offers(client, 'resources')
+            ? client.listResources(request.params)
+            : { resources: [] },
+        quick<ListResourcesResult>('resources', request.params?.cursor, {
+          resources: [],
+        }),
       ),
     );
     server.setRequestHandler(ListResourceTemplatesRequestSchema, (request) =>
-      via(async (client) =>
-        offers(client, 'resources')
-          ? client.listResourceTemplates(request.params)
-          : { resourceTemplates: [] },
+      via(
+        async (client) =>
+          offers(client, 'resources')
+            ? client.listResourceTemplates(request.params)
+            : { resourceTemplates: [] },
+        quick<ListResourceTemplatesResult>(
+          'resourceTemplates',
+          request.params?.cursor,
+          { resourceTemplates: [] },
+        ),
       ),
     );
     server.setRequestHandler(ReadResourceRequestSchema, (request) =>

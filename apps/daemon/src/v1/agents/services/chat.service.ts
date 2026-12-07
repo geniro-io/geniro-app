@@ -217,7 +217,11 @@ import { hostUiDownloads, isHostUiCall } from '../utils/host-ui';
 import { itemToWire } from '../utils/item-wire';
 import { asArray, asRecord, asString } from '../utils/json-util';
 import { endsReasoningStretch, isLiveWordsEvent } from '../utils/live-words';
-import { gatewayTurnServers } from '../utils/mcp-gateway';
+import {
+  gatewayNotesRow,
+  gatewaySameServerPrompt,
+  gatewayTurnServers,
+} from '../utils/mcp-gateway';
 import {
   readModelParameters,
   sanitizeModelParameters,
@@ -8108,6 +8112,17 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
               memberDisabled: [],
               readOnly: runsReadOnly(run),
             });
+      const gatewayNotes = gatewayNotesRow(gateway?.notes ?? []);
+      if (gatewayNotes !== null) {
+        await this.persist(
+          this.em.fork(),
+          runId,
+          await this.seqs.reserve(runId),
+          'system',
+          null,
+          gatewayNotes,
+        );
+      }
       const mcpGateway =
         gateway === null ||
         gateway === undefined ||
@@ -8121,6 +8136,13 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
               names: gateway.servers,
               toolsHidden: (this.geniroToolsMode?.mode ?? 'classic') === 'code',
             });
+      const sameServers = gatewaySameServerPrompt(
+        mcpGateway.length > 0 ? (gateway?.sameServers ?? []) : [],
+        (this.geniroToolsMode?.mode ?? 'classic') === 'code',
+      );
+      if (sameServers !== null) {
+        this.sessions.oweKeyNote(runId, sameServers);
+      }
       // Through the session registry, never `adapter.start`: a chat is the one
       // run kind that sends turn after turn to the same agent in the same
       // folder, so its CLI process is kept between them. That is what stops

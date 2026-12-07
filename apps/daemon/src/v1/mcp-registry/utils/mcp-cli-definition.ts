@@ -6,6 +6,7 @@ import {
   type McpServerFile,
   type McpSignInMethod,
 } from '../mcp-registry.types';
+import { looksSecret, SECRET_NAME } from './secret-like';
 
 /** One CLI's server definition, read into the fields every CLI shares. */
 export interface CliMcpDefinition {
@@ -20,14 +21,10 @@ export interface CliMcpDefinition {
   keyFromEnvironment: boolean;
 }
 
-/** Env names whose values are settings, never keys; every other literal value is kept as a secret. */
-const PLAIN_ENV =
-  /^(?:NODE_ENV|LOG_LEVEL|DEBUG|PORT|HOST|TZ|LANG|LC_ALL|NO_COLOR|FORCE_COLOR|PYTHONUNBUFFERED)$/;
 /** `${VAR}` and the like, anywhere in a value: the CLI fills it from its environment, so the file holds no key. */
 const REFERENCE = /\$\{[^}]+\}|\$[A-Za-z_][A-Za-z0-9_]*/;
 const KEY_FLAG =
   /^--?(?:api[-_]?key|access[-_]?token|token|secret|password|auth(?:orization)?)(?:=|$)/i;
-const KEY_PARAM = /key|token|secret|passw|auth|sig/i;
 
 function strings(value: unknown): Record<string, string> {
   if (typeof value !== 'object' || value === null || Array.isArray(value)) {
@@ -91,8 +88,9 @@ export function readCliMcpDefinition(
 
 /**
  * Whether a value written in the CLI's config is a secret, kept only in the
- * Keychain: every header value, and every env value but a known setting. A
- * reference the CLI fills from its environment is no secret of the file's.
+ * Keychain: every header value, and an env value that looks like a key by its
+ * name or its value. A reference the CLI fills from its environment is no
+ * secret of the file's.
  */
 export function isSecretValue(
   where: 'env' | 'header',
@@ -102,7 +100,7 @@ export function isSecretValue(
   if (value.length === 0 || REFERENCE.test(value)) {
     return false;
   }
-  return where === 'header' || !PLAIN_ENV.test(name);
+  return where === 'header' || looksSecret(name, value);
 }
 
 /** The secret values written in the definition, by where they go. */
@@ -200,8 +198,10 @@ export function registryFileOf(
   };
 }
 
-/** Stable for one URL, or one command line. */
-export function discoveredKeyOf(definition: CliMcpDefinition): string {
+/** Stable for one URL, or one command line — a CLI's definition or a registry file alike. */
+export function discoveredKeyOf(
+  definition: Pick<CliMcpDefinition, 'kind' | 'url' | 'command' | 'args'>,
+): string {
   const identity =
     definition.kind === 'remote'
       ? `remote ${(definition.url ?? '').replace(/\/+$/, '')}`
@@ -209,9 +209,13 @@ export function discoveredKeyOf(definition: CliMcpDefinition): string {
   return createHash('sha256').update(identity).digest('hex').slice(0, 16);
 }
 
+/** Claude's name for a plugin's server, `plugin:<plugin>:<server>`: the registry keeps the server's own name. */
+const PLUGIN_SERVER_NAME = /^plugin:[^:]*:/;
+
 /** A CLI's server name made a registry name (D16 of the registry's rules). */
 export function registryNameOf(name: string): string {
   const cleaned = name
+    .replace(PLUGIN_SERVER_NAME, '')
     .toLowerCase()
     .replace(/[^a-z0-9]+/g, '-')
     .replace(/^-+|-+$/g, '')
@@ -220,27 +224,39 @@ export function registryNameOf(name: string): string {
   return cleaned.length > 0 ? cleaned : 'server';
 }
 
-/** Why a server cannot move, or null: a catalog-only host, or a key written into its address or command line. */
-export function blockedReasonOf(definition: CliMcpDefinition): string | null {
+/** A key written into a server's address or command line. */
+export function keyInDefinitionOf(definition: CliMcpDefinition): boolean {
   if (definition.kind === 'command') {
-    return (definition.args ?? []).some((arg) => KEY_FLAG.test(arg))
-      ? 'Its command line holds a key, so Geniro does not copy it. Add it by hand with the key in a secret field.'
-      : null;
+    return (definition.args ?? []).some((arg) => KEY_FLAG.test(arg));
   }
   const url = parseUrl(definition.url);
-  if (url === null) {
+  return (
+    url !== null &&
+    (url.username !== '' ||
+      url.password !== '' ||
+      [...url.searchParams.keys()].some((key) => SECRET_NAME.test(key)))
+  );
+}
+
+/** Why a server cannot move, or null: a catalog-only host, or a key written into its address or command line. */
+export function blockedReasonOf(definition: CliMcpDefinition): string | null {
+  if (definition.kind === 'remote') {
+    const host = parseUrl(definition.url)?.hostname;
+    const catalogOnly =
+      host === undefined ? undefined : MCP_BLOCKED_HOSTS[host];
+    if (catalogOnly !== undefined) {
+      return catalogOnly;
+    }
+  }
+  if (!keyInDefinitionOf(definition)) {
     return null;
   }
-  const catalogOnly = MCP_BLOCKED_HOSTS[url.hostname];
-  if (catalogOnly !== undefined) {
-    return catalogOnly;
-  }
-  return url.username !== '' ||
-    url.password !== '' ||
-    [...url.searchParams.keys()].some((key) => KEY_PARAM.test(key))
-    ? 'Its address holds a key, so Geniro does not copy it. Add it by hand with the key in a header.'
-    : null;
+  return definition.kind === 'command'
+    ? 'Its command line holds a key, so Geniro does not copy it.'
+    : 'Its address holds a key, so Geniro does not copy it.';
 }
+
+const MASK = '•••';
 
 /** The URL or command line to show, with any key in an address masked. */
 export function displayTargetOf(definition: CliMcpDefinition): string {
@@ -249,11 +265,11 @@ export function displayTargetOf(definition: CliMcpDefinition): string {
     return parts
       .map((part, index) =>
         KEY_FLAG.test(part)
-          ? part.replace(/=.*$/, '=•••')
+          ? part.replace(/=.*$/, `=${MASK}`)
           : index > 0 &&
               /^--?[^=]+$/.test(parts[index - 1]!) &&
               KEY_FLAG.test(parts[index - 1]!)
-            ? '•••'
+            ? MASK
             : part,
       )
       .join(' ')
@@ -264,15 +280,15 @@ export function displayTargetOf(definition: CliMcpDefinition): string {
     return definition.url ?? '';
   }
   if (url.username !== '' || url.password !== '') {
-    url.username = '•••';
+    url.username = MASK;
     url.password = '';
   }
   for (const key of [...url.searchParams.keys()]) {
-    if (KEY_PARAM.test(key)) {
-      url.searchParams.set(key, '•••');
+    if (SECRET_NAME.test(key)) {
+      url.searchParams.set(key, MASK);
     }
   }
-  return url.toString();
+  return url.toString().replaceAll(encodeURIComponent(MASK), MASK);
 }
 
 function parseUrl(value: string | undefined): URL | null {

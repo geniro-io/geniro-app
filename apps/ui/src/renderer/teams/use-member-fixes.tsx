@@ -169,7 +169,7 @@ export function useMemberFixes({
 }: {
   apis: DaemonApis | null;
   openMember: (memberId: string) => void;
-  openSettings: (section: 'agents') => void;
+  openSettings: (section: 'agents' | 'mcp') => void;
   /** Opens the member's own MCP window on its screen; a named server's sign-in starts there. */
   openMemberMcp: (request: MemberMcpOpen) => void;
   /** The switches and Geniro servers of the pool member a problem belongs to. */
@@ -244,6 +244,15 @@ export function useMemberFixes({
               label: problem.server === null ? 'Open MCP' : 'Sign in',
               run: () => openMcp(problem, agent, problem.server),
             };
+      case 'mcp_duplicate':
+        return agent === null || apis === null
+          ? undefined
+          : {
+              label: 'Open MCP',
+              run: () => openMcp(problem, agent, problem.server),
+            };
+      case 'mcp_geniro_problem':
+        return { label: 'Open MCP servers', run: () => openSettings('mcp') };
       case 'signed_out':
       case 'sign_in_unknown':
         return agent === null || apis === null

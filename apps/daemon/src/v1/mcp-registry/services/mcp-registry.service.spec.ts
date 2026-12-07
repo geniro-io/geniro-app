@@ -1,4 +1,4 @@
-import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 import { ConflictException, NotFoundException } from '@packages/common';
@@ -30,6 +30,7 @@ import type { ProjectDao } from '../../projects/dao/project.dao';
 import { ProjectEventBus } from '../../projects/services/project-events.bus';
 import type { ProjectsService } from '../../projects/services/projects.service';
 import { startLoopbackMcpServer } from '../__tests__/loopback-mcp-server';
+import { tempListsStore } from '../__tests__/mcp-registry-fixtures';
 import {
   McpServerFileSchema,
   type McpServerInput,
@@ -37,6 +38,7 @@ import {
 import { mcpServerFileText } from '../utils/mcp-server-file';
 import { McpClientPool } from './mcp-client-pool.service';
 import { McpDiscoveryService } from './mcp-discovery.service';
+import { McpOAuthService } from './mcp-oauth.service';
 import { McpRegistryService } from './mcp-registry.service';
 import { McpRegistryEventBus } from './mcp-registry-events.bus';
 import { McpSecretsService } from './mcp-secrets.service';
@@ -130,6 +132,9 @@ function harness(
     settings,
   );
   const events = new McpRegistryEventBus();
+  const oauth = new McpOAuthService(store, secrets, events, {
+    port: 47615,
+  } as RuntimeInfo);
   const runtime = new McpServerRuntime(
     store,
     secrets,
@@ -140,6 +145,8 @@ function harness(
     ),
     projectsService,
     events,
+    oauth,
+    tempListsStore(),
   );
   runtime.onModuleInit();
   const checks = vi.spyOn(runtime, 'check');
@@ -154,6 +161,7 @@ function harness(
     events,
     projectBus,
     runtime,
+    oauth,
   );
   return {
     service,
@@ -207,6 +215,33 @@ const NOTION: McpServerInput = {
   enabled: true,
 };
 
+/** Move these candidates with their default (ticked) sources. */
+function moveKeys(
+  service: McpRegistryService,
+  keys: readonly string[],
+  toGlobal: boolean,
+  profiles: CliProfileDirs,
+) {
+  return service.move(
+    keys.map((key) => ({ key, ...(toGlobal ? { toGlobal } : {}) })),
+    profiles,
+  );
+}
+
+/** The ids of a candidate's sources not moved yet: what a user ticks by hand. */
+async function openSourcesOf(
+  discovery: McpDiscoveryService,
+  key: string,
+  profiles: CliProfileDirs,
+): Promise<string[]> {
+  const listed = (await discovery.list(profiles)).servers.find(
+    (server) => server.key === key,
+  );
+  return (listed?.sources ?? [])
+    .filter((source) => !source.moved)
+    .map((source) => source.id);
+}
+
 describe('McpRegistryService', () => {
   let home: string;
 
@@ -227,7 +262,8 @@ describe('McpRegistryService', () => {
     const before = readFileSync(configFile, 'utf8');
     const { service, discovery, store } = harness(home, []);
 
-    const result = await service.move(
+    const result = await moveKeys(
+      service,
       [await keyOf(discovery, 'linear')],
       false,
       [],
@@ -270,7 +306,7 @@ describe('McpRegistryService', () => {
     ]);
 
     expect(
-      await service.move([await keyOf(discovery, 'db')], false, []),
+      await moveKeys(service, [await keyOf(discovery, 'db')], false, []),
     ).toEqual({
       moved: ['project/p-1/db'],
       skipped: [],
@@ -293,12 +329,12 @@ describe('McpRegistryService', () => {
     const { service, discovery } = harness(home, []);
     const key = await keyOf(discovery, 'notes');
 
-    const refused = await service.move([key], false, []);
+    const refused = await moveKeys(service, [key], false, []);
     expect(refused.moved).toEqual([]);
     expect(refused.skipped).toEqual([
       { key, reason: expect.stringContaining('no Geniro project') },
     ]);
-    expect(await service.move([key], true, [])).toEqual({
+    expect(await moveKeys(service, [key], true, [])).toEqual({
       moved: ['global/notes'],
       skipped: [],
     });
@@ -315,7 +351,7 @@ describe('McpRegistryService', () => {
       },
     });
     const { service, discovery, keychain } = harness(home, []);
-    await service.move([await keyOf(discovery, 'linear')], false, []);
+    await moveKeys(service, [await keyOf(discovery, 'linear')], false, []);
 
     const server = await service.copySecrets(null, 'linear');
 
@@ -341,7 +377,7 @@ describe('McpRegistryService', () => {
     });
     const { service, discovery, checks } = harness(home, []);
 
-    await service.move([await keyOf(discovery, 'linear')], false, []);
+    await moveKeys(service, [await keyOf(discovery, 'linear')], false, []);
     expect(checks.mock.calls).toEqual([[null, 'linear']]);
 
     await service.copySecrets(null, 'linear');
@@ -362,7 +398,7 @@ describe('McpRegistryService', () => {
       },
     });
     const { service, discovery } = harness(home, []);
-    await service.move([await keyOf(discovery, 'linear')], false, []);
+    await moveKeys(service, [await keyOf(discovery, 'linear')], false, []);
 
     await expect(service.copySecrets(null, 'linear')).rejects.toMatchObject({
       errorCode: 'MCP_SECRETS_NOT_FOUND',
@@ -380,7 +416,7 @@ describe('McpRegistryService', () => {
       },
     });
     const { service, discovery, cursorSources } = harness(home, []);
-    await service.move([await keyOf(discovery, 'linear')], false, []);
+    await moveKeys(service, [await keyOf(discovery, 'linear')], false, []);
     cursorSources.push({
       scope: 'user',
       folder: null,
@@ -425,6 +461,22 @@ describe('McpRegistryService', () => {
     });
   });
 
+  it('lists the sign-in return address a client registered by hand needs', async () => {
+    const { service } = harness(home, []);
+
+    expect((await service.list(null)).redirectUri).toBe(
+      'http://127.0.0.1:47615/v1/mcp/oauth/callback',
+    );
+  });
+
+  it('checks a server once it is added, so every client reads what it answered', async () => {
+    const { service, checks } = harness(home, []);
+
+    await service.add(null, 'notion', NOTION);
+
+    expect(checks.mock.calls).toEqual([[null, 'notion']]);
+  });
+
   it('makes an edited server changed and not approved until it is approved again', async () => {
     const { service } = harness(home, []);
     const added = await service.add(null, 'notion', NOTION);
@@ -439,6 +491,28 @@ describe('McpRegistryService', () => {
 
     expect(edited.approval).toBe('changed');
     expect(edited.status).toBe('not_approved');
+  });
+
+  it('takes a removed server’s backups with it, so no old text of it stays on disk', async () => {
+    const { service, store } = harness(home, []);
+    const added = await service.add(null, 'notion', NOTION);
+    await service.edit(null, 'notion', added.hash, {
+      ...NOTION,
+      headers: {
+        Authorization: { value: null, secret: true },
+        'X-Plain': { value: 'changed', secret: false },
+      },
+    });
+    const backups = join(store.root, 'global', '.backups');
+    const ofNotion = () =>
+      existsSync(backups)
+        ? readdirSync(backups).filter((name) => name.startsWith('notion.'))
+        : [];
+    expect(ofNotion().length).toBeGreaterThan(0);
+
+    await service.remove(null, 'notion');
+
+    expect(ofNotion()).toEqual([]);
   });
 
   it('removes a server with its file and its Keychain item', async () => {
@@ -462,7 +536,7 @@ describe('McpRegistryService', () => {
     });
     await service.add(null, 'notion', NOTION);
     await secrets.delete('global/notion');
-    events.publish({ scope: 'global' });
+    events.publish({ scope: 'global', reason: 'changed' });
     await store.files(null).write(
       'plain',
       mcpServerFileText(
@@ -509,7 +583,8 @@ describe('McpRegistryService', () => {
     );
     const workProfile = [{ agentKind: 'claude' as const, dir: work }];
     const { service, discovery, keychain } = harness(home, []);
-    await service.move(
+    await moveKeys(
+      service,
       [await keyOf(discovery, 'linear', workProfile)],
       false,
       workProfile,
@@ -544,12 +619,13 @@ describe('McpRegistryService', () => {
     const workProfile = [{ agentKind: 'claude' as const, dir: work }];
     const { service, discovery, store } = harness(home, []);
     const key = await keyOf(discovery, 'linear');
-    expect(await service.move([key], false, [])).toEqual({
+    expect(await moveKeys(service, [key], false, [])).toEqual({
       moved: ['global/linear'],
       skipped: [],
     });
 
-    expect(await service.move([key], false, workProfile)).toEqual({
+    const sources = await openSourcesOf(discovery, key, workProfile);
+    expect(await service.move([{ key, sources }], workProfile)).toEqual({
       moved: ['global/linear'],
       skipped: [],
     });
@@ -563,6 +639,7 @@ describe('McpRegistryService', () => {
         scope: 'user',
         folder: null,
         name: 'linear',
+        match: expect.stringMatching(/^[0-9a-f]{16}$/),
       },
       {
         cli: 'claude',
@@ -570,6 +647,7 @@ describe('McpRegistryService', () => {
         scope: 'user',
         folder: null,
         name: 'linear',
+        match: expect.stringMatching(/^[0-9a-f]{16}$/),
       },
     ]);
   });
@@ -592,18 +670,19 @@ describe('McpRegistryService', () => {
     const workProfile = [{ agentKind: 'claude' as const, dir: work }];
     const { service, discovery, store } = harness(home, []);
     const key = await keyOf(discovery, 'linear');
-    await service.move([key], false, []);
+    await moveKeys(service, [key], false, []);
     vi.spyOn(store.files(null), 'update').mockRejectedValueOnce(
       new ConflictException('MCP_SERVER_CHANGED', 'MCP server linear changed'),
     );
 
-    expect(await service.move([key], false, workProfile)).toEqual({
+    const sources = await openSourcesOf(discovery, key, workProfile);
+    expect(await service.move([{ key, sources }], workProfile)).toEqual({
       moved: [],
       skipped: [{ key, reason: 'MCP server linear changed' }],
     });
   });
 
-  it('skips a found server whose name the list already holds from another server', async () => {
+  it('moves a found server whose name the list holds from another server, under a free name', async () => {
     writeClaudeConfig(home, {
       mcpServers: {
         linear: { type: 'http', url: 'https://mcp.linear.app/mcp' },
@@ -617,17 +696,17 @@ describe('McpRegistryService', () => {
       auth: 'oauth',
       enabled: true,
     });
-    const key = await keyOf(discovery, 'linear');
+    const key = await keyOf(discovery, 'linear-claude');
 
-    expect(await service.move([key], false, [])).toEqual({
-      moved: [],
-      skipped: [{ key, reason: 'linear is already in your list' }],
+    expect(await moveKeys(service, [key], false, [])).toEqual({
+      moved: ['global/linear-claude'],
+      skipped: [],
     });
   });
 
-  it('moves the servers of a project to the global list with their Keychain items, and leaves a name the global list has', async () => {
-    const folder = tempDir('mcp-project-');
-    const { service, store, keychain } = harness(home, [
+  it('moves nothing when the global list already has one of the names, and names it', async () => {
+    const folder = tempDir('mcp-project-taken-');
+    const { service, store } = harness(home, [
       { id: 'p-1', name: 'Alpha', folder },
     ]);
     await service.add('p-1', 'notion', NOTION);
@@ -646,12 +725,37 @@ describe('McpRegistryService', () => {
       enabled: true,
     });
 
-    expect(await service.moveProjectToGlobal('p-1')).toEqual({
-      moved: ['global/notion'],
-      skipped: [
-        { key: 'linear', reason: 'linear is already in the global list' },
-      ],
+    await expect(service.moveProjectToGlobal('p-1')).rejects.toThrow(
+      'Nothing was moved: the global list already has linear.',
+    );
+    expect(
+      existsSync(join(store.root, 'projects', 'p-1', 'notion.mcp.yaml')),
+    ).toBe(true);
+    expect(existsSync(join(store.root, 'global', 'notion.mcp.yaml'))).toBe(
+      false,
+    );
+  });
+
+  it('moves the servers of a project to the global list with their Keychain items', async () => {
+    const folder = tempDir('mcp-project-');
+    const { service, store, keychain } = harness(home, [
+      { id: 'p-1', name: 'Alpha', folder },
+    ]);
+    await service.add('p-1', 'notion', NOTION);
+    await service.add('p-1', 'linear', {
+      kind: 'remote',
+      url: 'https://mcp.linear.app/mcp',
+      transport: 'auto',
+      auth: 'none',
+      enabled: true,
     });
+
+    const result = await service.moveProjectToGlobal('p-1');
+    expect([...result.moved].sort()).toEqual([
+      'global/linear',
+      'global/notion',
+    ]);
+    expect(result.skipped).toEqual([]);
 
     const globalText = readFileSync(
       join(store.root, 'global', 'notion.mcp.yaml'),
@@ -668,7 +772,7 @@ describe('McpRegistryService', () => {
     ).toBe(false);
     expect(
       existsSync(join(store.root, 'projects', 'p-1', 'linear.mcp.yaml')),
-    ).toBe(true);
+    ).toBe(false);
     expect(bundleOf(keychain, 'global/notion')).toEqual({
       secrets: {
         env: {},
@@ -678,7 +782,7 @@ describe('McpRegistryService', () => {
     expect(keychain.items.has('geniro.mcp|project/p-1/notion')).toBe(false);
   });
 
-  it('skips a server whose Keychain read fails when a project moves to the global list, and moves the rest', async () => {
+  it('moves nothing when the Keychain read of one server fails as a project moves to the global list', async () => {
     const folder = tempDir('mcp-project-read-');
     let keychainLocked = false;
     const failingRead =
@@ -704,16 +808,9 @@ describe('McpRegistryService', () => {
     });
     keychainLocked = true;
 
-    expect(await service.moveProjectToGlobal('p-1')).toEqual({
-      moved: ['global/linear'],
-      skipped: [
-        {
-          key: 'notion',
-          reason:
-            'its keys could not be read from the Keychain: the login keychain is locked',
-        },
-      ],
-    });
+    await expect(service.moveProjectToGlobal('p-1')).rejects.toThrow(
+      'Nothing was moved: the keys of notion could not be read from the Keychain (the login keychain is locked).',
+    );
     expect(
       existsSync(join(store.root, 'projects', 'p-1', 'notion.mcp.yaml')),
     ).toBe(true);
@@ -722,11 +819,11 @@ describe('McpRegistryService', () => {
     );
     expect(keychain.items.has('geniro.mcp|project/p-1/notion')).toBe(true);
     expect(existsSync(join(store.root, 'global', 'linear.mcp.yaml'))).toBe(
-      true,
+      false,
     );
     expect(
       existsSync(join(store.root, 'projects', 'p-1', 'linear.mcp.yaml')),
-    ).toBe(false);
+    ).toBe(true);
   });
 
   it('check() has the runtime reach the server, and answers the row the runtime states', async () => {
@@ -756,6 +853,81 @@ describe('McpRegistryService', () => {
     }
   });
 
+  it('replaces a refused key, keeps the file approved, and checks the server with the new one', async () => {
+    const server = await startLoopbackMcpServer({
+      tools: ['echo'],
+      key: 'right-key-0123',
+    });
+    try {
+      const { service, keychain } = harness(home, [], undefined, {
+        reach: true,
+      });
+      const added = await service.add(null, 'keyed', {
+        kind: 'remote',
+        url: server.url,
+        transport: 'streamable-http',
+        auth: 'key',
+        headers: {
+          Authorization: { value: 'Bearer wrong-key-0123', secret: true },
+        },
+        enabled: true,
+      });
+      expect(await service.check(null, 'keyed')).toMatchObject({
+        status: 'needs_sign_in',
+      });
+
+      const replaced = await service.setSecrets(null, 'keyed', {
+        headers: { Authorization: 'Bearer right-key-0123' },
+      });
+
+      expect(replaced).toMatchObject({
+        status: 'ready',
+        toolCount: 1,
+        approval: 'approved',
+        hash: added.hash,
+      });
+      expect(bundleOf(keychain, 'global/keyed')).toEqual({
+        secrets: {
+          env: {},
+          headers: { Authorization: 'Bearer right-key-0123' },
+        },
+      });
+    } finally {
+      await server.close();
+    }
+  });
+
+  it('sets a missing key and checks the server once', async () => {
+    const { service, secrets, checks } = harness(home, []);
+    await service.add(null, 'notion', NOTION);
+    await secrets.delete('global/notion');
+    checks.mockClear();
+
+    const server = await service.setSecrets(null, 'notion', {
+      headers: { Authorization: 'Bearer notion-new-0123' },
+    });
+
+    expect(server.secretsMissing).toEqual([]);
+    expect(checks.mock.calls).toEqual([[null, 'notion']]);
+  });
+
+  it('refuses a key the server file does not name, and a press with no value', async () => {
+    const { service, keychain } = harness(home, []);
+    await service.add(null, 'notion', NOTION);
+    const before = keychain.items.get('geniro.mcp|global/notion');
+
+    await expect(
+      service.setSecrets(null, 'notion', { headers: { 'X-Plain': 'x' } }),
+    ).rejects.toMatchObject({ errorCode: 'MCP_SECRET_UNKNOWN' });
+    await expect(
+      service.setSecrets(null, 'notion', { env: { TOKEN: 'x' } }),
+    ).rejects.toMatchObject({ errorCode: 'MCP_SECRET_UNKNOWN' });
+    await expect(service.setSecrets(null, 'notion', {})).rejects.toMatchObject({
+      errorCode: 'MCP_SECRETS_EMPTY',
+    });
+    expect(keychain.items.get('geniro.mcp|global/notion')).toBe(before);
+  });
+
   it('hands the names a project switches off to ProjectsService, and lists them back from it', async () => {
     const folder = tempDir('mcp-project-');
     const { service } = harness(home, [{ id: 'p-1', name: 'Alpha', folder }]);
@@ -781,7 +953,7 @@ describe('McpRegistryService', () => {
     const { service, discovery, store } = harness(home, []);
     const key = await keyOf(discovery, 'tool');
 
-    expect(await service.move([key], false, [])).toEqual({
+    expect(await moveKeys(service, [key], false, [])).toEqual({
       moved: [],
       skipped: [{ key, reason: expect.stringContaining('key') }],
     });
@@ -802,7 +974,8 @@ describe('McpRegistryService', () => {
     const { service, discovery, store } = harness(home, []);
     const brokenKey = await keyOf(discovery, 'broken');
 
-    const result = await service.move(
+    const result = await moveKeys(
+      service,
       [brokenKey, await keyOf(discovery, 'linear')],
       false,
       [],

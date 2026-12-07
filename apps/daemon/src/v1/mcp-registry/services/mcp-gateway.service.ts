@@ -7,17 +7,24 @@ import { Injectable, type OnModuleInit } from '@nestjs/common';
 
 import {
   McpGatewayDirectory,
+  type McpGatewayPlaceQuery,
   type McpGatewayProvider,
+  type McpGatewaySameServer,
+  type McpGatewayTurnNote,
   type McpGatewayTurnQuery,
   type McpGatewayTurnServers,
 } from '../../agents/services/mcp-gateway-directory';
+import { noteReason } from '../../agents/utils/mcp-gateway';
 import { ProjectsService } from '../../projects/services/projects.service';
-import type { McpMovedFrom } from '../mcp-registry.types';
+import type { McpMovedFrom, McpServerStatus } from '../mcp-registry.types';
 import { connectionProblem } from '../utils/connection-problem';
+import { discoveredKeyOf } from '../utils/mcp-cli-definition';
 import {
   type McpServerLaunch,
   serverUnreachable,
 } from './mcp-client-pool.service';
+import { McpDiscoveryService, movedKey } from './mcp-discovery.service';
+import type { McpListKind } from './mcp-server-lists.store';
 import {
   isOfferedStatus,
   McpServerRuntime,
@@ -46,7 +53,28 @@ interface Offered {
   cwd: string;
   /** The project a name resolves in, or null for the global list. */
   servers: Map<string, string | null>;
+  /** The CLI's own copies switched off for a server, by registry name. */
+  copiesOff: Map<string, string[]>;
+  /** The notes its last turn was told, so a turn hears of a problem once. */
+  notesKey?: string;
 }
+
+/** How long a CLI's list waits on a server before it gets the list known last. */
+export const MCP_LIST_WAIT_MS = 1_500;
+
+/**
+ * How long a turn waits to reach a moved server not reached since the daemon
+ * started, so the turn that finds it ready already runs without its CLI copy.
+ */
+export const MCP_CLI_OFF_WAIT_MS = MCP_LIST_WAIT_MS;
+
+/**
+ * How long the lists of a server Geniro knows none of may take: one window per
+ * server file and launch, shared by every list asked within it.
+ */
+export const MCP_FIRST_LIST_WAIT_MS = 10_000;
+
+const LATE = Symbol('late');
 
 /** Runs whose offers are remembered at once; the oldest goes first. */
 const OFFERED_LIMIT = 500;
@@ -59,12 +87,16 @@ const OFFERED_LIMIT = 500;
 @Injectable()
 export class McpGatewayService implements McpGatewayProvider, OnModuleInit {
   private readonly offered = new Map<string, Offered>();
+  private readonly firstWaits = new Map<string, number>();
+  firstListWaitMs = MCP_FIRST_LIST_WAIT_MS;
+  cliOffWaitMs = MCP_CLI_OFF_WAIT_MS;
 
   constructor(
     private readonly directory: McpGatewayDirectory,
     private readonly store: McpServerStoreService,
     private readonly runtime: McpServerRuntime,
     private readonly projects: ProjectsService,
+    private readonly discovery: McpDiscoveryService,
   ) {}
 
   onModuleInit(): void {
@@ -76,9 +108,61 @@ export class McpGatewayService implements McpGatewayProvider, OnModuleInit {
       this.remember(query.runId, query.memberId, {
         cwd: query.cwd,
         servers: new Map(),
+        copiesOff: new Map(),
       });
-      return { servers: [], cliOff: [] };
+      return { servers: [], cliOff: [], notes: [] };
     }
+    const placed = await this.place(query, { duplicates: true, reach: true });
+    const notesKey = JSON.stringify(placed.notes);
+    const told =
+      this.offered.get(keyOf(query.runId, query.memberId))?.notesKey ===
+      notesKey;
+    this.remember(query.runId, query.memberId, {
+      cwd: query.cwd,
+      servers: placed.servers,
+      copiesOff: placed.copiesOff,
+      notesKey,
+    });
+    return {
+      servers: [...placed.servers.keys()].sort(),
+      cliOff: placed.cliOff,
+      notes: told ? [] : placed.notes,
+      sameServers: placed.sameServers,
+    };
+  }
+
+  async forPlace(query: McpGatewayPlaceQuery): Promise<McpGatewayTurnServers> {
+    const placed = await this.place(query, { duplicates: true, reach: false });
+    return {
+      servers: [...placed.servers.keys()].sort(),
+      cliOff: placed.cliOff,
+      notes: placed.notes,
+      duplicates: placed.duplicates,
+    };
+  }
+
+  /**
+   * The registry servers a turn in this place is offered, by name with the
+   * project each resolves in, and the CLI copies it runs without. The two
+   * sides are switched apart: a copy named in `movedFrom` and not set `on`
+   * is off whether or not the Geniro server is given here (D13 aside — while
+   * the Geniro copy is given but does not work through no choice of the
+   * user's, the CLI copy stays on, and the turn is told). A copy is off only
+   * while its CLI still defines it at the address it was named at. `reach`
+   * (a turn) first tries the moved servers not reached since this launch,
+   * and names a server it offers whose last connection in this launch failed.
+   */
+  private async place(
+    query: McpGatewayPlaceQuery,
+    options: { duplicates: boolean; reach: boolean },
+  ): Promise<{
+    servers: Map<string, string | null>;
+    cliOff: string[];
+    copiesOff: Map<string, string[]>;
+    notes: McpGatewayTurnNote[];
+    duplicates: string[];
+    sameServers: McpGatewaySameServer[];
+  }> {
     const candidates = new Map<
       string,
       { projectId: string | null; stored: StoredMcpServer }
@@ -86,45 +170,211 @@ export class McpGatewayService implements McpGatewayProvider, OnModuleInit {
     for (const stored of await this.store.files(null).list()) {
       candidates.set(stored.key, { projectId: null, stored });
     }
-    const projectDisabled =
+    const projectDisabled = new Set(
       query.projectId === null
         ? []
-        : await this.projects.mcpRegistryDisabled(query.projectId);
+        : await this.projects.mcpRegistryDisabled(query.projectId),
+    );
     if (query.projectId !== null) {
-      for (const name of projectDisabled) {
-        candidates.delete(name);
-      }
       for (const stored of await this.store.files(query.projectId).list()) {
         candidates.set(stored.key, { projectId: query.projectId, stored });
       }
     }
+    const offPlace = (projectId: string | null, name: string): boolean =>
+      query.memberDisabled.includes(mcpServerId(projectId, name)) ||
+      (projectId === null && projectDisabled.has(name));
+    const reached = options.reach
+      ? await this.reachMoved(query, candidates, offPlace)
+      : new Set<string>();
     const servers = new Map<string, string | null>();
-    const cliOff = new Set<string>();
+    const switching: SwitchedCopy[] = [];
+    const notes: McpGatewayTurnNote[] = [];
+    const working = new Map<string, string>();
+    const linkedOn = new Map<string, string>();
     for (const [name, { projectId, stored }] of candidates) {
       const id = mcpServerId(projectId, name);
-      if (query.memberDisabled.includes(id)) {
-        continue;
-      }
-      if ((stored.value?.movedFrom?.length ?? 0) > 0) {
+      const switchedOff = offPlace(projectId, name);
+      if (
+        !switchedOff &&
+        !reached.has(id) &&
+        (stored.value?.movedFrom?.length ?? 0) > 0
+      ) {
         // A Move starts a check: its answer decides whether this turn already
         // runs without the CLI's own copy.
         await this.runtime.checkEnded(id);
       }
       const state = await this.runtime.stateOf(projectId, stored);
-      if (!isOfferedStatus(state.status)) {
+      const byUser = switchedOff || state.status === 'disabled';
+      const offered = !byUser && isOfferedStatus(state.status);
+      if (offered) {
+        servers.set(name, projectId);
+        if (stored.value !== null && state.status === 'ready') {
+          working.set(discoveredKeyOf(stored.value), name);
+        }
+      }
+      const broken = !byUser && BROKEN.has(state.status);
+      const reason = noteReason(state.detail ?? statusWords(state.status));
+      if (broken && !offered) {
+        notes.push({ server: name, copy: null, reason });
+      }
+      const failedHere =
+        options.reach &&
+        offered &&
+        state.outcome?.ok === false &&
+        !state.remembered;
+      if (stored.value === null) {
         continue;
       }
-      servers.set(name, projectId);
-      if (switchesCliOff(state.status)) {
-        for (const source of stored.value?.movedFrom ?? []) {
-          if (sourceRunsHere(source, query)) {
-            cliOff.add(source.name);
+      const identity = discoveredKeyOf(stored.value);
+      for (const source of stored.value.movedFrom ?? []) {
+        if (!sourceRunsHere(source, query)) {
+          continue;
+        }
+        if (source.on === true) {
+          if (offered && state.status === 'ready') {
+            linkedOn.set(source.name, name);
           }
+          continue;
+        }
+        if (byUser || (offered && switchesCliOff(state))) {
+          switching.push({
+            server: name,
+            source,
+            identity: source.match ?? identity,
+          });
+        } else if (broken) {
+          notes.push({ server: name, copy: source.name, reason });
+        }
+      }
+      if (failedHere && !notes.some((note) => note.server === name)) {
+        notes.push({ server: name, copy: null, reason });
+      }
+    }
+    const copies = await this.copiesHere(
+      query,
+      switching,
+      options.duplicates && working.size > 0,
+    );
+    const cliOff = new Set<string>();
+    const copiesOff = new Map<string, string[]>();
+    for (const { server, source, identity } of switching) {
+      if (
+        DECLARED.has(source.scope) ||
+        copies.get(movedKey(source))?.identity === identity
+      ) {
+        cliOff.add(source.name);
+        if (servers.has(server)) {
+          copiesOff.set(server, [
+            ...(copiesOff.get(server) ?? []),
+            source.name,
+          ]);
         }
       }
     }
-    this.remember(query.runId, query.memberId, { cwd: query.cwd, servers });
-    return { servers: [...servers.keys()].sort(), cliOff: [...cliOff].sort() };
+    const same = new Map<string, Set<string>>();
+    const besideServer = (server: string, copy: string): void => {
+      same.set(server, (same.get(server) ?? new Set()).add(copy));
+    };
+    for (const [copy, server] of linkedOn) {
+      besideServer(server, copy);
+    }
+    for (const copy of copies.values()) {
+      const server = working.get(copy.identity);
+      if (server !== undefined && !cliOff.has(copy.name)) {
+        besideServer(server, copy.name);
+      }
+    }
+    const sameServers = [...same]
+      .map(([server, names]) => ({ server, copies: [...names].sort() }))
+      .sort((a, b) => a.server.localeCompare(b.server));
+    return {
+      servers,
+      cliOff: [...cliOff].sort(),
+      copiesOff,
+      notes: dedupeNotes(notes),
+      duplicates: [
+        ...new Set(sameServers.flatMap(({ copies }) => copies)),
+      ].sort(),
+      sameServers,
+    };
+  }
+
+  /**
+   * Reach, for at most {@link cliOffWaitMs}, each moved server whose CLI copy
+   * this turn would load and that was not reached since this launch — the
+   * first turn after the app starts again. A slow one goes on behind the turn,
+   * which keeps the CLI copy. The ids it started a check of.
+   */
+  private async reachMoved(
+    query: McpGatewayPlaceQuery,
+    candidates: ReadonlyMap<
+      string,
+      { projectId: string | null; stored: StoredMcpServer }
+    >,
+    offPlace: (projectId: string | null, name: string) => boolean,
+  ): Promise<Set<string>> {
+    const started = new Map<string, Promise<void>>();
+    for (const [name, { projectId, stored }] of candidates) {
+      const id = mcpServerId(projectId, name);
+      const loadsCopy = (stored.value?.movedFrom ?? []).some(
+        (source) => source.on !== true && sourceRunsHere(source, query),
+      );
+      if (
+        !loadsCopy ||
+        offPlace(projectId, name) ||
+        this.runtime.checking(id)
+      ) {
+        continue;
+      }
+      const state = await this.runtime.stateOf(projectId, stored);
+      const unreached = state.remembered || state.status === 'not_checked';
+      if (isOfferedStatus(state.status) && unreached) {
+        started.set(
+          id,
+          this.runtime.check(projectId, name, query.cwd).catch(() => undefined),
+        );
+      }
+    }
+    if (started.size > 0) {
+      let timer: NodeJS.Timeout | undefined;
+      await Promise.race([
+        Promise.all(started.values()),
+        new Promise<void>((resolve) => {
+          timer = setTimeout(resolve, this.cliOffWaitMs);
+        }),
+      ]);
+      clearTimeout(timer);
+    }
+    return new Set(started.keys());
+  }
+
+  /** The servers this place's CLI profile defines now, read only when something hangs on it. */
+  private async copiesHere(
+    query: McpGatewayPlaceQuery,
+    switching: readonly SwitchedCopy[],
+    always: boolean,
+  ): Promise<Map<string, { identity: string; name: string }>> {
+    if (
+      !always &&
+      switching.every(({ source }) => DECLARED.has(source.scope))
+    ) {
+      return new Map();
+    }
+    const folders = [
+      ...new Set(
+        switching.flatMap(({ source }) =>
+          source.folder === null || source.folder === undefined
+            ? []
+            : [source.folder],
+        ),
+      ),
+    ];
+    return this.discovery.copyIdentities(query.agent, query.configDir, folders);
+  }
+
+  /** The CLI's own copies this member's last turn ran without, for each server it was offered in their place. */
+  copiesOff(runId: string, memberId: string): ReadonlyMap<string, string[]> {
+    return this.offered.get(keyOf(runId, memberId))?.copiesOff ?? new Map();
   }
 
   /** The registry names this member's last turn was offered. */
@@ -152,35 +402,104 @@ export class McpGatewayService implements McpGatewayProvider, OnModuleInit {
   }
 
   /**
-   * The tools of an offered server, listed by `list` — or, while it cannot be
-   * reached, the ones it listed last, so the agent keeps seeing them and a
-   * call to one is answered with the reason. Null when the turn was not
-   * offered it.
+   * The tools of an offered server, listed by `list` when it answers within
+   * `waitMs` — or within {@link MCP_FIRST_LIST_WAIT_MS} once, when Geniro
+   * knows no list of it. A server that answers later, cannot be reached, or
+   * failed its last connection gets the list it gave last, across launches —
+   * empty when it never gave one — at once, and the listing goes on behind the
+   * answer, so a slow server never holds a CLI's start for long. A call to a
+   * tool of a server that stopped answering is answered with the reason. Null
+   * when the turn was not offered it.
    */
-  async tools(
+  tools(
     runId: string,
     memberId: string,
     name: string,
     list: (client: Client) => Promise<Tool[]>,
+    waitMs = MCP_LIST_WAIT_MS,
   ): Promise<{ value: Tool[] } | null> {
+    return this.listed(runId, memberId, name, 'tools', list, [], waitMs);
+  }
+
+  /**
+   * Any other list a CLI asks for while it starts (prompts, resources), on the
+   * same terms as {@link tools}; `kind` null (a later page) is never kept, and
+   * `empty` stands in for a list never given.
+   */
+  list<T>(
+    runId: string,
+    memberId: string,
+    name: string,
+    kind: McpListKind | null,
+    list: (client: Client) => Promise<T>,
+    empty: T,
+    waitMs = MCP_LIST_WAIT_MS,
+  ): Promise<{ value: T } | null> {
+    return this.listed(runId, memberId, name, kind, list, empty, waitMs);
+  }
+
+  private async listed<T>(
+    runId: string,
+    memberId: string,
+    name: string,
+    kind: McpListKind | null,
+    list: (client: Client) => Promise<T>,
+    empty: T,
+    waitMs: number,
+  ): Promise<{ value: T } | null> {
     const launch = await this.launchFor(runId, memberId, name);
     if (launch === null) {
       return null;
     }
-    try {
-      const tools = await this.reach(name, launch, list);
-      this.runtime.rememberTools(launch, tools);
-      return { value: tools };
-    } catch (error) {
-      const known =
-        error instanceof McpServerUnreachableError
-          ? this.runtime.knownTools(launch)
-          : null;
-      if (known === null) {
-        throw error;
+    const last =
+      kind === null ? null : (this.runtime.knownList(launch, kind) as T | null);
+    const known = (): { value: T } => ({ value: last ?? empty });
+    const listing = this.reach(name, launch, list).then((value) => {
+      if (kind !== null) {
+        this.runtime.rememberList(launch, kind, value);
       }
-      return { value: known };
+      return value;
+    });
+    // The pool records how the listing went; nobody waits on it past here.
+    const behind = (): void => {
+      listing.catch(() => undefined);
+    };
+    if (waitMs <= 0 || this.runtime.lastFailed(launch)) {
+      behind();
+      return known();
     }
+    const wait = last === null ? this.firstWait(launch, waitMs) : waitMs;
+    let timer: NodeJS.Timeout | undefined;
+    const late = new Promise<typeof LATE>((resolve) => {
+      timer = setTimeout(() => resolve(LATE), wait);
+    });
+    try {
+      const value = await Promise.race([listing, late]);
+      if (value === LATE) {
+        behind();
+        return known();
+      }
+      return { value };
+    } catch (error) {
+      if (error instanceof McpServerUnreachableError) {
+        return known();
+      }
+      throw error;
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
+  /** What is left of this server's one long window, and never less than `waitMs`. */
+  private firstWait(launch: McpServerLaunch, waitMs: number): number {
+    const key = `${launch.id}\u0000${launch.definition}`;
+    const now = Date.now();
+    let deadline = this.firstWaits.get(key);
+    if (deadline === undefined) {
+      deadline = now + this.firstListWaitMs;
+      this.firstWaits.set(key, deadline);
+    }
+    return Math.max(deadline - now, waitMs);
   }
 
   private async launchFor(
@@ -230,6 +549,47 @@ export class McpGatewayService implements McpGatewayProvider, OnModuleInit {
   }
 }
 
+/** A copy to switch off, the registry server it moved to, and the address it was named at. */
+interface SwitchedCopy {
+  server: string;
+  source: McpMovedFrom;
+  identity: string;
+}
+
+/** Copies the user tied to a server by hand: a CLI's plugin or account connector, matched by name alone. */
+const DECLARED: ReadonlySet<McpMovedFrom['scope']> = new Set([
+  'plugin',
+  'connector',
+]);
+
+/** A Geniro server that does not work through no choice of the user's. */
+const BROKEN: ReadonlySet<McpServerStatus> = new Set([
+  'needs_sign_in',
+  'keys_missing',
+  'not_approved',
+  'invalid',
+  'failed',
+]);
+
+function statusWords(status: McpServerStatus): string {
+  return status.replace(/_/g, ' ');
+}
+
+/** One note per server and copy. */
+function dedupeNotes(
+  notes: readonly McpGatewayTurnNote[],
+): McpGatewayTurnNote[] {
+  const seen = new Set<string>();
+  return notes.filter((note) => {
+    const key = `${note.server}\u0000${note.copy ?? ''}`;
+    if (seen.has(key)) {
+      return false;
+    }
+    seen.add(key);
+    return true;
+  });
+}
+
 function keyOf(runId: string, memberId: string): string {
   return `${runId}\u0000${memberId}`;
 }
@@ -240,7 +600,7 @@ function keyOf(runId: string, memberId: string): string {
  */
 function sourceRunsHere(
   source: McpMovedFrom,
-  query: McpGatewayTurnQuery,
+  query: McpGatewayPlaceQuery,
 ): boolean {
   if (source.cli !== query.agent) {
     return false;

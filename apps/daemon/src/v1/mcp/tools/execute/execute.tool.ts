@@ -53,7 +53,7 @@ export class ExecuteTool extends BaseMcpTool {
     ]
       .filter((lines) => lines !== '')
       .join('\n');
-    return executeInstructions(index, capabilities);
+    return executeInstructions(index, capabilities, context);
   }
 
   protected inputSchema(): Record<string, unknown> {

@@ -261,7 +261,7 @@ A new rule gets its row in `.claude/rules/INDEX.md` in the same change, then `pn
 Full guide: `apps/daemon/AGENTS.md`, with its area rules `.claude/rules/daemon-*.md`. Codex started at the root does not load it (its skill `guide-daemon` points at it); read it yourself before working there. Cross-cutting facts:
 
 - Writes the pidfile (`daemon.json`: pid, host, port, per-launch token, version, entry, startedAt) only after the schema sync and a healthy listen, then prints `GENIRO_DAEMON_READY {port}`. The UI reads host/port from the pidfile and never assumes them.
-- Every route needs the per-launch bearer token except the public prefixes `/health` and `/v1/artifacts` (`auth/token.guard.ts`); never put the launch token in a URL. Bind, port, shutdown, env, artifact keys, call tokens and the WebSocket handshake: `apps/daemon/AGENTS.md` → _Daemon endpoints_.
+- Every route needs the per-launch bearer token except the public prefixes `/health` and `/v1/artifacts` and the one exact path `/v1/mcp/oauth/callback`, where an MCP server's sign-in returns (`auth/token.guard.ts`); never put the launch token in a URL. Bind, port, shutdown, env, artifact keys, call tokens and the WebSocket handshake: `apps/daemon/AGENTS.md` → _Daemon endpoints_.
 
 ### The UI (`apps/ui`)
 

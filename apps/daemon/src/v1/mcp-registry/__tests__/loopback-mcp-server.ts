@@ -11,6 +11,10 @@ export interface LoopbackMcpOffers {
   prompts?: readonly string[];
   /** The port to listen on; 0 picks a free one. */
   port?: number;
+  /** Each answer waits this long; read at every request, so a test can slow a live server down. */
+  delayMs?: number;
+  /** A request without `Authorization: Bearer <key>` answers 401. */
+  key?: string;
 }
 
 export interface LoopbackMcpServer {
@@ -30,11 +34,21 @@ export async function startLoopbackMcpServer(
 ): Promise<LoopbackMcpServer> {
   let initializes = 0;
   const http = createServer((request, response) => {
+    if (
+      offers.key !== undefined &&
+      request.headers.authorization !== `Bearer ${offers.key}`
+    ) {
+      response.writeHead(401).end();
+      return;
+    }
     void bodyOf(request)
       .then((body) => {
         if (isInitialize(body)) {
           initializes += 1;
         }
+        return later(offers.delayMs ?? 0).then(() => body);
+      })
+      .then((body) => {
         const mcp = offeredServer(offers);
         const transport = new StreamableHTTPServerTransport({
           sessionIdGenerator: undefined,
@@ -132,6 +146,43 @@ function isInitialize(body: unknown): boolean {
     body !== null &&
     (body as { method?: unknown }).method === 'initialize'
   );
+}
+
+export interface SilentServer {
+  url: string;
+  /** The requests it took, by method: `POST`, `GET`. */
+  requests(): string[];
+  close(): Promise<void>;
+}
+
+/** An HTTP server on 127.0.0.1 that takes every request and never answers one. */
+export async function startSilentServer(): Promise<SilentServer> {
+  const seen: string[] = [];
+  const http = createServer((request) => {
+    seen.push(request.method ?? '');
+    request.resume();
+  });
+  await new Promise<void>((resolve) => {
+    http.listen(0, '127.0.0.1', resolve);
+  });
+  const { port } = http.address() as AddressInfo;
+  return {
+    url: `http://127.0.0.1:${port}/mcp`,
+    requests: () => [...seen],
+    close: () =>
+      new Promise<void>((resolve) => {
+        http.closeAllConnections();
+        http.close(() => resolve());
+      }),
+  };
+}
+
+function later(ms: number): Promise<void> {
+  return ms <= 0
+    ? Promise.resolve()
+    : new Promise((resolve) => {
+        setTimeout(resolve, ms);
+      });
 }
 
 /** A loopback port nothing listens on: bound, read and released. */

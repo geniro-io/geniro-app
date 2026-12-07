@@ -182,7 +182,7 @@ describe('useMemberFixes', () => {
     expect(openMemberMcp).not.toHaveBeenCalled();
   });
 
-  it('draws a pool member’s Geniro servers, and its moved CLI server locked off', async () => {
+  it('draws a pool member’s Geniro servers, and the CLI copy of one locked where no copy can be written', async () => {
     const listAgentMcpServers = vi.fn(() =>
       Promise.resolve({
         servers: [mcpRow('linear')],
@@ -221,7 +221,7 @@ describe('useMemberFixes', () => {
     expect(document.body.textContent).toContain('Geniro servers');
     expect(
       document.body.querySelector(
-        '[aria-label="Moved to Geniro · off on Geniro\'s turns"]',
+        '[aria-label="Copy of a Geniro server · switched on Geniro\'s side"]',
       ),
     ).not.toBeNull();
   });
@@ -311,6 +311,20 @@ describe('useMemberFixes', () => {
     expect(
       fixOf(problem({ kind: 'mcp_needs_auth', server: null }))?.label,
     ).toBe('Open MCP');
+  });
+
+  it('offers a duplicate MCP server the window that holds it and a Geniro problem the MCP settings', () => {
+    const apis = { agents: {}, cliAuth: {} } as unknown as DaemonApis;
+    const { fixOf, openSettings } = mount(apis);
+    expect(
+      fixOf(
+        problem({ kind: 'mcp_duplicate', agent: 'claude', server: 'sentry' }),
+      )?.label,
+    ).toBe('Open MCP');
+    act(() =>
+      fixOf(problem({ kind: 'mcp_geniro_problem', server: 'linear' }))!.run(),
+    );
+    expect(openSettings).toHaveBeenCalledWith('mcp');
   });
 
   it('routes the setting kinds to Settings or to the member', () => {

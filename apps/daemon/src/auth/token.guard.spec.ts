@@ -98,6 +98,36 @@ describe('LoopbackTokenGuard', () => {
     });
   });
 
+  describe('OAuth return address (MCP sign-in)', () => {
+    it('lets the sign-in return through without a token, query string included', () => {
+      expect(guard().canActivate(httpContext('/v1/mcp/oauth/callback'))).toBe(
+        true,
+      );
+      expect(
+        guard().canActivate(
+          httpContext('/v1/mcp/oauth/callback?state=s-1&code=c-1'),
+        ),
+      ).toBe(true);
+    });
+
+    it.each([
+      '/v1/mcp/oauth/callbackx',
+      '/v1/mcp/oauth',
+      '/v1/mcp/oauth/callback/x',
+    ])(
+      'gates %s behind the token: only the exact callback path is public',
+      (url) => {
+        expect(guard().canActivate(httpContext(url))).toBe(false);
+        expect(
+          guard().canActivate(httpContext(url, 'Bearer wrong-token')),
+        ).toBe(false);
+        expect(guard().canActivate(httpContext(url, `Bearer ${TOKEN}`))).toBe(
+          true,
+        );
+      },
+    );
+  });
+
   describe('bearer token gate', () => {
     it('accepts the exact per-launch bearer token', () => {
       expect(

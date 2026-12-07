@@ -13,6 +13,10 @@ import { useNarrowViewport } from './use-narrow-viewport';
 export const PAGE_BODY_SCROLL =
   'min-h-0 flex-1 overflow-y-auto [scrollbar-gutter:stable]';
 
+/** A page's wide content column: 1120px at most, 16px side padding on a phone. */
+export const WIDE_PAGE_COLUMN =
+  'mx-auto w-full max-w-[1120px] px-[24px] max-sm:px-[16px]';
+
 /**
  * The sheet's page header: a 46px band with a hairline under it. The title is
  * the page's one heading; breadcrumb parents, a count and a save state sit

@@ -77,6 +77,7 @@ describe('ProblemBanner', () => {
       root.render(
         <ProblemBanner
           problems={[{ ...PROBLEMS[0]!, fix: { label: 'Sign in', run } }]}
+          onGoToMember={() => undefined}
         />,
       ),
     );
@@ -91,18 +92,84 @@ describe('ProblemBanner', () => {
     expect(run).toHaveBeenCalledTimes(1);
   });
 
-  it('draws nothing for no problems, and opens the full list from its count', () => {
-    const onShowAll = vi.fn();
-    act(() => root.render(<ProblemBanner problems={[]} />));
+  it('draws nothing for no problems, and lists every problem from its count', () => {
+    act(() =>
+      root.render(
+        <ProblemBanner problems={[]} onGoToMember={() => undefined} />,
+      ),
+    );
     expect(container.querySelector('[data-slot="problem-banner"]')).toBeNull();
     act(() =>
-      root.render(<ProblemBanner problems={PROBLEMS} onShowAll={onShowAll} />),
+      root.render(
+        <ProblemBanner problems={PROBLEMS} onGoToMember={() => undefined} />,
+      ),
     );
     act(() =>
       [...container.querySelectorAll('button')]
         .find((button) => button.textContent === '+1 more')!
         .click(),
     );
-    expect(onShowAll).toHaveBeenCalledTimes(1);
+    const rows = [
+      ...document.body.querySelectorAll('[data-slot="team-problem"]'),
+    ];
+    expect(rows.map((row) => row.textContent ?? '')).toEqual([
+      expect.stringContaining('Not signed in to Cursor'),
+      expect.stringContaining('2 MCP servers stay off.'),
+    ]);
+  });
+
+  it('lists all three problems with their fixes from the count, and a fix runs and closes the list', () => {
+    const runs = [vi.fn(), vi.fn(), vi.fn()];
+    const problems: TeamProblem[] = [
+      { ...PROBLEMS[0]!, fix: { label: 'Sign in', run: runs[0]! } },
+      {
+        key: 'servers',
+        members: [{ id: 'grace', name: 'Grace' }],
+        message: '2 MCP servers stay off.',
+        level: 'warning',
+        fix: { label: 'Open MCP', run: runs[1]! },
+      },
+      {
+        key: 'grace-role',
+        members: [{ id: 'grace', name: 'Grace' }],
+        message: 'Has no role yet.',
+        level: 'warning',
+        fix: { label: 'Choose model', run: runs[2]! },
+      },
+    ];
+    act(() =>
+      root.render(
+        <ProblemBanner problems={problems} onGoToMember={() => undefined} />,
+      ),
+    );
+    act(() =>
+      [...container.querySelectorAll('button')]
+        .find((button) => button.textContent === '+2 more')!
+        .click(),
+    );
+    const rows = () => [
+      ...document.body.querySelectorAll('[data-slot="team-problem"]'),
+    ];
+    expect(rows().map((row) => row.textContent ?? '')).toEqual([
+      expect.stringContaining('Not signed in to Cursor'),
+      expect.stringContaining('2 MCP servers stay off.'),
+      expect.stringContaining('Has no role yet.'),
+    ]);
+    expect(
+      rows().map((row) =>
+        [...row.querySelectorAll('button')].map((button) => button.textContent),
+      ),
+    ).toEqual([
+      ['Sign in', 'Go to Ada'],
+      ['Open MCP', 'Go to Grace'],
+      ['Choose model', 'Go to Grace'],
+    ]);
+    act(() =>
+      [...rows()[1]!.querySelectorAll('button')]
+        .find((button) => button.textContent === 'Open MCP')!
+        .click(),
+    );
+    expect(runs[1]).toHaveBeenCalledTimes(1);
+    expect(rows()).toHaveLength(0);
   });
 });

@@ -2537,3 +2537,24 @@ describe('TranscriptItem — a told question its caller answers or passes on', (
     expect(container.textContent).toBe('');
   });
 });
+
+describe('TranscriptItem — a Geniro MCP server a turn could not use', () => {
+  it('draws the daemon’s sentence with its link to Settings, not the warning disclosure', () => {
+    render(
+      <TranscriptItem
+        item={item('system', {
+          message: 'linear skipped this turn: not signed in.',
+          severity: 'warning',
+          mcpNotes: [{ server: 'linear', copy: null, reason: 'Not signed in' }],
+        })}
+        nodes={NODES}
+      />,
+    );
+
+    expect(
+      container.querySelector('[data-slot="mcp-notes-row"]'),
+    ).not.toBeNull();
+    expect(container.querySelector('[data-role="warning"]')).toBeNull();
+    expect(container.querySelector('a[href="#/settings/mcp"]')).not.toBeNull();
+  });
+});

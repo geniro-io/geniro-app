@@ -17,16 +17,24 @@ import * as runtime from '../runtime';
 import type {
   McpDiscoverRequestDto,
   McpDiscoveredListDto,
+  McpMatchingCopiesDto,
+  McpMatchingCopiesRequestDto,
   McpMoveRequestDto,
   McpMoveResultDto,
+  McpOAuthClientRequestDto,
   McpProjectDisabledDto,
   McpProjectDisabledRequestDto,
   McpRegistryListDto,
   McpRegistryServer,
   McpServerAddRequestDto,
   McpServerApproveRequestDto,
+  McpServerCopyRequestDto,
   McpServerEditRequestDto,
+  McpServerEnabledRequestDto,
   McpServerRemovedDto,
+  McpServerSecretsRequestDto,
+  McpSignInStartDto,
+  McpSignInStateDto,
 } from '../models/index';
 
 export interface McpRegistryApiAddMcpRegistryServerRequest {
@@ -37,6 +45,10 @@ export interface McpRegistryApiApproveMcpRegistryServerRequest {
     scope: string;
     name: string;
     mcpServerApproveRequestDto: McpServerApproveRequestDto;
+}
+
+export interface McpRegistryApiCancelMcpSignInRequest {
+    signInId: string;
 }
 
 export interface McpRegistryApiCheckMcpRegistryServerRequest {
@@ -55,8 +67,16 @@ export interface McpRegistryApiEditMcpRegistryServerRequest {
     mcpServerEditRequestDto: McpServerEditRequestDto;
 }
 
+export interface McpRegistryApiGetMcpSignInRequest {
+    signInId: string;
+}
+
 export interface McpRegistryApiListDiscoveredMcpServersRequest {
     mcpDiscoverRequestDto: McpDiscoverRequestDto;
+}
+
+export interface McpRegistryApiListMatchingMcpCopiesRequest {
+    mcpMatchingCopiesRequestDto: McpMatchingCopiesRequestDto;
 }
 
 export interface McpRegistryApiListMcpRegistryServersRequest {
@@ -76,9 +96,43 @@ export interface McpRegistryApiRemoveMcpRegistryServerRequest {
     name: string;
 }
 
+export interface McpRegistryApiSetMcpRegistryServerClientRequest {
+    scope: string;
+    name: string;
+    mcpOAuthClientRequestDto: McpOAuthClientRequestDto;
+}
+
+export interface McpRegistryApiSetMcpRegistryServerCopyRequest {
+    scope: string;
+    name: string;
+    mcpServerCopyRequestDto: McpServerCopyRequestDto;
+}
+
+export interface McpRegistryApiSetMcpRegistryServerEnabledRequest {
+    scope: string;
+    name: string;
+    mcpServerEnabledRequestDto: McpServerEnabledRequestDto;
+}
+
+export interface McpRegistryApiSetMcpRegistryServerSecretsRequest {
+    scope: string;
+    name: string;
+    mcpServerSecretsRequestDto: McpServerSecretsRequestDto;
+}
+
 export interface McpRegistryApiSetProjectMcpRegistryDisabledRequest {
     projectId: string;
     mcpProjectDisabledRequestDto: McpProjectDisabledRequestDto;
+}
+
+export interface McpRegistryApiSignInMcpRegistryServerRequest {
+    scope: string;
+    name: string;
+}
+
+export interface McpRegistryApiSignOutMcpRegistryServerRequest {
+    scope: string;
+    name: string;
 }
 
 /**
@@ -193,6 +247,51 @@ export class McpRegistryApi extends runtime.BaseAPI {
      */
     async approveMcpRegistryServer(requestParameters: McpRegistryApiApproveMcpRegistryServerRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<McpRegistryServer> {
         const response = await this.approveMcpRegistryServerRaw(requestParameters, initOverrides);
+        return await response.value();
+    }
+
+    /**
+     * 
+     */
+    async cancelMcpSignInRaw(requestParameters: McpRegistryApiCancelMcpSignInRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<runtime.ApiResponse<McpSignInStateDto>> {
+        if (requestParameters['signInId'] == null) {
+            throw new runtime.RequiredError(
+                'signInId',
+                'Required parameter "signInId" was null or undefined when calling cancelMcpSignIn().'
+            );
+        }
+
+        const queryParameters: any = {};
+
+        const headerParameters: runtime.HTTPHeaders = {};
+
+        if (this.configuration && this.configuration.accessToken) {
+            const token = this.configuration.accessToken;
+            const tokenString = await token("bearer", []);
+
+            if (tokenString) {
+                headerParameters["Authorization"] = `Bearer ${tokenString}`;
+            }
+        }
+
+        let urlPath = `/v1/mcp-registry/sign-ins/{signInId}`;
+        urlPath = urlPath.replace(`{${"signInId"}}`, encodeURIComponent(String(requestParameters['signInId'])));
+
+        const response = await this.request({
+            path: urlPath,
+            method: 'DELETE',
+            headers: headerParameters,
+            query: queryParameters,
+        }, initOverrides);
+
+        return new runtime.JSONApiResponse(response);
+    }
+
+    /**
+     * 
+     */
+    async cancelMcpSignIn(requestParameters: McpRegistryApiCancelMcpSignInRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<McpSignInStateDto> {
+        const response = await this.cancelMcpSignInRaw(requestParameters, initOverrides);
         return await response.value();
     }
 
@@ -368,6 +467,51 @@ export class McpRegistryApi extends runtime.BaseAPI {
     /**
      * 
      */
+    async getMcpSignInRaw(requestParameters: McpRegistryApiGetMcpSignInRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<runtime.ApiResponse<McpSignInStateDto>> {
+        if (requestParameters['signInId'] == null) {
+            throw new runtime.RequiredError(
+                'signInId',
+                'Required parameter "signInId" was null or undefined when calling getMcpSignIn().'
+            );
+        }
+
+        const queryParameters: any = {};
+
+        const headerParameters: runtime.HTTPHeaders = {};
+
+        if (this.configuration && this.configuration.accessToken) {
+            const token = this.configuration.accessToken;
+            const tokenString = await token("bearer", []);
+
+            if (tokenString) {
+                headerParameters["Authorization"] = `Bearer ${tokenString}`;
+            }
+        }
+
+        let urlPath = `/v1/mcp-registry/sign-ins/{signInId}`;
+        urlPath = urlPath.replace(`{${"signInId"}}`, encodeURIComponent(String(requestParameters['signInId'])));
+
+        const response = await this.request({
+            path: urlPath,
+            method: 'GET',
+            headers: headerParameters,
+            query: queryParameters,
+        }, initOverrides);
+
+        return new runtime.JSONApiResponse(response);
+    }
+
+    /**
+     * 
+     */
+    async getMcpSignIn(requestParameters: McpRegistryApiGetMcpSignInRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<McpSignInStateDto> {
+        const response = await this.getMcpSignInRaw(requestParameters, initOverrides);
+        return await response.value();
+    }
+
+    /**
+     * 
+     */
     async listDiscoveredMcpServersRaw(requestParameters: McpRegistryApiListDiscoveredMcpServersRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<runtime.ApiResponse<McpDiscoveredListDto>> {
         if (requestParameters['mcpDiscoverRequestDto'] == null) {
             throw new runtime.RequiredError(
@@ -409,6 +553,53 @@ export class McpRegistryApi extends runtime.BaseAPI {
      */
     async listDiscoveredMcpServers(requestParameters: McpRegistryApiListDiscoveredMcpServersRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<McpDiscoveredListDto> {
         const response = await this.listDiscoveredMcpServersRaw(requestParameters, initOverrides);
+        return await response.value();
+    }
+
+    /**
+     * 
+     */
+    async listMatchingMcpCopiesRaw(requestParameters: McpRegistryApiListMatchingMcpCopiesRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<runtime.ApiResponse<McpMatchingCopiesDto>> {
+        if (requestParameters['mcpMatchingCopiesRequestDto'] == null) {
+            throw new runtime.RequiredError(
+                'mcpMatchingCopiesRequestDto',
+                'Required parameter "mcpMatchingCopiesRequestDto" was null or undefined when calling listMatchingMcpCopies().'
+            );
+        }
+
+        const queryParameters: any = {};
+
+        const headerParameters: runtime.HTTPHeaders = {};
+
+        headerParameters['Content-Type'] = 'application/json';
+
+        if (this.configuration && this.configuration.accessToken) {
+            const token = this.configuration.accessToken;
+            const tokenString = await token("bearer", []);
+
+            if (tokenString) {
+                headerParameters["Authorization"] = `Bearer ${tokenString}`;
+            }
+        }
+
+        let urlPath = `/v1/mcp-registry/matching-copies`;
+
+        const response = await this.request({
+            path: urlPath,
+            method: 'POST',
+            headers: headerParameters,
+            query: queryParameters,
+            body: requestParameters['mcpMatchingCopiesRequestDto'],
+        }, initOverrides);
+
+        return new runtime.JSONApiResponse(response);
+    }
+
+    /**
+     * 
+     */
+    async listMatchingMcpCopies(requestParameters: McpRegistryApiListMatchingMcpCopiesRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<McpMatchingCopiesDto> {
+        const response = await this.listMatchingMcpCopiesRaw(requestParameters, initOverrides);
         return await response.value();
     }
 
@@ -601,6 +792,258 @@ export class McpRegistryApi extends runtime.BaseAPI {
     /**
      * 
      */
+    async setMcpRegistryServerClientRaw(requestParameters: McpRegistryApiSetMcpRegistryServerClientRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<runtime.ApiResponse<McpRegistryServer>> {
+        if (requestParameters['scope'] == null) {
+            throw new runtime.RequiredError(
+                'scope',
+                'Required parameter "scope" was null or undefined when calling setMcpRegistryServerClient().'
+            );
+        }
+
+        if (requestParameters['name'] == null) {
+            throw new runtime.RequiredError(
+                'name',
+                'Required parameter "name" was null or undefined when calling setMcpRegistryServerClient().'
+            );
+        }
+
+        if (requestParameters['mcpOAuthClientRequestDto'] == null) {
+            throw new runtime.RequiredError(
+                'mcpOAuthClientRequestDto',
+                'Required parameter "mcpOAuthClientRequestDto" was null or undefined when calling setMcpRegistryServerClient().'
+            );
+        }
+
+        const queryParameters: any = {};
+
+        const headerParameters: runtime.HTTPHeaders = {};
+
+        headerParameters['Content-Type'] = 'application/json';
+
+        if (this.configuration && this.configuration.accessToken) {
+            const token = this.configuration.accessToken;
+            const tokenString = await token("bearer", []);
+
+            if (tokenString) {
+                headerParameters["Authorization"] = `Bearer ${tokenString}`;
+            }
+        }
+
+        let urlPath = `/v1/mcp-registry/servers/{scope}/{name}/client`;
+        urlPath = urlPath.replace(`{${"scope"}}`, encodeURIComponent(String(requestParameters['scope'])));
+        urlPath = urlPath.replace(`{${"name"}}`, encodeURIComponent(String(requestParameters['name'])));
+
+        const response = await this.request({
+            path: urlPath,
+            method: 'POST',
+            headers: headerParameters,
+            query: queryParameters,
+            body: requestParameters['mcpOAuthClientRequestDto'],
+        }, initOverrides);
+
+        return new runtime.JSONApiResponse(response);
+    }
+
+    /**
+     * 
+     */
+    async setMcpRegistryServerClient(requestParameters: McpRegistryApiSetMcpRegistryServerClientRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<McpRegistryServer> {
+        const response = await this.setMcpRegistryServerClientRaw(requestParameters, initOverrides);
+        return await response.value();
+    }
+
+    /**
+     * 
+     */
+    async setMcpRegistryServerCopyRaw(requestParameters: McpRegistryApiSetMcpRegistryServerCopyRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<runtime.ApiResponse<McpRegistryServer>> {
+        if (requestParameters['scope'] == null) {
+            throw new runtime.RequiredError(
+                'scope',
+                'Required parameter "scope" was null or undefined when calling setMcpRegistryServerCopy().'
+            );
+        }
+
+        if (requestParameters['name'] == null) {
+            throw new runtime.RequiredError(
+                'name',
+                'Required parameter "name" was null or undefined when calling setMcpRegistryServerCopy().'
+            );
+        }
+
+        if (requestParameters['mcpServerCopyRequestDto'] == null) {
+            throw new runtime.RequiredError(
+                'mcpServerCopyRequestDto',
+                'Required parameter "mcpServerCopyRequestDto" was null or undefined when calling setMcpRegistryServerCopy().'
+            );
+        }
+
+        const queryParameters: any = {};
+
+        const headerParameters: runtime.HTTPHeaders = {};
+
+        headerParameters['Content-Type'] = 'application/json';
+
+        if (this.configuration && this.configuration.accessToken) {
+            const token = this.configuration.accessToken;
+            const tokenString = await token("bearer", []);
+
+            if (tokenString) {
+                headerParameters["Authorization"] = `Bearer ${tokenString}`;
+            }
+        }
+
+        let urlPath = `/v1/mcp-registry/servers/{scope}/{name}/copies`;
+        urlPath = urlPath.replace(`{${"scope"}}`, encodeURIComponent(String(requestParameters['scope'])));
+        urlPath = urlPath.replace(`{${"name"}}`, encodeURIComponent(String(requestParameters['name'])));
+
+        const response = await this.request({
+            path: urlPath,
+            method: 'PUT',
+            headers: headerParameters,
+            query: queryParameters,
+            body: requestParameters['mcpServerCopyRequestDto'],
+        }, initOverrides);
+
+        return new runtime.JSONApiResponse(response);
+    }
+
+    /**
+     * 
+     */
+    async setMcpRegistryServerCopy(requestParameters: McpRegistryApiSetMcpRegistryServerCopyRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<McpRegistryServer> {
+        const response = await this.setMcpRegistryServerCopyRaw(requestParameters, initOverrides);
+        return await response.value();
+    }
+
+    /**
+     * 
+     */
+    async setMcpRegistryServerEnabledRaw(requestParameters: McpRegistryApiSetMcpRegistryServerEnabledRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<runtime.ApiResponse<McpRegistryServer>> {
+        if (requestParameters['scope'] == null) {
+            throw new runtime.RequiredError(
+                'scope',
+                'Required parameter "scope" was null or undefined when calling setMcpRegistryServerEnabled().'
+            );
+        }
+
+        if (requestParameters['name'] == null) {
+            throw new runtime.RequiredError(
+                'name',
+                'Required parameter "name" was null or undefined when calling setMcpRegistryServerEnabled().'
+            );
+        }
+
+        if (requestParameters['mcpServerEnabledRequestDto'] == null) {
+            throw new runtime.RequiredError(
+                'mcpServerEnabledRequestDto',
+                'Required parameter "mcpServerEnabledRequestDto" was null or undefined when calling setMcpRegistryServerEnabled().'
+            );
+        }
+
+        const queryParameters: any = {};
+
+        const headerParameters: runtime.HTTPHeaders = {};
+
+        headerParameters['Content-Type'] = 'application/json';
+
+        if (this.configuration && this.configuration.accessToken) {
+            const token = this.configuration.accessToken;
+            const tokenString = await token("bearer", []);
+
+            if (tokenString) {
+                headerParameters["Authorization"] = `Bearer ${tokenString}`;
+            }
+        }
+
+        let urlPath = `/v1/mcp-registry/servers/{scope}/{name}/enabled`;
+        urlPath = urlPath.replace(`{${"scope"}}`, encodeURIComponent(String(requestParameters['scope'])));
+        urlPath = urlPath.replace(`{${"name"}}`, encodeURIComponent(String(requestParameters['name'])));
+
+        const response = await this.request({
+            path: urlPath,
+            method: 'PUT',
+            headers: headerParameters,
+            query: queryParameters,
+            body: requestParameters['mcpServerEnabledRequestDto'],
+        }, initOverrides);
+
+        return new runtime.JSONApiResponse(response);
+    }
+
+    /**
+     * 
+     */
+    async setMcpRegistryServerEnabled(requestParameters: McpRegistryApiSetMcpRegistryServerEnabledRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<McpRegistryServer> {
+        const response = await this.setMcpRegistryServerEnabledRaw(requestParameters, initOverrides);
+        return await response.value();
+    }
+
+    /**
+     * 
+     */
+    async setMcpRegistryServerSecretsRaw(requestParameters: McpRegistryApiSetMcpRegistryServerSecretsRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<runtime.ApiResponse<McpRegistryServer>> {
+        if (requestParameters['scope'] == null) {
+            throw new runtime.RequiredError(
+                'scope',
+                'Required parameter "scope" was null or undefined when calling setMcpRegistryServerSecrets().'
+            );
+        }
+
+        if (requestParameters['name'] == null) {
+            throw new runtime.RequiredError(
+                'name',
+                'Required parameter "name" was null or undefined when calling setMcpRegistryServerSecrets().'
+            );
+        }
+
+        if (requestParameters['mcpServerSecretsRequestDto'] == null) {
+            throw new runtime.RequiredError(
+                'mcpServerSecretsRequestDto',
+                'Required parameter "mcpServerSecretsRequestDto" was null or undefined when calling setMcpRegistryServerSecrets().'
+            );
+        }
+
+        const queryParameters: any = {};
+
+        const headerParameters: runtime.HTTPHeaders = {};
+
+        headerParameters['Content-Type'] = 'application/json';
+
+        if (this.configuration && this.configuration.accessToken) {
+            const token = this.configuration.accessToken;
+            const tokenString = await token("bearer", []);
+
+            if (tokenString) {
+                headerParameters["Authorization"] = `Bearer ${tokenString}`;
+            }
+        }
+
+        let urlPath = `/v1/mcp-registry/servers/{scope}/{name}/secrets`;
+        urlPath = urlPath.replace(`{${"scope"}}`, encodeURIComponent(String(requestParameters['scope'])));
+        urlPath = urlPath.replace(`{${"name"}}`, encodeURIComponent(String(requestParameters['name'])));
+
+        const response = await this.request({
+            path: urlPath,
+            method: 'PUT',
+            headers: headerParameters,
+            query: queryParameters,
+            body: requestParameters['mcpServerSecretsRequestDto'],
+        }, initOverrides);
+
+        return new runtime.JSONApiResponse(response);
+    }
+
+    /**
+     * 
+     */
+    async setMcpRegistryServerSecrets(requestParameters: McpRegistryApiSetMcpRegistryServerSecretsRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<McpRegistryServer> {
+        const response = await this.setMcpRegistryServerSecretsRaw(requestParameters, initOverrides);
+        return await response.value();
+    }
+
+    /**
+     * 
+     */
     async setProjectMcpRegistryDisabledRaw(requestParameters: McpRegistryApiSetProjectMcpRegistryDisabledRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<runtime.ApiResponse<McpProjectDisabledDto>> {
         if (requestParameters['projectId'] == null) {
             throw new runtime.RequiredError(
@@ -650,6 +1093,112 @@ export class McpRegistryApi extends runtime.BaseAPI {
      */
     async setProjectMcpRegistryDisabled(requestParameters: McpRegistryApiSetProjectMcpRegistryDisabledRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<McpProjectDisabledDto> {
         const response = await this.setProjectMcpRegistryDisabledRaw(requestParameters, initOverrides);
+        return await response.value();
+    }
+
+    /**
+     * 
+     */
+    async signInMcpRegistryServerRaw(requestParameters: McpRegistryApiSignInMcpRegistryServerRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<runtime.ApiResponse<McpSignInStartDto>> {
+        if (requestParameters['scope'] == null) {
+            throw new runtime.RequiredError(
+                'scope',
+                'Required parameter "scope" was null or undefined when calling signInMcpRegistryServer().'
+            );
+        }
+
+        if (requestParameters['name'] == null) {
+            throw new runtime.RequiredError(
+                'name',
+                'Required parameter "name" was null or undefined when calling signInMcpRegistryServer().'
+            );
+        }
+
+        const queryParameters: any = {};
+
+        const headerParameters: runtime.HTTPHeaders = {};
+
+        if (this.configuration && this.configuration.accessToken) {
+            const token = this.configuration.accessToken;
+            const tokenString = await token("bearer", []);
+
+            if (tokenString) {
+                headerParameters["Authorization"] = `Bearer ${tokenString}`;
+            }
+        }
+
+        let urlPath = `/v1/mcp-registry/servers/{scope}/{name}/sign-in`;
+        urlPath = urlPath.replace(`{${"scope"}}`, encodeURIComponent(String(requestParameters['scope'])));
+        urlPath = urlPath.replace(`{${"name"}}`, encodeURIComponent(String(requestParameters['name'])));
+
+        const response = await this.request({
+            path: urlPath,
+            method: 'POST',
+            headers: headerParameters,
+            query: queryParameters,
+        }, initOverrides);
+
+        return new runtime.JSONApiResponse(response);
+    }
+
+    /**
+     * 
+     */
+    async signInMcpRegistryServer(requestParameters: McpRegistryApiSignInMcpRegistryServerRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<McpSignInStartDto> {
+        const response = await this.signInMcpRegistryServerRaw(requestParameters, initOverrides);
+        return await response.value();
+    }
+
+    /**
+     * 
+     */
+    async signOutMcpRegistryServerRaw(requestParameters: McpRegistryApiSignOutMcpRegistryServerRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<runtime.ApiResponse<McpRegistryServer>> {
+        if (requestParameters['scope'] == null) {
+            throw new runtime.RequiredError(
+                'scope',
+                'Required parameter "scope" was null or undefined when calling signOutMcpRegistryServer().'
+            );
+        }
+
+        if (requestParameters['name'] == null) {
+            throw new runtime.RequiredError(
+                'name',
+                'Required parameter "name" was null or undefined when calling signOutMcpRegistryServer().'
+            );
+        }
+
+        const queryParameters: any = {};
+
+        const headerParameters: runtime.HTTPHeaders = {};
+
+        if (this.configuration && this.configuration.accessToken) {
+            const token = this.configuration.accessToken;
+            const tokenString = await token("bearer", []);
+
+            if (tokenString) {
+                headerParameters["Authorization"] = `Bearer ${tokenString}`;
+            }
+        }
+
+        let urlPath = `/v1/mcp-registry/servers/{scope}/{name}/sign-out`;
+        urlPath = urlPath.replace(`{${"scope"}}`, encodeURIComponent(String(requestParameters['scope'])));
+        urlPath = urlPath.replace(`{${"name"}}`, encodeURIComponent(String(requestParameters['name'])));
+
+        const response = await this.request({
+            path: urlPath,
+            method: 'POST',
+            headers: headerParameters,
+            query: queryParameters,
+        }, initOverrides);
+
+        return new runtime.JSONApiResponse(response);
+    }
+
+    /**
+     * 
+     */
+    async signOutMcpRegistryServer(requestParameters: McpRegistryApiSignOutMcpRegistryServerRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<McpRegistryServer> {
+        const response = await this.signOutMcpRegistryServerRaw(requestParameters, initOverrides);
         return await response.value();
     }
 

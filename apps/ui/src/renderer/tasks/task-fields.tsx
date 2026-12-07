@@ -249,7 +249,7 @@ export interface TaskFieldsContext {
   capabilitiesApi?: DaemonApis['capabilities'] | null;
   /**
    * The user's recent config-directory picks, for the Profile row's picker —
-   * the same recents `ConfigDirSelect`'s other call sites offer. PER CLI: each
+   * the same recents the model chip offers everywhere. PER CLI: each
    * keeps a different layout in its directory, so the row asks under the
    * card's own target — see the {@link recentConfigDirs} default below.
    */
@@ -257,7 +257,7 @@ export interface TaskFieldsContext {
   /**
    * The user's named config directories, so a chosen profile wears its
    * colour — the WHOLE list; the row filters to its own target's, on the same
-   * rule `ConfigDirSelect`'s other call sites follow.
+   * rule the model chip follows everywhere.
    */
   configProfiles?: readonly ConfigProfile[];
 }

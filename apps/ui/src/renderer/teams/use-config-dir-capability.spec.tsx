@@ -135,7 +135,7 @@ describe('configDirCapabilityFrom over useCapabilities', () => {
     // The second half is the one this selector used to get wrong. `loading` was
     // derived as `byAgent === null && hasApi`, and a failed read leaves
     // `capabilities` null forever — so the waiting state never ended and
-    // `ConfigDirSelect` sat spinning for the life of the daemon handle, saying
+    // the profile picker sat spinning for the life of the daemon handle, saying
     // "still asking" about a probe that had given up. Unknown and SETTLED are
     // two different answers and the caller needs both.
     expect(latest().loading).toBe(false);

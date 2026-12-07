@@ -34,7 +34,7 @@ import { AttachmentStrip } from './attachment-strip';
 import { isChatApprovalMode, targetAgentKind } from './composer-values';
 import { shortenPath } from './directory-select';
 import { setupFieldsOf } from './improvement-chat-setup';
-import { withModelParameter } from './model-parameter-select';
+import { withModelParameter } from './model-parameters';
 import type { ModelSettingsSelectProps } from './model-settings-select';
 import { formatDuration } from './turn-duration';
 import { useAgentContextWindows } from './use-agent-context-windows';

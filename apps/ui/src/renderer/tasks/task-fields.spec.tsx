@@ -419,8 +419,6 @@ describe('TaskRunConfigRows', () => {
     expect(findSettingRow('Effort')).toBeNull();
   });
 
-  // The Config-directory row, reusing `ConfigDirSelect` rather than a
-  // second picker.
   it('offers the profile inside the model chip, and saves Default profile as no profile', async () => {
     const { onChange } = renderRunConfig({
       value: aTask({ agentKind: 'claude', configDir: '/repo/.claude-work' }),

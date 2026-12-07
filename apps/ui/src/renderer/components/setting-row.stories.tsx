@@ -7,9 +7,8 @@ import { Select } from './ui/select';
 
 /**
  * A PICKER, because that is what every real row of this component holds —
- * `run-config-picker.tsx` and the graph node inspector between them pass
- * `BranchValueSelect`, `ConfigDirSelect`, `ModelSelect`, `EffortSelect`,
- * `ContextWindowSelect` and `ModelParameterSelect`, and nothing else.
+ * the team member's agent pool passes `TargetSelect`, `ApprovalModeSelect`
+ * and the model chip, and nothing else.
  *
  * This story used to pair the row with a `Switch` under the label "Cursor Max
  * Mode", and both halves were wrong: the app's toggles are `AgentSetting`

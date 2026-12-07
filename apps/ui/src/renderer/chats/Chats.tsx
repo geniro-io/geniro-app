@@ -279,7 +279,7 @@ import { readMemoryByHandle } from './memory-tool-row';
 import { AttachmentLoaderContext } from './message-attachments';
 import { MessageBubble } from './message-bubble';
 import { MessageComposer } from './message-composer';
-import { withModelParameter } from './model-parameter-select';
+import { withModelParameter } from './model-parameters';
 import type { MonitorGroup } from './monitor-list';
 import { NewChatButton } from './new-chat-button';
 import { NewChatSetup } from './new-chat-setup';

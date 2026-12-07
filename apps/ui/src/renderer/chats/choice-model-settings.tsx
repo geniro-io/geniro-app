@@ -6,7 +6,7 @@ import type { PendingTexts } from '../components/committed-text';
 import type { DaemonApis } from '../daemon-api';
 import { configDirCapabilityFrom } from '../teams/use-config-dir-capability';
 import { CustomModelField } from './custom-model-field';
-import { withModelParameter } from './model-parameter-select';
+import { withModelParameter } from './model-parameters';
 import {
   type InheritedModelSettings,
   ModelSettingsSelect,

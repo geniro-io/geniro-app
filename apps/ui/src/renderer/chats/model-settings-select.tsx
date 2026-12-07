@@ -43,8 +43,7 @@ import {
   modelTitle,
   withSelectedModel,
 } from './model-options';
-import { parameterLockReason } from './model-parameter-select';
-import { PENDING_MODEL_SETTINGS_TEXT } from './model-settings-pending-row';
+import { parameterLockReason } from './model-parameters';
 
 /**
  * The one row that means "send this axis no value at all" — a distinct token
@@ -125,6 +124,8 @@ const PARAMETER_ICONS: Record<string, React.ReactNode> = {
  * the answer being waited for: only the model knows whether it has an effort
  * level, and `optimize_for` exists on one model of the thirty-four.
  */
+export const PENDING_MODEL_SETTINGS_TEXT = 'Reading what this model offers…';
+
 const PENDING_AXES: MenuItem = {
   value: 'axis:pending:',
   icon: <Spinner />,
@@ -304,7 +305,6 @@ export function modelSettingsRows(p: ModelSettingsSelectProps): MenuItem[] {
     effectiveLabel: string,
     /**
      * Whether {@link options} is ONE MODEL's list rather than the CLI's union —
-     * the same distinction {@link EffortSelect.levelsAreModelSpecific} carries,
      * and it decides what a stored value the list does not contain MEANS. For a
      * model's list it means this model refuses that value, so the row is
      * disabled and the axis falls back to its default. For a CLI-wide union it

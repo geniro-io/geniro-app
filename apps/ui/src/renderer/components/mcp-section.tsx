@@ -257,7 +257,7 @@ function SameAsGeniro({ servers, onPick }: SameAs): React.JSX.Element {
         aria-expanded={open}
         aria-label="Same as a Geniro server…"
         title="Same as a Geniro server: make this a copy of it, switched off"
-        className="size-5 shrink-0 p-0 text-muted-foreground"
+        className="size-4 min-h-0 shrink-0 p-0 text-muted-foreground"
         onClick={() => setOpen((wasOpen) => !wasOpen)}>
         <Link2 aria-hidden="true" className="size-3" />
       </Button>

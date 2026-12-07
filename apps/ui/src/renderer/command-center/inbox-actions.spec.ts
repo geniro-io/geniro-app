@@ -13,7 +13,6 @@ const ALL: Readonly<Record<InboxAction, boolean>> = {
   unarchive: true,
   retry: true,
   'open-chat': true,
-  'new-popup': true,
   'go-to-thread': true,
   dismiss: true,
 };
@@ -24,12 +23,11 @@ const NONE: Readonly<Record<InboxAction, boolean>> = {
   unarchive: false,
   retry: false,
   'open-chat': false,
-  'new-popup': false,
   'go-to-thread': false,
   dismiss: false,
 };
 
-const OPENERS: InboxAction[] = ['open-chat', 'new-popup', 'go-to-thread'];
+const OPENERS: InboxAction[] = ['open-chat', 'go-to-thread'];
 
 type ActionCase = {
   name: string;
@@ -118,14 +116,14 @@ describe('inboxActionsOf — the main action of a gallery thread card', () => {
     });
   });
 
-  it('drops the new popup on a phone, leaving a row of three', () => {
-    expect(
-      inboxActionsOf(card('decision'), allow({ 'new-popup': false })),
-    ).toEqual({
-      primary: 'reply',
-      row: ['archive', 'open-chat', 'go-to-thread'],
-      apart: 'dismiss',
-    });
+  it('keeps at most three labelled actions in the row, whatever the card', () => {
+    for (const kind of ['decision', 'finished', 'failed'] as const) {
+      for (const archived of [false, true]) {
+        expect(
+          inboxActionsOf({ kind, archived }, ALL).row.length,
+        ).toBeLessThanOrEqual(3);
+      }
+    }
   });
 
   it('promotes the first row action when reply is unavailable on a decision card', () => {

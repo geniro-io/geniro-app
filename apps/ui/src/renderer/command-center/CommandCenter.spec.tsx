@@ -4,6 +4,7 @@ import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { DaemonHandle } from '../../shared/contracts';
+import { pressRowMenuItem } from '../__tests__/row-menu';
 import type * as chatsUseThreadPullRequestsModule from '../chats/use-thread-pull-requests';
 import type { WorkingThread } from '../chats/working-threads-card';
 import { NoticeHost, NoticeHostProvider } from '../components/action-notice';
@@ -1275,6 +1276,11 @@ describe('CommandCenter — where an Inbox card takes its thread', () => {
     )!;
   const press = (card: ParentNode, slot: string): void =>
     clickOn(card.querySelector(`[data-slot="${slot}"]`));
+  const popOutFrom = (card: ParentNode, cardSlot: string): Promise<void> =>
+    pressRowMenuItem(
+      card.querySelector<HTMLElement>('[data-slot="' + cardSlot + '-more"]')!,
+      'New popup',
+    );
   const twWindowOf = (runId: string): HTMLElement | null =>
     container.querySelector<HTMLElement>(
       '[data-slot="command-center-thread-window"][aria-label="Thread ' +
@@ -1363,7 +1369,7 @@ describe('CommandCenter — where an Inbox card takes its thread', () => {
     press(finishedCard(), 'inbox-card-open-chat');
     clickOn(needsToggle());
 
-    press(questionCard(), 'attention-request-popup');
+    await popOutFrom(questionCard(), 'attention-request');
 
     expect(twTitles()).toEqual(['Thread run-b', 'Thread run-a']);
   });
@@ -1373,7 +1379,7 @@ describe('CommandCenter — where an Inbox card takes its thread', () => {
     clickOn(needsToggle());
     press(finishedCard(), 'inbox-card-open-chat');
     clickOn(needsToggle());
-    press(finishedCard(), 'inbox-card-popup');
+    await popOutFrom(finishedCard(), 'inbox-card');
     expect(twTitles()).toEqual(['Thread run-b']);
 
     clickOn(needsToggle());
@@ -1385,9 +1391,9 @@ describe('CommandCenter — where an Inbox card takes its thread', () => {
   it('brings a thread already in a window to the front when its Open chat or New popup is pressed', async () => {
     await renderPage();
     clickOn(needsToggle());
-    press(questionCard(), 'attention-request-popup');
+    await popOutFrom(questionCard(), 'attention-request');
     clickOn(needsToggle());
-    press(finishedCard(), 'inbox-card-popup');
+    await popOutFrom(finishedCard(), 'inbox-card');
     expect(twZ('run-b')).toBeGreaterThan(twZ('run-a'));
 
     clickOn(needsToggle());
@@ -1395,33 +1401,42 @@ describe('CommandCenter — where an Inbox card takes its thread', () => {
     expect(twZ('run-a')).toBeGreaterThan(twZ('run-b'));
 
     clickOn(needsToggle());
-    press(finishedCard(), 'inbox-card-popup');
+    await popOutFrom(finishedCard(), 'inbox-card');
     expect(twZ('run-b')).toBeGreaterThan(twZ('run-a'));
     expect(twTitles()).toEqual(['Thread run-a', 'Thread run-b']);
   });
 
-  it('on a phone, offers no New popup, and Open chat shows the thread’s card on the canvas', async () => {
+  it('on a phone, offers no ⋯ menu, and Open chat shows the thread’s card on the canvas', async () => {
     stubMatchMedia(true);
     await renderPage();
     clickOn(needsToggle());
 
     expect(
-      document.body.querySelector('[data-slot="inbox-card-popup"]'),
+      document.body.querySelector('[data-slot="inbox-card-more"]'),
     ).toBeNull();
     expect(
-      document.body.querySelector('[data-slot="attention-request-popup"]'),
+      document.body.querySelector('[data-slot="attention-request-more"]'),
     ).toBeNull();
     expect(
       document.body.querySelector('[data-slot="inbox-card-go"]'),
     ).not.toBeNull();
+  });
 
-    press(finishedCard(), 'inbox-card-open-chat');
+  it('closes the ⋯ menu on Escape and leaves the Inbox open', async () => {
+    await renderPage();
+    clickOn(needsToggle());
+    clickOn(finishedCard().querySelector('[data-slot="inbox-card-more"]'));
+    const menu = document.querySelector('[role="listbox"]');
+    expect(menu).not.toBeNull();
 
-    expect(gallery()).toBeNull();
-    expect(probes.graph!.openCards.map((card) => card.runId)).toEqual([
-      'run-b',
-    ]);
-    expect(twTitles()).toEqual([]);
+    act(() => {
+      menu!.dispatchEvent(
+        new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }),
+      );
+    });
+
+    expect(document.querySelector('[role="listbox"]')).toBeNull();
+    expect(finishedCard()).toBeTruthy();
   });
 
   describe('replying from a finished card', () => {

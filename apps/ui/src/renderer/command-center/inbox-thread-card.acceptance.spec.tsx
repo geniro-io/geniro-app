@@ -6,6 +6,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { DaemonHandle } from '../../shared/contracts';
 import { boardCard } from '../__fixtures__/board-cards';
 import { questionRequest } from '../__fixtures__/open-requests';
+import { pressRowMenuItem } from '../__tests__/row-menu';
 import { stubResizeObserver } from '../__tests__/stub-resize-observer';
 import {
   type ThreadDoneDismissals,
@@ -589,7 +590,7 @@ describe('the Inbox thread card, as the user meets it', () => {
     ).toBeTruthy();
   });
 
-  it('every button in the row has visible text, and New popup is drawn only where the page can pop a thread out', async () => {
+  it('the row names the two ways into the thread by their words, and the ⋯ menu holds New popup only where the page can pop a thread out', async () => {
     const card = decisionCard(
       'r-labels',
       'Decide on the ship label.',
@@ -598,21 +599,44 @@ describe('the Inbox thread card, as the user meets it', () => {
     const without = await draw(card, 'r-labels', {
       destinations: { openChat: vi.fn(), popOut: null, goToPage: vi.fn() },
     });
-    const buttons = [
-      ...slot(without, 'inbox-card-row').querySelectorAll<HTMLButtonElement>(
-        'button',
-      ),
-    ];
-    expect(buttons.length).toBeGreaterThan(0);
-    for (const button of buttons) {
-      expect(button.textContent?.trim()).toBeTruthy();
-    }
-    expect(without.querySelector('[data-slot="inbox-card-popup"]')).toBeNull();
+    expect(
+      [
+        ...slot(without, 'inbox-card-row').querySelectorAll<HTMLButtonElement>(
+          'button',
+        ),
+      ].map((node) => node.textContent?.trim()),
+    ).toEqual(['Archive', 'Open chat', 'Go to thread']);
+    expect(without.querySelector('[data-slot="inbox-card-more"]')).toBeNull();
 
-    const withPopup = await draw(card, 'r-labels', {
+    const withPopOut = await draw(card, 'r-labels', {
       destinations: { openChat: vi.fn(), popOut: vi.fn(), goToPage: vi.fn() },
     });
-    expect(slot(withPopup, 'inbox-card-popup')).toBeTruthy();
+    expect(
+      [
+        ...slot(withPopOut, 'inbox-card-row').querySelectorAll<HTMLButtonElement>(
+          'button',
+        ),
+      ].map((node) => node.dataset.slot),
+    ).toEqual([
+      'inbox-card-archive',
+      'inbox-card-open-chat',
+      'inbox-card-go',
+      'inbox-card-more',
+    ]);
+    expect(
+      slot(withPopOut, 'inbox-card-more').getAttribute('aria-label'),
+    ).toMatch(/^More ways to open /);
+  });
+
+  it('New popup from the ⋯ menu pops the thread out', async () => {
+    const popOut = vi.fn();
+    const el = await draw(
+      decisionCard('r-pop', 'Decide on the ship label.', 'The badge is merged.'),
+      'r-pop',
+      { destinations: { openChat: vi.fn(), popOut, goToPage: vi.fn() } },
+    );
+    await pressRowMenuItem(slot(el, 'inbox-card-more'), 'New popup');
+    expect(popOut).toHaveBeenCalledExactlyOnceWith('r-pop');
   });
 
   it('a solo failed card leads with Retry and keeps Archive apart; a team run has no Retry, leads with Reply and has no apart action', async () => {

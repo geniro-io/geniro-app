@@ -3,6 +3,7 @@ import { act, useState } from 'react';
 import { describe, expect, it, vi } from 'vitest';
 
 import { mountIntoDocument } from '../__tests__/mount-into-document';
+import { pressRowMenuItem } from '../__tests__/row-menu';
 import {
   ThreadArchiveContext,
   type ThreadArchiveOf,
@@ -220,7 +221,7 @@ describe('ThreadEventCard', () => {
       });
     };
 
-    it('with destinations, Open chat opens in the chat window, New popup pops out and Go to thread goes to its page', () => {
+    it('with destinations, Open chat opens in the chat window, New popup pops out from the ⋯ menu and Go to thread goes to its page', async () => {
       const open = vi.fn();
       const destinations = {
         openChat: vi.fn(),
@@ -232,17 +233,20 @@ describe('ThreadEventCard', () => {
           <ThreadEventCard kind="done" runId="r-otter" title="Otter" />
         </CommandCenterThreads>,
       );
-      const labels = ['open-chat', 'popup', 'go'].map(
+      const labels = ['open-chat', 'go'].map(
         (name) =>
           el.querySelector(`[data-slot="thread-event-${name}"]`)?.textContent,
       );
-      expect(labels).toEqual(['Open chat', 'New popup', 'Go to thread']);
+      expect(labels).toEqual(['Open chat', 'Go to thread']);
 
       press(el, 'thread-event-open-chat');
       expect(destinations.openChat).toHaveBeenCalledExactlyOnceWith('r-otter');
       expect(open).not.toHaveBeenCalled();
 
-      press(el, 'thread-event-popup');
+      await pressRowMenuItem(
+        el.querySelector<HTMLElement>('[data-slot="thread-event-more"]')!,
+        'New popup',
+      );
       expect(destinations.popOut).toHaveBeenCalledExactlyOnceWith('r-otter');
       expect(destinations.goToPage).not.toHaveBeenCalled();
       expect(open).not.toHaveBeenCalled();
@@ -266,14 +270,14 @@ describe('ThreadEventCard', () => {
       expect(open).toHaveBeenCalledExactlyOnceWith('r-otter');
     });
 
-    it('draws no New popup where the view cannot pop a thread out', () => {
+    it('draws no ⋯ menu where the view cannot pop a thread out', () => {
       const el = render(
         <CommandCenterThreads
           destinations={{ openChat: vi.fn(), popOut: null, goToPage: vi.fn() }}>
           <ThreadEventCard kind="done" runId="r-otter" title="Otter" />
         </CommandCenterThreads>,
       );
-      expect(el.querySelector('[data-slot="thread-event-popup"]')).toBeNull();
+      expect(el.querySelector('[data-slot="thread-event-more"]')).toBeNull();
       expect(
         el.querySelector('[data-slot="thread-event-open-chat"]'),
       ).not.toBeNull();
@@ -290,7 +294,7 @@ describe('ThreadEventCard', () => {
       expect(
         el.querySelector('[data-slot="thread-event-open-chat"]'),
       ).toBeNull();
-      expect(el.querySelector('[data-slot="thread-event-popup"]')).toBeNull();
+      expect(el.querySelector('[data-slot="thread-event-more"]')).toBeNull();
       expect(
         el.querySelector('[data-slot="thread-event-go"]')?.textContent,
       ).toBe('Go to thread');
@@ -641,7 +645,7 @@ describe('ThreadEventCard — the manager chat footer and links', () => {
         (slot) =>
           slot === 'thread-event-archive' ||
           slot === 'thread-event-open-chat' ||
-          slot === 'thread-event-popup' ||
+          slot === 'thread-event-more' ||
           slot === 'thread-event-go' ||
           slot === 'thread-event-dismiss',
       );
@@ -661,8 +665,8 @@ describe('ThreadEventCard — the manager chat footer and links', () => {
     const el = drawDone(null);
     expect(actionSlots(el)).toEqual([
       'thread-event-open-chat',
-      'thread-event-popup',
       'thread-event-go',
+      'thread-event-more',
       'thread-event-dismiss',
       'thread-event-archive',
     ]);

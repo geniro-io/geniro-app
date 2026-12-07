@@ -5,6 +5,15 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { createPreloadStub } from '../__fixtures__/preload-stub';
 import { withVocabulary } from '../__tests__/agent-vocabulary-api';
+import {
+  findSettingRow,
+  modelChip,
+  openModelChip,
+  pageOptionTexts,
+  press,
+  settingRow,
+  valueRow,
+} from '../__tests__/model-chip';
 import type {
   AgentEffort,
   AgentModel,
@@ -75,6 +84,11 @@ function agentsApi(
     })),
   }) as unknown as DaemonApis['agents'];
 }
+
+const GPT_MODELS: AgentModel[] = [
+  { id: 'gpt-6.1-sol', label: 'GPT-6.1-Sol', source: 'cli' },
+  { id: 'gpt-6-sol', label: 'GPT-6-Sol', source: 'cli' },
+];
 
 const FAST_MODE: AgentModelParameter = {
   id: 'service_tier',
@@ -250,19 +264,20 @@ describe('TaskRunConfigRows', () => {
       },
     });
 
-    it('draws a row a card can set', async () => {
+    it('offers a parameter inside the model chip, and saves the value picked', async () => {
       const { onChange } = renderRunConfig(onCard());
       await flush();
 
-      click(button('Fast mode'));
-      click(optionNamed('On'));
+      openModelChip();
+      press(settingRow('Fast mode'));
+      press(valueRow('On'));
 
       expect(onChange).toHaveBeenCalledWith({
         modelParameters: { service_tier: 'priority' },
       });
     });
 
-    it('shows the project’s value while the card inherits its model', async () => {
+    it('shows the project’s parameter value on its row while the card inherits its model', async () => {
       renderRunConfig({
         ...onCard(),
         context: {
@@ -272,12 +287,12 @@ describe('TaskRunConfigRows', () => {
       });
       await flush();
 
-      expect(button('Fast mode').textContent).toContain('On');
-      // The group's own hint says "from the project", so no row carries a tag.
-      expect(document.querySelector('[data-slot="inherited-tag"]')).toBeNull();
+      openModelChip();
+
+      expect(settingRow('Fast mode').textContent).toContain('On');
     });
 
-    it('leaves the project’s value behind once the card picks its own model', async () => {
+    it('leaves the project’s parameter value behind once the card picks its own model', async () => {
       renderRunConfig({
         ...onCard({ model: 'gpt-6-sol' }),
         context: {
@@ -287,46 +302,80 @@ describe('TaskRunConfigRows', () => {
       });
       await flush();
 
-      expect(button('Fast mode').textContent).not.toContain('On');
+      openModelChip();
+
+      expect(settingRow('Fast mode').textContent).not.toContain('On');
     });
 
-    it('clears a card’s own settings along with its model', async () => {
+    it('a model change keeps the card’s effort and clears the parameters it owned', async () => {
       const { onChange } = renderRunConfig({
         ...onCard({
           agentKind: 'codex',
           model: 'gpt-6.1-sol',
+          effort: 'high',
           modelParameters: { service_tier: 'priority' },
         }),
         context: {
           ...onCard().context,
-          agentsApi: agentsApi(
-            [
-              { id: 'gpt-6.1-sol', label: 'GPT-6.1-Sol', source: 'cli' },
-              { id: 'gpt-6-sol', label: 'GPT-6-Sol', source: 'cli' },
-            ],
-            [],
-            [FAST_MODE],
-          ),
+          agentsApi: agentsApi(GPT_MODELS, [], [FAST_MODE]),
         },
       });
       await flush();
 
-      click(button('Model'));
-      click(optionNamed('GPT-6-Sol'));
+      openModelChip();
+      press(settingRow('Model'));
+      press(valueRow('GPT-6-Sol'));
 
-      expect(onChange).toHaveBeenCalledWith({
-        model: 'gpt-6-sol',
-        effort: null,
-        modelParameters: {},
-      });
+      const [patch] = onChange.mock.calls[0] ?? [];
+      expect(patch).toEqual({ model: 'gpt-6-sol', modelParameters: {} });
+    });
+  });
+
+  describe('a card that inherits the project’s run settings', () => {
+    const inheriting = (over: Partial<TaskDto> = {}) => ({
+      value: aTask(over),
+      context: {
+        project: {
+          target: 'codex',
+          runConfig: {
+            model: 'gpt-6.1-sol',
+            effort: 'low',
+            modelParameters: {},
+            approval: null,
+          },
+          folder: null,
+        },
+        agentsApi: agentsApi(GPT_MODELS, [
+          { id: 'low', label: 'low' },
+          { id: 'high', label: 'high' },
+        ]),
+        capabilitiesApi: capabilitiesApi(),
+      },
+    });
+
+    it('shows the project’s model on the chip, since the card names none', async () => {
+      renderRunConfig(inheriting());
+      await flush();
+
+      expect(modelChip().textContent).toContain('GPT-6.1-Sol');
+    });
+
+    it('hands the effort back to the project when “project default” is picked', async () => {
+      const { onChange } = renderRunConfig(inheriting({ effort: 'high' }));
+      await flush();
+
+      openModelChip();
+      press(settingRow('Effort'));
+      press(valueRow('project default'));
+
+      expect(onChange).toHaveBeenCalledWith({ effort: null });
     });
   });
 
   // An unread axis must not render like a CLI that genuinely offers none —
   // the composer's own rule (`model-settings-select.tsx`'s loading chip).
-  it('shows a waiting placeholder for Effort while its vocabulary is unread', () => {
-    // A pending agentsApi call, never resolved within this test — the exact
-    // window the placeholder exists for.
+  it('shows a busy readout, and no picker, while the CLI has not answered', async () => {
+    // The vocabulary is one answer: while it is unread nothing is offered.
     const pendingApi = withVocabulary({
       listAgentModels: vi.fn(() => new Promise<AgentModel[]>(() => {})),
       listAgentEfforts: vi.fn(
@@ -344,10 +393,12 @@ describe('TaskRunConfigRows', () => {
         capabilitiesApi: null,
       },
     });
+    await flush();
 
+    expect(document.querySelector('[aria-busy="true"]')).not.toBeNull();
     expect(
-      el().querySelector('[aria-label="Loading effort levels"]'),
-    ).not.toBeNull();
+      document.body.querySelector('[aria-label="Model and its settings"]'),
+    ).toBeNull();
   });
 
   it('draws no Effort row once the CLI answers with none', async () => {
@@ -361,15 +412,14 @@ describe('TaskRunConfigRows', () => {
     });
     await flush();
 
-    expect(
-      el().querySelector('[aria-label="Loading effort levels"]'),
-    ).toBeNull();
-    expect(el().querySelector('[aria-label="Reasoning effort"]')).toBeNull();
+    openModelChip();
+
+    expect(findSettingRow('Effort')).toBeNull();
   });
 
   // The Config-directory row, reusing `ConfigDirSelect` rather than a
   // second picker.
-  it('offers a Profile row when the CLI supports a config directory', async () => {
+  it('offers the profile inside the model chip, and saves Default profile as no profile', async () => {
     const { onChange } = renderRunConfig({
       value: aTask({ agentKind: 'claude', configDir: '/repo/.claude-work' }),
       context: {
@@ -380,8 +430,9 @@ describe('TaskRunConfigRows', () => {
     });
     await flush();
 
-    click(button('Config directory for this task'));
-    click(optionNamed('Default profile'));
+    openModelChip();
+    press(settingRow('Profile'));
+    press(valueRow('Default profile'));
 
     expect(onChange).toHaveBeenCalledWith({ configDir: null });
   });
@@ -419,8 +470,9 @@ describe('TaskRunConfigRows', () => {
     });
     await flush();
 
-    click(button('Config directory for this task'));
-    const rows = options().map((o) => o.textContent?.trim() ?? '');
+    openModelChip();
+    press(settingRow('Profile'));
+    const rows = pageOptionTexts();
     expect(rows.some((text) => text.includes('Claude work'))).toBe(true);
     expect(rows.some((text) => text.includes('Codex work'))).toBe(false);
     expect(rows.some((text) => text.includes('codex-recent'))).toBe(false);
@@ -444,9 +496,9 @@ describe('TaskRunConfigRows', () => {
     });
     await flush();
 
-    expect(
-      el().querySelector('[aria-label="Config directory for this task"]'),
-    ).toBeNull();
+    openModelChip();
+
+    expect(findSettingRow('Profile')).toBeNull();
   });
 });
 
@@ -670,10 +722,10 @@ describe('the Folder row', () => {
     expect(trigger.getAttribute('aria-expanded')).toBe('false');
   });
 
-  it('opens the Profile picker inside the profile the card already names', async () => {
-    const pickProjectFolder = vi.fn(async () => null);
+  it('browses for a profile folder without a starting folder, and saves the one picked', async () => {
+    const pickProjectFolder = vi.fn(async () => '/Users/me/.claude-picked');
     window.geniro = createPreloadStub({ pickProjectFolder });
-    renderRunConfig({
+    const { onChange } = renderRunConfig({
       value: aTask({ agentKind: 'claude', configDir: '/Users/me/.claude-lab' }),
       context: {
         project: noProject,
@@ -683,10 +735,14 @@ describe('the Folder row', () => {
     });
     await flush();
 
-    click(button('Config directory for this task'));
-    click(optionNamed('Choose config directory…'));
+    openModelChip();
+    press(settingRow('Profile'));
+    press(valueRow('Choose config directory…'));
     await flush();
 
-    expect(pickProjectFolder).toHaveBeenCalledWith('/Users/me/.claude-lab');
+    expect(pickProjectFolder).toHaveBeenCalledWith();
+    expect(onChange).toHaveBeenCalledWith({
+      configDir: '/Users/me/.claude-picked',
+    });
   });
 });

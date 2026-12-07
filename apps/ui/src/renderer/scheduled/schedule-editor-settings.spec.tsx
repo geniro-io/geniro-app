@@ -17,6 +17,12 @@ import { createPreloadStub } from '../__fixtures__/preload-stub';
 import { aProject } from '../__fixtures__/projects';
 import { withVocabulary } from '../__tests__/agent-vocabulary-api';
 import {
+  modelChip,
+  openModelChip,
+  settingRow,
+  valueRow,
+} from '../__tests__/model-chip';
+import {
   AgentModelSourceEnum,
   ChatApprovalMode,
   type Schedule,
@@ -80,6 +86,20 @@ const api = vi.hoisted(() => ({
   markScheduleNotified: vi.fn(),
   listScheduleFires: vi.fn(),
 }));
+/** Offers one context window for every model, as a CLI with windows does. */
+function offerContextWindows(): void {
+  Object.assign(agents, {
+    listAgentContextWindows: vi.fn(async () => ({
+      windows: [{ id: '1m', label: '1M' }],
+      unavailableReason: null,
+      unavailableKind: null,
+    })),
+  });
+  onTestFinished(() => {
+    Reflect.deleteProperty(agents, 'listAgentContextWindows');
+  });
+}
+
 const projectsApi = vi.hoisted(() => ({ listProjects: vi.fn() }));
 const teamsApi = vi.hoisted(() => ({ listTeams: vi.fn() }));
 const capabilitiesApi = vi.hoisted(() => ({ getCapabilities: vi.fn() }));
@@ -324,38 +344,6 @@ function savedDto(): SavedSchedule {
   return input.createScheduleDto;
 }
 
-function chip(): HTMLElement {
-  return must(
-    byLabel('Model and its settings'),
-    'the model and its settings chip',
-  );
-}
-
-/** The first level of the chip's panel: one row per setting. */
-function axisRow(label: string): HTMLElement {
-  const panel = document.body.querySelector<HTMLElement>('[role="listbox"]');
-  return must(
-    [...(panel?.querySelectorAll<HTMLElement>('[role="option"]') ?? [])].find(
-      (row) => row.querySelector('span')?.textContent === label,
-    ),
-    `the “${label}” setting`,
-  );
-}
-
-/** The second level, the one a setting row opened. */
-function submenuRow(label: string): HTMLElement {
-  const child =
-    document.body.querySelectorAll<HTMLElement>('[role="listbox"]')[1];
-  return must(
-    [...(child?.querySelectorAll<HTMLElement>('[role="option"]') ?? [])].find(
-      (row) =>
-        row.querySelector('[data-slot="menu-item-label"]')?.textContent ===
-        label,
-    ),
-    `“${label}” under the setting`,
-  );
-}
-
 function timeOption(list: string, text: string): HTMLElement {
   const box = must(
     document.body.querySelector<HTMLElement>(
@@ -378,12 +366,12 @@ describe('the schedule dialog: the agent that runs it', () => {
     pick('Agent or team for this schedule', 'claude');
     await settle();
 
-    press(chip());
-    press(axisRow('Model'));
-    press(submenuRow('Opus 5.5'));
+    press(modelChip());
+    press(settingRow('Model'));
+    press(valueRow('Opus 5.5'));
     await settle();
-    press(axisRow('Effort'));
-    press(submenuRow('high'));
+    press(settingRow('Effort'));
+    press(valueRow('high'));
     press(saveButton());
     await settle();
 
@@ -450,12 +438,12 @@ describe('the schedule dialog: the agent that runs it', () => {
     fillNameAndPrompt('Morning check', 'Check the build');
     pick('Agent or team for this schedule', 'claude');
     await settle();
-    press(chip());
-    press(axisRow('Model'));
-    press(submenuRow('Opus 5.5'));
+    press(modelChip());
+    press(settingRow('Model'));
+    press(valueRow('Opus 5.5'));
     await settle();
-    press(axisRow('Effort'));
-    press(submenuRow('high'));
+    press(settingRow('Effort'));
+    press(valueRow('high'));
 
     pick('Agent or team for this schedule', 'cursor-agent');
     press(saveButton());
@@ -500,31 +488,114 @@ describe('the schedule dialog: the agent that runs it', () => {
     });
   });
 
-  it('offers no context window, which a schedule does not store', async () => {
-    const windows = vi.fn(async () => ({
-      windows: [{ id: '1m', label: '1M' }],
-      unavailableReason: null,
-      unavailableKind: null,
-    }));
-    Object.assign(agents, { listAgentContextWindows: windows });
-    onTestFinished(() => {
-      Reflect.deleteProperty(agents, 'listAgentContextWindows');
-    });
+  it('offers the context window in the chip, and saves the one picked', async () => {
+    offerContextWindows();
     await openNewSchedule();
+    fillNameAndPrompt('Morning check', 'Check the build');
     pick('Agent or team for this schedule', 'claude');
     await settle();
-    press(chip());
-    press(axisRow('Model'));
-    press(submenuRow('Opus 5.5'));
+
+    openModelChip();
+    press(settingRow('Model'));
+    press(valueRow('Opus 5.5'));
+    await settle();
+    press(settingRow('Context window'));
+    press(valueRow('1M'));
+    press(saveButton());
     await settle();
 
-    expect(axisRow('Effort')).toBeTruthy();
-    const rows = [
-      ...(document.body
-        .querySelector('[role="listbox"]')
-        ?.querySelectorAll<HTMLElement>('[role="option"]') ?? []),
-    ].map((row) => row.querySelector('span')?.textContent);
-    expect(rows).not.toContain('Context window');
+    expect(savedDto().target).toMatchObject({
+      agentKind: 'claude',
+      model: 'opus',
+      contextWindow: '1m',
+    });
+  });
+
+  it('shows the window a schedule holds when it is edited, and keeps it on save', async () => {
+    offerContextWindows();
+    api.listSchedules.mockResolvedValue({
+      schedules: [
+        aSchedule({
+          target: {
+            ...aSchedule().target,
+            agentKind: 'claude',
+            model: 'opus',
+            contextWindow: '1m',
+          },
+        }),
+      ],
+    });
+    const el = await mount();
+    press(must(byLabel('Actions for Dependency check', el), 'the row actions'));
+    press(menuEntry('Edit'));
+    await settle();
+
+    openModelChip();
+    expect(settingRow('Context window').textContent).toContain('1M');
+    press(saveButton());
+    await settle();
+
+    const [input] = api.updateSchedule.mock.calls[0] as [
+      { updateScheduleDto: SavedSchedule },
+    ];
+    expect(input.updateScheduleDto.target).toMatchObject({
+      agentKind: 'claude',
+      model: 'opus',
+      contextWindow: '1m',
+    });
+  });
+
+  it('clears the window when the agent changes', async () => {
+    offerContextWindows();
+    await openNewSchedule();
+    fillNameAndPrompt('Morning check', 'Check the build');
+    pick('Agent or team for this schedule', 'claude');
+    await settle();
+    openModelChip();
+    press(settingRow('Model'));
+    press(valueRow('Opus 5.5'));
+    await settle();
+    press(settingRow('Context window'));
+    press(valueRow('1M'));
+
+    pick('Agent or team for this schedule', 'cursor-agent');
+    press(saveButton());
+    await settle();
+
+    expect(savedDto().target).toMatchObject({
+      agentKind: 'cursor-agent',
+      contextWindow: null,
+    });
+  });
+
+  it('clears the window when “Use project default” is pressed', async () => {
+    offerContextWindows();
+    await openNewSchedule();
+    fillNameAndPrompt('Morning check', 'Check the build');
+    pick('Agent or team for this schedule', 'claude');
+    await settle();
+    openModelChip();
+    press(settingRow('Model'));
+    press(valueRow('Opus 5.5'));
+    await settle();
+    press(settingRow('Context window'));
+    press(valueRow('1M'));
+
+    press(
+      must(
+        [...document.body.querySelectorAll<HTMLElement>('button')].find(
+          (button) => button.textContent === 'Use project default',
+        ),
+        'the Use project default button',
+      ),
+    );
+    press(saveButton());
+    await settle();
+
+    expect(savedDto().target).toMatchObject({
+      agentKind: null,
+      contextWindow: null,
+    });
   });
 
   it('names the model an existing schedule runs on', async () => {
@@ -544,7 +615,7 @@ describe('the schedule dialog: the agent that runs it', () => {
     press(menuEntry('Edit'));
     await settle();
 
-    expect(chip().textContent).toContain('Opus 5.5');
+    expect(modelChip().textContent).toContain('Opus 5.5');
   });
 });
 
@@ -647,9 +718,9 @@ describe('the schedule dialog: the approval when who runs it changes', () => {
     fillNameAndPrompt('Morning check', 'Check the build');
     pick('Agent or team for this schedule', 'claude');
     await settle();
-    press(chip());
-    press(axisRow('Model'));
-    press(submenuRow('Opus 5.5'));
+    press(modelChip());
+    press(settingRow('Model'));
+    press(valueRow('Opus 5.5'));
     await settle();
 
     press(

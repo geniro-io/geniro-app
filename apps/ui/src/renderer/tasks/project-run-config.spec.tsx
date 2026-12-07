@@ -5,6 +5,14 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { createPreloadStub } from '../__fixtures__/preload-stub';
 import { withVocabulary } from '../__tests__/agent-vocabulary-api';
+import {
+  findSettingRow,
+  openModelChip,
+  pageOptionTexts,
+  press,
+  settingRow,
+  valueRow,
+} from '../__tests__/model-chip';
 import type {
   AgentContextWindow,
   AgentEffort,
@@ -214,26 +222,36 @@ describe('ProjectRunConfig', () => {
     });
   });
 
-  it('picking a model drops the effort, window and parameters chosen under the old one', async () => {
+  it('picking a model drops the window and parameters chosen under the old one, and keeps the effort', async () => {
     const { onUpdate } = render({
-      project: aProject({ agentKind: 'claude' }),
-      agentsApi: agentsApi([{ id: 'opus', label: 'Opus', source: 'cli' }]),
+      project: aProject({
+        agentKind: 'claude',
+        model: 'sonnet',
+        effort: 'high',
+        contextWindow: '1m',
+        modelParameters: { thinking: 'on' },
+      }),
+      agentsApi: agentsApi([
+        { id: 'sonnet', label: 'Sonnet', source: 'cli' },
+        { id: 'opus', label: 'Opus', source: 'cli' },
+      ]),
       capabilitiesApi: capabilitiesApi(),
     });
     await flush();
 
-    click(button('Model'));
-    click(optionNamed('Opus'));
+    openModelChip();
+    press(settingRow('Model'));
+    press(valueRow('Opus'));
 
-    expect(onUpdate).toHaveBeenCalledWith({
+    const [patch] = onUpdate.mock.calls[0] ?? [];
+    expect(patch).toEqual({
       model: 'opus',
-      effort: null,
       contextWindow: null,
       modelParameters: null,
     });
   });
 
-  it('writes the context window picked on its Context row', async () => {
+  it('writes the context window picked in the model chip', async () => {
     const { onUpdate } = render({
       project: aProject({ agentKind: 'claude', model: 'opus' }),
       agentsApi: agentsApi(
@@ -245,8 +263,9 @@ describe('ProjectRunConfig', () => {
     });
     await flush();
 
-    click(button('Context window'));
-    click(optionNamed('1M'));
+    openModelChip();
+    press(settingRow('Context window'));
+    press(valueRow('1M'));
 
     expect(onUpdate).toHaveBeenCalledWith({ contextWindow: '1m' });
   });
@@ -278,8 +297,9 @@ describe('ProjectRunConfig', () => {
     });
     await flush();
 
-    click(button('Fast mode'));
-    click(optionNamed('On'));
+    openModelChip();
+    press(settingRow('Fast mode'));
+    press(valueRow('On'));
 
     expect(onUpdate).toHaveBeenCalledWith({
       modelParameters: { thinking: 'on', fast: 'on' },
@@ -355,8 +375,9 @@ describe('ProjectRunConfig', () => {
     });
     await flush();
 
-    click(button('Config directory for this project'));
-    click(optionNamed('Default profile'));
+    openModelChip();
+    press(settingRow('Profile'));
+    press(valueRow('Default profile'));
 
     expect(onUpdate).toHaveBeenCalledWith({ configDir: null });
   });
@@ -391,8 +412,9 @@ describe('ProjectRunConfig', () => {
     });
     await flush();
 
-    click(button('Config directory for this project'));
-    const rows = options().map((o) => o.textContent?.trim() ?? '');
+    openModelChip();
+    press(settingRow('Profile'));
+    const rows = pageOptionTexts();
     expect(rows.some((text) => text.includes('Claude work'))).toBe(true);
     expect(rows.some((text) => text.includes('Codex work'))).toBe(false);
     expect(rows.some((text) => text.includes('codex-recent'))).toBe(false);
@@ -413,9 +435,9 @@ describe('ProjectRunConfig', () => {
     });
     await flush();
 
-    expect(
-      el().querySelector('[aria-label="Config directory for this project"]'),
-    ).toBeNull();
+    openModelChip();
+
+    expect(findSettingRow('Profile')).toBeNull();
   });
 
   // The panel is mounted in the board header whenever a project is open,

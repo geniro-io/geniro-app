@@ -31,6 +31,7 @@ function launchAt(url: string, revision = 'rev-1'): McpServerLaunch {
   return {
     id: ID,
     revision,
+    definition: 'file-1',
     key: revision,
     remote: { url, transport: 'streamable-http', headers: {} },
   };
@@ -182,6 +183,7 @@ describe('McpClientPool — aborted calls, transports and lifetime', () => {
       {
         id: ID,
         revision: 'rev-1',
+        definition: 'file-1',
         key: 'auto',
         remote: { url: legacy.url, transport: 'auto', headers: {} },
       },
@@ -204,6 +206,7 @@ describe('McpClientPool — aborted calls, transports and lifetime', () => {
         {
           id: ID,
           revision: 'rev-1',
+          definition: 'file-1',
           key: 'strict',
           remote: {
             url: legacy.url,
@@ -229,6 +232,7 @@ describe('McpClientPool — aborted calls, transports and lifetime', () => {
       {
         id: ID,
         revision: 'rev-1',
+        definition: 'file-1',
         key: 'auto-refused',
         remote: {
           url: `http://127.0.0.1:${port}/mcp`,
@@ -256,6 +260,7 @@ describe('McpClientPool — aborted calls, transports and lifetime', () => {
       {
         id: ID,
         revision: 'rev-1',
+        definition: 'file-1',
         key: 'auto-silent',
         remote: { url: silent.url, transport: 'auto', headers: {} },
       },
@@ -289,6 +294,7 @@ describe('McpClientPool — aborted calls, transports and lifetime', () => {
       const launch: McpServerLaunch = {
         id: ID,
         revision: 'rev-1',
+        definition: 'file-1',
         key: 'stdio',
         command: {
           id: ID,

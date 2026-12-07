@@ -103,6 +103,7 @@ export class FakeMcpGateway {
     runId: string,
     memberId: string,
     name: string,
+    _kind: string | null,
     list: (client: Client) => Promise<T>,
     _empty: T,
     waitMs?: number,

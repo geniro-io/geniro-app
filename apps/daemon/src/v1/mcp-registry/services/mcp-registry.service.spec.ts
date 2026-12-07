@@ -30,6 +30,7 @@ import type { ProjectDao } from '../../projects/dao/project.dao';
 import { ProjectEventBus } from '../../projects/services/project-events.bus';
 import type { ProjectsService } from '../../projects/services/projects.service';
 import { startLoopbackMcpServer } from '../__tests__/loopback-mcp-server';
+import { tempListsStore } from '../__tests__/mcp-registry-fixtures';
 import {
   McpServerFileSchema,
   type McpServerInput,
@@ -145,6 +146,7 @@ function harness(
     projectsService,
     events,
     oauth,
+    tempListsStore(),
   );
   runtime.onModuleInit();
   const checks = vi.spyOn(runtime, 'check');

@@ -20,7 +20,11 @@ import {
   startLoopbackMcpServer,
   startSilentServer,
 } from '../__tests__/loopback-mcp-server';
-import { putServer } from '../__tests__/mcp-registry-fixtures';
+import {
+  putServer,
+  rewriteServer,
+  tempListsStore,
+} from '../__tests__/mcp-registry-fixtures';
 import { McpClientPool } from './mcp-client-pool.service';
 import {
   McpGatewayService,
@@ -29,6 +33,7 @@ import {
 import { McpOAuthService } from './mcp-oauth.service';
 import { McpRegistryEventBus } from './mcp-registry-events.bus';
 import { McpSecretsService } from './mcp-secrets.service';
+import type { McpServerListsStore } from './mcp-server-lists.store';
 import { McpServerProcesses } from './mcp-server-processes.service';
 import { McpServerRuntime } from './mcp-server-runtime.service';
 import { McpServerStoreService } from './mcp-server-store.service';
@@ -68,11 +73,19 @@ interface Harness {
   gateway: McpGatewayService;
   directory: McpGatewayDirectory;
   runtime: McpServerRuntime;
+  lists: McpServerListsStore;
   disabled: Map<string, string[]>;
 }
 
-/** The gateway over a real store, real Keychain-backed secrets and a real client pool. */
-function harness(folders: Record<string, string> = {}): Harness {
+/**
+ * The gateway over a real store, real Keychain-backed secrets and a real client
+ * pool; `launch` hands a second harness the first one's data folder, as a
+ * daemon started again finds it.
+ */
+function harness(
+  folders: Record<string, string> = {},
+  launch?: { root: string; lists: string },
+): Harness {
   const disabled = new Map<string, string[]>();
   const projects = {
     get: (id: string) =>
@@ -86,9 +99,10 @@ function harness(folders: Record<string, string> = {}): Harness {
   } as unknown as ProjectsService;
   const events = new McpRegistryEventBus();
   const store = new McpServerStoreService(
-    { root: tempDir('mcp-gateway-root-') },
+    { root: launch?.root ?? tempDir('mcp-gateway-root-') },
     events,
   );
+  const lists = tempListsStore(launch?.lists);
   const pool = new McpClientPool(
     new McpServerProcesses(),
     { idleMinutes: 60 } as AgentSessionRegistry,
@@ -105,11 +119,12 @@ function harness(folders: Record<string, string> = {}): Harness {
     new McpOAuthService(store, secrets, events, {
       port: 47615,
     } as RuntimeInfo),
+    lists,
   );
   const directory = new McpGatewayDirectory();
   const gateway = new McpGatewayService(directory, store, runtime, projects);
   gateway.onModuleInit();
-  return { pool, store, gateway, directory, runtime, disabled };
+  return { pool, store, gateway, directory, runtime, lists, disabled };
 }
 
 function turnOf(
@@ -586,12 +601,14 @@ describe('McpGatewayService.tools', () => {
       transport: 'streamable-http',
     });
     await h.gateway.forTurn(turnOf());
+    h.gateway.firstListWaitMs = 0;
     const started = Date.now();
 
     const listed = await h.gateway.list(
       'run-1',
       'member-1',
       'linear',
+      'prompts',
       (client) => client.listPrompts(),
       { prompts: [] },
       200,
@@ -616,11 +633,174 @@ describe('McpGatewayService.tools', () => {
       'run-1',
       'member-1',
       'linear',
+      null,
       async (client) => (await client.listTools()).tools.map((t) => t.name),
       [] as string[],
     );
 
     expect(listed).toEqual({ value: ['echo'] });
+  });
+
+  it('answers a slow server with the lists it gave before the daemon started again', async () => {
+    const offers = { tools: ['echo', 'add'], prompts: ['brief'], delayMs: 0 };
+    const live = await serve(offers);
+    const launch = {
+      root: tempDir('mcp-gateway-root-'),
+      lists: tempDir('mcp-gateway-lists-'),
+    };
+    const before = harness({}, launch);
+    await putServer(before.store, null, 'linear', {
+      kind: 'remote',
+      url: live.url,
+      transport: 'streamable-http',
+    });
+    await before.gateway.forTurn(turnOf());
+    const toolsOf = (h: Harness) =>
+      h.gateway.tools(
+        'run-1',
+        'member-1',
+        'linear',
+        async (client) => (await client.listTools()).tools,
+        200,
+      );
+    const promptsOf = (h: Harness) =>
+      h.gateway.list(
+        'run-1',
+        'member-1',
+        'linear',
+        'prompts',
+        (client) => client.listPrompts(),
+        { prompts: [] },
+        200,
+      );
+    await toolsOf(before);
+    await promptsOf(before);
+    await before.lists.flushed();
+
+    offers.delayMs = 3_000;
+    const after = harness({}, launch);
+    await after.gateway.forTurn(turnOf());
+    const started = Date.now();
+
+    expect((await toolsOf(after))?.value.map((tool) => tool.name)).toEqual([
+      'echo',
+      'add',
+    ]);
+    expect(
+      (await promptsOf(after))?.value.prompts.map((prompt) => prompt.name),
+    ).toEqual(['brief']);
+    expect(Date.now() - started).toBeLessThan(1_000);
+  });
+
+  it('waits past the usual wait for a server it knows no list of, so its first list is not empty', async () => {
+    const live = await serve({ tools: ['echo'], delayMs: 400 });
+    const h = harness();
+    h.gateway.firstListWaitMs = 5_000;
+    await putServer(h.store, null, 'linear', {
+      kind: 'remote',
+      url: live.url,
+      transport: 'streamable-http',
+    });
+    await h.gateway.forTurn(turnOf());
+
+    const listed = await h.gateway.tools(
+      'run-1',
+      'member-1',
+      'linear',
+      async (client) => (await client.listTools()).tools,
+      200,
+    );
+
+    expect(listed?.value.map((tool) => tool.name)).toEqual(['echo']);
+  });
+
+  it('gives a server it knows no list of its long wait only once', async () => {
+    const live = await serve({ tools: ['echo'], delayMs: 3_000 });
+    const h = harness();
+    h.gateway.firstListWaitMs = 300;
+    await putServer(h.store, null, 'linear', {
+      kind: 'remote',
+      url: live.url,
+      transport: 'streamable-http',
+    });
+    await h.gateway.forTurn(turnOf());
+    const list = () =>
+      h.gateway.tools(
+        'run-1',
+        'member-1',
+        'linear',
+        async (client) => (await client.listTools()).tools,
+        100,
+      );
+    const first = Date.now();
+    expect(await list()).toEqual({ value: [] });
+    expect(Date.now() - first).toBeGreaterThanOrEqual(250);
+
+    const second = Date.now();
+    expect(await list()).toEqual({ value: [] });
+    expect(Date.now() - second).toBeLessThan(250);
+  });
+
+  it('serves no list a server gave under a file that has changed since', async () => {
+    const live = await serve({ tools: ['echo'], delayMs: 0 });
+    const h = harness();
+    await putServer(h.store, null, 'linear', {
+      kind: 'remote',
+      url: live.url,
+      transport: 'streamable-http',
+    });
+    await h.gateway.forTurn(turnOf());
+    const list = () =>
+      h.gateway.tools(
+        'run-1',
+        'member-1',
+        'linear',
+        async (client) => (await client.listTools()).tools,
+        0,
+      );
+    await list();
+    await vi.waitFor(async () =>
+      expect((await list())?.value.map((tool) => tool.name)).toEqual(['echo']),
+    );
+
+    await rewriteServer(h.store, null, 'linear', {
+      kind: 'remote',
+      url: live.url,
+      transport: 'sse',
+    });
+    await h.gateway.forTurn(turnOf());
+
+    expect(await list()).toEqual({ value: [] });
+  });
+
+  it('still runs a tool in code mode on a server whose list came too late to show', async () => {
+    const offers = { tools: ['echo'], delayMs: 300 };
+    const live = await serve(offers);
+    const h = harness();
+    await putServer(h.store, null, 'linear', {
+      kind: 'remote',
+      url: live.url,
+      transport: 'streamable-http',
+    });
+    await h.gateway.forTurn(turnOf());
+
+    expect(
+      await h.gateway.tools(
+        'run-1',
+        'member-1',
+        'linear',
+        async (client) => (await client.listTools()).tools,
+        0,
+      ),
+    ).toEqual({ value: [] });
+    const called = await h.gateway.use(
+      'run-1',
+      'member-1',
+      'linear',
+      (client) => client.callTool({ name: 'echo', arguments: {} }),
+    );
+
+    expect(called?.value.content).toEqual([{ type: 'text', text: 'echo' }]);
   });
 });
 

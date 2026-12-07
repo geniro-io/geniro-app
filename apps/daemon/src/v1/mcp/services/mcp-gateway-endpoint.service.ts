@@ -28,6 +28,7 @@ import {
   McpGatewayService,
   McpServerUnreachableError,
 } from '../../mcp-registry/services/mcp-gateway.service';
+import type { McpListKind } from '../../mcp-registry/services/mcp-server-lists.store';
 import { closeQuietly } from '../../teams/utils/close-quietly';
 import {
   allTools,
@@ -147,9 +148,17 @@ export class McpGatewayEndpointService {
 
     const waitMs = listsTools ? undefined : 0;
     const quick =
-      <T>(empty: T) =>
+      <T>(kind: McpListKind, cursor: string | undefined, empty: T) =>
       (work: (client: Client) => Promise<T>) =>
-        this.gateway.list(runId, memberId, name, work, empty, waitMs);
+        this.gateway.list(
+          runId,
+          memberId,
+          name,
+          cursor === undefined ? kind : null,
+          work,
+          empty,
+          waitMs,
+        );
     server.setRequestHandler(ListToolsRequestSchema, async () => {
       // In code mode the list is hidden, so the CLI gets its empty answer at
       // once; the listing still runs behind it and records the server as
@@ -200,7 +209,9 @@ export class McpGatewayEndpointService {
           offers(client, 'prompts')
             ? client.listPrompts(request.params)
             : { prompts: [] },
-        quick<ListPromptsResult>({ prompts: [] }),
+        quick<ListPromptsResult>('prompts', request.params?.cursor, {
+          prompts: [],
+        }),
       ),
     );
     server.setRequestHandler(GetPromptRequestSchema, (request) =>
@@ -212,7 +223,9 @@ export class McpGatewayEndpointService {
           offers(client, 'resources')
             ? client.listResources(request.params)
             : { resources: [] },
-        quick<ListResourcesResult>({ resources: [] }),
+        quick<ListResourcesResult>('resources', request.params?.cursor, {
+          resources: [],
+        }),
       ),
     );
     server.setRequestHandler(ListResourceTemplatesRequestSchema, (request) =>
@@ -221,7 +234,11 @@ export class McpGatewayEndpointService {
           offers(client, 'resources')
             ? client.listResourceTemplates(request.params)
             : { resourceTemplates: [] },
-        quick<ListResourceTemplatesResult>({ resourceTemplates: [] }),
+        quick<ListResourceTemplatesResult>(
+          'resourceTemplates',
+          request.params?.cursor,
+          { resourceTemplates: [] },
+        ),
       ),
     );
     server.setRequestHandler(ReadResourceRequestSchema, (request) =>

@@ -17,6 +17,7 @@ import { McpOAuthService } from './services/mcp-oauth.service';
 import { McpRegistryService } from './services/mcp-registry.service';
 import { McpRegistryEventBus } from './services/mcp-registry-events.bus';
 import { McpSecretsService } from './services/mcp-secrets.service';
+import { McpServerListsStore } from './services/mcp-server-lists.store';
 import { McpServerProcesses } from './services/mcp-server-processes.service';
 import { McpServerRuntime } from './services/mcp-server-runtime.service';
 import { McpServerStoreService } from './services/mcp-server-store.service';
@@ -53,6 +54,10 @@ import { McpServerStoreService } from './services/mcp-server-store.service';
     McpServerProcesses,
     McpClientPool,
     McpOAuthService,
+    {
+      provide: McpServerListsStore,
+      useFactory: () => new McpServerListsStore(),
+    },
     McpServerRuntime,
     McpRegistryService,
     McpGatewayService,

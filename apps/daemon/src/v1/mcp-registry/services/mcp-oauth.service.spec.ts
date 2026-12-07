@@ -25,7 +25,11 @@ import {
   type FakeOAuthServer,
   startFakeOAuthServer,
 } from '../__tests__/fake-oauth-server';
-import { putServer, rewriteServer } from '../__tests__/mcp-registry-fixtures';
+import {
+  putServer,
+  rewriteServer,
+  tempListsStore,
+} from '../__tests__/mcp-registry-fixtures';
 import { McpClientPool } from './mcp-client-pool.service';
 import { McpDiscoveryService } from './mcp-discovery.service';
 import { McpGatewayService } from './mcp-gateway.service';
@@ -82,6 +86,7 @@ function harness(): Harness {
     projects,
     events,
     oauth,
+    tempListsStore(),
   );
   runtime.onModuleInit();
   const discovery = new McpDiscoveryService(

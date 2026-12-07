@@ -343,6 +343,32 @@ describe('McpRegistrySettings', () => {
     expect(text).not.toContain('Switch off in');
   });
 
+  it('says a key server refused its key, without promising a sign-in', async () => {
+    api.listMcpRegistryServers.mockResolvedValue(
+      listOf(
+        aServer({
+          id: 'global/billing',
+          name: 'billing',
+          signIn: 'header_key',
+          status: 'needs_sign_in',
+          detail: 'The server rejected its key. Check it in Details.',
+          secretNames: { env: [], headers: ['Authorization'] },
+          toolCount: null,
+        }),
+      ),
+    );
+    await renderPage();
+
+    const card = cardOf('billing');
+    expect(card.textContent).toContain('Key refused');
+    expect(card.textContent).toContain(
+      'The server rejected its key. Check it in Details.',
+    );
+    expect(card.textContent).not.toContain('Needs sign-in');
+    expect(buttonIn(card, 'Sign in')).toBeUndefined();
+    expect(card.querySelector('[data-tone="bad"]')).not.toBeNull();
+  });
+
   it('copies a moved server’s key into the Keychain, busy until the daemon answers', async () => {
     const answer = deferred<McpRegistryServer>();
     api.copyMcpRegistryServerSecrets.mockReturnValue(answer.promise);

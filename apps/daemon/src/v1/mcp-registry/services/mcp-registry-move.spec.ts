@@ -27,6 +27,7 @@ import {
   type LoopbackMcpServer,
   startLoopbackMcpServer,
 } from '../__tests__/loopback-mcp-server';
+import { tempListsStore } from '../__tests__/mcp-registry-fixtures';
 import { McpClientPool } from './mcp-client-pool.service';
 import { McpDiscoveryService } from './mcp-discovery.service';
 import { McpGatewayService } from './mcp-gateway.service';
@@ -86,6 +87,7 @@ function harness(
     projects,
     events,
     oauth,
+    tempListsStore(),
   );
   runtime.onModuleInit();
   const discovery = new McpDiscoveryService(

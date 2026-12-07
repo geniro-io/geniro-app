@@ -11,13 +11,18 @@ import {
 import { tempDir } from '../../agents/__tests__/temp-dir';
 import type { AgentSessionRegistry } from '../../agents/services/agent-session.registry';
 import type { ProjectsService } from '../../projects/services/projects.service';
+import { startFakeOAuthServer } from '../__tests__/fake-oauth-server';
 import {
   freePort,
   type LoopbackMcpOffers,
   type LoopbackMcpServer,
   startLoopbackMcpServer,
 } from '../__tests__/loopback-mcp-server';
-import { putServer, rewriteServer } from '../__tests__/mcp-registry-fixtures';
+import {
+  putServer,
+  rewriteServer,
+  tempListsStore,
+} from '../__tests__/mcp-registry-fixtures';
 import type { McpRegistryChangedEvent } from '../mcp-registry.types';
 import { McpClientPool } from './mcp-client-pool.service';
 import { McpOAuthService } from './mcp-oauth.service';
@@ -89,6 +94,7 @@ function harness(folders: Record<string, string> = {}): Harness {
     new McpOAuthService(store, secrets, events, {
       port: 47615,
     } as RuntimeInfo),
+    tempListsStore(),
   );
   runtime.onModuleInit();
   runtimes.push(runtime);
@@ -198,6 +204,32 @@ describe('McpServerRuntime.stateOf', () => {
     expect(await stateOf(h, null, 'oauth')).toMatchObject({
       status: 'needs_sign_in',
     });
+  });
+
+  it('says plainly that the server rejected its key, with no sign-in to offer', async () => {
+    const h = harness();
+    const guarded = await startFakeOAuthServer();
+    try {
+      await putServer(h.store, null, 'keyed', {
+        kind: 'remote',
+        url: guarded.mcpUrl,
+        transport: 'streamable-http',
+        auth: 'key',
+        headers: { Authorization: { secret: true } },
+      });
+      await h.secrets.putSecrets(mcpServerId(null, 'keyed'), {
+        headers: { Authorization: 'Bearer wrong' },
+      });
+
+      await h.runtime.check(null, 'keyed');
+
+      expect(await stateOf(h, null, 'keyed')).toMatchObject({
+        status: 'needs_sign_in',
+        detail: 'The server rejected its key. Check it in Details.',
+      });
+    } finally {
+      await guarded.close();
+    }
   });
 
   it('reports not_checked for an approved server nothing has reached yet', async () => {
@@ -503,5 +535,20 @@ describe('McpServerRuntime.forget', () => {
       status: 'not_checked',
       inventory: null,
     });
+  });
+
+  it('drops the lists it kept of the server', async () => {
+    const h = harness();
+    await putServer(h.store, null, 'forgotten', {
+      kind: 'remote',
+      url: URL_A,
+      transport: 'streamable-http',
+    });
+    const launch = await h.runtime.launch(null, 'forgotten', '/work/app');
+    h.runtime.rememberList(launch, 'tools', [{ name: 'echo' }]);
+
+    h.runtime.forget(mcpServerId(null, 'forgotten'));
+
+    expect(h.runtime.knownList(launch, 'tools')).toBeNull();
   });
 });

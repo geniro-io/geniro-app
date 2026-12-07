@@ -18,6 +18,7 @@ import {
   type McpServerLaunch,
   serverUnreachable,
 } from './mcp-client-pool.service';
+import type { McpListKind } from './mcp-server-lists.store';
 import {
   isOfferedStatus,
   McpServerRuntime,
@@ -48,8 +49,14 @@ interface Offered {
   servers: Map<string, string | null>;
 }
 
-/** How long a CLI's tools/list waits on the server before it gets the list known last. */
+/** How long a CLI's list waits on a server before it gets the list known last. */
 export const MCP_LIST_WAIT_MS = 1_500;
+
+/**
+ * How long the lists of a server Geniro knows none of may take: one window per
+ * server file and launch, shared by every list asked within it.
+ */
+export const MCP_FIRST_LIST_WAIT_MS = 10_000;
 
 const LATE = Symbol('late');
 
@@ -64,6 +71,8 @@ const OFFERED_LIMIT = 500;
 @Injectable()
 export class McpGatewayService implements McpGatewayProvider, OnModuleInit {
   private readonly offered = new Map<string, Offered>();
+  private readonly firstWaits = new Map<string, number>();
+  firstListWaitMs = MCP_FIRST_LIST_WAIT_MS;
 
   constructor(
     private readonly directory: McpGatewayDirectory,
@@ -158,12 +167,13 @@ export class McpGatewayService implements McpGatewayProvider, OnModuleInit {
 
   /**
    * The tools of an offered server, listed by `list` when it answers within
-   * `waitMs`. A server that answers later, cannot be reached, or failed its
-   * last connection gets the list it gave last — empty when it never gave
-   * one — at once, and the listing goes on behind the answer, so a slow server
-   * never holds a CLI's start. A call to a tool of a server that stopped
-   * answering is answered with the reason. Null when the turn was not
-   * offered it.
+   * `waitMs` — or within {@link MCP_FIRST_LIST_WAIT_MS} once, when Geniro
+   * knows no list of it. A server that answers later, cannot be reached, or
+   * failed its last connection gets the list it gave last, across launches —
+   * empty when it never gave one — at once, and the listing goes on behind the
+   * answer, so a slow server never holds a CLI's start for long. A call to a
+   * tool of a server that stopped answering is answered with the reason. Null
+   * when the turn was not offered it.
    */
   tools(
     runId: string,
@@ -172,47 +182,46 @@ export class McpGatewayService implements McpGatewayProvider, OnModuleInit {
     list: (client: Client) => Promise<Tool[]>,
     waitMs = MCP_LIST_WAIT_MS,
   ): Promise<{ value: Tool[] } | null> {
-    return this.listed(runId, memberId, name, list, waitMs, {
-      known: (launch) => this.runtime.knownTools(launch) ?? [],
-      remember: (launch, tools) => this.runtime.rememberTools(launch, tools),
-    });
+    return this.listed(runId, memberId, name, 'tools', list, [], waitMs);
   }
 
   /**
    * Any other list a CLI asks for while it starts (prompts, resources), on the
-   * same terms as {@link tools}, with `empty` in place of a list known last.
+   * same terms as {@link tools}; `kind` null (a later page) is never kept, and
+   * `empty` stands in for a list never given.
    */
   list<T>(
     runId: string,
     memberId: string,
     name: string,
+    kind: McpListKind | null,
     list: (client: Client) => Promise<T>,
     empty: T,
     waitMs = MCP_LIST_WAIT_MS,
   ): Promise<{ value: T } | null> {
-    return this.listed(runId, memberId, name, list, waitMs, {
-      known: () => empty,
-    });
+    return this.listed(runId, memberId, name, kind, list, empty, waitMs);
   }
 
   private async listed<T>(
     runId: string,
     memberId: string,
     name: string,
+    kind: McpListKind | null,
     list: (client: Client) => Promise<T>,
+    empty: T,
     waitMs: number,
-    last: {
-      known: (launch: McpServerLaunch) => T;
-      remember?: (launch: McpServerLaunch, value: T) => void;
-    },
   ): Promise<{ value: T } | null> {
     const launch = await this.launchFor(runId, memberId, name);
     if (launch === null) {
       return null;
     }
-    const known = (): { value: T } => ({ value: last.known(launch) });
+    const last =
+      kind === null ? null : (this.runtime.knownList(launch, kind) as T | null);
+    const known = (): { value: T } => ({ value: last ?? empty });
     const listing = this.reach(name, launch, list).then((value) => {
-      last.remember?.(launch, value);
+      if (kind !== null) {
+        this.runtime.rememberList(launch, kind, value);
+      }
       return value;
     });
     // The pool records how the listing went; nobody waits on it past here.
@@ -223,9 +232,10 @@ export class McpGatewayService implements McpGatewayProvider, OnModuleInit {
       behind();
       return known();
     }
+    const wait = last === null ? this.firstWait(launch, waitMs) : waitMs;
     let timer: NodeJS.Timeout | undefined;
     const late = new Promise<typeof LATE>((resolve) => {
-      timer = setTimeout(() => resolve(LATE), waitMs);
+      timer = setTimeout(() => resolve(LATE), wait);
     });
     try {
       const value = await Promise.race([listing, late]);
@@ -242,6 +252,18 @@ export class McpGatewayService implements McpGatewayProvider, OnModuleInit {
     } finally {
       clearTimeout(timer);
     }
+  }
+
+  /** What is left of this server's one long window, and never less than `waitMs`. */
+  private firstWait(launch: McpServerLaunch, waitMs: number): number {
+    const key = `${launch.id}\u0000${launch.definition}`;
+    const now = Date.now();
+    let deadline = this.firstWaits.get(key);
+    if (deadline === undefined) {
+      deadline = now + this.firstListWaitMs;
+      this.firstWaits.set(key, deadline);
+    }
+    return Math.max(deadline - now, waitMs);
   }
 
   private async launchFor(

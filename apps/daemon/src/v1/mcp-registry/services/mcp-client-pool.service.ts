@@ -34,6 +34,8 @@ export interface McpServerLaunch {
   id: string;
   /** Changes with the server's file and secret values: an outcome holds only for its revision. */
   revision: string;
+  /** Changes with the server's file alone. */
+  definition: string;
   /** Changes whenever anything below changes, so a stale client is never reused. */
   key: string;
   remote?: {

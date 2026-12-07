@@ -95,9 +95,30 @@ export function movedFromLabel(movedFrom: readonly { cli: string }[]): string {
   return clis.length === 0 ? '' : `Moved from ${clis.join(' and ')}`;
 }
 
+/** A server that answered 401 to the key it was given, with no sign-in of its own to offer. */
+export function keyRefused(
+  server: Pick<McpRegistryServer, 'status'> &
+    Partial<Pick<McpRegistryServer, 'kind' | 'signIn' | 'secretNames'>>,
+): boolean {
+  const { kind, signIn, secretNames } = server;
+  return (
+    server.status === 'needs_sign_in' &&
+    kind !== undefined &&
+    signIn !== undefined &&
+    secretNames !== undefined &&
+    !signsIn({ kind, signIn, status: server.status }) &&
+    secretNames.env.length + secretNames.headers.length > 0
+  );
+}
+
 export function registryStatus(
   server: Pick<McpRegistryServer, 'status' | 'toolCount'> &
-    Partial<Pick<McpRegistryServer, 'secretsMissing'>>,
+    Partial<
+      Pick<
+        McpRegistryServer,
+        'secretsMissing' | 'kind' | 'signIn' | 'secretNames'
+      >
+    >,
 ): { tone: StatusTone; word: string } {
   switch (server.status) {
     case 'ready': {
@@ -105,7 +126,17 @@ export function registryStatus(
       return { tone: 'ok', word: tools === '' ? 'Ready' : `Ready · ${tools}` };
     }
     case 'needs_sign_in':
-      return { tone: 'warn', word: 'Needs sign-in' };
+      return keyRefused(server)
+        ? {
+            tone: 'bad',
+            word:
+              (server.secretNames?.env.length ?? 0) +
+                (server.secretNames?.headers.length ?? 0) >
+              1
+                ? 'Keys refused'
+                : 'Key refused',
+          }
+        : { tone: 'warn', word: 'Needs sign-in' };
     case 'keys_missing':
       return {
         tone: 'warn',

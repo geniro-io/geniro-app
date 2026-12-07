@@ -2,7 +2,6 @@ import { createHash } from 'node:crypto';
 import { homedir } from 'node:os';
 
 import type { Client } from '@modelcontextprotocol/sdk/client/index.js';
-import type { Tool } from '@modelcontextprotocol/sdk/types.js';
 import {
   Injectable,
   type OnModuleDestroy,
@@ -27,6 +26,10 @@ import {
 import { McpOAuthService } from './mcp-oauth.service';
 import { McpRegistryEventBus } from './mcp-registry-events.bus';
 import { McpSecretsService } from './mcp-secrets.service';
+import {
+  type McpListKind,
+  McpServerListsStore,
+} from './mcp-server-lists.store';
 import {
   mcpServerId,
   McpServerStoreService,
@@ -83,10 +86,6 @@ export class McpServerRuntime implements OnModuleInit, OnModuleDestroy {
     string,
     { revision: string; inventory: McpServerInventory }
   >();
-  private readonly toolLists = new Map<
-    string,
-    { revision: string; tools: Tool[] }
-  >();
   private readonly checks = new Map<string, Promise<void>>();
   private readonly bundles = new Map<
     string,
@@ -103,6 +102,7 @@ export class McpServerRuntime implements OnModuleInit, OnModuleDestroy {
     private readonly projects: ProjectsService,
     private readonly events: McpRegistryEventBus,
     private readonly oauth: McpOAuthService,
+    private readonly lists: McpServerListsStore,
   ) {}
 
   onModuleInit(): void {
@@ -175,9 +175,15 @@ export class McpServerRuntime implements OnModuleInit, OnModuleDestroy {
         : null;
     if (current?.unauthorized === true) {
       if (server.auth !== 'oauth') {
+        const keys = secretNamesOf(server);
+        const count = keys.env.length + keys.headers.length;
         return this.state(
           'needs_sign_in',
-          'The server asks for a sign-in',
+          count === 0
+            ? 'The server asks for a sign-in'
+            : count === 1
+              ? 'The server rejected its key. Check it in Details.'
+              : 'The server rejected its keys. Check them in Details.',
           [],
           current,
           null,
@@ -248,6 +254,7 @@ export class McpServerRuntime implements OnModuleInit, OnModuleDestroy {
       return {
         id,
         revision,
+        definition: stored.hash,
         key,
         remote: {
           url: server.url ?? '',
@@ -259,6 +266,7 @@ export class McpServerRuntime implements OnModuleInit, OnModuleDestroy {
     return {
       id,
       revision,
+      definition: stored.hash,
       key: `${revision}\u0000${folder}`,
       command: {
         id,
@@ -277,9 +285,13 @@ export class McpServerRuntime implements OnModuleInit, OnModuleDestroy {
     return this.pool.use(launch, work);
   }
 
-  /** The tools a server last listed, kept for when it stops answering. */
-  rememberTools(launch: McpServerLaunch, tools: Tool[]): void {
-    this.toolLists.set(launch.id, { revision: launch.revision, tools });
+  /** A list the server gave, kept across launches for when it is slow or stops answering. */
+  rememberList(
+    launch: McpServerLaunch,
+    kind: McpListKind,
+    value: unknown,
+  ): void {
+    this.lists.remember(launch.id, launch.definition, kind, value);
   }
 
   /** The last connection to this file and these keys failed. */
@@ -288,10 +300,9 @@ export class McpServerRuntime implements OnModuleInit, OnModuleDestroy {
     return outcome?.revision === launch.revision && !outcome.ok;
   }
 
-  /** What {@link rememberTools} kept for this file and these keys, or null. */
-  knownTools(launch: McpServerLaunch): Tool[] | null {
-    const known = this.toolLists.get(launch.id);
-    return known?.revision === launch.revision ? known.tools : null;
+  /** What {@link rememberList} kept for this file, or null. */
+  knownList(launch: McpServerLaunch, kind: McpListKind): unknown {
+    return this.lists.known(launch.id, launch.definition, kind);
   }
 
   /**
@@ -399,7 +410,7 @@ export class McpServerRuntime implements OnModuleInit, OnModuleDestroy {
     this.pool.forget(id);
     this.oauth.forget(id);
     this.inventories.delete(id);
-    this.toolLists.delete(id);
+    this.lists.forget(id);
     this.bundles.delete(id);
   }
 

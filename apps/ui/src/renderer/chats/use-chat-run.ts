@@ -691,19 +691,29 @@ export interface ChatRunState {
   deactivateRun: () => void;
 }
 
-/** A thread's transcript as it stood when it was left. */
+/**
+ * A thread's transcript as it stood when it was left: its root rows and its
+ * call rows apart, their anchors, and the newest seq the window holds — the
+ * return reads the run after it.
+ */
 interface ThreadWindow {
   items: ChatItem[];
+  callRows: ChatItem[];
   anchors: ChatItem[];
   hasOlder: boolean;
+  cursor: number;
 }
 
-/** The rows of a run's root conversation after `afterSeq`, oldest first, at most `limit`. */
+/**
+ * The rows of a run after `afterSeq`, oldest first, at most `limit`: the root
+ * conversation when one is named, otherwise every row of the run, call rows too.
+ */
 function readRowsAfter(
   api: Pick<ChatsApi, 'listRunItems'>,
   runId: string,
   afterSeq: number,
   limit: number,
+  conversation?: ListRunItemsConversationEnum,
 ): Promise<ChatHistoryDto> {
   return api.listRunItems({
     runId,
@@ -711,7 +721,7 @@ function readRowsAfter(
     limit,
     take: ListRunItemsTakeEnum.Oldest,
     probe: ListRunItemsProbeEnum.True,
-    conversation: ListRunItemsConversationEnum.Root,
+    ...(conversation === undefined ? {} : { conversation }),
   });
 }
 
@@ -1104,6 +1114,7 @@ export function useChatRun(scope: ChatRunScope): ChatRunState {
     forgetAnchorAsks,
     itemsRef,
     anchorsRef,
+    callRowsRef,
     lastSeqRef,
     reconnectAfterSeqRef,
     ingest,
@@ -2182,37 +2193,35 @@ export function useChatRun(scope: ChatRunScope): ChatRunState {
       return;
     }
     const items = itemsRef.current;
-    if (items.length === 0 || !items.every((item) => item.runId === runId)) {
+    const callRows = callRowsRef.current;
+    const rows = [...items, ...callRows];
+    if (items.length === 0 || !rows.every((item) => item.runId === runId)) {
       return;
     }
     threadWindows.save(runId, {
       items,
+      callRows,
       anchors: anchorsRef.current,
       hasOlder: hasOlderRef.current,
+      // The newest row the window holds, not `lastSeqRef`: the mirrors catch up
+      // after the render, so the cursor must never pass a row the window lacks.
+      cursor: rows.reduce((newest, item) => Math.max(newest, item.seq), -1),
     });
   };
 
   /**
-   * The rows a held window has not seen, when they fit in one page. Null means
-   * the newest page must answer: more than a page arrived, or the read failed,
-   * and the full open reports a failure that persists.
+   * The rows of the run past a held window's cursor, when they fit in one page:
+   * call rows included, with the anchors they bring. Null means the newest page
+   * must answer: more than a page arrived, or the read failed, and the full open
+   * reports a failure that persists.
    */
   const readDelta = async (
     runId: string,
-    held: readonly ChatItem[],
+    cursor: number,
   ): Promise<ChatHistoryDto | null> => {
-    const newest = held[held.length - 1];
     const pageSize = pageSizeRef.current;
-    if (newest === undefined) {
-      return null;
-    }
     try {
-      const page = await readRowsAfter(
-        chatApi,
-        runId,
-        newest.seq,
-        pageSize + 1,
-      );
+      const page = await readRowsAfter(chatApi, runId, cursor, pageSize + 1);
       return page.items.length > pageSize ? null : page;
     } catch {
       return null;
@@ -2377,7 +2386,9 @@ export function useChatRun(scope: ChatRunScope): ChatRunState {
       if (cached === undefined) {
         setLoadingHistory(true);
       } else {
-        cached.items.forEach((item) => addItem(item, false));
+        mergeAnchorRows(cached.items, cached.callRows).forEach((item) =>
+          addItem(item, false),
+        );
         commitAnchors(cached.anchors);
         setHasOlder(cached.hasOlder);
       }
@@ -2400,19 +2411,27 @@ export function useChatRun(scope: ChatRunScope): ChatRunState {
         }
         setJoinedRunId(runId);
         const delta =
-          cached === undefined ? null : await readDelta(runId, cached.items);
+          cached === undefined ? null : await readDelta(runId, cached.cursor);
         if (activeRunIdRef.current !== runId) {
           return;
         }
         if (cached !== undefined && delta !== null) {
           delta.items.forEach((item) => addItem(item, false));
           if (!awayFromTailRef.current) {
-            commitAnchors((prev) => mergeAnchorRows(delta.anchors, prev));
+            // The read is newer than the window's anchors, so its copy wins.
+            commitAnchors((prev) => mergeAnchorRows(prev, delta.anchors));
           }
-          settleOpen(runId, mergeAnchorRows(cached.items, delta.items));
+          settleOpen(
+            runId,
+            mergeAnchorRows(
+              cached.items,
+              delta.items.filter((item) => !isCallRow(item)),
+            ),
+          );
         } else {
           if (cached !== undefined) {
             commitItems([]);
+            commitCallRows([]);
             commitAnchors([]);
             forgetAnchorAsks();
             setLoadingHistory(true);
@@ -3452,6 +3471,7 @@ export function useChatRun(scope: ChatRunScope): ChatRunState {
         runId,
         newest.seq,
         pageSize + 1,
+        ListRunItemsConversationEnum.Root,
       );
       if (activeRunIdRef.current !== runId) {
         return false;

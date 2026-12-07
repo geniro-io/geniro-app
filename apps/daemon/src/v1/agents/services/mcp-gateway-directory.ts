@@ -2,10 +2,8 @@ import { Injectable } from '@nestjs/common';
 
 import type { AgentKind } from '../../runs/runs.types';
 
-/** What one turn asks the gateway for. */
-export interface McpGatewayTurnQuery {
-  runId: string;
-  memberId: string;
+/** Where a CLI runs: what decides which registry servers it gets and which of its own copies are off. */
+export interface McpGatewayPlaceQuery {
   projectId: string | null;
   agent: AgentKind;
   /** The CLI profile the turn runs in; null for the CLI's default. */
@@ -13,6 +11,12 @@ export interface McpGatewayTurnQuery {
   cwd: string;
   /** Registry server ids the member switched off (`TeamMember.mcpRegistryDisabled`). */
   memberDisabled: readonly string[];
+}
+
+/** What one turn asks the gateway for. */
+export interface McpGatewayTurnQuery extends McpGatewayPlaceQuery {
+  runId: string;
+  memberId: string;
   readOnly: boolean;
 }
 
@@ -28,6 +32,8 @@ export interface McpGatewayTurnServers {
 
 export interface McpGatewayProvider {
   forTurn(query: McpGatewayTurnQuery): Promise<McpGatewayTurnServers>;
+  /** What a turn in this place would get, remembering nothing. */
+  forPlace(query: McpGatewayPlaceQuery): Promise<McpGatewayTurnServers>;
 }
 
 const NONE: McpGatewayTurnServers = { servers: [], cliOff: [] };
@@ -47,5 +53,12 @@ export class McpGatewayDirectory {
 
   async forTurn(query: McpGatewayTurnQuery): Promise<McpGatewayTurnServers> {
     return this.provider === null ? NONE : this.provider.forTurn(query);
+  }
+
+  /** The CLI copies a turn in this place runs without, for a reader outside any turn. */
+  async cliOff(query: McpGatewayPlaceQuery): Promise<readonly string[]> {
+    return this.provider === null
+      ? []
+      : (await this.provider.forPlace(query)).cliOff;
   }
 }

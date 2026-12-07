@@ -122,7 +122,7 @@ export function memberRegistryOf({
     servers: state.servers,
     unavailableReason: state.unavailableReason,
     disabled,
-    warning: registryWarningOf(agent, state.servers),
+    warning: registryWarningOf(agent, state.servers, disabled),
     movedNames: movedToGeniroNames(state.servers, agent),
     onSetEnabled,
   };
@@ -144,13 +144,15 @@ export function movedToGeniroNames(
   );
 }
 
+/** A grok member given any Geniro server may load it twice: grok's own copy cannot be switched off per turn, nor read. */
 export function registryWarningOf(
   agent: CliKind,
   servers: readonly McpRegistryServer[],
+  disabled: readonly string[] = [],
 ): string | null {
   return agent === 'grok' &&
-    servers.some((server) =>
-      server.movedFrom.some((from) => from.cli === agent),
+    servers.some(
+      (server) => server.status !== 'disabled' && !disabled.includes(server.id),
     )
     ? GROK_MOVED_TWICE_WARNING
     : null;
@@ -241,9 +243,9 @@ export const OFF_IN_PROFILE =
 /** Why a CLI server Geniro took over is locked off: its copy is off on Geniro's turns. */
 export const MOVED_TO_GENIRO_OFF = "Moved to Geniro · off on Geniro's turns";
 
-/** grok has no per-turn switch, so a server moved from it keeps its own copy running beside the Geniro one. */
+/** grok has no per-turn switch and Geniro cannot read its MCP config, so a server it also has runs twice. */
 export const GROK_MOVED_TWICE_WARNING =
-  'grok has no per-turn switch: a server moved from it may appear twice, once under its own name and once under Geniro servers.';
+  'grok has no per-turn switch: a Geniro server grok also has on its own appears twice, once under its own name and once under Geniro servers.';
 
 /** The registry servers a member window can offer, or why none could be read. */
 export interface RegistryServers {

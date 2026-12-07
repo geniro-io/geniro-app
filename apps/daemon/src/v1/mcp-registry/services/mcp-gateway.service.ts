@@ -7,6 +7,7 @@ import { Injectable, type OnModuleInit } from '@nestjs/common';
 
 import {
   McpGatewayDirectory,
+  type McpGatewayPlaceQuery,
   type McpGatewayProvider,
   type McpGatewayTurnQuery,
   type McpGatewayTurnServers,
@@ -14,10 +15,12 @@ import {
 import { ProjectsService } from '../../projects/services/projects.service';
 import type { McpMovedFrom } from '../mcp-registry.types';
 import { connectionProblem } from '../utils/connection-problem';
+import { discoveredKeyOf } from '../utils/mcp-cli-definition';
 import {
   type McpServerLaunch,
   serverUnreachable,
 } from './mcp-client-pool.service';
+import { McpDiscoveryService, movedKey } from './mcp-discovery.service';
 import type { McpListKind } from './mcp-server-lists.store';
 import {
   isOfferedStatus,
@@ -79,6 +82,7 @@ export class McpGatewayService implements McpGatewayProvider, OnModuleInit {
     private readonly store: McpServerStoreService,
     private readonly runtime: McpServerRuntime,
     private readonly projects: ProjectsService,
+    private readonly discovery: McpDiscoveryService,
   ) {}
 
   onModuleInit(): void {
@@ -93,6 +97,26 @@ export class McpGatewayService implements McpGatewayProvider, OnModuleInit {
       });
       return { servers: [], cliOff: [] };
     }
+    const { servers, cliOff } = await this.place(query);
+    this.remember(query.runId, query.memberId, { cwd: query.cwd, servers });
+    return { servers: [...servers.keys()].sort(), cliOff };
+  }
+
+  async forPlace(query: McpGatewayPlaceQuery): Promise<McpGatewayTurnServers> {
+    const { servers, cliOff } = await this.place(query);
+    return { servers: [...servers.keys()].sort(), cliOff };
+  }
+
+  /**
+   * The registry servers a turn in this place is offered, by name with the
+   * project each resolves in, and the CLI copies it runs without: a moved
+   * source that runs here, while its CLI still defines it at the same URL or
+   * command — a server of the same name defined anew stays on.
+   */
+  private async place(query: McpGatewayPlaceQuery): Promise<{
+    servers: Map<string, string | null>;
+    cliOff: string[];
+  }> {
     const candidates = new Map<
       string,
       { projectId: string | null; stored: StoredMcpServer }
@@ -113,7 +137,7 @@ export class McpGatewayService implements McpGatewayProvider, OnModuleInit {
       }
     }
     const servers = new Map<string, string | null>();
-    const cliOff = new Set<string>();
+    const moved: { source: McpMovedFrom; identity: string }[] = [];
     for (const [name, { projectId, stored }] of candidates) {
       const id = mcpServerId(projectId, name);
       if (query.memberDisabled.includes(id)) {
@@ -129,16 +153,47 @@ export class McpGatewayService implements McpGatewayProvider, OnModuleInit {
         continue;
       }
       servers.set(name, projectId);
-      if (switchesCliOff(state)) {
-        for (const source of stored.value?.movedFrom ?? []) {
+      if (switchesCliOff(state) && stored.value !== null) {
+        const identity = discoveredKeyOf(stored.value);
+        for (const source of stored.value.movedFrom ?? []) {
           if (sourceRunsHere(source, query)) {
-            cliOff.add(source.name);
+            moved.push({ source, identity });
           }
         }
       }
     }
-    this.remember(query.runId, query.memberId, { cwd: query.cwd, servers });
-    return { servers: [...servers.keys()].sort(), cliOff: [...cliOff].sort() };
+    return { servers, cliOff: await this.copiesStillMoved(query, moved) };
+  }
+
+  /** The names of the moved sources whose CLI copy is still the server that was moved. */
+  private async copiesStillMoved(
+    query: McpGatewayPlaceQuery,
+    moved: readonly { source: McpMovedFrom; identity: string }[],
+  ): Promise<string[]> {
+    if (moved.length === 0) {
+      return [];
+    }
+    const folders = [
+      ...new Set(
+        moved.flatMap(({ source }) =>
+          source.folder === null || source.folder === undefined
+            ? []
+            : [source.folder],
+        ),
+      ),
+    ];
+    const copies = await this.discovery.copyIdentities(
+      query.agent,
+      query.configDir,
+      folders,
+    );
+    const off = new Set<string>();
+    for (const { source, identity } of moved) {
+      if (copies.get(movedKey(source)) === identity) {
+        off.add(source.name);
+      }
+    }
+    return [...off].sort();
   }
 
   /** The registry names this member's last turn was offered. */
@@ -323,7 +378,7 @@ function keyOf(runId: string, memberId: string): string {
  */
 function sourceRunsHere(
   source: McpMovedFrom,
-  query: McpGatewayTurnQuery,
+  query: McpGatewayPlaceQuery,
 ): boolean {
   if (source.cli !== query.agent) {
     return false;

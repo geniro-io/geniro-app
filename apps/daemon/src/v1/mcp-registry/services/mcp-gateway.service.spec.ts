@@ -25,7 +25,9 @@ import {
   rewriteServer,
   tempListsStore,
 } from '../__tests__/mcp-registry-fixtures';
+import { discoveredKeyOf } from '../utils/mcp-cli-definition';
 import { McpClientPool } from './mcp-client-pool.service';
+import { type McpDiscoveryService, movedKey } from './mcp-discovery.service';
 import {
   McpGatewayService,
   McpServerUnreachableError,
@@ -75,6 +77,8 @@ interface Harness {
   runtime: McpServerRuntime;
   lists: McpServerListsStore;
   disabled: Map<string, string[]>;
+  /** CLI source names whose copy the CLI now defines at another address. */
+  redefined: Set<string>;
 }
 
 /**
@@ -122,9 +126,51 @@ function harness(
     lists,
   );
   const directory = new McpGatewayDirectory();
-  const gateway = new McpGatewayService(directory, store, runtime, projects);
+  const redefined = new Set<string>();
+  const gateway = new McpGatewayService(
+    directory,
+    store,
+    runtime,
+    projects,
+    cliCopiesAsMoved(store, Object.keys(folders), redefined),
+  );
   gateway.onModuleInit();
-  return { pool, store, gateway, directory, runtime, lists, disabled };
+  return {
+    pool,
+    store,
+    gateway,
+    directory,
+    runtime,
+    lists,
+    disabled,
+    redefined,
+  };
+}
+
+/** CLIs that still define every moved source as it was moved, but for the names in `redefined`. */
+function cliCopiesAsMoved(
+  store: McpServerStoreService,
+  projectIds: readonly string[],
+  redefined: ReadonlySet<string>,
+): McpDiscoveryService {
+  return {
+    copyIdentities: async () => {
+      const copies = new Map<string, string>();
+      for (const projectId of [null, ...projectIds]) {
+        for (const stored of await store.files(projectId).list()) {
+          for (const from of stored.value?.movedFrom ?? []) {
+            copies.set(
+              movedKey(from),
+              redefined.has(from.name)
+                ? 'https://elsewhere.example/mcp'
+                : discoveredKeyOf(stored.value!),
+            );
+          }
+        }
+      }
+      return copies;
+    },
+  } as unknown as McpDiscoveryService;
 }
 
 function turnOf(
@@ -391,6 +437,26 @@ describe('McpGatewayService.forTurn', () => {
 
     await h.runtime.check(null, 'linear-own');
     expect((await h.gateway.forTurn(turnOf())).cliOff).toEqual(['linear']);
+  });
+
+  it('keeps on a CLI server of the moved name that its CLI now defines at another address', async () => {
+    const h = harness();
+    const live = await serve();
+    await putServer(h.store, null, 'linear-own', {
+      ...LINEAR,
+      url: live.url,
+      movedFrom: [
+        { cli: 'claude', profile: null, scope: 'user', name: 'linear' },
+      ],
+    });
+    await h.runtime.check(null, 'linear-own');
+
+    h.redefined.add('linear');
+
+    expect(await h.gateway.forTurn(turnOf())).toEqual({
+      servers: ['linear-own'],
+      cliOff: [],
+    });
   });
 
   it('switches nothing off for a moved server that is not offered', async () => {

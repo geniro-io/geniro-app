@@ -14503,7 +14503,10 @@ describe('TeamExecutorService — agent calls', () => {
         cliOff: ['codegraph', 'linear'],
       }));
       const gateway = new McpGatewayDirectory();
-      gateway.use({ forTurn });
+      gateway.use({
+        forTurn,
+        forPlace: () => Promise.resolve({ servers: [], cliOff: [] }),
+      });
       const harness = setup(4870, { mcpGateway: gateway });
       await harness.service.startRun({
         slug: 'gateway-switches',

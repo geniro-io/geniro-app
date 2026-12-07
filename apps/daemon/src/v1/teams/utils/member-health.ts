@@ -41,6 +41,8 @@ export interface ConfigurationFacts {
   /** The only servers this configuration's turns load, where its CLI applies a list; null = every server. */
   mcpAllowed: readonly string[] | null;
   mcp: McpFacts;
+  /** CLI servers off on Geniro's turns: Geniro serves the copy moved from them. */
+  mcpOffOnGeniroTurns?: readonly string[];
 }
 
 /** Index 0 is the member itself, then its pool members in order (positions 2…). */
@@ -181,7 +183,10 @@ function configurationProblemsOf(
       }),
     );
   }
-  const off = new Set(facts.mcpDisabled);
+  const off = new Set([
+    ...facts.mcpDisabled,
+    ...(facts.mcpOffOnGeniroTurns ?? []),
+  ]);
   const allowed = facts.mcpAllowed === null ? null : new Set(facts.mcpAllowed);
   for (const server of facts.mcp.servers ?? []) {
     if (

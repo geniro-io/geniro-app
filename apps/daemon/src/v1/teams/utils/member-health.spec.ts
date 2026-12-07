@@ -201,6 +201,23 @@ describe('memberHealthOf — MCP', () => {
     ]);
   });
 
+  it('skips the CLI servers whose copy Geniro serves and switches off on its turns', () => {
+    const health = memberHealthOf(
+      'a',
+      facts(
+        configuration({
+          mcpOffOnGeniroTurns: ['figma', 'broken'],
+          mcp: { servers, checking: false },
+        }),
+      ),
+    );
+
+    expect(health.problems.map((entry) => entry.server)).toEqual([
+      'waiting',
+      'off',
+    ]);
+  });
+
   it('skips the servers the member switched off', () => {
     const health = memberHealthOf(
       'a',

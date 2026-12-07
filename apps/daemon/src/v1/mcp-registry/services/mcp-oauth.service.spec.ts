@@ -129,6 +129,7 @@ function harness(): Harness {
     store,
     runtime,
     projects,
+    discovery,
   );
   gateway.onModuleInit();
   return { store, keychain, pool, oauth, registry, gateway };

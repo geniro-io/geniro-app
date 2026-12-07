@@ -63,8 +63,10 @@ function harness(
       ),
     mcpRegistryDisabled: () => Promise.resolve([]),
   } as unknown as ProjectsService;
+  const claude = new ClaudeAdapter({ homeDir: home });
   const adapters = {
-    all: () => new Map([['claude', new ClaudeAdapter({ homeDir: home })]]),
+    all: () => new Map([['claude', claude]]),
+    for: () => claude,
   } as unknown as AgentAdapterRegistry;
   const store = new McpServerStoreService({
     root: tempDir('mcp-move-root-'),
@@ -113,6 +115,7 @@ function harness(
     store,
     runtime,
     projects,
+    discovery,
   );
   gateway.onModuleInit();
   return { store, discovery, registry, gateway, keychain, pool };
@@ -283,6 +286,27 @@ describe('McpRegistryService moves a server out of the CLI profiles', () => {
     expect(
       (await gateway.forTurn(turnOf({ configDir: null }))).cliOff,
     ).toContain('linear');
+  });
+
+  it('treats a CLI server of a moved name at a new address as a server not moved yet, and keeps it on', async () => {
+    const live = await startLoopbackMcpServer({ tools: ['echo'] });
+    servers.push(live);
+    const { discovery, registry, gateway } = setUp(
+      { tool: { type: 'http', url: live.url } },
+      {},
+    );
+    const key = (await discovery.list(profiles)).servers[0]?.key ?? '';
+    await registry.move([{ key }], profiles);
+    await registry.check(null, 'tool');
+    expect((await gateway.forTurn(turnOf())).cliOff).toEqual(['tool']);
+    expect((await discovery.list(profiles)).servers).toEqual([]);
+
+    writeClaudeConfig(home, { tool: { type: 'http', url: LINEAR_B } });
+
+    expect((await discovery.list(profiles)).servers).toMatchObject([
+      { target: expect.stringContaining('linear.other.example.com') },
+    ]);
+    expect((await gateway.forTurn(turnOf())).cliOff).toEqual([]);
   });
 
   it('lists two same-named servers under different URLs, the second named for its profile and renamed from the first', async () => {

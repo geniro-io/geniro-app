@@ -239,14 +239,27 @@ describe('a moved CLI server on a member window', () => {
     expect([...movedToGeniroNames(servers, 'codex')]).toEqual(['sentry-codex']);
   });
 
-  it('warns once for a grok member when a server was moved from grok', () => {
-    const fromGrok = [
-      registryServer({ id: 'global/a', movedFrom: [movedFrom('grok', 'a')] }),
+  it('warns a grok member given any Geniro server, moved from anywhere or added by hand', () => {
+    const given = [
+      registryServer({ id: 'global/a', movedFrom: [movedFrom('claude', 'a')] }),
+      registryServer({ id: 'global/b', movedFrom: [] }),
     ];
 
-    expect(registryWarningOf('grok', fromGrok)).toBe(GROK_MOVED_TWICE_WARNING);
-    expect(registryWarningOf('claude', fromGrok)).toBeNull();
+    expect(registryWarningOf('grok', given)).toBe(GROK_MOVED_TWICE_WARNING);
+    expect(registryWarningOf('grok', [given[1]!])).toBe(
+      GROK_MOVED_TWICE_WARNING,
+    );
+    expect(registryWarningOf('claude', given)).toBeNull();
     expect(registryWarningOf('grok', [])).toBeNull();
+  });
+
+  it('does not warn a grok member that switched every Geniro server off, or whose servers are off', () => {
+    const given = [
+      registryServer({ id: 'global/a' }),
+      registryServer({ id: 'global/b', status: 'disabled' }),
+    ];
+
+    expect(registryWarningOf('grok', given, ['global/a'])).toBeNull();
   });
 
   it('switches a registry server off by its id, like a CLI server by its name', () => {

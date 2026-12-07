@@ -208,7 +208,9 @@ export class McpDiscoveryService {
     for (const [key, entries] of groups) {
       const first = entries[0]!;
       for (const entry of entries) {
-        entry.source.moved = moved.has(movedKey(entry.source));
+        entry.source.moved = moved.has(
+          movedCopyKey(entry.source, discoveredKeyOf(entry.definition)),
+        );
       }
       const sources = entries.map((entry) => entry.source);
       const folderOnly = sources.every((source) => source.folder !== null);
@@ -285,8 +287,38 @@ export class McpDiscoveryService {
   }
 
   /**
-   * Every CLI source a registry file says it was moved from, and each
-   * registry server's list, name and URL-or-command identity.
+   * The URL-or-command identity of each server one CLI profile defines now,
+   * by {@link movedKey}; a profile that cannot be read defines none.
+   */
+  async copyIdentities(
+    agent: AgentKind,
+    configDir: string | null,
+    folders: readonly string[],
+  ): Promise<Map<string, string>> {
+    const read = await Promise.resolve()
+      .then(() =>
+        this.adapters
+          .for(agent)
+          .readMcpServerSources({ configDir, folders: [...folders] }),
+      )
+      .catch(() => null);
+    const identities = new Map<string, string>();
+    for (const source of read?.sources ?? []) {
+      const definition = readCliMcpDefinition(source.definition);
+      if (definition !== null) {
+        identities.set(
+          movedKey(sourceOf(agent, { dir: configDir, name: null }, source)),
+          discoveredKeyOf(definition),
+        );
+      }
+    }
+    return identities;
+  }
+
+  /**
+   * Every CLI source a registry file says it was moved from, with the URL or
+   * command it was moved at, and each registry server's list, name and
+   * URL-or-command identity.
    */
   private async registered(): Promise<{
     moved: Set<string>;
@@ -306,7 +338,7 @@ export class McpDiscoveryService {
     lists.forEach((list, index) => {
       for (const stored of list) {
         for (const from of stored.value?.movedFrom ?? []) {
-          moved.add(movedKey(from));
+          moved.add(movedCopyKey(from, discoveredKeyOf(stored.value!)));
         }
         servers.push({
           projectId: scopes[index] ?? null,
@@ -473,6 +505,14 @@ function dedupeSources<T extends { source: McpDiscoveredSource }>(
     seen.add(key);
     return true;
   });
+}
+
+/** A moved source at one URL or command: the same name defined anew elsewhere is another server. */
+function movedCopyKey(
+  from: Pick<McpMovedFrom, 'cli' | 'profile' | 'scope' | 'folder' | 'name'>,
+  identity: string,
+): string {
+  return `${movedKey(from)}\n${identity}`;
 }
 
 export function movedKey(

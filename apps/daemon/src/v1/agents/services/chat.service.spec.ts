@@ -13640,6 +13640,7 @@ describe('ChatService — approval modes (parity M1)', () => {
   it('starts a read-only turn with no gateway server and no CLI copy switched off', async () => {
     const gateway = new McpGatewayDirectory();
     gateway.use({
+      forPlace: () => Promise.resolve({ servers: [], cliOff: [] }),
       forTurn: async (query) =>
         query.readOnly
           ? { servers: [], cliOff: [] }
@@ -13668,7 +13669,10 @@ describe('ChatService — approval modes (parity M1)', () => {
   it('hands the gateway a read-only turn as read-only', async () => {
     const forTurn = vi.fn(async () => ({ servers: [], cliOff: [] }));
     const gateway = new McpGatewayDirectory();
-    gateway.use({ forTurn });
+    gateway.use({
+      forTurn,
+      forPlace: () => Promise.resolve({ servers: [], cliOff: [] }),
+    });
     const { service } = setup({ mcpGateway: gateway });
     const run = await service.createChat({
       agentKind: 'claude',
@@ -13697,6 +13701,7 @@ describe('ChatService — approval modes (parity M1)', () => {
     const gateway = new McpGatewayDirectory();
     gateway.use({
       forTurn: async () => ({ servers: ['linear'], cliOff: ['linear'] }),
+      forPlace: () => Promise.resolve({ servers: [], cliOff: [] }),
     });
     const { service, claude, callTokens } = setup({ mcpGateway: gateway });
     const run = await service.createChat({ agentKind: 'claude', cwd: dir });
@@ -13719,6 +13724,7 @@ describe('ChatService — approval modes (parity M1)', () => {
     const gateway = new McpGatewayDirectory();
     gateway.use({
       forTurn: async () => ({ servers: ['linear'], cliOff: [] }),
+      forPlace: () => Promise.resolve({ servers: [], cliOff: [] }),
     });
     const modes = new GeniroToolsModeService();
     modes.set('code');

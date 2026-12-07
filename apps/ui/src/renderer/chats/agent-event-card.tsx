@@ -342,8 +342,10 @@ export function AgentEventCard({
           data-slot={`${slot}-top`}
           className={cn(
             'flex min-w-0 items-center',
-            // A folded line keeps 12rem beside its actions, else they move under it.
-            line === undefined ? 'gap-2' : 'flex-wrap gap-x-2 gap-y-1',
+            // A folded line's actions drop their words in a card 480px wide or less (the /foot query), and move under the line only when it would keep less than 12rem.
+            line === undefined
+              ? 'gap-2'
+              : '@container/foot flex-wrap gap-x-2 gap-y-1',
           )}>
           <div
             className={cn('min-w-0 flex-1', line !== undefined && 'basis-48')}>

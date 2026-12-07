@@ -293,10 +293,10 @@ describe('the manager chat and the Inbox draw one card per waiting thread', () =
     const chat = chatRow(board, [{ seq: 5, row: doneRow('r-restore') }], 5);
 
     expect(chat.querySelector('[data-slot="inbox-thread-card"]')).toBeNull();
-    expect(slotText(chat, 'thread-event-earlier-line')).toContain(
-      'You replied: Add the comment for Sagar',
-    );
     expect(slotText(chat, 'thread-event-earlier-label')).toBe('You replied:');
+    expect(slotText(chat, 'thread-event-earlier-detail')).toBe(
+      'Add the comment for Sagar',
+    );
     expect(
       chat.querySelector('[data-slot="thread-event-earlier-detail"]')
         ?.className,
@@ -329,8 +329,9 @@ describe('the manager chat and the Inbox draw one card per waiting thread', () =
     const inbox = galleryCard(board, 'r-restore');
 
     expect(older.querySelector('[data-slot="inbox-thread-card"]')).toBeNull();
-    expect(slotText(older, 'thread-event-earlier-line')).toContain(
-      'You replied: Add the comment for Sagar',
+    expect(slotText(older, 'thread-event-earlier-label')).toBe('You replied:');
+    expect(slotText(older, 'thread-event-earlier-detail')).toBe(
+      'Add the comment for Sagar',
     );
     expect(newer.querySelector('[data-slot="inbox-thread-card"]')).toBeNull();
     expect(slotText(newer, 'thread-event-finished-line')).toContain(

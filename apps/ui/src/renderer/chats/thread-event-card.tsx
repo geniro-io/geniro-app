@@ -404,7 +404,7 @@ function EarlierFinishCard({
             <span
               data-slot="thread-event-earlier-detail"
               className="min-w-0 shrink-[4] truncate text-muted-foreground">
-              {` ${detail}`}
+              {detail}
             </span>
           )}
           {at === null ? null : (

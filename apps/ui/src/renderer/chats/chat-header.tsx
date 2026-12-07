@@ -58,7 +58,7 @@ import { Tag } from '../components/ui/tag';
 import { cn } from '../components/ui/utils';
 import { useElementSize } from '../components/use-element-size';
 import { useNarrowViewport } from '../components/use-narrow-viewport';
-import { useSecondTick } from '../components/use-second-tick';
+import { useSecondClock } from '../components/use-second-tick';
 import { formatDuration as formatAgentTime } from '../stats/stats-format';
 import {
   estimatedCostPart,
@@ -145,6 +145,20 @@ interface MetricsReading {
   worked: string | null;
   spend: string | null;
   title: string | null;
+}
+
+/** What the readout is computed from; the time is the clock's. */
+type MetricsInputs = Omit<Parameters<typeof metricsReadingOf>[0], 'now'>;
+
+/**
+ * The readout as of the clock's last second, ticking while a turn is open: the
+ * part that draws it redraws when what it shows changes, the header never.
+ */
+function useMetricsReading(inputs: MetricsInputs): MetricsReading {
+  const shown = useSecondClock(inputs.openTurns.length > 0, (now) =>
+    JSON.stringify(metricsReadingOf({ ...inputs, now })),
+  );
+  return React.useMemo(() => JSON.parse(shown) as MetricsReading, [shown]);
 }
 
 /**
@@ -458,10 +472,11 @@ function ThreadStatusPill({
  * tabular. A null reading draws nothing.
  */
 function MetricsReadout({
-  reading,
+  inputs,
 }: {
-  reading: MetricsReading;
+  inputs: MetricsInputs;
 }): React.JSX.Element | null {
+  const reading = useMetricsReading(inputs);
   if (reading.worked === null && reading.spend === null) {
     return null;
   }
@@ -476,6 +491,51 @@ function MetricsReadout({
       ) : null}
       {reading.spend}
     </span>
+  );
+}
+
+/** The phone header's status line readout, after the status. */
+function PhoneMetrics({
+  inputs,
+}: {
+  inputs: MetricsInputs;
+}): React.JSX.Element | null {
+  const reading = useMetricsReading(inputs);
+  if (reading.worked === null && reading.spend === null) {
+    return null;
+  }
+  return (
+    <>
+      <span aria-hidden="true" className="shrink-0">
+        ·
+      </span>
+      <span
+        data-slot="thread-metrics"
+        title={reading.title ?? undefined}
+        className="min-w-0 shrink-[2] truncate tabular-nums">
+        {reading.worked}
+        {reading.worked !== null && reading.spend !== null ? ' · ' : null}
+        {reading.spend}
+      </span>
+    </>
+  );
+}
+
+/** The narrow header menu's note: where the thread happens and the readout. */
+function ReadoutLine({
+  where,
+  inputs,
+}: {
+  where: string | null;
+  inputs: MetricsInputs;
+}): React.JSX.Element {
+  const reading = useMetricsReading(inputs);
+  return (
+    <>
+      {[where, reading.worked, reading.spend]
+        .filter((part): part is string => part !== null && part !== '')
+        .join(' · ')}
+    </>
   );
 }
 
@@ -991,8 +1051,7 @@ export function ChatHeader({
   const [measureHeader, headerSize] = useElementSize<HTMLElement>();
   const narrow = headerSize.width > 0 && headerSize.width < NARROW_HEADER_PX;
   const compact = headerSize.width > 0 && headerSize.width <= COMPACT_HEADER_PX;
-  useSecondTick(openTurns.length > 0);
-  const reading = metricsReadingOf({
+  const metrics: MetricsInputs = {
     settledMs: workedMs,
     activeSpans,
     pausedSpans,
@@ -1001,8 +1060,8 @@ export function ChatHeader({
     costUsd,
     estimatedCostUsd,
     costedTurns,
-    now: Date.now(),
-  });
+  };
+  const reading = metricsReadingOf({ ...metrics, now: Date.now() });
   const pill = pillReadingOf({
     status,
     awaiting,
@@ -1139,16 +1198,17 @@ export function ChatHeader({
       actionGroups.push({ items });
     }
   }
-  const readoutLine = [
-    surface ? whereText : null,
-    reading.worked,
-    reading.spend,
-  ].filter((part): part is string => part !== null && part !== '');
+  const where = surface && whereText !== '' ? whereText : null;
   const menuGroups: MenuGroup[] =
-    actionGroups.length === 0 || !narrow || readoutLine.length === 0
+    actionGroups.length === 0 ||
+    !narrow ||
+    (where === null && reading.worked === null && reading.spend === null)
       ? actionGroups
       : [
-          { ...actionGroups[0]!, note: readoutLine.join(' · ') },
+          {
+            ...actionGroups[0]!,
+            note: <ReadoutLine where={where} inputs={metrics} />,
+          },
           ...actionGroups.slice(1),
         ];
   const runMenuAction = (value: string): void => {
@@ -1286,23 +1346,7 @@ export function ChatHeader({
               {pill.label}
               {pill.settled ? ` · ${formatRelativeTime(lastActivityAt)}` : null}
             </span>
-            {reading.worked === null && reading.spend === null ? null : (
-              <>
-                <span aria-hidden="true" className="shrink-0">
-                  ·
-                </span>
-                <span
-                  data-slot="thread-metrics"
-                  title={reading.title ?? undefined}
-                  className="min-w-0 shrink-[2] truncate tabular-nums">
-                  {reading.worked}
-                  {reading.worked !== null && reading.spend !== null
-                    ? ' · '
-                    : null}
-                  {reading.spend}
-                </span>
-              </>
-            )}
+            <PhoneMetrics inputs={metrics} />
           </div>
         </div>
       ) : (
@@ -1375,7 +1419,7 @@ export function ChatHeader({
               />
             </>
           ) : null}
-          {metricsShown ? <MetricsReadout reading={reading} /> : null}
+          {metricsShown ? <MetricsReadout inputs={metrics} /> : null}
           {surface && !compact ? (
             <HeaderMembers members={members} onOpen={onOpenAgents} />
           ) : null}

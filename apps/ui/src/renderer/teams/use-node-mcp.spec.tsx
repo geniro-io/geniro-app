@@ -86,6 +86,48 @@ function mount(
   };
 }
 
+describe('useNodeMcp — while the daemon is still reading', () => {
+  it('asks again each second, and redraws only once the answer changes', async () => {
+    const pending = {
+      ...listing(),
+      pending: true,
+    };
+    const answers = [pending, pending, pending, listing('a')];
+    const listAgentMcpServers = vi.fn(() =>
+      Promise.resolve(answers.shift() ?? listing('a')),
+    );
+    const api = { listAgentMcpServers } as unknown as DaemonApis['agents'];
+    let renders = 0;
+    function Counted(): null {
+      renders += 1;
+      useNodeMcp(api, 'claude', null);
+      return null;
+    }
+    container = document.createElement('div');
+    document.body.appendChild(container);
+    root = createRoot(container);
+    act(() => {
+      root!.render(<Counted />);
+    });
+
+    await wait(600);
+    expect(listAgentMcpServers).toHaveBeenCalledTimes(1);
+    const afterFirst = renders;
+
+    await wait(1_000);
+    await wait(1_000);
+    expect(listAgentMcpServers).toHaveBeenCalledTimes(3);
+    expect(renders).toBe(afterFirst);
+
+    await wait(1_000);
+    expect(listAgentMcpServers).toHaveBeenCalledTimes(4);
+    expect(renders).toBe(afterFirst + 1);
+
+    await wait(3_000);
+    expect(listAgentMcpServers).toHaveBeenCalledTimes(4);
+  });
+});
+
 describe('useNodeMcp', () => {
   it('asks WITHOUT a cwd, and passes the node’s plugin directory', async () => {
     // The builder has no folder. Sending one would make the inspector state

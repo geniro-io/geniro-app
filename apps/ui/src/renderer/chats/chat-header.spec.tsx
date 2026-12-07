@@ -3,12 +3,25 @@ import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
+import type * as buttonModule from '../components/ui/button';
 import type * as remoteRemoteSessionModule from '../remote/remote-session';
 import { CHAT_AGENT_KEY } from './agent-activity';
 import { ChatHeader } from './chat-header';
 import { systemChatActions } from './system-chat-actions';
 
 const remote = vi.hoisted(() => ({ value: false }));
+const buttonRenders = vi.hoisted(() => ({ count: 0 }));
+
+vi.mock('../components/ui/button', async (importOriginal) => {
+  const actual = await importOriginal<typeof buttonModule>();
+  return {
+    ...actual,
+    Button: (props: Parameters<typeof actual.Button>[0]) => {
+      buttonRenders.count += 1;
+      return actual.Button(props);
+    },
+  };
+});
 
 vi.mock('../remote/remote-session', async (importOriginal) => ({
   ...(await importOriginal<typeof remoteRemoteSessionModule>()),
@@ -930,6 +943,37 @@ describe('ChatHeader — the worked total while a turn is in flight', () => {
       vi.advanceTimersByTime(30_000);
     });
     expect(metrics(el)).toContain('11m 30s');
+  });
+
+  it('redraws the readout each second, never the rest of the header', () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date('2026-08-04T00:01:00Z'));
+    const el = render(
+      <ChatHeader
+        {...baseProps}
+        workedMs={600_000}
+        turnCount={5}
+        onSearch={() => undefined}
+        onRename={() => undefined}
+        openTurns={[
+          {
+            agentKey: CHAT_AGENT_KEY,
+            startedAt: Date.parse('2026-08-04T00:00:00.000Z'),
+            parkedMs: 0,
+            openSince: [],
+          },
+        ]}
+      />,
+    );
+    const before = buttonRenders.count;
+    expect(before).toBeGreaterThan(0);
+
+    act(() => {
+      vi.advanceTimersByTime(5_000);
+    });
+
+    expect(metrics(el)).toContain('11m 5s');
+    expect(buttonRenders.count).toBe(before);
   });
 
   it('counts the turn in flight in the tally its time is part of', () => {

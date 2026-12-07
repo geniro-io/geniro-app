@@ -118,14 +118,15 @@ function Picker(props: {
       projects={PROJECTS}
       cliDetections={null}
       recentFolders={['/Users/me/code/atlas-web']}
-      recentConfigDirsFor={() => []}
-      configProfilesFor={() => []}
+      recentConfigDirs={{}}
+      configProfiles={[]}
+      capabilities={null}
+      capabilitiesLoading={false}
       approvalCapabilityFor={() => ({
         agent: 'claude',
         modes: [ChatApprovalMode.Ask],
         probe: null,
       })}
-      configDirReasonFor={() => null}
       captureCurrent={() => null}
       onApply={undefined}
       onSave={() => undefined}
@@ -150,14 +151,15 @@ const meta = {
     projects: PROJECTS,
     cliDetections: null,
     recentFolders: [],
-    recentConfigDirsFor: () => [],
-    configProfilesFor: () => [],
+    recentConfigDirs: {},
+    configProfiles: [],
+    capabilities: null,
+    capabilitiesLoading: false,
     approvalCapabilityFor: () => ({
       agent: 'claude',
       modes: [ChatApprovalMode.Ask],
       probe: null,
     }),
-    configDirReasonFor: () => null,
     captureCurrent: () => null,
     onSave: () => undefined,
     onDelete: () => undefined,

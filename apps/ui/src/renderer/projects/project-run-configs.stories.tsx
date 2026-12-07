@@ -53,10 +53,9 @@ function Linked({ initial }: { initial: RunConfig[] }): React.JSX.Element {
     recentFolders: [],
     recentConfigDirs: {},
     configProfiles: [],
-    recentConfigDirsFor: () => [],
-    configProfilesFor: () => [],
+    capabilities: null,
+    capabilitiesLoading: false,
     approvalCapabilityFor: () => undefined,
-    configDirReasonFor: () => null,
   };
   return (
     <ProjectRunConfigs

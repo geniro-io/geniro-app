@@ -169,10 +169,9 @@ const SOURCES: RunConfigSources = {
   recentFolders: [],
   recentConfigDirs: {},
   configProfiles: [],
-  recentConfigDirsFor: () => [],
-  configProfilesFor: () => [],
+  capabilities: null,
+  capabilitiesLoading: false,
   approvalCapabilityFor: () => undefined,
-  configDirReasonFor: () => null,
 };
 
 const meta = {

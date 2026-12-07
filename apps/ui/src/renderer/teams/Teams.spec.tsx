@@ -2208,7 +2208,7 @@ describe('Teams — a member’s MCP switches', () => {
     ).not.toBeNull();
   });
 
-  it('opens the member’s MCP window from its Open MCP fix, with the Geniro servers and the CLI copy of one switched off', async () => {
+  function mockLinearMcpFailure(): void {
     readTeamHealth.mockImplementation(async ({ slug }) => ({
       slug,
       checkedAt: '2026-11-02T10:00:00.000Z',
@@ -2252,6 +2252,10 @@ describe('Teams — a member’s MCP switches', () => {
       ],
       projectDisabled: [],
     }));
+  }
+
+  it('opens the member’s MCP window from its Open MCP fix, with the Geniro servers and the CLI copy of one switched off', async () => {
+    mockLinearMcpFailure();
     await openBuilder();
     await selectMember('Lead');
     await wait(700);
@@ -2283,6 +2287,22 @@ describe('Teams — a member’s MCP switches', () => {
         on: true,
       },
     });
+  });
+
+  it('runs a member’s fix from its mark in the members list instead of only selecting the member', async () => {
+    mockLinearMcpFailure();
+    await openBuilder();
+    await wait(700);
+    expect(container.querySelector('[data-slot="member-sheet"]')).toBeNull();
+    const mark = memberRowOf('Lead')?.querySelector<HTMLButtonElement>(
+      'button[aria-label="Open MCP for Lead"]',
+    );
+    expect(mark?.textContent).toBe('Open MCP');
+    act(() => {
+      mark!.click();
+    });
+    await wait(700);
+    expect(document.body.textContent).toContain('Geniro servers');
   });
 });
 

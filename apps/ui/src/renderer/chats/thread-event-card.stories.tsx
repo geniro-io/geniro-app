@@ -173,7 +173,17 @@ export const DoneArchived: Story = {
   decorators: [
     (story) => (
       <ThreadArchivedContext.Provider
-        value={new Map([['r-ncdex', '2026-11-20T10:00:00Z']])}>
+        value={
+          new Map([
+            [
+              'r-ncdex',
+              {
+                archivedAt: '2026-11-20T10:00:00Z',
+                title: 'Nightly codex run',
+              },
+            ],
+          ])
+        }>
         <ThreadUnarchiveContext.Provider value={() => () => {}}>
           {story()}
         </ThreadUnarchiveContext.Provider>

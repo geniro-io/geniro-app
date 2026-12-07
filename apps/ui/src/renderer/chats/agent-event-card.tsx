@@ -340,11 +340,18 @@ export function AgentEventCard({
       ) : (
         <div
           data-slot={`${slot}-top`}
-          className="flex min-w-0 items-center gap-2">
-          <div className="min-w-0 flex-1">{top}</div>
+          className={cn(
+            'flex min-w-0 items-center',
+            // A folded line keeps 12rem beside its actions, else they move under it.
+            line === undefined ? 'gap-2' : 'flex-wrap gap-x-2 gap-y-1',
+          )}>
+          <div
+            className={cn('min-w-0 flex-1', line !== undefined && 'basis-48')}>
+            {top}
+          </div>
           <div
             data-slot={`${slot}-actions`}
-            className="flex shrink-0 items-center gap-1">
+            className="ml-auto flex shrink-0 items-center gap-1">
             {actions}
           </div>
         </div>

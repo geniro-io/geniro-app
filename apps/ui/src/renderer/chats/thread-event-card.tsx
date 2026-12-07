@@ -167,9 +167,8 @@ export const ThreadEventCard = memo(function ThreadEventCard({
   });
   const archive = useThreadArchive(runId);
   const unarchive = useThreadUnarchive(runId);
-  const archivedMap = useContext(ThreadArchivedContext);
-  const archived =
-    kind === 'done' && (archivedMap?.get(runId) ?? null) !== null;
+  const archivedRun = useContext(ThreadArchivedContext)?.get(runId) ?? null;
+  const archived = kind === 'done' && archivedRun !== null;
   const reports = useContext(ThreadReportsContext);
   const dismissals = useContext(ThreadDoneDismissalsContext);
   const finishKey = useContext(ThreadFinishKeysContext)?.get(runId) ?? null;
@@ -180,6 +179,7 @@ export const ThreadEventCard = memo(function ThreadEventCard({
   const identity = finished ? { ...heading, status: null } : heading;
   const reply = inReplyTo === null ? '' : plainPreview(inReplyTo);
   if (archived) {
+    const name = known?.title ?? archivedRun.title ?? identity.title;
     return (
       <div data-slot="thread-event-archived" className="opacity-70">
         <AgentEventCard
@@ -188,7 +188,7 @@ export const ThreadEventCard = memo(function ThreadEventCard({
           line={
             <p className="flex min-w-0 items-center gap-1.5 text-xs leading-5">
               <span className="min-w-0 truncate font-medium text-foreground">
-                {identity.title}
+                {name}
               </span>
               <ArchivedThreadBadge />
             </p>
@@ -196,12 +196,12 @@ export const ThreadEventCard = memo(function ThreadEventCard({
           actions={
             <ThreadCardActions
               slot="thread-event"
-              title={identity.title}
+              title={name}
               {...openers}
               secondary={
                 unarchive === null
                   ? []
-                  : [unarchiveThreadAction(identity.title, unarchive)]
+                  : [unarchiveThreadAction(name, unarchive)]
               }
             />
           }
@@ -352,6 +352,7 @@ function EarlierFinishCard({
   at,
   seq,
   label = 'Finished earlier',
+  detail = null,
   hint = 'finished earlier; a newer finish is below',
 }: {
   runId: string;
@@ -361,6 +362,8 @@ function EarlierFinishCard({
   seq: number;
   /** What became of this finish, in a few words. */
   label?: string;
+  /** What follows the label, cut before the label or the title is. */
+  detail?: string | null;
   /** The rest of the line's tooltip, after the thread's name. */
   hint?: string;
 }): React.JSX.Element {
@@ -397,6 +400,13 @@ function EarlierFinishCard({
             className="shrink-0 text-muted-foreground">
             {label}
           </span>
+          {detail === null ? null : (
+            <span
+              data-slot="thread-event-earlier-detail"
+              className="min-w-0 shrink-[4] truncate text-muted-foreground">
+              {` ${detail}`}
+            </span>
+          )}
           {at === null ? null : (
             <time
               dateTime={at}
@@ -439,12 +449,12 @@ function FinishedLine({
           data-slot="thread-event-finished-line"
           title={card.report ?? undefined}
           className="flex min-w-0 items-center gap-1.5 text-xs leading-5">
-          <span className="min-w-0 shrink-0 truncate font-medium text-foreground">
+          <span className="min-w-0 truncate font-medium text-foreground">
             {name}
           </span>
           <span className="shrink-0 text-muted-foreground">Finished</span>
           {report === '' ? null : (
-            <span className="min-w-0 truncate text-muted-foreground">
+            <span className="min-w-0 flex-1 truncate text-muted-foreground">
               — {report}
             </span>
           )}
@@ -478,14 +488,22 @@ function FinishedLine({
 /** What became of a thread row the board no longer stands behind, in a few words. */
 function foldedWordsOf(
   done: ThreadDone,
+  seq: number,
   card: CommandCenterCard | null,
   board: ThreadBoard,
-): { label: string; hint: string } {
+): { label: string; detail?: string; hint: string } {
+  if (
+    isDoneDismissed(board.dismissals, done.runId, seq, done.finishKey ?? null)
+  ) {
+    return { label: 'Dismissed', hint: 'was dismissed' };
+  }
   const reply = card?.reply ?? null;
   if (reply !== null && done.failed !== true) {
     const said = plainPreview(reply.text);
     return {
-      label: said === '' ? 'You replied' : `You replied: ${said}`,
+      ...(said === ''
+        ? { label: 'You replied' }
+        : { label: 'You replied:', detail: said }),
       hint: 'was answered; what came of it is below or on its card',
     };
   }
@@ -577,7 +595,7 @@ function BoardThreadEntry({
       />
     );
   }
-  const words = foldedWordsOf(done, card, board);
+  const words = foldedWordsOf(done, seq, card, board);
   return (
     <EarlierFinishCard
       runId={done.runId}
@@ -586,6 +604,7 @@ function BoardThreadEntry({
       at={at}
       seq={seq}
       label={words.label}
+      detail={words.detail ?? null}
       hint={words.hint}
     />
   );

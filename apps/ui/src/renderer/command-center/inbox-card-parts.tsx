@@ -176,7 +176,7 @@ export function InboxCardOutcome({
               memoryKey={memoryKey}
             />
           ) : (
-            <p className="text-[15.5px] leading-[1.45] text-foreground">
+            <p className="text-[15.5px] leading-[1.45] wrap-anywhere text-foreground">
               {summary.text}
             </p>
           )}
@@ -213,7 +213,7 @@ export function InboxCardOutcome({
             <Flag aria-hidden="true" className="size-[13px] text-attention" />
             Needs your decision
           </h4>
-          <p className="text-[16px] leading-[1.4] font-semibold text-foreground">
+          <p className="text-[16px] leading-[1.4] font-semibold wrap-anywhere text-foreground">
             {asked}
           </p>
         </section>

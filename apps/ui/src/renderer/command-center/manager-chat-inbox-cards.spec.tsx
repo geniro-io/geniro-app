@@ -296,6 +296,11 @@ describe('the manager chat and the Inbox draw one card per waiting thread', () =
     expect(slotText(chat, 'thread-event-earlier-line')).toContain(
       'You replied: Add the comment for Sagar',
     );
+    expect(slotText(chat, 'thread-event-earlier-label')).toBe('You replied:');
+    expect(
+      chat.querySelector('[data-slot="thread-event-earlier-detail"]')
+        ?.className,
+    ).toContain('truncate');
     expect(() => galleryCard(board, 'r-restore')).toThrow();
   });
 
@@ -386,6 +391,27 @@ describe('the manager chat and the Inbox draw one card per waiting thread', () =
     expect(chat.querySelector('[data-slot="inbox-thread-card"]')).toBeNull();
     expect(slotText(chat, 'thread-event-earlier-line')).toContain('Dismissed');
     expect(() => galleryCard(board, 'r-restore')).toThrow();
+  });
+
+  it('keeps a dismissed row saying Dismissed once a newer finish of its thread arrives', () => {
+    const board = boardOf(
+      [{ ...decision('r-restore'), finishKey: 'fk-r-restore-2' }],
+      dismissalsOf([['r-restore', 'fk-r-restore']]),
+    );
+    const rows = [
+      { seq: 5, row: doneRow('r-restore') },
+      { seq: 9, row: doneRow('r-restore', { finishKey: 'fk-r-restore-2' }) },
+    ];
+
+    const older = chatRow(board, rows, 5);
+    const newer = chatRow(board, rows, 9);
+
+    expect(slotText(older, 'thread-event-earlier-line')).toContain('Dismissed');
+    expect(
+      newer
+        .querySelector('[data-slot="inbox-thread-card"]')
+        ?.getAttribute('data-kind'),
+    ).toBe('decision');
   });
 
   it('dismisses the finish everywhere from the chat card, the way the Inbox does', () => {

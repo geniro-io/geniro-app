@@ -1048,7 +1048,14 @@ describe('ThreadEventCard — archive', () => {
 
       const archived = render(
         <ThreadArchivedContext.Provider
-          value={new Map([['r-otter', '2026-12-04T12:00:00.000Z']])}>
+          value={
+            new Map([
+              [
+                'r-otter',
+                { archivedAt: '2026-12-04T12:00:00.000Z', title: 'Otter' },
+              ],
+            ])
+          }>
           <ThreadDoneNewestContext.Provider value={new Map([['r-otter', 9]])}>
             <ThreadEventRow row={DONE_ROW('r-otter', 'old')} seq={3} />
           </ThreadDoneNewestContext.Provider>
@@ -1387,7 +1394,12 @@ describe('ThreadEventCard — archived Done card', () => {
   it('shows the Archived badge and Unarchive, no Archive and no summary, and unarchives through the provided action', () => {
     const unarchive = vi.fn();
     const el = render(
-      drawDone(new Map([['r-otter', '2026-11-20T10:00:00Z']]), unarchive),
+      drawDone(
+        new Map([
+          ['r-otter', { archivedAt: '2026-11-20T10:00:00Z', title: 'Otter' }],
+        ]),
+        unarchive,
+      ),
     );
 
     expect(
@@ -1410,11 +1422,40 @@ describe('ThreadEventCard — archived Done card', () => {
     expect(unarchive).toHaveBeenCalledTimes(1);
   });
 
+  it('names the thread by the title the daemon reads now, not the one its Done row recorded', () => {
+    const el = render(
+      <ThreadArchivedContext.Provider
+        value={
+          new Map([
+            [
+              'r-otter',
+              {
+                archivedAt: '2026-11-20T10:00:00Z',
+                title: 'Restore the otter page',
+              },
+            ],
+          ])
+        }>
+        <ThreadEventCard
+          kind="done"
+          runId="r-otter"
+          title="QA-D5. This is a scripted test. Do not read or change files…"
+        />
+      </ThreadArchivedContext.Provider>,
+    );
+
+    const line = el.querySelector('[data-slot="thread-event-archived"]');
+    expect(line?.textContent).toContain('Restore the otter page');
+    expect(line?.textContent).not.toContain('This is a scripted test');
+  });
+
   it('flips back to the whole card when the same card sees the map change to null', () => {
     let setMap: (next: ThreadArchived) => void = () => undefined;
     function Flip(): React.ReactElement {
       const [map, set] = useState<ThreadArchived>(
-        new Map([['r-otter', '2026-11-20T10:00:00Z']]),
+        new Map([
+          ['r-otter', { archivedAt: '2026-11-20T10:00:00Z', title: 'Otter' }],
+        ]),
       );
       setMap = set;
       return drawDone(map, vi.fn());

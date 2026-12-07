@@ -133,8 +133,14 @@ export type ThreadReports = ReadonlyMap<string, string>;
 
 export const ThreadReportsContext = createContext<ThreadReports | null>(null);
 
-/** When each thread the manager chat's Done rows name was archived, null while it is not; a run not read yet is absent. */
-export type ThreadArchived = ReadonlyMap<string, string | null>;
+/** An archived thread as the daemon reads it now: when it was archived, and its title, which a Done row written before the title was named does not carry. */
+export interface ArchivedThread {
+  archivedAt: string;
+  title: string | null;
+}
+
+/** Each thread the manager chat's Done rows name, while it is archived; null while it is not; a run not read yet is absent. */
+export type ThreadArchived = ReadonlyMap<string, ArchivedThread | null>;
 
 export const ThreadArchivedContext = createContext<ThreadArchived | null>(null);
 

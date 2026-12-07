@@ -5,10 +5,19 @@ import { useLatestCallback } from '../components/use-latest-callback';
 import type { DaemonApis } from '../daemon-api';
 import type { DaemonClient } from '../daemon-client';
 import { readRunById } from './read-run';
-import type { ThreadArchived } from './thread-done-context';
+import type { ArchivedThread, ThreadArchived } from './thread-done-context';
+
+function archivedThreadOf(
+  run: Pick<RunDto, 'archivedAt' | 'title'> | null,
+): ArchivedThread | null {
+  const archivedAt = run?.archivedAt ?? null;
+  return run === null || archivedAt === null
+    ? null
+    : { archivedAt, title: run.title ?? null };
+}
 
 /**
- * When each of `runIds` was archived, read from the daemon (the run lists have
+ * Which of `runIds` are archived, and each one's title, read from the daemon (the run lists have
  * no read of several ids, so each id is read once and the answers land
  * together) and kept in step with the daemon's `runs_changed` announce, which
  * carries the re-filed rows. Everything is read again after a reconnect. An
@@ -35,19 +44,19 @@ export function useThreadArchived(
       }
       const startedAt = ++clock.current;
       void Promise.all(
-        ids.map(async (id): Promise<[string, string | null] | null> => {
+        ids.map(async (id): Promise<[string, ArchivedThread | null] | null> => {
           try {
             const run = await readRunById(apis.chats, apis.teams, id, {
               includeSystem: true,
             });
-            return [id, run?.archivedAt ?? null];
+            return [id, archivedThreadOf(run ?? null)];
           } catch {
             return null;
           }
         }),
       ).then((answers) => {
         const fresh = answers.filter(
-          (answer): answer is [string, string | null] =>
+          (answer): answer is [string, ArchivedThread | null] =>
             answer !== null &&
             (announces.current.get(answer[0]) ?? 0) < startedAt,
         );
@@ -88,7 +97,7 @@ export function useThreadArchived(
         (prev) =>
           new Map([
             ...prev,
-            ...mine.map((run) => [run.id, run.archivedAt] as const),
+            ...mine.map((run) => [run.id, archivedThreadOf(run)] as const),
           ]),
       );
     });

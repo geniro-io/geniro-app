@@ -273,8 +273,9 @@ export const AfterMove: Story = {
   args: { api: storyApi(LIST, [SCRATCH]) },
   play: async ({ canvasElement }) => {
     const body = within(canvasElement.ownerDocument.body);
+    await userEvent.click(await body.findByRole('button', { name: /^Review/ }));
     await userEvent.click(
-      await body.findByRole('button', { name: 'Move 6 selected' }),
+      await body.findByRole('button', { name: 'Move 6 servers' }),
     );
   },
 };

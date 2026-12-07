@@ -1337,6 +1337,7 @@ export function Teams({
   const memberRegistryState = useMemberRegistryServers(
     apis?.mcpRegistry ?? null,
     null,
+    client,
   );
 
   /**

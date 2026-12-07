@@ -3,6 +3,7 @@ import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
+import { aRegistryServer } from '../__fixtures__/mcp-registry';
 import type {
   AgentMcpListingDto as AgentMcpListing,
   AgentMcpServer,
@@ -1166,5 +1167,53 @@ describe('the Geniro servers group of a member window', () => {
     const el = render({ listing: listing({ name: 'srv' }), loading: false });
 
     expect(el.textContent).not.toContain('Geniro servers');
+  });
+});
+
+describe('McpSection — Geniro servers', () => {
+  it('gives each server its letter and says its status in words, a missing key amber', () => {
+    const el = render({
+      listing: listing(),
+      loading: false,
+      registry: {
+        servers: [
+          aRegistryServer({ id: 'global/linear', name: 'linear' }),
+          aRegistryServer({
+            id: 'global/stripe',
+            name: 'stripe',
+            status: 'keys_missing',
+            secretsMissing: ['STRIPE_KEY'],
+          }),
+        ],
+        disabled: [],
+        warning: null,
+        onSetEnabled: vi.fn(),
+      },
+    });
+
+    const linear = el.querySelector<HTMLElement>(
+      'li:has([aria-label="Load linear for this member"])',
+    );
+    const stripe = el.querySelector<HTMLElement>(
+      'li:has([aria-label="Load stripe for this member"])',
+    );
+    expect(
+      linear?.querySelector('[data-slot="mcp-server-icon"]')?.textContent,
+    ).toBe('l');
+    expect(
+      linear?.querySelector('[data-slot="mcp-server-icon"]')?.className,
+    ).toContain('size-[20px]');
+    expect(linear?.querySelector('[data-slot="status-dot"]')?.textContent).toBe(
+      'Ready',
+    );
+    expect(stripe?.querySelector('[data-slot="status-dot"]')?.textContent).toBe(
+      'Key missing',
+    );
+    expect(
+      stripe
+        ?.querySelector('[data-slot="status-dot"]')
+        ?.getAttribute('data-tone'),
+    ).toBe('warn');
+    expect(el.textContent).toContain('Geniro servers');
   });
 });

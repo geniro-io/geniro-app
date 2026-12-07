@@ -58,3 +58,22 @@ export const WrapOnPhone: Story = {
     </Row>
   ),
 };
+
+/** `stackOnPhone`: the button sits beside the text on a desktop; below `sm` (a phone-width viewport) it drops under the text. */
+export const StackOnPhone: Story = {
+  render: () => (
+    <Row
+      className="rounded-card bg-card px-3 py-2.5"
+      stackOnPhone
+      style={{ width: 340 }}>
+      <span className="flex min-w-0 flex-1 flex-col">
+        <RowText wrapOnPhone className="type-body">
+          {LONG_TEXT}
+        </RowText>
+      </span>
+      <Button variant="outline" size="sm" className="shrink-0">
+        Move to Geniro
+      </Button>
+    </Row>
+  ),
+};

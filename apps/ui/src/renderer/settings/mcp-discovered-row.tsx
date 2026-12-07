@@ -141,7 +141,7 @@ export function McpDiscoveredRow({
 
   return (
     <li data-slot="mcp-discovered-row" data-mcp-key={server.key}>
-      <Row gap={3} className="min-h-row px-[14px] py-[10px]">
+      <Row gap={3} stackOnPhone className="min-h-row px-[14px] py-[10px]">
         <span className="flex min-w-0 flex-1 flex-col gap-[2px]">
           <RowText
             wrapOnPhone

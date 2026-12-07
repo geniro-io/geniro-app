@@ -79,10 +79,8 @@ export function McpServerRow({
       data-slot="mcp-server-row"
       data-mcp-server={server.name}
       className="relative">
-      <Row
-        gap={3}
-        className="min-h-row px-[14px] py-[10px] max-sm:flex-wrap max-sm:gap-y-[6px]">
-        <span className="flex min-w-0 flex-1 flex-col gap-[2px] max-sm:basis-full">
+      <Row gap={3} stackOnPhone className="min-h-row px-[14px] py-[10px]">
+        <span className="flex min-w-0 flex-1 flex-col gap-[2px]">
           <span className="flex min-w-0 items-center gap-[8px] max-sm:flex-wrap max-sm:gap-y-[4px]">
             <RowText
               wrapOnPhone

@@ -4,6 +4,7 @@ import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { SideSheet } from './side-sheet';
+import { Dialog } from './ui/dialog';
 import { pushEscapeLayer } from './ui/escape-layers';
 
 (
@@ -74,6 +75,25 @@ describe('SideSheet', () => {
     expect(first).not.toHaveBeenCalled();
     expect(second).not.toHaveBeenCalled();
     pop();
+  });
+
+  it('stays under a dialog that opens inside it in the same commit', () => {
+    const closeSheet = vi.fn();
+    const closeDialog = vi.fn();
+    render(
+      <SideSheet open onClose={closeSheet} title="Lead">
+        <Dialog open onClose={closeDialog} title="MCP servers — Lead">
+          <p>servers</p>
+        </Dialog>
+      </SideSheet>,
+    );
+
+    act(() => {
+      document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
+    });
+
+    expect(closeDialog).toHaveBeenCalledTimes(1);
+    expect(closeSheet).not.toHaveBeenCalled();
   });
 
   it('draws its scrim only when asked to', () => {

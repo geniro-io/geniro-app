@@ -6,7 +6,9 @@
  *
  * Ordered by OPENING, which is the order a user produces by opening one overlay
  * from inside another. Two that mount already open in the same commit are
- * ranked child-first (React runs a child's effects before its parent's).
+ * ranked child-first (React runs a child's effects before its parent's), except
+ * a side sheet, which registers during layout and so ranks under a dialog or
+ * popover that opens inside it in the same commit.
  */
 const layers: { close: () => void }[] = [];
 

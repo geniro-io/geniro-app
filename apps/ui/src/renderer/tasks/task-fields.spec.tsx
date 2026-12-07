@@ -14,6 +14,7 @@ import {
   settingRow,
   valueRow,
 } from '../__tests__/model-chip';
+import { dayCell } from '../__tests__/picker-dom';
 import type {
   AgentEffort,
   AgentModel,
@@ -54,6 +55,7 @@ afterEach(() => {
   root = null;
   container = null;
   vi.restoreAllMocks();
+  vi.useRealTimers();
 });
 
 /** Flush the microtask queue a resolved daemon-API promise settles on. */
@@ -502,14 +504,16 @@ describe('TaskRunConfigRows', () => {
   });
 });
 
-/** The Due row's trigger: the date in words, which opens the picker. */
-const dueTrigger = (): HTMLButtonElement =>
-  document.querySelector('button[aria-label="Due"]') as HTMLButtonElement;
+/** The Due row's date field, which opens its day grid on a press. */
+const dueField = (): HTMLButtonElement =>
+  document.querySelector(
+    '[data-slot="date-field"][aria-label="Due date"]',
+  ) as HTMLButtonElement;
 
 /** Open the Due picker the way a press does. */
 const openPicker = (): void => {
   act(() => {
-    dueTrigger().click();
+    dueField().click();
   });
 };
 
@@ -520,7 +524,6 @@ const pickerButton = (label: string): HTMLButtonElement =>
   ) as HTMLButtonElement;
 
 describe('TaskBasicRows', () => {
-  // A native date input has no clear control of its own.
   it('offers no Clear control when there is no due date', () => {
     act(() => {
       root!.render(
@@ -535,7 +538,7 @@ describe('TaskBasicRows', () => {
     ).toBe(false);
   });
 
-  it('clears the due date through the Clear control inside the picker', () => {
+  it('clears the due date through the Clear control beside the field', () => {
     const onChange = vi.fn<(patch: TaskFieldsPatch) => void>();
     act(() => {
       root!.render(
@@ -546,40 +549,32 @@ describe('TaskBasicRows', () => {
       );
     });
 
-    openPicker();
     act(() => {
       pickerButton('Clear').click();
     });
 
     expect(onChange).toHaveBeenCalledWith({ dueDate: null });
   });
+
+  it('draws no native date input', () => {
+    act(() => {
+      root!.render(
+        <TaskBasicRows
+          value={aTask({ dueDate: '2026-09-30' })}
+          onChange={vi.fn()}
+        />,
+      );
+    });
+
+    expect(el().querySelector('input[type="date"]')).toBeNull();
+  });
 });
 
 /**
- * The Due row edits a DRAFT and saves it when the field is left.
- *
- * Chromium fires `change` on a date input as each part of the date becomes
- * valid, so typing a year passes through 0002, 0020 and 0202 on its way to
- * 2026. Saving on every one PATCHed dates nobody meant — and since the row was
- * controlled by the SAVED card, which only moves once the daemon answers, React
- * put the old date back in the middle of the typing.
+ * The Due row commits a picked day at once: the date field has no draft to
+ * save when it is left.
  */
 describe('the Due row', () => {
-  const due = (): HTMLInputElement =>
-    document.querySelector('#task-due-date') as HTMLInputElement;
-
-  /** Write the field the way a keystroke does — React reads `input`. */
-  const typeDate = (value: string): void => {
-    const setter = Object.getOwnPropertyDescriptor(
-      HTMLInputElement.prototype,
-      'value',
-    )?.set;
-    act(() => {
-      setter?.call(due(), value);
-      due().dispatchEvent(new Event('input', { bubbles: true }));
-    });
-  };
-
   const renderDue = (
     dueDate: string | null,
     onChange: (patch: TaskFieldsPatch) => void = vi.fn(),
@@ -591,98 +586,30 @@ describe('the Due row', () => {
     });
   };
 
-  it('saves a date typed part by part ONCE, when the field is left', () => {
+  it('commits a picked day at once and closes the grid', () => {
     const onChange = vi.fn<(patch: TaskFieldsPatch) => void>();
-    renderDue(null, onChange);
+    renderDue('2026-05-01', onChange);
     openPicker();
 
     act(() => {
-      due().focus();
-    });
-    for (const partial of [
-      '0002-05-01',
-      '0020-05-01',
-      '0202-05-01',
-      '2026-05-01',
-    ]) {
-      typeDate(partial);
-    }
-    expect(onChange).not.toHaveBeenCalled();
-
-    act(() => {
-      due().blur();
+      dayCell(new Date(2026, 4, 14)).click();
     });
 
     expect(onChange).toHaveBeenCalledTimes(1);
-    expect(onChange).toHaveBeenCalledWith({ dueDate: '2026-05-01' });
+    expect(onChange).toHaveBeenCalledWith({ dueDate: '2026-05-14' });
+    expect(document.querySelector('[role="grid"]')).toBeNull();
   });
 
-  it('keeps what is being typed while the saved date has not moved', () => {
-    // The parent here never updates — the daemon has not answered yet.
-    renderDue('2026-01-01');
-    openPicker();
-
-    act(() => {
-      due().focus();
-    });
-    typeDate('2027-01-01');
-
-    expect(due().value).toBe('2027-01-01');
-  });
-
-  it('saves on Enter, without waiting for the field to be left', () => {
+  it('saves nothing for the day it already has', () => {
     const onChange = vi.fn<(patch: TaskFieldsPatch) => void>();
-    renderDue(null, onChange);
+    renderDue('2026-05-01', onChange);
     openPicker();
 
     act(() => {
-      due().focus();
-    });
-    typeDate('2026-05-01');
-    act(() => {
-      due().dispatchEvent(
-        new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }),
-      );
-    });
-
-    expect(onChange).toHaveBeenCalledWith({ dueDate: '2026-05-01' });
-  });
-
-  it('saves nothing for a field left holding the date it already had', () => {
-    const onChange = vi.fn<(patch: TaskFieldsPatch) => void>();
-    renderDue('2026-01-01', onChange);
-    openPicker();
-
-    act(() => {
-      due().focus();
-    });
-    typeDate('2026-02-02');
-    typeDate('2026-01-01');
-    act(() => {
-      due().blur();
+      dayCell(new Date(2026, 4, 1)).click();
     });
 
     expect(onChange).not.toHaveBeenCalled();
-  });
-
-  it('still saves a typed date when the row goes away before the field is left', () => {
-    // Closing the picker or switching cards unmounts the field mid-edit, and a
-    // removed element is not reliably blurred first.
-    const onChange = vi.fn<(patch: TaskFieldsPatch) => void>();
-    renderDue(null, onChange);
-    openPicker();
-
-    act(() => {
-      due().focus();
-    });
-    typeDate('2026-05-01');
-    act(() => {
-      root!.unmount();
-    });
-    root = null;
-
-    expect(onChange).toHaveBeenCalledTimes(1);
-    expect(onChange).toHaveBeenCalledWith({ dueDate: '2026-05-01' });
   });
 
   it('shows a date saved elsewhere once the picker opens', () => {
@@ -691,7 +618,25 @@ describe('the Due row', () => {
     renderDue('2026-02-02');
     openPicker();
 
-    expect(due().value).toBe('2026-02-02');
+    expect(
+      dayCell(new Date(2026, 1, 2)).parentElement?.getAttribute(
+        'aria-selected',
+      ),
+    ).toBe('true');
+  });
+
+  it('sets a day on a row that has none', () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date(2026, 4, 1, 9));
+    const onChange = vi.fn<(patch: TaskFieldsPatch) => void>();
+    renderDue(null, onChange);
+    openPicker();
+
+    act(() => {
+      dayCell(new Date(2026, 4, 2)).click();
+    });
+
+    expect(onChange).toHaveBeenCalledWith({ dueDate: '2026-05-02' });
   });
 });
 

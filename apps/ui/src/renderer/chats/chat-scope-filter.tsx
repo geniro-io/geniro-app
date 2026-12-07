@@ -11,7 +11,7 @@ import {
 import React, { useRef, useState } from 'react';
 
 import { Button } from '../components/ui/button';
-import { Input } from '../components/ui/input';
+import { DateField } from '../components/ui/date-field';
 import { Menu } from '../components/ui/menu';
 import { Popover } from '../components/ui/popover';
 import {
@@ -177,26 +177,26 @@ export function ChatScopeFilter({
         label="Custom activity range"
         className={SIDEBAR_MENU_WIDTH}>
         <div className="flex flex-col gap-2 p-3">
-          <label className="flex flex-col gap-1 text-xs text-muted-foreground">
-            From
-            <Input
-              type="date"
+          <div className="flex flex-col gap-1 text-xs text-muted-foreground">
+            <span>From</span>
+            <DateField
               aria-label="From"
-              className="text-xs"
+              className="w-full"
               value={from}
-              onChange={(event) => setFrom(event.target.value)}
+              max={to || undefined}
+              onChange={setFrom}
             />
-          </label>
-          <label className="flex flex-col gap-1 text-xs text-muted-foreground">
-            To
-            <Input
-              type="date"
+          </div>
+          <div className="flex flex-col gap-1 text-xs text-muted-foreground">
+            <span>To</span>
+            <DateField
               aria-label="To"
-              className="text-xs"
+              className="w-full"
               value={to}
-              onChange={(event) => setTo(event.target.value)}
+              min={from || undefined}
+              onChange={setTo}
             />
-          </label>
+          </div>
           <div className="flex justify-end gap-2">
             <Button
               type="button"

@@ -1,6 +1,3 @@
-import { CalendarDays } from 'lucide-react';
-import { useEffect, useRef, useState } from 'react';
-
 import type {
   CliDetection,
   CliKind,
@@ -21,14 +18,12 @@ import { TargetSelect, type TargetTeam } from '../chats/target-select';
 import { HoverPopover } from '../components/hover-popover';
 import { InheritedTag } from '../components/inherited-tag';
 import { Button } from '../components/ui/button';
-import { Input } from '../components/ui/input';
+import { DateField } from '../components/ui/date-field';
 import { LoadingChip } from '../components/ui/loading-chip';
-import { Popover } from '../components/ui/popover';
 import { Select } from '../components/ui/select';
 import { cn } from '../components/ui/utils';
 import type { DaemonApis } from '../daemon-api';
 import { useSharedCapabilities } from '../use-capabilities';
-import { dueDateView } from './due-date';
 import { LabelEditor } from './label-editor';
 import { PriorityGlyph } from './priority-glyph';
 import {
@@ -278,8 +273,9 @@ export function runTargetOf(
 }
 
 /**
- * The Due row's value: the date in words ("Today", "Nov 28"), which opens the
- * date field on a press. Clear sits inside that picker.
+ * The Due row: a day picked from the date field, with Clear beside it while a
+ * day is set. A pick commits at once, and a pick of the day already saved
+ * saves nothing.
  */
 function DueDatePicker({
   value,
@@ -288,133 +284,15 @@ function DueDatePicker({
   value: string | null;
   onCommit: (next: string | null) => void;
 }): React.JSX.Element {
-  const [open, setOpen] = useState(false);
-  const triggerRef = useRef<HTMLButtonElement | null>(null);
-  const view = value === null ? null : dueDateView(value);
-  return (
-    <>
-      <button
-        ref={triggerRef}
-        type="button"
-        aria-label="Due"
-        aria-haspopup="dialog"
-        aria-expanded={open}
-        onClick={() => {
-          setOpen((current) => !current);
-        }}
-        className={cn(
-          'inline-flex min-w-0 items-center gap-[6px] rounded-md px-[6px] py-[2px] text-[13px] text-foreground is-hover:bg-accent focus-outline',
-          value === null && 'text-muted-foreground',
-          view?.overdue && 'text-destructive',
-        )}>
-        <span className="truncate">
-          {value === null ? 'No due date' : (view?.label ?? value)}
-        </span>
-        {value === null ? null : (
-          <CalendarDays
-            className="size-[14px] shrink-0 text-hint"
-            aria-hidden
-          />
-        )}
-      </button>
-      <Popover
-        open={open}
-        onClose={() => {
-          setOpen(false);
-        }}
-        triggerRef={triggerRef}
-        anchor="viewport"
-        side="bottom"
-        align="start"
-        label="Due"
-        className="w-[280px] p-[12px]">
-        <DueDateEditor value={value} onCommit={onCommit} />
-      </Popover>
-    </>
-  );
-}
-
-/**
- * The picker's field, which edits a DRAFT and saves it when it is LEFT — on
- * blur, on Enter, or when the picker closes mid-edit.
- *
- * It saved on every `change`, and Chromium fires one on a date input as each
- * part of the date becomes valid: typing a year passes through 0002, 0020 and
- * 0202 on its way to 2026, so one date was four PATCHes, three of them dates
- * nobody meant. Worse, the field was controlled by the SAVED card, which only
- * moved once the daemon answered — so React put the old date back in the
- * middle of the typing.
- *
- * The draft is null whenever the field is not being edited, so what it shows
- * then is the saved value, and a date saved from elsewhere appears at once.
- */
-function DueDateEditor({
-  value,
-  onCommit,
-}: {
-  value: string | null;
-  onCommit: (next: string | null) => void;
-}): React.JSX.Element {
-  const [draft, setDraft] = useState<string | null>(null);
-  const shown = draft ?? value ?? '';
-  // What the unmount cleanup must still see. A ref, because that cleanup
-  // outlives the last render — and the draft is written here as well as into
-  // state, so a blur that already saved it cannot be saved again by an
-  // unmount in the same tick.
-  const latest = useRef({ draft, value, onCommit });
-  latest.current = { ...latest.current, value, onCommit };
-
-  const edit = (next: string): void => {
-    latest.current.draft = next;
-    setDraft(next);
-  };
-
-  const commit = (): void => {
-    const pending = latest.current.draft;
-    if (pending === null) {
-      return;
-    }
-    latest.current.draft = null;
-    setDraft(null);
-    const next = pending === '' ? null : pending;
-    if (next !== latest.current.value) {
-      latest.current.onCommit(next);
-    }
-  };
-
-  // The picker closes or the card switches mid-edit and unmounts this field,
-  // and a removed element is not reliably blurred first — so what was typed is
-  // saved on the way out rather than silently dropped.
-  useEffect(
-    () => () => {
-      const { draft: pending, value: saved, onCommit: save } = latest.current;
-      if (pending === null) {
-        return;
-      }
-      const next = pending === '' ? null : pending;
-      if (next !== saved) {
-        save(next);
-      }
-    },
-    [],
-  );
-
   return (
     <div className="flex items-center gap-[8px]">
-      <Input
+      <DateField
         id="task-due-date"
         aria-label="Due date"
-        type="date"
-        className="w-auto flex-1"
-        value={shown}
-        onChange={(event) => {
-          edit(event.target.value);
-        }}
-        onBlur={commit}
-        onKeyDown={(event) => {
-          if (event.key === 'Enter') {
-            event.preventDefault();
-            commit();
+        value={value ?? ''}
+        onChange={(next) => {
+          if (next !== value) {
+            onCommit(next);
           }
         }}
       />
@@ -424,8 +302,6 @@ function DueDateEditor({
           size="sm"
           className="shrink-0 px-[6px] text-[11px]"
           onClick={() => {
-            latest.current.draft = null;
-            setDraft(null);
             onCommit(null);
           }}>
           Clear

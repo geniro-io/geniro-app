@@ -43,6 +43,15 @@ function parseDay(value: string): Date | null {
   return new Date(Number(match[1]), Number(match[2]) - 1, Number(match[3]));
 }
 
+/** Whether a "YYYY-MM-DD" day lies outside the range a field allows. */
+function outOfRange(
+  key: string,
+  min: string,
+  max: string | undefined,
+): boolean {
+  return key < min || (max !== undefined && key > max);
+}
+
 function dayKey(day: Date): string {
   const month = String(day.getMonth() + 1).padStart(2, '0');
   const date = String(day.getDate()).padStart(2, '0');
@@ -119,6 +128,7 @@ export function DateField({
   disabled = false,
   className,
   min,
+  max,
 }: {
   /** "YYYY-MM-DD", or '' for none. */
   value: string;
@@ -129,6 +139,8 @@ export function DateField({
   className?: string;
   /** "YYYY-MM-DD": the days before it cannot be picked. */
   min?: string;
+  /** "YYYY-MM-DD": the days after it cannot be picked. */
+  max?: string;
 }): React.JSX.Element {
   const chosen = parseDay(value);
 
@@ -150,6 +162,7 @@ export function DateField({
         <DayGrid
           chosen={chosen}
           min={min ?? ''}
+          max={max}
           onPick={(day) => {
             onChange(dayKey(day));
             close();
@@ -169,10 +182,12 @@ export function DateField({
 function DayGrid({
   chosen,
   min,
+  max,
   onPick,
 }: {
   chosen: Date | null;
   min: string;
+  max: string | undefined;
   onPick: (day: Date) => void;
 }): React.JSX.Element {
   const [active, setActive] = React.useState<Date>(
@@ -199,7 +214,7 @@ function DayGrid({
   }, [activeKey]);
 
   const pick = (day: Date): void => {
-    if (dayKey(day) >= min) {
+    if (!outOfRange(dayKey(day), min, max)) {
       onPick(day);
     }
   };
@@ -270,7 +285,7 @@ function DayGrid({
             {week.map((day) => {
               const key = dayKey(day);
               const selected = key === chosenKey;
-              const blocked = key < min;
+              const blocked = outOfRange(key, min, max);
               const today = key === todayKey;
               const inMonth = day.getMonth() === active.getMonth();
               return (

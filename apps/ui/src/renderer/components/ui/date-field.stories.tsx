@@ -7,13 +7,21 @@ import { DateField } from './date-field';
 function DateFieldDemo({
   initial,
   min,
+  max,
 }: {
   initial: string;
   min?: string;
+  max?: string;
 }): React.JSX.Element {
   const [value, setValue] = useState(initial);
   return (
-    <DateField value={value} onChange={setValue} min={min} aria-label="Date" />
+    <DateField
+      value={value}
+      onChange={setValue}
+      min={min}
+      max={max}
+      aria-label="Date"
+    />
   );
 }
 
@@ -43,6 +51,11 @@ export const Empty: Story = {
 /** The days before the minimum stay in the grid, muted and not pickable. */
 export const WithMin: Story = {
   render: () => <DateFieldDemo initial="2026-03-18" min="2026-03-10" />,
+};
+
+/** The days after the maximum stay in the grid, muted and not pickable. */
+export const WithMax: Story = {
+  render: () => <DateFieldDemo initial="2026-03-18" max="2026-03-25" />,
 };
 
 export const Disabled: Story = {

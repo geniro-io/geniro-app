@@ -49,6 +49,7 @@ function fakeRegistry(
     listMcpRegistryServers: async () => ({
       servers,
       projectDisabled: disabled,
+      redirectUri: null,
     }),
     setProjectMcpRegistryDisabled: async (
       request: Parameters<ProjectMcpClient['setProjectMcpRegistryDisabled']>[0],

@@ -20,6 +20,7 @@ import type {
   McpMovedFrom,
   McpMoveItem,
   McpMoveResult,
+  McpRegistryList,
   McpRegistryServer,
   McpServerFile,
   McpServerInput,
@@ -83,10 +84,7 @@ export class McpRegistryService implements OnModuleInit, OnModuleDestroy {
     this.projectEvents?.unsubscribe();
   }
 
-  async list(projectId: string | null): Promise<{
-    servers: McpRegistryServer[];
-    projectDisabled: string[];
-  }> {
+  async list(projectId: string | null): Promise<McpRegistryList> {
     const global = await this.store.files(null).list();
     const own =
       projectId === null
@@ -102,6 +100,7 @@ export class McpRegistryService implements OnModuleInit, OnModuleDestroy {
         projectId === null
           ? []
           : await this.projects.mcpRegistryDisabled(projectId),
+      redirectUri: this.oauth.redirectUriIfReady(),
     };
   }
 

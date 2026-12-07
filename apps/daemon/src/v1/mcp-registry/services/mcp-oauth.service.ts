@@ -106,15 +106,23 @@ export class McpOAuthService {
     @Inject(RUNTIME_TOKEN) private readonly runtime: RuntimeInfo,
   ) {}
 
+  /** The return address for this launch's port, or null before it listens. */
+  redirectUriIfReady(): string | null {
+    return this.runtime.port === null
+      ? null
+      : `http://127.0.0.1:${this.runtime.port}${MCP_OAUTH_CALLBACK_PATH}`;
+  }
+
   /** The return address for this launch's port. */
   redirectUri(): string {
-    if (this.runtime.port === null) {
+    const uri = this.redirectUriIfReady();
+    if (uri === null) {
       throw new BadRequestException(
         'MCP_SIGN_IN_NOT_READY',
         'Geniro is still starting — try again in a moment',
       );
     }
-    return `http://127.0.0.1:${this.runtime.port}${MCP_OAUTH_CALLBACK_PATH}`;
+    return uri;
   }
 
   async start(projectId: string | null, name: string): Promise<McpSignInStart> {

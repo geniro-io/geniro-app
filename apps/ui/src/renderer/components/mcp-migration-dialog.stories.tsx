@@ -186,6 +186,7 @@ function storyApi(
             ]
           : [],
         projectDisabled: [],
+        redirectUri: null,
       }),
     moveDiscoveredMcpServers: () => {
       moved = true;

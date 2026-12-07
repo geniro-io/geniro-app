@@ -859,7 +859,7 @@ describe('Stale copies, client IDs and failed sign-ins', () => {
     expect(document.querySelector('[data-slot="side-sheet"]')).toBeNull();
   });
 
-  it('sets an OAuth server’s client ID from its details, reading the return address without leaving a sign-in running', async () => {
+  it('sets an OAuth server’s client ID from its details with the return address the list gives, then signs in with it', async () => {
     const figma = aServer({
       id: 'global/figma',
       name: 'figma',
@@ -868,16 +868,19 @@ describe('Stale copies, client IDs and failed sign-ins', () => {
       detail: 'Not signed in yet',
       toolCount: null,
     });
-    api.listMcpRegistryServers.mockResolvedValue(listOf(figma));
+    api.listMcpRegistryServers.mockResolvedValue({
+      ...listOf(figma),
+      redirectUri: REDIRECT,
+    });
     api.signInMcpRegistryServer.mockResolvedValue({
       signInId: 'sign-7',
       authorizeUrl: 'https://auth.example.test/authorize',
       redirectUri: REDIRECT,
       clientRequired: null,
     });
-    api.cancelMcpSignIn.mockResolvedValue({
+    api.getMcpSignIn.mockResolvedValue({
       signInId: 'sign-7',
-      state: 'failed',
+      state: 'waiting',
       error: null,
     });
     api.setMcpRegistryServerClient.mockResolvedValue(figma);
@@ -888,12 +891,7 @@ describe('Stale copies, client IDs and failed sign-ins', () => {
     );
     await press(buttonIn(sheet(), 'Client ID…'));
 
-    expect(api.signInMcpRegistryServer).toHaveBeenCalledWith({
-      scope: 'global',
-      name: 'figma',
-    });
-    expect(api.cancelMcpSignIn).toHaveBeenCalledWith({ signInId: 'sign-7' });
-    expect(window.open).not.toHaveBeenCalled();
+    expect(api.signInMcpRegistryServer).not.toHaveBeenCalled();
     const dialog = document.querySelector<HTMLElement>(
       '[data-slot="mcp-client-id-dialog"]',
     );
@@ -911,6 +909,10 @@ describe('Stale copies, client IDs and failed sign-ins', () => {
       mcpOAuthClientRequestDto: { clientId: 'client-1', clientSecret: null },
     });
     expect(api.listMcpRegistryServers.mock.calls.length).toBeGreaterThan(reads);
+    expect(api.signInMcpRegistryServer).toHaveBeenCalledWith({
+      scope: 'global',
+      name: 'figma',
+    });
   });
 
   it('shows the card’s own state again once its sign-in has failed, with the words its details show', async () => {

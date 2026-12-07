@@ -223,7 +223,14 @@ export const McpRegistryListSchema = z.object({
     .describe(
       'The global servers the asked project switched off; [] with no project',
     ),
+  redirectUri: z
+    .string()
+    .nullable()
+    .describe(
+      "Geniro's sign-in return address, for a client registered by hand; null while it is still starting",
+    ),
 });
+export type McpRegistryList = z.infer<typeof McpRegistryListSchema>;
 
 export const McpDiscoveredSourceSchema = z
   .strictObject({

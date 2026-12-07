@@ -588,7 +588,7 @@ function McpGroup({
   const disclosable = count > 0;
   const shown = (open || forceOpen) && disclosable;
   return (
-    <div className="flex flex-col">
+    <div className="mt-1 flex flex-col border-t border-border/60 pt-1">
       <button
         type="button"
         aria-expanded={disclosable ? shown : undefined}

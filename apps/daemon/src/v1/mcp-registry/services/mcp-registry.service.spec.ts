@@ -461,6 +461,14 @@ describe('McpRegistryService', () => {
     });
   });
 
+  it('lists the sign-in return address a client registered by hand needs', async () => {
+    const { service } = harness(home, []);
+
+    expect((await service.list(null)).redirectUri).toBe(
+      'http://127.0.0.1:47615/v1/mcp/oauth/callback',
+    );
+  });
+
   it('checks a server once it is added, so every client reads what it answered', async () => {
     const { service, checks } = harness(home, []);
 

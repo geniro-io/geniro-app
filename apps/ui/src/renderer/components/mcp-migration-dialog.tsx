@@ -743,10 +743,7 @@ function MigrationRow({
       {server.blocked === null ? null : (
         <div
           data-slot="mcp-migration-blocked"
-          className={cn(
-            NAME_COLUMN,
-            'flex flex-wrap items-center gap-x-[10px] gap-y-[6px] px-[14px]',
-          )}>
+          className="flex flex-wrap items-center gap-x-[10px] gap-y-[6px] px-[14px] sm:pl-[84px]">
           <span className="min-w-0 text-[12px] break-words text-muted-foreground">
             {server.blocked}
           </span>

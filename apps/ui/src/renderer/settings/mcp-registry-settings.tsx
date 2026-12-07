@@ -124,6 +124,7 @@ export function McpRegistrySettings({
     null,
   );
   const [error, setError] = useState<string | null>(null);
+  const [redirectUri, setRedirectUri] = useState<string | null>(null);
   const [adding, setAdding] = useState(false);
   const [detailsId, setDetailsId] = useState<string | null>(null);
   const [reviewing, setReviewing] = useState<McpRegistryServer | null>(null);
@@ -145,6 +146,7 @@ export function McpRegistrySettings({
           (server) => server.scope === 'global',
         );
         setServers((held) => keepUnchanged(held, global));
+        setRedirectUri(list.redirectUri);
       }
     } catch (err: unknown) {
       if (live()) {
@@ -582,6 +584,7 @@ export function McpRegistrySettings({
           }}
           remote={remote}
           api={api}
+          redirectUri={redirectUri}
           actions={actions}
           onClose={() => setDetailsId(null)}
         />

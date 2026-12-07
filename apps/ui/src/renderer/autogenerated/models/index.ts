@@ -11688,6 +11688,12 @@ export interface McpRegistryListDto {
      * @memberof McpRegistryListDto
      */
     projectDisabled: Array<string>;
+    /**
+     * 
+     * @type {string}
+     * @memberof McpRegistryListDto
+     */
+    redirectUri: string | null;
 }
 /**
  * 

@@ -462,7 +462,9 @@ export class McpServerRuntime implements OnModuleInit, OnModuleDestroy {
       status: state.status,
       detail: state.detail,
       secretsMissing: state.secretsMissing,
-      cliCopyOff: (server?.movedFrom?.length ?? 0) > 0 && switchesCliOff(state),
+      cliCopyOff:
+        (server?.movedFrom ?? []).some((from) => from.on !== true) &&
+        switchesCliOff(state),
       toolCount: state.inventory?.tools ?? null,
       promptCount: state.inventory?.prompts ?? null,
       resourceCount: state.inventory?.resources ?? null,

@@ -464,6 +464,28 @@ describe('McpServerRuntime.check', () => {
     });
   });
 
+  it('says the CLI copy is off only while one moved copy is not kept on', async () => {
+    const h = harness();
+    const live = await serve({ tools: ['echo'] });
+    const from = { cli: 'claude', profile: null, scope: 'user', name: 'moved' };
+    await putServer(h.store, null, 'moved', {
+      kind: 'remote',
+      url: live.url,
+      transport: 'streamable-http',
+      movedFrom: [{ ...from, on: true }],
+    });
+    await h.runtime.check(null, 'moved');
+    const kept = await h.store.files(null).getOrThrow('moved');
+    expect(
+      h.runtime.rowFields(await h.runtime.stateOf(null, kept), kept.value),
+    ).toMatchObject({ cliCopyOff: false });
+
+    const off = { ...kept.value!, movedFrom: [from] };
+    expect(
+      h.runtime.rowFields(await h.runtime.stateOf(null, kept), off),
+    ).toMatchObject({ cliCopyOff: true });
+  });
+
   it('announces the check to the scope of the server: global, or its project', async () => {
     const h = harness({ 'p-1': tempDir('mcp-runtime-project-') });
     const live = await serve({ tools: ['echo'] });

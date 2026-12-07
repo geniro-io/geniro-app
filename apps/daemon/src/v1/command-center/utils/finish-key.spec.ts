@@ -1,7 +1,13 @@
 import { describe, expect, it } from 'vitest';
 
 import type { RunWire } from '../../agents/chat.types';
-import { finishKeyHash, finishKeyOf } from './finish-key';
+import {
+  failureKeyHash,
+  finishKeyHash,
+  finishKeyOf,
+  replyAfterOutcome,
+  type ThreadReply,
+} from './finish-key';
 
 function runWith(extra: Record<string, unknown> = {}): RunWire {
   return {
@@ -73,7 +79,93 @@ describe('finishKeyHash', () => {
     ).toBe(finishKeyHash(recorded));
   });
 
+  it('names a new finish once the user answered the recorded outcome, though its agent recorded nothing new', () => {
+    const recorded = runWith({ outcome: outcomeOf(1, 'Shipped') });
+    const reply: ThreadReply = {
+      seq: 5,
+      at: '2026-11-27T10:30:00.000Z',
+      text: 'ok',
+    };
+
+    expect(finishKeyHash(recorded, reply)).not.toBe(finishKeyHash(recorded));
+    expect(
+      finishKeyHash(
+        { ...recorded, attentionAt: '2026-11-27T11:00:00.000Z' },
+        reply,
+      ),
+    ).not.toBe(finishKeyHash(recorded, reply));
+    expect(finishKeyHash(recorded, { ...reply, seq: 9 })).not.toBe(
+      finishKeyHash(recorded, reply),
+    );
+    expect(finishKeyHash({ ...recorded }, { ...reply })).toBe(
+      finishKeyHash(recorded, reply),
+    );
+  });
+
   it('hashes the finish key that notifications compare, which keeps its output', () => {
     expect(finishKeyOf(runWith())).toBe(JSON.stringify(['card']));
+  });
+});
+
+describe('replyAfterOutcome', () => {
+  const reply: ThreadReply = {
+    seq: 87,
+    at: '2026-11-27T10:05:00.000Z',
+    text: 'Add the comment for Sagar',
+  };
+
+  it('is the newest user message when it came after the recorded outcome', () => {
+    expect(
+      replyAfterOutcome(runWith({ outcome: outcomeOf(81, 'Restored') }), reply),
+    ).toBe(reply);
+  });
+
+  it('is null while the recorded outcome is newer than the message', () => {
+    expect(
+      replyAfterOutcome(
+        runWith({ outcome: outcomeOf(90, 'Commented') }),
+        reply,
+      ),
+    ).toBeNull();
+  });
+
+  it('compares a goals-derived outcome by when its goals closed', () => {
+    const derived = (at: string): RunWire =>
+      runWith({
+        outcome: {
+          source: 'goals',
+          seq: null,
+          kind: 'success',
+          summary: null,
+          at,
+        },
+      });
+
+    expect(replyAfterOutcome(derived('2026-11-27T10:00:00.000Z'), reply)).toBe(
+      reply,
+    );
+    expect(
+      replyAfterOutcome(derived('2026-11-27T10:10:00.000Z'), reply),
+    ).toBeNull();
+  });
+
+  it('is null for a thread with no outcome or no message', () => {
+    expect(replyAfterOutcome(runWith(), reply)).toBeNull();
+    expect(
+      replyAfterOutcome(
+        runWith({ outcome: outcomeOf(81, 'Restored') }),
+        undefined,
+      ),
+    ).toBeNull();
+  });
+});
+
+describe('failureKeyHash', () => {
+  it('names each failure by when the thread last stopped', () => {
+    expect(failureKeyHash(runWith())).toBe(failureKeyHash(runWith()));
+    expect(
+      failureKeyHash(runWith({ attentionAt: '2026-11-27T11:00:00.000Z' })),
+    ).not.toBe(failureKeyHash(runWith()));
+    expect(failureKeyHash(runWith())).not.toBe(finishKeyHash(runWith()));
   });
 });

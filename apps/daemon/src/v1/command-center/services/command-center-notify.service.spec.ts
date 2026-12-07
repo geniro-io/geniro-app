@@ -427,10 +427,160 @@ describe('CommandCenterNotifyService', () => {
             handle: 't1',
             summary: 'Cache cleared',
             pullRequest: 42,
+            finishKey: expect.stringMatching(/^[0-9a-f]{16}$/),
           },
         ],
       },
     ]);
+  });
+
+  it('names the finish it announces on the Done row, as the board names it', async () => {
+    await roster.join(MANAGER, [THREAD], 'auto', new Date());
+    setThread({ id: THREAD, outcome: { summary: 'Cache cleared', seq: 3 } });
+    await service.review(THREAD);
+
+    const [row] = (await managerRows()) as {
+      threadDone: { finishKey?: string }[];
+    }[];
+    expect(row?.threadDone[0]?.finishKey).toMatch(/^[0-9a-f]{16}$/);
+  });
+
+  it('announces a new finish when the user answered the outcome and the thread finished again without recording one', async () => {
+    await roster.join(MANAGER, [THREAD], 'auto', new Date());
+    setThread({
+      id: THREAD,
+      outcome: { summary: 'Artifact restored', seq: 3 },
+    });
+    await service.review(THREAD);
+    await db.seedItem(
+      THREAD,
+      7,
+      new Date('2026-11-27T10:05:00.000Z'),
+      'message',
+      { text: 'Add a comment for Sagar' },
+      { role: 'user' },
+    );
+    setThread({ id: THREAD, status: 'running' });
+    await service.review(THREAD);
+    setThread({
+      id: THREAD,
+      outcome: { summary: 'Artifact restored', seq: 3 },
+      attentionAt: '2026-11-27T10:06:00.000Z',
+    });
+    await service.review(THREAD);
+
+    const rows = (await managerRows()) as {
+      threadDone: { finishKey?: string }[];
+    }[];
+    expect(rows).toHaveLength(2);
+    expect(rows[1]?.threadDone[0]?.finishKey).not.toBe(
+      rows[0]?.threadDone[0]?.finishKey,
+    );
+  });
+
+  it('writes one failure row for a roster thread that failed, and none again after a restart', async () => {
+    await roster.join(MANAGER, [THREAD], 'auto', new Date());
+    setThread({
+      id: THREAD,
+      status: 'failed',
+      attentionAt: '2026-11-27T10:00:00.000Z',
+    });
+    await service.review(THREAD);
+    await service.review(THREAD);
+    service.onModuleDestroy();
+    service = makeService();
+    await service.review(THREAD);
+
+    expect(publish).not.toHaveBeenCalled();
+    expect(await managerRows()).toEqual([
+      expect.objectContaining({
+        message: 't1 failed',
+        threadDone: [
+          expect.objectContaining({
+            runId: THREAD,
+            failed: true,
+            summary: null,
+            finishKey: expect.stringMatching(/^[0-9a-f]{16}$/),
+          }),
+        ],
+      }),
+    ]);
+  });
+
+  it('records a failure found at a first reading without a row while the chat already shows the thread', async () => {
+    await roster.join(MANAGER, [THREAD], 'auto', new Date());
+    await db.seedItem(MANAGER, 1, new Date(), 'system', {
+      severity: 'info',
+      message: 't1 is done',
+      woke: false,
+      threadDone: [
+        {
+          runId: THREAD,
+          title: 'Billing cache',
+          handle: 't1',
+          summary: null,
+          pullRequest: null,
+        },
+      ],
+    });
+    setThread({
+      id: THREAD,
+      status: 'failed',
+      attentionAt: '2026-11-27T10:00:00.000Z',
+    });
+    await service.review(THREAD);
+
+    expect(await managerRows()).toHaveLength(1);
+    const [row] = await roster.listOf(MANAGER);
+    expect(row?.announcedFinish).toMatch(/^[0-9a-f]{16}$/);
+  });
+
+  it('writes a Done row at a first reading when the chat holds only an older finish of the thread', async () => {
+    await roster.join(MANAGER, [THREAD], 'auto', new Date());
+    await db.seedItem(MANAGER, 1, new Date(), 'system', {
+      severity: 'info',
+      message: 't1 is done',
+      woke: false,
+      threadDone: [
+        {
+          runId: THREAD,
+          title: 'Billing cache',
+          handle: 't1',
+          summary: 'Old',
+          pullRequest: null,
+          finishKey: '0000000000000000',
+        },
+      ],
+    });
+    setThread({ id: THREAD, outcome: { summary: 'Cache cleared', seq: 3 } });
+    await service.review(THREAD);
+
+    const rows = (await managerRows()) as {
+      threadDone: { summary: string | null }[];
+    }[];
+    expect(rows).toHaveLength(2);
+    expect(rows[1]?.threadDone[0]?.summary).toBe('Cache cleared');
+    expect(publish).not.toHaveBeenCalled();
+  });
+
+  it('writes a new failure row when the thread is retried and fails again', async () => {
+    await roster.join(MANAGER, [THREAD], 'auto', new Date());
+    setThread({
+      id: THREAD,
+      status: 'failed',
+      attentionAt: '2026-11-27T10:00:00.000Z',
+    });
+    await service.review(THREAD);
+    setThread({ id: THREAD, status: 'running' });
+    await service.review(THREAD);
+    setThread({
+      id: THREAD,
+      status: 'failed',
+      attentionAt: '2026-11-27T11:00:00.000Z',
+    });
+    await service.review(THREAD);
+
+    expect(await managerRows()).toHaveLength(2);
   });
 
   it('names a merge request on a Done row by its URL, and as MR !N to the manager', async () => {
@@ -513,6 +663,7 @@ describe('CommandCenterNotifyService', () => {
             handle: 't1',
             summary: 'Cache cleared',
             pullRequest: 42,
+            finishKey: expect.stringMatching(/^[0-9a-f]{16}$/),
           },
         ],
       },

@@ -64,9 +64,50 @@ export interface AttentionSources {
   doneDismissals: ThreadDoneDismissals;
 }
 
-/** Whether a finished thread's agent said there is something for the user to decide or do. */
+/**
+ * Whether a finished thread's agent said there is something for the user to
+ * decide or do, and the user has not written to the thread since.
+ */
 export function needsDecision(card: CommandCenterCard): boolean {
-  return (card.run.outcome?.needsYou?.trim() ?? '') !== '';
+  return (
+    (card.reply ?? null) === null &&
+    (card.run.outcome?.needsYou?.trim() ?? '') !== ''
+  );
+}
+
+/** What a board thread waits on the user for; null when it waits on nothing. */
+export type BoardAttention = 'failed' | 'decision' | 'finished';
+
+/**
+ * What a board thread waits on the user for — a failure, a finish with a
+ * decision, a plain finish — the one reading the Inbox and the manager chat
+ * both draw from. A finish the user dismissed on any device waits on nothing,
+ * and none is read before the dismissals are known, so a dismissed card never
+ * flashes in.
+ */
+export function boardAttentionOf(
+  card: CommandCenterCard,
+  doneDismissals: ThreadDoneDismissals,
+  dismissalsKnown: boolean,
+): BoardAttention | null {
+  if (card.run.status === 'failed') {
+    return 'failed';
+  }
+  if (
+    card.column !== 'done' ||
+    card.finishKey === null ||
+    card.finishKey === undefined ||
+    !dismissalsKnown ||
+    isFinishDismissed(
+      doneDismissals,
+      card.run.id,
+      card.finishKey,
+      card.run.attentionAt ?? null,
+    )
+  ) {
+    return null;
+  }
+  return needsDecision(card) ? 'decision' : 'finished';
 }
 
 function threadAt(card: CommandCenterCard): string {
@@ -132,35 +173,22 @@ export function attentionCardsOf({
     request,
   }));
   for (const card of boardCards ?? []) {
-    if (card.run.status === 'failed') {
+    const attention = boardAttentionOf(card, doneDismissals, dismissalsKnown);
+    if (attention === 'failed') {
       cards.push({
         key: `failed:${card.run.id}`,
         at: threadAt(card),
         kind: 'failed',
         card,
       });
-      continue;
+    } else if (attention !== null) {
+      cards.push({
+        key: `finished:${card.run.id}`,
+        at: threadAt(card),
+        kind: attention,
+        card,
+      });
     }
-    if (
-      card.column !== 'done' ||
-      card.finishKey === null ||
-      card.finishKey === undefined ||
-      !dismissalsKnown ||
-      isFinishDismissed(
-        doneDismissals,
-        card.run.id,
-        card.finishKey,
-        card.run.attentionAt ?? null,
-      )
-    ) {
-      continue;
-    }
-    cards.push({
-      key: `finished:${card.run.id}`,
-      at: threadAt(card),
-      kind: needsDecision(card) ? 'decision' : 'finished',
-      card,
-    });
   }
   cards.push(...reviewCards(waiting));
   for (const notice of notices.notices?.values() ?? []) {

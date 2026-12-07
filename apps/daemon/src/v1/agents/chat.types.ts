@@ -6563,6 +6563,10 @@ export interface ThreadDoneRow {
   pullRequest: number | null;
   /** Its URL, which tells a merge request (`!N`) apart; absent on a row with no pull request. */
   pullRequestUrl?: string;
+  /** The finish this row announces, as the board's `finishKey` names it — on a failure row, the failure's own key; absent on a row written before rows kept it. */
+  finishKey?: string;
+  /** The row announces that the thread failed rather than finished. */
+  failed?: true;
 }
 
 export const WAITING_ITEM_KINDS = ['memory', 'lesson', 'knowledge'] as const;

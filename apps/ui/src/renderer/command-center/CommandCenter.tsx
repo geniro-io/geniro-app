@@ -30,6 +30,8 @@ import { MemoryOpenContext } from '../chats/memory-tool-row';
 import { SettingsNoticesContext } from '../chats/settings-notices-context';
 import { deliverToThread } from '../chats/thread-delivery';
 import {
+  type ThreadBoard,
+  ThreadBoardContext,
   ThreadDoneDismissalsContext,
   threadDoneDismissalsOf,
   ThreadFinishKeysContext,
@@ -188,23 +190,27 @@ export function managerWindowRect(bounds: WindowBounds): WindowRect {
   };
 }
 
-/** What every thread card on the page reads: its thread's messages, where else it can go, and how to write to it. */
+/** What every thread card on the page reads: its thread's messages, where else it can go, how to write to it, and the board its manager-chat rows are drawn from. */
 function ThreadCardContexts({
   reader,
   destinations,
   reply,
+  board,
   children,
 }: {
   reader: React.ContextType<typeof ThreadContextReaderContext>;
   destinations: ThreadDestinations;
   reply: ThreadReplySender | null;
+  board: ThreadBoard;
   children: React.ReactNode;
 }): React.JSX.Element {
   return (
     <ThreadDestinationsContext.Provider value={destinations}>
       <ThreadReplyContext.Provider value={reply}>
         <ThreadContextReaderContext.Provider value={reader}>
-          {children}
+          <ThreadBoardContext.Provider value={board}>
+            {children}
+          </ThreadBoardContext.Provider>
         </ThreadContextReaderContext.Provider>
       </ThreadReplyContext.Provider>
     </ThreadDestinationsContext.Provider>
@@ -1249,11 +1255,24 @@ export function CommandCenter({
     </Button>
   );
 
+  const dismissalsKnown = noticeStore.notices !== null;
+  const threadBoard = useMemo(
+    (): ThreadBoard => ({
+      loaded: board.cards !== null,
+      cards: new Map((board.cards ?? []).map((card) => [card.run.id, card])),
+      dismissals: doneDismissals,
+      dismissalsKnown,
+      retry: retryThread,
+    }),
+    [board.cards, doneDismissals, dismissalsKnown, retryThread],
+  );
+
   return (
     <ThreadCardContexts
       reader={contextReader}
       destinations={destinations}
-      reply={replySender}>
+      reply={replySender}
+      board={threadBoard}>
       <ThreadArchiveContext.Provider value={archiveOf}>
         <ThreadUnarchiveContext.Provider value={unarchiveOf}>
           <ThreadDoneDismissalsContext.Provider value={doneDismissals}>

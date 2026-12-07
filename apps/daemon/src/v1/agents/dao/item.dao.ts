@@ -762,6 +762,29 @@ export class ItemDao extends BaseDao<Item> {
   }
 
   /**
+   * Each run's newest message the user sent it — its seq, when, and its text
+   * (empty for a picture sent alone). A run the user never wrote to is absent.
+   */
+  async newestUserMessagePerRun(
+    runIds: readonly string[],
+    txEm?: EntityManager,
+  ): Promise<Map<string, { seq: number; at: string; text: string }>> {
+    const heads = await this.newestMessagePerRun(runIds, 'user', txEm);
+    const messages = new Map<
+      string,
+      { seq: number; at: string; text: string }
+    >();
+    for (const [runId, head] of heads) {
+      messages.set(runId, {
+        seq: head.seq,
+        at: new Date(head.createdAt).toISOString(),
+        text: messageText(head.payload)?.trim() ?? '',
+      });
+    }
+    return messages;
+  }
+
+  /**
    * Each run's newest message — with `role` only its newest message of that
    * role — as its seq and payload, by seq, then createdAt, then id. A message a
    * delegate or a call wrote, and a soft-deleted one, never counts. A run with
@@ -779,9 +802,9 @@ export class ItemDao extends BaseDao<Item> {
    */
   private async newestMessagePerRun(
     runIds: readonly string[],
-    role: 'assistant' | null,
+    role: 'assistant' | 'user' | null,
     txEm?: EntityManager,
-  ): Promise<Map<string, { seq: number; payload: string }>> {
+  ): Promise<Map<string, { seq: number; payload: string; createdAt: number }>> {
     const db = (txEm ?? this.em.fork()).getKysely<ChatTextDatabase>({
       convertValues: false,
     });
@@ -809,7 +832,10 @@ export class ItemDao extends BaseDao<Item> {
         .select('arm.id');
     };
     const runs = [...new Set(runIds)];
-    const heads = new Map<string, { seq: number; payload: string }>();
+    const heads = new Map<
+      string,
+      { seq: number; payload: string; createdAt: number }
+    >();
     for (let at = 0; at < runs.length; at += ARMS_PER_READ) {
       if (at > 0) {
         await yieldToEventLoop();
@@ -820,11 +846,15 @@ export class ItemDao extends BaseDao<Item> {
       const newest = rest.reduce((union, arm) => union.unionAll(arm), first!);
       const rows = await db
         .selectFrom('items')
-        .select(['run_id', 'seq', 'payload'])
+        .select(['run_id', 'seq', 'payload', 'created_at'])
         .where('id', 'in', newest)
         .execute();
       for (const row of rows) {
-        heads.set(row.run_id, { seq: row.seq, payload: row.payload });
+        heads.set(row.run_id, {
+          seq: row.seq,
+          payload: row.payload,
+          createdAt: Number(row.created_at),
+        });
       }
     }
     return heads;

@@ -13,6 +13,16 @@ describe('announcedIn', () => {
     expect([...announced.itemIds]).toEqual(['a', 'b', 'c']);
   });
 
+  it("keeps the finish key of each thread's newest row, none when that row names none", () => {
+    const announced = announcedIn([
+      { threadDone: [{ runId: 'r1', finishKey: 'k1' }] },
+      { threadDone: [{ runId: 'r2', finishKey: 'k2' }] },
+      { threadDone: [{ runId: 'r1', finishKey: 'k3' }] },
+      { threadDone: [{ runId: 'r2' }] },
+    ]);
+    expect(announced.finishKeys).toEqual(new Map([['r1', 'k3']]));
+  });
+
   it('skips rows that announce nothing and malformed entries', () => {
     const announced = announcedIn([
       null,

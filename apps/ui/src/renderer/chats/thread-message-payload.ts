@@ -46,6 +46,10 @@ export interface ThreadDone {
   pullRequest: number | null;
   /** Its URL, which tells a merge request (`!N`) apart; null when the row carries none. */
   pullRequestUrl?: string | null;
+  /** The finish the row announces, as the board's `finishKey` names it — on a failure row, the failure's own key; absent on a row written before rows kept it. */
+  finishKey?: string;
+  /** The row announces that the thread failed rather than finished. */
+  failed?: true;
 }
 
 /** Review items of one kind the manager announced: one id is one item's card, more are a summary. */
@@ -145,8 +149,16 @@ function readDone(value: unknown): ThreadDone | null {
   if (value === null || typeof value !== 'object') {
     return null;
   }
-  const { runId, title, handle, summary, pullRequest, pullRequestUrl } =
-    value as Record<string, unknown>;
+  const {
+    runId,
+    title,
+    handle,
+    summary,
+    pullRequest,
+    pullRequestUrl,
+    finishKey,
+    failed,
+  } = value as Record<string, unknown>;
   if (
     typeof runId !== 'string' ||
     typeof title !== 'string' ||
@@ -168,6 +180,8 @@ function readDone(value: unknown): ThreadDone | null {
       parsePullRequestUrl(pullRequestUrl)?.number === pullRequest
         ? pullRequestUrl
         : null,
+    ...(typeof finishKey === 'string' && finishKey !== '' ? { finishKey } : {}),
+    ...(failed === true ? { failed: true as const } : {}),
   };
 }
 

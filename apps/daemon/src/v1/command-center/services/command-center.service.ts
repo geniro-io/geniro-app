@@ -19,6 +19,7 @@ import { CommandCenterThreadStartDao } from '../dao/command-center-thread-start.
 import type { CommandCenterRosterEntry } from '../entity/command-center-roster.entity';
 import { boardColumnOf } from '../utils/board-column';
 import { finishKeyHash } from '../utils/finish-key';
+import { readRepliesAfterOutcome } from '../utils/replies-after-outcome';
 import { cardsByRun, taskRefOf } from '../utils/task-ref';
 import { threadReportOf } from '../utils/thread-report';
 
@@ -155,7 +156,7 @@ export class CommandCenterService {
     const taskOf = cardsByRun(tasks);
     const columnOf = (run: RunWire): CommandCenterColumn =>
       boardColumnOf(run, taskOf.get(run.id)?.status ?? null);
-    const [agentMessages, failures] = await Promise.all([
+    const [agentMessages, failures, replies] = await Promise.all([
       this.itemDao.latestAgentMessageTextPerRun(
         runs.filter((run) => columnOf(run) === 'done').map((run) => run.id),
         em,
@@ -164,6 +165,7 @@ export class CommandCenterService {
         runs.filter((run) => run.status === 'failed').map((run) => run.id),
         em,
       ),
+      readRepliesAfterOutcome(this.itemDao, runs, em),
     ]);
     const onRoster = new Map(
       rosterRows
@@ -182,10 +184,11 @@ export class CommandCenterService {
       const lastMail = lastContact.get(run.id) ?? null;
       const task = taskOf.get(run.id) ?? null;
       const column = columnOf(run);
+      const reply = replies.get(run.id) ?? null;
       const report =
         column === 'done'
           ? threadReportOf(
-              run.outcome?.summary,
+              reply === null ? run.outcome?.summary : null,
               agentMessages.get(run.id) ?? null,
             )
           : null;
@@ -208,7 +211,11 @@ export class CommandCenterService {
           lastAt: lastMail === null ? null : new Date(lastMail).toISOString(),
           awaitingReply: awaiting.has(run.id),
         },
-        finishKey: column === 'done' ? finishKeyHash(run) : null,
+        reply:
+          reply === null
+            ? null
+            : { at: reply.at, text: threadReportOf(null, reply.text) ?? '' },
+        finishKey: column === 'done' ? finishKeyHash(run, reply) : null,
       };
     });
     return cards.sort((a, b) =>

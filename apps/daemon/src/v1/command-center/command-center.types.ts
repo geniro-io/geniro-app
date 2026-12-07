@@ -83,6 +83,17 @@ export const CommandCenterCardSchema = z
         .boolean()
         .describe('The manager waits on its reply to a message'),
     }),
+    reply: z
+      .object({
+        at: z.string().describe('When the user sent it'),
+        text: z
+          .string()
+          .describe('What the user wrote, capped; empty for a picture alone'),
+      })
+      .nullable()
+      .describe(
+        "The user's newest message to the thread when it came after its outcome, so the outcome's needsYou is answered and its summary may be out of date; null otherwise",
+      ),
     finishKey: z
       .string()
       .nullable()

@@ -1231,7 +1231,8 @@ describe('McpSection — a CLI copy of a Geniro server', () => {
 
   function renderCopy(
     copy: CliCopy,
-    onSetCopy?: (copy: CliCopy, on: boolean) => void,
+    onSetCopy?: (copy: CliCopy, on: boolean | null) => void,
+    onUnlinkCopy?: (copy: CliCopy) => void,
   ): HTMLDivElement {
     return render({
       listing: listing({ name: 'sentry' }),
@@ -1244,6 +1245,7 @@ describe('McpSection — a CLI copy of a Geniro server', () => {
         onSetEnabled: vi.fn(),
         copies: new Map([['sentry', copy]]),
         onSetCopy,
+        onUnlinkCopy,
       },
     });
   }
@@ -1262,6 +1264,36 @@ describe('McpSection — a CLI copy of a Geniro server', () => {
       toggle?.click();
     });
     expect(onSetCopy).toHaveBeenCalledWith(copy, true);
+  });
+
+  it('forgets the link of a copy made by hand, and offers no such button on a copy Move made', () => {
+    const onUnlinkCopy = vi.fn();
+    const linked: CliCopy = {
+      server: sentry,
+      copy: {
+        cli: 'claude',
+        profile: null,
+        scope: 'connector',
+        name: 'sentry',
+      },
+      on: false,
+    };
+    const el = renderCopy(linked, vi.fn(), onUnlinkCopy);
+    const forget = [...el.querySelectorAll<HTMLElement>('button')].find(
+      (node) => node.textContent === 'Not this server',
+    );
+
+    act(() => {
+      forget?.click();
+    });
+
+    expect(onUnlinkCopy).toHaveBeenCalledWith(linked);
+    const moved = renderCopy(copyOf(true), vi.fn(), onUnlinkCopy);
+    expect(
+      [...moved.querySelectorAll<HTMLElement>('button')].some(
+        (node) => node.textContent === 'Not this server',
+      ),
+    ).toBe(false);
   });
 
   it('shows an on copy as on, with the warning that agents get it twice', () => {

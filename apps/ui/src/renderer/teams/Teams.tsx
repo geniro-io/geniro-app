@@ -1381,7 +1381,7 @@ export function Teams({
   const connectorPrefixOf = (agent: CliKind): string | null =>
     allowListCapabilityOf(capabilities?.mcpAllowLists, agent)
       ?.accountConnectorPrefix ?? null;
-  const writeMemberCopy = (copy: CliCopy, on: boolean): void => {
+  const writeMemberCopy = (copy: CliCopy, on: boolean | null): void => {
     if (apis === null) {
       return;
     }

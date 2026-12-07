@@ -52,8 +52,8 @@ export interface MemberRegistryGroup {
   onSetEnabled: (id: string, enabled: boolean) => void;
   /** The CLI servers that copy Geniro servers, by the CLI server's name. */
   copies?: ReadonlyMap<string, CliCopy>;
-  /** Switches a copy on or off; absent where the surface cannot write one, and its row stays locked. */
-  onSetCopy?: (copy: CliCopy, on: boolean) => void;
+  /** Switches a copy on or off, or with null forgets its link to the Geniro server; absent where the surface cannot write one, and its row stays locked. */
+  onSetCopy?: (copy: CliCopy, on: boolean | null) => void;
   /** The kind of CLI server a name is, when it can be made a copy of a Geniro server; null when it cannot. */
   copyScopeOf?: (name: string) => CopyScope | null;
   /** Makes the CLI server a copy of the Geniro server picked, switched off. */
@@ -62,6 +62,8 @@ export interface MemberRegistryGroup {
     name: string,
     scope: CopyScope,
   ) => void;
+  /** Forgets the link of a copy made by hand, so its CLI server offers “Same as…” again. */
+  onUnlinkCopy?: (copy: CliCopy) => void;
 }
 
 /**
@@ -218,22 +220,46 @@ function RegistryRow({
   );
 }
 
-/** The one line under a CLI copy: which Geniro server it copies, and whether both load it. */
-function CopyNote({ copy }: { copy: CliCopy }): React.JSX.Element {
+/** The one line under a CLI copy: which Geniro server it copies, whether both load it, and the way to forget a link made by hand. */
+function CopyNote({
+  copy,
+  onUnlink,
+}: {
+  copy: CliCopy;
+  onUnlink?: () => void;
+}): React.JSX.Element {
   const words = copy.on
     ? `Copy of Geniro's ${copy.server.name} · on — agents get it twice`
     : `Copy of Geniro's ${copy.server.name} · off on Geniro's turns`;
   return (
-    <span
-      data-slot="mcp-copy-note"
-      title={words}
-      className={cn(
-        'min-w-0 truncate pl-[14px] text-[11px]',
-        copy.on ? 'text-warning' : 'text-muted-foreground',
-      )}>
-      {words}
+    <span className="flex min-w-0 items-center gap-2 pl-[14px] text-[11px]">
+      <span
+        data-slot="mcp-copy-note"
+        title={words}
+        className={cn(
+          'min-w-0 truncate',
+          copy.on ? 'text-warning' : 'text-muted-foreground',
+        )}>
+        {words}
+      </span>
+      {onUnlink === undefined ? null : (
+        <Button
+          type="button"
+          variant="ghost"
+          size="sm"
+          className="h-auto min-h-0 shrink-0 px-1 py-0 text-[11px]"
+          title={`Forget the link between ${copy.server.name} and ${copy.copy.name}`}
+          onClick={onUnlink}>
+          Not this server
+        </Button>
+      )}
     </span>
   );
+}
+
+/** Whether a CLI copy was linked by hand: a copy Move made is kept under its user, local or project scope instead. */
+function isHandLinked(copy: CliCopy): boolean {
+  return copy.copy.scope === 'plugin' || copy.copy.scope === 'connector';
 }
 
 /** A connector or plugin server that can be made a copy of a Geniro server, and the Geniro servers to pick from. */
@@ -327,6 +353,7 @@ function McpRow({
   onSignIn,
   copy,
   onSetCopy,
+  onUnlinkCopy,
   sameAs,
 }: {
   server: AgentMcpServer;
@@ -339,6 +366,8 @@ function McpRow({
   copy?: CliCopy;
   /** Switches the copy; absent where the surface cannot write it, and the row then stays locked. */
   onSetCopy?: (copy: CliCopy, on: boolean) => void;
+  /** Forgets the link of a copy made by hand; absent, the copy keeps its link. */
+  onUnlinkCopy?: (copy: CliCopy) => void;
   /** The offer to make this row a copy of a Geniro server, when it can be one. */
   sameAs?: SameAs;
 }): React.JSX.Element {
@@ -515,7 +544,16 @@ function McpRow({
       {server.status === 'failed' && server.detail ? (
         <FoldedReason className="text-destructive" detail={server.detail} />
       ) : null}
-      {copy === undefined ? null : <CopyNote copy={copy} />}
+      {copy === undefined ? null : (
+        <CopyNote
+          copy={copy}
+          onUnlink={
+            onUnlinkCopy === undefined || !isHandLinked(copy)
+              ? undefined
+              : () => onUnlinkCopy(copy)
+          }
+        />
+      )}
       {/* The one line that explains a contradiction rather than reporting a
           state, which is why it is here and not a badge. A CLI merges its
           scopes BY NAME, so a folder that redefines `codegraph` gets ONE row —
@@ -798,6 +836,7 @@ export function McpSection({
         onSignIn={onSignIn}
         copy={registry?.copies?.get(server.name)}
         onSetCopy={registry?.onSetCopy}
+        onUnlinkCopy={registry?.onUnlinkCopy}
         sameAs={sameAsOf(registry, server.name)}
       />
       {loginRow === server.name ? (

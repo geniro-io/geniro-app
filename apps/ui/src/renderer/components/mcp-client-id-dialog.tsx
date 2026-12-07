@@ -85,11 +85,18 @@ export function McpClientIdDialog({
         </p>
         <div className="flex flex-col gap-[6px]">
           <Step n={1} label="Give the provider this return address" />
-          <div className="flex h-field min-w-0 items-center gap-[8px] rounded-lg bg-card pl-[10px] shadow-[inset_0_0_0_1px_var(--border)]">
-            <code className="min-w-0 flex-1 truncate font-mono text-[12px]">
+          <div className="flex min-w-0 items-center gap-[8px] rounded-lg bg-card py-[6px] pr-[6px] pl-[10px] shadow-[inset_0_0_0_1px_var(--border)]">
+            <code className="min-w-0 flex-1 font-mono text-[12px] leading-[1.5] break-all">
               {redirectUri}
             </code>
-            <CopyButton text={redirectUri} label="Copy" showLabel />
+            <CopyButton
+              text={redirectUri}
+              label="Copy"
+              showLabel
+              aria-label="Copy return address"
+              title="Copy return address"
+              className="shrink-0"
+            />
           </div>
         </div>
         <div className="flex flex-col gap-[6px]">

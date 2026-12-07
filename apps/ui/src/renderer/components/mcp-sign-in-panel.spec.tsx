@@ -246,7 +246,9 @@ describe('McpSignInPanel', () => {
     expect(window.open).not.toHaveBeenCalled();
     await press(buttonIn('Set client ID'));
     expect(dialog().querySelector('code')?.textContent).toBe(REDIRECT);
-    expect(dialog().querySelector('[aria-label="Copy"]')).not.toBeNull();
+    expect(
+      dialog().querySelector('[aria-label="Copy return address"]'),
+    ).not.toBeNull();
     expect(saveButton()?.disabled).toBe(true);
 
     await typeInto(fieldLabelled('Client ID'), 'client-1');

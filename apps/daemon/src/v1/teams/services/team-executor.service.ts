@@ -215,7 +215,10 @@ import {
   endsReasoningStretch,
   isLiveWordsEvent,
 } from '../../agents/utils/live-words';
-import { gatewayTurnServers } from '../../agents/utils/mcp-gateway';
+import {
+  gatewayNotesRow,
+  gatewayTurnServers,
+} from '../../agents/utils/mcp-gateway';
 import { sanitizeModelParameters } from '../../agents/utils/model-parameters';
 import { offersMonitorTools } from '../../agents/utils/monitor-offer';
 import {
@@ -7398,6 +7401,10 @@ export class TeamExecutorService
               memberDisabled: node.mcpRegistryDisabled ?? [],
               readOnly: false,
             });
+      const gatewayNotes = gatewayNotesRow(gateway?.notes ?? []);
+      if (gatewayNotes !== null) {
+        await this.noteOnRun(runId, node.id, gatewayNotes);
+      }
       const mcpGateway =
         gateway === null || mcpEndpoint === null || port === null
           ? []

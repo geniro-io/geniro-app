@@ -217,7 +217,7 @@ import { hostUiDownloads, isHostUiCall } from '../utils/host-ui';
 import { itemToWire } from '../utils/item-wire';
 import { asArray, asRecord, asString } from '../utils/json-util';
 import { endsReasoningStretch, isLiveWordsEvent } from '../utils/live-words';
-import { gatewayTurnServers } from '../utils/mcp-gateway';
+import { gatewayNotesRow, gatewayTurnServers } from '../utils/mcp-gateway';
 import {
   readModelParameters,
   sanitizeModelParameters,
@@ -8108,6 +8108,17 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
               memberDisabled: [],
               readOnly: runsReadOnly(run),
             });
+      const gatewayNotes = gatewayNotesRow(gateway?.notes ?? []);
+      if (gatewayNotes !== null) {
+        await this.persist(
+          this.em.fork(),
+          runId,
+          await this.seqs.reserve(runId),
+          'system',
+          null,
+          gatewayNotes,
+        );
+      }
       const mcpGateway =
         gateway === null ||
         gateway === undefined ||

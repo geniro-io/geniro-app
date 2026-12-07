@@ -13720,6 +13720,31 @@ describe('ChatService — approval modes (parity M1)', () => {
     expect(startArg.mcpDisabled).toEqual(['linear']);
   });
 
+  it('tells the thread when a Geniro server is left out of its turn, with the way to the setting', async () => {
+    const gateway = new McpGatewayDirectory();
+    gateway.use({
+      forTurn: async () => ({
+        servers: [],
+        cliOff: [],
+        notes: [{ server: 'linear', copy: null, reason: 'Not signed in' }],
+      }),
+      forPlace: () => Promise.resolve({ servers: [], cliOff: [] }),
+    });
+    const { service, itemDao } = setup({ mcpGateway: gateway });
+    const run = await service.createChat({ agentKind: 'claude', cwd: dir });
+    await service.sendMessage(run.id, 'hi');
+
+    const row = itemDao.items.find(
+      (item) => item.kind === 'system' && item.payload.includes('mcpNotes'),
+    );
+    expect(JSON.parse(row?.payload ?? '{}')).toEqual({
+      message:
+        "Geniro's linear is left out of this turn: Not signed in. Fix it in Settings → MCP servers.",
+      severity: 'warning',
+      mcpNotes: [{ server: 'linear', copy: null, reason: 'Not signed in' }],
+    });
+  });
+
   it('points a code-mode turn at the gateway endpoint that hides its tools', async () => {
     const gateway = new McpGatewayDirectory();
     gateway.use({

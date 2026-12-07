@@ -218,6 +218,37 @@ describe('memberHealthOf — MCP', () => {
     ]);
   });
 
+  it('names a Geniro server that does not work, and a server the agent gets twice', () => {
+    const health = memberHealthOf(
+      'a',
+      facts(
+        configuration({
+          geniroNotes: [
+            { server: 'linear', copy: null, reason: 'Not signed in' },
+            { server: 'notion', copy: 'notion', reason: 'Key missing' },
+          ],
+          mcpDuplicates: ['github'],
+        }),
+      ),
+    );
+
+    expect(
+      health.problems.map((entry) => [entry.kind, entry.server, entry.message]),
+    ).toEqual([
+      [
+        'mcp_geniro_problem',
+        'linear',
+        expect.stringContaining('left out of the turns'),
+      ],
+      [
+        'mcp_geniro_problem',
+        'notion',
+        expect.stringContaining('Claude Code\'s own "notion" stays on'),
+      ],
+      ['mcp_duplicate', 'github', expect.stringContaining('gets it twice')],
+    ]);
+  });
+
   it('skips the servers the member switched off', () => {
     const health = memberHealthOf(
       'a',

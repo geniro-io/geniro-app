@@ -15,13 +15,20 @@ import { ProjectEventBus } from '../../projects/services/project-events.bus';
 import { ProjectsService } from '../../projects/services/projects.service';
 import type {
   CliProfileDirs,
+  McpCopyRef,
+  McpMatchingCopies,
+  McpMovedFrom,
   McpMoveItem,
   McpMoveResult,
   McpRegistryServer,
   McpServerFile,
   McpServerInput,
 } from '../mcp-registry.types';
-import { literalSecretsOf, registryFileOf } from '../utils/mcp-cli-definition';
+import {
+  discoveredKeyOf,
+  literalSecretsOf,
+  registryFileOf,
+} from '../utils/mcp-cli-definition';
 import {
   mcpServerFileText,
   secretNamesOf,
@@ -167,6 +174,118 @@ export class McpRegistryService implements OnModuleInit, OnModuleDestroy {
     );
   }
 
+  /** The global switch: on or off for every agent, its approval kept. */
+  async setEnabled(
+    projectId: string | null,
+    name: string,
+    enabled: boolean,
+  ): Promise<McpRegistryServer> {
+    const stored = await this.rewrite(projectId, name, (server) => ({
+      ...server,
+      enabled,
+    }));
+    return this.wire(projectId, stored);
+  }
+
+  /**
+   * Whether the CLI keeps loading one copy of this server on Geniro's turns,
+   * apart from the Geniro side; `on` null forgets that the copy is this
+   * server's. A copy not named yet is named with the address it has now, so
+   * one the CLI defines anew later is another server. Its approval is kept.
+   */
+  async setCopy(
+    projectId: string | null,
+    name: string,
+    copy: McpCopyRef,
+    on: boolean | null,
+  ): Promise<McpRegistryServer> {
+    const key = movedKey(copy);
+    const current = (await this.store.files(projectId).getOrThrow(name)).value;
+    const known = current?.movedFrom?.find((from) => movedKey(from) === key);
+    const match =
+      known?.match ??
+      (copy.scope === 'plugin' || copy.scope === 'connector'
+        ? undefined
+        : (
+            await this.discovery.copyIdentities(
+              copy.cli,
+              copy.profile,
+              copy.folder === null || copy.folder === undefined
+                ? []
+                : [copy.folder],
+            )
+          ).get(key)?.identity);
+    const stored = await this.rewrite(projectId, name, (server) => {
+      const rest = (server.movedFrom ?? []).filter(
+        (from) => movedKey(from) !== key,
+      );
+      const next: McpMovedFrom[] =
+        on === null
+          ? rest
+          : [
+              ...rest,
+              {
+                cli: copy.cli,
+                profile: copy.profile,
+                scope: copy.scope,
+                ...(copy.folder === null || copy.folder === undefined
+                  ? {}
+                  : { folder: copy.folder }),
+                name: copy.name,
+                ...(on ? { on: true } : {}),
+                ...(match === undefined ? {} : { match }),
+              },
+            ];
+      return { ...server, movedFrom: next.length === 0 ? undefined : next };
+    });
+    this.checkMoved(projectId, name);
+    return this.wire(projectId, stored);
+  }
+
+  /**
+   * The CLI copies of a URL or command line not given to a Geniro server yet,
+   * for Add: each CLI's default profile ticked, the others not.
+   */
+  async matchingCopies(
+    profiles: CliProfileDirs,
+    definition: Pick<McpServerInput, 'kind' | 'url' | 'command' | 'args'>,
+  ): Promise<McpMatchingCopies> {
+    const identity = discoveredKeyOf(definition);
+    const { candidates } = await this.discovery.candidates(profiles);
+    return {
+      copies: candidates.flatMap((candidate) =>
+        candidate.definitions
+          .filter(
+            ({ source, definition: own }) =>
+              !source.moved && discoveredKeyOf(own) === identity,
+          )
+          .map(({ source }) => ({
+            ...source,
+            ticked: source.profile === null,
+          })),
+      ),
+    };
+  }
+
+  private async rewrite(
+    projectId: string | null,
+    name: string,
+    change: (server: McpServerFile) => McpServerFile,
+  ): Promise<StoredMcpServer> {
+    const files = this.store.files(projectId);
+    const stored = await files.getOrThrow(name);
+    const server = stored.value;
+    if (server === null) {
+      throw new BadRequestException(
+        'MCP_SERVER_INVALID',
+        `${name} does not read: fix its file first`,
+      );
+    }
+    return files.update(name, stored.hash, (text) =>
+      mcpServerFileText(change(server), text),
+    );
+  }
+
   /** The file, its approved copy and its Keychain item. */
   async remove(projectId: string | null, name: string): Promise<boolean> {
     const removed = await this.store.files(projectId).delete(name);
@@ -255,8 +374,13 @@ export class McpRegistryService implements OnModuleInit, OnModuleDestroy {
   async move(
     items: readonly McpMoveItem[],
     profiles: CliProfileDirs,
+    split: readonly string[] = [],
   ): Promise<McpMoveResult> {
-    const { candidates } = await this.discovery.candidates(profiles);
+    const { candidates } = await this.discovery.candidates(
+      profiles,
+      null,
+      split,
+    );
     const result: McpMoveResult = { moved: [], skipped: [] };
     const reached: { projectId: string | null; name: string }[] = [];
     for (const item of items) {
@@ -292,13 +416,21 @@ export class McpRegistryService implements OnModuleInit, OnModuleDestroy {
       }
       const projectId = toGlobal ? null : candidate.projectId;
       const files = this.store.files(projectId);
-      const movedFrom = chosen.map((source) => ({
-        cli: source.cli,
-        profile: source.profile,
-        scope: source.scope,
-        folder: source.folder,
-        name: source.name,
-      }));
+      const movedFrom = chosen.map((source) => {
+        const definition = candidate.definitions.find(
+          (entry) => entry.source.id === source.id,
+        )?.definition;
+        return {
+          cli: source.cli,
+          profile: source.profile,
+          scope: source.scope,
+          folder: source.folder,
+          name: source.name,
+          ...(definition === undefined
+            ? {}
+            : { match: discoveredKeyOf(definition) }),
+        };
+      });
       const sameServer =
         item.name === undefined &&
         candidate.inGeniro !== null &&

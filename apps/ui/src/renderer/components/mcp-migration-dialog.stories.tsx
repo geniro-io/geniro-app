@@ -34,6 +34,8 @@ function aSource(overrides: Partial<McpDiscoveredSource>): McpDiscoveredSource {
 
 function aFound(overrides: Partial<McpDiscoveredServer>): McpDiscoveredServer {
   return {
+    variants: 1,
+    mergeKey: null,
     key: 'k-demo',
     name: 'demo',
     kind: 'remote',

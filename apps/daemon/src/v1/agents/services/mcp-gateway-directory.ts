@@ -20,6 +20,17 @@ export interface McpGatewayTurnQuery extends McpGatewayPlaceQuery {
   readOnly: boolean;
 }
 
+/**
+ * What a turn is told about a Geniro server that is not working: left out of
+ * the turn (`copy` null), or kept beside the CLI's own copy, which stays on.
+ */
+export interface McpGatewayTurnNote {
+  server: string;
+  /** The CLI copy left on in its place; null when none is. */
+  copy: string | null;
+  reason: string;
+}
+
 export interface McpGatewayTurnServers {
   /** The registry names this turn is offered, each served as `geniro_<name>`. */
   servers: readonly string[];
@@ -28,6 +39,10 @@ export interface McpGatewayTurnServers {
    * them under: servers moved into Geniro whose Geniro copy is ready.
    */
   cliOff: readonly string[];
+  /** Geniro servers that do not work through no choice of the user's, each once. */
+  notes?: readonly McpGatewayTurnNote[];
+  /** CLI copies on beside the Geniro server at the same address: the agent gets both. Read only for a place. */
+  duplicates?: readonly string[];
 }
 
 export interface McpGatewayProvider {
@@ -55,10 +70,8 @@ export class McpGatewayDirectory {
     return this.provider === null ? NONE : this.provider.forTurn(query);
   }
 
-  /** The CLI copies a turn in this place runs without, for a reader outside any turn. */
-  async cliOff(query: McpGatewayPlaceQuery): Promise<readonly string[]> {
-    return this.provider === null
-      ? []
-      : (await this.provider.forPlace(query)).cliOff;
+  /** What a turn in this place would get, for a reader outside any turn. */
+  async forPlace(query: McpGatewayPlaceQuery): Promise<McpGatewayTurnServers> {
+    return this.provider === null ? NONE : this.provider.forPlace(query);
   }
 }

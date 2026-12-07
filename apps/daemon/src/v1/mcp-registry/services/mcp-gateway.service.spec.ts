@@ -155,16 +155,16 @@ function cliCopiesAsMoved(
 ): McpDiscoveryService {
   return {
     copyIdentities: async () => {
-      const copies = new Map<string, string>();
+      const copies = new Map<string, { identity: string; name: string }>();
       for (const projectId of [null, ...projectIds]) {
         for (const stored of await store.files(projectId).list()) {
           for (const from of stored.value?.movedFrom ?? []) {
-            copies.set(
-              movedKey(from),
-              redefined.has(from.name)
-                ? 'https://elsewhere.example/mcp'
-                : discoveredKeyOf(stored.value!),
-            );
+            copies.set(movedKey(from), {
+              identity: redefined.has(from.name)
+                ? 'elsewhere'
+                : (from.match ?? discoveredKeyOf(stored.value!)),
+              name: from.name,
+            });
           }
         }
       }
@@ -210,21 +210,23 @@ describe('McpGatewayService.forTurn', () => {
     await putServer(h.store, null, 'linear', LINEAR);
     await putServer(h.store, 'p-1', 'notion', NOTION);
 
-    expect(await h.gateway.forTurn(turnOf())).toEqual({
+    expect(await h.gateway.forTurn(turnOf())).toMatchObject({
       servers: ['linear'],
       cliOff: [],
     });
-    expect(await h.gateway.forTurn(turnOf({ projectId: 'p-1' }))).toEqual({
-      servers: ['linear', 'notion'],
-      cliOff: [],
-    });
+    expect(await h.gateway.forTurn(turnOf({ projectId: 'p-1' }))).toMatchObject(
+      {
+        servers: ['linear', 'notion'],
+        cliOff: [],
+      },
+    );
   });
 
   it('reaches the gateway through the agents seam, which hands it each turn', async () => {
     const h = harness();
     await putServer(h.store, null, 'linear', LINEAR);
 
-    expect(await h.directory.forTurn(turnOf())).toEqual({
+    expect(await h.directory.forTurn(turnOf())).toMatchObject({
       servers: ['linear'],
       cliOff: [],
     });
@@ -325,7 +327,7 @@ describe('McpGatewayService.forTurn', () => {
     });
     await h.runtime.check(null, 'linear');
 
-    expect(await h.gateway.forTurn(turnOf())).toEqual({
+    expect(await h.gateway.forTurn(turnOf())).toMatchObject({
       servers: ['linear'],
       cliOff: [],
     });
@@ -453,10 +455,133 @@ describe('McpGatewayService.forTurn', () => {
 
     h.redefined.add('linear');
 
-    expect(await h.gateway.forTurn(turnOf())).toEqual({
+    expect(await h.gateway.forTurn(turnOf())).toMatchObject({
       servers: ['linear-own'],
       cliOff: [],
     });
+  });
+
+  it('keeps a moved copy off when the member, the project or the global switch turns the Geniro server off', async () => {
+    const h = harness({ p1: '/work/p1' });
+    const live = await serve();
+    await putServer(h.store, null, 'linear', {
+      ...LINEAR,
+      url: live.url,
+      movedFrom: [
+        { cli: 'claude', profile: null, scope: 'user', name: 'linear' },
+      ],
+    });
+    await h.runtime.check(null, 'linear');
+
+    expect(
+      await h.gateway.forTurn(turnOf({ memberDisabled: ['global/linear'] })),
+    ).toMatchObject({ servers: [], cliOff: ['linear'], notes: [] });
+    h.disabled.set('p1', ['linear']);
+    expect(await h.gateway.forTurn(turnOf({ projectId: 'p1' }))).toMatchObject({
+      servers: [],
+      cliOff: ['linear'],
+      notes: [],
+    });
+  });
+
+  it('keeps a copy the user set on, whatever the Geniro server does', async () => {
+    const h = harness();
+    const live = await serve();
+    await putServer(h.store, null, 'linear', {
+      ...LINEAR,
+      url: live.url,
+      movedFrom: [
+        {
+          cli: 'claude',
+          profile: null,
+          scope: 'user',
+          name: 'linear',
+          on: true,
+        },
+      ],
+    });
+    await h.runtime.check(null, 'linear');
+
+    expect(await h.gateway.forTurn(turnOf())).toMatchObject({
+      servers: ['linear'],
+      cliOff: [],
+    });
+  });
+
+  it('keeps the copy on and says why while the Geniro server is not approved', async () => {
+    const h = harness();
+    await putServer(
+      h.store,
+      null,
+      'linear',
+      {
+        ...LINEAR,
+        movedFrom: [
+          { cli: 'claude', profile: null, scope: 'user', name: 'linear' },
+        ],
+      },
+      false,
+    );
+
+    const turn = await h.gateway.forTurn(turnOf());
+
+    expect(turn.cliOff).toEqual([]);
+    expect(turn.notes).toEqual([
+      { server: 'linear', copy: null, reason: expect.any(String) },
+      { server: 'linear', copy: 'linear', reason: expect.any(String) },
+    ]);
+  });
+
+  it('switches off a plugin or connector the user tied to the server by name alone', async () => {
+    const h = harness();
+    const live = await serve();
+    await putServer(h.store, null, 'linear', {
+      ...LINEAR,
+      url: live.url,
+      movedFrom: [
+        {
+          cli: 'claude',
+          profile: null,
+          scope: 'connector',
+          name: 'claude.ai Linear',
+        },
+      ],
+    });
+    h.redefined.add('claude.ai Linear');
+    await h.runtime.check(null, 'linear');
+
+    expect((await h.gateway.forTurn(turnOf())).cliOff).toEqual([
+      'claude.ai Linear',
+    ]);
+  });
+
+  it('names a CLI copy at the Geniro server’s address that stays on beside it, for a place', async () => {
+    const h = harness();
+    const live = await serve();
+    await putServer(h.store, null, 'linear', {
+      ...LINEAR,
+      url: live.url,
+      movedFrom: [
+        {
+          cli: 'claude',
+          profile: null,
+          scope: 'user',
+          name: 'linear',
+          on: true,
+        },
+      ],
+    });
+    await h.runtime.check(null, 'linear');
+
+    expect(
+      await h.gateway.forPlace({
+        projectId: null,
+        agent: 'claude',
+        configDir: null,
+        cwd: '/work/app',
+        memberDisabled: [],
+      }),
+    ).toMatchObject({ cliOff: [], duplicates: ['linear'] });
   });
 
   it('switches nothing off for a moved server that is not offered', async () => {
@@ -474,7 +599,7 @@ describe('McpGatewayService.forTurn', () => {
       false,
     );
 
-    expect(await h.gateway.forTurn(turnOf())).toEqual({
+    expect(await h.gateway.forTurn(turnOf())).toMatchObject({
       servers: [],
       cliOff: [],
     });
@@ -491,7 +616,7 @@ describe('McpGatewayService.forTurn', () => {
     await h.gateway.forTurn(turnOf());
     expect(await toolNamesVia(h, 'linear')).toEqual({ value: ['echo'] });
 
-    expect(await h.gateway.forTurn(turnOf({ readOnly: true }))).toEqual({
+    expect(await h.gateway.forTurn(turnOf({ readOnly: true }))).toMatchObject({
       servers: [],
       cliOff: [],
     });
@@ -513,7 +638,7 @@ describe('McpGatewayService.forTurn — right after a Move', () => {
 
     void h.runtime.check(null, 'linear');
 
-    expect(await h.gateway.forTurn(turnOf())).toEqual({
+    expect(await h.gateway.forTurn(turnOf())).toMatchObject({
       servers: ['linear'],
       cliOff: ['linear'],
     });

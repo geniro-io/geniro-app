@@ -4,6 +4,8 @@ import { z } from 'zod';
 import {
   McpDiscoveredListSchema,
   McpDiscoverRequestSchema,
+  McpMatchingCopiesRequestSchema,
+  McpMatchingCopiesSchema,
   McpMoveRequestSchema,
   McpMoveResultSchema,
   McpOAuthCallbackQuerySchema,
@@ -13,7 +15,9 @@ import {
   McpRegistryServerSchema,
   McpServerAddRequestSchema,
   McpServerApproveRequestSchema,
+  McpServerCopyRequestSchema,
   McpServerEditRequestSchema,
+  McpServerEnabledRequestSchema,
   McpServerRemovedSchema,
   McpSignInStartSchema,
   McpSignInStateSchema,
@@ -65,6 +69,22 @@ export class McpSignInStateDto extends createZodDto(McpSignInStateSchema) {}
 
 export class McpOAuthClientRequestDto extends createZodDto(
   McpOAuthClientRequestSchema,
+) {}
+
+export class McpServerEnabledRequestDto extends createZodDto(
+  McpServerEnabledRequestSchema,
+) {}
+
+export class McpServerCopyRequestDto extends createZodDto(
+  McpServerCopyRequestSchema,
+) {}
+
+export class McpMatchingCopiesRequestDto extends createZodDto(
+  McpMatchingCopiesRequestSchema,
+) {}
+
+export class McpMatchingCopiesDto extends createZodDto(
+  McpMatchingCopiesSchema,
 ) {}
 
 export class McpOAuthCallbackQueryDto extends createZodDto(

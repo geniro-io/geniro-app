@@ -2,6 +2,7 @@ import type {
   AgentMcpGatewayServer,
   ApprovalOption,
 } from '../adapters/adapter.types';
+import type { McpGatewayTurnNote } from '../services/mcp-gateway-directory';
 
 /**
  * Geniro's gateway to its own MCP registry: each registry server reaches an
@@ -61,6 +62,29 @@ export function gatewayTurnServers(options: {
       token: options.token,
     };
   });
+}
+
+/**
+ * The transcript row a turn writes when a Geniro server does not work through
+ * no choice of the user's: left out of the turn, or kept beside the CLI's own
+ * copy. `mcpNotes` lets the renderer draw it with its way to the setting.
+ */
+export function gatewayNotesRow(
+  notes: readonly McpGatewayTurnNote[],
+): Record<string, unknown> | null {
+  if (notes.length === 0) {
+    return null;
+  }
+  const sentences = notes.map((note) =>
+    note.copy === null
+      ? `Geniro's ${note.server} is left out of this turn: ${note.reason}.`
+      : `Geniro's ${note.server} is not working (${note.reason}), so the CLI's own ${note.copy} stays on.`,
+  );
+  return {
+    message: [...sentences, 'Fix it in Settings → MCP servers.'].join(' '),
+    severity: 'warning',
+    mcpNotes: notes,
+  };
 }
 
 export const MCP_GRANT_TOOL_OPTION = 'geniro:mcp-tool';

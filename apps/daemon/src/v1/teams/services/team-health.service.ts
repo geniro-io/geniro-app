@@ -215,30 +215,39 @@ export class TeamHealthService {
           ? (settings.mcpAllowed ?? null)
           : null,
       mcp: runnable ? await this.mcpOf(agent, profile, gathering) : NO_MCP,
-      mcpOffOnGeniroTurns:
-        runnable && gathering.mcp !== 'none'
-          ? await this.copiesOffOnGeniroTurns(settings, profile, gathering)
-          : [],
+      ...(runnable && gathering.mcp !== 'none'
+        ? await this.geniroFacts(settings, profile, gathering)
+        : {}),
     };
   }
 
-  /** The CLI servers this configuration's turns run without, since Geniro serves their moved copy. */
-  private async copiesOffOnGeniroTurns(
+  /** What Geniro's servers mean for this configuration's turns: copies off, servers not working, servers loaded twice. */
+  private async geniroFacts(
     settings: TeamAgentPoolMember,
     profile: string | null,
     gathering: Gathering,
-  ): Promise<readonly string[]> {
-    return (
-      (await this.gateway
-        ?.cliOff({
-          projectId: gathering.projectId,
-          agent: settings.agent,
-          configDir: profile,
-          cwd: homedir(),
-          memberDisabled: settings.mcpRegistryDisabled ?? [],
-        })
-        .catch(() => [])) ?? []
-    );
+  ): Promise<
+    Pick<
+      ConfigurationFacts,
+      'mcpOffOnGeniroTurns' | 'geniroNotes' | 'mcpDuplicates'
+    >
+  > {
+    const place = await this.gateway
+      ?.forPlace({
+        projectId: gathering.projectId,
+        agent: settings.agent,
+        configDir: profile,
+        cwd: homedir(),
+        memberDisabled: settings.mcpRegistryDisabled ?? [],
+      })
+      .catch(() => null);
+    return place === null || place === undefined
+      ? {}
+      : {
+          mcpOffOnGeniroTurns: place.cliOff,
+          geniroNotes: place.notes ?? [],
+          mcpDuplicates: place.duplicates ?? [],
+        };
   }
 
   private installOf(

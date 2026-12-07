@@ -65,12 +65,14 @@ export class McpDiscoveryService {
   async list(
     profiles: CliProfileDirs,
     only: McpProfileFilter | null = null,
+    split: readonly string[] = [],
   ): Promise<McpDiscoveredList> {
     const { candidates, unreadable } = await this.candidates(
       only === null || only.dir === null
         ? profiles
         : [...profiles, { agentKind: only.agentKind, dir: only.dir }],
       only,
+      split,
     );
     return {
       servers: candidates
@@ -105,6 +107,7 @@ export class McpDiscoveryService {
   async candidates(
     profiles: CliProfileDirs,
     only: McpProfileFilter | null = null,
+    split: readonly string[] = [],
   ): Promise<{
     candidates: McpCandidate[];
     unreadable: McpDiscoveredList['unreadable'];
@@ -204,6 +207,7 @@ export class McpDiscoveryService {
         );
       }
     }
+    const merged = mergeByName(groups, split);
     const candidates: McpCandidate[] = [];
     for (const [key, entries] of groups) {
       const first = entries[0]!;
@@ -272,6 +276,10 @@ export class McpDiscoveryService {
         inGeniro: same === undefined ? null : mcpServerId(projectId, same.name),
         inGeniroName: same?.name ?? null,
         renamedFrom: null,
+        variants: new Set(
+          entries.map((entry) => discoveredKeyOf(entry.definition)),
+        ).size,
+        mergeKey: merged.get(key) ?? null,
         definition: first.definition,
         definitions: entries,
         moved: sources.every((source) => source.moved),
@@ -294,7 +302,7 @@ export class McpDiscoveryService {
     agent: AgentKind,
     configDir: string | null,
     folders: readonly string[],
-  ): Promise<Map<string, string>> {
+  ): Promise<Map<string, { identity: string; name: string }>> {
     const read = await Promise.resolve()
       .then(() =>
         this.adapters
@@ -302,13 +310,13 @@ export class McpDiscoveryService {
           .readMcpServerSources({ configDir, folders: [...folders] }),
       )
       .catch(() => null);
-    const identities = new Map<string, string>();
+    const identities = new Map<string, { identity: string; name: string }>();
     for (const source of read?.sources ?? []) {
       const definition = readCliMcpDefinition(source.definition);
       if (definition !== null) {
         identities.set(
           movedKey(sourceOf(agent, { dir: configDir, name: null }, source)),
-          discoveredKeyOf(definition),
+          { identity: discoveredKeyOf(definition), name: source.name },
         );
       }
     }
@@ -338,7 +346,9 @@ export class McpDiscoveryService {
     lists.forEach((list, index) => {
       for (const stored of list) {
         for (const from of stored.value?.movedFrom ?? []) {
-          moved.add(movedCopyKey(from, discoveredKeyOf(stored.value!)));
+          moved.add(
+            movedCopyKey(from, from.match ?? discoveredKeyOf(stored.value!)),
+          );
         }
         servers.push({
           projectId: scopes[index] ?? null,
@@ -505,6 +515,55 @@ function dedupeSources<T extends { source: McpDiscoveredSource }>(
     seen.add(key);
     return true;
   });
+}
+
+/**
+ * One name found at several addresses — in one folder, or outside any — is
+ * one server by default: its groups are joined under the name's key, the
+ * group with the most sources first, so the move takes that one's definition
+ * and every copy is switched off at its own address. A key in `split` keeps
+ * them apart. Answers each group's key and the name key it was joined into or
+ * split from.
+ */
+function mergeByName<T extends { source: McpDiscoveredSource }>(
+  groups: Map<string, T[]>,
+  split: readonly string[],
+): Map<string, string> {
+  const byName = new Map<string, string[]>();
+  for (const [key, entries] of groups) {
+    const first = entries[0]!.source;
+    const folder = entries.every((entry) => entry.source.folder !== null)
+      ? first.folder
+      : null;
+    const suffix =
+      folder === null
+        ? ''
+        : ':' + createHash('sha256').update(folder).digest('hex').slice(0, 8);
+    const nameKey = 'name:' + registryNameOf(first.name) + suffix;
+    byName.set(nameKey, [...(byName.get(nameKey) ?? []), key]);
+  }
+  const keys = new Map<string, string>();
+  for (const [nameKey, members] of byName) {
+    if (members.length < 2) {
+      continue;
+    }
+    if (split.includes(nameKey)) {
+      for (const key of members) {
+        keys.set(key, nameKey);
+      }
+      continue;
+    }
+    const joined = members
+      .map((key) => groups.get(key)!)
+      .sort((a, b) => b.length - a.length)
+      .flat();
+    for (const key of members) {
+      groups.delete(key);
+    }
+    groups.set(nameKey, joined);
+    keys.set(nameKey, nameKey);
+  }
+  return keys;
 }
 
 /** A moved source at one URL or command: the same name defined anew elsewhere is another server. */

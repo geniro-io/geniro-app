@@ -22,6 +22,8 @@ import { DesktopOnlyGuard } from '../../../auth/desktop-only.guard';
 import {
   McpDiscoveredListDto,
   McpDiscoverRequestDto,
+  McpMatchingCopiesDto,
+  McpMatchingCopiesRequestDto,
   McpMoveRequestDto,
   McpMoveResultDto,
   McpOAuthClientRequestDto,
@@ -31,13 +33,16 @@ import {
   McpRegistryServerDto,
   McpServerAddRequestDto,
   McpServerApproveRequestDto,
+  McpServerCopyRequestDto,
   McpServerEditRequestDto,
+  McpServerEnabledRequestDto,
   McpServerRemovedDto,
   McpSignInStartDto,
   McpSignInStateDto,
 } from '../dto/mcp-registry.dto';
 import type {
   McpDiscoveredList,
+  McpMatchingCopies,
   McpMoveResult,
   McpRegistryServer,
   McpSignInStart,
@@ -112,6 +117,30 @@ export class McpRegistryController {
     @Body() body: McpServerApproveRequestDto,
   ): Promise<McpRegistryServer> {
     return this.registry.approve(projectOf(scope), name, body.hash);
+  }
+
+  /** On or off for every agent; the file's approval is kept. */
+  @Put('servers/:scope/:name/enabled')
+  @ApiOperation({ operationId: 'setMcpRegistryServerEnabled' })
+  @ZodResponse({ status: 200, type: McpRegistryServerDto })
+  setEnabled(
+    @Param('scope') scope: string,
+    @Param('name') name: string,
+    @Body() body: McpServerEnabledRequestDto,
+  ): Promise<McpRegistryServer> {
+    return this.registry.setEnabled(projectOf(scope), name, body.enabled);
+  }
+
+  /** One CLI copy of the server: on or off on Geniro's turns, or no longer its copy. */
+  @Put('servers/:scope/:name/copies')
+  @ApiOperation({ operationId: 'setMcpRegistryServerCopy' })
+  @ZodResponse({ status: 200, type: McpRegistryServerDto })
+  setCopy(
+    @Param('scope') scope: string,
+    @Param('name') name: string,
+    @Body() body: McpServerCopyRequestDto,
+  ): Promise<McpRegistryServer> {
+    return this.registry.setCopy(projectOf(scope), name, body.copy, body.on);
   }
 
   @Post('servers/:scope/:name/copy-secrets')
@@ -194,7 +223,23 @@ export class McpRegistryController {
   @ApiOperation({ operationId: 'listDiscoveredMcpServers' })
   @ZodResponse({ status: 200, type: McpDiscoveredListDto })
   discovered(@Body() body: McpDiscoverRequestDto): Promise<McpDiscoveredList> {
-    return this.discovery.list(body.profiles, body.only ?? null);
+    return this.discovery.list(
+      body.profiles,
+      body.only ?? null,
+      body.split ?? [],
+    );
+  }
+
+  /** The CLI copies of a URL or command line, for Add's "switch off the copy" ticks. */
+  @Post('matching-copies')
+  @HttpCode(200)
+  @ApiOperation({ operationId: 'listMatchingMcpCopies' })
+  @ZodResponse({ status: 200, type: McpMatchingCopiesDto })
+  matchingCopies(
+    @Body() body: McpMatchingCopiesRequestDto,
+  ): Promise<McpMatchingCopies> {
+    const { profiles, ...definition } = body;
+    return this.registry.matchingCopies(profiles, definition);
   }
 
   @Post('move')
@@ -202,7 +247,7 @@ export class McpRegistryController {
   @ApiOperation({ operationId: 'moveDiscoveredMcpServers' })
   @ZodResponse({ status: 200, type: McpMoveResultDto })
   move(@Body() body: McpMoveRequestDto): Promise<McpMoveResult> {
-    return this.registry.move(body.items, body.profiles);
+    return this.registry.move(body.items, body.profiles, body.split ?? []);
   }
 
   /** The delete-project dialog's "move them to the global list instead". */

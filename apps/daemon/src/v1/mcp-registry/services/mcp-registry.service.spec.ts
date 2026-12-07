@@ -601,6 +601,7 @@ describe('McpRegistryService', () => {
         scope: 'user',
         folder: null,
         name: 'linear',
+        match: expect.stringMatching(/^[0-9a-f]{16}$/),
       },
       {
         cli: 'claude',
@@ -608,6 +609,7 @@ describe('McpRegistryService', () => {
         scope: 'user',
         folder: null,
         name: 'linear',
+        match: expect.stringMatching(/^[0-9a-f]{16}$/),
       },
     ]);
   });

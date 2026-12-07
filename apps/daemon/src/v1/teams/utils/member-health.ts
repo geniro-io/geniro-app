@@ -1,4 +1,5 @@
 import type { AgentMcpServer } from '../../agents/adapters/adapter.types';
+import type { McpGatewayTurnNote } from '../../agents/services/mcp-gateway-directory';
 import type { AgentKind } from '../../runs/runs.types';
 import type {
   HealthProblem,
@@ -43,6 +44,10 @@ export interface ConfigurationFacts {
   mcp: McpFacts;
   /** CLI servers off on Geniro's turns: Geniro serves the copy moved from them. */
   mcpOffOnGeniroTurns?: readonly string[];
+  /** Geniro servers given to these turns that do not work through no choice of the user's. */
+  geniroNotes?: readonly McpGatewayTurnNote[];
+  /** CLI servers on beside a Geniro server at the same address. */
+  mcpDuplicates?: readonly string[];
 }
 
 /** Index 0 is the member itself, then its pool members in order (positions 2…). */
@@ -211,6 +216,34 @@ function configurationProblemsOf(
         }),
       );
     }
+  }
+  for (const note of facts.geniroNotes ?? []) {
+    problems.push(
+      problem({
+        ...about,
+        kind: 'mcp_geniro_problem',
+        level: 'warning',
+        server: note.server,
+        message:
+          note.copy === null
+            ? `Geniro server "${note.server}" is left out of the turns of ${who}: ${note.reason}.`
+            : `Geniro server "${note.server}" is not working (${note.reason}), so ${facts.agentLabel}'s own "${note.copy}" stays on for ${who}.`,
+      }),
+    );
+  }
+  for (const name of facts.mcpDuplicates ?? []) {
+    if (off.has(name)) {
+      continue;
+    }
+    problems.push(
+      problem({
+        ...about,
+        kind: 'mcp_duplicate',
+        level: 'warning',
+        server: name,
+        message: `MCP server "${name}" is on in ${facts.agentLabel} and in Geniro for ${who}: the agent gets it twice.`,
+      }),
+    );
   }
   return problems;
 }

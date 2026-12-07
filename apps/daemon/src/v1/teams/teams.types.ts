@@ -2760,6 +2760,8 @@ export const HEALTH_PROBLEM_KINDS = [
   'mcp_failed',
   'mcp_needs_auth',
   'mcp_disconnected',
+  'mcp_geniro_problem',
+  'mcp_duplicate',
   'model_not_offered',
   'effort_not_offered',
   'stage_member_missing',

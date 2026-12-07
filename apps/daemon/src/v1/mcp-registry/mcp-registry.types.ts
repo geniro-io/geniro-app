@@ -36,7 +36,14 @@ export const MCP_SIGN_IN_METHODS = [
   'unknown',
 ] as const;
 export type McpSignInMethod = (typeof MCP_SIGN_IN_METHODS)[number];
-export const MCP_SOURCE_SCOPES = ['user', 'local', 'project'] as const;
+/** Where a CLI defines a server: its own config scopes, then a Claude plugin and an account connector. */
+export const MCP_SOURCE_SCOPES = [
+  'user',
+  'local',
+  'project',
+  'plugin',
+  'connector',
+] as const;
 
 const SecretMarkSchema = z.strictObject({ secret: z.literal(true) });
 const ValueOrSecretSchema = z.union([z.string().max(4096), SecretMarkSchema]);
@@ -50,6 +57,19 @@ export const McpMovedFromSchema = z
     scope: z.enum(MCP_SOURCE_SCOPES),
     folder: z.string().min(1).max(4096).nullable().optional(),
     name: z.string().min(1).max(256),
+    on: z
+      .boolean()
+      .optional()
+      .describe(
+        "The CLI keeps loading this copy on Geniro's turns; absent or false switches it off",
+      ),
+    match: z
+      .string()
+      .regex(/^[0-9a-f]{16}$/)
+      .optional()
+      .describe(
+        'The hash of the URL or command line it was moved at; a copy defined anew elsewhere is another server',
+      ),
   })
   .meta({ id: 'McpMovedFrom' });
 export type McpMovedFrom = z.infer<typeof McpMovedFromSchema>;
@@ -257,6 +277,18 @@ export const McpDiscoveredServerSchema = z
       .describe(
         'The name another server of the same list was found under; this one moves under its own name',
       ),
+    variants: z
+      .number()
+      .int()
+      .describe(
+        'How many URLs or command lines it stands for: one name found in several CLIs at different addresses is one server by default',
+      ),
+    mergeKey: z
+      .string()
+      .nullable()
+      .describe(
+        'Names its same-named set, merged or split: pass it in `split` to list the set one server per address; null when the name is its own',
+      ),
   })
   .meta({ id: 'McpDiscoveredServer' });
 export type McpDiscoveredServer = z.infer<typeof McpDiscoveredServerSchema>;
@@ -288,11 +320,18 @@ const McpProfileFilterSchema = z.strictObject({
     .describe("The profile's folder; null for the CLI's default profile"),
 });
 
+const McpSplitSchema = z
+  .array(z.string().min(1).max(300))
+  .max(200)
+  .optional()
+  .describe('`mergeKey`s whose same-named servers are listed one per address');
+
 export const McpDiscoverRequestSchema = z.object({
   profiles: CliProfileDirsSchema,
   only: McpProfileFilterSchema.optional().describe(
     'List only the servers this profile has that are not moved yet',
   ),
+  split: McpSplitSchema,
 });
 
 export const McpMoveItemSchema = z.strictObject({
@@ -319,6 +358,7 @@ export type McpMoveItem = z.infer<typeof McpMoveItemSchema>;
 
 export const McpMoveRequestSchema = z.object({
   profiles: CliProfileDirsSchema,
+  split: McpSplitSchema,
   items: z.array(McpMoveItemSchema).min(1).max(200),
 });
 
@@ -368,6 +408,47 @@ export const McpProjectDisabledRequestSchema = z.object({
 });
 
 export const McpServerRemovedSchema = z.object({ removed: z.boolean() });
+
+export const McpServerEnabledRequestSchema = z.strictObject({
+  enabled: z.boolean(),
+});
+
+/** One CLI copy a registry server stands for, as a CLI names it. */
+export const McpCopyRefSchema = McpMovedFromSchema.pick({
+  cli: true,
+  profile: true,
+  scope: true,
+  folder: true,
+  name: true,
+});
+export type McpCopyRef = z.infer<typeof McpCopyRefSchema>;
+
+export const McpServerCopyRequestSchema = z.strictObject({
+  copy: McpCopyRefSchema,
+  on: z
+    .boolean()
+    .nullable()
+    .describe(
+      "Whether the CLI keeps loading the copy on Geniro's turns; null forgets that it is this server's copy",
+    ),
+});
+
+export const McpMatchingCopiesRequestSchema = z.strictObject({
+  profiles: CliProfileDirsSchema,
+  kind: z.enum(MCP_SERVER_KINDS),
+  url: z.string().max(2048).optional(),
+  command: z.string().max(4096).optional(),
+  args: z.array(z.string().max(4096)).max(200).optional(),
+});
+
+export const McpMatchingCopiesSchema = z.object({
+  copies: z
+    .array(McpDiscoveredSourceSchema)
+    .describe(
+      "The CLI copies of this URL or command line; `ticked` is each CLI's default profile",
+    ),
+});
+export type McpMatchingCopies = z.infer<typeof McpMatchingCopiesSchema>;
 
 export const McpSignInStartSchema = z.object({
   signInId: z.string().nullable(),

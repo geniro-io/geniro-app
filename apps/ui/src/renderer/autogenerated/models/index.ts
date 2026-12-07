@@ -8321,6 +8321,8 @@ export const HealthProblemKindEnum = {
     McpFailed: 'mcp_failed',
     McpNeedsAuth: 'mcp_needs_auth',
     McpDisconnected: 'mcp_disconnected',
+    McpGeniroProblem: 'mcp_geniro_problem',
+    McpDuplicate: 'mcp_duplicate',
     ModelNotOffered: 'model_not_offered',
     EffortNotOffered: 'effort_not_offered',
     StageMemberMissing: 'stage_member_missing'
@@ -11121,6 +11123,12 @@ export interface McpDiscoverRequestDto {
      * @memberof McpDiscoverRequestDto
      */
     only?: McpDiscoverRequestDtoOnly;
+    /**
+     * `mergeKey`s whose same-named servers are listed one per address
+     * @type {Array<string>}
+     * @memberof McpDiscoverRequestDto
+     */
+    split?: Array<string>;
 }
 /**
  * List only the servers this profile has that are not moved yet
@@ -11285,6 +11293,18 @@ export interface McpDiscoveredServer {
      * @memberof McpDiscoveredServer
      */
     renamedFrom: string | null;
+    /**
+     * How many URLs or command lines it stands for: one name found in several CLIs at different addresses is one server by default
+     * @type {number}
+     * @memberof McpDiscoveredServer
+     */
+    variants: number;
+    /**
+     * 
+     * @type {string}
+     * @memberof McpDiscoveredServer
+     */
+    mergeKey: string | null;
 }
 
 
@@ -11394,9 +11414,72 @@ export interface McpDiscoveredSource {
 export const McpDiscoveredSourceScopeEnum = {
     User: 'user',
     Local: 'local',
-    Project: 'project'
+    Project: 'project',
+    Plugin: 'plugin',
+    Connector: 'connector'
 } as const;
 export type McpDiscoveredSourceScopeEnum = typeof McpDiscoveredSourceScopeEnum[keyof typeof McpDiscoveredSourceScopeEnum];
+
+/**
+ * 
+ * @export
+ * @interface McpMatchingCopiesDto
+ */
+export interface McpMatchingCopiesDto {
+    /**
+     * The CLI copies of this URL or command line; `ticked` is each CLI's default profile
+     * @type {Array<McpDiscoveredSource>}
+     * @memberof McpMatchingCopiesDto
+     */
+    copies: Array<McpDiscoveredSource>;
+}
+/**
+ * 
+ * @export
+ * @interface McpMatchingCopiesRequestDto
+ */
+export interface McpMatchingCopiesRequestDto {
+    /**
+     * 
+     * @type {Array<MemoryImportPreviewRequestDtoProfilesInner>}
+     * @memberof McpMatchingCopiesRequestDto
+     */
+    profiles: Array<MemoryImportPreviewRequestDtoProfilesInner>;
+    /**
+     * 
+     * @type {string}
+     * @memberof McpMatchingCopiesRequestDto
+     */
+    kind: McpMatchingCopiesRequestDtoKindEnum;
+    /**
+     * 
+     * @type {string}
+     * @memberof McpMatchingCopiesRequestDto
+     */
+    url?: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof McpMatchingCopiesRequestDto
+     */
+    command?: string;
+    /**
+     * 
+     * @type {Array<string>}
+     * @memberof McpMatchingCopiesRequestDto
+     */
+    args?: Array<string>;
+}
+
+
+/**
+ * @export
+ */
+export const McpMatchingCopiesRequestDtoKindEnum = {
+    Remote: 'remote',
+    Command: 'command'
+} as const;
+export type McpMatchingCopiesRequestDtoKindEnum = typeof McpMatchingCopiesRequestDtoKindEnum[keyof typeof McpMatchingCopiesRequestDtoKindEnum];
 
 /**
  * 
@@ -11410,6 +11493,12 @@ export interface McpMoveRequestDto {
      * @memberof McpMoveRequestDto
      */
     profiles: Array<MemoryImportPreviewRequestDtoProfilesInner>;
+    /**
+     * `mergeKey`s whose same-named servers are listed one per address
+     * @type {Array<string>}
+     * @memberof McpMoveRequestDto
+     */
+    split?: Array<string>;
     /**
      * 
      * @type {Array<McpMoveRequestDtoItemsInner>}
@@ -11503,6 +11592,18 @@ export interface McpMovedFrom {
      * @memberof McpMovedFrom
      */
     name: string;
+    /**
+     * The CLI keeps loading this copy on Geniro's turns; absent or false switches it off
+     * @type {boolean}
+     * @memberof McpMovedFrom
+     */
+    on?: boolean;
+    /**
+     * The hash of the URL or command line it was moved at; a copy defined anew elsewhere is another server
+     * @type {string}
+     * @memberof McpMovedFrom
+     */
+    match?: string;
 }
 
 
@@ -11512,7 +11613,9 @@ export interface McpMovedFrom {
 export const McpMovedFromScopeEnum = {
     User: 'user',
     Local: 'local',
-    Project: 'project'
+    Project: 'project',
+    Plugin: 'plugin',
+    Connector: 'connector'
 } as const;
 export type McpMovedFromScopeEnum = typeof McpMovedFromScopeEnum[keyof typeof McpMovedFromScopeEnum];
 
@@ -11935,6 +12038,76 @@ export interface McpServerApproveRequestDto {
 /**
  * 
  * @export
+ * @interface McpServerCopyRequestDto
+ */
+export interface McpServerCopyRequestDto {
+    /**
+     * 
+     * @type {McpServerCopyRequestDtoCopy}
+     * @memberof McpServerCopyRequestDto
+     */
+    copy: McpServerCopyRequestDtoCopy;
+    /**
+     * 
+     * @type {boolean}
+     * @memberof McpServerCopyRequestDto
+     */
+    on: boolean | null;
+}
+/**
+ * 
+ * @export
+ * @interface McpServerCopyRequestDtoCopy
+ */
+export interface McpServerCopyRequestDtoCopy {
+    /**
+     * 
+     * @type {AgentKind}
+     * @memberof McpServerCopyRequestDtoCopy
+     */
+    cli: AgentKind;
+    /**
+     * 
+     * @type {string}
+     * @memberof McpServerCopyRequestDtoCopy
+     */
+    profile: string | null;
+    /**
+     * 
+     * @type {string}
+     * @memberof McpServerCopyRequestDtoCopy
+     */
+    scope: McpServerCopyRequestDtoCopyScopeEnum;
+    /**
+     * 
+     * @type {string}
+     * @memberof McpServerCopyRequestDtoCopy
+     */
+    folder?: string | null;
+    /**
+     * 
+     * @type {string}
+     * @memberof McpServerCopyRequestDtoCopy
+     */
+    name: string;
+}
+
+
+/**
+ * @export
+ */
+export const McpServerCopyRequestDtoCopyScopeEnum = {
+    User: 'user',
+    Local: 'local',
+    Project: 'project',
+    Plugin: 'plugin',
+    Connector: 'connector'
+} as const;
+export type McpServerCopyRequestDtoCopyScopeEnum = typeof McpServerCopyRequestDtoCopyScopeEnum[keyof typeof McpServerCopyRequestDtoCopyScopeEnum];
+
+/**
+ * 
+ * @export
  * @interface McpServerEditRequestDto
  */
 export interface McpServerEditRequestDto {
@@ -12030,6 +12203,19 @@ export const McpServerEditRequestDtoAuthEnum = {
 } as const;
 export type McpServerEditRequestDtoAuthEnum = typeof McpServerEditRequestDtoAuthEnum[keyof typeof McpServerEditRequestDtoAuthEnum];
 
+/**
+ * 
+ * @export
+ * @interface McpServerEnabledRequestDto
+ */
+export interface McpServerEnabledRequestDto {
+    /**
+     * 
+     * @type {boolean}
+     * @memberof McpServerEnabledRequestDto
+     */
+    enabled: boolean;
+}
 /**
  * 
  * @export

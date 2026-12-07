@@ -163,6 +163,7 @@ export function listingOf(
 export function noMcpServers(): McpCapability {
   return new McpCapability({
     offeredNames: () => [],
+    copiesOff: () => new Map(),
   } as unknown as McpGatewayService);
 }
 

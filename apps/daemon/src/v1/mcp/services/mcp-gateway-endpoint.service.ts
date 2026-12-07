@@ -30,7 +30,7 @@ import {
 } from '../../mcp-registry/services/mcp-gateway.service';
 import type { McpListKind } from '../../mcp-registry/services/mcp-server-lists.store';
 import { closeQuietly } from '../../teams/utils/close-quietly';
-import { hiddenToolsServerInstructions } from '../code-mode/mcp/mcp.capability';
+import { gatewayServerInstructions } from '../code-mode/mcp/mcp.capability';
 import {
   allTools,
   listedToolName,
@@ -108,13 +108,19 @@ export class McpGatewayEndpointService {
     const name = serverName.startsWith(MCP_GATEWAY_SERVER_PREFIX)
       ? serverName.slice(MCP_GATEWAY_SERVER_PREFIX.length)
       : '';
+    const instructions =
+      name === ''
+        ? null
+        : gatewayServerInstructions(
+            name,
+            this.gateway.copiesOff(runId, memberId).get(name) ?? [],
+            !listsTools,
+          );
     const server = new Server(
       { name: serverName, version: this.runtime.version },
       {
         capabilities: { tools: {}, prompts: {}, resources: {} },
-        ...(listsTools || name === ''
-          ? {}
-          : { instructions: hiddenToolsServerInstructions(name) }),
+        ...(instructions === null ? {} : { instructions }),
       },
     );
     const via = async <T>(

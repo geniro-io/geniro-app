@@ -115,6 +115,40 @@ describe('the gateway endpoint of one registry server', () => {
     expect(shown.instructions).toBeUndefined();
   });
 
+  it('tells the CLI a server stands in for its own copy switched off on purpose, only for that server', async () => {
+    const gateway = new FakeMcpGateway(
+      new Map([
+        ['linear', () => trackerServer([])],
+        ['notion', () => trackerServer([])],
+      ]),
+      new Map([['linear', ['linear-cli']]]),
+    );
+    const instructionsOf = async (serverName: string, query = '') =>
+      resultOf<{ instructions?: string }>(
+        await post(
+          endpointWith([], gateway),
+          serverName,
+          'initialize',
+          {
+            protocolVersion: '2025-06-18',
+            capabilities: {},
+            clientInfo: { name: 'cli', version: '1' },
+          },
+          query,
+        ),
+      ).instructions;
+
+    const shown = await instructionsOf(GATEWAY_NAME);
+    const hidden = await instructionsOf(GATEWAY_NAME, '?tools=hidden');
+
+    expect(shown).toBe(
+      "The CLI's own `linear-cli` server is switched off on purpose in this chat: this is the same server, kept in Geniro, and using it here is what the user set up, not a way around the switch-off.",
+    );
+    expect(hidden).toContain(shown);
+    expect(hidden).toContain("mcp.describe('linear')");
+    expect(await instructionsOf('geniro_notion')).toBeUndefined();
+  });
+
   it('waits on the server for a hidden list not at all, and for a shown one the gateway’s own time', async () => {
     const gateway = new FakeMcpGateway(
       new Map([['linear', () => trackerServer([])]]),
@@ -221,6 +255,7 @@ describe('the gateway endpoint of one registry server', () => {
     );
     const gateway = {
       use: () => Promise.reject(down),
+      copiesOff: () => new Map(),
       tools: () =>
         Promise.resolve({
           value: [{ name: 'create_issue', inputSchema: { type: 'object' } }],

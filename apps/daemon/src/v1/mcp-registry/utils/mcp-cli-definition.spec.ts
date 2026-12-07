@@ -224,6 +224,46 @@ describe('registryFileOf', () => {
     });
   });
 
+  it('writes paths, flags and plain addresses into the file, and marks a value that looks like a key whatever its name', () => {
+    const file = fileOf(
+      'tools',
+      definitionOf({
+        command: 'npx',
+        env: {
+          WORKSPACE: '/Users/me/Projects/app',
+          MODE: '--read-only',
+          BASE_URL: 'https://api.example.com/v2',
+          PROJECT_NAME: 'my_service_account_name_2024',
+          GITHUB: 'ghp_0123456789abcdefABCDEF0123456789abcd',
+          DATABASE_URL: 'postgres://app:hunter2@db.local:5432/app',
+          CLIENT: 'Xk9pQ2mZr7Lw4Tn8Vb3Hc6Jd1Fg5Ys0E',
+        },
+      }),
+      undefined,
+    );
+
+    expect(file.env).toEqual({
+      WORKSPACE: '/Users/me/Projects/app',
+      MODE: '--read-only',
+      BASE_URL: 'https://api.example.com/v2',
+      PROJECT_NAME: 'my_service_account_name_2024',
+      GITHUB: { secret: true },
+      DATABASE_URL: { secret: true },
+      CLIENT: { secret: true },
+    });
+  });
+
+  it('moves a command whose env holds only settings with no sign-in, so it needs no keys', () => {
+    const definition = definitionOf({
+      command: 'node',
+      args: ['server.js'],
+      env: { WORKSPACE: '/tmp/work', REGION: 'eu-west-1', VERBOSE: '1' },
+    });
+
+    expect(cliSignInOf(definition, false)).toBe('none');
+    expect(literalSecretsOf(definition)).toEqual({ env: {}, headers: {} });
+  });
+
   it('moves a remote server with no key as auth unknown, and as oauth on the CLI’s sign-in record', () => {
     const definition = definitionOf({ url: 'https://mcp.linear.app/mcp' });
     expect(fileOf('linear', definition, undefined)).toMatchObject({

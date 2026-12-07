@@ -1,3 +1,4 @@
+import { looksSecret } from '../../shared/secret-like';
 import type {
   McpDiscoveredServer,
   McpServerAddRequestDto,
@@ -13,7 +14,6 @@ export const MCP_NAME_MAX = 32;
 const NAME_PATTERN = /^[a-z0-9]+(?:[-_][a-z0-9]+)*$/;
 const HEADER_NAME_PATTERN = /^[A-Za-z0-9!#$%&'*+.^_`|~-]{1,128}$/;
 const ENV_NAME_PATTERN = /^[A-Za-z_][A-Za-z0-9_]{0,127}$/;
-const KEY_NAME_PATTERN = /key|token|secret|passw|auth|sig/i;
 
 export type DraftKind = 'remote' | 'command';
 export type DraftSignIn = 'oauth' | 'key' | 'none';
@@ -33,8 +33,11 @@ export function editEnvRow(row: EnvDraft, patch: EnvPatch): EnvDraft {
   if (patch.secret !== undefined) {
     return { ...next, secretTouched: true };
   }
-  if (patch.name !== undefined && !row.secretTouched) {
-    return { ...next, secret: KEY_NAME_PATTERN.test(next.name) };
+  if (
+    (patch.name !== undefined || patch.value !== undefined) &&
+    !row.secretTouched
+  ) {
+    return { ...next, secret: looksSecret(next.name, next.value) };
   }
   return next;
 }

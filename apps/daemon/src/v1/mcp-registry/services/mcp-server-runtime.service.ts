@@ -337,19 +337,29 @@ export class McpServerRuntime implements OnModuleInit, OnModuleDestroy {
 
   /**
    * Connect and list what the server offers — the user's press (Check, Move,
-   * Copy key), so an outbound call. A check already under way is joined.
+   * Copy key), or a turn about to run with it (`folder`, the turn's), so an
+   * outbound call. A check already under way is joined.
    */
-  check(projectId: string | null, name: string): Promise<void> {
+  check(
+    projectId: string | null,
+    name: string,
+    folder?: string,
+  ): Promise<void> {
     const id = mcpServerId(projectId, name);
     const running = this.checks.get(id);
     if (running !== undefined) {
       return running;
     }
-    const check = this.runCheck(projectId, name).finally(() => {
+    const check = this.runCheck(projectId, name, folder).finally(() => {
       this.checks.delete(id);
     });
     this.checks.set(id, check);
     return check;
+  }
+
+  /** Whether a check of this server is under way. */
+  checking(id: string): boolean {
+    return this.checks.has(id);
   }
 
   /** Settles once a check of this server under way has ended; at once when none is. */
@@ -360,11 +370,13 @@ export class McpServerRuntime implements OnModuleInit, OnModuleDestroy {
   private async runCheck(
     projectId: string | null,
     name: string,
+    turnFolder?: string,
   ): Promise<void> {
     const folder =
-      projectId === null
+      turnFolder ??
+      (projectId === null
         ? homedir()
-        : ((await this.projects.get(projectId)).folder ?? homedir());
+        : ((await this.projects.get(projectId)).folder ?? homedir()));
     let launch = await this.launch(projectId, name, folder);
     let inventory = await this.reach(launch);
     const refused = this.refusedToken(launch);

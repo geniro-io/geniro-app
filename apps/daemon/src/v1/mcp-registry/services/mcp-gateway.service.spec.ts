@@ -433,12 +433,32 @@ describe('McpGatewayService.forTurn', () => {
       ],
     });
 
-    const before = await h.gateway.forTurn(turnOf());
-    expect(before.servers).toEqual(['linear-own']);
-    expect(before.cliOff).toEqual([]);
+    const place = await h.gateway.forPlace(turnOf());
+    expect(place.servers).toEqual(['linear-own']);
+    expect(place.cliOff).toEqual([]);
 
     await h.runtime.check(null, 'linear-own');
     expect((await h.gateway.forTurn(turnOf())).cliOff).toEqual(['linear']);
+  });
+
+  it('remembers which CLI copy each offered server stands in for', async () => {
+    const h = harness();
+    const live = await serve();
+    await putServer(h.store, null, 'linear-own', {
+      ...LINEAR,
+      url: live.url,
+      movedFrom: [
+        { cli: 'claude', profile: null, scope: 'user', name: 'linear' },
+      ],
+    });
+    await putServer(h.store, null, 'notion', { ...NOTION, url: live.url });
+    await h.runtime.check(null, 'linear-own');
+
+    await h.gateway.forTurn(turnOf());
+
+    expect([...h.gateway.copiesOff('run-1', 'member-1')]).toEqual([
+      ['linear-own', ['linear']],
+    ]);
   });
 
   it('keeps on a CLI server of the moved name that its CLI now defines at another address', async () => {
@@ -651,6 +671,70 @@ describe('McpGatewayService.forTurn', () => {
       cliOff: [],
     });
     expect(await toolNamesVia(h, 'linear')).toBeNull();
+  });
+});
+
+describe('McpGatewayService.forTurn — the first turn after the app starts again', () => {
+  async function relaunched() {
+    const offers: LoopbackMcpOffers = { tools: ['echo'], delayMs: 0 };
+    const live = await serve(offers);
+    const launch = {
+      root: tempDir('mcp-gateway-root-'),
+      lists: tempDir('mcp-gateway-lists-'),
+    };
+    const before = harness({}, launch);
+    await putServer(before.store, null, 'linear', {
+      ...LINEAR,
+      url: live.url,
+      movedFrom: [
+        { cli: 'claude', profile: null, scope: 'user', name: 'linear' },
+      ],
+    });
+    await before.runtime.check(null, 'linear');
+    await before.lists.flushed();
+    expect((await before.gateway.forTurn(turnOf())).cliOff).toEqual(['linear']);
+    return { offers, after: harness({}, launch) };
+  }
+
+  it('reaches a moved server it knows only from the last launch, and runs this turn without the CLI copy', async () => {
+    const { after } = await relaunched();
+
+    expect(await after.gateway.forPlace(turnOf())).toMatchObject({
+      cliOff: [],
+    });
+    expect(await after.gateway.forTurn(turnOf())).toMatchObject({
+      servers: ['linear'],
+      cliOff: ['linear'],
+    });
+  });
+
+  it('keeps the CLI copy on for a server that does not answer within the wait, and does not hold the turn for it', async () => {
+    const { offers, after } = await relaunched();
+    offers.delayMs = 3_000;
+    after.gateway.cliOffWaitMs = 200;
+    const started = Date.now();
+
+    expect(await after.gateway.forTurn(turnOf())).toMatchObject({
+      servers: ['linear'],
+      cliOff: [],
+    });
+    expect(Date.now() - started).toBeLessThan(1_500);
+  });
+
+  it('keeps the CLI copy on for a server that cannot be reached', async () => {
+    const h = harness();
+    await putServer(h.store, null, 'linear', {
+      ...LINEAR,
+      url: await unreachableUrl(),
+      movedFrom: [
+        { cli: 'claude', profile: null, scope: 'user', name: 'linear' },
+      ],
+    });
+
+    expect(await h.gateway.forTurn(turnOf())).toMatchObject({
+      servers: ['linear'],
+      cliOff: [],
+    });
   });
 });
 

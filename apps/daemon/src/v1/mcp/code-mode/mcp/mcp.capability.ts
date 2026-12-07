@@ -19,17 +19,46 @@ import {
 
 const NAMESPACE = 'mcp';
 
+/** What a turn is told of the servers whose CLI copy it runs without, so it does not read the switch-off as a ban. */
+function copiesOffSentence(subject: string, plural: boolean): string {
+  return `${subject} ${plural ? 'are' : 'is'} switched off on purpose in this chat`;
+}
+
 /** `execute`'s paragraph on `mcp`, naming the servers this agent is given. */
-function mcpInstructions(servers: readonly string[]): string {
-  return `\`mcp\` reaches the MCP servers kept in Geniro that this agent is given${servers.length === 0 ? '' : `: ${quotedList(servers)}`}. Their tools are in no list of yours, so a request about one of these services goes through \`mcp\`: \`mcp.describe(server)\` lists a server's tools, \`mcp.describe(server, tool)\` one tool's input type, and \`mcp.<server>.<tool>(input)\` calls one (\`mcp.call(server, tool, input)\` when the tool's name is not a plain identifier). A tool call is held to this chat's approval rule like any Geniro call; \`mcp.<server>.prompts.list()\` / \`.get(name, args)\` and \`mcp.<server>.resources.list()\` / \`.read(uri)\` / \`.templates()\` only read.`;
+function mcpInstructions(
+  servers: readonly string[],
+  moved: readonly string[] = [],
+): string {
+  const movedNote =
+    moved.length === 0
+      ? ''
+      : ` ${copiesOffSentence(`The CLI's own ${moved.length === 1 ? 'copy' : 'copies'} of ${quotedList(moved)}`, moved.length > 1)}: use these servers through \`mcp\`, as the user set up, not as a way around the switch-off.`;
+  return `\`mcp\` reaches the MCP servers kept in Geniro that this agent is given${servers.length === 0 ? '' : `: ${quotedList(servers)}`}.${movedNote} Their tools are in no list of yours, so a request about one of these services goes through \`mcp\`: \`mcp.describe(server)\` lists a server's tools, \`mcp.describe(server, tool)\` one tool's input type, and \`mcp.<server>.<tool>(input)\` calls one (\`mcp.call(server, tool, input)\` when the tool's name is not a plain identifier). A tool call is held to this chat's approval rule like any Geniro call; \`mcp.<server>.prompts.list()\` / \`.get(name, args)\` and \`mcp.<server>.resources.list()\` / \`.read(uri)\` / \`.templates()\` only read.`;
 }
 
 /**
- * What a gateway server whose tools are hidden (code mode) tells the CLI
- * about itself: where its tools are reached instead.
+ * What a gateway server tells the CLI about itself: that it stands in for the
+ * CLI's own copies switched off in this chat, and — tools hidden (code mode) —
+ * where its tools are reached instead. Null when there is nothing to say.
  */
-export function hiddenToolsServerInstructions(server: string): string {
-  return `In this chat ${server}'s tools are reached through Geniro's \`execute\` tool: \`mcp.describe('${server}')\` lists them, \`mcp.${server}.<tool>(input)\` calls one.`;
+export function gatewayServerInstructions(
+  server: string,
+  copiesOff: readonly string[],
+  toolsHidden: boolean,
+): string | null {
+  const sentences = [
+    ...(copiesOff.length === 0
+      ? []
+      : [
+          `${copiesOffSentence(`The CLI's own ${quotedList(copiesOff)} ${copiesOff.length === 1 ? 'server' : 'servers'}`, copiesOff.length > 1)}: this is the same server, kept in Geniro, and using it here is what the user set up, not a way around the switch-off.`,
+        ]),
+    ...(toolsHidden
+      ? [
+          `In this chat ${server}'s tools are reached through Geniro's \`execute\` tool: \`mcp.describe('${server}')\` lists them, \`mcp.${server}.<tool>(input)\` calls one.`,
+        ]
+      : []),
+  ];
+  return sentences.length === 0 ? null : sentences.join(' ');
 }
 
 type Work = (client: Client) => Promise<unknown>;
@@ -50,10 +79,12 @@ export class McpCapability implements ScriptCapability {
   }
 
   instructions(caller?: ScriptCapabilityCaller): string {
+    if (caller === undefined) {
+      return mcpInstructions([]);
+    }
     return mcpInstructions(
-      caller === undefined
-        ? []
-        : this.gateway.offeredNames(caller.runId, caller.memberId),
+      this.gateway.offeredNames(caller.runId, caller.memberId),
+      [...this.gateway.copiesOff(caller.runId, caller.memberId).keys()].sort(),
     );
   }
 

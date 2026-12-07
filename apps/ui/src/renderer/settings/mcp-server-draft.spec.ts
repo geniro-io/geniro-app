@@ -83,6 +83,21 @@ describe('editEnvRow — Secret follows a key-like name', () => {
   it('leaves Secret off for a name that is no key', () => {
     expect(editEnvRow(blank, { name: 'REGION' }).secret).toBe(false);
   });
+
+  it('ticks Secret for a value that looks like a key under a plain name, and leaves it off for a path, a flag or a plain address', () => {
+    const named = editEnvRow(blank, { name: 'GITHUB' });
+    expect(
+      editEnvRow(named, { value: 'ghp_0123456789abcdefABCDEF0123456789abcd' })
+        .secret,
+    ).toBe(true);
+    for (const value of [
+      '/Users/me/Projects/app',
+      '--read-only',
+      'https://api.example.com/v2',
+    ]) {
+      expect(editEnvRow(named, { value }).secret).toBe(false);
+    }
+  });
 });
 
 describe('checkDraft — name', () => {

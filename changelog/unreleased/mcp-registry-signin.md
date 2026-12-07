@@ -26,6 +26,12 @@
 - **Settings → MCP servers shows what needs you first**
   Servers waiting on you come first as cards that say why, each with one button; ready servers are tiles whose details open in a side panel, where a missing or refused key is replaced and checked at once; Re-check checks them all, and one line sums up the servers your CLIs still run themselves.
 
+- **A moved server's CLI copy goes off from the first turn after a relaunch**
+  The first turn after the app starts again gives a moved server a moment to answer and then runs without the CLI's own copy; the agent is told the copy is off on purpose and Geniro's server is the same one, so it uses it instead of stopping.
+
+- **Only key-like values are kept as keys when moving**
+  An env value goes to the Keychain only when its name or the value itself looks like a key; paths, flags and plain addresses move as written, so a server without keys is ready without Copy key. The Secret box in Add server follows the same rule.
+
 ### Fixed
 
 - **A slow MCP server no longer holds an agent's start**

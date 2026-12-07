@@ -6,6 +6,7 @@ import {
   type McpServerFile,
   type McpSignInMethod,
 } from '../mcp-registry.types';
+import { looksSecret, SECRET_NAME } from './secret-like';
 
 /** One CLI's server definition, read into the fields every CLI shares. */
 export interface CliMcpDefinition {
@@ -20,14 +21,10 @@ export interface CliMcpDefinition {
   keyFromEnvironment: boolean;
 }
 
-/** Env names whose values are settings, never keys; every other literal value is kept as a secret. */
-const PLAIN_ENV =
-  /^(?:NODE_ENV|LOG_LEVEL|DEBUG|PORT|HOST|TZ|LANG|LC_ALL|NO_COLOR|FORCE_COLOR|PYTHONUNBUFFERED)$/;
 /** `${VAR}` and the like, anywhere in a value: the CLI fills it from its environment, so the file holds no key. */
 const REFERENCE = /\$\{[^}]+\}|\$[A-Za-z_][A-Za-z0-9_]*/;
 const KEY_FLAG =
   /^--?(?:api[-_]?key|access[-_]?token|token|secret|password|auth(?:orization)?)(?:=|$)/i;
-const KEY_PARAM = /key|token|secret|passw|auth|sig/i;
 
 function strings(value: unknown): Record<string, string> {
   if (typeof value !== 'object' || value === null || Array.isArray(value)) {
@@ -91,8 +88,9 @@ export function readCliMcpDefinition(
 
 /**
  * Whether a value written in the CLI's config is a secret, kept only in the
- * Keychain: every header value, and every env value but a known setting. A
- * reference the CLI fills from its environment is no secret of the file's.
+ * Keychain: every header value, and an env value that looks like a key by its
+ * name or its value. A reference the CLI fills from its environment is no
+ * secret of the file's.
  */
 export function isSecretValue(
   where: 'env' | 'header',
@@ -102,7 +100,7 @@ export function isSecretValue(
   if (value.length === 0 || REFERENCE.test(value)) {
     return false;
   }
-  return where === 'header' || !PLAIN_ENV.test(name);
+  return where === 'header' || looksSecret(name, value);
 }
 
 /** The secret values written in the definition, by where they go. */
@@ -236,7 +234,7 @@ export function keyInDefinitionOf(definition: CliMcpDefinition): boolean {
     url !== null &&
     (url.username !== '' ||
       url.password !== '' ||
-      [...url.searchParams.keys()].some((key) => KEY_PARAM.test(key)))
+      [...url.searchParams.keys()].some((key) => SECRET_NAME.test(key)))
   );
 }
 
@@ -286,7 +284,7 @@ export function displayTargetOf(definition: CliMcpDefinition): string {
     url.password = '';
   }
   for (const key of [...url.searchParams.keys()]) {
-    if (KEY_PARAM.test(key)) {
+    if (SECRET_NAME.test(key)) {
       url.searchParams.set(key, MASK);
     }
   }

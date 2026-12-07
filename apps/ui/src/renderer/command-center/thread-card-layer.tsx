@@ -22,8 +22,8 @@ import type { PlacedBox } from './graph-layout';
 import { type CardSize, MIN_CARD_SIZE } from './open-cards';
 import {
   attentionGroundVariants,
+  HideChatIcon,
   OpenInChatsIcon,
-  ShowChatIcon,
   ThreadCardHead,
 } from './thread-card';
 
@@ -195,9 +195,7 @@ function CardHead({
         className="min-w-0 flex-1 justify-center"
         aside={
           <>
-            {open ? (
-              <ShowChatIcon title={title} open onToggle={onClose} />
-            ) : null}
+            {open ? <HideChatIcon title={title} onHide={onClose} /> : null}
             {archive === null ? null : (
               <ArchiveThreadIcon title={title} onArchive={archive} />
             )}

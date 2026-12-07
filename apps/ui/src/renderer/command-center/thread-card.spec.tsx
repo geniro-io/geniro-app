@@ -97,7 +97,7 @@ describe('ThreadCard — the head', () => {
     ).not.toBeNull();
   });
 
-  it('keeps the Show chat, Archive and Open in Chats icons in the footer, off the title line', () => {
+  it('keeps Open chat, Go to thread and Archive in the footer, off the title line', () => {
     const el = render(
       { runId: 'run-1', onToggleCard: vi.fn() },
       vi.fn<ThreadArchiveOf>(() => vi.fn()),
@@ -106,9 +106,9 @@ describe('ThreadCard — the head', () => {
     const actions = el.querySelector('[data-slot="thread-card-actions"]')!;
 
     for (const slot of [
-      'thread-head-show-chat',
+      'thread-head-open-chat',
+      'thread-head-go',
       'thread-head-archive',
-      'thread-head-open-in-chats',
     ]) {
       expect(head.querySelector(`[data-slot="${slot}"]`)).toBeNull();
       expect(actions.querySelector(`[data-slot="${slot}"]`)).not.toBeNull();
@@ -129,7 +129,7 @@ describe('ThreadCard — the head', () => {
     expect(el.getAttribute('role')).toBeNull();
   });
 
-  it('turns the card into its chat from the title and from the Show chat icon', () => {
+  it('turns the card into its chat from the title and from Open chat', () => {
     const onToggleCard = vi.fn();
     const el = render({ onToggleCard });
 
@@ -143,10 +143,10 @@ describe('ThreadCard — the head', () => {
     expect(onToggleCard).toHaveBeenCalledTimes(1);
 
     const showChat = el.querySelector<HTMLButtonElement>(
-      '[data-slot="thread-head-show-chat"]',
+      '[data-slot="thread-head-open-chat"]',
     )!;
     expect(showChat.getAttribute('aria-label')).toBe(
-      'Show the chat of Fix the login redirect',
+      'Open the chat of Fix the login redirect',
     );
     act(() => {
       showChat.click();
@@ -154,14 +154,14 @@ describe('ThreadCard — the head', () => {
     expect(onToggleCard).toHaveBeenCalledTimes(2);
   });
 
-  it('takes the thread to Chats only from its Open in Chats icon', () => {
+  it('takes the thread to Chats only from Go to thread', () => {
     const onToggleCard = vi.fn();
     const onOpenInChats = vi.fn();
     const el = render({ onToggleCard, onOpenInChats });
 
     act(() => {
       el.querySelector<HTMLButtonElement>(
-        '[data-slot="thread-head-open-in-chats"]',
+        '[data-slot="thread-head-go"]',
       )!.click();
     });
 
@@ -169,16 +169,14 @@ describe('ThreadCard — the head', () => {
     expect(onToggleCard).not.toHaveBeenCalled();
   });
 
-  it('draws neither a Show chat icon nor a title button without a card to toggle', () => {
+  it('draws neither Open chat nor a title button without a card to toggle', () => {
     const el = render({ onToggleCard: undefined });
 
-    expect(el.querySelector('[data-slot="thread-head-show-chat"]')).toBeNull();
+    expect(el.querySelector('[data-slot="thread-head-open-chat"]')).toBeNull();
     expect(el.querySelector('[data-slot="thread-card-title"]')!.tagName).toBe(
       'SPAN',
     );
-    expect(
-      el.querySelector('[data-slot="thread-head-open-in-chats"]'),
-    ).not.toBeNull();
+    expect(el.querySelector('[data-slot="thread-head-go"]')).not.toBeNull();
   });
 });
 

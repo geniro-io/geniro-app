@@ -57,6 +57,7 @@ describe('inboxActionsOf — the main action of a gallery thread card', () => {
         primary: 'unarchive',
         row: ['reply', ...OPENERS],
         apart: 'dismiss',
+        more: [],
       },
     },
     {
@@ -66,6 +67,7 @@ describe('inboxActionsOf — the main action of a gallery thread card', () => {
         primary: 'unarchive',
         row: ['reply', ...OPENERS],
         apart: 'dismiss',
+        more: [],
       },
     },
     {
@@ -75,6 +77,7 @@ describe('inboxActionsOf — the main action of a gallery thread card', () => {
         primary: 'unarchive',
         row: ['reply', ...OPENERS],
         apart: null,
+        more: [],
       },
     },
     {
@@ -84,6 +87,7 @@ describe('inboxActionsOf — the main action of a gallery thread card', () => {
         primary: 'reply',
         row: ['archive', ...OPENERS],
         apart: 'dismiss',
+        more: [],
       },
     },
     {
@@ -93,6 +97,7 @@ describe('inboxActionsOf — the main action of a gallery thread card', () => {
         primary: 'archive',
         row: ['reply', ...OPENERS],
         apart: 'dismiss',
+        more: [],
       },
     },
     {
@@ -102,6 +107,7 @@ describe('inboxActionsOf — the main action of a gallery thread card', () => {
         primary: 'retry',
         row: ['reply', ...OPENERS],
         apart: 'archive',
+        more: [],
       },
     },
   ])('$name', ({ state, expected }) => {
@@ -113,6 +119,7 @@ describe('inboxActionsOf — the main action of a gallery thread card', () => {
       primary: 'reply',
       row: ['archive', ...OPENERS],
       apart: null,
+      more: [],
     });
   });
 
@@ -131,6 +138,7 @@ describe('inboxActionsOf — the main action of a gallery thread card', () => {
       primary: 'archive',
       row: [...OPENERS],
       apart: 'dismiss',
+      more: [],
     });
   });
 
@@ -148,6 +156,90 @@ describe('inboxActionsOf — the main action of a gallery thread card', () => {
       primary: null,
       row: [],
       apart: null,
+      more: [],
     });
+  });
+});
+
+describe('inboxActionsOf on a phone — Reply, the two ways in, the rest behind ⋯', () => {
+  it.each<ActionCase>([
+    {
+      name: 'a decision: Dismiss and Archive move into ⋯',
+      state: card('decision'),
+      expected: {
+        primary: 'reply',
+        row: [...OPENERS],
+        apart: null,
+        more: ['dismiss', 'archive'],
+      },
+    },
+    {
+      name: 'a finished thread: Reply leads, Archive and Dismiss move into ⋯',
+      state: card('finished'),
+      expected: {
+        primary: 'reply',
+        row: [...OPENERS],
+        apart: null,
+        more: ['dismiss', 'archive'],
+      },
+    },
+    {
+      name: 'a failed solo chat: Reply leads, Retry and Archive move into ⋯',
+      state: card('failed'),
+      expected: {
+        primary: 'reply',
+        row: [...OPENERS],
+        apart: null,
+        more: ['retry', 'archive'],
+      },
+    },
+    {
+      name: 'an archived finished thread: Reply leads, Unarchive and Dismiss move into ⋯',
+      state: card('finished', { archived: true }),
+      expected: {
+        primary: 'reply',
+        row: [...OPENERS],
+        apart: null,
+        more: ['unarchive', 'dismiss'],
+      },
+    },
+  ])('$name', ({ state, expected }) => {
+    expect(inboxActionsOf(state, ALL, true)).toEqual(expected);
+  });
+
+  it('keeps the card main press where Reply is not offered, and leaves it out of ⋯', () => {
+    expect(
+      inboxActionsOf(card('finished'), allow({ reply: false }), true),
+    ).toEqual({
+      primary: 'archive',
+      row: [...OPENERS],
+      apart: null,
+      more: ['dismiss'],
+    });
+  });
+
+  it('never draws the same way in twice when it is the only press left', () => {
+    expect(
+      inboxActionsOf(
+        card('finished'),
+        allow({ reply: false, archive: false, dismiss: false }),
+        true,
+      ),
+    ).toEqual({
+      primary: 'open-chat',
+      row: ['go-to-thread'],
+      apart: null,
+      more: [],
+    });
+  });
+
+  it('keeps at most the two ways in on the row, whatever the card', () => {
+    for (const kind of ['decision', 'finished', 'failed'] as const) {
+      for (const archived of [false, true]) {
+        const actions = inboxActionsOf({ kind, archived }, ALL, true);
+        expect(actions.row).toEqual(OPENERS);
+        expect(actions.apart).toBeNull();
+      }
+    }
   });
 });

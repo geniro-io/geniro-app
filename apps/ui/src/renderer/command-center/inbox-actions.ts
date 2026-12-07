@@ -18,11 +18,22 @@ export interface InboxActions {
   primary: InboxAction | null;
   row: InboxAction[];
   apart: InboxAction | null;
+  /** Kept behind the row's ⋯ menu. */
+  more: InboxAction[];
 }
 
 const OPENERS: InboxAction[] = ['open-chat', 'go-to-thread'];
 
-function layoutOf(state: InboxCardState, canRetry: boolean): InboxActions {
+const MORE_ON_PHONE: InboxAction[] = [
+  'retry',
+  'unarchive',
+  'dismiss',
+  'archive',
+];
+
+type Layout = Omit<InboxActions, 'more'>;
+
+function layoutOf(state: InboxCardState, canRetry: boolean): Layout {
   if (state.archived) {
     return {
       primary: 'unarchive',
@@ -42,10 +53,10 @@ function layoutOf(state: InboxCardState, canRetry: boolean): InboxActions {
   return { primary: 'reply', row: ['archive', ...OPENERS], apart: null };
 }
 
-export function inboxActionsOf(
+function offered(
   state: InboxCardState,
   can: Readonly<Record<InboxAction, boolean>>,
-): InboxActions {
+): Layout {
   const layout = layoutOf(state, can.retry);
   const row = layout.row.filter((action) => can[action]);
   const apart =
@@ -60,4 +71,32 @@ export function inboxActionsOf(
     return { primary: null, row, apart };
   }
   return { primary: promoted, row: rest, apart };
+}
+
+/**
+ * On a phone the row holds the two ways into the thread alone: Reply is the
+ * main press wherever it is offered, and every other press waits behind ⋯.
+ */
+function phoneLayoutOf(wide: Layout): InboxActions {
+  const all = [wide.primary, ...wide.row, wide.apart].filter(
+    (action): action is InboxAction => action !== null,
+  );
+  const primary = all.includes('reply') ? 'reply' : wide.primary;
+  return {
+    primary,
+    row: OPENERS.filter((action) => action !== primary && all.includes(action)),
+    apart: null,
+    more: MORE_ON_PHONE.filter(
+      (action) => action !== primary && all.includes(action),
+    ),
+  };
+}
+
+export function inboxActionsOf(
+  state: InboxCardState,
+  can: Readonly<Record<InboxAction, boolean>>,
+  phone = false,
+): InboxActions {
+  const wide = offered(state, can);
+  return phone ? phoneLayoutOf(wide) : { ...wide, more: [] };
 }

@@ -4,7 +4,7 @@ import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { DaemonHandle } from '../../shared/contracts';
-import { pressRowMenuItem } from '../__tests__/row-menu';
+import { pressRowMenuItem, rowMenuLabels } from '../__tests__/row-menu';
 import type * as chatsUseThreadPullRequestsModule from '../chats/use-thread-pull-requests';
 import type { WorkingThread } from '../chats/working-threads-card';
 import { NoticeHost, NoticeHostProvider } from '../components/action-notice';
@@ -1406,14 +1406,15 @@ describe('CommandCenter — where an Inbox card takes its thread', () => {
     expect(twTitles()).toEqual(['Thread run-a', 'Thread run-b']);
   });
 
-  it('on a phone, offers no ⋯ menu, and Open chat shows the thread’s card on the canvas', async () => {
+  it('on a phone, offers New popup in no ⋯ menu, and keeps the finished card’s other presses behind its ⋯', async () => {
     stubMatchMedia(true);
     await renderPage();
     clickOn(needsToggle());
 
-    expect(
-      document.body.querySelector('[data-slot="inbox-card-more"]'),
-    ).toBeNull();
+    const more = finishedCard().querySelector<HTMLElement>(
+      '[data-slot="inbox-card-more"]',
+    );
+    expect(await rowMenuLabels(more!)).toEqual(['Dismiss', 'Archive']);
     expect(
       document.body.querySelector('[data-slot="attention-request-more"]'),
     ).toBeNull();

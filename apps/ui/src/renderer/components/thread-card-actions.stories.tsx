@@ -1,6 +1,6 @@
 import type { Meta, StoryObj } from '@storybook/react-vite';
 
-import { ThreadCardActions } from './thread-card-actions';
+import { dismissCardAction, ThreadCardActions } from './thread-card-actions';
 
 const noop = (): void => undefined;
 
@@ -30,6 +30,12 @@ export const CommandCenter: Story = {};
 
 export const Phone: Story = {
   render: (args) => <ThreadCardActions {...args} onPopOut={null} />,
+};
+
+export const DoneCard: Story = {
+  args: {
+    secondary: [dismissCardAction('Case page: upload review', noop)],
+  },
 };
 
 export const ChatsPage: Story = {

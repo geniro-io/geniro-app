@@ -6,7 +6,8 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { DaemonHandle } from '../../shared/contracts';
 import { boardCard } from '../__fixtures__/board-cards';
 import { questionRequest } from '../__fixtures__/open-requests';
-import { pressRowMenuItem } from '../__tests__/row-menu';
+import { stubPhoneViewport } from '../__tests__/phone-viewport';
+import { pressRowMenuItem, rowMenuLabels } from '../__tests__/row-menu';
 import { stubResizeObserver } from '../__tests__/stub-resize-observer';
 import {
   type ThreadDoneDismissals,
@@ -77,6 +78,7 @@ interface Setup {
 const mounted: { root: Root; container: HTMLElement }[] = [];
 
 afterEach(() => {
+  vi.unstubAllGlobals();
   localStorage.clear();
   for (const { root, container } of mounted.splice(0)) {
     act(() => root.unmount());
@@ -626,7 +628,7 @@ describe('the Inbox thread card, as the user meets it', () => {
     ]);
     expect(
       slot(withPopOut, 'inbox-card-more').getAttribute('aria-label'),
-    ).toMatch(/^More ways to open /);
+    ).toMatch(/^More actions for /);
   });
 
   it('New popup from the ⋯ menu pops the thread out', async () => {
@@ -642,6 +644,31 @@ describe('the Inbox thread card, as the user meets it', () => {
     );
     await pressRowMenuItem(slot(el, 'inbox-card-more'), 'New popup');
     expect(popOut).toHaveBeenCalledExactlyOnceWith('r-pop');
+  });
+
+  it('on a phone, a finished card leads with Reply, keeps Open chat and Go to thread on the row, and puts Dismiss and Archive behind ⋯', async () => {
+    stubPhoneViewport();
+    const dismiss = vi.fn();
+    const el = await draw(finishedCard('p-1'), 'p-1', {
+      dismiss,
+      destinations: { openChat: null, popOut: null, goToPage: vi.fn() },
+    });
+    expect(slot(el, 'inbox-card-primary').textContent).toContain('Reply');
+    expect(
+      [
+        ...slot(el, 'inbox-card-row').querySelectorAll<HTMLButtonElement>(
+          'button',
+        ),
+      ].map((node) => node.dataset.slot),
+    ).toEqual(['inbox-card-open-chat', 'inbox-card-go', 'inbox-card-more']);
+    expect(el.querySelector('[data-slot="inbox-card-apart"]')).toBeNull();
+    expect(await rowMenuLabels(slot(el, 'inbox-card-more'))).toEqual([
+      'Dismiss',
+      'Archive',
+    ]);
+
+    await pressRowMenuItem(slot(el, 'inbox-card-more'), 'Dismiss');
+    expect(dismiss).toHaveBeenCalledExactlyOnceWith('p-1', null);
   });
 
   it('a solo failed card leads with Retry and keeps Archive apart; a team run has no Retry, leads with Reply and has no apart action', async () => {

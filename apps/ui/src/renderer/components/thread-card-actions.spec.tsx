@@ -1,10 +1,15 @@
 // @vitest-environment jsdom
 import { act } from 'react';
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { mountIntoDocument } from '../__tests__/mount-into-document';
+import { stubPhoneViewport } from '../__tests__/phone-viewport';
 import { pressRowMenuItem, rowMenuLabels } from '../__tests__/row-menu';
-import { ThreadCardActions } from './thread-card-actions';
+import {
+  dismissCardAction,
+  ThreadCardActions,
+  type ThreadCardSecondaryAction,
+} from './thread-card-actions';
 
 (
   globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
@@ -16,6 +21,28 @@ const button = (el: HTMLElement, name: string): HTMLButtonElement | null =>
   el.querySelector<HTMLButtonElement>(`[data-slot="card-${name}"]`);
 
 const moreOf = (el: HTMLElement): HTMLButtonElement => button(el, 'more')!;
+
+const slotsOf = (el: HTMLElement): (string | undefined)[] =>
+  [...el.querySelectorAll('button')].map((node) => node.dataset.slot);
+
+function secondaryOf(
+  onArchive: () => void,
+  onDismiss: () => void,
+): ThreadCardSecondaryAction[] {
+  const archive: ThreadCardSecondaryAction = {
+    value: 'archive',
+    word: 'Archive',
+    label: 'Archive Otter',
+    title: 'Archive this finished thread',
+    icon: null,
+    onPress: onArchive,
+  };
+  return [dismissCardAction('Otter', onDismiss), archive];
+}
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+});
 
 describe('ThreadCardActions', () => {
   it('draws Open chat, then Go to thread, then the ⋯ menu, and no New popup button', () => {
@@ -50,9 +77,9 @@ describe('ThreadCardActions', () => {
     );
     expect(button(el, 'go')?.title).toBe("Go to this thread's page in Chats");
     expect(moreOf(el).getAttribute('aria-label')).toBe(
-      'More ways to open Otter',
+      'More actions for Otter',
     );
-    expect(moreOf(el).title).toBe('More ways to open Otter');
+    expect(moreOf(el).title).toBe('More actions for Otter');
   });
 
   it('names the thread in each button label', () => {
@@ -148,6 +175,78 @@ describe('ThreadCardActions', () => {
     expect(
       [...el.querySelectorAll('button')].map((node) => node.dataset.slot),
     ).toEqual(['card-open-chat', 'card-go']);
+  });
+
+  it('draws the lead first, then the two ways in, the secondary presses and the ⋯ menu last on a wide screen', () => {
+    const el = render(
+      <ThreadCardActions
+        slot="card"
+        title="Otter"
+        lead={
+          <button type="button" data-slot="card-reply">
+            Reply
+          </button>
+        }
+        onOpen={vi.fn()}
+        onPopOut={vi.fn()}
+        onGoTo={vi.fn()}
+        secondary={secondaryOf(vi.fn(), vi.fn())}
+      />,
+    );
+    expect(slotsOf(el)).toEqual([
+      'card-reply',
+      'card-open-chat',
+      'card-go',
+      'card-dismiss',
+      'card-archive',
+      'card-more',
+    ]);
+  });
+
+  it('on a phone, keeps the lead and the two ways in on the row and moves the secondary presses into ⋯, in order', async () => {
+    stubPhoneViewport();
+    const onArchive = vi.fn();
+    const onDismiss = vi.fn();
+    const el = render(
+      <ThreadCardActions
+        slot="card"
+        title="Otter"
+        lead={
+          <button type="button" data-slot="card-reply">
+            Reply
+          </button>
+        }
+        onOpen={vi.fn()}
+        onPopOut={null}
+        onGoTo={vi.fn()}
+        secondary={secondaryOf(onArchive, onDismiss)}
+      />,
+    );
+    expect(slotsOf(el)).toEqual([
+      'card-reply',
+      'card-open-chat',
+      'card-go',
+      'card-more',
+    ]);
+    expect(await rowMenuLabels(moreOf(el))).toEqual(['Dismiss', 'Archive']);
+
+    await pressRowMenuItem(moreOf(el), 'Archive');
+    expect(onArchive).toHaveBeenCalledTimes(1);
+    expect(onDismiss).not.toHaveBeenCalled();
+  });
+
+  it('on a phone with nothing secondary, draws no ⋯ where nothing pops out', () => {
+    stubPhoneViewport();
+    const el = render(
+      <ThreadCardActions
+        slot="card"
+        title="Otter"
+        onOpen={vi.fn()}
+        onPopOut={null}
+        onGoTo={vi.fn()}
+      />,
+    );
+    expect(slotsOf(el)).toEqual(['card-open-chat', 'card-go']);
   });
 
   it('draws nothing when every callback is null', () => {

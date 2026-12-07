@@ -1,9 +1,10 @@
 // @vitest-environment jsdom
 import { act, useState } from 'react';
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { mountIntoDocument } from '../__tests__/mount-into-document';
-import { pressRowMenuItem } from '../__tests__/row-menu';
+import { stubPhoneViewport } from '../__tests__/phone-viewport';
+import { pressRowMenuItem, rowMenuLabels } from '../__tests__/row-menu';
 import {
   ThreadArchiveContext,
   type ThreadArchiveOf,
@@ -661,15 +662,35 @@ describe('ThreadEventCard — the manager chat footer and links', () => {
     return link;
   }
 
-  it('keeps the thread openers first and Archive last in the manager chat', () => {
+  it('keeps the thread openers first, then Dismiss and Archive, and the ⋯ menu last in the manager chat', () => {
     const el = drawDone(null);
     expect(actionSlots(el)).toEqual([
       'thread-event-open-chat',
       'thread-event-go',
-      'thread-event-more',
       'thread-event-dismiss',
       'thread-event-archive',
+      'thread-event-more',
     ]);
+  });
+
+  describe('on a phone', () => {
+    afterEach(() => {
+      vi.unstubAllGlobals();
+    });
+
+    it('keeps the two ways in on the row and moves Dismiss and Archive into ⋯', async () => {
+      stubPhoneViewport();
+      const el = drawDone(null);
+      expect(actionSlots(el)).toEqual([
+        'thread-event-open-chat',
+        'thread-event-go',
+        'thread-event-more',
+      ]);
+      const labels = await rowMenuLabels(
+        el.querySelector<HTMLElement>('[data-slot="thread-event-more"]')!,
+      );
+      expect(labels.slice(0, 2)).toEqual(['Dismiss', 'Archive']);
+    });
   });
 
   it('keeps the whole address as the link text in the manager chat', () => {

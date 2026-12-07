@@ -5385,19 +5385,42 @@ describe('re-opening a thread from its window', () => {
       r1: [msg('r1', 1, 'user', 'a'), msg('r1', 2, 'assistant', 'b')],
       r2: [msg('r2', 1, 'user', 'c')],
     };
-    answerReads(newest, () => [
-      msg('r1', 3, 'user', 'x'),
-      msg('r1', 4, 'assistant', 'y'),
-      msg('r1', 5, 'user', 'z'),
-    ]);
+    let holdNewest = false;
+    let landNewest: (rows: ChatItem[]) => void = () => {};
+    chatApi.listRunItems.mockImplementation(
+      (args: { runId: string; afterSeq?: number }) => {
+        if (args.afterSeq !== undefined) {
+          return [
+            msg('r1', 3, 'user', 'x'),
+            msg('r1', 4, 'assistant', 'y'),
+            msg('r1', 5, 'user', 'z'),
+          ];
+        }
+        if (holdNewest) {
+          return new Promise<ChatItem[]>((resolve) => {
+            landNewest = resolve;
+          });
+        }
+        return newest[args.runId] ?? [];
+      },
+    );
     const harness = await mount(client, 2);
     await open(harness, 'r1');
     await open(harness, 'r2');
     newest.r1 = [msg('r1', 4, 'assistant', 'd'), msg('r1', 5, 'user', 'e')];
+    holdNewest = true;
 
-    await open(harness, 'r1');
-
+    let reopening: Promise<void> = Promise.resolve();
+    await act(async () => {
+      reopening = harness.state().activateRun('r1');
+    });
     expect(readsOf('r1', true)).toBe(1);
+    expect(harness.state().loadingHistory).toBe(true);
+
+    await act(async () => {
+      landNewest(newest.r1 ?? []);
+      await reopening;
+    });
     expect(harness.state().items.map((item) => item.seq)).toEqual([4, 5]);
     expect(readsOf('r1', false)).toBe(2);
     expect(harness.state().loadingHistory).toBe(false);

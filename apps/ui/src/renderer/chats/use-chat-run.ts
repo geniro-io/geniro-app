@@ -2393,6 +2393,7 @@ export function useChatRun(scope: ChatRunScope): ChatRunState {
             commitItems([]);
             commitAnchors([]);
             forgetAnchorAsks();
+            setLoadingHistory(true);
           }
           await openFromNewestPage(runId);
         }

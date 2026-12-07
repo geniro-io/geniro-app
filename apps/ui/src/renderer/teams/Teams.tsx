@@ -1851,12 +1851,15 @@ export function Teams({
                 return open.members.map((member) => {
                   const issues = problems.members.get(member.id) ?? [];
                   const setup = setupProblemsOf(member.id);
+                  const firstSetupFix = setup
+                    .map((problem) => memberFixes.fixOf(problem))
+                    .find((fix) => fix !== undefined);
                   const firstFix =
-                    issues.length > 0
-                      ? 'Fix'
-                      : (setup
-                          .map((problem) => memberFixes.fixOf(problem)?.label)
-                          .find((label) => label !== undefined) ?? null);
+                    issues.length > 0 ? 'Fix' : (firstSetupFix?.label ?? null);
+                  const pillRun =
+                    issues.length > 0 || firstSetupFix === undefined
+                      ? () => openMember(member.id)
+                      : firstSetupFix.run;
                   const hasProblem = issues.length > 0 || setup.length > 0;
                   const blocking =
                     issues.length > 0 ||
@@ -1885,14 +1888,17 @@ export function Teams({
                           ) : null}
                           {hasProblem ? (
                             <WarnPill
+                              asButton
                               tone={blocking ? 'destructive' : 'attention'}
-                              className="h-[18px] text-[11px]/[16px]"
+                              aria-label={`${firstFix ?? 'Needs setup'} for ${labels.get(member.id) ?? member.id}`}
+                              className="h-[18px] text-[11px]/[16px] max-sm:!pointer-events-none"
                               icon={
                                 <TriangleAlert
                                   aria-hidden="true"
                                   className="size-[12px]"
                                 />
-                              }>
+                              }
+                              onClick={() => pillRun()}>
                               <span className="max-sm:sr-only">
                                 {firstFix ?? 'Needs setup'}
                               </span>
@@ -2311,7 +2317,12 @@ export function Teams({
                       onGoToMember={openMember}
                     />
                   }
-                  banner={<ProblemBanner problems={teamProblems} />}
+                  banner={
+                    <ProblemBanner
+                      problems={teamProblems}
+                      onGoToMember={openMember}
+                    />
+                  }
                 />
               );
             }}

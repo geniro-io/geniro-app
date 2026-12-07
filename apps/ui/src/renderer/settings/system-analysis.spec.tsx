@@ -417,6 +417,16 @@ describe('SystemAnalysisPage', () => {
     );
   });
 
+  it('stacks the agent and model pickers under the Agent row’s words at phone width', async () => {
+    await renderPage({ api: asApi(fakeApi()) });
+
+    const row = container
+      .querySelector('[aria-label="Agent that runs the analysis"]')
+      ?.closest<HTMLElement>('[data-slot="settings-panel-row"]');
+
+    expect(row?.classList.contains('max-sm:flex-col')).toBe(true);
+  });
+
   it('disables Start, and says so, when no thread in the period has signals', async () => {
     await renderPage({
       api: asApi(fakeApi(() => scopeOf(7, 0))),

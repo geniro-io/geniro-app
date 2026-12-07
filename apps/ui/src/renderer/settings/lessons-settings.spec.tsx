@@ -453,6 +453,21 @@ describe('Lessons settings', () => {
     ).not.toBeNull();
   });
 
+  it('stacks each picker under its words at phone width, so a wide model chip leaves the description its row', async () => {
+    await render();
+
+    for (const subject of [
+      'Reflections',
+      'Memory model',
+      'Check found lessons with',
+    ]) {
+      const row = container
+        .querySelector(`button[aria-label="About ${subject}"]`)
+        ?.closest<HTMLElement>('[data-slot="settings-panel-row"]');
+      expect(row?.classList.contains('max-sm:flex-col'), subject).toBe(true);
+    }
+  });
+
   it('explains the group and each row with a help hint, and the spend figures carry none', async () => {
     await render();
 

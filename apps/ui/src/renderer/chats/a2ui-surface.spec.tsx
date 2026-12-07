@@ -769,6 +769,40 @@ describe('SurfaceCard — the other input kinds', () => {
     );
   });
 
+  it('names a time-only field once and keeps its panel open after a press in its columns', async () => {
+    const surface = surfaceOf({
+      components: DUE.map((entry) =>
+        entry.id === 'due'
+          ? {
+              ...entry,
+              label: 'Meeting time',
+              enableDate: false,
+              enableTime: true,
+            }
+          : entry,
+      ),
+    });
+    await renderCard(hostOf(surface, fakeApi(surface)));
+
+    const field = container.querySelector<HTMLButtonElement>(
+      '[data-slot="time-field"]',
+    )!;
+    expect(field.getAttribute('aria-label')).toBe('Meeting time');
+
+    act(() => {
+      field.click();
+    });
+    act(() => {
+      document
+        .querySelector<HTMLElement>('[role="listbox"][aria-label="Hours"]')!
+        .click();
+    });
+
+    expect(
+      document.querySelector('[role="dialog"][aria-label="Meeting time"]'),
+    ).not.toBeNull();
+  });
+
   it('shows the tab a user presses and hides the others', async () => {
     const surface = surfaceOf({ components: TABBED });
     await renderCard(hostOf(surface, fakeApi(surface)));

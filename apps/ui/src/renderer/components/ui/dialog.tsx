@@ -8,13 +8,10 @@ import { registerOverlayCloser } from '../overlay-closers';
 import { usePhoneBackEntry } from '../use-phone-back-entry';
 import { Button } from './button';
 import { pushEscapeLayer } from './escape-layers';
+import { FOCUSABLE_SELECTOR, trapTab } from './focus-trap';
 import { MenuAnchorContext } from './menu-anchor';
 import { showInTopLayer } from './top-layer';
 import { cn } from './utils';
-
-/** What the focus trap treats as tabbable inside the dialog card. */
-const FOCUSABLE_SELECTOR =
-  'a[href], button:not([disabled]), input:not([disabled]), textarea:not([disabled]), select:not([disabled]), [tabindex]:not([tabindex="-1"])';
 
 /** The history-entry owner of a full-screen dialog (see `usePhoneBackEntry`). */
 const FULL_SCREEN_BACK_OWNER = 'full-screen-dialog';
@@ -164,30 +161,9 @@ export function Dialog({
     };
   }, [open]);
 
-  const trapTab = (event: React.KeyboardEvent): void => {
-    if (event.key !== 'Tab') {
-      return;
-    }
-    const card = cardRef.current;
-    if (!card) {
-      return;
-    }
-    const focusables = [
-      ...card.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR),
-    ];
-    if (focusables.length === 0) {
-      event.preventDefault();
-      return;
-    }
-    const first = focusables[0]!;
-    const last = focusables[focusables.length - 1]!;
-    const active = document.activeElement;
-    if (event.shiftKey && (active === first || active === card)) {
-      event.preventDefault();
-      last.focus();
-    } else if (!event.shiftKey && active === last) {
-      event.preventDefault();
-      first.focus();
+  const trapCardTab = (event: React.KeyboardEvent): void => {
+    if (cardRef.current) {
+      trapTab(cardRef.current, event);
     }
   };
 
@@ -227,7 +203,7 @@ export function Dialog({
       <div
         ref={cardRef}
         tabIndex={-1}
-        onKeyDown={trapTab}
+        onKeyDown={trapCardTab}
         className={cn(
           // A flex COLUMN capped at the window, so the header stays put and the
           // body takes exactly the room that is left. It used to be an

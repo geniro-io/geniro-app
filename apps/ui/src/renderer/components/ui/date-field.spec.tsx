@@ -49,6 +49,11 @@ const navigate = (label: 'Next month' | 'Previous month'): void => {
   click(document.querySelector(`[aria-label="${label}"]`)!);
 };
 
+const monthButton = (
+  label: 'Next month' | 'Previous month',
+): HTMLButtonElement =>
+  document.querySelector<HTMLButtonElement>(`[aria-label="${label}"]`)!;
+
 function field(over: {
   value: string;
   min?: string;
@@ -145,6 +150,54 @@ describe('DateField', () => {
 
     click(dayCell(day(2026, 3, 20)));
     expect(onChange).toHaveBeenLastCalledWith('2026-03-20');
+  });
+
+  it('offers no month before min or after max', () => {
+    const { el } = field({
+      value: '2026-03-12',
+      min: '2026-03-10',
+      max: '2026-04-20',
+    });
+    open(el);
+
+    expect(monthButton('Previous month').disabled).toBe(true);
+    expect(monthButton('Next month').disabled).toBe(false);
+
+    navigate('Next month');
+
+    expect(gridTitle()).toBe(monthTitle(day(2026, 4, 1)));
+    expect(monthButton('Next month').disabled).toBe(true);
+    expect(monthButton('Previous month').disabled).toBe(false);
+  });
+
+  it('keeps the keyboard inside min and max', () => {
+    const { el } = field({
+      value: '2026-03-12',
+      min: '2026-03-10',
+      max: '2026-03-25',
+    });
+    open(el);
+
+    press(focused(), 'PageDown');
+    expect(focused().getAttribute('aria-label')).toBe(
+      longLabel(day(2026, 3, 25)),
+    );
+
+    press(focused(), 'PageUp');
+    expect(focused().getAttribute('aria-label')).toBe(
+      longLabel(day(2026, 3, 10)),
+    );
+    expect(gridTitle()).toBe(monthTitle(day(2026, 3, 1)));
+  });
+
+  it('opens on the month min allows when today lies before it', () => {
+    const { el } = field({ value: '', min: '2099-06-15' });
+    open(el);
+
+    expect(gridTitle()).toBe(monthTitle(day(2099, 6, 1)));
+    expect(focused().getAttribute('aria-label')).toBe(
+      longLabel(day(2099, 6, 15)),
+    );
   });
 
   it('focuses the chosen day when it opens', () => {

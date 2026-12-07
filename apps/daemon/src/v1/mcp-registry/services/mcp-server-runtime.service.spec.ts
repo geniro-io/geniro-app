@@ -467,7 +467,12 @@ describe('McpServerRuntime.check', () => {
   it('says the CLI copy is off only while one moved copy is not kept on', async () => {
     const h = harness();
     const live = await serve({ tools: ['echo'] });
-    const from = { cli: 'claude', profile: null, scope: 'user', name: 'moved' };
+    const from = {
+      cli: 'claude' as const,
+      profile: null,
+      scope: 'user' as const,
+      name: 'moved',
+    };
     await putServer(h.store, null, 'moved', {
       kind: 'remote',
       url: live.url,

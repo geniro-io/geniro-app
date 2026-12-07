@@ -163,7 +163,10 @@ export function McpDiscoveredRow({
               {signIn}
             </span>
           )}
-          <RowText title={sources} className="text-[12px] text-hint">
+          <RowText
+            wrapOnPhone
+            title={sources}
+            className="text-[12px] text-hint">
             {sources}
           </RowText>
           {notesOf(server).map((note) => (

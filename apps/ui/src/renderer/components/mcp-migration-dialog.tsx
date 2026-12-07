@@ -387,20 +387,22 @@ function MigrationRow({
               : `Already in Geniro — also switch off in ${alsoIn}`}
         </span>
         {isEditableName(server) ? (
-          <Field label="Name in Geniro" htmlFor={nameId}>
-            <Input
-              id={nameId}
-              value={plan.name}
-              maxLength={MCP_NAME_MAX}
-              autoComplete="off"
-              spellCheck={false}
-              aria-invalid={plan.nameError !== null}
-              onChange={(event) => onName(event.target.value)}
-            />
-            {plan.nameError === null ? null : (
-              <ErrorText>{plan.nameError}</ErrorText>
-            )}
-          </Field>
+          <div className="pt-[4px]">
+            <Field label="Name in Geniro" htmlFor={nameId}>
+              <Input
+                id={nameId}
+                value={plan.name}
+                maxLength={MCP_NAME_MAX}
+                autoComplete="off"
+                spellCheck={false}
+                aria-invalid={plan.nameError !== null}
+                onChange={(event) => onName(event.target.value)}
+              />
+              {plan.nameError === null ? null : (
+                <ErrorText>{plan.nameError}</ErrorText>
+              )}
+            </Field>
+          </div>
         ) : null}
         {showTicks ? (
           <div className="flex flex-col gap-[6px] pt-[4px]">

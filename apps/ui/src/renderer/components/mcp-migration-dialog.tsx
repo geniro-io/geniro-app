@@ -468,6 +468,7 @@ function StepButton({
       onClick={onClick}
       className={cn(
         'flex shrink-0 items-center gap-[6px] rounded-[8px] px-[6px] py-[7px] text-left text-[13px] whitespace-nowrap sm:gap-[10px] sm:px-[10px] sm:whitespace-normal',
+        truncate && 'max-sm:min-w-0 max-sm:shrink',
         on
           ? 'bg-accent font-medium text-foreground'
           : 'text-muted-foreground is-hover:bg-card is-hover:text-foreground',
@@ -475,10 +476,7 @@ function StepButton({
       {icon}
       <span
         title={truncate ? label : undefined}
-        className={cn(
-          'min-w-0 flex-1',
-          truncate && 'max-sm:max-w-[9rem] max-sm:truncate',
-        )}>
+        className={cn('min-w-0 flex-1', truncate && 'max-sm:truncate')}>
         {label}
       </span>
       <span className="shrink-0 text-[12px] text-hint">{count}</span>

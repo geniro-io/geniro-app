@@ -19,6 +19,7 @@ import {
   McpServerEditRequestSchema,
   McpServerEnabledRequestSchema,
   McpServerRemovedSchema,
+  McpServerSecretsRequestSchema,
   McpSignInStartSchema,
   McpSignInStateSchema,
 } from '../mcp-registry.types';
@@ -77,6 +78,10 @@ export class McpServerEnabledRequestDto extends createZodDto(
 
 export class McpServerCopyRequestDto extends createZodDto(
   McpServerCopyRequestSchema,
+) {}
+
+export class McpServerSecretsRequestDto extends createZodDto(
+  McpServerSecretsRequestSchema,
 ) {}
 
 export class McpMatchingCopiesRequestDto extends createZodDto(

@@ -32,6 +32,7 @@ import type {
   McpServerEditRequestDto,
   McpServerEnabledRequestDto,
   McpServerRemovedDto,
+  McpServerSecretsRequestDto,
   McpSignInStartDto,
   McpSignInStateDto,
 } from '../models/index';
@@ -107,6 +108,12 @@ export interface McpRegistryApiSetMcpRegistryServerEnabledRequest {
     scope: string;
     name: string;
     mcpServerEnabledRequestDto: McpServerEnabledRequestDto;
+}
+
+export interface McpRegistryApiSetMcpRegistryServerSecretsRequest {
+    scope: string;
+    name: string;
+    mcpServerSecretsRequestDto: McpServerSecretsRequestDto;
 }
 
 export interface McpRegistryApiSetProjectMcpRegistryDisabledRequest {
@@ -919,6 +926,69 @@ export class McpRegistryApi extends runtime.BaseAPI {
      */
     async setMcpRegistryServerEnabled(requestParameters: McpRegistryApiSetMcpRegistryServerEnabledRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<McpRegistryServer> {
         const response = await this.setMcpRegistryServerEnabledRaw(requestParameters, initOverrides);
+        return await response.value();
+    }
+
+    /**
+     * 
+     */
+    async setMcpRegistryServerSecretsRaw(requestParameters: McpRegistryApiSetMcpRegistryServerSecretsRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<runtime.ApiResponse<McpRegistryServer>> {
+        if (requestParameters['scope'] == null) {
+            throw new runtime.RequiredError(
+                'scope',
+                'Required parameter "scope" was null or undefined when calling setMcpRegistryServerSecrets().'
+            );
+        }
+
+        if (requestParameters['name'] == null) {
+            throw new runtime.RequiredError(
+                'name',
+                'Required parameter "name" was null or undefined when calling setMcpRegistryServerSecrets().'
+            );
+        }
+
+        if (requestParameters['mcpServerSecretsRequestDto'] == null) {
+            throw new runtime.RequiredError(
+                'mcpServerSecretsRequestDto',
+                'Required parameter "mcpServerSecretsRequestDto" was null or undefined when calling setMcpRegistryServerSecrets().'
+            );
+        }
+
+        const queryParameters: any = {};
+
+        const headerParameters: runtime.HTTPHeaders = {};
+
+        headerParameters['Content-Type'] = 'application/json';
+
+        if (this.configuration && this.configuration.accessToken) {
+            const token = this.configuration.accessToken;
+            const tokenString = await token("bearer", []);
+
+            if (tokenString) {
+                headerParameters["Authorization"] = `Bearer ${tokenString}`;
+            }
+        }
+
+        let urlPath = `/v1/mcp-registry/servers/{scope}/{name}/secrets`;
+        urlPath = urlPath.replace(`{${"scope"}}`, encodeURIComponent(String(requestParameters['scope'])));
+        urlPath = urlPath.replace(`{${"name"}}`, encodeURIComponent(String(requestParameters['name'])));
+
+        const response = await this.request({
+            path: urlPath,
+            method: 'PUT',
+            headers: headerParameters,
+            query: queryParameters,
+            body: requestParameters['mcpServerSecretsRequestDto'],
+        }, initOverrides);
+
+        return new runtime.JSONApiResponse(response);
+    }
+
+    /**
+     * 
+     */
+    async setMcpRegistryServerSecrets(requestParameters: McpRegistryApiSetMcpRegistryServerSecretsRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<McpRegistryServer> {
+        const response = await this.setMcpRegistryServerSecretsRaw(requestParameters, initOverrides);
         return await response.value();
     }
 

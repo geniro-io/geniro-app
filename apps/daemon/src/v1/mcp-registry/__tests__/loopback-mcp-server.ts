@@ -13,6 +13,8 @@ export interface LoopbackMcpOffers {
   port?: number;
   /** Each answer waits this long; read at every request, so a test can slow a live server down. */
   delayMs?: number;
+  /** A request without `Authorization: Bearer <key>` answers 401. */
+  key?: string;
 }
 
 export interface LoopbackMcpServer {
@@ -32,6 +34,13 @@ export async function startLoopbackMcpServer(
 ): Promise<LoopbackMcpServer> {
   let initializes = 0;
   const http = createServer((request, response) => {
+    if (
+      offers.key !== undefined &&
+      request.headers.authorization !== `Bearer ${offers.key}`
+    ) {
+      response.writeHead(401).end();
+      return;
+    }
     void bodyOf(request)
       .then((body) => {
         if (isInitialize(body)) {

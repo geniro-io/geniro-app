@@ -24,7 +24,7 @@ import {
   readCliProfileDirs,
   type TeamsClient,
 } from './cli-profile-dirs';
-import { McpAddServerSheet } from './mcp-add-server-sheet';
+import { type McpAddInitial, McpAddServerSheet } from './mcp-add-server-sheet';
 import { McpCliBanner } from './mcp-cli-banner';
 import { McpNeedsCard, type McpServerActions } from './mcp-server-card';
 import { McpServerDetails } from './mcp-server-details';
@@ -49,6 +49,7 @@ export type McpRegistryPageClient = Pick<
   | 'setMcpRegistryServerCopy'
   | 'moveDiscoveredMcpServers'
   | 'listMatchingMcpCopies'
+  | 'setMcpRegistryServerSecrets'
 >;
 
 /** Each server of `next`, as the object `held` had when nothing in it changed, so an unchanged card is not drawn again. */
@@ -97,6 +98,8 @@ export function McpRegistrySettings({
   remote = isRemoteRuntime(),
   readProfiles = readCliProfileDirs,
   onOpenMigration,
+  addRequest = null,
+  onAddRequestDone,
 }: {
   api: McpRegistryPageClient | null;
   teams?: TeamsClient | null;
@@ -106,6 +109,9 @@ export function McpRegistrySettings({
   readProfiles?: (teams: TeamsClient | null) => Promise<CliProfileDir[]>;
   /** Opens the window that moves the CLIs' servers; absent on a paired phone. */
   onOpenMigration?: () => void;
+  /** Opens Add server filled in from elsewhere, e.g. a CLI server the move window could not copy. */
+  addRequest?: McpAddInitial | null;
+  onAddRequestDone?: () => void;
 }): React.JSX.Element {
   const [servers, setServers] = useState<McpRegistryServer[] | null>(null);
   const [discovered, setDiscovered] = useState<McpDiscoveredListDto | null>(
@@ -257,7 +263,7 @@ export function McpRegistrySettings({
     (server: McpRegistryServer): void => setDetailsId(server.id),
     [],
   );
-  const signedIn = useLatestCallback((): void => readServers(), []);
+  const reread = useLatestCallback((): void => readServers(), []);
   const profilesOf = useLatestCallback(
     () => readProfiles(teams),
     [readProfiles, teams],
@@ -332,7 +338,7 @@ export function McpRegistrySettings({
       signOut,
       remove,
       details,
-      signedIn,
+      reread,
       setEnabled,
       setCopy,
       moveCopy,
@@ -344,7 +350,7 @@ export function McpRegistrySettings({
       signOut,
       remove,
       details,
-      signedIn,
+      reread,
       setEnabled,
       setCopy,
       moveCopy,
@@ -524,19 +530,24 @@ export function McpRegistrySettings({
         />
       )}
 
-      {adding && api !== null ? (
+      {(adding || addRequest !== null) && api !== null ? (
         <McpAddServerSheet
           api={api}
           takenNames={takenNames}
           readProfiles={profilesOf}
+          initial={addRequest ?? undefined}
           onAdded={(problem) => {
             setAdding(false);
+            onAddRequestDone?.();
             if (problem !== null) {
               setError(problem);
             }
             readAll();
           }}
-          onClose={() => setAdding(false)}
+          onClose={() => {
+            setAdding(false);
+            onAddRequestDone?.();
+          }}
         />
       ) : null}
 

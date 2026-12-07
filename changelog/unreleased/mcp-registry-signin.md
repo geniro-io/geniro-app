@@ -24,7 +24,7 @@
   When a server is left out of a turn, or a CLI's own copy stays on because Geniro's is not working, the thread says so once with the way to fix it; team setup warnings name the same problems.
 
 - **Settings → MCP servers shows what needs you first**
-  Servers waiting on you come first as cards that say why, each with one button; ready servers are tiles whose details open in a side panel; Re-check checks them all, and one line sums up the servers your CLIs still run themselves.
+  Servers waiting on you come first as cards that say why, each with one button; ready servers are tiles whose details open in a side panel, where a missing or refused key is replaced and checked at once; Re-check checks them all, and one line sums up the servers your CLIs still run themselves.
 
 ### Fixed
 

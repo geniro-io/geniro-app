@@ -262,7 +262,7 @@ describe('McpServerRuntime.stateOf', () => {
 
       expect(await stateOf(h, null, 'keyed')).toMatchObject({
         status: 'needs_sign_in',
-        detail: 'The server rejected its key. Check it in Details.',
+        detail: 'The server rejected its key. Replace it in Details.',
       });
     } finally {
       await guarded.close();

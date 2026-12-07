@@ -11276,6 +11276,12 @@ export interface McpDiscoveredServer {
      */
     blocked: string | null;
     /**
+     * A key is written into its address or command line, so it is added by hand with the key in a secret field
+     * @type {boolean}
+     * @memberof McpDiscoveredServer
+     */
+    keyInDefinition: boolean;
+    /**
      * Its destination list already has the name
      * @type {boolean}
      * @memberof McpDiscoveredServer
@@ -12228,6 +12234,25 @@ export interface McpServerRemovedDto {
      * @memberof McpServerRemovedDto
      */
     removed: boolean;
+}
+/**
+ * 
+ * @export
+ * @interface McpServerSecretsRequestDto
+ */
+export interface McpServerSecretsRequestDto {
+    /**
+     * 
+     * @type {{ [key: string]: string; }}
+     * @memberof McpServerSecretsRequestDto
+     */
+    env?: { [key: string]: string; };
+    /**
+     * 
+     * @type {{ [key: string]: string; }}
+     * @memberof McpServerSecretsRequestDto
+     */
+    headers?: { [key: string]: string; };
 }
 /**
  * 

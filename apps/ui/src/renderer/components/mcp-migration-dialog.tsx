@@ -586,6 +586,7 @@ function MigrationRow({
   creating,
   onTick,
   onSplit,
+  onAddByHand,
 }: {
   view: FoundView;
   error: string | null;
@@ -595,6 +596,8 @@ function MigrationRow({
   onGlobal: () => void;
   /** Absent where no project can be made (no daemon client). */
   onCreateProject: (() => void) | null;
+  /** Opens Add server for a server Geniro does not copy because a key is written into it; absent where Add server is not at hand. */
+  onAddByHand: (() => void) | null;
   creating: boolean;
   onTick: (sourceId: string, ticked: boolean) => void;
   onSplit: (mergeKey: string, apart: boolean) => void;
@@ -740,6 +743,18 @@ function MigrationRow({
           </div>
         )}
       </div>
+      {blocked && server.keyInDefinition && onAddByHand !== null ? (
+        <div className={NAME_COLUMN}>
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            title={`Add ${server.name} yourself, with its key in a secret field`}
+            onClick={onAddByHand}>
+            Add by hand…
+          </Button>
+        </div>
+      ) : null}
       {error === null ? null : <ErrorText>{error}</ErrorText>}
     </li>
   );
@@ -907,9 +922,12 @@ export function McpMigrationDialog({
   client = null,
   readProfiles = readCliProfileDirs,
   remote = isRemoteRuntime(),
+  onAddByHand,
 }: {
   open: boolean;
   onClose: () => void;
+  /** Opens Add server for a server whose key is written into its address or command line. */
+  onAddByHand?: (server: McpDiscoveredServer) => void;
   only?: McpDiscoverRequestDtoOnly | null;
   api: McpMigrationClient | null;
   /** Makes a project for a folder that has none, so its servers move into it. */
@@ -1340,6 +1358,11 @@ export function McpMigrationDialog({
               creating={creating[view.server.key] === true}
               onTick={(sourceId, ticked) =>
                 tickOf(view.server.key, sourceId, ticked)
+              }
+              onAddByHand={
+                onAddByHand === undefined
+                  ? null
+                  : () => onAddByHand(view.server)
               }
             />
           ))}

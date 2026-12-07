@@ -262,6 +262,11 @@ export const McpDiscoveredServerSchema = z
     projectId: z.string().nullable(),
     projectName: z.string().nullable(),
     blocked: z.string().nullable(),
+    keyInDefinition: z
+      .boolean()
+      .describe(
+        'A key is written into its address or command line, so it is added by hand with the key in a secret field',
+      ),
     nameTaken: z
       .boolean()
       .describe('Its destination list already has the name'),
@@ -411,6 +416,16 @@ export const McpServerRemovedSchema = z.object({ removed: z.boolean() });
 
 export const McpServerEnabledRequestSchema = z.strictObject({
   enabled: z.boolean(),
+});
+
+const SecretValuesSchema = z.record(
+  z.string().min(1).max(128),
+  z.string().min(1).max(4096),
+);
+
+export const McpServerSecretsRequestSchema = z.strictObject({
+  env: SecretValuesSchema.optional(),
+  headers: SecretValuesSchema.optional(),
 });
 
 /** One CLI copy a registry server stands for, as a CLI names it. */

@@ -1393,6 +1393,7 @@ describe('App — the Geniro guide', () => {
       projectId: null,
       projectName: null,
       blocked: null,
+      keyInDefinition: false,
       nameTaken: false,
       inGeniro: null,
       renamedFrom: null,

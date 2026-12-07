@@ -75,6 +75,7 @@ function aFound(overrides: Partial<McpDiscoveredServer>): McpDiscoveredServer {
     projectId: null,
     projectName: null,
     blocked: null,
+    keyInDefinition: false,
     nameTaken: false,
     inGeniro: null,
     renamedFrom: null,
@@ -99,6 +100,7 @@ function makeApi() {
     setMcpRegistryServerCopy: vi.fn(),
     moveDiscoveredMcpServers: vi.fn(),
     listMatchingMcpCopies: vi.fn(),
+    setMcpRegistryServerSecrets: vi.fn(),
   };
 }
 
@@ -358,7 +360,7 @@ describe('McpRegistrySettings', () => {
           name: 'billing',
           signIn: 'header_key',
           status: 'needs_sign_in',
-          detail: 'The server rejected its key. Check it in Details.',
+          detail: 'The server rejected its key. Replace it in Details.',
           secretNames: { env: [], headers: ['Authorization'] },
           toolCount: null,
         }),
@@ -369,7 +371,7 @@ describe('McpRegistrySettings', () => {
     const card = cardOf('billing');
     expect(card.textContent).toContain('Key refused');
     expect(card.textContent).toContain(
-      'The server rejected its key. Check it in Details.',
+      'The server rejected its key. Replace it in Details.',
     );
     expect(card.textContent).not.toContain('Needs sign-in');
     expect(buttonIn(card, 'Sign in')).toBeUndefined();
@@ -650,27 +652,93 @@ describe('Server details', () => {
     expect(document.body.textContent).toContain('Delete server notion?');
   });
 
-  it('gives a key server with no CLI to copy from Details, and says in the panel how its key gets in', async () => {
-    api.listMcpRegistryServers.mockResolvedValue(
-      listOf(
-        aServer({
-          id: 'global/vault',
-          name: 'vault',
-          signIn: 'header_key',
-          status: 'keys_missing',
-          secretsMissing: ['Authorization'],
-          toolCount: null,
-        }),
-      ),
+  it('adds a missing key from Details, sends only what was typed, and reads the list again', async () => {
+    const VAULT = aServer({
+      id: 'global/vault',
+      name: 'vault',
+      signIn: 'header_key',
+      status: 'keys_missing',
+      secretNames: { env: [], headers: ['Authorization'] },
+      secretsMissing: ['Authorization'],
+      toolCount: null,
+    });
+    api.listMcpRegistryServers.mockResolvedValue(listOf(VAULT));
+    api.setMcpRegistryServerSecrets.mockResolvedValue(
+      aServer({ ...VAULT, status: 'ready', secretsMissing: [], toolCount: 2 }),
     );
     await renderPage();
 
     expect(cardOf('vault').textContent).toContain('Key missing');
     await press(buttonIn(cardOf('vault'), 'Details'));
+    expect(sheet().textContent).not.toContain('delete this server');
+    await press(buttonIn(sheet(), 'Add key'));
+    expect(buttonIn(sheet(), 'Save and check')?.disabled).toBe(true);
+    const reads = api.listMcpRegistryServers.mock.calls.length;
+    await act(async () => {
+      typeIn('[data-slot="mcp-key-panel"] input', 'Bearer new-0123');
+    });
+    await press(buttonIn(sheet(), 'Save and check'));
 
-    expect(sheet().textContent).toContain(
-      'To add its key, delete this server, then add it again with Add server and paste the key in.',
-    );
+    expect(api.setMcpRegistryServerSecrets).toHaveBeenCalledWith({
+      scope: 'global',
+      name: 'vault',
+      mcpServerSecretsRequestDto: {
+        headers: { Authorization: 'Bearer new-0123' },
+        env: {},
+      },
+    });
+    expect(api.listMcpRegistryServers.mock.calls.length).toBeGreaterThan(reads);
+    expect(sheet().querySelector('[data-slot="mcp-key-panel"]')).toBeNull();
+  });
+
+  it('offers Replace key for a refused key, and says the key changes on the Mac on a paired phone', async () => {
+    const BILLING = aServer({
+      id: 'global/billing',
+      name: 'billing',
+      signIn: 'header_key',
+      status: 'needs_sign_in',
+      detail: 'The server rejected its key. Replace it in Details.',
+      secretNames: { env: ['BILLING_TOKEN'], headers: ['Authorization'] },
+      toolCount: null,
+    });
+    api.listMcpRegistryServers.mockResolvedValue(listOf(BILLING));
+    await renderPage();
+    await press(buttonIn(cardOf('billing'), 'Details'));
+    await press(buttonIn(sheet(), 'Replace key'));
+
+    const labels = [
+      ...sheet().querySelectorAll('[data-slot="mcp-key-panel"] label'),
+    ].map((label) => label.textContent);
+    expect(labels).toEqual(['Authorization', 'BILLING_TOKEN']);
+    await press(buttonIn(sheet(), 'Cancel'));
+    expect(sheet().querySelector('[data-slot="mcp-key-panel"]')).toBeNull();
+
+    await renderPage({ remote: true });
+    expect(buttonIn(sheet(), 'Replace key')).toBeUndefined();
+    expect(sheet().textContent).toContain('Change the key on your Mac');
+  });
+
+  it('opens Add server filled in when asked from the move window, and says when it is done', async () => {
+    const onAddRequestDone = vi.fn();
+    await act(async () => {
+      root?.render(
+        <McpRegistrySettings
+          api={api}
+          client={client}
+          remote={false}
+          readProfiles={() => Promise.resolve(PROFILES)}
+          addRequest={{ name: 'keyed', kind: 'remote', signIn: 'key' }}
+          onAddRequestDone={onAddRequestDone}
+        />,
+      );
+    });
+
+    expect(
+      document.querySelector<HTMLInputElement>('#mcp-server-name')?.value,
+    ).toBe('keyed');
+    expect(document.querySelector('#mcp-server-key')).not.toBeNull();
+    await press(buttonIn(sheet(), 'Cancel'));
+    expect(onAddRequestDone).toHaveBeenCalledTimes(1);
   });
 
   it('shows a failed server’s problem in its details', async () => {

@@ -226,27 +226,39 @@ export function registryNameOf(name: string): string {
   return cleaned.length > 0 ? cleaned : 'server';
 }
 
-/** Why a server cannot move, or null: a catalog-only host, or a key written into its address or command line. */
-export function blockedReasonOf(definition: CliMcpDefinition): string | null {
+/** A key written into a server's address or command line. */
+export function keyInDefinitionOf(definition: CliMcpDefinition): boolean {
   if (definition.kind === 'command') {
-    return (definition.args ?? []).some((arg) => KEY_FLAG.test(arg))
-      ? 'Its command line holds a key, so Geniro does not copy it. Add it by hand with the key in a secret field.'
-      : null;
+    return (definition.args ?? []).some((arg) => KEY_FLAG.test(arg));
   }
   const url = parseUrl(definition.url);
-  if (url === null) {
+  return (
+    url !== null &&
+    (url.username !== '' ||
+      url.password !== '' ||
+      [...url.searchParams.keys()].some((key) => KEY_PARAM.test(key)))
+  );
+}
+
+/** Why a server cannot move, or null: a catalog-only host, or a key written into its address or command line. */
+export function blockedReasonOf(definition: CliMcpDefinition): string | null {
+  if (definition.kind === 'remote') {
+    const host = parseUrl(definition.url)?.hostname;
+    const catalogOnly =
+      host === undefined ? undefined : MCP_BLOCKED_HOSTS[host];
+    if (catalogOnly !== undefined) {
+      return catalogOnly;
+    }
+  }
+  if (!keyInDefinitionOf(definition)) {
     return null;
   }
-  const catalogOnly = MCP_BLOCKED_HOSTS[url.hostname];
-  if (catalogOnly !== undefined) {
-    return catalogOnly;
-  }
-  return url.username !== '' ||
-    url.password !== '' ||
-    [...url.searchParams.keys()].some((key) => KEY_PARAM.test(key))
-    ? 'Its address holds a key, so Geniro does not copy it. Add it by hand with the key in a header.'
-    : null;
+  return definition.kind === 'command'
+    ? 'Its command line holds a key, so Geniro does not copy it.'
+    : 'Its address holds a key, so Geniro does not copy it.';
 }
+
+const MASK = '•••';
 
 /** The URL or command line to show, with any key in an address masked. */
 export function displayTargetOf(definition: CliMcpDefinition): string {
@@ -255,11 +267,11 @@ export function displayTargetOf(definition: CliMcpDefinition): string {
     return parts
       .map((part, index) =>
         KEY_FLAG.test(part)
-          ? part.replace(/=.*$/, '=•••')
+          ? part.replace(/=.*$/, `=${MASK}`)
           : index > 0 &&
               /^--?[^=]+$/.test(parts[index - 1]!) &&
               KEY_FLAG.test(parts[index - 1]!)
-            ? '•••'
+            ? MASK
             : part,
       )
       .join(' ')
@@ -270,15 +282,15 @@ export function displayTargetOf(definition: CliMcpDefinition): string {
     return definition.url ?? '';
   }
   if (url.username !== '' || url.password !== '') {
-    url.username = '•••';
+    url.username = MASK;
     url.password = '';
   }
   for (const key of [...url.searchParams.keys()]) {
     if (KEY_PARAM.test(key)) {
-      url.searchParams.set(key, '•••');
+      url.searchParams.set(key, MASK);
     }
   }
-  return url.toString();
+  return url.toString().replaceAll(encodeURIComponent(MASK), MASK);
 }
 
 function parseUrl(value: string | undefined): URL | null {

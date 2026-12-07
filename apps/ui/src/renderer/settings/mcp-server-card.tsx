@@ -30,8 +30,8 @@ export interface McpServerActions {
   signOut: (server: McpRegistryServer) => void;
   remove: (server: McpRegistryServer) => void;
   details: (server: McpRegistryServer) => void;
-  /** A sign-in finished: the page reads the list again. */
-  signedIn: () => void;
+  /** A sign-in or a new key changed the server: the page reads the list again. */
+  reread: () => void;
   /** Switches the server on or off for every agent. */
   setEnabled: (server: McpRegistryServer, enabled: boolean) => void;
   /** Switches a CLI copy of the server on Geniro's turns (`on`), or forgets its link to the server (`null`). */
@@ -138,7 +138,7 @@ function SigningCard({
     api,
     scope: registryScopeOf(server),
     name: server.name,
-    onDone: actions.signedIn,
+    onDone: actions.reread,
   });
   const words = signInWords(signIn.phase, server.name);
   return (

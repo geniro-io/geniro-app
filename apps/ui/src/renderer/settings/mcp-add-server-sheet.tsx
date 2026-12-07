@@ -50,6 +50,10 @@ const SIGN_IN_HINT: Record<DraftSignIn, string> = {
   none: 'Anyone who can reach the address can use it.',
 };
 
+export type McpAddInitial = Partial<
+  Pick<McpServerDraft, 'name' | 'kind' | 'signIn'>
+>;
+
 /**
  * Add a server to Geniro's own list, in the side panel. Mounted only while it
  * is open, so the secret values it holds are gone when it closes. Its fields
@@ -61,6 +65,7 @@ export function McpAddServerSheet({
   readProfiles,
   onAdded,
   onClose,
+  initial,
 }: {
   api: Pick<
     McpRegistryApi,
@@ -74,8 +79,13 @@ export function McpAddServerSheet({
   /** Called once the server is added and its ticked copies are switched off; a problem is passed on, not hidden. */
   onAdded: (problem: string | null) => void;
   onClose: () => void;
+  /** What the form starts from, e.g. a CLI server Geniro could not copy. */
+  initial?: McpAddInitial;
 }): React.JSX.Element {
-  const [draft, setDraft] = useState<McpServerDraft>(EMPTY_DRAFT);
+  const [draft, setDraft] = useState<McpServerDraft>(() => ({
+    ...EMPTY_DRAFT,
+    ...initial,
+  }));
   const [attempted, setAttempted] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);

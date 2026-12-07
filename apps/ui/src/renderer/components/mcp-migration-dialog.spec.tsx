@@ -79,6 +79,7 @@ function aFound(overrides: Partial<McpDiscoveredServer>): McpDiscoveredServer {
     projectId: null,
     projectName: null,
     blocked: null,
+    keyInDefinition: false,
     nameTaken: false,
     inGeniro: null,
     renamedFrom: null,
@@ -676,6 +677,47 @@ describe('McpMigrationDialog', () => {
 
     expect(onClose).toHaveBeenCalledTimes(1);
     expect(api.moveDiscoveredMcpServers).not.toHaveBeenCalled();
+  });
+
+  it('offers Add by hand for a server with a key in its address, and nothing for a catalog-only one', async () => {
+    const KEYED = aFound({
+      key: 'k-keyed',
+      name: 'keyed',
+      target: 'https://mcp.example.test/mcp?api_key=•••',
+      blocked: 'Its address holds a key, so Geniro does not copy it.',
+      keyInDefinition: true,
+    });
+    const FIGMA = aFound({
+      key: 'k-figma',
+      name: 'figma',
+      blocked: 'Figma lets only clients in its catalog connect.',
+    });
+    const onAddByHand = vi.fn();
+    api.listDiscoveredMcpServers.mockResolvedValue({
+      servers: [KEYED, FIGMA],
+      unreadable: [],
+    });
+    await act(async () => {
+      root?.render(
+        <McpMigrationDialog
+          open
+          onClose={vi.fn()}
+          onAddByHand={onAddByHand}
+          api={api}
+          client={client}
+          remote={false}
+          readProfiles={() => Promise.resolve(PROFILES)}
+        />,
+      );
+    });
+    await flush();
+
+    const labels = (row: HTMLElement): string[] =>
+      [...row.querySelectorAll('button')].map((b) => b.textContent ?? '');
+    expect(labels(rowOf('k-figma'))).not.toContain('Add by hand…');
+    await press(buttonIn(rowOf('k-keyed'), 'Add by hand…'));
+    expect(onAddByHand).toHaveBeenCalledWith(KEYED);
+    expect(rowOf('k-keyed').textContent).not.toContain('Add it by hand');
   });
 
   it('moves a folder row to the global list when its action asks for it', async () => {

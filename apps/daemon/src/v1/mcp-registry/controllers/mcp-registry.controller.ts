@@ -37,6 +37,7 @@ import {
   McpServerEditRequestDto,
   McpServerEnabledRequestDto,
   McpServerRemovedDto,
+  McpServerSecretsRequestDto,
   McpSignInStartDto,
   McpSignInStateDto,
 } from '../dto/mcp-registry.dto';
@@ -53,9 +54,9 @@ import { McpOAuthService } from '../services/mcp-oauth.service';
 import { McpRegistryService } from '../services/mcp-registry.service';
 
 /**
- * Geniro's own MCP server list. `:scope` is `global` or a project id. Adding a
- * server or editing one is the Mac's alone (both take secret values); the list, switches,
- * moves and Copy key are open to paired devices.
+ * Geniro's own MCP server list. `:scope` is `global` or a project id. Adding,
+ * editing and setting a server's keys are the Mac's alone (they take secret
+ * values); the list, switches, moves and Copy key are open to paired devices.
  */
 @Controller('v1/mcp-registry')
 @ApiTags('mcp-registry')
@@ -141,6 +142,19 @@ export class McpRegistryController {
     @Body() body: McpServerCopyRequestDto,
   ): Promise<McpRegistryServer> {
     return this.registry.setCopy(projectOf(scope), name, body.copy, body.on);
+  }
+
+  /** New values for keys its file already names, into the Keychain; then a check with them. */
+  @Put('servers/:scope/:name/secrets')
+  @UseGuards(DesktopOnlyGuard)
+  @ApiOperation({ operationId: 'setMcpRegistryServerSecrets' })
+  @ZodResponse({ status: 200, type: McpRegistryServerDto })
+  setSecrets(
+    @Param('scope') scope: string,
+    @Param('name') name: string,
+    @Body() body: McpServerSecretsRequestDto,
+  ): Promise<McpRegistryServer> {
+    return this.registry.setSecrets(projectOf(scope), name, body);
   }
 
   @Post('servers/:scope/:name/copy-secrets')

@@ -26,6 +26,7 @@ import {
   cliSignInOf,
   discoveredKeyOf,
   displayTargetOf,
+  keyInDefinitionOf,
   literalSecretsOf,
   readCliMcpDefinition,
   registryNameOf,
@@ -266,6 +267,7 @@ export class McpDiscoveryService {
         projectId,
         projectName: project?.name ?? null,
         blocked: blockedReasonOf(first.definition),
+        keyInDefinition: keyInDefinitionOf(first.definition),
         nameTaken:
           destination !== 'no_project' &&
           same === undefined &&

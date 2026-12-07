@@ -7,6 +7,7 @@ import {
   cliSignInOf,
   discoveredKeyOf,
   displayTargetOf,
+  keyInDefinitionOf,
   literalSecretsOf,
   readCliMcpDefinition,
   registryFileOf,
@@ -367,7 +368,7 @@ describe('blockedReasonOf', () => {
     expect(blockedReasonOf(definitionOf({ command: 'node' }))).toBeNull();
   });
 
-  it('gives a reason for a command line or an address that holds a key', () => {
+  it('gives a reason for a command line or an address that holds a key, and marks it as one to add by hand', () => {
     expect(
       blockedReasonOf(definitionOf({ command: 'npx', args: ['--token=abc'] })),
     ).not.toBeNull();
@@ -384,6 +385,15 @@ describe('blockedReasonOf', () => {
         definitionOf({ url: 'https://mcp.example.com/mcp?api_key=x' }),
       ),
     ).not.toBeNull();
+    expect(
+      keyInDefinitionOf(definitionOf({ command: 'npx', args: ['--token=a'] })),
+    ).toBe(true);
+    expect(
+      keyInDefinitionOf(definitionOf({ url: 'https://x.test/mcp?api_key=a' })),
+    ).toBe(true);
+    expect(
+      keyInDefinitionOf(definitionOf({ url: 'https://mcp.figma.com/mcp' })),
+    ).toBe(false);
   });
 });
 
@@ -393,10 +403,7 @@ describe('displayTargetOf', () => {
       definitionOf({ url: 'https://u:p@mcp.example.com/mcp?api_key=x&q=1' }),
     );
 
-    expect(target).not.toContain('u:p');
-    expect(target).not.toContain('api_key=x');
-    expect(target).toContain('mcp.example.com/mcp');
-    expect(target).toContain('q=1');
+    expect(target).toBe('https://•••@mcp.example.com/mcp?api_key=•••&q=1');
   });
 
   it('masks a key flag in a command line, in both its forms', () => {

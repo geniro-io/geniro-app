@@ -11,6 +11,7 @@ import {
   cliNames,
   copyLabelOf,
   copyRequestOf,
+  keyRefused,
   promptsLabel,
   registryScopeOf,
   registryStatus,
@@ -30,6 +31,7 @@ import { Button } from '../components/ui/button';
 import { Row, RowText } from '../components/ui/row';
 import { Switch } from '../components/ui/switch';
 import { cn } from '../components/ui/utils';
+import { holdsKeys, type McpKeyClient, McpKeyPanel } from './mcp-key-panel';
 import type { McpServerActions } from './mcp-server-card';
 import { checkedAgo, needOf } from './mcp-server-needs';
 
@@ -189,11 +191,12 @@ export function McpServerDetails({
   /** A copy of its keys or a sign-out is running. */
   busy: { copying: boolean; signingOut: boolean };
   remote: boolean;
-  api: McpSignInClient | null;
+  api: (McpSignInClient & McpKeyClient) | null;
   actions: McpServerActions;
   onClose: () => void;
 }): React.JSX.Element {
   const [signing, setSigning] = useState(false);
+  const [keying, setKeying] = useState(false);
   const status = registryStatus(server);
   const need = needOf(server);
   const problem =
@@ -207,7 +210,13 @@ export function McpServerDetails({
   const checked = checkedAgo(server.lastCheckedAt);
   const offersSignIn = signsIn(server);
   const clis = cliNames(server.movedFrom);
-  const keyToAdd = need === 'key' && clis === '';
+  const keyNeeded = need === 'key' || keyRefused(server);
+  const keyWord =
+    server.secretsMissing.length === 0
+      ? 'Replace key'
+      : server.secretsMissing.length > 1
+        ? 'Add keys'
+        : 'Add key';
   const duplicate = duplicateOf(server, copies, actions);
   const offCopy =
     server.status === 'disabled'
@@ -319,11 +328,17 @@ export function McpServerDetails({
           ))}
         </div>
       )}
-      {keyToAdd ? (
-        <p className="text-[12.5px] text-muted-foreground max-sm:text-[13.5px]">
-          To add its key, delete this server, then add it again with Add server
-          and paste the key in.
-        </p>
+      {keying && api !== null ? (
+        <McpKeyPanel
+          api={api}
+          server={server}
+          onSaved={() => {
+            setKeying(false);
+            actions.reread();
+          }}
+          onCancel={() => setKeying(false)}
+          className="rounded-card bg-card p-[12px]"
+        />
       ) : null}
       {signing && api !== null ? (
         <McpSignInPanel
@@ -332,7 +347,7 @@ export function McpServerDetails({
           name={server.name}
           onDone={() => {
             setSigning(false);
-            actions.signedIn();
+            actions.reread();
           }}
           onCancel={() => setSigning(false)}
           className="rounded-card bg-card p-[12px]"
@@ -350,6 +365,25 @@ export function McpServerDetails({
           onClick={() => actions.check(server)}>
           Check now
         </Button>
+        {holdsKeys(server) && !keying ? (
+          remote ? (
+            keyNeeded ? (
+              <span className="px-[8px] text-[12.5px] text-muted-foreground">
+                Change the key on your Mac
+              </span>
+            ) : null
+          ) : (
+            <Button
+              type="button"
+              variant={keyNeeded ? 'secondary' : 'ghost'}
+              size="sm"
+              disabled={api === null}
+              title={`Type a new key for ${server.name}; it goes to the Keychain`}
+              onClick={() => setKeying(true)}>
+              {keyWord}
+            </Button>
+          )
+        ) : null}
         {need === 'approve' ? (
           <Button
             type="button"

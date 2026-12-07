@@ -797,6 +797,81 @@ describe('McpRegistryService', () => {
     }
   });
 
+  it('replaces a refused key, keeps the file approved, and checks the server with the new one', async () => {
+    const server = await startLoopbackMcpServer({
+      tools: ['echo'],
+      key: 'right-key-0123',
+    });
+    try {
+      const { service, keychain } = harness(home, [], undefined, {
+        reach: true,
+      });
+      const added = await service.add(null, 'keyed', {
+        kind: 'remote',
+        url: server.url,
+        transport: 'streamable-http',
+        auth: 'key',
+        headers: {
+          Authorization: { value: 'Bearer wrong-key-0123', secret: true },
+        },
+        enabled: true,
+      });
+      expect(await service.check(null, 'keyed')).toMatchObject({
+        status: 'needs_sign_in',
+      });
+
+      const replaced = await service.setSecrets(null, 'keyed', {
+        headers: { Authorization: 'Bearer right-key-0123' },
+      });
+
+      expect(replaced).toMatchObject({
+        status: 'ready',
+        toolCount: 1,
+        approval: 'approved',
+        hash: added.hash,
+      });
+      expect(bundleOf(keychain, 'global/keyed')).toEqual({
+        secrets: {
+          env: {},
+          headers: { Authorization: 'Bearer right-key-0123' },
+        },
+      });
+    } finally {
+      await server.close();
+    }
+  });
+
+  it('sets a missing key and checks the server once', async () => {
+    const { service, secrets, checks } = harness(home, []);
+    await service.add(null, 'notion', NOTION);
+    await secrets.delete('global/notion');
+    checks.mockClear();
+
+    const server = await service.setSecrets(null, 'notion', {
+      headers: { Authorization: 'Bearer notion-new-0123' },
+    });
+
+    expect(server.secretsMissing).toEqual([]);
+    expect(checks.mock.calls).toEqual([[null, 'notion']]);
+  });
+
+  it('refuses a key the server file does not name, and a press with no value', async () => {
+    const { service, keychain } = harness(home, []);
+    await service.add(null, 'notion', NOTION);
+    const before = keychain.items.get('geniro.mcp|global/notion');
+
+    await expect(
+      service.setSecrets(null, 'notion', { headers: { 'X-Plain': 'x' } }),
+    ).rejects.toMatchObject({ errorCode: 'MCP_SECRET_UNKNOWN' });
+    await expect(
+      service.setSecrets(null, 'notion', { env: { TOKEN: 'x' } }),
+    ).rejects.toMatchObject({ errorCode: 'MCP_SECRET_UNKNOWN' });
+    await expect(service.setSecrets(null, 'notion', {})).rejects.toMatchObject({
+      errorCode: 'MCP_SECRETS_EMPTY',
+    });
+    expect(keychain.items.get('geniro.mcp|global/notion')).toBe(before);
+  });
+
   it('hands the names a project switches off to ProjectsService, and lists them back from it', async () => {
     const folder = tempDir('mcp-project-');
     const { service } = harness(home, [{ id: 'p-1', name: 'Alpha', folder }]);

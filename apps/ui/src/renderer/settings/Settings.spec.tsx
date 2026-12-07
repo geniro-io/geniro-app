@@ -1876,6 +1876,7 @@ describe('Settings — sign in to a new configuration', () => {
           projectId: null,
           projectName: null,
           blocked: null,
+          keyInDefinition: false,
           nameTaken: false,
           inGeniro: null,
           renamedFrom: null,

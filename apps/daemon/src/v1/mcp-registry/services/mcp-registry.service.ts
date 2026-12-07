@@ -569,6 +569,55 @@ export class McpRegistryService implements OnModuleInit, OnModuleDestroy {
   }
 
   /**
+   * New values for secrets the server's file already names, typed by the user;
+   * then a check with them when it is ready to run.
+   */
+  async setSecrets(
+    projectId: string | null,
+    name: string,
+    values: { env?: Record<string, string>; headers?: Record<string, string> },
+  ): Promise<McpRegistryServer> {
+    const files = this.store.files(projectId);
+    const stored = await files.getOrThrow(name);
+    if (stored.value === null) {
+      throw new BadRequestException(
+        'MCP_SERVER_INVALID',
+        stored.error ?? 'invalid',
+      );
+    }
+    const names = secretNamesOf(stored.value);
+    const env = values.env ?? {};
+    const headers = values.headers ?? {};
+    const unknown = [
+      ...Object.keys(env).filter((key) => !names.env.includes(key)),
+      ...Object.keys(headers).filter((key) => !names.headers.includes(key)),
+    ];
+    if (unknown.length > 0) {
+      throw new BadRequestException(
+        'MCP_SECRET_UNKNOWN',
+        `${name} has no secret named ${unknown.join(', ')}`,
+      );
+    }
+    if (Object.keys(env).length + Object.keys(headers).length === 0) {
+      throw new BadRequestException(
+        'MCP_SECRETS_EMPTY',
+        `No new value for ${name}`,
+      );
+    }
+    await this.secrets.putSecrets(mcpServerId(projectId, name), {
+      env,
+      headers,
+    });
+    this.events.publish({ scope: projectId ?? 'global', reason: 'changed' });
+    await this.runtime.check(projectId, name).catch((error: unknown) => {
+      if (!(error instanceof BadRequestException)) {
+        throw error;
+      }
+    });
+    return this.wire(projectId, await files.getOrThrow(name));
+  }
+
+  /**
    * The check a Move or a Copy key starts, so the CLI's own copy goes off from
    * the next turn once Geniro has reached its copy (D13, D19). A server not
    * ready to run (a sign-in, keys still missing) is left unchecked.

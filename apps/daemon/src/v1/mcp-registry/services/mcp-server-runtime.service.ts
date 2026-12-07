@@ -193,8 +193,8 @@ export class McpServerRuntime implements OnModuleInit, OnModuleDestroy {
           count === 0
             ? 'The server asks for a sign-in'
             : count === 1
-              ? 'The server rejected its key. Check it in Details.'
-              : 'The server rejected its keys. Check them in Details.',
+              ? 'The server rejected its key. Replace it in Details.'
+              : 'The server rejected its keys. Replace them in Details.',
           [],
           current,
           null,

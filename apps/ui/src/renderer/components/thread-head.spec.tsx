@@ -173,6 +173,27 @@ describe('ThreadActionButton', () => {
     expect(press.getAttribute('aria-label')).toBe('Reply to Billing fixes');
   });
 
+  it('draws a quiet press as a control-height square where its foot is narrower than 480px', () => {
+    act(() =>
+      root.render(
+        <ThreadFoot slot="card" at={null}>
+          <ThreadActionButton
+            slot="press"
+            label="Reply to Billing fixes"
+            title="Reply"
+            icon={<svg data-slot="press-icon" />}
+            onClick={() => undefined}>
+            Reply
+          </ThreadActionButton>
+        </ThreadFoot>,
+      ),
+    );
+    const press = container.querySelector<HTMLElement>('[data-slot="press"]')!;
+    expect(press.className).toContain('@max-[480px]/foot:w-control');
+    expect(press.className).toContain('@max-[480px]/foot:px-0');
+    expect(press.className).not.toContain('@max-[480px]/foot:px-1.5');
+  });
+
   it('draws its Inbox thread card form: stacked, the icon over its visible word, and block, a full-width press', () => {
     act(() =>
       root.render(

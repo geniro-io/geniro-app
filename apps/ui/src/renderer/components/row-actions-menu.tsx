@@ -44,7 +44,7 @@ export function RowActionsMenu({
         type="button"
         variant={variant}
         size="icon"
-        data-slot={slot}
+        data-slot={slot ?? 'button'}
         disabled={disabled}
         aria-label={label}
         aria-haspopup="menu"

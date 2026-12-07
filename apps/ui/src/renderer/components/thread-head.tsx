@@ -397,7 +397,7 @@ export function ThreadActionButton({
               compact && 'max-sm:w-[44px] max-sm:px-0 [&_svg]:size-4',
             )
           : cn(
-              'shrink-0 gap-1 px-2 text-xs text-muted-foreground hover:text-foreground @max-[480px]/foot:px-1.5 [&_svg]:size-3.5',
+              'shrink-0 gap-1 px-2 text-xs text-muted-foreground hover:text-foreground @max-[480px]/foot:w-control @max-[480px]/foot:px-0 [&_svg]:size-3.5',
               layout === 'gallery' && GALLERY_ACTION_CLASS,
             )
       }

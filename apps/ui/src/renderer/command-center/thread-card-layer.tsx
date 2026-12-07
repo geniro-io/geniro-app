@@ -196,10 +196,10 @@ function CardHead({
         aside={
           <>
             {open ? <HideChatIcon title={title} onHide={onClose} /> : null}
+            <OpenInChatsIcon title={title} onOpen={onOpenInChats} />
             {archive === null ? null : (
               <ArchiveThreadIcon title={title} onArchive={archive} />
             )}
-            <OpenInChatsIcon title={title} onOpen={onOpenInChats} />
           </>
         }
       />

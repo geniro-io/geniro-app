@@ -89,11 +89,7 @@ export function McpClientIdDialog({
             <code className="min-w-0 flex-1 truncate font-mono text-[12px]">
               {redirectUri}
             </code>
-            <CopyButton
-              text={redirectUri}
-              label="Copy return address"
-              showLabel
-            />
+            <CopyButton text={redirectUri} label="Copy" showLabel />
           </div>
         </div>
         <div className="flex flex-col gap-[6px]">

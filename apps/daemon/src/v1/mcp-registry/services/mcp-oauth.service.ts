@@ -555,7 +555,7 @@ export class McpOAuthService {
     if (metadata?.registration_endpoint === undefined) {
       return {
         required:
-          'This server does not register apps by itself. Register Geniro with its provider using the return address below, then enter the client id here.',
+          'This server does not register apps by itself. Register Geniro with its provider, then paste the client ID it gives you.',
       };
     }
     try {
@@ -585,7 +585,7 @@ export class McpOAuthService {
       };
     } catch (error) {
       return {
-        required: `The server refused to register Geniro (${errorText(error)}). Register it with the provider using the return address below, then enter the client id here.`,
+        required: `The server refused to register Geniro (${errorText(error)}). Register it with the provider, then paste the client ID it gives you.`,
       };
     }
   }

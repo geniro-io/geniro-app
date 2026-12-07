@@ -13,7 +13,7 @@ import { McpSignInPanel } from './mcp-sign-in-panel';
 const REDIRECT = 'http://127.0.0.1:47625/v1/mcp/oauth/callback';
 const AUTHORIZE = 'https://auth.sentry.example.test/authorize?state=abc';
 const REFUSED =
-  'The server refused to register Geniro (the registration was rejected). Register it with the provider using the return address below, then enter the client id here.';
+  'The server refused to register Geniro (the registration was rejected). Register it with the provider, then paste the client ID it gives you.';
 
 function startOf(overrides: Partial<McpSignInStartDto>): McpSignInStartDto {
   return {
@@ -246,9 +246,7 @@ describe('McpSignInPanel', () => {
     expect(window.open).not.toHaveBeenCalled();
     await press(buttonIn('Set client ID'));
     expect(dialog().querySelector('code')?.textContent).toBe(REDIRECT);
-    expect(
-      dialog().querySelector('[aria-label="Copy return address"]'),
-    ).not.toBeNull();
+    expect(dialog().querySelector('[aria-label="Copy"]')).not.toBeNull();
     expect(saveButton()?.disabled).toBe(true);
 
     await typeInto(fieldLabelled('Client ID'), 'client-1');

@@ -26,7 +26,7 @@ const CLIENT_REQUIRED: McpSignInClient = {
       authorizeUrl: null,
       redirectUri: REDIRECT,
       clientRequired:
-        'The server refused to register Geniro (the registration was rejected). Register it with the provider using the return address below, then enter the client id here.',
+        'The server refused to register Geniro (the registration was rejected). Register it with the provider, then paste the client ID it gives you.',
     }),
   getMcpSignIn: () => new Promise<McpSignInStateDto>(() => {}),
   setMcpRegistryServerClient: () => new Promise<McpRegistryServer>(() => {}),

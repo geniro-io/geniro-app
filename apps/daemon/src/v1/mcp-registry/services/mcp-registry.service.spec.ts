@@ -131,6 +131,9 @@ function harness(
     settings,
   );
   const events = new McpRegistryEventBus();
+  const oauth = new McpOAuthService(store, secrets, events, {
+    port: 47615,
+  } as RuntimeInfo);
   const runtime = new McpServerRuntime(
     store,
     secrets,
@@ -141,9 +144,7 @@ function harness(
     ),
     projectsService,
     events,
-    new McpOAuthService(store, secrets, events, {
-      port: 47615,
-    } as RuntimeInfo),
+    oauth,
   );
   runtime.onModuleInit();
   const checks = vi.spyOn(runtime, 'check');
@@ -158,6 +159,7 @@ function harness(
     events,
     projectBus,
     runtime,
+    oauth,
   );
   return {
     service,
@@ -222,6 +224,20 @@ function moveKeys(
     keys.map((key) => ({ key, ...(toGlobal ? { toGlobal } : {}) })),
     profiles,
   );
+}
+
+/** The ids of a candidate's sources not moved yet: what a user ticks by hand. */
+async function openSourcesOf(
+  discovery: McpDiscoveryService,
+  key: string,
+  profiles: CliProfileDirs,
+): Promise<string[]> {
+  const listed = (await discovery.list(profiles)).servers.find(
+    (server) => server.key === key,
+  );
+  return (listed?.sources ?? [])
+    .filter((source) => !source.moved)
+    .map((source) => source.id);
 }
 
 describe('McpRegistryService', () => {
@@ -568,7 +584,8 @@ describe('McpRegistryService', () => {
       skipped: [],
     });
 
-    expect(await moveKeys(service, [key], false, workProfile)).toEqual({
+    const sources = await openSourcesOf(discovery, key, workProfile);
+    expect(await service.move([{ key, sources }], workProfile)).toEqual({
       moved: ['global/linear'],
       skipped: [],
     });
@@ -616,7 +633,8 @@ describe('McpRegistryService', () => {
       new ConflictException('MCP_SERVER_CHANGED', 'MCP server linear changed'),
     );
 
-    expect(await moveKeys(service, [key], false, workProfile)).toEqual({
+    const sources = await openSourcesOf(discovery, key, workProfile);
+    expect(await service.move([{ key, sources }], workProfile)).toEqual({
       moved: [],
       skipped: [{ key, reason: 'MCP server linear changed' }],
     });

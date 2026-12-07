@@ -75,6 +75,20 @@ export function registryCheckLabel(
     .join(' · ');
 }
 
+/**
+ * A remote server Geniro signs in to: one set to OAuth, or one whose method is
+ * not known yet that answered its check by asking for a sign-in.
+ */
+export function signsIn(
+  server: Pick<McpRegistryServer, 'kind' | 'signIn' | 'status'>,
+): boolean {
+  return (
+    server.kind === 'remote' &&
+    (server.signIn === 'oauth' ||
+      (server.signIn === 'unknown' && server.status === 'needs_sign_in'))
+  );
+}
+
 /** The CLIs a server was moved from, each once, in the order they came. */
 export function movedFromLabel(movedFrom: readonly { cli: string }[]): string {
   const clis = [...new Set(movedFrom.map((item) => item.cli))];

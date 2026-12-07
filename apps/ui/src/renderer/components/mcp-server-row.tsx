@@ -8,6 +8,7 @@ import {
   registryCheckLabel,
   registryStatus,
   signInLabel,
+  signsIn,
 } from './mcp-server-labels';
 import { StatusDot } from './status-dot';
 import { Button } from './ui/button';
@@ -62,15 +63,12 @@ export function McpServerRow({
   const keyCount = server.secretsMissing.length;
   const checkLine = registryCheckLabel(server);
 
-  const signsIn =
-    server.kind === 'remote' &&
-    (server.signIn === 'oauth' ||
-      (server.signIn === 'unknown' && server.status === 'needs_sign_in'));
+  const offersSignIn = signsIn(server);
   const needsSignIn = server.status === 'needs_sign_in';
-  const signInAction = signsIn && (!server.signedIn || needsSignIn);
+  const signInAction = offersSignIn && (!server.signedIn || needsSignIn);
 
   const items: MenuItem[] = [
-    ...(signsIn && server.signedIn
+    ...(offersSignIn && server.signedIn
       ? [{ value: 'sign-out', label: 'Sign out', action: true }]
       : []),
     { value: 'delete', label: 'Delete', tone: 'destructive', action: true },

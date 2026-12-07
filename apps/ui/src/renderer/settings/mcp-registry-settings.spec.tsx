@@ -558,6 +558,36 @@ describe('McpRegistrySettings: sign-in, sign-out and moves', () => {
     );
   });
 
+  it('offers no Move for a keyed server already in Geniro whose further profile is unticked, and leaves it out of Move all', async () => {
+    api.listDiscoveredMcpServers.mockResolvedValue({
+      servers: [
+        aFound({
+          key: 'k-keyed',
+          name: 'qa-key',
+          signIn: 'header_key',
+          secretCount: 1,
+          inGeniro: 'global/qa-key',
+          sources: [
+            aSource({ id: 'claude-user', moved: true, ticked: false }),
+            aSource({
+              id: 'claude-qa2',
+              profile: '/Users/me/.claude-qa2',
+              profileName: 'qa2',
+              ticked: false,
+            }),
+          ],
+        }),
+      ],
+      unreadable: [],
+    });
+    await renderPage();
+
+    const row = rowOf('[data-mcp-key="k-keyed"]');
+    expect(buttonIn(row, 'Move to Geniro')).toBeUndefined();
+    expect(row.textContent).toContain('Other profiles keep their own copy');
+    expect(document.body.textContent).not.toContain('Move all (1)');
+  });
+
   it('draws the move-from-CLIs button only when the page is given its opener, and presses it', async () => {
     await renderPage();
     expect(

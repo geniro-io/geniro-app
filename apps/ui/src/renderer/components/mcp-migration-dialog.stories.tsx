@@ -166,7 +166,24 @@ function storyApi(
   return {
     listDiscoveredMcpServers: () =>
       later({ servers: moved ? after : before, unreadable: [] }),
-    listMcpRegistryServers: () => later({ servers: [], projectDisabled: [] }),
+    listMcpRegistryServers: () =>
+      later({
+        servers: moved
+          ? [
+              { ...aRegistryServer('linear'), status: 'ready' as const },
+              { ...aRegistryServer('linear-work'), status: 'ready' as const },
+              {
+                ...aRegistryServer('sentry'),
+                kind: 'remote' as const,
+                signIn: 'oauth' as const,
+                status: 'needs_sign_in' as const,
+              },
+              { ...aRegistryServer('stripe'), status: 'ready' as const },
+              aRegistryServer('git-tools'),
+            ]
+          : [],
+        projectDisabled: [],
+      }),
     moveDiscoveredMcpServers: () => {
       moved = true;
       return later({
@@ -192,6 +209,7 @@ function storyApi(
       later({ signInId: 'sign-in-demo', state: 'waiting', error: null }),
     setMcpRegistryServerClient: () => later(aRegistryServer('linear')),
     copyMcpRegistryServerSecrets: () => later(aRegistryServer('git-tools')),
+    checkMcpRegistryServer: () => later(aRegistryServer('git-tools')),
   };
 }
 

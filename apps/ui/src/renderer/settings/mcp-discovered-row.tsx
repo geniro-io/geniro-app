@@ -6,12 +6,19 @@ import { Row, RowText } from '../components/ui/row';
 
 type DiscoveredSource = McpDiscoveredServer['sources'][number];
 
-/** Moves with no choice to make: the server is not blocked, its name is free and its folder has a project. */
+/** Moves with no choice to make: the server is not blocked, a profile is ticked, its name is free and its folder has a project. */
 export function isMovable(server: McpDiscoveredServer): boolean {
   return (
-    server.blocked === null &&
+    hasTicked(server) &&
     !server.nameTaken &&
     server.destination !== 'no_project'
+  );
+}
+
+/** A profile a move takes by default; none once Geniro holds a signed-in or keyed server. */
+function hasTicked(server: McpDiscoveredServer): boolean {
+  return (
+    server.blocked === null && server.sources.some((source) => source.ticked)
   );
 }
 
@@ -129,7 +136,7 @@ export function McpDiscoveredRow({
   const movable = isMovable(server);
   const globalOnly =
     server.destination === 'no_project' &&
-    server.blocked === null &&
+    hasTicked(server) &&
     !server.nameTaken;
 
   return (

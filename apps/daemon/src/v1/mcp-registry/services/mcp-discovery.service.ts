@@ -228,7 +228,6 @@ export class McpDiscoveryService {
         first.definition,
         entries.some((entry) => entry.needsSignIn),
       );
-      tickSources(sources, signIn === 'none');
       const identity = discoveredKeyOf(first.definition);
       const same =
         destination === 'no_project'
@@ -237,6 +236,11 @@ export class McpDiscoveryService {
               (server) =>
                 server.projectId === projectId && server.identity === identity,
             );
+      tickSources(
+        sources,
+        signIn === 'none',
+        same !== undefined || sources.some((source) => source.moved),
+      );
       candidates.push({
         key,
         name,
@@ -314,9 +318,20 @@ export class McpDiscoveryService {
  * The sources a move takes by default: all of a server with no sign-in; for
  * one signed in or keyed, only each CLI's first profile not yet moved (the
  * default profile first) — another profile may hold another account, so its
- * CLI copy stays until the user ticks it.
+ * CLI copy stays until the user ticks it. Once Geniro holds such a server,
+ * its own sign-in already stands in for one profile, so none is ticked.
  */
-function tickSources(sources: McpDiscoveredSource[], every: boolean): void {
+function tickSources(
+  sources: McpDiscoveredSource[],
+  every: boolean,
+  inGeniro: boolean,
+): void {
+  if (!every && inGeniro) {
+    for (const source of sources) {
+      source.ticked = false;
+    }
+    return;
+  }
   const firstProfile = new Map<AgentKind, string | null>();
   for (const source of [...sources].sort(
     (a, b) => Number(a.profile !== null) - Number(b.profile !== null),

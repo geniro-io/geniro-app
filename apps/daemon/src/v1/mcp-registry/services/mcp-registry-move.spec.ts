@@ -104,6 +104,7 @@ function harness(
     events,
     new ProjectEventBus(),
     runtime,
+    oauth,
   );
   const gateway = new McpGatewayService(
     new McpGatewayDirectory(),
@@ -196,6 +197,31 @@ describe('McpRegistryService moves a server out of the CLI profiles', () => {
     expect(sources.find((source) => source.profile === work)?.ticked).toBe(
       false,
     );
+  });
+
+  it('ticks no further profile of a keyed server once Geniro holds it, and moves nothing for it by default', async () => {
+    const { discovery, registry, store } = setUp(
+      { linear: keyed(LINEAR_A) },
+      { linear: keyed(LINEAR_A) },
+    );
+    const key = (await discovery.list(profiles)).servers[0]?.key ?? '';
+    await registry.move([{ key }], profiles);
+
+    const { servers: listed } = await discovery.list(profiles);
+    const sources = listed[0]?.sources ?? [];
+
+    expect(listed[0]?.inGeniro).toBe('global/linear');
+    expect(sources.find((source) => source.profile === work)).toMatchObject({
+      moved: false,
+      ticked: false,
+    });
+    expect(await registry.move([{ key }], profiles)).toEqual({
+      moved: [],
+      skipped: [{ key, reason: 'No profile of it is ticked' }],
+    });
+    expect(
+      (await store.files(null).get('linear'))?.value?.movedFrom,
+    ).toHaveLength(1);
   });
 
   it('ticks a no-sign-in command server in every profile that holds it, and moves it from both', async () => {
@@ -315,7 +341,7 @@ describe('McpRegistryService moves a server out of the CLI profiles', () => {
     expect(await store.files(null).get('linear-work')).toBeNull();
   });
 
-  it('after a move, the other profile’s copy is listed as already in Geniro, and moving it adds its source to the same file', async () => {
+  it('after a move, the other profile’s copy is listed as already in Geniro, and moving it by its tick adds its source to the same file', async () => {
     const { discovery, registry, store } = setUp(
       { linear: keyed(LINEAR_A) },
       { linear: keyed(LINEAR_A) },
@@ -337,8 +363,11 @@ describe('McpRegistryService moves a server out of the CLI profiles', () => {
       (await discovery.list(profiles, { agentKind: 'claude', dir: null }))
         .servers,
     ).toEqual([]);
+    const sources = (listed[0]?.sources ?? [])
+      .filter((source) => !source.moved)
+      .map((source) => source.id);
 
-    expect(await registry.move([{ key }], profiles)).toEqual({
+    expect(await registry.move([{ key, sources }], profiles)).toEqual({
       moved: ['global/linear'],
       skipped: [],
     });

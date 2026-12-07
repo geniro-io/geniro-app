@@ -56,7 +56,25 @@ export function useCommandCenterShared(
   return useSyncExternalStore(source.subscribe, source.get);
 }
 
-function waitsKey(waits: ReadonlyMap<string, BoardWait>): string {
+/**
+ * What each board thread waits on (`boardWaitsOf`) once the board and the
+ * manager's notices have both answered (or failed); null before, so a count
+ * that adds these to the chat list's waits is never shown short of them.
+ */
+export function settledBoardWaits(
+  board: Pick<CommandCenterBoardState, 'cards' | 'error'>,
+  managerNotices: ManagerNotices,
+): ReadonlyMap<string, BoardWait> | null {
+  const boardRead = board.cards !== null || board.error !== null;
+  return boardRead && managerNotices.read
+    ? boardWaitsOf(board.cards, managerNotices)
+    : null;
+}
+
+function waitsKey(waits: ReadonlyMap<string, BoardWait> | null): string {
+  if (waits === null) {
+    return 'unread';
+  }
   return [...waits]
     .map(([runId, wait]) => `${runId}:${wait}`)
     .sort()
@@ -66,8 +84,8 @@ function waitsKey(waits: ReadonlyMap<string, BoardWait>): string {
 /**
  * Reads the command center's board and the manager's notices once for the
  * whole app, drawing nothing: it puts them in `store` for the command center
- * and reports what each thread's Inbox card waits on (`boardWaitsOf`) when
- * that changes, for the Chats page's waiting count and Needs you filter.
+ * and reports what each thread's Inbox card waits on (`settledBoardWaits`)
+ * when that changes, for the Chats page's waiting count and Needs you filter.
  */
 export function CommandCenterReader({
   apis,
@@ -78,14 +96,14 @@ export function CommandCenterReader({
   apis: DaemonApis;
   client: DaemonClient | null;
   store: CommandCenterSharedStore;
-  onBoardWaits: (waits: ReadonlyMap<string, BoardWait>) => void;
+  onBoardWaits: (waits: ReadonlyMap<string, BoardWait> | null) => void;
 }): null {
   const board = useCommandCenterBoard(apis, client, true);
   const managerNotices = useManagerNotices(apis, client);
   useEffect(() => {
     store.set({ board, managerNotices });
   }, [store, board, managerNotices]);
-  const waits = boardWaitsOf(board.cards, managerNotices);
+  const waits = settledBoardWaits(board, managerNotices);
   const key = waitsKey(waits);
   const waitsRef = useRef(waits);
   waitsRef.current = waits;

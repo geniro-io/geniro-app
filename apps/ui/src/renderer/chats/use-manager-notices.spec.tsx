@@ -127,6 +127,18 @@ describe('useManagerNotices', () => {
     expect(seen?.unresolved).toBe(2);
   });
 
+  it('says its first read is over once it answers, and once it fails', async () => {
+    await mount();
+    expect(seen?.read).toBe(true);
+
+    listCommandCenterNotices = vi.fn(() => Promise.reject(new Error('down')));
+    act(() => root.unmount());
+    root = createRoot(container);
+    await mount();
+    expect(seen?.notices).toBeNull();
+    expect(seen?.read).toBe(true);
+  });
+
   it('does not count an app-update notice an earlier build wrote, which draws nothing', async () => {
     list.notices = [
       notice('open'),

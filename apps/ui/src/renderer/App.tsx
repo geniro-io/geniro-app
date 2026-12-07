@@ -198,8 +198,6 @@ function currentRoute(
   }
 }
 
-const NO_BOARD_WAITS: ReadonlyMap<string, BoardWait> = new Map();
-
 export function App(): React.JSX.Element {
   // Read once, before the first render decides anything: a pasted link must
   // land on its own view/thread from the FIRST paint, which only a lazy
@@ -408,8 +406,10 @@ export function App(): React.JSX.Element {
   // it, and Chats counts what its Inbox waits on (`boardWaits`), which alone
   // re-renders the shell, and only when it changes.
   const commandCenterStore = useMemo(createCommandCenterSharedStore, []);
-  const [boardWaits, setBoardWaits] =
-    useState<ReadonlyMap<string, BoardWait>>(NO_BOARD_WAITS);
+  const [boardWaits, setBoardWaits] = useState<ReadonlyMap<
+    string,
+    BoardWait
+  > | null>(null);
   // The app's ONE capabilities read, provided around every view — the whole
   // answer, and the agent identities out of it — so no screen reads it again.
   const capabilities = useCapabilities(apis?.capabilities ?? null);

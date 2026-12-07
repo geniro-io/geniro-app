@@ -243,6 +243,7 @@ function boardOf(cards: unknown[]): unknown {
 function managerNoticesOf(unresolved: number) {
   return {
     notices: new Map(),
+    read: true,
     doneDismissedThrough: new Map(),
     doneDismissedFinish: new Map(),
     doneDismissedAt: new Map(),

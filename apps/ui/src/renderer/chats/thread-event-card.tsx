@@ -340,6 +340,13 @@ function ThreadMessageLine({
   );
 }
 
+/** A thread's name now: the board's, else the archive's, else the one the row recorded. */
+function useThreadName(runId: string, recorded: string): string {
+  const known = useThreadIdentity(runId);
+  const archived = useContext(ThreadArchivedContext)?.get(runId) ?? null;
+  return known?.title ?? archived?.title ?? recorded;
+}
+
 /**
  * A thread's earlier Done card once a newer one stands below it: one line —
  * the thread and that it finished earlier — that opens onto what it reported
@@ -367,12 +374,11 @@ function EarlierFinishCard({
   /** The rest of the line's tooltip, after the thread's name. */
   hint?: string;
 }): React.JSX.Element {
-  const known = useThreadIdentity(runId);
+  const name = useThreadName(runId, title);
   const [open, setOpen] = useThreadFlag(
     `thread-done-earlier:${runId}:${seq}`,
     false,
   );
-  const name = known?.title ?? title;
   const Chevron = open ? ChevronDown : ChevronRight;
   return (
     <AgentEventCard

@@ -620,6 +620,31 @@ describe('a manager-chat row the board no longer stands behind', () => {
     );
   });
 
+  it("names an archived thread's earlier rows by its current title, not the one each row recorded", () => {
+    const rows = [
+      {
+        seq: 5,
+        row: doneRow('r-restore', {
+          finishKey: 'fk-1',
+          title: 'please restore the artifact from yesterday',
+        }),
+      },
+      { seq: 9, row: doneRow('r-restore', { finishKey: 'fk-2' }) },
+    ];
+    const archived = new Map([
+      [
+        'r-restore',
+        { archivedAt: '2026-12-07T08:00:00.000Z', title: 'Restore artifact' },
+      ],
+    ]);
+
+    const el = chatRow(boardOf([]), rows, 5, archived);
+
+    expect(slotText(el, 'thread-event-earlier-title')).toBe(
+      'Restore artifact',
+    );
+  });
+
   it('folds a decision row whose finish the board no longer names', () => {
     const board = boardOf([
       { ...decision('r-restore'), finishKey: 'fk-r-restore-next' },

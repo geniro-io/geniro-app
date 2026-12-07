@@ -921,6 +921,7 @@ export function ModelSettingsSelect(
           title={title}
           className={cn(
             chipVariants({ interactive: true, tone: 'active' }),
+            'max-w-full',
             className,
           )}
           onClick={() => setSheetOpen((current) => !current)}>
@@ -949,7 +950,7 @@ export function ModelSettingsSelect(
       variant="ghost"
       aria-label="Model and its settings"
       title={title}
-      className={className}
+      className={cn('max-w-full', className)}
       leadingIcon={<Sparkles />}
       // NO search at the FIRST level: it holds five rows at most, and a filter
       // over them would hide the axes it exists to make visible. The model's

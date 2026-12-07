@@ -306,6 +306,13 @@ export function ProjectRunConfig({
                     capability={approvalCapability}
                     value={project.approval}
                     withheld={PLAN_WITHHELD}
+                    inherited={{
+                      label: 'cli default',
+                      mode: null,
+                      onReset: () => {
+                        onUpdate({ approval: null });
+                      },
+                    }}
                     onChange={(approval) => {
                       onUpdate({ approval });
                     }}

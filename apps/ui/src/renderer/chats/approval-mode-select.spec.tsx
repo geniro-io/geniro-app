@@ -328,3 +328,48 @@ describe('ApprovalModeSelect', () => {
     expect(trigger(el).disabled).toBe(false);
   });
 });
+
+describe('ApprovalModeSelect — a mode that inherits', () => {
+  it('states the inherited mode while unset and offers its default row', () => {
+    const el = render(
+      <ApprovalModeSelect
+        capability={claudeCapability()}
+        value={null}
+        onChange={vi.fn()}
+        inherited={{
+          label: 'project default',
+          mode: 'acceptEdits',
+          onReset: vi.fn(),
+        }}
+      />,
+    );
+
+    expect(trigger(el).textContent).toContain('accept edits');
+    expect(optionValues(el)).toContain('project default');
+  });
+
+  it('picks the default row as a reset, never as a mode', () => {
+    const onChange = vi.fn();
+    const onReset = vi.fn();
+    const el = render(
+      <ApprovalModeSelect
+        capability={claudeCapability()}
+        value="auto"
+        onChange={onChange}
+        inherited={{ label: 'project default', mode: 'acceptEdits', onReset }}
+      />,
+    );
+    act(() => {
+      trigger(el).click();
+    });
+    const row = [...el.querySelectorAll<HTMLElement>('[role="option"]')].find(
+      (option) => option.textContent === 'project default',
+    )!;
+    act(() => {
+      row.click();
+    });
+
+    expect(onReset).toHaveBeenCalledTimes(1);
+    expect(onChange).not.toHaveBeenCalled();
+  });
+});

@@ -636,7 +636,14 @@ export function TaskRunConfigRows({
             <PropertyRow name="Approval">
               <ApprovalModeSelect
                 capability={approvalCapability}
-                value={value.approval ?? inherited?.approval ?? null}
+                value={value.approval}
+                inherited={{
+                  label: inherited === null ? 'cli default' : 'project default',
+                  mode: inherited?.approval ?? null,
+                  onReset: () => {
+                    onChange({ approval: null });
+                  },
+                }}
                 // `plan` makes an agent write a plan and stop, which is not a
                 // thing to pin on a card that exists to be worked. A card
                 // already stored on it keeps the option, since

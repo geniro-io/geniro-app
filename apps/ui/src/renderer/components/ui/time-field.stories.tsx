@@ -27,6 +27,11 @@ export const Default: Story = {
   render: () => <TimeFieldDemo initial="09:00" />,
 };
 
+/** An afternoon time: its hour and minute open centred in the same row. */
+export const Afternoon: Story = {
+  render: () => <TimeFieldDemo initial="18:30" />,
+};
+
 /** No time yet: the placeholder stands until one is picked. */
 export const Empty: Story = {
   render: () => <TimeFieldDemo initial="" />,

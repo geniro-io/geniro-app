@@ -1,8 +1,16 @@
 // @vitest-environment jsdom
-import { act } from 'react';
-import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
+import {
+  click,
+  focused,
+  mount,
+  openPicker as open,
+  pickerPanel as panel,
+  press,
+  trigger,
+  unmountAll,
+} from '../../__tests__/picker-dom';
 import type * as narrowViewport from '../use-narrow-viewport';
 import { TimeField } from './time-field';
 
@@ -12,36 +20,8 @@ vi.mock('../use-narrow-viewport', async (importOriginal) => ({
   useNarrowViewport: () => narrow.phone,
 }));
 
-(
-  globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
-).IS_REACT_ACT_ENVIRONMENT = true;
-
-let root: Root | null = null;
-let container: HTMLDivElement | null = null;
-
-function render(element: React.ReactElement): HTMLDivElement {
-  act(() => {
-    root?.unmount();
-  });
-  container?.remove();
-  const next = document.createElement('div');
-  document.body.appendChild(next);
-  const nextRoot = createRoot(next);
-  root = nextRoot;
-  container = next;
-  act(() => {
-    nextRoot.render(element);
-  });
-  return next;
-}
-
 afterEach(() => {
-  act(() => {
-    root?.unmount();
-  });
-  container?.remove();
-  root = null;
-  container = null;
+  unmountAll();
   narrow.phone = false;
 });
 
@@ -50,7 +30,7 @@ function field(over: { value: string; disabled?: boolean }): {
   onChange: ReturnType<typeof vi.fn>;
 } {
   const onChange = vi.fn();
-  const el = render(
+  const el = mount(
     <TimeField
       value={over.value}
       disabled={over.disabled}
@@ -62,18 +42,6 @@ function field(over: { value: string; disabled?: boolean }): {
 }
 
 type Column = 'Hours' | 'Minutes';
-
-const trigger = (el: HTMLElement): HTMLButtonElement =>
-  el.querySelector<HTMLButtonElement>('[data-menu-trigger]')!;
-
-const open = (el: HTMLElement): void => {
-  act(() => {
-    trigger(el).click();
-  });
-};
-
-const panel = (): HTMLElement | null =>
-  document.querySelector<HTMLElement>('[role="dialog"]');
 
 const column = (name: Column): HTMLElement =>
   document.querySelector<HTMLElement>(
@@ -90,21 +58,71 @@ const selectedTexts = (name: Column): (string | null)[] =>
     .map((option) => option.textContent);
 
 const pick = (name: Column, text: string): void => {
-  const option = options(name).find((item) => item.textContent === text);
-  act(() => {
-    option!.click();
-  });
+  click(options(name).find((item) => item.textContent === text)!);
 };
 
-const press = (target: Element, key: string): void => {
-  act(() => {
-    target.dispatchEvent(
-      new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true }),
-    );
-  });
-};
+/** Rows of a 7-row window; the layout jsdom does not do, for the scroll maths. */
+const ROW = 30;
+const WINDOW = 7 * ROW;
+const SPACER = 3 * ROW;
 
-const focused = (): Element => document.activeElement!;
+/** Gives each option its place in the window, so the centring runs as in a browser. */
+function stubLayout(): () => void {
+  const names = ['offsetTop', 'offsetHeight', 'clientHeight', 'scrollTop'];
+  const saved = names.map(
+    (name) =>
+      [
+        name,
+        Object.getOwnPropertyDescriptor(HTMLElement.prototype, name),
+      ] as const,
+  );
+  const scroll = new WeakMap<Element, number>();
+  Object.defineProperties(HTMLElement.prototype, {
+    offsetTop: {
+      configurable: true,
+      get(this: HTMLElement) {
+        if (this.getAttribute('role') !== 'option') {
+          return 0;
+        }
+        return (
+          SPACER + Array.from(this.parentElement!.children).indexOf(this) * ROW
+        );
+      },
+    },
+    offsetHeight: {
+      configurable: true,
+      get(this: HTMLElement) {
+        return this.getAttribute('role') === 'option' ? ROW : 0;
+      },
+    },
+    clientHeight: {
+      configurable: true,
+      get(this: HTMLElement) {
+        return this.getAttribute('role') === 'listbox' ? WINDOW : 0;
+      },
+    },
+    scrollTop: {
+      configurable: true,
+      get(this: HTMLElement) {
+        return scroll.get(this) ?? 0;
+      },
+      set(this: HTMLElement, next: number) {
+        scroll.set(this, next);
+      },
+    },
+  });
+  return () => {
+    for (const [name, descriptor] of saved) {
+      if (descriptor) {
+        Object.defineProperty(HTMLElement.prototype, name, descriptor);
+      } else {
+        delete (HTMLElement.prototype as unknown as Record<string, unknown>)[
+          name
+        ];
+      }
+    }
+  };
+}
 
 describe('TimeField', () => {
   it('shows the value, or the placeholder while there is none', () => {
@@ -124,6 +142,36 @@ describe('TimeField', () => {
     expect(selectedTexts('Hours')).toEqual(['09']);
     expect(selectedTexts('Minutes')).toEqual(['30']);
   });
+
+  it.each([
+    ['18:30', '18', '30'],
+    ['', '00', '00'],
+    ['23:59', '23', '59'],
+  ])(
+    'centres the value %j in the middle row of both columns on open',
+    (value, hour, minute) => {
+      const restore = stubLayout();
+      try {
+        const { el } = field({ value });
+        open(el);
+
+        for (const [name, text] of [
+          ['Hours', hour],
+          ['Minutes', minute],
+        ] as const) {
+          const list = column(name);
+          const target = options(name).find(
+            (option) => option.textContent === text,
+          )!;
+          const centre =
+            target.offsetTop + target.offsetHeight / 2 - list.scrollTop;
+          expect(centre).toBe(list.clientHeight / 2);
+        }
+      } finally {
+        restore();
+      }
+    },
+  );
 
   it('commits an hour with the current minute and keeps the panel open', () => {
     const { el, onChange } = field({ value: '09:30' });

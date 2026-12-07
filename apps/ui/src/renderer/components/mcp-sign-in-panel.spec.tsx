@@ -78,6 +78,22 @@ async function press(button: HTMLButtonElement | undefined): Promise<void> {
   });
 }
 
+function dialog(): HTMLElement {
+  const found = document.querySelector<HTMLElement>(
+    '[data-slot="mcp-client-id-dialog"]',
+  );
+  if (found === null) {
+    throw new Error('no client ID window');
+  }
+  return found;
+}
+
+function saveButton(): HTMLButtonElement | undefined {
+  return [...dialog().querySelectorAll('button')].find(
+    (button) => button.textContent?.trim() === 'Save and sign in',
+  );
+}
+
 function fieldLabelled(label: string): HTMLInputElement {
   const field = document.querySelector<HTMLInputElement>(
     `input[aria-label="${label}"]`,
@@ -121,7 +137,7 @@ afterEach(async () => {
 });
 
 describe('McpSignInPanel', () => {
-  it('opens the authorization page and shows the return address while it waits for the browser', async () => {
+  it('opens the authorization page and says it waits for the browser, keeping the return address out of the way', async () => {
     client.signInMcpRegistryServer.mockResolvedValue(startOf({}));
     client.getMcpSignIn.mockResolvedValue({
       signInId: 'sign-1',
@@ -135,22 +151,18 @@ describe('McpSignInPanel', () => {
       name: 'sentry',
     });
     expect(window.open).toHaveBeenCalledWith(AUTHORIZE, '_blank');
+    expect(panel().textContent).toContain('Waiting for browser…');
     expect(panel().textContent).toContain(
-      'Finish signing in to sentry in your browser.',
+      'Finish signing in to sentry in the browser window that opened.',
     );
-    const address = panel().querySelector('code');
-    expect(address?.textContent).toBe(REDIRECT);
-    expect(address?.className).toContain('font-mono');
-    expect(
-      panel().querySelector('[aria-label="Copy return address"]'),
-    ).not.toBeNull();
+    expect(panel().textContent).not.toContain(REDIRECT);
   });
 
   it('opens the sign-in page again from its link, and Cancel reports the cancel', async () => {
     client.signInMcpRegistryServer.mockResolvedValue(startOf({}));
     await renderPanel();
 
-    await press(buttonIn('Open the sign-in page again'));
+    await press(buttonIn('Open the page again'));
     expect(window.open).toHaveBeenCalledTimes(2);
 
     await press(buttonIn('Cancel'));
@@ -169,7 +181,7 @@ describe('McpSignInPanel', () => {
     await renderPanel();
 
     await act(async () => {
-      await vi.advanceTimersByTimeAsync(1500);
+      await vi.advanceTimersByTimeAsync(1000);
     });
 
     expect(client.getMcpSignIn).toHaveBeenCalledWith({ signInId: 'sign-1' });
@@ -187,7 +199,7 @@ describe('McpSignInPanel', () => {
     await renderPanel();
 
     await act(async () => {
-      await vi.advanceTimersByTimeAsync(1500);
+      await vi.advanceTimersByTimeAsync(1000);
     });
     expect(panel().textContent).toContain(
       'The server refused the sign-in: access denied.',
@@ -197,7 +209,7 @@ describe('McpSignInPanel', () => {
     expect(client.signInMcpRegistryServer).toHaveBeenCalledTimes(2);
   });
 
-  it('says the sign-in timed out when the daemon reports it expired', async () => {
+  it('says the sign-in ended when the daemon no longer knows it', async () => {
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
     client.signInMcpRegistryServer.mockResolvedValue(startOf({}));
     client.getMcpSignIn.mockResolvedValue({
@@ -208,14 +220,16 @@ describe('McpSignInPanel', () => {
     await renderPanel();
 
     await act(async () => {
-      await vi.advanceTimersByTimeAsync(1500);
+      await vi.advanceTimersByTimeAsync(1000);
     });
 
-    expect(panel().textContent).toContain('The sign-in timed out.');
+    expect(panel().textContent).toContain(
+      'The sign-in ended before it finished.',
+    );
     expect(buttonIn('Try again')).toBeDefined();
   });
 
-  it('asks for the client when the provider refused to register Geniro, then saves it and signs in again', async () => {
+  it('asks for the client in its own window when the provider refused to register Geniro, then saves it and signs in again', async () => {
     client.signInMcpRegistryServer
       .mockResolvedValueOnce(
         startOf({
@@ -229,13 +243,17 @@ describe('McpSignInPanel', () => {
     await renderPanel();
 
     expect(panel().textContent).toContain(REFUSED);
-    expect(panel().querySelector('code')?.textContent).toBe(REDIRECT);
     expect(window.open).not.toHaveBeenCalled();
-    expect(buttonIn('Save')?.disabled).toBe(true);
+    await press(buttonIn('Set client ID'));
+    expect(dialog().querySelector('code')?.textContent).toBe(REDIRECT);
+    expect(
+      dialog().querySelector('[aria-label="Copy return address"]'),
+    ).not.toBeNull();
+    expect(saveButton()?.disabled).toBe(true);
 
     await typeInto(fieldLabelled('Client ID'), 'client-1');
-    expect(buttonIn('Save')?.disabled).toBe(false);
-    await press(buttonIn('Save'));
+    expect(saveButton()?.disabled).toBe(false);
+    await press(saveButton());
 
     expect(client.setMcpRegistryServerClient).toHaveBeenCalledWith({
       scope: 'global',
@@ -258,10 +276,11 @@ describe('McpSignInPanel', () => {
       .mockResolvedValueOnce(startOf({}));
     client.setMcpRegistryServerClient.mockResolvedValue(undefined);
     await renderPanel();
+    await press(buttonIn('Set client ID'));
 
     await typeInto(fieldLabelled('Client ID'), 'client-1');
     await typeInto(fieldLabelled('Client secret (optional)'), 'secret-1');
-    await press(buttonIn('Save'));
+    await press(saveButton());
 
     expect(client.setMcpRegistryServerClient).toHaveBeenCalledWith({
       scope: 'global',
@@ -273,7 +292,7 @@ describe('McpSignInPanel', () => {
     });
   });
 
-  it('shows a daemon error for the client inline and keeps the form open', async () => {
+  it('shows a daemon error for the client in its window and keeps it open', async () => {
     client.signInMcpRegistryServer.mockResolvedValueOnce(
       startOf({ signInId: null, authorizeUrl: null, clientRequired: REFUSED }),
     );
@@ -281,13 +300,14 @@ describe('McpSignInPanel', () => {
       new Error('Client ID is required'),
     );
     await renderPanel();
+    await press(buttonIn('Set client ID'));
 
     await typeInto(fieldLabelled('Client ID'), 'client-1');
-    await press(buttonIn('Save'));
+    await press(saveButton());
 
-    expect(panel().textContent).toContain('Client ID is required');
+    expect(dialog().textContent).toContain('Client ID is required');
     expect(client.signInMcpRegistryServer).toHaveBeenCalledTimes(1);
-    expect(buttonIn('Save')).toBeDefined();
+    expect(saveButton()).toBeDefined();
   });
 
   it('shows a sign-in that could not start, with Try again', async () => {

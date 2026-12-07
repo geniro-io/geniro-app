@@ -1413,7 +1413,7 @@ export function Settings({
         />
         <div
           className={cn(
-            'flex min-w-0 flex-1 flex-col',
+            'relative flex min-w-0 flex-1 flex-col',
             !sectionOpen && 'max-sm:hidden',
           )}>
           <div className="max-sm:hidden">

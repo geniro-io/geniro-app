@@ -153,10 +153,7 @@ function commandBody(
   command: string,
   draft: McpServerDraft,
 ): McpServerAddRequestDto {
-  const args = draft.args
-    .split('\n')
-    .map((line) => line.trim())
-    .filter((line) => line !== '');
+  const args = argsOf(draft.args);
   const env = Object.fromEntries(
     draft.env.map((row) => [
       row.name.trim(),
@@ -172,4 +169,29 @@ function commandBody(
     env,
     auth: 'none',
   };
+}
+
+function argsOf(args: string): string[] {
+  return args
+    .split('\n')
+    .map((line) => line.trim())
+    .filter((line) => line !== '');
+}
+
+export type CopyMatch =
+  | { kind: 'remote'; url: string }
+  | { kind: 'command'; command: string; args: string[] };
+
+/** The address a draft names, as the lookup of its CLI copies reads it; null until it names one. */
+export function copyMatchOf(
+  draft: Pick<McpServerDraft, 'kind' | 'url' | 'command' | 'args'>,
+): CopyMatch | null {
+  if (draft.kind === 'remote') {
+    const url = draft.url.trim();
+    return isHttpAddress(url) ? { kind: 'remote', url } : null;
+  }
+  const command = draft.command.trim();
+  return command === ''
+    ? null
+    : { kind: 'command', command, args: argsOf(draft.args) };
 }

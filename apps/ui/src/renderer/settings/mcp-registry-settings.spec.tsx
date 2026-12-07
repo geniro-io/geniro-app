@@ -95,6 +95,10 @@ function makeApi() {
     getMcpSignIn: vi.fn(),
     setMcpRegistryServerClient: vi.fn(),
     signOutMcpRegistryServer: vi.fn(),
+    setMcpRegistryServerEnabled: vi.fn(),
+    setMcpRegistryServerCopy: vi.fn(),
+    moveDiscoveredMcpServers: vi.fn(),
+    listMatchingMcpCopies: vi.fn(),
   };
 }
 
@@ -286,6 +290,7 @@ beforeEach(() => {
     ],
   });
   api.approveMcpRegistryServer.mockResolvedValue(PLAYWRIGHT);
+  api.listMatchingMcpCopies.mockResolvedValue({ copies: [] });
   api.copyMcpRegistryServerSecrets.mockResolvedValue(STRIPE);
   vi.spyOn(window, 'open').mockReturnValue(null);
   container = document.createElement('div');
@@ -680,5 +685,362 @@ describe('Server details', () => {
     expect(sheet().textContent).toContain(
       'npx -y @modelcontextprotocol/server-postgres',
     );
+  });
+});
+
+function switchNamed(label: string): HTMLElement {
+  const found = [
+    ...document.querySelectorAll<HTMLElement>('[role="switch"]'),
+  ].find((element) => element.getAttribute('aria-label') === label);
+  if (found === undefined) {
+    throw new Error(`no switch ${label}`);
+  }
+  return found;
+}
+
+function typeIn(selector: string, value: string): void {
+  const field = document.querySelector<HTMLInputElement>(selector);
+  if (field === null) {
+    throw new Error(`no field ${selector}`);
+  }
+  const setValue = Object.getOwnPropertyDescriptor(
+    HTMLInputElement.prototype,
+    'value',
+  )?.set;
+  setValue?.call(field, value);
+  field.dispatchEvent(new Event('input', { bubbles: true }));
+}
+
+const LINEAR_BOTH_ON = aServer({
+  id: 'global/linear',
+  name: 'linear',
+  toolCount: 12,
+  movedFrom: [
+    { cli: 'claude', profile: null, scope: 'user', name: 'linear', on: true },
+  ],
+});
+
+describe('Server switches and CLI copies in the side panel', () => {
+  it('turns a server on and off for every agent, without a review', async () => {
+    api.listMcpRegistryServers.mockResolvedValue(listOf(LINEAR));
+    api.setMcpRegistryServerEnabled.mockResolvedValue(LINEAR);
+    await renderPage();
+    await press(tileOf('linear').querySelector('button'));
+    expect(switchNamed('On for every agent').getAttribute('aria-checked')).toBe(
+      'true',
+    );
+
+    await press(switchNamed('On for every agent'));
+
+    expect(api.setMcpRegistryServerEnabled).toHaveBeenCalledWith({
+      scope: 'global',
+      name: 'linear',
+      mcpServerEnabledRequestDto: { enabled: false },
+    });
+    expect(api.approveMcpRegistryServer).not.toHaveBeenCalled();
+  });
+
+  it('shows a server switched off as Off, and turns it back on', async () => {
+    const off = aServer({
+      id: 'global/linear',
+      name: 'linear',
+      status: 'disabled',
+      toolCount: 12,
+    });
+    api.listMcpRegistryServers.mockResolvedValue(listOf(off));
+    api.setMcpRegistryServerEnabled.mockResolvedValue(LINEAR);
+    await renderPage();
+    await press(tileOf('linear').querySelector('button'));
+    expect(switchNamed('On for every agent').getAttribute('aria-checked')).toBe(
+      'false',
+    );
+
+    await press(switchNamed('On for every agent'));
+
+    expect(api.setMcpRegistryServerEnabled).toHaveBeenCalledWith({
+      scope: 'global',
+      name: 'linear',
+      mcpServerEnabledRequestDto: { enabled: true },
+    });
+  });
+
+  it('names each CLI copy with its switch, and forgets a plugin copy’s link with Not this server', async () => {
+    const withCopies = aServer({
+      id: 'global/linear',
+      name: 'linear',
+      toolCount: 12,
+      movedFrom: [
+        {
+          cli: 'claude',
+          profile: null,
+          scope: 'user',
+          name: 'linear',
+          on: true,
+        },
+        {
+          cli: 'claude',
+          profile: 'work',
+          scope: 'plugin',
+          name: 'linear-plugin',
+        },
+      ],
+    });
+    api.listMcpRegistryServers.mockResolvedValue(listOf(withCopies));
+    api.setMcpRegistryServerCopy.mockResolvedValue(withCopies);
+    await renderPage();
+    await press(tileOf('linear').querySelector('button'));
+    const defaultCopy = 'On on Geniro’s turns: claude · Default · linear';
+    const pluginCopy =
+      'On on Geniro’s turns: claude · work · linear-plugin · plugin';
+    expect(switchNamed(defaultCopy).getAttribute('aria-checked')).toBe('true');
+    expect(switchNamed(pluginCopy).getAttribute('aria-checked')).toBe('false');
+
+    await press(buttonIn(sheet(), 'Not this server'));
+
+    expect(api.setMcpRegistryServerCopy).toHaveBeenCalledWith({
+      scope: 'global',
+      name: 'linear',
+      mcpServerCopyRequestDto: {
+        copy: {
+          cli: 'claude',
+          profile: 'work',
+          scope: 'plugin',
+          name: 'linear-plugin',
+        },
+        on: null,
+      },
+    });
+    await press(switchNamed(defaultCopy));
+    expect(api.setMcpRegistryServerCopy).toHaveBeenLastCalledWith({
+      scope: 'global',
+      name: 'linear',
+      mcpServerCopyRequestDto: {
+        copy: { cli: 'claude', profile: null, scope: 'user', name: 'linear' },
+        on: false,
+      },
+    });
+  });
+
+  it('warns that a copy is on beside a server that is on, and switches the copy or the server off', async () => {
+    api.listMcpRegistryServers.mockResolvedValue(listOf(LINEAR_BOTH_ON));
+    api.listDiscoveredMcpServers.mockResolvedValue({
+      servers: [],
+      unreadable: [],
+    });
+    api.setMcpRegistryServerCopy.mockResolvedValue(LINEAR_BOTH_ON);
+    api.setMcpRegistryServerEnabled.mockResolvedValue(LINEAR_BOTH_ON);
+    await renderPage();
+    await press(tileOf('linear').querySelector('button'));
+    expect(sheet().textContent).toContain(
+      'claude’s own copy is on too: agents get it twice.',
+    );
+
+    await press(buttonIn(sheet(), 'Switch off the copy'));
+
+    expect(api.setMcpRegistryServerCopy).toHaveBeenCalledWith({
+      scope: 'global',
+      name: 'linear',
+      mcpServerCopyRequestDto: {
+        copy: { cli: 'claude', profile: null, scope: 'user', name: 'linear' },
+        on: false,
+      },
+    });
+    await press(buttonIn(sheet(), 'Off in Geniro'));
+    expect(api.setMcpRegistryServerEnabled).toHaveBeenCalledWith({
+      scope: 'global',
+      name: 'linear',
+      mcpServerEnabledRequestDto: { enabled: false },
+    });
+  });
+
+  it('draws no warning for a copy that is switched off beside a server that is on', async () => {
+    api.listMcpRegistryServers.mockResolvedValue(
+      listOf(
+        aServer({
+          id: 'global/linear',
+          name: 'linear',
+          toolCount: 12,
+          movedFrom: [
+            { cli: 'claude', profile: null, scope: 'user', name: 'linear' },
+          ],
+        }),
+      ),
+    );
+    api.listDiscoveredMcpServers.mockResolvedValue({
+      servers: [],
+      unreadable: [],
+    });
+    await renderPage();
+
+    await press(tileOf('linear').querySelector('button'));
+
+    expect(sheet().textContent).not.toContain('agents get it twice');
+    expect(sheet().textContent).not.toContain('agents get neither');
+  });
+
+  it('warns that a server and its copy are both off, and turns the copy on', async () => {
+    api.listMcpRegistryServers.mockResolvedValue(
+      listOf(
+        aServer({
+          id: 'global/linear',
+          name: 'linear',
+          status: 'disabled',
+          toolCount: 12,
+          movedFrom: [
+            { cli: 'claude', profile: null, scope: 'user', name: 'linear' },
+          ],
+        }),
+      ),
+    );
+    api.listDiscoveredMcpServers.mockResolvedValue({
+      servers: [],
+      unreadable: [],
+    });
+    api.setMcpRegistryServerCopy.mockResolvedValue(LINEAR);
+    await renderPage();
+    await press(tileOf('linear').querySelector('button'));
+    expect(sheet().textContent).toContain(
+      'Off here and in claude: agents get neither.',
+    );
+
+    await press(buttonIn(sheet(), 'Turn the copy on'));
+
+    expect(api.setMcpRegistryServerCopy).toHaveBeenCalledWith({
+      scope: 'global',
+      name: 'linear',
+      mcpServerCopyRequestDto: {
+        copy: { cli: 'claude', profile: null, scope: 'user', name: 'linear' },
+        on: true,
+      },
+    });
+  });
+
+  it('warns about a CLI copy discovery finds beside a server that is on, and moves it in switched off', async () => {
+    const found = aFound({
+      key: 'k-linear',
+      name: 'linear',
+      inGeniro: 'global/linear',
+      sources: [aSource({ id: 'claude-user', cli: 'claude', name: 'linear' })],
+    });
+    api.listMcpRegistryServers.mockResolvedValue(listOf(LINEAR));
+    api.listDiscoveredMcpServers.mockResolvedValue({
+      servers: [found],
+      unreadable: [],
+    });
+    api.moveDiscoveredMcpServers.mockResolvedValue(undefined);
+    await renderPage();
+    await press(tileOf('linear').querySelector('button'));
+    expect(sheet().textContent).toContain(
+      'claude’s own copy is on too: agents get it twice.',
+    );
+
+    await press(buttonIn(sheet(), 'Switch off the copy'));
+
+    expect(api.moveDiscoveredMcpServers).toHaveBeenCalledWith({
+      mcpMoveRequestDto: {
+        profiles: PROFILES,
+        items: [{ key: 'k-linear', sources: ['claude-user'] }],
+      },
+    });
+  });
+});
+
+describe('Add server and the CLI copies of its address', () => {
+  it('looks up the copies of the typed address, and switches the ticked ones off once the server is added', async () => {
+    const copy = aSource({
+      id: 'claude-work',
+      cli: 'claude',
+      profile: 'work',
+      profileName: 'Work',
+      name: 'fresh',
+      ticked: true,
+    });
+    api.listMatchingMcpCopies.mockResolvedValue({ copies: [copy] });
+    api.addMcpRegistryServer.mockResolvedValue(LINEAR);
+    api.setMcpRegistryServerCopy.mockResolvedValue(LINEAR);
+    await renderPage();
+    await press(buttonIn(document.body, 'Add server'));
+    await act(async () => {
+      typeIn('#mcp-server-name', 'fresh');
+      typeIn('#mcp-server-url', 'https://mcp.example.test/mcp');
+    });
+    await act(async () => {
+      await new Promise((done) => {
+        setTimeout(done, 450);
+      });
+    });
+
+    expect(api.listMatchingMcpCopies).toHaveBeenCalledWith({
+      mcpMatchingCopiesRequestDto: {
+        profiles: PROFILES,
+        kind: 'remote',
+        url: 'https://mcp.example.test/mcp',
+      },
+    });
+    expect(sheet().textContent).toContain('Switch off claude · Work’s copy');
+
+    await press(buttonIn(sheet(), 'Add server'));
+
+    expect(api.setMcpRegistryServerCopy).toHaveBeenCalledWith({
+      scope: 'global',
+      name: 'fresh',
+      mcpServerCopyRequestDto: {
+        copy: {
+          cli: 'claude',
+          profile: 'work',
+          scope: 'user',
+          folder: null,
+          name: 'fresh',
+        },
+        on: false,
+      },
+    });
+  });
+
+  it('switches no copy off that the user unticked', async () => {
+    api.listMatchingMcpCopies.mockResolvedValue({
+      copies: [
+        aSource({
+          id: 'claude-work',
+          cli: 'claude',
+          profile: 'work',
+          ticked: true,
+        }),
+      ],
+    });
+    api.addMcpRegistryServer.mockResolvedValue(LINEAR);
+    await renderPage();
+    await press(buttonIn(document.body, 'Add server'));
+    await act(async () => {
+      typeIn('#mcp-server-name', 'fresh');
+      typeIn('#mcp-server-url', 'https://mcp.example.test/mcp');
+    });
+    await act(async () => {
+      await new Promise((done) => {
+        setTimeout(done, 450);
+      });
+    });
+    await press(sheet().querySelector<HTMLElement>('[role="checkbox"]'));
+
+    await press(buttonIn(sheet(), 'Add server'));
+
+    expect(api.addMcpRegistryServer).toHaveBeenCalled();
+    expect(api.setMcpRegistryServerCopy).not.toHaveBeenCalled();
+  });
+
+  it('looks up no copies before an address is typed', async () => {
+    await renderPage();
+    await press(buttonIn(document.body, 'Add server'));
+    await act(async () => {
+      typeIn('#mcp-server-name', 'fresh');
+    });
+    await act(async () => {
+      await new Promise((done) => {
+        setTimeout(done, 450);
+      });
+    });
+
+    expect(api.listMatchingMcpCopies).not.toHaveBeenCalled();
+    expect(sheet().textContent).not.toContain('Also in your CLIs');
   });
 });

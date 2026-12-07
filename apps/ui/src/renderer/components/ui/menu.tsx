@@ -599,7 +599,7 @@ export function Menu({
     if (open) {
       setQuery('');
       setHighlight(0);
-      (searchRef.current ?? panelRef.current)?.focus();
+      (searchRef.current ?? panelRef.current)?.focus({ preventScroll: true });
     } else {
       setSubmenuFor(null);
     }
@@ -1135,7 +1135,7 @@ export function Menu({
             setSubmenuFor(null);
             // The child held focus, so without this the arrow keys would have
             // nothing listening once it unmounts.
-            panelRef.current?.focus();
+            panelRef.current?.focus({ preventScroll: true });
           }}
         />
       ) : null}

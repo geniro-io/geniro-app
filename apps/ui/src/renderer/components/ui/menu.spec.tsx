@@ -448,6 +448,20 @@ describe('Menu', () => {
     expect(rows(el)[0]!.className).toContain('bg-accent');
   });
 
+  it('moves focus into the panel on open without scrolling any ancestor', () => {
+    const focus = vi.spyOn(HTMLElement.prototype, 'focus');
+    try {
+      const el = open();
+
+      expect(focus).toHaveBeenCalledWith({ preventScroll: true });
+      expect(document.activeElement).toBe(
+        el.querySelector('[data-slot="menu-panel"]'),
+      );
+    } finally {
+      focus.mockRestore();
+    }
+  });
+
   it('lets a caller in a narrow container pin the width instead', () => {
     // The chat sidebar's own override — measured at 260px, a menu sized by its
     // longest row came out 257px inside a 235px slot and was clipped by the
@@ -590,6 +604,20 @@ describe('Menu — the second level', () => {
       );
     });
   }
+
+  it('moves focus back to the panel without scrolling when its second level closes', () => {
+    const el = open(AXES);
+    openAxis(el);
+    const focus = vi.spyOn(HTMLElement.prototype, 'focus');
+    try {
+      pressInSubmenu(el, 'ArrowLeft');
+
+      expect(listboxes(el)).toHaveLength(1);
+      expect(focus).toHaveBeenCalledWith({ preventScroll: true });
+    } finally {
+      focus.mockRestore();
+    }
+  });
 
   it('advertises the panel behind an axis row instead of marking it chosen', () => {
     // A row that OPENS a level is a heading with a value on it, not a choice —

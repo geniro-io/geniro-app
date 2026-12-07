@@ -12,7 +12,7 @@ export const PICKER_ROW_CLASS = 'h-menu-item max-sm:h-[44px]';
 
 /** One option of a picker: an hour, a minute or a day. */
 export const PICKER_CELL_CLASS = cn(
-  'relative flex w-full shrink-0 cursor-pointer items-center justify-center rounded-lg text-[13px] tabular-nums text-foreground transition-colors duration-fast ease-standard is-hover:bg-accent focus-outline max-sm:text-[15px]',
+  'relative flex w-full shrink-0 cursor-pointer items-center justify-center rounded-lg text-[13px] tabular-nums text-foreground transition-colors duration-fast ease-standard is-hover:bg-accent focus-outline-inset max-sm:text-[15px]',
   PICKER_ROW_CLASS,
 );
 

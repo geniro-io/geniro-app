@@ -219,6 +219,16 @@
   }
 }
 
+/* The ring drawn inside the box, for an element its scroll container would clip. */
+@utility focus-outline-inset {
+  outline: none;
+  &:focus-visible,
+  &[data-preview='focus'] {
+    outline: 2px solid var(--ring);
+    outline-offset: -2px;
+  }
+}
+
 /*
  * A field's focus: the inset edge thickens to 1.5px of the secondary text. An
  * inset shadow rather than a border, so the box never changes size.

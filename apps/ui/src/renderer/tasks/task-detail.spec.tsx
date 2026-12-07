@@ -788,6 +788,19 @@ describe('status', () => {
       expect(buttonNamed(el, 'Use project agent')).toBeUndefined();
     });
 
+    it.each([
+      [{ agentKind: null, teamSlug: null }, 'from the project'],
+      [{ agentKind: 'claude' as const, teamSlug: null }, 'partly from the project'],
+      [{ agentKind: 'cursor-agent' as const, teamSlug: null }, 'set on this task'],
+    ])('captions the run configuration of %o as %s', (own, hint) => {
+      const el = detailWith({ projectTarget: 'claude', task: own });
+      const caption = [...el.querySelectorAll('h3')].find(
+        (node) => node.textContent === 'Runs as',
+      )?.parentElement;
+
+      expect(caption?.textContent).toBe(`Runs as${hint}`);
+    });
+
     it('names a team by its NAME rather than the slug on the wire', () => {
       const el = detailWith({
         task: { agentKind: null, teamSlug: 'dev-team' },

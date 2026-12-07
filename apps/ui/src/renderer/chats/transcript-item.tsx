@@ -30,6 +30,7 @@ import {
   WorkingRow,
 } from './live-row';
 import { MarkdownContent, MESSAGE_TEXT_CLASS } from './markdown-content';
+import { isMcpNotesRow, McpNotesRow } from './mcp-notes-row';
 import { MessageAttachments } from './message-attachments';
 import { MessageBubble } from './message-bubble';
 import { readMilestonePayload } from './milestone-payload';
@@ -550,6 +551,9 @@ export const TranscriptItem = memo(function TranscriptItem({
       const settingsNotice = readSettingsNoticeRow(item.payload);
       if (settingsNotice !== null) {
         return <SettingsNoticeCard row={settingsNotice} />;
+      }
+      if (isMcpNotesRow(item.payload)) {
+        return <McpNotesRow message={message} />;
       }
       // Anything between this thread and another one: one card, not the
       // sentence the daemon wrote for it.

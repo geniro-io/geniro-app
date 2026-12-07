@@ -47,6 +47,7 @@ import {
   useOwnLiveValue,
   useSettledLiveValue,
 } from '../components/live-value';
+import type { CliCopy } from '../components/mcp-section';
 import { MemberAvatar } from '../components/member-avatar';
 import { MemberRow } from '../components/member-row';
 import { keepIfSame } from '../components/same-read';
@@ -108,6 +109,7 @@ import {
 } from './member-validate';
 import {
   allowListCapabilityOf,
+  copyRequestOf,
   memberRegistryOf,
   nextMcpDisabled,
   nodeMcpHint,
@@ -1376,6 +1378,17 @@ export function Teams({
       void login.startMcp({ kind: agent, server, configDir });
     }
   };
+  const connectorPrefixOf = (agent: CliKind): string | null =>
+    allowListCapabilityOf(capabilities?.mcpAllowLists, agent)
+      ?.accountConnectorPrefix ?? null;
+  const writeMemberCopy = (copy: CliCopy, on: boolean): void => {
+    if (apis === null) {
+      return;
+    }
+    void apis.mcpRegistry
+      .setMcpRegistryServerCopy(copyRequestOf(copy, on))
+      .catch((err: unknown) => setError(describeDaemonError(err)));
+  };
   const poolMcpWindowOf = (problem: MemberProblem): McpWindowParts => {
     const member = members.find((entry) => entry.id === problem.memberId);
     const pool = member?.pool ?? [];
@@ -1396,6 +1409,9 @@ export function Teams({
         agent: entry.agent,
         state: memberRegistryState,
         disabled: entry.mcpRegistryDisabled,
+        profile: entry.configDir ?? null,
+        connectorPrefix: connectorPrefixOf(entry.agent),
+        onSetCopy: writeMemberCopy,
         onSetEnabled: (id, enabled) =>
           writeEntry({
             mcpRegistryDisabled: nextMcpDisabled(
@@ -2091,6 +2107,9 @@ export function Teams({
               agent: selected.agent,
               state: memberRegistryState,
               disabled: selected.mcpRegistryDisabled,
+              profile: selected.configDir ?? null,
+              connectorPrefix: connectorPrefixOf(selected.agent),
+              onSetCopy: writeMemberCopy,
               onSetEnabled: (id, enabled) =>
                 patchSelected({
                   mcpRegistryDisabled: nextMcpDisabled(

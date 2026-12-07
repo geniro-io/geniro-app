@@ -722,7 +722,7 @@ describe('the Folder row', () => {
     expect(trigger.getAttribute('aria-expanded')).toBe('false');
   });
 
-  it('browses for a profile folder without a starting folder, and saves the one picked', async () => {
+  it('opens the profile browser inside the profile the card names, and saves the one picked', async () => {
     const pickProjectFolder = vi.fn(async () => '/Users/me/.claude-picked');
     window.geniro = createPreloadStub({ pickProjectFolder });
     const { onChange } = renderRunConfig({
@@ -740,7 +740,7 @@ describe('the Folder row', () => {
     press(valueRow('Choose config directory…'));
     await flush();
 
-    expect(pickProjectFolder).toHaveBeenCalledWith();
+    expect(pickProjectFolder).toHaveBeenCalledWith('/Users/me/.claude-lab');
     expect(onChange).toHaveBeenCalledWith({
       configDir: '/Users/me/.claude-picked',
     });

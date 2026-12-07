@@ -109,7 +109,7 @@ export function ChoiceModelSettings<T extends AgentModelChoice>({
   const patch = (next: Partial<AgentModelChoice>): void =>
     onChange({ ...value, ...next });
   const pickConfigDir = async (): Promise<void> => {
-    const chosen = await window.geniro.pickProjectFolder();
+    const chosen = await window.geniro.pickProjectFolder(configDir ?? undefined);
     if (chosen) {
       patch({ configDir: chosen });
     }

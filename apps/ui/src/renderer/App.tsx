@@ -503,9 +503,9 @@ export function App(): React.JSX.Element {
   const [practiceQueued, setPracticeQueued] = useState(false);
   const [offerOpen, setOfferOpen] = useState(false);
   const offerChecked = useRef(false);
-  const [offerSettled, setOfferSettled] = useState(false);
   const [migrationOpen, setMigrationOpen] = useState(false);
   const migrationChecked = useRef(false);
+  const [migrationSettled, setMigrationSettled] = useState(false);
 
   useEffect(() => {
     if (
@@ -624,45 +624,16 @@ export function App(): React.JSX.Element {
       .finally(() => setGuideSettled(true));
   }, [whatsNew.settled, phase]);
 
-  // A profile that finished onboarding before the practice existed is offered
-  // it once, on the computer, after What's new and the guide have had their turn.
-  useEffect(() => {
-    if (
-      offerChecked.current ||
-      remote ||
-      phase !== 'ready' ||
-      !guideSettled ||
-      guideOpen
-    ) {
-      return;
-    }
-    offerChecked.current = true;
-    void window.geniro
-      .getSettings()
-      .then((settings) => {
-        if (
-          settings.onboardingComplete &&
-          !settings.practice.offerShown &&
-          settings.practice.startedAt === null
-        ) {
-          setOfferOpen(true);
-        }
-      })
-      .catch(() => undefined)
-      .finally(() => setOfferSettled(true));
-  }, [remote, phase, guideSettled, guideOpen]);
-
   // The CLIs' MCP servers are offered for a move once, on the computer, after
-  // What's new, the guide and the practice offer have had their turn, and only
-  // when there is something to move.
+  // What's new and the guide have had their turn, and only when there is
+  // something to move.
   useEffect(() => {
     if (
       migrationChecked.current ||
       remote ||
       phase !== 'ready' ||
       apis === null ||
-      !offerSettled ||
-      offerOpen ||
+      !guideSettled ||
       guideOpen
     ) {
       return;
@@ -678,8 +649,37 @@ export function App(): React.JSX.Element {
           setMigrationOpen(true);
         }
       })
+      .catch(() => undefined)
+      .finally(() => setMigrationSettled(true));
+  }, [remote, phase, apis, guideSettled, guideOpen]);
+
+  // A profile that finished onboarding before the practice existed is offered
+  // it once, on the computer, after What's new, the guide and the MCP move
+  // have had their turn.
+  useEffect(() => {
+    if (
+      offerChecked.current ||
+      remote ||
+      phase !== 'ready' ||
+      !migrationSettled ||
+      migrationOpen
+    ) {
+      return;
+    }
+    offerChecked.current = true;
+    void window.geniro
+      .getSettings()
+      .then((settings) => {
+        if (
+          settings.onboardingComplete &&
+          !settings.practice.offerShown &&
+          settings.practice.startedAt === null
+        ) {
+          setOfferOpen(true);
+        }
+      })
       .catch(() => undefined);
-  }, [remote, phase, apis, offerSettled, offerOpen, guideOpen]);
+  }, [remote, phase, migrationSettled, migrationOpen]);
 
   const closeMigration = useLatestCallback((): void => {
     setMigrationOpen(false);

@@ -1448,6 +1448,48 @@ describe('App — the Geniro guide', () => {
       expect(popup()).toBe(true);
     });
 
+    it('opens after the guide while the practice offer is unanswered, and the offer waits until it closes', async () => {
+      daemonWith([aServer]);
+      const offer = (): HTMLElement | null =>
+        container.querySelector<HTMLElement>('[data-slot="practice-offer"]');
+      await bootReady({
+        ...settled,
+        featureGuideShown: false,
+        practice: {
+          ...DEFAULT_SETTINGS.practice,
+          offerShown: false,
+          startedAt: null,
+        },
+      });
+      await flush();
+      expect(popup()).toBe(false);
+      const closeGuide = [...document.querySelectorAll('button')].find(
+        (button) => button.textContent?.trim() === 'Close guide',
+      );
+      expect(closeGuide).toBeDefined();
+
+      await act(async () => {
+        closeGuide?.click();
+      });
+      await flush();
+      await flush();
+
+      expect(popup()).toBe(true);
+      expect(offer()).toBeNull();
+
+      const notNow = [...document.querySelectorAll('button')].find(
+        (button) => button.textContent?.trim() === 'Not now',
+      );
+      await act(async () => {
+        notNow?.click();
+      });
+      await flush();
+      await flush();
+
+      expect(popup()).toBe(false);
+      expect(offer()).not.toBeNull();
+    });
+
     it('stays shut once it has been offered', async () => {
       const daemon = daemonWith([aServer]);
       await bootReady({ ...settled, mcpMigrationOffered: true });

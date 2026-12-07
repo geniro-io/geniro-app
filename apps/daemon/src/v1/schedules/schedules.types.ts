@@ -78,6 +78,7 @@ export const ScheduleTargetSchema = z
     teamSlug: z.string().min(1).nullable(),
     model: z.string().min(1).nullable(),
     effort: z.string().min(1).nullable(),
+    contextWindow: z.string().min(1).nullable(),
     modelParameters: z.record(z.string(), z.string()),
     approval: ChatApprovalModeSchema.nullable(),
     configDir: z.string().min(1).nullable(),

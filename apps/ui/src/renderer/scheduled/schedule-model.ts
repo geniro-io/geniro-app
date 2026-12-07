@@ -302,6 +302,7 @@ const PROJECT_DEFAULT: ScheduleTarget = {
   teamSlug: null,
   model: null,
   effort: null,
+  contextWindow: null,
   modelParameters: {},
   approval: ChatApprovalMode.Auto,
   configDir: null,

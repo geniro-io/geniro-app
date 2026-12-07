@@ -11,15 +11,12 @@ import {
   ApprovalModeSelect,
   PLAN_WITHHELD,
 } from '../chats/approval-mode-select';
-import { teamSlugOf } from '../chats/composer-values';
-import { ConfigDirSelect } from '../chats/config-dir-select';
-import { shortenPath } from '../chats/directory-select';
-import { EffortSelect } from '../chats/effort-select';
 import {
-  ModelParameterSelect,
-  withModelParameter,
-} from '../chats/model-parameter-select';
-import { ModelSelect } from '../chats/model-select';
+  changedChoice,
+  ChoiceModelSettings,
+} from '../chats/choice-model-settings';
+import { teamSlugOf } from '../chats/composer-values';
+import { shortenPath } from '../chats/directory-select';
 import { TargetSelect, type TargetTeam } from '../chats/target-select';
 import { HoverPopover } from '../components/hover-popover';
 import { InheritedTag } from '../components/inherited-tag';
@@ -30,6 +27,7 @@ import { Popover } from '../components/ui/popover';
 import { Select } from '../components/ui/select';
 import { cn } from '../components/ui/utils';
 import type { DaemonApis } from '../daemon-api';
+import { useSharedCapabilities } from '../use-capabilities';
 import { dueDateView } from './due-date';
 import { LabelEditor } from './label-editor';
 import { PriorityGlyph } from './priority-glyph';
@@ -622,33 +620,25 @@ export function TaskRunConfigRows({
     effectiveTarget === null || teamSlugOf(effectiveTarget) !== null
       ? null
       : (effectiveTarget as CliKind);
-  const {
-    models,
-    modelsLoading,
-    efforts,
-    effortsLoading,
-    modelParameters,
-    modelParametersLoading,
-    approvalModes,
-    approvalModesLoading,
-    approvalCapability,
-    configDirUnavailableReason,
-  } = useRunConfigVocabulary({
-    agentsApi,
-    capabilitiesApi,
-    agentKind,
-    model: value.model ?? inherited?.model ?? null,
-    configDir: value.configDir,
-  });
+  const { approvalModes, approvalModesLoading, approvalCapability } =
+    useRunConfigVocabulary({ capabilitiesApi, agentKind });
+  const { capabilities, loading: capabilitiesLoading } =
+    useSharedCapabilities(capabilitiesApi);
   // Where this card's runs are cut from: its own folder, else the project's.
   const folder = value.folder ?? project.folder;
   // `resolveRunTarget`: a card's own model leaves the project's parameters behind.
   const inheritedParameters =
     value.model === null ? (inherited?.modelParameters ?? {}) : {};
-  const ownsParameters = Object.keys(value.modelParameters).length > 0;
-  const shownParameters = ownsParameters
-    ? value.modelParameters
-    : inheritedParameters;
+  const choice =
+    agentKind === null
+      ? null
+      : {
+          agent: agentKind,
+          model: value.model,
+          effort: value.effort,
+          modelParameters: value.modelParameters,
+          configDir: value.configDir,
+        };
 
   return (
     <>
@@ -727,64 +717,32 @@ export function TaskRunConfigRows({
           to be refused says the feature is broken, where its absence says
           the question does not arise. A graph's nodes each name their own
           model in the YAML. */}
-      {agentKind === null ? null : (
+      {choice === null ? null : (
         <>
           <PropertyRow name="Model">
-            <ModelSelect
-              agentKind={agentKind}
-              showIcon={false}
-              models={models}
-              value={value.model ?? inherited?.model ?? null}
-              loading={modelsLoading}
-              onChange={(model) => {
-                // A model belongs to the CLI that offered it, so changing it
-                // drops an effort level picked under the old one.
-                onChange({ model, effort: null, modelParameters: {} });
+            <ChoiceModelSettings
+              value={choice}
+              onChange={(next) => {
+                onChange(changedChoice(choice, next));
               }}
+              agentsApi={agentsApi}
+              capabilities={capabilities}
+              capabilitiesLoading={capabilitiesLoading}
+              recentConfigDirs={recentConfigDirs}
+              configProfiles={configProfiles}
+              offersContextWindow={false}
+              {...(inherited === null
+                ? {}
+                : {
+                    inherited: {
+                      label: 'project default',
+                      model: inherited.model,
+                      effort: inherited.effort,
+                      parameterValues: inheritedParameters,
+                    },
+                  })}
             />
           </PropertyRow>
-
-          {effortsLoading ? (
-            <PropertyRow name="Effort">
-              <LoadingChip noun="effort levels" />
-            </PropertyRow>
-          ) : efforts.length === 0 ? null : (
-            <PropertyRow name="Effort">
-              <EffortSelect
-                efforts={efforts}
-                showIcon={false}
-                value={value.effort ?? inherited?.effort ?? null}
-                onChange={(effort) => {
-                  onChange({ effort });
-                }}
-              />
-            </PropertyRow>
-          )}
-
-          {modelParametersLoading ? (
-            <PropertyRow name="Model settings">
-              <LoadingChip noun="model settings" />
-            </PropertyRow>
-          ) : (
-            modelParameters.map((parameter) => (
-              <PropertyRow key={parameter.id} name={parameter.label}>
-                <ModelParameterSelect
-                  parameter={parameter}
-                  showAxisName={false}
-                  value={shownParameters[parameter.id] ?? null}
-                  onChange={(next) => {
-                    onChange({
-                      modelParameters: withModelParameter(
-                        shownParameters,
-                        parameter.id,
-                        next,
-                      ),
-                    });
-                  }}
-                />
-              </PropertyRow>
-            ))
-          )}
 
           {approvalModesLoading ? (
             <PropertyRow name="Approval">
@@ -807,36 +765,6 @@ export function TaskRunConfigRows({
             </PropertyRow>
           )}
 
-          {/* The config directory a card's run uses — which ACCOUNT this
-              CLI runs as. WITHHELD entirely (never disabled) for a CLI with
-              no such mechanism, the same rule the effort row follows for
-              cursor, and left unread as no row at all while the capability
-              probe has not answered — `ConfigDirSelect`'s own rule. */}
-          {configDirUnavailableReason === null ? (
-            <PropertyRow name="Profile">
-              <ConfigDirSelect
-                configDir={value.configDir}
-                recentConfigDirs={[...(recentConfigDirs[agentKind] ?? [])]}
-                configProfiles={configProfiles.filter(
-                  (profile) => profile.agent === agentKind,
-                )}
-                unavailableReason={configDirUnavailableReason}
-                ariaLabel="Config directory for this task"
-                onChange={(configDir) => {
-                  onChange({ configDir });
-                }}
-                onBrowse={() => {
-                  void window.geniro
-                    .pickProjectFolder(value.configDir ?? undefined)
-                    .then((chosen) => {
-                      if (chosen) {
-                        onChange({ configDir: chosen });
-                      }
-                    });
-                }}
-              />
-            </PropertyRow>
-          ) : null}
         </>
       )}
 

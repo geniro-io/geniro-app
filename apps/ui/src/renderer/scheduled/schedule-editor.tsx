@@ -1,4 +1,3 @@
-import { RotateCcw } from 'lucide-react';
 import { useMemo, useState } from 'react';
 
 import type {
@@ -102,6 +101,7 @@ function retarget(
     ...targetPatch(next),
     model: null,
     effort: null,
+    contextWindow: null,
     modelParameters: {},
     configDir: null,
   };
@@ -119,6 +119,7 @@ function choiceOf(target: ScheduleTarget, agent: AgentKind): AgentModelChoice {
     agent,
     model: target.model,
     effort: target.effort,
+    contextWindow: target.contextWindow,
     modelParameters: target.modelParameters,
     configDir: target.configDir,
   };
@@ -395,7 +396,6 @@ function ScheduleRunsAs({
   projects: readonly ScheduleProjectOption[];
   approvalModesOf: ApprovalModesOf;
 }): React.JSX.Element {
-  const phone = useNarrowViewport();
   const stored = useLiveValueFact(draft, (current) => current.target);
   const target = targetOf(stored);
   const agent = stored.teamSlug === null ? stored.agentKind : null;
@@ -430,6 +430,7 @@ function ScheduleRunsAs({
                   ...current.target,
                   model: next.model,
                   effort: next.effort,
+                  contextWindow: next.contextWindow ?? null,
                   modelParameters: next.modelParameters,
                   configDir: next.configDir,
                 },
@@ -440,24 +441,14 @@ function ScheduleRunsAs({
             capabilitiesLoading={capabilitiesLoading}
             recentConfigDirs={settings.recentConfigDirs}
             configProfiles={settings.configProfiles}
-            offersContextWindow={false}
           />
         )}
-        {target === null ? null : phone ? (
-          <Button
-            type="button"
-            variant="ghost"
-            size="icon"
-            aria-label="Use project default"
-            title="Use project default"
-            onClick={() => pick(null)}>
-            <RotateCcw aria-hidden="true" />
-          </Button>
-        ) : (
+        {target === null ? null : (
           <Button
             type="button"
             variant="ghost"
             size="sm"
+            className="shrink-0 whitespace-nowrap"
             onClick={() => pick(null)}>
             Use project default
           </Button>

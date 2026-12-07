@@ -113,6 +113,27 @@ describe('SchedulesService (in-memory sqlite)', () => {
       expect(wire.target.agentKind).toBe('claude');
     });
 
+    it('stores the context window the target names and reads it back', async () => {
+      const wire = await h.schedules.create(
+        input({
+          target: { agentKind: 'codex', model: 'gpt-5', contextWindow: '1m' },
+        }),
+      );
+
+      expect(wire.target).toMatchObject({
+        agentKind: 'codex',
+        model: 'gpt-5',
+        contextWindow: '1m',
+      });
+      expect((await h.schedules.read(wire.id)).target.contextWindow).toBe('1m');
+    });
+
+    it('leaves the context window empty when the target names none', async () => {
+      const wire = await h.schedules.create(input());
+
+      expect(wire.target.contextWindow).toBeNull();
+    });
+
     it('starts an hourly series today and steps on from its start time', async () => {
       const wire = await h.schedules.create(input({ repeat: everyFive }));
 

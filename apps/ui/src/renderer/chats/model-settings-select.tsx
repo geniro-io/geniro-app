@@ -221,7 +221,22 @@ export interface ModelSettingsSelectProps {
   settingsLoading?: boolean;
   /** A turn is running — these picks land on the NEXT one. */
   nextTurnOnly?: boolean;
+  /**
+   * What an unset axis takes from a level above, for a surface whose values
+   * inherit (a board card from its project). An unset axis states the inherited
+   * value, and its default row reads `label` instead of the CLI's default.
+   */
+  inherited?: InheritedModelSettings;
   className?: string;
+}
+
+/** The level an unset axis inherits from, and what it holds. */
+export interface InheritedModelSettings {
+  /** The default row's words, e.g. "project default". */
+  label: string;
+  model: string | null;
+  effort: string | null;
+  parameterValues: Record<string, string>;
 }
 
 /**
@@ -251,7 +266,14 @@ export function modelSettingsRows(p: ModelSettingsSelectProps): MenuItem[] {
     onConfigDirChange,
     onBrowseConfigDir,
     settingsLoading = false,
+    inherited,
   } = p;
+  const inheritedLabel = (
+    options: readonly { id: string; label: string }[],
+    id: string | null | undefined,
+    fallback: string,
+  ): string =>
+    id === null || id === undefined ? fallback : optionLabel(options, id);
   /**
    * One AXIS as a first-level row: its name, where it stands, and its values
    * behind it. Null when the model offers nothing to choose in it.
@@ -508,7 +530,10 @@ export function modelSettingsRows(p: ModelSettingsSelectProps): MenuItem[] {
     value: 'axis:model:',
     icon: <Sparkles />,
     label: 'Model',
-    hint: model === null ? 'default' : optionLabel(models, model),
+    hint:
+      model === null
+        ? inheritedLabel(models, inherited?.model, 'default')
+        : optionLabel(models, model),
     submenuSearchPlaceholder: 'Search models…',
     submenu: [
       {
@@ -525,7 +550,7 @@ export function modelSettingsRows(p: ModelSettingsSelectProps): MenuItem[] {
             })),
           {
             value: encode(MODEL, DEFAULT),
-            label: 'default model',
+            label: inherited?.label ?? 'default model',
             checked: model === null,
           },
         ],
@@ -559,8 +584,8 @@ export function modelSettingsRows(p: ModelSettingsSelectProps): MenuItem[] {
       EFFORT,
       efforts,
       effort,
-      'default effort',
-      'default',
+      inherited?.label ?? 'default effort',
+      inheritedLabel(efforts, inherited?.effort, 'default'),
       // The one axis with a CLI-wide union to fall back on: with no model
       // chosen the daemon answers with it AND still honours a stored level
       // outside it, since the union is not a superset by construction (cursor
@@ -609,9 +634,13 @@ export function modelSettingsRows(p: ModelSettingsSelectProps): MenuItem[] {
         PARAMETER,
         parameter.values,
         parameterValues[parameter.id] ?? null,
-        'model default',
-        parameter.values.find((v) => v.id === parameter.current)?.label ??
-          'default',
+        inherited?.label ?? 'model default',
+        inheritedLabel(
+          parameter.values,
+          inherited?.parameterValues[parameter.id],
+          parameter.values.find((v) => v.id === parameter.current)?.label ??
+            'default',
+        ),
         // Which ids exist at all is this model's answer, so a stored value
         // outside its list is refused rather than merely unlisted.
         true,
@@ -766,6 +795,7 @@ export function ModelSettingsSelect(
     loading = false,
     settingsLoading = false,
     nextTurnOnly = false,
+    inherited,
   } = props;
   /**
    * The named profiles by VALUE — what a row reads off each one — so the memo
@@ -785,6 +815,7 @@ export function ModelSettingsSelect(
    * streamed delta. Keyed here so neither rebuilds the rows.
    */
   const recentsKey = JSON.stringify(recentConfigDirs);
+  const inheritedKey = JSON.stringify(inherited ?? null);
   // Memoized, and ABOVE the readout return below rather than beside the render
   // it feeds: a hook cannot sit after a conditional return. The rows are ~40
   // objects plus a JSX icon per axis, rebuilt on every render of a component
@@ -821,6 +852,7 @@ export function ModelSettingsSelect(
       approvalCapability,
       approval,
       withheld,
+      inheritedKey,
     ],
   );
   // Every row here opens a second level, and a phone's select sheet lists only
@@ -845,7 +877,11 @@ export function ModelSettingsSelect(
 
   const pick = (next: string): void => modelSettingsPick(props, next);
   const triggerLabel =
-    model === null ? 'default model' : optionLabel(models, model);
+    model !== null
+      ? optionLabel(models, model)
+      : inherited?.model
+        ? optionLabel(models, inherited.model)
+        : 'default model';
   const title = nextTurnOnly
     ? 'Model and its settings — apply to your next message'
     : 'Model and its settings';

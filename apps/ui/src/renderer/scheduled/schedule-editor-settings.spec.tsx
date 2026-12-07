@@ -51,6 +51,7 @@ function aSchedule(over: Partial<Schedule> = {}): Schedule {
       teamSlug: null,
       model: null,
       effort: null,
+      contextWindow: null,
       modelParameters: {},
       approval: 'auto',
       configDir: null,

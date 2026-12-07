@@ -58,6 +58,7 @@ function targetOfInput(input: CreateScheduleInput['target']): ScheduleTarget {
     teamSlug: input?.teamSlug ?? null,
     model: input?.model ?? null,
     effort: input?.effort ?? null,
+    contextWindow: input?.contextWindow ?? null,
     modelParameters: input?.modelParameters ?? {},
     approval: input?.approval ?? 'auto',
     configDir: input?.configDir ?? null,
@@ -70,6 +71,7 @@ export function targetOf(row: Schedule): ScheduleTarget {
     teamSlug: row.teamSlug,
     model: row.model,
     effort: row.effort,
+    contextWindow: row.contextWindow,
     modelParameters: readModelParameters(row.modelParameters),
     approval: row.approval,
     configDir: row.configDir,
@@ -433,6 +435,7 @@ export class SchedulesService implements OnModuleInit {
     row.teamSlug = target.teamSlug;
     row.model = target.model;
     row.effort = target.effort;
+    row.contextWindow = target.contextWindow;
     row.modelParameters =
       Object.keys(target.modelParameters).length === 0
         ? null

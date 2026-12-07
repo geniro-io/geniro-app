@@ -219,10 +219,8 @@ export function Knowledge({
     [loadDocument, fail],
   );
 
-  const dirty = useLiveValueFact(
-    form,
-    (value) => mode !== 'read' && !sameForm(value, startForm.current),
-  );
+  const hasUnsavedEdits = (): boolean =>
+    mode !== 'read' && !sameForm(form.get(), startForm.current);
   const formPlace = useLiveValueFact(form, (value) => value.place);
 
   const openRow = useLatestCallback(
@@ -231,13 +229,13 @@ export function Knowledge({
         setListForced(false);
         void openDocument(head.id);
       };
-      if (dirty) {
+      if (hasUnsavedEdits()) {
         setLeaving(() => go);
       } else {
         go();
       }
     },
-    [dirty, openDocument],
+    [openDocument],
   );
 
   useEffect(() => {
@@ -324,7 +322,7 @@ export function Knowledge({
       startForm.current = next;
       setMode('new');
     };
-    if (dirty) {
+    if (hasUnsavedEdits()) {
       setLeaving(() => begin);
     } else {
       begin();

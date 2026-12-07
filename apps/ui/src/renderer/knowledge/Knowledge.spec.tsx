@@ -1346,6 +1346,36 @@ describe('Knowledge — editing in the pane', () => {
     await press(dialog(), 'Discard');
     expect(knowledgeApi.readKnowledge).toHaveBeenCalledWith({ id: 'd2' });
   });
+
+  it('asks before a row replaces a new document after its first key', async () => {
+    const el = await mount();
+    await press(el, 'New document');
+    await type(
+      pane(el).querySelector<HTMLTextAreaElement>('textarea[id$="-body"]')!,
+      'x',
+    );
+    knowledgeApi.readKnowledge.mockClear();
+    await openRow(el);
+
+    expect(dialog().textContent).toContain(
+      'Your edits to this document are lost.',
+    );
+    expect(knowledgeApi.readKnowledge).not.toHaveBeenCalled();
+    await press(dialog(), 'Cancel');
+    expect(
+      pane(el).querySelector<HTMLTextAreaElement>('textarea[id$="-body"]')
+        ?.value,
+    ).toBe('x');
+  });
+
+  it('leaves for another row at once when nothing was typed', async () => {
+    const el = await mount();
+    await press(el, 'New document');
+    await openRow(el);
+
+    expect(document.querySelector('[role="dialog"]')).toBeNull();
+    expect(knowledgeApi.readKnowledge).toHaveBeenCalledWith({ id: 'd1' });
+  });
 });
 
 describe('Knowledge — a new document', () => {
@@ -1439,10 +1469,9 @@ describe('Knowledge — typing redraws the field, not the screen', () => {
     const title = pane(el).querySelector<HTMLInputElement>(
       'input[id$="-title"]',
     )!;
-    await type(title, 'M');
     const before = renders.editHead;
 
-    for (const value of ['My', 'My G', 'My Gu']) {
+    for (const value of ['M', 'My', 'My G', 'My Gu']) {
       await type(title, value);
     }
 
@@ -1477,10 +1506,9 @@ describe('Knowledge — typing redraws the field, not the screen', () => {
       'textarea[id$="-body"]',
     )!;
     const text = body.value;
-    await type(body, `${text}a`);
     const before = renders.editHead;
 
-    for (const suffix of ['ab', 'abc']) {
+    for (const suffix of ['a', 'ab', 'abc']) {
       await type(body, `${text}${suffix}`);
     }
 

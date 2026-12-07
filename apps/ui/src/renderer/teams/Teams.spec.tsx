@@ -3592,6 +3592,32 @@ describe('Teams — a save over a file changed outside the builder', () => {
     );
   });
 
+  it('shows the reloaded team as saved, not as Not saved', async () => {
+    saveTeam.mockImplementation(async () => {
+      throw new Error(
+        'daemon PUT /v1/teams/dev-team failed (409): {"code":"TEAM_CHANGED","message":"changed since this copy was read"}',
+      );
+    });
+    await openBuilder();
+
+    await edit();
+    await wait(900);
+    expect(
+      container
+        .querySelector('[data-slot="save-state"]')
+        ?.getAttribute('data-state'),
+    ).toBe('changed-elsewhere');
+
+    await press('Reload');
+
+    expect(
+      container
+        .querySelector('[data-slot="save-state"]')
+        ?.getAttribute('data-state'),
+    ).toBe('saved');
+    expect(statusLine()).not.toContain('Not saved');
+  });
+
   it('quotes the version its own last save returned on the next save', async () => {
     await openBuilder();
 

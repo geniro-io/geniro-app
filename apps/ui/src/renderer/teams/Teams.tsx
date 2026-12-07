@@ -87,6 +87,12 @@ import {
   MembersCountLine,
   MemberSizeLabel,
 } from './live-instruction-sizes';
+import {
+  LiveTeamPart,
+  memberIdentitiesOf,
+  memberIdentityOf,
+  memberNamesOf,
+} from './live-team-part';
 import { MemberMcpRow } from './member-mcp-row';
 import { MemberMeta } from './member-meta';
 import { MemberModelGroup } from './member-model-group';
@@ -214,9 +220,9 @@ function snapshotOf(team: Team | null): string {
 const drawnFacts = new WeakMap<Team, string>();
 /**
  * What the page draws of a team: all of it but the texts only their own fields
- * draw — a member's instructions and character, a block's text — plus every
- * refusal they raise. A commit of typed text redraws the page only when it
- * changes one of these.
+ * or parts draw — a member's name, role, instructions and character, a block's
+ * text — plus every refusal they raise. A commit of typed text redraws the page
+ * only when it changes one of these.
  */
 function drawnFactsOf(team: Team | null): string {
   if (team === null) {
@@ -230,6 +236,8 @@ function drawnFactsOf(team: Team | null): string {
         ...team,
         members: team.members.map((member) => ({
           ...member,
+          name: undefined,
+          role: undefined,
           instructions: undefined,
           character: undefined,
         })),
@@ -1508,7 +1516,6 @@ export function Teams({
     );
   }
 
-  const labels = memberLabels(members);
   const agentLabelOf = (agent: AgentKind): string =>
     agentDisplayName(capabilities?.agents ?? [], agent);
   const selectedIssues = (field: MemberField): string[] =>
@@ -1522,11 +1529,6 @@ export function Teams({
     ...problems.stageFields.map((issue) => issue.message),
   ];
   const stages = team.stages ?? [];
-  const journeyMembers = members.map((member) => ({
-    id: member.id,
-    name: labels.get(member.id) ?? member.id,
-    avatar: member.avatar,
-  }));
   const handlerKnown =
     handlerId !== null && members.some((member) => member.id === handlerId)
       ? handlerId
@@ -1545,43 +1547,46 @@ export function Teams({
       teamHealth.health?.members.find((entry) => entry.memberId === memberId),
       signIn.get(memberId) ?? [],
     );
-  const problemMemberOf = (member: TeamMember): TeamProblemMember => ({
-    id: member.id,
-    name: labels.get(member.id) ?? member.id,
-    avatar: member.avatar,
-  });
-  const teamProblems: TeamProblem[] = [
-    ...members.flatMap((member): TeamProblem[] => {
-      const issues = problems.members.get(member.id) ?? [];
-      return issues.length === 0
-        ? []
-        : [
-            {
-              key: `member:${member.id}`,
-              members: [problemMemberOf(member)],
-              message: issues[0]!.message,
-              level: 'error',
-              fix: { label: 'Fix', run: () => openMember(member.id) },
-            },
-          ];
-    }),
-    ...groupMemberFindings(
-      members.flatMap((member) =>
-        setupProblemsOf(member.id).map((problem) => ({
-          member: problemMemberOf(member),
-          problem,
-        })),
+  const teamProblemsOf = (live: readonly TeamMember[]): TeamProblem[] => {
+    const labels = memberLabels(live);
+    const problemMemberOf = (member: TeamMember): TeamProblemMember => ({
+      id: member.id,
+      name: labels.get(member.id) ?? member.id,
+      avatar: member.avatar,
+    });
+    return [
+      ...live.flatMap((member): TeamProblem[] => {
+        const issues = problems.members.get(member.id) ?? [];
+        return issues.length === 0
+          ? []
+          : [
+              {
+                key: `member:${member.id}`,
+                members: [problemMemberOf(member)],
+                message: issues[0]!.message,
+                level: 'error',
+                fix: { label: 'Fix', run: () => openMember(member.id) },
+              },
+            ];
+      }),
+      ...groupMemberFindings(
+        live.flatMap((member) =>
+          setupProblemsOf(member.id).map((problem) => ({
+            member: problemMemberOf(member),
+            problem,
+          })),
+        ),
+        agentLabelOf,
+        memberFixes.fixOf,
       ),
-      agentLabelOf,
-      memberFixes.fixOf,
-    ),
-    ...teamWideProblems.map((message): TeamProblem => ({
-      key: `team:${message}`,
-      members: [],
-      message,
-      level: 'error',
-    })),
-  ];
+      ...teamWideProblems.map((message): TeamProblem => ({
+        key: `team:${message}`,
+        members: [],
+        message,
+        level: 'error',
+      })),
+    ];
+  };
   const warningStageIds = new Set(
     problems.team.warnings.flatMap((issue) =>
       issue.stageId === undefined ? [] : [issue.stageId],
@@ -1758,75 +1763,80 @@ export function Teams({
             data-slot="team-members"
             className="overflow-hidden"
             aria-label="Members">
-            {members.map((member) => {
-              const issues = problems.members.get(member.id) ?? [];
-              const setup = setupProblemsOf(member.id);
-              const firstFix =
-                issues.length > 0
-                  ? 'Fix'
-                  : (setup
-                      .map((problem) => memberFixes.fixOf(problem)?.label)
-                      .find((label) => label !== undefined) ?? null);
-              const hasProblem = issues.length > 0 || setup.length > 0;
-              const blocking =
-                issues.length > 0 ||
-                setup.some((problem) => problem.level === 'error');
-              const poolSize = member.pool?.length ?? 0;
-              return (
-                <MemberRow
-                  key={member.id}
-                  label={`Open ${labels.get(member.id) ?? member.id}`}
-                  onOpen={() => openMember(member.id)}
-                  selected={selected?.id === member.id}
-                  avatar={
-                    <MemberAvatar
+            <LiveTeamPart store={teamStore} read={memberIdentitiesOf}>
+              {(open) => {
+                const labels = memberLabels(open.members);
+                return open.members.map((member) => {
+                  const issues = problems.members.get(member.id) ?? [];
+                  const setup = setupProblemsOf(member.id);
+                  const firstFix =
+                    issues.length > 0
+                      ? 'Fix'
+                      : (setup
+                          .map((problem) => memberFixes.fixOf(problem)?.label)
+                          .find((label) => label !== undefined) ?? null);
+                  const hasProblem = issues.length > 0 || setup.length > 0;
+                  const blocking =
+                    issues.length > 0 ||
+                    setup.some((problem) => problem.level === 'error');
+                  const poolSize = member.pool?.length ?? 0;
+                  return (
+                    <MemberRow
+                      key={member.id}
+                      label={`Open ${labels.get(member.id) ?? member.id}`}
+                      onOpen={() => openMember(member.id)}
+                      selected={selected?.id === member.id}
+                      avatar={
+                        <MemberAvatar
+                          name={labels.get(member.id) ?? member.id}
+                          avatar={member.avatar}
+                          colorKey={member.id}
+                          size={28}
+                        />
+                      }
                       name={labels.get(member.id) ?? member.id}
-                      avatar={member.avatar}
-                      colorKey={member.id}
-                      size={28}
+                      marks={
+                        <>
+                          {member.id === handlerKnown ? <LeadTag /> : null}
+                          {poolSize > 0 ? (
+                            <Tag>{`pool of ${poolSize + 1}`}</Tag>
+                          ) : null}
+                          {hasProblem ? (
+                            <WarnPill
+                              tone={blocking ? 'destructive' : 'attention'}
+                              className="h-[18px] text-[11px]/[16px]"
+                              icon={
+                                <TriangleAlert
+                                  aria-hidden="true"
+                                  className="size-[12px]"
+                                />
+                              }>
+                              <span className="max-sm:sr-only">
+                                {firstFix ?? 'Needs setup'}
+                              </span>
+                            </WarnPill>
+                          ) : null}
+                        </>
+                      }
+                      role={member.role}
+                      meta={
+                        <MemberMeta
+                          agentsApi={apis?.agents ?? null}
+                          agent={member.agent}
+                          model={member.model}
+                        />
+                      }
+                      sizeSlot={
+                        <MemberSizeLabel
+                          sizes={instructionSizes}
+                          memberId={member.id}
+                        />
+                      }
                     />
-                  }
-                  name={labels.get(member.id) ?? member.id}
-                  marks={
-                    <>
-                      {member.id === handlerKnown ? <LeadTag /> : null}
-                      {poolSize > 0 ? (
-                        <Tag>{`pool of ${poolSize + 1}`}</Tag>
-                      ) : null}
-                      {hasProblem ? (
-                        <WarnPill
-                          tone={blocking ? 'destructive' : 'attention'}
-                          className="h-[18px] text-[11px]/[16px]"
-                          icon={
-                            <TriangleAlert
-                              aria-hidden="true"
-                              className="size-[12px]"
-                            />
-                          }>
-                          <span className="max-sm:sr-only">
-                            {firstFix ?? 'Needs setup'}
-                          </span>
-                        </WarnPill>
-                      ) : null}
-                    </>
-                  }
-                  role={member.role}
-                  meta={
-                    <MemberMeta
-                      agentsApi={apis?.agents ?? null}
-                      agent={member.agent}
-                      model={member.model}
-                    />
-                  }
-                  sizeSlot={
-                    <MemberSizeLabel
-                      sizes={instructionSizes}
-                      memberId={member.id}
-                    />
-                  }
-                />
-              );
-            })}
+                  );
+                });
+              }}
+            </LiveTeamPart>
           </SettingsList>
         </SettingsGroup>
 
@@ -1834,28 +1844,45 @@ export function Teams({
           title="Stages"
           count={stages.length === 0 ? null : stages.length}>
           <div data-slot="team-stages" className="flex flex-col gap-[8px]">
-            <StageJourney
-              stages={stages}
-              members={journeyMembers}
-              triggerMemberId={handlerKnown}
-              warningStageIds={warningStageIds}
-              onPickTrigger={(memberId) =>
-                editTeam((current) => withTriggerMember(current, memberId))
-              }
-              onOpenStage={(stageId) =>
-                setStagesDialog({ stageId, add: false })
-              }
-              onAddStage={() => setStagesDialog({ stageId: null, add: true })}
-            />
-            {stages.length === 0 ? (
-              <p
-                data-slot="stages-empty"
-                className="m-0 type-description text-muted-foreground">
-                {handlerKnown === null
-                  ? 'Choose who takes your first message. Without stages, that member runs the whole job and calls the others when it needs them.'
-                  : `No stages yet — ${labels.get(handlerKnown) ?? handlerKnown} runs every job and calls the others when it needs them.`}
-              </p>
-            ) : null}
+            <LiveTeamPart store={teamStore} read={memberNamesOf}>
+              {(open) => {
+                const labels = memberLabels(open.members);
+                return (
+                  <>
+                    <StageJourney
+                      stages={stages}
+                      members={open.members.map((member) => ({
+                        id: member.id,
+                        name: labels.get(member.id) ?? member.id,
+                        avatar: member.avatar,
+                      }))}
+                      triggerMemberId={handlerKnown}
+                      warningStageIds={warningStageIds}
+                      onPickTrigger={(memberId) =>
+                        editTeam((current) =>
+                          withTriggerMember(current, memberId),
+                        )
+                      }
+                      onOpenStage={(stageId) =>
+                        setStagesDialog({ stageId, add: false })
+                      }
+                      onAddStage={() =>
+                        setStagesDialog({ stageId: null, add: true })
+                      }
+                    />
+                    {stages.length === 0 ? (
+                      <p
+                        data-slot="stages-empty"
+                        className="m-0 type-description text-muted-foreground">
+                        {handlerKnown === null
+                          ? 'Choose who takes your first message. Without stages, that member runs the whole job and calls the others when it needs them.'
+                          : `No stages yet — ${labels.get(handlerKnown) ?? handlerKnown} runs every job and calls the others when it needs them.`}
+                      </p>
+                    ) : null}
+                  </>
+                );
+              }}
+            </LiveTeamPart>
           </div>
         </SettingsGroup>
 
@@ -1873,17 +1900,21 @@ export function Teams({
             </Button>
           }>
           <div data-slot="team-instructions">
-            <InstructionsCard
-              blocks={team.instructionBlocks}
-              members={members}
-              issues={problems.blocks}
-              warnings={blockWarnings}
-              sizes={instructionSizes}
-              pendingTexts={pendingTexts}
-              onAdd={addBlock}
-              onChange={patchBlock}
-              onRemove={removeBlock}
-            />
+            <LiveTeamPart store={teamStore} read={memberNamesOf}>
+              {(open) => (
+                <InstructionsCard
+                  blocks={team.instructionBlocks}
+                  members={open.members}
+                  issues={problems.blocks}
+                  warnings={blockWarnings}
+                  sizes={instructionSizes}
+                  pendingTexts={pendingTexts}
+                  onAdd={addBlock}
+                  onChange={patchBlock}
+                  onRemove={removeBlock}
+                />
+              )}
+            </LiveTeamPart>
           </div>
         </SettingsGroup>
 
@@ -1891,11 +1922,15 @@ export function Teams({
           title="Instruction size"
           description="What each member’s every turn carries before its prompt. A project adds its instructions on top — its page measures them.">
           <div data-slot="team-instruction-size">
-            <LiveTeamInstructionSizes
-              sizes={instructionSizes}
-              members={members}
-              labels={labels}
-            />
+            <LiveTeamPart store={teamStore} read={memberNamesOf}>
+              {(open) => (
+                <LiveTeamInstructionSizes
+                  sizes={instructionSizes}
+                  members={open.members}
+                  labels={memberLabels(open.members)}
+                />
+              )}
+            </LiveTeamPart>
           </div>
         </SettingsGroup>
 
@@ -1903,13 +1938,17 @@ export function Teams({
           title="Fresh session"
           description="What a member’s new CLI session already holds before any work, in the team’s newest runs.">
           <div data-slot="team-fresh-session-base">
-            <TeamFreshSessionBases
-              members={members}
-              labels={labels}
-              bases={freshSessionBases.bases?.members ?? null}
-              loading={freshSessionBases.loading}
-              error={freshSessionBases.error}
-            />
+            <LiveTeamPart store={teamStore} read={memberNamesOf}>
+              {(open) => (
+                <TeamFreshSessionBases
+                  members={open.members}
+                  labels={memberLabels(open.members)}
+                  bases={freshSessionBases.bases?.members ?? null}
+                  loading={freshSessionBases.loading}
+                  error={freshSessionBases.error}
+                />
+              )}
+            </LiveTeamPart>
           </div>
         </SettingsGroup>
 
@@ -1957,48 +1996,62 @@ export function Teams({
 
   const toolsGroup =
     selected === null ? null : (
-      <MemberMcpRow
+      <LiveTeamPart
         key={selected.id}
-        title={`MCP servers — ${labels.get(selected.id)}`}
-        mcp={memberMcp}
-        mcpDisabled={selected.mcpDisabled}
-        allowList={memberAllowList}
-        hint={nodeMcpHint('member', Boolean(selected.configDir))}
-        configDir={selected.configDir ?? null}
-        configDirUnavailableReason={configDirCapability.unavailableReasonFor(
-          selected.agent,
-        )}
-        onSetEnabled={(server, enabled) =>
-          patchSelected({
-            mcpDisabled: nextMcpDisabled(selected.mcpDisabled, server, enabled),
-          })
-        }
-        onSignIn={(server) => {
-          setPoolMcpScope(null);
-          void login.startMcp({
-            kind: selected.agent,
-            server,
-            configDir: selected.configDir ?? null,
-          });
-        }}
-        signingIn={
-          poolMcpScope === null
-            ? (login.starting?.server ?? login.login?.server ?? null)
-            : null
-        }
-        loginServer={
-          poolMcpScope === null ? (login.login?.server ?? null) : null
-        }
-        loginPanel={poolMcpScope === null ? mcpLoginPanel : null}
-        configActions={
-          apis
-            ? mcpConfigActions(apis.agents, {
-                agent: selected.agent,
-                configDir: selected.configDir ?? null,
+        store={teamStore}
+        read={(open) =>
+          open === null
+            ? ''
+            : (memberLabels(open.members).get(selected.id) ?? selected.id)
+        }>
+        {(open) => (
+          <MemberMcpRow
+            title={`MCP servers — ${memberLabels(open.members).get(selected.id) ?? selected.id}`}
+            mcp={memberMcp}
+            mcpDisabled={selected.mcpDisabled}
+            allowList={memberAllowList}
+            hint={nodeMcpHint('member', Boolean(selected.configDir))}
+            configDir={selected.configDir ?? null}
+            configDirUnavailableReason={configDirCapability.unavailableReasonFor(
+              selected.agent,
+            )}
+            onSetEnabled={(server, enabled) =>
+              patchSelected({
+                mcpDisabled: nextMcpDisabled(
+                  selected.mcpDisabled,
+                  server,
+                  enabled,
+                ),
               })
-            : undefined
-        }
-      />
+            }
+            onSignIn={(server) => {
+              setPoolMcpScope(null);
+              void login.startMcp({
+                kind: selected.agent,
+                server,
+                configDir: selected.configDir ?? null,
+              });
+            }}
+            signingIn={
+              poolMcpScope === null
+                ? (login.starting?.server ?? login.login?.server ?? null)
+                : null
+            }
+            loginServer={
+              poolMcpScope === null ? (login.login?.server ?? null) : null
+            }
+            loginPanel={poolMcpScope === null ? mcpLoginPanel : null}
+            configActions={
+              apis
+                ? mcpConfigActions(apis.agents, {
+                    agent: selected.agent,
+                    configDir: selected.configDir ?? null,
+                  })
+                : undefined
+            }
+          />
+        )}
+      </LiveTeamPart>
     );
 
   const poolGroup =
@@ -2035,70 +2088,88 @@ export function Teams({
       />
     );
 
+  const sheetSizeLine =
+    selected === null ? null : (
+      <div data-slot="member-instruction-size">
+        <LiveInstructionSizeCard
+          sizes={instructionSizes}
+          memberId={selected.id}
+          blockName={blockName}
+        />
+      </div>
+    );
+  const sheetPerformance =
+    selected === null ? null : (
+      <MemberPerformance
+        row={
+          teamStats.data?.byMember.find(
+            (row) => row.memberId === selected.id,
+          ) ?? null
+        }
+        loading={teamStats.loading}
+      />
+    );
+
   const sheet =
     selected === null ? null : (
       <MenuAnchorContext.Provider value="viewport">
-        <MemberSheet
+        <LiveTeamPart
           key={selected.id}
-          member={selected}
-          subtitle={[
-            agentLabelOf(selected.agent),
-            selected.model,
-            selected.role,
-          ]
-            .filter(
-              (part) => part !== undefined && part !== null && part !== '',
-            )
-            .join(' · ')}
-          teamName={team.name}
-          issuesFor={selectedIssues}
-          problems={[
-            ...(problems.members.get(selected.id) ?? []).map(
-              (issue) => issue.message,
-            ),
-            ...setupProblemsOf(selected.id).map((problem) => {
-              const fix = memberFixes.fixOf(problem);
-              return {
-                key: problem.key,
-                message: problem.message,
-                level: problem.level,
-                ...(fix === undefined ? {} : { fix }),
-              };
-            }),
-          ]}
-          fullScreen={narrow}
-          active={active}
-          focusName={focusNameOf === selected.id}
-          modelGroup={modelGroup}
-          toolsGroup={toolsGroup}
-          poolGroup={poolGroup}
-          sizeLine={
-            <div data-slot="member-instruction-size">
-              <LiveInstructionSizeCard
-                sizes={instructionSizes}
-                memberId={selected.id}
-                blockName={blockName}
+          store={teamStore}
+          read={(open) => memberIdentityOf(open, selected.id)}>
+          {(open) => {
+            const committed =
+              open.members.find((entry) => entry.id === selected.id) ??
+              selected;
+            return (
+              <MemberSheet
+                member={selected}
+                committedName={committed.name}
+                subtitle={[
+                  agentLabelOf(selected.agent),
+                  selected.model,
+                  committed.role,
+                ]
+                  .filter(
+                    (part) =>
+                      part !== undefined && part !== null && part !== '',
+                  )
+                  .join(' · ')}
+                teamName={team.name}
+                issuesFor={selectedIssues}
+                problems={[
+                  ...(problems.members.get(selected.id) ?? []).map(
+                    (issue) => issue.message,
+                  ),
+                  ...setupProblemsOf(selected.id).map((problem) => {
+                    const fix = memberFixes.fixOf(problem);
+                    return {
+                      key: problem.key,
+                      message: problem.message,
+                      level: problem.level,
+                      ...(fix === undefined ? {} : { fix }),
+                    };
+                  }),
+                ]}
+                fullScreen={narrow}
+                active={active}
+                focusName={focusNameOf === selected.id}
+                modelGroup={modelGroup}
+                toolsGroup={toolsGroup}
+                poolGroup={poolGroup}
+                sizeLine={sheetSizeLine}
+                performance={sheetPerformance}
+                removeWarning={removeWarningOf(selected.id)}
+                canRemove={members.length > 1}
+                uploadAvatar={uploadAvatar}
+                pendingTexts={pendingTexts}
+                onPatch={(patch) => patchMember(selected.id, patch)}
+                onRemove={() => removeMember(selected.id)}
+                onClose={narrow ? closeSheetForPhone : () => setSelection(null)}
               />
-            </div>
-          }
-          performance={
-            <MemberPerformance
-              row={
-                teamStats.data?.byMember.find(
-                  (row) => row.memberId === selected.id,
-                ) ?? null
-              }
-              loading={teamStats.loading}
-            />
-          }
-          removeWarning={removeWarningOf(selected.id)}
-          canRemove={members.length > 1}
-          uploadAvatar={uploadAvatar}
-          pendingTexts={pendingTexts}
-          onPatch={(patch) => patchMember(selected.id, patch)}
-          onRemove={() => removeMember(selected.id)}
-          onClose={narrow ? closeSheetForPhone : () => setSelection(null)}
-        />
+            );
+          }}
+        </LiveTeamPart>
       </MenuAnchorContext.Provider>
     );
 
@@ -2111,21 +2182,32 @@ export function Teams({
         onBack={narrow ? leaveForPhone : () => void leaveToLibrary()}
         headerActions={headerActions}
         summary={
-          <TeamSummaryStrip
-            people={members.map((member) => ({
-              key: member.id,
-              name: labels.get(member.id) ?? member.id,
-              avatar: member.avatar,
-            }))}
-            memberCount={members.length}
-            stageCount={stages.length}
-            figures={teamFiguresOf(teamStats.data)}
-            defaultFor={defaultFor}
-            warning={
-              <WarningPill problems={teamProblems} onGoToMember={openMember} />
-            }
-            banner={<ProblemBanner problems={teamProblems} />}
-          />
+          <LiveTeamPart store={teamStore} read={memberNamesOf}>
+            {(open) => {
+              const labels = memberLabels(open.members);
+              const teamProblems = teamProblemsOf(open.members);
+              return (
+                <TeamSummaryStrip
+                  people={open.members.map((member) => ({
+                    key: member.id,
+                    name: labels.get(member.id) ?? member.id,
+                    avatar: member.avatar,
+                  }))}
+                  memberCount={members.length}
+                  stageCount={stages.length}
+                  figures={teamFiguresOf(teamStats.data)}
+                  defaultFor={defaultFor}
+                  warning={
+                    <WarningPill
+                      problems={teamProblems}
+                      onGoToMember={openMember}
+                    />
+                  }
+                  banner={<ProblemBanner problems={teamProblems} />}
+                />
+              );
+            }}
+          </LiveTeamPart>
         }
         banner={banner}
         tab={tab}
@@ -2157,23 +2239,33 @@ export function Teams({
           )
         }
         statsTab={
-          <TeamStatsTab
-            stats={teamStats.data}
-            loading={teamStats.loading}
-            error={teamStats.error}
-            memberOf={(memberId) => {
-              const member = members.find((entry) => entry.id === memberId);
-              return member === undefined
-                ? null
-                : {
-                    name: labels.get(memberId) ?? memberId,
-                    avatar: member.avatar,
-                  };
+          <LiveTeamPart store={teamStore} read={memberNamesOf}>
+            {(open) => {
+              const labels = memberLabels(open.members);
+              return (
+                <TeamStatsTab
+                  stats={teamStats.data}
+                  loading={teamStats.loading}
+                  error={teamStats.error}
+                  memberOf={(memberId) => {
+                    const member = open.members.find(
+                      (entry) => entry.id === memberId,
+                    );
+                    return member === undefined
+                      ? null
+                      : {
+                          name: labels.get(memberId) ?? memberId,
+                          avatar: member.avatar,
+                        };
+                  }}
+                  stageTitleOf={(stageId) =>
+                    stages.find((stage) => stage.id === stageId)?.title ??
+                    stageId
+                  }
+                />
+              );
             }}
-            stageTitleOf={(stageId) =>
-              stages.find((stage) => stage.id === stageId)?.title ?? stageId
-            }
-          />
+          </LiveTeamPart>
         }
         sheet={sheet}
       />

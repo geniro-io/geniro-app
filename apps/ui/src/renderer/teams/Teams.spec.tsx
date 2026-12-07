@@ -22,15 +22,42 @@ import {
   BeforeSendGuardsContext,
   createBeforeSendGuards,
 } from '../chats/before-send-guards';
+import type * as expandableTextareaModule from '../components/expandable-textarea';
 import type * as memberRowModule from '../components/member-row';
 import type * as daemonApiModule from '../daemon-api';
 import type { DaemonClient, RunStatusEvent } from '../daemon-client';
 import { starterTeam, type TeamLaunch } from '../onboarding/first-launch';
 import { LIVE_REFRESH_DEBOUNCE_MS } from '../use-live-daemon-read';
+import type * as teamPageModule from './team-page';
 import { Teams } from './Teams';
 import { AUTOSAVE_DELAY_MS } from './use-autosave';
 
 const memberRowRenders = vi.hoisted(() => ({ count: 0 }));
+const pageRenders = vi.hoisted(() => ({ teamPage: 0, longFields: 0 }));
+
+vi.mock('./team-page', async (importOriginal) => {
+  const actual = await importOriginal<typeof teamPageModule>();
+  return {
+    ...actual,
+    TeamPage: (props: Parameters<typeof actual.TeamPage>[0]) => {
+      pageRenders.teamPage += 1;
+      return actual.TeamPage(props);
+    },
+  };
+});
+
+vi.mock('../components/expandable-textarea', async (importOriginal) => {
+  const actual = await importOriginal<typeof expandableTextareaModule>();
+  return {
+    ...actual,
+    LiveExpandableTextarea: (
+      props: Parameters<typeof actual.LiveExpandableTextarea>[0],
+    ) => {
+      pageRenders.longFields += 1;
+      return actual.LiveExpandableTextarea(props);
+    },
+  };
+});
 
 vi.mock('../components/member-row', async (importOriginal) => {
   const actual = await importOriginal<typeof memberRowModule>();
@@ -1493,6 +1520,40 @@ describe('Teams — the members', () => {
       instructions: 'Be thorough.',
     });
     expect(memberRowRenders.count).toBe(before);
+  });
+
+  it('redraws what shows a member’s name and role once they are committed, but never the page or the sheet’s fields', async () => {
+    await openBuilder();
+    await selectMember('QA');
+    await wait(2_000);
+    await type(container.querySelector('#member-name'), 'Tester');
+    await type(container.querySelector('#member-role'), 'Tests changes.');
+    const pageBefore = pageRenders.teamPage;
+    const fieldsBefore = pageRenders.longFields;
+    const rowsBefore = memberRowRenders.count;
+
+    await wait(AUTOSAVE_DELAY_MS);
+    await wait(2_000);
+
+    expect(savedRequests()).toHaveLength(1);
+    expect(lastSaved().members[1]).toMatchObject({
+      id: 'qa',
+      name: 'Tester',
+      role: 'Tests changes.',
+    });
+    expect(memberNames()).toEqual(['Lead', 'Tester']);
+    expect(memberRowRenders.count).toBeGreaterThan(rowsBefore);
+    expect(
+      container.querySelector('[data-slot="team-members"]')?.textContent,
+    ).toContain('Tests changes.');
+    const sheet = container.querySelector('[data-slot="member-sheet"]');
+    expect(
+      sheet?.querySelector('[data-slot="side-sheet-title"]')?.textContent,
+    ).toBe('Tester');
+    expect(sheet?.textContent).toContain('Tests changes.');
+    expect(sheet?.textContent).toContain('only Tester sees this');
+    expect(pageRenders.teamPage).toBe(pageBefore);
+    expect(pageRenders.longFields).toBe(fieldsBefore);
   });
 
   it('writes the text typed just before Back, though the pause never came', async () => {

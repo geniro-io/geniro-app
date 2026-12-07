@@ -2259,7 +2259,15 @@ describe('Teams — a member’s MCP switches', () => {
     await openBuilder();
     await selectMember('Lead');
     await wait(700);
-    await press('Open MCP');
+    const sheetFix = [
+      ...container.querySelectorAll<HTMLButtonElement>(
+        '[data-slot="member-sheet"] button',
+      ),
+    ].find((button) => button.textContent?.trim() === 'Open MCP');
+    expect(sheetFix).toBeDefined();
+    act(() => {
+      sheetFix!.click();
+    });
     await wait(700);
 
     expect(document.body.textContent).toContain('Geniro servers');

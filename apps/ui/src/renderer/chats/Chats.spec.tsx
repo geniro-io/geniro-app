@@ -5280,6 +5280,38 @@ describe('Chats — what the transcript says the agent is doing', () => {
     expect(container.textContent).not.toContain('Working…');
   });
 
+  it('draws a thread opened again from the state it last answered, not after the daemon answers its state read', async () => {
+    // REPORTED as "Loading conversation…" over every return to a chat: the
+    // first frame waited for the state read the window already had an answer for.
+    const run2: ChatRun = { ...run1, id: 'r2', title: 'Second chat' };
+    api.listChats.mockResolvedValue([run1, run2]);
+    api.listRunItems.mockResolvedValue([msg(0, 'user', 'hi')]);
+    const { client } = makeClient();
+    Object.assign(client, {
+      onUsageRecorded: () => () => undefined,
+      onSharesChanged: () => () => undefined,
+    });
+    const container = await mount(client);
+    await clickRun(container, 'My chat');
+    await clickRun(container, 'Second chat');
+
+    let answer: (state: ReturnType<typeof emptyRunState>) => void = () =>
+      undefined;
+    api.readRunState.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          answer = resolve;
+        }),
+    );
+    await clickRun(container, 'My chat');
+
+    expect(container.querySelector('[data-slot="thread-loading"]')).toBeNull();
+    expect(
+      container.querySelector('[data-slot="transcript"]')?.textContent,
+    ).toContain('hi');
+    answer(emptyRunState());
+  });
+
   it('opening a RUNNING thread shows the loader, not a lone working row, until its history lands', async () => {
     // REPORTED as a screen flashing for about a second on opening a chat: an
     // empty pane with one `ENGINEER · Tinkering… 0s` card above the composer.

@@ -5553,6 +5553,24 @@ describe('re-opening a thread from its window', () => {
     expect(harness.state().streaming).toBe(false);
   });
 
+  it('names the run a re-open restored from its window, and no run after a full open', async () => {
+    const { client } = makeClient();
+    answerReads({
+      r1: [msg('r1', 1, 'user', 'a')],
+      r2: [msg('r2', 1, 'user', 'b')],
+    });
+    const harness = await mount(client);
+    await open(harness, 'r1');
+    expect(harness.state().restoredRunId).toBeNull();
+
+    await open(harness, 'r2');
+    await open(harness, 'r1');
+    expect(harness.state().restoredRunId).toBe('r1');
+
+    await open(harness, 'r1');
+    expect(harness.state().restoredRunId).toBeNull();
+  });
+
   it('reloads the thread in full when it is re-activated while already open', async () => {
     const { client } = makeClient();
     answerReads({ r1: [msg('r1', 1, 'user', 'a')] });

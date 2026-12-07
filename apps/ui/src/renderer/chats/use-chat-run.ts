@@ -45,6 +45,7 @@ import { parkedReason, settleReleasesQueue } from './follow-up-delivery';
 import { isCallRow, mergeAnchorRows } from './history-anchors';
 import type { LiveState } from './live-text';
 import { readRunById } from './read-run';
+import { createRunCache, type RunCache } from './run-cache';
 import {
   belowHorizon,
   deeper,
@@ -78,10 +79,6 @@ import {
   settledRunStatus,
 } from './settled-status';
 import { unsentMessageIds } from './system-payload';
-import {
-  createThreadWindowCache,
-  type ThreadWindowCache,
-} from './thread-window-cache';
 import { laterInstant } from './unread';
 import { useCallPages } from './use-call-pages';
 import {
@@ -460,6 +457,8 @@ export interface ChatRunState {
    * because it has not arrived, not because the thread has nothing in it.
    */
   loadingHistory: boolean;
+  /** The run opened from its kept window, which draws before the daemon answers; null for a full open. */
+  restoredRunId: string | null;
   /** The open run once its room's join has settled; null before then. */
   joinedRunId: string | null;
   /** See `RunStream.arrivals`. */
@@ -692,6 +691,13 @@ export interface ChatRunState {
   deactivateRun: () => void;
 }
 
+/** A thread's transcript as it stood when it was left. */
+interface ThreadWindow {
+  items: ChatItem[];
+  anchors: ChatItem[];
+  hasOlder: boolean;
+}
+
 /** The rows of a run's root conversation after `afterSeq`, oldest first, at most `limit`. */
 function readRowsAfter(
   api: Pick<ChatsApi, 'listRunItems'>,
@@ -799,9 +805,13 @@ export function useChatRun(scope: ChatRunScope): ChatRunState {
     setHasOlderState(value);
   }, []);
   /** The windows of the threads this window left, for their return. See {@link keepWindow}. */
-  const [threadWindows] = useState<ThreadWindowCache>(createThreadWindowCache);
+  const [threadWindows] = useState<RunCache<ThreadWindow>>(() =>
+    createRunCache<ThreadWindow>(),
+  );
   /** The run whose open completed in this window; only that run's window is kept when it is left. */
   const openedRunIdRef = useRef<string | null>(null);
+  /** The run opened from its kept window rather than the daemon's newest page; null for a full open. */
+  const [restoredRunId, setRestoredRunId] = useState<string | null>(null);
   useEffect(() => {
     threadWindows.clear();
   }, [client, chatApi, threadWindows]);
@@ -2320,6 +2330,7 @@ export function useChatRun(scope: ChatRunScope): ChatRunState {
       liveTurnEndedRef.current = false;
       pendingScrollRef.current = true;
       setActiveRunId(runId);
+      setRestoredRunId(cached === undefined ? null : runId);
       commitItems([]);
       commitAnchors([]);
       commitCallRows([]);
@@ -2433,6 +2444,7 @@ export function useChatRun(scope: ChatRunScope): ChatRunState {
     swapDraft(previous, null);
     activeRunIdRef.current = null;
     setActiveRunId(null);
+    setRestoredRunId(null);
     commitItems([]);
     commitAnchors([]);
     commitCallRows([]);
@@ -3549,6 +3561,7 @@ export function useChatRun(scope: ChatRunScope): ChatRunState {
     hasOlder,
     loadingOlder,
     loadingHistory,
+    restoredRunId,
     joinedRunId,
     arrivals,
     loadOlder,

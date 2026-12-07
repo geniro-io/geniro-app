@@ -100,6 +100,7 @@ export function McpServerDetails({
   const checked = checkedAgo(server.lastCheckedAt);
   const offersSignIn = signsIn(server);
   const clis = cliNames(server.movedFrom);
+  const keyToAdd = need === 'key' && clis === '';
   return (
     <SideSheet
       open
@@ -144,6 +145,12 @@ export function McpServerDetails({
           <Fact label="Checked" value={checked.replace(/^checked /, '')} />
         )}
       </dl>
+      {keyToAdd ? (
+        <p className="text-[12.5px] text-muted-foreground max-sm:text-[13.5px]">
+          To add its key, delete this server, then add it again with Add server
+          and paste the key in.
+        </p>
+      ) : null}
       {signing && api !== null ? (
         <McpSignInPanel
           api={api}

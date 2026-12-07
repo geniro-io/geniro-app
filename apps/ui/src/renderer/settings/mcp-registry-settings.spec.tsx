@@ -643,6 +643,29 @@ describe('Server details', () => {
     expect(document.body.textContent).toContain('Delete server notion?');
   });
 
+  it('gives a key server with no CLI to copy from Details, and says in the panel how its key gets in', async () => {
+    api.listMcpRegistryServers.mockResolvedValue(
+      listOf(
+        aServer({
+          id: 'global/vault',
+          name: 'vault',
+          signIn: 'header_key',
+          status: 'keys_missing',
+          secretsMissing: ['Authorization'],
+          toolCount: null,
+        }),
+      ),
+    );
+    await renderPage();
+
+    expect(cardOf('vault').textContent).toContain('Key missing');
+    await press(buttonIn(cardOf('vault'), 'Details'));
+
+    expect(sheet().textContent).toContain(
+      'To add its key, delete this server, then add it again with Add server and paste the key in.',
+    );
+  });
+
   it('shows a failed server’s problem in its details', async () => {
     await renderPage();
 

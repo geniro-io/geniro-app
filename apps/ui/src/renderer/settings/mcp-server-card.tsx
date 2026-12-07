@@ -180,6 +180,11 @@ export const McpNeedsCard = memo(function McpNeedsCard({
   const tone = checking ? 'busy' : words.tone;
   const clis = cliNames(server.movedFrom);
   const keys = server.secretsMissing.length > 1 ? 'keys' : 'key';
+  const detailsOffered =
+    need === 'failed' ||
+    need === 'refused' ||
+    need === 'invalid' ||
+    (need === 'key' && clis === '');
   return (
     <CardFrame server={server} tone={tone}>
       <McpServerHead server={server} onOpen={() => actions.details(server)} />
@@ -233,7 +238,7 @@ export const McpNeedsCard = memo(function McpNeedsCard({
             Retry
           </Button>
         ) : null}
-        {need === 'failed' || need === 'refused' || need === 'invalid' ? (
+        {detailsOffered ? (
           <Button
             type="button"
             variant="ghost"

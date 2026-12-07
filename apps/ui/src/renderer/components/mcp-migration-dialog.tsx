@@ -61,8 +61,8 @@ const REVIEW_LEAD =
 const GROUP_PROFILE_HINT =
   'Servers you sign in to start ticked for one profile per CLI: another profile may use another account.';
 const KEY_COPY = 'Copy key(s) to Keychain';
-/** Indent of everything under the server name: past the checkbox and the letter icon. */
-const NAME_COLUMN = 'pl-[70px]';
+/** Desktop indent of everything under the server name: past the checkbox and the letter icon. */
+const NAME_COLUMN = 'sm:pl-[70px]';
 
 /** What the person changed on one row. A row with no entry keeps what the daemon found. */
 interface RowEdit {
@@ -442,27 +442,45 @@ function StepButton({
   icon,
   label,
   count,
+  truncate = false,
   onClick,
 }: {
   on: boolean;
   icon: React.ReactNode;
   label: string;
   count: string;
+  truncate?: boolean;
   onClick: () => void;
 }): React.JSX.Element {
+  const ref = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    const step = ref.current;
+    const strip = step?.parentElement;
+    if (on && step && strip && strip.scrollWidth > strip.clientWidth) {
+      step.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+    }
+  }, [on]);
   return (
     <button
+      ref={ref}
       type="button"
       aria-current={on ? 'step' : undefined}
       onClick={onClick}
       className={cn(
-        'flex shrink-0 items-center gap-[10px] rounded-[8px] px-[10px] py-[7px] text-left text-[13px] whitespace-nowrap sm:whitespace-normal',
+        'flex shrink-0 items-center gap-[6px] rounded-[8px] px-[6px] py-[7px] text-left text-[13px] whitespace-nowrap sm:gap-[10px] sm:px-[10px] sm:whitespace-normal',
         on
           ? 'bg-accent font-medium text-foreground'
           : 'text-muted-foreground is-hover:bg-card is-hover:text-foreground',
       )}>
       {icon}
-      <span className="min-w-0 flex-1">{label}</span>
+      <span
+        title={truncate ? label : undefined}
+        className={cn(
+          'min-w-0 flex-1',
+          truncate && 'max-sm:max-w-[9rem] max-sm:truncate',
+        )}>
+        {label}
+      </span>
       <span className="shrink-0 text-[12px] text-hint">{count}</span>
     </button>
   );
@@ -1364,7 +1382,7 @@ export function McpMigrationDialog({
         <div className="flex min-h-0 flex-1 flex-col sm:flex-row">
           <nav
             aria-label="Steps"
-            className="flex shrink-0 gap-[2px] overflow-x-auto border-b border-border bg-sidebar p-[8px] sm:w-[236px] sm:flex-col sm:overflow-visible sm:border-r sm:border-b-0">
+            className="flex shrink-0 gap-[2px] overflow-x-auto border-b border-border bg-sidebar p-[6px] sm:w-[236px] sm:p-[8px] sm:flex-col sm:overflow-visible sm:border-r sm:border-b-0">
             {groups.map((group) => {
               const counts = countsOf(group.views);
               return (
@@ -1386,6 +1404,7 @@ export function McpMigrationDialog({
                   }
                   label={group.heading}
                   count={counts.picked + '/' + counts.total}
+                  truncate={group.destination !== 'global'}
                   onClick={() => setPage(group.id)}
                 />
               );

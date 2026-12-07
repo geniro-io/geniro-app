@@ -177,6 +177,9 @@ let api = makeApi();
 let root: Root | null = null;
 let container: HTMLDivElement | null = null;
 
+const originalScrollIntoView = Element.prototype.scrollIntoView;
+let scrolledInto: Element[] = [];
+
 async function flush(): Promise<void> {
   await act(async () => {
     await new Promise((resolve) => {
@@ -192,6 +195,10 @@ beforeEach(() => {
     projectDisabled: [],
   });
   api.moveDiscoveredMcpServers.mockResolvedValue({ moved: [], skipped: [] });
+  scrolledInto = [];
+  Element.prototype.scrollIntoView = function scrollIntoView(this: Element) {
+    scrolledInto.push(this);
+  };
   container = document.createElement('div');
   document.body.appendChild(container);
   root = createRoot(container);
@@ -205,6 +212,7 @@ afterEach(() => {
   container?.remove();
   container = null;
   document.body.innerHTML = '';
+  Element.prototype.scrollIntoView = originalScrollIntoView;
   vi.restoreAllMocks();
 });
 
@@ -257,6 +265,25 @@ function navButton(label: string): HTMLButtonElement {
     throw new Error(`no step ${label}`);
   }
   return button;
+}
+
+function labelOf(step: HTMLButtonElement): HTMLElement {
+  const label = step.querySelector<HTMLElement>('span');
+  if (label === null) {
+    throw new Error('step without a label');
+  }
+  return label;
+}
+
+function clipsText(label: HTMLElement): boolean {
+  return [...label.classList].some((name) => {
+    const base = name.slice(name.lastIndexOf(':') + 1);
+    return (
+      base === 'truncate' ||
+      base.startsWith('line-clamp') ||
+      (base.startsWith('shrink') && base !== 'shrink-0')
+    );
+  });
 }
 
 function switchIn(scope: ParentNode, label: string): HTMLButtonElement {
@@ -924,6 +951,71 @@ describe('McpMigrationDialog', () => {
     expect(api.listMcpRegistryServers.mock.calls.length).toBeGreaterThan(
       registryBefore,
     );
+  });
+
+  it('brings the current step into view on the phone strip', async () => {
+    vi.spyOn(Element.prototype, 'scrollWidth', 'get').mockReturnValue(500);
+    vi.spyOn(Element.prototype, 'clientWidth', 'get').mockReturnValue(340);
+    await renderDialog([LINEAR, NOTES]);
+
+    await goTo('Atlas');
+
+    expect(scrolledInto.at(-1)).toBe(navButton('Atlas'));
+  });
+
+  it('keeps each step label whole: only a project name cuts short, and then keeps its full name in a title', async () => {
+    await renderDialog([LINEAR, NOTES, SCRATCH]);
+
+    const steps = [
+      ...document.querySelectorAll<HTMLButtonElement>(
+        'nav[aria-label="Steps"] button',
+      ),
+    ];
+    expect(steps.map((step) => clipsText(labelOf(step)))).toEqual([
+      false,
+      true,
+      true,
+      false,
+    ]);
+    expect(steps.map((step) => labelOf(step).getAttribute('title'))).toEqual([
+      null,
+      'Atlas',
+      'Folders without a project',
+      null,
+    ]);
+  });
+
+  it('lines the status, the switch-off block and the address up on one left edge, with no indent at phone width', async () => {
+    await renderDialog([SENTRY]);
+
+    const card = rowOf('k-sentry').firstElementChild as HTMLElement;
+    const blockWhere = (
+      predicate: (block: Element) => boolean,
+    ): HTMLElement => {
+      const block = [...card.children].find(predicate);
+      if (block === undefined) {
+        throw new Error('no block in the card');
+      }
+      return block as HTMLElement;
+    };
+    const blocks = [
+      blockWhere(
+        (block) =>
+          block.querySelector('[title="mcp.sentry.test/mcp"]') !== null,
+      ),
+      blockWhere((block) =>
+        /Sign in after|Stays in the CLI/.test(block.textContent ?? ''),
+      ),
+      blockWhere((block) =>
+        (block.textContent ?? '').includes('Switch off its copy in'),
+      ),
+    ];
+    for (const block of blocks) {
+      expect(block.parentElement).toBe(card);
+      expect(
+        [...block.classList].filter((name) => name.startsWith('pl-')),
+      ).toEqual([]);
+    }
   });
 
   it('says nothing is left to move when no server is found', async () => {

@@ -205,10 +205,7 @@ export function InboxThreadCard({
       />
     );
   };
-  const rowPresses = actions.row.filter(
-    (action) => action !== 'open-chat' && action !== 'go-to-thread',
-  );
-  const more = actions.more
+  const secondary = [...actions.row, ...actions.more]
     .map(secondaryOf)
     .filter((action) => action !== null);
 
@@ -265,21 +262,23 @@ export function InboxThreadCard({
           </div>
         )}
         {actions.row.length === 0 &&
-        more.length === 0 &&
+        actions.more.length === 0 &&
         openers.onPopOut === null ? null : (
           <div data-slot="inbox-card-row" className="flex min-w-0 gap-[8px]">
-            {rowPresses.map((action) => (
-              <ActionSlot key={action}>{render(action, 'stacked')}</ActionSlot>
-            ))}
             <ThreadCardActions
               slot="inbox-card"
               title={title}
+              lead={
+                actions.row.includes('reply')
+                  ? render('reply', 'stacked')
+                  : undefined
+              }
               onOpen={actions.row.includes('open-chat') ? openers.onOpen : null}
               onPopOut={openers.onPopOut}
               onGoTo={
                 actions.row.includes('go-to-thread') ? openers.onGoTo : null
               }
-              secondary={more}
+              secondary={secondary}
               form="stacked"
             />
           </div>
@@ -292,13 +291,4 @@ export function InboxThreadCard({
       </TranscriptCardFooter>
     </TranscriptCard>
   );
-}
-
-/** One button of the labelled row, sharing the row's width equally with the others. */
-function ActionSlot({
-  children,
-}: {
-  children: React.ReactNode;
-}): React.JSX.Element {
-  return <div className="flex min-w-0 flex-1 basis-0">{children}</div>;
 }

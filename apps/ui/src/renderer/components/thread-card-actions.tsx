@@ -4,6 +4,7 @@ import type { ComponentProps } from 'react';
 import { RowActionsMenu } from './row-actions-menu';
 import {
   STACKED_ACTION_HEIGHT,
+  STACKED_ACTION_VARIANT,
   ThreadActionButton,
   type ThreadActionForm,
 } from './thread-head';
@@ -133,6 +134,7 @@ export function ThreadCardActions({
         title={title}
         actions={inMenu}
         onPopOut={onPopOut}
+        variant={form === 'stacked' ? STACKED_ACTION_VARIANT : undefined}
         className={
           form === 'stacked' ? cn(STACKED_ACTION_HEIGHT, 'w-[44px]') : undefined
         }
@@ -178,6 +180,7 @@ function ThreadCardMoreMenu({
   title,
   actions,
   onPopOut,
+  variant,
   className,
 }: {
   slot: string;
@@ -185,6 +188,7 @@ function ThreadCardMoreMenu({
   title: string;
   actions: readonly ThreadCardSecondaryAction[];
   onPopOut: (() => void) | null;
+  variant?: ComponentProps<typeof RowActionsMenu>['variant'];
   className?: string;
 }): React.JSX.Element | null {
   const items = [
@@ -217,6 +221,7 @@ function ThreadCardMoreMenu({
         }
         actions.find((action) => action.value === value)?.onPress();
       }}
+      variant={variant}
       className={className}
     />
   );

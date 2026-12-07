@@ -592,7 +592,7 @@ describe('the Inbox thread card, as the user meets it', () => {
     ).toBeTruthy();
   });
 
-  it('the row names the two ways into the thread by their words, and the ⋯ menu holds New popup only where the page can pop a thread out', async () => {
+  it('the row names the two ways into the thread by their words before Archive, and the ⋯ menu holds New popup only where the page can pop a thread out', async () => {
     const card = decisionCard(
       'r-labels',
       'Decide on the ship label.',
@@ -607,7 +607,7 @@ describe('the Inbox thread card, as the user meets it', () => {
           'button',
         ),
       ].map((node) => node.textContent?.trim()),
-    ).toEqual(['Archive', 'Open chat', 'Go to thread']);
+    ).toEqual(['Open chat', 'Go to thread', 'Archive']);
     expect(without.querySelector('[data-slot="inbox-card-more"]')).toBeNull();
 
     const withPopOut = await draw(card, 'r-labels', {
@@ -621,14 +621,84 @@ describe('the Inbox thread card, as the user meets it', () => {
         ).querySelectorAll<HTMLButtonElement>('button'),
       ].map((node) => node.dataset.slot),
     ).toEqual([
-      'inbox-card-archive',
       'inbox-card-open-chat',
       'inbox-card-go',
+      'inbox-card-archive',
       'inbox-card-more',
     ]);
     expect(
       slot(withPopOut, 'inbox-card-more').getAttribute('aria-label'),
     ).toMatch(/^More actions for /);
+  });
+
+  it.each([
+    {
+      name: 'finished',
+      card: finishedCard('r-order'),
+      row: [
+        'inbox-card-reply',
+        'inbox-card-open-chat',
+        'inbox-card-go',
+        'inbox-card-more',
+      ],
+    },
+    {
+      name: 'needs-decision',
+      card: decisionCard('r-order', 'Decide on the label.', 'Merged.'),
+      row: [
+        'inbox-card-open-chat',
+        'inbox-card-go',
+        'inbox-card-archive',
+        'inbox-card-more',
+      ],
+    },
+    {
+      name: 'solo failed',
+      card: failedCard('r-order'),
+      row: [
+        'inbox-card-reply',
+        'inbox-card-open-chat',
+        'inbox-card-go',
+        'inbox-card-more',
+      ],
+    },
+    {
+      name: 'team failed',
+      card: failedCard('r-order', 'team-1'),
+      row: [
+        'inbox-card-open-chat',
+        'inbox-card-go',
+        'inbox-card-archive',
+        'inbox-card-more',
+      ],
+    },
+  ])(
+    'a $name card on a wide screen orders its row Reply, Open chat, Go to thread, the rest, then ⋯',
+    async ({ card, row }) => {
+      const el = await draw(card, 'r-order', {
+        onRetry: () => Promise.resolve(),
+      });
+      expect(
+        [
+          ...slot(el, 'inbox-card-row').querySelectorAll<HTMLButtonElement>(
+            'button',
+          ),
+        ].map((node) => node.dataset.slot),
+      ).toEqual(row);
+    },
+  );
+
+  it('the ⋯ trigger of the row is a filled tile as tall as the buttons beside it', async () => {
+    const el = await draw(
+      decisionCard('r-tile', 'Decide on the label.', 'Merged.'),
+      'r-tile',
+    );
+    const more = slot(el, 'inbox-card-more');
+    const go = slot(el, 'inbox-card-go');
+    expect(more.className).toContain('bg-accent');
+    expect(go.className).toContain('bg-accent');
+    expect(more.className).toContain('h-[52px]');
+    expect(go.className).toContain('h-[52px]');
   });
 
   it('New popup from the ⋯ menu pops the thread out', async () => {

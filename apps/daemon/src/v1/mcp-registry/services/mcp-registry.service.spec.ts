@@ -640,7 +640,7 @@ describe('McpRegistryService', () => {
     });
   });
 
-  it('skips a found server whose name the list already holds from another server', async () => {
+  it('moves a found server whose name the list holds from another server, under a free name', async () => {
     writeClaudeConfig(home, {
       mcpServers: {
         linear: { type: 'http', url: 'https://mcp.linear.app/mcp' },
@@ -654,11 +654,11 @@ describe('McpRegistryService', () => {
       auth: 'oauth',
       enabled: true,
     });
-    const key = await keyOf(discovery, 'linear');
+    const key = await keyOf(discovery, 'linear-claude');
 
     expect(await moveKeys(service, [key], false, [])).toEqual({
-      moved: [],
-      skipped: [{ key, reason: 'linear is already in your list' }],
+      moved: ['global/linear-claude'],
+      skipped: [],
     });
   });
 

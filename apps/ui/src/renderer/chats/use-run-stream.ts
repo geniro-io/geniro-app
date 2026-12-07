@@ -83,6 +83,8 @@ export interface RunStream {
   anchors: ChatItem[];
   /** Mirror of {@link anchors}, for readers that run outside a render. */
   anchorsRef: RefObject<ChatItem[]>;
+  /** Mirror of {@link callRows}, for readers that run outside a render. */
+  callRowsRef: RefObject<ChatItem[]>;
   /**
    * What a transcript folds beside {@link items}: {@link anchors} and
    * {@link callRows} as one, by id and in seq order.
@@ -170,6 +172,10 @@ export function useRunStream(options: RunStreamOptions): RunStream {
   useEffect(() => {
     anchorsRef.current = anchors;
   }, [anchors]);
+  const callRowsRef = useRef<ChatItem[]>([]);
+  useEffect(() => {
+    callRowsRef.current = callRows;
+  }, [callRows]);
   const lastSeqRef = useRef(-1);
   const reconnectAfterSeqRef = useRef(-1);
 
@@ -437,6 +443,7 @@ export function useRunStream(options: RunStreamOptions): RunStream {
     forgetAnchorAsks,
     itemsRef,
     anchorsRef,
+    callRowsRef,
     lastSeqRef,
     reconnectAfterSeqRef,
     ingest,

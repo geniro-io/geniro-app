@@ -468,6 +468,11 @@ export function Scheduled({
           projects={projects ?? []}
           teams={sources.teams}
           cliDetections={sources.cliDetections}
+          settings={{
+            apis,
+            recentConfigDirs: sources.recentConfigDirs,
+            configProfiles: sources.configProfiles,
+          }}
           onSave={save}
           onClose={() => setEditing(null)}
         />

@@ -10,6 +10,12 @@ import { afterPopstate } from '../__tests__/after-popstate';
 import { withVocabulary } from '../__tests__/agent-vocabulary-api';
 import { confirmInDialog } from '../__tests__/confirm-in-dialog';
 import { withHistoryPages } from '../__tests__/history-page';
+import {
+  modelChip,
+  openModelChip,
+  press as pressChipRow,
+  settingRow,
+} from '../__tests__/model-chip';
 import { emptyRunState } from '../__tests__/run-state';
 import { stubResizeObserver } from '../__tests__/stub-resize-observer';
 import type {
@@ -586,6 +592,13 @@ async function choosePictureFile(): Promise<void> {
       expect(uploadTeamAvatar.mock.settledResults).toHaveLength(1),
     );
   });
+}
+
+/** Opens the selected member's model chip on its Profile setting. */
+async function openProfileSetting(): Promise<void> {
+  await vi.waitFor(() => modelChip());
+  openModelChip();
+  pressChipRow(settingRow('Profile'));
 }
 
 /** One edit to the open team: a member added. */
@@ -1980,7 +1993,7 @@ describe('Teams — a member’s CLI', () => {
     await openBuilder();
     await selectMember('Lead');
     await press('CLI for this member');
-    await pickOption('Codex');
+    await pickOption('codex');
     await press('Add member');
     await wait(900);
 
@@ -2027,7 +2040,7 @@ describe('Teams — a member’s profile', () => {
     });
     await openBuilder();
     await selectMember('Lead');
-    await press('Agent config directory for this member');
+    await openProfileSetting();
     await pickOption('Choose config directory');
     await selectMember('QA');
     await act(async () => {
@@ -2060,7 +2073,7 @@ describe('Teams — a member’s profile', () => {
     });
     await paint(true);
     await selectMember('Lead');
-    await press('Agent config directory for this member');
+    await openProfileSetting();
 
     const rows = [
       ...document.body.querySelectorAll<HTMLElement>('[role="option"]'),

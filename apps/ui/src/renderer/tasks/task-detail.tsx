@@ -73,7 +73,7 @@ import {
 import { taskIdentifier } from './task-identifier';
 import { PanelSection, TaskPullRequests, TaskReport } from './task-report';
 import { taskStatusMeta } from './task-status';
-import { inheritsProjectRunConfig, targetOf } from './task-target';
+import { RUN_CONFIG_SOURCE_HINT, runConfigSource } from './task-target';
 import { useDescriptionPaste } from './use-description-paste';
 
 /** Where the choice between the side panel and the popup is remembered. */
@@ -308,7 +308,7 @@ export function TaskDetail({
       : running
         ? 'An agent is working this task.'
         : null;
-  const inheritsRun = inheritsProjectRunConfig(targetOf(task), projectTarget);
+  const runSource = runConfigSource(task, projectTarget);
   const pullRequestCount = task.pullRequests.length;
   const statusLabel = taskStatusMeta(task.status).label;
   const workedMs = totals.workedMs;
@@ -697,9 +697,7 @@ export function TaskDetail({
         </PropertyRow>
       </PropertyGroup>
 
-      <PropertyGroup
-        name="Runs as"
-        hint={inheritsRun ? 'from the project' : 'set on this task'}>
+      <PropertyGroup name="Runs as" hint={RUN_CONFIG_SOURCE_HINT[runSource]}>
         <TaskRunConfigRows
           value={task}
           onChange={onSave}

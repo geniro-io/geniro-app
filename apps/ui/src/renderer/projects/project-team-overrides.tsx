@@ -486,14 +486,10 @@ export function ProjectTeamOverrides({
               <AgentPoolEditor
                 key={selected.id}
                 members={shown.pool ?? []}
-                agents={capabilities?.agents ?? []}
                 agentsApi={apis.agents}
+                capabilities={capabilities}
+                capabilitiesLoading={capabilitiesLoading}
                 defaultAgent={shown.agent}
-                configDirAvailable={(agent) =>
-                  configDirCapability.unavailableReasonFor(agent) === null
-                }
-                approvals={capabilities?.approvals ?? []}
-                mcpAllowLists={capabilities?.mcpAllowLists}
                 mcpFolder={projectFolder}
                 nodeApproval={shown.approval}
                 nodeAutoCompactPercent={shown.autoCompactPercent}

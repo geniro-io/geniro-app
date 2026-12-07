@@ -5995,6 +5995,12 @@ export interface CreateScheduleDtoTarget {
     effort?: string | null;
     /**
      * 
+     * @type {string}
+     * @memberof CreateScheduleDtoTarget
+     */
+    contextWindow?: string | null;
+    /**
+     * 
      * @type {{ [key: string]: string; }}
      * @memberof CreateScheduleDtoTarget
      */
@@ -18875,6 +18881,12 @@ export interface ScheduleTarget {
      * @memberof ScheduleTarget
      */
     effort: string | null;
+    /**
+     * 
+     * @type {string}
+     * @memberof ScheduleTarget
+     */
+    contextWindow: string | null;
     /**
      * 
      * @type {{ [key: string]: string; }}

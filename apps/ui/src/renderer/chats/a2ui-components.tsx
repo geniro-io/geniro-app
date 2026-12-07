@@ -73,6 +73,7 @@ import {
 import { Button, buttonVariants } from '../components/ui/button';
 import { Checkbox } from '../components/ui/checkbox';
 import { Chip } from '../components/ui/chip';
+import { DateField } from '../components/ui/date-field';
 import { Dialog } from '../components/ui/dialog';
 import { ZoomableImage } from '../components/ui/image-viewer';
 import { Input } from '../components/ui/input';
@@ -80,6 +81,7 @@ import { OptionList } from '../components/ui/option-list';
 import { SegmentedControl } from '../components/ui/segmented-control';
 import { Slider } from '../components/ui/slider';
 import { Textarea } from '../components/ui/textarea';
+import { TimeField } from '../components/ui/time-field';
 import { cn } from '../components/ui/utils';
 import {
   type A2uiComponent,
@@ -937,6 +939,15 @@ function SliderView({
   );
 }
 
+function localDay(): string {
+  const now = new Date();
+  return [
+    now.getFullYear(),
+    String(now.getMonth() + 1).padStart(2, '0'),
+    String(now.getDate()).padStart(2, '0'),
+  ].join('-');
+}
+
 function DateTimeView({
   component,
   scope,
@@ -950,30 +961,46 @@ function DateTimeView({
   );
   const date = component.enableDate !== false;
   const time = component.enableTime === true;
-  const type = date && time ? 'datetime-local' : time ? 'time' : 'date';
+  const label =
+    component.label === undefined ? '' : resolveText(component.label, scope);
+  const text = typeof value === 'string' ? value : '';
+  const day = date ? text.slice(0, 10) : '';
+  const clock = time ? (date ? text.slice(11, 16) : text.slice(0, 5)) : '';
+  const dayBound = (bound: unknown): string | undefined =>
+    bound === undefined
+      ? undefined
+      : resolveText(bound, scope).slice(0, 10) || undefined;
+  const min = dayBound(component.min);
+  const max = dayBound(component.max);
   return (
     <FieldFrame
-      label={
-        component.label === undefined ? '' : resolveText(component.label, scope)
-      }
+      label={label}
       messages={inputChecks(render, component, scope, pointer)}
       highlighted={highlighted}>
-      <Input
-        type={type}
-        value={typeof value === 'string' ? value : ''}
-        min={
-          component.min === undefined
-            ? undefined
-            : resolveText(component.min, scope)
-        }
-        max={
-          component.max === undefined
-            ? undefined
-            : resolveText(component.max, scope)
-        }
-        disabled={render.inert}
-        onChange={(event) => write(event.currentTarget.value)}
-      />
+      <div className="flex flex-wrap items-center gap-[8px]">
+        {date ? (
+          <DateField
+            aria-label={label === '' ? 'Date' : label}
+            value={day}
+            disabled={render.inert}
+            {...(min === undefined ? {} : { min })}
+            {...(max === undefined ? {} : { max })}
+            onChange={(next) =>
+              write(time ? `${next}T${clock === '' ? '00:00' : clock}` : next)
+            }
+          />
+        ) : null}
+        {time ? (
+          <TimeField
+            aria-label={label === '' ? 'Time' : `${label} time`}
+            value={clock}
+            disabled={render.inert}
+            onChange={(next) =>
+              write(date ? `${day === '' ? localDay() : day}T${next}` : next)
+            }
+          />
+        ) : null}
+      </div>
     </FieldFrame>
   );
 }

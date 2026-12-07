@@ -52,6 +52,7 @@ function mount(onSave: (draft: ScheduleDraft) => Promise<void>): void {
         projects={[{ id: 'p1', name: 'Typing lab' }]}
         teams={[]}
         cliDetections={null}
+        settings={{ apis: null, recentConfigDirs: {}, configProfiles: [] }}
         onSave={onSave}
         onClose={vi.fn()}
       />,

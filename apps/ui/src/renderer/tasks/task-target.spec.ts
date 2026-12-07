@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import {
   inheritsProjectRunConfig,
+  runConfigSource,
   targetLabel,
   targetOf,
   targetPatch,
@@ -114,5 +115,49 @@ describe('inheritsProjectRunConfig', () => {
     // "same target" arm — but worth pinning, since the caller then has no
     // values to show and must draw no tag.
     expect(inheritsProjectRunConfig('claude', null)).toBe(false);
+  });
+});
+
+describe('runConfigSource', () => {
+  const blank = {
+    agentKind: null,
+    teamSlug: null,
+    model: null,
+    effort: null,
+    approval: null,
+    configDir: null,
+    folder: null,
+    modelParameters: {},
+  };
+
+  it('is the project when the card sets nothing of its own', () => {
+    expect(runConfigSource(blank, 'claude')).toBe('project');
+  });
+
+  it('is partly the project when the card names the project’s own agent', () => {
+    expect(runConfigSource({ ...blank, agentKind: 'claude' }, 'claude')).toBe(
+      'partly',
+    );
+  });
+
+  it('is partly the project when the card sets only a model or a folder', () => {
+    expect(runConfigSource({ ...blank, model: 'opus' }, 'claude')).toBe(
+      'partly',
+    );
+    expect(runConfigSource({ ...blank, folder: '/tmp/x' }, 'claude')).toBe(
+      'partly',
+    );
+    expect(
+      runConfigSource({ ...blank, modelParameters: { fast: 'on' } }, 'claude'),
+    ).toBe('partly');
+  });
+
+  it('is the card when it names another agent or a team', () => {
+    expect(
+      runConfigSource({ ...blank, agentKind: 'cursor-agent' }, 'claude'),
+    ).toBe('task');
+    expect(runConfigSource({ ...blank, teamSlug: 'review' }, 'claude')).toBe(
+      'task',
+    );
   });
 });

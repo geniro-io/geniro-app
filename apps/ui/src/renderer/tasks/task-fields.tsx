@@ -1,6 +1,3 @@
-import { CalendarDays } from 'lucide-react';
-import { useEffect, useRef, useState } from 'react';
-
 import type {
   CliDetection,
   CliKind,
@@ -11,25 +8,22 @@ import {
   ApprovalModeSelect,
   PLAN_WITHHELD,
 } from '../chats/approval-mode-select';
-import { teamSlugOf } from '../chats/composer-values';
-import { ConfigDirSelect } from '../chats/config-dir-select';
-import { shortenPath } from '../chats/directory-select';
-import { EffortSelect } from '../chats/effort-select';
 import {
-  ModelParameterSelect,
-  withModelParameter,
-} from '../chats/model-parameter-select';
-import { ModelSelect } from '../chats/model-select';
+  changedChoice,
+  ChoiceModelSettings,
+} from '../chats/choice-model-settings';
+import { teamSlugOf } from '../chats/composer-values';
+import { shortenPath } from '../chats/directory-select';
 import { TargetSelect, type TargetTeam } from '../chats/target-select';
 import { HoverPopover } from '../components/hover-popover';
 import { InheritedTag } from '../components/inherited-tag';
 import { Button } from '../components/ui/button';
-import { Input } from '../components/ui/input';
+import { DateField } from '../components/ui/date-field';
 import { LoadingChip } from '../components/ui/loading-chip';
-import { Popover } from '../components/ui/popover';
 import { Select } from '../components/ui/select';
 import { cn } from '../components/ui/utils';
 import type { DaemonApis } from '../daemon-api';
+import { useSharedCapabilities } from '../use-capabilities';
 import { dueDateView } from './due-date';
 import { LabelEditor } from './label-editor';
 import { PriorityGlyph } from './priority-glyph';
@@ -42,6 +36,7 @@ import {
 import { TASK_STATUS_META, taskStatusMeta } from './task-status';
 import {
   inheritsProjectRunConfig,
+  runConfigSource,
   type RunTargetFields,
   targetOf,
   targetPatch,
@@ -254,7 +249,7 @@ export interface TaskFieldsContext {
   capabilitiesApi?: DaemonApis['capabilities'] | null;
   /**
    * The user's recent config-directory picks, for the Profile row's picker —
-   * the same recents `ConfigDirSelect`'s other call sites offer. PER CLI: each
+   * the same recents the model chip offers everywhere. PER CLI: each
    * keeps a different layout in its directory, so the row asks under the
    * card's own target — see the {@link recentConfigDirs} default below.
    */
@@ -262,7 +257,7 @@ export interface TaskFieldsContext {
   /**
    * The user's named config directories, so a chosen profile wears its
    * colour — the WHOLE list; the row filters to its own target's, on the same
-   * rule `ConfigDirSelect`'s other call sites follow.
+   * rule the model chip follows everywhere.
    */
   configProfiles?: readonly ConfigProfile[];
 }
@@ -280,8 +275,9 @@ export function runTargetOf(
 }
 
 /**
- * The Due row's value: the date in words ("Today", "Nov 28"), which opens the
- * date field on a press. Clear sits inside that picker.
+ * The Due row: a day picked from the date field, with Clear beside it while a
+ * day is set. A pick commits at once, and a pick of the day already saved
+ * saves nothing.
  */
 function DueDatePicker({
   value,
@@ -290,133 +286,22 @@ function DueDatePicker({
   value: string | null;
   onCommit: (next: string | null) => void;
 }): React.JSX.Element {
-  const [open, setOpen] = useState(false);
-  const triggerRef = useRef<HTMLButtonElement | null>(null);
-  const view = value === null ? null : dueDateView(value);
-  return (
-    <>
-      <button
-        ref={triggerRef}
-        type="button"
-        aria-label="Due"
-        aria-haspopup="dialog"
-        aria-expanded={open}
-        onClick={() => {
-          setOpen((current) => !current);
-        }}
-        className={cn(
-          'inline-flex min-w-0 items-center gap-[6px] rounded-md px-[6px] py-[2px] text-[13px] text-foreground is-hover:bg-accent focus-outline',
-          value === null && 'text-muted-foreground',
-          view?.overdue && 'text-destructive',
-        )}>
-        <span className="truncate">
-          {value === null ? 'No due date' : (view?.label ?? value)}
-        </span>
-        {value === null ? null : (
-          <CalendarDays
-            className="size-[14px] shrink-0 text-hint"
-            aria-hidden
-          />
-        )}
-      </button>
-      <Popover
-        open={open}
-        onClose={() => {
-          setOpen(false);
-        }}
-        triggerRef={triggerRef}
-        anchor="viewport"
-        side="bottom"
-        align="start"
-        label="Due"
-        className="w-[280px] p-[12px]">
-        <DueDateEditor value={value} onCommit={onCommit} />
-      </Popover>
-    </>
-  );
-}
-
-/**
- * The picker's field, which edits a DRAFT and saves it when it is LEFT — on
- * blur, on Enter, or when the picker closes mid-edit.
- *
- * It saved on every `change`, and Chromium fires one on a date input as each
- * part of the date becomes valid: typing a year passes through 0002, 0020 and
- * 0202 on its way to 2026, so one date was four PATCHes, three of them dates
- * nobody meant. Worse, the field was controlled by the SAVED card, which only
- * moved once the daemon answered — so React put the old date back in the
- * middle of the typing.
- *
- * The draft is null whenever the field is not being edited, so what it shows
- * then is the saved value, and a date saved from elsewhere appears at once.
- */
-function DueDateEditor({
-  value,
-  onCommit,
-}: {
-  value: string | null;
-  onCommit: (next: string | null) => void;
-}): React.JSX.Element {
-  const [draft, setDraft] = useState<string | null>(null);
-  const shown = draft ?? value ?? '';
-  // What the unmount cleanup must still see. A ref, because that cleanup
-  // outlives the last render — and the draft is written here as well as into
-  // state, so a blur that already saved it cannot be saved again by an
-  // unmount in the same tick.
-  const latest = useRef({ draft, value, onCommit });
-  latest.current = { ...latest.current, value, onCommit };
-
-  const edit = (next: string): void => {
-    latest.current.draft = next;
-    setDraft(next);
-  };
-
-  const commit = (): void => {
-    const pending = latest.current.draft;
-    if (pending === null) {
-      return;
-    }
-    latest.current.draft = null;
-    setDraft(null);
-    const next = pending === '' ? null : pending;
-    if (next !== latest.current.value) {
-      latest.current.onCommit(next);
-    }
-  };
-
-  // The picker closes or the card switches mid-edit and unmounts this field,
-  // and a removed element is not reliably blurred first — so what was typed is
-  // saved on the way out rather than silently dropped.
-  useEffect(
-    () => () => {
-      const { draft: pending, value: saved, onCommit: save } = latest.current;
-      if (pending === null) {
-        return;
-      }
-      const next = pending === '' ? null : pending;
-      if (next !== saved) {
-        save(next);
-      }
-    },
-    [],
-  );
-
   return (
     <div className="flex items-center gap-[8px]">
-      <Input
+      <DateField
         id="task-due-date"
         aria-label="Due date"
-        type="date"
-        className="w-auto flex-1"
-        value={shown}
-        onChange={(event) => {
-          edit(event.target.value);
+        value={value ?? ''}
+        placeholder="No due date"
+        describe={(day) => {
+          const view = dueDateView(day);
+          return view === null
+            ? null
+            : { label: view.label, alert: view.overdue };
         }}
-        onBlur={commit}
-        onKeyDown={(event) => {
-          if (event.key === 'Enter') {
-            event.preventDefault();
-            commit();
+        onChange={(next) => {
+          if (next !== value) {
+            onCommit(next);
           }
         }}
       />
@@ -426,8 +311,6 @@ function DueDateEditor({
           size="sm"
           className="shrink-0 px-[6px] text-[11px]"
           onClick={() => {
-            latest.current.draft = null;
-            setDraft(null);
             onCommit(null);
           }}>
           Clear
@@ -613,42 +496,35 @@ export function TaskRunConfigRows({
   const inherited = inheritsProjectRunConfig(ownTarget, project.target)
     ? project.runConfig
     : null;
-  // The group's hint already says "from the project" when the card inherits
-  // the project's agent, so a row carries its tag only when it differs from that.
-  const tagInherited = !inheritsProjectRunConfig(ownTarget, project.target);
+  // An inherited row is tagged only where the group's hint is not "from the project".
+  const tagInherited = runConfigSource(value, project.target) !== 'project';
+  const projectTag = (rowInherits: boolean): React.JSX.Element | null =>
+    tagInherited && rowInherits ? <InheritedTag /> : null;
   // A team's nodes each name their own model and effort in the YAML, so
   // there is nothing here for a run-level answer to apply to.
   const agentKind: CliKind | null =
     effectiveTarget === null || teamSlugOf(effectiveTarget) !== null
       ? null
       : (effectiveTarget as CliKind);
-  const {
-    models,
-    modelsLoading,
-    efforts,
-    effortsLoading,
-    modelParameters,
-    modelParametersLoading,
-    approvalModes,
-    approvalModesLoading,
-    approvalCapability,
-    configDirUnavailableReason,
-  } = useRunConfigVocabulary({
-    agentsApi,
-    capabilitiesApi,
-    agentKind,
-    model: value.model ?? inherited?.model ?? null,
-    configDir: value.configDir,
-  });
+  const { approvalModes, approvalModesLoading, approvalCapability } =
+    useRunConfigVocabulary({ capabilitiesApi, agentKind });
+  const { capabilities, loading: capabilitiesLoading } =
+    useSharedCapabilities(capabilitiesApi);
   // Where this card's runs are cut from: its own folder, else the project's.
   const folder = value.folder ?? project.folder;
   // `resolveRunTarget`: a card's own model leaves the project's parameters behind.
   const inheritedParameters =
     value.model === null ? (inherited?.modelParameters ?? {}) : {};
-  const ownsParameters = Object.keys(value.modelParameters).length > 0;
-  const shownParameters = ownsParameters
-    ? value.modelParameters
-    : inheritedParameters;
+  const choice =
+    agentKind === null
+      ? null
+      : {
+          agent: agentKind,
+          model: value.model,
+          effort: value.effort,
+          modelParameters: value.modelParameters,
+          configDir: value.configDir,
+        };
 
   return (
     <>
@@ -719,7 +595,9 @@ export function TaskRunConfigRows({
             }}>
             Use project agent
           </Button>
-        ) : null}
+        ) : (
+          projectTag(project.target !== null)
+        )}
       </PropertyRow>
 
       {/* WITHHELD for a team, and omitted rather than disabled — the
@@ -727,64 +605,39 @@ export function TaskRunConfigRows({
           to be refused says the feature is broken, where its absence says
           the question does not arise. A graph's nodes each name their own
           model in the YAML. */}
-      {agentKind === null ? null : (
+      {choice === null ? null : (
         <>
           <PropertyRow name="Model">
-            <ModelSelect
-              agentKind={agentKind}
-              showIcon={false}
-              models={models}
-              value={value.model ?? inherited?.model ?? null}
-              loading={modelsLoading}
-              onChange={(model) => {
-                // A model belongs to the CLI that offered it, so changing it
-                // drops an effort level picked under the old one.
-                onChange({ model, effort: null, modelParameters: {} });
+            <ChoiceModelSettings
+              value={choice}
+              onChange={(next) => {
+                onChange(changedChoice(choice, next));
               }}
+              agentsApi={agentsApi}
+              capabilities={capabilities}
+              capabilitiesLoading={capabilitiesLoading}
+              recentConfigDirs={recentConfigDirs}
+              configProfiles={configProfiles}
+              offersContextWindow={false}
+              {...(inherited === null
+                ? {}
+                : {
+                    inherited: {
+                      label: 'project default',
+                      model: inherited.model,
+                      effort: inherited.effort,
+                      parameterValues: inheritedParameters,
+                    },
+                  })}
             />
+            {projectTag(
+              inherited !== null &&
+                value.model === null &&
+                value.effort === null &&
+                value.configDir === null &&
+                Object.keys(value.modelParameters).length === 0,
+            )}
           </PropertyRow>
-
-          {effortsLoading ? (
-            <PropertyRow name="Effort">
-              <LoadingChip noun="effort levels" />
-            </PropertyRow>
-          ) : efforts.length === 0 ? null : (
-            <PropertyRow name="Effort">
-              <EffortSelect
-                efforts={efforts}
-                showIcon={false}
-                value={value.effort ?? inherited?.effort ?? null}
-                onChange={(effort) => {
-                  onChange({ effort });
-                }}
-              />
-            </PropertyRow>
-          )}
-
-          {modelParametersLoading ? (
-            <PropertyRow name="Model settings">
-              <LoadingChip noun="model settings" />
-            </PropertyRow>
-          ) : (
-            modelParameters.map((parameter) => (
-              <PropertyRow key={parameter.id} name={parameter.label}>
-                <ModelParameterSelect
-                  parameter={parameter}
-                  showAxisName={false}
-                  value={shownParameters[parameter.id] ?? null}
-                  onChange={(next) => {
-                    onChange({
-                      modelParameters: withModelParameter(
-                        shownParameters,
-                        parameter.id,
-                        next,
-                      ),
-                    });
-                  }}
-                />
-              </PropertyRow>
-            ))
-          )}
 
           {approvalModesLoading ? (
             <PropertyRow name="Approval">
@@ -794,7 +647,14 @@ export function TaskRunConfigRows({
             <PropertyRow name="Approval">
               <ApprovalModeSelect
                 capability={approvalCapability}
-                value={value.approval ?? inherited?.approval ?? null}
+                value={value.approval}
+                inherited={{
+                  label: inherited === null ? 'cli default' : 'project default',
+                  mode: inherited?.approval ?? null,
+                  onReset: () => {
+                    onChange({ approval: null });
+                  },
+                }}
                 // `plan` makes an agent write a plan and stop, which is not a
                 // thing to pin on a card that exists to be worked. A card
                 // already stored on it keeps the option, since
@@ -804,39 +664,9 @@ export function TaskRunConfigRows({
                   onChange({ approval });
                 }}
               />
+              {projectTag(inherited !== null && value.approval === null)}
             </PropertyRow>
           )}
-
-          {/* The config directory a card's run uses — which ACCOUNT this
-              CLI runs as. WITHHELD entirely (never disabled) for a CLI with
-              no such mechanism, the same rule the effort row follows for
-              cursor, and left unread as no row at all while the capability
-              probe has not answered — `ConfigDirSelect`'s own rule. */}
-          {configDirUnavailableReason === null ? (
-            <PropertyRow name="Profile">
-              <ConfigDirSelect
-                configDir={value.configDir}
-                recentConfigDirs={[...(recentConfigDirs[agentKind] ?? [])]}
-                configProfiles={configProfiles.filter(
-                  (profile) => profile.agent === agentKind,
-                )}
-                unavailableReason={configDirUnavailableReason}
-                ariaLabel="Config directory for this task"
-                onChange={(configDir) => {
-                  onChange({ configDir });
-                }}
-                onBrowse={() => {
-                  void window.geniro
-                    .pickProjectFolder(value.configDir ?? undefined)
-                    .then((chosen) => {
-                      if (chosen) {
-                        onChange({ configDir: chosen });
-                      }
-                    });
-                }}
-              />
-            </PropertyRow>
-          ) : null}
         </>
       )}
 
@@ -894,9 +724,7 @@ export function TaskRunConfigRows({
             </p>
           </HoverPopover>
           {value.folder === null ? (
-            tagInherited ? (
-              <InheritedTag />
-            ) : null
+            projectTag(true)
           ) : (
             <Button
               variant="ghost"

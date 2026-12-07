@@ -29,6 +29,9 @@ export const MODE_LABELS: readonly {
  */
 const NO_WITHHELD: readonly ChatApprovalMode[] = [];
 
+/** The default row of a mode that inherits from a level above. */
+const INHERITED = '__inherited__';
+
 /**
  * Withholds `plan` — the posture for a surface that runs unattended (a task,
  * a project default, a team node): `plan` makes an agent write a plan and
@@ -76,6 +79,7 @@ export function ApprovalModeSelect({
   onChange,
   className,
   ariaLabel = 'Tool-approval mode',
+  inherited,
 }: {
   /**
    * This agent's approval capability (its modes plus any probe), or
@@ -97,21 +101,47 @@ export function ApprovalModeSelect({
   className?: string;
   /** Names WHICH mode, where a surface holds more than one. */
   ariaLabel?: string;
+  /**
+   * What an unset mode takes from a level above: a default row named `label`
+   * that `onReset` picks, and the trigger states `mode` while unset.
+   */
+  inherited?: {
+    label: string;
+    mode: ChatApprovalMode | null;
+    onReset: () => void;
+  };
 }): React.JSX.Element | null {
   const options = approvalOptions(capability, value, withheld);
   if (options.length === 0) {
     return null;
   }
+  const shownUnset =
+    MODE_LABELS.find((mode) => mode.value === inherited?.mode)?.label ??
+    'cli default';
   return (
     <Select
       variant="ghost"
-      value={value}
+      value={inherited !== undefined && value === null ? INHERITED : value}
       placeholder="cli default"
+      {...(inherited !== undefined && value === null
+        ? { triggerLabel: shownUnset }
+        : {})}
       aria-label={ariaLabel}
       title="Tool-approval mode"
       className={className}
-      groups={[{ items: [...options] }]}
-      onValueChange={(mode) => onChange(mode as ChatApprovalMode)}
+      groups={[
+        { items: [...options] },
+        ...(inherited === undefined
+          ? []
+          : [{ items: [{ value: INHERITED, label: inherited.label }] }]),
+      ]}
+      onValueChange={(mode) => {
+        if (mode === INHERITED) {
+          inherited?.onReset();
+          return;
+        }
+        onChange(mode as ChatApprovalMode);
+      }}
     />
   );
 }

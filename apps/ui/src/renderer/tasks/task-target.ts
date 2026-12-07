@@ -103,3 +103,41 @@ export function inheritsProjectRunConfig(
 ): boolean {
   return ownTarget === null || ownTarget === projectTarget;
 }
+
+const OWN_RUN_FIELDS = [
+  'model',
+  'effort',
+  'approval',
+  'configDir',
+  'folder',
+] as const;
+
+/** A card's run fields: each one left null takes the project's. */
+export type RunConfigFields = RunTargetFields &
+  Partial<Record<(typeof OWN_RUN_FIELDS)[number], unknown>> & {
+    modelParameters?: Readonly<Record<string, unknown>>;
+  };
+
+/** Where a card's run configuration comes from, as the panel's "Runs as" hint says it. */
+export type RunConfigSource = 'project' | 'partly' | 'task';
+
+export const RUN_CONFIG_SOURCE_HINT: Record<RunConfigSource, string> = {
+  project: 'from the project',
+  partly: 'partly from the project',
+  task: 'set on this task',
+};
+
+export function runConfigSource(
+  row: RunConfigFields,
+  projectTarget: string | null,
+): RunConfigSource {
+  const ownTarget = targetOf(row);
+  if (!inheritsProjectRunConfig(ownTarget, projectTarget)) {
+    return 'task';
+  }
+  const ownsAny =
+    ownTarget !== null ||
+    OWN_RUN_FIELDS.some((field) => (row[field] ?? null) !== null) ||
+    Object.keys(row.modelParameters ?? {}).length > 0;
+  return ownsAny ? 'partly' : 'project';
+}

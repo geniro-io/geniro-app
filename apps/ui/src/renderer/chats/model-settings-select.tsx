@@ -43,8 +43,7 @@ import {
   modelTitle,
   withSelectedModel,
 } from './model-options';
-import { parameterLockReason } from './model-parameter-select';
-import { PENDING_MODEL_SETTINGS_TEXT } from './model-settings-pending-row';
+import { parameterLockReason } from './model-parameters';
 
 /**
  * The one row that means "send this axis no value at all" — a distinct token
@@ -68,6 +67,9 @@ const PROFILE = 'profile';
  */
 const PROFILE_DEFAULT = '__default_profile__';
 const PROFILE_BROWSE = '__browse_profile__';
+
+/** The model row that opens free-text entry for an id the CLI does not list. */
+const CUSTOM_MODEL = '__custom__';
 
 /** Stable, so a caller with no recents does not re-key the memo each render. */
 const EMPTY_RECENTS: readonly string[] = [];
@@ -122,6 +124,8 @@ const PARAMETER_ICONS: Record<string, React.ReactNode> = {
  * the answer being waited for: only the model knows whether it has an effort
  * level, and `optimize_for` exists on one model of the thirty-four.
  */
+export const PENDING_MODEL_SETTINGS_TEXT = 'Reading what this model offers…';
+
 const PENDING_AXES: MenuItem = {
   value: 'axis:pending:',
   icon: <Spinner />,
@@ -210,6 +214,10 @@ export interface ModelSettingsSelectProps {
   onConfigDirChange?: (configDir: string | null) => void;
   /** Open the native directory dialog. Absent hides the axis. */
   onBrowseConfigDir?: () => void;
+  /** Offers a "Custom…" model row; absent hides it. */
+  onCustomModel?: () => void;
+  /** Free-text entry is open, so the "Custom…" row is the checked one. */
+  customModel?: boolean;
   /** The model list is still being fetched — the trigger says so. */
   loading?: boolean;
   /**
@@ -221,7 +229,24 @@ export interface ModelSettingsSelectProps {
   settingsLoading?: boolean;
   /** A turn is running — these picks land on the NEXT one. */
   nextTurnOnly?: boolean;
+  /**
+   * What an unset axis takes from a level above, for a surface whose values
+   * inherit (a board card from its project). An unset axis states the inherited
+   * value, and its default row reads `label` instead of the CLI's default.
+   */
+  inherited?: InheritedModelSettings;
+  /** See `Select`'s `flexible`: the chip truncates its model name before it pushes a row's neighbour out. */
+  flexible?: boolean;
   className?: string;
+}
+
+/** The level an unset axis inherits from, and what it holds. */
+export interface InheritedModelSettings {
+  /** The default row's words, e.g. "project default". */
+  label: string;
+  model: string | null;
+  effort: string | null;
+  parameterValues: Record<string, string>;
 }
 
 /**
@@ -251,7 +276,16 @@ export function modelSettingsRows(p: ModelSettingsSelectProps): MenuItem[] {
     onConfigDirChange,
     onBrowseConfigDir,
     settingsLoading = false,
+    inherited,
+    onCustomModel,
+    customModel = false,
   } = p;
+  const inheritedLabel = (
+    options: readonly { id: string; label: string }[],
+    id: string | null | undefined,
+    fallback: string,
+  ): string =>
+    id === null || id === undefined ? fallback : optionLabel(options, id);
   /**
    * One AXIS as a first-level row: its name, where it stands, and its values
    * behind it. Null when the model offers nothing to choose in it.
@@ -273,7 +307,6 @@ export function modelSettingsRows(p: ModelSettingsSelectProps): MenuItem[] {
     effectiveLabel: string,
     /**
      * Whether {@link options} is ONE MODEL's list rather than the CLI's union —
-     * the same distinction {@link EffortSelect.levelsAreModelSpecific} carries,
      * and it decides what a stored value the list does not contain MEANS. For a
      * model's list it means this model refuses that value, so the row is
      * disabled and the axis falls back to its default. For a CLI-wide union it
@@ -503,12 +536,15 @@ export function modelSettingsRows(p: ModelSettingsSelectProps): MenuItem[] {
     };
   })();
 
-  const listed = withSelectedModel(models, model);
+  const listed = customModel ? models : withSelectedModel(models, model);
   const modelRow: MenuItem = {
     value: 'axis:model:',
     icon: <Sparkles />,
     label: 'Model',
-    hint: model === null ? 'default' : optionLabel(models, model),
+    hint:
+      model === null
+        ? inheritedLabel(models, inherited?.model, 'default')
+        : optionLabel(models, model),
     submenuSearchPlaceholder: 'Search models…',
     submenu: [
       {
@@ -521,13 +557,22 @@ export function modelSettingsRows(p: ModelSettingsSelectProps): MenuItem[] {
               hint: modelHint(entry),
               title: modelTitle(entry),
               subLabel: modelDescription(entry),
-              checked: entry.id === model,
+              checked: entry.id === model && !customModel,
             })),
           {
             value: encode(MODEL, DEFAULT),
-            label: 'default model',
-            checked: model === null,
+            label: inherited?.label ?? 'default model',
+            checked: model === null && !customModel,
           },
+          ...(onCustomModel === undefined
+            ? []
+            : [
+                {
+                  value: encode(MODEL, CUSTOM_MODEL),
+                  label: 'Custom…',
+                  checked: customModel,
+                },
+              ]),
         ],
       },
       ...(listed.some((entry) => entry.source === 'ollama')
@@ -559,8 +604,8 @@ export function modelSettingsRows(p: ModelSettingsSelectProps): MenuItem[] {
       EFFORT,
       efforts,
       effort,
-      'default effort',
-      'default',
+      inherited?.label ?? 'default effort',
+      inheritedLabel(efforts, inherited?.effort, 'default'),
       // The one axis with a CLI-wide union to fall back on: with no model
       // chosen the daemon answers with it AND still honours a stored level
       // outside it, since the union is not a superset by construction (cursor
@@ -609,9 +654,13 @@ export function modelSettingsRows(p: ModelSettingsSelectProps): MenuItem[] {
         PARAMETER,
         parameter.values,
         parameterValues[parameter.id] ?? null,
-        'model default',
-        parameter.values.find((v) => v.id === parameter.current)?.label ??
-          'default',
+        inherited?.label ?? 'model default',
+        inheritedLabel(
+          parameter.values,
+          inherited?.parameterValues[parameter.id],
+          parameter.values.find((v) => v.id === parameter.current)?.label ??
+            'default',
+        ),
         // Which ids exist at all is this model's answer, so a stored value
         // outside its list is refused rather than merely unlisted.
         true,
@@ -646,6 +695,10 @@ export function modelSettingsPick(
   const [kind, ...rest] = next.split(':');
   const tail = rest.join(':');
   if (kind === MODEL) {
+    if (tail === CUSTOM_MODEL) {
+      p.onCustomModel?.();
+      return;
+    }
     const chosen = tail === DEFAULT ? null : tail;
     // The CHECKED row is still a pressable row, and pressing it is not a
     // change. A model change CLEARS the context window and the model's
@@ -741,6 +794,7 @@ export function ModelSettingsSelect(
 ): React.JSX.Element {
   const {
     className,
+    flexible = false,
     agentKind,
     models,
     model,
@@ -766,6 +820,7 @@ export function ModelSettingsSelect(
     loading = false,
     settingsLoading = false,
     nextTurnOnly = false,
+    inherited,
   } = props;
   /**
    * The named profiles by VALUE — what a row reads off each one — so the memo
@@ -785,6 +840,7 @@ export function ModelSettingsSelect(
    * streamed delta. Keyed here so neither rebuilds the rows.
    */
   const recentsKey = JSON.stringify(recentConfigDirs);
+  const inheritedKey = JSON.stringify(inherited ?? null);
   // Memoized, and ABOVE the readout return below rather than beside the render
   // it feeds: a hook cannot sit after a conditional return. The rows are ~40
   // objects plus a JSX icon per axis, rebuilt on every render of a component
@@ -821,6 +877,7 @@ export function ModelSettingsSelect(
       approvalCapability,
       approval,
       withheld,
+      inheritedKey,
     ],
   );
   // Every row here opens a second level, and a phone's select sheet lists only
@@ -845,14 +902,23 @@ export function ModelSettingsSelect(
 
   const pick = (next: string): void => modelSettingsPick(props, next);
   const triggerLabel =
-    model === null ? 'default model' : optionLabel(models, model);
+    model !== null
+      ? optionLabel(models, model)
+      : inherited?.model
+        ? optionLabel(models, inherited.model)
+        : 'default model';
   const title = nextTurnOnly
     ? 'Model and its settings — apply to your next message'
     : 'Model and its settings';
 
   if (phone) {
     return (
-      <span data-slot="select-chip" className="relative inline-flex w-auto">
+      <span
+        data-slot="select-chip"
+        className={cn(
+          'relative inline-flex w-auto',
+          flexible && 'min-w-0 shrink',
+        )}>
         <button
           ref={triggerRef}
           type="button"
@@ -863,6 +929,8 @@ export function ModelSettingsSelect(
           title={title}
           className={cn(
             chipVariants({ interactive: true, tone: 'active' }),
+            'max-w-full',
+            flexible && 'w-full min-w-0',
             className,
           )}
           onClick={() => setSheetOpen((current) => !current)}>
@@ -891,7 +959,8 @@ export function ModelSettingsSelect(
       variant="ghost"
       aria-label="Model and its settings"
       title={title}
-      className={className}
+      className={cn('max-w-full', className)}
+      flexible={flexible}
       leadingIcon={<Sparkles />}
       // NO search at the FIRST level: it holds five rows at most, and a filter
       // over them would hide the axes it exists to make visible. The model's

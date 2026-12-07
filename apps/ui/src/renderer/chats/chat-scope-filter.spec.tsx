@@ -3,6 +3,7 @@ import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
+import { click, dayCell } from '../__tests__/picker-dom';
 import type { ActivityPreset, ActivityWindow } from './activity-window';
 import { ChatScopeFilter } from './chat-scope-filter';
 import type { ChatListScope } from './use-chat-run';
@@ -15,6 +16,7 @@ afterEach(() => {
   host?.remove();
   root = null;
   host = null;
+  vi.useRealTimers();
 });
 
 async function mount(
@@ -175,7 +177,9 @@ describe('ChatScopeFilter', () => {
     expect(trigger(windowed).title).toBe('Filter chats · Active chats · Today');
   });
 
-  it('applies a custom range only once both dates are valid', async () => {
+  it('applies a custom range picked from two day fields, each bounded by the other', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date(2026, 10, 16, 15, 30));
     const onWindowChange = vi.fn();
     const container = await mount('active', vi.fn(), { onWindowChange });
     await act(async () => {
@@ -187,32 +191,44 @@ describe('ChatScopeFilter', () => {
         .click();
     });
 
-    const input = (label: string): HTMLInputElement =>
-      document.body.querySelector<HTMLInputElement>(
-        `input[aria-label="${label}"]`,
-      )!;
     const apply = (): HTMLButtonElement =>
       [...document.body.querySelectorAll<HTMLButtonElement>('button')].find(
         (el) => el.textContent === 'Apply',
       )!;
-    const type = async (el: HTMLInputElement, value: string): Promise<void> => {
-      await act(async () => {
-        const setter = Object.getOwnPropertyDescriptor(
-          HTMLInputElement.prototype,
-          'value',
-        )!.set!;
-        setter.call(el, value);
-        el.dispatchEvent(new Event('input', { bubbles: true }));
+    const field = (label: string): HTMLElement =>
+      document.body.querySelector(
+        `[data-slot="date-field"][aria-label="${label}"]`,
+      ) as HTMLElement;
+    const pressDay = (day: Date): void => {
+      const cell = dayCell(day);
+      act(() => {
+        cell.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }));
+        cell.click();
       });
     };
 
+    expect(document.body.querySelector('input[type="date"]')).toBeNull();
     expect(apply().disabled).toBe(true);
-    await type(input('From'), '2026-11-10');
+
+    click(field('From'));
+    pressDay(new Date(2026, 10, 10));
     expect(apply().disabled).toBe(true);
-    await type(input('To'), '2026-11-09');
-    expect(apply().disabled).toBe(true);
-    await type(input('To'), '2026-11-12');
+    expect(
+      document.body.querySelector('[aria-label="Custom activity range"]'),
+    ).not.toBeNull();
+
+    click(field('To'));
+    expect(dayCell(new Date(2026, 10, 9)).getAttribute('aria-disabled')).toBe(
+      'true',
+    );
+    pressDay(new Date(2026, 10, 12));
     expect(apply().disabled).toBe(false);
+
+    click(field('From'));
+    expect(dayCell(new Date(2026, 10, 13)).getAttribute('aria-disabled')).toBe(
+      'true',
+    );
+    pressDay(new Date(2026, 10, 10));
 
     await act(async () => {
       apply().click();

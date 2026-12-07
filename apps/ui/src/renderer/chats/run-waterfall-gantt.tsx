@@ -451,7 +451,7 @@ function LaneLabel({
       title={focused ? 'Show every agent' : 'Focus this agent'}
       onClick={onFocus}
       className={cn(
-        'sticky left-0 z-40 flex min-h-[30px] min-w-0 cursor-pointer items-center gap-[7px] bg-card text-left text-[12.5px] text-foreground focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring',
+        'sticky left-0 z-40 flex min-h-[30px] min-w-0 cursor-pointer items-center gap-[7px] bg-card text-left text-[12.5px] text-foreground focus-outline-inset',
         focused && 'bg-muted',
         faded && 'opacity-40',
       )}>

@@ -48,6 +48,7 @@ const TARGET: ScheduleTarget = {
   teamSlug: null,
   model: null,
   effort: null,
+  contextWindow: null,
   modelParameters: {},
   approval: 'acceptEdits',
   configDir: null,

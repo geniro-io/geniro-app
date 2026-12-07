@@ -280,7 +280,7 @@ import { readMemoryByHandle } from './memory-tool-row';
 import { AttachmentLoaderContext } from './message-attachments';
 import { MessageBubble } from './message-bubble';
 import { MessageComposer } from './message-composer';
-import { withModelParameter } from './model-parameter-select';
+import { withModelParameter } from './model-parameters';
 import type { MonitorGroup } from './monitor-list';
 import { NewChatButton } from './new-chat-button';
 import { NewChatSetup } from './new-chat-setup';
@@ -2951,7 +2951,8 @@ export function Chats({
 
   // The app's shared answer, and only the data — every read below is a plain
   // `capabilities?.…`, never a loading readout of its own.
-  const { capabilities } = useSharedCapabilities(capabilitiesApi);
+  const { capabilities, loading: capabilitiesLoading } =
+    useSharedCapabilities(capabilitiesApi);
   /**
    * Per CLI: `null` if it can reopen a conversation interactively
    * (`--resume`), else the daemon's own sentence for why it cannot. Derived,
@@ -13091,18 +13092,11 @@ export function Chats({
                       projects={projects}
                       cliDetections={cliDetections}
                       recentFolders={recentFolders}
-                      // Asked about the CONFIGURATION's own agent, not the
-                      // composer's — a saved setup routinely names a different CLI.
-                      recentConfigDirsFor={(kind) =>
-                        recentConfigDirsByAgent[kind] ?? []
-                      }
-                      configProfilesFor={(kind) =>
-                        configProfiles.filter(
-                          (profile) => profile.agent === kind,
-                        )
-                      }
+                      recentConfigDirs={recentConfigDirsByAgent}
+                      configProfiles={configProfiles}
+                      capabilities={capabilities}
+                      capabilitiesLoading={capabilitiesLoading}
                       approvalCapabilityFor={approvalCapabilityFor}
-                      configDirReasonFor={configDirReasonFor}
                       captureCurrent={captureCurrentRunConfig}
                       onApply={(config) =>
                         void applyRunConfigToComposer(config)

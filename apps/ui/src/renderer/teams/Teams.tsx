@@ -2067,14 +2067,10 @@ export function Teams({
       <AgentPoolEditor
         key={selected.id}
         members={selected.pool ?? []}
-        agents={capabilities?.agents ?? []}
         agentsApi={apis?.agents ?? null}
+        capabilities={capabilities}
+        capabilitiesLoading={capabilitiesLoading}
         defaultAgent={selected.agent}
-        configDirAvailable={(agent) =>
-          configDirCapability.unavailableReasonFor(agent) === null
-        }
-        approvals={capabilities?.approvals ?? []}
-        mcpAllowLists={capabilities?.mcpAllowLists}
         nodeApproval={selected.approval}
         nodeAutoCompactPercent={selected.autoCompactPercent}
         recentConfigDirs={recentConfigDirs}

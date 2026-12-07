@@ -1,7 +1,15 @@
 // @vitest-environment jsdom
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import {
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  onTestFinished,
+  vi,
+} from 'vitest';
 
 import { createPreloadStub } from '../__fixtures__/preload-stub';
 import { aProject } from '../__fixtures__/projects';
@@ -43,6 +51,7 @@ function aSchedule(over: Partial<Schedule> = {}): Schedule {
       teamSlug: null,
       model: null,
       effort: null,
+      contextWindow: null,
       modelParameters: {},
       approval: 'auto',
       configDir: null,
@@ -212,6 +221,35 @@ function press(element: HTMLElement | null): void {
   act(() => {
     element!.click();
   });
+}
+
+/** Opens a date field and presses the day `offset` days from today in its grid. */
+function pickDay(label: string, offset: number): void {
+  press(byLabel(label));
+  const days = [
+    ...document.body.querySelectorAll<HTMLElement>(
+      '[data-slot="date-field-day"]',
+    ),
+  ];
+  const today = days.findIndex(
+    (day) => day.getAttribute('aria-current') === 'date',
+  );
+  press(days[today + offset] ?? null);
+}
+
+function pickTime(label: string, hour: string, minute: string): void {
+  press(byLabel(label));
+  for (const [column, value] of [
+    ['Hours', hour],
+    ['Minutes', minute],
+  ] as const) {
+    const option = [
+      ...document.body.querySelectorAll(
+        `[role="listbox"][aria-label="${column}"] [role="option"]`,
+      ),
+    ].find((candidate) => candidate.textContent === value);
+    press(option as HTMLElement);
+  }
 }
 
 function typeInto(
@@ -523,7 +561,12 @@ describe('the editor', () => {
     expect(api.createSchedule).not.toHaveBeenCalled();
   });
 
-  it('refuses a Once time that has passed, and saves a future one', async () => {
+  it('refuses a Once time that has passed today, and saves one from tomorrow', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date(2099, 0, 1, 12, 0));
+    onTestFinished(() => {
+      vi.useRealTimers();
+    });
     api.listSchedules.mockResolvedValue({ schedules: [] });
     await mount();
     press(byLabel('New schedule'));
@@ -536,8 +579,8 @@ describe('the editor', () => {
       'Run the release checklist',
     );
     pick('Repeat', 'Once');
-    typeInto(byLabel('Date') as HTMLInputElement, '2020-01-01');
-    typeInto(byLabel('Time') as HTMLInputElement, '09:00');
+    pickDay('Date', 0);
+    pickTime('Time', '09', '00');
     const save = [...document.body.querySelectorAll('button')].find(
       (button) => button.textContent === 'Save',
     )!;
@@ -548,7 +591,7 @@ describe('the editor', () => {
     );
     expect(api.createSchedule).not.toHaveBeenCalled();
 
-    typeInto(byLabel('Date') as HTMLInputElement, '2099-01-01');
+    pickDay('Date', 1);
     press(save);
     await settle();
 
@@ -560,7 +603,7 @@ describe('the editor', () => {
       name: 'Release check',
       repeat: {
         kind: 'once',
-        date: '2099-01-01',
+        date: '2099-01-02',
         time: '09:00',
         weekday: null,
         everyHours: null,

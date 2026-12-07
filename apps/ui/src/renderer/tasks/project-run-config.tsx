@@ -15,15 +15,11 @@ import {
   ApprovalModeSelect,
   PLAN_WITHHELD,
 } from '../chats/approval-mode-select';
-import { teamSlugOf } from '../chats/composer-values';
-import { ConfigDirSelect } from '../chats/config-dir-select';
-import { ContextWindowSelect } from '../chats/context-window-select';
-import { EffortSelect } from '../chats/effort-select';
 import {
-  ModelParameterSelect,
-  withModelParameter,
-} from '../chats/model-parameter-select';
-import { ModelSelect } from '../chats/model-select';
+  changedChoice,
+  ChoiceModelSettings,
+} from '../chats/choice-model-settings';
+import { teamSlugOf } from '../chats/composer-values';
 import { TargetSelect, type TargetTeam } from '../chats/target-select';
 import { Chip, ChipChevron } from '../components/ui/chip';
 import { LoadingChip } from '../components/ui/loading-chip';
@@ -31,6 +27,7 @@ import { Popover } from '../components/ui/popover';
 import { cn } from '../components/ui/utils';
 import type { DaemonApis } from '../daemon-api';
 import { TeamPortraitStack } from '../projects/team-portrait-stack';
+import { useSharedCapabilities } from '../use-capabilities';
 import {
   namesWhoRuns,
   targetLabel,
@@ -162,25 +159,23 @@ export function ProjectRunConfig({
     !open || teamSlug !== null ? null : ((target as CliKind | null) ?? null);
   // The same three questions a CARD's own overrides ask — one hook, so the two
   // forms cannot come to disagree about what a CLI offers.
-  const {
-    models,
-    modelsLoading,
-    efforts,
-    effortsLoading,
-    contextWindows,
-    contextWindowsLoading,
-    modelParameters,
-    modelParametersLoading,
-    approvalModesLoading,
-    approvalCapability,
-    configDirUnavailableReason,
-  } = useRunConfigVocabulary({
-    agentsApi,
+  const { approvalModesLoading, approvalCapability } = useRunConfigVocabulary({
     capabilitiesApi,
     agentKind,
-    model: project.model,
-    configDir: project.configDir,
   });
+  const { capabilities, loading: capabilitiesLoading } =
+    useSharedCapabilities(capabilitiesApi);
+  const choice =
+    agentKind === null
+      ? null
+      : {
+          agent: agentKind,
+          model: project.model,
+          effort: project.effort,
+          contextWindow: project.contextWindow,
+          modelParameters: project.modelParameters,
+          configDir: project.configDir,
+        };
 
   const runSet = namesWhoRuns(project);
   const label = targetLabel(target, teams);
@@ -262,92 +257,35 @@ export function ProjectRunConfig({
               rule the effort and context chips already follow: a control drawn
               to be refused says the feature is broken, where its absence says
               the question does not arise. */}
-          {agentKind !== null ? (
+          {choice !== null ? (
             <>
               <label
                 data-tour="project-model"
                 className="flex items-center justify-between gap-2 text-[12px] text-muted-foreground">
                 Model
-                <ModelSelect
-                  agentKind={agentKind}
-                  models={models}
-                  value={project.model}
-                  loading={modelsLoading}
-                  onChange={(model) => {
-                    // A model belongs to the CLI that offered it, so changing
-                    // it drops an effort level picked under the old one.
+                <ChoiceModelSettings
+                  value={choice}
+                  onChange={(next) => {
+                    const patch = changedChoice(choice, next);
                     onUpdate({
-                      model,
-                      effort: null,
-                      contextWindow: null,
-                      modelParameters: null,
+                      ...patch,
+                      ...(patch.modelParameters === undefined
+                        ? {}
+                        : {
+                            modelParameters:
+                              Object.keys(patch.modelParameters).length === 0
+                                ? null
+                                : patch.modelParameters,
+                          }),
                     });
                   }}
+                  agentsApi={agentsApi}
+                  capabilities={capabilities}
+                  capabilitiesLoading={capabilitiesLoading}
+                  recentConfigDirs={recentConfigDirs}
+                  configProfiles={configProfiles}
                 />
               </label>
-              <label className="flex items-center justify-between gap-2 text-[12px] text-muted-foreground">
-                Effort
-                {/* The waiting state the CARD's own rows already draw. Without
-                    it a cold daemon — one ACP handshake per listing — renders
-                    an unanswered axis exactly like a CLI that offers none,
-                    which is the confusion the hook's flags exist to remove. */}
-                {effortsLoading ? (
-                  <LoadingChip noun="effort levels" />
-                ) : (
-                  <EffortSelect
-                    efforts={efforts}
-                    value={project.effort}
-                    onChange={(effort) => {
-                      onUpdate({ effort });
-                    }}
-                  />
-                )}
-              </label>
-              {contextWindowsLoading ? (
-                <label className="flex items-center justify-between gap-2 text-[12px] text-muted-foreground">
-                  Context
-                  <LoadingChip noun="context windows" />
-                </label>
-              ) : contextWindows.length > 0 ? (
-                <label className="flex items-center justify-between gap-2 text-[12px] text-muted-foreground">
-                  Context
-                  <ContextWindowSelect
-                    windows={contextWindows}
-                    value={project.contextWindow}
-                    onChange={(contextWindow) => {
-                      onUpdate({ contextWindow });
-                    }}
-                  />
-                </label>
-              ) : null}
-              {modelParametersLoading ? (
-                <label className="flex items-center justify-between gap-2 text-[12px] text-muted-foreground">
-                  Model settings
-                  <LoadingChip noun="model settings" />
-                </label>
-              ) : (
-                modelParameters.map((parameter) => (
-                  <label
-                    key={parameter.id}
-                    className="flex items-center justify-between gap-2 text-[12px] text-muted-foreground">
-                    {parameter.label}
-                    <ModelParameterSelect
-                      parameter={parameter}
-                      showAxisName={false}
-                      value={project.modelParameters[parameter.id] ?? null}
-                      onChange={(value) => {
-                        onUpdate({
-                          modelParameters: withModelParameter(
-                            project.modelParameters,
-                            parameter.id,
-                            value,
-                          ),
-                        });
-                      }}
-                    />
-                  </label>
-                ))
-              )}
               {/* REPORTED as missing: "у меня даже таких settings нет в модели,
                   типа proof mod agent на проекте" — the daemon has carried
                   `Project.approval` since the board shipped and nothing could
@@ -368,41 +306,19 @@ export function ProjectRunConfig({
                     capability={approvalCapability}
                     value={project.approval}
                     withheld={PLAN_WITHHELD}
+                    inherited={{
+                      label: 'cli default',
+                      mode: null,
+                      onReset: () => {
+                        onUpdate({ approval: null });
+                      },
+                    }}
                     onChange={(approval) => {
                       onUpdate({ approval });
                     }}
                   />
                 )}
               </label>
-              {/* WITHHELD entirely (never disabled) for a CLI with no config-
-                  directory mechanism, and left as no row at all while the
-                  capability probe has not answered — `ConfigDirSelect`'s own
-                  rule, the same one the row above already follows for a
-                  team target. */}
-              {configDirUnavailableReason === null ? (
-                <label className="flex items-center justify-between gap-2 text-[12px] text-muted-foreground">
-                  Profile
-                  <ConfigDirSelect
-                    configDir={project.configDir}
-                    recentConfigDirs={[...(recentConfigDirs[agentKind] ?? [])]}
-                    configProfiles={configProfiles.filter(
-                      (profile) => profile.agent === agentKind,
-                    )}
-                    unavailableReason={configDirUnavailableReason}
-                    ariaLabel="Config directory for this project"
-                    onChange={(configDir) => {
-                      onUpdate({ configDir });
-                    }}
-                    onBrowse={() => {
-                      void window.geniro.pickProjectFolder().then((chosen) => {
-                        if (chosen) {
-                          onUpdate({ configDir: chosen });
-                        }
-                      });
-                    }}
-                  />
-                </label>
-              ) : null}
               {/* Said HERE rather than left to be discovered, because this is
                   the one setting on the panel that an armed board overrides.
                   An unattended run cannot answer a permission card — nothing

@@ -30,7 +30,12 @@ import {
   TaskRunConfigRows,
 } from './task-fields';
 import { TaskPropertyChips } from './task-property-chips';
-import { targetLabel, targetOf } from './task-target';
+import {
+  RUN_CONFIG_SOURCE_HINT,
+  runConfigSource,
+  targetLabel,
+  targetOf,
+} from './task-target';
 import {
   referencesStagedImage,
   type StagedImage,
@@ -366,7 +371,11 @@ export function NewTaskDialog({
         <RunsAsLine
           who={who}
           where={where}
-          fromProject={own === null}
+          hint={
+            RUN_CONFIG_SOURCE_HINT[
+              runConfigSource(draft, context.project.target)
+            ]
+          }
           value={draft}
           onChange={patch}
           context={context}
@@ -397,18 +406,18 @@ export function NewTaskDialog({
   );
 }
 
-/** "Runs as <who> in <folder> · from the project", opening the run configuration. */
+/** "Runs as <who> in <folder> · <where it comes from>", opening the run configuration. */
 function RunsAsLine({
   who,
   where,
-  fromProject,
+  hint,
   value,
   onChange,
   context,
 }: {
   who: string | null;
   where: string | null;
-  fromProject: boolean;
+  hint: string;
   value: TaskFieldsValue;
   onChange: (patch: Partial<TaskFieldsValue>) => void;
   context: TaskFieldsContext;
@@ -419,7 +428,6 @@ function RunsAsLine({
   const attachTrigger = (node: HTMLElement | null): void => {
     triggerRef.current = node;
   };
-  const hint = fromProject ? 'from the project' : 'set on this task';
   const toggle = (): void => {
     setOpen((current) => !current);
   };

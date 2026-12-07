@@ -977,6 +977,45 @@ describe('Onboarding', () => {
     expect(buttonByText('Start empty')).toBeDefined();
   });
 
+  it('saves the team brief as it is typed, once the typing pauses', async () => {
+    vi.useFakeTimers();
+    geniro.getSettings.mockResolvedValue({
+      ...DEFAULT_SETTINGS,
+      onboardingProgress: {
+        step: 'start',
+        agent: null,
+        route: 'team',
+        teamMethod: 'ai',
+        brief: '',
+      },
+    });
+    await mount([], false);
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(400);
+    });
+    geniro.updateSettings.mockClear();
+    const brief = container.querySelector<HTMLTextAreaElement>('#team-brief')!;
+    const setValue = Object.getOwnPropertyDescriptor(
+      HTMLTextAreaElement.prototype,
+      'value',
+    )!.set!;
+    await act(async () => {
+      setValue.call(brief, 'Plan a feature');
+      brief.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(400);
+    });
+    expect(
+      geniro.updateSettings.mock.calls.some(
+        ([payload]) =>
+          (payload as { onboardingProgress?: { brief?: string } })
+            .onboardingProgress?.brief === 'Plan a feature',
+      ),
+    ).toBe(true);
+    vi.useRealTimers();
+  });
+
   it('shows a skeleton in the profile slot while profile support is checked', async () => {
     capabilities.loading = true;
     geniro.getSettings.mockResolvedValue({

@@ -1,6 +1,7 @@
 import type { Meta, StoryObj } from '@storybook/react-vite';
 
 import { aKnowledgeHead } from '../__fixtures__/knowledge';
+import { createLiveValue } from '../components/live-value';
 import { KnowledgeList } from './knowledge-list';
 
 const PLACES = [
@@ -49,7 +50,7 @@ const meta: Meta<typeof KnowledgeList> = {
     status: 'active',
     onStatus: () => {},
     query: '',
-    onQuery: () => {},
+    search: createLiveValue(''),
     showSearch: true,
     place: null,
     places: PLACES,

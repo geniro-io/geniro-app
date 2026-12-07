@@ -1,7 +1,7 @@
 import type { Meta, StoryObj } from '@storybook/react-vite';
-import { useState } from 'react';
 
 import { MEMORY_PROJECTS, MEMORY_TEAMS } from '../__fixtures__/memories';
+import { useOwnLiveValue } from './live-value';
 import { MemoryForm, type MemoryFormValue } from './memory-form';
 
 const EMPTY: MemoryFormValue = {
@@ -21,7 +21,7 @@ function Demo({
   saving?: boolean;
   error?: string | null;
 }): React.JSX.Element {
-  const [value, setValue] = useState(initial);
+  const value = useOwnLiveValue(initial);
   return (
     <div className="w-[480px]">
       <MemoryForm
@@ -31,7 +31,6 @@ function Demo({
         saving={saving}
         error={error}
         submitLabel="Save note"
-        onChange={setValue}
         onSubmit={() => undefined}
         onCancel={() => undefined}
       />

@@ -1,21 +1,26 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef } from 'react';
 
+import { type LiveValue, useOwnLiveValue } from '../components/live-value';
 import { useLatestCallback } from '../components/use-latest-callback';
 
 /**
- * Debounced autosave for the team builder, and the save state its status
- * bar reports. The builder has no Save button: an edit persists on its own
- * once the user pauses, so leaving the page can never discard work.
+ * Debounced autosave for the team builder and a project's overlay, and the
+ * save state their header reports. There is no Save button: an edit persists
+ * on its own once the user pauses, so leaving the page can never discard work.
  *
- * Change detection is snapshot-based (team-doc's `teamSnapshot`) rather
- * than a dirty flag — the live snapshot IS the effect's dependency, so every
- * keystroke restarts the debounce, and the write that advances `savedSnapshot`
- * settles it. Edits landing DURING a write are not lost: the effect re-runs on
- * the new `savedSnapshot`, finds the team dirty again, and re-arms.
+ * Change detection is snapshot-based (team-doc's `teamSnapshot`): the document
+ * as it stands (`current`) against the one the owner last recorded as on disk
+ * (`markSaved`, after a load or a write it accepted). Every edit restarts the debounce, whether it reached the
+ * owner's render (`snapshot`) or only its store (`changes`). Edits landing
+ * DURING a write are not lost: once the write lands the document is compared
+ * again and the debounce re-armed.
+ *
+ * The saved snapshot and the save state live outside React state, so a write
+ * redraws only what draws {@link UseAutosaveResult.status}.
  */
 
 /**
- * What the status bar reports. `failed` also surfaces via the error line.
+ * What the save state reports. `failed` also surfaces via the error line.
  * `paused` is DERIVED rather than set: the editor holds edits and autosave is
  * not allowed to write them right now (the builder chat's agent is editing the
  * same file) — which read as "Up to date" while it lasted, over edits that were
@@ -32,27 +37,36 @@ export interface UseAutosaveOptions {
    *  a destructive op (delete) is in flight — a stray write would resurrect
    *  the file the user just deleted. */
   enabled: boolean;
-  /** The live team, serialized exactly as a write would store it. */
+  /** The document as the owner last drew it, serialized exactly as a write
+   *  would store it; a change restarts the debounce. */
   snapshot: string;
-  /** The snapshot as last loaded/written; null until a team is open. */
-  savedSnapshot: string | null;
-  /** Persists the team. Resolves false when the write failed (the caller
+  /** The document as it stands this instant, for an owner whose edits reach
+   *  its store before they are drawn; `snapshot` when absent. */
+  current?: () => string;
+  /** Subscribes to edits that reach the owner's store without a render. */
+  changes?: (listener: () => void) => () => void;
+  /** Persists the document. Resolves false when the write failed (the caller
    *  owns surfacing the error text). */
   save: () => Promise<boolean>;
   delayMs?: number;
 }
 
 export interface UseAutosaveResult {
-  state: AutosaveState;
+  /** The save state, for the one line that draws it. */
+  status: LiveValue<AutosaveState>;
   /**
-   * Write pending edits NOW (leaving the builder) and answer whether the team
-   * is on disk once it settles. A write already in flight is WAITED FOR, and
-   * the team written again if it moved on since — returning while an older
-   * write is still out would let a leave clear edits nothing had written.
-   * `false` means they are NOT saved: the write failed, or autosave is paused
-   * over a dirty team.
+   * Write pending edits NOW (leaving the builder) and answer whether the
+   * document is on disk once it settles. A write already in flight is WAITED
+   * FOR, and the document written again if it moved on since — returning while
+   * an older write is still out would let a leave clear edits nothing had
+   * written. `false` means they are NOT saved: the write failed, or autosave
+   * is paused over a dirty document.
    */
   flush: () => Promise<boolean>;
+  /** The snapshot last loaded or written; null until a document is open. */
+  saved: () => string | null;
+  /** Records what is on disk now: a load, a re-read, or a write made outside autosave. */
+  markSaved: (snapshot: string | null) => void;
 }
 
 /** One write's outcome, keyed by the snapshot it carried. */
@@ -64,71 +78,115 @@ interface WriteResult {
 export function useAutosave({
   enabled,
   snapshot,
-  savedSnapshot,
+  current,
+  changes,
   save,
   delayMs = AUTOSAVE_DELAY_MS,
 }: UseAutosaveOptions): UseAutosaveResult {
-  const [state, setState] = useState<Exclude<AutosaveState, 'paused'>>('idle');
+  const status = useOwnLiveValue<AutosaveState>('idle');
+  const phase = useRef<Exclude<AutosaveState, 'paused'>>('idle');
+  const savedRef = useRef<string | null>(null);
   // The ONE write in flight, shared by both entry points (the debounce timer
-  // and an explicit flush) so they never overlap — and awaitable, which a
-  // boolean flag was not: `flush` has to wait for it rather than skip.
+  // and an explicit flush) so they never overlap — and awaitable: `flush` has
+  // to wait for it rather than skip.
   const inFlight = useRef<Promise<WriteResult> | null>(null);
-  // Read by `flush` AFTER an await, when the values its render closed over may
-  // be stale — the in-flight write's own state updates have not necessarily
-  // been rendered by the time its promise settles.
-  const latest = useRef({ enabled, snapshot, savedSnapshot, save });
-  latest.current = { enabled, snapshot, savedSnapshot, save };
-  const dirty = savedSnapshot !== null && snapshot !== savedSnapshot;
+  const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  // Read AFTER an await and from timers, when the values a render closed over
+  // may be stale.
+  const latest = useRef({ enabled, snapshot, current, save, delayMs });
+  latest.current = { enabled, snapshot, current, save, delayMs };
+
+  const now = (): string =>
+    latest.current.current?.() ?? latest.current.snapshot;
+  const dirty = (): boolean =>
+    savedRef.current !== null && now() !== savedRef.current;
+
+  const publish = useLatestCallback((): void => {
+    status.set(
+      !latest.current.enabled && dirty() && phase.current !== 'saving'
+        ? 'paused'
+        : phase.current,
+    );
+  }, []);
+
+  const stop = useLatestCallback((): void => {
+    if (timer.current !== null) {
+      clearTimeout(timer.current);
+      timer.current = null;
+    }
+  }, []);
 
   const write = useLatestCallback(
     async (target: string): Promise<WriteResult> => {
+      stop();
       const job = (async (): Promise<WriteResult> => {
-        setState('saving');
+        phase.current = 'saving';
+        publish();
+        let ok: boolean;
         try {
-          const ok = await latest.current.save();
-          setState(ok ? 'saved' : 'failed');
-          return { snapshot: target, ok };
+          ok = await latest.current.save();
         } catch {
           // `save` owns error reporting; this only keeps the indicator from
           // claiming "Saved" when the write never landed.
-          setState('failed');
-          return { snapshot: target, ok: false };
+          ok = false;
         }
+        phase.current = ok ? 'saved' : 'failed';
+        return { snapshot: target, ok };
       })();
       inFlight.current = job;
+      let landed: WriteResult | null = null;
       try {
-        return await job;
+        landed = await job;
+        return landed;
       } finally {
         if (inFlight.current === job) {
           inFlight.current = null;
+        }
+        publish();
+        if (landed?.ok === true) {
+          arm();
         }
       }
     },
     [],
   );
 
-  useEffect(() => {
-    if (!enabled || !dirty) {
+  const arm = useLatestCallback((): void => {
+    stop();
+    if (!latest.current.enabled || !dirty() || inFlight.current !== null) {
       return;
     }
-    const timer = window.setTimeout(() => {
-      // A write is already out: it settles `savedSnapshot`, which re-runs this
-      // effect, which finds the team still dirty and re-arms.
-      if (inFlight.current === null) {
-        void write(snapshot);
+    timer.current = setTimeout(() => {
+      timer.current = null;
+      if (inFlight.current === null && latest.current.enabled && dirty()) {
+        void write(now());
       }
-    }, delayMs);
-    return () => window.clearTimeout(timer);
-  }, [enabled, dirty, snapshot, savedSnapshot, delayMs, write]);
+    }, latest.current.delayMs);
+  }, []);
+
+  useEffect(() => {
+    arm();
+    publish();
+  }, [enabled, snapshot, delayMs, arm, publish]);
+
+  useEffect(() => {
+    if (changes === undefined) {
+      return undefined;
+    }
+    return changes(() => {
+      arm();
+      publish();
+    });
+  }, [changes, arm, publish]);
+
+  useEffect(() => stop, [stop]);
 
   const flush = useLatestCallback(async (): Promise<boolean> => {
-    const target = latest.current.snapshot;
-    let baseline = latest.current.savedSnapshot;
+    const target = now();
+    let baseline = savedRef.current;
     const pending = inFlight.current;
     if (pending !== null) {
       const landed = await pending;
-      // What is on disk now is what that write carried — `savedSnapshot` may
-      // not have been re-rendered with it yet.
       if (landed.ok) {
         baseline = landed.snapshot;
       }
@@ -142,8 +200,13 @@ export function useAutosave({
     return (await write(target)).ok;
   }, [write]);
 
-  return {
-    state: !enabled && dirty && state !== 'saving' ? 'paused' : state,
-    flush,
-  };
+  const saved = useLatestCallback((): string | null => savedRef.current, []);
+
+  const markSaved = useLatestCallback((next: string | null): void => {
+    savedRef.current = next;
+    arm();
+    publish();
+  }, []);
+
+  return { status, flush, saved, markSaved };
 }

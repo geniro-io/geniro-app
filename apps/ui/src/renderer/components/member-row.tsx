@@ -70,6 +70,9 @@ function MemberRowLead({
   );
 }
 
+/** The cell a member row's size sits in. */
+export const MEMBER_ROW_SIZE_CLASS = 'w-[44px] shrink-0 text-right';
+
 /**
  * One member as a row of a block (a `SettingsList` with `overflow-hidden`):
  * padding 9/12, items 12 apart on one centre line — the avatar, the name
@@ -89,6 +92,7 @@ export function MemberRow({
   role,
   meta,
   size,
+  sizeSlot,
   selected = false,
 }: {
   /** The accessible name of the row's press, `Open Tess`. */
@@ -100,6 +104,8 @@ export function MemberRow({
   role?: React.ReactNode;
   meta?: React.ReactNode;
   size?: React.ReactNode;
+  /** In place of `size`, a part that draws its own {@link MEMBER_ROW_SIZE_CLASS} cell, or nothing. */
+  sizeSlot?: React.ReactNode;
   selected?: boolean;
 }): React.JSX.Element {
   return (
@@ -122,8 +128,9 @@ export function MemberRow({
           <span className="min-w-0 truncate max-sm:hidden">{meta}</span>
         )}
         {size === undefined ? null : (
-          <span className="w-[44px] shrink-0 text-right">{size}</span>
+          <span className={MEMBER_ROW_SIZE_CLASS}>{size}</span>
         )}
+        {sizeSlot}
         <ChevronRight aria-hidden="true" className="size-[14px] shrink-0" />
       </span>
     </NavListItem>

@@ -12,6 +12,7 @@ import {
 import { AgentGlyph } from '../components/agent-glyph';
 import { EmptyState } from '../components/empty-state';
 import { ErrorText } from '../components/error-text';
+import type { LiveValue } from '../components/live-value';
 import {
   SearchField,
   SearchResultList,
@@ -60,7 +61,7 @@ export function SessionPicker({
   onAgentChange,
   profiles,
   query,
-  onQueryChange,
+  search,
   listing,
   loading,
   error,
@@ -73,8 +74,9 @@ export function SessionPicker({
   onAgentChange: (agent: CliKind) => void;
   /** Every profile the list was taken from; null is the CLI's own default. */
   profiles: readonly (string | null)[];
+  /** The search the listing was asked with; it decides the list's words. */
   query: string;
-  onQueryChange: (query: string) => void;
+  search: LiveValue<string>;
   listing: MergedSessions | null;
   loading: boolean;
   error: string | null;
@@ -147,8 +149,7 @@ export function SessionPicker({
             className="min-w-[12rem] flex-1"
             label="Search sessions"
             placeholder="Search by what was said, or by folder…"
-            value={query}
-            onValueChange={onQueryChange}
+            query={search}
           />
         </div>
 

@@ -17,7 +17,22 @@ import {
   leadingVersion,
   statusFor,
 } from './agent-config-list';
+import type * as fieldModule from './field';
+import { createLiveValue } from './live-value';
 import type { StatusTone } from './status-dot';
+
+const renders = vi.hoisted(() => ({ field: 0 }));
+
+vi.mock('./field', async (importOriginal) => {
+  const actual = await importOriginal<typeof fieldModule>();
+  return {
+    ...actual,
+    Field: (props: Parameters<typeof actual.Field>[0]) => {
+      renders.field += 1;
+      return actual.Field(props);
+    },
+  };
+});
 
 (
   globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
@@ -206,7 +221,7 @@ describe('AgentConfigList — CLI sign-in control', () => {
     clis: bothFound,
     open: { claude: true, 'cursor-agent': true },
     onToggle: vi.fn(),
-    binaryPaths: {},
+    binaryPaths: createLiveValue({}),
     onBinaryPathChange: vi.fn(),
     onBrowse: vi.fn(),
   };
@@ -282,7 +297,7 @@ describe('AgentConfigList — the account control matches the reported state', (
   const baseProps = {
     open: { claude: true, 'cursor-agent': true },
     onToggle: vi.fn(),
-    binaryPaths: {},
+    binaryPaths: createLiveValue({}),
     onBinaryPathChange: vi.fn(),
     onBrowse: vi.fn(),
   };
@@ -618,7 +633,7 @@ describe('AgentConfigList — the update band', () => {
     clis: bothFound,
     open: { claude: true, 'cursor-agent': true },
     onToggle: vi.fn(),
-    binaryPaths: {},
+    binaryPaths: createLiveValue({}),
     onBinaryPathChange: vi.fn(),
     onBrowse: vi.fn(),
   };
@@ -828,7 +843,7 @@ describe('AgentConfigList — the install band', () => {
     ],
     open: { claude: true, 'cursor-agent': true },
     onToggle: vi.fn(),
-    binaryPaths: {},
+    binaryPaths: createLiveValue({}),
     onBinaryPathChange: vi.fn(),
     onBrowse: vi.fn(),
   };
@@ -986,7 +1001,7 @@ describe('AgentConfigList — the card header', () => {
     clis: [det('claude'), det('cursor-agent'), det('grok'), det('codex')],
     open: {},
     onToggle: vi.fn(),
-    binaryPaths: {},
+    binaryPaths: createLiveValue({}),
     onBinaryPathChange: vi.fn(),
     onBrowse: vi.fn(),
   };
@@ -1047,7 +1062,7 @@ describe('AgentConfigList — the update press, More settings and the row layout
   const baseProps = {
     open: { claude: true, 'cursor-agent': true },
     onToggle: vi.fn(),
-    binaryPaths: {},
+    binaryPaths: createLiveValue({}),
     onBinaryPathChange: vi.fn(),
     onBrowse: vi.fn(),
   };
@@ -1173,7 +1188,7 @@ describe('AgentConfigList — the version on a phone', () => {
         clis={[det('claude', { version: '2.1.332 (Claude Code)' })]}
         open={{ claude: true }}
         onToggle={vi.fn()}
-        binaryPaths={{}}
+        binaryPaths={createLiveValue({})}
         onBinaryPathChange={vi.fn()}
         onBrowse={vi.fn()}
       />,
@@ -1187,5 +1202,51 @@ describe('AgentConfigList — the version on a phone', () => {
     const phone = full!.querySelector<HTMLElement>('.max-sm\\:inline');
     expect(desktop?.textContent).toBe('2.1.332 (Claude Code)');
     expect(phone?.textContent).toBe('2.1.332');
+  });
+});
+
+describe('AgentConfigList — typing a binary path redraws the field, not the card', () => {
+  it('leaves the card’s fields alone while a path is typed, and reports each change', () => {
+    const onBinaryPathChange = vi.fn();
+    const paths = createLiveValue<Partial<Record<CliKind, string>>>({});
+    container = document.createElement('div');
+    document.body.appendChild(container);
+    root = createRoot(container);
+    act(() => {
+      root!.render(
+        <AgentIdentityContext.Provider value={PUBLISHED_IDENTITIES}>
+          <AgentConfigList
+            clis={[det('claude')]}
+            open={{ claude: true }}
+            onToggle={() => undefined}
+            binaryPaths={paths}
+            onBinaryPathChange={onBinaryPathChange}
+            onBrowse={() => undefined}
+          />
+        </AgentIdentityContext.Provider>,
+      );
+    });
+    const field = container.querySelector<HTMLInputElement>(
+      'input[placeholder="Auto-detect on PATH"]',
+    )!;
+    const setValue = (text: string): void => {
+      const setter = Object.getOwnPropertyDescriptor(
+        HTMLInputElement.prototype,
+        'value',
+      )!.set!;
+      act(() => {
+        setter.call(field, text);
+        field.dispatchEvent(new Event('input', { bubbles: true }));
+      });
+    };
+    setValue('/');
+    const before = renders.field;
+
+    setValue('/u');
+    setValue('/us');
+
+    expect(renders.field).toBe(before);
+    expect(paths.get().claude).toBe('/us');
+    expect(onBinaryPathChange).toHaveBeenLastCalledWith('claude', '/us');
   });
 });

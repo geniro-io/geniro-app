@@ -8,7 +8,7 @@ import {
   pageTargets,
 } from './lib.mjs';
 
-const USAGE = `usage: node scripts/stand/cdp.mjs <cdp port> [tab <n>] [width <px>[x<px>]] <command>
+const USAGE = `usage: node scripts/stand/cdp.mjs <cdp port> [tab <n>] [width|phone <px>[x<px>]] [cpu <rate>] <command> [then <command> …]
   eval '<js>'            print the value of an expression (promises awaited)
   shot <file.png>        save the viewport
   click '<css>'          click the first visible, uncovered match with a real pointer
@@ -17,8 +17,13 @@ const USAGE = `usage: node scripts/stand/cdp.mjs <cdp port> [tab <n>] [width <px
   align                  list the centred rows on screen whose items' centres differ by more than 1px
   raw <Method> ['<json>'] any other CDP method
   width <w>[x<h>]        emulate a viewport <w> wide (and <h> tall) for the rest of this call, then wait for the layout to settle (0 clears); alone it prints the size
+  phone <w>x<h>          the same as width, as a phone: a mobile viewport with touch input, so (pointer: coarse) matches
   cpu <rate>             slow the renderer's CPU <rate> times for the rest of this call (after width, before the command)
+  then                   run the next command in the same session, so width, phone and cpu hold across all of them
   type '<text>' [ms]     type <text> into the focused field one key at a time, <ms> apart (default 100); calls window.__standTypeStart() before and prints window.__standTypeEnd() after, when the page defines them
+  compose '<text>' [ms]  type <text> as a phone keyboard does: each word grows as an IME composition one letter at a time and is committed at the space; the same hooks as type
+  resize <w>x<h>         change the emulated viewport mid-chain, as an on-screen keyboard opening or closing does
+  wait <ms>              pause, keeping the session
   preload '<js>'         reload with <js> run before the page's own scripts (for this load only)
   tab                    list the page targets with their index
   tab <n> <command>      run <command> on the n-th page target (default: the renderer)`;
@@ -92,6 +97,12 @@ async function pointerClick(call, box) {
   });
 }
 
+async function tap(call, box) {
+  const point = [{ x: box.x, y: box.y }];
+  await call('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: point });
+  await call('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+}
+
 const SETTLE_MS = 1200;
 
 const SETTLE = `new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(done, ${SETTLE_MS}))))`;
@@ -120,7 +131,8 @@ const textFinder = (text) => `() => {
   return [...found.filter((e) => e.matches(clickable)), ...found.filter((e) => !e.matches(clickable))];
 }`;
 
-async function run({ call, evaluate }, command, args) {
+async function run(session, command, args) {
+  const { call, evaluate } = session;
   switch (command) {
     case 'eval':
       return JSON.stringify(await evaluate(args[0] ?? 'undefined'), null, 2);
@@ -148,7 +160,8 @@ async function run({ call, evaluate }, command, args) {
         throw new Error(
           `every match is covered at its centre by ${box.covered}; close what is on top first`,
         );
-      await pointerClick(call, box);
+      if (session.mobile) await tap(call, box);
+      else await pointerClick(call, box);
       return `clicked ${box.tag} at ${Math.round(box.x)},${Math.round(box.y)}`;
     }
     case 'reload':
@@ -166,6 +179,39 @@ async function run({ call, evaluate }, command, args) {
       await sleep(TYPE_TAIL_MS);
       return JSON.stringify((await evaluate('window.__standTypeEnd?.() ?? null')) ?? null, null, 2);
     }
+    case 'compose': {
+      if (args[0] === undefined) throw new Error('compose needs the text to type');
+      const gap = Number(args[1] ?? TYPE_GAP_MS);
+      await evaluate('window.__standTypeStart?.()');
+      for (const [index, word] of args[0].split(' ').entries()) {
+        if (index > 0) {
+          await call('Input.insertText', { text: ' ' });
+          await sleep(gap);
+        }
+        for (let end = 1; end <= word.length; end += 1) {
+          await call('Input.imeSetComposition', {
+            text: word.slice(0, end),
+            selectionStart: end,
+            selectionEnd: end,
+          });
+          await sleep(gap);
+        }
+        if (word !== '') await call('Input.insertText', { text: word });
+      }
+      await sleep(TYPE_TAIL_MS);
+      return JSON.stringify((await evaluate('window.__standTypeEnd?.() ?? null')) ?? null, null, 2);
+    }
+    case 'resize': {
+      const [px, tall] = String(args[0]).split('x').map(Number);
+      if (!Number.isInteger(px) || !Number.isInteger(tall) || px <= 0 || tall <= 0)
+        throw new Error('resize needs <w>x<h> in whole pixels');
+      await call('Emulation.setDeviceMetricsOverride', { width: px, height: tall, deviceScaleFactor: 0, mobile: session.mobile === true });
+      await evaluate(SETTLE);
+      return `viewport ${await evaluate('window.innerWidth + "x" + window.innerHeight')}`;
+    }
+    case 'wait':
+      await sleep(Number(args[0] ?? 0));
+      return `waited ${Number(args[0] ?? 0)} ms`;
     case 'preload': {
       if (!args[0]) throw new Error('preload needs the script to run');
       await call('Page.enable');
@@ -212,8 +258,8 @@ async function main() {
   const session = await cdpSession(target);
   const { call, evaluate } = session;
   try {
-    if (steps[0] === 'width') {
-      steps.shift();
+    if (steps[0] === 'width' || steps[0] === 'phone') {
+      const mobile = steps.shift() === 'phone';
       const [px, tall] = String(steps.shift()).split('x').map(Number);
       if (
         !Number.isInteger(px) ||
@@ -229,8 +275,12 @@ async function main() {
           width: px,
           height,
           deviceScaleFactor: 0,
-          mobile: false,
+          mobile,
         });
+        if (mobile) {
+          session.mobile = true;
+          await call('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 5 });
+        }
       }
       await evaluate(SETTLE);
       if (steps.length === 0) {
@@ -246,8 +296,16 @@ async function main() {
       if (!(rate >= 1)) throw new Error('cpu needs a rate of 1 or more');
       await call('Emulation.setCPUThrottlingRate', { rate });
     }
-    const [command, ...args] = steps;
-    console.log(await run(session, command, args));
+    const commands = [[]];
+    for (const step of steps) {
+      if (step === 'then') commands.push([]);
+      else commands[commands.length - 1].push(step);
+    }
+    if (commands.length > 1 && commands[0].length === 0) commands.shift();
+    for (const [command, ...args] of commands) {
+      if (command === undefined) throw new Error('then needs a command after it');
+      console.log(await run(session, command, args));
+    }
   } finally {
     session.close();
   }

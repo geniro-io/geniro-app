@@ -271,4 +271,124 @@ describe('ProjectTeamOverrides — the member sheet in project mode', () => {
     expect(sheet!.textContent).toContain('Extra instructions for Billing API');
     expect(sheet!.querySelector('#member-project-instructions')).not.toBeNull();
   });
+
+  it('keeps the extra instructions typed while the overlay is read back after a chat turn', async () => {
+    await mountWith({}, {});
+    const reread = Promise.withResolvers<ReturnType<typeof overlayWire>>();
+    teamsApi.getTeamOverlay.mockImplementationOnce(() => reread.promise);
+    await act(async () => {
+      root!.render(
+        <ProjectPageSlotsContext.Provider value={{ sheet: sheet! }}>
+          <ProjectTeamOverrides
+            projectId="p1"
+            projectName="Billing API"
+            projectFolder="/work/billing"
+            slug="crew"
+            apis={apis}
+            chatWorking={false}
+            reloadKey={1}
+            flushRef={{ current: null }}
+            onOpenTeam={() => undefined}
+          />
+        </ProjectPageSlotsContext.Provider>,
+      );
+    });
+    const field = sheet!.querySelector<HTMLTextAreaElement>(
+      '#member-project-instructions',
+    )!;
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(
+        HTMLTextAreaElement.prototype,
+        'value',
+      )!.set!.call(field, 'Run the billing suite.');
+      field.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+
+    await act(async () => {
+      reread.resolve(
+        overlayWire({
+          members: { lead: { extraInstructions: 'From the chat.' } },
+        }),
+      );
+    });
+    await settle();
+
+    expect(
+      sheet!.querySelector<HTMLTextAreaElement>('#member-project-instructions')!
+        .value,
+    ).toBe('Run the billing suite.');
+    expect(savedLead()).toEqual({
+      extraInstructions: 'Run the billing suite.',
+    });
+  });
+
+  it('writes a project-only block’s text typed just before the page is left', async () => {
+    await mountWith(
+      {},
+      {
+        instructionBlocks: [
+          { id: 'ob1', title: 'Billing', text: 'Old', audience: 'everyone' },
+        ],
+      },
+    );
+    await act(async () => {
+      container!
+        .querySelector<HTMLButtonElement>(
+          '[data-slot="project-scope-instructions"] [data-slot="block-card"] button',
+        )!
+        .click();
+    });
+    const field =
+      container!.querySelector<HTMLTextAreaElement>('#block-ob1-text')!;
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(
+        HTMLTextAreaElement.prototype,
+        'value',
+      )!.set!.call(field, 'Run the billing suite.');
+      field.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    expect(teamsApi.saveTeamOverlay).not.toHaveBeenCalled();
+
+    act(() => root?.unmount());
+    root = null;
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(100);
+    });
+
+    const sent = (
+      teamsApi.saveTeamOverlay.mock.lastCall![0] as {
+        saveTeamOverlayDto: {
+          overlay: { instructionBlocks: { id: string; text: string }[] };
+        };
+      }
+    ).saveTeamOverlayDto.overlay.instructionBlocks;
+    expect(sent).toEqual([
+      expect.objectContaining({ id: 'ob1', text: 'Run the billing suite.' }),
+    ]);
+  });
+
+  it('writes the extra instructions typed just before the page is left, though the pause never came', async () => {
+    await mountWith({}, {});
+    const field = sheet!.querySelector<HTMLTextAreaElement>(
+      '#member-project-instructions',
+    )!;
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(
+        HTMLTextAreaElement.prototype,
+        'value',
+      )!.set!.call(field, 'Run the billing suite.');
+      field.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    expect(teamsApi.saveTeamOverlay).not.toHaveBeenCalled();
+
+    act(() => root?.unmount());
+    root = null;
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(100);
+    });
+
+    expect(savedLead()).toEqual({
+      extraInstructions: 'Run the billing suite.',
+    });
+  });
 });

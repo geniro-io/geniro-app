@@ -162,9 +162,9 @@ describe('ExpandableTextarea', () => {
  * the computed style, which jsdom does provide.
  *
  * It is deliberately not a constant: a real `scrollHeight` never reports LESS
- * than the element's own height, which is the whole reason the component
- * collapses the box before reading it. A stub that ignored the inline height
- * would let that collapse be deleted with every test still passing.
+ * than the element's own height, which is why the height is read off a copy
+ * held at zero height. A stub that ignored the inline height would let a
+ * measurement of the field itself pass every test here.
  */
 function withContentHeight(px: number): () => void {
   const original = Object.getOwnPropertyDescriptor(
@@ -252,6 +252,29 @@ describe('ExpandableTextarea — how tall it is', () => {
       const field = renderSized({ rows: 4, value: '' });
 
       expect(field.style.height).toBe(`${4 * LINE}px`);
+    } finally {
+      restore();
+    }
+  });
+
+  it('never collapses the field itself to measure it, so the scroller around it keeps its place', () => {
+    const restore = withContentHeight(5 * LINE);
+    try {
+      const field = renderSized({ rows: 3, value: 'a\nb\nc\nd\ne' });
+      const observer = new MutationObserver(() => undefined);
+      observer.observe(field, {
+        attributes: true,
+        attributeFilter: ['style'],
+        attributeOldValue: true,
+      });
+      renderSized({ rows: 3, value: 'a\nb\nc\nd\ne!' });
+      const styles = [
+        ...observer.takeRecords().map((record) => record.oldValue ?? ''),
+        field.getAttribute('style') ?? '',
+      ];
+      observer.disconnect();
+
+      expect(styles.filter((style) => style.includes('auto'))).toEqual([]);
     } finally {
       restore();
     }

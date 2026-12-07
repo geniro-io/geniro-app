@@ -22,12 +22,53 @@ import {
   BeforeSendGuardsContext,
   createBeforeSendGuards,
 } from '../chats/before-send-guards';
+import type * as expandableTextareaModule from '../components/expandable-textarea';
+import type * as memberRowModule from '../components/member-row';
 import type * as daemonApiModule from '../daemon-api';
 import type { DaemonClient, RunStatusEvent } from '../daemon-client';
 import { starterTeam, type TeamLaunch } from '../onboarding/first-launch';
 import { LIVE_REFRESH_DEBOUNCE_MS } from '../use-live-daemon-read';
+import type * as teamPageModule from './team-page';
 import { Teams } from './Teams';
 import { AUTOSAVE_DELAY_MS } from './use-autosave';
+
+const memberRowRenders = vi.hoisted(() => ({ count: 0 }));
+const pageRenders = vi.hoisted(() => ({ teamPage: 0, longFields: 0 }));
+
+vi.mock('./team-page', async (importOriginal) => {
+  const actual = await importOriginal<typeof teamPageModule>();
+  return {
+    ...actual,
+    TeamPage: (props: Parameters<typeof actual.TeamPage>[0]) => {
+      pageRenders.teamPage += 1;
+      return actual.TeamPage(props);
+    },
+  };
+});
+
+vi.mock('../components/expandable-textarea', async (importOriginal) => {
+  const actual = await importOriginal<typeof expandableTextareaModule>();
+  return {
+    ...actual,
+    LiveExpandableTextarea: (
+      props: Parameters<typeof actual.LiveExpandableTextarea>[0],
+    ) => {
+      pageRenders.longFields += 1;
+      return actual.LiveExpandableTextarea(props);
+    },
+  };
+});
+
+vi.mock('../components/member-row', async (importOriginal) => {
+  const actual = await importOriginal<typeof memberRowModule>();
+  return {
+    ...actual,
+    MemberRow: (props: Parameters<typeof actual.MemberRow>[0]) => {
+      memberRowRenders.count += 1;
+      return actual.MemberRow(props);
+    },
+  };
+});
 
 interface SaveRequest {
   slug: string;
@@ -1040,6 +1081,31 @@ describe('Teams — reloading after the agent edits the file', () => {
     expect(sent).toBe(true);
   });
 
+  it('shows in the open sheet the instructions an agent turn rewrote', async () => {
+    await openBuilder();
+    await selectMember('Lead');
+    await startTurn();
+    const { team } = (await getTeam({ slug: 'dev-team' })) as { team: Team };
+    getTeam.mockImplementation(async ({ slug }: { slug: string }) => ({
+      slug,
+      team: {
+        ...team,
+        members: team.members.map((member) =>
+          member.id === 'lead'
+            ? { ...member, instructions: 'Written by the agent.' }
+            : member,
+        ),
+      },
+    }));
+
+    await endTurn();
+
+    expect(
+      container.querySelector<HTMLTextAreaElement>('#member-instructions')
+        ?.value,
+    ).toBe('Written by the agent.');
+  });
+
   it('replaces the editor with what the agent wrote, and says so', async () => {
     await openBuilder();
     await startTurn();
@@ -1409,6 +1475,224 @@ describe('Teams — the members', () => {
     });
     expect(memberNames()).toEqual(['Lead', 'Tester']);
   });
+
+  it('redraws only the field while a member’s text is typed, and writes it once the user pauses', async () => {
+    await openBuilder();
+    await selectMember('QA');
+    const field = container.querySelector<HTMLTextAreaElement>(
+      '#member-instructions',
+    );
+    const before = memberRowRenders.count;
+
+    await type(field, 'B');
+    await type(field, 'Be');
+    await type(field, 'Be thorough.');
+
+    expect(field?.value).toBe('Be thorough.');
+    expect(memberRowRenders.count).toBe(before);
+    expect(saveTeam).not.toHaveBeenCalled();
+
+    await wait(AUTOSAVE_DELAY_MS);
+
+    expect(savedRequests()).toHaveLength(1);
+    expect(lastSaved().members[1]).toMatchObject({
+      id: 'qa',
+      instructions: 'Be thorough.',
+    });
+  });
+
+  it('redraws no member row for the write after the pause, or for the health and size re-reads it starts', async () => {
+    await openBuilder();
+    await selectMember('QA');
+    await wait(2_000);
+    const field = container.querySelector<HTMLTextAreaElement>(
+      '#member-instructions',
+    );
+    await type(field, 'Be thorough.');
+    const before = memberRowRenders.count;
+
+    await wait(AUTOSAVE_DELAY_MS);
+    await wait(2_000);
+
+    expect(savedRequests()).toHaveLength(1);
+    expect(lastSaved().members[1]).toMatchObject({
+      id: 'qa',
+      instructions: 'Be thorough.',
+    });
+    expect(memberRowRenders.count).toBe(before);
+  });
+
+  it('redraws what shows a member’s name and role once they are committed, but never the page or the sheet’s fields', async () => {
+    await openBuilder();
+    await selectMember('QA');
+    await wait(2_000);
+    await type(container.querySelector('#member-name'), 'Tester');
+    await type(container.querySelector('#member-role'), 'Tests changes.');
+    const pageBefore = pageRenders.teamPage;
+    const fieldsBefore = pageRenders.longFields;
+    const rowsBefore = memberRowRenders.count;
+
+    await wait(AUTOSAVE_DELAY_MS);
+    await wait(2_000);
+
+    expect(savedRequests()).toHaveLength(1);
+    expect(lastSaved().members[1]).toMatchObject({
+      id: 'qa',
+      name: 'Tester',
+      role: 'Tests changes.',
+    });
+    expect(memberNames()).toEqual(['Lead', 'Tester']);
+    expect(memberRowRenders.count).toBeGreaterThan(rowsBefore);
+    expect(
+      container.querySelector('[data-slot="team-members"]')?.textContent,
+    ).toContain('Tests changes.');
+    const sheet = container.querySelector('[data-slot="member-sheet"]');
+    expect(
+      sheet?.querySelector('[data-slot="side-sheet-title"]')?.textContent,
+    ).toBe('Tester');
+    expect(sheet?.textContent).toContain('Tests changes.');
+    expect(sheet?.textContent).toContain('only Tester sees this');
+    expect(pageRenders.teamPage).toBe(pageBefore);
+    expect(pageRenders.longFields).toBe(fieldsBefore);
+  });
+
+  it('writes the text typed just before Back, though the pause never came', async () => {
+    await openBuilder();
+    await selectMember('QA');
+    await type(container.querySelector('#member-role'), 'Tests changes.');
+
+    await backToTeams();
+    await wait(0);
+
+    expect(inBuilder()).toBe(false);
+    expect(lastSaved().members[1]).toMatchObject({
+      id: 'qa',
+      role: 'Tests changes.',
+    });
+  });
+
+  it('keeps the text typed just before another member is opened, on the member it was typed for', async () => {
+    await openBuilder();
+    await selectMember('QA');
+    await type(container.querySelector('#member-name'), 'Tester');
+
+    await selectMember('Lead');
+    expect(memberNames()).toEqual(['Lead', 'Tester']);
+    await backToTeams();
+    await wait(0);
+
+    expect(inBuilder()).toBe(false);
+    expect(lastSaved().members.map((member) => member.name)).toEqual([
+      'Lead',
+      'Tester',
+    ]);
+  });
+
+  it('keeps the text typed just before the sheet is closed', async () => {
+    await openBuilder();
+    await selectMember('QA');
+    await type(container.querySelector('#member-character'), 'Terse.');
+
+    const close = container.querySelector<HTMLButtonElement>(
+      '[data-slot="member-sheet"] button[aria-label="Close"]',
+    );
+    expect(close).not.toBeNull();
+    await act(async () => {
+      close!.click();
+    });
+    expect(container.querySelector('[data-slot="member-sheet"]')).toBeNull();
+    await backToTeams();
+    await wait(0);
+
+    expect(inBuilder()).toBe(false);
+    expect(lastSaved().members[1]).toMatchObject({
+      id: 'qa',
+      character: 'Terse.',
+    });
+  });
+});
+
+describe('Teams — text typed just before a write or a read-back', () => {
+  const crew = (role?: string): Team =>
+    teamOf({
+      members: [{ ...LEAD }, { ...LEAD, id: 'qa', name: 'QA', role }],
+    });
+
+  beforeEach(() => {
+    client = fakeClient();
+    getTeam.mockImplementation(async ({ slug }: { slug: string }) => ({
+      slug,
+      team: crew(),
+      hash: 'loaded-1',
+    }));
+  });
+
+  it('writes the text typed just before a message to the builder chat, before the message goes', async () => {
+    await openBuilder();
+    await selectMember('QA');
+    await type(container.querySelector('#member-role'), 'Tests changes.');
+
+    let sent = false;
+    await act(async () => {
+      void guards.run('team:dev-team').then(() => {
+        sent = true;
+      });
+    });
+    await wait(0);
+
+    expect(sent).toBe(true);
+    expect(lastSaved().members[1]).toMatchObject({
+      id: 'qa',
+      role: 'Tests changes.',
+    });
+  });
+
+  it('writes the text typed just before a version restore, ahead of the restore', async () => {
+    readTeamVersions.mockImplementation(async () => DEV_TEAM_VERSIONS);
+    restoreTeamVersion.mockReset().mockImplementation(async () => ({
+      slug: 'dev-team',
+      version: '5d06e8b741aa90c3',
+      hash: 'restored-1',
+      backup: '.backups/dev-team.2026-10-27T10-00-00.yaml',
+    }));
+    await openBuilder();
+    await selectMember('QA');
+    await type(container.querySelector('#member-role'), 'Tests changes.');
+
+    await menuRow('Versions…');
+    await press('Show version 5d06e8b7');
+    await press('Restore #1');
+    await act(async () => confirmInDialog('Restore').click());
+
+    expect(lastSaved().members[1]).toMatchObject({
+      id: 'qa',
+      role: 'Tests changes.',
+    });
+    expect(saveTeam.mock.invocationCallOrder[0]).toBeLessThan(
+      restoreTeamVersion.mock.invocationCallOrder[0]!,
+    );
+  });
+
+  it('counts the text typed while the agent worked as an edit the agent’s change replaced', async () => {
+    await openBuilder();
+    await selectMember('QA');
+    await startTurn();
+    await type(container.querySelector('#member-role'), 'Tests changes.');
+    getTeam.mockImplementation(async ({ slug }: { slug: string }) => ({
+      slug,
+      team: crew('Reviews the diff.'),
+      hash: 'agent-1',
+    }));
+
+    await endTurn();
+
+    expect(document.body.textContent).toContain(
+      'replacing the edits made while it worked',
+    );
+    expect(
+      container.querySelector<HTMLTextAreaElement>('#member-role')?.value,
+    ).toBe('Reviews the diff.');
+  });
 });
 
 /** Whether a member's row carries the lead tag, read off the tag itself. */
@@ -1553,6 +1837,42 @@ describe('Teams — instruction blocks', () => {
     await wait(900);
 
     expect(lastSaved().instructionBlocks).toEqual([]);
+  });
+
+  it('redraws only the block while its text is typed, and writes it once the user pauses', async () => {
+    await openBuilder();
+    await press('Add instruction block');
+    await wait(900);
+    const field = container.querySelector<HTMLTextAreaElement>(
+      '#block-block-1-text',
+    );
+    const before = memberRowRenders.count;
+    const saves = savedRequests().length;
+
+    await type(field, 'R');
+    await type(field, 'Ru');
+    await type(field, 'Run tests.');
+
+    expect(field?.value).toBe('Run tests.');
+    expect(memberRowRenders.count).toBe(before);
+    expect(savedRequests()).toHaveLength(saves);
+
+    await wait(AUTOSAVE_DELAY_MS);
+
+    expect(lastSaved().instructionBlocks[0]!.text).toBe('Run tests.');
+  });
+
+  it('writes the block text typed just before Back, though the pause never came', async () => {
+    await openBuilder();
+    await press('Add instruction block');
+    await wait(900);
+    await type(container.querySelector('#block-block-1-title'), 'Checklist');
+
+    await backToTeams();
+    await wait(0);
+
+    expect(inBuilder()).toBe(false);
+    expect(lastSaved().instructionBlocks[0]!.title).toBe('Checklist');
   });
 });
 
@@ -2120,7 +2440,7 @@ describe('Teams — a member’s always-on instruction size', () => {
     );
 
     await type(container.querySelector('#member-role'), 'A NEW ROLE');
-    await wait(700);
+    await wait(AUTOSAVE_DELAY_MS + 700);
 
     const manager = lastRequest().team.members.find(
       (member) => member.id === 'manager',
@@ -3023,6 +3343,7 @@ describe('Teams — a team another screen asked to open', () => {
     memberCount: 3,
     stageCount: 2,
     agentCounts: [],
+    portrait: [],
     updatedAt: '2026-10-21T10:00:00.000Z',
   };
 

@@ -27,6 +27,7 @@ import { ConfirmActionButton } from '../components/confirm-action-button';
 import { CountBadge } from '../components/count-badge';
 import { EmptyState } from '../components/empty-state';
 import { ErrorBanner } from '../components/error-banner';
+import { createLiveValue, useOwnLiveValue } from '../components/live-value';
 import {
   BatchSummary,
   MemoryCleanupDialog,
@@ -168,26 +169,19 @@ function typeOf(value: string): MemoryEntryTypeEnum | undefined {
 }
 
 function sameFilters(a: Filters, b: Filters): boolean {
-  return (
-    a.status === b.status &&
-    a.scope === b.scope &&
-    a.type === b.type &&
-    a.q.trim() === b.q.trim()
-  );
+  return a.status === b.status && a.scope === b.scope && a.type === b.type;
 }
 
 interface Filters {
   status: EntryTab;
   scope: string;
   type: string;
-  q: string;
 }
 
 const NO_FILTERS: Filters = {
   status: 'index',
   scope: ALL_SCOPES,
   type: ANY_TYPE,
-  q: '',
 };
 
 /** The place a scope filter previews a new chat's index for: a chat in no project unless it names one. */
@@ -215,11 +209,12 @@ function tracksOf(
 function listRequest(
   filters: Filters,
   focus: string | null,
+  search: string,
 ): MemoriesApiListMemoriesRequest {
   if (focus !== null) {
     return { handle: focus };
   }
-  const q = filters.q.trim();
+  const q = search.trim();
   const type = typeOf(filters.type);
   const teamSlug = teamSlugOfScope(filters.scope);
   return {
@@ -320,6 +315,7 @@ export function Memory({
   const [autoForgetDays, setAutoForgetDays] = useState<number | null>();
   const [removeNotUseful, setRemoveNotUseful] = useState<boolean>();
   const [filters, setFilters] = useState<Filters>(NO_FILTERS);
+  const query = useOwnLiveValue('');
   const [entries, setEntries] = useState<MemoryEntry[]>([]);
   const [tracks, setTracks] = useState<ReadonlyMap<string, MemoryTrackRecord>>(
     () => new Map(),
@@ -538,7 +534,7 @@ export function Memory({
         : Promise.resolve(null);
     const place = previewPlace(filters.scope);
     const lists = Promise.all([
-      api.listMemories({ ...listRequest(filters, focus), limit }),
+      api.listMemories({ ...listRequest(filters, focus, query.get()), limit }),
       focus === null
         ? api.listMemories({ status: 'pending', limit: PENDING_LIMIT })
         : Promise.resolve(null),
@@ -572,13 +568,26 @@ export function Memory({
           setError(describeDaemonError(err));
         }
       });
-  }, [api, filters, focus]);
+  }, [api, filters, focus, query]);
 
   useEffect(() => {
-    depth.current = 0;
-    const timer = setTimeout(read, filters.q === '' ? 0 : REFRESH_DELAY_MS);
-    return () => clearTimeout(timer);
-  }, [read, filters.q]);
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    const schedule = (): void => {
+      depth.current = 0;
+      if (timer !== null) {
+        clearTimeout(timer);
+      }
+      timer = setTimeout(read, query.get() === '' ? 0 : REFRESH_DELAY_MS);
+    };
+    schedule();
+    const off = query.subscribe(schedule);
+    return () => {
+      off();
+      if (timer !== null) {
+        clearTimeout(timer);
+      }
+    };
+  }, [query, read]);
 
   useEffect(() => {
     if (client === null) {
@@ -661,7 +670,7 @@ export function Memory({
     const mine = cursorGeneration.current;
     setLoadingMore(true);
     void api
-      .listMemories({ ...listRequest(filters, focus), ...next })
+      .listMemories({ ...listRequest(filters, focus, query.get()), ...next })
       .then((page) => {
         if (mine !== generation.current) {
           return;
@@ -772,10 +781,12 @@ export function Memory({
   const waitingCount = waitingEntries + lessonCount;
   const waitingCut = summary === null && pendingCut;
   const narrow = useNarrowViewport();
-  const defaultFilters = sameFilters(filters, {
-    ...NO_FILTERS,
-    status: filters.status,
-  });
+  const defaultFilters =
+    query.get().trim() === '' &&
+    sameFilters(filters, {
+      ...NO_FILTERS,
+      status: filters.status,
+    });
   useEffect(() => {
     if (focus !== null) {
       entriesRef.current?.scrollIntoView({ block: 'start' });
@@ -869,7 +880,6 @@ export function Memory({
         saving={saving}
         error={formError}
         submitLabel="Save"
-        onChange={(value) => setEditing({ ...editing, value, vouched: [] })}
         onSubmit={() => void submit()}
         onCancel={() => {
           setEditing(null);
@@ -953,8 +963,7 @@ export function Memory({
               className="min-w-0 flex-1"
               label="Search memory"
               placeholder="Search memory"
-              value={filters.q}
-              onValueChange={(q) => setFilters({ ...filters, q })}
+              query={query}
             />
             {editing?.kind === 'new' ? null : (
               <Button
@@ -967,7 +976,7 @@ export function Memory({
                   setEditing({
                     kind: 'new',
                     vouched: [],
-                    value: emptyValue(null),
+                    value: createLiveValue(emptyValue(null)),
                   });
                 }}>
                 <Plus aria-hidden="true" />
@@ -1007,9 +1016,6 @@ export function Memory({
               saving={saving}
               error={formError}
               submitLabel="Add"
-              onChange={(value) =>
-                setEditing({ ...editing, value, vouched: [] })
-              }
               onSubmit={() => void submit()}
               onCancel={() => {
                 setEditing(null);

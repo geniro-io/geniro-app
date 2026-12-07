@@ -2,12 +2,16 @@ import { useEffect, useState } from 'react';
 
 import { ErrorText } from '../components/error-text';
 import { Field } from '../components/field';
+import { LiveInput, LiveTextarea } from '../components/live-text-fields';
+import {
+  type LiveValue,
+  useLiveValueFact,
+  useOwnLiveValue,
+} from '../components/live-value';
 import { Button } from '../components/ui/button';
 import { Dialog } from '../components/ui/dialog';
-import { Input } from '../components/ui/input';
 import { Stepper } from '../components/ui/stepper';
 import { Switch } from '../components/ui/switch';
-import { Textarea } from '../components/ui/textarea';
 import type { TeamMeta } from './team-doc';
 
 /** Where a newly switched-on limit starts: low enough to mean something. */
@@ -50,8 +54,8 @@ export function TeamMetaDialog({
   onClose: () => void;
   onSubmit: (meta: TeamMeta) => void;
 }): React.JSX.Element {
-  const [name, setName] = useState('');
-  const [description, setDescription] = useState('');
+  const name = useOwnLiveValue('');
+  const description = useOwnLiveValue('');
   // Off = no limit of the team's own: the run goes up to the ceiling.
   const [limited, setLimited] = useState(false);
   const [maxActiveTurns, setMaxActiveTurns] = useState(
@@ -62,16 +66,23 @@ export function TeamMetaDialog({
   // previous visit's abandoned draft.
   useEffect(() => {
     if (open) {
-      setName(initial?.name ?? '');
-      setDescription(initial?.description ?? '');
+      name.set(initial?.name ?? '');
+      description.set(initial?.description ?? '');
       setLimited(initial?.maxActiveTurns !== undefined);
       setMaxActiveTurns(initial?.maxActiveTurns ?? DEFAULT_MAX_ACTIVE_TURNS);
     }
     // `initial` is compared by its fields: a rename dialog reopened for the
     // same team must reset even when the caller rebuilt the object.
-  }, [open, initial?.name, initial?.description, initial?.maxActiveTurns]);
+  }, [
+    open,
+    initial?.name,
+    initial?.description,
+    initial?.maxActiveTurns,
+    name,
+    description,
+  ]);
 
-  const canSubmit = name.trim().length > 0 && !busy;
+  const canSubmit = !busy;
 
   return (
     <Dialog open={open} onClose={onClose} title={title}>
@@ -79,34 +90,28 @@ export function TeamMetaDialog({
         className="flex flex-col gap-3"
         onSubmit={(event) => {
           event.preventDefault();
-          if (!canSubmit) {
+          if (!canSubmit || name.get().trim().length === 0) {
             return;
           }
-          const trimmedDescription = description.trim();
+          const trimmedDescription = description.get().trim();
           onSubmit({
-            name: name.trim(),
+            name: name.get().trim(),
             ...(trimmedDescription ? { description: trimmedDescription } : {}),
             ...(limited ? { maxActiveTurns } : {}),
           });
         }}>
         <Field label="Name" htmlFor="team-name">
-          <Input
-            id="team-name"
-            value={name}
-            placeholder="Review team"
-            onChange={(event) => setName(event.target.value)}
-          />
+          <LiveInput id="team-name" text={name} placeholder="Review team" />
         </Field>
         <Field
           label="Description"
           htmlFor="team-description"
           hint="Optional — shown on the team's library card.">
-          <Textarea
+          <LiveTextarea
             id="team-description"
-            value={description}
+            text={description}
             rows={3}
             placeholder="What this agent team does…"
-            onChange={(event) => setDescription(event.target.value)}
           />
         </Field>
         <Field
@@ -151,11 +156,33 @@ export function TeamMetaDialog({
           <Button type="button" variant="ghost" onClick={onClose}>
             Cancel
           </Button>
-          <Button type="submit" disabled={!canSubmit}>
-            {busy ? busyLabel : submitLabel}
-          </Button>
+          <SubmitButton
+            name={name}
+            busy={busy}
+            busyLabel={busyLabel}
+            submitLabel={submitLabel}
+          />
         </div>
       </form>
     </Dialog>
+  );
+}
+
+function SubmitButton({
+  name,
+  busy,
+  busyLabel,
+  submitLabel,
+}: {
+  name: LiveValue<string>;
+  busy: boolean;
+  busyLabel: string;
+  submitLabel: string;
+}): React.JSX.Element {
+  const empty = useLiveValueFact(name, (text) => text.trim().length === 0);
+  return (
+    <Button type="submit" disabled={busy || empty}>
+      {busy ? busyLabel : submitLabel}
+    </Button>
   );
 }

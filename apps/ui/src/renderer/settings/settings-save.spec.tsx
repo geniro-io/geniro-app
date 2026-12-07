@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import {
   saveFailureReason,
+  type SettingsSaveFacts,
   type SettingsSaveState,
   useSettingsSaveState,
 } from './settings-save';
@@ -39,6 +40,10 @@ function deferred(): {
 let container: HTMLDivElement;
 let root: Root;
 let latest: SettingsSaveState | null = null;
+
+function facts(): SettingsSaveFacts {
+  return state().facts.get();
+}
 
 function state(): SettingsSaveState {
   if (latest === null) {
@@ -95,11 +100,11 @@ describe('useSettingsSaveState — Retry', () => {
     const again = vi.fn();
 
     await track(write, again);
-    expect(state().kind).toBe('error');
-    expect(state().message).toBe('disk full');
+    expect(facts().kind).toBe('error');
+    expect(facts().message).toBe('disk full');
 
     await act(async () => {
-      state().retry?.();
+      facts().retry?.();
     });
     expect(again).toHaveBeenCalledTimes(1);
     expect(write).toHaveBeenCalledTimes(1);
@@ -112,16 +117,16 @@ describe('useSettingsSaveState — Retry', () => {
       .mockResolvedValue(undefined);
 
     await track(write);
-    expect(state().kind).toBe('error');
+    expect(facts().kind).toBe('error');
 
     await act(async () => {
-      state().retry?.();
+      facts().retry?.();
     });
     await settle();
 
     expect(write).toHaveBeenCalledTimes(2);
-    expect(state().kind).toBe('saved');
-    expect(state().retry).toBeNull();
+    expect(facts().kind).toBe('saved');
+    expect(facts().retry).toBeNull();
   });
 });
 
@@ -134,14 +139,14 @@ describe('useSettingsSaveState — why a write failed', () => {
         ),
       ),
     );
-    expect(state().kind).toBe('error');
-    expect(state().reason).toBe('the settings file is read-only');
+    expect(facts().kind).toBe('error');
+    expect(facts().reason).toBe('the settings file is read-only');
   });
 
   it('names no reason for a failure whose cause it cannot read', async () => {
     await track(() => Promise.reject(new Error('disk full')));
-    expect(state().kind).toBe('error');
-    expect(state().reason).toBeNull();
+    expect(facts().kind).toBe('error');
+    expect(facts().reason).toBeNull();
   });
 
   it.each(['EPERM: operation not permitted', 'EROFS: read-only file system'])(
@@ -168,24 +173,24 @@ describe('useSettingsSaveState — the latest write decides', () => {
       newer.resolve();
       await newerDone;
     });
-    expect(state().kind).toBe('saved');
+    expect(facts().kind).toBe('saved');
 
     await act(async () => {
       older.reject(new Error('late refusal'));
       await olderDone;
     });
 
-    expect(state().kind).toBe('saved');
-    expect(state().retry).toBeNull();
+    expect(facts().kind).toBe('saved');
+    expect(facts().retry).toBeNull();
   });
 
   it('shows Not saved when a newer write fails after an older one succeeded', async () => {
     await track(() => Promise.resolve(undefined));
-    expect(state().kind).toBe('saved');
+    expect(facts().kind).toBe('saved');
 
     await track(() => Promise.reject(new Error('disk full')));
 
-    expect(state().kind).toBe('error');
-    expect(state().retry).not.toBeNull();
+    expect(facts().kind).toBe('error');
+    expect(facts().retry).not.toBeNull();
   });
 });

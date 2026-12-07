@@ -15,11 +15,16 @@ import type {
 import { DiffFigures } from '../components/diff-figures';
 import { EmptyState } from '../components/empty-state';
 import { ErrorText } from '../components/error-text';
-import { ExpandableTextarea } from '../components/expandable-textarea';
+import { LiveExpandableTextarea } from '../components/expandable-textarea';
+import { LiveInput } from '../components/live-text-fields';
+import {
+  type LiveValue,
+  useLiveValueFact,
+  useOwnLiveValue,
+} from '../components/live-value';
 import { SearchResultList } from '../components/search-panel';
 import { Button } from '../components/ui/button';
 import { Dialog } from '../components/ui/dialog';
-import { Input } from '../components/ui/input';
 import { Select } from '../components/ui/select';
 import { cn } from '../components/ui/utils';
 import { useNarrowViewport } from '../components/use-narrow-viewport';
@@ -154,11 +159,11 @@ export function ChangesReviewDialog({
 
   const narrow = useNarrowViewport();
   const flags = useThreadFlags();
-  const [filter, setFilter] = useState('');
+  const filter = useOwnLiveValue('');
   const [folds, setFolds] = useState<ReadonlyMap<string, boolean>>(new Map());
   const [current, setCurrent] = useState<string | null>(null);
   const [finishing, setFinishing] = useState(false);
-  const [note, setNote] = useState('');
+  const note = useOwnLiveValue('');
   const scroller = useRef<HTMLDivElement | null>(null);
 
   const sections = useMemo<FolderSection[]>(
@@ -281,7 +286,6 @@ export function ChangesReviewDialog({
     }
   };
 
-  const needle = filter.trim().toLowerCase();
   const measured = files.every(
     (file) => file.change.added !== null && file.change.removed !== null,
   );
@@ -362,12 +366,11 @@ export function ChangesReviewDialog({
           <FinishReview
             drafts={drafts}
             note={note}
-            onNoteChange={setNote}
             onClose={() => setFinishing(false)}
             onSend={() => {
-              const text = note.trim();
+              const text = note.get().trim();
               setFinishing(false);
-              setNote('');
+              note.set('');
               void review.send(text === '' ? null : text);
             }}
           />
@@ -380,71 +383,17 @@ export function ChangesReviewDialog({
         ) : null}
         <div className="flex min-h-0 flex-1">
           {narrow ? null : (
-            <nav
-              aria-label="Changed files"
-              className="flex w-[248px] shrink-0 flex-col gap-2 overflow-y-auto border-r border-border p-3">
-              <Input
-                value={filter}
-                onChange={(event) => setFilter(event.target.value)}
-                placeholder="Filter files"
-                aria-label="Filter files"
-              />
-              <p className="px-1 text-[12px] tabular-nums text-muted-foreground">
-                {`${viewedCount} of ${files.length} viewed`}
-                {openComments + resolved > 0
-                  ? ` · ${openComments} open · ${resolved} resolved`
-                  : ''}
-              </p>
-              {sections.map((section) => (
-                <div key={section.folder} className="flex flex-col">
-                  {section.primary ? null : (
-                    <p
-                      className="px-1 pt-2 pb-1 text-xs text-muted-foreground"
-                      title={section.folder}>
-                      In{' '}
-                      <span className="font-mono text-foreground">
-                        {folderName(section.folder)}
-                      </span>{' '}
-                      — a worktree this chat’s agents worked in
-                      {section.upstreamBase === null ? null : (
-                        <>
-                          , against{' '}
-                          <span className="font-mono text-foreground">
-                            {section.upstreamBase.ref}
-                          </span>
-                        </>
-                      )}
-                    </p>
-                  )}
-                  <FileTree
-                    nodes={buildChangesTree(
-                      section.files
-                        .filter(
-                          (file) =>
-                            needle === '' ||
-                            file.change.path.toLowerCase().includes(needle),
-                        )
-                        .map((file) => file.change),
-                    )}
-                    depth={0}
-                    fileOf={(change) =>
-                      section.files.find((file) => file.change === change) ??
-                      null
-                    }
-                    openCount={(file) =>
-                      (
-                        commentsByFile.get(
-                          `${file.folder}\0${file.change.path}`,
-                        ) ?? []
-                      ).filter((comment) => comment.status !== 'resolved')
-                        .length
-                    }
-                    viewed={viewedOf}
-                    onPick={jumpTo}
-                  />
-                </div>
-              ))}
-            </nav>
+            <ChangedFilesNav
+              filter={filter}
+              sections={sections}
+              fileCount={files.length}
+              viewedCount={viewedCount}
+              openComments={openComments}
+              resolved={resolved}
+              commentsByFile={commentsByFile}
+              viewedOf={viewedOf}
+              jumpTo={jumpTo}
+            />
           )}
           <div
             ref={scroller}
@@ -629,13 +578,11 @@ function FileTree({
 function FinishReview({
   drafts,
   note,
-  onNoteChange,
   onClose,
   onSend,
 }: {
   drafts: readonly ReviewComment[];
-  note: string;
-  onNoteChange: (note: string) => void;
+  note: LiveValue<string>;
   onClose: () => void;
   onSend: () => void;
 }): React.JSX.Element {
@@ -668,11 +615,10 @@ function FinishReview({
           </li>
         ))}
       </ul>
-      <ExpandableTextarea
+      <LiveExpandableTextarea
         ariaLabel="Review note"
         title="Note for the review"
-        value={note}
-        onChange={onNoteChange}
+        text={note}
         rows={2}
         autoFocus
         expandable={false}
@@ -687,5 +633,93 @@ function FinishReview({
         </Button>
       </div>
     </section>
+  );
+}
+
+function ChangedFilesNav({
+  filter,
+  sections,
+  fileCount,
+  viewedCount,
+  openComments,
+  resolved,
+  commentsByFile,
+  viewedOf,
+  jumpTo,
+}: {
+  filter: LiveValue<string>;
+  sections: readonly FolderSection[];
+  fileCount: number;
+  viewedCount: number;
+  openComments: number;
+  resolved: number;
+  commentsByFile: ReadonlyMap<string, readonly { status: string }[]>;
+  viewedOf: (file: ReviewFile) => boolean;
+  jumpTo: (file: ReviewFile) => void;
+}): React.JSX.Element {
+  const needle = useLiveValueFact(filter, (value) =>
+    value.trim().toLowerCase(),
+  );
+  return (
+    <nav
+      aria-label="Changed files"
+      className="flex w-[248px] shrink-0 flex-col gap-2 overflow-y-auto border-r border-border p-3">
+      <LiveInput
+        text={filter}
+        placeholder="Filter files"
+        aria-label="Filter files"
+      />
+      <p className="px-1 text-[12px] tabular-nums text-muted-foreground">
+        {`${viewedCount} of ${fileCount} viewed`}
+        {openComments + resolved > 0
+          ? ` · ${openComments} open · ${resolved} resolved`
+          : ''}
+      </p>
+      {sections.map((section) => (
+        <div key={section.folder} className="flex flex-col">
+          {section.primary ? null : (
+            <p
+              className="px-1 pt-2 pb-1 text-xs text-muted-foreground"
+              title={section.folder}>
+              In{' '}
+              <span className="font-mono text-foreground">
+                {folderName(section.folder)}
+              </span>{' '}
+              — a worktree this chat’s agents worked in
+              {section.upstreamBase === null ? null : (
+                <>
+                  , against{' '}
+                  <span className="font-mono text-foreground">
+                    {section.upstreamBase.ref}
+                  </span>
+                </>
+              )}
+            </p>
+          )}
+          <FileTree
+            nodes={buildChangesTree(
+              section.files
+                .filter(
+                  (file) =>
+                    needle === '' ||
+                    file.change.path.toLowerCase().includes(needle),
+                )
+                .map((file) => file.change),
+            )}
+            depth={0}
+            fileOf={(change) =>
+              section.files.find((file) => file.change === change) ?? null
+            }
+            openCount={(file) =>
+              (
+                commentsByFile.get(`${file.folder}\0${file.change.path}`) ?? []
+              ).filter((comment) => comment.status !== 'resolved').length
+            }
+            viewed={viewedOf}
+            onPick={jumpTo}
+          />
+        </div>
+      ))}
+    </nav>
   );
 }

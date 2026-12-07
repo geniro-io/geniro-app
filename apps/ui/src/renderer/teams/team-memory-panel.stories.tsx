@@ -1,9 +1,9 @@
 import type { Meta, StoryObj } from '@storybook/react-vite';
-import { useState } from 'react';
 
 import { PUBLISHED_IDENTITIES } from '../__fixtures__/agent-identities';
 import { memoryEntry } from '../__fixtures__/memories';
 import { AgentIdentityContext } from '../agent-identity';
+import { useOwnLiveValue } from '../components/live-value';
 import type { DaemonApis } from '../daemon-api';
 import { TeamMemoryPanel } from './team-memory-panel';
 import type { TeamMemories } from './use-team-memories';
@@ -87,15 +87,14 @@ export const MoreThanAPage: Story = {
 };
 
 function SearchStateful(): React.JSX.Element {
-  const [query, setQuery] = useState('');
+  const search = useOwnLiveValue('');
   return (
     <TeamMemoryPanel
       apis={null}
       slug="review-crew"
       teamName="Review crew"
       memories={LOADED}
-      query={query}
-      onQueryChange={setQuery}
+      search={search}
     />
   );
 }

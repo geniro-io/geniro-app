@@ -1,5 +1,11 @@
 import { Plus } from 'lucide-react';
-import { useEffect, useRef, useState } from 'react';
+import {
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from 'react';
 
 import type {
   InstructionBlockSize,
@@ -10,11 +16,18 @@ import { formatTokens } from '../chats/agent-activity';
 import { ErrorBanner } from '../components/error-banner';
 import {
   InstructionBlockCard,
+  type InstructionBlockIssue,
   InstructionBlockList,
 } from '../components/instruction-blocks';
+import { LiveTextarea } from '../components/live-text-fields';
+import {
+  liveField,
+  type LiveValue,
+  useLiveValueFact,
+  useOwnLiveValue,
+} from '../components/live-value';
 import { Button } from '../components/ui/button';
 import { Label } from '../components/ui/label';
-import { Textarea } from '../components/ui/textarea';
 import { useDebouncedPersist } from '../components/use-debounced-persist';
 import { useLatestCallback } from '../components/use-latest-callback';
 import {
@@ -28,6 +41,7 @@ import {
   newProjectBlock,
   projectBlockIssues,
 } from './project-instruction-blocks';
+import type { ProjectInstructionSizesState } from './use-project-instruction-sizes';
 
 // TWIN: PROJECT_DESCRIPTION_MAX in apps/daemon/src/v1/projects/projects.types.ts.
 const DESCRIPTION_MAX = 2000;
@@ -68,6 +82,91 @@ function isDrift(err: unknown): boolean {
   );
 }
 
+const tokensOf = (
+  texts: Texts,
+  blocks: ReadonlyMap<string, InstructionBlockSize> | null,
+): number =>
+  texts.blocks.reduce(
+    (sum, block) => sum + (blocks?.get(block.id)?.approxTokens ?? 0),
+    0,
+  );
+
+/** The blocks' total tokens: redrawn when the texts or the measurement change. */
+function useBlockTokens(
+  store: LiveValue<Texts>,
+  sizes: LiveValue<ProjectInstructionSizesState>,
+): number {
+  return useSyncExternalStore(
+    (listener) => {
+      const offTexts = store.subscribe(listener);
+      const offSizes = sizes.subscribe(listener);
+      return () => {
+        offTexts();
+        offSizes();
+      };
+    },
+    () => tokensOf(store.get(), sizes.get().blocks),
+  );
+}
+
+/** One block's row, subscribed to its own fields: typing in it redraws this row alone. */
+function LiveBlockCard({
+  store,
+  id,
+  index,
+  projectName,
+  sizes,
+  onEdit,
+  onRemove,
+}: {
+  store: LiveValue<Texts>;
+  id: string;
+  index: number;
+  projectName: string;
+  sizes: LiveValue<ProjectInstructionSizesState>;
+  onEdit: (
+    blockId: string,
+    patch: Partial<Omit<ProjectInstructionBlock, 'id'>>,
+  ) => void;
+  onRemove: (blockId: string) => void;
+}): React.JSX.Element {
+  const title = useLiveValueFact(
+    store,
+    (texts) => texts.blocks.find((block) => block.id === id)?.title ?? '',
+  );
+  const text = useLiveValueFact(
+    store,
+    (texts) => texts.blocks.find((block) => block.id === id)?.text ?? '',
+  );
+  const size = useLiveValueFact(sizes, (state) => state.blocks?.get(id));
+  const issueList = useLiveValueFact(store, (texts) =>
+    JSON.stringify(projectBlockIssues(texts.blocks).get(id) ?? []),
+  );
+  const issues = useMemo(
+    () => JSON.parse(issueList) as InstructionBlockIssue[],
+    [issueList],
+  );
+  return (
+    <InstructionBlockCard
+      id={id}
+      defaultOpen={index === 0 ? true : undefined}
+      title={title}
+      text={text}
+      issues={issues}
+      size={size}
+      carriedBy={`every run in ${projectName} carries it`}
+      sizeTitle={
+        size === undefined
+          ? undefined
+          : `${size.chars.toLocaleString('en-US')} characters, carried by every run in this project`
+      }
+      onTitleChange={(next) => onEdit(id, { title: next })}
+      onTextChange={(next) => onEdit(id, { text: next })}
+      onRemove={() => onRemove(id)}
+    />
+  );
+}
+
 /**
  * A project's description and instruction blocks, saved as they are typed.
  * Every write quotes the revision the text was read or last saved at, so a
@@ -79,25 +178,28 @@ function isDrift(err: unknown): boolean {
 export function ProjectInstructionsForm({
   project,
   api,
-  blockSizes = null,
+  sizes,
   flushRef,
   actionsRef,
   onStatus,
+  onSaved,
   onError,
 }: {
   /** The daemon's latest copy, adopted whenever no edit is waiting on it. */
   project: ProjectDto;
   api: DaemonApis['projects'] | null;
-  /** Each saved block's measured size, by block id; null before a measurement lands. */
-  blockSizes?: ReadonlyMap<string, InstructionBlockSize> | null;
+  /** The project's measured instruction sizes: each block's own figure, and the total. */
+  sizes: LiveValue<ProjectInstructionSizesState>;
   /** Set to a write of whatever is typed and not yet saved, for the page's chat to run before it sends. */
   flushRef?: React.RefObject<(() => Promise<unknown>) | null>;
   /** Set to the page header's reload and retry. */
   actionsRef?: React.RefObject<ProjectInstructionsActions | null>;
   onStatus: (status: InstructionsStatus) => void;
+  /** A write landed: the project as the daemon answered it. */
+  onSaved?: (project: ProjectDto) => void;
   onError: (message: string) => void;
 }): React.JSX.Element {
-  const [texts, setTexts] = useState<Texts>(() => textsOf(project));
+  const store = useOwnLiveValue<Texts>(() => textsOf(project));
   const [drift, setDrift] = useState(false);
   const [addingDescription, setAddingDescription] = useState(false);
   const descriptionRef = useRef<HTMLTextAreaElement>(null);
@@ -106,8 +208,6 @@ export function ProjectInstructionsForm({
       descriptionRef.current?.focus();
     }
   }, [addingDescription]);
-  const textsRef = useRef(texts);
-  textsRef.current = texts;
   const savedRef = useRef<Texts>(textsOf(project));
   const revisionRef = useRef(project.instructionsRevision);
   const driftRef = useRef(false);
@@ -143,6 +243,7 @@ export function ProjectInstructionsForm({
           revisionRef.current = saved.instructionsRevision;
           savedRef.current = value;
           onStatus('saved');
+          onSaved?.(saved);
         } catch (err: unknown) {
           if (isDrift(err)) {
             markDrift(true);
@@ -157,7 +258,7 @@ export function ProjectInstructionsForm({
       writes.current = run.catch(() => undefined);
       return run;
     },
-    [api, project.id, onStatus, onError],
+    [api, project.id, onStatus, onSaved, onError],
   );
   const persist = useDebouncedPersist(write, () => !driftRef.current);
   useEffect(() => {
@@ -174,9 +275,8 @@ export function ProjectInstructionsForm({
   }, [flushRef, persist]);
 
   const edit = (patch: Partial<Texts>): void => {
-    const next = { ...textsRef.current, ...patch };
-    setTexts(next);
-    persist.schedule(next);
+    store.set((current) => ({ ...current, ...patch }));
+    persist.schedule(store.get());
   };
 
   const editBlocks = (blocks: ProjectInstructionBlock[]): void =>
@@ -186,16 +286,19 @@ export function ProjectInstructionsForm({
     patch: Partial<Omit<ProjectInstructionBlock, 'id'>>,
   ): void =>
     editBlocks(
-      textsRef.current.blocks.map((block) =>
-        block.id === blockId ? { ...block, ...patch } : block,
-      ),
+      store
+        .get()
+        .blocks.map((block) =>
+          block.id === blockId ? { ...block, ...patch } : block,
+        ),
     );
-  const issues = projectBlockIssues(texts.blocks);
+  const removeBlock = (blockId: string): void =>
+    editBlocks(store.get().blocks.filter((entry) => entry.id !== blockId));
 
   const adopt = useLatestCallback((server: Texts, revision: number): void => {
     revisionRef.current = revision;
     savedRef.current = server;
-    setTexts(server);
+    store.set(server);
     if (persist.dirtyRef.current) {
       persist.schedule(server);
     }
@@ -205,7 +308,7 @@ export function ProjectInstructionsForm({
     if (project.instructionsRevision <= revisionRef.current) {
       return;
     }
-    const local = textsRef.current;
+    const local = store.get();
     const saved = savedRef.current;
     const server = textsOf(project);
     const descriptionClean = local.description === saved.description;
@@ -218,7 +321,7 @@ export function ProjectInstructionsForm({
       description: descriptionClean ? server.description : saved.description,
       blocks: blocksClean ? server.blocks : saved.blocks,
     };
-    setTexts({
+    store.set({
       description: descriptionClean ? server.description : local.description,
       blocks: blocksClean ? server.blocks : local.blocks,
     });
@@ -239,7 +342,7 @@ export function ProjectInstructionsForm({
   }, [api, project.id, onError, onStatus]);
 
   const retry = useLatestCallback((): void => {
-    persist.schedule(textsRef.current);
+    persist.schedule(store.get());
   }, []);
 
   useEffect(() => {
@@ -252,12 +355,17 @@ export function ProjectInstructionsForm({
     };
   }, [actionsRef, reload, retry]);
 
-  const showDescription = addingDescription || texts.description !== '';
-
-  const tokens = texts.blocks.reduce(
-    (sum, block) => sum + (blockSizes?.get(block.id)?.approxTokens ?? 0),
-    0,
+  const showDescription = useLiveValueFact(
+    store,
+    (texts) => addingDescription || texts.description !== '',
   );
+  const description = useMemo(() => liveField(store, 'description'), [store]);
+  const blockIds = useLiveValueFact(store, (texts) =>
+    texts.blocks.map((block) => block.id).join('\n'),
+  );
+  const ids = blockIds === '' ? [] : blockIds.split('\n');
+  const tokens = useBlockTokens(store, sizes);
+  const measured = useLiveValueFact(sizes, (state) => state.blocks !== null);
 
   return (
     <div className="flex flex-col gap-5">
@@ -303,15 +411,15 @@ export function ProjectInstructionsForm({
           )}
         </div>
         {showDescription ? (
-          <Textarea
+          <LiveTextarea
             ref={descriptionRef}
             id="project-description"
             aria-label="Project description"
             rows={1}
             maxLength={DESCRIPTION_MAX}
             className="min-h-[32px] py-[6px] leading-[20px] [field-sizing:content]"
-            value={texts.description}
-            onChange={(event) => edit({ description: event.target.value })}
+            text={description}
+            onChange={() => persist.schedule(store.get())}
             onFocus={() => setAddingDescription(true)}
             onBlur={() => setAddingDescription(false)}
             onKeyDown={(event) => {
@@ -332,10 +440,8 @@ export function ProjectInstructionsForm({
         <div className="flex min-h-[28px] items-center gap-[8px]">
           <span className="type-group-title">Instructions</span>
           <span className="text-[12px]/[16px] text-hint tabular-nums">
-            {texts.blocks.length === 1
-              ? '1 block'
-              : `${texts.blocks.length} blocks`}
-            {blockSizes === null ? null : ` · ~${formatTokens(tokens)} tokens`}
+            {ids.length === 1 ? '1 block' : `${ids.length} blocks`}
+            {measured ? ` · ~${formatTokens(tokens)} tokens` : null}
           </span>
           <div className="ml-auto flex shrink-0 items-center gap-[8px]">
             <Button
@@ -343,10 +449,11 @@ export function ProjectInstructionsForm({
               variant="ghost"
               size="sm"
               className="gap-[6px] text-muted-foreground"
-              disabled={texts.blocks.length >= MAX_PROJECT_INSTRUCTION_BLOCKS}
+              disabled={ids.length >= MAX_PROJECT_INSTRUCTION_BLOCKS}
               onClick={() => {
-                if (texts.blocks.length < MAX_PROJECT_INSTRUCTION_BLOCKS) {
-                  editBlocks([...texts.blocks, newProjectBlock()]);
+                const { blocks } = store.get();
+                if (blocks.length < MAX_PROJECT_INSTRUCTION_BLOCKS) {
+                  editBlocks([...blocks, newProjectBlock()]);
                 }
               }}>
               <Plus aria-hidden="true" className="size-[14px]" />
@@ -355,36 +462,21 @@ export function ProjectInstructionsForm({
           </div>
         </div>
         <InstructionBlockList
-          empty={texts.blocks.length === 0}
+          empty={ids.length === 0}
           emptyLabel="No project instructions yet."
           addLabel="Add block">
-          {texts.blocks.map((block, index) => {
-            const size = blockSizes?.get(block.id);
-            return (
-              <InstructionBlockCard
-                key={block.id}
-                id={block.id}
-                defaultOpen={index === 0 ? true : undefined}
-                title={block.title}
-                text={block.text}
-                issues={issues.get(block.id) ?? []}
-                size={size}
-                carriedBy={`every run in ${project.name} carries it`}
-                sizeTitle={
-                  size === undefined
-                    ? undefined
-                    : `${size.chars.toLocaleString('en-US')} characters, carried by every run in this project`
-                }
-                onTitleChange={(title) => editBlock(block.id, { title })}
-                onTextChange={(text) => editBlock(block.id, { text })}
-                onRemove={() =>
-                  editBlocks(
-                    texts.blocks.filter((entry) => entry.id !== block.id),
-                  )
-                }
-              />
-            );
-          })}
+          {ids.map((id, index) => (
+            <LiveBlockCard
+              key={id}
+              store={store}
+              id={id}
+              index={index}
+              projectName={project.name}
+              sizes={sizes}
+              onEdit={editBlock}
+              onRemove={removeBlock}
+            />
+          ))}
         </InstructionBlockList>
         <p className="m-0 text-[12.5px] leading-[1.45] text-muted-foreground">
           Sent in this order, after your own custom instructions, to every chat

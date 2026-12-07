@@ -38,6 +38,8 @@ import { AgentConfigList } from '../components/agent-config-list';
 import { AgentGlyph } from '../components/agent-glyph';
 import { CliLoginProgress } from '../components/cli-login-progress';
 import { ErrorBanner } from '../components/error-banner';
+import { LiveTextarea } from '../components/live-text-fields';
+import { useOwnLiveValue } from '../components/live-value';
 import { Logo } from '../components/logo';
 import { Button } from '../components/ui/button';
 import { Card } from '../components/ui/card';
@@ -46,7 +48,6 @@ import { Row, RowText } from '../components/ui/row';
 import { Select } from '../components/ui/select';
 import { Skeleton } from '../components/ui/skeleton';
 import { Tag } from '../components/ui/tag';
-import { Textarea } from '../components/ui/textarea';
 import { cn } from '../components/ui/utils';
 import { useLatestCallback } from '../components/use-latest-callback';
 import { createDaemonApis } from '../daemon-api';
@@ -223,12 +224,11 @@ export function Onboarding({
   const [progress, setProgress] = useState<OnboardingProgress>(() =>
     forThisDevice(INITIAL, remote),
   );
+  const briefText = useOwnLiveValue(INITIAL.brief);
   const [loaded, setLoaded] = useState(false);
   const [clis, setClis] = useState<CliDetection[] | null>(null);
   const [open, setOpen] = useState<Partial<Record<CliKind, boolean>>>({});
-  const [binaryPaths, setBinaryPaths] = useState<
-    Partial<Record<CliKind, string>>
-  >({});
+  const binaryPaths = useOwnLiveValue<Partial<Record<CliKind, string>>>({});
   const [profiles, setProfiles] = useState<ConfigProfile[]>([]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -243,14 +243,14 @@ export function Onboarding({
   const loadSettings = useLatestCallback(async (): Promise<void> => {
     try {
       const settings = await window.geniro.getSettings();
-      setProgress(
-        forThisDevice(
-          rerun ? INITIAL : (settings.onboardingProgress ?? INITIAL),
-          remote,
-        ),
+      const restored = forThisDevice(
+        rerun ? INITIAL : (settings.onboardingProgress ?? INITIAL),
+        remote,
       );
+      setProgress(restored);
+      briefText.set(restored.brief);
       savedBinaryPaths.current = settings.cliPaths ?? {};
-      setBinaryPaths(settings.cliPaths ?? {});
+      binaryPaths.set(settings.cliPaths ?? {});
       setProfiles(settings.configProfiles);
       setLoaded(true);
       setError(null);
@@ -281,7 +281,7 @@ export function Onboarding({
   const pathsToSave = useLatestCallback(
     (): Partial<Record<CliKind, string>> =>
       Object.fromEntries(
-        Object.entries(binaryPaths)
+        Object.entries(binaryPaths.get())
           .filter(([, path]) => path?.trim().startsWith('/'))
           .map(([kind, path]): [string, string] => [kind, path.trim()])
           .filter(
@@ -289,16 +289,17 @@ export function Onboarding({
               !rerun || path !== shownDetected.current[kind as CliKind],
           ),
       ),
-    [binaryPaths, rerun],
+    [rerun],
   );
   const pinsChanged = (paths: Partial<Record<CliKind, string>>): boolean =>
     CLI_KINDS.some(
       (kind) => (paths[kind] ?? '') !== (savedBinaryPaths.current[kind] ?? ''),
     );
-  useEffect(() => {
+  const saveSoon = useLatestCallback((): void => {
     if (!loaded) {
       return;
     }
+    window.clearTimeout(saveTimer.current);
     saveTimer.current = window.setTimeout(() => {
       const paths = pathsToSave();
       const changed = pinsChanged(paths);
@@ -307,7 +308,9 @@ export function Onboarding({
         return;
       }
       void save({
-        ...(rerun ? {} : { onboardingProgress: progress }),
+        ...(rerun
+          ? {}
+          : { onboardingProgress: { ...progress, brief: briefText.get() } }),
         ...(sendPaths ? { cliPaths: paths } : {}),
       })
         .then(() => {
@@ -317,8 +320,16 @@ export function Onboarding({
         })
         .catch((err: unknown) => setError(String(err)));
     }, 350);
-    return () => window.clearTimeout(saveTimer.current);
-  }, [loaded, progress, binaryPaths, save, rerun]);
+  }, []);
+  useEffect(() => {
+    saveSoon();
+  }, [loaded, progress, save, rerun, saveSoon]);
+  useEffect(
+    () => binaryPaths.subscribe(() => saveSoon()),
+    [binaryPaths, saveSoon],
+  );
+  useEffect(() => briefText.subscribe(() => saveSoon()), [briefText, saveSoon]);
+  useEffect(() => () => window.clearTimeout(saveTimer.current), []);
   useEffect(() => {
     scroller.current?.scrollTo?.({ top: 0 });
     heading.current?.focus();
@@ -339,7 +350,7 @@ export function Onboarding({
     if (!clis || !loaded) {
       return;
     }
-    setBinaryPaths((prev) => {
+    binaryPaths.set((prev) => {
       const next = { ...prev };
       for (const d of clis) {
         if (d.found && d.path && !next[d.kind]) {
@@ -460,7 +471,7 @@ export function Onboarding({
     try {
       const chosen = await window.geniro.pickAgentBinary();
       if (chosen) {
-        setBinaryPaths((prev) => ({ ...prev, [kind]: chosen }));
+        binaryPaths.set((prev) => ({ ...prev, [kind]: chosen }));
       }
     } catch (err) {
       setError(String(err));
@@ -507,7 +518,7 @@ export function Onboarding({
       await saves.current;
       const cliPaths: Partial<Record<CliKind, string>> = {};
       for (const kind of CLI_KINDS) {
-        const path = binaryPaths[kind]?.trim();
+        const path = binaryPaths.get()[kind]?.trim();
         if (path && !(rerun && path === shownDetected.current[kind])) {
           cliPaths[kind] = path;
         }
@@ -522,7 +533,10 @@ export function Onboarding({
       } else {
         await window.geniro.completeOnboarding({ cliPaths, ...lastChatTarget });
       }
-      const { step: _step, ...destination } = progress;
+      const { step: _step, ...destination } = {
+        ...progress,
+        brief: briefText.get(),
+      };
       onDone(destination);
     } catch (err) {
       setError(String(err));
@@ -714,7 +728,7 @@ export function Onboarding({
                       }
                       binaryPaths={binaryPaths}
                       onBinaryPathChange={(kind, path) =>
-                        setBinaryPaths((prev) => ({ ...prev, [kind]: path }))
+                        binaryPaths.set((prev) => ({ ...prev, [kind]: path }))
                       }
                       onBrowse={(kind) => void browse(kind)}
                       pathLocked={remote}
@@ -963,19 +977,13 @@ export function Onboarding({
                                           optional
                                         </span>
                                       </Row>
-                                      <Textarea
+                                      <LiveTextarea
                                         id="team-brief"
                                         rows={2}
                                         maxLength={4000}
                                         disabled={blocked}
                                         placeholder="For example: plan a feature, implement it, then review the changes."
-                                        value={progress.brief}
-                                        onChange={(event) =>
-                                          setProgress((prev) => ({
-                                            ...prev,
-                                            brief: event.target.value,
-                                          }))
-                                        }
+                                        text={briefText}
                                       />
                                       <p className="text-[12px] text-hint">
                                         Your description opens as a draft in the

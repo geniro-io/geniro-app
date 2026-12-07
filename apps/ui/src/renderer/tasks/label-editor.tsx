@@ -1,8 +1,13 @@
 import { Plus, X } from 'lucide-react';
 import { useState } from 'react';
 
+import { LiveInput } from '../components/live-text-fields';
+import {
+  type LiveValue,
+  useLiveValueFact,
+  useOwnLiveValue,
+} from '../components/live-value';
 import { Button } from '../components/ui/button';
-import { Input } from '../components/ui/input';
 import { cn } from '../components/ui/utils';
 import { TaskLabel } from './task-chip';
 import { labelDotClass } from './task-labels';
@@ -44,7 +49,7 @@ export function LabelEditor({
   onChange: (next: string[]) => void;
 }): React.JSX.Element {
   const [adding, setAdding] = useState(false);
-  const [draft, setDraft] = useState('');
+  const draft = useOwnLiveValue('');
 
   const add = (value: string): void => {
     // Silently ignoring a duplicate rather than refusing it: the label is
@@ -56,19 +61,11 @@ export function LabelEditor({
   };
 
   const commit = (): void => {
-    const value = draft.trim();
-    setDraft('');
+    const value = draft.get().trim();
+    draft.set('');
     setAdding(false);
     add(value);
   };
-
-  const needle = draft.trim().toLowerCase();
-  const offered = suggestions.filter(
-    (label) =>
-      !labels.includes(label) &&
-      (needle === '' || label.toLowerCase().includes(needle)),
-  );
-  const shown = offered.slice(0, SUGGESTIONS_MAX);
 
   return (
     <div className="flex flex-wrap items-center gap-1.5">
@@ -99,15 +96,12 @@ export function LabelEditor({
       ))}
 
       {labels.length >= LABELS_MAX ? null : adding ? (
-        <Input
+        <LiveInput
+          text={draft}
           autoFocus
-          value={draft}
           maxLength={LABEL_MAX}
           aria-label="New label"
           className="w-32 text-xs"
-          onChange={(event) => {
-            setDraft(event.target.value);
-          }}
           onBlur={commit}
           onKeyDown={(event) => {
             if (event.key === 'Enter') {
@@ -124,7 +118,7 @@ export function LabelEditor({
               // label would close the whole form around it — draft and all.
               event.preventDefault();
               event.stopPropagation();
-              setDraft('');
+              draft.set('');
               setAdding(false);
             }
           }}
@@ -148,46 +142,76 @@ export function LabelEditor({
           `w-full` puts them on their own line: the parent wraps, so without it
           they trail the input and the group reads as more of the card's own
           labels rather than as a set to choose from. */}
-      {adding && shown.length > 0 ? (
-        <div className="flex w-full flex-wrap items-center gap-1.5 pt-1">
-          <span className="text-[10px] tracking-wide text-muted-foreground uppercase">
-            existing
-          </span>
-          {shown.map((label) => (
-            <button
-              key={label}
-              type="button"
-              aria-label={`Add label ${label}`}
-              className="flex items-center gap-1.5 rounded-full border border-dashed border-border py-0.5 pr-2 pl-2 text-xs text-muted-foreground hover:border-solid hover:bg-accent hover:text-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-none"
-              // The press must not blur the input first: `onBlur` commits and
-              // closes the editor, which unmounts this button before its click
-              // ever lands — so the chip would do nothing at all. Holding focus
-              // also lets several be pressed in a row.
-              onMouseDown={(event) => {
-                event.preventDefault();
-              }}
-              onClick={() => {
-                add(label);
-                setDraft('');
-              }}>
-              <span
-                className={cn(
-                  'size-2 shrink-0 rounded-full',
-                  labelDotClass(label),
-                )}
-                aria-hidden
-              />
-              {label}
-            </button>
-          ))}
-          {offered.length > shown.length ? (
-            // Said out loud, so a label that exists but is not on screen does
-            // not read as one that does not exist — typing narrows the set.
-            <span className="text-xs text-muted-foreground">
-              +{offered.length - shown.length} more — keep typing
-            </span>
-          ) : null}
-        </div>
+      {adding ? (
+        <LabelSuggestions
+          labels={labels}
+          suggestions={suggestions}
+          draft={draft}
+          onPick={(label) => {
+            add(label);
+            draft.set('');
+          }}
+        />
+      ) : null}
+    </div>
+  );
+}
+
+function LabelSuggestions({
+  labels,
+  suggestions,
+  draft,
+  onPick,
+}: {
+  labels: readonly string[];
+  suggestions: readonly string[];
+  draft: LiveValue<string>;
+  onPick: (label: string) => void;
+}): React.JSX.Element | null {
+  const needle = useLiveValueFact(draft, (text) => text.trim().toLowerCase());
+  const offered = suggestions.filter(
+    (label) =>
+      !labels.includes(label) &&
+      (needle === '' || label.toLowerCase().includes(needle)),
+  );
+  const shown = offered.slice(0, SUGGESTIONS_MAX);
+  if (shown.length === 0) {
+    return null;
+  }
+  return (
+    <div className="flex w-full flex-wrap items-center gap-1.5 pt-1">
+      <span className="text-[10px] tracking-wide text-muted-foreground uppercase">
+        existing
+      </span>
+      {shown.map((label) => (
+        <button
+          key={label}
+          type="button"
+          aria-label={`Add label ${label}`}
+          className="flex items-center gap-1.5 rounded-full border border-dashed border-border py-0.5 pr-2 pl-2 text-xs text-muted-foreground hover:border-solid hover:bg-accent hover:text-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-none"
+          // The press must not blur the input first: `onBlur` commits and
+          // closes the editor, which unmounts this button before its click
+          // ever lands — so the chip would do nothing at all. Holding focus
+          // also lets several be pressed in a row.
+          onMouseDown={(event) => {
+            event.preventDefault();
+          }}
+          onClick={() => {
+            onPick(label);
+          }}>
+          <span
+            className={cn('size-2 shrink-0 rounded-full', labelDotClass(label))}
+            aria-hidden
+          />
+          {label}
+        </button>
+      ))}
+      {offered.length > shown.length ? (
+        // Said out loud, so a label that exists but is not on screen does
+        // not read as one that does not exist — typing narrows the set.
+        <span className="text-xs text-muted-foreground">
+          +{offered.length - shown.length} more — keep typing
+        </span>
       ) : null}
     </div>
   );

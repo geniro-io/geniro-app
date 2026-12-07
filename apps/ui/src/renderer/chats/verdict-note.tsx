@@ -1,6 +1,9 @@
-import { useState } from 'react';
-
-import { Textarea } from '../components/ui/textarea';
+import { LiveTextarea } from '../components/live-text-fields';
+import {
+  type LiveValue,
+  useLiveValueFact,
+  useOwnLiveValue,
+} from '../components/live-value';
 
 /**
  * TWIN LIMIT: `MAX_ANSWER_LENGTH` in `apps/daemon/src/v1/agents/chat.types.ts`
@@ -19,16 +22,18 @@ export const MAX_ANSWER_LENGTH = 32_768;
 export function useVerdictNote(
   respond: (allow: boolean, answer?: string) => void,
 ): {
-  draft: string;
-  setDraft: (value: string) => void;
+  text: LiveValue<string>;
   tooLong: boolean;
   send: (allow: boolean) => void;
 } {
-  const [draft, setDraft] = useState('');
-  const trimmed = draft.trim();
-  const tooLong = trimmed.length > MAX_ANSWER_LENGTH;
+  const text = useOwnLiveValue('');
+  const tooLong = useLiveValueFact(
+    text,
+    (value) => value.trim().length > MAX_ANSWER_LENGTH,
+  );
   const send = (allow: boolean): void => {
-    if (tooLong) {
+    const trimmed = text.get().trim();
+    if (trimmed.length > MAX_ANSWER_LENGTH) {
       return;
     }
     // Arity preserved: a verdict sent with nothing typed is the same
@@ -40,26 +45,23 @@ export function useVerdictNote(
       respond(allow, trimmed);
     }
   };
-  return { draft, setDraft, tooLong, send };
+  return { text, tooLong, send };
 }
 
 /** The note box, and the line saying a note is too long to send. */
 export function VerdictNoteField({
-  draft,
-  onChange,
+  text,
   tooLong,
   placeholder,
 }: {
-  draft: string;
-  onChange: (value: string) => void;
+  text: LiveValue<string>;
   tooLong: boolean;
   placeholder: string;
 }): React.JSX.Element {
   return (
     <>
-      <Textarea
-        value={draft}
-        onChange={(event) => onChange(event.target.value)}
+      <LiveTextarea
+        text={text}
         rows={2}
         className="min-h-0 text-sm"
         aria-label="Note to the agent"

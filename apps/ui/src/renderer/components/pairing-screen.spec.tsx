@@ -12,6 +12,20 @@ vi.mock('../remote/remote-session', () => ({
 }));
 
 import { PairingScreen } from './pairing-screen';
+import type * as buttonModule from './ui/button';
+
+const renders = vi.hoisted(() => ({ button: 0 }));
+
+vi.mock('./ui/button', async (importOriginal) => {
+  const actual = await importOriginal<typeof buttonModule>();
+  return {
+    ...actual,
+    Button: (props: Parameters<typeof actual.Button>[0]) => {
+      renders.button += 1;
+      return actual.Button(props);
+    },
+  };
+});
 
 (
   globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
@@ -272,5 +286,41 @@ describe('PairingScreen', () => {
     expect(
       container.querySelector('[data-slot="field-error"]')?.textContent,
     ).toBe('');
+  });
+});
+
+describe('PairingScreen — typing the code redraws the field, not the card', () => {
+  it('leaves the button alone while the digits are typed, and submits the typed code', async () => {
+    submitPairingCodeMock.mockResolvedValue({ ok: true });
+    const onPaired = vi.fn();
+    act(() => {
+      root.render(<PairingScreen onPaired={onPaired} />);
+    });
+    const field = container.querySelector<HTMLInputElement>('#pairing-code')!;
+    const setValue = (text: string): void => {
+      const setter = Object.getOwnPropertyDescriptor(
+        HTMLInputElement.prototype,
+        'value',
+      )!.set!;
+      act(() => {
+        setter.call(field, text);
+        field.dispatchEvent(new Event('input', { bubbles: true }));
+      });
+    };
+    setValue('1');
+    const before = renders.button;
+
+    setValue('12');
+    setValue('123');
+
+    expect(renders.button).toBe(before);
+    setValue('123456');
+    await act(async () => {
+      field.form?.dispatchEvent(
+        new Event('submit', { bubbles: true, cancelable: true }),
+      );
+      await Promise.resolve();
+    });
+    expect(submitPairingCodeMock).toHaveBeenCalledWith('123456');
   });
 });

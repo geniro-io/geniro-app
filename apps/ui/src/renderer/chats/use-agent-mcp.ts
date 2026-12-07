@@ -8,7 +8,7 @@ import {
   MCP_ROUTE_TIMEOUT_MS,
   transportCause,
 } from '../daemon-api';
-import { usePendingRetry } from '../use-pending-retry';
+import { readWhilePending } from '../pending-retry';
 
 /** Shown when the daemon itself could not be reached or timed out. */
 const TRANSPORT_FAILURE = 'could not load MCP servers';
@@ -168,7 +168,16 @@ export function useAgentMcp(
     scope: string;
     byScope: ReadonlyMap<string, AgentMcpListing>;
   }>({ scope: '', byScope: EMPTY_LISTINGS });
-  const [pending, setPending] = useState(false);
+  const answeredRef = useRef(answered);
+  answeredRef.current = answered;
+  const [pending, setPendingState] = useState(false);
+  const pendingRef = useRef(false);
+  const setPending = (next: boolean): void => {
+    if (pendingRef.current !== next) {
+      pendingRef.current = next;
+      setPendingState(next);
+    }
+  };
   // Bumped by refresh; the effect keys on it, so a bump re-runs the read.
   const [reloadToken, setReloadToken] = useState(0);
   // The token the last read already spent. Refresh is a ONE-SHOT intent about
@@ -206,13 +215,7 @@ export function useAgentMcp(
   const scopesKey = JSON.stringify(
     scopes.map((scope) => [scope.agent, scope.configDir ?? '']),
   );
-  /**
-   * Identity of the question being asked — which scopes, in which folder.
-   *
-   * Declared with the pending-retry block below it rather than beside the
-   * render-time reads, because the read effect's dependency list needs the
-   * retry token, and a hook cannot be referenced before it is called.
-   */
+  /** Identity of the question being asked — which scopes, in which folder. */
   const readScope = `${scopesKey}\u0000${cwd ?? ''}`;
   // The folder on screen NOW, for a write whose answer arrives after the
   // render that sent it: only an answer about this folder may drop its reads.
@@ -228,11 +231,6 @@ export function useAgentMcp(
    * two cannot be confused, and the panel must not settle on the empty one.
    */
   const stillReading = [...byScope.values()].some((listing) => listing.pending);
-  // A PLAIN re-read, never a refresh: the dial the daemon already has running
-  // is the one being waited on, and bypassing its cache would start a SECOND
-  // one — launching the user's MCP servers all over again. The read effect
-  // below therefore takes this token WITHOUT setting `refresh`.
-  const pendingRetryToken = usePendingRetry(answered, stillReading && enabled);
 
   // `scopes` is a fresh array on every render of the caller, so keying the read
   // effect on it directly would re-dial the user's MCP servers on every render
@@ -265,65 +263,81 @@ export function useAgentMcp(
       setPending(false);
       return;
     }
-    let stale = false;
     const startedAtWrite = writeSeq.current;
     setPending(true);
-    void Promise.all(
-      targetScopes.map(async (scope): Promise<[string, AgentMcpListing]> => {
-        try {
-          return [
-            mcpScopeKey(scope),
-            await agentsApi.listAgentMcpServers(
+    const readAll = (attempt: number): Promise<[string, AgentMcpListing][]> =>
+      Promise.all(
+        targetScopes.map(async (scope): Promise<[string, AgentMcpListing]> => {
+          try {
+            return [
+              mcpScopeKey(scope),
+              await agentsApi.listAgentMcpServers(
+                {
+                  agent: scope.agent,
+                  cwd,
+                  ...(scope.configDir ? { configDir: scope.configDir } : {}),
+                  // Only the first ask refreshes: a poll waits on the dial the
+                  // daemon already runs, and bypassing its cache would start a
+                  // SECOND one, launching the user's MCP servers all over again.
+                  ...(bypassCache && attempt === 0 ? { refresh: 'true' } : {}),
+                },
+                { signal: AbortSignal.timeout(MCP_ROUTE_TIMEOUT_MS) },
+              ),
+            ];
+          } catch (err) {
+            // A transport failure is OURS, not a fact about the user's config.
+            // It still needs a sentence: an empty listing with no reason is what
+            // the panel renders as "No servers", so returning one here would
+            // undo the daemon's whole failure-vs-empty distinction at the last
+            // hop.
+            //
+            // The reason the daemon produced is CARRIED THROUGH rather than
+            // replaced. `daemon-api.ts` already shapes every failure into one
+            // line, and dropping it left the panel saying only that something
+            // went wrong — with no way to tell a timeout from a missing binary
+            // from a folder the CLI refused to read.
+            return [
+              mcpScopeKey(scope),
               {
-                agent: scope.agent,
-                cwd,
-                ...(scope.configDir ? { configDir: scope.configDir } : {}),
-                ...(bypassCache ? { refresh: 'true' } : {}),
+                servers: [],
+                unavailableReason: transportReason(err),
+                // Null, not a sentence invented here: the note is the DAEMON's
+                // statement about a CLI, and this listing exists precisely
+                // because the daemon never answered.
+                interactiveOnlyNote: null,
+                plugins: [],
+                // Settled, not still being read: the request never reached an
+                // answer, so asking again on a timer would retry forever.
+                pending: false,
               },
-              { signal: AbortSignal.timeout(MCP_ROUTE_TIMEOUT_MS) },
-            ),
-          ];
-        } catch (err) {
-          // A transport failure is OURS, not a fact about the user's config.
-          // It still needs a sentence: an empty listing with no reason is what
-          // the panel renders as "No servers", so returning one here would
-          // undo the daemon's whole failure-vs-empty distinction at the last
-          // hop.
-          //
-          // The reason the daemon produced is CARRIED THROUGH rather than
-          // replaced. `daemon-api.ts` already shapes every failure into one
-          // line, and dropping it left the panel saying only that something
-          // went wrong — with no way to tell a timeout from a missing binary
-          // from a folder the CLI refused to read.
-          return [
-            mcpScopeKey(scope),
-            {
-              servers: [],
-              unavailableReason: transportReason(err),
-              // Null, not a sentence invented here: the note is the DAEMON's
-              // statement about a CLI, and this listing exists precisely
-              // because the daemon never answered.
-              interactiveOnlyNote: null,
-              plugins: [],
-              // Settled, not still being read: the request never reached an
-              // answer, so asking again on a timer would retry forever.
-              pending: false,
-            },
-          ];
+            ];
+          }
+        }),
+      );
+    // The stop below guards against out-of-order resolution AND against
+    // setting state on a panel the user has already closed.
+    return readWhilePending({
+      firstDelayMs: null,
+      read: readAll,
+      land: (entries) => {
+        if (writeSeq.current !== startedAtWrite) {
+          return;
         }
-      }),
-    ).then((entries) => {
-      if (stale || writeSeq.current !== startedAtWrite) {
-        return;
-      }
-      setAnswered({ scope: readScope, byScope: new Map(entries) });
-      setPending(false);
+        const held = answeredRef.current;
+        if (
+          held.scope !== readScope ||
+          JSON.stringify([...held.byScope]) !== JSON.stringify(entries)
+        ) {
+          const next = { scope: readScope, byScope: new Map(entries) };
+          answeredRef.current = next;
+          setAnswered(next);
+        }
+        setPending(false);
+      },
+      pending: (entries) =>
+        writeSeq.current === startedAtWrite &&
+        entries.some(([, listing]) => listing.pending),
     });
-    return () => {
-      // Guards against out-of-order resolution AND against setting state on a
-      // panel the user has already closed.
-      stale = true;
-    };
   }, [
     agentsApi,
     targetScopes,
@@ -331,7 +345,6 @@ export function useAgentMcp(
     readScope,
     reloadToken,
     rereadToken,
-    pendingRetryToken,
     enabled,
   ]);
 

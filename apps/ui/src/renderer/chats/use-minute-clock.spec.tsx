@@ -3,7 +3,7 @@ import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { createLiveValue, type LiveValue } from './live-value';
+import { createLiveValue, type LiveValue } from '../components/live-value';
 import {
   CLOCK_TICK_MS,
   CLOCK_WAITS_FOR_TYPING_MS,

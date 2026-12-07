@@ -1,5 +1,5 @@
 import { FolderPlus, Plus } from 'lucide-react';
-import { useState } from 'react';
+import { useEffect, useRef } from 'react';
 
 import {
   type CliKind,
@@ -11,10 +11,11 @@ import {
 } from '../../shared/contracts';
 import { shortenPath } from '../chats/directory-select';
 import { AccountButton } from '../components/account-button';
+import { LiveInput } from '../components/live-text-fields';
+import { useOwnLiveValue } from '../components/live-value';
 import { RowActionsMenu } from '../components/row-actions-menu';
 import { StatusDot } from '../components/status-dot';
 import { Button } from '../components/ui/button';
-import { Input } from '../components/ui/input';
 import { PALETTE_LABEL } from '../components/ui/palette';
 import { PaletteDot } from '../components/ui/palette-dot';
 import { Select } from '../components/ui/select';
@@ -142,14 +143,6 @@ export function ConfigProfileList({
    */
   logins?: Readonly<Record<string, boolean | null>>;
 }): React.JSX.Element {
-  // Which name field is being typed in, and what is in it. Held here rather
-  // than in the persisted list so a half-typed name is never written: the row
-  // reads from this while it is focused and from the profile otherwise.
-  const [draftName, setDraftName] = useState<{
-    id: string;
-    value: string;
-  } | null>(null);
-
   const replace = (id: string, patch: Partial<ConfigProfile>): void => {
     onChange(
       profiles.map((profile) =>
@@ -212,29 +205,9 @@ export function ConfigProfileList({
                     replace(profile.id, { color: color as ProfileColor })
                   }
                 />
-                <Input
-                  aria-label={`Name for ${shortenPath(profile.dir)}`}
-                  title="The name shown when you pick this configuration for a chat. Saved when you leave the field."
-                  className="h-[26px] w-[112px] shrink-0 border-transparent bg-transparent px-[6px] text-[12.5px] font-medium shadow-none hover:bg-accent max-sm:w-[104px]"
-                  maxLength={MAX_CONFIG_PROFILE_NAME}
-                  value={
-                    draftName?.id === profile.id
-                      ? draftName.value
-                      : profile.name
-                  }
-                  onChange={(event) =>
-                    setDraftName({ id: profile.id, value: event.target.value })
-                  }
-                  onBlur={() => {
-                    const typed = draftName?.value.trim() ?? '';
-                    setDraftName(null);
-                    // An emptied name is a REVERT, not a save: the schema refuses
-                    // one, so writing it would fail the whole patch and lose the
-                    // rest of the list with it.
-                    if (draftName?.id === profile.id && typed !== '') {
-                      replace(profile.id, { name: typed });
-                    }
-                  }}
+                <ProfileNameField
+                  profile={profile}
+                  onRename={(name) => replace(profile.id, { name })}
                 />
                 {/* The path is the identity and cannot be typed — a hand-edited
                     one is a directory that may not exist, and the picker is the
@@ -419,5 +392,45 @@ function DirectoryPath({ path }: { path: string }): React.JSX.Element {
       <span className="min-w-0 truncate">{head}</span>
       <span className="shrink-0">{tail}</span>
     </span>
+  );
+}
+
+function ProfileNameField({
+  profile,
+  onRename,
+}: {
+  profile: ConfigProfile;
+  onRename: (name: string) => void;
+}): React.JSX.Element {
+  const text = useOwnLiveValue(profile.name);
+  const shown = useRef(profile.name);
+  useEffect(() => {
+    if (shown.current !== profile.name) {
+      shown.current = profile.name;
+      text.set(profile.name);
+    }
+  }, [profile.name, text]);
+  return (
+    <LiveInput
+      aria-label={`Name for ${shortenPath(profile.dir)}`}
+      title="The name shown when you pick this configuration for a chat. Saved when you leave the field."
+      className="h-[26px] w-[112px] shrink-0 border-transparent bg-transparent px-[6px] text-[12.5px] font-medium shadow-none hover:bg-accent max-sm:w-[104px]"
+      maxLength={MAX_CONFIG_PROFILE_NAME}
+      text={text}
+      onBlur={() => {
+        const typed = text.get().trim();
+        // An emptied name is a REVERT, not a save: the schema refuses
+        // one, so writing it would fail the whole patch and lose the
+        // rest of the list with it.
+        if (typed === '') {
+          text.set(profile.name);
+          return;
+        }
+        text.set(typed);
+        if (typed !== profile.name) {
+          onRename(typed);
+        }
+      }}
+    />
   );
 }

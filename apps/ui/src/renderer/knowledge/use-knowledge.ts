@@ -53,9 +53,6 @@ export function withProposed(
       );
 }
 
-/** A search waits for a pause in the typing. */
-const SEARCH_DELAY_MS = 250;
-
 /**
  * One page of documents and on, read again whenever a knowledge write lands
  * anywhere and after a reconnect, which may have missed one.
@@ -131,8 +128,7 @@ export function useKnowledgeList(
   );
 
   useEffect(() => {
-    const timer = setTimeout(() => read(null), q === '' ? 0 : SEARCH_DELAY_MS);
-    return () => clearTimeout(timer);
+    read(null);
   }, [read, apis, place, status, q]);
 
   useEffect(() => {

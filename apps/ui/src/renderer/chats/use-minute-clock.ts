@@ -1,6 +1,6 @@
 import { useEffect, useReducer } from 'react';
 
-import type { LiveValue } from './live-value';
+import type { LiveValue } from '../components/live-value';
 
 export const CLOCK_TICK_MS = 60_000;
 export const CLOCK_WAITS_FOR_TYPING_MS = 3_000;

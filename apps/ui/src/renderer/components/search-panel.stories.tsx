@@ -1,17 +1,16 @@
 import type { Meta, StoryObj } from '@storybook/react-vite';
-import { useState } from 'react';
 
 import { ThemePair } from '../__stories__/sheet';
+import { createLiveValue, useOwnLiveValue } from './live-value';
 import { SearchField } from './search-panel';
 
 function SearchDemo({ initial }: { initial: string }): React.JSX.Element {
-  const [value, setValue] = useState(initial);
+  const query = useOwnLiveValue(initial);
   return (
     <SearchField
+      query={query}
       label="Search settings"
       placeholder="Search settings"
-      value={value}
-      onValueChange={setValue}
       className="w-[420px]"
     />
   );
@@ -23,8 +22,7 @@ const meta = {
   args: {
     label: 'Search settings',
     placeholder: 'Search settings',
-    value: '',
-    onValueChange: () => {},
+    query: createLiveValue(''),
   },
 } satisfies Meta<typeof SearchField>;
 

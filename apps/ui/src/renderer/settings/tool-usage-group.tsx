@@ -11,11 +11,16 @@ import {
 import { EmptyState } from '../components/empty-state';
 import { ErrorText } from '../components/error-text';
 import { type FigureColumn, FigureTable } from '../components/figure-table';
+import { LiveInput } from '../components/live-text-fields';
+import {
+  type LiveValue,
+  useLiveValue,
+  useOwnLiveValue,
+} from '../components/live-value';
 import { SettingsGroup } from '../components/settings-group';
 import { SettingsPanel, SettingsPanelRow } from '../components/settings-panel';
 import { Button } from '../components/ui/button';
 import { Dialog } from '../components/ui/dialog';
-import { Input } from '../components/ui/input';
 import { Select } from '../components/ui/select';
 import { Spinner } from '../components/ui/spinner';
 import { cn } from '../components/ui/utils';
@@ -485,18 +490,7 @@ function ShowAllDialog({
   onClose: () => void;
 }): React.JSX.Element {
   const [filter, setFilter] = useState<KindFilter>(initialFilter);
-  const [query, setQuery] = useState('');
-  const identities = useContext(AgentIdentityContext);
-  const needle = query.trim().toLowerCase();
-  const listed = (filter === 'never' ? neverCalled : rows)
-    .filter((row) => matchesFilter(row, filter))
-    .filter(
-      (row) =>
-        needle === '' ||
-        `${row.subject} ${sourceLine(row, identities)}`
-          .toLowerCase()
-          .includes(needle),
-    );
+  const query = useOwnLiveValue('');
   return (
     <Dialog
       open
@@ -505,13 +499,12 @@ function ShowAllDialog({
       className="max-w-4xl">
       <div data-slot="tool-usage-all" className="flex min-w-0 flex-col gap-3">
         <div className="flex min-w-0 flex-wrap items-center gap-2">
-          <Input
+          <LiveInput
             type="search"
             aria-label="Search tools and capabilities"
             placeholder="Search"
             className="max-w-[320px]"
-            value={query}
-            onChange={(event) => setQuery(event.target.value)}
+            text={query}
           />
           <Select
             variant="ghost"
@@ -526,14 +519,50 @@ function ShowAllDialog({
             }
           />
         </div>
-        <UsageTable
-          rows={listed}
-          ariaLabel="All tools and capabilities"
-          emptyLabel="Nothing matches."
+        <ShowAllList
+          rows={rows}
+          neverCalled={neverCalled}
+          filter={filter}
+          query={query}
           onOpen={onOpen}
         />
       </div>
     </Dialog>
+  );
+}
+
+function ShowAllList({
+  rows,
+  neverCalled,
+  filter,
+  query,
+  onOpen,
+}: {
+  rows: readonly ToolUsageRow[];
+  neverCalled: readonly ToolUsageRow[];
+  filter: KindFilter;
+  query: LiveValue<string>;
+  onOpen: (row: ToolUsageRow) => void;
+}): React.JSX.Element {
+  const text = useLiveValue(query);
+  const identities = useContext(AgentIdentityContext);
+  const needle = text.trim().toLowerCase();
+  const listed = (filter === 'never' ? neverCalled : rows)
+    .filter((row) => matchesFilter(row, filter))
+    .filter(
+      (row) =>
+        needle === '' ||
+        `${row.subject} ${sourceLine(row, identities)}`
+          .toLowerCase()
+          .includes(needle),
+    );
+  return (
+    <UsageTable
+      rows={listed}
+      ariaLabel="All tools and capabilities"
+      emptyLabel="Nothing matches."
+      onOpen={onOpen}
+    />
   );
 }
 

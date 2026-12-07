@@ -130,7 +130,7 @@ export interface MenuGroup {
    * hovers a control they have already opened and decided is broken. Put the
    * reason where the question is asked.
    */
-  note?: string;
+  note?: React.ReactNode;
   items: MenuItem[];
 }
 

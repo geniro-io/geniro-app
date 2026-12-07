@@ -2,6 +2,7 @@ import type { Meta, StoryObj } from '@storybook/react-vite';
 import { MessagesSquare, MoreHorizontal } from 'lucide-react';
 import { useState } from 'react';
 
+import { useOwnLiveValue } from '../components/live-value';
 import { MemberAvatar } from '../components/member-avatar';
 import { MemberRow } from '../components/member-row';
 import { SaveState } from '../components/save-state';
@@ -43,7 +44,7 @@ const MEMBERS = [
 
 function Page(): React.JSX.Element {
   const [tab, setTab] = useState<TeamTab>('team');
-  const [query, setQuery] = useState('');
+  const search = useOwnLiveValue('');
   return (
     <div className="h-[760px] bg-background">
       <TeamPage
@@ -136,8 +137,7 @@ function Page(): React.JSX.Element {
             slug="dev-team"
             teamName="Dev Team"
             memories={NO_MEMORIES}
-            query={query}
-            onQueryChange={setQuery}
+            search={search}
           />
         }
         statsTab={

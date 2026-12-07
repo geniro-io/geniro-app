@@ -21,12 +21,13 @@ import { AgentGlyph } from './agent-glyph';
 import { AttentionBar } from './attention-bar';
 import { CliLoginProgress } from './cli-login-progress';
 import { Field } from './field';
+import { LiveInput } from './live-text-fields';
+import type { LiveValue } from './live-value';
 import { RowActionsMenu } from './row-actions-menu';
 import { SettingsPanel } from './settings-panel';
 import { StatusDot, type StatusTone } from './status-dot';
 import { Button } from './ui/button';
 import { Expand } from './ui/expand';
-import { Input } from './ui/input';
 import { PaletteDot } from './ui/palette-dot';
 import { Row, RowText } from './ui/row';
 import { Skeleton } from './ui/skeleton';
@@ -86,7 +87,7 @@ export interface AgentConfigListProps {
   open: Partial<Record<CliKind, boolean>>;
   onToggle: (kind: CliKind) => void;
   /** Per-agent binary path override (blank = auto-detect on PATH). */
-  binaryPaths: Partial<Record<CliKind, string>>;
+  binaryPaths: LiveValue<Partial<Record<CliKind, string>>>;
   onBinaryPathChange: (kind: CliKind, value: string) => void;
   onBrowse: (kind: CliKind) => void;
   /** The path is shown but cannot be changed here: a paired phone may not set it. */
@@ -442,6 +443,22 @@ function MoreSettings({
   );
 }
 
+/** One agent's binary path as a text, empty while none is set. */
+function pathText(
+  store: LiveValue<Partial<Record<CliKind, string>>>,
+  kind: CliKind,
+): LiveValue<string> {
+  return {
+    get: () => store.get()[kind] ?? '',
+    set: (next) =>
+      store.set((current) => ({
+        ...current,
+        [kind]: typeof next === 'function' ? next(current[kind] ?? '') : next,
+      })),
+    subscribe: store.subscribe,
+  };
+}
+
 /**
  * One CLI's row and, under it, its expanded body. The body's content stays
  * mounted only while the row is open or leaving, so a closed row holds none of
@@ -623,11 +640,11 @@ function AgentRowGroup({
               : `Set the full path to the ${kind} binary.`
       }>
       <div className="flex gap-[8px]">
-        <Input
+        <LiveInput
           id={pathId}
           type="text"
           placeholder="Auto-detect on PATH"
-          value={binaryPaths[kind] ?? ''}
+          text={pathText(binaryPaths, kind)}
           disabled={pathLocked}
           onChange={(event) => onBinaryPathChange(kind, event.target.value)}
         />

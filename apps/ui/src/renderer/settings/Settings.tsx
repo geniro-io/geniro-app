@@ -49,15 +49,15 @@ import { signedOutAccounts } from '../cli-sign-ins';
 import { AgentConfigList } from '../components/agent-config-list';
 import { AppUpdateActions } from '../components/app-update-actions';
 import { ErrorText } from '../components/error-text';
-import { ExpandableTextarea } from '../components/expandable-textarea';
+import { LiveExpandableTextarea } from '../components/expandable-textarea';
 import { InstructionPreview } from '../components/instruction-preview';
+import { LiveInput } from '../components/live-text-fields';
+import { useLiveValueFact, useOwnLiveValue } from '../components/live-value';
 import { PAGE_BODY_SCROLL, PageHeader } from '../components/page-header';
-import { SaveState } from '../components/save-state';
 import { SettingsGroup, SettingsGroups } from '../components/settings-group';
 import { SettingsPanel, SettingsPanelRow } from '../components/settings-panel';
 import { ShortcutsDialog } from '../components/shortcuts-dialog';
 import { Button } from '../components/ui/button';
-import { Input } from '../components/ui/input';
 import { Kbd } from '../components/ui/kbd';
 import { Label } from '../components/ui/label';
 import { ProgressBar } from '../components/ui/progress-bar';
@@ -123,7 +123,11 @@ import {
   settingRow,
 } from './settings-catalog';
 import { SettingsNav } from './settings-nav';
-import { SettingsSaveContext, useSettingsSaveState } from './settings-save';
+import {
+  SettingsSaveContext,
+  SettingsSaveStateView,
+  useSettingsSaveState,
+} from './settings-save';
 import {
   SECTION_LABEL,
   SECTION_LEAD,
@@ -349,25 +353,15 @@ export function Settings({
     ...(remoteAccessOn ? { 'remote-access': 'On' } : {}),
   };
   const saveState = useSettingsSaveState();
-  const headerSaveState =
-    saveState.kind === null ? null : (
-      <SaveState
-        state={saveState.kind}
-        onRetry={saveState.retry ?? undefined}
-        errorReason={saveState.reason ?? undefined}
-      />
-    );
-  const [searchQuery, setSearchQuery] = useState('');
+  const headerSaveState = <SettingsSaveStateView facts={saveState.facts} />;
+  const searchQuery = useOwnLiveValue('');
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
-  const searchResults = useMemo(
-    () =>
-      searchSettings(SETTINGS_CATALOG, searchQuery, isRemoteRuntime()).filter(
-        (entry) =>
-          entry.id !== MEMORY_SETTINGS.waitingForReview.id ||
-          (memoryWaiting ?? 0) > 0,
-      ),
-    [searchQuery, memoryWaiting],
-  );
+  const searchResultsOf = (text: string): readonly CatalogEntry[] =>
+    searchSettings(SETTINGS_CATALOG, text, isRemoteRuntime()).filter(
+      (entry) =>
+        entry.id !== MEMORY_SETTINGS.waitingForReview.id ||
+        (memoryWaiting ?? 0) > 0,
+    );
   const scrollRef = useRef<HTMLDivElement | null>(null);
   const [found, setFound] = useState<CatalogEntry | null>(null);
   const [seenChangelog, setSeenChangelog] = useState<string | null>(null);
@@ -438,9 +432,7 @@ export function Settings({
    */
   const [configProfiles, setConfigProfiles] = useState<ConfigProfile[]>([]);
   const [open, setOpen] = useState<Partial<Record<CliKind, boolean>>>({});
-  const [binaryPaths, setBinaryPaths] = useState<
-    Partial<Record<CliKind, string>>
-  >({});
+  const binaryPaths = useOwnLiveValue<Partial<Record<CliKind, string>>>({});
   const [checkForUpdates, setCheckForUpdates] = useState(true);
   const [notificationsEnabled, setNotificationsEnabled] = useState(true);
   const [resourceAlerts, setResourceAlerts] = useState<ResourceAlertSettings>(
@@ -459,10 +451,9 @@ export function Settings({
   >({});
   const [geniroTools, setGeniroTools] =
     useState<SettingsShape['geniroTools']>('code');
-  const [customInstructions, setCustomInstructions] = useState('');
-  const [commandCenterInstructions, setCommandCenterInstructions] =
-    useState('');
-  const [replyLanguage, setReplyLanguage] = useState('');
+  const customInstructions = useOwnLiveValue('');
+  const commandCenterInstructions = useOwnLiveValue('');
+  const replyLanguage = useOwnLiveValue('');
   const [archiveRetentionDays, setArchiveRetentionDays] = useState<
     number | null
   >(null);
@@ -566,17 +557,16 @@ export function Settings({
   const backgroundWorkNotes = (capabilities?.backgroundWorkNotes ?? []).filter(
     (entry): entry is typeof entry & { note: string } => entry.note !== null,
   );
-  const hasControlChars = hasControlCharacters(customInstructions);
-  const hasCommandCenterControlChars = hasControlCharacters(
-    commandCenterInstructions,
+  const hasControlChars = useLiveValueFact(
+    customInstructions,
+    hasControlCharacters,
   );
+  const hasCommandCenterControlChars = useLiveValueFact(
+    commandCenterInstructions,
+    hasControlCharacters,
+  );
+  const replyLanguageValid = useLiveValueFact(replyLanguage, isReplyLanguage);
 
-  // Latest binary paths for the debounced persist timer (it fires after the
-  // state that triggered it has committed).
-  const binaryPathsRef = useRef(binaryPaths);
-  useEffect(() => {
-    binaryPathsRef.current = binaryPaths;
-  }, [binaryPaths]);
   const pathTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   useEffect(() => {
     return () => {
@@ -585,7 +575,7 @@ export function Settings({
         pathTimer.current = null;
         void window.geniro
           .updateSettings({
-            cliPaths: normalizedCliPaths(binaryPathsRef.current),
+            cliPaths: normalizedCliPaths(binaryPaths.get()),
           })
           .catch((err: unknown) => {
             console.error('failed to flush CLI path settings on unmount', err);
@@ -599,7 +589,7 @@ export function Settings({
       setSeenChangelog(s.lastSeenChangelogVersion);
       setRemoteAccessOn(s.remoteAccessEnabled);
       // Seed saved overrides; the detection effect backfills the rest.
-      setBinaryPaths((prev) => ({ ...s.cliPaths, ...prev }));
+      binaryPaths.set((prev) => ({ ...s.cliPaths, ...prev }));
       if (!checkForUpdatesDirtyRef.current) {
         setCheckForUpdates(s.checkForUpdates);
       }
@@ -633,7 +623,7 @@ export function Settings({
       // Guarded like the others: this read is async, and clobbering the box
       // would discard whatever the user typed while it was in flight.
       if (!language.dirtyRef.current) {
-        setReplyLanguage(s.replyLanguage ?? '');
+        replyLanguage.set(s.replyLanguage ?? '');
       }
       if (!instructions.dirtyRef.current) {
         // `?? ''` because this value crosses the IPC boundary and is read for
@@ -643,10 +633,10 @@ export function Settings({
         // so production always carries it — a harness stub or an older main
         // process need not, and losing the screen is far too much to pay for
         // a missing optional field. Same default `Chats.tsx` applies.
-        setCustomInstructions(s.customInstructions ?? '');
+        customInstructions.set(s.customInstructions ?? '');
       }
       if (!commandCenter.dirtyRef.current) {
-        setCommandCenterInstructions(s.commandCenterInstructions ?? '');
+        commandCenterInstructions.set(s.commandCenterInstructions ?? '');
       }
       if (!themeDirtyRef.current) {
         setTheme(s.theme);
@@ -659,7 +649,7 @@ export function Settings({
       setAppVersion(s.appVersion);
     });
     void window.geniro.detectClis().then(showClis);
-  }, [showClis]);
+  }, [showClis, customInstructions, commandCenterInstructions, replyLanguage]);
 
   // Pre-fill each detected binary's resolved path into its (empty) field, so a
   // found agent shows exactly which binary will be used. Never clobbers a saved
@@ -669,7 +659,7 @@ export function Settings({
     if (!clis) {
       return;
     }
-    setBinaryPaths((prev) => {
+    binaryPaths.set((prev) => {
       let changed = false;
       const next = { ...prev };
       for (const d of clis) {
@@ -810,7 +800,7 @@ export function Settings({
     pathTimer.current = setTimeout(() => {
       pathTimer.current = null;
       void persist({
-        cliPaths: normalizedCliPaths(binaryPathsRef.current),
+        cliPaths: normalizedCliPaths(binaryPaths.get()),
       });
     }, 600);
   }, [persist]);
@@ -828,37 +818,16 @@ export function Settings({
     (value: string) => persist({ customInstructions: value }),
     savableInstructions,
   );
-  const onCustomInstructionsChange = useLatestCallback(
-    (next: string): void => {
-      setCustomInstructions(next);
-      instructions.schedule(next);
-    },
-    [instructions],
-  );
 
   const commandCenter = useDebouncedPersist(
     (value: string) => persist({ commandCenterInstructions: value }),
     savableInstructions,
-  );
-  const onCommandCenterInstructionsChange = useLatestCallback(
-    (next: string): void => {
-      setCommandCenterInstructions(next);
-      commandCenter.schedule(next);
-    },
-    [commandCenter],
   );
 
   /** Debounced like the instructions, and held on screen on the same terms. */
   const language = useDebouncedPersist(
     (value: string) => persist({ replyLanguage: value.trim() }),
     isReplyLanguage,
-  );
-  const onReplyLanguageChange = useLatestCallback(
-    (next: string): void => {
-      setReplyLanguage(next);
-      language.schedule(next);
-    },
-    [language],
   );
 
   /**
@@ -953,7 +922,7 @@ export function Settings({
     async (kind: CliKind): Promise<void> => {
       const chosen = await window.geniro.pickAgentBinary();
       if (chosen) {
-        setBinaryPaths((prev) => ({ ...prev, [kind]: chosen }));
+        binaryPaths.set((prev) => ({ ...prev, [kind]: chosen }));
         schedulePathPersist();
       }
     },
@@ -1391,8 +1360,7 @@ export function Settings({
           countTitles={navCountTitles}
           values={navValues}
           query={searchQuery}
-          onQueryChange={setSearchQuery}
-          results={searchResults}
+          resultsOf={searchResultsOf}
           onPick={pickSetting}
           resultCount={(entry) =>
             entry.id === MEMORY_SETTINGS.waitingForReview.id
@@ -1470,7 +1438,7 @@ export function Settings({
                       onToggle={toggle}
                       binaryPaths={binaryPaths}
                       onBinaryPathChange={(kind, value) => {
-                        setBinaryPaths((prev) => ({ ...prev, [kind]: value }));
+                        binaryPaths.set((prev) => ({ ...prev, [kind]: value }));
                         schedulePathPersist();
                       }}
                       onBrowse={(kind) => void browse(kind)}
@@ -1724,21 +1692,19 @@ export function Settings({
                         {/* One column, so an error wraps under the field instead
                         of widening the control and squeezing the label. */}
                         <div className="flex w-[150px] flex-col gap-[4px]">
-                          <Input
+                          <LiveInput
                             id="settings-reply-language"
                             className="w-full"
-                            value={replyLanguage}
+                            text={replyLanguage}
                             maxLength={REPLY_LANGUAGE_MAX_LENGTH}
                             onChange={(event) =>
-                              onReplyLanguageChange(event.target.value)
+                              language.schedule(event.target.value)
                             }
                             placeholder="e.g. Russian"
-                            aria-invalid={
-                              isReplyLanguage(replyLanguage) ? undefined : true
-                            }
+                            aria-invalid={replyLanguageValid ? undefined : true}
                           />
                           <div className="min-h-[17px]">
-                            {isReplyLanguage(replyLanguage) ? null : (
+                            {replyLanguageValid ? null : (
                               <ErrorText className="text-[12px] leading-[17px]">
                                 Contains a line break or an invisible character
                                 — not saved. Type the language's name.
@@ -1753,11 +1719,11 @@ export function Settings({
                           INSTRUCTIONS_SETTINGS.customInstructions,
                         )}
                         htmlFor="settings-custom-instructions">
-                        <ExpandableTextarea
+                        <LiveExpandableTextarea
                           id="settings-custom-instructions"
                           title="Custom instructions"
-                          value={customInstructions}
-                          onChange={onCustomInstructionsChange}
+                          text={customInstructions}
+                          onChange={instructions.schedule}
                           rows={4}
                           placeholder="e.g. Always answer in British English. Prefer small, reviewable diffs."
                         />
@@ -1839,12 +1805,12 @@ export function Settings({
                       <SettingsPanelRow
                         layout="block"
                         settingId={INSTRUCTIONS_SETTINGS.commandCenter.id}>
-                        <ExpandableTextarea
+                        <LiveExpandableTextarea
                           id="settings-command-center-instructions"
                           title="Command center instructions"
                           ariaLabel="Command center instructions"
-                          value={commandCenterInstructions}
-                          onChange={onCommandCenterInstructionsChange}
+                          text={commandCenterInstructions}
+                          onChange={commandCenter.schedule}
                           rows={3}
                           placeholder="e.g. Lead with the threads that need you. Keep each summary to three lines."
                         />

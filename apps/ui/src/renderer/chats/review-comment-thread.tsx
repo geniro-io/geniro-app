@@ -1,6 +1,7 @@
 import { useState } from 'react';
 
-import { ExpandableTextarea } from '../components/expandable-textarea';
+import { LiveExpandableTextarea } from '../components/expandable-textarea';
+import { useLiveValueFact, useOwnLiveValue } from '../components/live-value';
 import { Button } from '../components/ui/button';
 import { Tag } from '../components/ui/tag';
 import { cn } from '../components/ui/utils';
@@ -59,11 +60,12 @@ export function ReviewCommentEditor({
   onSubmit: (body: string) => Promise<void>;
   onCancel: () => void;
 }): React.JSX.Element {
-  const [body, setBody] = useState(initial);
+  const body = useOwnLiveValue(initial);
+  const bodyEmpty = useLiveValueFact(body, (value) => value.trim() === '');
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState<string | null>(null);
   const submit = async (): Promise<void> => {
-    const text = body.trim();
+    const text = body.get().trim();
     if (text === '' || busy) {
       return;
     }
@@ -84,11 +86,10 @@ export function ReviewCommentEditor({
       className="flex flex-col gap-2 rounded-lg border border-border bg-card p-3 font-sans"
       onKeyDown={reviewFieldKeys(() => void submit(), onCancel)}>
       <p className="text-xs text-muted-foreground">{heading}</p>
-      <ExpandableTextarea
+      <LiveExpandableTextarea
         ariaLabel="Review comment"
         title={heading}
-        value={body}
-        onChange={setBody}
+        text={body}
         rows={3}
         autoFocus
         expandable={false}
@@ -104,7 +105,7 @@ export function ReviewCommentEditor({
         <Button
           type="button"
           size="sm"
-          disabled={busy || body.trim() === ''}
+          disabled={busy || bodyEmpty}
           onClick={() => void submit()}>
           Add to review
         </Button>

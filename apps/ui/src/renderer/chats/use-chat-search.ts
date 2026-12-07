@@ -18,7 +18,7 @@ export const MIN_QUERY_CHARS = 2;
  * budget on purpose: that one reads session files off disk and spawns a CLI,
  * where this is one indexed statement against one run.
  */
-const SEARCH_DEBOUNCE_MS = 250;
+export const SEARCH_DEBOUNCE_MS = 250;
 
 /** What a daemon search route answers: the hits, and why they may be partial. */
 export interface DaemonSearchResult<THit> {

@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useState, useSyncExternalStore } from 'react';
 
 /**
  * One re-render a second, for as long as `active`.
@@ -20,4 +20,45 @@ export function useSecondTick(active: boolean): void {
     const id = window.setInterval(() => tick((n) => n + 1), 1_000);
     return () => window.clearInterval(id);
   }, [active]);
+}
+
+const clockListeners = new Set<() => void>();
+let clockTimer: ReturnType<typeof setInterval> | null = null;
+let clockNow = Date.now();
+
+function subscribeClock(listener: () => void): () => void {
+  clockListeners.add(listener);
+  if (clockTimer === null) {
+    clockNow = Date.now();
+    clockTimer = setInterval(() => {
+      clockNow = Date.now();
+      for (const each of [...clockListeners]) {
+        each();
+      }
+    }, 1_000);
+  }
+  return () => {
+    clockListeners.delete(listener);
+    if (clockListeners.size === 0 && clockTimer !== null) {
+      clearInterval(clockTimer);
+      clockTimer = null;
+    }
+  };
+}
+
+const subscribeNothing = (): (() => void) => () => undefined;
+
+/**
+ * What a live readout shows of the time, read once a second for as long as
+ * `active`: its caller redraws only when that changes, so a figure drawn in
+ * minutes redraws once a minute. `read` must answer a primitive. Every clock
+ * shares one second, so two readouts never disagree about when it passed.
+ */
+export function useSecondClock<F>(
+  active: boolean,
+  read: (now: number) => F,
+): F {
+  return useSyncExternalStore(active ? subscribeClock : subscribeNothing, () =>
+    read(active && clockTimer !== null ? clockNow : Date.now()),
+  );
 }

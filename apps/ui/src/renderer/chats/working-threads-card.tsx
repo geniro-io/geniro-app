@@ -1,13 +1,13 @@
 import { useRef, useState } from 'react';
 
 import { HoverPopover } from '../components/hover-popover';
+import { type LiveValue, useLiveValue } from '../components/live-value';
 import { ThreadFace } from '../components/thread-face';
 import { ThreadHead, type ThreadIdentity } from '../components/thread-head';
 import { cn } from '../components/ui/utils';
 import { useLatestCallback } from '../components/use-latest-callback';
 import { useNarrowViewport } from '../components/use-narrow-viewport';
 import { plainMarkdownText } from './brief-text';
-import { type LiveValue, useLiveValue } from './live-value';
 import { formatDateTime, formatRelativeTime } from './relative-time';
 import { threadStatusPhrase } from './run-status';
 import {

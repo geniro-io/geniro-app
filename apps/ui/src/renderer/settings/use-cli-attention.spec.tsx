@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { act } from 'react';
+import { act, memo } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -238,6 +238,36 @@ describe('useCliAttention', () => {
     });
 
     expect(shown('sign-ins')).toBe('1');
+  });
+
+  it('keeps its reading when a fresh one says the same, so its holder does not redraw', async () => {
+    let renders = 0;
+    const Reader = memo(function Reader({
+      detections,
+    }: {
+      detections: CliDetection[] | null;
+    }): null {
+      renders += detections === null ? 0 : 1;
+      return null;
+    });
+    function Counted(): React.JSX.Element {
+      attention = useCliAttention();
+      return <Reader detections={attention.detections} />;
+    }
+    detectClis.mockResolvedValue([det('claude', { loggedIn: false })]);
+    await act(async () => {
+      root.render(<Counted />);
+    });
+    const held = attention.detections;
+    const before = renders;
+
+    detectClis.mockResolvedValue([det('claude', { loggedIn: false })]);
+    await act(async () => {
+      attention.refresh(true);
+    });
+
+    expect(renders).toBe(before);
+    expect(attention.detections).toBe(held);
   });
 
   it('re-reads on window focus', async () => {

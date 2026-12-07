@@ -17,6 +17,13 @@ import type {
 import { CARD_BUTTON_CLASS } from '../components/card-hover';
 import { EmptyState } from '../components/empty-state';
 import { ErrorText } from '../components/error-text';
+import { LiveInput } from '../components/live-text-fields';
+import {
+  createLiveValue,
+  liveField,
+  type LiveValue,
+  useLiveValueFact,
+} from '../components/live-value';
 import { RowActionsMenu } from '../components/row-actions-menu';
 import { SettingsGroup } from '../components/settings-group';
 import {
@@ -26,7 +33,6 @@ import {
 } from '../components/settings-panel';
 import { Button } from '../components/ui/button';
 import { Dialog } from '../components/ui/dialog';
-import { Input } from '../components/ui/input';
 import type { MenuGroup } from '../components/ui/menu';
 import { PALETTE_DOT_CLASS } from '../components/ui/palette';
 import { cn } from '../components/ui/utils';
@@ -188,7 +194,7 @@ export function RunConfigPicker({
    */
   const [editing, setEditing] = React.useState<{
     id: string | null;
-    draft: RunConfigDraft;
+    draft: LiveValue<RunConfigDraft>;
   } | null>(null);
   /** The row whose Delete has been pressed once — the second press commits. */
   const [confirmingDelete, setConfirmingDelete] = React.useState<string | null>(
@@ -237,10 +243,10 @@ export function RunConfigPicker({
           : configsRef.current.find((config) => config.id === openEditing);
       setEditing(
         openTo === 'new'
-          ? { id: null, draft: freshDraft() }
+          ? { id: null, draft: createLiveValue(freshDraft()) }
           : opened === undefined
             ? null
-            : { id: opened.id, draft: draftOf(opened) },
+            : { id: opened.id, draft: createLiveValue(draftOf(opened)) },
       );
       setConfirmingDelete(null);
       setError(null);
@@ -250,15 +256,16 @@ export function RunConfigPicker({
 
   const startNew = useLatestCallback((): void => {
     setError(null);
-    setEditing({ id: null, draft: freshDraft() });
+    setEditing({ id: null, draft: createLiveValue(freshDraft()) });
   }, [freshDraft]);
 
   const commit = useLatestCallback((): void => {
     if (!editing) {
       return;
     }
+    const draft = editing.draft.get();
     const refusal = runConfigRefusal(
-      editing.draft,
+      draft,
       editing.id === null,
       totalCount ?? configs.length,
       projects,
@@ -272,22 +279,22 @@ export function RunConfigPicker({
     // it wrong — the user is told to name a configuration that is on screen
     // carrying its name.
     setError(null);
-    onSave(editing.draft, editing.id);
+    onSave(draft, editing.id);
     setEditing(null);
   }, [editing, configs.length, totalCount, projects, onSave]);
 
   const openEditor = (config: RunConfig): void => {
     setError(null);
-    setEditing({ id: config.id, draft: draftOf(config) });
+    setEditing({ id: config.id, draft: createLiveValue(draftOf(config)) });
   };
 
   const renderEditor = (
     id: string | null,
-    draft: RunConfigDraft,
+    draft: LiveValue<RunConfigDraft>,
   ): React.JSX.Element => (
     <li key={id ?? 'new'}>
       <RunConfigEditor
-        draft={draft}
+        draftStore={draft}
         isNew={id === null}
         open={open}
         agentsApi={agentsApi}
@@ -299,12 +306,7 @@ export function RunConfigPicker({
         configProfilesFor={configProfilesFor}
         approvalCapabilityFor={approvalCapabilityFor}
         configDirReasonFor={configDirReasonFor}
-        projectName={
-          projects.find((project) => project.id === draft.projectId)?.name ??
-          null
-        }
         confirmingDelete={id !== null && confirmingDelete === id}
-        onChange={(next) => setEditing({ id, draft: next })}
         onCancel={() => {
           setError(null);
           setConfirmingDelete(null);
@@ -681,7 +683,7 @@ function RunConfigRow({
  * so a closed dialog must not be paying for one.
  */
 export function RunConfigEditor({
-  draft,
+  draftStore,
   isNew,
   open,
   agentsApi,
@@ -693,16 +695,14 @@ export function RunConfigEditor({
   configProfilesFor,
   approvalCapabilityFor,
   configDirReasonFor,
-  onChange,
   onCancel,
   onCommit,
-  projectName,
   confirmingDelete,
   onDeletePress,
   onDeleteCancel,
   onDeleteConfirm,
 }: {
-  draft: RunConfigDraft;
+  draftStore: LiveValue<RunConfigDraft>;
   isNew: boolean;
   open: boolean;
   agentsApi: DaemonApis['agents'] | null;
@@ -714,16 +714,16 @@ export function RunConfigEditor({
   configProfilesFor: (kind: CliKind) => readonly ConfigProfile[];
   approvalCapabilityFor: (kind: CliKind) => AgentApprovalCapability | undefined;
   configDirReasonFor: (kind: CliKind) => string | null | undefined;
-  onChange: (draft: RunConfigDraft) => void;
   onCancel: () => void;
   onCommit: () => void;
-  /** The configuration's project name, or null when it binds none. */
-  projectName: string | null;
   confirmingDelete: boolean;
   onDeletePress: () => void;
   onDeleteCancel: () => void;
   onDeleteConfirm: () => void;
 }): React.JSX.Element {
+  const draft = useDraftRest(draftStore);
+  const projectName =
+    projects.find((project) => project.id === draft.projectId)?.name ?? null;
   const team = teamSlugOf(draft.target) !== null;
   const kind = targetAgentKind(draft.target);
   // Null while closed, so neither list is fetched for a dialog nobody opened.
@@ -768,8 +768,9 @@ export function RunConfigEditor({
   const git = useGitInfo(draft.cwd === '' ? null : draft.cwd);
 
   const set = useLatestCallback(
-    (patch: Partial<RunConfigDraft>): void => onChange({ ...draft, ...patch }),
-    [draft, onChange],
+    (patch: Partial<RunConfigDraft>): void =>
+      draftStore.set((current) => ({ ...current, ...patch })),
+    [draftStore],
   );
 
   const browseFolder = useLatestCallback((): void => {
@@ -777,18 +778,18 @@ export function RunConfigEditor({
       if (chosen) {
         // A new folder is a new repository, so a branch recorded against the
         // old one would name a ref this one may not have.
-        onChange({ ...draft, cwd: chosen, branch: null });
+        set({ cwd: chosen, branch: null });
       }
     });
-  }, [draft, onChange]);
+  }, [set]);
 
   const browseConfigDir = useLatestCallback((): void => {
     void window.geniro.pickProjectFolder().then((chosen) => {
       if (chosen) {
-        onChange({ ...draft, configDir: chosen });
+        set({ configDir: chosen });
       }
     });
-  }, [draft, onChange]);
+  }, [set]);
 
   return (
     <div
@@ -802,14 +803,13 @@ export function RunConfigEditor({
           onCancel();
         }
       }}>
-      <Input
-        value={draft.name}
+      <LiveInput
+        text={liveField(draftStore, 'name')}
         placeholder="Geniro app · main"
         aria-label="Configuration name"
         data-tour="config-name"
         maxLength={MAX_RUN_CONFIG_NAME}
         className="h-field border-transparent bg-accent text-[13px] font-medium"
-        onChange={(event) => set({ name: event.target.value })}
       />
       <SettingsPanel>
         <SettingsPanelRow label="Opens with">
@@ -841,7 +841,7 @@ export function RunConfigEditor({
           <FolderSelect
             folder={draft.cwd === '' ? null : draft.cwd}
             recentFolders={recentFolders}
-            onChoose={(cwd) => onChange({ ...draft, cwd, branch: null })}
+            onChoose={(cwd) => set({ cwd, branch: null })}
             onBrowse={browseFolder}
           />
         </SettingsPanelRow>
@@ -870,7 +870,7 @@ export function RunConfigEditor({
                 (project) => project.id === projectId,
               );
               if (draft.cwd === '' && chosen !== undefined) {
-                onChange({ ...draft, projectId, cwd: chosen.folder });
+                set({ projectId, cwd: chosen.folder });
                 return;
               }
               set({ projectId });
@@ -986,36 +986,14 @@ export function RunConfigEditor({
             ? null
             : `Chats it starts receive ${projectName}’s instructions.`}
         </p>
-        {isNew ? null : confirmingDelete ? (
-          <>
-            <Button
-              type="button"
-              variant="ghost"
-              size="sm"
-              aria-label={`Keep ${draft.name}`}
-              onClick={onDeleteCancel}>
-              Cancel
-            </Button>
-            <Button
-              type="button"
-              variant="destructive"
-              size="sm"
-              aria-label={`Confirm delete ${draft.name}`}
-              onClick={onDeleteConfirm}>
-              Delete?
-            </Button>
-          </>
-        ) : (
-          <Button
-            type="button"
-            variant="destructive"
-            size="sm"
-            aria-label={`Delete ${draft.name}`}
-            title="Delete"
-            onClick={onDeletePress}>
-            <Trash2 className="size-4" />
-            Delete
-          </Button>
+        {isNew ? null : (
+          <DeleteButtons
+            store={draftStore}
+            confirming={confirmingDelete}
+            onPress={onDeletePress}
+            onCancel={onDeleteCancel}
+            onConfirm={onDeleteConfirm}
+          />
         )}
         <Button
           type="button"
@@ -1027,6 +1005,53 @@ export function RunConfigEditor({
         </Button>
       </div>
     </div>
+  );
+}
+
+function DeleteButtons({
+  store,
+  confirming,
+  onPress,
+  onCancel,
+  onConfirm,
+}: {
+  store: LiveValue<RunConfigDraft>;
+  confirming: boolean;
+  onPress: () => void;
+  onCancel: () => void;
+  onConfirm: () => void;
+}): React.JSX.Element {
+  const name = useLiveValueFact(store, (draft) => draft.name);
+  return confirming ? (
+    <>
+      <Button
+        type="button"
+        variant="ghost"
+        size="sm"
+        aria-label={`Keep ${name}`}
+        onClick={onCancel}>
+        Cancel
+      </Button>
+      <Button
+        type="button"
+        variant="destructive"
+        size="sm"
+        aria-label={`Confirm delete ${name}`}
+        onClick={onConfirm}>
+        Delete?
+      </Button>
+    </>
+  ) : (
+    <Button
+      type="button"
+      variant="destructive"
+      size="sm"
+      aria-label={`Delete ${name}`}
+      title="Delete"
+      onClick={onPress}>
+      <Trash2 className="size-4" />
+      Delete
+    </Button>
   );
 }
 
@@ -1140,5 +1165,27 @@ export function SavedConfigurations({
         })}
       </div>
     </section>
+  );
+}
+
+type DraftRest = Omit<RunConfigDraft, 'name'>;
+
+function useDraftRest(store: LiveValue<RunConfigDraft>): DraftRest {
+  const held = React.useRef<DraftRest | null>(null);
+  return useLiveValueFact(store, (draft) => {
+    const { name: _name, ...rest } = draft;
+    if (held.current !== null && sameFields(held.current, rest)) {
+      return held.current;
+    }
+    held.current = rest;
+    return rest;
+  });
+}
+
+function sameFields<T extends object>(a: T, b: T): boolean {
+  const keys = Object.keys(a) as (keyof T)[];
+  return (
+    keys.length === Object.keys(b).length &&
+    keys.every((key) => Object.is(a[key], b[key]))
   );
 }

@@ -12,6 +12,7 @@ import { ConfirmDialog } from '../components/confirm-dialog';
 import { EmptyState } from '../components/empty-state';
 import { ErrorBanner } from '../components/error-banner';
 import { ErrorText } from '../components/error-text';
+import { keepIfSame } from '../components/same-read';
 import { SettingsGroup, SettingsGroups } from '../components/settings-group';
 import { SettingsList, SettingsPanel } from '../components/settings-panel';
 import { Button } from '../components/ui/button';
@@ -93,7 +94,11 @@ export function PluginsSettings({
     const readRecents = (): void => {
       void window.geniro
         .getSettings()
-        .then((settings) => setRecentFolders(settings.recentFolders ?? []))
+        .then((settings) =>
+          setRecentFolders((held) =>
+            keepIfSame(held, settings.recentFolders ?? []),
+          ),
+        )
         .catch(() => undefined);
     };
     readRecents();

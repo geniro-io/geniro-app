@@ -117,3 +117,55 @@ describe('McpServerListsStore', () => {
     ).toEqual({ prompts: [{ name: 'a' }] });
   });
 });
+
+describe('McpServerListsStore — the last outcome', () => {
+  const OUTCOME = {
+    ok: true,
+    unauthorized: false,
+    at: '2026-12-07T10:00:00.000Z',
+  };
+
+  it('reads back after a restart how the last connection went, beside the lists', async () => {
+    const file = fileIn();
+    const before = new McpServerListsStore(file);
+    before.remember(ID, 'hash-1', 'tools', TOOLS);
+    before.rememberOutcome(ID, 'hash-1', OUTCOME);
+    before.remember(ID, 'hash-1', 'prompts', { prompts: [] });
+    await before.flushed();
+
+    const after = new McpServerListsStore(file);
+
+    expect(after.knownOutcome(ID, 'hash-1')).toEqual(OUTCOME);
+    expect(after.known(ID, 'hash-1', 'tools')).toEqual(TOOLS);
+    expect(after.knownOutcome(ID, 'hash-2')).toBeNull();
+  });
+
+  it('writes only whether it was reached and when, never an error text', async () => {
+    const file = fileIn();
+    const store = new McpServerListsStore(file);
+    store.rememberOutcome(ID, 'hash-1', {
+      ...OUTCOME,
+      ok: false,
+      error: 'connect refused at https://example.test/?key=secret',
+    } as typeof OUTCOME);
+    await store.flushed();
+
+    const text = readFileSync(file, 'utf8');
+    expect(text).not.toContain('refused');
+    expect(text).not.toContain('secret');
+    expect(new McpServerListsStore(file).knownOutcome(ID, 'hash-1')).toEqual({
+      ...OUTCOME,
+      ok: false,
+    });
+  });
+
+  it('drops the outcome with the lists when the server file changes', () => {
+    const store = new McpServerListsStore(fileIn());
+    store.rememberOutcome(ID, 'hash-1', OUTCOME);
+
+    store.remember(ID, 'hash-2', 'tools', TOOLS);
+
+    expect(store.knownOutcome(ID, 'hash-2')).toBeNull();
+    expect(store.knownOutcome(ID, 'hash-1')).toBeNull();
+  });
+});

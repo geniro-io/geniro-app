@@ -13,10 +13,18 @@ export const MCP_SERVER_LISTS_FILE_NAME = 'mcp-server-lists.json';
 export type McpListKind =
   'tools' | 'prompts' | 'resources' | 'resourceTemplates';
 
+/** How the last connection under a server file went: no error text, no key. */
+export interface McpKnownOutcome {
+  ok: boolean;
+  unauthorized: boolean;
+  at: string;
+}
+
 interface Entry {
   /** The server file's hash the lists were given under. */
   definition: string;
   lists: Partial<Record<McpListKind, unknown>>;
+  outcome?: McpKnownOutcome;
 }
 
 const FILE_VERSION = 1;
@@ -30,10 +38,11 @@ const SHAPES: Readonly<Record<McpListKind, (value: unknown) => boolean>> = {
 };
 
 /**
- * The tools, prompts and resources each registry server listed last, kept
- * across launches so a CLI starting while the server is slow still gets them.
- * Only what the server offered and its file's hash; never a key, a header or
- * a token. An entry goes with its server, or when its file changes.
+ * The tools, prompts and resources each registry server listed last, and
+ * whether it was last reached, kept across launches so a CLI starting while
+ * the server is slow still gets them and its row reads what it knew. Only what
+ * the server offered, its file's hash and that outcome; never a key, a header,
+ * a token or an error's text. An entry goes with its server, or when its file changes.
  */
 export class McpServerListsStore {
   private readonly logger = new Logger(McpServerListsStore.name);
@@ -61,6 +70,32 @@ export class McpServerListsStore {
     return entry.lists[kind] ?? null;
   }
 
+  /** How the last connection under this file went, or null. */
+  knownOutcome(id: string, definition: string): McpKnownOutcome | null {
+    const entry = this.load().get(id);
+    return entry?.definition === definition ? (entry.outcome ?? null) : null;
+  }
+
+  rememberOutcome(
+    id: string,
+    definition: string,
+    outcome: McpKnownOutcome,
+  ): void {
+    const entries = this.load();
+    const entry = entries.get(id);
+    const kept: McpKnownOutcome = {
+      ok: outcome.ok,
+      unauthorized: outcome.unauthorized,
+      at: outcome.at,
+    };
+    entries.set(id, {
+      definition,
+      lists: entry?.definition === definition ? entry.lists : {},
+      outcome: kept,
+    });
+    this.save();
+  }
+
   remember(
     id: string,
     definition: string,
@@ -77,7 +112,13 @@ export class McpServerListsStore {
     ) {
       return;
     }
-    entries.set(id, { definition, lists: { ...lists, [kind]: kept } });
+    entries.set(id, {
+      definition,
+      lists: { ...lists, [kind]: kept },
+      ...(entry?.definition === definition && entry.outcome !== undefined
+        ? { outcome: entry.outcome }
+        : {}),
+    });
     this.save();
   }
 
@@ -164,7 +205,21 @@ function entryOf(raw: unknown): Entry | null {
       lists[kind] = withoutCursor(value);
     }
   }
-  return { definition: raw.definition, lists };
+  const outcome = outcomeOf(raw.outcome);
+  return {
+    definition: raw.definition,
+    lists,
+    ...(outcome === null ? {} : { outcome }),
+  };
+}
+
+function outcomeOf(raw: unknown): McpKnownOutcome | null {
+  return isRecord(raw) &&
+    typeof raw.ok === 'boolean' &&
+    typeof raw.unauthorized === 'boolean' &&
+    typeof raw.at === 'string'
+    ? { ok: raw.ok, unauthorized: raw.unauthorized, at: raw.at }
+    : null;
 }
 
 /** A next-page cursor belongs to the call that asked for it, so it is never kept. */

@@ -49,6 +49,8 @@ export interface McpServerLaunch {
 /** The last time a server was reached, for its status and the CLI switch-off (D19). */
 export interface McpConnectionOutcome {
   revision: string;
+  /** The server file's hash the connection was made under. */
+  definition: string;
   ok: boolean;
   at: string;
   error: string | null;
@@ -316,6 +318,7 @@ export class McpClientPool implements OnApplicationShutdown {
     const previous = this.outcomes.get(id);
     this.outcomes.set(id, {
       revision: launch.revision,
+      definition: launch.definition,
       ok: error === null,
       at: new Date().toISOString(),
       error,

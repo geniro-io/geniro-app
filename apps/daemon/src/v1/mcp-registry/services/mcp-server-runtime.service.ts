@@ -10,6 +10,7 @@ import {
 import { BadRequestException } from '@packages/common';
 import type { Subscription } from 'rxjs';
 
+import { allTools } from '../../mcp/utils/gateway-tool-names';
 import { ProjectsService } from '../../projects/services/projects.service';
 import type {
   McpRegistryServer,
@@ -50,6 +51,8 @@ export interface McpServerState {
   secretsMissing: string[];
   outcome: McpConnectionOutcome | null;
   inventory: McpServerInventory | null;
+  /** The outcome is the one kept from an earlier launch, not seen since this one began. */
+  remembered: boolean;
 }
 
 /** States in which the gateway still offers a server: it may be reached. */
@@ -63,14 +66,16 @@ const OFFERED: ReadonlySet<McpServerStatus> = new Set([
  * States in which a moved server's CLI copies are switched off on Geniro's
  * turns: its Geniro copy is ready and was last reached (D13, D19). Not yet
  * reached since the daemon started, or since its file or keys changed, keeps
- * the CLI copy on, so no turn loses a server.
+ * the CLI copy on, so no turn loses a server — a state kept from an earlier
+ * launch included.
  */
 const SWITCHES_CLI_OFF: ReadonlySet<McpServerStatus> = new Set(['ready']);
 
 export const isOfferedStatus = (status: McpServerStatus): boolean =>
   OFFERED.has(status);
-export const switchesCliOff = (status: McpServerStatus): boolean =>
-  SWITCHES_CLI_OFF.has(status);
+export const switchesCliOff = (
+  state: Pick<McpServerState, 'status' | 'remembered'>,
+): boolean => SWITCHES_CLI_OFF.has(state.status) && !state.remembered;
 
 /** Keychain reads behind a turn's server list are kept this long. */
 const SECRETS_CACHE_MS = 30_000;
@@ -92,6 +97,8 @@ export class McpServerRuntime implements OnModuleInit, OnModuleDestroy {
     { at: number; bundle: Promise<McpSecretBundle | null> }
   >();
   private readonly settling = new Map<string, Promise<void>>();
+  /** Each server's revision when this launch first read it: a kept outcome holds only while it stays. */
+  private readonly launchRevisions = new Map<string, string>();
   private changes: Subscription | null = null;
   private stopOutcomes: (() => void) | null = null;
 
@@ -110,6 +117,7 @@ export class McpServerRuntime implements OnModuleInit, OnModuleDestroy {
       .allChanges()
       .subscribe(() => this.bundles.clear());
     this.stopOutcomes = this.pool.onOutcome((id) => {
+      this.keepOutcome(id);
       this.events.publish({ scope: scopeOfId(id), reason: 'checked' });
       void this.settleIfRefused(id).catch(() => undefined);
     });
@@ -167,12 +175,15 @@ export class McpServerRuntime implements OnModuleInit, OnModuleDestroy {
       return this.state('needs_sign_in', signIn.detail, [], null, null);
     }
     const revision = revisionOf(id, stored, bundle);
-    const outcome = this.pool.lastOutcome(id);
-    const current = outcome?.revision === revision ? outcome : null;
-    const inventory =
-      current?.ok === true && this.inventories.get(id)?.revision === revision
-        ? this.inventories.get(id)!.inventory
-        : null;
+    const live = this.pool.lastOutcome(id);
+    const current =
+      live === undefined
+        ? this.rememberedOutcome(id, stored.hash, revision)
+        : live.revision === revision
+          ? live
+          : null;
+    const remembered = current !== null && current !== live;
+    const inventory = this.inventoryOf(id, stored.hash, revision, current);
     if (current?.unauthorized === true) {
       if (server.auth !== 'oauth') {
         const keys = secretNamesOf(server);
@@ -187,15 +198,23 @@ export class McpServerRuntime implements OnModuleInit, OnModuleDestroy {
           [],
           current,
           null,
+          remembered,
         );
       }
       const token = bundle?.tokens?.accessToken;
-      if (token !== undefined) {
+      if (token !== undefined && !remembered) {
         this.oauth.markRejected(id, token);
       }
     }
     if (signIn !== null) {
-      return this.state('failed', signIn.detail, [], current, inventory);
+      return this.state(
+        'failed',
+        signIn.detail,
+        [],
+        current,
+        inventory,
+        remembered,
+      );
     }
     return this.state(
       current === null ? 'not_checked' : current.ok ? 'ready' : 'failed',
@@ -203,6 +222,7 @@ export class McpServerRuntime implements OnModuleInit, OnModuleDestroy {
       [],
       current,
       inventory,
+      remembered,
     );
   }
 
@@ -340,12 +360,19 @@ export class McpServerRuntime implements OnModuleInit, OnModuleDestroy {
       .use(launch, async (client) => {
         const offers = client.getServerCapabilities() ?? {};
         const [tools, prompts, resources] = await Promise.all([
-          offers.tools ? client.listTools() : null,
+          offers.tools ? allTools(client) : null,
           offers.prompts ? client.listPrompts() : null,
           offers.resources ? client.listResources() : null,
         ]);
+        this.rememberList(launch, 'tools', tools ?? []);
+        if (prompts !== null) {
+          this.rememberList(launch, 'prompts', prompts);
+        }
+        if (resources !== null) {
+          this.rememberList(launch, 'resources', resources);
+        }
         return {
-          tools: tools?.tools.length ?? 0,
+          tools: tools?.length ?? 0,
           prompts: prompts?.prompts.length ?? 0,
           resources: resources?.resources.length ?? 0,
         };
@@ -356,6 +383,7 @@ export class McpServerRuntime implements OnModuleInit, OnModuleDestroy {
     } else {
       this.inventories.set(launch.id, { revision: launch.revision, inventory });
     }
+    this.keepOutcome(launch.id);
     await this.settleIfRefused(launch.id);
     this.events.publish({ scope: projectId ?? 'global', reason: 'changed' });
   }
@@ -379,8 +407,7 @@ export class McpServerRuntime implements OnModuleInit, OnModuleDestroy {
       status: state.status,
       detail: state.detail,
       secretsMissing: state.secretsMissing,
-      cliCopyOff:
-        (server?.movedFrom?.length ?? 0) > 0 && switchesCliOff(state.status),
+      cliCopyOff: (server?.movedFrom?.length ?? 0) > 0 && switchesCliOff(state),
       toolCount: state.inventory?.tools ?? null,
       promptCount: state.inventory?.prompts ?? null,
       resourceCount: state.inventory?.resources ?? null,
@@ -410,6 +437,7 @@ export class McpServerRuntime implements OnModuleInit, OnModuleDestroy {
     this.pool.forget(id);
     this.oauth.forget(id);
     this.inventories.delete(id);
+    this.launchRevisions.delete(id);
     this.lists.forget(id);
     this.bundles.delete(id);
   }
@@ -445,9 +473,83 @@ export class McpServerRuntime implements OnModuleInit, OnModuleDestroy {
     secretsMissing: string[],
     outcome: McpConnectionOutcome | null,
     inventory: McpServerInventory | null,
+    remembered = false,
   ): McpServerState {
-    return { status, detail, secretsMissing, outcome, inventory };
+    return { status, detail, secretsMissing, outcome, inventory, remembered };
   }
+
+  /** The outcome of the pool's last connection, kept for the next launch. */
+  private keepOutcome(id: string): void {
+    const outcome = this.pool.lastOutcome(id);
+    if (outcome !== undefined) {
+      this.lists.rememberOutcome(id, outcome.definition, outcome);
+    }
+  }
+
+  /**
+   * The outcome an earlier launch kept, while this launch has not reached the
+   * server and its file and keys are as this launch first read them.
+   */
+  private rememberedOutcome(
+    id: string,
+    definition: string,
+    revision: string,
+  ): McpConnectionOutcome | null {
+    const first = this.launchRevisions.get(id);
+    if (first === undefined) {
+      this.launchRevisions.set(id, revision);
+    } else if (first !== revision) {
+      return null;
+    }
+    const known = this.lists.knownOutcome(id, definition);
+    return known === null
+      ? null
+      : {
+          revision,
+          definition,
+          ok: known.ok,
+          at: known.at,
+          error: null,
+          unauthorized: known.unauthorized,
+        };
+  }
+
+  /** What the server offers: its last check under these keys, else the lists it gave last. */
+  private inventoryOf(
+    id: string,
+    definition: string,
+    revision: string,
+    outcome: McpConnectionOutcome | null,
+  ): McpServerInventory | null {
+    if (outcome?.ok === false) {
+      return null;
+    }
+    const checked = this.inventories.get(id);
+    if (outcome !== null && checked?.revision === revision) {
+      return checked.inventory;
+    }
+    const tools = this.lists.known(id, definition, 'tools');
+    if (!Array.isArray(tools)) {
+      return null;
+    }
+    return {
+      tools: tools.length,
+      prompts: lengthOf(this.lists.known(id, definition, 'prompts'), 'prompts'),
+      resources: lengthOf(
+        this.lists.known(id, definition, 'resources'),
+        'resources',
+      ),
+    };
+  }
+}
+
+/** How many entries a kept list result holds under `key`. */
+function lengthOf(value: unknown, key: string): number {
+  const list =
+    typeof value === 'object' && value !== null
+      ? (value as Record<string, unknown>)[key]
+      : undefined;
+  return Array.isArray(list) ? list.length : 0;
 }
 
 /** The list and the name of a server id. */

@@ -129,7 +129,7 @@ export class McpGatewayService implements McpGatewayProvider, OnModuleInit {
         continue;
       }
       servers.set(name, projectId);
-      if (switchesCliOff(state.status)) {
+      if (switchesCliOff(state)) {
         for (const source of stored.value?.movedFrom ?? []) {
           if (sourceRunsHere(source, query)) {
             cliOff.add(source.name);

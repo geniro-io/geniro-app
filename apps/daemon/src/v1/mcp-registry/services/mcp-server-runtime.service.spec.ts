@@ -28,8 +28,9 @@ import { McpClientPool } from './mcp-client-pool.service';
 import { McpOAuthService } from './mcp-oauth.service';
 import { McpRegistryEventBus } from './mcp-registry-events.bus';
 import { McpSecretsService } from './mcp-secrets.service';
+import type { McpServerListsStore } from './mcp-server-lists.store';
 import { McpServerProcesses } from './mcp-server-processes.service';
-import { McpServerRuntime } from './mcp-server-runtime.service';
+import { McpServerRuntime, switchesCliOff } from './mcp-server-runtime.service';
 import { mcpServerId, McpServerStoreService } from './mcp-server-store.service';
 
 interface Harness {
@@ -38,6 +39,9 @@ interface Harness {
   keychain: FakeKeychain;
   events: McpRegistryEventBus;
   runtime: McpServerRuntime;
+  lists: McpServerListsStore;
+  listsDir: string;
+  projects: ProjectsService;
 }
 
 const servers: LoopbackMcpServer[] = [];
@@ -79,6 +83,28 @@ function harness(folders: Record<string, string> = {}): Harness {
   );
   const keychain = fakeKeychain();
   const secrets = new McpSecretsService(keychain.run);
+  const listsDir = tempDir('mcp-lists-');
+  const lists = tempListsStore(listsDir);
+  const runtime = startRuntime(store, secrets, projects, events, lists);
+  return {
+    store,
+    secrets,
+    keychain,
+    events,
+    runtime,
+    lists,
+    listsDir,
+    projects,
+  };
+}
+
+function startRuntime(
+  store: McpServerStoreService,
+  secrets: McpSecretsService,
+  projects: ProjectsService,
+  events: McpRegistryEventBus,
+  lists: McpServerListsStore,
+): McpServerRuntime {
   const pool = new McpClientPool(
     new McpServerProcesses(),
     { idleMinutes: 60 } as AgentSessionRegistry,
@@ -94,11 +120,22 @@ function harness(folders: Record<string, string> = {}): Harness {
     new McpOAuthService(store, secrets, events, {
       port: 47615,
     } as RuntimeInfo),
-    tempListsStore(),
+    lists,
   );
   runtime.onModuleInit();
   runtimes.push(runtime);
-  return { store, secrets, keychain, events, runtime };
+  return runtime;
+}
+
+/** The same profile after the app is quit and opened again: what is on disk, nothing in memory. */
+async function relaunch(h: Harness): Promise<Harness> {
+  await h.lists.flushed();
+  const lists = tempListsStore(h.listsDir);
+  return {
+    ...h,
+    lists,
+    runtime: startRuntime(h.store, h.secrets, h.projects, h.events, lists),
+  };
 }
 
 async function stateOf(h: Harness, projectId: string | null, name: string) {
@@ -550,5 +587,91 @@ describe('McpServerRuntime.forget', () => {
     h.runtime.forget(mcpServerId(null, 'forgotten'));
 
     expect(h.runtime.knownList(launch, 'tools')).toBeNull();
+  });
+});
+
+describe('McpServerRuntime across a relaunch', () => {
+  it('reads the state and the tool count its last check found, without connecting', async () => {
+    const h = harness();
+    const live = await serve({ tools: ['echo', 'ping'] });
+    await putServer(h.store, null, 'kept', {
+      kind: 'remote',
+      url: live.url,
+      transport: 'streamable-http',
+    });
+    await h.runtime.check(null, 'kept');
+    const before = await stateOf(h, null, 'kept');
+
+    const after = await relaunch(h);
+    const state = await stateOf(after, null, 'kept');
+
+    expect(state).toMatchObject({
+      status: 'ready',
+      remembered: true,
+      inventory: { tools: 2, prompts: 0, resources: 0 },
+    });
+    expect(state.outcome?.at).toBe(before.outcome?.at);
+    expect(live.initializes()).toBe(1);
+  });
+
+  it('lets the next connection correct a kept state', async () => {
+    const h = harness();
+    const live = await serve({ tools: ['echo'] });
+    await putServer(h.store, null, 'gone', {
+      kind: 'remote',
+      url: live.url,
+      transport: 'streamable-http',
+    });
+    await h.runtime.check(null, 'gone');
+    const after = await relaunch(h);
+    await Promise.all(servers.splice(0).map((server) => server.close()));
+
+    await after.runtime.check(null, 'gone');
+
+    expect(await stateOf(after, null, 'gone')).toMatchObject({
+      status: 'failed',
+      remembered: false,
+      inventory: null,
+    });
+  });
+
+  it('keeps the CLI copy on while the ready state is only the kept one', async () => {
+    const h = harness();
+    const live = await serve({ tools: ['echo'] });
+    await putServer(h.store, null, 'moved', {
+      kind: 'remote',
+      url: live.url,
+      transport: 'streamable-http',
+    });
+    await h.runtime.check(null, 'moved');
+    expect(switchesCliOff(await stateOf(h, null, 'moved'))).toBe(true);
+
+    const after = await relaunch(h);
+    const kept = await stateOf(after, null, 'moved');
+
+    expect(kept.status).toBe('ready');
+    expect(switchesCliOff(kept)).toBe(false);
+  });
+
+  it('counts the tools a turn listed when the server was never checked', async () => {
+    const h = harness();
+    await putServer(h.store, null, 'listed', {
+      kind: 'remote',
+      url: URL_A,
+      transport: 'streamable-http',
+    });
+    const launch = await h.runtime.launch(null, 'listed', '/work/app');
+    h.runtime.rememberList(launch, 'tools', [
+      { name: 'a' },
+      { name: 'b' },
+      { name: 'c' },
+    ]);
+
+    const after = await relaunch(h);
+
+    expect(await stateOf(after, null, 'listed')).toMatchObject({
+      status: 'not_checked',
+      inventory: { tools: 3 },
+    });
   });
 });

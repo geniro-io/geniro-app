@@ -520,6 +520,20 @@ describe('ToolUsageGroup', () => {
     ).toBe('Kept for good · one row per tool');
   });
 
+  it('stacks the Counted since figure and the tool log picker under their words at phone width', async () => {
+    await renderGroup(statsApi(async () => listOf()));
+
+    for (const inside of [
+      '[data-slot="tool-usage-since"]',
+      '[aria-label="How long to keep the detailed tool log"]',
+    ]) {
+      const row = container
+        .querySelector(inside)
+        ?.closest<HTMLElement>('[data-slot="settings-panel-row"]');
+      expect(row?.classList.contains('max-sm:flex-col'), inside).toBe(true);
+    }
+  });
+
   it('writes the retention setting when it changes', async () => {
     await renderGroup(statsApi(async () => listOf()));
     const trigger = document.querySelector(

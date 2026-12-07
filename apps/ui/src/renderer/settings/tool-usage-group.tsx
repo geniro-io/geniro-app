@@ -260,6 +260,7 @@ export function ToolUsageGroup({
           <SettingsPanel>
             <SettingsPanelRow
               {...settingRow(SYSTEM_ANALYSIS_SETTINGS.toolsCountedSince)}
+              layout="choice"
               description={
                 data.liveSince === null
                   ? undefined
@@ -322,7 +323,9 @@ export function ToolUsageGroup({
       )}
       <SettingsPanel>
         {remote ? null : (
-          <SettingsPanelRow {...settingRow(SYSTEM_ANALYSIS_SETTINGS.toolLog)}>
+          <SettingsPanelRow
+            {...settingRow(SYSTEM_ANALYSIS_SETTINGS.toolLog)}
+            layout="choice">
             <Select
               className="w-[160px]"
               aria-label="How long to keep the detailed tool log"

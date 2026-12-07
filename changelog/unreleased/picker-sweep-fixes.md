@@ -6,4 +6,4 @@
 - The Due chip of a new task opens the calendar with one press
 - Tab stays inside an open calendar, as it does in the time picker
 - A card's time-only field is read out once by name, and a date with a range no longer pages into months with no day to pick
-- On a phone, Settings → Memory and System analysis put the model pickers under the row's text instead of squeezing it
+- On a phone, Settings → Memory and System analysis put the model pickers, the tool log picker and the Counted since figure under the row's text instead of squeezing it

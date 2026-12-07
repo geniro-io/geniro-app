@@ -121,7 +121,7 @@ export function AgentPoolEditor({
   /** Absent leaves every member's MCP dialog without a Sign in. */
   mcpSignIn?: PoolMcpSignIn;
   /** Switches a member's CLI copy of a Geniro server; absent, the copy row stays locked. */
-  onSetCopy?: (copy: CliCopy, on: boolean) => void;
+  onSetCopy?: (copy: CliCopy, on: boolean | null) => void;
   /** The whole list after an edit; undefined once the last member is removed. */
   onChange: (next: TeamAgentPoolMember[] | undefined) => void;
   pendingTexts?: PendingTexts | null;
@@ -265,7 +265,7 @@ function PoolMemberRow({
   onMove: (by: -1 | 1) => void;
   onRemove: () => void;
   mcpSignIn?: PoolMcpSignIn;
-  onSetCopy?: (copy: CliCopy, on: boolean) => void;
+  onSetCopy?: (copy: CliCopy, on: boolean | null) => void;
   pendingTexts?: PendingTexts | null;
 }): React.JSX.Element {
   const configDir = member.configDir ?? null;

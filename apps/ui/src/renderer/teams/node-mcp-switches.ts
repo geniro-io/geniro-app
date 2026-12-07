@@ -131,8 +131,8 @@ export function memberRegistryOf({
   profile?: string | null;
   /** The prefix the CLI gives its account connectors, or null. */
   connectorPrefix?: string | null;
-  /** Writes a CLI copy of a Geniro server; absent where the surface cannot write one. */
-  onSetCopy?: (copy: CliCopy, on: boolean) => void;
+  /** Writes a CLI copy of a Geniro server, or with null forgets its link; absent where the surface cannot write one. */
+  onSetCopy?: (copy: CliCopy, on: boolean | null) => void;
 }): MemberRegistry {
   const copies = cliCopiesOf(state.servers, agent, profile);
   return {
@@ -157,6 +157,8 @@ export function memberRegistryOf({
               },
               false,
             ),
+    onUnlinkCopy:
+      onSetCopy === undefined ? undefined : (copy) => onSetCopy(copy, null),
   };
 }
 
@@ -194,7 +196,7 @@ function copyIdentityOf(from: McpMovedFrom): McpServerCopyRequestDtoCopy {
 /** The request that switches one CLI copy of a Geniro server on or off, addressed to that server. */
 export function copyRequestOf(
   link: CliCopy,
-  on: boolean,
+  on: boolean | null,
 ): {
   scope: string;
   name: string;

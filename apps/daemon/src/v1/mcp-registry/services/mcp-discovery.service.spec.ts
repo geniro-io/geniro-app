@@ -15,7 +15,7 @@ import type { AgentKind } from '../../runs/runs.types';
 import { McpServerFileSchema } from '../mcp-registry.types';
 import { mcpServerFileText } from '../utils/mcp-server-file';
 import { McpDiscoveryService } from './mcp-discovery.service';
-import { McpServerStoreService, mcpServerId } from './mcp-server-store.service';
+import { mcpServerId, McpServerStoreService } from './mcp-server-store.service';
 
 type SourcesRead = (input: {
   configDir: string | null;

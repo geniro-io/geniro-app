@@ -106,11 +106,7 @@ export class McpClientPool implements OnApplicationShutdown {
       if (reachedServer(error)) {
         this.record(launch, null);
       } else {
-        this.record(
-          launch,
-          connectionProblem(error),
-          unauthorized(error),
-        );
+        this.record(launch, connectionProblem(error), unauthorized(error));
         this.drop(launch.key, entry);
       }
       throw error;

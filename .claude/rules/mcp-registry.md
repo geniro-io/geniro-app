@@ -1,18 +1,18 @@
 ---
 description: Geniro's own MCP server registry — the server files, their Keychain item, and the move from CLI configs
 paths:
-  - "apps/daemon/src/v1/mcp-registry/**"
-  - "apps/daemon/src/v1/agents/utils/keychain-store*"
-  - "apps/daemon/src/utils/approved-file-store*"
-  - "apps/ui/src/renderer/settings/mcp-*"
-  - "apps/ui/src/renderer/components/mcp-server-row*"
-  - "apps/ui/src/renderer/projects/project-mcp-*"
-  - "apps/daemon/src/v1/agents/**/mcp-gateway*"
-  - "apps/daemon/src/v1/mcp/**/*gateway*"
-  - "apps/daemon/src/v1/mcp/code-mode/mcp/**"
-  - "apps/ui/src/renderer/components/mcp-migration-dialog*"
-  - "apps/ui/src/renderer/components/mcp-sign-in-panel*"
-  - "site/oauth/**"
+  - 'apps/daemon/src/v1/mcp-registry/**'
+  - 'apps/daemon/src/v1/agents/utils/keychain-store*'
+  - 'apps/daemon/src/utils/approved-file-store*'
+  - 'apps/ui/src/renderer/settings/mcp-*'
+  - 'apps/ui/src/renderer/components/mcp-server-row*'
+  - 'apps/ui/src/renderer/projects/project-mcp-*'
+  - 'apps/daemon/src/v1/agents/**/mcp-gateway*'
+  - 'apps/daemon/src/v1/mcp/**/*gateway*'
+  - 'apps/daemon/src/v1/mcp/code-mode/mcp/**'
+  - 'apps/ui/src/renderer/components/mcp-migration-dialog*'
+  - 'apps/ui/src/renderer/components/mcp-sign-in-panel*'
+  - 'site/oauth/**'
 ---
 
 # MCP registry

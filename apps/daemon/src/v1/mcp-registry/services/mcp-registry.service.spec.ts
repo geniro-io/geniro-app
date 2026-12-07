@@ -359,7 +359,7 @@ describe('McpRegistryService', () => {
     });
     const { service, discovery, checks } = harness(home, []);
 
-    await service.move([await keyOf(discovery, 'linear')], false, []);
+    await moveKeys(service, [await keyOf(discovery, 'linear')], false, []);
     expect(checks.mock.calls).toEqual([[null, 'linear']]);
 
     await service.copySecrets(null, 'linear');

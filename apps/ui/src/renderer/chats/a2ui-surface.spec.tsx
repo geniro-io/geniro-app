@@ -743,7 +743,9 @@ describe('SurfaceCard — the other input kinds', () => {
 
   it('saves a picked date and time as one local date-time text', async () => {
     const surface = surfaceOf({
-      components: [DUE[0], { ...DUE[1], enableTime: true }],
+      components: DUE.map((entry) =>
+        entry.id === 'due' ? { ...entry, enableTime: true } : entry,
+      ),
     });
     const api = fakeApi(surface);
     await renderCard(hostOf(surface, api));

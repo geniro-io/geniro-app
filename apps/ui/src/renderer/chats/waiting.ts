@@ -1,3 +1,4 @@
+import type { BoardWait } from '../command-center/board-attention';
 import { lastActivityOf } from './run-order';
 import { isWorkingRunStatus, type RunStatusKind } from './run-status';
 
@@ -5,8 +6,10 @@ import { isWorkingRunStatus, type RunStatusKind } from './run-status';
  * What a thread is waiting on the user for, most urgent first:
  *
  * - `asking` — a question or approval card is open; the turn cannot advance.
+ * - `deciding` — the thread finished asking the user to decide something, and
+ *   its Inbox card waits (no reply, Dismiss or Archive since).
  * - `failed` — the turn failed (the CLI exiting included) and nobody has
- *   looked since. A failure the user has seen is no longer news.
+ *   looked since, or its Inbox card still waits on a retry or an archive.
  * - `unseen` — a turn ended with a reply nobody has opened, and no turn has
  *   started since.
  * - `working` — nothing is owed; the agent is busy.
@@ -15,13 +18,14 @@ import { isWorkingRunStatus, type RunStatusKind } from './run-status';
  * cycles through; `working` ranks last so a list of every thread still has an
  * order.
  */
-export type WaitState = 'asking' | 'failed' | 'unseen' | 'working';
+export type WaitState = 'asking' | 'deciding' | 'failed' | 'unseen' | 'working';
 
 const WAIT_RANK: Record<WaitState, number> = {
   asking: 0,
-  failed: 1,
-  unseen: 2,
-  working: 3,
+  deciding: 1,
+  failed: 2,
+  unseen: 3,
+  working: 4,
 };
 
 /**
@@ -31,11 +35,14 @@ const WAIT_RANK: Record<WaitState, number> = {
 export function waitStateOf({
   status,
   unseen,
+  board = null,
 }: {
   /** The sidebar's reading for a run nobody is looking at. */
   status: RunStatusKind;
   /** The daemon's unread mark, as `useUnseenRuns` hides it for a watched run. */
   unseen: boolean;
+  /** What its Inbox card waits on, as the command center's board reads it (`boardWaitsOf`). */
+  board?: BoardWait | null;
 }): WaitState | null {
   if (status === 'needs-input') {
     return 'asking';
@@ -44,6 +51,12 @@ export function waitStateOf({
   // is over, and a mark beside the spinner saying "a turn ended" is untrue.
   if (isWorkingRunStatus(status)) {
     return 'working';
+  }
+  if (board === 'decision') {
+    return 'deciding';
+  }
+  if (board === 'failed') {
+    return 'failed';
   }
   if (unseen) {
     return status === 'failed' ? 'failed' : 'unseen';
@@ -89,6 +102,8 @@ export function rankByUrgency<T>(
     .map(({ item }) => item);
 }
 
+const NO_BOARD_WAITS: ReadonlyMap<string, BoardWait> = new Map();
+
 /** One thread's wait, as the shortcut, the status line and the board read it. */
 export interface WaitReading {
   runId: string;
@@ -114,9 +129,12 @@ export function waitReadings<
   {
     statusOf,
     unseen,
+    boardWaits = NO_BOARD_WAITS,
   }: {
     statusOf: (run: TRun) => RunStatusKind;
     unseen: ReadonlySet<string>;
+    /** What each thread's Inbox card waits on (`boardWaitsOf`). */
+    boardWaits?: ReadonlyMap<string, BoardWait>;
   },
 ): WaitReading[] {
   const readings: WaitReading[] = [];
@@ -124,6 +142,7 @@ export function waitReadings<
     const state = waitStateOf({
       status: statusOf(run),
       unseen: unseen.has(run.id),
+      board: boardWaits.get(run.id) ?? null,
     });
     if (state !== null) {
       readings.push({
@@ -184,7 +203,7 @@ export const OWED_STATES: readonly OwedState[] = (
 export function waitCounts(
   ranked: readonly WaitReading[],
 ): Record<OwedState, number> {
-  const counts = { asking: 0, failed: 0, unseen: 0 };
+  const counts = { asking: 0, deciding: 0, failed: 0, unseen: 0 };
   for (const { state } of ranked) {
     if (waitsOnUser(state)) {
       counts[state] += 1;

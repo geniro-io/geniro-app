@@ -46,6 +46,25 @@ export interface ThreadDone {
   pullRequest: number | null;
   /** Its URL, which tells a merge request (`!N`) apart; null when the row carries none. */
   pullRequestUrl?: string | null;
+  /** The finish the row announces, as the board's `finishKey` names it — on a failure row, the failure's own key; absent on a row written before rows kept it. */
+  finishKey?: string;
+  /** The row announces that the thread failed rather than finished. */
+  failed?: true;
+  /** What the user did with the thread's previous row, read when this row was written; absent on its first row and on a row written before rows kept it. */
+  previous?: ThreadDonePrevious;
+}
+
+/** What became of a thread's event before its next row was written. */
+export interface ThreadDonePrevious {
+  answered?: ThreadDoneAnswer;
+  dismissedAt?: string;
+  restoredAt?: string;
+}
+
+/** The user's message to a thread that answered one of its events. */
+export interface ThreadDoneAnswer {
+  text: string;
+  at: string;
 }
 
 /** Review items of one kind the manager announced: one id is one item's card, more are a summary. */
@@ -145,8 +164,17 @@ function readDone(value: unknown): ThreadDone | null {
   if (value === null || typeof value !== 'object') {
     return null;
   }
-  const { runId, title, handle, summary, pullRequest, pullRequestUrl } =
-    value as Record<string, unknown>;
+  const {
+    runId,
+    title,
+    handle,
+    summary,
+    pullRequest,
+    pullRequestUrl,
+    finishKey,
+    failed,
+    previous,
+  } = value as Record<string, unknown>;
   if (
     typeof runId !== 'string' ||
     typeof title !== 'string' ||
@@ -168,6 +196,34 @@ function readDone(value: unknown): ThreadDone | null {
       parsePullRequestUrl(pullRequestUrl)?.number === pullRequest
         ? pullRequestUrl
         : null,
+    ...(typeof finishKey === 'string' && finishKey !== '' ? { finishKey } : {}),
+    ...(failed === true ? { failed: true as const } : {}),
+    ...readPrevious(previous),
+  };
+}
+
+function readPrevious(value: unknown): { previous?: ThreadDonePrevious } {
+  if (value === null || typeof value !== 'object') {
+    return {};
+  }
+  const { answered, dismissedAt, restoredAt } = value as Record<
+    string,
+    unknown
+  >;
+  const answer =
+    answered !== null && typeof answered === 'object'
+      ? (answered as Record<string, unknown>)
+      : null;
+  return {
+    previous: {
+      ...(answer !== null &&
+      typeof answer.text === 'string' &&
+      typeof answer.at === 'string'
+        ? { answered: { text: answer.text, at: answer.at } }
+        : {}),
+      ...(typeof dismissedAt === 'string' ? { dismissedAt } : {}),
+      ...(typeof restoredAt === 'string' ? { restoredAt } : {}),
+    },
   };
 }
 

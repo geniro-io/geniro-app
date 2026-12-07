@@ -6563,6 +6563,28 @@ export interface ThreadDoneRow {
   pullRequest: number | null;
   /** Its URL, which tells a merge request (`!N`) apart; absent on a row with no pull request. */
   pullRequestUrl?: string;
+  /** The finish this row announces, as the board's `finishKey` names it — on a failure row, the failure's own key; absent on a row written before rows kept it. */
+  finishKey?: string;
+  /** The row announces that the thread failed rather than finished. */
+  failed?: true;
+  /** What the user did with the thread's previous row in this chat, read when this row was written; absent on the thread's first row and on a row written before rows kept it. */
+  previous?: ThreadDonePrevious;
+}
+
+/** What became of a thread's event before its next row was written: each thing the user did with it, by when. */
+export interface ThreadDonePrevious {
+  /** The user's message to the thread written after that row. */
+  answered?: ThreadDoneAnswer;
+  /** When the user dismissed the finish that row announced. */
+  dismissedAt?: string;
+  /** When the thread came back from the archive after that row. */
+  restoredAt?: string;
+}
+
+/** The user's message to a thread that answered one of its events. */
+export interface ThreadDoneAnswer {
+  text: string;
+  at: string;
 }
 
 export const WAITING_ITEM_KINDS = ['memory', 'lesson', 'knowledge'] as const;

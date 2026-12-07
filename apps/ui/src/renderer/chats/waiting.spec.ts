@@ -225,7 +225,7 @@ describe('waitCounts', () => {
           ['b', 'c', 'd'],
         ),
       ),
-    ).toEqual({ asking: 1, failed: 1, unseen: 2 });
+    ).toEqual({ asking: 1, deciding: 0, failed: 1, unseen: 2 });
   });
 });
 
@@ -312,5 +312,50 @@ describe('owedRunIds', () => {
     expect(owedRunIds(readings([row('busy', 'running', null)]))).toEqual(
       new Set(),
     );
+  });
+});
+
+describe('a thread its Inbox card waits on', () => {
+  const rows = [
+    row('decide', 'completed', '2026-01-01T00:02:00.000Z'),
+    row('broke', 'failed', '2026-01-01T00:03:00.000Z'),
+    row('asks', 'needs-input', '2026-01-01T00:01:00.000Z'),
+    row('again', 'running', '2026-01-01T00:04:00.000Z'),
+  ];
+  const boardWaits = new Map([
+    ['decide', 'decision'],
+    ['broke', 'failed'],
+    ['again', 'decision'],
+  ] as const);
+
+  it('waits on the user while its decision is open, and on a seen failure until it is retried or archived', () => {
+    const ranked = waitReadings(rows, {
+      statusOf: (run) => run.status,
+      unseen: new Set(),
+      boardWaits,
+    });
+
+    expect(ranked.map(({ runId, state }) => [runId, state])).toEqual([
+      ['asks', 'asking'],
+      ['decide', 'deciding'],
+      ['broke', 'failed'],
+      ['again', 'working'],
+    ]);
+    expect([...owedRunIds(ranked)].sort()).toEqual(['asks', 'broke', 'decide']);
+    expect(waitCounts(ranked)).toEqual({
+      asking: 1,
+      deciding: 1,
+      failed: 1,
+      unseen: 0,
+    });
+  });
+
+  it('waits on nothing once its card no longer waits', () => {
+    const ranked = waitReadings(rows.slice(0, 2), {
+      statusOf: (run) => run.status,
+      unseen: new Set(),
+    });
+
+    expect(owedCount(ranked)).toBe(0);
   });
 });

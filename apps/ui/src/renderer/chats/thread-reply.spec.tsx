@@ -233,7 +233,12 @@ describe('Reply on a finished thread card', () => {
   it('offers no Reply on an archived Done card', () => {
     act(() =>
       root.render(
-        card(fakeSender(), new Map([['r-otter', '2026-11-20T10:00:00Z']])),
+        card(
+          fakeSender(),
+          new Map([
+            ['r-otter', { archivedAt: '2026-11-20T10:00:00Z', title: 'Otter' }],
+          ]),
+        ),
       ),
     );
     expect(slot('thread-event-archived')).not.toBeNull();

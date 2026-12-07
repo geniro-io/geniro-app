@@ -30,6 +30,8 @@ import { MemoryOpenContext } from '../chats/memory-tool-row';
 import { SettingsNoticesContext } from '../chats/settings-notices-context';
 import { deliverToThread } from '../chats/thread-delivery';
 import {
+  type ThreadBoard,
+  ThreadBoardContext,
   ThreadDoneDismissalsContext,
   threadDoneDismissalsOf,
   ThreadFinishKeysContext,
@@ -115,6 +117,10 @@ import {
   threadIdentitiesOf,
   threadReportsOf,
 } from './card-view';
+import {
+  type CommandCenterSharedStore,
+  useCommandCenterShared,
+} from './command-center-shared';
 import { workingThreadsInGraphOrder } from './graph-order';
 import type { GraphFocus } from './graph-view';
 import { InboxToggle } from './inbox-toggle';
@@ -188,23 +194,27 @@ export function managerWindowRect(bounds: WindowBounds): WindowRect {
   };
 }
 
-/** What every thread card on the page reads: its thread's messages, where else it can go, and how to write to it. */
+/** What every thread card on the page reads: its thread's messages, where else it can go, how to write to it, and the board its manager-chat rows are drawn from. */
 function ThreadCardContexts({
   reader,
   destinations,
   reply,
+  board,
   children,
 }: {
   reader: React.ContextType<typeof ThreadContextReaderContext>;
   destinations: ThreadDestinations;
   reply: ThreadReplySender | null;
+  board: ThreadBoard;
   children: React.ReactNode;
 }): React.JSX.Element {
   return (
     <ThreadDestinationsContext.Provider value={destinations}>
       <ThreadReplyContext.Provider value={reply}>
         <ThreadContextReaderContext.Provider value={reader}>
-          {children}
+          <ThreadBoardContext.Provider value={board}>
+            {children}
+          </ThreadBoardContext.Provider>
         </ThreadContextReaderContext.Provider>
       </ThreadReplyContext.Provider>
     </ThreadDestinationsContext.Provider>
@@ -254,12 +264,13 @@ export function CommandCenter({
   onOpenMemory,
   onOpenKnowledge,
   phoneHomeSignal = 0,
+  shared,
 }: {
   handle: DaemonHandle;
   client: DaemonClient | null;
   /**
-   * Whether the page is on screen: the board and the timeline read nothing
-   * while it is not.
+   * Whether the page is on screen: the timeline, and the board when the page
+   * reads its own (no `shared`), read nothing while it is not.
    */
   active: boolean;
   onOpenThread: (runId: string) => void;
@@ -271,6 +282,8 @@ export function CommandCenter({
   onOpenKnowledge?: (target: KnowledgeOpenTarget) => void;
   /** Bumped by the shell when the Command tab is pressed while it is on show. */
   phoneHomeSignal?: number;
+  /** The board and the manager's notices as the shell reads them for every screen; absent, the page reads its own. */
+  shared?: CommandCenterSharedStore;
 }): React.JSX.Element {
   const apis = useMemo(() => createDaemonApis(handle), [handle]);
   const contextReader = useMemo(
@@ -293,8 +306,15 @@ export function CommandCenter({
     apis.capabilities,
   );
   const managerChoice = useManagerChoice(sources.cliDetections);
-  const board = useCommandCenterBoard(apis, client, active);
-  const managerNotices = useManagerNotices(apis, client);
+  const sharedReading = useCommandCenterShared(shared);
+  const ownBoard = useCommandCenterBoard(
+    apis,
+    client,
+    active && shared === undefined,
+  );
+  const ownNotices = useManagerNotices(apis, client, shared === undefined);
+  const board = sharedReading?.board ?? ownBoard;
+  const managerNotices = sharedReading?.managerNotices ?? ownNotices;
   const unresolvedNotices = managerNotices.unresolved;
   const noticesSuffix =
     unresolvedNotices === 0
@@ -1249,11 +1269,24 @@ export function CommandCenter({
     </Button>
   );
 
+  const dismissalsKnown = noticeStore.notices !== null;
+  const threadBoard = useMemo(
+    (): ThreadBoard => ({
+      loaded: board.cards !== null,
+      cards: new Map((board.cards ?? []).map((card) => [card.run.id, card])),
+      dismissals: doneDismissals,
+      dismissalsKnown,
+      retry: retryThread,
+    }),
+    [board.cards, doneDismissals, dismissalsKnown, retryThread],
+  );
+
   return (
     <ThreadCardContexts
       reader={contextReader}
       destinations={destinations}
-      reply={replySender}>
+      reply={replySender}
+      board={threadBoard}>
       <ThreadArchiveContext.Provider value={archiveOf}>
         <ThreadUnarchiveContext.Provider value={unarchiveOf}>
           <ThreadDoneDismissalsContext.Provider value={doneDismissals}>

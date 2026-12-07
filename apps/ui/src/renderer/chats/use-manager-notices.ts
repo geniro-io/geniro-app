@@ -66,11 +66,13 @@ function dismissedAtOf(list: SettingsNoticesDto): ReadonlyMap<string, string> {
 /**
  * The manager chat's notices and Done dismissals, read from the daemon and
  * re-read on their change announce and after a reconnect, so every device
- * draws and counts the same.
+ * draws and counts the same. Nothing is read while `apis` is null or
+ * `enabled` is false — where another reader of them is handed in.
  */
 export function useManagerNotices(
-  apis: DaemonApis,
+  apis: DaemonApis | null,
   client: DaemonClient | null,
+  enabled = true,
 ): ManagerNotices {
   const [notices, setNotices] = useState<ReadonlyMap<
     string,
@@ -92,6 +94,9 @@ export function useManagerNotices(
   }, []);
 
   const reload = useLatestCallback(() => {
+    if (apis === null || !enabled) {
+      return;
+    }
     const mine = ++generation.current;
     void apis.commandCenter.listCommandCenterNotices().then(
       (list) => {
@@ -101,9 +106,12 @@ export function useManagerNotices(
       },
       () => undefined,
     );
-  }, [apis, adoptList]);
+  }, [apis, enabled, adoptList]);
 
   useEffect(() => {
+    if (apis === null || !enabled) {
+      return;
+    }
     reload();
     if (client === null) {
       return;
@@ -119,7 +127,7 @@ export function useManagerNotices(
       offChanged();
       offConnected();
     };
-  }, [client, reload]);
+  }, [apis, enabled, client, reload]);
 
   const dismiss = useLatestCallback(
     (noticeId: string) => {
@@ -130,6 +138,9 @@ export function useManagerNotices(
           ? known
           : new Map(known).set(noticeId, { ...shown, dismissedAt });
       });
+      if (apis === null) {
+        return;
+      }
       generation.current += 1;
       void apis.commandCenter.dismissCommandCenterNotice({ noticeId }).then(
         (notice) => {
@@ -157,6 +168,9 @@ export function useManagerNotices(
             ? known
             : new Map(known).set(runId, finishKey),
         );
+      }
+      if (apis === null) {
+        return;
       }
       generation.current += 1;
       void apis.commandCenter

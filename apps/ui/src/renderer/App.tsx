@@ -93,6 +93,11 @@ import {
 const Teams = lazy(() =>
   import('./teams/Teams').then((m) => ({ default: m.Teams })),
 );
+import type { BoardWait } from './command-center/board-attention';
+import {
+  CommandCenterReader,
+  createCommandCenterSharedStore,
+} from './command-center/command-center-shared';
 import { CoachMark } from './practice/coach-mark';
 import { PRACTICE_STEPS } from './practice/practice-content';
 import { PracticeOffer } from './practice/practice-offer';
@@ -192,6 +197,8 @@ function currentRoute(
       return { view: 'more' };
   }
 }
+
+const NO_BOARD_WAITS: ReadonlyMap<string, BoardWait> = new Map();
 
 export function App(): React.JSX.Element {
   // Read once, before the first render decides anything: a pasted link must
@@ -396,6 +403,13 @@ export function App(): React.JSX.Element {
     [handle],
   );
   const heldRuns = useHeldRuns(apis, clientRef.current);
+  // The board and the manager's notices are read once, for every screen, by
+  // CommandCenterReader into this store: the command center draws them from
+  // it, and Chats counts what its Inbox waits on (`boardWaits`), which alone
+  // re-renders the shell, and only when it changes.
+  const commandCenterStore = useMemo(createCommandCenterSharedStore, []);
+  const [boardWaits, setBoardWaits] =
+    useState<ReadonlyMap<string, BoardWait>>(NO_BOARD_WAITS);
   // The app's ONE capabilities read, provided around every view — the whole
   // answer, and the agent identities out of it — so no screen reads it again.
   const capabilities = useCapabilities(apis?.capabilities ?? null);
@@ -1370,6 +1384,7 @@ export function App(): React.JSX.Element {
                                 onFirstLaunchHandled={() => setChatLaunch(null)}
                                 onActiveRunChange={setOpenRunId}
                                 heldRunIds={heldRuns.runIds}
+                                boardWaits={boardWaits}
                                 onOpenTerminal={openTerminal}
                                 onOpenAgentTerminal={(agent) =>
                                   terminals.openAgentTab(agent)
@@ -1536,6 +1551,14 @@ export function App(): React.JSX.Element {
                                 />
                               </div>
                             ) : null}
+                            {apis === null ? null : (
+                              <CommandCenterReader
+                                apis={apis}
+                                client={clientRef.current}
+                                store={commandCenterStore}
+                                onBoardWaits={setBoardWaits}
+                              />
+                            )}
                             {commandCenterMounted && handle !== null ? (
                               <div
                                 className={cn(
@@ -1559,6 +1582,7 @@ export function App(): React.JSX.Element {
                                   onOpenMemoryConflicts={openMemoryConflicts}
                                   onOpenMemory={openMemory}
                                   onOpenKnowledge={openKnowledge}
+                                  shared={commandCenterStore}
                                 />
                               </div>
                             ) : null}

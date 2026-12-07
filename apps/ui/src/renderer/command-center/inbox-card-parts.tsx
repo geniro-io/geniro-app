@@ -11,6 +11,7 @@ import {
   ListTodo,
   type LucideIcon,
   MousePointerClick,
+  Reply,
   SearchCheck,
   Users,
 } from 'lucide-react';
@@ -124,22 +125,28 @@ const SECTION_LABEL_CLASS =
 /**
  * What happened and what is needed from the user: the agent's own summary,
  * then what it said the user must decide or do, or that nothing is needed.
- * `needsYou` null — the agent did not say — draws neither.
+ * `needsYou` null — the agent did not say — draws neither. Once the user
+ * answered (`reply`), their answer stands where the decision stood.
  */
 export function InboxCardOutcome({
   summary,
   needsYou,
+  reply = null,
   memoryKey,
 }: {
-  /** Markdown; a recorded summary is short, a fallback report is folded. */
-  summary: { text: string; folded: boolean } | null;
+  /** Markdown; a recorded summary is short, a fallback report is folded. `updatedAt` marks one read from the thread's newest reply rather than its recorded outcome. */
+  summary: { text: string; folded: boolean; updatedAt?: string | null } | null;
   needsYou: string | null;
+  /** The user's message to the thread written after its outcome. */
+  reply?: { text: string; at: string } | null;
   memoryKey?: string;
 }): React.JSX.Element | null {
-  const asked = needsYou?.trim() ?? null;
-  if (summary === null && asked === null) {
+  const asked = reply === null ? (needsYou?.trim() ?? null) : null;
+  const replied = reply === null ? null : firstLine(reply.text);
+  if (summary === null && asked === null && replied === null) {
     return null;
   }
+  const updatedAt = summary?.updatedAt ?? null;
   return (
     <div
       data-slot="inbox-card-outcome"
@@ -148,7 +155,17 @@ export function InboxCardOutcome({
         <section
           data-slot="inbox-card-what-happened"
           className="flex min-w-0 flex-col gap-1">
-          <h4 className={SECTION_LABEL_CLASS}>What happened</h4>
+          <h4 className={SECTION_LABEL_CLASS}>
+            What happened
+            {updatedAt === null ? null : (
+              <time
+                dateTime={updatedAt}
+                data-slot="inbox-card-updated"
+                className="font-normal text-hint">
+                · Updated {formatRelativeTime(updatedAt)}
+              </time>
+            )}
+          </h4>
           {summary.folded ? (
             <ClampedMarkdown
               text={summary.text}
@@ -159,11 +176,26 @@ export function InboxCardOutcome({
               memoryKey={memoryKey}
             />
           ) : (
-            <p className="text-[15.5px] leading-[1.45] text-foreground">
+            <p className="text-[15.5px] leading-[1.45] wrap-anywhere text-foreground">
               {summary.text}
             </p>
           )}
         </section>
+      )}
+      {replied === null || reply === null ? null : (
+        <p
+          data-slot="inbox-card-your-reply"
+          title={reply.text}
+          className="flex min-w-0 items-center gap-1.5 text-[13px] text-muted-foreground">
+          <Reply aria-hidden="true" className="size-4 shrink-0" />
+          <span className="shrink-0">Your reply:</span>
+          <span className="min-w-0 truncate text-foreground">
+            {replied === '' ? 'a picture' : replied}
+          </span>
+          <time dateTime={reply.at} className="ml-auto shrink-0 pl-1 text-hint">
+            {formatRelativeTime(reply.at)}
+          </time>
+        </p>
       )}
       {asked === null ? null : asked === '' ? (
         <p
@@ -181,7 +213,7 @@ export function InboxCardOutcome({
             <Flag aria-hidden="true" className="size-[13px] text-attention" />
             Needs your decision
           </h4>
-          <p className="text-[16px] leading-[1.4] font-semibold text-foreground">
+          <p className="text-[16px] leading-[1.4] font-semibold wrap-anywhere text-foreground">
             {asked}
           </p>
         </section>
@@ -330,4 +362,8 @@ export function InboxCardPages({
       </section>
     </ThreadRunBindings>
   );
+}
+
+function firstLine(text: string): string {
+  return text.trim().split('\n', 1)[0]?.trim() ?? '';
 }

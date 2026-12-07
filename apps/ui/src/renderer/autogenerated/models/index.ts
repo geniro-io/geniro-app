@@ -4344,6 +4344,12 @@ export interface CommandCenterCard {
     contact: CommandCenterCardContact;
     /**
      * 
+     * @type {CommandCenterCardReply}
+     * @memberof CommandCenterCard
+     */
+    reply: CommandCenterCardReply | null;
+    /**
+     * 
      * @type {string}
      * @memberof CommandCenterCard
      */
@@ -4369,6 +4375,25 @@ export interface CommandCenterCardContact {
      * @memberof CommandCenterCardContact
      */
     awaitingReply: boolean;
+}
+/**
+ * 
+ * @export
+ * @interface CommandCenterCardReply
+ */
+export interface CommandCenterCardReply {
+    /**
+     * When the user sent it
+     * @type {string}
+     * @memberof CommandCenterCardReply
+     */
+    at: string;
+    /**
+     * What the user wrote, capped; empty for a picture alone
+     * @type {string}
+     * @memberof CommandCenterCardReply
+     */
+    text: string;
 }
 /**
  * 

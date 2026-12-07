@@ -11,6 +11,8 @@ import type { Subscription } from 'rxjs';
 import {
   HOST_THREAD_QUESTION_CARD,
   type RunWire,
+  type ThreadDoneAnswer,
+  type ThreadDonePrevious,
   type ThreadDoneRow,
   type ThreadQuestionCardInput,
 } from '../../agents/chat.types';
@@ -34,15 +36,19 @@ import {
 import { TaskDao } from '../../tasks/dao/task.dao';
 import { TeamExecutorService } from '../../teams/services/team-executor.service';
 import type { CommandCenterColumn } from '../command-center.types';
+import { CommandCenterDoneDismissalDao } from '../dao/command-center-done-dismissal.dao';
 import { CommandCenterRosterDao } from '../dao/command-center-roster.dao';
 import type { CommandCenterRosterEntry } from '../entity/command-center-roster.entity';
 import { boardColumnOf } from '../utils/board-column';
 import {
+  failureKeyHash,
   finishCarriesAttention,
   finishKeyHash,
   finishKeyOf,
 } from '../utils/finish-key';
+import type { ManagerAnnounced } from '../utils/manager-announced';
 import { managerWake } from '../utils/manager-wake';
+import { readRepliesAfterOutcome } from '../utils/replies-after-outcome';
 import { threadReportOf } from '../utils/thread-report';
 import { CommandCenterService } from './command-center.service';
 import { CommandCenterChatService } from './command-center-chat.service';
@@ -50,6 +56,7 @@ import { CommandCenterEventBus } from './command-center-events.bus';
 import { ManagerAnnouncementsService } from './manager-announcements.service';
 
 const OUTCOME_SUMMARY_MAX = 300;
+const ANSWER_MAX_CHARS = 300;
 
 /** A thread's open request, relayed as a card in the manager chat. */
 interface Relay {
@@ -141,6 +148,7 @@ function doneRowOf(
   handle: string,
   run: RunWire,
   agentMessage: string | null,
+  finishKey: string,
 ): ThreadDoneRow {
   const pullRequest = run.pullRequests.find((pr) => pr.opened);
   return {
@@ -152,6 +160,7 @@ function doneRowOf(
     ...(typeof pullRequest?.url === 'string'
       ? { pullRequestUrl: pullRequest.url }
       : {}),
+    finishKey,
   };
 }
 
@@ -196,6 +205,7 @@ export class CommandCenterNotifyService
     private readonly events: CommandCenterEventBus,
     private readonly managerChat: CommandCenterChatService,
     private readonly announcements: ManagerAnnouncementsService,
+    private readonly dismissals: CommandCenterDoneDismissalDao,
   ) {}
 
   onModuleInit(): void {
@@ -328,11 +338,11 @@ export class CommandCenterNotifyService
     }
     const em = this.em.fork();
     let entry = await this.rosterEntryOf(managerRunId, runId, em);
-    if (entry === undefined && this.approvals.listByRun(runId).length > 0) {
+    const run = await this.runOf(runId);
+    if (entry === undefined && (await this.waitsOnUser(run, runId, em))) {
       await this.managerChat.syncRoster(managerRunId);
       entry = await this.rosterEntryOf(managerRunId, runId, em);
     }
-    const run = entry === undefined ? null : await this.runOf(runId);
     if (entry === undefined || run === null) {
       this.columns.delete(runId);
       await this.closeRelays(runId, managerRunId, new Set());
@@ -343,10 +353,21 @@ export class CommandCenterNotifyService
     const column = boardColumnOf(run, task?.status ?? null);
     const previous = this.columns.get(runId);
     this.columns.set(runId, column);
+    if (run.status === 'failed') {
+      await this.announceFailure(
+        managerRunId,
+        entry,
+        run,
+        previous === undefined,
+        em,
+      );
+      return;
+    }
     if (column !== 'done' || previous === 'done') {
       return;
     }
-    const finish = finishKeyHash(run);
+    const replies = await readRepliesAfterOutcome(this.itemDao, [run], em);
+    const finish = finishKeyHash(run, replies.get(runId) ?? null);
     if (entry.announcedFinish === finish) {
       return;
     }
@@ -374,23 +395,37 @@ export class CommandCenterNotifyService
       }
     }
     const message = `${entry.handle} is done`;
-    const { runIds } = await this.announcements.of(managerRunId);
-    const shown = runIds.has(runId);
+    const announced = await this.announcements.of(managerRunId);
+    const shown = showsFinish(announced, runId, finish);
+    const before = shownOf(announced, runId);
     if (!quiet || !shown) {
-      runIds.add(runId);
+      const previousEvent = await this.previousEventOf(
+        managerRunId,
+        entry,
+        before,
+        em,
+      );
+      claimShown(announced, runId, finish);
       const agentMessages = await this.itemDao.latestAgentMessageTextPerRun(
         [runId],
         em,
       );
       const written = await this.notices.info(managerRunId, message, {
         threadDone: [
-          doneRowOf(runId, entry.handle, run, agentMessages.get(runId) ?? null),
+          {
+            ...doneRowOf(
+              runId,
+              entry.handle,
+              run,
+              agentMessages.get(runId) ?? null,
+              finish,
+            ),
+            ...(previousEvent === null ? {} : { previous: previousEvent }),
+          },
         ],
       });
       if (!written) {
-        if (!shown) {
-          runIds.delete(runId);
-        }
+        restoreShown(announced, runId, before);
         this.columns.delete(runId);
         return;
       }
@@ -413,6 +448,158 @@ export class CommandCenterNotifyService
       wake,
       em,
     );
+  }
+
+  /**
+   * A roster thread that failed gets one row in the manager chat per failure,
+   * the card the Inbox draws for it, and no wake: the user retries or archives
+   * it. A failure already told — this boot or an earlier one — is not told
+   * again, and one found at a first reading is only recorded while the chat's
+   * newest row of the thread already stands for it.
+   */
+  private async announceFailure(
+    managerRunId: string,
+    entry: CommandCenterRosterEntry,
+    run: RunWire,
+    firstReading: boolean,
+    em: EntityManager,
+  ): Promise<void> {
+    const failure = failureKeyHash(run);
+    if (entry.announcedFinish === failure) {
+      return;
+    }
+    const announced = await this.announcements.of(managerRunId);
+    const shown = showsFinish(announced, run.id, failure);
+    if (firstReading && shown) {
+      await this.roster.markAnnounced(
+        managerRunId,
+        run.id,
+        entry,
+        failure,
+        false,
+        em,
+      );
+      return;
+    }
+    const before = shownOf(announced, run.id);
+    const previousEvent = await this.previousEventOf(
+      managerRunId,
+      entry,
+      before,
+      em,
+    );
+    claimShown(announced, run.id, failure);
+    const written = await this.notices.info(
+      managerRunId,
+      `${entry.handle} failed`,
+      {
+        threadDone: [
+          {
+            ...doneRowOf(run.id, entry.handle, run, null, failure),
+            summary: null,
+            failed: true,
+            ...(previousEvent === null ? {} : { previous: previousEvent }),
+          },
+        ],
+      },
+    );
+    if (!written) {
+      restoreShown(announced, run.id, before);
+      this.columns.delete(run.id);
+      return;
+    }
+    await this.roster.markAnnounced(
+      managerRunId,
+      run.id,
+      entry,
+      failure,
+      false,
+      em,
+    );
+  }
+
+  /**
+   * Whether a thread the roster has not caught up with yet waits on the user —
+   * it asks, it failed, or it reached done — so the roster is synced for it at
+   * once and its card reaches the manager chat when the Inbox shows it.
+   */
+  private async waitsOnUser(
+    run: RunWire | null,
+    runId: string,
+    em: EntityManager,
+  ): Promise<boolean> {
+    if (this.approvals.listByRun(runId).length > 0) {
+      return true;
+    }
+    if (run === null) {
+      return false;
+    }
+    if (run.status === 'failed') {
+      return true;
+    }
+    const [task] = await this.taskDao.listByRunIds([runId], em);
+    return boardColumnOf(run, task?.status ?? null) === 'done';
+  }
+
+  /**
+   * What the user did with the thread's previous row in the chat, read as the
+   * next row is written: the message they sent it since, the dismissal of the
+   * finish that row announced, and its coming back from the archive since —
+   * the facts that row's folded line is drawn from. Null for the thread's
+   * first row.
+   */
+  private async previousEventOf(
+    managerRunId: string,
+    entry: CommandCenterRosterEntry,
+    before: ShownBefore,
+    em: EntityManager,
+  ): Promise<ThreadDonePrevious | null> {
+    const since = before.rowAt;
+    if (since === undefined) {
+      return null;
+    }
+    const [answered, dismissal] = await Promise.all([
+      this.answerSince(entry.threadRunId, since, em),
+      before.key === undefined
+        ? null
+        : this.dismissals.of(managerRunId, entry.threadRunId, em),
+    ]);
+    const restored = entry.joinedAt.getTime() > Date.parse(since);
+    return {
+      ...(answered === null ? {} : { answered }),
+      ...(dismissal !== null && dismissal.finishKey === before.key
+        ? { dismissedAt: dismissal.dismissedAt.toISOString() }
+        : {}),
+      ...(restored ? { restoredAt: entry.joinedAt.toISOString() } : {}),
+    };
+  }
+
+  /**
+   * What the user wrote to the thread after its previous row in the chat —
+   * the answer that row's event got — or null when they wrote nothing since,
+   * or the chat holds no row of the thread yet.
+   */
+  private async answerSince(
+    runId: string,
+    previousRowAt: string | undefined,
+    em: EntityManager,
+  ): Promise<ThreadDoneAnswer | null> {
+    if (previousRowAt === undefined) {
+      return null;
+    }
+    const newest = (
+      await this.itemDao.newestUserMessagePerRun([runId], em)
+    ).get(runId);
+    if (
+      newest === undefined ||
+      Date.parse(newest.at) <= Date.parse(previousRowAt)
+    ) {
+      return null;
+    }
+    return {
+      text: capped(clean(newest.text), ANSWER_MAX_CHARS),
+      at: newest.at,
+    };
   }
 
   private async rosterEntryOf(
@@ -568,6 +755,67 @@ export class CommandCenterNotifyService
         );
       }
     }
+  }
+}
+
+/**
+ * Whether the manager chat's newest row of the thread already stands for this
+ * finish or failure: it names that key, or names none (a row written before
+ * rows kept one, read as the thread's current finish).
+ */
+function showsFinish(
+  announced: ManagerAnnounced,
+  runId: string,
+  finish: string,
+): boolean {
+  const key = announced.finishKeys.get(runId);
+  return announced.runIds.has(runId) && (key === undefined || key === finish);
+}
+
+/** What the held announcements say of one thread before a row of it is written. */
+interface ShownBefore {
+  hadRow: boolean;
+  key: string | undefined;
+  rowAt: string | undefined;
+}
+
+function shownOf(announced: ManagerAnnounced, runId: string): ShownBefore {
+  return {
+    hadRow: announced.runIds.has(runId),
+    key: announced.finishKeys.get(runId),
+    rowAt: announced.rowAt.get(runId),
+  };
+}
+
+/** Claim in the held announcements the row about to be written. */
+function claimShown(
+  announced: ManagerAnnounced,
+  runId: string,
+  finish: string,
+): void {
+  announced.runIds.add(runId);
+  announced.finishKeys.set(runId, finish);
+  announced.rowAt.set(runId, new Date().toISOString());
+}
+
+/** Put back what a row that could not be written claimed in the held announcements. */
+function restoreShown(
+  announced: ManagerAnnounced,
+  runId: string,
+  before: ShownBefore,
+): void {
+  if (!before.hadRow) {
+    announced.runIds.delete(runId);
+  }
+  if (before.key === undefined) {
+    announced.finishKeys.delete(runId);
+  } else {
+    announced.finishKeys.set(runId, before.key);
+  }
+  if (before.rowAt === undefined) {
+    announced.rowAt.delete(runId);
+  } else {
+    announced.rowAt.set(runId, before.rowAt);
   }
 }
 

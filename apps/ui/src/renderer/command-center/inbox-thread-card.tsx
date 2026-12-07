@@ -131,7 +131,8 @@ export function InboxThreadCard({
   const at = card.run.lastActivityAt ?? null;
   const pages = useThreadDonePages(runId, at);
   const outcome = kind === 'failed' ? null : (card.run.outcome ?? null);
-  const recorded = nonEmpty(outcome?.summary);
+  const reply = kind === 'failed' ? null : (card.reply ?? null);
+  const recorded = reply === null ? nonEmpty(outcome?.summary) : null;
   const fallback =
     kind === 'failed'
       ? nonEmpty(card.failure)
@@ -223,9 +224,14 @@ export function InboxThreadCard({
               ? { text: recorded, folded: false }
               : fallback === null
                 ? null
-                : { text: fallback, folded: true }
+                : {
+                    text: fallback,
+                    folded: true,
+                    updatedAt: reply === null ? null : at,
+                  }
           }
           needsYou={outcome?.needsYou ?? null}
+          reply={reply}
           memoryKey={`attention:${cardKey}:summary`}
         />
         {pages === null ? null : (

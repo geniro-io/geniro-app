@@ -21,6 +21,7 @@ import { TaskDao } from '../../tasks/dao/task.dao';
 import type { TeamExecutorService } from '../../teams/services/team-executor.service';
 import { commandCenterDb } from '../__tests__/command-center-db';
 import type { CommandCenterChangedEvent } from '../command-center.types';
+import { CommandCenterDoneDismissalDao } from '../dao/command-center-done-dismissal.dao';
 import { CommandCenterRosterDao } from '../dao/command-center-roster.dao';
 import type { CommandCenterService } from './command-center.service';
 import type { CommandCenterChatService } from './command-center-chat.service';
@@ -99,11 +100,19 @@ function runOf(fields: RunFields): RunWire {
   } as unknown as RunWire;
 }
 
+/** Lets the clock move past the row just written, so a message seeded next is later. */
+function tick(): Promise<void> {
+  return new Promise((resolve) => {
+    setTimeout(resolve, 5);
+  });
+}
+
 describe('CommandCenterNotifyService', () => {
   let db: Db;
   let runs: Map<string, RunWire>;
   let approvals: ApprovalRegistry;
   let roster: CommandCenterRosterDao;
+  let dismissalDao: CommandCenterDoneDismissalDao;
   let publish: ReturnType<typeof vi.fn<(wake: Wake) => void>>;
   let listChats: ReturnType<typeof vi.fn<ListChats>>;
   let raiseOwnedCard: ReturnType<typeof vi.fn<RaiseOwnedCard>>;
@@ -125,6 +134,7 @@ describe('CommandCenterNotifyService', () => {
     runs = new Map();
     approvals = new ApprovalRegistry();
     roster = new CommandCenterRosterDao(db.em);
+    dismissalDao = new CommandCenterDoneDismissalDao(db.em);
     publish = vi.fn<(wake: Wake) => void>();
     listChats = vi.fn<ListChats>((_scope, page) =>
       Promise.resolve(
@@ -188,6 +198,7 @@ describe('CommandCenterNotifyService', () => {
       } as unknown as CommandCenterEventBus,
       { syncRoster } as unknown as CommandCenterChatService,
       new ManagerAnnouncementsService(db.em, itemDao),
+      dismissalDao,
     );
   }
 
@@ -427,10 +438,298 @@ describe('CommandCenterNotifyService', () => {
             handle: 't1',
             summary: 'Cache cleared',
             pullRequest: 42,
+            finishKey: expect.stringMatching(/^[0-9a-f]{16}$/),
           },
         ],
       },
     ]);
+  });
+
+  it('names the finish it announces on the Done row, as the board names it', async () => {
+    await roster.join(MANAGER, [THREAD], 'auto', new Date());
+    setThread({ id: THREAD, outcome: { summary: 'Cache cleared', seq: 3 } });
+    await service.review(THREAD);
+
+    const [row] = (await managerRows()) as {
+      threadDone: { finishKey?: string }[];
+    }[];
+    expect(row?.threadDone[0]?.finishKey).toMatch(/^[0-9a-f]{16}$/);
+  });
+
+  it('announces a new finish when the user answered the outcome and the thread finished again without recording one', async () => {
+    await roster.join(MANAGER, [THREAD], 'auto', new Date());
+    setThread({
+      id: THREAD,
+      outcome: { summary: 'Artifact restored', seq: 3 },
+    });
+    await service.review(THREAD);
+    await db.seedItem(
+      THREAD,
+      7,
+      new Date('2026-11-27T10:05:00.000Z'),
+      'message',
+      { text: 'Add a comment for Sagar' },
+      { role: 'user' },
+    );
+    setThread({ id: THREAD, status: 'running' });
+    await service.review(THREAD);
+    setThread({
+      id: THREAD,
+      outcome: { summary: 'Artifact restored', seq: 3 },
+      attentionAt: '2026-11-27T10:06:00.000Z',
+    });
+    await service.review(THREAD);
+
+    const rows = (await managerRows()) as {
+      threadDone: { finishKey?: string }[];
+    }[];
+    expect(rows).toHaveLength(2);
+    expect(rows[1]?.threadDone[0]?.finishKey).not.toBe(
+      rows[0]?.threadDone[0]?.finishKey,
+    );
+  });
+
+  it("records on each row what the user did with the thread's previous event, for every pair of reply, dismiss, archive-then-unarchive and nothing", async () => {
+    const actions = [
+      'reply',
+      'reply',
+      'dismiss',
+      'reply',
+      'archive',
+      'reply',
+      'nothing',
+      'dismiss',
+      'dismiss',
+      'archive',
+      'dismiss',
+      'nothing',
+      'archive',
+      'archive',
+      'nothing',
+      'nothing',
+      'reply',
+    ] as const;
+    await roster.join(MANAGER, [THREAD], 'auto', new Date());
+    for (const [index, action] of actions.entries()) {
+      const event = index + 1;
+      setThread({ id: THREAD, status: 'running' });
+      await service.review(THREAD);
+      setThread({
+        id: THREAD,
+        outcome: { summary: `Result ${event}`, seq: event * 100 },
+        attentionAt: new Date(Date.UTC(2026, 11, 7, 10, event)).toISOString(),
+      });
+      await service.review(THREAD);
+      await tick();
+      const rows = (await managerRows()) as {
+        threadDone: { finishKey?: string }[];
+      }[];
+      if (action === 'reply') {
+        await db.seedItem(
+          THREAD,
+          event * 100 + 50,
+          new Date(),
+          'message',
+          { text: `Reply ${event}` },
+          { role: 'user' },
+        );
+      } else if (action === 'dismiss') {
+        await dismissalDao.dismiss(
+          MANAGER,
+          THREAD,
+          1000 + event,
+          rows.at(-1)?.threadDone[0]?.finishKey ?? null,
+          new Date(),
+        );
+      } else if (action === 'archive') {
+        await roster.leave(MANAGER, [THREAD], new Date());
+        await tick();
+        await roster.join(MANAGER, [THREAD], 'auto', new Date());
+      }
+      await tick();
+    }
+    setThread({ id: THREAD, status: 'running' });
+    await service.review(THREAD);
+    setThread({
+      id: THREAD,
+      outcome: { summary: 'Result last', seq: 99_900 },
+      attentionAt: '2026-12-07T11:00:00.000Z',
+    });
+    await service.review(THREAD);
+
+    const rows = (await managerRows()) as {
+      threadDone: { previous?: Record<string, unknown> }[];
+    }[];
+    const fates = rows.map((row) => {
+      const previous = row.threadDone[0]?.previous;
+      if (previous === undefined) {
+        return 'first';
+      }
+      const kinds = [
+        previous.answered === undefined
+          ? null
+          : `reply:${(previous.answered as { text: string }).text}`,
+        previous.dismissedAt === undefined ? null : 'dismiss',
+        previous.restoredAt === undefined ? null : 'archive',
+      ].filter((kind) => kind !== null);
+      return kinds.length === 0 ? 'nothing' : kinds.join('+');
+    });
+    expect(fates).toEqual([
+      'first',
+      ...actions.map((action, index) =>
+        action === 'reply' ? `reply:Reply ${index + 1}` : action,
+      ),
+    ]);
+  });
+
+  it('puts the reply a failed thread got on its next failure row', async () => {
+    await roster.join(MANAGER, [THREAD], 'auto', new Date());
+    setThread({
+      id: THREAD,
+      status: 'failed',
+      attentionAt: '2026-12-07T10:00:00.000Z',
+    });
+    await service.review(THREAD);
+    await tick();
+    await db.seedItem(
+      THREAD,
+      4,
+      new Date(),
+      'message',
+      { text: 'Try again with the smaller model' },
+      { role: 'user' },
+    );
+    setThread({ id: THREAD, status: 'running' });
+    await service.review(THREAD);
+    setThread({
+      id: THREAD,
+      status: 'failed',
+      attentionAt: '2026-12-07T10:05:00.000Z',
+    });
+    await service.review(THREAD);
+
+    const rows = (await managerRows()) as {
+      threadDone: {
+        failed?: true;
+        previous?: { answered?: { text: string } };
+      }[];
+    }[];
+    expect(rows).toHaveLength(2);
+    expect(rows[1]?.threadDone[0]).toEqual(
+      expect.objectContaining({
+        failed: true,
+        previous: {
+          answered: expect.objectContaining({
+            text: 'Try again with the smaller model',
+          }),
+        },
+      }),
+    );
+  });
+
+  it('writes one failure row for a roster thread that failed, and none again after a restart', async () => {
+    await roster.join(MANAGER, [THREAD], 'auto', new Date());
+    setThread({
+      id: THREAD,
+      status: 'failed',
+      attentionAt: '2026-11-27T10:00:00.000Z',
+    });
+    await service.review(THREAD);
+    await service.review(THREAD);
+    service.onModuleDestroy();
+    service = makeService();
+    await service.review(THREAD);
+
+    expect(publish).not.toHaveBeenCalled();
+    expect(await managerRows()).toEqual([
+      expect.objectContaining({
+        message: 't1 failed',
+        threadDone: [
+          expect.objectContaining({
+            runId: THREAD,
+            failed: true,
+            summary: null,
+            finishKey: expect.stringMatching(/^[0-9a-f]{16}$/),
+          }),
+        ],
+      }),
+    ]);
+  });
+
+  it('records a failure found at a first reading without a row while the chat already shows the thread', async () => {
+    await roster.join(MANAGER, [THREAD], 'auto', new Date());
+    await db.seedItem(MANAGER, 1, new Date(), 'system', {
+      severity: 'info',
+      message: 't1 is done',
+      woke: false,
+      threadDone: [
+        {
+          runId: THREAD,
+          title: 'Billing cache',
+          handle: 't1',
+          summary: null,
+          pullRequest: null,
+        },
+      ],
+    });
+    setThread({
+      id: THREAD,
+      status: 'failed',
+      attentionAt: '2026-11-27T10:00:00.000Z',
+    });
+    await service.review(THREAD);
+
+    expect(await managerRows()).toHaveLength(1);
+    const [row] = await roster.listOf(MANAGER);
+    expect(row?.announcedFinish).toMatch(/^[0-9a-f]{16}$/);
+  });
+
+  it('writes a Done row at a first reading when the chat holds only an older finish of the thread', async () => {
+    await roster.join(MANAGER, [THREAD], 'auto', new Date());
+    await db.seedItem(MANAGER, 1, new Date(), 'system', {
+      severity: 'info',
+      message: 't1 is done',
+      woke: false,
+      threadDone: [
+        {
+          runId: THREAD,
+          title: 'Billing cache',
+          handle: 't1',
+          summary: 'Old',
+          pullRequest: null,
+          finishKey: '0000000000000000',
+        },
+      ],
+    });
+    setThread({ id: THREAD, outcome: { summary: 'Cache cleared', seq: 3 } });
+    await service.review(THREAD);
+
+    const rows = (await managerRows()) as {
+      threadDone: { summary: string | null }[];
+    }[];
+    expect(rows).toHaveLength(2);
+    expect(rows[1]?.threadDone[0]?.summary).toBe('Cache cleared');
+    expect(publish).not.toHaveBeenCalled();
+  });
+
+  it('writes a new failure row when the thread is retried and fails again', async () => {
+    await roster.join(MANAGER, [THREAD], 'auto', new Date());
+    setThread({
+      id: THREAD,
+      status: 'failed',
+      attentionAt: '2026-11-27T10:00:00.000Z',
+    });
+    await service.review(THREAD);
+    setThread({ id: THREAD, status: 'running' });
+    await service.review(THREAD);
+    setThread({
+      id: THREAD,
+      status: 'failed',
+      attentionAt: '2026-11-27T11:00:00.000Z',
+    });
+    await service.review(THREAD);
+
+    expect(await managerRows()).toHaveLength(2);
   });
 
   it('names a merge request on a Done row by its URL, and as MR !N to the manager', async () => {
@@ -513,6 +812,7 @@ describe('CommandCenterNotifyService', () => {
             handle: 't1',
             summary: 'Cache cleared',
             pullRequest: 42,
+            finishKey: expect.stringMatching(/^[0-9a-f]{16}$/),
           },
         ],
       },
@@ -1282,6 +1582,48 @@ describe('CommandCenterNotifyService', () => {
       threadRequestId: REQUEST,
       handle: 't1',
     });
+  });
+
+  it('shows a board thread the roster has not caught up with yet the moment it finishes waiting on a decision', async () => {
+    boardThreads.add(THREAD);
+    setThread({
+      id: THREAD,
+      outcome: { summary: 'Artifact restored', seq: 3 },
+      lastActivityAt: '2026-11-27T10:00:00.000Z',
+    });
+
+    await service.review(THREAD);
+
+    expect(publish).not.toHaveBeenCalled();
+    expect(await managerRows()).toEqual([
+      expect.objectContaining({
+        message: 't1 is done',
+        threadDone: [
+          expect.objectContaining({
+            runId: THREAD,
+            summary: 'Artifact restored',
+          }),
+        ],
+      }),
+    ]);
+  });
+
+  it('shows a board thread the roster has not caught up with yet the moment it fails', async () => {
+    boardThreads.add(THREAD);
+    setThread({
+      id: THREAD,
+      status: 'failed',
+      attentionAt: '2026-11-27T10:00:00.000Z',
+    });
+
+    await service.review(THREAD);
+
+    expect(await managerRows()).toEqual([
+      expect.objectContaining({
+        message: 't1 failed',
+        threadDone: [expect.objectContaining({ runId: THREAD, failed: true })],
+      }),
+    ]);
   });
 
   it('leaves the roster alone for a thread off it that asks nothing', async () => {

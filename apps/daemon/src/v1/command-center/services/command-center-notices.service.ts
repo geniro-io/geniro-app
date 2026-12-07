@@ -36,6 +36,7 @@ import {
   planNotices,
   readingsByKey,
 } from '../utils/notice-plan';
+import { readRepliesAfterOutcome } from '../utils/replies-after-outcome';
 import { CommandCenterService } from './command-center.service';
 import { CommandCenterEventBus } from './command-center-events.bus';
 
@@ -268,7 +269,11 @@ export class CommandCenterNoticesService
       return null;
     }
     const column = (await this.board.columnsOf([run])).get(run.id);
-    return column === 'done' ? finishKeyHash(run) : null;
+    if (column !== 'done') {
+      return null;
+    }
+    const replies = await readRepliesAfterOutcome(this.items, [run]);
+    return finishKeyHash(run, replies.get(run.id) ?? null);
   }
 
   async review(kind: 'share-sign-in' | 'memory-conflicts'): Promise<void> {

@@ -518,6 +518,39 @@ describe('CommandCenterService.board', () => {
 
       expect(after?.finishKey).not.toBe(before?.finishKey);
     });
+
+    it("carries the user's reply written after the outcome, and names a new finish by it", async () => {
+      await db.seedTask('finished', 'done');
+      const run = finishedRun('finished', MOVED_AT, outcomeOf(3, 'Restored'));
+      const [before] = await service.cardsOf(null, [run], now);
+      await db.seedItem(
+        'finished',
+        2,
+        new Date('2026-11-27T09:00:00.000Z'),
+        'message',
+        { text: 'restore the artifact' },
+        { role: 'user' },
+      );
+      const [briefOnly] = await service.cardsOf(null, [run], now);
+      await db.seedItem(
+        'finished',
+        7,
+        new Date('2026-11-27T10:05:00.000Z'),
+        'message',
+        { text: 'Add the comment for Sagar\nand mention him' },
+        { role: 'user' },
+      );
+      const [answered] = await service.cardsOf(null, [run], now);
+
+      expect(before?.reply).toBeNull();
+      expect(briefOnly?.reply).toBeNull();
+      expect(briefOnly?.finishKey).toBe(before?.finishKey);
+      expect(answered?.reply).toEqual({
+        at: '2026-11-27T10:05:00.000Z',
+        text: 'Add the comment for Sagar\nand mention him',
+      });
+      expect(answered?.finishKey).not.toBe(before?.finishKey);
+    });
   });
 
   it('answers no manager and no pending starts while there is no manager chat', async () => {

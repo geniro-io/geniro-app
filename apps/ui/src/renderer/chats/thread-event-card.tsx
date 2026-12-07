@@ -1,6 +1,8 @@
 import { ChevronDown, ChevronRight, Mail, Reply } from 'lucide-react';
 import { memo, useContext } from 'react';
 
+import { boardAttentionOf } from '../command-center/board-attention';
+import { InboxThreadCard } from '../command-center/inbox-thread-card';
 import { THREAD_STATUS_TEXT } from '../command-center/thread-card';
 import {
   ArchivedThreadBadge,
@@ -35,7 +37,10 @@ import {
   isDoneDismissed,
   isNewestDone,
   ThreadArchivedContext,
+  type ThreadBoard,
+  ThreadBoardContext,
   ThreadDoneDismissalsContext,
+  ThreadDoneFatesContext,
   ThreadDoneNewestContext,
   ThreadFinishKeysContext,
   ThreadReportsContext,
@@ -43,9 +48,11 @@ import {
 import { ThreadDonePages } from './thread-done-pages';
 import {
   sentOutcomeWords,
+  type ThreadDone,
   type ThreadMessageRow,
 } from './thread-message-payload';
 import { useThreadReplyParts } from './thread-reply';
+import { rowFateOf, rowFateWords } from './thread-row-fate';
 import {
   ThreadOpenContext,
   useThreadCardOpeners,
@@ -160,9 +167,8 @@ export const ThreadEventCard = memo(function ThreadEventCard({
   });
   const archive = useThreadArchive(runId);
   const unarchive = useThreadUnarchive(runId);
-  const archivedMap = useContext(ThreadArchivedContext);
-  const archived =
-    kind === 'done' && (archivedMap?.get(runId) ?? null) !== null;
+  const archivedRun = useContext(ThreadArchivedContext)?.get(runId) ?? null;
+  const archived = kind === 'done' && archivedRun !== null;
   const reports = useContext(ThreadReportsContext);
   const dismissals = useContext(ThreadDoneDismissalsContext);
   const finishKey = useContext(ThreadFinishKeysContext)?.get(runId) ?? null;
@@ -173,6 +179,7 @@ export const ThreadEventCard = memo(function ThreadEventCard({
   const identity = finished ? { ...heading, status: null } : heading;
   const reply = inReplyTo === null ? '' : plainPreview(inReplyTo);
   if (archived) {
+    const name = known?.title ?? archivedRun.title ?? identity.title;
     return (
       <div data-slot="thread-event-archived" className="opacity-70">
         <AgentEventCard
@@ -181,7 +188,7 @@ export const ThreadEventCard = memo(function ThreadEventCard({
           line={
             <p className="flex min-w-0 items-center gap-1.5 text-xs leading-5">
               <span className="min-w-0 truncate font-medium text-foreground">
-                {identity.title}
+                {name}
               </span>
               <ArchivedThreadBadge />
             </p>
@@ -189,12 +196,12 @@ export const ThreadEventCard = memo(function ThreadEventCard({
           actions={
             <ThreadCardActions
               slot="thread-event"
-              title={identity.title}
+              title={name}
               {...openers}
               secondary={
                 unarchive === null
                   ? []
-                  : [unarchiveThreadAction(identity.title, unarchive)]
+                  : [unarchiveThreadAction(name, unarchive)]
               }
             />
           }
@@ -344,12 +351,21 @@ function EarlierFinishCard({
   summary,
   at,
   seq,
+  label = 'Finished earlier',
+  detail = null,
+  hint = 'finished earlier; a newer finish is below',
 }: {
   runId: string;
   title: string;
   summary: string | null;
   at: string | null;
   seq: number;
+  /** What became of this finish, in a few words. */
+  label?: string;
+  /** What follows the label, cut before the label or the title is. */
+  detail?: string | null;
+  /** The rest of the line's tooltip, after the thread's name. */
+  hint?: string;
 }): React.JSX.Element {
   const known = useThreadIdentity(runId);
   const [open, setOpen] = useThreadFlag(
@@ -367,7 +383,7 @@ function EarlierFinishCard({
           type="button"
           data-slot="thread-event-earlier-line"
           aria-expanded={open}
-          title={`${name} finished earlier; a newer finish is below`}
+          title={`${name} ${hint}`}
           onClick={() => setOpen((current) => !current)}
           className="-mx-1 flex w-full min-w-0 items-center gap-1.5 rounded-sm px-1 text-left text-xs leading-5 transition-colors duration-fast hover:bg-muted/60 focus-outline max-sm:min-h-11">
           <Chevron
@@ -382,8 +398,15 @@ function EarlierFinishCard({
           <span
             data-slot="thread-event-earlier-label"
             className="shrink-0 text-muted-foreground">
-            Finished earlier
+            {label}
           </span>
+          {detail === null ? null : (
+            <span
+              data-slot="thread-event-earlier-detail"
+              className="min-w-0 shrink-[4] truncate text-muted-foreground">
+              {detail}
+            </span>
+          )}
           {at === null ? null : (
             <time
               dateTime={at}
@@ -395,6 +418,88 @@ function EarlierFinishCard({
       }
       text={open ? summary : null}
       data={{ 'data-run': runId }}
+    />
+  );
+}
+
+/**
+ * One thread of a Done or failure row in the manager chat, drawn from the
+ * board's live card of that thread — the record its Inbox card is drawn from:
+ * the Inbox card itself while the thread waits on the user — a decision, a
+ * failure or a plain finish — and a folded line saying what became of it once
+ * the board no longer stands behind this row.
+ */
+function BoardThreadEntry({
+  done,
+  seq,
+  at,
+  board,
+}: {
+  done: ThreadDone;
+  seq: number;
+  at: string | null;
+  board: ThreadBoard;
+}): React.JSX.Element | null {
+  const newest = useContext(ThreadDoneNewestContext);
+  const fates = useContext(ThreadDoneFatesContext);
+  const archived = useContext(ThreadArchivedContext);
+  if (!board.loaded) {
+    return null;
+  }
+  const card = board.cards.get(done.runId) ?? null;
+  const isNewest = isNewestDone(newest, done.runId, seq);
+  if (
+    isNewest &&
+    card === null &&
+    (archived?.get(done.runId) ?? null) !== null
+  ) {
+    return (
+      <ThreadEventCard
+        kind="done"
+        runId={done.runId}
+        title={done.title}
+        handle={done.handle}
+        at={at}
+        seq={seq}
+      />
+    );
+  }
+  const attention =
+    card === null
+      ? null
+      : boardAttentionOf(card, board.dismissals, board.dismissalsKnown);
+  const current =
+    card !== null &&
+    isNewest &&
+    (done.failed === true
+      ? attention === 'failed'
+      : (attention === 'decision' || attention === 'finished') &&
+        (done.finishKey === undefined || done.finishKey === card.finishKey));
+  if (current && attention !== null) {
+    return (
+      <InboxThreadCard
+        cardKey={`chat:${done.runId}:${seq}`}
+        kind={attention}
+        card={card}
+        onRetry={board.retry}
+      />
+    );
+  }
+  const words = rowFateWords(
+    rowFateOf(done, seq, isNewest, fates, card, board),
+    done,
+    card,
+  );
+  return (
+    <EarlierFinishCard
+      runId={done.runId}
+      title={done.title}
+      summary={done.summary ?? card?.report ?? null}
+      at={at}
+      seq={seq}
+      label={words.label}
+      detail={words.detail ?? null}
+      hint={words.hint}
     />
   );
 }
@@ -414,6 +519,7 @@ export function ThreadEventRow({
   const dismissals = useContext(ThreadDoneDismissalsContext);
   const finishKeys = useContext(ThreadFinishKeysContext);
   const archived = useContext(ThreadArchivedContext);
+  const board = useContext(ThreadBoardContext);
   switch (row.kind) {
     case 'received':
       return (
@@ -450,7 +556,23 @@ export function ThreadEventRow({
         />
       );
     case 'done': {
-      const shown = row.done.filter(
+      if (board !== null && seq !== undefined) {
+        return (
+          <ThreadEventStack>
+            {row.done.map((done) => (
+              <BoardThreadEntry
+                key={done.runId}
+                done={done}
+                seq={seq}
+                at={at}
+                board={board}
+              />
+            ))}
+          </ThreadEventStack>
+        );
+      }
+      const written = row.done.filter((done) => done.failed !== true);
+      const shown = written.filter(
         (done) =>
           seq === undefined ||
           drawsDoneCard(newest, dismissals, finishKeys, done.runId, seq),
@@ -458,7 +580,7 @@ export function ThreadEventRow({
       const earlier =
         seq === undefined
           ? []
-          : row.done.filter(
+          : written.filter(
               (done) =>
                 !isNewestDone(newest, done.runId, seq) &&
                 !isDoneDismissed(dismissals, done.runId, seq) &&

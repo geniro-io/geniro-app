@@ -36,6 +36,42 @@ export function finishCarriesAttention(run: RunWire): boolean {
   );
 }
 
+/** A short, stable name for one failure of a thread: the time it last stopped. */
+export function failureKeyHash(run: RunWire): string {
+  return createHash('sha256')
+    .update(JSON.stringify(['failed', run.attentionAt ?? null]))
+    .digest('hex')
+    .slice(0, FINISH_KEY_HASH_CHARS);
+}
+
+/** The user's newest message to a thread: its seq, when, and its text. */
+export interface ThreadReply {
+  seq: number;
+  at: string;
+  text: string;
+}
+
+/**
+ * The user's newest message to a thread when it was written after the outcome
+ * the thread's card shows, so that outcome no longer says what is open; null
+ * while the outcome is the newer of the two, or there is none.
+ */
+export function replyAfterOutcome(
+  run: Pick<RunWire, 'outcome'>,
+  newest: ThreadReply | null | undefined,
+): ThreadReply | null {
+  const outcome = run.outcome ?? null;
+  if (outcome === null || newest === null || newest === undefined) {
+    return null;
+  }
+  if (outcome.seq !== null) {
+    return newest.seq > outcome.seq ? newest : null;
+  }
+  return outcome.at !== null && Date.parse(newest.at) > Date.parse(outcome.at)
+    ? newest
+    : null;
+}
+
 /**
  * A short, stable name for one finish of a thread: the board's `finishKey`,
  * the finish its Done news is announced once for, and the part of a
@@ -43,13 +79,22 @@ export function finishCarriesAttention(run: RunWire): boolean {
  * names — none at all, or one its goals derive — carries the time it last
  * finished too (`attentionAt`), so a thread that runs again and finishes again
  * is a new finish even when its goals did not change, while a later row
- * written to a finished thread is not.
+ * written to a finished thread is not. A finish the user answered after its
+ * outcome (`reply`, from {@link replyAfterOutcome}) is named by that answer
+ * and the time it last finished too, so the thread's next finish is new even
+ * when its agent recorded no new outcome.
  */
-export function finishKeyHash(run: RunWire): string {
+export function finishKeyHash(
+  run: RunWire,
+  reply: ThreadReply | null = null,
+): string {
   const finish = finishKeyOf(run);
-  const basis = finishCarriesAttention(run)
-    ? JSON.stringify([finish, run.attentionAt ?? null])
-    : finish;
+  const basis =
+    reply !== null
+      ? JSON.stringify([finish, run.attentionAt ?? null, reply.seq])
+      : finishCarriesAttention(run)
+        ? JSON.stringify([finish, run.attentionAt ?? null])
+        : finish;
   return createHash('sha256')
     .update(basis)
     .digest('hex')

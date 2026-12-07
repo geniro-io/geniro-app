@@ -68,7 +68,13 @@ type Answer = Promise<RunDto[]>;
 function fakeApis(archivedAt: Record<string, string | null>) {
   const listChats = vi.fn(async ({ runId }: { runId: string }): Answer =>
     runId in archivedAt
-      ? [{ id: runId, archivedAt: archivedAt[runId] } as RunDto]
+      ? [
+          {
+            id: runId,
+            archivedAt: archivedAt[runId],
+            title: `T-${runId}`,
+          } as RunDto,
+        ]
       : [],
   );
   const listTeamRuns = vi.fn(async (): Answer => []);
@@ -90,7 +96,7 @@ async function render(
 }
 
 describe('useThreadArchived', () => {
-  it('reads each named run once, in the all scope, and answers every archivedAt together', async () => {
+  it('reads each named run once, in the all scope, and answers every archived run with its title together', async () => {
     const { apis, listChats } = fakeApis({
       a: '2026-11-20T10:00:00Z',
       b: null,
@@ -98,7 +104,10 @@ describe('useThreadArchived', () => {
     const { client } = fakeClient();
     await render(apis, client, ['a', 'b']);
 
-    expect(latest?.get('a')).toBe('2026-11-20T10:00:00Z');
+    expect(latest?.get('a')).toEqual({
+      archivedAt: '2026-11-20T10:00:00Z',
+      title: 'T-a',
+    });
     expect(latest?.get('b')).toBeNull();
     expect(listChats).toHaveBeenCalledTimes(2);
     expect(listChats).toHaveBeenCalledWith({
@@ -121,7 +130,10 @@ describe('useThreadArchived', () => {
     await render(apis, client, ['a', 'c']);
 
     expect(listChats).toHaveBeenCalledTimes(2);
-    expect(latest?.get('c')).toBe('2026-11-21T00:00:00Z');
+    expect(latest?.get('c')).toEqual({
+      archivedAt: '2026-11-21T00:00:00Z',
+      title: 'T-c',
+    });
   });
 
   it('reads nothing and answers null with no run ids or no daemon', async () => {
@@ -141,11 +153,14 @@ describe('useThreadArchived', () => {
 
     await act(async () => {
       announce([
-        { id: 'a', archivedAt: '2026-11-22T00:00:00Z' },
+        { id: 'a', archivedAt: '2026-11-22T00:00:00Z', title: 'Renamed' },
         { id: 'zzz', archivedAt: '2026-11-22T00:00:00Z' },
       ]);
     });
-    expect(latest?.get('a')).toBe('2026-11-22T00:00:00Z');
+    expect(latest?.get('a')).toEqual({
+      archivedAt: '2026-11-22T00:00:00Z',
+      title: 'Renamed',
+    });
     expect(latest?.has('zzz')).toBe(false);
 
     await act(async () => {
@@ -164,7 +179,10 @@ describe('useThreadArchived', () => {
     await act(async () => reconnect());
 
     expect(listChats).toHaveBeenCalledTimes(2);
-    expect(latest?.get('a')).toBe('2026-11-23T00:00:00Z');
+    expect(latest?.get('a')).toEqual({
+      archivedAt: '2026-11-23T00:00:00Z',
+      title: 'T-a',
+    });
   });
 
   it('drops a read that was asked before a newer announce of the same run', async () => {
@@ -189,6 +207,9 @@ describe('useThreadArchived', () => {
       release([{ id: 'a', archivedAt: null } as RunDto]);
     });
 
-    expect(latest?.get('a')).toBe('2026-11-24T00:00:00Z');
+    expect(latest?.get('a')).toEqual({
+      archivedAt: '2026-11-24T00:00:00Z',
+      title: null,
+    });
   });
 });

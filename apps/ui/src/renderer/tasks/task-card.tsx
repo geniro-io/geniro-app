@@ -3,6 +3,7 @@ import {
   Bot,
   CalendarDays,
   CircleX,
+  Flag,
   GitBranch,
   GitPullRequest,
   MessageCircleQuestion,
@@ -379,6 +380,18 @@ function OwedTag({ state }: { state: WaitState }): React.JSX.Element | null {
           hue="crimson"
           icon={<CircleX />}>
           Turn failed
+        </Tag>
+      );
+    case 'deciding':
+      return (
+        <Tag
+          data-slot="wait-mark"
+          data-wait-state={state}
+          title={WAIT_META[state].label}
+          variant="kind"
+          hue="caramel"
+          icon={<Flag />}>
+          Needs decision
         </Tag>
       );
     case 'unseen':

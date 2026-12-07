@@ -14,7 +14,7 @@ export function ErrorText({
   return (
     <p
       role="alert"
-      className={cn('text-sm text-destructive', className)}
+      className={cn('text-sm break-words text-destructive', className)}
       {...props}>
       {children}
     </p>

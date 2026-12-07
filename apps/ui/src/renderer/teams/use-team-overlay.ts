@@ -111,6 +111,8 @@ export function useTeamOverlay(
   const [error, setError] = useState<string | null>(null);
   const errorRef = useRef(error);
   errorRef.current = error;
+  /** The error a failed write showed, dropped once that write stops mattering. */
+  const writeError = useRef<string | null>(null);
   const [stale, setStale] = useState(false);
   const hashRef = useRef<string | null>(null);
   const keyRef = useRef<string | null>(null);
@@ -191,7 +193,8 @@ export function useTeamOverlay(
         if (daemonErrorCode(err) === 'TEAM_OVERLAY_CHANGED') {
           setStale(true);
         } else {
-          setError(daemonErrorDetail(err) ?? String(err));
+          writeError.current = daemonErrorDetail(err) ?? String(err);
+          setError(writeError.current);
         }
       }
       return false;
@@ -204,6 +207,11 @@ export function useTeamOverlay(
     current: () => snapshotOf(store.get()),
     changes: store.subscribe,
     save: write,
+    onFailureCleared: () => {
+      const failed = writeError.current;
+      writeError.current = null;
+      setError((shown) => (shown === failed ? null : shown));
+    },
   });
 
   const edit = useLatestCallback(

@@ -165,6 +165,36 @@ describe('useAutosave', () => {
     expect(state()).toBe('idle');
   });
 
+  it('writes a failed edit again once a record leaves it unsaved', async () => {
+    const save = vi.fn().mockResolvedValueOnce(false).mockResolvedValue(true);
+    render({ save });
+    await tick();
+    expect(state()).toBe('failed');
+
+    render({ save, snapshot: 'v2', savedSnapshot: 'v0' });
+    expect(state()).toBe('failed');
+    await tick();
+    expect(save).toHaveBeenCalledTimes(2);
+    expect(state()).toBe('saved');
+  });
+
+  it('clears a failed write once the edit it carried is undone', async () => {
+    const save = vi.fn().mockResolvedValue(false);
+    render({ save });
+    await tick();
+    expect(state()).toBe('failed');
+
+    render({ save, snapshot: 'v1' });
+    expect(state()).toBe('idle');
+    let flushed: boolean | undefined;
+    await act(async () => {
+      flushed = await latest.flush();
+    });
+    expect(flushed).toBe(true);
+    expect(save).toHaveBeenCalledTimes(1);
+    expect(state()).toBe('idle');
+  });
+
   it('keeps the outcome of a write in flight when a document is recorded during it', async () => {
     let release: (ok: boolean) => void = () => {};
     const save = vi.fn(
@@ -177,13 +207,33 @@ describe('useAutosave', () => {
     await tick();
     expect(state()).toBe('saving');
 
-    render({ save, snapshot: 'v2', savedSnapshot: 'v2' });
+    render({ save, snapshot: 'v2', savedSnapshot: 'v1b' });
     expect(state()).toBe('saving');
 
     await act(async () => {
       release(false);
     });
     expect(state()).toBe('failed');
+  });
+
+  it('drops a failed outcome when the document it carried is recorded as on disk', async () => {
+    let release: (ok: boolean) => void = () => {};
+    const save = vi.fn(
+      () =>
+        new Promise<boolean>((resolve) => {
+          release = resolve;
+        }),
+    );
+    render({ save });
+    await tick();
+
+    render({ save, snapshot: 'v2', savedSnapshot: 'v2' });
+    expect(state()).toBe('saving');
+
+    await act(async () => {
+      release(false);
+    });
+    expect(state()).toBe('idle');
   });
 
   it('flush writes immediately, without waiting out the debounce', async () => {

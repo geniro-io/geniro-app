@@ -48,6 +48,9 @@ export interface UseAutosaveOptions {
   /** Persists the document. Resolves false when the write failed (the caller
    *  owns surfacing the error text). */
   save: () => Promise<boolean>;
+  /** A failed write stopped mattering: what it carried is on disk, or the
+   *  edit was undone. The owner drops the error text it showed for it. */
+  onFailureCleared?: () => void;
   delayMs?: number;
 }
 
@@ -67,8 +70,8 @@ export interface UseAutosaveResult {
   saved: () => string | null;
   /**
    * Records what is on disk now: a load, a re-read, or a write made outside
-   * autosave. With no write in flight it supersedes the last write's outcome,
-   * so a failed write no longer reads "not saved" once its document is loaded.
+   * autosave. A failed write no longer reads "not saved" once the document on
+   * screen is the one recorded.
    */
   markSaved: (snapshot: string | null) => void;
 }
@@ -85,6 +88,7 @@ export function useAutosave({
   current,
   changes,
   save,
+  onFailureCleared,
   delayMs = AUTOSAVE_DELAY_MS,
 }: UseAutosaveOptions): UseAutosaveResult {
   const status = useOwnLiveValue<AutosaveState>('idle');
@@ -97,8 +101,22 @@ export function useAutosave({
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   // Read AFTER an await and from timers, when the values a render closed over
   // may be stale.
-  const latest = useRef({ enabled, snapshot, current, save, delayMs });
-  latest.current = { enabled, snapshot, current, save, delayMs };
+  const latest = useRef({
+    enabled,
+    snapshot,
+    current,
+    save,
+    onFailureCleared,
+    delayMs,
+  });
+  latest.current = {
+    enabled,
+    snapshot,
+    current,
+    save,
+    onFailureCleared,
+    delayMs,
+  };
 
   const now = (): string =>
     latest.current.current?.() ?? latest.current.snapshot;
@@ -106,6 +124,10 @@ export function useAutosave({
     savedRef.current !== null && now() !== savedRef.current;
 
   const publish = useLatestCallback((): void => {
+    if (phase.current === 'failed' && inFlight.current === null && !dirty()) {
+      phase.current = 'idle';
+      latest.current.onFailureCleared?.();
+    }
     status.set(
       !latest.current.enabled && dirty() && phase.current !== 'saving'
         ? 'paused'
@@ -208,9 +230,6 @@ export function useAutosave({
 
   const markSaved = useLatestCallback((next: string | null): void => {
     savedRef.current = next;
-    if (inFlight.current === null) {
-      phase.current = 'idle';
-    }
     arm();
     publish();
   }, []);

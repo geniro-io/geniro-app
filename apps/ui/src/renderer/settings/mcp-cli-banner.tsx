@@ -69,19 +69,21 @@ export function McpCliBanner({
               Only that CLI’s agents can use them until you move them.
             </span>
           </span>
-          {onOpenMigration === undefined ? (
-            <span className="text-[12.5px] text-muted-foreground">
-              Move them from Geniro on your Mac.
-            </span>
-          ) : (
-            <Button
-              type="button"
-              size="sm"
-              title="Choose which servers to move into Geniro"
-              onClick={onOpenMigration}>
-              Review and move…
-            </Button>
-          )}
+          <span className="flex shrink-0 max-sm:basis-full">
+            {onOpenMigration === undefined ? (
+              <span className="text-[12.5px] text-muted-foreground">
+                Move them from Geniro on your Mac.
+              </span>
+            ) : (
+              <Button
+                type="button"
+                size="sm"
+                title="Choose which servers to move into Geniro"
+                onClick={onOpenMigration}>
+                Review and move…
+              </Button>
+            )}
+          </span>
         </div>
       )}
       {notes.map((item) => (

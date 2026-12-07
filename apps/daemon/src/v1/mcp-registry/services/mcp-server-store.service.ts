@@ -66,6 +66,7 @@ export class McpServerStoreService {
       keyCode: 'MCP_SERVER_NAME_INVALID',
       read: readMcpServerText,
       onChange: () => this.events?.publish({ scope, reason: 'changed' }),
+      backupsGoWithFile: true,
     });
     this.stores.set(scope, files);
     return files;

@@ -1,4 +1,4 @@
-import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 import { ConflictException, NotFoundException } from '@packages/common';
@@ -483,6 +483,28 @@ describe('McpRegistryService', () => {
 
     expect(edited.approval).toBe('changed');
     expect(edited.status).toBe('not_approved');
+  });
+
+  it('takes a removed server’s backups with it, so no old text of it stays on disk', async () => {
+    const { service, store } = harness(home, []);
+    const added = await service.add(null, 'notion', NOTION);
+    await service.edit(null, 'notion', added.hash, {
+      ...NOTION,
+      headers: {
+        Authorization: { value: null, secret: true },
+        'X-Plain': { value: 'changed', secret: false },
+      },
+    });
+    const backups = join(store.root, 'global', '.backups');
+    const ofNotion = () =>
+      existsSync(backups)
+        ? readdirSync(backups).filter((name) => name.startsWith('notion.'))
+        : [];
+    expect(ofNotion().length).toBeGreaterThan(0);
+
+    await service.remove(null, 'notion');
+
+    expect(ofNotion()).toEqual([]);
   });
 
   it('removes a server with its file and its Keychain item', async () => {

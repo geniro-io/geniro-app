@@ -70,6 +70,8 @@ interface RefreshFailure {
   error: string;
   /** The grant or the client was refused: only a new sign-in helps. */
   final: boolean;
+  /** What the row says, in place of the usual words. */
+  detail?: string;
 }
 
 /** What a finished callback tells the page and the caller. */
@@ -360,9 +362,11 @@ export class McpOAuthService {
     if (failure !== undefined && failure.accessToken === tokens.accessToken) {
       return {
         final: failure.final,
-        detail: failure.final
-          ? 'The sign-in expired — sign in again'
-          : `The sign-in could not be renewed: ${failure.error}`,
+        detail:
+          failure.detail ??
+          (failure.final
+            ? 'The sign-in expired — sign in again'
+            : `The sign-in could not be renewed: ${failure.error}`),
       };
     }
     if (
@@ -425,6 +429,30 @@ export class McpOAuthService {
   /** The server answered 401 to this token: renew it before the next use. */
   markRejected(id: string, accessToken: string): void {
     this.rejected.set(id, accessToken);
+  }
+
+  /** The server refused even a renewed token: only a new sign-in helps. */
+  markRefused(id: string, accessToken: string): void {
+    this.refreshFailures.set(id, {
+      accessToken,
+      error: 'refused',
+      final: true,
+      detail: 'The server no longer accepts this sign-in — sign in again',
+    });
+    this.events.publish({ scope: scopeOfId(id), reason: 'changed' });
+  }
+
+  /** Stop a sign-in that has not come back yet: a late return to its page is refused. */
+  cancel(signInId: string): void {
+    for (const [state, pending] of this.pending) {
+      if (pending.signInId === signInId) {
+        this.pending.delete(state);
+      }
+    }
+    const record = this.signIns.get(signInId);
+    if (record !== undefined && record.state === 'waiting') {
+      this.signIns.set(signInId, { ...record, state: 'expired' });
+    }
   }
 
   /** Forget a removed server's sign-in state kept in memory. */

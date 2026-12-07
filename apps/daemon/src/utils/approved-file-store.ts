@@ -46,6 +46,8 @@ export interface ApprovedFileStoreOptions<V> {
   /** The text read and checked; `key` is the name the file is stored under. */
   read: (text: string, key: string) => ApprovedFileRead<V>;
   onChange?: (key: string) => void;
+  /** A deleted file takes its backups with it instead of leaving one more. */
+  backupsGoWithFile?: boolean;
 }
 
 /**
@@ -202,7 +204,11 @@ export class ApprovedFileStore<V> {
       if (existing === null) {
         return false;
       }
-      await this.backUp(key, existing);
+      if (this.options.backupsGoWithFile === true) {
+        await this.dropBackups(key);
+      } else {
+        await this.backUp(key, existing);
+      }
       await rm(path, { force: true });
       this.options.onChange?.(key);
       return true;
@@ -313,6 +319,16 @@ export class ApprovedFileStore<V> {
     dated.sort((a, b) => b.at - a.at || b.name.localeCompare(a.name));
     for (const { name } of dated.slice(BACKUPS_KEPT)) {
       await rm(join(dir, name), { force: true });
+    }
+  }
+
+  private async dropBackups(key: string): Promise<void> {
+    const dir = join(this.options.dir, BACKUP_DIR);
+    const names = await readdir(dir).catch(() => [] as string[]);
+    for (const name of names) {
+      if (name.startsWith(`${key}.`) && name.endsWith('.yaml')) {
+        await rm(join(dir, name), { force: true });
+      }
     }
   }
 

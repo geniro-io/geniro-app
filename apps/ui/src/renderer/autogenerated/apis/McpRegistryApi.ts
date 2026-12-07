@@ -47,6 +47,10 @@ export interface McpRegistryApiApproveMcpRegistryServerRequest {
     mcpServerApproveRequestDto: McpServerApproveRequestDto;
 }
 
+export interface McpRegistryApiCancelMcpSignInRequest {
+    signInId: string;
+}
+
 export interface McpRegistryApiCheckMcpRegistryServerRequest {
     scope: string;
     name: string;
@@ -243,6 +247,51 @@ export class McpRegistryApi extends runtime.BaseAPI {
      */
     async approveMcpRegistryServer(requestParameters: McpRegistryApiApproveMcpRegistryServerRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<McpRegistryServer> {
         const response = await this.approveMcpRegistryServerRaw(requestParameters, initOverrides);
+        return await response.value();
+    }
+
+    /**
+     * 
+     */
+    async cancelMcpSignInRaw(requestParameters: McpRegistryApiCancelMcpSignInRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<runtime.ApiResponse<McpSignInStateDto>> {
+        if (requestParameters['signInId'] == null) {
+            throw new runtime.RequiredError(
+                'signInId',
+                'Required parameter "signInId" was null or undefined when calling cancelMcpSignIn().'
+            );
+        }
+
+        const queryParameters: any = {};
+
+        const headerParameters: runtime.HTTPHeaders = {};
+
+        if (this.configuration && this.configuration.accessToken) {
+            const token = this.configuration.accessToken;
+            const tokenString = await token("bearer", []);
+
+            if (tokenString) {
+                headerParameters["Authorization"] = `Bearer ${tokenString}`;
+            }
+        }
+
+        let urlPath = `/v1/mcp-registry/sign-ins/{signInId}`;
+        urlPath = urlPath.replace(`{${"signInId"}}`, encodeURIComponent(String(requestParameters['signInId'])));
+
+        const response = await this.request({
+            path: urlPath,
+            method: 'DELETE',
+            headers: headerParameters,
+            query: queryParameters,
+        }, initOverrides);
+
+        return new runtime.JSONApiResponse(response);
+    }
+
+    /**
+     * 
+     */
+    async cancelMcpSignIn(requestParameters: McpRegistryApiCancelMcpSignInRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<McpSignInStateDto> {
+        const response = await this.cancelMcpSignInRaw(requestParameters, initOverrides);
         return await response.value();
     }
 

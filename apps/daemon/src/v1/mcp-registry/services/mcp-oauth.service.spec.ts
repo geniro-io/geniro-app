@@ -574,6 +574,58 @@ describe('McpOAuthService sign-in', () => {
     });
   });
 
+  it('refuses the late return of a cancelled sign-in, so nothing is signed in', async () => {
+    await putRemote(h, fake, 'remote-tools');
+    const { signInId, authorizeUrl } = await startSignIn(h, 'remote-tools');
+    const { code, state } = await approveInBrowser(authorizeUrl);
+
+    h.oauth.cancel(signInId);
+
+    expect(h.oauth.status(signInId).state).toBe('expired');
+    expect(await h.oauth.complete({ state, code })).toMatchObject({
+      ok: false,
+    });
+    expect(fake.seen('/token')).toEqual([]);
+    expect(bundleOf(h.keychain, 'global/remote-tools').tokens).toBeUndefined();
+  });
+
+  it('renews a sign-in the provider revoked and checks again with the new token', async () => {
+    await putRemote(h, fake, 'remote-tools');
+    await signIn(h, 'remote-tools');
+    const first = tokensOf(h, 'global/remote-tools');
+    await fetch(`${fake.url}/revoke`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/x-www-form-urlencoded' },
+      body: new URLSearchParams({ token: first.accessToken }).toString(),
+    });
+
+    expect(await h.registry.check(null, 'remote-tools')).toMatchObject({
+      status: 'ready',
+    });
+    expect(tokensOf(h, 'global/remote-tools').accessToken).not.toBe(
+      first.accessToken,
+    );
+  });
+
+  it('says to sign in again, in plain words, when a revoked sign-in cannot be renewed', async () => {
+    await putRemote(h, fake, 'remote-tools');
+    await signIn(h, 'remote-tools');
+    const first = tokensOf(h, 'global/remote-tools');
+    await fetch(`${fake.url}/revoke`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/x-www-form-urlencoded' },
+      body: new URLSearchParams({ token: first.accessToken }).toString(),
+    });
+    fake.options.refreshRefused = true;
+
+    await checkMayRefuse(h, 'remote-tools');
+
+    const server = await h.registry.get(null, 'remote-tools');
+    expect(server).toMatchObject({ status: 'needs_sign_in' });
+    expect(server.detail).toMatch(/sign in again/);
+    expect(server.detail).not.toContain('{');
+  });
+
   it('reports a sign-in as done once its return was accepted', async () => {
     await putRemote(h, fake, 'remote-tools');
     const { signInId, authorizeUrl } = await startSignIn(h, 'remote-tools');

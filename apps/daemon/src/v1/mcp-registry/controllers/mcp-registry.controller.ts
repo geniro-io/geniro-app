@@ -200,6 +200,15 @@ export class McpRegistryController {
     return this.oauth.status(signInId);
   }
 
+  /** Stop a sign-in still waiting on the browser: a late return to its page signs nothing in. */
+  @Delete('sign-ins/:signInId')
+  @ApiOperation({ operationId: 'cancelMcpSignIn' })
+  @ZodResponse({ status: 200, type: McpSignInStateDto })
+  cancelSignIn(@Param('signInId') signInId: string): McpSignInState {
+    this.oauth.cancel(signInId);
+    return this.oauth.status(signInId);
+  }
+
   @Post('servers/:scope/:name/sign-out')
   @HttpCode(200)
   @ApiOperation({ operationId: 'signOutMcpRegistryServer' })

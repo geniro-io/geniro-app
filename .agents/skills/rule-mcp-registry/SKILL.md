@@ -11,7 +11,7 @@ Geniro keeps its own list of MCP servers (`v1/mcp-registry`): global ones and ea
 ## Files
 
 - One YAML file per server: `<userData>/mcp-servers/global/<name>.mcp.yaml`, `<userData>/mcp-servers/projects/<projectId>/<name>.mcp.yaml` (`McpServerFileSchema`). The name is the file's name: lowercase letters and digits joined by single `-` or `_`, at most 32 characters, unique in its list; a project server may share a global one's name.
-- Every file has an approved copy (`.approved/`) and backups (`.backups/`, newest 20), through `ApprovedFileStore` (`apps/daemon/src/utils/approved-file-store.ts`), the same store plugins use. A server is approved only while its text equals the copy. Add and Move approve the file they write (Move approves exactly the command it showed); an Edit in Geniro or a hand edit leaves it `changed` until Review approves it.
+- Every file has an approved copy (`.approved/`) and backups (`.backups/`, newest 20; a deleted server takes its backups with it, `backupsGoWithFile`), through `ApprovedFileStore` (`apps/daemon/src/utils/approved-file-store.ts`), the same store plugins use. A server is approved only while its text equals the copy. Add and Move approve the file they write (Move approves exactly the command it showed); an Edit in Geniro or a hand edit leaves it `changed` until Review approves it.
 - A project's folder, and its servers' Keychain items, are removed when the project is deleted.
 
 ## Secrets

@@ -205,6 +205,16 @@ export class McpServerRuntime implements OnModuleInit, OnModuleDestroy {
       if (token !== undefined && !remembered) {
         this.oauth.markRejected(id, token);
       }
+      if (signIn === null) {
+        return this.state(
+          'failed',
+          'The server refused the sign-in',
+          [],
+          current,
+          inventory,
+          remembered,
+        );
+      }
     }
     if (signIn !== null) {
       return this.state(
@@ -355,8 +365,36 @@ export class McpServerRuntime implements OnModuleInit, OnModuleDestroy {
       projectId === null
         ? homedir()
         : ((await this.projects.get(projectId)).folder ?? homedir());
-    const launch = await this.launch(projectId, name, folder);
-    const inventory = await this.pool
+    let launch = await this.launch(projectId, name, folder);
+    let inventory = await this.reach(launch);
+    const refused = this.refusedToken(launch);
+    if (inventory === null && refused !== null) {
+      this.oauth.markRejected(launch.id, refused);
+      const renewed = await this.launch(projectId, name, folder).catch(
+        () => null,
+      );
+      if (renewed !== null) {
+        launch = renewed;
+        inventory = await this.reach(launch);
+        const again = this.refusedToken(launch);
+        if (inventory === null && again !== null) {
+          this.oauth.markRefused(launch.id, again);
+        }
+      }
+    }
+    if (inventory === null) {
+      this.inventories.delete(launch.id);
+    } else {
+      this.inventories.set(launch.id, { revision: launch.revision, inventory });
+    }
+    this.keepOutcome(launch.id);
+    await this.settleIfRefused(launch.id);
+    this.events.publish({ scope: projectId ?? 'global', reason: 'changed' });
+  }
+
+  /** Connect, list what the server offers and keep the lists; null when it cannot be reached. */
+  private reach(launch: McpServerLaunch): Promise<McpServerInventory | null> {
+    return this.pool
       .use(launch, async (client) => {
         const offers = client.getServerCapabilities() ?? {};
         const [tools, prompts, resources] = await Promise.all([
@@ -378,14 +416,19 @@ export class McpServerRuntime implements OnModuleInit, OnModuleDestroy {
         };
       })
       .catch(() => null);
-    if (inventory === null) {
-      this.inventories.delete(launch.id);
-    } else {
-      this.inventories.set(launch.id, { revision: launch.revision, inventory });
+  }
+
+  /** The OAuth token a launch sent when the server answered it with a 401, else null. */
+  private refusedToken(launch: McpServerLaunch): string | null {
+    const bearer = launch.remote?.headers.Authorization;
+    if (
+      bearer === undefined ||
+      !bearer.startsWith('Bearer ') ||
+      this.pool.lastOutcome(launch.id)?.unauthorized !== true
+    ) {
+      return null;
     }
-    this.keepOutcome(launch.id);
-    await this.settleIfRefused(launch.id);
-    this.events.publish({ scope: projectId ?? 'global', reason: 'changed' });
+    return bearer.slice('Bearer '.length);
   }
 
   /** The row fields this runtime owns. */

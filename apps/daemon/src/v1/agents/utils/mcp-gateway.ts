@@ -67,7 +67,8 @@ export function gatewayTurnServers(options: {
 /**
  * The transcript row a turn writes when a Geniro server does not work through
  * no choice of the user's: left out of the turn, or kept beside the CLI's own
- * copy. `mcpNotes` lets the renderer draw it with its way to the setting.
+ * copy. One line names each server once; `mcpNotes` keeps every reason for the
+ * renderer.
  */
 export function gatewayNotesRow(
   notes: readonly McpGatewayTurnNote[],
@@ -75,16 +76,20 @@ export function gatewayNotesRow(
   if (notes.length === 0) {
     return null;
   }
-  const sentences = notes.map((note) =>
-    note.copy === null
-      ? `${note.server} skipped this turn: ${note.reason}.`
-      : `${note.server} isn’t working (${note.reason}), so the CLI’s own ${note.copy} stays on.`,
-  );
+  const kept = uniqueServers(notes.filter((note) => note.copy !== null));
+  const keptSentence =
+    kept.length === 0
+      ? ''
+      : ` The CLI’s own copy stays on for ${kept.join(', ')}.`;
   return {
-    message: sentences.join(' '),
+    message: `Not working this turn: ${uniqueServers(notes).join(', ')}.${keptSentence}`,
     severity: 'warning',
     mcpNotes: notes,
   };
+}
+
+function uniqueServers(notes: readonly McpGatewayTurnNote[]): string[] {
+  return [...new Set(notes.map((note) => note.server))];
 }
 
 /** The first clause of a server's status detail, lower-cased to read inside a note's sentence. */

@@ -155,6 +155,37 @@ describe('useAutosave', () => {
     expect(state()).toBe('failed');
   });
 
+  it('clears a failed write once the document on disk is recorded', async () => {
+    const save = vi.fn().mockResolvedValue(false);
+    render({ save });
+    await tick();
+    expect(state()).toBe('failed');
+
+    render({ save, snapshot: 'v3', savedSnapshot: 'v3' });
+    expect(state()).toBe('idle');
+  });
+
+  it('keeps the outcome of a write in flight when a document is recorded during it', async () => {
+    let release: (ok: boolean) => void = () => {};
+    const save = vi.fn(
+      () =>
+        new Promise<boolean>((resolve) => {
+          release = resolve;
+        }),
+    );
+    render({ save });
+    await tick();
+    expect(state()).toBe('saving');
+
+    render({ save, snapshot: 'v2', savedSnapshot: 'v2' });
+    expect(state()).toBe('saving');
+
+    await act(async () => {
+      release(false);
+    });
+    expect(state()).toBe('failed');
+  });
+
   it('flush writes immediately, without waiting out the debounce', async () => {
     const save = vi.fn().mockResolvedValue(true);
     render({ save });

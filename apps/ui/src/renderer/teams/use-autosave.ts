@@ -65,7 +65,11 @@ export interface UseAutosaveResult {
   flush: () => Promise<boolean>;
   /** The snapshot last loaded or written; null until a document is open. */
   saved: () => string | null;
-  /** Records what is on disk now: a load, a re-read, or a write made outside autosave. */
+  /**
+   * Records what is on disk now: a load, a re-read, or a write made outside
+   * autosave. With no write in flight it supersedes the last write's outcome,
+   * so a failed write no longer reads "not saved" once its document is loaded.
+   */
   markSaved: (snapshot: string | null) => void;
 }
 
@@ -204,6 +208,9 @@ export function useAutosave({
 
   const markSaved = useLatestCallback((next: string | null): void => {
     savedRef.current = next;
+    if (inFlight.current === null) {
+      phase.current = 'idle';
+    }
     arm();
     publish();
   }, []);

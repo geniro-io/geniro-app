@@ -514,6 +514,22 @@ describe('ThreadCardLayer — the cards over the canvas', () => {
     expect(archive).toHaveBeenCalledWith('b');
   });
 
+  it('lines the open card head up as hide chat, open in chats, then archive', () => {
+    drawLayer({}, vi.fn<ThreadArchiveOf>(() => () => undefined));
+
+    const order = [
+      ...headOf('a').querySelectorAll<HTMLElement>(
+        '[data-slot="thread-head-hide-chat"], [data-slot="thread-head-open-in-chats"], [data-slot="thread-head-archive"]',
+      ),
+    ].map((button) => button.dataset.slot);
+
+    expect(order).toEqual([
+      'thread-head-hide-chat',
+      'thread-head-open-in-chats',
+      'thread-head-archive',
+    ]);
+  });
+
   it('draws no archive icon on the cards without a provider standing', () => {
     drawLayer();
 

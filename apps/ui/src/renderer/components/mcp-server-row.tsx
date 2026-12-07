@@ -104,7 +104,9 @@ export function McpServerRow({
             </RowText>
           )}
           {meta === '' ? null : (
-            <RowText className="text-[12px] text-hint">{meta}</RowText>
+            <RowText wrapOnPhone className="text-[12px] text-hint">
+              {meta}
+            </RowText>
           )}
           {server.detail === null ? null : (
             <span
@@ -120,6 +122,7 @@ export function McpServerRow({
           )}
           {checkLine === '' ? null : (
             <RowText
+              wrapOnPhone
               data-slot="mcp-server-check"
               className="text-[12px] text-hint">
               {checkLine}

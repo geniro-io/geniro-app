@@ -1656,6 +1656,7 @@ export function Chats({
     hasOlder,
     loadingOlder,
     loadingHistory,
+    restoredRunId,
     joinedRunId,
     arrivals,
     loadOlder,
@@ -5869,10 +5870,13 @@ export function Chats({
   // page — once: a later re-read, or a run row that only now names its team,
   // never takes a drawn thread back to the placeholder.
   const [drawnRunId, setDrawnRunId] = useState<string | null>(null);
+  // A thread restored from its window does not wait for the node readings: its
+  // member rings fill in when those land.
   const awaitingFirstReads =
     (activeRunId !== null && !runStateLoaded) ||
     (activeRun?.teamId !== null &&
       activeRun?.teamId !== undefined &&
+      restoredRunId !== activeRunId &&
       !nodeReadingsLoaded);
   const [measureChatColumn, chatColumn] = useElementSize<HTMLElement>();
   const touchDevice = useTouchDevice();

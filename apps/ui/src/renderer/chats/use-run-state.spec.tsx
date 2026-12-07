@@ -72,12 +72,15 @@ function harness(runId: string) {
       Promise.resolve(state(1)),
     ),
   };
+  let currentApi = api;
   let latest: RunStateDto | null = null;
   const renders: boolean[] = [];
+  const states: RunStateDto[] = [];
   function Probe({ id, nonce }: { id: string | null; nonce: number }): null {
-    const read = useRunState(api, client, id, nonce);
+    const read = useRunState(currentApi, client, id, nonce);
     latest = read.state;
     renders.push(read.loaded);
+    states.push(read.state);
     return null;
   }
   const container = document.createElement('div');
@@ -86,6 +89,10 @@ function harness(runId: string) {
     api,
     render: async (id: string | null, nonce = 0) => {
       await act(async () => root!.render(<Probe id={id} nonce={nonce} />));
+    },
+    states,
+    setApi: (next: typeof api) => {
+      currentApi = next;
     },
     state: () => latest!,
     renders,
@@ -401,6 +408,53 @@ describe('useRunState', () => {
     await h.render('r1', 1);
 
     expect(h.api.readRunState.mock.calls.length).toBe(before + 1);
+  });
+
+  it('answers a run it read before with that state in the render of the switch back to it, until its fresh read lands', async () => {
+    const h = harness('r1');
+    h.api.readRunState.mockImplementation(({ runId }: { runId: string }) =>
+      Promise.resolve(state(runId === 'r1' ? 1 : 2)),
+    );
+    await h.render('r1');
+    await h.render('r2');
+    let land: (value: RunStateDto) => void = () => undefined;
+    h.api.readRunState.mockImplementationOnce(
+      () =>
+        new Promise<RunStateDto>((resolve) => {
+          land = resolve;
+        }),
+    );
+    const before = h.states.length;
+
+    await h.render('r1');
+
+    expect(h.states[before]?.calls).toHaveLength(1);
+    expect(h.renders[before]).toBe(true);
+
+    await act(async () => {
+      land(state(3));
+    });
+    expect(h.state().calls).toHaveLength(3);
+  });
+
+  it('forgets what it read once the daemon api changes', async () => {
+    const h = harness('r1');
+    await h.render('r1');
+    await h.render('r2');
+    const next = {
+      readRunState: vi.fn(
+        (_args: { runId: string }): Promise<RunStateDto> =>
+          new Promise(() => {}),
+      ),
+    };
+    h.setApi(next);
+    await h.render('r2');
+
+    const before = h.states.length;
+    await h.render('r1');
+
+    expect(h.states[before]?.calls).toEqual([]);
+    expect(h.renders[before]).toBe(false);
   });
 
   it('answers empty for a newly opened run until its own read lands', async () => {

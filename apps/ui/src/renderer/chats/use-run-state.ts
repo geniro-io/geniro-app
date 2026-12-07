@@ -8,6 +8,7 @@ import type {
 import { useLatestCallback } from '../components/use-latest-callback';
 import type { DaemonClient, RunStatusEvent } from '../daemon-client';
 import { isArtifactToolName } from './artifact-payload';
+import { createRunCache, type RunCache } from './run-cache';
 import { isAgentToolName } from './tool-kind';
 
 /**
@@ -161,6 +162,11 @@ export function useRunState(
     answered: false,
   }));
   const [nonce, setNonce] = useState(0);
+  // The last answer of each run this hook read, kept so a run opened again answers
+  // from it in the render of the switch, before its own read lands.
+  const [answers] = useState<RunCache<RunStateDto>>(() =>
+    createRunCache<RunStateDto>(),
+  );
   const refresh = useLatestCallback(() => setNonce((n) => n + 1), []);
   const listedRef = useRef<ReadonlySet<string>>(new Set());
   // Replies that arrived after the read in flight was asked for. One to a call
@@ -177,6 +183,10 @@ export function useRunState(
   const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   useEffect(() => {
+    answers.clear();
+  }, [api, client, answers]);
+
+  useEffect(() => {
     if (api === null || runId === null) {
       setRead({ runId, state: EMPTY, answered: api === null });
       return;
@@ -187,6 +197,7 @@ export function useRunState(
       .readRunState({ runId })
       .then((state) => {
         if (!cancelled) {
+          answers.save(runId, state);
           setRead({ runId, state, answered: true });
         }
       })
@@ -252,9 +263,10 @@ export function useRunState(
   // under the new thread's name are the one place they could not be recognised
   // as stale.
   const own = read.runId === runId;
+  const kept = own || runId === null ? undefined : answers.peek(runId);
   return {
-    state: own ? read.state : EMPTY,
+    state: own ? read.state : (kept ?? EMPTY),
     refresh,
-    loaded: own && read.answered,
+    loaded: own ? read.answered : kept !== undefined,
   };
 }

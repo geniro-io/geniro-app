@@ -2725,9 +2725,22 @@ describe('Chats transcript auto-scroll', () => {
     ]);
     const { client } = makeClient();
     const container = await mount(client);
+    (Element.prototype.scrollTo as ReturnType<typeof vi.fn>).mockClear();
+
+    await clickRun(container, 'My chat');
+    expect(Element.prototype.scrollTo).toHaveBeenCalled();
+    expect(container.textContent).toContain('the newest reply');
+  });
+
+  it('keeps the reader’s place when the open chat is clicked again', async () => {
+    api.listRunItems.mockResolvedValue([
+      msg(0, 'user', 'hi'),
+      msg(1, 'assistant', 'the newest reply'),
+    ]);
+    const { client } = makeClient();
+    const container = await mount(client);
     await clickRun(container, 'My chat');
 
-    // A long transcript the user is looking at the top of.
     setScrollPosition(container, {
       scrollTop: 0,
       scrollHeight: 4000,
@@ -2735,9 +2748,8 @@ describe('Chats transcript auto-scroll', () => {
     });
     (Element.prototype.scrollTo as ReturnType<typeof vi.fn>).mockClear();
 
-    // Re-open it: the same empty-then-fill sequence every open performs.
     await clickRun(container, 'My chat');
-    expect(Element.prototype.scrollTo).toHaveBeenCalled();
+    expect(Element.prototype.scrollTo).not.toHaveBeenCalled();
     expect(container.textContent).toContain('the newest reply');
   });
 
@@ -5278,6 +5290,38 @@ describe('Chats — what the transcript says the agent is doing', () => {
 
     expect(container.textContent).toContain('running Read');
     expect(container.textContent).not.toContain('Working…');
+  });
+
+  it('draws a thread opened again from the state it last answered, not after the daemon answers its state read', async () => {
+    // REPORTED as "Loading conversation…" over every return to a chat: the
+    // first frame waited for the state read the window already had an answer for.
+    const run2: ChatRun = { ...run1, id: 'r2', title: 'Second chat' };
+    api.listChats.mockResolvedValue([run1, run2]);
+    api.listRunItems.mockResolvedValue([msg(0, 'user', 'hi')]);
+    const { client } = makeClient();
+    Object.assign(client, {
+      onUsageRecorded: () => () => undefined,
+      onSharesChanged: () => () => undefined,
+    });
+    const container = await mount(client);
+    await clickRun(container, 'My chat');
+    await clickRun(container, 'Second chat');
+
+    let answer: (state: ReturnType<typeof emptyRunState>) => void = () =>
+      undefined;
+    api.readRunState.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          answer = resolve;
+        }),
+    );
+    await clickRun(container, 'My chat');
+
+    expect(container.querySelector('[data-slot="thread-loading"]')).toBeNull();
+    expect(
+      container.querySelector('[data-slot="transcript"]')?.textContent,
+    ).toContain('hi');
+    answer(emptyRunState());
   });
 
   it('opening a RUNNING thread shows the loader, not a lone working row, until its history lands', async () => {
@@ -8307,39 +8351,24 @@ describe('Chats — opening a team run reads its whole-run lists once', () => {
     expect(api.sendChatMessage).not.toHaveBeenCalled();
   });
 
-  it('shows the placeholder over a re-opened run only while its page loads, without waiting for its state or nodes again', async () => {
+  it('keeps a re-clicked run as it is: no placeholder, and no state or node reads again', async () => {
     api.listRunItems.mockResolvedValue(FIRST_PAGE);
     const { client } = makeClient();
     const container = await openDevTeam(client);
     await flushChats();
     expect(transcriptOf(container)).toContain('brief');
-
-    // Any further ask of the run state or the nodes would hang here.
-    api.readRunState.mockImplementation(
-      () => new Promise<RunStateDto>(() => {}),
-    );
-    teamApi.listTeamRunNodes.mockImplementation(
-      () => new Promise<NodeStateDto[]>(() => {}),
-    );
-    let landPage: (items: ChatItem[]) => void = () => undefined;
-    api.listRunItems.mockImplementation(
-      () =>
-        new Promise<ChatItem[]>((resolve) => {
-          landPage = resolve;
-        }),
-    );
+    const pageReads = api.listRunItems.mock.calls.length;
+    const stateReads = api.readRunState.mock.calls.length;
+    const nodeReads = teamApi.listTeamRunNodes.mock.calls.length;
 
     await clickRun(container, 'Dev team');
-    await flushChats();
-    expect(placeholderOf(container)).not.toBeNull();
-
-    await act(async () => {
-      landPage(FIRST_PAGE);
-    });
     await flushChats();
 
     expect(placeholderOf(container)).toBeNull();
     expect(transcriptOf(container)).toContain('brief');
+    expect(api.listRunItems.mock.calls.length).toBe(pageReads);
+    expect(api.readRunState.mock.calls.length).toBe(stateReads);
+    expect(teamApi.listTeamRunNodes.mock.calls.length).toBe(nodeReads);
   });
 });
 

@@ -10,6 +10,7 @@ import {
 
 import { DEFAULT_HISTORY_PAGE_SIZE } from '../../shared/contracts';
 import {
+  type ChatHistoryDto,
   type ChatsApi,
   type ItemDto as ChatItem,
   type ListChatsScopeEnum,
@@ -44,6 +45,7 @@ import { parkedReason, settleReleasesQueue } from './follow-up-delivery';
 import { isCallRow, mergeAnchorRows } from './history-anchors';
 import type { LiveState } from './live-text';
 import { readRunById } from './read-run';
+import { createRunCache, type RunCache } from './run-cache';
 import {
   belowHorizon,
   deeper,
@@ -455,6 +457,8 @@ export interface ChatRunState {
    * because it has not arrived, not because the thread has nothing in it.
    */
   loadingHistory: boolean;
+  /** The run opened from its kept window, which draws before the daemon answers; null for a full open. */
+  restoredRunId: string | null;
   /** The open run once its room's join has settled; null before then. */
   joinedRunId: string | null;
   /** See `RunStream.arrivals`. */
@@ -687,6 +691,30 @@ export interface ChatRunState {
   deactivateRun: () => void;
 }
 
+/** A thread's transcript as it stood when it was left. */
+interface ThreadWindow {
+  items: ChatItem[];
+  anchors: ChatItem[];
+  hasOlder: boolean;
+}
+
+/** The rows of a run's root conversation after `afterSeq`, oldest first, at most `limit`. */
+function readRowsAfter(
+  api: Pick<ChatsApi, 'listRunItems'>,
+  runId: string,
+  afterSeq: number,
+  limit: number,
+): Promise<ChatHistoryDto> {
+  return api.listRunItems({
+    runId,
+    afterSeq,
+    limit,
+    take: ListRunItemsTakeEnum.Oldest,
+    probe: ListRunItemsProbeEnum.True,
+    conversation: ListRunItemsConversationEnum.Root,
+  });
+}
+
 /**
  * One chat screen's RUN lifecycle: which thread is open, what the daemon has
  * said about every thread, and the websocket that keeps both current.
@@ -769,7 +797,26 @@ export function useChatRun(scope: ChatRunScope): ChatRunState {
    * them — see {@link HISTORY_PAGE}. The transcript reads it to decide whether
    * scrolling up should fetch, and to say so while it does.
    */
-  const [hasOlder, setHasOlder] = useState(false);
+  const [hasOlder, setHasOlderState] = useState(false);
+  /** {@link hasOlder} as a ref, written in the same call, for the leave that keeps a window. */
+  const hasOlderRef = useRef(false);
+  const setHasOlder = useLatestCallback((value: boolean): void => {
+    hasOlderRef.current = value;
+    setHasOlderState(value);
+  }, []);
+  /** The windows of the threads this window left, for their return. See {@link keepWindow}. */
+  const [threadWindows] = useState<RunCache<ThreadWindow>>(() =>
+    createRunCache<ThreadWindow>(),
+  );
+  /** The run whose open completed in this window; only that run's window is kept when it is left. */
+  const openedRunIdRef = useRef<string | null>(null);
+  /** The run opened from its kept window rather than the daemon's newest page; null for a full open. */
+  const [restoredRunId, setRestoredRunId] = useState<string | null>(null);
+  useEffect(() => {
+    threadWindows.clear();
+    // Ahead of the reconnect below, which re-activates the open thread and must read it in full.
+    openedRunIdRef.current = null;
+  }, [client, chatApi, threadWindows]);
   /**
    * The newest page of the thread being opened is in flight. REPORTED as a
    * switch that "долго загружается" with nothing saying so — the pane went
@@ -1056,6 +1103,7 @@ export function useChatRun(scope: ChatRunScope): ChatRunState {
     commitArrivals,
     forgetAnchorAsks,
     itemsRef,
+    anchorsRef,
     lastSeqRef,
     reconnectAfterSeqRef,
     ingest,
@@ -2120,6 +2168,139 @@ export function useChatRun(scope: ChatRunScope): ChatRunState {
     [takeInRun, runRowOf],
   );
 
+  /**
+   * The window of the thread being left, kept for its return. Only a window
+   * that finished opening, sits at the tail and holds rows is kept: anything
+   * else is read again on the way back.
+   */
+  const keepWindow = (runId: string | null): void => {
+    if (
+      runId === null ||
+      openedRunIdRef.current !== runId ||
+      awayFromTailRef.current
+    ) {
+      return;
+    }
+    const items = itemsRef.current;
+    if (items.length === 0 || !items.every((item) => item.runId === runId)) {
+      return;
+    }
+    threadWindows.save(runId, {
+      items,
+      anchors: anchorsRef.current,
+      hasOlder: hasOlderRef.current,
+    });
+  };
+
+  /**
+   * The rows a held window has not seen, when they fit in one page. Null means
+   * the newest page must answer: more than a page arrived, or the read failed,
+   * and the full open reports a failure that persists.
+   */
+  const readDelta = async (
+    runId: string,
+    held: readonly ChatItem[],
+  ): Promise<ChatHistoryDto | null> => {
+    const newest = held[held.length - 1];
+    const pageSize = pageSizeRef.current;
+    if (newest === undefined) {
+      return null;
+    }
+    try {
+      const page = await readRowsAfter(
+        chatApi,
+        runId,
+        newest.seq,
+        pageSize + 1,
+      );
+      return page.items.length > pageSize ? null : page;
+    } catch {
+      return null;
+    }
+  };
+
+  /**
+   * What an open leaves behind once its rows are in: the replay cursor, the
+   * working state read from the run's status and its tail, and the queue's drain.
+   */
+  const settleOpen = (runId: string, rows: readonly ChatItem[]): void => {
+    reconnectAfterSeqRef.current = lastSeqRef.current;
+    // Reconnecting/switching to an in-flight run must show the working state
+    // (Stop), not an enabled Send that a second message would race into a
+    // RUN_BUSY. Derive it from the run's status + whether the replayed
+    // transcript already ended on a terminal item.
+    const run = runsRef.current.find((r) => r.id === runId);
+    workingUnknownRef.current = run === undefined ? runId : null;
+    const last = replayTail(rows);
+    const endedOnTerminal =
+      last !== undefined && settledRunStatus(last) !== null;
+    // The replay's ONE reading of its own tail — only the LAST item can say
+    // what the run is now, which is why no individual replayed row is allowed
+    // to (see `addItem`). It covers the turn that ended while the user was
+    // looking at another chat, where the row they are carrying still says
+    // running and nothing else will correct it.
+    reconcileFromTail(runId, rows);
+    if (
+      run?.status === 'running' &&
+      !sawLiveTerminalRef.current &&
+      !endedOnTerminal
+    ) {
+      setStreaming(true);
+    }
+    // NOT an `else` to the branch above, and the one case where the two
+    // both fire is exactly what that costs: a HELD run is still `running`
+    // with no terminal row, so it takes the live-row branch AND is owed its
+    // drain. Every other run answers only one of them — a settled run
+    // cannot enter the first, and a genuinely working one is refused by
+    // `queueMayDrainAfterReplay`.
+    if (queueMayDrainAfterReplay(run, last) && hasQueuedMessages(runId)) {
+      // The ONE drain decision a replay is allowed to make, and it is taken
+      // from the daemon's own run status rather than from any transcript
+      // row: the turn this chat was on finished while the user was looking
+      // at another one, so the queue is owed its send. While the run is
+      // still `running` and not HELD nothing is sent — Steer is the only
+      // way into a live turn.
+      drainQueueRef.current(runId);
+    }
+  };
+
+  /** The newest page of a thread, replacing the window: the full open. */
+  const openFromNewestPage = async (runId: string): Promise<void> => {
+    const pageSize = pageSizeRef.current;
+    const { items: history, anchors: historyAnchors } =
+      await chatApi.listRunItems({
+        runId,
+        limit: pageSize,
+        conversation: ListRunItemsConversationEnum.Root,
+      });
+    // The user may have switched runs while this fetch was in flight —
+    // a stale completion must not replay items or re-arm Stop/streaming
+    // (and cross-contaminate errors) for the CURRENTLY active run.
+    if (activeRunIdRef.current !== runId) {
+      return;
+    }
+    // A FULL page may have more behind it; a short one is the whole
+    // conversation. Asking for one more item than the page would be the
+    // other way to know, and this one costs no extra row — the worst case
+    // is one page-load that comes back empty on a thread of exactly one page.
+    // A jump that moved the reader off the tail meanwhile answered for its
+    // own window, which this page is not.
+    if (!awayFromTailRef.current) {
+      setHasOlder(history.length === pageSize);
+    }
+    history.forEach((item) => addItem(item, false));
+    // Merged, never replaced: a live row that landed during the fetch may
+    // already have asked for — and been answered — anchors this page does
+    // not carry, and its keys stay asked. `prev` was emptied at the switch,
+    // so it can only hold this thread's answers. Skipped when a jump moved
+    // the reader off the tail while the page loaded: `addItem` refused its
+    // rows, so the calls they refer to are not this window's.
+    if (!awayFromTailRef.current) {
+      commitAnchors((prev) => mergeAnchorRows(historyAnchors, prev));
+    }
+    settleOpen(runId, history);
+  };
+
   const activateRun = useLatestCallback(
     async (runId: string): Promise<void> => {
       // Before anything else: the board hands this a run whose row the sidebar
@@ -2127,9 +2308,21 @@ export function useChatRun(scope: ChatRunScope): ChatRunState {
       // and no Stop — the thread opens as "New chat" over its own transcript.
       adoptUnknownRun(runId);
       const previous = activeRunIdRef.current;
+      // Only a finished open at the tail is kept as it is. Any other re-open reads
+      // the newest page below, which is also the retry for an open that failed.
+      if (
+        previous === runId &&
+        openedRunIdRef.current === runId &&
+        !awayFromTailRef.current
+      ) {
+        return;
+      }
+      const cached = previous === runId ? undefined : threadWindows.take(runId);
       if (previous !== runId) {
+        keepWindow(previous);
         releaseRoom();
       }
+      openedRunIdRef.current = null;
       // Only on a genuine CHANGE of thread. `activateRun` is also called to
       // re-open the thread already showing (a refresh, a re-select), and
       // swapping a draft out and back through that path would hand the
@@ -2148,6 +2341,7 @@ export function useChatRun(scope: ChatRunScope): ChatRunState {
       liveTurnEndedRef.current = false;
       pendingScrollRef.current = true;
       setActiveRunId(runId);
+      setRestoredRunId(cached === undefined ? null : runId);
       commitItems([]);
       commitAnchors([]);
       commitCallRows([]);
@@ -2180,7 +2374,13 @@ export function useChatRun(scope: ChatRunScope): ChatRunState {
       setLiveText(EMPTY_LIVE_TEXT);
       setStreaming(false);
       setError(null);
-      setLoadingHistory(true);
+      if (cached === undefined) {
+        setLoadingHistory(true);
+      } else {
+        cached.items.forEach((item) => addItem(item, false));
+        commitAnchors(cached.anchors);
+        setHasOlder(cached.hasOlder);
+      }
       // Join FIRST so any live item published during the history fetch is
       // buffered through addItem; the seq de-dupe reconciles the overlap.
       //
@@ -2199,75 +2399,28 @@ export function useChatRun(scope: ChatRunScope): ChatRunState {
           return;
         }
         setJoinedRunId(runId);
-        const pageSize = pageSizeRef.current;
-        const { items: history, anchors: historyAnchors } =
-          await chatApi.listRunItems({
-            runId,
-            limit: pageSize,
-            conversation: ListRunItemsConversationEnum.Root,
-          });
-        // The user may have switched runs while this fetch was in flight —
-        // a stale completion must not replay items or re-arm Stop/streaming
-        // (and cross-contaminate errors) for the CURRENTLY active run.
+        const delta =
+          cached === undefined ? null : await readDelta(runId, cached.items);
         if (activeRunIdRef.current !== runId) {
           return;
         }
-        // A FULL page may have more behind it; a short one is the whole
-        // conversation. Asking for one more item than the page would be the
-        // other way to know, and this one costs no extra row — the worst case
-        // is one page-load that comes back empty on a thread of exactly one page.
-        // A jump that moved the reader off the tail meanwhile answered for its
-        // own window, which this page is not.
-        if (!awayFromTailRef.current) {
-          setHasOlder(history.length === pageSize);
+        if (cached !== undefined && delta !== null) {
+          delta.items.forEach((item) => addItem(item, false));
+          if (!awayFromTailRef.current) {
+            commitAnchors((prev) => mergeAnchorRows(delta.anchors, prev));
+          }
+          settleOpen(runId, mergeAnchorRows(cached.items, delta.items));
+        } else {
+          if (cached !== undefined) {
+            commitItems([]);
+            commitAnchors([]);
+            forgetAnchorAsks();
+            setLoadingHistory(true);
+          }
+          await openFromNewestPage(runId);
         }
-        history.forEach((item) => addItem(item, false));
-        // Merged, never replaced: a live row that landed during the fetch may
-        // already have asked for — and been answered — anchors this page does
-        // not carry, and its keys stay asked. `prev` was emptied at the switch,
-        // so it can only hold this thread's answers. Skipped when a jump moved
-        // the reader off the tail while the page loaded: `addItem` refused its
-        // rows, so the calls they refer to are not this window's.
-        if (!awayFromTailRef.current) {
-          commitAnchors((prev) => mergeAnchorRows(historyAnchors, prev));
-        }
-        reconnectAfterSeqRef.current = lastSeqRef.current;
-        // Reconnecting/switching to an in-flight run must show the working state
-        // (Stop), not an enabled Send that a second message would race into a
-        // RUN_BUSY. Derive it from the run's status + whether the replayed
-        // transcript already ended on a terminal item.
-        const run = runsRef.current.find((r) => r.id === runId);
-        workingUnknownRef.current = run === undefined ? runId : null;
-        const last = replayTail(history);
-        const endedOnTerminal =
-          last !== undefined && settledRunStatus(last) !== null;
-        // The replay's ONE reading of its own tail — only the LAST item can say
-        // what the run is now, which is why no individual replayed row is allowed
-        // to (see `addItem`). It covers the turn that ended while the user was
-        // looking at another chat, where the row they are carrying still says
-        // running and nothing else will correct it.
-        reconcileFromTail(runId, history);
-        if (
-          run?.status === 'running' &&
-          !sawLiveTerminalRef.current &&
-          !endedOnTerminal
-        ) {
-          setStreaming(true);
-        }
-        // NOT an `else` to the branch above, and the one case where the two
-        // both fire is exactly what that costs: a HELD run is still `running`
-        // with no terminal row, so it takes the live-row branch AND is owed its
-        // drain. Every other run answers only one of them — a settled run
-        // cannot enter the first, and a genuinely working one is refused by
-        // `queueMayDrainAfterReplay`.
-        if (queueMayDrainAfterReplay(run, last) && hasQueuedMessages(runId)) {
-          // The ONE drain decision a replay is allowed to make, and it is taken
-          // from the daemon's own run status rather than from any transcript
-          // row: the turn this chat was on finished while the user was looking
-          // at another one, so the queue is owed its send. While the run is
-          // still `running` and not HELD nothing is sent — Steer is the only
-          // way into a live turn.
-          drainQueueRef.current(runId);
+        if (activeRunIdRef.current === runId) {
+          openedRunIdRef.current = runId;
         }
       } catch (err) {
         if (activeRunIdRef.current === runId) {
@@ -2296,10 +2449,13 @@ export function useChatRun(scope: ChatRunScope): ChatRunState {
    */
   const deactivateRun = useLatestCallback((): void => {
     const previous = activeRunIdRef.current;
+    keepWindow(previous);
+    openedRunIdRef.current = null;
     releaseRoom();
     swapDraft(previous, null);
     activeRunIdRef.current = null;
     setActiveRunId(null);
+    setRestoredRunId(null);
     commitItems([]);
     commitAnchors([]);
     commitCallRows([]);
@@ -3291,14 +3447,12 @@ export function useChatRun(scope: ChatRunScope): ChatRunState {
     loadingNewerRef.current = true;
     const pageSize = pageSizeRef.current;
     try {
-      const { items: page, anchors: pageAnchors } = await chatApi.listRunItems({
+      const { items: page, anchors: pageAnchors } = await readRowsAfter(
+        chatApi,
         runId,
-        afterSeq: newest.seq,
-        limit: pageSize + 1,
-        take: ListRunItemsTakeEnum.Oldest,
-        probe: ListRunItemsProbeEnum.True,
-        conversation: ListRunItemsConversationEnum.Root,
-      });
+        newest.seq,
+        pageSize + 1,
+      );
       if (activeRunIdRef.current !== runId) {
         return false;
       }
@@ -3418,6 +3572,7 @@ export function useChatRun(scope: ChatRunScope): ChatRunState {
     hasOlder,
     loadingOlder,
     loadingHistory,
+    restoredRunId,
     joinedRunId,
     arrivals,
     loadOlder,

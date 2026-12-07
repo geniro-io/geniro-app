@@ -149,6 +149,7 @@ export function ChoiceModelSettings<T extends AgentModelChoice>({
 
   const chip = (
     <ModelSettingsSelect
+      flexible
       agentKind={agentKind}
       models={models.models}
       model={model}

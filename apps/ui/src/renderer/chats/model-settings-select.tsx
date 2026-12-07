@@ -235,6 +235,8 @@ export interface ModelSettingsSelectProps {
    * value, and its default row reads `label` instead of the CLI's default.
    */
   inherited?: InheritedModelSettings;
+  /** See `Select`'s `flexible`: the chip truncates its model name before it pushes a row's neighbour out. */
+  flexible?: boolean;
   className?: string;
 }
 
@@ -792,6 +794,7 @@ export function ModelSettingsSelect(
 ): React.JSX.Element {
   const {
     className,
+    flexible = false,
     agentKind,
     models,
     model,
@@ -910,7 +913,12 @@ export function ModelSettingsSelect(
 
   if (phone) {
     return (
-      <span data-slot="select-chip" className="relative inline-flex w-auto">
+      <span
+        data-slot="select-chip"
+        className={cn(
+          'relative inline-flex w-auto',
+          flexible && 'min-w-0 shrink',
+        )}>
         <button
           ref={triggerRef}
           type="button"
@@ -922,6 +930,7 @@ export function ModelSettingsSelect(
           className={cn(
             chipVariants({ interactive: true, tone: 'active' }),
             'max-w-full',
+            flexible && 'w-full min-w-0',
             className,
           )}
           onClick={() => setSheetOpen((current) => !current)}>
@@ -951,6 +960,7 @@ export function ModelSettingsSelect(
       aria-label="Model and its settings"
       title={title}
       className={cn('max-w-full', className)}
+      flexible={flexible}
       leadingIcon={<Sparkles />}
       // NO search at the FIRST level: it holds five rows at most, and a filter
       // over them would hide the axes it exists to make visible. The model's

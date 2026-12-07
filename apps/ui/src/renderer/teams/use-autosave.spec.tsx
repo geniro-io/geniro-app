@@ -1,8 +1,9 @@
 // @vitest-environment jsdom
-import { act } from 'react';
+import { act, useLayoutEffect, useRef } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { createLiveValue, useLiveValue } from '../components/live-value';
 import {
   AUTOSAVE_DELAY_MS,
   useAutosave,
@@ -16,9 +17,20 @@ import {
 
 let latest: UseAutosaveResult;
 
-function Harness(props: UseAutosaveOptions): React.JSX.Element {
+type HarnessProps = UseAutosaveOptions & { savedSnapshot: string | null };
+
+/** The owner's side: it records what is on disk whenever that changes. */
+function Harness({ savedSnapshot, ...props }: HarnessProps): React.JSX.Element {
   latest = useAutosave(props);
-  return <span data-testid="state">{latest.state}</span>;
+  const state = useLiveValue(latest.status);
+  const marked = useRef<string | null | undefined>(undefined);
+  useLayoutEffect(() => {
+    if (marked.current !== savedSnapshot) {
+      marked.current = savedSnapshot;
+      latest.markSaved(savedSnapshot);
+    }
+  });
+  return <span data-testid="state">{state}</span>;
 }
 
 let container: HTMLDivElement;
@@ -41,9 +53,9 @@ afterEach(() => {
  *  team with one unsaved edit — `savedSnapshot: null` must survive as null
  *  (a `??` default would swallow it and silently pass the "no baseline" test). */
 function render(
-  props: Partial<UseAutosaveOptions> & { save: () => Promise<boolean> },
+  props: Partial<HarnessProps> & { save: () => Promise<boolean> },
 ): void {
-  const options: UseAutosaveOptions = {
+  const options: HarnessProps = {
     enabled: true,
     snapshot: 'v2',
     savedSnapshot: 'v1',
@@ -295,5 +307,54 @@ describe('useAutosave', () => {
 
     render({ save, enabled: false, snapshot: 'same', savedSnapshot: 'same' });
     expect(state()).toBe('idle');
+  });
+
+  describe('an owner whose edits reach its store before they are drawn', () => {
+    it('writes them once paused, and a write redraws only what reads the status', async () => {
+      const doc = createLiveValue('v1');
+      const save = vi.fn().mockResolvedValue(true);
+      let ownerRenders = 0;
+      let owner!: UseAutosaveResult;
+      function Status(): React.JSX.Element {
+        return <span data-testid="state">{useLiveValue(owner.status)}</span>;
+      }
+      function Owner(): React.JSX.Element {
+        ownerRenders += 1;
+        owner = useAutosave({
+          enabled: true,
+          snapshot: 'v1',
+          current: doc.get,
+          changes: doc.subscribe,
+          save: async () => {
+            const ok = (await save(doc.get())) as boolean;
+            if (ok) {
+              owner.markSaved(doc.get());
+            }
+            return ok;
+          },
+        });
+        useLayoutEffect(() => {
+          owner.markSaved('v1');
+        }, []);
+        return <Status />;
+      }
+      act(() => {
+        root.render(<Owner />);
+      });
+      const before = ownerRenders;
+
+      act(() => {
+        doc.set('v2');
+      });
+      await tick();
+
+      expect(save).toHaveBeenCalledTimes(1);
+      expect(save).toHaveBeenCalledWith('v2');
+      expect(state()).toBe('saved');
+      expect(ownerRenders).toBe(before);
+
+      await tick();
+      expect(save).toHaveBeenCalledTimes(1);
+    });
   });
 });

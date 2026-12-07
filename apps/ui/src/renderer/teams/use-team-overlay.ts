@@ -5,6 +5,12 @@ import {
   type PendingTexts,
   usePendingTexts,
 } from '../components/committed-text';
+import {
+  type LiveValue,
+  useLiveValueFact,
+  useOwnLiveValue,
+} from '../components/live-value';
+import { keepIfSame } from '../components/same-read';
 import { useLatestCallback } from '../components/use-latest-callback';
 import { daemonErrorCode, daemonErrorDetail } from '../daemon-api';
 import { announceOverlaySaved } from './team-write-signals';
@@ -15,14 +21,17 @@ import {
 } from './use-autosave';
 
 export interface TeamOverlayState {
-  /** The project's overlay as edited; null until read. */
+  /** The project's overlay as edited, as of this render; null until read. */
   overlay: TeamOverlay | null;
+  /** The overlay as edited this instant, typed text committed since the last draw included. */
+  store: LiveValue<TeamOverlay | null>;
   orphans: string[];
   loading: boolean;
   error: string | null;
   /** The file changed elsewhere since it was read: edits are kept, saving holds. */
   stale: boolean;
-  save: AutosaveState;
+  /** The save state, for the one line that draws it. */
+  status: LiveValue<AutosaveState>;
   edit: (next: (current: TeamOverlay) => TeamOverlay) => void;
   /** The fields whose typed text the overlay commits before it writes or reads back. */
   pendingTexts: PendingTexts;
@@ -36,6 +45,40 @@ function snapshotOf(overlay: TeamOverlay | null): string {
   return JSON.stringify(overlay ?? null);
 }
 
+const drawnFacts = new WeakMap<TeamOverlay, string>();
+/**
+ * What the project's page draws of an overlay: all of it but the texts only
+ * their own fields draw — a member's extra instructions (beyond whether it has
+ * any) and a block's text. A commit of typed text redraws the page only when it
+ * changes one of these.
+ */
+function drawnFactsOf(overlay: TeamOverlay | null): string {
+  if (overlay === null) {
+    return '';
+  }
+  let facts = drawnFacts.get(overlay);
+  if (facts === undefined) {
+    facts = JSON.stringify({
+      ...overlay,
+      members: Object.fromEntries(
+        Object.entries(overlay.members ?? {}).map(([id, member]) => [
+          id,
+          {
+            ...member,
+            extraInstructions: (member.extraInstructions ?? '').trim() !== '',
+          },
+        ]),
+      ),
+      instructionBlocks: overlay.instructionBlocks?.map((block) => ({
+        ...block,
+        text: undefined,
+      })),
+    });
+    drawnFacts.set(overlay, facts);
+  }
+  return facts;
+}
+
 /**
  * One project's overlay of its default team: read when the project's page
  * opens, autosaved like the team, every save quoting the hash it was read at
@@ -47,12 +90,27 @@ export function useTeamOverlay(
   projectId: string | null,
   enabled: boolean,
 ): TeamOverlayState {
-  const [overlay, setOverlay] = useState<TeamOverlay | null>(null);
-  const overlayRef = useRef<TeamOverlay | null>(null);
+  const store = useOwnLiveValue<TeamOverlay | null>(null);
+  useLiveValueFact(store, drawnFactsOf);
+  const [, setLoads] = useState(0);
+  const overlay = store.get();
+  const load = (next: TeamOverlay | null): void => {
+    store.set(next);
+    setLoads((count) => count + 1);
+  };
   const [orphans, setOrphans] = useState<string[]>([]);
-  const [saved, setSaved] = useState<string | null>(null);
+  const orphansRef = useRef(orphans);
+  orphansRef.current = orphans;
+  const keepOrphans = (next: string[]): void => {
+    if (keepIfSame(orphansRef.current, next) !== orphansRef.current) {
+      orphansRef.current = next;
+      setOrphans(next);
+    }
+  };
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const errorRef = useRef(error);
+  errorRef.current = error;
   const [stale, setStale] = useState(false);
   const hashRef = useRef<string | null>(null);
   const keyRef = useRef<string | null>(null);
@@ -64,10 +122,9 @@ export function useTeamOverlay(
         slug === null || projectId === null ? null : `${slug}/${projectId}`;
       keyRef.current = key;
       if (!api || slug === null || projectId === null) {
-        overlayRef.current = null;
-        setOverlay(null);
-        setSaved(null);
-        setOrphans([]);
+        load(null);
+        autosave.markSaved(null);
+        keepOrphans([]);
         hashRef.current = null;
         return;
       }
@@ -83,10 +140,9 @@ export function useTeamOverlay(
           return;
         }
         hashRef.current = wire.hash;
-        overlayRef.current = wire.overlay;
-        setOverlay(wire.overlay);
-        setSaved(snapshotOf(wire.overlay));
-        setOrphans(wire.orphans);
+        load(wire.overlay);
+        autosave.markSaved(snapshotOf(wire.overlay));
+        keepOrphans(wire.orphans);
         setStale(false);
         setError(null);
       } catch (err) {
@@ -107,7 +163,7 @@ export function useTeamOverlay(
   }, [slug, projectId, reload]);
 
   const write = useLatestCallback(async (): Promise<boolean> => {
-    const sent = overlayRef.current;
+    const sent = store.get();
     if (!api || slug === null || projectId === null || sent === null) {
       return false;
     }
@@ -123,9 +179,11 @@ export function useTeamOverlay(
       }
       changesRef.current += 1;
       hashRef.current = wire.hash;
-      setSaved(snapshotOf(sent));
-      setOrphans(wire.orphans);
-      setError(null);
+      autosave.markSaved(snapshotOf(sent));
+      keepOrphans(wire.orphans);
+      if (errorRef.current !== null) {
+        setError(null);
+      }
       announceOverlaySaved(slug, projectId);
       return true;
     } catch (err) {
@@ -143,20 +201,19 @@ export function useTeamOverlay(
   const autosave = useAutosave({
     enabled: enabled && projectId !== null && !stale && overlay !== null,
     snapshot: snapshotOf(overlay),
-    edited: () => snapshotOf(overlayRef.current),
-    savedSnapshot: saved,
+    current: () => snapshotOf(store.get()),
+    changes: store.subscribe,
     save: write,
   });
 
   const edit = useLatestCallback(
     (next: (current: TeamOverlay) => TeamOverlay): void => {
-      const current = overlayRef.current;
+      const current = store.get();
       if (current === null) {
         return;
       }
       changesRef.current += 1;
-      overlayRef.current = next(current);
-      setOverlay(overlayRef.current);
+      store.set(next(current));
     },
     [],
   );
@@ -169,18 +226,19 @@ export function useTeamOverlay(
 
   const refresh = useLatestCallback(async (): Promise<void> => {
     pendingTexts.commitNow();
-    if (snapshotOf(overlayRef.current) === saved) {
+    if (snapshotOf(store.get()) === autosave.saved()) {
       await reload(true);
     }
-  }, [saved, reload, pendingTexts]);
+  }, [reload, pendingTexts]);
 
   return {
     overlay,
+    store,
     orphans,
     loading,
     error,
     stale,
-    save: autosave.state,
+    status: autosave.status,
     edit,
     pendingTexts,
     flush,

@@ -14,11 +14,13 @@ import { type TeamOverlayState, useTeamOverlay } from './use-team-overlay';
 let root: Root | null = null;
 let container: HTMLDivElement;
 let state: TeamOverlayState;
+let probeRenders = 0;
 const getTeamOverlay = vi.fn();
 const saveTeamOverlay = vi.fn();
 const api = { getTeamOverlay, saveTeamOverlay } as unknown as TeamsApi;
 
 function Probe(): null {
+  probeRenders += 1;
   state = useTeamOverlay(api, 'crew', 'p1', true);
   return null;
 }
@@ -91,5 +93,63 @@ describe('useTeamOverlay save signal', () => {
 
     expect(saveTeamOverlay).toHaveBeenCalledTimes(1);
     expect(overlayWrites.get()).toBe(before);
+  });
+});
+
+describe('useTeamOverlay — what a commit of typed text redraws', () => {
+  beforeEach(() => {
+    saveTeamOverlay.mockImplementation(async ({ saveTeamOverlayDto }) => ({
+      slug: 'crew',
+      projectId: 'p1',
+      overlay: saveTeamOverlayDto.overlay,
+      hash: 'h2',
+      orphans: [],
+    }));
+  });
+
+  it('writes an edit of a member’s extra instructions without redrawing its owner', async () => {
+    act(() =>
+      state.edit(() => ({
+        members: { reviewer: { extraInstructions: 'Run e2e.' } },
+      })),
+    );
+    const before = probeRenders;
+
+    act(() =>
+      state.edit(() => ({
+        members: { reviewer: { extraInstructions: 'Run e2e and lint.' } },
+      })),
+    );
+    await act(async () => {
+      await state.flush();
+    });
+
+    expect(probeRenders).toBe(before);
+    expect(saveTeamOverlay).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        saveTeamOverlayDto: expect.objectContaining({
+          overlay: {
+            members: { reviewer: { extraInstructions: 'Run e2e and lint.' } },
+          },
+        }),
+      }),
+    );
+  });
+
+  it('redraws its owner when the extra instructions become empty, which the member row shows', () => {
+    act(() =>
+      state.edit(() => ({
+        members: { reviewer: { extraInstructions: 'Run e2e.' } },
+      })),
+    );
+    const before = probeRenders;
+
+    act(() =>
+      state.edit(() => ({
+        members: { reviewer: { extraInstructions: '' } },
+      })),
+    );
+
+    expect(probeRenders).toBe(before + 1);
   });
 });

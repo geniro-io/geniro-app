@@ -1054,6 +1054,31 @@ describe('Teams — reloading after the agent edits the file', () => {
     expect(sent).toBe(true);
   });
 
+  it('shows in the open sheet the instructions an agent turn rewrote', async () => {
+    await openBuilder();
+    await selectMember('Lead');
+    await startTurn();
+    const { team } = (await getTeam({ slug: 'dev-team' })) as { team: Team };
+    getTeam.mockImplementation(async ({ slug }: { slug: string }) => ({
+      slug,
+      team: {
+        ...team,
+        members: team.members.map((member) =>
+          member.id === 'lead'
+            ? { ...member, instructions: 'Written by the agent.' }
+            : member,
+        ),
+      },
+    }));
+
+    await endTurn();
+
+    expect(
+      container.querySelector<HTMLTextAreaElement>('#member-instructions')
+        ?.value,
+    ).toBe('Written by the agent.');
+  });
+
   it('replaces the editor with what the agent wrote, and says so', async () => {
     await openBuilder();
     await startTurn();
@@ -1447,6 +1472,27 @@ describe('Teams — the members', () => {
       id: 'qa',
       instructions: 'Be thorough.',
     });
+  });
+
+  it('redraws no member row for the write after the pause, or for the health and size re-reads it starts', async () => {
+    await openBuilder();
+    await selectMember('QA');
+    await wait(2_000);
+    const field = container.querySelector<HTMLTextAreaElement>(
+      '#member-instructions',
+    );
+    await type(field, 'Be thorough.');
+    const before = memberRowRenders.count;
+
+    await wait(AUTOSAVE_DELAY_MS);
+    await wait(2_000);
+
+    expect(savedRequests()).toHaveLength(1);
+    expect(lastSaved().members[1]).toMatchObject({
+      id: 'qa',
+      instructions: 'Be thorough.',
+    });
+    expect(memberRowRenders.count).toBe(before);
   });
 
   it('writes the text typed just before Back, though the pause never came', async () => {
@@ -3236,6 +3282,7 @@ describe('Teams — a team another screen asked to open', () => {
     memberCount: 3,
     stageCount: 2,
     agentCounts: [],
+    portrait: [],
     updatedAt: '2026-10-21T10:00:00.000Z',
   };
 

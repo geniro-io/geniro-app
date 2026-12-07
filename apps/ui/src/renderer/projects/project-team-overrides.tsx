@@ -1,5 +1,5 @@
 import { ArrowUpRight, TriangleAlert } from 'lucide-react';
-import { useContext, useEffect, useRef, useState } from 'react';
+import { useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 
 import type { ProfileColor } from '../../shared/contracts';
@@ -26,7 +26,7 @@ import { useNarrowViewport } from '../components/use-narrow-viewport';
 import { type DaemonApis, describeDaemonError } from '../daemon-api';
 import { AgentPoolEditor } from '../teams/agent-pool-editor';
 import type { HeldProblem } from '../teams/held-problems';
-import { InstructionSizeCard } from '../teams/instruction-size-card';
+import { LiveInstructionSizeCard } from '../teams/live-instruction-sizes';
 import { MemberMcpRow } from '../teams/member-mcp-row';
 import { MemberMeta } from '../teams/member-meta';
 import { MemberModelGroup } from '../teams/member-model-group';
@@ -60,7 +60,10 @@ import {
   withTeamSettings,
 } from '../teams/team-overlay-doc';
 import { configDirCapabilityFrom } from '../teams/use-config-dir-capability';
-import { useInstructionSizes } from '../teams/use-instruction-sizes';
+import {
+  type InstructionDraftSource,
+  useInstructionSizes,
+} from '../teams/use-instruction-sizes';
 import { useMemberProfileSources } from '../teams/use-member-profile-sources';
 import { useNodeMcp } from '../teams/use-node-mcp';
 import { useTeamHealth } from '../teams/use-team-health';
@@ -233,14 +236,42 @@ export function ProjectTeamOverrides({
     }
   });
 
+  const overlayStore = overlayState.store;
+  const sizesDraft = useMemo<InstructionDraftSource>(
+    () => ({
+      get: () => {
+        const current = overlayStore.get();
+        return team === null || current === null
+          ? null
+          : { team: teamSnapshot(team), overlay: JSON.stringify(current) };
+      },
+      subscribe: overlayStore.subscribe,
+    }),
+    [team, overlayStore],
+  );
   const instructionSizes = useInstructionSizes(
     apis.teams,
     slug,
-    team === null ? '' : teamSnapshot(team),
+    sizesDraft,
     team !== null && overlay !== null,
-    overlay === null
-      ? null
-      : { projectId, overlaySnapshot: JSON.stringify(overlay) },
+    projectId,
+  );
+  const blockName = useLatestCallback(
+    (blockId: string): string => {
+      const block = [
+        ...(team?.instructionBlocks ?? []),
+        ...(overlayStore.get()?.instructionBlocks ?? []).map((entry) => ({
+          ...entry,
+          id: `project:${projectId}:${entry.id}`,
+        })),
+      ].find((entry) => entry.id === blockId);
+      return block?.title.trim() || blockId;
+    },
+    [team, overlayStore, projectId],
+  );
+  const overlaySizeId = useLatestCallback(
+    (blockId: string): string => `project:${projectId}:${blockId}`,
+    [projectId],
   );
 
   const patchModel = useLatestCallback(
@@ -480,20 +511,10 @@ export function ProjectTeamOverrides({
           }
           sizeLine={
             <div data-slot="member-instruction-size">
-              <InstructionSizeCard
-                size={instructionSizes.sizes?.get(selected.id) ?? null}
-                loading={instructionSizes.loading}
-                error={instructionSizes.error}
-                blockName={(blockId) => {
-                  const block = [
-                    ...(team?.instructionBlocks ?? []),
-                    ...(overlay.instructionBlocks ?? []).map((entry) => ({
-                      ...entry,
-                      id: `project:${projectId}:${entry.id}`,
-                    })),
-                  ].find((entry) => entry.id === blockId);
-                  return block?.title.trim() || blockId;
-                }}
+              <LiveInstructionSizeCard
+                sizes={instructionSizes}
+                memberId={selected.id}
+                blockName={blockName}
               />
             </div>
           }
@@ -667,9 +688,8 @@ export function ProjectTeamOverrides({
               projectName={projectName}
               overlayBlocks={overlay.instructionBlocks ?? []}
               members={members}
-              overlaySizeOf={(blockId) =>
-                instructionSizes.blocks?.get(`project:${projectId}:${blockId}`)
-              }
+              sizes={instructionSizes}
+              sizeIdOf={overlaySizeId}
               pendingTexts={overlayState.pendingTexts}
               onChange={patchBlock}
               onRemove={removeBlock}

@@ -253,7 +253,7 @@ describe('the manager chat and the Inbox draw one card per waiting thread', () =
     );
   });
 
-  it('draws a finish with nothing to decide as one line in the chat, while the Inbox keeps its card', () => {
+  it('draws a finish with nothing to decide in the chat with the Inbox Finished card and its actions', () => {
     const finished = boardCard('r-done', {
       column: 'done',
       title: 'Clear the cache',
@@ -263,19 +263,37 @@ describe('the manager chat and the Inbox draw one card per waiting thread', () =
     const board = boardOf([finished]);
 
     const chat = chatRow(board, [{ seq: 3, row: doneRow('r-done') }], 3);
+    const inbox = galleryCard(board, 'r-done');
 
-    expect(chat.querySelector('[data-slot="inbox-thread-card"]')).toBeNull();
-    expect(slotText(chat, 'thread-event-finished-line')).toContain(
+    expect(
+      chat
+        .querySelector('[data-slot="inbox-thread-card"]')
+        ?.getAttribute('data-kind'),
+    ).toBe('finished');
+    for (const name of ['inbox-card-status', 'inbox-card-what-happened']) {
+      expect(slotText(chat, name)).toBe(slotText(inbox, name));
+    }
+    expect(slotText(chat, 'inbox-card-what-happened')).toContain(
       'Cache cleared.',
     );
+    const pressable = (scope: ParentNode): string[] =>
+      [...scope.querySelectorAll('[data-actions="inbox-card"] [data-slot]')]
+        .map((el) => el.getAttribute('data-slot') ?? '')
+        .filter((slot) => /^inbox-card-(?!primary|row|apart)/.test(slot));
+    expect(pressable(chat)).toEqual(pressable(inbox));
     expect(
-      chat.querySelector('[data-slot="thread-event-finished-archive"]'),
+      chat
+        .querySelector('[data-slot="inbox-card-primary"]')
+        ?.querySelector('[data-slot="inbox-card-archive"]'),
     ).not.toBeNull();
-    expect(
-      galleryCard(board, 'r-done').querySelector(
-        '[data-slot="inbox-thread-card"]',
-      ),
-    ).not.toBeNull();
+    for (const name of [
+      'inbox-card-reply',
+      'inbox-card-open-chat',
+      'inbox-card-go',
+      'inbox-card-dismiss',
+    ]) {
+      expect(chat.querySelector(`[data-slot="${name}"]`)).not.toBeNull();
+    }
   });
 
   it('folds the chat card and drops the Inbox card once the user replied and the thread works on it', () => {
@@ -333,13 +351,18 @@ describe('the manager chat and the Inbox draw one card per waiting thread', () =
     expect(slotText(older, 'thread-event-earlier-detail')).toBe(
       'Add the comment for Sagar',
     );
-    expect(newer.querySelector('[data-slot="inbox-thread-card"]')).toBeNull();
-    expect(slotText(newer, 'thread-event-finished-line')).toContain(
+    expect(
+      newer
+        .querySelector('[data-slot="inbox-thread-card"]')
+        ?.getAttribute('data-kind'),
+    ).toBe('finished');
+    expect(slotText(newer, 'inbox-card-what-happened')).toContain(
       'mentions @sagar',
     );
-    expect(slotText(newer, 'thread-event-finished-line')).not.toContain(
-      SUMMARY,
-    );
+    expect(slotText(newer, 'inbox-card-what-happened')).not.toContain(SUMMARY);
+    expect(
+      newer.querySelector('[data-slot="inbox-card-needs-you"]'),
+    ).toBeNull();
     expect(
       inbox
         .querySelector('[data-slot="inbox-thread-card"]')
@@ -453,13 +476,12 @@ describe('the manager chat and the Inbox draw one card per waiting thread', () =
       ),
     }));
 
-    const waitingInChat = rows.filter(({ seq }) => {
-      const el = chatRow(board, rows, seq);
-      return (
-        el.querySelector('[data-slot="inbox-thread-card"]') !== null ||
-        el.querySelector('[data-slot="thread-event-finished-line"]') !== null
-      );
-    });
+    const waitingInChat = rows.filter(
+      ({ seq }) =>
+        chatRow(board, rows, seq).querySelector(
+          '[data-slot="inbox-thread-card"]',
+        ) !== null,
+    );
     const counts = attentionCountsOf(
       attentionCardsOf({
         requests: [],
@@ -501,7 +523,7 @@ describe('a manager-chat row the board no longer stands behind', () => {
     expect(box).not.toBeNull();
   });
 
-  it('archives a finished thread from its one line', () => {
+  it('archives a finished thread from its chat card', () => {
     const archive = vi.fn();
     const board = boardOf([
       boardCard('r-done', {
@@ -521,7 +543,7 @@ describe('a manager-chat row the board no longer stands behind', () => {
 
     act(() => {
       el.querySelector<HTMLButtonElement>(
-        '[data-slot="thread-event-finished-archive"]',
+        '[data-slot="inbox-card-archive"]',
       )!.click();
     });
 

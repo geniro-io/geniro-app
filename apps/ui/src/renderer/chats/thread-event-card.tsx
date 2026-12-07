@@ -422,69 +422,6 @@ function EarlierFinishCard({
   );
 }
 
-/**
- * A finished thread that needs nothing from the user, in the manager chat:
- * one line — the thread, that it finished, what it reported — with the ways
- * into it and Archive.
- */
-function FinishedLine({
-  card,
-  title,
-}: {
-  card: CommandCenterCard;
-  title: string;
-}): React.JSX.Element {
-  const runId = card.run.id;
-  const name = useThreadIdentity(runId)?.title ?? title;
-  const openers = useThreadCardOpeners(runId);
-  const archive = useThreadArchive(runId);
-  const report = plainPreview(card.report ?? '');
-  const at = card.run.lastActivityAt ?? null;
-  return (
-    <AgentEventCard
-      kind="done"
-      slot="thread-event-finished"
-      line={
-        <p
-          data-slot="thread-event-finished-line"
-          title={card.report ?? undefined}
-          className="flex min-w-0 items-center gap-1.5 text-xs leading-5">
-          <span className="min-w-0 truncate font-medium text-foreground">
-            {name}
-          </span>
-          <span className="shrink-0 text-muted-foreground">Finished</span>
-          {report === '' ? null : (
-            <span className="min-w-0 flex-1 truncate text-muted-foreground">
-              — {report}
-            </span>
-          )}
-          {at === null ? null : (
-            <time
-              dateTime={at}
-              className="ml-auto shrink-0 pl-1 text-muted-foreground tabular-nums">
-              {formatRelativeTime(at)}
-            </time>
-          )}
-        </p>
-      }
-      actions={
-        <ThreadCardActions
-          slot="thread-event-finished"
-          title={name}
-          onOpen={openers.onOpen}
-          onPopOut={openers.onPopOut}
-          onGoTo={openers.onGoTo}
-          secondary={
-            archive === null ? [] : [archiveThreadAction(name, archive)]
-          }
-          emphasis="quiet"
-        />
-      }
-      data={{ 'data-run': runId }}
-    />
-  );
-}
-
 /** What became of a thread row the board no longer stands behind, in a few words. */
 function foldedWordsOf(
   done: ThreadDone,
@@ -538,9 +475,9 @@ function foldedWordsOf(
 /**
  * One thread of a Done or failure row in the manager chat, drawn from the
  * board's live card of that thread — the record its Inbox card is drawn from:
- * the Inbox card itself while the thread waits on a decision or failed, one
- * line while it finished with nothing to decide, and a folded line saying
- * what became of it once the board no longer stands behind this row.
+ * the Inbox card itself while the thread waits on the user — a decision, a
+ * failure or a plain finish — and a folded line saying what became of it once
+ * the board no longer stands behind this row.
  */
 function BoardThreadEntry({
   done,
@@ -582,9 +519,6 @@ function BoardThreadEntry({
       ? attention === 'failed'
       : (attention === 'decision' || attention === 'finished') &&
         (done.finishKey === undefined || done.finishKey === card.finishKey));
-  if (current && attention === 'finished') {
-    return <FinishedLine card={card} title={done.title} />;
-  }
   if (current && attention !== null) {
     return (
       <InboxThreadCard

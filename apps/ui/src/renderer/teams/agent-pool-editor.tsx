@@ -24,6 +24,7 @@ import { TargetSelect } from '../chats/target-select';
 import type { PendingTexts } from '../components/committed-text';
 import { ErrorText } from '../components/error-text';
 import { McpDialogButton } from '../components/mcp-dialog-button';
+import type { CliCopy } from '../components/mcp-section';
 import { SettingRow } from '../components/setting-row';
 import { Button } from '../components/ui/button';
 import type { DaemonApis } from '../daemon-api';
@@ -94,6 +95,7 @@ export function AgentPoolEditor({
   configProfiles,
   pickFolder,
   mcpSignIn,
+  onSetCopy,
   onChange,
   pendingTexts = null,
 }: {
@@ -118,6 +120,8 @@ export function AgentPoolEditor({
   pickFolder: () => Promise<string | null>;
   /** Absent leaves every member's MCP dialog without a Sign in. */
   mcpSignIn?: PoolMcpSignIn;
+  /** Switches a member's CLI copy of a Geniro server; absent, the copy row stays locked. */
+  onSetCopy?: (copy: CliCopy, on: boolean) => void;
   /** The whole list after an edit; undefined once the last member is removed. */
   onChange: (next: TeamAgentPoolMember[] | undefined) => void;
   pendingTexts?: PendingTexts | null;
@@ -201,6 +205,7 @@ export function AgentPoolEditor({
           onMove={(by) => move(index, by)}
           onRemove={() => remove(index)}
           mcpSignIn={mcpSignIn}
+          onSetCopy={onSetCopy}
         />
       ))}
       {members.length < MAX_POOL_EXTRA_MEMBERS ? (
@@ -238,6 +243,7 @@ function PoolMemberRow({
   onMove,
   onRemove,
   mcpSignIn,
+  onSetCopy,
   pendingTexts = null,
 }: {
   number: number;
@@ -259,6 +265,7 @@ function PoolMemberRow({
   onMove: (by: -1 | 1) => void;
   onRemove: () => void;
   mcpSignIn?: PoolMcpSignIn;
+  onSetCopy?: (copy: CliCopy, on: boolean) => void;
   pendingTexts?: PendingTexts | null;
 }): React.JSX.Element {
   const configDir = member.configDir ?? null;
@@ -273,6 +280,9 @@ function PoolMemberRow({
           agent: member.agent,
           state: registryState,
           disabled: member.mcpRegistryDisabled,
+          profile: configDir,
+          connectorPrefix: allowListCapability?.accountConnectorPrefix ?? null,
+          onSetCopy,
           onSetEnabled: (id, enabled) =>
             onChange({
               ...member,

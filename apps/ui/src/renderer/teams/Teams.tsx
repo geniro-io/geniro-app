@@ -2173,6 +2173,7 @@ export function Teams({
         capabilities={capabilities}
         capabilitiesLoading={capabilitiesLoading}
         registryState={memberRegistryState}
+        onSetCopy={writeMemberCopy}
         defaultAgent={selected.agent}
         nodeApproval={selected.approval}
         nodeAutoCompactPercent={selected.autoCompactPercent}

@@ -77,14 +77,23 @@ export function gatewayNotesRow(
   }
   const sentences = notes.map((note) =>
     note.copy === null
-      ? `Geniro's ${note.server} is left out of this turn: ${note.reason}.`
-      : `Geniro's ${note.server} is not working (${note.reason}), so the CLI's own ${note.copy} stays on.`,
+      ? `${note.server} skipped this turn: ${note.reason}.`
+      : `${note.server} isn’t working (${note.reason}), so the CLI’s own ${note.copy} stays on.`,
   );
   return {
     message: sentences.join(' '),
     severity: 'warning',
     mcpNotes: notes,
   };
+}
+
+/** The first clause of a server's status detail, lower-cased to read inside a note's sentence. */
+export function noteReason(detail: string): string {
+  const [clause = ''] = detail.split(' — ');
+  return clause
+    .trim()
+    .replace(/\.$/, '')
+    .replace(/^[A-Z](?=[a-z])/, (letter) => letter.toLowerCase());
 }
 
 export const MCP_GRANT_TOOL_OPTION = 'geniro:mcp-tool';

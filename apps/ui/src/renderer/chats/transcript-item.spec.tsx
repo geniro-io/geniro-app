@@ -2543,8 +2543,7 @@ describe('TranscriptItem — a Geniro MCP server a turn could not use', () => {
     render(
       <TranscriptItem
         item={item('system', {
-          message:
-            "Geniro's linear is left out of this turn: Not signed in. Fix it in Settings → MCP servers.",
+          message: 'linear skipped this turn: not signed in.',
           severity: 'warning',
           mcpNotes: [{ server: 'linear', copy: null, reason: 'Not signed in' }],
         })}

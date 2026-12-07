@@ -3,8 +3,8 @@ import * as React from 'react';
 
 import { useNarrowViewport } from '../use-narrow-viewport';
 import { BottomSheet } from './bottom-sheet';
-import { FIELD_SURFACE } from './input';
 import { Popover } from './popover';
+import { FIELD_TRIGGER_CLASS } from './select';
 import { cn } from './utils';
 
 /** One row of a picker, at the menu item's height on a desktop and a tap target on a phone. */
@@ -70,11 +70,7 @@ export function PickerField({
         onClick={() => {
           setOpen((current) => !current);
         }}
-        className={cn(
-          FIELD_SURFACE,
-          'inline-flex h-field w-auto shrink-0 cursor-pointer items-center gap-[6px] rounded-lg px-[10px] is-hover:bg-accent aria-expanded:shadow-[inset_0_0_0_1.5px_var(--hint)] max-sm:h-[34px]',
-          className,
-        )}>
+        className={cn(FIELD_TRIGGER_CLASS, 'w-auto shrink-0', className)}>
         <Icon aria-hidden="true" className="size-[14px] shrink-0 text-hint" />
         <span className={cn('tabular-nums', placeholder && 'text-hint')}>
           {text}

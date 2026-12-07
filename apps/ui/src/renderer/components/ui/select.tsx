@@ -9,18 +9,20 @@ import { cn } from './utils';
 
 export type { MenuGroup as SelectGroup };
 
+/**
+ * A form field's trigger: 28px, radius 7, the chips tone, 12.5px, padding
+ * 0 8 0 10; open, a 1.5px inset in the hint colour. On a phone 34px at 14px.
+ * The select and the time and date fields share it.
+ */
+export const FIELD_TRIGGER_CLASS =
+  'inline-flex min-w-0 cursor-pointer items-center outline-none disabled:cursor-not-allowed h-control gap-[6px] rounded-control bg-accent pr-[8px] pl-[10px] text-[12.5px] text-foreground transition-[background-color,box-shadow] duration-fast ease-standard focus-outline aria-expanded:shadow-[inset_0_0_0_1.5px_var(--hint)] disabled:opacity-45 max-sm:h-[34px] max-sm:text-[14px]';
+
 const triggerVariants = cva(
   'inline-flex min-w-0 cursor-pointer items-center outline-none disabled:cursor-not-allowed',
   {
     variants: {
       variant: {
-        /**
-         * The sheet's select: 28px, radius 7, the chips tone, 12.5px, padding
-         * 0 8 0 10; open, a 1.5px inset in the hint colour. On a phone 34px
-         * at 14px.
-         */
-        default:
-          'h-control w-full justify-between gap-[6px] rounded-control bg-accent pr-[8px] pl-[10px] text-[12.5px] text-foreground transition-[background-color,box-shadow] duration-fast ease-standard focus-outline aria-expanded:shadow-[inset_0_0_0_1.5px_var(--hint)] disabled:opacity-45 max-sm:h-[34px] max-sm:text-[14px]',
+        default: cn(FIELD_TRIGGER_CLASS, 'w-full justify-between'),
         /** The composer footer's flat picker chip — see `chip.tsx`. */
         ghost: '',
       },

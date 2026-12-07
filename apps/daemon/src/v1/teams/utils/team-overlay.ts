@@ -132,6 +132,13 @@ function effectiveMember(member: TeamMember, overlay: TeamOverlay): TeamMember {
       out.mcpAllowed = [...own.mcpAllowed];
     }
   }
+  if (own?.mcpRegistryDisabled !== undefined) {
+    if (own.mcpRegistryDisabled.length > 0) {
+      out.mcpRegistryDisabled = [...own.mcpRegistryDisabled];
+    } else {
+      delete out.mcpRegistryDisabled;
+    }
+  }
   const extra = own?.extraInstructions?.trim();
   if (extra) {
     out.instructions = appended(member.instructions, extra);
@@ -232,6 +239,9 @@ export function overlayCounts(overlay: TeamOverlay): {
       overrides += 1;
     }
     if (member.mcpAllowed !== undefined) {
+      overrides += 1;
+    }
+    if (member.mcpRegistryDisabled !== undefined) {
       overrides += 1;
     }
     if (member.extraInstructions?.trim()) {

@@ -1,0 +1,410 @@
+import type { Client } from '@modelcontextprotocol/sdk/client/index.js';
+import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js';
+import { Injectable } from '@nestjs/common';
+
+import { gatewayServerName } from '../../../agents/utils/mcp-gateway';
+import { McpGatewayService } from '../../../mcp-registry/services/mcp-gateway.service';
+import { allTools } from '../../utils/gateway-tool-names';
+import { jsonSchemaToTypeScript } from '../json-schema-to-ts';
+import {
+  type PreparedScriptCall,
+  quotedList,
+  type ScriptCallScope,
+  type ScriptCapability,
+  type ScriptCapabilityCaller,
+  ScriptCapabilityError,
+  type ScriptCapabilityFunction,
+  type ScriptCapabilityView,
+} from '../script-capability';
+
+const NAMESPACE = 'mcp';
+
+/** What a turn is told of the servers whose CLI copy it runs without, so it does not read the switch-off as a ban. */
+function copiesOffSentence(subject: string, plural: boolean): string {
+  return `${subject} ${plural ? 'are' : 'is'} switched off on purpose in this chat`;
+}
+
+/** `execute`'s paragraph on `mcp`, naming the servers this agent is given. */
+function mcpInstructions(
+  servers: readonly string[],
+  moved: readonly string[] = [],
+): string {
+  const movedNote =
+    moved.length === 0
+      ? ''
+      : ` ${copiesOffSentence(`The CLI's own ${moved.length === 1 ? 'copy' : 'copies'} of ${quotedList(moved)}`, moved.length > 1)}: use these servers through \`mcp\`, as the user set up, not as a way around the switch-off.`;
+  return `\`mcp\` reaches the MCP servers kept in Geniro that this agent is given${servers.length === 0 ? '' : `: ${quotedList(servers)}`}.${movedNote} Their tools are in no list of yours, so a request about one of these services goes through \`mcp\`: \`mcp.describe(server)\` lists a server's tools, \`mcp.describe(server, tool)\` one tool's input type, and \`mcp.<server>.<tool>(input)\` calls one (\`mcp.call(server, tool, input)\` when the tool's name is not a plain identifier). A tool call is held to this chat's approval rule like any Geniro call; \`mcp.<server>.prompts.list()\` / \`.get(name, args)\` and \`mcp.<server>.resources.list()\` / \`.read(uri)\` / \`.templates()\` only read.`;
+}
+
+/**
+ * What a gateway server tells the CLI about itself: that it stands in for the
+ * CLI's own copies switched off in this chat, and — tools hidden (code mode) —
+ * where its tools are reached instead. Null when there is nothing to say.
+ */
+export function gatewayServerInstructions(
+  server: string,
+  copiesOff: readonly string[],
+  toolsHidden: boolean,
+): string | null {
+  const sentences = [
+    ...(copiesOff.length === 0
+      ? []
+      : [
+          `${copiesOffSentence(`The CLI's own ${quotedList(copiesOff)} ${copiesOff.length === 1 ? 'server' : 'servers'}`, copiesOff.length > 1)}: this is the same server, kept in Geniro, and using it here is what the user set up, not a way around the switch-off.`,
+        ]),
+    ...(toolsHidden
+      ? [
+          `In this chat ${server}'s tools are reached through Geniro's \`execute\` tool: \`mcp.describe('${server}')\` lists them, \`mcp.${server}.<tool>(input)\` calls one.`,
+        ]
+      : []),
+  ];
+  return sentences.length === 0 ? null : sentences.join(' ');
+}
+
+type Work = (client: Client) => Promise<unknown>;
+
+/**
+ * Code mode's `mcp` namespace: the registry servers this member's turn was
+ * offered (`McpGatewayService`), reached through Geniro's own clients — the
+ * same servers the CLI is given as `geniro_<name>`. A tool call's row is
+ * named `mcp__geniro_<name>__<tool>`, as the CLI names it.
+ */
+@Injectable()
+export class McpCapability implements ScriptCapability {
+  readonly namespace = NAMESPACE;
+  readonly functions: ReadonlyMap<string, ScriptCapabilityFunction>;
+
+  constructor(private readonly gateway: McpGatewayService) {
+    this.functions = this.shared({ runId: '', memberId: '' }, []);
+  }
+
+  instructions(caller?: ScriptCapabilityCaller): string {
+    if (caller === undefined) {
+      return mcpInstructions([]);
+    }
+    return mcpInstructions(
+      this.gateway.offeredNames(caller.runId, caller.memberId),
+      [...this.gateway.copiesOff(caller.runId, caller.memberId).keys()].sort(),
+    );
+  }
+
+  offered(context?: ScriptCapabilityCaller): boolean {
+    return (
+      context !== undefined &&
+      this.gateway.offeredNames(context.runId, context.memberId).length > 0
+    );
+  }
+
+  forScript(caller: ScriptCapabilityCaller): ScriptCapabilityView | null {
+    const servers = this.gateway.offeredNames(caller.runId, caller.memberId);
+    if (servers.length === 0) {
+      return null;
+    }
+    const functions = new Map(this.shared(caller, servers));
+    for (const server of servers) {
+      for (const [name, fn] of this.perServer(caller, server)) {
+        functions.set(`${server}.${name}`, fn);
+      }
+    }
+    return { functions, setup: setupScript(servers) };
+  }
+
+  /** `describe` and `call`, for every script. */
+  private shared(
+    caller: ScriptCapabilityCaller,
+    servers: readonly string[],
+  ): Map<string, ScriptCapabilityFunction> {
+    return new Map<string, ScriptCapabilityFunction>([
+      [
+        'describe',
+        {
+          signature:
+            'mcp.describe(server?: string, tool?: string): Promise<string>',
+          summary:
+            "names this agent's Geniro MCP servers, a server's tools, or one tool's input type",
+          description:
+            'With no argument: the server names. With a server: its tools, one per line. With a tool too: its input as a TypeScript type.',
+          prepare: (args) => {
+            const [server, tool] = args;
+            if (server === undefined) {
+              return this.local('describe', {}, () => servers.join('\n'));
+            }
+            const name = this.serverArg(servers, server);
+            const asked = tool === undefined ? null : stringArg('tool', tool);
+            return this.read(
+              caller,
+              name,
+              'describe',
+              asked === null ? {} : { tool: asked },
+              async (client) => {
+                const tools = await allTools(client);
+                if (asked === null) {
+                  return tools
+                    .map(
+                      (entry) =>
+                        `${entry.name} — ${(entry.description ?? '').split('\n')[0] ?? ''}`,
+                    )
+                    .join('\n');
+                }
+                const found = tools.find((entry) => entry.name === asked);
+                if (found === undefined) {
+                  throw new ScriptCapabilityError(
+                    `${name} has no tool ${asked}`,
+                  );
+                }
+                return `mcp.${name}.${asked}(input: ${jsonSchemaToTypeScript(found.inputSchema)})\n${found.description ?? ''}`;
+              },
+            );
+          },
+        },
+      ],
+      [
+        'call',
+        {
+          signature:
+            'mcp.call(server: string, tool: string, input?: object): Promise<unknown>',
+          summary: "calls one of a Geniro MCP server's tools",
+          description:
+            "The same as mcp.<server>.<tool>(input), for a tool whose name is not a plain identifier. Answers the tool's structured result, or its text.",
+          prepare: (args) =>
+            this.toolCall(
+              caller,
+              this.serverArg(servers, args[0]),
+              stringArg('tool', args[1]),
+              args[2],
+            ),
+        },
+      ],
+    ]);
+  }
+
+  private perServer(
+    caller: ScriptCapabilityCaller,
+    server: string,
+  ): [string, ScriptCapabilityFunction][] {
+    const fn = (
+      name: string,
+      signature: string,
+      summary: string,
+      prepare: (args: readonly unknown[]) => PreparedScriptCall,
+    ): [string, ScriptCapabilityFunction] => [
+      name,
+      { signature, summary, description: summary, prepare },
+    ];
+    return [
+      fn(
+        'prompts.list',
+        `mcp.${server}.prompts.list(): Promise<unknown>`,
+        `lists ${server}'s prompts`,
+        () =>
+          this.read(caller, server, 'prompts.list', {}, (client) =>
+            client.listPrompts(),
+          ),
+      ),
+      fn(
+        'prompts.get',
+        `mcp.${server}.prompts.get(name: string, args?: object): Promise<unknown>`,
+        `fills one of ${server}'s prompts`,
+        (args) => {
+          const name = stringArg('name', args[0]);
+          const values = recordArg('args', args[1]);
+          return this.read(
+            caller,
+            server,
+            'prompts.get',
+            { name, arguments: values },
+            (client) =>
+              client.getPrompt({ name, arguments: stringValues(values) }),
+          );
+        },
+      ),
+      fn(
+        'resources.list',
+        `mcp.${server}.resources.list(): Promise<unknown>`,
+        `lists ${server}'s resources`,
+        () =>
+          this.read(caller, server, 'resources.list', {}, (client) =>
+            client.listResources(),
+          ),
+      ),
+      fn(
+        'resources.read',
+        `mcp.${server}.resources.read(uri: string): Promise<unknown>`,
+        `reads one of ${server}'s resources`,
+        (args) => {
+          const uri = stringArg('uri', args[0]);
+          return this.read(
+            caller,
+            server,
+            'resources.read',
+            { uri },
+            (client) => client.readResource({ uri }),
+          );
+        },
+      ),
+      fn(
+        'resources.templates',
+        `mcp.${server}.resources.templates(): Promise<unknown>`,
+        `lists ${server}'s resource templates`,
+        () =>
+          this.read(caller, server, 'resources.templates', {}, (client) =>
+            client.listResourceTemplates(),
+          ),
+      ),
+    ];
+  }
+
+  private toolCall(
+    caller: ScriptCapabilityCaller,
+    server: string,
+    tool: string,
+    input: unknown,
+  ): PreparedScriptCall {
+    const args = recordArg('input', input);
+    const toolName = `mcp__${gatewayServerName(server)}__${tool}`;
+    return {
+      row: { name: toolName, input: args },
+      approval: { toolName, input: args },
+      run: (scope) =>
+        this.on(caller, server, scope, async (client) =>
+          toolValue(
+            (await client.callTool({ name: tool, arguments: args }, undefined, {
+              signal: scope.signal,
+            })) as CallToolResult,
+          ),
+        ),
+    };
+  }
+
+  /** A read: no card in any mode (D15). */
+  private read(
+    caller: ScriptCapabilityCaller,
+    server: string,
+    action: string,
+    input: Record<string, unknown>,
+    work: Work,
+  ): PreparedScriptCall {
+    return {
+      row: { name: `mcp__${gatewayServerName(server)}__${action}`, input },
+      run: (scope) => this.on(caller, server, scope, work),
+    };
+  }
+
+  private local(
+    action: string,
+    input: Record<string, unknown>,
+    answer: () => unknown,
+  ): PreparedScriptCall {
+    return {
+      row: { name: `mcp.${action}`, input },
+      run: () => Promise.resolve(answer()),
+    };
+  }
+
+  private async on(
+    caller: ScriptCapabilityCaller,
+    server: string,
+    scope: ScriptCallScope,
+    work: Work,
+  ): Promise<unknown> {
+    let served: { value: unknown } | null;
+    try {
+      served = await this.gateway.use(
+        caller.runId,
+        caller.memberId,
+        server,
+        work,
+      );
+    } catch (err) {
+      if (err instanceof ScriptCapabilityError) {
+        throw err;
+      }
+      throw new ScriptCapabilityError(
+        `${server}: ${err instanceof Error ? err.message : String(err)}`,
+      );
+    }
+    if (served === null) {
+      throw new ScriptCapabilityError(`${server} is not offered to this agent`);
+    }
+    scope.charge(Buffer.byteLength(JSON.stringify(served.value) ?? ''));
+    return served.value;
+  }
+
+  private serverArg(servers: readonly string[], value: unknown): string {
+    const name = stringArg('server', value);
+    if (!servers.includes(name)) {
+      throw new ScriptCapabilityError(
+        `${name} is not one of this agent's Geniro MCP servers: ${servers.join(', ')}`,
+      );
+    }
+    return name;
+  }
+}
+
+/** What a script gets back from a tool: its structured result, else its text; an error result throws. */
+function toolValue(result: CallToolResult): unknown {
+  const text = result.content
+    .map((part) => (part.type === 'text' ? part.text : `[${part.type}]`))
+    .join('\n');
+  if (result.isError === true) {
+    throw new ScriptCapabilityError(text || 'the tool failed');
+  }
+  return result.structuredContent ?? text;
+}
+
+function stringArg(name: string, value: unknown): string {
+  if (typeof value !== 'string' || value === '') {
+    throw new ScriptCapabilityError(`${name} must be a non-empty string`);
+  }
+  return value;
+}
+
+function recordArg(name: string, value: unknown): Record<string, unknown> {
+  if (value === undefined || value === null) {
+    return {};
+  }
+  if (typeof value !== 'object' || Array.isArray(value)) {
+    throw new ScriptCapabilityError(`${name} must be an object`);
+  }
+  return value as Record<string, unknown>;
+}
+
+function stringValues(values: Record<string, unknown>): Record<string, string> {
+  return Object.fromEntries(
+    Object.entries(values).map(([key, value]) => [
+      key,
+      typeof value === 'string' ? value : JSON.stringify(value),
+    ]),
+  );
+}
+
+/**
+ * Nests the dotted functions (`linear.prompts.list`) into objects, and makes
+ * every other key of a server's object one of its tools.
+ */
+function setupScript(servers: readonly string[]): string {
+  return `(() => {
+  const ns = globalThis[${JSON.stringify(NAMESPACE)}];
+  for (const key of Object.keys(ns)) {
+    if (!key.includes('.')) continue;
+    const parts = key.split('.');
+    let node = ns;
+    for (const part of parts.slice(0, -1)) {
+      if (typeof node[part] !== 'object' || node[part] === null) node[part] = {};
+      node = node[part];
+    }
+    node[parts[parts.length - 1]] = ns[key];
+    delete ns[key];
+  }
+  for (const server of ${JSON.stringify(servers)}) {
+    if (server === 'call' || server === 'describe') continue;
+    const own = typeof ns[server] === 'object' && ns[server] !== null ? ns[server] : {};
+    ns[server] = new Proxy(own, {
+      get: (target, key) =>
+        key in target || typeof key === 'symbol' || key === 'then'
+          ? target[key]
+          : (input) => ns.call(server, String(key), input),
+    });
+  }
+})();`;
+}

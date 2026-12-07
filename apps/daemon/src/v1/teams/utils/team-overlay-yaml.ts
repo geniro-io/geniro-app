@@ -63,6 +63,9 @@ export function compactTeamOverlay(overlay: TeamOverlay): TeamOverlay {
       if (member.mcpAllowed !== undefined) {
         kept.mcpAllowed = member.mcpAllowed;
       }
+      if (member.mcpRegistryDisabled !== undefined) {
+        kept.mcpRegistryDisabled = member.mcpRegistryDisabled;
+      }
       return Object.keys(kept).length > 0 ? [[id, kept]] : [];
     }),
   );

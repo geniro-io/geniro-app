@@ -133,6 +133,9 @@ vi.mock('./daemon-client', () => ({
     onReconnect(): () => void {
       return () => {};
     }
+    onMcpRegistryChanged(): () => void {
+      return () => {};
+    }
     onMemoryChanged(): () => void {
       return () => {};
     }
@@ -1351,6 +1354,194 @@ describe('App — the Geniro guide', () => {
 
       expect(createPracticeFolder).toHaveBeenCalledOnce();
       expect(daemon.threads()).toBe(3);
+    });
+  });
+
+  describe('the MCP migration popup', () => {
+    const popup = (): boolean =>
+      document.body.textContent?.includes('Move your MCP servers to Geniro') ??
+      false;
+    const settled: Partial<Settings> = {
+      featureGuideShown: true,
+      lastChatTarget: 'claude',
+      practice: { ...DEFAULT_SETTINGS.practice, offerShown: true },
+      mcpMigrationOffered: false,
+    };
+    const aServer = {
+      key: 'k-linear',
+      name: 'linear',
+      kind: 'remote',
+      target: 'https://mcp.linear.app/mcp',
+      signIn: 'oauth',
+      secretCount: 0,
+      sources: [
+        {
+          cli: 'claude',
+          profile: null,
+          profileName: null,
+          scope: 'user',
+          folder: null,
+          name: 'linear',
+          file: null,
+          moved: false,
+          id: 'src-1',
+          ticked: true,
+        },
+      ],
+      destination: 'global',
+      folder: null,
+      projectId: null,
+      projectName: null,
+      blocked: null,
+      keyInDefinition: false,
+      nameTaken: false,
+      inGeniro: null,
+      renamedFrom: null,
+    };
+
+    /** A daemon whose CLIs hold these servers; records what discovery was asked. */
+    function daemonWith(servers: unknown[]): { asked: () => number } {
+      let asked = 0;
+      vi.stubGlobal('fetch', (input: string | URL | Request) => {
+        const url = String(input);
+        const json = (body: unknown): Promise<Response> =>
+          Promise.resolve(
+            new Response(JSON.stringify(body), {
+              headers: { 'Content-Type': 'application/json' },
+            }),
+          );
+        if (url.includes('/v1/mcp-registry/discovered')) {
+          asked += 1;
+          return json({ servers, unreadable: [] });
+        }
+        if (url.includes('/v1/mcp-registry/servers')) {
+          return json({ servers: [], projectDisabled: [] });
+        }
+        if (url.endsWith('/v1/teams') || url.endsWith('/v1/groups')) {
+          return json([]);
+        }
+        return Promise.reject(new Error('no daemon in this spec'));
+      });
+      onTestFinished(() => {
+        vi.unstubAllGlobals();
+      });
+      return { asked: () => asked };
+    }
+
+    function bootReady(
+      settings: Partial<Settings>,
+      overrides: Overrides = {},
+      remote = false,
+    ): Promise<void> {
+      return boot(
+        settings,
+        { ensureDaemon: () => Promise.resolve(HANDLE), ...overrides },
+        remote,
+      );
+    }
+
+    it('opens once after the update when the CLIs hold a server to move', async () => {
+      daemonWith([aServer]);
+      await bootReady(settled);
+      await flush();
+      await flush();
+
+      expect(popup()).toBe(true);
+    });
+
+    it('opens after the guide while the practice offer is unanswered, and the offer waits until it closes', async () => {
+      daemonWith([aServer]);
+      const offer = (): HTMLElement | null =>
+        container.querySelector<HTMLElement>('[data-slot="practice-offer"]');
+      await bootReady({
+        ...settled,
+        featureGuideShown: false,
+        practice: {
+          ...DEFAULT_SETTINGS.practice,
+          offerShown: false,
+          startedAt: null,
+        },
+      });
+      await flush();
+      expect(popup()).toBe(false);
+      const closeGuide = [...document.querySelectorAll('button')].find(
+        (button) => button.textContent?.trim() === 'Close guide',
+      );
+      expect(closeGuide).toBeDefined();
+
+      await act(async () => {
+        closeGuide?.click();
+      });
+      await flush();
+      await flush();
+
+      expect(popup()).toBe(true);
+      expect(offer()).toBeNull();
+
+      const notNow = [...document.querySelectorAll('button')].find(
+        (button) => button.textContent?.trim() === 'Not now',
+      );
+      await act(async () => {
+        notNow?.click();
+      });
+      await flush();
+      await flush();
+
+      expect(popup()).toBe(false);
+      expect(offer()).not.toBeNull();
+    });
+
+    it('stays shut once it has been offered', async () => {
+      const daemon = daemonWith([aServer]);
+      await bootReady({ ...settled, mcpMigrationOffered: true });
+      await flush();
+
+      expect(popup()).toBe(false);
+      expect(daemon.asked()).toBe(0);
+    });
+
+    it('stays shut when there is nothing to move', async () => {
+      const daemon = daemonWith([]);
+      await bootReady(settled);
+      await flush();
+      await flush();
+
+      expect(daemon.asked()).toBeGreaterThan(0);
+      expect(popup()).toBe(false);
+    });
+
+    it('stays shut on a paired phone', async () => {
+      const daemon = daemonWith([aServer]);
+      await bootReady(settled, {}, true);
+      await flush();
+
+      expect(popup()).toBe(false);
+      expect(daemon.asked()).toBe(0);
+    });
+
+    it('records mcpMigrationOffered when Not now closes it', async () => {
+      daemonWith([aServer]);
+      const writes: Partial<Settings>[] = [];
+      await bootReady(settled, {
+        updateSettings: (patch) => {
+          writes.push(patch);
+          return Promise.resolve(DEFAULT_SETTINGS);
+        },
+      });
+      await flush();
+      await flush();
+      const notNow = [...document.querySelectorAll('button')].find(
+        (button) => button.textContent?.trim() === 'Not now',
+      );
+      expect(notNow).toBeDefined();
+
+      await act(async () => {
+        notNow?.click();
+      });
+      await flush();
+
+      expect(writes).toContainEqual({ mcpMigrationOffered: true });
+      expect(popup()).toBe(false);
     });
   });
 });

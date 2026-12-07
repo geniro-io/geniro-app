@@ -448,12 +448,35 @@ export function stripLineNumbers(text: string): string {
  * output.
  */
 export function formatToolName(toolName: string): string {
-  const parsed = /^mcp__(.+?)__(.+)$/.exec(toolName);
-  if (!parsed) {
+  const parts = mcpToolParts(toolName);
+  if (parts === null) {
     return toolName;
   }
-  const [, server = '', tool = ''] = parsed;
   const capitalize = (text: string): string =>
     text.length > 0 ? `${text.charAt(0).toUpperCase()}${text.slice(1)}` : text;
-  return `${capitalize(server)}: ${capitalize(tool.replace(/_/g, ' '))}`;
+  return `${capitalize(parts.server)}: ${capitalize(parts.tool.replace(/_/g, ' '))}`;
+}
+
+/**
+ * The server and the tool an MCP tool name carries, or null for any other name.
+ *
+ * A Geniro server reaches the agent as `geniro_<name>`, so its tools read
+ * `mcp__geniro_<name>__<tool>`: the server is `<name>`, marked `gateway`.
+ * Geniro's own host tools (`mcp__geniro-<8 hex>__…`) are no gateway name.
+ *
+ * TWIN: `parseGatewayToolName` in apps/daemon/src/v1/agents/utils/mcp-gateway.ts.
+ */
+export function mcpToolParts(
+  toolName: string,
+): { server: string; tool: string; gateway: boolean } | null {
+  const gateway = /^mcp__geniro_([a-z0-9]+(?:[-_][a-z0-9]+)*?)__(.+)$/.exec(
+    toolName,
+  );
+  if (gateway) {
+    return { server: gateway[1] ?? '', tool: gateway[2] ?? '', gateway: true };
+  }
+  const parsed = /^mcp__(.+?)__(.+)$/.exec(toolName);
+  return parsed === null
+    ? null
+    : { server: parsed[1] ?? '', tool: parsed[2] ?? '', gateway: false };
 }

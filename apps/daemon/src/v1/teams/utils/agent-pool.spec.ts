@@ -115,6 +115,24 @@ describe('poolMemberNode', () => {
     expect(poolMemberNode(node, 3)).not.toHaveProperty('mcpDisabled');
   });
 
+  it('a member runs without its OWN registry switches, never member 1’s', () => {
+    const node: TeamMember = {
+      ...pooled(),
+      mcpRegistryDisabled: ['global/codegraph'],
+      pool: [
+        { agent: 'claude', mcpRegistryDisabled: ['global/notes'] },
+        { agent: 'codex' },
+      ],
+    };
+    expect(poolMemberNode(node, 1)?.mcpRegistryDisabled).toEqual([
+      'global/codegraph',
+    ]);
+    expect(poolMemberNode(node, 2)?.mcpRegistryDisabled).toEqual([
+      'global/notes',
+    ]);
+    expect(poolMemberNode(node, 3)).not.toHaveProperty('mcpRegistryDisabled');
+  });
+
   it('a pool member runs its own approval mode, else the team member’s', () => {
     const node: TeamMember = {
       ...pooled(),

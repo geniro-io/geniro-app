@@ -2,9 +2,34 @@ import { describe, expect, it } from 'vitest';
 
 import {
   checkDraft,
+  editEnvRow,
   EMPTY_DRAFT,
+  type EnvDraft,
+  headerValueOf,
   type McpServerDraft,
 } from './mcp-server-draft';
+
+describe('headerValueOf', () => {
+  it('gives a bare key in Authorization the Bearer scheme, and leaves every other value as typed', () => {
+    expect(headerValueOf(' authorization ', ' sk-0123 ')).toBe(
+      'Bearer sk-0123',
+    );
+    expect(headerValueOf('Authorization', 'Token sk-0123')).toBe(
+      'Token sk-0123',
+    );
+    expect(headerValueOf('X-Api-Key', 'sk-0123')).toBe('sk-0123');
+  });
+
+  it('sends a bare key typed in Add server as a Bearer Authorization header', () => {
+    const { body } = checkDraft(
+      remote({ signIn: 'key', headerValue: 'sk-0123' }),
+      NO_NAMES,
+    );
+    expect(body).toMatchObject({
+      headers: { Authorization: { value: 'Bearer sk-0123', secret: true } },
+    });
+  });
+});
 
 const NO_NAMES: ReadonlySet<string> = new Set();
 
@@ -28,6 +53,52 @@ function command(overrides: Partial<McpServerDraft>): McpServerDraft {
     ...overrides,
   };
 }
+
+describe('editEnvRow — Secret follows a key-like name', () => {
+  const blank: EnvDraft = {
+    id: 1,
+    name: '',
+    value: '',
+    secret: false,
+    secretTouched: false,
+  };
+
+  it('ticks Secret for a name that looks like a key as it is typed, and unticks it when the name stops looking like one', () => {
+    let row = blank;
+    for (const name of ['G', 'GI', 'GITHUB_TOKEN']) {
+      row = editEnvRow(row, { name });
+    }
+    expect(row.secret).toBe(true);
+    expect(editEnvRow(row, { name: 'GITHUB_TOK' }).secret).toBe(false);
+  });
+
+  it('keeps Secret as the user set it by hand, whatever the name does next', () => {
+    let row = editEnvRow(blank, { name: 'GITHUB_TOKEN' });
+    row = editEnvRow(row, { secret: false });
+    row = editEnvRow(row, { name: 'GITHUB_TOKEN_OLD' });
+    expect(row.secret).toBe(false);
+    expect(row.secretTouched).toBe(true);
+  });
+
+  it('leaves Secret off for a name that is no key', () => {
+    expect(editEnvRow(blank, { name: 'REGION' }).secret).toBe(false);
+  });
+
+  it('ticks Secret for a value that looks like a key under a plain name, and leaves it off for a path, a flag or a plain address', () => {
+    const named = editEnvRow(blank, { name: 'GITHUB' });
+    expect(
+      editEnvRow(named, { value: 'ghp_0123456789abcdefABCDEF0123456789abcd' })
+        .secret,
+    ).toBe(true);
+    for (const value of [
+      '/Users/me/Projects/app',
+      '--read-only',
+      'https://api.example.com/v2',
+    ]) {
+      expect(editEnvRow(named, { value }).secret).toBe(false);
+    }
+  });
+});
 
 describe('checkDraft — name', () => {
   it('asks for a name', () => {
@@ -126,8 +197,20 @@ describe('checkDraft — command', () => {
     const check = checkDraft(
       command({
         env: [
-          { id: 1, name: 'TOKEN', value: 'demo-token', secret: true },
-          { id: 2, name: 'REGION', value: 'eu', secret: false },
+          {
+            id: 1,
+            name: 'TOKEN',
+            value: 'demo-token',
+            secret: true,
+            secretTouched: false,
+          },
+          {
+            id: 2,
+            name: 'REGION',
+            value: 'eu',
+            secret: false,
+            secretTouched: false,
+          },
         ],
       }),
       NO_NAMES,
@@ -140,14 +223,36 @@ describe('checkDraft — command', () => {
 
   it('refuses a variable name that is malformed or repeated', () => {
     const malformed = checkDraft(
-      command({ env: [{ id: 1, name: '1TOKEN', value: 'x', secret: true }] }),
+      command({
+        env: [
+          {
+            id: 1,
+            name: '1TOKEN',
+            value: 'x',
+            secret: true,
+            secretTouched: false,
+          },
+        ],
+      }),
       NO_NAMES,
     );
     const repeated = checkDraft(
       command({
         env: [
-          { id: 1, name: 'TOKEN', value: 'x', secret: true },
-          { id: 2, name: 'TOKEN', value: 'y', secret: true },
+          {
+            id: 1,
+            name: 'TOKEN',
+            value: 'x',
+            secret: true,
+            secretTouched: false,
+          },
+          {
+            id: 2,
+            name: 'TOKEN',
+            value: 'y',
+            secret: true,
+            secretTouched: false,
+          },
         ],
       }),
       NO_NAMES,

@@ -1288,6 +1288,8 @@ export function parsePluginsChanged(data: unknown): PluginsChangedEvent | null {
 /** A change to the MCP server registry: `scope` is `global`, a project id, or null for many. */
 export interface McpRegistryChangedEvent {
   scope: string | null;
+  /** `checked`: only a connection's outcome moved; `changed`: anything else, what the CLIs hold included. */
+  reason: 'changed' | 'checked';
 }
 
 /**
@@ -1302,8 +1304,11 @@ export function parseMcpRegistryChanged(
   if (typeof data !== 'object' || data === null) {
     return null;
   }
-  const { scope } = data as Record<string, unknown>;
-  return scope === null || typeof scope === 'string' ? { scope } : null;
+  const { scope, reason } = data as Record<string, unknown>;
+  if (scope !== null && typeof scope !== 'string') {
+    return null;
+  }
+  return { scope, reason: reason === 'checked' ? 'checked' : 'changed' };
 }
 
 /**

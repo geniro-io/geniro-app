@@ -1,0 +1,866 @@
+import { randomBytes, randomUUID } from 'node:crypto';
+
+import {
+  discoverAuthorizationServerMetadata,
+  discoverOAuthServerInfo,
+  exchangeAuthorization,
+  refreshAuthorization,
+  registerClient,
+  startAuthorization,
+} from '@modelcontextprotocol/sdk/client/auth.js';
+import {
+  InvalidClientError,
+  InvalidGrantError,
+  UnauthorizedClientError,
+} from '@modelcontextprotocol/sdk/server/auth/errors.js';
+import type {
+  AuthorizationServerMetadata,
+  OAuthTokens,
+} from '@modelcontextprotocol/sdk/shared/auth.js';
+import { checkResourceAllowed } from '@modelcontextprotocol/sdk/shared/auth-utils.js';
+import { Inject, Injectable, Logger } from '@nestjs/common';
+import { BadRequestException } from '@packages/common';
+
+import { RUNTIME_TOKEN, type RuntimeInfo } from '../../../auth/runtime';
+import type {
+  McpOAuthClient,
+  McpOAuthTokens,
+  McpSecretBundle,
+  McpServerFile,
+  McpSignInStart,
+  McpSignInState,
+} from '../mcp-registry.types';
+import { mcpServerFileText } from '../utils/mcp-server-file';
+import { McpRegistryEventBus } from './mcp-registry-events.bus';
+import { McpSecretsService } from './mcp-secrets.service';
+import { mcpServerId, McpServerStoreService } from './mcp-server-store.service';
+
+/** Geniro's Client ID Metadata Document, served from the release host (`site/oauth/`). */
+export const MCP_OAUTH_CIMD_URL =
+  'https://geniro-io.github.io/geniro-app/oauth/client-metadata.json';
+export const MCP_OAUTH_CALLBACK_PATH = '/v1/mcp/oauth/callback';
+
+const SIGN_IN_TTL_MS = 10 * 60_000;
+const CLIENT_METADATA_TIMEOUT_MS = 10_000;
+/** An access token this close to its end is refreshed before it is used. */
+const REFRESH_MARGIN_MS = 60_000;
+
+interface PendingSignIn {
+  signInId: string;
+  projectId: string | null;
+  name: string;
+  id: string;
+  codeVerifier: string;
+  client: McpOAuthClient;
+  issuer: string;
+  metadata: AuthorizationServerMetadata | undefined;
+  resource: string;
+  expiresAt: number;
+}
+
+interface SignInRecord {
+  state: McpSignInState['state'];
+  error: string | null;
+  expiresAt: number;
+}
+
+/** A refresh that failed for the access token it tried to replace. */
+interface RefreshFailure {
+  accessToken: string;
+  error: string;
+  /** The grant or the client was refused: only a new sign-in helps. */
+  final: boolean;
+  /** What the row says, in place of the usual words. */
+  detail?: string;
+}
+
+/** What a finished callback tells the page and the caller. */
+export interface McpSignInCompletion {
+  ok: boolean;
+  message: string;
+  server: { projectId: string | null; name: string } | null;
+}
+
+/**
+ * Geniro's own OAuth sign-in to a remote registry server: discovery (RFC 9728,
+ * then RFC 8414), PKCE S256, the client found in that order — dynamic
+ * registration, Geniro's metadata document where the server takes one and the
+ * document answers, or a client id the user entered — and the tokens, bound to
+ * the server URL, kept
+ * only in the server's Keychain item. Credentials go only to the endpoints
+ * the server's own metadata names, never across a redirect.
+ */
+@Injectable()
+export class McpOAuthService {
+  private readonly logger = new Logger(McpOAuthService.name);
+  private readonly pending = new Map<string, PendingSignIn>();
+  private readonly signIns = new Map<string, SignInRecord>();
+  private readonly refreshFailures = new Map<string, RefreshFailure>();
+  private readonly rejected = new Map<string, string>();
+  /** Why the provider refused a server's last sign-in, until one succeeds or its client changes. */
+  private readonly refusedSignIns = new Map<string, string>();
+  private readonly refreshing = new Map<string, Promise<string>>();
+
+  constructor(
+    private readonly store: McpServerStoreService,
+    private readonly secrets: McpSecretsService,
+    private readonly events: McpRegistryEventBus,
+    @Inject(RUNTIME_TOKEN) private readonly runtime: RuntimeInfo,
+  ) {}
+
+  /** The return address for this launch's port, or null before it listens. */
+  redirectUriIfReady(): string | null {
+    return this.runtime.port === null
+      ? null
+      : `http://127.0.0.1:${this.runtime.port}${MCP_OAUTH_CALLBACK_PATH}`;
+  }
+
+  /** The return address for this launch's port. */
+  redirectUri(): string {
+    const uri = this.redirectUriIfReady();
+    if (uri === null) {
+      throw new BadRequestException(
+        'MCP_SIGN_IN_NOT_READY',
+        'Geniro is still starting — try again in a moment',
+      );
+    }
+    return uri;
+  }
+
+  async start(projectId: string | null, name: string): Promise<McpSignInStart> {
+    this.sweep();
+    const server = await this.signableServer(projectId, name);
+    const id = mcpServerId(projectId, name);
+    const redirectUri = this.redirectUri();
+    const url = server.url ?? '';
+    const info = await discoverOAuthServerInfo(url).catch((error: unknown) => {
+      throw new BadRequestException(
+        'MCP_SIGN_IN_DISCOVERY_FAILED',
+        `Could not find how ${name} signs in: ${errorText(error)}`,
+      );
+    });
+    const metadata = info.authorizationServerMetadata;
+    const issuer = metadata?.issuer ?? info.authorizationServerUrl;
+    const resource = resourceOf(url, info.resourceMetadata?.resource);
+    const scope =
+      server.oauth?.scopes?.join(' ') ||
+      info.resourceMetadata?.scopes_supported?.join(' ') ||
+      undefined;
+    const bundle = await this.dropTokensNotFor(
+      id,
+      url,
+      (await this.secrets.read(id)) ?? {},
+    );
+    const found = await this.clientFor(
+      bundle.client,
+      issuer,
+      metadata,
+      redirectUri,
+      scope,
+    );
+    if ('required' in found) {
+      return {
+        signInId: null,
+        authorizeUrl: null,
+        redirectUri,
+        clientRequired: found.required,
+      };
+    }
+    if (found.client.via !== 'cimd' && found.client !== bundle.client) {
+      await this.putBundle(id, { ...bundle, client: found.client });
+    }
+    const state = randomBytes(32).toString('base64url');
+    const { authorizationUrl, codeVerifier } = await startAuthorization(
+      issuer,
+      {
+        metadata,
+        clientInformation: clientInformationOf(found.client),
+        redirectUrl: redirectUri,
+        scope,
+        state,
+        resource,
+      },
+    ).catch((error: unknown) => {
+      throw new BadRequestException(
+        'MCP_SIGN_IN_FAILED',
+        `${name} cannot be signed in to: ${errorText(error)}`,
+      );
+    });
+    const signInId = randomUUID();
+    const expiresAt = Date.now() + SIGN_IN_TTL_MS;
+    this.pending.set(state, {
+      signInId,
+      projectId,
+      name,
+      id,
+      codeVerifier,
+      client: found.client,
+      issuer,
+      metadata,
+      resource,
+      expiresAt,
+    });
+    this.signIns.set(signInId, { state: 'waiting', error: null, expiresAt });
+    return {
+      signInId,
+      authorizeUrl: authorizationUrl.toString(),
+      redirectUri,
+      clientRequired: null,
+    };
+  }
+
+  status(signInId: string): McpSignInState {
+    this.sweep();
+    const record = this.signIns.get(signInId);
+    if (record === undefined) {
+      return { signInId, state: 'expired', error: null };
+    }
+    return { signInId, state: record.state, error: record.error };
+  }
+
+  /**
+   * The browser's return. The state is spent on first sight, so a reused or
+   * unknown one is refused.
+   */
+  async complete(query: {
+    state?: string;
+    code?: string;
+    error?: string;
+    error_description?: string;
+  }): Promise<McpSignInCompletion> {
+    this.sweep();
+    const pending =
+      query.state === undefined ? undefined : this.pending.get(query.state);
+    if (pending === undefined || query.state === undefined) {
+      return {
+        ok: false,
+        message:
+          'This sign-in link has expired or was already used. Start the sign-in again in Geniro.',
+        server: null,
+      };
+    }
+    this.pending.delete(query.state);
+    const server = { projectId: pending.projectId, name: pending.name };
+    const fail = (message: string): McpSignInCompletion => {
+      this.finish(pending.signInId, 'failed', message);
+      return { ok: false, message, server };
+    };
+    if (query.error !== undefined || query.code === undefined) {
+      return fail(
+        `The sign-in was not finished: ${query.error_description ?? query.error ?? 'no code came back'}`,
+      );
+    }
+    let tokens: OAuthTokens;
+    try {
+      tokens = await exchangeAuthorization(pending.issuer, {
+        metadata: pending.metadata,
+        clientInformation: clientInformationOf(pending.client),
+        authorizationCode: query.code,
+        codeVerifier: pending.codeVerifier,
+        redirectUri: pending.client.redirectUri,
+        resource: pending.resource,
+        fetchFn: fetchWithoutRedirects,
+      });
+    } catch (error) {
+      this.refusedSignIns.set(pending.id, refusedSignInDetail(error));
+      this.events.publish({
+        scope: pending.projectId ?? 'global',
+        reason: 'changed',
+      });
+      return fail(`The server refused the sign-in: ${errorText(error)}`);
+    }
+    try {
+      const bundle = (await this.secrets.read(pending.id)) ?? {};
+      await this.putBundle(pending.id, {
+        ...bundle,
+        client: pending.client,
+        tokens: tokensOf(tokens, pending.resource),
+      });
+      this.refreshFailures.delete(pending.id);
+      this.rejected.delete(pending.id);
+      this.refusedSignIns.delete(pending.id);
+      await this.settleAuth(pending.projectId, pending.name, 'oauth');
+    } catch (error) {
+      return fail(`The sign-in could not be saved: ${errorText(error)}`);
+    }
+    this.finish(pending.signInId, 'done', null);
+    this.events.publish({
+      scope: pending.projectId ?? 'global',
+      reason: 'changed',
+    });
+    return {
+      ok: true,
+      message: `Signed in to ${pending.name}. You can return to Geniro.`,
+      server,
+    };
+  }
+
+  /**
+   * Revoke where the server offers it, then forget the tokens and the client
+   * Geniro registered; a client id the user entered by hand is kept.
+   */
+  async signOut(projectId: string | null, name: string): Promise<void> {
+    const id = mcpServerId(projectId, name);
+    await this.store.files(projectId).getOrThrow(name);
+    const bundle = await this.secrets.read(id);
+    if (bundle?.tokens !== undefined && bundle.client !== undefined) {
+      await this.revoke(bundle.tokens, bundle.client).catch((error: unknown) =>
+        this.logger.warn(
+          `could not revoke the sign-in of MCP server ${id}: ${errorText(error)}`,
+        ),
+      );
+    }
+    const { tokens: _t, client, ...rest } = bundle ?? {};
+    await this.putBundle(
+      id,
+      client?.via === 'manual' ? { ...rest, client } : rest,
+    );
+    this.refreshFailures.delete(id);
+    this.rejected.delete(id);
+    this.refusedSignIns.delete(id);
+    this.events.publish({ scope: projectId ?? 'global', reason: 'changed' });
+  }
+
+  /**
+   * Revoke and forget a sign-in issued for an address the server no longer
+   * has, so a changed URL keeps no tokens meant for another server.
+   */
+  async dropStaleTokens(projectId: string | null, name: string): Promise<void> {
+    const id = mcpServerId(projectId, name);
+    const stored = await this.store.files(projectId).get(name);
+    await this.dropTokensNotFor(
+      id,
+      stored?.value?.url,
+      (await this.secrets.read(id)) ?? {},
+    );
+  }
+
+  /** A client the user registered by hand with the server's provider. */
+  async setManualClient(
+    projectId: string | null,
+    name: string,
+    clientId: string,
+    clientSecret: string | null,
+  ): Promise<void> {
+    await this.signableServer(projectId, name);
+    const id = mcpServerId(projectId, name);
+    const bundle = (await this.secrets.read(id)) ?? {};
+    const { tokens: _t, ...rest } = bundle;
+    await this.putBundle(id, {
+      ...rest,
+      client: {
+        via: 'manual',
+        clientId,
+        ...(clientSecret === null ? {} : { clientSecret }),
+        redirectUri: this.redirectUri(),
+        issuer: null,
+      },
+    });
+    this.refusedSignIns.delete(id);
+    this.events.publish({ scope: projectId ?? 'global', reason: 'changed' });
+  }
+
+  /** Why this server's sign-in cannot be used now, or null when it can. */
+  signInProblem(
+    id: string,
+    server: McpServerFile,
+    bundle: McpSecretBundle | null,
+  ): { final: boolean; detail: string } | null {
+    const tokens = bundle?.tokens;
+    if (tokens === undefined) {
+      return {
+        final: true,
+        detail: this.refusedSignIns.get(id) ?? 'Not signed in yet',
+      };
+    }
+    if (!sameResource(tokens.resource, server.url)) {
+      return {
+        final: true,
+        detail: 'Its address changed since you signed in — sign in again',
+      };
+    }
+    const failure = this.refreshFailures.get(id);
+    if (failure !== undefined && failure.accessToken === tokens.accessToken) {
+      return {
+        final: failure.final,
+        detail:
+          failure.detail ??
+          (failure.final
+            ? 'The sign-in expired — sign in again'
+            : `The sign-in could not be renewed: ${failure.error}`),
+      };
+    }
+    if (
+      tokens.refreshToken === undefined &&
+      tokens.expiresAt !== undefined &&
+      tokens.expiresAt <= Date.now()
+    ) {
+      return { final: true, detail: 'The sign-in expired — sign in again' };
+    }
+    return null;
+  }
+
+  /**
+   * The access token to send, renewed first when it is about to end or the
+   * server refused it. Throws when it cannot be had.
+   */
+  async accessToken(
+    id: string,
+    server: McpServerFile,
+    bundle: McpSecretBundle | null,
+  ): Promise<string> {
+    const problem = this.signInProblem(id, server, bundle);
+    const tokens = bundle?.tokens;
+    if (tokens === undefined || (problem !== null && problem.final)) {
+      throw new BadRequestException(
+        'MCP_SERVER_NOT_SIGNED_IN',
+        problem?.detail ?? 'Not signed in yet',
+      );
+    }
+    const due =
+      this.rejected.get(id) === tokens.accessToken ||
+      problem !== null ||
+      (tokens.expiresAt !== undefined &&
+        tokens.expiresAt - REFRESH_MARGIN_MS <= Date.now());
+    if (!due) {
+      return tokens.accessToken;
+    }
+    if (tokens.refreshToken === undefined || bundle?.client === undefined) {
+      this.refreshFailures.set(id, {
+        accessToken: tokens.accessToken,
+        error: 'no refresh token',
+        final: true,
+      });
+      throw new BadRequestException(
+        'MCP_SERVER_NOT_SIGNED_IN',
+        'The sign-in expired — sign in again',
+      );
+    }
+    const running = this.refreshing.get(id);
+    if (running !== undefined) {
+      return running;
+    }
+    const renewal = this.refresh(id, bundle, tokens).finally(() =>
+      this.refreshing.delete(id),
+    );
+    this.refreshing.set(id, renewal);
+    return renewal;
+  }
+
+  /** The server answered 401 to this token: renew it before the next use. */
+  markRejected(id: string, accessToken: string): void {
+    this.rejected.set(id, accessToken);
+  }
+
+  /** The server refused even a renewed token: only a new sign-in helps. */
+  markRefused(id: string, accessToken: string): void {
+    this.refreshFailures.set(id, {
+      accessToken,
+      error: 'refused',
+      final: true,
+      detail: 'The server no longer accepts this sign-in — sign in again',
+    });
+    this.events.publish({ scope: scopeOfId(id), reason: 'changed' });
+  }
+
+  /** Stop a sign-in that has not come back yet: a late return to its page is refused. */
+  cancel(signInId: string): void {
+    for (const [state, pending] of this.pending) {
+      if (pending.signInId === signInId) {
+        this.pending.delete(state);
+      }
+    }
+    const record = this.signIns.get(signInId);
+    if (record !== undefined && record.state === 'waiting') {
+      this.signIns.set(signInId, { ...record, state: 'expired' });
+    }
+  }
+
+  /** Forget a removed server's sign-in state kept in memory. */
+  forget(id: string): void {
+    this.refreshFailures.delete(id);
+    this.rejected.delete(id);
+  }
+
+  /**
+   * Write what a connection or a sign-in learned of a server moved with an
+   * unknown sign-in. The approval stays: Geniro made the change, not a hand.
+   */
+  async settleAuth(
+    projectId: string | null,
+    name: string,
+    auth: 'oauth' | 'none',
+  ): Promise<void> {
+    const files = this.store.files(projectId);
+    const stored = await files.get(name);
+    const server = stored?.value;
+    if (
+      stored === null ||
+      server === null ||
+      server === undefined ||
+      server.auth !== 'unknown'
+    ) {
+      return;
+    }
+    await files.update(name, stored.hash, (text) =>
+      mcpServerFileText({ ...server, auth }, text),
+    );
+  }
+
+  private async refresh(
+    id: string,
+    bundle: McpSecretBundle,
+    tokens: McpOAuthTokens,
+  ): Promise<string> {
+    const client = bundle.client!;
+    try {
+      const issuer = client.issuer ?? new URL(tokens.resource).origin;
+      const metadata = await discoverAuthorizationServerMetadata(issuer);
+      const next = await refreshAuthorization(metadata?.issuer ?? issuer, {
+        metadata,
+        clientInformation: clientInformationOf(client),
+        refreshToken: tokens.refreshToken!,
+        resource: tokens.resource,
+        fetchFn: fetchWithoutRedirects,
+      });
+      const renewed = tokensOf(next, tokens.resource, tokens.refreshToken);
+      await this.putBundle(id, { ...bundle, tokens: renewed });
+      this.refreshFailures.delete(id);
+      this.rejected.delete(id);
+      return renewed.accessToken;
+    } catch (error) {
+      const final =
+        error instanceof InvalidGrantError ||
+        error instanceof InvalidClientError ||
+        error instanceof UnauthorizedClientError;
+      this.refreshFailures.set(id, {
+        accessToken: tokens.accessToken,
+        error: errorText(error),
+        final,
+      });
+      this.events.publish({ scope: scopeOfId(id), reason: 'changed' });
+      throw new BadRequestException(
+        final ? 'MCP_SERVER_NOT_SIGNED_IN' : 'MCP_SIGN_IN_REFRESH_FAILED',
+        final
+          ? 'The sign-in expired — sign in again'
+          : `The sign-in could not be renewed: ${errorText(error)}`,
+      );
+    }
+  }
+
+  /** The bundle without tokens issued for another address, revoked first where the server offers it. */
+  private async dropTokensNotFor(
+    id: string,
+    url: string | undefined,
+    bundle: McpSecretBundle,
+  ): Promise<McpSecretBundle> {
+    const { tokens, ...rest } = bundle;
+    if (tokens === undefined || sameResource(tokens.resource, url)) {
+      return bundle;
+    }
+    if (bundle.client !== undefined) {
+      await this.revoke(tokens, bundle.client).catch((error: unknown) =>
+        this.logger.warn(
+          `could not revoke the old sign-in of MCP server ${id}: ${errorText(error)}`,
+        ),
+      );
+    }
+    await this.putBundle(id, rest);
+    this.refreshFailures.delete(id);
+    this.rejected.delete(id);
+    return rest;
+  }
+
+  /**
+   * The client to sign in with: a stored one issued by this authorization
+   * server for this return address (a client id entered by hand and not yet
+   * used is bound to the first server it signs in to; the metadata document is
+   * chosen again each time), else a registration, else Geniro's metadata
+   * document once it is seen to answer, else the reason a client id must be
+   * entered by hand. A client and its secret never go to another server.
+   */
+  private async clientFor(
+    stored: McpOAuthClient | undefined,
+    issuer: string,
+    metadata: AuthorizationServerMetadata | undefined,
+    redirectUri: string,
+    scope: string | undefined,
+  ): Promise<{ client: McpOAuthClient } | { required: string }> {
+    if (
+      stored !== undefined &&
+      stored.via !== 'cimd' &&
+      stored.redirectUri === redirectUri
+    ) {
+      if (stored.issuer === issuer) {
+        return { client: stored };
+      }
+      if (stored.via === 'manual' && stored.issuer === null) {
+        return { client: { ...stored, issuer } };
+      }
+    }
+    let refused: string | null = null;
+    if (metadata?.registration_endpoint !== undefined) {
+      try {
+        return {
+          client: await this.register(issuer, metadata, redirectUri, scope),
+        };
+      } catch (error) {
+        refused = errorText(error);
+      }
+    }
+    if (
+      metadata?.client_id_metadata_document_supported === true &&
+      (await this.clientMetadataAnswers())
+    ) {
+      return {
+        client: {
+          via: 'cimd',
+          clientId: MCP_OAUTH_CIMD_URL,
+          redirectUri,
+          issuer,
+        },
+      };
+    }
+    return {
+      required:
+        refused === null
+          ? 'This server does not register apps by itself. Register Geniro with its provider, then paste the client ID it gives you.'
+          : `The server refused to register Geniro (${refused}). Register it with the provider, then paste the client ID it gives you.`,
+    };
+  }
+
+  /**
+   * Whether Geniro's metadata document is served as published, so an
+   * authorization server that fetches it finds it. Anonymous, no redirect.
+   */
+  private async clientMetadataAnswers(): Promise<boolean> {
+    try {
+      const response = await fetch(MCP_OAUTH_CIMD_URL, {
+        redirect: 'error',
+        signal: AbortSignal.timeout(CLIENT_METADATA_TIMEOUT_MS),
+      });
+      if (!response.ok) {
+        await response.body?.cancel();
+        this.logger.warn(
+          `the client metadata document answered HTTP ${response.status}`,
+        );
+        return false;
+      }
+      const document = (await response.json()) as { client_id?: unknown };
+      return document.client_id === MCP_OAUTH_CIMD_URL;
+    } catch (error) {
+      this.logger.warn(
+        `the client metadata document could not be read: ${errorText(error)}`,
+      );
+      return false;
+    }
+  }
+
+  private async register(
+    issuer: string,
+    metadata: AuthorizationServerMetadata,
+    redirectUri: string,
+    scope: string | undefined,
+  ): Promise<McpOAuthClient> {
+    const registered = await registerClient(issuer, {
+      metadata,
+      clientMetadata: {
+        client_name: 'Geniro',
+        client_uri: 'https://github.com/geniro-io/geniro-app',
+        redirect_uris: [redirectUri],
+        grant_types: ['authorization_code', 'refresh_token'],
+        response_types: ['code'],
+        token_endpoint_auth_method: 'none',
+      },
+      scope,
+      fetchFn: fetchWithoutRedirects,
+    });
+    return {
+      via: 'dcr',
+      clientId: registered.client_id,
+      ...(registered.client_secret === undefined
+        ? {}
+        : { clientSecret: registered.client_secret }),
+      redirectUri,
+      issuer,
+    };
+  }
+  private async revoke(
+    tokens: McpOAuthTokens,
+    client: McpOAuthClient,
+  ): Promise<void> {
+    const issuer = client.issuer ?? new URL(tokens.resource).origin;
+    const metadata = await discoverAuthorizationServerMetadata(issuer);
+    const endpoint =
+      metadata !== undefined &&
+      'revocation_endpoint' in metadata &&
+      typeof metadata.revocation_endpoint === 'string'
+        ? metadata.revocation_endpoint
+        : undefined;
+    if (endpoint === undefined) {
+      return;
+    }
+    const body = new URLSearchParams({
+      token: tokens.refreshToken ?? tokens.accessToken,
+      token_type_hint:
+        tokens.refreshToken === undefined ? 'access_token' : 'refresh_token',
+      client_id: client.clientId,
+    });
+    if (client.clientSecret !== undefined) {
+      body.set('client_secret', client.clientSecret);
+    }
+    await fetchWithoutRedirects(endpoint, {
+      method: 'POST',
+      headers: { 'content-type': 'application/x-www-form-urlencoded' },
+      body,
+    });
+  }
+
+  private async signableServer(
+    projectId: string | null,
+    name: string,
+  ): Promise<McpServerFile> {
+    const stored = await this.store.files(projectId).getOrThrow(name);
+    const server = stored.value;
+    if (server === null) {
+      throw new BadRequestException(
+        'MCP_SERVER_INVALID',
+        stored.error ?? 'invalid',
+      );
+    }
+    if (stored.state !== 'approved') {
+      throw new BadRequestException(
+        'MCP_SERVER_NOT_APPROVED',
+        `Review ${name} before signing in to it`,
+      );
+    }
+    if (
+      server.kind !== 'remote' ||
+      (server.auth !== 'oauth' && server.auth !== 'unknown')
+    ) {
+      throw new BadRequestException(
+        'MCP_SIGN_IN_UNSUPPORTED',
+        `${name} does not sign in with OAuth`,
+      );
+    }
+    return server;
+  }
+
+  private putBundle(id: string, bundle: McpSecretBundle): Promise<void> {
+    return this.secrets.write(id, bundle);
+  }
+
+  private finish(
+    signInId: string,
+    state: 'done' | 'failed',
+    error: string | null,
+  ): void {
+    this.signIns.set(signInId, {
+      state,
+      error,
+      expiresAt: Date.now() + SIGN_IN_TTL_MS,
+    });
+  }
+
+  private sweep(): void {
+    const now = Date.now();
+    for (const [state, pending] of this.pending) {
+      if (pending.expiresAt <= now) {
+        this.pending.delete(state);
+        this.signIns.set(pending.signInId, {
+          state: 'expired',
+          error: null,
+          expiresAt: now + SIGN_IN_TTL_MS,
+        });
+      }
+    }
+    for (const [signInId, record] of this.signIns) {
+      if (record.expiresAt <= now) {
+        this.signIns.delete(signInId);
+      }
+    }
+  }
+}
+
+/** Credential-bearing requests never follow a redirect anywhere. */
+const fetchWithoutRedirects = (
+  url: string | URL,
+  init?: RequestInit,
+): Promise<Response> => fetch(url, { ...init, redirect: 'error' });
+
+function clientInformationOf(client: McpOAuthClient): {
+  client_id: string;
+  client_secret?: string;
+} {
+  return {
+    client_id: client.clientId,
+    ...(client.clientSecret === undefined
+      ? {}
+      : { client_secret: client.clientSecret }),
+  };
+}
+
+function tokensOf(
+  tokens: OAuthTokens,
+  resource: string,
+  previousRefresh?: string,
+): McpOAuthTokens {
+  const refreshToken = tokens.refresh_token ?? previousRefresh;
+  return {
+    accessToken: tokens.access_token,
+    ...(refreshToken === undefined ? {} : { refreshToken }),
+    ...(tokens.expires_in === undefined
+      ? {}
+      : { expiresAt: Date.now() + tokens.expires_in * 1000 }),
+    ...(tokens.scope === undefined ? {} : { scope: tokens.scope }),
+    resource,
+  };
+}
+
+/**
+ * The resource the tokens are asked for: what the server's own metadata names
+ * when it covers the server URL, else the URL itself.
+ */
+function resourceOf(url: string, advertised: string | undefined): string {
+  if (
+    advertised !== undefined &&
+    checkResourceAllowed({
+      requestedResource: url,
+      configuredResource: advertised,
+    })
+  ) {
+    return advertised;
+  }
+  return url;
+}
+
+/** Tokens issued for one URL are sent to that server only. */
+function sameResource(resource: string, url: string | undefined): boolean {
+  if (url === undefined) {
+    return false;
+  }
+  return (
+    resource.replace(/\/+$/, '') === url.replace(/\/+$/, '') ||
+    checkResourceAllowed({
+      requestedResource: url,
+      configuredResource: resource,
+    })
+  );
+}
+
+function scopeOfId(id: string): string {
+  return id.startsWith('project/') ? (id.split('/')[1] ?? 'global') : 'global';
+}
+
+/** The status a refused code exchange leaves: a wrong client ID or secret said as such. */
+function refusedSignInDetail(error: unknown): string {
+  const text = errorText(error);
+  return /invalid_client|client authentication/i.test(text)
+    ? 'The provider refused the client ID or secret — correct them and sign in again'
+    : `The provider refused the last sign-in: ${text}`;
+}
+
+function errorText(error: unknown): string {
+  const text = error instanceof Error ? error.message : String(error);
+  return text.length > 300 ? `${text.slice(0, 300)}…` : text;
+}

@@ -79,6 +79,12 @@ vi.mock('../daemon-api', async (importOriginal) => {
       chats: chatsApi,
       teams: teamsApi,
       capabilities: { getCapabilities: async () => ({}) },
+      mcpRegistry: {
+        listMcpRegistryServers: async () => ({
+          servers: [],
+          projectDisabled: [],
+        }),
+      },
       agents: withVocabulary({
         listAgentModels: async () => [],
         listAgentEfforts: async () => ({
@@ -246,6 +252,7 @@ function pageClient(): {
     onTaskChanged: () => () => undefined,
     onReconnect: () => () => undefined,
     onKnowledgeChanged: () => () => undefined,
+    onMcpRegistryChanged: () => () => undefined,
     onRunDeleted: () => () => undefined,
     onRunStatus: (listener: (event: RunStatusEvent) => void) => {
       statusListeners.add(listener);
@@ -803,6 +810,7 @@ describe('Projects page', () => {
       onTaskChanged: () => () => undefined,
       onReconnect: () => () => undefined,
       onKnowledgeChanged: () => () => undefined,
+      onMcpRegistryChanged: () => () => undefined,
       onRunDeleted: () => () => undefined,
       onRunStatus: () => () => undefined,
     } as unknown as DaemonClient;

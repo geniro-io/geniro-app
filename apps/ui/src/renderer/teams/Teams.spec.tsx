@@ -126,6 +126,8 @@ const {
   deleteTeam,
   getCapabilities,
   listAgentMcpServers,
+  listMcpRegistryServers,
+  setMcpRegistryServerCopy,
   measureInstructionSizes,
   measureFreshSessionBases,
   readTeamVersions,
@@ -158,6 +160,13 @@ const {
   readTeamVersions: vi.fn(),
   restoreTeamVersion: vi.fn(),
   listAgentMcpServers: vi.fn(),
+  setMcpRegistryServerCopy: vi.fn(async () => ({})),
+  listMcpRegistryServers: vi.fn(
+    async (): Promise<{ servers: unknown[]; projectDisabled: string[] }> => ({
+      servers: [],
+      projectDisabled: [],
+    }),
+  ),
   getCapabilities: vi.fn(),
   createTeam: vi.fn(),
   listTeams: vi.fn(),
@@ -212,6 +221,7 @@ vi.mock('../daemon-api', async (importOriginal) => ({
     memories: { listMemories },
     projects: { listProjects: vi.fn(async () => []) },
     knowledge: { knowledgeCounts },
+    mcpRegistry: { listMcpRegistryServers, setMcpRegistryServerCopy },
     chats: withHistoryPages({
       readRunState: vi.fn(async () => emptyRunState()),
       listRunItems,
@@ -273,6 +283,7 @@ function fakeClient(): DaemonClient {
     onLiveText: () => () => {},
     onDisconnect: () => () => {},
     onReconnect: () => () => {},
+    onMcpRegistryChanged: () => () => {},
     onProjectsChanged: () => () => {},
     onVerdictAck: () => () => {},
     onUsageRecorded: () => () => {},
@@ -2195,6 +2206,111 @@ describe('Teams — a member’s MCP switches', () => {
         '[aria-label="comes with a plugin — not switched here"]',
       ),
     ).not.toBeNull();
+  });
+
+  function mockLinearMcpFailure(): void {
+    readTeamHealth.mockImplementation(async ({ slug }) => ({
+      slug,
+      checkedAt: '2026-11-02T10:00:00.000Z',
+      blocking: false,
+      team: [],
+      members: [
+        {
+          memberId: 'lead',
+          seats: [{ agent: 'codex', configDir: null, poolMember: null }],
+          checking: false,
+          status: 'warning',
+          mcpCheckedAt: '2026-11-02T09:00:00.000Z',
+          problems: [
+            {
+              kind: 'mcp_failed',
+              level: 'warning',
+              message: 'MCP server "linear" failed to connect for this member.',
+              agent: 'codex',
+              poolMember: null,
+              configDir: null,
+              server: 'linear',
+              model: null,
+            },
+          ],
+        },
+      ],
+    }));
+    listMcpRegistryServers.mockImplementation(async () => ({
+      servers: [
+        {
+          id: 'global/linear',
+          name: 'linear',
+          scope: 'global',
+          status: 'ready',
+          toolCount: null,
+          cliCopyOff: true,
+          movedFrom: [
+            { cli: 'codex', profile: null, scope: 'user', name: 'linear' },
+          ],
+        },
+      ],
+      projectDisabled: [],
+    }));
+  }
+
+  it('opens the member’s MCP window from its Open MCP fix, with the Geniro servers and the CLI copy of one switched off', async () => {
+    mockLinearMcpFailure();
+    await openBuilder();
+    await selectMember('Lead');
+    await wait(700);
+    const sheetFix = [
+      ...container.querySelectorAll<HTMLButtonElement>(
+        '[data-slot="member-sheet"] button',
+      ),
+    ].find((button) => button.textContent?.trim() === 'Open MCP');
+    expect(sheetFix).toBeDefined();
+    act(() => {
+      sheetFix!.click();
+    });
+    await wait(700);
+
+    expect(document.body.textContent).toContain('Geniro servers');
+    expect(document.body.textContent).toContain(
+      "Copy of Geniro's linear · off on Geniro's turns",
+    );
+    const copySwitch = document.body.querySelector<HTMLElement>(
+      '[aria-label="Load linear"]',
+    );
+    expect(copySwitch?.getAttribute('aria-checked')).toBe('false');
+    act(() => {
+      copySwitch?.click();
+    });
+    expect(setMcpRegistryServerCopy).toHaveBeenCalledWith({
+      scope: 'global',
+      name: 'linear',
+      mcpServerCopyRequestDto: {
+        copy: {
+          cli: 'codex',
+          profile: null,
+          scope: 'user',
+          folder: null,
+          name: 'linear',
+        },
+        on: true,
+      },
+    });
+  });
+
+  it('runs a member’s fix from its mark in the members list instead of only selecting the member', async () => {
+    mockLinearMcpFailure();
+    await openBuilder();
+    await wait(700);
+    expect(container.querySelector('[data-slot="member-sheet"]')).toBeNull();
+    const mark = memberRowOf('Lead')?.querySelector<HTMLButtonElement>(
+      'button[aria-label="Open MCP for Lead"]',
+    );
+    expect(mark?.textContent).toBe('Open MCP');
+    act(() => {
+      mark!.click();
+    });
+    await wait(700);
+    expect(document.body.textContent).toContain('Geniro servers');
   });
 });
 

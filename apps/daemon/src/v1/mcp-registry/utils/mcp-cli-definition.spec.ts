@@ -7,6 +7,7 @@ import {
   cliSignInOf,
   discoveredKeyOf,
   displayTargetOf,
+  keyInDefinitionOf,
   literalSecretsOf,
   readCliMcpDefinition,
   registryFileOf,
@@ -223,6 +224,46 @@ describe('registryFileOf', () => {
     });
   });
 
+  it('writes paths, flags and plain addresses into the file, and marks a value that looks like a key whatever its name', () => {
+    const file = fileOf(
+      'tools',
+      definitionOf({
+        command: 'npx',
+        env: {
+          WORKSPACE: '/Users/me/Projects/app',
+          MODE: '--read-only',
+          BASE_URL: 'https://api.example.com/v2',
+          PROJECT_NAME: 'my_service_account_name_2024',
+          GITHUB: 'ghp_0123456789abcdefABCDEF0123456789abcd',
+          DATABASE_URL: 'postgres://app:hunter2@db.local:5432/app',
+          CLIENT: 'Xk9pQ2mZr7Lw4Tn8Vb3Hc6Jd1Fg5Ys0E',
+        },
+      }),
+      undefined,
+    );
+
+    expect(file.env).toEqual({
+      WORKSPACE: '/Users/me/Projects/app',
+      MODE: '--read-only',
+      BASE_URL: 'https://api.example.com/v2',
+      PROJECT_NAME: 'my_service_account_name_2024',
+      GITHUB: { secret: true },
+      DATABASE_URL: { secret: true },
+      CLIENT: { secret: true },
+    });
+  });
+
+  it('moves a command whose env holds only settings with no sign-in, so it needs no keys', () => {
+    const definition = definitionOf({
+      command: 'node',
+      args: ['server.js'],
+      env: { WORKSPACE: '/tmp/work', REGION: 'eu-west-1', VERBOSE: '1' },
+    });
+
+    expect(cliSignInOf(definition, false)).toBe('none');
+    expect(literalSecretsOf(definition)).toEqual({ env: {}, headers: {} });
+  });
+
   it('moves a remote server with no key as auth unknown, and as oauth on the CLI’s sign-in record', () => {
     const definition = definitionOf({ url: 'https://mcp.linear.app/mcp' });
     expect(fileOf('linear', definition, undefined)).toMatchObject({
@@ -335,6 +376,10 @@ describe('registryNameOf', () => {
     expect(registryNameOf('  Notion  ')).toBe('notion');
   });
 
+  it("drops the plugin prefix from a plugin's server, keeping the server's own name", () => {
+    expect(registryNameOf('plugin:github:github')).toBe('github');
+  });
+
   it('keeps at most 32 characters and never ends on a dash', () => {
     const name = registryNameOf(`${'a'.repeat(31)} b`);
     expect(name.length).toBeLessThanOrEqual(MCP_SERVER_NAME_MAX);
@@ -363,7 +408,7 @@ describe('blockedReasonOf', () => {
     expect(blockedReasonOf(definitionOf({ command: 'node' }))).toBeNull();
   });
 
-  it('gives a reason for a command line or an address that holds a key', () => {
+  it('gives a reason for a command line or an address that holds a key, and marks it as one to add by hand', () => {
     expect(
       blockedReasonOf(definitionOf({ command: 'npx', args: ['--token=abc'] })),
     ).not.toBeNull();
@@ -380,6 +425,15 @@ describe('blockedReasonOf', () => {
         definitionOf({ url: 'https://mcp.example.com/mcp?api_key=x' }),
       ),
     ).not.toBeNull();
+    expect(
+      keyInDefinitionOf(definitionOf({ command: 'npx', args: ['--token=a'] })),
+    ).toBe(true);
+    expect(
+      keyInDefinitionOf(definitionOf({ url: 'https://x.test/mcp?api_key=a' })),
+    ).toBe(true);
+    expect(
+      keyInDefinitionOf(definitionOf({ url: 'https://mcp.figma.com/mcp' })),
+    ).toBe(false);
   });
 });
 
@@ -389,10 +443,7 @@ describe('displayTargetOf', () => {
       definitionOf({ url: 'https://u:p@mcp.example.com/mcp?api_key=x&q=1' }),
     );
 
-    expect(target).not.toContain('u:p');
-    expect(target).not.toContain('api_key=x');
-    expect(target).toContain('mcp.example.com/mcp');
-    expect(target).toContain('q=1');
+    expect(target).toBe('https://•••@mcp.example.com/mcp?api_key=•••&q=1');
   });
 
   it('masks a key flag in a command line, in both its forms', () => {

@@ -14,7 +14,11 @@ import { projectColorsOf } from '../command-center/project-colors';
 import { EmptyState } from '../components/empty-state';
 import { ErrorBanner } from '../components/error-banner';
 import { KpiTile } from '../components/kpi-tile';
-import { PAGE_BODY_SCROLL, PageHeader } from '../components/page-header';
+import {
+  PAGE_BODY_SCROLL,
+  PageHeader,
+  WIDE_PAGE_COLUMN,
+} from '../components/page-header';
 import { ToolUsageTables } from '../components/tool-usage-tables';
 import { BottomSheet, BottomSheetOptions } from '../components/ui/bottom-sheet';
 import { Button } from '../components/ui/button';
@@ -51,8 +55,6 @@ import {
   NOT_MEASURED_TITLE,
 } from './stats-format';
 import { STATS_PERIODS, type StatsPeriodId, useStats } from './use-stats';
-
-const COLUMN = 'mx-auto w-full max-w-[1120px] px-[24px] max-sm:px-[16px]';
 
 const LINES_HINT =
   "Lines added and removed in the repositories your threads work in, measured after every finished turn against the commit the repository's first measured thread started from. Threads in one repository and branch share one count, whichever folder of it they work in, so work two threads did is counted once, and commits a pull brought in count too. A repository's first measurement counts all its changes so far, on the day it was taken.";
@@ -157,7 +159,7 @@ export function Stats({
       ) : (
         <PageHeader
           title="Stats"
-          column={COLUMN}
+          column={WIDE_PAGE_COLUMN}
           saveState={
             dates === null || !data ? null : (
               <span
@@ -174,7 +176,7 @@ export function Stats({
       <div className={PAGE_BODY_SCROLL}>
         <div
           className={cn(
-            COLUMN,
+            WIDE_PAGE_COLUMN,
             'flex flex-col gap-[18px] pt-[18px] pb-[24px] max-sm:gap-[12px] max-sm:pt-[6px]',
           )}>
           {error ? (

@@ -19,20 +19,26 @@ const rowVariants = cva('flex min-w-0 items-center [&>*]:my-0', {
       3: 'gap-[12px]',
       4: 'gap-[16px]',
     },
+    /** Below `sm` (a phone-width viewport) the row's actions drop under its first item instead of squeezing it. */
+    stackOnPhone: {
+      true: 'max-sm:flex-wrap max-sm:gap-y-[6px] max-sm:[&>:first-child]:basis-full',
+      false: '',
+    },
   },
-  defaultVariants: { gap: 2 },
+  defaultVariants: { gap: 2, stackOnPhone: false },
 });
 
 function Row({
   className,
   gap,
+  stackOnPhone,
   ...props
 }: React.ComponentProps<'div'> &
   VariantProps<typeof rowVariants>): React.JSX.Element {
   return (
     <div
       data-slot="row"
-      className={cn(rowVariants({ gap }), className)}
+      className={cn(rowVariants({ gap, stackOnPhone }), className)}
       {...props}
     />
   );

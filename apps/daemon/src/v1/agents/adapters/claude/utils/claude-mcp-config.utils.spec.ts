@@ -114,6 +114,49 @@ describe('writeTurnMcpConfig', () => {
   });
 });
 
+describe('writeTurnMcpConfig with gateway servers', () => {
+  it('writes one entry per gateway server beside geniro’s own endpoint, each with its own URL, token and timeout', () => {
+    const gateway = [
+      {
+        serverName: 'geniro_linear',
+        url: 'http://127.0.0.1:4870/v1/mcp/run-1/orch/servers/geniro_linear',
+        token: 'gw-token-linear',
+      },
+      {
+        serverName: 'geniro_github',
+        url: 'http://127.0.0.1:4870/v1/mcp/run-1/orch/servers/geniro_github',
+        token: 'gw-token-github',
+        toolTimeoutMs: 120_000,
+      },
+    ];
+
+    const path = writeTurnMcpConfig(tempDir(), ENDPOINT, gateway);
+
+    expect(JSON.parse(readFileSync(path, 'utf8'))).toEqual({
+      mcpServers: {
+        [ENDPOINT.serverName]: {
+          type: 'http',
+          url: ENDPOINT.url,
+          headers: { Authorization: `Bearer ${ENDPOINT.token}` },
+          timeout: GENIRO_MCP_TOOL_TIMEOUT_MS,
+        },
+        geniro_linear: {
+          type: 'http',
+          url: gateway[0]!.url,
+          headers: { Authorization: 'Bearer gw-token-linear' },
+          timeout: GENIRO_MCP_TOOL_TIMEOUT_MS,
+        },
+        geniro_github: {
+          type: 'http',
+          url: gateway[1]!.url,
+          headers: { Authorization: 'Bearer gw-token-github' },
+          timeout: 120_000,
+        },
+      },
+    });
+  });
+});
+
 describe('sweepStaleTurnMcpConfigs', () => {
   it('removes the config files a killed launch left behind', () => {
     const dir = tempDir();

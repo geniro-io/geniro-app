@@ -24,6 +24,7 @@ import { Tag } from '../components/ui/tag';
 import { useLatestCallback } from '../components/use-latest-callback';
 import { useNarrowViewport } from '../components/use-narrow-viewport';
 import { type DaemonApis, describeDaemonError } from '../daemon-api';
+import type { DaemonClient } from '../daemon-client';
 import { AgentPoolEditor } from '../teams/agent-pool-editor';
 import type { HeldProblem } from '../teams/held-problems';
 import { LiveInstructionSizeCard } from '../teams/live-instruction-sizes';
@@ -36,6 +37,7 @@ import {
   allowListCapabilityOf,
   mcpAllowedWords,
   mcpSwitchesWords,
+  memberRegistryOf,
   nextMcpDisabled,
   projectMemberMcpHint,
 } from '../teams/node-mcp-switches';
@@ -53,6 +55,7 @@ import {
   withExtraInstructions,
   withMemberMcpAllowed,
   withMemberMcpDisabled,
+  withMemberMcpRegistryDisabled,
   withMemberPool,
   withMemberSettings,
   withoutOrphan,
@@ -65,7 +68,7 @@ import {
   useInstructionSizes,
 } from '../teams/use-instruction-sizes';
 import { useMemberProfileSources } from '../teams/use-member-profile-sources';
-import { useNodeMcp } from '../teams/use-node-mcp';
+import { useMemberRegistryServers, useNodeMcp } from '../teams/use-node-mcp';
 import { useTeamHealth } from '../teams/use-team-health';
 import { useTeamOverlay } from '../teams/use-team-overlay';
 import { useSharedCapabilities } from '../use-capabilities';
@@ -121,6 +124,7 @@ export function ProjectTeamOverrides({
   flushRef,
   onStaleChange,
   onOpenTeam,
+  client = null,
 }: {
   projectId: string;
   projectName: string;
@@ -139,6 +143,8 @@ export function ProjectTeamOverrides({
   /** Told when the overlay goes stale and when it is fresh again, with the reload that fixes it. */
   onStaleChange?: (reload: (() => Promise<void>) | null) => void;
   onOpenTeam: (slug: string) => void;
+  /** The daemon's events: the members' Geniro servers are read again when the list changes. */
+  client?: DaemonClient | null;
 }): React.JSX.Element {
   const slots = useContext(ProjectPageSlotsContext);
   const narrow = useNarrowViewport();
@@ -187,6 +193,11 @@ export function ProjectTeamOverrides({
     [],
   );
   const health = useTeamHealth(apis, slug, { probe: false, projectId });
+  const registryState = useMemberRegistryServers(
+    apis.mcpRegistry,
+    projectId,
+    client,
+  );
   useEffect(() => {
     flushRef.current = () => flushOverlay.current();
     return () => {
@@ -395,6 +406,20 @@ export function ProjectTeamOverrides({
               title={`MCP servers — ${selected.name || selected.id}`}
               mcp={memberMcp}
               mcpDisabled={shown.mcpDisabled}
+              registry={memberRegistryOf({
+                agent: shown.agent,
+                state: registryState,
+                disabled: shown.mcpRegistryDisabled,
+                onSetEnabled: (id, enabled) =>
+                  overlayState.edit((current) =>
+                    withMemberMcpRegistryDisabled(
+                      current,
+                      selected.id,
+                      nextMcpDisabled(shown.mcpRegistryDisabled, id, enabled) ??
+                        [],
+                    ),
+                  ),
+              })}
               allowList={
                 allowCapability === undefined
                   ? undefined
@@ -489,6 +514,7 @@ export function ProjectTeamOverrides({
                 agentsApi={apis.agents}
                 capabilities={capabilities}
                 capabilitiesLoading={capabilitiesLoading}
+                registryState={registryState}
                 defaultAgent={shown.agent}
                 mcpFolder={projectFolder}
                 nodeApproval={shown.approval}

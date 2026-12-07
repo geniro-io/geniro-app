@@ -119,6 +119,7 @@ export function createPreloadStub(
     ...DEFAULT_SETTINGS,
     onboardingComplete: true,
     featureGuideShown: true,
+    mcpMigrationOffered: true,
   };
 
   return {

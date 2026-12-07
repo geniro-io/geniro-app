@@ -8321,6 +8321,8 @@ export const HealthProblemKindEnum = {
     McpFailed: 'mcp_failed',
     McpNeedsAuth: 'mcp_needs_auth',
     McpDisconnected: 'mcp_disconnected',
+    McpGeniroProblem: 'mcp_geniro_problem',
+    McpDuplicate: 'mcp_duplicate',
     ModelNotOffered: 'model_not_offered',
     EffortNotOffered: 'effort_not_offered',
     StageMemberMissing: 'stage_member_missing'
@@ -11115,7 +11117,40 @@ export interface McpDiscoverRequestDto {
      * @memberof McpDiscoverRequestDto
      */
     profiles: Array<MemoryImportPreviewRequestDtoProfilesInner>;
+    /**
+     * 
+     * @type {McpDiscoverRequestDtoOnly}
+     * @memberof McpDiscoverRequestDto
+     */
+    only?: McpDiscoverRequestDtoOnly;
+    /**
+     * `mergeKey`s whose same-named servers are listed one per address
+     * @type {Array<string>}
+     * @memberof McpDiscoverRequestDto
+     */
+    split?: Array<string>;
 }
+/**
+ * List only the servers this profile has that are not moved yet
+ * @export
+ * @interface McpDiscoverRequestDtoOnly
+ */
+export interface McpDiscoverRequestDtoOnly {
+    /**
+     * 
+     * @type {AgentKind}
+     * @memberof McpDiscoverRequestDtoOnly
+     */
+    agentKind: AgentKind;
+    /**
+     * 
+     * @type {string}
+     * @memberof McpDiscoverRequestDtoOnly
+     */
+    dir: string | null;
+}
+
+
 /**
  * 
  * @export
@@ -11241,11 +11276,41 @@ export interface McpDiscoveredServer {
      */
     blocked: string | null;
     /**
+     * A key is written into its address or command line, so it is added by hand with the key in a secret field
+     * @type {boolean}
+     * @memberof McpDiscoveredServer
+     */
+    keyInDefinition: boolean;
+    /**
      * Its destination list already has the name
      * @type {boolean}
      * @memberof McpDiscoveredServer
      */
     nameTaken: boolean;
+    /**
+     * 
+     * @type {string}
+     * @memberof McpDiscoveredServer
+     */
+    inGeniro: string | null;
+    /**
+     * 
+     * @type {string}
+     * @memberof McpDiscoveredServer
+     */
+    renamedFrom: string | null;
+    /**
+     * How many URLs or command lines it stands for: one name found in several CLIs at different addresses is one server by default
+     * @type {number}
+     * @memberof McpDiscoveredServer
+     */
+    variants: number;
+    /**
+     * 
+     * @type {string}
+     * @memberof McpDiscoveredServer
+     */
+    mergeKey: string | null;
 }
 
 
@@ -11334,6 +11399,18 @@ export interface McpDiscoveredSource {
      * @memberof McpDiscoveredSource
      */
     moved: boolean;
+    /**
+     * Names this source in a move
+     * @type {string}
+     * @memberof McpDiscoveredSource
+     */
+    id: string;
+    /**
+     * Moved by default: every profile of a server with no sign-in, only the first profile of each CLI for one signed in or keyed
+     * @type {boolean}
+     * @memberof McpDiscoveredSource
+     */
+    ticked: boolean;
 }
 
 
@@ -11343,9 +11420,72 @@ export interface McpDiscoveredSource {
 export const McpDiscoveredSourceScopeEnum = {
     User: 'user',
     Local: 'local',
-    Project: 'project'
+    Project: 'project',
+    Plugin: 'plugin',
+    Connector: 'connector'
 } as const;
 export type McpDiscoveredSourceScopeEnum = typeof McpDiscoveredSourceScopeEnum[keyof typeof McpDiscoveredSourceScopeEnum];
+
+/**
+ * 
+ * @export
+ * @interface McpMatchingCopiesDto
+ */
+export interface McpMatchingCopiesDto {
+    /**
+     * The CLI copies of this URL or command line; `ticked` is each CLI's default profile
+     * @type {Array<McpDiscoveredSource>}
+     * @memberof McpMatchingCopiesDto
+     */
+    copies: Array<McpDiscoveredSource>;
+}
+/**
+ * 
+ * @export
+ * @interface McpMatchingCopiesRequestDto
+ */
+export interface McpMatchingCopiesRequestDto {
+    /**
+     * 
+     * @type {Array<MemoryImportPreviewRequestDtoProfilesInner>}
+     * @memberof McpMatchingCopiesRequestDto
+     */
+    profiles: Array<MemoryImportPreviewRequestDtoProfilesInner>;
+    /**
+     * 
+     * @type {string}
+     * @memberof McpMatchingCopiesRequestDto
+     */
+    kind: McpMatchingCopiesRequestDtoKindEnum;
+    /**
+     * 
+     * @type {string}
+     * @memberof McpMatchingCopiesRequestDto
+     */
+    url?: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof McpMatchingCopiesRequestDto
+     */
+    command?: string;
+    /**
+     * 
+     * @type {Array<string>}
+     * @memberof McpMatchingCopiesRequestDto
+     */
+    args?: Array<string>;
+}
+
+
+/**
+ * @export
+ */
+export const McpMatchingCopiesRequestDtoKindEnum = {
+    Remote: 'remote',
+    Command: 'command'
+} as const;
+export type McpMatchingCopiesRequestDtoKindEnum = typeof McpMatchingCopiesRequestDtoKindEnum[keyof typeof McpMatchingCopiesRequestDtoKindEnum];
 
 /**
  * 
@@ -11360,15 +11500,46 @@ export interface McpMoveRequestDto {
      */
     profiles: Array<MemoryImportPreviewRequestDtoProfilesInner>;
     /**
-     * 
+     * `mergeKey`s whose same-named servers are listed one per address
      * @type {Array<string>}
      * @memberof McpMoveRequestDto
      */
-    keys: Array<string>;
+    split?: Array<string>;
     /**
-     * Move folder servers to the global list instead of their project
-     * @type {boolean}
+     * 
+     * @type {Array<McpMoveRequestDtoItemsInner>}
      * @memberof McpMoveRequestDto
+     */
+    items: Array<McpMoveRequestDtoItemsInner>;
+}
+/**
+ * 
+ * @export
+ * @interface McpMoveRequestDtoItemsInner
+ */
+export interface McpMoveRequestDtoItemsInner {
+    /**
+     * 
+     * @type {string}
+     * @memberof McpMoveRequestDtoItemsInner
+     */
+    key: string;
+    /**
+     * The registry name to move it under; its found name by default
+     * @type {string}
+     * @memberof McpMoveRequestDtoItemsInner
+     */
+    name?: string;
+    /**
+     * The source ids to move and switch off; the ticked ones by default
+     * @type {Array<string>}
+     * @memberof McpMoveRequestDtoItemsInner
+     */
+    sources?: Array<string>;
+    /**
+     * Move a folder server to the global list instead of its project
+     * @type {boolean}
+     * @memberof McpMoveRequestDtoItemsInner
      */
     toGlobal?: boolean;
 }
@@ -11427,6 +11598,18 @@ export interface McpMovedFrom {
      * @memberof McpMovedFrom
      */
     name: string;
+    /**
+     * The CLI keeps loading this copy on Geniro's turns; absent or false switches it off
+     * @type {boolean}
+     * @memberof McpMovedFrom
+     */
+    on?: boolean;
+    /**
+     * The hash of the URL or command line it was moved at; a copy defined anew elsewhere is another server
+     * @type {string}
+     * @memberof McpMovedFrom
+     */
+    match?: string;
 }
 
 
@@ -11436,10 +11619,31 @@ export interface McpMovedFrom {
 export const McpMovedFromScopeEnum = {
     User: 'user',
     Local: 'local',
-    Project: 'project'
+    Project: 'project',
+    Plugin: 'plugin',
+    Connector: 'connector'
 } as const;
 export type McpMovedFromScopeEnum = typeof McpMovedFromScopeEnum[keyof typeof McpMovedFromScopeEnum];
 
+/**
+ * 
+ * @export
+ * @interface McpOAuthClientRequestDto
+ */
+export interface McpOAuthClientRequestDto {
+    /**
+     * 
+     * @type {string}
+     * @memberof McpOAuthClientRequestDto
+     */
+    clientId: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof McpOAuthClientRequestDto
+     */
+    clientSecret?: string | null;
+}
 /**
  * 
  * @export
@@ -11484,6 +11688,12 @@ export interface McpRegistryListDto {
      * @memberof McpRegistryListDto
      */
     projectDisabled: Array<string>;
+    /**
+     * 
+     * @type {string}
+     * @memberof McpRegistryListDto
+     */
+    redirectUri: string | null;
 }
 /**
  * 
@@ -11588,7 +11798,7 @@ export interface McpRegistryServer {
      */
     movedFrom: Array<McpMovedFrom>;
     /**
-     * 
+     * Its CLI copies are switched off on Geniro's turns
      * @type {boolean}
      * @memberof McpRegistryServer
      */
@@ -11599,6 +11809,30 @@ export interface McpRegistryServer {
      * @memberof McpRegistryServer
      */
     toolCount: number | null;
+    /**
+     * 
+     * @type {number}
+     * @memberof McpRegistryServer
+     */
+    promptCount: number | null;
+    /**
+     * 
+     * @type {number}
+     * @memberof McpRegistryServer
+     */
+    resourceCount: number | null;
+    /**
+     * 
+     * @type {string}
+     * @memberof McpRegistryServer
+     */
+    lastCheckedAt: string | null;
+    /**
+     * Geniro holds a sign-in for the server's current URL
+     * @type {boolean}
+     * @memberof McpRegistryServer
+     */
+    signedIn: boolean;
 }
 
 
@@ -11653,7 +11887,8 @@ export const McpRegistryServerStatusEnum = {
     NotApproved: 'not_approved',
     Invalid: 'invalid',
     Disabled: 'disabled',
-    NotChecked: 'not_checked'
+    NotChecked: 'not_checked',
+    Failed: 'failed'
 } as const;
 export type McpRegistryServerStatusEnum = typeof McpRegistryServerStatusEnum[keyof typeof McpRegistryServerStatusEnum];
 
@@ -11815,6 +12050,76 @@ export interface McpServerApproveRequestDto {
 /**
  * 
  * @export
+ * @interface McpServerCopyRequestDto
+ */
+export interface McpServerCopyRequestDto {
+    /**
+     * 
+     * @type {McpServerCopyRequestDtoCopy}
+     * @memberof McpServerCopyRequestDto
+     */
+    copy: McpServerCopyRequestDtoCopy;
+    /**
+     * 
+     * @type {boolean}
+     * @memberof McpServerCopyRequestDto
+     */
+    on: boolean | null;
+}
+/**
+ * 
+ * @export
+ * @interface McpServerCopyRequestDtoCopy
+ */
+export interface McpServerCopyRequestDtoCopy {
+    /**
+     * 
+     * @type {AgentKind}
+     * @memberof McpServerCopyRequestDtoCopy
+     */
+    cli: AgentKind;
+    /**
+     * 
+     * @type {string}
+     * @memberof McpServerCopyRequestDtoCopy
+     */
+    profile: string | null;
+    /**
+     * 
+     * @type {string}
+     * @memberof McpServerCopyRequestDtoCopy
+     */
+    scope: McpServerCopyRequestDtoCopyScopeEnum;
+    /**
+     * 
+     * @type {string}
+     * @memberof McpServerCopyRequestDtoCopy
+     */
+    folder?: string | null;
+    /**
+     * 
+     * @type {string}
+     * @memberof McpServerCopyRequestDtoCopy
+     */
+    name: string;
+}
+
+
+/**
+ * @export
+ */
+export const McpServerCopyRequestDtoCopyScopeEnum = {
+    User: 'user',
+    Local: 'local',
+    Project: 'project',
+    Plugin: 'plugin',
+    Connector: 'connector'
+} as const;
+export type McpServerCopyRequestDtoCopyScopeEnum = typeof McpServerCopyRequestDtoCopyScopeEnum[keyof typeof McpServerCopyRequestDtoCopyScopeEnum];
+
+/**
+ * 
+ * @export
  * @interface McpServerEditRequestDto
  */
 export interface McpServerEditRequestDto {
@@ -11913,6 +12218,19 @@ export type McpServerEditRequestDtoAuthEnum = typeof McpServerEditRequestDtoAuth
 /**
  * 
  * @export
+ * @interface McpServerEnabledRequestDto
+ */
+export interface McpServerEnabledRequestDto {
+    /**
+     * 
+     * @type {boolean}
+     * @memberof McpServerEnabledRequestDto
+     */
+    enabled: boolean;
+}
+/**
+ * 
+ * @export
  * @interface McpServerRemovedDto
  */
 export interface McpServerRemovedDto {
@@ -11922,6 +12240,25 @@ export interface McpServerRemovedDto {
      * @memberof McpServerRemovedDto
      */
     removed: boolean;
+}
+/**
+ * 
+ * @export
+ * @interface McpServerSecretsRequestDto
+ */
+export interface McpServerSecretsRequestDto {
+    /**
+     * 
+     * @type {{ [key: string]: string; }}
+     * @memberof McpServerSecretsRequestDto
+     */
+    env?: { [key: string]: string; };
+    /**
+     * 
+     * @type {{ [key: string]: string; }}
+     * @memberof McpServerSecretsRequestDto
+     */
+    headers?: { [key: string]: string; };
 }
 /**
  * 
@@ -11960,6 +12297,75 @@ export interface McpServerUse {
      */
     totalMs: number | null;
 }
+/**
+ * 
+ * @export
+ * @interface McpSignInStartDto
+ */
+export interface McpSignInStartDto {
+    /**
+     * 
+     * @type {string}
+     * @memberof McpSignInStartDto
+     */
+    signInId: string | null;
+    /**
+     * 
+     * @type {string}
+     * @memberof McpSignInStartDto
+     */
+    authorizeUrl: string | null;
+    /**
+     * The return address Geniro registered
+     * @type {string}
+     * @memberof McpSignInStartDto
+     */
+    redirectUri: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof McpSignInStartDto
+     */
+    clientRequired: string | null;
+}
+/**
+ * 
+ * @export
+ * @interface McpSignInStateDto
+ */
+export interface McpSignInStateDto {
+    /**
+     * 
+     * @type {string}
+     * @memberof McpSignInStateDto
+     */
+    signInId: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof McpSignInStateDto
+     */
+    state: McpSignInStateDtoStateEnum;
+    /**
+     * 
+     * @type {string}
+     * @memberof McpSignInStateDto
+     */
+    error: string | null;
+}
+
+
+/**
+ * @export
+ */
+export const McpSignInStateDtoStateEnum = {
+    Waiting: 'waiting',
+    Done: 'done',
+    Failed: 'failed',
+    Expired: 'expired'
+} as const;
+export type McpSignInStateDtoStateEnum = typeof McpSignInStateDtoStateEnum[keyof typeof McpSignInStateDtoStateEnum];
+
 /**
  * 
  * @export
@@ -23045,6 +23451,12 @@ export interface TeamAgentPoolMember {
      * @memberof TeamAgentPoolMember
      */
     mcpAllowed?: Array<string>;
+    /**
+     * Geniro registry servers this member’s turns run without, by id (global/<name> or project/<projectId>/<name>); omitted = none switched off
+     * @type {Array<string>}
+     * @memberof TeamAgentPoolMember
+     */
+    mcpRegistryDisabled?: Array<string>;
 }
 
 
@@ -23329,6 +23741,12 @@ export interface TeamMember {
      */
     mcpAllowed?: Array<string>;
     /**
+     * Geniro registry servers this member’s turns run without, by id (global/<name> or project/<projectId>/<name>); omitted = none switched off
+     * @type {Array<string>}
+     * @memberof TeamMember
+     */
+    mcpRegistryDisabled?: Array<string>;
+    /**
      * Further agent configurations a turn of this member can run under (members 2, 3, …); the member’s own settings are member 1
      * @type {Array<TeamAgentPoolMember>}
      * @memberof TeamMember
@@ -23563,6 +23981,12 @@ export interface TeamOverlayMember {
      * @memberof TeamOverlayMember
      */
     mcpAllowed?: Array<string> | null;
+    /**
+     * Replaces the member’s own Geniro-server switches in this project: the registry servers it runs without; [] = none off; omitted = the team’s
+     * @type {Array<string>}
+     * @memberof TeamOverlayMember
+     */
+    mcpRegistryDisabled?: Array<string>;
 }
 /**
  * 

@@ -17,6 +17,7 @@ const mocks = vi.hoisted(() => {
     onboardingComplete: false,
     onboardingProgress: null,
     featureGuideShown: false,
+    mcpMigrationOffered: false,
     practice: {
       startedAt: null,
       steps: {},

@@ -1,0 +1,94 @@
+import { ErrorCode, McpError } from '@modelcontextprotocol/sdk/types.js';
+import { describe, expect, it } from 'vitest';
+
+import { connectionProblem, systemErrorOf } from './connection-problem';
+
+function systemError(message: string, fields: Record<string, unknown>): Error {
+  return Object.assign(new Error(message), fields);
+}
+
+function fetchFailed(cause: Error): TypeError {
+  return new TypeError('fetch failed', { cause });
+}
+
+describe('connectionProblem', () => {
+  it('names a refused connection and the address it was refused at, from the error under fetch', () => {
+    const refused = fetchFailed(
+      systemError('connect ECONNREFUSED 127.0.0.1:48939', {
+        code: 'ECONNREFUSED',
+        address: '127.0.0.1',
+        port: 48939,
+        syscall: 'connect',
+      }),
+    );
+
+    expect(connectionProblem(refused)).toBe(
+      'Connection refused — 127.0.0.1:48939',
+    );
+  });
+
+  it('reads the reason out of an SSE error, which carries it only as text', () => {
+    const sse = new Error(
+      'SSE error: TypeError: fetch failed: connect ECONNREFUSED 127.0.0.1:48939',
+    );
+
+    expect(connectionProblem(sse)).toBe('Connection refused — 127.0.0.1:48939');
+  });
+
+  it('names an address that does not resolve, and a certificate that is not trusted', () => {
+    expect(
+      connectionProblem(
+        fetchFailed(
+          systemError('getaddrinfo ENOTFOUND mcp.example.invalid', {
+            code: 'ENOTFOUND',
+            hostname: 'mcp.example.invalid',
+          }),
+        ),
+      ),
+    ).toBe('Address not found — mcp.example.invalid');
+    expect(
+      connectionProblem(
+        fetchFailed(
+          systemError('self-signed certificate', {
+            code: 'DEPTH_ZERO_SELF_SIGNED_CERT',
+          }),
+        ),
+      ),
+    ).toBe('Certificate not trusted');
+  });
+
+  it('words a dropped connection and a timeout the SDK reports', () => {
+    expect(
+      connectionProblem(
+        new McpError(ErrorCode.ConnectionClosed, 'Connection closed'),
+      ),
+    ).toBe('Connection closed');
+    expect(
+      connectionProblem(
+        new McpError(ErrorCode.RequestTimeout, 'Request timed out'),
+      ),
+    ).toBe('No answer in time');
+  });
+
+  it('keeps any other error’s own message, cut to a readable length', () => {
+    expect(
+      connectionProblem(
+        new Error('Streamable HTTP error: Error POSTing to endpoint: '),
+      ),
+    ).toBe('Streamable HTTP error: Error POSTing to endpoint: ');
+    expect(connectionProblem(new Error('x'.repeat(400)))).toHaveLength(301);
+  });
+});
+
+describe('systemErrorOf', () => {
+  it('finds the system error under causes and aggregates, and none under a plain error', () => {
+    const inner = systemError('connect ECONNREFUSED ::1:80', {
+      code: 'ECONNREFUSED',
+    });
+
+    expect(
+      systemErrorOf(fetchFailed(new AggregateError([inner], 'many'))),
+    ).toMatchObject({ code: 'ECONNREFUSED' });
+    expect(systemErrorOf(new Error('Error POSTing to endpoint'))).toBeNull();
+  });
+});

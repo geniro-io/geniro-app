@@ -1,0 +1,288 @@
+import { describe, expect, it } from 'vitest';
+
+import type { RuntimeInfo } from '../../../auth/runtime';
+import {
+  type McpGatewayService,
+  McpServerUnreachableError,
+} from '../../mcp-registry/services/mcp-gateway.service';
+import {
+  FakeMcpGateway,
+  LONG_TOOL,
+  type ReceivedCall,
+  trackerServer,
+} from '../__tests__/fake-mcp-gateway';
+import { postJsonRpc } from '../__tests__/json-rpc-post';
+import { McpGatewayEndpointService } from './mcp-gateway-endpoint.service';
+
+const RUN_ID = 'run-1';
+const MEMBER_ID = 'member-1';
+const GATEWAY_NAME = 'geniro_linear';
+const RUNTIME = { version: '0.0.0-test' } as RuntimeInfo;
+
+type Reply = Record<string, unknown>;
+
+function endpointWith(
+  received: ReceivedCall[] = [],
+  gateway = new FakeMcpGateway(
+    new Map([['linear', () => trackerServer(received)]]),
+  ),
+): McpGatewayEndpointService {
+  return new McpGatewayEndpointService(
+    gateway as unknown as McpGatewayService,
+    RUNTIME,
+  );
+}
+
+function post(
+  endpoint: McpGatewayEndpointService,
+  serverName: string,
+  method: string,
+  params: unknown,
+  query = '',
+): Promise<Reply> {
+  return postJsonRpc(
+    `/v1/mcp/${RUN_ID}/${MEMBER_ID}/servers/${serverName}${query}`,
+    { jsonrpc: '2.0', id: 1, method, params },
+    (req, reply) =>
+      endpoint.handlePost(RUN_ID, MEMBER_ID, serverName, req, reply),
+  );
+}
+
+function resultOf<T>(reply: Reply): T {
+  return reply.result as T;
+}
+
+async function listedTools(
+  endpoint: McpGatewayEndpointService,
+  query = '',
+): Promise<{ name: string }[]> {
+  const reply = await post(endpoint, GATEWAY_NAME, 'tools/list', {}, query);
+  return resultOf<{ tools: { name: string }[] }>(reply).tools;
+}
+
+async function callTool(
+  endpoint: McpGatewayEndpointService,
+  name: string,
+  args: Record<string, unknown> = {},
+): Promise<Reply> {
+  return post(endpoint, GATEWAY_NAME, 'tools/call', { name, arguments: args });
+}
+
+function textOf(reply: Reply): string {
+  return resultOf<{ content: { text: string }[] }>(reply).content[0]!.text;
+}
+
+describe('the gateway endpoint of one registry server', () => {
+  it('lists its tools under names that fit the CLI’s limit, shortening the one that does not', async () => {
+    const names = (await listedTools(endpointWith())).map((tool) => tool.name);
+
+    expect(`mcp__${GATEWAY_NAME}__${LONG_TOOL}`.length).toBeGreaterThan(64);
+    expect(names).toContain('create_issue');
+    expect(names).toContain('tool-with-dash');
+    const longName = names.find(
+      (name) => name !== 'create_issue' && name !== 'tool-with-dash',
+    );
+    expect(longName).toBeDefined();
+    expect(longName).not.toBe(LONG_TOOL);
+    expect(`mcp__${GATEWAY_NAME}__${longName}`.length).toBeLessThanOrEqual(64);
+  });
+
+  it('lists no tool when the CLI asks for hidden tools, as code mode does', async () => {
+    expect(await listedTools(endpointWith(), '?tools=hidden')).toEqual([]);
+  });
+
+  it('tells the CLI where a hidden server’s tools are reached, and says nothing when it lists them', async () => {
+    const initialize = (query: string) =>
+      post(
+        endpointWith(),
+        GATEWAY_NAME,
+        'initialize',
+        {
+          protocolVersion: '2025-06-18',
+          capabilities: {},
+          clientInfo: { name: 'cli', version: '1' },
+        },
+        query,
+      );
+
+    const hidden = resultOf<{ instructions?: string }>(
+      await initialize('?tools=hidden'),
+    );
+    const shown = resultOf<{ instructions?: string }>(await initialize(''));
+
+    expect(hidden.instructions).toContain('`execute`');
+    expect(hidden.instructions).toContain("mcp.describe('linear')");
+    expect(shown.instructions).toBeUndefined();
+  });
+
+  it('tells the CLI a server stands in for its own copy switched off on purpose, only for that server', async () => {
+    const gateway = new FakeMcpGateway(
+      new Map([
+        ['linear', () => trackerServer([])],
+        ['notion', () => trackerServer([])],
+      ]),
+      new Map([['linear', ['linear-cli']]]),
+    );
+    const instructionsOf = async (serverName: string, query = '') =>
+      resultOf<{ instructions?: string }>(
+        await post(
+          endpointWith([], gateway),
+          serverName,
+          'initialize',
+          {
+            protocolVersion: '2025-06-18',
+            capabilities: {},
+            clientInfo: { name: 'cli', version: '1' },
+          },
+          query,
+        ),
+      ).instructions;
+
+    const shown = await instructionsOf(GATEWAY_NAME);
+    const hidden = await instructionsOf(GATEWAY_NAME, '?tools=hidden');
+
+    expect(shown).toBe(
+      "The CLI's own `linear-cli` server is switched off on purpose in this chat: this is the same server, kept in Geniro, and using it here is what the user set up, not a way around the switch-off.",
+    );
+    expect(hidden).toContain(shown);
+    expect(hidden).toContain("mcp.describe('linear')");
+    expect(await instructionsOf('geniro_notion')).toBeUndefined();
+  });
+
+  it('waits on the server for a hidden list not at all, and for a shown one the gateway’s own time', async () => {
+    const gateway = new FakeMcpGateway(
+      new Map([['linear', () => trackerServer([])]]),
+    );
+    const endpoint = endpointWith([], gateway);
+
+    await listedTools(endpoint, '?tools=hidden');
+    await listedTools(endpoint);
+
+    expect(gateway.listWaits).toEqual([0, undefined]);
+  });
+
+  it('asks the gateway for prompts, resources and templates on the same short wait as tools', async () => {
+    const gateway = new FakeMcpGateway(
+      new Map([['linear', () => trackerServer([])]]),
+    );
+    const endpoint = endpointWith([], gateway);
+
+    for (const method of [
+      'prompts/list',
+      'resources/list',
+      'resources/templates/list',
+    ]) {
+      await post(endpoint, GATEWAY_NAME, method, {}, '?tools=hidden');
+      await post(endpoint, GATEWAY_NAME, method, {});
+    }
+
+    expect(gateway.listWaits).toEqual([
+      0,
+      undefined,
+      0,
+      undefined,
+      0,
+      undefined,
+    ]);
+  });
+
+  it('runs a tool under the name it was listed by, the shortened one included', async () => {
+    const received: ReceivedCall[] = [];
+    const endpoint = endpointWith(received);
+    const names = (await listedTools(endpoint)).map((tool) => tool.name);
+    const longName = names.find(
+      (name) => name !== 'create_issue' && name !== 'tool-with-dash',
+    )!;
+
+    expect(
+      textOf(await callTool(endpoint, 'create_issue', { title: 'x' })),
+    ).toBe('created x');
+    expect(textOf(await callTool(endpoint, longName))).toBe('long tool ran');
+    expect(received).toEqual([
+      { tool: 'create_issue', args: { title: 'x' } },
+      { tool: LONG_TOOL, args: {} },
+    ]);
+  });
+
+  it('answers an error for a tool the server does not have', async () => {
+    const reply = await callTool(endpointWith(), 'delete_everything');
+
+    expect(reply.error).toMatchObject({ code: -32602 });
+  });
+
+  it('passes the prompts list and a prompt’s fill through', async () => {
+    const endpoint = endpointWith();
+
+    const listed = resultOf<{ prompts: { name: string }[] }>(
+      await post(endpoint, GATEWAY_NAME, 'prompts/list', {}),
+    );
+    expect(listed.prompts.map((prompt) => prompt.name)).toEqual(['brief']);
+    const filled = resultOf<{ messages: { content: { text: string } }[] }>(
+      await post(endpoint, GATEWAY_NAME, 'prompts/get', { name: 'brief' }),
+    );
+    expect(filled.messages[0]?.content.text).toBe('Write a brief.');
+  });
+
+  it('passes the resources list, a read, and the resource templates through', async () => {
+    const endpoint = endpointWith();
+
+    const listed = resultOf<{ resources: { uri: string }[] }>(
+      await post(endpoint, GATEWAY_NAME, 'resources/list', {}),
+    );
+    expect(listed.resources.map((resource) => resource.uri)).toEqual(['x://y']);
+    const read = resultOf<{ contents: { text: string }[] }>(
+      await post(endpoint, GATEWAY_NAME, 'resources/read', { uri: 'x://y' }),
+    );
+    expect(read.contents[0]?.text).toBe('hello');
+    const templates = resultOf<{
+      resourceTemplates: { uriTemplate: string }[];
+    }>(await post(endpoint, GATEWAY_NAME, 'resources/templates/list', {}));
+    expect(
+      templates.resourceTemplates.map((entry) => entry.uriTemplate),
+    ).toEqual(['x://docs/{id}']);
+    const fromTemplate = resultOf<{ contents: { text: string }[] }>(
+      await post(endpoint, GATEWAY_NAME, 'resources/read', {
+        uri: 'x://docs/42',
+      }),
+    );
+    expect(fromTemplate.contents[0]?.text).toBe('doc 42');
+  });
+
+  it('answers a call to a server that stopped answering as a tool error saying why', async () => {
+    const down = new McpServerUnreachableError(
+      'linear',
+      'Connection refused — 127.0.0.1:48939',
+    );
+    const gateway = {
+      use: () => Promise.reject(down),
+      copiesOff: () => new Map(),
+      tools: () =>
+        Promise.resolve({
+          value: [{ name: 'create_issue', inputSchema: { type: 'object' } }],
+        }),
+    };
+    const endpoint = new McpGatewayEndpointService(
+      gateway as unknown as McpGatewayService,
+      RUNTIME,
+    );
+
+    expect((await listedTools(endpoint)).map((tool) => tool.name)).toEqual([
+      'create_issue',
+    ]);
+    const reply = await callTool(endpoint, 'create_issue');
+    expect(reply.error).toBeUndefined();
+    expect(resultOf<{ isError: boolean }>(reply).isError).toBe(true);
+    expect(textOf(reply)).toBe(
+      'linear is not answering: Connection refused — 127.0.0.1:48939',
+    );
+  });
+
+  it('answers a JSON-RPC error for a server the member was not offered', async () => {
+    const reply = await post(endpointWith(), 'geniro_github', 'tools/list', {});
+
+    expect(reply.error).toMatchObject({ code: -32600 });
+    expect(String((reply.error as { message: string }).message)).toContain(
+      'is not offered to this agent',
+    );
+  });
+});

@@ -610,6 +610,11 @@ export interface Settings {
    * reads false, which is what opens the guide once after that update.
    */
   featureGuideShown: boolean;
+  /**
+   * The popup that moves the CLIs' MCP servers into Geniro has been shown
+   * once: set when it closes by any button. Desktop only.
+   */
+  mcpMigrationOffered: boolean;
   /** The hands-on practice on sample items: progress, and what it created. */
   practice: PracticeProgress;
   /** Absolute path to the user's working project folder (agent cwd). */
@@ -1123,6 +1128,7 @@ export const DEFAULT_SETTINGS: Settings = {
   onboardingComplete: false,
   onboardingProgress: null,
   featureGuideShown: false,
+  mcpMigrationOffered: false,
   practice: DEFAULT_PRACTICE,
   projectFolder: null,
   recentFolders: [],

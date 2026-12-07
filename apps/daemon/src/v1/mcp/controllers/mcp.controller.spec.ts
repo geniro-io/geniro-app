@@ -1,6 +1,7 @@
 import type { FastifyReply, FastifyRequest } from 'fastify';
 import { describe, expect, it, vi } from 'vitest';
 
+import type { McpGatewayEndpointService } from '../services/mcp-gateway-endpoint.service';
 import type { McpServerService } from '../services/mcp-server.service';
 import { McpController } from './mcp.controller';
 
@@ -11,10 +12,15 @@ function setup(): {
 } {
   const handlePost = vi.fn(async () => {});
   const methodNotAllowed = vi.fn();
-  const controller = new McpController({
-    handlePost,
-    methodNotAllowed,
-  } as unknown as McpServerService);
+  const controller = new McpController(
+    {
+      handlePost,
+      methodNotAllowed,
+    } as unknown as McpServerService,
+    {
+      handlePost: vi.fn(async () => {}),
+    } as unknown as McpGatewayEndpointService,
+  );
   return { controller, handlePost, methodNotAllowed };
 }
 

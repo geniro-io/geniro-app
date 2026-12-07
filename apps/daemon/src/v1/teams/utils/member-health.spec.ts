@@ -201,6 +201,73 @@ describe('memberHealthOf — MCP', () => {
     ]);
   });
 
+  it('skips the CLI servers whose copy Geniro serves and switches off on its turns', () => {
+    const health = memberHealthOf(
+      'a',
+      facts(
+        configuration({
+          mcpOffOnGeniroTurns: ['figma', 'broken'],
+          mcp: { servers, checking: false },
+        }),
+      ),
+    );
+
+    expect(health.problems.map((entry) => entry.server)).toEqual([
+      'waiting',
+      'off',
+    ]);
+  });
+
+  it('names a Geniro server that does not work, and a server the agent gets twice', () => {
+    const health = memberHealthOf(
+      'a',
+      facts(
+        configuration({
+          geniroNotes: [
+            { server: 'linear', copy: null, reason: 'Not signed in' },
+            { server: 'notion', copy: 'notion', reason: 'Key missing' },
+          ],
+          mcpDuplicates: ['github'],
+        }),
+      ),
+    );
+
+    expect(
+      health.problems.map((entry) => [entry.kind, entry.server, entry.message]),
+    ).toEqual([
+      ['mcp_geniro_problem', 'linear', 'linear is skipped: Not signed in.'],
+      [
+        'mcp_geniro_problem',
+        'notion',
+        'notion isn’t working (Key missing), so Claude Code’s own notion stays on.',
+      ],
+      [
+        'mcp_duplicate',
+        'github',
+        'github is on twice: Claude Code and Geniro.',
+      ],
+    ]);
+  });
+
+  it('names the pool agent a warning is for, and only a pool agent', () => {
+    const health = memberHealthOf(
+      'a',
+      facts(
+        configuration({ mcpDuplicates: ['github'] }),
+        configuration({
+          agent: 'codex',
+          agentLabel: 'Codex',
+          mcpDuplicates: ['github'],
+        }),
+      ),
+    );
+
+    expect(health.problems.map((entry) => entry.message)).toEqual([
+      'github is on twice: Claude Code and Geniro.',
+      'github is on twice for pool agent 2: Codex and Geniro.',
+    ]);
+  });
+
   it('skips the servers the member switched off', () => {
     const health = memberHealthOf(
       'a',

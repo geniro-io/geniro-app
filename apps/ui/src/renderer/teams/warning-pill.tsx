@@ -152,6 +152,61 @@ function ProblemRow({
   );
 }
 
+function ProblemList({
+  problems,
+  onDone,
+  onGoToMember,
+}: {
+  problems: readonly TeamProblem[];
+  onDone: () => void;
+  onGoToMember: (memberId: string) => void;
+}): React.JSX.Element {
+  return (
+    <ul className="flex flex-col divide-y divide-border/60">
+      {problems.map((problem) => (
+        <ProblemRow
+          key={problem.key}
+          problem={problem}
+          onDone={onDone}
+          onGoToMember={onGoToMember}
+        />
+      ))}
+    </ul>
+  );
+}
+
+function ProblemsPopover({
+  open,
+  triggerRef,
+  problems,
+  onClose,
+  onGoToMember,
+}: {
+  open: boolean;
+  triggerRef: React.RefObject<HTMLElement | null>;
+  problems: readonly TeamProblem[];
+  onClose: () => void;
+  onGoToMember: (memberId: string) => void;
+}): React.JSX.Element | null {
+  return (
+    <Popover
+      open={open}
+      onClose={onClose}
+      triggerRef={triggerRef}
+      side="bottom"
+      align="start"
+      anchor="viewport"
+      label="Setup problems"
+      className="w-96 max-w-[calc(100vw-2rem)] p-[6px]">
+      <ProblemList
+        problems={problems}
+        onDone={onClose}
+        onGoToMember={onGoToMember}
+      />
+    </Popover>
+  );
+}
+
 /**
  * "⚠ N need setup": the team's open problems behind one pill — one row per
  * distinct problem, naming every member it reaches, with its fix. Draws
@@ -186,43 +241,32 @@ export function WarningPill({
         onClick={() => setOpen((wasOpen) => !wasOpen)}>
         {problems.length} need{problems.length === 1 ? 's' : ''} setup
       </WarnPill>
-      <Popover
+      <ProblemsPopover
         open={open}
-        onClose={() => setOpen(false)}
         triggerRef={triggerRef}
-        side="bottom"
-        align="start"
-        anchor="viewport"
-        label="Setup problems"
-        className="w-96 max-w-[calc(100vw-2rem)] p-[6px]">
-        <ul className="flex flex-col divide-y divide-border/60">
-          {problems.map((problem) => (
-            <ProblemRow
-              key={problem.key}
-              problem={problem}
-              onDone={() => setOpen(false)}
-              onGoToMember={onGoToMember}
-            />
-          ))}
-        </ul>
-      </Popover>
+        problems={problems}
+        onClose={() => setOpen(false)}
+        onGoToMember={onGoToMember}
+      />
     </span>
   );
 }
 
 /**
  * The phone's setup line under the summary: the first problem, its member and
- * its fix in one row. `onShowAll` opens the full list when there is more.
+ * its fix in one row. `+N more` opens the whole list, the one the pill opens.
  */
 export function ProblemBanner({
   problems,
-  onShowAll,
+  onGoToMember,
   className,
 }: {
   problems: readonly TeamProblem[];
-  onShowAll?: () => void;
+  onGoToMember: (memberId: string) => void;
   className?: string;
 }): React.JSX.Element | null {
+  const [open, setOpen] = useState(false);
+  const triggerRef = useRef<HTMLButtonElement | null>(null);
   const [first] = problems;
   if (first === undefined) {
     return null;
@@ -249,7 +293,9 @@ export function ProblemBanner({
           blocking ? 'text-destructive' : 'text-attention',
         )}
       />
-      <span className="min-w-0 flex-1 truncate">{text}</span>
+      <span title={text} className="line-clamp-2 min-w-0 flex-1 break-words">
+        {text}
+      </span>
       {first.fix ? (
         <Button
           type="button"
@@ -261,21 +307,25 @@ export function ProblemBanner({
         </Button>
       ) : null}
       {more > 0 ? (
-        onShowAll === undefined ? (
-          <span className="shrink-0 text-[12px] text-muted-foreground">
-            +{more} more
-          </span>
-        ) : (
-          <Button
-            type="button"
-            size="sm"
-            variant="ghost"
-            className="shrink-0 px-[8px] text-[12px] text-muted-foreground"
-            onClick={onShowAll}>
-            +{more} more
-          </Button>
-        )
+        <Button
+          ref={triggerRef}
+          type="button"
+          size="sm"
+          variant="ghost"
+          aria-haspopup="dialog"
+          aria-expanded={open}
+          className="shrink-0 px-[8px] text-[12px] text-muted-foreground"
+          onClick={() => setOpen((wasOpen) => !wasOpen)}>
+          +{more} more
+        </Button>
       ) : null}
+      <ProblemsPopover
+        open={open}
+        triggerRef={triggerRef}
+        problems={problems}
+        onClose={() => setOpen(false)}
+        onGoToMember={onGoToMember}
+      />
     </div>
   );
 }

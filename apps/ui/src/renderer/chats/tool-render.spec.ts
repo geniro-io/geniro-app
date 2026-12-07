@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 
 import {
+  formatToolName,
+  mcpToolParts,
   shortenPath,
   stripLineNumbers,
   toolInputBody,
@@ -287,5 +289,41 @@ describe('toolLocationsBody — the files a call named', () => {
     expect(
       toolLocationsBody({ locations: [{ line: 3 }, { path: '/repo/c.ts' }] }),
     ).toMatchObject({ code: '/repo/c.ts' });
+  });
+});
+
+describe('formatToolName — Geniro servers', () => {
+  it("draws a gateway tool under its server's name, not under geniro_<name>", () => {
+    expect(formatToolName('mcp__geniro_linear__create_issue')).toBe(
+      'Linear: Create issue',
+    );
+  });
+
+  it("leaves Geniro's own host tools as they were", () => {
+    expect(formatToolName('mcp__geniro-1a2b3c4d__show_gallery')).toBe(
+      'Geniro-1a2b3c4d: Show gallery',
+    );
+  });
+});
+
+describe('mcpToolParts', () => {
+  it('splits a gateway tool into its server and tool, marked as a gateway tool', () => {
+    expect(mcpToolParts('mcp__geniro_linear__create_issue')).toEqual({
+      server: 'linear',
+      tool: 'create_issue',
+      gateway: true,
+    });
+  });
+
+  it('splits another MCP tool without the gateway mark', () => {
+    expect(mcpToolParts('mcp__linear__get_issue')).toEqual({
+      server: 'linear',
+      tool: 'get_issue',
+      gateway: false,
+    });
+  });
+
+  it('is null for a name that is not an MCP tool', () => {
+    expect(mcpToolParts('Bash')).toBeNull();
   });
 });

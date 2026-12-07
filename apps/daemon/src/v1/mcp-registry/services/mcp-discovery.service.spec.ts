@@ -15,7 +15,7 @@ import type { AgentKind } from '../../runs/runs.types';
 import { McpServerFileSchema } from '../mcp-registry.types';
 import { mcpServerFileText } from '../utils/mcp-server-file';
 import { McpDiscoveryService } from './mcp-discovery.service';
-import { McpServerStoreService } from './mcp-server-store.service';
+import { mcpServerId, McpServerStoreService } from './mcp-server-store.service';
 
 type SourcesRead = (input: {
   configDir: string | null;
@@ -393,6 +393,48 @@ describe('McpDiscoveryService', () => {
     ]);
   });
 
+  it('ticks only the named profile’s sources when the list is for one profile, and every profile otherwise', async () => {
+    const claude = fakeAdapter(({ configDir }) =>
+      answer([
+        source(
+          'user',
+          null,
+          'billing',
+          { command: 'billing-mcp' },
+          configDir === null
+            ? '/home/.claude.json'
+            : join(configDir, '.claude.json'),
+        ),
+      ]),
+    );
+    const discovery = new McpDiscoveryService(
+      fakeRegistry({ claude }),
+      fakeProjects([]),
+      new McpServerStoreService({ root: tempDir('mcp-discovery-root-') }),
+      fakeSettings([]),
+    );
+    const ticks = async (
+      only: { agentKind: AgentKind; dir: string | null } | null,
+    ): Promise<[string | null, boolean][] | undefined> =>
+      (
+        await discovery.list(
+          [{ agentKind: 'claude', dir: '/profiles/work' }],
+          only,
+        )
+      ).servers[0]?.sources.map((s) => [s.profile, s.ticked]);
+
+    expect(await ticks(null)).toEqual([
+      [null, true],
+      ['/profiles/work', true],
+    ]);
+    expect(await ticks({ agentKind: 'claude', dir: '/profiles/work' })).toEqual(
+      [
+        [null, false],
+        ['/profiles/work', true],
+      ],
+    );
+  });
+
   it('reads a profile the request names, as well as the default config', async () => {
     const claude = fakeAdapter(({ configDir }) =>
       answer(
@@ -468,7 +510,7 @@ describe('McpDiscoveryService', () => {
     expect(candidates.find((c) => c.name === 'linear')?.moved).toBe(true);
   });
 
-  it('marks a candidate whose name its destination list already has', async () => {
+  it('renames a candidate whose name its destination list already holds under another definition', async () => {
     const folder = tempDir('mcp-folder-a-');
     const cursor = fakeAdapter(() =>
       answer([
@@ -503,7 +545,125 @@ describe('McpDiscoveryService', () => {
     );
 
     const [db] = (await discovery.list([])).servers;
-    expect(db).toMatchObject({ name: 'db', nameTaken: true });
+    expect(db).toMatchObject({
+      name: 'db-cursor-agent',
+      renamedFrom: 'db',
+      nameTaken: false,
+    });
+  });
+
+  it('moves a different definition under a name the registry holds, as <name>-<profile>', async () => {
+    const claude = fakeAdapter(({ configDir }) =>
+      answer(
+        configDir === null
+          ? []
+          : [
+              source(
+                'user',
+                null,
+                'context7',
+                { type: 'http', url: 'https://context7.example.com/mcp' },
+                join(configDir, '.claude.json'),
+              ),
+            ],
+      ),
+    );
+    const store = new McpServerStoreService({
+      root: tempDir('mcp-discovery-root-'),
+    });
+    await store
+      .files(null)
+      .write('context7', registryFile('context7'), { approve: true });
+    const discovery = new McpDiscoveryService(
+      fakeRegistry({ claude }),
+      fakeProjects([]),
+      store,
+      fakeSettings([{ agent: 'claude', dir: '/profiles/work', name: 'Work' }]),
+    );
+
+    const [context7] = (
+      await discovery.list([{ agentKind: 'claude', dir: '/profiles/work' }])
+    ).servers;
+    expect(context7).toMatchObject({
+      name: 'context7-work',
+      renamedFrom: 'context7',
+      nameTaken: false,
+    });
+  });
+
+  it('numbers the new name past one the registry already holds', async () => {
+    const claude = fakeAdapter(({ configDir }) =>
+      answer(
+        configDir === null
+          ? []
+          : [
+              source(
+                'user',
+                null,
+                'context7',
+                { type: 'http', url: 'https://context7.example.com/mcp' },
+                join(configDir, '.claude.json'),
+              ),
+            ],
+      ),
+    );
+    const store = new McpServerStoreService({
+      root: tempDir('mcp-discovery-root-'),
+    });
+    await store
+      .files(null)
+      .write('context7', registryFile('context7'), { approve: true });
+    await store
+      .files(null)
+      .write('context7-work', registryFile('context7-work'), { approve: true });
+    const discovery = new McpDiscoveryService(
+      fakeRegistry({ claude }),
+      fakeProjects([]),
+      store,
+      fakeSettings([{ agent: 'claude', dir: '/profiles/work', name: 'Work' }]),
+    );
+
+    const [context7] = (
+      await discovery.list([{ agentKind: 'claude', dir: '/profiles/work' }])
+    ).servers;
+    expect(context7).toMatchObject({
+      name: 'context7-work-2',
+      renamedFrom: 'context7',
+    });
+  });
+
+  it('keeps the name of a definition the registry already holds, as in Geniro', async () => {
+    const claude = fakeAdapter(() =>
+      answer([
+        source(
+          'user',
+          null,
+          'context7',
+          { type: 'http', url: 'https://mcp.linear.app/mcp' },
+          '/home/.claude.json',
+        ),
+      ]),
+    );
+    const store = new McpServerStoreService({
+      root: tempDir('mcp-discovery-root-'),
+    });
+    await store
+      .files(null)
+      .write('context7', registryFile('context7'), { approve: true });
+    const discovery = new McpDiscoveryService(
+      fakeRegistry({ claude }),
+      fakeProjects([]),
+      store,
+      fakeSettings([]),
+    );
+
+    const [context7] = (await discovery.list([])).servers;
+    expect(context7).toMatchObject({
+      name: 'context7',
+      inGeniro: mcpServerId(null, 'context7'),
+      nameTaken: false,
+      renamedFrom: null,
+    });
   });
 
   it('lists a CLI it cannot read with the reason, and carries on with the others', async () => {
@@ -519,7 +679,7 @@ describe('McpDiscoveryService', () => {
       ]),
     );
     const grok = fakeAdapter(() =>
-      answer([], "geniro does not read grok's MCP configuration"),
+      answer([], "Geniro does not read grok's MCP configuration"),
     );
     const cursor = fakeAdapter(() => Promise.reject(new Error('boom')));
     const store = new McpServerStoreService({
@@ -540,7 +700,7 @@ describe('McpDiscoveryService', () => {
         {
           cli: 'grok',
           file: null,
-          reason: "geniro does not read grok's MCP configuration",
+          reason: "Geniro does not read grok's MCP configuration",
         },
         expect.objectContaining({
           cli: 'cursor-agent',

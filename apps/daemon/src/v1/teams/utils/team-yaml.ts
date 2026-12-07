@@ -103,6 +103,7 @@ const MEMBER_FIELDS = [
   'configDir',
   'mcpDisabled',
   'mcpAllowed',
+  'mcpRegistryDisabled',
   'pool',
 ] as const satisfies readonly Exclude<keyof TeamMember, 'id'>[];
 

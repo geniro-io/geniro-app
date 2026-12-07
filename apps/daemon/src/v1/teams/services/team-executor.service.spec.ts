@@ -116,6 +116,7 @@ import { GoalWritersBroker } from '../../agents/services/goal-writers.broker';
 import type { HeldWorkService } from '../../agents/services/held-work.service';
 import { HostWakeBus } from '../../agents/services/host-wake.bus';
 import { ItemSeqAllocator } from '../../agents/services/item-seq.allocator';
+import { McpGatewayDirectory } from '../../agents/services/mcp-gateway-directory';
 import type { McpHarvestStore } from '../../agents/services/mcp-harvest.store';
 import { MessageSendService } from '../../agents/services/message-send.service';
 import { MilestoneBroker } from '../../agents/services/milestone.broker';
@@ -1369,6 +1370,7 @@ function setup(
       Partial<Pick<AgentMcpService, 'listedTargetsOf'>>;
     /** Where a fresh member session's context breakdown is recorded, when a test reads it. */
     contextRecorder?: Pick<FreshSessionContextRecorder, 'record'>;
+    mcpGateway?: McpGatewayDirectory;
     /** Windows measured before this daemon ran, by `FakeContextWindowStore.key`. */
     contextWindows?: Record<string, number>;
     /** What claude resolves each name to — see `FakeAdapter.resolutions`. */
@@ -1988,6 +1990,8 @@ function setup(
     opts.agentOptionsLive,
     undefined,
     codeModeSinks,
+    undefined,
+    opts.mcpGateway,
   );
   // What Nest does at boot, done by hand: the executor's session-close hook.
   service.onModuleInit();
@@ -14491,6 +14495,49 @@ describe('TeamExecutorService — agent calls', () => {
 
       completeTurn(claude.starts[0]!, 'done');
       await drain();
+    });
+
+    it('merges the switched-off servers of a member with the CLI copies its turn switches off, and hands the gateway its registry switches', async () => {
+      const forTurn = vi.fn(async () => ({
+        servers: ['linear'],
+        cliOff: ['codegraph', 'linear'],
+      }));
+      const gateway = new McpGatewayDirectory();
+      gateway.use({
+        forTurn,
+        forPlace: () => Promise.resolve({ servers: [], cliOff: [] }),
+      });
+      const harness = setup(4870, { mcpGateway: gateway });
+      await harness.service.startRun({
+        slug: 'gateway-switches',
+        team: {
+          ...CALL_WF,
+          members: CALL_WF.members.map((node) =>
+            node.id === 'orch'
+              ? {
+                  ...node,
+                  mcpDisabled: ['codegraph'],
+                  mcpRegistryDisabled: ['global/stripe'],
+                }
+              : node,
+          ),
+        },
+        cwd: dir,
+        prompt: 'go',
+      });
+      await drain();
+
+      expect(forTurn).toHaveBeenCalledWith(
+        expect.objectContaining({
+          memberId: 'orch',
+          memberDisabled: ['global/stripe'],
+        }),
+      );
+      expect(harness.claude.starts[0]!.input.mcpDisabled).toEqual([
+        'codegraph',
+        'linear',
+      ]);
+      completeTurn(harness.claude.starts[0]!, 'done');
     });
 
     it('hands each turn the switched-off MCP servers of the member or the pool member it runs as', async () => {

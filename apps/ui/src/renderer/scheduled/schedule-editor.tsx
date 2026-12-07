@@ -1,3 +1,4 @@
+import { RotateCcw } from 'lucide-react';
 import { useMemo, useState } from 'react';
 
 import type {
@@ -394,6 +395,7 @@ function ScheduleRunsAs({
   projects: readonly ScheduleProjectOption[];
   approvalModesOf: ApprovalModesOf;
 }): React.JSX.Element {
+  const phone = useNarrowViewport();
   const stored = useLiveValueFact(draft, (current) => current.target);
   const target = targetOf(stored);
   const agent = stored.teamSlug === null ? stored.agentKind : null;
@@ -441,7 +443,17 @@ function ScheduleRunsAs({
             offersContextWindow={false}
           />
         )}
-        {target === null ? null : (
+        {target === null ? null : phone ? (
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon"
+            aria-label="Use project default"
+            title="Use project default"
+            onClick={() => pick(null)}>
+            <RotateCcw aria-hidden="true" />
+          </Button>
+        ) : (
           <Button
             type="button"
             variant="ghost"

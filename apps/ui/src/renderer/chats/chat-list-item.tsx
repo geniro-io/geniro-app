@@ -47,7 +47,6 @@ import {
   STANDING_ACTIVITY,
 } from './run-status';
 import { notesPreview } from './thread-notes';
-import { WAIT_META } from './wait-mark';
 import {
   ArchivedMark,
   isQuietThread,
@@ -59,6 +58,7 @@ import {
   threadAgentLabel,
 } from './thread-row-parts';
 import { LESSONS_BUTTON, type ThreadLessonsMark } from './use-thread-lessons';
+import { WAIT_META } from './wait-mark';
 
 /** Menu values for the colour rows — prefixed so they cannot collide with an action. */
 const COLOR_ROW_PREFIX = 'color:';

@@ -640,9 +640,7 @@ describe('a manager-chat row the board no longer stands behind', () => {
 
     const el = chatRow(boardOf([]), rows, 5, archived);
 
-    expect(slotText(el, 'thread-event-earlier-title')).toBe(
-      'Restore artifact',
-    );
+    expect(slotText(el, 'thread-event-earlier-title')).toBe('Restore artifact');
   });
 
   it('folds a decision row whose finish the board no longer names', () => {

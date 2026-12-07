@@ -3,6 +3,7 @@ import * as React from 'react';
 
 import { useNarrowViewport } from '../use-narrow-viewport';
 import { BottomSheet } from './bottom-sheet';
+import { trapTab } from './focus-trap';
 import { Popover } from './popover';
 import { FIELD_TRIGGER_CLASS } from './select';
 import { cn } from './utils';
@@ -18,6 +19,41 @@ export const PICKER_CELL_CLASS = cn(
 
 export const PICKER_SELECTED_CLASS =
   'bg-accent font-medium text-accent-foreground';
+
+/** Content a `<label>` never forwards a press from. */
+const INTERACTIVE_SELECTOR =
+  'a[href], button, input, select, textarea, [contenteditable="true"]';
+
+/**
+ * What every picker's panel is drawn in. Tab stays inside it, and a press on
+ * a non-interactive part of it (an hour, a minute) is not forwarded to a
+ * `<label>` the field sits in, which would otherwise click the label's first
+ * control: the field's own trigger, or another field's.
+ */
+export function PickerSurface({
+  children,
+}: {
+  children: React.ReactNode;
+}): React.JSX.Element {
+  return (
+    <div
+      data-slot="picker-surface"
+      onKeyDown={(event) => {
+        trapTab(event.currentTarget, event);
+      }}
+      onClick={(event) => {
+        const target =
+          event.target instanceof Element
+            ? event.target.closest(INTERACTIVE_SELECTOR)
+            : null;
+        if (target === null || !event.currentTarget.contains(target)) {
+          event.preventDefault();
+        }
+      }}>
+      {children}
+    </div>
+  );
+}
 
 /**
  * A field that opens a picker: the trigger in the field's look, and the picker
@@ -112,7 +148,7 @@ function PickerPanel({
   if (phone) {
     return (
       <BottomSheet open={open} onClose={onClose} title={label}>
-        {children}
+        <PickerSurface>{children}</PickerSurface>
       </BottomSheet>
     );
   }
@@ -125,7 +161,7 @@ function PickerPanel({
       side="bottom"
       align="start"
       label={label}>
-      {children}
+      <PickerSurface>{children}</PickerSurface>
     </Popover>
   );
 }

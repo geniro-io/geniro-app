@@ -9,7 +9,7 @@ import {
   Sparkles,
   Zap,
 } from 'lucide-react';
-import { useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 
 import type { CliKind, ConfigProfile } from '../../shared/contracts';
 import type {
@@ -571,6 +571,7 @@ export function modelSettingsRows(p: ModelSettingsSelectProps): MenuItem[] {
                   value: encode(MODEL, CUSTOM_MODEL),
                   label: 'Custom…',
                   checked: customModel,
+                  closesMenu: true,
                 },
               ]),
         ],
@@ -847,7 +848,11 @@ export function ModelSettingsSelect(
   // the transcript re-renders on each streamed delta, for a list that only
   // changes when the vocabulary or a selection does.
   const rows = useMemo(
-    () => modelSettingsRows(props),
+    () =>
+      modelSettingsRows({
+        ...props,
+        settingsLoading: settingsLoading || loading,
+      }),
     [
       configDir,
       // Not `recentConfigDirs` — see `recentsKey`.
@@ -874,6 +879,7 @@ export function ModelSettingsSelect(
       parameterValues,
       sessionStarted,
       settingsLoading,
+      loading,
       approvalCapability,
       approval,
       withheld,
@@ -885,11 +891,19 @@ export function ModelSettingsSelect(
   const phone = useNarrowViewport();
   const [sheetOpen, setSheetOpen] = useState(false);
   const triggerRef = useRef<HTMLButtonElement | null>(null);
+  const [listed, setListed] = useState(models.length > 0);
+  useEffect(() => {
+    if (models.length > 0) {
+      setListed(true);
+    }
+  }, [models.length]);
 
   // While the list is still being fetched there is nothing to open, so the chip
   // is a READOUT rather than a picker — kept from the model chip this control
   // replaced, where a pressable-but-empty picker was the thing being avoided.
-  if (loading && models.length === 0) {
+  // Only before the first list: a later fetch (a profile picked in the open
+  // menu) keeps the picker, so the menu the user is in stays open.
+  if (loading && models.length === 0 && !listed) {
     return (
       <LoadingChip
         noun="models"

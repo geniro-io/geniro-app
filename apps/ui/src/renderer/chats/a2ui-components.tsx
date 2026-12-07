@@ -992,7 +992,7 @@ function DateTimeView({
         ) : null}
         {time ? (
           <TimeField
-            aria-label={label === '' ? 'Time' : `${label} time`}
+            aria-label={label === '' ? 'Time' : date ? `${label} time` : label}
             value={clock}
             disabled={render.inert}
             onChange={(next) =>

@@ -62,6 +62,8 @@ export interface MenuItem {
    * separated from the choices above it ("Choose folder…").
    */
   action?: boolean;
+  /** Picking it closes the menu, even one that stays open on picks: a row that hands the user on to another control. */
+  closesMenu?: boolean;
   /**
    * A row whose action is destructive, toned to say so.
    *
@@ -705,7 +707,7 @@ export function Menu({
       return;
     }
     onSelect(item.value);
-    if (!stayOpenOnPick || item.action === true) {
+    if (!stayOpenOnPick || item.action === true || item.closesMenu === true) {
       onClose();
     }
   };

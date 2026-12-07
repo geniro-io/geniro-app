@@ -111,6 +111,7 @@ export function ChoiceModelSettings<T extends AgentModelChoice>({
     configDir,
   );
   const [custom, setCustom] = useState<boolean | null>(null);
+  const [customPicked, setCustomPicked] = useState(false);
   useEffect(() => {
     if (allowCustom && custom === null && models.models.length > 0) {
       setCustom(
@@ -155,10 +156,17 @@ export function ChoiceModelSettings<T extends AgentModelChoice>({
       model={model}
       onModelChange={(next) => {
         setCustom(false);
+        setCustomPicked(false);
         changeModel(next);
       }}
       {...(allowCustom
-        ? { onCustomModel: () => setCustom(true), customModel: customMode }
+        ? {
+            onCustomModel: () => {
+              setCustom(true);
+              setCustomPicked(true);
+            },
+            customModel: customMode,
+          }
         : {})}
       efforts={efforts.efforts}
       effort={value.effort}
@@ -206,6 +214,7 @@ export function ChoiceModelSettings<T extends AgentModelChoice>({
       <CustomModelField
         value={model}
         hidden={!customMode}
+        focusOnShow={customPicked}
         pending={pending}
         onChange={changeModel}
       />

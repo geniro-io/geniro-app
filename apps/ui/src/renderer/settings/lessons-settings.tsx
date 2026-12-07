@@ -307,6 +307,7 @@ export function LessonsSettingsPanel({
       <SettingsPanel>
         <SettingsPanelRow
           {...settingRow(MEMORY_SETTINGS.reflections)}
+          layout="choice"
           description={MEMORY_SETTINGS.reflections.description}>
           <Select
             aria-label="Reflections"
@@ -321,10 +322,11 @@ export function LessonsSettingsPanel({
         </SettingsPanelRow>
         <SettingsPanelRow
           {...settingRow(MEMORY_SETTINGS.memoryModel)}
+          layout="choice"
           hint="Which agent and model do the memory work. Same as the thread uses exactly what that chat ran with, so you need to set nothing. Choose an agent lets you pick a cheaper or different one for all reflections; the list shows only agents installed on this Mac."
           description="The agent that reads chats for lessons.">
           <div
-            className="flex min-w-0 flex-col items-end gap-2"
+            className="flex min-w-0 flex-col items-end gap-2 max-sm:items-start"
             inert={disabled}>
             <Select
               aria-label="Memory model"
@@ -337,7 +339,7 @@ export function LessonsSettingsPanel({
               }
             />
             {current.reflector === null ? null : (
-              <div className="flex min-w-0 flex-wrap items-center justify-end gap-1">
+              <div className="flex min-w-0 flex-wrap items-center justify-end gap-1 max-sm:justify-start">
                 <TargetSelect
                   value={current.reflector.agent}
                   teams={NO_TEAMS}
@@ -364,9 +366,10 @@ export function LessonsSettingsPanel({
         </SettingsPanelRow>
         <SettingsPanelRow
           {...settingRow(MEMORY_SETTINGS.checkFoundLessons)}
+          layout="choice"
           description="A second model checks each lesson before it is saved.">
           <div
-            className="flex min-w-0 flex-col items-end gap-2"
+            className="flex min-w-0 flex-col items-end gap-2 max-sm:items-start"
             inert={disabled}>
             <Select
               aria-label="Check found lessons with"

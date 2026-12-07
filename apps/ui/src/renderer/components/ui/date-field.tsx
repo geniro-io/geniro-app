@@ -86,6 +86,22 @@ function weeksOf(active: Date): Date[][] {
   );
 }
 
+/** A month as one number, so two months compare in order. */
+function monthIndex(day: Date): number {
+  return day.getFullYear() * 12 + day.getMonth();
+}
+
+/** The day itself, or the nearest one the range allows. */
+function clampDay(day: Date, min: Date | null, max: Date | null): Date {
+  if (min !== null && day < min) {
+    return min;
+  }
+  if (max !== null && day > max) {
+    return max;
+  }
+  return day;
+}
+
 /** Where a key moves the active day; null for a key that does not move it. */
 function stepFrom(key: string, day: Date): Date | null {
   switch (key) {
@@ -168,12 +184,12 @@ export function DateField({
       disabled={disabled}
       className={className}
       panel={(close) => (
-        <DayGrid
-          chosen={chosen}
-          min={min ?? ''}
+        <DateCalendar
+          value={value}
+          min={min}
           max={max}
-          onPick={(day) => {
-            onChange(dayKey(day));
+          onChange={(next) => {
+            onChange(next);
             close();
           }}
         />
@@ -183,10 +199,39 @@ export function DateField({
 }
 
 /**
+ * The month grid on its own, for a surface that opens it from a control of its
+ * own rather than from a {@link DateField}. Draw it in a {@link PickerSurface}.
+ */
+export function DateCalendar({
+  value,
+  onChange,
+  min,
+  max,
+}: {
+  /** "YYYY-MM-DD", or '' for none. */
+  value: string;
+  onChange: (next: string) => void;
+  min?: string;
+  max?: string;
+}): React.JSX.Element {
+  return (
+    <DayGrid
+      chosen={parseDay(value)}
+      min={min ?? ''}
+      max={max}
+      onPick={(day) => {
+        onChange(dayKey(day));
+      }}
+    />
+  );
+}
+
+/**
  * The month grid. It opens on the chosen day's month, or today's, with that day
  * focused. The grid keeps one tabbable day: arrows move by day and week,
  * PageUp and PageDown by month, Home and End to the week's ends, and the
- * active day's month is the one shown.
+ * active day's month is the one shown. With a range it never shows a month
+ * that holds no day the range allows.
  */
 function DayGrid({
   chosen,
@@ -199,8 +244,10 @@ function DayGrid({
   max: string | undefined;
   onPick: (day: Date) => void;
 }): React.JSX.Element {
-  const [active, setActive] = React.useState<Date>(
-    () => chosen ?? addDays(new Date(), 0),
+  const first = parseDay(min);
+  const last = max === undefined ? null : parseDay(max);
+  const [active, setActive] = React.useState<Date>(() =>
+    clampDay(chosen ?? addDays(new Date(), 0), first, last),
   );
   const grid = React.useRef<HTMLDivElement | null>(null);
   const moved = React.useRef(false);
@@ -210,6 +257,8 @@ function DayGrid({
   const todayKey = dayKey(new Date());
   const title = active.toLocaleDateString(undefined, MONTH);
   const weeks = weeksOf(active);
+  const earliest = first !== null && monthIndex(active) <= monthIndex(first);
+  const latest = last !== null && monthIndex(active) >= monthIndex(last);
 
   React.useEffect(() => {
     focusActive(grid.current);
@@ -234,13 +283,13 @@ function DayGrid({
       pick(active);
       return;
     }
-    const next = stepFrom(event.key, active);
-    if (next === null) {
+    const step = stepFrom(event.key, active);
+    if (step === null) {
       return;
     }
     event.preventDefault();
     moved.current = true;
-    setActive(next);
+    setActive(clampDay(step, first, last));
   };
 
   return (
@@ -251,8 +300,11 @@ function DayGrid({
           variant="ghost"
           size="icon"
           aria-label="Previous month"
+          disabled={earliest}
           onClick={() => {
-            setActive((current) => addMonths(current, -1));
+            setActive((current) =>
+              clampDay(addMonths(current, -1), first, last),
+            );
           }}>
           <ChevronLeft aria-hidden="true" />
         </Button>
@@ -264,8 +316,11 @@ function DayGrid({
           variant="ghost"
           size="icon"
           aria-label="Next month"
+          disabled={latest}
           onClick={() => {
-            setActive((current) => addMonths(current, 1));
+            setActive((current) =>
+              clampDay(addMonths(current, 1), first, last),
+            );
           }}>
           <ChevronRight aria-hidden="true" />
         </Button>

@@ -376,6 +376,7 @@ function ModelRows({
     <>
       <SettingsPanelRow
         {...settingRow(SYSTEM_ANALYSIS_SETTINGS.agent)}
+        layout="choice"
         description="The CLI that reads the threads and writes the report.">
         <span className="flex min-w-0 flex-wrap items-center gap-[4px]">
           <TargetSelect

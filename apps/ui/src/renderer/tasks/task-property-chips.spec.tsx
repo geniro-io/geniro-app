@@ -82,11 +82,6 @@ const typeInto = (field: HTMLInputElement, text: string): void => {
   });
 };
 
-const dateField = (name: string): HTMLElement =>
-  document.body.querySelector(
-    `[data-slot="date-field"][aria-label="${name}"]`,
-  ) as HTMLElement;
-
 describe('TaskPropertyChips', () => {
   it('draws the status, priority, due, labels and attach chips in one row', () => {
     render();
@@ -131,21 +126,29 @@ describe('TaskPropertyChips', () => {
     const { onChange } = render();
 
     press(chip('Due'));
-    press(dateField('Due'));
     act(() => {
       dayCell(new Date(2026, 11, 1)).click();
     });
 
     expect(onChange).toHaveBeenLastCalledWith({ dueDate: '2026-12-01' });
+    expect(document.body.querySelector('[role="grid"]')).toBeNull();
   });
 
-  it('draws no native date input in its panel', () => {
+  it('opens the calendar itself with one press, on the due month', () => {
     render({ value: { ...blank, dueDate: '2026-12-01' } });
 
     press(chip('Due'));
 
     expect(document.body.querySelector('input[type="date"]')).toBeNull();
-    expect(dateField('Due')).not.toBeNull();
+    expect(document.body.querySelector('[data-slot="date-field"]')).toBeNull();
+    expect(
+      document.body.querySelector('[role="grid"]')?.getAttribute('aria-label'),
+    ).toBe(
+      new Date(2026, 11, 1).toLocaleDateString(undefined, {
+        month: 'long',
+        year: 'numeric',
+      }),
+    );
   });
 
   it('clears the due date from its panel on Clear', () => {

@@ -280,7 +280,7 @@ export class McpDiscoveryService {
         a.name.localeCompare(b.name) ||
         Number(hasDefaultProfile(b)) - Number(hasDefaultProfile(a)),
     );
-    renameClashes(candidates);
+    renameClashes(candidates, registered);
     return { candidates, unreadable };
   }
 
@@ -364,10 +364,20 @@ function hasDefaultProfile(candidate: McpCandidate): boolean {
 
 /**
  * One name with different definitions in one list: the first keeps it, each
- * other moves under `<name>-<profile>`.
+ * other moves under `<name>-<profile>`. A name the list already holds in
+ * Geniro is taken as well, so a candidate with another definition under it
+ * moves too; one with the same definition stays where it is.
  */
-function renameClashes(candidates: McpCandidate[]): void {
-  const taken = new Set<string>();
+function renameClashes(
+  candidates: McpCandidate[],
+  registered: readonly { projectId: string | null; name: string }[],
+): void {
+  const claimed = new Set<string>();
+  const held = new Set(
+    registered.map((server) =>
+      slotOf(server.projectId ?? 'global', server.name),
+    ),
+  );
   const listOf = (candidate: McpCandidate): string =>
     candidate.destination === 'no_project'
       ? `folder ${candidate.folder ?? ''}`
@@ -377,9 +387,9 @@ function renameClashes(candidates: McpCandidate[]): void {
       continue;
     }
     const list = listOf(candidate);
-    const own = candidate.inGeniroName ?? candidate.name;
-    if (!taken.has(`${list}\n${own}`)) {
-      taken.add(`${list}\n${own}`);
+    const own = slotOf(list, candidate.inGeniroName ?? candidate.name);
+    if (!candidate.nameTaken && !claimed.has(own)) {
+      claimed.add(own);
       continue;
     }
     const source =
@@ -389,16 +399,25 @@ function renameClashes(candidates: McpCandidate[]): void {
       (source?.profile ? basename(source.profile) : null) ??
       source?.cli ??
       'other';
+    const free = (name: string): boolean => {
+      const slot = slotOf(list, name);
+      return !claimed.has(slot) && !held.has(slot);
+    };
     let renamed = registryNameOf(`${candidate.name}-${label}`);
-    for (let n = 2; taken.has(`${list}\n${renamed}`); n += 1) {
+    for (let n = 2; !free(renamed); n += 1) {
       renamed = registryNameOf(`${candidate.name}-${label}-${n}`);
     }
-    taken.add(`${list}\n${renamed}`);
+    claimed.add(slotOf(list, renamed));
     candidate.renamedFrom = candidate.name;
     candidate.name = renamed;
+    candidate.nameTaken = false;
     candidate.inGeniro = null;
     candidate.inGeniroName = null;
   }
+}
+
+function slotOf(list: string, name: string): string {
+  return `${list}\n${name}`;
 }
 
 function sourceOf(

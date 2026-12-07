@@ -149,7 +149,8 @@ export class McpGatewayService implements McpGatewayProvider, OnModuleInit {
    * the Geniro copy is given but does not work through no choice of the
    * user's, the CLI copy stays on, and the turn is told). A copy is off only
    * while its CLI still defines it at the address it was named at. `reach`
-   * (a turn) first tries the moved servers not reached since this launch.
+   * (a turn) first tries the moved servers not reached since this launch,
+   * and names a server it offers whose last connection in this launch failed.
    */
   private async place(
     query: McpGatewayPlaceQuery,
@@ -216,6 +217,11 @@ export class McpGatewayService implements McpGatewayProvider, OnModuleInit {
       if (broken && !offered) {
         notes.push({ server: name, copy: null, reason });
       }
+      const failedHere =
+        options.reach &&
+        offered &&
+        state.outcome?.ok === false &&
+        !state.remembered;
       if (stored.value === null) {
         continue;
       }
@@ -239,6 +245,9 @@ export class McpGatewayService implements McpGatewayProvider, OnModuleInit {
         } else if (broken) {
           notes.push({ server: name, copy: source.name, reason });
         }
+      }
+      if (failedHere && !notes.some((note) => note.server === name)) {
+        notes.push({ server: name, copy: null, reason });
       }
     }
     const copies = await this.copiesHere(

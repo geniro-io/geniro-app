@@ -22,7 +22,8 @@ export interface McpGatewayTurnQuery extends McpGatewayPlaceQuery {
 
 /**
  * What a turn is told about a Geniro server that is not working: left out of
- * the turn (`copy` null), or kept beside the CLI's own copy, which stays on.
+ * the turn or given to it while its last connection failed (`copy` null), or
+ * kept beside the CLI's own copy, which stays on.
  */
 export interface McpGatewayTurnNote {
   server: string;

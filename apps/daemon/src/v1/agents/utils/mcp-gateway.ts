@@ -95,8 +95,8 @@ export function gatewaySameServerPrompt(
 
 /**
  * The transcript row a turn writes when a Geniro server does not work through
- * no choice of the user's: left out of the turn, or kept beside the CLI's own
- * copy. One line names each server once; `mcpNotes` keeps every reason for the
+ * no choice of the user's: left out of the turn, given to it while its last
+ * connection failed, or kept beside the CLI's own copy. One line names each server once; `mcpNotes` keeps every reason for the
  * renderer.
  */
 export function gatewayNotesRow(

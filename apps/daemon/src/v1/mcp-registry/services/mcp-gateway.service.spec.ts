@@ -333,6 +333,34 @@ describe('McpGatewayService.forTurn', () => {
     });
   });
 
+  it('tells a turn once of a server it offers whose last connection failed, and again when it fails after working', async () => {
+    const h = harness();
+    const dead = await unreachableUrl();
+    await putServer(h.store, null, 'linear', { ...LINEAR, url: dead });
+    await h.runtime.check(null, 'linear');
+    const failed = [
+      { server: 'linear', copy: null, reason: expect.any(String) },
+    ];
+
+    expect(await h.gateway.forTurn(turnOf())).toMatchObject({
+      servers: ['linear'],
+      notes: failed,
+    });
+    expect((await h.gateway.forTurn(turnOf())).notes).toEqual([]);
+    expect((await h.gateway.forPlace(turnOf())).notes).toEqual([]);
+
+    await rewriteServer(h.store, null, 'linear', {
+      ...LINEAR,
+      url: (await serve()).url,
+    });
+    await h.runtime.check(null, 'linear');
+    expect((await h.gateway.forTurn(turnOf())).notes).toEqual([]);
+
+    await rewriteServer(h.store, null, 'linear', { ...LINEAR, url: dead });
+    await h.runtime.check(null, 'linear');
+    expect((await h.gateway.forTurn(turnOf())).notes).toEqual(failed);
+  });
+
   it('switches a moved CLI copy off only for the CLI, profile and folder it was moved from', async () => {
     const folder = tempDir('mcp-gateway-folder-');
     const inside = join(folder, 'sub');

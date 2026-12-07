@@ -10,8 +10,8 @@ export interface ScriptCapability {
    * mode, what this member was offered).
    */
   offered(context?: ScriptCapabilityCaller): boolean;
-  /** One paragraph of `execute`'s description: what the namespace reaches and its rules. */
-  readonly instructions: string;
+  /** One paragraph of `execute`'s description: what the namespace reaches for this caller, and its rules. */
+  instructions(caller?: ScriptCapabilityCaller): string;
   readonly functions: ReadonlyMap<string, ScriptCapabilityFunction>;
   /**
    * The namespace one script gets, when it depends on who runs it — absent:
@@ -80,6 +80,14 @@ export interface ScriptCallScope {
 /** A refusal the script is told about as it is, as a `GeniroToolError` of kind `tool`. */
 export class ScriptCapabilityError extends Error {
   override readonly name = 'ScriptCapabilityError';
+}
+
+/** "`a` and `b`", "`a`, `b` and `c`". */
+export function quotedList(names: readonly string[]): string {
+  const quoted = names.map((name) => `\`${name}\``);
+  return quoted.length <= 1
+    ? (quoted[0] ?? '')
+    : `${quoted.slice(0, -1).join(', ')} and ${quoted.at(-1) ?? ''}`;
 }
 
 /** `execute`'s index line for one function of a capability. */

@@ -91,6 +91,30 @@ describe('the gateway endpoint of one registry server', () => {
     expect(await listedTools(endpointWith(), '?tools=hidden')).toEqual([]);
   });
 
+  it('tells the CLI where a hidden server’s tools are reached, and says nothing when it lists them', async () => {
+    const initialize = (query: string) =>
+      post(
+        endpointWith(),
+        GATEWAY_NAME,
+        'initialize',
+        {
+          protocolVersion: '2025-06-18',
+          capabilities: {},
+          clientInfo: { name: 'cli', version: '1' },
+        },
+        query,
+      );
+
+    const hidden = resultOf<{ instructions?: string }>(
+      await initialize('?tools=hidden'),
+    );
+    const shown = resultOf<{ instructions?: string }>(await initialize(''));
+
+    expect(hidden.instructions).toContain('`execute`');
+    expect(hidden.instructions).toContain("mcp.describe('linear')");
+    expect(shown.instructions).toBeUndefined();
+  });
+
   it('waits on the server for a hidden list not at all, and for a shown one the gateway’s own time', async () => {
     const gateway = new FakeMcpGateway(
       new Map([['linear', () => trackerServer([])]]),

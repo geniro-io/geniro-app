@@ -8,6 +8,7 @@ import { allTools } from '../../utils/gateway-tool-names';
 import { jsonSchemaToTypeScript } from '../json-schema-to-ts';
 import {
   type PreparedScriptCall,
+  quotedList,
   type ScriptCallScope,
   type ScriptCapability,
   type ScriptCapabilityCaller,
@@ -18,7 +19,18 @@ import {
 
 const NAMESPACE = 'mcp';
 
-const MCP_INSTRUCTIONS = `\`mcp\` reaches the MCP servers kept in Geniro that this agent is given: \`mcp.<server>.<tool>(input)\` calls one of a server's tools (\`mcp.call(server, tool, input)\` when the tool's name is not a plain identifier); \`mcp.describe()\` names the servers, \`mcp.describe(server)\` their tools, \`mcp.describe(server, tool)\` one tool's input type. A tool call is held to this chat's approval rule like any Geniro call; \`mcp.<server>.prompts.list()\` / \`.get(name, args)\` and \`mcp.<server>.resources.list()\` / \`.read(uri)\` / \`.templates()\` only read.`;
+/** `execute`'s paragraph on `mcp`, naming the servers this agent is given. */
+function mcpInstructions(servers: readonly string[]): string {
+  return `\`mcp\` reaches the MCP servers kept in Geniro that this agent is given${servers.length === 0 ? '' : `: ${quotedList(servers)}`}. Their tools are in no list of yours, so a request about one of these services goes through \`mcp\`: \`mcp.describe(server)\` lists a server's tools, \`mcp.describe(server, tool)\` one tool's input type, and \`mcp.<server>.<tool>(input)\` calls one (\`mcp.call(server, tool, input)\` when the tool's name is not a plain identifier). A tool call is held to this chat's approval rule like any Geniro call; \`mcp.<server>.prompts.list()\` / \`.get(name, args)\` and \`mcp.<server>.resources.list()\` / \`.read(uri)\` / \`.templates()\` only read.`;
+}
+
+/**
+ * What a gateway server whose tools are hidden (code mode) tells the CLI
+ * about itself: where its tools are reached instead.
+ */
+export function hiddenToolsServerInstructions(server: string): string {
+  return `In this chat ${server}'s tools are reached through Geniro's \`execute\` tool: \`mcp.describe('${server}')\` lists them, \`mcp.${server}.<tool>(input)\` calls one.`;
+}
 
 type Work = (client: Client) => Promise<unknown>;
 
@@ -31,11 +43,18 @@ type Work = (client: Client) => Promise<unknown>;
 @Injectable()
 export class McpCapability implements ScriptCapability {
   readonly namespace = NAMESPACE;
-  readonly instructions = MCP_INSTRUCTIONS;
   readonly functions: ReadonlyMap<string, ScriptCapabilityFunction>;
 
   constructor(private readonly gateway: McpGatewayService) {
     this.functions = this.shared({ runId: '', memberId: '' }, []);
+  }
+
+  instructions(caller?: ScriptCapabilityCaller): string {
+    return mcpInstructions(
+      caller === undefined
+        ? []
+        : this.gateway.offeredNames(caller.runId, caller.memberId),
+    );
   }
 
   offered(context?: ScriptCapabilityCaller): boolean {

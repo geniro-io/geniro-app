@@ -1,14 +1,10 @@
-import type { ScriptCapability } from '../../code-mode/script-capability';
+import {
+  quotedList,
+  type ScriptCapability,
+  type ScriptCapabilityCaller,
+} from '../../code-mode/script-capability';
 import { SCRIPT_RESULT_FORMAT } from '../../code-mode/script-result';
 import { SCRIPT_LIMITS } from '../../code-mode/script-sandbox';
-
-/** "`a` and `b`", "`a`, `b` and `c`". */
-function listed(names: readonly string[]): string {
-  const quoted = names.map((name) => `\`${name}\``);
-  return quoted.length <= 1
-    ? (quoted[0] ?? '')
-    : `${quoted.slice(0, -1).join(', ')} and ${quoted.at(-1) ?? ''}`;
-}
 
 /**
  * What a model reads about `execute`: the contract, a paragraph per namespace
@@ -17,8 +13,9 @@ function listed(names: readonly string[]): string {
 export function executeInstructions(
   index: string,
   capabilities: readonly ScriptCapability[] = [],
+  caller?: ScriptCapabilityCaller,
 ): string {
-  const globals = listed([
+  const globals = quotedList([
     'geniro',
     ...capabilities.map((capability) => capability.namespace),
     'console',
@@ -36,7 +33,10 @@ export function executeInstructions(
     '',
     "Each call keeps its tool's rules: a call that needs the user's approval puts the same card on screen and waits for it inside the script. When a call waits longer than this agent's tool call may last, `execute` answers with `error.kind: 'waiting'`: end your turn; the call's result arrives as your next message, and you redo the rest of the script then.",
     '',
-    ...capabilities.flatMap((capability) => [capability.instructions, '']),
+    ...capabilities.flatMap((capability) => [
+      capability.instructions(caller),
+      '',
+    ]),
     "The answer is JSON: `{result, logs, calls, error?: {kind, message, line?}, waiting?, described?}`, where `described` lists the functions whose descriptions the script read. `geniro.describe(name)` returns one function's full input type and usage rules — read it before calling a function whose input you are not sure of.",
     '',
     'Functions:',

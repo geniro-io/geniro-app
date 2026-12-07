@@ -6,7 +6,6 @@ export type InboxAction =
   | 'unarchive'
   | 'retry'
   | 'open-chat'
-  | 'new-popup'
   | 'go-to-thread'
   | 'dismiss';
 
@@ -21,7 +20,7 @@ export interface InboxActions {
   apart: InboxAction | null;
 }
 
-const OPENERS: InboxAction[] = ['open-chat', 'new-popup', 'go-to-thread'];
+const OPENERS: InboxAction[] = ['open-chat', 'go-to-thread'];
 
 function layoutOf(state: InboxCardState, canRetry: boolean): InboxActions {
   if (state.archived) {

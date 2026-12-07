@@ -613,9 +613,10 @@ describe('the Inbox thread card, as the user meets it', () => {
     });
     expect(
       [
-        ...slot(withPopOut, 'inbox-card-row').querySelectorAll<HTMLButtonElement>(
-          'button',
-        ),
+        ...slot(
+          withPopOut,
+          'inbox-card-row',
+        ).querySelectorAll<HTMLButtonElement>('button'),
       ].map((node) => node.dataset.slot),
     ).toEqual([
       'inbox-card-archive',
@@ -631,7 +632,11 @@ describe('the Inbox thread card, as the user meets it', () => {
   it('New popup from the ⋯ menu pops the thread out', async () => {
     const popOut = vi.fn();
     const el = await draw(
-      decisionCard('r-pop', 'Decide on the ship label.', 'The badge is merged.'),
+      decisionCard(
+        'r-pop',
+        'Decide on the ship label.',
+        'The badge is merged.',
+      ),
       'r-pop',
       { destinations: { openChat: vi.fn(), popOut, goToPage: vi.fn() } },
     );

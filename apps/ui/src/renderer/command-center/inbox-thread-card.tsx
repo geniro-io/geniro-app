@@ -18,9 +18,13 @@ import {
   useThreadArchive,
   useThreadUnarchive,
 } from '../components/thread-archive';
-import { ThreadCardActions } from '../components/thread-card-actions';
+import {
+  ThreadCardActions,
+  ThreadCardMoreMenu,
+} from '../components/thread-card-actions';
 import {
   bareThreadIdentity,
+  STACKED_ACTION_HEIGHT,
   ThreadActionButton,
   type ThreadActionForm,
   type ThreadIdentity,
@@ -30,6 +34,7 @@ import {
   TranscriptCardBody,
   TranscriptCardFooter,
 } from '../components/transcript-card';
+import { cn } from '../components/ui/utils';
 import {
   type InboxAction,
   inboxActionsOf,
@@ -109,7 +114,6 @@ export function InboxThreadCard({
       retry:
         kind === 'failed' && onRetry !== undefined && card.run.teamId === null,
       'open-chat': openers.onOpen !== null,
-      'new-popup': openers.onPopOut !== null,
       'go-to-thread': openers.onGoTo !== null,
       dismiss: dismissals !== null && finishKey !== null,
     },
@@ -178,14 +182,13 @@ export function InboxThreadCard({
           </ThreadActionButton>
         );
       case 'open-chat':
-      case 'new-popup':
       case 'go-to-thread':
         return (
           <ThreadCardActions
             slot="inbox-card"
             title={title}
             onOpen={action === 'open-chat' ? openers.onOpen : null}
-            onPopOut={action === 'new-popup' ? openers.onPopOut : null}
+            onPopOut={null}
             onGoTo={action === 'go-to-thread' ? openers.onGoTo : null}
             form={form}
           />
@@ -257,11 +260,17 @@ export function InboxThreadCard({
             {render(actions.primary, 'block')}
           </div>
         )}
-        {actions.row.length === 0 ? null : (
+        {actions.row.length === 0 && openers.onPopOut === null ? null : (
           <div data-slot="inbox-card-row" className="flex min-w-0 gap-[8px]">
             {actions.row.map((action) => (
               <ActionSlot key={action}>{render(action, 'stacked')}</ActionSlot>
             ))}
+            <ThreadCardMoreMenu
+              slot="inbox-card-more"
+              title={title}
+              onPopOut={openers.onPopOut}
+              className={cn(STACKED_ACTION_HEIGHT, 'w-[44px]')}
+            />
           </div>
         )}
         {actions.apart === null ? null : (

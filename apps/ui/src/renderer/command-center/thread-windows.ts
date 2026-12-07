@@ -26,7 +26,7 @@ export interface ThreadWindowEntry {
   cascade: number;
   /** The rect remembered when this window opened; null once Reset size forgets it. */
   anchor: WindowRect | null;
-  /** The one window a card's Open chat shows its thread in, taking the next thread in its place; a New popup window keeps its own. */
+  /** The one window a card's Open chat shows its thread in, taking the next thread in its place; a window popped out from a card's ⋯ menu keeps its own. */
   shared: boolean;
 }
 

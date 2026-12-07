@@ -642,7 +642,9 @@ describe('ThreadStartCard — a thread filed with no board card', () => {
       expect(open).not.toHaveBeenCalled();
 
       await pressRowMenuItem(
-        container.querySelector<HTMLElement>('[data-slot="thread-start-more"]')!,
+        container.querySelector<HTMLElement>(
+          '[data-slot="thread-start-more"]',
+        )!,
         'New popup',
       );
       expect(destinations.popOut).toHaveBeenCalledExactlyOnceWith('run-7');

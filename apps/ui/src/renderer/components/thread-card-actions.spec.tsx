@@ -48,9 +48,7 @@ describe('ThreadCardActions', () => {
     expect(button(el, 'open-chat')?.title).toBe(
       "Open this thread's chat beside the page, without leaving it",
     );
-    expect(button(el, 'go')?.title).toBe(
-      "Go to this thread's page in Chats",
-    );
+    expect(button(el, 'go')?.title).toBe("Go to this thread's page in Chats");
     expect(moreOf(el).getAttribute('aria-label')).toBe(
       'More ways to open Otter',
     );
@@ -75,7 +73,9 @@ describe('ThreadCardActions', () => {
 
   it('calls each button its own callback, and New popup from the ⋯ menu only', async () => {
     const calls = { onOpen: vi.fn(), onPopOut: vi.fn(), onGoTo: vi.fn() };
-    const el = render(<ThreadCardActions slot="card" title="Otter" {...calls} />);
+    const el = render(
+      <ThreadCardActions slot="card" title="Otter" {...calls} />,
+    );
 
     act(() => button(el, 'open-chat')!.click());
     expect(calls.onOpen).toHaveBeenCalledTimes(1);

@@ -13,6 +13,7 @@ import { cn } from './ui/utils';
  * and never grows a second button. Nothing renders for an empty list.
  */
 export function RowActionsMenu({
+  slot,
   label,
   items,
   onSelect,
@@ -23,6 +24,8 @@ export function RowActionsMenu({
   label: string;
   items: MenuItem[];
   onSelect: (value: string) => void;
+  /** The trigger's data-slot. */
+  slot?: string;
   disabled?: boolean;
   className?: string;
 }): React.JSX.Element | null {
@@ -38,6 +41,7 @@ export function RowActionsMenu({
         type="button"
         variant="ghost"
         size="icon"
+        data-slot={slot}
         disabled={disabled}
         aria-label={label}
         aria-haspopup="menu"

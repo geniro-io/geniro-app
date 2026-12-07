@@ -678,7 +678,9 @@ describe('the presses into the thread of a relayed question', () => {
     expect(open).not.toHaveBeenCalled();
 
     await pressRowMenuItem(
-      container.querySelector<HTMLElement>('[data-slot="thread-question-more"]')!,
+      container.querySelector<HTMLElement>(
+        '[data-slot="thread-question-more"]',
+      )!,
       'New popup',
     );
     expect(destinations.popOut).toHaveBeenCalledExactlyOnceWith('thread-1');

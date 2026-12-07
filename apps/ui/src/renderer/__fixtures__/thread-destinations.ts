@@ -1,7 +1,7 @@
 import type { ThreadReplySender } from '../chats/thread-reply';
 import type { ThreadDestinations } from '../chats/thread-title';
 
-/** The command center's destinations, doing nothing: a story's cards draw Open chat, New popup and Go to thread. */
+/** The command center's destinations, doing nothing: a story's cards draw Open chat and Go to thread, New popup in their ⋯ menu. */
 export const STORY_DESTINATIONS: ThreadDestinations = {
   openChat: () => undefined,
   popOut: () => undefined,

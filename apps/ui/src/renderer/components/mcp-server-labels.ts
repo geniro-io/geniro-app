@@ -197,7 +197,14 @@ export function copyLabelOf(copy: {
     copy.scope === 'plugin' || copy.scope === 'connector'
       ? ` · ${copy.scope}`
       : '';
-  return `${copy.cli} · ${copy.profile ?? 'Default'} · ${copy.name}${scope}`;
+  const profile =
+    copy.profile === null
+      ? 'Default'
+      : (copy.profile
+          .split('/')
+          .filter((part) => part !== '')
+          .at(-1) ?? copy.profile);
+  return `${copy.cli} · ${profile} · ${copy.name}${scope}`;
 }
 
 /** A CLI copy as the registry request names it. */

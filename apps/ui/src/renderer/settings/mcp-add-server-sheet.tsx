@@ -94,6 +94,8 @@ export function McpAddServerSheet({
   const matchKey = match === null ? '' : JSON.stringify(match);
   const shownCopies =
     found !== null && found.key === matchKey ? found.copies : NO_COPIES;
+  const searching =
+    match !== null && found?.key !== matchKey && matchError === null;
 
   useEffect(() => {
     if (match === null) {
@@ -233,7 +235,11 @@ export function McpAddServerSheet({
             onClick={onClose}>
             Cancel
           </Button>
-          <Button type="button" busy={busy} onClick={submit}>
+          <Button
+            type="button"
+            busy={busy}
+            disabled={searching}
+            onClick={submit}>
             Add server
           </Button>
         </div>

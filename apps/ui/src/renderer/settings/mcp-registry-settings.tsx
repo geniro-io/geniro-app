@@ -359,7 +359,7 @@ export function McpRegistrySettings({
           }>
           Add one, and every agent can use it, whatever its CLI.
         </EmptyState>
-      ) : servers === null ? null : (
+      ) : servers === null || (ready.length === 0 && !canAdd) ? null : (
         <SettingsGroup
           title={
             ready.every((server) => server.status === 'ready')

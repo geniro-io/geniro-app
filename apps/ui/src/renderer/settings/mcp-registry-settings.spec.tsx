@@ -587,6 +587,15 @@ describe('Signing in', () => {
     expect(buttonIn(cardOf('sentry'), 'Sign in')).toBeUndefined();
     expect(buttonIn(document.body, 'Add server')).toBeUndefined();
   });
+
+  it('shows no empty Ready group on a paired phone when every server needs you', async () => {
+    api.listMcpRegistryServers.mockResolvedValue(listOf(SENTRY));
+    await renderPage({ remote: true });
+
+    expect(cardOf('sentry').textContent).toContain('Sign in on your Mac');
+    expect(document.querySelector('[aria-label="Ready servers"]')).toBeNull();
+    expect(buttonIn(document.body, 'Re-check')).toBeUndefined();
+  });
 });
 
 describe('Server details', () => {

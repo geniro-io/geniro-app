@@ -148,13 +148,22 @@ function profileName(source: McpDiscoveredSource): string {
   return namedProfileOf(source) ?? 'Default';
 }
 
+/** A plugin reads as `plugin · <server>`: the last part of its `plugin:<plugin>:<server>` name. */
+function scopeTextOf(source: McpDiscoveredSource): string {
+  if (source.scope !== 'plugin') {
+    return source.scope;
+  }
+  return 'plugin · ' + (source.name.split(':').pop() ?? source.name);
+}
+
 /** A CLI's default profile reads as the CLI alone; `Default` is named only where two would read alike. */
 const LABEL_LEVELS: readonly ((source: McpDiscoveredSource) => string)[] = [
   (source) => {
     const name = namedProfileOf(source);
     return name === null ? source.cli : source.cli + ' · ' + name;
   },
-  (source) => source.cli + ' · ' + profileName(source) + ' · ' + source.scope,
+  (source) =>
+    source.cli + ' · ' + profileName(source) + ' · ' + scopeTextOf(source),
   (source) =>
     source.cli +
     ' · ' +
@@ -162,20 +171,23 @@ const LABEL_LEVELS: readonly ((source: McpDiscoveredSource) => string)[] = [
     ' (' +
     (lastSegment(source.profile) ?? 'default folder') +
     ') · ' +
-    source.scope,
+    scopeTextOf(source),
 ];
 
 /**
  * Each source as its CLI and profile; where two would read the same, its scope,
- * then its profile's folder, until it reads apart.
+ * then its profile's folder, until it reads apart. A plugin's source starts at
+ * its scope, so the server it names always shows.
  */
 function sourceLabels(
   sources: readonly McpDiscoveredSource[],
 ): Map<string, string> {
   return new Map(
     sources.map((source) => {
+      const levels =
+        source.scope === 'plugin' ? LABEL_LEVELS.slice(1) : LABEL_LEVELS;
       const level =
-        LABEL_LEVELS.find(
+        levels.find(
           (label) =>
             !sources.some(
               (other) =>
@@ -209,6 +221,31 @@ function heldHint(server: McpDiscoveredServer): string | null {
     own +
     ' for it, so no profile is ticked: tick one only if it uses the same account.'
   );
+}
+
+/** A same-named set's split action: its addresses kept apart, or, once split, moved back as one. */
+function splitActionOf(server: McpDiscoveredServer): {
+  mergeKey: string;
+  caption: string | null;
+  label: string;
+  apart: boolean;
+} | null {
+  if (server.mergeKey === null) {
+    return null;
+  }
+  return server.variants > 1
+    ? {
+        mergeKey: server.mergeKey,
+        caption: server.variants + ' addresses, moved as one server',
+        label: 'Keep apart',
+        apart: true,
+      }
+    : {
+        mergeKey: server.mergeKey,
+        caption: null,
+        label: 'Move as one',
+        apart: false,
+      };
 }
 
 function isEditableName(server: McpDiscoveredServer): boolean {
@@ -405,6 +442,10 @@ function countsOf(views: readonly FoundView[]): {
   };
 }
 
+function splitRequest(keys: readonly string[]): { split?: string[] } {
+  return keys.length === 0 ? {} : { split: [...keys] };
+}
+
 /** The projects a list's servers belong to, plus the ones this popup moved into. */
 function projectIdsOf(
   list: McpDiscoveredListDto | null,
@@ -544,6 +585,7 @@ function MigrationRow({
   onCreateProject,
   creating,
   onTick,
+  onSplit,
 }: {
   view: FoundView;
   error: string | null;
@@ -555,8 +597,10 @@ function MigrationRow({
   onCreateProject: (() => void) | null;
   creating: boolean;
   onTick: (sourceId: string, ticked: boolean) => void;
+  onSplit: (mergeKey: string, apart: boolean) => void;
 }): React.JSX.Element {
   const { server, plan } = view;
+  const split = splitActionOf(server);
   const blocked = server.blocked !== null;
   const checked = plan.canPick && view.picked;
   const open = openSources(server);
@@ -614,6 +658,24 @@ function MigrationRow({
             </div>
           )}
         </div>
+        {split === null ? null : (
+          <div
+            className={cn(
+              NAME_COLUMN,
+              'flex flex-wrap items-center gap-x-[8px] gap-y-[2px]',
+            )}>
+            {split.caption === null ? null : (
+              <span className="text-[12px] text-hint">{split.caption}</span>
+            )}
+            <Button
+              type="button"
+              variant="link"
+              size="sm"
+              onClick={() => onSplit(split.mergeKey, split.apart)}>
+              {split.label}
+            </Button>
+          </div>
+        )}
         {open.length === 0 ? null : (
           <div className={cn(NAME_COLUMN, 'flex flex-col gap-[6px]')}>
             <span className="text-[12px] text-hint">
@@ -878,6 +940,7 @@ export function McpMigrationDialog({
     () => new Set(),
   );
   const moves = useRef(0);
+  const splitKeys = useRef<string[]>([]);
   const [creating, setCreating] = useState<Record<string, boolean>>({});
 
   const read = useCoalescedRead(async (live) => {
@@ -891,10 +954,13 @@ export function McpMigrationDialog({
       const listing = discover
         ? readProfiles(teams).then((profiles) =>
             api.listDiscoveredMcpServers({
-              mcpDiscoverRequestDto:
-                onlyAgent === null
-                  ? { profiles }
-                  : { profiles, only: { agentKind: onlyAgent, dir: onlyDir } },
+              mcpDiscoverRequestDto: {
+                profiles,
+                ...(onlyAgent === null
+                  ? {}
+                  : { only: { agentKind: onlyAgent, dir: onlyDir } }),
+                ...splitRequest(splitKeys.current),
+              },
             }),
           )
         : Promise.resolve(foundRef.current);
@@ -951,6 +1017,7 @@ export function McpMigrationDialog({
     setSteps({});
     setPage(null);
     movedInto.current = new Set();
+    splitKeys.current = [];
     foundRef.current = null;
     discoveryStale.current = true;
     setError(null);
@@ -1006,6 +1073,13 @@ export function McpMigrationDialog({
       }
       return next;
     });
+  };
+
+  const setSplitOf = (mergeKey: string, apart: boolean): void => {
+    const others = splitKeys.current.filter((key) => key !== mergeKey);
+    splitKeys.current = apart ? [...others, mergeKey] : others;
+    discoveryStale.current = true;
+    read();
   };
 
   const updateStep = (id: string, patch: Partial<StepState>): void => {
@@ -1092,6 +1166,7 @@ export function McpMigrationDialog({
           items: selected.map((view) =>
             itemOf(view.server, view.edit, view.plan),
           ),
+          ...splitRequest(splitKeys.current),
         },
       });
       const skipped = new Map(
@@ -1261,6 +1336,7 @@ export function McpMigrationDialog({
               onCreateProject={
                 projects === null ? null : () => createProject(view.server)
               }
+              onSplit={setSplitOf}
               creating={creating[view.server.key] === true}
               onTick={(sourceId, ticked) =>
                 tickOf(view.server.key, sourceId, ticked)

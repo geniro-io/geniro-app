@@ -157,6 +157,59 @@ const KEYED = aFound({
   sources: [aSource({ id: 'src-git' })],
 });
 
+const JOINED_LINEAR = aFound({
+  key: 'k-linear-eu',
+  name: 'linear',
+  target: 'https://eu.linear.app/mcp',
+  variants: 2,
+  mergeKey: 'name:linear',
+  sources: [aSource({ id: 'src-linear-eu' })],
+});
+
+const SPLIT_EU = aFound({
+  key: 'k-linear-eu',
+  name: 'linear',
+  target: 'https://eu.linear.app/mcp',
+  mergeKey: 'name:linear',
+  sources: [aSource({ id: 'src-linear-eu' })],
+});
+
+const SPLIT_US = aFound({
+  key: 'k-linear-us',
+  name: 'linear-us',
+  target: 'https://us.linear.app/mcp',
+  mergeKey: 'name:linear',
+  sources: [aSource({ id: 'src-linear-us' })],
+});
+
+const PLUGIN_LINEAR = aFound({
+  key: 'k-linear-plugin',
+  name: 'linear',
+  target: 'https://mcp.linear.app/mcp',
+  sources: [
+    aSource({
+      id: 'src-plugin',
+      scope: 'plugin',
+      name: 'plugin:linear:linear',
+    }),
+  ],
+});
+
+/** The same name as one server, or as one server per address once split. */
+function listingAfterSplit({
+  mcpDiscoverRequestDto,
+}: {
+  mcpDiscoverRequestDto: { split?: string[] };
+}) {
+  const split = mcpDiscoverRequestDto.split ?? [];
+  return Promise.resolve({
+    servers: split.includes('name:linear')
+      ? [SPLIT_EU, SPLIT_US]
+      : [JOINED_LINEAR],
+    unreadable: [],
+  });
+}
+
 function makeApi() {
   return {
     listDiscoveredMcpServers: vi.fn(),
@@ -1035,6 +1088,67 @@ describe('McpMigrationDialog', () => {
         [...block.classList].filter((name) => name.startsWith('pl-')),
       ).toEqual([]);
     }
+  });
+
+  it('shows a same-named set as one server, and Keep apart splits it by reading the list again', async () => {
+    await renderDialog([JOINED_LINEAR]);
+    expect(rowOf('k-linear-eu').textContent).toContain(
+      '2 addresses, moved as one server',
+    );
+
+    api.listDiscoveredMcpServers.mockImplementation(listingAfterSplit);
+    await press(buttonIn(rowOf('k-linear-eu'), 'Keep apart'));
+    await flush();
+
+    expect(api.listDiscoveredMcpServers).toHaveBeenLastCalledWith({
+      mcpDiscoverRequestDto: { profiles: PROFILES, split: ['name:linear'] },
+    });
+    expect(rowOf('k-linear-us').textContent).toContain('linear-us');
+    expect(rowOf('k-linear-eu').textContent).not.toContain(
+      'addresses, moved as one server',
+    );
+
+    await press(buttonIn(rowOf('k-linear-eu'), 'Move as one'));
+    await flush();
+
+    expect(api.listDiscoveredMcpServers).toHaveBeenLastCalledWith({
+      mcpDiscoverRequestDto: { profiles: PROFILES },
+    });
+    expect(document.querySelector('[data-mcp-key="k-linear-us"]')).toBeNull();
+  });
+
+  it('moves the addresses it keeps apart with the same split it was read with', async () => {
+    await renderDialog([JOINED_LINEAR]);
+    api.listDiscoveredMcpServers.mockImplementation(listingAfterSplit);
+    await press(buttonIn(rowOf('k-linear-eu'), 'Keep apart'));
+    await flush();
+
+    await goTo('Review');
+    await press(buttonIn(document, 'Move 2 servers'));
+    await flush();
+
+    expect(api.moveDiscoveredMcpServers).toHaveBeenCalledWith({
+      mcpMoveRequestDto: {
+        profiles: PROFILES,
+        items: [
+          { key: 'k-linear-eu', sources: ['src-linear-eu'] },
+          { key: 'k-linear-us', sources: ['src-linear-us'] },
+        ],
+        split: ['name:linear'],
+      },
+    });
+  });
+
+  it('names a plugin source by its scope and the last part of its server name', async () => {
+    await renderDialog([PLUGIN_LINEAR]);
+
+    const row = rowOf('k-linear-plugin');
+    expect(
+      switchIn(row, 'claude · Default · plugin · linear').getAttribute(
+        'aria-checked',
+      ),
+    ).toBe('true');
+    expect(row.textContent).not.toContain('plugin:linear:linear');
   });
 
   it('says nothing is left to move when no server is found', async () => {

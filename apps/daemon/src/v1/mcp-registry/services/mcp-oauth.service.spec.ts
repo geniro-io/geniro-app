@@ -98,6 +98,7 @@ function harness(): Harness {
     events,
     new ProjectEventBus(),
     runtime,
+    oauth,
   );
   const gateway = new McpGatewayService(
     new McpGatewayDirectory(),
@@ -338,6 +339,92 @@ describe('McpOAuthService sign-in', () => {
       via: 'manual',
       clientId: 'my-client',
     });
+  });
+
+  it('never sends a hand-entered client or its secret to the server of a changed address: it registers there instead, and drops the old tokens', async () => {
+    await fake.close();
+    fake = await startFakeOAuthServer({ registration: false });
+    await putRemote(h, fake, 'remote-tools');
+    await h.oauth.setManualClient(
+      null,
+      'remote-tools',
+      'my-client',
+      'my-client-secret',
+    );
+    expect(await signIn(h, 'remote-tools')).toMatchObject({ ok: true });
+    const other = await startFakeOAuthServer();
+    try {
+      await rewriteServer(
+        h.store,
+        null,
+        'remote-tools',
+        {
+          kind: 'remote',
+          url: other.mcpUrl,
+          transport: 'auto',
+          auth: 'oauth',
+          enabled: true,
+        },
+        true,
+      );
+
+      const started = await h.oauth.start(null, 'remote-tools');
+
+      expect(other.seen('/register')).toHaveLength(1);
+      expect(
+        new URL(started.authorizeUrl ?? '').searchParams.get('client_id'),
+      ).not.toBe('my-client');
+      expect(
+        other.requests.some(
+          (request) =>
+            request.body.includes('my-client') ||
+            Object.values(request.params).includes('my-client') ||
+            (request.authorization ?? '').startsWith('Basic '),
+        ),
+      ).toBe(false);
+      expect(fake.seen('/revoke').length).toBeGreaterThan(0);
+      expect(
+        bundleOf(h.keychain, 'global/remote-tools').tokens,
+      ).toBeUndefined();
+    } finally {
+      await other.close();
+    }
+  });
+
+  it('an edit to the address revokes and drops the old sign-in at once', async () => {
+    await putRemote(h, fake, 'remote-tools');
+    await signIn(h, 'remote-tools');
+    const { hash } = await h.registry.get(null, 'remote-tools');
+
+    await h.registry.edit(null, 'remote-tools', hash, {
+      kind: 'remote',
+      url: `${fake.url}/moved/mcp`,
+      transport: 'auto',
+      auth: 'oauth',
+      enabled: true,
+    });
+
+    expect(fake.seen('/revoke').length).toBeGreaterThan(0);
+    expect(bundleOf(h.keychain, 'global/remote-tools').tokens).toBeUndefined();
+    expect(bundleOf(h.keychain, 'global/remote-tools').client).toBeDefined();
+  });
+
+  it('registers again when the stored client was registered for another return address', async () => {
+    await putRemote(h, fake, 'remote-tools');
+    expect(await signIn(h, 'remote-tools')).toMatchObject({ ok: true });
+    const otherPort = new McpOAuthService(
+      h.store,
+      new McpSecretsService(h.keychain.run),
+      new McpRegistryEventBus(),
+      { port: PORT + 1 } as RuntimeInfo,
+    );
+
+    const started = await otherPort.start(null, 'remote-tools');
+
+    expect(fake.seen('/register')).toHaveLength(2);
+    expect(
+      new URL(started.authorizeUrl ?? '').searchParams.get('redirect_uri'),
+    ).toBe(`http://127.0.0.1:${PORT + 1}/v1/mcp/oauth/callback`);
   });
 
   it('refuses a second return with a state already spent', async () => {

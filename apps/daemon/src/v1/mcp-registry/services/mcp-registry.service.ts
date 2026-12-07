@@ -29,6 +29,7 @@ import {
   targetOf,
 } from '../utils/mcp-server-file';
 import { McpDiscoveryService, movedKey } from './mcp-discovery.service';
+import { McpOAuthService } from './mcp-oauth.service';
 import { McpRegistryEventBus } from './mcp-registry-events.bus';
 import { McpSecretsService } from './mcp-secrets.service';
 import { McpServerRuntime } from './mcp-server-runtime.service';
@@ -56,6 +57,7 @@ export class McpRegistryService implements OnModuleInit, OnModuleDestroy {
     private readonly events: McpRegistryEventBus,
     private readonly projectBus: ProjectEventBus,
     private readonly runtime: McpServerRuntime,
+    private readonly oauth: McpOAuthService,
   ) {}
 
   onModuleInit(): void {
@@ -130,7 +132,7 @@ export class McpRegistryService implements OnModuleInit, OnModuleDestroy {
     return this.wire(projectId, stored);
   }
 
-  /** An edit needs review again, as a hand edit does. */
+  /** An edit needs review again, as a hand edit does; a new address drops the old sign-in. */
   async edit(
     projectId: string | null,
     name: string,
@@ -150,6 +152,7 @@ export class McpRegistryService implements OnModuleInit, OnModuleDestroy {
       secrets,
       secretNamesOf(file),
     );
+    await this.oauth.dropStaleTokens(projectId, name);
     return this.wire(projectId, stored);
   }
 

@@ -132,7 +132,11 @@ export class McpOAuthService {
       server.oauth?.scopes?.join(' ') ||
       info.resourceMetadata?.scopes_supported?.join(' ') ||
       undefined;
-    const bundle = (await this.secrets.read(id)) ?? {};
+    const bundle = await this.dropTokensNotFor(
+      id,
+      url,
+      (await this.secrets.read(id)) ?? {},
+    );
     const found = await this.clientFor(
       bundle.client,
       issuer,
@@ -291,6 +295,20 @@ export class McpOAuthService {
     this.refreshFailures.delete(id);
     this.rejected.delete(id);
     this.events.publish({ scope: projectId ?? 'global' });
+  }
+
+  /**
+   * Revoke and forget a sign-in issued for an address the server no longer
+   * has, so a changed URL keeps no tokens meant for another server.
+   */
+  async dropStaleTokens(projectId: string | null, name: string): Promise<void> {
+    const id = mcpServerId(projectId, name);
+    const stored = await this.store.files(projectId).get(name);
+    await this.dropTokensNotFor(
+      id,
+      stored?.value?.url,
+      (await this.secrets.read(id)) ?? {},
+    );
   }
 
   /** A client the user registered by hand with the server's provider. */
@@ -476,10 +494,35 @@ export class McpOAuthService {
     }
   }
 
+  /** The bundle without tokens issued for another address, revoked first where the server offers it. */
+  private async dropTokensNotFor(
+    id: string,
+    url: string | undefined,
+    bundle: McpSecretBundle,
+  ): Promise<McpSecretBundle> {
+    const { tokens, ...rest } = bundle;
+    if (tokens === undefined || sameResource(tokens.resource, url)) {
+      return bundle;
+    }
+    if (bundle.client !== undefined) {
+      await this.revoke(tokens, bundle.client).catch((error: unknown) =>
+        this.logger.warn(
+          `could not revoke the old sign-in of MCP server ${id}: ${errorText(error)}`,
+        ),
+      );
+    }
+    await this.putBundle(id, rest);
+    this.refreshFailures.delete(id);
+    this.rejected.delete(id);
+    return rest;
+  }
+
   /**
-   * The client to sign in with: a stored one still valid for this server and
-   * return address, else Geniro's metadata document, else a registration,
-   * else the reason a client id must be entered by hand.
+   * The client to sign in with: a stored one issued by this authorization
+   * server for this return address (a client id entered by hand and not yet
+   * used is bound to the first server it signs in to), else Geniro's metadata
+   * document, else a registration, else the reason a client id must be
+   * entered by hand. A client and its secret never go to another server.
    */
   private async clientFor(
     stored: McpOAuthClient | undefined,
@@ -488,15 +531,13 @@ export class McpOAuthService {
     redirectUri: string,
     scope: string | undefined,
   ): Promise<{ client: McpOAuthClient } | { required: string }> {
-    if (stored?.via === 'manual') {
-      return { client: { ...stored, redirectUri, issuer } };
-    }
-    if (
-      stored !== undefined &&
-      stored.issuer === issuer &&
-      stored.redirectUri === redirectUri
-    ) {
-      return { client: stored };
+    if (stored !== undefined && stored.redirectUri === redirectUri) {
+      if (stored.issuer === issuer) {
+        return { client: stored };
+      }
+      if (stored.via === 'manual' && stored.issuer === null) {
+        return { client: { ...stored, issuer } };
+      }
     }
     if (metadata?.client_id_metadata_document_supported === true) {
       return {

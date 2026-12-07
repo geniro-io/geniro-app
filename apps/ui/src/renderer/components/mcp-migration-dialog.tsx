@@ -135,21 +135,32 @@ function profileName(source: McpDiscoveredSource): string {
   );
 }
 
-/** Each source as its CLI and profile, with its scope only where two would read the same. */
+const LABEL_LEVELS: readonly ((source: McpDiscoveredSource) => string)[] = [
+  (source) => `${source.cli} · ${profileName(source)}`,
+  (source) => `${source.cli} · ${profileName(source)} · ${source.scope}`,
+  (source) =>
+    `${source.cli} · ${profileName(source)} (${lastSegment(source.profile) ?? 'default folder'}) · ${source.scope}`,
+];
+
+/**
+ * Each source as its CLI and profile; where two would read the same, its scope,
+ * then its profile's folder, until it reads apart.
+ */
 function sourceLabels(
   sources: readonly McpDiscoveredSource[],
 ): Map<string, string> {
-  const base = (source: McpDiscoveredSource): string =>
-    `${source.cli} · ${profileName(source)}`;
   return new Map(
-    sources.map((source) => [
-      source.id,
-      sources.some(
-        (other) => other.id !== source.id && base(other) === base(source),
-      )
-        ? `${base(source)} · ${source.scope}`
-        : base(source),
-    ]),
+    sources.map((source) => {
+      const level =
+        LABEL_LEVELS.find(
+          (label) =>
+            !sources.some(
+              (other) =>
+                other.id !== source.id && label(other) === label(source),
+            ),
+        ) ?? LABEL_LEVELS[LABEL_LEVELS.length - 1]!;
+      return [source.id, level(source)];
+    }),
   );
 }
 

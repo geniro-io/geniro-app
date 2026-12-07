@@ -361,6 +361,33 @@ describe('McpMigrationDialog', () => {
     expect(checkboxIn(row, 'cursor-agent · Default')).toBeDefined();
   });
 
+  it('tells two profiles of one CLI with the same name apart by their folders', async () => {
+    await renderDialog([
+      aFound({
+        key: 'k-twins',
+        name: 'twins',
+        sources: [
+          aSource({
+            id: 'src-a',
+            profile: '/Users/me/.claude-qa2',
+            profileName: 'qa2',
+          }),
+          aSource({
+            id: 'src-b',
+            profile: '/Users/me/.claude-qa2dup',
+            profileName: 'qa2',
+          }),
+        ],
+      }),
+    ]);
+
+    const row = rowOf('k-twins');
+    expect(checkboxIn(row, 'claude · qa2 (.claude-qa2) · user')).toBeDefined();
+    expect(
+      checkboxIn(row, 'claude · qa2 (.claude-qa2dup) · user'),
+    ).toBeDefined();
+  });
+
   it('leaves a further profile of a keyed server already in Geniro unticked and out of the count until it is ticked', async () => {
     await renderDialog([
       aFound({

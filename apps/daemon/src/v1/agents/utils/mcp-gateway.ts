@@ -2,7 +2,10 @@ import type {
   AgentMcpGatewayServer,
   ApprovalOption,
 } from '../adapters/adapter.types';
-import type { McpGatewayTurnNote } from '../services/mcp-gateway-directory';
+import type {
+  McpGatewaySameServer,
+  McpGatewayTurnNote,
+} from '../services/mcp-gateway-directory';
 
 /**
  * Geniro's gateway to its own MCP registry: each registry server reaches an
@@ -62,6 +65,32 @@ export function gatewayTurnServers(options: {
       token: options.token,
     };
   });
+}
+
+/**
+ * What a turn is told when it loads a CLI copy beside a working Geniro server
+ * at the same address: which of the two to use. Without it a model picks one
+ * by chance, and a CLI copy that needs a sign-in stops the turn (cursor-agent
+ * reads no MCP server instructions, so this rides the prompt).
+ */
+export function gatewaySameServerPrompt(
+  same: readonly McpGatewaySameServer[],
+  toolsHidden: boolean,
+): string | null {
+  if (same.length === 0) {
+    return null;
+  }
+  const sentences = same.map(({ server, copies }) => {
+    const own = copies.map((copy) => `\`${copy}\``).join(' and ');
+    const geniro = toolsHidden
+      ? `Geniro's \`${server}\` (through \`execute\`: \`mcp.describe('${server}')\`, \`mcp.call('${server}', tool, input)\`)`
+      : `Geniro's \`${gatewayServerName(server)}\``;
+    const use = toolsHidden
+      ? `\`mcp\`'s ${server}`
+      : `\`${gatewayServerName(server)}\``;
+    return `Your own MCP server ${own} and ${geniro} are the same server. Use ${use}: Geniro keeps it working. If your own copy asks for a sign-in or fails, use ${use} instead of asking the user to sign in.`;
+  });
+  return sentences.join('\n');
 }
 
 /**

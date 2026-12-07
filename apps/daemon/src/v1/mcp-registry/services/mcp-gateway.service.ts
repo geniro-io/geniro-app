@@ -9,6 +9,7 @@ import {
   McpGatewayDirectory,
   type McpGatewayPlaceQuery,
   type McpGatewayProvider,
+  type McpGatewaySameServer,
   type McpGatewayTurnNote,
   type McpGatewayTurnQuery,
   type McpGatewayTurnServers,
@@ -111,7 +112,7 @@ export class McpGatewayService implements McpGatewayProvider, OnModuleInit {
       });
       return { servers: [], cliOff: [], notes: [] };
     }
-    const placed = await this.place(query, { duplicates: false, reach: true });
+    const placed = await this.place(query, { duplicates: true, reach: true });
     const notesKey = JSON.stringify(placed.notes);
     const told =
       this.offered.get(keyOf(query.runId, query.memberId))?.notesKey ===
@@ -126,6 +127,7 @@ export class McpGatewayService implements McpGatewayProvider, OnModuleInit {
       servers: [...placed.servers.keys()].sort(),
       cliOff: placed.cliOff,
       notes: told ? [] : placed.notes,
+      sameServers: placed.sameServers,
     };
   }
 
@@ -158,6 +160,7 @@ export class McpGatewayService implements McpGatewayProvider, OnModuleInit {
     copiesOff: Map<string, string[]>;
     notes: McpGatewayTurnNote[];
     duplicates: string[];
+    sameServers: McpGatewaySameServer[];
   }> {
     const candidates = new Map<
       string,
@@ -185,8 +188,8 @@ export class McpGatewayService implements McpGatewayProvider, OnModuleInit {
     const servers = new Map<string, string | null>();
     const switching: SwitchedCopy[] = [];
     const notes: McpGatewayTurnNote[] = [];
-    const given: string[] = [];
-    const linkedOn = new Set<string>();
+    const working = new Map<string, string>();
+    const linkedOn = new Map<string, string>();
     for (const [name, { projectId, stored }] of candidates) {
       const id = mcpServerId(projectId, name);
       const switchedOff = offPlace(projectId, name);
@@ -204,8 +207,8 @@ export class McpGatewayService implements McpGatewayProvider, OnModuleInit {
       const offered = !byUser && isOfferedStatus(state.status);
       if (offered) {
         servers.set(name, projectId);
-        if (stored.value !== null) {
-          given.push(discoveredKeyOf(stored.value));
+        if (stored.value !== null && state.status === 'ready') {
+          working.set(discoveredKeyOf(stored.value), name);
         }
       }
       const broken = !byUser && BROKEN.has(state.status);
@@ -222,8 +225,8 @@ export class McpGatewayService implements McpGatewayProvider, OnModuleInit {
           continue;
         }
         if (source.on === true) {
-          if (offered) {
-            linkedOn.add(source.name);
+          if (offered && state.status === 'ready') {
+            linkedOn.set(source.name, name);
           }
           continue;
         }
@@ -238,7 +241,11 @@ export class McpGatewayService implements McpGatewayProvider, OnModuleInit {
         }
       }
     }
-    const copies = await this.copiesHere(query, switching, options.duplicates);
+    const copies = await this.copiesHere(
+      query,
+      switching,
+      options.duplicates && working.size > 0,
+    );
     const cliOff = new Set<string>();
     const copiesOff = new Map<string, string[]>();
     for (const { server, source, identity } of switching) {
@@ -255,18 +262,31 @@ export class McpGatewayService implements McpGatewayProvider, OnModuleInit {
         }
       }
     }
-    const duplicates = new Set<string>(linkedOn);
+    const same = new Map<string, Set<string>>();
+    const besideServer = (server: string, copy: string): void => {
+      same.set(server, (same.get(server) ?? new Set()).add(copy));
+    };
+    for (const [copy, server] of linkedOn) {
+      besideServer(server, copy);
+    }
     for (const copy of copies.values()) {
-      if (given.includes(copy.identity) && !cliOff.has(copy.name)) {
-        duplicates.add(copy.name);
+      const server = working.get(copy.identity);
+      if (server !== undefined && !cliOff.has(copy.name)) {
+        besideServer(server, copy.name);
       }
     }
+    const sameServers = [...same]
+      .map(([server, names]) => ({ server, copies: [...names].sort() }))
+      .sort((a, b) => a.server.localeCompare(b.server));
     return {
       servers,
       cliOff: [...cliOff].sort(),
       copiesOff,
       notes: dedupeNotes(notes),
-      duplicates: [...duplicates].sort(),
+      duplicates: [
+        ...new Set(sameServers.flatMap(({ copies }) => copies)),
+      ].sort(),
+      sameServers,
     };
   }
 

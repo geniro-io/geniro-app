@@ -321,33 +321,48 @@ export class McpRegistryService implements OnModuleInit, OnModuleDestroy {
 
   /**
    * The delete-project dialog's other answer: the project's servers join the
-   * global list instead of going with it. A name the global list already has
-   * stays behind.
+   * global list instead of going with it — all of them or none. A name the
+   * global list already has, or keys the Keychain will not give, refuses the
+   * move before anything is written.
    */
   async moveProjectToGlobal(projectId: string): Promise<McpMoveResult> {
     const own = this.store.files(projectId);
     const global = this.store.files(null);
-    const result: McpMoveResult = { moved: [], skipped: [] };
-    for (const stored of await own.list()) {
+    const servers = await own.list();
+    const taken: string[] = [];
+    for (const stored of servers) {
       if ((await global.get(stored.key)) !== null) {
-        result.skipped.push({
-          key: stored.key,
-          reason: `${stored.key} is already in the global list`,
-        });
-        continue;
+        taken.push(stored.key);
       }
+    }
+    if (taken.length > 0) {
+      throw new ConflictException(
+        'MCP_NAME_TAKEN',
+        `Nothing was moved: the global list already has ${taken.join(', ')}. Rename or delete ${taken.length === 1 ? 'that server' : 'those servers'} there first, or delete the project's servers with it.`,
+      );
+    }
+    const bundles = new Map<
+      string,
+      Awaited<ReturnType<McpSecretsService['read']>>
+    >();
+    for (const stored of servers) {
+      try {
+        bundles.set(
+          stored.key,
+          await this.secrets.read(mcpServerId(projectId, stored.key)),
+        );
+      } catch (error) {
+        throw new BadRequestException(
+          'MCP_KEYS_UNREADABLE',
+          `Nothing was moved: the keys of ${stored.key} could not be read from the Keychain (${error instanceof Error ? error.message : String(error)}).`,
+        );
+      }
+    }
+    const result: McpMoveResult = { moved: [], skipped: [] };
+    for (const stored of servers) {
       const from = mcpServerId(projectId, stored.key);
       const to = mcpServerId(null, stored.key);
-      let bundle;
-      try {
-        bundle = await this.secrets.read(from);
-      } catch (error) {
-        result.skipped.push({
-          key: stored.key,
-          reason: `its keys could not be read from the Keychain: ${error instanceof Error ? error.message : String(error)}`,
-        });
-        continue;
-      }
+      const bundle = bundles.get(stored.key);
       await global.write(stored.key, stored.text, {
         baseHash: null,
         approve: stored.state === 'approved',

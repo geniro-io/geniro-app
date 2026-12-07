@@ -31,6 +31,12 @@ export interface McpGatewayTurnNote {
   reason: string;
 }
 
+/** CLI copies a turn loads beside a working Geniro server at the same address. */
+export interface McpGatewaySameServer {
+  server: string;
+  copies: readonly string[];
+}
+
 export interface McpGatewayTurnServers {
   /** The registry names this turn is offered, each served as `geniro_<name>`. */
   servers: readonly string[];
@@ -41,8 +47,10 @@ export interface McpGatewayTurnServers {
   cliOff: readonly string[];
   /** Geniro servers that do not work through no choice of the user's, each once. */
   notes?: readonly McpGatewayTurnNote[];
-  /** CLI copies on beside the Geniro server at the same address: the agent gets both. Read only for a place. */
+  /** CLI copies on beside a working Geniro server at the same address: the agent gets both. */
   duplicates?: readonly string[];
+  /** The same copies by the Geniro server they repeat, which the turn is told to use. */
+  sameServers?: readonly McpGatewaySameServer[];
 }
 
 export interface McpGatewayProvider {

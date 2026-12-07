@@ -97,6 +97,8 @@ export class McpOAuthService {
   private readonly signIns = new Map<string, SignInRecord>();
   private readonly refreshFailures = new Map<string, RefreshFailure>();
   private readonly rejected = new Map<string, string>();
+  /** Why the provider refused a server's last sign-in, until one succeeds or its client changes. */
+  private readonly refusedSignIns = new Map<string, string>();
   private readonly refreshing = new Map<string, Promise<string>>();
 
   constructor(
@@ -260,6 +262,11 @@ export class McpOAuthService {
         fetchFn: fetchWithoutRedirects,
       });
     } catch (error) {
+      this.refusedSignIns.set(pending.id, refusedSignInDetail(error));
+      this.events.publish({
+        scope: pending.projectId ?? 'global',
+        reason: 'changed',
+      });
       return fail(`The server refused the sign-in: ${errorText(error)}`);
     }
     try {
@@ -271,6 +278,7 @@ export class McpOAuthService {
       });
       this.refreshFailures.delete(pending.id);
       this.rejected.delete(pending.id);
+      this.refusedSignIns.delete(pending.id);
       await this.settleAuth(pending.projectId, pending.name, 'oauth');
     } catch (error) {
       return fail(`The sign-in could not be saved: ${errorText(error)}`);
@@ -309,6 +317,7 @@ export class McpOAuthService {
     );
     this.refreshFailures.delete(id);
     this.rejected.delete(id);
+    this.refusedSignIns.delete(id);
     this.events.publish({ scope: projectId ?? 'global', reason: 'changed' });
   }
 
@@ -347,6 +356,7 @@ export class McpOAuthService {
         issuer: null,
       },
     });
+    this.refusedSignIns.delete(id);
     this.events.publish({ scope: projectId ?? 'global', reason: 'changed' });
   }
 
@@ -358,7 +368,10 @@ export class McpOAuthService {
   ): { final: boolean; detail: string } | null {
     const tokens = bundle?.tokens;
     if (tokens === undefined) {
-      return { final: true, detail: 'Not signed in yet' };
+      return {
+        final: true,
+        detail: this.refusedSignIns.get(id) ?? 'Not signed in yet',
+      };
     }
     if (!sameResource(tokens.resource, server.url)) {
       return {
@@ -837,6 +850,14 @@ function sameResource(resource: string, url: string | undefined): boolean {
 
 function scopeOfId(id: string): string {
   return id.startsWith('project/') ? (id.split('/')[1] ?? 'global') : 'global';
+}
+
+/** The status a refused code exchange leaves: a wrong client ID or secret said as such. */
+function refusedSignInDetail(error: unknown): string {
+  const text = errorText(error);
+  return /invalid_client|client authentication/i.test(text)
+    ? 'The provider refused the client ID or secret — correct them and sign in again'
+    : `The provider refused the last sign-in: ${text}`;
 }
 
 function errorText(error: unknown): string {

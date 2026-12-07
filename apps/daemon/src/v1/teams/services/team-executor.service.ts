@@ -217,6 +217,7 @@ import {
 } from '../../agents/utils/live-words';
 import {
   gatewayNotesRow,
+  gatewaySameServerPrompt,
   gatewayTurnServers,
 } from '../../agents/utils/mcp-gateway';
 import { sanitizeModelParameters } from '../../agents/utils/model-parameters';
@@ -7415,6 +7416,10 @@ export class TeamExecutorService
               names: gateway.servers,
               toolsHidden: geniroTools === 'code',
             });
+      const sameServers = gatewaySameServerPrompt(
+        mcpGateway.length > 0 ? (gateway?.sameServers ?? []) : [],
+        geniroTools === 'code',
+      );
       const mcpDisabled = [
         ...new Set([...(node.mcpDisabled ?? []), ...(gateway?.cliOff ?? [])]),
       ];
@@ -8856,6 +8861,9 @@ export class TeamExecutorService
             )
           : null;
       this.turnFolders?.oweMoveNote(runId, sessionKey);
+      if (sameServers !== null) {
+        this.sessions.oweKeyNote(sessionKey, sameServers);
+      }
       let handle: AgentTurnHandle;
       try {
         handle = this.sessions.startTurn(

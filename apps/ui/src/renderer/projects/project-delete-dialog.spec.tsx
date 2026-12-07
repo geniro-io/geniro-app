@@ -129,7 +129,9 @@ describe('ProjectDeleteDialog — the MCP servers the project holds', () => {
     );
     await mount(apis);
 
-    expect(document.body.textContent).toContain('Its 2 MCP servers');
+    expect(document.body.textContent).toContain(
+      'Its 2 MCP servers: linear, sentry',
+    );
     expect(document.body.textContent).toContain('Delete them');
     expect(document.body.textContent).toContain('They go with the project.');
     await press(optionWith('Move them to the global list'));
@@ -149,7 +151,7 @@ describe('ProjectDeleteDialog — the MCP servers the project holds', () => {
     await mount(apis);
 
     const text = document.body.textContent ?? '';
-    expect(text).toContain('Its 1 MCP server:');
+    expect(text).toContain('Its MCP server: linear');
     expect(text).toContain('Delete it');
     expect(text).toContain('It goes with the project.');
     expect(text).not.toContain('Delete them');
@@ -186,6 +188,34 @@ describe('ProjectDeleteDialog — the MCP servers the project holds', () => {
     expect(document.body.textContent).toContain(
       'Not deleted — these servers could not move to the global list: its keys could not be read from the Keychain: the login keychain is locked',
     );
+  });
+
+  it('names the server the global list already has and moves nothing while it is there', async () => {
+    const calls: string[] = [];
+    const apis = apisWith(
+      [
+        {
+          ...projectServer('linear'),
+          id: 'global/linear',
+          scope: 'global',
+          projectId: null,
+        } as unknown as McpRegistryServer,
+        projectServer('linear'),
+        projectServer('sentry'),
+      ],
+      calls,
+    );
+    await mount(apis);
+
+    await press(optionWith('Move them to the global list'));
+
+    expect(document.body.textContent).toContain(
+      'The global list already has linear, so none of them can move.',
+    );
+    const confirm = buttonWith('Delete project') as HTMLButtonElement;
+    expect(confirm.disabled).toBe(true);
+    await press(confirm);
+    expect(calls).toEqual([]);
   });
 
   it('deletes them with the project by default, moving nothing', async () => {

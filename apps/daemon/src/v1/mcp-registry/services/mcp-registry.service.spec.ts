@@ -704,9 +704,9 @@ describe('McpRegistryService', () => {
     });
   });
 
-  it('moves the servers of a project to the global list with their Keychain items, and leaves a name the global list has', async () => {
-    const folder = tempDir('mcp-project-');
-    const { service, store, keychain } = harness(home, [
+  it('moves nothing when the global list already has one of the names, and names it', async () => {
+    const folder = tempDir('mcp-project-taken-');
+    const { service, store } = harness(home, [
       { id: 'p-1', name: 'Alpha', folder },
     ]);
     await service.add('p-1', 'notion', NOTION);
@@ -725,12 +725,37 @@ describe('McpRegistryService', () => {
       enabled: true,
     });
 
-    expect(await service.moveProjectToGlobal('p-1')).toEqual({
-      moved: ['global/notion'],
-      skipped: [
-        { key: 'linear', reason: 'linear is already in the global list' },
-      ],
+    await expect(service.moveProjectToGlobal('p-1')).rejects.toThrow(
+      'Nothing was moved: the global list already has linear.',
+    );
+    expect(
+      existsSync(join(store.root, 'projects', 'p-1', 'notion.mcp.yaml')),
+    ).toBe(true);
+    expect(existsSync(join(store.root, 'global', 'notion.mcp.yaml'))).toBe(
+      false,
+    );
+  });
+
+  it('moves the servers of a project to the global list with their Keychain items', async () => {
+    const folder = tempDir('mcp-project-');
+    const { service, store, keychain } = harness(home, [
+      { id: 'p-1', name: 'Alpha', folder },
+    ]);
+    await service.add('p-1', 'notion', NOTION);
+    await service.add('p-1', 'linear', {
+      kind: 'remote',
+      url: 'https://mcp.linear.app/mcp',
+      transport: 'auto',
+      auth: 'none',
+      enabled: true,
     });
+
+    const result = await service.moveProjectToGlobal('p-1');
+    expect([...result.moved].sort()).toEqual([
+      'global/linear',
+      'global/notion',
+    ]);
+    expect(result.skipped).toEqual([]);
 
     const globalText = readFileSync(
       join(store.root, 'global', 'notion.mcp.yaml'),
@@ -747,7 +772,7 @@ describe('McpRegistryService', () => {
     ).toBe(false);
     expect(
       existsSync(join(store.root, 'projects', 'p-1', 'linear.mcp.yaml')),
-    ).toBe(true);
+    ).toBe(false);
     expect(bundleOf(keychain, 'global/notion')).toEqual({
       secrets: {
         env: {},
@@ -757,7 +782,7 @@ describe('McpRegistryService', () => {
     expect(keychain.items.has('geniro.mcp|project/p-1/notion')).toBe(false);
   });
 
-  it('skips a server whose Keychain read fails when a project moves to the global list, and moves the rest', async () => {
+  it('moves nothing when the Keychain read of one server fails as a project moves to the global list', async () => {
     const folder = tempDir('mcp-project-read-');
     let keychainLocked = false;
     const failingRead =
@@ -783,16 +808,9 @@ describe('McpRegistryService', () => {
     });
     keychainLocked = true;
 
-    expect(await service.moveProjectToGlobal('p-1')).toEqual({
-      moved: ['global/linear'],
-      skipped: [
-        {
-          key: 'notion',
-          reason:
-            'its keys could not be read from the Keychain: the login keychain is locked',
-        },
-      ],
-    });
+    await expect(service.moveProjectToGlobal('p-1')).rejects.toThrow(
+      'Nothing was moved: the keys of notion could not be read from the Keychain (the login keychain is locked).',
+    );
     expect(
       existsSync(join(store.root, 'projects', 'p-1', 'notion.mcp.yaml')),
     ).toBe(true);
@@ -801,11 +819,11 @@ describe('McpRegistryService', () => {
     );
     expect(keychain.items.has('geniro.mcp|project/p-1/notion')).toBe(true);
     expect(existsSync(join(store.root, 'global', 'linear.mcp.yaml'))).toBe(
-      true,
+      false,
     );
     expect(
       existsSync(join(store.root, 'projects', 'p-1', 'linear.mcp.yaml')),
-    ).toBe(false);
+    ).toBe(true);
   });
 
   it('check() has the runtime reach the server, and answers the row the runtime states', async () => {

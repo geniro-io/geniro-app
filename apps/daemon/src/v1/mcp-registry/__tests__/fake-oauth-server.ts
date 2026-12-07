@@ -25,6 +25,8 @@ export interface FakeOAuthOptions {
   expiresIn: number;
   /** Answer invalid_grant to every refresh. */
   refreshRefused: boolean;
+  /** Answer invalid_client to every code exchange, as a provider does for a wrong client secret. */
+  clientRefused: boolean;
   /** The tools the protected MCP server offers. */
   tools: readonly string[];
 }
@@ -70,6 +72,7 @@ const DEFAULT_OPTIONS: FakeOAuthOptions = {
   clientMetadataDocument: null,
   expiresIn: 3600,
   refreshRefused: false,
+  clientRefused: false,
   tools: ['echo', 'add', 'ping'],
 };
 
@@ -265,6 +268,12 @@ export async function startFakeOAuthServer(
   function token(form: URLSearchParams, response: ServerResponse): void {
     const grantType = form.get('grant_type');
     if (grantType === 'authorization_code') {
+      if (options.clientRefused) {
+        return sendJson(response, 401, {
+          error: 'invalid_client',
+          error_description: 'Client authentication failed',
+        });
+      }
       const code = form.get('code') ?? '';
       const grant = grants.get(code);
       grants.delete(code);

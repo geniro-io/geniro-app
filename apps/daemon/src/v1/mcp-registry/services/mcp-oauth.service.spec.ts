@@ -550,6 +550,32 @@ describe('McpOAuthService sign-in', () => {
     });
   });
 
+  it('says the provider refused the client secret after a sign-in it refused, until the client changes', async () => {
+    await putRemote(h, fake, 'remote-tools', { auth: 'oauth' });
+    const { authorizeUrl } = await startSignIn(h, 'remote-tools');
+    const { code, state } = await approveInBrowser(authorizeUrl);
+    fake.options.clientRefused = true;
+
+    expect(await h.oauth.complete({ state, code })).toMatchObject({
+      ok: false,
+    });
+    expect(await h.registry.get(null, 'remote-tools')).toMatchObject({
+      status: 'needs_sign_in',
+      detail:
+        'The provider refused the client ID or secret — correct them and sign in again',
+    });
+
+    await h.oauth.setManualClient(
+      null,
+      'remote-tools',
+      'my-client',
+      'new-secret',
+    );
+    expect(await h.registry.get(null, 'remote-tools')).toMatchObject({
+      detail: 'Not signed in yet',
+    });
+  });
+
   it('refuses a return whose state was never issued', async () => {
     await putRemote(h, fake, 'remote-tools');
     await startSignIn(h, 'remote-tools');

@@ -24,6 +24,7 @@ import { Select } from '../components/ui/select';
 import { cn } from '../components/ui/utils';
 import type { DaemonApis } from '../daemon-api';
 import { useSharedCapabilities } from '../use-capabilities';
+import { dueDateView } from './due-date';
 import { LabelEditor } from './label-editor';
 import { PriorityGlyph } from './priority-glyph';
 import {
@@ -35,6 +36,7 @@ import {
 import { TASK_STATUS_META, taskStatusMeta } from './task-status';
 import {
   inheritsProjectRunConfig,
+  runConfigSource,
   type RunTargetFields,
   targetOf,
   targetPatch,
@@ -290,6 +292,13 @@ function DueDatePicker({
         id="task-due-date"
         aria-label="Due date"
         value={value ?? ''}
+        placeholder="No due date"
+        describe={(day) => {
+          const view = dueDateView(day);
+          return view === null
+            ? null
+            : { label: view.label, alert: view.overdue };
+        }}
         onChange={(next) => {
           if (next !== value) {
             onCommit(next);
@@ -487,9 +496,8 @@ export function TaskRunConfigRows({
   const inherited = inheritsProjectRunConfig(ownTarget, project.target)
     ? project.runConfig
     : null;
-  // The group's hint already says "from the project" when the card inherits
-  // the project's agent, so a row carries its tag only when it differs from that.
-  const tagInherited = !inheritsProjectRunConfig(ownTarget, project.target);
+  // An inherited row is tagged only where the group's hint is not "from the project".
+  const tagInherited = runConfigSource(value, project.target) !== 'project';
   // A team's nodes each name their own model and effort in the YAML, so
   // there is nothing here for a run-level answer to apply to.
   const agentKind: CliKind | null =

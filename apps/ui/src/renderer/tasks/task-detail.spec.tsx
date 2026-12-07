@@ -499,13 +499,37 @@ describe('priority and due date', () => {
     ).toBe('true');
   });
 
-  it('shows "Pick a date" on the row while no due date is set', () => {
+  it('says "No due date" on the row while no due date is set', () => {
     const el = detail({ dueDate: null });
     expect(
       el
         .querySelector('[data-slot="date-field"][aria-label="Due date"]')
         ?.textContent?.trim(),
-    ).toBe('Pick a date');
+    ).toBe('No due date');
+  });
+
+  it('names a due day in words, and a past one in the destructive tone', () => {
+    const today = new Date();
+    const key = (day: Date): string =>
+      `${day.getFullYear()}-${String(day.getMonth() + 1).padStart(2, '0')}-${String(day.getDate()).padStart(2, '0')}`;
+    const field = (el: HTMLElement): HTMLElement =>
+      el.querySelector<HTMLElement>(
+        '[data-slot="date-field"][aria-label="Due date"]',
+      )!;
+
+    expect(field(detail({ dueDate: key(today) })).textContent?.trim()).toBe(
+      'Today',
+    );
+    act(() => root?.unmount());
+    container?.remove();
+
+    const past = new Date(
+      today.getFullYear(),
+      today.getMonth(),
+      today.getDate() - 3,
+    );
+    const late = field(detail({ dueDate: key(past) }));
+    expect(late.querySelector('.text-destructive')).not.toBeNull();
   });
 
   it('never draws a raw date input on the row', () => {
@@ -786,8 +810,14 @@ describe('status', () => {
 
     it.each([
       [{ agentKind: null, teamSlug: null }, 'from the project'],
-      [{ agentKind: 'claude' as const, teamSlug: null }, 'partly from the project'],
-      [{ agentKind: 'cursor-agent' as const, teamSlug: null }, 'set on this task'],
+      [
+        { agentKind: 'claude' as const, teamSlug: null },
+        'partly from the project',
+      ],
+      [
+        { agentKind: 'cursor-agent' as const, teamSlug: null },
+        'set on this task',
+      ],
     ])('captions the run configuration of %o as %s', (own, hint) => {
       const el = detailWith({ projectTarget: 'claude', task: own });
       const caption = [...el.querySelectorAll('h3')].find(

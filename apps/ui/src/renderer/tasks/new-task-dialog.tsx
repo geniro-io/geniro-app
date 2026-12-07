@@ -372,7 +372,9 @@ export function NewTaskDialog({
           who={who}
           where={where}
           hint={
-            RUN_CONFIG_SOURCE_HINT[runConfigSource(draft, context.project.target)]
+            RUN_CONFIG_SOURCE_HINT[
+              runConfigSource(draft, context.project.target)
+            ]
           }
           value={draft}
           onChange={patch}

@@ -697,9 +697,7 @@ export function TaskDetail({
         </PropertyRow>
       </PropertyGroup>
 
-      <PropertyGroup
-        name="Runs as"
-        hint={RUN_CONFIG_SOURCE_HINT[runSource]}>
+      <PropertyGroup name="Runs as" hint={RUN_CONFIG_SOURCE_HINT[runSource]}>
         <TaskRunConfigRows
           value={task}
           onChange={onSave}

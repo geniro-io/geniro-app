@@ -129,6 +129,8 @@ export function DateField({
   className,
   min,
   max,
+  describe,
+  placeholder = PLACEHOLDER,
 }: {
   /** "YYYY-MM-DD", or '' for none. */
   value: string;
@@ -141,8 +143,13 @@ export function DateField({
   min?: string;
   /** "YYYY-MM-DD": the days after it cannot be picked. */
   max?: string;
+  /** The field's own words for a day ("Today"), and whether it is past due; absent shows the short date. */
+  describe?: (day: string) => { label: string; alert: boolean } | null;
+  /** What the field reads with no day picked. */
+  placeholder?: string;
 }): React.JSX.Element {
   const chosen = parseDay(value);
+  const described = chosen === null ? null : (describe?.(value) ?? null);
 
   return (
     <PickerField
@@ -152,10 +159,12 @@ export function DateField({
       icon={CalendarDays}
       text={
         chosen === null
-          ? PLACEHOLDER
-          : chosen.toLocaleDateString(undefined, SHORT_DAY)
+          ? placeholder
+          : (described?.label ??
+            chosen.toLocaleDateString(undefined, SHORT_DAY))
       }
       placeholder={chosen === null}
+      alert={described?.alert ?? false}
       disabled={disabled}
       className={className}
       panel={(close) => (

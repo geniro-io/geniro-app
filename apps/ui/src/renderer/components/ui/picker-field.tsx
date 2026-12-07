@@ -31,6 +31,7 @@ export function PickerField({
   icon,
   text,
   placeholder,
+  alert = false,
   disabled,
   className,
   panel,
@@ -41,6 +42,8 @@ export function PickerField({
   icon: LucideIcon;
   text: string;
   placeholder: boolean;
+  /** The value needs attention (a day past due): it reads in the destructive tone. */
+  alert?: boolean;
   disabled: boolean;
   className?: string;
   panel: (close: () => void) => React.ReactNode;
@@ -72,7 +75,12 @@ export function PickerField({
         }}
         className={cn(FIELD_TRIGGER_CLASS, 'w-auto shrink-0', className)}>
         <Icon aria-hidden="true" className="size-[14px] shrink-0 text-hint" />
-        <span className={cn('tabular-nums', placeholder && 'text-hint')}>
+        <span
+          className={cn(
+            'tabular-nums',
+            placeholder && 'text-hint',
+            alert && 'text-destructive',
+          )}>
           {text}
         </span>
       </button>

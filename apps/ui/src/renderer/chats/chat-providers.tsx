@@ -76,6 +76,8 @@ import { TeamNoteOpenContext } from './team-note-row';
 import {
   type ThreadArchived,
   ThreadArchivedContext,
+  type ThreadDoneAnswers,
+  ThreadDoneAnswersContext,
   type ThreadDoneDismissals,
   ThreadDoneDismissalsContext,
   type ThreadDoneNewest,
@@ -141,6 +143,8 @@ export interface TranscriptValues {
   openKnowledge?: ((target: KnowledgeOpenTarget) => void) | null;
   /** The newest Done row of each thread — see `ThreadDoneNewestContext`. */
   threadDoneNewest?: ThreadDoneNewest | null;
+  /** What each thread's Done row was answered with — see `ThreadDoneAnswersContext`. */
+  threadDoneAnswers?: ThreadDoneAnswers | null;
   /** How far each thread's Done cards were dismissed — see `ThreadDoneDismissalsContext`. */
   threadDoneDismissals?: ThreadDoneDismissals | null;
   /** When each Done thread was archived — see `ThreadArchivedContext`. */
@@ -444,6 +448,7 @@ export function TranscriptContexts({
   openKnowledge = null,
   callAnswerPairs = NO_CALL_ANSWER_PAIRS,
   threadDoneNewest = null,
+  threadDoneAnswers = null,
   threadDoneDismissals = null,
   threadArchived = null,
   threadReports = null,
@@ -471,22 +476,25 @@ export function TranscriptContexts({
                                 value={callAnswerPairs}>
                                 <ThreadDoneNewestContext.Provider
                                   value={threadDoneNewest}>
-                                  <ThreadDoneDismissalsContext.Provider
-                                    value={threadDoneDismissals}>
-                                    <ThreadArchivedContext.Provider
-                                      value={threadArchived}>
-                                      <ThreadReportsContext.Provider
-                                        value={threadReports}>
-                                        <WaitingItemsContext.Provider
-                                          value={waitingItems}>
-                                          <RowsShownOnCardsContext.Provider
-                                            value={rowsShownOnCards}>
-                                            {children}
-                                          </RowsShownOnCardsContext.Provider>
-                                        </WaitingItemsContext.Provider>
-                                      </ThreadReportsContext.Provider>
-                                    </ThreadArchivedContext.Provider>
-                                  </ThreadDoneDismissalsContext.Provider>
+                                  <ThreadDoneAnswersContext.Provider
+                                    value={threadDoneAnswers}>
+                                    <ThreadDoneDismissalsContext.Provider
+                                      value={threadDoneDismissals}>
+                                      <ThreadArchivedContext.Provider
+                                        value={threadArchived}>
+                                        <ThreadReportsContext.Provider
+                                          value={threadReports}>
+                                          <WaitingItemsContext.Provider
+                                            value={waitingItems}>
+                                            <RowsShownOnCardsContext.Provider
+                                              value={rowsShownOnCards}>
+                                              {children}
+                                            </RowsShownOnCardsContext.Provider>
+                                          </WaitingItemsContext.Provider>
+                                        </ThreadReportsContext.Provider>
+                                      </ThreadArchivedContext.Provider>
+                                    </ThreadDoneDismissalsContext.Provider>
+                                  </ThreadDoneAnswersContext.Provider>
                                 </ThreadDoneNewestContext.Provider>
                               </CallAnswerPairsContext.Provider>
                             </ThreadIdentityContext.Provider>

@@ -11,6 +11,7 @@ import type { Subscription } from 'rxjs';
 import {
   HOST_THREAD_QUESTION_CARD,
   type RunWire,
+  type ThreadDoneAnswer,
   type ThreadDoneRow,
   type ThreadQuestionCardInput,
 } from '../../agents/chat.types';
@@ -53,6 +54,7 @@ import { CommandCenterEventBus } from './command-center-events.bus';
 import { ManagerAnnouncementsService } from './manager-announcements.service';
 
 const OUTCOME_SUMMARY_MAX = 300;
+const ANSWER_MAX_CHARS = 300;
 
 /** A thread's open request, relayed as a card in the manager chat. */
 interface Relay {
@@ -391,30 +393,31 @@ export class CommandCenterNotifyService
     }
     const message = `${entry.handle} is done`;
     const announced = await this.announcements.of(managerRunId);
-    const { runIds, finishKeys } = announced;
     const shown = showsFinish(announced, runId, finish);
-    const hadRow = runIds.has(runId);
-    const shownKey = finishKeys.get(runId);
+    const before = shownOf(announced, runId);
     if (!quiet || !shown) {
-      runIds.add(runId);
-      finishKeys.set(runId, finish);
+      const answered = await this.answerSince(runId, before.rowAt, em);
+      claimShown(announced, runId, finish);
       const agentMessages = await this.itemDao.latestAgentMessageTextPerRun(
         [runId],
         em,
       );
       const written = await this.notices.info(managerRunId, message, {
         threadDone: [
-          doneRowOf(
-            runId,
-            entry.handle,
-            run,
-            agentMessages.get(runId) ?? null,
-            finish,
-          ),
+          {
+            ...doneRowOf(
+              runId,
+              entry.handle,
+              run,
+              agentMessages.get(runId) ?? null,
+              finish,
+            ),
+            ...(answered === null ? {} : { answered }),
+          },
         ],
       });
       if (!written) {
-        restoreShown(announced, runId, hadRow, shownKey);
+        restoreShown(announced, runId, before);
         this.columns.delete(runId);
         return;
       }
@@ -470,10 +473,9 @@ export class CommandCenterNotifyService
       );
       return;
     }
-    const hadRow = announced.runIds.has(run.id);
-    const shownKey = announced.finishKeys.get(run.id);
-    announced.runIds.add(run.id);
-    announced.finishKeys.set(run.id, failure);
+    const before = shownOf(announced, run.id);
+    const answered = await this.answerSince(run.id, before.rowAt, em);
+    claimShown(announced, run.id, failure);
     const written = await this.notices.info(
       managerRunId,
       `${entry.handle} failed`,
@@ -483,12 +485,13 @@ export class CommandCenterNotifyService
             ...doneRowOf(run.id, entry.handle, run, null, failure),
             summary: null,
             failed: true,
+            ...(answered === null ? {} : { answered }),
           },
         ],
       },
     );
     if (!written) {
-      restoreShown(announced, run.id, hadRow, shownKey);
+      restoreShown(announced, run.id, before);
       this.columns.delete(run.id);
       return;
     }
@@ -523,6 +526,34 @@ export class CommandCenterNotifyService
     }
     const [task] = await this.taskDao.listByRunIds([runId], em);
     return boardColumnOf(run, task?.status ?? null) === 'done';
+  }
+
+  /**
+   * What the user wrote to the thread after its previous row in the chat —
+   * the answer that row's event got — or null when they wrote nothing since,
+   * or the chat holds no row of the thread yet.
+   */
+  private async answerSince(
+    runId: string,
+    previousRowAt: string | undefined,
+    em: EntityManager,
+  ): Promise<ThreadDoneAnswer | null> {
+    if (previousRowAt === undefined) {
+      return null;
+    }
+    const newest = (
+      await this.itemDao.newestUserMessagePerRun([runId], em)
+    ).get(runId);
+    if (
+      newest === undefined ||
+      Date.parse(newest.at) <= Date.parse(previousRowAt)
+    ) {
+      return null;
+    }
+    return {
+      text: capped(clean(newest.text), ANSWER_MAX_CHARS),
+      at: newest.at,
+    };
   }
 
   private async rosterEntryOf(
@@ -695,20 +726,50 @@ function showsFinish(
   return announced.runIds.has(runId) && (key === undefined || key === finish);
 }
 
+/** What the held announcements say of one thread before a row of it is written. */
+interface ShownBefore {
+  hadRow: boolean;
+  key: string | undefined;
+  rowAt: string | undefined;
+}
+
+function shownOf(announced: ManagerAnnounced, runId: string): ShownBefore {
+  return {
+    hadRow: announced.runIds.has(runId),
+    key: announced.finishKeys.get(runId),
+    rowAt: announced.rowAt.get(runId),
+  };
+}
+
+/** Claim in the held announcements the row about to be written. */
+function claimShown(
+  announced: ManagerAnnounced,
+  runId: string,
+  finish: string,
+): void {
+  announced.runIds.add(runId);
+  announced.finishKeys.set(runId, finish);
+  announced.rowAt.set(runId, new Date().toISOString());
+}
+
 /** Put back what a row that could not be written claimed in the held announcements. */
 function restoreShown(
   announced: ManagerAnnounced,
   runId: string,
-  hadRow: boolean,
-  key: string | undefined,
+  before: ShownBefore,
 ): void {
-  if (!hadRow) {
+  if (!before.hadRow) {
     announced.runIds.delete(runId);
   }
-  if (key === undefined) {
+  if (before.key === undefined) {
     announced.finishKeys.delete(runId);
   } else {
-    announced.finishKeys.set(runId, key);
+    announced.finishKeys.set(runId, before.key);
+  }
+  if (before.rowAt === undefined) {
+    announced.rowAt.delete(runId);
+  } else {
+    announced.rowAt.set(runId, before.rowAt);
   }
 }
 

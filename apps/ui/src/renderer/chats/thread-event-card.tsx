@@ -34,6 +34,7 @@ import { plainPreview } from './brief-text';
 import { ChatLink } from './browser/chat-link';
 import { formatClockTime, formatRelativeTime } from './relative-time';
 import {
+  doneRowKey,
   drawsDoneCard,
   isDoneDismissed,
   isFinishDismissed,
@@ -41,6 +42,7 @@ import {
   ThreadArchivedContext,
   type ThreadBoard,
   ThreadBoardContext,
+  ThreadDoneAnswersContext,
   ThreadDoneDismissalsContext,
   ThreadDoneNewestContext,
   ThreadFinishKeysContext,
@@ -50,6 +52,7 @@ import { ThreadDonePages } from './thread-done-pages';
 import {
   sentOutcomeWords,
   type ThreadDone,
+  type ThreadDoneAnswer,
   type ThreadMessageRow,
 } from './thread-message-payload';
 import { useThreadReplyParts } from './thread-reply';
@@ -428,14 +431,17 @@ function foldedWordsOf(
   seq: number,
   card: CommandCenterCard | null,
   board: ThreadBoard,
+  answered: ThreadDoneAnswer | null,
+  newest: boolean,
 ): { label: string; detail?: string; hint: string } {
   if (
     isDoneDismissed(board.dismissals, done.runId, seq, done.finishKey ?? null)
   ) {
     return { label: 'Dismissed', hint: 'was dismissed' };
   }
-  const reply = card?.reply ?? null;
-  if (reply !== null && done.failed !== true) {
+  const reply =
+    answered ?? (newest && done.failed !== true ? (card?.reply ?? null) : null);
+  if (reply !== null) {
     const said = plainPreview(reply.text);
     return {
       ...(said === ''
@@ -491,6 +497,7 @@ function BoardThreadEntry({
   board: ThreadBoard;
 }): React.JSX.Element | null {
   const newest = useContext(ThreadDoneNewestContext);
+  const answers = useContext(ThreadDoneAnswersContext);
   const archived = useContext(ThreadArchivedContext);
   if (!board.loaded) {
     return null;
@@ -529,7 +536,14 @@ function BoardThreadEntry({
       />
     );
   }
-  const words = foldedWordsOf(done, seq, card, board);
+  const words = foldedWordsOf(
+    done,
+    seq,
+    card,
+    board,
+    answers?.get(doneRowKey(done.runId, seq)) ?? null,
+    isNewestDone(newest, done.runId, seq),
+  );
   return (
     <EarlierFinishCard
       runId={done.runId}

@@ -99,6 +99,13 @@ function runOf(fields: RunFields): RunWire {
   } as unknown as RunWire;
 }
 
+/** Lets the clock move past the row just written, so a message seeded next is later. */
+function tick(): Promise<void> {
+  return new Promise((resolve) => {
+    setTimeout(resolve, 5);
+  });
+}
+
 describe('CommandCenterNotifyService', () => {
   let db: Db;
   let runs: Map<string, RunWire>;
@@ -475,6 +482,90 @@ describe('CommandCenterNotifyService', () => {
     expect(rows).toHaveLength(2);
     expect(rows[1]?.threadDone[0]?.finishKey).not.toBe(
       rows[0]?.threadDone[0]?.finishKey,
+    );
+  });
+
+  it("puts the user's reply on the thread's next row only, through a second finish", async () => {
+    await roster.join(MANAGER, [THREAD], 'auto', new Date());
+    setThread({
+      id: THREAD,
+      outcome: { summary: 'Artifact restored', seq: 3 },
+    });
+    await service.review(THREAD);
+    await tick();
+    await db.seedItem(
+      THREAD,
+      7,
+      new Date(),
+      'message',
+      { text: 'Add a comment for Sagar' },
+      { role: 'user' },
+    );
+    await tick();
+    setThread({ id: THREAD, status: 'running' });
+    await service.review(THREAD);
+    setThread({
+      id: THREAD,
+      outcome: { summary: 'Artifact restored', seq: 3 },
+      attentionAt: '2026-12-07T10:06:00.000Z',
+    });
+    await service.review(THREAD);
+    setThread({ id: THREAD, status: 'running' });
+    await service.review(THREAD);
+    setThread({
+      id: THREAD,
+      outcome: { summary: 'Comment posted', seq: 12 },
+      attentionAt: '2026-12-07T10:09:00.000Z',
+    });
+    await service.review(THREAD);
+
+    const rows = (await managerRows()) as {
+      threadDone: { answered?: { text: string } }[];
+    }[];
+    expect(rows.map((row) => row.threadDone[0]?.answered?.text)).toEqual([
+      undefined,
+      'Add a comment for Sagar',
+      undefined,
+    ]);
+  });
+
+  it('puts the reply a failed thread got on its next failure row', async () => {
+    await roster.join(MANAGER, [THREAD], 'auto', new Date());
+    setThread({
+      id: THREAD,
+      status: 'failed',
+      attentionAt: '2026-12-07T10:00:00.000Z',
+    });
+    await service.review(THREAD);
+    await tick();
+    await db.seedItem(
+      THREAD,
+      4,
+      new Date(),
+      'message',
+      { text: 'Try again with the smaller model' },
+      { role: 'user' },
+    );
+    setThread({ id: THREAD, status: 'running' });
+    await service.review(THREAD);
+    setThread({
+      id: THREAD,
+      status: 'failed',
+      attentionAt: '2026-12-07T10:05:00.000Z',
+    });
+    await service.review(THREAD);
+
+    const rows = (await managerRows()) as {
+      threadDone: { failed?: true; answered?: { text: string } }[];
+    }[];
+    expect(rows).toHaveLength(2);
+    expect(rows[1]?.threadDone[0]).toEqual(
+      expect.objectContaining({
+        failed: true,
+        answered: expect.objectContaining({
+          text: 'Try again with the smaller model',
+        }),
+      }),
     );
   });
 

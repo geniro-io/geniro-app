@@ -6567,6 +6567,14 @@ export interface ThreadDoneRow {
   finishKey?: string;
   /** The row announces that the thread failed rather than finished. */
   failed?: true;
+  /** What the user wrote to the thread after its previous row in this chat — the answer that earlier event got; absent when they wrote nothing since, or the row is the thread's first. */
+  answered?: ThreadDoneAnswer;
+}
+
+/** The user's message to a thread that answered one of its events. */
+export interface ThreadDoneAnswer {
+  text: string;
+  at: string;
 }
 
 export const WAITING_ITEM_KINDS = ['memory', 'lesson', 'knowledge'] as const;

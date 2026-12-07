@@ -5,14 +5,23 @@ export interface ManagerAnnounced {
   itemIds: Set<string>;
   /** The finish key the newest row of each thread announces; a run whose newest row names none is absent. */
   finishKeys: Map<string, string>;
+  /** When the newest row of each thread was written. */
+  rowAt: Map<string, string>;
 }
 
-/** The threads and waiting items the payloads of a manager's host rows already announce. */
-export function announcedIn(payloads: readonly unknown[]): ManagerAnnounced {
+/** One of a manager's host rows: what it carries, and when it was written. */
+export interface AnnouncingRow {
+  payload: unknown;
+  at: string;
+}
+
+/** The threads and waiting items a manager's host rows already announce. */
+export function announcedIn(rows: readonly AnnouncingRow[]): ManagerAnnounced {
   const runIds = new Set<string>();
   const itemIds = new Set<string>();
   const finishKeys = new Map<string, string>();
-  for (const payload of payloads) {
+  const rowAt = new Map<string, string>();
+  for (const { payload, at } of rows) {
     const record = asRecord(payload);
     const done = record?.threadDone;
     if (Array.isArray(done)) {
@@ -21,6 +30,7 @@ export function announcedIn(payloads: readonly unknown[]): ManagerAnnounced {
         const finishKey = asRecord(entry)?.finishKey;
         if (typeof runId === 'string') {
           runIds.add(runId);
+          rowAt.set(runId, at);
           if (typeof finishKey === 'string') {
             finishKeys.set(runId, finishKey);
           } else {
@@ -39,5 +49,5 @@ export function announcedIn(payloads: readonly unknown[]): ManagerAnnounced {
       }
     }
   }
-  return { runIds, itemIds, finishKeys };
+  return { runIds, itemIds, finishKeys, rowAt };
 }

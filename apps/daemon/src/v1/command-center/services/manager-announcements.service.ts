@@ -27,7 +27,12 @@ export class ManagerAnnouncementsService {
       const announced = this.itemDao
         .rowsOfKinds(managerRunId, ['system'], undefined, this.em.fork())
         .then((rows) =>
-          announcedIn(rows.map((row) => itemToWire(row).payload)),
+          announcedIn(
+            rows.map((row) => {
+              const wire = itemToWire(row);
+              return { payload: wire.payload, at: wire.createdAt };
+            }),
+          ),
         );
       this.held = { managerRunId, announced };
       announced.catch(() => {

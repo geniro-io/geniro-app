@@ -429,6 +429,7 @@ import {
 import { agentNameOf } from './team-note-author';
 import { rootAgentOf } from './team-root';
 import {
+  doneRowAnswers,
   newestDoneSeqByRun,
   threadDoneDismissalsOf,
   ThreadFinishKeysContext,
@@ -5469,6 +5470,10 @@ export function Chats({
   const managerChat = hosted?.commandCenterManager === true;
   const threadDoneNewest = useMemo(
     () => (managerChat ? newestDoneSeqByRun(transcriptRows) : null),
+    [managerChat, transcriptRows],
+  );
+  const threadDoneAnswers = useMemo(
+    () => (managerChat ? doneRowAnswers(transcriptRows) : null),
     [managerChat, transcriptRows],
   );
   const doneRunIds = useMemo(
@@ -12180,6 +12185,7 @@ export function Chats({
                           }
                           threadIdentities={hosted?.threadIdentities}
                           threadDoneNewest={threadDoneNewest}
+                          threadDoneAnswers={threadDoneAnswers}
                           threadDoneDismissals={threadDoneDismissals}
                           rowsShownOnCards={shownOnCards}
                           threadArchived={threadArchived}

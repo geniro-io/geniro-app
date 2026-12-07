@@ -243,6 +243,22 @@ describe('readThreadMessageRow', () => {
     expect(done(42, 'https://example.com/not-a-pull-request')).toBeNull();
   });
 
+  it('keeps the answer a done row carries only when it has its text and time', () => {
+    const answered = (value: unknown) => {
+      const row = readThreadMessageRow({
+        threadDone: [
+          { runId: 'r-otter', title: 'Otter', handle: 't22', answered: value },
+        ],
+      });
+      return row?.kind === 'done' ? row.done[0]?.answered : undefined;
+    };
+    expect(answered({ text: 'Go on', at: '2026-12-07T07:30:00.000Z' })).toEqual(
+      { text: 'Go on', at: '2026-12-07T07:30:00.000Z' },
+    );
+    expect(answered({ text: 'Go on' })).toBeUndefined();
+    expect(answered('Go on')).toBeUndefined();
+  });
+
   it('reads nothing from a done row missing its thread or handle, as rows before it was written', () => {
     expect(
       readThreadMessageRow({

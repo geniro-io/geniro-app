@@ -50,6 +50,14 @@ export interface ThreadDone {
   finishKey?: string;
   /** The row announces that the thread failed rather than finished. */
   failed?: true;
+  /** What the user wrote to the thread after its previous row — the answer that earlier event got. */
+  answered?: ThreadDoneAnswer;
+}
+
+/** The user's message to a thread that answered one of its events. */
+export interface ThreadDoneAnswer {
+  text: string;
+  at: string;
 }
 
 /** Review items of one kind the manager announced: one id is one item's card, more are a summary. */
@@ -158,6 +166,7 @@ function readDone(value: unknown): ThreadDone | null {
     pullRequestUrl,
     finishKey,
     failed,
+    answered,
   } = value as Record<string, unknown>;
   if (
     typeof runId !== 'string' ||
@@ -182,7 +191,18 @@ function readDone(value: unknown): ThreadDone | null {
         : null,
     ...(typeof finishKey === 'string' && finishKey !== '' ? { finishKey } : {}),
     ...(failed === true ? { failed: true as const } : {}),
+    ...readAnswer(answered),
   };
+}
+
+function readAnswer(value: unknown): { answered?: ThreadDoneAnswer } {
+  if (value === null || typeof value !== 'object') {
+    return {};
+  }
+  const { text, at } = value as Record<string, unknown>;
+  return typeof text === 'string' && typeof at === 'string'
+    ? { answered: { text, at } }
+    : {};
 }
 
 function readReceived(value: unknown): ReceivedThreadMessage[] | null {

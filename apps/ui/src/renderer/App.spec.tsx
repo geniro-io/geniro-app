@@ -148,6 +148,16 @@ vi.mock('./daemon-client', () => ({
     onRunStatus(): () => void {
       return () => {};
     }
+    // The shell reads the command center's board for the Chats waiting count.
+    onCommandCenterChanged(): () => void {
+      return () => {};
+    }
+    onCommandCenterContact(): () => void {
+      return () => {};
+    }
+    onVerdictAck(): () => void {
+      return () => {};
+    }
   },
 }));
 const runtimeOverride = vi.hoisted(() => ({ remote: null as boolean | null }));

@@ -117,6 +117,10 @@ import {
   threadIdentitiesOf,
   threadReportsOf,
 } from './card-view';
+import {
+  type CommandCenterSharedStore,
+  useCommandCenterShared,
+} from './command-center-shared';
 import { workingThreadsInGraphOrder } from './graph-order';
 import type { GraphFocus } from './graph-view';
 import { InboxToggle } from './inbox-toggle';
@@ -260,12 +264,13 @@ export function CommandCenter({
   onOpenMemory,
   onOpenKnowledge,
   phoneHomeSignal = 0,
+  shared,
 }: {
   handle: DaemonHandle;
   client: DaemonClient | null;
   /**
-   * Whether the page is on screen: the board and the timeline read nothing
-   * while it is not.
+   * Whether the page is on screen: the timeline, and the board when the page
+   * reads its own (no `shared`), read nothing while it is not.
    */
   active: boolean;
   onOpenThread: (runId: string) => void;
@@ -277,6 +282,8 @@ export function CommandCenter({
   onOpenKnowledge?: (target: KnowledgeOpenTarget) => void;
   /** Bumped by the shell when the Command tab is pressed while it is on show. */
   phoneHomeSignal?: number;
+  /** The board and the manager's notices as the shell reads them for every screen; absent, the page reads its own. */
+  shared?: CommandCenterSharedStore;
 }): React.JSX.Element {
   const apis = useMemo(() => createDaemonApis(handle), [handle]);
   const contextReader = useMemo(
@@ -299,8 +306,15 @@ export function CommandCenter({
     apis.capabilities,
   );
   const managerChoice = useManagerChoice(sources.cliDetections);
-  const board = useCommandCenterBoard(apis, client, active);
-  const managerNotices = useManagerNotices(apis, client);
+  const sharedReading = useCommandCenterShared(shared);
+  const ownBoard = useCommandCenterBoard(
+    apis,
+    client,
+    active && shared === undefined,
+  );
+  const ownNotices = useManagerNotices(apis, client, shared === undefined);
+  const board = sharedReading?.board ?? ownBoard;
+  const managerNotices = sharedReading?.managerNotices ?? ownNotices;
   const unresolvedNotices = managerNotices.unresolved;
   const noticesSuffix =
     unresolvedNotices === 0

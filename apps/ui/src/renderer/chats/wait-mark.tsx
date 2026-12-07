@@ -13,6 +13,7 @@ export const WAIT_META: Record<
   { status: RunStatusKind; label: string }
 > = {
   asking: { status: 'needs-input', label: 'waiting on you' },
+  deciding: { status: 'needs-input', label: 'needs your decision' },
   failed: { status: 'failed', label: 'turn failed' },
   unseen: { status: 'completed', label: 'new reply' },
   working: { status: 'held', label: 'working' },

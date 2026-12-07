@@ -1,3 +1,7 @@
+### Improved
+
+- **Needs you** on the Chats page and the waiting count in the title bar now include threads that wait on your decision or have failed, the same ones the Command Center Inbox shows; a reply, Dismiss or Archive takes them off.
+
 ### Fixed
 
 - The Command Center manager chat now shows the same card as the Inbox when a thread needs your decision or fails, with the same buttons; answering, dismissing or archiving it in one place updates the other, and a thread that simply finished is one line.

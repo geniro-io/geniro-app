@@ -1450,7 +1450,10 @@ describe('CommandCenterNotifyService', () => {
       expect.objectContaining({
         message: 't1 is done',
         threadDone: [
-          expect.objectContaining({ runId: THREAD, summary: 'Artifact restored' }),
+          expect.objectContaining({
+            runId: THREAD,
+            summary: 'Artifact restored',
+          }),
         ],
       }),
     ]);

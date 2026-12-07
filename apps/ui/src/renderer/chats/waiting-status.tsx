@@ -20,6 +20,7 @@ export const NEXT_WAITING_KEYS = primaryKeys('next-waiting');
 /** Words that read after a count of any size: `2 unread`, `1 asking`. */
 const COUNT_WORDS: Record<OwedState, string> = {
   asking: 'asking',
+  deciding: 'to decide',
   failed: 'failed',
   unseen: 'unread',
 };

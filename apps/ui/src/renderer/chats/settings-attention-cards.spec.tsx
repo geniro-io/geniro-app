@@ -141,7 +141,7 @@ function Scoped({
   onOpenMemoryConflicts: (() => void) | null;
   children: React.ReactNode;
 }): React.JSX.Element {
-  const manager = useManagerNotices(theApis.current as DaemonApis, client);
+  const manager = useManagerNotices(theApis.current, client);
   return (
     <SettingsNoticesScope
       enabled

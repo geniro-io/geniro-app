@@ -496,7 +496,7 @@ describe('McpRegistryService', () => {
     });
     await service.add(null, 'notion', NOTION);
     await secrets.delete('global/notion');
-    events.publish({ scope: 'global' });
+    events.publish({ scope: 'global', reason: 'changed' });
     await store.files(null).write(
       'plain',
       mcpServerFileText(

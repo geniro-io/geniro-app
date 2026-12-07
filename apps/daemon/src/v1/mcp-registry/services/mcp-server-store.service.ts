@@ -65,7 +65,7 @@ export class McpServerStoreService {
       code: 'MCP_SERVER',
       keyCode: 'MCP_SERVER_NAME_INVALID',
       read: readMcpServerText,
-      onChange: () => this.events?.publish({ scope }),
+      onChange: () => this.events?.publish({ scope, reason: 'changed' }),
     });
     this.stores.set(scope, files);
     return files;
@@ -75,7 +75,7 @@ export class McpServerStoreService {
   async removeProject(projectId: string): Promise<void> {
     this.stores.delete(projectId);
     await rm(this.dirOf(projectId), { recursive: true, force: true });
-    this.events?.publish({ scope: projectId });
+    this.events?.publish({ scope: projectId, reason: 'changed' });
   }
 
   private dirOf(projectId: string | null): string {

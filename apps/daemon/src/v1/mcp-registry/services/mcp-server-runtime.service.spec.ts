@@ -280,7 +280,7 @@ describe('McpServerRuntime.stateOf', () => {
     await h.secrets.putSecrets(id, {
       headers: { Authorization: 'Bearer two' },
     });
-    h.events.publish({ scope: 'global' });
+    h.events.publish({ scope: 'global', reason: 'changed' });
 
     expect(await stateOf(h, null, 'keyed')).toMatchObject({
       status: 'not_checked',
@@ -411,8 +411,8 @@ describe('McpServerRuntime.check', () => {
     await h.runtime.check(null, 'global-one');
     await h.runtime.check('p-1', 'project-one');
 
-    expect(seen).toContainEqual({ scope: 'global' });
-    expect(seen).toContainEqual({ scope: 'p-1' });
+    expect(seen).toContainEqual({ scope: 'global', reason: 'checked' });
+    expect(seen).toContainEqual({ scope: 'p-1', reason: 'checked' });
   });
 
   it('ends a server that cannot be reached as failed, with its reason, and counts nothing', async () => {

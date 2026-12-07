@@ -264,7 +264,10 @@ export class McpOAuthService {
       return fail(`The sign-in could not be saved: ${errorText(error)}`);
     }
     this.finish(pending.signInId, 'done', null);
-    this.events.publish({ scope: pending.projectId ?? 'global' });
+    this.events.publish({
+      scope: pending.projectId ?? 'global',
+      reason: 'changed',
+    });
     return {
       ok: true,
       message: `Signed in to ${pending.name}. You can return to Geniro.`,
@@ -294,7 +297,7 @@ export class McpOAuthService {
     );
     this.refreshFailures.delete(id);
     this.rejected.delete(id);
-    this.events.publish({ scope: projectId ?? 'global' });
+    this.events.publish({ scope: projectId ?? 'global', reason: 'changed' });
   }
 
   /**
@@ -332,7 +335,7 @@ export class McpOAuthService {
         issuer: null,
       },
     });
-    this.events.publish({ scope: projectId ?? 'global' });
+    this.events.publish({ scope: projectId ?? 'global', reason: 'changed' });
   }
 
   /** Why this server's sign-in cannot be used now, or null when it can. */
@@ -484,7 +487,7 @@ export class McpOAuthService {
         error: errorText(error),
         final,
       });
-      this.events.publish({ scope: scopeOfId(id) });
+      this.events.publish({ scope: scopeOfId(id), reason: 'changed' });
       throw new BadRequestException(
         final ? 'MCP_SERVER_NOT_SIGNED_IN' : 'MCP_SIGN_IN_REFRESH_FAILED',
         final

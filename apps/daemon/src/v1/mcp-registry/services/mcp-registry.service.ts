@@ -431,7 +431,7 @@ export class McpRegistryService implements OnModuleInit, OnModuleDestroy {
       env,
       headers,
     });
-    this.events.publish({ scope: projectId ?? 'global' });
+    this.events.publish({ scope: projectId ?? 'global', reason: 'changed' });
     this.checkMoved(projectId, name);
     return this.wire(projectId, stored);
   }
@@ -454,7 +454,7 @@ export class McpRegistryService implements OnModuleInit, OnModuleDestroy {
     names: readonly string[],
   ): Promise<string[]> {
     const stored = await this.projects.setMcpRegistryDisabled(projectId, names);
-    this.events.publish({ scope: projectId });
+    this.events.publish({ scope: projectId, reason: 'changed' });
     return stored;
   }
 

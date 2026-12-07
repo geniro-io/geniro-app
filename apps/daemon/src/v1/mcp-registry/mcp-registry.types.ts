@@ -421,4 +421,6 @@ export type { CliProfileDirs };
 export interface McpRegistryChangedEvent {
   /** `global` or the project id whose list changed; null for many. */
   scope: string | null;
+  /** `checked`: only a connection's outcome moved, so what the CLIs hold reads the same; `changed`: anything else. */
+  reason: 'changed' | 'checked';
 }

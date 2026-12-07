@@ -96,7 +96,8 @@ export function movedFromLabel(movedFrom: readonly { cli: string }[]): string {
 }
 
 export function registryStatus(
-  server: Pick<McpRegistryServer, 'status' | 'toolCount'>,
+  server: Pick<McpRegistryServer, 'status' | 'toolCount'> &
+    Partial<Pick<McpRegistryServer, 'secretsMissing'>>,
 ): { tone: StatusTone; word: string } {
   switch (server.status) {
     case 'ready': {
@@ -106,7 +107,13 @@ export function registryStatus(
     case 'needs_sign_in':
       return { tone: 'warn', word: 'Needs sign-in' };
     case 'keys_missing':
-      return { tone: 'bad', word: 'Keys missing' };
+      return {
+        tone: 'warn',
+        word:
+          (server.secretsMissing?.length ?? 1) > 1
+            ? 'Keys missing'
+            : 'Key missing',
+      };
     case 'not_approved':
       return { tone: 'warn', word: 'Not approved' };
     case 'invalid':
@@ -118,6 +125,19 @@ export function registryStatus(
     case 'failed':
       return { tone: 'bad', word: "Can't connect" };
   }
+}
+
+/** A server's address as people read it: a URL without its scheme or a trailing slash, a command as written. */
+export function addressOf(target: string | null): string {
+  if (target === null) {
+    return '';
+  }
+  return target.replace(/^[a-z][a-z0-9+.-]*:\/\//i, '').replace(/\/$/, '');
+}
+
+/** The CLIs a list of sources came from, each once, in the order they came: `claude and codex`. */
+export function cliNames(sources: readonly { cli: string }[]): string {
+  return [...new Set(sources.map((source) => source.cli))].join(' and ');
 }
 
 /** The route's scope for a registry server: `global` or its project's id. */

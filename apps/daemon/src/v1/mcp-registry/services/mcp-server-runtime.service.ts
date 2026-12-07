@@ -110,7 +110,7 @@ export class McpServerRuntime implements OnModuleInit, OnModuleDestroy {
       .allChanges()
       .subscribe(() => this.bundles.clear());
     this.stopOutcomes = this.pool.onOutcome((id) => {
-      this.events.publish({ scope: scopeOfId(id) });
+      this.events.publish({ scope: scopeOfId(id), reason: 'checked' });
       void this.settleIfRefused(id).catch(() => undefined);
     });
   }
@@ -340,7 +340,7 @@ export class McpServerRuntime implements OnModuleInit, OnModuleDestroy {
       this.inventories.set(launch.id, { revision: launch.revision, inventory });
     }
     await this.settleIfRefused(launch.id);
-    this.events.publish({ scope: projectId ?? 'global' });
+    this.events.publish({ scope: projectId ?? 'global', reason: 'changed' });
   }
 
   /** The row fields this runtime owns. */

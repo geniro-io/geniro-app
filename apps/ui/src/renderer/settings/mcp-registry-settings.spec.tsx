@@ -794,6 +794,8 @@ describe('Server switches and CLI copies in the side panel', () => {
       'On on Geniro’s turns: claude · work · linear-plugin · plugin';
     expect(switchNamed(defaultCopy).getAttribute('aria-checked')).toBe('true');
     expect(switchNamed(pluginCopy).getAttribute('aria-checked')).toBe('false');
+    expect(sheet().textContent).toContain('On on Geniro’s turns');
+    expect(sheet().textContent).toContain('Off on Geniro’s turns');
 
     await press(buttonIn(sheet(), 'Not this server'));
 

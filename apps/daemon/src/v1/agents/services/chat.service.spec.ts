@@ -13738,8 +13738,7 @@ describe('ChatService — approval modes (parity M1)', () => {
       (item) => item.kind === 'system' && item.payload.includes('mcpNotes'),
     );
     expect(JSON.parse(row?.payload ?? '{}')).toEqual({
-      message:
-        "Geniro's linear is left out of this turn: Not signed in. Fix it in Settings → MCP servers.",
+      message: "Geniro's linear is left out of this turn: Not signed in.",
       severity: 'warning',
       mcpNotes: [{ server: 'linear', copy: null, reason: 'Not signed in' }],
     });

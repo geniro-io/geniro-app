@@ -584,6 +584,36 @@ describe('McpGatewayService.forTurn', () => {
     ).toMatchObject({ cliOff: [], duplicates: ['linear'] });
   });
 
+  it('names a copy the user set on beside the server as loaded twice, whatever its address', async () => {
+    const h = harness();
+    const live = await serve();
+    await putServer(h.store, null, 'linear', {
+      ...LINEAR,
+      url: live.url,
+      movedFrom: [
+        {
+          cli: 'claude',
+          profile: null,
+          scope: 'user',
+          name: 'linear',
+          on: true,
+        },
+      ],
+    });
+    h.redefined.add('linear');
+    await h.runtime.check(null, 'linear');
+
+    expect(
+      await h.gateway.forPlace({
+        projectId: null,
+        agent: 'claude',
+        configDir: null,
+        cwd: '/work/app',
+        memberDisabled: [],
+      }),
+    ).toMatchObject({ cliOff: [], duplicates: ['linear'] });
+  });
+
   it('switches nothing off for a moved server that is not offered', async () => {
     const h = harness();
     await putServer(

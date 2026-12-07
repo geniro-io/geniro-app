@@ -81,7 +81,7 @@ export function gatewayNotesRow(
       : `Geniro's ${note.server} is not working (${note.reason}), so the CLI's own ${note.copy} stays on.`,
   );
   return {
-    message: [...sentences, 'Fix it in Settings → MCP servers.'].join(' '),
+    message: sentences.join(' '),
     severity: 'warning',
     mcpNotes: notes,
   };

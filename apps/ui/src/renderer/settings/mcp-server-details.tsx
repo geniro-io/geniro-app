@@ -132,20 +132,23 @@ function CopyRow({
   const label = copyLabelOf(copy);
   const loose = copy.scope === 'plugin' || copy.scope === 'connector';
   return (
-    <Row gap={3}>
-      <RowText className="text-[13px]">{label}</RowText>
+    <Row gap={3} className="w-full">
+      <RowText className="flex-1 text-[13px]" title={label}>
+        {label}
+      </RowText>
       {loose ? (
         <Button
           type="button"
           variant="ghost"
           size="sm"
+          className="shrink-0"
           title={`Forget the link between ${server.name} and ${label}`}
           onClick={() => actions.setCopy(server, copyRequestOf(copy), null)}>
           Not this server
         </Button>
       ) : null}
       <span className="shrink-0 text-[12px] text-hint">
-        On on Geniro’s turns
+        {copy.on === true ? 'On' : 'Off'} on Geniro’s turns
       </span>
       <Switch
         aria-label={`On on Geniro’s turns: ${label}`}

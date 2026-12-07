@@ -166,6 +166,7 @@ export class McpGatewayService implements McpGatewayProvider, OnModuleInit {
     const switching: SwitchedCopy[] = [];
     const notes: McpGatewayTurnNote[] = [];
     const given: string[] = [];
+    const linkedOn = new Set<string>();
     for (const [name, { projectId, stored }] of candidates) {
       const id = mcpServerId(projectId, name);
       const switchedOff =
@@ -195,7 +196,13 @@ export class McpGatewayService implements McpGatewayProvider, OnModuleInit {
       }
       const identity = discoveredKeyOf(stored.value);
       for (const source of stored.value.movedFrom ?? []) {
-        if (source.on === true || !sourceRunsHere(source, query)) {
+        if (!sourceRunsHere(source, query)) {
+          continue;
+        }
+        if (source.on === true) {
+          if (offered) {
+            linkedOn.add(source.name);
+          }
           continue;
         }
         if (byUser || (offered && switchesCliOff(state))) {
@@ -214,7 +221,7 @@ export class McpGatewayService implements McpGatewayProvider, OnModuleInit {
         cliOff.add(source.name);
       }
     }
-    const duplicates = new Set<string>();
+    const duplicates = new Set<string>(linkedOn);
     for (const copy of copies.values()) {
       if (given.includes(copy.identity) && !cliOff.has(copy.name)) {
         duplicates.add(copy.name);

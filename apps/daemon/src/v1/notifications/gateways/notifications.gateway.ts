@@ -41,6 +41,7 @@ import { DebugLogService } from '../../diagnostics/services/debug-log.service';
 import { EmbeddingIndexService } from '../../embeddings/services/embedding-index.service';
 import { KnowledgeEventBus } from '../../knowledge/services/knowledge-events.bus';
 import { LessonsEventBus } from '../../lessons/services/lessons-events.bus';
+import { McpRegistryEventBus } from '../../mcp-registry/services/mcp-registry-events.bus';
 import { MemoryEventBus } from '../../memory/services/memory-events.bus';
 import { PluginEventBus } from '../../plugins/services/plugin-events.bus';
 import { ProjectEventBus } from '../../projects/services/project-events.bus';
@@ -195,6 +196,7 @@ export class NotificationsGateway
   private systemAnalysesSubscription?: Subscription;
   private knowledgeSubscription?: Subscription;
   private pluginsSubscription?: Subscription;
+  private mcpRegistrySubscription?: Subscription;
   private embeddingsSubscription?: Subscription;
   private threadMessagesSubscription?: Subscription;
   private reviewCommentsSubscription?: Subscription;
@@ -237,6 +239,7 @@ export class NotificationsGateway
     @Optional() private readonly plugins?: PluginEventBus,
     @Optional() private readonly cardReports?: CardReportsService,
     @Optional() private readonly schedules?: ScheduleEventBus,
+    @Optional() private readonly mcpRegistry?: McpRegistryEventBus,
   ) {}
 
   afterInit(server: Server): void {
@@ -514,6 +517,19 @@ export class NotificationsGateway
       error: (err: unknown) =>
         this.logger.error(`plugin event bus errored: ${String(err)}`),
     });
+    this.mcpRegistrySubscription = this.mcpRegistry?.allChanges().subscribe({
+      next: (change) => {
+        try {
+          server.emit('mcp_registry_changed', change);
+        } catch (err) {
+          this.logger.error(
+            `failed to broadcast mcp_registry_changed (${change.scope ?? 'many'}): ${err instanceof Error ? err.message : String(err)}`,
+          );
+        }
+      },
+      error: (err: unknown) =>
+        this.logger.error(`MCP registry event bus errored: ${String(err)}`),
+    });
     // Settings → Search re-reads the status on it; it carries only why.
     this.embeddingsSubscription = this.embeddings?.changes().subscribe({
       next: (change) => {
@@ -691,6 +707,7 @@ export class NotificationsGateway
     this.systemAnalysesSubscription?.unsubscribe();
     this.knowledgeSubscription?.unsubscribe();
     this.pluginsSubscription?.unsubscribe();
+    this.mcpRegistrySubscription?.unsubscribe();
     this.embeddingsSubscription?.unsubscribe();
     this.threadMessagesSubscription?.unsubscribe();
     this.reviewCommentsSubscription?.unsubscribe();

@@ -87,7 +87,7 @@ import {
   type ThreadQuestionRelay,
 } from './thread-question-card';
 import { useThreadIdentity } from './thread-title';
-import { disclosesInput } from './tool-render';
+import { disclosesInput, mcpToolParts } from './tool-render';
 import { recordOf } from './tool-result-text';
 import { type StagedAttachment, useAttachments } from './use-attachments';
 import { useOneShotVerdict } from './use-one-shot-verdict';
@@ -1300,12 +1300,6 @@ function diffFiguresOf(diff: EditDiff): { added: number; removed: number } {
   return diffLineCounts(diff.oldText, diff.newText);
 }
 
-/** The server and the tool an `mcp__<server>__<tool>` call names, or null. */
-function mcpToolOf(toolName: string): { server: string; tool: string } | null {
-  const match = /^mcp__(.+?)__(.+)$/.exec(toolName);
-  return match === null ? null : { server: match[1]!, tool: match[2]! };
-}
-
 function permissionTitleOf(
   who: string,
   toolName: string,
@@ -1322,7 +1316,7 @@ function permissionTitleOf(
   if (diff !== null) {
     return `${who} wants to edit 1 file`;
   }
-  const mcp = mcpToolOf(toolName);
+  const mcp = mcpToolParts(toolName);
   if (mcp !== null) {
     return `${who} wants to call ${mcp.server} · ${mcp.tool}`;
   }
@@ -1739,13 +1733,16 @@ function PermissionCard({
                     key={option.id}
                     type="button"
                     variant="ghost"
-                    className={gallery ? GALLERY_ACTION_CLASS : undefined}
+                    className={cn(
+                      'min-w-0 max-w-full',
+                      gallery && GALLERY_ACTION_CLASS,
+                    )}
                     title={optionScopeHint(option)}
                     disabled={option.allow && gate.blocksApprove}
                     onClick={() =>
                       respond(option.allow, undefined, undefined, option.id)
                     }>
-                    {option.label}
+                    <span className="truncate">{option.label}</span>
                   </Button>
                 ))
           }

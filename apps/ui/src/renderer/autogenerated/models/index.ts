@@ -8321,6 +8321,8 @@ export const HealthProblemKindEnum = {
     McpFailed: 'mcp_failed',
     McpNeedsAuth: 'mcp_needs_auth',
     McpDisconnected: 'mcp_disconnected',
+    McpGeniroProblem: 'mcp_geniro_problem',
+    McpDuplicate: 'mcp_duplicate',
     ModelNotOffered: 'model_not_offered',
     EffortNotOffered: 'effort_not_offered',
     StageMemberMissing: 'stage_member_missing'
@@ -11106,6 +11108,1161 @@ export interface LogoutResultDto {
 /**
  * 
  * @export
+ * @interface McpDiscoverRequestDto
+ */
+export interface McpDiscoverRequestDto {
+    /**
+     * 
+     * @type {Array<MemoryImportPreviewRequestDtoProfilesInner>}
+     * @memberof McpDiscoverRequestDto
+     */
+    profiles: Array<MemoryImportPreviewRequestDtoProfilesInner>;
+    /**
+     * 
+     * @type {McpDiscoverRequestDtoOnly}
+     * @memberof McpDiscoverRequestDto
+     */
+    only?: McpDiscoverRequestDtoOnly;
+    /**
+     * `mergeKey`s whose same-named servers are listed one per address
+     * @type {Array<string>}
+     * @memberof McpDiscoverRequestDto
+     */
+    split?: Array<string>;
+}
+/**
+ * List only the servers this profile has that are not moved yet
+ * @export
+ * @interface McpDiscoverRequestDtoOnly
+ */
+export interface McpDiscoverRequestDtoOnly {
+    /**
+     * 
+     * @type {AgentKind}
+     * @memberof McpDiscoverRequestDtoOnly
+     */
+    agentKind: AgentKind;
+    /**
+     * 
+     * @type {string}
+     * @memberof McpDiscoverRequestDtoOnly
+     */
+    dir: string | null;
+}
+
+
+/**
+ * 
+ * @export
+ * @interface McpDiscoveredListDto
+ */
+export interface McpDiscoveredListDto {
+    /**
+     * 
+     * @type {Array<McpDiscoveredServer>}
+     * @memberof McpDiscoveredListDto
+     */
+    servers: Array<McpDiscoveredServer>;
+    /**
+     * CLI configs that could not be read, and why
+     * @type {Array<McpDiscoveredListDtoUnreadableInner>}
+     * @memberof McpDiscoveredListDto
+     */
+    unreadable: Array<McpDiscoveredListDtoUnreadableInner>;
+}
+/**
+ * 
+ * @export
+ * @interface McpDiscoveredListDtoUnreadableInner
+ */
+export interface McpDiscoveredListDtoUnreadableInner {
+    /**
+     * 
+     * @type {AgentKind}
+     * @memberof McpDiscoveredListDtoUnreadableInner
+     */
+    cli: AgentKind;
+    /**
+     * 
+     * @type {string}
+     * @memberof McpDiscoveredListDtoUnreadableInner
+     */
+    file: string | null;
+    /**
+     * 
+     * @type {string}
+     * @memberof McpDiscoveredListDtoUnreadableInner
+     */
+    reason: string;
+}
+
+
+/**
+ * 
+ * @export
+ * @interface McpDiscoveredServer
+ */
+export interface McpDiscoveredServer {
+    /**
+     * Stable for one URL or one command line
+     * @type {string}
+     * @memberof McpDiscoveredServer
+     */
+    key: string;
+    /**
+     * The registry name it moves under
+     * @type {string}
+     * @memberof McpDiscoveredServer
+     */
+    name: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof McpDiscoveredServer
+     */
+    kind: McpDiscoveredServerKindEnum;
+    /**
+     * 
+     * @type {string}
+     * @memberof McpDiscoveredServer
+     */
+    target: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof McpDiscoveredServer
+     */
+    signIn: McpDiscoveredServerSignInEnum;
+    /**
+     * Secret values written in the CLI config, for Copy key
+     * @type {number}
+     * @memberof McpDiscoveredServer
+     */
+    secretCount: number;
+    /**
+     * 
+     * @type {Array<McpDiscoveredSource>}
+     * @memberof McpDiscoveredServer
+     */
+    sources: Array<McpDiscoveredSource>;
+    /**
+     * 
+     * @type {string}
+     * @memberof McpDiscoveredServer
+     */
+    destination: McpDiscoveredServerDestinationEnum;
+    /**
+     * 
+     * @type {string}
+     * @memberof McpDiscoveredServer
+     */
+    folder: string | null;
+    /**
+     * 
+     * @type {string}
+     * @memberof McpDiscoveredServer
+     */
+    projectId: string | null;
+    /**
+     * 
+     * @type {string}
+     * @memberof McpDiscoveredServer
+     */
+    projectName: string | null;
+    /**
+     * 
+     * @type {string}
+     * @memberof McpDiscoveredServer
+     */
+    blocked: string | null;
+    /**
+     * A key is written into its address or command line, so it is added by hand with the key in a secret field
+     * @type {boolean}
+     * @memberof McpDiscoveredServer
+     */
+    keyInDefinition: boolean;
+    /**
+     * Its destination list already has the name
+     * @type {boolean}
+     * @memberof McpDiscoveredServer
+     */
+    nameTaken: boolean;
+    /**
+     * 
+     * @type {string}
+     * @memberof McpDiscoveredServer
+     */
+    inGeniro: string | null;
+    /**
+     * 
+     * @type {string}
+     * @memberof McpDiscoveredServer
+     */
+    renamedFrom: string | null;
+    /**
+     * How many URLs or command lines it stands for: one name found in several CLIs at different addresses is one server by default
+     * @type {number}
+     * @memberof McpDiscoveredServer
+     */
+    variants: number;
+    /**
+     * 
+     * @type {string}
+     * @memberof McpDiscoveredServer
+     */
+    mergeKey: string | null;
+}
+
+
+/**
+ * @export
+ */
+export const McpDiscoveredServerKindEnum = {
+    Remote: 'remote',
+    Command: 'command'
+} as const;
+export type McpDiscoveredServerKindEnum = typeof McpDiscoveredServerKindEnum[keyof typeof McpDiscoveredServerKindEnum];
+
+/**
+ * @export
+ */
+export const McpDiscoveredServerSignInEnum = {
+    Oauth: 'oauth',
+    HeaderKey: 'header_key',
+    EnvSecrets: 'env_secrets',
+    None: 'none',
+    Unknown: 'unknown'
+} as const;
+export type McpDiscoveredServerSignInEnum = typeof McpDiscoveredServerSignInEnum[keyof typeof McpDiscoveredServerSignInEnum];
+
+/**
+ * @export
+ */
+export const McpDiscoveredServerDestinationEnum = {
+    Global: 'global',
+    Project: 'project',
+    NoProject: 'no_project'
+} as const;
+export type McpDiscoveredServerDestinationEnum = typeof McpDiscoveredServerDestinationEnum[keyof typeof McpDiscoveredServerDestinationEnum];
+
+/**
+ * 
+ * @export
+ * @interface McpDiscoveredSource
+ */
+export interface McpDiscoveredSource {
+    /**
+     * 
+     * @type {AgentKind}
+     * @memberof McpDiscoveredSource
+     */
+    cli: AgentKind;
+    /**
+     * 
+     * @type {string}
+     * @memberof McpDiscoveredSource
+     */
+    profile: string | null;
+    /**
+     * 
+     * @type {string}
+     * @memberof McpDiscoveredSource
+     */
+    profileName: string | null;
+    /**
+     * 
+     * @type {string}
+     * @memberof McpDiscoveredSource
+     */
+    scope: McpDiscoveredSourceScopeEnum;
+    /**
+     * 
+     * @type {string}
+     * @memberof McpDiscoveredSource
+     */
+    folder: string | null;
+    /**
+     * 
+     * @type {string}
+     * @memberof McpDiscoveredSource
+     */
+    name: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof McpDiscoveredSource
+     */
+    file: string | null;
+    /**
+     * A registry file already names this source
+     * @type {boolean}
+     * @memberof McpDiscoveredSource
+     */
+    moved: boolean;
+    /**
+     * Names this source in a move
+     * @type {string}
+     * @memberof McpDiscoveredSource
+     */
+    id: string;
+    /**
+     * Moved by default: every profile of a server with no sign-in, only the first profile of each CLI for one signed in or keyed
+     * @type {boolean}
+     * @memberof McpDiscoveredSource
+     */
+    ticked: boolean;
+}
+
+
+/**
+ * @export
+ */
+export const McpDiscoveredSourceScopeEnum = {
+    User: 'user',
+    Local: 'local',
+    Project: 'project',
+    Plugin: 'plugin',
+    Connector: 'connector'
+} as const;
+export type McpDiscoveredSourceScopeEnum = typeof McpDiscoveredSourceScopeEnum[keyof typeof McpDiscoveredSourceScopeEnum];
+
+/**
+ * 
+ * @export
+ * @interface McpMatchingCopiesDto
+ */
+export interface McpMatchingCopiesDto {
+    /**
+     * The CLI copies of this URL or command line; `ticked` is each CLI's default profile
+     * @type {Array<McpDiscoveredSource>}
+     * @memberof McpMatchingCopiesDto
+     */
+    copies: Array<McpDiscoveredSource>;
+}
+/**
+ * 
+ * @export
+ * @interface McpMatchingCopiesRequestDto
+ */
+export interface McpMatchingCopiesRequestDto {
+    /**
+     * 
+     * @type {Array<MemoryImportPreviewRequestDtoProfilesInner>}
+     * @memberof McpMatchingCopiesRequestDto
+     */
+    profiles: Array<MemoryImportPreviewRequestDtoProfilesInner>;
+    /**
+     * 
+     * @type {string}
+     * @memberof McpMatchingCopiesRequestDto
+     */
+    kind: McpMatchingCopiesRequestDtoKindEnum;
+    /**
+     * 
+     * @type {string}
+     * @memberof McpMatchingCopiesRequestDto
+     */
+    url?: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof McpMatchingCopiesRequestDto
+     */
+    command?: string;
+    /**
+     * 
+     * @type {Array<string>}
+     * @memberof McpMatchingCopiesRequestDto
+     */
+    args?: Array<string>;
+}
+
+
+/**
+ * @export
+ */
+export const McpMatchingCopiesRequestDtoKindEnum = {
+    Remote: 'remote',
+    Command: 'command'
+} as const;
+export type McpMatchingCopiesRequestDtoKindEnum = typeof McpMatchingCopiesRequestDtoKindEnum[keyof typeof McpMatchingCopiesRequestDtoKindEnum];
+
+/**
+ * 
+ * @export
+ * @interface McpMoveRequestDto
+ */
+export interface McpMoveRequestDto {
+    /**
+     * 
+     * @type {Array<MemoryImportPreviewRequestDtoProfilesInner>}
+     * @memberof McpMoveRequestDto
+     */
+    profiles: Array<MemoryImportPreviewRequestDtoProfilesInner>;
+    /**
+     * `mergeKey`s whose same-named servers are listed one per address
+     * @type {Array<string>}
+     * @memberof McpMoveRequestDto
+     */
+    split?: Array<string>;
+    /**
+     * 
+     * @type {Array<McpMoveRequestDtoItemsInner>}
+     * @memberof McpMoveRequestDto
+     */
+    items: Array<McpMoveRequestDtoItemsInner>;
+}
+/**
+ * 
+ * @export
+ * @interface McpMoveRequestDtoItemsInner
+ */
+export interface McpMoveRequestDtoItemsInner {
+    /**
+     * 
+     * @type {string}
+     * @memberof McpMoveRequestDtoItemsInner
+     */
+    key: string;
+    /**
+     * The registry name to move it under; its found name by default
+     * @type {string}
+     * @memberof McpMoveRequestDtoItemsInner
+     */
+    name?: string;
+    /**
+     * The source ids to move and switch off; the ticked ones by default
+     * @type {Array<string>}
+     * @memberof McpMoveRequestDtoItemsInner
+     */
+    sources?: Array<string>;
+    /**
+     * Move a folder server to the global list instead of its project
+     * @type {boolean}
+     * @memberof McpMoveRequestDtoItemsInner
+     */
+    toGlobal?: boolean;
+}
+/**
+ * 
+ * @export
+ * @interface McpMoveResultDto
+ */
+export interface McpMoveResultDto {
+    /**
+     * Registry ids written
+     * @type {Array<string>}
+     * @memberof McpMoveResultDto
+     */
+    moved: Array<string>;
+    /**
+     * 
+     * @type {Array<MemoryImportResultDtoSkippedInner>}
+     * @memberof McpMoveResultDto
+     */
+    skipped: Array<MemoryImportResultDtoSkippedInner>;
+}
+/**
+ * 
+ * @export
+ * @interface McpMovedFrom
+ */
+export interface McpMovedFrom {
+    /**
+     * 
+     * @type {AgentKind}
+     * @memberof McpMovedFrom
+     */
+    cli: AgentKind;
+    /**
+     * 
+     * @type {string}
+     * @memberof McpMovedFrom
+     */
+    profile: string | null;
+    /**
+     * 
+     * @type {string}
+     * @memberof McpMovedFrom
+     */
+    scope: McpMovedFromScopeEnum;
+    /**
+     * 
+     * @type {string}
+     * @memberof McpMovedFrom
+     */
+    folder?: string | null;
+    /**
+     * 
+     * @type {string}
+     * @memberof McpMovedFrom
+     */
+    name: string;
+    /**
+     * The CLI keeps loading this copy on Geniro's turns; absent or false switches it off
+     * @type {boolean}
+     * @memberof McpMovedFrom
+     */
+    on?: boolean;
+    /**
+     * The hash of the URL or command line it was moved at; a copy defined anew elsewhere is another server
+     * @type {string}
+     * @memberof McpMovedFrom
+     */
+    match?: string;
+}
+
+
+/**
+ * @export
+ */
+export const McpMovedFromScopeEnum = {
+    User: 'user',
+    Local: 'local',
+    Project: 'project',
+    Plugin: 'plugin',
+    Connector: 'connector'
+} as const;
+export type McpMovedFromScopeEnum = typeof McpMovedFromScopeEnum[keyof typeof McpMovedFromScopeEnum];
+
+/**
+ * 
+ * @export
+ * @interface McpOAuthClientRequestDto
+ */
+export interface McpOAuthClientRequestDto {
+    /**
+     * 
+     * @type {string}
+     * @memberof McpOAuthClientRequestDto
+     */
+    clientId: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof McpOAuthClientRequestDto
+     */
+    clientSecret?: string | null;
+}
+/**
+ * 
+ * @export
+ * @interface McpProjectDisabledDto
+ */
+export interface McpProjectDisabledDto {
+    /**
+     * 
+     * @type {Array<string>}
+     * @memberof McpProjectDisabledDto
+     */
+    names: Array<string>;
+}
+/**
+ * 
+ * @export
+ * @interface McpProjectDisabledRequestDto
+ */
+export interface McpProjectDisabledRequestDto {
+    /**
+     * 
+     * @type {Array<string>}
+     * @memberof McpProjectDisabledRequestDto
+     */
+    names: Array<string>;
+}
+/**
+ * 
+ * @export
+ * @interface McpRegistryListDto
+ */
+export interface McpRegistryListDto {
+    /**
+     * 
+     * @type {Array<McpRegistryServer>}
+     * @memberof McpRegistryListDto
+     */
+    servers: Array<McpRegistryServer>;
+    /**
+     * The global servers the asked project switched off; [] with no project
+     * @type {Array<string>}
+     * @memberof McpRegistryListDto
+     */
+    projectDisabled: Array<string>;
+    /**
+     * 
+     * @type {string}
+     * @memberof McpRegistryListDto
+     */
+    redirectUri: string | null;
+}
+/**
+ * 
+ * @export
+ * @interface McpRegistryServer
+ */
+export interface McpRegistryServer {
+    /**
+     * 
+     * @type {string}
+     * @memberof McpRegistryServer
+     */
+    id: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof McpRegistryServer
+     */
+    scope: McpRegistryServerScopeEnum;
+    /**
+     * 
+     * @type {string}
+     * @memberof McpRegistryServer
+     */
+    projectId: string | null;
+    /**
+     * 
+     * @type {string}
+     * @memberof McpRegistryServer
+     */
+    name: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof McpRegistryServer
+     */
+    kind: McpRegistryServerKindEnum | null;
+    /**
+     * 
+     * @type {string}
+     * @memberof McpRegistryServer
+     */
+    target: string | null;
+    /**
+     * 
+     * @type {string}
+     * @memberof McpRegistryServer
+     */
+    signIn: McpRegistryServerSignInEnum | null;
+    /**
+     * 
+     * @type {string}
+     * @memberof McpRegistryServer
+     */
+    approval: McpRegistryServerApprovalEnum;
+    /**
+     * 
+     * @type {string}
+     * @memberof McpRegistryServer
+     */
+    status: McpRegistryServerStatusEnum;
+    /**
+     * 
+     * @type {string}
+     * @memberof McpRegistryServer
+     */
+    detail: string | null;
+    /**
+     * 
+     * @type {string}
+     * @memberof McpRegistryServer
+     */
+    hash: string;
+    /**
+     * The file as it stands, for the review dialog
+     * @type {string}
+     * @memberof McpRegistryServer
+     */
+    text: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof McpRegistryServer
+     */
+    approvedText: string | null;
+    /**
+     * 
+     * @type {McpRegistryServerSecretNames}
+     * @memberof McpRegistryServer
+     */
+    secretNames: McpRegistryServerSecretNames;
+    /**
+     * 
+     * @type {Array<string>}
+     * @memberof McpRegistryServer
+     */
+    secretsMissing: Array<string>;
+    /**
+     * 
+     * @type {Array<McpMovedFrom>}
+     * @memberof McpRegistryServer
+     */
+    movedFrom: Array<McpMovedFrom>;
+    /**
+     * Its CLI copies are switched off on Geniro's turns
+     * @type {boolean}
+     * @memberof McpRegistryServer
+     */
+    cliCopyOff: boolean;
+    /**
+     * 
+     * @type {number}
+     * @memberof McpRegistryServer
+     */
+    toolCount: number | null;
+    /**
+     * 
+     * @type {number}
+     * @memberof McpRegistryServer
+     */
+    promptCount: number | null;
+    /**
+     * 
+     * @type {number}
+     * @memberof McpRegistryServer
+     */
+    resourceCount: number | null;
+    /**
+     * 
+     * @type {string}
+     * @memberof McpRegistryServer
+     */
+    lastCheckedAt: string | null;
+    /**
+     * Geniro holds a sign-in for the server's current URL
+     * @type {boolean}
+     * @memberof McpRegistryServer
+     */
+    signedIn: boolean;
+}
+
+
+/**
+ * @export
+ */
+export const McpRegistryServerScopeEnum = {
+    Global: 'global',
+    Project: 'project'
+} as const;
+export type McpRegistryServerScopeEnum = typeof McpRegistryServerScopeEnum[keyof typeof McpRegistryServerScopeEnum];
+
+/**
+ * @export
+ */
+export const McpRegistryServerKindEnum = {
+    Remote: 'remote',
+    Command: 'command'
+} as const;
+export type McpRegistryServerKindEnum = typeof McpRegistryServerKindEnum[keyof typeof McpRegistryServerKindEnum];
+
+/**
+ * @export
+ */
+export const McpRegistryServerSignInEnum = {
+    Oauth: 'oauth',
+    HeaderKey: 'header_key',
+    EnvSecrets: 'env_secrets',
+    None: 'none',
+    Unknown: 'unknown'
+} as const;
+export type McpRegistryServerSignInEnum = typeof McpRegistryServerSignInEnum[keyof typeof McpRegistryServerSignInEnum];
+
+/**
+ * @export
+ */
+export const McpRegistryServerApprovalEnum = {
+    Approved: 'approved',
+    Unapproved: 'unapproved',
+    Changed: 'changed',
+    Invalid: 'invalid'
+} as const;
+export type McpRegistryServerApprovalEnum = typeof McpRegistryServerApprovalEnum[keyof typeof McpRegistryServerApprovalEnum];
+
+/**
+ * @export
+ */
+export const McpRegistryServerStatusEnum = {
+    Ready: 'ready',
+    NeedsSignIn: 'needs_sign_in',
+    KeysMissing: 'keys_missing',
+    NotApproved: 'not_approved',
+    Invalid: 'invalid',
+    Disabled: 'disabled',
+    NotChecked: 'not_checked',
+    Failed: 'failed'
+} as const;
+export type McpRegistryServerStatusEnum = typeof McpRegistryServerStatusEnum[keyof typeof McpRegistryServerStatusEnum];
+
+/**
+ * 
+ * @export
+ * @interface McpRegistryServerSecretNames
+ */
+export interface McpRegistryServerSecretNames {
+    /**
+     * 
+     * @type {Array<string>}
+     * @memberof McpRegistryServerSecretNames
+     */
+    env: Array<string>;
+    /**
+     * 
+     * @type {Array<string>}
+     * @memberof McpRegistryServerSecretNames
+     */
+    headers: Array<string>;
+}
+/**
+ * 
+ * @export
+ * @interface McpServerAddRequestDto
+ */
+export interface McpServerAddRequestDto {
+    /**
+     * 
+     * @type {string}
+     * @memberof McpServerAddRequestDto
+     */
+    kind: McpServerAddRequestDtoKindEnum;
+    /**
+     * 
+     * @type {string}
+     * @memberof McpServerAddRequestDto
+     */
+    url?: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof McpServerAddRequestDto
+     */
+    transport?: McpServerAddRequestDtoTransportEnum;
+    /**
+     * 
+     * @type {string}
+     * @memberof McpServerAddRequestDto
+     */
+    command?: string;
+    /**
+     * 
+     * @type {Array<string>}
+     * @memberof McpServerAddRequestDto
+     */
+    args?: Array<string>;
+    /**
+     * 
+     * @type {{ [key: string]: McpServerAddRequestDtoEnvValue; }}
+     * @memberof McpServerAddRequestDto
+     */
+    env?: { [key: string]: McpServerAddRequestDtoEnvValue; };
+    /**
+     * 
+     * @type {{ [key: string]: McpServerAddRequestDtoEnvValue; }}
+     * @memberof McpServerAddRequestDto
+     */
+    headers?: { [key: string]: McpServerAddRequestDtoEnvValue; };
+    /**
+     * 
+     * @type {string}
+     * @memberof McpServerAddRequestDto
+     */
+    auth: McpServerAddRequestDtoAuthEnum;
+    /**
+     * 
+     * @type {boolean}
+     * @memberof McpServerAddRequestDto
+     */
+    enabled?: boolean;
+    /**
+     * 
+     * @type {string}
+     * @memberof McpServerAddRequestDto
+     */
+    name: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof McpServerAddRequestDto
+     */
+    projectId: string | null;
+}
+
+
+/**
+ * @export
+ */
+export const McpServerAddRequestDtoKindEnum = {
+    Remote: 'remote',
+    Command: 'command'
+} as const;
+export type McpServerAddRequestDtoKindEnum = typeof McpServerAddRequestDtoKindEnum[keyof typeof McpServerAddRequestDtoKindEnum];
+
+/**
+ * @export
+ */
+export const McpServerAddRequestDtoTransportEnum = {
+    Auto: 'auto',
+    StreamableHttp: 'streamable-http',
+    Sse: 'sse'
+} as const;
+export type McpServerAddRequestDtoTransportEnum = typeof McpServerAddRequestDtoTransportEnum[keyof typeof McpServerAddRequestDtoTransportEnum];
+
+/**
+ * @export
+ */
+export const McpServerAddRequestDtoAuthEnum = {
+    Oauth: 'oauth',
+    Key: 'key',
+    None: 'none'
+} as const;
+export type McpServerAddRequestDtoAuthEnum = typeof McpServerAddRequestDtoAuthEnum[keyof typeof McpServerAddRequestDtoAuthEnum];
+
+/**
+ * 
+ * @export
+ * @interface McpServerAddRequestDtoEnvValue
+ */
+export interface McpServerAddRequestDtoEnvValue {
+    /**
+     * 
+     * @type {string}
+     * @memberof McpServerAddRequestDtoEnvValue
+     */
+    value: string | null;
+    /**
+     * 
+     * @type {boolean}
+     * @memberof McpServerAddRequestDtoEnvValue
+     */
+    secret: boolean;
+}
+/**
+ * 
+ * @export
+ * @interface McpServerApproveRequestDto
+ */
+export interface McpServerApproveRequestDto {
+    /**
+     * 
+     * @type {string}
+     * @memberof McpServerApproveRequestDto
+     */
+    hash: string;
+}
+/**
+ * 
+ * @export
+ * @interface McpServerCopyRequestDto
+ */
+export interface McpServerCopyRequestDto {
+    /**
+     * 
+     * @type {McpServerCopyRequestDtoCopy}
+     * @memberof McpServerCopyRequestDto
+     */
+    copy: McpServerCopyRequestDtoCopy;
+    /**
+     * 
+     * @type {boolean}
+     * @memberof McpServerCopyRequestDto
+     */
+    on: boolean | null;
+}
+/**
+ * 
+ * @export
+ * @interface McpServerCopyRequestDtoCopy
+ */
+export interface McpServerCopyRequestDtoCopy {
+    /**
+     * 
+     * @type {AgentKind}
+     * @memberof McpServerCopyRequestDtoCopy
+     */
+    cli: AgentKind;
+    /**
+     * 
+     * @type {string}
+     * @memberof McpServerCopyRequestDtoCopy
+     */
+    profile: string | null;
+    /**
+     * 
+     * @type {string}
+     * @memberof McpServerCopyRequestDtoCopy
+     */
+    scope: McpServerCopyRequestDtoCopyScopeEnum;
+    /**
+     * 
+     * @type {string}
+     * @memberof McpServerCopyRequestDtoCopy
+     */
+    folder?: string | null;
+    /**
+     * 
+     * @type {string}
+     * @memberof McpServerCopyRequestDtoCopy
+     */
+    name: string;
+}
+
+
+/**
+ * @export
+ */
+export const McpServerCopyRequestDtoCopyScopeEnum = {
+    User: 'user',
+    Local: 'local',
+    Project: 'project',
+    Plugin: 'plugin',
+    Connector: 'connector'
+} as const;
+export type McpServerCopyRequestDtoCopyScopeEnum = typeof McpServerCopyRequestDtoCopyScopeEnum[keyof typeof McpServerCopyRequestDtoCopyScopeEnum];
+
+/**
+ * 
+ * @export
+ * @interface McpServerEditRequestDto
+ */
+export interface McpServerEditRequestDto {
+    /**
+     * 
+     * @type {string}
+     * @memberof McpServerEditRequestDto
+     */
+    kind: McpServerEditRequestDtoKindEnum;
+    /**
+     * 
+     * @type {string}
+     * @memberof McpServerEditRequestDto
+     */
+    url?: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof McpServerEditRequestDto
+     */
+    transport?: McpServerEditRequestDtoTransportEnum;
+    /**
+     * 
+     * @type {string}
+     * @memberof McpServerEditRequestDto
+     */
+    command?: string;
+    /**
+     * 
+     * @type {Array<string>}
+     * @memberof McpServerEditRequestDto
+     */
+    args?: Array<string>;
+    /**
+     * 
+     * @type {{ [key: string]: McpServerAddRequestDtoEnvValue; }}
+     * @memberof McpServerEditRequestDto
+     */
+    env?: { [key: string]: McpServerAddRequestDtoEnvValue; };
+    /**
+     * 
+     * @type {{ [key: string]: McpServerAddRequestDtoEnvValue; }}
+     * @memberof McpServerEditRequestDto
+     */
+    headers?: { [key: string]: McpServerAddRequestDtoEnvValue; };
+    /**
+     * 
+     * @type {string}
+     * @memberof McpServerEditRequestDto
+     */
+    auth: McpServerEditRequestDtoAuthEnum;
+    /**
+     * 
+     * @type {boolean}
+     * @memberof McpServerEditRequestDto
+     */
+    enabled?: boolean;
+    /**
+     * 
+     * @type {string}
+     * @memberof McpServerEditRequestDto
+     */
+    baseHash: string;
+}
+
+
+/**
+ * @export
+ */
+export const McpServerEditRequestDtoKindEnum = {
+    Remote: 'remote',
+    Command: 'command'
+} as const;
+export type McpServerEditRequestDtoKindEnum = typeof McpServerEditRequestDtoKindEnum[keyof typeof McpServerEditRequestDtoKindEnum];
+
+/**
+ * @export
+ */
+export const McpServerEditRequestDtoTransportEnum = {
+    Auto: 'auto',
+    StreamableHttp: 'streamable-http',
+    Sse: 'sse'
+} as const;
+export type McpServerEditRequestDtoTransportEnum = typeof McpServerEditRequestDtoTransportEnum[keyof typeof McpServerEditRequestDtoTransportEnum];
+
+/**
+ * @export
+ */
+export const McpServerEditRequestDtoAuthEnum = {
+    Oauth: 'oauth',
+    Key: 'key',
+    None: 'none'
+} as const;
+export type McpServerEditRequestDtoAuthEnum = typeof McpServerEditRequestDtoAuthEnum[keyof typeof McpServerEditRequestDtoAuthEnum];
+
+/**
+ * 
+ * @export
+ * @interface McpServerEnabledRequestDto
+ */
+export interface McpServerEnabledRequestDto {
+    /**
+     * 
+     * @type {boolean}
+     * @memberof McpServerEnabledRequestDto
+     */
+    enabled: boolean;
+}
+/**
+ * 
+ * @export
+ * @interface McpServerRemovedDto
+ */
+export interface McpServerRemovedDto {
+    /**
+     * 
+     * @type {boolean}
+     * @memberof McpServerRemovedDto
+     */
+    removed: boolean;
+}
+/**
+ * 
+ * @export
+ * @interface McpServerSecretsRequestDto
+ */
+export interface McpServerSecretsRequestDto {
+    /**
+     * 
+     * @type {{ [key: string]: string; }}
+     * @memberof McpServerSecretsRequestDto
+     */
+    env?: { [key: string]: string; };
+    /**
+     * 
+     * @type {{ [key: string]: string; }}
+     * @memberof McpServerSecretsRequestDto
+     */
+    headers?: { [key: string]: string; };
+}
+/**
+ * 
+ * @export
  * @interface McpServerUse
  */
 export interface McpServerUse {
@@ -11140,6 +12297,75 @@ export interface McpServerUse {
      */
     totalMs: number | null;
 }
+/**
+ * 
+ * @export
+ * @interface McpSignInStartDto
+ */
+export interface McpSignInStartDto {
+    /**
+     * 
+     * @type {string}
+     * @memberof McpSignInStartDto
+     */
+    signInId: string | null;
+    /**
+     * 
+     * @type {string}
+     * @memberof McpSignInStartDto
+     */
+    authorizeUrl: string | null;
+    /**
+     * The return address Geniro registered
+     * @type {string}
+     * @memberof McpSignInStartDto
+     */
+    redirectUri: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof McpSignInStartDto
+     */
+    clientRequired: string | null;
+}
+/**
+ * 
+ * @export
+ * @interface McpSignInStateDto
+ */
+export interface McpSignInStateDto {
+    /**
+     * 
+     * @type {string}
+     * @memberof McpSignInStateDto
+     */
+    signInId: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof McpSignInStateDto
+     */
+    state: McpSignInStateDtoStateEnum;
+    /**
+     * 
+     * @type {string}
+     * @memberof McpSignInStateDto
+     */
+    error: string | null;
+}
+
+
+/**
+ * @export
+ */
+export const McpSignInStateDtoStateEnum = {
+    Waiting: 'waiting',
+    Done: 'done',
+    Failed: 'failed',
+    Expired: 'expired'
+} as const;
+export type McpSignInStateDtoStateEnum = typeof McpSignInStateDtoStateEnum[keyof typeof McpSignInStateDtoStateEnum];
+
 /**
  * 
  * @export
@@ -12613,10 +13839,10 @@ export interface MemoryImportPreviewRequestDto {
 export interface MemoryImportPreviewRequestDtoProfilesInner {
     /**
      * 
-     * @type {AgentKind}
+     * @type {string}
      * @memberof MemoryImportPreviewRequestDtoProfilesInner
      */
-    agentKind: AgentKind;
+    agentKind: MemoryImportPreviewRequestDtoProfilesInnerAgentKindEnum;
     /**
      * 
      * @type {string}
@@ -12625,6 +13851,17 @@ export interface MemoryImportPreviewRequestDtoProfilesInner {
     dir: string;
 }
 
+
+/**
+ * @export
+ */
+export const MemoryImportPreviewRequestDtoProfilesInnerAgentKindEnum = {
+    Claude: 'claude',
+    CursorAgent: 'cursor-agent',
+    Grok: 'grok',
+    Codex: 'codex'
+} as const;
+export type MemoryImportPreviewRequestDtoProfilesInnerAgentKindEnum = typeof MemoryImportPreviewRequestDtoProfilesInnerAgentKindEnum[keyof typeof MemoryImportPreviewRequestDtoProfilesInnerAgentKindEnum];
 
 /**
  * 
@@ -20892,6 +22129,7 @@ export const StorageGroupIdEnum = {
     Teams: 'teams',
     TeamBackups: 'teamBackups',
     Plugins: 'plugins',
+    McpServers: 'mcpServers',
     Logs: 'logs',
     Caches: 'caches',
     AppState: 'appState',
@@ -22213,6 +23451,12 @@ export interface TeamAgentPoolMember {
      * @memberof TeamAgentPoolMember
      */
     mcpAllowed?: Array<string>;
+    /**
+     * Geniro registry servers this member’s turns run without, by id (global/<name> or project/<projectId>/<name>); omitted = none switched off
+     * @type {Array<string>}
+     * @memberof TeamAgentPoolMember
+     */
+    mcpRegistryDisabled?: Array<string>;
 }
 
 
@@ -22497,6 +23741,12 @@ export interface TeamMember {
      */
     mcpAllowed?: Array<string>;
     /**
+     * Geniro registry servers this member’s turns run without, by id (global/<name> or project/<projectId>/<name>); omitted = none switched off
+     * @type {Array<string>}
+     * @memberof TeamMember
+     */
+    mcpRegistryDisabled?: Array<string>;
+    /**
      * Further agent configurations a turn of this member can run under (members 2, 3, …); the member’s own settings are member 1
      * @type {Array<TeamAgentPoolMember>}
      * @memberof TeamMember
@@ -22731,6 +23981,12 @@ export interface TeamOverlayMember {
      * @memberof TeamOverlayMember
      */
     mcpAllowed?: Array<string> | null;
+    /**
+     * Replaces the member’s own Geniro-server switches in this project: the registry servers it runs without; [] = none off; omitted = the team’s
+     * @type {Array<string>}
+     * @memberof TeamOverlayMember
+     */
+    mcpRegistryDisabled?: Array<string>;
 }
 /**
  * 

@@ -1285,6 +1285,32 @@ export function parsePluginsChanged(data: unknown): PluginsChangedEvent | null {
   return slug === null || typeof slug === 'string' ? { slug } : null;
 }
 
+/** A change to the MCP server registry: `scope` is `global`, a project id, or null for many. */
+export interface McpRegistryChangedEvent {
+  scope: string | null;
+  /** `checked`: only a connection's outcome moved; `changed`: anything else, what the CLIs hold included. */
+  reason: 'changed' | 'checked';
+}
+
+/**
+ * Read an `mcp_registry_changed` payload, or null when it is not one.
+ *
+ * TWIN PARSER: mirrors the daemon's `McpRegistryChangedEvent`
+ * (`apps/daemon/src/v1/mcp-registry/mcp-registry.types.ts`). Change one and change the other.
+ */
+export function parseMcpRegistryChanged(
+  data: unknown,
+): McpRegistryChangedEvent | null {
+  if (typeof data !== 'object' || data === null) {
+    return null;
+  }
+  const { scope, reason } = data as Record<string, unknown>;
+  if (scope !== null && typeof scope !== 'string') {
+    return null;
+  }
+  return { scope, reason: reason === 'checked' ? 'checked' : 'changed' };
+}
+
 /**
  * A change to the search index that may have moved its status. Carries no
  * figures: a reader asks `GET /v1/embeddings/status` for those.
@@ -1667,6 +1693,9 @@ export class DaemonClient {
   private readonly pluginsChangedListeners = new Set<
     (event: PluginsChangedEvent) => void
   >();
+  private readonly mcpRegistryChangedListeners = new Set<
+    (event: McpRegistryChangedEvent) => void
+  >();
   private readonly threadMessagesChangedListeners = new Set<
     (event: ThreadMessagesChangedEvent) => void
   >();
@@ -1911,6 +1940,14 @@ export class DaemonClient {
         if (plugins) {
           for (const listener of this.pluginsChangedListeners) {
             listener(plugins);
+          }
+        }
+      }
+      if (event === 'mcp_registry_changed') {
+        const change = parseMcpRegistryChanged(data);
+        if (change) {
+          for (const listener of this.mcpRegistryChangedListeners) {
+            listener(change);
           }
         }
       }
@@ -2197,6 +2234,16 @@ export class DaemonClient {
     this.pluginsChangedListeners.add(listener);
     return () => {
       this.pluginsChangedListeners.delete(listener);
+    };
+  }
+
+  /** Subscribe to every write to the MCP server registry, client-wide. */
+  onMcpRegistryChanged(
+    listener: (event: McpRegistryChangedEvent) => void,
+  ): () => void {
+    this.mcpRegistryChangedListeners.add(listener);
+    return () => {
+      this.mcpRegistryChangedListeners.delete(listener);
     };
   }
 

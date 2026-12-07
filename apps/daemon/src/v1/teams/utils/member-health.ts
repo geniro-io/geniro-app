@@ -1,4 +1,5 @@
 import type { AgentMcpServer } from '../../agents/adapters/adapter.types';
+import type { McpGatewayTurnNote } from '../../agents/services/mcp-gateway-directory';
 import type { AgentKind } from '../../runs/runs.types';
 import type {
   HealthProblem,
@@ -41,6 +42,12 @@ export interface ConfigurationFacts {
   /** The only servers this configuration's turns load, where its CLI applies a list; null = every server. */
   mcpAllowed: readonly string[] | null;
   mcp: McpFacts;
+  /** CLI servers off on Geniro's turns: Geniro serves the copy moved from them. */
+  mcpOffOnGeniroTurns?: readonly string[];
+  /** Geniro servers given to these turns that do not work through no choice of the user's. */
+  geniroNotes?: readonly McpGatewayTurnNote[];
+  /** CLI servers on beside a Geniro server at the same address. */
+  mcpDuplicates?: readonly string[];
 }
 
 /** Index 0 is the member itself, then its pool members in order (positions 2…). */
@@ -121,6 +128,7 @@ function configurationProblemsOf(
 ): HealthProblem[] {
   const poolMember = index === 0 ? null : index + 1;
   const who = index === 0 ? 'this member' : `pool agent ${poolMember}`;
+  const forWho = index === 0 ? '' : ` for ${who}`;
   const about = {
     agent: facts.agent,
     poolMember,
@@ -181,7 +189,10 @@ function configurationProblemsOf(
       }),
     );
   }
-  const off = new Set(facts.mcpDisabled);
+  const off = new Set([
+    ...facts.mcpDisabled,
+    ...(facts.mcpOffOnGeniroTurns ?? []),
+  ]);
   const allowed = facts.mcpAllowed === null ? null : new Set(facts.mcpAllowed);
   for (const server of facts.mcp.servers ?? []) {
     if (
@@ -206,6 +217,34 @@ function configurationProblemsOf(
         }),
       );
     }
+  }
+  for (const note of facts.geniroNotes ?? []) {
+    problems.push(
+      problem({
+        ...about,
+        kind: 'mcp_geniro_problem',
+        level: 'warning',
+        server: note.server,
+        message:
+          note.copy === null
+            ? `${note.server} is skipped${forWho}: ${note.reason}.`
+            : `${note.server} isn’t working (${note.reason}), so ${facts.agentLabel}’s own ${note.copy} stays on${forWho}.`,
+      }),
+    );
+  }
+  for (const name of facts.mcpDuplicates ?? []) {
+    if (off.has(name)) {
+      continue;
+    }
+    problems.push(
+      problem({
+        ...about,
+        kind: 'mcp_duplicate',
+        level: 'warning',
+        server: name,
+        message: `${name} is on twice${forWho}: ${facts.agentLabel} and Geniro.`,
+      }),
+    );
   }
   return problems;
 }

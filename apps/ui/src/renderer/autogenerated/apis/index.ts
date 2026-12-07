@@ -14,6 +14,7 @@ export * from './HandoffApi';
 export * from './KnowledgeApi';
 export * from './LabelInstructionsApi';
 export * from './LessonsApi';
+export * from './McpRegistryApi';
 export * from './MemoriesApi';
 export * from './PluginsApi';
 export * from './ProjectsApi';

@@ -21,6 +21,7 @@ import { HandoffModule } from './v1/handoff/handoff.module';
 import { KnowledgeModule } from './v1/knowledge/knowledge.module';
 import { LessonsModule } from './v1/lessons/lessons.module';
 import { McpModule } from './v1/mcp/mcp.module';
+import { McpRegistryModule } from './v1/mcp-registry/mcp-registry.module';
 import { MemoryModule } from './v1/memory/memory.module';
 import { MigrationsModule } from './v1/migrations/migrations.module';
 import { NotificationsModule } from './v1/notifications/notifications.module';
@@ -76,6 +77,7 @@ export class AppModule {
         EmbeddingsModule,
         StorageModule,
         PluginsModule,
+        McpRegistryModule,
         MigrationsModule,
         SystemAnalysisModule,
       ],

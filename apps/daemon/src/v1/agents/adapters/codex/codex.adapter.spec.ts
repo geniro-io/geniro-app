@@ -34,6 +34,7 @@ import {
   CODEX_BUILTIN_SIGN_IN_REASON,
   CODEX_SESSION_SEARCH_PAGE,
 } from './codex.const';
+import { codexTurnMcpOverrides } from './utils/codex-mcp.utils';
 
 const THREAD = '01a0e3aa-7dc4-7703-8a60-497958241fd1';
 
@@ -568,6 +569,94 @@ describe('the turn', () => {
         held: true,
       }),
     ).toMatchObject({ ok: true, args: ['-m', 'gpt-5.5', 'fork', THREAD] });
+  });
+});
+
+describe('the gateway servers of a turn', () => {
+  const endpoint = {
+    url: 'http://127.0.0.1:47615/v1/mcp/run/node',
+    token: 'call-token',
+    serverName: 'geniro-0123abcd',
+  };
+  const linear = {
+    serverName: 'geniro_linear',
+    url: 'http://127.0.0.1:47615/v1/mcp/run/node/servers/geniro_linear',
+    token: 'gw-linear',
+  };
+  const github = {
+    serverName: 'geniro_github',
+    url: 'http://127.0.0.1:47615/v1/mcp/run/node/servers/geniro_github',
+    token: 'gw-github',
+    toolTimeoutMs: 120_000,
+  };
+
+  function threadStartConfig(input: AgentTurnInput): Record<string, unknown> {
+    const written: string[] = [];
+    adapterWith()
+      .driver(input)
+      .onStdinReady?.({
+        write: (payload) => {
+          written.push(payload);
+          return true;
+        },
+        emit: () => undefined,
+      });
+    const start = written
+      .map(
+        (line) =>
+          JSON.parse(line) as {
+            method?: string;
+            params?: Record<string, unknown>;
+          },
+      )
+      .find((frame) => frame.method === 'thread/start');
+    return (start?.params?.config ?? {}) as Record<string, unknown>;
+  }
+
+  it('adds each gateway server beside the endpoint, with its own URL, token and tool timeout', () => {
+    const config = threadStartConfig({
+      prompt: 'x',
+      cwd: '/repo',
+      mcpEndpoint: endpoint,
+      mcpGateway: [linear, github],
+    });
+
+    expect(config).toMatchObject({
+      'mcp_servers.geniro-0123abcd': {
+        url: endpoint.url,
+        http_headers: { Authorization: 'Bearer call-token' },
+      },
+    });
+    expect(config['mcp_servers.geniro_linear']).toEqual({
+      url: linear.url,
+      http_headers: { Authorization: 'Bearer gw-linear' },
+      tool_timeout_sec: 86_400,
+    });
+    expect(config['mcp_servers.geniro_github']).toEqual({
+      url: github.url,
+      http_headers: { Authorization: 'Bearer gw-github' },
+      tool_timeout_sec: 120,
+    });
+  });
+
+  it('lands a moved copy’s switch-off on that copy’s own key, and leaves the gateway server of the same name on', () => {
+    const config = threadStartConfig({
+      prompt: 'x',
+      cwd: '/repo',
+      mcpEndpoint: endpoint,
+      mcpGateway: [linear],
+    });
+    // The switch a moved copy gets is read off codex's own config, the way the
+    // turn's config_read answer carries it, and rides the thread's config last.
+    const switched = codexTurnMcpOverrides(LINEAR_IN_USER_CONFIG, ['linear']);
+    const turn = { ...config, ...switched.config };
+
+    expect(turn).toMatchObject({ 'mcp_servers.linear.enabled': false });
+    expect(turn['mcp_servers.geniro_linear']).toEqual({
+      url: linear.url,
+      http_headers: { Authorization: 'Bearer gw-linear' },
+      tool_timeout_sec: 86_400,
+    });
   });
 });
 
@@ -1157,6 +1246,27 @@ describe('editing the MCP servers', () => {
       path: null,
       version: null,
       unavailableReason: 'codex refused to read its config: bad toml',
+    });
+  });
+
+  it('lists the profile’s config.toml as unreadable when codex refuses to read it', async () => {
+    const { groupSpawnFn } = oneshotSpawn(
+      '{"id":1,"result":{}}\n{"id":2,"error":{"code":-32600,"message":"bad toml"}}\n',
+    );
+    await expect(
+      adapterWith({ groupSpawnFn }).readMcpServerSources({
+        configDir: PROFILE,
+        folders: [],
+      }),
+    ).resolves.toEqual({
+      sources: [],
+      unavailableReason: null,
+      unreadable: [
+        {
+          file: '/Users/x/.codex-work/config.toml',
+          reason: 'codex refused to read it (bad toml)',
+        },
+      ],
     });
   });
 

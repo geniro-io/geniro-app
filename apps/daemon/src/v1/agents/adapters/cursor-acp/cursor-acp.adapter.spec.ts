@@ -225,6 +225,136 @@ function fakeListing(stdout: string | null): {
   return { groupSpawnFn, captured };
 }
 
+describe('CursorAcpAdapter MCP sources (readMcpServerSources)', () => {
+  it('reads the user servers of ~/.cursor/mcp.json, and ignores the profile', async () => {
+    const home = mkdtempSync(join(tmpdir(), 'cursor-mcp-sources-home-'));
+    const profileDir = mkdtempSync(
+      join(tmpdir(), 'cursor-mcp-sources-profile-'),
+    );
+    dirs.push(home, profileDir);
+    mkdirSync(join(home, '.cursor'));
+    const file = join(home, '.cursor', 'mcp.json');
+    writeFileSync(
+      file,
+      JSON.stringify({
+        mcpServers: { linear: { url: 'https://mcp.linear.app/mcp' } },
+      }),
+    );
+    writeFileSync(
+      join(profileDir, 'mcp.json'),
+      JSON.stringify({ mcpServers: { other: { command: 'other-mcp' } } }),
+    );
+
+    const read = await new CursorAcpAdapter({
+      vocabularyStore: freshVocabularyStore(),
+      spawn: fakeSpawn().spawn,
+      profileDir,
+      homeDir: home,
+    }).readMcpServerSources({ configDir: profileDir, folders: [] });
+
+    expect(read.unavailableReason).toBeNull();
+    expect(read.sources).toEqual([
+      {
+        scope: 'user',
+        folder: null,
+        name: 'linear',
+        definition: { url: 'https://mcp.linear.app/mcp' },
+        file,
+      },
+    ]);
+  });
+
+  it("reads a folder's project .cursor/mcp.json under its project root", async () => {
+    const home = mkdtempSync(join(tmpdir(), 'cursor-mcp-sources-home-'));
+    const folder = mkdtempSync(join(tmpdir(), 'cursor-mcp-sources-folder-'));
+    dirs.push(home, folder);
+    mkdirSync(join(folder, '.git'));
+    mkdirSync(join(folder, '.cursor'));
+    const file = join(folder, '.cursor', 'mcp.json');
+    writeFileSync(
+      file,
+      JSON.stringify({ mcpServers: { docs: { command: 'uvx' } } }),
+    );
+
+    const read = await new CursorAcpAdapter({
+      vocabularyStore: freshVocabularyStore(),
+      spawn: fakeSpawn().spawn,
+      profileDir: mkdtempSync(join(tmpdir(), 'cursor-mcp-sources-profile-')),
+      homeDir: home,
+    }).readMcpServerSources({ configDir: null, folders: [folder] });
+
+    expect(read.sources).toContainEqual({
+      scope: 'project',
+      folder,
+      name: 'docs',
+      definition: { command: 'uvx' },
+      file,
+    });
+  });
+
+  it('names a folder inside a repository by that folder, not by the repository root', async () => {
+    const home = mkdtempSync(join(tmpdir(), 'cursor-mcp-sources-home-'));
+    const repo = mkdtempSync(join(tmpdir(), 'cursor-mcp-sources-repo-'));
+    dirs.push(home, repo);
+    mkdirSync(join(repo, '.git'));
+    mkdirSync(join(repo, '.cursor'));
+    const folder = join(repo, 'packages', 'app');
+    mkdirSync(folder, { recursive: true });
+    const file = join(repo, '.cursor', 'mcp.json');
+    writeFileSync(
+      file,
+      JSON.stringify({ mcpServers: { docs: { command: 'uvx' } } }),
+    );
+
+    const read = await new CursorAcpAdapter({
+      vocabularyStore: freshVocabularyStore(),
+      spawn: fakeSpawn().spawn,
+      profileDir: mkdtempSync(join(tmpdir(), 'cursor-mcp-sources-profile-')),
+      homeDir: home,
+    }).readMcpServerSources({ configDir: null, folders: [folder] });
+
+    expect(read.sources).toEqual([
+      {
+        scope: 'project',
+        folder,
+        name: 'docs',
+        definition: { command: 'uvx' },
+        file,
+      },
+    ]);
+  });
+});
+
+describe('CursorAcpAdapter MCP sources — a file that does not parse', () => {
+  it('lists a ~/.cursor/mcp.json that does not parse as unreadable and still reads the project file', async () => {
+    const home = mkdtempSync(join(tmpdir(), 'cursor-mcp-sources-home-'));
+    const folder = mkdtempSync(join(tmpdir(), 'cursor-mcp-sources-folder-'));
+    dirs.push(home, folder);
+    mkdirSync(join(home, '.cursor'));
+    const broken = join(home, '.cursor', 'mcp.json');
+    writeFileSync(broken, '{"mcpServers": {"stripe": ');
+    mkdirSync(join(folder, '.git'));
+    mkdirSync(join(folder, '.cursor'));
+    writeFileSync(
+      join(folder, '.cursor', 'mcp.json'),
+      JSON.stringify({ mcpServers: { docs: { command: 'uvx' } } }),
+    );
+
+    const read = await new CursorAcpAdapter({
+      vocabularyStore: freshVocabularyStore(),
+      spawn: fakeSpawn().spawn,
+      profileDir: mkdtempSync(join(tmpdir(), 'cursor-mcp-sources-profile-')),
+      homeDir: home,
+    }).readMcpServerSources({ configDir: null, folders: [folder] });
+
+    expect(read.unavailableReason).toBeNull();
+    expect(read.unreadable).toEqual([
+      { file: broken, reason: expect.stringMatching(/^not valid JSON/) },
+    ]);
+    expect(read.sources.map((source) => source.name)).toEqual(['docs']);
+  });
+});
+
 describe('CursorAcpAdapter spawn', () => {
   it('runs the ACP server and keeps every turn parameter out of argv', () => {
     const { spawn, captured } = fakeSpawn();

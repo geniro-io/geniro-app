@@ -44,8 +44,9 @@ import { NoticeHost, NoticeHostProvider } from '../components/action-notice';
 import { nearDuplicateHandles } from '../components/use-memory-editor';
 import type { DaemonApis } from '../daemon-api';
 import type { MemoryChangedEvent } from '../daemon-client';
+import { importProfiles } from './cli-profile-dirs';
 import { cleanupLine, Memory } from './memory';
-import { importNote, importProfiles } from './use-memory-import';
+import { importNote } from './use-memory-import';
 
 (
   globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }

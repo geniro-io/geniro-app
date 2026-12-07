@@ -2989,6 +2989,40 @@ export interface AgentMcpConfigDocument {
   unavailableReason: string | null;
 }
 
+/**
+ * One MCP server definition as a CLI's own config states it, for geniro's
+ * registry to find and copy — read only, never written back.
+ *
+ * `user` is the profile's own list, `local` a folder's entry kept in the
+ * profile's file, `project` a file inside the folder itself, `plugin` a server
+ * an enabled plugin ships.
+ */
+export interface AgentMcpServerSource {
+  readonly scope: 'user' | 'local' | 'project' | 'plugin';
+  /** The folder a `local` or `project` definition belongs to; null at user scope. */
+  readonly folder: string | null;
+  readonly name: string;
+  readonly definition: Readonly<Record<string, unknown>>;
+  /** The file it was read from; null when the CLI answered without naming one. */
+  readonly file: string | null;
+  /** The CLI's own record says this server asked to be signed in to. */
+  readonly needsSignIn?: boolean;
+}
+
+/** A config file that exists but could not be read, so its servers are missing from the list. */
+export interface AgentMcpUnreadableFile {
+  /** Null when the CLI refused its config without naming the file. */
+  readonly file: string | null;
+  readonly reason: string;
+}
+
+export interface AgentMcpServerSources {
+  readonly sources: readonly AgentMcpServerSource[];
+  /** Why this CLI's definitions cannot be read; null when they were. */
+  readonly unavailableReason: string | null;
+  readonly unreadable: readonly AgentMcpUnreadableFile[];
+}
+
 /** A whole-document write: the servers the profile should define afterwards. */
 export interface AgentMcpConfigWriteInput {
   /** The profile, already validated; null for the CLI's own default. */
@@ -3738,6 +3772,23 @@ export interface AgentTurnInput {
     /** Override for the CLI's MCP tool timeout (sync calls run minutes). */
     toolTimeoutMs?: number;
   } | null;
+  /**
+   * Geniro's registry servers for this turn, one MCP server each, published
+   * beside {@link mcpEndpoint} under the reserved `geniro_<name>` and reached
+   * with the same call token. Registered by each adapter the way it registers
+   * `mcpEndpoint`; absent or empty adds none. Part of
+   * `AgentAdapter.sessionKey`.
+   */
+  mcpGateway?: readonly AgentMcpGatewayServer[];
+}
+
+/** One registry server of a turn (`AgentTurnInput.mcpGateway`). */
+export interface AgentMcpGatewayServer {
+  /** `geniro_<name>`. */
+  serverName: string;
+  url: string;
+  token: string;
+  toolTimeoutMs?: number;
 }
 
 /** The fields of a turn its instruction block is composed from. */

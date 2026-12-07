@@ -3663,6 +3663,91 @@ describe('ClaudeAdapter — fast mode', () => {
     ).not.toHaveProperty('allowedMcpServers');
   });
 
+  it('lists each gateway server by name in the allow list beside geniro’s own, and by URL too once a connector is listed by URL', () => {
+    const endpoint = {
+      url: 'http://127.0.0.1:1/v1/mcp/r/n',
+      token: 't',
+      serverName: 'geniro-run-1',
+    };
+    const gateway = [
+      {
+        serverName: 'geniro_linear',
+        url: 'http://127.0.0.1:1/v1/mcp/r/n/servers/geniro_linear',
+        token: 'g1',
+      },
+    ];
+    const allowedOf = (mcpAllowed: AgentMcpAllowedServer[]): unknown => {
+      const { spawn, captured } = fakeSpawn();
+      new ClaudeAdapter({ spawn, waitForMcpServers: false }).start(
+        {
+          prompt: 'go',
+          cwd: '/proj',
+          mcpAllowed,
+          mcpEndpoint: endpoint,
+          mcpGateway: gateway,
+        },
+        () => {},
+      );
+      const args = captured.args!;
+      return (
+        JSON.parse(args[args.indexOf('--settings') + 1]!) as {
+          allowedMcpServers: unknown;
+        }
+      ).allowedMcpServers;
+    };
+
+    expect(
+      allowedOf([{ name: 'linear', target: null, transport: null }]),
+    ).toEqual([
+      { serverName: 'geniro-run-1' },
+      { serverName: 'geniro_linear' },
+      { serverName: 'linear' },
+    ]);
+    expect(
+      allowedOf([
+        {
+          name: 'claude.ai Slack',
+          target: 'https://slack/mcp',
+          transport: 'http',
+        },
+      ]),
+    ).toEqual([
+      { serverName: 'geniro-run-1' },
+      { serverName: 'geniro_linear' },
+      { serverUrl: 'http://127.0.0.1:1/v1/mcp/r/n' },
+      { serverUrl: 'http://127.0.0.1:1/v1/mcp/r/n/servers/geniro_linear' },
+      { serverUrl: 'https://slack/mcp' },
+    ]);
+  });
+
+  it('writes no allow list for a turn that sets none, gateway servers or not', () => {
+    const { spawn, captured } = fakeSpawn();
+    new ClaudeAdapter({ spawn, waitForMcpServers: false }).start(
+      {
+        prompt: 'go',
+        cwd: '/proj',
+        mcpEndpoint: {
+          url: 'http://127.0.0.1:1/v1/mcp/r/n',
+          token: 't',
+          serverName: 'geniro-run-1',
+        },
+        mcpGateway: [
+          {
+            serverName: 'geniro_linear',
+            url: 'http://127.0.0.1:1/v1/mcp/r/n/servers/geniro_linear',
+            token: 'g1',
+          },
+        ],
+      },
+      () => {},
+    );
+    const args = captured.args!;
+
+    expect(
+      JSON.parse(args[args.indexOf('--settings') + 1]!),
+    ).not.toHaveProperty('allowedMcpServers');
+  });
+
   it('lets an empty allow list load geniro’s own server alone, and writes one list for the same set in any order', () => {
     const endpoint = {
       url: 'http://127.0.0.1:1/v1/mcp/r/n',
@@ -3811,6 +3896,344 @@ describe('ClaudeAdapter — fast mode', () => {
         () => {},
       ),
     ).not.toBeNull();
+  });
+});
+
+describe('ClaudeAdapter MCP sources (readMcpServerSources)', () => {
+  it('reads the top-level servers of the home .claude.json as user scope', async () => {
+    const home = tempDir('claude-mcp-sources-home-');
+    const file = join(home, '.claude.json');
+    writeFileSync(
+      file,
+      JSON.stringify({
+        mcpServers: {
+          linear: { type: 'http', url: 'https://mcp.linear.app/mcp' },
+        },
+      }),
+      'utf8',
+    );
+
+    const read = await new ClaudeAdapter({
+      homeDir: home,
+    }).readMcpServerSources({
+      configDir: null,
+      folders: [],
+    });
+
+    expect(read.unavailableReason).toBeNull();
+    expect(read.sources).toEqual([
+      {
+        scope: 'user',
+        folder: null,
+        name: 'linear',
+        definition: { type: 'http', url: 'https://mcp.linear.app/mcp' },
+        file,
+      },
+    ]);
+  });
+
+  it("reads a folder's local servers from its entry under projects", async () => {
+    const home = tempDir('claude-mcp-sources-home-');
+    const folder = tempDir('claude-mcp-sources-folder-');
+    const file = join(home, '.claude.json');
+    writeFileSync(
+      file,
+      JSON.stringify({
+        projects: { [folder]: { mcpServers: { db: { command: 'npx' } } } },
+      }),
+      'utf8',
+    );
+
+    const read = await new ClaudeAdapter({
+      homeDir: home,
+    }).readMcpServerSources({
+      configDir: null,
+      folders: [],
+    });
+
+    expect(read.sources).toEqual([
+      {
+        scope: 'local',
+        folder,
+        name: 'db',
+        definition: { command: 'npx' },
+        file,
+      },
+    ]);
+  });
+
+  it("reads the servers of the profile's own .claude.json, not the home one", async () => {
+    const home = tempDir('claude-mcp-sources-home-');
+    const profile = tempDir('claude-mcp-sources-profile-');
+    writeFileSync(
+      join(home, '.claude.json'),
+      JSON.stringify({ mcpServers: { linear: { command: 'linear-mcp' } } }),
+      'utf8',
+    );
+    writeFileSync(
+      join(profile, '.claude.json'),
+      JSON.stringify({ mcpServers: { billing: { command: 'billing-mcp' } } }),
+      'utf8',
+    );
+
+    const read = await new ClaudeAdapter({
+      homeDir: home,
+    }).readMcpServerSources({
+      configDir: profile,
+      folders: [],
+    });
+
+    expect(read.sources.map((source) => source.name)).toEqual(['billing']);
+    expect(read.sources[0]?.file).toBe(join(profile, '.claude.json'));
+  });
+
+  it("reads a folder's .mcp.json as project scope", async () => {
+    const home = tempDir('claude-mcp-sources-home-');
+    const folder = tempDir('claude-mcp-sources-folder-');
+    writeFileSync(
+      join(folder, '.mcp.json'),
+      JSON.stringify({
+        mcpServers: {
+          figma: { type: 'sse', url: 'https://mcp.example.com/sse' },
+        },
+      }),
+      'utf8',
+    );
+
+    const read = await new ClaudeAdapter({
+      homeDir: home,
+    }).readMcpServerSources({
+      configDir: null,
+      folders: [folder],
+    });
+
+    expect(read.sources).toEqual([
+      {
+        scope: 'project',
+        folder,
+        name: 'figma',
+        definition: { type: 'sse', url: 'https://mcp.example.com/sse' },
+        file: join(folder, '.mcp.json'),
+      },
+    ]);
+  });
+
+  it('lists a .claude.json that does not parse as unreadable and still reads each folder’s .mcp.json', async () => {
+    const home = tempDir('claude-mcp-sources-home-');
+    const folder = tempDir('claude-mcp-sources-folder-');
+    const file = join(home, '.claude.json');
+    writeFileSync(file, '{"mcpServers": {', 'utf8');
+    writeFileSync(
+      join(folder, '.mcp.json'),
+      JSON.stringify({ mcpServers: { db: { command: 'npx' } } }),
+      'utf8',
+    );
+
+    const read = await new ClaudeAdapter({
+      homeDir: home,
+    }).readMcpServerSources({ configDir: null, folders: [folder] });
+
+    expect(read.unreadable).toEqual([
+      { file, reason: expect.stringMatching(/^not valid JSON/) },
+    ]);
+    expect(read.sources.map((source) => source.name)).toEqual(['db']);
+  });
+
+  it('lists a folder’s .mcp.json that does not parse as unreadable', async () => {
+    const home = tempDir('claude-mcp-sources-home-');
+    const folder = tempDir('claude-mcp-sources-folder-');
+    writeFileSync(join(folder, '.mcp.json'), '[1, 2]', 'utf8');
+
+    const read = await new ClaudeAdapter({
+      homeDir: home,
+    }).readMcpServerSources({ configDir: null, folders: [folder] });
+
+    expect(read.unreadable).toEqual([
+      { file: join(folder, '.mcp.json'), reason: 'not a JSON object' },
+    ]);
+    expect(read.sources).toEqual([]);
+  });
+
+  it('marks a server the profile’s needs-auth record names as needing sign-in', async () => {
+    const home = tempDir('claude-mcp-sources-home-');
+    const profile = tempDir('claude-mcp-sources-profile-');
+    writeFileSync(
+      join(profile, '.claude.json'),
+      JSON.stringify({
+        mcpServers: {
+          notion: { type: 'http', url: 'https://mcp.notion.com/mcp' },
+          docs: { type: 'http', url: 'https://docs.example.com/mcp' },
+        },
+      }),
+      'utf8',
+    );
+    writeFileSync(
+      join(profile, 'mcp-needs-auth-cache.json'),
+      JSON.stringify({ notion: { timestamp: 1 } }),
+      'utf8',
+    );
+
+    const read = await new ClaudeAdapter({
+      homeDir: home,
+    }).readMcpServerSources({ configDir: profile, folders: [] });
+
+    expect(
+      Object.fromEntries(
+        read.sources.map((source) => [
+          source.name,
+          source.needsSignIn ?? false,
+        ]),
+      ),
+    ).toEqual({ notion: true, docs: false });
+  });
+
+  it('never writes the files it reads', async () => {
+    const home = tempDir('claude-mcp-sources-home-');
+    const folder = tempDir('claude-mcp-sources-folder-');
+    const homeFile = join(home, '.claude.json');
+    const projectFile = join(folder, '.mcp.json');
+    writeFileSync(
+      homeFile,
+      JSON.stringify({ mcpServers: { linear: { command: 'linear-mcp' } } }),
+      'utf8',
+    );
+    writeFileSync(
+      projectFile,
+      JSON.stringify({ mcpServers: { db: { command: 'npx' } } }),
+      'utf8',
+    );
+    const before = [
+      readFileSync(homeFile, 'utf8'),
+      readFileSync(projectFile, 'utf8'),
+    ];
+    const homeEntries = readdirSync(home).sort();
+
+    await new ClaudeAdapter({ homeDir: home }).readMcpServerSources({
+      configDir: null,
+      folders: [folder],
+    });
+
+    expect([
+      readFileSync(homeFile, 'utf8'),
+      readFileSync(projectFile, 'utf8'),
+    ]).toEqual(before);
+    expect(readdirSync(home).sort()).toEqual(homeEntries);
+  });
+
+  /** A home dir whose profile installs each plugin in its folder and switches it on or off. */
+  function pluginHome(
+    plugins: Record<string, { enabled: boolean; root: string }>,
+  ): string {
+    const home = tempDir('claude-mcp-sources-home-');
+    const profile = join(home, '.claude');
+    mkdirSync(join(profile, 'plugins'), { recursive: true });
+    writeFileSync(
+      join(profile, 'settings.json'),
+      JSON.stringify({
+        enabledPlugins: Object.fromEntries(
+          Object.entries(plugins).map(([key, plugin]) => [key, plugin.enabled]),
+        ),
+      }),
+      'utf8',
+    );
+    writeFileSync(
+      join(profile, 'plugins', 'installed_plugins.json'),
+      JSON.stringify({
+        version: 2,
+        plugins: Object.fromEntries(
+          Object.entries(plugins).map(([key, plugin]) => [
+            key,
+            [{ scope: 'user', installPath: plugin.root }],
+          ]),
+        ),
+      }),
+      'utf8',
+    );
+    return home;
+  }
+
+  it("reads an enabled plugin's servers as plugin:<plugin>:<server>, with its install folder as the plugin root", async () => {
+    const root = tempDir('claude-mcp-sources-plugin-');
+    const home = pluginHome({ 'github@market': { enabled: true, root } });
+    writeFileSync(
+      join(root, '.mcp.json'),
+      JSON.stringify({
+        mcpServers: {
+          github: {
+            command: '${CLAUDE_PLUGIN_ROOT}/bin/github-mcp',
+            args: ['--config', '${CLAUDE_PLUGIN_ROOT}/config.json'],
+          },
+        },
+      }),
+      'utf8',
+    );
+
+    const read = await new ClaudeAdapter({
+      homeDir: home,
+    }).readMcpServerSources({ configDir: null, folders: [] });
+
+    expect(read.unreadable).toEqual([]);
+    expect(read.sources).toEqual([
+      {
+        scope: 'plugin',
+        folder: null,
+        name: 'plugin:github:github',
+        definition: {
+          command: `${root}/bin/github-mcp`,
+          args: ['--config', `${root}/config.json`],
+        },
+        file: join(root, '.mcp.json'),
+      },
+    ]);
+  });
+
+  it('reads a flat .mcp.json of an enabled plugin and nothing from a plugin switched off', async () => {
+    const on = tempDir('claude-mcp-sources-plugin-');
+    const off = tempDir('claude-mcp-sources-plugin-');
+    const home = pluginHome({
+      'playwright@market': { enabled: true, root: on },
+      'linear@market': { enabled: false, root: off },
+    });
+    writeFileSync(
+      join(on, '.mcp.json'),
+      JSON.stringify({
+        playwright: { command: 'npx', args: ['@playwright/mcp'] },
+      }),
+      'utf8',
+    );
+    writeFileSync(
+      join(off, '.mcp.json'),
+      JSON.stringify({
+        linear: { type: 'http', url: 'https://mcp.linear.app/mcp' },
+      }),
+      'utf8',
+    );
+
+    const read = await new ClaudeAdapter({
+      homeDir: home,
+    }).readMcpServerSources({ configDir: null, folders: [] });
+
+    expect(read.sources.map((source) => source.name)).toEqual([
+      'plugin:playwright:playwright',
+    ]);
+  });
+
+  it('lists a plugin .mcp.json that does not parse as unreadable', async () => {
+    const root = tempDir('claude-mcp-sources-plugin-');
+    const home = pluginHome({ 'github@market': { enabled: true, root } });
+    writeFileSync(join(root, '.mcp.json'), '{"mcpServers": {', 'utf8');
+
+    const read = await new ClaudeAdapter({
+      homeDir: home,
+    }).readMcpServerSources({ configDir: null, folders: [] });
+
+    expect(read.unreadable).toEqual([
+      {
+        file: join(root, '.mcp.json'),
+        reason: expect.stringMatching(/^not valid JSON/),
+      },
+    ]);
+    expect(read.sources).toEqual([]);
   });
 });
 

@@ -15,6 +15,7 @@ import {
   KnowledgeApi,
   LabelInstructionsApi,
   LessonsApi,
+  McpRegistryApi,
   MemoriesApi,
   type Middleware,
   PluginsApi,
@@ -310,6 +311,8 @@ export interface DaemonApis {
   knowledge: KnowledgeApi;
   /** The user's plugins and their blocks in a thread's right panel (`/v1/plugins`). */
   plugins: PluginsApi;
+  /** The MCP server registry Geniro keeps for every agent (`/v1/mcp-registry`). */
+  mcpRegistry: McpRegistryApi;
   /** Search by meaning's status and index (`/v1/embeddings`); its writes are desktop only. */
   embeddings: EmbeddingsApi;
   /** Lessons reflections and the user's save or reject of their lessons (`/v1/lessons`). */
@@ -381,6 +384,7 @@ export function createDaemonApis(handle: DaemonHandle): DaemonApis {
     memories: new MemoriesApi(config),
     knowledge: new KnowledgeApi(config),
     plugins: new PluginsApi(config),
+    mcpRegistry: new McpRegistryApi(config),
     embeddings: new EmbeddingsApi(config),
     lessons: new LessonsApi(config),
     storage: new StorageApi(config),

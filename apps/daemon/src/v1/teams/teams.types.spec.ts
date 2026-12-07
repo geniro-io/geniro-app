@@ -133,6 +133,60 @@ describe('member text that reaches a CLI refuses a NUL', () => {
 });
 
 /**
+ * `mcpRegistryDisabled` — the Geniro registry servers a member (or a pool
+ * member) runs WITHOUT, by registry id. Beside `mcpDisabled`, with the
+ * registry's own bounds.
+ */
+describe('TeamMember.mcpRegistryDisabled', () => {
+  const parseWith = (
+    mcpRegistryDisabled: unknown,
+    where: 'member' | 'pool' = 'member',
+  ): ReturnType<typeof TeamSchema.safeParse> =>
+    parse({
+      members: [
+        worker(
+          where === 'member'
+            ? { mcpRegistryDisabled }
+            : { pool: [{ agent: 'codex', mcpRegistryDisabled }] },
+        ),
+      ],
+    });
+
+  it('accepts registry ids on a member and on a pool member', () => {
+    expect(parseWith(['global/codegraph', 'project/p-1/linear']).success).toBe(
+      true,
+    );
+    expect(parseWith(['global/notes'], 'pool').success).toBe(true);
+  });
+
+  it.each(['member', 'pool'] as const)(
+    'refuses an empty id or a control character on a %s',
+    (where) => {
+      expect(parseWith([''], where).success).toBe(false);
+      const tabbed = parseWith(['global/code\tgraph'], where);
+      expect(tabbed.success).toBe(false);
+      expect(JSON.stringify(tabbed.error?.issues)).toContain(
+        'control characters',
+      );
+    },
+  );
+
+  it('bounds the list at 500 ids and each id at 128 characters', () => {
+    expect(parseWith(['g/'.padEnd(128, 'x')]).success).toBe(true);
+    expect(parseWith(['g/'.padEnd(129, 'x')]).success).toBe(false);
+    const ids = (count: number) =>
+      Array.from({ length: count }, (_, i) => `global/s${i}`);
+    expect(parseWith(ids(500)).success).toBe(true);
+    expect(parseWith(ids(501)).success).toBe(false);
+  });
+
+  it('refuses what is not a list of strings', () => {
+    expect(parseWith('global/notes').success).toBe(false);
+    expect(parseWith([42]).success).toBe(false);
+  });
+});
+
+/**
  * `mcpDisabled` — the servers a member (or a pool member) runs WITHOUT. Each
  * name reaches a CLI as argv, a config key or a JSON file, so it refuses every
  * control character; the list and each name are bounded. TWIN:

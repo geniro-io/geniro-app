@@ -1,0 +1,105 @@
+import { ErrorCode, McpError } from '@modelcontextprotocol/sdk/types.js';
+
+/** The operating system's error under a failed connection. */
+interface SystemError {
+  code: string;
+  address?: string;
+  port?: number;
+  hostname?: string;
+  path?: string;
+}
+
+const WORDS: Readonly<Record<string, string>> = {
+  ECONNREFUSED: 'Connection refused',
+  ECONNRESET: 'Connection reset',
+  EPIPE: 'Connection reset',
+  ETIMEDOUT: 'Timed out connecting',
+  UND_ERR_CONNECT_TIMEOUT: 'Timed out connecting',
+  ENOTFOUND: 'Address not found',
+  EAI_AGAIN: 'Address not found',
+  EHOSTUNREACH: 'Host unreachable',
+  ENETUNREACH: 'Network unreachable',
+  ENOENT: 'Command not found',
+  EACCES: 'Permission denied',
+};
+
+/** Node's system codes, undici's and the TLS layer's certificate ones. */
+const SYSTEM_CODE = /^(E[A-Z]|UND_ERR_)|CERT|SIGNATURE/;
+
+const MAX_DEPTH = 6;
+const MAX_TEXT = 300;
+
+/**
+ * The system error a failed connection rests on — the error itself, one of its
+ * causes, or one of an aggregate's errors — or null when the server was not
+ * the problem's source at the network's level.
+ */
+export function systemErrorOf(error: unknown, depth = 0): SystemError | null {
+  if (depth > MAX_DEPTH || typeof error !== 'object' || error === null) {
+    return null;
+  }
+  const record = error as Record<string, unknown>;
+  if (typeof record.code === 'string' && SYSTEM_CODE.test(record.code)) {
+    return {
+      code: record.code,
+      address: typeof record.address === 'string' ? record.address : undefined,
+      port: typeof record.port === 'number' ? record.port : undefined,
+      hostname:
+        typeof record.hostname === 'string' ? record.hostname : undefined,
+      path: typeof record.path === 'string' ? record.path : undefined,
+    };
+  }
+  if (Array.isArray(record.errors)) {
+    for (const inner of record.errors) {
+      const found = systemErrorOf(inner, depth + 1);
+      if (found !== null) {
+        return found;
+      }
+    }
+  }
+  return systemErrorOf(record.cause, depth + 1);
+}
+
+/**
+ * Why a server could not be reached, in a person's words: `Connection refused —
+ * 127.0.0.1:48939`, `Address not found — mcp.example.com`. An error the
+ * words do not cover keeps its own message.
+ */
+export function connectionProblem(error: unknown): string {
+  if (error instanceof McpError) {
+    if (error.code === Number(ErrorCode.ConnectionClosed)) {
+      return 'Connection closed';
+    }
+    if (error.code === Number(ErrorCode.RequestTimeout)) {
+      return 'No answer in time';
+    }
+  }
+  const system = systemErrorOf(error);
+  if (system !== null) {
+    return worded(system.code, placeOf(system));
+  }
+  const text = error instanceof Error ? error.message : String(error);
+  const named = /\b(E[A-Z]{3,}|UND_ERR_[A-Z_]+)\b(?:\s+(\S+))?/.exec(text);
+  if (named !== null && WORDS[named[1]!] !== undefined) {
+    return worded(named[1]!, named[2] ?? null);
+  }
+  return text.length > MAX_TEXT ? `${text.slice(0, MAX_TEXT)}…` : text;
+}
+
+function placeOf(system: SystemError): string | null {
+  if (system.address !== undefined) {
+    return system.port === undefined
+      ? system.address
+      : `${system.address}:${system.port}`;
+  }
+  return system.hostname ?? system.path ?? null;
+}
+
+function worded(code: string, place: string | null): string {
+  const words =
+    WORDS[code] ??
+    (/CERT|SIGNATURE/.test(code)
+      ? 'Certificate not trusted'
+      : `Connection failed (${code})`);
+  return place === null ? words : `${words} — ${place}`;
+}

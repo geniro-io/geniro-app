@@ -294,6 +294,7 @@ export function Dialog({
           <div
             className={cn(
               'min-h-0 flex-1 overflow-y-auto break-words',
+              !fullScreen && 'rounded-b-dialog',
               !fullScreen &&
                 !flush &&
                 'px-[16px] pt-[12px] pb-[14px] text-[13px] leading-[1.5]',

@@ -105,6 +105,13 @@ export function effectiveMemberOf(
       delete out.mcpDisabled;
     }
   }
+  if (own?.mcpRegistryDisabled !== undefined) {
+    if (own.mcpRegistryDisabled.length > 0) {
+      out.mcpRegistryDisabled = own.mcpRegistryDisabled;
+    } else {
+      delete out.mcpRegistryDisabled;
+    }
+  }
   if (own?.mcpAllowed === null) {
     delete out.mcpAllowed;
   } else if (own?.mcpAllowed !== undefined) {
@@ -231,6 +238,7 @@ export function withTeamSettings(
     delete next.settings;
     delete next.pool;
     delete next.mcpDisabled;
+    delete next.mcpRegistryDisabled;
     delete next.mcpAllowed;
     return next;
   });
@@ -242,12 +250,30 @@ export function withMemberMcpDisabled(
   memberId: string,
   disabled: string[] | undefined,
 ): TeamOverlay {
+  return withMemberSwitches(overlay, memberId, 'mcpDisabled', disabled);
+}
+
+/** `disabled` undefined goes back to the team's Geniro switches; `[]` runs every Geniro server. */
+export function withMemberMcpRegistryDisabled(
+  overlay: TeamOverlay,
+  memberId: string,
+  disabled: string[] | undefined,
+): TeamOverlay {
+  return withMemberSwitches(overlay, memberId, 'mcpRegistryDisabled', disabled);
+}
+
+function withMemberSwitches(
+  overlay: TeamOverlay,
+  memberId: string,
+  field: 'mcpDisabled' | 'mcpRegistryDisabled',
+  disabled: string[] | undefined,
+): TeamOverlay {
   return withOwn(overlay, memberId, (own) => {
     const next = { ...own };
     if (disabled === undefined) {
-      delete next.mcpDisabled;
+      delete next[field];
     } else {
-      next.mcpDisabled = disabled;
+      next[field] = disabled;
     }
     return next;
   });
@@ -316,6 +342,7 @@ export function memberOverlayBadges(
       Object.keys(own?.settings ?? {}).length +
       (own?.pool === undefined ? 0 : 1) +
       (own?.mcpDisabled === undefined ? 0 : 1) +
+      (own?.mcpRegistryDisabled === undefined ? 0 : 1) +
       (own?.mcpAllowed === undefined ? 0 : 1),
     notes: (own?.extraInstructions ?? '').trim() !== '',
   };

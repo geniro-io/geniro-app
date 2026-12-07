@@ -127,6 +127,8 @@ import { ItemCallIndexService } from './services/item-call-index.service';
 import { ItemSeqAllocator } from './services/item-seq.allocator';
 import { KnowledgeItemsService } from './services/knowledge-items.service';
 import { LocalImageService } from './services/local-image.service';
+import { McpGatewayDirectory } from './services/mcp-gateway-directory';
+import { McpGatewayGrants } from './services/mcp-gateway-grants';
 import { McpHarvestStore } from './services/mcp-harvest.store';
 import { MemoryCheckService } from './services/memory-check.service';
 import { MemoryImportService } from './services/memory-import.service';
@@ -329,6 +331,8 @@ import { defaultSpawn } from './utils/spawn-cli';
     PluginProposalBroker,
     ResourceCardBroker,
     ResourceCardService,
+    McpGatewayDirectory,
+    McpGatewayGrants,
     CardReportsService,
     ProjectChatBroker,
     CommandCenterBroker,
@@ -787,6 +791,8 @@ import { defaultSpawn } from './utils/spawn-cli';
     PluginProposalBroker,
     ResourceCardBroker,
     ResourceCardService,
+    McpGatewayDirectory,
+    McpGatewayGrants,
     CardReportsService,
     ComparisonBroker,
     MetricsBroker,

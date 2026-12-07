@@ -1,0 +1,704 @@
+import { mkdirSync, writeFileSync } from 'node:fs';
+
+import { NotFoundException } from '@packages/common';
+import { afterEach, describe, expect, it } from 'vitest';
+
+import type { RuntimeInfo } from '../../../auth/runtime';
+import {
+  type FakeKeychain,
+  fakeKeychain,
+} from '../../agents/__tests__/fake-keychain';
+import { tempDir } from '../../agents/__tests__/temp-dir';
+import type { AgentSessionRegistry } from '../../agents/services/agent-session.registry';
+import type { ProjectsService } from '../../projects/services/projects.service';
+import { startFakeOAuthServer } from '../__tests__/fake-oauth-server';
+import {
+  freePort,
+  type LoopbackMcpOffers,
+  type LoopbackMcpServer,
+  startLoopbackMcpServer,
+} from '../__tests__/loopback-mcp-server';
+import {
+  putServer,
+  rewriteServer,
+  tempListsStore,
+} from '../__tests__/mcp-registry-fixtures';
+import type { McpRegistryChangedEvent } from '../mcp-registry.types';
+import { McpClientPool } from './mcp-client-pool.service';
+import { McpOAuthService } from './mcp-oauth.service';
+import { McpRegistryEventBus } from './mcp-registry-events.bus';
+import { McpSecretsService } from './mcp-secrets.service';
+import type { McpServerListsStore } from './mcp-server-lists.store';
+import { McpServerProcesses } from './mcp-server-processes.service';
+import { McpServerRuntime, switchesCliOff } from './mcp-server-runtime.service';
+import { mcpServerId, McpServerStoreService } from './mcp-server-store.service';
+
+interface Harness {
+  store: McpServerStoreService;
+  secrets: McpSecretsService;
+  keychain: FakeKeychain;
+  events: McpRegistryEventBus;
+  runtime: McpServerRuntime;
+  lists: McpServerListsStore;
+  listsDir: string;
+  projects: ProjectsService;
+}
+
+const servers: LoopbackMcpServer[] = [];
+const runtimes: McpServerRuntime[] = [];
+const pools: McpClientPool[] = [];
+
+afterEach(async () => {
+  for (const runtime of runtimes.splice(0)) {
+    runtime.onModuleDestroy();
+  }
+  for (const pool of pools.splice(0)) {
+    pool.onApplicationShutdown();
+  }
+  await Promise.all(servers.splice(0).map((server) => server.close()));
+});
+
+async function serve(
+  offers: LoopbackMcpOffers = {},
+): Promise<LoopbackMcpServer> {
+  const server = await startLoopbackMcpServer(offers);
+  servers.push(server);
+  return server;
+}
+
+/** The runtime over a real store, Keychain-backed secrets and a real client pool, started as Nest starts it. */
+function harness(folders: Record<string, string> = {}): Harness {
+  const projects = {
+    get: (id: string) =>
+      id in folders
+        ? Promise.resolve({ id, folder: folders[id] })
+        : Promise.reject(
+            new NotFoundException('PROJECT_NOT_FOUND', `No project ${id}`),
+          ),
+  } as unknown as ProjectsService;
+  const events = new McpRegistryEventBus();
+  const store = new McpServerStoreService(
+    { root: tempDir('mcp-runtime-root-') },
+    events,
+  );
+  const keychain = fakeKeychain();
+  const secrets = new McpSecretsService(keychain.run);
+  const listsDir = tempDir('mcp-lists-');
+  const lists = tempListsStore(listsDir);
+  const runtime = startRuntime(store, secrets, projects, events, lists);
+  return {
+    store,
+    secrets,
+    keychain,
+    events,
+    runtime,
+    lists,
+    listsDir,
+    projects,
+  };
+}
+
+function startRuntime(
+  store: McpServerStoreService,
+  secrets: McpSecretsService,
+  projects: ProjectsService,
+  events: McpRegistryEventBus,
+  lists: McpServerListsStore,
+): McpServerRuntime {
+  const pool = new McpClientPool(
+    new McpServerProcesses(),
+    { idleMinutes: 60 } as AgentSessionRegistry,
+    { version: 'test' } as RuntimeInfo,
+  );
+  pools.push(pool);
+  const runtime = new McpServerRuntime(
+    store,
+    secrets,
+    pool,
+    projects,
+    events,
+    new McpOAuthService(store, secrets, events, {
+      port: 47615,
+    } as RuntimeInfo),
+    lists,
+  );
+  runtime.onModuleInit();
+  runtimes.push(runtime);
+  return runtime;
+}
+
+/** The same profile after the app is quit and opened again: what is on disk, nothing in memory. */
+async function relaunch(h: Harness): Promise<Harness> {
+  await h.lists.flushed();
+  const lists = tempListsStore(h.listsDir);
+  return {
+    ...h,
+    lists,
+    runtime: startRuntime(h.store, h.secrets, h.projects, h.events, lists),
+  };
+}
+
+async function stateOf(h: Harness, projectId: string | null, name: string) {
+  return h.runtime.stateOf(
+    projectId,
+    await h.store.files(projectId).getOrThrow(name),
+  );
+}
+
+const URL_A = 'https://mcp.notion.com/mcp';
+
+describe('McpServerRuntime.stateOf', () => {
+  it('reports invalid for a file that no longer reads', async () => {
+    const h = harness();
+    mkdirSync(h.store.files(null).dir, { recursive: true });
+    writeFileSync(h.store.files(null).pathOf('broken'), 'enabled: [', 'utf8');
+
+    expect(await stateOf(h, null, 'broken')).toMatchObject({
+      status: 'invalid',
+      detail: expect.any(String),
+    });
+  });
+
+  it('reports disabled for a server switched off, whatever else it lacks', async () => {
+    const h = harness();
+    await putServer(h.store, null, 'off', {
+      kind: 'remote',
+      url: URL_A,
+      enabled: false,
+    });
+
+    expect(await stateOf(h, null, 'off')).toMatchObject({ status: 'disabled' });
+  });
+
+  it('reports not_approved for a server never approved, and for one edited since its approval', async () => {
+    const h = harness();
+    await putServer(
+      h.store,
+      null,
+      'new',
+      { kind: 'remote', url: URL_A },
+      false,
+    );
+    await putServer(h.store, null, 'edited', { kind: 'remote', url: URL_A });
+    await rewriteServer(
+      h.store,
+      null,
+      'edited',
+      {
+        kind: 'remote',
+        url: 'https://mcp.linear.app/mcp',
+      },
+      false,
+    );
+
+    expect(await stateOf(h, null, 'new')).toMatchObject({
+      status: 'not_approved',
+      detail: 'Not approved yet — Geniro runs nothing until you review it',
+    });
+    expect(await stateOf(h, null, 'edited')).toMatchObject({
+      status: 'not_approved',
+      detail:
+        'Changed since you approved it — Geniro runs nothing until you review it',
+    });
+  });
+
+  it('reports keys_missing, with how many keys the Keychain lacks and which', async () => {
+    const h = harness();
+    await putServer(h.store, null, 'one', {
+      kind: 'remote',
+      url: URL_A,
+      headers: { Authorization: { secret: true } },
+    });
+    await putServer(h.store, null, 'two', {
+      kind: 'remote',
+      url: URL_A,
+      headers: {
+        Authorization: { secret: true },
+        'X-Api-Key': { secret: true },
+      },
+    });
+
+    expect(await stateOf(h, null, 'one')).toMatchObject({
+      status: 'keys_missing',
+      secretsMissing: ['Authorization'],
+      detail: '1 key is not in the Keychain',
+    });
+    expect(await stateOf(h, null, 'two')).toMatchObject({
+      status: 'keys_missing',
+      secretsMissing: ['Authorization', 'X-Api-Key'],
+      detail: '2 keys are not in the Keychain',
+    });
+  });
+
+  it('reports needs_sign_in for an OAuth server', async () => {
+    const h = harness();
+    await putServer(h.store, null, 'oauth', {
+      kind: 'remote',
+      url: URL_A,
+      auth: 'oauth',
+    });
+
+    expect(await stateOf(h, null, 'oauth')).toMatchObject({
+      status: 'needs_sign_in',
+    });
+  });
+
+  it('says plainly that the server rejected its key, with no sign-in to offer', async () => {
+    const h = harness();
+    const guarded = await startFakeOAuthServer();
+    try {
+      await putServer(h.store, null, 'keyed', {
+        kind: 'remote',
+        url: guarded.mcpUrl,
+        transport: 'streamable-http',
+        auth: 'key',
+        headers: { Authorization: { secret: true } },
+      });
+      await h.secrets.putSecrets(mcpServerId(null, 'keyed'), {
+        headers: { Authorization: 'Bearer wrong' },
+      });
+
+      await h.runtime.check(null, 'keyed');
+
+      expect(await stateOf(h, null, 'keyed')).toMatchObject({
+        status: 'needs_sign_in',
+        detail: 'The server rejected its key. Replace it in Details.',
+      });
+    } finally {
+      await guarded.close();
+    }
+  });
+
+  it('reports not_checked for an approved server nothing has reached yet', async () => {
+    const h = harness();
+    await putServer(h.store, null, 'fresh', { kind: 'remote', url: URL_A });
+
+    expect(await stateOf(h, null, 'fresh')).toMatchObject({
+      status: 'not_checked',
+      outcome: null,
+      inventory: null,
+    });
+  });
+
+  it('reports ready once a check reached the server, and failed with its reason when it did not', async () => {
+    const h = harness();
+    const live = await serve({ tools: ['echo'] });
+    await putServer(h.store, null, 'live', {
+      kind: 'remote',
+      url: live.url,
+      transport: 'streamable-http',
+    });
+    await putServer(h.store, null, 'dead', {
+      kind: 'remote',
+      url: `http://127.0.0.1:${await freePort()}/mcp`,
+      transport: 'streamable-http',
+    });
+
+    await h.runtime.check(null, 'live');
+    await h.runtime.check(null, 'dead');
+
+    expect(await stateOf(h, null, 'live')).toMatchObject({
+      status: 'ready',
+      detail: null,
+    });
+    const dead = await stateOf(h, null, 'dead');
+    expect(dead).toMatchObject({ status: 'failed' });
+    expect(dead.detail).toMatch(/\S/);
+  });
+
+  it('ties an outcome to the file it was reached with: an edit starts the server over', async () => {
+    const h = harness();
+    const live = await serve({ tools: ['echo'] });
+    const file = {
+      kind: 'remote',
+      url: live.url,
+      transport: 'streamable-http',
+      headers: { 'X-Trace': 'a' },
+    };
+    await putServer(h.store, null, 'traced', file);
+    await h.runtime.check(null, 'traced');
+    expect(await stateOf(h, null, 'traced')).toMatchObject({ status: 'ready' });
+
+    await rewriteServer(h.store, null, 'traced', {
+      ...file,
+      headers: { 'X-Trace': 'b' },
+    });
+
+    expect(await stateOf(h, null, 'traced')).toMatchObject({
+      status: 'not_checked',
+      inventory: null,
+    });
+  });
+
+  it('ties an outcome to the Keychain values too: a changed secret starts the server over', async () => {
+    const h = harness();
+    const live = await serve({ tools: ['echo'] });
+    await putServer(h.store, null, 'keyed', {
+      kind: 'remote',
+      url: live.url,
+      transport: 'streamable-http',
+      headers: { Authorization: { secret: true } },
+    });
+    const id = mcpServerId(null, 'keyed');
+    await h.secrets.putSecrets(id, {
+      headers: { Authorization: 'Bearer one' },
+    });
+    await h.runtime.check(null, 'keyed');
+    expect(await stateOf(h, null, 'keyed')).toMatchObject({ status: 'ready' });
+
+    await h.secrets.putSecrets(id, {
+      headers: { Authorization: 'Bearer two' },
+    });
+    h.events.publish({ scope: 'global', reason: 'changed' });
+
+    expect(await stateOf(h, null, 'keyed')).toMatchObject({
+      status: 'not_checked',
+    });
+  });
+});
+
+describe('McpServerRuntime.launch', () => {
+  it("merges a remote server's plain headers with the Keychain's secret ones", async () => {
+    const h = harness();
+    await putServer(h.store, null, 'notion', {
+      kind: 'remote',
+      url: URL_A,
+      transport: 'streamable-http',
+      headers: { 'X-Plain': 'plain-1', Authorization: { secret: true } },
+    });
+    await h.secrets.putSecrets(mcpServerId(null, 'notion'), {
+      headers: { Authorization: 'Bearer sec-1' },
+    });
+
+    const launch = await h.runtime.launch(null, 'notion', '/work/app');
+
+    expect(launch.id).toBe('global/notion');
+    expect(launch.remote).toEqual({
+      url: URL_A,
+      transport: 'streamable-http',
+      headers: { 'X-Plain': 'plain-1', Authorization: 'Bearer sec-1' },
+    });
+  });
+
+  it("merges a command server's env the same way, and runs it in the folder it is given", async () => {
+    const h = harness();
+    await putServer(h.store, null, 'db', {
+      kind: 'command',
+      command: 'node',
+      args: ['db.js'],
+      env: { LOG_LEVEL: 'debug', TOKEN: { secret: true } },
+    });
+    await h.secrets.putSecrets(mcpServerId(null, 'db'), {
+      env: { TOKEN: 'tok-1' },
+    });
+
+    expect(await h.runtime.launch(null, 'db', '/work/app')).toMatchObject({
+      command: {
+        id: 'global/db',
+        command: 'node',
+        args: ['db.js'],
+        env: { LOG_LEVEL: 'debug', TOKEN: 'tok-1' },
+        folder: '/work/app',
+      },
+    });
+  });
+
+  it('refuses a server that is not ready, and a name not in the list', async () => {
+    const h = harness();
+    await putServer(h.store, null, 'off', {
+      kind: 'remote',
+      url: URL_A,
+      enabled: false,
+    });
+    await putServer(
+      h.store,
+      null,
+      'draft',
+      { kind: 'remote', url: URL_A },
+      false,
+    );
+    await putServer(h.store, null, 'keyed', {
+      kind: 'remote',
+      url: URL_A,
+      headers: { Authorization: { secret: true } },
+    });
+
+    await expect(h.runtime.launch(null, 'off', '/')).rejects.toMatchObject({
+      errorCode: 'MCP_SERVER_NOT_READY',
+    });
+    await expect(h.runtime.launch(null, 'draft', '/')).rejects.toMatchObject({
+      errorCode: 'MCP_SERVER_NOT_READY',
+    });
+    await expect(h.runtime.launch(null, 'keyed', '/')).rejects.toMatchObject({
+      errorCode: 'MCP_SERVER_NOT_READY',
+    });
+    await expect(h.runtime.launch(null, 'ghost', '/')).rejects.toMatchObject({
+      errorCode: 'MCP_SERVER_NOT_FOUND',
+    });
+  });
+});
+
+describe('McpServerRuntime.check', () => {
+  it('stores the counts of what the server offers, and when it was reached', async () => {
+    const h = harness();
+    const offers = { tools: ['echo', 'add'], prompts: ['greet'] } as const;
+    const live = await serve(offers);
+    await putServer(h.store, null, 'counted', {
+      kind: 'remote',
+      url: live.url,
+      transport: 'streamable-http',
+    });
+
+    await h.runtime.check(null, 'counted');
+
+    const stored = await h.store.files(null).getOrThrow('counted');
+    const state = await h.runtime.stateOf(null, stored);
+    expect(state.status).toBe('ready');
+    expect(h.runtime.rowFields(state, stored.value)).toMatchObject({
+      status: 'ready',
+      toolCount: 2,
+      promptCount: 1,
+      resourceCount: 0,
+      cliCopyOff: false,
+      lastCheckedAt: expect.any(String),
+    });
+  });
+
+  it('says the CLI copy is off only while one moved copy is not kept on', async () => {
+    const h = harness();
+    const live = await serve({ tools: ['echo'] });
+    const from = {
+      cli: 'claude' as const,
+      profile: null,
+      scope: 'user' as const,
+      name: 'moved',
+    };
+    await putServer(h.store, null, 'moved', {
+      kind: 'remote',
+      url: live.url,
+      transport: 'streamable-http',
+      movedFrom: [{ ...from, on: true }],
+    });
+    await h.runtime.check(null, 'moved');
+    const kept = await h.store.files(null).getOrThrow('moved');
+    expect(
+      h.runtime.rowFields(await h.runtime.stateOf(null, kept), kept.value),
+    ).toMatchObject({ cliCopyOff: false });
+
+    const off = { ...kept.value!, movedFrom: [from] };
+    expect(
+      h.runtime.rowFields(await h.runtime.stateOf(null, kept), off),
+    ).toMatchObject({ cliCopyOff: true });
+  });
+
+  it('announces the check to the scope of the server: global, or its project', async () => {
+    const h = harness({ 'p-1': tempDir('mcp-runtime-project-') });
+    const live = await serve({ tools: ['echo'] });
+    const file = {
+      kind: 'remote',
+      url: live.url,
+      transport: 'streamable-http',
+    };
+    await putServer(h.store, null, 'global-one', file);
+    await putServer(h.store, 'p-1', 'project-one', file);
+    const seen: McpRegistryChangedEvent[] = [];
+    h.events.allChanges().subscribe((event) => seen.push(event));
+
+    await h.runtime.check(null, 'global-one');
+    await h.runtime.check('p-1', 'project-one');
+
+    expect(seen).toContainEqual({ scope: 'global', reason: 'checked' });
+    expect(seen).toContainEqual({ scope: 'p-1', reason: 'checked' });
+  });
+
+  it('ends a server that cannot be reached as failed, with its reason, and counts nothing', async () => {
+    const h = harness();
+    await putServer(h.store, null, 'unreachable', {
+      kind: 'remote',
+      url: `http://127.0.0.1:${await freePort()}/mcp`,
+      transport: 'streamable-http',
+    });
+
+    await expect(h.runtime.check(null, 'unreachable')).resolves.toBeUndefined();
+
+    const stored = await h.store.files(null).getOrThrow('unreachable');
+    const state = await h.runtime.stateOf(null, stored);
+    expect(state).toMatchObject({ status: 'failed', inventory: null });
+    expect(state.detail).toMatch(/\S/);
+    expect(h.runtime.rowFields(state, stored.value)).toMatchObject({
+      toolCount: null,
+      promptCount: null,
+      resourceCount: null,
+      lastCheckedAt: expect.any(String),
+    });
+  });
+});
+
+describe('McpServerRuntime.check — after a server stops answering', () => {
+  it('shows no counts once a later check fails, rather than the old ones as current', async () => {
+    const h = harness();
+    const port = await freePort();
+    const live = await serve({ tools: ['echo', 'add'], port });
+    await putServer(h.store, null, 'flaky', {
+      kind: 'remote',
+      url: live.url,
+      transport: 'streamable-http',
+    });
+    await h.runtime.check(null, 'flaky');
+    await live.close();
+    servers.splice(servers.indexOf(live), 1);
+
+    await h.runtime.check(null, 'flaky');
+
+    const stored = await h.store.files(null).getOrThrow('flaky');
+    const state = await h.runtime.stateOf(null, stored);
+    expect(state).toMatchObject({ status: 'failed', inventory: null });
+    expect(state.detail).toBe(`Connection refused — 127.0.0.1:${port}`);
+    expect(h.runtime.rowFields(state, stored.value)).toMatchObject({
+      toolCount: null,
+      promptCount: null,
+      resourceCount: null,
+    });
+  });
+
+  it('joins a check already under way, and tells when it has ended', async () => {
+    const h = harness();
+    const live = await serve({ tools: ['echo'] });
+    await putServer(h.store, null, 'joined', {
+      kind: 'remote',
+      url: live.url,
+      transport: 'streamable-http',
+    });
+
+    const first = h.runtime.check(null, 'joined');
+    const second = h.runtime.check(null, 'joined');
+    await h.runtime.checkEnded(mcpServerId(null, 'joined'));
+
+    expect(second).toBe(first);
+    expect(await stateOf(h, null, 'joined')).toMatchObject({
+      status: 'ready',
+    });
+    expect(live.initializes()).toBe(1);
+  });
+});
+
+describe('McpServerRuntime.forget', () => {
+  it('drops what a check found of a server, so it reads as not checked', async () => {
+    const h = harness();
+    const live = await serve({ tools: ['echo'] });
+    await putServer(h.store, null, 'forgotten', {
+      kind: 'remote',
+      url: live.url,
+      transport: 'streamable-http',
+    });
+    await h.runtime.check(null, 'forgotten');
+
+    h.runtime.forget(mcpServerId(null, 'forgotten'));
+
+    expect(await stateOf(h, null, 'forgotten')).toMatchObject({
+      status: 'not_checked',
+      inventory: null,
+    });
+  });
+
+  it('drops the lists it kept of the server', async () => {
+    const h = harness();
+    await putServer(h.store, null, 'forgotten', {
+      kind: 'remote',
+      url: URL_A,
+      transport: 'streamable-http',
+    });
+    const launch = await h.runtime.launch(null, 'forgotten', '/work/app');
+    h.runtime.rememberList(launch, 'tools', [{ name: 'echo' }]);
+
+    h.runtime.forget(mcpServerId(null, 'forgotten'));
+
+    expect(h.runtime.knownList(launch, 'tools')).toBeNull();
+  });
+});
+
+describe('McpServerRuntime across a relaunch', () => {
+  it('reads the state and the tool count its last check found, without connecting', async () => {
+    const h = harness();
+    const live = await serve({ tools: ['echo', 'ping'] });
+    await putServer(h.store, null, 'kept', {
+      kind: 'remote',
+      url: live.url,
+      transport: 'streamable-http',
+    });
+    await h.runtime.check(null, 'kept');
+    const before = await stateOf(h, null, 'kept');
+
+    const after = await relaunch(h);
+    const state = await stateOf(after, null, 'kept');
+
+    expect(state).toMatchObject({
+      status: 'ready',
+      remembered: true,
+      inventory: { tools: 2, prompts: 0, resources: 0 },
+    });
+    expect(state.outcome?.at).toBe(before.outcome?.at);
+    expect(live.initializes()).toBe(1);
+  });
+
+  it('lets the next connection correct a kept state', async () => {
+    const h = harness();
+    const live = await serve({ tools: ['echo'] });
+    await putServer(h.store, null, 'gone', {
+      kind: 'remote',
+      url: live.url,
+      transport: 'streamable-http',
+    });
+    await h.runtime.check(null, 'gone');
+    const after = await relaunch(h);
+    await Promise.all(servers.splice(0).map((server) => server.close()));
+
+    await after.runtime.check(null, 'gone');
+
+    expect(await stateOf(after, null, 'gone')).toMatchObject({
+      status: 'failed',
+      remembered: false,
+      inventory: null,
+    });
+  });
+
+  it('keeps the CLI copy on while the ready state is only the kept one', async () => {
+    const h = harness();
+    const live = await serve({ tools: ['echo'] });
+    await putServer(h.store, null, 'moved', {
+      kind: 'remote',
+      url: live.url,
+      transport: 'streamable-http',
+    });
+    await h.runtime.check(null, 'moved');
+    expect(switchesCliOff(await stateOf(h, null, 'moved'))).toBe(true);
+
+    const after = await relaunch(h);
+    const kept = await stateOf(after, null, 'moved');
+
+    expect(kept.status).toBe('ready');
+    expect(switchesCliOff(kept)).toBe(false);
+  });
+
+  it('counts the tools a turn listed when the server was never checked', async () => {
+    const h = harness();
+    await putServer(h.store, null, 'listed', {
+      kind: 'remote',
+      url: URL_A,
+      transport: 'streamable-http',
+    });
+    const launch = await h.runtime.launch(null, 'listed', '/work/app');
+    h.runtime.rememberList(launch, 'tools', [
+      { name: 'a' },
+      { name: 'b' },
+      { name: 'c' },
+    ]);
+
+    const after = await relaunch(h);
+
+    expect(await stateOf(after, null, 'listed')).toMatchObject({
+      status: 'not_checked',
+      inventory: { tools: 3 },
+    });
+  });
+});

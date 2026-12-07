@@ -1,0 +1,12 @@
+{
+  "$schema": "https://turborepo.org/schema.json",
+  "extends": ["//"],
+  // A daemon spec reads Geniro's OAuth client metadata document from site/
+  // (it must name the address the daemon signs in with), so it is an input of
+  // every daemon test task.
+  "tasks": {
+    "test": { "inputs": ["$TURBO_EXTENDS$","$TURBO_ROOT$/site/oauth/client-metadata.json"] },
+    "test:unit": { "inputs": ["$TURBO_EXTENDS$","$TURBO_ROOT$/site/oauth/client-metadata.json"] },
+    "test:cov": { "inputs": ["$TURBO_EXTENDS$","$TURBO_ROOT$/site/oauth/client-metadata.json"] }
+  }
+}

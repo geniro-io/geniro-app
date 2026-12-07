@@ -1,0 +1,342 @@
+import type { ChildProcess } from 'node:child_process';
+import { once } from 'node:events';
+
+import {
+  GetPromptResultSchema,
+  McpError,
+} from '@modelcontextprotocol/sdk/types.js';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+
+import type { RuntimeInfo } from '../../../auth/runtime';
+import { tempDir } from '../../agents/__tests__/temp-dir';
+import type { AgentSessionRegistry } from '../../agents/services/agent-session.registry';
+import {
+  freePort,
+  type LoopbackMcpOffers,
+  type LoopbackMcpServer,
+  startLoopbackMcpServer,
+  startLoopbackSseMcpServer,
+  startSilentServer,
+} from '../__tests__/loopback-mcp-server';
+import {
+  STDIO_SERVER_ENV,
+  writeStdioServerScript,
+} from '../__tests__/stdio-mcp-server';
+import { McpClientPool, type McpServerLaunch } from './mcp-client-pool.service';
+import { McpServerProcesses } from './mcp-server-processes.service';
+
+const ID = 'global/linear';
+
+function launchAt(url: string, revision = 'rev-1'): McpServerLaunch {
+  return {
+    id: ID,
+    revision,
+    definition: 'file-1',
+    key: revision,
+    remote: { url, transport: 'streamable-http', headers: {} },
+  };
+}
+
+const pools: McpClientPool[] = [];
+const servers: LoopbackMcpServer[] = [];
+
+function pool(): McpClientPool {
+  const created = new McpClientPool(
+    new McpServerProcesses(),
+    { idleMinutes: 60 } as AgentSessionRegistry,
+    { version: 'test' } as RuntimeInfo,
+  );
+  pools.push(created);
+  return created;
+}
+
+async function serve(offers: LoopbackMcpOffers): Promise<LoopbackMcpServer> {
+  const server = await startLoopbackMcpServer(offers);
+  servers.push(server);
+  return server;
+}
+
+afterEach(async () => {
+  for (const created of pools.splice(0)) {
+    created.onApplicationShutdown();
+  }
+  await Promise.all(servers.splice(0).map((server) => server.close()));
+});
+
+describe('McpClientPool', () => {
+  it('lists the tools of a reached server, and records the connection as ok', async () => {
+    const live = await serve({ tools: ['echo', 'add'] });
+    const clients = pool();
+    const listener = vi.fn();
+    clients.onOutcome(listener);
+
+    const names = await clients.use(launchAt(live.url), async (client) =>
+      (await client.listTools()).tools.map((tool) => tool.name),
+    );
+
+    expect(names).toEqual(['echo', 'add']);
+    expect(clients.lastOutcome(ID)).toMatchObject({
+      revision: 'rev-1',
+      ok: true,
+      error: null,
+    });
+    expect(listener).toHaveBeenCalledWith(ID);
+  });
+
+  it('records an unreachable server as failed with the plain reason, and connects afresh on the next use', async () => {
+    const port = await freePort();
+    const url = `http://127.0.0.1:${port}/mcp`;
+    const clients = pool();
+
+    await expect(
+      clients.use(launchAt(url), (client) => client.listTools()),
+    ).rejects.toThrow();
+    expect(clients.lastOutcome(ID)).toMatchObject({
+      ok: false,
+      error: `Connection refused — 127.0.0.1:${port}`,
+    });
+
+    await serve({ tools: ['echo'], port });
+    const names = await clients.use(launchAt(url), async (client) =>
+      (await client.listTools()).tools.map((tool) => tool.name),
+    );
+
+    expect(names).toEqual(['echo']);
+    expect(clients.lastOutcome(ID)).toMatchObject({ ok: true, error: null });
+  });
+
+  it('counts an error the server answers with as a reached server: the outcome stays ok', async () => {
+    const live = await serve({ tools: ['echo'] });
+    const clients = pool();
+
+    await expect(
+      clients.use(launchAt(live.url), (client) =>
+        client.callTool({ name: 'missing', arguments: {} }),
+      ),
+    ).resolves.toMatchObject({ isError: true });
+    expect(clients.lastOutcome(ID)).toMatchObject({ ok: true, error: null });
+
+    await expect(
+      clients.use(launchAt(live.url), (client) =>
+        client.request(
+          { method: 'prompts/get', params: { name: 'missing' } },
+          GetPromptResultSchema,
+        ),
+      ),
+    ).rejects.toBeInstanceOf(McpError);
+    expect(clients.lastOutcome(ID)).toMatchObject({ ok: true, error: null });
+
+    await expect(
+      clients.use(
+        launchAt(live.url),
+        async (client) => (await client.listTools()).tools.length,
+      ),
+    ).resolves.toBe(1);
+  });
+
+  it('forgets a server outcome, and tells its listeners', async () => {
+    const live = await serve({ tools: ['echo'] });
+    const clients = pool();
+    const listener = vi.fn();
+    clients.onOutcome(listener);
+    await clients.use(launchAt(live.url), (client) => client.listTools());
+
+    clients.forget(ID);
+
+    expect(clients.lastOutcome(ID)).toBeUndefined();
+    expect(listener).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe('McpClientPool — aborted calls, transports and lifetime', () => {
+  it('keeps the connection when a call is aborted: nothing is recorded and the next use reuses the client', async () => {
+    const live = await serve({ tools: ['echo'] });
+    const clients = pool();
+    const listener = vi.fn();
+    clients.onOutcome(listener);
+    const aborted = Object.assign(new Error('the call was stopped'), {
+      name: 'AbortError',
+    });
+
+    await expect(
+      clients.use(launchAt(live.url), async () => {
+        throw aborted;
+      }),
+    ).rejects.toBe(aborted);
+
+    expect(clients.lastOutcome(ID)).toBeUndefined();
+    expect(listener).not.toHaveBeenCalled();
+
+    const names = await clients.use(launchAt(live.url), async (client) =>
+      (await client.listTools()).tools.map((tool) => tool.name),
+    );
+    expect(names).toEqual(['echo']);
+    expect(live.initializes()).toBe(1);
+  });
+
+  it('falls back to SSE on the auto transport when the server answers no Streamable HTTP', async () => {
+    const legacy = await startLoopbackSseMcpServer({ tools: ['echo'] });
+    servers.push(legacy);
+    const clients = pool();
+
+    const names = await clients.use(
+      {
+        id: ID,
+        revision: 'rev-1',
+        definition: 'file-1',
+        key: 'auto',
+        remote: { url: legacy.url, transport: 'auto', headers: {} },
+      },
+      async (client) =>
+        (await client.listTools()).tools.map((tool) => tool.name),
+    );
+
+    expect(names).toEqual(['echo']);
+    expect(clients.lastOutcome(ID)).toMatchObject({ ok: true, error: null });
+    expect(legacy.initializes()).toBe(1);
+  });
+
+  it('does not fall back to SSE when the server is set to Streamable HTTP, and records it failed', async () => {
+    const legacy = await startLoopbackSseMcpServer({ tools: ['echo'] });
+    servers.push(legacy);
+    const clients = pool();
+
+    await expect(
+      clients.use(
+        {
+          id: ID,
+          revision: 'rev-1',
+          definition: 'file-1',
+          key: 'strict',
+          remote: {
+            url: legacy.url,
+            transport: 'streamable-http',
+            headers: {},
+          },
+        },
+        async (client) => client.listTools(),
+      ),
+    ).rejects.toThrow('Streamable HTTP error: Error POSTing to endpoint: ');
+    expect(clients.lastOutcome(ID)).toMatchObject({
+      ok: false,
+      error: 'Streamable HTTP error: Error POSTing to endpoint: ',
+    });
+    expect(legacy.initializes()).toBe(0);
+  });
+
+  it('gives the Streamable HTTP reason on the auto transport when the host refuses the connection, trying no SSE', async () => {
+    const port = await freePort();
+    const clients = pool();
+
+    const failure = clients.use(
+      {
+        id: ID,
+        revision: 'rev-1',
+        definition: 'file-1',
+        key: 'auto-refused',
+        remote: {
+          url: `http://127.0.0.1:${port}/mcp`,
+          transport: 'auto',
+          headers: {},
+        },
+      },
+      async (client) => client.listTools(),
+    );
+
+    await expect(failure).rejects.toThrow(/^fetch failed$/);
+    expect(clients.lastOutcome(ID)).toMatchObject({
+      ok: false,
+      error: `Connection refused — 127.0.0.1:${port}`,
+    });
+  });
+
+  it('gives a server that takes the request and never answers one deadline for the whole connect, in plain words, and tries no SSE after it', async () => {
+    const silent = await startSilentServer();
+    const clients = pool();
+    clients.connectTimeoutMs = 300;
+    const started = Date.now();
+
+    const failure = clients.use(
+      {
+        id: ID,
+        revision: 'rev-1',
+        definition: 'file-1',
+        key: 'auto-silent',
+        remote: { url: silent.url, transport: 'auto', headers: {} },
+      },
+      async (client) => client.listTools(),
+    );
+
+    await expect(failure).rejects.toThrow(
+      `No answer in 0.3 s — ${new URL(silent.url).host}`,
+    );
+    expect(Date.now() - started).toBeLessThan(2_000);
+    expect(clients.lastOutcome(ID)).toMatchObject({
+      ok: false,
+      error: `No answer in 0.3 s — ${new URL(silent.url).host}`,
+    });
+    expect(silent.requests()).not.toContain('GET');
+    await silent.close();
+  });
+
+  it('drops a server after the idle window, and the stdio child it ran exits', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    try {
+      const folder = tempDir('mcp-pool-idle-');
+      const processes = new McpServerProcesses();
+      const start = vi.spyOn(processes, 'start');
+      const clients = new McpClientPool(
+        processes,
+        { idleMinutes: 1 } as AgentSessionRegistry,
+        { version: 'test' } as RuntimeInfo,
+      );
+      pools.push(clients);
+      const launch: McpServerLaunch = {
+        id: ID,
+        revision: 'rev-1',
+        definition: 'file-1',
+        key: 'stdio',
+        command: {
+          id: ID,
+          command: process.execPath,
+          args: [writeStdioServerScript(folder)],
+          env: STDIO_SERVER_ENV,
+          folder,
+        },
+      };
+      await clients.use(launch, async (client) => client.listTools());
+      const child = start.mock.results[0]?.value as ChildProcess;
+      const exited = once(child, 'exit');
+
+      vi.advanceTimersByTime(60_000);
+      await exited;
+
+      await clients.use(launch, async (client) => client.listTools());
+      expect(start).toHaveBeenCalledTimes(2);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('closes every client on shutdown, so the next use connects again', async () => {
+    const first = await serve({ tools: ['echo'] });
+    const second = await serve({ tools: ['add'] });
+    const clients = pool();
+    await clients.use(launchAt(first.url, 'first'), (client) =>
+      client.listTools(),
+    );
+    await clients.use(launchAt(second.url, 'second'), (client) =>
+      client.listTools(),
+    );
+    expect([first.initializes(), second.initializes()]).toEqual([1, 1]);
+
+    clients.onApplicationShutdown();
+    await clients.use(launchAt(first.url, 'first'), (client) =>
+      client.listTools(),
+    );
+    await clients.use(launchAt(second.url, 'second'), (client) =>
+      client.listTools(),
+    );
+    expect([first.initializes(), second.initializes()]).toEqual([2, 2]);
+  });
+});

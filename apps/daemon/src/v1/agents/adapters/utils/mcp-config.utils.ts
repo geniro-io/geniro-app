@@ -4,6 +4,7 @@ import { asRecord } from '../../utils/json-util';
 import type {
   AgentMcpServerDefinitions,
   AgentMcpServerSpec,
+  AgentMcpUnreadableFile,
 } from '../adapter.types';
 
 /**
@@ -14,6 +15,50 @@ import type {
  * codex each read and write their own document, and three copies of "what is a
  * server entry" is how one of them comes to accept what another refuses.
  */
+
+/** The named object entries of an `mcpServers`-shaped value; anything else reads as none. */
+export function mcpServerEntries(
+  value: unknown,
+): [string, Record<string, unknown>][] {
+  const table = asRecord(value);
+  if (table === null || Array.isArray(value)) {
+    return [];
+  }
+  return Object.entries(table).flatMap(([name, entry]) => {
+    const record = asRecord(entry);
+    return record === null || Array.isArray(entry) ? [] : [[name, record]];
+  });
+}
+
+/**
+ * A JSON config file's top-level object; an absent file reads as empty, and one
+ * that exists but is no JSON object is added to `unreadable` and reads as empty.
+ */
+export function parseMcpFile(
+  text: string | null,
+  file: string,
+  unreadable: AgentMcpUnreadableFile[],
+): Record<string, unknown> {
+  if (text === null) {
+    return {};
+  }
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(text);
+  } catch (error) {
+    unreadable.push({
+      file,
+      reason: `not valid JSON (${error instanceof Error ? error.message : String(error)})`,
+    });
+    return {};
+  }
+  const record = asRecord(parsed);
+  if (record === null || Array.isArray(parsed)) {
+    unreadable.push({ file, reason: 'not a JSON object' });
+    return {};
+  }
+  return record;
+}
 
 /** More servers than this in one profile is a paste gone wrong, not a config. */
 export const MAX_MCP_SERVER_DEFINITIONS = 200;

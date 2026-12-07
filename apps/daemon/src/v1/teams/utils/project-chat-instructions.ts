@@ -75,6 +75,9 @@ function membersYaml(team: Team): string {
       ...(member.mcpAllowed === undefined
         ? {}
         : { mcpAllowed: member.mcpAllowed }),
+      ...(member.mcpRegistryDisabled === undefined
+        ? {}
+        : { mcpRegistryDisabled: member.mcpRegistryDisabled }),
       ...(member.pool === undefined
         ? {}
         : { pool: member.pool.map(modelGroupOf) }),

@@ -131,6 +131,15 @@ export const MAX_MEMBER_MCP_DISABLED = 100;
 export const MAX_MCP_SERVER_NAME_LENGTH = 256;
 
 /**
+ * How many Geniro registry servers one member (or one pool member) may switch
+ * off, and how long one registry server id may be.
+ *
+ * TWIN: the renderer's `teams/member-validate.ts` must hold the same two limits.
+ */
+export const MAX_MEMBER_MCP_REGISTRY_DISABLED = 500;
+export const MAX_MCP_REGISTRY_SERVER_ID_LENGTH = 128;
+
+/**
  * A server name refuses EVERY control character, tab and newline included —
  * wider than the NUL-only rule above, because nothing stored predates the
  * field (so the wider rule breaks no existing team) and because each name
@@ -171,6 +180,22 @@ const McpServerNamesSchema = z
       .refine(mcpServerNameIsClean, 'must not contain control characters'),
   )
   .max(MAX_MEMBER_MCP_DISABLED);
+
+/**
+ * The Geniro registry servers a member's turns run WITHOUT, by registry id —
+ * `global/<name>` or `project/<projectId>/<name>`. Beside `mcpDisabled`, never
+ * inside it: that list names the CLI's own servers. An id the registry no longer
+ * has is ignored, as a name the CLI does not load is.
+ */
+const McpRegistryServerIdsSchema = z
+  .array(
+    z
+      .string()
+      .min(1)
+      .max(MAX_MCP_REGISTRY_SERVER_ID_LENGTH)
+      .refine(mcpServerNameIsClean, 'must not contain control characters'),
+  )
+  .max(MAX_MEMBER_MCP_REGISTRY_DISABLED);
 
 /**
  * One more configuration a member can run a turn under — a pool member
@@ -230,6 +255,9 @@ export const TeamAgentPoolMemberSchema = z
     ),
     mcpAllowed: McpServerNamesSchema.optional().describe(
       'The only MCP servers this member’s turns load besides geniro’s own, by name; omitted = every server',
+    ),
+    mcpRegistryDisabled: McpRegistryServerIdsSchema.optional().describe(
+      'Geniro registry servers this member’s turns run without, by id (global/<name> or project/<projectId>/<name>); omitted = none switched off',
     ),
   })
   .meta({ id: 'TeamAgentPoolMember' });
@@ -381,6 +409,14 @@ const memberSettingsShape = {
    */
   mcpAllowed: McpServerNamesSchema.optional().describe(
     'The only MCP servers this member’s turns load besides geniro’s own, by name; omitted = every server. Applied only by a CLI that can (GET /v1/capabilities mcpAllowLists); on any other the member loads every server',
+  ),
+  /**
+   * The Geniro registry servers this member's turns run WITHOUT, by registry id:
+   * the member's switches over the servers Geniro itself offers. A MEMBER field,
+   * like {@link mcpDisabled}, and beside it.
+   */
+  mcpRegistryDisabled: McpRegistryServerIdsSchema.optional().describe(
+    'Geniro registry servers this member’s turns run without, by id (global/<name> or project/<projectId>/<name>); omitted = none switched off',
   ),
   /**
    * The member's AGENT POOL: further configurations a turn of this member may run
@@ -630,7 +666,7 @@ export const TeamYamlSchema = TeamSchema.extend({
 
 /**
  * What a project may set for every member of one agent kind: the Model group
- * of {@link memberSettingsShape} without `agent`, `mcpDisabled`, `mcpAllowed` and `pool`.
+ * of {@link memberSettingsShape} without `agent`, the MCP switches and `pool`.
  */
 export const TeamOverlayAgentDefaultsSchema = z
   .object({
@@ -690,6 +726,9 @@ export const TeamOverlayMemberSchema = z
       .describe(
         'Replaces the member’s own MCP allow list in this project: the only servers it loads besides geniro’s own; null = every server; omitted = the team’s',
       ),
+    mcpRegistryDisabled: McpRegistryServerIdsSchema.optional().describe(
+      'Replaces the member’s own Geniro-server switches in this project: the registry servers it runs without; [] = none off; omitted = the team’s',
+    ),
   })
   .meta({ id: 'TeamOverlayMember' });
 export type TeamOverlayMember = z.infer<typeof TeamOverlayMemberSchema>;
@@ -2721,6 +2760,8 @@ export const HEALTH_PROBLEM_KINDS = [
   'mcp_failed',
   'mcp_needs_auth',
   'mcp_disconnected',
+  'mcp_geniro_problem',
+  'mcp_duplicate',
   'model_not_offered',
   'effort_not_offered',
   'stage_member_missing',

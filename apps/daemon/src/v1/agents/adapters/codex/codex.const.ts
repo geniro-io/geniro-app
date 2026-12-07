@@ -49,6 +49,9 @@ export const CODEX_HOME_ENV = 'CODEX_HOME';
 /** That directory when no profile names another — codex's own default. */
 export const CODEX_DEFAULT_HOME_DIR_NAME = '.codex';
 
+/** codex's own config, `<CODEX_HOME>/config.toml`. */
+export const CODEX_CONFIG_FILE_NAME = 'config.toml';
+
 // ── Context window ──────────────────────────────────────────────────────────
 
 /**

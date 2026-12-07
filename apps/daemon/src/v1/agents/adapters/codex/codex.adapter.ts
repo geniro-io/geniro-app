@@ -28,6 +28,8 @@ import type {
   AgentMcpServerHealth,
   AgentMcpServerHealthInput,
   AgentMcpServersInput,
+  AgentMcpServerSources,
+  AgentMcpUnreadableFile,
   AgentModel,
   AgentModelParameterListing,
   AgentModelsInput,
@@ -67,6 +69,7 @@ import {
   CODEX_ASK_TIMEOUT_MS,
   CODEX_AUTO_COMPACT_KEY,
   CODEX_COMPACT_PROMPT,
+  CODEX_CONFIG_FILE_NAME,
   CODEX_CONFIG_FLAG,
   CODEX_CONTEXT_READ_TIMEOUT_MS,
   CODEX_CONTEXT_WINDOW_KEY,
@@ -129,6 +132,7 @@ import {
   CodexMcpListing,
   codexMcpServerKey,
   codexMcpToggleTarget,
+  readCodexMcpLayerSources,
   readCodexUserMcpLayer,
 } from './utils/codex-mcp.utils';
 import {
@@ -704,6 +708,19 @@ export class CodexAdapter extends AgentAdapter {
               tool_timeout_sec: CODEX_GENIRO_MCP_TOOL_TIMEOUT_SEC,
             },
           }),
+      ...Object.fromEntries(
+        (input.mcpGateway ?? []).map((server) => [
+          codexMcpServerKey(server.serverName),
+          {
+            url: server.url,
+            http_headers: { Authorization: `Bearer ${server.token}` },
+            tool_timeout_sec:
+              server.toolTimeoutMs === undefined
+                ? CODEX_GENIRO_MCP_TOOL_TIMEOUT_SEC
+                : Math.ceil(server.toolTimeoutMs / 1000),
+          },
+        ]),
+      ),
       // In every thread config, endpoint or not, for a run that switches
       // native memory off.
       ...(input.nativeMemoryOff === true
@@ -1206,6 +1223,71 @@ export class CodexAdapter extends AgentAdapter {
           unavailableReason: null,
         }
       : unavailable(layer.reason);
+  }
+
+  /**
+   * The user layer of `config/read {includeLayers: true}`, and the project
+   * layer codex reports when asked from inside each folder.
+   */
+  override async readMcpServerSources(
+    input: { configDir: string | null; folders: readonly string[] },
+    options: AgentCommandOptions = {},
+  ): Promise<AgentMcpServerSources> {
+    const read = (cwd: string | undefined) =>
+      this.oneshotReply(
+        CODEX_METHODS.configRead,
+        { includeLayers: true },
+        { ...options, configDir: input.configDir, ...(cwd ? { cwd } : {}) },
+      );
+    const user = await read(undefined);
+    if (user === null) {
+      return {
+        sources: [],
+        unavailableReason: 'codex could not be asked for its config',
+        unreadable: [],
+      };
+    }
+    if (!user.ok) {
+      return {
+        sources: [],
+        unavailableReason: null,
+        unreadable: [
+          {
+            file: join(
+              input.configDir ?? this.defaultHome(),
+              CODEX_CONFIG_FILE_NAME,
+            ),
+            reason: `codex refused to read it (${user.message})`,
+          },
+        ],
+      };
+    }
+    const unreadable: AgentMcpUnreadableFile[] = [];
+    const sources = readCodexMcpLayerSources(user.result, null).filter(
+      (source) => source.scope === 'user',
+    );
+    const seen = new Set<string>();
+    for (const folder of input.folders) {
+      const reply = await read(folder);
+      if (reply === null) {
+        continue;
+      }
+      if (!reply.ok) {
+        unreadable.push({
+          file: null,
+          reason: `codex refused to read its config in ${folder} (${reply.message})`,
+        });
+        continue;
+      }
+      for (const source of readCodexMcpLayerSources(reply.result, folder)) {
+        const key = `${source.file ?? folder}\u0000${source.name}`;
+        if (source.scope === 'project' && !seen.has(key)) {
+          seen.add(key);
+          sources.push(source);
+        }
+      }
+    }
+    return { sources, unavailableReason: null, unreadable };
   }
 
   /**

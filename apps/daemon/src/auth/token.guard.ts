@@ -37,6 +37,14 @@ import { safeEqual } from './safe-equal';
  */
 const PUBLIC_PREFIXES = ['/health', '/v1/artifacts'];
 
+/**
+ * Exact paths reachable without the token: where the user's browser returns
+ * from an MCP server's sign-in page. It carries no bearer; the single-use
+ * `state` an authenticated request started is checked by `McpOAuthService`.
+ * Exact, so it never opens the `/v1/mcp/<runId>/<memberId>` namespace beside it.
+ */
+const PUBLIC_PATHS: ReadonlySet<string> = new Set(['/v1/mcp/oauth/callback']);
+
 /** The per-run MCP endpoint namespace (see McpController). */
 const MCP_PREFIX = '/v1/mcp/';
 
@@ -46,6 +54,9 @@ const MCP_PREFIX = '/v1/mcp/';
  * inherit the allowlist (a bare `startsWith` would let it bypass auth).
  */
 function isPublic(path: string): boolean {
+  if (PUBLIC_PATHS.has(path)) {
+    return true;
+  }
   return PUBLIC_PREFIXES.some(
     (prefix) => path === prefix || path.startsWith(`${prefix}/`),
   );

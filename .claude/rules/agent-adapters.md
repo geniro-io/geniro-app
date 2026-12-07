@@ -41,6 +41,7 @@ Every fact about a specific CLI lives in its `adapters/<name>/` directory, as a 
 ## The call surface
 
 - Every adapter must hand its CLI `input.mcpEndpoint`; the team executor assumes it with no capability gate.
+- Every adapter registers each `input.mcpGateway` server beside it, the same way. Measured 2026-12-07 (claude 2.1.333, codex 0.172.0, cursor-agent 2026.12.04): a `geniro_<name>` server loads and serves calls beside a CLI copy named `<name>` that the turn switched off (claude `deniedMcpServers` + `--disallowedTools`, codex `mcp_servers.<name>.enabled=false` in the same thread config, cursor `mcp-disabled.json`); the switch-off never reaches it. claude lists its prompts as `/mcp__geniro_<name>__<prompt>` and reads its resources with ReadMcpResourceTool, and called a 77-character tool name without an API error. grok refuses `session/new` before connecting any server while signed out, so its loading is unmeasured.
 - Build the instruction text only with the base's `composeSystemPrompt(input, granted)`, passing whether YOUR delivery of the MCP tools succeeded. Never join the instruction parts yourself: order is precedence, and telling an agent to use `call_agent` without the tool registered silently skips its callees.
 
 ## Layout

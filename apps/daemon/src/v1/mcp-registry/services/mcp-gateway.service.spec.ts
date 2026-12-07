@@ -1,0 +1,1228 @@
+import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+
+import { NotFoundException } from '@packages/common';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+
+import type { RuntimeInfo } from '../../../auth/runtime';
+import { fakeKeychain } from '../../agents/__tests__/fake-keychain';
+import { tempDir } from '../../agents/__tests__/temp-dir';
+import type { AgentSessionRegistry } from '../../agents/services/agent-session.registry';
+import {
+  McpGatewayDirectory,
+  type McpGatewayTurnQuery,
+} from '../../agents/services/mcp-gateway-directory';
+import type { ProjectsService } from '../../projects/services/projects.service';
+import {
+  freePort,
+  type LoopbackMcpOffers,
+  type LoopbackMcpServer,
+  startLoopbackMcpServer,
+  startSilentServer,
+} from '../__tests__/loopback-mcp-server';
+import {
+  putServer,
+  rewriteServer,
+  tempListsStore,
+} from '../__tests__/mcp-registry-fixtures';
+import { discoveredKeyOf } from '../utils/mcp-cli-definition';
+import { McpClientPool } from './mcp-client-pool.service';
+import { type McpDiscoveryService, movedKey } from './mcp-discovery.service';
+import {
+  McpGatewayService,
+  McpServerUnreachableError,
+} from './mcp-gateway.service';
+import { McpOAuthService } from './mcp-oauth.service';
+import { McpRegistryEventBus } from './mcp-registry-events.bus';
+import { McpSecretsService } from './mcp-secrets.service';
+import type { McpServerListsStore } from './mcp-server-lists.store';
+import { McpServerProcesses } from './mcp-server-processes.service';
+import { McpServerRuntime } from './mcp-server-runtime.service';
+import { McpServerStoreService } from './mcp-server-store.service';
+
+const LINEAR = {
+  kind: 'remote',
+  url: 'https://mcp.linear.app/mcp',
+  transport: 'streamable-http',
+};
+const NOTION = {
+  kind: 'remote',
+  url: 'https://mcp.notion.com/mcp',
+  transport: 'streamable-http',
+};
+
+const servers: LoopbackMcpServer[] = [];
+const pools: McpClientPool[] = [];
+
+afterEach(async () => {
+  for (const pool of pools.splice(0)) {
+    pool.onApplicationShutdown();
+  }
+  await Promise.all(servers.splice(0).map((server) => server.close()));
+});
+
+async function serve(
+  offers: LoopbackMcpOffers = {},
+): Promise<LoopbackMcpServer> {
+  const server = await startLoopbackMcpServer(offers);
+  servers.push(server);
+  return server;
+}
+
+interface Harness {
+  pool: McpClientPool;
+  store: McpServerStoreService;
+  gateway: McpGatewayService;
+  directory: McpGatewayDirectory;
+  runtime: McpServerRuntime;
+  lists: McpServerListsStore;
+  disabled: Map<string, string[]>;
+  /** CLI source names whose copy the CLI now defines at another address. */
+  redefined: Set<string>;
+}
+
+/**
+ * The gateway over a real store, real Keychain-backed secrets and a real client
+ * pool; `launch` hands a second harness the first one's data folder, as a
+ * daemon started again finds it.
+ */
+function harness(
+  folders: Record<string, string> = {},
+  launch?: { root: string; lists: string },
+): Harness {
+  const disabled = new Map<string, string[]>();
+  const projects = {
+    get: (id: string) =>
+      id in folders
+        ? Promise.resolve({ id, folder: folders[id] })
+        : Promise.reject(
+            new NotFoundException('PROJECT_NOT_FOUND', `No project ${id}`),
+          ),
+    mcpRegistryDisabled: (id: string) =>
+      Promise.resolve(disabled.get(id) ?? []),
+  } as unknown as ProjectsService;
+  const events = new McpRegistryEventBus();
+  const store = new McpServerStoreService(
+    { root: launch?.root ?? tempDir('mcp-gateway-root-') },
+    events,
+  );
+  const lists = tempListsStore(launch?.lists);
+  const pool = new McpClientPool(
+    new McpServerProcesses(),
+    { idleMinutes: 60 } as AgentSessionRegistry,
+    { version: 'test' } as RuntimeInfo,
+  );
+  pools.push(pool);
+  const secrets = new McpSecretsService(fakeKeychain().run);
+  const runtime = new McpServerRuntime(
+    store,
+    secrets,
+    pool,
+    projects,
+    events,
+    new McpOAuthService(store, secrets, events, {
+      port: 47615,
+    } as RuntimeInfo),
+    lists,
+  );
+  const directory = new McpGatewayDirectory();
+  const redefined = new Set<string>();
+  const gateway = new McpGatewayService(
+    directory,
+    store,
+    runtime,
+    projects,
+    cliCopiesAsMoved(store, Object.keys(folders), redefined),
+  );
+  gateway.onModuleInit();
+  return {
+    pool,
+    store,
+    gateway,
+    directory,
+    runtime,
+    lists,
+    disabled,
+    redefined,
+  };
+}
+
+/** CLIs that still define every moved source as it was moved, but for the names in `redefined`. */
+function cliCopiesAsMoved(
+  store: McpServerStoreService,
+  projectIds: readonly string[],
+  redefined: ReadonlySet<string>,
+): McpDiscoveryService {
+  return {
+    copyIdentities: async () => {
+      const copies = new Map<string, { identity: string; name: string }>();
+      for (const projectId of [null, ...projectIds]) {
+        for (const stored of await store.files(projectId).list()) {
+          for (const from of stored.value?.movedFrom ?? []) {
+            copies.set(movedKey(from), {
+              identity: redefined.has(from.name)
+                ? 'elsewhere'
+                : (from.match ?? discoveredKeyOf(stored.value!)),
+              name: from.name,
+            });
+          }
+        }
+      }
+      return copies;
+    },
+  } as unknown as McpDiscoveryService;
+}
+
+function turnOf(
+  options: Partial<McpGatewayTurnQuery> = {},
+): McpGatewayTurnQuery {
+  return {
+    runId: 'run-1',
+    memberId: 'member-1',
+    projectId: null,
+    agent: 'claude',
+    configDir: null,
+    cwd: '/work/app',
+    memberDisabled: [],
+    readOnly: false,
+    ...options,
+  };
+}
+
+/** The tool names a member reaches on a registry server, or null when it was not offered. */
+function toolNamesVia(
+  h: Harness,
+  name: string,
+  memberId = 'member-1',
+): Promise<{ value: string[] } | null> {
+  return h.gateway.use('run-1', memberId, name, async (client) =>
+    (await client.listTools()).tools.map((tool) => tool.name),
+  );
+}
+
+async function unreachableUrl(): Promise<string> {
+  return `http://127.0.0.1:${await freePort()}/mcp`;
+}
+
+describe('McpGatewayService.forTurn', () => {
+  it('offers the global servers to every turn, and a project servers to its own turns', async () => {
+    const h = harness({ 'p-1': tempDir('mcp-gateway-folder-') });
+    await putServer(h.store, null, 'linear', LINEAR);
+    await putServer(h.store, 'p-1', 'notion', NOTION);
+
+    expect(await h.gateway.forTurn(turnOf())).toMatchObject({
+      servers: ['linear'],
+      cliOff: [],
+    });
+    expect(await h.gateway.forTurn(turnOf({ projectId: 'p-1' }))).toMatchObject(
+      {
+        servers: ['linear', 'notion'],
+        cliOff: [],
+      },
+    );
+  });
+
+  it('reaches the gateway through the agents seam, which hands it each turn', async () => {
+    const h = harness();
+    await putServer(h.store, null, 'linear', LINEAR);
+
+    expect(await h.directory.forTurn(turnOf())).toMatchObject({
+      servers: ['linear'],
+      cliOff: [],
+    });
+  });
+
+  it('serves a project server in place of a global one of the same name', async () => {
+    const globalServer = await serve({ tools: ['global-tool'] });
+    const projectServer = await serve({ tools: ['project-tool'] });
+    const h = harness({ 'p-1': tempDir('mcp-gateway-folder-') });
+    await putServer(h.store, null, 'linear', {
+      kind: 'remote',
+      url: globalServer.url,
+      transport: 'streamable-http',
+    });
+    await putServer(h.store, 'p-1', 'linear', {
+      kind: 'remote',
+      url: projectServer.url,
+      transport: 'streamable-http',
+    });
+
+    expect(await h.gateway.forTurn(turnOf({ projectId: 'p-1' }))).toMatchObject(
+      { servers: ['linear'] },
+    );
+    expect(await toolNamesVia(h, 'linear')).toEqual({
+      value: ['project-tool'],
+    });
+  });
+
+  it("removes a global server from a project's turns when the project switches it off", async () => {
+    const h = harness({ 'p-1': tempDir('mcp-gateway-folder-') });
+    await putServer(h.store, null, 'linear', LINEAR);
+    await putServer(h.store, null, 'notion', NOTION);
+    h.disabled.set('p-1', ['linear']);
+
+    expect(
+      (await h.gateway.forTurn(turnOf({ projectId: 'p-1' }))).servers,
+    ).toEqual(['notion']);
+    expect((await h.gateway.forTurn(turnOf())).servers).toEqual([
+      'linear',
+      'notion',
+    ]);
+  });
+
+  it('removes what a member switched off by its registry id, not by its bare name', async () => {
+    const h = harness({ 'p-1': tempDir('mcp-gateway-folder-') });
+    await putServer(h.store, null, 'linear', LINEAR);
+    await putServer(h.store, 'p-1', 'notion', NOTION);
+    const forProject = turnOf({ projectId: 'p-1' });
+
+    expect(
+      (
+        await h.gateway.forTurn({
+          ...forProject,
+          memberDisabled: ['global/linear'],
+        })
+      ).servers,
+    ).toEqual(['notion']);
+    expect(
+      (await h.gateway.forTurn({ ...forProject, memberDisabled: ['linear'] }))
+        .servers,
+    ).toEqual(['linear', 'notion']);
+    expect(
+      (
+        await h.gateway.forTurn({
+          ...forProject,
+          memberDisabled: ['project/p-1/notion'],
+        })
+      ).servers,
+    ).toEqual(['linear']);
+  });
+
+  it('leaves out a server that is not approved, switched off, short of a key, signed in by OAuth, or unreadable', async () => {
+    const h = harness();
+    await putServer(h.store, null, 'plain', LINEAR);
+    await putServer(h.store, null, 'unapproved', LINEAR, false);
+    await putServer(h.store, null, 'switched-off', {
+      ...LINEAR,
+      enabled: false,
+    });
+    await putServer(h.store, null, 'keyed', {
+      ...NOTION,
+      headers: { Authorization: { secret: true } },
+    });
+    await putServer(h.store, null, 'oauth', { ...NOTION, auth: 'oauth' });
+    writeFileSync(h.store.files(null).pathOf('broken'), 'enabled: [', 'utf8');
+
+    expect((await h.gateway.forTurn(turnOf())).servers).toEqual(['plain']);
+  });
+
+  it('offers a server whose last connection failed, and switches no CLI copy off for it', async () => {
+    const h = harness();
+    await putServer(h.store, null, 'linear', {
+      ...LINEAR,
+      url: await unreachableUrl(),
+      movedFrom: [
+        { cli: 'claude', profile: null, scope: 'user', name: 'linear' },
+      ],
+    });
+    await h.runtime.check(null, 'linear');
+
+    expect(await h.gateway.forTurn(turnOf())).toMatchObject({
+      servers: ['linear'],
+      cliOff: [],
+    });
+  });
+
+  it('tells a turn once of a server it offers whose last connection failed, and again when it fails after working', async () => {
+    const h = harness();
+    const dead = await unreachableUrl();
+    await putServer(h.store, null, 'linear', { ...LINEAR, url: dead });
+    await h.runtime.check(null, 'linear');
+    const failed = [
+      { server: 'linear', copy: null, reason: expect.any(String) },
+    ];
+
+    expect(await h.gateway.forTurn(turnOf())).toMatchObject({
+      servers: ['linear'],
+      notes: failed,
+    });
+    expect((await h.gateway.forTurn(turnOf())).notes).toEqual([]);
+    expect((await h.gateway.forPlace(turnOf())).notes).toEqual([]);
+
+    await rewriteServer(h.store, null, 'linear', {
+      ...LINEAR,
+      url: (await serve()).url,
+    });
+    await h.runtime.check(null, 'linear');
+    expect((await h.gateway.forTurn(turnOf())).notes).toEqual([]);
+
+    await rewriteServer(h.store, null, 'linear', { ...LINEAR, url: dead });
+    await h.runtime.check(null, 'linear');
+    expect((await h.gateway.forTurn(turnOf())).notes).toEqual(failed);
+  });
+
+  it('switches a moved CLI copy off only for the CLI, profile and folder it was moved from', async () => {
+    const folder = tempDir('mcp-gateway-folder-');
+    const inside = join(folder, 'sub');
+    const sibling = `${folder}-other`;
+    mkdirSync(inside, { recursive: true });
+    mkdirSync(sibling);
+    try {
+      const h = harness();
+      const live = await serve();
+      await putServer(h.store, null, 'linear-own', {
+        ...LINEAR,
+        url: live.url,
+        movedFrom: [
+          { cli: 'claude', profile: null, scope: 'user', name: 'linear' },
+        ],
+      });
+      await putServer(h.store, null, 'codex-own', {
+        ...LINEAR,
+        url: live.url,
+        movedFrom: [
+          { cli: 'codex', profile: null, scope: 'user', name: 'codex-own' },
+        ],
+      });
+      await putServer(h.store, null, 'profile-own', {
+        ...LINEAR,
+        url: live.url,
+        movedFrom: [
+          {
+            cli: 'claude',
+            profile: '/profiles/work',
+            scope: 'user',
+            name: 'profile-own',
+          },
+        ],
+      });
+      await putServer(h.store, null, 'folder-own', {
+        ...LINEAR,
+        url: live.url,
+        movedFrom: [
+          {
+            cli: 'claude',
+            profile: null,
+            scope: 'project',
+            folder,
+            name: 'folder-own',
+          },
+        ],
+      });
+      for (const name of [
+        'linear-own',
+        'codex-own',
+        'profile-own',
+        'folder-own',
+      ]) {
+        await h.runtime.check(null, name);
+      }
+
+      expect(
+        (await h.gateway.forTurn(turnOf({ cwd: '/elsewhere' }))).cliOff,
+      ).toEqual(['linear']);
+      expect(
+        (
+          await h.gateway.forTurn(
+            turnOf({ cwd: '/elsewhere', configDir: '/profiles/work' }),
+          )
+        ).cliOff,
+      ).toEqual(['profile-own']);
+      expect((await h.gateway.forTurn(turnOf({ cwd: inside }))).cliOff).toEqual(
+        ['folder-own', 'linear'],
+      );
+      expect(
+        (await h.gateway.forTurn(turnOf({ cwd: sibling }))).cliOff,
+      ).toEqual(['linear']);
+      expect(
+        (await h.gateway.forTurn(turnOf({ agent: 'codex', cwd: '/elsewhere' })))
+          .cliOff,
+      ).toEqual(['codex-own']);
+      expect(
+        (
+          await h.gateway.forTurn(
+            turnOf({ agent: 'cursor-agent', cwd: '/elsewhere' }),
+          )
+        ).cliOff,
+      ).toEqual([]);
+    } finally {
+      rmSync(sibling, { recursive: true, force: true });
+    }
+  });
+
+  it('keeps a moved CLI copy on until its Geniro copy has been reached', async () => {
+    const h = harness();
+    const live = await serve();
+    await putServer(h.store, null, 'linear-own', {
+      ...LINEAR,
+      url: live.url,
+      movedFrom: [
+        { cli: 'claude', profile: null, scope: 'user', name: 'linear' },
+      ],
+    });
+
+    const place = await h.gateway.forPlace(turnOf());
+    expect(place.servers).toEqual(['linear-own']);
+    expect(place.cliOff).toEqual([]);
+
+    await h.runtime.check(null, 'linear-own');
+    expect((await h.gateway.forTurn(turnOf())).cliOff).toEqual(['linear']);
+  });
+
+  it('remembers which CLI copy each offered server stands in for', async () => {
+    const h = harness();
+    const live = await serve();
+    await putServer(h.store, null, 'linear-own', {
+      ...LINEAR,
+      url: live.url,
+      movedFrom: [
+        { cli: 'claude', profile: null, scope: 'user', name: 'linear' },
+      ],
+    });
+    await putServer(h.store, null, 'notion', { ...NOTION, url: live.url });
+    await h.runtime.check(null, 'linear-own');
+
+    await h.gateway.forTurn(turnOf());
+
+    expect([...h.gateway.copiesOff('run-1', 'member-1')]).toEqual([
+      ['linear-own', ['linear']],
+    ]);
+  });
+
+  it('keeps on a CLI server of the moved name that its CLI now defines at another address', async () => {
+    const h = harness();
+    const live = await serve();
+    await putServer(h.store, null, 'linear-own', {
+      ...LINEAR,
+      url: live.url,
+      movedFrom: [
+        { cli: 'claude', profile: null, scope: 'user', name: 'linear' },
+      ],
+    });
+    await h.runtime.check(null, 'linear-own');
+
+    h.redefined.add('linear');
+
+    expect(await h.gateway.forTurn(turnOf())).toMatchObject({
+      servers: ['linear-own'],
+      cliOff: [],
+    });
+  });
+
+  it('keeps a moved copy off when the member, the project or the global switch turns the Geniro server off', async () => {
+    const h = harness({ p1: '/work/p1' });
+    const live = await serve();
+    await putServer(h.store, null, 'linear', {
+      ...LINEAR,
+      url: live.url,
+      movedFrom: [
+        { cli: 'claude', profile: null, scope: 'user', name: 'linear' },
+      ],
+    });
+    await h.runtime.check(null, 'linear');
+
+    expect(
+      await h.gateway.forTurn(turnOf({ memberDisabled: ['global/linear'] })),
+    ).toMatchObject({ servers: [], cliOff: ['linear'], notes: [] });
+    h.disabled.set('p1', ['linear']);
+    expect(await h.gateway.forTurn(turnOf({ projectId: 'p1' }))).toMatchObject({
+      servers: [],
+      cliOff: ['linear'],
+      notes: [],
+    });
+  });
+
+  it('keeps a copy the user set on, whatever the Geniro server does', async () => {
+    const h = harness();
+    const live = await serve();
+    await putServer(h.store, null, 'linear', {
+      ...LINEAR,
+      url: live.url,
+      movedFrom: [
+        {
+          cli: 'claude',
+          profile: null,
+          scope: 'user',
+          name: 'linear',
+          on: true,
+        },
+      ],
+    });
+    await h.runtime.check(null, 'linear');
+
+    expect(await h.gateway.forTurn(turnOf())).toMatchObject({
+      servers: ['linear'],
+      cliOff: [],
+    });
+  });
+
+  it('keeps the copy on and says why while the Geniro server is not approved', async () => {
+    const h = harness();
+    await putServer(
+      h.store,
+      null,
+      'linear',
+      {
+        ...LINEAR,
+        movedFrom: [
+          { cli: 'claude', profile: null, scope: 'user', name: 'linear' },
+        ],
+      },
+      false,
+    );
+
+    const turn = await h.gateway.forTurn(turnOf());
+
+    expect(turn.cliOff).toEqual([]);
+    expect(turn.notes).toEqual([
+      { server: 'linear', copy: null, reason: 'not approved yet' },
+      { server: 'linear', copy: 'linear', reason: 'not approved yet' },
+    ]);
+  });
+
+  it('switches off a plugin or connector the user tied to the server by name alone', async () => {
+    const h = harness();
+    const live = await serve();
+    await putServer(h.store, null, 'linear', {
+      ...LINEAR,
+      url: live.url,
+      movedFrom: [
+        {
+          cli: 'claude',
+          profile: null,
+          scope: 'connector',
+          name: 'claude.ai Linear',
+        },
+      ],
+    });
+    h.redefined.add('claude.ai Linear');
+    await h.runtime.check(null, 'linear');
+
+    expect((await h.gateway.forTurn(turnOf())).cliOff).toEqual([
+      'claude.ai Linear',
+    ]);
+  });
+
+  it('names a CLI copy at the Geniro server’s address that stays on beside it, for a place', async () => {
+    const h = harness();
+    const live = await serve();
+    await putServer(h.store, null, 'linear', {
+      ...LINEAR,
+      url: live.url,
+      movedFrom: [
+        {
+          cli: 'claude',
+          profile: null,
+          scope: 'user',
+          name: 'linear',
+          on: true,
+        },
+      ],
+    });
+    await h.runtime.check(null, 'linear');
+
+    expect(
+      await h.gateway.forPlace({
+        projectId: null,
+        agent: 'claude',
+        configDir: null,
+        cwd: '/work/app',
+        memberDisabled: [],
+      }),
+    ).toMatchObject({ cliOff: [], duplicates: ['linear'] });
+  });
+
+  it('names a copy the user set on beside the server as loaded twice, whatever its address', async () => {
+    const h = harness();
+    const live = await serve();
+    await putServer(h.store, null, 'linear', {
+      ...LINEAR,
+      url: live.url,
+      movedFrom: [
+        {
+          cli: 'claude',
+          profile: null,
+          scope: 'user',
+          name: 'linear',
+          on: true,
+        },
+      ],
+    });
+    h.redefined.add('linear');
+    await h.runtime.check(null, 'linear');
+
+    expect(
+      await h.gateway.forPlace({
+        projectId: null,
+        agent: 'claude',
+        configDir: null,
+        cwd: '/work/app',
+        memberDisabled: [],
+      }),
+    ).toMatchObject({ cliOff: [], duplicates: ['linear'] });
+  });
+
+  it('tells a turn which Geniro server a CLI copy on beside it repeats', async () => {
+    const h = harness();
+    const live = await serve();
+    await putServer(h.store, null, 'linear', {
+      ...LINEAR,
+      url: live.url,
+      movedFrom: [
+        {
+          cli: 'claude',
+          profile: null,
+          scope: 'user',
+          name: 'linear-own',
+          on: true,
+        },
+      ],
+    });
+    await h.runtime.check(null, 'linear');
+
+    expect(await h.gateway.forTurn(turnOf())).toMatchObject({
+      servers: ['linear'],
+      sameServers: [{ server: 'linear', copies: ['linear-own'] }],
+    });
+  });
+
+  it('names no copy as loaded twice beside a Geniro server that does not work', async () => {
+    const h = harness();
+    await putServer(h.store, null, 'linear', {
+      ...LINEAR,
+      url: await unreachableUrl(),
+      movedFrom: [
+        {
+          cli: 'claude',
+          profile: null,
+          scope: 'user',
+          name: 'linear',
+          on: true,
+        },
+      ],
+    });
+    await h.runtime.check(null, 'linear');
+    const place = {
+      projectId: null,
+      agent: 'claude' as const,
+      configDir: null,
+      cwd: '/work/app',
+      memberDisabled: [],
+    };
+
+    expect(await h.gateway.forPlace(place)).toMatchObject({ duplicates: [] });
+    expect(await h.gateway.forTurn(turnOf())).toMatchObject({
+      sameServers: [],
+    });
+  });
+
+  it('switches nothing off for a moved server that is not offered', async () => {
+    const h = harness();
+    await putServer(
+      h.store,
+      null,
+      'linear',
+      {
+        ...LINEAR,
+        movedFrom: [
+          { cli: 'claude', profile: null, scope: 'user', name: 'linear' },
+        ],
+      },
+      false,
+    );
+
+    expect(await h.gateway.forTurn(turnOf())).toMatchObject({
+      servers: [],
+      cliOff: [],
+    });
+  });
+
+  it('offers a read-only turn nothing, and forgets the offer of the turn before', async () => {
+    const live = await serve({ tools: ['echo'] });
+    const h = harness();
+    await putServer(h.store, null, 'linear', {
+      kind: 'remote',
+      url: live.url,
+      transport: 'streamable-http',
+    });
+    await h.gateway.forTurn(turnOf());
+    expect(await toolNamesVia(h, 'linear')).toEqual({ value: ['echo'] });
+
+    expect(await h.gateway.forTurn(turnOf({ readOnly: true }))).toMatchObject({
+      servers: [],
+      cliOff: [],
+    });
+    expect(await toolNamesVia(h, 'linear')).toBeNull();
+  });
+});
+
+describe('McpGatewayService.forTurn — the first turn after the app starts again', () => {
+  async function relaunched() {
+    const offers: LoopbackMcpOffers = { tools: ['echo'], delayMs: 0 };
+    const live = await serve(offers);
+    const launch = {
+      root: tempDir('mcp-gateway-root-'),
+      lists: tempDir('mcp-gateway-lists-'),
+    };
+    const before = harness({}, launch);
+    await putServer(before.store, null, 'linear', {
+      ...LINEAR,
+      url: live.url,
+      movedFrom: [
+        { cli: 'claude', profile: null, scope: 'user', name: 'linear' },
+      ],
+    });
+    await before.runtime.check(null, 'linear');
+    await before.lists.flushed();
+    expect((await before.gateway.forTurn(turnOf())).cliOff).toEqual(['linear']);
+    return { offers, after: harness({}, launch) };
+  }
+
+  it('reaches a moved server it knows only from the last launch, and runs this turn without the CLI copy', async () => {
+    const { after } = await relaunched();
+
+    expect(await after.gateway.forPlace(turnOf())).toMatchObject({
+      cliOff: [],
+    });
+    expect(await after.gateway.forTurn(turnOf())).toMatchObject({
+      servers: ['linear'],
+      cliOff: ['linear'],
+    });
+  });
+
+  it('keeps the CLI copy on for a server that does not answer within the wait, and does not hold the turn for it', async () => {
+    const { offers, after } = await relaunched();
+    offers.delayMs = 3_000;
+    after.gateway.cliOffWaitMs = 200;
+    const started = Date.now();
+
+    expect(await after.gateway.forTurn(turnOf())).toMatchObject({
+      servers: ['linear'],
+      cliOff: [],
+    });
+    expect(Date.now() - started).toBeLessThan(1_500);
+  });
+
+  it('keeps the CLI copy on for a server that cannot be reached', async () => {
+    const h = harness();
+    await putServer(h.store, null, 'linear', {
+      ...LINEAR,
+      url: await unreachableUrl(),
+      movedFrom: [
+        { cli: 'claude', profile: null, scope: 'user', name: 'linear' },
+      ],
+    });
+
+    expect(await h.gateway.forTurn(turnOf())).toMatchObject({
+      servers: ['linear'],
+      cliOff: [],
+    });
+  });
+});
+
+describe('McpGatewayService.forTurn — right after a Move', () => {
+  it('waits for the check a Move started, so the first turn already runs without the CLI copy', async () => {
+    const live = await serve({ tools: ['echo'] });
+    const h = harness();
+    await putServer(h.store, null, 'linear', {
+      ...LINEAR,
+      url: live.url,
+      movedFrom: [
+        { cli: 'claude', profile: null, scope: 'user', name: 'linear' },
+      ],
+    });
+
+    void h.runtime.check(null, 'linear');
+
+    expect(await h.gateway.forTurn(turnOf())).toMatchObject({
+      servers: ['linear'],
+      cliOff: ['linear'],
+    });
+  });
+});
+
+describe('McpGatewayService.tools', () => {
+  it('keeps the tools a server listed last once it stops answering, and a call to it says why', async () => {
+    const port = await freePort();
+    const live = await serve({ tools: ['echo', 'add'], port });
+    const h = harness();
+    await putServer(h.store, null, 'linear', {
+      kind: 'remote',
+      url: live.url,
+      transport: 'streamable-http',
+    });
+    await h.gateway.forTurn(turnOf());
+    const names = async () =>
+      (
+        await h.gateway.tools(
+          'run-1',
+          'member-1',
+          'linear',
+          async (client) => (await client.listTools()).tools,
+        )
+      )?.value.map((tool) => tool.name);
+    expect(await names()).toEqual(['echo', 'add']);
+
+    await live.close();
+
+    expect(await names()).toEqual(['echo', 'add']);
+    const call = h.gateway.use('run-1', 'member-1', 'linear', (client) =>
+      client.callTool({ name: 'echo', arguments: {} }),
+    );
+    await expect(call).rejects.toBeInstanceOf(McpServerUnreachableError);
+    await expect(call).rejects.toThrow(
+      `Connection refused — 127.0.0.1:${port}`,
+    );
+  });
+
+  it('lists nothing for a server never reached that cannot be reached', async () => {
+    const h = harness();
+    const url = await unreachableUrl();
+    await putServer(h.store, null, 'linear', {
+      kind: 'remote',
+      url,
+      transport: 'streamable-http',
+    });
+    await h.gateway.forTurn(turnOf());
+
+    await expect(
+      h.gateway.tools(
+        'run-1',
+        'member-1',
+        'linear',
+        async (client) => (await client.listTools()).tools,
+      ),
+    ).resolves.toEqual({ value: [] });
+  });
+
+  it('answers a slow server with the list it gave last within the wait, and keeps listing behind the answer', async () => {
+    const offers = { tools: ['echo', 'add'], delayMs: 0 };
+    const live = await serve(offers);
+    const h = harness();
+    await putServer(h.store, null, 'linear', {
+      kind: 'remote',
+      url: live.url,
+      transport: 'streamable-http',
+    });
+    await h.gateway.forTurn(turnOf());
+    const names = async (waitMs?: number) =>
+      (
+        await h.gateway.tools(
+          'run-1',
+          'member-1',
+          'linear',
+          async (client) => (await client.listTools()).tools,
+          waitMs,
+        )
+      )?.value.map((tool) => tool.name);
+    expect(await names()).toEqual(['echo', 'add']);
+
+    offers.delayMs = 3_000;
+    const started = Date.now();
+    expect(await names(200)).toEqual(['echo', 'add']);
+    expect(Date.now() - started).toBeLessThan(1_000);
+  });
+
+  it('answers a hidden list at once, without waiting on a server that never answers, and still tries to reach it', async () => {
+    const silent = await startSilentServer();
+    const h = harness();
+    h.pool.connectTimeoutMs = 2_000;
+    await putServer(h.store, null, 'linear', {
+      kind: 'remote',
+      url: silent.url,
+      transport: 'streamable-http',
+    });
+    await h.gateway.forTurn(turnOf());
+    const started = Date.now();
+
+    const listed = await h.gateway.tools(
+      'run-1',
+      'member-1',
+      'linear',
+      async (client) => (await client.listTools()).tools,
+      0,
+    );
+
+    expect(listed).toEqual({ value: [] });
+    expect(Date.now() - started).toBeLessThan(500);
+    await vi.waitFor(() => expect(silent.requests()).toContain('POST'));
+    await silent.close();
+  });
+
+  it('does not wait at all on a server whose last connection failed', async () => {
+    const silent = await startSilentServer();
+    const h = harness();
+    h.pool.connectTimeoutMs = 200;
+    await putServer(h.store, null, 'linear', {
+      kind: 'remote',
+      url: silent.url,
+      transport: 'streamable-http',
+    });
+    await h.gateway.forTurn(turnOf());
+    const list = (waitMs: number) =>
+      h.gateway.tools(
+        'run-1',
+        'member-1',
+        'linear',
+        async (client) => (await client.listTools()).tools,
+        waitMs,
+      );
+    await list(50);
+    await vi.waitFor(() =>
+      expect(h.pool.lastOutcome('global/linear')?.ok).toBe(false),
+    );
+    const started = Date.now();
+
+    expect(await list(5_000)).toEqual({ value: [] });
+    expect(Date.now() - started).toBeLessThan(150);
+    await silent.close();
+  });
+
+  it('answers a start-up list other than tools with its empty value when the server stays silent past the wait', async () => {
+    const silent = await startSilentServer();
+    const h = harness();
+    h.pool.connectTimeoutMs = 5_000;
+    await putServer(h.store, null, 'linear', {
+      kind: 'remote',
+      url: silent.url,
+      transport: 'streamable-http',
+    });
+    await h.gateway.forTurn(turnOf());
+    h.gateway.firstListWaitMs = 0;
+    const started = Date.now();
+
+    const listed = await h.gateway.list(
+      'run-1',
+      'member-1',
+      'linear',
+      'prompts',
+      (client) => client.listPrompts(),
+      { prompts: [] },
+      200,
+    );
+
+    expect(listed).toEqual({ value: { prompts: [] } });
+    expect(Date.now() - started).toBeLessThan(1_000);
+    await silent.close();
+  });
+
+  it('answers a start-up list other than tools from the server when it answers within the wait', async () => {
+    const live = await serve({ tools: ['echo'], delayMs: 0 });
+    const h = harness();
+    await putServer(h.store, null, 'linear', {
+      kind: 'remote',
+      url: live.url,
+      transport: 'streamable-http',
+    });
+    await h.gateway.forTurn(turnOf());
+
+    const listed = await h.gateway.list(
+      'run-1',
+      'member-1',
+      'linear',
+      null,
+      async (client) => (await client.listTools()).tools.map((t) => t.name),
+      [] as string[],
+    );
+
+    expect(listed).toEqual({ value: ['echo'] });
+  });
+
+  it('answers a slow server with the lists it gave before the daemon started again', async () => {
+    const offers = { tools: ['echo', 'add'], prompts: ['brief'], delayMs: 0 };
+    const live = await serve(offers);
+    const launch = {
+      root: tempDir('mcp-gateway-root-'),
+      lists: tempDir('mcp-gateway-lists-'),
+    };
+    const before = harness({}, launch);
+    await putServer(before.store, null, 'linear', {
+      kind: 'remote',
+      url: live.url,
+      transport: 'streamable-http',
+    });
+    await before.gateway.forTurn(turnOf());
+    const toolsOf = (h: Harness) =>
+      h.gateway.tools(
+        'run-1',
+        'member-1',
+        'linear',
+        async (client) => (await client.listTools()).tools,
+        200,
+      );
+    const promptsOf = (h: Harness) =>
+      h.gateway.list(
+        'run-1',
+        'member-1',
+        'linear',
+        'prompts',
+        (client) => client.listPrompts(),
+        { prompts: [] },
+        200,
+      );
+    await toolsOf(before);
+    await promptsOf(before);
+    await before.lists.flushed();
+
+    offers.delayMs = 3_000;
+    const after = harness({}, launch);
+    await after.gateway.forTurn(turnOf());
+    const started = Date.now();
+
+    expect((await toolsOf(after))?.value.map((tool) => tool.name)).toEqual([
+      'echo',
+      'add',
+    ]);
+    expect(
+      (await promptsOf(after))?.value.prompts.map((prompt) => prompt.name),
+    ).toEqual(['brief']);
+    expect(Date.now() - started).toBeLessThan(1_000);
+  });
+
+  it('waits past the usual wait for a server it knows no list of, so its first list is not empty', async () => {
+    const live = await serve({ tools: ['echo'], delayMs: 400 });
+    const h = harness();
+    h.gateway.firstListWaitMs = 5_000;
+    await putServer(h.store, null, 'linear', {
+      kind: 'remote',
+      url: live.url,
+      transport: 'streamable-http',
+    });
+    await h.gateway.forTurn(turnOf());
+
+    const listed = await h.gateway.tools(
+      'run-1',
+      'member-1',
+      'linear',
+      async (client) => (await client.listTools()).tools,
+      200,
+    );
+
+    expect(listed?.value.map((tool) => tool.name)).toEqual(['echo']);
+  });
+
+  it('gives a server it knows no list of its long wait only once', async () => {
+    const live = await serve({ tools: ['echo'], delayMs: 3_000 });
+    const h = harness();
+    h.gateway.firstListWaitMs = 300;
+    await putServer(h.store, null, 'linear', {
+      kind: 'remote',
+      url: live.url,
+      transport: 'streamable-http',
+    });
+    await h.gateway.forTurn(turnOf());
+    const list = () =>
+      h.gateway.tools(
+        'run-1',
+        'member-1',
+        'linear',
+        async (client) => (await client.listTools()).tools,
+        100,
+      );
+    const first = Date.now();
+    expect(await list()).toEqual({ value: [] });
+    expect(Date.now() - first).toBeGreaterThanOrEqual(250);
+
+    const second = Date.now();
+    expect(await list()).toEqual({ value: [] });
+    expect(Date.now() - second).toBeLessThan(250);
+  });
+
+  it('serves no list a server gave under a file that has changed since', async () => {
+    const live = await serve({ tools: ['echo'], delayMs: 0 });
+    const h = harness();
+    await putServer(h.store, null, 'linear', {
+      kind: 'remote',
+      url: live.url,
+      transport: 'streamable-http',
+    });
+    await h.gateway.forTurn(turnOf());
+    const list = () =>
+      h.gateway.tools(
+        'run-1',
+        'member-1',
+        'linear',
+        async (client) => (await client.listTools()).tools,
+        0,
+      );
+    await list();
+    await vi.waitFor(async () =>
+      expect((await list())?.value.map((tool) => tool.name)).toEqual(['echo']),
+    );
+
+    await rewriteServer(h.store, null, 'linear', {
+      kind: 'remote',
+      url: live.url,
+      transport: 'sse',
+    });
+    await h.gateway.forTurn(turnOf());
+
+    expect(await list()).toEqual({ value: [] });
+  });
+
+  it('still runs a tool in code mode on a server whose list came too late to show', async () => {
+    const offers = { tools: ['echo'], delayMs: 300 };
+    const live = await serve(offers);
+    const h = harness();
+    await putServer(h.store, null, 'linear', {
+      kind: 'remote',
+      url: live.url,
+      transport: 'streamable-http',
+    });
+    await h.gateway.forTurn(turnOf());
+
+    expect(
+      await h.gateway.tools(
+        'run-1',
+        'member-1',
+        'linear',
+        async (client) => (await client.listTools()).tools,
+        0,
+      ),
+    ).toEqual({ value: [] });
+    const called = await h.gateway.use(
+      'run-1',
+      'member-1',
+      'linear',
+      (client) => client.callTool({ name: 'echo', arguments: {} }),
+    );
+
+    expect(called?.value.content).toEqual([{ type: 'text', text: 'echo' }]);
+  });
+});
+
+describe('McpGatewayService.use', () => {
+  it('returns null for a name no turn of the member was offered', async () => {
+    const live = await serve({ tools: ['echo'] });
+    const h = harness();
+    await putServer(h.store, null, 'linear', {
+      kind: 'remote',
+      url: live.url,
+      transport: 'streamable-http',
+    });
+
+    expect(await toolNamesVia(h, 'linear')).toBeNull();
+
+    await h.gateway.forTurn(turnOf({ memberDisabled: ['global/linear'] }));
+    expect(await toolNamesVia(h, 'linear')).toBeNull();
+  });
+
+  it("keeps each member's offer to that member", async () => {
+    const live = await serve({ tools: ['echo'] });
+    const h = harness();
+    await putServer(h.store, null, 'linear', {
+      kind: 'remote',
+      url: live.url,
+      transport: 'streamable-http',
+    });
+    await h.gateway.forTurn(turnOf({ memberId: 'member-1' }));
+    await h.gateway.forTurn(
+      turnOf({ memberId: 'member-2', memberDisabled: ['global/linear'] }),
+    );
+
+    expect(await toolNamesVia(h, 'linear', 'member-1')).toEqual({
+      value: ['echo'],
+    });
+    expect(await toolNamesVia(h, 'linear', 'member-2')).toBeNull();
+  });
+});

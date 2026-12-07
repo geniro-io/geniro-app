@@ -90,6 +90,14 @@ const chatsApi = vi.hoisted(() => ({
   sweepArchivedChats: vi.fn(() => Promise.resolve({ deleted: 0 })),
   unarchiveChat: vi.fn(),
 }));
+const mcpRegistryApi = vi.hoisted(() => ({
+  listDiscoveredMcpServers: vi.fn(() =>
+    Promise.resolve({ servers: [] as unknown[], unreadable: [] }),
+  ),
+  listMcpRegistryServers: vi.fn(() =>
+    Promise.resolve({ servers: [], projectDisabled: [] }),
+  ),
+}));
 const systemAnalysesApi = vi.hoisted(() => ({
   readSystemAnalysisScope: vi.fn(),
   listSystemAnalyses: vi.fn(),
@@ -157,6 +165,7 @@ vi.mock('../daemon-api', async (importOriginal) => ({
     projects: projectsApi,
     systemAnalyses: systemAnalysesApi,
     knowledge: knowledgeApi,
+    mcpRegistry: mcpRegistryApi,
   })),
 }));
 
@@ -458,6 +467,16 @@ describe('Settings notifications section', () => {
     expect(scroller!.className).not.toMatch(/\bmx-auto\b/);
     // …and the column it scrolls is INSIDE it, still capped at its width.
     expect(column!.className).toMatch(/\bmax-w-/);
+  });
+
+  it('gives the MCP section the wide page column', async () => {
+    await mount('mcp');
+
+    const column = [
+      ...container.querySelectorAll<HTMLElement>('.max-w-\\[1120px\\]'),
+    ].find((candidate) => candidate.closest('.overflow-y-auto') !== null);
+    expect(column).toBeTruthy();
+    expect(container.querySelector('.max-w-\\[728px\\]')).toBeNull();
   });
 
   it('opens macOS’s own Notifications pane on one press', async () => {
@@ -1828,6 +1847,121 @@ describe('Settings — CLI sign-in', () => {
 describe('Settings — sign in to a new configuration', () => {
   const NEW_DIR = '/data/agent-configs/claude/work';
 
+  it('opens the migration popup for the new configuration when it holds servers Geniro has not moved', async () => {
+    mcpRegistryApi.listDiscoveredMcpServers.mockResolvedValue({
+      servers: [
+        {
+          key: 'k-github',
+          name: 'github',
+          kind: 'command',
+          target: 'gh',
+          signIn: 'none',
+          secretCount: 0,
+          sources: [
+            {
+              cli: 'claude',
+              profile: NEW_DIR,
+              profileName: 'Work',
+              scope: 'user',
+              folder: null,
+              name: 'github',
+              file: null,
+              moved: false,
+              id: 'src-work',
+              ticked: true,
+            },
+          ],
+          destination: 'global',
+          folder: null,
+          projectId: null,
+          projectName: null,
+          blocked: null,
+          keyInDefinition: false,
+          nameTaken: false,
+          inGeniro: null,
+          renamedFrom: null,
+        },
+      ],
+      unreadable: [],
+    });
+    capabilitiesApi.getCapabilities.mockResolvedValue({
+      hostPreamble: '',
+      approvals: [],
+      configDirs: [{ agent: 'claude', unavailableReason: null }],
+    } as unknown as Awaited<
+      ReturnType<typeof capabilitiesApi.getCapabilities>
+    >);
+    geniro.detectClis.mockResolvedValue([det('claude')]);
+    geniro.createConfigProfileDir.mockResolvedValue(NEW_DIR);
+    agentsApi.readAgentMcpConfig.mockImplementation(
+      (request: { configDir?: string }) =>
+        Promise.resolve(
+          request.configDir === NEW_DIR
+            ? {
+                servers: {},
+                path: `${NEW_DIR}/.claude.json`,
+                version: 'v-new',
+                unavailableReason: null,
+              }
+            : {
+                servers: { github: { command: 'gh' } },
+                path: '/home/.claude.json',
+                version: 'v0',
+                unavailableReason: null,
+              },
+        ),
+    );
+    agentsApi.writeAgentMcpConfig.mockResolvedValue({
+      servers: { github: { command: 'gh' } },
+      path: `${NEW_DIR}/.claude.json`,
+      version: 'v-new-2',
+      unavailableReason: null,
+    });
+    cliAuthApi.startCliLogin.mockResolvedValue({
+      id: 'login-1',
+      agent: 'claude',
+      status: 'waiting',
+      url: 'https://claude.ai/login',
+      message: 'Waiting',
+    });
+    await mount('agents');
+    const press = async (text: string): Promise<void> => {
+      const target = [...document.querySelectorAll('button')].find((b) =>
+        b.textContent?.includes(text),
+      );
+      expect(target, `no button "${text}"`).toBeDefined();
+      await act(async () => {
+        target!.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+      });
+    };
+    await press('claude');
+    await press('Sign in to a new configuration');
+    const name = document.querySelector<HTMLInputElement>(
+      '#new-config-profile-name',
+    )!;
+    act(() => {
+      Object.getOwnPropertyDescriptor(
+        HTMLInputElement.prototype,
+        'value',
+      )?.set?.call(name, 'Work');
+      name.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    await press('github');
+    await press('Create and sign in');
+    await act(async () => {
+      await Promise.resolve();
+    });
+
+    expect(mcpRegistryApi.listDiscoveredMcpServers).toHaveBeenCalledWith({
+      mcpDiscoverRequestDto: expect.objectContaining({
+        only: { agentKind: 'claude', dir: NEW_DIR },
+      }),
+    });
+    expect(document.body.textContent).toContain(
+      'Move your MCP servers to Geniro',
+    );
+  });
+
   it('makes the folder, copies the ticked MCP server into it, lists it and signs in there', async () => {
     capabilitiesApi.getCapabilities.mockResolvedValue({
       hostPreamble: '',
@@ -2140,7 +2274,7 @@ describe('Settings — sections', () => {
     ).toEqual(['App', 'Agents', 'What agents know', 'Access']);
   });
 
-  it('lists the thirteen sections in the nav’s order', async () => {
+  it('lists the fourteen sections in the nav’s order', async () => {
     await mount();
     expect(navKeys()).toEqual([
       'general',
@@ -2151,6 +2285,7 @@ describe('Settings — sections', () => {
       'instructions',
       'fast-actions',
       'plugins',
+      'mcp',
       'memory',
       'knowledge',
       'search',
@@ -2936,7 +3071,7 @@ describe('Settings explains itself', () => {
         'nav[aria-label="Settings sections"] button',
       ),
     ];
-    expect(items).toHaveLength(13);
+    expect(items).toHaveLength(14);
     for (const item of items) {
       // The section's own icon, beside the phone-only chevron.
       expect(item.querySelectorAll('svg[aria-hidden="true"]')).toHaveLength(2);
@@ -3048,7 +3183,7 @@ describe('Settings — search across settings', () => {
       container.querySelectorAll(
         'nav[aria-label="Settings sections"] button[data-section]',
       ),
-    ).toHaveLength(13);
+    ).toHaveLength(14);
   });
 
   it('opens the section of a picked result and tints its row, then lets go of it', async () => {

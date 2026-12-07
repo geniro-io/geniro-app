@@ -1,11 +1,13 @@
 import { randomUUID } from 'node:crypto';
+import { homedir } from 'node:os';
 
-import { Injectable } from '@nestjs/common';
+import { Injectable, Optional } from '@nestjs/common';
 import { NotFoundException } from '@packages/common';
 
 import { AgentAdapterRegistry } from '../../agents/services/agent-adapter.registry';
 import { AgentMcpService } from '../../agents/services/agent-mcp.service';
 import { AgentVersionService } from '../../agents/services/agent-version.service';
+import { McpGatewayDirectory } from '../../agents/services/mcp-gateway-directory';
 import { ModelsService } from '../../agents/services/models.service';
 import { ProcessRegistry } from '../../agents/services/process-registry';
 import { resolveAgentBinary } from '../../agents/utils/agent-binary';
@@ -46,6 +48,7 @@ interface InstallAnswer {
 /** One gathering's memo: each CLI is asked once and each (agent, profile) listed once. */
 interface Gathering {
   mcp: McpMode;
+  projectId: string | null;
   installs: Map<AgentKind, Promise<InstallAnswer>>;
   listings: Map<string, Promise<McpFacts>>;
 }
@@ -68,6 +71,7 @@ export class TeamHealthService {
     private readonly mcp: AgentMcpService,
     private readonly processes: ProcessRegistry,
     private readonly models: ModelsService,
+    @Optional() private readonly gateway?: McpGatewayDirectory,
   ) {}
 
   async health(
@@ -80,6 +84,7 @@ export class TeamHealthService {
       team,
       team.members,
       probe ? 'probe' : 'known',
+      projectId,
     );
     return healthOf(team, slug, facts, new Date().toISOString());
   }
@@ -98,7 +103,12 @@ export class TeamHealthService {
         `Team '${slug}' has no member '${memberId}'`,
       );
     }
-    const facts = await this.gather(team, [member], probe ? 'probe' : 'known');
+    const facts = await this.gather(
+      team,
+      [member],
+      probe ? 'probe' : 'known',
+      projectId,
+    );
     return memberHealthOf(memberId, facts.get(memberId) as MemberFacts, member);
   }
 
@@ -110,6 +120,7 @@ export class TeamHealthService {
   async missingClis(team: Team): Promise<AgentKind[]> {
     const gathering: Gathering = {
       mcp: 'none',
+      projectId: null,
       installs: new Map(),
       listings: new Map(),
     };
@@ -138,10 +149,12 @@ export class TeamHealthService {
     team: Team,
     members: readonly TeamMember[],
     mcp: McpMode,
+    projectId: string | null = null,
   ): Promise<TeamFacts> {
     const lead = triggerMemberId(team);
     const gathering: Gathering = {
       mcp,
+      projectId,
       installs: new Map(),
       listings: new Map(),
     };
@@ -202,7 +215,39 @@ export class TeamHealthService {
           ? (settings.mcpAllowed ?? null)
           : null,
       mcp: runnable ? await this.mcpOf(agent, profile, gathering) : NO_MCP,
+      ...(runnable && gathering.mcp !== 'none'
+        ? await this.geniroFacts(settings, profile, gathering)
+        : {}),
     };
+  }
+
+  /** What Geniro's servers mean for this configuration's turns: copies off, servers not working, servers loaded twice. */
+  private async geniroFacts(
+    settings: TeamAgentPoolMember,
+    profile: string | null,
+    gathering: Gathering,
+  ): Promise<
+    Pick<
+      ConfigurationFacts,
+      'mcpOffOnGeniroTurns' | 'geniroNotes' | 'mcpDuplicates'
+    >
+  > {
+    const place = await this.gateway
+      ?.forPlace({
+        projectId: gathering.projectId,
+        agent: settings.agent,
+        configDir: profile,
+        cwd: homedir(),
+        memberDisabled: settings.mcpRegistryDisabled ?? [],
+      })
+      .catch(() => null);
+    return place === null || place === undefined
+      ? {}
+      : {
+          mcpOffOnGeniroTurns: place.cliOff,
+          geniroNotes: place.notes ?? [],
+          mcpDuplicates: place.duplicates ?? [],
+        };
   }
 
   private installOf(

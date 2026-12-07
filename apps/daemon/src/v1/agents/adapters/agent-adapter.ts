@@ -73,6 +73,7 @@ import type {
   AgentMcpServerHealth,
   AgentMcpServerHealthInput,
   AgentMcpServersInput,
+  AgentMcpServerSources,
   AgentModel,
   AgentModelParameterListing,
   AgentModelsInput,
@@ -1138,6 +1139,25 @@ export abstract class AgentAdapter {
       path: null,
       version: null,
       unavailableReason: `${this.getConfig().kind} cannot have its MCP servers edited from geniro`,
+    });
+  }
+
+  /**
+   * Every MCP server definition this CLI's config holds for the profile at
+   * user scope, and for each of `folders` (plus any folder the profile's own
+   * file keeps definitions for), with the definitions as written. For
+   * geniro's own registry to find and copy; reads only, never throws.
+   *
+   * The default is the answer for a CLI whose config geniro does not read.
+   */
+  readMcpServerSources(
+    _input: { configDir: string | null; folders: readonly string[] },
+    _options: AgentCommandOptions = {},
+  ): Promise<AgentMcpServerSources> {
+    return Promise.resolve({
+      sources: [],
+      unavailableReason: `Geniro does not read ${this.getConfig().kind}'s MCP configuration`,
+      unreadable: [],
     });
   }
 
@@ -2784,6 +2804,7 @@ export abstract class AgentAdapter {
             ),
           ].sort(),
       input.mcpEndpoint?.url ?? null,
+      (input.mcpGateway ?? []).map((server) => server.url).sort(),
       input.env ?? null,
       // Argv too (`autoCompactArgs`), and on a KEPT process it is the one field
       // here that moves on its own: the window is learned from the turn that

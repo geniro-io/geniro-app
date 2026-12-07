@@ -185,7 +185,6 @@ async function folderOf(
 @Injectable()
 export class FilesCapability implements ScriptCapability {
   readonly namespace = 'fs';
-  readonly instructions = FILES_INSTRUCTIONS;
   readonly functions: ReadonlyMap<string, ScriptCapabilityFunction>;
 
   constructor(
@@ -198,6 +197,10 @@ export class FilesCapability implements ScriptCapability {
       ['glob', this.glob()],
       ['grep', this.grep()],
     ]);
+  }
+
+  instructions(): string {
+    return FILES_INSTRUCTIONS;
   }
 
   offered(): boolean {

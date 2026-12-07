@@ -476,6 +476,7 @@ describe('serializeTeamYaml', () => {
     ],
     ['mcpDisabled', { mcpDisabled: ['notes'] }],
     ['mcpAllowed', { mcpAllowed: ['notes', 'figma'] }],
+    ['mcpRegistryDisabled', { mcpRegistryDisabled: ['global/notes'] }],
   ])('writes a member %s back into an existing file', (_field, change) => {
     const team = parseTeamYaml(VALID_SOURCE);
     Object.assign(team.members[0]!, change);
@@ -484,6 +485,19 @@ describe('serializeTeamYaml', () => {
 
     expect(parseTeamYaml(out).members[0]).toMatchObject(change);
     expect(out).toContain('# the coder writes the change');
+  });
+
+  it('writes a pool member’s registry switches back into an existing file', () => {
+    const team = parseTeamYaml(VALID_SOURCE);
+    team.members[0]!.pool = [
+      { agent: 'codex', mcpRegistryDisabled: ['project/p-1/linear'] },
+    ];
+
+    const out = serializeTeamYaml(team, VALID_SOURCE);
+
+    expect(parseTeamYaml(out).members[0]!.pool).toMatchObject([
+      { agent: 'codex', mcpRegistryDisabled: ['project/p-1/linear'] },
+    ]);
   });
 
   it('refuses a pool member naming no CLI', () => {

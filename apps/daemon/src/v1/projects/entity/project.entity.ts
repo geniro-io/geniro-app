@@ -82,6 +82,13 @@ export class Project extends TimestampsEntity {
   @Property({ type: 'text', nullable: true })
   description: string | null = null;
 
+  /**
+   * JSON `string[]`: the names of geniro's global MCP servers this project's
+   * runs do not get. Null means none switched off. Written by `v1/mcp-registry`.
+   */
+  @Property({ type: 'text', nullable: true })
+  mcpRegistryDisabled: string | null = null;
+
   /** The blocks' texts joined in order; written with {@link instructionBlocks}. */
   @Property({ type: 'text', nullable: true })
   instructions: string | null = null;

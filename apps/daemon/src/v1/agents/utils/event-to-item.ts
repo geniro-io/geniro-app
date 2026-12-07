@@ -6,6 +6,7 @@ import {
   maskBrowserResult,
   mayEchoBrowserCookies,
 } from './host-browser';
+import { mcpGrantOptions } from './mcp-gateway';
 
 /**
  * Shared event→transcript mapping used by both the single-agent chat turn and
@@ -61,6 +62,25 @@ export function publicApprovalOptions(
     allow,
     scope,
   }));
+}
+
+/**
+ * The card's remembering answers: a gateway call gets only Geniro's own "in
+ * this chat" ones, since a grant the CLI keeps would outlive the server's
+ * approval in Geniro; any other call gets the CLI's.
+ */
+function approvalOptionsOf(event: {
+  toolName: string;
+  options?: readonly ApprovalOption[];
+}): readonly ApprovalOption[] {
+  const gateway = mcpGrantOptions(event.toolName);
+  return gateway.length > 0 ? gateway : (event.options ?? []);
+}
+
+function approvalOptionsField(options: readonly ApprovalOption[]): {
+  options?: Omit<ApprovalOption, 'reply'>[];
+} {
+  return options.length > 0 ? { options: publicApprovalOptions(options) } : {};
 }
 
 function mapEventBody(event: AgentEvent): MappedItem | null {
@@ -431,9 +451,7 @@ function mapEventBody(event: AgentEvent): MappedItem | null {
             : {}),
           // TWIN PARSER: the renderer's permission card reads `options`
           // (apps/ui/src/renderer/chats/approval-card.tsx).
-          ...(event.options && event.options.length > 0
-            ? { options: publicApprovalOptions(event.options) }
-            : {}),
+          ...approvalOptionsField(approvalOptionsOf(event)),
         },
       };
     case 'turn_complete':

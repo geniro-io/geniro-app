@@ -16,6 +16,8 @@ import { KILL_GUARD_DIR_NAME } from '../../agents/utils/child-kill-guard';
 import { FOLDERLESS_DIR_NAME } from '../../agents/utils/folderless-dir';
 import { MANAGER_DIR_NAME } from '../../command-center/utils/manager-folder';
 import { DEBUG_LOG_DIR_NAME } from '../../diagnostics/utils/debug-sink';
+import { MCP_SERVERS_DIR_NAME } from '../../mcp-registry/mcp-registry.types';
+import { MCP_SERVER_LISTS_FILE_NAME } from '../../mcp-registry/services/mcp-server-lists.store';
 import { MEMORY_USAGE_MARKER_FILE } from '../../memory/services/memory-usage.service';
 import {
   MIGRATION_BACKUPS_DIR,
@@ -69,10 +71,12 @@ const NAMED: Readonly<Record<string, StorageGroupId>> = {
   [TEAMS_DIR_NAME]: 'teams',
   [AVATARS_DIR_NAME]: 'teams',
   [PLUGINS_DIR_NAME]: 'plugins',
+  [MCP_SERVERS_DIR_NAME]: 'mcpServers',
   [DEBUG_LOG_DIR_NAME]: 'logs',
   [FOLDERLESS_DIR_NAME]: 'caches',
   [SKILL_HARVEST_FILE_NAME]: 'caches',
   [MCP_HARVEST_FILE_NAME]: 'caches',
+  [MCP_SERVER_LISTS_FILE_NAME]: 'caches',
   [MODEL_PRICES_FILE_NAME]: 'caches',
   [MODEL_VOCABULARIES_FILE_NAME]: 'caches',
   [CONTEXT_WINDOWS_FILE_NAME]: 'caches',

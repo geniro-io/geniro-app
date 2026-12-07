@@ -2,6 +2,7 @@ import { Controller, Delete, Get, Param, Post, Req, Res } from '@nestjs/common';
 import { ApiExcludeController } from '@nestjs/swagger';
 import type { FastifyReply, FastifyRequest } from 'fastify';
 
+import { McpGatewayEndpointService } from '../services/mcp-gateway-endpoint.service';
 import { McpServerService } from '../services/mcp-server.service';
 
 /**
@@ -20,7 +21,38 @@ import { McpServerService } from '../services/mcp-server.service';
 @ApiExcludeController()
 @Controller('v1/mcp')
 export class McpController {
-  constructor(private readonly mcpServer: McpServerService) {}
+  constructor(
+    private readonly mcpServer: McpServerService,
+    private readonly gateway: McpGatewayEndpointService,
+  ) {}
+
+  /**
+   * One of Geniro's registry servers for this member (`geniro_<name>`). The
+   * member's call token opens it, as it opens the member's own endpoint (the
+   * guard binds the first two segments).
+   */
+  @Post(':runId/:memberId/servers/:serverName')
+  async handleGateway(
+    @Param('runId') runId: string,
+    @Param('memberId') memberId: string,
+    @Param('serverName') serverName: string,
+    @Req() req: FastifyRequest,
+    @Res() reply: FastifyReply,
+  ): Promise<void> {
+    await this.gateway.handlePost(runId, memberId, serverName, req, reply);
+  }
+
+  /** GET on a gateway server — 405, on the member route's terms. */
+  @Get(':runId/:memberId/servers/:serverName')
+  getGatewayNotAllowed(@Res() reply: FastifyReply): void {
+    this.mcpServer.methodNotAllowed(reply);
+  }
+
+  /** DELETE on a gateway server — 405, on the member route's terms. */
+  @Delete(':runId/:memberId/servers/:serverName')
+  deleteGatewayNotAllowed(@Res() reply: FastifyReply): void {
+    this.mcpServer.methodNotAllowed(reply);
+  }
 
   @Post(':runId/:memberId')
   async handle(

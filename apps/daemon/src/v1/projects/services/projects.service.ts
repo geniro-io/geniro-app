@@ -132,6 +132,26 @@ export class ProjectsService {
     return toWire(await this.require(projectId, em));
   }
 
+  /** The global MCP registry servers this project's runs do not get. */
+  async mcpRegistryDisabled(projectId: string): Promise<string[]> {
+    const project = await this.require(projectId, this.em.fork());
+    return parseNameList(project.mcpRegistryDisabled);
+  }
+
+  /** Replace that list; returns it as stored (sorted, without repeats). */
+  async setMcpRegistryDisabled(
+    projectId: string,
+    names: readonly string[],
+  ): Promise<string[]> {
+    const em = this.em.fork();
+    const project = await this.require(projectId, em);
+    const unique = [...new Set(names)].sort();
+    project.mcpRegistryDisabled =
+      unique.length === 0 ? null : JSON.stringify(unique);
+    await em.flush();
+    return unique;
+  }
+
   /**
    * The project a new chat in `folder` would belong to by the folder rule
    * (`ProjectScopeService.projectOf`: the project bound to it or to the
@@ -723,4 +743,19 @@ function toWire(project: Project): ProjectWire {
     createdAt: project.createdAt.toISOString(),
     updatedAt: project.updatedAt.toISOString(),
   };
+}
+
+/** A JSON `string[]` column read back; anything else reads as empty. */
+function parseNameList(stored: string | null): string[] {
+  if (stored === null) {
+    return [];
+  }
+  try {
+    const parsed: unknown = JSON.parse(stored);
+    return Array.isArray(parsed)
+      ? parsed.filter((name): name is string => typeof name === 'string')
+      : [];
+  } catch {
+    return [];
+  }
 }

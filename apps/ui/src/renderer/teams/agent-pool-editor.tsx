@@ -24,6 +24,7 @@ import { TargetSelect } from '../chats/target-select';
 import type { PendingTexts } from '../components/committed-text';
 import { ErrorText } from '../components/error-text';
 import { McpDialogButton } from '../components/mcp-dialog-button';
+import type { CliCopy } from '../components/mcp-section';
 import { SettingRow } from '../components/setting-row';
 import { Button } from '../components/ui/button';
 import type { DaemonApis } from '../daemon-api';
@@ -32,9 +33,11 @@ import { McpAllowListControl } from './mcp-allow-list-control';
 import { memberChoice, memberChoicePatch } from './member-schema';
 import {
   allowListCapabilityOf,
+  memberRegistryOf,
   nextMcpDisabled,
   nodeMcpHint,
   projectMemberMcpHint,
+  type RegistryServers,
   withNodeSwitches,
 } from './node-mcp-switches';
 import { useNodeMcp } from './use-node-mcp';
@@ -83,6 +86,7 @@ export function AgentPoolEditor({
   agentsApi,
   capabilities,
   capabilitiesLoading,
+  registryState = null,
   defaultAgent,
   mcpFolder = null,
   nodeApproval,
@@ -91,6 +95,7 @@ export function AgentPoolEditor({
   configProfiles,
   pickFolder,
   mcpSignIn,
+  onSetCopy,
   onChange,
   pendingTexts = null,
 }: {
@@ -99,6 +104,8 @@ export function AgentPoolEditor({
   /** `GET /v1/capabilities`: each CLI's approval modes, profile support and MCP allow-list. */
   capabilities: CapabilitiesDto | null;
   capabilitiesLoading: boolean;
+  /** The Geniro servers the members can get; absent, no member window draws them. */
+  registryState?: RegistryServers | null;
   /** The CLI a newly added member starts on — the team member's own. */
   defaultAgent: AgentKind;
   /** A project's folder, where each member's MCP servers are listed; absent, the folderless listing. */
@@ -113,6 +120,8 @@ export function AgentPoolEditor({
   pickFolder: () => Promise<string | null>;
   /** Absent leaves every member's MCP dialog without a Sign in. */
   mcpSignIn?: PoolMcpSignIn;
+  /** Switches a member's CLI copy of a Geniro server; absent, the copy row stays locked. */
+  onSetCopy?: (copy: CliCopy, on: boolean | null) => void;
   /** The whole list after an edit; undefined once the last member is removed. */
   onChange: (next: TeamAgentPoolMember[] | undefined) => void;
   pendingTexts?: PendingTexts | null;
@@ -171,6 +180,7 @@ export function AgentPoolEditor({
           agentsApi={agentsApi}
           capabilities={capabilities}
           capabilitiesLoading={capabilitiesLoading}
+          registryState={registryState ?? null}
           approval={capabilities?.approvals.find(
             (entry) => entry.agent === member.agent,
           )}
@@ -195,6 +205,7 @@ export function AgentPoolEditor({
           onMove={(by) => move(index, by)}
           onRemove={() => remove(index)}
           mcpSignIn={mcpSignIn}
+          onSetCopy={onSetCopy}
         />
       ))}
       {members.length < MAX_POOL_EXTRA_MEMBERS ? (
@@ -218,6 +229,7 @@ function PoolMemberRow({
   agentsApi,
   capabilities,
   capabilitiesLoading,
+  registryState,
   approval,
   allowListCapability,
   mcpFolder,
@@ -231,6 +243,7 @@ function PoolMemberRow({
   onMove,
   onRemove,
   mcpSignIn,
+  onSetCopy,
   pendingTexts = null,
 }: {
   number: number;
@@ -238,6 +251,7 @@ function PoolMemberRow({
   agentsApi: DaemonApis['agents'] | null;
   capabilities: CapabilitiesDto | null;
   capabilitiesLoading: boolean;
+  registryState: RegistryServers | null;
   approval: AgentApprovalCapability | undefined;
   allowListCapability: AgentMcpAllowListCapability | undefined;
   mcpFolder: string | null;
@@ -251,6 +265,7 @@ function PoolMemberRow({
   onMove: (by: -1 | 1) => void;
   onRemove: () => void;
   mcpSignIn?: PoolMcpSignIn;
+  onSetCopy?: (copy: CliCopy, on: boolean | null) => void;
   pendingTexts?: PendingTexts | null;
 }): React.JSX.Element {
   const configDir = member.configDir ?? null;
@@ -258,6 +273,26 @@ function PoolMemberRow({
   // refusal is the only thing that says this member's profile path is wrong.
   const choice = memberChoice(member);
   const mcp = useNodeMcp(agentsApi, member.agent, configDir, mcpFolder);
+  const registry =
+    registryState === null
+      ? undefined
+      : memberRegistryOf({
+          agent: member.agent,
+          state: registryState,
+          disabled: member.mcpRegistryDisabled,
+          profile: configDir,
+          connectorPrefix: allowListCapability?.accountConnectorPrefix ?? null,
+          onSetCopy,
+          onSetEnabled: (id, enabled) =>
+            onChange({
+              ...member,
+              mcpRegistryDisabled: nextMcpDisabled(
+                member.mcpRegistryDisabled,
+                id,
+                enabled,
+              ),
+            }),
+        });
   const [mcpOpen, setMcpOpen] = useState(false);
   // Whether the sign-in in flight is THIS member's: the panel and the busy row
   // belong to the dialog it was pressed in, and two members on one CLI share
@@ -401,7 +436,12 @@ function PoolMemberRow({
             onOpenChange={setMcpOpen}
             // This member's OWN switches over its own profile's servers —
             // never member 1's, which name another profile's servers.
-            listing={withNodeSwitches(mcp.listing, member.mcpDisabled)}
+            listing={withNodeSwitches(
+              mcp.listing,
+              member.mcpDisabled,
+              registry?.movedNames,
+            )}
+            registry={registry}
             loading={mcp.loading}
             hint={
               mcpFolder === null

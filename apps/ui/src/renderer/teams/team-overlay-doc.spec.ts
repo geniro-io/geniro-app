@@ -9,6 +9,7 @@ import {
   resetFields,
   withMemberMcpAllowed,
   withMemberMcpDisabled,
+  withMemberMcpRegistryDisabled,
   withMemberPool,
   withMemberSettings,
   withTeamSettings,
@@ -164,5 +165,37 @@ describe('editing an overlay', () => {
     expect(
       withTeamSettings({ members: { lead: { pool: [] } } }, 'lead'),
     ).toEqual({ members: {} });
+  });
+});
+
+describe('withMemberMcpRegistryDisabled', () => {
+  it('writes the member list of Geniro server ids, [] runs every server, and undefined goes back to the team', () => {
+    const teamMember: TeamMember = {
+      ...LEAD,
+      mcpRegistryDisabled: ['global/x'],
+    };
+    const on = withMemberMcpRegistryDisabled({ members: {} }, 'lead', [
+      'global/demo',
+    ]);
+    expect(effectiveMemberOf(teamMember, on).mcpRegistryDisabled).toEqual([
+      'global/demo',
+    ]);
+
+    const none = withMemberMcpRegistryDisabled(on, 'lead', []);
+    expect(
+      effectiveMemberOf(teamMember, none).mcpRegistryDisabled,
+    ).toBeUndefined();
+
+    const back = withMemberMcpRegistryDisabled(on, 'lead', undefined);
+    expect(effectiveMemberOf(teamMember, back).mcpRegistryDisabled).toEqual([
+      'global/x',
+    ]);
+  });
+
+  it('counts the override in the member card badge', () => {
+    const on = withMemberMcpRegistryDisabled({ members: {} }, 'lead', [
+      'global/demo',
+    ]);
+    expect(memberOverlayBadges(on, 'lead').overrides).toBe(1);
   });
 });

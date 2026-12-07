@@ -37,6 +37,15 @@ describe('teamJsonSchema', () => {
     );
   });
 
+  it('bounds mcpRegistryDisabled as a list of at most 500 ids', () => {
+    for (const id of ['TeamMember', 'TeamAgentPoolMember']) {
+      expect(SCHEMA.$defs[id]!.properties.mcpRegistryDisabled).toMatchObject({
+        type: 'array',
+        maxItems: 500,
+      });
+    }
+  });
+
   it('describes every top-level field of a team', () => {
     expect(Object.keys(SCHEMA.properties).sort()).toEqual(
       Object.keys(TeamSchema.shape).sort(),

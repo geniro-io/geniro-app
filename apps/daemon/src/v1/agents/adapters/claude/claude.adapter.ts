@@ -11,6 +11,7 @@ import { atomicWrite } from '../../../../utils/atomic-file';
 import { AgentKind } from '../../../runs/runs.types';
 import { adapterQuestionOf } from '../../utils/card-questions';
 import { SessionContextDelivery } from '../../utils/host-context';
+import { asRecord } from '../../utils/json-util';
 import {
   ModelVocabularyCache,
   volatile,
@@ -34,6 +35,9 @@ import type {
   AgentMcpServerHealth,
   AgentMcpServerHealthInput,
   AgentMcpServersInput,
+  AgentMcpServerSource,
+  AgentMcpServerSources,
+  AgentMcpUnreadableFile,
   AgentModel,
   AgentModelParameter,
   AgentModelParameterListing,
@@ -71,8 +75,10 @@ import { AgentAdapter } from '../agent-adapter';
 import { readFileSafe } from '../utils/fs-safe.utils';
 import {
   MCP_CONFIG_MOVED_REASON,
+  mcpServerEntries,
   mcpServerExistsReason,
   mcpServersVersion,
+  parseMcpFile,
   readMcpServersKey,
 } from '../utils/mcp-config.utils';
 import { readConfigForRewrite } from '../utils/strict-json.utils';
@@ -112,6 +118,8 @@ import {
   CLAUDE_EFFORT_FLAG,
   CLAUDE_EMPTY_MCP_CONFIG,
   CLAUDE_HOME_SETTINGS_FILE,
+  CLAUDE_INSTALLED_PLUGINS_FILE,
+  CLAUDE_INSTALLED_PLUGINS_KEY,
   CLAUDE_INTERRUPT_SUBTYPE,
   CLAUDE_LOGIN_CODE_PROMPT_MARKERS,
   CLAUDE_MCP_ADD_ARGS,
@@ -253,6 +261,12 @@ import {
   readPlanLimitsStdout,
   usageRequestLine,
 } from './utils/claude-plan-limits.utils';
+import {
+  enabledPluginKeys,
+  pluginServerEntries,
+  pluginServerName,
+  withPluginRoot,
+} from './utils/claude-plugin-mcp.utils';
 import { readClaudeSessionPullRequests } from './utils/claude-pr-links.utils';
 import { claudeProjectKey } from './utils/claude-project-key.utils';
 import {
@@ -1456,7 +1470,11 @@ export class ClaudeAdapter extends AgentAdapter {
         // cannot be a name the user has already given one of their own servers
         // — which is what the check that used to stand here was protecting
         // them from, `--strict-mcp-config` not being passed.
-        const path = writeTurnMcpConfig(dir, input.mcpEndpoint);
+        const path = writeTurnMcpConfig(
+          dir,
+          input.mcpEndpoint,
+          input.mcpGateway,
+        );
         this.mcpConfigPaths.set(input, path);
         written.push(path);
       }
@@ -2111,6 +2129,139 @@ export class ClaudeAdapter extends AgentAdapter {
   }
 
   /**
+   * The profile's `.claude.json` (top-level `mcpServers`, and each folder's
+   * own under `projects`), the `.mcp.json` of every folder named or found
+   * there, and of each plugin the profile switches on.
+   */
+  override async readMcpServerSources(input: {
+    configDir: string | null;
+    folders: readonly string[];
+  }): Promise<AgentMcpServerSources> {
+    const file = this.homeConfigFile(input.configDir);
+    const unreadable: AgentMcpUnreadableFile[] = [];
+    const config = parseMcpFile(await readFileSafe(file), file, unreadable);
+    const needsSignIn = await this.mcpNeedsSignIn(input.configDir);
+    const sources: AgentMcpServerSource[] = mcpServerEntries(
+      config[CLAUDE_MCP_SERVERS_KEY],
+    ).map(([name, definition]) => ({
+      scope: 'user',
+      folder: null,
+      name,
+      definition,
+      file,
+    }));
+    const folders = new Set(input.folders);
+    for (const [folder, entry] of Object.entries(
+      asRecord(config.projects) ?? {},
+    )) {
+      const local = mcpServerEntries(asRecord(entry)?.[CLAUDE_MCP_SERVERS_KEY]);
+      if (local.length > 0) {
+        folders.add(folder);
+      }
+      for (const [name, definition] of local) {
+        sources.push({ scope: 'local', folder, name, definition, file });
+      }
+    }
+    for (const folder of folders) {
+      const projectFile = join(folder, CLAUDE_PROJECT_MCP_FILE);
+      const parsed = parseMcpFile(
+        await readFileSafe(projectFile),
+        projectFile,
+        unreadable,
+      );
+      for (const [name, definition] of mcpServerEntries(
+        parsed[CLAUDE_MCP_SERVERS_KEY],
+      )) {
+        sources.push({
+          scope: 'project',
+          folder,
+          name,
+          definition,
+          file: projectFile,
+        });
+      }
+    }
+    sources.push(
+      ...(await this.pluginMcpSources(
+        this.profileDir(input.configDir),
+        unreadable,
+      )),
+    );
+    return {
+      sources: sources.map((source) =>
+        needsSignIn.has(source.name)
+          ? { ...source, needsSignIn: true }
+          : source,
+      ),
+      unavailableReason: null,
+      unreadable,
+    };
+  }
+
+  /**
+   * The servers of each plugin this profile switches on: its `.mcp.json`, read
+   * from the folder it is installed in and named the way claude names it. A
+   * folder installed twice is read once.
+   */
+  private async pluginMcpSources(
+    profile: string,
+    unreadable: AgentMcpUnreadableFile[],
+  ): Promise<AgentMcpServerSource[]> {
+    const settingsFile = join(profile, CLAUDE_PROFILE_SETTINGS_FILE);
+    const settings = parseMcpFile(
+      await readFileSafe(settingsFile),
+      settingsFile,
+      unreadable,
+    );
+    const enabled = enabledPluginKeys(settings);
+    if (enabled.length === 0) {
+      return [];
+    }
+    const installedFile = join(profile, CLAUDE_INSTALLED_PLUGINS_FILE);
+    const installed =
+      asRecord(
+        parseMcpFile(
+          await readFileSafe(installedFile),
+          installedFile,
+          unreadable,
+        )[CLAUDE_INSTALLED_PLUGINS_KEY],
+      ) ?? {};
+    const roots = new Set<string>();
+    const sources: AgentMcpServerSource[] = [];
+    for (const key of enabled) {
+      const installs = installed[key];
+      for (const install of Array.isArray(installs) ? installs : []) {
+        const root = asRecord(install)?.installPath;
+        if (typeof root !== 'string' || roots.has(root)) {
+          continue;
+        }
+        roots.add(root);
+        const file = join(root, CLAUDE_PROJECT_MCP_FILE);
+        const parsed = parseMcpFile(await readFileSafe(file), file, unreadable);
+        for (const [server, definition] of pluginServerEntries(parsed)) {
+          sources.push({
+            scope: 'plugin',
+            folder: null,
+            name: pluginServerName(key, server),
+            definition: withPluginRoot(definition, root),
+            file,
+          });
+        }
+      }
+    }
+    return sources;
+  }
+
+  /** The servers the profile's needs-auth record names: each answered the CLI with a 401. */
+  private async mcpNeedsSignIn(configDir: string | null): Promise<Set<string>> {
+    const text = await readFileSafe(
+      join(this.profileDir(configDir), CLAUDE_MCP_NEEDS_AUTH_CACHE_FILE),
+    );
+    const record = text === null ? {} : parseHomeConfig(text);
+    return new Set(Object.keys(record));
+  }
+
+  /**
    * The profile's user-scope servers — `mcpServers` at the TOP of its
    * `.claude.json`, and nothing else from that file, which holds the user's
    * whole CLI state (their history, their account record, every project's
@@ -2652,6 +2803,12 @@ export class ClaudeAdapter extends AgentAdapter {
       add({ serverName: input.mcpEndpoint.serverName });
       if (byUrl) {
         add({ serverUrl: input.mcpEndpoint.url });
+      }
+    }
+    for (const server of input.mcpGateway ?? []) {
+      add({ serverName: server.serverName });
+      if (byUrl) {
+        add({ serverUrl: server.url });
       }
     }
     for (const server of input.mcpAllowed) {

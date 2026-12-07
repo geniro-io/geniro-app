@@ -21,6 +21,7 @@ import type {
   AgentKind,
   InstructionBlock,
   Team,
+  TeamAgentPoolMember,
   TeamAnalysisSummary,
   TeamMember,
   TeamSummaryDto as TeamSummary,
@@ -46,6 +47,7 @@ import {
   useOwnLiveValue,
   useSettledLiveValue,
 } from '../components/live-value';
+import type { CliCopy } from '../components/mcp-section';
 import { MemberAvatar } from '../components/member-avatar';
 import { MemberRow } from '../components/member-row';
 import { keepIfSame } from '../components/same-read';
@@ -98,7 +100,7 @@ import { MemberMeta } from './member-meta';
 import { MemberModelGroup } from './member-model-group';
 import { MemberPerformance } from './member-performance';
 import { memberLabels } from './member-pick';
-import { memberProblemsOf } from './member-problems';
+import { type MemberProblem, memberProblemsOf } from './member-problems';
 import { MemberSheet } from './member-sheet';
 import {
   type MemberField,
@@ -107,6 +109,8 @@ import {
 } from './member-validate';
 import {
   allowListCapabilityOf,
+  copyRequestOf,
+  memberRegistryOf,
   nextMcpDisabled,
   nodeMcpHint,
 } from './node-mcp-switches';
@@ -150,9 +154,13 @@ import {
   type InstructionDraftSource,
   useInstructionSizes,
 } from './use-instruction-sizes';
-import { useMemberFixes } from './use-member-fixes';
+import {
+  type McpWindowParts,
+  type MemberMcpOpen,
+  useMemberFixes,
+} from './use-member-fixes';
 import { useMemberProfileSources } from './use-member-profile-sources';
-import { useNodeMcp } from './use-node-mcp';
+import { useMemberRegistryServers, useNodeMcp } from './use-node-mcp';
 import { useSignInHealth } from './use-sign-in-health';
 import { useLibraryHealth, useTeamHealth } from './use-team-health';
 import { useTeamMemories } from './use-team-memories';
@@ -259,7 +267,7 @@ function drawnFactsOf(team: Team | null): string {
 const NOTICE_TTL_MS = 6_000;
 
 /** The member the sheet shows. */
-type Selection = { kind: 'member'; id: string } | null;
+type Selection = { kind: 'member'; id: string; mcpOpen?: boolean } | null;
 
 /** An inspector edit to a member: any field but its id. */
 type MemberPatch = Partial<Omit<TeamMember, 'id'>>;
@@ -299,7 +307,7 @@ export function Teams({
   openRequest?: string | null;
   onOpenRequestHandled?: () => void;
   /** Opens a Settings section, for a member warning whose fix lives there. */
-  onOpenSettings?: (section: 'agents') => void;
+  onOpenSettings?: (section: 'agents' | 'mcp') => void;
   /** Opens a project's page, where its overrides of this team are edited. */
   onOpenProject?: (projectId: string) => void;
   /** Opens a chat on the Chats screen — the builder chat with `draft` in its composer, an analysis. */
@@ -601,18 +609,6 @@ export function Teams({
     agentLabelOf: (agent) =>
       agentDisplayName(capabilities?.agents ?? [], agent),
     refreshKey: signInRefresh,
-  });
-  const memberFixes = useMemberFixes({
-    apis,
-    openMember: (memberId) => {
-      setFocusNameOf(null);
-      setSelection({ kind: 'member', id: memberId });
-    },
-    openSettings: (section) => onOpenSettings?.(section),
-    onFixed: () => {
-      teamHealth.reload();
-      setSignInRefresh((count) => count + 1);
-    },
   });
   const handlerId = team === null ? null : triggerMemberOf(team);
 
@@ -1340,6 +1336,11 @@ export function Teams({
     selected?.agent ?? null,
     selectedConfigDir,
   );
+  const memberRegistryState = useMemberRegistryServers(
+    apis?.mcpRegistry ?? null,
+    null,
+    client,
+  );
 
   /**
    * Signing a member's MCP server in. No `cwd`: the daemon signs in where it
@@ -1360,6 +1361,83 @@ export function Teams({
   } | null>(null);
   const [poolMcpSettled, setPoolMcpSettled] = useState(0);
   const mcpLoginPanel = <CliServerLoginProgress login={login} />;
+  const openMember = (memberId: string): void => {
+    setFocusNameOf(null);
+    setSelection({ kind: 'member', id: memberId });
+  };
+  const openMemberMcp = ({
+    memberId,
+    agent,
+    configDir,
+    server,
+  }: MemberMcpOpen): void => {
+    setFocusNameOf(null);
+    setSelection({ kind: 'member', id: memberId, mcpOpen: true });
+    if (server !== null) {
+      setPoolMcpScope(null);
+      void login.startMcp({ kind: agent, server, configDir });
+    }
+  };
+  const connectorPrefixOf = (agent: CliKind): string | null =>
+    allowListCapabilityOf(capabilities?.mcpAllowLists, agent)
+      ?.accountConnectorPrefix ?? null;
+  const writeMemberCopy = (copy: CliCopy, on: boolean | null): void => {
+    if (apis === null) {
+      return;
+    }
+    void apis.mcpRegistry
+      .setMcpRegistryServerCopy(copyRequestOf(copy, on))
+      .catch((err: unknown) => setError(describeDaemonError(err)));
+  };
+  const poolMcpWindowOf = (problem: MemberProblem): McpWindowParts => {
+    const member = members.find((entry) => entry.id === problem.memberId);
+    const pool = member?.pool ?? [];
+    const index = (problem.poolMember ?? 0) - 2;
+    const entry = index < 0 ? undefined : pool[index];
+    if (member === undefined || entry === undefined) {
+      return {};
+    }
+    const writeEntry = (patch: Partial<TeamAgentPoolMember>): void =>
+      patchMember(member.id, {
+        pool: pool.map((item, at) =>
+          at === index ? { ...item, ...patch } : item,
+        ),
+      });
+    return {
+      mcpDisabled: entry.mcpDisabled,
+      registry: memberRegistryOf({
+        agent: entry.agent,
+        state: memberRegistryState,
+        disabled: entry.mcpRegistryDisabled,
+        profile: entry.configDir ?? null,
+        connectorPrefix: connectorPrefixOf(entry.agent),
+        onSetCopy: writeMemberCopy,
+        onSetEnabled: (id, enabled) =>
+          writeEntry({
+            mcpRegistryDisabled: nextMcpDisabled(
+              entry.mcpRegistryDisabled,
+              id,
+              enabled,
+            ),
+          }),
+      }),
+      onSetEnabled: (server, enabled) =>
+        writeEntry({
+          mcpDisabled: nextMcpDisabled(entry.mcpDisabled, server, enabled),
+        }),
+    };
+  };
+  const memberFixes = useMemberFixes({
+    apis,
+    openMember,
+    openSettings: (section) => onOpenSettings?.(section),
+    openMemberMcp,
+    poolMcpWindowOf,
+    onFixed: () => {
+      teamHealth.reload();
+      setSignInRefresh((count) => count + 1);
+    },
+  });
 
   const configDirCapability = configDirCapabilityFrom(
     capabilities,
@@ -1545,10 +1623,6 @@ export function Teams({
     stages
       .filter((stage) => stage.responsible?.includes(memberId))
       .map(stageTitle);
-  const openMember = (memberId: string): void => {
-    setFocusNameOf(null);
-    setSelection({ kind: 'member', id: memberId });
-  };
   const setupProblemsOf = (memberId: string) =>
     memberProblemsOf(
       memberId,
@@ -1777,12 +1851,15 @@ export function Teams({
                 return open.members.map((member) => {
                   const issues = problems.members.get(member.id) ?? [];
                   const setup = setupProblemsOf(member.id);
+                  const firstSetupFix = setup
+                    .map((problem) => memberFixes.fixOf(problem))
+                    .find((fix) => fix !== undefined);
                   const firstFix =
-                    issues.length > 0
-                      ? 'Fix'
-                      : (setup
-                          .map((problem) => memberFixes.fixOf(problem)?.label)
-                          .find((label) => label !== undefined) ?? null);
+                    issues.length > 0 ? 'Fix' : (firstSetupFix?.label ?? null);
+                  const pillRun =
+                    issues.length > 0 || firstSetupFix === undefined
+                      ? () => openMember(member.id)
+                      : firstSetupFix.run;
                   const hasProblem = issues.length > 0 || setup.length > 0;
                   const blocking =
                     issues.length > 0 ||
@@ -1811,14 +1888,17 @@ export function Teams({
                           ) : null}
                           {hasProblem ? (
                             <WarnPill
+                              asButton
                               tone={blocking ? 'destructive' : 'attention'}
+                              aria-label={`${firstFix ?? 'Needs setup'} for ${labels.get(member.id) ?? member.id}`}
                               className="h-[18px] text-[11px]/[16px]"
                               icon={
                                 <TriangleAlert
                                   aria-hidden="true"
                                   className="size-[12px]"
                                 />
-                              }>
+                              }
+                              onClick={() => pillRun()}>
                               <span className="max-sm:sr-only">
                                 {firstFix ?? 'Needs setup'}
                               </span>
@@ -2016,7 +2096,35 @@ export function Teams({
           <MemberMcpRow
             title={`MCP servers — ${memberLabels(open.members).get(selected.id) ?? selected.id}`}
             mcp={memberMcp}
+            open={selection?.mcpOpen === true}
+            onOpenChange={(isOpen) => {
+              setSelection({
+                kind: 'member',
+                id: selected.id,
+                mcpOpen: isOpen,
+              });
+              if (!isOpen) {
+                teamHealth.reload();
+                setSignInRefresh((count) => count + 1);
+              }
+            }}
             mcpDisabled={selected.mcpDisabled}
+            registry={memberRegistryOf({
+              agent: selected.agent,
+              state: memberRegistryState,
+              disabled: selected.mcpRegistryDisabled,
+              profile: selected.configDir ?? null,
+              connectorPrefix: connectorPrefixOf(selected.agent),
+              onSetCopy: writeMemberCopy,
+              onSetEnabled: (id, enabled) =>
+                patchSelected({
+                  mcpRegistryDisabled: nextMcpDisabled(
+                    selected.mcpRegistryDisabled,
+                    id,
+                    enabled,
+                  ),
+                }),
+            })}
             allowList={memberAllowList}
             hint={nodeMcpHint('member', Boolean(selected.configDir))}
             configDir={selected.configDir ?? null}
@@ -2070,6 +2178,8 @@ export function Teams({
         agentsApi={apis?.agents ?? null}
         capabilities={capabilities}
         capabilitiesLoading={capabilitiesLoading}
+        registryState={memberRegistryState}
+        onSetCopy={writeMemberCopy}
         defaultAgent={selected.agent}
         nodeApproval={selected.approval}
         nodeAutoCompactPercent={selected.autoCompactPercent}
@@ -2207,7 +2317,12 @@ export function Teams({
                       onGoToMember={openMember}
                     />
                   }
-                  banner={<ProblemBanner problems={teamProblems} />}
+                  banner={
+                    <ProblemBanner
+                      problems={teamProblems}
+                      onGoToMember={openMember}
+                    />
+                  }
                 />
               );
             }}

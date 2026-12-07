@@ -17,6 +17,7 @@ import {
   codexTurnToggleReason,
   readCodexAppsFeature,
   readCodexMcpConfig,
+  readCodexMcpLayerSources,
   readCodexMcpServerStatus,
   readCodexUserMcpLayer,
 } from './codex-mcp.utils';
@@ -772,6 +773,60 @@ describe('CodexMcpListing', () => {
     expect(outcome.ok && outcome.servers[0]?.toggleUnavailableReason).toBe(
       CODEX_BUILTIN_TOGGLE_REASON,
     );
+  });
+});
+
+describe('readCodexMcpLayerSources', () => {
+  const layers = [
+    {
+      name: { type: 'user', file: '/home/u/.codex/config.toml', profile: null },
+      config: {
+        mcp_servers: {
+          playwright: { command: 'npx', args: ['@playwright/mcp@latest'] },
+        },
+      },
+    },
+    {
+      name: { type: 'project', dotCodexFolder: '/repo/.codex' },
+      config: {
+        mcp_servers: { docs: { url: 'https://docs.example.com/mcp' } },
+      },
+    },
+    {
+      name: {
+        type: 'user',
+        file: '/home/u/.codex/config.toml',
+        profile: 'work',
+      },
+      config: { mcp_servers: { billing: { command: 'billing-mcp' } } },
+    },
+  ];
+
+  it('reads the user layer as user scope and a project layer as its folder’s', () => {
+    expect(readCodexMcpLayerSources({ layers }, '/repo')).toEqual([
+      {
+        scope: 'user',
+        folder: null,
+        name: 'playwright',
+        definition: { command: 'npx', args: ['@playwright/mcp@latest'] },
+        file: '/home/u/.codex/config.toml',
+      },
+      {
+        scope: 'project',
+        folder: '/repo',
+        name: 'docs',
+        definition: { url: 'https://docs.example.com/mcp' },
+        file: null,
+      },
+    ]);
+  });
+
+  it('ignores a profile layer', () => {
+    expect(
+      readCodexMcpLayerSources({ layers }, '/repo').map(
+        (source) => source.name,
+      ),
+    ).not.toContain('billing');
   });
 });
 

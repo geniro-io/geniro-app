@@ -1959,6 +1959,16 @@ export class AcpTurnDriver {
             { name: 'Authorization', value: `Bearer ${endpoint.token}` },
           ],
         },
+        ...(this.options.input.mcpGateway ?? []).map(
+          (server): AcpMcpServerHttp => ({
+            type: 'http',
+            name: server.serverName,
+            url: server.url,
+            headers: [
+              { name: 'Authorization', value: `Bearer ${server.token}` },
+            ],
+          }),
+        ),
       ],
       notice: null,
     };

@@ -7,7 +7,7 @@ import {
   McpAllowListControl,
   type McpAllowListControlProps,
 } from './mcp-allow-list-control';
-import { withNodeSwitches } from './node-mcp-switches';
+import { type MemberRegistry, withNodeSwitches } from './node-mcp-switches';
 import { type RowScope, ScopedSettingRow } from './overridable-row';
 import type { NodeMcpState } from './use-node-mcp';
 
@@ -30,16 +30,21 @@ export function MemberMcpRow({
   title,
   mcp,
   mcpDisabled,
+  registry,
   hint,
   configDir,
   configDirUnavailableReason,
   scope = null,
   allowList,
+  open: controlledOpen,
+  onOpenChange: onControlledOpenChange,
   ...actions
 }: {
   title: string;
   mcp: NodeMcpState;
   mcpDisabled: readonly string[] | undefined;
+  /** The member's Geniro servers; absent where the member has none to switch. */
+  registry?: MemberRegistry;
   hint: string;
   configDir: string | null;
   configDirUnavailableReason: string | null | undefined;
@@ -49,8 +54,13 @@ export function MemberMcpRow({
     McpAllowListControlProps,
     'allowed' | 'capability' | 'scope' | 'onChange'
   >;
+  /** The window's open state, held by a screen that opens it from outside; omitted, the row holds its own. */
+  open?: boolean;
+  onOpenChange?: (open: boolean) => void;
 } & DialogActions): React.JSX.Element {
-  const [open, setOpen] = useState(false);
+  const [ownOpen, setOwnOpen] = useState(false);
+  const open = controlledOpen ?? ownOpen;
+  const setOpen = onControlledOpenChange ?? setOwnOpen;
   return (
     <>
       {mcp.invalidConfigDir === null ? (
@@ -62,7 +72,12 @@ export function MemberMcpRow({
               title={title}
               open={open}
               onOpenChange={setOpen}
-              listing={withNodeSwitches(mcp.listing, mcpDisabled)}
+              listing={withNodeSwitches(
+                mcp.listing,
+                mcpDisabled,
+                registry?.movedNames,
+              )}
+              registry={registry}
               loading={mcp.loading}
               hint={hint}
               onRefresh={mcp.refresh}

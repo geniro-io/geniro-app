@@ -63,6 +63,9 @@ import type {
   AgentMcpServerHealth,
   AgentMcpServerHealthInput,
   AgentMcpServersInput,
+  AgentMcpServerSource,
+  AgentMcpServerSources,
+  AgentMcpUnreadableFile,
   AgentModel,
   AgentModelParameterListing,
   AgentModelsInput,
@@ -89,9 +92,11 @@ import { AgentAdapter, type AgentAdapterOptions } from '../agent-adapter';
 import { readFileSafe } from '../utils/fs-safe.utils';
 import {
   MCP_CONFIG_MOVED_REASON,
+  mcpServerEntries,
   mcpServerExistsReason,
   mcpServerJsonEntry,
   mcpServersVersion,
+  parseMcpFile,
   readMcpServersKey,
 } from '../utils/mcp-config.utils';
 import { sessionResumabilityOf } from '../utils/session-prompt.utils';
@@ -2081,6 +2086,44 @@ export class CursorAcpAdapter extends AgentAdapter {
   /** `~/.cursor/mcp.json` — the user-scope file, whatever the profile (see `readMcpFolderFacts`). */
   private userMcpConfigFile(): string {
     return join(this.cursorHome(), CURSOR_MCP_CONFIG_NAME);
+  }
+
+  /**
+   * `~/.cursor/mcp.json` and the project `.cursor/mcp.json` each folder loads
+   * (its repository root's), named under that folder. The profile is ignored, as every MCP read of this CLI ignores it (see
+   * {@link readMcpConfigDocument}).
+   */
+  override async readMcpServerSources(input: {
+    configDir: string | null;
+    folders: readonly string[];
+  }): Promise<AgentMcpServerSources> {
+    const sources: AgentMcpServerSource[] = [];
+    const unreadable: AgentMcpUnreadableFile[] = [];
+    const read = async (
+      file: string,
+      scope: AgentMcpServerSource['scope'],
+      folder: string | null,
+    ): Promise<void> => {
+      const config = parseMcpFile(await readFileSafe(file), file, unreadable);
+      for (const [name, definition] of mcpServerEntries(
+        config[CURSOR_MCP_SERVERS_KEY],
+      )) {
+        sources.push({ scope, folder, name, definition, file });
+      }
+    };
+    await read(this.userMcpConfigFile(), 'user', null);
+    for (const folder of new Set(input.folders)) {
+      await read(
+        join(
+          cursorProjectRoot(folder),
+          CURSOR_HOME_DIR_NAME,
+          CURSOR_MCP_CONFIG_NAME,
+        ),
+        'project',
+        folder,
+      );
+    }
+    return { sources, unavailableReason: null, unreadable };
   }
 
   /**

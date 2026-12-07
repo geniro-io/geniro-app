@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { act, useState } from 'react';
+import { act, type ComponentProps, useState } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
@@ -21,6 +21,7 @@ import type {
 import { PENDING_MODEL_SETTINGS_TEXT } from '../chats/model-settings-select';
 import type { DaemonApis } from '../daemon-api';
 import { AgentPoolEditor } from './agent-pool-editor';
+import type { RegistryServers } from './node-mcp-switches';
 
 (
   globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
@@ -55,10 +56,29 @@ const CAPABILITIES = {
   mcpAllowLists: [],
 } as unknown as CapabilitiesDto;
 
+/** A CLI's MCP server as its listing reports it: connected, and switchable unless `turnReason` says why not. */
+function cliServerRow(name: string, turnReason: string | null = null): unknown {
+  return {
+    name,
+    target: null,
+    transport: 'stdio',
+    status: 'connected',
+    detail: null,
+    scope: 'user',
+    shadowsUser: false,
+    disabled: false,
+    toggleUnavailableReason: null,
+    signInUnavailableReason: null,
+    approveUnavailableReason: null,
+    turnToggleUnavailableReason: turnReason,
+  };
+}
+
 function renderEditor(
   members: TeamAgentPoolMember[],
   agentsApi: DaemonApis['agents'] | null = null,
   nodeAutoCompactPercent: number | undefined = undefined,
+  extra: Partial<ComponentProps<typeof AgentPoolEditor>> = {},
 ): ReturnType<typeof vi.fn> {
   const onChange = vi.fn();
   container = document.createElement('div');
@@ -78,6 +98,7 @@ function renderEditor(
         configProfiles={[]}
         pickFolder={async () => null}
         onChange={onChange}
+        {...extra}
       />,
     );
   });
@@ -369,20 +390,6 @@ describe('AgentPoolEditor', () => {
   });
 
   it('switches a member’s OWN MCP servers off, never the team member’s', async () => {
-    const row = (name: string, turnReason: string | null = null): unknown => ({
-      name,
-      target: null,
-      transport: 'stdio',
-      status: 'connected',
-      detail: null,
-      scope: 'user',
-      shadowsUser: false,
-      disabled: false,
-      toggleUnavailableReason: null,
-      signInUnavailableReason: null,
-      approveUnavailableReason: null,
-      turnToggleUnavailableReason: turnReason,
-    });
     const agentsApi = withVocabulary({
       listAgentModels: vi.fn(async () => []),
       listAgentEfforts: vi.fn(async () => ({
@@ -400,9 +407,9 @@ describe('AgentPoolEditor', () => {
       })),
       listAgentMcpServers: vi.fn(async () => ({
         servers: [
-          row('codegraph'),
-          row('slack'),
-          row('cua_repl', 'a plugin’s'),
+          cliServerRow('codegraph'),
+          cliServerRow('slack'),
+          cliServerRow('cua_repl', 'a plugin’s'),
         ],
         plugins: [],
         unavailableReason: null,
@@ -438,5 +445,80 @@ describe('AgentPoolEditor', () => {
     expect(onChange).toHaveBeenLastCalledWith([
       { agent: 'codex', mcpDisabled: undefined },
     ]);
+  });
+
+  it('switches a member’s CLI copy of a Geniro server, its switch not locked', async () => {
+    const agentsApi = withVocabulary({
+      listAgentModels: vi.fn(async () => []),
+      listAgentEfforts: vi.fn(async () => ({
+        efforts: [],
+        unavailableReason: null,
+      })),
+      listAgentContextWindows: vi.fn(async () => ({
+        windows: [],
+        unavailableReason: null,
+        unavailableKind: null,
+      })),
+      listAgentModelParameters: vi.fn(async () => ({
+        parameters: [],
+        unavailableReason: null,
+      })),
+      listAgentMcpServers: vi.fn(async () => ({
+        servers: [cliServerRow('linear')],
+        plugins: [],
+        unavailableReason: null,
+        interactiveOnlyNote: null,
+        pending: false,
+      })),
+    }) as unknown as DaemonApis['agents'];
+    const registryState = {
+      servers: [
+        {
+          id: 'global/linear',
+          name: 'linear',
+          projectId: null,
+          status: 'ready',
+          movedFrom: [
+            {
+              cli: 'claude',
+              profile: null,
+              scope: 'user',
+              name: 'linear',
+              on: true,
+            },
+          ],
+        },
+      ],
+      unavailableReason: null,
+    } as unknown as RegistryServers;
+    const onSetCopy = vi.fn();
+    renderEditor([{ agent: 'claude' }], agentsApi, undefined, {
+      registryState,
+      onSetCopy,
+    });
+    // The listing is debounced behind the member's mount.
+    await act(async () => {
+      await new Promise((resolve) => {
+        setTimeout(resolve, 700);
+      });
+    });
+    press(button('MCP servers'));
+
+    const copySwitch = document.querySelector('[aria-label="Load linear"]');
+    expect(copySwitch?.getAttribute('aria-checked')).toBe('true');
+    expect(copySwitch?.hasAttribute('disabled')).toBe(false);
+    press(copySwitch!);
+    expect(onSetCopy).toHaveBeenCalledWith(
+      expect.objectContaining({
+        copy: {
+          cli: 'claude',
+          profile: null,
+          scope: 'user',
+          folder: null,
+          name: 'linear',
+        },
+      }),
+      false,
+    );
   });
 });

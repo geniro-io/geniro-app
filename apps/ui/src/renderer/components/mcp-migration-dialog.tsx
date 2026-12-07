@@ -490,8 +490,10 @@ function RowName({
 }): React.JSX.Element {
   const id = useId();
   const [draft, setDraft] = useState(initial);
-  const error = check(draft);
+  const [judged, setJudged] = useState(true);
+  const error = judged ? check(draft) : null;
   const commit = (): void => {
+    setJudged(true);
     if (draft !== initial) {
       onCommit(draft);
     }
@@ -505,7 +507,10 @@ function RowName({
         autoComplete="off"
         spellCheck={false}
         aria-invalid={error !== null}
-        onChange={(event) => setDraft(event.target.value)}
+        onChange={(event) => {
+          setDraft(event.target.value);
+          setJudged(false);
+        }}
         onBlur={commit}
         onKeyDown={(event) => {
           if (event.key === 'Enter') {

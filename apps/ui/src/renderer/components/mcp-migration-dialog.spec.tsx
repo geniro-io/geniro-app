@@ -417,6 +417,30 @@ describe('McpMigrationDialog', () => {
     expect(box.disabled).toBe(false);
     expect(summaryText()).toBe(summaryBefore);
     expect(field.value).toBe('a-');
+    expect(field.getAttribute('aria-invalid')).toBe('false');
+    expect(row.textContent).not.toContain('Use lowercase');
+  });
+
+  it('shows a name error once the name is committed, and hides it again while the name is retyped', async () => {
+    await renderDialog([LINEAR, RENAMED]);
+
+    const row = rowOf('k-linear-work');
+    const field = row.querySelector('input');
+    if (field === null) {
+      throw new Error('no name field');
+    }
+    await act(async () => {
+      typeName(field, 'a-');
+    });
+    await commitName(field);
+    expect(field.getAttribute('aria-invalid')).toBe('true');
+    expect(row.textContent).toContain('Use lowercase');
+
+    await act(async () => {
+      typeName(field, 'a-b');
+    });
+    expect(field.getAttribute('aria-invalid')).toBe('false');
+    expect(row.textContent).not.toContain('Use lowercase');
   });
 
   it('judges a committed invalid name at Move: nothing is sent and the row shows its field', async () => {

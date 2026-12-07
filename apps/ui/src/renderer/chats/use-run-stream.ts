@@ -81,6 +81,8 @@ export interface RunStream {
   items: ChatItem[];
   /** Rows OUTSIDE {@link items} that rows inside it belong to — see `history-anchors.ts`. */
   anchors: ChatItem[];
+  /** Mirror of {@link anchors}, for readers that run outside a render. */
+  anchorsRef: RefObject<ChatItem[]>;
   /**
    * What a transcript folds beside {@link items}: {@link anchors} and
    * {@link callRows} as one, by id and in seq order.
@@ -164,6 +166,10 @@ export function useRunStream(options: RunStreamOptions): RunStream {
   useEffect(() => {
     itemsRef.current = items;
   }, [items]);
+  const anchorsRef = useRef<ChatItem[]>([]);
+  useEffect(() => {
+    anchorsRef.current = anchors;
+  }, [anchors]);
   const lastSeqRef = useRef(-1);
   const reconnectAfterSeqRef = useRef(-1);
 
@@ -430,6 +436,7 @@ export function useRunStream(options: RunStreamOptions): RunStream {
     commitArrivals,
     forgetAnchorAsks,
     itemsRef,
+    anchorsRef,
     lastSeqRef,
     reconnectAfterSeqRef,
     ingest,

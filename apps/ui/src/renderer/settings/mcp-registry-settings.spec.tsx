@@ -94,6 +94,7 @@ function makeApi() {
     removeMcpRegistryServer: vi.fn(),
     signInMcpRegistryServer: vi.fn(),
     getMcpSignIn: vi.fn(),
+    cancelMcpSignIn: vi.fn(),
     setMcpRegistryServerClient: vi.fn(),
     signOutMcpRegistryServer: vi.fn(),
     setMcpRegistryServerEnabled: vi.fn(),
@@ -307,6 +308,7 @@ afterEach(async () => {
   container?.remove();
   root = null;
   container = null;
+  vi.useRealTimers();
   vi.restoreAllMocks();
 });
 
@@ -582,6 +584,7 @@ describe('Signing in', () => {
       'Finish signing in to sentry in the browser window that opened.',
     );
     await press(buttonIn(cardOf('sentry'), 'Cancel'));
+    expect(api.cancelMcpSignIn).toHaveBeenCalledWith({ signInId: 'sign-1' });
     expect(buttonIn(cardOf('sentry'), 'Sign in')).toBeDefined();
   });
 
@@ -811,6 +814,140 @@ const LINEAR_BOTH_ON = aServer({
   movedFrom: [
     { cli: 'claude', profile: null, scope: 'user', name: 'linear', on: true },
   ],
+});
+
+const REDIRECT = 'http://127.0.0.1:47625/v1/mcp/oauth/callback';
+
+describe('Stale copies, client IDs and failed sign-ins', () => {
+  it('re-reads the list when an approval is refused as stale, raises no banner, and closes the review of a file that moved on', async () => {
+    api.listMcpRegistryServers.mockResolvedValue(listOf(PLAYWRIGHT));
+    await renderPage();
+    await press(buttonIn(cardOf('playwright'), 'Review…'));
+    expect(document.body.textContent).toContain('Review playwright');
+
+    const reads = api.listMcpRegistryServers.mock.calls.length;
+    api.approveMcpRegistryServer.mockRejectedValueOnce(
+      new Error(
+        'daemon POST /v1/mcp-registry/servers/global/playwright/approve failed (409): {"code":"MCP_SERVER_CHANGED","message":"Server playwright changed since this copy was read — reload it"}',
+      ),
+    );
+    api.listMcpRegistryServers.mockResolvedValue(
+      listOf({ ...PLAYWRIGHT, hash: 'h-playwright-2' }),
+    );
+    await press(buttonIn(document.body, 'Approve'));
+
+    expect(api.listMcpRegistryServers.mock.calls.length).toBeGreaterThan(reads);
+    expect(document.body.textContent).not.toContain('Review playwright');
+    expect(document.body.textContent).not.toContain(
+      'changed since this copy was read',
+    );
+  });
+
+  it('closes the details of a server that is gone, and does not open them again for one added under its name', async () => {
+    await renderPage();
+    await press(tileOf('linear').querySelector('button'));
+    expect(sheet().textContent).toContain('12 tools');
+
+    api.listMcpRegistryServers.mockResolvedValue(
+      listOf(...LIST.filter((server) => server.name !== 'linear')),
+    );
+    await emit({ scope: 'global', reason: 'changed' });
+    expect(document.querySelector('[data-slot="side-sheet"]')).toBeNull();
+
+    api.listMcpRegistryServers.mockResolvedValue(listOf(...LIST));
+    await emit({ scope: 'global', reason: 'changed' });
+    expect(document.querySelector('[data-slot="side-sheet"]')).toBeNull();
+  });
+
+  it('sets an OAuth server’s client ID from its details, reading the return address without leaving a sign-in running', async () => {
+    const figma = aServer({
+      id: 'global/figma',
+      name: 'figma',
+      signIn: 'oauth',
+      status: 'needs_sign_in',
+      detail: 'Not signed in yet',
+      toolCount: null,
+    });
+    api.listMcpRegistryServers.mockResolvedValue(listOf(figma));
+    api.signInMcpRegistryServer.mockResolvedValue({
+      signInId: 'sign-7',
+      authorizeUrl: 'https://auth.example.test/authorize',
+      redirectUri: REDIRECT,
+      clientRequired: null,
+    });
+    api.cancelMcpSignIn.mockResolvedValue({
+      signInId: 'sign-7',
+      state: 'failed',
+      error: null,
+    });
+    api.setMcpRegistryServerClient.mockResolvedValue(figma);
+    await renderPage();
+
+    await press(
+      document.querySelector<HTMLElement>('[title="Details of figma"]'),
+    );
+    await press(buttonIn(sheet(), 'Client ID…'));
+
+    expect(api.signInMcpRegistryServer).toHaveBeenCalledWith({
+      scope: 'global',
+      name: 'figma',
+    });
+    expect(api.cancelMcpSignIn).toHaveBeenCalledWith({ signInId: 'sign-7' });
+    expect(window.open).not.toHaveBeenCalled();
+    const dialog = document.querySelector<HTMLElement>(
+      '[data-slot="mcp-client-id-dialog"]',
+    );
+    expect(dialog?.textContent).toContain(REDIRECT);
+
+    const reads = api.listMcpRegistryServers.mock.calls.length;
+    await act(async () => {
+      typeIn('#mcp-client-id', 'client-1');
+    });
+    await press(buttonIn(dialog!, 'Save and sign in'));
+
+    expect(api.setMcpRegistryServerClient).toHaveBeenCalledWith({
+      scope: 'global',
+      name: 'figma',
+      mcpOAuthClientRequestDto: { clientId: 'client-1', clientSecret: null },
+    });
+    expect(api.listMcpRegistryServers.mock.calls.length).toBeGreaterThan(reads);
+  });
+
+  it('shows the card’s own state again once its sign-in has failed, with the words its details show', async () => {
+    const sentry = aServer({ ...SENTRY, detail: 'Not signed in yet' });
+    api.listMcpRegistryServers.mockResolvedValue(listOf(sentry));
+    api.signInMcpRegistryServer.mockResolvedValue({
+      signInId: 'sign-1',
+      authorizeUrl: 'https://auth.example.test/authorize',
+      redirectUri: REDIRECT,
+      clientRequired: null,
+    });
+    api.getMcpSignIn.mockResolvedValue({
+      signInId: 'sign-1',
+      state: 'failed',
+      error: 'The provider refused the sign-in.',
+    });
+    await renderPage();
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+
+    await press(buttonIn(cardOf('sentry'), 'Sign in'));
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(1000);
+    });
+
+    expect(cardOf('sentry').textContent).toContain('Needs sign-in');
+    expect(cardOf('sentry').textContent).toContain('Not signed in yet');
+    expect(cardOf('sentry').textContent).not.toContain('didn’t finish');
+    expect(cardOf('sentry').textContent).not.toContain('Waiting for browser');
+    expect(buttonIn(cardOf('sentry'), 'Set client ID')).toBeDefined();
+    expect(buttonIn(cardOf('sentry'), 'Try again')).toBeDefined();
+
+    await press(
+      document.querySelector<HTMLElement>('[title="Details of sentry"]'),
+    );
+    expect(sheet().textContent).toContain('Needs sign-in');
+    expect(sheet().textContent).toContain('Not signed in yet');
+  });
 });
 
 describe('Server switches and CLI copies in the side panel', () => {

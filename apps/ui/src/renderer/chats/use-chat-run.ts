@@ -814,6 +814,8 @@ export function useChatRun(scope: ChatRunScope): ChatRunState {
   const [restoredRunId, setRestoredRunId] = useState<string | null>(null);
   useEffect(() => {
     threadWindows.clear();
+    // Ahead of the reconnect below, which re-activates the open thread and must read it in full.
+    openedRunIdRef.current = null;
   }, [client, chatApi, threadWindows]);
   /**
    * The newest page of the thread being opened is in flight. REPORTED as a
@@ -2306,6 +2308,15 @@ export function useChatRun(scope: ChatRunScope): ChatRunState {
       // and no Stop — the thread opens as "New chat" over its own transcript.
       adoptUnknownRun(runId);
       const previous = activeRunIdRef.current;
+      // Only a finished open at the tail is kept as it is. Any other re-open reads
+      // the newest page below, which is also the retry for an open that failed.
+      if (
+        previous === runId &&
+        openedRunIdRef.current === runId &&
+        !awayFromTailRef.current
+      ) {
+        return;
+      }
       const cached = previous === runId ? undefined : threadWindows.take(runId);
       if (previous !== runId) {
         keepWindow(previous);

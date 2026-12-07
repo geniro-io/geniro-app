@@ -4032,6 +4032,29 @@ describe('useChatRun — jumping to a hit outside the loaded window', () => {
     expect(seqs(harness).at(-1)).toBe(3000);
   });
 
+  it('reads the newest page again when the open thread is clicked after a jump, and ends at the tail', async () => {
+    const { client } = makeClient();
+    serveTranscript(range(0, 2999));
+    const harness = await mount(client);
+    await open(harness, 'r1');
+    await act(async () => {
+      await harness.state().loadAround(2000);
+    });
+    expect(harness.state().awayFromTail).toBe(true);
+    const reads = chatApi.listRunItems.mock.calls.length;
+
+    await open(harness, 'r1');
+
+    expect(chatApi.listRunItems.mock.calls.length).toBe(reads + 1);
+    expect(chatApi.listRunItems).toHaveBeenLastCalledWith({
+      runId: 'r1',
+      limit: HISTORY_PAGE,
+      conversation: 'root',
+    });
+    expect(harness.state().awayFromTail).toBe(false);
+    expect(seqs(harness).at(-1)).toBe(2999);
+  });
+
   it('costs no fetch when the reader is ALREADY at the tail', async () => {
     // What makes it safe for a caller to ask for the tail without first asking
     // whether it is already there — which the send path does on every message,
@@ -4976,6 +4999,7 @@ describe('useChatRun — a team run’s calls', () => {
       harness.state().callConversations.load('call-1', true);
     });
 
+    await open(harness, 'r2');
     await open(harness, 'r1');
     await act(async () => {
       fail(new Error('daemon down'));
@@ -4983,7 +5007,7 @@ describe('useChatRun — a team run’s calls', () => {
       await Promise.resolve();
     });
 
-    // The re-open forgot what the card had read; the old page's failure must
+    // Coming back forgot what the card had read; the old page's failure must
     // not put that state back.
     expect(harness.state().callConversations.stateOf('call-1')).toBeNull();
   });
@@ -5027,7 +5051,8 @@ describe('useChatRun — a team run’s calls', () => {
       await Promise.resolve();
     });
 
-    // A re-select runs the whole open again, and its rows go with it.
+    // Coming back from another thread opens it again, and its rows go with it.
+    await open(harness, 'r2');
     await open(harness, 'r1');
     expect(harness.state().callConversations.stateOf('call-1')).toBeNull();
     chatApi.listRunItems.mockResolvedValueOnce([
@@ -5568,18 +5593,56 @@ describe('re-opening a thread from its window', () => {
     expect(harness.state().restoredRunId).toBe('r1');
 
     await open(harness, 'r1');
-    expect(harness.state().restoredRunId).toBeNull();
+    expect(harness.state().restoredRunId).toBe('r1');
   });
 
-  it('reloads the thread in full when it is re-activated while already open', async () => {
+  it('keeps the open thread as it is when it is clicked again: no read, nothing blanked', async () => {
+    const { client } = makeClient();
+    answerReads({
+      r1: [msg('r1', 1, 'user', 'a'), msg('r1', 2, 'assistant', 'b')],
+    });
+    const harness = await mount(client);
+    await open(harness, 'r1');
+    const shown = harness.state().items;
+    const reads = chatApi.listRunItems.mock.calls.length;
+
+    await open(harness, 'r1');
+
+    expect(chatApi.listRunItems.mock.calls.length).toBe(reads);
+    expect(harness.state().items).toBe(shown);
+    expect(harness.state().loadingHistory).toBe(false);
+  });
+
+  it('reads the thread in full again when its first read failed and it is clicked again', async () => {
+    const { client } = makeClient();
+    answerReads({ r1: [msg('r1', 1, 'user', 'a')] });
+    const harness = await mount(client);
+    chatApi.listRunItems.mockRejectedValueOnce(new Error('read failed'));
+    await open(harness, 'r1');
+    expect(harness.state().error).not.toBeNull();
+
+    await open(harness, 'r1');
+
+    expect(harness.state().error).toBeNull();
+    expect(harness.state().items.map((item) => item.seq)).toEqual([1]);
+    expect(readsOf('r1', false)).toBe(2);
+  });
+
+  it('reads the open thread in full when the daemon client changes', async () => {
     const { client } = makeClient();
     answerReads({ r1: [msg('r1', 1, 'user', 'a')] });
     const harness = await mount(client);
     await open(harness, 'r1');
-    await open(harness, 'r1');
+
+    await harness.rerender(makeClient().client);
+    await act(async () => {
+      await new Promise((resolve) => {
+        setTimeout(resolve, 0);
+      });
+    });
 
     expect(readsOf('r1', false)).toBe(2);
-    expect(readsOf('r1', true)).toBe(0);
+    expect(harness.state().items.map((item) => item.seq)).toEqual([1]);
   });
 
   it('does not keep a window that was still loading when the reader left it', async () => {

@@ -604,6 +604,18 @@ describe('TaskCard — its thread waiting on the user', () => {
     ).toBe('unseen');
   });
 
+  it('lets the mark wrap under the identifier and project rather than cut the project name', () => {
+    const el = card(
+      { number: 2 },
+      { taskKey: 'QB', projectName: 'QA board', wait: 'deciding' },
+    );
+    const head = el.querySelector('[data-slot="task-card-head"]');
+
+    expect(head?.className).toContain('flex-wrap');
+    expect(head?.textContent).toContain('QA board');
+    expect(head?.querySelector('[data-slot="wait-mark"]')).not.toBeNull();
+  });
+
   it('draws no mark for a thread that is only working', () => {
     const el = card({ number: 7 }, { wait: 'working' });
     expect(el.querySelector('[data-slot="wait-mark"]')).toBeNull();

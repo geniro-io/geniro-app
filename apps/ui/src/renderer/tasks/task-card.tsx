@@ -180,24 +180,27 @@ export const TaskCard = memo(function TaskCard({
       )}>
       {owed === 'asking' ? <AttentionBar /> : null}
 
-      <span className="flex min-w-0 items-center gap-[7px]">
-        {identifier === null ? null : (
-          <span className="shrink-0 font-mono text-[11px] leading-none text-hint">
-            {identifier}
-          </span>
-        )}
-        {projectName === null ? null : (
-          <span
-            title={`Project: ${projectName}`}
-            className="inline-flex min-w-[24px] shrink items-center gap-[5px] text-[11.5px] leading-none text-muted-foreground">
+      <span
+        data-slot="task-card-head"
+        className="flex min-w-0 flex-wrap items-center gap-x-[7px] gap-y-[6px]">
+        <span className="flex min-w-0 flex-auto items-center gap-[7px]">
+          {identifier === null ? null : (
+            <span className="shrink-0 font-mono text-[11px] leading-none text-hint">
+              {identifier}
+            </span>
+          )}
+          {projectName === null ? null : (
             <span
-              aria-hidden
-              className="size-[6px] shrink-0 rounded-full bg-hint"
-            />
-            <span className="min-w-0 truncate">{projectName}</span>
-          </span>
-        )}
-        <span className="min-w-0 flex-1" />
+              title={`Project: ${projectName}`}
+              className="inline-flex min-w-[24px] shrink items-center gap-[5px] text-[11.5px] leading-none text-muted-foreground">
+              <span
+                aria-hidden
+                className="size-[6px] shrink-0 rounded-full bg-hint"
+              />
+              <span className="min-w-0 truncate">{projectName}</span>
+            </span>
+          )}
+        </span>
         <span className="flex shrink-0">
           <CardMark
             working={working}

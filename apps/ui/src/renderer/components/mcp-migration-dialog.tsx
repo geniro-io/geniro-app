@@ -61,6 +61,8 @@ const REVIEW_LEAD =
 const GROUP_PROFILE_HINT =
   'Servers you sign in to start ticked for one profile per CLI: another profile may use another account.';
 const KEY_COPY = 'Copy key(s) to Keychain';
+/** Indent of everything under the server name: past the checkbox and the letter icon. */
+const NAME_COLUMN = 'pl-[70px]';
 
 /** What the person changed on one row. A row with no entry keeps what the daemon found. */
 interface RowEdit {
@@ -589,18 +591,21 @@ function MigrationRow({
             </RowText>
           )}
           {status === null ? null : (
-            <StatusDot
-              tone={status.tone}
-              word={status.word}
-              className="ml-auto"
-            />
+            <div className={cn(NAME_COLUMN, 'max-sm:basis-full sm:contents')}>
+              <StatusDot
+                tone={status.tone}
+                word={status.word}
+                className="sm:ml-auto"
+              />
+            </div>
           )}
         </div>
         {open.length === 0 ? null : (
-          <div className="flex flex-wrap items-center gap-x-[18px] gap-y-[6px] pl-[62px]">
+          <div className={cn(NAME_COLUMN, 'flex flex-col gap-[6px]')}>
             <span className="text-[12px] text-hint">
               Switch off its copy in
             </span>
+            <div className="flex flex-wrap items-center gap-x-[18px] gap-y-[6px]">
             {open.map((source) => {
               const label = labels.get(source.id) ?? profileName(source);
               return (
@@ -619,15 +624,16 @@ function MigrationRow({
                 </span>
               );
             })}
+            </div>
           </div>
         )}
         {isEditableName(server) ? (
-          <div className="max-w-[320px] pl-[62px]">
+          <div className={cn(NAME_COLUMN, 'max-w-[320px]')}>
             <RowName initial={plan.name} check={checkName} onCommit={onName} />
           </div>
         ) : null}
         {hint === null && plan.notice === null && !offerGlobal ? null : (
-          <div className="flex flex-col gap-[4px] pl-[62px]">
+          <div className={cn(NAME_COLUMN, 'flex flex-col gap-[4px]')}>
             {hint === null ? null : (
               <span className="text-[12px] break-words text-muted-foreground">
                 {hint}

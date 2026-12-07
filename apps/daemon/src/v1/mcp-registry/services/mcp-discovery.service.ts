@@ -70,6 +70,7 @@ export class McpDiscoveryService {
       only === null || only.dir === null
         ? profiles
         : [...profiles, { agentKind: only.agentKind, dir: only.dir }],
+      only,
     );
     return {
       servers: candidates
@@ -101,7 +102,10 @@ export class McpDiscoveryService {
    * Every candidate, the ones already moved included (marked), read from each
    * CLI's default profile and every one of `profiles` that names it.
    */
-  async candidates(profiles: CliProfileDirs): Promise<{
+  async candidates(
+    profiles: CliProfileDirs,
+    only: McpProfileFilter | null = null,
+  ): Promise<{
     candidates: McpCandidate[];
     unreadable: McpDiscoveredList['unreadable'];
   }> {
@@ -240,6 +244,7 @@ export class McpDiscoveryService {
         sources,
         signIn === 'none',
         same !== undefined || sources.some((source) => source.moved),
+        only,
       );
       candidates.push({
         key,
@@ -320,11 +325,13 @@ export class McpDiscoveryService {
  * default profile first) — another profile may hold another account, so its
  * CLI copy stays until the user ticks it. Once Geniro holds such a server,
  * its own sign-in already stands in for one profile, so none is ticked.
+ * With `only`, the sources of that one profile are the only ones ticked.
  */
 function tickSources(
   sources: McpDiscoveredSource[],
   every: boolean,
   inGeniro: boolean,
+  only: McpProfileFilter | null,
 ): void {
   if (!every && inGeniro) {
     for (const source of sources) {
@@ -332,17 +339,21 @@ function tickSources(
     }
     return;
   }
+  const open = (source: McpDiscoveredSource): boolean =>
+    !source.moved &&
+    (only === null ||
+      (source.cli === only.agentKind && source.profile === only.dir));
   const firstProfile = new Map<AgentKind, string | null>();
   for (const source of [...sources].sort(
     (a, b) => Number(a.profile !== null) - Number(b.profile !== null),
   )) {
-    if (!source.moved && !firstProfile.has(source.cli)) {
+    if (open(source) && !firstProfile.has(source.cli)) {
       firstProfile.set(source.cli, source.profile);
     }
   }
   for (const source of sources) {
     source.ticked =
-      !source.moved &&
+      open(source) &&
       (every || firstProfile.get(source.cli) === source.profile);
   }
 }

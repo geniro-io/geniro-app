@@ -393,6 +393,48 @@ describe('McpDiscoveryService', () => {
     ]);
   });
 
+  it('ticks only the named profile’s sources when the list is for one profile, and every profile otherwise', async () => {
+    const claude = fakeAdapter(({ configDir }) =>
+      answer([
+        source(
+          'user',
+          null,
+          'billing',
+          { command: 'billing-mcp' },
+          configDir === null
+            ? '/home/.claude.json'
+            : join(configDir, '.claude.json'),
+        ),
+      ]),
+    );
+    const discovery = new McpDiscoveryService(
+      fakeRegistry({ claude }),
+      fakeProjects([]),
+      new McpServerStoreService({ root: tempDir('mcp-discovery-root-') }),
+      fakeSettings([]),
+    );
+    const ticks = async (
+      only: { agentKind: AgentKind; dir: string | null } | null,
+    ): Promise<[string | null, boolean][] | undefined> =>
+      (
+        await discovery.list(
+          [{ agentKind: 'claude', dir: '/profiles/work' }],
+          only,
+        )
+      ).servers[0]?.sources.map((s) => [s.profile, s.ticked]);
+
+    expect(await ticks(null)).toEqual([
+      [null, true],
+      ['/profiles/work', true],
+    ]);
+    expect(await ticks({ agentKind: 'claude', dir: '/profiles/work' })).toEqual(
+      [
+        [null, false],
+        ['/profiles/work', true],
+      ],
+    );
+  });
+
   it('reads a profile the request names, as well as the default config', async () => {
     const claude = fakeAdapter(({ configDir }) =>
       answer(

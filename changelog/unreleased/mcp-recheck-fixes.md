@@ -5,3 +5,4 @@
 - Escape closes a member’s MCP servers window and leaves the member’s panel open
 - A long project or team name on a phone is cut short instead of running under the header’s buttons
 - The setup warning on a team member’s row shows its whole focus ring
+- Add server puts the cursor in the Name field

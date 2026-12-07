@@ -91,6 +91,16 @@ function ServerHint({
   );
 }
 
+/** The CLIs that load a copy of this server Geniro has not linked to it. */
+function loadedClis(copies: readonly McpDiscoveredServer[]): Set<string> {
+  return new Set(
+    copies
+      .filter((item) => item.blocked === null)
+      .flatMap((item) => item.sources.filter((source) => !source.moved))
+      .map((source) => source.cli),
+  );
+}
+
 /** A CLI copy that is on beside this server, with the one action that switches it off. */
 function duplicateOf(
   server: McpRegistryServer,
@@ -200,8 +210,10 @@ export function McpServerDetails({
   const keyToAdd = need === 'key' && clis === '';
   const duplicate = duplicateOf(server, copies, actions);
   const offCopy =
-    server.status === 'disabled' && copies.length === 0
-      ? server.movedFrom.find((copy) => copy.on !== true)
+    server.status === 'disabled'
+      ? server.movedFrom.find(
+          (copy) => copy.on !== true && !loadedClis(copies).has(copy.cli),
+        )
       : undefined;
   return (
     <SideSheet

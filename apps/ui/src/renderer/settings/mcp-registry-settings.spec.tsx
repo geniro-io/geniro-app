@@ -896,7 +896,17 @@ describe('Server switches and CLI copies in the side panel', () => {
       ),
     );
     api.listDiscoveredMcpServers.mockResolvedValue({
-      servers: [],
+      servers: [
+        aFound({
+          key: 'k-linear',
+          name: 'linear',
+          inGeniro: 'global/linear',
+          sources: [
+            aSource({ id: 'claude-user', name: 'linear', moved: true }),
+            aSource({ id: 'cursor-user', cli: 'cursor-agent', name: 'linear' }),
+          ],
+        }),
+      ],
       unreadable: [],
     });
     api.setMcpRegistryServerCopy.mockResolvedValue(LINEAR);
@@ -916,6 +926,35 @@ describe('Server switches and CLI copies in the side panel', () => {
         on: true,
       },
     });
+  });
+
+  it('does not say agents get neither while that CLI still loads an unlinked copy', async () => {
+    api.listMcpRegistryServers.mockResolvedValue(
+      listOf(
+        aServer({
+          id: 'global/linear',
+          name: 'linear',
+          status: 'disabled',
+          movedFrom: [
+            { cli: 'claude', profile: null, scope: 'user', name: 'linear' },
+          ],
+        }),
+      ),
+    );
+    api.listDiscoveredMcpServers.mockResolvedValue({
+      servers: [
+        aFound({
+          key: 'k-linear',
+          name: 'linear',
+          inGeniro: 'global/linear',
+          sources: [aSource({ id: 'claude-work', name: 'linear' })],
+        }),
+      ],
+      unreadable: [],
+    });
+    await renderPage();
+    await press(tileOf('linear').querySelector('button'));
+    expect(sheet().textContent).not.toContain('Agents get neither');
   });
 
   it('warns about a CLI copy discovery finds beside a server that is on, and moves it in switched off', async () => {

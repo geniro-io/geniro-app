@@ -985,6 +985,23 @@ describe('McpMigrationDialog', () => {
     ]);
   });
 
+  it('cuts the next step name short in the footer button, keeping its arrow and the full label in a title', async () => {
+    await renderDialog([LINEAR, NOTES]);
+
+    const next = [
+      ...document.querySelectorAll<HTMLButtonElement>(
+        '[data-slot="mcp-migration-footer"] button',
+      ),
+    ].find((button) => button.textContent === 'Next: Atlas');
+    if (next === undefined) {
+      throw new Error('no Next button');
+    }
+    expect(next.getAttribute('title')).toBe('Next: Atlas');
+    expect(next.classList.contains('min-w-0')).toBe(true);
+    expect(clipsText(labelOf(next))).toBe(true);
+    expect(next.lastElementChild?.tagName.toLowerCase()).toBe('svg');
+  });
+
   it('lines the status, the switch-off block and the address up on one left edge, with no indent at phone width', async () => {
     await renderDialog([SENTRY]);
 

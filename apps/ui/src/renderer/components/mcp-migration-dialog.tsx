@@ -1359,6 +1359,7 @@ export function McpMigrationDialog({
       ? ' · ' + selectedOAuth + ' will ask you to sign in'
       : '');
   const moveLabel = 'Move ' + countLabel(selected.length, 'server');
+  const nextLabel = 'Next: ' + pageLabel(pages[pageIndex + 1]);
 
   return (
     <Dialog
@@ -1479,8 +1480,10 @@ export function McpMigrationDialog({
                 <Button
                   type="button"
                   size="sm"
+                  title={nextLabel}
+                  className="max-w-full min-w-0 shrink"
                   onClick={() => setPage(pages[pageIndex + 1] ?? REVIEW_PAGE)}>
-                  {'Next: ' + pageLabel(pages[pageIndex + 1])}
+                  <span className="min-w-0 truncate">{nextLabel}</span>
                   <ArrowRight aria-hidden="true" />
                 </Button>
               )}

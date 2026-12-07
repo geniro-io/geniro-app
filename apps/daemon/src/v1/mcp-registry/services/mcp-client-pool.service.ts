@@ -23,7 +23,7 @@ import { RUNTIME_TOKEN, type RuntimeInfo } from '../../../auth/runtime';
 import { AgentSessionRegistry } from '../../agents/services/agent-session.registry';
 import type { McpTransport } from '../mcp-registry.types';
 import { ChildStdioTransport } from '../utils/child-stdio-transport';
-import { connectionProblem, systemErrorOf } from '../utils/connection-problem';
+import { connectionProblem } from '../utils/connection-problem';
 import {
   type McpServerCommand,
   McpServerProcesses,
@@ -56,6 +56,17 @@ export interface McpConnectionOutcome {
 
 const CONNECT_TIMEOUT_MS = 30_000;
 
+/** What a Streamable HTTP endpoint answers when the server speaks only the older SSE transport. */
+const SSE_ONLY_STATUSES: ReadonlySet<number> = new Set([400, 404, 405]);
+
+/** A connection that got no answer within the connect deadline; the message says so in plain words. */
+export class McpConnectTimeoutError extends Error {
+  constructor(place: string, ms: number) {
+    super(`No answer in ${ms / 1000} s — ${place}`);
+    this.name = 'McpConnectTimeoutError';
+  }
+}
+
 interface Entry {
   id: string;
   client: Promise<Client>;
@@ -76,6 +87,8 @@ export class McpClientPool implements OnApplicationShutdown {
   private readonly entries = new Map<string, Entry>();
   private readonly outcomes = new Map<string, McpConnectionOutcome>();
   private readonly listeners = new Set<(id: string) => void>();
+  /** The whole connect's deadline, the older transport's fallback included. */
+  connectTimeoutMs = CONNECT_TIMEOUT_MS;
 
   constructor(
     private readonly processes: McpServerProcesses,
@@ -165,13 +178,51 @@ export class McpClientPool implements OnApplicationShutdown {
     return entry;
   }
 
+  /**
+   * Connect within one deadline. Past it every client this connect opened is
+   * closed, so neither transport keeps waiting on a server that accepted the
+   * connection and says nothing.
+   */
   private async connect(
     launch: McpServerLaunch,
     entry: Pick<Entry, 'child'>,
   ): Promise<Client> {
-    const options = { timeout: CONNECT_TIMEOUT_MS };
-    if (launch.command !== undefined) {
+    const opened: Client[] = [];
+    const ms = this.connectTimeoutMs;
+    let timer: NodeJS.Timeout | undefined;
+    const deadline = new Promise<never>((_, reject) => {
+      timer = setTimeout(() => {
+        for (const client of opened) {
+          void client.close().catch(() => undefined);
+        }
+        reject(new McpConnectTimeoutError(placeOfLaunch(launch), ms));
+      }, ms);
+      timer.unref();
+    });
+    try {
+      return await Promise.race([
+        this.connectEach(launch, entry, opened, ms),
+        deadline,
+      ]);
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
+  private async connectEach(
+    launch: McpServerLaunch,
+    entry: Pick<Entry, 'child'>,
+    opened: Client[],
+    ms: number,
+  ): Promise<Client> {
+    const options = { timeout: ms };
+    const newClient = (): Client => {
       const client = this.newClient();
+      opened.push(client);
+      return client;
+    };
+    if (launch.command !== undefined) {
+      const client = newClient();
       const child = this.processes.start(launch.command);
       entry.child = child;
       await client.connect(new ChildStdioTransport(child), options);
@@ -184,7 +235,7 @@ export class McpClientPool implements OnApplicationShutdown {
     const url = new URL(remote.url);
     const requestInit = { headers: { ...remote.headers } };
     if (remote.transport !== 'sse') {
-      const client = this.newClient();
+      const client = newClient();
       try {
         await client.connect(
           new StreamableHTTPClientTransport(url, {
@@ -196,18 +247,15 @@ export class McpClientPool implements OnApplicationShutdown {
         return client;
       } catch (error) {
         await client.close().catch(() => undefined);
-        // A host that cannot be reached at all cannot be reached over SSE
-        // either: its own reason is the one to give.
-        if (
-          remote.transport === 'streamable-http' ||
-          systemErrorOf(error) !== null ||
-          unauthorized(error)
-        ) {
+        // Only an endpoint that refuses the request as one it does not speak
+        // is worth asking over SSE; a timeout, a refused connection or a 401
+        // is the server's answer, whatever the transport.
+        if (remote.transport === 'streamable-http' || !speaksOnlySse(error)) {
           throw error;
         }
       }
     }
-    const client = this.newClient();
+    const client = newClient();
     await client.connect(
       new SSEClientTransport(url, { requestInit, fetch: fetchWithinOrigin() }),
       options,
@@ -289,6 +337,23 @@ export class McpClientPool implements OnApplicationShutdown {
       listener(id);
     }
   }
+}
+
+/** Where a server is reached, for a message: its host and port, or its command. */
+function placeOfLaunch(launch: McpServerLaunch): string {
+  if (launch.remote !== undefined) {
+    return new URL(launch.remote.url).host;
+  }
+  return launch.command?.command ?? 'the server';
+}
+
+/** The Streamable HTTP request was refused as one the endpoint does not take. */
+function speaksOnlySse(error: unknown): boolean {
+  return (
+    error instanceof StreamableHTTPError &&
+    error.code !== undefined &&
+    SSE_ONLY_STATUSES.has(error.code)
+  );
 }
 
 /** The caller gave the request up (a Stop, a cancelled call): nothing is known of the server. */

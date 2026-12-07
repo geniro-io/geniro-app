@@ -16,6 +16,7 @@ import {
   type LoopbackMcpServer,
   startLoopbackMcpServer,
   startLoopbackSseMcpServer,
+  startSilentServer,
 } from '../__tests__/loopback-mcp-server';
 import {
   STDIO_SERVER_ENV,
@@ -243,6 +244,34 @@ describe('McpClientPool — aborted calls, transports and lifetime', () => {
       ok: false,
       error: `Connection refused — 127.0.0.1:${port}`,
     });
+  });
+
+  it('gives a server that takes the request and never answers one deadline for the whole connect, in plain words, and tries no SSE after it', async () => {
+    const silent = await startSilentServer();
+    const clients = pool();
+    clients.connectTimeoutMs = 300;
+    const started = Date.now();
+
+    const failure = clients.use(
+      {
+        id: ID,
+        revision: 'rev-1',
+        key: 'auto-silent',
+        remote: { url: silent.url, transport: 'auto', headers: {} },
+      },
+      async (client) => client.listTools(),
+    );
+
+    await expect(failure).rejects.toThrow(
+      `No answer in 0.3 s — ${new URL(silent.url).host}`,
+    );
+    expect(Date.now() - started).toBeLessThan(2_000);
+    expect(clients.lastOutcome(ID)).toMatchObject({
+      ok: false,
+      error: `No answer in 0.3 s — ${new URL(silent.url).host}`,
+    });
+    expect(silent.requests()).not.toContain('GET');
+    await silent.close();
   });
 
   it('drops a server after the idle window, and the stdio child it ran exits', async () => {

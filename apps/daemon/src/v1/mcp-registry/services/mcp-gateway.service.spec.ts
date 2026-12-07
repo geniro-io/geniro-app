@@ -2,7 +2,7 @@ import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 import { NotFoundException } from '@packages/common';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import type { RuntimeInfo } from '../../../auth/runtime';
 import { fakeKeychain } from '../../agents/__tests__/fake-keychain';
@@ -18,6 +18,7 @@ import {
   type LoopbackMcpOffers,
   type LoopbackMcpServer,
   startLoopbackMcpServer,
+  startSilentServer,
 } from '../__tests__/loopback-mcp-server';
 import { putServer } from '../__tests__/mcp-registry-fixtures';
 import { McpClientPool } from './mcp-client-pool.service';
@@ -62,6 +63,7 @@ async function serve(
 }
 
 interface Harness {
+  pool: McpClientPool;
   store: McpServerStoreService;
   gateway: McpGatewayService;
   directory: McpGatewayDirectory;
@@ -107,7 +109,7 @@ function harness(folders: Record<string, string> = {}): Harness {
   const directory = new McpGatewayDirectory();
   const gateway = new McpGatewayService(directory, store, runtime, projects);
   gateway.onModuleInit();
-  return { store, gateway, directory, runtime, disabled };
+  return { pool, store, gateway, directory, runtime, disabled };
 }
 
 function turnOf(
@@ -471,7 +473,7 @@ describe('McpGatewayService.tools', () => {
     );
   });
 
-  it('has no list to fall back on for a server never reached, and says why', async () => {
+  it('lists nothing for a server never reached that cannot be reached', async () => {
     const h = harness();
     const url = await unreachableUrl();
     await putServer(h.store, null, 'linear', {
@@ -488,7 +490,90 @@ describe('McpGatewayService.tools', () => {
         'linear',
         async (client) => (await client.listTools()).tools,
       ),
-    ).rejects.toThrow(`Connection refused — ${new URL(url).host}`);
+    ).resolves.toEqual({ value: [] });
+  });
+
+  it('answers a slow server with the list it gave last within the wait, and keeps listing behind the answer', async () => {
+    const offers = { tools: ['echo', 'add'], delayMs: 0 };
+    const live = await serve(offers);
+    const h = harness();
+    await putServer(h.store, null, 'linear', {
+      kind: 'remote',
+      url: live.url,
+      transport: 'streamable-http',
+    });
+    await h.gateway.forTurn(turnOf());
+    const names = async (waitMs?: number) =>
+      (
+        await h.gateway.tools(
+          'run-1',
+          'member-1',
+          'linear',
+          async (client) => (await client.listTools()).tools,
+          waitMs,
+        )
+      )?.value.map((tool) => tool.name);
+    expect(await names()).toEqual(['echo', 'add']);
+
+    offers.delayMs = 3_000;
+    const started = Date.now();
+    expect(await names(200)).toEqual(['echo', 'add']);
+    expect(Date.now() - started).toBeLessThan(1_000);
+  });
+
+  it('answers a hidden list at once, without waiting on a server that never answers, and still tries to reach it', async () => {
+    const silent = await startSilentServer();
+    const h = harness();
+    h.pool.connectTimeoutMs = 2_000;
+    await putServer(h.store, null, 'linear', {
+      kind: 'remote',
+      url: silent.url,
+      transport: 'streamable-http',
+    });
+    await h.gateway.forTurn(turnOf());
+    const started = Date.now();
+
+    const listed = await h.gateway.tools(
+      'run-1',
+      'member-1',
+      'linear',
+      async (client) => (await client.listTools()).tools,
+      0,
+    );
+
+    expect(listed).toEqual({ value: [] });
+    expect(Date.now() - started).toBeLessThan(500);
+    await vi.waitFor(() => expect(silent.requests()).toContain('POST'));
+    await silent.close();
+  });
+
+  it('does not wait at all on a server whose last connection failed', async () => {
+    const silent = await startSilentServer();
+    const h = harness();
+    h.pool.connectTimeoutMs = 200;
+    await putServer(h.store, null, 'linear', {
+      kind: 'remote',
+      url: silent.url,
+      transport: 'streamable-http',
+    });
+    await h.gateway.forTurn(turnOf());
+    const list = (waitMs: number) =>
+      h.gateway.tools(
+        'run-1',
+        'member-1',
+        'linear',
+        async (client) => (await client.listTools()).tools,
+        waitMs,
+      );
+    await list(50);
+    await vi.waitFor(() =>
+      expect(h.pool.lastOutcome('global/linear')?.ok).toBe(false),
+    );
+    const started = Date.now();
+
+    expect(await list(5_000)).toEqual({ value: [] });
+    expect(Date.now() - started).toBeLessThan(150);
+    await silent.close();
   });
 });
 

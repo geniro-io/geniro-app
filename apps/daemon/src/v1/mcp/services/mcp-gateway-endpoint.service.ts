@@ -143,11 +143,19 @@ export class McpGatewayEndpointService {
     ): boolean => client.getServerCapabilities()?.[what] !== undefined;
 
     server.setRequestHandler(ListToolsRequestSchema, async () => {
-      // Still reached in code mode: the CLI's listing at start is what
-      // records the server as reached (its CLI copy goes off from then on).
+      // In code mode the list is hidden, so the CLI gets its empty answer at
+      // once; the listing still runs behind it and records the server as
+      // reached (its CLI copy goes off from then on).
       const tools = await via(
         async (client) => (offers(client, 'tools') ? allTools(client) : []),
-        (work) => this.gateway.tools(runId, memberId, name, work),
+        (work) =>
+          this.gateway.tools(
+            runId,
+            memberId,
+            name,
+            work,
+            listsTools ? undefined : 0,
+          ),
       );
       return {
         tools: listsTools

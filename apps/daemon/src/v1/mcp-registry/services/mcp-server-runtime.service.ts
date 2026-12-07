@@ -282,6 +282,12 @@ export class McpServerRuntime implements OnModuleInit, OnModuleDestroy {
     this.toolLists.set(launch.id, { revision: launch.revision, tools });
   }
 
+  /** The last connection to this file and these keys failed. */
+  lastFailed(launch: McpServerLaunch): boolean {
+    const outcome = this.pool.lastOutcome(launch.id);
+    return outcome?.revision === launch.revision && !outcome.ok;
+  }
+
   /** What {@link rememberTools} kept for this file and these keys, or null. */
   knownTools(launch: McpServerLaunch): Tool[] | null {
     const known = this.toolLists.get(launch.id);

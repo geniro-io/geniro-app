@@ -23,10 +23,10 @@ type Reply = Record<string, unknown>;
 
 function endpointWith(
   received: ReceivedCall[] = [],
-): McpGatewayEndpointService {
-  const gateway = new FakeMcpGateway(
+  gateway = new FakeMcpGateway(
     new Map([['linear', () => trackerServer(received)]]),
-  );
+  ),
+): McpGatewayEndpointService {
   return new McpGatewayEndpointService(
     gateway as unknown as McpGatewayService,
     RUNTIME,
@@ -89,6 +89,18 @@ describe('the gateway endpoint of one registry server', () => {
 
   it('lists no tool when the CLI asks for hidden tools, as code mode does', async () => {
     expect(await listedTools(endpointWith(), '?tools=hidden')).toEqual([]);
+  });
+
+  it('waits on the server for a hidden list not at all, and for a shown one the gateway’s own time', async () => {
+    const gateway = new FakeMcpGateway(
+      new Map([['linear', () => trackerServer([])]]),
+    );
+    const endpoint = endpointWith([], gateway);
+
+    await listedTools(endpoint, '?tools=hidden');
+    await listedTools(endpoint);
+
+    expect(gateway.listWaits).toEqual([0, undefined]);
   });
 
   it('runs a tool under the name it was listed by, the shortened one included', async () => {

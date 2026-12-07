@@ -48,6 +48,9 @@ interface Offered {
   servers: Map<string, string | null>;
 }
 
+/** How long a CLI's tools/list waits on the server before it gets the list known last. */
+export const MCP_LIST_WAIT_MS = 1_500;
+
 /** Runs whose offers are remembered at once; the oldest goes first. */
 const OFFERED_LIMIT = 500;
 
@@ -152,9 +155,12 @@ export class McpGatewayService implements McpGatewayProvider, OnModuleInit {
   }
 
   /**
-   * The tools of an offered server, listed by `list` — or, while it cannot be
-   * reached, the ones it listed last, so the agent keeps seeing them and a
-   * call to one is answered with the reason. Null when the turn was not
+   * The tools of an offered server, listed by `list` when it answers within
+   * `waitMs`. A server that answers later, cannot be reached, or failed its
+   * last connection gets the list it gave last — empty when it never gave
+   * one — at once, and the listing goes on behind the answer, so a slow server
+   * never holds a CLI's start. A call to a tool of a server that stopped
+   * answering is answered with the reason. Null when the turn was not
    * offered it.
    */
   async tools(
@@ -162,24 +168,45 @@ export class McpGatewayService implements McpGatewayProvider, OnModuleInit {
     memberId: string,
     name: string,
     list: (client: Client) => Promise<Tool[]>,
+    waitMs = MCP_LIST_WAIT_MS,
   ): Promise<{ value: Tool[] } | null> {
     const launch = await this.launchFor(runId, memberId, name);
     if (launch === null) {
       return null;
     }
-    try {
-      const tools = await this.reach(name, launch, list);
+    const known = (): { value: Tool[] } => ({
+      value: this.runtime.knownTools(launch) ?? [],
+    });
+    const listing = this.reach(name, launch, list).then((tools) => {
       this.runtime.rememberTools(launch, tools);
+      return tools;
+    });
+    // The pool records how the listing went; nobody waits on it past here.
+    const behind = (): void => {
+      listing.catch(() => undefined);
+    };
+    if (waitMs <= 0 || this.runtime.lastFailed(launch)) {
+      behind();
+      return known();
+    }
+    let timer: NodeJS.Timeout | undefined;
+    const late = new Promise<null>((resolve) => {
+      timer = setTimeout(() => resolve(null), waitMs);
+    });
+    try {
+      const tools = await Promise.race([listing, late]);
+      if (tools === null) {
+        behind();
+        return known();
+      }
       return { value: tools };
     } catch (error) {
-      const known =
-        error instanceof McpServerUnreachableError
-          ? this.runtime.knownTools(launch)
-          : null;
-      if (known === null) {
-        throw error;
+      if (error instanceof McpServerUnreachableError) {
+        return known();
       }
-      return { value: known };
+      throw error;
+    } finally {
+      clearTimeout(timer);
     }
   }
 

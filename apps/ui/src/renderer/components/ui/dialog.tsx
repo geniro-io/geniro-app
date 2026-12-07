@@ -224,7 +224,7 @@ export function Dialog({
             fullScreen &&
               'pt-[max(0.375rem,env(safe-area-inset-top))] pr-[max(0.5rem,env(safe-area-inset-right))] pb-[6px] pl-[max(1.25rem,env(safe-area-inset-left),var(--window-controls-inset,0px))]',
             viewer && !fullScreen && 'py-[6px] pr-[8px] pl-[20px]',
-            !isViewer && 'h-[48px] pr-[10px] pl-[18px]',
+            !isViewer && 'min-h-[48px] py-[8px] pr-[10px] pl-[18px]',
           )}>
           {/* `min-w-0` so a long title (an image viewer's file path) can be
               truncated or wrapped by the title node itself — a flex item

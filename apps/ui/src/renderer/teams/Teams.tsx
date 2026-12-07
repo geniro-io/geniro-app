@@ -447,6 +447,8 @@ export function Teams({
   // open now.
   const openGeneration = useRef(0);
   const [error, setError] = useState<string | null>(null);
+  /** The error a failed autosave showed, dropped once that write stops mattering. */
+  const saveError = useRef<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const started = team !== null;
 
@@ -663,7 +665,8 @@ export function Teams({
           if (daemonErrorCode(err) === 'TEAM_CHANGED') {
             setStaleCopy(true);
           } else {
-            setError(String(err));
+            saveError.current = String(err);
+            setError(saveError.current);
           }
         }
         return false;
@@ -692,6 +695,11 @@ export function Teams({
     current: currentSnapshot,
     changes: teamStore.subscribe,
     save: saveNow,
+    onFailureCleared: () => {
+      const failed = saveError.current;
+      saveError.current = null;
+      setError((shown) => (shown === failed ? null : shown));
+    },
   });
 
   const pendingTexts = usePendingTexts(

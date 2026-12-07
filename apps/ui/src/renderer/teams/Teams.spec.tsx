@@ -671,6 +671,12 @@ const statusLine = (): string =>
     .querySelector('[data-slot="save-state"] > span:not([aria-hidden])')
     ?.textContent?.trim() ?? '';
 
+/** The save state's `data-state`: which of its words is showing. */
+const saveStateOf = (): string | null =>
+  container
+    .querySelector('[data-slot="save-state"]')
+    ?.getAttribute('data-state') ?? null;
+
 /** A member's row in the Members list, by its name as shown. */
 const memberRowOf = (name: string): HTMLElement | null =>
   memberRowPresses().find(
@@ -3616,6 +3622,49 @@ describe('Teams — a save over a file changed outside the builder', () => {
         ?.getAttribute('data-state'),
     ).toBe('saved');
     expect(statusLine()).not.toContain('Not saved');
+  });
+
+  it('drops Not saved and its error once a failed edit is undone', async () => {
+    saveTeam.mockImplementation(async () => {
+      throw new Error(
+        'daemon PUT /v1/teams/dev-team failed (500): {"code":"EACCES"}',
+      );
+    });
+    await openBuilder();
+    await selectMember('Lead');
+
+    await type(container.querySelector('#member-name'), 'Boss');
+    await wait(900);
+    expect(saveStateOf()).toBe('error');
+    expect(container.textContent).toContain('failed (500)');
+
+    await type(container.querySelector('#member-name'), 'Lead');
+    await wait(900);
+    expect(saveStateOf()).toBe('saved');
+    expect(container.textContent).not.toContain('failed (500)');
+    expect(savedRequests()).toHaveLength(1);
+  });
+
+  it('keeps a failed edit Not saved through a builder turn that changed nothing, then writes it', async () => {
+    saveTeam.mockImplementationOnce(async () => {
+      throw new Error(
+        'daemon PUT /v1/teams/dev-team failed (500): {"code":"EACCES"}',
+      );
+    });
+    await openBuilder();
+    await edit();
+    await wait(900);
+    expect(saveStateOf()).toBe('error');
+
+    await startTurn();
+    await endTurn();
+    expect(memberNames()).toEqual(['Lead', 'Member 2']);
+    expect(saveStateOf()).not.toBe('saved');
+
+    await wait(900);
+    expect(savedRequests()).toHaveLength(2);
+    expect(lastSaved().members.map((m) => m.id)).toEqual(['lead', 'member-1']);
+    expect(saveStateOf()).toBe('saved');
   });
 
   it('quotes the version its own last save returned on the next save', async () => {

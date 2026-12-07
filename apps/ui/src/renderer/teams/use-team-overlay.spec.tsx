@@ -96,6 +96,29 @@ describe('useTeamOverlay save signal', () => {
   });
 });
 
+describe('useTeamOverlay — a refused write', () => {
+  it('drops its error once the edit it carried is undone', async () => {
+    saveTeamOverlay.mockRejectedValue(new Error('Internal server error'));
+
+    act(() =>
+      state.edit(() => ({
+        members: { reviewer: { extraInstructions: 'Run e2e.' } },
+      })),
+    );
+    await act(async () => {
+      await state.flush();
+    });
+    expect(state.error).toBe('Error: Internal server error');
+    expect(state.status.get()).toBe('failed');
+
+    act(() => state.edit(() => ({})));
+
+    expect(state.error).toBeNull();
+    expect(state.status.get()).toBe('idle');
+    expect(saveTeamOverlay).toHaveBeenCalledTimes(1);
+  });
+});
+
 describe('useTeamOverlay — what a commit of typed text redraws', () => {
   beforeEach(() => {
     saveTeamOverlay.mockImplementation(async ({ saveTeamOverlayDto }) => ({

@@ -384,7 +384,20 @@ export function McpAddServerSheet({
                 key={copy.id}
                 checked={ticked.has(copy.id)}
                 onCheckedChange={(on) => toggleCopy(copy.id, on)}
-                label={`Switch off ${copy.cli} · ${copy.profileName ?? 'Default'}’s copy`}
+                label={`Switch off ${copy.cli} · ${copy.profileName ?? 'Default'}${
+                  copy.scope === 'user'
+                    ? ''
+                    : ` · ${copy.scope}${
+                        copy.folder === null
+                          ? ''
+                          : ` ${
+                              copy.folder
+                                .split('/')
+                                .filter((part) => part !== '')
+                                .at(-1) ?? ''
+                            }`
+                      }`
+                }’s copy`}
               />
             ))}
           </Field>

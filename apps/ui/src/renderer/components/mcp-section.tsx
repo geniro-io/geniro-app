@@ -255,11 +255,11 @@ function SameAsGeniro({ servers, onPick }: SameAs): React.JSX.Element {
         data-menu-trigger
         aria-haspopup="listbox"
         aria-expanded={open}
-        title="Make this server a copy of a Geniro server, switched off"
-        className="h-auto gap-1 px-1 py-0 text-[11px] leading-4"
+        aria-label="Same as a Geniro server…"
+        title="Same as a Geniro server: make this a copy of it, switched off"
+        className="size-5 shrink-0 p-0 text-muted-foreground"
         onClick={() => setOpen((wasOpen) => !wasOpen)}>
-        <Link2 aria-hidden="true" className="size-3 shrink-0" />
-        Same as a Geniro server…
+        <Link2 aria-hidden="true" className="size-3" />
       </Button>
       <Menu
         open={open}
@@ -393,6 +393,7 @@ function McpRow({
             {server.toolCount} tool{server.toolCount === 1 ? '' : 's'}
           </span>
         ) : null}
+        {sameAs === undefined ? null : <SameAsGeniro {...sameAs} />}
         {label ? (
           <span className="shrink-0 text-muted-foreground">{label}</span>
         ) : null}
@@ -515,11 +516,6 @@ function McpRow({
         <FoldedReason className="text-destructive" detail={server.detail} />
       ) : null}
       {copy === undefined ? null : <CopyNote copy={copy} />}
-      {sameAs === undefined ? null : (
-        <span className="flex pl-[14px]">
-          <SameAsGeniro {...sameAs} />
-        </span>
-      )}
       {/* The one line that explains a contradiction rather than reporting a
           state, which is why it is here and not a badge. A CLI merges its
           scopes BY NAME, so a folder that redefines `codegraph` gets ONE row —

@@ -1336,7 +1336,9 @@ describe('McpSection — a connector or plugin server that can become a copy', (
     });
 
     const trigger = el.querySelector<HTMLElement>('[data-menu-trigger]');
-    expect(trigger?.textContent).toContain('Same as a Geniro server…');
+    expect(trigger?.getAttribute('aria-label')).toBe(
+      'Same as a Geniro server…',
+    );
     act(() => {
       trigger?.click();
     });

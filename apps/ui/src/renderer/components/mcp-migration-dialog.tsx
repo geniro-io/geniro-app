@@ -114,7 +114,6 @@ interface Plan {
   nameError: string | null;
   /** Can be ticked at all: not blocked, not waiting for a project, a profile ticked. */
   canPick: boolean;
-  notice: string | null;
 }
 
 interface FoundView {
@@ -248,8 +247,6 @@ function planOf(
   const ticked = open.filter(
     (source) => edit?.ticks?.[source.id] ?? source.ticked,
   );
-  const untickedByHand =
-    ticked.length === 0 && open.some((source) => source.ticked);
   const awaitingFolder = server.destination === 'no_project' && !toGlobal;
   return {
     name,
@@ -261,10 +258,6 @@ function planOf(
         ? nameErrorOf(name, taken[scope])
         : null,
     canPick: server.blocked === null && !awaitingFolder && ticked.length > 0,
-    notice:
-      server.blocked === null && untickedByHand
-        ? 'Tick at least one profile.'
-        : null,
   };
 }
 
@@ -637,16 +630,11 @@ function MigrationRow({
             <RowName initial={plan.name} check={checkName} onCommit={onName} />
           </div>
         ) : null}
-        {hint === null && plan.notice === null && !offerGlobal ? null : (
+        {hint === null && !offerGlobal ? null : (
           <div className={cn(NAME_COLUMN, 'flex flex-col gap-[4px]')}>
             {hint === null ? null : (
               <span className="text-[12px] break-words text-muted-foreground">
                 {hint}
-              </span>
-            )}
-            {plan.notice === null ? null : (
-              <span className="text-[12.5px] break-words text-destructive">
-                {plan.notice}
               </span>
             )}
             {offerGlobal ? (

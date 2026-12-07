@@ -543,7 +543,6 @@ describe('McpMigrationDialog', () => {
     expect(row.textContent).toContain(
       'Geniro already holds its own key for it, so no profile is ticked: tick one only if it uses the same account.',
     );
-    expect(row.textContent).not.toContain('Tick at least one profile.');
     expect(row.textContent).not.toContain('claude · Default');
     await goTo('Review');
     expect(buttonIn(document, 'Move 0 servers').disabled).toBe(true);
@@ -561,14 +560,31 @@ describe('McpMigrationDialog', () => {
     });
   });
 
-  it('asks to tick a profile only when every default tick was taken off by hand', async () => {
+  it('shows a server with no profile ticked as staying in the CLI, with no red error, and counts it again once a profile is ticked', async () => {
     await renderDialog([SENTRY]);
 
-    const row = rowOf('k-sentry');
-    expect(row.textContent).not.toContain('Tick at least one profile.');
-    await press(switchIn(row, 'claude · Personal'));
+    await press(switchIn(rowOf('k-sentry'), 'claude · Personal'));
 
-    expect(row.textContent).toContain('Tick at least one profile.');
+    const row = rowOf('k-sentry');
+    expect(row.textContent).toContain('Stays in the CLI');
+    expect(document.body.textContent).not.toContain(
+      'Tick at least one profile.',
+    );
+    expect(checkboxNamed(row, 'sentry').getAttribute('aria-checked')).toBe(
+      'false',
+    );
+    expect(checkboxNamed(row, 'sentry').disabled).toBe(true);
+    await goTo('Review');
+    expect(buttonIn(document, 'Move 0 servers').disabled).toBe(true);
+
+    await goTo('Global');
+    await press(switchIn(rowOf('k-sentry'), 'claude · Personal'));
+
+    expect(
+      checkboxNamed(rowOf('k-sentry'), 'sentry').getAttribute('aria-checked'),
+    ).toBe('true');
+    await goTo('Review');
+    expect(buttonIn(document, 'Move 1 server').disabled).toBe(false);
   });
 
   it('closes on Not now and sends nothing', async () => {

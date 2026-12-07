@@ -1,10 +1,12 @@
 import { Clock } from 'lucide-react';
 import * as React from 'react';
 
-import { useNarrowViewport } from '../use-narrow-viewport';
-import { BottomSheet } from './bottom-sheet';
-import { FIELD_SURFACE } from './input';
-import { Popover } from './popover';
+import {
+  PICKER_CELL_CLASS,
+  PICKER_ROW_CLASS,
+  PICKER_SELECTED_CLASS,
+  PickerField,
+} from './picker-field';
 import { cn } from './utils';
 
 type Column = 'hour' | 'minute';
@@ -20,10 +22,20 @@ const VALUES: Record<Column, readonly string[]> = {
 
 const PLACEHOLDER = '--:--';
 
-const OPTION_CLASS =
-  'flex h-[32px] w-full cursor-pointer items-center justify-center rounded-lg text-[13px] tabular-nums text-foreground transition-colors duration-fast ease-standard is-hover:bg-accent focus-outline max-sm:h-[40px] max-sm:text-[15px]';
+/**
+ * Both columns show seven rows (five on a phone): an odd count, so one row
+ * sits in the middle, with half the window's rows of padding above and below.
+ * Any value, 00 and 23 or 59 included, can then be centred, and the snap leaves
+ * whole rows at both edges.
+ */
+const COLUMN_CLASS =
+  'relative flex h-[calc(var(--menu-item-height)*7)] w-[64px] flex-col overflow-y-auto py-[calc(var(--menu-item-height)*3)] snap-y snap-mandatory [scrollbar-width:none] max-sm:h-[220px] max-sm:py-[88px]';
 
-const SELECTED_CLASS = 'bg-accent font-medium text-accent-foreground';
+/** The window's middle row, drawn behind both columns. */
+const CENTRE_BAND_CLASS = cn(
+  'pointer-events-none absolute inset-x-[6px] top-[calc(6px_+_var(--menu-item-height)*3)] rounded-lg bg-accent max-sm:top-[94px]',
+  PICKER_ROW_CLASS,
+);
 
 function twoDigits(count: number): string[] {
   return Array.from({ length: count }, (_, index) =>
@@ -43,6 +55,12 @@ function optionAt(
 ): HTMLElement | null {
   const node = list?.children.item(index);
   return node instanceof HTMLElement ? node : null;
+}
+
+/** Scrolls a column so the option sits in its middle row. */
+function centre(list: HTMLElement, option: HTMLElement): void {
+  list.scrollTop =
+    option.offsetTop + option.offsetHeight / 2 - list.clientHeight / 2;
 }
 
 /**
@@ -66,70 +84,32 @@ export function TimeField({
   disabled?: boolean;
   className?: string;
 }): React.JSX.Element {
-  const [open, setOpen] = React.useState(false);
-  const triggerRef = React.useRef<HTMLButtonElement | null>(null);
-  const phone = useNarrowViewport();
   const selected = partsOf(value);
-  const shown = open && !disabled;
-
-  const close = (): void => {
-    setOpen(false);
-    triggerRef.current?.focus();
-  };
-
-  const pick = (column: Column, part: string): void => {
-    if (column === 'hour') {
-      onChange(`${part}:${selected.minute ?? '00'}`);
-      return;
-    }
-    onChange(`${selected.hour ?? '00'}:${part}`);
-    close();
-  };
-
-  const columns = <TimeColumns selected={selected} onPick={pick} />;
 
   return (
-    <>
-      <button
-        ref={triggerRef}
-        type="button"
-        id={id}
-        data-slot="time-field"
-        data-menu-trigger
-        aria-haspopup="dialog"
-        aria-expanded={shown}
-        aria-label={ariaLabel}
-        disabled={disabled}
-        onClick={() => {
-          setOpen((current) => !current);
-        }}
-        className={cn(
-          FIELD_SURFACE,
-          'inline-flex h-field w-auto shrink-0 cursor-pointer items-center gap-[6px] rounded-lg px-[10px] is-hover:bg-accent aria-expanded:shadow-[inset_0_0_0_1.5px_var(--hint)] max-sm:h-[34px]',
-          className,
-        )}>
-        <Clock aria-hidden="true" className="size-[14px] shrink-0 text-hint" />
-        <span className={cn('tabular-nums', value === '' && 'text-hint')}>
-          {value === '' ? PLACEHOLDER : value}
-        </span>
-      </button>
-      {phone ? (
-        <BottomSheet open={shown} onClose={close} title={ariaLabel}>
-          {columns}
-        </BottomSheet>
-      ) : (
-        <Popover
-          open={shown}
-          onClose={close}
-          triggerRef={triggerRef}
-          anchor="viewport"
-          side="bottom"
-          align="start"
-          label={ariaLabel}>
-          {columns}
-        </Popover>
+    <PickerField
+      slot="time-field"
+      id={id}
+      label={ariaLabel}
+      icon={Clock}
+      text={value === '' ? PLACEHOLDER : value}
+      placeholder={value === ''}
+      disabled={disabled}
+      className={className}
+      panel={(close) => (
+        <TimeColumns
+          selected={selected}
+          onPick={(column, part) => {
+            if (column === 'hour') {
+              onChange(`${part}:${selected.minute ?? '00'}`);
+              return;
+            }
+            onChange(`${selected.hour ?? '00'}:${part}`);
+            close();
+          }}
+        />
       )}
-    </>
+    />
   );
 }
 
@@ -160,17 +140,21 @@ function TimeColumns({
       const list = lists.current[column];
       const option = optionAt(list, start[column]);
       if (list && option) {
-        list.scrollTop =
-          option.offsetTop - (list.clientHeight - option.offsetHeight) / 2;
+        centre(list, option);
       }
     }
-    optionAt(lists.current.hour, start.hour)?.focus();
+    optionAt(lists.current.hour, start.hour)?.focus({ preventScroll: true });
   }, [start]);
 
   const move = (column: Column, index: number): void => {
     const next = Math.min(VALUES[column].length - 1, Math.max(0, index));
     setActive((current) => ({ ...current, [column]: next }));
-    optionAt(lists.current[column], next)?.focus();
+    const list = lists.current[column];
+    const option = optionAt(list, next);
+    if (list && option) {
+      centre(list, option);
+      option.focus({ preventScroll: true });
+    }
   };
 
   const handleKey = (
@@ -211,7 +195,8 @@ function TimeColumns({
   };
 
   return (
-    <div className="flex justify-center gap-[6px] p-[6px]">
+    <div className="relative flex justify-center gap-[6px] p-[6px]">
+      <div aria-hidden="true" className={CENTRE_BAND_CLASS} />
       {COLUMNS.map((column) => (
         <div
           key={column}
@@ -223,7 +208,7 @@ function TimeColumns({
           onKeyDown={(event) => {
             handleKey(event, column);
           }}
-          className="relative flex h-[224px] w-[64px] flex-col overflow-y-auto max-sm:h-[280px]">
+          className={COLUMN_CLASS}>
           {VALUES[column].map((part, index) => (
             <div
               key={part}
@@ -237,8 +222,9 @@ function TimeColumns({
                 setActive((current) => ({ ...current, [column]: index }));
               }}
               className={cn(
-                OPTION_CLASS,
-                selected[column] === part && SELECTED_CLASS,
+                PICKER_CELL_CLASS,
+                'snap-center',
+                selected[column] === part && PICKER_SELECTED_CLASS,
               )}>
               {part}
             </div>

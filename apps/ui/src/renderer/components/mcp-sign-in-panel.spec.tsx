@@ -30,6 +30,7 @@ function makeClient() {
     signInMcpRegistryServer: vi.fn(),
     getMcpSignIn: vi.fn(),
     setMcpRegistryServerClient: vi.fn(),
+    cancelMcpSignIn: vi.fn(),
   };
 }
 
@@ -166,6 +167,7 @@ describe('McpSignInPanel', () => {
     expect(window.open).toHaveBeenCalledTimes(2);
 
     await press(buttonIn('Cancel'));
+    expect(client.cancelMcpSignIn).toHaveBeenCalledWith({ signInId: 'sign-1' });
     expect(onCancel).toHaveBeenCalledTimes(1);
     expect(onDone).not.toHaveBeenCalled();
   });
@@ -318,5 +320,69 @@ describe('McpSignInPanel', () => {
 
     expect(panel().textContent).toContain('Could not find how sentry signs in');
     expect(buttonIn('Try again')).toBeDefined();
+  });
+
+  it('Cancel stops the sign-in the daemon waits on, and closes only once the daemon has stopped it', async () => {
+    client.signInMcpRegistryServer.mockResolvedValue(startOf({}));
+    client.cancelMcpSignIn.mockResolvedValue({
+      signInId: 'sign-1',
+      state: 'failed',
+      error: null,
+    });
+    await renderPanel();
+
+    await press(buttonIn('Cancel'));
+
+    expect(client.cancelMcpSignIn).toHaveBeenCalledWith({ signInId: 'sign-1' });
+    expect(onCancel).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps the panel open with the daemon’s answer when it will not stop the sign-in', async () => {
+    client.signInMcpRegistryServer.mockResolvedValue(startOf({}));
+    client.cancelMcpSignIn.mockRejectedValue(
+      new Error(
+        'daemon DELETE /v1/mcp-registry/sign-ins/sign-1 failed (409): {"code":"MCP_SIGN_IN_ENDED","message":"That sign-in already ended."}',
+      ),
+    );
+    await renderPanel();
+
+    await press(buttonIn('Cancel'));
+
+    expect(onCancel).not.toHaveBeenCalled();
+    expect(panel().textContent).toContain('That sign-in already ended.');
+    expect(buttonIn('Cancel')).toBeDefined();
+  });
+
+  it('after a sign-in fails, offers Set client ID beside Try again, and saves the client it is given', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    client.signInMcpRegistryServer
+      .mockResolvedValueOnce(startOf({}))
+      .mockResolvedValueOnce(startOf({}));
+    client.getMcpSignIn.mockResolvedValue({
+      signInId: 'sign-1',
+      state: 'failed',
+      error: 'The provider refused Geniro.',
+    });
+    client.setMcpRegistryServerClient.mockResolvedValue(undefined);
+    await renderPanel();
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(1000);
+    });
+
+    expect(panel().textContent).toContain('The provider refused Geniro.');
+    expect(panel().textContent).not.toContain('Waiting for browser…');
+    expect(buttonIn('Try again')).toBeDefined();
+    await press(buttonIn('Set client ID'));
+    expect(dialog().querySelector('code')?.textContent).toBe(REDIRECT);
+    await typeInto(fieldLabelled('Client ID'), 'client-1');
+    await press(saveButton());
+
+    expect(client.setMcpRegistryServerClient).toHaveBeenCalledWith({
+      scope: 'global',
+      name: 'sentry',
+      mcpOAuthClientRequestDto: { clientId: 'client-1', clientSecret: null },
+    });
+    expect(client.signInMcpRegistryServer).toHaveBeenCalledTimes(2);
   });
 });

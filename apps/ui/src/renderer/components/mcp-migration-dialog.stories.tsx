@@ -210,6 +210,8 @@ function storyApi(
       }),
     getMcpSignIn: () =>
       later({ signInId: 'sign-in-demo', state: 'waiting', error: null }),
+    cancelMcpSignIn: () =>
+      later({ signInId: 'sign-in-demo', state: 'failed', error: null }),
     setMcpRegistryServerClient: () => later(aRegistryServer('linear')),
     copyMcpRegistryServerSecrets: () => later(aRegistryServer('git-tools')),
     checkMcpRegistryServer: () => later(aRegistryServer('git-tools')),

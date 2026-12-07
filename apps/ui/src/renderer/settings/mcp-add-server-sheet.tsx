@@ -22,8 +22,10 @@ import {
   type DraftField,
   type DraftKind,
   type DraftSignIn,
+  editEnvRow,
   EMPTY_DRAFT,
   type EnvDraft,
+  type EnvPatch,
   MCP_NAME_MAX,
   type McpAddInitial,
   type McpServerDraft,
@@ -155,26 +157,40 @@ export function McpAddServerSheet({
   };
 
   const check = checkDraft(draft, takenNames);
+  const trimmedName = draft.name.trim();
+  const nameError = trimmedName === '' ? undefined : check.errors.name;
   const shown: Partial<Record<DraftField, string>> = attempted
     ? check.errors
-    : {};
-  const trimmedName = draft.name.trim();
+    : nameError === undefined
+      ? {}
+      : { name: nameError };
 
   const update = (patch: Partial<McpServerDraft>): void => {
     setDraft((held) => ({ ...held, ...patch }));
   };
 
-  const editEnv = (id: number, patch: Partial<EnvDraft>): void => {
+  const editEnv = (id: number, patch: EnvPatch): void => {
     setDraft((held) => ({
       ...held,
-      env: held.env.map((row) => (row.id === id ? { ...row, ...patch } : row)),
+      env: held.env.map((row) =>
+        row.id === id ? editEnvRow(row, patch) : row,
+      ),
     }));
   };
 
   const addEnv = (): void => {
     setDraft((held) => ({
       ...held,
-      env: [...held.env, { id: nextEnvId, name: '', value: '', secret: false }],
+      env: [
+        ...held.env,
+        {
+          id: nextEnvId,
+          name: '',
+          value: '',
+          secret: false,
+          secretTouched: false,
+        },
+      ],
     }));
     setNextEnvId((id) => id + 1);
   };
@@ -255,7 +271,11 @@ export function McpAddServerSheet({
         <Field
           label="Name"
           htmlFor="mcp-server-name"
-          hint={`Agents call it mcp.${trimmedName === '' ? '<name>' : trimmedName}`}>
+          hint={
+            check.errors.name === undefined && trimmedName !== ''
+              ? `Agents call it mcp.${trimmedName}`
+              : 'mcp.<name>'
+          }>
           <Input
             id="mcp-server-name"
             value={draft.name}
@@ -434,7 +454,7 @@ function EnvRow({
   onRemove,
 }: {
   row: EnvDraft;
-  onChange: (patch: Partial<EnvDraft>) => void;
+  onChange: (patch: EnvPatch) => void;
   onRemove: () => void;
 }): React.JSX.Element {
   return (

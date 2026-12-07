@@ -13,6 +13,7 @@ export const MCP_NAME_MAX = 32;
 const NAME_PATTERN = /^[a-z0-9]+(?:[-_][a-z0-9]+)*$/;
 const HEADER_NAME_PATTERN = /^[A-Za-z0-9!#$%&'*+.^_`|~-]{1,128}$/;
 const ENV_NAME_PATTERN = /^[A-Za-z_][A-Za-z0-9_]{0,127}$/;
+const KEY_NAME_PATTERN = /key|token|secret|passw|auth|sig/i;
 
 export type DraftKind = 'remote' | 'command';
 export type DraftSignIn = 'oauth' | 'key' | 'none';
@@ -22,6 +23,20 @@ export interface EnvDraft {
   name: string;
   value: string;
   secret: boolean;
+  secretTouched: boolean;
+}
+
+export type EnvPatch = Partial<Pick<EnvDraft, 'name' | 'value' | 'secret'>>;
+
+export function editEnvRow(row: EnvDraft, patch: EnvPatch): EnvDraft {
+  const next = { ...row, ...patch };
+  if (patch.secret !== undefined) {
+    return { ...next, secretTouched: true };
+  }
+  if (patch.name !== undefined && !row.secretTouched) {
+    return { ...next, secret: KEY_NAME_PATTERN.test(next.name) };
+  }
+  return next;
 }
 
 export interface McpServerDraft {

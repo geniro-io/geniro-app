@@ -71,6 +71,14 @@ export function needWords(
   const many = new Set(server.movedFrom.map((item) => item.cli)).size > 1;
   switch (need) {
     case 'sign_in':
+      if (server.status === 'needs_sign_in' && server.detail !== null) {
+        return {
+          tone: 'warn',
+          word: 'Needs sign-in',
+          why: server.detail,
+          whyBad: false,
+        };
+      }
       return {
         tone: 'warn',
         word: 'Needs sign-in',

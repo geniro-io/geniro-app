@@ -218,6 +218,7 @@ function makeApi() {
     moveDiscoveredMcpServers: vi.fn(),
     signInMcpRegistryServer: vi.fn(),
     getMcpSignIn: vi.fn(),
+    cancelMcpSignIn: vi.fn(),
     setMcpRegistryServerClient: vi.fn(),
     copyMcpRegistryServerSecrets: vi.fn(),
     checkMcpRegistryServer: vi.fn(),

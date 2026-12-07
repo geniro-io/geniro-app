@@ -2,7 +2,9 @@ import { describe, expect, it } from 'vitest';
 
 import {
   checkDraft,
+  editEnvRow,
   EMPTY_DRAFT,
+  type EnvDraft,
   headerValueOf,
   type McpServerDraft,
 } from './mcp-server-draft';
@@ -51,6 +53,37 @@ function command(overrides: Partial<McpServerDraft>): McpServerDraft {
     ...overrides,
   };
 }
+
+describe('editEnvRow — Secret follows a key-like name', () => {
+  const blank: EnvDraft = {
+    id: 1,
+    name: '',
+    value: '',
+    secret: false,
+    secretTouched: false,
+  };
+
+  it('ticks Secret for a name that looks like a key as it is typed, and unticks it when the name stops looking like one', () => {
+    let row = blank;
+    for (const name of ['G', 'GI', 'GITHUB_TOKEN']) {
+      row = editEnvRow(row, { name });
+    }
+    expect(row.secret).toBe(true);
+    expect(editEnvRow(row, { name: 'GITHUB_TOK' }).secret).toBe(false);
+  });
+
+  it('keeps Secret as the user set it by hand, whatever the name does next', () => {
+    let row = editEnvRow(blank, { name: 'GITHUB_TOKEN' });
+    row = editEnvRow(row, { secret: false });
+    row = editEnvRow(row, { name: 'GITHUB_TOKEN_OLD' });
+    expect(row.secret).toBe(false);
+    expect(row.secretTouched).toBe(true);
+  });
+
+  it('leaves Secret off for a name that is no key', () => {
+    expect(editEnvRow(blank, { name: 'REGION' }).secret).toBe(false);
+  });
+});
 
 describe('checkDraft — name', () => {
   it('asks for a name', () => {
@@ -149,8 +182,20 @@ describe('checkDraft — command', () => {
     const check = checkDraft(
       command({
         env: [
-          { id: 1, name: 'TOKEN', value: 'demo-token', secret: true },
-          { id: 2, name: 'REGION', value: 'eu', secret: false },
+          {
+            id: 1,
+            name: 'TOKEN',
+            value: 'demo-token',
+            secret: true,
+            secretTouched: false,
+          },
+          {
+            id: 2,
+            name: 'REGION',
+            value: 'eu',
+            secret: false,
+            secretTouched: false,
+          },
         ],
       }),
       NO_NAMES,
@@ -163,14 +208,36 @@ describe('checkDraft — command', () => {
 
   it('refuses a variable name that is malformed or repeated', () => {
     const malformed = checkDraft(
-      command({ env: [{ id: 1, name: '1TOKEN', value: 'x', secret: true }] }),
+      command({
+        env: [
+          {
+            id: 1,
+            name: '1TOKEN',
+            value: 'x',
+            secret: true,
+            secretTouched: false,
+          },
+        ],
+      }),
       NO_NAMES,
     );
     const repeated = checkDraft(
       command({
         env: [
-          { id: 1, name: 'TOKEN', value: 'x', secret: true },
-          { id: 2, name: 'TOKEN', value: 'y', secret: true },
+          {
+            id: 1,
+            name: 'TOKEN',
+            value: 'x',
+            secret: true,
+            secretTouched: false,
+          },
+          {
+            id: 2,
+            name: 'TOKEN',
+            value: 'y',
+            secret: true,
+            secretTouched: false,
+          },
         ],
       }),
       NO_NAMES,

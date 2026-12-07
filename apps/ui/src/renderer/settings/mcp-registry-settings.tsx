@@ -16,7 +16,7 @@ import { SettingsGroup, SettingsGroups } from '../components/settings-group';
 import { Button } from '../components/ui/button';
 import { useCoalescedRead } from '../components/use-coalesced-read';
 import { useLatestCallback } from '../components/use-latest-callback';
-import { describeDaemonError } from '../daemon-api';
+import { daemonErrorCode, describeDaemonError } from '../daemon-api';
 import type { DaemonClient } from '../daemon-client';
 import { isRemoteRuntime } from '../remote/remote-session';
 import {
@@ -43,6 +43,7 @@ export type McpRegistryPageClient = Pick<
   | 'copyMcpRegistryServerSecrets'
   | 'removeMcpRegistryServer'
   | 'signInMcpRegistryServer'
+  | 'cancelMcpSignIn'
   | 'getMcpSignIn'
   | 'setMcpRegistryServerClient'
   | 'signOutMcpRegistryServer'
@@ -85,6 +86,10 @@ function withKey(
 }
 
 const NO_KEYS: ReadonlySet<string> = new Set();
+
+function isStaleServer(err: unknown): boolean {
+  return daemonErrorCode(err) === 'MCP_SERVER_CHANGED';
+}
 
 /**
  * Settings → MCP servers: the servers that wait on the user first, each as a
@@ -172,6 +177,36 @@ export function McpRegistrySettings({
     readDiscovered();
   }, []);
 
+  const fail = useLatestCallback(
+    (err: unknown): void => {
+      if (isStaleServer(err)) {
+        readAll();
+        return;
+      }
+      setError(describeDaemonError(err));
+    },
+    [readAll],
+  );
+
+  const reviewApi = useMemo<Pick<
+    McpRegistryApi,
+    'approveMcpRegistryServer'
+  > | null>(
+    () =>
+      api === null
+        ? null
+        : {
+            approveMcpRegistryServer: (request) =>
+              api.approveMcpRegistryServer(request).catch((err: unknown) => {
+                if (isStaleServer(err)) {
+                  readAll();
+                }
+                throw err;
+              }),
+          },
+    [api, readAll],
+  );
+
   useEffect(() => {
     readAll();
     if (client === null) {
@@ -189,6 +224,27 @@ export function McpRegistrySettings({
       offConnected();
     };
   }, [client, api, readAll, readServers, readDiscovered]);
+
+  useEffect(() => {
+    if (servers === null) {
+      return;
+    }
+    if (
+      detailsId !== null &&
+      !servers.some((server) => server.id === detailsId)
+    ) {
+      setDetailsId(null);
+    }
+    if (
+      reviewing !== null &&
+      !servers.some(
+        (server) =>
+          server.id === reviewing.id && server.hash === reviewing.hash,
+      )
+    ) {
+      setReviewing(null);
+    }
+  }, [servers, detailsId, reviewing]);
 
   const check = useLatestCallback(
     (server: McpRegistryServer): void => {
@@ -208,7 +264,7 @@ export function McpRegistrySettings({
               : held.map((item) => (item.id === checked.id ? checked : item)),
           ),
         )
-        .catch((err: unknown) => setError(describeDaemonError(err)))
+        .catch(fail)
         .finally(() => setChecking((held) => withKey(held, server.id, false)));
     },
     [api],
@@ -226,7 +282,7 @@ export function McpRegistrySettings({
           name: server.name,
         })
         .then(() => readServers())
-        .catch((err: unknown) => setError(describeDaemonError(err)))
+        .catch(fail)
         .finally(() => setCopying((held) => withKey(held, server.id, false)));
     },
     [api],
@@ -244,7 +300,7 @@ export function McpRegistrySettings({
           name: server.name,
         })
         .then(() => readServers())
-        .catch((err: unknown) => setError(describeDaemonError(err)))
+        .catch(fail)
         .finally(() =>
           setSigningOut((held) => withKey(held, server.id, false)),
         );
@@ -281,7 +337,7 @@ export function McpRegistrySettings({
           mcpServerEnabledRequestDto: { enabled },
         })
         .then(() => readServers())
-        .catch((err: unknown) => setError(describeDaemonError(err)));
+        .catch(fail);
     },
     [api],
   );
@@ -301,7 +357,7 @@ export function McpRegistrySettings({
           mcpServerCopyRequestDto: { copy, on },
         })
         .then(() => readAll())
-        .catch((err: unknown) => setError(describeDaemonError(err)));
+        .catch(fail);
     },
     [api, readAll],
   );
@@ -326,7 +382,7 @@ export function McpRegistrySettings({
           }),
         )
         .then(() => readAll())
-        .catch((err: unknown) => setError(describeDaemonError(err)));
+        .catch(fail);
     },
     [api, profilesOf, readAll],
   );
@@ -552,10 +608,10 @@ export function McpRegistrySettings({
         />
       ) : null}
 
-      {reviewing === null || api === null ? null : (
+      {reviewing === null || reviewApi === null ? null : (
         <McpServerReviewDialog
           server={reviewing}
-          api={api}
+          api={reviewApi}
           onApproved={() => {
             setReviewing(null);
             readServers();

@@ -19,7 +19,12 @@ import { McpStatusWord } from '../components/mcp-status-word';
 import type { StatusTone } from '../components/status-dot';
 import { Button } from '../components/ui/button';
 import { cn } from '../components/ui/utils';
-import { signInWords, useMcpSignIn } from '../components/use-mcp-sign-in';
+import {
+  isRunningPhase,
+  signInEndedLine,
+  signInWords,
+  useMcpSignIn,
+} from '../components/use-mcp-sign-in';
 import { type McpNeed, needWords } from './mcp-server-needs';
 
 /** What the page does for a server; one stable set shared by every card, tile and the details panel. */
@@ -140,13 +145,18 @@ function SigningCard({
     name: server.name,
     onDone: actions.reread,
   });
-  const words = signInWords(signIn.phase, server.name);
+  const { phase } = signIn;
+  const words = isRunningPhase(phase)
+    ? signInWords(phase, server.name)
+    : needWords(server, 'sign_in');
+  const ended = signInEndedLine(phase);
   return (
     <CardFrame server={server} tone={words.tone}>
       <McpServerHead server={server} onOpen={() => actions.details(server)} />
       <McpStatusWord tone={words.tone} word={words.word} />
-      <Why text={words.why} bad={words.whyBad} />
-      <div className="mt-auto flex flex-nowrap items-center gap-[6px]">
+      <Why text={words.why} bad={false} />
+      {ended === null ? null : <Why text={ended.text} bad={ended.bad} />}
+      <div className="mt-auto flex flex-wrap items-center gap-[6px]">
         <McpSignInActions
           signIn={signIn}
           name={server.name}

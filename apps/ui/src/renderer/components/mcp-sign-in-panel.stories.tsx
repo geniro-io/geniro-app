@@ -15,6 +15,7 @@ const WAITING: McpSignInClient = {
       clientRequired: null,
     }),
   getMcpSignIn: () => new Promise<McpSignInStateDto>(() => {}),
+  cancelMcpSignIn: () => Promise.reject(new Error('not used here')),
   setMcpRegistryServerClient: () => Promise.reject(new Error('not used here')),
 };
 
@@ -29,6 +30,7 @@ const CLIENT_REQUIRED: McpSignInClient = {
         'The server refused to register Geniro (the registration was rejected). Register it with the provider, then paste the client ID it gives you.',
     }),
   getMcpSignIn: () => new Promise<McpSignInStateDto>(() => {}),
+  cancelMcpSignIn: () => Promise.reject(new Error('not used here')),
   setMcpRegistryServerClient: () => new Promise<McpRegistryServer>(() => {}),
 };
 
@@ -41,6 +43,7 @@ const FAILED: McpSignInClient = {
       ),
     ),
   getMcpSignIn: () => new Promise<McpSignInStateDto>(() => {}),
+  cancelMcpSignIn: () => Promise.reject(new Error('not used here')),
   setMcpRegistryServerClient: () => Promise.reject(new Error('not used here')),
 };
 

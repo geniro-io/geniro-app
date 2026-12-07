@@ -59,4 +59,24 @@ describe('McpNotesRow', () => {
     expect(link?.getAttribute('href')).toBe('#/settings/mcp');
     expect(link?.textContent).toBe('Open MCP servers');
   });
+
+  it('keeps one link, a real anchor that opens Settings → MCP servers, however long the line', () => {
+    container = document.createElement('div');
+    document.body.appendChild(container);
+    root = createRoot(container);
+    act(() => {
+      root!.render(
+        <McpNotesRow message="Not working this turn: a2-dead, a2-hang, a2-slow, a2-none, a2-stdio. The CLI’s own copy stays on for a2-dead." />,
+      );
+    });
+
+    expect(container.querySelectorAll('a')).toHaveLength(1);
+    const link = container.querySelector('a');
+    expect(link?.getAttribute('href')).toBe('#/settings/mcp');
+    act(() => {
+      link?.click();
+    });
+    expect(window.location.hash).toBe('#/settings/mcp');
+    window.location.hash = '';
+  });
 });

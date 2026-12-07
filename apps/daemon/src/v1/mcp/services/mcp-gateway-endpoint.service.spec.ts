@@ -103,6 +103,31 @@ describe('the gateway endpoint of one registry server', () => {
     expect(gateway.listWaits).toEqual([0, undefined]);
   });
 
+  it('asks the gateway for prompts, resources and templates on the same short wait as tools', async () => {
+    const gateway = new FakeMcpGateway(
+      new Map([['linear', () => trackerServer([])]]),
+    );
+    const endpoint = endpointWith([], gateway);
+
+    for (const method of [
+      'prompts/list',
+      'resources/list',
+      'resources/templates/list',
+    ]) {
+      await post(endpoint, GATEWAY_NAME, method, {}, '?tools=hidden');
+      await post(endpoint, GATEWAY_NAME, method, {});
+    }
+
+    expect(gateway.listWaits).toEqual([
+      0,
+      undefined,
+      0,
+      undefined,
+      0,
+      undefined,
+    ]);
+  });
+
   it('runs a tool under the name it was listed by, the shortened one included', async () => {
     const received: ReceivedCall[] = [];
     const endpoint = endpointWith(received);

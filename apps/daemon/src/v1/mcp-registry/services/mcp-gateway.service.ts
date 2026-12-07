@@ -51,6 +51,8 @@ interface Offered {
 /** How long a CLI's tools/list waits on the server before it gets the list known last. */
 export const MCP_LIST_WAIT_MS = 1_500;
 
+const LATE = Symbol('late');
+
 /** Runs whose offers are remembered at once; the oldest goes first. */
 const OFFERED_LIMIT = 500;
 
@@ -163,23 +165,55 @@ export class McpGatewayService implements McpGatewayProvider, OnModuleInit {
    * answering is answered with the reason. Null when the turn was not
    * offered it.
    */
-  async tools(
+  tools(
     runId: string,
     memberId: string,
     name: string,
     list: (client: Client) => Promise<Tool[]>,
     waitMs = MCP_LIST_WAIT_MS,
   ): Promise<{ value: Tool[] } | null> {
+    return this.listed(runId, memberId, name, list, waitMs, {
+      known: (launch) => this.runtime.knownTools(launch) ?? [],
+      remember: (launch, tools) => this.runtime.rememberTools(launch, tools),
+    });
+  }
+
+  /**
+   * Any other list a CLI asks for while it starts (prompts, resources), on the
+   * same terms as {@link tools}, with `empty` in place of a list known last.
+   */
+  list<T>(
+    runId: string,
+    memberId: string,
+    name: string,
+    list: (client: Client) => Promise<T>,
+    empty: T,
+    waitMs = MCP_LIST_WAIT_MS,
+  ): Promise<{ value: T } | null> {
+    return this.listed(runId, memberId, name, list, waitMs, {
+      known: () => empty,
+    });
+  }
+
+  private async listed<T>(
+    runId: string,
+    memberId: string,
+    name: string,
+    list: (client: Client) => Promise<T>,
+    waitMs: number,
+    last: {
+      known: (launch: McpServerLaunch) => T;
+      remember?: (launch: McpServerLaunch, value: T) => void;
+    },
+  ): Promise<{ value: T } | null> {
     const launch = await this.launchFor(runId, memberId, name);
     if (launch === null) {
       return null;
     }
-    const known = (): { value: Tool[] } => ({
-      value: this.runtime.knownTools(launch) ?? [],
-    });
-    const listing = this.reach(name, launch, list).then((tools) => {
-      this.runtime.rememberTools(launch, tools);
-      return tools;
+    const known = (): { value: T } => ({ value: last.known(launch) });
+    const listing = this.reach(name, launch, list).then((value) => {
+      last.remember?.(launch, value);
+      return value;
     });
     // The pool records how the listing went; nobody waits on it past here.
     const behind = (): void => {
@@ -190,16 +224,16 @@ export class McpGatewayService implements McpGatewayProvider, OnModuleInit {
       return known();
     }
     let timer: NodeJS.Timeout | undefined;
-    const late = new Promise<null>((resolve) => {
-      timer = setTimeout(() => resolve(null), waitMs);
+    const late = new Promise<typeof LATE>((resolve) => {
+      timer = setTimeout(() => resolve(LATE), waitMs);
     });
     try {
-      const tools = await Promise.race([listing, late]);
-      if (tools === null) {
+      const value = await Promise.race([listing, late]);
+      if (value === LATE) {
         behind();
         return known();
       }
-      return { value: tools };
+      return { value };
     } catch (error) {
       if (error instanceof McpServerUnreachableError) {
         return known();

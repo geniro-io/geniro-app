@@ -85,7 +85,7 @@ export class FakeMcpGateway {
     return [...this.servers.keys()];
   }
 
-  /** The wait each tools/list asked for; undefined is the gateway's own default. */
+  /** The wait each start-up list asked for; undefined is the gateway's own default. */
   readonly listWaits: (number | undefined)[] = [];
 
   tools(
@@ -95,6 +95,18 @@ export class FakeMcpGateway {
     list: (client: Client) => Promise<Tool[]>,
     waitMs?: number,
   ): Promise<{ value: Tool[] } | null> {
+    this.listWaits.push(waitMs);
+    return this.use(runId, memberId, name, list);
+  }
+
+  list<T>(
+    runId: string,
+    memberId: string,
+    name: string,
+    list: (client: Client) => Promise<T>,
+    _empty: T,
+    waitMs?: number,
+  ): Promise<{ value: T } | null> {
     this.listWaits.push(waitMs);
     return this.use(runId, memberId, name, list);
   }

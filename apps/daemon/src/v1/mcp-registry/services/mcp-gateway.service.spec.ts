@@ -575,6 +575,53 @@ describe('McpGatewayService.tools', () => {
     expect(Date.now() - started).toBeLessThan(150);
     await silent.close();
   });
+
+  it('answers a start-up list other than tools with its empty value when the server stays silent past the wait', async () => {
+    const silent = await startSilentServer();
+    const h = harness();
+    h.pool.connectTimeoutMs = 5_000;
+    await putServer(h.store, null, 'linear', {
+      kind: 'remote',
+      url: silent.url,
+      transport: 'streamable-http',
+    });
+    await h.gateway.forTurn(turnOf());
+    const started = Date.now();
+
+    const listed = await h.gateway.list(
+      'run-1',
+      'member-1',
+      'linear',
+      (client) => client.listPrompts(),
+      { prompts: [] },
+      200,
+    );
+
+    expect(listed).toEqual({ value: { prompts: [] } });
+    expect(Date.now() - started).toBeLessThan(1_000);
+    await silent.close();
+  });
+
+  it('answers a start-up list other than tools from the server when it answers within the wait', async () => {
+    const live = await serve({ tools: ['echo'], delayMs: 0 });
+    const h = harness();
+    await putServer(h.store, null, 'linear', {
+      kind: 'remote',
+      url: live.url,
+      transport: 'streamable-http',
+    });
+    await h.gateway.forTurn(turnOf());
+
+    const listed = await h.gateway.list(
+      'run-1',
+      'member-1',
+      'linear',
+      async (client) => (await client.listTools()).tools.map((t) => t.name),
+      [] as string[],
+    );
+
+    expect(listed).toEqual({ value: ['echo'] });
+  });
 });
 
 describe('McpGatewayService.use', () => {

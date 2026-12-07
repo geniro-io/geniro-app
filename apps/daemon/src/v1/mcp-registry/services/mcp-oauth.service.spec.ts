@@ -47,6 +47,25 @@ const CALLBACK = `http://127.0.0.1:${PORT}/v1/mcp/oauth/callback`;
 const CIMD_URL =
   'https://geniro-io.github.io/geniro-app/oauth/client-metadata.json';
 const SIGN_IN_TTL_MS = 10 * 60_000;
+const CIMD_DOCUMENT: unknown = JSON.parse(
+  readFileSync(
+    join(__dirname, '../../../../../../site/oauth/client-metadata.json'),
+    'utf8',
+  ),
+);
+const realFetch = globalThis.fetch;
+
+/** Geniro's metadata document URL is answered by the fake, published or not. */
+function serveCimdFrom(fake: FakeOAuthServer): void {
+  vi.stubGlobal('fetch', (input: string | URL | Request, init?: RequestInit) =>
+    realFetch(
+      String(input) === CIMD_URL
+        ? `${fake.url}/oauth/client-metadata.json`
+        : input,
+      init,
+    ),
+  );
+}
 
 interface Harness {
   store: McpServerStoreService;
@@ -234,6 +253,7 @@ describe('McpOAuthService sign-in', () => {
 
   afterEach(async () => {
     vi.useRealTimers();
+    vi.unstubAllGlobals();
     clearSecrets();
     h.pool.onApplicationShutdown();
     await fake.close();
@@ -288,9 +308,79 @@ describe('McpOAuthService sign-in', () => {
     });
   });
 
-  it("signs in with Geniro's client metadata document, with no registration, where the server accepts one", async () => {
+  it('registers where the server offers both registration and the metadata document, so an unpublished document never blocks the sign-in', async () => {
     await fake.close();
     fake = await startFakeOAuthServer({ clientIdMetadata: true });
+    serveCimdFrom(fake);
+    await putRemote(h, fake, 'remote-tools');
+
+    const started = await h.oauth.start(null, 'remote-tools');
+
+    expect(fake.seen('/register')).toHaveLength(1);
+    expect(
+      new URL(started.authorizeUrl ?? '').searchParams.get('client_id'),
+    ).toMatch(/^dcr-/);
+    const { code, state } = await approveInBrowser(started.authorizeUrl ?? '');
+    expect(await h.oauth.complete({ state, code })).toMatchObject({ ok: true });
+    expect(fake.seen('/oauth/client-metadata.json')).toHaveLength(0);
+  });
+
+  it('a server that fetches the metadata document refuses it while it is unpublished', async () => {
+    await fake.close();
+    fake = await startFakeOAuthServer({
+      registration: false,
+      clientIdMetadata: true,
+    });
+    serveCimdFrom(fake);
+    const authorize = new URL(`${fake.url}/authorize`);
+    for (const [key, value] of Object.entries({
+      response_type: 'code',
+      code_challenge_method: 'S256',
+      code_challenge: 'x'.repeat(43),
+      client_id: CIMD_URL,
+      redirect_uri: CALLBACK,
+    })) {
+      authorize.searchParams.set(key, value);
+    }
+
+    const response = await fetch(authorize, { redirect: 'manual' });
+
+    expect(response.status).toBe(400);
+    expect(await response.json()).toMatchObject({
+      error: 'invalid_client',
+      error_description: expect.stringContaining('HTTP 404') as unknown,
+    });
+  });
+
+  it('asks for a client id in the app, with no browser trip, when the server has no registration and the metadata document does not answer', async () => {
+    await fake.close();
+    fake = await startFakeOAuthServer({
+      registration: false,
+      clientIdMetadata: true,
+    });
+    serveCimdFrom(fake);
+    await putRemote(h, fake, 'remote-tools');
+
+    const refused = await h.oauth.start(null, 'remote-tools');
+
+    expect(refused).toMatchObject({
+      signInId: null,
+      authorizeUrl: null,
+      redirectUri: CALLBACK,
+    });
+    expect(refused.clientRequired?.length ?? 0).toBeGreaterThan(0);
+    expect(fake.seen('/oauth/client-metadata.json')).toHaveLength(1);
+    expect(fake.seen('/authorize')).toHaveLength(0);
+  });
+
+  it("signs in with Geniro's metadata document where the server has no registration and the document answers, and chooses the client again on the next sign-in", async () => {
+    await fake.close();
+    fake = await startFakeOAuthServer({
+      registration: false,
+      clientIdMetadata: true,
+      clientMetadataDocument: CIMD_DOCUMENT,
+    });
+    serveCimdFrom(fake);
     await putRemote(h, fake, 'remote-tools');
 
     const started = await h.oauth.start(null, 'remote-tools');
@@ -298,7 +388,23 @@ describe('McpOAuthService sign-in', () => {
     expect(
       new URL(started.authorizeUrl ?? '').searchParams.get('client_id'),
     ).toBe(CIMD_URL);
-    expect(fake.seen('/register')).toHaveLength(0);
+    const { code, state } = await approveInBrowser(started.authorizeUrl ?? '');
+    expect(code).not.toBe('');
+    expect(await h.oauth.complete({ state, code })).toMatchObject({ ok: true });
+    expect(bundleOf(h.keychain, 'global/remote-tools').client?.via).toBe(
+      'cimd',
+    );
+
+    fake.options.clientMetadataDocument = null;
+    expect(
+      (await h.oauth.start(null, 'remote-tools')).clientRequired,
+    ).not.toBeNull();
+
+    fake.options.registration = true;
+    const again = await h.oauth.start(null, 'remote-tools');
+    expect(
+      new URL(again.authorizeUrl ?? '').searchParams.get('client_id'),
+    ).toMatch(/^dcr-/);
   });
 
   it('asks for a client id by hand when the server offers neither registration nor metadata, and uses the one entered', async () => {

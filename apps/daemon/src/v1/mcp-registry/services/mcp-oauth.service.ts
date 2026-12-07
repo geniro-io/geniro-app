@@ -41,6 +41,7 @@ export const MCP_OAUTH_CIMD_URL =
 export const MCP_OAUTH_CALLBACK_PATH = '/v1/mcp/oauth/callback';
 
 const SIGN_IN_TTL_MS = 10 * 60_000;
+const CLIENT_METADATA_TIMEOUT_MS = 10_000;
 /** An access token this close to its end is refreshed before it is used. */
 const REFRESH_MARGIN_MS = 60_000;
 
@@ -80,9 +81,10 @@ export interface McpSignInCompletion {
 
 /**
  * Geniro's own OAuth sign-in to a remote registry server: discovery (RFC 9728,
- * then RFC 8414), PKCE S256, the client found in that order — Geniro's
- * metadata document where the server takes one, dynamic registration, or a
- * client id the user entered — and the tokens, bound to the server URL, kept
+ * then RFC 8414), PKCE S256, the client found in that order — dynamic
+ * registration, Geniro's metadata document where the server takes one and the
+ * document answers, or a client id the user entered — and the tokens, bound to
+ * the server URL, kept
  * only in the server's Keychain item. Credentials go only to the endpoints
  * the server's own metadata names, never across a redirect.
  */
@@ -523,8 +525,9 @@ export class McpOAuthService {
   /**
    * The client to sign in with: a stored one issued by this authorization
    * server for this return address (a client id entered by hand and not yet
-   * used is bound to the first server it signs in to), else Geniro's metadata
-   * document, else a registration, else the reason a client id must be
+   * used is bound to the first server it signs in to; the metadata document is
+   * chosen again each time), else a registration, else Geniro's metadata
+   * document once it is seen to answer, else the reason a client id must be
    * entered by hand. A client and its secret never go to another server.
    */
   private async clientFor(
@@ -534,7 +537,11 @@ export class McpOAuthService {
     redirectUri: string,
     scope: string | undefined,
   ): Promise<{ client: McpOAuthClient } | { required: string }> {
-    if (stored !== undefined && stored.redirectUri === redirectUri) {
+    if (
+      stored !== undefined &&
+      stored.via !== 'cimd' &&
+      stored.redirectUri === redirectUri
+    ) {
       if (stored.issuer === issuer) {
         return { client: stored };
       }
@@ -542,7 +549,20 @@ export class McpOAuthService {
         return { client: { ...stored, issuer } };
       }
     }
-    if (metadata?.client_id_metadata_document_supported === true) {
+    let refused: string | null = null;
+    if (metadata?.registration_endpoint !== undefined) {
+      try {
+        return {
+          client: await this.register(issuer, metadata, redirectUri, scope),
+        };
+      } catch (error) {
+        refused = errorText(error);
+      }
+    }
+    if (
+      metadata?.client_id_metadata_document_supported === true &&
+      (await this.clientMetadataAnswers())
+    ) {
       return {
         client: {
           via: 'cimd',
@@ -552,44 +572,70 @@ export class McpOAuthService {
         },
       };
     }
-    if (metadata?.registration_endpoint === undefined) {
-      return {
-        required:
-          'This server does not register apps by itself. Register Geniro with its provider, then paste the client ID it gives you.',
-      };
-    }
+    return {
+      required:
+        refused === null
+          ? 'This server does not register apps by itself. Register Geniro with its provider, then paste the client ID it gives you.'
+          : `The server refused to register Geniro (${refused}). Register it with the provider, then paste the client ID it gives you.`,
+    };
+  }
+
+  /**
+   * Whether Geniro's metadata document is served as published, so an
+   * authorization server that fetches it finds it. Anonymous, no redirect.
+   */
+  private async clientMetadataAnswers(): Promise<boolean> {
     try {
-      const registered = await registerClient(issuer, {
-        metadata,
-        clientMetadata: {
-          client_name: 'Geniro',
-          client_uri: 'https://github.com/geniro-io/geniro-app',
-          redirect_uris: [redirectUri],
-          grant_types: ['authorization_code', 'refresh_token'],
-          response_types: ['code'],
-          token_endpoint_auth_method: 'none',
-        },
-        scope,
-        fetchFn: fetchWithoutRedirects,
+      const response = await fetch(MCP_OAUTH_CIMD_URL, {
+        redirect: 'error',
+        signal: AbortSignal.timeout(CLIENT_METADATA_TIMEOUT_MS),
       });
-      return {
-        client: {
-          via: 'dcr',
-          clientId: registered.client_id,
-          ...(registered.client_secret === undefined
-            ? {}
-            : { clientSecret: registered.client_secret }),
-          redirectUri,
-          issuer,
-        },
-      };
+      if (!response.ok) {
+        await response.body?.cancel();
+        this.logger.warn(
+          `the client metadata document answered HTTP ${response.status}`,
+        );
+        return false;
+      }
+      const document = (await response.json()) as { client_id?: unknown };
+      return document.client_id === MCP_OAUTH_CIMD_URL;
     } catch (error) {
-      return {
-        required: `The server refused to register Geniro (${errorText(error)}). Register it with the provider, then paste the client ID it gives you.`,
-      };
+      this.logger.warn(
+        `the client metadata document could not be read: ${errorText(error)}`,
+      );
+      return false;
     }
   }
 
+  private async register(
+    issuer: string,
+    metadata: AuthorizationServerMetadata,
+    redirectUri: string,
+    scope: string | undefined,
+  ): Promise<McpOAuthClient> {
+    const registered = await registerClient(issuer, {
+      metadata,
+      clientMetadata: {
+        client_name: 'Geniro',
+        client_uri: 'https://github.com/geniro-io/geniro-app',
+        redirect_uris: [redirectUri],
+        grant_types: ['authorization_code', 'refresh_token'],
+        response_types: ['code'],
+        token_endpoint_auth_method: 'none',
+      },
+      scope,
+      fetchFn: fetchWithoutRedirects,
+    });
+    return {
+      via: 'dcr',
+      clientId: registered.client_id,
+      ...(registered.client_secret === undefined
+        ? {}
+        : { clientSecret: registered.client_secret }),
+      redirectUri,
+      issuer,
+    };
+  }
   private async revoke(
     tokens: McpOAuthTokens,
     client: McpOAuthClient,

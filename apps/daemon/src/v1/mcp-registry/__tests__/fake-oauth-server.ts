@@ -17,8 +17,10 @@ import {
 export interface FakeOAuthOptions {
   /** Advertise dynamic client registration; POST /register answers 404 when off. */
   registration: boolean;
-  /** Advertise client ID metadata documents. */
+  /** Advertise client ID metadata documents; /authorize then fetches a URL client id as Linear does. */
   clientIdMetadata: boolean;
+  /** What GET /oauth/client-metadata.json serves; null answers 404, as an unpublished document does. */
+  clientMetadataDocument: unknown;
   /** Lifetime of the access tokens issued from now on, in seconds. */
   expiresIn: number;
   /** Answer invalid_grant to every refresh. */
@@ -65,6 +67,7 @@ interface Issued {
 const DEFAULT_OPTIONS: FakeOAuthOptions = {
   registration: true,
   clientIdMetadata: false,
+  clientMetadataDocument: null,
   expiresIn: 3600,
   refreshRefused: false,
   tools: ['echo', 'add', 'ping'],
@@ -155,6 +158,11 @@ export async function startFakeOAuthServer(
         client_id_metadata_document_supported: options.clientIdMetadata,
       });
     }
+    if (url.pathname === '/oauth/client-metadata.json' && method === 'GET') {
+      return options.clientMetadataDocument === null
+        ? sendJson(response, 404, { error: 'not_found' })
+        : sendJson(response, 200, options.clientMetadataDocument);
+    }
     if (url.pathname === '/authorize' && method === 'GET') {
       return authorize(url, response);
     }
@@ -170,7 +178,7 @@ export async function startFakeOAuthServer(
     sendJson(response, 404, { error: 'not_found' });
   }
 
-  function authorize(url: URL, response: ServerResponse): void {
+  async function authorize(url: URL, response: ServerResponse): Promise<void> {
     const clientId = url.searchParams.get('client_id');
     const redirectUri = url.searchParams.get('redirect_uri');
     const codeChallenge = url.searchParams.get('code_challenge');
@@ -183,8 +191,19 @@ export async function startFakeOAuthServer(
     ) {
       return sendJson(response, 400, { error: 'invalid_request' });
     }
-    const registeredUris = clients.get(clientId);
-    if (registeredUris !== undefined && !registeredUris.includes(redirectUri)) {
+    const registeredUris =
+      clients.get(clientId) ?? (await metadataDocumentUris(clientId));
+    if (typeof registeredUris === 'string') {
+      return sendJson(response, 400, {
+        error: 'invalid_client',
+        error_description: registeredUris,
+      });
+    }
+    if (
+      registeredUris !== undefined &&
+      !registeredUris.includes(redirectUri) &&
+      !registeredUris.includes(withoutPort(redirectUri))
+    ) {
       return sendJson(response, 400, { error: 'invalid_request' });
     }
     const code = randomHex(16);
@@ -196,6 +215,34 @@ export async function startFakeOAuthServer(
       location.searchParams.set('state', state);
     }
     response.writeHead(302, { location: location.toString() }).end();
+  }
+
+  /**
+   * A URL client id is a metadata document, fetched as the real servers do:
+   * its redirect URIs, or why it could not be used.
+   */
+  async function metadataDocumentUris(
+    clientId: string,
+  ): Promise<string[] | string | undefined> {
+    if (!options.clientIdMetadata || !/^https?:\/\//.test(clientId)) {
+      return undefined;
+    }
+    const fetched = await fetch(clientId).catch((error: unknown) => error);
+    if (!(fetched instanceof Response)) {
+      return `CIMD fetch failed for ${clientId}: ${String(fetched)}`;
+    }
+    if (!fetched.ok) {
+      await fetched.body?.cancel();
+      return `CIMD fetch failed for ${clientId}: Failed to fetch client metadata: HTTP ${fetched.status}`;
+    }
+    const document = (await fetched.json()) as {
+      client_id?: string;
+      redirect_uris?: string[];
+    };
+    if (document.client_id !== clientId) {
+      return `CIMD document for ${clientId} names another client id`;
+    }
+    return document.redirect_uris ?? [];
   }
 
   function register(body: string, response: ServerResponse): void {
@@ -353,6 +400,13 @@ export async function startFakeOAuthServer(
       await mcp.close();
     },
   };
+}
+
+/** A loopback return address with its port taken off (RFC 8252 §7.3). */
+function withoutPort(uri: string): string {
+  const parsed = new URL(uri);
+  parsed.port = '';
+  return parsed.toString();
 }
 
 function isForm(headers: IncomingHttpHeaders): boolean {

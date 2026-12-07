@@ -43,9 +43,10 @@ const bubbleVariants = cva('flex min-w-0 flex-col gap-1 rounded-xl text-sm', {
     variant: {
       // The user/assistant pair mirrors geniro web's ChatBubble classes
       // (bg-primary/10 human, bg-muted/40 agent, px-4 py-3 leading-relaxed).
-      user: 'self-end max-w-[520px] rounded-[12px_12px_4px_12px] bg-accent px-[13px] py-[9px] text-[14px] leading-[1.5] text-foreground',
+      // The 520px cap never outgrows the column: a phone's is 358px wide.
+      user: 'self-end max-w-[min(520px,100%)] rounded-[12px_12px_4px_12px] bg-accent px-[13px] py-[9px] text-[14px] leading-[1.5] text-foreground',
       unsent:
-        'self-end max-w-[520px] rounded-[12px_12px_4px_12px] bg-transparent px-[13px] py-[9px] text-[14px] leading-[1.5] text-muted-foreground shadow-[inset_0_0_0_1px_var(--border)]',
+        'self-end max-w-[min(520px,100%)] rounded-[12px_12px_4px_12px] bg-transparent px-[13px] py-[9px] text-[14px] leading-[1.5] text-muted-foreground shadow-[inset_0_0_0_1px_var(--border)]',
       assistant:
         'self-start max-w-full text-[14px] leading-[1.6] text-foreground',
       incoming:

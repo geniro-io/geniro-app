@@ -87,13 +87,17 @@ describe('MessageBubble', () => {
       act(() => root?.unmount());
       container?.remove();
     }
-    // The user's own bubble keeps a fixed cap, the 520px column of the approved
-    // mock, so a long message wraps inside it rather than spanning the column.
-    render(<MessageBubble variant="user">body</MessageBubble>);
-    expect(bubble()?.className).toContain('max-w-[520px]');
-    expect(bubble()?.className).not.toMatch(/max-w-\[\d+%\]/);
-    act(() => root?.unmount());
-    container?.remove();
+    // The user's own bubble (and a queued one) caps at the 520px column of the
+    // approved mock and at the transcript column beside it: on a 390px phone a
+    // long unbroken path sized the bubble to its own width, 472px in a 358px
+    // column, and the cap must stop that.
+    for (const variant of ['user', 'unsent'] as const) {
+      render(<MessageBubble variant={variant}>body</MessageBubble>);
+      expect(bubble()?.className, variant).toContain('max-w-[min(520px,100%)]');
+      expect(bubble()?.className, variant).not.toMatch(/max-w-\[\d+%\]/);
+      act(() => root?.unmount());
+      container?.remove();
+    }
   });
 
   it('keeps the NOTE capped, which is what makes it read as centred', () => {

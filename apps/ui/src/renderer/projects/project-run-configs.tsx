@@ -51,10 +51,11 @@ export function ProjectRunConfigs({
       projects={projects}
       cliDetections={sources.cliDetections}
       recentFolders={sources.recentFolders}
-      recentConfigDirsFor={sources.recentConfigDirsFor}
-      configProfilesFor={sources.configProfilesFor}
+      recentConfigDirs={sources.recentConfigDirs}
+      configProfiles={sources.configProfiles}
+      capabilities={sources.capabilities}
+      capabilitiesLoading={sources.capabilitiesLoading}
       approvalCapabilityFor={sources.approvalCapabilityFor}
-      configDirReasonFor={sources.configDirReasonFor}
       captureCurrent={(name): RunConfigDraft =>
         blankRunConfigDraft({
           name,

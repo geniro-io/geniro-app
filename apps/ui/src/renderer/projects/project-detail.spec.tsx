@@ -56,10 +56,9 @@ function sourcesWith(teams: RunConfigSources['teams']): RunConfigSources {
     recentFolders: [],
     recentConfigDirs: {},
     configProfiles: [],
-    recentConfigDirsFor: () => [],
-    configProfilesFor: () => [],
+    capabilities: null,
+    capabilitiesLoading: false,
     approvalCapabilityFor: () => undefined,
-    configDirReasonFor: () => null,
   };
 }
 

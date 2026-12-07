@@ -606,24 +606,24 @@ function MigrationRow({
               Switch off its copy in
             </span>
             <div className="flex flex-wrap items-center gap-x-[18px] gap-y-[6px]">
-            {open.map((source) => {
-              const label = labels.get(source.id) ?? profileName(source);
-              return (
-                <span
-                  key={source.id}
-                  className="inline-flex items-center gap-[8px] text-[12.5px] text-muted-foreground">
-                  <Switch
-                    aria-label={label}
-                    checked={plan.ticked.some(
-                      (ticked) => ticked.id === source.id,
-                    )}
-                    disabled={blocked}
-                    onCheckedChange={(ticked) => onTick(source.id, ticked)}
-                  />
-                  {label}
-                </span>
-              );
-            })}
+              {open.map((source) => {
+                const label = labels.get(source.id) ?? profileName(source);
+                return (
+                  <span
+                    key={source.id}
+                    className="inline-flex items-center gap-[8px] text-[12.5px] text-muted-foreground">
+                    <Switch
+                      aria-label={label}
+                      checked={plan.ticked.some(
+                        (ticked) => ticked.id === source.id,
+                      )}
+                      disabled={blocked}
+                      onCheckedChange={(ticked) => onTick(source.id, ticked)}
+                    />
+                    {label}
+                  </span>
+                );
+              })}
             </div>
           </div>
         )}

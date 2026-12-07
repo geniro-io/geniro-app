@@ -3,7 +3,12 @@ import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { ProblemBanner, type TeamProblem, WarningPill } from './warning-pill';
+import {
+  needSetupLabel,
+  ProblemBanner,
+  type TeamProblem,
+  WarningPill,
+} from './warning-pill';
 
 (
   globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
@@ -70,7 +75,31 @@ describe('WarningPill', () => {
   });
 });
 
+describe('needSetupLabel', () => {
+  it('agrees with its count', () => {
+    expect(needSetupLabel(1)).toBe('1 needs setup');
+    expect(needSetupLabel(2)).toBe('2 need setup');
+  });
+});
+
 describe('ProblemBanner', () => {
+  it('keeps the problem on a line of its own and puts its fix and +N more on the line under it', () => {
+    act(() =>
+      root.render(
+        <ProblemBanner problems={PROBLEMS} onGoToMember={() => undefined} />,
+      ),
+    );
+    const actions = container.querySelector(
+      '[data-slot="problem-banner-actions"]',
+    );
+    expect(
+      [...(actions?.querySelectorAll('button') ?? [])].map(
+        (button) => button.textContent,
+      ),
+    ).toEqual(['Sign in', '+1 more']);
+    expect(actions?.textContent).not.toContain('Not signed in to Cursor');
+  });
+
   it('names the first problem with its member and offers its fix', () => {
     const run = vi.fn();
     act(() =>

@@ -38,6 +38,11 @@ export interface TeamProblem {
 
 const NAMES_SHOWN = 3;
 
+/** "1 needs setup", "2 need setup": the count of a team's open setup problems. */
+export function needSetupLabel(count: number): string {
+  return `${count} need${count === 1 ? 's' : ''} setup`;
+}
+
 function namesOf(members: readonly TeamProblemMember[]): string {
   const shown = members.slice(0, NAMES_SHOWN).map((member) => member.name);
   const rest = members.length - shown.length;
@@ -239,7 +244,7 @@ export function WarningPill({
         aria-expanded={open}
         icon={<TriangleAlert aria-hidden="true" className="size-[14px]" />}
         onClick={() => setOpen((wasOpen) => !wasOpen)}>
-        {problems.length} need{problems.length === 1 ? 's' : ''} setup
+        {needSetupLabel(problems.length)}
       </WarnPill>
       <ProblemsPopover
         open={open}
@@ -282,7 +287,7 @@ export function ProblemBanner({
       data-slot="problem-banner"
       data-level={first.level}
       className={cn(
-        'flex min-h-[40px] items-center gap-[10px] rounded-control px-[12px] py-[8px] text-[13px]',
+        'flex min-h-[40px] flex-wrap items-center gap-x-[10px] gap-y-[6px] rounded-control px-[12px] py-[8px] text-[13px]',
         blocking ? 'bg-destructive-soft' : 'bg-attention-soft',
         className,
       )}>
@@ -293,31 +298,39 @@ export function ProblemBanner({
           blocking ? 'text-destructive' : 'text-attention',
         )}
       />
-      <span title={text} className="line-clamp-2 min-w-0 flex-1 break-words">
+      <span
+        title={text}
+        className="line-clamp-2 min-w-0 flex-1 basis-[calc(100%-24px)] break-words">
         {text}
       </span>
-      {first.fix ? (
-        <Button
-          type="button"
-          size="sm"
-          variant="outline"
-          className="shrink-0"
-          onClick={() => first.fix?.run()}>
-          {first.fix.label}
-        </Button>
-      ) : null}
-      {more > 0 ? (
-        <Button
-          ref={triggerRef}
-          type="button"
-          size="sm"
-          variant="ghost"
-          aria-haspopup="dialog"
-          aria-expanded={open}
-          className="shrink-0 px-[8px] text-[12px] text-muted-foreground"
-          onClick={() => setOpen((wasOpen) => !wasOpen)}>
-          +{more} more
-        </Button>
+      {first.fix || more > 0 ? (
+        <div
+          data-slot="problem-banner-actions"
+          className="flex basis-full items-center gap-[6px] pl-[24px]">
+          {first.fix ? (
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              className="shrink-0"
+              onClick={() => first.fix?.run()}>
+              {first.fix.label}
+            </Button>
+          ) : null}
+          {more > 0 ? (
+            <Button
+              ref={triggerRef}
+              type="button"
+              size="sm"
+              variant="ghost"
+              aria-haspopup="dialog"
+              aria-expanded={open}
+              className="shrink-0 px-[8px] text-[12px] text-muted-foreground"
+              onClick={() => setOpen((wasOpen) => !wasOpen)}>
+              +{more} more
+            </Button>
+          ) : null}
+        </div>
       ) : null}
       <ProblemsPopover
         open={open}

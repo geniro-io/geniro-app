@@ -161,12 +161,22 @@ export function registryStatus(
   }
 }
 
-/** A server's address as people read it: a URL without its scheme or a trailing slash, a command as written. */
+/** A server's address as people read it: a URL without its scheme or a trailing slash, a command with each path cut to its last part. */
 export function addressOf(target: string | null): string {
   if (target === null) {
     return '';
   }
-  return target.replace(/^[a-z][a-z0-9+.-]*:\/\//i, '').replace(/\/$/, '');
+  if (/^[a-z][a-z0-9+.-]*:\/\//i.test(target)) {
+    return target.replace(/^[a-z][a-z0-9+.-]*:\/\//i, '').replace(/\/$/, '');
+  }
+  return target
+    .split(' ')
+    .map((part) =>
+      part.includes('/')
+        ? (part.split('/').filter(Boolean).at(-1) ?? part)
+        : part,
+    )
+    .join(' ');
 }
 
 /** The CLIs a list of sources came from, each once, in the order they came: `claude and codex`. */

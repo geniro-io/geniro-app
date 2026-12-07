@@ -59,7 +59,7 @@ const REVIEW_PAGE = 'review';
 const REVIEW_LEAD =
   'What happens after you press Move. Nothing stops working: each CLI keeps its copy until Geniro’s is ready.';
 const GROUP_PROFILE_HINT =
-  'Servers you sign in to start ticked for one profile per CLI: another profile may use another account.';
+  'Signed-in servers are ticked for one profile per CLI.';
 const KEY_COPY = 'Copy key(s) to Keychain';
 /** Desktop indent of everything under the server name: past the checkbox and the letter icon. */
 const NAME_COLUMN = 'sm:pl-[70px]';
@@ -637,7 +637,7 @@ function MigrationRow({
             {server.name}
           </RowText>
           <RowText
-            title={addressText(server)}
+            title={server.target}
             className="min-w-0 text-[12.5px] text-muted-foreground">
             {addressText(server)}
           </RowText>

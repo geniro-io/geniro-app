@@ -434,7 +434,7 @@ describe('McpMigrationDialog', () => {
       'false',
     );
     expect(document.body.textContent).toContain(
-      'Servers you sign in to start ticked for one profile per CLI: another profile may use another account.',
+      'Signed-in servers are ticked for one profile per CLI.',
     );
 
     await goTo('Review');
@@ -1120,8 +1120,7 @@ describe('McpMigrationDialog', () => {
     };
     const blocks = [
       blockWhere(
-        (block) =>
-          block.querySelector('[title="mcp.sentry.test/mcp"]') !== null,
+        (block) => block.querySelector(`[title="${SENTRY.target}"]`) !== null,
       ),
       blockWhere((block) =>
         /Sign in after|Stays in the CLI/.test(block.textContent ?? ''),

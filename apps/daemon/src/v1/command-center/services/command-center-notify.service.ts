@@ -333,11 +333,11 @@ export class CommandCenterNotifyService
     }
     const em = this.em.fork();
     let entry = await this.rosterEntryOf(managerRunId, runId, em);
-    if (entry === undefined && this.approvals.listByRun(runId).length > 0) {
+    const run = await this.runOf(runId);
+    if (entry === undefined && (await this.waitsOnUser(run, runId, em))) {
       await this.managerChat.syncRoster(managerRunId);
       entry = await this.rosterEntryOf(managerRunId, runId, em);
     }
-    const run = entry === undefined ? null : await this.runOf(runId);
     if (entry === undefined || run === null) {
       this.columns.delete(runId);
       await this.closeRelays(runId, managerRunId, new Set());
@@ -500,6 +500,29 @@ export class CommandCenterNotifyService
       false,
       em,
     );
+  }
+
+  /**
+   * Whether a thread the roster has not caught up with yet waits on the user —
+   * it asks, it failed, or it reached done — so the roster is synced for it at
+   * once and its card reaches the manager chat when the Inbox shows it.
+   */
+  private async waitsOnUser(
+    run: RunWire | null,
+    runId: string,
+    em: EntityManager,
+  ): Promise<boolean> {
+    if (this.approvals.listByRun(runId).length > 0) {
+      return true;
+    }
+    if (run === null) {
+      return false;
+    }
+    if (run.status === 'failed') {
+      return true;
+    }
+    const [task] = await this.taskDao.listByRunIds([runId], em);
+    return boardColumnOf(run, task?.status ?? null) === 'done';
   }
 
   private async rosterEntryOf(

@@ -1435,6 +1435,45 @@ describe('CommandCenterNotifyService', () => {
     });
   });
 
+  it('shows a board thread the roster has not caught up with yet the moment it finishes waiting on a decision', async () => {
+    boardThreads.add(THREAD);
+    setThread({
+      id: THREAD,
+      outcome: { summary: 'Artifact restored', seq: 3 },
+      lastActivityAt: '2026-11-27T10:00:00.000Z',
+    });
+
+    await service.review(THREAD);
+
+    expect(publish).not.toHaveBeenCalled();
+    expect(await managerRows()).toEqual([
+      expect.objectContaining({
+        message: 't1 is done',
+        threadDone: [
+          expect.objectContaining({ runId: THREAD, summary: 'Artifact restored' }),
+        ],
+      }),
+    ]);
+  });
+
+  it('shows a board thread the roster has not caught up with yet the moment it fails', async () => {
+    boardThreads.add(THREAD);
+    setThread({
+      id: THREAD,
+      status: 'failed',
+      attentionAt: '2026-11-27T10:00:00.000Z',
+    });
+
+    await service.review(THREAD);
+
+    expect(await managerRows()).toEqual([
+      expect.objectContaining({
+        message: 't1 failed',
+        threadDone: [expect.objectContaining({ runId: THREAD, failed: true })],
+      }),
+    ]);
+  });
+
   it('leaves the roster alone for a thread off it that asks nothing', async () => {
     boardThreads.add(THREAD);
     setThread({ id: THREAD, status: 'running' });

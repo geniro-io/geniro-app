@@ -396,9 +396,6 @@ function statusOf(
 }
 
 function addressText(server: McpDiscoveredServer): string {
-  if (server.blocked !== null) {
-    return server.blocked;
-  }
   if (server.renamedFrom !== null) {
     return 'renamed — ' + server.renamedFrom + ' is taken';
   }
@@ -743,18 +740,28 @@ function MigrationRow({
           </div>
         )}
       </div>
-      {blocked && server.keyInDefinition && onAddByHand !== null ? (
-        <div className={NAME_COLUMN}>
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            title={`Add ${server.name} yourself, with its key in a secret field`}
-            onClick={onAddByHand}>
-            Add by hand…
-          </Button>
+      {server.blocked === null ? null : (
+        <div
+          data-slot="mcp-migration-blocked"
+          className={cn(
+            NAME_COLUMN,
+            'flex flex-wrap items-center gap-x-[10px] gap-y-[6px] px-[14px]',
+          )}>
+          <span className="min-w-0 text-[12px] break-words text-muted-foreground">
+            {server.blocked}
+          </span>
+          {server.keyInDefinition && onAddByHand !== null ? (
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              title={`Add ${server.name} yourself, with its key in a secret field`}
+              onClick={onAddByHand}>
+              Add by hand…
+            </Button>
+          ) : null}
         </div>
-      ) : null}
+      )}
       {error === null ? null : <ErrorText>{error}</ErrorText>}
     </li>
   );

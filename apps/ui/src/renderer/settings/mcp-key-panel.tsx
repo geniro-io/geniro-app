@@ -8,6 +8,7 @@ import { SecretField } from '../components/secret-field';
 import { Button } from '../components/ui/button';
 import { cn } from '../components/ui/utils';
 import { describeDaemonError } from '../daemon-api';
+import { keyPlaceholderOf } from './mcp-server-draft';
 
 export type McpKeyClient = Pick<McpRegistryApi, 'setMcpRegistryServerSecrets'>;
 
@@ -98,7 +99,7 @@ export function McpKeyPanel({
           <SecretField
             id={`${id}-${at}`}
             autoFocus={at === 0}
-            placeholder="Paste the new key"
+            placeholder={keyPlaceholderOf(slot.name)}
             caption={at === slots.length - 1 ? undefined : null}
             value={values[slotKey(slot)] ?? ''}
             onChange={(event) =>

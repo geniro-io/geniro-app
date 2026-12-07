@@ -24,6 +24,7 @@ import {
   type DraftSignIn,
   EMPTY_DRAFT,
   type EnvDraft,
+  keyPlaceholderOf,
   MCP_NAME_MAX,
   type McpServerDraft,
 } from './mcp-server-draft';
@@ -325,6 +326,7 @@ export function McpAddServerSheet({
                 <Field label="Key" htmlFor="mcp-server-key">
                   <SecretField
                     id="mcp-server-key"
+                    placeholder={keyPlaceholderOf(draft.headerName)}
                     value={draft.headerValue}
                     aria-invalid={shown.headerValue !== undefined}
                     onChange={(event) =>

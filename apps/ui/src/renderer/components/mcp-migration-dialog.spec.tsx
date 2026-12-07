@@ -717,6 +717,12 @@ describe('McpMigrationDialog', () => {
     expect(labels(rowOf('k-figma'))).not.toContain('Add by hand…');
     await press(buttonIn(rowOf('k-keyed'), 'Add by hand…'));
     expect(onAddByHand).toHaveBeenCalledWith(KEYED);
+    expect(rowOf('k-keyed').textContent).toContain(
+      'mcp.example.test/mcp?api_key=•••',
+    );
+    expect(rowOf('k-keyed').textContent).toContain(
+      'Its address holds a key, so Geniro does not copy it.',
+    );
     expect(rowOf('k-keyed').textContent).not.toContain('Add it by hand');
   });
 

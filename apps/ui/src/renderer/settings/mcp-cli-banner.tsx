@@ -22,7 +22,9 @@ export function McpCliBanner({
   /** Absent on a paired phone: the move happens on the Mac. */
   onOpenMigration?: () => void;
 }): React.JSX.Element | null {
-  const open = discovered.servers.filter((server) => server.blocked === null);
+  const open = discovered.servers.filter(
+    (server) => server.blocked === null || server.keyInDefinition,
+  );
   const missing = open.filter((server) => server.inGeniro === null);
   const notes = discovered.unreadable;
   if (open.length === 0 && notes.length === 0) {

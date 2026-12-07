@@ -3,8 +3,16 @@ import { describe, expect, it } from 'vitest';
 import {
   checkDraft,
   EMPTY_DRAFT,
+  keyPlaceholderOf,
   type McpServerDraft,
 } from './mcp-server-draft';
+
+describe('keyPlaceholderOf', () => {
+  it('asks for the scheme with the key in an Authorization header only', () => {
+    expect(keyPlaceholderOf(' authorization ')).toBe('Bearer <key>');
+    expect(keyPlaceholderOf('X-Api-Key')).toBe('Paste the key');
+  });
+});
 
 const NO_NAMES: ReadonlySet<string> = new Set();
 

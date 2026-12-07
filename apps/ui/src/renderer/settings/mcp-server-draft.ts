@@ -178,6 +178,13 @@ function argsOf(args: string): string[] {
     .filter((line) => line !== '');
 }
 
+/** A key field's placeholder: an Authorization header wants its scheme with the key. */
+export function keyPlaceholderOf(header: string): string {
+  return header.trim().toLowerCase() === 'authorization'
+    ? 'Bearer <key>'
+    : 'Paste the key';
+}
+
 export type CopyMatch =
   | { kind: 'remote'; url: string }
   | { kind: 'command'; command: string; args: string[] };

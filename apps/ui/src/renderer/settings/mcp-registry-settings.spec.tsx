@@ -448,6 +448,31 @@ describe('McpRegistrySettings', () => {
     );
   });
 
+  it('opens the move window for a CLI server with a key in its address, the one way to add it by hand', async () => {
+    api.listDiscoveredMcpServers.mockResolvedValue({
+      servers: [
+        aFound({
+          key: 'k-keyed',
+          name: 'keyed',
+          blocked: 'Its address holds a key, so Geniro does not copy it.',
+          keyInDefinition: true,
+        }),
+      ],
+      unreadable: [],
+    });
+    const open = vi.fn();
+    await renderPage({ onOpenMigration: open });
+
+    const banner = document.querySelector<HTMLElement>(
+      '[data-slot="mcp-cli-banner"]',
+    );
+    expect(banner?.textContent).toContain(
+      '1 server your CLIs use isn’t in Geniro yet',
+    );
+    await press(buttonIn(banner!, 'Review and move…'));
+    expect(open).toHaveBeenCalledTimes(1);
+  });
+
   it('shows the section in Settings while the constant is on', () => {
     expect(MCP_REGISTRY_VISIBLE).toBe(true);
     expect(SETTINGS_SECTIONS.includes('mcp')).toBe(MCP_REGISTRY_VISIBLE);

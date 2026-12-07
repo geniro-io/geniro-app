@@ -10,34 +10,42 @@ import {
   ApprovalModeSelect,
   PLAN_WITHHELD,
 } from '../chats/approval-mode-select';
-import { AutoCompactSelect } from '../chats/auto-compact-select';
-import { ConfigDirSelect } from '../chats/config-dir-select';
-import { ModelSelect } from '../chats/model-select';
-import { useAgentContextWindows } from '../chats/use-agent-context-windows';
-import { useAgentEfforts } from '../chats/use-agent-efforts';
-import { useAgentModelParameters } from '../chats/use-agent-model-parameters';
-import { useAgentModels } from '../chats/use-agent-models';
+import {
+  changedChoice,
+  ChoiceModelSettings,
+} from '../chats/choice-model-settings';
+import { TargetSelect } from '../chats/target-select';
 import type { PendingTexts } from '../components/committed-text';
 import { SettingsPanel } from '../components/settings-panel';
-import { Select } from '../components/ui/select';
 import type { DaemonApis } from '../daemon-api';
-import { modelChangePatch } from './member-schema';
-import { ModelSettingsRows } from './model-settings-rows';
-import {
-  type RowScope,
-  ScopedGroup,
-  ScopedSettingRow,
-} from './overridable-row';
+import { memberChoice, memberChoicePatch } from './member-schema';
+import { type RowScope, ScopedSettingRow } from './overridable-row';
 import { rememberMemberAgent } from './team-doc';
 import type { OverlaySettingsField } from './team-overlay-doc';
-import { configDirCapabilityFrom } from './use-config-dir-capability';
 import type { MemberProfileSources } from './use-member-profile-sources';
 
 type MemberPatch = Partial<Omit<TeamMember, 'id'>>;
 
+const NO_TEAMS: readonly [] = [];
+
+/** The team's own model settings, as the reset of a project's override names them. */
+function teamModelSummary(member: TeamMember): string {
+  return [
+    member.model ?? 'CLI default',
+    member.effort,
+    member.contextWindow,
+    member.configDir,
+    member.autoCompactPercent === undefined
+      ? null
+      : `auto-compact ${member.autoCompactPercent}%`,
+  ]
+    .filter((part) => part !== null && part !== undefined)
+    .join(', ');
+}
+
 /**
- * A member's Model group — CLI, profile, approval, model and its axes,
- * auto-compact — as the member sheet draws it. With `scopeOf`, each row is
+ * A member's Model group — its agent, approval, and the model chip with every
+ * setting under it — as the member sheet draws it. With `scopeOf`, each row is
  * one project's copy of the team's value: changing it overrides it, and its
  * reset brings the team's back; without, the plain rows of the shared team.
  */
@@ -72,59 +80,12 @@ export function MemberModelGroup({
     fields: OverlaySettingsField[],
     teamValue: string,
   ): RowScope | null => (scopeOf === null ? null : scopeOf(fields, teamValue));
-  const configDir = member.configDir ?? null;
-  // Each listing is an account fact: the member's CLI under its own profile.
-  const { models, loading: modelsLoading } = useAgentModels(
-    agentsApi,
-    member.agent,
-    configDir,
-    member.model ?? null,
-  );
-  const efforts = useAgentEfforts(
-    agentsApi,
-    member.agent,
-    member.model ?? null,
-    configDir,
-  );
-  const windows = useAgentContextWindows(
-    agentsApi,
-    member.agent,
-    member.model ?? null,
-    configDir,
-  );
-  const parameters = useAgentModelParameters(
-    agentsApi,
-    member.agent,
-    member.model ?? null,
-    configDir,
-  );
-  const configDirCapability = configDirCapabilityFrom(
-    capabilities,
-    capabilitiesLoading,
-  );
   // `plan` is withheld: it is a chat posture the team schema does not hold.
   const approvalCapability = useMemo(
     () => capabilities?.approvals.find((entry) => entry.agent === member.agent),
     [capabilities, member.agent],
   );
-
-  const autoCompactRow = (
-    <ScopedSettingRow
-      label="Auto-compact"
-      scope={scope(
-        ['autoCompactPercent'],
-        teamMember.autoCompactPercent === undefined
-          ? 'never'
-          : `${teamMember.autoCompactPercent}%`,
-      )}>
-      <AutoCompactSelect
-        value={member.autoCompactPercent ?? null}
-        onChange={(percent) =>
-          onPatch({ autoCompactPercent: percent ?? undefined })
-        }
-      />
-    </ScopedSettingRow>
-  );
+  const choice = memberChoice(member);
 
   return (
     <SettingsPanel>
@@ -135,19 +96,12 @@ export function MemberModelGroup({
           capabilities?.agents.find((entry) => entry.agent === teamMember.agent)
             ?.displayName ?? teamMember.agent,
         )}>
-        <Select
-          variant="ghost"
-          aria-label="CLI for this member"
+        <TargetSelect
           value={member.agent}
-          groups={[
-            {
-              items: (capabilities?.agents ?? []).map((identity) => ({
-                value: identity.agent,
-                label: identity.displayName,
-              })),
-            },
-          ]}
-          onValueChange={(next) => {
+          teams={NO_TEAMS}
+          cliDetections={null}
+          aria-label="CLI for this member"
+          onChange={(next) => {
             const agent = next as AgentKind;
             if (agent === member.agent) {
               return;
@@ -167,26 +121,6 @@ export function MemberModelGroup({
           }}
         />
       </ScopedSettingRow>
-      {configDirCapability.unavailableReasonFor(member.agent) === null ? (
-        <ScopedSettingRow
-          label="Profile"
-          scope={scope(
-            ['configDir'],
-            teamMember.configDir ?? 'Default profile',
-          )}>
-          <ConfigDirSelect
-            configDir={configDir}
-            recentConfigDirs={sources.recentConfigDirs[member.agent] ?? []}
-            configProfiles={sources.configProfiles.filter(
-              (profile) => profile.agent === member.agent,
-            )}
-            unavailableReason={null}
-            ariaLabel="Agent config directory for this member"
-            onChange={(next) => onPatch({ configDir: next ?? undefined })}
-            onBrowse={onBrowseConfigDir}
-          />
-        </ScopedSettingRow>
-      ) : null}
       <ScopedSettingRow
         label="Approval"
         scope={scope(['approval'], teamMember.approval)}>
@@ -201,38 +135,37 @@ export function MemberModelGroup({
       </ScopedSettingRow>
       <ScopedSettingRow
         label="Model"
-        scope={scope(['model'], teamMember.model ?? 'CLI default')}>
-        <ModelSelect
+        scope={scope(
+          [
+            'model',
+            'effort',
+            'contextWindow',
+            'modelParameters',
+            'configDir',
+            'autoCompactPercent',
+          ],
+          teamModelSummary(teamMember),
+        )}>
+        <ChoiceModelSettings
           key={member.id}
-          agentKind={member.agent}
-          models={models}
-          loading={modelsLoading}
+          value={choice}
+          onChange={(next) => {
+            onPatch(memberChoicePatch(changedChoice(choice, next)));
+          }}
+          agentsApi={agentsApi}
+          capabilities={capabilities}
+          capabilitiesLoading={capabilitiesLoading}
+          recentConfigDirs={sources.recentConfigDirs}
+          configProfiles={sources.configProfiles}
+          autoCompactPercent={member.autoCompactPercent ?? null}
+          onAutoCompactChange={(percent) =>
+            onPatch({ autoCompactPercent: percent ?? undefined })
+          }
+          onBrowseConfigDir={onBrowseConfigDir}
           allowCustom
           pending={pendingTexts}
-          value={member.model ?? null}
-          onChange={(model) => onPatch(modelChangePatch(model))}
         />
       </ScopedSettingRow>
-      <ScopedGroup
-        label="Effort, context and parameters"
-        scope={scope(
-          ['effort', 'contextWindow', 'modelParameters'],
-          [
-            teamMember.effort ?? 'default effort',
-            teamMember.contextWindow ?? 'default window',
-          ].join(', '),
-        )}>
-        <ModelSettingsRows
-          efforts={efforts.efforts}
-          windows={windows.windows}
-          parameters={parameters.parameters}
-          loading={efforts.loading || windows.loading || parameters.loading}
-          value={member}
-          onPatch={onPatch}
-          afterContext={scopeOf === null ? autoCompactRow : null}
-        />
-      </ScopedGroup>
-      {scopeOf === null ? null : autoCompactRow}
     </SettingsPanel>
   );
 }

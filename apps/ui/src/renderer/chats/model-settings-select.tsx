@@ -69,6 +69,9 @@ const PROFILE = 'profile';
 const PROFILE_DEFAULT = '__default_profile__';
 const PROFILE_BROWSE = '__browse_profile__';
 
+/** The model row that opens free-text entry for an id the CLI does not list. */
+const CUSTOM_MODEL = '__custom__';
+
 /** Stable, so a caller with no recents does not re-key the memo each render. */
 const EMPTY_RECENTS: readonly string[] = [];
 /**
@@ -210,6 +213,10 @@ export interface ModelSettingsSelectProps {
   onConfigDirChange?: (configDir: string | null) => void;
   /** Open the native directory dialog. Absent hides the axis. */
   onBrowseConfigDir?: () => void;
+  /** Offers a "Custom…" model row; absent hides it. */
+  onCustomModel?: () => void;
+  /** Free-text entry is open, so the "Custom…" row is the checked one. */
+  customModel?: boolean;
   /** The model list is still being fetched — the trigger says so. */
   loading?: boolean;
   /**
@@ -267,6 +274,8 @@ export function modelSettingsRows(p: ModelSettingsSelectProps): MenuItem[] {
     onBrowseConfigDir,
     settingsLoading = false,
     inherited,
+    onCustomModel,
+    customModel = false,
   } = p;
   const inheritedLabel = (
     options: readonly { id: string; label: string }[],
@@ -525,7 +534,7 @@ export function modelSettingsRows(p: ModelSettingsSelectProps): MenuItem[] {
     };
   })();
 
-  const listed = withSelectedModel(models, model);
+  const listed = customModel ? models : withSelectedModel(models, model);
   const modelRow: MenuItem = {
     value: 'axis:model:',
     icon: <Sparkles />,
@@ -546,13 +555,22 @@ export function modelSettingsRows(p: ModelSettingsSelectProps): MenuItem[] {
               hint: modelHint(entry),
               title: modelTitle(entry),
               subLabel: modelDescription(entry),
-              checked: entry.id === model,
+              checked: entry.id === model && !customModel,
             })),
           {
             value: encode(MODEL, DEFAULT),
             label: inherited?.label ?? 'default model',
-            checked: model === null,
+            checked: model === null && !customModel,
           },
+          ...(onCustomModel === undefined
+            ? []
+            : [
+                {
+                  value: encode(MODEL, CUSTOM_MODEL),
+                  label: 'Custom…',
+                  checked: customModel,
+                },
+              ]),
         ],
       },
       ...(listed.some((entry) => entry.source === 'ollama')
@@ -675,6 +693,10 @@ export function modelSettingsPick(
   const [kind, ...rest] = next.split(':');
   const tail = rest.join(':');
   if (kind === MODEL) {
+    if (tail === CUSTOM_MODEL) {
+      p.onCustomModel?.();
+      return;
+    }
     const chosen = tail === DEFAULT ? null : tail;
     // The CHECKED row is still a pressable row, and pressing it is not a
     // change. A model change CLEARS the context window and the model's

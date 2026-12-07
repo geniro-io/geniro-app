@@ -78,4 +78,42 @@ describe('McpServerListsStore', () => {
     expect(store.known(ID, 'h', 'tools')).toBeNull();
     expect(store.known(ID, 'h', 'prompts')).toEqual({ prompts: [] });
   });
+
+  it('keeps no next-page cursor: a page saved with one reads back without it, after a restart too', async () => {
+    const file = fileIn();
+    const store = new McpServerListsStore(file);
+    store.remember(ID, 'hash-1', 'prompts', {
+      prompts: [{ name: 'a' }],
+      nextCursor: 'page-2',
+    });
+    expect(store.known(ID, 'hash-1', 'prompts')).toEqual({
+      prompts: [{ name: 'a' }],
+    });
+    await store.flushed();
+
+    expect(
+      new McpServerListsStore(file).known(ID, 'hash-1', 'prompts'),
+    ).toEqual({ prompts: [{ name: 'a' }] });
+  });
+
+  it('drops the cursor a file written before that fix holds', () => {
+    const file = fileIn();
+    writeFileSync(
+      file,
+      JSON.stringify({
+        version: 1,
+        servers: {
+          [ID]: {
+            definition: 'hash-1',
+            lists: {
+              prompts: { prompts: [{ name: 'a' }], nextCursor: 'page-2' },
+            },
+          },
+        },
+      }),
+    );
+    expect(
+      new McpServerListsStore(file).known(ID, 'hash-1', 'prompts'),
+    ).toEqual({ prompts: [{ name: 'a' }] });
+  });
 });

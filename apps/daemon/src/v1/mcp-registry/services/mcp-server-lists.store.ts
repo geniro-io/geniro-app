@@ -67,16 +67,17 @@ export class McpServerListsStore {
     kind: McpListKind,
     value: unknown,
   ): void {
+    const kept = withoutCursor(value);
     const entries = this.load();
     const entry = entries.get(id);
     const lists = entry?.definition === definition ? entry.lists : {};
     if (
       entry?.definition === definition &&
-      JSON.stringify(lists[kind]) === JSON.stringify(value)
+      JSON.stringify(lists[kind]) === JSON.stringify(kept)
     ) {
       return;
     }
-    entries.set(id, { definition, lists: { ...lists, [kind]: value } });
+    entries.set(id, { definition, lists: { ...lists, [kind]: kept } });
     this.save();
   }
 
@@ -160,10 +161,20 @@ function entryOf(raw: unknown): Entry | null {
   for (const kind of Object.keys(SHAPES) as McpListKind[]) {
     const value = raw.lists[kind];
     if (value !== undefined && SHAPES[kind](value)) {
-      lists[kind] = value;
+      lists[kind] = withoutCursor(value);
     }
   }
   return { definition: raw.definition, lists };
+}
+
+/** A next-page cursor belongs to the call that asked for it, so it is never kept. */
+function withoutCursor(value: unknown): unknown {
+  if (!isRecord(value)) {
+    return value;
+  }
+  return Object.fromEntries(
+    Object.entries(value).filter(([key]) => key !== 'nextCursor'),
+  );
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {

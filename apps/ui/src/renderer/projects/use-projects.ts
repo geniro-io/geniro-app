@@ -13,6 +13,12 @@ export interface ProjectsList {
   projects: ProjectDto[] | null;
   error: string | null;
   reload: () => void;
+  /**
+   * Takes in a project as one of this screen's own writes answered it,
+   * without a redraw: the re-read its write announces then finds the list
+   * unchanged, and the next draw shows the project as written.
+   */
+  adopt: (project: ProjectDto) => void;
 }
 
 /** What a picker needs of a project. */
@@ -31,10 +37,28 @@ function useProjectList<T>(
   client: DaemonClient | null,
   read: (list: ProjectDto[]) => T,
   ignores: (event: ProjectsChangedEvent) => boolean,
-): { value: T | null; error: string | null; reload: () => void } {
-  const [value, setValue] = useState<T | null>(null);
+): {
+  value: T | null;
+  error: string | null;
+  reload: () => void;
+  adopt: (project: ProjectDto) => void;
+} {
+  const listed = useRef<ProjectDto[] | null>(null);
+  const value = useRef<T | null>(null);
+  const [, setReads] = useState(0);
   const [error, setError] = useState<string | null>(null);
+  const errorRef = useRef(error);
+  errorRef.current = error;
   const generation = useRef(0);
+  const take = (list: ProjectDto[]): boolean => {
+    listed.current = list;
+    const next = read(list);
+    const kept =
+      value.current === null ? next : keepIfSame(value.current, next);
+    const changed = kept !== value.current;
+    value.current = kept;
+    return changed;
+  };
 
   const reload = useLatestCallback(() => {
     if (apis === null) {
@@ -45,9 +69,12 @@ function useProjectList<T>(
       .listProjects()
       .then((list) => {
         if (mine === generation.current) {
-          const next = read(list);
-          setValue((held) => (held === null ? next : keepIfSame(held, next)));
-          setError(null);
+          if (take(list)) {
+            setReads((count) => count + 1);
+          }
+          if (errorRef.current !== null) {
+            setError(null);
+          }
         }
       })
       .catch((err: unknown) => {
@@ -72,7 +99,21 @@ function useProjectList<T>(
   );
   useEffect(() => client?.onReconnect(() => reload()), [client, reload]);
 
-  return { value, error, reload };
+  const adopt = useLatestCallback(
+    (project: ProjectDto): void => {
+      if (listed.current === null) {
+        return;
+      }
+      take(
+        listed.current.map((entry) =>
+          entry.id === project.id ? project : entry,
+        ),
+      );
+    },
+    [read],
+  );
+
+  return { value: value.current, error, reload, adopt };
 }
 
 const wholeList = (list: ProjectDto[]): ProjectDto[] => list;
@@ -85,14 +126,14 @@ export function useProjects(
   client: DaemonClient | null,
   { skipTextEdits = false }: { skipTextEdits?: boolean } = {},
 ): ProjectsList {
-  const { value, error, reload } = useProjectList(
+  const { value, error, reload, adopt } = useProjectList(
     apis,
     client,
     wholeList,
     skipTextEdits ? textEdit : noEvent,
   );
   useAutopilotLimitLapse(value, reload);
-  return { projects: value, error, reload };
+  return { projects: value, error, reload, adopt };
 }
 
 const refsOf = (list: ProjectDto[]): ProjectTargetRef[] =>

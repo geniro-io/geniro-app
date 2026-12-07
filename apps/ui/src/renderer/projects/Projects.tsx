@@ -332,6 +332,7 @@ export function Projects({
                   queue={queues.get(shown.id) ?? null}
                   banner={banner}
                   onChanged={listed.reload}
+                  onTextsSaved={listed.adopt}
                   onError={setActionError}
                   onOpenBoard={onOpenBoard}
                   onOpenTeam={onOpenTeam}

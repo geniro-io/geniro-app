@@ -1,4 +1,4 @@
-import { useEffect } from 'react';
+import { useEffect, useMemo, useRef } from 'react';
 
 import type {
   AgentInstructionSize,
@@ -17,6 +17,12 @@ export interface ProjectInstructionSizesState {
   error: string | null;
 }
 
+/** The measurements, and a way to measure again after one of the page's own saves. */
+export type ProjectInstructionSizes =
+  LiveValue<ProjectInstructionSizesState> & {
+    measure: () => void;
+  };
+
 export const UNMEASURED_INSTRUCTION_SIZES: ProjectInstructionSizesState = {
   agents: null,
   blocks: null,
@@ -29,15 +35,17 @@ export const UNMEASURED_INSTRUCTION_SIZES: ProjectInstructionSizesState = {
  * the daemon from the project as saved, the memory index a run there would
  * read, and the user's custom instructions and reply language as a run start
  * reads them. Measured again when `revision` moves (a saved edit of what the
- * project says) and when main announces a settings write. Held in a store, so
- * only what reads a measurement redraws for it.
+ * project says), on `measure` (the page's own save) and when main announces a
+ * settings write. Held in a store, so only what reads a measurement redraws
+ * for it, and an answer equal to the last keeps it.
  */
 export function useProjectInstructionSizes(
   api: DaemonApis['projects'] | null,
   projectId: string,
   revision: string,
-): LiveValue<ProjectInstructionSizesState> {
+): ProjectInstructionSizes {
   const sizes = useOwnLiveValue(UNMEASURED_INSTRUCTION_SIZES);
+  const measureNow = useRef<(() => void) | null>(null);
 
   useEffect(() => {
     if (api === null) {
@@ -62,14 +70,22 @@ export function useProjectInstructionSizes(
             },
           });
           if (mine === generation) {
-            sizes.set({
-              agents: answer.agents,
-              blocks: new Map(
-                answer.blocks.map((block) => [block.blockId, block]),
-              ),
-              loading: false,
-              error: null,
-            });
+            sizes.set((held) =>
+              held.agents !== null &&
+              held.blocks !== null &&
+              JSON.stringify(held.agents) === JSON.stringify(answer.agents) &&
+              JSON.stringify([...held.blocks.values()]) ===
+                JSON.stringify(answer.blocks)
+                ? { ...held, loading: false, error: null }
+                : {
+                    agents: answer.agents,
+                    blocks: new Map(
+                      answer.blocks.map((block) => [block.blockId, block]),
+                    ),
+                    loading: false,
+                    error: null,
+                  },
+            );
           }
         } catch (err) {
           if (mine === generation) {
@@ -83,12 +99,17 @@ export function useProjectInstructionSizes(
       })();
     };
     measure();
+    measureNow.current = measure;
     const offSettings = window.geniro.onSettingsChanged(measure);
     return () => {
       generation += 1;
+      measureNow.current = null;
       offSettings();
     };
   }, [api, projectId, revision, sizes]);
 
-  return sizes;
+  return useMemo(
+    () => ({ ...sizes, measure: () => measureNow.current?.() }),
+    [sizes],
+  );
 }

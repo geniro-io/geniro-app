@@ -182,6 +182,7 @@ export function ProjectInstructionsForm({
   flushRef,
   actionsRef,
   onStatus,
+  onSaved,
   onError,
 }: {
   /** The daemon's latest copy, adopted whenever no edit is waiting on it. */
@@ -194,6 +195,8 @@ export function ProjectInstructionsForm({
   /** Set to the page header's reload and retry. */
   actionsRef?: React.RefObject<ProjectInstructionsActions | null>;
   onStatus: (status: InstructionsStatus) => void;
+  /** A write landed: the project as the daemon answered it. */
+  onSaved?: (project: ProjectDto) => void;
   onError: (message: string) => void;
 }): React.JSX.Element {
   const store = useOwnLiveValue<Texts>(() => textsOf(project));
@@ -240,6 +243,7 @@ export function ProjectInstructionsForm({
           revisionRef.current = saved.instructionsRevision;
           savedRef.current = value;
           onStatus('saved');
+          onSaved?.(saved);
         } catch (err: unknown) {
           if (isDrift(err)) {
             markDrift(true);
@@ -254,7 +258,7 @@ export function ProjectInstructionsForm({
       writes.current = run.catch(() => undefined);
       return run;
     },
-    [api, project.id, onStatus, onError],
+    [api, project.id, onStatus, onSaved, onError],
   );
   const persist = useDebouncedPersist(write, () => !driftRef.current);
   useEffect(() => {

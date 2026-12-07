@@ -31,7 +31,10 @@ let latest: ProjectsList | null = null;
 let root: Root | null = null;
 let host: HTMLDivElement | null = null;
 
+let probeRenders = 0;
+
 function Probe({ skipTextEdits }: { skipTextEdits: boolean }): null {
+  probeRenders += 1;
   latest = useProjects(apis, client, { skipTextEdits });
   return null;
 }
@@ -74,6 +77,50 @@ afterEach(() => {
 });
 
 describe('useProjects', () => {
+  it('takes in its own write without a redraw, and the re-read it announces finds nothing new', async () => {
+    const held = aProject({ id: 'p1', description: 'Old' });
+    const written = aProject({
+      id: 'p1',
+      description: 'New',
+      instructionsRevision: held.instructionsRevision + 1,
+    });
+    listProjects.mockImplementation(async () => [held]);
+    mount(false);
+    await settle();
+    const before = probeRenders;
+
+    act(() => {
+      latest!.adopt(written);
+    });
+    listProjects.mockImplementation(async () => [written]);
+    await emit({ projectId: 'p1', textsOnly: true });
+
+    expect(listProjects).toHaveBeenCalledTimes(2);
+    expect(probeRenders).toBe(before);
+
+    act(() => {
+      root?.render(<Probe skipTextEdits={false} />);
+    });
+    expect(latest!.projects?.[0]?.description).toBe('New');
+  });
+
+  it('redraws for a re-read that brings a change it did not write', async () => {
+    listProjects.mockImplementation(async () => [
+      aProject({ id: 'p1', description: 'Old' }),
+    ]);
+    mount(false);
+    await settle();
+    const before = probeRenders;
+
+    listProjects.mockImplementation(async () => [
+      aProject({ id: 'p1', description: 'From the phone' }),
+    ]);
+    await emit({ projectId: 'p1', textsOnly: true });
+
+    expect(probeRenders).toBe(before + 1);
+    expect(latest!.projects?.[0]?.description).toBe('From the phone');
+  });
+
   it('keeps the list it holds when a re-read finds the same projects', async () => {
     listProjects.mockImplementation(async () => [aProject({ id: 'p1' })]);
     mount(false);

@@ -311,12 +311,13 @@ describe('ProjectDetail · saving the instructions', () => {
         await vi.advanceTimersByTimeAsync(1000);
       });
       expect(updateProject).toHaveBeenCalledTimes(1);
+      expect(measure).toHaveBeenCalledTimes(2);
 
       await act(async () => {
         emitSettingsChanged?.();
         await vi.advanceTimersByTimeAsync(0);
       });
-      expect(measure).toHaveBeenCalledTimes(2);
+      expect(measure).toHaveBeenCalledTimes(3);
 
       expect(renders.summary).toBe(before);
     } finally {

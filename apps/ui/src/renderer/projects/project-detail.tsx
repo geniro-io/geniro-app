@@ -212,6 +212,7 @@ export function ProjectDetail({
   queue,
   banner,
   onChanged,
+  onTextsSaved,
   onError,
   onOpenBoard,
   onOpenTeam,
@@ -237,6 +238,8 @@ export function ProjectDetail({
    * is read again, so the controls drawn from it do not wait on the event.
    */
   onChanged: () => void;
+  /** The page's own write of the project's texts landed, as the daemon answered it. */
+  onTextsSaved?: (project: ProjectDto) => void;
   onError: (message: string) => void;
   onOpenBoard: (projectId: string) => void;
   onOpenTeam: (slug: string) => void;
@@ -562,6 +565,10 @@ export function ProjectDetail({
               flushRef={instructionsFlush}
               actionsRef={instructionsActions}
               onStatus={formStatus}
+              onSaved={(saved) => {
+                instructionSizes.measure();
+                onTextsSaved?.(saved);
+              }}
               onError={onError}
             />
             <ProjectInstructionSizes sizes={instructionSizes} />

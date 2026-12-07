@@ -458,24 +458,17 @@ function FinishedLine({
         </p>
       }
       actions={
-        <>
-          <ThreadCardActions
-            slot="thread-event-finished"
-            title={name}
-            onOpen={openers.onOpen}
-            onPopOut={openers.onPopOut}
-            onGoTo={openers.onGoTo}
-            emphasis="quiet"
-          />
-          {archive === null ? null : (
-            <ArchiveThreadButton
-              slot="thread-event-finished-archive"
-              title={name}
-              emphasis="quiet"
-              onArchive={archive}
-            />
-          )}
-        </>
+        <ThreadCardActions
+          slot="thread-event-finished"
+          title={name}
+          onOpen={openers.onOpen}
+          onPopOut={openers.onPopOut}
+          onGoTo={openers.onGoTo}
+          secondary={
+            archive === null ? [] : [archiveThreadAction(name, archive)]
+          }
+          emphasis="quiet"
+        />
       }
       data={{ 'data-run': runId }}
     />

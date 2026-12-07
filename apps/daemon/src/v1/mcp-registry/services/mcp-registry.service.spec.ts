@@ -461,6 +461,14 @@ describe('McpRegistryService', () => {
     });
   });
 
+  it('checks a server once it is added, so every client reads what it answered', async () => {
+    const { service, checks } = harness(home, []);
+
+    await service.add(null, 'notion', NOTION);
+
+    expect(checks.mock.calls).toEqual([[null, 'notion']]);
+  });
+
   it('makes an edited server changed and not approved until it is approved again', async () => {
     const { service } = harness(home, []);
     const added = await service.add(null, 'notion', NOTION);

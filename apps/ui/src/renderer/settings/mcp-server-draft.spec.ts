@@ -3,14 +3,29 @@ import { describe, expect, it } from 'vitest';
 import {
   checkDraft,
   EMPTY_DRAFT,
-  keyPlaceholderOf,
+  headerValueOf,
   type McpServerDraft,
 } from './mcp-server-draft';
 
-describe('keyPlaceholderOf', () => {
-  it('asks for the scheme with the key in an Authorization header only', () => {
-    expect(keyPlaceholderOf(' authorization ')).toBe('Bearer <key>');
-    expect(keyPlaceholderOf('X-Api-Key')).toBe('Paste the key');
+describe('headerValueOf', () => {
+  it('gives a bare key in Authorization the Bearer scheme, and leaves every other value as typed', () => {
+    expect(headerValueOf(' authorization ', ' sk-0123 ')).toBe(
+      'Bearer sk-0123',
+    );
+    expect(headerValueOf('Authorization', 'Token sk-0123')).toBe(
+      'Token sk-0123',
+    );
+    expect(headerValueOf('X-Api-Key', 'sk-0123')).toBe('sk-0123');
+  });
+
+  it('sends a bare key typed in Add server as a Bearer Authorization header', () => {
+    const { body } = checkDraft(
+      remote({ signIn: 'key', headerValue: 'sk-0123' }),
+      NO_NAMES,
+    );
+    expect(body).toMatchObject({
+      headers: { Authorization: { value: 'Bearer sk-0123', secret: true } },
+    });
   });
 });
 

@@ -610,7 +610,7 @@ function McpGroup({
           )}
         />
         <span className="font-medium">{title}</span>
-        <span>· {count}</span>
+        <span>· {count === 0 ? 'none' : count}</span>
       </button>
       {shown ? (
         <>

@@ -136,6 +136,7 @@ export class McpRegistryService implements OnModuleInit, OnModuleDestroy {
       await files.delete(name);
       throw error;
     }
+    this.checkSoon(projectId, name);
     return this.wire(projectId, stored);
   }
 
@@ -238,7 +239,7 @@ export class McpRegistryService implements OnModuleInit, OnModuleDestroy {
             ];
       return { ...server, movedFrom: next.length === 0 ? undefined : next };
     });
-    this.checkMoved(projectId, name);
+    this.checkSoon(projectId, name);
     return this.wire(projectId, stored);
   }
 
@@ -503,7 +504,7 @@ export class McpRegistryService implements OnModuleInit, OnModuleDestroy {
       reached.push({ projectId, name });
     }
     for (const server of reached) {
-      this.checkMoved(server.projectId, server.name);
+      this.checkSoon(server.projectId, server.name);
     }
     return result;
   }
@@ -564,7 +565,7 @@ export class McpRegistryService implements OnModuleInit, OnModuleDestroy {
       headers,
     });
     this.events.publish({ scope: projectId ?? 'global', reason: 'changed' });
-    this.checkMoved(projectId, name);
+    this.checkSoon(projectId, name);
     return this.wire(projectId, stored);
   }
 
@@ -618,14 +619,15 @@ export class McpRegistryService implements OnModuleInit, OnModuleDestroy {
   }
 
   /**
-   * The check a Move or a Copy key starts, so the CLI's own copy goes off from
-   * the next turn once Geniro has reached its copy (D13, D19). A server not
-   * ready to run (a sign-in, keys still missing) is left unchecked.
+   * The check an Add, a Move or a Copy key starts, so every client shows what
+   * the server answered and the CLI's own copy goes off from the next turn once
+   * Geniro has reached its copy (D13, D19). A server not ready to run (a
+   * sign-in, keys still missing) is left unchecked.
    */
-  private checkMoved(projectId: string | null, name: string): void {
+  private checkSoon(projectId: string | null, name: string): void {
     void this.runtime.check(projectId, name).catch((error: unknown) => {
       this.logger.debug(
-        `${name} was not checked after its move: ${error instanceof Error ? error.message : String(error)}`,
+        `${name} was not checked: ${error instanceof Error ? error.message : String(error)}`,
       );
     });
   }

@@ -24,8 +24,8 @@ import {
   type DraftSignIn,
   EMPTY_DRAFT,
   type EnvDraft,
-  keyPlaceholderOf,
   MCP_NAME_MAX,
+  type McpAddInitial,
   type McpServerDraft,
 } from './mcp-server-draft';
 
@@ -50,10 +50,6 @@ const SIGN_IN_HINT: Record<DraftSignIn, string> = {
   key: 'The key goes straight to the macOS Keychain.',
   none: 'Anyone who can reach the address can use it.',
 };
-
-export type McpAddInitial = Partial<
-  Pick<McpServerDraft, 'name' | 'kind' | 'signIn'>
->;
 
 /**
  * Add a server to Geniro's own list, in the side panel. Mounted only while it
@@ -326,7 +322,7 @@ export function McpAddServerSheet({
                 <Field label="Key" htmlFor="mcp-server-key">
                   <SecretField
                     id="mcp-server-key"
-                    placeholder={keyPlaceholderOf(draft.headerName)}
+                    placeholder="Paste the key"
                     value={draft.headerValue}
                     aria-invalid={shown.headerValue !== undefined}
                     onChange={(event) =>

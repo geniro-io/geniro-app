@@ -102,8 +102,8 @@ import { ChangelogPage } from './changelog';
 import { ConfigProfileList, newConfigProfile } from './config-profiles';
 import { type FastActionDraft, FastActionsPane } from './fast-actions';
 import { Knowledge } from './knowledge';
-import type { McpAddInitial } from './mcp-add-server-sheet';
 import { McpRegistrySettings } from './mcp-registry-settings';
+import { addInitialOf, type McpAddInitial } from './mcp-server-draft';
 import { Memory } from './memory';
 import {
   type McpSource,
@@ -253,6 +253,8 @@ export function Settings({
   handle,
   section = 'general',
   onSectionChange,
+  mcpAddRequest = null,
+  onMcpAddRequestDone,
   sectionOpen = false,
   onSectionOpenChange,
   client = null,
@@ -296,6 +298,9 @@ export function Settings({
    */
   section?: SettingsSection;
   onSectionChange?: (next: SettingsSection) => void;
+  /** Opens MCP servers' Add server filled in, asked for outside Settings (the move window after the update). */
+  mcpAddRequest?: McpAddInitial | null;
+  onMcpAddRequestDone?: () => void;
   /**
    * On a phone, whether the SECTION is on screen rather than the list of
    * sections — the two are separate pages there; the Settings tab returns to
@@ -777,11 +782,7 @@ export function Settings({
   const openAddByHand = useLatestCallback(
     (server: McpDiscoveredServer): void => {
       setMigration(null);
-      setAddByHand({
-        name: server.name,
-        kind: server.kind,
-        signIn: server.kind === 'remote' ? 'key' : 'none',
-      });
+      setAddByHand(addInitialOf(server));
       onSectionChange?.('mcp');
     },
     [onSectionChange],
@@ -2224,8 +2225,11 @@ export function Settings({
                   onOpenMigration={
                     remote ? undefined : () => setMigration({ only: null })
                   }
-                  addRequest={addByHand}
-                  onAddRequestDone={() => setAddByHand(null)}
+                  addRequest={addByHand ?? mcpAddRequest}
+                  onAddRequestDone={() => {
+                    setAddByHand(null);
+                    onMcpAddRequestDone?.();
+                  }}
                 />
               ) : section === 'search' ? (
                 <SearchSettings

@@ -293,7 +293,9 @@ export function ProblemBanner({
           blocking ? 'text-destructive' : 'text-attention',
         )}
       />
-      <span className="min-w-0 flex-1 truncate">{text}</span>
+      <span title={text} className="line-clamp-2 min-w-0 flex-1 break-words">
+        {text}
+      </span>
       {first.fix ? (
         <Button
           type="button"

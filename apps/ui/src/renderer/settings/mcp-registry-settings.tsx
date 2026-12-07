@@ -24,10 +24,11 @@ import {
   readCliProfileDirs,
   type TeamsClient,
 } from './cli-profile-dirs';
-import { type McpAddInitial, McpAddServerSheet } from './mcp-add-server-sheet';
+import { McpAddServerSheet } from './mcp-add-server-sheet';
 import { McpCliBanner } from './mcp-cli-banner';
 import { McpNeedsCard, type McpServerActions } from './mcp-server-card';
 import { McpServerDetails } from './mcp-server-details';
+import type { McpAddInitial } from './mcp-server-draft';
 import { needOf } from './mcp-server-needs';
 import { McpServerReviewDialog } from './mcp-server-review-dialog';
 import { McpAddTile, McpReadyTile } from './mcp-server-tile';

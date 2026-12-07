@@ -202,7 +202,7 @@ function ProjectServerRow({
     .join(' · ');
   return (
     <li data-slot="project-mcp-row" data-mcp-server={server.name}>
-      <Row gap={3} stackOnPhone className="min-h-row px-[14px] py-[10px]">
+      <Row gap={3} className="min-h-row px-[14px] py-[10px]">
         <McpServerIcon name={server.name} size={28} />
         <span className="flex min-w-0 flex-1 flex-col gap-[2px]">
           <span className="flex min-w-0 items-center gap-[8px]">

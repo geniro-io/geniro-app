@@ -8,7 +8,7 @@ import { SecretField } from '../components/secret-field';
 import { Button } from '../components/ui/button';
 import { cn } from '../components/ui/utils';
 import { describeDaemonError } from '../daemon-api';
-import { keyPlaceholderOf } from './mcp-server-draft';
+import { headerValueOf } from './mcp-server-draft';
 
 export type McpKeyClient = Pick<McpRegistryApi, 'setMcpRegistryServerSecrets'>;
 
@@ -62,7 +62,13 @@ export function McpKeyPanel({
     Object.fromEntries(
       typed
         .filter((slot) => slot.place === place)
-        .map((slot) => [slot.name, values[slotKey(slot)] ?? '']),
+        .map((slot) => {
+          const value = values[slotKey(slot)] ?? '';
+          return [
+            slot.name,
+            place === 'headers' ? headerValueOf(slot.name, value) : value,
+          ];
+        }),
     );
 
   const save = async (): Promise<void> => {
@@ -99,7 +105,7 @@ export function McpKeyPanel({
           <SecretField
             id={`${id}-${at}`}
             autoFocus={at === 0}
-            placeholder={keyPlaceholderOf(slot.name)}
+            placeholder="Paste the key"
             caption={at === slots.length - 1 ? undefined : null}
             value={values[slotKey(slot)] ?? ''}
             onChange={(event) =>

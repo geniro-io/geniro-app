@@ -1891,7 +1891,7 @@ export function Teams({
                               asButton
                               tone={blocking ? 'destructive' : 'attention'}
                               aria-label={`${firstFix ?? 'Needs setup'} for ${labels.get(member.id) ?? member.id}`}
-                              className="h-[18px] text-[11px]/[16px] max-sm:!pointer-events-none"
+                              className="h-[18px] text-[11px]/[16px]"
                               icon={
                                 <TriangleAlert
                                   aria-hidden="true"

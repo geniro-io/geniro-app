@@ -700,7 +700,7 @@ describe('Server details', () => {
     expect(buttonIn(sheet(), 'Save and check')?.disabled).toBe(true);
     const reads = api.listMcpRegistryServers.mock.calls.length;
     await act(async () => {
-      typeIn('[data-slot="mcp-key-panel"] input', 'Bearer new-0123');
+      typeIn('[data-slot="mcp-key-panel"] input', 'new-0123');
     });
     await press(buttonIn(sheet(), 'Save and check'));
 

@@ -15,6 +15,7 @@ import {
   approvalOptions,
   PLAN_WITHHELD,
 } from '../chats/approval-mode-select';
+import { ChoiceModelSettings } from '../chats/choice-model-settings';
 import {
   isChatApprovalMode,
   newChatApprovalOf,
@@ -22,10 +23,7 @@ import {
 import { TargetSelect, type TargetTeam } from '../chats/target-select';
 import { Button } from '../components/ui/button';
 import { type DaemonApis, describeDaemonError } from '../daemon-api';
-import {
-  blankTriageChoiceFor,
-  ChoiceModelSettings,
-} from '../settings/memory-triage-settings';
+import { blankTriageChoiceFor } from '../settings/memory-triage-settings';
 import { managerStartRequest } from './manager-start-request';
 
 const NO_TEAMS: readonly TargetTeam[] = [];

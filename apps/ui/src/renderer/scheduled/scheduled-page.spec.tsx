@@ -214,6 +214,21 @@ function press(element: HTMLElement | null): void {
   });
 }
 
+function pickTime(label: string, hour: string, minute: string): void {
+  press(byLabel(label));
+  for (const [column, value] of [
+    ['Hours', hour],
+    ['Minutes', minute],
+  ] as const) {
+    const option = [
+      ...document.body.querySelectorAll(
+        `[role="listbox"][aria-label="${column}"] [role="option"]`,
+      ),
+    ].find((candidate) => candidate.textContent === value);
+    press(option as HTMLElement);
+  }
+}
+
 function typeInto(
   input: HTMLInputElement | HTMLTextAreaElement,
   value: string,
@@ -537,7 +552,7 @@ describe('the editor', () => {
     );
     pick('Repeat', 'Once');
     typeInto(byLabel('Date') as HTMLInputElement, '2020-01-01');
-    typeInto(byLabel('Time') as HTMLInputElement, '09:00');
+    pickTime('Time', '18', '30');
     const save = [...document.body.querySelectorAll('button')].find(
       (button) => button.textContent === 'Save',
     )!;
@@ -561,7 +576,7 @@ describe('the editor', () => {
       repeat: {
         kind: 'once',
         date: '2099-01-01',
-        time: '09:00',
+        time: '18:30',
         weekday: null,
         everyHours: null,
       },

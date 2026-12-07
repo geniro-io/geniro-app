@@ -31,6 +31,7 @@ import {
   useOwnLiveValue,
 } from '../components/live-value';
 import { Button } from '../components/ui/button';
+import { DateField } from '../components/ui/date-field';
 import { Dialog } from '../components/ui/dialog';
 import { FieldError } from '../components/ui/input';
 import { LoadingChip } from '../components/ui/loading-chip';
@@ -46,6 +47,7 @@ import {
   draftErrors,
   hourlyNote,
   keptApproval,
+  localDate,
   MANUAL_NOTE,
   NO_AGENT_APPROVAL_NOTE,
   type ProjectRunner,
@@ -501,12 +503,7 @@ function ScheduleWhen({
       ) : (
         <div className="flex flex-wrap items-center gap-[8px]">
           {kind === ScheduleRepeatKind.Once ? (
-            <LiveInput
-              type="date"
-              aria-label="Date"
-              className="w-auto"
-              text={date}
-            />
+            <ScheduleDate date={date} />
           ) : null}
           {kind === ScheduleRepeatKind.Weekly ? (
             <Select
@@ -541,6 +538,22 @@ function ScheduleWhen({
       {kind === ScheduleRepeatKind.Hourly ? <HourlyNote draft={draft} /> : null}
       <DraftError draft={draft} attempted={attempted} field="when" />
     </Field>
+  );
+}
+
+function ScheduleDate({
+  date,
+}: {
+  date: LiveValue<string>;
+}): React.JSX.Element {
+  const value = useLiveValue(date);
+  return (
+    <DateField
+      value={value}
+      onChange={date.set}
+      aria-label="Date"
+      min={localDate()}
+    />
   );
 }
 

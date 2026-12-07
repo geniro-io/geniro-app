@@ -26,8 +26,8 @@ import { LoadingChip } from '../components/ui/loading-chip';
 import { Popover } from '../components/ui/popover';
 import { cn } from '../components/ui/utils';
 import type { DaemonApis } from '../daemon-api';
-import { useSharedCapabilities } from '../use-capabilities';
 import { TeamPortraitStack } from '../projects/team-portrait-stack';
+import { useSharedCapabilities } from '../use-capabilities';
 import {
   namesWhoRuns,
   targetLabel,

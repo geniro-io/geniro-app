@@ -764,7 +764,6 @@ export function TaskRunConfigRows({
               />
             </PropertyRow>
           )}
-
         </>
       )}
 

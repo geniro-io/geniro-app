@@ -10213,6 +10213,15 @@ export function Chats({
   // not stand in the title bar, or be jumped to, meanwhile.
   useEffect(() => () => onWaitingChange?.([]), [onWaitingChange]);
   const owedRuns = useMemo(() => owedRunIds(waiting), [waiting]);
+  const decidingRuns = useMemo(
+    () =>
+      new Set(
+        waiting
+          .filter((reading) => reading.state === 'deciding')
+          .map((reading) => reading.runId),
+      ),
+    [waiting],
+  );
   // Each finished turn's line totals, posted to the daemon for the Stats page.
   // Here rather than in the shell because a thread's folder and start commit
   // are on the run rows this screen holds — see use-line-snapshots.
@@ -11267,6 +11276,7 @@ export function Chats({
                                       active={run.id === activeRunId}
                                       unseen={unseen.has(run.id)}
                                       owed={owedRuns.has(run.id)}
+                                      deciding={decidingRuns.has(run.id)}
                                       naming={namingRunIds.has(run.id)}
                                       renameRequest={
                                         run.id === activeRunId

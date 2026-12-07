@@ -47,6 +47,7 @@ import {
   STANDING_ACTIVITY,
 } from './run-status';
 import { notesPreview } from './thread-notes';
+import { WAIT_META } from './wait-mark';
 import {
   ArchivedMark,
   isQuietThread,
@@ -121,7 +122,8 @@ export const ChatListItem = memo(function ChatListItem({
   isTeam,
   teamName = null,
   chatTeamSize = null,
-  status,
+  status: rowStatus,
+  deciding = false,
   lastMessage,
   lastActivityAt,
   createdAt,
@@ -183,6 +185,11 @@ export const ChatListItem = memo(function ChatListItem({
    * no daemon row ever carries it.
    */
   status: RunStatusKind;
+  /**
+   * The thread finished with a decision for the user (its Inbox card's
+   * `deciding` wait): drawn as the wait it is, not as the finish it rode in on.
+   */
+  deciding?: boolean;
   lastMessage: string | null;
   /** ISO time of the run's last activity — see `lastActivityOf`. */
   lastActivityAt: string;
@@ -343,8 +350,10 @@ export const ChatListItem = memo(function ChatListItem({
   onDragOverRun?: (runId: string) => void;
   onDragEndRun?: () => void;
 }): React.JSX.Element {
-  const subline =
-    status === 'needs-input' && awaiting
+  const status = deciding ? WAIT_META.deciding.status : rowStatus;
+  const subline = deciding
+    ? WAIT_META.deciding.label
+    : status === 'needs-input' && awaiting
       ? awaitingPhrase(awaiting)
       : status === 'monitoring'
         ? monitoringPhrase(monitors)

@@ -977,6 +977,7 @@ const NO_PARAMETER_VALUES: Record<string, string> = {};
  */
 const EMPTY_RECENT_CONFIG_DIRS: readonly string[] = [];
 const NO_HELD_RUNS: ReadonlySet<string> = new Set();
+const NO_WAIT_READINGS: readonly WaitReading[] = [];
 
 /** How long a link's ask to open a call card waits for the card to be drawn. */
 const OPEN_CALL_WAIT_MS = 10_000;
@@ -1151,8 +1152,13 @@ export function Chats({
    * start-up dialog: each row reads as waiting on the user, not as working.
    */
   heldRunIds?: ReadonlySet<string>;
-  /** What each thread's Inbox card waits on, read by the shell from the command center's board (`boardWaitsOf`): counted, filtered and marked as waiting here too. */
-  boardWaits?: ReadonlyMap<string, BoardWait>;
+  /**
+   * What each thread's Inbox card waits on, read by the shell from the command
+   * center's board (`boardWaitsOf`): counted, filtered and marked as waiting
+   * here too. Null while that reading is still out: no waits are reported up
+   * until it arrives, so the shell's counts never show a number short of it.
+   */
+  boardWaits?: ReadonlyMap<string, BoardWait> | null;
   /**
    * Bumped by the shell when the Chats tab is pressed while it is on show —
    * the phone's way back from a detail page to the chat list.
@@ -10182,7 +10188,7 @@ export function Chats({
               ? unfocusedAgentStoppedStatus(run)
               : unfocusedRunStatus(run),
           unseen,
-          boardWaits,
+          boardWaits: boardWaits ?? undefined,
         },
       ),
     [
@@ -10198,14 +10204,16 @@ export function Chats({
   // every announce, and each report re-renders the whole shell. A working
   // thread's `since` is its last activity, which moves with every row it
   // writes and which nothing downstream reads, so it stays out of the key.
-  const waitingKey = waiting
+  const boardRead = boardWaits !== null;
+  const reported = boardRead ? waiting : NO_WAIT_READINGS;
+  const waitingKey = reported
     .map(
       ({ runId, state, since }) =>
         `${runId}:${state}:${waitsOnUser(state) ? since : ''}`,
     )
     .join('|');
-  const waitingRef = useRef(waiting);
-  waitingRef.current = waiting;
+  const waitingRef = useRef(reported);
+  waitingRef.current = reported;
   useEffect(() => {
     onWaitingChange?.(waitingRef.current);
   }, [waitingKey, onWaitingChange]);

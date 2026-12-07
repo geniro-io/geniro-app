@@ -9,6 +9,8 @@ import type { DaemonClient } from '../daemon-client';
 export interface ManagerNotices {
   /** The manager's notices by id; null until the first read answers. */
   notices: ReadonlyMap<string, SettingsNotice> | null;
+  /** The first read has answered or failed, so what is counted from these stands until they change. */
+  read: boolean;
   /** Per thread, the seq of the newest Done row the user dismissed. */
   doneDismissedThrough: ReadonlyMap<string, number>;
   /** Per thread, the board's `finishKey` of the finish the user dismissed. */
@@ -84,6 +86,7 @@ export function useManagerNotices(
     useState<ReadonlyMap<string, string | null>>(NO_FINISHES);
   const [doneDismissedAt, setDoneDismissedAt] =
     useState<ReadonlyMap<string, string>>(NO_DISMISSED_AT);
+  const [readFailed, setReadFailed] = useState(false);
   const generation = useRef(0);
 
   const adoptList = useLatestCallback((list: SettingsNoticesDto) => {
@@ -104,7 +107,11 @@ export function useManagerNotices(
           adoptList(list);
         }
       },
-      () => undefined,
+      () => {
+        if (mine === generation.current) {
+          setReadFailed(true);
+        }
+      },
     );
   }, [apis, enabled, adoptList]);
 
@@ -197,9 +204,12 @@ export function useManagerNotices(
     [notices],
   );
 
+  const read = notices !== null || readFailed;
+
   return useMemo(
     () => ({
       notices,
+      read,
       doneDismissedThrough,
       doneDismissedFinish,
       doneDismissedAt,
@@ -209,6 +219,7 @@ export function useManagerNotices(
     }),
     [
       notices,
+      read,
       doneDismissedThrough,
       doneDismissedFinish,
       doneDismissedAt,

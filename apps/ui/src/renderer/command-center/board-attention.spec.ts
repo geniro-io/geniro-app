@@ -5,11 +5,13 @@ import type { SettingsNoticesStore } from '../chats/settings-notices-context';
 import { threadDoneDismissalsOf } from '../chats/thread-done-context';
 import type { ManagerNotices } from '../chats/use-manager-notices';
 import { boardWaitsOf } from './board-attention';
+import { settledBoardWaits } from './command-center-shared';
 import { attentionCardsOf } from './use-attention-cards';
 
 function noticesOf(finishes: [string, string][] = []): ManagerNotices {
   return {
     notices: new Map(),
+    read: true,
     doneDismissedThrough: new Map(),
     doneDismissedFinish: new Map(finishes),
     doneDismissedAt: new Map(),
@@ -68,5 +70,35 @@ describe('boardWaitsOf', () => {
     const waits = boardWaitsOf(CARDS, { ...noticesOf(), notices: null });
 
     expect([...waits]).toEqual([['r-failed', 'failed']]);
+  });
+});
+
+describe('settledBoardWaits', () => {
+  it('reads nothing until the board and the notices have both answered, so a count never shows short of them', () => {
+    expect(
+      settledBoardWaits({ cards: null, error: null }, noticesOf()),
+    ).toBeNull();
+    expect(
+      settledBoardWaits(
+        { cards: CARDS, error: null },
+        { ...noticesOf(), notices: null, read: false },
+      ),
+    ).toBeNull();
+
+    const waits = settledBoardWaits({ cards: CARDS, error: null }, noticesOf());
+    expect([...(waits ?? [])].sort()).toEqual([
+      ['r-decide', 'decision'],
+      ['r-dismissed', 'decision'],
+      ['r-failed', 'failed'],
+    ]);
+  });
+
+  it('settles on a failed read too, rather than hide the count for good', () => {
+    expect(
+      settledBoardWaits(
+        { cards: null, error: 'daemon GET failed (500)' },
+        { ...noticesOf(), notices: null, read: true },
+      ),
+    ).toEqual(new Map());
   });
 });

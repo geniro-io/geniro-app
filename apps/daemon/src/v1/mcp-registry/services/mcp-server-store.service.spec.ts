@@ -101,11 +101,11 @@ describe('McpServerStoreService', () => {
     await store.removeProject('0f8fad5b');
 
     expect(seen).toEqual([
-      { scope: 'global' },
-      { scope: 'global' },
-      { scope: 'global' },
-      { scope: '0f8fad5b' },
-      { scope: '0f8fad5b' },
+      { scope: 'global', reason: 'changed' },
+      { scope: 'global', reason: 'changed' },
+      { scope: 'global', reason: 'changed' },
+      { scope: '0f8fad5b', reason: 'changed' },
+      { scope: '0f8fad5b', reason: 'changed' },
     ]);
   });
 

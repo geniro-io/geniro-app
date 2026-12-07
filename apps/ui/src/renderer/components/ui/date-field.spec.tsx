@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import {
   click,
+  dayCell,
   focused,
   mount,
   openPicker as open,
@@ -41,11 +42,6 @@ const longLabel = (date: Date): string =>
 const monthTitle = (date: Date): string =>
   date.toLocaleDateString(undefined, MONTH);
 
-const cell = (date: Date): HTMLButtonElement =>
-  document.querySelector<HTMLButtonElement>(
-    `[data-slot="date-field-day"][aria-label="${longLabel(date)}"]`,
-  )!;
-
 const gridTitle = (): string | null =>
   document.querySelector('[role="grid"]')?.getAttribute('aria-label') ?? null;
 
@@ -53,7 +49,12 @@ const navigate = (label: 'Next month' | 'Previous month'): void => {
   click(document.querySelector(`[aria-label="${label}"]`)!);
 };
 
-function field(over: { value: string; min?: string; disabled?: boolean }): {
+function field(over: {
+  value: string;
+  min?: string;
+  max?: string;
+  disabled?: boolean;
+}): {
   el: HTMLDivElement;
   onChange: ReturnType<typeof vi.fn>;
 } {
@@ -62,6 +63,7 @@ function field(over: { value: string; min?: string; disabled?: boolean }): {
     <DateField
       value={over.value}
       min={over.min}
+      max={over.max}
       disabled={over.disabled}
       onChange={onChange}
       aria-label="Date"
@@ -89,7 +91,7 @@ describe('DateField', () => {
 
     expect(gridTitle()).toBe(monthTitle(day(2026, 3, 1)));
     expect(
-      cell(day(2026, 3, 1)).parentElement?.getAttribute('aria-selected'),
+      dayCell(day(2026, 3, 1)).parentElement?.getAttribute('aria-selected'),
     ).toBe('true');
   });
 
@@ -97,7 +99,7 @@ describe('DateField', () => {
     const { el, onChange } = field({ value: '2026-03-01' });
     open(el);
 
-    click(cell(day(2026, 3, 15)));
+    click(dayCell(day(2026, 3, 15)));
 
     expect(onChange).toHaveBeenLastCalledWith('2026-03-15');
     expect(panel()).toBeNull();
@@ -119,14 +121,30 @@ describe('DateField', () => {
     const { el, onChange } = field({ value: '2026-03-12', min: '2026-03-10' });
     open(el);
 
-    expect(cell(day(2026, 3, 9)).getAttribute('aria-disabled')).toBe('true');
-    click(cell(day(2026, 3, 9)));
+    expect(dayCell(day(2026, 3, 9)).getAttribute('aria-disabled')).toBe('true');
+    click(dayCell(day(2026, 3, 9)));
 
     expect(onChange).not.toHaveBeenCalled();
     expect(panel()).not.toBeNull();
 
-    click(cell(day(2026, 3, 10)));
+    click(dayCell(day(2026, 3, 10)));
     expect(onChange).toHaveBeenLastCalledWith('2026-03-10');
+  });
+
+  it('does not pick a day after max', () => {
+    const { el, onChange } = field({ value: '2026-03-12', max: '2026-03-20' });
+    open(el);
+
+    expect(dayCell(day(2026, 3, 21)).getAttribute('aria-disabled')).toBe(
+      'true',
+    );
+    click(dayCell(day(2026, 3, 21)));
+
+    expect(onChange).not.toHaveBeenCalled();
+    expect(panel()).not.toBeNull();
+
+    click(dayCell(day(2026, 3, 20)));
+    expect(onChange).toHaveBeenLastCalledWith('2026-03-20');
   });
 
   it('focuses the chosen day when it opens', () => {
@@ -187,7 +205,7 @@ describe('DateField', () => {
 
     const today = new Date();
     expect(focused().getAttribute('aria-label')).toBe(longLabel(today));
-    expect(cell(today).getAttribute('aria-current')).toBe('date');
+    expect(dayCell(today).getAttribute('aria-current')).toBe('date');
   });
 
   it('starts the week on Monday', () => {
@@ -227,7 +245,7 @@ describe('DateField', () => {
 
     expect(document.querySelector('[data-slot="bottom-sheet"]')).not.toBeNull();
 
-    click(cell(day(2026, 3, 7)));
+    click(dayCell(day(2026, 3, 7)));
 
     expect(onChange).toHaveBeenLastCalledWith('2026-03-07');
   });

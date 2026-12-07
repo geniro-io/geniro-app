@@ -61,3 +61,16 @@ export function press(target: Element, key: string): void {
 }
 
 export const focused = (): Element => document.activeElement!;
+
+const LONG_DAY: Intl.DateTimeFormatOptions = {
+  weekday: 'long',
+  day: 'numeric',
+  month: 'long',
+  year: 'numeric',
+};
+
+/** The day button of an open date grid, named by its long date. */
+export const dayCell = (day: Date): HTMLButtonElement =>
+  document.querySelector<HTMLButtonElement>(
+    `[data-slot="date-field-day"][aria-label="${day.toLocaleDateString(undefined, LONG_DAY)}"]`,
+  )!;

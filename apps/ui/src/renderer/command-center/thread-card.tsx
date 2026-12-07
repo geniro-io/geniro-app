@@ -4,7 +4,6 @@ import {
   Bot,
   ChevronUp,
   Circle,
-  MessageSquareText,
   Moon,
   Pause,
   Users,
@@ -20,10 +19,11 @@ import {
 import { AttentionBar } from '../components/attention-bar';
 import { CARD_HOVER_CLASS } from '../components/card-hover';
 import {
+  archiveThreadAction,
   ArchiveThreadButton,
-  ArchiveThreadIcon,
   useThreadArchive,
 } from '../components/thread-archive';
+import { ThreadCardActions } from '../components/thread-card-actions';
 import type { ThreadFaceLook } from '../components/thread-face';
 import {
   ThreadFoot,
@@ -236,29 +236,21 @@ export function threadCardIdentity(
   };
 }
 
-/** Show a thread's chat on the canvas, or hide it again, from its head. */
-export function ShowChatIcon({
+/** Fold a thread's card on the canvas back into its node, from its head. */
+export function HideChatIcon({
   title,
-  open,
-  onToggle,
+  onHide,
 }: {
   title: string;
-  open: boolean;
-  onToggle: () => void;
+  onHide: () => void;
 }): React.JSX.Element {
   return (
     <ThreadHeadIcon
-      slot={open ? 'thread-head-hide-chat' : 'thread-head-show-chat'}
-      label={open ? `Hide the chat of ${title}` : `Show the chat of ${title}`}
-      title={open ? 'Hide chat' : 'Show chat'}
-      icon={
-        open ? (
-          <ChevronUp aria-hidden="true" />
-        ) : (
-          <MessageSquareText aria-hidden="true" />
-        )
-      }
-      onClick={onToggle}
+      slot="thread-head-hide-chat"
+      label={`Hide the chat of ${title}`}
+      title="Hide chat"
+      icon={<ChevronUp aria-hidden="true" />}
+      onClick={onHide}
     />
   );
 }
@@ -587,13 +579,18 @@ export function ThreadCard({
         <span
           data-slot="thread-card-actions"
           className="flex items-center gap-0.5 opacity-0 transition-opacity group-focus-within:opacity-100 group-hover:opacity-100 max-sm:opacity-100 pointer-coarse:opacity-100">
-          {onToggleCard === undefined ? null : (
-            <ShowChatIcon title={title} open={false} onToggle={onToggleCard} />
-          )}
-          {archive === null || attention === 'done' ? null : (
-            <ArchiveThreadIcon title={title} onArchive={archive} />
-          )}
-          <OpenInChatsIcon title={title} onOpen={onOpenInChats} />
+          <ThreadCardActions
+            slot="thread-head"
+            title={title}
+            onOpen={onToggleCard ?? null}
+            onPopOut={null}
+            onGoTo={onOpenInChats}
+            secondary={
+              archive === null || attention === 'done'
+                ? []
+                : [archiveThreadAction(title, archive)]
+            }
+          />
         </span>
         {archive === null || attention !== 'done' ? null : (
           <ArchiveThreadButton

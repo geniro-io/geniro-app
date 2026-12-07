@@ -305,6 +305,10 @@ const GALLERY_VARIANT = {
  */
 export type ThreadActionForm = 'block' | 'stacked' | 'apart';
 
+/** The fill and height of a labelled button of the Inbox card's row, which its ⋯ trigger shares. */
+export const STACKED_ACTION_VARIANT = 'secondary';
+export const STACKED_ACTION_HEIGHT = 'h-[52px]';
+
 const ACTION_FORM: Record<
   ThreadActionForm,
   { variant: 'default' | 'secondary' | 'ghost'; className: string }
@@ -314,9 +318,8 @@ const ACTION_FORM: Record<
     className: 'h-[44px] w-full gap-2 text-[14px] [&_svg]:size-4',
   },
   stacked: {
-    variant: 'secondary',
-    className:
-      'h-[52px] min-w-0 flex-1 basis-0 flex-col gap-1 px-1 text-[12px] [&_svg]:size-4',
+    variant: STACKED_ACTION_VARIANT,
+    className: `${STACKED_ACTION_HEIGHT} min-w-0 flex-1 basis-0 flex-col gap-1 px-1 text-[12px] [&_svg]:size-4`,
   },
   apart: {
     variant: 'ghost',

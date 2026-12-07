@@ -1,19 +1,22 @@
-import { ChevronDown, ChevronRight, Mail, Reply, X } from 'lucide-react';
+import { ChevronDown, ChevronRight, Mail, Reply } from 'lucide-react';
 import { memo, useContext } from 'react';
 
 import { THREAD_STATUS_TEXT } from '../command-center/thread-card';
 import {
   ArchivedThreadBadge,
-  ArchiveThreadButton,
+  archiveThreadAction,
   ArchiveThreadIcon,
-  UnarchiveThreadButton,
+  unarchiveThreadAction,
   useThreadArchive,
   useThreadUnarchive,
 } from '../components/thread-archive';
-import { ThreadCardActions } from '../components/thread-card-actions';
+import {
+  dismissCardAction,
+  ThreadCardActions,
+  type ThreadCardSecondaryAction,
+} from '../components/thread-card-actions';
 import {
   bareThreadIdentity,
-  ThreadActionButton,
   ThreadFoot,
   type ThreadIdentity,
 } from '../components/thread-head';
@@ -184,64 +187,41 @@ export const ThreadEventCard = memo(function ThreadEventCard({
             </p>
           }
           actions={
-            <>
-              <ThreadCardActions
-                slot="thread-event"
-                title={identity.title}
-                {...openers}
-              />
-              {unarchive === null ? null : (
-                <UnarchiveThreadButton
-                  slot="thread-event-unarchive"
-                  title={identity.title}
-                  onUnarchive={unarchive}
-                />
-              )}
-            </>
+            <ThreadCardActions
+              slot="thread-event"
+              title={identity.title}
+              {...openers}
+              secondary={
+                unarchive === null
+                  ? []
+                  : [unarchiveThreadAction(identity.title, unarchive)]
+              }
+            />
           }
           data={{ 'data-run': runId }}
         />
       </div>
     );
   }
-  const openAction = (
+  const secondary: ThreadCardSecondaryAction[] = [];
+  if (!resumed) {
+    if (dismissals !== null && (seq !== null || finishKey !== null)) {
+      secondary.push(
+        dismissCardAction(identity.title, () => dismissals.dismiss(runId, seq)),
+      );
+    }
+    if (archive !== null) {
+      secondary.push(archiveThreadAction(identity.title, archive));
+    }
+  }
+  const doneActions = (
     <ThreadCardActions
       slot="thread-event"
       title={identity.title}
+      lead={replyParts.button}
       {...openers}
+      secondary={secondary}
     />
-  );
-  const dismissAction =
-    dismissals === null || (seq === null && finishKey === null) ? null : (
-      <ThreadActionButton
-        slot="thread-event-dismiss"
-        label={`Dismiss ${identity.title}`}
-        title="Remove this card on every device; the thread's next finish brings a new one"
-        icon={<X aria-hidden="true" />}
-        onClick={() => dismissals.dismiss(runId, seq)}>
-        Dismiss
-      </ThreadActionButton>
-    );
-  const archiveAction =
-    archive === null ? null : (
-      <ArchiveThreadButton
-        slot="thread-event-archive"
-        title={identity.title}
-        onArchive={archive}
-      />
-    );
-  const doneActions = resumed ? (
-    <>
-      {replyParts.button}
-      {openAction}
-    </>
-  ) : (
-    <>
-      {replyParts.button}
-      {openAction}
-      {dismissAction}
-      {archiveAction}
-    </>
   );
   const shownText = finished ? (reports?.get(runId) ?? text) : text;
   return (

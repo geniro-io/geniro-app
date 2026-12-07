@@ -2,7 +2,11 @@ import { Archive, ArchiveRestore } from 'lucide-react';
 import { type ComponentProps, createContext, useContext } from 'react';
 
 import {
-  ThreadActionButton,
+  type ThreadCardSecondaryAction,
+  ThreadCardSecondaryButton,
+} from './thread-card-actions';
+import {
+  type ThreadActionButton,
   type ThreadActionForm,
   ThreadHeadIcon,
 } from './thread-head';
@@ -66,6 +70,36 @@ export function ArchiveThreadIcon({
   );
 }
 
+/** Archive a finished thread, as a card's press. */
+export function archiveThreadAction(
+  title: string,
+  onArchive: () => void,
+): ThreadCardSecondaryAction {
+  return {
+    value: 'archive',
+    word: 'Archive',
+    label: `Archive ${title}`,
+    title: 'Archive this finished thread',
+    icon: <Archive aria-hidden="true" />,
+    onPress: onArchive,
+  };
+}
+
+/** Put an archived thread back, as a card's press. */
+export function unarchiveThreadAction(
+  title: string,
+  onUnarchive: () => void,
+): ThreadCardSecondaryAction {
+  return {
+    value: 'unarchive',
+    word: 'Unarchive',
+    label: `Unarchive ${title}`,
+    title: 'Put this thread back',
+    icon: <ArchiveRestore aria-hidden="true" />,
+    onPress: onUnarchive,
+  };
+}
+
 /** The Archive a finished thread offers in plain sight. */
 export function ArchiveThreadButton({
   slot,
@@ -81,16 +115,12 @@ export function ArchiveThreadButton({
   form?: ThreadActionForm;
 }): React.JSX.Element {
   return (
-    <ThreadActionButton
+    <ThreadCardSecondaryButton
       slot={slot}
+      action={archiveThreadAction(title, onArchive)}
       emphasis={emphasis}
       form={form}
-      label={`Archive ${title}`}
-      title="Archive this finished thread"
-      icon={<Archive aria-hidden="true" />}
-      onClick={() => onArchive()}>
-      Archive
-    </ThreadActionButton>
+    />
   );
 }
 
@@ -112,14 +142,10 @@ export function UnarchiveThreadButton({
   form?: ThreadActionForm;
 }): React.JSX.Element {
   return (
-    <ThreadActionButton
+    <ThreadCardSecondaryButton
       slot={slot}
+      action={unarchiveThreadAction(title, onUnarchive)}
       form={form}
-      label={`Unarchive ${title}`}
-      title="Put this thread back"
-      icon={<ArchiveRestore aria-hidden="true" />}
-      onClick={() => onUnarchive()}>
-      Unarchive
-    </ThreadActionButton>
+    />
   );
 }

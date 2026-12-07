@@ -13,17 +13,23 @@ import { cn } from './ui/utils';
  * and never grows a second button. Nothing renders for an empty list.
  */
 export function RowActionsMenu({
+  slot,
   label,
   items,
   onSelect,
   disabled = false,
+  variant = 'ghost',
   className,
 }: {
   /** The trigger's accessible name and tooltip, naming the row it belongs to. */
   label: string;
   items: MenuItem[];
   onSelect: (value: string) => void;
+  /** The trigger's data-slot. */
+  slot?: string;
   disabled?: boolean;
+  /** `secondary` draws the trigger as a filled tile, for a row of filled buttons. */
+  variant?: 'ghost' | 'secondary';
   className?: string;
 }): React.JSX.Element | null {
   const triggerRef = useRef<HTMLButtonElement | null>(null);
@@ -36,15 +42,19 @@ export function RowActionsMenu({
       <Button
         ref={triggerRef}
         type="button"
-        variant="ghost"
+        variant={variant}
         size="icon"
+        data-slot={slot}
         disabled={disabled}
         aria-label={label}
         aria-haspopup="menu"
         aria-expanded={open}
         title={label}
         className={cn(
-          'shrink-0 rounded-control text-hint is-hover:text-muted-foreground [&_svg]:size-4',
+          'shrink-0 rounded-control [&_svg]:size-4',
+          variant === 'ghost'
+            ? 'text-hint is-hover:text-muted-foreground'
+            : 'text-foreground',
           className,
         )}
         onClick={() => setOpen((next) => !next)}>

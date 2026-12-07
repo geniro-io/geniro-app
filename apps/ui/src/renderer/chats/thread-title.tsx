@@ -64,9 +64,9 @@ export function hasOpeners(openers: ThreadCardOpeners): boolean {
 }
 
 /**
- * Open chat, New popup and Go to thread for `runId`, as this view offers
- * them. Where the open itself goes to the thread's page, it is offered once,
- * as Go to thread.
+ * Open chat, Go to thread and New popup (the card's ⋯ menu) for `runId`, as
+ * this view offers them. Where the open itself goes to the thread's page, it
+ * is offered once, as Go to thread.
  */
 export function useThreadCardOpeners(runId: string | null): ThreadCardOpeners {
   const open = useContext(ThreadOpenContext);

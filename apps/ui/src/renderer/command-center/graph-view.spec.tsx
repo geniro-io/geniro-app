@@ -654,7 +654,7 @@ describe('GraphView', () => {
     );
   });
 
-  it('takes a thread to Chats only from its Open in Chats icon, never from a click on the card', async () => {
+  it('takes a thread to Chats only from its Go to thread button, never from a click on the card', async () => {
     const onOpenInChats = vi.fn();
     const onToggleCard = vi.fn();
     await draw({ threads: graphThreadsOf(3), onOpenInChats, onToggleCard });
@@ -665,16 +665,14 @@ describe('GraphView', () => {
 
     act(() =>
       threadCard('thread-2')
-        .querySelector<HTMLButtonElement>(
-          '[data-slot="thread-head-open-in-chats"]',
-        )!
+        .querySelector<HTMLButtonElement>('[data-slot="thread-head-go"]')!
         .click(),
     );
     expect(onOpenInChats).toHaveBeenCalledWith('thread-2');
     expect(onToggleCard).not.toHaveBeenCalled();
   });
 
-  it('turns a thread into its card from its Show chat icon and from its title, not by navigating to it', async () => {
+  it('turns a thread into its card from its Open chat button and from its title, not by navigating to it', async () => {
     const onOpenInChats = vi.fn();
     const onToggleCard = vi.fn();
     await draw({ threads: graphThreadsOf(3), onOpenInChats, onToggleCard });
@@ -682,7 +680,7 @@ describe('GraphView', () => {
     act(() =>
       threadCard('thread-3')
         .querySelector<HTMLButtonElement>(
-          '[data-slot="thread-head-show-chat"]',
+          '[data-slot="thread-head-open-chat"]',
         )!
         .click(),
     );

@@ -4119,6 +4119,122 @@ describe('ClaudeAdapter MCP sources (readMcpServerSources)', () => {
     ]).toEqual(before);
     expect(readdirSync(home).sort()).toEqual(homeEntries);
   });
+
+  /** A home dir whose profile installs each plugin in its folder and switches it on or off. */
+  function pluginHome(
+    plugins: Record<string, { enabled: boolean; root: string }>,
+  ): string {
+    const home = tempDir('claude-mcp-sources-home-');
+    const profile = join(home, '.claude');
+    mkdirSync(join(profile, 'plugins'), { recursive: true });
+    writeFileSync(
+      join(profile, 'settings.json'),
+      JSON.stringify({
+        enabledPlugins: Object.fromEntries(
+          Object.entries(plugins).map(([key, plugin]) => [key, plugin.enabled]),
+        ),
+      }),
+      'utf8',
+    );
+    writeFileSync(
+      join(profile, 'plugins', 'installed_plugins.json'),
+      JSON.stringify({
+        version: 2,
+        plugins: Object.fromEntries(
+          Object.entries(plugins).map(([key, plugin]) => [
+            key,
+            [{ scope: 'user', installPath: plugin.root }],
+          ]),
+        ),
+      }),
+      'utf8',
+    );
+    return home;
+  }
+
+  it("reads an enabled plugin's servers as plugin:<plugin>:<server>, with its install folder as the plugin root", async () => {
+    const root = tempDir('claude-mcp-sources-plugin-');
+    const home = pluginHome({ 'github@market': { enabled: true, root } });
+    writeFileSync(
+      join(root, '.mcp.json'),
+      JSON.stringify({
+        mcpServers: {
+          github: {
+            command: '${CLAUDE_PLUGIN_ROOT}/bin/github-mcp',
+            args: ['--config', '${CLAUDE_PLUGIN_ROOT}/config.json'],
+          },
+        },
+      }),
+      'utf8',
+    );
+
+    const read = await new ClaudeAdapter({
+      homeDir: home,
+    }).readMcpServerSources({ configDir: null, folders: [] });
+
+    expect(read.unreadable).toEqual([]);
+    expect(read.sources).toEqual([
+      {
+        scope: 'plugin',
+        folder: null,
+        name: 'plugin:github:github',
+        definition: {
+          command: `${root}/bin/github-mcp`,
+          args: ['--config', `${root}/config.json`],
+        },
+        file: join(root, '.mcp.json'),
+      },
+    ]);
+  });
+
+  it('reads a flat .mcp.json of an enabled plugin and nothing from a plugin switched off', async () => {
+    const on = tempDir('claude-mcp-sources-plugin-');
+    const off = tempDir('claude-mcp-sources-plugin-');
+    const home = pluginHome({
+      'playwright@market': { enabled: true, root: on },
+      'linear@market': { enabled: false, root: off },
+    });
+    writeFileSync(
+      join(on, '.mcp.json'),
+      JSON.stringify({
+        playwright: { command: 'npx', args: ['@playwright/mcp'] },
+      }),
+      'utf8',
+    );
+    writeFileSync(
+      join(off, '.mcp.json'),
+      JSON.stringify({
+        linear: { type: 'http', url: 'https://mcp.linear.app/mcp' },
+      }),
+      'utf8',
+    );
+
+    const read = await new ClaudeAdapter({
+      homeDir: home,
+    }).readMcpServerSources({ configDir: null, folders: [] });
+
+    expect(read.sources.map((source) => source.name)).toEqual([
+      'plugin:playwright:playwright',
+    ]);
+  });
+
+  it('lists a plugin .mcp.json that does not parse as unreadable', async () => {
+    const root = tempDir('claude-mcp-sources-plugin-');
+    const home = pluginHome({ 'github@market': { enabled: true, root } });
+    writeFileSync(join(root, '.mcp.json'), '{"mcpServers": {', 'utf8');
+
+    const read = await new ClaudeAdapter({
+      homeDir: home,
+    }).readMcpServerSources({ configDir: null, folders: [] });
+
+    expect(read.unreadable).toEqual([
+      {
+        file: join(root, '.mcp.json'),
+        reason: expect.stringMatching(/^not valid JSON/),
+      },
+    ]);
+    expect(read.sources).toEqual([]);
+  });
 });
 
 describe('ClaudeAdapter MCP toggle (the CLI’s own disable list)', () => {

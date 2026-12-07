@@ -118,6 +118,8 @@ import {
   CLAUDE_EFFORT_FLAG,
   CLAUDE_EMPTY_MCP_CONFIG,
   CLAUDE_HOME_SETTINGS_FILE,
+  CLAUDE_INSTALLED_PLUGINS_FILE,
+  CLAUDE_INSTALLED_PLUGINS_KEY,
   CLAUDE_INTERRUPT_SUBTYPE,
   CLAUDE_LOGIN_CODE_PROMPT_MARKERS,
   CLAUDE_MCP_ADD_ARGS,
@@ -259,6 +261,12 @@ import {
   readPlanLimitsStdout,
   usageRequestLine,
 } from './utils/claude-plan-limits.utils';
+import {
+  enabledPluginKeys,
+  pluginServerEntries,
+  pluginServerName,
+  withPluginRoot,
+} from './utils/claude-plugin-mcp.utils';
 import { readClaudeSessionPullRequests } from './utils/claude-pr-links.utils';
 import { claudeProjectKey } from './utils/claude-project-key.utils';
 import {
@@ -2122,8 +2130,8 @@ export class ClaudeAdapter extends AgentAdapter {
 
   /**
    * The profile's `.claude.json` (top-level `mcpServers`, and each folder's
-   * own under `projects`) and the `.mcp.json` of every folder named or found
-   * there.
+   * own under `projects`), the `.mcp.json` of every folder named or found
+   * there, and of each plugin the profile switches on.
    */
   override async readMcpServerSources(input: {
     configDir: string | null;
@@ -2173,6 +2181,12 @@ export class ClaudeAdapter extends AgentAdapter {
         });
       }
     }
+    sources.push(
+      ...(await this.pluginMcpSources(
+        this.profileDir(input.configDir),
+        unreadable,
+      )),
+    );
     return {
       sources: sources.map((source) =>
         needsSignIn.has(source.name)
@@ -2182,6 +2196,60 @@ export class ClaudeAdapter extends AgentAdapter {
       unavailableReason: null,
       unreadable,
     };
+  }
+
+  /**
+   * The servers of each plugin this profile switches on: its `.mcp.json`, read
+   * from the folder it is installed in and named the way claude names it. A
+   * folder installed twice is read once.
+   */
+  private async pluginMcpSources(
+    profile: string,
+    unreadable: AgentMcpUnreadableFile[],
+  ): Promise<AgentMcpServerSource[]> {
+    const settingsFile = join(profile, CLAUDE_PROFILE_SETTINGS_FILE);
+    const settings = parseMcpFile(
+      await readFileSafe(settingsFile),
+      settingsFile,
+      unreadable,
+    );
+    const enabled = enabledPluginKeys(settings);
+    if (enabled.length === 0) {
+      return [];
+    }
+    const installedFile = join(profile, CLAUDE_INSTALLED_PLUGINS_FILE);
+    const installed =
+      asRecord(
+        parseMcpFile(
+          await readFileSafe(installedFile),
+          installedFile,
+          unreadable,
+        )[CLAUDE_INSTALLED_PLUGINS_KEY],
+      ) ?? {};
+    const roots = new Set<string>();
+    const sources: AgentMcpServerSource[] = [];
+    for (const key of enabled) {
+      const installs = installed[key];
+      for (const install of Array.isArray(installs) ? installs : []) {
+        const root = asRecord(install)?.installPath;
+        if (typeof root !== 'string' || roots.has(root)) {
+          continue;
+        }
+        roots.add(root);
+        const file = join(root, CLAUDE_PROJECT_MCP_FILE);
+        const parsed = parseMcpFile(await readFileSafe(file), file, unreadable);
+        for (const [server, definition] of pluginServerEntries(parsed)) {
+          sources.push({
+            scope: 'plugin',
+            folder: null,
+            name: pluginServerName(key, server),
+            definition: withPluginRoot(definition, root),
+            file,
+          });
+        }
+      }
+    }
+    return sources;
   }
 
   /** The servers the profile's needs-auth record names: each answered the CLI with a 401. */

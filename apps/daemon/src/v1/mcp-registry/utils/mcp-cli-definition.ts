@@ -211,9 +211,13 @@ export function discoveredKeyOf(
   return createHash('sha256').update(identity).digest('hex').slice(0, 16);
 }
 
+/** Claude's name for a plugin's server, `plugin:<plugin>:<server>`: the registry keeps the server's own name. */
+const PLUGIN_SERVER_NAME = /^plugin:[^:]*:/;
+
 /** A CLI's server name made a registry name (D16 of the registry's rules). */
 export function registryNameOf(name: string): string {
   const cleaned = name
+    .replace(PLUGIN_SERVER_NAME, '')
     .toLowerCase()
     .replace(/[^a-z0-9]+/g, '-')
     .replace(/^-+|-+$/g, '')

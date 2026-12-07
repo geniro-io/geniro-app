@@ -1428,6 +1428,12 @@ export const CLAUDE_MCP_NEEDS_AUTH_MARKER = 'Needs authentication';
  */
 export const CLAUDE_MCP_NEEDS_AUTH_CACHE_FILE = 'mcp-needs-auth-cache.json';
 
+/** Where claude records the plugins it installed in a profile: under `plugins`, each `<plugin>@<marketplace>` maps to the folders it runs from. */
+export const CLAUDE_INSTALLED_PLUGINS_FILE = 'plugins/installed_plugins.json';
+export const CLAUDE_INSTALLED_PLUGINS_KEY = 'plugins';
+/** What a plugin's own `.mcp.json` writes for the folder the plugin is installed in. */
+export const CLAUDE_PLUGIN_ROOT_VARIABLE = '${CLAUDE_PLUGIN_ROOT}';
+
 /**
  * Argv that signs the CLI in to one server, with the server name appended.
  *

@@ -335,6 +335,10 @@ describe('registryNameOf', () => {
     expect(registryNameOf('  Notion  ')).toBe('notion');
   });
 
+  it("drops the plugin prefix from a plugin's server, keeping the server's own name", () => {
+    expect(registryNameOf('plugin:github:github')).toBe('github');
+  });
+
   it('keeps at most 32 characters and never ends on a dash', () => {
     const name = registryNameOf(`${'a'.repeat(31)} b`);
     expect(name.length).toBeLessThanOrEqual(MCP_SERVER_NAME_MAX);

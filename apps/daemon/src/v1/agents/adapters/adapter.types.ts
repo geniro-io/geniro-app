@@ -2994,10 +2994,11 @@ export interface AgentMcpConfigDocument {
  * registry to find and copy — read only, never written back.
  *
  * `user` is the profile's own list, `local` a folder's entry kept in the
- * profile's file, `project` a file inside the folder itself.
+ * profile's file, `project` a file inside the folder itself, `plugin` a server
+ * an enabled plugin ships.
  */
 export interface AgentMcpServerSource {
-  readonly scope: 'user' | 'local' | 'project';
+  readonly scope: 'user' | 'local' | 'project' | 'plugin';
   /** The folder a `local` or `project` definition belongs to; null at user scope. */
   readonly folder: string | null;
   readonly name: string;

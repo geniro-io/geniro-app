@@ -243,20 +243,31 @@ describe('readThreadMessageRow', () => {
     expect(done(42, 'https://example.com/not-a-pull-request')).toBeNull();
   });
 
-  it('keeps the answer a done row carries only when it has its text and time', () => {
-    const answered = (value: unknown) => {
+  it('reads what became of the previous event from a done row, keeping only well-formed facts', () => {
+    const previous = (value: unknown) => {
       const row = readThreadMessageRow({
         threadDone: [
-          { runId: 'r-otter', title: 'Otter', handle: 't22', answered: value },
+          { runId: 'r-otter', title: 'Otter', handle: 't22', previous: value },
         ],
       });
-      return row?.kind === 'done' ? row.done[0]?.answered : undefined;
+      return row?.kind === 'done' ? row.done[0]?.previous : undefined;
     };
-    expect(answered({ text: 'Go on', at: '2026-12-07T07:30:00.000Z' })).toEqual(
-      { text: 'Go on', at: '2026-12-07T07:30:00.000Z' },
+    expect(
+      previous({
+        answered: { text: 'Go on', at: '2026-12-07T07:30:00.000Z' },
+        dismissedAt: '2026-12-07T07:31:00.000Z',
+        restoredAt: '2026-12-07T07:32:00.000Z',
+      }),
+    ).toEqual({
+      answered: { text: 'Go on', at: '2026-12-07T07:30:00.000Z' },
+      dismissedAt: '2026-12-07T07:31:00.000Z',
+      restoredAt: '2026-12-07T07:32:00.000Z',
+    });
+    expect(previous({})).toEqual({});
+    expect(previous({ answered: { text: 'Go on' }, dismissedAt: 7 })).toEqual(
+      {},
     );
-    expect(answered({ text: 'Go on' })).toBeUndefined();
-    expect(answered('Go on')).toBeUndefined();
+    expect(previous('Go on')).toBeUndefined();
   });
 
   it('reads nothing from a done row missing its thread or handle, as rows before it was written', () => {

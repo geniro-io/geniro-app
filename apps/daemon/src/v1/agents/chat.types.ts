@@ -6567,8 +6567,18 @@ export interface ThreadDoneRow {
   finishKey?: string;
   /** The row announces that the thread failed rather than finished. */
   failed?: true;
-  /** What the user wrote to the thread after its previous row in this chat — the answer that earlier event got; absent when they wrote nothing since, or the row is the thread's first. */
+  /** What the user did with the thread's previous row in this chat, read when this row was written; absent on the thread's first row and on a row written before rows kept it. */
+  previous?: ThreadDonePrevious;
+}
+
+/** What became of a thread's event before its next row was written: each thing the user did with it, by when. */
+export interface ThreadDonePrevious {
+  /** The user's message to the thread written after that row. */
   answered?: ThreadDoneAnswer;
+  /** When the user dismissed the finish that row announced. */
+  dismissedAt?: string;
+  /** When the thread came back from the archive after that row. */
+  restoredAt?: string;
 }
 
 /** The user's message to a thread that answered one of its events. */

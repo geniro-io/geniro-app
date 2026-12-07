@@ -18,6 +18,18 @@ export class CommandCenterDoneDismissalDao extends BaseDao<CommandCenterDoneDism
     );
   }
 
+  /** The thread's dismissal under one manager; null when its finish was never dismissed. */
+  of(
+    managerRunId: string,
+    runId: string,
+    txEm?: EntityManager,
+  ): Promise<CommandCenterDoneDismissal | null> {
+    return this.getRepo(txEm ?? this.em.fork()).findOne(
+      { managerRunId, runId },
+      { disableIdentityMap: true },
+    );
+  }
+
   /** False when the thread was already dismissed through `seq` or later, at the same finish. */
   async dismiss(
     managerRunId: string,

@@ -12,6 +12,7 @@ import {
   HOST_THREAD_QUESTION_CARD,
   type RunWire,
   type ThreadDoneAnswer,
+  type ThreadDonePrevious,
   type ThreadDoneRow,
   type ThreadQuestionCardInput,
 } from '../../agents/chat.types';
@@ -35,6 +36,7 @@ import {
 import { TaskDao } from '../../tasks/dao/task.dao';
 import { TeamExecutorService } from '../../teams/services/team-executor.service';
 import type { CommandCenterColumn } from '../command-center.types';
+import { CommandCenterDoneDismissalDao } from '../dao/command-center-done-dismissal.dao';
 import { CommandCenterRosterDao } from '../dao/command-center-roster.dao';
 import type { CommandCenterRosterEntry } from '../entity/command-center-roster.entity';
 import { boardColumnOf } from '../utils/board-column';
@@ -203,6 +205,7 @@ export class CommandCenterNotifyService
     private readonly events: CommandCenterEventBus,
     private readonly managerChat: CommandCenterChatService,
     private readonly announcements: ManagerAnnouncementsService,
+    private readonly dismissals: CommandCenterDoneDismissalDao,
   ) {}
 
   onModuleInit(): void {
@@ -396,7 +399,12 @@ export class CommandCenterNotifyService
     const shown = showsFinish(announced, runId, finish);
     const before = shownOf(announced, runId);
     if (!quiet || !shown) {
-      const answered = await this.answerSince(runId, before.rowAt, em);
+      const previousEvent = await this.previousEventOf(
+        managerRunId,
+        entry,
+        before,
+        em,
+      );
       claimShown(announced, runId, finish);
       const agentMessages = await this.itemDao.latestAgentMessageTextPerRun(
         [runId],
@@ -412,7 +420,7 @@ export class CommandCenterNotifyService
               agentMessages.get(runId) ?? null,
               finish,
             ),
-            ...(answered === null ? {} : { answered }),
+            ...(previousEvent === null ? {} : { previous: previousEvent }),
           },
         ],
       });
@@ -474,7 +482,12 @@ export class CommandCenterNotifyService
       return;
     }
     const before = shownOf(announced, run.id);
-    const answered = await this.answerSince(run.id, before.rowAt, em);
+    const previousEvent = await this.previousEventOf(
+      managerRunId,
+      entry,
+      before,
+      em,
+    );
     claimShown(announced, run.id, failure);
     const written = await this.notices.info(
       managerRunId,
@@ -485,7 +498,7 @@ export class CommandCenterNotifyService
             ...doneRowOf(run.id, entry.handle, run, null, failure),
             summary: null,
             failed: true,
-            ...(answered === null ? {} : { answered }),
+            ...(previousEvent === null ? {} : { previous: previousEvent }),
           },
         ],
       },
@@ -526,6 +539,39 @@ export class CommandCenterNotifyService
     }
     const [task] = await this.taskDao.listByRunIds([runId], em);
     return boardColumnOf(run, task?.status ?? null) === 'done';
+  }
+
+  /**
+   * What the user did with the thread's previous row in the chat, read as the
+   * next row is written: the message they sent it since, the dismissal of the
+   * finish that row announced, and its coming back from the archive since —
+   * the facts that row's folded line is drawn from. Null for the thread's
+   * first row.
+   */
+  private async previousEventOf(
+    managerRunId: string,
+    entry: CommandCenterRosterEntry,
+    before: ShownBefore,
+    em: EntityManager,
+  ): Promise<ThreadDonePrevious | null> {
+    const since = before.rowAt;
+    if (since === undefined) {
+      return null;
+    }
+    const [answered, dismissal] = await Promise.all([
+      this.answerSince(entry.threadRunId, since, em),
+      before.key === undefined
+        ? null
+        : this.dismissals.of(managerRunId, entry.threadRunId, em),
+    ]);
+    const restored = entry.joinedAt.getTime() > Date.parse(since);
+    return {
+      ...(answered === null ? {} : { answered }),
+      ...(dismissal !== null && dismissal.finishKey === before.key
+        ? { dismissedAt: dismissal.dismissedAt.toISOString() }
+        : {}),
+      ...(restored ? { restoredAt: entry.joinedAt.toISOString() } : {}),
+    };
   }
 
   /**

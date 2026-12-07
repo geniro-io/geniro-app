@@ -21,6 +21,7 @@ import { TaskDao } from '../../tasks/dao/task.dao';
 import type { TeamExecutorService } from '../../teams/services/team-executor.service';
 import { commandCenterDb } from '../__tests__/command-center-db';
 import type { CommandCenterChangedEvent } from '../command-center.types';
+import { CommandCenterDoneDismissalDao } from '../dao/command-center-done-dismissal.dao';
 import { CommandCenterRosterDao } from '../dao/command-center-roster.dao';
 import type { CommandCenterService } from './command-center.service';
 import type { CommandCenterChatService } from './command-center-chat.service';
@@ -111,6 +112,7 @@ describe('CommandCenterNotifyService', () => {
   let runs: Map<string, RunWire>;
   let approvals: ApprovalRegistry;
   let roster: CommandCenterRosterDao;
+  let dismissalDao: CommandCenterDoneDismissalDao;
   let publish: ReturnType<typeof vi.fn<(wake: Wake) => void>>;
   let listChats: ReturnType<typeof vi.fn<ListChats>>;
   let raiseOwnedCard: ReturnType<typeof vi.fn<RaiseOwnedCard>>;
@@ -132,6 +134,7 @@ describe('CommandCenterNotifyService', () => {
     runs = new Map();
     approvals = new ApprovalRegistry();
     roster = new CommandCenterRosterDao(db.em);
+    dismissalDao = new CommandCenterDoneDismissalDao(db.em);
     publish = vi.fn<(wake: Wake) => void>();
     listChats = vi.fn<ListChats>((_scope, page) =>
       Promise.resolve(
@@ -195,6 +198,7 @@ describe('CommandCenterNotifyService', () => {
       } as unknown as CommandCenterEventBus,
       { syncRoster } as unknown as CommandCenterChatService,
       new ManagerAnnouncementsService(db.em, itemDao),
+      dismissalDao,
     );
   }
 
@@ -485,47 +489,96 @@ describe('CommandCenterNotifyService', () => {
     );
   });
 
-  it("puts the user's reply on the thread's next row only, through a second finish", async () => {
+  it("records on each row what the user did with the thread's previous event, for every pair of reply, dismiss, archive-then-unarchive and nothing", async () => {
+    const actions = [
+      'reply',
+      'reply',
+      'dismiss',
+      'reply',
+      'archive',
+      'reply',
+      'nothing',
+      'dismiss',
+      'dismiss',
+      'archive',
+      'dismiss',
+      'nothing',
+      'archive',
+      'archive',
+      'nothing',
+      'nothing',
+      'reply',
+    ] as const;
     await roster.join(MANAGER, [THREAD], 'auto', new Date());
-    setThread({
-      id: THREAD,
-      outcome: { summary: 'Artifact restored', seq: 3 },
-    });
-    await service.review(THREAD);
-    await tick();
-    await db.seedItem(
-      THREAD,
-      7,
-      new Date(),
-      'message',
-      { text: 'Add a comment for Sagar' },
-      { role: 'user' },
-    );
-    await tick();
+    for (const [index, action] of actions.entries()) {
+      const event = index + 1;
+      setThread({ id: THREAD, status: 'running' });
+      await service.review(THREAD);
+      setThread({
+        id: THREAD,
+        outcome: { summary: `Result ${event}`, seq: event * 100 },
+        attentionAt: new Date(Date.UTC(2026, 11, 7, 10, event)).toISOString(),
+      });
+      await service.review(THREAD);
+      await tick();
+      const rows = (await managerRows()) as {
+        threadDone: { finishKey?: string }[];
+      }[];
+      if (action === 'reply') {
+        await db.seedItem(
+          THREAD,
+          event * 100 + 50,
+          new Date(),
+          'message',
+          { text: `Reply ${event}` },
+          { role: 'user' },
+        );
+      } else if (action === 'dismiss') {
+        await dismissalDao.dismiss(
+          MANAGER,
+          THREAD,
+          1000 + event,
+          rows.at(-1)?.threadDone[0]?.finishKey ?? null,
+          new Date(),
+        );
+      } else if (action === 'archive') {
+        await roster.leave(MANAGER, [THREAD], new Date());
+        await tick();
+        await roster.join(MANAGER, [THREAD], 'auto', new Date());
+      }
+      await tick();
+    }
     setThread({ id: THREAD, status: 'running' });
     await service.review(THREAD);
     setThread({
       id: THREAD,
-      outcome: { summary: 'Artifact restored', seq: 3 },
-      attentionAt: '2026-12-07T10:06:00.000Z',
-    });
-    await service.review(THREAD);
-    setThread({ id: THREAD, status: 'running' });
-    await service.review(THREAD);
-    setThread({
-      id: THREAD,
-      outcome: { summary: 'Comment posted', seq: 12 },
-      attentionAt: '2026-12-07T10:09:00.000Z',
+      outcome: { summary: 'Result last', seq: 99_900 },
+      attentionAt: '2026-12-07T11:00:00.000Z',
     });
     await service.review(THREAD);
 
     const rows = (await managerRows()) as {
-      threadDone: { answered?: { text: string } }[];
+      threadDone: { previous?: Record<string, unknown> }[];
     }[];
-    expect(rows.map((row) => row.threadDone[0]?.answered?.text)).toEqual([
-      undefined,
-      'Add a comment for Sagar',
-      undefined,
+    const fates = rows.map((row) => {
+      const previous = row.threadDone[0]?.previous;
+      if (previous === undefined) {
+        return 'first';
+      }
+      const kinds = [
+        previous.answered === undefined
+          ? null
+          : `reply:${(previous.answered as { text: string }).text}`,
+        previous.dismissedAt === undefined ? null : 'dismiss',
+        previous.restoredAt === undefined ? null : 'archive',
+      ].filter((kind) => kind !== null);
+      return kinds.length === 0 ? 'nothing' : kinds.join('+');
+    });
+    expect(fates).toEqual([
+      'first',
+      ...actions.map((action, index) =>
+        action === 'reply' ? `reply:Reply ${index + 1}` : action,
+      ),
     ]);
   });
 
@@ -556,15 +609,20 @@ describe('CommandCenterNotifyService', () => {
     await service.review(THREAD);
 
     const rows = (await managerRows()) as {
-      threadDone: { failed?: true; answered?: { text: string } }[];
+      threadDone: {
+        failed?: true;
+        previous?: { answered?: { text: string } };
+      }[];
     }[];
     expect(rows).toHaveLength(2);
     expect(rows[1]?.threadDone[0]).toEqual(
       expect.objectContaining({
         failed: true,
-        answered: expect.objectContaining({
-          text: 'Try again with the smaller model',
-        }),
+        previous: {
+          answered: expect.objectContaining({
+            text: 'Try again with the smaller model',
+          }),
+        },
       }),
     );
   });

@@ -50,8 +50,15 @@ export interface ThreadDone {
   finishKey?: string;
   /** The row announces that the thread failed rather than finished. */
   failed?: true;
-  /** What the user wrote to the thread after its previous row — the answer that earlier event got. */
+  /** What the user did with the thread's previous row, read when this row was written; absent on its first row and on a row written before rows kept it. */
+  previous?: ThreadDonePrevious;
+}
+
+/** What became of a thread's event before its next row was written. */
+export interface ThreadDonePrevious {
   answered?: ThreadDoneAnswer;
+  dismissedAt?: string;
+  restoredAt?: string;
 }
 
 /** The user's message to a thread that answered one of its events. */
@@ -166,7 +173,7 @@ function readDone(value: unknown): ThreadDone | null {
     pullRequestUrl,
     finishKey,
     failed,
-    answered,
+    previous,
   } = value as Record<string, unknown>;
   if (
     typeof runId !== 'string' ||
@@ -191,18 +198,33 @@ function readDone(value: unknown): ThreadDone | null {
         : null,
     ...(typeof finishKey === 'string' && finishKey !== '' ? { finishKey } : {}),
     ...(failed === true ? { failed: true as const } : {}),
-    ...readAnswer(answered),
+    ...readPrevious(previous),
   };
 }
 
-function readAnswer(value: unknown): { answered?: ThreadDoneAnswer } {
+function readPrevious(value: unknown): { previous?: ThreadDonePrevious } {
   if (value === null || typeof value !== 'object') {
     return {};
   }
-  const { text, at } = value as Record<string, unknown>;
-  return typeof text === 'string' && typeof at === 'string'
-    ? { answered: { text, at } }
-    : {};
+  const { answered, dismissedAt, restoredAt } = value as Record<
+    string,
+    unknown
+  >;
+  const answer =
+    answered !== null && typeof answered === 'object'
+      ? (answered as Record<string, unknown>)
+      : null;
+  return {
+    previous: {
+      ...(answer !== null &&
+      typeof answer.text === 'string' &&
+      typeof answer.at === 'string'
+        ? { answered: { text: answer.text, at: answer.at } }
+        : {}),
+      ...(typeof dismissedAt === 'string' ? { dismissedAt } : {}),
+      ...(typeof restoredAt === 'string' ? { restoredAt } : {}),
+    },
+  };
 }
 
 function readReceived(value: unknown): ReceivedThreadMessage[] | null {

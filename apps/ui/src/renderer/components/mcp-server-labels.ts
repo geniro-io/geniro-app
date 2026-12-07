@@ -137,7 +137,10 @@ export function addressOf(target: string | null): string {
 
 /** The CLIs a list of sources came from, each once, in the order they came: `claude and codex`. */
 export function cliNames(sources: readonly { cli: string }[]): string {
-  return [...new Set(sources.map((source) => source.cli))].join(' and ');
+  const clis = [...new Set(sources.map((source) => source.cli))];
+  return clis.length <= 1
+    ? (clis[0] ?? '')
+    : `${clis.slice(0, -1).join(', ')} and ${clis[clis.length - 1]}`;
 }
 
 /** The route's scope for a registry server: `global` or its project's id. */

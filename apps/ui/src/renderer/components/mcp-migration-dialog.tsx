@@ -859,6 +859,10 @@ export function McpMigrationDialog({
   const [busy, setBusy] = useState(false);
   const movedInto = useRef(new Set<string>());
   const discoveryStale = useRef(true);
+  const [justMoved, setJustMoved] = useState<ReadonlySet<string>>(
+    () => new Set(),
+  );
+  const moves = useRef(0);
   const [creating, setCreating] = useState<Record<string, boolean>>({});
 
   const read = useCoalescedRead(async (live) => {
@@ -866,6 +870,7 @@ export function McpMigrationDialog({
       return;
     }
     const discover = discoveryStale.current;
+    const movesBefore = moves.current;
     discoveryStale.current = false;
     try {
       const listing = discover
@@ -908,6 +913,9 @@ export function McpMigrationDialog({
         ...Object.values(registries.projects).flat(),
       ];
       setFound(list);
+      if (discover && movesBefore === moves.current) {
+        setJustMoved(new Set());
+      }
       setTaken(names);
       setRegistry(Object.fromEntries(all.map((server) => [server.id, server])));
     } catch (err: unknown) {
@@ -998,9 +1006,8 @@ export function McpMigrationDialog({
   };
 
   const doneEntries = Object.entries(done);
-  const doneKeys = new Set(doneEntries.map(([, row]) => row.server.key));
   const foundViews: FoundView[] = (found?.servers ?? [])
-    .filter((server) => !doneKeys.has(server.key))
+    .filter((server) => !justMoved.has(server.key))
     .map((server) => {
       const edit = edits[server.key];
       const plan = planOf(server, edit, taken);
@@ -1112,7 +1119,9 @@ export function McpMigrationDialog({
       const movedKeys = new Set(
         Object.values(nowDone).map((row) => row.server.key),
       );
+      moves.current += 1;
       setDone((existing) => ({ ...existing, ...nowDone }));
+      setJustMoved(movedKeys);
       setEdits((existing) =>
         Object.fromEntries(
           Object.entries(existing).filter(([key]) => !movedKeys.has(key)),

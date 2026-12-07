@@ -682,7 +682,7 @@ describe('McpMigrationDialog', () => {
       '_blank',
     );
     expect(sentry.textContent).toContain(
-      'Finish signing in to sentry in your browser.',
+      'Finish signing in to sentry in the browser window that opened.',
     );
 
     await press(buttonIn(gitTools, 'Copy key(s) to Keychain'));
@@ -790,6 +790,34 @@ describe('McpMigrationDialog', () => {
     expect(
       document.querySelector('nav[aria-label="Steps"]')?.textContent,
     ).not.toContain('Global');
+  });
+
+  it('brings a server moved from one profile back to its step once discovery shows its other profile', async () => {
+    api.moveDiscoveredMcpServers.mockResolvedValue({
+      moved: ['global/linear'],
+      skipped: [],
+    });
+    await renderDialog([LINEAR]);
+    const later = aFound({
+      ...LINEAR,
+      inGeniro: 'global/linear',
+      sources: [
+        aSource({ id: 'src-linear', moved: true }),
+        aSource({ id: 'src-work', profileName: 'Work', ticked: false }),
+      ],
+    });
+    api.listDiscoveredMcpServers.mockResolvedValue({
+      servers: [later],
+      unreadable: [],
+    });
+
+    await goTo('Review');
+    await press(buttonIn(document, 'Move 1 server'));
+    await flush();
+
+    expect(
+      document.querySelector('nav[aria-label="Steps"]')?.textContent,
+    ).toContain('Global');
   });
 
   it('reads the registry once for a burst of events that arrive during a slow read', async () => {

@@ -515,7 +515,10 @@ describe('ThreadCardLayer — the cards over the canvas', () => {
   });
 
   it('lines the open card head up as hide chat, open in chats, then archive', () => {
-    drawLayer({}, vi.fn<ThreadArchiveOf>(() => () => undefined));
+    drawLayer(
+      {},
+      vi.fn<ThreadArchiveOf>(() => () => undefined),
+    );
 
     const order = [
       ...headOf('a').querySelectorAll<HTMLElement>(

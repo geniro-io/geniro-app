@@ -32,6 +32,14 @@ function mount(
   return container;
 }
 
+function stubPhone(): void {
+  vi.stubGlobal('matchMedia', (query: string) => ({
+    matches: query === '(max-width: 639px)',
+    addEventListener: () => {},
+    removeEventListener: () => {},
+  }));
+}
+
 describe('PageHeader', () => {
   it('draws its parents before the title, separated by a chevron', () => {
     const host = mount({ title: 'Memory', parents: ['Settings'] });
@@ -153,7 +161,70 @@ describe('PageHeader', () => {
       expect(title.parentElement!.nextElementSibling?.textContent).toBe(
         'ATLSaved',
       );
-      expect(title.parentElement!.className.split(' ')).toContain('max-w-full');
+      expect(title.parentElement!.className.split(' ')).toContain('h-[22px]');
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it('centres a phone bar’s ‹ and actions on the title line, the row starting at its top', () => {
+    stubPhone();
+    try {
+      const host = mount({
+        title: 'Atlas',
+        parents: ['Projects'],
+        onBack: () => {},
+        phoneSub: 'ATL',
+        actions: <button type="button">Change with chat</button>,
+      });
+      const row = host.querySelector('header')!
+        .firstElementChild as HTMLElement;
+      const back = host.querySelector<HTMLElement>(
+        'button[aria-label="Back to Projects"]',
+      )!;
+      const action = [...host.querySelectorAll('button')].find(
+        (button) => button.textContent === 'Change with chat',
+      )!;
+      const title = host.querySelector('h2')!;
+
+      expect(row.className.split(' ')).toEqual(
+        expect.arrayContaining(['items-start', 'pt-[10px]']),
+      );
+      expect(row.className.split(' ')).not.toContain('items-center');
+      expect(back.parentElement!.dataset.slot).toBe('title-line');
+      expect(back.parentElement!.className.split(' ')).toEqual(
+        expect.arrayContaining(['h-[22px]', 'items-center']),
+      );
+      expect(action.parentElement!.dataset.slot).toBe('title-line');
+      expect(action.parentElement!.className.split(' ')).toContain('ml-auto');
+      expect(title.className.split(' ')).toContain('leading-[22px]');
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it('starts the phone subline under the title’s text, not under a title lead beside it', () => {
+    stubPhone();
+    try {
+      const host = mount({
+        title: 'Atlas',
+        titleLead: <span data-testid="lead" />,
+        onBack: () => {},
+        phoneSub: 'ATL',
+      });
+      const title = host.querySelector('h2')!;
+      const sub = title.parentElement!.nextElementSibling as HTMLElement;
+
+      expect(
+        host
+          .querySelector('[data-testid="lead"]')!
+          .parentElement!.className.split(' '),
+      ).toContain('col-start-1');
+      expect(title.parentElement!.className.split(' ')).toContain(
+        'col-start-2',
+      );
+      expect(sub.className.split(' ')).toContain('col-start-2');
+      expect(sub.textContent).toBe('ATL');
     } finally {
       vi.unstubAllGlobals();
     }

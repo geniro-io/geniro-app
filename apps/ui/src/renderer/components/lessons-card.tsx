@@ -1480,7 +1480,7 @@ export function LessonRow({
       <div
         data-slot="lesson-row"
         data-layout="row"
-        className="relative flex min-w-0 flex-col gap-1 px-[14px] py-[10px] transition-colors duration-fast hover:bg-accent/40 focus-within:bg-accent/40">
+        className="relative flex min-w-0 flex-col gap-1 px-[14px] py-[10px]">
         <AttentionBar />
         <div className="flex min-w-0 items-start gap-2">
           <div className="min-w-0 flex-1">

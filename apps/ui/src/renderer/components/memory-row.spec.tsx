@@ -148,6 +148,13 @@ describe('MemoryRow', () => {
     ).toBe(false);
   });
 
+  it('takes no hover tint, since a row has no press of its own', () => {
+    const el = row('active');
+    const entryRow = el.querySelector<HTMLElement>('[data-slot="memory-row"]')!;
+    expect(entryRow.className).not.toContain('hover:bg-accent');
+    expect(entryRow.className).not.toContain('focus-within:bg-accent');
+  });
+
   it('offers only Restore on a forgotten note and badges it', async () => {
     const el = row('forgotten');
 

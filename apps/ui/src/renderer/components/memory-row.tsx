@@ -206,7 +206,7 @@ export function MemoryRow({
       data-memory-handle={entry.handle}
       data-focused={focused ? '' : undefined}
       className={cn(
-        'group/memory-row relative flex min-w-0 gap-[10px] px-[14px] py-[10px] transition-colors duration-fast hover:bg-accent/40 focus-within:bg-accent/40',
+        'group/memory-row relative flex min-w-0 gap-[10px] px-[14px] py-[10px] transition-colors duration-fast',
         focused && 'bg-accent',
       )}>
       {waiting ? <AttentionBar /> : null}

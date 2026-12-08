@@ -123,12 +123,27 @@ describe('McpServerRow', () => {
     const row = renderRow({ line: 'node stand-mcp-echo.mjs' });
 
     const phoneState = row.querySelector<HTMLElement>(
-      '[data-slot="status-dot"].sm\\:hidden',
+      '[data-slot="mcp-row-phone-state"]',
     );
+    expect(phoneState?.className.split(' ')).toContain('sm:hidden');
     expect(phoneState?.textContent).toBe('Ready · 1 tool');
     expect(
       row.querySelector('[data-slot="mcp-row-state"]')?.className.split(' '),
     ).toContain('max-sm:hidden');
+  });
+
+  it('moves the source tag off the name line onto the state line on a phone', () => {
+    const row = renderRow({ tag: 'Global' });
+
+    const tags = [
+      ...row.querySelectorAll<HTMLElement>('[data-slot="mcp-server-source"]'),
+    ];
+    expect(tags.map((t) => t.textContent)).toEqual(['Global', 'Global']);
+    const [onNameLine, onStateLine] = tags;
+    expect(onNameLine?.className.split(' ')).toContain('max-sm:hidden');
+    expect(
+      onStateLine?.closest('[data-slot="mcp-row-phone-state"]'),
+    ).not.toBeNull();
   });
 
   it('draws a compact row on one line, with no line under the name', () => {

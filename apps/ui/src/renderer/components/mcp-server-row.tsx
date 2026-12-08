@@ -81,6 +81,16 @@ export function McpServerRow({
   children,
 }: McpServerRowProps): React.JSX.Element {
   const compact = density === 'compact';
+  const source = (where: string, title?: string): React.ReactNode =>
+    tag === null ? null : (
+      <Tag
+        variant="neutral"
+        title={tagTitle ?? title ?? (tag.length > 14 ? tag : undefined)}
+        data-slot="mcp-server-source"
+        className={where}>
+        <span className="min-w-0 truncate">{tag}</span>
+      </Tag>
+    );
   const lead = (
     <>
       <McpServerIcon name={name} size={compact ? 20 : 28} />
@@ -100,18 +110,10 @@ export function McpServerRow({
             )}>
             {name}
           </span>
-          {tag === null ? null : (
-            <Tag
-              variant="neutral"
-              title={tagTitle ?? (tag.length > 14 ? tag : undefined)}
-              data-slot="mcp-server-source"
-              className={cn(
-                compact
-                  ? 'max-w-[50%] min-w-0 shrink max-sm:hidden'
-                  : 'shrink-0',
-              )}>
-              <span className="min-w-0 truncate">{tag}</span>
-            </Tag>
+          {source(
+            compact
+              ? 'max-w-[50%] min-w-0 shrink max-sm:hidden'
+              : 'shrink-0 max-sm:hidden',
           )}
         </span>
         {compact || line === null || line === '' ? null : (
@@ -126,7 +128,12 @@ export function McpServerRow({
           </span>
         )}
         {compact ? null : (
-          <McpStatusWord tone={tone} word={word} className="sm:hidden" />
+          <span
+            data-slot="mcp-row-phone-state"
+            className="flex min-w-0 items-center gap-[8px] sm:hidden">
+            <McpStatusWord tone={tone} word={word} className="shrink-0" />
+            {source('min-w-0 shrink', tag ?? undefined)}
+          </span>
         )}
       </span>
     </>

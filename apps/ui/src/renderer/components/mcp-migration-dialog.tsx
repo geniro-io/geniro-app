@@ -1,4 +1,4 @@
-import { ArrowRight, Check, Folder, Globe } from 'lucide-react';
+import { ArrowRight, Check, Folder, Globe, TriangleAlert } from 'lucide-react';
 import { useEffect, useId, useRef, useState } from 'react';
 
 import type {
@@ -24,6 +24,7 @@ import {
   EMPTY_DRAFT,
   MCP_NAME_MAX,
 } from '../settings/mcp-server-draft';
+import { AttentionBar } from './attention-bar';
 import { ErrorBanner } from './error-banner';
 import { ErrorText } from './error-text';
 import { Field } from './field';
@@ -61,8 +62,9 @@ const REVIEW_LEAD =
 const GROUP_PROFILE_HINT =
   'Signed-in servers are ticked for one profile per CLI.';
 const KEY_COPY = 'Copy key(s) to Keychain';
-/** Desktop indent of everything under the server name: past the checkbox and the letter icon. */
-const NAME_COLUMN = 'sm:pl-[70px]';
+const SWITCH_OFF_HEAD = 'Turn off the CLI’s own copy';
+const SWITCH_OFF_HINT =
+  'Once Geniro’s copy works, the CLI skips its own copy on Geniro’s turns; its config file is not changed.';
 
 /** What the person changed on one row. A row with no entry keeps what the daemon found. */
 interface RowEdit {
@@ -603,6 +605,8 @@ function MigrationRow({
   const split = splitActionOf(server);
   const blocked = server.blocked !== null;
   const checked = plan.canPick && view.picked;
+  // A row with no profile ticked is picked through these switches, so they stay live until it is.
+  const switchesLocked = blocked || (plan.canPick && !checked);
   const open = openSources(server);
   const labels = sourceLabels(open);
   const status = statusOf(server, checked);
@@ -649,7 +653,7 @@ function MigrationRow({
             </RowText>
           )}
           {status === null ? null : (
-            <div className={cn(NAME_COLUMN, 'max-sm:basis-full sm:contents')}>
+            <div className="max-sm:basis-full sm:contents">
               <StatusDot
                 tone={status.tone}
                 word={status.word}
@@ -659,11 +663,7 @@ function MigrationRow({
           )}
         </div>
         {split === null ? null : (
-          <div
-            className={cn(
-              NAME_COLUMN,
-              'flex flex-wrap items-center gap-x-[8px] gap-y-[2px]',
-            )}>
+          <div className="flex flex-wrap items-center gap-x-[8px] gap-y-[2px]">
             {split.caption === null ? null : (
               <span className="text-[12px] text-hint">{split.caption}</span>
             )}
@@ -677,10 +677,11 @@ function MigrationRow({
           </div>
         )}
         {open.length === 0 ? null : (
-          <div className={cn(NAME_COLUMN, 'flex flex-col gap-[6px]')}>
-            <span className="text-[12px] text-hint">
-              Switch off its copy in
-            </span>
+          <div className="flex flex-col gap-[6px]">
+            <div className="flex flex-col gap-[2px]">
+              <span className="text-[13px] font-medium">{SWITCH_OFF_HEAD}</span>
+              <span className="text-[12px] text-hint">{SWITCH_OFF_HINT}</span>
+            </div>
             <div className="flex flex-wrap items-center gap-x-[18px] gap-y-[6px]">
               {open.map((source) => {
                 const label = labels.get(source.id) ?? profileName(source);
@@ -693,7 +694,7 @@ function MigrationRow({
                       checked={plan.ticked.some(
                         (ticked) => ticked.id === source.id,
                       )}
-                      disabled={blocked}
+                      disabled={switchesLocked}
                       onCheckedChange={(ticked) => onTick(source.id, ticked)}
                     />
                     {label}
@@ -704,12 +705,12 @@ function MigrationRow({
           </div>
         )}
         {isEditableName(server) ? (
-          <div className={cn(NAME_COLUMN, 'max-w-[320px]')}>
+          <div className="max-w-[320px]">
             <RowName initial={plan.name} check={checkName} onCommit={onName} />
           </div>
         ) : null}
         {hint === null && !offerGlobal ? null : (
-          <div className={cn(NAME_COLUMN, 'flex flex-col gap-[4px]')}>
+          <div className="flex flex-col gap-[4px]">
             {hint === null ? null : (
               <span className="text-[12px] break-words text-muted-foreground">
                 {hint}
@@ -743,7 +744,7 @@ function MigrationRow({
       {server.blocked === null ? null : (
         <div
           data-slot="mcp-migration-blocked"
-          className="flex flex-wrap items-center gap-x-[10px] gap-y-[6px] px-[14px] sm:pl-[84px]">
+          className="flex flex-wrap items-center gap-x-[10px] gap-y-[6px] px-[14px]">
           <span className="min-w-0 text-[12px] break-words text-muted-foreground">
             {server.blocked}
           </span>
@@ -764,9 +765,56 @@ function MigrationRow({
   );
 }
 
+interface MovedState {
+  signInNeeded: boolean;
+  keyNeeded: boolean;
+  checking: boolean;
+  failed: McpRegistryServer | null;
+}
+
+/** What a moved row still waits for, from the registry's copy read now and the step the person took. */
+function movedStateOf(
+  done: DoneRow,
+  registered: McpRegistryServer | null,
+  step: StepState,
+): MovedState {
+  const signInNeeded =
+    !step.signedIn &&
+    registered !== null &&
+    signsIn(registered) &&
+    (!registered.signedIn || registered.status === 'needs_sign_in');
+  const checking =
+    registered === null ||
+    step.checking ||
+    (registered.signIn === 'unknown' && registered.status === 'not_checked');
+  return {
+    signInNeeded,
+    keyNeeded: done.server.secretCount > 0 && !step.copied,
+    checking,
+    failed:
+      !checking && !signInNeeded && registered?.status === 'failed'
+        ? registered
+        : null,
+  };
+}
+
+function needsYou(state: MovedState): boolean {
+  return state.signInNeeded || state.keyNeeded || state.failed !== null;
+}
+
+function problemOf(state: MovedState): string | null {
+  if (state.signInNeeded) {
+    return 'Needs a sign-in';
+  }
+  if (state.keyNeeded) {
+    return 'Needs its key copied';
+  }
+  return state.failed === null ? null : 'Connection failed';
+}
+
 function MovedRow({
   done,
-  registered,
+  state,
   step,
   remote,
   api,
@@ -777,8 +825,7 @@ function MovedRow({
   onCheck,
 }: {
   done: DoneRow;
-  /** Geniro's copy as the registry reads it now; null until it is read. */
-  registered: McpRegistryServer | null;
+  state: MovedState;
   step: StepState;
   remote: boolean;
   api: McpSignInClient;
@@ -788,19 +835,9 @@ function MovedRow({
   onCopy: () => void;
   onCheck: () => void;
 }): React.JSX.Element {
-  const signInNeeded =
-    !step.signedIn &&
-    registered !== null &&
-    signsIn(registered) &&
-    (!registered.signedIn || registered.status === 'needs_sign_in');
-  const checking =
-    registered === null ||
-    step.checking ||
-    (registered.signIn === 'unknown' && registered.status === 'not_checked');
-  const failed =
-    !checking && !signInNeeded && registered?.status === 'failed'
-      ? registered
-      : null;
+  const { signInNeeded, checking, failed } = state;
+  const needs = needsYou(state);
+  const problem = problemOf(state);
   const keyed = done.server.secretCount > 0;
   const signInStep = signInNeeded ? (
     remote ? (
@@ -859,10 +896,24 @@ function MovedRow({
     <li
       data-slot="mcp-migration-row"
       data-mcp-moved={done.name}
-      className="flex min-w-0 flex-col gap-[6px] rounded-[10px] bg-card px-[14px] py-[10px]">
+      data-needs-you={needs ? '' : undefined}
+      className={cn(
+        'relative flex min-w-0 flex-col gap-[6px] rounded-[10px] px-[14px] py-[10px]',
+        needs ? 'bg-attention-soft' : 'bg-card',
+      )}>
+      {needs ? <AttentionBar inset="card" /> : null}
       <div className="flex min-w-0 items-center gap-[10px]">
+        {needs ? (
+          <TriangleAlert
+            aria-hidden="true"
+            className="size-[14px] shrink-0 text-attention"
+          />
+        ) : null}
         <McpServerIcon name={done.name} size={28} />
         <RowText className="text-[13px] font-medium">{done.name}</RowText>
+        {problem === null ? null : (
+          <RowText className="text-[12.5px]">{problem}</RowText>
+        )}
         <span className="shrink-0 text-[12.5px] text-muted-foreground">
           Moved to Geniro
         </span>
@@ -876,7 +927,7 @@ function MovedRow({
           onCancel={onSignInCancel}
         />
       ) : (
-        <div className="flex flex-wrap items-center gap-[8px] pl-[38px]">
+        <div className="flex flex-wrap items-center gap-[8px]">
           {signInStep}
           {checkStep}
           {copyStep}
@@ -1117,6 +1168,13 @@ export function McpMigrationDialog({
   };
 
   const doneEntries = Object.entries(done);
+  const movedEntries = doneEntries
+    .map(([id, row]) => {
+      const registered = registry[registryIdOf(row.scope, row.name)] ?? null;
+      const step = steps[id] ?? EMPTY_STEP;
+      return { id, row, step, state: movedStateOf(row, registered, step) };
+    })
+    .sort((a, b) => Number(needsYou(b.state)) - Number(needsYou(a.state)));
   const foundViews: FoundView[] = (found?.servers ?? [])
     .filter((server) => !justMoved.has(server.key))
     .map((server) => {
@@ -1390,14 +1448,14 @@ export function McpMigrationDialog({
         <div className="flex flex-col gap-[8px]">
           <h3 className="text-[13px] font-semibold">Moved</h3>
           <ul className="flex flex-col gap-[8px]">
-            {doneEntries.map(([id, row]) => (
+            {movedEntries.map(({ id, row, state, step }) => (
               <MovedRow
                 key={id}
                 done={row}
+                state={state}
                 remote={remote}
                 api={api}
-                registered={registry[registryIdOf(row.scope, row.name)] ?? null}
-                step={steps[id] ?? EMPTY_STEP}
+                step={step}
                 onSignIn={() =>
                   updateStep(id, { signingIn: true, error: null })
                 }

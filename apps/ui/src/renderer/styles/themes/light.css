@@ -94,7 +94,7 @@
   --group-indigo: var(--avatar-6);
   --group-teal: var(--avatar-7);
   --group-red: var(--avatar-8);
-  /* The wash a tinted chat row wears, and its hover step: a dark ground needs more of the hue. */
+  /* The wash a tinted chat row wears, and its hover step. */
   --row-tint: 30%;
   --row-tint-hover: 42%;
   /* `--border` is a divider; `--border-strong` is a control's edge and holds

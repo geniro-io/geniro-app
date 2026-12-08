@@ -235,7 +235,11 @@ describe('parsePullRequests', () => {
       __typename: 'StatusContext',
       state,
     });
-    const checksOfRow = (rollup: string, contexts: unknown[]) =>
+    const checksOfRow = (
+      rollup: string,
+      contexts: unknown[],
+      totalCount: number = contexts.length,
+    ) =>
       parsePullRequests(
         answer([
           {
@@ -246,7 +250,7 @@ describe('parsePullRequests', () => {
                   commit: {
                     statusCheckRollup: {
                       state: rollup,
-                      contexts: { nodes: contexts },
+                      contexts: { totalCount, nodes: contexts },
                     },
                   },
                 },
@@ -265,6 +269,12 @@ describe('parsePullRequests', () => {
           checkRun('ACTION_REQUIRED'),
         ]),
       ).toBe('passing');
+    });
+
+    it('leaves a list cut short to the rollup, which saw every check', () => {
+      expect(
+        checksOfRow('FAILURE', [checkRun('SUCCESS'), checkRun('SUCCESS')], 101),
+      ).toBe('failing');
     });
 
     it.each(['FAILURE', 'TIMED_OUT', 'STARTUP_FAILURE', 'CANCELLED'])(

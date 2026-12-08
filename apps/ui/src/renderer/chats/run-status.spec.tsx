@@ -315,8 +315,7 @@ describe('RUN_STATUS_META', () => {
   });
 
   it('spins only a working turn, and draws no waiting state with the spinner glyph', () => {
-    // A held thread drew the spinner's glyph standing still, which reads as a
-    // frozen spinner beside a header that showed a pause.
+    // The spinner's glyph standing still reads as a frozen spinner.
     const kinds = Object.keys(RUN_STATUS_META) as RunStatusKind[];
     expect(kinds.filter((kind) => RUN_STATUS_META[kind].spin)).toEqual([
       'running',
@@ -679,8 +678,6 @@ describe('heldActivityOf', () => {
 
 describe('threadRowPhrase', () => {
   it('says what the header says while the thread waits, lower-cased', () => {
-    // A row read "waiting on background work" under a header reading
-    // "Waiting on a command" for the same thread.
     const readings = [
       { status: 'held', commands: 1 },
       { status: 'held', commands: 3 },

@@ -104,13 +104,11 @@ export async function writeRunStatus(
   // entity to keep the write one query — the two differ by the flush's own
   // latency, which is a sub-millisecond gap in a list ordered by seconds.
   const at = new Date().toISOString();
-  // `awaiting` is read from the run's open cards when the write runs, never
-  // assumed null: a card can outlive the turn that raised it (a deferred or
-  // standing card, a question a team member's script handed back), and a
-  // status write that said null over it showed the row as working, monitoring
-  // or done while the thread header still asked the user. Every settle path
-  // sweeps the cards it retires before rolling the status up, so what is left
-  // is what the user still has to answer.
+  // `awaiting` is read from the run's open cards when the write runs: a card
+  // can outlive the turn that raised it (a deferred or standing card, a
+  // question a team member's script handed back). Every settle path sweeps the
+  // cards it retires before rolling the status up, so what is left is what the
+  // user still has to answer.
   // A TERMINAL status always carries `summary`, null included; a non-terminal
   // one never does. The two are different statements and the wire has to keep
   // them apart: the client holds the last sentence it was given, so omitting a

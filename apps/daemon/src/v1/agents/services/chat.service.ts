@@ -1360,10 +1360,9 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
   /**
    * Say again that a deferred card is still waiting, after a status write.
    *
-   * `writeRunStatus` publishes `awaiting: null` on every status change. That
-   * is true for a parked call the settle just swept, and false for a deferred
-   * card `sweepNode` left standing — without this the badge dies with the
-   * turn the card was built to outlive, and the banner never fires for it.
+   * The write reads the open cards through {@link awaitingOf}, which leaves a
+   * standing card uncounted while a turn is still registered; read again once
+   * it is gone, the card that outlived the turn keeps its badge and banner.
    */
   private restoreDeferredAwaiting(runId: string): void {
     // `awaitingOf`, not the bare registry: a turn claimed in between leaves a

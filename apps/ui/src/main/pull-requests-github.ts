@@ -18,7 +18,7 @@ import type { ProviderAnswer, PullRequestProvider } from './pull-requests';
  * names, so the row reader is the same for both.
  */
 const PULL_REQUEST_SELECTION =
-  'number title state isDraft headRefName headRefOid baseRefName isCrossRepository headRepositoryOwner { login } author { login } url updatedAt mergedAt additions deletions changedFiles commits(last: 1) { nodes { commit { statusCheckRollup { state contexts(first: 100) { nodes { __typename ... on CheckRun { conclusion status } ... on StatusContext { state } } } } } } }';
+  'number title state isDraft headRefName headRefOid baseRefName isCrossRepository headRepositoryOwner { login } author { login } url updatedAt mergedAt additions deletions changedFiles commits(last: 1) { nodes { commit { statusCheckRollup { state contexts(first: 100) { totalCount nodes { __typename ... on CheckRun { conclusion status } ... on StatusContext { state } } } } } } }';
 
 /**
  * GitHub's `StatusState`, which a head commit's rollup and a status context
@@ -120,8 +120,9 @@ function foldChecks(
 
 /**
  * The checks state of the commit a pull request's last commit names, or null.
- * Listed contexts decide it alone when there are any, since GitHub's rollup
- * counts ACTION_REQUIRED as a failure.
+ * Listed contexts decide it when they are all of them, since GitHub's rollup
+ * counts ACTION_REQUIRED as a failure; a list cut short leaves it to the rollup,
+ * which saw every check.
  */
 function checksOf(commits: unknown): PullRequestChecks | null {
   const nodes = (commits as { nodes?: unknown } | null | undefined)?.nodes;
@@ -133,7 +134,10 @@ function checksOf(commits: unknown): PullRequestChecks | null {
     ?.contexts;
   const listed = (contexts as { nodes?: unknown } | null | undefined)?.nodes;
   const contextNodes: unknown[] = Array.isArray(listed) ? listed : [];
-  if (contextNodes.length > 0) {
+  const total = (contexts as { totalCount?: unknown } | null | undefined)
+    ?.totalCount;
+  const whole = typeof total !== 'number' || total <= contextNodes.length;
+  if (contextNodes.length > 0 && whole) {
     return foldChecks(contextNodes.map(contextChecksOf));
   }
   const state = (rollup as { state?: unknown } | null | undefined)?.state;

@@ -6,6 +6,7 @@ import {
   goalsResultText,
   readGoals,
 } from './goals.reader';
+import { goalsSchema } from './goals.schema';
 
 describe('readGoals', () => {
   it('reads each action into its call', () => {
@@ -38,6 +39,45 @@ describe('readGoals', () => {
       action: 'reopen',
       id: 'g1',
     });
+  });
+
+  it('reads title as text, and text wins when both are sent', () => {
+    expect(
+      readGoals({
+        action: 'set',
+        goals: [{ title: 'Ship X', source: 'user' }],
+      }),
+    ).toEqual({ action: 'set', goals: [{ text: 'Ship X', source: 'user' }] });
+    expect(
+      readGoals({
+        action: 'set',
+        goals: [{ text: 'A', title: 'B', source: 'user' }],
+      }),
+    ).toEqual({ action: 'set', goals: [{ text: 'A', source: 'user' }] });
+  });
+
+  it('refuses an unknown key in a goal, title beside it or not', () => {
+    const read = readGoals({
+      action: 'set',
+      goals: [{ text: 'A', foo: 1, source: 'user' }],
+    });
+    expect('error' in read && read.error).toContain('foo');
+  });
+
+  it('declares title beside text in the goal item, and requires only action at the top', () => {
+    const schema = goalsSchema();
+    const goals = (
+      schema.properties as Record<
+        string,
+        { items: { properties: Record<string, { description?: string }>; required?: string[] } }
+      >
+    ).goals!;
+
+    expect(schema.required).toEqual(['action']);
+    expect(goals.items.properties.title?.description).toBe(
+      'Same as `text` — send one of them.',
+    );
+    expect(goals.items.required).toEqual(['source']);
   });
 
   it('refuses what an action lacks, a blank evidence and unknown arguments', () => {

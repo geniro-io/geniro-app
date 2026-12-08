@@ -830,6 +830,14 @@ describe('mapEventToItem', () => {
       role: null,
       payload: { id: 'toolu_bash', workId: 'bash_1' },
     });
+    expect(
+      mapEventToItem({
+        type: 'shell_info',
+        toolCallId: 'toolu_bash',
+        workId: 'bash_1',
+        stoppedByShutdown: true,
+      })?.payload,
+    ).toEqual({ id: 'toolu_bash', workId: 'bash_1', stoppedByShutdown: true });
   });
 
   it('writes the launching call out even when the open names none', () => {

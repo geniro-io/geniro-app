@@ -4,6 +4,7 @@ import {
   isDelegateCall,
   launchingCallOf,
   type ShellRow,
+  shellsStoppedByShutdown,
   strandedShells,
 } from './open-shells';
 
@@ -80,6 +81,42 @@ describe('strandedShells', () => {
         open('t1', 'b1'),
       ]).map((shell) => shell.workId),
     ).toEqual(['b1']);
+  });
+});
+
+describe('shellsStoppedByShutdown', () => {
+  const stoppedClose = (
+    workId: string,
+    seq: number,
+    memberId: string | null = null,
+  ): ShellRow => ({
+    kind: 'shell_info',
+    payload: JSON.stringify({ id: null, workId, stoppedByShutdown: true }),
+    memberId,
+    seq,
+  });
+
+  it('answers the commands a shutdown closed after the mark, as their opens were filed', () => {
+    expect(
+      shellsStoppedByShutdown(
+        [
+          { ...open('t-old', 'b-old', {}, 'qa'), seq: 1 },
+          stoppedClose('b-old', 2, 'qa'),
+          { ...open('t-dev', 'b-dev', { callId: 'call-2' }, 'qa'), seq: 5 },
+          { ...open('t-done', 'b-done', {}, 'qa'), seq: 6 },
+          { ...close('t-done', 'b-done', 'qa'), seq: 7 },
+          stoppedClose('b-dev', 8, 'qa'),
+        ],
+        4,
+      ),
+    ).toEqual([
+      {
+        toolCallId: 't-dev',
+        workId: 'b-dev',
+        memberId: 'qa',
+        callId: 'call-2',
+      },
+    ]);
   });
 });
 

@@ -1742,6 +1742,40 @@ describe('cancelling a session turn', () => {
     await session.closed;
     expect(session.alive).toBe(false);
   });
+
+  it.each([
+    ['the daemon’s shutdown', 'shutdown', { stoppedByShutdown: true }],
+    ['any other close', undefined, {}],
+  ] as const)(
+    'marks the commands the process ends with as stopped only for %s',
+    async (_why, cause, mark) => {
+      const events: AgentEvent[] = [];
+      const { session, child } = openSession(undefined, undefined, (e) =>
+        events.push(e),
+      );
+      const handle = session.startTurn({ onEvent: (e) => events.push(e) });
+      line(child, {
+        work: 'bash_1',
+        phase: 'started',
+        unit: 'other',
+        call: 'toolu_dev',
+      });
+
+      session.close(cause);
+      child.emit('close', null, 'SIGTERM');
+      await handle?.done;
+      await session.closed;
+
+      expect(events.filter((e) => e.type === 'shell_info')).toEqual([
+        {
+          type: 'shell_info',
+          toolCallId: 'toolu_dev',
+          workId: 'bash_1',
+          ...mark,
+        },
+      ]);
+    },
+  );
 });
 
 describe('closing an idle session gracefully', () => {

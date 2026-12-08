@@ -551,8 +551,10 @@ export type SubagentTrackingLost = 'process-ended';
  * Why a session is closed, when it decides how the work still out ended:
  * `user-stop` — the user's Stop, so every delegate it cuts off is `stopped`.
  * Any other close leaves them `untracked`, its process having ended.
+ * `shutdown` — the daemon's own, which marks each command it ends
+ * `stoppedByShutdown` so the next boot can name it.
  */
-export type SessionCloseCause = 'user-stop';
+export type SessionCloseCause = 'user-stop' | 'shutdown';
 
 export type RecoveredSubagentOutcome = Exclude<
   BackgroundUnitOutcome,
@@ -1566,6 +1568,8 @@ type AgentEventBody =
       workId: string;
       /** How it ended, for a command the daemon itself found ended. */
       ending?: CommandEnding;
+      /** The daemon's shutdown ended it, with the process it ran in. */
+      stoppedByShutdown?: true;
     }
   | {
       /**
@@ -1814,6 +1818,8 @@ type AgentEventBody =
       usage?: BackgroundUnitUsage;
       /** On a settle the daemon found itself: how the command ended. */
       ending?: CommandEnding;
+      /** On a settle at the process's end: the daemon's shutdown ended it. */
+      stoppedByShutdown?: true;
     }
   | {
       /**

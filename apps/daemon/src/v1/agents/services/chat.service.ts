@@ -240,10 +240,12 @@ import {
 } from '../utils/open-delegates';
 import { OpenExecuteCalls } from '../utils/open-execute-calls';
 import {
+  isShutdownClose,
   launchingCallOf,
   shellCloseEvent,
   shellCommandOf,
   type ShellRow,
+  shellsStoppedByShutdown,
   type StrandedShell,
   strandedShells,
 } from '../utils/open-shells';
@@ -6210,7 +6212,9 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
         }
         if (stranded.length > 0) {
           repaired += 1;
-          await this.noteStoppedCommands(em, runId, stranded);
+        }
+        if (stranded.length > 0 || rows.some(isShutdownClose)) {
+          await this.noteStoppedCommands(em, runId, rows, stranded);
         }
       }
       if (repaired > 0) {
@@ -6228,14 +6232,16 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
   }
 
   /**
-   * Add the commands a stop ended to the run's continuation record, so the
-   * conversation that ran each is told when the drain continues it. Only a
-   * record the boot already wrote for a live run takes them: a run nobody
-   * continues is told nothing here.
+   * Add the commands a stop ended to the run's continuation record — those
+   * the shutdown closed since the last boot's reconcile, and those no close
+   * was written for — so the conversation that ran each is told when the
+   * drain continues it. Only a record the boot already wrote for a live run
+   * takes them: a run nobody continues is told nothing here.
    */
   private async noteStoppedCommands(
     em: EntityManager,
     runId: string,
+    rows: readonly ShellRow[],
     stranded: readonly StrandedShell[],
   ): Promise<void> {
     const run = await this.runDao.getById(runId, em);
@@ -6248,14 +6254,21 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
     ) {
       return;
     }
+    const stopped = [
+      ...shellsStoppedByShutdown(rows, run.reconciledThroughSeq ?? -1),
+      ...stranded,
+    ];
+    if (stopped.length === 0) {
+      return;
+    }
     const launching = await this.itemDao.toolCallsByIds(
       runId,
-      stranded.flatMap((shell) =>
+      stopped.flatMap((shell) =>
         shell.toolCallId === null ? [] : [shell.toolCallId],
       ),
       em,
     );
-    const commands = stranded.flatMap((shell) => {
+    const commands = stopped.flatMap((shell) => {
       const call = launchingCallOf(shell, launching);
       const command = call === undefined ? null : shellCommandOf(call.payload);
       return command === null

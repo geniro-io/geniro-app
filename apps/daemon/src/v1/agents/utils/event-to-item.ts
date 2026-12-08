@@ -365,7 +365,13 @@ function mapEventBody(event: AgentEvent): MappedItem | null {
       return {
         kind: 'shell_info',
         role: null,
-        payload: { id: event.toolCallId, workId: event.workId },
+        payload: {
+          id: event.toolCallId,
+          workId: event.workId,
+          ...(event.stoppedByShutdown === true
+            ? { stoppedByShutdown: true }
+            : {}),
+        },
       };
     case 'shell_open':
       // A DURABLE row, symmetric with the close above, and it shipped as `null`

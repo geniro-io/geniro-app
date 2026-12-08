@@ -3471,7 +3471,7 @@ export class ItemDao extends BaseDao<Item> {
   async shellRowsOfRuns(
     runIds: readonly string[],
     txEm?: EntityManager,
-  ): Promise<Pick<Item, 'runId' | 'kind' | 'payload' | 'memberId'>[]> {
+  ): Promise<Pick<Item, 'runId' | 'kind' | 'seq' | 'payload' | 'memberId'>[]> {
     const rows = await inRunBatches(runIds, (batch) =>
       this.getRepo(txEm).find(
         { runId: { $in: batch }, kind: { $in: ['shell_open', 'shell_info'] } },

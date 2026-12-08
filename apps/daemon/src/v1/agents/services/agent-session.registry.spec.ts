@@ -983,6 +983,11 @@ describe('AgentSessionRegistry — closing an idle process gracefully', () => {
       [undefined],
       [undefined],
     ]);
+    expect(sessions.map((session) => session.closeCause)).toEqual([
+      'shutdown',
+      null,
+      'shutdown',
+    ]);
   });
 
   it('still reports a process in a graceful close as the run’s until it exits', async () => {

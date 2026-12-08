@@ -41,6 +41,7 @@ import {
   type ScriptFailure,
   type ScriptView,
   scriptViewOf,
+  settledLine,
   waitingLine,
 } from './script-payload';
 import { TaskOpenContext, ThreadOpenContext } from './thread-title';
@@ -456,6 +457,9 @@ function issueOf(view: ScriptView): string | null {
   if (answer !== null) {
     if (view.status === 'waiting' && answer.waiting !== null) {
       return waitingLine(answer.waiting);
+    }
+    if (answer.error?.kind === 'waiting') {
+      return answer.waiting === null ? null : settledLine(answer.waiting);
     }
     return answer.error === null ? null : errorLineOf(answer.error);
   }

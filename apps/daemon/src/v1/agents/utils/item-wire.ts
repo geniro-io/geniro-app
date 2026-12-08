@@ -1,6 +1,7 @@
 import type { ItemWire, WireRow } from '../chat.types';
 import { OUTSIDE_ANY_CALL } from './call-membership';
 import { parseJsonColumn } from './json-util';
+import { asLateResultRow } from './late-script-result';
 
 /**
  * A stored row as the wire carries it — `payload` parsed back from its JSON
@@ -9,7 +10,7 @@ import { parseJsonColumn } from './json-util';
  * so a page and the rows it is anchored by cannot differ in shape.
  */
 export function itemToWire(item: WireRow): ItemWire {
-  return {
+  return asLateResultRow({
     id: item.id,
     runId: item.runId,
     memberId: item.memberId,
@@ -19,7 +20,7 @@ export function itemToWire(item: WireRow): ItemWire {
     payload: parseJsonColumn(item.payload),
     createdAt: item.createdAt.toISOString(),
     inCall: inCallWire(item.inCall),
-  };
+  });
 }
 
 /** `Item.inCall` as the wire states it: absent while unstamped, null outside every call. */

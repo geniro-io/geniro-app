@@ -4274,11 +4274,8 @@ export class TeamExecutorService
           openExecuteCall: () =>
             this.openExecuteCalls.get(`${runId}::${node.id}`)?.at(-1) ?? null,
           deliverLater: async (caller, text, notice) => {
-            const callId = this.callBroker.callAnsweredBy(runId, caller);
             const hostWakes = this.hostWakes;
-            if (callId !== null) {
-              await this.sendCallMessage(runId, node.id, callId, text);
-            } else if (hostWakes !== undefined) {
+            if (hostWakes !== undefined) {
               const wake = (): void => {
                 hostWakes.publish(
                   lateResultWake(

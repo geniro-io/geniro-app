@@ -143,6 +143,13 @@ export function standsAfterHandBack(
   );
 }
 
+/** What a script says once the call it handed back on has its answer. */
+export function settledLine(waiting: ScriptWaiting): string {
+  return waiting.card === null
+    ? `geniro.${waiting.tool} finished after the script stopped waiting`
+    : 'answered after the script stopped waiting';
+}
+
 /** What a waiting script says it is waiting for. */
 export function waitingLine(waiting: ScriptWaiting): string {
   return waiting.card === null
@@ -153,20 +160,26 @@ export function waitingLine(waiting: ScriptWaiting): string {
 export function scriptViewOf(pair: ToolPair): ScriptView {
   const text = resultTextOf(recordOf(pair.result?.payload)?.result);
   const answer = text === null ? null : readScriptAnswer(text);
+  const calls = (pair.scriptCalls ?? []).map(callViewOf);
   return {
-    status: statusOf(pair.result, answer),
+    status: statusOf(pair.result, answer, calls),
     code: codeOf(pair.call),
     description: descriptionOf(pair.call),
     durationMs: durationOf(pair.call, pair.result),
-    calls: (pair.scriptCalls ?? []).map(callViewOf),
+    calls,
     answer,
     text: answer === null ? text : null,
   };
 }
 
+/**
+ * A script that handed back while a call waited stops waiting once every call
+ * it made has its result: the late answer went to the agent on its own row.
+ */
 function statusOf(
   result: ChatItem | null,
   answer: ScriptAnswer | null,
+  calls: readonly ScriptCallView[],
 ): ScriptView['status'] {
   if (result === null) {
     return 'running';
@@ -175,7 +188,9 @@ function statusOf(
     return recordOf(result.payload)?.isError === true ? 'error' : 'done';
   }
   if (answer.error?.kind === 'waiting') {
-    return 'waiting';
+    return calls.length > 0 && calls.every((call) => call.state !== 'running')
+      ? 'done'
+      : 'waiting';
   }
   return answer.error === null ? 'done' : 'error';
 }

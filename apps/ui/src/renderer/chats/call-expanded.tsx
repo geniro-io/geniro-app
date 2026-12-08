@@ -81,6 +81,14 @@ function oneLine(text: string): string {
   return text.replace(/\s+/g, ' ').trim();
 }
 
+/**
+ * A command as a one-line step reads it: every absolute path cut to its last
+ * part, so steps that differ only after a long shared path still read apart.
+ */
+export function compactStepText(text: string): string {
+  return text.replace(/(?:~|\/)(?:[^\s'"`/]+\/)+([^\s'"`/]+)/g, '…/$1');
+}
+
 function firstLine(text: string): string {
   return (
     text
@@ -209,7 +217,7 @@ const CallStepLine = memo(function CallStepLine({
               <span className="text-muted-foreground">{step.tool}</span>
               {step.text === '' ? null : (
                 <span className="ml-[6px] font-mono text-[12px] text-foreground">
-                  {step.text}
+                  {compactStepText(step.text)}
                 </span>
               )}
             </>

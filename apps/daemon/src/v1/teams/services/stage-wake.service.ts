@@ -50,14 +50,26 @@ export class StageWakeService implements OnModuleInit {
     if (stage === undefined) {
       return;
     }
+    const interruptedAt = await this.stages.interruptedAt(runId);
     const here = (await this.stages.notesOf(runId)).filter(
-      (note) => note.stageId === stage.id && note.rev === progress.rev,
+      (note) =>
+        note.stageId === stage.id &&
+        note.rev === progress.rev &&
+        note.seq > interruptedAt,
     );
     if (here.some((note) => note.action === 'stalled')) {
       return;
     }
-    const nudged = here.some((note) => note.action === 'nudge');
+    const nudge = here.find((note) => note.action === 'nudge');
+    const nudged = nudge !== undefined;
     const leadId = await this.executor.currentLead(runId);
+    if (
+      nudge !== undefined &&
+      leadId !== null &&
+      (await this.stages.spokeSince(runId, leadId, nudge.seq))
+    ) {
+      return;
+    }
     if (leadId !== null && !nudged) {
       const text = `Stage ${stage.title} is still open: finish it with move_stage, skip it with a reason, or say what blocks it.`;
       if (
@@ -79,8 +91,8 @@ export class StageWakeService implements OnModuleInit {
       return;
     }
     const text = nudged
-      ? `Stage ${stage.title} is still open after a nudge, and the agents have stopped.`
-      : `Stage ${stage.title} is still open, and the agents have stopped.`;
+      ? `Stage ${stage.title} is still open: the lead was reminded and stopped without moving it or saying what blocks it. Move the stage yourself, or write to the lead.`
+      : `Stage ${stage.title} is still open and no agent is working on it. Move the stage yourself, or write to the team.`;
     if (
       !(await this.stages.note(runId, 'stalled', stage, progress.rev, text))
     ) {

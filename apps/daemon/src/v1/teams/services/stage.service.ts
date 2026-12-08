@@ -380,7 +380,9 @@ export class StageService implements OnModuleInit, OnModuleDestroy {
 
   async notesOf(
     runId: string,
-  ): Promise<{ action: 'nudge' | 'stalled'; stageId: string; rev: number }[]> {
+  ): Promise<
+    { action: 'nudge' | 'stalled'; stageId: string; rev: number; seq: number }[]
+  > {
     const rows = await this.itemDao.stageChangeRows(runId, this.em.fork());
     return rows.flatMap((row) => {
       const payload = readPayload(row.payload);
@@ -391,10 +393,41 @@ export class StageService implements OnModuleInit, OnModuleDestroy {
               action: payload.action,
               stageId: payload.stageId,
               rev: payload.rev,
+              seq: row.seq,
             },
           ]
         : [];
     });
+  }
+
+  /**
+   * The seq of the row a restart wrote when it cut the run off, or -1: a
+   * nudge or stall noted before it is no answer to the work after it.
+   */
+  async interruptedAt(runId: string): Promise<number> {
+    const [row] = await this.itemDao.newestRowsOfKinds(
+      runId,
+      ['error'],
+      1,
+      this.em.fork(),
+    );
+    return row !== undefined && readInterrupted(row.payload) ? row.seq : -1;
+  }
+
+  /** Whether the member wrote a message of its own after `seq`. */
+  async spokeSince(
+    runId: string,
+    memberId: string,
+    seq: number,
+  ): Promise<boolean> {
+    const row = await this.itemDao.latestOfKind(
+      runId,
+      'message',
+      undefined,
+      this.em.fork(),
+      [memberId],
+    );
+    return row !== null && row.seq > seq;
   }
 
   private async teamOf(run: Run, em: EntityManager): Promise<Team | null> {
@@ -603,4 +636,20 @@ function checkMove(
     );
   }
   return null;
+}
+
+function readInterrupted(payload: unknown): boolean {
+  let read: unknown = payload;
+  if (typeof payload === 'string') {
+    try {
+      read = JSON.parse(payload) as unknown;
+    } catch {
+      return false;
+    }
+  }
+  return (
+    typeof read === 'object' &&
+    read !== null &&
+    (read as { interrupted?: unknown }).interrupted === true
+  );
 }

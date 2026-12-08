@@ -1009,6 +1009,10 @@ export function useBoard(
   /**
    * Press Run: main makes the card's worktree and starts its agent there
    * (`GeniroApi.startTaskRun`), then the card is read back to show its run.
+   *
+   * The card moves to In progress the moment Run is pressed, as a drag moves
+   * it, and goes back if the start is refused while it still stands there —
+   * making the worktree takes seconds.
    */
   const runTask = useLatestCallback(
     async (taskId: string, prompt = ''): Promise<boolean> => {
@@ -1017,6 +1021,20 @@ export function useBoard(
         return false;
       }
       setStartingTaskId(taskId);
+      const takeBack = (): void => {
+        setTasks((current) =>
+          current.map((row) =>
+            row.id === taskId && row.status === 'in_progress'
+              ? { ...row, status: task.status }
+              : row,
+          ),
+        );
+      };
+      setTasks((current) =>
+        current.map((row) =>
+          row.id === taskId ? { ...row, status: 'in_progress' } : row,
+        ),
+      );
       try {
         const result = await window.geniro.startTaskRun({
           taskId,
@@ -1024,6 +1042,7 @@ export function useBoard(
           ...(prompt.trim() === '' ? {} : { prompt: prompt.trim() }),
         });
         if (!result.ok) {
+          takeBack();
           setError(result.error);
           return false;
         }
@@ -1033,10 +1052,15 @@ export function useBoard(
           return true;
         }
         setTasks((current) =>
-          current.map((row) => (row.id === taskId ? started : row)),
+          current.map((row) =>
+            row.id === taskId
+              ? withEditsInFlight(started, editsInFlight.current)
+              : row,
+          ),
         );
         return true;
       } catch (err: unknown) {
+        takeBack();
         setError(describeDaemonError(err));
         return false;
       } finally {

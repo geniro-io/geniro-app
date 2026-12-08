@@ -9,7 +9,8 @@ export function readTeamsInstructions(): string {
     'agents by CLI); with `slug` alone it answers that one team in full as JSON while it fits one answer, ' +
     'else its outline (every member, block and stage, each text replaced by its size); ' +
     'add `members` or `blocks` (ids) or `stages` to read those parts whole, each text written out between ' +
-    'markers naming its path, `search` (words) to find every paragraph that holds one under its path, or ' +
+    'markers naming its path, `search` (words) to find every paragraph that holds one under its path — ' +
+    "the team's texts, the instruction blocks of the projects that run it by default and its overlays alike — or " +
     '`full` for the whole team in pages; a long answer names the `offset` that goes on. ' +
     "An agent's config directory reads as a token, " +
     `"${CONFIG_DIR_TOKEN_PREFIX}…>": a change that keeps the token on an agent of the same CLI keeps that ` +

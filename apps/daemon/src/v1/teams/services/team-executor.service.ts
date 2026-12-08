@@ -242,6 +242,7 @@ import {
   processEndedCloseEvent,
   strandedDelegates,
 } from '../../agents/utils/open-delegates';
+import { OpenExecuteCalls } from '../../agents/utils/open-execute-calls';
 import {
   launchingCallOf,
   shellCloseEvent,
@@ -1316,7 +1317,7 @@ export class TeamExecutorService
   /** Each run's code-mode sinks, on the same terms. */
   private readonly codeModeDisposers = new Map<string, (() => void)[]>();
   /** Per `<runId>::<memberId>`: the `execute` calls that member has open, oldest first. */
-  private readonly openExecuteCalls = new Map<string, string[]>();
+  private readonly openExecuteCalls = new OpenExecuteCalls();
 
   /** Each run's browser sinks, on the same terms. */
   private readonly browserDisposers = new Map<string, (() => void)[]>();
@@ -3420,11 +3421,7 @@ export class TeamExecutorService
    */
   private disposeHostPublishers(runId: string): void {
     this.commandEndWakes?.forgetRun(runId);
-    for (const key of [...this.openExecuteCalls.keys()]) {
-      if (key.startsWith(`${runId}::`)) {
-        this.openExecuteCalls.delete(key);
-      }
-    }
+    this.openExecuteCalls.forget((key) => key.startsWith(`${runId}::`));
     this.poolChoices.delete(runId);
     this.connectorWarnings.delete(runId);
     for (const disposers of [
@@ -4271,8 +4268,8 @@ export class TeamExecutorService
             return row.seq;
           },
           announceAwaiting: () => this.announceAwaiting(runId),
-          openExecuteCall: () =>
-            this.openExecuteCalls.get(`${runId}::${node.id}`)?.at(-1) ?? null,
+          openExecuteCall: (_caller, code) =>
+            this.openExecuteCalls.claim(`${runId}::${node.id}`, code),
           deliverLater: async (caller, text, notice) => {
             const hostWakes = this.hostWakes;
             if (hostWakes !== undefined) {
@@ -4322,18 +4319,9 @@ export class TeamExecutorService
       event.parentToolUseId === undefined &&
       isHostExecuteCall(hostMcpServerName(runId), event.name)
     ) {
-      this.openExecuteCalls.set(key, [
-        ...(this.openExecuteCalls.get(key) ?? []),
-        event.id,
-      ]);
+      this.openExecuteCalls.open(key, event.id, event.input);
     } else if (event.type === 'tool_result') {
-      const open = this.openExecuteCalls.get(key);
-      if (open !== undefined) {
-        this.openExecuteCalls.set(
-          key,
-          open.filter((id) => id !== event.id),
-        );
-      }
+      this.openExecuteCalls.close(key, event.id);
     }
   }
 

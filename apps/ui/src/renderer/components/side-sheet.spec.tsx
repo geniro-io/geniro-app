@@ -325,6 +325,61 @@ describe('SideSheet', () => {
     expect(sub.querySelector('.truncate')).toBeNull();
   });
 
+  it('centres the back button and the actions on the title line, not on the title and its subline', () => {
+    vi.stubGlobal('matchMedia', (query: string) => ({
+      matches: query.includes('max-width'),
+      media: query,
+      addEventListener: () => undefined,
+      removeEventListener: () => undefined,
+    }));
+    try {
+      const page = render(
+        <SideSheet
+          open
+          onClose={() => {}}
+          title="Tess"
+          phoneBar={{ title: 'ATL-41', sub: 'In progress' }}
+          actions={<button type="button">More actions</button>}>
+          <p>body</p>
+        </SideSheet>,
+      );
+      const bar = page.querySelector('[data-slot="side-sheet-phone-bar"]')!;
+      const title = [...bar.querySelectorAll('span')].find(
+        (span) => span.textContent === 'ATL-41',
+      )!;
+      const lineOf = (el: Element | null | undefined): string =>
+        el?.parentElement?.className ?? '';
+
+      expect(bar.className).toContain('items-start');
+      expect(title.className).toContain('leading-[22px]');
+      expect(lineOf(bar.querySelector('button[aria-label="Back"]'))).toContain(
+        'h-[22px]',
+      );
+      const more = [...bar.querySelectorAll('button')].find(
+        (button) => button.textContent === 'More actions',
+      );
+      expect(lineOf(more)).toContain('h-[22px]');
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it('keeps a bar with no subline 52px tall and centred', () => {
+    const page = render(
+      <SideSheet
+        open
+        onClose={() => {}}
+        title="Tess"
+        phoneBar={{ title: 'Dev Team' }}>
+        <p>body</p>
+      </SideSheet>,
+    );
+    const bar = page.querySelector('[data-slot="side-sheet-phone-bar"]')!;
+
+    expect(bar.className).toContain('h-[52px]');
+    expect(bar.className).toContain('items-center');
+  });
+
   it('names a sheet whose title is a node by its label', () => {
     const el = render(
       <SideSheet

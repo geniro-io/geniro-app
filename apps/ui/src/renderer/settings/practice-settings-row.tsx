@@ -52,6 +52,14 @@ export function PracticeSettingsRow({
           {samples || finished ? 'Start again' : 'Start'}
         </Button>
       )}
+      {practice.practice.chipRemoved ? (
+        <Button
+          variant="secondary"
+          title="Put the practice chip back in the title bar"
+          onClick={() => practice.setChipRemoved(false)}>
+          Show the chip
+        </Button>
+      ) : null}
       {samples ? (
         <Button variant="secondary" onClick={removal.ask}>
           Remove sample items…

@@ -76,6 +76,15 @@ describe('HeldRunsDialog', () => {
     ).toBe('3 team runs were interrupted by a crash');
   });
 
+  it('says the app stopped unexpectedly, not that it crashed, when the cause is not known', () => {
+    renderDialog({
+      runs: [{ runId: 'run-a', title: 'Ship it', cause: 'unknown' }],
+    });
+    expect(
+      document.querySelector('[data-slot="dialog-title"]')?.textContent,
+    ).toBe('1 team run was interrupted when Geniro stopped unexpectedly');
+  });
+
   it('offers no corner ✕, so only its buttons close it', () => {
     renderDialog();
 

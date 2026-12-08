@@ -40,6 +40,111 @@ export const LocalImageLoaderContext = createContext<LocalImageLoader | null>(
   null,
 );
 
+/** A picture the open run has already read: its `data:` URL and its size. */
+export interface KnownImage {
+  url: string;
+  width: number;
+  height: number;
+}
+
+/**
+ * The pictures the open run has read, by the path the agent wrote, so a
+ * picture is drawn at its own size from its first frame rather than growing
+ * into it once its bytes land. Null outside a provider.
+ */
+export const KnownImageContext = createContext<
+  ((path: string) => KnownImage | null) | null
+>(null);
+
+const MARKDOWN_IMAGE = /!\[[^\]]*\]\(\s*(?:<([^>]+)>|([^)\s]+))/g;
+
+/** Every picture reference a markdown text makes (`![…](path)`), as written. */
+export function markdownImageRefs(text: string): string[] {
+  return [...text.matchAll(MARKDOWN_IMAGE)].map(
+    (match) => match[1] ?? match[2]!,
+  );
+}
+
+function bytesOf(dataUrl: string, count: number): Uint8Array | null {
+  const comma = dataUrl.indexOf(',');
+  if (!dataUrl.startsWith('data:') || comma < 0) {
+    return null;
+  }
+  const base64 = dataUrl.slice(comma + 1, comma + 1 + Math.ceil(count / 3) * 4);
+  try {
+    const head = atob(base64.slice(0, base64.length - (base64.length % 4)));
+    return Uint8Array.from(head, (char) => char.charCodeAt(0));
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * A picture's pixel size read from its header (PNG, GIF, WebP, JPEG), or null
+ * for anything else: enough to reserve its box before it is decoded.
+ */
+export function imageSizeOf(
+  dataUrl: string,
+): { width: number; height: number } | null {
+  const b = bytesOf(dataUrl, 64 * 1024);
+  if (b === null || b.length < 30) {
+    return null;
+  }
+  const u16be = (at: number): number => (b[at]! << 8) | b[at + 1]!;
+  const u16le = (at: number): number => b[at]! | (b[at + 1]! << 8);
+  const u32be = (at: number): number =>
+    ((b[at]! << 24) >>> 0) +
+    (b[at + 1]! << 16) +
+    (b[at + 2]! << 8) +
+    b[at + 3]!;
+  if (b[0] === 0x89 && b[1] === 0x50 && b[2] === 0x4e && b[3] === 0x47) {
+    return { width: u32be(16), height: u32be(20) };
+  }
+  if (b[0] === 0x47 && b[1] === 0x49 && b[2] === 0x46) {
+    return { width: u16le(6), height: u16le(8) };
+  }
+  if (b[0] === 0x52 && b[1] === 0x49 && b[8] === 0x57 && b[9] === 0x45) {
+    const chunk = String.fromCharCode(b[12]!, b[13]!, b[14]!, b[15]!);
+    if (chunk === 'VP8X') {
+      return {
+        width: 1 + (b[24]! | (b[25]! << 8) | (b[26]! << 16)),
+        height: 1 + (b[27]! | (b[28]! << 8) | (b[29]! << 16)),
+      };
+    }
+    if (chunk === 'VP8L') {
+      const bits = b[21]! | (b[22]! << 8) | (b[23]! << 16) | (b[24]! << 24);
+      return {
+        width: 1 + (bits & 0x3fff),
+        height: 1 + ((bits >> 14) & 0x3fff),
+      };
+    }
+    if (chunk === 'VP8 ') {
+      return { width: u16le(26) & 0x3fff, height: u16le(28) & 0x3fff };
+    }
+    return null;
+  }
+  if (b[0] === 0xff && b[1] === 0xd8) {
+    let at = 2;
+    while (at + 9 < b.length) {
+      if (b[at] !== 0xff) {
+        return null;
+      }
+      const marker = b[at + 1]!;
+      const isFrame =
+        marker >= 0xc0 &&
+        marker <= 0xcf &&
+        marker !== 0xc4 &&
+        marker !== 0xc8 &&
+        marker !== 0xcc;
+      if (isFrame) {
+        return { width: u16be(at + 7), height: u16be(at + 5) };
+      }
+      at += 2 + u16be(at + 2);
+    }
+  }
+  return null;
+}
+
 /**
  * Schemes the renderer will not fetch, and why, in the user's own words.
  *

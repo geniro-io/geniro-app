@@ -194,7 +194,8 @@ export class ChatHistoryService {
   /**
    * The newest words a callee wrote in one conversation, its continuations
    * included — with `steps`, its newest steps of any kind (its messages, its
-   * reasoning, its named tool calls, never their results, and its turn ends):
+   * reasoning, its named tool calls, never their results, its turn ends, and
+   * the messages a person sent it there, so a sent message stays in sight):
    * never a page of the conversation, and read per call and kind off the
    * `(runId, inCall, kind, seq)` index, so a long call is walked only as far as
    * `limit`. One row past `limit` says whether more exist.
@@ -213,11 +214,21 @@ export class ChatHistoryService {
     if (keys === undefined) {
       return { messages: [], hasOlder: false };
     }
-    const rows = await this.itemDao.newestRowsInCalls(runId, keys, {
-      ...(steps ? CALL_STEP_ROWS : CALL_MESSAGE_ROWS),
-      ownThread: true,
-      limit: limit + 1,
-    });
+    const [rows, sent] = await Promise.all([
+      this.itemDao.newestRowsInCalls(runId, keys, {
+        ...(steps ? CALL_STEP_ROWS : CALL_MESSAGE_ROWS),
+        ownThread: true,
+        limit: limit + 1,
+      }),
+      steps
+        ? this.itemDao.newestRowsInCalls(runId, keys, {
+            ...CALL_MESSAGE_ROWS,
+            userMessages: true,
+            limit: limit + 1,
+          })
+        : [],
+    ]);
+    rows.push(...sent);
     const newest = rows.sort((a, b) => a.seq - b.seq).slice(-(limit + 1));
     return {
       messages: servedRows(newest.slice(-limit).map(itemToWire)),

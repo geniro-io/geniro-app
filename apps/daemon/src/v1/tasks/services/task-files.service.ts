@@ -105,6 +105,7 @@ export class TaskFilesService {
     taskId: string,
     sources: readonly string[],
     allowedRoots: readonly string[],
+    names: ReadonlyMap<string, string> = new Map(),
   ): Promise<CardCopyOutcome> {
     const copied = new Map<string, string>();
     const refused: CardCopyRefusal[] = [];
@@ -113,7 +114,10 @@ export class TaskFilesService {
         continue;
       }
       try {
-        copied.set(source, await this.copyOne(taskId, source, allowedRoots));
+        copied.set(
+          source,
+          await this.copyOne(taskId, source, allowedRoots, names.get(source)),
+        );
       } catch (error) {
         if (!(error instanceof BaseException) && !isFileSystemError(error)) {
           throw error;
@@ -132,6 +136,7 @@ export class TaskFilesService {
     taskId: string,
     source: string,
     allowedRoots: readonly string[],
+    shownAs: string | undefined,
   ): Promise<string> {
     const store = this.requireStore();
     const held = (await this.tasks.get(taskId)).attachments;
@@ -139,13 +144,12 @@ export class TaskFilesService {
       return source;
     }
     const opened = store.open(source, allowedRoots);
+    const name = shownAs ?? opened.name;
     try {
       const reused = await store.sameCopy(
         taskId,
         opened,
-        held.filter(
-          (row) => row.name === opened.name && row.bytes === opened.size,
-        ),
+        held.filter((row) => row.name === name && row.bytes === opened.size),
       );
       if (reused !== null) {
         store.release(opened);
@@ -160,7 +164,7 @@ export class TaskFilesService {
     try {
       await this.bind(taskId, {
         id: randomUUID(),
-        name: opened.name,
+        name,
         path,
         bytes: opened.size,
       });

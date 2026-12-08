@@ -36,6 +36,11 @@ export interface CallQueueState {
   paused: boolean;
   /** The daemon's refusal that stopped the queue, until the next attempt. */
   error: string | null;
+  /**
+   * A text-only message the daemon refused for good, handed back to the field
+   * with the refusal, until the user sends or drops it.
+   */
+  returned: { text: string; reason: string } | null;
 }
 
 export const EMPTY_CALL_QUEUE: CallQueueState = {
@@ -43,6 +48,7 @@ export const EMPTY_CALL_QUEUE: CallQueueState = {
   inFlight: null,
   paused: false,
   error: null,
+  returned: null,
 };
 
 /**
@@ -74,6 +80,8 @@ export interface CallMessageQueues {
   remove: (target: CallTarget, id: string) => void;
   reorder: (target: CallTarget, id: string, overId: string) => void;
   togglePause: (target: CallTarget) => void;
+  /** The field has taken the returned message back, or the user dropped it. */
+  clearReturned: (target: CallTarget) => void;
 }
 
 const keyOf = ({ runId, blockId }: CallTarget): string =>
@@ -157,14 +165,24 @@ export function useCallMessageQueues(send: CallMessageSend): CallMessageQueues {
                 ? REFUSED_RETRY_MS[attempt]
                 : undefined;
             const reason = daemonErrorDetail(err) ?? String(err);
-            // Back at the front either way: undelivered, and the user's to
-            // edit or remove while it waits.
-            update(target, (s) => ({
-              ...s,
-              inFlight: null,
-              messages: [head, ...s.messages],
-              error: wait === undefined ? reason : null,
-            }));
+            const giveBack = wait === undefined && head.images.length === 0;
+            // Undelivered either way: a text refused for good goes back to the
+            // field; anything else back to the front, the user's to edit or
+            // remove while it waits.
+            update(target, (s) =>
+              giveBack
+                ? {
+                    ...s,
+                    inFlight: null,
+                    returned: { text: head.text, reason },
+                  }
+                : {
+                    ...s,
+                    inFlight: null,
+                    messages: [head, ...s.messages],
+                    error: wait === undefined ? reason : null,
+                  },
+            );
             if (wait === undefined) {
               return;
             }
@@ -270,6 +288,15 @@ export function useCallMessageQueues(send: CallMessageSend): CallMessageQueues {
     [update],
   );
 
+  const clearReturned = useLatestCallback(
+    (target: CallTarget) => {
+      update(target, (s) =>
+        s.returned === null ? s : { ...s, returned: null },
+      );
+    },
+    [update],
+  );
+
   // One identity per queue change, so a call block's context does not move
   // on every render of the screen that owns it.
   return useMemo(
@@ -282,7 +309,18 @@ export function useCallMessageQueues(send: CallMessageSend): CallMessageQueues {
       remove,
       reorder,
       togglePause,
+      clearReturned,
     }),
-    [queueOf, enqueue, drain, sendNow, edit, remove, reorder, togglePause],
+    [
+      queueOf,
+      enqueue,
+      drain,
+      sendNow,
+      edit,
+      remove,
+      reorder,
+      togglePause,
+      clearReturned,
+    ],
   );
 }

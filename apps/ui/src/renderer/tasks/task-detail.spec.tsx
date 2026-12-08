@@ -808,6 +808,63 @@ describe('status', () => {
     expect(statusTrigger(detail()).disabled).toBe(true);
   });
 
+  it('changes the status from the phone page, under the number, through a sheet that marks the current column', () => {
+    const real = window.matchMedia;
+    window.matchMedia = ((query: string) => ({
+      matches: query.includes('max-width'),
+      media: query,
+      addEventListener: () => undefined,
+      removeEventListener: () => undefined,
+    })) as unknown as typeof window.matchMedia;
+    const onMove = vi.fn();
+    try {
+      const el = withMove(onMove, { status: 'todo' as TaskDto['status'] });
+      const trigger = el.querySelector<HTMLButtonElement>(
+        '[data-slot="side-sheet-phone-sub"] [data-menu-trigger][aria-label="Status"]',
+      );
+      expect(trigger).not.toBeNull();
+      expect(el.querySelectorAll('[aria-label="Status"]')).toHaveLength(1);
+      // The chip's own 8px inset, taken back so its glyph starts under the number.
+      expect(
+        trigger!.closest('[data-slot="select-chip"]')?.parentElement?.className,
+      ).toContain('-ml-[8px]');
+
+      act(() => {
+        trigger!.click();
+      });
+      const options = [...document.body.querySelectorAll('[role="option"]')];
+      expect(
+        options
+          .find((node) => node.textContent === 'To do')
+          ?.getAttribute('aria-selected'),
+      ).toBe('true');
+      act(() => {
+        (
+          options.find((node) => node.textContent === 'Done') as HTMLElement
+        ).click();
+      });
+
+      expect(onMove).toHaveBeenCalledTimes(1);
+      expect(onMove).toHaveBeenCalledWith('done');
+    } finally {
+      window.matchMedia = real;
+    }
+  });
+
+  it('draws the status picker once, in the header beside the panel, and only as a word in the phone bar', () => {
+    const el = withMove(vi.fn(), { status: 'todo' as TaskDto['status'] });
+
+    expect(el.querySelectorAll('[aria-label="Status"]')).toHaveLength(1);
+    expect(
+      el.querySelector(
+        '[data-slot="side-sheet-phone-sub"] [aria-label="Status"]',
+      ),
+    ).toBeNull();
+    expect(
+      el.querySelector('[data-slot="side-sheet-phone-sub"]')?.textContent,
+    ).toBe('To do');
+  });
+
   describe('the Agent row', () => {
     const agentTrigger = (el: HTMLElement): HTMLButtonElement =>
       el.querySelector<HTMLButtonElement>(
@@ -896,24 +953,63 @@ describe('status', () => {
     });
   });
 
-  // REPORTED as "first we should see parameters, and then only description".
-  // Asserted on DOCUMENT ORDER rather than on geometry, which jsdom does not
-  // compute — and document order is what the reading order actually is.
-  it('puts the description above the properties, as the card reads', () => {
-    // REPORTED as "first we should see parameters, and then only description",
-    // which the reference reverses: the description leads, then the properties
-    // a reader opens the panel to change. Asserted on DOCUMENT ORDER, which is
-    // the reading order jsdom can show.
-    const el = detailWith({ projectFolder: '/repo' });
+  // REPORTED as "first we should see card settings like priority, agent,
+  // labels … then only at last description". Asserted on DOCUMENT ORDER rather
+  // than on geometry, which jsdom does not compute — document order is what
+  // the reading order actually is.
+  it.each([
+    ['empty', {}],
+    [
+      'long',
+      {
+        description: 'A long description, read after the properties. '.repeat(
+          20,
+        ),
+      },
+    ],
+  ])(
+    'puts the properties above the description when it is %s',
+    (_label, over) => {
+      const el = detailWith({ projectFolder: '/repo', task: over });
 
-    const description = el.querySelector(
-      'button[aria-label="Edit description"]',
-    )!;
-    const priority = el.querySelector('[aria-label="Priority"]')!;
-    expect(
-      description.compareDocumentPosition(priority) &
-        Node.DOCUMENT_POSITION_FOLLOWING,
-    ).toBeTruthy();
+      const priority = el.querySelector('[aria-label="Priority"]')!;
+      const description = el.querySelector(
+        '[data-slot="task-description"], button[aria-label="Edit description"]',
+      )!;
+      expect(
+        priority.compareDocumentPosition(description) &
+          Node.DOCUMENT_POSITION_FOLLOWING,
+      ).toBeTruthy();
+    },
+  );
+
+  it('puts the properties above the description at phone width too', () => {
+    const real = window.matchMedia;
+    window.matchMedia = ((query: string) => ({
+      matches: query.includes('max-width'),
+      media: query,
+      addEventListener: () => undefined,
+      removeEventListener: () => undefined,
+    })) as unknown as typeof window.matchMedia;
+    try {
+      const el = detailWith({
+        projectFolder: '/repo',
+        task: {
+          description: 'A long description, read after the properties. '.repeat(
+            20,
+          ),
+        },
+      });
+
+      const priority = el.querySelector('[aria-label="Priority"]')!;
+      const description = el.querySelector('[data-slot="task-description"]')!;
+      expect(
+        priority.compareDocumentPosition(description) &
+          Node.DOCUMENT_POSITION_FOLLOWING,
+      ).toBeTruthy();
+    } finally {
+      window.matchMedia = real;
+    }
   });
 
   // REPORTED as the Folder row breaking onto a second line. A wrapping flex
@@ -1405,7 +1501,7 @@ describe('TaskDetail — where things live', () => {
       (node) => node.textContent,
     );
 
-    expect(captions).toEqual(['Description', 'Runs as']);
+    expect(captions).toEqual(['Runs as', 'Description']);
   });
 });
 
@@ -1869,16 +1965,17 @@ describe('TaskDetail — a property name beside a stacked value', () => {
     );
   };
 
-  it('aligns the Files name to the FIRST row, not to the middle', () => {
-    const el = detail({});
-    const row = rowFor(el, 'Files');
+  it.each(['Files', 'Blocked by'])(
+    'centres the %s name on its FIRST line, one control tall',
+    (name) => {
+      const row = rowFor(detail({}), name);
 
-    expect(row?.className).toContain('items-start');
-    // The name takes a box of the panel's own row height, which is what the
-    // list's first row also takes — so the two line up by construction rather
-    // than by an offset somebody has to re-tune.
-    expect(row?.firstElementChild?.className).toContain('min-h-[22px]');
-  });
+      // Every first line there is a control: Attach, a file, + Blocked by or a
+      // blocker with its ✕ — so a control-tall box centres the name on it.
+      expect(row?.className).toContain('items-start');
+      expect(row?.firstElementChild?.className).toContain('h-control');
+    },
+  );
 
   it('leaves a one-line row CENTRED, which is right for it', () => {
     // Labels reflows within a line box the name is centred in the same 32px

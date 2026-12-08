@@ -33,9 +33,47 @@ const ROW_BUTTON_CLASS =
 
 const CELL_CLASS: Record<SlotCell, string> = {
   busy: 'bg-info',
+  idle: 'bg-hint',
   free: 'bg-accent',
   over: 'bg-attention',
 };
+
+const KEPT_LEGEND: readonly { cell: SlotCell; label: string }[] = [
+  { cell: 'busy', label: 'working' },
+  { cell: 'idle', label: 'idle' },
+  { cell: 'over', label: 'idle past the limit' },
+];
+
+/** What each colour of the kept agents' bar counts, for the colours it shows. */
+function KeptLegend({
+  cells,
+}: {
+  cells: readonly SlotCell[];
+}): React.JSX.Element | null {
+  const shown = KEPT_LEGEND.filter((entry) => cells.includes(entry.cell));
+  if (shown.length === 0) {
+    return null;
+  }
+  return (
+    <Row
+      gap={3}
+      data-slot="kept-legend"
+      className="px-[6px] text-[11px] text-hint">
+      {shown.map((entry) => (
+        <Row key={entry.cell} gap={1}>
+          <span
+            aria-hidden="true"
+            className={cn(
+              'size-[6px] shrink-0 rounded-full',
+              CELL_CLASS[entry.cell],
+            )}
+          />
+          <span>{entry.label}</span>
+        </Row>
+      ))}
+    </Row>
+  );
+}
 
 /** A row of cells, one per slot; decorative, since the figures beside it carry the numbers. */
 function SlotMeter({
@@ -349,17 +387,15 @@ function KeptBlock({
           Kept agents
         </RowText>
         <span className="ml-auto shrink-0 text-[11px] text-muted-foreground tabular-nums">
-          <span
-            className={cn(
-              'font-semibold text-foreground',
-              kept.over && 'text-attention',
-            )}>
-            {kept.sessions}
+          <span className="font-semibold text-foreground">{kept.sessions}</span>
+          {` kept · ${kept.working} working · `}
+          <span className={cn(kept.over && 'text-attention')}>
+            {`${kept.idle} idle`}
           </span>
-          {` of ${kept.limit}${kept.automatic ? ' · auto' : ''} · ${kept.working} working`}
         </span>
       </Row>
       <SlotMeter cells={kept.cells} />
+      <KeptLegend cells={kept.cells} />
       {kept.rows.length === 0 ? null : (
         <ul
           aria-label="Kept agents"
@@ -382,9 +418,11 @@ function KeptBlock({
         noun="threads"
       />
       <p className="m-0 px-[6px] text-[11px] text-hint">
-        {kept.over
-          ? 'Over the limit: nothing waits, but the idle agent used longest ago closes first.'
-          : 'Nothing waits for this limit: past it, the idle agent used longest ago closes first.'}
+        {`${
+          kept.over
+            ? `${kept.idlePastLimit} idle past the limit of ${kept.limit}${kept.automatic ? ' (automatic)' : ''}: the idle agent used longest ago closes first.`
+            : `Up to ${kept.limit} kept${kept.automatic ? ' (automatic)' : ''}: past it, the idle agent used longest ago closes first.`
+        } Working agents never close, and nothing waits for this limit.`}
       </p>
     </div>
   );

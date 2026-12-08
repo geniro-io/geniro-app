@@ -710,6 +710,79 @@ describe('WorkRow', () => {
     ).toBeTruthy();
   });
 
+  it('sets the state right after the figures, reserving no width for it', () => {
+    renderRow({ figures: <span>1m 02s</span>, state: <span>done</span> });
+
+    const figures = slot('work-row-figures')!;
+    const state = figures.nextElementSibling!;
+    expect(state.textContent).toBe('done');
+    expect(state.className).not.toContain('min-w-');
+  });
+
+  it('opens a folded row from a press on its figures or its state, not only its title', () => {
+    const onToggle = vi.fn();
+    renderRow({
+      figures: <span data-slot="probe-figures">1m 02s</span>,
+      state: <span data-slot="probe-state">done</span>,
+      fold: {
+        toggleLabel: 'Show the call',
+        open: false,
+        onToggle,
+        onCollapse: vi.fn(),
+        rootRef: { current: null },
+      },
+    });
+
+    slot('probe-figures')!.dispatchEvent(
+      new MouseEvent('click', { bubbles: true }),
+    );
+    slot('probe-state')!.dispatchEvent(
+      new MouseEvent('click', { bubbles: true }),
+    );
+    expect(onToggle).toHaveBeenCalledTimes(2);
+  });
+
+  it('opens a folded row once from a press on its toggle', () => {
+    const onToggle = vi.fn();
+    renderRow({
+      fold: {
+        toggleLabel: 'Show the call',
+        open: false,
+        onToggle,
+        onCollapse: vi.fn(),
+        rootRef: { current: null },
+      },
+    });
+
+    toggle()!.click();
+    expect(onToggle).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps a control of the header to its own press, without opening the row', () => {
+    const onToggle = vi.fn();
+    const onPress = vi.fn();
+    renderRow({
+      figures: (
+        <button type="button" data-slot="probe-control" onClick={onPress}>
+          3 tasks
+        </button>
+      ),
+      fold: {
+        toggleLabel: 'Show the call',
+        open: false,
+        onToggle,
+        onCollapse: vi.fn(),
+        rootRef: { current: null },
+      },
+    });
+
+    slot('probe-control')!.dispatchEvent(
+      new MouseEvent('click', { bubbles: true }),
+    );
+    expect(onPress).toHaveBeenCalledTimes(1);
+    expect(onToggle).not.toHaveBeenCalled();
+  });
+
   it('draws no line break and no figures slot without figures or chips', () => {
     renderRow({});
 

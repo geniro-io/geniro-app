@@ -220,6 +220,9 @@ export function lendSink(codeMode: CodeModeBroker, options: SinkOptions = {}) {
   const deliverLater = vi.fn((_caller: string, _text: string) =>
     Promise.resolve(),
   );
+  const openExecuteCall = vi.fn(
+    (_caller: string, _code: string): string | null => EXECUTE_CALL,
+  );
   let seq = 0;
   const sink: CodeModeSink = {
     toolCallDeadlineMs: () => options.toolCallDeadlineMs ?? null,
@@ -231,12 +234,12 @@ export function lendSink(codeMode: CodeModeBroker, options: SinkOptions = {}) {
       return Promise.resolve(seq);
     },
     announceAwaiting: () => {},
-    openExecuteCall: () => EXECUTE_CALL,
+    openExecuteCall,
     deliverLater,
     folder: () => options.folder ?? null,
   };
   codeMode.register(RUN_ID, MEMBER_ID, sink);
-  return { rows, deliverLater };
+  return { rows, deliverLater, openExecuteCall };
 }
 
 /** Read until `read` finds something, for a row a script writes after its call returned. */

@@ -56,6 +56,18 @@ const byLabel = (el: HTMLElement, label: string): HTMLElement | null =>
  * and are written to disk) already worked.
  */
 describe('TaskAttachments', () => {
+  it('draws a file one control tall, the height of Attach beside it and of the row name’s box', () => {
+    const el = render({ files: [file()], onAttach: () => {} });
+
+    expect(
+      el.querySelector('[data-slot="task-attachment"]')?.className,
+    ).toContain('h-control');
+    expect(
+      [...el.querySelectorAll('button')].find((b) => b.textContent === 'Attach')
+        ?.className,
+    ).toContain('h-control');
+  });
+
   it('lists a file by name, its size on the name’s tooltip', () => {
     const el = render({ files: [file()] });
 

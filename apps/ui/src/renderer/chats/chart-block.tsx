@@ -237,7 +237,8 @@ export function ChartCard({
                       dataKey={seriesKey(index)}
                       name={series.name}
                       fill={categoryToken(index)}
-                      radius={4}>
+                      radius={4}
+                      isAnimationActive={false}>
                       {chart.series.length === 1 && rows.length > 1
                         ? rows.map((row, position) => (
                             <Cell
@@ -270,6 +271,7 @@ export function ChartCard({
                       // total. Overlaid areas would hide the smaller series
                       // behind the larger and say nothing the lines do not.
                       stackId="total"
+                      isAnimationActive={false}
                       stroke={categoryToken(index)}
                       fill={categoryToken(index)}
                       fillOpacity={0.25}
@@ -296,6 +298,7 @@ export function ChartCard({
                       stroke={categoryToken(index)}
                       strokeWidth={2}
                       strokeDasharray={dashOf(index)}
+                      isAnimationActive={false}
                       // Left false so a gap READS as a gap. Joining across it
                       // would draw a straight segment through points nobody
                       // measured, which is a claim the agent never made.

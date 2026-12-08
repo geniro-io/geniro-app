@@ -9,10 +9,10 @@ import {
 } from './mcp-add-dialog';
 import type { AddPluginServer } from './mcp-plugin-list';
 import {
-  listedServerCount,
   McpListingActions,
   McpSection,
   type MemberRegistryGroup,
+  memberServers,
 } from './mcp-section';
 import { Button } from './ui/button';
 import { chipVariants } from './ui/chip';
@@ -135,7 +135,7 @@ export function McpDialogButton({
   header?: React.ReactNode;
   className?: string;
 }): React.JSX.Element {
-  const count = listedServerCount(listing, registry) ?? 0;
+  const count = memberServers(listing, registry)?.length ?? 0;
   // The Add dialog opens OVER this one rather than replacing it: closing it
   // lands the reader back on the listing, which is where a new server shows.
   const [changeMode, setChangeMode] = useState<McpChangeMode | null>(null);

@@ -29,8 +29,11 @@ export interface CodeModeSink {
   ): Promise<number>;
   /** Re-read the run's "waiting for you" badge after a card was raised or answered. */
   announceAwaiting(): void;
-  /** The id of the `execute` call this caller has open, as its transcript row names it — null when none is. */
-  openExecuteCall(caller: string): string | null;
+  /**
+   * The id of the `execute` call this caller has open that sent `code`, as its
+   * transcript row names it, claimed for this script — null when none is.
+   */
+  openExecuteCall(caller: string, code: string): string | null;
   /**
    * Hand the agent `text` as its next turn — a call it stopped waiting for has
    * finished — opening that turn with a geniro row saying `notice`, never a

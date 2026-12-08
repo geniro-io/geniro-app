@@ -77,7 +77,11 @@ export class SessionContextDelivery {
     private readonly compose: (input: AgentTurnInput) => string,
   ) {}
 
-  /** The turn's prompt with the block it still owes, and the block itself. */
+  /**
+   * The turn's prompt and the block it still owes, apart: the adapter sends the
+   * block beside the user's words, never inside them, so a CLI's prompt hooks
+   * read the user's words alone.
+   */
   opening(input: AgentTurnInput): { prompt: string; context: string | null } {
     if (!carriesSessionContext(input)) {
       return { prompt: input.prompt, context: null };
@@ -86,7 +90,7 @@ export class SessionContextDelivery {
     if (context === '' || context === this.held) {
       return { prompt: input.prompt, context: null };
     }
-    return { prompt: wrapHostContext(input.prompt, context), context };
+    return { prompt: input.prompt, context };
   }
 
   /** The block reached the CLI with a turn's prompt. */

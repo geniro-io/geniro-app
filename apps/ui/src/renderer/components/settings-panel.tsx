@@ -111,7 +111,7 @@ const settingsPanelRow = cva(
   },
 );
 
-const settingsPanelHeading = cva('flex min-w-0 flex-col gap-[2px]', {
+const settingsPanelHeading = cva('flex min-w-min flex-col gap-[2px]', {
   variants: {
     layout: { inline: 'flex-1', choice: 'flex-1 max-sm:flex-none', block: '' },
   },
@@ -123,7 +123,7 @@ const settingsPanelControl = cva(
   {
     variants: {
       layout: {
-        inline: 'shrink-0 justify-end',
+        inline: 'min-w-0 justify-end',
         choice: 'shrink-0 justify-end max-sm:justify-start',
         block: 'w-full flex-col items-stretch',
       },

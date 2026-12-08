@@ -107,7 +107,7 @@ export function PropertyRow({
       <span
         className={cn(
           'w-[112px] shrink-0 text-[12.5px] text-muted-foreground',
-          stacked && 'flex min-h-[22px] items-center',
+          stacked && 'flex h-control items-center',
         )}>
         {name}
       </span>

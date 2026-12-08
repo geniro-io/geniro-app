@@ -5,10 +5,14 @@ import { Button } from '../components/ui/button';
 import { Checkbox } from '../components/ui/checkbox';
 import { Dialog } from '../components/ui/dialog';
 
-function titleFor(count: number): string {
+function titleFor(runs: readonly HeldRun[]): string {
+  const count = runs.length;
+  const how = runs.every((run) => run.cause === 'crash')
+    ? 'by a crash'
+    : 'when Geniro stopped unexpectedly';
   return count === 1
-    ? '1 team run was interrupted by a crash'
-    : `${count} team runs were interrupted by a crash`;
+    ? `1 team run was interrupted ${how}`
+    : `${count} team runs were interrupted ${how}`;
 }
 
 export function HeldRunsDialog({
@@ -31,7 +35,7 @@ export function HeldRunsDialog({
       onClose={() => undefined}
       dismissible={false}
       initialFocus={continueAllRef}
-      title={titleFor(runs.length)}>
+      title={titleFor(runs)}>
       <HeldRunsChoice
         continueAllRef={continueAllRef}
         runs={runs}

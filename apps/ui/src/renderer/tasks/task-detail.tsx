@@ -401,6 +401,9 @@ export function TaskDetail({
     </>
   );
 
+  const statusPicker = (
+    <TaskStatusPicker value={task.status} onChange={onMove} />
+  );
   const topBar = (
     <>
       {identifier === null ? null : (
@@ -408,7 +411,7 @@ export function TaskDetail({
           {identifier}
         </span>
       )}
-      <TaskStatusPicker value={task.status} onChange={onMove} />
+      {phone ? null : statusPicker}
     </>
   );
 
@@ -674,30 +677,6 @@ export function TaskDetail({
 
   const taskTab = (
     <>
-      {phone ? (
-        description
-      ) : (
-        <PanelSection
-          name="Description"
-          aside={
-            editingBody || !task.description ? null : (
-              <Button
-                variant="ghost"
-                size="sm"
-                aria-label="Edit description"
-                className="shrink-0 px-[6px] text-[12px] text-hint"
-                onClick={() => {
-                  startEditing(null);
-                }}>
-                <Pencil className="size-[14px]" aria-hidden />
-                Edit
-              </Button>
-            )
-          }>
-          {description}
-        </PanelSection>
-      )}
-
       <PropertyGroup>
         <TaskBasicRows
           value={task}
@@ -749,6 +728,30 @@ export function TaskDetail({
           <p className="py-[8px] text-[12px] text-hint">{reason}</p>
         )}
       </PropertyGroup>
+
+      {phone ? (
+        description
+      ) : (
+        <PanelSection
+          name="Description"
+          aside={
+            editingBody || !task.description ? null : (
+              <Button
+                variant="ghost"
+                size="sm"
+                aria-label="Edit description"
+                className="shrink-0 px-[6px] text-[12px] text-hint"
+                onClick={() => {
+                  startEditing(null);
+                }}>
+                <Pencil className="size-[14px]" aria-hidden />
+                Edit
+              </Button>
+            )
+          }>
+          {description}
+        </PanelSection>
+      )}
     </>
   );
 
@@ -956,7 +959,14 @@ export function TaskDetail({
             </div>
           )
         }
-        phoneBar={{ title: identifier ?? task.title, sub: statusLabel }}>
+        phoneBar={{
+          title: identifier ?? task.title,
+          sub: phone ? (
+            <span className="-ml-[8px] inline-flex">{statusPicker}</span>
+          ) : (
+            statusLabel
+          ),
+        }}>
         {content}
       </SideSheet>
       {deleteConfirm}

@@ -1,3 +1,5 @@
+import { extname } from 'node:path';
+
 import { EntityManager } from '@mikro-orm/sqlite';
 import {
   Injectable,
@@ -13,8 +15,10 @@ import {
   leadWithCall,
 } from '../../../utils/tool-arg-synonyms';
 import type { ChatApprovalMode } from '../../agents/chat.types';
+import { ItemDao } from '../../agents/dao/item.dao';
 import { RunDao } from '../../agents/dao/run.dao';
 import { RunGroupDao } from '../../agents/dao/run-group.dao';
+import { AttachmentStoreService } from '../../agents/services/attachment-store.service';
 import { ResourceCardBroker } from '../../agents/services/resource-card.broker';
 import {
   isOutsideFoldersCode,
@@ -64,6 +68,7 @@ import {
   boardToolArgs,
 } from '../utils/board-tools';
 import { cardFileRoots } from '../utils/card-file-roots';
+import { toExistingLabels } from '../utils/label-match';
 import {
   MAX_REPORT_IMAGES,
   reportImagePaths,
@@ -120,6 +125,9 @@ class BoardAnswer extends Error {
 
 const INVALID_PREFIX = 'INVALID_ARGS: ';
 
+/** A `files` entry naming a picture a person sent into the conversation. */
+const PASTED_REF = /^pasted:([1-9]\d?)$/;
+
 const invalid = (reason: string): BoardAnswer =>
   new BoardAnswer(`${INVALID_PREFIX}${reason}`, true);
 
@@ -160,6 +168,8 @@ export class TaskBoardToolService implements OnModuleInit, OnModuleDestroy {
     private readonly resources: ResourceCardBroker,
     private readonly groupDao: RunGroupDao,
     private readonly labelInstructions: LabelInstructionDao,
+    private readonly itemDao?: ItemDao,
+    private readonly attachments?: AttachmentStoreService,
   ) {}
 
   onModuleInit(): void {
@@ -510,6 +520,7 @@ export class TaskBoardToolService implements OnModuleInit, OnModuleDestroy {
         em,
       );
     }
+    const taken = await this.reuseLabels(fields, em);
     refuseLongBrief(fields.description);
     const parsed = createTaskSchema.safeParse({
       ...fields,
@@ -548,6 +559,7 @@ export class TaskBoardToolService implements OnModuleInit, OnModuleDestroy {
     if (copies !== null) {
       notes.push(...copyNotes(copies, 'file'));
     }
+    notes.push(...takenLabelNotes(taken));
     notes.push(runTargetNote(created, project));
     notes.push(...startNotes(project, created.status));
     return withJson(notes.join(' '), view);
@@ -574,6 +586,7 @@ export class TaskBoardToolService implements OnModuleInit, OnModuleDestroy {
         em,
       );
     }
+    const taken = await this.reuseLabels(fields, em);
     let patch: z.infer<typeof updateTaskSchema> | null = null;
     if (Object.keys(fields).length > 0) {
       refuseLongBrief(fields.description);
@@ -735,6 +748,7 @@ export class TaskBoardToolService implements OnModuleInit, OnModuleDestroy {
       done.push(`it was already in \`${status}\``);
     }
     const lead = `Updated ${label}: ${done.join('; ')}`;
+    notes.push(...takenLabelNotes(taken));
     notes.push(...startNotes(project, moved?.status ?? task.status));
     const view = await this.cardView(task.id, em, own);
     return withJson([`${lead}.`, ...notes].join(' '), view);
@@ -1061,6 +1075,69 @@ export class TaskBoardToolService implements OnModuleInit, OnModuleDestroy {
    * were before the call. A refusal for a path under `folderSetNow`, the folder
    * this same call gives the card, says that folder counts from the next call.
    */
+  /**
+   * Write each label an agent asked for that matches one on the board as that
+   * label, in place in `fields`, and say which were taken.
+   */
+  private async reuseLabels(
+    fields: Record<string, unknown>,
+    em: EntityManager,
+  ): Promise<{ asked: string; existing: string }[]> {
+    if (
+      !Array.isArray(fields.labels) ||
+      !fields.labels.every((label) => typeof label === 'string')
+    ) {
+      return [];
+    }
+    const inUse = new Map<string, number>();
+    for (const task of await this.taskDao.listBoardFacts(em)) {
+      for (const label of parseLabels(task.labels)) {
+        inUse.set(label, (inUse.get(label) ?? 0) + 1);
+      }
+    }
+    const { labels, taken } = toExistingLabels(fields.labels, inUse);
+    fields.labels = labels;
+    return taken;
+  }
+
+  /**
+   * `pasted:N` read as the Nth newest picture a person sent into this
+   * conversation (`pasted:1` the newest), as its stored path: an agent is
+   * handed the picture, never where it lies. Each is shown on the card as
+   * `pasted-image`, numbered when the call names several.
+   */
+  private async withPastedPaths(
+    runId: string,
+    sources: readonly string[],
+    em: EntityManager,
+  ): Promise<{ paths: string[]; names: Map<string, string> }> {
+    const wanted = sources.map((source) => PASTED_REF.exec(source));
+    const names = new Map<string, string>();
+    if (
+      wanted.every((match) => match === null) ||
+      this.itemDao === undefined ||
+      this.attachments === undefined
+    ) {
+      return { paths: [...sources], names };
+    }
+    const most = Math.max(...wanted.map((match) => Number(match?.[1] ?? 0)));
+    const ids = await this.itemDao.pastedImageIds(runId, most, em);
+    const paths = sources.map((source, at) => {
+      const id = ids[Number(wanted[at]?.[1] ?? 0) - 1];
+      return wanted[at] === null || id === undefined
+        ? source
+        : this.attachments!.pathOf(runId, id);
+    });
+    const pasted = [
+      ...new Set(paths.filter((path, at) => path !== sources[at])),
+    ];
+    pasted.forEach((path, at) => {
+      const number = pasted.length === 1 ? '' : `-${at + 1}`;
+      names.set(path, `pasted-image${number}${extname(path)}`);
+    });
+    return { paths, names };
+  }
+
   private async copyFiles(
     runId: string,
     em: EntityManager,
@@ -1070,8 +1147,18 @@ export class TaskBoardToolService implements OnModuleInit, OnModuleDestroy {
     folderSetNow: string | null,
   ): Promise<CardCopyOutcome & { roots: readonly string[] }> {
     const run = await this.runDao.getById(runId, em);
-    const roots = cardFileRoots(run?.cwd ?? null, project.folder, card);
-    const outcome = await this.files.copyOnto(card.id, sources, roots);
+    const pasted = this.attachments?.folderOf(runId) ?? null;
+    const roots = [
+      ...cardFileRoots(run?.cwd ?? null, project.folder, card),
+      ...(pasted === null ? [] : [pasted]),
+    ];
+    const named = await this.withPastedPaths(runId, sources, em);
+    const outcome = await this.files.copyOnto(
+      card.id,
+      named.paths,
+      roots,
+      named.names,
+    );
     return {
       copied: outcome.copied,
       refused: outcome.refused.map((refusal) =>
@@ -1414,4 +1501,13 @@ function emptyCounts(): Record<TaskStatus, number> {
 
 function withJson(lead: string, value: unknown): string {
   return `${lead}\n\n${JSON.stringify(value, null, 2)}`;
+}
+
+function takenLabelNotes(
+  taken: readonly { asked: string; existing: string }[],
+): string[] {
+  return taken.map(
+    ({ asked, existing }) =>
+      `Used the board's existing label "${existing}" for "${asked}".`,
+  );
 }

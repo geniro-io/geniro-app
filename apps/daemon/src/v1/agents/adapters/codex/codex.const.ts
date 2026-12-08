@@ -661,3 +661,11 @@ export const CODEX_THREAD_FACTS_MAX = 256;
 
 /** `<userData>/` throwaway workspaces of codex's probes. */
 export const CODEX_PROBE_DIR_NAME = 'codex-probe';
+
+/**
+ * The `codexErrorInfo` of a turn whose model codex could not run, measured on
+ * 0.174.0 with a ChatGPT sign-in and `model = "gpt-6.1-sol"` in config.toml:
+ * "The 'gpt-6.1-sol' model is not supported when using Codex with a ChatGPT
+ * account."
+ */
+export const CODEX_MODEL_NOT_FOUND_ERROR = 'modelNotFound';

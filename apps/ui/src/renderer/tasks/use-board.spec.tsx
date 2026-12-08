@@ -760,6 +760,45 @@ describe('useBoard', () => {
 
     expect(started).toBe(false);
     expect(board.current.error).toBe('no agent or team');
+    expect(board.current.tasks.find((row) => row.id === 't1')?.status).toBe(
+      'todo',
+    );
+  });
+
+  it('moves the card to In progress the moment Run is pressed, before main answers', async () => {
+    window.geniro = createPreloadStub();
+    let answer: (value: { ok: true }) => void = () => undefined;
+    window.geniro.startTaskRun = vi.fn(
+      () =>
+        new Promise<{ ok: true }>((resolve) => {
+          answer = resolve;
+        }),
+    );
+    const { apis } = stubApis();
+    Object.assign(apis.tasks, {
+      readTask: vi
+        .fn()
+        .mockResolvedValue(task({ status: 'in_progress', runId: 'run-1' })),
+    });
+    const board = await mount(apis);
+
+    let run: Promise<boolean> = Promise.resolve(false);
+    act(() => {
+      run = board.current.runTask('t1');
+    });
+
+    expect(board.current.tasks.find((row) => row.id === 't1')?.status).toBe(
+      'in_progress',
+    );
+    expect(board.current.startingTaskId).toBe('t1');
+    await act(async () => {
+      answer({ ok: true });
+      await run;
+    });
+    expect(board.current.tasks.find((row) => row.id === 't1')).toMatchObject({
+      status: 'in_progress',
+      runId: 'run-1',
+    });
   });
 
   it('keeps the card, and says why, when the delete is refused', async () => {

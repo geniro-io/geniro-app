@@ -8,6 +8,7 @@ import { Button } from '../components/ui/button';
 import { Dialog } from '../components/ui/dialog';
 import { Tag } from '../components/ui/tag';
 import { cn } from '../components/ui/utils';
+import { useLatestCallback } from '../components/use-latest-callback';
 import { ATTENTION_GROUP_LOOK } from './attention-kinds';
 import {
   type AttentionCard,
@@ -218,6 +219,24 @@ export function AttentionGallery({
     }
   };
 
+  const recentre = useLatestCallback((): void => {
+    bring(shownKey, false);
+  }, []);
+  useEffect(() => {
+    if (!open) {
+      return undefined;
+    }
+    let width = window.innerWidth;
+    const onResize = (): void => {
+      if (window.innerWidth !== width) {
+        width = window.innerWidth;
+        recentre();
+      }
+    };
+    window.addEventListener('resize', onResize);
+    return () => window.removeEventListener('resize', onResize);
+  }, [open, recentre]);
+
   useEffect(() => {
     if (!open) {
       return undefined;
@@ -234,8 +253,8 @@ export function AttentionGallery({
     if (open) {
       bring(shownKey, false);
     }
-    // Re-centred whenever the cards change, so an arrival never moves the card in view.
-  }, [open, keysKey, shownKey]);
+    // Re-centred whenever the cards or the layout change, so neither moves the card in view.
+  }, [open, keysKey, shownKey, phone]);
 
   const keepFocus = (next: number): void => {
     const region = regionRef.current;

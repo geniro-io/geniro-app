@@ -203,6 +203,12 @@ describe('ManagerDock', () => {
     expect(drawn.hosted?.commandCenterManager).toBe(true);
   });
 
+  it('leaves the conversation’s title out of its header, under the window titled Manager', async () => {
+    await paint();
+
+    expect(drawn.hosted?.hideHeaderTitle).toBe(true);
+  });
+
   it('draws the composer shelf in the compact manager chat, with the board threads’ readings on it', async () => {
     await paint();
 

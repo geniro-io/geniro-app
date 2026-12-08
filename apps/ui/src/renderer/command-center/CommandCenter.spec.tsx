@@ -2459,10 +2459,8 @@ describe('CommandCenter — the working threads in the manager chat’s corner',
     const head = container.querySelector(
       '[data-slot="command-center-chat-head"]',
     )!;
-    expect(head.textContent).toBe('ManagerIdle');
-    expect(head.querySelector('[data-slot="manager-state"]')!.textContent).toBe(
-      'Idle',
-    );
+    expect(head.textContent).toBe('Manager');
+    expect(head.querySelector('[data-slot="manager-state"]')).toBeNull();
   });
 
   it('hands the chat the threads the graph counts as working, in graph order', async () => {

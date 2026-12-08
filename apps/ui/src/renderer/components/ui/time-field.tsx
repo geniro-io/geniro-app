@@ -3,7 +3,6 @@ import * as React from 'react';
 
 import {
   PICKER_CELL_CLASS,
-  PICKER_ROW_CLASS,
   PICKER_SELECTED_CLASS,
   PickerField,
 } from './picker-field';
@@ -30,12 +29,6 @@ const PLACEHOLDER = '--:--';
  */
 const COLUMN_CLASS =
   'relative flex h-[calc(var(--menu-item-height)*7)] w-[64px] flex-col overflow-y-auto py-[calc(var(--menu-item-height)*3)] snap-y snap-mandatory [scrollbar-width:none] max-sm:h-[220px] max-sm:py-[88px]';
-
-/** The window's middle row, drawn behind both columns. */
-const CENTRE_BAND_CLASS = cn(
-  'pointer-events-none absolute inset-x-[6px] top-[calc(6px_+_var(--menu-item-height)*3)] rounded-lg bg-accent max-sm:top-[94px]',
-  PICKER_ROW_CLASS,
-);
 
 function twoDigits(count: number): string[] {
   return Array.from({ length: count }, (_, index) =>
@@ -195,41 +188,51 @@ function TimeColumns({
   };
 
   return (
-    <div className="relative flex justify-center gap-[6px] p-[6px]">
-      <div aria-hidden="true" className={CENTRE_BAND_CLASS} />
-      {COLUMNS.map((column) => (
-        <div
-          key={column}
-          ref={(node) => {
-            lists.current[column] = node;
-          }}
-          role="listbox"
-          aria-label={LABEL[column]}
-          onKeyDown={(event) => {
-            handleKey(event, column);
-          }}
-          className={COLUMN_CLASS}>
-          {VALUES[column].map((part, index) => (
+    <div className="flex justify-center gap-[6px] p-[6px]">
+      {COLUMNS.map((column, columnIndex) => (
+        <React.Fragment key={column}>
+          {columnIndex === 0 ? null : (
+            <div aria-hidden="true" className="w-px shrink-0 bg-border" />
+          )}
+          <div className="flex flex-col items-stretch">
             <div
-              key={part}
-              role="option"
-              aria-selected={selected[column] === part}
-              tabIndex={active[column] === index ? 0 : -1}
-              onClick={() => {
-                onPick(column, part);
-              }}
-              onFocus={() => {
-                setActive((current) => ({ ...current, [column]: index }));
-              }}
-              className={cn(
-                PICKER_CELL_CLASS,
-                'snap-center',
-                selected[column] === part && PICKER_SELECTED_CLASS,
-              )}>
-              {part}
+              aria-hidden="true"
+              className="pb-[4px] text-center text-[11px] text-hint">
+              {LABEL[column]}
             </div>
-          ))}
-        </div>
+            <div
+              ref={(node) => {
+                lists.current[column] = node;
+              }}
+              role="listbox"
+              aria-label={LABEL[column]}
+              onKeyDown={(event) => {
+                handleKey(event, column);
+              }}
+              className={COLUMN_CLASS}>
+              {VALUES[column].map((part, index) => (
+                <div
+                  key={part}
+                  role="option"
+                  aria-selected={selected[column] === part}
+                  tabIndex={active[column] === index ? 0 : -1}
+                  onClick={() => {
+                    onPick(column, part);
+                  }}
+                  onFocus={() => {
+                    setActive((current) => ({ ...current, [column]: index }));
+                  }}
+                  className={cn(
+                    PICKER_CELL_CLASS,
+                    'snap-center',
+                    selected[column] === part && PICKER_SELECTED_CLASS,
+                  )}>
+                  {part}
+                </div>
+              ))}
+            </div>
+          </div>
+        </React.Fragment>
       ))}
     </div>
   );

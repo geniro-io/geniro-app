@@ -453,6 +453,7 @@ const practiceSchema = z.strictObject({
   outcome: z.enum(['open', 'removed', 'kept']),
   panelHidden: z.boolean(),
   offerShown: z.boolean(),
+  chipRemoved: z.boolean().default(false),
 });
 
 /**
@@ -664,7 +665,10 @@ export const settingsDeepPatchSchema = settingsPatchSchema.extend({
   lessons: lessonsSchema.partial().optional(),
   resourceAlerts: resourceAlertsSchema.partial().optional(),
   sharing: sharingSchema.partial().optional(),
-  practice: practiceSchema.partial().optional(),
+  practice: practiceSchema
+    .partial()
+    .extend({ chipRemoved: z.boolean().optional() })
+    .optional(),
 });
 
 /** The fields an agent's settings card may patch: the app-settings copy's whitelist. */

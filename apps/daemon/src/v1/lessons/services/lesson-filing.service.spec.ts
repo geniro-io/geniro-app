@@ -209,6 +209,10 @@ function build(
         },
       ),
     ),
+    onConfigured: vi.fn((listener: () => void) => {
+      configured = listener;
+      return () => undefined;
+    }),
   };
   const projectScope = {
     projectOfRun: vi.fn(() => Promise.resolve(options.project ?? null)),
@@ -225,9 +229,12 @@ function build(
       return Promise.resolve();
     }),
   };
+  const waiting: LessonProposal[] = [];
   const proposals = {
     updateById: vi.fn(() => Promise.resolve()),
+    getAll: vi.fn(() => Promise.resolve(waiting)),
   };
+  let configured: (() => void) | null = null;
   const rows = {
     write: vi.fn(() => Promise.resolve()),
   };
@@ -252,6 +259,8 @@ function build(
   );
   return {
     service,
+    waiting,
+    configure: () => configured?.(),
     turn: options.turn ?? TURN,
     tx,
     runDao,
@@ -284,6 +293,59 @@ function expectNothingWritten(fixture: ReturnType<typeof build>): void {
 function persistedOf(fixture: ReturnType<typeof build>): LessonProposal[] {
   return fixture.tx.persist.mock.calls.map(([row]) => row as LessonProposal);
 }
+
+describe('LessonFilingService.applyWaiting', () => {
+  it('applies a lesson still waiting on its card that refines an entry once the memory settings arrive, with its outcome row', async () => {
+    const fixture = build({
+      visible: [
+        { id: 'id-m3', handle: 'm3', title: 'Run pnpm test before a commit' },
+      ],
+    });
+    await fixture.service.file(fixture.turn, [
+      lesson({
+        target: { kind: 'memory', scope: 'global', type: 'feedback' },
+        dedup: { verdict: 'refines', handle: 'm3' },
+      }),
+    ]);
+    const [row] = persistedOf(fixture);
+    expect(row!.status).toBe('proposed');
+    fixture.waiting.push(row!);
+    fixture.memory.applyLesson.mockResolvedValue({
+      kind: 'applied',
+      entry: { handle: 'm3', rev: 7 } as MemoryEntry,
+      previous: { title: 'Old', body: 'Old body' },
+    } as never);
+    fixture.rows.write.mockClear();
+    fixture.service.onModuleInit();
+
+    fixture.configure();
+    await vi.waitFor(() => {
+      expect(fixture.proposals.updateById).toHaveBeenCalledWith(
+        row!.id,
+        expect.objectContaining({ status: 'saved', resultRef: 'm3' }),
+        expect.anything(),
+      );
+    });
+    expect(fixture.rows.write).toHaveBeenCalledWith('src', {
+      kind: 'lesson_outcome',
+      payload: expect.objectContaining({ by: 'auto' }) as unknown,
+    });
+    expect(fixture.events.publishChanged).toHaveBeenCalledWith('src');
+  });
+
+  it('leaves a waiting lesson for the project’s instructions on its card', async () => {
+    const fixture = build({ project: { id: 'proj-1' } });
+    await fixture.service.file(fixture.turn, [
+      lesson({ target: { kind: 'project_instructions' } }),
+    ]);
+    const [row] = persistedOf(fixture);
+    fixture.waiting.push(row!);
+    fixture.memory.applyLesson.mockClear();
+
+    expect(await fixture.service.applyWaiting()).toBe(0);
+    expect(fixture.memory.applyLesson).not.toHaveBeenCalled();
+  });
+});
 
 describe('LessonFilingService.file', () => {
   afterEach(() => {

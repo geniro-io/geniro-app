@@ -566,6 +566,8 @@ export interface PracticeProgress {
   outcome: 'open' | 'removed' | 'kept';
   panelHidden: boolean;
   offerShown: boolean;
+  /** The title-bar chip and the invitations are removed for good; the practice itself stays in Settings. */
+  chipRemoved: boolean;
 }
 
 export const EMPTY_PRACTICE_SAMPLE: PracticeSample = {
@@ -591,6 +593,7 @@ export const DEFAULT_PRACTICE: PracticeProgress = {
   outcome: 'open',
   panelHidden: false,
   offerShown: false,
+  chipRemoved: false,
 };
 
 export interface Settings {

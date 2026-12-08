@@ -30,8 +30,10 @@ import {
 
 import { GENIRO_ORM_RUNTIME } from '../../../db/sqlite.driver';
 import { HOST_BOARD_TOOLS } from '../../agents/chat.types';
+import type { ItemDao } from '../../agents/dao/item.dao';
 import { RunDao } from '../../agents/dao/run.dao';
 import { RunGroupDao } from '../../agents/dao/run-group.dao';
+import type { AttachmentStoreService } from '../../agents/services/attachment-store.service';
 import { ResourceCardBroker } from '../../agents/services/resource-card.broker';
 import type * as LocalMediaRoots from '../../agents/utils/local-media-roots';
 import { ProjectDao } from '../../projects/dao/project.dao';
@@ -100,6 +102,8 @@ describe('TaskBoardToolService (in-memory sqlite)', () => {
   let runDao: RunDao;
   let broker: TaskBoardBroker;
   let service: TaskBoardToolService;
+  let pastedIds: string[] = [];
+  let pastedFolder: string | null = null;
   let changes: TaskChangedEvent[];
   let project: Project;
 
@@ -200,6 +204,13 @@ describe('TaskBoardToolService (in-memory sqlite)', () => {
       resources,
       groups,
       labelInstructions,
+      {
+        pastedImageIds: async () => pastedIds,
+      } as unknown as ItemDao,
+      {
+        folderOf: () => pastedFolder,
+        pathOf: (_runId: string, id: string) => join(pastedFolder!, id),
+      } as unknown as AttachmentStoreService,
     );
     service.onModuleInit();
     project = await projectDao.create({
@@ -1106,6 +1117,76 @@ describe('TaskBoardToolService (in-memory sqlite)', () => {
       expect((await tasks.get(task.id)).attachments).toHaveLength(1);
     } finally {
       rmSync(scratch, { recursive: true, force: true });
+    }
+  });
+
+  it('create_task writes a label that differs from a board label only in case or plural as that label, and says so', async () => {
+    await tasks.create({
+      projectId: project.id,
+      title: 'old',
+      labels: ['Bug'],
+    });
+
+    const answer = await call('create_task', {
+      project: 'GEN',
+      title: 'New one',
+      labels: ['bugs', 'perf'],
+    });
+
+    expect(answer.isError).toBe(false);
+    expect(answer.text).toContain(
+      'Used the board\'s existing label "Bug" for "bugs".',
+    );
+    const created = jsonOf(answer.text) as { id: string };
+    expect((await tasks.get(created.id)).labels).toEqual(['Bug', 'perf']);
+  });
+
+  it('create_task attaches a picture pasted into the conversation, named pasted:1, from the run’s own attachments, shown as pasted-image', async () => {
+    pastedFolder = mkdtempSync(join(tmpdir(), 'geniro-pasted-'));
+    writeFileSync(join(pastedFolder, 'older.png'), Buffer.from([1]));
+    writeFileSync(join(pastedFolder, 'newest.png'), Buffer.from([2, 2]));
+    pastedIds = ['newest.png', 'older.png'];
+    try {
+      const answer = await call('create_task', {
+        project: 'GEN',
+        title: 'Fix the header',
+        files: ['pasted:1'],
+      });
+
+      expect(answer.isError).toBe(false);
+      const created = jsonOf(answer.text) as { id: string };
+      const files = (await tasks.get(created.id)).attachments;
+      expect(files.map((file) => file.name)).toEqual(['pasted-image.png']);
+    } finally {
+      rmSync(pastedFolder, { recursive: true, force: true });
+      pastedFolder = null;
+      pastedIds = [];
+    }
+  });
+
+  it('create_task numbers several pasted pictures in the order the call names them', async () => {
+    pastedFolder = mkdtempSync(join(tmpdir(), 'geniro-pasted-'));
+    writeFileSync(join(pastedFolder, 'older.jpeg'), Buffer.from([1]));
+    writeFileSync(join(pastedFolder, 'newest.png'), Buffer.from([2, 2]));
+    pastedIds = ['newest.png', 'older.jpeg'];
+    try {
+      const answer = await call('create_task', {
+        project: 'GEN',
+        title: 'Two shots',
+        files: ['pasted:2', 'pasted:1'],
+      });
+
+      expect(answer.isError).toBe(false);
+      const created = jsonOf(answer.text) as { id: string };
+      const files = (await tasks.get(created.id)).attachments;
+      expect(files.map((file) => file.name)).toEqual([
+        'pasted-image-1.jpeg',
+        'pasted-image-2.png',
+      ]);
+    } finally {
+      rmSync(pastedFolder, { recursive: true, force: true });
+      pastedFolder = null;
+      pastedIds = [];
     }
   });
 

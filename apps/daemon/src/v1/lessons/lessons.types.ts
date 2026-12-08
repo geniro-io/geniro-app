@@ -166,6 +166,17 @@ export const LessonPlacesSchema = z
   .meta({ id: 'LessonPlaces' });
 export type LessonPlaces = z.infer<typeof LessonPlacesSchema>;
 
+/** How the project's instructions would stand with this lesson's line added, against their bound. */
+export const LessonInstructionsRoomSchema = z
+  .object({
+    maxChars: z.number().int(),
+    charsWithLesson: z.number().int(),
+  })
+  .meta({ id: 'LessonInstructionsRoom' });
+export type LessonInstructionsRoom = z.infer<
+  typeof LessonInstructionsRoomSchema
+>;
+
 /**
  * Where "Move up" puts a rule broken again: its entry into every chat's memory
  * index (approved), the least-reaching step. The project's instructions stay a
@@ -506,8 +517,8 @@ export const LessonsSpendSchema = z
 export type LessonsSpend = z.infer<typeof LessonsSpendSchema>;
 
 /**
- * What filing applied by itself to the unapproved agent note a lesson names,
- * and the note's rev right after, so Undo takes back only that change.
+ * What filing applied by itself to the memory entry a lesson names, and the
+ * entry's rev right after, so Undo takes back only that change.
  */
 export const LessonAutoAppliedSchema = z.discriminatedUnion('kind', [
   z.object({
@@ -608,6 +619,9 @@ export const LessonProposalWireSchema = z
     memoryHandle: z.string().nullable(),
     resultRef: z.string().nullable(),
     places: LessonPlacesSchema,
+    instructionsRoom: LessonInstructionsRoomSchema.nullable().describe(
+      "The project's instructions with this lesson appended, for a waiting lesson whose thread has a project; null otherwise",
+    ),
     moveUp: z
       .enum(LESSON_MOVE_UP_PLACES)
       .nullable()
@@ -617,7 +631,7 @@ export const LessonProposalWireSchema = z
     undoable: z
       .boolean()
       .describe(
-        'Undo applies: saved to memory as an entry of its own (Edit applies too), or a change filing made by itself to an agent note the user had not approved',
+        'Undo applies: saved to memory as an entry of its own (Edit applies too), or a change filing made by itself to the memory entry it names',
       ),
     memoryPending: z
       .boolean()

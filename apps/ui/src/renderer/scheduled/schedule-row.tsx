@@ -115,13 +115,13 @@ export function ScheduleRow({
       data-attention={attention ?? undefined}
       className={cn('relative', selected && 'bg-accent/50')}>
       {attention === null ? null : <AttentionBar />}
-      <div className="flex flex-wrap items-center gap-x-[16px] gap-y-[8px] px-[16px] py-[10px]">
+      <div className="flex flex-wrap items-center gap-x-[16px] gap-y-[8px] px-[16px] py-[10px] max-sm:flex-col max-sm:flex-nowrap max-sm:items-stretch max-sm:gap-[6px]">
         <button
           type="button"
           aria-label={schedule.name}
           aria-current={selected ? 'true' : undefined}
           onClick={() => actions.onOpen(schedule)}
-          className="focus-outline flex min-w-0 flex-1 basis-[220px] flex-col gap-[3px] rounded-md text-left">
+          className="focus-outline flex min-w-0 flex-1 basis-[220px] flex-col gap-[3px] rounded-md text-left max-sm:flex-none max-sm:basis-auto">
           <Row gap={2.5}>
             <RowText className="text-[13px] font-medium text-foreground">
               {schedule.name}
@@ -150,7 +150,7 @@ export function ScheduleRow({
           </Fact>
           <Fact label="Next run">{nextRunWord(schedule)}</Fact>
         </dl>
-        <div className="flex w-[196px] shrink-0 items-center gap-[4px]">
+        <div className="flex w-[196px] shrink-0 items-center gap-[4px] max-sm:w-auto max-sm:justify-end">
           <ScheduleButtons
             schedule={schedule}
             busy={busy}

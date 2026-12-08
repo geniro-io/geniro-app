@@ -86,6 +86,7 @@ import { payloadString } from './transcript-payload';
 import { JUMP_MARK_CLASS, TranscriptRow } from './transcript-row';
 import { formatDuration } from './turn-duration';
 import { MemberTurnEndsContext } from './turn-end-line';
+import { useSteadyPhrase } from './use-steady-phrase';
 import { JumpMarkContext } from './use-transcript-jump';
 import type { WorkingAgentRow, WorkingAgentState } from './working-agents';
 
@@ -1027,7 +1028,7 @@ const CallRow = memo(function CallRow({
   const nestedEntries = nestedWorkOf(block.entries);
   const summaryText = callBlockSummary(block);
   const pending = status === 'running' && summaryText === null;
-  const activity = callBlockActivity(block);
+  const activity = useSteadyPhrase(callBlockActivity(block));
   const calleeWord = useLiveWord(THINKING_WORDS);
   const heldOn = status === 'running' ? (block.heldOn ?? null) : null;
   const waiting = status === 'running' ? (block.waiting ?? null) : null;

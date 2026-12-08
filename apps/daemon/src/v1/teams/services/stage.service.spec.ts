@@ -70,6 +70,10 @@ function setUp(
     withLead?: boolean;
     team?: Team;
     goals?: number;
+    latestError?: {
+      seq: number;
+      payload: Record<string, unknown> | string;
+    } | null;
   } = {},
 ): Harness {
   const harness: Harness = {
@@ -101,6 +105,18 @@ function setUp(
     clear: () => undefined,
   } as unknown as EntityManager;
   const itemDao = {
+    newestRowsOfKinds: async () =>
+      options.latestError === undefined || options.latestError === null
+        ? []
+        : [
+            {
+              seq: options.latestError.seq,
+              payload:
+                typeof options.latestError.payload === 'string'
+                  ? options.latestError.payload
+                  : JSON.stringify(options.latestError.payload),
+            },
+          ],
     stageChangeRows: async () => {
       if (harness.failRowsRead) {
         throw new Error('rows are unreadable');
@@ -794,6 +810,34 @@ describe('StageService.isWaiting', () => {
   });
 });
 
+describe('StageService.interruptedAt', () => {
+  it('answers the seq of the row a restart wrote when it cut the run off', async () => {
+    const h = setUp(STAGES, {
+      latestError: { seq: 42, payload: { message: 'x', interrupted: true } },
+    });
+    expect(await h.service.interruptedAt('run-1')).toBe(42);
+  });
+
+  it('answers -1 when the newest error is no restart, or there is none', async () => {
+    expect(
+      await setUp(STAGES, {
+        latestError: { seq: 42, payload: { message: 'boom' } },
+      }).service.interruptedAt('run-1'),
+    ).toBe(-1);
+    expect(await setUp(STAGES).service.interruptedAt('run-1')).toBe(-1);
+    expect(
+      await setUp(STAGES, {
+        latestError: { seq: 42, payload: {} },
+      }).service.interruptedAt('run-1'),
+    ).toBe(-1);
+    expect(
+      await setUp(STAGES, {
+        latestError: { seq: 42, payload: '{not json' },
+      }).service.interruptedAt('run-1'),
+    ).toBe(-1);
+  });
+});
+
 describe('StageService.note', () => {
   const STAGE = STAGES[0]!;
 
@@ -804,7 +848,12 @@ describe('StageService.note', () => {
     ).resolves.toBe(true);
     expect(h.rows.map((row) => row.payload.action)).toEqual(['nudge']);
     expect(await h.service.notesOf('run-1')).toEqual([
-      { action: 'nudge', stageId: 'investigation', rev: 0 },
+      {
+        action: 'nudge',
+        stageId: 'investigation',
+        rev: 0,
+        seq: h.rows[0]!.seq,
+      },
     ]);
     const after = await h.service.move(
       'run-1',

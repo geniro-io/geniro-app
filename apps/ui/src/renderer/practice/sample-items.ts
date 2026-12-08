@@ -179,6 +179,7 @@ export async function startPractice(
     outcome: 'open',
     panelHidden: false,
     offerShown: current.offerShown,
+    chipRemoved: current.chipRemoved,
   };
 }
 

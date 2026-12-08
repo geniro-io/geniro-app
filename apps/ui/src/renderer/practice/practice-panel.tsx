@@ -11,6 +11,7 @@ import { useEffect, useRef, useState } from 'react';
 import { PRACTICE_STEP_IDS, type PracticeStepId } from '../../shared/contracts';
 import { AttentionBar } from '../components/attention-bar';
 import { Button } from '../components/ui/button';
+import { Menu } from '../components/ui/menu';
 import { Row } from '../components/ui/row';
 import { cn } from '../components/ui/utils';
 import { PRACTICE_STEPS, PROJECT_NEEDS_MODEL } from './practice-content';
@@ -526,21 +527,56 @@ export function PracticeColumn(props: PracticePanelProps): React.JSX.Element {
   );
 }
 
-/** The title bar's way back to a hidden practice. */
+/** The title bar's way back to a hidden practice, and the one way to remove its chip for good. */
 export function PracticeTitleChip({
   controller,
 }: {
   controller: PracticeController;
 }): React.JSX.Element {
+  const [menuOpen, setMenuOpen] = useState(false);
+  const optionsRef = useRef<HTMLButtonElement | null>(null);
   return (
-    <button
-      type="button"
-      data-slot="practice-title-chip"
-      title="Show the practice"
-      className="app-no-drag inline-flex h-[24px] items-center gap-[5px] rounded-md px-[8px] text-[12px] text-muted-foreground transition-colors duration-fast ease-standard hover:bg-accent hover:text-foreground focus-outline"
-      onClick={() => controller.setHidden(false)}>
-      <GraduationCap aria-hidden="true" className="size-[13px]" />
-      Practice {doneCount(controller.practice)}/{TOTAL}
-    </button>
+    <span className="app-no-drag inline-flex items-center gap-[2px]">
+      <button
+        type="button"
+        data-slot="practice-title-chip"
+        title="Show the practice"
+        className="inline-flex h-[24px] items-center gap-[5px] rounded-md px-[8px] text-[12px] text-muted-foreground transition-colors duration-fast ease-standard hover:bg-accent hover:text-foreground focus-outline"
+        onClick={() => controller.setHidden(false)}>
+        <GraduationCap aria-hidden="true" className="size-[13px]" />
+        Practice {doneCount(controller.practice)}/{TOTAL}
+      </button>
+      <button
+        ref={optionsRef}
+        type="button"
+        data-slot="practice-title-chip-close"
+        aria-label="Practice chip options"
+        aria-haspopup="menu"
+        aria-expanded={menuOpen}
+        title="Practice chip options"
+        className="inline-flex size-[20px] items-center justify-center rounded-md text-hint transition-colors duration-fast ease-standard is-hover:bg-accent is-hover:text-foreground focus-outline"
+        onClick={() => setMenuOpen((next) => !next)}>
+        <X aria-hidden="true" className="size-[12px]" />
+      </button>
+      <Menu
+        open={menuOpen}
+        align="end"
+        side="bottom"
+        anchor="viewport"
+        triggerRef={optionsRef}
+        className="w-64 min-w-0"
+        groups={[
+          {
+            note: 'The practice stays in Settings, where its chip can come back.',
+            items: [{ value: 'remove', label: 'Remove completely' }],
+          },
+        ]}
+        onSelect={() => {
+          setMenuOpen(false);
+          controller.setChipRemoved(true);
+        }}
+        onClose={() => setMenuOpen(false)}
+      />
+    </span>
   );
 }

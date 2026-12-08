@@ -14202,7 +14202,7 @@ describe('ChatService — approval modes (parity M1)', () => {
         (i) => i.runId === asked.id && i.kind === 'approval_request',
       ),
     ).toBe(false);
-    expect(sink!.openExecuteCall('agent')).toBe('tu-exec');
+    expect(sink!.openExecuteCall('agent', 'return 1;')).toBe('tu-exec');
     claude.emit({
       type: 'tool_result',
       id: 'tu-exec',
@@ -14211,7 +14211,7 @@ describe('ChatService — approval modes (parity M1)', () => {
       isError: false,
     });
     await drain();
-    expect(sink!.openExecuteCall('agent')).toBeNull();
+    expect(sink!.openExecuteCall('agent', 'return 1;')).toBeNull();
 
     const unattended = await service.createChat({
       agentKind: 'claude',

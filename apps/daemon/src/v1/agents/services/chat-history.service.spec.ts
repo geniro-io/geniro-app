@@ -1327,7 +1327,7 @@ describe('ChatHistoryService (in-memory sqlite)', () => {
         expect(texts(messages)).toEqual(['continued']);
       });
 
-      it('with steps, answers the newest steps of any kind — words, reasoning and named tool calls — never a result, a delegate, a person or a blank row', async () => {
+      it('with steps, answers the newest steps of any kind — words, reasoning, named tool calls and a message a person sent the callee — never a result, a delegate or a blank row', async () => {
         await teamRun();
         await row(9, 'reasoning', 'eng', {
           text: 'Checking the fakes first',
@@ -1365,12 +1365,34 @@ describe('ChatHistoryService (in-memory sqlite)', () => {
           true,
         );
 
-        expect(messages.map((item) => [item.seq, item.kind])).toEqual([
-          [9, 'reasoning'],
-          [10, 'tool_call'],
-          [16, 'message'],
+        expect(
+          messages.map((item) => [item.seq, item.kind, item.role]),
+        ).toEqual([
+          [10, 'tool_call', null],
+          [15, 'message', 'user'],
+          [16, 'message', null],
         ]);
         expect(hasOlder).toBe(true);
+      });
+
+      it('without steps, never answers a message a person sent the callee', async () => {
+        await teamRun();
+        await dao.create({
+          runId: 'run-a',
+          seq: 15,
+          kind: 'message',
+          memberId: 'eng',
+          role: 'user',
+          payload: JSON.stringify({ text: 'ping', callId: 'call-3' }),
+        });
+
+        const { messages } = await readingService().callMessages(
+          'run-a',
+          'call-3',
+          3,
+        );
+
+        expect(messages.some((item) => item.role === 'user')).toBe(false);
       });
 
       it('with steps, answers the turn ends the callee wrote, as the executor writes them', async () => {

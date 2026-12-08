@@ -497,14 +497,13 @@ describe('messaging a call’s callee directly', () => {
 
     expect(send).toHaveBeenCalledTimes(5);
     expect(container.querySelector('[role="alert"]')?.textContent).toBe(
-      "Poet can't take a message while it works",
+      "Not sent — Poet can't take a message while it works",
     );
-    expect(
-      container.querySelector('[data-slot="queued-message"]')?.textContent,
-    ).toContain('hello');
+    expect(field()?.value).toBe('hello');
+    expect(container.querySelector('[data-slot="queued-message"]')).toBeNull();
   });
 
-  it('keeps a message the daemon refuses for good, says why, and does not re-send it on its own', async () => {
+  it('puts a message the daemon refuses for good back into the field, says why, and does not re-send it on its own', async () => {
     const send = vi
       .fn<CallMessageSend>()
       .mockRejectedValue(
@@ -516,20 +515,68 @@ describe('messaging a call’s callee directly', () => {
     await flush();
 
     expect(container.querySelector('[role="alert"]')?.textContent).toBe(
-      'this call is no longer running',
+      'Not sent — this call is no longer running',
     );
-    expect(
-      container.querySelector('[data-slot="queued-message"]')?.textContent,
-    ).toContain('hello');
+    expect(field()?.value).toBe('hello');
+    expect(container.querySelector('[data-slot="queued-message"]')).toBeNull();
 
     // Folding the card and opening it again neither loses nor re-sends it.
     toggleCard();
     toggleCard();
     await flush();
     expect(send).toHaveBeenCalledTimes(1);
+    expect(field()?.value).toBe('hello');
+  });
+
+  it('keeps a refused message with pictures in the queue, saying why', async () => {
+    const send = vi
+      .fn<CallMessageSend>()
+      .mockRejectedValue(
+        refusal('CALL_NOT_RUNNING', 'this call is no longer running'),
+      );
+    const block = blockOf();
+    let queues: ReturnType<typeof useCallMessageQueues> | null = null;
+    function Probe(): React.JSX.Element {
+      const own = useCallMessageQueues(send);
+      queues = own;
+      const channel = useMemo(
+        (): CallMessageChannel => ({
+          runId: 'run-1',
+          queues: own,
+          followUpOf: () => JOINS,
+        }),
+        [own],
+      );
+      return (
+        <CallMessageChannelContext.Provider value={channel}>
+          <CallBlock block={block} nodes={NODES} />
+        </CallMessageChannelContext.Provider>
+      );
+    }
+    render(<Probe />);
+    openBox();
+    await act(async () => {
+      queues!.enqueue(
+        {
+          runId: 'run-1',
+          memberId: 'poet',
+          callId: 'call-1',
+          blockId: block.id,
+        },
+        'with a picture',
+        [{ mediaType: 'image/png', data: 'AAAA' }],
+      );
+      await Promise.resolve();
+    });
+    await flush();
+
+    expect(container.querySelector('[role="alert"]')?.textContent).toBe(
+      'this call is no longer running',
+    );
+    expect(field()?.value).toBe('');
     expect(
       container.querySelector('[data-slot="queued-message"]')?.textContent,
-    ).toContain('hello');
+    ).toContain('with a picture');
   });
 
   it('says BEFORE the press that the callee’s CLI interrupts its current step', () => {

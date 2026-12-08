@@ -173,6 +173,29 @@ describe('TimeField', () => {
     },
   );
 
+  it('marks the picked hour and minute with the primary fill, hovers more weakly in its own cell, and names each column', () => {
+    const { el } = field({ value: '17:45' });
+    open(el);
+
+    for (const [name, text] of [
+      ['Hours', '17'],
+      ['Minutes', '45'],
+    ] as const) {
+      const picked = options(name).find((item) => item.textContent === text)!;
+      const other = options(name).find((item) => item.textContent === '03')!;
+      expect(picked.classList).toContain('bg-primary');
+      expect(picked.classList).toContain('text-primary-foreground');
+      expect(other.classList).not.toContain('bg-primary');
+      expect(other.classList).toContain('is-hover:bg-accent/60');
+    }
+    const panelText = panel()!.textContent ?? '';
+    expect(panelText.startsWith('Hours')).toBe(true);
+    expect(panelText).toContain('Minutes');
+    expect(
+      panel()!.querySelector('.bg-accent:not([role="option"])'),
+    ).toBeNull();
+  });
+
   it('commits an hour with the current minute and keeps the panel open', () => {
     const { el, onChange } = field({ value: '09:30' });
     open(el);

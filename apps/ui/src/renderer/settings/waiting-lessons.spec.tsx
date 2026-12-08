@@ -59,6 +59,7 @@ function proposal(
     memoryHandle: null,
     resultRef: null,
     places: PROJECT_PLACES,
+    instructionsRoom: null,
     moveUp: null,
     undoable: false,
     memoryPending: false,
@@ -468,6 +469,69 @@ describe('LessonProposalRow row layout', () => {
     await memoryRowActions(row);
 
     expect(readDocuments).toHaveBeenCalledWith('proj-1');
+  });
+
+  it('says before the press that a line past the project instructions’ bound does not fit, and saves to memory instead', async () => {
+    const api = lessonsApiMock([]);
+    const row = await renderRow(api, 'row', {
+      target: { kind: 'project_instructions' },
+      instructionsRoom: { maxChars: 20_000, charsWithLesson: 20_178 },
+    });
+
+    expect(row.textContent).toContain(
+      'Proposed for Project instructions, which is unavailable: it would hold 20,178 of 20,000 characters, 178 over.',
+    );
+    expect(buttonNamed(row, 'Save').title).toBe('Save to Memory · project');
+    await press(buttonNamed(row, 'Save'));
+
+    expect(api.saveLesson).toHaveBeenCalledWith({
+      proposalId: 'p-1',
+      saveLessonDto: {
+        target: { kind: 'memory', scope: 'project', type: 'feedback' },
+      },
+    });
+  });
+
+  it('keeps the project instructions as the target while the line fits, naming what is left of their bound', async () => {
+    const row = await renderRow(lessonsApiMock([]), 'card', {
+      target: { kind: 'project_instructions' },
+      instructionsRoom: { maxChars: 20_000, charsWithLesson: 19_000 },
+    });
+
+    expect(row.textContent).toContain('Save to Project instructions');
+    expect(row.textContent).not.toContain('unavailable');
+    await press(
+      row.querySelector<HTMLButtonElement>(
+        '[data-slot="split-button"] button[aria-haspopup]',
+      )!,
+    );
+    expect(document.body.textContent).toContain(
+      '1,000 of 20,000 characters left after it',
+    );
+  });
+
+  it('keeps a refused save to the project instructions waiting, with a save to memory as its way out', async () => {
+    const api = lessonsApiMock([]);
+    api.saveLesson.mockRejectedValueOnce(
+      new Error(
+        'the instructions may hold at most 20000 characters in all; these hold 20178, 178 over — save the lesson to memory instead',
+      ),
+    );
+    const row = await renderRow(api, 'row', {
+      target: { kind: 'project_instructions' },
+    });
+
+    await press(buttonNamed(row, 'Save'));
+    await flush();
+    expect(row.textContent).toContain('178 over');
+    await press(buttonNamed(row, 'Save to Memory · project instead'));
+
+    expect(api.saveLesson).toHaveBeenLastCalledWith({
+      proposalId: 'p-1',
+      saveLessonDto: {
+        target: { kind: 'memory', scope: 'project', type: 'feedback' },
+      },
+    });
   });
 
   it('keeps the default card layout with its split button and ghost actions', async () => {

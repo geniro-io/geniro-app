@@ -21,8 +21,12 @@ import { MemoryService } from '../../memory/services/memory.service';
 import { memoryBodyOf } from '../../memory/utils/lesson-body';
 import { savedEntryOrThrow } from '../../memory/utils/memory-outcome';
 import type { ProjectInstructionBlock } from '../../projects/projects.types';
+import { PROJECT_INSTRUCTIONS_MAX } from '../../projects/projects.types';
 import { ProjectsService } from '../../projects/services/projects.service';
-import { projectBlocksRefusal } from '../../projects/utils/project-instruction-blocks';
+import {
+  instructionsLength,
+  projectBlocksRefusal,
+} from '../../projects/utils/project-instruction-blocks';
 import { isTerminalRunStatus } from '../../runs/runs.types';
 import { UsageEventDao } from '../../stats/dao/usage-event.dao';
 import { TeamChangeService } from '../../teams/services/team-change.service';
@@ -32,11 +36,13 @@ import {
   type EditLesson,
   LESSON_HISTORY_BUCKETS,
   LESSON_PROPOSAL_STATUSES,
+  LESSON_WAITING_STATUSES,
   type LessonAutoApplied,
   LessonAutoAppliedSchema,
   type LessonDedup,
   type LessonHistoryPage,
   type LessonHistoryQuery,
+  type LessonInstructionsRoom,
   type LessonMoveUpPlace,
   type LessonOutcomePayload,
   type LessonPlaces,
@@ -146,14 +152,59 @@ export class LessonProposalService {
     );
     const moveUps = await this.moveUpsOf(rows);
     const pending = await this.pendingEntriesOf(rows);
+    const rooms = await this.instructionsRoomsOf(rows);
     return rows.map((row) =>
       toWire(
         row,
         existing.has(row.sourceRunId),
         moveUps.get(row.id) ?? null,
         pending.has(row.id),
+        rooms.get(row.id) ?? null,
       ),
     );
+  }
+
+  /**
+   * For each waiting lesson whose thread has a project, how long that
+   * project's instructions would be with its line appended — so a card can
+   * say before the press whether a Save to them fits. One read per project.
+   */
+  private async instructionsRoomsOf(
+    rows: readonly LessonProposal[],
+  ): Promise<Map<string, LessonInstructionsRoom>> {
+    const rooms = new Map<string, LessonInstructionsRoom>();
+    const blocksByProject = new Map<
+      string,
+      Promise<ProjectInstructionBlock[] | null>
+    >();
+    for (const row of rows) {
+      if (!isWaitingStatus(row.status)) {
+        continue;
+      }
+      const projectId = placesOf(row).projectId;
+      if (projectId === null) {
+        continue;
+      }
+      let read = blocksByProject.get(projectId);
+      if (read === undefined) {
+        read = this.projects.get(projectId).then(
+          (project) => project.instructionBlocks,
+          () => null,
+        );
+        blocksByProject.set(projectId, read);
+      }
+      const blocks = await read;
+      if (blocks === null) {
+        continue;
+      }
+      rooms.set(row.id, {
+        maxChars: PROJECT_INSTRUCTIONS_MAX,
+        charsWithLesson: instructionsLength(
+          withLessonLine(blocks, ruleLine(row.rule)),
+        ),
+      });
+    }
+    return rooms;
   }
 
   save(id: string, input: SaveLesson): Promise<LessonProposalWire> {
@@ -259,8 +310,8 @@ export class LessonProposalService {
 
   /**
    * "Undo" on a lesson filed on its own: its entry is forgotten, restorable
-   * from Settings → Memory; on one that changed an agent note by itself, that
-   * change is taken back while the note is still as the lesson left it.
+   * from Settings → Memory; on one that changed a memory entry by itself, that
+   * change is taken back while the entry is still as the lesson left it.
    */
   async undo(id: string): Promise<LessonProposalWire> {
     const em = this.em.fork();
@@ -509,11 +560,13 @@ export class LessonProposalService {
     const existing = await this.runDao.existingIds([row.sourceRunId], em);
     const moveUps = await this.moveUpsOf([row]);
     const pending = await this.pendingEntriesOf([row]);
+    const rooms = await this.instructionsRoomsOf([row]);
     return toWire(
       row,
       existing.has(row.sourceRunId),
       moveUps.get(row.id) ?? null,
       pending.has(row.id),
+      rooms.get(row.id) ?? null,
     );
   }
 
@@ -764,6 +817,10 @@ export class LessonProposalService {
   }
 }
 
+function isWaitingStatus(status: LessonProposalStatus): boolean {
+  return (LESSON_WAITING_STATUSES as readonly string[]).includes(status);
+}
+
 /** A rule as one instructions line: a bullet, its line breaks folded. */
 export function ruleLine(rule: string): string {
   return `- ${rule.trim().replace(/\s*\n\s*/g, ' ')}`;
@@ -927,6 +984,7 @@ function toWire(
   sourceExists: boolean,
   moveUp: LessonMoveUpPlace | null,
   memoryPending: boolean,
+  instructionsRoom: LessonInstructionsRoom | null,
 ): LessonProposalWire {
   const target = targetOf(row);
   return {
@@ -950,6 +1008,7 @@ function toWire(
     memoryHandle: target.kind === 'memory' ? row.resultRef : null,
     resultRef: row.resultRef,
     places: placesOf(row),
+    instructionsRoom,
     moveUp,
     undoable: ownsEntry(row) || autoAppliedOf(row) !== null,
     memoryPending,

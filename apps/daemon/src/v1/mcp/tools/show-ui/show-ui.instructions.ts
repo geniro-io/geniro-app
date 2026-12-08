@@ -72,7 +72,9 @@ export function showUiInstructions(): string {
     'Tabs (tabs: [{title, child}]), Modal (trigger, content), Divider, Button (child, variant default|primary|borderless, action), ' +
     'TextField (label, value, placeholder, variant shortText|longText|number|obscured), CheckBox (label, value), ' +
     'ChoicePicker (label, options [{label, value}], value: a string list, variant mutuallyExclusive|multipleSelection, ' +
-    'displayStyle checkbox|chips), Slider (label, min, max, value, steps), DateTimeInput (value, enableDate, enableTime). ' +
+    'displayStyle checkbox|chips), Slider (label, min, max, value, steps), DateTimeInput (label: the name shown above ' +
+    'the field, value, enableDate, enableTime, min and max: the earliest and latest date or time the user may pick, in the ' +
+    'same ISO 8601 form as value). ' +
     'A value is a literal, {"@path": "/json/pointer"} into the data model (inside a List template a relative path reads ' +
     'the item), or {"@call": "<fn>", "args": {…}} with the basic functions required, regex, length, numeric, email, ' +
     'formatString ("${/path}" interpolation), formatNumber, formatCurrency, formatDate, pluralize, and, or, not, openUrl. ' +

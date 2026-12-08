@@ -10,6 +10,7 @@ import {
   type PullRequestRef,
   type PullRequestRefResult,
 } from '../../shared/contracts';
+import { aRegistryServer } from '../__fixtures__/mcp-registry';
 import { createPreloadStub } from '../__fixtures__/preload-stub';
 import { aProject } from '../__fixtures__/projects';
 import { RECORDED_NEW_PROPOSAL } from '../__fixtures__/team-proposals';
@@ -76,6 +77,7 @@ import { HISTORY_PAGE } from './use-chat-run';
 import { QUEUED_BUSY_RECHECK_FOR_MS } from './use-message-queue';
 import { PROCESS_POLL_MS } from './use-run-processes';
 import { REREAD_DELAY_MS } from './use-run-state';
+import { SHELLS_LINGER_MS } from './use-steady-shells';
 import type { WaitReading } from './waiting';
 import type { WorkingThread } from './working-threads-card';
 
@@ -92,6 +94,7 @@ const api = vi.hoisted(() => ({
   listChats: vi.fn(),
   listRunItems: vi.fn(),
   listCallMessages: vi.fn(),
+  readLocalImage: vi.fn(),
   sendChatMessage: vi.fn(),
   cancelChat: vi.fn(),
   createChat: vi.fn(),
@@ -149,6 +152,9 @@ const cliAuthApi = vi.hoisted(() => ({
   submitCliLoginCode: vi.fn(),
   cancelCliLogin: vi.fn(),
   cliLogout: vi.fn(),
+}));
+const mcpRegistryApi = vi.hoisted(() => ({
+  listMcpRegistryServers: vi.fn(),
 }));
 const agentsApi = vi.hoisted(() => ({
   listAgentSkills: vi.fn(),
@@ -244,6 +250,7 @@ vi.mock('../daemon-api', async (importOriginal) => ({
     shares: sharesApi,
     lessons: lessonsApi,
     commandCenter: commandCenterApi,
+    mcpRegistry: mcpRegistryApi,
   })),
 }));
 // The module reads `window.geniro` once at import, before this spec installs its
@@ -1332,6 +1339,9 @@ beforeEach(() => {
     pausedSpans: [],
   });
   agentsApi.listAgentSkills.mockReset().mockResolvedValue([]);
+  mcpRegistryApi.listMcpRegistryServers
+    .mockReset()
+    .mockResolvedValue({ servers: [] });
   agentsApi.getModelPrice
     .mockReset()
     .mockResolvedValue({ pricedAs: null, price: null });
@@ -1597,6 +1607,24 @@ describe('Chats — the chat browser column', () => {
     );
     expect(toggle).not.toBeNull();
     expect(panel.contains(toggle)).toBe(false);
+  });
+
+  it('counts the Geniro servers in the Agents tab’s MCP section without the MCP window open', async () => {
+    mcpRegistryApi.listMcpRegistryServers.mockResolvedValue({
+      servers: [aRegistryServer({ id: 'global/wispr', name: 'wispr' })],
+    });
+    const { client } = makeClient();
+    const container = await mount(client);
+    setInspectorOpen('r1', true);
+    await clickRun(container, 'My chat');
+    await act(async () => undefined);
+
+    expect(mcpRegistryApi.listMcpRegistryServers).toHaveBeenCalled();
+    const section = container.querySelector(
+      'aside[aria-label="Thread inspector"] section[aria-label="MCP servers"]',
+    );
+    expect(section?.querySelector('h3')?.textContent).toContain('1 on');
+    expect(section?.textContent).toContain('wispr');
   });
 
   it('keeps one browser column and the inspector in its own track across chat switches', async () => {
@@ -5377,6 +5405,43 @@ describe('Chats — what the transcript says the agent is doing', () => {
       container.querySelector('[data-slot="transcript"]')?.textContent,
     ).toContain('hi');
     answer(emptyRunState());
+  });
+
+  it('reads the pictures of a thread’s newest messages before its first frame, and draws each at its own size', async () => {
+    let answer: (image: { mediaType: string; data: string }) => void = () =>
+      undefined;
+    api.readLocalImage.mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          answer = resolve;
+        }),
+    );
+    api.listRunItems.mockResolvedValue([
+      msg(1, 'user', 'show me'),
+      msg(2, 'assistant', 'Here it is: ![shot](/tmp/shot.png)'),
+    ]);
+    const { client } = makeClient();
+    const container = await mount(client);
+    await clickRun(container, 'My chat');
+
+    expect(
+      container.querySelector('[data-slot="thread-loading"]'),
+    ).not.toBeNull();
+
+    await act(async () => {
+      answer({
+        mediaType: 'image/png',
+        data: 'iVBORw0KGgoAAAANSUhEUgAAASwAAADICAYAAAAAAAAAAAAAAAAAAAA=',
+      });
+    });
+
+    expect(container.querySelector('[data-slot="thread-loading"]')).toBeNull();
+    const image = container.querySelector<HTMLImageElement>(
+      'img[data-slot="markdown-image"]',
+    );
+    expect(image?.getAttribute('width')).toBe('300');
+    expect(image?.getAttribute('height')).toBe('200');
+    expect(api.readLocalImage).toHaveBeenCalledTimes(1);
   });
 
   it('opening a RUNNING thread shows the loader, not a lone working row, until its history lands', async () => {
@@ -15587,7 +15652,7 @@ describe('Chats sidebar list', () => {
       runId: 'r1',
       setRunColorDto: { color: 'teal' },
     });
-    expect(row.className.split(/\s+/)).toContain('bg-group-teal/8');
+    expect(row.className.split(/\s+/)).toContain('bg-group-teal/(--row-tint)');
   });
 
   it('deletes a run only after confirming, then drops its row', async () => {
@@ -15927,6 +15992,57 @@ describe('Chats sidebar list', () => {
       ...container.querySelectorAll<HTMLElement>('aside li[draggable="true"]'),
     ].find((el) => el.textContent?.includes('My chat'));
     expect(row!.textContent).toContain('Deploy finished cleanly.');
+  });
+
+  it('holds a team run on the loader until its own team copy names the lead, so the lead never draws as a member first', async () => {
+    teamApi.listTeamRuns.mockResolvedValue([
+      {
+        id: 'w1',
+        status: 'completed',
+        awaiting: null,
+        holdingFor: 0,
+        awaitingCalls: 0,
+        shellsOpen: 0,
+        subagentsOut: 0,
+        title: 'Lead run',
+        agentKind: null,
+        teamId: 'dev-team',
+        cwd: '/proj',
+        model: null,
+        createdAt: 'later',
+        updatedAt: 'later',
+        lastMessage: null,
+      },
+    ]);
+    let answer: (value: { team: unknown }) => void = () => undefined;
+    teamApi.getTeamRunSnapshot.mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          answer = resolve;
+        }),
+    );
+    const { client } = makeClient();
+    const container = await mount(client);
+    await clickRun(container, 'Lead run');
+
+    expect(
+      container.querySelector('[data-slot="thread-loading"]'),
+    ).not.toBeNull();
+
+    await act(async () => {
+      answer({
+        team: {
+          name: 'Dev team',
+          members: [
+            { id: 'eng', name: 'Engineer', agent: 'claude', approval: 'auto' },
+          ],
+          triggers: [{ kind: 'first-message', member: 'eng' }],
+          instructionBlocks: [],
+        },
+      });
+    });
+
+    expect(container.querySelector('[data-slot="thread-loading"]')).toBeNull();
   });
 
   it('reads a team run’s agents from the RUN’s own copy, not the library as edited since', async () => {
@@ -19561,6 +19677,9 @@ describe('Chats — running shells', () => {
     await act(async () => {
       emitRunStatus({ runId: 'r1', status: null, shellsOpen: 0 });
       await vi.advanceTimersByTimeAsync(REREAD_DELAY_MS);
+    });
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(SHELLS_LINGER_MS + 50);
     });
     expect(container.querySelector('[data-slot="running-shells"]')).toBeNull();
   });
@@ -25700,6 +25819,27 @@ describe('Chats — one hosted conversation', () => {
     ).toBeNull();
   });
 
+  it('draws the context ring in a compact composer, whether or not it names who runs it', async () => {
+    for (const over of [{}, { hideRunSettings: true }]) {
+      const container = await mount(makeClient().client, undefined, {
+        hosted: hostedThread({
+          compact: true,
+          ...over,
+          open: vi.fn(async () => ({
+            ...HOSTED,
+            contextTokens: 180_000,
+            contextWindowTokens: 1_000_000,
+          })),
+        }),
+      });
+      expect(
+        container.querySelector(
+          '[data-slot="composer-card"] [data-slot="context-meter"]',
+        ),
+      ).not.toBeNull();
+    }
+  });
+
   it('leaves the model chip out of a compact composer whose surface names who runs it', async () => {
     const controlsOf = async (over: Partial<HostedThread>): Promise<number> => {
       const container = await mount(makeClient().client, undefined, {
@@ -25858,6 +25998,21 @@ describe('Chats — one hosted conversation', () => {
     const identity = container.querySelector('[data-slot="thread-identity"]');
     expect(identity?.textContent).toContain('claude');
     expect(identity?.textContent).not.toContain('proj');
+  });
+
+  it('a surface whose own head names the conversation keeps the header’s title for screen readers only', async () => {
+    const { client } = makeClient();
+    const titled = await mount(client, undefined, { hosted: hostedThread() });
+    expect(
+      titled.querySelector('[data-slot="chat-header"] h2')?.classList,
+    ).not.toContain('sr-only');
+
+    const container = await mount(client, undefined, {
+      hosted: hostedThread({ hideHeaderTitle: true }),
+    });
+    const title = container.querySelector('[data-slot="chat-header"] h2');
+    expect(title?.textContent).not.toBe('');
+    expect(title?.classList).toContain('sr-only');
   });
 
   it('a surface that heads the conversation itself gets no chat header, and the conversation still draws', async () => {

@@ -563,6 +563,16 @@ export class MemoryService implements OnModuleInit, OnApplicationShutdown {
     return this.config.enabled;
   }
 
+  private readonly configuredListeners = new Set<() => void>();
+
+  /** Told each time the user's memory settings arrive; the returned function stops it. */
+  onConfigured(listener: () => void): () => void {
+    this.configuredListeners.add(listener);
+    return () => {
+      this.configuredListeners.delete(listener);
+    };
+  }
+
   /**
    * Flipping the removal by marks moves the purge date of every entry those
    * marks forgot, so the lists are told to read again once it has landed.
@@ -572,6 +582,9 @@ export class MemoryService implements OnModuleInit, OnApplicationShutdown {
       this.configured && this.config.removeNotUseful !== config.removeNotUseful;
     this.config = { ...config };
     this.configured = true;
+    for (const listener of this.configuredListeners) {
+      listener();
+    }
     if (flipped) {
       this.events.publish({
         memoryId: null,
@@ -1206,11 +1219,13 @@ export class MemoryService implements OnModuleInit, OnApplicationShutdown {
   }
 
   /**
-   * A refining lesson filed with no human press, applied to the agent note it
-   * names while the user has not approved that note: `refine` rewrites its
-   * text, `index` moves it into the memory index. The note stays the agent's.
-   * Not applied while the user reviews agent writes, to any other entry, or
-   * when the new text reads like another entry its thread (`viewer`) sees.
+   * A refining lesson filed with no human press, applied to the active entry
+   * it names (user decision 2026-12-08: an approved entry too, the user's
+   * Undo standing): `refine` rewrites its text, `index` moves it into the
+   * memory index. The entry keeps its writer and its place in the index. Not
+   * applied while the user reviews agent writes, to an entry the index already
+   * lists for `index`, or when the new text reads like another entry its
+   * thread (`viewer`) sees.
    */
   applyLesson(
     actor: Extract<MemoryActor, { kind: 'lesson' }>,
@@ -1233,10 +1248,11 @@ export class MemoryService implements OnModuleInit, OnApplicationShutdown {
       }
       const em = this.em.fork();
       const row = await this.findVisible(handle, viewer, em);
-      if (!row || row.status !== 'active' || indexable(row)) {
-        return notApplied(
-          `${handle} is not an agent note waiting on the user's approval`,
-        );
+      if (!row || row.status !== 'active') {
+        return notApplied(`${handle} is not an active entry`);
+      }
+      if (change.kind === 'index' && indexable(row)) {
+        return notApplied(`${handle} is already in the memory index`);
       }
       if (change.kind === 'index') {
         row.approvedAt = new Date();

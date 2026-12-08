@@ -3,6 +3,7 @@ import {
   ChevronRight,
   MessageSquareText,
   MessagesSquare,
+  Send,
 } from 'lucide-react';
 import { createContext, memo, useContext } from 'react';
 
@@ -58,7 +59,7 @@ export const CallDetailHostContext = createContext<CallDetailHost | null>(null);
 export interface CallStep {
   id: string;
   seq: number;
-  kind: 'message' | 'reasoning' | 'tool' | 'turn-end';
+  kind: 'message' | 'reasoning' | 'tool' | 'turn-end' | 'sent';
   text: string;
   /** A tool call's own name, as the transcript's tool row reads it. */
   tool?: string;
@@ -80,6 +81,14 @@ function oneLine(text: string): string {
   return text.replace(/\s+/g, ' ').trim();
 }
 
+/**
+ * A command as a one-line step reads it: every absolute path cut to its last
+ * part, so steps that differ only after a long shared path still read apart.
+ */
+export function compactStepText(text: string): string {
+  return text.replace(/(?:~|\/)(?:[^\s'"`/]+\/)+([^\s'"`/]+)/g, '…/$1');
+}
+
 function firstLine(text: string): string {
   return (
     text
@@ -91,9 +100,11 @@ function firstLine(text: string): string {
 
 function stepOf(item: ChatItem): CallStep | null {
   const base = { id: item.id, seq: item.seq };
-  if (item.kind === 'message' && item.role !== 'user') {
+  if (item.kind === 'message') {
     const text = oneLine(payloadString(item.payload, 'text') ?? '');
-    return text === '' ? null : { ...base, kind: 'message', text };
+    return text === ''
+      ? null
+      : { ...base, kind: item.role === 'user' ? 'sent' : 'message', text };
   }
   if (item.kind === 'reasoning') {
     const text = firstLine(payloadString(item.payload, 'text') ?? '');
@@ -162,7 +173,12 @@ function StepIcon({ step }: { step: CallStep }): React.JSX.Element {
       />
     );
   }
-  const Icon = step.kind === 'reasoning' ? Brain : MessageSquareText;
+  const Icon =
+    step.kind === 'reasoning'
+      ? Brain
+      : step.kind === 'sent'
+        ? Send
+        : MessageSquareText;
   return <Icon aria-hidden="true" className="size-[14px] shrink-0 text-hint" />;
 }
 
@@ -186,7 +202,11 @@ const CallStepLine = memo(function CallStepLine({
     );
   }
   const whole =
-    step.kind === 'tool' ? `${step.tool} ${step.text}`.trim() : step.text;
+    step.kind === 'tool'
+      ? `${step.tool} ${step.text}`.trim()
+      : step.kind === 'sent'
+        ? `${SENT_STEP_LABEL}: ${step.text}`
+        : step.text;
   return (
     <li data-slot="call-step" data-kind={step.kind} title={whole}>
       <Row gap={2} className="h-[22px] text-[12.5px]">
@@ -197,9 +217,14 @@ const CallStepLine = memo(function CallStepLine({
               <span className="text-muted-foreground">{step.tool}</span>
               {step.text === '' ? null : (
                 <span className="ml-[6px] font-mono text-[12px] text-foreground">
-                  {step.text}
+                  {compactStepText(step.text)}
                 </span>
               )}
+            </>
+          ) : step.kind === 'sent' ? (
+            <>
+              <span className="text-muted-foreground">{SENT_STEP_LABEL}</span>
+              <span className="ml-[6px] text-foreground">{step.text}</span>
             </>
           ) : (
             <span
@@ -275,6 +300,9 @@ export const CallSteps = memo(function CallSteps({
 });
 
 const LATEST_STEPS_LABEL = 'Latest steps';
+
+/** A message the user sent the callee, as its step reads. */
+export const SENT_STEP_LABEL = 'You';
 
 export function callRequestLabel(callee: string): string {
   return `Providing instructions for ${callee}`;

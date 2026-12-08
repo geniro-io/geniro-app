@@ -237,6 +237,7 @@ import {
   processEndedCloseEvent,
   strandedDelegates,
 } from '../utils/open-delegates';
+import { OpenExecuteCalls } from '../utils/open-execute-calls';
 import {
   shellCloseEvent,
   type ShellRow,
@@ -736,7 +737,7 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
    */
   private readonly runPosture = new Map<string, ChatApprovalMode | undefined>();
   /** Per run: the `execute` calls its turn has open, oldest first — what a code-mode script's rows are filed under. */
-  private readonly openExecuteCalls = new Map<string, string[]>();
+  private readonly openExecuteCalls = new OpenExecuteCalls();
   /** Per run: the late script results that joined a running turn, by delivery id — each woken for again when its turn drops it. */
   private readonly joinedLateResults = new Map<
     string,
@@ -8619,10 +8620,7 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
                 ),
               });
               if (isHostExecuteCall(hostServerName, event.name)) {
-                this.openExecuteCalls.set(runId, [
-                  ...(this.openExecuteCalls.get(runId) ?? []),
-                  event.id,
-                ]);
+                this.openExecuteCalls.open(runId, event.id, event.input);
               }
               this.announceActivity(runId, runningToolActivity());
             }
@@ -9760,18 +9758,12 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
       dispose();
     }
     this.keptHostTools.delete(runId);
-    this.openExecuteCalls.delete(runId);
+    this.openExecuteCalls.forget((key) => key === runId);
     this.joinedLateResults.delete(runId);
   }
 
   private forgetExecuteCall(runId: string, callId: string): void {
-    const open = this.openExecuteCalls.get(runId);
-    if (open !== undefined) {
-      this.openExecuteCalls.set(
-        runId,
-        open.filter((id) => id !== callId),
-      );
-    }
+    this.openExecuteCalls.close(runId, callId);
   }
 
   /**
@@ -9801,7 +9793,8 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
           )
         ).seq,
       announceAwaiting: () => this.announceAwaiting(runId),
-      openExecuteCall: () => this.openExecuteCalls.get(runId)?.at(-1) ?? null,
+      openExecuteCall: (_caller, code) =>
+        this.openExecuteCalls.claim(runId, code),
       deliverLater: async (caller, text, notice) => {
         const hostWakes = this.hostWakes;
         if (hostWakes === undefined) {

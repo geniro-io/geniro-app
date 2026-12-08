@@ -23,11 +23,21 @@ function isOwnStep(item: ChatItem): boolean {
   }
 }
 
+/** A message a person sent the callee inside its call. */
+function isSentToCallee(item: ChatItem): boolean {
+  return (
+    item.kind === 'message' &&
+    item.role === 'user' &&
+    (payloadString(item.payload, 'text') ?? '').trim() !== ''
+  );
+}
+
 /**
  * TWIN PARSER: what `ChatHistoryService.callMessages` keeps for the daemon's
  * read of these rows: the callee's own words — with `steps`, also its
- * reasoning, its named tool calls and its turn ends — never a delegate's or a
- * person's, and never a row with no text (a tool call, no name).
+ * reasoning, its named tool calls, its turn ends and the messages a person
+ * sent it — never a delegate's, and never a row with no text (a tool call, no
+ * name).
  */
 function isCalleeRow(
   item: ChatItem,
@@ -37,8 +47,11 @@ function isCalleeRow(
 ): boolean {
   return (
     item.runId === runId &&
-    (steps ? isOwnStep(item) : item.kind === 'message' && isOwnStep(item)) &&
-    item.role !== 'user' &&
+    (item.role === 'user'
+      ? steps && isSentToCallee(item)
+      : steps
+        ? isOwnStep(item)
+        : item.kind === 'message' && isOwnStep(item)) &&
     typeof item.inCall === 'string' &&
     callIds.includes(item.inCall) &&
     payloadString(item.payload, 'parentToolUseId') === null

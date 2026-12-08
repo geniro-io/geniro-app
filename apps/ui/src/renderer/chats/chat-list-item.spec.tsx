@@ -803,10 +803,10 @@ describe('ChatListItem', () => {
         <ChatListItem {...props({ color: 'teal' })} />,
       );
       const classes = container.querySelector('li')!.className.split(/\s+/);
-      expect(classes).toContain('bg-group-teal/8');
+      expect(classes).toContain('bg-group-teal/(--row-tint)');
       // The pointer still gets a response: NavListItem's own hover wash would
       // otherwise replace the tint with the neutral accent.
-      expect(classes).toContain('hover:bg-group-teal/15');
+      expect(classes).toContain('hover:bg-group-teal/(--row-tint-hover)');
       expect(classes).not.toContain('hover:bg-accent/50');
     });
 
@@ -866,7 +866,7 @@ describe('ChatListItem', () => {
         <ChatListItem {...props({ color: 'teal', unseen: true })} />,
       );
       const classes = container.querySelector('li')!.className.split(/\s+/);
-      expect(classes).toContain('bg-group-teal/8');
+      expect(classes).toContain('bg-group-teal/(--row-tint)');
       expect(classes).not.toContain('bg-attention/10');
       expect(classes).not.toContain('before:bg-attention');
     });

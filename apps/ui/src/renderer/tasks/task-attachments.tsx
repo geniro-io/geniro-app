@@ -127,7 +127,7 @@ export function TaskAttachments({
         <span
           key={file.id}
           data-slot="task-attachment"
-          className="group flex min-w-0 max-w-full items-center gap-[6px] rounded-md px-[6px] py-[2px] text-[12px] is-hover:bg-accent">
+          className="group flex h-control min-w-0 max-w-full items-center gap-[6px] rounded-md px-[6px] text-[12px] is-hover:bg-accent">
           <Paperclip
             className="size-[12px] shrink-0 text-muted-foreground"
             aria-hidden
@@ -165,7 +165,7 @@ export function TaskAttachments({
           // By position: two picked files may share a name.
           key={`uploading-${index}`}
           data-slot="task-attachment-uploading"
-          className="flex min-w-0 max-w-full items-center gap-[6px] rounded-md px-[6px] py-[2px] text-[12px] text-muted-foreground">
+          className="flex h-control min-w-0 max-w-full items-center gap-[6px] rounded-md px-[6px] text-[12px] text-muted-foreground">
           <Spinner className="size-[12px]" />
           <span className="min-w-0 truncate">{name}</span>
         </span>

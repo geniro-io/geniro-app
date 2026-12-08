@@ -4641,6 +4641,50 @@ describe('AgentsTab — the inspector blocks', () => {
     expect(document.querySelector('[role="dialog"]')).not.toBeNull();
   });
 
+  it('counts and lists a single agent’s Geniro servers beside its CLI’s own, each once', () => {
+    const cliServer = (name: string): AgentMcpListing['servers'][number] => ({
+      name,
+      target: null,
+      transport: 'stdio' as const,
+      status: 'connected' as const,
+      detail: null,
+      scope: 'user' as const,
+      shadowsUser: false,
+      disabled: false,
+      toggleUnavailableReason: null,
+      signInUnavailableReason: null,
+      approveUnavailableReason: null,
+    });
+    const listing: AgentMcpListing = {
+      unavailableReason: null,
+      pending: false,
+      plugins: [],
+      interactiveOnlyNote: null,
+      servers: [cliServer('linear'), cliServer('geniro_wispr')],
+    };
+    const el = render(
+      <AgentsTab
+        terminalReasons={TERMINALS}
+        agents={[agents[0]!]}
+        mcpByScope={new Map([[scope('claude'), listing]])}
+        mcpRegistryFor={() => ({
+          servers: [
+            aRegistryServer({ id: 'global/wispr', name: 'wispr' }),
+            aRegistryServer({ id: 'global/notion', name: 'notion' }),
+          ],
+          disabled: ['global/notion'],
+          warning: null,
+        })}
+        onOpenThread={vi.fn()}
+      />,
+    );
+    const section = el.querySelector('section[aria-label="MCP servers"]')!;
+    expect(section.querySelector('h3')?.textContent).toContain('2 on · 1 off');
+    expect(
+      [...section.querySelectorAll('li')].map((row) => row.textContent),
+    ).toEqual(['linearon', 'wispron', 'notionoff']);
+  });
+
   it('draws no plug on a single agent’s card, where its MCP servers section stands', () => {
     const el = render(
       <AgentsTab

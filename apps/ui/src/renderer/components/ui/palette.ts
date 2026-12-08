@@ -63,21 +63,25 @@ export const PALETTE_BORDER_CLASS: Record<ProfileColor, string> = {
 };
 
 /**
+ * The text colours a tinted row redraws its contents in: its title, its
+ * secondary line and its hints take the theme's `--row-tint-*` text tokens,
+ * which hold 4.5:1 on every wash of the palette.
+ */
+export const ON_ROW_TINT_CLASS =
+  '[--foreground:var(--row-tint-foreground)] [--muted-foreground:var(--row-tint-muted)] [--hint:var(--row-tint-muted)]';
+
+/**
  * The same palette as a ROW WASH — the whole background of a list row the
- * user tinted. Kept faint, so the open row's neutral tone stands out beside
- * it, with a step stronger on hover so the row still answers the pointer.
- *
- * A translucent wash rather than the solid token: the row's text is drawn in
- * the foreground colour on top of it, and a solid hue would leave that text
- * unreadable in at least one theme.
+ * user tinted, its share the theme's `--row-tint` (`--row-tint-hover` on
+ * hover) — with the row's text in {@link ON_ROW_TINT_CLASS}.
  */
 export const PALETTE_ROW_CLASS: Record<ProfileColor, string> = {
-  blue: 'bg-group-blue/8 hover:bg-group-blue/15',
-  purple: 'bg-group-purple/8 hover:bg-group-purple/15',
-  green: 'bg-group-green/8 hover:bg-group-green/15',
-  orange: 'bg-group-orange/8 hover:bg-group-orange/15',
-  pink: 'bg-group-pink/8 hover:bg-group-pink/15',
-  indigo: 'bg-group-indigo/8 hover:bg-group-indigo/15',
-  teal: 'bg-group-teal/8 hover:bg-group-teal/15',
-  red: 'bg-group-red/8 hover:bg-group-red/15',
+  blue: `bg-group-blue/(--row-tint) hover:bg-group-blue/(--row-tint-hover) ${ON_ROW_TINT_CLASS}`,
+  purple: `bg-group-purple/(--row-tint) hover:bg-group-purple/(--row-tint-hover) ${ON_ROW_TINT_CLASS}`,
+  green: `bg-group-green/(--row-tint) hover:bg-group-green/(--row-tint-hover) ${ON_ROW_TINT_CLASS}`,
+  orange: `bg-group-orange/(--row-tint) hover:bg-group-orange/(--row-tint-hover) ${ON_ROW_TINT_CLASS}`,
+  pink: `bg-group-pink/(--row-tint) hover:bg-group-pink/(--row-tint-hover) ${ON_ROW_TINT_CLASS}`,
+  indigo: `bg-group-indigo/(--row-tint) hover:bg-group-indigo/(--row-tint-hover) ${ON_ROW_TINT_CLASS}`,
+  teal: `bg-group-teal/(--row-tint) hover:bg-group-teal/(--row-tint-hover) ${ON_ROW_TINT_CLASS}`,
+  red: `bg-group-red/(--row-tint) hover:bg-group-red/(--row-tint-hover) ${ON_ROW_TINT_CLASS}`,
 };

@@ -10,6 +10,7 @@ import { useRef, useState } from 'react';
 
 import type {
   LessonDedup,
+  LessonInstructionsRoom,
   LessonMemoryTarget,
   LessonPlaces,
   LessonSignalKind,
@@ -32,7 +33,7 @@ import {
   vouchedAfterRefusal,
 } from './use-memory-editor';
 
-export type { LessonPlaces };
+export type { LessonInstructionsRoom, LessonPlaces };
 
 export type LessonScope = LessonMemoryTarget['scope'];
 export type LessonDedupVerdict = LessonDedup['verdict'];
@@ -270,6 +271,24 @@ interface TargetChoice {
   unavailable: string | null;
 }
 
+function characters(count: number): string {
+  return count.toLocaleString('en-US');
+}
+
+/** Why the project's instructions cannot take this lesson's line: past their bound with it added. Null when it fits or nobody measured. */
+export function roomReason(room: LessonInstructionsRoom | null): string | null {
+  if (room === null || room.charsWithLesson <= room.maxChars) {
+    return null;
+  }
+  return `it would hold ${characters(room.charsWithLesson)} of ${characters(room.maxChars)} characters, ${characters(room.charsWithLesson - room.maxChars)} over`;
+}
+
+function roomLeft(room: LessonInstructionsRoom | null): string | null {
+  return room === null || room.charsWithLesson > room.maxChars
+    ? null
+    : `${characters(room.maxChars - room.charsWithLesson)} of ${characters(room.maxChars)} characters left after it`;
+}
+
 /** Why a lesson's thread has no place for this target, or null when it has one. Twin of the daemon's filing refusals. */
 export function unavailableReason(
   target: LessonTarget,
@@ -312,6 +331,7 @@ function choicesFor(
   lesson: LessonView,
   places: LessonPlaces,
   documents: readonly LessonKnowledgeDocument[] | null,
+  room: LessonInstructionsRoom | null = null,
 ): TargetChoice[] {
   const type =
     lesson.target.kind === 'memory' ? lesson.target.type : 'feedback';
@@ -352,14 +372,24 @@ function choicesFor(
       unavailable: unavailableReason(lesson.target, places),
     });
   }
-  return choices.map((choice) =>
-    choice.target.kind === 'knowledge' && choice.target.handle !== null
-      ? {
-          ...choice,
-          label: documentLabel(choice.target.handle, documents),
-        }
-      : choice,
-  );
+  return choices.map((choice) => {
+    if (choice.target.kind === 'knowledge' && choice.target.handle !== null) {
+      return {
+        ...choice,
+        label: documentLabel(choice.target.handle, documents),
+      };
+    }
+    if (choice.target.kind !== 'project_instructions') {
+      return choice;
+    }
+    const left = roomLeft(room);
+    return {
+      ...choice,
+      subLabel:
+        left === null ? choice.subLabel : `${choice.subLabel} · ${left}`,
+      unavailable: choice.unavailable ?? roomReason(room),
+    };
+  });
 }
 
 function documentLabel(
@@ -1160,10 +1190,13 @@ export function LessonRow({
   onShowInThread,
   compact = false,
   layout = 'card',
+  instructionsRoom = null,
 }: {
   lesson: LessonView;
   places: LessonPlaces;
   moveUp: LessonMoveUpPlace | null;
+  /** How the project's instructions would stand with this lesson's line, where the daemon measured it. */
+  instructionsRoom?: LessonInstructionsRoom | null;
   readDocuments?: LessonDocumentsReader | null;
   /** Leads the meta line, where a list names the thread a lesson came from. */
   source?: React.ReactNode;
@@ -1203,7 +1236,7 @@ export function LessonRow({
   const titleFilled = useLiveValueFact(titleText, (text) => text.trim() !== '');
   const ruleFilled = useLiveValueFact(ruleText, (text) => text.trim() !== '');
 
-  const choices = choicesFor(lesson, places, documents);
+  const choices = choicesFor(lesson, places, documents, instructionsRoom);
   const usable = choices.filter((option) => option.unavailable === null);
   const updateLabel = refines
     ? lesson.dedup.handle === null
@@ -1226,7 +1259,11 @@ export function LessonRow({
       : action === 'moveUp'
         ? MOVE_UP_CHOICE
         : (selected?.key ?? '');
-  const proposedUnavailable = unavailableReason(lesson.target, places);
+  const proposedUnavailable =
+    unavailableReason(lesson.target, places) ??
+    (lesson.target.kind === 'project_instructions'
+      ? roomReason(instructionsRoom)
+      : null);
   const busy = request !== null;
   const rejectDisabled = onReject === undefined || busy;
   const draftValid = titleFilled && ruleFilled;
@@ -1360,6 +1397,37 @@ export function LessonRow({
       {compact && action === 'save' && request === null ? 'Save' : primaryLabel}
     </SplitButton>
   );
+
+  const wayOut =
+    selected?.target.kind === 'project_instructions' && onSave !== undefined
+      ? usable.find((option) => option.target.kind === 'memory')
+      : undefined;
+  const errorPart =
+    error === null ? null : (
+      <div className="flex min-w-0 flex-col gap-1">
+        <ErrorBanner
+          message={error}
+          size="sm"
+          onDismiss={() => setError(null)}
+        />
+        {wayOut === undefined ? null : (
+          <div className="flex flex-wrap items-center gap-1">
+            <Button
+              size="sm"
+              variant="outline"
+              disabled={busy}
+              title="The lesson stays waiting here until you save or reject it."
+              onClick={() => {
+                vouch.drop();
+                setChoice(wayOut.key);
+                perform('save', wayOut);
+              }}>
+              {`Save to ${wayOut.label} instead`}
+            </Button>
+          </div>
+        )}
+      </div>
+    );
 
   if (layout === 'row') {
     const saveItems: MenuItem[] = usable
@@ -1588,13 +1656,7 @@ export function LessonRow({
             </Button>
           </div>
         ) : null}
-        {error === null ? null : (
-          <ErrorBanner
-            message={error}
-            size="sm"
-            onDismiss={() => setError(null)}
-          />
-        )}
+        {errorPart}
       </div>
     );
   }
@@ -1639,13 +1701,7 @@ export function LessonRow({
             {`Proposed for ${targetWords(lesson.target, places)}, which is unavailable: ${proposedUnavailable}.`}
           </p>
         )}
-        {error === null ? null : (
-          <ErrorBanner
-            message={error}
-            size="sm"
-            onDismiss={() => setError(null)}
-          />
-        )}
+        {errorPart}
       </div>
     );
   }
@@ -1766,13 +1822,7 @@ export function LessonRow({
           )}
         </div>
       )}
-      {error === null ? null : (
-        <ErrorBanner
-          message={error}
-          size="sm"
-          onDismiss={() => setError(null)}
-        />
-      )}
+      {errorPart}
     </div>
   );
 }

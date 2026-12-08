@@ -610,6 +610,7 @@ describe('Settings notifications section', () => {
       error: null,
       start: vi.fn(),
       setHidden: vi.fn(),
+      setChipRemoved: vi.fn(),
       markOfferShown: vi.fn(),
       skip: vi.fn(),
       undoSkip: vi.fn(),

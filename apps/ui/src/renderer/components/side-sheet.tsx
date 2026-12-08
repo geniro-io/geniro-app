@@ -143,18 +143,25 @@ export function SideSheet({
         {page ? (
           <div
             data-slot="side-sheet-phone-bar"
-            className="hidden h-[52px] shrink-0 items-center gap-[6px] pr-[8px] pl-[4px] max-sm:flex">
-            <Button
-              type="button"
-              variant="ghost"
-              size="icon"
-              aria-label="Back"
-              className="size-touch"
-              onClick={onClose}>
-              <ChevronLeft className="size-[20px]" />
-            </Button>
+            className={cn(
+              'hidden shrink-0 gap-[6px] pr-[8px] pl-[4px] max-sm:flex',
+              phoneBar.sub === undefined
+                ? 'h-[52px] items-center'
+                : 'items-start pt-[14px] pb-[4px]',
+            )}>
+            <TitleLine>
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon"
+                aria-label="Back"
+                className="size-touch"
+                onClick={onClose}>
+                <ChevronLeft className="size-[20px]" />
+              </Button>
+            </TitleLine>
             <div className="flex min-w-0 flex-1 flex-col">
-              <span className="truncate text-[15px] font-semibold">
+              <span className="truncate text-[15px] leading-[22px] font-semibold">
                 {phoneBar.title}
               </span>
               {phoneBar.sub === undefined ? null : (
@@ -169,7 +176,7 @@ export function SideSheet({
                 </span>
               )}
             </div>
-            {asPage ? actions : null}
+            {asPage ? <TitleLine>{actions}</TitleLine> : null}
           </div>
         ) : null}
         {topBar === undefined ? null : (
@@ -256,5 +263,18 @@ export function SideSheet({
         )}
       </aside>
     </>
+  );
+}
+
+/** One title line tall: a taller control overflows it evenly, so it centres on the title. */
+function TitleLine({
+  children,
+}: {
+  children: React.ReactNode;
+}): React.JSX.Element {
+  return (
+    <div className="flex h-[22px] shrink-0 items-center gap-[6px]">
+      {children}
+    </div>
   );
 }

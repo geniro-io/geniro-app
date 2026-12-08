@@ -2889,7 +2889,7 @@ export class ItemDao extends BaseDao<Item> {
      * caller's to avoid: it would match nothing.
      */
     memberIds?: readonly string[],
-  ): Promise<Pick<Item, 'id'> | null> {
+  ): Promise<Pick<Item, 'id' | 'seq'> | null> {
     const [row] = await this.getRepo(txEm).find(
       {
         runId,
@@ -2902,9 +2902,9 @@ export class ItemDao extends BaseDao<Item> {
       {
         orderBy: { seq: 'desc' },
         limit: 1,
-        // The id alone: `payload` is the TEXT column, and a card row can be
-        // many KB read for a value no caller looks at.
-        fields: ['id'],
+        // Never `payload`: it is the TEXT column, and a card row can be many
+        // KB read for a value no caller looks at.
+        fields: ['id', 'seq'],
         disableIdentityMap: true,
       },
     );
@@ -3264,6 +3264,38 @@ export class ItemDao extends BaseDao<Item> {
         row.at === null ? [] : [[row.run_id, new Date(row.at)] as const],
       ),
     );
+  }
+
+  /**
+   * The pictures people sent into a run, newest first: each user message's
+   * `images` (stored attachment ids), the newest message's last picture first.
+   */
+  async pastedImageIds(
+    runId: string,
+    limit: number,
+    txEm?: EntityManager,
+  ): Promise<string[]> {
+    const db = (txEm ?? this.em.fork()).getKysely<ChatTextDatabase>({
+      convertValues: false,
+    });
+    const rows = await db
+      .selectFrom('items')
+      .select(['payload'])
+      .where('run_id', '=', runId)
+      .where('kind', '=', 'message')
+      .where('role', '=', 'user')
+      .where('deleted_at', 'is', null)
+      .orderBy('seq', 'desc')
+      .limit(PASTED_MESSAGES_READ)
+      .execute();
+    const ids: string[] = [];
+    for (const row of rows) {
+      const images = imagesOf(row.payload);
+      for (let at = images.length - 1; at >= 0 && ids.length < limit; at -= 1) {
+        ids.push(images[at]!);
+      }
+    }
+    return ids;
   }
 
   /**
@@ -3830,4 +3862,28 @@ async function inRunBatches<T>(
     rows.push(...(await read(batch)));
   }
   return rows;
+}
+
+/** How many of a run's newest user messages are searched for pasted pictures. */
+const PASTED_MESSAGES_READ = 50;
+
+function imagesOf(payload: unknown): string[] {
+  let read: unknown = payload;
+  if (typeof payload === 'string') {
+    try {
+      read = JSON.parse(payload) as unknown;
+    } catch {
+      return [];
+    }
+  }
+  const images = (read as { images?: unknown } | null)?.images;
+  return Array.isArray(images)
+    ? images.flatMap((image) =>
+        typeof image === 'object' &&
+        image !== null &&
+        typeof (image as { id?: unknown }).id === 'string'
+          ? [(image as { id: string }).id]
+          : [],
+      )
+    : [];
 }

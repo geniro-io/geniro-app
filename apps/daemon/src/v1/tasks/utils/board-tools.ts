@@ -166,7 +166,9 @@ function filesArg(adds: boolean): Record<string, unknown> {
     minItems: 1,
     maxItems: TASK_FILES_MAX,
     description:
-      'Absolute paths of local files to attach — screenshots, mock-ups, a Markdown spec, any file. Each is COPIED ' +
+      'Absolute paths of local files to attach — screenshots, mock-ups, a Markdown spec, any file — or ' +
+      '`pasted:1` for the newest picture a person sent into this conversation (`pasted:2` the one before, up to ' +
+      '`pasted:99`): a picture pasted into the chat reaches you without a path, so name it that way. Each is COPIED ' +
       "into the card's own storage, where it stays until the card is deleted and is listed with the card's other " +
       "files (get_task gives each one's path); the agent working the card is told the paths and opens them itself. " +
       `Put a brief longer than ${TASK_DESCRIPTION_MAX} characters in a Markdown file here and keep \`description\` ` +
@@ -219,8 +221,10 @@ function cardFieldArgs(nullable: boolean): Record<string, unknown> {
       maxItems: TASK_LABELS_MAX,
       description:
         `Labels, at most ${TASK_LABELS_MAX}, each 1–${TASK_LABEL_MAX} characters with no control characters. ` +
-        'Any text is accepted — a new label is created by using it — but prefer the ones already on the board ' +
-        '(board_vocabulary lists them): a label can carry INSTRUCTIONS that every agent run on the card receives.' +
+        'Any text is accepted — a new label is created by using it — but use the ones already on the board ' +
+        '(board_vocabulary lists them): a label can carry INSTRUCTIONS that every agent run on the card receives. ' +
+        'One that differs from a board label only in case, spacing or a trailing plural s is written as that label, ' +
+        'and the answer says which it took.' +
         (nullable
           ? ' REPLACES the whole list — send every label the card should keep; [] removes them all; omit to leave them.'
           : ' Default none.'),

@@ -1,7 +1,11 @@
 import { closeSync, fstatSync, openSync, readSync } from 'node:fs';
 import { join } from 'node:path';
 
-import { HOST_CONTEXT_TAG, readHostContext } from '../../../utils/host-context';
+import {
+  HOST_CONTEXT_TAG,
+  readHostContext,
+  wrapHostContext,
+} from '../../../utils/host-context';
 import { asArray, asRecord, asString } from '../../../utils/json-util';
 import { isPlainSessionId } from '../../../utils/session-id';
 import {
@@ -12,6 +16,26 @@ import {
   CLAUDE_SESSIONS_DIR_NAME,
 } from '../claude.const';
 import { claudeProjectDirName } from './claude-sessions.utils';
+
+/** A user message's content block carrying the session context beside the prompt. */
+export interface ClaudeHostContextDocument {
+  type: 'document';
+  source: { type: 'text'; media_type: 'text/plain'; data: string };
+}
+
+/** The session context as its document block; {@link heldSessionContext} reads it back. */
+export function hostContextDocument(
+  context: string,
+): ClaudeHostContextDocument {
+  return {
+    type: 'document',
+    source: {
+      type: 'text',
+      media_type: 'text/plain',
+      data: wrapHostContext('', context),
+    },
+  };
+}
 
 /**
  * The `<host-context>` block a resumed session's conversation still holds: the
@@ -123,8 +147,13 @@ function userText(content: unknown): string | null {
   }
   const texts = asArray(content).flatMap((block) => {
     const record = asRecord(block);
-    return record && asString(record.type) === 'text'
-      ? [asString(record.text) ?? '']
+    const type = record ? asString(record.type) : null;
+    if (type === 'text') {
+      return [asString(record!.text) ?? ''];
+    }
+    const source = type === 'document' ? asRecord(record!.source) : null;
+    return source && asString(source.type) === 'text'
+      ? [asString(source.data) ?? '']
       : [];
   });
   return texts.length === 0 ? null : texts.join('\n');

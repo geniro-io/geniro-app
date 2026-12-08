@@ -396,6 +396,58 @@ describe('the latest steps of a working call', () => {
     ]);
   });
 
+  it('cuts a step’s long paths to their last part, so commands that share one read apart', async () => {
+    const { host } = hostWith([
+      inCall(
+        item(
+          'tool_call',
+          {
+            id: 't1',
+            name: 'Bash',
+            input: {
+              command:
+                "node '/Users/me/Projects/app/scripts/stand/cdp.mjs' 9353 shot /tmp/a.png",
+            },
+            callId: 'c1',
+          },
+          'tess',
+        ),
+      ),
+    ]);
+    await openWith(host);
+
+    const line = container.querySelector('[data-slot="call-step"]');
+    expect(line?.textContent).toBe("Bashnode '…/cdp.mjs' 9353 shot …/a.png");
+    expect(line?.getAttribute('title')).toContain(
+      '/Users/me/Projects/app/scripts/stand/cdp.mjs',
+    );
+  });
+
+  it('draws a message the user sent the callee as a step of its own, live and as read', async () => {
+    const { host, emit } = hostWith([
+      inCall({
+        ...item(
+          'message',
+          { text: 'Use the staging DB', callId: 'c1' },
+          'tess',
+        ),
+        role: 'user',
+      }),
+    ]);
+    await openWith(host);
+
+    expect(lines()).toEqual([{ kind: 'sent', text: 'YouUse the staging DB' }]);
+
+    emit(
+      inCall({
+        ...item('message', { text: 'And keep the logs', callId: 'c1' }, 'tess'),
+        role: 'user',
+      }),
+    );
+    expect(lines().map((line) => line.kind)).toEqual(['sent', 'sent']);
+    expect(lines()[1]?.text).toBe('YouAnd keep the logs');
+  });
+
   it('leaves the callee’s Agent and Task delegations out of the steps while its other tools stay', async () => {
     const { host } = hostWith([
       inCall(

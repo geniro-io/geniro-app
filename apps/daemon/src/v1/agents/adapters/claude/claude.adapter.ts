@@ -274,7 +274,10 @@ import {
   withResponse,
 } from './utils/claude-question.utils';
 import { ClaudeQuestionLeadIn } from './utils/claude-question-lead-in.utils';
-import { heldSessionContext } from './utils/claude-session-context.utils';
+import {
+  heldSessionContext,
+  hostContextDocument,
+} from './utils/claude-session-context.utils';
 import {
   carryClaudeSession,
   claudeProjectDirName,
@@ -2676,8 +2679,11 @@ export class ClaudeAdapter extends AgentAdapter {
     return Boolean(input.mcpEndpoint) && !input.isolateMcpServers;
   }
 
-  protected override buildStdinPayload(input: AgentTurnInput): string {
-    return this.userMessageLine(input.prompt, input.images);
+  protected override buildStdinPayload(
+    input: AgentTurnInput,
+    sessionContext: string | null = null,
+  ): string {
+    return this.userMessageLine(input.prompt, input.images, sessionContext);
   }
 
   /**
@@ -2851,8 +2857,11 @@ export class ClaudeAdapter extends AgentAdapter {
    * arriving after a `result` as the next prompt rather than as an addition to
    * the last one. Third caller of the one encoder, so the three cannot drift.
    */
-  protected override buildNextTurnPayload(message: FollowUpMessage): string {
-    return this.userMessageLine(message.text, message.images);
+  protected override buildNextTurnPayload(
+    message: FollowUpMessage,
+    sessionContext: string | null = null,
+  ): string {
+    return this.userMessageLine(message.text, message.images, sessionContext);
   }
 
   /**
@@ -2889,6 +2898,7 @@ export class ClaudeAdapter extends AgentAdapter {
   private userMessageLine(
     text: string,
     images: TurnImage[] | undefined,
+    sessionContext: string | null = null,
   ): string {
     return `${JSON.stringify({
       type: 'user',
@@ -2899,7 +2909,18 @@ export class ClaudeAdapter extends AgentAdapter {
         // SEES the image directly (probe-verified on claude 2.1.220, in either
         // block order). Handing over a path instead would cost a Read
         // round-trip and put an image behind the permission gate.
-        content: [...buildImageBlocks(images), { type: 'text', text }],
+        //
+        // The session context rides as a text DOCUMENT block, never a text
+        // block: `UserPromptSubmit` hooks get every text block joined, so a
+        // block of ours there reached them as the user's words (measured on
+        // 2.1.339), while the model reads the document all the same.
+        content: [
+          ...buildImageBlocks(images),
+          { type: 'text', text },
+          ...(sessionContext === null
+            ? []
+            : [hostContextDocument(sessionContext)]),
+        ],
       },
     })}\n`;
   }

@@ -41,6 +41,11 @@ import {
   type TranscriptEntry,
 } from './transcript-groups';
 import type { TranscriptNodeMeta } from './transcript-item';
+import {
+  PHRASE_HOLD_MS,
+  PHRASE_MIN_MS,
+  PHRASE_SHOW_AFTER_MS,
+} from './use-steady-phrase';
 import { type JumpMark, JumpMarkContext } from './use-transcript-jump';
 
 (
@@ -144,6 +149,34 @@ afterEach(() => {
   act(() => root.unmount());
   container.remove();
 });
+
+const realMatchMedia = window.matchMedia;
+
+/** Reduced motion on, so a live word keeps its first phrase while time is moved on by hand. */
+function stubReducedMotion(): void {
+  window.matchMedia = (query: string) => ({
+    matches: query === '(prefers-reduced-motion: reduce)',
+    media: query,
+    onchange: null,
+    addListener: () => undefined,
+    removeListener: () => undefined,
+    addEventListener: () => undefined,
+    removeEventListener: () => undefined,
+    dispatchEvent: () => false,
+  });
+}
+
+function restoreMatchMedia(): void {
+  window.matchMedia = realMatchMedia;
+}
+
+function settlePhrase(): void {
+  act(() => {
+    vi.advanceTimersByTime(
+      PHRASE_SHOW_AFTER_MS + PHRASE_HOLD_MS + PHRASE_MIN_MS,
+    );
+  });
+}
 
 describe('an earlier call of a continued conversation', () => {
   /** A Poet conversation continued once: [pointer, card]. */
@@ -283,6 +316,11 @@ describe('a page a callee published', () => {
 });
 
 describe('CallBlock', () => {
+  afterEach(() => {
+    vi.useRealTimers();
+    restoreMatchMedia();
+  });
+
   /** Open the card — every one of these starts shut now. */
   function expand(): void {
     const toggle = container.querySelector<HTMLButtonElement>(
@@ -749,6 +787,16 @@ describe('CallBlock', () => {
   });
 
   describe('while its own sub-agents work', () => {
+    beforeEach(() => {
+      vi.useFakeTimers();
+      stubReducedMotion();
+    });
+
+    afterEach(() => {
+      vi.useRealTimers();
+      restoreMatchMedia();
+    });
+
     const DELEGATES = Array.from({ length: 10 }, (_, n) => `d${n}`);
 
     function opening(): ChatItem[] {
@@ -810,6 +858,7 @@ describe('CallBlock', () => {
           throw new Error('expected a call block');
         }
         act(() => root.render(<CallBlock block={block} nodes={NODES} />));
+        settlePhrase();
         if (count === from) {
           expand();
         }
@@ -1005,6 +1054,54 @@ describe('CallBlock', () => {
       const lines = pendingLines(rows, opening().length + 1);
 
       expect(new Set(lines)).toEqual(new Set(['Poet is running Bash']));
+    });
+
+    function showRow(rows: ChatItem[]): void {
+      const block = groupTranscript(rows)[0];
+      if (block?.type !== 'call-block') {
+        throw new Error('expected a call block');
+      }
+      act(() => root.render(<CallBlock block={block} nodes={NODES} />));
+    }
+
+    it('never names a short tool call in its line: one that returns inside the show delay leaves no trace', () => {
+      const start = opening();
+      const own = item(
+        'tool_call',
+        { id: 'own', name: 'Bash', input: {}, callId: 'call-1' },
+        'poet',
+      );
+      const returned = item(
+        'tool_result',
+        { id: 'own', name: 'Bash', result: 'ok', callId: 'call-1' },
+        'poet',
+      );
+      showRow(start);
+      showRow([...start, own]);
+      act(() => {
+        vi.advanceTimersByTime(PHRASE_SHOW_AFTER_MS - 100);
+      });
+      expect(container.textContent).not.toContain('Bash');
+      showRow([...start, own, returned]);
+      act(() => {
+        vi.advanceTimersByTime(PHRASE_SHOW_AFTER_MS * 4);
+      });
+      expect(container.textContent).not.toContain('Bash');
+    });
+
+    it('names a tool call that outlasts the show delay', () => {
+      const start = opening();
+      const own = item(
+        'tool_call',
+        { id: 'own', name: 'Bash', input: {}, callId: 'call-1' },
+        'poet',
+      );
+      showRow(start);
+      showRow([...start, own]);
+      act(() => {
+        vi.advanceTimersByTime(PHRASE_SHOW_AFTER_MS + 50);
+      });
+      expect(container.textContent).toContain('Bash');
     });
 
     it('goes back to waiting once its own tool returns with them still out', () => {
@@ -1413,6 +1510,16 @@ describe('CallBlock', () => {
   });
 
   describe('a held call continued by what was said to it, or by its monitor', () => {
+    beforeEach(() => {
+      vi.useFakeTimers();
+      stubReducedMotion();
+    });
+
+    afterEach(() => {
+      vi.useRealTimers();
+      restoreMatchMedia();
+    });
+
     const held = [
       item(
         'call_started',
@@ -1669,6 +1776,8 @@ describe('CallBlock', () => {
   });
 
   it('says what a woken callee is doing, not what it said before the wake, until it speaks again', () => {
+    vi.useFakeTimers();
+    stubReducedMotion();
     const waiting = [
       item(
         'call_started',
@@ -1689,6 +1798,7 @@ describe('CallBlock', () => {
     ];
     const summary = (rows: ChatItem[]): string | null => {
       act(() => root.render(<CallBlock block={blockOf(rows)} nodes={NODES} />));
+      settlePhrase();
       return container.textContent;
     };
     expect(summary(waiting)).toContain('waiting for the monitor');

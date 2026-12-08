@@ -32,7 +32,7 @@ export function WorkFoldCard({
   children: React.ReactNode;
 } & Omit<React.ComponentProps<'div'>, 'title'>): React.JSX.Element {
   const fold = useWorkFold({ memoryKey, collapsible: true, defaultOpen });
-  const Chevron = fold.open ? ChevronUp : ChevronDown;
+  const Chevron = fold.open ? ChevronDown : ChevronUp;
   return (
     <TranscriptCard {...props}>
       <div ref={fold.rootRef}>
@@ -57,6 +57,7 @@ export function WorkFoldCard({
             {state}
             <Chevron
               aria-hidden="true"
+              data-slot="work-fold-chevron"
               className="size-[14px] shrink-0 text-hint"
             />
           </span>

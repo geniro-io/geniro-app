@@ -389,6 +389,14 @@ export function daemonBaseUrl(handle: DaemonHandle): string {
   return `${handle.secure ? 'https' : 'http'}://${handle.host}:${handle.port}`;
 }
 
+async function currentHandle(): Promise<DaemonHandle | null> {
+  try {
+    return await window.geniro.getDaemonHandle();
+  } catch {
+    return null;
+  }
+}
+
 export function createDaemonApis(handle: DaemonHandle): DaemonApis {
   const config = new Configuration({
     basePath: daemonBaseUrl(handle),
@@ -396,11 +404,38 @@ export function createDaemonApis(handle: DaemonHandle): DaemonApis {
     middleware: [uniformErrors],
     // The generated runtime never sets a signal, so this is the one place a
     // bound can be applied; an explicit per-call override still wins.
-    fetchApi: (input, init) =>
-      fetch(input, {
+    fetchApi: async (input, init) => {
+      const send = (url: RequestInfo | URL, sent?: RequestInit) =>
+        fetch(url, {
+          ...sent,
+          signal: sent?.signal ?? AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+        });
+      const response = await send(input, init);
+      if (response.status !== 401 && response.status !== 403) {
+        return response;
+      }
+      // A daemon restart issues a new launch token; re-send once under it.
+      const current = await currentHandle();
+      if (
+        !current?.token ||
+        current.token === handle.token ||
+        init?.body instanceof ReadableStream
+      ) {
+        return response;
+      }
+      void response.body?.cancel();
+      const url = new URL(String(input));
+      const target = new URL(daemonBaseUrl(current));
+      url.protocol = target.protocol;
+      url.host = target.host;
+      return send(url, {
         ...init,
-        signal: init?.signal ?? AbortSignal.timeout(REQUEST_TIMEOUT_MS),
-      }),
+        headers: {
+          ...(init?.headers as Record<string, string> | undefined),
+          Authorization: `Bearer ${current.token}`,
+        },
+      });
+    },
   });
 
   return {

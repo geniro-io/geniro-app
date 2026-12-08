@@ -178,6 +178,101 @@ describe('createDaemonApis', () => {
   });
 });
 
+describe('createDaemonApis after a daemon restart', () => {
+  const restarted: DaemonHandle = { ...handle, port: 9001, token: 'new' };
+  const withClone = <T extends object>(r: T) => ({
+    ...r,
+    clone() {
+      return this;
+    },
+  });
+  const refused = withClone({
+    ok: false,
+    status: 403,
+    text: () => Promise.resolve(''),
+  });
+  const accepted = withClone({
+    ok: true,
+    status: 200,
+    json: () => Promise.resolve([]),
+  });
+
+  function stubCurrent(current: DaemonHandle | null) {
+    vi.stubGlobal('window', {
+      geniro: { getDaemonHandle: () => Promise.resolve(current) },
+    });
+  }
+
+  function stubResponses(...responses: object[]) {
+    const fetchMock = vi.fn();
+    for (const r of responses) {
+      fetchMock.mockResolvedValueOnce(r);
+    }
+    vi.stubGlobal('fetch', fetchMock);
+    return fetchMock;
+  }
+
+  it('re-sends a refused request once to the current handle with its token', async () => {
+    stubCurrent(restarted);
+    const fetchMock = stubResponses(refused, accepted);
+
+    await expect(
+      createDaemonApis(handle).projects.listProjects(),
+    ).resolves.toEqual([]);
+
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(String(fetchMock.mock.calls[1]?.[0])).toBe(
+      'http://127.0.0.1:9001/v1/projects',
+    );
+    expect((fetchMock.mock.calls[1]?.[1] as RequestInit).headers).toMatchObject(
+      { Authorization: 'Bearer new' },
+    );
+  });
+
+  it('does not re-send when the current handle holds the same token', async () => {
+    stubCurrent(handle);
+    const fetchMock = stubResponses(refused);
+
+    await expect(
+      createDaemonApis(handle).projects.listProjects(),
+    ).rejects.toThrow('daemon GET /v1/projects failed (403)');
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not re-send when the current token is blank (a paired phone)', async () => {
+    stubCurrent({ ...restarted, token: '' });
+    const fetchMock = stubResponses(refused);
+
+    await expect(
+      createDaemonApis(handle).projects.listProjects(),
+    ).rejects.toThrow('failed (403)');
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it('returns the second refusal as the error without a third request', async () => {
+    stubCurrent(restarted);
+    const fetchMock = stubResponses(refused, refused, accepted);
+
+    await expect(
+      createDaemonApis(handle).projects.listProjects(),
+    ).rejects.toThrow('failed (403)');
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
+  it('never re-sends a 500', async () => {
+    stubCurrent(restarted);
+    const fetchMock = stubResponses(
+      withClone({ ...refused, status: 500 }),
+      accepted,
+    );
+
+    await expect(
+      createDaemonApis(handle).projects.listProjects(),
+    ).rejects.toThrow('failed (500)');
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+});
+
 describe('daemonErrorStatus', () => {
   it('reads the status out of an error the transport itself produced', async () => {
     // Not a hand-written string: the parser is pinned against the real

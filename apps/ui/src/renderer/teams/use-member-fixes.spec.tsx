@@ -321,9 +321,11 @@ describe('useMemberFixes', () => {
         problem({ kind: 'mcp_duplicate', agent: 'claude', server: 'sentry' }),
       )?.label,
     ).toBe('Open MCP');
-    act(() =>
-      fixOf(problem({ kind: 'mcp_geniro_problem', server: 'linear' }))!.run(),
-    );
+    const geniro = fixOf(
+      problem({ kind: 'mcp_geniro_problem', server: 'linear' }),
+    )!;
+    expect(geniro.label).toBe('Open Settings');
+    act(() => geniro.run());
     expect(openSettings).toHaveBeenCalledWith('mcp');
   });
 

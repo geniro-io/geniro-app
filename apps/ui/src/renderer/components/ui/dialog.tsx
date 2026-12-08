@@ -10,6 +10,7 @@ import { Button } from './button';
 import { pushEscapeLayer } from './escape-layers';
 import { FOCUSABLE_SELECTOR, trapTab } from './focus-trap';
 import { MenuAnchorContext } from './menu-anchor';
+import { returnTargetOf } from './return-focus';
 import { showInTopLayer } from './top-layer';
 import { cn } from './utils';
 
@@ -18,6 +19,26 @@ const FULL_SCREEN_BACK_OWNER = 'full-screen-dialog';
 
 /** True inside a viewer dialog, whose Back must close a dialog over it first. */
 const InViewerDialog = React.createContext(false);
+
+/** Text the user typed into a field of the dialog's own, not a search box or a menu's filter. */
+function isTypedInput(target: EventTarget): boolean {
+  if (
+    !(target instanceof HTMLElement) ||
+    target.closest(
+      '[data-slot="search-field"], [data-slot="menu-panel"], [role="searchbox"]',
+    ) !== null
+  ) {
+    return false;
+  }
+  return (
+    target instanceof HTMLTextAreaElement ||
+    target.isContentEditable ||
+    (target instanceof HTMLInputElement &&
+      ['text', 'email', 'url', 'number', 'tel', 'password', ''].includes(
+        target.type,
+      ))
+  );
+}
 
 /**
  * A minimal modal dialog: a dark backdrop + a centered token-styled card.
@@ -129,11 +150,16 @@ export function Dialog({
     });
   }, [open, close]);
 
+  const typedRef = React.useRef(false);
   React.useEffect(() => {
     if (!open || !dismissible) {
       return;
     }
-    return registerOverlayCloser(() => onCloseRef.current());
+    typedRef.current = false;
+    return registerOverlayCloser(
+      () => onCloseRef.current(),
+      () => typedRef.current,
+    );
   }, [open, dismissible]);
 
   React.useEffect(() => {
@@ -144,6 +170,7 @@ export function Dialog({
       document.activeElement instanceof HTMLElement
         ? document.activeElement
         : null;
+    const openerGone = returnTargetOf(opener);
     const card = cardRef.current;
     const focusables = [
       ...(card?.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR) ?? []),
@@ -156,8 +183,13 @@ export function Dialog({
     (initialFocusRef.current?.current ?? initial ?? card)?.focus();
     return () => {
       // Restore the opener on close — otherwise focus falls to <body> and a
-      // keyboard user restarts from the top of the window.
-      opener?.focus();
+      // keyboard user restarts from the top of the window. An opener that went
+      // with its sheet hands over to where that sheet gives focus back.
+      if (opener?.isConnected) {
+        opener.focus();
+      } else {
+        openerGone?.focus();
+      }
     };
   }, [open]);
 
@@ -204,6 +236,11 @@ export function Dialog({
         ref={cardRef}
         tabIndex={-1}
         onKeyDown={trapCardTab}
+        onInput={(event) => {
+          if (isTypedInput(event.target)) {
+            typedRef.current = true;
+          }
+        }}
         className={cn(
           // A flex COLUMN capped at the window, so the header stays put and the
           // body takes exactly the room that is left. It used to be an

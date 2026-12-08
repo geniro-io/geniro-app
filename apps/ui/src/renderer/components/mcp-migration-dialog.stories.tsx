@@ -248,6 +248,15 @@ type Story = StoryObj<typeof meta>;
 
 export const Choose: Story = {};
 
+export const Unticked: Story = {
+  play: async ({ canvasElement }) => {
+    const body = within(canvasElement.ownerDocument.body);
+    await userEvent.click(
+      await body.findByRole('checkbox', { name: 'linear' }),
+    );
+  },
+};
+
 export const Loading: Story = {
   args: {
     api: {

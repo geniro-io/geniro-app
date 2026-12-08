@@ -805,11 +805,11 @@ describe('Server details', () => {
       );
     });
     await press(tileOf('vault').querySelector('button'));
-    await press(buttonIn(sheet(), 'Add to project…'));
+    await press(buttonIn(sheet(), 'Move or add…'));
     await press(
-      [...document.querySelectorAll<HTMLElement>('[role="option"]')].find(
-        (item) => item.textContent?.includes('acme-web'),
-      ),
+      [...document.querySelectorAll<HTMLElement>('[role="option"]')]
+        .filter((item) => item.textContent?.includes('acme-web'))
+        .at(-1),
     );
 
     expect(document.body.textContent).toContain('Add vault to acme-web?');

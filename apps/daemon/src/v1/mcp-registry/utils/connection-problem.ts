@@ -79,6 +79,9 @@ export function connectionProblem(error: unknown): string {
     return worded(system.code, placeOf(system));
   }
   const text = error instanceof Error ? error.message : String(error);
+  if (text === 'fetch failed') {
+    return fetchProblem(error);
+  }
   const named = /\b(E[A-Z]{3,}|UND_ERR_[A-Z_]+)\b(?:\s+(\S+))?/.exec(text);
   if (named !== null && WORDS[named[1]!] !== undefined) {
     return worded(named[1]!, named[2] ?? null);
@@ -86,7 +89,19 @@ export function connectionProblem(error: unknown): string {
   return text.length > MAX_TEXT ? `${text.slice(0, MAX_TEXT)}…` : text;
 }
 
+/**
+ * A fetch that failed below the network's level: the port is one fetch never
+ * opens (`bad port`), or a cause it names nothing for.
+ */
+function fetchProblem(error: unknown): string {
+  const cause = (error as { cause?: unknown }).cause;
+  const reason = cause instanceof Error ? cause.message : '';
+  return reason === 'bad port' ? 'Port not allowed' : 'Connection failed';
+}
+
 const FIXED_WORDS: readonly string[] = [
+  'Port not allowed',
+  'Connection failed',
   'Connection closed',
   'No answer in time',
   'Certificate not trusted',

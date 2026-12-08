@@ -51,14 +51,20 @@ const GLOBAL_PLACE = 'global';
 function PlaceMenuButton({
   label,
   title,
-  items,
+  groups,
   onPick,
 }: {
   label: string;
   title: string;
-  items: readonly { value: string; label: string }[];
+  groups: readonly {
+    label: string;
+    items: readonly { value: string; label: string }[];
+  }[];
   onPick: (value: string) => void;
 }): React.JSX.Element {
+  const shown = groups
+    .filter((group) => group.items.length > 0)
+    .map((group) => ({ label: group.label, items: [...group.items] }));
   const [open, setOpen] = useState(false);
   const trigger = useRef<HTMLButtonElement>(null);
   return (
@@ -68,7 +74,7 @@ function PlaceMenuButton({
         type="button"
         variant="ghost"
         size="sm"
-        disabled={items.length === 0}
+        disabled={shown.length === 0}
         aria-haspopup="menu"
         aria-expanded={open}
         data-menu-trigger
@@ -79,7 +85,7 @@ function PlaceMenuButton({
       </Button>
       <Menu
         open={open}
-        groups={[{ label: label.replace(/…$/, ''), items: [...items] }]}
+        groups={shown}
         triggerRef={trigger}
         align="start"
         side="bottom"
@@ -558,27 +564,45 @@ export function McpServerDetails({
           </Button>
         )}
         {places === null ? null : (
-          <>
-            <PlaceMenuButton
-              label="Move to…"
-              title={`Move ${server.name} into a project, or to the global list`}
-              items={[
-                ...(server.scope === 'global'
-                  ? []
-                  : [{ value: GLOBAL_PLACE, label: 'Global — every project' }]),
-                ...otherPlaces,
-              ]}
-              onPick={(value) =>
-                actions.move(server, value === GLOBAL_PLACE ? null : value)
+          <PlaceMenuButton
+            label="Move or add…"
+            title={`Move ${server.name} to another place, or give a project its own copy`}
+            groups={[
+              {
+                label: 'Move to',
+                items: [
+                  ...(server.scope === 'global'
+                    ? []
+                    : [
+                        {
+                          value: GLOBAL_PLACE,
+                          label: 'Global — every project',
+                        },
+                      ]),
+                  ...otherPlaces.map((place) => ({
+                    ...place,
+                    value: `move:${place.value}`,
+                  })),
+                ],
+              },
+              {
+                label: 'Add its own copy to',
+                items: otherPlaces.map((place) => ({
+                  ...place,
+                  value: `add:${place.value}`,
+                })),
+              },
+            ]}
+            onPick={(value) => {
+              if (value === GLOBAL_PLACE) {
+                actions.move(server, null);
+              } else if (value.startsWith('move:')) {
+                actions.move(server, value.slice('move:'.length));
+              } else if (value.startsWith('add:')) {
+                actions.addToProject(server, value.slice('add:'.length));
               }
-            />
-            <PlaceMenuButton
-              label="Add to project…"
-              title={`Give a project its own ${server.name}, with its own settings and keys`}
-              items={otherPlaces}
-              onPick={(projectId) => actions.addToProject(server, projectId)}
-            />
-          </>
+            }}
+          />
         )}
         {holdsKeys(server) && !keying ? (
           remote ? (

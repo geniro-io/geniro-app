@@ -159,6 +159,7 @@ export function McpAddServerSheet({
 }): React.JSX.Element {
   const stored: StoredSecrets =
     editing === null ? NO_STORED : editing.secretNames;
+  const missing = new Set(editing?.secretsMissing ?? []);
   const [draft, setDraft] = useState<McpServerDraft>(() =>
     editing === null ? { ...EMPTY_DRAFT, ...initial } : draftOfServer(editing),
   );
@@ -540,11 +541,11 @@ export function McpAddServerSheet({
                     <Field label="Key" htmlFor="mcp-server-key">
                       <SecretField
                         id="mcp-server-key"
-                        placeholder={
-                          stored.headers.includes(draft.headerName.trim())
-                            ? 'Kept in the Keychain — type to replace'
-                            : 'Paste the key'
-                        }
+                        {...keyHint(
+                          stored.headers.includes(draft.headerName.trim()),
+                          missing.has(draft.headerName.trim()),
+                          'Paste the key',
+                        )}
                         value={draft.headerValue}
                         aria-invalid={shown.headerValue !== undefined}
                         onChange={(event) =>
@@ -591,6 +592,7 @@ export function McpAddServerSheet({
                     <EnvRow
                       key={row.id}
                       row={row}
+                      missing={missing.has(row.name.trim())}
                       onChange={(patch) => editEnv(row.id, patch)}
                       onRemove={() => removeEnv(row.id)}
                     />
@@ -654,12 +656,40 @@ function DraftError({
   );
 }
 
+/**
+ * What a secret field of a server being edited says: a key the Keychain holds
+ * is kept unless one is typed; a key its file names but the Keychain lacks is
+ * said to be missing, never kept.
+ */
+function keyHint(
+  marked: boolean,
+  missing: boolean,
+  fresh: string | undefined,
+): { placeholder: string | undefined; caption?: string | null } {
+  if (marked && !missing) {
+    return {
+      placeholder: 'Kept in the Keychain — type to replace',
+      caption: null,
+    };
+  }
+  if (marked) {
+    return {
+      placeholder: fresh,
+      caption: 'Not in the Keychain yet — what you paste is stored there',
+    };
+  }
+  return { placeholder: fresh };
+}
+
 function EnvRow({
   row,
+  missing,
   onChange,
   onRemove,
 }: {
   row: EnvDraft;
+  /** Its file names it as a key the Keychain does not hold. */
+  missing: boolean;
   onChange: (patch: EnvPatch) => void;
   onRemove: () => void;
 }): React.JSX.Element {
@@ -697,11 +727,7 @@ function EnvRow({
       {row.secret ? (
         <SecretField
           aria-label="Secret value"
-          placeholder={
-            row.stored === true
-              ? 'Kept in the Keychain — type to replace'
-              : undefined
-          }
+          {...keyHint(row.stored === true, missing, undefined)}
           value={row.value}
           onChange={(event) => onChange({ value: event.target.value })}
         />

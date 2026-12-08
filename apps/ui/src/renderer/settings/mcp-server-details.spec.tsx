@@ -254,7 +254,7 @@ describe('McpServerDetails — edit and move', () => {
     expect(document.body.textContent).toContain(
       'Global — every project, unless one switches it off',
     );
-    press(button('Move to…'));
+    press(button('Move or add…'));
     press(
       [...document.querySelectorAll('[role="option"]')].find((item) =>
         item.textContent?.includes('acme-web'),
@@ -276,12 +276,14 @@ describe('McpServerDetails — edit and move', () => {
         { id: 'p-api', name: 'acme-api' },
       ],
     });
-    press(button('Add to project…'));
-    const options = [...document.querySelectorAll('[role="option"]')].map(
-      (item) => item.textContent?.trim(),
-    );
-    expect(options).toEqual(['acme-api']);
-    press(document.querySelector('[role="option"]'));
+    press(button('Move or add…'));
+    const options = [...document.querySelectorAll('[role="option"]')];
+    expect(options.map((item) => item.textContent?.trim())).toEqual([
+      'Global — every project',
+      'acme-api',
+      'acme-api',
+    ]);
+    press(options[2]);
     expect(actions.addToProject).toHaveBeenCalledWith(server, 'p-api');
     expect(actions.move).not.toHaveBeenCalled();
   });
@@ -297,7 +299,7 @@ describe('McpServerDetails — edit and move', () => {
       places: [{ id: 'p-web', name: 'acme-web' }],
     });
     expect(document.body.textContent).toContain('acme-web only');
-    press(button('Move to…'));
+    press(button('Move or add…'));
     const options = [...document.querySelectorAll('[role="option"]')].map(
       (item) => item.textContent?.trim(),
     );

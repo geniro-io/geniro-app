@@ -87,6 +87,17 @@ describe('connectionProblem', () => {
     ).toBe('Command not found — /opt/tools/server');
   });
 
+  it('words a fetch that failed under the network, a blocked port by name', () => {
+    expect(connectionProblem(fetchFailed(new Error('bad port')))).toBe(
+      'Port not allowed',
+    );
+    expect(connectionProblem(fetchFailed(new Error('other side closed')))).toBe(
+      'Connection failed',
+    );
+    expect(isWordedProblem('Port not allowed')).toBe(true);
+    expect(isWordedProblem('Connection failed')).toBe(true);
+  });
+
   it('keeps any other error’s own message, cut to a readable length', () => {
     expect(
       connectionProblem(

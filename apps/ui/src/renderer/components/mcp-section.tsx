@@ -478,7 +478,7 @@ function RowShell({
           <McpServerIcon name={name} size={20} />
           <span
             className={cn(
-              'max-w-[65%] min-w-[4ch] shrink-0 truncate',
+              'min-w-[4ch] truncate',
               off && 'text-muted-foreground',
             )}>
             {name}
@@ -492,7 +492,10 @@ function RowShell({
             </span>
           )}
         </button>
-        <span data-slot="mcp-row-state" className="shrink-0">
+        <span
+          data-slot="mcp-row-state"
+          title={word}
+          className="flex min-w-[18px] shrink-[50] overflow-hidden">
           <StatusDot tone={tone} word={word} className="text-[11.5px]" />
         </span>
         {action}

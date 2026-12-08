@@ -475,6 +475,116 @@ describe('AttentionGallery', () => {
   });
 });
 
+describe('AttentionGallery across a width change', () => {
+  const CARDS = [QUESTION, APPROVAL, FAILED, REVIEW, FINISHED];
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  /** The geometry jsdom does not lay out: the track's width and each slide's place and width. */
+  function layOut(
+    slide: number,
+    stride: number,
+    viewport: number,
+  ): HTMLElement {
+    const track = document.querySelector<HTMLElement>(
+      '[data-slot="attention-gallery-track"]',
+    )!;
+    Object.defineProperty(track, 'clientWidth', {
+      configurable: true,
+      get: () => viewport,
+    });
+    Object.defineProperty(track, 'scrollLeft', {
+      configurable: true,
+      writable: true,
+      value: track.scrollLeft,
+    });
+    track.querySelectorAll<HTMLElement>('[data-card-key]').forEach((el, at) => {
+      Object.defineProperty(el, 'offsetLeft', {
+        configurable: true,
+        get: () => at * stride,
+      });
+      Object.defineProperty(el, 'clientWidth', {
+        configurable: true,
+        get: () => slide,
+      });
+    });
+    return track;
+  }
+
+  /** The browser's own scroll: it snaps to a neighbour and reports the scroll. */
+  function snapped(track: HTMLElement, left: number): void {
+    act(() => {
+      track.scrollLeft = left;
+      track.dispatchEvent(new Event('scroll'));
+    });
+  }
+
+  function settle(track: HTMLElement): void {
+    act(() => {
+      track.dispatchEvent(new Event('scroll'));
+      vi.advanceTimersByTime(120);
+    });
+  }
+
+  function windowWidth(width: number): void {
+    Object.defineProperty(window, 'innerWidth', {
+      configurable: true,
+      writable: true,
+      value: width,
+    });
+    act(() => {
+      window.dispatchEvent(new Event('resize'));
+    });
+  }
+
+  it('keeps the card in view when the layout turns into the phone one, though the browser first snaps to a neighbour', () => {
+    vi.useFakeTimers();
+    paint(CARDS, vi.fn(), false);
+    let track = layOut(300, 320, 400);
+    press('attention-gallery-next');
+    press('attention-gallery-next');
+    press('attention-gallery-next');
+    expect(current()).toBe(REVIEW.key);
+    expect(track.scrollLeft).toBe(910);
+
+    track = layOut(360, 380, 380);
+    snapped(track, 750);
+    paint(CARDS, vi.fn(), true);
+    expect(track.scrollLeft).toBe(1130);
+    settle(track);
+    expect(current()).toBe(REVIEW.key);
+    expect(counter()).toBe('4 of 5');
+  });
+
+  it('keeps the card in view when the window changes width, both ways, though the browser first snaps to a neighbour', () => {
+    vi.useFakeTimers();
+    paint(CARDS, vi.fn(), false);
+    let track = layOut(300, 320, 400);
+    press('attention-gallery-next');
+    press('attention-gallery-next');
+    press('attention-gallery-next');
+    expect(track.scrollLeft).toBe(910);
+
+    track = layOut(360, 380, 380);
+    snapped(track, 750);
+    windowWidth(380);
+    expect(track.scrollLeft).toBe(1130);
+    settle(track);
+    expect(current()).toBe(REVIEW.key);
+    expect(counter()).toBe('4 of 5');
+
+    track = layOut(300, 320, 400);
+    snapped(track, 1230);
+    windowWidth(400);
+    expect(track.scrollLeft).toBe(910);
+    settle(track);
+    expect(current()).toBe(REVIEW.key);
+    expect(counter()).toBe('4 of 5');
+  });
+});
+
 describe('AttentionGallery as one large card', () => {
   it("gives every slide the card's width in a column that leaves a neighbour the same thin sliver at each side, dimmed", () => {
     paint([QUESTION, APPROVAL, FINISHED]);

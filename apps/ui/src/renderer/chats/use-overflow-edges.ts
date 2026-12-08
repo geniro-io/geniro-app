@@ -17,7 +17,7 @@ export function useOverflowEdges(ref: RefObject<HTMLElement | null>): void {
       row.toggleAttribute('data-overflow-start', row.scrollLeft > 0.5);
       row.toggleAttribute(
         'data-overflow-end',
-        row.scrollWidth - row.clientWidth - row.scrollLeft > 0.5,
+        row.scrollWidth - row.clientWidth - row.scrollLeft > 1,
       );
       const box = row.getBoundingClientRect();
       // Rects are viewport pixels; the mask reads the row's own, which differ under a CSS zoom.

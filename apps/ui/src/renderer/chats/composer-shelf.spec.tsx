@@ -1848,6 +1848,46 @@ describe('ComposerShelf — status at the right end, and fading ends', () => {
     }
   });
 
+  it('on a phone keeps the counters to half the row, scrolling and fading there, so the chips keep the rest', () => {
+    const el = mount(
+      <ComposerShelf status={<span>2/6</span>}>
+        <FolderChangesChip summary={summary} onOpen={() => {}} />
+      </ComposerShelf>,
+    );
+    const status = statusOf(el);
+
+    expect(status.classList).toContain('max-sm:max-w-1/2');
+    expect(status.classList).toContain('max-sm:overflow-x-auto');
+    expect(status.classList).toContain(
+      'data-[overflow-end]:[--shelf-fade-end:12px]',
+    );
+    geometry(status, { scrollWidth: 260, clientWidth: 180, scrollLeft: 0 });
+    scroll(status);
+    expect(status.hasAttribute('data-overflow-end')).toBe(true);
+  });
+
+  it('holds the phone’s counters at their right end as they change, until the reader scrolls away from it', async () => {
+    const counters = (n: number): React.ReactNode =>
+      Array.from({ length: n }, (_, i) => <span key={i}>{i}</span>);
+    const el = mount(<ComposerShelf status={counters(2)}>{null}</ComposerShelf>);
+    const status = statusOf(el);
+    geometry(status, { scrollWidth: 260, clientWidth: 180, scrollLeft: 0 });
+    await act(async () => {
+      status.append(document.createElement('span'));
+      await Promise.resolve();
+    });
+    expect(status.scrollLeft).toBe(260);
+
+    status.scrollLeft = 10;
+    scroll(status);
+    geometry(status, { scrollWidth: 300, clientWidth: 180, scrollLeft: 10 });
+    await act(async () => {
+      status.append(document.createElement('span'));
+      await Promise.resolve();
+    });
+    expect(status.scrollLeft).toBe(10);
+  });
+
   it('marks the end the chips run off, and the start once the row has scrolled', () => {
     const el = mount(
       <ComposerShelf status={<span>2/6</span>}>

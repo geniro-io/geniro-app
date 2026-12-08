@@ -11065,7 +11065,6 @@ export function Chats({
         cancelling={cancellingResetWakes}
         onCancel={() => activeRunId && cancelResetWakes(activeRunId)}
       />
-      <ThreadProjectChip project={activeRun?.project} />
       {/* The readings run DURABLE → VOLATILE, left to
             right, and that is the whole of the ordering
             rule: a chip that comes and goes must never shift
@@ -11092,6 +11091,9 @@ export function Chats({
         outcomes={activeRunOutcomes.newest}
         groups={shelfPullRequestGroups}
       />
+      {/* After the pull requests: on a phone the row shows few chips, and the
+          project is the one a reader needs least. */}
+      <ThreadProjectChip project={activeRun?.project} />
       {/* Mounted only while open and keyed by the run, so its search and
           filters start clean on every open and never carry to another thread,
           and closing it is the notes field's way out: its owed text is saved. */}

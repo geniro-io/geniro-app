@@ -8,7 +8,7 @@ import {
   NotebookPen,
   Workflow as WorkflowIcon,
 } from 'lucide-react';
-import { useContext, useRef, useState } from 'react';
+import { useContext, useLayoutEffect, useRef, useState } from 'react';
 
 import type { PullRequestRefResult } from '../../shared/contracts';
 import { pullRequestRepositoryKey } from '../../shared/pull-request-ref';
@@ -118,6 +118,46 @@ function revealFocusedChip(event: React.FocusEvent<HTMLDivElement>): void {
 const SHELF_FADE_CLASS =
   'shelf-fade [--shelf-fade-start:0px] [--shelf-fade-end:0px] data-[overflow-start]:[--shelf-fade-start:12px] data-[overflow-end]:[--shelf-fade-end:12px]';
 
+/** On a phone the counters take at most half the row and scroll there, so the chips keep the other half. */
+const SHELF_STATUS_NARROW_CLASS =
+  'max-sm:max-w-1/2 max-sm:min-w-0 max-sm:shrink max-sm:self-stretch max-sm:overflow-x-auto max-sm:overflow-y-hidden max-sm:overscroll-x-contain max-sm:[scrollbar-width:none]';
+
+/**
+ * Keeps a sideways scroller showing its right end, as its contents change and
+ * it resizes, until the reader scrolls away from that end; back at it, it holds
+ * again. The status counters run volatile → durable, so their right end is the
+ * part that stays put.
+ */
+function useHeldAtEnd(ref: React.RefObject<HTMLElement | null>): void {
+  useLayoutEffect(() => {
+    const row = ref.current;
+    if (row === null) {
+      return undefined;
+    }
+    let held = true;
+    const toEnd = (): void => {
+      if (held) {
+        row.scrollLeft = row.scrollWidth;
+      }
+    };
+    const onScroll = (): void => {
+      held = row.scrollWidth - row.clientWidth - row.scrollLeft <= 1;
+    };
+    const resize =
+      typeof ResizeObserver === 'function' ? new ResizeObserver(toEnd) : null;
+    resize?.observe(row);
+    const mutations = new MutationObserver(toEnd);
+    mutations.observe(row, { childList: true, subtree: true });
+    toEnd();
+    row.addEventListener('scroll', onScroll, { passive: true });
+    return () => {
+      row.removeEventListener('scroll', onScroll);
+      mutations.disconnect();
+      resize?.disconnect();
+    };
+  }, [ref]);
+}
+
 /**
  * The row of small cards directly above the composer.
  *
@@ -153,7 +193,10 @@ export function ComposerShelf({
   status?: React.ReactNode;
 }): React.JSX.Element {
   const scroller = useRef<HTMLDivElement>(null);
+  const statusScroller = useRef<HTMLDivElement>(null);
   useOverflowEdges(scroller);
+  useOverflowEdges(statusScroller);
+  useHeldAtEnd(statusScroller);
   return (
     <div
       data-slot="composer-shelf"
@@ -173,7 +216,15 @@ export function ComposerShelf({
         {trailing}
       </div>
       {status === undefined ? null : (
-        <div data-slot="shelf-status" className={SHELF_STATUS_GROUP_CLASS}>
+        <div
+          ref={statusScroller}
+          data-slot="shelf-status"
+          onFocus={revealFocusedChip}
+          className={cn(
+            SHELF_STATUS_GROUP_CLASS,
+            SHELF_STATUS_NARROW_CLASS,
+            SHELF_FADE_CLASS,
+          )}>
           {status}
         </div>
       )}

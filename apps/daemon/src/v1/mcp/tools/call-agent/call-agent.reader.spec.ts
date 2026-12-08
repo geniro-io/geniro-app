@@ -98,8 +98,10 @@ describe('validateCallAgentArgs', () => {
   });
 
   it('cuts a title taken from the message to 80 characters', () => {
-    const title = acceptedOf({ agent: 'helper', message: 'a'.repeat(300) })
-      .title;
+    const title = acceptedOf({
+      agent: 'helper',
+      message: 'a'.repeat(300),
+    }).title;
 
     expect([...title]).toHaveLength(80);
     expect(title.endsWith('…')).toBe(true);

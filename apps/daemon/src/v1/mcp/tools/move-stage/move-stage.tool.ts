@@ -43,9 +43,12 @@ export class MoveStageTool extends BaseMcpTool {
     if (!this.stages.canUse(runId, memberId)) {
       return this.text('Not moved: this run has no stages you can move.', true);
     }
+    const named = typeof args.stage === 'string' && args.stage.trim() !== '';
     const request = readMoveStage(
       args,
-      (await this.stages.current(runId))?.progress.current ?? null,
+      named
+        ? null
+        : ((await this.stages.current(runId))?.progress.current ?? null),
     );
     if ('error' in request) {
       return this.invalidArgs(request.error);

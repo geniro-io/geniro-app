@@ -1370,7 +1370,9 @@ describe('AnalysisReportsService — a patched card', () => {
     expect(filed.status).toBe('refused');
     const reason = filed.status === 'refused' ? filed.reason : '';
     expect(reason).toContain('hotspots');
-    expect(reason).toContain('hotspot "Loops" names W-9, which is not on the card');
+    expect(reason).toContain(
+      'hotspot "Loops" names W-9, which is not on the card',
+    );
   });
 
   it('keeps a whole card that fails the schema, and a patch fixes it into shape', async () => {

@@ -1443,19 +1443,30 @@ describe('McpServerService', () => {
     );
   });
 
-  it('refuses a timeout_ms outside the window, or one that is not a whole number', async () => {
-    // NaN is the case worth pinning rather than the merely-large one: it is
-    // what a model's "5 seconds" parses to, `setTimeout` accepts it without
-    // complaint and fires immediately, so an unchecked one would answer
-    // `pending` on every collection and read as a callee that never gets
-    // anywhere.
-    for (const timeoutMs of [
-      0,
-      500,
-      MAX_AWAIT_TIMEOUT_MS + 1,
-      1.5,
-      Number.NaN,
-    ]) {
+  it('brings a whole-number timeout_ms outside the window into it, saying so in the answer', async () => {
+    const { json } = await post(
+      service(),
+      'run-1',
+      'orch',
+      rpc('tools/call', {
+        name: 'await_agent',
+        arguments: { call_id: 'call-1', timeout_ms: MAX_AWAIT_TIMEOUT_MS + 1 },
+      }),
+    );
+    const text = (json().result as { content: { text: string }[] }).content[0]!
+      .text;
+    expect(text).not.toContain('INVALID_ARGS');
+    expect(text).toContain(
+      `timeout_ms ${MAX_AWAIT_TIMEOUT_MS + 1} is past the ${MAX_AWAIT_TIMEOUT_MS} limit`,
+    );
+  });
+
+  it('refuses a timeout_ms that is not a whole number', async () => {
+    // NaN is the case worth pinning: it is what a model's "5 seconds" parses
+    // to, `setTimeout` accepts it without complaint and fires immediately, so
+    // an unchecked one would answer `pending` on every collection and read as
+    // a callee that never gets anywhere.
+    for (const timeoutMs of [1.5, Number.NaN]) {
       const { json } = await post(
         service(),
         'run-1',
@@ -2153,7 +2164,7 @@ describe('McpServerService', () => {
     expect(result.isError).toBe(true);
     expect(result.content[0]!.text).toMatch(/^INVALID_ARGS: /);
     expect(result.content[0]!.text).toContain(
-      `questions[0].question is ${MAX_HOST_QUESTION_TEXT_LENGTH + 1} characters; the limit is ${MAX_HOST_QUESTION_TEXT_LENGTH}`,
+      `questions[0].question is ${MAX_HOST_QUESTION_TEXT_LENGTH + 1} characters, 1 over the ${MAX_HOST_QUESTION_TEXT_LENGTH} limit`,
     );
   });
 
@@ -2316,7 +2327,7 @@ describe('McpServerService', () => {
     expect(titles).toEqual([]);
     expect(result.isError).toBe(true);
     expect(result.content[0]!.text).toContain(
-      `title is ${MAX_HOST_QUESTION_TITLE_LENGTH * 10} characters; the limit is ${MAX_HOST_QUESTION_TITLE_LENGTH}`,
+      `title is ${MAX_HOST_QUESTION_TITLE_LENGTH * 10} characters, ${MAX_HOST_QUESTION_TITLE_LENGTH * 9} over the ${MAX_HOST_QUESTION_TITLE_LENGTH} limit`,
     );
   });
 
@@ -2672,11 +2683,11 @@ describe('McpServerService', () => {
     expect(timeout.description).toContain('Omitted, it is 48000ms');
   });
 
-  it('refuses call_agent with a missing, empty, or whitespace-only title', async () => {
+  it('refuses call_agent with no message even when the title is missing, empty or blank', async () => {
     for (const args of [
-      { agent: 'helper', message: 'm' },
-      { agent: 'helper', message: 'm', title: '' },
-      { agent: 'helper', message: 'm', title: '   ' },
+      { agent: 'helper' },
+      { agent: 'helper', message: '', title: '' },
+      { agent: 'helper', message: '', title: '   ' },
     ]) {
       const { json } = await post(
         service(),
@@ -2690,7 +2701,9 @@ describe('McpServerService', () => {
       };
       expect(result.isError).toBe(true);
       expect(result.content[0]!.text).toContain('INVALID_ARGS');
-      expect(result.content[0]!.text).toContain('title');
+      expect(result.content[0]!.text).toContain(
+        "'message' must be a non-empty string",
+      );
     }
   });
 
@@ -7224,17 +7237,21 @@ describe('McpServerService — the team-note tools', () => {
         after: [],
         present: [],
         annotated: ['text'],
-        required: ['action', 'stage'],
+        required: ['action'],
       },
       {
         tool: HOST_TEAM_NOTE_TOOL,
         subject: serviceWith(19, notes),
         member: 'agent',
-        adjacent: [['text', ['message']]],
+        adjacent: [
+          ['kind', ['type']],
+          ['text', ['message', 'body', 'note']],
+          ['title', ['heading']],
+        ],
         after: [],
-        present: ['title', 'action'],
-        annotated: ['text'],
-        required: ['kind'],
+        present: ['action'],
+        annotated: ['kind', 'text'],
+        required: [],
       },
       {
         tool: HOST_TEAM_NOTES_TOOL,
@@ -7283,7 +7300,7 @@ describe('McpServerService — the team-note tools', () => {
         after: [['mode', ['sync']]],
         present: [],
         annotated: ['agent'],
-        required: ['message', 'title'],
+        required: ['message'],
       },
     ];
     for (const c of cases) {

@@ -73,10 +73,7 @@ describe('api catalog', () => {
         { agent_id: 'agent' },
       ),
     };
-    const functions = offeredFunctions(
-      [tool([callAgent, listTasks])],
-      context,
-    );
+    const functions = offeredFunctions([tool([callAgent, listTasks])], context);
     expect(apiIndex(functions).split('\n')).toEqual([
       'geniro.call_agent({agent, message}) — Invoke another member.',
       'geniro.list_tasks(input) — List the board tasks.',

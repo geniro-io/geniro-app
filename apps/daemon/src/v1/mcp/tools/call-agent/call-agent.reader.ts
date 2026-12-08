@@ -199,7 +199,10 @@ function titleFromMessage(message: string): string {
       .find((text) => text.length > 0) ?? '';
   const chars = [...line];
   return chars.length > AUTO_TITLE_MAX_CHARS
-    ? `${chars.slice(0, AUTO_TITLE_MAX_CHARS - 1).join('').trimEnd()}…`
+    ? `${chars
+        .slice(0, AUTO_TITLE_MAX_CHARS - 1)
+        .join('')
+        .trimEnd()}…`
     : line;
 }
 

@@ -96,7 +96,9 @@ export function patchedCard(
 /** The entries of a list that read on their own, and whether every one did. */
 function readableList<T>(
   value: unknown,
-  schema: { safeParse(entry: unknown): { success: true; data: T } | { success: false } },
+  schema: {
+    safeParse(entry: unknown): { success: true; data: T } | { success: false };
+  },
 ): { entries: T[]; whole: boolean } {
   if (!Array.isArray(value)) {
     return { entries: [], whole: value === undefined };

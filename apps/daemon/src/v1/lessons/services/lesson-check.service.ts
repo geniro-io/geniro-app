@@ -1,4 +1,3 @@
-import { overLimit } from '../../../utils/over-limit';
 import { EntityManager } from '@mikro-orm/sqlite';
 import {
   Injectable,
@@ -9,6 +8,7 @@ import {
 import type { Subscription } from 'rxjs';
 
 import { environment } from '../../../environments';
+import { overLimit } from '../../../utils/over-limit';
 import type { AnalysisTurn } from '../../agents/chat.types';
 import { ItemDao } from '../../agents/dao/item.dao';
 import { RunDao } from '../../agents/dao/run.dao';

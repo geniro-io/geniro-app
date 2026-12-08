@@ -50,10 +50,7 @@ import {
   knowledgeWriteOf,
   readCard,
 } from '../utils/recommendations-card';
-import {
-  patchedCard,
-  readableEntriesOf,
-} from '../utils/recommendations-patch';
+import { patchedCard, readableEntriesOf } from '../utils/recommendations-patch';
 import { existingDirectory } from '../utils/resolve-directory';
 import { type CardPullRequest, teamCardStats } from '../utils/team-runs-fold';
 import { analysedThreadKindOf } from '../utils/thread-analysis-guide';
@@ -94,7 +91,10 @@ function refusedFor(
 }
 
 /** A patch's answer with what it named that was not on the card. */
-function withNotes(filed: AnalysisFiled, notes: readonly string[]): AnalysisFiled {
+function withNotes(
+  filed: AnalysisFiled,
+  notes: readonly string[],
+): AnalysisFiled {
   if (notes.length === 0) {
     return filed;
   }
@@ -271,7 +271,9 @@ export class AnalysisReportsService {
     | {
         problems: string[];
         sourceKind: AnalysedThreadKind;
-        toolUsage: Awaited<ReturnType<AnalysisReportsService['frozenToolUsage']>>;
+        toolUsage: Awaited<
+          ReturnType<AnalysisReportsService['frozenToolUsage']>
+        >;
         teamStats: Awaited<ReturnType<AnalysisReportsService['teamStats']>>;
         reading: Awaited<ReturnType<ThreadTimelineService['read']>> | null;
       }
@@ -281,7 +283,9 @@ export class AnalysisReportsService {
     if (!turn.team && !turn.system) {
       const source = await this.runDao.getById(turn.sourceRunId, em);
       if (source === null) {
-        return { gone: refused('SOURCE_GONE — the analysed thread has been deleted') };
+        return {
+          gone: refused('SOURCE_GONE — the analysed thread has been deleted'),
+        };
       }
       sourceKind = analysedThreadKindOf(source);
     }

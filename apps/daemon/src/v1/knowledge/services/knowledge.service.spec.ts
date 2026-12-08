@@ -198,9 +198,7 @@ describe('KnowledgeService', () => {
 
     it('reads no document by a title two visible documents share', async () => {
       applied(
-        await service.create(
-          doc({ handle: 'stand-a', title: 'Local stand' }),
-        ),
+        await service.create(doc({ handle: 'stand-a', title: 'Local stand' })),
       );
       applied(
         await service.create(

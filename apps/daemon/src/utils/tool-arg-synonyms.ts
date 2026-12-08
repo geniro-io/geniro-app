@@ -23,9 +23,7 @@ export function applyArgSynonyms(
   const givenAs = new Map<string, string>();
   const sentByName = new Set(
     Object.entries(args)
-      .filter(
-        ([key, value]) => value !== null && !Object.hasOwn(synonyms, key),
-      )
+      .filter(([key, value]) => value !== null && !Object.hasOwn(synonyms, key))
       .map(([key]) => key),
   );
   for (const [key, value] of Object.entries(args)) {

@@ -1,4 +1,3 @@
-import { overLimit } from '../../../utils/over-limit';
 import { EntityManager } from '@mikro-orm/sqlite';
 import { Injectable, Logger } from '@nestjs/common';
 import {
@@ -7,6 +6,7 @@ import {
   NotFoundException,
 } from '@packages/common';
 
+import { overLimit } from '../../../utils/over-limit';
 import { redactSecrets } from '../../diagnostics/utils/redact';
 import type { ThreadMessage } from '../../runs/entity/thread-message.entity';
 import type {

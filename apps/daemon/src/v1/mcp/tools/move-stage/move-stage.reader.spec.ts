@@ -72,9 +72,9 @@ describe('readMoveStage', () => {
     expect(
       readMoveStage({ action: 'reopen', text: 'more work' }, 'build'),
     ).toHaveProperty('error');
-    expect(readMoveStage({ action: 'complete', text: 'x' }, null)).toHaveProperty(
-      'error',
-    );
+    expect(
+      readMoveStage({ action: 'complete', text: 'x' }, null),
+    ).toHaveProperty('error');
   });
 
   it('refuses an unknown action, a missing stage and unknown arguments', () => {

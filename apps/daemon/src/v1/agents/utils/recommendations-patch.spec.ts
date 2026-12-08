@@ -98,11 +98,11 @@ describe('patchedCard', () => {
       'remove names item W-9, which is not on the card — nothing to remove',
     ]);
     expect(absentItem.card.items).toEqual(HELD.items);
-    expect(
-      patchedCard(HELD, { remove: { hotspots: ['Nope'] } }).notes,
-    ).toEqual([
-      'remove names hotspot Nope, which is not on the card — nothing to remove',
-    ]);
+    expect(patchedCard(HELD, { remove: { hotspots: ['Nope'] } }).notes).toEqual(
+      [
+        'remove names hotspot Nope, which is not on the card — nothing to remove',
+      ],
+    );
   });
 
   it('replaces the summary when the patch sends one', () => {

@@ -1,4 +1,3 @@
-import { overLimit } from '../../../utils/over-limit';
 import { EntityManager } from '@mikro-orm/sqlite';
 import {
   Injectable,
@@ -8,6 +7,7 @@ import {
 } from '@nestjs/common';
 import { BadRequestException } from '@packages/common';
 
+import { overLimit } from '../../../utils/over-limit';
 import {
   anyWordMatchQuery,
   chatTextMatchQuery,
@@ -1427,10 +1427,7 @@ function refuseBadLine(
   }
   const chars = [...value].length;
   if (chars > maxChars) {
-    return refused(
-      'INVALID_DOCUMENT',
-      overLimit(label, chars, maxChars),
-    );
+    return refused('INVALID_DOCUMENT', overLimit(label, chars, maxChars));
   }
   if (hasHiddenText(value, false)) {
     return refused(

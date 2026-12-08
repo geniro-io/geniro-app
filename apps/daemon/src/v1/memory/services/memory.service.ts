@@ -9,6 +9,7 @@ import {
   Optional,
 } from '@nestjs/common';
 
+import { overLimit } from '../../../utils/over-limit';
 import { NodeStateDao } from '../../agents/dao/node-state.dao';
 import { RunDao } from '../../agents/dao/run.dao';
 import { isAnalysisRun } from '../../agents/utils/analysed-runs';
@@ -126,7 +127,6 @@ import {
   relevantFirst,
 } from '../utils/memory-text';
 import { DAY_MS } from '../utils/memory-usage-day';
-import { overLimit } from '../../../utils/over-limit';
 import { MemoryEventBus } from './memory-events.bus';
 import { MemoryMarksService } from './memory-marks.service';
 import {

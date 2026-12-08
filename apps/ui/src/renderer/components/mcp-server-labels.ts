@@ -161,6 +161,17 @@ export function registryStatus(
   }
 }
 
+/** The line a switch carries while a server is off for every agent. */
+export const OFF_EVERYWHERE_HINT =
+  'Off for every agent; turning it on here turns it on everywhere';
+
+/** A server switched off for every agent, whichever project or member it is seen from. */
+export function isOffEverywhere(
+  server: Pick<McpRegistryServer, 'status'>,
+): boolean {
+  return server.status === 'disabled';
+}
+
 /** A server's address as people read it: a URL without its scheme or a trailing slash, a command with each path cut to its last part. */
 export function addressOf(target: string | null): string {
   if (target === null) {

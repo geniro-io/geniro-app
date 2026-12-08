@@ -67,6 +67,7 @@ import {
   createDaemonApis,
   daemonErrorCode,
   describeDaemonError,
+  describeSaveFailure,
 } from '../daemon-api';
 import type { DaemonClient } from '../daemon-client';
 import {
@@ -470,7 +471,7 @@ export function Teams({
         held === null ? listed : keepIfSame(held, listed),
       );
     } catch (err) {
-      setError(String(err));
+      setError(describeDaemonError(err));
     }
   }, [api]);
 
@@ -510,7 +511,7 @@ export function Teams({
         setSelection(null);
         markSaved(slug, snapshotOf(loaded));
       } catch (err) {
-        setError(String(err));
+        setError(describeDaemonError(err));
       }
     },
     [api],
@@ -545,7 +546,7 @@ export function Teams({
         setCreateOpen(false);
         await openTeam(saved.slug);
       } catch (err) {
-        setError(String(err));
+        setError(describeDaemonError(err));
       } finally {
         setCreating(false);
       }
@@ -661,7 +662,7 @@ export function Teams({
           if (daemonErrorCode(err) === 'TEAM_CHANGED') {
             setStaleCopy(true);
           } else {
-            saveError.current = String(err);
+            saveError.current = describeSaveFailure(err, 'the team');
             setError(saveError.current);
           }
         }
@@ -758,7 +759,7 @@ export function Teams({
       await refreshList();
     } catch (err) {
       if (openGeneration.current === generation) {
-        setError(String(err));
+        setError(describeDaemonError(err));
       }
     }
   }, [api, activeSlug, refreshList]);
@@ -878,7 +879,7 @@ export function Teams({
         }
         summaries.set(library);
       } catch (err) {
-        setError(String(err));
+        setError(describeDaemonError(err));
       }
     },
     [api, openTeam],
@@ -927,7 +928,7 @@ export function Teams({
         setError(renamedNotice(knowledgeRenamed));
         return true;
       } catch (err) {
-        setError(String(err));
+        setError(describeDaemonError(err));
         return false;
       }
     },
@@ -1109,7 +1110,7 @@ export function Teams({
       await refreshList();
       await openTeam(imported.slug);
     } catch (err) {
-      setError(String(err));
+      setError(describeDaemonError(err));
     }
   }, [api, refreshList, openTeam]);
 
@@ -1150,7 +1151,7 @@ export function Teams({
           }
         }
       } catch (err) {
-        setError(String(err));
+        setError(describeDaemonError(err));
       } finally {
         onFirstLaunchHandled?.();
       }
@@ -1221,7 +1222,7 @@ export function Teams({
           : `Exported to ${path}`,
       );
     } catch (err) {
-      setError(String(err));
+      setError(describeDaemonError(err));
     }
   }, [api, activeSlug]);
 
@@ -2250,6 +2251,7 @@ export function Teams({
                   )
                   .join(' · ')}
                 teamName={team.name}
+                saveState={teamSaveState}
                 issuesFor={selectedIssues}
                 problems={[
                   ...(problems.members.get(selected.id) ?? []).map(

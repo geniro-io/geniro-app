@@ -8,7 +8,12 @@ import {
   type McpConfigActions,
 } from './mcp-add-dialog';
 import type { AddPluginServer } from './mcp-plugin-list';
-import { McpSection, type MemberRegistryGroup } from './mcp-section';
+import {
+  listedServerCount,
+  McpListingActions,
+  McpSection,
+  type MemberRegistryGroup,
+} from './mcp-section';
 import { Button } from './ui/button';
 import { chipVariants } from './ui/chip';
 import { Dialog } from './ui/dialog';
@@ -130,7 +135,7 @@ export function McpDialogButton({
   header?: React.ReactNode;
   className?: string;
 }): React.JSX.Element {
-  const count = listing?.servers?.length ?? 0;
+  const count = listedServerCount(listing, registry) ?? 0;
   // The Add dialog opens OVER this one rather than replacing it: closing it
   // lands the reader back on the listing, which is where a new server shows.
   const [changeMode, setChangeMode] = useState<McpChangeMode | null>(null);
@@ -167,9 +172,7 @@ export function McpDialogButton({
             // label reads as a setting whose VALUE is ten, and `0` reads as a
             // broken listing rather than as a folder with no servers.
             <span className="truncate">
-              {count === 0
-                ? 'No servers'
-                : `${count} server${count === 1 ? '' : 's'}`}
+              {countWords(count, listing, loading)}
             </span>
           )}
         </button>
@@ -190,7 +193,25 @@ export function McpDialogButton({
       <Dialog
         open={open}
         onClose={() => onOpenChange(false)}
-        title={title}
+        title={
+          <span className="flex min-w-0 items-center gap-[8px]">
+            <span className="min-w-0 truncate">{title}</span>
+            <McpListingActions
+              loading={loading}
+              onRefresh={onRefresh}
+              onAddServer={
+                configActions === undefined
+                  ? undefined
+                  : () => setChangeMode('add')
+              }
+              onEditJson={
+                configActions === undefined
+                  ? undefined
+                  : () => setChangeMode('json')
+              }
+            />
+          </span>
+        }
         className="max-w-lg">
         {header}
         <McpSection
@@ -202,14 +223,6 @@ export function McpDialogButton({
           onSetEnabled={onSetEnabled}
           onSignIn={onSignIn}
           onAddPluginServer={onAddPluginServer}
-          onAddServer={
-            configActions === undefined ? undefined : () => setChangeMode('add')
-          }
-          onEditJson={
-            configActions === undefined
-              ? undefined
-              : () => setChangeMode('json')
-          }
           signingIn={signingIn}
           // Handed DOWN rather than rendered after the section, which is where
           // it used to sit: only the section knows what the rows are, so only
@@ -234,4 +247,22 @@ export function McpDialogButton({
       )}
     </>
   );
+}
+
+/** The labelled chip's words: the servers the window lists, or why it lists none. */
+function countWords(
+  count: number,
+  listing: AgentMcpListing | undefined,
+  loading: boolean,
+): string {
+  if (count > 0) {
+    return `${count} server${count === 1 ? '' : 's'}`;
+  }
+  if (listing?.unavailableReason) {
+    return 'Couldn’t list servers';
+  }
+  if (listing?.servers === undefined) {
+    return loading ? 'Checking…' : 'Not checked';
+  }
+  return 'No servers';
 }

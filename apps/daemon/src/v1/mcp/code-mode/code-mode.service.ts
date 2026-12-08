@@ -18,6 +18,11 @@ import {
 import { hostEndpointPath } from '../../agents/utils/host-endpoint';
 import { hostMcpServerName } from '../../agents/utils/host-question';
 import { hostToolCallNames } from '../../agents/utils/host-tool';
+import {
+  lateRefusalText,
+  lateResultNotice,
+  lateResultText,
+} from '../../agents/utils/late-script-result';
 import { mcpGrantOptions } from '../../agents/utils/mcp-gateway';
 import { unanswerablePayload } from '../../agents/utils/unanswerable';
 import type {
@@ -387,7 +392,11 @@ export class CodeModeService {
         text === null
           ? undefined
           : script.sink
-              .deliverLater(script.context.caller, text)
+              .deliverLater(
+                script.context.caller,
+                text,
+                lateResultNotice(call.tool, text),
+              )
               .catch((err: unknown) =>
                 this.logger.error(
                   `run ${script.context.runId}: the result of geniro.${call.tool} could not be handed to the agent: ${err instanceof Error ? err.message : String(err)}`,
@@ -454,9 +463,7 @@ export class CodeModeService {
       if (result?.answerFollows === true) {
         return null;
       }
-      return ran
-        ? `The ${label} call your execute script was waiting on has finished: ${text}`
-        : `${label}, which your execute script was waiting on, did not run: ${text}`;
+      return ran ? lateResultText(label, text) : lateRefusalText(label, text);
     });
     script.pending.set(index, pending);
     if (script.deadlinePassed && !script.handedBack) {
@@ -554,8 +561,8 @@ export class CodeModeService {
     const outcome = this.holdAndRun(script, index, label, prepared, pending);
     pending.settled = outcome.then(({ answer, text }) =>
       answer.ok
-        ? `The ${label} call your execute script was waiting on has finished: ${capAnswer(text, script.rowLimit)}`
-        : `${label}, which your execute script was waiting on, did not run: ${text}`,
+        ? lateResultText(label, capAnswer(text, script.rowLimit))
+        : lateRefusalText(label, text),
     );
     if (prepared.approval !== undefined) {
       script.pending.set(index, pending);

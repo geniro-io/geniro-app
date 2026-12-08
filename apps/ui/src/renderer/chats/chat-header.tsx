@@ -3,17 +3,14 @@ import {
   Archive,
   ArchiveRestore,
   Bot,
-  Check,
   ChevronLeft,
   ChevronRight,
-  CircleX,
-  Clock,
   Cpu,
   Download,
   Ellipsis,
-  EyeOff,
   FileDiff,
   FileWarning,
+  Flag,
   FolderGit2,
   FolderOpen,
   GitBranch,
@@ -21,19 +18,14 @@ import {
   History,
   IdCard,
   Lightbulb,
-  Loader2,
   type LucideIcon,
-  MessageCircleQuestion,
   NotebookPen,
   PanelLeft,
   PanelRight,
-  Pause,
   Pencil,
   ScanSearch,
   Search,
-  Square,
   Terminal,
-  Timer,
   Undo2,
   Users,
 } from 'lucide-react';
@@ -69,7 +61,9 @@ import { folderName } from './directory-select';
 import { formatRelativeTime } from './relative-time';
 import { accountConfigDir } from './run-profile';
 import {
+  isWorkingRunStatus,
   type RowAwaiting,
+  RUN_STATUS_META,
   type RunStatusKind,
   threadStatusPhrase,
 } from './run-status';
@@ -275,6 +269,8 @@ function threadMetricsTitle(
  */
 interface PillReading {
   label: string;
+  /** The word below sm, where the pill is narrow; the full label shows from sm up. */
+  shortLabel?: string;
   icon: LucideIcon;
   glyphClass: string;
   spin: boolean;
@@ -288,6 +284,7 @@ function pillReadingOf({
   status,
   awaiting,
   archived,
+  deciding,
   commands,
   monitors,
   activity,
@@ -295,6 +292,7 @@ function pillReadingOf({
   status: RunStatusKind;
   awaiting: RowAwaiting | null;
   archived: boolean;
+  deciding: boolean;
   commands: number;
   monitors: number;
   activity: string | null;
@@ -309,6 +307,17 @@ function pillReadingOf({
       settled: false,
     };
   }
+  if (deciding && status !== 'needs-input' && !isWorkingRunStatus(status)) {
+    return {
+      label: 'Needs your decision',
+      shortLabel: 'Decide',
+      icon: Flag,
+      glyphClass: 'text-attention',
+      spin: false,
+      ground: 'attention',
+      settled: true,
+    };
+  }
   const label = threadStatusPhrase({
     status,
     awaiting,
@@ -316,100 +325,42 @@ function pillReadingOf({
     monitors,
     activity,
   });
-  switch (status) {
-    case 'needs-input':
-      return {
-        label,
-        icon: MessageCircleQuestion,
-        glyphClass: 'text-attention',
-        spin: false,
-        ground: 'attention',
-        settled: false,
-      };
-    case 'failed':
-      return {
-        label,
-        icon: CircleX,
-        glyphClass: 'text-destructive',
-        spin: false,
-        ground: 'destructive',
-        settled: false,
-      };
-    case 'completed':
-      return {
-        label,
-        icon: Check,
-        glyphClass: 'text-success',
-        spin: false,
-        ground: 'none',
-        settled: true,
-      };
-    case 'cancelled':
-      return {
-        label,
-        icon: Square,
-        glyphClass: 'text-hint',
-        spin: false,
-        ground: 'none',
-        settled: true,
-      };
-    case 'held':
-      if (commands > 0) {
-        return {
-          label,
-          icon: Pause,
-          glyphClass: 'text-muted-foreground',
-          spin: false,
-          ground: 'accent',
-          settled: false,
-        };
-      }
-      return workingPill(label);
-    case 'monitoring':
-      return {
-        label,
-        icon: Timer,
-        glyphClass: 'text-info',
-        spin: false,
-        ground: 'accent',
-        settled: false,
-      };
-    case 'running':
-      return workingPill(label);
-    case 'pending':
-    case 'queued':
-      return quietPill(label, Clock, 'text-muted-foreground');
-    case 'untracked':
-      return quietPill(label, EyeOff, 'text-warning');
-    case 'skipped':
-      return quietPill(label, Square, 'text-hint');
+  const meta = RUN_STATUS_META[status];
+  return {
+    label,
+    icon: meta.icon,
+    glyphClass: meta.className,
+    spin: meta.spin,
+    ground: PILL_GROUND[status],
+    settled: status === 'completed' || status === 'cancelled',
+  };
+}
+
+/** The soft fill under each state's pill; a quiet state draws none. */
+const PILL_GROUND: Record<RunStatusKind, PillReading['ground']> = {
+  'needs-input': 'attention',
+  failed: 'destructive',
+  running: 'accent',
+  held: 'accent',
+  monitoring: 'accent',
+  completed: 'none',
+  cancelled: 'none',
+  pending: 'none',
+  queued: 'none',
+  untracked: 'none',
+  skipped: 'none',
+};
+
+function PillWord({ reading }: { reading: PillReading }): React.ReactNode {
+  if (reading.shortLabel === undefined) {
+    return reading.label;
   }
-}
-
-function workingPill(label: string): PillReading {
-  return {
-    label,
-    icon: Loader2,
-    glyphClass: 'text-info',
-    spin: true,
-    ground: 'accent',
-    settled: false,
-  };
-}
-
-function quietPill(
-  label: string,
-  icon: LucideIcon,
-  glyphClass: string,
-): PillReading {
-  return {
-    label,
-    icon,
-    glyphClass,
-    spin: false,
-    ground: 'none',
-    settled: false,
-  };
+  return (
+    <>
+      <span className="sm:hidden">{reading.shortLabel}</span>
+      <span className="max-sm:hidden">{reading.label}</span>
+    </>
+  );
 }
 
 /**
@@ -433,9 +384,14 @@ function ThreadStatusPill({
   return (
     <span
       data-slot="thread-status"
+      aria-label={reading.shortLabel === undefined ? undefined : reading.label}
       title={
         [
-          timeInTitle && time !== null ? `${reading.label} · ${time}` : null,
+          timeInTitle && time !== null
+            ? `${reading.label} · ${time}`
+            : reading.shortLabel === undefined
+              ? null
+              : reading.label,
           wholeThread,
         ]
           .filter((line) => line !== null)
@@ -459,7 +415,7 @@ function ThreadStatusPill({
           reading.spin && 'animate-spin',
         )}
       />
-      {reading.label}
+      <PillWord reading={reading} />
       {time !== null && !timeInTitle ? (
         <span className="text-muted-foreground">· {time}</span>
       ) : null}
@@ -512,10 +468,10 @@ function PhoneMetrics({
       <span
         data-slot="thread-metrics"
         title={reading.title ?? undefined}
-        className="min-w-0 shrink-[2] truncate tabular-nums">
-        {reading.worked}
+        className="shrink-0 whitespace-nowrap tabular-nums">
+        {reading.worked === null ? null : <span>{reading.worked}</span>}
         {reading.worked !== null && reading.spend !== null ? ' · ' : null}
-        {reading.spend}
+        {reading.spend === null ? null : <span>{reading.spend}</span>}
       </span>
     </>
   );
@@ -928,6 +884,7 @@ export function ChatHeader({
   monitorsOpen = 0,
   activity = null,
   archived = false,
+  deciding = false,
   onUnarchive,
   onSearch,
   onTimeline,
@@ -1019,6 +976,8 @@ export function ChatHeader({
   activity?: string | null;
   /** An archived thread: no where, faces or panel buttons; an Unarchive button instead. */
   archived?: boolean;
+  /** Its finish asks the user to decide something (`deciding`), as the Chats list and the Inbox read it. */
+  deciding?: boolean;
   onUnarchive?: () => void;
   onSearch?: () => void;
   onTimeline?: () => void;
@@ -1066,6 +1025,7 @@ export function ChatHeader({
     status,
     awaiting,
     archived,
+    deciding,
     commands: commandsRunning,
     monitors: monitorsOpen,
     activity,
@@ -1343,7 +1303,7 @@ export function ChatHeader({
             <span
               className="min-w-0 shrink truncate"
               title={doneFigures ?? undefined}>
-              {pill.label}
+              <PillWord reading={pill} />
               {pill.settled ? ` · ${formatRelativeTime(lastActivityAt)}` : null}
             </span>
             <PhoneMetrics inputs={metrics} />

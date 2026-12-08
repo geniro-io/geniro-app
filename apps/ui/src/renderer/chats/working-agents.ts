@@ -309,3 +309,58 @@ export function leadWorkingAgent(
     others: counted.filter((row) => row !== lead).length,
   };
 }
+
+/** What decides which agents the transcript draws a working row for. */
+export interface WorkingRowFacts {
+  /** The run is a team run. */
+  team: boolean;
+  /** A turn is in flight, as the open transcript believes it. */
+  streaming: boolean;
+  /** The run's row reads `running`. */
+  running: boolean;
+  /** Background work the agent waits on: held for it, or sub-agents still out. */
+  backgroundWork: boolean;
+  /** Team members with a turn in flight. */
+  membersInTurn: readonly string[];
+  /** The team run's lead, null in a chat. */
+  lead: string | null;
+  /** Members answering a call that runs: their row is drawn inside the call. */
+  callees: ReadonlySet<string>;
+  /** Agents parked on a card the user has to answer, by live-text key. */
+  awaitingAnswer: ReadonlySet<string>;
+}
+
+/**
+ * The agents the tail of the transcript draws a working row for, by live-text
+ * key (`chatKey` for a chat's one agent). Never none while the run works: a
+ * chat waiting on background work it started still works, and a team whose
+ * only work is its calls shows its lead waiting on them. An agent parked on a
+ * card is waiting on the user, not working, and so is a lead whose calls are
+ * all parked on one.
+ */
+export function workingRowKeys(
+  facts: WorkingRowFacts,
+  chatKey: string,
+): Set<string> {
+  const keys = new Set<string>();
+  if (!facts.team) {
+    if (facts.streaming || facts.running || facts.backgroundWork) {
+      keys.add(chatKey);
+    }
+  } else {
+    for (const member of facts.membersInTurn) {
+      keys.add(member);
+    }
+    const drawnAtTail = [...keys].some((member) => !facts.callees.has(member));
+    const allParked =
+      keys.size > 0 &&
+      [...keys].every((member) => facts.awaitingAnswer.has(member));
+    if (facts.running && facts.lead !== null && !drawnAtTail && !allParked) {
+      keys.add(facts.lead);
+    }
+  }
+  for (const key of facts.awaitingAnswer) {
+    keys.delete(key);
+  }
+  return keys;
+}

@@ -129,3 +129,16 @@ describe('TabStrip', () => {
     expect(second.querySelector('[data-slot="tab-icon"]')).toBeNull();
   });
 });
+
+describe('TabStrip · focus ring', () => {
+  it('draws the focus ring inside each tab, where the scrolling strip cannot clip it', () => {
+    draw('first');
+    const tabs = [...container.querySelectorAll<HTMLElement>('[role="tab"]')];
+
+    expect(tabs).toHaveLength(TABS.length);
+    for (const tab of tabs) {
+      expect(tab.classList.contains('focus-outline-inset')).toBe(true);
+      expect(tab.classList.contains('focus-outline')).toBe(false);
+    }
+  });
+});

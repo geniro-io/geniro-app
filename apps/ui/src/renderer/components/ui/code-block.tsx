@@ -8,6 +8,38 @@ import { registered } from './code-language';
 import { cn } from './utils';
 
 /**
+ * Source highlighted as React nodes, for every surface that colours code: null
+ * when the language is unknown or its grammar throws, so the caller draws the
+ * plain text instead.
+ */
+export function useHighlightedCode(
+  code: string,
+  language: string | null | undefined,
+): { grammar: string | null; highlighted: React.ReactNode } {
+  const grammar = registered(language);
+  const highlighted = useMemo<React.ReactNode>(() => {
+    if (grammar === null) {
+      return null;
+    }
+    try {
+      // hast-util-to-jsx-runtime is typed against its own JSX-runtime shape,
+      // which does not line up with React's own — the value IS a React node,
+      // so the annotation states that rather than letting it widen.
+      return toJsxRuntime(refractor.highlight(code, grammar), {
+        Fragment,
+        jsx,
+        jsxs,
+      }) as React.ReactNode;
+    } catch {
+      // A grammar can throw on input it cannot parse; plain text is a fine
+      // answer and an unreadable transcript is not.
+      return null;
+    }
+  }, [code, grammar]);
+  return { grammar, highlighted };
+}
+
+/**
  * A block of source, highlighted.
  *
  * The one place highlighted code is styled — a shell command, a file's
@@ -43,26 +75,7 @@ export function CodeBlock({
   header?: boolean;
   languageLabel?: string | null;
 }): React.JSX.Element {
-  const grammar = registered(language);
-  const highlighted = useMemo<React.ReactNode>(() => {
-    if (grammar === null) {
-      return null;
-    }
-    try {
-      // hast-util-to-jsx-runtime is typed against its own JSX-runtime shape,
-      // which does not line up with React's own — the value IS a React node,
-      // so the annotation states that rather than letting it widen.
-      return toJsxRuntime(refractor.highlight(code, grammar), {
-        Fragment,
-        jsx,
-        jsxs,
-      }) as React.ReactNode;
-    } catch {
-      // A grammar can throw on input it cannot parse; plain text is a fine
-      // answer and an unreadable transcript is not.
-      return null;
-    }
-  }, [code, grammar]);
+  const { grammar, highlighted } = useHighlightedCode(code, language);
   if (header) {
     return (
       <div

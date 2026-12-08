@@ -316,6 +316,18 @@ describe('ProjectQueueService (in-memory sqlite)', () => {
     expect(queue.running).toBe(1);
   });
 
+  it('does not count an archived run as working, even while it still reads pending', async () => {
+    const run = await addRun('pending');
+    Object.assign(run, { archivedAt: new Date() });
+    await em.flush();
+    await addTask('shelved', 'in_progress', 0, run.id);
+
+    const queue = await service.readRaw(projectId);
+
+    expect(queue.running).toBe(0);
+    expect(queue.active).toEqual([]);
+  });
+
   // A run the daemon's own shutdown cut off is closed `failed`, never
   // `cancelled`, and its card is put back in the intake column to be picked up
   // again — listed here, the autopilot would leave it alone as one the user

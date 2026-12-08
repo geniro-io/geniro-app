@@ -70,6 +70,7 @@ function aRegistryServer(name: string): McpRegistryServer {
     detail: null,
     hash: 'h-demo',
     text: `name: ${name}\n`,
+    definition: null,
     approvedText: `name: ${name}\n`,
     secretNames: { env: ['GIT_TOKEN'], headers: [] },
     secretsMissing: ['GIT_TOKEN'],
@@ -247,6 +248,15 @@ export default meta;
 type Story = StoryObj<typeof meta>;
 
 export const Choose: Story = {};
+
+export const Unticked: Story = {
+  play: async ({ canvasElement }) => {
+    const body = within(canvasElement.ownerDocument.body);
+    await userEvent.click(
+      await body.findByRole('checkbox', { name: 'linear' }),
+    );
+  },
+};
 
 export const Loading: Story = {
   args: {

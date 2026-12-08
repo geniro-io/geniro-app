@@ -252,7 +252,7 @@ export function useMemberFixes({
               run: () => openMcp(problem, agent, problem.server),
             };
       case 'mcp_geniro_problem':
-        return { label: 'Open MCP servers', run: () => openSettings('mcp') };
+        return { label: 'Open Settings', run: () => openSettings('mcp') };
       case 'signed_out':
       case 'sign_in_unknown':
         return agent === null || apis === null

@@ -48,6 +48,22 @@ const NO_STORE: CommandCenterSharedStore = {
   subscribe: () => () => undefined,
 };
 
+/**
+ * Put away a thread's finish as the Inbox's Dismiss does — the decision it
+ * asked for read and set aside — so every surface that counts it stops.
+ */
+export function dismissBoardFinish(
+  store: CommandCenterSharedStore,
+  runId: string,
+): void {
+  const shared = store.get();
+  if (shared === null) {
+    return;
+  }
+  const card = shared.board.cards?.find((held) => held.run.id === runId);
+  shared.managerNotices.dismissDone(runId, null, card?.finishKey ?? null);
+}
+
 /** The shell's reading as it stands; null while there is no store or nothing was read yet. */
 export function useCommandCenterShared(
   store: CommandCenterSharedStore | undefined,

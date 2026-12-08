@@ -304,6 +304,7 @@ export function MemberSheet({
   uploadAvatar,
   project = null,
   teamName,
+  saveState,
   pendingTexts = null,
   onPatch,
   onRemove,
@@ -339,6 +340,8 @@ export function MemberSheet({
   uploadAvatar: (base64: string) => Promise<string>;
   /** The team's name, which the phone's back bar names. */
   teamName?: string;
+  /** The page's save state, drawn under the title in a phone's bar. */
+  saveState?: React.ReactNode;
   /** The owner's registry of typed text, committed before it writes. */
   pendingTexts?: PendingTexts | null;
   onPatch: (patch: MemberPatch) => void;
@@ -559,6 +562,7 @@ export function MemberSheet({
             project === null
               ? (teamName ?? shownName)
               : `${project.name} · Team`,
+          sub: saveState,
         }}
         bodyClassName="gap-[18px]">
         {panel(

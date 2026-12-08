@@ -140,14 +140,27 @@ describe('McpServerListsStore — the last outcome', () => {
     expect(after.knownOutcome(ID, 'hash-2')).toBeNull();
   });
 
-  it('writes only whether it was reached and when, never an error text', async () => {
+  it('keeps a worded reason across a restart, and never a reason a server or command wrote', async () => {
     const file = fileIn();
+    const worded = new McpServerListsStore(file);
+    worded.rememberOutcome(ID, 'hash-1', {
+      ...OUTCOME,
+      ok: false,
+      reason: 'Connection refused — 127.0.0.1:9',
+    });
+    await worded.flushed();
+    expect(new McpServerListsStore(file).knownOutcome(ID, 'hash-1')).toEqual({
+      ...OUTCOME,
+      ok: false,
+      reason: 'Connection refused — 127.0.0.1:9',
+    });
+
     const store = new McpServerListsStore(file);
     store.rememberOutcome(ID, 'hash-1', {
       ...OUTCOME,
       ok: false,
-      error: 'connect refused at https://example.test/?key=secret',
-    } as typeof OUTCOME);
+      reason: 'connect refused at https://example.test/?key=secret',
+    });
     await store.flushed();
 
     const text = readFileSync(file, 'utf8');

@@ -7909,6 +7909,19 @@ export type AgentMcpListingWire = z.infer<typeof AgentMcpListingWireSchema>;
 export interface McpTurnMismatch {
   readonly missing: readonly string[];
   readonly cleared: readonly string[];
+  /** Of the missing, the account connectors the turn started without altogether; absent when none. */
+  readonly connectors?: readonly string[];
+}
+
+/**
+ * What a turn was told to load, which `AgentMcpService.observeTurnServers`
+ * judges the turn's own server report against.
+ */
+export interface McpTurnLoadout {
+  /** The turn carried an allow-list of the user's servers, so it loads only those. */
+  readonly allowListed: boolean;
+  /** The servers the turn switched off on purpose (`mcpDisabled`). */
+  readonly disabled: readonly string[];
 }
 
 /**

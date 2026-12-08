@@ -73,11 +73,16 @@ describe('TOOL_OPERATION_META', () => {
  * category, so a hue per operation would make the stripe decoration.
  */
 describe('toolRowAccent', () => {
-  it('gives an MCP call no stripe at all', () => {
-    // Classified, but its CONSEQUENCE is unknown: a server tool may well write
-    // files, so the "only looked" stripe would be the same unverifiable claim
-    // the unclassifiable branch below refuses to make.
-    expect(toolRowAccent({ name: 'mcp__fs__write' })).toBeNull();
+  it('gives an MCP call the neutral stripe of a read, so a mixed group keeps one rail', () => {
+    expect(toolRowAccent({ name: 'mcp__fs__write' })).toBe(
+      toolRowAccent({ name: 'Read' }),
+    );
+  });
+
+  it('gives a failed call the neutral stripe whatever it would have done', () => {
+    expect(toolRowAccent({ name: 'Bash' }, true)).toBe(
+      toolRowAccent({ name: 'Read' }),
+    );
   });
 
   it('keeps the two striped classes apart, and each internally equal', () => {
@@ -107,9 +112,9 @@ describe('toolRowAccent', () => {
     );
   });
 
-  it('answers null for a call it cannot classify', () => {
-    // A stripe here would state a fact about a tool nobody in this app can read.
-    expect(toolRowAccent({ name: 'SomeTotallyUnknownTool' })).toBeNull();
-    expect(toolRowAccent(null)).toBeNull();
+  it('gives a call it cannot classify the neutral stripe', () => {
+    const neutral = toolRowAccent({ name: 'Read' });
+    expect(toolRowAccent({ name: 'SomeTotallyUnknownTool' })).toBe(neutral);
+    expect(toolRowAccent(null)).toBe(neutral);
   });
 });

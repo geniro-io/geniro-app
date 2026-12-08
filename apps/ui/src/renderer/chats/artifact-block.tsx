@@ -1,11 +1,12 @@
 import {
   ChevronRight,
+  Download,
   Ellipsis,
   Link2,
   Maximize2,
   PanelTop,
 } from 'lucide-react';
-import { useRef, useState } from 'react';
+import { useContext, useRef, useState } from 'react';
 
 import { ErrorText } from '../components/error-text';
 import {
@@ -16,13 +17,22 @@ import {
 import { Button } from '../components/ui/button';
 import { Menu } from '../components/ui/menu';
 import { cn } from '../components/ui/utils';
+import { useNarrowViewport } from '../components/use-narrow-viewport';
 import { useTouchDevice } from '../components/use-touch-device';
 import { ArtifactDialog } from './artifact-dialog';
 import { ArtifactFrame } from './artifact-frame';
 import { ArtifactSaveButton, useArtifactSaver } from './artifact-save';
-import { ArtifactShareButton, ArtifactShareStrip } from './artifact-share';
+import {
+  ArtifactShareButton,
+  ArtifactShareContext,
+  ArtifactSharePopover,
+  ArtifactShareStrip,
+} from './artifact-share';
 import { SectionLabel } from './block-shell';
-import type { PublishedArtifact } from './published-artifact';
+import {
+  ArtifactUrlContext,
+  type PublishedArtifact,
+} from './published-artifact';
 import { formatClockTime } from './relative-time';
 import { useThreadOverride } from './thread-ui-memory';
 
@@ -92,6 +102,12 @@ function PreviewArtifactCard({
   const [full, setFull] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
   const menuRef = useRef<HTMLButtonElement>(null);
+  const [shareOpen, setShareOpen] = useState(false);
+  // A phone keeps Save and Share in the ⋯ menu, so the title keeps its room.
+  const phone = useNarrowViewport();
+  // A menu entry is offered only where the control it stands for would draw.
+  const canSave = useContext(ArtifactUrlContext) !== null;
+  const canShare = useContext(ArtifactShareContext) !== null;
   // ONE saver for both controls — the footer's and the dialog's are the same
   // act on the same document, so they share a busy flag and a failure line.
   const saver = useArtifactSaver();
@@ -114,6 +130,10 @@ function PreviewArtifactCard({
       data-open={open}
       className="min-w-0">
       <TranscriptCardHeader
+        className={cn(
+          'min-h-0 pt-[12px] pr-[12px]',
+          open ? 'pb-[10px]' : 'pb-[12px]',
+        )}
         icon={<PanelTop aria-hidden="true" />}
         title={
           <span className="truncate" title={artifact.title}>
@@ -121,21 +141,20 @@ function PreviewArtifactCard({
           </span>
         }
         meta={
-          shared
-            ? `page · v${artifact.version} · shared`
-            : `page · v${artifact.version}`
+          <span className="max-sm:hidden">
+            {shared
+              ? `page · v${artifact.version} · shared`
+              : `page · v${artifact.version}`}
+          </span>
         }
         aside={
-          <>
-            {open ? null : (
-              <>
-                <ArtifactSaveButton artifact={artifact} saver={saver} />
-                <ArtifactShareButton artifact={artifact} />
-              </>
+          <span
+            data-slot="artifact-actions"
+            className="flex shrink-0 items-center gap-[4px]">
+            {phone ? null : (
+              <ArtifactSaveButton artifact={artifact} saver={saver} />
             )}
-            {shared ? (
-              <Link2 aria-hidden="true" className="size-[14px] text-hint" />
-            ) : null}
+            {phone ? null : <ArtifactShareButton artifact={artifact} />}
             <Button
               type="button"
               variant="secondary"
@@ -171,6 +190,26 @@ function PreviewArtifactCard({
                       icon: <Maximize2 aria-hidden="true" />,
                       action: true,
                     },
+                    ...(phone && canSave
+                      ? [
+                          {
+                            value: 'save',
+                            label: 'Save as an HTML file',
+                            icon: <Download aria-hidden="true" />,
+                            action: true,
+                          },
+                        ]
+                      : []),
+                    ...(phone && canShare
+                      ? [
+                          {
+                            value: 'share',
+                            label: 'Share as a link',
+                            icon: <Link2 aria-hidden="true" />,
+                            action: true,
+                          },
+                        ]
+                      : []),
                     {
                       value: 'preview',
                       label: open ? 'Hide preview' : 'Show preview',
@@ -183,13 +222,25 @@ function PreviewArtifactCard({
                 setMenuOpen(false);
                 if (value === 'open') {
                   setFull(true);
+                } else if (value === 'save') {
+                  void saver.save(artifact);
+                } else if (value === 'share') {
+                  setShareOpen(true);
                 } else {
                   setOverride(!open);
                 }
               }}
               onClose={() => setMenuOpen(false)}
             />
-          </>
+            {phone && canShare ? (
+              <ArtifactSharePopover
+                artifact={artifact}
+                open={shareOpen}
+                triggerRef={menuRef}
+                onClose={() => setShareOpen(false)}
+              />
+            ) : null}
+          </span>
         }
       />
       {open ? (
@@ -222,10 +273,6 @@ function PreviewArtifactCard({
               <ErrorText className="text-xs">{saver.error}</ErrorText>
             )}
             <ArtifactShareStrip artifact={artifact} />
-            <div className="mt-auto flex items-center gap-[4px]">
-              <ArtifactSaveButton artifact={artifact} saver={saver} />
-              <ArtifactShareButton artifact={artifact} />
-            </div>
           </div>
         </TranscriptCardBody>
       ) : null}

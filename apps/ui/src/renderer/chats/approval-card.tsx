@@ -1,5 +1,6 @@
 import {
   ChevronDown,
+  ChevronUp,
   FileText,
   Folder,
   MessageCircleQuestion,
@@ -888,6 +889,7 @@ function QuestionCard({
     questions.length > 1
       ? `${firstQuestionLine} (+${questions.length - 1} more)`
       : firstQuestionLine;
+  const FoldChevron = collapsed ? ChevronUp : ChevronDown;
   const headerRow = (
     <TranscriptCardHeader
       icon={<MessageCircleQuestion aria-hidden="true" />}
@@ -905,13 +907,10 @@ function QuestionCard({
       }
       aside={
         docked ? undefined : (
-          <ChevronDown
+          <FoldChevron
             aria-hidden="true"
             data-slot="question-card-chevron"
-            className={cn(
-              'size-[14px] transition-transform duration-fast ease-standard',
-              !collapsed && 'rotate-180',
-            )}
+            className="size-[14px]"
           />
         )
       }

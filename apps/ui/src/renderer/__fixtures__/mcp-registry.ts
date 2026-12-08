@@ -20,6 +20,11 @@ export function aRegistryServer(
     detail: null,
     hash: 'h-linear',
     text: '',
+    definition: {
+      kind: 'remote',
+      url: 'https://mcp.example.test/mcp',
+      auth: 'none',
+    },
     approvedText: '',
     secretNames: { env: [], headers: [] },
     secretsMissing: [],

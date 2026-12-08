@@ -3,6 +3,7 @@ import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { aRegistryServer } from '../__fixtures__/mcp-registry';
 import { McpAddServerSheet } from './mcp-add-server-sheet';
 
 (
@@ -134,5 +135,101 @@ describe('McpAddServerSheet — a variable’s Secret switch', () => {
 
     await typeIn('input[aria-label="Variable name"]', 'GITHUB_TOKEN_OLD');
     expect(switchNamed('Secret').getAttribute('aria-checked')).toBe('false');
+  });
+});
+
+describe('McpAddServerSheet — editing a server', () => {
+  const server = aRegistryServer({
+    name: 'notion',
+    hash: 'h-notion',
+    definition: {
+      kind: 'remote',
+      url: 'https://mcp.notion.com/mcp',
+      headers: { Authorization: { secret: true } },
+      auth: 'key',
+    },
+    secretNames: { env: [], headers: ['Authorization'] },
+  });
+
+  async function renderEdit(
+    onSaved: (saved: unknown) => void,
+  ): Promise<ReturnType<typeof vi.fn>> {
+    const edit = vi.fn().mockResolvedValue({ ...server, hash: 'h-2' });
+    await act(async () => {
+      root?.render(
+        <McpAddServerSheet
+          api={{ ...api, editMcpRegistryServer: edit }}
+          editing={server}
+          takenNames={new Set(['notion'])}
+          readProfiles={() => Promise.resolve([])}
+          onAdded={vi.fn()}
+          onSaved={onSaved}
+          onClose={vi.fn()}
+        />,
+      );
+    });
+    return edit;
+  }
+
+  it('saves against the version read, keeping the stored key unless one is typed', async () => {
+    const onSaved = vi.fn();
+    const edit = await renderEdit(onSaved);
+    expect(fieldOf('#mcp-server-url').value).toBe('https://mcp.notion.com/mcp');
+    expect(fieldOf('#mcp-server-key').value).toBe('');
+
+    await typeIn('#mcp-server-url', 'https://mcp.notion.com/v2/mcp');
+    await press(buttonNamed('Save'));
+
+    expect(edit).toHaveBeenCalledWith({
+      scope: 'global',
+      name: 'notion',
+      mcpServerEditRequestDto: {
+        kind: 'remote',
+        url: 'https://mcp.notion.com/v2/mcp',
+        auth: 'key',
+        headers: { Authorization: { value: null, secret: true } },
+        baseHash: 'h-notion',
+      },
+    });
+    expect(api.addMcpRegistryServer).not.toHaveBeenCalled();
+    expect(onSaved).toHaveBeenCalledWith(
+      expect.objectContaining({ hash: 'h-2' }),
+    );
+  });
+
+  it('shows the stored key as {"secret": true} in JSON, and saves what the JSON says', async () => {
+    const edit = await renderEdit(vi.fn());
+    await press(buttonNamed('JSON'));
+    const json =
+      document.querySelector<HTMLTextAreaElement>('#mcp-server-json')!;
+    expect(JSON.parse(json.value).headers).toEqual({
+      Authorization: { secret: true },
+    });
+    const setValue = Object.getOwnPropertyDescriptor(
+      HTMLTextAreaElement.prototype,
+      'value',
+    )?.set;
+    await act(async () => {
+      setValue?.call(
+        json,
+        JSON.stringify({
+          url: 'https://mcp.notion.com/mcp',
+          transport: 'sse',
+          headers: { Authorization: { secret: true } },
+          auth: 'key',
+        }),
+      );
+      json.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    await press(buttonNamed('Save'));
+
+    expect(edit.mock.calls[0]?.[0].mcpServerEditRequestDto).toEqual({
+      kind: 'remote',
+      url: 'https://mcp.notion.com/mcp',
+      transport: 'sse',
+      headers: { Authorization: { value: null, secret: true } },
+      auth: 'key',
+      baseHash: 'h-notion',
+    });
   });
 });

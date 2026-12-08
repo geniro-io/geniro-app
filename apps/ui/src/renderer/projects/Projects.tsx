@@ -144,7 +144,7 @@ export function Projects({
     (edit: (current: readonly RunConfig[]) => RunConfig[]): void => {
       sources
         .writeRunConfigs(edit)
-        .catch((err: unknown) => setActionError(String(err)));
+        .catch((err: unknown) => setActionError(describeDaemonError(err)));
     },
     [sources.writeRunConfigs],
   );

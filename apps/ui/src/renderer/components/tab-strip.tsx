@@ -136,7 +136,7 @@ export function TabStrip<T extends string>({
               tabIndex={selected ? 0 : -1}
               title={tab.title ?? (tab.iconOnly ? tab.label : undefined)}
               className={cn(
-                'flex h-control shrink-0 cursor-pointer items-center gap-[6px] rounded-control px-[9px] text-[12.5px] font-medium whitespace-nowrap text-muted-foreground transition-colors duration-fast ease-standard focus-outline is-hover:text-foreground max-sm:h-[32px] max-sm:text-[14px]',
+                'flex h-control shrink-0 cursor-pointer items-center gap-[6px] rounded-control px-[9px] text-[12.5px] font-medium whitespace-nowrap text-muted-foreground transition-colors duration-fast ease-standard focus-outline-inset is-hover:text-foreground max-sm:h-[32px] max-sm:text-[14px]',
                 selected && 'bg-accent text-foreground',
               )}
               onClick={() => onSelect(tab.id)}

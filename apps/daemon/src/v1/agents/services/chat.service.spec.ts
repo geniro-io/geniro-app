@@ -1642,6 +1642,7 @@ function setup(
     opts.geniroToolsMode,
     opts.mcpGateway,
     opts.mcpGrants,
+    opts.hostWakes,
   );
   // Nest calls this for us in production; a hand-built service gets it here so
   // every spec runs against the same wiring rather than a subset of it.
@@ -3849,6 +3850,18 @@ describe('ChatService', () => {
       expect(
         (cursor.start.mock.calls.at(-1)?.[0] as AgentTurnInput).prompt,
       ).toContain('Postgres');
+      // The card shows the answer, so the row that carried it names the card.
+      const carried = itemDao.items.filter(
+        (item) => item.kind === 'message' && item.role === 'user',
+      );
+      const payloadOf = (row: (typeof carried)[number] | undefined): unknown =>
+        typeof row?.payload === 'string'
+          ? JSON.parse(row.payload)
+          : row?.payload;
+      expect(payloadOf(carried.at(-1))).toMatchObject({
+        answersCard: requestId,
+      });
+      expect(payloadOf(carried[0])).not.toHaveProperty('answersCard');
     });
 
     it('closes an unanswered card when the turn completes while another card already stands', async () => {
@@ -9130,6 +9143,7 @@ describe('ChatService', () => {
       realpathSync(dir),
       null,
       [figma],
+      { allowListed: false, disabled: [] },
     );
     const notes = itemDao.items.filter(
       (item) =>
@@ -13738,7 +13752,7 @@ describe('ChatService — approval modes (parity M1)', () => {
       (item) => item.kind === 'system' && item.payload.includes('mcpNotes'),
     );
     expect(JSON.parse(row?.payload ?? '{}')).toEqual({
-      message: 'Not working this turn: linear.',
+      message: 'Not working this turn: linear (Not signed in).',
       severity: 'warning',
       mcpNotes: [{ server: 'linear', copy: null, reason: 'Not signed in' }],
     });
@@ -14211,6 +14225,101 @@ describe('ChatService — approval modes (parity M1)', () => {
         .sinkFor(unattended.id, SINGLE_AGENT_NODE)!
         .decide('agent', named(unattended.id, 'delete_task'), {}),
     ).toBe(true);
+  });
+
+  describe('a script result that arrives after execute stopped waiting', () => {
+    async function lateResultHarness() {
+      const codeModeSinks = new CodeModeBroker();
+      const hostWakes = new HostWakeBus();
+      const published: HostWake[] = [];
+      hostWakes.subscribe((wake) => published.push(wake));
+      const harness = setup({ codeModeSinks, hostWakes });
+      const run = await harness.service.createChat({
+        agentKind: 'claude',
+        cwd: dir,
+      });
+      return { ...harness, run, published, codeModeSinks };
+    }
+
+    const userRows = (rows: { kind: string; role: string | null }[]) =>
+      rows.filter((row) => row.kind === 'message' && row.role === 'user');
+
+    it('goes into the running turn under a geniro row, never a user message', async () => {
+      const { service, claude, itemDao, run, published, codeModeSinks } =
+        await lateResultHarness();
+      await service.sendMessage(run.id, 'start the build');
+      await drain();
+
+      await codeModeSinks
+        .sinkFor(run.id, SINGLE_AGENT_NODE)!
+        .deliverLater(
+          'agent',
+          'build finished: 0 errors',
+          'A script call finished',
+        );
+
+      expect(
+        vi.mocked(claude.handles[0]!.sendUserMessage).mock.calls[0]![0],
+      ).toMatchObject({ text: 'build finished: 0 errors' });
+      const rows = await itemDao.getByRun(run.id);
+      expect(userRows(rows)).toHaveLength(1);
+      const row = rows.find((candidate) => candidate.kind === 'system');
+      expect(JSON.parse(row!.payload)).toMatchObject({
+        message: 'A script call finished',
+        woke: false,
+      });
+      expect(published).toEqual([]);
+      claude.finish();
+      await drain();
+    });
+
+    it('wakes the agent for it when no turn is running', async () => {
+      const { service, claude, itemDao, run, published, codeModeSinks } =
+        await lateResultHarness();
+      await service.sendMessage(run.id, 'start the build');
+      await drain();
+      const sink = codeModeSinks.sinkFor(run.id, SINGLE_AGENT_NODE)!;
+      claude.finish();
+      await drain();
+
+      await sink.deliverLater(
+        'agent',
+        'build finished: 0 errors',
+        'A script call finished',
+      );
+
+      expect(published).toHaveLength(1);
+      expect(published[0]).toMatchObject({
+        owner: { runId: run.id, memberId: SINGLE_AGENT_NODE, target: 'chat' },
+        prompt: 'build finished: 0 errors',
+        row: { message: 'A script call finished', woke: true },
+      });
+      expect(userRows(await itemDao.getByRun(run.id))).toHaveLength(1);
+    });
+
+    it('wakes the agent for it when the turn it joined drops it', async () => {
+      const { service, claude, run, published, codeModeSinks } =
+        await lateResultHarness();
+      await service.sendMessage(run.id, 'start the build');
+      await drain();
+      await codeModeSinks
+        .sinkFor(run.id, SINGLE_AGENT_NODE)!
+        .deliverLater(
+          'agent',
+          'build finished: 0 errors',
+          'A script call finished',
+        );
+      const { deliveryId } = vi.mocked(claude.handles[0]!.sendUserMessage).mock
+        .calls[0]![0];
+
+      claude.emit({ type: 'follow_up_dropped', deliveryIds: [deliveryId!] });
+      await drain();
+
+      expect(published).toHaveLength(1);
+      expect(published[0]!.prompt).toBe('build finished: 0 errors');
+      claude.finish();
+      await drain();
+    });
   });
 
   it('auto-approves every board tool but delete_task in an `ask` chat', async () => {
@@ -17337,6 +17446,7 @@ describe('ChatService — run status is the truth, and it is broadcast', () => {
       realpathSync(process.cwd()),
       null,
       [figma],
+      null,
     );
     expect(
       itemDao.items.filter(
@@ -19707,8 +19817,19 @@ describe('ChatService — turns geniro starts for a monitor', () => {
     expect((await harness.runDao.getById(run.id))?.status).toBe('completed');
   });
 
-  const settleOfHostTurn = async (row: HostRowWire) => {
-    const { service, cursor, statuses } = setup();
+  const ONE_MONITOR_RUNNING = {
+    list: () => [{ id: 'm1' }],
+    stopRun: () => undefined,
+    stopConversation: () => undefined,
+  } as unknown as MonitorRegistry;
+
+  const settleOfHostTurn = async (
+    row: HostRowWire,
+    monitors: MonitorRegistry | null = ONE_MONITOR_RUNNING,
+  ) => {
+    const { service, cursor, statuses } = setup({
+      monitors: monitors ?? undefined,
+    });
     const run = await chat(service);
     await service.sendMessage(run.id, 'woken', [], {
       ownTurn: true,
@@ -19727,6 +19848,28 @@ describe('ChatService — turns geniro starts for a monitor', () => {
       .filter((event) => event.runId === run.id && event.status === 'completed')
       .at(-1);
   };
+
+  it('announces the settle of a turn a monitor’s progress opened as an ordinary settle once no monitor is left running', async () => {
+    const settle = await settleOfHostTurn(
+      {
+        severity: 'info',
+        message: 'CI · monitor m1: 1 line.',
+        monitors: [
+          {
+            id: 'm1',
+            description: 'CI',
+            event: 'batch',
+            lines: ['merged'],
+            omitted: 0,
+          },
+        ],
+        woke: true,
+      },
+      null,
+    );
+    expect(settle).toBeDefined();
+    expect(settle?.hostTurn).toBeUndefined();
+  });
 
   it('announces the settle of a turn a running monitor opened as a host turn, so no banner is posted for it', async () => {
     const settle = await settleOfHostTurn({

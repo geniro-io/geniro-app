@@ -21,7 +21,7 @@ import { cn } from './utils';
  * hover changes tone only. The phone's are 30px and share the width.
  */
 const segmentVariants = cva(
-  'inline-flex items-center justify-center gap-[6px] rounded-md whitespace-nowrap transition-colors duration-fast ease-standard focus-outline [&>svg]:size-[14px] [&>svg]:shrink-0',
+  'inline-flex items-center justify-center gap-[6px] rounded-md whitespace-nowrap transition-colors duration-fast ease-standard focus-outline-inset [&>svg]:size-[14px] [&>svg]:shrink-0',
   {
     variants: {
       size: {

@@ -1,8 +1,6 @@
 import {
   Activity,
   Ban,
-  ChevronDown,
-  ChevronRight,
   CircleCheck,
   CircleMinus,
   CirclePlay,
@@ -28,19 +26,16 @@ import {
   ThreadHead,
   type ThreadIdentity,
 } from '../components/thread-head';
-import {
-  type ThreadLabelsView,
-  ThreadStatusChip,
-} from '../components/thread-labels';
+import type { ThreadLabelsView } from '../components/thread-labels';
 import { AnsiText } from '../components/ui/ansi-text';
 import { OptionList } from '../components/ui/option-list';
 import { cn } from '../components/ui/utils';
 import { WarnPill } from '../components/warn-pill';
 import { formatDuration } from '../stats/stats-format';
+import { BlockShell, type BlockStatus } from './block-shell';
 import { RevealCallContext } from './call-block';
 import { ClampedMarkdown } from './clamped-markdown';
 import type { MonitorEnd, MonitorEntry } from './monitor-payload';
-import { useThreadFlag } from './thread-ui-memory';
 import type { TranscriptNodeMeta } from './transcript-payload';
 
 /** What happened between this thread and another one. */
@@ -603,51 +598,26 @@ export function monitorOutputSize(entry: MonitorEntry): string {
   return count === 0 ? 'no output' : plural(count, 'line');
 }
 
-function MonitorLine({
+const MONITOR_BLOCK_STATUS: Record<ThreadStatusView['attention'], BlockStatus> =
+  {
+    working: 'running',
+    done: 'done',
+    blocked: 'error',
+    question: 'waiting',
+    monitoring: 'waiting',
+    inactive: 'stopped',
+    quiet: 'stopped',
+  };
+
+function MonitorMeta({
   entry,
-  kind,
   agent,
-  open,
-  onToggle,
 }: {
   entry: MonitorEntry;
-  kind: MemberEventKind;
   agent: string | null;
-  open: boolean;
-  onToggle: () => void;
 }): React.JSX.Element {
-  const meta = KIND_META[kind];
-  const Icon = meta.icon;
-  const status = monitorStatusOf(entry.end);
-  const Chevron = open ? ChevronDown : ChevronRight;
   return (
-    <button
-      type="button"
-      data-slot="monitor-event-line"
-      aria-expanded={open}
-      title={[`${meta.label}: ${entry.description}`, entry.command ?? '']
-        .filter((part) => part !== '')
-        .join('\n')}
-      onClick={onToggle}
-      className="-mx-1 flex min-w-0 items-center gap-1.5 rounded-sm px-1 text-left text-xs leading-5 outline-none hover:bg-muted/60 focus-visible:ring-2 focus-visible:ring-ring max-sm:min-h-11">
-      <Chevron
-        aria-hidden="true"
-        className="size-3.5 shrink-0 text-muted-foreground"
-      />
-      <Icon
-        aria-hidden="true"
-        className={cn('size-3.5 shrink-0', ICON_TONE[meta.tone])}
-      />
-      <span
-        data-slot="monitor-event-title"
-        className="min-w-0 truncate font-medium text-foreground">
-        {entry.description}
-      </span>
-      <ThreadStatusChip
-        attention={status.attention}
-        slot="monitor-event-status">
-        {status.text}
-      </ThreadStatusChip>
+    <span className="flex min-w-0 items-center gap-[6px]">
       <span
         data-slot="monitor-event-handle"
         className="shrink-0 rounded-sm bg-muted px-1 font-mono text-[11px] text-foreground/80">
@@ -656,16 +626,14 @@ function MonitorLine({
       {agent === null ? null : (
         <span
           data-slot="monitor-event-member"
-          className="min-w-0 shrink-[2] truncate text-muted-foreground">
+          className="max-w-[140px] min-w-0 truncate">
           {agent}
         </span>
       )}
-      <span
-        data-slot="monitor-event-size"
-        className="ml-auto shrink-0 pl-1 text-muted-foreground tabular-nums">
+      <span data-slot="monitor-event-size" className="shrink-0 tabular-nums">
         {monitorOutputSize(entry)}
       </span>
-    </button>
+    </span>
   );
 }
 
@@ -737,23 +705,39 @@ export function MonitorEventCard({
   agent: string | null;
   memoryKey: string;
 }): React.JSX.Element {
-  const [open, setOpen] = useThreadFlag(memoryKey, false);
   const kind = monitorKindOf(entry, woke);
+  const meta = KIND_META[kind];
+  const Icon = meta.icon;
+  const status = monitorStatusOf(entry.end);
   return (
-    <AgentEventCard
-      kind={kind}
-      slot="monitor-event"
-      line={
-        <MonitorLine
-          entry={entry}
-          kind={kind}
-          agent={agent}
-          open={open}
-          onToggle={() => setOpen((current) => !current)}
-        />
-      }
-      body={open ? <MonitorDetails entry={entry} /> : null}
-      data={{ 'data-monitor': entry.id }}
-    />
+    <div
+      data-slot="monitor-event-card"
+      data-kind={kind}
+      data-monitor={entry.id}
+      className="min-w-0">
+      <BlockShell
+        eyebrow={meta.label}
+        eyebrowIcon={
+          <Icon
+            aria-hidden="true"
+            className={cn('size-[14px]', ICON_TONE[meta.tone])}
+          />
+        }
+        title={<span data-slot="monitor-event-title">{entry.description}</span>}
+        meta={<MonitorMeta entry={entry} agent={agent} />}
+        status={MONITOR_BLOCK_STATUS[status.attention]}
+        statusTime={<span data-slot="monitor-event-status">{status.text}</span>}
+        statusTitle={[
+          `${meta.label}: ${entry.description}`,
+          entry.command ?? '',
+        ]
+          .filter((part) => part !== '')
+          .join('\n')}
+        memoryKey={memoryKey}
+        collapsible
+        toggleLabel={entry.description}>
+        <MonitorDetails entry={entry} />
+      </BlockShell>
+    </div>
   );
 }

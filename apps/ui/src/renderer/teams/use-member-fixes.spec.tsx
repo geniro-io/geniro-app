@@ -218,7 +218,9 @@ describe('useMemberFixes', () => {
         setTimeout(resolve, 600);
       });
     });
-    expect(document.body.textContent).toContain('Geniro servers');
+    expect(
+      document.body.querySelector('[data-slot="mcp-geniro-row"]'),
+    ).not.toBeNull();
     expect(
       document.body.querySelector(
         '[aria-label="Copy of a Geniro server · switched on Geniro\'s side"]',
@@ -321,9 +323,11 @@ describe('useMemberFixes', () => {
         problem({ kind: 'mcp_duplicate', agent: 'claude', server: 'sentry' }),
       )?.label,
     ).toBe('Open MCP');
-    act(() =>
-      fixOf(problem({ kind: 'mcp_geniro_problem', server: 'linear' }))!.run(),
-    );
+    const geniro = fixOf(
+      problem({ kind: 'mcp_geniro_problem', server: 'linear' }),
+    )!;
+    expect(geniro.label).toBe('Open Settings');
+    act(() => geniro.run());
     expect(openSettings).toHaveBeenCalledWith('mcp');
   });
 

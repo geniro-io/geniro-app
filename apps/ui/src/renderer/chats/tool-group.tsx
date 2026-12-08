@@ -188,7 +188,7 @@ function ToolRow({
         onClick={() => setOverride(!open)}
         className={cn(
           'flex min-h-[26px] w-full items-center gap-2 pl-2 text-left text-[12.5px] text-muted-foreground transition-colors hover:text-foreground',
-          status === 'error' ? undefined : toolRowAccent(payload),
+          toolRowAccent(payload, status === 'error'),
         )}>
         <ChevronRight
           aria-hidden="true"

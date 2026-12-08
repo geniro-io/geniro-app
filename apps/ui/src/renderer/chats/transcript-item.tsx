@@ -30,7 +30,7 @@ import {
   WorkingRow,
 } from './live-row';
 import { MarkdownContent, MESSAGE_TEXT_CLASS } from './markdown-content';
-import { isMcpNotesRow, McpNotesRow } from './mcp-notes-row';
+import { McpNotesRow } from './mcp-notes-row';
 import { MessageAttachments } from './message-attachments';
 import { MessageBubble } from './message-bubble';
 import { readMilestonePayload } from './milestone-payload';
@@ -66,6 +66,7 @@ import { subagentIdOf } from './subagent-payload';
 import {
   isCliAuthored,
   isInfoNotice,
+  isMcpNotesRow,
   isWarningNotice,
   noticeCaption,
   unsentMessageIds,
@@ -378,7 +379,7 @@ export const TranscriptItem = memo(function TranscriptItem({
         <MessageBubble
           variant="tool"
           role={tag(`🔧 ${name}`)}
-          className={toolRowAccent(item.payload) ?? undefined}>
+          className={toolRowAccent(item.payload)}>
           {body === null ? null : <ToolBodyView body={body} />}
         </MessageBubble>
       );

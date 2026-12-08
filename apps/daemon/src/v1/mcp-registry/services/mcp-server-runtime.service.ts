@@ -539,7 +539,12 @@ export class McpServerRuntime implements OnModuleInit, OnModuleDestroy {
   private keepOutcome(id: string): void {
     const outcome = this.pool.lastOutcome(id);
     if (outcome !== undefined) {
-      this.lists.rememberOutcome(id, outcome.definition, outcome);
+      this.lists.rememberOutcome(id, outcome.definition, {
+        ok: outcome.ok,
+        unauthorized: outcome.unauthorized,
+        at: outcome.at,
+        ...(outcome.error === null ? {} : { reason: outcome.error }),
+      });
     }
   }
 
@@ -566,7 +571,7 @@ export class McpServerRuntime implements OnModuleInit, OnModuleDestroy {
           definition,
           ok: known.ok,
           at: known.at,
-          error: null,
+          error: known.reason ?? null,
           unauthorized: known.unauthorized,
         };
   }

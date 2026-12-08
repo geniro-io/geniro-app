@@ -126,7 +126,8 @@ export function memberRegistryOf({
   agent: CliKind;
   state: RegistryServers;
   disabled: readonly string[] | undefined;
-  onSetEnabled: (id: string, enabled: boolean) => void;
+  /** Absent where the surface cannot write the member's switches. */
+  onSetEnabled?: (id: string, enabled: boolean) => void;
   /** The member's config directory, or null for the CLI's default one. */
   profile?: string | null;
   /** The prefix the CLI gives its account connectors, or null. */
@@ -143,6 +144,8 @@ export function memberRegistryOf({
     movedNames: new Set(copies.keys()),
     copies,
     onSetEnabled,
+    onTurnOnEverywhere:
+      onSetEnabled === undefined ? undefined : state.turnOnEverywhere,
     onSetCopy,
     copyScopeOf: (name) => copyScopeOfCliServer(name, connectorPrefix),
     onLinkCopy:
@@ -330,6 +333,8 @@ export const GROK_MOVED_TWICE_WARNING =
 export interface RegistryServers {
   servers: readonly McpRegistryServer[];
   unavailableReason: string | null;
+  /** Turns a server that is off for every agent on again; absent where the surface cannot. */
+  turnOnEverywhere?: (server: McpRegistryServer) => void;
 }
 
 /** Why a builder row offers no Approve. */

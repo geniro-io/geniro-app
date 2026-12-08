@@ -102,6 +102,7 @@ import type { BoardWait } from './command-center/board-attention';
 import {
   CommandCenterReader,
   createCommandCenterSharedStore,
+  dismissBoardFinish,
 } from './command-center/command-center-shared';
 import { CoachMark } from './practice/coach-mark';
 import { PRACTICE_STEPS } from './practice/practice-content';
@@ -1455,6 +1456,9 @@ export function App(): React.JSX.Element {
                                 onActiveRunChange={setOpenRunId}
                                 heldRunIds={heldRuns.runIds}
                                 boardWaits={boardWaits}
+                                onDismissDecision={(runId) =>
+                                  dismissBoardFinish(commandCenterStore, runId)
+                                }
                                 onOpenTerminal={openTerminal}
                                 onOpenAgentTerminal={(agent) =>
                                   terminals.openAgentTab(agent)

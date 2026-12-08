@@ -40,6 +40,24 @@ export const Playground: Story = {
   render: () => <StepperDemo />,
 };
 
+/** The dense 24px step that sits in a 32px row, with its unit, in both themes. */
+export const Compact: Story = {
+  render: () => (
+    <ThemePair>
+      <Stepper
+        value={60}
+        min={5}
+        max={240}
+        step={5}
+        unit="min"
+        size="sm"
+        aria-label="Keep idle agents for"
+        onChange={() => {}}
+      />
+    </ThemePair>
+  ),
+};
+
 /** The value 60 with its unit, in both themes. */
 export const Sheet: Story = {
   render: () => (

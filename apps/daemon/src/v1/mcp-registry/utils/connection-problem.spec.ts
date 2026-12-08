@@ -1,7 +1,11 @@
 import { ErrorCode, McpError } from '@modelcontextprotocol/sdk/types.js';
 import { describe, expect, it } from 'vitest';
 
-import { connectionProblem, systemErrorOf } from './connection-problem';
+import {
+  connectionProblem,
+  isWordedProblem,
+  systemErrorOf,
+} from './connection-problem';
 
 function systemError(message: string, fields: Record<string, unknown>): Error {
   return Object.assign(new Error(message), fields);
@@ -70,6 +74,30 @@ describe('connectionProblem', () => {
     ).toBe('No answer in time');
   });
 
+  it('names a command the Mac cannot start, by its path', () => {
+    expect(
+      connectionProblem(
+        systemError('spawn /opt/tools/server ENOENT', {
+          code: 'ENOENT',
+          errno: -2,
+          syscall: 'spawn /opt/tools/server',
+          path: '/opt/tools/server',
+        }),
+      ),
+    ).toBe('Command not found — /opt/tools/server');
+  });
+
+  it('words a fetch that failed under the network, a blocked port by name', () => {
+    expect(connectionProblem(fetchFailed(new Error('bad port')))).toBe(
+      'Port not allowed',
+    );
+    expect(connectionProblem(fetchFailed(new Error('other side closed')))).toBe(
+      'Connection failed',
+    );
+    expect(isWordedProblem('Port not allowed')).toBe(true);
+    expect(isWordedProblem('Connection failed')).toBe(true);
+  });
+
   it('keeps any other error’s own message, cut to a readable length', () => {
     expect(
       connectionProblem(
@@ -90,5 +118,26 @@ describe('systemErrorOf', () => {
       systemErrorOf(fetchFailed(new AggregateError([inner], 'many'))),
     ).toMatchObject({ code: 'ECONNREFUSED' });
     expect(systemErrorOf(new Error('Error POSTing to endpoint'))).toBeNull();
+  });
+});
+
+describe('isWordedProblem', () => {
+  it('accepts the reasons connectionProblem words, with or without their place', () => {
+    expect(isWordedProblem('Connection refused — 127.0.0.1:9')).toBe(true);
+    expect(isWordedProblem('Command not found — /opt/My Tools/server')).toBe(
+      true,
+    );
+    expect(isWordedProblem('No answer in time')).toBe(true);
+    expect(isWordedProblem('No answer in 30 s — mcp.example.com')).toBe(true);
+    expect(isWordedProblem('Connection failed (EPROTO) — host')).toBe(true);
+  });
+
+  it('refuses a message a server or command wrote, and a worded start that runs onto another line', () => {
+    expect(isWordedProblem('401 Unauthorized: token abc123 expired')).toBe(
+      false,
+    );
+    expect(isWordedProblem('Connection refused — host\nkey=secret')).toBe(
+      false,
+    );
   });
 });

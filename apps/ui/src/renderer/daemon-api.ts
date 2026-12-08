@@ -185,6 +185,18 @@ export function daemonErrorDetail(err: unknown): string | null {
   return detail !== null && detail.trim() !== '' ? detail : null;
 }
 
+/**
+ * Whether a call failed with no answer from the daemon — it timed out or the
+ * connection dropped — so the request may still have been carried out.
+ */
+export function daemonAnswerLost(err: unknown): boolean {
+  const cause = transportCause(err);
+  return (
+    (cause instanceof DOMException && cause.name === 'TimeoutError') ||
+    err instanceof FetchError
+  );
+}
+
 /** The sentence to show for a failed call: the daemon's own, else the error's. */
 export function describeDaemonError(err: unknown): string {
   const detail = daemonErrorDetail(err);
@@ -202,6 +214,33 @@ export function describeDaemonError(err: unknown): string {
       : `${DAEMON_UNREACHABLE}.`;
   }
   return err instanceof Error ? err.message : String(err);
+}
+
+const SAVE_REASON_BY_CODE = new Map<string, string>([
+  ['EACCES', 'Geniro has no permission to write its file'],
+  ['EPERM', 'Geniro has no permission to write its file'],
+  ['ENOSPC', 'the disk is full'],
+  ['EROFS', 'its folder is read-only'],
+]);
+
+/**
+ * The sentence a failed save shows: what was not saved, why in words, and that
+ * the edits are kept. Never the raw envelope.
+ */
+export function describeSaveFailure(err: unknown, what: string): string {
+  const reason = saveFailureReason(err).replace(/[.!?]+$/, '');
+  return `Couldn’t save ${what} — ${reason}. Your edits are kept; press Retry to try again.`;
+}
+
+function saveFailureReason(err: unknown): string {
+  const coded = SAVE_REASON_BY_CODE.get(daemonErrorCode(err) ?? '');
+  if (coded !== undefined) {
+    return coded;
+  }
+  if (daemonErrorStatus(err) !== null) {
+    return daemonErrorDetail(err) ?? 'the daemon refused the write';
+  }
+  return describeDaemonError(err);
 }
 
 /**

@@ -1350,14 +1350,14 @@ describe('Projects page', () => {
     expect(teamsApi.listTeamOverlays).not.toHaveBeenCalled();
   });
 
-  it('draws two tabs, Instructions and Settings, and Settings holds who runs it, the board, configurations, lessons and knowledge', async () => {
+  it('draws three tabs, Instructions, Team and Settings, and Settings holds who runs it, the board, configurations, lessons and knowledge', async () => {
     const el = await mountOpen();
 
     expect(
       [...el.querySelectorAll('[role="tab"]')].map((tab) =>
         tab.textContent?.trim(),
       ),
-    ).toEqual(['Instructions', 'Settings']);
+    ).toEqual(['Instructions', 'Team', 'Settings']);
     const settings = el.querySelector<HTMLElement>('#project-panel-settings')!;
     expect(settings.getAttribute('role')).toBe('tabpanel');
     expect(
@@ -1396,7 +1396,7 @@ describe('Projects page', () => {
     const el = await mountOpen();
 
     const offer = el.querySelector<HTMLElement>(
-      'section[aria-label="Runs as"] [data-slot="project-team-offer"]',
+      '#project-panel-team [data-slot="project-team-offer"]',
     )!;
     await act(async () => {
       offer.querySelector<HTMLButtonElement>('[data-menu-trigger]')!.click();
@@ -1621,21 +1621,23 @@ describe('Projects page', () => {
       expect(section.textContent).not.toContain('Be brief.');
     });
 
-    it('draws the team in the Settings tab right after who runs it, and offers no other team', async () => {
+    it('draws the team on the Team tab, and Settings keeps who runs it and the board', async () => {
       const el = await mountOpen();
 
+      const team = el.querySelector(
+        '#project-panel-team [data-slot="project-team"]',
+      );
       const settings = el.querySelector<HTMLElement>(
         '#project-panel-settings',
       )!;
-      const runsAs = settings.querySelector('section[aria-label="Runs as"]')!;
-      const team = settings.querySelector('[data-slot="project-team"]')!;
-      const board = settings.querySelector('section[aria-label="Task board"]')!;
+      expect(team).not.toBeNull();
+      expect(settings.querySelector('[data-slot="project-team"]')).toBeNull();
       expect(
-        runsAs.compareDocumentPosition(team) & Node.DOCUMENT_POSITION_FOLLOWING,
-      ).toBeTruthy();
+        settings.querySelector('section[aria-label="Runs as"]'),
+      ).not.toBeNull();
       expect(
-        team.compareDocumentPosition(board) & Node.DOCUMENT_POSITION_FOLLOWING,
-      ).toBeTruthy();
+        settings.querySelector('section[aria-label="Task board"]'),
+      ).not.toBeNull();
       expect(
         settings.querySelector('[data-slot="project-team-offer"]'),
       ).toBeNull();
@@ -2011,9 +2013,14 @@ describe('Projects page', () => {
         const struck = (name: string): boolean | undefined =>
           [...document.body.querySelectorAll('[role="dialog"] span')]
             .find((span) => span.textContent === name)
-            ?.classList.contains('line-through');
+            ?.classList.contains('text-muted-foreground');
         expect(struck('linear')).toBe(true);
         expect(struck('codegraph')).toBe(false);
+        act(() => {
+          document.body
+            .querySelector<HTMLButtonElement>('[aria-label="About this list"]')!
+            .click();
+        });
         expect(document.body.textContent).toContain(
           'A switch here applies only to this member',
         );

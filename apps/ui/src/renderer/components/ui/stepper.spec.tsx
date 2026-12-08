@@ -157,3 +157,39 @@ describe('Stepper', () => {
     expect(onChange).not.toHaveBeenCalled();
   });
 });
+
+describe('Stepper · size', () => {
+  function draw(size?: 'default' | 'sm'): HTMLElement {
+    container = document.createElement('div');
+    document.body.appendChild(container);
+    root = createRoot(container);
+    act(() => {
+      root!.render(
+        <Stepper
+          value={3}
+          min={1}
+          max={5}
+          size={size}
+          aria-label="Runs at once"
+          onChange={vi.fn()}
+        />,
+      );
+    });
+    return container.querySelector<HTMLElement>('[data-slot="stepper"]')!;
+  }
+
+  it('draws the dense step at 24px, and a phone keeps 34px', () => {
+    const group = draw('sm');
+
+    expect(group.classList.contains('h-[24px]')).toBe(true);
+    expect(group.classList.contains('h-control')).toBe(false);
+    expect(group.classList.contains('max-sm:h-[34px]')).toBe(true);
+  });
+
+  it('keeps the 28px control height by default', () => {
+    const group = draw();
+
+    expect(group.classList.contains('h-control')).toBe(true);
+    expect(group.classList.contains('h-[24px]')).toBe(false);
+  });
+});

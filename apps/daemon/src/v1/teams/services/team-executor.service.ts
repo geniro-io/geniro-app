@@ -62,6 +62,7 @@ import {
   type HostRowWire,
   type HostWakeOpener,
   type ItemWire,
+  type McpTurnLoadout,
   type PersistedResetWake,
   type RestartContinuation,
   type RestartContinuationCall,
@@ -118,6 +119,11 @@ import { GeniroToolsModeService } from '../../agents/services/geniro-tools-mode.
 import { GoalWritersBroker } from '../../agents/services/goal-writers.broker';
 import { HeldWorkService } from '../../agents/services/held-work.service';
 import { failedInside } from '../../agents/services/host-sink.broker';
+import {
+  HostWakeBus,
+  lateResultRow,
+  lateResultWake,
+} from '../../agents/services/host-wake.bus';
 import { ItemCallIndexService } from '../../agents/services/item-call-index.service';
 import { ItemSeqAllocator } from '../../agents/services/item-seq.allocator';
 import { McpGatewayDirectory } from '../../agents/services/mcp-gateway-directory';
@@ -782,6 +788,15 @@ interface LiveRunControl {
   /** Hand a message from another thread to the lead's running turn. */
   joinThreadMessage(join: ThreadMessageJoin): Promise<ThreadMessageJoinAnswer>;
   /**
+   * Hand geniro's own message to the turn `caller`'s conversation is in,
+   * opened by `row` rather than a user message. False when that conversation
+   * has no turn that can take it.
+   */
+  joinConversation(
+    caller: string,
+    join: Pick<ThreadMessageJoin, 'prompt' | 'row' | 'onDropped'>,
+  ): boolean;
+  /**
    * Pin the member's own conversation to pool member `member` on the pass's
    * write chain, so no turn of it starts halfway through: `busy` while a turn
    * of it runs, `unchanged` when it is already pinned there, else `now` with
@@ -1144,6 +1159,8 @@ export class TeamExecutorService
     @Optional() private readonly mcpGateway?: McpGatewayDirectory,
     /** "Allow in this chat" for gateway calls. Optional for the positional specs. */
     @Optional() private readonly mcpGrants?: McpGatewayGrants,
+    /** Where a late script result wakes the member. Optional for the positional specs. */
+    @Optional() private readonly hostWakes?: HostWakeBus,
   ) {
     this.parallelism = parallelism ?? MAX_PARALLEL_AGENTS;
   }
@@ -1504,7 +1521,9 @@ export class TeamExecutorService
         runId,
         status: null,
         rootsWorking: roots.size,
-        ...(monitorProgress && roots.size === 0 ? { hostTurn: true } : {}),
+        ...(monitorProgress && roots.size === 0 && this.stillMonitoring(runId)
+          ? { hostTurn: true }
+          : {}),
       });
     }
   }
@@ -1612,12 +1631,13 @@ export class TeamExecutorService
     cwd: string,
     configDir: string | null,
     servers: readonly AgentMcpServer[],
+    loadout: McpTurnLoadout,
   ): void {
     if (this.agentMcp === undefined) {
       return;
     }
     void this.agentMcp
-      .turnMismatchNotice(agent, cwd, configDir, servers)
+      .turnMismatchNotice(agent, cwd, configDir, servers, loadout)
       .then(async (message) => {
         if (message !== null && !this.deleting.has(runId)) {
           // A callee's turn files the note in its call block, as its rows are.
@@ -2281,12 +2301,27 @@ export class TeamExecutorService
     announce: RunStatusAnnounce = {},
   ): Promise<void> {
     await writeRunStatus(
-      { runDao: this.runDao, bus: this.bus, wallTurns: this.wallTurns },
+      {
+        runDao: this.runDao,
+        bus: this.bus,
+        wallTurns: this.wallTurns,
+        awaitingOf: (id) => this.approvals.awaitingFor(id),
+      },
       em,
       runId,
       status,
       announce,
     );
+  }
+
+  /**
+   * Whether the run still has a monitor running, which is what makes a turn
+   * its monitors' progress woke no news when it ends (`hostTurn`): the agent
+   * went back to waiting. A woken turn that ends with every monitor stopped
+   * finished the work they watched, and its ending is announced.
+   */
+  private stillMonitoring(runId: string): boolean {
+    return (this.monitors?.list(runId).length ?? 0) > 0;
   }
 
   /**
@@ -4238,12 +4273,35 @@ export class TeamExecutorService
           announceAwaiting: () => this.announceAwaiting(runId),
           openExecuteCall: () =>
             this.openExecuteCalls.get(`${runId}::${node.id}`)?.at(-1) ?? null,
-          deliverLater: async (caller, text) => {
-            const callId = this.callBroker.callAnsweredBy(runId, caller);
-            if (callId === null) {
-              await this.sendMessage(runId, text);
+          deliverLater: async (caller, text, notice) => {
+            const hostWakes = this.hostWakes;
+            if (hostWakes !== undefined) {
+              const wake = (): void => {
+                hostWakes.publish(
+                  lateResultWake(
+                    {
+                      runId,
+                      memberId: node.id,
+                      conversationId: callerConversationOf(caller),
+                      caller,
+                      target: 'team',
+                    },
+                    text,
+                    notice,
+                  ),
+                );
+              };
+              const joined =
+                this.liveRuns.get(runId)?.joinConversation(caller, {
+                  prompt: text,
+                  row: lateResultRow(notice, false),
+                  onDropped: wake,
+                }) ?? false;
+              if (!joined) {
+                wake();
+              }
             } else {
-              await this.sendCallMessage(runId, node.id, callId, text);
+              await this.sendMessage(runId, text);
             }
           },
           folder: cwdOf,
@@ -6341,7 +6399,9 @@ export class TeamExecutorService
           const closes = status !== closingRowStatus;
           await this.setRunStatus(em, runId, status, {
             ...(closes ? {} : { noTerminalItem: true }),
-            ...(wokenOnlyByMonitors ? { hostTurn: true } : {}),
+            ...(wokenOnlyByMonitors && this.stillMonitoring(runId)
+              ? { hostTurn: true }
+              : {}),
           });
           if (closes) {
             await persistItem(null, 'turn_complete', null, {
@@ -6457,7 +6517,11 @@ export class TeamExecutorService
             em,
             runId,
             status,
-            monitorProgress && status === 'completed' ? { hostTurn: true } : {},
+            monitorProgress &&
+              status === 'completed' &&
+              this.stillMonitoring(runId)
+              ? { hostTurn: true }
+              : {},
           );
           await persistItem(null, 'turn_complete', null, {
             usage: null,
@@ -7836,6 +7900,7 @@ export class TeamExecutorService
               turnCwd,
               node.configDir ?? null,
               event.servers,
+              { allowListed: mcpAllowed !== undefined, disabled: mcpDisabled },
             );
             return;
           }
@@ -11448,6 +11513,38 @@ export class TeamExecutorService
       }
       return nodesById.get(callerNodeOf(caller)) ?? null;
     };
+    /**
+     * Into the turn `caller`'s conversation is speaking in right now — for a
+     * callee, the sub-turn of the call it is answering — on a CLI whose
+     * follow-up does not interrupt; `redeliver` runs if that turn drops it.
+     */
+    const tellConversation = (
+      caller: string,
+      prompt: string,
+      redeliver: () => void,
+    ): boolean => {
+      const node = agentNodeOfConversation(caller);
+      if (
+        node === null ||
+        cancelRequested ||
+        runFinished ||
+        !liveConversations.has(caller) ||
+        this.adapterFor(node.agent).getConfig().followUp.interrupts
+      ) {
+        return false;
+      }
+      const deliveryId = randomUUID();
+      const told =
+        conversationHandle(caller)?.sendUserMessage({
+          text: prompt,
+          images: [],
+          deliveryId,
+        }) ?? false;
+      if (told) {
+        promptDeliveries.set(deliveryId, { caller, redeliver });
+      }
+      return told;
+    };
     // The broker gets a capability only when the team can call at all —
     // the MCP endpoint answers RUN_NOT_ACTIVE for call-free runs.
     let callsRegistered = false;
@@ -11560,33 +11657,7 @@ export class TeamExecutorService
                     entry.deferred === true &&
                     entry.toolName === HOST_QUESTION_TOOL,
                 )),
-          tellLiveNode: (caller, prompt, redeliver) => {
-            const node = agentNodeOfConversation(caller);
-            if (
-              node === null ||
-              cancelRequested ||
-              runFinished ||
-              !liveConversations.has(caller) ||
-              this.adapterFor(node.agent).getConfig().followUp.interrupts
-            ) {
-              return false;
-            }
-            // Into the turn of THAT conversation — for a callee, the sub-turn
-            // of the call it is answering, which the member-wide lookup this
-            // replaced never reached, so a question for a working callee was
-            // pushed nowhere and timed out.
-            const deliveryId = randomUUID();
-            const told =
-              conversationHandle(caller)?.sendUserMessage({
-                text: prompt,
-                images: [],
-                deliveryId,
-              }) ?? false;
-            if (told) {
-              promptDeliveries.set(deliveryId, { caller, redeliver });
-            }
-            return told;
-          },
+          tellLiveNode: tellConversation,
           wakeNode: (caller, prompt) => {
             const memberId = callerNodeOf(caller);
             const node = nodesById.get(memberId);
@@ -11735,6 +11806,15 @@ export class TeamExecutorService
       deliver: deliverFollowUp,
       deliverToCall,
       joinThreadMessage,
+      joinConversation: (caller, join) => {
+        if (!tellConversation(caller, join.prompt, join.onDropped)) {
+          return false;
+        }
+        enqueue(async () => {
+          await persistItem(callerNodeOf(caller), 'system', null, join.row);
+        });
+        return true;
+      },
       pinPoolMember: (memberId, member, row) =>
         new Promise((resolve, reject) => {
           enqueue(async () => {

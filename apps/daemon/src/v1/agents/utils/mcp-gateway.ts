@@ -96,8 +96,11 @@ export function gatewaySameServerPrompt(
 /**
  * The transcript row a turn writes when a Geniro server does not work through
  * no choice of the user's: left out of the turn, given to it while its last
- * connection failed, or kept beside the CLI's own copy. One line names each server once; `mcpNotes` keeps every reason for the
- * renderer.
+ * connection failed, or kept beside the CLI's own copy. One line names each
+ * server with its reason, once; `mcpNotes` keeps every note for the renderer.
+ *
+ * TWIN PARSER: `apps/ui/src/renderer/chats/system-payload.ts` (`isMcpNotesRow`)
+ * reads the `mcpNotes` key this writes.
  */
 export function gatewayNotesRow(
   notes: readonly McpGatewayTurnNote[],
@@ -111,7 +114,7 @@ export function gatewayNotesRow(
       ? ''
       : ` The CLI’s own copy stays on for ${kept.join(', ')}.`;
   return {
-    message: `Not working this turn: ${uniqueServers(notes).join(', ')}.${keptSentence}`,
+    message: `Not working this turn: ${namedServers(notes)}.${keptSentence}`,
     severity: 'warning',
     mcpNotes: notes,
   };
@@ -119,6 +122,21 @@ export function gatewayNotesRow(
 
 function uniqueServers(notes: readonly McpGatewayTurnNote[]): string[] {
   return [...new Set(notes.map((note) => note.server))];
+}
+
+/** Each server once, with the reason of its first note: `linear (not signed in), notion`. */
+function namedServers(notes: readonly McpGatewayTurnNote[]): string {
+  const reasons = new Map<string, string>();
+  for (const { server, reason } of notes) {
+    if (!reasons.has(server)) {
+      reasons.set(server, reason);
+    }
+  }
+  return [...reasons]
+    .map(([server, reason]) =>
+      reason === '' ? server : `${server} (${reason})`,
+    )
+    .join(', ');
 }
 
 /** The first clause of a server's status detail, lower-cased to read inside a note's sentence. */

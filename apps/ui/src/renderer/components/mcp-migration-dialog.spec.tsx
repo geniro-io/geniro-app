@@ -49,6 +49,7 @@ function aServer(overrides: Partial<McpRegistryServer>): McpRegistryServer {
     detail: null,
     hash: 'h-demo',
     text: 'name: demo\n',
+    definition: null,
     approvedText: 'name: demo\n',
     secretNames: { env: [], headers: [] },
     secretsMissing: [],
@@ -353,14 +354,20 @@ function switchIn(scope: ParentNode, label: string): HTMLButtonElement {
   return found;
 }
 
-function checkboxNamed(scope: ParentNode, name: string): HTMLButtonElement {
-  const box = scope.querySelector<HTMLButtonElement>(
-    `[role="checkbox"][aria-label="${name}"]`,
-  );
-  if (box === null) {
-    throw new Error(`no checkbox ${name}`);
+function cliBoxIn(scope: ParentNode, label: string): HTMLButtonElement {
+  const found = [
+    ...scope.querySelectorAll<HTMLButtonElement>(
+      '[data-slot="mcp-migration-switch-off-clis"] [role="checkbox"]',
+    ),
+  ].find((item) => item.textContent?.trim() === label);
+  if (found === undefined) {
+    throw new Error(`no checkbox ${label}`);
   }
-  return box;
+  return found;
+}
+
+function checkboxNamed(scope: ParentNode, name: string): HTMLButtonElement {
+  return switchIn(scope, 'Move ' + name);
 }
 
 async function press(button: HTMLButtonElement): Promise<void> {
@@ -429,13 +436,13 @@ describe('McpMigrationDialog', () => {
 
     const row = rowOf('k-sentry');
     expect(
-      switchIn(row, 'claude · Personal').getAttribute('aria-checked'),
+      cliBoxIn(row, 'claude · Personal').getAttribute('aria-checked'),
     ).toBe('true');
-    expect(switchIn(row, 'claude · Work').getAttribute('aria-checked')).toBe(
+    expect(cliBoxIn(row, 'claude · Work').getAttribute('aria-checked')).toBe(
       'false',
     );
     expect(document.body.textContent).toContain(
-      'Signed-in servers are ticked for one profile per CLI.',
+      'A signed-in server starts with one profile per CLI, since another profile may hold another account.',
     );
 
     await goTo('Review');
@@ -555,7 +562,7 @@ describe('McpMigrationDialog', () => {
 
     const row = rowOf('k-stripe');
     expect(row.textContent).toContain('Already in Geniro');
-    expect(switchIn(row, 'claude · Work').getAttribute('aria-checked')).toBe(
+    expect(cliBoxIn(row, 'claude · Work').getAttribute('aria-checked')).toBe(
       'true',
     );
   });
@@ -573,8 +580,8 @@ describe('McpMigrationDialog', () => {
     ]);
 
     const row = rowOf('k-stdio');
-    expect(switchIn(row, 'claude')).toBeDefined();
-    expect(switchIn(row, 'cursor-agent')).toBeDefined();
+    expect(cliBoxIn(row, 'claude')).toBeDefined();
+    expect(cliBoxIn(row, 'cursor-agent')).toBeDefined();
   });
 
   it('tells two profiles of one CLI with the same name apart by their folders', async () => {
@@ -598,8 +605,8 @@ describe('McpMigrationDialog', () => {
     ]);
 
     const row = rowOf('k-twins');
-    expect(switchIn(row, 'claude · qa2 (.claude-qa2) · user')).toBeDefined();
-    expect(switchIn(row, 'claude · qa2 (.claude-qa2dup) · user')).toBeDefined();
+    expect(cliBoxIn(row, 'claude · qa2 (.claude-qa2) · user')).toBeDefined();
+    expect(cliBoxIn(row, 'claude · qa2 (.claude-qa2dup) · user')).toBeDefined();
   });
 
   it('leaves a further profile of a keyed server already in Geniro unticked and out of the count until it is ticked', async () => {
@@ -632,7 +639,7 @@ describe('McpMigrationDialog', () => {
     expect(buttonIn(document, 'Move 0 servers').disabled).toBe(true);
 
     await goTo('Global');
-    await press(switchIn(rowOf('k-key'), 'claude · qa2'));
+    await press(cliBoxIn(rowOf('k-key'), 'claude · qa2'));
     await goTo('Review');
     await press(buttonIn(document, 'Move 1 server'));
 
@@ -644,31 +651,105 @@ describe('McpMigrationDialog', () => {
     });
   });
 
-  it('shows a server with no profile ticked as staying in the CLI, with no red error, and counts it again once a profile is ticked', async () => {
+  it('turns the switch-off off once its last CLI is switched off, and moves the server leaving its copies on', async () => {
     await renderDialog([SENTRY]);
 
-    await press(switchIn(rowOf('k-sentry'), 'claude · Personal'));
+    await press(cliBoxIn(rowOf('k-sentry'), 'claude · Personal'));
 
     const row = rowOf('k-sentry');
-    expect(row.textContent).toContain('Stays in the CLI');
-    expect(document.body.textContent).not.toContain(
-      'Tick at least one profile.',
-    );
+    expect(
+      switchIn(row, 'Turn off the CLI’s own copy').getAttribute('aria-checked'),
+    ).toBe('false');
+    expect(row.textContent).toContain('agents get this server twice');
     expect(checkboxNamed(row, 'sentry').getAttribute('aria-checked')).toBe(
-      'false',
+      'true',
     );
-    expect(checkboxNamed(row, 'sentry').disabled).toBe(true);
     await goTo('Review');
-    expect(buttonIn(document, 'Move 0 servers').disabled).toBe(true);
+    await press(buttonIn(document, 'Move 1 server'));
 
-    await goTo('Global');
-    await press(switchIn(rowOf('k-sentry'), 'claude · Personal'));
+    expect(api.moveDiscoveredMcpServers).toHaveBeenCalledWith({
+      mcpMoveRequestDto: {
+        profiles: PROFILES,
+        items: [
+          {
+            key: 'k-sentry',
+            sources: [SENTRY.sources[0]?.id],
+            keepCopiesOn: true,
+          },
+        ],
+      },
+    });
+  });
+
+  it('hides the per-CLI switches while the switch-off is off, and shows them, all on, once it is on again', async () => {
+    await renderDialog([LINEAR]);
+    const row = (): HTMLElement => rowOf('k-linear');
+
+    await press(switchIn(row(), 'Turn off the CLI’s own copy'));
+    expect(() => cliBoxIn(row(), 'claude')).toThrow('no checkbox claude');
+
+    await press(switchIn(row(), 'Turn off the CLI’s own copy'));
+    expect(cliBoxIn(row(), 'claude').getAttribute('aria-checked')).toBe('true');
+  });
+
+  it('moves a global server into the project picked for it', async () => {
+    const projects = {
+      createProject: vi.fn(),
+      listProjects: vi
+        .fn()
+        .mockResolvedValue([{ id: 'p-web', name: 'acme-web' }]),
+    };
+    api.listDiscoveredMcpServers.mockResolvedValue({
+      servers: [LINEAR],
+      unreadable: [],
+    });
+    await act(async () => {
+      root?.render(
+        <McpMigrationDialog
+          open
+          onClose={() => undefined}
+          api={api}
+          projects={projects}
+          client={client}
+          remote={false}
+          readProfiles={() => Promise.resolve(PROFILES)}
+        />,
+      );
+    });
+    await flush();
+
+    const trigger = rowOf('k-linear').querySelector<HTMLButtonElement>(
+      '[data-menu-trigger]',
+    );
+    await press(trigger!);
+    const option = [
+      ...document.querySelectorAll<HTMLElement>('[role="option"]'),
+    ].find((item) => item.textContent?.includes('acme-web'));
+    await press(option as HTMLButtonElement);
+    await goTo('Review');
+    await press(buttonIn(document, 'Move 1 server'));
+
+    expect(api.moveDiscoveredMcpServers).toHaveBeenCalledWith({
+      mcpMoveRequestDto: {
+        profiles: PROFILES,
+        items: [
+          {
+            key: 'k-linear',
+            sources: [LINEAR.sources[0]?.id],
+            projectId: 'p-web',
+          },
+        ],
+      },
+    });
+  });
+
+  it('says which CLI and config file a server came from', async () => {
+    await renderDialog([LINEAR]);
 
     expect(
-      checkboxNamed(rowOf('k-sentry'), 'sentry').getAttribute('aria-checked'),
-    ).toBe('true');
-    await goTo('Review');
-    expect(buttonIn(document, 'Move 1 server').disabled).toBe(false);
+      rowOf('k-linear').querySelector('[data-slot="mcp-migration-sources"]')
+        ?.textContent,
+    ).toMatch(/^From claude — /);
   });
 
   it('closes on Not now and sends nothing', async () => {
@@ -1106,7 +1187,7 @@ describe('McpMigrationDialog', () => {
     expect(next.lastElementChild?.tagName.toLowerCase()).toBe('svg');
   });
 
-  it('lines the status, the switch-off block and the address up on one left edge, with no indent at phone width', async () => {
+  it('lines the status, the switch-off block and the address up on the card’s own padding, with no indent', async () => {
     await renderDialog([SENTRY]);
 
     const card = rowOf('k-sentry').firstElementChild as HTMLElement;
@@ -1127,15 +1208,118 @@ describe('McpMigrationDialog', () => {
         /Sign in after|Stays in the CLI/.test(block.textContent ?? ''),
       ),
       blockWhere((block) =>
-        (block.textContent ?? '').includes('Switch off its copy in'),
+        (block.textContent ?? '').includes('Turn off the CLI’s own copy'),
       ),
     ];
     for (const block of blocks) {
       expect(block.parentElement).toBe(card);
       expect(
-        [...block.classList].filter((name) => name.startsWith('pl-')),
+        [...block.classList].filter((name) => /(^|:)pl-/.test(name)),
       ).toEqual([]);
     }
+  });
+
+  it('sets a blocked row’s line on the card’s own padding, with no indent', async () => {
+    await renderDialog([
+      aFound({
+        key: 'k-figma',
+        name: 'figma',
+        blocked: 'Figma lets only clients in its catalog connect.',
+      }),
+    ]);
+
+    const line = document.querySelector<HTMLElement>(
+      '[data-slot="mcp-migration-blocked"]',
+    );
+    if (line === null) {
+      throw new Error('no blocked line');
+    }
+    expect([...line.classList].filter((name) => /(^|:)pl-/.test(name))).toEqual(
+      [],
+    );
+  });
+
+  it('draws a row’s switch-off toggles disabled and off while the row is unticked, and restores their choice once it is ticked', async () => {
+    await renderDialog([LINEAR]);
+    const toggle = (): HTMLButtonElement =>
+      cliBoxIn(rowOf('k-linear'), 'claude');
+
+    expect(toggle().disabled).toBe(false);
+    expect(toggle().getAttribute('aria-checked')).toBe('true');
+    await press(checkboxNamed(rowOf('k-linear'), 'linear'));
+    expect(toggle().disabled).toBe(true);
+    expect(toggle().getAttribute('aria-checked')).toBe('false');
+    await press(checkboxNamed(rowOf('k-linear'), 'linear'));
+    expect(toggle().disabled).toBe(false);
+    expect(toggle().getAttribute('aria-checked')).toBe('true');
+  });
+
+  it('lists the moved rows that need the person first, marked and tinted, and the finished ones after them', async () => {
+    api.listDiscoveredMcpServers
+      .mockResolvedValueOnce({
+        servers: [LINEAR, SENTRY, KEYED],
+        unreadable: [],
+      })
+      .mockResolvedValue({ servers: [], unreadable: [] });
+    api.listMcpRegistryServers.mockResolvedValue({
+      servers: [
+        aServer({ id: 'global/linear', name: 'linear', status: 'ready' }),
+        aServer({
+          id: 'global/sentry',
+          name: 'sentry',
+          signIn: 'oauth',
+          status: 'needs_sign_in',
+        }),
+        aServer({
+          id: 'global/git-tools',
+          name: 'git-tools',
+          kind: 'command',
+          signIn: 'env_secrets',
+          status: 'keys_missing',
+        }),
+      ],
+      projectDisabled: [],
+    });
+    api.moveDiscoveredMcpServers.mockResolvedValue({
+      moved: ['global/linear', 'global/sentry', 'global/git-tools'],
+      skipped: [],
+    });
+    await act(async () => {
+      root?.render(
+        <McpMigrationDialog
+          open
+          onClose={() => undefined}
+          api={api}
+          client={client}
+          remote={false}
+          readProfiles={() => Promise.resolve(PROFILES)}
+        />,
+      );
+    });
+    await flush();
+
+    await goTo('Review');
+    await press(buttonIn(document, 'Move 3 servers'));
+    await flush();
+
+    const rows = [
+      ...document.querySelectorAll<HTMLElement>('[data-mcp-moved]'),
+    ];
+    expect(rows.map((row) => row.dataset.mcpMoved)).toEqual([
+      'sentry',
+      'git-tools',
+      'linear',
+    ]);
+    expect(rows.map((row) => row.hasAttribute('data-needs-you'))).toEqual([
+      true,
+      true,
+      false,
+    ]);
+    expect(rows[0]?.classList.contains('bg-attention-soft')).toBe(true);
+    expect(
+      rows[0]?.querySelector('[data-slot="attention-bar"]'),
+    ).not.toBeNull();
+    expect(rows[2]?.querySelector('[data-slot="attention-bar"]')).toBeNull();
   });
 
   it('shows a same-named set as one server, and Keep apart splits it by reading the list again', async () => {
@@ -1192,7 +1376,7 @@ describe('McpMigrationDialog', () => {
 
     const row = rowOf('k-linear-plugin');
     expect(
-      switchIn(row, 'claude · Default · plugin · linear').getAttribute(
+      cliBoxIn(row, 'claude · Default · plugin · linear').getAttribute(
         'aria-checked',
       ),
     ).toBe('true');

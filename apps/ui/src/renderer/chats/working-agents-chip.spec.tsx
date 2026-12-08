@@ -376,6 +376,27 @@ describe('WorkingAgentsChip', () => {
     ).toEqual(expect.arrayContaining([expect.stringContaining('three')]));
   });
 
+  it('draws every message dot in the agent’s own state tone, on the rail it hangs from', async () => {
+    const { el } = renderChip(
+      [named('call-1', 'Engineer', 'working')],
+      [message(1, 'one'), message(2, 'two')],
+    );
+
+    await press(toggleOf(el));
+    await settle();
+
+    const dots = [
+      ...document.querySelectorAll(
+        '[data-slot="working-agent-message"] [data-slot="status-dot"]',
+      ),
+    ];
+    expect(dots).toHaveLength(2);
+    expect(dots.map((dot) => dot.getAttribute('data-tone'))).toEqual([
+      'ok',
+      'ok',
+    ]);
+  });
+
   it('leads with an unseen failure once nobody is live', () => {
     const { el } = renderChip([
       named('call-1', 'Engineer', 'finished'),

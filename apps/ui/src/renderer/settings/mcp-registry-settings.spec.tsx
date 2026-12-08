@@ -27,6 +27,7 @@ function aServer(overrides: Partial<McpRegistryServer>): McpRegistryServer {
     detail: null,
     hash: 'h-demo',
     text: 'name: demo\n',
+    definition: null,
     approvedText: 'name: demo\n',
     secretNames: { env: [], headers: [] },
     secretsMissing: [],
@@ -102,6 +103,9 @@ function makeApi() {
     moveDiscoveredMcpServers: vi.fn(),
     listMatchingMcpCopies: vi.fn(),
     setMcpRegistryServerSecrets: vi.fn(),
+    editMcpRegistryServer: vi.fn(),
+    moveMcpRegistryServer: vi.fn(),
+    addMcpRegistryServerToProject: vi.fn(),
   };
 }
 
@@ -226,7 +230,7 @@ async function renderPage(
 
 function cardOf(name: string): HTMLElement {
   const card = document.querySelector<HTMLElement>(
-    `[data-slot="mcp-needs-card"][data-mcp-server="${name}"]`,
+    `[data-slot="mcp-registry-row"]:not([data-need=""])[data-mcp-server="${name}"]`,
   );
   if (card === null) {
     throw new Error(`no card ${name}`);
@@ -236,7 +240,7 @@ function cardOf(name: string): HTMLElement {
 
 function tileOf(name: string): HTMLElement {
   const tile = document.querySelector<HTMLElement>(
-    `[data-slot="mcp-ready-tile"][data-mcp-server="${name}"]`,
+    `[data-slot="mcp-registry-row"][data-need=""][data-mcp-server="${name}"]`,
   );
   if (tile === null) {
     throw new Error(`no tile ${name}`);
@@ -313,22 +317,59 @@ afterEach(async () => {
 });
 
 describe('McpRegistrySettings', () => {
-  it('puts the servers that wait on the user in cards, and the ready ones in tiles', async () => {
+  it('lists the servers that wait on the user first, and the rest under them, as the same rows', async () => {
     await renderPage();
 
     const cards = [
-      ...document.querySelectorAll('[data-slot="mcp-needs-card"]'),
+      ...document.querySelectorAll(
+        '[data-slot="mcp-registry-row"]:not([data-need=""])',
+      ),
     ].map((card) => card.getAttribute('data-mcp-server'));
     expect(cards).toEqual(['playwright', 'stripe', 'sentry', 'postgres']);
     expect(
-      [...document.querySelectorAll('[data-slot="mcp-ready-tile"]')].map(
-        (tile) => tile.getAttribute('data-mcp-server'),
-      ),
+      [
+        ...document.querySelectorAll(
+          '[data-slot="mcp-registry-row"][data-need=""]',
+        ),
+      ].map((tile) => tile.getAttribute('data-mcp-server')),
     ).toEqual(['linear']);
     expect(tileOf('linear').textContent).toContain('12 tools');
   });
 
-  it('says why each card waits, in plain words, with the one action that moves it on', async () => {
+  it('gives every row Edit and Delete as icons and its switch, and no Details button: the row itself opens them', async () => {
+    api.setMcpRegistryServerEnabled.mockResolvedValue(LINEAR);
+    await renderPage();
+
+    for (const name of ['stripe', 'linear']) {
+      const row = document.querySelector<HTMLElement>(
+        `[data-slot="mcp-registry-row"][data-mcp-server="${name}"]`,
+      )!;
+      expect(buttonIn(row, 'Details')).toBeUndefined();
+      expect(buttonIn(row, 'Edit')).toBeUndefined();
+      expect(
+        row.querySelector(`button[aria-label="Edit ${name}"]`),
+      ).not.toBeNull();
+      expect(
+        row.querySelector(`button[aria-label="Delete ${name}"]`),
+      ).not.toBeNull();
+    }
+    await press(
+      document.querySelector<HTMLElement>(
+        '[role="switch"][aria-label="Use linear for every agent"]',
+      ),
+    );
+    expect(api.setMcpRegistryServerEnabled).toHaveBeenCalledWith({
+      scope: 'global',
+      name: 'linear',
+      mcpServerEnabledRequestDto: { enabled: false },
+    });
+    await press(
+      document.querySelector<HTMLElement>('button[aria-label="Delete stripe"]'),
+    );
+    expect(document.body.textContent).toContain('Delete server stripe?');
+  });
+
+  it('says why each waiting row waits, in plain words, with the one action that moves it on', async () => {
     await renderPage();
 
     expect(cardOf('sentry').textContent).toContain('Needs sign-in');
@@ -338,7 +379,7 @@ describe('McpRegistrySettings', () => {
     expect(buttonIn(cardOf('sentry'), 'Sign in')).toBeDefined();
     expect(cardOf('stripe').textContent).toContain('Key missing');
     expect(cardOf('stripe').querySelector('[data-tone="warn"]')).not.toBeNull();
-    expect(buttonIn(cardOf('stripe'), 'Copy key from codex')).toBeDefined();
+    expect(buttonIn(cardOf('stripe'), 'Copy key')).toBeDefined();
     expect(cardOf('playwright').textContent).toContain(
       'Geniro doesn’t use it until you approve its file.',
     );
@@ -385,16 +426,15 @@ describe('McpRegistrySettings', () => {
     api.copyMcpRegistryServerSecrets.mockReturnValue(answer.promise);
     await renderPage();
 
-    await press(buttonIn(cardOf('stripe'), 'Copy key from codex'));
+    await press(buttonIn(cardOf('stripe'), 'Copy key'));
 
     expect(api.copyMcpRegistryServerSecrets).toHaveBeenCalledWith({
       scope: 'global',
       name: 'stripe',
     });
     expect(
-      buttonIn(cardOf('stripe'), 'Copy key from codex')?.getAttribute(
-        'aria-busy',
-      ) ?? buttonIn(cardOf('stripe'), 'Copy key from codex')?.disabled,
+      buttonIn(cardOf('stripe'), 'Copy key')?.getAttribute('aria-busy') ??
+        buttonIn(cardOf('stripe'), 'Copy key')?.disabled,
     ).toBeTruthy();
     await act(async () => {
       answer.resolve(STRIPE);
@@ -617,7 +657,7 @@ describe('Signing in', () => {
 
     expect(
       document.querySelector(
-        '[data-slot="mcp-needs-card"][data-mcp-server="sentry"]',
+        '[data-slot="mcp-registry-row"]:not([data-need=""])[data-mcp-server="sentry"]',
       ),
     ).toBeNull();
     expect(tileOf('sentry').textContent).toContain('5 tools');
@@ -697,7 +737,11 @@ describe('Server details', () => {
     await renderPage();
 
     expect(cardOf('vault').textContent).toContain('Key missing');
-    await press(buttonIn(cardOf('vault'), 'Details'));
+    await press(
+      cardOf('vault').querySelector<HTMLElement>(
+        'button[title="Details of vault"]',
+      ),
+    );
     expect(sheet().textContent).not.toContain('delete this server');
     await press(buttonIn(sheet(), 'Add key'));
     expect(buttonIn(sheet(), 'Save and check')?.disabled).toBe(true);
@@ -731,7 +775,11 @@ describe('Server details', () => {
     });
     api.listMcpRegistryServers.mockResolvedValue(listOf(BILLING));
     await renderPage();
-    await press(buttonIn(cardOf('billing'), 'Details'));
+    await press(
+      cardOf('billing').querySelector<HTMLElement>(
+        'button[title="Details of billing"]',
+      ),
+    );
     await press(buttonIn(sheet(), 'Replace key'));
 
     const labels = [
@@ -769,15 +817,80 @@ describe('Server details', () => {
     expect(onAddRequestDone).toHaveBeenCalledTimes(1);
   });
 
+  it('gives a project its own copy from Details, with the same keys only when ticked', async () => {
+    const VAULT = aServer({
+      id: 'global/vault',
+      name: 'vault',
+      kind: 'remote',
+      signIn: 'header_key',
+      secretNames: { env: [], headers: ['Authorization'] },
+      secretsMissing: [],
+    });
+    api.listMcpRegistryServers.mockResolvedValue(listOf(VAULT));
+    api.addMcpRegistryServerToProject.mockResolvedValue({
+      ...VAULT,
+      id: 'project/p-web/vault',
+      scope: 'project',
+      projectId: 'p-web',
+    });
+    await act(async () => {
+      root?.render(
+        <McpRegistrySettings
+          api={api}
+          client={client}
+          remote={false}
+          readProfiles={() => Promise.resolve(PROFILES)}
+          projects={{
+            listProjects: vi
+              .fn()
+              .mockResolvedValue([{ id: 'p-web', name: 'acme-web' }]),
+          }}
+        />,
+      );
+    });
+    await press(tileOf('vault').querySelector('button'));
+    await press(buttonIn(sheet(), 'Move or add…'));
+    await press(
+      [...document.querySelectorAll<HTMLElement>('[role="option"]')]
+        .filter((item) => item.textContent?.includes('acme-web'))
+        .at(-1),
+    );
+
+    expect(document.body.textContent).toContain('Add vault to acme-web?');
+    const keys = document.querySelector<HTMLButtonElement>(
+      '[role="switch"][aria-label="Use the same keys"]',
+    );
+    expect(keys?.getAttribute('aria-checked')).toBe('false');
+    expect(document.body.textContent).toContain(
+      'Copied in the Keychain; you can replace them there later.',
+    );
+    await press(keys);
+    await press(
+      [
+        ...document.querySelectorAll<HTMLElement>('[role="dialog"] button'),
+      ].find((button) => button.textContent?.trim() === 'Add'),
+    );
+
+    expect(api.addMcpRegistryServerToProject).toHaveBeenCalledWith({
+      scope: 'global',
+      name: 'vault',
+      mcpServerAddToProjectRequestDto: { projectId: 'p-web', keepKeys: true },
+    });
+    expect(document.body.textContent).not.toContain('Add vault to acme-web?');
+  });
+
   it('shows a failed server’s problem in its details', async () => {
     await renderPage();
 
-    await press(buttonIn(cardOf('postgres'), 'Details'));
-
-    expect(sheet().textContent).toContain('Problem');
-    expect(sheet().textContent).toContain(
-      'Connection refused — 127.0.0.1:5432',
+    await press(
+      cardOf('postgres').querySelector<HTMLElement>(
+        'button[title="Details of postgres"]',
+      ),
     );
+
+    expect(
+      sheet().querySelector('[data-slot="mcp-server-problem"]')?.textContent,
+    ).toContain('Connection refused — 127.0.0.1:5432');
     expect(sheet().textContent).toContain(
       'npx -y @modelcontextprotocol/server-postgres',
     );
@@ -1026,7 +1139,7 @@ describe('Server switches and CLI copies in the side panel', () => {
       'claude · work · linear-plugin · plugin on Geniro’s turns';
     expect(switchNamed(defaultCopy).getAttribute('aria-checked')).toBe('true');
     expect(switchNamed(pluginCopy).getAttribute('aria-checked')).toBe('false');
-    expect(sheet().textContent).toContain('Copies on Geniro’s turns');
+    expect(sheet().textContent).toContain('CLI copies');
     expect(sheet().textContent).not.toContain('On on Geniro’s turns');
     expect(sheet().textContent).not.toContain('Off on Geniro’s turns');
 

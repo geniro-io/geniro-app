@@ -7,7 +7,7 @@ import { ImageViewer } from '../components/ui/image-viewer';
 import { cn } from '../components/ui/utils';
 import { useLatestCallback } from '../components/use-latest-callback';
 import { useThemeAppearance } from '../theme/apply-theme';
-import { themeVars } from './artifact-theme';
+import { themePalettes, themeVars } from './artifact-theme';
 import { useBrowserPane } from './browser/browser-pane-context';
 import { openInChatBrowserByDefault } from './browser/chat-link';
 import {
@@ -202,7 +202,13 @@ export function ArtifactFrame({
 
   const postTheme = useLatestCallback(() => {
     frame.current?.contentWindow?.postMessage(
-      { source: HOST_SOURCE, type: 'theme', vars: themeVars() },
+      {
+        source: HOST_SOURCE,
+        type: 'theme',
+        vars: themeVars(),
+        scheme: appearance,
+        palettes: themePalettes(),
+      },
       // The frame is an opaque origin, which has no origin string to target.
       // Nothing secret travels — colours out, a pixel height back.
       '*',

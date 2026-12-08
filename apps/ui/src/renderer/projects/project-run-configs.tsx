@@ -7,7 +7,7 @@ import {
   withSubsetOrder,
 } from '../chats/run-config';
 import { RunConfigPicker } from '../chats/run-config-picker';
-import type { DaemonApis } from '../daemon-api';
+import { type DaemonApis, describeDaemonError } from '../daemon-api';
 import type { RunConfigSources } from './use-run-config-sources';
 
 /** The project's own run configurations: created, edited, ordered and deleted here. */
@@ -34,7 +34,7 @@ export function ProjectRunConfigs({
     edit: (current: readonly RunConfig[]) => RunConfig[],
   ): void => {
     sources.writeRunConfigs(edit).then(onSaved, (err: unknown) => {
-      onError(String(err));
+      onError(describeDaemonError(err));
     });
   };
 

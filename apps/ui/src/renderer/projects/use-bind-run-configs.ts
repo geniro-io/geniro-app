@@ -1,7 +1,7 @@
 import { useEffect, useRef } from 'react';
 
 import { useLatestCallback } from '../components/use-latest-callback';
-import type { DaemonApis } from '../daemon-api';
+import { type DaemonApis, describeDaemonError } from '../daemon-api';
 import type { RunConfigSources } from './use-run-config-sources';
 
 /**
@@ -66,7 +66,7 @@ export function useBindRunConfigsByFolder(
             ? { ...config, projectId }
             : config;
         }),
-      ).catch((err: unknown) => reportError(String(err)));
+      ).catch((err: unknown) => reportError(describeDaemonError(err)));
     });
   }, [apis, projectsLoaded, runConfigs, writeRunConfigs, reportError]);
 }

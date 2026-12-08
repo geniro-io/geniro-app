@@ -46,6 +46,7 @@ import { ErrorBanner } from '../components/error-banner';
 import { LeadTag } from '../components/lead-mark';
 import type { McpConfigActions } from '../components/mcp-add-dialog';
 import { McpDialogButton } from '../components/mcp-dialog-button';
+import type { MemberRegistryGroup } from '../components/mcp-section';
 import { avatarToneOf, MemberAvatar } from '../components/member-avatar';
 import { ModelPrice } from '../components/model-price';
 import { PanelActionRow } from '../components/panel-link-row';
@@ -1998,6 +1999,7 @@ export function AgentsTab({
   onKillShell,
   leftRunningOf,
   mcpByScope,
+  mcpRegistryFor,
   mcpLoading = false,
   onRefreshMcp,
   onSetMcpEnabled,
@@ -2095,6 +2097,8 @@ export function AgentsTab({
    * different set. Absent while the panel's owner has nothing to show.
    */
   mcpByScope?: ReadonlyMap<string, AgentMcpListing>;
+  /** The Geniro servers a member on this CLI and profile gets, for its MCP window; absent draws none. */
+  mcpRegistryFor?: (scope: AgentMcpScope) => MemberRegistryGroup | undefined;
   mcpLoading?: boolean;
   /** Re-read health from the CLIs; absent hides the control entirely. */
   onRefreshMcp?: () => void;
@@ -2826,6 +2830,7 @@ export function AgentsTab({
                                   ) : undefined
                                 }
                                 listing={mcpByScope.get(mcpScope)}
+                                registry={mcpRegistryFor?.(mcpScopeOf)}
                                 loading={mcpLoading}
                                 onRefresh={onRefreshMcp}
                                 onSetEnabled={

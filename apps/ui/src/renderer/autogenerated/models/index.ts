@@ -11542,6 +11542,18 @@ export interface McpMoveRequestDtoItemsInner {
      * @memberof McpMoveRequestDtoItemsInner
      */
     toGlobal?: boolean;
+    /**
+     * Move it into this project instead of where it was found
+     * @type {string}
+     * @memberof McpMoveRequestDtoItemsInner
+     */
+    projectId?: string;
+    /**
+     * Tie the chosen CLI copies to the server but leave them on on Geniro's turns
+     * @type {boolean}
+     * @memberof McpMoveRequestDtoItemsInner
+     */
+    keepCopiesOn?: boolean;
 }
 /**
  * 
@@ -11773,6 +11785,12 @@ export interface McpRegistryServer {
      * @memberof McpRegistryServer
      */
     text: string;
+    /**
+     * 
+     * @type {McpServerDefinition}
+     * @memberof McpRegistryServer
+     */
+    definition: McpServerDefinition | null;
     /**
      * 
      * @type {string}
@@ -12037,6 +12055,25 @@ export interface McpServerAddRequestDtoEnvValue {
 /**
  * 
  * @export
+ * @interface McpServerAddToProjectRequestDto
+ */
+export interface McpServerAddToProjectRequestDto {
+    /**
+     * The project that gets a server of its own
+     * @type {string}
+     * @memberof McpServerAddToProjectRequestDto
+     */
+    projectId: string;
+    /**
+     * Give the copy the same stored keys; a sign-in is never copied
+     * @type {boolean}
+     * @memberof McpServerAddToProjectRequestDto
+     */
+    keepKeys: boolean;
+}
+/**
+ * 
+ * @export
  * @interface McpServerApproveRequestDto
  */
 export interface McpServerApproveRequestDto {
@@ -12116,6 +12153,139 @@ export const McpServerCopyRequestDtoCopyScopeEnum = {
     Connector: 'connector'
 } as const;
 export type McpServerCopyRequestDtoCopyScopeEnum = typeof McpServerCopyRequestDtoCopyScopeEnum[keyof typeof McpServerCopyRequestDtoCopyScopeEnum];
+
+/**
+ * 
+ * @export
+ * @interface McpServerDefinition
+ */
+export interface McpServerDefinition {
+    /**
+     * 
+     * @type {string}
+     * @memberof McpServerDefinition
+     */
+    kind: McpServerDefinitionKindEnum;
+    /**
+     * 
+     * @type {string}
+     * @memberof McpServerDefinition
+     */
+    url?: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof McpServerDefinition
+     */
+    transport?: McpServerDefinitionTransportEnum;
+    /**
+     * 
+     * @type {string}
+     * @memberof McpServerDefinition
+     */
+    command?: string;
+    /**
+     * 
+     * @type {Array<string>}
+     * @memberof McpServerDefinition
+     */
+    args?: Array<string>;
+    /**
+     * 
+     * @type {{ [key: string]: McpServerDefinitionEnvValue; }}
+     * @memberof McpServerDefinition
+     */
+    env?: { [key: string]: McpServerDefinitionEnvValue; };
+    /**
+     * 
+     * @type {{ [key: string]: McpServerDefinitionEnvValue; }}
+     * @memberof McpServerDefinition
+     */
+    headers?: { [key: string]: McpServerDefinitionEnvValue; };
+    /**
+     * 
+     * @type {string}
+     * @memberof McpServerDefinition
+     */
+    auth: McpServerDefinitionAuthEnum;
+}
+
+
+/**
+ * @export
+ */
+export const McpServerDefinitionKindEnum = {
+    Remote: 'remote',
+    Command: 'command'
+} as const;
+export type McpServerDefinitionKindEnum = typeof McpServerDefinitionKindEnum[keyof typeof McpServerDefinitionKindEnum];
+
+/**
+ * @export
+ */
+export const McpServerDefinitionTransportEnum = {
+    Auto: 'auto',
+    StreamableHttp: 'streamable-http',
+    Sse: 'sse'
+} as const;
+export type McpServerDefinitionTransportEnum = typeof McpServerDefinitionTransportEnum[keyof typeof McpServerDefinitionTransportEnum];
+
+/**
+ * @export
+ */
+export const McpServerDefinitionAuthEnum = {
+    Oauth: 'oauth',
+    Key: 'key',
+    None: 'none',
+    Unknown: 'unknown'
+} as const;
+export type McpServerDefinitionAuthEnum = typeof McpServerDefinitionAuthEnum[keyof typeof McpServerDefinitionAuthEnum];
+
+/**
+ * 
+ * @export
+ * @interface McpServerDefinitionEnvValue
+ */
+export interface McpServerDefinitionEnvValue {
+    /**
+     * 
+     * @type {boolean}
+     * @memberof McpServerDefinitionEnvValue
+     */
+    secret: McpServerDefinitionEnvValueSecretEnum;
+}
+
+
+/**
+ * @export
+ */
+export const McpServerDefinitionEnvValueSecretEnum = {
+    True: true
+} as const;
+export type McpServerDefinitionEnvValueSecretEnum = typeof McpServerDefinitionEnvValueSecretEnum[keyof typeof McpServerDefinitionEnvValueSecretEnum];
+
+/**
+ * 
+ * @export
+ * @interface McpServerDefinitionEnvValueAnyOf
+ */
+export interface McpServerDefinitionEnvValueAnyOf {
+    /**
+     * 
+     * @type {boolean}
+     * @memberof McpServerDefinitionEnvValueAnyOf
+     */
+    secret: McpServerDefinitionEnvValueAnyOfSecretEnum;
+}
+
+
+/**
+ * @export
+ */
+export const McpServerDefinitionEnvValueAnyOfSecretEnum = {
+    True: true
+} as const;
+export type McpServerDefinitionEnvValueAnyOfSecretEnum = typeof McpServerDefinitionEnvValueAnyOfSecretEnum[keyof typeof McpServerDefinitionEnvValueAnyOfSecretEnum];
 
 /**
  * 
@@ -12227,6 +12397,19 @@ export interface McpServerEnabledRequestDto {
      * @memberof McpServerEnabledRequestDto
      */
     enabled: boolean;
+}
+/**
+ * 
+ * @export
+ * @interface McpServerMoveRequestDto
+ */
+export interface McpServerMoveRequestDto {
+    /**
+     * 
+     * @type {string}
+     * @memberof McpServerMoveRequestDto
+     */
+    projectId: string | null;
 }
 /**
  * 

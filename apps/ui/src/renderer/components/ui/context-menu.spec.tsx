@@ -123,6 +123,116 @@ describe('ContextMenu', () => {
   });
 });
 
+describe('ContextMenu — giving focus back', () => {
+  function Page({
+    onPick,
+  }: {
+    onPick?: (value: string) => void;
+  }): React.JSX.Element {
+    const menu = useContextMenu();
+    return (
+      <>
+        <input data-testid="field" />
+        <button
+          type="button"
+          data-testid="opener"
+          onClick={(event) => menu.openBelow(event.currentTarget)}>
+          More
+        </button>
+        <div data-testid="surface" onContextMenu={menu.onContextMenu}>
+          row
+        </div>
+        <ContextMenu
+          point={menu.point}
+          groups={GROUPS}
+          onSelect={(value) => onPick?.(value)}
+          onClose={menu.close}
+        />
+      </>
+    );
+  }
+
+  const panel = (): Element | null =>
+    document.querySelector('[data-slot="menu-panel"]');
+  const opener = (container: HTMLElement): HTMLButtonElement =>
+    container.querySelector<HTMLButtonElement>('[data-testid="opener"]')!;
+
+  const pressEscape = (): void => {
+    act(() => {
+      document.activeElement!.dispatchEvent(
+        new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }),
+      );
+    });
+  };
+
+  it('puts focus back on the ⋯ it opened from when Escape closes it', async () => {
+    const container = await mount(<Page />);
+    opener(container).focus();
+    await act(async () => {
+      opener(container).click();
+    });
+    expect(document.activeElement).toBe(panel());
+
+    pressEscape();
+
+    expect(panel()).toBeNull();
+    expect(document.activeElement).toBe(opener(container));
+  });
+
+  it('puts focus back on the trigger when a press opened it without focusing it, as on a touch screen', async () => {
+    const container = await mount(<Page />);
+    await act(async () => {
+      opener(container).click();
+    });
+
+    pressEscape();
+
+    expect(document.activeElement).toBe(opener(container));
+  });
+
+  it('puts focus back on the trigger once an item is picked', async () => {
+    const onPick = vi.fn();
+    const container = await mount(<Page onPick={onPick} />);
+    opener(container).focus();
+    await act(async () => {
+      opener(container).click();
+    });
+
+    await act(async () => {
+      [...document.querySelectorAll('[role="option"]')]
+        .find((el) => el.textContent?.trim() === 'Rename')!
+        .dispatchEvent(new MouseEvent('click', { bubbles: true }));
+    });
+
+    expect(onPick).toHaveBeenCalledWith('rename');
+    expect(panel()).toBeNull();
+    expect(document.activeElement).toBe(opener(container));
+  });
+
+  it('puts focus back where it was when a right-click opened it', async () => {
+    const container = await mount(<Page />);
+    const field = container.querySelector<HTMLInputElement>(
+      '[data-testid="field"]',
+    )!;
+    field.focus();
+    await act(async () => {
+      container.querySelector('[data-testid="surface"]')!.dispatchEvent(
+        new MouseEvent('contextmenu', {
+          bubbles: true,
+          cancelable: true,
+          clientX: 10,
+          clientY: 10,
+        }),
+      );
+    });
+    expect(document.activeElement).toBe(panel());
+
+    pressEscape();
+
+    expect(document.activeElement).toBe(field);
+  });
+});
+
 describe('useContextMenu', () => {
   function Probe(): React.JSX.Element {
     const { point, onContextMenu, close } = useContextMenu();

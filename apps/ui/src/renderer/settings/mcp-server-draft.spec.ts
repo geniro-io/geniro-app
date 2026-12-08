@@ -1,12 +1,19 @@
 import { describe, expect, it } from 'vitest';
 
+import { aRegistryServer } from '../__fixtures__/mcp-registry';
 import {
   checkDraft,
+  definitionJsonOf,
+  draftOfServer,
+  editBodyOf,
   editEnvRow,
   EMPTY_DRAFT,
   type EnvDraft,
+  formFits,
   headerValueOf,
+  inputOfJson,
   type McpServerDraft,
+  serverJsonOf,
 } from './mcp-server-draft';
 
 describe('headerValueOf', () => {
@@ -260,5 +267,138 @@ describe('checkDraft — command', () => {
     expect(malformed.errors.env).toBeDefined();
     expect(repeated.errors.env).toBeDefined();
     expect(malformed.body).toBeNull();
+  });
+});
+
+describe('the editor of a server in Geniro', () => {
+  const keyed = aRegistryServer({
+    name: 'notion',
+    kind: 'remote',
+    target: 'https://mcp.notion.com/mcp',
+    definition: {
+      kind: 'remote',
+      url: 'https://mcp.notion.com/mcp',
+      headers: { Authorization: { secret: true } },
+      auth: 'key',
+    },
+    secretNames: { env: [], headers: ['Authorization'] },
+  });
+  const command = aRegistryServer({
+    name: 'gh',
+    kind: 'command',
+    definition: {
+      kind: 'command',
+      command: 'npx',
+      args: ['-y', 'gh-mcp'],
+      env: { GITHUB_TOKEN: { secret: true }, MODE: 'dev' as never },
+      auth: 'none',
+    },
+    secretNames: { env: ['GITHUB_TOKEN'], headers: [] },
+  });
+
+  it('fills the form from the definition, with a kept key left empty and saved as kept', () => {
+    const draft = draftOfServer(keyed);
+    expect(draft).toMatchObject({
+      url: 'https://mcp.notion.com/mcp',
+      signIn: 'key',
+      headerName: 'Authorization',
+      headerValue: '',
+    });
+    const { body } = checkDraft(draft, new Set(), keyed.secretNames);
+    expect(body?.headers).toEqual({
+      Authorization: { value: null, secret: true },
+    });
+    expect(editBodyOf(body!, 'h-1')).toMatchObject({
+      baseHash: 'h-1',
+      kind: 'remote',
+    });
+    expect(editBodyOf(body!, 'h-1')).not.toHaveProperty('name');
+  });
+
+  it('still asks for a key a new server has none of', () => {
+    const { errors } = checkDraft(
+      { ...draftOfServer(keyed), headerName: 'X-Other' },
+      new Set(),
+      keyed.secretNames,
+    );
+    expect(errors.headerValue).toBe('Enter the key.');
+  });
+
+  it('shows a kept secret as {"secret": true} in JSON and never a value', () => {
+    const json = serverJsonOf(command);
+    expect(JSON.parse(json)).toEqual({
+      command: 'npx',
+      args: ['-y', 'gh-mcp'],
+      env: { GITHUB_TOKEN: { secret: true }, MODE: 'dev' },
+    });
+    expect(JSON.parse(definitionJsonOf(draftOfServer(keyed)))).toEqual({
+      url: 'https://mcp.notion.com/mcp',
+      auth: 'key',
+      headers: { Authorization: { secret: true } },
+    });
+  });
+
+  it('reads {"secret": true} as kept, a new header value as a secret, and an env value that looks like a key as one', () => {
+    const { body, error } = inputOfJson(
+      JSON.stringify({
+        command: 'npx',
+        env: {
+          GITHUB_TOKEN: { secret: true },
+          MODE: 'dev',
+          API_KEY: 'sk-live-0123456789abcdef0123',
+        },
+      }),
+      'gh',
+      command.secretNames,
+    );
+    expect(error).toBeNull();
+    expect(body?.env).toEqual({
+      GITHUB_TOKEN: { value: null, secret: true },
+      MODE: { value: 'dev', secret: false },
+      API_KEY: { value: 'sk-live-0123456789abcdef0123', secret: true },
+    });
+    const remote = inputOfJson(
+      JSON.stringify({
+        url: 'https://mcp.notion.com/mcp',
+        headers: { Authorization: 'sk-new' },
+        auth: 'key',
+      }),
+      'notion',
+    );
+    expect(remote.body?.headers).toEqual({
+      Authorization: { value: 'Bearer sk-new', secret: true },
+    });
+  });
+
+  it('refuses a kept secret the Keychain has no value for, an unknown field and a server that is both kinds', () => {
+    expect(
+      inputOfJson(
+        JSON.stringify({ command: 'x', env: { A_TOKEN: { secret: true } } }),
+        'gh',
+      ).error,
+    ).toBe('A_TOKEN has no value in the Keychain yet: write it as a string.');
+    expect(inputOfJson('{"command":"x","oops":1}', 'gh').error).toBe(
+      'Unknown field "oops".',
+    );
+    expect(
+      inputOfJson('{"command":"x","url":"https://a.test"}', 'gh').error,
+    ).toBe('Give either "url" or "command", not both.');
+    expect(inputOfJson('{not json', 'gh').error).toMatch(/^Not valid JSON/);
+  });
+
+  it('keeps a definition the form cannot show for the JSON view', () => {
+    expect(formFits(keyed)).toBe(true);
+    expect(
+      formFits(
+        aRegistryServer({
+          definition: {
+            kind: 'remote',
+            url: 'https://a.test/mcp',
+            transport: 'sse',
+            auth: 'none',
+          },
+        }),
+      ),
+    ).toBe(false);
   });
 });

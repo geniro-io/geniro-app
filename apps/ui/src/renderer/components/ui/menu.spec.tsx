@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import * as React from 'react';
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -2019,6 +2020,23 @@ describe('Menu — a submenu beside the panel it came from', () => {
     }
   });
 
+  it('gives focus back to the parent panel when ArrowLeft closes its submenu', () => {
+    withPanelGeometry(() => {
+      const el = openNested();
+      const [, second] = levels(el);
+      act(() => {
+        second!
+          .querySelector('[role="listbox"]')!
+          .dispatchEvent(
+            new KeyboardEvent('keydown', { key: 'ArrowLeft', bubbles: true }),
+          );
+      });
+
+      expect(levels(el)).toHaveLength(1);
+      expect(document.activeElement).toBe(levels(el)[0]);
+    });
+  });
+
   function atPhoneWidth(test: () => void): void {
     const { innerWidth } = window;
     Object.defineProperty(window, 'innerWidth', {
@@ -2047,6 +2065,23 @@ describe('Menu — a submenu beside the panel it came from', () => {
         onClose={() => {}}
       />,
     );
+
+  it('gives focus back to the level its back row returns to, once that level shows again', () => {
+    atPhoneWidth(() => {
+      const el = phoneMenu();
+      clickRow(el, 'Axis');
+      const back = levels(el)[1]!.querySelector<HTMLButtonElement>(
+        '[data-slot="menu-back"]',
+      )!;
+      back.focus();
+      act(() => {
+        back.click();
+      });
+
+      expect(levels(el)).toHaveLength(1);
+      expect(document.activeElement).toBe(levels(el)[0]);
+    });
+  });
 
   it('opens a level that would lie over its parent on a press only, never on the hover a tap brings', () => {
     atPhoneWidth(() => {
@@ -2362,5 +2397,227 @@ describe('Menu — stayOpenOnPick', () => {
     pick(el, 'high');
 
     expect(onClose).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('Menu — giving focus back', () => {
+  /** A ⋯ button and its menu, the way a page draws one. */
+  function MenuButton({
+    onPick,
+  }: {
+    onPick?: (value: string) => void;
+  }): React.JSX.Element {
+    const [isOpen, setOpen] = React.useState(false);
+    const trigger = React.useRef<HTMLButtonElement | null>(null);
+    return (
+      <span className="relative">
+        <button
+          ref={trigger}
+          type="button"
+          data-menu-trigger
+          onClick={() => setOpen((was) => !was)}>
+          More
+        </button>
+        <Menu
+          open={isOpen}
+          groups={BRANCHES}
+          triggerRef={trigger}
+          onSelect={(value) => {
+            setOpen(false);
+            onPick?.(value);
+          }}
+          onClose={() => setOpen(false)}
+        />
+      </span>
+    );
+  }
+
+  const trigger = (el: HTMLElement): HTMLButtonElement =>
+    el.querySelector<HTMLButtonElement>('[data-menu-trigger]')!;
+
+  function openFromTrigger(el: HTMLElement): void {
+    trigger(el).focus();
+    act(() => {
+      trigger(el).click();
+    });
+    expect(document.activeElement?.getAttribute('data-slot')).toBe(
+      'menu-panel',
+    );
+  }
+
+  it('puts focus back on its trigger when Escape closes it', () => {
+    const el = render(<MenuButton />);
+    openFromTrigger(el);
+
+    press(el, 'Escape');
+
+    expect(rows(el)).toHaveLength(0);
+    expect(document.activeElement).toBe(trigger(el));
+  });
+
+  it('puts focus back on its trigger once a row is picked', () => {
+    const onPick = vi.fn();
+    const el = render(<MenuButton onPick={onPick} />);
+    openFromTrigger(el);
+
+    act(() => {
+      rows(el)[1]!.click();
+    });
+
+    expect(onPick).toHaveBeenCalledWith('feat/chips');
+    expect(document.activeElement).toBe(trigger(el));
+  });
+
+  it('leaves focus where the pick moved it', () => {
+    const field = document.createElement('input');
+    document.body.appendChild(field);
+    try {
+      const el = render(<MenuButton onPick={() => field.focus()} />);
+      openFromTrigger(el);
+
+      act(() => {
+        rows(el)[0]!.click();
+      });
+
+      expect(document.activeElement).toBe(field);
+    } finally {
+      field.remove();
+    }
+  });
+
+  it('hands the trigger to a dialog the pick opens, so closing that dialog returns there', () => {
+    function MenuOpeningDialog(): React.JSX.Element {
+      const [dialog, setDialog] = React.useState(false);
+      return (
+        <>
+          <MenuButton onPick={() => setDialog(true)} />
+          <Dialog open={dialog} onClose={() => setDialog(false)} title="Rename">
+            <input aria-label="Name" />
+          </Dialog>
+        </>
+      );
+    }
+    const el = render(<MenuOpeningDialog />);
+    openFromTrigger(el);
+
+    act(() => {
+      rows(el)[0]!.click();
+    });
+    expect(document.activeElement?.getAttribute('aria-label')).toBe('Name');
+    act(() => {
+      document
+        .querySelector<HTMLButtonElement>('button[aria-label="Close"]')!
+        .click();
+    });
+
+    expect(document.activeElement).toBe(trigger(el));
+  });
+});
+
+describe('Menu — a panel that would not land at its trigger', () => {
+  const box = (
+    top: number,
+    right: number,
+    bottom: number,
+    left: number,
+  ): DOMRect => ({
+    top,
+    right,
+    bottom,
+    left,
+    x: left,
+    y: top,
+    width: right - left,
+    height: bottom - top,
+    toJSON: () => ({}),
+  });
+
+  /**
+   * Opens a menu whose positioned ancestor is `page`, with the trigger at
+   * `trigger`. jsdom lays nothing out and has no `offsetParent`, so both are
+   * stubbed for the open's layout effects only.
+   */
+  function openInside(
+    page: DOMRect,
+    at: DOMRect,
+    align: 'start' | 'end' = 'end',
+  ): HTMLDivElement {
+    const holder = document.createElement('div');
+    document.body.appendChild(holder);
+    const real = Object.getOwnPropertyDescriptor(
+      HTMLElement.prototype,
+      'offsetParent',
+    );
+    Object.defineProperty(HTMLElement.prototype, 'offsetParent', {
+      configurable: true,
+      get(this: HTMLElement) {
+        return this.getAttribute('data-slot') === 'menu-panel' ? holder : null;
+      },
+    });
+    const rect = vi
+      .spyOn(Element.prototype, 'getBoundingClientRect')
+      .mockImplementation(function (this: Element): DOMRect {
+        if (this === holder) {
+          return page;
+        }
+        if (this.hasAttribute('data-menu-trigger')) {
+          return at;
+        }
+        return box(0, 0, 0, 0);
+      });
+    try {
+      return render(
+        <span>
+          <button type="button" data-menu-trigger>
+            More
+          </button>
+          <Menu
+            open
+            groups={BRANCHES}
+            side="bottom"
+            align={align}
+            onSelect={() => {}}
+            onClose={() => {}}
+          />
+        </span>,
+      );
+    } finally {
+      rect.mockRestore();
+      if (real) {
+        Object.defineProperty(HTMLElement.prototype, 'offsetParent', real);
+      } else {
+        delete (HTMLElement.prototype as { offsetParent?: unknown })
+          .offsetParent;
+      }
+      holder.remove();
+    }
+  }
+
+  const panelOf = (el: HTMLElement): HTMLElement =>
+    el.querySelector<HTMLElement>('[data-slot="menu-panel"]')!;
+
+  it('places itself fixed under the trigger when its ancestor reaches far past it', () => {
+    const el = openInside(box(38, 1440, 920, 64), box(176, 1288, 204, 1260));
+
+    expect(panelOf(el).style.position).toBe('fixed');
+    expect(panelOf(el).style.top).toBe('210px');
+  });
+
+  it('keeps a split button’s menu under the whole button, where its chevron sits at the right of the wrapper', () => {
+    const el = openInside(
+      box(176, 420, 204, 300),
+      box(176, 420, 204, 396),
+      'start',
+    );
+
+    expect(panelOf(el).style.position).toBe('');
+    expect(panelOf(el).className).toContain('top-full');
+  });
+
+  it('keeps the ancestor placement when the ancestor wraps the trigger', () => {
+    const el = openInside(box(176, 1288, 204, 1260), box(176, 1288, 204, 1260));
+
+    expect(panelOf(el).style.position).toBe('');
+    expect(panelOf(el).className).toContain('top-full');
   });
 });

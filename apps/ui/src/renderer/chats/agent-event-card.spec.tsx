@@ -569,7 +569,7 @@ describe('MemberEventCard', () => {
 describe('MonitorEventCard', () => {
   function line(el: HTMLElement): HTMLButtonElement {
     const found = el.querySelector<HTMLButtonElement>(
-      '[data-slot="monitor-event-line"]',
+      '[data-slot="block-header"] button[aria-expanded]',
     );
     if (found === null) {
       throw new Error('no monitor line');
@@ -589,10 +589,11 @@ describe('MonitorEventCard', () => {
     const article = card(el, 'monitor-event');
     expect(article.dataset.kind).toBe('monitor-reported');
     expect(article.dataset.monitor).toBe('m1');
-    expect(article.children).toHaveLength(1);
-    expect(line(el).parentElement).toBe(article);
+    expect(article.querySelector('[data-role="block-shell"]')).not.toBeNull();
     expect(line(el).getAttribute('aria-expanded')).toBe('false');
-    expect(line(el).title).toBe('Monitor reported: dev server log\npnpm dev');
+    expect(
+      el.querySelector('[data-slot="block-state"]')?.getAttribute('title'),
+    ).toBe('Monitor reported: dev server log\npnpm dev');
     expect(slotText(el, 'monitor-event-title')).toBe('dev server log');
     expect(slotText(el, 'monitor-event-status')).toBe('running');
     expect(slotText(el, 'monitor-event-handle')).toBe('m1');
@@ -690,7 +691,9 @@ describe('MonitorEventCard', () => {
         memoryKey="monitor-test"
       />,
     );
-    expect(line(el).title).toBe('Monitor reported: dev server log');
+    expect(
+      el.querySelector('[data-slot="block-state"]')?.getAttribute('title'),
+    ).toBe('Monitor reported: dev server log');
     act(() => line(el).click());
     expect(el.querySelector('[data-slot="monitor-event-command"]')).toBeNull();
     expect(slotText(el, 'monitor-output')).toContain('compiled');
@@ -706,9 +709,7 @@ describe('MonitorEventCard', () => {
       />,
     );
     expect(card(el, 'monitor-event').dataset.kind).toBe('monitor-stopped');
-    const chip = el.querySelector<HTMLElement>(
-      '[data-slot="monitor-event-status"]',
-    );
+    const chip = el.querySelector<HTMLElement>('[data-slot="block-state"]');
     expect(chip?.textContent).toBe('stopped');
     expect(chip?.className).toContain('text-muted-foreground');
     expect(el.querySelector('[data-slot="monitor-event-outcome"]')).toBeNull();
@@ -736,10 +737,10 @@ describe('MonitorEventCard', () => {
       />,
     );
     expect(card(el, 'monitor-event').dataset.kind).toBe('monitor-ended');
-    expect(line(el).title).toContain('Monitor ended: dev server log');
-    const chip = el.querySelector<HTMLElement>(
-      '[data-slot="monitor-event-status"]',
-    );
+    expect(
+      el.querySelector('[data-slot="block-state"]')?.getAttribute('title'),
+    ).toContain('Monitor ended: dev server log');
+    const chip = el.querySelector<HTMLElement>('[data-slot="block-state"]');
     expect(chip?.textContent).toBe('exit code 1');
     expect(chip?.className).toContain('text-destructive');
   });
@@ -754,9 +755,7 @@ describe('MonitorEventCard', () => {
       />,
     );
     expect(card(el, 'monitor-event').dataset.kind).toBe('monitor-stopped');
-    const chip = el.querySelector<HTMLElement>(
-      '[data-slot="monitor-event-status"]',
-    );
+    const chip = el.querySelector<HTMLElement>('[data-slot="block-state"]');
     expect(chip?.textContent).toBe('finished');
     expect(chip?.className).toContain('text-success');
   });
@@ -772,8 +771,7 @@ describe('MonitorEventCard', () => {
     );
     expect(card(el, 'monitor-event').dataset.kind).toBe('monitor-reported');
     expect(
-      el.querySelector<HTMLElement>('[data-slot="monitor-event-status"]')
-        ?.className,
+      el.querySelector<HTMLElement>('[data-slot="block-state"]')?.className,
     ).toContain('text-destructive');
   });
 });
@@ -804,7 +802,7 @@ describe('ThreadEventCard', () => {
 });
 
 describe('compact event cards', () => {
-  it('pads a card with a head at 10px with a 6px gap, and keeps the one-line monitor card at 6px', () => {
+  it('pads a card with a head at 10px with a 6px gap, and frames the one-line monitor on the 36px block shell', () => {
     const headed = render(
       <MemberEventCard
         kind="finished"
@@ -824,9 +822,11 @@ describe('compact event cards', () => {
         memoryKey="monitor-compact"
       />,
     );
-    expect(card(folded, 'monitor-event').classList.contains('py-[6px]')).toBe(
-      true,
-    );
+    expect(
+      folded
+        .querySelector('[data-slot="block-header"]')
+        ?.classList.contains('min-h-[36px]'),
+    ).toBe(true);
   });
 
   it("draws Open chat in a finished thread's foot, not on its event line", () => {

@@ -9,7 +9,7 @@ export type SaveStateKind =
   'saved' | 'saving' | 'error' | 'changed-elsewhere' | 'chat-working';
 
 const wordVariants = cva(
-  'col-start-1 row-start-1 flex items-center gap-[5px] whitespace-nowrap type-meta transition-[opacity,visibility] duration-fast ease-standard',
+  'col-start-1 row-start-1 flex min-w-0 items-center gap-[5px] whitespace-nowrap type-meta transition-[opacity,visibility] duration-fast ease-standard',
   {
     variants: {
       tone: {
@@ -26,11 +26,14 @@ const wordVariants = cva(
 );
 
 /**
- * One line that says whether the page's edits are saved. Every state sits in
- * one grid cell, so the box keeps the width of its widest state and swapping
- * states moves nothing. `chat-working` is autosave held while a chat's agent
- * changes the same thing, with Open chat when `onOpenChat` is given.
- * `errorReason` follows Not saved after a dash when the page knows why.
+ * One line that says whether the page's edits are saved. Saved and Saving… share
+ * one grid cell, so swapping between them moves nothing and the box keeps the
+ * width of the wider one. A held state — `chat-working` (autosave held while a
+ * chat's agent changes the same thing, with Open chat when `onOpenChat` is given),
+ * `error` (Retry) and `changed-elsewhere` (Reload) — is mounted only while it is
+ * the state, so it takes width only while shown; in a row too narrow for it, its
+ * words give way with an ellipsis and its button keeps its width. `errorReason`
+ * follows Not saved after a dash when the page knows why.
  */
 export function SaveState({
   state,
@@ -54,7 +57,7 @@ export function SaveState({
       data-slot="save-state"
       data-state={state}
       aria-live="polite"
-      className="inline-grid min-w-0 shrink items-center">
+      className="inline-grid min-w-0 shrink-0 max-sm:shrink grid-cols-[minmax(0,auto)] items-center">
       <Cell active={state === 'saved'} tone="hint">
         <Check aria-hidden="true" className="size-[12px] shrink-0" />
         Saved
@@ -63,33 +66,56 @@ export function SaveState({
         <Spinner className="size-[12px] text-hint" />
         Saving…
       </Cell>
-      <Cell active={state === 'chat-working'} tone="hint">
-        <Spinner className="size-[12px] text-hint" />
-        <span className="min-w-0 truncate">{chatWorkingLabel}</span>
-        {onOpenChat === undefined ? null : (
-          <Button type="button" variant="ghost" size="sm" onClick={onOpenChat}>
-            Open chat
+      {state === 'chat-working' ? (
+        <Cell active tone="hint">
+          <Spinner className="size-[12px] text-hint" />
+          <span className="min-w-0 truncate">{chatWorkingLabel}</span>
+          {onOpenChat === undefined ? null : (
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              className="shrink-0"
+              onClick={onOpenChat}>
+              Open chat
+            </Button>
+          )}
+        </Cell>
+      ) : null}
+      {state === 'error' ? (
+        <Cell active tone="attention">
+          <TriangleAlert aria-hidden="true" className="size-[12px] shrink-0" />
+          <span className="min-w-0 truncate">
+            {errorReason === undefined
+              ? 'Not saved'
+              : `Not saved — ${errorReason}`}
+          </span>
+          <Button
+            type="button"
+            variant="secondary"
+            size="sm"
+            className="shrink-0"
+            onClick={onRetry}>
+            Retry
           </Button>
-        )}
-      </Cell>
-      <Cell active={state === 'error'} tone="attention">
-        <TriangleAlert aria-hidden="true" className="size-[12px] shrink-0" />
-        <span className="min-w-0 truncate">
-          {errorReason === undefined
-            ? 'Not saved'
-            : `Not saved — ${errorReason}`}
-        </span>
-        <Button type="button" variant="secondary" size="sm" onClick={onRetry}>
-          Retry
-        </Button>
-      </Cell>
-      <Cell active={state === 'changed-elsewhere'} tone="attention">
-        <TriangleAlert aria-hidden="true" className="size-[12px] shrink-0" />
-        <span className="min-w-0 truncate">{elsewhereLabel}</span>
-        <Button type="button" variant="secondary" size="sm" onClick={onReload}>
-          Reload
-        </Button>
-      </Cell>
+        </Cell>
+      ) : null}
+      {state === 'changed-elsewhere' ? (
+        <Cell active tone="attention">
+          <TriangleAlert aria-hidden="true" className="size-[12px] shrink-0" />
+          <span title={elsewhereLabel} className="min-w-0 truncate">
+            {elsewhereLabel}
+          </span>
+          <Button
+            type="button"
+            variant="secondary"
+            size="sm"
+            className="shrink-0"
+            onClick={onReload}>
+            Reload
+          </Button>
+        </Cell>
+      ) : null}
     </span>
   );
 }

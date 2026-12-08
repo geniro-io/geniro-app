@@ -47,6 +47,7 @@ import {
   type TranscriptEntry,
   transcriptEntryKey,
   type TurnBlockEntry,
+  withCardsOffWindow,
   withDurableTaskLists,
   withLiveText,
 } from './transcript-groups';
@@ -439,7 +440,85 @@ describe('entryStartSeq', () => {
   });
 });
 
+describe('withCardsOffWindow', () => {
+  const card = (id: string, memberId: string | null = 'lead'): ChatItem =>
+    item(
+      'approval_request',
+      { id, toolName: 'save_project_instructions' },
+      memberId,
+    );
+
+  it('puts a card answered from the dock at the end when the window does not hold its row', () => {
+    const said = item('message', { text: 'Done.' }, 'lead', 'assistant');
+    const answered = card('req-1');
+    const entries = withCardsOffWindow(groupTranscript([said]), [answered]);
+
+    expect((entries.at(-1) as ItemEntry).item.id).toBe(answered.id);
+  });
+
+  it('drops the answer’s own message for a card it puts at the end, so the answer shows once', () => {
+    const answer = item(
+      'message',
+      { text: 'Which fix?: Clear the stale session', answersCard: 'req-1' },
+      null,
+      'user',
+    );
+    const answered = card('req-1');
+    const entries = withCardsOffWindow(groupTranscript([answer]), [answered]);
+
+    expect(entries.map((entry) => (entry as ItemEntry).item.id)).toEqual([
+      answered.id,
+    ]);
+  });
+
+  it('draws nothing more once the window holds the row, inside a member’s turn block too', () => {
+    const answered = card('req-1', 'fox');
+    const grouped = buildTurnBlocks(
+      groupTranscript([
+        item('message', { text: 'Asking.' }, 'fox', 'assistant'),
+        answered,
+      ]),
+    );
+
+    expect(withCardsOffWindow(grouped, [answered])).toBe(grouped);
+  });
+});
+
 describe('groupTranscript', () => {
+  it('draws the answer to a deferred card once, on the card, not again as the user’s message', () => {
+    const typed = item('message', { text: 'Fix the login' }, null, 'user');
+    const asked = item(
+      'approval_request',
+      { id: 'req-1', toolName: 'AskUserQuestion' },
+      null,
+    );
+    const answer = item(
+      'message',
+      { text: 'Which fix?: Clear the stale session', answersCard: 'req-1' },
+      null,
+      'user',
+    );
+    const entries = groupTranscript([typed, asked, answer]);
+
+    expect(
+      entries.map((entry) => (entry as ItemEntry).item?.id ?? null),
+    ).toEqual([typed.id, asked.id]);
+  });
+
+  it('draws the answer as the user’s message when its card is above the loaded page', () => {
+    const answer = item(
+      'message',
+      { text: 'Which fix?: Clear the stale session', answersCard: 'req-1' },
+      null,
+      'user',
+    );
+    const entries = groupTranscript([answer]);
+
+    expect(entries.map((entry) => (entry as ItemEntry).item.id)).toEqual([
+      answer.id,
+    ]);
+  });
+
   it('collapses consecutive same-node tool calls into ONE group and pairs results by id', () => {
     const entries = groupTranscript([
       item('message', { text: 'hi' }, null),
@@ -2005,6 +2084,28 @@ describe('groupTranscript', () => {
       false,
       true,
     ]);
+  });
+
+  it('marks a script whose card still waits on the user, and not once it is answered', () => {
+    const rows = [
+      call('mcp__geniro-run-1__execute', 'x9', { code: 'return 1' }),
+      tagged(call('mcp__geniro-run-1__ask_user_question', 'x9#1', {}), 'x9'),
+      item('approval_request', {
+        id: 'card-9',
+        toolName: 'ask_user_question',
+        parentCallId: 'x9',
+      }),
+      tagged(result('x9#1', 'The question is now on the user’s screen'), 'x9'),
+      result('x9', '{"logs":[],"calls":1,"error":{"kind":"waiting"}}'),
+    ];
+    const open = groupTranscript(rows).find((entry) => entry.type === 'script');
+    const answered = groupTranscript([
+      ...rows,
+      item('approval_verdict', { id: 'card-9', approved: true }),
+    ]).find((entry) => entry.type === 'script');
+
+    expect((open as PairCardEntry).pair.scriptCardOpen).toBe(true);
+    expect((answered as PairCardEntry).pair.scriptCardOpen).toBe(false);
   });
 
   it('draws a running script with the calls it has made so far', () => {
@@ -4206,6 +4307,31 @@ describe('buildTurnBlocks', () => {
       ]),
     );
     expect(midTurn.map((e) => e.type)).toEqual(['turn-block']);
+  });
+
+  it("draws a Geniro server's note as a row of its own, never inside the member's block", () => {
+    const note = item(
+      'system',
+      {
+        severity: 'warning',
+        message: 'Not working this turn: linear (not signed in).',
+        mcpNotes: [{ server: 'linear', copy: null, reason: 'not signed in' }],
+      },
+      'builder',
+    );
+    const alone = buildTurnBlocks(
+      groupTranscript([item('message', { text: 'ask' }, null, 'user'), note]),
+    );
+    expect(alone.map((e) => e.type)).toEqual(['item', 'item']);
+
+    const beforeWords = buildTurnBlocks(
+      groupTranscript([
+        note,
+        item('message', { text: 'building it' }, 'builder'),
+      ]),
+    );
+    expect(beforeWords.map((e) => e.type)).toEqual(['item', 'turn-block']);
+    expect(JSON.stringify(beforeWords[1])).not.toContain(note.id);
   });
 
   it('notes and other agents break the fold into separate blocks', () => {

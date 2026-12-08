@@ -7,6 +7,7 @@ import {
   daemonErrorDetail,
   daemonErrorStatus,
   describeDaemonError,
+  describeSaveFailure,
   isRunBusyError,
   MCP_ROUTE_TIMEOUT_MS,
   REQUEST_TIMEOUT_MS,
@@ -405,5 +406,53 @@ describe('daemonErrorDetail', () => {
         new Error('daemon GET /v1/chats failed (409): {"message":"   "}'),
       ),
     ).toBeNull();
+  });
+});
+
+describe('describeSaveFailure', () => {
+  const tail = 'Your edits are kept; press Retry to try again.';
+
+  it.each([
+    ['EACCES', 'Geniro has no permission to write its file'],
+    ['EPERM', 'Geniro has no permission to write its file'],
+    ['ENOSPC', 'the disk is full'],
+    ['EROFS', 'its folder is read-only'],
+  ])('says in words why %s refused the save', (code, reason) => {
+    const err = new Error(
+      `daemon PUT /v1/teams/dev-team failed (500): {"code":"${code}"}`,
+    );
+
+    expect(describeSaveFailure(err, 'the team')).toBe(
+      `Couldn’t save the team — ${reason}. ${tail}`,
+    );
+  });
+
+  it('shows the daemon’s own sentence when it wrote one', () => {
+    const err = new Error(
+      'daemon PUT /v1/teams/dev-team failed (500): {"code":"WRITE","message":"the team file is locked"}',
+    );
+
+    expect(describeSaveFailure(err, 'the team')).toBe(
+      `Couldn’t save the team — the team file is locked. ${tail}`,
+    );
+  });
+
+  it('never shows the raw envelope, even with no sentence in it', () => {
+    const err = new Error(
+      'daemon PUT /v1/teams/dev-team failed (500): {"statusCode":500}',
+    );
+    const text = describeSaveFailure(err, 'the team');
+
+    expect(text).toBe(
+      `Couldn’t save the team — the daemon refused the write. ${tail}`,
+    );
+    expect(text).not.toContain('{');
+    expect(text).not.toContain('failed (500)');
+  });
+
+  it('reads a plain error’s message', () => {
+    expect(
+      describeSaveFailure(new Error('Internal server error'), 'the team'),
+    ).toBe(`Couldn’t save the team — Internal server error. ${tail}`);
   });
 });

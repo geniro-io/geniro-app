@@ -388,3 +388,90 @@ describe('the frame wrapper — the reader scrolling over the page', () => {
     }
   });
 });
+
+describe('the frame wrapper — the ground a page is drawn on', () => {
+  const LIGHT = {
+    '--geniro-bg': '#fcfcfc',
+    '--geniro-fg': '#171717',
+    '--geniro-primary': '#171717',
+  };
+  const DARK = {
+    '--geniro-bg': '#181818',
+    '--geniro-fg': '#ededed',
+    '--geniro-primary': '#f2f2f2',
+  };
+
+  function theme(scheme: 'light' | 'dark'): void {
+    window.dispatchEvent(
+      new MessageEvent('message', {
+        data: {
+          source: ARTIFACT_HOST_SOURCE,
+          type: 'theme',
+          scheme,
+          vars: scheme === 'dark' ? DARK : LIGHT,
+          palettes: { light: LIGHT, dark: DARK },
+        },
+        source: window.parent,
+      }),
+    );
+  }
+
+  function page(css: string): void {
+    const style = document.createElement('style');
+    style.textContent = css;
+    document.head.replaceChildren(style);
+    runWrapper('<p>Result</p>');
+  }
+
+  const root = (): CSSStyleDeclaration => document.documentElement.style;
+
+  afterEach(() => {
+    document.head.replaceChildren();
+    document.documentElement.removeAttribute('style');
+  });
+
+  it('keeps a page whose text is the theme’s own on the app’s ground and theme', () => {
+    page('body { color: #ededed; }');
+    theme('dark');
+
+    expect(root().backgroundColor).toBe('');
+    expect(root().colorScheme).toBe('dark');
+    expect(root().getPropertyValue('--geniro-fg')).toBe('#ededed');
+  });
+
+  it('gives a page with dark text and no ground a light ground and the light palette in the dark theme', () => {
+    page('body { color: #222222; }');
+    theme('dark');
+
+    expect(root().backgroundColor).toBe('rgb(252, 252, 252)');
+    expect(root().colorScheme).toBe('light');
+    expect(root().getPropertyValue('--geniro-primary')).toBe('#171717');
+  });
+
+  it('gives a page with light text and no ground a dark ground and the dark palette in the light theme', () => {
+    page('body { color: #f0f0f0; }');
+    theme('light');
+
+    expect(root().backgroundColor).toBe('rgb(24, 24, 24)');
+    expect(root().colorScheme).toBe('dark');
+    expect(root().getPropertyValue('--geniro-fg')).toBe('#ededed');
+  });
+
+  it('gives a page with its own white ground the light palette in the dark theme, and paints no ground over it', () => {
+    page('body { background: #ffffff; }');
+    theme('dark');
+
+    expect(root().backgroundColor).toBe('');
+    expect(root().colorScheme).toBe('light');
+    expect(root().getPropertyValue('--geniro-fg')).toBe('#171717');
+  });
+
+  it('follows the app back when it switches to the theme the page asks for', () => {
+    page('body { color: #222222; }');
+    theme('dark');
+    theme('light');
+
+    expect(root().backgroundColor).toBe('');
+    expect(root().colorScheme).toBe('light');
+  });
+});

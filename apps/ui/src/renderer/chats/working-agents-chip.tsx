@@ -171,17 +171,10 @@ function RecentMessages({
             data-slot="working-agent-message"
             data-latest={latest ? 'true' : undefined}
             className="relative flex flex-col gap-0.5">
-            {latest ? (
-              <WorkingAgentStateDot
-                state={row.state}
-                className="absolute top-1 -left-[17px] size-[8px]"
-              />
-            ) : (
-              <StatusDot
-                tone="unknown"
-                className="absolute top-1 -left-[17px] size-[8px]"
-              />
-            )}
+            <WorkingAgentStateDot
+              state={row.state}
+              className="absolute top-1 -left-[17px] size-[8px]"
+            />
             <span className="text-[10px] text-muted-foreground tabular-nums">
               {formatClockTime(item.createdAt)}
             </span>
@@ -285,7 +278,7 @@ function AgentsPanel({
               <WorkingAgentRunFacts row={run} />
               <div
                 className={cn(
-                  'border-l-2 pl-3',
+                  'border-l-2 pl-[12px]',
                   workingAgentRailClass(run.state),
                 )}>
                 <RecentMessages

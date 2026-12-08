@@ -205,6 +205,49 @@ describe('ProjectDetail · Runs as preview', () => {
   });
 });
 
+describe('ProjectDetail · Team tab', () => {
+  beforeEach(() => {
+    window.geniro = createPreloadStub({
+      getSettings: () => Promise.resolve(DEFAULT_SETTINGS),
+    });
+  });
+
+  it('draws a Team tab between Instructions and Settings', () => {
+    const el = renderSettings(aProject({ teamSlug: null }));
+    const tabs = Array.from(el.querySelectorAll('[role="tab"]')).map((tab) =>
+      tab.textContent?.trim(),
+    );
+
+    expect(tabs).toEqual(['Instructions', 'Team', 'Settings']);
+  });
+
+  it('offers a team on the Team tab, not in Settings, when the project names none', () => {
+    const el = renderSettings(aProject({ teamSlug: null }));
+
+    expect(
+      el.querySelector('#project-panel-team [data-slot="project-team-offer"]'),
+    ).not.toBeNull();
+    expect(
+      el.querySelector(
+        '#project-panel-settings [data-slot="project-team-offer"]',
+      ),
+    ).toBeNull();
+  });
+
+  it('keeps who runs the project in Settings, and the team out of it', () => {
+    const el = renderSettings(aProject({ teamSlug: 'review-crew' }));
+
+    expect(
+      el.querySelector(
+        '#project-panel-settings section[aria-label="Runs as"] [data-slot="project-runs-as-preview"]',
+      ),
+    ).not.toBeNull();
+    expect(
+      el.querySelector('#project-panel-team section[aria-label="Runs as"]'),
+    ).toBeNull();
+  });
+});
+
 let emitSettingsChanged: (() => void) | null = null;
 
 function apisWith(projects: Record<string, unknown>): DaemonApis {

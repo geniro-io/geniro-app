@@ -385,11 +385,16 @@ export const TurnBlock = memo(function TurnBlock({
             </button>
           </div>
         )}
-        {shut ? null : renderUnits(block.entries)}
+        {renderUnits(shut ? block.entries.filter(isCardRow) : block.entries)}
       </div>
     </div>
   );
 });
+
+/** A question or approval card, which a folded part of a turn still shows: an answered one is the record of the decision. */
+function isCardRow(entry: TranscriptEntry): boolean {
+  return entry.type === 'item' && entry.item.kind === 'approval_request';
+}
 
 /** One line of what a folded part of a turn said first, for its shut header. */
 function previewOf(entries: readonly TranscriptEntry[]): string {

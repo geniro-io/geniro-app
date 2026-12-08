@@ -5,6 +5,7 @@ import {
   describeNameOf,
   readScriptAnswer,
   scriptViewOf,
+  settledLine,
   singleCallOf,
   standsAfterHandBack,
   unwrapSingleCalls,
@@ -188,6 +189,49 @@ describe('scriptViewOf', () => {
       ),
     );
     expect(view.status).toBe('waiting');
+  });
+
+  it('stops waiting once the call it handed back on has its answer, saying it came late', () => {
+    const handedBack = resultOf(
+      'x1',
+      JSON.stringify({
+        logs: [],
+        calls: 1,
+        error: { kind: 'waiting', message: 'waiting' },
+        waiting: { tool: 'ask_user_question', card: null },
+      }),
+    );
+    const question = callOf('x1#1', 'mcp__geniro-abc12345__ask_user_question', {
+      questions: [],
+    });
+    const open = scriptViewOf(
+      script(handedBack, [{ call: question, result: null }]),
+    );
+    const answered = scriptViewOf(
+      script(handedBack, [
+        {
+          call: question,
+          result: resultOf('x1#1', 'The user responded: Add the label'),
+        },
+      ]),
+    );
+
+    const posted = scriptViewOf({
+      ...script(handedBack, [
+        {
+          call: question,
+          result: resultOf('x1#1', 'The question is now on the user’s screen'),
+        },
+      ]),
+      scriptCardOpen: true,
+    });
+
+    expect(open.status).toBe('waiting');
+    expect(posted.status).toBe('waiting');
+    expect(answered.status).toBe('done');
+    expect(settledLine({ tool: 'ask_user_question', card: null })).toBe(
+      'geniro.ask_user_question finished after the script stopped waiting',
+    );
   });
 
   it('reads an error result that is not an answer as text', () => {

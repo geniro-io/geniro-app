@@ -143,3 +143,18 @@ export function unsentReason(payload: unknown): string | null {
     ? row.unsentReason
     : null;
 }
+
+/**
+ * True when the daemon wrote this row as the note a turn carries for a Geniro
+ * MCP server it could not use: `mcpNotes` lists each server.
+ *
+ * TWIN PARSER: `apps/daemon/src/v1/agents/utils/mcp-gateway.ts` (`gatewayNotesRow`)
+ * writes the `mcpNotes` key this reads.
+ */
+export function isMcpNotesRow(payload: unknown): boolean {
+  if (payload === null || typeof payload !== 'object') {
+    return false;
+  }
+  const notes = (payload as { mcpNotes?: unknown }).mcpNotes;
+  return Array.isArray(notes) && notes.length > 0;
+}

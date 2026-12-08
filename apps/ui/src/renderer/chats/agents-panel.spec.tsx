@@ -4,6 +4,7 @@ import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import type { CliKind } from '../../shared/contracts';
+import { aRegistryServer } from '../__fixtures__/mcp-registry';
 import { subagentBlock } from '../__tests__/subagent-block-fixture';
 import type {
   AgentMcpListingDto as AgentMcpListing,
@@ -1330,7 +1331,7 @@ describe('AgentsTab', () => {
 
     // The per-SERVER path is still wired: the card surfaces the server's
     // needs-sign-in state, which it can only do from a listing it still renders.
-    expect(mcpPopup().textContent).toContain('Needs sign-in');
+    expect(mcpPopup().textContent).toContain('Sign in');
     // The per-CLI control — gone. Its `aria-label` was `Sign in to <cli>`.
     expect(
       document.querySelector('button[aria-label^="Sign in to"]'),
@@ -1579,6 +1580,38 @@ describe('AgentsTab — MCP servers', () => {
     expect(row.textContent).toContain('$0.24');
   });
 
+  it('draws the member’s Geniro servers in its MCP window, asked for by the member’s CLI and profile', () => {
+    const asked: unknown[] = [];
+    const el = render(
+      <AgentsTab
+        terminalReasons={TERMINALS}
+        agents={agents}
+        mcpByScope={new Map([[scope('claude'), claudeListing]])}
+        mcpRegistryFor={(scopeOf) => {
+          asked.push(scopeOf);
+          return {
+            servers: [aRegistryServer({ name: 'wispr' })],
+            disabled: undefined,
+            warning: null,
+          };
+        }}
+        onOpenThread={vi.fn()}
+      />,
+    );
+
+    openMcpList(el, 'Worker');
+
+    expect(
+      mcpPopup().querySelector('[data-slot="mcp-geniro-row"]'),
+    ).not.toBeNull();
+    expect(
+      mcpPopup().querySelector(
+        '[data-slot="mcp-geniro-row"][data-mcp-server="wispr"]',
+      ),
+    ).not.toBeNull();
+    expect(asked).toContainEqual({ agent: 'claude', configDir: null });
+  });
+
   it('opening the MCP popup leaves the rest of the card alone', () => {
     // The card header used to BE a button for a multi-thread agent, so without
     // stopping the press the list underneath toggled on every open. The list
@@ -1744,7 +1777,7 @@ describe('AgentsTab — MCP servers', () => {
     // worth reading.
     expect(orchestrator.textContent).not.toContain('connected');
     expect(orchestrator.querySelector('.bg-success')).not.toBeNull();
-    expect(orchestrator.textContent).toContain('failed');
+    expect(orchestrator.textContent).toContain('Can’t connect');
     // An UNAPPROVED server keeps no word of its own either, and for the
     // stronger version of the same reason: it is not a health reading at all
     // but a choice nobody has made yet, so it is counted under its own heading
@@ -1768,10 +1801,14 @@ describe('AgentsTab — MCP servers', () => {
 
     const failing = [...mcpPopup().querySelectorAll('li')].find((row) =>
       row.textContent?.includes('linear'),
-    );
-    // As TEXT in the row, reachable without a pointer — not as a tooltip on a
-    // non-focusable element, which is where it used to live.
-    expect(failing?.textContent).toContain('HTTP 502: upstream dial failed');
+    )!;
+    expect(failing.textContent).not.toContain('HTTP 502');
+    act(() => {
+      failing
+        .querySelector<HTMLButtonElement>('button[aria-expanded]')!
+        .click();
+    });
+    expect(failing.textContent).toContain('HTTP 502: upstream dial failed');
   });
 
   it('shows a CLI’s own reason instead of pretending the folder is empty', () => {
@@ -1806,9 +1843,10 @@ describe('AgentsTab — MCP servers', () => {
     openMcpList(el, 'Reviewer');
 
     const reviewer = mcpPopup();
-    expect(reviewer.textContent).toContain(
-      'could not read MCP servers — cursor-agent did not answer',
-    );
+    expect(
+      reviewer.querySelector<HTMLElement>('[data-slot="mcp-listing-notice"]')!
+        .title,
+    ).toBe('could not read MCP servers — cursor-agent did not answer');
     expect(reviewer.textContent).not.toContain('No servers');
 
     // …and the claude agent in the SAME run still gets rows. Opened after,
@@ -2058,13 +2096,6 @@ describe('AgentsTab — per-node MCP scope', () => {
       />,
     );
     openMcpList(el, 'Engineer');
-    // The row sits inside the "Needs sign-in" group, which is a disclosure.
-    const group = [...document.querySelectorAll('button')].find((button) =>
-      button.textContent?.includes('Needs sign-in'),
-    )!;
-    act(() => {
-      group.dispatchEvent(new MouseEvent('click', { bubbles: true }));
-    });
     const signIn = [...document.querySelectorAll('button')].find(
       (button) => button.textContent?.trim() === 'Sign in',
     )!;
@@ -2116,6 +2147,12 @@ describe('AgentsTab — per-node MCP scope', () => {
       />,
     );
     openMcpList(el, 'Handyman');
+    const plugins = [...document.querySelectorAll('button')].find((button) =>
+      button.textContent?.startsWith('From plugins'),
+    )!;
+    act(() => {
+      plugins.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+    });
     const add = [...document.querySelectorAll('button')].find(
       (button) => button.textContent?.trim() === 'Add',
     )!;

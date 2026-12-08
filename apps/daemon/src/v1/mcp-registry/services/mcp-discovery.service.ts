@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
-import { realpath } from 'node:fs/promises';
-import { basename } from 'node:path';
+import { realpath, stat } from 'node:fs/promises';
+import { basename, dirname, isAbsolute, resolve } from 'node:path';
 
 import { Injectable } from '@nestjs/common';
 
@@ -170,7 +170,7 @@ export class McpDiscoveryService {
             if (definition !== null) {
               found.push({
                 source: sourceOf(kind, profile, source),
-                definition,
+                definition: await commandOnThisMac(definition, source),
                 needsSignIn: source.needsSignIn === true,
               });
             }
@@ -314,8 +314,9 @@ export class McpDiscoveryService {
       .catch(() => null);
     const identities = new Map<string, { identity: string; name: string }>();
     for (const source of read?.sources ?? []) {
-      const definition = readCliMcpDefinition(source.definition);
-      if (definition !== null) {
+      const parsed = readCliMcpDefinition(source.definition);
+      if (parsed !== null) {
+        const definition = await commandOnThisMac(parsed, source);
         identities.set(
           movedKey(sourceOf(agent, { dir: configDir, name: null }, source)),
           { identity: discoveredKeyOf(definition), name: source.name },
@@ -400,6 +401,38 @@ function tickSources(
       open(source) &&
       (every || firstProfile.get(source.cli) === source.profile);
   }
+}
+
+/** A command path is found from its config file's folder and cwd: one that is a file is carried as `resolvedCommand`, one that is not is marked missing; a home or variable path is the CLI's to expand. */
+async function commandOnThisMac(
+  definition: CliMcpDefinition,
+  source: Pick<AgentMcpServerSource, 'file' | 'folder'>,
+): Promise<CliMcpDefinition> {
+  const command = definition.command;
+  if (
+    definition.kind !== 'command' ||
+    command === undefined ||
+    !command.includes('/') ||
+    command.startsWith('~') ||
+    command.includes('$')
+  ) {
+    return definition;
+  }
+  const base = source.file === null ? source.folder : dirname(source.file);
+  if (base === null && !isAbsolute(command)) {
+    return { ...definition, commandMissing: true };
+  }
+  const path = resolve(base ?? '/', definition.cwd ?? '.', command);
+  return (await isFile(path))
+    ? { ...definition, resolvedCommand: path }
+    : { ...definition, commandMissing: true };
+}
+
+async function isFile(path: string): Promise<boolean> {
+  return stat(path).then(
+    (entry) => entry.isFile(),
+    () => false,
+  );
 }
 
 function hasDefaultProfile(candidate: McpCandidate): boolean {

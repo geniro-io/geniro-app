@@ -118,6 +118,9 @@ export function useContextMenu(): {
     });
   }, []);
   const openBelow = useLatestCallback((trigger: Element): void => {
+    if (trigger instanceof HTMLElement) {
+      trigger.focus({ preventScroll: true });
+    }
     const rect = trigger.getBoundingClientRect();
     setPoint({ x: rect.left, y: rect.bottom, zoom: cssZoomOf(trigger) });
   }, []);

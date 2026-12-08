@@ -1436,12 +1436,12 @@ describe('an ungrouped tool row', () => {
     );
   });
 
-  it('withholds the stripe where the consequence is unknown', () => {
+  it('gives a call whose consequence is unknown the neutral stripe', () => {
     renderCall('mcp__fs__write');
 
-    expect(
-      container.querySelector('[data-role="tool"]')?.className,
-    ).not.toContain('border-l-2');
+    expect(container.querySelector('[data-role="tool"]')?.className).toContain(
+      'border-l-2 border-l-border',
+    );
   });
 });
 

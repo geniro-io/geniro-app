@@ -158,8 +158,14 @@ export function SideSheet({
                 {phoneBar.title}
               </span>
               {phoneBar.sub === undefined ? null : (
-                <span className="truncate text-[12px] text-muted-foreground">
-                  {phoneBar.sub}
+                <span
+                  data-slot="side-sheet-phone-sub"
+                  className="flex min-w-0 items-center gap-[6px] text-[12px] text-muted-foreground">
+                  {typeof phoneBar.sub === 'string' ? (
+                    <span className="min-w-0 truncate">{phoneBar.sub}</span>
+                  ) : (
+                    phoneBar.sub
+                  )}
                 </span>
               )}
             </div>

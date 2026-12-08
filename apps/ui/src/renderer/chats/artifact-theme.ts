@@ -1,3 +1,9 @@
+import {
+  THEME_IDS,
+  type ThemeAppearance,
+  themeAppearance,
+} from '../../shared/themes';
+
 /**
  * The app tokens an artifact page is given, under the names the tool's own
  * description promises an agent it can use.
@@ -69,4 +75,33 @@ export function themeVars(): Record<string, string> {
     }
   }
   return vars;
+}
+
+/**
+ * Every shipped appearance's token values, read off a probe element that wears
+ * each theme's `data-theme`, so a page that drew its own text or ground for the
+ * other appearance can be given that appearance's palette whole.
+ */
+export function themePalettes(): Record<
+  ThemeAppearance,
+  Record<string, string>
+> {
+  const palettes = {} as Record<ThemeAppearance, Record<string, string>>;
+  for (const id of THEME_IDS) {
+    const probe = document.createElement('div');
+    probe.setAttribute('data-theme', id);
+    probe.hidden = true;
+    document.body.append(probe);
+    const computed = getComputedStyle(probe);
+    const vars: Record<string, string> = {};
+    for (const [outer, inner] of Object.entries(THEME_TOKENS)) {
+      const value = computed.getPropertyValue(inner).trim();
+      if (value.length > 0) {
+        vars[outer] = value;
+      }
+    }
+    probe.remove();
+    palettes[themeAppearance(id)] = vars;
+  }
+  return palettes;
 }

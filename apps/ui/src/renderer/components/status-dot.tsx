@@ -41,7 +41,7 @@ export function StatusDot({
         data-slot="status-dot"
         data-tone={tone}
         className={cn(
-          'inline-flex items-center gap-[6px] whitespace-nowrap text-[12px]/[16px]',
+          'inline-flex max-w-full min-w-0 items-center gap-[6px] whitespace-nowrap text-[12px]/[16px]',
           WORD[tone],
           className,
         )}>
@@ -49,7 +49,7 @@ export function StatusDot({
           aria-hidden="true"
           className={cn('size-[6px] shrink-0 rounded-full', DOT[tone])}
         />
-        {word}
+        <span className="min-w-0 truncate">{word}</span>
       </span>
     );
   }

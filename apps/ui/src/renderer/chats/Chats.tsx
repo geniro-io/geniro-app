@@ -122,6 +122,8 @@ import { currentRunSettings } from '../run-settings';
 import { followTail } from '../scroll-to-bottom';
 import type { SettingsSection } from '../settings/Settings';
 import { useLineSnapshots } from '../stats/use-line-snapshots';
+import { memberRegistryOf } from '../teams/node-mcp-switches';
+import { useMemberRegistryServers } from '../teams/use-node-mcp';
 import type { AgentTerminal } from '../terminal/use-terminal-tabs';
 import { useSharedCapabilities } from '../use-capabilities';
 import { useCliLogin } from '../use-cli-login';
@@ -243,6 +245,7 @@ import {
   conversationWorkOf,
 } from './conversation-work';
 import type { ConversationWorkSource } from './conversation-work-chips';
+import { DecisionStrip } from './decision-strip';
 import { anySubagentRunning, useDurableTranscript } from './durable-transcript';
 import { FastActionBar } from './fast-action-bar';
 import { FastActionsButton } from './fast-actions-button';
@@ -464,6 +467,7 @@ import {
   collectSubagentBlocks,
   conversationHead,
   conversationRoot,
+  drawnRequestRowIds,
   entryStartSeq,
   groupCallActivity,
   indexCallBlocks,
@@ -475,6 +479,7 @@ import {
   subagentTitle,
   type TranscriptEntry,
   transcriptEntryKey,
+  withCardsOffWindow,
   withLiveText,
   workflowCardsOf,
 } from './transcript-groups';
@@ -582,7 +587,11 @@ import { WaitingMessagesStrip } from './waiting-messages-strip';
 import { WaitingStatus } from './waiting-status';
 import { WherePill, type WhereProject } from './where-pill';
 import { WhoChip } from './who-chip';
-import { type WorkingAgentRow, workingAgentRows } from './working-agents';
+import {
+  type WorkingAgentRow,
+  workingAgentRows,
+  workingRowKeys,
+} from './working-agents';
 import { WorkingAgentsChip } from './working-agents-chip';
 import { WorkingThreadsCorner } from './working-threads-card';
 
@@ -1031,6 +1040,7 @@ export function Chats({
   onJumpToWaiting,
   heldRunIds = NO_HELD_RUNS,
   boardWaits,
+  onDismissDecision,
   phoneHomeSignal = 0,
   chatSearchSignal = 0,
   listRefreshSignal = 0,
@@ -1159,6 +1169,8 @@ export function Chats({
    * until it arrives, so the shell's counts never show a number short of it.
    */
   boardWaits?: ReadonlyMap<string, BoardWait> | null;
+  /** Sets aside a finished thread's decision as the Inbox's Dismiss does; absent where nothing can. */
+  onDismissDecision?: (runId: string) => void;
   /**
    * Bumped by the shell when the Chats tab is pressed while it is on show —
    * the phone's way back from a detail page to the chat list.
@@ -7210,28 +7222,39 @@ export function Chats({
     if (!activeRun || awayFromTail) {
       return keys;
     }
-    if (!activeRun.teamId) {
-      if (streaming || activeRun.status === 'running') {
-        keys.add(CHAT_LIVE_KEY);
-      }
-    } else {
-      for (const [memberId, nodeActivity] of activity) {
-        if (memberId !== CHAT_AGENT_KEY && nodeActivity.activeTurns > 0) {
-          keys.add(memberId);
-        }
-      }
-    }
-    // An agent parked on a question is NOT working — it is waiting on the
-    // person reading the card. Its turn is genuinely still in flight, so every
-    // signal above says "running", and the fallback drew a spinning
-    // "Working… 4m 12s" directly under the question it was waiting for an
-    // answer to. Removing it leaves the card as the only thing on screen,
-    // which is the truth: nothing moves until it is answered.
-    for (const key of awaitingAnswer) {
-      keys.delete(key);
+    for (const key of workingRowKeys(
+      {
+        team: Boolean(activeRun.teamId),
+        streaming,
+        running: activeRun.status === 'running',
+        backgroundWork:
+          holding.has(activeRun.id) || delegatesOut.has(activeRun.id),
+        membersInTurn: [...activity]
+          .filter(
+            ([memberId, nodeActivity]) =>
+              memberId !== CHAT_AGENT_KEY && nodeActivity.activeTurns > 0,
+          )
+          .map(([memberId]) => memberId),
+        lead: runLead,
+        callees: new Set(runningCallCallees(runState.calls).values()),
+        awaitingAnswer,
+      },
+      CHAT_LIVE_KEY,
+    )) {
+      keys.add(key);
     }
     return keys;
-  }, [activeRun, activity, awaitingAnswer, awayFromTail, streaming]);
+  }, [
+    activeRun,
+    activity,
+    awaitingAnswer,
+    awayFromTail,
+    streaming,
+    holding,
+    delegatesOut,
+    runLead,
+    runState.calls,
+  ]);
   /**
    * The badge for the run currently on screen.
    *
@@ -7397,6 +7420,14 @@ export function Chats({
     () => memberCallWaits(items, runState.calls),
     [items, runState.calls],
   );
+  const [answeredFromDock, setAnsweredFromDock] = useState<{
+    runId: string | null;
+    rows: readonly ChatItem[];
+  }>({ runId: null, rows: [] });
+  const answeredOffWindow =
+    answeredFromDock.runId === activeRunId
+      ? answeredFromDock.rows
+      : NO_OPEN_REQUESTS;
   const transcriptEntries = useMemo(
     () =>
       // Nothing over a thread whose first page has not landed: rows and live
@@ -7404,7 +7435,7 @@ export function Chats({
       threadOpening
         ? NO_ENTRIES
         : withLiveText(
-            durableEntries,
+            withCardsOffWindow(durableEntries, answeredOffWindow),
             liveText,
             workingAgents,
             activeRun?.id ?? null,
@@ -7416,6 +7447,7 @@ export function Chats({
     [
       threadOpening,
       durableEntries,
+      answeredOffWindow,
       liveText,
       workingAgents,
       activeRun?.id,
@@ -7448,12 +7480,7 @@ export function Chats({
     new Map(),
   );
   const questionPlacements = useMemo(() => {
-    const drawn = new Set<string>();
-    for (const entry of transcriptEntries) {
-      if (entry.type === 'item' && entry.item.kind === 'approval_request') {
-        drawn.add(entry.item.id);
-      }
-    }
+    const drawn = drawnRequestRowIds(transcriptEntries);
     const placed = placeOpenQuestions(
       questionPlacementsRef.current,
       openRequests.map((request) => request.id),
@@ -7487,6 +7514,33 @@ export function Chats({
     [openRequests, questionPlacements, touchDevice, managerChat],
   );
   const docked = pinnedRequests.length > 0;
+  // A card answered from the dock keeps a place in the feed even when its row
+  // is above the loaded page (`withCardsOffWindow`).
+  const pinnedBeforeRef = useRef<readonly ChatItem[]>(NO_OPEN_REQUESTS);
+  useEffect(() => {
+    const before = pinnedBeforeRef.current;
+    pinnedBeforeRef.current = pinnedRequests;
+    const answered = before.filter(
+      (request) =>
+        request.runId === activeRunId &&
+        !pinnedRequests.some((pinned) => pinned.id === request.id) &&
+        verdicts.has(payloadString(request.payload, 'id') ?? '') &&
+        !transcriptRows.some((row) => row.id === request.id),
+    );
+    if (answered.length === 0) {
+      return;
+    }
+    setAnsweredFromDock((held) => {
+      const kept = held.runId === activeRunId ? held.rows : NO_OPEN_REQUESTS;
+      return {
+        runId: activeRunId,
+        rows: [
+          ...kept,
+          ...answered.filter((row) => !kept.some((had) => had.id === row.id)),
+        ],
+      };
+    });
+  }, [pinnedRequests, verdicts, activeRunId, transcriptRows]);
   const dockedIds = useMemo(
     () => new Set(pinnedRequests.map((request) => request.id)),
     [pinnedRequests],
@@ -9640,6 +9694,11 @@ export function Chats({
     activeRun?.cwd ?? null,
     mcpOpen,
   );
+  const mcpRegistryServers = useMemberRegistryServers(
+    mcpOpen ? apis.mcpRegistry : null,
+    activeRun?.project?.id ?? null,
+    mcpOpen ? client : null,
+  );
 
   /**
    * A sign-in the DAEMON is running for this chat — one of its MCP servers, or
@@ -11321,6 +11380,7 @@ export function Chats({
                                           : null)
                                       }
                                       monitors={run.monitorsOpen}
+                                      commands={run.shellsOpen}
                                       systemKind={systemKindLabelOf(run)}
                                       agentKind={run.agentKind}
                                       taskIdentifier={run.taskIdentifier}
@@ -12028,6 +12088,7 @@ export function Chats({
                             monitorsOpen={activeRun.monitorsOpen}
                             activity={activeActivity}
                             archived={activeRunArchived}
+                            deciding={decidingRuns.has(activeRun.id)}
                             onUnarchive={() =>
                               handleUnarchiveOpenRun(activeRun.id)
                             }
@@ -12501,6 +12562,19 @@ export function Chats({
                         <div
                           style={DOCK_COLUMN_GUTTER}
                           className="flex flex-col gap-2 py-3">
+                          {activeRun !== null &&
+                          !activeRunArchived &&
+                          decidingRuns.has(activeRun.id) &&
+                          (activeRun.outcome?.needsYou?.trim() ?? '') !== '' ? (
+                            <DecisionStrip
+                              needsYou={activeRun.outcome?.needsYou ?? ''}
+                              onDismiss={
+                                onDismissDecision === undefined
+                                  ? undefined
+                                  : () => onDismissDecision(activeRun.id)
+                              }
+                            />
+                          ) : null}
                           <WaitingMessagesStrip
                             messages={waitingMessages.messages}
                             onDeliver={waitingMessages.deliver}
@@ -12875,6 +12949,13 @@ export function Chats({
                           processes: runProcesses,
                           onProcessesShown: setProcessesShown,
                           mcpByScope: mcp.byScope,
+                          mcpRegistryFor: (scope) =>
+                            memberRegistryOf({
+                              agent: scope.agent,
+                              state: mcpRegistryServers,
+                              disabled: undefined,
+                              profile: scope.configDir,
+                            }),
                           mcpLoading: mcp.loading,
                           onRefreshMcp: mcp.refresh,
                           onSetMcpEnabled: mcp.setEnabled,

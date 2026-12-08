@@ -73,6 +73,7 @@ import {
 } from './thread-ui-memory';
 import type * as turnBlockModule from './turn-block';
 import { HISTORY_PAGE } from './use-chat-run';
+import { QUEUED_BUSY_RECHECK_FOR_MS } from './use-message-queue';
 import { PROCESS_POLL_MS } from './use-run-processes';
 import { REREAD_DELAY_MS } from './use-run-state';
 import type { WaitReading } from './waiting';
@@ -579,6 +580,7 @@ function makeClient(): {
       };
     },
     onPluginsChanged: () => () => undefined,
+    onMcpRegistryChanged: () => () => undefined,
     onDisconnect: (l: () => void) => {
       disconnectListeners.add(l);
       return () => {
@@ -11768,14 +11770,10 @@ describe('Chats queued messages', () => {
     });
   });
 
-  it('keeps the command at the head when the retry ladder runs out, and re-drains on the NEXT terminal item', async () => {
-    // The composer's own RUN_BUSY refusal was deleted in favour of queueing,
-    // and the replacement rests on the turn-end grace window fitting inside the
-    // retry backoff. Past it there is no error and no further trigger from THIS
-    // drain — the give-up branch's own comment says "that turn's terminal item
-    // fires this drain again", and the terminal item is what fired this one. So
-    // what has to hold is that the message survives at the head and a LATER
-    // ending still delivers it.
+  it('keeps the command at the head when the retries and rechecks run out, and re-drains on the NEXT terminal item', async () => {
+    // Past the rechecks there is no error and no further trigger from THIS
+    // drain: a turn still running fires it again when it ends. So the message
+    // survives at the head and a LATER ending still delivers it.
     vi.useFakeTimers();
     try {
       agentsApi.listAgentSkills.mockResolvedValue([
@@ -11798,17 +11796,16 @@ describe('Chats queued messages', () => {
       await act(async () => {
         emitItem(terminal(5));
       });
-      // The whole ladder — 300 + 600 + 1200 + 2400 — and well past it.
+      // The whole ladder, every recheck after it, and well past them.
       await act(async () => {
-        await vi.advanceTimersByTimeAsync(10_000);
+        await vi.advanceTimersByTimeAsync(QUEUED_BUSY_RECHECK_FOR_MS + 20_000);
       });
       const spent = api.sendChatMessage.mock.calls.length;
-      // The initial attempt plus every rung, and then it stops rather than
-      // retrying for ever.
-      expect(spent).toBe(5);
+      expect(spent).toBeGreaterThan(5);
       await act(async () => {
-        await vi.advanceTimersByTimeAsync(30_000);
+        await vi.advanceTimersByTimeAsync(60_000);
       });
+      // …and then it stops rather than retrying for ever.
       expect(api.sendChatMessage).toHaveBeenCalledTimes(spent);
 
       // Given up on, and deliberately NOT an error: a turn is by definition
@@ -14136,6 +14133,7 @@ describe('Chats sidebar list', () => {
         createdAt: 'later',
         updatedAt: new Date().toISOString(),
         lastMessage: 'Merged the fix.',
+        awaiting: null,
       },
     ]);
     api.listChats.mockResolvedValue([]);
@@ -17176,7 +17174,7 @@ describe('Chats — signing a server in', () => {
     plugins: [],
   };
 
-  /** Open the MCP list in the always-present panel, and unfold the signed-out group. */
+  /** Open the MCP list in the always-present panel; a signed-out row stands with the servers that need you. */
   async function reachSignIn(
     container: HTMLElement,
   ): Promise<HTMLButtonElement> {
@@ -17188,13 +17186,6 @@ describe('Chats — signing a server in', () => {
       ]
         .find((button) => button.textContent === 'Manage')!
         .dispatchEvent(new MouseEvent('click', { bubbles: true }));
-    });
-    // The signed-out rows are folded under their own disclosure.
-    const group = [
-      ...document.querySelectorAll<HTMLButtonElement>('button'),
-    ].find((button) => button.textContent?.includes('Needs sign-in'));
-    await act(async () => {
-      group!.dispatchEvent(new MouseEvent('click', { bubbles: true }));
     });
     return [...document.querySelectorAll<HTMLButtonElement>('button')].find(
       (button) => button.textContent?.trim() === 'Sign in',
@@ -22019,22 +22010,28 @@ describe('Chats — a thread that reported while you were elsewhere stays marked
   it('marks it, and opening the thread is what clears the mark — everywhere', async () => {
     // The ask: "so the thread gets highlighted somehow until the user clicks
     // on it" — and then, "unread or not" synced between the phone and the PC.
-    api.listChats.mockResolvedValue([run1, run2]);
-    const { client, emitRunStatus } = makeClient();
-    const container = await mount(client);
-    await clickRun(container, 'My chat');
-    expect(marked(container, 'Second chat')).toBe(false);
+    // Opening a thread clears its mark only in a window the user watches.
+    const hasFocus = vi.spyOn(document, 'hasFocus').mockReturnValue(true);
+    try {
+      api.listChats.mockResolvedValue([run1, run2]);
+      const { client, emitRunStatus } = makeClient();
+      const container = await mount(client);
+      await clickRun(container, 'My chat');
+      expect(marked(container, 'Second chat')).toBe(false);
 
-    await act(async () => {
-      emitRunStatus({ runId: 'r2', status: null, attentionAt: T1 });
-    });
-    expect(marked(container, 'Second chat')).toBe(true);
-    expect(api.markRunSeen).not.toHaveBeenCalled();
+      await act(async () => {
+        emitRunStatus({ runId: 'r2', status: null, attentionAt: T1 });
+      });
+      expect(marked(container, 'Second chat')).toBe(true);
+      expect(api.markRunSeen).not.toHaveBeenCalled();
 
-    await clickRun(container, 'Second chat');
-    expect(marked(container, 'Second chat')).toBe(false);
-    // The look is REPORTED, which is what clears the mark on the other device.
-    expect(api.markRunSeen).toHaveBeenCalledWith({ runId: 'r2' });
+      await clickRun(container, 'Second chat');
+      expect(marked(container, 'Second chat')).toBe(false);
+      // The look is REPORTED, which is what clears the mark on the other device.
+      expect(api.markRunSeen).toHaveBeenCalledWith({ runId: 'r2' });
+    } finally {
+      hasFocus.mockRestore();
+    }
   });
 
   it('opens with the marks the daemon holds, and none it does not', async () => {
@@ -22556,49 +22553,63 @@ describe('Chats — the sidebar reorders on activity, never on a click', () => {
     // The second thing a click changed: opening a thread clears its mark by
     // definition, so while the mark was a sort TIER every visit demoted its own
     // row past everything else carrying one.
-    api.listChats.mockResolvedValue([older, newer, third]);
-    const { client, emitRunStatus } = makeClient();
-    const container = await mount(client);
-    await clickRun(container, 'My chat');
+    // Opening a thread clears its mark only in a window the user watches.
+    const hasFocus = vi.spyOn(document, 'hasFocus').mockReturnValue(true);
+    try {
+      api.listChats.mockResolvedValue([older, newer, third]);
+      const { client, emitRunStatus } = makeClient();
+      const container = await mount(client);
+      await clickRun(container, 'My chat');
 
-    // Two threads report while the user reads a third, then the open one ends
-    // last — so the newest row is the ONLY one with no mark on it.
-    await act(async () => {
-      emitRunStatus({
-        runId: 'r2',
-        status: 'completed',
-        activity: null,
-        at: T2,
-        attentionAt: T2,
+      // Two threads report while the user reads a third, then the open one ends
+      // last — so the newest row is the ONLY one with no mark on it.
+      await act(async () => {
+        emitRunStatus({
+          runId: 'r2',
+          status: 'completed',
+          activity: null,
+          at: T2,
+          attentionAt: T2,
+        });
       });
-    });
-    await act(async () => {
-      emitRunStatus({
-        runId: 'r3',
-        status: 'completed',
-        activity: null,
-        at: T3,
-        attentionAt: T3,
+      await act(async () => {
+        emitRunStatus({
+          runId: 'r3',
+          status: 'completed',
+          activity: null,
+          at: T3,
+          attentionAt: T3,
+        });
       });
-    });
-    await act(async () => {
-      emitRunStatus({
-        runId: 'r1',
-        status: 'completed',
-        activity: null,
-        at: T4,
-        attentionAt: T4,
+      await act(async () => {
+        emitRunStatus({
+          runId: 'r1',
+          status: 'completed',
+          activity: null,
+          at: T4,
+          attentionAt: T4,
+        });
       });
-    });
-    expect(marked(container, 'Third chat')).toBe(true);
-    expect(marked(container, 'Second chat')).toBe(true);
-    expect(marked(container, 'My chat')).toBe(false);
+      expect(marked(container, 'Third chat')).toBe(true);
+      expect(marked(container, 'Second chat')).toBe(true);
+      expect(marked(container, 'My chat')).toBe(false);
 
-    expect(titles(container)).toEqual(['My chat', 'Third chat', 'Second chat']);
-    // And the click that clears a mark moves nothing.
-    await clickRun(container, 'Third chat');
-    expect(marked(container, 'Third chat')).toBe(false);
-    expect(titles(container)).toEqual(['My chat', 'Third chat', 'Second chat']);
+      expect(titles(container)).toEqual([
+        'My chat',
+        'Third chat',
+        'Second chat',
+      ]);
+      // And the click that clears a mark moves nothing.
+      await clickRun(container, 'Third chat');
+      expect(marked(container, 'Third chat')).toBe(false);
+      expect(titles(container)).toEqual([
+        'My chat',
+        'Third chat',
+        'Second chat',
+      ]);
+    } finally {
+      hasFocus.mockRestore();
+    }
   });
 });
 
@@ -24416,9 +24427,10 @@ describe('Chats — reporting what waits on the user', () => {
             title,
         )
         ?.querySelector('[data-slot="attention-bar"]') !== null;
-    // The row's bar reads the same set: the unread working thread has none.
+    // The unread working thread is not counted as waiting, yet its row keeps
+    // the bar beside its unread dot, so the bar never comes and goes with turns.
     expect(barOn('Approval')).toBe(true);
-    expect(barOn('Busy')).toBe(false);
+    expect(barOn('Busy')).toBe(true);
   });
 
   it('keeps the System section folded under the Working filter, which does not count it', async () => {

@@ -128,6 +128,7 @@ import { useMemberRegistryServers } from '../teams/use-node-mcp';
 import type { AgentTerminal } from '../terminal/use-terminal-tabs';
 import { useSharedCapabilities } from '../use-capabilities';
 import { useCliLogin } from '../use-cli-login';
+import { readSurfaceRow } from './a2ui-payload';
 import { ChatActionChips } from './action-chip';
 import { type ActivityPreset, type ActivityWindow } from './activity-window';
 import {
@@ -166,6 +167,7 @@ import { useBeforeSendGuards } from './before-send-guards';
 import { BrowserColumn, useDockedBrowserWidth } from './browser/browser-column';
 import { BrowserGrid } from './browser/browser-grid';
 import { BROWSER_PANE_OPEN_KEY } from './browser/browser-pane-store';
+import { savedScreenshotPath } from './browser-screenshot-payload';
 import { pairCallAnswers } from './call-answers';
 import { conversationRowOfBlock } from './call-block';
 import { continueCallClocks } from './call-clock';
@@ -285,9 +287,6 @@ import {
   refusalFor,
 } from './local-image-loader';
 import { localPathOf, namesPicture } from './markdown-paths';
-import { savedScreenshotPath } from './browser-screenshot-payload';
-import { readSurfaceRow } from './a2ui-payload';
-import { recordOf, resultTextOf } from './tool-result-text';
 import { mcpConfigActions } from './mcp-config-actions';
 import { readMemoryByHandle } from './memory-tool-row';
 import { AttachmentLoaderContext } from './message-attachments';
@@ -467,6 +466,7 @@ import {
   writeThreadFlag,
 } from './thread-ui-memory';
 import { TimelineChip } from './timeline-tab';
+import { recordOf, resultTextOf } from './tool-result-text';
 import { CallActivityUnit, TranscriptEntryView } from './transcript-entry';
 import {
   type CallBlockEntry,

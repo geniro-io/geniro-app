@@ -62,7 +62,6 @@ import { MonitorGlyph, SubagentGlyph, TerminalGlyph } from './shelf-glyphs';
 import { ShelfPanelHeader } from './shelf-panel-header';
 import type { ShellRun } from './shell-activity';
 import { ShellRows } from './shell-list';
-import { useSteadyShells } from './use-steady-shells';
 import {
   type AgentSubagentGroup,
   SubagentGroupRows,
@@ -83,6 +82,7 @@ import { ThreadUiMemoryContext } from './thread-ui-memory';
 import type { WorkflowEntry } from './transcript-groups';
 import { useOverflowEdges } from './use-overflow-edges';
 import { unsentCommentsPhrase } from './use-review-comments';
+import { useSteadyShells } from './use-steady-shells';
 import { shelfThreadPullRequests } from './use-thread-pull-requests';
 import { WorkflowChip, workflowShellStatus } from './workflow-block';
 

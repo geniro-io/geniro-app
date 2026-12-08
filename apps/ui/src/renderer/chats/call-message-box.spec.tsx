@@ -557,7 +557,12 @@ describe('messaging a call’s callee directly', () => {
     openBox();
     await act(async () => {
       queues!.enqueue(
-        { runId: 'run-1', memberId: 'poet', callId: 'call-1', blockId: block.id },
+        {
+          runId: 'run-1',
+          memberId: 'poet',
+          callId: 'call-1',
+          blockId: block.id,
+        },
         'with a picture',
         [{ mediaType: 'image/png', data: 'AAAA' }],
       );

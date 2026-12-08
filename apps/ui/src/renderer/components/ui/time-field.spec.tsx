@@ -191,7 +191,9 @@ describe('TimeField', () => {
     const panelText = panel()!.textContent ?? '';
     expect(panelText.startsWith('Hours')).toBe(true);
     expect(panelText).toContain('Minutes');
-    expect(panel()!.querySelector('.bg-accent:not([role="option"])')).toBeNull();
+    expect(
+      panel()!.querySelector('.bg-accent:not([role="option"])'),
+    ).toBeNull();
   });
 
   it('commits an hour with the current minute and keeps the panel open', () => {

@@ -374,7 +374,10 @@ function choicesFor(
   }
   return choices.map((choice) => {
     if (choice.target.kind === 'knowledge' && choice.target.handle !== null) {
-      return { ...choice, label: documentLabel(choice.target.handle, documents) };
+      return {
+        ...choice,
+        label: documentLabel(choice.target.handle, documents),
+      };
     }
     if (choice.target.kind !== 'project_instructions') {
       return choice;
@@ -382,7 +385,8 @@ function choicesFor(
     const left = roomLeft(room);
     return {
       ...choice,
-      subLabel: left === null ? choice.subLabel : `${choice.subLabel} · ${left}`,
+      subLabel:
+        left === null ? choice.subLabel : `${choice.subLabel} · ${left}`,
       unavailable: choice.unavailable ?? roomReason(room),
     };
   });

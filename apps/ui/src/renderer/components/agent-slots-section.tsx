@@ -63,7 +63,10 @@ function KeptLegend({
         <Row key={entry.cell} gap={1}>
           <span
             aria-hidden="true"
-            className={cn('size-[6px] shrink-0 rounded-full', CELL_CLASS[entry.cell])}
+            className={cn(
+              'size-[6px] shrink-0 rounded-full',
+              CELL_CLASS[entry.cell],
+            )}
           />
           <span>{entry.label}</span>
         </Row>
@@ -384,9 +387,7 @@ function KeptBlock({
           Kept agents
         </RowText>
         <span className="ml-auto shrink-0 text-[11px] text-muted-foreground tabular-nums">
-          <span className="font-semibold text-foreground">
-            {kept.sessions}
-          </span>
+          <span className="font-semibold text-foreground">{kept.sessions}</span>
           {` kept · ${kept.working} working · `}
           <span className={cn(kept.over && 'text-attention')}>
             {`${kept.idle} idle`}

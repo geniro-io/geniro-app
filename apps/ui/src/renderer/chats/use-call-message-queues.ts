@@ -290,7 +290,9 @@ export function useCallMessageQueues(send: CallMessageSend): CallMessageQueues {
 
   const clearReturned = useLatestCallback(
     (target: CallTarget) => {
-      update(target, (s) => (s.returned === null ? s : { ...s, returned: null }));
+      update(target, (s) =>
+        s.returned === null ? s : { ...s, returned: null },
+      );
     },
     [update],
   );

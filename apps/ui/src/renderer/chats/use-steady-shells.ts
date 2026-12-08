@@ -59,11 +59,14 @@ export function useSteadyShells(
 
   const waits = shells
     .filter((shell) => !lasting.includes(shell))
-    .map((shell) => SHORT_COMMAND_MS - (now - firstSeen.current.get(shell.id)!));
+    .map(
+      (shell) => SHORT_COMMAND_MS - (now - firstSeen.current.get(shell.id)!),
+    );
   if (lingering) {
     waits.push(SHELLS_LINGER_MS - (now - lastShown.current!.at));
   }
-  const nextChange = waits.length === 0 ? null : Math.max(0, Math.min(...waits));
+  const nextChange =
+    waits.length === 0 ? null : Math.max(0, Math.min(...waits));
   useEffect(() => {
     if (nextChange === null) {
       return;

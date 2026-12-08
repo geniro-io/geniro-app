@@ -405,7 +405,8 @@ describe('the latest steps of a working call', () => {
             id: 't1',
             name: 'Bash',
             input: {
-              command: "node '/Users/me/Projects/app/scripts/stand/cdp.mjs' 9353 shot /tmp/a.png",
+              command:
+                "node '/Users/me/Projects/app/scripts/stand/cdp.mjs' 9353 shot /tmp/a.png",
             },
             callId: 'c1',
           },
@@ -417,13 +418,19 @@ describe('the latest steps of a working call', () => {
 
     const line = container.querySelector('[data-slot="call-step"]');
     expect(line?.textContent).toBe("Bashnode '…/cdp.mjs' 9353 shot …/a.png");
-    expect(line?.getAttribute('title')).toContain('/Users/me/Projects/app/scripts/stand/cdp.mjs');
+    expect(line?.getAttribute('title')).toContain(
+      '/Users/me/Projects/app/scripts/stand/cdp.mjs',
+    );
   });
 
   it('draws a message the user sent the callee as a step of its own, live and as read', async () => {
     const { host, emit } = hostWith([
       inCall({
-        ...item('message', { text: 'Use the staging DB', callId: 'c1' }, 'tess'),
+        ...item(
+          'message',
+          { text: 'Use the staging DB', callId: 'c1' },
+          'tess',
+        ),
         role: 'user',
       }),
     ]);

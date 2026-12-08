@@ -73,10 +73,10 @@ import {
 } from './thread-ui-memory';
 import type * as turnBlockModule from './turn-block';
 import { HISTORY_PAGE } from './use-chat-run';
-import { SHELLS_LINGER_MS } from './use-steady-shells';
 import { QUEUED_BUSY_RECHECK_FOR_MS } from './use-message-queue';
 import { PROCESS_POLL_MS } from './use-run-processes';
 import { REREAD_DELAY_MS } from './use-run-state';
+import { SHELLS_LINGER_MS } from './use-steady-shells';
 import type { WaitReading } from './waiting';
 import type { WorkingThread } from './working-threads-card';
 
@@ -5403,7 +5403,10 @@ describe('Chats — what the transcript says the agent is doing', () => {
     ).not.toBeNull();
 
     await act(async () => {
-      answer({ mediaType: 'image/png', data: 'iVBORw0KGgoAAAANSUhEUgAAASwAAADICAYAAAAAAAAAAAAAAAAAAAA=' });
+      answer({
+        mediaType: 'image/png',
+        data: 'iVBORw0KGgoAAAANSUhEUgAAASwAAADICAYAAAAAAAAAAAAAAAAAAAA=',
+      });
     });
 
     expect(container.querySelector('[data-slot="thread-loading"]')).toBeNull();
@@ -15989,7 +15992,7 @@ describe('Chats sidebar list', () => {
     teamApi.getTeamRunSnapshot.mockImplementation(
       () =>
         new Promise((resolve) => {
-          answer = resolve as typeof answer;
+          answer = resolve;
         }),
     );
     const { client } = makeClient();
@@ -16004,7 +16007,9 @@ describe('Chats sidebar list', () => {
       answer({
         team: {
           name: 'Dev team',
-          members: [{ id: 'eng', name: 'Engineer', agent: 'claude', approval: 'auto' }],
+          members: [
+            { id: 'eng', name: 'Engineer', agent: 'claude', approval: 'auto' },
+          ],
           triggers: [{ kind: 'first-message', member: 'eng' }],
           instructionBlocks: [],
         },

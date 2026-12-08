@@ -57,7 +57,7 @@ export function MarkdownImage({
       refusal !== null ||
       inline ||
       reference === '' ||
-      known?.(reference) != null
+      (known?.(reference) ?? null) !== null
     ) {
       return;
     }

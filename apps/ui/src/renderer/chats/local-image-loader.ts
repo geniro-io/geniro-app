@@ -83,7 +83,9 @@ function bytesOf(dataUrl: string, count: number): Uint8Array | null {
  * A picture's pixel size read from its header (PNG, GIF, WebP, JPEG), or null
  * for anything else: enough to reserve its box before it is decoded.
  */
-export function imageSizeOf(dataUrl: string): { width: number; height: number } | null {
+export function imageSizeOf(
+  dataUrl: string,
+): { width: number; height: number } | null {
   const b = bytesOf(dataUrl, 64 * 1024);
   if (b === null || b.length < 30) {
     return null;
@@ -91,7 +93,10 @@ export function imageSizeOf(dataUrl: string): { width: number; height: number } 
   const u16be = (at: number): number => (b[at]! << 8) | b[at + 1]!;
   const u16le = (at: number): number => b[at]! | (b[at + 1]! << 8);
   const u32be = (at: number): number =>
-    ((b[at]! << 24) >>> 0) + (b[at + 1]! << 16) + (b[at + 2]! << 8) + b[at + 3]!;
+    ((b[at]! << 24) >>> 0) +
+    (b[at + 1]! << 16) +
+    (b[at + 2]! << 8) +
+    b[at + 3]!;
   if (b[0] === 0x89 && b[1] === 0x50 && b[2] === 0x4e && b[3] === 0x47) {
     return { width: u32be(16), height: u32be(20) };
   }
@@ -108,7 +113,10 @@ export function imageSizeOf(dataUrl: string): { width: number; height: number } 
     }
     if (chunk === 'VP8L') {
       const bits = b[21]! | (b[22]! << 8) | (b[23]! << 16) | (b[24]! << 24);
-      return { width: 1 + (bits & 0x3fff), height: 1 + ((bits >> 14) & 0x3fff) };
+      return {
+        width: 1 + (bits & 0x3fff),
+        height: 1 + ((bits >> 14) & 0x3fff),
+      };
     }
     if (chunk === 'VP8 ') {
       return { width: u16le(26) & 0x3fff, height: u16le(28) & 0x3fff };
@@ -123,7 +131,11 @@ export function imageSizeOf(dataUrl: string): { width: number; height: number } 
       }
       const marker = b[at + 1]!;
       const isFrame =
-        marker >= 0xc0 && marker <= 0xcf && marker !== 0xc4 && marker !== 0xc8 && marker !== 0xcc;
+        marker >= 0xc0 &&
+        marker <= 0xcf &&
+        marker !== 0xc4 &&
+        marker !== 0xc8 &&
+        marker !== 0xcc;
       if (isFrame) {
         return { width: u16be(at + 7), height: u16be(at + 5) };
       }

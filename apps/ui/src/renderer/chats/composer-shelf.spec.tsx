@@ -1869,7 +1869,9 @@ describe('ComposerShelf — status at the right end, and fading ends', () => {
   it('holds the phone’s counters at their right end as they change, until the reader scrolls away from it', async () => {
     const counters = (n: number): React.ReactNode =>
       Array.from({ length: n }, (_, i) => <span key={i}>{i}</span>);
-    const el = mount(<ComposerShelf status={counters(2)}>{null}</ComposerShelf>);
+    const el = mount(
+      <ComposerShelf status={counters(2)}>{null}</ComposerShelf>,
+    );
     const status = statusOf(el);
     geometry(status, { scrollWidth: 260, clientWidth: 180, scrollLeft: 0 });
     await act(async () => {

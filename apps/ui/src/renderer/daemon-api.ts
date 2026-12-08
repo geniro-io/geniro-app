@@ -185,6 +185,18 @@ export function daemonErrorDetail(err: unknown): string | null {
   return detail !== null && detail.trim() !== '' ? detail : null;
 }
 
+/**
+ * Whether a call failed with no answer from the daemon — it timed out or the
+ * connection dropped — so the request may still have been carried out.
+ */
+export function daemonAnswerLost(err: unknown): boolean {
+  const cause = transportCause(err);
+  return (
+    (cause instanceof DOMException && cause.name === 'TimeoutError') ||
+    err instanceof FetchError
+  );
+}
+
 /** The sentence to show for a failed call: the daemon's own, else the error's. */
 export function describeDaemonError(err: unknown): string {
   const detail = daemonErrorDetail(err);

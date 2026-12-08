@@ -1642,6 +1642,7 @@ function setup(
     opts.geniroToolsMode,
     opts.mcpGateway,
     opts.mcpGrants,
+    opts.hostWakes,
   );
   // Nest calls this for us in production; a hand-built service gets it here so
   // every spec runs against the same wiring rather than a subset of it.
@@ -3849,6 +3850,18 @@ describe('ChatService', () => {
       expect(
         (cursor.start.mock.calls.at(-1)?.[0] as AgentTurnInput).prompt,
       ).toContain('Postgres');
+      // The card shows the answer, so the row that carried it names the card.
+      const carried = itemDao.items.filter(
+        (item) => item.kind === 'message' && item.role === 'user',
+      );
+      const payloadOf = (row: (typeof carried)[number] | undefined): unknown =>
+        typeof row?.payload === 'string'
+          ? JSON.parse(row.payload)
+          : row?.payload;
+      expect(payloadOf(carried.at(-1))).toMatchObject({
+        answersCard: requestId,
+      });
+      expect(payloadOf(carried[0])).not.toHaveProperty('answersCard');
     });
 
     it('closes an unanswered card when the turn completes while another card already stands', async () => {
@@ -14211,6 +14224,101 @@ describe('ChatService — approval modes (parity M1)', () => {
         .sinkFor(unattended.id, SINGLE_AGENT_NODE)!
         .decide('agent', named(unattended.id, 'delete_task'), {}),
     ).toBe(true);
+  });
+
+  describe('a script result that arrives after execute stopped waiting', () => {
+    async function lateResultHarness() {
+      const codeModeSinks = new CodeModeBroker();
+      const hostWakes = new HostWakeBus();
+      const published: HostWake[] = [];
+      hostWakes.subscribe((wake) => published.push(wake));
+      const harness = setup({ codeModeSinks, hostWakes });
+      const run = await harness.service.createChat({
+        agentKind: 'claude',
+        cwd: dir,
+      });
+      return { ...harness, run, published, codeModeSinks };
+    }
+
+    const userRows = (rows: { kind: string; role: string | null }[]) =>
+      rows.filter((row) => row.kind === 'message' && row.role === 'user');
+
+    it('goes into the running turn under a geniro row, never a user message', async () => {
+      const { service, claude, itemDao, run, published, codeModeSinks } =
+        await lateResultHarness();
+      await service.sendMessage(run.id, 'start the build');
+      await drain();
+
+      await codeModeSinks
+        .sinkFor(run.id, SINGLE_AGENT_NODE)!
+        .deliverLater(
+          'agent',
+          'build finished: 0 errors',
+          'A script call finished',
+        );
+
+      expect(
+        vi.mocked(claude.handles[0]!.sendUserMessage).mock.calls[0]![0],
+      ).toMatchObject({ text: 'build finished: 0 errors' });
+      const rows = await itemDao.getByRun(run.id);
+      expect(userRows(rows)).toHaveLength(1);
+      const row = rows.find((candidate) => candidate.kind === 'system');
+      expect(JSON.parse(row!.payload)).toMatchObject({
+        message: 'A script call finished',
+        woke: false,
+      });
+      expect(published).toEqual([]);
+      claude.finish();
+      await drain();
+    });
+
+    it('wakes the agent for it when no turn is running', async () => {
+      const { service, claude, itemDao, run, published, codeModeSinks } =
+        await lateResultHarness();
+      await service.sendMessage(run.id, 'start the build');
+      await drain();
+      const sink = codeModeSinks.sinkFor(run.id, SINGLE_AGENT_NODE)!;
+      claude.finish();
+      await drain();
+
+      await sink.deliverLater(
+        'agent',
+        'build finished: 0 errors',
+        'A script call finished',
+      );
+
+      expect(published).toHaveLength(1);
+      expect(published[0]).toMatchObject({
+        owner: { runId: run.id, memberId: SINGLE_AGENT_NODE, target: 'chat' },
+        prompt: 'build finished: 0 errors',
+        row: { message: 'A script call finished', woke: true },
+      });
+      expect(userRows(await itemDao.getByRun(run.id))).toHaveLength(1);
+    });
+
+    it('wakes the agent for it when the turn it joined drops it', async () => {
+      const { service, claude, run, published, codeModeSinks } =
+        await lateResultHarness();
+      await service.sendMessage(run.id, 'start the build');
+      await drain();
+      await codeModeSinks
+        .sinkFor(run.id, SINGLE_AGENT_NODE)!
+        .deliverLater(
+          'agent',
+          'build finished: 0 errors',
+          'A script call finished',
+        );
+      const { deliveryId } = vi.mocked(claude.handles[0]!.sendUserMessage).mock
+        .calls[0]![0];
+
+      claude.emit({ type: 'follow_up_dropped', deliveryIds: [deliveryId!] });
+      await drain();
+
+      expect(published).toHaveLength(1);
+      expect(published[0]!.prompt).toBe('build finished: 0 errors');
+      claude.finish();
+      await drain();
+    });
   });
 
   it('auto-approves every board tool but delete_task in an `ask` chat', async () => {

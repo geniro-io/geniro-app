@@ -73,6 +73,7 @@ import {
 } from './thread-ui-memory';
 import type * as turnBlockModule from './turn-block';
 import { HISTORY_PAGE } from './use-chat-run';
+import { QUEUED_BUSY_RECHECK_FOR_MS } from './use-message-queue';
 import { PROCESS_POLL_MS } from './use-run-processes';
 import { REREAD_DELAY_MS } from './use-run-state';
 import type { WaitReading } from './waiting';
@@ -11768,14 +11769,10 @@ describe('Chats queued messages', () => {
     });
   });
 
-  it('keeps the command at the head when the retry ladder runs out, and re-drains on the NEXT terminal item', async () => {
-    // The composer's own RUN_BUSY refusal was deleted in favour of queueing,
-    // and the replacement rests on the turn-end grace window fitting inside the
-    // retry backoff. Past it there is no error and no further trigger from THIS
-    // drain — the give-up branch's own comment says "that turn's terminal item
-    // fires this drain again", and the terminal item is what fired this one. So
-    // what has to hold is that the message survives at the head and a LATER
-    // ending still delivers it.
+  it('keeps the command at the head when the retries and rechecks run out, and re-drains on the NEXT terminal item', async () => {
+    // Past the rechecks there is no error and no further trigger from THIS
+    // drain: a turn still running fires it again when it ends. So the message
+    // survives at the head and a LATER ending still delivers it.
     vi.useFakeTimers();
     try {
       agentsApi.listAgentSkills.mockResolvedValue([
@@ -11798,17 +11795,16 @@ describe('Chats queued messages', () => {
       await act(async () => {
         emitItem(terminal(5));
       });
-      // The whole ladder — 300 + 600 + 1200 + 2400 — and well past it.
+      // The whole ladder, every recheck after it, and well past them.
       await act(async () => {
-        await vi.advanceTimersByTimeAsync(10_000);
+        await vi.advanceTimersByTimeAsync(QUEUED_BUSY_RECHECK_FOR_MS + 20_000);
       });
       const spent = api.sendChatMessage.mock.calls.length;
-      // The initial attempt plus every rung, and then it stops rather than
-      // retrying for ever.
-      expect(spent).toBe(5);
+      expect(spent).toBeGreaterThan(5);
       await act(async () => {
-        await vi.advanceTimersByTimeAsync(30_000);
+        await vi.advanceTimersByTimeAsync(60_000);
       });
+      // …and then it stops rather than retrying for ever.
       expect(api.sendChatMessage).toHaveBeenCalledTimes(spent);
 
       // Given up on, and deliberately NOT an error: a turn is by definition

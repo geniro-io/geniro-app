@@ -1335,14 +1335,15 @@ export function CommandCenter({
                 )}
                 {board.error === null ? null : (
                   <ErrorBanner
-                    message={board.error}
-                    onDismiss={board.reload}
+                    message={`Could not read the board: ${board.error}`}
+                    onDismiss={board.dismissError}
                     action={
                       <Button
                         type="button"
                         size="sm"
                         variant="outline"
-                        onClick={board.reload}>
+                        busy={board.reloading}
+                        onClick={board.retry}>
                         Retry
                       </Button>
                     }

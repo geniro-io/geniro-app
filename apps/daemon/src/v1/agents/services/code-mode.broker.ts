@@ -31,8 +31,12 @@ export interface CodeModeSink {
   announceAwaiting(): void;
   /** The id of the `execute` call this caller has open, as its transcript row names it — null when none is. */
   openExecuteCall(caller: string): string | null;
-  /** Hand the agent a message as its next turn — a call it stopped waiting for has finished. */
-  deliverLater(caller: string, text: string): Promise<void>;
+  /**
+   * Hand the agent `text` as its next turn — a call it stopped waiting for has
+   * finished — opening that turn with a geniro row saying `notice`, never a
+   * message from the user.
+   */
+  deliverLater(caller: string, text: string, notice: string): Promise<void>;
   /** The folder the caller's turn works in — what a script's `fs` calls read from — or null when it has none. */
   folder(caller: string): string | null;
 }

@@ -47,6 +47,7 @@ import {
   type TranscriptEntry,
   transcriptEntryKey,
   type TurnBlockEntry,
+  withCardsOffWindow,
   withDurableTaskLists,
   withLiveText,
 } from './transcript-groups';
@@ -439,7 +440,85 @@ describe('entryStartSeq', () => {
   });
 });
 
+describe('withCardsOffWindow', () => {
+  const card = (id: string, memberId: string | null = 'lead'): ChatItem =>
+    item(
+      'approval_request',
+      { id, toolName: 'save_project_instructions' },
+      memberId,
+    );
+
+  it('puts a card answered from the dock at the end when the window does not hold its row', () => {
+    const said = item('message', { text: 'Done.' }, 'lead', 'assistant');
+    const answered = card('req-1');
+    const entries = withCardsOffWindow(groupTranscript([said]), [answered]);
+
+    expect((entries.at(-1) as ItemEntry).item.id).toBe(answered.id);
+  });
+
+  it('drops the answer’s own message for a card it puts at the end, so the answer shows once', () => {
+    const answer = item(
+      'message',
+      { text: 'Which fix?: Clear the stale session', answersCard: 'req-1' },
+      null,
+      'user',
+    );
+    const answered = card('req-1');
+    const entries = withCardsOffWindow(groupTranscript([answer]), [answered]);
+
+    expect(entries.map((entry) => (entry as ItemEntry).item.id)).toEqual([
+      answered.id,
+    ]);
+  });
+
+  it('draws nothing more once the window holds the row, inside a member’s turn block too', () => {
+    const answered = card('req-1', 'fox');
+    const grouped = buildTurnBlocks(
+      groupTranscript([
+        item('message', { text: 'Asking.' }, 'fox', 'assistant'),
+        answered,
+      ]),
+    );
+
+    expect(withCardsOffWindow(grouped, [answered])).toBe(grouped);
+  });
+});
+
 describe('groupTranscript', () => {
+  it('draws the answer to a deferred card once, on the card, not again as the user’s message', () => {
+    const typed = item('message', { text: 'Fix the login' }, null, 'user');
+    const asked = item(
+      'approval_request',
+      { id: 'req-1', toolName: 'AskUserQuestion' },
+      null,
+    );
+    const answer = item(
+      'message',
+      { text: 'Which fix?: Clear the stale session', answersCard: 'req-1' },
+      null,
+      'user',
+    );
+    const entries = groupTranscript([typed, asked, answer]);
+
+    expect(
+      entries.map((entry) => (entry as ItemEntry).item?.id ?? null),
+    ).toEqual([typed.id, asked.id]);
+  });
+
+  it('draws the answer as the user’s message when its card is above the loaded page', () => {
+    const answer = item(
+      'message',
+      { text: 'Which fix?: Clear the stale session', answersCard: 'req-1' },
+      null,
+      'user',
+    );
+    const entries = groupTranscript([answer]);
+
+    expect(entries.map((entry) => (entry as ItemEntry).item.id)).toEqual([
+      answer.id,
+    ]);
+  });
+
   it('collapses consecutive same-node tool calls into ONE group and pairs results by id', () => {
     const entries = groupTranscript([
       item('message', { text: 'hi' }, null),

@@ -28,12 +28,15 @@ import { type ToolOperation, toolOperationOf } from './tool-kind';
  * would say "these rows differ" without saying how. WHICH operation it was is
  * the glyph's job, and the glyph is already drawn on every one of these rows.
  *
+ * Every row wears one, so the rows of a group stand on one unbroken rail at one
+ * indent; the neutral stripe claims nothing about what a call changed.
+ *
  * The colour is `border-l-*` rather than `border-*`, and that is load-bearing
  * rather than tidy: the grouped tool row this lands on is a box with a border
  * on all four sides, so an all-sides colour recolours the whole outline
  * instead of striping one edge of it.
  */
-const OBSERVED_ACCENT = 'border-l-2 border-l-border';
+const NEUTRAL_ACCENT = 'border-l-2 border-l-border';
 const ACTED_ACCENT = 'border-l-2 border-l-primary/40';
 const DESTROYED_ACCENT = 'border-l-2 border-l-destructive/40';
 
@@ -55,25 +58,25 @@ const DESTROYED_ACCENT = 'border-l-2 border-l-destructive/40';
  */
 export const TOOL_OPERATION_META: Record<
   ToolOperation,
-  { icon: LucideIcon; tone: string; label: string; accent: string | null }
+  { icon: LucideIcon; tone: string; label: string; accent: string }
 > = {
   read: {
     icon: FileText,
     tone: 'text-muted-foreground',
     label: 'read',
-    accent: OBSERVED_ACCENT,
+    accent: NEUTRAL_ACCENT,
   },
   search: {
     icon: Search,
     tone: 'text-muted-foreground',
     label: 'searched',
-    accent: OBSERVED_ACCENT,
+    accent: NEUTRAL_ACCENT,
   },
   fetch: {
     icon: Globe,
     tone: 'text-muted-foreground',
     label: 'fetched',
-    accent: OBSERVED_ACCENT,
+    accent: NEUTRAL_ACCENT,
   },
   // A CLI's own in-process delegate. Muted: the delegation itself changed
   // nothing — whatever the delegate DID renders in its own block below.
@@ -81,23 +84,19 @@ export const TOOL_OPERATION_META: Record<
     icon: Users,
     tone: 'text-muted-foreground',
     label: 'delegated',
-    accent: OBSERVED_ACCENT,
+    accent: NEUTRAL_ACCENT,
   },
   // Any server tool at all, so its effect is unknowable from here. It wears the
   // same plug the agents panel's MCP control does, which is the point: a reader
   // who has opened that dialog already knows what this row came from.
   //
-  // NO stripe, and it is the one operation with none. The stripe states a
-  // CONSEQUENCE, and an MCP call's consequence is exactly what this app cannot
-  // know — a server tool may well write files, so "the agent only looked" would
-  // be the same unverifiable claim `toolRowAccent` refuses to make about a tool
-  // it cannot classify at all. The muted GLYPH is a different statement: it
-  // says which row this is, not what it did.
+  // The neutral stripe: a server tool may write files, so its consequence is
+  // unknown here and the row claims none.
   mcp: {
     icon: Plug,
     tone: 'text-muted-foreground',
     label: 'MCP tool',
-    accent: null,
+    accent: NEUTRAL_ACCENT,
   },
   edit: {
     icon: FilePen,
@@ -195,17 +194,10 @@ export function ToolCallIcon({
   return <ToolOperationIcon operation={operation} className={className} />;
 }
 
-/**
- * The stripe a tool ROW wears, or null when this app cannot say what the call
- * COST — which is two different cases and deliberately one answer.
- *
- * A call it cannot classify at all is the obvious one. An MCP call is the
- * other, and it is classified perfectly well: the operation is known and the
- * consequence is not, because a server tool may write files. Both would take
- * the "only looked" stripe under any default, and both would then be stating a
- * fact nobody here can check — so neither gets one.
- */
-export function toolRowAccent(payload: unknown): string | null {
+/** The stripe a tool ROW wears; the neutral one for a failed call or one this app cannot classify. */
+export function toolRowAccent(payload: unknown, failed = false): string {
   const operation = toolOperationOf(payload);
-  return operation === null ? null : TOOL_OPERATION_META[operation].accent;
+  return failed || operation === null
+    ? NEUTRAL_ACCENT
+    : TOOL_OPERATION_META[operation].accent;
 }

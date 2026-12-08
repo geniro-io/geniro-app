@@ -8,7 +8,9 @@ import { Textarea } from './ui/textarea';
  * A text field whose text lives in a {@link LiveValue} store rather than in its
  * owner's state: typing redraws the field alone, and the owner reads the text
  * when it acts on it (`store.get()`) or subscribes to one fact of it
- * (`useLiveValueFact`).
+ * (`useLiveValueFact`). A store holding nothing yet (an unset field of a
+ * record, `liveField`) draws as empty, so the field stays controlled when it
+ * is pointed at another store.
  */
 export function LiveInput({
   text,
@@ -17,7 +19,7 @@ export function LiveInput({
 }: Omit<ComponentProps<typeof Input>, 'value' | 'defaultValue'> & {
   text: LiveValue<string>;
 }): React.JSX.Element {
-  const value = useLiveValue(text);
+  const value = useLiveValue(text) ?? '';
   return (
     <Input
       {...props}
@@ -38,7 +40,7 @@ export function LiveTextarea({
 }: Omit<ComponentProps<typeof Textarea>, 'value' | 'defaultValue'> & {
   text: LiveValue<string>;
 }): React.JSX.Element {
-  const value = useLiveValue(text);
+  const value = useLiveValue(text) ?? '';
   return (
     <Textarea
       {...props}

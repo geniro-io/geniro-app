@@ -8,6 +8,8 @@ import {
   type WorkingAgentRow,
   workingAgentRows,
   workingAgentsSummary,
+  type WorkingRowFacts,
+  workingRowKeys,
 } from './working-agents';
 
 const nodes = new Map<string, TranscriptNodeMeta>([
@@ -490,5 +492,102 @@ describe('leadWorkingAgent', () => {
 
   it('is null with no rows', () => {
     expect(leadWorkingAgent([], () => false)).toBeNull();
+  });
+});
+
+describe('workingRowKeys', () => {
+  const CHAT = 'chat';
+  const facts = (over: Partial<WorkingRowFacts>): WorkingRowFacts => ({
+    team: false,
+    streaming: false,
+    running: false,
+    backgroundWork: false,
+    membersInTurn: [],
+    lead: null,
+    callees: new Set(),
+    awaitingAnswer: new Set(),
+    ...over,
+  });
+
+  it('keeps a chat’s row while sub-agents it started still work after its reply', () => {
+    expect([...workingRowKeys(facts({ backgroundWork: true }), CHAT)]).toEqual([
+      CHAT,
+    ]);
+  });
+
+  it('draws no row for a chat with nothing running', () => {
+    expect(workingRowKeys(facts({}), CHAT).size).toBe(0);
+  });
+
+  it('shows the lead at the tail while only its calls work', () => {
+    const keys = workingRowKeys(
+      facts({
+        team: true,
+        running: true,
+        lead: 'manager',
+        membersInTurn: ['engineer'],
+        callees: new Set(['engineer']),
+      }),
+      CHAT,
+    );
+    expect([...keys].sort()).toEqual(['engineer', 'manager']);
+  });
+
+  it('adds no lead row beside a member working in its own conversation', () => {
+    const keys = workingRowKeys(
+      facts({
+        team: true,
+        running: true,
+        lead: 'manager',
+        membersInTurn: ['researcher'],
+      }),
+      CHAT,
+    );
+    expect([...keys]).toEqual(['researcher']);
+  });
+
+  it('draws no row for the lead while its only working callee waits on the user’s answer', () => {
+    const keys = workingRowKeys(
+      facts({
+        team: true,
+        running: true,
+        lead: 'manager',
+        membersInTurn: ['engineer'],
+        callees: new Set(['engineer']),
+        awaitingAnswer: new Set(['engineer']),
+      }),
+      CHAT,
+    );
+    expect(keys.size).toBe(0);
+  });
+
+  it('keeps the lead row while one callee waits on the user and another works', () => {
+    const keys = workingRowKeys(
+      facts({
+        team: true,
+        running: true,
+        lead: 'manager',
+        membersInTurn: ['engineer', 'researcher'],
+        callees: new Set(['engineer', 'researcher']),
+        awaitingAnswer: new Set(['engineer']),
+      }),
+      CHAT,
+    );
+    expect([...keys].sort()).toEqual(['manager', 'researcher']);
+  });
+
+  it('draws no row for a chat parked on a question', () => {
+    expect(
+      workingRowKeys(
+        facts({ running: true, awaitingAnswer: new Set([CHAT]) }),
+        CHAT,
+      ).size,
+    ).toBe(0);
+  });
+
+  it('adds no lead row to a team run that is not running', () => {
+    expect(
+      workingRowKeys(facts({ team: true, lead: 'manager' }), CHAT).size,
+    ).toBe(0);
   });
 });

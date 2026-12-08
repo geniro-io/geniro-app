@@ -1231,6 +1231,40 @@ describe('ApprovalCard', () => {
     );
   });
 
+  it('keeps text typed under one question out of every other question’s field and answer', () => {
+    const onRespond = vi.fn();
+    const el = render(
+      <ApprovalCard
+        toolName="AskUserQuestion"
+        {...cardRow({
+          questions: [
+            { question: 'What is this task about?', header: 'About' },
+            { question: 'Why?', header: 'Reason' },
+          ],
+        })}
+        verdict={null}
+        onRespond={onRespond}
+      />,
+    );
+    typeInto(el.querySelector('input')!, 'The login page');
+
+    click(tabsOf(el)[1]!);
+    const second = el.querySelector('input')!;
+    expect(second.value).toBe('');
+
+    // What a person typing appends lands in the field the DOM holds; a field
+    // left showing the first tab's words would carry them into this answer.
+    typeInto(second, `${second.value}It loops`);
+    click(tabsOf(el)[0]!);
+    expect(el.querySelector('input')!.value).toBe('The login page');
+
+    click(buttonNamed(el, 'Submit answers'));
+    expect(onRespond).toHaveBeenCalledWith(
+      true,
+      'What is this task about?: The login page\nWhy?: It loops',
+    );
+  });
+
   it('free text QUALIFIES a pick rather than replacing it — on BOTH submit paths', () => {
     // Driven where a pick and typed text can actually coexist. The earlier
     // version of this test used a lone single-select question, where a click
@@ -2621,7 +2655,7 @@ describe('ApprovalCard — hazardous-character warning', () => {
       expect(buttonNamed(el, 'Decline')).toBeDefined();
     });
 
-    it('points its chevron UP while open and DOWN while folded', () => {
+    it('points its chevron DOWN while open and UP while folded', () => {
       const el = render(
         <ApprovalCard
           toolName="AskUserQuestion"
@@ -2634,10 +2668,10 @@ describe('ApprovalCard — hazardous-character warning', () => {
         el.querySelector('[data-slot="question-card-chevron"]');
 
       expect(toggleOf(el).getAttribute('aria-expanded')).toBe('true');
-      expect(chevron()?.getAttribute('class')).toContain('rotate-180');
+      expect(chevron()?.getAttribute('class')).toContain('lucide-chevron-down');
       click(toggleOf(el));
       expect(toggleOf(el).getAttribute('aria-expanded')).toBe('false');
-      expect(chevron()?.getAttribute('class')).not.toContain('rotate-180');
+      expect(chevron()?.getAttribute('class')).toContain('lucide-chevron-up');
     });
 
     it('keeps a half-typed answer across a fold — folding only hides the body', () => {

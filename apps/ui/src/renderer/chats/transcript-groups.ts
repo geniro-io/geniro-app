@@ -13,6 +13,7 @@ import {
   readActionPayload,
 } from './action-payload';
 import type { MemberCallWait } from './call-waits';
+import { answeredCardOf } from './card-answer-payload';
 // The PURE payload module, deliberately not `transcript-item.tsx` (which
 // re-exports these): reaching into the component module from here is what
 // closed the `agent-activity → transcript-groups → transcript-item →
@@ -3130,6 +3131,7 @@ export function groupTranscript(
   const outcomesByAction = new Map<number, ActionOutcomeView>();
   const lessonOutcomes: Readonly<Record<string, LessonOutcomeView>> =
     foldLessonOutcomes(items);
+  const cardsInRows = cardIdsOf(items);
   for (const item of items) {
     const actionOutcome = readActionOutcome(item);
     if (actionOutcome !== null) {
@@ -3406,7 +3408,8 @@ export function groupTranscript(
       item.kind === 'subagent_info' ||
       item.kind === 'report_findings' ||
       isHeldCountUpdate(item) ||
-      isUndrawnMonitorNotice(item)
+      isUndrawnMonitorNotice(item) ||
+      cardsInRows.has(answeredCardOf(item) ?? '')
     ) {
       // Bookkeeping, not narrative: the first two are the open and the close of
       // a detached command (`shell-activity.ts` is their only reader), the third
@@ -5927,4 +5930,68 @@ function attach(
     subagentId,
     entries: [entry],
   });
+}
+
+/**
+ * The ids of the card rows the transcript draws: rows of its own, and rows
+ * inside a member's turn block, which draws its cards in place.
+ */
+export function drawnRequestRowIds(
+  entries: readonly TranscriptEntry[],
+): Set<string> {
+  const drawn = new Set<string>();
+  const walk = (list: readonly TranscriptEntry[]): void => {
+    for (const entry of list) {
+      if (entry.type === 'item' && entry.item.kind === 'approval_request') {
+        drawn.add(entry.item.id);
+      } else if (entry.type === 'turn-block') {
+        walk(entry.entries);
+      }
+    }
+  };
+  walk(entries);
+  return drawn;
+}
+
+/**
+ * The transcript with each answered card whose own row it does not draw (it
+ * sits above the loaded page) put at its end, folded to its answer: the card
+ * the user answered from the dock stays as the record of the decision.
+ */
+export function withCardsOffWindow(
+  entries: readonly TranscriptEntry[],
+  answered: readonly ChatItem[],
+): readonly TranscriptEntry[] {
+  if (answered.length === 0) {
+    return entries;
+  }
+  const drawn = drawnRequestRowIds(entries);
+  const missing = answered.filter((row) => !drawn.has(row.id));
+  if (missing.length === 0) {
+    return entries;
+  }
+  const shown = cardIdsOf(missing);
+  return [
+    ...entries.filter(
+      (entry) =>
+        entry.type !== 'item' || !shown.has(answeredCardOf(entry.item) ?? ''),
+    ),
+    ...missing.map((item): ItemEntry => ({ type: 'item', item })),
+  ];
+}
+
+/**
+ * The deferred cards these rows hold, by the request id an answer names: an
+ * answer whose card is not among them is drawn as the user's own message.
+ */
+function cardIdsOf(rows: readonly ChatItem[]): Set<string> {
+  const ids = new Set<string>();
+  for (const row of rows) {
+    const id =
+      row.kind === 'approval_request' ? payloadString(row.payload, 'id') : null;
+    if (id !== null && id !== '') {
+      ids.add(id);
+    }
+  }
+  return ids;
 }

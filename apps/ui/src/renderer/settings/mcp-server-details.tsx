@@ -40,7 +40,7 @@ import {
   saveSignInClient,
 } from '../components/use-mcp-sign-in';
 import { holdsKeys, type McpKeyClient, McpKeyPanel } from './mcp-key-panel';
-import type { McpServerActions } from './mcp-server-card';
+import type { McpServerActions } from './mcp-registry-row';
 import { checkedAgo, type McpNeed, needOf } from './mcp-server-needs';
 import type { McpPlace } from './use-mcp-registry-controller';
 

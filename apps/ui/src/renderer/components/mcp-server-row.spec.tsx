@@ -1,0 +1,146 @@
+// @vitest-environment jsdom
+import { act } from 'react';
+import { createRoot, type Root } from 'react-dom/client';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
+import { McpServerRow, type McpServerRowProps } from './mcp-server-row';
+
+(
+  globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
+).IS_REACT_ACT_ENVIRONMENT = true;
+
+let container: HTMLDivElement;
+let root: Root;
+
+beforeEach(() => {
+  container = document.createElement('div');
+  document.body.append(container);
+  root = createRoot(container);
+});
+
+afterEach(() => {
+  act(() => root.unmount());
+  container.remove();
+});
+
+function renderRow(props: Partial<McpServerRowProps> = {}): HTMLElement {
+  act(() => {
+    root.render(
+      <ul>
+        <McpServerRow
+          slot="row"
+          name="stand-echo"
+          tone="ok"
+          word="Ready · 1 tool"
+          {...props}
+        />
+      </ul>,
+    );
+  });
+  return container.querySelector<HTMLElement>('[data-slot="row"]')!;
+}
+
+function cellsOf(row: HTMLElement): string[] {
+  const line = row.firstElementChild!;
+  return [...line.children].map(
+    (cell) => cell.getAttribute('data-slot') ?? cell.tagName.toLowerCase(),
+  );
+}
+
+describe('McpServerRow', () => {
+  it('opens its details from a press on the name', () => {
+    const onPress = vi.fn();
+    const row = renderRow({
+      open: { title: 'Details of stand-echo', onPress },
+    });
+
+    act(() => {
+      row
+        .querySelector<HTMLButtonElement>(
+          'button[title="Details of stand-echo"]',
+        )!
+        .click();
+    });
+
+    expect(onPress).toHaveBeenCalledTimes(1);
+  });
+
+  it('draws Edit and Delete as icon buttons named for the server, and keeps the switch last', () => {
+    const onEdit = vi.fn();
+    const onDelete = vi.fn();
+    const row = renderRow({
+      fix: <button type="button">Retry</button>,
+      edits: { onEdit, onDelete },
+      control: <span data-slot="the-switch" />,
+    });
+
+    expect(cellsOf(row)).toEqual([
+      'span',
+      'mcp-row-fix',
+      'mcp-row-state',
+      'mcp-row-edits',
+      'mcp-row-control',
+    ]);
+    const edit = row.querySelector<HTMLButtonElement>(
+      'button[aria-label="Edit stand-echo"]',
+    )!;
+    const remove = row.querySelector<HTMLButtonElement>(
+      'button[aria-label="Delete stand-echo"]',
+    )!;
+    expect(edit.textContent).toBe('');
+    expect(remove.textContent).toBe('');
+    act(() => {
+      edit.click();
+      remove.click();
+    });
+    expect(onEdit).toHaveBeenCalledTimes(1);
+    expect(onDelete).toHaveBeenCalledTimes(1);
+    expect(
+      row.querySelector(
+        '[data-slot="mcp-row-control"] [data-slot="the-switch"]',
+      ),
+    ).not.toBeNull();
+  });
+
+  it('keeps the same columns when an action does not apply, leaving its slot empty', () => {
+    const row = renderRow({ edits: { onDelete: vi.fn() } });
+
+    expect(cellsOf(row)).toEqual([
+      'span',
+      'mcp-row-state',
+      'mcp-row-edits',
+      'mcp-row-control',
+    ]);
+    expect(
+      row.querySelector('button[aria-label="Edit stand-echo"]'),
+    ).toBeNull();
+    expect(
+      row.querySelector('button[aria-label="Delete stand-echo"]'),
+    ).not.toBeNull();
+  });
+
+  it('says on a phone the state it shows in its own column on a desktop', () => {
+    const row = renderRow({ line: 'node stand-mcp-echo.mjs' });
+
+    const phoneState = row.querySelector<HTMLElement>(
+      '[data-slot="status-dot"].sm\\:hidden',
+    );
+    expect(phoneState?.textContent).toBe('Ready · 1 tool');
+    expect(
+      row.querySelector('[data-slot="mcp-row-state"]')?.className.split(' '),
+    ).toContain('max-sm:hidden');
+  });
+
+  it('draws a compact row on one line, with no line under the name', () => {
+    const row = renderRow({
+      density: 'compact',
+      tag: 'Geniro',
+      line: 'node stand-mcp-echo.mjs',
+    });
+
+    expect(row.querySelector('[data-slot="mcp-server-line"]')).toBeNull();
+    expect(
+      row.querySelector('[data-slot="mcp-server-source"]')?.textContent,
+    ).toBe('Geniro');
+  });
+});

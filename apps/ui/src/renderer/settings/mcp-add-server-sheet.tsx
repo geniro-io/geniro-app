@@ -17,6 +17,8 @@ import { SecretField } from '../components/secret-field';
 import { SideSheet } from '../components/side-sheet';
 import { Button } from '../components/ui/button';
 import { Checkbox } from '../components/ui/checkbox';
+import { CodeEditor } from '../components/ui/code-editor';
+import { JSON_LANGUAGE } from '../components/ui/code-language';
 import { FieldError, Input } from '../components/ui/input';
 import { Row } from '../components/ui/row';
 import { SegmentedControl } from '../components/ui/segmented-control';
@@ -471,17 +473,17 @@ export function McpAddServerSheet({
                 ? 'A header value goes to the Keychain; so does an env value that looks like a key, or one written as {"secret": "…"}.'
                 : '{"secret": true} keeps the value the Keychain holds; write a new value to replace it.'
             }>
-            <Textarea
+            <CodeEditor
               id="mcp-server-json"
+              language={JSON_LANGUAGE}
               rows={14}
-              spellCheck={false}
-              className="font-mono text-[12px]"
               value={jsonText}
+              invalid={viewError !== null}
               placeholder={
                 '{\n  "url": "https://mcp.example.com/mcp",\n  "auth": "oauth"\n}'
               }
-              onChange={(event) => {
-                setJsonText(event.target.value);
+              onChange={(text) => {
+                setJsonText(text);
                 setViewError(null);
               }}
             />

@@ -39,6 +39,7 @@ import {
 import { type McpSignInClient, McpSignInPanel } from './mcp-sign-in-panel';
 import { StatusDot, type StatusTone } from './status-dot';
 import { Button } from './ui/button';
+import { Checkbox } from './ui/checkbox';
 import { Dialog } from './ui/dialog';
 import { Input } from './ui/input';
 import { RowText } from './ui/row';
@@ -71,7 +72,7 @@ const KEEP_ON_HINT =
 const GLOBAL_PLACE = 'global';
 
 const switchOffBlockVariants = cva(
-  'flex flex-col gap-[6px] rounded-lg border px-[10px] py-[7px] transition-colors duration-fast ease-standard',
+  'flex flex-col gap-[8px] rounded-lg border px-[12px] py-[10px] transition-colors duration-fast ease-standard',
   {
     variants: {
       on: {
@@ -800,50 +801,46 @@ function MigrationRow({
             data-slot="mcp-migration-switch-off"
             data-on={!plan.keepOn}
             className={switchOffBlockVariants({ on: !plan.keepOn })}>
-            <label className="flex min-w-0 items-center gap-[10px]">
-              <Switch
-                aria-label={SWITCH_OFF_HEAD}
-                checked={!plan.keepOn}
-                disabled={switchesLocked}
-                onCheckedChange={(on) => onKeepOn(!on)}
+            <div className="flex min-w-0 items-start gap-[8px]">
+              <TriangleAlert
+                aria-hidden="true"
+                className={cn(
+                  'mt-[2px] size-[14px] shrink-0 transition-colors duration-fast ease-standard',
+                  plan.keepOn ? 'text-hint' : 'text-attention',
+                )}
               />
-              <span className="flex min-w-0 flex-wrap items-baseline gap-x-[8px]">
-                <TriangleAlert
-                  aria-hidden="true"
-                  className={cn(
-                    'size-[14px] shrink-0 self-center transition-colors duration-fast ease-standard',
-                    plan.keepOn ? 'text-hint' : 'text-attention',
-                  )}
-                />
-                <span className="text-[13px] font-medium">
+              <span className="flex min-w-0 flex-1 flex-col gap-[2px]">
+                <span className="text-[13px] leading-[18px] font-medium">
                   {SWITCH_OFF_HEAD}
                 </span>
                 <span className="text-[12px] text-muted-foreground">
                   {plan.keepOn ? KEEP_ON_HINT : SWITCH_OFF_HINT}
                 </span>
               </span>
-            </label>
+              <Switch
+                aria-label={SWITCH_OFF_HEAD}
+                className="mt-[1px]"
+                checked={!plan.keepOn}
+                disabled={switchesLocked}
+                onCheckedChange={(on) => onKeepOn(!on)}
+              />
+            </div>
             {plan.keepOn ? null : (
-              <div className="flex flex-wrap items-center gap-x-[18px] gap-y-[6px] pl-[68px]">
-                {open.map((source) => {
-                  const label = labels.get(source.id) ?? profileName(source);
-                  return (
-                    <span
-                      key={source.id}
-                      className="inline-flex items-center gap-[8px] text-[12.5px] text-muted-foreground">
-                      <Switch
-                        aria-label={label}
-                        checked={
-                          !switchesLocked &&
-                          plan.ticked.some((ticked) => ticked.id === source.id)
-                        }
-                        disabled={switchesLocked}
-                        onCheckedChange={(ticked) => onTick(source.id, ticked)}
-                      />
-                      {label}
-                    </span>
-                  );
-                })}
+              <div
+                data-slot="mcp-migration-switch-off-clis"
+                className="flex flex-wrap items-center gap-x-[18px] gap-y-[6px] pl-[22px]">
+                {open.map((source) => (
+                  <Checkbox
+                    key={source.id}
+                    label={labels.get(source.id) ?? profileName(source)}
+                    checked={
+                      !switchesLocked &&
+                      plan.ticked.some((ticked) => ticked.id === source.id)
+                    }
+                    disabled={switchesLocked}
+                    onCheckedChange={(ticked) => onTick(source.id, ticked)}
+                  />
+                ))}
               </div>
             )}
           </div>

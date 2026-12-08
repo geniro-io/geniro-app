@@ -21,7 +21,7 @@ import {
   type TeamsClient,
 } from './cli-profile-dirs';
 import { McpAddServerSheet } from './mcp-add-server-sheet';
-import type { McpServerActions } from './mcp-server-card';
+import type { McpServerActions } from './mcp-registry-row';
 import { McpServerDetails } from './mcp-server-details';
 import { storesKeys } from './mcp-server-draft';
 import { needOf } from './mcp-server-needs';
@@ -722,7 +722,9 @@ export function McpRegistryOverlays({
           busyLabel="Deleting…"
           onCancel={overlays.cancelDelete}
           onConfirm={() => void overlays.confirmDelete()}>
-          Agents stop getting it through Geniro.
+          {deleting.scope === 'global'
+            ? 'Agents in every project stop getting it through Geniro.'
+            : 'Agents in its project stop getting it through Geniro.'}
         </ConfirmDialog>
       )}
     </>

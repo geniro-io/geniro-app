@@ -14,6 +14,7 @@ import {
   SEARCH_FROM,
   SLOW_TO_ANSWER_MS,
 } from './mcp-section';
+import { OFF_EVERYWHERE_HINT } from './mcp-server-labels';
 
 (
   globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
@@ -566,7 +567,7 @@ describe('McpSection — Geniro servers', () => {
     expect(onSetEnabled).toHaveBeenCalledWith(server.id, true);
   });
 
-  it('draws a Geniro server switched off for every agent with its switch off and locked', () => {
+  it('locks the switch of a Geniro server off for every agent only where the surface cannot turn it on', () => {
     const onSetEnabled = vi.fn();
     const server = aRegistryServer({
       id: 'global/stand-off',
@@ -588,9 +589,49 @@ describe('McpSection — Geniro servers', () => {
     )!;
     expect(sw.getAttribute('aria-checked')).toBe('false');
     expect(sw.disabled).toBe(true);
-    expect(sw.title).toContain('Settings → MCP servers');
+    expect(sw.title).toBe(OFF_EVERYWHERE_HINT);
     press(sw);
     expect(onSetEnabled).not.toHaveBeenCalled();
+  });
+
+  it('turns a Geniro server off for every agent on from a member window, after asking, and clears the member’s own switch', () => {
+    const onSetEnabled = vi.fn();
+    const onTurnOnEverywhere = vi.fn();
+    const server = aRegistryServer({
+      id: 'global/stand-off',
+      name: 'stand-off',
+      status: 'disabled',
+    });
+    const el = render({
+      listing: listing({ name: 'a' }),
+      loading: false,
+      registry: {
+        servers: [server],
+        disabled: [server.id],
+        warning: null,
+        onSetEnabled,
+        onTurnOnEverywhere,
+      },
+    });
+    const sw = el.querySelector<HTMLButtonElement>(
+      '[data-slot="mcp-geniro-row"][data-mcp-server="stand-off"] [role="switch"]',
+    )!;
+    expect(sw.disabled).toBe(false);
+    expect(sw.getAttribute('aria-checked')).toBe('false');
+
+    press(sw);
+    expect(onTurnOnEverywhere).not.toHaveBeenCalled();
+    expect(document.body.textContent).toContain(
+      'Turn stand-off on for every project?',
+    );
+    press(
+      [...document.querySelectorAll('button')].find(
+        (button) => button.textContent?.trim() === 'Turn on',
+      ),
+    );
+
+    expect(onTurnOnEverywhere).toHaveBeenCalledWith(server);
+    expect(onSetEnabled).toHaveBeenCalledWith(server.id, true);
   });
 
   it('draws a Geniro server’s tool count once, in its status word', () => {

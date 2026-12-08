@@ -354,6 +354,18 @@ function switchIn(scope: ParentNode, label: string): HTMLButtonElement {
   return found;
 }
 
+function cliBoxIn(scope: ParentNode, label: string): HTMLButtonElement {
+  const found = [
+    ...scope.querySelectorAll<HTMLButtonElement>(
+      '[data-slot="mcp-migration-switch-off-clis"] [role="checkbox"]',
+    ),
+  ].find((item) => item.textContent?.trim() === label);
+  if (found === undefined) {
+    throw new Error(`no checkbox ${label}`);
+  }
+  return found;
+}
+
 function checkboxNamed(scope: ParentNode, name: string): HTMLButtonElement {
   return switchIn(scope, 'Move ' + name);
 }
@@ -424,9 +436,9 @@ describe('McpMigrationDialog', () => {
 
     const row = rowOf('k-sentry');
     expect(
-      switchIn(row, 'claude · Personal').getAttribute('aria-checked'),
+      cliBoxIn(row, 'claude · Personal').getAttribute('aria-checked'),
     ).toBe('true');
-    expect(switchIn(row, 'claude · Work').getAttribute('aria-checked')).toBe(
+    expect(cliBoxIn(row, 'claude · Work').getAttribute('aria-checked')).toBe(
       'false',
     );
     expect(document.body.textContent).toContain(
@@ -550,7 +562,7 @@ describe('McpMigrationDialog', () => {
 
     const row = rowOf('k-stripe');
     expect(row.textContent).toContain('Already in Geniro');
-    expect(switchIn(row, 'claude · Work').getAttribute('aria-checked')).toBe(
+    expect(cliBoxIn(row, 'claude · Work').getAttribute('aria-checked')).toBe(
       'true',
     );
   });
@@ -568,8 +580,8 @@ describe('McpMigrationDialog', () => {
     ]);
 
     const row = rowOf('k-stdio');
-    expect(switchIn(row, 'claude')).toBeDefined();
-    expect(switchIn(row, 'cursor-agent')).toBeDefined();
+    expect(cliBoxIn(row, 'claude')).toBeDefined();
+    expect(cliBoxIn(row, 'cursor-agent')).toBeDefined();
   });
 
   it('tells two profiles of one CLI with the same name apart by their folders', async () => {
@@ -593,8 +605,8 @@ describe('McpMigrationDialog', () => {
     ]);
 
     const row = rowOf('k-twins');
-    expect(switchIn(row, 'claude · qa2 (.claude-qa2) · user')).toBeDefined();
-    expect(switchIn(row, 'claude · qa2 (.claude-qa2dup) · user')).toBeDefined();
+    expect(cliBoxIn(row, 'claude · qa2 (.claude-qa2) · user')).toBeDefined();
+    expect(cliBoxIn(row, 'claude · qa2 (.claude-qa2dup) · user')).toBeDefined();
   });
 
   it('leaves a further profile of a keyed server already in Geniro unticked and out of the count until it is ticked', async () => {
@@ -627,7 +639,7 @@ describe('McpMigrationDialog', () => {
     expect(buttonIn(document, 'Move 0 servers').disabled).toBe(true);
 
     await goTo('Global');
-    await press(switchIn(rowOf('k-key'), 'claude · qa2'));
+    await press(cliBoxIn(rowOf('k-key'), 'claude · qa2'));
     await goTo('Review');
     await press(buttonIn(document, 'Move 1 server'));
 
@@ -642,7 +654,7 @@ describe('McpMigrationDialog', () => {
   it('turns the switch-off off once its last CLI is switched off, and moves the server leaving its copies on', async () => {
     await renderDialog([SENTRY]);
 
-    await press(switchIn(rowOf('k-sentry'), 'claude · Personal'));
+    await press(cliBoxIn(rowOf('k-sentry'), 'claude · Personal'));
 
     const row = rowOf('k-sentry');
     expect(
@@ -674,10 +686,10 @@ describe('McpMigrationDialog', () => {
     const row = (): HTMLElement => rowOf('k-linear');
 
     await press(switchIn(row(), 'Turn off the CLI’s own copy'));
-    expect(() => switchIn(row(), 'claude')).toThrow('no switch claude');
+    expect(() => cliBoxIn(row(), 'claude')).toThrow('no checkbox claude');
 
     await press(switchIn(row(), 'Turn off the CLI’s own copy'));
-    expect(switchIn(row(), 'claude').getAttribute('aria-checked')).toBe('true');
+    expect(cliBoxIn(row(), 'claude').getAttribute('aria-checked')).toBe('true');
   });
 
   it('moves a global server into the project picked for it', async () => {
@@ -1230,7 +1242,7 @@ describe('McpMigrationDialog', () => {
   it('draws a row’s switch-off toggles disabled and off while the row is unticked, and restores their choice once it is ticked', async () => {
     await renderDialog([LINEAR]);
     const toggle = (): HTMLButtonElement =>
-      switchIn(rowOf('k-linear'), 'claude');
+      cliBoxIn(rowOf('k-linear'), 'claude');
 
     expect(toggle().disabled).toBe(false);
     expect(toggle().getAttribute('aria-checked')).toBe('true');
@@ -1364,7 +1376,7 @@ describe('McpMigrationDialog', () => {
 
     const row = rowOf('k-linear-plugin');
     expect(
-      switchIn(row, 'claude · Default · plugin · linear').getAttribute(
+      cliBoxIn(row, 'claude · Default · plugin · linear').getAttribute(
         'aria-checked',
       ),
     ).toBe('true');

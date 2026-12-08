@@ -1,0 +1,242 @@
+import { Pencil, Trash2 } from 'lucide-react';
+
+import { McpServerIcon } from './mcp-server-icon';
+import { McpStatusWord } from './mcp-status-word';
+import type { StatusTone } from './status-dot';
+import { Button } from './ui/button';
+import { Tag } from './ui/tag';
+import { cn } from './ui/utils';
+
+/** A row's press: what opens its details, and whether they are open in place. */
+export interface McpServerRowOpen {
+  title: string;
+  onPress: () => void;
+  /** Set where the details open under the row rather than in a panel. */
+  expanded?: boolean;
+}
+
+/** Edit and Delete, drawn as icon buttons; an absent one leaves its slot empty. */
+export interface McpServerRowEdits {
+  onEdit?: () => void;
+  editTitle?: string;
+  onDelete?: () => void;
+  deleteTitle?: string;
+}
+
+export interface McpServerRowProps {
+  slot: string;
+  name: string;
+  /** Where the server comes from: Global, This project, Geniro, the CLI. */
+  tag?: string | null;
+  /** The whole story behind the tag, read on hover; the tag itself by default. */
+  tagTitle?: string;
+  /** The second line of a regular row: its address, or why it waits on the user. */
+  line?: string | null;
+  lineBad?: boolean;
+  /** A server that is off here: its name reads quieter. */
+  dim?: boolean;
+  /** A server another of the same name replaces here. */
+  struck?: boolean;
+  tone: StatusTone | 'busy';
+  word: string;
+  /** The whole reason behind the state word, read on hover. */
+  stateTitle?: string;
+  open?: McpServerRowOpen;
+  /** The one action that moves a server that waits on the user. */
+  fix?: React.ReactNode;
+  /** Present where the surface edits servers at all, so every row keeps the same columns. */
+  edits?: McpServerRowEdits;
+  /** The switch, always last. */
+  control?: React.ReactNode;
+  density?: 'regular' | 'compact';
+  data?: Record<`data-${string}`, string>;
+  /** Drawn under the row: its details opened in place, or a sign-in under way. */
+  children?: React.ReactNode;
+}
+
+/**
+ * One MCP server, the same on every surface that lists them: its mark, name
+ * and where it comes from, a line under the name on a regular row, its one
+ * fix while it waits on the user, its state in a column of its own, Edit and
+ * Delete, and its switch last. A press on the name opens its details.
+ */
+export function McpServerRow({
+  slot,
+  name,
+  tag = null,
+  tagTitle,
+  line = null,
+  lineBad = false,
+  dim = false,
+  struck = false,
+  tone,
+  word,
+  stateTitle,
+  open,
+  fix,
+  edits,
+  control,
+  density = 'regular',
+  data,
+  children,
+}: McpServerRowProps): React.JSX.Element {
+  const compact = density === 'compact';
+  const lead = (
+    <>
+      <McpServerIcon name={name} size={compact ? 20 : 28} />
+      <span
+        className={cn(
+          'flex min-w-0 flex-1 flex-col',
+          compact ? 'gap-0' : 'gap-[2px]',
+        )}>
+        <span className="flex min-w-0 items-center gap-[8px]">
+          <span
+            title={name}
+            className={cn(
+              'min-w-[4ch] truncate',
+              compact ? 'text-[12.5px]' : 'text-[13px] font-medium',
+              (dim || struck) && 'text-muted-foreground',
+              struck && 'line-through',
+            )}>
+            {name}
+          </span>
+          {tag === null ? null : (
+            <Tag
+              variant="neutral"
+              title={tagTitle ?? (tag.length > 14 ? tag : undefined)}
+              data-slot="mcp-server-source"
+              className={cn(
+                compact
+                  ? 'max-w-[50%] min-w-0 shrink max-sm:hidden'
+                  : 'shrink-0',
+              )}>
+              <span className="min-w-0 truncate">{tag}</span>
+            </Tag>
+          )}
+        </span>
+        {compact || line === null || line === '' ? null : (
+          <span
+            data-slot="mcp-server-line"
+            title={line}
+            className={cn(
+              'truncate text-[12px] max-sm:hidden',
+              lineBad ? 'text-destructive' : 'text-muted-foreground',
+            )}>
+            {line}
+          </span>
+        )}
+        {compact ? null : (
+          <McpStatusWord tone={tone} word={word} className="sm:hidden" />
+        )}
+      </span>
+    </>
+  );
+  const leadClass = cn(
+    'flex min-w-0 flex-1 items-center text-left',
+    compact
+      ? 'gap-[8px] rounded-sm py-[4px] focus-outline-inset'
+      : '-my-[4px] gap-[12px] rounded-control py-[4px] focus-outline',
+  );
+  return (
+    <li
+      data-slot={slot}
+      data-mcp-server={name}
+      {...data}
+      className={cn(
+        'flex min-w-0 flex-col',
+        compact &&
+          'rounded-md transition-colors duration-fast ease-standard is-hover:bg-accent/40',
+      )}>
+      <div
+        className={cn(
+          'flex min-w-0 items-center',
+          compact
+            ? 'min-h-[36px] gap-[8px] px-[6px]'
+            : 'min-h-row gap-[12px] px-[14px] py-[8px] max-sm:min-h-[56px]',
+        )}>
+        {open === undefined ? (
+          <span className={leadClass}>{lead}</span>
+        ) : (
+          <button
+            type="button"
+            title={open.title}
+            aria-expanded={open.expanded}
+            onClick={open.onPress}
+            className={leadClass}>
+            {lead}
+          </button>
+        )}
+        {fix === undefined || fix === null ? null : (
+          <span
+            data-slot="mcp-row-fix"
+            className="flex shrink-0 items-center gap-[6px]">
+            {fix}
+          </span>
+        )}
+        <span
+          data-slot="mcp-row-state"
+          title={stateTitle ?? word}
+          className={cn(
+            'flex shrink-0 overflow-hidden',
+            compact
+              ? 'w-[104px] max-sm:w-auto max-sm:max-w-[96px]'
+              : 'w-[124px] max-sm:hidden',
+          )}>
+          <McpStatusWord
+            tone={tone}
+            word={word}
+            className={compact ? 'text-[11.5px]' : undefined}
+          />
+        </span>
+        {edits === undefined ? null : <RowEdits name={name} edits={edits} />}
+        <span
+          data-slot="mcp-row-control"
+          className={cn(
+            'flex shrink-0 items-center justify-end',
+            compact ? 'w-[28px]' : 'w-[28px] max-sm:w-[40px]',
+          )}>
+          {control}
+        </span>
+      </div>
+      {children}
+    </li>
+  );
+}
+
+function RowEdits({
+  name,
+  edits,
+}: {
+  name: string;
+  edits: McpServerRowEdits;
+}): React.JSX.Element {
+  return (
+    <span
+      data-slot="mcp-row-edits"
+      className="flex w-[58px] shrink-0 items-center justify-end gap-[2px] max-sm:hidden">
+      {edits.onEdit === undefined ? null : (
+        <Button
+          type="button"
+          variant="ghost"
+          size="icon"
+          aria-label={`Edit ${name}`}
+          title={edits.editTitle ?? `Edit ${name}`}
+          onClick={edits.onEdit}>
+          <Pencil aria-hidden="true" />
+        </Button>
+      )}
+      {edits.onDelete === undefined ? null : (
+        <Button
+          type="button"
+          variant="ghost"
+          size="icon"
+          aria-label={`Delete ${name}`}
+          title={edits.deleteTitle ?? `Delete ${name}`}
+          className="is-hover:text-destructive"
+          onClick={edits.onDelete}>
+          <Trash2 aria-hidden="true" />
+        </Button>
+      )}
+    </span>
+  );
+}

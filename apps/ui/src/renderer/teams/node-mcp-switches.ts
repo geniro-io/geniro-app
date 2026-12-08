@@ -144,6 +144,8 @@ export function memberRegistryOf({
     movedNames: new Set(copies.keys()),
     copies,
     onSetEnabled,
+    onTurnOnEverywhere:
+      onSetEnabled === undefined ? undefined : state.turnOnEverywhere,
     onSetCopy,
     copyScopeOf: (name) => copyScopeOfCliServer(name, connectorPrefix),
     onLinkCopy:
@@ -331,6 +333,8 @@ export const GROK_MOVED_TWICE_WARNING =
 export interface RegistryServers {
   servers: readonly McpRegistryServer[];
   unavailableReason: string | null;
+  /** Turns a server that is off for every agent on again; absent where the surface cannot. */
+  turnOnEverywhere?: (server: McpRegistryServer) => void;
 }
 
 /** Why a builder row offers no Approve. */

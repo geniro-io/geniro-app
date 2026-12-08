@@ -163,7 +163,7 @@ export function registryStatus(
 
 /** The line a switch carries while a server is off for every agent. */
 export const OFF_EVERYWHERE_HINT =
-  'Off for every agent; turn it on in Settings → MCP servers';
+  'Off for every agent; turning it on here turns it on everywhere';
 
 /** A server switched off for every agent, whichever project or member it is seen from. */
 export function isOffEverywhere(

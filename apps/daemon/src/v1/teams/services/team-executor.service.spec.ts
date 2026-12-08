@@ -16001,6 +16001,29 @@ describe('TeamExecutorService — code-mode sinks', () => {
     await drain();
   });
 
+  it("lends the member's policy for script calls beside geniro: its approval mode, its CLI and the run's folder", async () => {
+    const ctx = setup();
+    const run = await ctx.service.startRun({
+      slug: 'ask',
+      team: ASK_NODE,
+      cwd: dir,
+      prompt: 'go',
+    });
+    await drain();
+
+    const policy = ctx.codeModeSinks.sinkFor(run.id, 'a')!.policy('a');
+    expect(policy.mode).toBe('ask');
+    expect(policy.readOnly).toBe(false);
+    expect(policy.adapter.getConfig().kind).toBe('claude');
+    expect(policy.place).toEqual({
+      cwd: ctx.codeModeSinks.sinkFor(run.id, 'a')!.folder('a'),
+      configDir: null,
+    });
+    expect(policy.place?.cwd).toEqual(expect.any(String));
+    completeTurn(ctx.claude.starts[0]!, 'done');
+    await drain();
+  });
+
   it("an 'auto' member's sink runs delete_task without a card", async () => {
     const ctx = setup();
     const run = await ctx.service.startRun({

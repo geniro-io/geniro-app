@@ -113,6 +113,13 @@ export function ruleVerdict(
   if (rules.deny.some((rule) => matchesGenerously(rule, action))) {
     return 'deny';
   }
+  if (
+    action.class === 'command' &&
+    hidesCommands(action.command) &&
+    rules.deny.some((rule) => rule.kind === 'command')
+  ) {
+    return 'ask';
+  }
   if (rules.ask.some((rule) => matchesGenerously(rule, action))) {
     return 'ask';
   }
@@ -147,8 +154,8 @@ function matchesGenerously(
   action: ScriptAction,
 ): boolean {
   if (action.class === 'command' && rule.kind === 'command') {
-    return [action.command, ...simpleCommandsOf(action.command)].some(
-      (command) => commandMatches(rule, command),
+    return simpleCommandsOf(action.command).some((command) =>
+      commandMatches(rule, command),
     );
   }
   return matches(rule, action);
@@ -223,30 +230,60 @@ function readMatches(
   return matcher.ignores(posix) || matcher.ignores(`${posix}/`);
 }
 
-/** Characters that make one line several commands, a redirection or a substitution. */
-const SHELL_OPERATORS = /[;&|`<>\n]|\$\(/;
+/** Characters that make one line several commands or a redirection, read outside quotes. */
+const SHELL_OPERATORS = /[;&|<>\n]/;
+
+/**
+ * What expands or escapes even inside double quotes — a substitution, an
+ * expansion, a backslash — so a line holding one is never read as plain.
+ */
+const SHELL_EXPANSIONS = /`|\$[({]|[<>]\(|\\/;
+
+/** Commands a line can hide another command inside, run by name. */
+const COMMAND_RUNNERS =
+  /(^|[\s;&|(])(eval|exec|xargs|(?:ba|z|da|k)?sh\s+-c|source|\.)(\s|$)/;
 
 /** Whether a command line is more than one plain command. */
 export function hasShellOperators(command: string): boolean {
-  return SHELL_OPERATORS.test(unquoted(command));
+  return (
+    SHELL_EXPANSIONS.test(command) || SHELL_OPERATORS.test(unquoted(command))
+  );
 }
 
-/** Each command of a compound line, split on its operators, quoting kept. */
+/**
+ * Whether a line can run a command no rule can read off it: a substitution,
+ * or a command run by another (`eval`, `sh -c`, `xargs`).
+ */
+function hidesCommands(command: string): boolean {
+  return (
+    /`|\$\(|[<>]\(/.test(command) || COMMAND_RUNNERS.test(unquoted(command))
+  );
+}
+
+/** Each command of a compound line, split on its operators, and the commands inside its substitutions. */
 export function simpleCommandsOf(command: string): string[] {
-  return command
-    .split(/;|&&|\|\||\||&|\n/)
+  const inner = [...command.matchAll(/\$\(([^()]*)\)|`([^`]*)`/g)].map(
+    (match) => match[1] ?? match[2] ?? '',
+  );
+  return [command, ...inner]
+    .flatMap((line) => line.split(/;|&&|\|\||\||&|\n/))
     .map((part) =>
       part
         .trim()
         .replace(/^[({]\s*/, '')
-        .replace(/\s*[)}]$/, ''),
+        .replace(/\s*[)}]$/, '')
+        .replace(/^(?:\w+=\S*\s+)+/, ''),
     )
     .filter((part) => part !== '');
 }
 
-/** The line with every quoted string emptied, so an operator inside one is not read as one. */
-function unquoted(command: string): string {
-  return command.replace(/'[^']*'|"(?:[^"\\]|\\.)*"/g, "''");
+/**
+ * The line with every quoted string emptied, so an operator inside one is
+ * not read as one. Only for a line with no backslash: an escaped quote would
+ * end a quoted string early.
+ */
+export function unquoted(command: string): string {
+  return command.replace(/'[^']*'|"[^"]*"/g, "''");
 }
 
 /**

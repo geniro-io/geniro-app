@@ -8,6 +8,7 @@ import { ProcessRegistry } from '../../../agents/services/process-registry';
 import { currentRunOwner } from '../../../agents/services/run-process-attribution.service';
 import { runManagedCommand } from '../../../agents/utils/managed-command';
 import { runTagEnv } from '../../../agents/utils/run-process-scan';
+import { unquoted } from '../../../agents/utils/script-action-policy';
 import { askedPath, readablePath } from '../files/readable-path';
 import {
   type PreparedScriptCall,
@@ -39,11 +40,6 @@ function commandArg(value: unknown): string {
     throw new ScriptCapabilityError('sh.run refuses a command holding a NUL');
   }
   return value;
-}
-
-/** The command line with every quoted string emptied, so an `&` inside one is text. */
-function unquoted(command: string): string {
-  return command.replace(/'[^']*'|"(?:[^"\\]|\\.)*"/g, "''");
 }
 
 /** Whether a command sends work to the background, which outlives a one-shot run. */
@@ -164,7 +160,7 @@ export class ShellCapability implements ScriptCapability {
               env: runTagEnv(scope.runId, currentRunOwner()),
               signal: scope.signal,
               endGroupOnExit: true,
-              maxOutputChars: SHELL_OUTPUT_CHARS,
+              maxOutputChars: SHELL_OUTPUT_CHARS + 1,
             });
             if (result.spawnError !== undefined) {
               throw new ScriptCapabilityError(

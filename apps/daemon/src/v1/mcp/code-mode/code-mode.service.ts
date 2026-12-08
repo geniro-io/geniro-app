@@ -321,9 +321,7 @@ export class CodeModeService {
         charge: readBudget(),
         runId: context.runId,
         readDenied: async () => {
-          const read = await readRules().catch((err: unknown) => {
-            throw new ScriptCapabilityError(unreadableRulesText(err));
-          });
+          const read = await readRules().catch(() => null);
           return (path) => readDenied(read, path);
         },
       },
@@ -705,7 +703,10 @@ export class CodeModeService {
     try {
       rules = await script.rules();
     } catch (err) {
-      return { kind: 'deny', reason: unreadableRulesText(err) };
+      if (action.class !== 'read') {
+        return { kind: 'deny', reason: unreadableRulesText(err) };
+      }
+      rules = null;
     }
     const decide = (hook: ScriptHookVerdict): ScriptVerdict =>
       decideScriptAction({

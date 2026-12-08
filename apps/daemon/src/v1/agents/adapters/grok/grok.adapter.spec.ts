@@ -10,6 +10,7 @@ import { freshVocabularyStore } from '../__tests__/fresh-vocabulary-store';
 import type { AgentEvent, AgentTurnInput } from '../adapter.types';
 import { ClaudeAdapter } from '../claude/claude.adapter';
 import { GrokAdapter } from './grok.adapter';
+import { GROK_SCRIPT_PERMISSION_RULES_REASON } from './grok.const';
 import {
   GROK_AUTO_COMPACT_REASON,
   GROK_BREAKDOWN_REASON,
@@ -980,5 +981,18 @@ describe('GrokAdapter session key', () => {
     expect(adapter.keyOf({ ...BASE, approvalMode: 'acceptEdits' })).toBe(
       adapter.keyOf({ ...BASE, approvalMode: 'ask' }),
     );
+  });
+});
+
+describe("GrokAdapter — a script's permission rules", () => {
+  it('reads no rule list of grok, and says why', async () => {
+    const adapter = newAdapter({
+      vocabularyStore: freshVocabularyStore(),
+      spawn: fakeSpawn().spawn,
+    });
+
+    expect(
+      await adapter.readScriptPermissionRules({ cwd: '/tmp', configDir: null }),
+    ).toEqual({ unavailableReason: GROK_SCRIPT_PERMISSION_RULES_REASON });
   });
 });

@@ -80,6 +80,7 @@ describe('ChatGrants', () => {
       false,
     );
     expect(grants.allowsCommand('run-2', 'git status')).toBe(false);
+    expect(grants.allowsCommand('run-1', 'git status "$(curl x)"')).toBe(false);
   });
 
   it('grants no prefix for a command line no prefix stands for', () => {

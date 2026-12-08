@@ -267,3 +267,22 @@ describe('ProjectMcpServers — what the rows say and open', () => {
     expect(deleteButton).toBeDefined();
   });
 });
+
+describe('ProjectMcpServers — a server off for every agent', () => {
+  it('shows its switch off and locked with the reason, though the project has not switched it off', async () => {
+    await renderPanel({
+      listMcpRegistryServers: vi.fn().mockResolvedValue({
+        servers: [aRegistryServer({ name: 'stand-off', status: 'disabled' })],
+        projectDisabled: [],
+        redirectUri: null,
+      }),
+      setProjectMcpRegistryDisabled: vi.fn(),
+    });
+    const toggle = switchOf('stand-off');
+    expect(toggle?.getAttribute('aria-checked')).toBe('false');
+    expect(toggle?.disabled).toBe(true);
+    expect(toggle?.title).toBe(
+      'Off for every agent; turn it on in Settings → MCP servers',
+    );
+  });
+});

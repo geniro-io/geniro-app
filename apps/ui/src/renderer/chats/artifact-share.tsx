@@ -95,18 +95,47 @@ export function ArtifactShareButton({
         onClick={() => setOpen((value) => !value)}>
         <Link2 className="size-3" />
       </Button>
-      <Popover
+      <ArtifactSharePopover
+        artifact={artifact}
         open={open}
-        onClose={() => setOpen(false)}
         triggerRef={triggerRef}
-        anchor="viewport"
-        side="bottom"
-        align="end"
-        label={`Share ${artifact.title}`}
-        className="w-80 p-3">
-        {open && <SharePanel artifact={artifact} sharing={sharing} />}
-      </Popover>
+        onClose={() => setOpen(false)}
+      />
     </span>
+  );
+}
+
+/**
+ * The share panel, anchored to the control that opened it: the icon's own on a
+ * desktop, the page's ⋯ menu on a phone, where the icon is not drawn.
+ */
+export function ArtifactSharePopover({
+  artifact,
+  open,
+  triggerRef,
+  onClose,
+}: {
+  artifact: PublishedArtifact;
+  open: boolean;
+  triggerRef: React.RefObject<HTMLElement | null>;
+  onClose: () => void;
+}): React.JSX.Element | null {
+  const sharing = useContext(ArtifactShareContext);
+  if (sharing === null) {
+    return null;
+  }
+  return (
+    <Popover
+      open={open}
+      onClose={onClose}
+      triggerRef={triggerRef}
+      anchor="viewport"
+      side="bottom"
+      align="end"
+      label={`Share ${artifact.title}`}
+      className="w-80 p-3">
+      {open && <SharePanel artifact={artifact} sharing={sharing} />}
+    </Popover>
   );
 }
 

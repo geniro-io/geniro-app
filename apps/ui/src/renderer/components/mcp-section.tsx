@@ -21,7 +21,11 @@ import type {
 import { HelpHint } from './help-hint';
 import { type AddPluginServer, McpPluginList } from './mcp-plugin-list';
 import { McpServerIcon } from './mcp-server-icon';
-import { registryStatus } from './mcp-server-labels';
+import {
+  isOffEverywhere,
+  OFF_EVERYWHERE_HINT,
+  registryStatus,
+} from './mcp-server-labels';
 import { type QuickFilter, QuickFilters } from './quick-filters';
 import { SearchField, useSearchQuery } from './search-panel';
 import { StatusDot, type StatusTone } from './status-dot';
@@ -702,7 +706,7 @@ function GeniroRow({
   onSetEnabled?: (id: string, enabled: boolean) => void;
 }): React.JSX.Element {
   const status = registryStatus(server);
-  const offEverywhere = server.status === 'disabled';
+  const offEverywhere = isOffEverywhere(server);
   return (
     <li
       data-slot="mcp-geniro-row"
@@ -730,11 +734,7 @@ function GeniroRow({
           checked={switchedOn}
           size="sm"
           disabled={offEverywhere}
-          title={
-            offEverywhere
-              ? 'Off for every agent; turn it on in Settings → MCP servers'
-              : undefined
-          }
+          title={offEverywhere ? OFF_EVERYWHERE_HINT : undefined}
           onCheckedChange={(next) => onSetEnabled(server.id, next)}
         />
       )}

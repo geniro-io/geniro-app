@@ -211,9 +211,7 @@ describe('memberHealthOf — MCP', () => {
       ),
     );
 
-    expect(health.problems.map((entry) => entry.server)).toEqual([
-      'waiting',
-    ]);
+    expect(health.problems.map((entry) => entry.server)).toEqual(['waiting']);
   });
 
   it('names a Geniro server that does not work, and a server the agent gets twice', () => {

@@ -229,8 +229,16 @@ describe('McpSection — the summary', () => {
       loading: false,
       registry: {
         servers: [
-          aRegistryServer({ id: 'global/a', name: 'a', status: 'needs_sign_in' }),
-          aRegistryServer({ id: 'global/b', name: 'b', status: 'not_approved' }),
+          aRegistryServer({
+            id: 'global/a',
+            name: 'a',
+            status: 'needs_sign_in',
+          }),
+          aRegistryServer({
+            id: 'global/b',
+            name: 'b',
+            status: 'not_approved',
+          }),
           aRegistryServer({ id: 'global/c', name: 'c', status: 'disabled' }),
         ],
         disabled: [],

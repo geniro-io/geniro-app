@@ -4,8 +4,8 @@ import { join } from 'node:path';
 
 import { afterAll, describe, expect, it } from 'vitest';
 
+import { ChatGrants } from '../../agents/services/chat-grants';
 import { GeniroToolsModeService } from '../../agents/services/geniro-tools-mode.service';
-import { McpGatewayGrants } from '../../agents/services/mcp-gateway-grants';
 import type { McpGatewayService } from '../../mcp-registry/services/mcp-gateway.service';
 import {
   FakeMcpGateway,
@@ -55,7 +55,7 @@ function linearBuild(received: ReceivedCall[] = []) {
   const gateway = new FakeMcpGateway(
     new Map([['linear', () => trackerServer(received)]]),
   );
-  const grants = new McpGatewayGrants();
+  const grants = new ChatGrants();
   const built = buildExecuteServer(sandbox, modes, [], {
     service: gateway as unknown as McpGatewayService,
     grants,
@@ -64,7 +64,7 @@ function linearBuild(received: ReceivedCall[] = []) {
 }
 
 /** The verdict a run's own grants give, else a card (null). */
-function askUnlessGranted(grants: McpGatewayGrants) {
+function askUnlessGranted(grants: ChatGrants) {
   return (name: string): boolean | null =>
     grants.allows(RUN_ID, name) ? true : null;
 }

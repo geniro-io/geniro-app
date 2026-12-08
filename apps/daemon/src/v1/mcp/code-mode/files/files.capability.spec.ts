@@ -83,12 +83,14 @@ async function harness(
   const root = await makeDir('files-capability-');
   await writeTree(root, { ...TREE, ...extra });
   const modes = new GeniroToolsModeService();
-  modes.set('code', { files: true });
+  modes.set('code', { files: true, shell: false });
   const charge = vi.fn<(bytes: number) => void>();
   const scope: ScriptCallScope = {
     roots: () => Promise.resolve([root]),
     signal: new AbortController().signal,
     charge,
+    runId: 'run-1',
+    readDenied: () => Promise.resolve(() => false),
   };
   return {
     capability: new FilesCapability(modes, new ProcessRegistry()),

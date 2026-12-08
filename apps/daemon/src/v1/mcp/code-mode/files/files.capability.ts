@@ -245,8 +245,14 @@ export class FilesCapability implements ScriptCapability {
               ...(limit === undefined ? {} : { limit }),
             },
           },
+          action: { class: 'read', path: askedPath(path, folder) },
           run: async (scope) => {
             const real = await readablePath(path, await scope.roots());
+            if ((await scope.readDenied())(real)) {
+              throw new ScriptCapabilityError(
+                `${path} is denied by your CLI's permission rules`,
+              );
+            }
             if ((await stat(real)).isDirectory()) {
               throw new ScriptCapabilityError(
                 `${path} is a folder; fs.list reads a folder`,
@@ -288,9 +294,13 @@ export class FilesCapability implements ScriptCapability {
         const path = args[0] === undefined ? '.' : pathArg('list', args[0]);
         return {
           row: { name: 'LS', input: { path: askedPath(path, folder) } },
+          action: { class: 'read', path: askedPath(path, folder) },
           run: async (scope) => {
             const real = await folderOf(path, scope, 'list');
-            const all = await readdir(real, { withFileTypes: true });
+            const denied = await scope.readDenied();
+            const all = (await readdir(real, { withFileTypes: true })).filter(
+              (entry) => !denied(join(real, entry.name)),
+            );
             all.sort((a, b) =>
               a.name < b.name ? -1 : a.name > b.name ? 1 : 0,
             );
@@ -341,11 +351,13 @@ export class FilesCapability implements ScriptCapability {
             name: 'Glob',
             input: { pattern, path: askedPath(cwd, folder) },
           },
+          action: { class: 'read', path: askedPath(cwd, folder) },
           run: async (scope) => {
             const base = await folderOf(cwd, scope, 'glob');
+            const denied = await scope.readDenied();
             const listing = await listFiles(base, await this.searchRun(scope));
-            const matching = listing.files.filter((file) =>
-              globMatches(file, pattern),
+            const matching = listing.files.filter(
+              (file) => globMatches(file, pattern) && !denied(join(base, file)),
             );
             return charged(scope, {
               cwd: base,
@@ -399,9 +411,16 @@ export class FilesCapability implements ScriptCapability {
               head_limit: maxResults,
             },
           },
+          action: { class: 'read', path: askedPath(path, folder) },
           run: async (scope) => {
             const real = await readablePath(path, await scope.roots());
+            const denied = await scope.readDenied();
             if ((await stat(real)).isFile()) {
+              if (denied(real)) {
+                throw new ScriptCapabilityError(
+                  `${path} is denied by your CLI's permission rules`,
+                );
+              }
               const found = await grepFile(real, basename(real), query);
               return charged(scope, { path: dirname(real), ...found });
             }
@@ -410,7 +429,13 @@ export class FilesCapability implements ScriptCapability {
               query,
               await this.searchRun(scope),
             );
-            return charged(scope, { path: real, ...found });
+            return charged(scope, {
+              path: real,
+              ...found,
+              matches: found.matches.filter(
+                (match) => !denied(join(real, match.file)),
+              ),
+            });
           },
         };
       },

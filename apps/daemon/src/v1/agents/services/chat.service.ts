@@ -311,8 +311,13 @@ import {
   type BrowserSink,
 } from './browser.broker';
 import { ChartBroker } from './chart.broker';
+import { ChatGrants } from './chat-grants';
 import { CliSessionsService } from './cli-sessions.service';
-import { CodeModeBroker, type CodeModeSink } from './code-mode.broker';
+import {
+  CodeModeBroker,
+  type CodeModeCallerPolicy,
+  type CodeModeSink,
+} from './code-mode.broker';
 import { CommandCenterBroker } from './command-center.broker';
 import {
   chatWakeOwner,
@@ -331,7 +336,6 @@ import { HostWakeBus, lateResultRow, lateResultWake } from './host-wake.bus';
 import { ItemCallIndexService } from './item-call-index.service';
 import { ItemSeqAllocator } from './item-seq.allocator';
 import { McpGatewayDirectory } from './mcp-gateway-directory';
-import { McpGatewayGrants } from './mcp-gateway-grants';
 import { McpHarvestStore } from './mcp-harvest.store';
 import { MessageSendService } from './message-send.service';
 import { MetricsBroker } from './metrics.broker';
@@ -1039,7 +1043,7 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
     /** The registry servers a turn gets. Optional for the positional specs. */
     @Optional() private readonly mcpGateway?: McpGatewayDirectory,
     /** "Allow in this chat" for gateway calls. Optional for the positional specs. */
-    @Optional() private readonly mcpGrants?: McpGatewayGrants,
+    @Optional() private readonly mcpGrants?: ChatGrants,
     /** Where a late script result wakes the agent. Optional for the positional specs. */
     @Optional() private readonly hostWakes?: HostWakeBus,
   ) {}
@@ -8037,16 +8041,27 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
           ? this.codeModeSinks.register(
               runId,
               SINGLE_AGENT_NODE,
-              this.codeModeSinkOf(runId, adapter, cwd, (toolName, input) =>
-                autoApproves(
-                  toolName,
-                  this.runPosture.get(runId) ?? approvalMode,
-                  input,
-                )
-                  ? true
-                  : runsReadOnly(run)
-                    ? false
-                    : null,
+              this.codeModeSinkOf(
+                runId,
+                adapter,
+                cwd,
+                (toolName, input) =>
+                  autoApproves(
+                    toolName,
+                    this.runPosture.get(runId) ?? approvalMode,
+                    input,
+                  )
+                    ? true
+                    : runsReadOnly(run)
+                      ? false
+                      : null,
+                () => ({
+                  mode: this.runPosture.get(runId) ?? approvalMode,
+                  readOnly: runsReadOnly(run),
+                  adapter,
+                  place:
+                    cwd === null ? null : { cwd, configDir: configDir ?? null },
+                }),
               ),
             )
           : null;
@@ -9776,6 +9791,7 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
     adapter: AgentAdapter,
     cwd: string | null,
     decide: (toolName: string, input: unknown) => boolean | null,
+    policy: () => CodeModeCallerPolicy,
   ): CodeModeSink {
     return {
       toolCallDeadlineMs: () => adapter.getConfig().mcp.toolCallDeadlineMs,
@@ -9845,6 +9861,7 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
         }
       },
       folder: () => cwd,
+      policy,
     };
   }
 

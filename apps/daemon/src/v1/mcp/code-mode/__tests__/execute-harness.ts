@@ -1,15 +1,21 @@
 import { vi } from 'vitest';
 
 import type { RuntimeInfo } from '../../../../auth/runtime';
+import type {
+  ScriptPermissionRules,
+  ScriptShellHook,
+} from '../../../agents/adapters/adapter.types';
+import type { AgentAdapter } from '../../../agents/adapters/agent-adapter';
+import type { ChatApprovalMode } from '../../../agents/chat.types';
 import { AgentEventBus } from '../../../agents/services/agent-events.bus';
 import { ApprovalRegistry } from '../../../agents/services/approval-registry';
+import type { ChatGrants } from '../../../agents/services/chat-grants';
 import {
   CodeModeBroker,
   type CodeModeSink,
 } from '../../../agents/services/code-mode.broker';
 import type { GeniroToolsModeService } from '../../../agents/services/geniro-tools-mode.service';
 import { HostToolResultLedger } from '../../../agents/services/host-tool-result.ledger';
-import type { McpGatewayGrants } from '../../../agents/services/mcp-gateway-grants';
 import { ProcessRegistry } from '../../../agents/services/process-registry';
 import type { RunNamedPathsService } from '../../../agents/services/run-named-paths.service';
 import type { McpGatewayService } from '../../../mcp-registry/services/mcp-gateway.service';
@@ -26,6 +32,7 @@ import { CodeModeService, type ExecuteAnswer } from '../code-mode.service';
 import { FilesCapability } from '../files/files.capability';
 import { McpCapability } from '../mcp/mcp.capability';
 import type { ScriptSandbox } from '../script-sandbox';
+import { ShellCapability } from '../shell/shell.capability';
 
 export const RUN_ID = '7f3a9c2e-4b1d-4e8a-9c3f-1a2b3c4d5e6f';
 export const MEMBER_ID = 'agent';
@@ -175,11 +182,12 @@ export function buildExecuteServer(
   sandbox: ScriptSandbox,
   modes: GeniroToolsModeService,
   extra: readonly BaseMcpTool[] = [],
-  gateway?: { service: McpGatewayService; grants: McpGatewayGrants },
+  gateway?: { service: McpGatewayService; grants: ChatGrants },
 ) {
   const approvals = new ApprovalRegistry();
   const bus = new AgentEventBus();
   const codeMode = new CodeModeBroker();
+  const processes = new ProcessRegistry();
   const scripts = new CodeModeService(
     sandbox,
     codeMode,
@@ -187,8 +195,10 @@ export function buildExecuteServer(
     NO_TOOL_FLAGS,
     bus,
     NAMES_EVERY_PATH,
-    new FilesCapability(modes, new ProcessRegistry()),
+    new FilesCapability(modes, processes),
     gateway === undefined ? noMcpServers() : new McpCapability(gateway.service),
+    new ShellCapability(modes, processes),
+    processes,
     gateway?.grants,
   );
   const listed: BaseMcpTool[] = [...FAKE_TOOLS, ...extra];
@@ -212,6 +222,30 @@ export interface SinkOptions {
   toolOutputLimitChars?: number;
   toolCallDeadlineMs?: number;
   folder?: string | null;
+  /** The run's approval mode for calls beside `geniro`; `ask` when not given. */
+  mode?: ChatApprovalMode;
+  readOnly?: boolean;
+  /** The CLI's own permission rules; none when not given. A function that throws stands for an unreadable file. */
+  rules?: ScriptPermissionRules | (() => ScriptPermissionRules);
+  /** The hooks the CLI runs before a command; none when not given. */
+  hooks?: ScriptShellHook[];
+  /** Why the CLI refuses a script's command in this mode (codex outside auto). */
+  shellRefusal?: string;
+}
+
+/** A CLI as the policy reads it: its rules, its hooks, its word on commands. */
+export function policyAdapter(options: SinkOptions): AgentAdapter {
+  return {
+    readScriptPermissionRules: () => {
+      const rules =
+        typeof options.rules === 'function' ? options.rules() : options.rules;
+      return Promise.resolve(
+        rules === undefined ? { unavailableReason: 'none kept' } : { rules },
+      );
+    },
+    readScriptShellHooks: () => Promise.resolve(options.hooks ?? []),
+    scriptShellRefusal: () => options.shellRefusal ?? null,
+  } as unknown as AgentAdapter;
 }
 
 /** The turn's side of a script: the run's rule, a row recorder and the turn's folder. */
@@ -237,6 +271,15 @@ export function lendSink(codeMode: CodeModeBroker, options: SinkOptions = {}) {
     openExecuteCall,
     deliverLater,
     folder: () => options.folder ?? null,
+    policy: () => ({
+      mode: options.mode ?? 'ask',
+      readOnly: options.readOnly ?? false,
+      adapter: policyAdapter(options),
+      place:
+        options.folder === undefined || options.folder === null
+          ? null
+          : { cwd: options.folder, configDir: null },
+    }),
   };
   codeMode.register(RUN_ID, MEMBER_ID, sink);
   return { rows, deliverLater, openExecuteCall };

@@ -164,7 +164,7 @@ import { HostWakeBus } from './host-wake.bus';
 import { HostWakeChatDelivery } from './host-wake-chat-delivery.service';
 import { ItemSeqAllocator } from './item-seq.allocator';
 import { McpGatewayDirectory } from './mcp-gateway-directory';
-import { McpGatewayGrants } from './mcp-gateway-grants';
+import { ChatGrants } from './chat-grants';
 import type { McpHarvestStore } from './mcp-harvest.store';
 import { MessageSendService } from './message-send.service';
 import { MetricsBroker } from './metrics.broker';
@@ -1323,7 +1323,7 @@ function setup(
     codeModeSinks?: CodeModeBroker;
     geniroToolsMode?: GeniroToolsModeService;
     mcpGateway?: McpGatewayDirectory;
-    mcpGrants?: McpGatewayGrants;
+    mcpGrants?: ChatGrants;
     /** How long cards held a chat's CLI-timed turns, when a case drives it. */
     heldWork?: Pick<HeldWorkService, 'catchUpRun'>;
   } = {},
@@ -13781,7 +13781,7 @@ describe('ChatService — approval modes (parity M1)', () => {
 
   it('answers a gateway call the user allowed for this chat with a one-time allow, then asks no more', async () => {
     const { service, claude, approvals, itemDao } = setup({
-      mcpGrants: new McpGatewayGrants(),
+      mcpGrants: new ChatGrants(),
     });
     const run = await service.createChat({
       agentKind: 'claude',

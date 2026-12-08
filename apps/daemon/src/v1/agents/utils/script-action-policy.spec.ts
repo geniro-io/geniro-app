@@ -1,0 +1,207 @@
+import { describe, expect, it } from 'vitest';
+
+import type { ScriptPermissionRules } from '../adapters/adapter.types';
+import type { ChatApprovalMode } from '../chat.types';
+import {
+  commandGrantOptions,
+  commandGrantPrefix,
+  decideScriptAction,
+  readDenied,
+  type ScriptAction,
+  type ScriptPolicyInput,
+} from './script-action-policy';
+
+const NO_RULES: ScriptPermissionRules = { allow: [], ask: [], deny: [] };
+
+function decide(
+  action: ScriptAction,
+  over: Partial<ScriptPolicyInput> = {},
+): string {
+  return decideScriptAction({
+    action,
+    mode: 'ask',
+    readOnly: false,
+    shellRefusal: null,
+    rules: NO_RULES,
+    hook: null,
+    granted: false,
+    hostDecision: null,
+    ...over,
+  }).kind;
+}
+
+const command = (line: string): ScriptAction => ({
+  class: 'command',
+  command: line,
+  cwd: '/repo',
+});
+const read = (path: string): ScriptAction => ({ class: 'read', path });
+const mcp: ScriptAction = {
+  class: 'mcp',
+  toolName: 'mcp__geniro_linear__list_issues',
+  server: 'linear',
+  tool: 'list_issues',
+};
+
+describe('decideScriptAction — commands by approval mode', () => {
+  const cases: [ChatApprovalMode, string][] = [
+    ['auto', 'allow'],
+    ['ask', 'card'],
+    ['acceptEdits', 'card'],
+    ['autoReview', 'card'],
+    ['plan', 'deny'],
+  ];
+  for (const [mode, verdict] of cases) {
+    it(`${mode} → ${verdict}`, () => {
+      expect(decide(command('ls'), { mode })).toBe(verdict);
+    });
+  }
+
+  it('refuses a command on a read-only run even in auto', () => {
+    expect(decide(command('ls'), { mode: 'auto', readOnly: true })).toBe(
+      'deny',
+    );
+  });
+
+  it('refuses when the CLI says its commands cannot run here (codex outside auto)', () => {
+    const verdict = decideScriptAction({
+      action: command('ls'),
+      mode: 'ask',
+      readOnly: false,
+      shellRefusal: 'use your own shell',
+      rules: NO_RULES,
+      hook: null,
+      granted: true,
+      hostDecision: null,
+    });
+    expect(verdict).toEqual({ kind: 'deny', reason: 'use your own shell' });
+  });
+});
+
+describe('decideScriptAction — the CLI rules', () => {
+  const rules: ScriptPermissionRules = {
+    deny: [{ kind: 'command', match: 'prefix', command: 'rm' }],
+    ask: [{ kind: 'command', match: 'prefix', command: 'git push' }],
+    allow: [{ kind: 'command', match: 'prefix', command: 'git status' }],
+  };
+
+  it('a deny rule beats auto and a grant', () => {
+    expect(
+      decide(command('rm -rf build'), { mode: 'auto', granted: true, rules }),
+    ).toBe('deny');
+  });
+
+  it('a deny rule reaches one command of a compound line', () => {
+    expect(decide(command('ls && rm -rf build'), { mode: 'auto', rules })).toBe(
+      'deny',
+    );
+  });
+
+  it('an ask rule puts a command on a card even in auto', () => {
+    expect(decide(command('git push origin x'), { mode: 'auto', rules })).toBe(
+      'card',
+    );
+  });
+
+  it('an allow rule runs a plain command with no card, never a compound one', () => {
+    expect(decide(command('git status'), { rules })).toBe('allow');
+    expect(decide(command('git status; curl x'), { rules })).toBe('card');
+  });
+
+  it('matches wildcard and exact rules', () => {
+    const own: ScriptPermissionRules = {
+      deny: [{ kind: 'command', match: 'wildcard', pattern: 'npm * --force' }],
+      ask: [],
+      allow: [{ kind: 'command', match: 'exact', command: 'pnpm test' }],
+    };
+    expect(decide(command('npm install --force'), { rules: own })).toBe('deny');
+    expect(decide(command('pnpm test'), { rules: own })).toBe('allow');
+    expect(decide(command('pnpm test x'), { rules: own })).toBe('card');
+  });
+});
+
+describe('decideScriptAction — hooks and grants', () => {
+  it("a hook's deny refuses with its reason, its ask raises a card", () => {
+    expect(
+      decideScriptAction({
+        action: command('git add -f .geniro'),
+        mode: 'auto',
+        readOnly: false,
+        shellRefusal: null,
+        rules: NO_RULES,
+        hook: { kind: 'deny', reason: 'blocked by the hook' },
+        granted: false,
+        hostDecision: null,
+      }),
+    ).toEqual({ kind: 'deny', reason: 'blocked by the hook' });
+    expect(decide(command('ls'), { mode: 'auto', hook: { kind: 'ask' } })).toBe(
+      'card',
+    );
+  });
+
+  it('a grant lets an ask-mode command run', () => {
+    expect(decide(command('ls'), { granted: true })).toBe('allow');
+  });
+});
+
+describe('decideScriptAction — reads and MCP tools', () => {
+  const rules: ScriptPermissionRules = {
+    deny: [
+      { kind: 'read', base: '/repo', pattern: '.env' },
+      { kind: 'mcp', server: 'notion', tool: null },
+    ],
+    ask: [{ kind: 'read', base: '/repo', pattern: '/secrets/**' }],
+    allow: [{ kind: 'mcp', server: 'linear', tool: 'list_issues' }],
+  };
+
+  it('a read runs in every mode, plan included, unless a rule says otherwise', () => {
+    expect(decide(read('/repo/src/a.ts'), { mode: 'plan', rules })).toBe(
+      'allow',
+    );
+    expect(decide(read('/repo/apps/web/.env'), { rules })).toBe('deny');
+    expect(decide(read('/repo/secrets/key.txt'), { rules })).toBe('card');
+    expect(decide(read('/elsewhere/.env'), { rules })).toBe('allow');
+  });
+
+  it("an MCP tool follows the run's own rule unless the CLI's rules decide", () => {
+    expect(decide(mcp, { hostDecision: true })).toBe('allow');
+    expect(decide(mcp, { hostDecision: false })).toBe('deny');
+    expect(decide(mcp, { hostDecision: null })).toBe('card');
+    expect(decide(mcp, { hostDecision: null, rules })).toBe('allow');
+    expect(
+      decide(
+        {
+          ...mcp,
+          toolName: 'mcp__geniro_notion__search',
+          server: 'notion',
+          tool: 'search',
+        },
+        { hostDecision: true, rules },
+      ),
+    ).toBe('deny');
+  });
+
+  it('readDenied hides the files a deny rule covers', () => {
+    expect(readDenied(rules, '/repo/.env')).toBe(true);
+    expect(readDenied(rules, '/repo/src/a.ts')).toBe(false);
+    expect(readDenied(null, '/repo/.env')).toBe(false);
+  });
+});
+
+describe('commandGrantPrefix', () => {
+  it('takes the program and a subcommand word', () => {
+    expect(commandGrantPrefix('git status --short')).toBe('git status');
+    expect(commandGrantPrefix('pnpm test:unit x')).toBe('pnpm test:unit');
+    expect(commandGrantPrefix('ls -la')).toBe('ls');
+  });
+
+  it('has none for a compound line or an env assignment', () => {
+    expect(commandGrantPrefix('ls | wc -l')).toBeNull();
+    expect(commandGrantPrefix('a=1 ls')).toBeNull();
+    expect(commandGrantOptions('ls > out.txt')).toEqual([]);
+  });
+
+  it('reads an operator inside quotes as text', () => {
+    expect(commandGrantPrefix("grep -n 'a|b' file")).toBe('grep');
+  });
+});

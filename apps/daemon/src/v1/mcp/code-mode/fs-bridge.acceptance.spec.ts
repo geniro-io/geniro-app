@@ -15,6 +15,7 @@ import type { CodeModeBroker } from '../../agents/services/code-mode.broker';
 import { GeniroToolsModeService } from '../../agents/services/geniro-tools-mode.service';
 import {
   buildExecuteServer,
+  cardOf,
   EXECUTE_CALL,
   executeAnswerOf,
   executeCall,
@@ -125,7 +126,7 @@ interface GrepResult {
 
 function build(files: boolean) {
   const modes = new GeniroToolsModeService();
-  modes.set('code', { files });
+  modes.set('code', { files, shell: false });
   return buildExecuteServer(sandbox, modes);
 }
 
@@ -518,5 +519,58 @@ describe('fs bridge — the flag', () => {
         new RegExp(`^fs\\.${name}\\(`, 'm'),
       );
     }
+  });
+});
+
+describe("fs bridge — the CLI's own permission rules", () => {
+  it('refuses a read a deny rule covers, leaves the file out of listings and searches, and puts a read an ask rule covers on a card', async () => {
+    const fx = await fixture();
+    await mkdir(join(fx.root, 'private'), { recursive: true });
+    await writeFile(
+      join(fx.root, 'private', 'secret.txt'),
+      'needle in secret\n',
+    );
+    await writeFile(join(fx.root, 'asked.txt'), 'asked\n');
+    const { server, codeMode, approvals } = build(true);
+    const { rows } = lendSink(codeMode, {
+      folder: fx.root,
+      rules: {
+        deny: [{ kind: 'read', base: fx.root, pattern: 'secret.txt' }],
+        ask: [{ kind: 'read', base: fx.root, pattern: '/asked.txt' }],
+        allow: [],
+      },
+    });
+
+    const reply = await executeCall(
+      server,
+      `
+        let refused = null;
+        try { await fs.read('private/secret.txt'); } catch (e) { refused = e.message; }
+        const listed = (await fs.list('private')).entries.map((e) => e.name);
+        const found = (await fs.grep('needle')).matches.map((m) => m.file);
+        const globbed = (await fs.glob('**/*.txt')).files;
+        return { refused, listed, found, globbed };
+      `,
+    );
+    const result = executeAnswerOf(reply).result as {
+      refused: string | null;
+      listed: string[];
+      found: string[];
+      globbed: string[];
+    };
+    expect(result.refused).toMatch(/denied by your CLI's permission rules/);
+    expect(result.listed).toEqual([]);
+    expect(result.found).not.toContain('private/secret.txt');
+    expect(result.globbed).not.toContain('private/secret.txt');
+    expect(result.globbed).toContain('asked.txt');
+
+    const asked = executeCall(
+      server,
+      "return (await fs.read('asked.txt')).content;",
+    );
+    const card = await cardOf(rows);
+    expect(card.payload).toMatchObject({ toolName: 'Read' });
+    expect(approvals.resolve(RUN_ID, String(card.payload.id), true)).toBe(true);
+    expect(executeAnswerOf(await asked).result).toBe('asked');
   });
 });

@@ -87,7 +87,12 @@ import type {
   ToolCallMetric,
   TurnDriver,
 } from '../adapter.types';
-import { ACCOUNT_SIGNED_OUT, AGENT_OPTION_TIMING } from '../adapter.types';
+import {
+  ACCOUNT_SIGNED_OUT,
+  AGENT_OPTION_TIMING,
+  type ScriptPermissionRulesReading,
+  type ScriptPolicyPlace,
+} from '../adapter.types';
 import { AgentAdapter, type AgentAdapterOptions } from '../agent-adapter';
 import { readFileSafe } from '../utils/fs-safe.utils';
 import {
@@ -200,6 +205,7 @@ import {
   cursorEffortOption,
   cursorModelSelection,
 } from './utils/cursor-model.utils';
+import { readCursorScriptPermissionRules } from './utils/cursor-permission-rules.utils';
 import { readCursorPlanLimits } from './utils/cursor-plan-limits.utils';
 import {
   buildPluginServerEntry,
@@ -2794,6 +2800,22 @@ export class CursorAcpAdapter extends AgentAdapter {
     const token = readCursorProfileToken(configDir);
     registerSecret(token, 'cursor profile token');
     return Promise.resolve(token);
+  }
+
+  /**
+   * The rules the user's own cli-config.json holds. Every turn's profile is a
+   * copy of that file (`seedCursorProfile`), and a named configuration adds
+   * only its sign-in to the profile, so its turns read these rules as well.
+   */
+  override async readScriptPermissionRules(
+    place: ScriptPolicyPlace,
+  ): Promise<ScriptPermissionRulesReading> {
+    return {
+      rules: await readCursorScriptPermissionRules({
+        home: this.cursorOptions.homeDir ?? homedir(),
+        cwd: place.cwd,
+      }),
+    };
   }
 
   /**

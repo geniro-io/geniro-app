@@ -283,6 +283,22 @@ export const CURSOR_READ_ONLY_PERMISSIONS = {
   deny: ['Shell(*)', 'Write(**)'],
 } as const;
 
+/** The two lists of `permissions` in `cli-config.json`; cursor keeps no ask list. */
+export const CURSOR_PERMISSION_ALLOW_KEY = 'allow';
+export const CURSOR_PERMISSION_DENY_KEY = 'deny';
+
+/**
+ * One rule of those lists, `Kind(pattern)`; anything else is no rule. A
+ * `Write(…)` rule is read as nothing, since no script call writes a file yet.
+ * The `Shell` pattern is read the way cursor's own matcher reads it
+ * (cursor-agent 2026.12.04-3564be9, index.js: the rule parser `ae` and the
+ * matcher beside it): a bare name matches that command and its arguments,
+ * `*` anywhere is a glob, and `exec:args` matches the first word against
+ * `exec` and the rest against `args`.
+ */
+export const CURSOR_PERMISSION_RULE_PATTERN =
+  /^\s*(Shell|Read|Write|Mcp)\((.*)\)\s*$/;
+
 /**
  * How long cursor keeps an "Allow always" answer as geniro runs it: one
  * SESSION.

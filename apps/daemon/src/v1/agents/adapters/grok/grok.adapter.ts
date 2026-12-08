@@ -35,6 +35,8 @@ import {
   type AgentSessionsInput,
   type AgentTurnInput,
   type NO_PLAN_LIMITS,
+  type ScriptPermissionRulesReading,
+  type ScriptPolicyPlace,
   type TurnDriver,
 } from '../adapter.types';
 import { AgentAdapter, type AgentAdapterOptions } from '../agent-adapter';
@@ -67,6 +69,7 @@ import {
   GROK_QUESTION_DEFERRED_REASON,
   GROK_QUESTION_TOOL_REASON,
   GROK_REPO_INSTRUCTIONS_REASON,
+  GROK_SCRIPT_PERMISSION_RULES_REASON,
   GROK_SESSION_CARRY_REASON,
   GROK_SESSION_LIST_TIMEOUT_MS,
   GROK_SESSION_LOAD_TIMEOUT_MS,
@@ -342,6 +345,14 @@ export class GrokAdapter extends AgentAdapter {
 
   protected override canHostSession(_input: AgentTurnInput): boolean {
     return true;
+  }
+
+  override readScriptPermissionRules(
+    _place: ScriptPolicyPlace,
+  ): Promise<ScriptPermissionRulesReading> {
+    return Promise.resolve({
+      unavailableReason: GROK_SCRIPT_PERMISSION_RULES_REASON,
+    });
   }
 
   /** The approval posture is fixed when the session opens, so a turn in another one needs a process of its own. */

@@ -129,3 +129,12 @@ export const GROK_ENTITLEMENT_HINT =
 
 /** The whole failure a refused prompt ends with — matched exactly as a service refusal. */
 export const GROK_ENTITLEMENT_FAILURE = `Grok Build isn't available for this account yet. ${GROK_ENTITLEMENT_HINT}`;
+
+/**
+ * Why a script call under grok is not held to a rule list of grok's own: one
+ * approval posture per session, set when it opens. Checked against
+ * grok-approval.utils.ts and the session/new reply, which lists modes, models
+ * and config options and no rules; grok's own settings under GROK_HOME were not read.
+ */
+export const GROK_SCRIPT_PERMISSION_RULES_REASON =
+  'Geniro reads no permission rules of grok: grok takes one approval posture for each session, set when it opens (grok-approval.utils.ts), and its session reply lists no rules; grok’s own settings under GROK_HOME are not read.';

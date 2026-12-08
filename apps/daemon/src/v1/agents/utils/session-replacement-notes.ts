@@ -90,6 +90,23 @@ export function stoppedCommandsText(commands: readonly string[]): string {
 }
 
 /**
+ * The background commands a daemon stop ended in a conversation that is not
+ * continued, as `clause` (`the daemon was restarted`) names the stop.
+ */
+export function shutdownStoppedNote(
+  clause: string,
+  commands: readonly string[],
+): SessionNote {
+  const head = `${clause.charAt(0).toUpperCase()}${clause.slice(1)}`;
+  return {
+    transcript:
+      `${head}, which stopped ${commandCount(commands.length)}:\n` +
+      `${commandList(commands, commands.length)}\nThey were not started again.`,
+    prompt: `[geniro] ${head}. ${stoppedCommandsText(commands)}`,
+  };
+}
+
+/**
  * The process ended on its own while `running` detached commands ran in it.
  * What was recorded of them is stopped (`RunProcessReaper.stopLeftGroups`), but
  * one never recorded may have outlived it — and an agent told to start a live

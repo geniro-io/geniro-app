@@ -10,15 +10,28 @@ import { redactSecrets } from '../../diagnostics/utils/redact';
 const ENV_ASSIGNMENT =
   /(^|[\s;&|(])([A-Za-z_][A-Za-z0-9_]*)=(?:'[^']*'|"(?:[^"\\]|\\.)*"|`[^`]*`|\$\([^)]*\)|\\.|[^\s'"`\\;&|()])*/g;
 
+/** An HTTP auth scheme's credential (`Authorization: Bearer ghp_…`). */
+const AUTH_SCHEME_CREDENTIAL =
+  /\b(Authorization:\s*[A-Za-z][\w-]*|Bearer)\s+[^\s'"`\\;&|()]+/gi;
+
+/** A URL's userinfo password (`postgres://qa:secret@host`). */
+const URL_PASSWORD = /(\b[a-z][a-z0-9+.-]*:\/\/[^\s:/@'"`]+:)[^\s@/'"`]+@/gi;
+
 /**
  * A command line as it may be shown off its own conversation — to another
- * agent's provider, or on a card: every env assignment's value as `…`, then
- * registered secrets masked. An assignment is where an unregistered token sits
- * (`GITHUB_TOKEN=… pnpm dev`); its name still says what was set. Assignments
- * go first, so a mask's own words are never cut as a value.
+ * agent's provider, or on a card: every env assignment's value, an auth
+ * header's credential and a URL's password as `…`, then registered secrets
+ * masked. Those are where an unregistered token sits (`GITHUB_TOKEN=… pnpm
+ * dev`); the name, scheme or user still says what was set. They go first, so
+ * a mask's own words are never cut as a value.
  */
 export function maskedCommand(command: string): string {
-  return redactSecrets(command.replace(ENV_ASSIGNMENT, '$1$2=…'));
+  return redactSecrets(
+    command
+      .replace(ENV_ASSIGNMENT, '$1$2=…')
+      .replace(AUTH_SCHEME_CREDENTIAL, '$1 …')
+      .replace(URL_PASSWORD, '$1…@'),
+  );
 }
 
 /**

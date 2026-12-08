@@ -209,6 +209,7 @@ export class RestartContinuationService implements OnModuleInit {
         `[geniro] ${clause.charAt(0).toUpperCase()}${clause.slice(1)}, which stopped your monitors. ${stoppedMonitorsText(monitors)}`,
       );
     }
+    await this.chats.tellStoppedCommands(runId, record.commands, record.cause);
     if (run.status === 'running') {
       await this.teams.abandonRestartContinuation(runId, record.cause, true);
     }

@@ -51,7 +51,7 @@ export class StrandedWorkReconcileService {
     }
     const unsettled = new Set([
       ...(await this.chats.reconcileStrandedDelegates(due)),
-      ...(await this.chats.reconcileStrandedShells(due)),
+      ...(await this.chats.reconcileStrandedShells(due, cause)),
       ...(await this.actions.sweep(due)),
       ...(await this.monitors.sweep(cause, due)),
     ]);

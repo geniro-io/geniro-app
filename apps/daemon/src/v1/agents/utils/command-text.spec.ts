@@ -16,6 +16,34 @@ describe('maskedCommand', () => {
     expect(masked).not.toContain('ghp_abc123');
     expect(masked).not.toContain('s3cr3t-token-value');
   });
+
+  it('masks an auth header’s credential and a URL’s password, keeping the scheme and the user', () => {
+    expect(
+      maskedCommand(
+        "curl -H 'Authorization: Bearer ghp_abc123' -H 'authorization: basic dXNlcjpwYXNz' https://api.example.com",
+      ),
+    ).toBe(
+      "curl -H 'Authorization: Bearer …' -H 'authorization: basic …' https://api.example.com",
+    );
+    expect(maskedCommand('http GET api.local "X-Auth: bearer tok_9"')).toBe(
+      'http GET api.local "X-Auth: bearer …"',
+    );
+    expect(
+      maskedCommand(
+        'psql postgres://qa:PASSWORD@db.local:5432/app -c "select 1"',
+      ),
+    ).toBe('psql postgres://qa:…@db.local:5432/app -c "select 1"');
+  });
+
+  it('leaves a URL with no password, and a command with no credential, as they are', () => {
+    expect(maskedCommand('git clone https://user@github.com/a/b')).toBe(
+      'git clone https://user@github.com/a/b',
+    );
+    expect(maskedCommand('echo done')).toBe('echo done');
+    expect(maskedCommand('pnpm lint && echo basic checks passed')).toBe(
+      'pnpm lint && echo basic checks passed',
+    );
+  });
 });
 
 describe('flattenText', () => {

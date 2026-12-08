@@ -67,6 +67,7 @@ function setup(runs: Partial<Run>[]) {
     hostTurnHold: vi.fn((): 'wait' | 'closing' | null => null),
     sendMessage: vi.fn(async () => ({})),
     abandonRestartContinuation: vi.fn(async () => undefined),
+    tellStoppedCommands: vi.fn(async () => undefined),
   };
   const teams = {
     continueAfterRestart: vi.fn(
@@ -491,6 +492,28 @@ describe('RestartContinuationService with runs a crash cut off', () => {
     expect(ctx.sessions.oweKeyNote).toHaveBeenCalledWith(
       callSessionKey('team-2', 'call-2'),
       expect.stringContaining('m2 — CI — `gh run watch 9`'),
+    );
+  });
+
+  it('tells a declined run which background commands the stop ended', async () => {
+    const commands = [
+      { memberId: 'builder', callId: 'call-2', command: 'pnpm dev' },
+    ];
+    const ctx = setup([
+      heldRun('team-4', {
+        restartContinuation: JSON.stringify({ ...HELD_RECORD, commands }),
+      }),
+    ]);
+
+    await ctx.service.answerHeld({
+      continueRunIds: [],
+      declineRunIds: ['team-4'],
+    });
+
+    expect(ctx.chats.tellStoppedCommands).toHaveBeenCalledWith(
+      'team-4',
+      commands,
+      HELD_RECORD.cause,
     );
   });
 

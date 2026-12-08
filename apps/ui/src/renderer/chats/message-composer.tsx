@@ -188,7 +188,7 @@ export function MessageComposer({
         />
       ) : null}
       {shelf === undefined || shelf === null ? null : (
-        <div data-slot="composer-shelf-slot" className="pb-[8px]">
+        <div data-slot="composer-shelf-slot" className="pb-[4px]">
           {shelf}
         </div>
       )}

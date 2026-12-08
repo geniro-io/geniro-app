@@ -892,8 +892,9 @@ export function McpSection({
     counts[view.state.bucket] += 1;
   }
   for (const server of registry?.servers ?? []) {
+    const { tone } = registryStatus(server);
     if (
-      server.status === 'failed' &&
+      (tone === 'bad' || tone === 'warn') &&
       !registry?.disabled?.includes(server.id)
     ) {
       counts.needs += 1;

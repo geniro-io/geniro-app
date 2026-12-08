@@ -222,6 +222,26 @@ describe('McpSection — the summary', () => {
       off.querySelector('[data-slot="mcp-summary"]')!.textContent,
     ).not.toContain('need you');
   });
+
+  it('counts a Geniro server waiting on a sign-in or an approval as needing the user, and an off one as not', () => {
+    const el = render({
+      listing: listing({ name: 'a' }),
+      loading: false,
+      registry: {
+        servers: [
+          aRegistryServer({ id: 'global/a', name: 'a', status: 'needs_sign_in' }),
+          aRegistryServer({ id: 'global/b', name: 'b', status: 'not_approved' }),
+          aRegistryServer({ id: 'global/c', name: 'c', status: 'disabled' }),
+        ],
+        disabled: [],
+        warning: null,
+        onSetEnabled: vi.fn(),
+      },
+    });
+    expect(
+      el.querySelector('[data-slot="mcp-summary"]')!.textContent,
+    ).toContain('2 need you');
+  });
 });
 
 describe('McpSection — groups', () => {

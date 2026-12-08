@@ -184,7 +184,7 @@ describe('memberHealthOf — MCP', () => {
     { name: 'off', status: 'disabled' as const },
   ];
 
-  it('maps failed, needs_auth, pending and CLI-disabled servers to amber problems naming the server', () => {
+  it('maps failed, needs_auth and pending servers to amber problems naming the server, and leaves a CLI-disabled one out', () => {
     const health = memberHealthOf(
       'a',
       facts(configuration({ mcp: { servers, checking: false } })),
@@ -197,7 +197,6 @@ describe('memberHealthOf — MCP', () => {
       ['mcp_failed', 'warning', 'broken'],
       ['mcp_needs_auth', 'warning', 'figma'],
       ['mcp_disconnected', 'warning', 'waiting'],
-      ['mcp_disconnected', 'warning', 'off'],
     ]);
   });
 
@@ -214,7 +213,6 @@ describe('memberHealthOf — MCP', () => {
 
     expect(health.problems.map((entry) => entry.server)).toEqual([
       'waiting',
-      'off',
     ]);
   });
 

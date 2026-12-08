@@ -86,14 +86,12 @@ const MCP_PROBLEM_KIND = {
   failed: 'mcp_failed',
   needs_auth: 'mcp_needs_auth',
   pending: 'mcp_disconnected',
-  disabled: 'mcp_disconnected',
 } as const;
 
 const MCP_PROBLEM_TEXT = {
   failed: 'failed to connect',
   needs_auth: 'needs signing in',
   pending: 'is not connected until it is approved',
-  disabled: "is switched off in the agent's own settings",
 } as const;
 
 /** Problems of the team itself: its trigger and its stages' responsible members. */
@@ -204,8 +202,7 @@ function configurationProblemsOf(
     if (
       server.status === 'failed' ||
       server.status === 'needs_auth' ||
-      server.status === 'pending' ||
-      server.status === 'disabled'
+      server.status === 'pending'
     ) {
       problems.push(
         problem({

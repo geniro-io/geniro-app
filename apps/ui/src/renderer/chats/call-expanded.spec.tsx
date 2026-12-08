@@ -396,6 +396,27 @@ describe('the latest steps of a working call', () => {
     ]);
   });
 
+  it('draws a message the user sent the callee as a step of its own, live and as read', async () => {
+    const { host, emit } = hostWith([
+      inCall({
+        ...item('message', { text: 'Use the staging DB', callId: 'c1' }, 'tess'),
+        role: 'user',
+      }),
+    ]);
+    await openWith(host);
+
+    expect(lines()).toEqual([{ kind: 'sent', text: 'YouUse the staging DB' }]);
+
+    emit(
+      inCall({
+        ...item('message', { text: 'And keep the logs', callId: 'c1' }, 'tess'),
+        role: 'user',
+      }),
+    );
+    expect(lines().map((line) => line.kind)).toEqual(['sent', 'sent']);
+    expect(lines()[1]?.text).toBe('YouAnd keep the logs');
+  });
+
   it('leaves the callee’s Agent and Task delegations out of the steps while its other tools stay', async () => {
     const { host } = hostWith([
       inCall(

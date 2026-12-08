@@ -96,6 +96,15 @@ export function CallMessagePanel({
     channel !== null && target !== null ? channel.queues.queueOf(target) : null;
   const waiting = queue?.messages.length ?? 0;
   const stopped = (queue?.error ?? null) !== null;
+  const returned = queue?.returned ?? null;
+
+  // A message the daemon refused for good comes back into the empty field,
+  // here or the next time the row opens, rather than vanishing.
+  useEffect(() => {
+    if (returned !== null) {
+      setText((typed) => (typed === '' ? returned.text : typed));
+    }
+  }, [returned]);
 
   // What is waiting goes out as soon as the call can take it and nothing is
   // holding the queue. A queue a refusal STOPPED is left for the user — Send
@@ -122,7 +131,8 @@ export function CallMessagePanel({
     !hasDraft &&
     waiting === 0 &&
     queue.inFlight === null &&
-    queue.error === null
+    queue.error === null &&
+    queue.returned === null
   ) {
     return <>{figures}</>;
   }
@@ -144,6 +154,9 @@ export function CallMessagePanel({
   const discard = (): void => {
     setText('');
     attachments.clear();
+    if (channel !== null && target !== null) {
+      channel.queues.clearReturned(target);
+    }
   };
 
   const submit = (): void => {
@@ -175,6 +188,9 @@ export function CallMessagePanel({
       )}
       {queue.error === null ? null : (
         <ErrorText className="text-[12px]">{queue.error}</ErrorText>
+      )}
+      {returned === null ? null : (
+        <ErrorText className="text-[12px]">{`Not sent — ${returned.reason}`}</ErrorText>
       )}
       {attachments.error === null ? null : (
         <ErrorText className="text-[12px]">{attachments.error}</ErrorText>

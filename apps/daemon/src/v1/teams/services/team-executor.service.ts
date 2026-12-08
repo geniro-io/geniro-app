@@ -62,6 +62,7 @@ import {
   type HostRowWire,
   type HostWakeOpener,
   type ItemWire,
+  type McpTurnLoadout,
   type PersistedResetWake,
   type RestartContinuation,
   type RestartContinuationCall,
@@ -1630,12 +1631,13 @@ export class TeamExecutorService
     cwd: string,
     configDir: string | null,
     servers: readonly AgentMcpServer[],
+    loadout: McpTurnLoadout,
   ): void {
     if (this.agentMcp === undefined) {
       return;
     }
     void this.agentMcp
-      .turnMismatchNotice(agent, cwd, configDir, servers)
+      .turnMismatchNotice(agent, cwd, configDir, servers, loadout)
       .then(async (message) => {
         if (message !== null && !this.deleting.has(runId)) {
           // A callee's turn files the note in its call block, as its rows are.
@@ -7901,6 +7903,7 @@ export class TeamExecutorService
               turnCwd,
               node.configDir ?? null,
               event.servers,
+              { allowListed: mcpAllowed !== undefined, disabled: mcpDisabled },
             );
             return;
           }

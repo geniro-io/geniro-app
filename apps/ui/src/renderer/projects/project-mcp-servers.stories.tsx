@@ -45,7 +45,7 @@ function fakeRegistry(
   projectDisabled: string[],
 ): ProjectMcpClient {
   let disabled = projectDisabled;
-  return {
+  const client: Partial<ProjectMcpClient> = {
     listMcpRegistryServers: async () => ({
       servers,
       projectDisabled: disabled,
@@ -58,6 +58,7 @@ function fakeRegistry(
       return { names: disabled };
     },
   };
+  return client as ProjectMcpClient;
 }
 
 const meta: Meta<typeof ProjectMcpServers> = {

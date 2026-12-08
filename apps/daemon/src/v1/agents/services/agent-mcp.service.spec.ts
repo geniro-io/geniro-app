@@ -116,6 +116,8 @@ interface Harness {
 
 interface HarnessOptions {
   version?: string | null;
+  /** The CLI's account-connector name prefix (`AdapterConfig.mcp`); null for a CLI without connectors. */
+  accountConnectorPrefix?: string | null;
   /**
    * What the CLI's own config files say — defaults to knowing nothing.
    *
@@ -190,6 +192,7 @@ function harness(
 ): Harness {
   const {
     version = '2.1.220',
+    accountConnectorPrefix = null,
     facts,
     toggleUnavailableReason = null,
     approveUnavailableReason = null,
@@ -273,6 +276,7 @@ function harness(
     getConfig: () => ({
       mcp: {
         listingUnavailableReason: null,
+        accountConnectorPrefix,
         toggleUnavailableReason,
         approveUnavailableReason,
         turnToggleUnavailableReason,
@@ -3402,6 +3406,230 @@ describe('AgentMcpService — a turn that started without a server shown as conn
         needsAuth('figma'),
       ]),
     ).toMatch(/^figma showed as connected .* Geniro cleared that/);
+  });
+});
+
+describe('AgentMcpService — account connectors a turn did not load', () => {
+  const turnOf = (disabled: string[] = []) => ({
+    allowListed: false,
+    disabled,
+  });
+
+  function connectorHarness(
+    listing: AgentMcpServer[] = [server('claude.ai Slack'), server('figma')],
+  ) {
+    return harness(() => Promise.resolve(listing), {
+      accountConnectorPrefix: 'claude.ai ',
+    });
+  }
+
+  it('counts a connector a reading of this profile shows connected and the turn did not load', async () => {
+    const cwd = realDir();
+    const { service, sessions } = connectorHarness();
+    await service.list(AgentKind.Claude, cwd);
+    const marked = vi.spyOn(sessions, 'markStaleWhere');
+
+    const seen = await service.observeTurnServers(
+      AgentKind.Claude,
+      cwd,
+      null,
+      [server('figma')],
+      turnOf(),
+    );
+
+    expect(seen).toEqual({
+      missing: ['claude.ai Slack'],
+      cleared: [],
+      connectors: ['claude.ai Slack'],
+    });
+    expect(marked).toHaveBeenCalledTimes(1);
+  });
+
+  it('reads this folder’s own listing first, where a connector can be switched off for the folder', async () => {
+    const here = realDir();
+    const there = realDir();
+    const { service, sessions } = harness(
+      ({ cwd }) =>
+        Promise.resolve(
+          cwd === here
+            ? [{ ...server('claude.ai Slack'), status: 'disabled' as const }]
+            : [server('claude.ai Slack')],
+        ),
+      { accountConnectorPrefix: 'claude.ai ' },
+    );
+    await service.list(AgentKind.Claude, there);
+    await service.list(AgentKind.Claude, here);
+    const marked = vi.spyOn(sessions, 'markStaleWhere');
+
+    const seen = await service.observeTurnServers(
+      AgentKind.Claude,
+      here,
+      null,
+      [],
+      turnOf(),
+    );
+
+    expect(seen.missing).toEqual([]);
+    expect(marked).not.toHaveBeenCalled();
+  });
+
+  it('retires the session of the folder the turn ran in, from a reading taken in another', async () => {
+    const here = realDir();
+    const there = realDir();
+    const { service, sessions } = connectorHarness();
+    await service.list(AgentKind.Claude, there);
+    const marked = vi.spyOn(sessions, 'markStaleWhere');
+
+    await service.observeTurnServers(
+      AgentKind.Claude,
+      here,
+      null,
+      [],
+      turnOf(),
+    );
+
+    expect(marked).toHaveBeenCalledTimes(1);
+    const reach = marked.mock.calls[0]![1];
+    expect(reach({ cwd: here, configDir: null })).toBe(true);
+    expect(reach({ cwd: there, configDir: null })).toBe(false);
+  });
+
+  it('says nothing about a turn that was allow-listed, which loads on purpose only what it names', async () => {
+    const cwd = realDir();
+    const { service, sessions } = connectorHarness();
+    await service.list(AgentKind.Claude, cwd);
+    const marked = vi.spyOn(sessions, 'markStaleWhere');
+
+    const seen = await service.observeTurnServers(
+      AgentKind.Claude,
+      cwd,
+      null,
+      [server('figma')],
+      { allowListed: true, disabled: [] },
+    );
+
+    expect(seen.missing).toEqual([]);
+    expect(marked).not.toHaveBeenCalled();
+  });
+
+  it('does not count a connector the turn switched off on purpose', async () => {
+    const cwd = realDir();
+    const { service, sessions } = connectorHarness();
+    await service.list(AgentKind.Claude, cwd);
+    const marked = vi.spyOn(sessions, 'markStaleWhere');
+
+    const seen = await service.observeTurnServers(
+      AgentKind.Claude,
+      cwd,
+      null,
+      [server('figma')],
+      turnOf(['claude.ai Slack']),
+    );
+
+    expect(seen.missing).toEqual([]);
+    expect(marked).not.toHaveBeenCalled();
+  });
+
+  it('says nothing when the turn reported a connector of its own', async () => {
+    const cwd = realDir();
+    const { service } = connectorHarness();
+    await service.list(AgentKind.Claude, cwd);
+
+    const seen = await service.observeTurnServers(
+      AgentKind.Claude,
+      cwd,
+      null,
+      [server('claude.ai Slack'), server('figma')],
+      turnOf(),
+    );
+
+    expect(seen.missing).toEqual([]);
+  });
+
+  it('says nothing from a reading older than the TTL', async () => {
+    const cwd = realDir();
+    const { service, setNow } = connectorHarness();
+    await service.list(AgentKind.Claude, cwd);
+    setNow(1_000 + 6 * 60_000);
+
+    const seen = await service.observeTurnServers(
+      AgentKind.Claude,
+      cwd,
+      null,
+      [server('figma')],
+      turnOf(),
+    );
+
+    expect(seen.missing).toEqual([]);
+  });
+
+  it('says nothing from a reading taken under another profile', async () => {
+    const cwd = realDir();
+    const otherProfile = realDir();
+    const { service } = connectorHarness();
+    await service.list(AgentKind.Claude, cwd, { configDir: otherProfile });
+
+    const seen = await service.observeTurnServers(
+      AgentKind.Claude,
+      cwd,
+      null,
+      [server('figma')],
+      turnOf(),
+    );
+
+    expect(seen.missing).toEqual([]);
+  });
+
+  it('names a connector once while the reading that showed it lasts', async () => {
+    const cwd = realDir();
+    const { service } = connectorHarness();
+    await service.list(AgentKind.Claude, cwd);
+
+    const first = await service.observeTurnServers(
+      AgentKind.Claude,
+      cwd,
+      null,
+      [server('figma')],
+      turnOf(),
+    );
+    const second = await service.observeTurnServers(
+      AgentKind.Claude,
+      cwd,
+      null,
+      [server('figma')],
+      turnOf(),
+    );
+
+    expect(first.missing).toEqual(['claude.ai Slack']);
+    expect(second.missing).toEqual([]);
+  });
+
+  it('says nothing about connectors for a report that comes with no turn to judge it against', async () => {
+    const cwd = realDir();
+    const { service } = connectorHarness();
+    await service.list(AgentKind.Claude, cwd);
+
+    const seen = await service.observeTurnServers(AgentKind.Claude, cwd, null, [
+      server('figma'),
+    ]);
+
+    expect(seen.missing).toEqual([]);
+  });
+
+  it('writes the transcript sentence for a connector the turn did not load', async () => {
+    const cwd = realDir();
+    const { service } = connectorHarness();
+    await service.list(AgentKind.Claude, cwd);
+
+    const sentence = await service.turnMismatchNotice(
+      AgentKind.Claude,
+      cwd,
+      null,
+      [server('figma')],
+      turnOf(),
+    );
+
+    expect(sentence).toMatch(/^claude\.ai Slack showed as connected/);
   });
 });
 

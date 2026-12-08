@@ -9143,6 +9143,7 @@ describe('ChatService', () => {
       realpathSync(dir),
       null,
       [figma],
+      { allowListed: false, disabled: [] },
     );
     const notes = itemDao.items.filter(
       (item) =>
@@ -13751,7 +13752,7 @@ describe('ChatService — approval modes (parity M1)', () => {
       (item) => item.kind === 'system' && item.payload.includes('mcpNotes'),
     );
     expect(JSON.parse(row?.payload ?? '{}')).toEqual({
-      message: 'Not working this turn: linear.',
+      message: 'Not working this turn: linear (Not signed in).',
       severity: 'warning',
       mcpNotes: [{ server: 'linear', copy: null, reason: 'Not signed in' }],
     });
@@ -17445,6 +17446,7 @@ describe('ChatService — run status is the truth, and it is broadcast', () => {
       realpathSync(process.cwd()),
       null,
       [figma],
+      null,
     );
     expect(
       itemDao.items.filter(

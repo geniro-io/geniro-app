@@ -126,7 +126,8 @@ export function memberRegistryOf({
   agent: CliKind;
   state: RegistryServers;
   disabled: readonly string[] | undefined;
-  onSetEnabled: (id: string, enabled: boolean) => void;
+  /** Absent where the surface cannot write the member's switches. */
+  onSetEnabled?: (id: string, enabled: boolean) => void;
   /** The member's config directory, or null for the CLI's default one. */
   profile?: string | null;
   /** The prefix the CLI gives its account connectors, or null. */

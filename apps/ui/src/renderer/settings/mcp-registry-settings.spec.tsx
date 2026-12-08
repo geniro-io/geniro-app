@@ -774,10 +774,9 @@ describe('Server details', () => {
 
     await press(buttonIn(cardOf('postgres'), 'Details'));
 
-    expect(sheet().textContent).toContain('Problem');
-    expect(sheet().textContent).toContain(
-      'Connection refused — 127.0.0.1:5432',
-    );
+    expect(
+      sheet().querySelector('[data-slot="mcp-server-problem"]')?.textContent,
+    ).toContain('Connection refused — 127.0.0.1:5432');
     expect(sheet().textContent).toContain(
       'npx -y @modelcontextprotocol/server-postgres',
     );
@@ -1026,7 +1025,7 @@ describe('Server switches and CLI copies in the side panel', () => {
       'claude · work · linear-plugin · plugin on Geniro’s turns';
     expect(switchNamed(defaultCopy).getAttribute('aria-checked')).toBe('true');
     expect(switchNamed(pluginCopy).getAttribute('aria-checked')).toBe('false');
-    expect(sheet().textContent).toContain('Copies on Geniro’s turns');
+    expect(sheet().textContent).toContain('CLI copies');
     expect(sheet().textContent).not.toContain('On on Geniro’s turns');
     expect(sheet().textContent).not.toContain('Off on Geniro’s turns');
 

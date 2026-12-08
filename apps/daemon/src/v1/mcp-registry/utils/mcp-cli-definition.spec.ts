@@ -23,6 +23,11 @@ function definitionOf(raw: Record<string, unknown>): CliMcpDefinition {
 }
 
 describe('readCliMcpDefinition', () => {
+  it('keeps the cwd a command definition names, and none when it names none', () => {
+    expect(definitionOf({ command: './bin/tool', cwd: 'bin' }).cwd).toBe('bin');
+    expect(definitionOf({ command: 'node' }).cwd).toBeUndefined();
+  });
+
   it("reads claude's http and sse servers, headers included", () => {
     expect(
       readCliMcpDefinition({
@@ -401,6 +406,20 @@ describe('blockedReasonOf', () => {
     ).toMatch(/Slack/);
   });
 
+  it('names a command path the Mac does not hold, with the command as written', () => {
+    const missing = {
+      ...definitionOf({
+        command: './Codex Computer Use.app/tool',
+        args: ['mcp'],
+      }),
+      commandMissing: true,
+    };
+
+    expect(blockedReasonOf(missing)).toBe(
+      'Its command ./Codex Computer Use.app/tool is not found on this Mac.',
+    );
+  });
+
   it('lets any other host and any command through', () => {
     expect(
       blockedReasonOf(definitionOf({ url: 'https://mcp.linear.app/mcp' })),
@@ -455,5 +474,26 @@ describe('displayTargetOf', () => {
         }),
       ),
     ).toBe('npx server --token=••• --token •••');
+  });
+});
+
+describe('registryFileOf — a command found on this Mac', () => {
+  it('writes the absolute path discovery found, not the command as the CLI wrote it', () => {
+    const file = registryFileOf(
+      'tool',
+      {
+        kind: 'command',
+        command: './bin/tool',
+        resolvedCommand: '/Users/me/.codex/bin/tool',
+        args: ['mcp'],
+        transport: 'auto',
+        env: {},
+        headers: {},
+        keyFromEnvironment: false,
+      },
+      'none',
+      [],
+    );
+    expect(file.command).toBe('/Users/me/.codex/bin/tool');
   });
 });

@@ -122,6 +122,8 @@ import { currentRunSettings } from '../run-settings';
 import { followTail } from '../scroll-to-bottom';
 import type { SettingsSection } from '../settings/Settings';
 import { useLineSnapshots } from '../stats/use-line-snapshots';
+import { memberRegistryOf } from '../teams/node-mcp-switches';
+import { useMemberRegistryServers } from '../teams/use-node-mcp';
 import type { AgentTerminal } from '../terminal/use-terminal-tabs';
 import { useSharedCapabilities } from '../use-capabilities';
 import { useCliLogin } from '../use-cli-login';
@@ -9688,6 +9690,11 @@ export function Chats({
     activeRun?.cwd ?? null,
     mcpOpen,
   );
+  const mcpRegistryServers = useMemberRegistryServers(
+    mcpOpen ? apis.mcpRegistry : null,
+    activeRun?.project?.id ?? null,
+    mcpOpen ? client : null,
+  );
 
   /**
    * A sign-in the DAEMON is running for this chat — one of its MCP servers, or
@@ -12924,6 +12931,13 @@ export function Chats({
                           processes: runProcesses,
                           onProcessesShown: setProcessesShown,
                           mcpByScope: mcp.byScope,
+                          mcpRegistryFor: (scope) =>
+                            memberRegistryOf({
+                              agent: scope.agent,
+                              state: mcpRegistryServers,
+                              disabled: undefined,
+                              profile: scope.configDir,
+                            }),
                           mcpLoading: mcp.loading,
                           onRefreshMcp: mcp.refresh,
                           onSetMcpEnabled: mcp.setEnabled,

@@ -647,6 +647,9 @@ describe('McpMigrationDialog', () => {
   it('shows a server with no profile ticked as staying in the CLI, with no red error, and counts it again once a profile is ticked', async () => {
     await renderDialog([SENTRY]);
 
+    expect(switchIn(rowOf('k-sentry'), 'claude · Personal').disabled).toBe(
+      false,
+    );
     await press(switchIn(rowOf('k-sentry'), 'claude · Personal'));
 
     const row = rowOf('k-sentry');
@@ -1106,7 +1109,7 @@ describe('McpMigrationDialog', () => {
     expect(next.lastElementChild?.tagName.toLowerCase()).toBe('svg');
   });
 
-  it('lines the status, the switch-off block and the address up on one left edge, with no indent at phone width', async () => {
+  it('lines the status, the switch-off block and the address up on the card’s own padding, with no indent', async () => {
     await renderDialog([SENTRY]);
 
     const card = rowOf('k-sentry').firstElementChild as HTMLElement;
@@ -1127,15 +1130,113 @@ describe('McpMigrationDialog', () => {
         /Sign in after|Stays in the CLI/.test(block.textContent ?? ''),
       ),
       blockWhere((block) =>
-        (block.textContent ?? '').includes('Switch off its copy in'),
+        (block.textContent ?? '').includes('Turn off the CLI’s own copy'),
       ),
     ];
     for (const block of blocks) {
       expect(block.parentElement).toBe(card);
       expect(
-        [...block.classList].filter((name) => name.startsWith('pl-')),
+        [...block.classList].filter((name) => /(^|:)pl-/.test(name)),
       ).toEqual([]);
     }
+  });
+
+  it('sets a blocked row’s line on the card’s own padding, with no indent', async () => {
+    await renderDialog([
+      aFound({
+        key: 'k-figma',
+        name: 'figma',
+        blocked: 'Figma lets only clients in its catalog connect.',
+      }),
+    ]);
+
+    const line = document.querySelector<HTMLElement>(
+      '[data-slot="mcp-migration-blocked"]',
+    );
+    if (line === null) {
+      throw new Error('no blocked line');
+    }
+    expect([...line.classList].filter((name) => /(^|:)pl-/.test(name))).toEqual(
+      [],
+    );
+  });
+
+  it('draws a row’s switch-off toggles disabled while the row is unticked, and live again once it is ticked', async () => {
+    await renderDialog([LINEAR]);
+
+    expect(switchIn(rowOf('k-linear'), 'claude').disabled).toBe(false);
+    await press(checkboxNamed(rowOf('k-linear'), 'linear'));
+    expect(switchIn(rowOf('k-linear'), 'claude').disabled).toBe(true);
+    await press(checkboxNamed(rowOf('k-linear'), 'linear'));
+    expect(switchIn(rowOf('k-linear'), 'claude').disabled).toBe(false);
+  });
+
+  it('lists the moved rows that need the person first, marked and tinted, and the finished ones after them', async () => {
+    api.listDiscoveredMcpServers
+      .mockResolvedValueOnce({
+        servers: [LINEAR, SENTRY, KEYED],
+        unreadable: [],
+      })
+      .mockResolvedValue({ servers: [], unreadable: [] });
+    api.listMcpRegistryServers.mockResolvedValue({
+      servers: [
+        aServer({ id: 'global/linear', name: 'linear', status: 'ready' }),
+        aServer({
+          id: 'global/sentry',
+          name: 'sentry',
+          signIn: 'oauth',
+          status: 'needs_sign_in',
+        }),
+        aServer({
+          id: 'global/git-tools',
+          name: 'git-tools',
+          kind: 'command',
+          signIn: 'env_secrets',
+          status: 'keys_missing',
+        }),
+      ],
+      projectDisabled: [],
+    });
+    api.moveDiscoveredMcpServers.mockResolvedValue({
+      moved: ['global/linear', 'global/sentry', 'global/git-tools'],
+      skipped: [],
+    });
+    await act(async () => {
+      root?.render(
+        <McpMigrationDialog
+          open
+          onClose={() => undefined}
+          api={api}
+          client={client}
+          remote={false}
+          readProfiles={() => Promise.resolve(PROFILES)}
+        />,
+      );
+    });
+    await flush();
+
+    await goTo('Review');
+    await press(buttonIn(document, 'Move 3 servers'));
+    await flush();
+
+    const rows = [
+      ...document.querySelectorAll<HTMLElement>('[data-mcp-moved]'),
+    ];
+    expect(rows.map((row) => row.dataset.mcpMoved)).toEqual([
+      'sentry',
+      'git-tools',
+      'linear',
+    ]);
+    expect(rows.map((row) => row.hasAttribute('data-needs-you'))).toEqual([
+      true,
+      true,
+      false,
+    ]);
+    expect(rows[0]?.classList.contains('bg-attention-soft')).toBe(true);
+    expect(
+      rows[0]?.querySelector('[data-slot="attention-bar"]'),
+    ).not.toBeNull();
+    expect(rows[2]?.querySelector('[data-slot="attention-bar"]')).toBeNull();
   });
 
   it('shows a same-named set as one server, and Keep apart splits it by reading the list again', async () => {

@@ -6,6 +6,7 @@ import { CARD_BUTTON_CLASS } from '../components/card-hover';
 import { McpServerIcon } from '../components/mcp-server-icon';
 import { McpStatusWord } from '../components/mcp-status-word';
 import { StatusDot, type StatusTone } from '../components/status-dot';
+import { Row, RowText } from '../components/ui/row';
 import { cn } from '../components/ui/utils';
 import type { McpServerActions } from './mcp-server-card';
 import { tileLine } from './mcp-server-needs';
@@ -39,7 +40,7 @@ export const McpReadyTile = memo(function McpReadyTile({
         title={`Details of ${server.name}`}
         onClick={() => actions.details(server)}
         className={cn(
-          'flex min-h-[60px] w-full min-w-0 items-center gap-[10px] rounded-card bg-card p-[12px] text-left',
+          'flex h-full min-h-[60px] w-full min-w-0 items-center gap-[10px] rounded-card bg-card p-[12px] text-left',
           'max-sm:min-h-[52px] max-sm:gap-[12px] max-sm:rounded-none max-sm:bg-transparent max-sm:px-[14px] max-sm:py-[11px]',
           CARD_BUTTON_CLASS,
         )}>
@@ -50,7 +51,11 @@ export const McpReadyTile = memo(function McpReadyTile({
             {server.name}
           </span>
           {line === '' ? null : (
-            <span className="text-[12px] text-hint max-sm:hidden">{line}</span>
+            <span
+              title={line}
+              className="block truncate text-[12px] text-hint max-sm:hidden">
+              {line}
+            </span>
           )}
         </span>
         {checking ? (
@@ -62,11 +67,14 @@ export const McpReadyTile = memo(function McpReadyTile({
               label={server.status === 'ready' ? 'Ready' : line}
               className="max-sm:hidden"
             />
-            <StatusDot
-              tone={tone}
-              word={line === '' ? 'Ready' : line}
-              className="sm:hidden max-sm:text-[13px]"
-            />
+            <Row gap={1.5} className="max-w-[55%] sm:hidden">
+              <StatusDot tone={tone} />
+              <RowText
+                title={line === '' ? 'Ready' : line}
+                className="text-[12px] text-muted-foreground max-sm:text-[13px]">
+                {line === '' ? 'Ready' : line}
+              </RowText>
+            </Row>
           </>
         )}
         <ChevronRight
@@ -94,7 +102,7 @@ export function McpAddTile({
         title="Add a server to Geniro’s list"
         onClick={onAdd}
         className={cn(
-          'flex min-h-[60px] w-full items-center justify-center gap-[6px] rounded-card text-[13px] text-muted-foreground shadow-[inset_0_0_0_1px_var(--border)] disabled:opacity-45',
+          'flex h-full min-h-[60px] w-full items-center justify-center gap-[6px] rounded-card text-[13px] text-muted-foreground shadow-[inset_0_0_0_1px_var(--border)] disabled:opacity-45',
           'max-sm:min-h-[52px] max-sm:justify-start max-sm:rounded-none max-sm:px-[14px] max-sm:text-[15px] max-sm:shadow-none',
           CARD_BUTTON_CLASS,
         )}>

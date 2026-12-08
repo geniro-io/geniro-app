@@ -580,6 +580,7 @@ function makeClient(): {
       };
     },
     onPluginsChanged: () => () => undefined,
+    onMcpRegistryChanged: () => () => undefined,
     onDisconnect: (l: () => void) => {
       disconnectListeners.add(l);
       return () => {
@@ -17173,7 +17174,7 @@ describe('Chats — signing a server in', () => {
     plugins: [],
   };
 
-  /** Open the MCP list in the always-present panel, and unfold the signed-out group. */
+  /** Open the MCP list in the always-present panel; a signed-out row stands with the servers that need you. */
   async function reachSignIn(
     container: HTMLElement,
   ): Promise<HTMLButtonElement> {
@@ -17185,13 +17186,6 @@ describe('Chats — signing a server in', () => {
       ]
         .find((button) => button.textContent === 'Manage')!
         .dispatchEvent(new MouseEvent('click', { bubbles: true }));
-    });
-    // The signed-out rows are folded under their own disclosure.
-    const group = [
-      ...document.querySelectorAll<HTMLButtonElement>('button'),
-    ].find((button) => button.textContent?.includes('Needs sign-in'));
-    await act(async () => {
-      group!.dispatchEvent(new MouseEvent('click', { bubbles: true }));
     });
     return [...document.querySelectorAll<HTMLButtonElement>('button')].find(
       (button) => button.textContent?.trim() === 'Sign in',

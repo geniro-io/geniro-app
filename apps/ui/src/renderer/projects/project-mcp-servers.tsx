@@ -12,19 +12,24 @@ import { StatusDot } from '../components/status-dot';
 import { Row, RowText } from '../components/ui/row';
 import { Switch } from '../components/ui/switch';
 import { Tag } from '../components/ui/tag';
-import { useCoalescedRead } from '../components/use-coalesced-read';
+import { cn } from '../components/ui/utils';
 import { useLatestCallback } from '../components/use-latest-callback';
 import { describeDaemonError } from '../daemon-api';
 import type { DaemonClient } from '../daemon-client';
+import { isRemoteRuntime } from '../remote/remote-session';
+import {
+  McpRegistryOverlays,
+  type McpRegistryPageClient,
+  useMcpRegistryController,
+} from '../settings/use-mcp-registry-controller';
 
-export type ProjectMcpClient = Pick<
-  McpRegistryApi,
-  'listMcpRegistryServers' | 'setProjectMcpRegistryDisabled'
->;
+export type ProjectMcpClient = McpRegistryPageClient &
+  Pick<McpRegistryApi, 'setProjectMcpRegistryDisabled'>;
 
 /**
- * The project's MCP servers: its own, and the shared ones it can switch off
- * for itself. Switching one off for the project writes that project's list;
+ * The project's Geniro MCP servers: its own, and the global ones it can switch
+ * off for itself; a row opens the server's details, where its own can be
+ * changed, checked or deleted. Switching one off for the project writes that project's list;
  * switching it back on removes it from the list again.
  *
  * A press shows at once. Writes go out one at a time, each carrying the newest
@@ -35,12 +40,20 @@ export function ProjectMcpServers({
   api,
   projectId,
   client = null,
+  remote = isRemoteRuntime(),
 }: {
   api: ProjectMcpClient;
   projectId: string;
   client?: DaemonClient | null;
+  remote?: boolean;
 }): React.JSX.Element {
-  const [servers, setServers] = useState<McpRegistryServer[] | null>(null);
+  const controller = useMcpRegistryController({
+    api,
+    projectId,
+    discover: false,
+    client,
+  });
+  const servers = controller.servers;
   const [wanted, setWanted] = useState<string[]>([]);
   const [error, setError] = useState<string | null>(null);
   // The list the next write sends, kept in step with every press at once.
@@ -51,50 +64,22 @@ export function ProjectMcpServers({
   const queuedRef = useRef(false);
   // True while the loop that sends writes is running.
   const writingRef = useRef(false);
-  // Writes sent so far: a read begun before one may hold an older list.
-  const writesRef = useRef(0);
-
-  const read = useCoalescedRead(async (live) => {
-    const begun = writesRef.current;
-    try {
-      const list = await api.listMcpRegistryServers({ projectId });
-      if (!live()) {
-        return;
-      }
-      setServers(list.servers);
-      if (
-        !writingRef.current &&
-        !queuedRef.current &&
-        writesRef.current === begun
-      ) {
-        answeredRef.current = list.projectDisabled;
-        wantedRef.current = list.projectDisabled;
-        setWanted(list.projectDisabled);
-      }
-    } catch (err: unknown) {
-      if (live()) {
-        setError(describeDaemonError(err));
-      }
-    }
-  });
-
   useEffect(() => {
-    setServers(null);
     setWanted([]);
     wantedRef.current = [];
     answeredRef.current = [];
     queuedRef.current = false;
-    read();
-    if (client === null) {
+  }, [projectId]);
+
+  useEffect(() => {
+    if (writingRef.current || queuedRef.current) {
       return;
     }
-    const offChanged = client.onMcpRegistryChanged(() => read());
-    const offConnected = client.onReconnect(() => read());
-    return () => {
-      offChanged();
-      offConnected();
-    };
-  }, [api, client, projectId, read]);
+    const answered = [...controller.projectDisabled];
+    answeredRef.current = answered;
+    wantedRef.current = answered;
+    setWanted(answered);
+  }, [controller.projectDisabled]);
 
   const drain = useLatestCallback(async (): Promise<void> => {
     if (writingRef.current) {
@@ -104,7 +89,6 @@ export function ProjectMcpServers({
     try {
       while (queuedRef.current) {
         queuedRef.current = false;
-        writesRef.current += 1;
         try {
           const written = await api.setProjectMcpRegistryDisabled({
             projectId,
@@ -116,14 +100,14 @@ export function ProjectMcpServers({
           wantedRef.current = answeredRef.current;
           setWanted(answeredRef.current);
           setError(describeDaemonError(err));
-          read();
+          controller.readServers();
           return;
         }
       }
     } finally {
       writingRef.current = false;
     }
-  }, [api, projectId, read]);
+  }, [api, projectId, controller]);
 
   const setShared = (name: string, on: boolean): void => {
     const others = wantedRef.current.filter((held) => held !== name);
@@ -137,14 +121,26 @@ export function ProjectMcpServers({
 
   const own = (servers ?? []).filter((server) => server.scope === 'project');
   const shared = (servers ?? []).filter((server) => server.scope === 'global');
+  const ownNames = new Set(own.map((server) => server.name));
+  const shownError = error ?? controller.error;
 
   return (
     <SettingsGroup
-      title="MCP servers"
+      title="Geniro MCP servers"
       count={servers === null ? null : servers.length}
-      hint="The servers this project’s chats and cards get. A shared server can be switched off for this project alone.">
-      {error === null ? null : (
-        <ErrorBanner message={error} onDismiss={() => setError(null)} />
+      hint="Servers Geniro gives this project’s chats and cards, whatever CLI they run — not your CLIs’ own servers. Open one for its details; a global one can be switched off for this project alone.">
+      <p className="m-0 text-[12.5px] text-muted-foreground">
+        Geniro’s own servers, served to every CLI. Your CLIs’ own servers are
+        not listed here.
+      </p>
+      {shownError === null ? null : (
+        <ErrorBanner
+          message={shownError}
+          onDismiss={() => {
+            setError(null);
+            controller.setError(null);
+          }}
+        />
       )}
       {servers === null ? null : servers.length === 0 ? (
         <SettingsPanel>
@@ -162,7 +158,9 @@ export function ProjectMcpServers({
               server={server}
               shared={false}
               on
+              replacedBy={false}
               onSwitch={setShared}
+              onOpen={() => controller.actions.details(server)}
             />
           ))}
           {shared.map((server) => (
@@ -171,11 +169,14 @@ export function ProjectMcpServers({
               server={server}
               shared
               on={!wanted.includes(server.name)}
+              replacedBy={ownNames.has(server.name)}
               onSwitch={setShared}
+              onOpen={() => controller.actions.details(server)}
             />
           ))}
         </SettingsList>
       )}
+      <McpRegistryOverlays controller={controller} api={api} remote={remote} />
     </SettingsGroup>
   );
 }
@@ -184,46 +185,68 @@ function ProjectServerRow({
   server,
   shared,
   on,
+  replacedBy,
   onSwitch,
+  onOpen,
 }: {
   server: McpRegistryServer;
-  /** A server shared from the registry, which this project can switch off. */
+  /** A global server, which this project can switch off. */
   shared: boolean;
   /** Whether the server is on for this project; a project's own server always is. */
   on: boolean;
+  /** A global server this project's own server of the same name replaces here. */
+  replacedBy: boolean;
   onSwitch: (name: string, on: boolean) => void;
+  onOpen: () => void;
 }): React.JSX.Element {
   const status = registryStatus(server);
-  const description = [
-    shared && !on ? 'Off for this project' : '',
-    addressOf(server.target),
-  ]
-    .filter((part) => part !== '')
-    .join(' · ');
+  const description = replacedBy
+    ? 'Replaced here by this project’s own ' + server.name
+    : [shared && !on ? 'Off for this project' : '', addressOf(server.target)]
+        .filter((part) => part !== '')
+        .join(' · ');
   return (
-    <li data-slot="project-mcp-row" data-mcp-server={server.name}>
+    <li
+      data-slot="project-mcp-row"
+      data-mcp-server={server.name}
+      data-scope={server.scope}>
       <Row gap={3} className="min-h-row px-[14px] py-[10px]">
-        <McpServerIcon name={server.name} size={28} />
-        <span className="flex min-w-0 flex-1 flex-col gap-[2px]">
-          <span className="flex min-w-0 items-center gap-[8px]">
-            <RowText className="text-[13px] font-medium">{server.name}</RowText>
-            {shared ? null : (
+        <button
+          type="button"
+          title={'Details of ' + server.name}
+          className="-my-[4px] flex min-w-0 flex-1 items-center gap-[12px] rounded-control py-[4px] text-left focus-outline"
+          onClick={onOpen}>
+          <McpServerIcon name={server.name} size={28} />
+          <span className="flex min-w-0 flex-1 flex-col gap-[2px]">
+            <span className="flex min-w-0 items-center gap-[8px]">
+              <RowText
+                className={cn(
+                  'text-[13px] font-medium',
+                  replacedBy && 'text-muted-foreground line-through',
+                )}>
+                {server.name}
+              </RowText>
               <Tag variant="neutral" className="shrink-0">
-                This project
+                {shared ? 'Global' : 'This project'}
               </Tag>
+            </span>
+            {description === '' ? null : (
+              <RowText className="text-[12.5px] text-muted-foreground">
+                {description}
+              </RowText>
             )}
           </span>
-          {description === '' ? null : (
-            <RowText className="text-[12.5px] text-muted-foreground">
-              {description}
-            </RowText>
-          )}
-        </span>
-        <StatusDot tone={status.tone} word={status.word} className="shrink-0" />
+        </button>
+        <StatusDot
+          tone={status.tone}
+          word={status.word}
+          className="shrink-0 max-sm:hidden"
+        />
         {shared ? (
           <Switch
             aria-label={`Use ${server.name} in this project`}
             checked={on}
+            disabled={replacedBy}
             onCheckedChange={(next) => onSwitch(server.name, next)}
           />
         ) : null}

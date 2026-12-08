@@ -22,6 +22,7 @@ import { checkMcpServerDefinitions } from '../adapters/utils/mcp-config.utils';
 import type {
   AgentMcpConfigWire,
   AgentMcpListingWire,
+  McpTurnLoadout,
   McpTurnMismatch,
 } from '../chat.types';
 import { childProcessHandle } from '../utils/child-handle';
@@ -1166,30 +1167,30 @@ export class AgentMcpService {
   }
 
   /**
-   * A turn just reported the servers it started with: answer the ones it
-   * reported as needing sign-in although geniro's own current reading of this
-   * folder, under this profile, says they are connected — the "panel says
-   * Connected, the agent cannot use it" case — and which of those were held
-   * back by a needs-auth record the CLI keeps and geniro just cleared.
+   * A turn just reported the servers it started with, and they name a server
+   * geniro's own reading has as connected that the turn did not load. Two cases,
+   * one answer:
+   *
+   * - it reported as needing sign-in a server geniro's current reading of this
+   *   folder, under this profile, says is connected — the "panel says Connected,
+   *   the agent cannot use it" case — and the ones held back by a needs-auth
+   *   record the CLI keeps are cleared;
+   * - it was not allow-listed and reported none of the account connectors,
+   *   while a reading of this profile taken in the last TTL shows some connected
+   *   ({@link connectorsMissingFromTurn}).
    *
    * Either way the reporting session is retired, so its next turn starts a
    * process that dials the server: a cleared record retires everything the
-   * sign-in reaches, and with no record — a process that started before a
-   * sign-in made outside geniro — this folder's sessions under this profile
-   * are retired instead. Never throws.
+   * sign-in reaches, and otherwise this folder's sessions under this profile are
+   * retired instead. Never throws.
    */
   async observeTurnServers(
     agent: AgentKind,
     cwd: string,
     configDir: string | null,
     reported: readonly AgentMcpServer[],
+    turn: McpTurnLoadout | null = null,
   ): Promise<McpTurnMismatch> {
-    const needsAuth = reported
-      .filter((row) => row.status === 'needs_auth')
-      .map((row) => row.name);
-    if (needsAuth.length === 0) {
-      return { missing: [], cleared: [] };
-    }
     const prefix = keyProfilePrefixOf(agent, cwd, configDir);
     const connected = new Set<string>();
     for (const [key, entry] of this.cache) {
@@ -1208,28 +1209,43 @@ export class AgentMcpService {
     // Once per server within a reading's lifetime: claude reports its servers
     // at every turn of a kept process, and one note says it.
     const now = this.now();
-    const missing = needsAuth.filter((name) => {
+    const unnotedLately = (name: string): boolean => {
       const at = this.mismatchNoted.get(`${prefix}${name}`);
-      return connected.has(name) && (at === undefined || now - at > this.ttlMs);
-    });
+      return at === undefined || now - at > this.ttlMs;
+    };
+    const missingNeedsAuth = reported
+      .filter((row) => row.status === 'needs_auth')
+      .map((row) => row.name)
+      .filter((name) => connected.has(name) && unnotedLately(name));
+    const missingConnectors = this.connectorsMissingFromTurn(
+      agent,
+      configDir,
+      prefix,
+      reported,
+      turn,
+    ).filter(unnotedLately);
+    const missing = [...missingNeedsAuth, ...missingConnectors];
     if (missing.length === 0) {
       return { missing: [], cleared: [] };
     }
     for (const name of missing) {
       this.mismatchNoted.set(`${prefix}${name}`, now);
     }
-    const cleared = await this.forgetNeedsAuthOnceConnected(
-      this.adapters.for(agent),
-      agent,
-      missing,
-      cwd,
-      configDir,
-    );
-    if (cleared.length === 0) {
-      // Nothing to clear, so the forget retired nothing. The only evidence is
-      // that THIS folder's process went without the server, so retire this
-      // folder's sessions under this profile — never the sign-in's whole
-      // reach, which would respawn processes that loaded it fine.
+    const cleared =
+      missingNeedsAuth.length === 0
+        ? []
+        : await this.forgetNeedsAuthOnceConnected(
+            this.adapters.for(agent),
+            agent,
+            missingNeedsAuth,
+            cwd,
+            configDir,
+          );
+    if (cleared.length === 0 || missingConnectors.length > 0) {
+      // Nothing to clear, or a connector no record held back: the only evidence
+      // is that THIS folder's process went without the server, so retire this
+      // folder's sessions under this profile — never the sign-in's whole reach,
+      // which would respawn processes that loaded it fine.
       const retired = this.sessions.markStaleWhere(
         agent,
         (session) => session.cwd === cwd && session.configDir === configDir,
@@ -1242,7 +1258,58 @@ export class AgentMcpService {
         );
       }
     }
-    return { missing, cleared };
+    return missingConnectors.length === 0
+      ? { missing, cleared }
+      : { missing, cleared, connectors: missingConnectors };
+  }
+
+  /**
+   * The account connectors a turn should have loaded and did not. Only where the
+   * CLI names its account connectors (`accountConnectorPrefix`), the turn was
+   * not allow-listed (an allow-list loads on purpose just the names it lists),
+   * and the turn reported none of them: then every connector that a reading of
+   * this profile taken in the last TTL shows connected is missing — this
+   * folder's reading when there is one, since a folder can switch a connector
+   * off, else any folder's — except one the turn switched off itself. No such
+   * reading, nothing.
+   */
+  private connectorsMissingFromTurn(
+    agent: AgentKind,
+    configDir: string | null,
+    folderPrefix: string,
+    reported: readonly AgentMcpServer[],
+    turn: McpTurnLoadout | null,
+  ): string[] {
+    const prefix = this.adapters.for(agent).getConfig()
+      .mcp.accountConnectorPrefix;
+    if (
+      prefix === null ||
+      turn === null ||
+      turn.allowListed ||
+      reported.some((row) => row.name.startsWith(prefix))
+    ) {
+      return [];
+    }
+    const now = this.now();
+    const fresh = [...this.cache].filter(
+      ([key, entry]) =>
+        sameAgentAndProfile(key, agent, configDir) &&
+        now - entry.fetchedAt <= this.ttlMs,
+    );
+    const here = fresh.filter(([key]) => key.startsWith(folderPrefix));
+    const connectors = new Set<string>();
+    for (const [, entry] of here.length > 0 ? here : fresh) {
+      for (const row of entry.servers) {
+        if (
+          row.status === 'connected' &&
+          row.name.startsWith(prefix) &&
+          !turn.disabled.includes(row.name)
+        ) {
+          connectors.add(row.name);
+        }
+      }
+    }
+    return [...connectors];
   }
 
   /**
@@ -1255,9 +1322,10 @@ export class AgentMcpService {
     cwd: string,
     configDir: string | null,
     reported: readonly AgentMcpServer[],
+    turn: McpTurnLoadout | null = null,
   ): Promise<string | null> {
     return mcpMismatchNotice(
-      await this.observeTurnServers(agent, cwd, configDir, reported),
+      await this.observeTurnServers(agent, cwd, configDir, reported, turn),
     );
   }
 

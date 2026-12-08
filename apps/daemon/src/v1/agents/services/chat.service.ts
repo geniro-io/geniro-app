@@ -93,6 +93,7 @@ import {
   type HostResourceOutcome,
   type HostRowWire,
   type ItemWire,
+  type McpTurnLoadout,
   type ProjectChatSource,
   type RecommendationApply,
   type ReviewPayload,
@@ -5210,7 +5211,7 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
       // account's key both starves the profile's panel and poisons the default
       // one with another subscription's servers.
       this.mcpHarvest.record(agent, cwd, configDir, event.servers);
-      this.noteMcpMismatch(runId, agent, cwd, configDir, event.servers);
+      this.noteMcpMismatch(runId, agent, cwd, configDir, event.servers, null);
       return;
     }
     if (event.type === 'session') {
@@ -8457,6 +8458,7 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
                 cwd,
                 configDir ?? null,
                 event.servers,
+                { allowListed: false, disabled: gateway?.cliOff ?? [] },
               );
               return;
             }
@@ -10250,12 +10252,13 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
     cwd: string,
     configDir: string | null,
     servers: readonly AgentMcpServer[],
+    loadout: McpTurnLoadout | null,
   ): void {
     if (this.agentMcp === undefined) {
       return;
     }
     void this.agentMcp
-      .turnMismatchNotice(agent, cwd, configDir, servers)
+      .turnMismatchNotice(agent, cwd, configDir, servers, loadout)
       .then(async (message) => {
         if (message === null || this.deleting.has(runId)) {
           return;

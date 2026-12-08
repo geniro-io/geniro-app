@@ -4287,6 +4287,31 @@ describe('buildTurnBlocks', () => {
     expect(midTurn.map((e) => e.type)).toEqual(['turn-block']);
   });
 
+  it("draws a Geniro server's note as a row of its own, never inside the member's block", () => {
+    const note = item(
+      'system',
+      {
+        severity: 'warning',
+        message: 'Not working this turn: linear (not signed in).',
+        mcpNotes: [{ server: 'linear', copy: null, reason: 'not signed in' }],
+      },
+      'builder',
+    );
+    const alone = buildTurnBlocks(
+      groupTranscript([item('message', { text: 'ask' }, null, 'user'), note]),
+    );
+    expect(alone.map((e) => e.type)).toEqual(['item', 'item']);
+
+    const beforeWords = buildTurnBlocks(
+      groupTranscript([
+        note,
+        item('message', { text: 'building it' }, 'builder'),
+      ]),
+    );
+    expect(beforeWords.map((e) => e.type)).toEqual(['item', 'turn-block']);
+    expect(JSON.stringify(beforeWords[1])).not.toContain(note.id);
+  });
+
   it('notes and other agents break the fold into separate blocks', () => {
     const entries = buildTurnBlocks(
       groupTranscript([

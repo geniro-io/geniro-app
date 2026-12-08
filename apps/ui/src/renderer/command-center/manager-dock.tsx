@@ -98,6 +98,7 @@ export function ManagerDock({
       discard,
       onDiscarded,
       hideHeaderFolder: true,
+      hideHeaderTitle: true,
       compact: true,
       shelf: true,
       shelfRoster,

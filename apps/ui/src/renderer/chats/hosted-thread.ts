@@ -41,6 +41,8 @@ export interface HostedThread {
   onDiscarded?: () => void;
   /** Leave the run's folder out of the header, which then names the agent. */
   hideHeaderFolder?: boolean;
+  /** Leave the run's title out of the header: the surface's own head names it. */
+  hideHeaderTitle?: boolean;
   /** Draw no header at all: the surface heads the conversation itself. */
   hideHeader?: boolean;
   /**

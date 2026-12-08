@@ -12144,6 +12144,7 @@ export function Chats({
                             <BrowserAwareHeader
                               browserEnabled={browserEnabled}
                               label={runLabel(activeRun, teamNames)}
+                              hideTitle={hosted?.hideHeaderTitle === true}
                               systemKind={
                                 isHosted ? null : systemKindLabelOf(activeRun)
                               }

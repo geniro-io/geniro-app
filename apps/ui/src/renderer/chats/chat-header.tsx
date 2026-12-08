@@ -845,6 +845,7 @@ function changesValue(
  */
 export function ChatHeader({
   label,
+  hideTitle = false,
   waiting = null,
   agentKind = null,
   cwd = null,
@@ -905,6 +906,8 @@ export function ChatHeader({
   onShowList,
 }: {
   label: string;
+  /** Keep the title for screen readers only: the surface's own head names the conversation. */
+  hideTitle?: boolean;
   /** No longer drawn: the members' avatars show a team. Kept until the caller stops passing it. */
   isTeam?: boolean;
   /** A system chat's kind as the list names it ("Analysis"); null on every other chat. */
@@ -1293,7 +1296,11 @@ export function ChatHeader({
 
       {phone ? (
         <div className="flex min-w-0 flex-1 flex-col">
-          <h2 className="min-w-0 truncate text-[14px] font-semibold text-foreground">
+          <h2
+            className={cn(
+              'min-w-0 truncate text-[14px] font-semibold text-foreground',
+              hideTitle && 'sr-only',
+            )}>
             {label}
           </h2>
           <div
@@ -1319,7 +1326,11 @@ export function ChatHeader({
               System · {systemKind}
             </Tag>
           )}
-          <h2 className="min-w-0 truncate text-[14px] font-semibold text-foreground">
+          <h2
+            className={cn(
+              'min-w-0 truncate text-[14px] font-semibold text-foreground',
+              hideTitle && 'sr-only',
+            )}>
             {label}
           </h2>
           <ThreadStatusPill

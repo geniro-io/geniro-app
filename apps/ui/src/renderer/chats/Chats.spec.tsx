@@ -25974,6 +25974,21 @@ describe('Chats — one hosted conversation', () => {
     expect(identity?.textContent).not.toContain('proj');
   });
 
+  it('a surface whose own head names the conversation keeps the header’s title for screen readers only', async () => {
+    const { client } = makeClient();
+    const titled = await mount(client, undefined, { hosted: hostedThread() });
+    expect(
+      titled.querySelector('[data-slot="chat-header"] h2')?.classList,
+    ).not.toContain('sr-only');
+
+    const container = await mount(client, undefined, {
+      hosted: hostedThread({ hideHeaderTitle: true }),
+    });
+    const title = container.querySelector('[data-slot="chat-header"] h2');
+    expect(title?.textContent).not.toBe('');
+    expect(title?.classList).toContain('sr-only');
+  });
+
   it('a surface that heads the conversation itself gets no chat header, and the conversation still draws', async () => {
     const { client } = makeClient();
     const container = await mount(client, undefined, {

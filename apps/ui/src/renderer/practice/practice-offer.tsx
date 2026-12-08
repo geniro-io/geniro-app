@@ -47,7 +47,9 @@ export function PracticeOffer({
           aria-hidden="true"
           className="size-[15px] shrink-0 text-info"
         />
-        <span className="min-w-0 truncate font-medium text-foreground max-sm:flex-1 sm:shrink-0 sm:whitespace-nowrap">
+        <span
+          data-slot="practice-offer-title"
+          className="shrink-0 font-medium whitespace-nowrap text-foreground max-sm:flex-1">
           New: learn Geniro by doing
         </span>
         <RowText className="flex-1 max-sm:hidden">
@@ -69,6 +71,7 @@ export function PracticeOffer({
           size="icon"
           aria-label="Dismiss"
           title="Dismiss"
+          className="max-sm:hidden"
           disabled={busy}
           onClick={dismiss}>
           <X aria-hidden="true" className="size-[14px]" />

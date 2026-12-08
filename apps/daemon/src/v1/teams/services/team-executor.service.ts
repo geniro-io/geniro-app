@@ -109,6 +109,10 @@ import {
 } from '../../agents/services/browser.broker';
 import { CodeModeBroker } from '../../agents/services/code-mode.broker';
 import {
+  HostWakeBus,
+  lateResultWake,
+} from '../../agents/services/host-wake.bus';
+import {
   CommandEndWakeService,
   memberWakeOwner,
 } from '../../agents/services/command-end-wake.service';
@@ -1144,6 +1148,8 @@ export class TeamExecutorService
     @Optional() private readonly mcpGateway?: McpGatewayDirectory,
     /** "Allow in this chat" for gateway calls. Optional for the positional specs. */
     @Optional() private readonly mcpGrants?: McpGatewayGrants,
+    /** Where a late script result wakes the member. Optional for the positional specs. */
+    @Optional() private readonly hostWakes?: HostWakeBus,
   ) {
     this.parallelism = parallelism ?? MAX_PARALLEL_AGENTS;
   }
@@ -4238,12 +4244,26 @@ export class TeamExecutorService
           announceAwaiting: () => this.announceAwaiting(runId),
           openExecuteCall: () =>
             this.openExecuteCalls.get(`${runId}::${node.id}`)?.at(-1) ?? null,
-          deliverLater: async (caller, text) => {
+          deliverLater: async (caller, text, notice) => {
             const callId = this.callBroker.callAnsweredBy(runId, caller);
-            if (callId === null) {
-              await this.sendMessage(runId, text);
-            } else {
+            if (callId !== null) {
               await this.sendCallMessage(runId, node.id, callId, text);
+            } else if (this.hostWakes !== undefined) {
+              this.hostWakes.publish(
+                lateResultWake(
+                  {
+                    runId,
+                    memberId: node.id,
+                    conversationId: callerConversationOf(caller),
+                    caller,
+                    target: 'team',
+                  },
+                  text,
+                  notice,
+                ),
+              );
+            } else {
+              await this.sendMessage(runId, text);
             }
           },
           folder: cwdOf,

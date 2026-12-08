@@ -311,6 +311,7 @@ import {
 import { ChartBroker } from './chart.broker';
 import { CliSessionsService } from './cli-sessions.service';
 import { CodeModeBroker, type CodeModeSink } from './code-mode.broker';
+import { HostWakeBus, lateResultWake } from './host-wake.bus';
 import { CommandCenterBroker } from './command-center.broker';
 import {
   chatWakeOwner,
@@ -1032,6 +1033,8 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
     @Optional() private readonly mcpGateway?: McpGatewayDirectory,
     /** "Allow in this chat" for gateway calls. Optional for the positional specs. */
     @Optional() private readonly mcpGrants?: McpGatewayGrants,
+    /** Where a late script result wakes the agent. Optional for the positional specs. */
+    @Optional() private readonly hostWakes?: HostWakeBus,
   ) {}
 
   /**
@@ -9780,8 +9783,24 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
         ).seq,
       announceAwaiting: () => this.announceAwaiting(runId),
       openExecuteCall: () => this.openExecuteCalls.get(runId)?.at(-1) ?? null,
-      deliverLater: async (_caller, text) => {
-        await this.sendMessage(runId, text);
+      deliverLater: async (caller, text, notice) => {
+        if (this.hostWakes === undefined) {
+          await this.sendMessage(runId, text);
+          return;
+        }
+        this.hostWakes.publish(
+          lateResultWake(
+            {
+              runId,
+              memberId: SINGLE_AGENT_NODE,
+              conversationId: null,
+              caller,
+              target: 'chat',
+            },
+            text,
+            notice,
+          ),
+        );
       },
       folder: () => cwd,
     };

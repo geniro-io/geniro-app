@@ -77,6 +77,12 @@ export interface ExecuteAnswer {
   waiting?: { tool: string; card: string | null };
 }
 
+/** The transcript's line for a result that reached the agent after its script stopped waiting. */
+export function lateResultNotice(tool: string, text: string): string {
+  const kb = Math.max(1, Math.round(Buffer.byteLength(text) / 1024));
+  return `geniro.${tool} finished after the script stopped waiting — its result (${kb} KB) went to the agent.`;
+}
+
 /** One call the script made that has not settled yet. */
 interface PendingCall {
   tool: string;
@@ -387,7 +393,11 @@ export class CodeModeService {
         text === null
           ? undefined
           : script.sink
-              .deliverLater(script.context.caller, text)
+              .deliverLater(
+                script.context.caller,
+                text,
+                lateResultNotice(call.tool, text),
+              )
               .catch((err: unknown) =>
                 this.logger.error(
                   `run ${script.context.runId}: the result of geniro.${call.tool} could not be handed to the agent: ${err instanceof Error ? err.message : String(err)}`,

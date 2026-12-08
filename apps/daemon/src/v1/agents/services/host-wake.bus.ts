@@ -1,6 +1,8 @@
+import { randomUUID } from 'node:crypto';
+
 import { Injectable, Logger } from '@nestjs/common';
 
-import type { HostRowWire, HostWake } from '../chat.types';
+import type { HostRowWire, HostWake, HostWakeOwner } from '../chat.types';
 import { callSessionKey, nodeSessionKey } from '../utils/session-keys';
 
 /**
@@ -36,6 +38,25 @@ export class HostWakeBus {
       this.listeners.delete(listener);
     };
   }
+}
+
+/**
+ * The wake for a call an `execute` script stopped waiting on: its result is
+ * the agent's next prompt, opened by a geniro row rather than a user message.
+ */
+export function lateResultWake(
+  owner: HostWakeOwner,
+  text: string,
+  notice: string,
+): HostWake {
+  return {
+    key: `script-result:${randomUUID()}`,
+    owner,
+    prompt: text,
+    note: text,
+    row: { severity: 'info', message: notice, woke: true },
+    onDelivered: () => undefined,
+  };
 }
 
 /** The session key a wake's note is owed under: a chat's run, a member, or a callee conversation. */

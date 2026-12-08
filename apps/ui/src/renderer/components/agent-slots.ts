@@ -9,7 +9,7 @@ import { projectColorsOf } from '../command-center/project-colors';
 import { autopilotPauseSentence } from './autopilot-mark';
 
 /** One cell of a slot meter: a slot in use, a free one, or a run past the cap. */
-export type SlotCell = 'busy' | 'free' | 'over';
+export type SlotCell = 'busy' | 'idle' | 'free' | 'over';
 
 /** A project whose autopilot is on: its slots, the cards holding them, and its queue. */
 export interface ArmedSlots {
@@ -76,6 +76,9 @@ export interface KeptSlots {
   limit: number;
   automatic: boolean;
   working: number;
+  idle: number;
+  /** Idle agents past the limit: the ones that close first. Working agents never close. */
+  idlePastLimit: number;
   over: boolean;
   cells: readonly SlotCell[];
   rows: readonly KeptRow[];
@@ -85,6 +88,26 @@ export interface KeptSlots {
 export function slotCells(inUse: number, cap: number): SlotCell[] {
   return Array.from({ length: Math.max(inUse, cap) }, (_, index) =>
     index < Math.min(inUse, cap) ? 'busy' : index < inUse ? 'over' : 'free',
+  );
+}
+
+/**
+ * One cell per kept agent, working ones first, then the idle ones, those past
+ * the limit in the over colour; the limit's unused room as free cells.
+ */
+export function keptCells(
+  sessions: number,
+  working: number,
+  limit: number,
+): SlotCell[] {
+  return Array.from({ length: Math.max(sessions, limit) }, (_, index) =>
+    index < working
+      ? 'busy'
+      : index >= sessions
+        ? 'free'
+        : index < limit
+          ? 'idle'
+          : 'over',
   );
 }
 
@@ -164,14 +187,23 @@ export function keptSlotsOf(
           ),
     ),
   );
-  const working = kept.threads.reduce((sum, thread) => sum + thread.working, 0);
+  const working = Math.min(
+    kept.sessions,
+    kept.threads.reduce((sum, thread) => sum + thread.working, 0),
+  );
+  const idlePastLimit = Math.max(
+    0,
+    kept.sessions - Math.max(kept.limit, working),
+  );
   return {
     sessions: kept.sessions,
     limit: kept.limit,
     automatic: kept.automatic,
     working,
-    over: kept.sessions > kept.limit,
-    cells: slotCells(kept.sessions, kept.limit),
+    idle: kept.sessions - working,
+    idlePastLimit,
+    over: idlePastLimit > 0,
+    cells: keptCells(kept.sessions, working, kept.limit),
     rows: kept.threads.map((thread) => ({
       runId: thread.runId,
       title: thread.title ?? 'Untitled thread',

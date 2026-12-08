@@ -131,10 +131,13 @@ describe('AgentSlotsSection', () => {
     const { onOpenThread } = mount('longQueue');
 
     expect(all('kept-agents')[0]?.textContent).toContain(
-      '9 of 8 · auto · 6 working',
+      '9 kept · 6 working · 3 idle',
     );
     expect(document.body.textContent).toContain(
-      'Over the limit: nothing waits',
+      '1 idle past the limit of 8 (automatic): the idle agent used longest ago closes first. Working agents never close, and nothing waits for this limit.',
+    );
+    expect(all('kept-legend')[0]?.textContent).toBe(
+      'workingidleidle past the limit',
     );
     const team = all('kept-agent-thread').find((row) =>
       row.textContent?.includes('Dev team'),

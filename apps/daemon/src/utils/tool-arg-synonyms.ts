@@ -10,17 +10,30 @@ export type SynonymArgs =
 /**
  * The call's arguments with every synonym renamed to the name the tool reads.
  * A synonym sent beside that name, or beside another synonym of it, must agree
- * with it. A null is left for the tool's own reader, which reads it as absent.
+ * with it — unless `canonicalWins`, where a synonym sent beside the name it
+ * stands for is dropped and the name's value kept. A null is left for the
+ * tool's own reader, which reads it as absent.
  */
 export function applyArgSynonyms(
   args: Record<string, unknown>,
   synonyms: ArgSynonyms,
+  { canonicalWins = false }: { canonicalWins?: boolean } = {},
 ): SynonymArgs {
   const renamed = new Map<string, unknown>();
   const givenAs = new Map<string, string>();
+  const sentByName = new Set(
+    Object.entries(args)
+      .filter(
+        ([key, value]) => value !== null && !Object.hasOwn(synonyms, key),
+      )
+      .map(([key]) => key),
+  );
   for (const [key, value] of Object.entries(args)) {
-    const name =
-      value !== null && Object.hasOwn(synonyms, key) ? synonyms[key]! : key;
+    const isSynonym = value !== null && Object.hasOwn(synonyms, key);
+    if (isSynonym && canonicalWins && sentByName.has(synonyms[key]!)) {
+      continue;
+    }
+    const name = isSynonym ? synonyms[key]! : key;
     if (value === null && renamed.get(name) !== undefined) {
       continue;
     }

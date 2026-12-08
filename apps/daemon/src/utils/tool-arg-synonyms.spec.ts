@@ -42,6 +42,31 @@ describe('applyArgSynonyms', () => {
     });
   });
 
+  it('takes the name over a disagreeing synonym when canonicalWins, in either order', () => {
+    expect(
+      applyArgSynonyms({ id: 'm1', monitor: 'm2' }, synonyms, {
+        canonicalWins: true,
+      }),
+    ).toEqual({ ok: true, args: { id: 'm1' } });
+    expect(
+      applyArgSynonyms({ monitor: 'm2', id: 'm1' }, synonyms, {
+        canonicalWins: true,
+      }),
+    ).toEqual({ ok: true, args: { id: 'm1' } });
+  });
+
+  it('still refuses two disagreeing synonyms with no name beside them when canonicalWins', () => {
+    expect(
+      applyArgSynonyms({ monitor: 'm1', monitor_id: 'm2' }, synonyms, {
+        canonicalWins: true,
+      }),
+    ).toEqual({
+      ok: false,
+      error:
+        'send id once — monitor and monitor_id name the same argument and disagree',
+    });
+  });
+
   it('ignores a null synonym beside the name it stands for, in either order', () => {
     expect(applyArgSynonyms({ id: 'm1', monitor: null }, synonyms)).toEqual({
       ok: true,

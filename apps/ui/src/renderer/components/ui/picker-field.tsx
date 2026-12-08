@@ -13,12 +13,13 @@ export const PICKER_ROW_CLASS = 'h-menu-item max-sm:h-[44px]';
 
 /** One option of a picker: an hour, a minute or a day. */
 export const PICKER_CELL_CLASS = cn(
-  'relative flex w-full shrink-0 cursor-pointer items-center justify-center rounded-lg text-[13px] tabular-nums text-foreground transition-colors duration-fast ease-standard is-hover:bg-accent focus-outline-inset max-sm:text-[15px]',
+  'relative flex w-full shrink-0 cursor-pointer items-center justify-center rounded-lg text-[13px] tabular-nums text-foreground transition-colors duration-fast ease-standard is-hover:bg-accent/60 focus-outline-inset max-sm:text-[15px]',
   PICKER_ROW_CLASS,
 );
 
+/** The picked option: the primary fill, which a hover never takes from it. */
 export const PICKER_SELECTED_CLASS =
-  'bg-accent font-medium text-accent-foreground';
+  'bg-primary font-semibold text-primary-foreground is-hover:bg-primary';
 
 /** Content a `<label>` never forwards a press from. */
 const INTERACTIVE_SELECTOR =

@@ -19,6 +19,7 @@
 - **Command Center:** the context ring shows in the manager's window and in thread windows
 - **Command Center:** the manager's window head shows only its name; its state stays in the chat
 - **Tasks:** a card moves to In progress the moment Run is pressed
+- **Scheduled:** the time picker marks the picked hour and minute plainly, names its two columns and hovers more weakly in one column only
 - **Tasks:** a task's properties come before its description, and a schedule row fits a phone
 - **Agents:** a stage is no longer reported as stalled for work a restart cut off, or once its lead answered the stage's nudge
 - **Agents:** claude's own prompt hooks no longer see Geniro's session notes

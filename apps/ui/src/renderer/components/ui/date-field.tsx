@@ -383,7 +383,10 @@ function DayGrid({
                     {today && (
                       <span
                         aria-hidden="true"
-                        className="absolute bottom-[4px] size-[4px] rounded-full bg-primary"
+                        className={cn(
+                          'absolute bottom-[4px] size-[4px] rounded-full',
+                          selected ? 'bg-primary-foreground' : 'bg-primary',
+                        )}
                       />
                     )}
                   </button>

@@ -26,8 +26,9 @@ function shell(id: string, background = false): ShellRun {
     startedAt: '2026-12-08T10:00:00.000Z',
     launchSeq: 1,
     trackedSeq: null,
-    nodeId: null,
-  } as ShellRun;
+    agentId: null,
+    callId: null,
+  };
 }
 
 let container: HTMLDivElement;

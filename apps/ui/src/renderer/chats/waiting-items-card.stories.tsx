@@ -58,6 +58,7 @@ const LESSON: LessonProposal = {
   memoryHandle: null,
   resultRef: null,
   places: PROJECT_PLACES,
+  instructionsRoom: null,
   moveUp: null,
   undoable: false,
   memoryPending: false,

@@ -18,6 +18,8 @@ export function awaitAgentSchema(waitWindow: number): Record<string, unknown> {
       },
       timeout_ms: {
         type: 'integer',
+        minimum: MIN_AWAIT_TIMEOUT_MS,
+        maximum: waitWindow,
         description:
           `How long to wait before answering {"status":"pending"} instead, in MILLISECONDS, ${MIN_AWAIT_TIMEOUT_MS}-${waitWindow}. ` +
           'A value outside that range is brought into it, and the answer says so. ' +

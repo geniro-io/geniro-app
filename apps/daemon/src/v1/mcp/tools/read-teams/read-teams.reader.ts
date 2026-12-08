@@ -255,16 +255,18 @@ function placeTexts(places: TeamSearchPlaces): { path: string; text: string }[] 
         text: block.text,
       })),
     ),
-    ...places.overlays.flatMap((overlay) =>
-      overlay.source === null
+    ...places.overlays.flatMap((overlay) => {
+      const text =
+        overlay.source === null ? null : redactOverlaySource(overlay.source);
+      return text === null
         ? []
         : [
             {
               path: `overlay ${overlay.projectName} (${overlay.projectId})${overlay.active ? '' : ' · inactive'}`,
-              text: redactOverlaySource(overlay.source),
+              text,
             },
-          ],
-    ),
+          ];
+    }),
   ];
 }
 

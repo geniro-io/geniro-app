@@ -1,4 +1,4 @@
-import { ChevronDown, MessageCircleQuestion } from 'lucide-react';
+import { ChevronDown, ChevronUp, MessageCircleQuestion } from 'lucide-react';
 import type React from 'react';
 import { useEffect, useId, useRef, useState } from 'react';
 
@@ -197,6 +197,7 @@ export function PinnedRequests<T extends { id: string; payload?: unknown }>({
   }, [newestId, folded, show]);
   const idPrefix = useId();
   const tabbed = requests.length > 1;
+  const FoldChevron = folded ? ChevronUp : ChevronDown;
   const action = folded
     ? approvals === 0
       ? 'Show the question'
@@ -242,12 +243,10 @@ export function PinnedRequests<T extends { id: string; payload?: unknown }>({
           <span className="min-w-0 flex-1 truncate">
             {waitingOnYouLabel(questions, approvals)}
           </span>
-          <ChevronDown
+          <FoldChevron
             aria-hidden="true"
-            className={cn(
-              'size-[14px] shrink-0 text-muted-foreground transition-transform',
-              !folded && 'rotate-180',
-            )}
+            data-slot="pinned-request-chevron"
+            className="size-[14px] shrink-0 text-muted-foreground"
           />
         </button>
         {tabbed && !folded && shownId !== undefined ? (

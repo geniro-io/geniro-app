@@ -1161,14 +1161,18 @@ describe('McpMigrationDialog', () => {
     );
   });
 
-  it('draws a row’s switch-off toggles disabled while the row is unticked, and live again once it is ticked', async () => {
+  it('draws a row’s switch-off toggles disabled and off while the row is unticked, and restores their choice once it is ticked', async () => {
     await renderDialog([LINEAR]);
+    const toggle = (): HTMLButtonElement => switchIn(rowOf('k-linear'), 'claude');
 
-    expect(switchIn(rowOf('k-linear'), 'claude').disabled).toBe(false);
+    expect(toggle().disabled).toBe(false);
+    expect(toggle().getAttribute('aria-checked')).toBe('true');
     await press(checkboxNamed(rowOf('k-linear'), 'linear'));
-    expect(switchIn(rowOf('k-linear'), 'claude').disabled).toBe(true);
+    expect(toggle().disabled).toBe(true);
+    expect(toggle().getAttribute('aria-checked')).toBe('false');
     await press(checkboxNamed(rowOf('k-linear'), 'linear'));
-    expect(switchIn(rowOf('k-linear'), 'claude').disabled).toBe(false);
+    expect(toggle().disabled).toBe(false);
+    expect(toggle().getAttribute('aria-checked')).toBe('true');
   });
 
   it('lists the moved rows that need the person first, marked and tinted, and the finished ones after them', async () => {

@@ -691,9 +691,10 @@ function MigrationRow({
                     className="inline-flex items-center gap-[8px] text-[12.5px] text-muted-foreground">
                     <Switch
                       aria-label={label}
-                      checked={plan.ticked.some(
-                        (ticked) => ticked.id === source.id,
-                      )}
+                      checked={
+                        !switchesLocked &&
+                        plan.ticked.some((ticked) => ticked.id === source.id)
+                      }
                       disabled={switchesLocked}
                       onCheckedChange={(ticked) => onTick(source.id, ticked)}
                     />

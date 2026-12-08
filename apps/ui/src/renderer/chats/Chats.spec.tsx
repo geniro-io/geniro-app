@@ -22020,22 +22020,28 @@ describe('Chats — a thread that reported while you were elsewhere stays marked
   it('marks it, and opening the thread is what clears the mark — everywhere', async () => {
     // The ask: "so the thread gets highlighted somehow until the user clicks
     // on it" — and then, "unread or not" synced between the phone and the PC.
-    api.listChats.mockResolvedValue([run1, run2]);
-    const { client, emitRunStatus } = makeClient();
-    const container = await mount(client);
-    await clickRun(container, 'My chat');
-    expect(marked(container, 'Second chat')).toBe(false);
+    // Opening a thread clears its mark only in a window the user watches.
+    const hasFocus = vi.spyOn(document, 'hasFocus').mockReturnValue(true);
+    try {
+      api.listChats.mockResolvedValue([run1, run2]);
+      const { client, emitRunStatus } = makeClient();
+      const container = await mount(client);
+      await clickRun(container, 'My chat');
+      expect(marked(container, 'Second chat')).toBe(false);
 
-    await act(async () => {
-      emitRunStatus({ runId: 'r2', status: null, attentionAt: T1 });
-    });
-    expect(marked(container, 'Second chat')).toBe(true);
-    expect(api.markRunSeen).not.toHaveBeenCalled();
+      await act(async () => {
+        emitRunStatus({ runId: 'r2', status: null, attentionAt: T1 });
+      });
+      expect(marked(container, 'Second chat')).toBe(true);
+      expect(api.markRunSeen).not.toHaveBeenCalled();
 
-    await clickRun(container, 'Second chat');
-    expect(marked(container, 'Second chat')).toBe(false);
-    // The look is REPORTED, which is what clears the mark on the other device.
-    expect(api.markRunSeen).toHaveBeenCalledWith({ runId: 'r2' });
+      await clickRun(container, 'Second chat');
+      expect(marked(container, 'Second chat')).toBe(false);
+      // The look is REPORTED, which is what clears the mark on the other device.
+      expect(api.markRunSeen).toHaveBeenCalledWith({ runId: 'r2' });
+    } finally {
+      hasFocus.mockRestore();
+    }
   });
 
   it('opens with the marks the daemon holds, and none it does not', async () => {
@@ -22557,49 +22563,63 @@ describe('Chats — the sidebar reorders on activity, never on a click', () => {
     // The second thing a click changed: opening a thread clears its mark by
     // definition, so while the mark was a sort TIER every visit demoted its own
     // row past everything else carrying one.
-    api.listChats.mockResolvedValue([older, newer, third]);
-    const { client, emitRunStatus } = makeClient();
-    const container = await mount(client);
-    await clickRun(container, 'My chat');
+    // Opening a thread clears its mark only in a window the user watches.
+    const hasFocus = vi.spyOn(document, 'hasFocus').mockReturnValue(true);
+    try {
+      api.listChats.mockResolvedValue([older, newer, third]);
+      const { client, emitRunStatus } = makeClient();
+      const container = await mount(client);
+      await clickRun(container, 'My chat');
 
-    // Two threads report while the user reads a third, then the open one ends
-    // last — so the newest row is the ONLY one with no mark on it.
-    await act(async () => {
-      emitRunStatus({
-        runId: 'r2',
-        status: 'completed',
-        activity: null,
-        at: T2,
-        attentionAt: T2,
+      // Two threads report while the user reads a third, then the open one ends
+      // last — so the newest row is the ONLY one with no mark on it.
+      await act(async () => {
+        emitRunStatus({
+          runId: 'r2',
+          status: 'completed',
+          activity: null,
+          at: T2,
+          attentionAt: T2,
+        });
       });
-    });
-    await act(async () => {
-      emitRunStatus({
-        runId: 'r3',
-        status: 'completed',
-        activity: null,
-        at: T3,
-        attentionAt: T3,
+      await act(async () => {
+        emitRunStatus({
+          runId: 'r3',
+          status: 'completed',
+          activity: null,
+          at: T3,
+          attentionAt: T3,
+        });
       });
-    });
-    await act(async () => {
-      emitRunStatus({
-        runId: 'r1',
-        status: 'completed',
-        activity: null,
-        at: T4,
-        attentionAt: T4,
+      await act(async () => {
+        emitRunStatus({
+          runId: 'r1',
+          status: 'completed',
+          activity: null,
+          at: T4,
+          attentionAt: T4,
+        });
       });
-    });
-    expect(marked(container, 'Third chat')).toBe(true);
-    expect(marked(container, 'Second chat')).toBe(true);
-    expect(marked(container, 'My chat')).toBe(false);
+      expect(marked(container, 'Third chat')).toBe(true);
+      expect(marked(container, 'Second chat')).toBe(true);
+      expect(marked(container, 'My chat')).toBe(false);
 
-    expect(titles(container)).toEqual(['My chat', 'Third chat', 'Second chat']);
-    // And the click that clears a mark moves nothing.
-    await clickRun(container, 'Third chat');
-    expect(marked(container, 'Third chat')).toBe(false);
-    expect(titles(container)).toEqual(['My chat', 'Third chat', 'Second chat']);
+      expect(titles(container)).toEqual([
+        'My chat',
+        'Third chat',
+        'Second chat',
+      ]);
+      // And the click that clears a mark moves nothing.
+      await clickRun(container, 'Third chat');
+      expect(marked(container, 'Third chat')).toBe(false);
+      expect(titles(container)).toEqual([
+        'My chat',
+        'Third chat',
+        'Second chat',
+      ]);
+    } finally {
+      hasFocus.mockRestore();
+    }
   });
 });
 

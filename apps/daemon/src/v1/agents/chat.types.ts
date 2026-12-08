@@ -3255,7 +3255,6 @@ export const CodeModeBridgesSchema = z
       .describe('Scripts may read, list and search files of the chat folder'),
     shell: z
       .boolean()
-      .default(false)
       .describe(
         "Scripts may run one-shot shell commands, held to the chat's approval mode, the CLI's permission rules and hooks",
       ),

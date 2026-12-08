@@ -337,7 +337,7 @@ function RemovalBlock({
             aria-hidden="true"
             className={cn(
               'size-[14px] text-hint transition-transform duration-base ease-standard',
-              open && 'rotate-180',
+              !open && 'rotate-180',
             )}
           />
         ) : null}

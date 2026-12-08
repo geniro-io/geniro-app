@@ -710,7 +710,7 @@ function AgentRowGroup({
             aria-hidden="true"
             className={cn(
               'size-4 transition-transform duration-base ease-standard',
-              isOpen && 'rotate-180',
+              !isOpen && 'rotate-180',
             )}
           />
         </button>

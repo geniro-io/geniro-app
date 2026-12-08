@@ -35,7 +35,7 @@ export function CollapsibleCard({
           aria-hidden="true"
           className={cn(
             'ml-auto size-4 shrink-0 text-muted-foreground transition-transform',
-            open && 'rotate-180',
+            !open && 'rotate-180',
           )}
         />
       </button>

@@ -266,7 +266,7 @@ export function GalleryCard({
               aria-hidden="true"
               className={cn(
                 'size-[14px] transition-transform duration-fast ease-standard',
-                open && 'rotate-180',
+                !open && 'rotate-180',
               )}
             />
           </button>

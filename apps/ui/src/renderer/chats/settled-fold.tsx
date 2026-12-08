@@ -178,7 +178,7 @@ export function SettledCardHeader({
               data-slot="settled-card-chevron"
               className={cn(
                 'size-[14px] transition-transform duration-fast ease-standard',
-                !fold.collapsed && 'rotate-180',
+                fold.collapsed && 'rotate-180',
               )}
             />
           </>

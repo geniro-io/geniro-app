@@ -5,6 +5,7 @@ import { homedir, tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
 
 import { registerSecret } from '../../diagnostics/utils/redact';
+import type { ChatApprovalMode } from '../chat.types';
 import type { AgentVersionService } from '../services/agent-version.service';
 import type { ProcessRegistry } from '../services/process-registry';
 import { resolveAgentBinary } from '../utils/agent-binary';
@@ -74,6 +75,9 @@ import type {
   AgentMcpServerHealthInput,
   AgentMcpServersInput,
   AgentMcpServerSources,
+  ScriptPermissionRulesReading,
+  ScriptPolicyPlace,
+  ScriptShellHook,
   AgentModel,
   AgentModelParameterListing,
   AgentModelsInput,
@@ -1159,6 +1163,39 @@ export abstract class AgentAdapter {
       unavailableReason: `Geniro does not read ${this.getConfig().kind}'s MCP configuration`,
       unreadable: [],
     });
+  }
+
+  /**
+   * This CLI's own permission rules for a turn in `place` — what a call a
+   * code-mode script makes is held to beside the run's approval mode: deny
+   * refuses it, ask puts it on a card, allow needs none. Reads only, never
+   * throws. The default is the answer for a CLI that keeps none Geniro reads.
+   */
+  readScriptPermissionRules(
+    _place: ScriptPolicyPlace,
+  ): Promise<ScriptPermissionRulesReading> {
+    return Promise.resolve({
+      unavailableReason: `Geniro reads no permission rules of ${this.getConfig().kind}`,
+    });
+  }
+
+  /**
+   * The hooks this CLI runs before a shell command of its own, for a turn in
+   * `place`: a script's `sh.run` runs them first. Reads only; a file that
+   * cannot be read throws, since a command must not run past a hook nobody
+   * could read. The default: this CLI runs no hooks before a command.
+   */
+  readScriptShellHooks(_place: ScriptPolicyPlace): Promise<ScriptShellHook[]> {
+    return Promise.resolve([]);
+  }
+
+  /**
+   * Why a script may not run a shell command under this approval mode —
+   * where the CLI's own command runner holds what Geniro cannot reproduce —
+   * or null when it may.
+   */
+  scriptShellRefusal(_mode: ChatApprovalMode): string | null {
+    return null;
   }
 
   /**

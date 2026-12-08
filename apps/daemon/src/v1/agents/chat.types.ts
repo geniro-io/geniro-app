@@ -3253,11 +3253,20 @@ export const CodeModeBridgesSchema = z
     files: z
       .boolean()
       .describe('Scripts may read, list and search files of the chat folder'),
+    shell: z
+      .boolean()
+      .default(false)
+      .describe(
+        "Scripts may run one-shot shell commands, held to the chat's approval mode, the CLI's permission rules and hooks",
+      ),
   })
   .meta({ id: 'CodeModeBridges' });
 export type CodeModeBridges = z.infer<typeof CodeModeBridgesSchema>;
 
-export const NO_CODE_MODE_BRIDGES: CodeModeBridges = { files: false };
+export const NO_CODE_MODE_BRIDGES: CodeModeBridges = {
+  files: false,
+  shell: false,
+};
 
 /**
  * The body of `PUT /v1/agents/geniro-tools`.

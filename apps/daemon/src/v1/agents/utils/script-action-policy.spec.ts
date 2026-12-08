@@ -238,3 +238,47 @@ describe('decideScriptAction — lines that hide commands', () => {
     ).toBe('allow');
   });
 });
+
+describe('decideScriptAction — a deny rule against spelling tricks', () => {
+  const rules: ScriptPermissionRules = {
+    deny: [
+      { kind: 'command', match: 'prefix', command: 'rm' },
+      { kind: 'command', match: 'prefix', command: 'git push' },
+    ],
+    ask: [],
+    allow: [{ kind: 'command', match: 'prefix', command: 'ls' }],
+  };
+
+  it('denies the program however its name or spacing is written', () => {
+    for (const line of [
+      'rm\t-rf x',
+      'git  push --force',
+      '"rm" -rf x',
+      "'rm' x",
+      '/bin/rm -rf x',
+      'FOO="a b" rm -rf d',
+    ]) {
+      expect(decide(command(line), { mode: 'auto', rules })).toBe('deny');
+    }
+  });
+
+  it('puts on a card what a plain reading cannot follow or what another command runs', () => {
+    for (const line of [
+      'rm${IFS}-rf x',
+      'r\\m -rf x',
+      'env rm x',
+      'command rm x',
+      'sudo rm x',
+      'find . -exec rm {} +',
+      'bash -lc "rm x"',
+      'cat =(rm -rf x)',
+    ]) {
+      expect(decide(command(line), { mode: 'auto', rules })).toBe('card');
+    }
+  });
+
+  it('never lets an allow rule run a zsh glob qualifier', () => {
+    expect(decide(command("ls *(e:'rm -rf x':)"), { rules })).toBe('card');
+    expect(decide(command('ls -la src'), { rules })).toBe('allow');
+  });
+});

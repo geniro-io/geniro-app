@@ -116,7 +116,7 @@ export function ruleVerdict(
   if (
     action.class === 'command' &&
     hidesCommands(action.command) &&
-    rules.deny.some((rule) => rule.kind === 'command')
+    [...rules.deny, ...rules.ask].some((rule) => rule.kind === 'command')
   ) {
     return 'ask';
   }
@@ -170,10 +170,8 @@ function matchesStrictly(
   action: ScriptAction,
 ): boolean {
   if (action.class === 'command' && rule.kind === 'command') {
-    return (
-      !hasShellOperators(action.command) &&
-      commandMatches(rule, action.command.trim())
-    );
+    const plain = plainCommand(action.command);
+    return plain !== null && commandMatches(rule, plain);
   }
   return matches(rule, action);
 }
@@ -201,12 +199,20 @@ function commandMatches(
     case 'any':
       return true;
     case 'exact':
-      return command === rule.command;
+      return command === words(rule.command);
     case 'prefix':
-      return command === rule.command || command.startsWith(`${rule.command} `);
+      return (
+        command === words(rule.command) ||
+        command.startsWith(`${words(rule.command)} `)
+      );
     case 'wildcard':
       return wildcardRegExp(rule.pattern).test(command);
   }
+}
+
+/** A rule's own text with its spacing read as single spaces, as a command's words are joined. */
+function words(text: string): string {
+  return text.trim().split(/\s+/).join(' ');
 }
 
 function wildcardRegExp(pattern: string): RegExp {
@@ -230,57 +236,173 @@ function readMatches(
   return matcher.ignores(posix) || matcher.ignores(`${posix}/`);
 }
 
-/** Characters that make one line several commands or a redirection, read outside quotes. */
-const SHELL_OPERATORS = /[;&|<>\n]/;
+/** One command line read as words, as far as a plain reading goes. */
+interface ParsedLine {
+  /** Each simple command's words, quotes removed, split on the line's operators. */
+  commands: string[][];
+  /**
+   * Something a plain reading cannot follow: an expansion or substitution, a
+   * backslash, a redirection, a group, a comment, a zsh \`=(…)\` or glob
+   * qualifier — the line may run a command its words do not show.
+   */
+  opaque: boolean;
+}
+
+const WORD_CHAR = /[A-Za-z0-9_@%+=:,./*?[\]~^!-]/;
 
 /**
- * What expands or escapes even inside double quotes — a substitution, an
- * expansion, a backslash — so a line holding one is never read as plain.
+ * Programs that run another command given as their arguments or input, so a
+ * rule on the program they run cannot be matched off the line.
  */
-const SHELL_EXPANSIONS = /`|\$[({]|[<>]\(|\\/;
+const COMMAND_RUNNERS = new Set([
+  'bash',
+  'builtin',
+  'command',
+  'dash',
+  'doas',
+  'env',
+  'eval',
+  'exec',
+  'find',
+  'ksh',
+  'nice',
+  'node',
+  'nohup',
+  'perl',
+  'python',
+  'python3',
+  'ruby',
+  'sh',
+  'source',
+  'stdbuf',
+  'sudo',
+  'time',
+  'timeout',
+  'xargs',
+  'zsh',
+  '.',
+]);
 
-/** Commands a line can hide another command inside, run by name. */
-const COMMAND_RUNNERS =
-  /(^|[\s;&|(])(eval|exec|xargs|(?:ba|z|da|k)?sh\s+-c|source|\.)(\s|$)/;
+/** Read a command line into its simple commands' words; never runs anything. */
+export function parseCommandLine(line: string): ParsedLine {
+  const commands: string[][] = [];
+  let words: string[] = [];
+  let word: string | null = null;
+  let opaque = false;
+  const endWord = (): void => {
+    if (word !== null) {
+      words.push(word);
+      word = null;
+    }
+  };
+  const endCommand = (): void => {
+    endWord();
+    if (words.length > 0) {
+      commands.push(words);
+    }
+    words = [];
+  };
+  for (let i = 0; i < line.length; i += 1) {
+    const ch = line[i]!;
+    if (ch === "'") {
+      const close = line.indexOf("'", i + 1);
+      if (close === -1) {
+        opaque = true;
+        break;
+      }
+      word = (word ?? '') + line.slice(i + 1, close);
+      i = close;
+    } else if (ch === '"') {
+      const close = line.indexOf('"', i + 1);
+      const body = close === -1 ? '' : line.slice(i + 1, close);
+      if (close === -1 || /[$\x60\\!]/.test(body)) {
+        opaque = true;
+        if (close === -1) {
+          break;
+        }
+      }
+      word = (word ?? '') + body;
+      i = close;
+    } else if (ch === ' ' || ch === '\t') {
+      endWord();
+    } else if (ch === ';' || ch === '&' || ch === '|' || ch === '\n') {
+      endCommand();
+    } else if (ch === '=' && word === null) {
+      opaque = true;
+      word = ch;
+    } else if (WORD_CHAR.test(ch)) {
+      word = (word ?? '') + ch;
+    } else {
+      opaque = true;
+      word = (word ?? '') + ch;
+    }
+  }
+  endCommand();
+  return { commands, opaque };
+}
+
+/** A simple command as a rule reads it: assignments dropped, the program by its own name. */
+function commandText(words: readonly string[]): string {
+  const start = words.findIndex((part) => !/^\w+=/.test(part));
+  if (start === -1) {
+    return '';
+  }
+  const [program = '', ...rest] = words.slice(start);
+  return [program.slice(program.lastIndexOf('/') + 1), ...rest].join(' ');
+}
+
+/** Whether a simple command runs another command a rule cannot see. */
+function runsAnother(words: readonly string[]): boolean {
+  const program = commandText(words).split(' ')[0] ?? '';
+  return COMMAND_RUNNERS.has(program);
+}
+
+/**
+ * The line as one plain command — no operator, nothing a plain reading
+ * cannot follow, no leading assignment — or null.
+ */
+function plainCommand(command: string): string | null {
+  const parsed = parseCommandLine(command);
+  const [only] = parsed.commands;
+  if (
+    parsed.opaque ||
+    parsed.commands.length !== 1 ||
+    only === undefined ||
+    /^\w+=/.test(only[0] ?? '')
+  ) {
+    return null;
+  }
+  return only.join(' ');
+}
 
 /** Whether a command line is more than one plain command. */
 export function hasShellOperators(command: string): boolean {
-  return (
-    SHELL_EXPANSIONS.test(command) || SHELL_OPERATORS.test(unquoted(command))
-  );
+  return plainCommand(command) === null;
 }
 
 /**
- * Whether a line can run a command no rule can read off it: a substitution,
- * or a command run by another (`eval`, `sh -c`, `xargs`).
+ * Whether a line can run a command no rule can read off it: anything a
+ * plain reading cannot follow, or a command run by another (\`sh -c\`,
+ * \`xargs\`, \`env\`, \`find -exec\`).
  */
 function hidesCommands(command: string): boolean {
-  return (
-    /`|\$\(|[<>]\(/.test(command) || COMMAND_RUNNERS.test(unquoted(command))
-  );
+  const parsed = parseCommandLine(command);
+  return parsed.opaque || parsed.commands.some(runsAnother);
 }
 
-/** Each command of a compound line, split on its operators, and the commands inside its substitutions. */
+/** Each simple command of a line as a rule reads it, substitutions' bodies included. */
 export function simpleCommandsOf(command: string): string[] {
-  const inner = [...command.matchAll(/\$\(([^()]*)\)|`([^`]*)`/g)].map(
+  const inner = [...command.matchAll(/\$\(([^()]*)\)|\x60([^\x60]*)\x60/g)].map(
     (match) => match[1] ?? match[2] ?? '',
   );
   return [command, ...inner]
-    .flatMap((line) => line.split(/;|&&|\|\||\||&|\n/))
-    .map((part) =>
-      part
-        .trim()
-        .replace(/^[({]\s*/, '')
-        .replace(/\s*[)}]$/, '')
-        .replace(/^(?:\w+=\S*\s+)+/, ''),
-    )
+    .flatMap((line) => parseCommandLine(line).commands.map(commandText))
     .filter((part) => part !== '');
 }
 
 /**
  * The line with every quoted string emptied, so an operator inside one is
- * not read as one. Only for a line with no backslash: an escaped quote would
- * end a quoted string early.
+ * not read as one.
  */
 export function unquoted(command: string): string {
   return command.replace(/'[^']*'|"[^"]*"/g, "''");
@@ -293,12 +415,12 @@ export function unquoted(command: string): string {
  * redirection, a substitution.
  */
 export function commandGrantPrefix(command: string): string | null {
-  const line = command.trim();
-  if (line === '' || hasShellOperators(line)) {
+  const plain = plainCommand(command);
+  if (plain === null) {
     return null;
   }
-  const [program, next] = line.split(/\s+/);
-  if (program === undefined || /^\w+=/.test(program)) {
+  const [program, next] = plain.split(' ');
+  if (program === undefined || program === '') {
     return null;
   }
   return next !== undefined && /^[a-z][a-z0-9:_-]*$/i.test(next)
@@ -308,11 +430,8 @@ export function commandGrantPrefix(command: string): string | null {
 
 /** Whether a granted prefix lets this command run: a plain command that starts with it. */
 export function commandGranted(prefix: string, command: string): boolean {
-  const line = command.trim();
-  return (
-    !hasShellOperators(line) &&
-    (line === prefix || line.startsWith(`${prefix} `))
-  );
+  const plain = plainCommand(command);
+  return plain !== null && (plain === prefix || plain.startsWith(`${prefix} `));
 }
 
 export const COMMAND_GRANT_OPTION = 'geniro:command-prefix';
@@ -325,7 +444,7 @@ export function commandGrantOptions(command: string): ApprovalOption[] {
     : [
         {
           id: COMMAND_GRANT_OPTION,
-          label: `Allow commands starting with \`${prefix}\` in this chat`,
+          label: `Allow commands starting with "${prefix}" in this chat`,
           allow: true,
           scope: 'session',
         },

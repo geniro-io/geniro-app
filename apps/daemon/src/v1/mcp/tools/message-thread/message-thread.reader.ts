@@ -1,4 +1,8 @@
 import {
+  applyArgSynonyms,
+  type ArgSynonyms,
+} from '../../../../utils/tool-arg-synonyms';
+import {
   type ThreadMessageAnswer,
   type ThreadMessageSend,
   ThreadMessageSendSchema,
@@ -7,11 +11,20 @@ import { threadMessageReasonWords } from '../../../agents/utils/thread-message-t
 import type { ToolArgs } from '../../mcp.types';
 import { readToolArgs } from '../tool-args';
 
+export const MESSAGE_THREAD_SYNONYMS: ArgSynonyms = {
+  threadId: 'thread',
+  thread_id: 'thread',
+};
+
 /** A `message_thread` call's arguments, or why they cannot be read. */
 export function readMessageThreadArgs(
   args: Record<string, unknown>,
 ): ToolArgs<ThreadMessageSend> {
-  return readToolArgs(ThreadMessageSendSchema.strict(), args);
+  const renamed = applyArgSynonyms(args, MESSAGE_THREAD_SYNONYMS);
+  if (!renamed.ok) {
+    return renamed;
+  }
+  return readToolArgs(ThreadMessageSendSchema.strict(), renamed.args);
 }
 
 /** The answer as the sender reads it: the JSON, then what it means. */

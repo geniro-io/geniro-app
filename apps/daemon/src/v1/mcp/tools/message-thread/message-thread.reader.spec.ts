@@ -13,6 +13,7 @@ import {
   messageThreadResultText,
   readMessageThreadArgs,
 } from './message-thread.reader';
+import { messageThreadSchema } from './message-thread.schema';
 import { MessageThreadTool } from './message-thread.tool';
 
 const THREAD = randomUUID();
@@ -76,6 +77,38 @@ describe('readMessageThreadArgs', () => {
       false,
     );
     expect(readMessageThreadArgs({ thread: THREAD }).ok).toBe(false);
+    expect(
+      readMessageThreadArgs({ thread: THREAD, message: 'x', wakes: false }).ok,
+    ).toBe(false);
+  });
+});
+
+describe('readMessageThreadArgs synonyms', () => {
+  it('reads threadId and thread_id as the thread they stand for', () => {
+    expect(readMessageThreadArgs({ threadId: THREAD, message: 'x' })).toEqual({
+      ok: true,
+      query: { thread: THREAD, message: 'x' },
+    });
+    expect(readMessageThreadArgs({ thread_id: THREAD, message: 'x' })).toEqual({
+      ok: true,
+      query: { thread: THREAD, message: 'x' },
+    });
+  });
+
+  it('refuses a threadId that names another thread than thread', () => {
+    const read = readMessageThreadArgs({
+      thread: THREAD,
+      threadId: randomUUID(),
+      message: 'x',
+    });
+    expect(read).toMatchObject({ ok: false });
+    expect(read.ok === false && read.error).toContain('disagree');
+  });
+
+  it('declares threadId and thread_id in the schema, and still refuses an unknown key', () => {
+    expect(Object.keys(messageThreadSchema().properties as object)).toEqual(
+      expect.arrayContaining(['threadId', 'thread_id']),
+    );
     expect(
       readMessageThreadArgs({ thread: THREAD, message: 'x', wakes: false }).ok,
     ).toBe(false);
@@ -156,6 +189,8 @@ describe('MessageThreadTool', () => {
     const [listed] = tool({}).list(LISTING);
     expect(Object.keys(listed!.inputSchema.properties as object)).toEqual([
       'thread',
+      'threadId',
+      'thread_id',
       'message',
     ]);
   });

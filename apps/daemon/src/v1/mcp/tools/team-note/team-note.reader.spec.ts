@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import { TEAM_NOTE_MAX_CHARS } from '../../../agents/chat.types';
 import { readTeamNote, teamNoteResultText } from './team-note.reader';
+import { teamNoteSchema } from './team-note.schema';
 
 describe('readTeamNote', () => {
   it('reads a kind, trimmed text and an optional supersedes', () => {
@@ -25,6 +26,45 @@ describe('readTeamNote', () => {
       kind: 'fact',
       text: 'CI uses pnpm',
     });
+  });
+
+  it('reads body, note, type and heading as the names they stand for', () => {
+    expect(readTeamNote({ kind: 'fact', body: 'x' })).toEqual({
+      kind: 'fact',
+      text: 'x',
+    });
+    expect(readTeamNote({ kind: 'fact', note: 'x' })).toEqual({
+      kind: 'fact',
+      text: 'x',
+    });
+    expect(readTeamNote({ type: 'pointer', text: 'x' })).toEqual({
+      kind: 'pointer',
+      text: 'x',
+    });
+    expect(
+      readTeamNote({ kind: 'fact', heading: 'CI', text: 'uses pnpm' }),
+    ).toEqual({ kind: 'fact', text: 'CI\nuses pnpm' });
+  });
+
+  it('takes the canonical name when a synonym is sent beside it', () => {
+    expect(readTeamNote({ kind: 'fact', text: 'a', body: 'b' })).toEqual({
+      kind: 'fact',
+      text: 'a',
+    });
+    expect(
+      readTeamNote({
+        kind: 'fact',
+        title: 'CI',
+        heading: 'Other',
+        text: 'uses pnpm',
+      }),
+    ).toEqual({ kind: 'fact', text: 'CI\nuses pnpm' });
+  });
+
+  it('declares body, note, heading and type in its schema', () => {
+    expect(Object.keys(teamNoteSchema().properties as object)).toEqual(
+      expect.arrayContaining(['body', 'note', 'heading', 'type']),
+    );
   });
 
   it('accepts write, add and set as the action, and refuses a read', () => {

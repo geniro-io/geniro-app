@@ -1,9 +1,10 @@
+import { withSynonymProperties } from '../../../../utils/tool-arg-synonyms';
 import { toolInputSchema } from '../tool-args';
-import { GoalsArgsSchema } from './goals.reader';
+import { GOAL_SYNONYMS, GoalsArgsSchema } from './goals.reader';
 
 /** `goals`' arguments, generated from the schema the reader holds them to. */
 export function goalsSchema(): Record<string, unknown> {
-  return toolInputSchema(
+  const schema = toolInputSchema(
     GoalsArgsSchema.extend({
       action: GoalsArgsSchema.shape.action.describe(
         'list: read the goals. set: replace the open goals with `goals`. add: append `goals`. update: reword goal `id` to `text`. remove: take open goal `id` off the list. complete: close goal `id` with `status` and `evidence`. reopen: put closed goal `id` back to open, its evidence gone, to `complete` it again.',
@@ -25,4 +26,23 @@ export function goalsSchema(): Record<string, unknown> {
       ),
     }),
   );
+  const properties = schema.properties as Record<
+    string,
+    Record<string, unknown>
+  >;
+  const goals = properties.goals!;
+  return {
+    ...schema,
+    required: ['action'],
+    properties: {
+      ...properties,
+      goals: {
+        ...goals,
+        items: withSynonymProperties(
+          goals.items as Record<string, unknown>,
+          GOAL_SYNONYMS,
+        ),
+      },
+    },
+  };
 }

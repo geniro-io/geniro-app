@@ -21,7 +21,8 @@ export function awaitAgentSchema(waitWindow: number): Record<string, unknown> {
         minimum: MIN_AWAIT_TIMEOUT_MS,
         maximum: waitWindow,
         description:
-          `How long to wait before answering {"status":"pending"} instead, ${MIN_AWAIT_TIMEOUT_MS}-${waitWindow}ms, in MILLISECONDS. ` +
+          `How long to wait before answering {"status":"pending"} instead, in MILLISECONDS, ${MIN_AWAIT_TIMEOUT_MS}-${waitWindow}. ` +
+          'A value outside that range is brought into it, and the answer says so. ' +
           `Omitted, it is ${waitWindow}ms — the longest a wait can last before the connection carrying it is cut — ` +
           'so a slow callee answers "pending" and you simply await it again.',
       },

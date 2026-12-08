@@ -964,6 +964,7 @@ export function Tasks({
           capabilitiesApi={apis?.capabilities ?? null}
           tasksApi={apis?.tasks ?? null}
           chatsApi={apis?.chats ?? null}
+          teamsApi={apis?.teams ?? null}
           runClient={client}
           onClose={() => {
             setOpenTaskId(null);

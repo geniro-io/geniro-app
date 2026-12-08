@@ -1163,6 +1163,7 @@ describe('TaskDetail — a run archived, restored or deleted while the card is o
   async function renderCard({
     status = 'in_progress',
     listChats,
+    listTeamRuns = async () => [],
     unarchiveChat = vi.fn(),
     runClient = null,
     onOpenThread = vi.fn(),
@@ -1170,6 +1171,7 @@ describe('TaskDetail — a run archived, restored or deleted while the card is o
   }: {
     status?: TaskDto['status'];
     listChats: () => Promise<RunDto[]>;
+    listTeamRuns?: () => Promise<RunDto[]>;
     unarchiveChat?: (request: { runId: string }) => Promise<RunDto>;
     runClient?: Pick<
       DaemonClient,
@@ -1196,11 +1198,24 @@ describe('TaskDetail — a run archived, restored or deleted while the card is o
             listChats,
             unarchiveChat,
           }}
+          teamsApi={{ listTeamRuns }}
           runClient={runClient}
         />,
       );
     });
   }
+
+  it('reads a team run’s archive as a chat’s, so a card a team works shows its archived thread', async () => {
+    await renderCard({
+      listChats: async () => [],
+      listTeamRuns: async () => [runRow('run-1', ARCHIVED)],
+    });
+
+    expect(bannerOf()?.textContent).toContain(
+      "This task's thread is archived.",
+    );
+    expect(hasButton('Follow the agent')).toBe(false);
+  });
 
   it('says the thread is archived, and offers to open or restore it instead of Follow the agent', async () => {
     await renderCard({ listChats: async () => [runRow('run-1', ARCHIVED)] });

@@ -1504,7 +1504,9 @@ export class TeamExecutorService
         runId,
         status: null,
         rootsWorking: roots.size,
-        ...(monitorProgress && roots.size === 0 ? { hostTurn: true } : {}),
+        ...(monitorProgress && roots.size === 0 && this.stillMonitoring(runId)
+          ? { hostTurn: true }
+          : {}),
       });
     }
   }
@@ -2292,6 +2294,16 @@ export class TeamExecutorService
       status,
       announce,
     );
+  }
+
+  /**
+   * Whether the run still has a monitor running, which is what makes a turn
+   * its monitors' progress woke no news when it ends (`hostTurn`): the agent
+   * went back to waiting. A woken turn that ends with every monitor stopped
+   * finished the work they watched, and its ending is announced.
+   */
+  private stillMonitoring(runId: string): boolean {
+    return (this.monitors?.list(runId).length ?? 0) > 0;
   }
 
   /**
@@ -6346,7 +6358,9 @@ export class TeamExecutorService
           const closes = status !== closingRowStatus;
           await this.setRunStatus(em, runId, status, {
             ...(closes ? {} : { noTerminalItem: true }),
-            ...(wokenOnlyByMonitors ? { hostTurn: true } : {}),
+            ...(wokenOnlyByMonitors && this.stillMonitoring(runId)
+              ? { hostTurn: true }
+              : {}),
           });
           if (closes) {
             await persistItem(null, 'turn_complete', null, {
@@ -6462,7 +6476,11 @@ export class TeamExecutorService
             em,
             runId,
             status,
-            monitorProgress && status === 'completed' ? { hostTurn: true } : {},
+            monitorProgress &&
+              status === 'completed' &&
+              this.stillMonitoring(runId)
+              ? { hostTurn: true }
+              : {},
           );
           await persistItem(null, 'turn_complete', null, {
             usage: null,

@@ -8956,7 +8956,8 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
                 housekeeping: compactionRows > 0 && workRows === 0,
                 hostTurn:
                   options.hostRow !== undefined &&
-                  wakesOnMonitorProgress(options.hostRow),
+                  wakesOnMonitorProgress(options.hostRow) &&
+                  (this.monitors?.list(runId).length ?? 0) > 0,
               });
               // Spent — the tally describes ONE turn, so anything arriving
               // after this ending is counted from zero rather than inheriting

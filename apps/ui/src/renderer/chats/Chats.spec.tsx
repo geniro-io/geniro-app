@@ -14136,6 +14136,7 @@ describe('Chats sidebar list', () => {
         createdAt: 'later',
         updatedAt: new Date().toISOString(),
         lastMessage: 'Merged the fix.',
+        awaiting: null,
       },
     ]);
     api.listChats.mockResolvedValue([]);
@@ -24416,9 +24417,10 @@ describe('Chats — reporting what waits on the user', () => {
             title,
         )
         ?.querySelector('[data-slot="attention-bar"]') !== null;
-    // The row's bar reads the same set: the unread working thread has none.
+    // The unread working thread is not counted as waiting, yet its row keeps
+    // the bar beside its unread dot, so the bar never comes and goes with turns.
     expect(barOn('Approval')).toBe(true);
-    expect(barOn('Busy')).toBe(false);
+    expect(barOn('Busy')).toBe(true);
   });
 
   it('keeps the System section folded under the Working filter, which does not count it', async () => {

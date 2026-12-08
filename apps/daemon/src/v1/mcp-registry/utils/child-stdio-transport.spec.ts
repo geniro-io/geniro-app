@@ -1,4 +1,5 @@
 import { spawn } from 'node:child_process';
+import { join } from 'node:path';
 
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -44,6 +45,20 @@ describe('ChildStdioTransport', () => {
       'read_cwd',
     ]);
     await client.close();
+  });
+
+  it('fails the connection with the spawn error when the command does not exist', async () => {
+    const missing = join(tempDir('mcp-stdio-missing-'), 'no-such-server');
+    const child = spawn(missing, [], { stdio: ['pipe', 'pipe', 'pipe'] });
+    children.push(child);
+    const client = new Client(
+      { name: 'test', version: '1.0.0' },
+      { capabilities: {} },
+    );
+
+    await expect(
+      client.connect(new ChildStdioTransport(child)),
+    ).rejects.toMatchObject({ code: 'ENOENT', path: missing });
   });
 
   it('reports the close of its child once the child exits, and refuses a send after it', async () => {

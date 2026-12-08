@@ -1,3 +1,4 @@
+import { mkdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
 import { describe, expect, it } from 'vitest';
@@ -13,6 +14,7 @@ import type { AppSettingsSnapshotService } from '../../app-settings/services/app
 import type { ProjectDao } from '../../projects/dao/project.dao';
 import type { AgentKind } from '../../runs/runs.types';
 import { McpServerFileSchema } from '../mcp-registry.types';
+import { discoveredKeyOf } from '../utils/mcp-cli-definition';
 import { mcpServerFileText } from '../utils/mcp-server-file';
 import { McpDiscoveryService } from './mcp-discovery.service';
 import { mcpServerId, McpServerStoreService } from './mcp-server-store.service';
@@ -50,6 +52,7 @@ function fakeRegistry(
   return {
     all: () =>
       new Map(Object.entries(adapters)) as ReadonlyMap<AgentKind, AgentAdapter>,
+    for: (kind: AgentKind) => adapters[kind],
   } as unknown as AgentAdapterRegistry;
 }
 
@@ -221,6 +224,167 @@ describe('McpDiscoveryService', () => {
     expect(remote?.blocked).not.toBeNull();
     expect(tool?.target).toBe('npx tool-mcp --token •••');
     expect(tool?.blocked).not.toBeNull();
+  });
+
+  it('makes a command path that exists beside its config file absolute, so a move runs from any folder', async () => {
+    const dir = tempDir('mcp-command-found-');
+    await mkdir(join(dir, 'bin'));
+    await writeFile(join(dir, 'bin', 'tool'), '');
+    const claude = fakeAdapter(() =>
+      answer([
+        source(
+          'user',
+          null,
+          'tool',
+          { command: './bin/tool' },
+          join(dir, '.claude.json'),
+        ),
+      ]),
+    );
+    const discovery = new McpDiscoveryService(
+      fakeRegistry({ claude }),
+      fakeProjects([]),
+      new McpServerStoreService({ root: tempDir('mcp-discovery-root-') }),
+      fakeSettings([]),
+    );
+
+    const { candidates } = await discovery.candidates([]);
+
+    expect(candidates[0]?.definition.command).toBe(join(dir, 'bin', 'tool'));
+    expect(candidates[0]?.blocked).toBeNull();
+  });
+
+  it('resolves a relative command against its cwd, itself read from the config file’s folder', async () => {
+    const dir = tempDir('mcp-command-cwd-');
+    await mkdir(join(dir, 'tools'));
+    await writeFile(join(dir, 'tools', 'run'), '');
+    const claude = fakeAdapter(() =>
+      answer([
+        source(
+          'user',
+          null,
+          'run',
+          { command: './run', cwd: 'tools' },
+          join(dir, '.claude.json'),
+        ),
+      ]),
+    );
+    const discovery = new McpDiscoveryService(
+      fakeRegistry({ claude }),
+      fakeProjects([]),
+      new McpServerStoreService({ root: tempDir('mcp-discovery-root-') }),
+      fakeSettings([]),
+    );
+
+    const { candidates } = await discovery.candidates([]);
+
+    expect(candidates[0]?.definition.command).toBe(join(dir, 'tools', 'run'));
+  });
+
+  it('blocks a relative command path with no file on this Mac, and keeps the command as written', async () => {
+    const dir = tempDir('mcp-command-missing-');
+    const written = './Codex Computer Use.app/Contents/MacOS/Client';
+    const claude = fakeAdapter(() =>
+      answer([
+        source(
+          'user',
+          null,
+          'computer-use',
+          { command: written, args: ['mcp'], cwd: '.' },
+          join(dir, 'config.toml'),
+        ),
+      ]),
+    );
+    const discovery = new McpDiscoveryService(
+      fakeRegistry({ claude }),
+      fakeProjects([]),
+      new McpServerStoreService({ root: tempDir('mcp-discovery-root-') }),
+      fakeSettings([]),
+    );
+
+    const { candidates } = await discovery.candidates([]);
+
+    expect(candidates[0]?.blocked).toBe(
+      `Its command ${written} is not found on this Mac.`,
+    );
+    expect(candidates[0]?.definition.command).toBe(written);
+  });
+
+  it('blocks an absolute command path that is not on this Mac', async () => {
+    const dir = tempDir('mcp-command-absolute-');
+    const missing = join(dir, 'gone', 'server');
+    const claude = fakeAdapter(() =>
+      answer([
+        source(
+          'user',
+          null,
+          'gone',
+          { command: missing },
+          join(dir, '.claude.json'),
+        ),
+      ]),
+    );
+    const discovery = new McpDiscoveryService(
+      fakeRegistry({ claude }),
+      fakeProjects([]),
+      new McpServerStoreService({ root: tempDir('mcp-discovery-root-') }),
+      fakeSettings([]),
+    );
+
+    const { candidates } = await discovery.candidates([]);
+
+    expect(candidates[0]?.blocked).toBe(
+      `Its command ${missing} is not found on this Mac.`,
+    );
+  });
+
+  it('never checks a bare command name, which PATH finds at run time', async () => {
+    const claude = fakeAdapter(() =>
+      answer([
+        source('user', null, 'docs', { command: 'npx' }, '/home/.claude.json'),
+      ]),
+    );
+    const discovery = new McpDiscoveryService(
+      fakeRegistry({ claude }),
+      fakeProjects([]),
+      new McpServerStoreService({ root: tempDir('mcp-discovery-root-') }),
+      fakeSettings([]),
+    );
+
+    const { candidates } = await discovery.candidates([]);
+
+    expect(candidates[0]?.blocked).toBeNull();
+    expect(candidates[0]?.definition.command).toBe('npx');
+  });
+
+  it('gives a copy the same identity as its candidate, so the move that records it finds it', async () => {
+    const dir = tempDir('mcp-command-identity-');
+    await mkdir(join(dir, 'bin'));
+    await writeFile(join(dir, 'bin', 'tool'), '');
+    const claude = fakeAdapter(() =>
+      answer([
+        source(
+          'user',
+          null,
+          'tool',
+          { command: './bin/tool' },
+          join(dir, '.claude.json'),
+        ),
+      ]),
+    );
+    const discovery = new McpDiscoveryService(
+      fakeRegistry({ claude }),
+      fakeProjects([]),
+      new McpServerStoreService({ root: tempDir('mcp-discovery-root-') }),
+      fakeSettings([]),
+    );
+
+    const { candidates } = await discovery.candidates([]);
+    const copies = await discovery.copyIdentities('claude', null, []);
+
+    expect([...copies.values()].map((copy) => copy.identity)).toEqual([
+      discoveredKeyOf(candidates[0]!.definition),
+    ]);
   });
 
   it('merges a URL that claude and cursor both define into one candidate with both sources', async () => {

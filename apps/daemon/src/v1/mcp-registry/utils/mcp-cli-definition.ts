@@ -15,6 +15,10 @@ export interface CliMcpDefinition {
   transport: 'auto' | 'streamable-http' | 'sse';
   command?: string;
   args?: string[];
+  /** The folder a command runs from, as the CLI wrote it: `.` or a path, relative to the config file's folder. */
+  cwd?: string;
+  /** Set by discovery when the command is a path that is not a file on this Mac; the command stays as written. */
+  commandMissing?: boolean;
   env: Record<string, string>;
   headers: Record<string, string>;
   /** codex's `bearer_token_env_var`: a key the CLI reads from its environment. */
@@ -77,6 +81,7 @@ export function readCliMcpDefinition(
       kind: 'command',
       command,
       args,
+      ...(typeof definition.cwd === 'string' ? { cwd: definition.cwd } : {}),
       transport: 'auto',
       env: strings(definition.env),
       headers: {},
@@ -238,6 +243,10 @@ export function keyInDefinitionOf(definition: CliMcpDefinition): boolean {
   );
 }
 
+function missingCommandReason(command: string): string {
+  return `Its command ${command} is not found on this Mac.`;
+}
+
 /** Why a server cannot move, or null: a catalog-only host, or a key written into its address or command line. */
 export function blockedReasonOf(definition: CliMcpDefinition): string | null {
   if (definition.kind === 'remote') {
@@ -247,6 +256,9 @@ export function blockedReasonOf(definition: CliMcpDefinition): string | null {
     if (catalogOnly !== undefined) {
       return catalogOnly;
     }
+  }
+  if (definition.commandMissing === true) {
+    return missingCommandReason(definition.command ?? '');
   }
   if (!keyInDefinitionOf(definition)) {
     return null;

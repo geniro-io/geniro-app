@@ -23,6 +23,11 @@ function definitionOf(raw: Record<string, unknown>): CliMcpDefinition {
 }
 
 describe('readCliMcpDefinition', () => {
+  it('keeps the cwd a command definition names, and none when it names none', () => {
+    expect(definitionOf({ command: './bin/tool', cwd: 'bin' }).cwd).toBe('bin');
+    expect(definitionOf({ command: 'node' }).cwd).toBeUndefined();
+  });
+
   it("reads claude's http and sse servers, headers included", () => {
     expect(
       readCliMcpDefinition({
@@ -399,6 +404,20 @@ describe('blockedReasonOf', () => {
     expect(
       blockedReasonOf(definitionOf({ url: 'https://mcp.slack.com/mcp' })),
     ).toMatch(/Slack/);
+  });
+
+  it('names a command path the Mac does not hold, with the command as written', () => {
+    const missing = {
+      ...definitionOf({
+        command: './Codex Computer Use.app/tool',
+        args: ['mcp'],
+      }),
+      commandMissing: true,
+    };
+
+    expect(blockedReasonOf(missing)).toBe(
+      'Its command ./Codex Computer Use.app/tool is not found on this Mac.',
+    );
   });
 
   it('lets any other host and any command through', () => {

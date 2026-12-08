@@ -12,6 +12,7 @@ import { MenuAnchorContext } from './menu-anchor';
 import { isInModalAbove } from './modal-above';
 import { PALETTE_BORDER_CLASS } from './palette';
 import { POPOVER_PANEL_SELECTOR, popoverSurface } from './popover';
+import { useReturnFocus } from './return-focus';
 import { cn } from './utils';
 
 /** One selectable row. `value` is what `onSelect` reports back. */
@@ -150,6 +151,30 @@ const VIEWPORT_MARGIN = 8;
 
 /** Gap between a viewport-anchored panel and the trigger it hangs off. */
 const TRIGGER_GAP = 6;
+
+/**
+ * How far the box an `absolute` panel is placed in may reach past its trigger
+ * on the edges the panel hangs from before the panel is placed `fixed` instead.
+ */
+const ANCHOR_SLACK = 8;
+
+/** Whether a panel placed against `box` on `side`, aligned to `edge`, lands at `trigger`. */
+function hangsOff(
+  box: DOMRect,
+  trigger: DOMRect,
+  side: 'top' | 'bottom',
+  edge: 'left' | 'right',
+): boolean {
+  const vertical =
+    side === 'bottom'
+      ? box.bottom - trigger.bottom <= ANCHOR_SLACK
+      : trigger.top - box.top <= ANCHOR_SLACK;
+  const across =
+    edge === 'left'
+      ? trigger.left - box.left <= ANCHOR_SLACK
+      : box.right - trigger.right <= ANCHOR_SLACK;
+  return vertical && across;
+}
 
 /** A panel's floor width, the `min-w-[224px]` on every panel. */
 const PANEL_MIN_WIDTH = 224;
@@ -429,10 +454,30 @@ export function Menu({
   const [box, setBox] = React.useState<React.CSSProperties | null>(null);
 
   const contextAnchor = React.useContext(MenuAnchorContext);
+  /** The trigger an `absolute` panel turned out not to land at; measured instead. */
+  const [detached, setDetached] = React.useState(false);
+  const foundTriggerRef = React.useRef<HTMLElement | null>(null);
+  const measuredTriggerRef = triggerRef ?? foundTriggerRef;
   // A viewport anchor with nothing to measure cannot be honoured, so it degrades
   // to the ancestor placement rather than rendering at the window's origin.
   const floating =
-    (anchor ?? contextAnchor) === 'viewport' && triggerRef !== undefined;
+    ((anchor ?? contextAnchor) === 'viewport' && triggerRef !== undefined) ||
+    detached;
+  useReturnFocus(
+    open,
+    () =>
+      triggerRef?.current ??
+      panelRef.current?.parentElement?.querySelector<HTMLElement>(
+        '[data-menu-trigger]',
+      ),
+  );
+  const refocusPanelRef = React.useRef(false);
+  React.useLayoutEffect(() => {
+    if (submenuFor === null && refocusPanelRef.current) {
+      refocusPanelRef.current = false;
+      panelRef.current?.focus({ preventScroll: true });
+    }
+  }, [submenuFor]);
 
   // Measured on open, and re-measured while open on scroll or resize: a fixed
   // panel does not travel with its trigger, so without this it sits where the
@@ -444,7 +489,7 @@ export function Menu({
       return;
     }
     const measure = (): void => {
-      const trigger = triggerRef?.current;
+      const trigger = measuredTriggerRef.current;
       if (!trigger) {
         return;
       }
@@ -481,13 +526,14 @@ export function Menu({
       window.removeEventListener('resize', measure);
       document.removeEventListener('scroll', measure, true);
     };
-  }, [open, floating, side, effectiveSide, align, triggerRef]);
+  }, [open, floating, side, effectiveSide, align, measuredTriggerRef]);
 
   React.useLayoutEffect(() => {
     if (!open) {
       setFlipped(false);
       setMaxHeight(null);
       setFlippedVertically(false);
+      setDetached(false);
       return;
     }
     const panel = panelRef.current;
@@ -500,6 +546,26 @@ export function Menu({
     // placement would stay until close.
     if (floating && box === null) {
       return;
+    }
+    if (!floating && side !== 'right') {
+      const trigger =
+        triggerRef?.current ??
+        panel.parentElement?.querySelector<HTMLElement>('[data-menu-trigger]');
+      const container = panel.offsetParent;
+      if (
+        trigger &&
+        container &&
+        !hangsOff(
+          container.getBoundingClientRect(),
+          trigger.getBoundingClientRect(),
+          effectiveSide === 'top' ? 'top' : 'bottom',
+          align === 'start' && !flipped ? 'left' : 'right',
+        )
+      ) {
+        foundTriggerRef.current = trigger;
+        setDetached(true);
+        return;
+      }
     }
     // The panel's NATURAL size is what every decision below is made on: a cap
     // left in place would make a panel that now fits look as short as it was.
@@ -532,7 +598,7 @@ export function Menu({
       }
     }
     if (side === 'right') {
-      const trigger = triggerRef?.current;
+      const trigger = measuredTriggerRef.current;
       if (floatingSubmenu && box !== null && trigger) {
         // A submenu pins its top to the row that opened it, so it moves up
         // before it shrinks: a shifted panel still sits beside its row, a
@@ -577,7 +643,7 @@ export function Menu({
     // requested side if the panel fits there, flip only to a side with more
     // room, and cap what fits on neither.
     const anchorRect = (
-      triggerRef?.current ?? panel.parentElement
+      measuredTriggerRef.current ?? panel.parentElement
     )?.getBoundingClientRect();
     if (!anchorRect) {
       return;
@@ -591,7 +657,19 @@ export function Menu({
     const room = flip ? otherRoom : requestedRoom;
     setFlippedVertically(flip);
     setMaxHeight(rect.height > room ? Math.max(0, room) : null);
-  }, [open, side, floating, box, triggerRef, replacing, onReplaceParent]);
+  }, [
+    open,
+    side,
+    floating,
+    box,
+    triggerRef,
+    measuredTriggerRef,
+    effectiveSide,
+    align,
+    flipped,
+    replacing,
+    onReplaceParent,
+  ]);
 
   // A fresh open is a fresh search — a stale filter would hide the very rows
   // the user just reopened the menu to see. Focus moves into the menu either
@@ -1134,10 +1212,10 @@ export function Menu({
           onSelect={onSelect}
           onClose={onClose}
           onCloseSubmenu={() => {
+            // Focused once this panel is shown again: laid over on a phone, it
+            // is `invisible` until the submenu is gone and cannot take focus.
+            refocusPanelRef.current = true;
             setSubmenuFor(null);
-            // The child held focus, so without this the arrow keys would have
-            // nothing listening once it unmounts.
-            panelRef.current?.focus({ preventScroll: true });
           }}
         />
       ) : null}

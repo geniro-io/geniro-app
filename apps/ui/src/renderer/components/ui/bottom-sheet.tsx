@@ -7,6 +7,7 @@ import { useReportOverlayOpen } from '../browser-occlusion';
 import { registerOverlayCloser } from '../overlay-closers';
 import { usePhoneBackEntry } from '../use-phone-back-entry';
 import { pushEscapeLayer } from './escape-layers';
+import { useReturnFocus } from './return-focus';
 import { showInTopLayer } from './top-layer';
 import { PANEL_EXIT_MS, usePresence } from './use-presence';
 import { cn } from './utils';
@@ -42,6 +43,8 @@ export function BottomSheet({
   const onCloseRef = React.useRef(onClose);
   onCloseRef.current = onClose;
   useReportOverlayOpen(open);
+  const sheetRef = React.useRef<HTMLDivElement | null>(null);
+  useReturnFocus(open, undefined, sheetRef);
 
   React.useEffect(() => {
     if (!open) {
@@ -64,6 +67,7 @@ export function BottomSheet({
   return createPortal(
     <div
       ref={(node) => {
+        sheetRef.current = node;
         if (node !== null) {
           showInTopLayer(node);
         }

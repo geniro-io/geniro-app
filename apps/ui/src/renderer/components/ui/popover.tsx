@@ -8,6 +8,7 @@ import { pushEscapeLayer } from './escape-layers';
 import { closeOnFrameFocus } from './frame-focus';
 import { MenuAnchorContext } from './menu-anchor';
 import { isInModalAbove } from './modal-above';
+import { useReturnFocus } from './return-focus';
 import { showInTopLayer } from './top-layer';
 import { cn } from './utils';
 
@@ -274,6 +275,7 @@ export function Popover({
   }, [open, onClose, triggerRef]);
 
   useReportOverlayOpen(open);
+  useReturnFocus(open, () => triggerRef?.current);
 
   const onCloseRef = React.useRef(onClose);
   onCloseRef.current = onClose;

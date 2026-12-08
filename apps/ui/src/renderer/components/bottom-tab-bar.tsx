@@ -1,6 +1,9 @@
+import { useState } from 'react';
+
+import { ConfirmDialog } from './confirm-dialog';
 import { navAnnouncement, NavCount } from './nav-count';
 import { type AppView, MORE_ITEMS, PHONE_TABS } from './nav-rail';
-import { closeOverlays } from './overlay-closers';
+import { closeOverlays, overlaysHoldInput } from './overlay-closers';
 import { cn } from './ui/utils';
 import { useSoftKeyboardOpen } from './use-soft-keyboard-open';
 
@@ -41,6 +44,11 @@ export function BottomTabBar({
   details?: Partial<Record<AppView, string>>;
 }): React.JSX.Element {
   const current = phoneTabOf(view);
+  const [leavingFor, setLeavingFor] = useState<AppView | null>(null);
+  const leave = (to: AppView): void => {
+    closeOverlays();
+    onNavigate(to);
+  };
   const moreCount = MORE_ITEMS.reduce(
     (sum, item) => sum + (counts[item.view] ?? 0),
     0,
@@ -50,50 +58,71 @@ export function BottomTabBar({
       .filter((detail) => detail !== undefined)
       .join(' · ') || undefined;
   return (
-    <nav
-      aria-label="Main"
-      data-slot="bottom-tab-bar"
-      className={cn(
-        'flex h-tab-bar shrink-0 items-stretch border-t border-border bg-sidebar sm:hidden',
-        className,
-      )}>
-      {PHONE_TABS.map((item) => {
-        const Icon = item.icon;
-        const active = current === item.view;
-        const count =
-          item.view === 'more' ? moreCount : (counts[item.view] ?? 0);
-        const detail = item.view === 'more' ? moreDetail : details[item.view];
-        return (
-          <button
-            key={item.view}
-            type="button"
-            aria-label={navAnnouncement(item.label, count, detail)}
-            title={navAnnouncement(item.label, 0, detail)}
-            aria-current={active ? 'page' : undefined}
-            onClick={() => {
-              closeOverlays();
-              onNavigate(item.view);
-            }}
-            className={cn(
-              'relative flex min-w-0 flex-1 flex-col items-center justify-center gap-[3px] text-[10.5px] leading-[13px] font-medium outline-none transition-colors duration-fast ease-standard focus-visible:bg-accent',
-              active ? 'text-foreground' : 'text-hint',
-            )}>
-            <Icon
-              aria-hidden="true"
-              className={cn('size-[22px] shrink-0', active && 'text-primary')}
-            />
-            <span aria-hidden="true" className="max-w-full truncate px-[2px]">
-              {item.shortLabel}
-            </span>
-            {count > 0 ? (
-              <NavCount
-                count={count}
-                className="top-[3px] right-[calc(50%-22px)]"
+    <>
+      <nav
+        aria-label="Main"
+        data-slot="bottom-tab-bar"
+        className={cn(
+          'flex h-tab-bar shrink-0 items-stretch border-t border-border bg-sidebar sm:hidden',
+          className,
+        )}>
+        {PHONE_TABS.map((item) => {
+          const Icon = item.icon;
+          const active = current === item.view;
+          const count =
+            item.view === 'more' ? moreCount : (counts[item.view] ?? 0);
+          const detail = item.view === 'more' ? moreDetail : details[item.view];
+          return (
+            <button
+              key={item.view}
+              type="button"
+              aria-label={navAnnouncement(item.label, count, detail)}
+              title={navAnnouncement(item.label, 0, detail)}
+              aria-current={active ? 'page' : undefined}
+              onClick={() => {
+                if (overlaysHoldInput()) {
+                  setLeavingFor(item.view);
+                } else {
+                  leave(item.view);
+                }
+              }}
+              className={cn(
+                'relative flex min-w-0 flex-1 flex-col items-center justify-center gap-[3px] text-[10.5px] leading-[13px] font-medium outline-none transition-colors duration-fast ease-standard focus-visible:bg-accent',
+                active ? 'text-foreground' : 'text-hint',
+              )}>
+              <Icon
+                aria-hidden="true"
+                className={cn('size-[22px] shrink-0', active && 'text-primary')}
               />
-            ) : null}
-          </button>
-        );
-      })}
-    </nav>
+              <span aria-hidden="true" className="max-w-full truncate px-[2px]">
+                {item.shortLabel}
+              </span>
+              {count > 0 ? (
+                <NavCount
+                  count={count}
+                  className="top-[3px] right-[calc(50%-22px)]"
+                />
+              ) : null}
+            </button>
+          );
+        })}
+      </nav>
+      <ConfirmDialog
+        open={leavingFor !== null}
+        title="Leave without saving?"
+        confirmLabel="Leave"
+        busyLabel="Leaving…"
+        cancelLabel="Keep editing"
+        onCancel={() => setLeavingFor(null)}
+        onConfirm={() => {
+          const to = leavingFor;
+          setLeavingFor(null);
+          if (to !== null) {
+            leave(to);
+          }
+        }}>
+        What you typed in the open window is not saved yet and will be lost.
+      </ConfirmDialog>
+    </>
   );
 }

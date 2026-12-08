@@ -6,31 +6,11 @@ import {
   ANSWERING_A_CALL,
   ANSWERING_WITH_CALLS_OUT,
   calleeSummary,
-  flattenText,
 } from './callee-text';
 
 function agent(patch: Partial<TeamMember> = {}): TeamMember {
   return member('reviewer', patch);
 }
-
-describe('flattenText', () => {
-  it('returns empty for absent/empty text', () => {
-    expect(flattenText(undefined, 100)).toBe('');
-    expect(flattenText(null, 100)).toBe('');
-    expect(flattenText('   ', 100)).toBe('');
-  });
-
-  it('collapses interior whitespace and trims', () => {
-    expect(flattenText('  You   review\n\tcode.  ', 100)).toBe(
-      'You review code.',
-    );
-  });
-
-  it('truncates with an ellipsis past the cap, leaves shorter text intact', () => {
-    expect(flattenText('abcdefghij', 5)).toBe('abcde…');
-    expect(flattenText('abcde', 5)).toBe('abcde');
-  });
-});
 
 describe('calleeSummary — agent pool', () => {
   it('numbers a pooled callee’s members the way call_agent takes them', () => {

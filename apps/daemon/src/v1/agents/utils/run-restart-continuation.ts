@@ -6,12 +6,14 @@ import {
 import type {
   RestartContinuation,
   RestartContinuationCall,
+  RestartContinuationCommand,
   RestartContinuationFailedCall,
   RestartContinuationMonitor,
   RestartContinuationTurn,
 } from '../chat.types';
 import { asArray, asBoolean, asNumber, asRecord, asString } from './json-util';
 import { type StoppedMonitor, stoppedMonitorsText } from './monitor-text';
+import { stoppedCommandsText } from './session-replacement-notes';
 
 /**
  * The run row's continuation record (`Run.restartContinuation`), read back
@@ -44,6 +46,7 @@ export function readRestartContinuation(
     calls: asArray(record?.calls).flatMap(readCall),
     failedCalls: asArray(record?.failedCalls).flatMap(readFailedCall),
     monitors: asArray(record?.monitors).flatMap(readMonitor),
+    commands: asArray(record?.commands).flatMap(readCommand),
   };
   return isEmptyContinuation(continuation) ? null : continuation;
 }
@@ -101,6 +104,9 @@ export function mergeRestartContinuations(
       monitor,
     ]),
   );
+  const commandKey = (command: RestartContinuationCommand): string =>
+    JSON.stringify([command.memberId, command.callId, command.command]);
+  const added = new Set(newer.commands.map(commandKey));
   return {
     cause: older.held ? older.cause : newer.cause,
     held,
@@ -108,6 +114,10 @@ export function mergeRestartContinuations(
     calls: [...calls.values()],
     failedCalls: [...failedCalls.values()],
     monitors: [...monitors.values()],
+    commands: [
+      ...older.commands.filter((command) => !added.has(commandKey(command))),
+      ...newer.commands,
+    ],
   };
 }
 
@@ -169,6 +179,20 @@ function readFailedCall(value: unknown): RestartContinuationFailedCall[] {
   ];
 }
 
+function readCommand(value: unknown): RestartContinuationCommand[] {
+  const entry = asRecord(value);
+  const command = asString(entry?.command);
+  return command === null || command === ''
+    ? []
+    : [
+        {
+          memberId: asString(entry?.memberId),
+          callId: asString(entry?.callId),
+          command,
+        },
+      ];
+}
+
 function readMonitor(value: unknown): RestartContinuationMonitor[] {
   const monitor = asRecord(value);
   const id = asString(monitor?.id);
@@ -195,7 +219,7 @@ function readMonitor(value: unknown): RestartContinuationMonitor[] {
  * session: what stopped it, that the CLI's own "the user doesn't want to
  * proceed" note does not apply, to check what is done and run the interrupted
  * command again, the calls of its own that continue or failed, and the
- * monitors that were not started again. `working` is what the conversation
+ * monitors and background commands that were not started again. `working` is what the conversation
  * was doing: its own turn, a call it answers, or nothing.
  */
 export function restartContinuationPrompt(
@@ -205,6 +229,7 @@ export function restartContinuationPrompt(
     calls,
     failedCalls = [],
     monitors,
+    commands = [],
     fresh = false,
     brief = null,
   }: {
@@ -216,6 +241,7 @@ export function restartContinuationPrompt(
     calls: readonly { callId: string; callee: string }[];
     failedCalls?: readonly { callId: string; callee: string; again: boolean }[];
     monitors: readonly StoppedMonitor[];
+    commands?: readonly string[];
   },
 ): string {
   const clause = interruptCauseClause(cause);
@@ -245,6 +271,9 @@ export function restartContinuationPrompt(
   }
   if (monitors.length > 0) {
     parts.push(stoppedMonitorsText(monitors));
+  }
+  if (commands.length > 0) {
+    parts.push(stoppedCommandsText(commands));
   }
   const prompt = parts.join(' ');
   return brief === null ? prompt : `${prompt}\n\nThis call's brief:\n${brief}`;

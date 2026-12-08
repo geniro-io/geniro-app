@@ -15,6 +15,7 @@ import { simulateSleep } from '../../../__tests__/simulate-sleep';
 import type { RunCallSeed } from '../../agents/chat.types';
 import { AgentEventBus } from '../../agents/services/agent-events.bus';
 import { readCallSeed } from '../../agents/utils/call-seed';
+import { LEFT_RUNNING_COMMAND_MAX } from '../../agents/utils/command-text';
 import { THREAD_MESSAGE_SENT_TEXT_MAX } from '../../agents/utils/thread-message-text';
 import { clearSecrets, registerSecret } from '../../diagnostics/utils/redact';
 import type { ItemKind } from '../../runs/runs.types';
@@ -28,7 +29,6 @@ import type {
 } from '../teams.types';
 import { poolMemberNode } from '../utils/agent-pool';
 import {
-  LEFT_RUNNING_COMMAND_MAX,
   PUBLISHED_ACTIONS_NOTE,
   PUBLISHED_PAGES_NOTE,
 } from '../utils/callee-text';

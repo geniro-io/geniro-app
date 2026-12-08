@@ -5499,6 +5499,7 @@ describe('TeamExecutorService', () => {
           ],
           failedCalls: [],
           monitors: [],
+          commands: [],
         });
         const written = ctx.itemDao.items.filter(
           (i) => i.runId === orphan.id && i.seq >= cutOffRows.length,
@@ -20292,6 +20293,7 @@ describe('TeamExecutorService — a callee process outlives its turn', () => {
             },
           ],
           monitors: [],
+          commands: [],
         }),
       ).toBe('continued');
       await drain();
@@ -20333,6 +20335,7 @@ describe('TeamExecutorService — a callee process outlives its turn', () => {
           },
         ],
         monitors: [],
+        commands: [],
       });
 
       expect(owe).toHaveBeenCalledWith(
@@ -20370,11 +20373,46 @@ describe('TeamExecutorService — a callee process outlives its turn', () => {
             remainingMs: 60000,
           },
         ],
+        commands: [],
       });
 
       expect(owe).toHaveBeenCalledWith(
         callSessionKey(run.id, 'call-9'),
         expect.stringContaining('m3 — CI — `gh run watch 1`'),
+      );
+    });
+
+    it('tells the conversation that ran a background command the stop ended about it, and no other', async () => {
+      const ctx = setup();
+      const run = await ctx.service.startRun({
+        slug: 'bg',
+        team: CALL_TEAM,
+        cwd: dir,
+        prompt: 'go',
+      });
+      await drain();
+      completeTurn(ctx.claude.starts[0]!, 'done');
+      await drain();
+      const owe = vi.spyOn(ctx.sessions, 'oweKeyNote');
+
+      await ctx.service.continueAfterRestart(run.id, {
+        cause: 'restart',
+        held: false,
+        turns: [],
+        calls: [],
+        failedCalls: [],
+        monitors: [],
+        commands: [
+          { memberId: 'callee', callId: 'call-9', command: 'pnpm dev' },
+        ],
+      });
+
+      expect(owe).toHaveBeenCalledTimes(1);
+      expect(owe).toHaveBeenCalledWith(
+        callSessionKey(run.id, 'call-9'),
+        expect.stringContaining(
+          'The stop also ended 1 background command you had running:\n- pnpm dev\n',
+        ),
       );
     });
   });

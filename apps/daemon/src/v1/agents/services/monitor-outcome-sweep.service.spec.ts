@@ -207,6 +207,7 @@ describe('MonitorOutcomeSweep', () => {
             remainingMs: null,
           },
         ],
+        commands: [],
       });
       expect(h.write).toHaveBeenCalledTimes(1);
       expect(h.oweKeyNote).not.toHaveBeenCalled();
@@ -347,6 +348,7 @@ describe('MonitorOutcomeSweep after an update or a restart', () => {
             remainingMs: 960_000,
           },
         ],
+        commands: [],
       });
       expect(h.write).toHaveBeenCalledWith(
         {
@@ -389,6 +391,7 @@ describe('MonitorOutcomeSweep after an update or a restart', () => {
           remainingMs: 360_000,
         }),
       ],
+      commands: [],
     });
   });
 
@@ -449,6 +452,7 @@ describe('MonitorOutcomeSweep after an update or a restart', () => {
           remainingMs: 360_000,
         },
       ],
+      commands: [],
     });
     expect(h.write).toHaveBeenCalledWith(
       expect.anything(),
@@ -505,6 +509,7 @@ describe('MonitorOutcomeSweep after an update or a restart', () => {
           remainingMs: null,
         },
       ],
+      commands: [],
     });
     const [, entry] = h.write.mock.calls[0] as unknown as [
       unknown,
@@ -575,6 +580,7 @@ describe('MonitorOutcomeSweep after an update or a restart', () => {
       monitors: [
         expect.objectContaining({ id: 'm1', command: null, remainingMs: null }),
       ],
+      commands: [],
     });
   });
 
@@ -592,6 +598,7 @@ describe('MonitorOutcomeSweep after an update or a restart', () => {
       calls: [],
       failedCalls: [],
       monitors: [expect.objectContaining({ id: 'm1', remainingMs: 360_000 })],
+      commands: [],
     });
   });
 

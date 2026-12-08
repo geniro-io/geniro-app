@@ -78,6 +78,18 @@ export function stoppedCommandsNote(
 }
 
 /**
+ * The background commands a daemon stop ended, as the conversation that ran
+ * them is told when it continues: they are gone, and nothing restarts them.
+ */
+export function stoppedCommandsText(commands: readonly string[]): string {
+  return (
+    `The stop also ended ${commandCount(commands.length)} you had running:\n` +
+    `${commandList(commands, commands.length)}\nThey were not started again: ` +
+    `check whether each is still running before you start it again.`
+  );
+}
+
+/**
  * The process ended on its own while `running` detached commands ran in it.
  * What was recorded of them is stopped (`RunProcessReaper.stopLeftGroups`), but
  * one never recorded may have outlived it — and an agent told to start a live

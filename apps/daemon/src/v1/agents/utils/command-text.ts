@@ -28,3 +28,37 @@ export function maskedCommand(command: string): string {
 export function executableOf(command: string): string {
   return basename(command.split(/\s+/)[0] ?? '') || '?';
 }
+
+/**
+ * How much of each command a call left running its caller is shown — enough
+ * to recognise `pnpm dev:web` behind its `cd` prefix, short enough that a
+ * fan-out of servers cannot swamp the result text it sits beside.
+ */
+export const LEFT_RUNNING_COMMAND_MAX = 160;
+
+/**
+ * A command a callee left running, as its caller is shown it — on one line,
+ * capped and masked ({@link maskedCommand}), for a reader outside the
+ * conversation that ran it: a caller, or the agent told after a restart.
+ */
+export function quotedCommand(command: string): string {
+  return flattenText(maskedCommand(command), LEFT_RUNNING_COMMAND_MAX);
+}
+
+/**
+ * Collapse free-form member text to a single line, capped at `max` characters
+ * with a trailing ellipsis when longer. Every caller-facing surface embeds it
+ * inline, where a newline or a runaway length would corrupt the surrounding
+ * structure (a tool description, a system-prompt block, a call result's
+ * note). Empty/absent → ''.
+ */
+export function flattenText(
+  text: string | undefined | null,
+  max: number,
+): string {
+  if (!text) {
+    return '';
+  }
+  const flat = text.replaceAll(/\s+/g, ' ').trim();
+  return flat.length > max ? `${flat.slice(0, max)}…` : flat;
+}

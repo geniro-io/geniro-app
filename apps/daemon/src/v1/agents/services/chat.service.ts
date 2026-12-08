@@ -139,6 +139,7 @@ import {
 } from '../utils/auto-compact';
 import { BackgroundWorkCounts } from '../utils/background-work-counts';
 import { withCarriedContext } from '../utils/carried-context';
+import { quotedCommand } from '../utils/command-text';
 import { CompactionRows } from '../utils/compaction-rows';
 import {
   COMPACTING_ACTIVITY,
@@ -239,8 +240,11 @@ import {
 } from '../utils/open-delegates';
 import { OpenExecuteCalls } from '../utils/open-execute-calls';
 import {
+  launchingCallOf,
   shellCloseEvent,
+  shellCommandOf,
   type ShellRow,
+  type StrandedShell,
   strandedShells,
 } from '../utils/open-shells';
 import {
@@ -1149,6 +1153,7 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
                 calls: [],
                 failedCalls: [],
                 monitors: [],
+                commands: [],
               }),
             ),
             em,
@@ -6205,6 +6210,7 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
         }
         if (stranded.length > 0) {
           repaired += 1;
+          await this.noteStoppedCommands(em, runId, stranded);
         }
       }
       if (repaired > 0) {
@@ -6219,6 +6225,67 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
       );
       return [...runIds];
     }
+  }
+
+  /**
+   * Add the commands a stop ended to the run's continuation record, so the
+   * conversation that ran each is told when the drain continues it. Only a
+   * record the boot already wrote for a live run takes them: a run nobody
+   * continues is told nothing here.
+   */
+  private async noteStoppedCommands(
+    em: EntityManager,
+    runId: string,
+    stranded: readonly StrandedShell[],
+  ): Promise<void> {
+    const run = await this.runDao.getById(runId, em);
+    const owed = readRestartContinuation(run?.restartContinuation ?? null);
+    if (
+      run === null ||
+      owed === null ||
+      run.archivedAt !== null ||
+      run.status === 'cancelled'
+    ) {
+      return;
+    }
+    const launching = await this.itemDao.toolCallsByIds(
+      runId,
+      stranded.flatMap((shell) =>
+        shell.toolCallId === null ? [] : [shell.toolCallId],
+      ),
+      em,
+    );
+    const commands = stranded.flatMap((shell) => {
+      const call = launchingCallOf(shell, launching);
+      const command = call === undefined ? null : shellCommandOf(call.payload);
+      return command === null
+        ? []
+        : [
+            {
+              memberId: run.teamId === null ? null : shell.memberId,
+              callId: shell.callId,
+              command: quotedCommand(command),
+            },
+          ];
+    });
+    if (commands.length === 0) {
+      return;
+    }
+    await this.runDao.setRestartContinuation(
+      runId,
+      restartContinuationColumn(
+        mergeRestartContinuations(owed, {
+          cause: owed.cause,
+          held: owed.held,
+          turns: [],
+          calls: [],
+          failedCalls: [],
+          monitors: [],
+          commands,
+        }),
+      ),
+      em,
+    );
   }
 
   /**

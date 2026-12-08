@@ -108,6 +108,7 @@ import type { ItemDao } from '../dao/item.dao';
 import type { NodeStateDao } from '../dao/node-state.dao';
 import type { RunDao } from '../dao/run.dao';
 import type { WallTurnDao } from '../dao/wall-turn.dao';
+import { LEFT_RUNNING_COMMAND_MAX } from '../utils/command-text';
 import { hostPluginResultText } from '../utils/host-plugin';
 import { hostCardQuestions, hostMcpServerName } from '../utils/host-question';
 import { hostResourceResultText } from '../utils/host-resource-card';
@@ -783,6 +784,24 @@ class FakeItemDao {
       .filter((i) => runIds.includes(i.runId) && i.kind === 'subagent_info')
       .sort((a, b) => a.runId.localeCompare(b.runId) || a.seq - b.seq)
       .map((i) => ({ runId: i.runId, payload: i.payload }));
+  }
+  async toolCallsByIds(
+    runId: string,
+    ids: readonly string[],
+  ): Promise<Pick<Item, 'payload' | 'memberId' | 'createdAt'>[]> {
+    return this.items
+      .filter(
+        (i) =>
+          i.runId === runId &&
+          i.kind === 'tool_call' &&
+          ids.includes(String((JSON.parse(i.payload) as { id?: unknown }).id)),
+      )
+      .sort((a, b) => a.seq - b.seq)
+      .map((i) => ({
+        payload: i.payload,
+        memberId: i.memberId,
+        createdAt: i.createdAt,
+      }));
   }
   async shellRowsOfRuns(
     runIds: readonly string[],
@@ -10913,6 +10932,7 @@ describe('ChatService', () => {
         calls: [],
         failedCalls: [],
         monitors: [],
+        commands: [],
       });
     },
   );
@@ -11170,6 +11190,113 @@ describe('ChatService', () => {
       workId: 'b-left',
       nodeId: 'manager',
     });
+  });
+
+  it('boot reconcile names the commands it closed in the continuation record of a run that continues', async () => {
+    const { service, runDao, itemDao } = setup();
+    const owed = {
+      cause: 'restart',
+      held: false,
+      turns: [{ memberId: 'manager' }],
+      calls: [],
+      failedCalls: [],
+      monitors: [],
+      commands: [],
+    };
+    const run = await runDao.create({
+      teamId: 'wf-1',
+      status: 'running',
+      restartContinuation: JSON.stringify(owed),
+    });
+    const quiet = await runDao.create({ teamId: 'wf-1', status: 'running' });
+    for (const target of [run, quiet]) {
+      await itemDao.create({
+        runId: target.id,
+        memberId: 'manager',
+        seq: 0,
+        kind: 'tool_call',
+        payload: JSON.stringify({
+          id: 'toolu_dev',
+          name: 'Bash',
+          input: { command: 'GITHUB_TOKEN=abc pnpm dev' },
+        }),
+      });
+      await itemDao.create({
+        runId: target.id,
+        memberId: 'manager',
+        seq: 1,
+        kind: 'shell_open',
+        payload: JSON.stringify({ id: 'toolu_dev', workId: 'b-dev' }),
+      });
+    }
+
+    await service.reconcileStrandedShells([run.id, quiet.id]);
+
+    expect(
+      JSON.parse((await runDao.getById(run.id))!.restartContinuation!),
+    ).toEqual({
+      ...owed,
+      commands: [
+        {
+          memberId: 'manager',
+          callId: null,
+          command: 'GITHUB_TOKEN=… pnpm dev',
+        },
+      ],
+    });
+    expect((await runDao.getById(quiet.id))!.restartContinuation ?? null).toBe(
+      null,
+    );
+  });
+
+  it('boot reconcile keeps a team command’s member and call, and clips a long one, in the record', async () => {
+    const { service, runDao, itemDao } = setup();
+    const owed = {
+      cause: 'restart',
+      held: false,
+      turns: [{ memberId: 'lead' }],
+      calls: [],
+      failedCalls: [],
+      monitors: [],
+      commands: [],
+    };
+    const run = await runDao.create({
+      teamId: 'wf-1',
+      status: 'running',
+      restartContinuation: JSON.stringify(owed),
+    });
+    const long = `pnpm build ${'x'.repeat(300)}`;
+    await itemDao.create({
+      runId: run.id,
+      memberId: 'builder',
+      seq: 0,
+      kind: 'tool_call',
+      payload: JSON.stringify({
+        id: 'toolu_build',
+        callId: 'call-2',
+        name: 'Bash',
+        input: { command: long },
+      }),
+    });
+    await itemDao.create({
+      runId: run.id,
+      memberId: 'builder',
+      seq: 1,
+      kind: 'shell_open',
+      payload: JSON.stringify({
+        id: 'toolu_build',
+        workId: 'b-build',
+        callId: 'call-2',
+      }),
+    });
+
+    await service.reconcileStrandedShells([run.id]);
+
+    const [entry] = JSON.parse(
+      (await runDao.getById(run.id))!.restartContinuation!,
+    ).commands as { memberId: string; callId: string; command: string }[];
+    expect(entry).toMatchObject({ memberId: 'builder', callId: 'call-2' });
+    expect(entry!.command).toBe(`${long.slice(0, LEFT_RUNNING_COMMAND_MAX)}…`);
   });
 
   it('boot reconcile reads only the runs it is handed', async () => {

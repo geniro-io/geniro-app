@@ -24,6 +24,7 @@ import {
   callNumber,
   RESTART_CONTINUED_KEY,
 } from '../../agents/utils/call-seed';
+import { quotedCommand } from '../../agents/utils/command-text';
 import { cappedRowText } from '../../agents/utils/thread-message-text';
 import type {
   CalleePoolPlan,
@@ -55,7 +56,6 @@ import { calleeFailedEnvelopeError } from '../utils/callee-failure';
 import {
   PUBLISHED_ACTIONS_NOTE,
   PUBLISHED_PAGES_NOTE,
-  quotedCommand,
 } from '../utils/callee-text';
 import {
   callerConversationOf,

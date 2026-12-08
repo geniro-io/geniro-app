@@ -896,24 +896,63 @@ describe('status', () => {
     });
   });
 
-  // REPORTED as "first we should see parameters, and then only description".
-  // Asserted on DOCUMENT ORDER rather than on geometry, which jsdom does not
-  // compute — and document order is what the reading order actually is.
-  it('puts the description above the properties, as the card reads', () => {
-    // REPORTED as "first we should see parameters, and then only description",
-    // which the reference reverses: the description leads, then the properties
-    // a reader opens the panel to change. Asserted on DOCUMENT ORDER, which is
-    // the reading order jsdom can show.
-    const el = detailWith({ projectFolder: '/repo' });
+  // REPORTED as "first we should see card settings like priority, agent,
+  // labels … then only at last description". Asserted on DOCUMENT ORDER rather
+  // than on geometry, which jsdom does not compute — document order is what
+  // the reading order actually is.
+  it.each([
+    ['empty', {}],
+    [
+      'long',
+      {
+        description: 'A long description, read after the properties. '.repeat(
+          20,
+        ),
+      },
+    ],
+  ])(
+    'puts the properties above the description when it is %s',
+    (_label, over) => {
+      const el = detailWith({ projectFolder: '/repo', task: over });
 
-    const description = el.querySelector(
-      'button[aria-label="Edit description"]',
-    )!;
-    const priority = el.querySelector('[aria-label="Priority"]')!;
-    expect(
-      description.compareDocumentPosition(priority) &
-        Node.DOCUMENT_POSITION_FOLLOWING,
-    ).toBeTruthy();
+      const priority = el.querySelector('[aria-label="Priority"]')!;
+      const description = el.querySelector(
+        '[data-slot="task-description"], button[aria-label="Edit description"]',
+      )!;
+      expect(
+        priority.compareDocumentPosition(description) &
+          Node.DOCUMENT_POSITION_FOLLOWING,
+      ).toBeTruthy();
+    },
+  );
+
+  it('puts the properties above the description at phone width too', () => {
+    const real = window.matchMedia;
+    window.matchMedia = ((query: string) => ({
+      matches: query.includes('max-width'),
+      media: query,
+      addEventListener: () => undefined,
+      removeEventListener: () => undefined,
+    })) as unknown as typeof window.matchMedia;
+    try {
+      const el = detailWith({
+        projectFolder: '/repo',
+        task: {
+          description: 'A long description, read after the properties. '.repeat(
+            20,
+          ),
+        },
+      });
+
+      const priority = el.querySelector('[aria-label="Priority"]')!;
+      const description = el.querySelector('[data-slot="task-description"]')!;
+      expect(
+        priority.compareDocumentPosition(description) &
+          Node.DOCUMENT_POSITION_FOLLOWING,
+      ).toBeTruthy();
+    } finally {
+      window.matchMedia = real;
+    }
   });
 
   // REPORTED as the Folder row breaking onto a second line. A wrapping flex
@@ -1405,7 +1444,7 @@ describe('TaskDetail — where things live', () => {
       (node) => node.textContent,
     );
 
-    expect(captions).toEqual(['Description', 'Runs as']);
+    expect(captions).toEqual(['Runs as', 'Description']);
   });
 });
 

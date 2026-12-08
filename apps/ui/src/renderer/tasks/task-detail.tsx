@@ -674,30 +674,6 @@ export function TaskDetail({
 
   const taskTab = (
     <>
-      {phone ? (
-        description
-      ) : (
-        <PanelSection
-          name="Description"
-          aside={
-            editingBody || !task.description ? null : (
-              <Button
-                variant="ghost"
-                size="sm"
-                aria-label="Edit description"
-                className="shrink-0 px-[6px] text-[12px] text-hint"
-                onClick={() => {
-                  startEditing(null);
-                }}>
-                <Pencil className="size-[14px]" aria-hidden />
-                Edit
-              </Button>
-            )
-          }>
-          {description}
-        </PanelSection>
-      )}
-
       <PropertyGroup>
         <TaskBasicRows
           value={task}
@@ -749,6 +725,30 @@ export function TaskDetail({
           <p className="py-[8px] text-[12px] text-hint">{reason}</p>
         )}
       </PropertyGroup>
+
+      {phone ? (
+        description
+      ) : (
+        <PanelSection
+          name="Description"
+          aside={
+            editingBody || !task.description ? null : (
+              <Button
+                variant="ghost"
+                size="sm"
+                aria-label="Edit description"
+                className="shrink-0 px-[6px] text-[12px] text-hint"
+                onClick={() => {
+                  startEditing(null);
+                }}>
+                <Pencil className="size-[14px]" aria-hidden />
+                Edit
+              </Button>
+            )
+          }>
+          {description}
+        </PanelSection>
+      )}
     </>
   );
 

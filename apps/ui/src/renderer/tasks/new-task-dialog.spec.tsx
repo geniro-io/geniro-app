@@ -147,6 +147,24 @@ describe('the properties a draft carries', () => {
     ).not.toBeNull();
   });
 
+  it('puts the description after the properties and the run configuration', () => {
+    open();
+
+    const chips = document.body.querySelector(
+      '[data-slot="task-property-chips"]',
+    )!;
+    const runsAs = document.body.querySelector('button[aria-label="Runs as"]')!;
+    const description = document.body.querySelector('#new-task-description')!;
+    expect(
+      chips.compareDocumentPosition(description) &
+        Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+    expect(
+      runsAs.compareDocumentPosition(description) &
+        Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+  });
+
   it('offers the projects a card can land in, first in the row, where the board shows several', () => {
     const onChange = vi.fn();
     open({

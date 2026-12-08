@@ -111,9 +111,9 @@ function stagedUpload(file: File, index: number): TaskFile {
 const UPLOAD_ID_PREFIX = 'upload:';
 
 /**
- * Writing a new card: a composer, not a form. Title and description lead, the
- * card's properties sit as one row of chips, and the run configuration opens
- * from the "Runs as" line. A draft has no id yet, so no branch, run or
+ * Writing a new card: a composer, not a form. The title leads, then the card's
+ * properties as one row of chips and the run configuration from the "Runs as"
+ * line; the description comes last. A draft has no id yet, so no branch, run or
  * timestamps are offered; files and pasted pictures are staged and bound to the
  * card once it exists (`useBoard.createTask`).
  */
@@ -273,35 +273,6 @@ export function NewTaskDialog({
           text={title}
         />
 
-        <div className="flex flex-col gap-[8px]">
-          <Label htmlFor="new-task-description" className="sr-only">
-            Description
-          </Label>
-          <LiveExpandableTextarea
-            id="new-task-description"
-            text={description}
-            title="Description"
-            rows={5}
-            maxRows={16}
-            placeholder="What should the agent do? Paste a screenshot or a file to reference it."
-            className="border-transparent bg-transparent shadow-none"
-            onPaste={paste.onPaste}
-          />
-          {pictures.length === 0 ? null : (
-            <p
-              data-slot="new-task-staged"
-              className="text-[11px] text-muted-foreground">
-              {pictures.length === 1
-                ? '1 picture is'
-                : `${pictures.length} pictures are`}{' '}
-              attached when the task is created.
-            </p>
-          )}
-          {paste.error === null ? null : (
-            <ErrorBanner message={paste.error} onDismiss={paste.dismissError} />
-          )}
-        </div>
-
         <TaskPropertyChips
           leading={
             projectChoice === undefined ? null : (
@@ -380,6 +351,35 @@ export function NewTaskDialog({
           onChange={patch}
           context={context}
         />
+
+        <div className="flex flex-col gap-[8px]">
+          <Label htmlFor="new-task-description" className="sr-only">
+            Description
+          </Label>
+          <LiveExpandableTextarea
+            id="new-task-description"
+            text={description}
+            title="Description"
+            rows={5}
+            maxRows={16}
+            placeholder="What should the agent do? Paste a screenshot or a file to reference it."
+            className="border-transparent bg-transparent shadow-none"
+            onPaste={paste.onPaste}
+          />
+          {pictures.length === 0 ? null : (
+            <p
+              data-slot="new-task-staged"
+              className="text-[11px] text-muted-foreground">
+              {pictures.length === 1
+                ? '1 picture is'
+                : `${pictures.length} pictures are`}{' '}
+              attached when the task is created.
+            </p>
+          )}
+          {paste.error === null ? null : (
+            <ErrorBanner message={paste.error} onDismiss={paste.dismissError} />
+          )}
+        </div>
 
         {phone ? null : (
           <div className="flex items-center gap-[8px] border-t border-border pt-[11px]">

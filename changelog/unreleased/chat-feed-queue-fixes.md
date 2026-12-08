@@ -13,3 +13,4 @@
 - The dots in the Agents panel's recent messages sit on the centre of the line and take the agent's colour
 - The chips above the message box sit closer to it
 - On a phone, a thread's header keeps its worked time and cost whole
+- A published page's card in the chat keeps even room on every side, with Open, download, link and its menu together in one place

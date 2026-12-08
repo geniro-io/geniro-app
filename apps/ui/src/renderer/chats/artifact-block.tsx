@@ -1,10 +1,4 @@
-import {
-  ChevronRight,
-  Ellipsis,
-  Link2,
-  Maximize2,
-  PanelTop,
-} from 'lucide-react';
+import { ChevronRight, Ellipsis, Maximize2, PanelTop } from 'lucide-react';
 import { useRef, useState } from 'react';
 
 import { ErrorText } from '../components/error-text';
@@ -114,6 +108,10 @@ function PreviewArtifactCard({
       data-open={open}
       className="min-w-0">
       <TranscriptCardHeader
+        className={cn(
+          'min-h-0 pt-[12px] pr-[12px]',
+          open ? 'pb-[10px]' : 'pb-[12px]',
+        )}
         icon={<PanelTop aria-hidden="true" />}
         title={
           <span className="truncate" title={artifact.title}>
@@ -121,21 +119,18 @@ function PreviewArtifactCard({
           </span>
         }
         meta={
-          shared
-            ? `page · v${artifact.version} · shared`
-            : `page · v${artifact.version}`
+          <span className="max-sm:hidden">
+            {shared
+              ? `page · v${artifact.version} · shared`
+              : `page · v${artifact.version}`}
+          </span>
         }
         aside={
-          <>
-            {open ? null : (
-              <>
-                <ArtifactSaveButton artifact={artifact} saver={saver} />
-                <ArtifactShareButton artifact={artifact} />
-              </>
-            )}
-            {shared ? (
-              <Link2 aria-hidden="true" className="size-[14px] text-hint" />
-            ) : null}
+          <span
+            data-slot="artifact-actions"
+            className="flex shrink-0 items-center gap-[4px]">
+            <ArtifactSaveButton artifact={artifact} saver={saver} />
+            <ArtifactShareButton artifact={artifact} />
             <Button
               type="button"
               variant="secondary"
@@ -189,7 +184,7 @@ function PreviewArtifactCard({
               }}
               onClose={() => setMenuOpen(false)}
             />
-          </>
+          </span>
         }
       />
       {open ? (
@@ -222,10 +217,6 @@ function PreviewArtifactCard({
               <ErrorText className="text-xs">{saver.error}</ErrorText>
             )}
             <ArtifactShareStrip artifact={artifact} />
-            <div className="mt-auto flex items-center gap-[4px]">
-              <ArtifactSaveButton artifact={artifact} saver={saver} />
-              <ArtifactShareButton artifact={artifact} />
-            </div>
           </div>
         </TranscriptCardBody>
       ) : null}

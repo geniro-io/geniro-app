@@ -460,4 +460,20 @@ describe('ArtifactCard — preview', () => {
     });
     expect(document.body.querySelector('[role="dialog"]')).not.toBeNull();
   });
+
+  it('keeps save, share, Open and the menu together in the header, none in the body', async () => {
+    await render();
+    const actions = container.querySelector(
+      '[data-slot="transcript-card-header"] [data-slot="artifact-actions"]',
+    )!;
+    const labels = [...actions.querySelectorAll('button')].map(
+      (control) => control.getAttribute('aria-label') ?? control.textContent,
+    );
+    expect(labels.some((label) => /save/i.test(label ?? ''))).toBe(true);
+    expect(labels).toContain('Open Migration plan full screen');
+    expect(labels).toContain('More for Migration plan');
+    expect(
+      container.querySelector('[data-slot="transcript-card-body"] button'),
+    ).toBeNull();
+  });
 });

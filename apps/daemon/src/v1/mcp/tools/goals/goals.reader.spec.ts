@@ -69,7 +69,12 @@ describe('readGoals', () => {
     const goals = (
       schema.properties as Record<
         string,
-        { items: { properties: Record<string, { description?: string }>; required?: string[] } }
+        {
+          items: {
+            properties: Record<string, { description?: string }>;
+            required?: string[];
+          };
+        }
       >
     ).goals!;
 

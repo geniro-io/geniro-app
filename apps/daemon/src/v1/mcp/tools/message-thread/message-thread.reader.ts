@@ -1,13 +1,13 @@
 import {
+  applyArgSynonyms,
+  type ArgSynonyms,
+} from '../../../../utils/tool-arg-synonyms';
+import {
   type ThreadMessageAnswer,
   type ThreadMessageSend,
   ThreadMessageSendSchema,
 } from '../../../agents/chat.types';
 import { threadMessageReasonWords } from '../../../agents/utils/thread-message-text';
-import {
-  applyArgSynonyms,
-  type ArgSynonyms,
-} from '../../../../utils/tool-arg-synonyms';
 import type { ToolArgs } from '../../mcp.types';
 import { readToolArgs } from '../tool-args';
 

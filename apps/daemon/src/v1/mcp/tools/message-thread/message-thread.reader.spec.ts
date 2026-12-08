@@ -89,9 +89,10 @@ describe('readMessageThreadArgs synonyms', () => {
       ok: true,
       query: { thread: THREAD, message: 'x' },
     });
-    expect(
-      readMessageThreadArgs({ thread_id: THREAD, message: 'x' }),
-    ).toEqual({ ok: true, query: { thread: THREAD, message: 'x' } });
+    expect(readMessageThreadArgs({ thread_id: THREAD, message: 'x' })).toEqual({
+      ok: true,
+      query: { thread: THREAD, message: 'x' },
+    });
   });
 
   it('refuses a threadId that names another thread than thread', () => {

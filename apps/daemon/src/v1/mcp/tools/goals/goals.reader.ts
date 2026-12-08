@@ -1,6 +1,10 @@
 import { z } from 'zod';
 
 import {
+  applyArgSynonyms,
+  type ArgSynonyms,
+} from '../../../../utils/tool-arg-synonyms';
+import {
   GOAL_EVIDENCE_MAX,
   GOAL_HIDDEN_TEXT,
   GOAL_TEXT_MAX,
@@ -12,10 +16,6 @@ import {
   type RunGoal,
 } from '../../../agents/chat.types';
 import { hasHiddenText } from '../../../agents/utils/hidden-text';
-import {
-  applyArgSynonyms,
-  type ArgSynonyms,
-} from '../../../../utils/tool-arg-synonyms';
 import { readToolArgs } from '../tool-args';
 
 export const GOAL_SYNONYMS: ArgSynonyms = { title: 'text' };

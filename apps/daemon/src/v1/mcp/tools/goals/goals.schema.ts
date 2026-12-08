@@ -26,7 +26,10 @@ export function goalsSchema(): Record<string, unknown> {
       ),
     }),
   );
-  const properties = schema.properties as Record<string, Record<string, unknown>>;
+  const properties = schema.properties as Record<
+    string,
+    Record<string, unknown>
+  >;
   const goals = properties.goals!;
   return {
     ...schema,

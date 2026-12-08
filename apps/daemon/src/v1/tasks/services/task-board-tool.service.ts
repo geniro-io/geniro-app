@@ -66,6 +66,7 @@ import {
   boardToolArgs,
 } from '../utils/board-tools';
 import { cardFileRoots } from '../utils/card-file-roots';
+import { toExistingLabels } from '../utils/label-match';
 import {
   MAX_REPORT_IMAGES,
   reportImagePaths,
@@ -517,6 +518,7 @@ export class TaskBoardToolService implements OnModuleInit, OnModuleDestroy {
         em,
       );
     }
+    const taken = await this.reuseLabels(fields, em);
     refuseLongBrief(fields.description);
     const parsed = createTaskSchema.safeParse({
       ...fields,
@@ -555,6 +557,7 @@ export class TaskBoardToolService implements OnModuleInit, OnModuleDestroy {
     if (copies !== null) {
       notes.push(...copyNotes(copies, 'file'));
     }
+    notes.push(...takenLabelNotes(taken));
     notes.push(runTargetNote(created, project));
     notes.push(...startNotes(project, created.status));
     return withJson(notes.join(' '), view);
@@ -581,6 +584,7 @@ export class TaskBoardToolService implements OnModuleInit, OnModuleDestroy {
         em,
       );
     }
+    const taken = await this.reuseLabels(fields, em);
     let patch: z.infer<typeof updateTaskSchema> | null = null;
     if (Object.keys(fields).length > 0) {
       refuseLongBrief(fields.description);
@@ -742,6 +746,7 @@ export class TaskBoardToolService implements OnModuleInit, OnModuleDestroy {
       done.push(`it was already in \`${status}\``);
     }
     const lead = `Updated ${label}: ${done.join('; ')}`;
+    notes.push(...takenLabelNotes(taken));
     notes.push(...startNotes(project, moved?.status ?? task.status));
     const view = await this.cardView(task.id, em, own);
     return withJson([`${lead}.`, ...notes].join(' '), view);
@@ -1068,6 +1073,31 @@ export class TaskBoardToolService implements OnModuleInit, OnModuleDestroy {
    * were before the call. A refusal for a path under `folderSetNow`, the folder
    * this same call gives the card, says that folder counts from the next call.
    */
+  /**
+   * Write each label an agent asked for that matches one on the board as that
+   * label, in place in `fields`, and say which were taken.
+   */
+  private async reuseLabels(
+    fields: Record<string, unknown>,
+    em: EntityManager,
+  ): Promise<{ asked: string; existing: string }[]> {
+    if (
+      !Array.isArray(fields.labels) ||
+      !fields.labels.every((label) => typeof label === 'string')
+    ) {
+      return [];
+    }
+    const inUse = new Map<string, number>();
+    for (const task of await this.taskDao.listBoardFacts(em)) {
+      for (const label of parseLabels(task.labels)) {
+        inUse.set(label, (inUse.get(label) ?? 0) + 1);
+      }
+    }
+    const { labels, taken } = toExistingLabels(fields.labels, inUse);
+    fields.labels = labels;
+    return taken;
+  }
+
   /**
    * `pasted:N` read as the Nth newest picture a person sent into this
    * conversation (`pasted:1` the newest), as its stored path: an agent is
@@ -1457,4 +1487,13 @@ function emptyCounts(): Record<TaskStatus, number> {
 
 function withJson(lead: string, value: unknown): string {
   return `${lead}\n\n${JSON.stringify(value, null, 2)}`;
+}
+
+function takenLabelNotes(
+  taken: readonly { asked: string; existing: string }[],
+): string[] {
+  return taken.map(
+    ({ asked, existing }) =>
+      `Used the board's existing label "${existing}" for "${asked}".`,
+  );
 }

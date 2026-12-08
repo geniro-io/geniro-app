@@ -1120,6 +1120,21 @@ describe('TaskBoardToolService (in-memory sqlite)', () => {
     }
   });
 
+  it('create_task writes a label that differs from a board label only in case or plural as that label, and says so', async () => {
+    await tasks.create({ projectId: project.id, title: 'old', labels: ['Bug'] });
+
+    const answer = await call('create_task', {
+      project: 'GEN',
+      title: 'New one',
+      labels: ['bugs', 'perf'],
+    });
+
+    expect(answer.isError).toBe(false);
+    expect(answer.text).toContain('Used the board\'s existing label "Bug" for "bugs".');
+    const created = jsonOf(answer.text) as { id: string };
+    expect((await tasks.get(created.id)).labels).toEqual(['Bug', 'perf']);
+  });
+
   it('create_task attaches a picture pasted into the conversation, named pasted:1, from the run’s own attachments', async () => {
     pastedFolder = mkdtempSync(join(tmpdir(), 'geniro-pasted-'));
     writeFileSync(join(pastedFolder, 'older.png'), Buffer.from([1]));

@@ -68,6 +68,7 @@ import {
   waitsOnSubagents,
 } from './utils/codex-items.utils';
 import { codexTurnMcpOverrides } from './utils/codex-mcp.utils';
+import { withModelRefusalHint } from './utils/codex-model-errors.utils';
 import {
   codexServiceTierOf,
   priceAtServiceTier,
@@ -1935,10 +1936,13 @@ export class CodexTurnDriver {
       return events;
     }
     if (status === 'failed') {
-      const message =
+      const message = withModelRefusalHint(
         asString(asRecord(turn?.error)?.message) ??
-        this.pendingError ??
-        'codex: the turn failed';
+          this.pendingError ??
+          'codex: the turn failed',
+        asString(asRecord(turn?.error)?.codexErrorInfo),
+        Boolean(this.input.model),
+      );
       events.push({
         type: 'error',
         message,

@@ -187,6 +187,41 @@ describe('McpSection — the summary', () => {
       el.querySelector('[data-slot="mcp-context-weight"]')?.textContent,
     ).toContain('40 tools in context');
   });
+
+  it('counts a Geniro server that failed to connect as needing the user, unless the member has it switched off', () => {
+    const failed = aRegistryServer({
+      id: 'global/stand-dead-remote',
+      name: 'stand-dead-remote',
+      status: 'failed',
+      detail: 'connect ECONNREFUSED 127.0.0.1:9',
+    });
+    const el = render({
+      listing: listing({ name: 'a' }),
+      loading: false,
+      registry: {
+        servers: [failed],
+        disabled: [],
+        warning: null,
+        onSetEnabled: vi.fn(),
+      },
+    });
+    expect(
+      el.querySelector('[data-slot="mcp-summary"]')!.textContent,
+    ).toContain('1 need you');
+    const off = render({
+      listing: listing({ name: 'a' }),
+      loading: false,
+      registry: {
+        servers: [failed],
+        disabled: [failed.id],
+        warning: null,
+        onSetEnabled: vi.fn(),
+      },
+    });
+    expect(
+      off.querySelector('[data-slot="mcp-summary"]')!.textContent,
+    ).not.toContain('need you');
+  });
 });
 
 describe('McpSection — groups', () => {
@@ -493,6 +528,57 @@ describe('McpSection — Geniro servers', () => {
     expect(el.querySelectorAll('[data-slot="mcp-geniro-row"]')).toHaveLength(1);
     press(row.querySelector('[role="switch"]'));
     expect(onSetEnabled).toHaveBeenCalledWith(server.id, true);
+  });
+
+  it('draws a Geniro server switched off for every agent with its switch off and locked', () => {
+    const onSetEnabled = vi.fn();
+    const server = aRegistryServer({
+      id: 'global/stand-off',
+      name: 'stand-off',
+      status: 'disabled',
+    });
+    const el = render({
+      listing: listing({ name: 'a' }),
+      loading: false,
+      registry: {
+        servers: [server],
+        disabled: [],
+        warning: null,
+        onSetEnabled,
+      },
+    });
+    const sw = el.querySelector<HTMLButtonElement>(
+      '[data-slot="mcp-geniro-row"][data-mcp-server="stand-off"] [role="switch"]',
+    )!;
+    expect(sw.getAttribute('aria-checked')).toBe('false');
+    expect(sw.disabled).toBe(true);
+    expect(sw.title).toContain('Settings → MCP servers');
+    press(sw);
+    expect(onSetEnabled).not.toHaveBeenCalled();
+  });
+
+  it('draws a Geniro server’s tool count once, in its status word', () => {
+    const server = aRegistryServer({
+      id: 'global/stand-echo',
+      name: 'stand-echo',
+      status: 'ready',
+      toolCount: 1,
+    });
+    const el = render({
+      listing: listing({ name: 'a' }),
+      loading: false,
+      registry: {
+        servers: [server],
+        disabled: [],
+        warning: null,
+        onSetEnabled: vi.fn(),
+      },
+    });
+    const row = el.querySelector<HTMLElement>(
+      '[data-slot="mcp-geniro-row"][data-mcp-server="stand-echo"]',
+    )!;
+    expect(row.textContent.match(/1 tool/g)).toHaveLength(1);
+    expect(row.textContent).toContain('Ready · 1 tool');
   });
 
   it('says under the group what the registry warns about, and draws no group for a surface with no registry or gateway row', () => {

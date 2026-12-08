@@ -702,6 +702,7 @@ function GeniroRow({
   onSetEnabled?: (id: string, enabled: boolean) => void;
 }): React.JSX.Element {
   const status = registryStatus(server);
+  const offEverywhere = server.status === 'disabled';
   return (
     <li
       data-slot="mcp-geniro-row"
@@ -722,17 +723,18 @@ function GeniroRow({
           </span>
         )}
       </span>
-      {typeof server.toolCount === 'number' && server.status === 'ready' ? (
-        <span className="shrink-0 text-[11px] tabular-nums text-hint">
-          {toolsWord(server.toolCount)}
-        </span>
-      ) : null}
       <StatusDot tone={status.tone} word={status.word} className="shrink-0" />
       {onSetEnabled === undefined ? null : (
         <Switch
           aria-label={'Load ' + server.name + ' for this member'}
           checked={switchedOn}
           size="sm"
+          disabled={offEverywhere}
+          title={
+            offEverywhere
+              ? 'Off for every agent; turn it on in Settings → MCP servers'
+              : undefined
+          }
           onCheckedChange={(next) => onSetEnabled(server.id, next)}
         />
       )}
@@ -888,6 +890,14 @@ export function McpSection({
   const counts: Record<Bucket, number> = { needs: 0, working: 0, off: 0 };
   for (const view of views) {
     counts[view.state.bucket] += 1;
+  }
+  for (const server of registry?.servers ?? []) {
+    if (
+      server.status === 'failed' &&
+      !registry?.disabled?.includes(server.id)
+    ) {
+      counts.needs += 1;
+    }
   }
   const searchable = servers.length >= SEARCH_FROM;
   const needle = query.trim().toLowerCase();
@@ -1138,7 +1148,10 @@ export function McpSection({
               <GeniroRow
                 key={server.id}
                 server={server}
-                switchedOn={!registry?.disabled?.includes(server.id)}
+                switchedOn={
+                  server.status !== 'disabled' &&
+                  !registry?.disabled?.includes(server.id)
+                }
                 replaces={replacedOf(server.name)}
                 onSetEnabled={registry?.onSetEnabled}
               />

@@ -98,6 +98,9 @@ export function gatewaySameServerPrompt(
  * no choice of the user's: left out of the turn, given to it while its last
  * connection failed, or kept beside the CLI's own copy. One line names each
  * server with its reason, once; `mcpNotes` keeps every note for the renderer.
+ *
+ * TWIN PARSER: `apps/ui/src/renderer/chats/system-payload.ts` (`isMcpNotesRow`)
+ * reads the `mcpNotes` key this writes.
  */
 export function gatewayNotesRow(
   notes: readonly McpGatewayTurnNote[],

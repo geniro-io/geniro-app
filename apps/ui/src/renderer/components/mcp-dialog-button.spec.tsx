@@ -191,7 +191,9 @@ describe('McpDialogButton — the header', () => {
       )!.disabled,
     ).toBe(true);
     expect(
-      el.querySelector('[data-slot="mcp-section"] [data-slot="mcp-add-server"]'),
+      el.querySelector(
+        '[data-slot="mcp-section"] [data-slot="mcp-add-server"]',
+      ),
     ).toBeNull();
   });
 });

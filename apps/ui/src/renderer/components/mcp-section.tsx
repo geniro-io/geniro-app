@@ -946,7 +946,9 @@ function ListingFootnote({
             its context. Switch off the servers this role does not need.
           </HelpHintPart>
         )}
-        {hint ? <HelpHintPart title="These switches">{hint}</HelpHintPart> : null}
+        {hint ? (
+          <HelpHintPart title="These switches">{hint}</HelpHintPart>
+        ) : null}
         {interactiveOnlyNote ? (
           <HelpHintPart title="Not listed here">
             {interactiveOnlyNote}

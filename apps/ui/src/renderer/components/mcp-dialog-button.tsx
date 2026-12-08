@@ -171,7 +171,9 @@ export function McpDialogButton({
             // Spelled out rather than a bare number: `10` alone beside a `MCP`
             // label reads as a setting whose VALUE is ten, and `0` reads as a
             // broken listing rather than as a folder with no servers.
-            <span className="truncate">{countWords(count, listing, loading)}</span>
+            <span className="truncate">
+              {countWords(count, listing, loading)}
+            </span>
           )}
         </button>
       ) : variant === 'none' ? null : (

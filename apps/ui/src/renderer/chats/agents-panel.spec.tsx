@@ -1804,7 +1804,9 @@ describe('AgentsTab — MCP servers', () => {
     )!;
     expect(failing.textContent).not.toContain('HTTP 502');
     act(() => {
-      failing.querySelector<HTMLButtonElement>('button[aria-expanded]')!.click();
+      failing
+        .querySelector<HTMLButtonElement>('button[aria-expanded]')!
+        .click();
     });
     expect(failing.textContent).toContain('HTTP 502: upstream dial failed');
   });

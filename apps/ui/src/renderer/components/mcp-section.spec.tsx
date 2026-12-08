@@ -334,7 +334,9 @@ describe('McpSection — a server that does not answer', () => {
       loading: false,
     });
     const stateOf = (name: string): HTMLElement =>
-      rowOf(el, name).querySelector<HTMLElement>('[data-slot="mcp-row-state"]')!;
+      rowOf(el, name).querySelector<HTMLElement>(
+        '[data-slot="mcp-row-state"]',
+      )!;
     expect(rowOf(el, 'short').textContent).not.toContain('HTTP 502');
     expect(stateOf('short').title).toBe('HTTP 502: dial failed');
     expect(stateOf('long').title).toBe(long);

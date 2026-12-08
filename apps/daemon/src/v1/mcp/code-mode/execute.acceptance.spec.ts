@@ -194,7 +194,10 @@ describe('execute — the sandbox', () => {
 
     await executeCall(server, 'return 2;');
 
-    expect(openExecuteCall).toHaveBeenCalledWith(expect.any(String), 'return 2;');
+    expect(openExecuteCall).toHaveBeenCalledWith(
+      expect.any(String),
+      'return 2;',
+    );
   });
 
   it('gives a script no fetch, require or process', async () => {

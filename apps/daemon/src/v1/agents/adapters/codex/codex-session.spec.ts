@@ -790,9 +790,9 @@ describe('a turn', () => {
     expect(unnamed && 'message' in unnamed ? unnamed.message : '').toBe(
       `${refused.message} This chat runs on codex's default model, which the \`model\` line of codex's config.toml sets. Pick a model in the chat's model menu, which lists the ones this sign-in can use, or change that line.`,
     );
-    expect(failedWith(openSession(turnInput({ model: 'gpt-6.1-sol' })))).toEqual([
-      { type: 'error', message: refused.message },
-    ]);
+    expect(
+      failedWith(openSession(turnInput({ model: 'gpt-6.1-sol' }))),
+    ).toEqual([{ type: 'error', message: refused.message }]);
   });
 
   it('closes a failed turn’s unfinished tool call ahead of the error, and only that one', () => {

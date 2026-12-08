@@ -21,8 +21,8 @@ import { MemoryService } from '../../memory/services/memory.service';
 import { memoryBodyOf } from '../../memory/utils/lesson-body';
 import { savedEntryOrThrow } from '../../memory/utils/memory-outcome';
 import type { ProjectInstructionBlock } from '../../projects/projects.types';
-import { ProjectsService } from '../../projects/services/projects.service';
 import { PROJECT_INSTRUCTIONS_MAX } from '../../projects/projects.types';
+import { ProjectsService } from '../../projects/services/projects.service';
 import {
   instructionsLength,
   projectBlocksRefusal,

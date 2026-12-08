@@ -235,11 +235,15 @@ describe('reading a large team', () => {
         ],
       },
     );
-    expect(text).toContain('search for "changelog fragment": 2 paragraphs in 2 fields');
+    expect(text).toContain(
+      'search for "changelog fragment": 2 paragraphs in 2 fields',
+    );
     expect(text).toContain(
       '=== project Geniro (p1) · block ship · title "Shipping" · 1 of 2 paragraphs ===\nEvery PR adds a changelog fragment.',
     );
-    expect(text).toContain('=== overlay Site (p2) · inactive · 1 of 1 paragraphs ===');
+    expect(text).toContain(
+      '=== overlay Site (p2) · inactive · 1 of 1 paragraphs ===',
+    );
     expect(text).not.toContain('Nothing else here.');
     expect(text).not.toContain('Unrelated.');
     expect(text).not.toContain(PROFILE);

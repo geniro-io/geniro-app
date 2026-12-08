@@ -70,7 +70,10 @@ function setUp(
     withLead?: boolean;
     team?: Team;
     goals?: number;
-    latestError?: { seq: number; payload: Record<string, unknown> | string } | null;
+    latestError?: {
+      seq: number;
+      payload: Record<string, unknown> | string;
+    } | null;
   } = {},
 ): Harness {
   const harness: Harness = {

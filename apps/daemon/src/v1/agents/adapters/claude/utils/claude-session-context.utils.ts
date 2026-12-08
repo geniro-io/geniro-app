@@ -24,7 +24,9 @@ export interface ClaudeHostContextDocument {
 }
 
 /** The session context as its document block; {@link heldSessionContext} reads it back. */
-export function hostContextDocument(context: string): ClaudeHostContextDocument {
+export function hostContextDocument(
+  context: string,
+): ClaudeHostContextDocument {
   return {
     type: 'document',
     source: {

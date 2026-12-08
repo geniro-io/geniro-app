@@ -34,7 +34,6 @@ import type { AgentVersionService } from '../../services/agent-version.service';
 import { ModelVocabularyStore } from '../../services/model-vocabulary.store';
 import { GENIRO_UI_PREAMBLE } from '../../utils/agent-instructions';
 import { wrapHostContext } from '../../utils/host-context';
-import { hostContextDocument } from './utils/claude-session-context.utils';
 import type { ModelPrice } from '../../utils/model-prices';
 import type { SpawnFn } from '../../utils/spawn-cli';
 import { fakeGroupChild, spawnAnswering } from '../__tests__/fake-group-child';
@@ -83,6 +82,7 @@ import {
   backgroundDelegateLines,
   taskNotification,
 } from './utils/__tests__/claude-subagent-stream';
+import { hostContextDocument } from './utils/claude-session-context.utils';
 import { claudeProjectDirName } from './utils/claude-sessions.utils';
 
 /**

@@ -10,8 +10,12 @@ describe('OpenExecuteCalls', () => {
     calls.open('run', 'toolu_c', { code: 'return geniro.describe("x")' });
 
     expect(calls.claim('run', 'return geniro.describe("x")')).toBe('toolu_c');
-    expect(calls.claim('run', 'return geniro.get_task({key:"B"})')).toBe('toolu_b');
-    expect(calls.claim('run', 'return geniro.get_task({key:"A"})')).toBe('toolu_a');
+    expect(calls.claim('run', 'return geniro.get_task({key:"B"})')).toBe(
+      'toolu_b',
+    );
+    expect(calls.claim('run', 'return geniro.get_task({key:"A"})')).toBe(
+      'toolu_a',
+    );
   });
 
   it('gives two scripts with the same code one call each, oldest first', () => {

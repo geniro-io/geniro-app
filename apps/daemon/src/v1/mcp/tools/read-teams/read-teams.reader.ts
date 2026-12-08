@@ -247,7 +247,9 @@ export interface TeamSearchPlaces {
 }
 
 /** Each project block and overlay as a text under the path its own read names. */
-function placeTexts(places: TeamSearchPlaces): { path: string; text: string }[] {
+function placeTexts(
+  places: TeamSearchPlaces,
+): { path: string; text: string }[] {
   return [
     ...places.projects.flatMap((project) =>
       project.instructionBlocks.map((block) => ({

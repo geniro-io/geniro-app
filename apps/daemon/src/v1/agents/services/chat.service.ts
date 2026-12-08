@@ -132,7 +132,6 @@ import {
   isUserQuestion,
 } from '../utils/approval-answer';
 import { archivedCutoff } from '../utils/archived-cutoff';
-import { OpenExecuteCalls } from '../utils/open-execute-calls';
 import {
   AUTO_COMPACT_COMMAND,
   autoCompactDue,
@@ -238,6 +237,7 @@ import {
   processEndedCloseEvent,
   strandedDelegates,
 } from '../utils/open-delegates';
+import { OpenExecuteCalls } from '../utils/open-execute-calls';
 import {
   shellCloseEvent,
   type ShellRow,

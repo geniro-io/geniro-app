@@ -32,8 +32,8 @@ import { GENIRO_ORM_RUNTIME } from '../../../db/sqlite.driver';
 import { HOST_BOARD_TOOLS } from '../../agents/chat.types';
 import type { ItemDao } from '../../agents/dao/item.dao';
 import { RunDao } from '../../agents/dao/run.dao';
-import type { AttachmentStoreService } from '../../agents/services/attachment-store.service';
 import { RunGroupDao } from '../../agents/dao/run-group.dao';
+import type { AttachmentStoreService } from '../../agents/services/attachment-store.service';
 import { ResourceCardBroker } from '../../agents/services/resource-card.broker';
 import type * as LocalMediaRoots from '../../agents/utils/local-media-roots';
 import { ProjectDao } from '../../projects/dao/project.dao';
@@ -1121,7 +1121,11 @@ describe('TaskBoardToolService (in-memory sqlite)', () => {
   });
 
   it('create_task writes a label that differs from a board label only in case or plural as that label, and says so', async () => {
-    await tasks.create({ projectId: project.id, title: 'old', labels: ['Bug'] });
+    await tasks.create({
+      projectId: project.id,
+      title: 'old',
+      labels: ['Bug'],
+    });
 
     const answer = await call('create_task', {
       project: 'GEN',
@@ -1130,7 +1134,9 @@ describe('TaskBoardToolService (in-memory sqlite)', () => {
     });
 
     expect(answer.isError).toBe(false);
-    expect(answer.text).toContain('Used the board\'s existing label "Bug" for "bugs".');
+    expect(answer.text).toContain(
+      'Used the board\'s existing label "Bug" for "bugs".',
+    );
     const created = jsonOf(answer.text) as { id: string };
     expect((await tasks.get(created.id)).labels).toEqual(['Bug', 'perf']);
   });

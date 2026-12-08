@@ -4233,7 +4233,12 @@ describe('MemoryService.applyLesson', () => {
     const approved = created(await agentNote());
     await db.service.setIndexed(USER, approved.id, true);
 
-    const first = await db.service.applyLesson(LESSON, own.handle, REFINE, NONE);
+    const first = await db.service.applyLesson(
+      LESSON,
+      own.handle,
+      REFINE,
+      NONE,
+    );
     expect(first).toMatchObject({
       kind: 'applied',
       entry: { title: REFINE.title, indexed: true },
@@ -4242,7 +4247,11 @@ describe('MemoryService.applyLesson', () => {
     const second = await db.service.applyLesson(
       LESSON,
       approved.handle,
-      { kind: 'refine', title: 'Run the stand on slot 2', body: 'Slot 2 is free for this branch.' },
+      {
+        kind: 'refine',
+        title: 'Run the stand on slot 2',
+        body: 'Slot 2 is free for this branch.',
+      },
       NONE,
     );
     expect(second).toMatchObject({ kind: 'applied', entry: { indexed: true } });
@@ -4253,8 +4262,14 @@ describe('MemoryService.applyLesson', () => {
     await db.service.setIndexed(USER, approved.id, true);
 
     expect(
-      (await db.service.applyLesson(LESSON, approved.handle, { kind: 'index' }, NONE))
-        .kind,
+      (
+        await db.service.applyLesson(
+          LESSON,
+          approved.handle,
+          { kind: 'index' },
+          NONE,
+        )
+      ).kind,
     ).toBe('not_applied');
   });
 

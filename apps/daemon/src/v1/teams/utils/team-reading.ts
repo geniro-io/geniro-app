@@ -169,22 +169,24 @@ export function teamSearchText(
     .map((term) => term.trim().toLowerCase())
     .filter((needle) => needle !== '');
   let paragraphs = 0;
-  const sections = [...teamStrings(team), ...around].flatMap(({ path, text }) => {
-    const all = text.split(/\n[ \t]*\n/);
-    const hits = all.filter((paragraph) => {
-      const lower = paragraph.toLowerCase();
-      return needles.some((needle) => lower.includes(needle));
-    });
-    if (hits.length === 0) {
-      return [];
-    }
-    paragraphs += hits.length;
-    return [
-      `=== ${path} · ${hits.length} of ${all.length} paragraphs ===\n${hits
-        .map((paragraph) => clippedAround(paragraph, needles))
-        .join('\n\n')}\n=== end ${path} ===`,
-    ];
-  });
+  const sections = [...teamStrings(team), ...around].flatMap(
+    ({ path, text }) => {
+      const all = text.split(/\n[ \t]*\n/);
+      const hits = all.filter((paragraph) => {
+        const lower = paragraph.toLowerCase();
+        return needles.some((needle) => lower.includes(needle));
+      });
+      if (hits.length === 0) {
+        return [];
+      }
+      paragraphs += hits.length;
+      return [
+        `=== ${path} · ${hits.length} of ${all.length} paragraphs ===\n${hits
+          .map((paragraph) => clippedAround(paragraph, needles))
+          .join('\n\n')}\n=== end ${path} ===`,
+      ];
+    },
+  );
   return {
     text: sections.join('\n\n'),
     paragraphs,

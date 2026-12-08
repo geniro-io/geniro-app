@@ -159,7 +159,6 @@ import { UserQuestionBroker } from '../../agents/services/user-question.broker';
 import { WallWorkService } from '../../agents/services/wall-work.service';
 import { WriteFailureNotices } from '../../agents/services/write-failure.notices';
 import { SPAN_ROW_KINDS } from '../../agents/utils/active-spans';
-import { OpenExecuteCalls } from '../../agents/utils/open-execute-calls';
 import {
   autoFlagCause,
   minutesLostBetween,
@@ -243,6 +242,7 @@ import {
   processEndedCloseEvent,
   strandedDelegates,
 } from '../../agents/utils/open-delegates';
+import { OpenExecuteCalls } from '../../agents/utils/open-execute-calls';
 import {
   launchingCallOf,
   shellCloseEvent,

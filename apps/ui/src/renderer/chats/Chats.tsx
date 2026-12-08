@@ -584,7 +584,11 @@ import { WaitingMessagesStrip } from './waiting-messages-strip';
 import { WaitingStatus } from './waiting-status';
 import { WherePill, type WhereProject } from './where-pill';
 import { WhoChip } from './who-chip';
-import { type WorkingAgentRow, workingAgentRows } from './working-agents';
+import {
+  type WorkingAgentRow,
+  workingAgentRows,
+  workingRowKeys,
+} from './working-agents';
 import { WorkingAgentsChip } from './working-agents-chip';
 import { WorkingThreadsCorner } from './working-threads-card';
 
@@ -7212,16 +7216,25 @@ export function Chats({
     if (!activeRun || awayFromTail) {
       return keys;
     }
-    if (!activeRun.teamId) {
-      if (streaming || activeRun.status === 'running') {
-        keys.add(CHAT_LIVE_KEY);
-      }
-    } else {
-      for (const [memberId, nodeActivity] of activity) {
-        if (memberId !== CHAT_AGENT_KEY && nodeActivity.activeTurns > 0) {
-          keys.add(memberId);
-        }
-      }
+    for (const key of workingRowKeys(
+      {
+        team: Boolean(activeRun.teamId),
+        streaming,
+        running: activeRun.status === 'running',
+        backgroundWork:
+          holding.has(activeRun.id) || delegatesOut.has(activeRun.id),
+        membersInTurn: [...activity]
+          .filter(
+            ([memberId, nodeActivity]) =>
+              memberId !== CHAT_AGENT_KEY && nodeActivity.activeTurns > 0,
+          )
+          .map(([memberId]) => memberId),
+        lead: runLead,
+        callees: new Set(runningCallCallees(runState.calls).values()),
+      },
+      CHAT_LIVE_KEY,
+    )) {
+      keys.add(key);
     }
     // An agent parked on a question is NOT working — it is waiting on the
     // person reading the card. Its turn is genuinely still in flight, so every
@@ -7233,7 +7246,17 @@ export function Chats({
       keys.delete(key);
     }
     return keys;
-  }, [activeRun, activity, awaitingAnswer, awayFromTail, streaming]);
+  }, [
+    activeRun,
+    activity,
+    awaitingAnswer,
+    awayFromTail,
+    streaming,
+    holding,
+    delegatesOut,
+    runLead,
+    runState.calls,
+  ]);
   /**
    * The badge for the run currently on screen.
    *

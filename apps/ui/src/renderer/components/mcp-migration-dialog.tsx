@@ -808,12 +808,13 @@ function MigrationRow({
                 onCheckedChange={(on) => onKeepOn(!on)}
               />
               <span className="flex min-w-0 flex-wrap items-baseline gap-x-[8px]">
-                {plan.keepOn ? null : (
-                  <TriangleAlert
-                    aria-hidden="true"
-                    className="size-[14px] shrink-0 self-center text-attention"
-                  />
-                )}
+                <TriangleAlert
+                  aria-hidden="true"
+                  className={cn(
+                    'size-[14px] shrink-0 self-center transition-colors duration-fast ease-standard',
+                    plan.keepOn ? 'text-hint' : 'text-attention',
+                  )}
+                />
                 <span className="text-[13px] font-medium">
                   {SWITCH_OFF_HEAD}
                 </span>

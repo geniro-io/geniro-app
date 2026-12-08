@@ -1163,7 +1163,8 @@ describe('McpMigrationDialog', () => {
 
   it('draws a row’s switch-off toggles disabled and off while the row is unticked, and restores their choice once it is ticked', async () => {
     await renderDialog([LINEAR]);
-    const toggle = (): HTMLButtonElement => switchIn(rowOf('k-linear'), 'claude');
+    const toggle = (): HTMLButtonElement =>
+      switchIn(rowOf('k-linear'), 'claude');
 
     expect(toggle().disabled).toBe(false);
     expect(toggle().getAttribute('aria-checked')).toBe('true');

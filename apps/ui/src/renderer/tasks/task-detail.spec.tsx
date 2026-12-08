@@ -824,6 +824,10 @@ describe('status', () => {
       );
       expect(trigger).not.toBeNull();
       expect(el.querySelectorAll('[aria-label="Status"]')).toHaveLength(1);
+      // The chip's own 8px inset, taken back so its glyph starts under the number.
+      expect(
+        trigger!.closest('[data-slot="select-chip"]')?.parentElement?.className,
+      ).toContain('-ml-[8px]');
 
       act(() => {
         trigger!.click();
@@ -1961,16 +1965,17 @@ describe('TaskDetail — a property name beside a stacked value', () => {
     );
   };
 
-  it('aligns the Files name to the FIRST row, not to the middle', () => {
-    const el = detail({});
-    const row = rowFor(el, 'Files');
+  it.each(['Files', 'Blocked by'])(
+    'centres the %s name on its FIRST line, one control tall',
+    (name) => {
+      const row = rowFor(detail({}), name);
 
-    expect(row?.className).toContain('items-start');
-    // The name takes a box of the panel's own row height, which is what the
-    // list's first row also takes — so the two line up by construction rather
-    // than by an offset somebody has to re-tune.
-    expect(row?.firstElementChild?.className).toContain('min-h-[22px]');
-  });
+      // Every first line there is a control: Attach, a file, + Blocked by or a
+      // blocker with its ✕ — so a control-tall box centres the name on it.
+      expect(row?.className).toContain('items-start');
+      expect(row?.firstElementChild?.className).toContain('h-control');
+    },
+  );
 
   it('leaves a one-line row CENTRED, which is right for it', () => {
     // Labels reflows within a line box the name is centred in the same 32px

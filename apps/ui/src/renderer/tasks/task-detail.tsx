@@ -961,7 +961,11 @@ export function TaskDetail({
         }
         phoneBar={{
           title: identifier ?? task.title,
-          sub: phone ? statusPicker : statusLabel,
+          sub: phone ? (
+            <span className="-ml-[8px] inline-flex">{statusPicker}</span>
+          ) : (
+            statusLabel
+          ),
         }}>
         {content}
       </SideSheet>

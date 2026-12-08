@@ -19815,8 +19815,19 @@ describe('ChatService — turns geniro starts for a monitor', () => {
     expect((await harness.runDao.getById(run.id))?.status).toBe('completed');
   });
 
-  const settleOfHostTurn = async (row: HostRowWire) => {
-    const { service, cursor, statuses } = setup();
+  const ONE_MONITOR_RUNNING = {
+    list: () => [{ id: 'm1' }],
+    stopRun: () => undefined,
+    stopConversation: () => undefined,
+  } as unknown as MonitorRegistry;
+
+  const settleOfHostTurn = async (
+    row: HostRowWire,
+    monitors: MonitorRegistry | null = ONE_MONITOR_RUNNING,
+  ) => {
+    const { service, cursor, statuses } = setup({
+      monitors: monitors ?? undefined,
+    });
     const run = await chat(service);
     await service.sendMessage(run.id, 'woken', [], {
       ownTurn: true,
@@ -19835,6 +19846,28 @@ describe('ChatService — turns geniro starts for a monitor', () => {
       .filter((event) => event.runId === run.id && event.status === 'completed')
       .at(-1);
   };
+
+  it('announces the settle of a turn a monitor’s progress opened as an ordinary settle once no monitor is left running', async () => {
+    const settle = await settleOfHostTurn(
+      {
+        severity: 'info',
+        message: 'CI · monitor m1: 1 line.',
+        monitors: [
+          {
+            id: 'm1',
+            description: 'CI',
+            event: 'batch',
+            lines: ['merged'],
+            omitted: 0,
+          },
+        ],
+        woke: true,
+      },
+      null,
+    );
+    expect(settle).toBeDefined();
+    expect(settle?.hostTurn).toBeUndefined();
+  });
 
   it('announces the settle of a turn a running monitor opened as a host turn, so no banner is posted for it', async () => {
     const settle = await settleOfHostTurn({

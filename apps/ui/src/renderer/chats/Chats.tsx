@@ -11369,6 +11369,7 @@ export function Chats({
                                           : null)
                                       }
                                       monitors={run.monitorsOpen}
+                                      commands={run.shellsOpen}
                                       systemKind={systemKindLabelOf(run)}
                                       agentKind={run.agentKind}
                                       taskIdentifier={run.taskIdentifier}

@@ -120,6 +120,7 @@ import { McpGatewayDirectory } from '../../agents/services/mcp-gateway-directory
 import type { McpHarvestStore } from '../../agents/services/mcp-harvest.store';
 import { MessageSendService } from '../../agents/services/message-send.service';
 import { MilestoneBroker } from '../../agents/services/milestone.broker';
+import type { MonitorRegistry } from '../../agents/services/monitor.registry';
 import { PartialStreamService } from '../../agents/services/partial-stream.service';
 import { PluginProposalBroker } from '../../agents/services/plugin-proposal.broker';
 import { ProcessRegistry } from '../../agents/services/process-registry';
@@ -1356,9 +1357,25 @@ function refuseConfigDirs(adapter: FakeAdapter): void {
   });
 }
 
+/** A monitor registry with one monitor running on every run. */
+const ONE_MONITOR_RUNNING = {
+  list: () => [{ id: 'm1' }],
+  stopRun: () => undefined,
+  stopConversation: () => undefined,
+  isRunningFor: () => true,
+} as unknown as Pick<
+  MonitorRegistry,
+  'list' | 'stopRun' | 'stopConversation' | 'isRunningFor'
+>;
+
 function setup(
   runtimePort: number | null = 4870,
   opts: {
+    /** The monitors a run reads as still running, when a test needs one. */
+    monitors?: Pick<
+      MonitorRegistry,
+      'list' | 'stopRun' | 'stopConversation' | 'isRunningFor'
+    >;
     claudeModes?: ClaudeModesVerdict;
     mergeOk?: boolean;
     gitTracked?: boolean;
@@ -1964,7 +1981,7 @@ function setup(
     opts.agentMcp as AgentMcpService | undefined,
     actions,
     new ActionPublishService(chatActions, NO_STOPS, NO_COMMANDS),
-    undefined,
+    opts.monitors as MonitorRegistry | undefined,
     undefined,
     teamNotes,
     runOutcomes,
@@ -4798,6 +4815,49 @@ describe('TeamExecutorService', () => {
     expect(awaitingEvents.at(-1)).toEqual({ runId: run.id, awaiting: null });
   });
 
+  it('keeps a card that outlives the turn on the status the run settles with', async () => {
+    // A card that outlives its turn (a project-instructions approval, a
+    // question a script handed back) is still open when the run settles, and
+    // a settle that announced `awaiting: null` drew the row as Done while
+    // the thread itself asked the user.
+    const { service, claude, approvals, bus } = setup();
+    const settles: { status: string | null; awaiting: unknown }[] = [];
+    bus.allStatuses().subscribe((event) => {
+      if (event.status !== null) {
+        settles.push({ status: event.status, awaiting: event.awaiting });
+      }
+    });
+    const run = await service.startRun({
+      slug: 'solo',
+      team: teamOf([member('a')], { name: 'solo' }),
+      cwd: dir,
+      prompt: 'task',
+    });
+    await drain();
+    approvals.track({
+      runId: run.id,
+      memberId: 'a',
+      requestId: 'standing-card',
+      toolName: 'save_project_instructions',
+      input: {},
+      question: false,
+      deferred: true,
+      respond: () => true,
+    });
+
+    completeTurn(claude.starts[0]!, 'done');
+    await drain();
+
+    expect(settles.at(-1)).toEqual({
+      status: 'completed',
+      awaiting: 'approval',
+    });
+
+    approvals.resolve(run.id, 'standing-card', true);
+    await drain();
+    expect(approvals.listByRun(run.id)).toEqual([]);
+  });
+
   it('denies the parked member CLI (never hangs) when an approval_request card fails to persist', async () => {
     const { service, claude, itemDao, approvals } = setup();
     const askFlow: Team = teamOf([member('a', { approval: 'ask' })], {
@@ -6432,7 +6492,9 @@ describe('TeamExecutorService — follow-up messages', () => {
   });
 
   it('settles a finished run reopened only by output of a monitor still running as a host turn, so no banner is posted', async () => {
-    const { service, claude, runDao, hostTurnSettles } = setup();
+    const { service, claude, runDao, hostTurnSettles } = setup(4870, {
+      monitors: ONE_MONITOR_RUNNING,
+    });
     const run = await service.startRun({
       slug: 'two',
       team: LEAD_AND_PEER,
@@ -6458,8 +6520,40 @@ describe('TeamExecutorService — follow-up messages', () => {
     expect(hostTurnSettles).toEqual([run.id]);
   });
 
+  it('announces a run a monitor’s progress reopened once no monitor is left running, so its ending posts a banner', async () => {
+    // A team whose lead watched a pull request: the watch's last line woke
+    // it, it closed the work and stopped the watch. That ending is the news.
+    const { service, claude, runDao, hostTurnSettles, rootsEvents } = setup();
+    const run = await service.startRun({
+      slug: 'two',
+      team: LEAD_AND_PEER,
+      cwd: dir,
+      prompt: 'go',
+    });
+    await drain();
+    const a = turnsOf(claude, 'role-a')[0]!;
+    a.emit({ type: 'session', sessionId: 'sess-a' });
+    completeTurn(a, 'A1');
+    await drain();
+
+    service.wakeConversation(run.id, 'a', 'merged', MONITOR_BATCH_ROW);
+    await drain();
+    completeTurn(turnsOf(claude, 'role-a')[1]!, 'closed out');
+    await drain();
+
+    expect(runDao.runs.get(run.id)?.status).toBe('completed');
+    expect(hostTurnSettles).toEqual([]);
+    expect(
+      rootsEvents
+        .filter((event) => event.runId === run.id && event.rootsWorking === 0)
+        .at(-1),
+    ).toEqual({ runId: run.id, rootsWorking: 0 });
+  });
+
   it('says its lead went idle as no news after a turn only a running monitor woke, and as news after one a monitor end woke', async () => {
-    const { service, claude, rootsEvents } = setup();
+    const { service, claude, rootsEvents } = setup(4870, {
+      monitors: ONE_MONITOR_RUNNING,
+    });
     const run = await service.startRun({
       slug: 'two',
       team: LEAD_AND_PEER,
@@ -6494,7 +6588,9 @@ describe('TeamExecutorService — follow-up messages', () => {
   });
 
   it('announces the lead’s own reply as news and the ending a running monitor’s batch behind it woke as no news', async () => {
-    const { service, claude, rootsEvents, hostTurnSettles } = setup();
+    const { service, claude, rootsEvents, hostTurnSettles } = setup(4870, {
+      monitors: ONE_MONITOR_RUNNING,
+    });
     const run = await service.startRun({
       slug: 'two',
       team: LEAD_AND_PEER,
@@ -6688,7 +6784,9 @@ describe('TeamExecutorService — follow-up messages', () => {
   });
 
   it('keeps a stretch that output of a running monitor alone drives a host turn across a second wake', async () => {
-    const { service, claude, runDao, hostTurnSettles } = setup();
+    const { service, claude, runDao, hostTurnSettles } = setup(4870, {
+      monitors: ONE_MONITOR_RUNNING,
+    });
     const run = await service.startRun({
       slug: 'two',
       team: LEAD_AND_PEER,

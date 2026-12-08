@@ -70,6 +70,11 @@ vi.mock('../daemon-api', async (importOriginal) => ({
     chats: {
       ...withHistoryPages({ listRunItems: mocks.listRunItems }),
       cancelChat: mocks.cancelChat,
+      // Every card's run reads as a live one; the archived state is
+      // task-detail.spec's to pin.
+      listChats: async ({ runId }: { runId?: string }) =>
+        runId === undefined ? [] : [{ id: runId, archivedAt: null }],
+      unarchiveChat: mocks.cancelChat,
       readChatTotals: async () => ({
         totals: {
           turns: 0,
@@ -91,6 +96,7 @@ vi.mock('../daemon-api', async (importOriginal) => ({
     // real `createDaemonApis` returns every API class, so a double that omits
     // one is the double drifting rather than a case worth guarding for.
     teams: {
+      listTeamRuns: async () => [],
       listTeams: mocks.listTeams,
       cancelTeamRun: mocks.cancelTeamRun,
     },

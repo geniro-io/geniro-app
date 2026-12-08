@@ -1643,25 +1643,37 @@ describe('ChatListItem — the attention bar marks a row that needs the user', (
     );
   });
 
-  it.each(['needs-input', 'running', 'completed', 'failed'] as const)(
-    'draws no bar on a %s row the user owes nothing, unread or not',
+  it.each(['needs-input', 'running', 'held', 'completed', 'failed'] as const)(
+    'draws the bar on an unread %s row whatever it owes, so the bar never leaves its dot',
     async (status) => {
       const container = await mount(
         <ChatListItem {...props({ status, unseen: true, owed: false })} />,
       );
 
-      expect(container.querySelector('[data-slot="attention-bar"]')).toBeNull();
+      expect(
+        container.querySelector('[data-slot="attention-bar"]'),
+      ).not.toBeNull();
     },
   );
 
-  it('keeps an unread running row’s spinner and corner dot, with no wash and no bar', async () => {
+  it('draws no bar on a read row the user owes nothing', async () => {
+    const container = await mount(
+      <ChatListItem {...props({ status: 'running', owed: false })} />,
+    );
+
+    expect(container.querySelector('[data-slot="attention-bar"]')).toBeNull();
+  });
+
+  it('keeps an unread running row’s spinner, corner dot and bar, with no wash', async () => {
     const container = await mount(
       <ChatListItem {...props({ status: 'running', unseen: true })} />,
     );
     const row = container.querySelector('li')!;
     const slot = container.querySelector('[data-slot="chat-row-glyph"]')!;
 
-    expect(container.querySelector('[data-slot="attention-bar"]')).toBeNull();
+    expect(
+      container.querySelector('[data-slot="attention-bar"]'),
+    ).not.toBeNull();
     expect(
       slot.querySelector(`[aria-label="${RUN_STATUS_META.running.label}"]`),
     ).not.toBeNull();

@@ -1231,15 +1231,18 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
       .catch(() => undefined)
       .then(() =>
         writeRunStatus(
-          { runDao: this.runDao, bus: this.bus, wallTurns: this.wallTurns },
+          {
+            runDao: this.runDao,
+            bus: this.bus,
+            wallTurns: this.wallTurns,
+            // Read when the write runs, not when it was queued: a turn claimed
+            // in between decides whether a standing card counts.
+            awaitingOf: (id) => this.awaitingOf(id),
+          },
           em,
           runId,
           status,
-          // Read when the write runs, not when it was queued: a turn claimed
-          // in between decides whether a standing card counts.
-          this.hasStandingCard(runId)
-            ? { awaiting: this.awaitingOf(runId), ...announce }
-            : announce,
+          announce,
         ),
       );
     this.statusWrites.set(runId, write);
@@ -1365,10 +1368,9 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
   /**
    * Say again that a deferred card is still waiting, after a status write.
    *
-   * `writeRunStatus` publishes `awaiting: null` on every status change. That
-   * is true for a parked call the settle just swept, and false for a deferred
-   * card `sweepNode` left standing — without this the badge dies with the
-   * turn the card was built to outlive, and the banner never fires for it.
+   * The write reads the open cards through {@link awaitingOf}, which leaves a
+   * standing card uncounted while a turn is still registered; read again once
+   * it is gone, the card that outlived the turn keeps its badge and banner.
    */
   private restoreDeferredAwaiting(runId: string): void {
     // `awaitingOf`, not the bare registry: a turn claimed in between leaves a
@@ -8969,7 +8971,8 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
                 housekeeping: compactionRows > 0 && workRows === 0,
                 hostTurn:
                   options.hostRow !== undefined &&
-                  wakesOnMonitorProgress(options.hostRow),
+                  wakesOnMonitorProgress(options.hostRow) &&
+                  (this.monitors?.list(runId).length ?? 0) > 0,
               });
               // Spent — the tally describes ONE turn, so anything arriving
               // after this ending is counted from zero rather than inheriting

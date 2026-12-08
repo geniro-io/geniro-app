@@ -11,8 +11,8 @@ import type { AddPluginServer } from './mcp-plugin-list';
 import {
   McpListingActions,
   McpSection,
-  memberServers,
   type MemberRegistryGroup,
+  memberServers,
 } from './mcp-section';
 import { Button } from './ui/button';
 import { chipVariants } from './ui/chip';

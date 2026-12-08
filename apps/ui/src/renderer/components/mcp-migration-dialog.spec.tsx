@@ -715,7 +715,7 @@ describe('McpMigrationDialog', () => {
     const option = [
       ...document.querySelectorAll<HTMLElement>('[role="option"]'),
     ].find((item) => item.textContent?.includes('acme-web'));
-    await press(option!);
+    await press(option as HTMLButtonElement);
     await goTo('Review');
     await press(buttonIn(document, 'Move 1 server'));
 

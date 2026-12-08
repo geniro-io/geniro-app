@@ -244,7 +244,7 @@ describe('sh bridge — approval modes', () => {
 });
 
 describe('sh bridge — a script handed back while a card waits', () => {
-  it('names the commands that already ran, with their results, in its answer and in the next message, and says not to run them again', async () => {
+  it('names the call it stopped at and the calls that already ran, with their results, in its answer and in the next message, and says not to run them again', async () => {
     const { server, rows, approvals, deliverLater, root } = await script({
       mode: 'ask',
       toolCallDeadlineMs: 2000,
@@ -258,16 +258,18 @@ describe('sh bridge — a script handed back while a card waits', () => {
     const answer = executeAnswerOf(
       await executeCall(
         server,
-        "await sh.run('touch first.txt'); await sh.run('mkdir second'); return 'done';",
+        "await sh.run('touch first.txt'); await sh.run('mkdir second'); await sh.run('touch third.txt'); return 'done';",
       ),
     );
 
     expect(answer.error?.kind).toBe('waiting');
+    expect(answer.error?.message).toMatch(
+      /^waiting for the user's decision on sh\.run\("mkdir second"\): the script stopped at that call, and nothing it had after it ran\./,
+    );
     expect(answer.error?.message).toContain(
       'These calls of the script already ran; do not make them again:\n- sh.run("touch first.txt") → {"exitCode":0',
     );
-    expect(answer.error?.message).toContain('do not make a pending call again');
-    expect(answer.error?.message).not.toContain('mkdir second');
+    expect(answer.error?.message).not.toContain('- sh.run("mkdir second")');
 
     const card = await cardOf(rows);
     approvals.resolve(RUN_ID, String(card.payload.id), true);
@@ -276,13 +278,17 @@ describe('sh bridge — a script handed back while a card waits', () => {
       'the late result',
     );
     const late = String(deliverLater.mock.calls[0]?.[1]);
-    expect(late).toContain(
-      'sh.run call your execute script was waiting on has finished',
+    expect(late).toMatch(
+      /^The sh\.run\("mkdir second"\) call your execute script was waiting on has finished: \{"exitCode":0/,
     );
-    expect(late).toContain('Do not make this call again.');
+    expect(late).toContain(
+      'The script stopped at this call: nothing it had after it ran. Do not make this call again.',
+    );
     expect(late).toContain('- sh.run("touch first.txt") → {"exitCode":0');
+    expect(late).toContain('- sh.run("mkdir second") → {"exitCode":0');
     const { stat: statOf } = await import('node:fs/promises');
     expect((await statOf(join(root, 'second'))).isDirectory()).toBe(true);
+    await expect(statOf(join(root, 'third.txt'))).rejects.toThrow(/ENOENT/);
   });
 });
 

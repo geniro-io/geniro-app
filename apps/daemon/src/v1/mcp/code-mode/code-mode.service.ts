@@ -110,6 +110,8 @@ export interface ExecuteAnswer {
 /** One call the script made that has not settled yet. */
 interface PendingCall {
   tool: string;
+  /** The call as the agent wrote it, its arguments included: `sh.run("ls")`, `geniro.show_chart({…})`. */
+  call: string;
   card: string | null;
   /** Resolves with what the agent is told once the call settles after `execute` answered; null when the answer is a message of its own. */
   settled: Promise<string | null>;
@@ -204,12 +206,10 @@ function ranLine(call: string, result: string): string {
 /**
  * The calls a handed-back script already made, so the agent continuing it
  * does not make them again — a command run twice acts twice; empty when none
- * ran but `except`.
+ * ran.
  */
-function alreadyRanText(script: ScriptCall, except?: number): string {
-  const lines = [...script.ran]
-    .filter(([index]) => index !== except)
-    .map(([, line]) => line);
+function alreadyRanText(script: ScriptCall): string {
+  const lines = [...script.ran.values()];
   if (lines.length === 0) {
     return '';
   }
@@ -477,14 +477,19 @@ export class CodeModeService {
    */
   private handBack(script: ScriptCall, logs: string[]): ExecuteAnswer {
     const waiting = [...script.pending.values()];
-    for (const [index, call] of script.pending) {
+    const first = waiting[0];
+    for (const call of waiting) {
+      const tail =
+        call === first
+          ? 'The script stopped at this call: nothing it had after it ran. Do not make this call again.'
+          : 'Do not make this call again.';
       void call.settled.then((text) =>
         text === null
           ? undefined
           : script.sink
               .deliverLater(
                 script.context.caller,
-                `${text}\nDo not make this call again.${alreadyRanText(script, index)}`,
+                `${text}\n${tail}${alreadyRanText(script)}`,
                 lateResultNotice(call.tool, text),
               )
               .catch((err: unknown) =>
@@ -494,13 +499,12 @@ export class CodeModeService {
               ),
       );
     }
-    const first = waiting[0];
     return {
       logs,
       calls: script.calls,
       error: {
         kind: 'waiting',
-        message: `waiting for ${first?.card === null ? 'geniro.' + (first?.tool ?? '') + ' to finish' : "the user's decision"}: the script was stopped here. Each pending call goes on by itself and its result arrives as your next message, so end your turn now and do not make a pending call again; after it, do only what the script had left.${alreadyRanText(script)}`,
+        message: `waiting for ${first?.card === null ? `${first?.call ?? ''} to finish` : `the user's decision on ${first?.call ?? ''}`}: the script stopped at that call, and nothing it had after it ran. Each pending call goes on by itself and its result arrives as your next message, so end your turn now and do not make a pending call again; after it, do only what the script had left after ${first?.call ?? 'it'}.${alreadyRanText(script)}`,
       },
       waiting: { tool: first?.tool ?? '', card: first?.card ?? null },
       ...describedOf(script),
@@ -536,8 +540,10 @@ export class CodeModeService {
       input: shown,
       ...tag,
     });
+    const label = callLabel(name, shown);
     const pending: PendingCall = {
       tool: name,
+      call: label,
       card: null,
       settled: Promise.resolve(''),
     };
@@ -548,8 +554,10 @@ export class CodeModeService {
       args,
       pending,
     });
-    const label = callLabel(name, shown);
     pending.settled = run.then(({ text, ran, result }) => {
+      if (ran) {
+        script.ran.set(index, ranLine(label, text));
+      }
       if (result?.answerFollows === true) {
         return null;
       }
@@ -561,9 +569,6 @@ export class CodeModeService {
     }
     try {
       const { result, text, ran } = await run;
-      if (ran) {
-        script.ran.set(index, ranLine(label, text));
-      }
       await script.sink
         .persist(caller, 'tool_result', null, {
           id: rowId,
@@ -646,32 +651,32 @@ export class CodeModeService {
       input: prepared.row.input,
       ...tag,
     });
+    const call = capabilityCallLabel(label, args);
+    const acts =
+      prepared.action !== undefined && prepared.action.class !== 'read';
     const pending: PendingCall = {
       tool: label,
+      call,
       card: null,
       settled: Promise.resolve(null),
     };
     const outcome = this.holdAndRun(script, index, label, prepared, pending);
-    pending.settled = outcome.then(({ answer, text }) =>
-      answer.ok
-        ? lateResultText(label, capAnswer(text, script.rowLimit))
-        : lateRefusalText(label, text),
-    );
-    if (prepared.action !== undefined && prepared.action.class !== 'read') {
+    pending.settled = outcome.then(({ answer, text, ran }) => {
+      if (ran && acts) {
+        script.ran.set(index, ranLine(call, text));
+      }
+      return answer.ok
+        ? lateResultText(call, capAnswer(text, script.rowLimit))
+        : lateRefusalText(call, text);
+    });
+    if (acts) {
       script.pending.set(index, pending);
       if (script.deadlinePassed && !script.handedBack) {
         this.handBackNow(script);
       }
     }
     try {
-      const { answer, text, ran } = await outcome;
-      if (
-        ran &&
-        prepared.action !== undefined &&
-        prepared.action.class !== 'read'
-      ) {
-        script.ran.set(index, ranLine(capabilityCallLabel(label, args), text));
-      }
+      const { answer, text } = await outcome;
       await script.sink
         .persist(caller, 'tool_result', null, {
           id: rowId,

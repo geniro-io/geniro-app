@@ -710,6 +710,15 @@ describe('WorkRow', () => {
     ).toBeTruthy();
   });
 
+  it('sets the state right after the figures, reserving no width for it', () => {
+    renderRow({ figures: <span>1m 02s</span>, state: <span>done</span> });
+
+    const figures = slot('work-row-figures')!;
+    const state = figures.nextElementSibling!;
+    expect(state.textContent).toBe('done');
+    expect(state.className).not.toContain('min-w-');
+  });
+
   it('draws no line break and no figures slot without figures or chips', () => {
     renderRow({});
 

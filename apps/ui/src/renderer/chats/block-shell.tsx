@@ -358,9 +358,7 @@ export function WorkRow({
           </span>
         ) : null}
         {state === undefined || state === null ? null : (
-          <span className="flex min-w-[52px] shrink-0 justify-end max-sm:order-1">
-            {state}
-          </span>
+          <span className="flex shrink-0 max-sm:order-1">{state}</span>
         )}
         {hasFigures ? <PhoneLineBreak className="max-sm:order-2" /> : null}
       </div>

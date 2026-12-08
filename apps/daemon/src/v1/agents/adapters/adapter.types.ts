@@ -2083,8 +2083,7 @@ export interface ScriptPermissionRules {
 
 /** What a CLI's permission rules read as for one turn's place, or why it keeps none Geniro reads. */
 export type ScriptPermissionRulesReading =
-  | { rules: ScriptPermissionRules }
-  | { unavailableReason: string };
+  { rules: ScriptPermissionRules } | { unavailableReason: string };
 
 /** Where a turn runs, for reading what its CLI's own settings say about it. */
 export interface ScriptPolicyPlace {

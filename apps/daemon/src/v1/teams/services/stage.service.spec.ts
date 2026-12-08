@@ -102,16 +102,18 @@ function setUp(
     clear: () => undefined,
   } as unknown as EntityManager;
   const itemDao = {
-    latestOfKind: async () =>
+    newestRowsOfKinds: async () =>
       options.latestError === undefined || options.latestError === null
-        ? null
-        : {
-            seq: options.latestError.seq,
-            payload:
-              typeof options.latestError.payload === 'string'
-                ? options.latestError.payload
-                : JSON.stringify(options.latestError.payload),
-          },
+        ? []
+        : [
+            {
+              seq: options.latestError.seq,
+              payload:
+                typeof options.latestError.payload === 'string'
+                  ? options.latestError.payload
+                  : JSON.stringify(options.latestError.payload),
+            },
+          ],
     stageChangeRows: async () => {
       if (harness.failRowsRead) {
         throw new Error('rows are unreadable');

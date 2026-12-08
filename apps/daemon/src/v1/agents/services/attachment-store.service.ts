@@ -261,6 +261,11 @@ export class AttachmentStoreService {
     return join(this.root, runId, id);
   }
 
+  /** The folder a run's attachments are stored in, or null for a run id this store never mints. */
+  folderOf(runId: string): string | null {
+    return UUID.test(runId) ? join(this.root, runId) : null;
+  }
+
   /**
    * The stored bytes plus the media type its extension encodes. The mapping
    * lives here, next to the one that chose the extension, so a new accepted

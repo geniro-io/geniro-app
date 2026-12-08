@@ -3267,6 +3267,38 @@ export class ItemDao extends BaseDao<Item> {
   }
 
   /**
+   * The pictures people sent into a run, newest first: each user message's
+   * `images` (stored attachment ids), the newest message's last picture first.
+   */
+  async pastedImageIds(
+    runId: string,
+    limit: number,
+    txEm?: EntityManager,
+  ): Promise<string[]> {
+    const db = (txEm ?? this.em.fork()).getKysely<ChatTextDatabase>({
+      convertValues: false,
+    });
+    const rows = await db
+      .selectFrom('items')
+      .select(['payload'])
+      .where('run_id', '=', runId)
+      .where('kind', '=', 'message')
+      .where('role', '=', 'user')
+      .where('deleted_at', 'is', null)
+      .orderBy('seq', 'desc')
+      .limit(PASTED_MESSAGES_READ)
+      .execute();
+    const ids: string[] = [];
+    for (const row of rows) {
+      const images = imagesOf(row.payload);
+      for (let at = images.length - 1; at >= 0 && ids.length < limit; at -= 1) {
+        ids.push(images[at]!);
+      }
+    }
+    return ids;
+  }
+
+  /**
    * When a 1:1 chat's open turn began: its first user message after the run's
    * last turn ending, else the start of the work the agent took up on its own
    * since ({@link offTurnStartedAt}), or null when there is neither.
@@ -3830,4 +3862,28 @@ async function inRunBatches<T>(
     rows.push(...(await read(batch)));
   }
   return rows;
+}
+
+/** How many of a run's newest user messages are searched for pasted pictures. */
+const PASTED_MESSAGES_READ = 50;
+
+function imagesOf(payload: unknown): string[] {
+  let read: unknown = payload;
+  if (typeof payload === 'string') {
+    try {
+      read = JSON.parse(payload) as unknown;
+    } catch {
+      return [];
+    }
+  }
+  const images = (read as { images?: unknown } | null)?.images;
+  return Array.isArray(images)
+    ? images.flatMap((image) =>
+        typeof image === 'object' &&
+        image !== null &&
+        typeof (image as { id?: unknown }).id === 'string'
+          ? [(image as { id: string }).id]
+          : [],
+      )
+    : [];
 }

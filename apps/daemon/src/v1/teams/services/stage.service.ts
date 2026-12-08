@@ -405,13 +405,13 @@ export class StageService implements OnModuleInit, OnModuleDestroy {
    * nudge or stall noted before it is no answer to the work after it.
    */
   async interruptedAt(runId: string): Promise<number> {
-    const row = await this.itemDao.latestOfKind(
+    const [row] = await this.itemDao.newestRowsOfKinds(
       runId,
-      'error',
-      undefined,
+      ['error'],
+      1,
       this.em.fork(),
     );
-    return row !== null && readInterrupted(row.payload) ? row.seq : -1;
+    return row !== undefined && readInterrupted(row.payload) ? row.seq : -1;
   }
 
   /** Whether the member wrote a message of its own after `seq`. */

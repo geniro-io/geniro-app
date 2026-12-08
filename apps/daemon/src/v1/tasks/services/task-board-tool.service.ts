@@ -13,8 +13,10 @@ import {
   leadWithCall,
 } from '../../../utils/tool-arg-synonyms';
 import type { ChatApprovalMode } from '../../agents/chat.types';
+import { ItemDao } from '../../agents/dao/item.dao';
 import { RunDao } from '../../agents/dao/run.dao';
 import { RunGroupDao } from '../../agents/dao/run-group.dao';
+import { AttachmentStoreService } from '../../agents/services/attachment-store.service';
 import { ResourceCardBroker } from '../../agents/services/resource-card.broker';
 import {
   isOutsideFoldersCode,
@@ -120,6 +122,9 @@ class BoardAnswer extends Error {
 
 const INVALID_PREFIX = 'INVALID_ARGS: ';
 
+/** A `files` entry naming a picture a person sent into the conversation. */
+const PASTED_REF = /^pasted:([1-9]\d?)$/;
+
 const invalid = (reason: string): BoardAnswer =>
   new BoardAnswer(`${INVALID_PREFIX}${reason}`, true);
 
@@ -160,6 +165,8 @@ export class TaskBoardToolService implements OnModuleInit, OnModuleDestroy {
     private readonly resources: ResourceCardBroker,
     private readonly groupDao: RunGroupDao,
     private readonly labelInstructions: LabelInstructionDao,
+    private readonly itemDao?: ItemDao,
+    private readonly attachments?: AttachmentStoreService,
   ) {}
 
   onModuleInit(): void {
@@ -1061,6 +1068,34 @@ export class TaskBoardToolService implements OnModuleInit, OnModuleDestroy {
    * were before the call. A refusal for a path under `folderSetNow`, the folder
    * this same call gives the card, says that folder counts from the next call.
    */
+  /**
+   * `pasted:N` read as the Nth newest picture a person sent into this
+   * conversation (`pasted:1` the newest), as its stored path: an agent is
+   * handed the picture, never where it lies.
+   */
+  private async withPastedPaths(
+    runId: string,
+    sources: readonly string[],
+    em: EntityManager,
+  ): Promise<string[]> {
+    const wanted = sources.map((source) => PASTED_REF.exec(source));
+    if (
+      wanted.every((match) => match === null) ||
+      this.itemDao === undefined ||
+      this.attachments === undefined
+    ) {
+      return [...sources];
+    }
+    const most = Math.max(...wanted.map((match) => Number(match?.[1] ?? 0)));
+    const ids = await this.itemDao.pastedImageIds(runId, most, em);
+    return sources.map((source, at) => {
+      const id = ids[Number(wanted[at]?.[1] ?? 0) - 1];
+      return wanted[at] === null || id === undefined
+        ? source
+        : this.attachments!.pathOf(runId, id);
+    });
+  }
+
   private async copyFiles(
     runId: string,
     em: EntityManager,
@@ -1070,8 +1105,16 @@ export class TaskBoardToolService implements OnModuleInit, OnModuleDestroy {
     folderSetNow: string | null,
   ): Promise<CardCopyOutcome & { roots: readonly string[] }> {
     const run = await this.runDao.getById(runId, em);
-    const roots = cardFileRoots(run?.cwd ?? null, project.folder, card);
-    const outcome = await this.files.copyOnto(card.id, sources, roots);
+    const pasted = this.attachments?.folderOf(runId) ?? null;
+    const roots = [
+      ...cardFileRoots(run?.cwd ?? null, project.folder, card),
+      ...(pasted === null ? [] : [pasted]),
+    ];
+    const outcome = await this.files.copyOnto(
+      card.id,
+      await this.withPastedPaths(runId, sources, em),
+      roots,
+    );
     return {
       copied: outcome.copied,
       refused: outcome.refused.map((refusal) =>

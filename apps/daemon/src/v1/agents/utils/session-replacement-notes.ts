@@ -12,6 +12,8 @@ import type { AgentTurnInput } from '../adapters/adapter.types';
 export interface SessionNote {
   transcript: string;
   prompt: string;
+  /** The transcript row's caption, where the row's level would misname it. */
+  caption?: string;
 }
 
 /** The tag a prompt line is wrapped in, so it never reads as the user's words. */
@@ -103,6 +105,7 @@ export function shutdownStoppedNote(
       `${head}, which stopped ${commandCount(commands.length)}:\n` +
       `${commandList(commands, commands.length)}\nThey were not started again.`,
     prompt: `[geniro] ${head}. ${stoppedCommandsText(commands)}`,
+    caption: 'commands stopped',
   };
 }
 

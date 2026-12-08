@@ -11384,6 +11384,8 @@ describe('ChatService', () => {
     expect(JSON.parse(note!.payload)).toMatchObject({
       message:
         'The daemon was restarted, which stopped 1 background command:\n- psql postgres://qa:…@db/app\nThey were not started again.',
+      severity: 'warning',
+      caption: 'commands stopped',
     });
     expect(owe).toHaveBeenCalledWith(
       run.id,

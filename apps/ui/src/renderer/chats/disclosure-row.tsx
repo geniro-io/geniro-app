@@ -202,6 +202,31 @@ function FailureBlock({
   );
 }
 
+/** A `- ` list item: its wrapped lines hang under its text, not its marker. */
+const LIST_ITEM = /^- /;
+
+/**
+ * The message one block per line, so a wrapped list item continues under its
+ * own text and never reads as the next item.
+ */
+function MessageLines({ message }: { message: string }): React.JSX.Element {
+  return (
+    <>
+      {message.split('\n').map((line, index) => (
+        <span
+          key={index}
+          data-slot={LIST_ITEM.test(line) ? 'list-item' : undefined}
+          className={cn(
+            'block min-h-[1lh]',
+            LIST_ITEM.test(line) && 'pl-[2ch] -indent-[2ch]',
+          )}>
+          {line}
+        </span>
+      ))}
+    </>
+  );
+}
+
 export function DisclosureRow({
   caption,
   message,
@@ -410,7 +435,7 @@ export function DisclosureRow({
                 ? 'mt-1 max-h-[50vh] overflow-y-auto rounded-lg bg-muted/40 px-3 py-2'
                 : null,
             )}>
-            {message}
+            <MessageLines message={message} />
           </pre>
           {copyText !== undefined ? (
             <CopyButton

@@ -57,6 +57,44 @@ describe('DisclosureRow', () => {
     expect(container.textContent).not.toContain('full stderr line 2');
   });
 
+  it('hangs a list item’s wrapped lines under its text, and leaves other lines flush', () => {
+    act(() =>
+      root.render(
+        <DisclosureRow
+          tone="warning"
+          caption="commands stopped"
+          message={
+            'The app was quit, which stopped 2 background commands:\n- pnpm dev --host 127.0.0.1\n- node watch.mjs\nThey were not started again.'
+          }
+        />,
+      ),
+    );
+    act(() => {
+      container
+        .querySelector('button[aria-expanded]')!
+        .dispatchEvent(new MouseEvent('click', { bubbles: true }));
+    });
+
+    const lines = [...container.querySelectorAll('pre > span')];
+    expect(lines.map((line) => line.textContent)).toEqual([
+      'The app was quit, which stopped 2 background commands:',
+      '- pnpm dev --host 127.0.0.1',
+      '- node watch.mjs',
+      'They were not started again.',
+    ]);
+    const items = lines.filter(
+      (line) => line.getAttribute('data-slot') === 'list-item',
+    );
+    expect(items.map((line) => line.textContent)).toEqual([
+      '- pnpm dev --host 127.0.0.1',
+      '- node watch.mjs',
+    ]);
+    for (const item of items) {
+      expect(item.className).toContain('-indent-[2ch]');
+    }
+    expect(lines[0]!.className).not.toContain('indent');
+  });
+
   describe('a failure and a sign-in problem', () => {
     it('says the conversation is kept beside a retry', () => {
       act(() =>

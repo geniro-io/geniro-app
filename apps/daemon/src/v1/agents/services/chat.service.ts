@@ -6373,6 +6373,7 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
         type: 'notice',
         message: note.transcript,
         severity: 'warning',
+        caption: note.caption,
       });
       if (mapped !== null) {
         await this.persist(

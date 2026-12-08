@@ -47,6 +47,10 @@ export interface McpServerActions {
   ) => void;
   /** Moves a CLI's own copy of the server into it, switched off on Geniro's turns. */
   moveCopy: (found: McpDiscoveredServer) => void;
+  /** Opens the server's editor. */
+  edit: (server: McpRegistryServer) => void;
+  /** Moves the server into a project, or with null to the global list. */
+  move: (server: McpRegistryServer, projectId: string | null) => void;
 }
 
 const BAR: Partial<Record<StatusTone, string>> = {
@@ -272,6 +276,25 @@ export const McpNeedsCard = memo(function McpNeedsCard({
             Details
           </Button>
         ) : null}
+        {remote ? null : (
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            title={`Change what ${server.name} runs, its address or its keys`}
+            onClick={() => actions.edit(server)}>
+            Edit
+          </Button>
+        )}
+        <Button
+          type="button"
+          variant="ghost"
+          size="sm"
+          className="text-destructive"
+          title={`Delete ${server.name} from Geniro’s list`}
+          onClick={() => actions.remove(server)}>
+          Delete
+        </Button>
       </div>
     </CardFrame>
   );

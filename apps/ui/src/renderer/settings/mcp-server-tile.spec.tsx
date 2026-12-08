@@ -24,6 +24,7 @@ function aServer(overrides: Partial<McpRegistryServer>): McpRegistryServer {
     detail: null,
     hash: 'h-demo',
     text: 'name: demo\n',
+    definition: null,
     approvedText: 'name: demo\n',
     secretNames: { env: [], headers: [] },
     secretsMissing: [],
@@ -75,6 +76,8 @@ function renderTile(server: McpRegistryServer): HTMLElement {
     setEnabled: vi.fn(),
     setCopy: vi.fn(),
     moveCopy: vi.fn(),
+    edit: vi.fn(),
+    move: vi.fn(),
   };
   act(() => {
     root.render(

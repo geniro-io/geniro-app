@@ -686,6 +686,7 @@ export function ProjectDetail({
             {MCP_REGISTRY_VISIBLE && apis !== null ? (
               <ProjectMcpServers
                 api={apis.mcpRegistry}
+                projects={apis.projects}
                 projectId={project.id}
                 client={client}
               />

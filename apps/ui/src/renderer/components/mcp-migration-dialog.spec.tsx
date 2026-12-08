@@ -49,6 +49,7 @@ function aServer(overrides: Partial<McpRegistryServer>): McpRegistryServer {
     detail: null,
     hash: 'h-demo',
     text: 'name: demo\n',
+    definition: null,
     approvedText: 'name: demo\n',
     secretNames: { env: [], headers: [] },
     secretsMissing: [],

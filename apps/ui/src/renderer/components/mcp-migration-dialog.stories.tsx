@@ -70,6 +70,7 @@ function aRegistryServer(name: string): McpRegistryServer {
     detail: null,
     hash: 'h-demo',
     text: `name: ${name}\n`,
+    definition: null,
     approvedText: `name: ${name}\n`,
     secretNames: { env: ['GIT_TOKEN'], headers: [] },
     secretsMissing: ['GIT_TOKEN'],

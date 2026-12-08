@@ -1,4 +1,5 @@
-import { Fragment, useState } from 'react';
+import { ChevronDown } from 'lucide-react';
+import { Fragment, useRef, useState } from 'react';
 
 import type {
   McpDiscoveredServer,
@@ -30,6 +31,7 @@ import { McpStatusWord } from '../components/mcp-status-word';
 import { NoteBox } from '../components/note-box';
 import { SideSheet } from '../components/side-sheet';
 import { Button } from '../components/ui/button';
+import { Menu } from '../components/ui/menu';
 import { Row, RowText } from '../components/ui/row';
 import { Switch } from '../components/ui/switch';
 import { cn } from '../components/ui/utils';
@@ -40,6 +42,73 @@ import {
 import { holdsKeys, type McpKeyClient, McpKeyPanel } from './mcp-key-panel';
 import type { McpServerActions } from './mcp-server-card';
 import { checkedAgo, type McpNeed, needOf } from './mcp-server-needs';
+import type { McpPlace } from './use-mcp-registry-controller';
+
+const GLOBAL_PLACE = 'global';
+
+/** Moves the server to the global list or into a project, picked from a menu. */
+function MoveToButton({
+  server,
+  places,
+  onMove,
+}: {
+  server: McpRegistryServer;
+  places: readonly McpPlace[];
+  onMove: (projectId: string | null) => void;
+}): React.JSX.Element {
+  const [open, setOpen] = useState(false);
+  const trigger = useRef<HTMLButtonElement>(null);
+  const items = [
+    ...(server.scope === 'global'
+      ? []
+      : [{ value: GLOBAL_PLACE, label: 'Global — every project' }]),
+    ...places
+      .filter((place) => place.id !== server.projectId)
+      .map((place) => ({ value: place.id, label: place.name })),
+  ];
+  return (
+    <>
+      <Button
+        ref={trigger}
+        type="button"
+        variant="ghost"
+        size="sm"
+        disabled={items.length === 0}
+        aria-haspopup="menu"
+        aria-expanded={open}
+        data-menu-trigger
+        title={`Move ${server.name} into a project, or to the global list`}
+        onClick={() => setOpen((held) => !held)}>
+        Move to…
+        <ChevronDown aria-hidden="true" />
+      </Button>
+      <Menu
+        open={open}
+        groups={[{ label: 'Move to', items }]}
+        triggerRef={trigger}
+        align="start"
+        side="bottom"
+        onSelect={(value) => {
+          setOpen(false);
+          onMove(value === GLOBAL_PLACE ? null : value);
+        }}
+        onClose={() => setOpen(false)}
+      />
+    </>
+  );
+}
+
+/** Where the server works, in words: the global list, or the one project it belongs to. */
+function placeOf(
+  server: McpRegistryServer,
+  places: readonly McpPlace[] | null,
+): string {
+  if (server.scope === 'global') {
+    return 'Global — every project, unless one switches it off';
+  }
+  const name = places?.find((place) => place.id === server.projectId)?.name;
+  return name === undefined ? 'One project only' : `${name} only`;
+}
 
 /** A path or a command with a line break after each "/", so a long one wraps on its separators. */
 function breakAfterSlashes(value: string): React.ReactNode {
@@ -241,9 +310,12 @@ export function McpServerDetails({
   api,
   redirectUri,
   actions,
+  places = null,
   onClose,
 }: {
   server: McpRegistryServer;
+  /** The projects it can move into; null offers no move. */
+  places?: readonly McpPlace[] | null;
   /** The CLI copies discovery finds for this server, blocked ones too. */
   copies: readonly McpDiscoveredServer[];
   checking: boolean;
@@ -362,6 +434,7 @@ export function McpServerDetails({
         </ServerHint>
       )}
       <dl data-slot="mcp-server-facts" className="flex flex-col">
+        <Fact label="Works in" value={placeOf(server, places)} />
         {server.target === null ? null : (
           <Fact
             label={server.kind === 'command' ? 'Runs' : 'Address'}
@@ -476,6 +549,23 @@ export function McpServerDetails({
           onClick={() => actions.check(server)}>
           Check now
         </Button>
+        {remote ? null : (
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            title={`Change what ${server.name} runs, its address or its keys — as a form or as JSON`}
+            onClick={() => actions.edit(server)}>
+            Edit…
+          </Button>
+        )}
+        {places === null ? null : (
+          <MoveToButton
+            server={server}
+            places={places}
+            onMove={(projectId) => actions.move(server, projectId)}
+          />
+        )}
         {holdsKeys(server) && !keying ? (
           remote ? (
             keyNeeded ? (

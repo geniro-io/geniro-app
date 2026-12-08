@@ -1,6 +1,7 @@
 import { ChevronDown, ChevronUp } from 'lucide-react';
 import { createContext, useContext, useLayoutEffect, useRef } from 'react';
 
+import { POPOVER_PANEL_SELECTOR } from '../components/ui/popover';
 import { Row, RowText } from '../components/ui/row';
 import { Spinner } from '../components/ui/spinner';
 import { cn } from '../components/ui/utils';
@@ -224,6 +225,19 @@ export interface WorkRowFold {
 }
 
 /**
+ * A press on a row's header opens the row, unless it lands on a control of its
+ * own (the toggle, a chip's popover, a jump): those keep their own action.
+ */
+function isOwnControlPress(target: EventTarget): boolean {
+  return (
+    target instanceof Element &&
+    target.closest(
+      `button, a, input, textarea, select, ${POPOVER_PANEL_SELECTOR}`,
+    ) !== null
+  );
+}
+
+/**
  * A row of a work block: the leading avatars or icon, a title over one muted
  * line, chips, and the state at the right, all on one centre line. With
  * `fold` the row is a disclosure: its header is the button, and its children
@@ -291,6 +305,14 @@ export function WorkRow({
   );
   const contentClass =
     'flex min-w-0 flex-1 items-center gap-[12px] max-sm:flex-wrap max-sm:gap-y-[4px]';
+  const openFromHeader =
+    fold === undefined
+      ? undefined
+      : (event: React.MouseEvent<HTMLDivElement>): void => {
+          if (!isOwnControlPress(event.target)) {
+            fold.onToggle();
+          }
+        };
   const jump =
     open && fold?.onJumpToEnd !== undefined ? (
       <button
@@ -324,10 +346,11 @@ export function WorkRow({
       {...props}>
       <div
         data-slot="work-row-header"
+        onClick={openFromHeader}
         className={cn(
           'flex min-h-[36px] min-w-0 items-center gap-[12px] px-[12px] py-[8px] text-[13px] max-sm:flex-wrap max-sm:gap-y-[4px]',
           fold !== undefined &&
-            'transition-colors duration-fast hover:bg-accent',
+            'cursor-pointer transition-colors duration-fast hover:bg-accent',
         )}>
         {fold === undefined ? (
           <span className={contentClass}>{content}</span>

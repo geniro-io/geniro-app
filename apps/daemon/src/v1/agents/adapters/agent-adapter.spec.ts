@@ -1331,7 +1331,23 @@ describe('AgentAdapter sessions separate on the Geniro tools mode', () => {
           prompt: 'second',
           cwd: '/proj',
           geniroTools: 'code',
-          codeModeBridges: { files: true },
+          codeModeBridges: { files: true, shell: false },
+        },
+        () => {},
+      ),
+    ).toBeNull();
+  });
+
+  it('refuses to serve a turn after the shell bridge was switched', async () => {
+    const session = await sessionIn('code');
+
+    expect(
+      session.startTurn(
+        {
+          prompt: 'second',
+          cwd: '/proj',
+          geniroTools: 'code',
+          codeModeBridges: { files: false, shell: true },
         },
         () => {},
       ),

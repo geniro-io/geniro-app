@@ -341,6 +341,7 @@ export const memorySchema = z.strictObject({
  */
 export const codeModeBridgesSchema = z.strictObject({
   files: z.boolean(),
+  shell: z.boolean(),
 });
 
 export const semanticSearchSourcesSchema = z.strictObject({

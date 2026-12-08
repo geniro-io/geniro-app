@@ -435,19 +435,28 @@ describe('notificationSchema', () => {
 });
 
 describe('settingsPatchSchema codeModeBridges', () => {
-  it('takes the bridges object and refuses a bridge no setting has', () => {
-    expect(
-      settingsPatchSchema.safeParse({ codeModeBridges: { files: true } })
-        .success,
-    ).toBe(true);
-    expect(
-      settingsPatchSchema.safeParse({ codeModeBridges: { files: 'yes' } })
-        .success,
-    ).toBe(false);
+  it('takes both bridges', () => {
     expect(
       settingsPatchSchema.safeParse({
         codeModeBridges: { files: true, shell: true },
       }).success,
+    ).toBe(true);
+  });
+
+  it('refuses a bridge no setting has, a bad value and a bridge left out', () => {
+    expect(
+      settingsPatchSchema.safeParse({
+        codeModeBridges: { files: true, shell: false, edits: true },
+      }).success,
+    ).toBe(false);
+    expect(
+      settingsPatchSchema.safeParse({
+        codeModeBridges: { files: 'yes', shell: false },
+      }).success,
+    ).toBe(false);
+    expect(
+      settingsPatchSchema.safeParse({ codeModeBridges: { files: true } })
+        .success,
     ).toBe(false);
   });
 });

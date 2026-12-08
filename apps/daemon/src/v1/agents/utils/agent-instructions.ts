@@ -187,13 +187,17 @@ export const GENIRO_UI_PREAMBLE_CODE_MODE = GENIRO_UI_PREAMBLE.replace(
   "Beside your CLI's tools, this app offers tools of its own, and `execute` reaches every one of them: `execute` runs a short JavaScript you write, and every tool named below — and every Geniro tool named anywhere else in your instructions — is a function of its `geniro` object, called as `await geniro.<name>(input)` with that tool's own input. A tool your list shows beside `execute` is called directly for a single call. Put several calls, and the logic between them, into one script rather than one call per step, and never run several `execute` at once, and give every script its `description`: one line saying what it does and why, which the user sees as its title. When a situation below comes up, use its tool or function rather than a workaround; `geniro.describe(name)` returns its full input and usage rules. `execute`'s own description lists every function offered on this turn; one missing there is not offered.",
 );
 
-/** Where the code-mode tools paragraph ends — the `fs` line goes after it. */
+/** Where the code-mode tools paragraph ends — the `fs` and `sh` lines go after it. */
 const CODE_MODE_LAST_SENTENCE =
   "`execute`'s own description lists every function offered on this turn; one missing there is not offered.";
 
 /** The code-mode preamble's line on `fs`, for a turn whose scripts get it. */
 const CODE_MODE_FILES_LINE =
   " A script also reads this chat's files: `fs.read`, `fs.list`, `fs.glob` and `fs.grep` read and search the chat's folder and the worktrees it has worked in, so a batch of reads and searches is one script rather than one tool call each; `fs.describe(name)` returns each one's input.";
+
+/** The code-mode preamble's line on `sh`, for a turn whose scripts get it. */
+const CODE_MODE_SHELL_LINE =
+  " A script also runs one-shot shell commands: `sh.run(command, {cwd?, timeoutMs?})` runs a command in the chat's folder and returns its exit code and output, held to this chat's approval mode, your CLI's own permission rules and its hooks; a long-running, background or interactive command still goes through your own shell tool or `geniro.monitor`; `sh.describe(name)` returns its input.";
 
 /** The preamble for a turn, by how its agent reaches geniro's tools and which script namespaces it gets. */
 export function geniroUiPreamble(
@@ -203,10 +207,11 @@ export function geniroUiPreamble(
   if (mode !== 'code') {
     return GENIRO_UI_PREAMBLE;
   }
-  return bridges.files
+  const lines = `${bridges.files ? CODE_MODE_FILES_LINE : ''}${bridges.shell ? CODE_MODE_SHELL_LINE : ''}`;
+  return lines
     ? GENIRO_UI_PREAMBLE_CODE_MODE.replace(
         CODE_MODE_LAST_SENTENCE,
-        `${CODE_MODE_LAST_SENTENCE}${CODE_MODE_FILES_LINE}`,
+        `${CODE_MODE_LAST_SENTENCE}${lines}`,
       )
     : GENIRO_UI_PREAMBLE_CODE_MODE;
 }

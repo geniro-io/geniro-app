@@ -319,6 +319,9 @@ function salvageCodeModeBridges(value: unknown): CodeModeBridgesSettings {
     files: codeModeBridgesSchema.shape.files
       .catch(DEFAULT_CODE_MODE_BRIDGES.files)
       .parse(record.files),
+    shell: codeModeBridgesSchema.shape.shell
+      .catch(DEFAULT_CODE_MODE_BRIDGES.shell)
+      .parse(record.shell),
   };
 }
 

@@ -592,7 +592,7 @@ describe('the composed block', () => {
   });
 
   it('names the fs namespace in the code-mode preamble only on a turn whose scripts get it', () => {
-    const files = { files: true };
+    const files = { files: true, shell: false };
     const named = geniroUiPreamble('code', files);
 
     expect(named).toContain('`fs.read`, `fs.list`, `fs.glob` and `fs.grep`');
@@ -600,7 +600,7 @@ describe('the composed block', () => {
       named.replace(/ A script also reads this chat's files:[^\n]*/, ''),
     ).toBe(GENIRO_UI_PREAMBLE_CODE_MODE);
     expect(geniroUiPreamble('code')).toBe(GENIRO_UI_PREAMBLE_CODE_MODE);
-    expect(geniroUiPreamble('code', { files: false })).toBe(
+    expect(geniroUiPreamble('code', { files: false, shell: false })).toBe(
       GENIRO_UI_PREAMBLE_CODE_MODE,
     );
     expect(geniroUiPreamble('classic', files)).toBe(GENIRO_UI_PREAMBLE);
@@ -611,6 +611,32 @@ describe('the composed block', () => {
         codeModeBridges: files,
       }),
     ).toContain(named);
+  });
+
+  it('names the sh namespace in the code-mode preamble only on a turn whose scripts get it', () => {
+    const shell = { files: false, shell: true };
+    const named = geniroUiPreamble('code', shell);
+
+    expect(named).toContain('`sh.run(command, {cwd?, timeoutMs?})`');
+    expect(
+      named.replace(/ A script also runs one-shot shell commands:[^\n]*/, ''),
+    ).toBe(GENIRO_UI_PREAMBLE_CODE_MODE);
+    expect(geniroUiPreamble('classic', shell)).toBe(GENIRO_UI_PREAMBLE);
+    expect(
+      composedBy(new ClaudeAdapter(), {
+        ...TURN,
+        geniroTools: 'code',
+        codeModeBridges: shell,
+      }),
+    ).toContain(named);
+  });
+
+  it('gives fs and sh their own lines, fs first, each on its own switch', () => {
+    const both = geniroUiPreamble('code', { files: true, shell: true });
+
+    expect(both).toContain("A script also reads this chat's files:");
+    expect(both).toContain('A script also runs one-shot shell commands:');
+    expect(both.indexOf('`fs.read`')).toBeLessThan(both.indexOf('`sh.run('));
   });
 
   it('joins projectInstructions right after customInstructions', () => {

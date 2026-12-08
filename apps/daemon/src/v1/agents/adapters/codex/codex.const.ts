@@ -680,4 +680,4 @@ export const CODEX_SCRIPT_PERMISSION_RULES_REASON =
 
 /** Why a script may not run a shell command under codex outside auto (codexTurnPolicy). */
 export const CODEX_SCRIPT_SHELL_REFUSAL =
-  "Outside auto, codex runs a command in its own sandbox (codexTurnPolicy, utils/codex-policy.utils.ts), which Geniro cannot reproduce for a script's command: use codex's own shell.";
+  "outside auto, codex runs commands in its own sandbox, which Geniro cannot reproduce for a script's command: run it with your own shell tool";

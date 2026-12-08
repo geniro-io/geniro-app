@@ -36,6 +36,7 @@ import {
   McpServerCopyRequestDto,
   McpServerEditRequestDto,
   McpServerEnabledRequestDto,
+  McpServerMoveRequestDto,
   McpServerRemovedDto,
   McpServerSecretsRequestDto,
   McpSignInStartDto,
@@ -118,6 +119,19 @@ export class McpRegistryController {
     @Body() body: McpServerApproveRequestDto,
   ): Promise<McpRegistryServer> {
     return this.registry.approve(projectOf(scope), name, body.hash);
+  }
+
+  /** Into a project, or to the global list, with its keys and approval. */
+  @Post('servers/:scope/:name/move')
+  @HttpCode(200)
+  @ApiOperation({ operationId: 'moveMcpRegistryServer' })
+  @ZodResponse({ status: 200, type: McpRegistryServerDto })
+  moveServer(
+    @Param('scope') scope: string,
+    @Param('name') name: string,
+    @Body() body: McpServerMoveRequestDto,
+  ): Promise<McpRegistryServer> {
+    return this.registry.moveServer(projectOf(scope), name, body.projectId);
   }
 
   /** On or off for every agent; the file's approval is kept. */

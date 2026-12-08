@@ -127,6 +127,21 @@ export const McpServerFileSchema = z
   });
 export type McpServerFile = z.infer<typeof McpServerFileSchema>;
 
+/** A server's file as the editor reads it: what it runs and how it signs in, a kept secret as `{secret: true}`. */
+export const McpServerDefinitionSchema = z
+  .strictObject({
+    kind: z.enum(MCP_SERVER_KINDS),
+    url: z.string().optional(),
+    transport: z.enum(MCP_TRANSPORTS).optional(),
+    command: z.string().optional(),
+    args: z.array(z.string()).optional(),
+    env: z.record(z.string(), ValueOrSecretSchema).optional(),
+    headers: z.record(z.string(), ValueOrSecretSchema).optional(),
+    auth: z.enum(MCP_FILE_AUTH_KINDS),
+  })
+  .meta({ id: 'McpServerDefinition' });
+export type McpServerDefinition = z.infer<typeof McpServerDefinitionSchema>;
+
 /** Tokens Geniro's own sign-in got, bound to the server URL they were issued for. */
 export interface McpOAuthTokens {
   accessToken: string;
@@ -195,6 +210,9 @@ export const McpRegistryServerSchema = z
     detail: z.string().nullable(),
     hash: z.string(),
     text: z.string().describe('The file as it stands, for the review dialog'),
+    definition: McpServerDefinitionSchema.nullable().describe(
+      'What the file defines, for the editor; null while it does not read',
+    ),
     approvedText: z.string().nullable(),
     secretNames: SecretNamesSchema,
     secretsMissing: z.array(z.string()),
@@ -365,6 +383,18 @@ export const McpMoveItemSchema = z.strictObject({
     .boolean()
     .optional()
     .describe('Move a folder server to the global list instead of its project'),
+  projectId: z
+    .string()
+    .min(1)
+    .max(64)
+    .optional()
+    .describe('Move it into this project instead of where it was found'),
+  keepCopiesOn: z
+    .boolean()
+    .optional()
+    .describe(
+      "Tie the chosen CLI copies to the server but leave them on on Geniro's turns",
+    ),
 });
 export type McpMoveItem = z.infer<typeof McpMoveItemSchema>;
 
@@ -420,6 +450,15 @@ export const McpProjectDisabledRequestSchema = z.object({
 });
 
 export const McpServerRemovedSchema = z.object({ removed: z.boolean() });
+
+export const McpServerMoveRequestSchema = z.strictObject({
+  projectId: z
+    .string()
+    .min(1)
+    .max(64)
+    .nullable()
+    .describe('The project it moves into; null for the global list'),
+});
 
 export const McpServerEnabledRequestSchema = z.strictObject({
   enabled: z.boolean(),

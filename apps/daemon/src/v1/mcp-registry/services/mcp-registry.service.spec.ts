@@ -782,6 +782,147 @@ describe('McpRegistryService', () => {
     expect(keychain.items.has('geniro.mcp|project/p-1/notion')).toBe(false);
   });
 
+  it('moves one global server into a project with its keys, sign-in and approval', async () => {
+    const folder = tempDir('mcp-move-one-');
+    const { service, store, secrets, keychain } = harness(home, [
+      { id: 'p-1', name: 'Alpha', folder },
+    ]);
+    await service.add(null, 'notion', NOTION);
+    const before = await secrets.read('global/notion');
+    await secrets.write('global/notion', {
+      ...before,
+      tokens: {
+        accessToken: 'notion-access-0123',
+        resource: 'https://mcp.notion.com/mcp',
+      },
+    });
+
+    const moved = await service.moveServer(null, 'notion', 'p-1');
+
+    expect(moved).toMatchObject({
+      id: 'project/p-1/notion',
+      scope: 'project',
+      projectId: 'p-1',
+      approval: 'approved',
+    });
+    expect(existsSync(join(store.root, 'global', 'notion.mcp.yaml'))).toBe(
+      false,
+    );
+    expect(bundleOf(keychain, 'project/p-1/notion')).toEqual({
+      secrets: {
+        env: {},
+        headers: { Authorization: 'Bearer notion-secret-0123' },
+      },
+      tokens: {
+        accessToken: 'notion-access-0123',
+        resource: 'https://mcp.notion.com/mcp',
+      },
+    });
+    expect(keychain.items.has('geniro.mcp|global/notion')).toBe(false);
+  });
+
+  it('moves a project server to another project and back to the global list', async () => {
+    const { service, store } = harness(home, [
+      { id: 'p-1', name: 'Alpha', folder: tempDir('mcp-move-a-') },
+      { id: 'p-2', name: 'Beta', folder: tempDir('mcp-move-b-') },
+    ]);
+    await service.add('p-1', 'notion', NOTION);
+
+    await service.moveServer('p-1', 'notion', 'p-2');
+    expect(
+      existsSync(join(store.root, 'projects', 'p-2', 'notion.mcp.yaml')),
+    ).toBe(true);
+    expect(
+      existsSync(join(store.root, 'projects', 'p-1', 'notion.mcp.yaml')),
+    ).toBe(false);
+
+    const back = await service.moveServer('p-2', 'notion', null);
+    expect(back.id).toBe('global/notion');
+  });
+
+  it('refuses a move into a project that already has the name, and writes nothing', async () => {
+    const { service, store } = harness(home, [
+      { id: 'p-1', name: 'Alpha', folder: tempDir('mcp-move-taken-') },
+    ]);
+    await service.add(null, 'notion', NOTION);
+    await service.add('p-1', 'notion', NOTION);
+
+    await expect(service.moveServer(null, 'notion', 'p-1')).rejects.toThrow(
+      'That project already has its own notion.',
+    );
+    expect(existsSync(join(store.root, 'global', 'notion.mcp.yaml'))).toBe(
+      true,
+    );
+  });
+
+  it('refuses a move into a project that does not exist, and a move to where it already is', async () => {
+    const { service, store } = harness(home, []);
+    await service.add(null, 'notion', NOTION);
+
+    await expect(service.moveServer(null, 'notion', 'gone')).rejects.toThrow(
+      'No project gone',
+    );
+    await expect(service.moveServer(null, 'notion', null)).rejects.toThrow(
+      'notion is already there',
+    );
+    expect(existsSync(join(store.root, 'global', 'notion.mcp.yaml'))).toBe(
+      true,
+    );
+  });
+
+  it('lists what a server defines for the editor with its secret marked, never its value', async () => {
+    const { service } = harness(home, []);
+    await service.add(null, 'notion', NOTION);
+
+    const [server] = (await service.list(null)).servers;
+
+    expect(server?.definition).toEqual({
+      kind: 'remote',
+      url: NOTION.url,
+      transport: 'auto',
+      headers: { Authorization: { secret: true }, 'X-Plain': 'plain' },
+      auth: NOTION.auth,
+    });
+    expect(JSON.stringify(server)).not.toContain('notion-secret-0123');
+  });
+
+  it('moves a found global server into the project picked for it, and leaves its CLI copies on when asked', async () => {
+    writeClaudeConfig(home, {
+      mcpServers: {
+        linear: { type: 'http', url: 'https://mcp.linear.app/mcp' },
+      },
+    });
+    const { service, discovery, store } = harness(home, [
+      { id: 'p-1', name: 'Alpha', folder: tempDir('mcp-move-pick-') },
+    ]);
+    const key = await keyOf(discovery, 'linear');
+
+    expect(
+      await service.move([{ key, projectId: 'p-1', keepCopiesOn: true }], []),
+    ).toEqual({ moved: ['project/p-1/linear'], skipped: [] });
+
+    const stored = await store.files('p-1').get('linear');
+    expect(stored?.value?.movedFrom).toEqual([
+      expect.objectContaining({ cli: 'claude', name: 'linear', on: true }),
+    ]);
+    expect(await store.files(null).get('linear')).toBeNull();
+  });
+
+  it('skips a found server picked for a project that no longer exists', async () => {
+    writeClaudeConfig(home, {
+      mcpServers: {
+        linear: { type: 'http', url: 'https://mcp.linear.app/mcp' },
+      },
+    });
+    const { service, discovery } = harness(home, []);
+    const key = await keyOf(discovery, 'linear');
+
+    expect(await service.move([{ key, projectId: 'gone' }], [])).toEqual({
+      moved: [],
+      skipped: [{ key, reason: 'That project no longer exists' }],
+    });
+  });
+
   it('moves nothing when the Keychain read of one server fails as a project moves to the global list', async () => {
     const folder = tempDir('mcp-project-read-');
     let keychainLocked = false;

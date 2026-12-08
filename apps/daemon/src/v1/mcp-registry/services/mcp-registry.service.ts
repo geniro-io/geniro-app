@@ -22,6 +22,7 @@ import type {
   McpMoveResult,
   McpRegistryList,
   McpRegistryServer,
+  McpServerDefinition,
   McpServerFile,
   McpServerInput,
 } from '../mcp-registry.types';
@@ -326,20 +327,69 @@ export class McpRegistryService implements OnModuleInit, OnModuleDestroy {
    * move before anything is written.
    */
   async moveProjectToGlobal(projectId: string): Promise<McpMoveResult> {
-    const own = this.store.files(projectId);
-    const global = this.store.files(null);
-    const servers = await own.list();
+    const servers = await this.store.files(projectId).list();
+    return this.relocate(
+      projectId,
+      null,
+      servers.map((stored) => stored.key),
+      (taken) =>
+        `Nothing was moved: the global list already has ${taken.join(', ')}. Rename or delete ${taken.length === 1 ? 'that server' : 'those servers'} there first, or delete the project's servers with it.`,
+    );
+  }
+
+  /**
+   * One server into another place — the global list or a project — with its
+   * keys, sign-in, CLI copies and approval. A CLI copy it names is then off
+   * only on the turns of its new place.
+   */
+  async moveServer(
+    fromProjectId: string | null,
+    name: string,
+    toProjectId: string | null,
+  ): Promise<McpRegistryServer> {
+    if (fromProjectId === toProjectId) {
+      throw new BadRequestException(
+        'MCP_MOVE_SAME_PLACE',
+        `${name} is already there`,
+      );
+    }
+    if (toProjectId !== null) {
+      await this.requireProject(toProjectId);
+    }
+    await this.store.files(fromProjectId).getOrThrow(name);
+    await this.relocate(fromProjectId, toProjectId, [name], () =>
+      toProjectId === null
+        ? `The global list already has ${name}. Rename or delete that one first.`
+        : `That project already has its own ${name}. Rename or delete that one first.`,
+    );
+    this.checkSoon(toProjectId, name);
+    return this.get(toProjectId, name);
+  }
+
+  /**
+   * Moves the named servers between two places, all of them or none: a name
+   * the destination already has, or keys the Keychain will not give, refuses
+   * the move before anything is written.
+   */
+  private async relocate(
+    fromProjectId: string | null,
+    toProjectId: string | null,
+    names: readonly string[],
+    takenMessage: (taken: string[]) => string,
+  ): Promise<McpMoveResult> {
+    const own = this.store.files(fromProjectId);
+    const target = this.store.files(toProjectId);
+    const servers = (await own.list()).filter((stored) =>
+      names.includes(stored.key),
+    );
     const taken: string[] = [];
     for (const stored of servers) {
-      if ((await global.get(stored.key)) !== null) {
+      if ((await target.get(stored.key)) !== null) {
         taken.push(stored.key);
       }
     }
     if (taken.length > 0) {
-      throw new ConflictException(
-        'MCP_NAME_TAKEN',
-        `Nothing was moved: the global list already has ${taken.join(', ')}. Rename or delete ${taken.length === 1 ? 'that server' : 'those servers'} there first, or delete the project's servers with it.`,
-      );
+      throw new ConflictException('MCP_NAME_TAKEN', takenMessage(taken));
     }
     const bundles = new Map<
       string,
@@ -349,7 +399,7 @@ export class McpRegistryService implements OnModuleInit, OnModuleDestroy {
       try {
         bundles.set(
           stored.key,
-          await this.secrets.read(mcpServerId(projectId, stored.key)),
+          await this.secrets.read(mcpServerId(fromProjectId, stored.key)),
         );
       } catch (error) {
         throw new BadRequestException(
@@ -360,15 +410,15 @@ export class McpRegistryService implements OnModuleInit, OnModuleDestroy {
     }
     const result: McpMoveResult = { moved: [], skipped: [] };
     for (const stored of servers) {
-      const from = mcpServerId(projectId, stored.key);
-      const to = mcpServerId(null, stored.key);
+      const from = mcpServerId(fromProjectId, stored.key);
+      const to = mcpServerId(toProjectId, stored.key);
       const bundle = bundles.get(stored.key);
-      await global.write(stored.key, stored.text, {
+      await target.write(stored.key, stored.text, {
         baseHash: null,
         approve: stored.state === 'approved',
       });
-      if (bundle?.secrets !== undefined) {
-        await this.secrets.putSecrets(to, bundle.secrets);
+      if (bundle !== null && bundle !== undefined) {
+        await this.secrets.write(to, bundle);
       }
       await own.delete(stored.key);
       await this.secrets.delete(from);
@@ -401,6 +451,7 @@ export class McpRegistryService implements OnModuleInit, OnModuleDestroy {
     for (const item of items) {
       const { key } = item;
       const toGlobal = item.toGlobal ?? false;
+      const chosenProject = item.projectId ?? null;
       const candidate = candidates.find((c) => c.key === key && !c.moved);
       if (candidate === undefined) {
         result.skipped.push({ key, reason: 'No such server is left to move' });
@@ -421,7 +472,11 @@ export class McpRegistryService implements OnModuleInit, OnModuleDestroy {
         result.skipped.push({ key, reason: candidate.blocked });
         continue;
       }
-      if (candidate.destination === 'no_project' && !toGlobal) {
+      if (
+        candidate.destination === 'no_project' &&
+        !toGlobal &&
+        chosenProject === null
+      ) {
         result.skipped.push({
           key,
           reason:
@@ -429,7 +484,12 @@ export class McpRegistryService implements OnModuleInit, OnModuleDestroy {
         });
         continue;
       }
-      const projectId = toGlobal ? null : candidate.projectId;
+      if (chosenProject !== null && !(await this.projectExists(chosenProject))) {
+        result.skipped.push({ key, reason: 'That project no longer exists' });
+        continue;
+      }
+      const projectId =
+        chosenProject ?? (toGlobal ? null : candidate.projectId);
       const files = this.store.files(projectId);
       const movedFrom = chosen.map((source) => {
         const definition = candidate.definitions.find(
@@ -441,6 +501,7 @@ export class McpRegistryService implements OnModuleInit, OnModuleDestroy {
           scope: source.scope,
           folder: source.folder,
           name: source.name,
+          ...(item.keepCopiesOn === true ? { on: true } : {}),
           ...(definition === undefined
             ? {}
             : { match: discoveredKeyOf(definition) }),
@@ -655,6 +716,18 @@ export class McpRegistryService implements OnModuleInit, OnModuleDestroy {
     return stored;
   }
 
+  private async projectExists(projectId: string): Promise<boolean> {
+    return this.projects.get(projectId).then(
+      () => true,
+      (error: unknown) => {
+        if (error instanceof NotFoundException) {
+          return false;
+        }
+        throw error;
+      },
+    );
+  }
+
   private async requireProject(projectId: string): Promise<string> {
     return (await this.projects.get(projectId)).id;
   }
@@ -711,6 +784,7 @@ export class McpRegistryService implements OnModuleInit, OnModuleDestroy {
       approval: stored.state,
       hash: stored.hash,
       text: stored.text,
+      definition: server === null ? null : definitionOf(server),
       approvedText: stored.approvedText,
       secretNames:
         server === null ? { env: [], headers: [] } : secretNamesOf(server),
@@ -735,6 +809,19 @@ function signInLabelOf(
     : status === 'needs_sign_in'
       ? 'oauth'
       : label;
+}
+
+function definitionOf(server: McpServerFile): McpServerDefinition {
+  return {
+    kind: server.kind,
+    ...(server.url === undefined ? {} : { url: server.url }),
+    ...(server.transport === undefined ? {} : { transport: server.transport }),
+    ...(server.command === undefined ? {} : { command: server.command }),
+    ...(server.args === undefined ? {} : { args: server.args }),
+    ...(server.env === undefined ? {} : { env: server.env }),
+    ...(server.headers === undefined ? {} : { headers: server.headers }),
+    auth: server.auth,
+  };
 }
 
 /** The file for an Add or an Edit, and the secret values that go to the Keychain. */

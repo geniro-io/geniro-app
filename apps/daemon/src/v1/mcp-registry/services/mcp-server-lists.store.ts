@@ -5,6 +5,7 @@ import { dirname, join } from 'node:path';
 import { Logger } from '@nestjs/common';
 
 import { environment } from '../../../environments';
+import { isWordedProblem } from '../utils/connection-problem';
 
 /** `<userData>/` file the gateway keeps each registry server's last lists in. */
 export const MCP_SERVER_LISTS_FILE_NAME = 'mcp-server-lists.json';
@@ -13,11 +14,13 @@ export const MCP_SERVER_LISTS_FILE_NAME = 'mcp-server-lists.json';
 export type McpListKind =
   'tools' | 'prompts' | 'resources' | 'resourceTemplates';
 
-/** How the last connection under a server file went: no error text, no key. */
+/** How the last connection under a server file went: no key, and only a worded reason. */
 export interface McpKnownOutcome {
   ok: boolean;
   unauthorized: boolean;
   at: string;
+  /** Why it failed, kept only when it is one of the worded reasons ({@link isWordedProblem}). */
+  reason?: string;
 }
 
 interface Entry {
@@ -41,8 +44,9 @@ const SHAPES: Readonly<Record<McpListKind, (value: unknown) => boolean>> = {
  * The tools, prompts and resources each registry server listed last, and
  * whether it was last reached, kept across launches so a CLI starting while
  * the server is slow still gets them and its row reads what it knew. Only what
- * the server offered, its file's hash and that outcome; never a key, a header,
- * a token or an error's text. An entry goes with its server, or when its file changes.
+ * the server offered, its file's hash and that outcome with a worded reason;
+ * never a key, a header, a token or the text an error carried. An entry goes
+ * with its server, or when its file changes.
  */
 export class McpServerListsStore {
   private readonly logger = new Logger(McpServerListsStore.name);
@@ -87,6 +91,9 @@ export class McpServerListsStore {
       ok: outcome.ok,
       unauthorized: outcome.unauthorized,
       at: outcome.at,
+      ...(outcome.reason !== undefined && isWordedProblem(outcome.reason)
+        ? { reason: outcome.reason }
+        : {}),
     };
     entries.set(id, {
       definition,
@@ -214,12 +221,24 @@ function entryOf(raw: unknown): Entry | null {
 }
 
 function outcomeOf(raw: unknown): McpKnownOutcome | null {
-  return isRecord(raw) &&
-    typeof raw.ok === 'boolean' &&
-    typeof raw.unauthorized === 'boolean' &&
-    typeof raw.at === 'string'
-    ? { ok: raw.ok, unauthorized: raw.unauthorized, at: raw.at }
-    : null;
+  if (
+    !isRecord(raw) ||
+    typeof raw.ok !== 'boolean' ||
+    typeof raw.unauthorized !== 'boolean' ||
+    typeof raw.at !== 'string'
+  ) {
+    return null;
+  }
+  const reason =
+    typeof raw.reason === 'string' && isWordedProblem(raw.reason)
+      ? raw.reason
+      : undefined;
+  return {
+    ok: raw.ok,
+    unauthorized: raw.unauthorized,
+    at: raw.at,
+    ...(reason === undefined ? {} : { reason }),
+  };
 }
 
 /** A next-page cursor belongs to the call that asked for it, so it is never kept. */

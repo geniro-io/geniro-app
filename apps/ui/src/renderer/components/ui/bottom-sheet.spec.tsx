@@ -1,10 +1,12 @@
 // @vitest-environment jsdom
+import type * as React from 'react';
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { closeOverlays } from '../overlay-closers';
 import { BottomSheet, BottomSheetOptions } from './bottom-sheet';
+import { PANEL_EXIT_MS } from './use-presence';
 
 (
   globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
@@ -168,5 +170,39 @@ describe('BottomSheet — the phone tab bar', () => {
     });
 
     expect(onClose).toHaveBeenCalledTimes(1);
+  });
+});
+
+
+describe('BottomSheet — giving focus back', () => {
+  it('puts focus back where it was once the sheet has left with focus inside it', () => {
+    vi.useFakeTimers();
+    const opener = document.createElement('button');
+    document.body.appendChild(opener);
+    try {
+      opener.focus();
+      const sheet = (open: boolean): React.ReactElement => (
+        <BottomSheet open={open} onClose={() => {}} title="Model">
+          <button type="button">Sonnet</button>
+        </BottomSheet>
+      );
+      render(sheet(true));
+      document
+        .querySelector<HTMLButtonElement>('[data-slot="bottom-sheet"] button')!
+        .focus();
+
+      act(() => {
+        root!.render(sheet(false));
+      });
+      act(() => {
+        vi.advanceTimersByTime(PANEL_EXIT_MS);
+      });
+
+      expect(document.querySelector('[data-slot="bottom-sheet"]')).toBeNull();
+      expect(document.activeElement).toBe(opener);
+    } finally {
+      vi.useRealTimers();
+      opener.remove();
+    }
   });
 });

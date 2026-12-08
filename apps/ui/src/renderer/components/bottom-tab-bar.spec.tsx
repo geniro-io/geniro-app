@@ -205,3 +205,73 @@ describe('phoneTabOf', () => {
     }
   });
 });
+
+
+describe('BottomTabBar — typed input in an open window', () => {
+  const button = (label: string): HTMLButtonElement =>
+    [...document.querySelectorAll<HTMLButtonElement>('button')].find(
+      (candidate) => candidate.textContent === label,
+    )!;
+
+  it('asks before a tab press closes a window holding typed input', () => {
+    const close = vi.fn();
+    const onNavigate = vi.fn();
+    const unregister = registerOverlayCloser(close, () => true);
+    try {
+      const el = render('scheduled', { onNavigate });
+
+      act(() => {
+        tabNamed(el, 'Chats').click();
+      });
+
+      expect(document.body.textContent).toContain('Leave without saving?');
+      expect(close).not.toHaveBeenCalled();
+      expect(onNavigate).not.toHaveBeenCalled();
+    } finally {
+      unregister();
+    }
+  });
+
+  it('keeps the window and the page on Keep editing', () => {
+    const close = vi.fn();
+    const onNavigate = vi.fn();
+    const unregister = registerOverlayCloser(close, () => true);
+    try {
+      const el = render('scheduled', { onNavigate });
+      act(() => {
+        tabNamed(el, 'Chats').click();
+      });
+
+      act(() => {
+        button('Keep editing').click();
+      });
+
+      expect(document.body.textContent).not.toContain('Leave without saving?');
+      expect(close).not.toHaveBeenCalled();
+      expect(onNavigate).not.toHaveBeenCalled();
+    } finally {
+      unregister();
+    }
+  });
+
+  it('closes the window and goes to the tab on Leave', () => {
+    const close = vi.fn();
+    const onNavigate = vi.fn();
+    const unregister = registerOverlayCloser(close, () => true);
+    try {
+      const el = render('scheduled', { onNavigate });
+      act(() => {
+        tabNamed(el, 'Chats').click();
+      });
+
+      act(() => {
+        button('Leave').click();
+      });
+
+      expect(close).toHaveBeenCalledTimes(1);
+      expect(onNavigate).toHaveBeenCalledWith('chats');
+    } finally {
+      unregister();
+    }
+  });
+});

@@ -8,8 +8,6 @@ import * as React from 'react';
 export function useReturnFocus(
   open: boolean,
   fallback?: () => HTMLElement | null | undefined,
-  /** An overlay still on screen while it leaves: focus inside it counts as dropped. */
-  holder?: React.RefObject<HTMLElement | null>,
 ): void {
   const fallbackRef = React.useRef(fallback);
   fallbackRef.current = fallback;
@@ -26,9 +24,7 @@ export function useReturnFocus(
       const active = document.activeElement;
       if (
         target?.isConnected &&
-        (active === null ||
-          active === document.body ||
-          (holder?.current?.contains(active) ?? false))
+        (active === null || active === document.body)
       ) {
         target.focus({ preventScroll: true });
       }

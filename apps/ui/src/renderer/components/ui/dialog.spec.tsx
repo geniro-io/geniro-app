@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { afterPopstate } from '../../__tests__/after-popstate';
 import { stubTopLayer } from '../../__tests__/stub-top-layer';
-import { closeOverlays } from '../overlay-closers';
+import { closeOverlays, overlaysHoldInput } from '../overlay-closers';
 import { Dialog } from './dialog';
 import { Popover } from './popover';
 import { Select } from './select';
@@ -885,5 +885,67 @@ describe('Dialog — the phone tab bar', () => {
     });
 
     expect(onClose).not.toHaveBeenCalled();
+  });
+});
+
+
+describe('Dialog — what a tab press would lose', () => {
+  function typeInto(field: HTMLInputElement | HTMLTextAreaElement, text: string): void {
+    act(() => {
+      const setter = Object.getOwnPropertyDescriptor(
+        Object.getPrototypeOf(field) as object,
+        'value',
+      )!.set!;
+      setter.call(field, text);
+      field.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+  }
+
+  function renderForm(): void {
+    act(() => {
+      root.render(
+        <Dialog open onClose={() => {}} title="New schedule">
+          <input aria-label="Name" />
+          <div data-slot="search-field">
+            <input aria-label="Search" />
+          </div>
+        </Dialog>,
+      );
+    });
+  }
+
+  const field = (label: string): HTMLInputElement =>
+    document.querySelector<HTMLInputElement>(`input[aria-label="${label}"]`)!;
+
+  it('holds nothing until the user types into one of its fields', () => {
+    renderForm();
+
+    expect(overlaysHoldInput()).toBe(false);
+    typeInto(field('Name'), 'Morning check');
+
+    expect(overlaysHoldInput()).toBe(true);
+  });
+
+  it('does not count a search box as typed input', () => {
+    renderForm();
+
+    typeInto(field('Search'), 'dev');
+
+    expect(overlaysHoldInput()).toBe(false);
+  });
+
+  it('forgets what was typed once it closes', () => {
+    renderForm();
+    typeInto(field('Name'), 'Morning check');
+
+    act(() => {
+      root.render(
+        <Dialog open={false} onClose={() => {}} title="New schedule">
+          <input aria-label="Name" />
+        </Dialog>,
+      );
+    });
+
+    expect(overlaysHoldInput()).toBe(false);
   });
 });

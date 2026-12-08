@@ -43,8 +43,9 @@ export function BottomSheet({
   const onCloseRef = React.useRef(onClose);
   onCloseRef.current = onClose;
   useReportOverlayOpen(open);
-  const sheetRef = React.useRef<HTMLDivElement | null>(null);
-  useReturnFocus(open, undefined, sheetRef);
+  // On unmount, not on close: React gives focus back to a field of the sheet
+  // while it is still on screen, leaving.
+  useReturnFocus(mounted);
 
   React.useEffect(() => {
     if (!open) {
@@ -67,7 +68,6 @@ export function BottomSheet({
   return createPortal(
     <div
       ref={(node) => {
-        sheetRef.current = node;
         if (node !== null) {
           showInTopLayer(node);
         }

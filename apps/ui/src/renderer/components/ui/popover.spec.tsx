@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import * as React from 'react';
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -740,5 +741,49 @@ describe('Popover — Escape', () => {
     press('Escape');
 
     expect(closeDialog).toHaveBeenCalledTimes(1);
+  });
+});
+
+
+describe('Popover — giving focus back', () => {
+  function PopoverButton(): React.JSX.Element {
+    const [isOpen, setOpen] = React.useState(false);
+    const trigger = React.useRef<HTMLButtonElement | null>(null);
+    return (
+      <span className="relative">
+        <button ref={trigger} type="button" onClick={() => setOpen((was) => !was)}>
+          3 need setup
+        </button>
+        <Popover
+          open={isOpen}
+          onClose={() => setOpen(false)}
+          triggerRef={trigger}
+          label="Problems">
+          <button type="button">Open MCP</button>
+        </Popover>
+      </span>
+    );
+  }
+
+  it('puts focus back on its trigger when Escape closes it with focus inside', () => {
+    const el = render(<PopoverButton />);
+    const trigger = el.querySelector<HTMLButtonElement>('button')!;
+    trigger.focus();
+    act(() => {
+      trigger.click();
+    });
+    const inside = document.querySelector<HTMLButtonElement>(
+      `${POPOVER_PANEL_SELECTOR} button`,
+    )!;
+    inside.focus();
+
+    act(() => {
+      inside.dispatchEvent(
+        new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }),
+      );
+    });
+
+    expect(document.querySelector(POPOVER_PANEL_SELECTOR)).toBeNull();
+    expect(document.activeElement).toBe(trigger);
   });
 });

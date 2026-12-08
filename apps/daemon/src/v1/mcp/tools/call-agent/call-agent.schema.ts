@@ -24,7 +24,7 @@ export function callAgentSchema(): Record<string, unknown> {
         },
         title: {
           type: 'string',
-          description: `A short, human-readable reason for this call — WHY you are making it (e.g. "Get concrete UAT links from the DB"), shown to the user on the call's card. Not the task itself. At most ${MAX_CALL_TITLE_LENGTH} characters.`,
+          description: `A short, human-readable reason for this call — WHY you are making it (e.g. "Get concrete UAT links from the DB"), shown to the user on the call's card. Not the task itself. At most ${MAX_CALL_TITLE_LENGTH} characters. Left out, the first line of \`message\` stands in for it.`,
         },
         thread: {
           type: 'string',
@@ -61,7 +61,7 @@ export function callAgentSchema(): Record<string, unknown> {
             'Optional, only when the user requests a specific member of an "agent pool" (CLI, model, or account): its member number. The call starts on that member — tried even when it is only signed out — and still falls back to the next available member when it hits a usage limit or is signed out; the conversation returns to it once it is available again, and a thread keeps it as its preferred member. When another member runs the call, the envelope names it in "preferred_member" and says why in "preferred_member_note". Otherwise omit to use the first available member in priority order. A thread starts on the member holding its latest session and may fall back.',
         },
       },
-      required: ['agent', 'message', 'title'],
+      required: ['agent', 'message'],
     },
     CALL_AGENT_SYNONYMS,
   );

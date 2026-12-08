@@ -1919,6 +1919,8 @@ export type AnalysisFiled =
       members?: number;
       /** A mark: every item the Apply selected now has one. */
       allMarked?: boolean;
+      /** A patch: what it named that was not on the card. */
+      notes?: string[];
     }
   | { status: 'refused'; reason: string };
 

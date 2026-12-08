@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import type { RecommendationsPatch } from '../chat.types';
-import { patchedCard } from './recommendations-patch';
+import { patchedCard, readableEntriesOf } from './recommendations-patch';
 
 const HELD = {
   summary: 'kept',
@@ -27,16 +27,13 @@ const HELD = {
 };
 
 function cardOf(patch: RecommendationsPatch): Record<string, unknown> {
-  const result = patchedCard(HELD, patch);
-  expect(result.ok).toBe(true);
-  return result.ok ? result.card : {};
+  return patchedCard(HELD, patch).card;
 }
 
 describe('patchedCard', () => {
   it('drops a stray top-level key a kept card was refused for, which no patch could name', () => {
     const patched = patchedCard({ ...HELD, totals: { costUsd: 1 } }, {});
-    expect(patched).toMatchObject({ ok: true });
-    expect(patched.ok && patched.card).not.toHaveProperty('totals');
+    expect(patched.card).not.toHaveProperty('totals');
   });
 
   it('merges an entry by its id, each field sent replacing that field and the rest staying', () => {
@@ -88,7 +85,7 @@ describe('patchedCard', () => {
     expect(card.items).toContainEqual(HELD.items[0]);
   });
 
-  it('takes a removed entry off the card, and names a removal of one it does not hold', () => {
+  it('takes a removed entry off the card, and notes a removal of one it does not hold without refusing', () => {
     const card = cardOf({
       remove: { items: ['R-1'], hotspots: ['Loops'] },
     });
@@ -96,14 +93,16 @@ describe('patchedCard', () => {
     expect(card.items).toEqual([HELD.items[0]]);
     expect(card.hotspots).toEqual([]);
 
-    expect(patchedCard(HELD, { remove: { items: ['W-9'] } })).toEqual({
-      ok: false,
-      problems: ['remove names item W-9, which is not on the card'],
-    });
-    expect(patchedCard(HELD, { remove: { hotspots: ['Nope'] } })).toEqual({
-      ok: false,
-      problems: ['remove names hotspot Nope, which is not on the card'],
-    });
+    const absentItem = patchedCard(HELD, { remove: { items: ['W-9'] } });
+    expect(absentItem.notes).toEqual([
+      'remove names item W-9, which is not on the card — nothing to remove',
+    ]);
+    expect(absentItem.card.items).toEqual(HELD.items);
+    expect(
+      patchedCard(HELD, { remove: { hotspots: ['Nope'] } }).notes,
+    ).toEqual([
+      'remove names hotspot Nope, which is not on the card — nothing to remove',
+    ]);
   });
 
   it('replaces the summary when the patch sends one', () => {
@@ -118,8 +117,7 @@ describe('patchedCard', () => {
     };
     const result = patchedCard(bare, { summary: 'x' });
 
-    expect(result.ok).toBe(true);
-    expect(result.ok && 'members' in result.card).toBe(false);
+    expect('members' in result.card).toBe(false);
   });
 
   it('does not change the card it was given', () => {
@@ -132,5 +130,35 @@ describe('patchedCard', () => {
     });
 
     expect(HELD).toEqual(before);
+  });
+});
+
+describe('readableEntriesOf', () => {
+  it('keeps every list whole past its count cap, so the other checks still run', () => {
+    const hotspots = Array.from({ length: 9 }, (_, index) => ({
+      title: `Spot ${index}`,
+      why: 'slow',
+      items: [],
+    }));
+    const read = readableEntriesOf({ hotspots, items: [] });
+
+    expect(read?.whole).toBe(true);
+    expect(read?.report.hotspots).toHaveLength(9);
+  });
+
+  it('leaves out an entry that does not read and says the card is not whole', () => {
+    const read = readableEntriesOf({
+      hotspots: [{ title: 'Ok', why: 'slow', items: [] }, { title: 3 }],
+      items: [],
+    });
+
+    expect(read?.whole).toBe(false);
+    expect(read?.report.hotspots).toEqual([
+      { title: 'Ok', why: 'slow', items: [] },
+    ]);
+  });
+
+  it('reads nothing of a card with no entry that reads', () => {
+    expect(readableEntriesOf({ hotspots: 'x', items: [{}] })).toBeNull();
   });
 });

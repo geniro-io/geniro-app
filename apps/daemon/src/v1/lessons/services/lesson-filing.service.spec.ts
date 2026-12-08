@@ -410,6 +410,18 @@ describe('LessonFilingService.file', () => {
     expectNothingWritten(fixture);
   });
 
+  it('names the length of a long title and how far it is over', async () => {
+    const fixture = build();
+
+    const result = await fixture.service.file(fixture.turn, [
+      lesson({ title: 'a'.repeat(134) }),
+    ]);
+
+    expect(JSON.stringify(result)).toContain(
+      'title is 134 characters, 14 over the 120 limit',
+    );
+  });
+
   it('accepts a title of exactly 120 characters', async () => {
     const fixture = build();
 

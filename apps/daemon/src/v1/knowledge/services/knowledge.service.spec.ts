@@ -186,6 +186,30 @@ describe('KnowledgeService', () => {
       ).toBe('missing');
     });
 
+    it('reads the one document whose exact title was sent as the handle', async () => {
+      applied(
+        await service.create(
+          doc({ title: 'Local stand: boot and stop', body: 'the recipe' }),
+        ),
+      );
+      const read = await service.read(NOWHERE, '  local stand: BOOT and stop ');
+      expect(read.kind === 'found' && read.document.body).toBe('the recipe');
+    });
+
+    it('reads no document by a title two visible documents share', async () => {
+      applied(
+        await service.create(
+          doc({ handle: 'stand-a', title: 'Local stand' }),
+        ),
+      );
+      applied(
+        await service.create(
+          doc({ handle: 'stand-b', title: 'Local stand', place: 'project:p1' }),
+        ),
+      );
+      expect((await service.read(IN_P1, 'Local stand')).kind).toBe('missing');
+    });
+
     it('names similar handles when one is not there', async () => {
       applied(await service.create(doc({ title: 'Seed data recipe' })));
       const missing = await service.read(NOWHERE, 'seed-data');
@@ -820,7 +844,7 @@ describe('KnowledgeService', () => {
       const refused = await service.create(doc({ title: 'x'.repeat(length) }));
       expect(refused).toMatchObject({
         kind: 'refused',
-        reason: `the title is ${length} characters; the limit is ${KNOWLEDGE_TITLE_MAX_CHARS}`,
+        reason: `the title is ${length} characters, 1 over the ${KNOWLEDGE_TITLE_MAX_CHARS} limit`,
       });
     });
 

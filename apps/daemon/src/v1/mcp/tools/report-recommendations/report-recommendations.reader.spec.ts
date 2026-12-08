@@ -21,6 +21,7 @@ import type { MemoryService } from '../../../memory/services/memory.service';
 import type { ProjectScopeService } from '../../../projects/services/project-scope.service';
 import type { Run } from '../../../runs/entity/run.entity';
 import type { McpCallContext } from '../../mcp.types';
+import { recommendationsResultText } from './report-recommendations.reader';
 import { ReportRecommendationsTool } from './report-recommendations.tool';
 
 const CONTEXT = {
@@ -639,5 +640,22 @@ describe('ReportRecommendationsTool', () => {
     expect(noHotspots.isError).toBe(true);
     expect(unpriced.isError).toBe(false);
     expect(written).toHaveLength(1);
+  });
+});
+
+describe('recommendationsResultText', () => {
+  it('says what a patch named that was not on the card when the card is recorded', () => {
+    expect(
+      recommendationsResultText({
+        status: 'recorded',
+        seq: 9,
+        count: 2,
+        notes: [
+          'remove names hotspot Gone, which is not on the card — nothing to remove',
+        ],
+      }).text,
+    ).toBe(
+      'Card recorded at seq 9 with 2 recommendations and shown to the user. Change nothing until they apply. Note: remove names hotspot Gone, which is not on the card — nothing to remove.',
+    );
   });
 });

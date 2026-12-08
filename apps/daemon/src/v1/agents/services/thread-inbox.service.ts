@@ -1,3 +1,4 @@
+import { overLimit } from '../../../utils/over-limit';
 import { EntityManager } from '@mikro-orm/sqlite';
 import { Injectable, Logger } from '@nestjs/common';
 import {
@@ -111,7 +112,7 @@ export class ThreadInboxService {
     if (draft.text.length > THREAD_MESSAGE_MAX_CHARS) {
       throw new BadRequestException(
         'MESSAGE_TOO_LONG',
-        `the message is ${draft.text.length} characters; the limit is ${THREAD_MESSAGE_MAX_CHARS}. Say it shorter.`,
+        `${overLimit('the message', draft.text.length, THREAD_MESSAGE_MAX_CHARS)}. Say it shorter.`,
       );
     }
     const text = redactSecrets(draft.text);

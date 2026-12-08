@@ -56,6 +56,27 @@ describe('readMoveStage', () => {
     ]);
   });
 
+  it('reads a complete or skip that names no stage as the current stage', () => {
+    expect(
+      readMoveStage({ action: 'complete', summary: 'built' }, 'build'),
+    ).toEqual({ action: 'complete', stage: 'build', text: 'built' });
+    expect(
+      readMoveStage({ action: 'skip', stage: null, text: 'n/a' }, 'review'),
+    ).toEqual({ action: 'skip', stage: 'review', text: 'n/a' });
+    expect(
+      readMoveStage({ action: 'complete', stage: 'fix', text: 'x' }, 'build'),
+    ).toEqual({ action: 'complete', stage: 'fix', text: 'x' });
+  });
+
+  it('still needs a stage to reopen, and when the run has no current stage', () => {
+    expect(
+      readMoveStage({ action: 'reopen', text: 'more work' }, 'build'),
+    ).toHaveProperty('error');
+    expect(readMoveStage({ action: 'complete', text: 'x' }, null)).toHaveProperty(
+      'error',
+    );
+  });
+
   it('refuses an unknown action, a missing stage and unknown arguments', () => {
     expect(
       readMoveStage({ action: 'finish', stage: 'a', text: 'x' }),

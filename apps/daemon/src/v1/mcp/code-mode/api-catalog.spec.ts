@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
+import { withSynonymProperties } from '../../../utils/tool-arg-synonyms';
 import type { McpListContext, McpTool, McpToolListing } from '../mcp.types';
 import {
   apiIndex,
@@ -53,6 +54,33 @@ describe('api catalog', () => {
       'geniro.list_tasks(input) — List the board tasks.',
     );
     expect(firstSentence('x'.repeat(400))).toHaveLength(160);
+  });
+
+  it('names the keys a function cannot do without, a key a synonym may stand in for included', () => {
+    const callAgent: McpToolListing = {
+      name: 'call_agent',
+      description: 'Invoke another member.',
+      inputSchema: withSynonymProperties(
+        {
+          type: 'object',
+          properties: {
+            agent: { type: 'string', description: 'The callee.' },
+            message: { type: 'string', description: 'The task.' },
+            title: { type: 'string', description: 'Why.' },
+          },
+          required: ['agent', 'message'],
+        },
+        { agent_id: 'agent' },
+      ),
+    };
+    const functions = offeredFunctions(
+      [tool([callAgent, listTasks])],
+      context,
+    );
+    expect(apiIndex(functions).split('\n')).toEqual([
+      'geniro.call_agent({agent, message}) — Invoke another member.',
+      'geniro.list_tasks(input) — List the board tasks.',
+    ]);
   });
 
   it('describes a function by its input type, what it resolves with and the whole description', () => {

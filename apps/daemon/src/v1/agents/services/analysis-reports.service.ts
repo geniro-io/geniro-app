@@ -50,7 +50,10 @@ import {
   knowledgeWriteOf,
   readCard,
 } from '../utils/recommendations-card';
-import { patchedCard } from '../utils/recommendations-patch';
+import {
+  patchedCard,
+  readableEntriesOf,
+} from '../utils/recommendations-patch';
 import { existingDirectory } from '../utils/resolve-directory';
 import { type CardPullRequest, teamCardStats } from '../utils/team-runs-fold';
 import { analysedThreadKindOf } from '../utils/thread-analysis-guide';
@@ -73,13 +76,31 @@ function refused(reason: string): AnalysisFiled {
 const KEPT_FOR_PATCH =
   'The card is kept for this turn: send only `patch` with what fixes these, never the whole card again';
 
+const PATCH_NOT_KEPT =
+  'Nothing of this patch was kept — the card stands as it was before it: send one `patch` with every fix, these included';
+
 /** Every problem of a card, at once: each re-send regenerates the card's whole text. */
-function refusedFor(problems: readonly string[]): AnalysisFiled {
+function refusedFor(
+  problems: readonly string[],
+  sent: 'whole' | 'patch' = 'whole',
+): AnalysisFiled {
   const listed =
     problems.length === 1
       ? problems[0]!
       : `${problems.length} problems: ${problems.map((problem, index) => `(${index + 1}) ${problem}`).join('; ')}`;
-  return refused(`${listed}. ${KEPT_FOR_PATCH}`);
+  return refused(
+    `${listed}. ${sent === 'patch' ? PATCH_NOT_KEPT : KEPT_FOR_PATCH}`,
+  );
+}
+
+/** A patch's answer with what it named that was not on the card. */
+function withNotes(filed: AnalysisFiled, notes: readonly string[]): AnalysisFiled {
+  if (notes.length === 0) {
+    return filed;
+  }
+  return filed.status === 'recorded'
+    ? { ...filed, notes: [...notes] }
+    : { ...filed, reason: `${filed.reason} Note: ${notes.join('; ')}.` };
 }
 
 /** Whether a path is the root of a repository, where a board card's run could work. */
@@ -126,21 +147,28 @@ export class AnalysisReportsService {
         if (turn.purpose === 'lessons' || turn.purpose === 'lessons_check') {
           return refused(LESSONS_REFLECTION_REFUSAL);
         }
-        let card: Record<string, unknown>;
         if ('patch' in call) {
           if (kept === null) {
             return refused(
               'NO_KEPT_CARD — no refused card is kept: one lasts until a card is recorded or the next turn starts. Send the whole card',
             );
           }
-          const patched = patchedCard(kept, call.patch);
-          if (!patched.ok) {
-            return refusedFor(patched.problems);
+          const held = kept;
+          const { card, notes } = patchedCard(held, call.patch);
+          const filed = await this.report(
+            turn,
+            card,
+            write,
+            versionIndex,
+            population,
+            'patch',
+          );
+          if (filed.status === 'recorded' && kept === held) {
+            kept = null;
           }
-          card = patched.card;
-        } else {
-          card = call.whole;
+          return withNotes(filed, notes);
         }
+        const card = call.whole;
         kept = card;
         const filed = await this.report(
           turn,
@@ -148,6 +176,7 @@ export class AnalysisReportsService {
           write,
           versionIndex,
           population,
+          'whole',
         );
         if (filed.status === 'recorded' && kept === card) {
           kept = null;
@@ -167,24 +196,92 @@ export class AnalysisReportsService {
     write: AnalysisRowWriter,
     versionIndex: TeamVersionIndexReader | null,
     population: TeamPopulationReader | null,
+    sent: 'whole' | 'patch',
   ): Promise<AnalysisFiled> {
     const parsed = RecommendationsReportSchema.strict().safeParse(card);
     if (!parsed.success) {
-      return refusedFor(
-        parsed.error.issues.map((issue) =>
-          issue.path.length === 0
-            ? issue.message
-            : `${issue.path.join('.')}: ${issue.message}`,
-        ),
+      const problems = parsed.error.issues.map((issue) =>
+        issue.path.length === 0
+          ? issue.message
+          : `${issue.path.join('.')}: ${issue.message}`,
       );
+      const readable = readableEntriesOf(card);
+      if (readable !== null) {
+        const checked = await this.checked(
+          turn,
+          readable.report,
+          versionIndex,
+          population,
+          readable.whole,
+        );
+        if ('gone' in checked) {
+          return checked.gone;
+        }
+        problems.push(...checked.problems);
+      }
+      return refusedFor(problems, sent);
     }
     const report = parsed.data;
+    const checked = await this.checked(
+      turn,
+      report,
+      versionIndex,
+      population,
+      true,
+    );
+    if ('gone' in checked) {
+      return checked.gone;
+    }
+    const { problems, sourceKind, toolUsage, teamStats, reading } = checked;
+    if (problems.length > 0) {
+      return refusedFor(problems, sent);
+    }
+    const payload: RecommendationsPayload = {
+      ...report,
+      items: withToolFigures(report.items, toolUsage),
+      sourceRunId: turn.sourceRunId,
+      sourceKind,
+      timing: reading === null ? null : timingOf(reading.timeline),
+      teamStats,
+    };
+    const row = await write('recommendations', payload);
+    return {
+      status: 'recorded',
+      seq: row.seq,
+      count: report.items.length,
+      ...(report.members === undefined
+        ? {}
+        : { members: report.members.length }),
+    };
+  }
+
+  /**
+   * Every check past the schema, on a card or on the entries of one that the
+   * schema refused which still read: `whole` false leaves out the checks that
+   * hold the card's entries against each other, since some are missing.
+   */
+  private async checked(
+    turn: AnalysisTurn,
+    report: RecommendationsReport,
+    versionIndex: TeamVersionIndexReader | null,
+    population: TeamPopulationReader | null,
+    whole: boolean,
+  ): Promise<
+    | { gone: AnalysisFiled }
+    | {
+        problems: string[];
+        sourceKind: AnalysedThreadKind;
+        toolUsage: Awaited<ReturnType<AnalysisReportsService['frozenToolUsage']>>;
+        teamStats: Awaited<ReturnType<AnalysisReportsService['teamStats']>>;
+        reading: Awaited<ReturnType<ThreadTimelineService['read']>> | null;
+      }
+  > {
     const em = this.em.fork();
     let sourceKind: AnalysedThreadKind = turn.system ? 'system' : 'team';
     if (!turn.team && !turn.system) {
       const source = await this.runDao.getById(turn.sourceRunId, em);
       if (source === null) {
-        return refused('SOURCE_GONE — the analysed thread has been deleted');
+        return { gone: refused('SOURCE_GONE — the analysed thread has been deleted') };
       }
       sourceKind = analysedThreadKindOf(source);
     }
@@ -253,7 +350,9 @@ export class AnalysisReportsService {
       }
     }
     const teamStats = await this.teamStats(turn, versionIndex, population);
-    problems.push(...checkHotspots(report, teamStats));
+    if (whole) {
+      problems.push(...checkHotspots(report, teamStats));
+    }
     // One run's timing would pass for the team's.
     const reading =
       turn.team || turn.system
@@ -263,6 +362,9 @@ export class AnalysisReportsService {
             turn.snapshotSeq,
             turn.sourceWorking,
           );
+    if (!whole) {
+      return { problems, sourceKind, toolUsage, teamStats, reading };
+    }
     problems.push(
       ...checkMembers(
         report,
@@ -274,26 +376,7 @@ export class AnalysisReportsService {
             ),
       ),
     );
-    if (problems.length > 0) {
-      return refusedFor(problems);
-    }
-    const payload: RecommendationsPayload = {
-      ...report,
-      items: withToolFigures(report.items, toolUsage),
-      sourceRunId: turn.sourceRunId,
-      sourceKind,
-      timing: reading === null ? null : timingOf(reading.timeline),
-      teamStats,
-    };
-    const row = await write('recommendations', payload);
-    return {
-      status: 'recorded',
-      seq: row.seq,
-      count: report.items.length,
-      ...(report.members === undefined
-        ? {}
-        : { members: report.members.length }),
-    };
+    return { problems, sourceKind, toolUsage, teamStats, reading };
   }
 
   /** The usage counters the analysis was started on, as its run froze them; null when it carries none. */

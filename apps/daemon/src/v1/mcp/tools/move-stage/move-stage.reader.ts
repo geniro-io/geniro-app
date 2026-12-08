@@ -31,10 +31,21 @@ const MoveStageArgsSchema = z
   })
   .strict();
 
+/** The actions whose stage can only be the current one, so leaving it out names it. */
+const ACTIONS_ON_CURRENT: readonly unknown[] = ['complete', 'skip'];
+
+/**
+ * The move a call asks for. `currentStage` is the run's current stage: a
+ * complete or skip that names no stage means that one.
+ */
 export function readMoveStage(
   args: Record<string, unknown>,
+  currentStage: string | null = null,
 ): StageMoveRequest | { error: string } {
-  const renamed = applyArgSynonyms(args, MOVE_STAGE_SYNONYMS);
+  const renamed = applyArgSynonyms(
+    withCurrentStage(args, currentStage),
+    MOVE_STAGE_SYNONYMS,
+  );
   const read = renamed.ok
     ? readToolArgs(MoveStageArgsSchema, renamed.args)
     : renamed;
@@ -47,6 +58,18 @@ export function readMoveStage(
     ...(read.query.next !== undefined ? { next: read.query.next } : {}),
     text: read.query.text,
   };
+}
+
+function withCurrentStage(
+  args: Record<string, unknown>,
+  currentStage: string | null,
+): Record<string, unknown> {
+  const named = typeof args.stage === 'string' && args.stage.trim() !== '';
+  return named ||
+    currentStage === null ||
+    !ACTIONS_ON_CURRENT.includes(args.action)
+    ? args
+    : { ...args, stage: currentStage };
 }
 
 export function moveStageResultText(

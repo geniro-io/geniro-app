@@ -52,8 +52,12 @@ export function recommendationsResultText(
     outcome.members === undefined
       ? ''
       : ` and ${outcome.members} member ${outcome.members === 1 ? 'assessment' : 'assessments'}`;
+  const notes =
+    outcome.notes === undefined || outcome.notes.length === 0
+      ? ''
+      : ` Note: ${outcome.notes.join('; ')}.`;
   return {
-    text: `Card recorded at seq ${outcome.seq} with ${outcome.count} ${noun}${members} and shown to the user. Change nothing until they apply.`,
+    text: `Card recorded at seq ${outcome.seq} with ${outcome.count} ${noun}${members} and shown to the user. Change nothing until they apply.${notes}`,
     isError: false,
   };
 }

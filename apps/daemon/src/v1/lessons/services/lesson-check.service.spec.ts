@@ -523,9 +523,11 @@ describe('LessonCheckService.file', () => {
         'TOO_LONG',
       ]);
       const text = JSON.stringify(outcome);
-      expect(text).toContain('reason is over');
-      expect(text).toContain('rewrite.title is over');
-      expect(text).toContain('rewrite.rule is over');
+      expect(text).toContain('reason is 301 characters, 1 over the 300 limit');
+      expect(text).toContain(
+        'rewrite.title is 121 characters, 1 over the 120 limit',
+      );
+      expect(text).toContain('rewrite.rule is 301 characters, 1 over the 300 limit');
     });
 
     it('accepts texts exactly at their caps', async () => {

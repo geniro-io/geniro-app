@@ -16,7 +16,7 @@ export function moveStageSchema(): Record<string, unknown> {
         stage: {
           type: 'string',
           description:
-            'The id of the stage to move — the current one for complete and skip.',
+            'The id of the stage to move — the current one for complete and skip, which is what leaving it out means there. Required for reopen.',
         },
         next: {
           type: 'string',
@@ -29,7 +29,7 @@ export function moveStageSchema(): Record<string, unknown> {
             'One line: what was done (complete) or why (skip, reopen). At most three lines.',
         },
       },
-      required: ['action', 'stage', 'text'],
+      required: ['action', 'text'],
     },
     MOVE_STAGE_SYNONYMS,
   );

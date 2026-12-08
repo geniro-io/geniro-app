@@ -1,3 +1,4 @@
+import { REQUIRED_WITH_SYNONYM } from '../../../utils/tool-arg-synonyms';
 import { HOST_EXECUTE_TOOL } from '../../agents/chat.types';
 import type { McpListContext, McpTool, McpToolListing } from '../mcp.types';
 import { jsonSchemaToTypeScript } from './json-schema-to-ts';
@@ -42,12 +43,34 @@ export function firstSentence(description: string): string {
     : sentence;
 }
 
+/**
+ * How a function's index line names its input: the keys it cannot do without,
+ * a key a synonym may stand in for included, or `input`.
+ */
+function indexInput(inputSchema: Record<string, unknown>): string {
+  const listed = new Set(
+    Array.isArray(inputSchema.required) ? inputSchema.required : [],
+  );
+  const properties = (inputSchema.properties ?? {}) as Record<
+    string,
+    { description?: unknown }
+  >;
+  const required = Object.entries(properties)
+    .filter(
+      ([key, property]) =>
+        listed.has(key) ||
+        String(property.description ?? '').includes(REQUIRED_WITH_SYNONYM),
+    )
+    .map(([key]) => key);
+  return required.length === 0 ? 'input' : `{${required.join(', ')}}`;
+}
+
 /** One line per function, as `execute`'s description lists them. */
 export function apiIndex(functions: ReadonlyMap<string, ApiFunction>): string {
   return [...functions.entries()]
     .map(
       ([name, { listing }]) =>
-        `geniro.${name}(input) — ${firstSentence(listing.description)}`,
+        `geniro.${name}(${indexInput(listing.inputSchema)}) — ${firstSentence(listing.description)}`,
     )
     .join('\n');
 }

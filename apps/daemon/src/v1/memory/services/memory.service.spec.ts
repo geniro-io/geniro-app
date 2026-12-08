@@ -22,6 +22,7 @@ import { Memory } from '../entity/memory.entity';
 import {
   DEFAULT_MEMORY_CONFIG,
   MEMORY_INDEX_PREFACE,
+  MEMORY_TITLE_MAX_CHARS,
   type MemoryActor,
   type MemoryChangedEvent,
   type MemoryMarkVerdict,
@@ -142,6 +143,20 @@ describe('MemoryService', () => {
 
     expect(outcome).toMatchObject({ kind: 'refused', code: 'INVALID_ENTRY' });
     expect(atLimit.kind).toBe('created');
+  });
+
+  it('names how far a long title is over the limit, counted in characters', async () => {
+    const outcome = await db.service.save(
+      AGENT,
+      { title: 'я'.repeat(MEMORY_TITLE_MAX_CHARS + 11), body: 'x' },
+      NONE,
+    );
+
+    expect(outcome).toMatchObject({
+      kind: 'refused',
+      code: 'INVALID_ENTRY',
+      reason: `the title is ${MEMORY_TITLE_MAX_CHARS + 11} characters, 11 over the ${MEMORY_TITLE_MAX_CHARS} limit`,
+    });
   });
 
   it('refuses a title carrying an invisible character', async () => {

@@ -85,4 +85,40 @@ describe('validateCallAgentArgs', () => {
     expect(error.split('\n')[0]).toBe(LEAD);
     expect(error).toContain("'timeout_seconds'");
   });
+
+  it('takes the title from the first line of the message that has text when none is sent', () => {
+    expect(
+      acceptedOf({ agent: 'helper', message: '\n  \nReview PR #12\nthe rest' })
+        .title,
+    ).toBe('Review PR #12');
+    expect(
+      acceptedOf({ agent: 'helper', message: 'Fix the bug', title: '   ' })
+        .title,
+    ).toBe('Fix the bug');
+  });
+
+  it('cuts a title taken from the message to 80 characters', () => {
+    const title = acceptedOf({ agent: 'helper', message: 'a'.repeat(300) })
+      .title;
+
+    expect([...title]).toHaveLength(80);
+    expect(title.endsWith('…')).toBe(true);
+  });
+
+  it('leaves control and text-direction characters out of a title taken from the message', () => {
+    expect(
+      acceptedOf({ agent: 'helper', message: 'Ship\u202E it\u0007 now' }).title,
+    ).toBe('Ship it now');
+  });
+
+  it('still refuses an empty message even with no title', () => {
+    expect(refusalOf({ agent: 'helper', message: '' }).split('\n')).toEqual([
+      LEAD,
+      "'message' must be a non-empty string",
+    ]);
+    expect(refusalOf({ agent: 'helper' }).split('\n')).toEqual([
+      LEAD,
+      "'message' must be a non-empty string",
+    ]);
+  });
 });

@@ -55,6 +55,9 @@ export function applyArgSynonyms(
   return { ok: true, args: Object.fromEntries(renamed) };
 }
 
+/** How a schema marks a required name it stopped requiring because a synonym may stand in for it. */
+export const REQUIRED_WITH_SYNONYM = 'Required (or one of';
+
 /**
  * A tool's input schema with each synonym declared right after the name it
  * stands for, so a client that refuses an undeclared argument sends the call.
@@ -81,7 +84,7 @@ export function withSynonymProperties(
         ? {
             ...property,
             description:
-              `${String(property.description ?? '')} Required (or one of ${own.map((synonym) => `\`${synonym}\``).join(', ')}).`.trim(),
+              `${String(property.description ?? '')} ${REQUIRED_WITH_SYNONYM} ${own.map((synonym) => `\`${synonym}\``).join(', ')}).`.trim(),
           }
         : property;
     for (const synonym of own) {

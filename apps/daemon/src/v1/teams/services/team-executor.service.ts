@@ -109,10 +109,6 @@ import {
 } from '../../agents/services/browser.broker';
 import { CodeModeBroker } from '../../agents/services/code-mode.broker';
 import {
-  HostWakeBus,
-  lateResultWake,
-} from '../../agents/services/host-wake.bus';
-import {
   CommandEndWakeService,
   memberWakeOwner,
 } from '../../agents/services/command-end-wake.service';
@@ -122,6 +118,10 @@ import { GeniroToolsModeService } from '../../agents/services/geniro-tools-mode.
 import { GoalWritersBroker } from '../../agents/services/goal-writers.broker';
 import { HeldWorkService } from '../../agents/services/held-work.service';
 import { failedInside } from '../../agents/services/host-sink.broker';
+import {
+  HostWakeBus,
+  lateResultWake,
+} from '../../agents/services/host-wake.bus';
 import { ItemCallIndexService } from '../../agents/services/item-call-index.service';
 import { ItemSeqAllocator } from '../../agents/services/item-seq.allocator';
 import { McpGatewayDirectory } from '../../agents/services/mcp-gateway-directory';

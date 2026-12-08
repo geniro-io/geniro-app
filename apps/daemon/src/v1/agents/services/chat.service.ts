@@ -311,7 +311,6 @@ import {
 import { ChartBroker } from './chart.broker';
 import { CliSessionsService } from './cli-sessions.service';
 import { CodeModeBroker, type CodeModeSink } from './code-mode.broker';
-import { HostWakeBus, lateResultWake } from './host-wake.bus';
 import { CommandCenterBroker } from './command-center.broker';
 import {
   chatWakeOwner,
@@ -326,6 +325,7 @@ import { GalleryBroker } from './gallery.broker';
 import { GeniroToolsModeService } from './geniro-tools-mode.service';
 import { HeldWorkService } from './held-work.service';
 import { failedInside, type HostSinkUnavailable } from './host-sink.broker';
+import { HostWakeBus, lateResultWake } from './host-wake.bus';
 import { ItemCallIndexService } from './item-call-index.service';
 import { ItemSeqAllocator } from './item-seq.allocator';
 import { McpGatewayDirectory } from './mcp-gateway-directory';

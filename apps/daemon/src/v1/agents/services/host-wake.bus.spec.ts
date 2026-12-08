@@ -61,8 +61,13 @@ describe('lateResultWake', () => {
   };
 
   it('opens the turn with a geniro row saying the notice, the result going to the agent alone', () => {
-    const result = 'The geniro.read_analyzed_thread call … has finished: {"records":6}';
-    const wake = lateResultWake(owner, result, 'geniro.read_analyzed_thread finished');
+    const result =
+      'The geniro.read_analyzed_thread call … has finished: {"records":6}';
+    const wake = lateResultWake(
+      owner,
+      result,
+      'geniro.read_analyzed_thread finished',
+    );
 
     expect(wake.prompt).toBe(result);
     expect(wake.note).toBe(result);

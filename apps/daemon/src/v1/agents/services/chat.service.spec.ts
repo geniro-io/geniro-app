@@ -3854,8 +3854,12 @@ describe('ChatService', () => {
         (item) => item.kind === 'message' && item.role === 'user',
       );
       const payloadOf = (row: (typeof carried)[number] | undefined): unknown =>
-        typeof row?.payload === 'string' ? JSON.parse(row.payload) : row?.payload;
-      expect(payloadOf(carried.at(-1))).toMatchObject({ answersCard: requestId });
+        typeof row?.payload === 'string'
+          ? JSON.parse(row.payload)
+          : row?.payload;
+      expect(payloadOf(carried.at(-1))).toMatchObject({
+        answersCard: requestId,
+      });
       expect(payloadOf(carried[0])).not.toHaveProperty('answersCard');
     });
 

@@ -29,6 +29,24 @@ afterEach(() => {
 });
 
 describe('SettingsPanelRow', () => {
+  it('lets a long control give way to the label, never the label run under it', () => {
+    act(() => {
+      root.render(
+        <SettingsPanel>
+          <SettingsPanelRow label="Project" hint="Where the project lives.">
+            <span>A project with a very long name</span>
+          </SettingsPanelRow>
+        </SettingsPanel>,
+      );
+    });
+
+    const row = document.body.querySelector(
+      '[data-slot="settings-panel-row"]',
+    )!;
+    expect(row.firstElementChild!.className).toContain('min-w-min');
+    expect(row.lastElementChild!.className).not.toContain('shrink-0');
+  });
+
   it('makes the label press the control it names', () => {
     const onCheckedChange = vi.fn();
     act(() => {

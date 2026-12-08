@@ -283,6 +283,23 @@ const rowNamed = (el: HTMLElement, name: string): HTMLElement =>
   )!;
 
 describe('the Scheduled list', () => {
+  it('reads a row as one column at phone width, its title never wrapping', async () => {
+    api.listSchedules.mockResolvedValue({
+      schedules: [
+        aSchedule({ id: 's1', name: 'Dependency check', projectId: 'p1' }),
+      ],
+    });
+    const el = await mount();
+
+    const row = rowNamed(el, 'Dependency check');
+    const container = row.querySelector('button')!.parentElement!;
+    expect(container.className).toContain('max-sm:flex-col');
+    expect(container.className).toContain('max-sm:flex-nowrap');
+    expect(row.querySelector('button')!.className).toContain(
+      'max-sm:flex-none',
+    );
+  });
+
   it('groups every project’s schedules under its name', async () => {
     api.listSchedules.mockResolvedValue({
       schedules: [

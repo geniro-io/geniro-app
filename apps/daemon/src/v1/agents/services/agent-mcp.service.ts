@@ -22,6 +22,7 @@ import { checkMcpServerDefinitions } from '../adapters/utils/mcp-config.utils';
 import type {
   AgentMcpConfigWire,
   AgentMcpListingWire,
+  McpTurnLoadout,
   McpTurnMismatch,
 } from '../chat.types';
 import { childProcessHandle } from '../utils/child-handle';
@@ -280,17 +281,6 @@ export interface AgentMcpServiceOptions {
 interface CacheEntry {
   fetchedAt: number;
   servers: AgentMcpServer[];
-}
-
-/**
- * What a turn was told to load, which {@link AgentMcpService.observeTurnServers}
- * judges the turn's own server report against.
- */
-export interface McpTurnLoadout {
-  /** The turn carried an allow-list of the user's servers, so it loads only those. */
-  readonly allowListed: boolean;
-  /** The servers the turn switched off on purpose (`mcpDisabled`). */
-  readonly disabled: readonly string[];
 }
 
 /**
@@ -1267,7 +1257,9 @@ export class AgentMcpService {
         );
       }
     }
-    return { missing, cleared };
+    return missingConnectors.length === 0
+      ? { missing, cleared }
+      : { missing, cleared, connectors: missingConnectors };
   }
 
   /**

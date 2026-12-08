@@ -105,6 +105,7 @@ import {
   type RunWire,
   type SendMessageImage,
   SINGLE_AGENT_NODE,
+  type McpTurnLoadout,
   type SystemRecommendationApply,
   type TeamProposalOutcome,
   type UnanswerableWire,
@@ -290,7 +291,7 @@ import { ActionBroker } from './action.broker';
 import { ActionPublishService } from './action-publish.service';
 import { AgentAdapterRegistry } from './agent-adapter.registry';
 import { AgentEventBus } from './agent-events.bus';
-import { AgentMcpService, type McpTurnLoadout } from './agent-mcp.service';
+import { AgentMcpService } from './agent-mcp.service';
 import { AgentOptionsService } from './agent-options.service';
 import { AgentSessionRegistry } from './agent-session.registry';
 import { AnalysisBroker } from './analysis.broker';

@@ -14,6 +14,10 @@ export function mcpMismatchNotice(seen: McpTurnMismatch): string | null {
   if (seen.missing.length === 0) {
     return null;
   }
+  const connectors = seen.connectors ?? [];
+  if (connectors.length === seen.missing.length) {
+    return `${connectors.join(', ')} showed as connected but ${connectors.length === 1 ? 'was' : 'were'} not loaded in this turn — the agent's CLI started without your account's connectors. The next turn starts a fresh session that loads them.`;
+  }
   const one = seen.missing.length === 1;
   const names = seen.missing.join(', ');
   const it = one ? 'it' : 'them';

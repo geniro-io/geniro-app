@@ -3437,7 +3437,11 @@ describe('AgentMcpService — account connectors a turn did not load', () => {
       turnOf(),
     );
 
-    expect(seen).toEqual({ missing: ['claude.ai Slack'], cleared: [] });
+    expect(seen).toEqual({
+      missing: ['claude.ai Slack'],
+      cleared: [],
+      connectors: ['claude.ai Slack'],
+    });
     expect(marked).toHaveBeenCalledTimes(1);
   });
 

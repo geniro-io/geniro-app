@@ -70,6 +70,7 @@ import {
   type RunListPage,
   type RunWire,
   type SendMessageImage,
+  type McpTurnLoadout,
   SINGLE_AGENT_NODE,
   type StandingHostQuestion,
 } from '../../agents/chat.types';
@@ -91,7 +92,6 @@ import { AgentEventBus } from '../../agents/services/agent-events.bus';
 import {
   type AgentMcpListedTarget,
   AgentMcpService,
-  type McpTurnLoadout,
 } from '../../agents/services/agent-mcp.service';
 import { AgentOptionsService } from '../../agents/services/agent-options.service';
 import { AgentSessionRegistry } from '../../agents/services/agent-session.registry';

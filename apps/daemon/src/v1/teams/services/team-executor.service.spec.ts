@@ -4047,6 +4047,7 @@ describe('TeamExecutorService', () => {
       realpathSync(dir),
       null,
       [figma],
+      { allowListed: false, disabled: [] },
     );
     const notes = itemDao.items.filter(
       (item) =>

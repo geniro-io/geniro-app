@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 
 import { ConfirmDialog } from './confirm-dialog';
 import { navAnnouncement, NavCount } from './nav-count';
@@ -45,6 +45,25 @@ export function BottomTabBar({
 }): React.JSX.Element {
   const current = phoneTabOf(view);
   const [leavingFor, setLeavingFor] = useState<AppView | null>(null);
+  const focusBeforeTab = useRef<Element | null>(null);
+  const focusWindowOnKeep = useRef(false);
+  useEffect(() => {
+    if (leavingFor !== null || !focusWindowOnKeep.current) {
+      return;
+    }
+    focusWindowOnKeep.current = false;
+    const before = focusBeforeTab.current;
+    const target =
+      before instanceof HTMLElement &&
+      before !== document.body &&
+      before.isConnected &&
+      before.closest('[data-slot="bottom-tab-bar"]') === null
+        ? before
+        : document.querySelector<HTMLElement>(
+            '[role="dialog"] input:not([disabled]), [role="dialog"] textarea:not([disabled]), [role="dialog"] button:not([disabled])',
+          );
+    target?.focus({ preventScroll: true });
+  }, [leavingFor]);
   const leave = (to: AppView): void => {
     closeOverlays();
     onNavigate(to);
@@ -79,6 +98,9 @@ export function BottomTabBar({
               aria-label={navAnnouncement(item.label, count, detail)}
               title={navAnnouncement(item.label, 0, detail)}
               aria-current={active ? 'page' : undefined}
+              onPointerDown={() => {
+                focusBeforeTab.current = document.activeElement;
+              }}
               onClick={() => {
                 if (overlaysHoldInput()) {
                   setLeavingFor(item.view);
@@ -113,7 +135,10 @@ export function BottomTabBar({
         confirmLabel="Leave"
         busyLabel="Leaving…"
         cancelLabel="Keep editing"
-        onCancel={() => setLeavingFor(null)}
+        onCancel={() => {
+          focusWindowOnKeep.current = true;
+          setLeavingFor(null);
+        }}
         onConfirm={() => {
           const to = leavingFor;
           setLeavingFor(null);

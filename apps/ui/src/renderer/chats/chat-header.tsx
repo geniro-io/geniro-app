@@ -387,7 +387,11 @@ function ThreadStatusPill({
       aria-label={reading.shortLabel === undefined ? undefined : reading.label}
       title={
         [
-          timeInTitle && time !== null ? `${reading.label} · ${time}` : null,
+          timeInTitle && time !== null
+            ? `${reading.label} · ${time}`
+            : reading.shortLabel === undefined
+              ? null
+              : reading.label,
           wholeThread,
         ]
           .filter((line) => line !== null)

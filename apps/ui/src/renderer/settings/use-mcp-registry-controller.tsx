@@ -686,13 +686,15 @@ export function McpRegistryOverlays({
             </p>
             {storesKeys(adding.server) ? (
               <label className="flex items-start gap-[10px]">
-                <Switch
-                  aria-label="Use the same keys"
-                  checked={overlays.addKeys}
-                  onCheckedChange={overlays.setAddKeys}
-                />
+                <span className="flex h-[20px] shrink-0 items-center">
+                  <Switch
+                    aria-label="Use the same keys"
+                    checked={overlays.addKeys}
+                    onCheckedChange={overlays.setAddKeys}
+                  />
+                </span>
                 <span className="flex min-w-0 flex-col gap-[2px]">
-                  <span className="text-[13px] font-medium">
+                  <span className="text-[13px] leading-[20px] font-medium">
                     Use the same keys
                   </span>
                   <span className="text-[12px] text-muted-foreground">

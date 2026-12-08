@@ -857,7 +857,7 @@ describe('ChatHeader — how long this thread WORKED', () => {
     ).not.toContain('Needs your decision');
   });
 
-  it('shortens the deciding word below sm and keeps the full one and its aria label from sm up', () => {
+  it('shortens the deciding word below sm and keeps the full one, its aria label and its tooltip from sm up', () => {
     const el = render(
       <ChatHeader {...baseProps} status="completed" deciding />,
     );
@@ -875,6 +875,7 @@ describe('ChatHeader — how long this thread WORKED', () => {
         ?.classList.contains('max-sm:hidden'),
     ).toBe(true);
     expect(state.getAttribute('aria-label')).toBe('Needs your decision');
+    expect(state.getAttribute('title')).toBe('Needs your decision');
   });
 
   it('leaves the status pill without the whole-thread title while not Done', () => {

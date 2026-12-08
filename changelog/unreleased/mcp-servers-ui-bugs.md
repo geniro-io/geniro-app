@@ -11,3 +11,5 @@
 
 - **MCP servers:** a server whose command does not exist on this Mac is no longer offered for the move, and one that cannot start says the command was not found instead of "Connection closed"
 - **MCP servers:** a Claude session that started without your claude.ai connectors is restarted on the next turn instead of being kept without them
+- **MCP servers:** a member's MCP window counts Geniro's servers that fail or wait for a sign-in among those that need you, shows a server that is off for every agent as off, and names its tool count once
+- **Teams:** a member's panel no longer calls servers switched off in the agent's own settings "not connected"

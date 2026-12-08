@@ -9,3 +9,7 @@
 - Text typed under one question of a multi-question card stays with that question
 - Fold arrows point down while a card is open and up while it is folded
 - The line beside an open group of tool calls is unbroken, with every row at one indent
+- A folded monitor block is the same height as the other one-line blocks in the chat, on a phone and a desktop
+- The dots in the Agents panel's recent messages sit on the centre of the line and take the agent's colour
+- The chips above the message box sit closer to it
+- On a phone, a thread's header keeps its worked time and cost whole

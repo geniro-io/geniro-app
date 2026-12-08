@@ -27,6 +27,7 @@ import type {
   McpRegistryListDto,
   McpRegistryServer,
   McpServerAddRequestDto,
+  McpServerAddToProjectRequestDto,
   McpServerApproveRequestDto,
   McpServerCopyRequestDto,
   McpServerEditRequestDto,
@@ -40,6 +41,12 @@ import type {
 
 export interface McpRegistryApiAddMcpRegistryServerRequest {
     mcpServerAddRequestDto: McpServerAddRequestDto;
+}
+
+export interface McpRegistryApiAddMcpRegistryServerToProjectRequest {
+    scope: string;
+    name: string;
+    mcpServerAddToProjectRequestDto: McpServerAddToProjectRequestDto;
 }
 
 export interface McpRegistryApiApproveMcpRegistryServerRequest {
@@ -191,6 +198,69 @@ export class McpRegistryApi extends runtime.BaseAPI {
      */
     async addMcpRegistryServer(requestParameters: McpRegistryApiAddMcpRegistryServerRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<McpRegistryServer> {
         const response = await this.addMcpRegistryServerRaw(requestParameters, initOverrides);
+        return await response.value();
+    }
+
+    /**
+     * 
+     */
+    async addMcpRegistryServerToProjectRaw(requestParameters: McpRegistryApiAddMcpRegistryServerToProjectRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<runtime.ApiResponse<McpRegistryServer>> {
+        if (requestParameters['scope'] == null) {
+            throw new runtime.RequiredError(
+                'scope',
+                'Required parameter "scope" was null or undefined when calling addMcpRegistryServerToProject().'
+            );
+        }
+
+        if (requestParameters['name'] == null) {
+            throw new runtime.RequiredError(
+                'name',
+                'Required parameter "name" was null or undefined when calling addMcpRegistryServerToProject().'
+            );
+        }
+
+        if (requestParameters['mcpServerAddToProjectRequestDto'] == null) {
+            throw new runtime.RequiredError(
+                'mcpServerAddToProjectRequestDto',
+                'Required parameter "mcpServerAddToProjectRequestDto" was null or undefined when calling addMcpRegistryServerToProject().'
+            );
+        }
+
+        const queryParameters: any = {};
+
+        const headerParameters: runtime.HTTPHeaders = {};
+
+        headerParameters['Content-Type'] = 'application/json';
+
+        if (this.configuration && this.configuration.accessToken) {
+            const token = this.configuration.accessToken;
+            const tokenString = await token("bearer", []);
+
+            if (tokenString) {
+                headerParameters["Authorization"] = `Bearer ${tokenString}`;
+            }
+        }
+
+        let urlPath = `/v1/mcp-registry/servers/{scope}/{name}/add-to-project`;
+        urlPath = urlPath.replace(`{${"scope"}}`, encodeURIComponent(String(requestParameters['scope'])));
+        urlPath = urlPath.replace(`{${"name"}}`, encodeURIComponent(String(requestParameters['name'])));
+
+        const response = await this.request({
+            path: urlPath,
+            method: 'POST',
+            headers: headerParameters,
+            query: queryParameters,
+            body: requestParameters['mcpServerAddToProjectRequestDto'],
+        }, initOverrides);
+
+        return new runtime.JSONApiResponse(response);
+    }
+
+    /**
+     * 
+     */
+    async addMcpRegistryServerToProject(requestParameters: McpRegistryApiAddMcpRegistryServerToProjectRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<McpRegistryServer> {
+        const response = await this.addMcpRegistryServerToProjectRaw(requestParameters, initOverrides);
         return await response.value();
     }
 

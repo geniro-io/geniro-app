@@ -75,6 +75,7 @@ function renderDetails(
     moveCopy: vi.fn(),
     edit: vi.fn(),
     move: vi.fn(),
+    addToProject: vi.fn(),
   };
   act(() => {
     root.render(
@@ -260,6 +261,29 @@ describe('McpServerDetails — edit and move', () => {
       ),
     );
     expect(actions.move).toHaveBeenCalledWith(server, 'p-web');
+  });
+
+  it('offers its own copy to every other project, and calls the one picked', () => {
+    const server = aRegistryServer({
+      id: 'project/p-web/notion',
+      name: 'notion',
+      scope: 'project',
+      projectId: 'p-web',
+    });
+    const actions = renderDetails(server, [], {
+      places: [
+        { id: 'p-web', name: 'acme-web' },
+        { id: 'p-api', name: 'acme-api' },
+      ],
+    });
+    press(button('Add to project…'));
+    const options = [...document.querySelectorAll('[role="option"]')].map(
+      (item) => item.textContent?.trim(),
+    );
+    expect(options).toEqual(['acme-api']);
+    press(document.querySelector('[role="option"]'));
+    expect(actions.addToProject).toHaveBeenCalledWith(server, 'p-api');
+    expect(actions.move).not.toHaveBeenCalled();
   });
 
   it('offers a project server the global list, and not its own project', () => {

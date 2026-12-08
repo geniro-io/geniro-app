@@ -78,6 +78,7 @@ function renderTile(server: McpRegistryServer): HTMLElement {
     moveCopy: vi.fn(),
     edit: vi.fn(),
     move: vi.fn(),
+    addToProject: vi.fn(),
   };
   act(() => {
     root.render(

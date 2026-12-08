@@ -12055,6 +12055,25 @@ export interface McpServerAddRequestDtoEnvValue {
 /**
  * 
  * @export
+ * @interface McpServerAddToProjectRequestDto
+ */
+export interface McpServerAddToProjectRequestDto {
+    /**
+     * The project that gets a server of its own
+     * @type {string}
+     * @memberof McpServerAddToProjectRequestDto
+     */
+    projectId: string;
+    /**
+     * Give the copy the same stored keys; a sign-in is never copied
+     * @type {boolean}
+     * @memberof McpServerAddToProjectRequestDto
+     */
+    keepKeys: boolean;
+}
+/**
+ * 
+ * @export
  * @interface McpServerApproveRequestDto
  */
 export interface McpServerApproveRequestDto {

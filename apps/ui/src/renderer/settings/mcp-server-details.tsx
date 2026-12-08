@@ -47,25 +47,20 @@ import type { McpPlace } from './use-mcp-registry-controller';
 const GLOBAL_PLACE = 'global';
 
 /** Moves the server to the global list or into a project, picked from a menu. */
-function MoveToButton({
-  server,
-  places,
-  onMove,
+/** A button whose menu picks a place for the server: where it moves, or which project gets its own. */
+function PlaceMenuButton({
+  label,
+  title,
+  items,
+  onPick,
 }: {
-  server: McpRegistryServer;
-  places: readonly McpPlace[];
-  onMove: (projectId: string | null) => void;
+  label: string;
+  title: string;
+  items: readonly { value: string; label: string }[];
+  onPick: (value: string) => void;
 }): React.JSX.Element {
   const [open, setOpen] = useState(false);
   const trigger = useRef<HTMLButtonElement>(null);
-  const items = [
-    ...(server.scope === 'global'
-      ? []
-      : [{ value: GLOBAL_PLACE, label: 'Global — every project' }]),
-    ...places
-      .filter((place) => place.id !== server.projectId)
-      .map((place) => ({ value: place.id, label: place.name })),
-  ];
   return (
     <>
       <Button
@@ -77,20 +72,20 @@ function MoveToButton({
         aria-haspopup="menu"
         aria-expanded={open}
         data-menu-trigger
-        title={`Move ${server.name} into a project, or to the global list`}
+        title={title}
         onClick={() => setOpen((held) => !held)}>
-        Move to…
+        {label}
         <ChevronDown aria-hidden="true" />
       </Button>
       <Menu
         open={open}
-        groups={[{ label: 'Move to', items }]}
+        groups={[{ label: label.replace(/…$/, ''), items: [...items] }]}
         triggerRef={trigger}
         align="start"
         side="bottom"
         onSelect={(value) => {
           setOpen(false);
-          onMove(value === GLOBAL_PLACE ? null : value);
+          onPick(value);
         }}
         onClose={() => setOpen(false)}
       />
@@ -330,6 +325,9 @@ export function McpServerDetails({
 }): React.JSX.Element {
   const [signing, setSigning] = useState(false);
   const [keying, setKeying] = useState(false);
+  const otherPlaces = (places ?? [])
+    .filter((place) => place.id !== server.projectId)
+    .map((place) => ({ value: place.id, label: place.name }));
   const [clientOpen, setClientOpen] = useState(false);
   const status = registryStatus(server);
   const need = needOf(server);
@@ -560,11 +558,27 @@ export function McpServerDetails({
           </Button>
         )}
         {places === null ? null : (
-          <MoveToButton
-            server={server}
-            places={places}
-            onMove={(projectId) => actions.move(server, projectId)}
-          />
+          <>
+            <PlaceMenuButton
+              label="Move to…"
+              title={`Move ${server.name} into a project, or to the global list`}
+              items={[
+                ...(server.scope === 'global'
+                  ? []
+                  : [{ value: GLOBAL_PLACE, label: 'Global — every project' }]),
+                ...otherPlaces,
+              ]}
+              onPick={(value) =>
+                actions.move(server, value === GLOBAL_PLACE ? null : value)
+              }
+            />
+            <PlaceMenuButton
+              label="Add to project…"
+              title={`Give a project its own ${server.name}, with its own settings and keys`}
+              items={otherPlaces}
+              onPick={(projectId) => actions.addToProject(server, projectId)}
+            />
+          </>
         )}
         {holdsKeys(server) && !keying ? (
           remote ? (

@@ -22,6 +22,7 @@ import type {
   McpMoveResult,
   McpRegistryList,
   McpRegistryServer,
+  McpSecretBundle,
   McpServerDefinition,
   McpServerFile,
   McpServerInput,
@@ -362,6 +363,56 @@ export class McpRegistryService implements OnModuleInit, OnModuleDestroy {
         ? `The global list already has ${name}. Rename or delete that one first.`
         : `That project already has its own ${name}. Rename or delete that one first.`,
     );
+    this.checkSoon(toProjectId, name);
+    return this.get(toProjectId, name);
+  }
+
+  /**
+   * Gives a project a server of its own written from this one: the same file,
+   * approved as the source is, and — only when asked — the same stored keys.
+   * A sign-in is never copied (a renewal would spend the source's token), so
+   * an OAuth server signs in there on its own.
+   */
+  async addToProject(
+    fromProjectId: string | null,
+    name: string,
+    toProjectId: string,
+    keepKeys: boolean,
+  ): Promise<McpRegistryServer> {
+    if (fromProjectId === toProjectId) {
+      throw new BadRequestException(
+        'MCP_MOVE_SAME_PLACE',
+        `${name} is already there`,
+      );
+    }
+    await this.requireProject(toProjectId);
+    const source = await this.store.files(fromProjectId).getOrThrow(name);
+    const target = this.store.files(toProjectId);
+    if ((await target.get(name)) !== null) {
+      throw new ConflictException(
+        'MCP_NAME_TAKEN',
+        `That project already has its own ${name}. Rename or delete that one first.`,
+      );
+    }
+    let secrets: McpSecretBundle['secrets'];
+    if (keepKeys) {
+      try {
+        secrets = (await this.secrets.read(mcpServerId(fromProjectId, name)))
+          ?.secrets;
+      } catch (error) {
+        throw new BadRequestException(
+          'MCP_KEYS_UNREADABLE',
+          `Nothing was added: the keys of ${name} could not be read from the Keychain (${error instanceof Error ? error.message : String(error)}).`,
+        );
+      }
+    }
+    await target.write(name, source.text, {
+      baseHash: null,
+      approve: source.state === 'approved',
+    });
+    if (secrets !== undefined) {
+      await this.secrets.write(mcpServerId(toProjectId, name), { secrets });
+    }
     this.checkSoon(toProjectId, name);
     return this.get(toProjectId, name);
   }

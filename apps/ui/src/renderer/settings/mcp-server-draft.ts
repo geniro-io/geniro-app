@@ -381,6 +381,13 @@ export function definitionJsonOf(draft: McpServerDraft): string {
   );
 }
 
+/** Whether the Keychain holds at least one of the server's keys. */
+export function storesKeys(server: McpRegistryServer): boolean {
+  const named =
+    server.secretNames.env.length + server.secretNames.headers.length;
+  return named > server.secretsMissing.length;
+}
+
 /** The JSON a server's definition as it stands, for the editor's JSON view. */
 export function serverJsonOf(server: McpRegistryServer): string {
   const definition = server.definition;

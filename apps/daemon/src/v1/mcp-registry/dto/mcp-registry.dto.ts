@@ -14,6 +14,7 @@ import {
   McpRegistryListSchema,
   McpRegistryServerSchema,
   McpServerAddRequestSchema,
+  McpServerAddToProjectRequestSchema,
   McpServerApproveRequestSchema,
   McpServerCopyRequestSchema,
   McpServerEditRequestSchema,
@@ -67,6 +68,10 @@ export class McpServerRemovedDto extends createZodDto(McpServerRemovedSchema) {}
 
 export class McpServerMoveRequestDto extends createZodDto(
   McpServerMoveRequestSchema,
+) {}
+
+export class McpServerAddToProjectRequestDto extends createZodDto(
+  McpServerAddToProjectRequestSchema,
 ) {}
 
 export class McpSignInStartDto extends createZodDto(McpSignInStartSchema) {}

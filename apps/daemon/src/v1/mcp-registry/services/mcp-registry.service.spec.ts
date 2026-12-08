@@ -870,6 +870,80 @@ describe('McpRegistryService', () => {
     );
   });
 
+  it('gives a project its own server from a global one, keys only when asked and never a sign-in', async () => {
+    const { service, store, secrets, keychain } = harness(home, [
+      { id: 'p-1', name: 'Alpha', folder: tempDir('mcp-own-a-') },
+      { id: 'p-2', name: 'Beta', folder: tempDir('mcp-own-b-') },
+    ]);
+    await service.add(null, 'notion', NOTION);
+    const before = await secrets.read('global/notion');
+    await secrets.write('global/notion', {
+      ...before,
+      tokens: {
+        accessToken: 'notion-access-0123',
+        resource: 'https://mcp.notion.com/mcp',
+      },
+    });
+
+    const own = await service.addToProject(null, 'notion', 'p-1', true);
+    const bare = await service.addToProject(null, 'notion', 'p-2', false);
+
+    expect(own).toMatchObject({
+      id: 'project/p-1/notion',
+      projectId: 'p-1',
+      approval: 'approved',
+    });
+    const globalText = readFileSync(
+      join(store.root, 'global', 'notion.mcp.yaml'),
+      'utf8',
+    );
+    expect(
+      readFileSync(
+        join(store.root, 'projects', 'p-1', 'notion.mcp.yaml'),
+        'utf8',
+      ),
+    ).toBe(globalText);
+    expect(bundleOf(keychain, 'project/p-1/notion')).toEqual({
+      secrets: {
+        env: {},
+        headers: { Authorization: 'Bearer notion-secret-0123' },
+      },
+    });
+    expect(bundleOf(keychain, 'global/notion')).toMatchObject({
+      tokens: { accessToken: 'notion-access-0123' },
+    });
+    expect(bare.id).toBe('project/p-2/notion');
+    expect(keychain.items.has('geniro.mcp|project/p-2/notion')).toBe(false);
+  });
+
+  it('refuses to give a project a server it already has, or one from its own list', async () => {
+    const { service, store } = harness(home, [
+      { id: 'p-1', name: 'Alpha', folder: tempDir('mcp-own-taken-') },
+    ]);
+    await service.add(null, 'notion', NOTION);
+    await service.add('p-1', 'notion', NOTION);
+    const ownText = readFileSync(
+      join(store.root, 'projects', 'p-1', 'notion.mcp.yaml'),
+      'utf8',
+    );
+
+    await expect(
+      service.addToProject(null, 'notion', 'p-1', true),
+    ).rejects.toThrow('That project already has its own notion.');
+    await expect(
+      service.addToProject('p-1', 'notion', 'p-1', false),
+    ).rejects.toThrow('notion is already there');
+    await expect(
+      service.addToProject(null, 'notion', 'gone', false),
+    ).rejects.toThrow('No project gone');
+    expect(
+      readFileSync(
+        join(store.root, 'projects', 'p-1', 'notion.mcp.yaml'),
+        'utf8',
+      ),
+    ).toBe(ownText);
+  });
+
   it('lists what a server defines for the editor with its secret marked, never its value', async () => {
     const { service } = harness(home, []);
     await service.add(null, 'notion', NOTION);

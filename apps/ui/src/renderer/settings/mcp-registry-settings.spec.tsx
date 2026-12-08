@@ -105,6 +105,7 @@ function makeApi() {
     setMcpRegistryServerSecrets: vi.fn(),
     editMcpRegistryServer: vi.fn(),
     moveMcpRegistryServer: vi.fn(),
+    addMcpRegistryServerToProject: vi.fn(),
   };
 }
 
@@ -770,6 +771,65 @@ describe('Server details', () => {
     expect(document.querySelector('#mcp-server-key')).not.toBeNull();
     await press(buttonIn(sheet(), 'Cancel'));
     expect(onAddRequestDone).toHaveBeenCalledTimes(1);
+  });
+
+  it('gives a project its own copy from Details, with the same keys only when ticked', async () => {
+    const VAULT = aServer({
+      id: 'global/vault',
+      name: 'vault',
+      kind: 'remote',
+      signIn: 'header_key',
+      secretNames: { env: [], headers: ['Authorization'] },
+      secretsMissing: [],
+    });
+    api.listMcpRegistryServers.mockResolvedValue(listOf(VAULT));
+    api.addMcpRegistryServerToProject.mockResolvedValue({
+      ...VAULT,
+      id: 'project/p-web/vault',
+      scope: 'project',
+      projectId: 'p-web',
+    });
+    await act(async () => {
+      root?.render(
+        <McpRegistrySettings
+          api={api}
+          client={client}
+          remote={false}
+          readProfiles={() => Promise.resolve(PROFILES)}
+          projects={{
+            listProjects: vi
+              .fn()
+              .mockResolvedValue([{ id: 'p-web', name: 'acme-web' }]),
+          }}
+        />,
+      );
+    });
+    await press(tileOf('vault').querySelector('button'));
+    await press(buttonIn(sheet(), 'Add to project…'));
+    await press(
+      [...document.querySelectorAll<HTMLElement>('[role="option"]')].find(
+        (item) => item.textContent?.includes('acme-web'),
+      ),
+    );
+
+    expect(document.body.textContent).toContain('Add vault to acme-web?');
+    const keys = [...document.querySelectorAll('button')].find((button) =>
+      button.textContent?.includes('Use the same keys'),
+    );
+    expect(keys?.getAttribute('aria-checked')).toBe('false');
+    await press(keys);
+    await press(
+      [
+        ...document.querySelectorAll<HTMLElement>('[role="dialog"] button'),
+      ].find((button) => button.textContent?.trim() === 'Add'),
+    );
+
+    expect(api.addMcpRegistryServerToProject).toHaveBeenCalledWith({
+      scope: 'global',
+      name: 'vault',
+      mcpServerAddToProjectRequestDto: { projectId: 'p-web', keepKeys: true },
+    });
+    expect(document.body.textContent).not.toContain('Add vault to acme-web?');
   });
 
   it('shows a failed server’s problem in its details', async () => {

@@ -2,7 +2,7 @@
 
 - **MCP servers:** edit a Geniro server as a form or as JSON, and move it to another project or to the global list
 
-  Every place a server is listed — the cards that need you, the ready tiles and a project's page — opens its details, where **Edit…** changes it as a form or as raw JSON and **Move to** puts it in one project or in the global list, keys and sign-in included. A stored key shows as `{"secret": true}` and stays as it is unless you type a new one; an edit waits for your review before agents get it.
+  Every place a server is listed — the cards that need you, the ready tiles and a project's page — opens its details, where **Edit…** changes it as a form or as raw JSON and **Move to** puts it in one project or in the global list, keys and sign-in included, and **Add to project** gives a project its own copy with its own settings — and, if you tick it, the same keys; a sign-in is never copied. A stored key shows as `{"secret": true}` and stays as it is unless you type a new one; an edit waits for your review before agents get it.
 
 ### Improved
 

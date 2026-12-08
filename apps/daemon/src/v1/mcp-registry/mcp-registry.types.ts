@@ -460,6 +460,17 @@ export const McpServerMoveRequestSchema = z.strictObject({
     .describe('The project it moves into; null for the global list'),
 });
 
+export const McpServerAddToProjectRequestSchema = z.strictObject({
+  projectId: z
+    .string()
+    .min(1)
+    .max(64)
+    .describe('The project that gets a server of its own'),
+  keepKeys: z
+    .boolean()
+    .describe('Give the copy the same stored keys; a sign-in is never copied'),
+});
+
 export const McpServerEnabledRequestSchema = z.strictObject({
   enabled: z.boolean(),
 });

@@ -51,6 +51,8 @@ export interface McpServerActions {
   edit: (server: McpRegistryServer) => void;
   /** Moves the server into a project, or with null to the global list. */
   move: (server: McpRegistryServer, projectId: string | null) => void;
+  /** Asks whether to give a project its own server written from this one. */
+  addToProject: (server: McpRegistryServer, projectId: string) => void;
 }
 
 const BAR: Partial<Record<StatusTone, string>> = {

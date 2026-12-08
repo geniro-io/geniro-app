@@ -131,11 +131,11 @@ describe('mcpGrantOptions', () => {
 });
 
 describe('gatewayNotesRow', () => {
-  it('names a server that did not work this turn, with no reason in the line', () => {
+  it('names a server that did not work this turn, with its reason', () => {
     const notes = [{ server: 'linear', copy: null, reason: 'not signed in' }];
 
     expect(gatewayNotesRow(notes)).toEqual({
-      message: 'Not working this turn: linear.',
+      message: 'Not working this turn: linear (not signed in).',
       severity: 'warning',
       mcpNotes: notes,
     });
@@ -148,7 +148,7 @@ describe('gatewayNotesRow', () => {
         { server: 'notion', copy: null, reason: 'key missing' },
       ])?.message,
     ).toBe(
-      'Not working this turn: linear, notion. The CLI’s own copy stays on for linear.',
+      'Not working this turn: linear (needs sign in), notion (key missing). The CLI’s own copy stays on for linear.',
     );
   });
 
@@ -162,10 +162,15 @@ describe('gatewayNotesRow', () => {
 
     const message = gatewayNotesRow(notes)?.message;
     expect(message).toBe(
-      'Not working this turn: a2-dead, a2-hang, a2-slow. The CLI’s own copy stays on for a2-dead.',
+      'Not working this turn: a2-dead (connection refused), a2-hang (no answer in 30 s), a2-slow (slow to answer). The CLI’s own copy stays on for a2-dead.',
     );
-    expect(message).not.toContain('connection refused');
     expect(gatewayNotesRow(notes)?.mcpNotes).toBe(notes);
+  });
+
+  it('names a server without a reason by its name alone', () => {
+    expect(
+      gatewayNotesRow([{ server: 'linear', copy: null, reason: '' }])?.message,
+    ).toBe('Not working this turn: linear.');
   });
 
   it('is null when no server is in a note', () => {

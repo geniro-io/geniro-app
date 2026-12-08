@@ -13738,7 +13738,7 @@ describe('ChatService — approval modes (parity M1)', () => {
       (item) => item.kind === 'system' && item.payload.includes('mcpNotes'),
     );
     expect(JSON.parse(row?.payload ?? '{}')).toEqual({
-      message: 'Not working this turn: linear.',
+      message: 'Not working this turn: linear (Not signed in).',
       severity: 'warning',
       mcpNotes: [{ server: 'linear', copy: null, reason: 'Not signed in' }],
     });

@@ -236,7 +236,10 @@ function boardOf(cards: unknown[]): unknown {
     pulses: [],
     pendingStarts: 0,
     error: null,
+    reloading: false,
     reload: vi.fn(),
+    retry: vi.fn(),
+    dismissError: vi.fn(),
   };
 }
 
@@ -2794,5 +2797,35 @@ describe('CommandCenter — the manager chat’s shelf', () => {
         group.results.length,
       ]),
     ).toEqual([['run-a', 'Thread run-a', 1]]);
+  });
+});
+
+describe('CommandCenter — the board error strip', () => {
+  it('closes on its × and reads the board again only on Retry', async () => {
+    const board = {
+      ...(boardOf([cardOf('run-a', 'p1')]) as Record<string, unknown>),
+      error: 'The daemon did not answer in time — it may still finish the request.',
+    } as {
+      reload: ReturnType<typeof vi.fn>;
+      retry: ReturnType<typeof vi.fn>;
+      dismissError: ReturnType<typeof vi.fn>;
+    };
+    fakes.board = board;
+    fakes.apis = { teams: { listTeams: () => Promise.resolve([]) } };
+    await renderPage();
+    expect(container.textContent).toContain('Could not read the board');
+
+    act(() => {
+      container
+        .querySelector<HTMLButtonElement>('[aria-label="Dismiss error"]')!
+        .click();
+    });
+    expect(board.dismissError).toHaveBeenCalledTimes(1);
+    expect(board.retry).not.toHaveBeenCalled();
+
+    act(() => {
+      buttonNamed('Retry').click();
+    });
+    expect(board.retry).toHaveBeenCalledTimes(1);
   });
 });

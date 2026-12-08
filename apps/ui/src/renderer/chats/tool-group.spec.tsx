@@ -302,11 +302,7 @@ describe('ToolGroup', () => {
     expect(rows[1]?.className).toContain('border-l-border');
   });
 
-  it('withholds a stripe where the consequence is unknown, beside one where it is not', () => {
-    // The two rows are asserted in ONE render on purpose. Alone, the absence
-    // holds just as well when the stripe is unwired from the row entirely — so
-    // it could not tell the guard from the wiring. The striped neighbour is
-    // what makes the pair say "this row got one and that row did not".
+  it('keeps every row of a mixed group on one rail at one indent', () => {
     render(
       makeGroup([
         toolItem('tool_call', {
@@ -315,16 +311,23 @@ describe('ToolGroup', () => {
           input: { command: 'ls' },
         }),
         toolItem('tool_result', { id: 't1', name: null, result: 'ok' }),
-        toolItem('tool_call', { id: 't2', name: 'mystery_tool', input: {} }),
+        toolItem('tool_call', {
+          id: 't2',
+          name: 'mcp__claude_ai_TickTick__get_task',
+          input: {},
+        }),
         toolItem('tool_result', { id: 't2', name: null, result: 'ok' }),
+        toolItem('tool_call', { id: 't3', name: 'mystery_tool', input: {} }),
+        toolItem('tool_result', { id: 't3', name: null, result: 'ok' }),
       ]),
     );
     click(container.querySelector('button[aria-expanded]'));
 
     const rows = rowButtons();
-    expect(rows).toHaveLength(2);
+    expect(rows).toHaveLength(3);
     expect(rows[0]?.className).toContain('border-l-primary/40');
-    expect(rows[1]?.className).not.toContain('border-l-2');
+    expect(rows[1]?.className).toContain('border-l-2 border-l-border');
+    expect(rows[2]?.className).toContain('border-l-2 border-l-border');
   });
 
   it('makes each tool row a place a jump lands — for its call and for its result', () => {

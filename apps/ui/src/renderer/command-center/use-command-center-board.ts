@@ -46,9 +46,15 @@ export interface CommandCenterBoardState {
   pendingStarts: number;
   generatedAt: string | null;
   error: string | null;
+  /** A whole read the user asked for is out. */
+  reloading: boolean;
   /** Messages between the manager and a thread, newest last. */
   pulses: readonly CommandCenterContactEvent[];
   reload: () => void;
+  /** A whole read the user asked for: `reloading` while it is out. */
+  retry: () => void;
+  /** Put the error away; the next failed read shows it again. */
+  dismissError: () => void;
   /** The user answered the thread's card here: show it answered until the board confirms or the daemon refuses. */
   markAnswered: (runId: string) => void;
 }
@@ -105,6 +111,7 @@ export function useCommandCenterBoard(
   const [pendingStarts, setPendingStarts] = useState(0);
   const [generatedAt, setGeneratedAt] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [reloading, setReloading] = useState(false);
   const [pulses, setPulses] = useState<CommandCenterContactEvent[]>([]);
   const generation = useRef(0);
   const stale = useRef(true);
@@ -163,15 +170,23 @@ export function useCommandCenterBoard(
     setGeneratedAt(board.generatedAt);
   };
 
-  const readWhole = useLatestCallback(() => {
+  const readWhole = useLatestCallback((asked = false) => {
     if (apis === null) {
       return;
     }
     stale.current = false;
     const mine = ++generation.current;
     const issued = ++reads.current;
+    if (asked) {
+      setReloading(true);
+    }
     void apis.commandCenter
       .readCommandCenterBoard({})
+      .finally(() => {
+        if (mine === generation.current) {
+          setReloading(false);
+        }
+      })
       .then((board) => {
         if (mine !== generation.current) {
           return;
@@ -217,6 +232,7 @@ export function useCommandCenterBoard(
           if (loadedAt === null) {
             return;
           }
+          setError(null);
           const named = new Set(runIds);
           const newer = new Set<string>();
           for (const runId of named) {
@@ -245,6 +261,14 @@ export function useCommandCenterBoard(
       readWhole();
     }
   }, [readWhole]);
+
+  const retry = useLatestCallback(() => {
+    if (active) {
+      readWhole(true);
+    }
+  }, [readWhole]);
+
+  const dismissError = useLatestCallback(() => setError(null), []);
 
   const gathered = useRef<{
     runIds: Set<string>;
@@ -342,8 +366,11 @@ export function useCommandCenterBoard(
     pendingStarts,
     generatedAt,
     error,
+    reloading,
     pulses,
     reload,
+    retry,
+    dismissError,
     markAnswered,
   };
 }

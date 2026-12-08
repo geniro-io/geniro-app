@@ -437,3 +437,81 @@ describe('useCommandCenterBoard — answers that arrive out of order', () => {
     expect(statusOf('run-1')).toBe('completed');
   });
 });
+
+describe('useCommandCenterBoard — a failed read', () => {
+  let seen: CommandCenterBoardState | null = null;
+  function Watch(props: ProbeProps): null {
+    seen = useCommandCenterBoard(props.apis, props.client, props.active);
+    return null;
+  }
+  async function show(props: ProbeProps): Promise<void> {
+    container = document.createElement('div');
+    root = createRoot(container);
+    await act(async () => {
+      root!.render(createElement(Watch, props));
+    });
+  }
+  const timedOut = () =>
+    Promise.reject(
+      new Error(
+        'daemon GET /v1/command-center/board failed (0): The daemon did not answer in time — it may still finish the request.',
+      ),
+    );
+
+  it('puts the error away on dismiss, without reading the board again', async () => {
+    const { apis, client, readCommandCenterBoard } = fakes();
+    readCommandCenterBoard.mockImplementationOnce(timedOut);
+    await show({ apis, client, active: true });
+    expect(seen!.error).not.toBeNull();
+    const reads = readCommandCenterBoard.mock.calls.length;
+
+    await act(async () => seen!.dismissError());
+
+    expect(seen!.error).toBeNull();
+    expect(readCommandCenterBoard.mock.calls.length).toBe(reads);
+  });
+
+  it('reads the whole board on Retry and says so until it answers', async () => {
+    const { apis, client, readCommandCenterBoard } = fakes();
+    readCommandCenterBoard.mockImplementationOnce(timedOut);
+    await show({ apis, client, active: true });
+    let answer!: (board: typeof BOARD) => void;
+    readCommandCenterBoard.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          answer = resolve;
+        }),
+    );
+
+    await act(async () => seen!.retry());
+    expect(seen!.reloading).toBe(true);
+    expect(readCommandCenterBoard.mock.calls.at(-1)).toEqual([{}]);
+
+    await act(async () => answer(BOARD));
+    expect(seen!.reloading).toBe(false);
+    expect(seen!.error).toBeNull();
+  });
+
+  it('takes the error down once a later read of named cards answers', async () => {
+    const { apis, client, readCommandCenterBoard, announce, reconnect } =
+      fakes();
+    await show({ apis, client, active: true });
+    readCommandCenterBoard.mockImplementationOnce(timedOut);
+    await reconnect();
+    expect(seen!.error).not.toBeNull();
+
+    await announce(['run-1']);
+
+    expect(seen!.error).toBeNull();
+  });
+
+  it('keeps a silent reload silent', async () => {
+    const { apis, client, readCommandCenterBoard } = fakes();
+    await show({ apis, client, active: true });
+    readCommandCenterBoard.mockImplementationOnce(() => new Promise(() => {}));
+
+    await act(async () => seen!.reload());
+
+    expect(seen!.reloading).toBe(false);
+  });
+});

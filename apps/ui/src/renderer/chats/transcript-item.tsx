@@ -378,7 +378,7 @@ export const TranscriptItem = memo(function TranscriptItem({
         <MessageBubble
           variant="tool"
           role={tag(`🔧 ${name}`)}
-          className={toolRowAccent(item.payload) ?? undefined}>
+          className={toolRowAccent(item.payload)}>
           {body === null ? null : <ToolBodyView body={body} />}
         </MessageBubble>
       );

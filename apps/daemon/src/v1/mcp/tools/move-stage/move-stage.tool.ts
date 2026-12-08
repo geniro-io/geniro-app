@@ -10,7 +10,11 @@ import type {
 } from '../../mcp.types';
 import { BaseMcpTool } from '../base-mcp-tool';
 import { moveStageInstructions } from './move-stage.instructions';
-import { moveStageResultText, readMoveStage } from './move-stage.reader';
+import {
+  moveStageResultText,
+  needsCurrentStage,
+  readMoveStage,
+} from './move-stage.reader';
 import { moveStageSchema } from './move-stage.schema';
 
 export class MoveStageTool extends BaseMcpTool {
@@ -43,12 +47,11 @@ export class MoveStageTool extends BaseMcpTool {
     if (!this.stages.canUse(runId, memberId)) {
       return this.text('Not moved: this run has no stages you can move.', true);
     }
-    const named = typeof args.stage === 'string' && args.stage.trim() !== '';
     const request = readMoveStage(
       args,
-      named
-        ? null
-        : ((await this.stages.current(runId))?.progress.current ?? null),
+      needsCurrentStage(args)
+        ? ((await this.stages.current(runId))?.progress.current ?? null)
+        : null,
     );
     if ('error' in request) {
       return this.invalidArgs(request.error);

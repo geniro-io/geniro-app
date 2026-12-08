@@ -80,6 +80,39 @@ describe('api catalog', () => {
     ]);
   });
 
+  it('names the entry keys of a list of objects a function takes, required or not', () => {
+    const goals: McpToolListing = {
+      name: 'goals',
+      description: 'Record the goals.',
+      inputSchema: {
+        type: 'object',
+        properties: {
+          action: { type: 'string' },
+          goals: {
+            type: 'array',
+            items: withSynonymProperties(
+              {
+                type: 'object',
+                properties: {
+                  text: { type: 'string', description: 'The goal.' },
+                  source: { type: 'string' },
+                },
+                required: ['text', 'source'],
+              },
+              { title: 'text' },
+            ),
+          },
+          tags: { type: 'array', items: { type: 'string' } },
+        },
+        required: ['action'],
+      },
+    };
+    const functions = offeredFunctions([tool([goals])], context);
+    expect(apiIndex(functions)).toBe(
+      'geniro.goals({action, goals?: [{text, source}]}) — Record the goals.',
+    );
+  });
+
   it('describes a function by its input type, what it resolves with and the whole description', () => {
     const functions = offeredFunctions([tool([listTasks])], context);
     const fn = functions.get('list_tasks');

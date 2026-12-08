@@ -113,6 +113,15 @@ describe('validateCallAgentArgs', () => {
     ).toBe('Ship it now');
   });
 
+  it('refuses a message with no text when no title is sent, naming the message', () => {
+    expect(
+      refusalOf({ agent: 'helper', message: ' \n  ' }).split('\n'),
+    ).toEqual([
+      LEAD,
+      "'message' must hold text — with no 'title', its first line is the call's title",
+    ]);
+  });
+
   it('still refuses an empty message even with no title', () => {
     expect(refusalOf({ agent: 'helper', message: '' }).split('\n')).toEqual([
       LEAD,

@@ -138,7 +138,9 @@ function checkCallAgentArgs(
   const sent = typeof args.title === 'string' ? args.title.trim() : '';
   const title = sent.length > 0 ? sent : titleFromMessage(args.message);
   if (title.length === 0) {
-    return invalidArgsEnvelope("'title' must be a non-empty string");
+    return invalidArgsEnvelope(
+      "'message' must hold text — with no 'title', its first line is the call's title",
+    );
   }
   if (UNREADABLE_TITLE_CHARACTERS.test(title)) {
     return invalidArgsEnvelope(

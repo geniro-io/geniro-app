@@ -43,26 +43,50 @@ export function firstSentence(description: string): string {
     : sentence;
 }
 
-/**
- * How a function's index line names its input: the keys it cannot do without,
- * a key a synonym may stand in for included, or `input`.
- */
-function indexInput(inputSchema: Record<string, unknown>): string {
-  const listed = new Set(
-    Array.isArray(inputSchema.required) ? inputSchema.required : [],
-  );
-  const properties = (inputSchema.properties ?? {}) as Record<
+/** The keys a schema cannot do without, a key a synonym may stand in for included. */
+function requiredKeys(schema: Record<string, unknown>): string[] {
+  const listed = new Set(Array.isArray(schema.required) ? schema.required : []);
+  const properties = (schema.properties ?? {}) as Record<
     string,
     { description?: unknown }
   >;
-  const required = Object.entries(properties)
+  return Object.entries(properties)
     .filter(
       ([key, property]) =>
         listed.has(key) ||
         String(property.description ?? '').includes(REQUIRED_WITH_SYNONYM),
     )
     .map(([key]) => key);
-  return required.length === 0 ? 'input' : `{${required.join(', ')}}`;
+}
+
+/** A list of objects as `[{its required keys}]`, or null for anything else. */
+function entryShape(property: unknown): string | null {
+  const items =
+    typeof property === 'object' && property !== null
+      ? (property as { type?: unknown; items?: unknown }).items
+      : undefined;
+  if (typeof items !== 'object' || items === null) {
+    return null;
+  }
+  const keys = requiredKeys(items as Record<string, unknown>);
+  return keys.length === 0 ? null : `[{${keys.join(', ')}}]`;
+}
+
+/**
+ * How a function's index line names its input: the keys it cannot do
+ * without, and the entry keys of each list of objects it takes — or `input`.
+ */
+function indexInput(inputSchema: Record<string, unknown>): string {
+  const properties = (inputSchema.properties ?? {}) as Record<string, unknown>;
+  const required = requiredKeys(inputSchema);
+  const parts = Object.entries(properties).flatMap(([key, property]) => {
+    const shape = entryShape(property);
+    if (required.includes(key)) {
+      return [shape === null ? key : `${key}: ${shape}`];
+    }
+    return shape === null ? [] : [`${key}?: ${shape}`];
+  });
+  return parts.length === 0 ? 'input' : `{${parts.join(', ')}}`;
 }
 
 /** One line per function, as `execute`'s description lists them. */

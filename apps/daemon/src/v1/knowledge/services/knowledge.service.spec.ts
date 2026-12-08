@@ -14,6 +14,7 @@ import {
   KNOWLEDGE_INDEX_MAX_BYTES,
   KNOWLEDGE_REVISIONS_KEPT,
   KNOWLEDGE_TITLE_MAX_CHARS,
+  KNOWLEDGE_WHEN_MAX_CHARS,
   type KnowledgeActor,
   type KnowledgeChangedEvent,
   type KnowledgeItemWrite,
@@ -836,6 +837,19 @@ describe('KnowledgeService', () => {
         expect(hidden.kind === 'refused' && hidden.reason).toContain(reason);
       },
     );
+
+    it('names the length of a when-to-read line over the limit', async () => {
+      const length = KNOWLEDGE_WHEN_MAX_CHARS + 3;
+      const refused = await service.create(
+        doc({ whenToRead: 'x'.repeat(length) }),
+      );
+      expect(refused).toMatchObject({
+        kind: 'refused',
+        reason: expect.stringContaining(
+          `is ${length} characters, 3 over the ${KNOWLEDGE_WHEN_MAX_CHARS} limit`,
+        ),
+      });
+    });
 
     it('names the length of a title over the limit', async () => {
       const length = KNOWLEDGE_TITLE_MAX_CHARS + 1;

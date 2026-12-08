@@ -571,6 +571,7 @@ function stageService(
   move: StageService['move'] = async () => {
     throw new Error('not called');
   },
+  current: StageService['current'] = async () => null,
 ): StageService {
   return {
     canUse: (runId: string, memberId: string) =>
@@ -578,6 +579,7 @@ function stageService(
       staged.runId === runId &&
       staged.memberId === memberId,
     move,
+    current,
   } as unknown as StageService;
 }
 
@@ -1444,8 +1446,10 @@ describe('McpServerService', () => {
   });
 
   it('brings a whole-number timeout_ms outside the window into it, saying so in the answer', async () => {
+    const calls = broker();
+    const awaited = vi.spyOn(calls, 'awaitAgent');
     const { json } = await post(
-      service(),
+      service(calls),
       'run-1',
       'orch',
       rpc('tools/call', {
@@ -1458,6 +1462,12 @@ describe('McpServerService', () => {
     expect(text).not.toContain('INVALID_ARGS');
     expect(text).toContain(
       `timeout_ms ${MAX_AWAIT_TIMEOUT_MS + 1} is past the ${MAX_AWAIT_TIMEOUT_MS} limit`,
+    );
+    expect(awaited).toHaveBeenCalledWith(
+      'run-1',
+      expect.anything(),
+      { call_id: 'call-1', timeout_ms: MAX_AWAIT_TIMEOUT_MS },
+      expect.anything(),
     );
   });
 
@@ -4670,6 +4680,54 @@ describe('McpServerService — what the descriptions tell a model', () => {
         text: 'built',
       }),
     ]);
+  });
+
+  it('moves the current stage when a complete or skip names none, asking for it only then', async () => {
+    const requests: unknown[] = [];
+    const asked: string[] = [];
+    const stages = stageService(
+      { runId: 'run-1', memberId: 'agent' },
+      async (_runId, request) => {
+        requests.push(request);
+        return { ok: false, code: 'NEXT_REQUIRED', message: 'name one' };
+      },
+      async (runId) => {
+        asked.push(runId);
+        return {
+          stages: [],
+          progress: {
+            rev: 1,
+            current: 'build',
+            position: { index: 0, total: 1 },
+            stages: [],
+          },
+        };
+      },
+    );
+    const args: Parameters<typeof service> = [];
+    args[22] = stages;
+    const subject = service(...args);
+    const move = (moveArgs: Record<string, unknown>) =>
+      post(
+        subject,
+        'run-1',
+        'agent',
+        rpc('tools/call', { name: HOST_MOVE_STAGE_TOOL, arguments: moveArgs }),
+      );
+
+    await move({ action: 'complete', summary: 'built' });
+    await move({ action: 'skip', stage: '  ', text: 'n/a' });
+    expect(asked).toEqual(['run-1', 'run-1']);
+    await move({ action: 'complete', stage: 'fix', text: 'done' });
+    expect(asked).toHaveLength(2);
+    const { json } = await move({ action: 'complete', stage: 3, text: 'x' });
+
+    expect(requests).toEqual([
+      expect.objectContaining({ action: 'complete', stage: 'build' }),
+      expect.objectContaining({ action: 'skip', stage: 'build' }),
+      expect.objectContaining({ action: 'complete', stage: 'fix' }),
+    ]);
+    expect((json().result as { isError: boolean }).isError).toBe(true);
   });
 
   it('answers a move with the stage to work on next, and a refusal with its fix', async () => {

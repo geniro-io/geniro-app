@@ -1456,10 +1456,8 @@ describe('ChatHeader — the phone header’s waiting count and status line', ()
 
     expect(line.classList.contains('overflow-hidden')).toBe(false);
     expect(label.classList.contains('truncate')).toBe(true);
-    expect(
-      line
-        .querySelector('[data-slot="thread-metrics"]')
-        ?.classList.contains('truncate'),
-    ).toBe(true);
+    const readout = line.querySelector('[data-slot="thread-metrics"]');
+    expect(readout?.classList.contains('shrink-0')).toBe(true);
+    expect(readout?.classList.contains('truncate')).toBe(false);
   });
 });

@@ -57,7 +57,7 @@ export function SaveState({
       data-slot="save-state"
       data-state={state}
       aria-live="polite"
-      className="inline-grid min-w-0 shrink grid-cols-[minmax(0,auto)] items-center">
+      className="inline-grid min-w-0 shrink-0 max-sm:shrink grid-cols-[minmax(0,auto)] items-center">
       <Cell active={state === 'saved'} tone="hint">
         <Check aria-hidden="true" className="size-[12px] shrink-0" />
         Saved
@@ -103,7 +103,9 @@ export function SaveState({
       {state === 'changed-elsewhere' ? (
         <Cell active tone="attention">
           <TriangleAlert aria-hidden="true" className="size-[12px] shrink-0" />
-          <span className="min-w-0 truncate">{elsewhereLabel}</span>
+          <span title={elsewhereLabel} className="min-w-0 truncate">
+            {elsewhereLabel}
+          </span>
           <Button
             type="button"
             variant="secondary"

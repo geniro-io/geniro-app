@@ -253,6 +253,33 @@ describe('BottomTabBar — typed input in an open window', () => {
     }
   });
 
+  it('gives focus back into the window on Keep editing, to where it was before the tab press', () => {
+    const unregister = registerOverlayCloser(vi.fn(), () => true);
+    const field = document.createElement('input');
+    document.body.appendChild(field);
+    try {
+      const el = render('scheduled');
+      field.focus();
+      const tab = tabNamed(el, 'Chats');
+      tab.dispatchEvent(new Event('pointerdown', { bubbles: true }));
+      tab.focus();
+      act(() => {
+        tab.click();
+      });
+
+      act(() => {
+        [...document.querySelectorAll<HTMLButtonElement>('button')]
+          .find((candidate) => candidate.textContent === 'Keep editing')!
+          .click();
+      });
+
+      expect(document.activeElement).toBe(field);
+    } finally {
+      unregister();
+      field.remove();
+    }
+  });
+
   it('closes the window and goes to the tab on Leave', () => {
     const close = vi.fn();
     const onNavigate = vi.fn();

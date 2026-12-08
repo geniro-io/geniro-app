@@ -48,9 +48,6 @@ export function ContextMenu({
   className?: string;
 }): React.JSX.Element | null {
   const anchorRef = React.useRef<HTMLSpanElement | null>(null);
-  if (point === null) {
-    return null;
-  }
   return (
     <>
       {/*
@@ -64,18 +61,21 @@ export function ContextMenu({
         below the anchor's box, so a zero-height one would sit flush against the
         pointer and a large one would push it away from where the user clicked.
       */}
-      <span
-        ref={anchorRef}
-        aria-hidden="true"
-        data-slot="context-menu-anchor"
-        className="pointer-events-none fixed size-px"
-        style={{
-          left: point.x / (point.zoom ?? 1),
-          top: point.y / (point.zoom ?? 1),
-        }}
-      />
+      {/* Kept mounted while closed: unmounting it would run its focus return while the panel still holds focus, and the focus would be lost. */}
+      {point === null ? null : (
+        <span
+          ref={anchorRef}
+          aria-hidden="true"
+          data-slot="context-menu-anchor"
+          className="pointer-events-none fixed size-px"
+          style={{
+            left: point.x / (point.zoom ?? 1),
+            top: point.y / (point.zoom ?? 1),
+          }}
+        />
+      )}
       <Menu
-        open
+        open={point !== null}
         groups={groups}
         anchor="viewport"
         triggerRef={anchorRef}
@@ -118,6 +118,9 @@ export function useContextMenu(): {
     });
   }, []);
   const openBelow = useLatestCallback((trigger: Element): void => {
+    if (trigger instanceof HTMLElement) {
+      trigger.focus({ preventScroll: true });
+    }
     const rect = trigger.getBoundingClientRect();
     setPoint({ x: rect.left, y: rect.bottom, zoom: cssZoomOf(trigger) });
   }, []);

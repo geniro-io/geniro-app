@@ -122,6 +122,8 @@ import { currentRunSettings } from '../run-settings';
 import { followTail } from '../scroll-to-bottom';
 import type { SettingsSection } from '../settings/Settings';
 import { useLineSnapshots } from '../stats/use-line-snapshots';
+import { memberRegistryOf } from '../teams/node-mcp-switches';
+import { useMemberRegistryServers } from '../teams/use-node-mcp';
 import type { AgentTerminal } from '../terminal/use-terminal-tabs';
 import { useSharedCapabilities } from '../use-capabilities';
 import { useCliLogin } from '../use-cli-login';
@@ -585,8 +587,6 @@ import { WhoChip } from './who-chip';
 import { type WorkingAgentRow, workingAgentRows } from './working-agents';
 import { WorkingAgentsChip } from './working-agents-chip';
 import { WorkingThreadsCorner } from './working-threads-card';
-import { memberRegistryOf } from '../teams/node-mcp-switches';
-import { useMemberRegistryServers } from '../teams/use-node-mcp';
 
 /**
  * A follow-up typed while the agent was still working. It carries its images

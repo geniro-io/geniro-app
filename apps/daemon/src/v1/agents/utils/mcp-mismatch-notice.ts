@@ -14,7 +14,9 @@ export function mcpMismatchNotice(seen: McpTurnMismatch): string | null {
   const connectors = seen.connectors ?? [];
   const others = seen.missing.filter((name) => !connectors.includes(name));
   const parts = [
-    others.length === 0 ? null : signInSentence(others, seen.cleared.length > 0),
+    others.length === 0
+      ? null
+      : signInSentence(others, seen.cleared.length > 0),
     connectors.length === 0 ? null : connectorSentence(connectors),
   ].filter((part): part is string => part !== null);
   return parts.length === 0 ? null : parts.join(' ');

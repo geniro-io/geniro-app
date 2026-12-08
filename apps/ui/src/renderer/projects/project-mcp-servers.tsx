@@ -13,14 +13,13 @@ import { Row, RowText } from '../components/ui/row';
 import { Switch } from '../components/ui/switch';
 import { Tag } from '../components/ui/tag';
 import { cn } from '../components/ui/utils';
-import { useCoalescedRead } from '../components/use-coalesced-read';
 import { useLatestCallback } from '../components/use-latest-callback';
 import { describeDaemonError } from '../daemon-api';
 import type { DaemonClient } from '../daemon-client';
 import { isRemoteRuntime } from '../remote/remote-session';
 import {
-  type McpRegistryPageClient,
   McpRegistryOverlays,
+  type McpRegistryPageClient,
   useMcpRegistryController,
 } from '../settings/use-mcp-registry-controller';
 
@@ -207,7 +206,10 @@ function ProjectServerRow({
         .filter((part) => part !== '')
         .join(' · ');
   return (
-    <li data-slot="project-mcp-row" data-mcp-server={server.name} data-scope={server.scope}>
+    <li
+      data-slot="project-mcp-row"
+      data-mcp-server={server.name}
+      data-scope={server.scope}>
       <Row gap={3} className="min-h-row px-[14px] py-[10px]">
         <button
           type="button"
@@ -235,7 +237,11 @@ function ProjectServerRow({
             )}
           </span>
         </button>
-        <StatusDot tone={status.tone} word={status.word} className="shrink-0 max-sm:hidden" />
+        <StatusDot
+          tone={status.tone}
+          word={status.word}
+          className="shrink-0 max-sm:hidden"
+        />
         {shared ? (
           <Switch
             aria-label={`Use ${server.name} in this project`}

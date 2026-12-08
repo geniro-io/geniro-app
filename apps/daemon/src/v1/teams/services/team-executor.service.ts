@@ -62,6 +62,7 @@ import {
   type HostRowWire,
   type HostWakeOpener,
   type ItemWire,
+  type McpTurnLoadout,
   type PersistedResetWake,
   type RestartContinuation,
   type RestartContinuationCall,
@@ -70,7 +71,6 @@ import {
   type RunListPage,
   type RunWire,
   type SendMessageImage,
-  type McpTurnLoadout,
   SINGLE_AGENT_NODE,
   type StandingHostQuestion,
 } from '../../agents/chat.types';

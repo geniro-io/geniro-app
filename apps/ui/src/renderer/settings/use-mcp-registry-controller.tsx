@@ -110,7 +110,6 @@ export function useMcpRegistryController({
   const [error, setError] = useState<string | null>(null);
   const [redirectUri, setRedirectUri] = useState<string | null>(null);
   const [projectDisabled, setProjectDisabled] = useState<readonly string[]>([]);
-  const [adding, setAdding] = useState(false);
   const [detailsId, setDetailsId] = useState<string | null>(null);
   const [reviewing, setReviewing] = useState<McpRegistryServer | null>(null);
   const [deleting, setDeleting] = useState<McpRegistryServer | null>(null);

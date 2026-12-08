@@ -19,8 +19,8 @@ import type { McpAddInitial } from './mcp-server-draft';
 import { needOf } from './mcp-server-needs';
 import { McpAddTile, McpReadyTile } from './mcp-server-tile';
 import {
-  type McpRegistryPageClient,
   McpRegistryOverlays,
+  type McpRegistryPageClient,
   useMcpRegistryController,
 } from './use-mcp-registry-controller';
 

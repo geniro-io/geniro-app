@@ -388,7 +388,10 @@ function RowAction({
         disabled={signingIn}
         onClick={() => onSignIn(server.name)}>
         {signingIn ? (
-          <Loader2 aria-hidden="true" className="size-[12px] shrink-0 animate-spin" />
+          <Loader2
+            aria-hidden="true"
+            className="size-[12px] shrink-0 animate-spin"
+          />
         ) : (
           <LogIn aria-hidden="true" className="size-[12px] shrink-0" />
         )}
@@ -433,7 +436,8 @@ function McpRow(props: RowProps): React.JSX.Element {
   const [open, setOpen] = useState(false);
   const source = sourceOf(server);
   const off = state.bucket === 'off';
-  const failure = server.status === 'failed' && server.detail ? server.detail : null;
+  const failure =
+    server.status === 'failed' && server.detail ? server.detail : null;
   return (
     <li
       data-slot="mcp-row"
@@ -466,7 +470,11 @@ function McpRow(props: RowProps): React.JSX.Element {
             <Tag
               data-slot="mcp-server-source"
               className="hidden sm:inline-flex"
-              title={server.shadowsUser ? 'This folder’s own ' + server.name + ' replaces yours here' : undefined}>
+              title={
+                server.shadowsUser
+                  ? 'This folder’s own ' + server.name + ' replaces yours here'
+                  : undefined
+              }>
               {source}
             </Tag>
           )}
@@ -483,7 +491,9 @@ function McpRow(props: RowProps): React.JSX.Element {
             data-slot="mcp-row-state"
             className={cn(
               'shrink-0 text-[11px]',
-              state.tone === 'warn' ? 'text-attention' : 'text-muted-foreground',
+              state.tone === 'warn'
+                ? 'text-attention'
+                : 'text-muted-foreground',
             )}>
             {state.word}
           </span>
@@ -501,8 +511,12 @@ function McpRow(props: RowProps): React.JSX.Element {
           data-slot="mcp-copy-note"
           className="truncate px-[6px] pb-[4px] pl-[26px] text-[11px] text-muted-foreground">
           {copy.on
-            ? 'Geniro’s ' + copy.server.name + ' is on too, so agents get it twice'
-            : 'Off on Geniro’s turns: Geniro’s ' + copy.server.name + ' runs instead'}
+            ? 'Geniro’s ' +
+              copy.server.name +
+              ' is on too, so agents get it twice'
+            : 'Off on Geniro’s turns: Geniro’s ' +
+              copy.server.name +
+              ' runs instead'}
         </span>
       )}
       {open ? (
@@ -511,15 +525,21 @@ function McpRow(props: RowProps): React.JSX.Element {
           className="flex flex-col gap-[6px] px-[6px] pb-[8px] pl-[26px]">
           <dl className="m-0 flex flex-col">
             {server.target ? (
-              <Fact label={server.transport === 'stdio' ? 'Runs' : 'Address'} mono>
+              <Fact
+                label={server.transport === 'stdio' ? 'Runs' : 'Address'}
+                mono>
                 {server.target}
               </Fact>
             ) : null}
-            {server.transport ? <Fact label="Transport">{server.transport}</Fact> : null}
+            {server.transport ? (
+              <Fact label="Transport">{server.transport}</Fact>
+            ) : null}
             {source === null ? null : (
               <Fact label="From">
                 {server.shadowsUser
-                  ? 'This folder — its own ' + server.name + ' replaces yours here'
+                  ? 'This folder — its own ' +
+                    server.name +
+                    ' replaces yours here'
                   : source}
               </Fact>
             )}
@@ -538,8 +558,12 @@ function McpRow(props: RowProps): React.JSX.Element {
             <span className="flex min-w-0 flex-wrap items-center gap-[8px] text-[11.5px] text-muted-foreground">
               <span data-slot="mcp-copy-note">
                 {copy.on
-                  ? 'Geniro’s ' + copy.server.name + ' is on too, so agents get it twice. Switch this copy off.'
-                  : 'Geniro switches this copy off on its turns: Geniro’s ' + copy.server.name + ' runs instead.'}
+                  ? 'Geniro’s ' +
+                    copy.server.name +
+                    ' is on too, so agents get it twice. Switch this copy off.'
+                  : 'Geniro switches this copy off on its turns: Geniro’s ' +
+                    copy.server.name +
+                    ' runs instead.'}
               </span>
               {onUnlinkCopy === undefined || !isHandLinked(copy) ? null : (
                 <Button
@@ -547,7 +571,12 @@ function McpRow(props: RowProps): React.JSX.Element {
                   variant="ghost"
                   size="sm"
                   className="px-[6px] text-[11px]"
-                  title={'Forget the link between ' + copy.server.name + ' and ' + copy.copy.name}
+                  title={
+                    'Forget the link between ' +
+                    copy.server.name +
+                    ' and ' +
+                    copy.copy.name
+                  }
                   onClick={() => onUnlinkCopy(copy)}>
                   Not this server
                 </Button>
@@ -556,7 +585,8 @@ function McpRow(props: RowProps): React.JSX.Element {
           )}
           <span className="flex flex-wrap items-center gap-[6px]">
             {sameAs === undefined ? null : <SameAsGeniro {...sameAs} />}
-            {onRetry !== undefined && (state.word === 'failed' || state.word === 'slow to answer') ? (
+            {onRetry !== undefined &&
+            (state.word === 'failed' || state.word === 'slow to answer') ? (
               <Button
                 type="button"
                 variant="outline"
@@ -590,11 +620,16 @@ function RowGroup({
     return null;
   }
   return (
-    <section className="flex flex-col gap-[2px]" data-slot="mcp-group" data-group={title}>
+    <section
+      className="flex flex-col gap-[2px]"
+      data-slot="mcp-group"
+      data-group={title}>
       <span className="flex items-center gap-[6px] px-[6px] pt-[6px] text-[11px] font-medium text-muted-foreground">
         {title}
         <span className="tabular-nums text-hint">{count}</span>
-        {help === undefined ? null : <HelpHint subject={title}>{help}</HelpHint>}
+        {help === undefined ? null : (
+          <HelpHint subject={title}>{help}</HelpHint>
+        )}
       </span>
       <ul className="m-0 flex list-none flex-col p-0">{children}</ul>
     </section>
@@ -620,7 +655,10 @@ function FoldedGroup({
     return null;
   }
   return (
-    <section className="flex flex-col border-t border-border/60 pt-[4px]" data-slot="mcp-group" data-group={title}>
+    <section
+      className="flex flex-col border-t border-border/60 pt-[4px]"
+      data-slot="mcp-group"
+      data-group={title}>
       <button
         type="button"
         aria-expanded={open}
@@ -671,7 +709,11 @@ function GeniroRow({
       className="flex min-h-[28px] min-w-0 items-center gap-[8px] rounded-md px-[6px] py-[4px] text-[12px] transition-colors duration-fast ease-standard is-hover:bg-accent/40">
       <McpServerIcon name={server.name} size={20} />
       <span className="flex min-w-0 flex-1 flex-col">
-        <span className={cn('truncate', !switchedOn && 'text-muted-foreground line-through')}>
+        <span
+          className={cn(
+            'truncate',
+            !switchedOn && 'text-muted-foreground line-through',
+          )}>
           {server.name}
         </span>
         {replaces.length === 0 ? null : (
@@ -714,13 +756,19 @@ function GatewayRow({ server }: { server: AgentMcpServer }): React.JSX.Element {
           {toolsWord(server.toolCount)}
         </span>
       ) : null}
-      <StatusDot tone={state.tone} word={state.word ?? 'Ready'} className="shrink-0" />
+      <StatusDot
+        tone={state.tone}
+        word={state.word ?? 'Ready'}
+        className="shrink-0"
+      />
     </li>
   );
 }
 
 /** The ids of the rows still connecting longer than {@link SLOW_TO_ANSWER_MS}, timed from when each first showed connecting. */
-function useSlowRows(servers: readonly AgentMcpServer[] | undefined): ReadonlySet<string> {
+function useSlowRows(
+  servers: readonly AgentMcpServer[] | undefined,
+): ReadonlySet<string> {
   const since = useRef(new Map<string, number>());
   const [slow, setSlow] = useState<ReadonlySet<string>>(new Set());
   const connecting = (servers ?? [])
@@ -745,7 +793,9 @@ function useSlowRows(servers: readonly AgentMcpServer[] | undefined): ReadonlySe
       const at = Date.now();
       setSlow(
         new Set(
-          names.filter((name) => at - (since.current.get(name) ?? at) >= SLOW_TO_ANSWER_MS),
+          names.filter(
+            (name) => at - (since.current.get(name) ?? at) >= SLOW_TO_ANSWER_MS,
+          ),
         ),
       );
     };
@@ -753,7 +803,9 @@ function useSlowRows(servers: readonly AgentMcpServer[] | undefined): ReadonlySe
     if (names.length === 0) {
       return;
     }
-    const earliest = Math.min(...names.map((name) => since.current.get(name) ?? now));
+    const earliest = Math.min(
+      ...names.map((name) => since.current.get(name) ?? now),
+    );
     const wait = Math.max(0, earliest + SLOW_TO_ANSWER_MS - now);
     const timer = setTimeout(judge, wait);
     return () => clearTimeout(timer);
@@ -817,13 +869,21 @@ export function McpSection({
   const search = useSearchQuery(query, setQuery);
   const all = listing?.servers;
   const slow = useSlowRows(all);
-  const gateway = (all ?? []).filter((server) => server.name.startsWith(GATEWAY_SERVER_PREFIX));
+  const gateway = (all ?? []).filter((server) =>
+    server.name.startsWith(GATEWAY_SERVER_PREFIX),
+  );
   const servers = (all ?? [])
     .filter((server) => !server.name.startsWith(GATEWAY_SERVER_PREFIX))
-    .sort((a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: 'base' }));
+    .sort((a, b) =>
+      a.name.localeCompare(b.name, undefined, { sensitivity: 'base' }),
+    );
   const views = servers.map((server) => {
     const copy = registry?.copies?.get(server.name);
-    return { server, copy, state: rowStateOf(server, copy, slow.has(server.name)) };
+    return {
+      server,
+      copy,
+      state: rowStateOf(server, copy, slow.has(server.name)),
+    };
   });
   const counts: Record<Bucket, number> = { needs: 0, working: 0, off: 0 };
   for (const view of views) {
@@ -834,17 +894,30 @@ export function McpSection({
   const shown = views.filter(
     (view) =>
       (!searchable || filter === 'all' || view.state.bucket === filter) &&
-      (!searchable || needle === '' || view.server.name.toLowerCase().includes(needle)),
+      (!searchable ||
+        needle === '' ||
+        view.server.name.toLowerCase().includes(needle)),
   );
   const tools = views
-    .filter((view) => view.state.bucket !== 'off' && typeof view.server.toolCount === 'number')
+    .filter(
+      (view) =>
+        view.state.bucket !== 'off' &&
+        typeof view.server.toolCount === 'number',
+    )
     .reduce((sum, view) => sum + (view.server.toolCount ?? 0), 0);
   const geniroTools = (registry?.servers ?? [])
-    .filter((server) => server.status === 'ready' && !registry?.disabled?.includes(server.id))
+    .filter(
+      (server) =>
+        server.status === 'ready' && !registry?.disabled?.includes(server.id),
+    )
     .reduce((sum, server) => sum + (server.toolCount ?? 0), 0);
-  const knowsTools = views.some((view) => typeof view.server.toolCount === 'number');
-  const pluginServers = listing?.plugins.flatMap((plugin) => plugin.servers) ?? [];
-  const loginRow = loginPanel !== undefined && loginServer !== null ? loginServer : null;
+  const knowsTools = views.some(
+    (view) => typeof view.server.toolCount === 'number',
+  );
+  const pluginServers =
+    listing?.plugins.flatMap((plugin) => plugin.servers) ?? [];
+  const loginRow =
+    loginPanel !== undefined && loginServer !== null ? loginServer : null;
   const row = (view: (typeof views)[number]): React.JSX.Element => (
     <Fragment key={view.server.name}>
       <McpRow
@@ -874,14 +947,26 @@ export function McpSection({
   ];
   const filters: readonly QuickFilter<Filter>[] = [
     { id: 'all', label: 'All', count: servers.length },
-    { id: 'needs', label: 'Need you', count: counts.needs, attention: counts.needs > 0 },
+    {
+      id: 'needs',
+      label: 'Need you',
+      count: counts.needs,
+      attention: counts.needs > 0,
+    },
     { id: 'working', label: 'Working', count: counts.working },
     { id: 'off', label: 'Off', count: counts.off },
   ];
-  const geniroIds = new Set(registry?.servers.map((server) => server.name) ?? []);
+  const geniroIds = new Set(
+    registry?.servers.map((server) => server.name) ?? [],
+  );
   const replacedOf = (name: string): string[] =>
     [...(registry?.copies?.entries() ?? [])]
-      .filter(([cliName, copy]) => copy.server.name === name && !copy.on && servers.some((server) => server.name === cliName))
+      .filter(
+        ([cliName, copy]) =>
+          copy.server.name === name &&
+          !copy.on &&
+          servers.some((server) => server.name === cliName),
+      )
       .map(([cliName]) => cliName);
   const loneGateway = gateway.filter(
     (server) => !geniroIds.has(server.name.slice(GATEWAY_SERVER_PREFIX.length)),
@@ -889,7 +974,10 @@ export function McpSection({
   return (
     <div
       data-slot="mcp-section"
-      className={cn('flex flex-col gap-[4px] border-t border-border px-[10px] py-[6px]', className)}>
+      className={cn(
+        'flex flex-col gap-[4px] border-t border-border px-[10px] py-[6px]',
+        className,
+      )}>
       <span className="flex items-center gap-[6px] text-[12px] text-muted-foreground">
         <Plug aria-hidden="true" className="size-[12px] shrink-0" />
         <span className="font-medium">MCP</span>
@@ -931,14 +1019,24 @@ export function McpSection({
               title="Reconnect — re-dial each server and re-check its health"
               disabled={loading}
               onClick={onRefresh}>
-              <RefreshCw className={cn('size-[12px] shrink-0', loading && 'animate-spin')} />
+              <RefreshCw
+                className={cn(
+                  'size-[12px] shrink-0',
+                  loading && 'animate-spin',
+                )}
+              />
             </Button>
           ) : null}
         </span>
       </span>
-      {hint ? <span className="text-[12px] text-muted-foreground">{hint}</span> : null}
+      {hint ? (
+        <span className="text-[12px] text-muted-foreground">{hint}</span>
+      ) : null}
       {listing && listing.unavailableReason !== null ? (
-        <FoldedReason className="text-muted-foreground" detail={listing.unavailableReason} />
+        <FoldedReason
+          className="text-muted-foreground"
+          detail={listing.unavailableReason}
+        />
       ) : all === undefined ? (
         <span className="text-[12px] text-muted-foreground">
           {loading ? FIRST_READ_LABEL : 'Not checked'}
@@ -956,7 +1054,11 @@ export function McpSection({
               {summary
                 .filter((part) => part.count > 0)
                 .map((part) => (
-                  <StatusDot key={part.word} tone={part.tone} word={part.count + ' ' + part.word} />
+                  <StatusDot
+                    key={part.word}
+                    tone={part.tone}
+                    word={part.count + ' ' + part.word}
+                  />
                 ))}
               {knowsTools ? (
                 <span
@@ -1059,11 +1161,16 @@ export function McpSection({
           note={listing.interactiveOnlyNote ?? undefined}
           defaultOpen={false}>
           <li className="px-[6px]">
-            <McpPluginList plugins={listing.plugins} onAdd={onAddPluginServer} />
+            <McpPluginList
+              plugins={listing.plugins}
+              onAdd={onAddPluginServer}
+            />
           </li>
         </FoldedGroup>
       ) : listing?.interactiveOnlyNote ? (
-        <p className="m-0 px-[6px] text-[11.5px] text-hint">{listing.interactiveOnlyNote}</p>
+        <p className="m-0 px-[6px] text-[11.5px] text-hint">
+          {listing.interactiveOnlyNote}
+        </p>
       ) : null}
     </div>
   );

@@ -208,7 +208,11 @@ describe('ProjectMcpServers — what the rows say and open', () => {
     await renderPanel({
       listMcpRegistryServers: vi.fn().mockResolvedValue({
         servers: [
-          aRegistryServer({ name: 'codegraph', scope: 'project', projectId: 'p1' }),
+          aRegistryServer({
+            name: 'codegraph',
+            scope: 'project',
+            projectId: 'p1',
+          }),
           aRegistryServer({ name: 'codegraph' }),
           aRegistryServer({ name: 'github' }),
         ],
@@ -218,27 +222,41 @@ describe('ProjectMcpServers — what the rows say and open', () => {
       setProjectMcpRegistryDisabled: vi.fn(),
     });
     expect(container?.textContent).toContain('Geniro MCP servers');
-    const rows = [...(container?.querySelectorAll('[data-slot="project-mcp-row"]') ?? [])];
+    const rows = [
+      ...(container?.querySelectorAll('[data-slot="project-mcp-row"]') ?? []),
+    ];
     const tagOf = (scope: string, name: string): string | undefined =>
-      rows
-        .find((row) => row.getAttribute('data-scope') === scope && row.getAttribute('data-mcp-server') === name)
-        ?.textContent ?? undefined;
+      rows.find(
+        (row) =>
+          row.getAttribute('data-scope') === scope &&
+          row.getAttribute('data-mcp-server') === name,
+      )?.textContent ?? undefined;
     expect(tagOf('project', 'codegraph')).toContain('This project');
     expect(tagOf('global', 'github')).toContain('Global');
-    expect(tagOf('global', 'codegraph')).toContain('Replaced here by this project’s own codegraph');
+    expect(tagOf('global', 'codegraph')).toContain(
+      'Replaced here by this project’s own codegraph',
+    );
     expect(tagOf('global', 'github')).not.toContain('Replaced');
   });
 
   it('opens a project server’s details, where it can be deleted', async () => {
     await renderPanel({
       listMcpRegistryServers: vi.fn().mockResolvedValue({
-        servers: [aRegistryServer({ name: 'neo4j-local', scope: 'project', projectId: 'p1' })],
+        servers: [
+          aRegistryServer({
+            name: 'neo4j-local',
+            scope: 'project',
+            projectId: 'p1',
+          }),
+        ],
         projectDisabled: [],
         redirectUri: null,
       }),
       setProjectMcpRegistryDisabled: vi.fn(),
     });
-    const open = container?.querySelector<HTMLButtonElement>('button[title="Details of neo4j-local"]');
+    const open = container?.querySelector<HTMLButtonElement>(
+      'button[title="Details of neo4j-local"]',
+    );
     await act(async () => {
       open?.click();
     });

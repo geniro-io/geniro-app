@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { rmSync } from 'node:fs';
-import { mkdtemp, rm } from 'node:fs/promises';
+import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
@@ -61,6 +61,9 @@ import type {
   NativeMemoryReading,
   NO_PLAN_LIMITS,
   RecoveredSubagentOutcome,
+  ScriptPermissionRulesReading,
+  ScriptPolicyPlace,
+  ScriptShellHook,
   SessionPullRequest,
   SessionPullRequestsInput,
   SessionResumability,
@@ -122,6 +125,7 @@ import {
   CLAUDE_INSTALLED_PLUGINS_KEY,
   CLAUDE_INTERRUPT_SUBTYPE,
   CLAUDE_LOGIN_CODE_PROMPT_MARKERS,
+  CLAUDE_MANAGED_SETTINGS_FILE,
   CLAUDE_MCP_ADD_ARGS,
   CLAUDE_MCP_ADD_ENV_FLAG,
   CLAUDE_MCP_ADD_HEADER_FLAG,
@@ -155,6 +159,7 @@ import {
   CLAUDE_PERMISSION_PROMPT_TOOL_FLAG,
   CLAUDE_PERMISSION_PROMPT_TOOL_STDIO,
   CLAUDE_PLAN_LIMITS_TIMEOUT_MS,
+  CLAUDE_PLUGIN_HOOKS_FILE,
   CLAUDE_PROBE_CACHE_FILE,
   CLAUDE_PROBE_DIR_NAME,
   CLAUDE_PROFILE_SETTINGS_FILE,
@@ -257,6 +262,10 @@ import {
 import { claudeModels } from './utils/claude-models.utils';
 import { claudeUpdatedPermissions } from './utils/claude-permission-options.utils';
 import {
+  type ClaudeSettingsFile,
+  permissionRulesOf,
+} from './utils/claude-permission-rules.utils';
+import {
   readPlanLimitsReply,
   readPlanLimitsStdout,
   usageRequestLine,
@@ -290,6 +299,13 @@ import {
   type ClaudeAllowedMcpServer,
   claudeSettingsArgs,
 } from './utils/claude-settings.utils';
+import {
+  type ClaudePluginHooks,
+  enabledPluginKeysOf,
+  hookingPolicyOf,
+  pluginInstallsOf,
+  shellHooksOf,
+} from './utils/claude-shell-hooks.utils';
 import { recoverClaudeSubagent } from './utils/claude-subagent-recovery.utils';
 import {
   sweepStaleTurnSystemPrompts,
@@ -1767,6 +1783,116 @@ export class ClaudeAdapter extends AgentAdapter {
       return { ok: false, reason: CLAUDE_MCP_LIST_UNREADABLE_MESSAGE };
     }
     return { ok: true, servers };
+  }
+
+  override async readScriptPermissionRules(
+    place: ScriptPolicyPlace,
+  ): Promise<ScriptPermissionRulesReading> {
+    const files = await this.readScriptPolicySettings(place);
+    return {
+      rules: permissionRulesOf(files, {
+        cwd: place.cwd,
+        home: this.claudeOptions.homeDir ?? homedir(),
+      }),
+    };
+  }
+
+  override async readScriptShellHooks(
+    place: ScriptPolicyPlace,
+  ): Promise<ScriptShellHook[]> {
+    const files = await this.readScriptPolicySettings(place);
+    const plugins =
+      hookingPolicyOf(files) === 'all'
+        ? await this.readScriptPolicyPlugins(enabledPluginKeysOf(files), place)
+        : [];
+    return shellHooksOf(files, plugins);
+  }
+
+  private async readScriptPolicySettings(
+    place: ScriptPolicyPlace,
+  ): Promise<ClaudeSettingsFile[]> {
+    const home = this.claudeOptions.homeDir ?? homedir();
+    const candidates: Omit<ClaudeSettingsFile, 'settings'>[] = [
+      { path: CLAUDE_MANAGED_SETTINGS_FILE, folder: home, managed: true },
+      {
+        path:
+          place.configDir === null
+            ? join(home, CLAUDE_HOME_SETTINGS_FILE)
+            : join(place.configDir, CLAUDE_PROFILE_SETTINGS_FILE),
+        folder: home,
+        managed: false,
+      },
+      ...CLAUDE_PROJECT_SETTINGS_FILES.map((relative) => ({
+        path: join(place.cwd, relative),
+        folder: place.cwd,
+        managed: false,
+      })),
+    ];
+    const read = await Promise.all(
+      candidates.map(async (candidate) => ({
+        candidate,
+        settings: await this.readScriptPolicyJson(candidate.path),
+      })),
+    );
+    return read.flatMap(({ candidate, settings }) =>
+      settings === null ? [] : [{ ...candidate, settings }],
+    );
+  }
+
+  private async readScriptPolicyPlugins(
+    keys: string[],
+    place: ScriptPolicyPlace,
+  ): Promise<ClaudePluginHooks[]> {
+    if (keys.length === 0) {
+      return [];
+    }
+    const claudeHome =
+      place.configDir ??
+      join(this.claudeOptions.homeDir ?? homedir(), CLAUDE_DEFAULT_PROFILE_DIR);
+    const installed =
+      (await this.readScriptPolicyJson(
+        join(claudeHome, CLAUDE_INSTALLED_PLUGINS_FILE),
+      )) ?? {};
+    return Promise.all(
+      pluginInstallsOf(keys, installed).map(async ({ key, installPath }) => ({
+        key,
+        installPath,
+        file: await this.readScriptPolicyJson(
+          join(installPath, CLAUDE_PLUGIN_HOOKS_FILE),
+        ),
+      })),
+    );
+  }
+
+  private async readScriptPolicyJson(
+    path: string,
+  ): Promise<Record<string, unknown> | null> {
+    let text: string;
+    try {
+      text = await readFile(path, 'utf8');
+    } catch (error) {
+      const code =
+        error instanceof Error && 'code' in error ? error.code : null;
+      if (code === 'ENOENT' || code === 'ENOTDIR') {
+        return null;
+      }
+      throw new Error(`Cannot read Claude's settings file ${path}`, {
+        cause: error,
+      });
+    }
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(text);
+    } catch {
+      throw new Error(`Claude's settings file ${path} is not valid JSON`);
+    }
+    const record = asRecord(parsed);
+    if (record === null) {
+      throw new Error(
+        `Claude's settings file ${path} does not hold a JSON object`,
+      );
+    }
+    return record;
   }
 
   /**

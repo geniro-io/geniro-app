@@ -830,6 +830,62 @@ describe('LessonProposalService.save into project instructions', () => {
   });
 });
 
+describe('LessonProposalService instructions room', () => {
+  it("states how long a waiting lesson's project instructions would be with its line, reading each project once", async () => {
+    const first = proposal({ id: 'lp-1' });
+    const second = proposal({ id: 'lp-2', rule: 'Two.' });
+    const { service, proposals, projects } = build(null);
+    proposals.list.mockResolvedValueOnce([first, second]);
+    projects.get.mockResolvedValue({
+      id: 'p1',
+      instructionBlocks: [{ id: 'notes', title: 'Notes', text: 'Use pnpm.' }],
+      instructionsRevision: 1,
+    } as never);
+
+    const wires = await service.list({ status: 'proposed' });
+
+    expect(wires.map((wire) => wire.instructionsRoom)).toEqual([
+      {
+        maxChars: PROJECT_INSTRUCTIONS_MAX,
+        charsWithLesson: `Use pnpm.\n\n- ${BODY_RULE}`.length,
+      },
+      {
+        maxChars: PROJECT_INSTRUCTIONS_MAX,
+        charsWithLesson: 'Use pnpm.\n\n- Two.'.length,
+      },
+    ]);
+    expect(projects.get).toHaveBeenCalledTimes(1);
+  });
+
+  it('states nothing for a decided lesson, one whose thread has no project, or a project that cannot be read', async () => {
+    const decided = proposal({ id: 'lp-1', status: 'saved' });
+    const loose = proposal({
+      id: 'lp-2',
+      projectId: null,
+      places: JSON.stringify({
+        project: false,
+        team: false,
+        projectId: null,
+        members: [],
+      }),
+    });
+    const gone = proposal({ id: 'lp-3', projectId: 'p-gone' });
+    const { service, proposals, projects } = build(null);
+    proposals.list.mockResolvedValueOnce([decided, loose, gone]);
+    projects.get.mockRejectedValue(new Error('PROJECT_NOT_FOUND'));
+
+    const wires = await service.list({ status: 'proposed' });
+
+    expect(wires.map((wire) => wire.instructionsRoom)).toEqual([
+      null,
+      null,
+      null,
+    ]);
+    expect(projects.get).toHaveBeenCalledTimes(1);
+    expect(projects.get).toHaveBeenCalledWith('p-gone');
+  });
+});
+
 describe('LessonProposalService decisions', () => {
   it('refuses a second press while the first still writes, so the rule is appended once', async () => {
     const row = proposal({ target: JSON.stringify(PROJECT_TARGET) });

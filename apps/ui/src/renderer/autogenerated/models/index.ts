@@ -9829,6 +9829,25 @@ export interface LessonHistoryPageDto {
 /**
  * 
  * @export
+ * @interface LessonInstructionsRoom
+ */
+export interface LessonInstructionsRoom {
+    /**
+     * 
+     * @type {number}
+     * @memberof LessonInstructionsRoom
+     */
+    maxChars: number;
+    /**
+     * 
+     * @type {number}
+     * @memberof LessonInstructionsRoom
+     */
+    charsWithLesson: number;
+}
+/**
+ * 
+ * @export
  * @interface LessonKnowledgeTarget
  */
 export interface LessonKnowledgeTarget {
@@ -10193,6 +10212,12 @@ export interface LessonProposal {
      * @memberof LessonProposal
      */
     places: LessonPlaces;
+    /**
+     * 
+     * @type {LessonInstructionsRoom}
+     * @memberof LessonProposal
+     */
+    instructionsRoom: LessonInstructionsRoom | null;
     /**
      * 
      * @type {string}

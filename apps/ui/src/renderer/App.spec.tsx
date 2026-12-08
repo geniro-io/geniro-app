@@ -889,6 +889,14 @@ describe('App — the Geniro guide', () => {
       expect(offer()).toBeNull();
     });
 
+    it('is drawn across the window under the title bar, not inside a column', async () => {
+      await bootWithDaemon(finishedOnboarding);
+
+      expect(offer()?.parentElement?.classList.contains('bg-window')).toBe(
+        true,
+      );
+    });
+
     it('is offered once to a finished profile that has not started the practice', async () => {
       await bootWithDaemon(finishedOnboarding);
 

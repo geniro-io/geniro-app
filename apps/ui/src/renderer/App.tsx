@@ -1356,6 +1356,17 @@ export function App(): React.JSX.Element {
                         wrap={remote}
                       />
                     )}
+                    {offerOpen &&
+                    !showStartup &&
+                    practice.practice.startedAt === null &&
+                    !practice.practice.chipRemoved ? (
+                      <PracticeOffer
+                        busy={practice.busy === 'starting'}
+                        error={practice.busy === null ? practice.error : null}
+                        onStart={() => void answerOffer(true)}
+                        onDismiss={() => void answerOffer(false)}
+                      />
+                    ) : null}
                     <div className="flex min-h-0 flex-1">
                       {/* The rail is the navigation at `sm` and wider; below it the
             bottom tab bar is. `flex` because NavRail carries no `h-full` of
@@ -1405,19 +1416,6 @@ export function App(): React.JSX.Element {
                                 setWaitingSince(Date.now());
                                 void connectDaemon();
                               }}
-                            />
-                          ) : null}
-                          {offerOpen &&
-                          !showStartup &&
-                          practice.practice.startedAt === null &&
-                          !practice.practice.chipRemoved ? (
-                            <PracticeOffer
-                              busy={practice.busy === 'starting'}
-                              error={
-                                practice.busy === null ? practice.error : null
-                              }
-                              onStart={() => void answerOffer(true)}
-                              onDismiss={() => void answerOffer(false)}
                             />
                           ) : null}
                           {migrationOpen && !showStartup ? (

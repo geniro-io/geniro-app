@@ -473,6 +473,7 @@ export function Menu({
       panelRef.current?.parentElement?.querySelector<HTMLElement>(
         '[data-menu-trigger]',
       ),
+    () => panelRef.current,
   );
   const refocusPanelRef = React.useRef(false);
   React.useLayoutEffect(() => {

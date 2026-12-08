@@ -59,7 +59,9 @@ export function useReturnFocus(
       const active = document.activeElement;
       if (
         target?.isConnected &&
-        (active === null || active === document.body)
+        (active === null ||
+          active === document.body ||
+          (holderRef.current?.()?.contains(active) ?? false))
       ) {
         target.focus({ preventScroll: true });
       }

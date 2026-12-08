@@ -91,6 +91,7 @@ import { AgentEventBus } from '../../agents/services/agent-events.bus';
 import {
   type AgentMcpListedTarget,
   AgentMcpService,
+  type McpTurnLoadout,
 } from '../../agents/services/agent-mcp.service';
 import { AgentOptionsService } from '../../agents/services/agent-options.service';
 import { AgentSessionRegistry } from '../../agents/services/agent-session.registry';
@@ -1612,12 +1613,13 @@ export class TeamExecutorService
     cwd: string,
     configDir: string | null,
     servers: readonly AgentMcpServer[],
+    loadout: McpTurnLoadout,
   ): void {
     if (this.agentMcp === undefined) {
       return;
     }
     void this.agentMcp
-      .turnMismatchNotice(agent, cwd, configDir, servers)
+      .turnMismatchNotice(agent, cwd, configDir, servers, loadout)
       .then(async (message) => {
         if (message !== null && !this.deleting.has(runId)) {
           // A callee's turn files the note in its call block, as its rows are.
@@ -7836,6 +7838,7 @@ export class TeamExecutorService
               turnCwd,
               node.configDir ?? null,
               event.servers,
+              { allowListed: mcpAllowed !== undefined, disabled: mcpDisabled },
             );
             return;
           }

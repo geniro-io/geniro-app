@@ -9130,6 +9130,7 @@ describe('ChatService', () => {
       realpathSync(dir),
       null,
       [figma],
+      { allowListed: false, disabled: [] },
     );
     const notes = itemDao.items.filter(
       (item) =>
@@ -17337,6 +17338,7 @@ describe('ChatService — run status is the truth, and it is broadcast', () => {
       realpathSync(process.cwd()),
       null,
       [figma],
+      null,
     );
     expect(
       itemDao.items.filter(

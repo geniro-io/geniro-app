@@ -1,6 +1,7 @@
 import { EntityManager } from '@mikro-orm/sqlite';
 import { Injectable, Logger } from '@nestjs/common';
 
+import { overLimit } from '../../../utils/over-limit';
 import type { AnalysisTurn } from '../../agents/chat.types';
 import { ItemDao } from '../../agents/dao/item.dao';
 import { RunDao } from '../../agents/dao/run.dao';
@@ -795,10 +796,11 @@ export class LessonFilingService {
       ['why', lesson.why, LESSON_WHY_MAX_CHARS],
     ];
     for (const [field, text, max] of limits) {
-      if ([...text.trim()].length > max) {
+      const chars = [...text.trim()].length;
+      if (chars > max) {
         problems.push({
           code: 'TOO_LONG',
-          reason: `${field} is over ${max} characters`,
+          reason: overLimit(field, chars, max),
         });
       }
     }

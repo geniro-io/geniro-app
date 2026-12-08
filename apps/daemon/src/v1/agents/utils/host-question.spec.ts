@@ -177,10 +177,12 @@ describe('hostQuestionTextOverflow', () => {
       questions: [question('q'.repeat(MAX_HOST_QUESTION_TEXT_LENGTH + 1))],
     });
     expect(reason).toContain(
-      `questions[0].question is ${MAX_HOST_QUESTION_TEXT_LENGTH + 1} characters; the limit is ${MAX_HOST_QUESTION_TEXT_LENGTH}`,
+      `questions[0].question is ${MAX_HOST_QUESTION_TEXT_LENGTH + 1} characters, 1 over the ${MAX_HOST_QUESTION_TEXT_LENGTH} limit`,
     );
     expect(reason).toContain('Nothing was shown to the user');
-    expect(reason).toContain('reply message');
+    expect(reason).toContain(
+      'Publish the long text as a page with show_artifact, pass its id in `artifacts`',
+    );
   });
 
   it('accepts text exactly at each cap', () => {
@@ -212,7 +214,7 @@ describe('hostQuestionTextOverflow', () => {
         ],
       }),
     ).toContain(
-      `questions[1].options[1].label is ${MAX_HOST_OPTION_LABEL_LENGTH + 1} characters; the limit is ${MAX_HOST_OPTION_LABEL_LENGTH}`,
+      `questions[1].options[1].label is ${MAX_HOST_OPTION_LABEL_LENGTH + 1} characters, 1 over the ${MAX_HOST_OPTION_LABEL_LENGTH} limit`,
     );
     expect(
       hostQuestionTextOverflow({
@@ -238,7 +240,7 @@ describe('hostQuestionTextOverflow', () => {
         ],
       }),
     ).toContain(
-      `questions[1].options[1].description is ${MAX_HOST_OPTION_DESCRIPTION_LENGTH + 1} characters; the limit is ${MAX_HOST_OPTION_DESCRIPTION_LENGTH}`,
+      `questions[1].options[1].description is ${MAX_HOST_OPTION_DESCRIPTION_LENGTH + 1} characters, 1 over the ${MAX_HOST_OPTION_DESCRIPTION_LENGTH} limit`,
     );
   });
 
@@ -249,7 +251,7 @@ describe('hostQuestionTextOverflow', () => {
         questions: [question('Ship?')],
       }),
     ).toContain(
-      `title is ${MAX_HOST_QUESTION_TITLE_LENGTH + 1} characters; the limit is ${MAX_HOST_QUESTION_TITLE_LENGTH}`,
+      `title is ${MAX_HOST_QUESTION_TITLE_LENGTH + 1} characters, 1 over the ${MAX_HOST_QUESTION_TITLE_LENGTH} limit`,
     );
     expect(
       hostQuestionTextOverflow({

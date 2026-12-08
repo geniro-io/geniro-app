@@ -9,6 +9,7 @@ import {
   Optional,
 } from '@nestjs/common';
 
+import { overLimit } from '../../../utils/over-limit';
 import { NodeStateDao } from '../../agents/dao/node-state.dao';
 import { RunDao } from '../../agents/dao/run.dao';
 import { isAnalysisRun } from '../../agents/utils/analysed-runs';
@@ -375,7 +376,11 @@ export class MemoryService implements OnModuleInit, OnApplicationShutdown {
       if (trimmed.length > MEMORY_FEEDBACK_REASON_MAX_CHARS) {
         return refused(
           'TOO_LONG',
-          `the reason is ${trimmed.length} characters; the limit is ${MEMORY_FEEDBACK_REASON_MAX_CHARS}`,
+          overLimit(
+            'the reason',
+            trimmed.length,
+            MEMORY_FEEDBACK_REASON_MAX_CHARS,
+          ),
         );
       }
       if (hasHiddenText(trimmed, false)) {
@@ -1903,11 +1908,14 @@ export class MemoryService implements OnModuleInit, OnApplicationShutdown {
     }
     const title = input.title.trim();
     const body = input.body.trim();
-    if (
-      title.length === 0 ||
-      [...title].length > MEMORY_TITLE_MAX_CHARS ||
-      hasHiddenText(title, false)
-    ) {
+    const titleChars = [...title].length;
+    if (titleChars > MEMORY_TITLE_MAX_CHARS) {
+      return refused(
+        'INVALID_ENTRY',
+        overLimit('the title', titleChars, MEMORY_TITLE_MAX_CHARS),
+      );
+    }
+    if (title.length === 0 || hasHiddenText(title, false)) {
       return refused(
         'INVALID_ENTRY',
         `the title must be one line of 1–${MEMORY_TITLE_MAX_CHARS} characters`,

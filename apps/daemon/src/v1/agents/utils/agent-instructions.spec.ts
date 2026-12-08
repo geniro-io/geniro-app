@@ -63,6 +63,10 @@ import {
   type TurnInstructionParts,
   turnInstructionParts,
 } from './agent-instructions';
+import {
+  MAX_HOST_OPTION_DESCRIPTION_LENGTH,
+  MAX_HOST_QUESTION_TEXT_LENGTH,
+} from './host-question';
 
 /** The block an adapter hands its CLI — the one seam every delivery path calls. */
 function composedBy(
@@ -184,6 +188,9 @@ describe('GENIRO_UI_PREAMBLE', () => {
     expect(GENIRO_UI_PREAMBLE).toContain("each option's description");
     expect(GENIRO_UI_PREAMBLE).toContain("an option's preview");
     expect(GENIRO_UI_PREAMBLE).toContain('with no tool call after it');
+    expect(GENIRO_UI_PREAMBLE).toContain(
+      `at most ${MAX_HOST_QUESTION_TEXT_LENGTH} characters per question and ${MAX_HOST_OPTION_DESCRIPTION_LENGTH} per option description: put a longer report into a page you publish with \`show_artifact\`, pass its id in \`artifacts\``,
+    );
   });
 
   it('says a picture written before a tool call never reaches the user, and where it goes instead', () => {

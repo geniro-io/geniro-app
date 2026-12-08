@@ -24,6 +24,10 @@ export const MAX_CALL_TITLE_LENGTH = 200;
  * something other than what the agent sent.
  */
 const UNREADABLE_TITLE_CHARACTERS = /[\p{Cc}\p{Bidi_Control}]/u;
+const UNREADABLE_TITLE_CHARACTERS_ALL = /[\p{Cc}\p{Bidi_Control}]/gu;
+
+/** How long a title taken from the message may be. */
+const AUTO_TITLE_MAX_CHARS = 80;
 
 /**
  * Every argument each call tool reads — anything else is REFUSED, never
@@ -131,9 +135,12 @@ function checkCallAgentArgs(
   if (typeof args.message !== 'string' || args.message.length === 0) {
     return invalidArgsEnvelope("'message' must be a non-empty string");
   }
-  const title = typeof args.title === 'string' ? args.title.trim() : '';
+  const sent = typeof args.title === 'string' ? args.title.trim() : '';
+  const title = sent.length > 0 ? sent : titleFromMessage(args.message);
   if (title.length === 0) {
-    return invalidArgsEnvelope("'title' must be a non-empty string");
+    return invalidArgsEnvelope(
+      "'message' must hold text — with no 'title', its first line is the call's title",
+    );
   }
   if (UNREADABLE_TITLE_CHARACTERS.test(title)) {
     return invalidArgsEnvelope(
@@ -180,6 +187,25 @@ function checkCallAgentArgs(
     }
   }
   return title;
+}
+
+/**
+ * The title a call goes out with when none was sent: the message's first line
+ * with text, unreadable characters taken out, cut to fit a card's headline.
+ */
+function titleFromMessage(message: string): string {
+  const line =
+    message
+      .split(/\r?\n/)
+      .map((text) => text.replace(UNREADABLE_TITLE_CHARACTERS_ALL, '').trim())
+      .find((text) => text.length > 0) ?? '';
+  const chars = [...line];
+  return chars.length > AUTO_TITLE_MAX_CHARS
+    ? `${chars
+        .slice(0, AUTO_TITLE_MAX_CHARS - 1)
+        .join('')
+        .trimEnd()}…`
+    : line;
 }
 
 /**

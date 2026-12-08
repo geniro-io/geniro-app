@@ -1,6 +1,7 @@
 import { EntityManager } from '@mikro-orm/sqlite';
 import { Injectable, Logger } from '@nestjs/common';
 
+import { overLimit } from '../../../utils/over-limit';
 import type { ItemKind } from '../../runs/runs.types';
 import {
   type ItemWire,
@@ -290,7 +291,7 @@ export class TeamNoteBroker extends HostSinkBroker<TeamNoteSink> {
     if (text.length > TEAM_NOTE_MAX_CHARS) {
       return {
         status: 'refused',
-        reason: `text is ${text.length} characters; the limit is ${TEAM_NOTE_MAX_CHARS}. Write the essentials and point to where the rest lives (a file, a PR, a page).`,
+        reason: `${overLimit('text', text.length, TEAM_NOTE_MAX_CHARS)}. Write the essentials and point to where the rest lives (a file, a PR, a page).`,
       };
     }
     const index = await this.indexOf(runId);

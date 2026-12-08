@@ -8,6 +8,7 @@ import {
 import type { Subscription } from 'rxjs';
 
 import { environment } from '../../../environments';
+import { overLimit } from '../../../utils/over-limit';
 import type { AnalysisTurn } from '../../agents/chat.types';
 import { ItemDao } from '../../agents/dao/item.dao';
 import { RunDao } from '../../agents/dao/run.dao';
@@ -374,10 +375,11 @@ function verdictProblems(
           ] as [string, string, number][])),
     ];
     for (const [field, text, max] of texts) {
-      if ([...text.trim()].length > max) {
+      const chars = [...text.trim()].length;
+      if (chars > max) {
         problems.push({
           code: 'TOO_LONG',
-          reason: `${at}: ${field} is over ${max} characters`,
+          reason: `${at}: ${overLimit(field, chars, max)}`,
         });
       }
       if (redactSecrets(text) !== text) {

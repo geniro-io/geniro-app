@@ -14,6 +14,7 @@ import {
   KNOWLEDGE_INDEX_MAX_BYTES,
   KNOWLEDGE_REVISIONS_KEPT,
   KNOWLEDGE_TITLE_MAX_CHARS,
+  KNOWLEDGE_WHEN_MAX_CHARS,
   type KnowledgeActor,
   type KnowledgeChangedEvent,
   type KnowledgeItemWrite,
@@ -184,6 +185,28 @@ describe('KnowledgeService', () => {
         (await service.read({ projectId: 'p2', teamSlug: null }, 'only-p1'))
           .kind,
       ).toBe('missing');
+    });
+
+    it('reads the one document whose exact title was sent as the handle', async () => {
+      applied(
+        await service.create(
+          doc({ title: 'Local stand: boot and stop', body: 'the recipe' }),
+        ),
+      );
+      const read = await service.read(NOWHERE, '  local stand: BOOT and stop ');
+      expect(read.kind === 'found' && read.document.body).toBe('the recipe');
+    });
+
+    it('reads no document by a title two visible documents share', async () => {
+      applied(
+        await service.create(doc({ handle: 'stand-a', title: 'Local stand' })),
+      );
+      applied(
+        await service.create(
+          doc({ handle: 'stand-b', title: 'Local stand', place: 'project:p1' }),
+        ),
+      );
+      expect((await service.read(IN_P1, 'Local stand')).kind).toBe('missing');
     });
 
     it('names similar handles when one is not there', async () => {
@@ -815,12 +838,25 @@ describe('KnowledgeService', () => {
       },
     );
 
+    it('names the length of a when-to-read line over the limit', async () => {
+      const length = KNOWLEDGE_WHEN_MAX_CHARS + 3;
+      const refused = await service.create(
+        doc({ whenToRead: 'x'.repeat(length) }),
+      );
+      expect(refused).toMatchObject({
+        kind: 'refused',
+        reason: expect.stringContaining(
+          `is ${length} characters, 3 over the ${KNOWLEDGE_WHEN_MAX_CHARS} limit`,
+        ),
+      });
+    });
+
     it('names the length of a title over the limit', async () => {
       const length = KNOWLEDGE_TITLE_MAX_CHARS + 1;
       const refused = await service.create(doc({ title: 'x'.repeat(length) }));
       expect(refused).toMatchObject({
         kind: 'refused',
-        reason: `the title is ${length} characters; the limit is ${KNOWLEDGE_TITLE_MAX_CHARS}`,
+        reason: `the title is ${length} characters, 1 over the ${KNOWLEDGE_TITLE_MAX_CHARS} limit`,
       });
     });
 

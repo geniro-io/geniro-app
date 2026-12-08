@@ -1,6 +1,10 @@
 import { z } from 'zod';
 
 import {
+  applyArgSynonyms,
+  type ArgSynonyms,
+} from '../../../../utils/tool-arg-synonyms';
+import {
   GOAL_EVIDENCE_MAX,
   GOAL_HIDDEN_TEXT,
   GOAL_TEXT_MAX,
@@ -13,6 +17,8 @@ import {
 } from '../../../agents/chat.types';
 import { hasHiddenText } from '../../../agents/utils/hidden-text';
 import { readToolArgs } from '../tool-args';
+
+export const GOAL_SYNONYMS: ArgSynonyms = { title: 'text' };
 
 export const GOAL_ACTIONS = [
   'list',
@@ -74,11 +80,41 @@ export type GoalsCall =
       evidence: string;
     };
 
+/** Each goal's synonyms read as the names they stand for. Never throws. */
+function withGoalSynonyms(
+  args: Record<string, unknown>,
+): { ok: true; args: Record<string, unknown> } | { ok: false; error: string } {
+  if (!Array.isArray(args.goals)) {
+    return { ok: true, args };
+  }
+  const goals: unknown[] = [];
+  for (const goal of args.goals as unknown[]) {
+    if (typeof goal !== 'object' || goal === null || Array.isArray(goal)) {
+      goals.push(goal);
+      continue;
+    }
+    const renamed = applyArgSynonyms(
+      goal as Record<string, unknown>,
+      GOAL_SYNONYMS,
+      { canonicalWins: true },
+    );
+    if (!renamed.ok) {
+      return renamed;
+    }
+    goals.push(renamed.args);
+  }
+  return { ok: true, args: { ...args, goals } };
+}
+
 /** The call, or what is wrong with it. Never throws. */
 export function readGoals(
   args: Record<string, unknown>,
 ): GoalsCall | { error: string } {
-  const read = readToolArgs(GoalsArgsSchema, args);
+  const renamed = withGoalSynonyms(args);
+  if (!renamed.ok) {
+    return { error: renamed.error };
+  }
+  const read = readToolArgs(GoalsArgsSchema, renamed.args);
   if (!read.ok) {
     return { error: read.error };
   }

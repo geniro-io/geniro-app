@@ -29,7 +29,7 @@ Agents may file issues and open pull requests. The human version is [`CONTRIBUTI
 1. Work on a branch, never `main` (its ruleset requires a pull request passing `CI Pass`, but admins can bypass it, so never push to `main` directly anyway). Without push access: `gh repo fork geniro-io/geniro-app --clone`, push to the fork, `gh pr create -R geniro-io/geniro-app`.
 2. The PR title is the release: squash-merge PRs so semantic-release reads the title (a merge commit makes it read the branch's own commit messages instead), so use `type(scope): subject` (`fix(ui): …`, `feat(daemon): …`). Commit messages use the same format.
 3. Every PR body follows `.github/pull_request_template.md`. `gh pr create --body` replaces the template, so write its headings yourself, in order: `## Why` (with `Closes #N` when there is an issue), `## What changed`, `## How it was verified`, `## Not in this PR` ("nothing" when empty), `## AI assistance` (name the agent), `## Checklist` (tick only what was actually done).
-4. Before pushing, `pnpm full-check` passes and any fixes its `lint:fix` made are committed (CI runs `lint` without fixing). A changed daemon route or wire schema also needs `pnpm generate:api` with the regenerated client committed.
+4. Before pushing, `pnpm full-check` passes; it runs `lint` as CI does, without fixing. When lint reports a problem, run `pnpm lint:fix` and commit what it changed. A changed daemon route or wire schema also needs `pnpm generate:api` with the regenerated client committed.
 5. A change that adds a user-facing feature or changes how one behaves also updates `README.md` in the same PR: the matching section of *What's inside* (or a new one), its wording, and any figure or screenshot it cites. A removed feature leaves the README with it. Internal refactors, fixes that change nothing a user sees, and docs-only changes need no README edit.
 6. Every PR adds one changelog fragment, `changelog/unreleased/<short-slug>.md`: what changed, in a user's words, under `### New` (each with a short description under it), `### Improved`, `### Fixed` or `### Internal` (nothing user-visible). Never edit `CHANGELOG.md` or write a version in a feature PR; the release that carries the fragment is read from git at build time. Format and rules: `.claude/rules/changelog.md`.
 7. One concern per PR; open it with `--draft` while unfinished.
@@ -148,8 +148,8 @@ node scripts/stand/stop.mjs <worktree> [--dry-run]                              
 pnpm full-check         # must pass
 ```
 
-- It chains `sync:agent-rules --check` → build → check-types → build:tests → lint:fix → test:unit → test:integration. `build:tests`, `test:integration` and `test:e2e*` are placeholders no workspace implements yet.
-- CI (`.github/workflows/ci.yaml`) runs `lint`, not `lint:fix`, so commit any fixes `full-check` made. CI also runs `pnpm build-storybook`, the only gate that compiles story files, and runs `rebuild:native` before `test:unit`.
+- It chains `sync:agent-rules --check` → build → check-types → build:tests → lint → test:unit → test:integration. `build:tests`, `test:integration` and `test:e2e*` are placeholders no workspace implements yet.
+- CI (`.github/workflows/ci.yaml`) and `full-check` both run `lint` without fixing, so run `pnpm lint:fix` and commit its changes when lint fails. CI also runs `pnpm build-storybook`, the only gate that compiles story files, and runs `rebuild:native` before `test:unit`.
 - `turbo.json` sets `agentGuidance: false`. If turbo ever injects a managed block into `AGENTS.md`, delete it by hand.
 
 ### Packaging (macOS)

@@ -1,3 +1,4 @@
+import { overLimit } from '../../../utils/over-limit';
 import type { CardQuestion } from '../adapters/adapter.types';
 import {
   HOST_QUESTION_TOOL,
@@ -257,7 +258,7 @@ function overflowOf(
   if (typeof value !== 'string' || value.length <= limit) {
     return null;
   }
-  return `${field} is ${value.length} characters; the limit is ${limit}. Nothing was shown to the user. Put the long text in your reply message and ask a short question that refers to it.`;
+  return `${overLimit(field, value.length, limit)}. Nothing was shown to the user. Publish the long text as a page with show_artifact, pass its id in \`artifacts\`, and ask a short question that refers to it.`;
 }
 
 /** geniro's own questions as the user's question card. */

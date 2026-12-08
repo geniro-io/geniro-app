@@ -7,6 +7,7 @@ import {
 } from '@nestjs/common';
 import { BadRequestException } from '@packages/common';
 
+import { overLimit } from '../../../utils/over-limit';
 import {
   anyWordMatchQuery,
   chatTextMatchQuery,
@@ -298,7 +299,8 @@ export class KnowledgeService implements OnModuleInit {
     const em = this.em.fork();
     const heads = await this.visibleHeads(place, em);
     const wanted = handle.trim();
-    const head = heads.find((row) => row.handle === wanted);
+    const head =
+      heads.find((row) => row.handle === wanted) ?? onlyTitled(heads, wanted);
     const row = head ? await this.documents.getById(head.id, em) : null;
     if (!row || row.status !== 'active') {
       return {
@@ -1405,6 +1407,16 @@ function withoutHiddenCharacters<T extends KnowledgeText>(text: T): T {
   };
 }
 
+/** The one visible document whose title is `wanted`, read without case; none when two share it. */
+function onlyTitled(
+  heads: readonly KnowledgeHead[],
+  wanted: string,
+): KnowledgeHead | undefined {
+  const key = wanted.toLowerCase();
+  const titled = heads.filter((row) => row.title.trim().toLowerCase() === key);
+  return titled.length === 1 ? titled[0] : undefined;
+}
+
 function refuseBadLine(
   label: string,
   value: string,
@@ -1415,10 +1427,7 @@ function refuseBadLine(
   }
   const chars = [...value].length;
   if (chars > maxChars) {
-    return refused(
-      'INVALID_DOCUMENT',
-      `${label} is ${chars} characters; the limit is ${maxChars}`,
-    );
+    return refused('INVALID_DOCUMENT', overLimit(label, chars, maxChars));
   }
   if (hasHiddenText(value, false)) {
     return refused(

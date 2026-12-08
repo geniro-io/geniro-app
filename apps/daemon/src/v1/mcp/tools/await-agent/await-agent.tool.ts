@@ -9,6 +9,9 @@ import { awaitAgentInstructions } from './await-agent.instructions';
 import { validateAwaitAgentArgs } from './await-agent.reader';
 import { awaitAgentSchema } from './await-agent.schema';
 
+/** The broker's answer, with the note a clamped timeout gets beside it. */
+type AwaitAgentEnvelope = CallEnvelope & { note?: string };
+
 /** `await_agent` — collect the result of one of this caller's calls. */
 export class AwaitAgentTool extends CallMcpTool {
   readonly name = 'await_agent';
@@ -35,22 +38,26 @@ export class AwaitAgentTool extends CallMcpTool {
   protected async envelope(
     args: Record<string, unknown>,
     context: McpCallContext,
-  ): Promise<CallEnvelope> {
-    return (
-      validateAwaitAgentArgs(args) ??
-      (await this.waiting(context, (signal) =>
-        this.calls.awaitAgent(
-          context.runId,
-          context.caller,
-          {
-            call_id: args.call_id as string | undefined,
-            timeout_ms:
-              (args.timeout_ms as number | undefined) ??
-              DEFAULT_AWAIT_TIMEOUT_MS,
-          },
-          signal,
-        ),
-      ))
+  ): Promise<AwaitAgentEnvelope> {
+    const checked = validateAwaitAgentArgs(args);
+    if ('status' in checked) {
+      return checked;
+    }
+    const envelope = await this.waiting(context, (signal) =>
+      this.calls.awaitAgent(
+        context.runId,
+        context.caller,
+        {
+          call_id: checked.args.call_id as string | undefined,
+          timeout_ms:
+            (checked.args.timeout_ms as number | undefined) ??
+            DEFAULT_AWAIT_TIMEOUT_MS,
+        },
+        signal,
+      ),
     );
+    return checked.note === undefined
+      ? envelope
+      : { ...envelope, note: checked.note };
   }
 }

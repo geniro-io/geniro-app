@@ -24,7 +24,9 @@ export const KnowledgeReadArgsSchema = z
       .trim()
       .min(1)
       .max(KNOWLEDGE_HANDLE_MAX_CHARS * 4)
-      .describe('The document to read, as the index or a search named it.'),
+      .describe(
+        'The document to read: its handle, as the index or a search named it, or its exact title.',
+      ),
     rev: z
       .number()
       .int()

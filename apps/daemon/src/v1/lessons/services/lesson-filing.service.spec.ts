@@ -472,6 +472,35 @@ describe('LessonFilingService.file', () => {
     expectNothingWritten(fixture);
   });
 
+  it.each([
+    [
+      'title',
+      { title: 'a'.repeat(134) },
+      'title is 134 characters, 14 over the 120 limit',
+    ],
+    [
+      'rule',
+      { rule: 'a'.repeat(305) },
+      'rule is 305 characters, 5 over the 300 limit',
+    ],
+    [
+      'why',
+      { why: 'a'.repeat(302) },
+      'why is 302 characters, 2 over the 300 limit',
+    ],
+  ])(
+    'names the length of a long %s and how far it is over',
+    async (_, override, said) => {
+      const fixture = build();
+
+      const result = await fixture.service.file(fixture.turn, [
+        lesson(override),
+      ]);
+
+      expect(JSON.stringify(result)).toContain(said);
+    },
+  );
+
   it('accepts a title of exactly 120 characters', async () => {
     const fixture = build();
 

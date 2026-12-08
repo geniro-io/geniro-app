@@ -6,6 +6,7 @@ import {
   NotFoundException,
 } from '@packages/common';
 
+import { overLimit } from '../../../utils/over-limit';
 import { redactSecrets } from '../../diagnostics/utils/redact';
 import type { ThreadMessage } from '../../runs/entity/thread-message.entity';
 import type {
@@ -111,7 +112,7 @@ export class ThreadInboxService {
     if (draft.text.length > THREAD_MESSAGE_MAX_CHARS) {
       throw new BadRequestException(
         'MESSAGE_TOO_LONG',
-        `the message is ${draft.text.length} characters; the limit is ${THREAD_MESSAGE_MAX_CHARS}. Say it shorter.`,
+        `${overLimit('the message', draft.text.length, THREAD_MESSAGE_MAX_CHARS)}. Say it shorter.`,
       );
     }
     const text = redactSecrets(draft.text);

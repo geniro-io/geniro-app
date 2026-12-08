@@ -11,6 +11,7 @@ import {
   type DigestToolUsage,
   type FoldedRun,
   type ItemWire,
+  MAX_RECOMMENDATION_HOTSPOTS,
   MAX_RECOMMENDATIONS_PER_TARGET,
   type MemberAssessment,
   type PullRequestLifecycle,
@@ -34,6 +35,8 @@ import {
 import type { ThreadReaderService } from './thread-reader.service';
 import type { ThreadTimelineService } from './thread-timeline.service';
 
+const PATCH_NOT_KEPT =
+  'Nothing of this patch was kept — the card stands as it was before it: send one `patch` with every fix, these included';
 const KEPT_FOR_PATCH =
   'The card is kept for this turn: send only `patch` with what fixes these, never the whole card again';
 
@@ -1237,26 +1240,58 @@ describe('AnalysisReportsService — a patched card', () => {
     ]);
   });
 
-  it('builds the next patch on the patched card, not the refused original', async () => {
+  it('leaves the kept card as it was when a patch is refused, so the next patch builds on the card before it', async () => {
     const { report } = teamReporter();
 
     await report({ whole: WHOLE_WITH_MISSING_HOTSPOT_ITEM }, index, null);
     expect(
       await report(
-        { patch: { hotspots: [{ title: 'Loops', items: ['W-8'] }] } },
+        {
+          patch: {
+            hotspots: [{ title: 'Loops', items: ['W-8'] }],
+            remove: { items: ['W-1'] },
+          },
+        },
         index,
         null,
       ),
-    ).toEqual({
+    ).toMatchObject({
       status: 'refused',
-      reason: `hotspot "Loops" names W-8, which is not on the card. ${KEPT_FOR_PATCH}`,
+      reason: expect.stringContaining(PATCH_NOT_KEPT),
     });
 
     const second = await report({ patch: { summary: 'second' } }, index, null);
 
     expect(second).toEqual({
       status: 'refused',
-      reason: `hotspot "Loops" names W-8, which is not on the card. ${KEPT_FOR_PATCH}`,
+      reason: `hotspot "Loops" names W-9, which is not on the card. ${PATCH_NOT_KEPT}`,
+    });
+  });
+
+  it('notes a removal of an entry the card does not hold and still files the card', async () => {
+    const { report } = teamReporter();
+
+    await report({ whole: WHOLE_WITH_MISSING_HOTSPOT_ITEM }, index, null);
+
+    expect(
+      await report(
+        {
+          patch: {
+            hotspots: [{ title: 'Loops', items: ['W-1'] }],
+            remove: { hotspots: ['Gone'] },
+          },
+        },
+        index,
+        null,
+      ),
+    ).toEqual({
+      status: 'recorded',
+      seq: 40,
+      count: 1,
+      members: 1,
+      notes: [
+        'remove names hotspot Gone, which is not on the card — nothing to remove',
+      ],
     });
   });
 
@@ -1280,7 +1315,7 @@ describe('AnalysisReportsService — a patched card', () => {
 
     expect(patched).toEqual({
       status: 'refused',
-      reason: `hotspot "Other" names W-7, which is not on the card. ${KEPT_FOR_PATCH}`,
+      reason: `hotspot "Other" names W-7, which is not on the card. ${PATCH_NOT_KEPT}`,
     });
   });
 
@@ -1311,6 +1346,33 @@ describe('AnalysisReportsService — a patched card', () => {
       reason: expect.stringContaining('NO_KEPT_CARD'),
     });
     expect(written).toHaveLength(1);
+  });
+
+  it('names the checks past the schema in the same refusal as a card over a count cap', async () => {
+    const { report } = teamReporter();
+    const hotspots = Array.from(
+      { length: MAX_RECOMMENDATION_HOTSPOTS + 1 },
+      (_, index) => ({ title: `Spot ${index}`, why: 'x', items: ['W-1'] }),
+    );
+
+    const filed = await report(
+      {
+        whole: {
+          hotspots: [...hotspots, { title: 'Loops', why: 'x', items: ['W-9'] }],
+          items: [ITEM],
+          members: [REVIEWER_IN_R2],
+        },
+      },
+      index,
+      null,
+    );
+
+    expect(filed.status).toBe('refused');
+    const reason = filed.status === 'refused' ? filed.reason : '';
+    expect(reason).toContain('hotspots');
+    expect(reason).toContain(
+      'hotspot "Loops" names W-9, which is not on the card',
+    );
   });
 
   it('keeps a whole card that fails the schema, and a patch fixes it into shape', async () => {

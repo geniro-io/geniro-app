@@ -15,3 +15,4 @@
 - On a phone, a thread's header keeps its worked time and cost whole
 - A published page's card in the chat keeps even room on every side, with Open, download, link and its menu together in one place
 - A page an agent publishes stays readable in the dark theme: a page that brings its own colours is drawn on the background they need
+- A question a script stopped waiting on, once answered, shows as one short Geniro note — never as your message, in older chats too — and the script no longer says it is waiting

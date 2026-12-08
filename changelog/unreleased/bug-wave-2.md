@@ -24,7 +24,7 @@
 - **Agents:** a stage is no longer reported as stalled for work a restart cut off, or once its lead answered the stage's nudge
 - **Agents:** claude's own prompt hooks no longer see Geniro's session notes
 - **Agents:** a date field on an agent's card takes its label and its earliest and latest dates
-- **Agents:** an agent can attach a picture pasted into the chat to a board card, and reuses the board's label when it writes a near twin
+- **Agents:** an agent can attach a picture pasted into the chat to a board card, named "pasted-image" on the card, and reuses the board's label when it writes a near twin
 - **Agents:** a team's search finds the instruction blocks of the projects that run it and its project overlays
 - **Agents:** codex says which model to pick when it cannot run its config's default one
 - **Memory:** a lesson that refines an entry already in memory applies at once, with an undo, an entry you approved or wrote and waiting lessons included

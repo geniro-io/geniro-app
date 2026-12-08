@@ -1,3 +1,5 @@
+import { extname } from 'node:path';
+
 import { EntityManager } from '@mikro-orm/sqlite';
 import {
   Injectable,
@@ -1101,29 +1103,39 @@ export class TaskBoardToolService implements OnModuleInit, OnModuleDestroy {
   /**
    * `pasted:N` read as the Nth newest picture a person sent into this
    * conversation (`pasted:1` the newest), as its stored path: an agent is
-   * handed the picture, never where it lies.
+   * handed the picture, never where it lies. Each is shown on the card as
+   * `pasted-image`, numbered when the call names several.
    */
   private async withPastedPaths(
     runId: string,
     sources: readonly string[],
     em: EntityManager,
-  ): Promise<string[]> {
+  ): Promise<{ paths: string[]; names: Map<string, string> }> {
     const wanted = sources.map((source) => PASTED_REF.exec(source));
+    const names = new Map<string, string>();
     if (
       wanted.every((match) => match === null) ||
       this.itemDao === undefined ||
       this.attachments === undefined
     ) {
-      return [...sources];
+      return { paths: [...sources], names };
     }
     const most = Math.max(...wanted.map((match) => Number(match?.[1] ?? 0)));
     const ids = await this.itemDao.pastedImageIds(runId, most, em);
-    return sources.map((source, at) => {
+    const paths = sources.map((source, at) => {
       const id = ids[Number(wanted[at]?.[1] ?? 0) - 1];
       return wanted[at] === null || id === undefined
         ? source
         : this.attachments!.pathOf(runId, id);
     });
+    const pasted = [
+      ...new Set(paths.filter((path, at) => path !== sources[at])),
+    ];
+    pasted.forEach((path, at) => {
+      const number = pasted.length === 1 ? '' : `-${at + 1}`;
+      names.set(path, `pasted-image${number}${extname(path)}`);
+    });
+    return { paths, names };
   }
 
   private async copyFiles(
@@ -1140,10 +1152,12 @@ export class TaskBoardToolService implements OnModuleInit, OnModuleDestroy {
       ...cardFileRoots(run?.cwd ?? null, project.folder, card),
       ...(pasted === null ? [] : [pasted]),
     ];
+    const named = await this.withPastedPaths(runId, sources, em);
     const outcome = await this.files.copyOnto(
       card.id,
-      await this.withPastedPaths(runId, sources, em),
+      named.paths,
       roots,
+      named.names,
     );
     return {
       copied: outcome.copied,

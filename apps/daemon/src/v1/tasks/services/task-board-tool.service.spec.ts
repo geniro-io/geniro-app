@@ -1141,7 +1141,7 @@ describe('TaskBoardToolService (in-memory sqlite)', () => {
     expect((await tasks.get(created.id)).labels).toEqual(['Bug', 'perf']);
   });
 
-  it('create_task attaches a picture pasted into the conversation, named pasted:1, from the run’s own attachments', async () => {
+  it('create_task attaches a picture pasted into the conversation, named pasted:1, from the run’s own attachments, shown as pasted-image', async () => {
     pastedFolder = mkdtempSync(join(tmpdir(), 'geniro-pasted-'));
     writeFileSync(join(pastedFolder, 'older.png'), Buffer.from([1]));
     writeFileSync(join(pastedFolder, 'newest.png'), Buffer.from([2, 2]));
@@ -1156,7 +1156,33 @@ describe('TaskBoardToolService (in-memory sqlite)', () => {
       expect(answer.isError).toBe(false);
       const created = jsonOf(answer.text) as { id: string };
       const files = (await tasks.get(created.id)).attachments;
-      expect(files.map((file) => file.name)).toEqual(['newest.png']);
+      expect(files.map((file) => file.name)).toEqual(['pasted-image.png']);
+    } finally {
+      rmSync(pastedFolder, { recursive: true, force: true });
+      pastedFolder = null;
+      pastedIds = [];
+    }
+  });
+
+  it('create_task numbers several pasted pictures in the order the call names them', async () => {
+    pastedFolder = mkdtempSync(join(tmpdir(), 'geniro-pasted-'));
+    writeFileSync(join(pastedFolder, 'older.jpeg'), Buffer.from([1]));
+    writeFileSync(join(pastedFolder, 'newest.png'), Buffer.from([2, 2]));
+    pastedIds = ['newest.png', 'older.jpeg'];
+    try {
+      const answer = await call('create_task', {
+        project: 'GEN',
+        title: 'Two shots',
+        files: ['pasted:2', 'pasted:1'],
+      });
+
+      expect(answer.isError).toBe(false);
+      const created = jsonOf(answer.text) as { id: string };
+      const files = (await tasks.get(created.id)).attachments;
+      expect(files.map((file) => file.name)).toEqual([
+        'pasted-image-1.jpeg',
+        'pasted-image-2.png',
+      ]);
     } finally {
       rmSync(pastedFolder, { recursive: true, force: true });
       pastedFolder = null;

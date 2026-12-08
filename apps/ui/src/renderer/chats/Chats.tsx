@@ -585,6 +585,8 @@ import { WhoChip } from './who-chip';
 import { type WorkingAgentRow, workingAgentRows } from './working-agents';
 import { WorkingAgentsChip } from './working-agents-chip';
 import { WorkingThreadsCorner } from './working-threads-card';
+import { memberRegistryOf } from '../teams/node-mcp-switches';
+import { useMemberRegistryServers } from '../teams/use-node-mcp';
 
 /**
  * A follow-up typed while the agent was still working. It carries its images
@@ -9640,6 +9642,11 @@ export function Chats({
     activeRun?.cwd ?? null,
     mcpOpen,
   );
+  const mcpRegistryServers = useMemberRegistryServers(
+    mcpOpen ? apis.mcpRegistry : null,
+    activeRun?.project?.id ?? null,
+    client,
+  );
 
   /**
    * A sign-in the DAEMON is running for this chat — one of its MCP servers, or
@@ -12875,6 +12882,13 @@ export function Chats({
                           processes: runProcesses,
                           onProcessesShown: setProcessesShown,
                           mcpByScope: mcp.byScope,
+                          mcpRegistryFor: (scope) =>
+                            memberRegistryOf({
+                              agent: scope.agent,
+                              state: mcpRegistryServers,
+                              disabled: undefined,
+                              profile: scope.configDir,
+                            }),
                           mcpLoading: mcp.loading,
                           onRefreshMcp: mcp.refresh,
                           onSetMcpEnabled: mcp.setEnabled,

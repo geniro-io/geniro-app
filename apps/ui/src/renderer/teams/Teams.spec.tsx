@@ -2272,7 +2272,7 @@ describe('Teams — a member’s MCP switches', () => {
 
     expect(document.body.textContent).toContain('Geniro servers');
     expect(document.body.textContent).toContain(
-      "Copy of Geniro's linear · off on Geniro's turns",
+      'Off on Geniro’s turns: Geniro’s linear runs instead',
     );
     const copySwitch = document.body.querySelector<HTMLElement>(
       '[aria-label="Load linear"]',

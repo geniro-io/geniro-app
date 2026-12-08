@@ -9,7 +9,7 @@ export type SaveStateKind =
   'saved' | 'saving' | 'error' | 'changed-elsewhere' | 'chat-working';
 
 const wordVariants = cva(
-  'col-start-1 row-start-1 flex items-center gap-[5px] whitespace-nowrap type-meta transition-[opacity,visibility] duration-fast ease-standard',
+  'col-start-1 row-start-1 flex min-w-0 items-center gap-[5px] whitespace-nowrap type-meta transition-[opacity,visibility] duration-fast ease-standard',
   {
     variants: {
       tone: {
@@ -31,8 +31,9 @@ const wordVariants = cva(
  * width of the wider one. A held state — `chat-working` (autosave held while a
  * chat's agent changes the same thing, with Open chat when `onOpenChat` is given),
  * `error` (Retry) and `changed-elsewhere` (Reload) — is mounted only while it is
- * the state, so it takes width only while shown. `errorReason` follows Not saved
- * after a dash when the page knows why.
+ * the state, so it takes width only while shown; in a row too narrow for it, its
+ * words give way with an ellipsis and its button keeps its width. `errorReason`
+ * follows Not saved after a dash when the page knows why.
  */
 export function SaveState({
   state,
@@ -56,7 +57,7 @@ export function SaveState({
       data-slot="save-state"
       data-state={state}
       aria-live="polite"
-      className="inline-grid min-w-0 shrink items-center">
+      className="inline-grid min-w-0 shrink grid-cols-[minmax(0,auto)] items-center">
       <Cell active={state === 'saved'} tone="hint">
         <Check aria-hidden="true" className="size-[12px] shrink-0" />
         Saved
@@ -74,6 +75,7 @@ export function SaveState({
               type="button"
               variant="ghost"
               size="sm"
+              className="shrink-0"
               onClick={onOpenChat}>
               Open chat
             </Button>
@@ -88,7 +90,12 @@ export function SaveState({
               ? 'Not saved'
               : `Not saved — ${errorReason}`}
           </span>
-          <Button type="button" variant="secondary" size="sm" onClick={onRetry}>
+          <Button
+            type="button"
+            variant="secondary"
+            size="sm"
+            className="shrink-0"
+            onClick={onRetry}>
             Retry
           </Button>
         </Cell>
@@ -101,6 +108,7 @@ export function SaveState({
             type="button"
             variant="secondary"
             size="sm"
+            className="shrink-0"
             onClick={onReload}>
             Reload
           </Button>

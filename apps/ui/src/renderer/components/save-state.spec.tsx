@@ -164,4 +164,26 @@ describe('SaveState · held states', () => {
     expect(host.textContent).toContain(words);
     expect(activeCell(host).textContent).toContain(words);
   });
+
+  it.each<SaveStateKind>(['error', 'changed-elsewhere', 'chat-working'])(
+    'lets the %s words give way in a tight row while its button keeps its width',
+    (state) => {
+      const host = mount(
+        <SaveState
+          state={state}
+          onRetry={() => {}}
+          onReload={() => {}}
+          onOpenChat={() => {}}
+        />,
+      );
+
+      expect(
+        host.querySelector('[data-slot="save-state"]')?.className,
+      ).toContain('grid-cols-[minmax(0,auto)]');
+      const cell = activeCell(host);
+      expect(cell.className).toContain('min-w-0');
+      expect(cell.querySelector('span.truncate')).not.toBeNull();
+      expect(cell.querySelector('button')?.className).toContain('shrink-0');
+    },
+  );
 });

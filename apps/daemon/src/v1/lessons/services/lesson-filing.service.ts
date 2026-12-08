@@ -150,6 +150,78 @@ export class LessonFilingService {
     private readonly knowledge: KnowledgeService,
   ) {}
 
+  private stopApplyingWaiting: (() => void) | null = null;
+
+  onModuleInit(): void {
+    this.stopApplyingWaiting = this.memory.onConfigured(() => {
+      void this.applyWaiting().catch((error: unknown) => {
+        this.logger.warn(
+          `waiting lessons not applied: ${error instanceof Error ? error.message : String(error)}`,
+        );
+      });
+    });
+  }
+
+  onModuleDestroy(): void {
+    this.stopApplyingWaiting?.();
+    this.stopApplyingWaiting = null;
+  }
+
+  /**
+   * Lessons still waiting on a card that refine an entry, or were broken again
+   * for it, applied as a new reflection's are (user decision 2026-12-08), each
+   * with its outcome row in its thread. Lessons for instructions, knowledge or
+   * a new entry keep waiting.
+   */
+  async applyWaiting(): Promise<number> {
+    const em = this.em.fork();
+    let applied = 0;
+    for (const row of await this.proposals.getAll(
+      { status: 'proposed' },
+      undefined,
+      em,
+    )) {
+      const target = JSON.parse(row.target) as LessonTarget;
+      const dedup = JSON.parse(row.dedup) as LessonDedup;
+      if (
+        target.kind !== 'memory' ||
+        dedup.handle === null ||
+        (dedup.verdict !== 'refines' && dedup.verdict !== 'broken_again')
+      ) {
+        continue;
+      }
+      const reflection = await this.runDao.getById(row.reflectionRunId, em);
+      const outcome = await this.applyToNote(
+        row,
+        dedup.handle,
+        dedup.verdict,
+        reflection,
+      );
+      if (outcome === null) {
+        continue;
+      }
+      await this.proposals.updateById(
+        row.id,
+        {
+          status: row.status,
+          resultRef: row.resultRef,
+          decidedAt: row.decidedAt,
+          autoApplied: row.autoApplied,
+        },
+        em,
+      );
+      if ((await this.runDao.getById(row.sourceRunId, em)) !== null) {
+        await this.rows.write(row.sourceRunId, {
+          kind: 'lesson_outcome',
+          payload: outcome,
+        });
+      }
+      this.events.publishChanged(row.sourceRunId);
+      applied += 1;
+    }
+    return applied;
+  }
+
   /** Register the check; the returned function unregisters it. */
   useCheck(starter: LessonCheckStarter): () => void {
     this.checkStarter = starter;

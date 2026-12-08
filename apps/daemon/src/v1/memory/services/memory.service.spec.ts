@@ -4218,7 +4218,7 @@ describe('MemoryService.applyLesson', () => {
     expect(row.title).toBe('Live-check a daemon change end to end');
   });
 
-  it('applies nothing to the user’s own entry or an approved agent note', async () => {
+  it('refines the user’s own entry and an approved agent note too, which stay in the index', async () => {
     const own = created(
       await db.service.save(
         USER,
@@ -4233,11 +4233,29 @@ describe('MemoryService.applyLesson', () => {
     const approved = created(await agentNote());
     await db.service.setIndexed(USER, approved.id, true);
 
-    for (const handle of [own.handle, approved.handle]) {
-      expect(
-        (await db.service.applyLesson(LESSON, handle, REFINE, NONE)).kind,
-      ).toBe('not_applied');
-    }
+    const first = await db.service.applyLesson(LESSON, own.handle, REFINE, NONE);
+    expect(first).toMatchObject({
+      kind: 'applied',
+      entry: { title: REFINE.title, indexed: true },
+      previous: { title: 'Use pnpm', body: 'Never npm in this repo.' },
+    });
+    const second = await db.service.applyLesson(
+      LESSON,
+      approved.handle,
+      { kind: 'refine', title: 'Run the stand on slot 2', body: 'Slot 2 is free for this branch.' },
+      NONE,
+    );
+    expect(second).toMatchObject({ kind: 'applied', entry: { indexed: true } });
+  });
+
+  it('moves nothing into the index that is already there', async () => {
+    const approved = created(await agentNote());
+    await db.service.setIndexed(USER, approved.id, true);
+
+    expect(
+      (await db.service.applyLesson(LESSON, approved.handle, { kind: 'index' }, NONE))
+        .kind,
+    ).toBe('not_applied');
   });
 
   it('applies nothing when the new text reads like another entry', async () => {

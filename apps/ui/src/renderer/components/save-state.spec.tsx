@@ -79,6 +79,30 @@ describe('SaveState', () => {
     );
   });
 
+  it('gives the Changed elsewhere words their whole text as a tooltip, for a label that gives way', () => {
+    const host = mount(
+      <SaveState
+        state="changed-elsewhere"
+        elsewhereLabel="Changed elsewhere — your edits are not saved"
+        onReload={vi.fn()}
+      />,
+    );
+    const label = activeCell(host).querySelector<HTMLElement>('span[title]');
+    expect(label?.textContent).toBe(
+      'Changed elsewhere — your edits are not saved',
+    );
+    expect(label?.getAttribute('title')).toBe(
+      'Changed elsewhere — your edits are not saved',
+    );
+  });
+
+  it('does not shrink on a desktop, so the page title beside it gives way first', () => {
+    const host = mount(<SaveState state="saved" />);
+    const root = host.querySelector<HTMLElement>('[data-slot="save-state"]');
+    expect(root?.className).toContain('shrink-0');
+    expect(root?.className).toContain('max-sm:shrink');
+  });
+
   it('shows Changed elsewhere with a Reload button that calls onReload', () => {
     const onReload = vi.fn();
     const host = mount(

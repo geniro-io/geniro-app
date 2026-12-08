@@ -15622,7 +15622,7 @@ describe('Chats sidebar list', () => {
       runId: 'r1',
       setRunColorDto: { color: 'teal' },
     });
-    expect(row.className.split(/\s+/)).toContain('bg-group-teal/8');
+    expect(row.className.split(/\s+/)).toContain('bg-group-teal/(--row-tint)');
   });
 
   it('deletes a run only after confirming, then drops its row', async () => {

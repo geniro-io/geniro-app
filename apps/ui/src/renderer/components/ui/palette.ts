@@ -64,20 +64,23 @@ export const PALETTE_BORDER_CLASS: Record<ProfileColor, string> = {
 
 /**
  * The same palette as a ROW WASH — the whole background of a list row the
- * user tinted. Kept faint, so the open row's neutral tone stands out beside
- * it, with a step stronger on hover so the row still answers the pointer.
+ * user tinted. A translucent wash rather than the solid token: the row's text
+ * is drawn in the foreground colour on top of it, and a solid hue would leave
+ * that text unreadable in at least one theme.
  *
- * A translucent wash rather than the solid token: the row's text is drawn in
- * the foreground colour on top of it, and a solid hue would leave that text
- * unreadable in at least one theme.
+ * Its share is the theme's `--row-tint` (and `--row-tint-hover` on hover), so
+ * each ground sets how much of the hue shows.
  */
 export const PALETTE_ROW_CLASS: Record<ProfileColor, string> = {
-  blue: 'bg-group-blue/8 hover:bg-group-blue/15',
-  purple: 'bg-group-purple/8 hover:bg-group-purple/15',
-  green: 'bg-group-green/8 hover:bg-group-green/15',
-  orange: 'bg-group-orange/8 hover:bg-group-orange/15',
-  pink: 'bg-group-pink/8 hover:bg-group-pink/15',
-  indigo: 'bg-group-indigo/8 hover:bg-group-indigo/15',
-  teal: 'bg-group-teal/8 hover:bg-group-teal/15',
-  red: 'bg-group-red/8 hover:bg-group-red/15',
+  blue: 'bg-group-blue/(--row-tint) hover:bg-group-blue/(--row-tint-hover)',
+  purple:
+    'bg-group-purple/(--row-tint) hover:bg-group-purple/(--row-tint-hover)',
+  green: 'bg-group-green/(--row-tint) hover:bg-group-green/(--row-tint-hover)',
+  orange:
+    'bg-group-orange/(--row-tint) hover:bg-group-orange/(--row-tint-hover)',
+  pink: 'bg-group-pink/(--row-tint) hover:bg-group-pink/(--row-tint-hover)',
+  indigo:
+    'bg-group-indigo/(--row-tint) hover:bg-group-indigo/(--row-tint-hover)',
+  teal: 'bg-group-teal/(--row-tint) hover:bg-group-teal/(--row-tint-hover)',
+  red: 'bg-group-red/(--row-tint) hover:bg-group-red/(--row-tint-hover)',
 };

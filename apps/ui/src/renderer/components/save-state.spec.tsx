@@ -51,9 +51,10 @@ describe('SaveState', () => {
     expect(active.textContent).toBe(words);
     expect(active.querySelector('button')).toBeNull();
     expect(active.className).toContain('text-hint');
+    expect(cells(host)).toHaveLength(2);
     expect(
       cells(host).filter((cell) => cell.hasAttribute('inert')),
-    ).toHaveLength(4);
+    ).toHaveLength(1);
   });
 
   it('shows Not saved with a Retry button that calls onRetry', () => {
@@ -129,10 +130,10 @@ describe('SaveState', () => {
     );
   });
 
-  it("stacks every state in one grid cell, so the box keeps the widest one's width", () => {
+  it('keeps Saved and Saving… in one grid cell, so the box keeps the wider one’s width', () => {
     const host = mount(<SaveState state="saved" />);
     const all = cells(host);
-    expect(all).toHaveLength(5);
+    expect(all).toHaveLength(2);
     for (const cell of all) {
       expect(cell.className).toContain('col-start-1');
       expect(cell.className).toContain('row-start-1');
@@ -140,5 +141,27 @@ describe('SaveState', () => {
     expect(host.querySelector('[data-slot="save-state"]')?.className).toContain(
       'inline-grid',
     );
+  });
+});
+
+describe('SaveState · held states', () => {
+  it('mounts only Saved and Saving… while nothing is held', () => {
+    const host = mount(<SaveState state="saved" />);
+
+    expect(cells(host)).toHaveLength(2);
+  });
+
+  it.each<[SaveStateKind, string]>([
+    ['error', 'Not saved'],
+    ['changed-elsewhere', 'Changed elsewhere'],
+    ['chat-working', 'A chat is changing this'],
+  ])('mounts the %s cell only while it is the state', (state, words) => {
+    const host = mount(
+      <SaveState state={state} onRetry={() => {}} onReload={() => {}} />,
+    );
+
+    expect(cells(host)).toHaveLength(3);
+    expect(host.textContent).toContain(words);
+    expect(activeCell(host).textContent).toContain(words);
   });
 });

@@ -92,6 +92,10 @@ const HAND_BACK_FRACTION = 0.8;
 /** How much of a call's input the agent is shown when told which call settled. */
 const CALL_LABEL_INPUT_CHARS = 200;
 
+/** How much of a call's result, and how many calls, a handed-back script's reminder of what already ran shows. */
+const RAN_RESULT_CHARS = 300;
+const RAN_CALLS_SHOWN = 20;
+
 /** What `execute` answers, serialized as its text. */
 export interface ExecuteAnswer {
   result?: unknown;
@@ -138,6 +142,8 @@ interface ScriptCall {
   described: Set<string>;
   /** Set once `execute` answered while calls were still pending. */
   handedBack: boolean;
+  /** The calls of this script that ran, by index, each as the agent is reminded of it once the script hands back. */
+  ran: Map<number, string>;
   /** The CLI's own permission rules, read once per script on first need (null: it keeps none). */
   rules: () => Promise<ScriptPermissionRules | null>;
   /** The hooks the CLI runs before a shell command, read once per script on first need. */
@@ -174,6 +180,45 @@ function callLabel(name: string, input: unknown): string {
       ? `${shown.slice(0, CALL_LABEL_INPUT_CHARS)}…`
       : shown;
   return `geniro.${name}(${cut})`;
+}
+
+/** A namespace call as the agent wrote it, its arguments cut like a `geniro` call's. */
+function capabilityCallLabel(label: string, args: readonly unknown[]): string {
+  const shown = JSON.stringify(args).slice(1, -1);
+  const cut =
+    shown.length > CALL_LABEL_INPUT_CHARS
+      ? `${shown.slice(0, CALL_LABEL_INPUT_CHARS)}…`
+      : shown;
+  return `${label}(${cut})`;
+}
+
+/** One call that ran, with the start of its result, as the agent is reminded of it. */
+function ranLine(call: string, result: string): string {
+  const cut =
+    result.length > RAN_RESULT_CHARS
+      ? `${result.slice(0, RAN_RESULT_CHARS)}…`
+      : result;
+  return `- ${call} → ${cut}`;
+}
+
+/**
+ * The calls a handed-back script already made, so the agent continuing it
+ * does not make them again — a command run twice acts twice; empty when none
+ * ran but `except`.
+ */
+function alreadyRanText(script: ScriptCall, except?: number): string {
+  const lines = [...script.ran]
+    .filter(([index]) => index !== except)
+    .map(([, line]) => line);
+  if (lines.length === 0) {
+    return '';
+  }
+  const shown = lines.slice(0, RAN_CALLS_SHOWN);
+  const more =
+    lines.length > shown.length
+      ? `\n…and ${lines.length - shown.length} more`
+      : '';
+  return `\nThese calls of the script already ran; do not make them again:\n${shown.join('\n')}${more}`;
 }
 
 /** `text` cut to `limit` characters, saying how much was cut. */
@@ -337,6 +382,7 @@ export class CodeModeService {
       calls: 0,
       described: new Set(),
       handedBack: false,
+      ran: new Map(),
       rules: readRules,
       shellHooks: () => {
         const { adapter, place } = sink.policy(context.caller);
@@ -431,14 +477,14 @@ export class CodeModeService {
    */
   private handBack(script: ScriptCall, logs: string[]): ExecuteAnswer {
     const waiting = [...script.pending.values()];
-    for (const call of waiting) {
+    for (const [index, call] of script.pending) {
       void call.settled.then((text) =>
         text === null
           ? undefined
           : script.sink
               .deliverLater(
                 script.context.caller,
-                text,
+                `${text}\nDo not make this call again.${alreadyRanText(script, index)}`,
                 lateResultNotice(call.tool, text),
               )
               .catch((err: unknown) =>
@@ -454,7 +500,7 @@ export class CodeModeService {
       calls: script.calls,
       error: {
         kind: 'waiting',
-        message: `waiting for ${first?.card === null ? 'geniro.' + (first?.tool ?? '') + ' to finish' : "the user's decision"}: the script was stopped here; the result of each pending call arrives as your next message, so end your turn now and redo the rest of the script after it.`,
+        message: `waiting for ${first?.card === null ? 'geniro.' + (first?.tool ?? '') + ' to finish' : "the user's decision"}: the script was stopped here. Each pending call goes on by itself and its result arrives as your next message, so end your turn now and do not make a pending call again; after it, do only what the script had left.${alreadyRanText(script)}`,
       },
       waiting: { tool: first?.tool ?? '', card: first?.card ?? null },
       ...describedOf(script),
@@ -515,6 +561,9 @@ export class CodeModeService {
     }
     try {
       const { result, text, ran } = await run;
+      if (ran) {
+        script.ran.set(index, ranLine(label, text));
+      }
       await script.sink
         .persist(caller, 'tool_result', null, {
           id: rowId,
@@ -615,7 +664,14 @@ export class CodeModeService {
       }
     }
     try {
-      const { answer, text } = await outcome;
+      const { answer, text, ran } = await outcome;
+      if (
+        ran &&
+        prepared.action !== undefined &&
+        prepared.action.class !== 'read'
+      ) {
+        script.ran.set(index, ranLine(capabilityCallLabel(label, args), text));
+      }
       await script.sink
         .persist(caller, 'tool_result', null, {
           id: rowId,
@@ -642,7 +698,7 @@ export class CodeModeService {
     label: string,
     prepared: PreparedScriptCall,
     pending: PendingCall,
-  ): Promise<{ answer: ScriptCallAnswer; text: string }> {
+  ): Promise<{ answer: ScriptCallAnswer; text: string; ran: boolean }> {
     if (prepared.action !== undefined) {
       const verdict = await this.judge(
         script,
@@ -669,6 +725,7 @@ export class CodeModeService {
         return {
           answer: { ok: false, error: { kind: 'denied', message: text } },
           text,
+          ran: false,
         };
       }
     }
@@ -677,12 +734,14 @@ export class CodeModeService {
       return {
         answer: { ok: true, value },
         text: JSON.stringify(value) ?? 'null',
+        ran: true,
       };
     } catch (err) {
       const text = this.failureText(script, label, err);
       return {
         answer: { ok: false, error: { kind: 'tool', message: text } },
         text,
+        ran: true,
       };
     }
   }

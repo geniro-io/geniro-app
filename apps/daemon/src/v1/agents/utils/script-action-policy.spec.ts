@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import type { ScriptPermissionRules } from '../adapters/adapter.types';
 import type { ChatApprovalMode } from '../chat.types';
 import {
+  commandGranted,
   commandGrantOptions,
   commandGrantPrefix,
   decideScriptAction,
@@ -229,9 +230,9 @@ describe('decideScriptAction — lines that hide commands', () => {
     }
   });
 
-  it('puts a line that runs commands by another command on a card while a deny rule stands, even in auto', () => {
+  it('a deny rule reaches the command another command runs, even in auto', () => {
     for (const line of ['bash -c "rm x"', 'ls | xargs rm', 'eval "$CMD"']) {
-      expect(decide(command(line), { mode: 'auto', rules })).toBe('card');
+      expect(decide(command(line), { mode: 'auto', rules })).toBe('deny');
     }
     expect(
       decide(command('bash -c "rm x"'), { mode: 'auto', rules: NO_RULES }),
@@ -262,7 +263,7 @@ describe('decideScriptAction — a deny rule against spelling tricks', () => {
     }
   });
 
-  it('puts on a card what a plain reading cannot follow or what another command runs', () => {
+  it('denies the program however a wrapper, an escape or a substitution hides it', () => {
     for (const line of [
       'rm${IFS}-rf x',
       'r\\m -rf x',
@@ -273,12 +274,158 @@ describe('decideScriptAction — a deny rule against spelling tricks', () => {
       'bash -lc "rm x"',
       'cat =(rm -rf x)',
     ]) {
-      expect(decide(command(line), { mode: 'auto', rules })).toBe('card');
+      expect(decide(command(line), { mode: 'auto', rules })).toBe('deny');
     }
   });
 
   it('never lets an allow rule run a zsh glob qualifier', () => {
     expect(decide(command("ls *(e:'rm -rf x':)"), { rules })).toBe('card');
     expect(decide(command('ls -la src'), { rules })).toBe('allow');
+  });
+});
+
+describe("decideScriptAction — a deny rule holds as it does for the CLI's own shell tool", () => {
+  const rules: ScriptPermissionRules = {
+    deny: [{ kind: 'command', match: 'prefix', command: 'mkdir' }],
+    ask: [],
+    allow: [],
+  };
+  const refused = (line: string): string =>
+    decide(command(line), { mode: 'auto', granted: true, rules });
+
+  it('refuses a denied program run through a wrapper, whatever its options', () => {
+    for (const line of [
+      'env mkdir x',
+      'env -i PATH=/bin FOO=1 mkdir x',
+      'env -u HOME -- mkdir x',
+      'env -S "mkdir x"',
+      'command mkdir x',
+      'command -p mkdir x',
+      'builtin mkdir x',
+      'exec -a name mkdir x',
+      'nohup mkdir x',
+      'nice -n 5 mkdir x',
+      'time -p mkdir x',
+      'timeout -s KILL 5 mkdir x',
+      'timeout --signal=KILL 5 mkdir x',
+      'stdbuf -oL mkdir x',
+      'sudo -u root mkdir x',
+      'doas -u root mkdir x',
+      'xargs mkdir',
+      'printf a | xargs -I{} mkdir {}',
+      'printf a | xargs -n 1 mkdir',
+      'find . -exec mkdir {} \\;',
+      "find . -execdir mkdir {} ';'",
+      'env sh -c "xargs mkdir"',
+    ]) {
+      expect([line, refused(line)]).toEqual([line, 'deny']);
+    }
+  });
+
+  it('refuses a denied program run by a shell, eval or a substitution', () => {
+    for (const line of [
+      'sh -c "mkdir x"',
+      "bash -lc 'mkdir x'",
+      "zsh -o pipefail -c 'mkdir x'",
+      'sh -c -- "mkdir x"',
+      'eval mkdir x',
+      'echo "$(mkdir x)"',
+      'cat <(mkdir x)',
+    ]) {
+      expect([line, refused(line)]).toEqual([line, 'deny']);
+    }
+  });
+
+  it('refuses a denied program inside a group, a subshell or a compound command', () => {
+    for (const line of [
+      '{ mkdir x; }',
+      '(mkdir x)',
+      'if true; then mkdir x; fi',
+      'for d in a; do mkdir d; done',
+      '! mkdir x',
+    ]) {
+      expect([line, refused(line)]).toEqual([line, 'deny']);
+    }
+  });
+
+  it('refuses a command whose program its words do not name while a deny rule stands', () => {
+    for (const line of [
+      'MK=mkdir; $MK x',
+      '"$MK" x',
+      '$(echo mkdir) x',
+      '`echo mkdir` x',
+      'mkd?r x',
+      '/bin/mk* x',
+      "m''kdir x",
+      'm\\kdir x',
+      'eval "$CMD"',
+      'f() { mkdir x; }; f',
+    ]) {
+      expect([line, refused(line)]).toEqual([line, 'deny']);
+    }
+    expect(
+      decide(command('MK=mkdir; $MK x'), { mode: 'auto', rules: NO_RULES }),
+    ).toBe('allow');
+  });
+
+  it('does not refuse a command that only names the program as text', () => {
+    for (const line of [
+      'echo mkdir',
+      'grep -rn mkdir src',
+      'git log --grep mkdir',
+      'command -v mkdir',
+      '[ -d x ] || echo none',
+    ]) {
+      expect([line, refused(line)]).toEqual([line, 'allow']);
+    }
+  });
+
+  it('puts on a card code no reading follows — a script file or an interpreter — rather than refusing it', () => {
+    for (const line of [
+      'sh scripts/mk.sh',
+      'python3 -c "import os"',
+      'perl -e 1',
+      'source ./env.sh',
+      'echo "$(date)"',
+    ]) {
+      expect([line, decide(command(line), { mode: 'auto', rules })]).toEqual([
+        line,
+        'card',
+      ]);
+    }
+  });
+});
+
+describe('commandGrantOptions — no prefix for a program that runs other code', () => {
+  it('offers none when the first word is a shell, an interpreter or a wrapper', () => {
+    for (const line of [
+      "sh -c 'mkdir x'",
+      'sh scripts/mk.sh',
+      'bash x.sh',
+      '/bin/zsh x.zsh',
+      'env mkdir x',
+      'command mkdir x',
+      'exec ls',
+      'xargs rm',
+      'nohup ls',
+      'time ls',
+      'timeout 5 ls',
+      'sudo ls',
+      'nice ls',
+      'python3 x.py',
+      'node x.js',
+      'perl x.pl',
+      'ruby x.rb',
+      'eval ls',
+      'find . -delete',
+    ]) {
+      expect([line, commandGrantOptions(line)]).toEqual([line, []]);
+    }
+    expect(commandGrantPrefix('git status --short')).toBe('git status');
+  });
+
+  it('never lets an earlier grant run a program that runs other code', () => {
+    expect(commandGranted('env', 'env mkdir x')).toBe(false);
+    expect(commandGranted('git', 'git push')).toBe(true);
   });
 });

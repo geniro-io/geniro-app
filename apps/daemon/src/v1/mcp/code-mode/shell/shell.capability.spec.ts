@@ -15,6 +15,21 @@ describe('backgroundsWork', () => {
     }
   });
 
+  it('reads a lone & inside the line a shell, eval or a substitution runs', () => {
+    for (const line of [
+      'sh -c "sleep 295 &"',
+      "bash -c 'sleep 1 & echo started'",
+      "zsh -lc 'sleep 1 &'",
+      'env sh -c "sleep 1 &"',
+      'eval "sleep 1 &"',
+      'echo "$(sleep 1 &)"',
+    ]) {
+      expect([line, backgroundsWork(line)]).toEqual([line, true]);
+    }
+    expect(backgroundsWork("sh -c 'make && make test'")).toBe(false);
+    expect(backgroundsWork('bash -c \'echo "&"\'')).toBe(false);
+  });
+
   it('leaves && , redirections and quoted text alone', () => {
     for (const line of [
       'make && make test',

@@ -16,11 +16,13 @@ export function askedPath(path: string, folder: string): string {
 
 /**
  * The real path of `path` when it lies in one of `roots` — a symlink that
- * leads out of them is refused like a path written outside them.
+ * leads out of them is refused like a path written outside them. `use` words
+ * the refusal for a folder a command runs in rather than a file read.
  */
 export async function readablePath(
   path: string,
   roots: readonly string[],
+  use: 'read' | 'use' = 'read',
 ): Promise<string> {
   const [folder] = roots;
   if (folder === undefined) {
@@ -30,7 +32,7 @@ export async function readablePath(
   }
   const asked = askedPath(path, folder);
   const outside = new ScriptCapabilityError(
-    `${path} is outside the folders this chat may read`,
+    `${path} is outside the folders this chat may ${use}`,
   );
   let real: string;
   try {

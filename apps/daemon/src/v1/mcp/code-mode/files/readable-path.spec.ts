@@ -53,6 +53,15 @@ describe('readablePath', () => {
     }
   });
 
+  it('words the refusal for a folder a command runs in as one the chat may use', async () => {
+    const root = await dir();
+    const outside = await dir();
+
+    await expect(readablePath(outside, [root], 'use')).rejects.toThrow(
+      `${outside} is outside the folders this chat may use`,
+    );
+  });
+
   it('reads a path in a later root', async () => {
     const root = await dir();
     const other = await dir();

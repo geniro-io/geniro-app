@@ -8,7 +8,10 @@ import { ProcessRegistry } from '../../../agents/services/process-registry';
 import { currentRunOwner } from '../../../agents/services/run-process-attribution.service';
 import { runManagedCommand } from '../../../agents/utils/managed-command';
 import { runTagEnv } from '../../../agents/utils/run-process-scan';
-import { unquoted } from '../../../agents/utils/script-action-policy';
+import {
+  readCommandLine,
+  unquoted,
+} from '../../../agents/utils/script-action-policy';
 import { askedPath, readablePath } from '../files/readable-path';
 import {
   type PreparedScriptCall,
@@ -42,9 +45,16 @@ function commandArg(value: unknown): string {
   return value;
 }
 
-/** Whether a command sends work to the background, which outlives a one-shot run. */
+/**
+ * Whether a command sends work to the background, which outlives a one-shot
+ * run — on its own line or one it runs (`sh -c`, `eval`, a substitution).
+ */
 export function backgroundsWork(command: string): boolean {
-  const text = unquoted(command);
+  return [command, ...readCommandLine(command).lines].some(sendsToBackground);
+}
+
+function sendsToBackground(line: string): boolean {
+  const text = unquoted(line);
   return (
     /(^|[^&<>|])&(?![&>])/.test(text) ||
     /(^|[\s;|&(])(nohup|setsid|disown)(\s|$)/.test(text)
@@ -120,7 +130,7 @@ export class ShellCapability implements ScriptCapability {
       signature:
         'sh.run(command: string, options?: {cwd?: string; timeoutMs?: number}): Promise<{exitCode: number | null; stdout: string; stderr: string; truncated: boolean; timedOut: boolean}>',
       summary: `runs a shell command in the chat's folder (or \`cwd\`) and resolves with its exit code and output once it ends.`,
-      description: `A non-zero exit resolves too: read \`exitCode\`. \`exitCode\` is null when the command was stopped — \`timedOut\` says it ran past \`timeoutMs\` (${SHELL_DEFAULT_TIMEOUT_MS / 1000} s when not given, at most ${SHELL_MAX_TIMEOUT_MS / 1000} s). Each stream keeps its first ${SHELL_OUTPUT_CHARS / 1024} KB; \`truncated\` says more was printed. \`cwd\` is a folder this chat may read. A command that sends work to the background (\`&\`, \`nohup\`) is refused, and anything it starts ends with it. Throws when the command is refused — by the approval mode, your CLI's rules or hooks, or the user.`,
+      description: `A non-zero exit resolves too: read \`exitCode\`. \`exitCode\` is null when the command was stopped — \`timedOut\` says it ran past \`timeoutMs\` (${SHELL_DEFAULT_TIMEOUT_MS / 1000} s when not given, at most ${SHELL_MAX_TIMEOUT_MS / 1000} s). Each stream keeps its first ${SHELL_OUTPUT_CHARS / 1024} KB; \`truncated\` says more was printed. \`cwd\` is a folder this chat may use. A command that sends work to the background (\`&\`, \`nohup\`) is refused, and anything it starts ends with it. Throws when the command is refused — by the approval mode, your CLI's rules or hooks, or the user.`,
       prepare: (args, folder): PreparedScriptCall => {
         const command = commandArg(args[0]);
         if (backgroundsWork(command)) {
@@ -144,7 +154,7 @@ export class ShellCapability implements ScriptCapability {
           },
           action: { class: 'command', command, cwd },
           run: async (scope) => {
-            const real = await readablePath(cwd, await scope.roots());
+            const real = await readablePath(cwd, await scope.roots(), 'use');
             if (!(await stat(real)).isDirectory()) {
               throw new ScriptCapabilityError(
                 `${options.cwd ?? '.'} is a file; sh.run's cwd is a folder`,

@@ -144,6 +144,24 @@ describe('sh bridge — running a command', () => {
   });
 });
 
+describe('sh bridge — the folder a command runs in', () => {
+  it('refuses a cwd outside the chat folders as a folder the chat may not use', async () => {
+    const { server } = await script();
+    const outside = await folder();
+
+    const answer = executeAnswerOf(
+      await executeCall(
+        server,
+        `return await sh.run('pwd', { cwd: ${JSON.stringify(outside)} });`,
+      ),
+    );
+
+    expect(answer.error?.message).toContain(
+      `${outside} is outside the folders this chat may use`,
+    );
+  });
+});
+
 describe('sh bridge — approval modes', () => {
   for (const [mode, readOnly] of [
     ['plan', false],
@@ -225,6 +243,49 @@ describe('sh bridge — approval modes', () => {
   });
 });
 
+describe('sh bridge — a script handed back while a card waits', () => {
+  it('names the commands that already ran, with their results, in its answer and in the next message, and says not to run them again', async () => {
+    const { server, rows, approvals, deliverLater, root } = await script({
+      mode: 'ask',
+      toolCallDeadlineMs: 2000,
+      rules: {
+        allow: [{ kind: 'command', match: 'prefix', command: 'touch' }],
+        ask: [],
+        deny: [],
+      },
+    });
+
+    const answer = executeAnswerOf(
+      await executeCall(
+        server,
+        "await sh.run('touch first.txt'); await sh.run('mkdir second'); return 'done';",
+      ),
+    );
+
+    expect(answer.error?.kind).toBe('waiting');
+    expect(answer.error?.message).toContain(
+      'These calls of the script already ran; do not make them again:\n- sh.run("touch first.txt") → {"exitCode":0',
+    );
+    expect(answer.error?.message).toContain('do not make a pending call again');
+    expect(answer.error?.message).not.toContain('mkdir second');
+
+    const card = await cardOf(rows);
+    approvals.resolve(RUN_ID, String(card.payload.id), true);
+    await waitFor(
+      () => (deliverLater.mock.calls.length > 0 ? true : undefined),
+      'the late result',
+    );
+    const late = String(deliverLater.mock.calls[0]?.[1]);
+    expect(late).toContain(
+      'sh.run call your execute script was waiting on has finished',
+    );
+    expect(late).toContain('Do not make this call again.');
+    expect(late).toContain('- sh.run("touch first.txt") → {"exitCode":0');
+    const { stat: statOf } = await import('node:fs/promises');
+    expect((await statOf(join(root, 'second'))).isDirectory()).toBe(true);
+  });
+});
+
 describe("sh bridge — the CLI's own rules and hooks", () => {
   const rules: ScriptPermissionRules = {
     deny: [{ kind: 'command', match: 'prefix', command: 'rm' }],
@@ -242,6 +303,31 @@ describe("sh bridge — the CLI's own rules and hooks", () => {
     expect(answer.error?.message).toMatch(
       /denied by your CLI's permission rules/,
     );
+  });
+
+  it("refuses a denied program behind a wrapper or a variable with no card, as the CLI's own shell tool does", async () => {
+    const { server, rows, root } = await script({
+      rules: {
+        deny: [{ kind: 'command', match: 'prefix', command: 'mkdir' }],
+        ask: [],
+        allow: [],
+      },
+    });
+
+    for (const line of ['env mkdir a', 'command mkdir b', 'MK=mkdir; $MK c']) {
+      const answer = executeAnswerOf(
+        await executeCall(
+          server,
+          `return await sh.run(${JSON.stringify(line)});`,
+        ),
+      );
+      expect(answer.error?.message).toMatch(
+        /denied by your CLI's permission rules/,
+      );
+    }
+    expect(rows.some((row) => row.kind === 'approval_request')).toBe(false);
+    const { readdir } = await import('node:fs/promises');
+    expect(await readdir(root)).toEqual([]);
   });
 
   it('an ask rule puts a command on a card even in auto', async () => {

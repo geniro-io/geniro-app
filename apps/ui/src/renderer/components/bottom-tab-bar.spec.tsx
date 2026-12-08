@@ -206,7 +206,6 @@ describe('phoneTabOf', () => {
   });
 });
 
-
 describe('BottomTabBar — typed input in an open window', () => {
   const button = (label: string): HTMLButtonElement =>
     [...document.querySelectorAll<HTMLButtonElement>('button')].find(

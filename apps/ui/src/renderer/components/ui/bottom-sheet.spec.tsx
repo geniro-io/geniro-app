@@ -173,7 +173,6 @@ describe('BottomSheet — the phone tab bar', () => {
   });
 });
 
-
 describe('BottomSheet — giving focus back', () => {
   it('puts focus back where it was once the sheet has left with focus inside it', () => {
     vi.useFakeTimers();

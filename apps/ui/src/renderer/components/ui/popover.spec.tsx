@@ -744,14 +744,16 @@ describe('Popover — Escape', () => {
   });
 });
 
-
 describe('Popover — giving focus back', () => {
   function PopoverButton(): React.JSX.Element {
     const [isOpen, setOpen] = React.useState(false);
     const trigger = React.useRef<HTMLButtonElement | null>(null);
     return (
       <span className="relative">
-        <button ref={trigger} type="button" onClick={() => setOpen((was) => !was)}>
+        <button
+          ref={trigger}
+          type="button"
+          onClick={() => setOpen((was) => !was)}>
           3 need setup
         </button>
         <Popover

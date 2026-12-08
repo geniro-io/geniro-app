@@ -2366,7 +2366,6 @@ describe('Menu — stayOpenOnPick', () => {
   });
 });
 
-
 describe('Menu — giving focus back', () => {
   /** A ⋯ button and its menu, the way a page draws one. */
   function MenuButton({
@@ -2487,18 +2486,17 @@ describe('Menu — a panel that would not land at its trigger', () => {
     right: number,
     bottom: number,
     left: number,
-  ): DOMRect =>
-    ({
-      top,
-      right,
-      bottom,
-      left,
-      x: left,
-      y: top,
-      width: right - left,
-      height: bottom - top,
-      toJSON: () => ({}),
-    }) as DOMRect;
+  ): DOMRect => ({
+    top,
+    right,
+    bottom,
+    left,
+    x: left,
+    y: top,
+    width: right - left,
+    height: bottom - top,
+    toJSON: () => ({}),
+  });
 
   /**
    * Opens a menu whose positioned ancestor is `page`, with the trigger at

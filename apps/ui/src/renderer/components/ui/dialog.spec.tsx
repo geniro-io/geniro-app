@@ -888,9 +888,11 @@ describe('Dialog — the phone tab bar', () => {
   });
 });
 
-
 describe('Dialog — what a tab press would lose', () => {
-  function typeInto(field: HTMLInputElement | HTMLTextAreaElement, text: string): void {
+  function typeInto(
+    field: HTMLInputElement | HTMLTextAreaElement,
+    text: string,
+  ): void {
     act(() => {
       const setter = Object.getOwnPropertyDescriptor(
         Object.getPrototypeOf(field) as object,

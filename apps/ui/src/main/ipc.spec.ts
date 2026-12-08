@@ -2,6 +2,7 @@ import { mkdtempSync, realpathSync, rmSync, symlinkSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
+import { dialog } from 'electron';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { ZodError } from 'zod';
 
@@ -582,6 +583,22 @@ describe('registerIpc daemon configuration refresh', () => {
       handler(IPC.updateSettings)(event, { theme: 'solarized' }),
     ).rejects.toThrow();
     expect(mocks.updateSettings).not.toHaveBeenCalled();
+  });
+
+  it('opens the folder picker as a sheet of the asking window', async () => {
+    const owner = { close: vi.fn() };
+    mocks.fromWebContents.mockReturnValueOnce(owner as never);
+    vi.mocked(dialog.showOpenDialog).mockResolvedValueOnce({
+      canceled: false,
+      filePaths: ['/picked'],
+    });
+
+    await expect(handler(IPC.pickProjectFolder)(event)).resolves.toBe(
+      '/picked',
+    );
+
+    expect(mocks.fromWebContents).toHaveBeenCalledWith(event.sender);
+    expect(vi.mocked(dialog.showOpenDialog).mock.calls.at(-1)?.[0]).toBe(owner);
   });
 
   it('closes the calling window only', async () => {

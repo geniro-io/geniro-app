@@ -6,6 +6,7 @@ import {
   dialog,
   ipcMain,
   type IpcMainInvokeEvent,
+  type OpenDialogOptions,
   shell,
   type WebContents,
 } from 'electron';
@@ -411,16 +412,23 @@ export function registerIpc(
   handle(
     IPC.pickProjectFolder,
     denyRemotely('opens a native folder picker on the computer running geniro'),
-    async (_event, start: unknown) => {
+    async (event, start: unknown) => {
       const parsed = pickFolderStartSchema.safeParse(start);
       const defaultPath = parsed.success ? parsed.data : undefined;
-      const result = await dialog.showOpenDialog({
+      const options: OpenDialogOptions = {
         properties: ['openDirectory', 'createDirectory'],
         // A DIRECTORY here opens the dialog inside it, which is the point: the
         // folder the field holds is the one a reader is deciding whether to
         // replace, not the last place any dialog happened to be left.
         ...(defaultPath === undefined ? {} : { defaultPath }),
-      });
+      };
+      // A sheet of the asking window: a free-standing panel lets the user open
+      // another chat meanwhile, and its answer would land there.
+      const owner = BrowserWindow.fromWebContents(event.sender);
+      const result =
+        owner === null
+          ? await dialog.showOpenDialog(options)
+          : await dialog.showOpenDialog(owner, options);
       return result.canceled ? null : (result.filePaths[0] ?? null);
     },
   );

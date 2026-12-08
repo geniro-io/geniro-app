@@ -29,5 +29,6 @@
 - **Agents:** codex says which model to pick when it cannot run its config's default one
 - **Memory:** a lesson that refines an entry already in memory applies at once, with an undo, an entry you approved or wrote and waiting lessons included
 - **Chats:** the side panel's MCP servers count and list include Geniro's own servers
+- **Chats:** the folder picker for a new chat opens on its own window, so cancelling it never leaves the message or its error in another chat
 - **Memory:** a lesson that does not fit the project instructions says so before you press Save, and offers memory instead
 - **Usage:** the kept agents block says how many are kept, working and idle, and that only idle ones past the limit close

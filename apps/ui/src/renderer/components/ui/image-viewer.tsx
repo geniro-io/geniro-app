@@ -573,6 +573,8 @@ export function ZoomableImage({
   className,
   imgClassName,
   imgSlot,
+  width,
+  height,
 }: {
   src: string;
   alt?: string;
@@ -588,6 +590,9 @@ export function ZoomableImage({
    * it is the `<img>` that carries the resolved `src` a test reads back.
    */
   imgSlot?: string;
+  /** The picture's own pixel size, when known, so its box is laid out before it decodes. */
+  width?: number;
+  height?: number;
 }): React.JSX.Element {
   const [open, setOpen] = React.useState(false);
   const label = title ?? alt;
@@ -605,6 +610,8 @@ export function ZoomableImage({
           data-slot={imgSlot}
           src={src}
           alt={alt ?? ''}
+          width={width}
+          height={height}
           className={imgClassName}
         />
       </button>

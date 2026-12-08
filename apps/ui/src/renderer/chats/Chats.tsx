@@ -275,9 +275,15 @@ import {
 } from './knowledge-tool-row';
 import { CHAT_LIVE_KEY, liveTextKey, partialOwnerKey } from './live-text';
 import {
+  imageSizeOf,
+  type KnownImage,
+  KnownImageContext,
   LocalImageLoaderContext,
+  markdownImageRefs,
   readLocalImageDataUrl,
+  refusalFor,
 } from './local-image-loader';
+import { localPathOf, namesPicture } from './markdown-paths';
 import { mcpConfigActions } from './mcp-config-actions';
 import { readMemoryByHandle } from './memory-tool-row';
 import { AttachmentLoaderContext } from './message-attachments';
@@ -633,6 +639,18 @@ const SESSION_SEARCH_DEBOUNCE_MS = 350;
  * the search is what narrows it.
  */
 const SESSION_LIST_LIMIT = 400;
+
+/** How many runs' own team copies are kept, so a revisit draws at once. */
+const RUN_SNAPSHOTS_KEPT = 20;
+
+/** How many pictures the open runs have read are kept, data URLs included. */
+const KNOWN_IMAGES_KEPT = 60;
+
+/** How many of a page's newest rows have their pictures read before it is drawn. */
+const OPENING_IMAGE_ROWS = 40;
+
+/** The longest a thread's first frame waits for those pictures. */
+const OPENING_IMAGES_WAIT_MS = 1500;
 
 /**
  * The new-chat composer's project: chosen by an applied configuration or by
@@ -4300,15 +4318,36 @@ export function Chats({
    * the base. Returns a ready `data:` URL — the CSP is `img-src 'self' data:`,
    * which is the other half of why an `<img src="file://…">` never rendered.
    */
+  const knownImages = useRef(new Map<string, KnownImage>());
   const loadMarkdownImage = useLatestCallback(
     async (path: string): Promise<string> => {
       const runId = activeRunIdRef.current;
       if (!runId) {
         throw new Error('no run to resolve this image against');
       }
-      return readLocalImageDataUrl(chatApi, runId, path);
+      const key = `${runId}\n${path}`;
+      const seen = knownImages.current.get(key);
+      if (seen !== undefined) {
+        return seen.url;
+      }
+      const url = await readLocalImageDataUrl(chatApi, runId, path);
+      const size = imageSizeOf(url);
+      knownImages.current.set(key, {
+        url,
+        width: size?.width ?? 0,
+        height: size?.height ?? 0,
+      });
+      if (knownImages.current.size > KNOWN_IMAGES_KEPT) {
+        knownImages.current.delete(knownImages.current.keys().next().value!);
+      }
+      return url;
     },
     [chatApi],
+  );
+  const knownImageOf = useLatestCallback(
+    (path: string): KnownImage | null =>
+      knownImages.current.get(`${activeRunIdRef.current}\n${path}`) ?? null,
+    [],
   );
 
   const loadMemory = useLatestCallback(
@@ -5898,14 +5937,64 @@ export function Chats({
   // page — once: a later re-read, or a run row that only now names its team,
   // never takes a drawn thread back to the placeholder.
   const [drawnRunId, setDrawnRunId] = useState<string | null>(null);
+  // The run whose own team copy has answered (or failed to): until then a team
+  // run knows no lead, and the lead's turns would draw as a member's blocks.
+  const [snapshotRunId, setSnapshotRunId] = useState<string | null>(null);
+  // The run whose newest pictures have been read (or given up on), so the
+  // first frame draws them at their own size instead of growing into it.
+  const [imagesReadRunId, setImagesReadRunId] = useState<string | null>(null);
+  useEffect(() => {
+    if (activeRunId === null || loadingHistory || imagesReadRunId === activeRunId) {
+      return;
+    }
+    const runId = activeRunId;
+    const refs = new Set(
+      items
+        .slice(-OPENING_IMAGE_ROWS)
+        .flatMap((row) =>
+          row.kind === 'message'
+            ? markdownImageRefs(payloadString(row.payload, 'text') ?? '')
+            : [],
+        )
+        .map(localPathOf)
+        .filter(
+          (path) =>
+            path !== '' &&
+            !path.startsWith('data:') &&
+            refusalFor(path) === null &&
+            namesPicture(path),
+        ),
+    );
+    if (refs.size === 0) {
+      setImagesReadRunId(runId);
+      return;
+    }
+    let live = true;
+    void Promise.race([
+      Promise.allSettled([...refs].map((path) => loadMarkdownImage(path))),
+      new Promise((resolve) => {
+        setTimeout(resolve, OPENING_IMAGES_WAIT_MS);
+      }),
+    ]).then(() => {
+      if (live) {
+        setImagesReadRunId(runId);
+      }
+    });
+    return () => {
+      live = false;
+    };
+  }, [activeRunId, loadingHistory, items, imagesReadRunId, loadMarkdownImage]);
   // A thread restored from its window does not wait for the node readings: its
   // member rings fill in when those land.
   const awaitingFirstReads =
     (activeRunId !== null && !runStateLoaded) ||
     (activeRun?.teamId !== null &&
       activeRun?.teamId !== undefined &&
+      (snapshotRunId !== activeRunId ||
+        (restoredRunId !== activeRunId && !nodeReadingsLoaded))) ||
+    (activeRunId !== null &&
       restoredRunId !== activeRunId &&
-      !nodeReadingsLoaded);
+      imagesReadRunId !== activeRunId);
   const [measureChatColumn, chatColumn] = useElementSize<HTMLElement>();
   const touchDevice = useTouchDevice();
   const chatColumnHeight = useSettledValue(
@@ -6965,6 +7054,7 @@ export function Chats({
     setRunStageDefinitions(null);
   }, [activeRun?.id, activeRun?.teamId]);
   const activeTeamHash = activeRun?.teamHash ?? null;
+  const runSnapshots = useRef(new Map<string, typeof wfNodes>());
   useEffect(() => {
     let cancelled = false;
     const teamId = activeRun?.teamId;
@@ -6978,6 +7068,11 @@ export function Chats({
       });
       return;
     }
+    const seen = runSnapshots.current.get(runId);
+    if (seen !== undefined) {
+      setWfNodes(seen);
+      setSnapshotRunId(runId);
+    }
     // The RUN's own copy of its graph, never the library's current one — so
     // editing a team changes no run already made from it ("old teams
     // chats should not be changed if i change current team").
@@ -6987,12 +7082,19 @@ export function Chats({
         if (cancelled) {
           return;
         }
-        setWfNodes({
+        const read = {
           agents: team.members,
           triggers: runTriggersOf(team),
           allIds: new Set(team.members.map((member) => member.id)),
           rootId: rootAgentOf(team),
-        });
+        };
+        runSnapshots.current.delete(runId);
+        runSnapshots.current.set(runId, read);
+        if (runSnapshots.current.size > RUN_SNAPSHOTS_KEPT) {
+          runSnapshots.current.delete(runSnapshots.current.keys().next().value!);
+        }
+        setWfNodes(read);
+        setSnapshotRunId(runId);
         setRunStageDefinitions(team.stages ?? null);
       })
       .catch((err: unknown) => {
@@ -7005,6 +7107,7 @@ export function Chats({
           allIds: new Set(),
           rootId: null,
         });
+        setSnapshotRunId(runId);
         // A deleted team is not a failure to report as one: the request
         // worked, the graph is simply gone. Say that in the user's terms and
         // let the banner offer the way out, instead of pasting a 404 body
@@ -11154,6 +11257,7 @@ export function Chats({
           <AttachmentLoaderContext.Provider value={loadAttachment}>
             <ChatMetricsLoaderContext.Provider value={loadChatMetrics}>
               <LocalImageLoaderContext.Provider value={loadMarkdownImage}>
+              <KnownImageContext.Provider value={knownImageOf}>
                 <CallDetailHostContext.Provider value={callDetailHost}>
                   <BrowserGrid
                     runId={browserEnabled ? activeRunId : null}
@@ -13298,6 +13402,7 @@ export function Chats({
                     ) : null}
                   </BrowserGrid>
                 </CallDetailHostContext.Provider>
+              </KnownImageContext.Provider>
               </LocalImageLoaderContext.Provider>
             </ChatMetricsLoaderContext.Provider>
           </AttachmentLoaderContext.Provider>

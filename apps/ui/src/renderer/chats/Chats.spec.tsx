@@ -92,6 +92,7 @@ const api = vi.hoisted(() => ({
   listChats: vi.fn(),
   listRunItems: vi.fn(),
   listCallMessages: vi.fn(),
+  readLocalImage: vi.fn(),
   sendChatMessage: vi.fn(),
   cancelChat: vi.fn(),
   createChat: vi.fn(),
@@ -5377,6 +5378,40 @@ describe('Chats — what the transcript says the agent is doing', () => {
       container.querySelector('[data-slot="transcript"]')?.textContent,
     ).toContain('hi');
     answer(emptyRunState());
+  });
+
+  it('reads the pictures of a thread’s newest messages before its first frame, and draws each at its own size', async () => {
+    let answer: (image: { mediaType: string; data: string }) => void = () =>
+      undefined;
+    api.readLocalImage.mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          answer = resolve;
+        }),
+    );
+    api.listRunItems.mockResolvedValue([
+      msg(1, 'user', 'show me'),
+      msg(2, 'assistant', 'Here it is: ![shot](/tmp/shot.png)'),
+    ]);
+    const { client } = makeClient();
+    const container = await mount(client);
+    await clickRun(container, 'My chat');
+
+    expect(
+      container.querySelector('[data-slot="thread-loading"]'),
+    ).not.toBeNull();
+
+    await act(async () => {
+      answer({ mediaType: 'image/png', data: 'iVBORw0KGgoAAAANSUhEUgAAASwAAADICAYAAAAAAAAAAAAAAAAAAAA=' });
+    });
+
+    expect(container.querySelector('[data-slot="thread-loading"]')).toBeNull();
+    const image = container.querySelector<HTMLImageElement>(
+      'img[data-slot="markdown-image"]',
+    );
+    expect(image?.getAttribute('width')).toBe('300');
+    expect(image?.getAttribute('height')).toBe('200');
+    expect(api.readLocalImage).toHaveBeenCalledTimes(1);
   });
 
   it('opening a RUNNING thread shows the loader, not a lone working row, until its history lands', async () => {
@@ -15927,6 +15962,55 @@ describe('Chats sidebar list', () => {
       ...container.querySelectorAll<HTMLElement>('aside li[draggable="true"]'),
     ].find((el) => el.textContent?.includes('My chat'));
     expect(row!.textContent).toContain('Deploy finished cleanly.');
+  });
+
+  it('holds a team run on the loader until its own team copy names the lead, so the lead never draws as a member first', async () => {
+    teamApi.listTeamRuns.mockResolvedValue([
+      {
+        id: 'w1',
+        status: 'completed',
+        awaiting: null,
+        holdingFor: 0,
+        awaitingCalls: 0,
+        shellsOpen: 0,
+        subagentsOut: 0,
+        title: 'Lead run',
+        agentKind: null,
+        teamId: 'dev-team',
+        cwd: '/proj',
+        model: null,
+        createdAt: 'later',
+        updatedAt: 'later',
+        lastMessage: null,
+      },
+    ]);
+    let answer: (value: { team: unknown }) => void = () => undefined;
+    teamApi.getTeamRunSnapshot.mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          answer = resolve as typeof answer;
+        }),
+    );
+    const { client } = makeClient();
+    const container = await mount(client);
+    await clickRun(container, 'Lead run');
+
+    expect(
+      container.querySelector('[data-slot="thread-loading"]'),
+    ).not.toBeNull();
+
+    await act(async () => {
+      answer({
+        team: {
+          name: 'Dev team',
+          members: [{ id: 'eng', name: 'Engineer', agent: 'claude', approval: 'auto' }],
+          triggers: [{ kind: 'first-message', member: 'eng' }],
+          instructionBlocks: [],
+        },
+      });
+    });
+
+    expect(container.querySelector('[data-slot="thread-loading"]')).toBeNull();
   });
 
   it('reads a team run’s agents from the RUN’s own copy, not the library as edited since', async () => {

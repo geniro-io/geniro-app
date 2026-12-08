@@ -2,7 +2,12 @@ import { useContext, useEffect, useState } from 'react';
 
 import { ZoomableImage } from '../components/ui/image-viewer';
 import { localPathOfHref } from './browser/chat-link';
-import { LocalImageLoaderContext, refusalFor } from './local-image-loader';
+import {
+  imageSizeOf,
+  KnownImageContext,
+  LocalImageLoaderContext,
+  refusalFor,
+} from './local-image-loader';
 import { localPathOf, namesPicture } from './markdown-paths';
 import { TranscriptLink } from './transcript-link';
 
@@ -40,11 +45,20 @@ export function MarkdownImage({
   const notPicture =
     schemeRefusal === null && !inline && !namesPicture(reference);
   const refusal = schemeRefusal ?? (notPicture ? 'not a picture' : null);
-  const [resolved, setResolved] = useState<string | null>(null);
+  const known = useContext(KnownImageContext);
+  const [resolved, setResolved] = useState<string | null>(
+    () => known?.(reference)?.url ?? null,
+  );
   const [failed, setFailed] = useState<string | null>(null);
 
   useEffect(() => {
-    if (!load || refusal !== null || inline || reference === '') {
+    if (
+      !load ||
+      refusal !== null ||
+      inline ||
+      reference === '' ||
+      known?.(reference) != null
+    ) {
       return;
     }
     let live = true;
@@ -93,6 +107,7 @@ export function MarkdownImage({
     );
   }
   const url = inline ? reference : resolved;
+  const size = url === null ? null : imageSizeOf(url);
   if (url === null) {
     // Nothing yet — a bare box would be indistinguishable from the failure
     // above, so the reference itself stands in until the bytes land.
@@ -114,7 +129,9 @@ export function MarkdownImage({
       // agent supplied one, and the inline case has no path to fall back on.
       title={alt || (inline ? undefined : reference)}
       className="my-1 block w-fit max-w-full"
-      imgClassName="max-h-96 max-w-full rounded-lg border border-border object-contain"
+      imgClassName="h-auto max-h-96 max-w-full rounded-lg border border-border object-contain"
+      width={size?.width}
+      height={size?.height}
     />
   );
 }

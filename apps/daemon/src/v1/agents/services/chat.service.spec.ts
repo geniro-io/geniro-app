@@ -3849,6 +3849,14 @@ describe('ChatService', () => {
       expect(
         (cursor.start.mock.calls.at(-1)?.[0] as AgentTurnInput).prompt,
       ).toContain('Postgres');
+      // The card shows the answer, so the row that carried it names the card.
+      const carried = itemDao.items.filter(
+        (item) => item.kind === 'message' && item.role === 'user',
+      );
+      const payloadOf = (row: (typeof carried)[number] | undefined): unknown =>
+        typeof row?.payload === 'string' ? JSON.parse(row.payload) : row?.payload;
+      expect(payloadOf(carried.at(-1))).toMatchObject({ answersCard: requestId });
+      expect(payloadOf(carried[0])).not.toHaveProperty('answersCard');
     });
 
     it('closes an unanswered card when the turn completes while another card already stands', async () => {

@@ -440,6 +440,21 @@ describe('entryStartSeq', () => {
 });
 
 describe('groupTranscript', () => {
+  it('draws the answer to a deferred card once, on the card, not again as the user’s message', () => {
+    const typed = item('message', { text: 'Fix the login' }, null, 'user');
+    const answer = item(
+      'message',
+      { text: 'Which fix?: Clear the stale session', answersCard: 'req-1' },
+      null,
+      'user',
+    );
+    const entries = groupTranscript([typed, answer]);
+
+    expect(
+      entries.map((entry) => (entry as ItemEntry).item?.id ?? null),
+    ).toEqual([typed.id]);
+  });
+
   it('collapses consecutive same-node tool calls into ONE group and pairs results by id', () => {
     const entries = groupTranscript([
       item('message', { text: 'hi' }, null),

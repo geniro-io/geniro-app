@@ -1579,7 +1579,9 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
       );
     }
     try {
-      await this.sendMessage(runId, delivery.message);
+      await this.sendMessage(runId, delivery.message, [], {
+        answersCard: snapshot.requestId,
+      });
     } catch (err) {
       // An archived run, a run being deleted, a CLI that refused the send: the
       // card is answered either way and the transcript says so, so this is the
@@ -6552,6 +6554,8 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
       storedText?: string;
       /** The review this message sends, kept on the user's row for its transcript card. */
       review?: ReviewPayload;
+      /** The deferred card this message answers, kept on the user's row: the card shows the answer. */
+      answersCard?: string;
     } = {},
   ): Promise<ItemWire> {
     const em = this.em.fork();
@@ -6628,6 +6632,7 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
       deliveryId?: string;
       storedText?: string;
       review?: ReviewPayload;
+      answersCard?: string;
     },
   ): Promise<ItemWire> {
     const runId = run.id;
@@ -7053,6 +7058,9 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
                   ...(options.review === undefined
                     ? {}
                     : { review: options.review }),
+                  ...(options.answersCard === undefined
+                    ? {}
+                    : { answersCard: options.answersCard }),
                 },
               );
 

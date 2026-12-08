@@ -13,6 +13,7 @@ import {
   readActionPayload,
 } from './action-payload';
 import type { MemberCallWait } from './call-waits';
+import { isCardAnswerMessage } from './card-answer-payload';
 // The PURE payload module, deliberately not `transcript-item.tsx` (which
 // re-exports these): reaching into the component module from here is what
 // closed the `agent-activity → transcript-groups → transcript-item →
@@ -3406,7 +3407,8 @@ export function groupTranscript(
       item.kind === 'subagent_info' ||
       item.kind === 'report_findings' ||
       isHeldCountUpdate(item) ||
-      isUndrawnMonitorNotice(item)
+      isUndrawnMonitorNotice(item) ||
+      isCardAnswerMessage(item)
     ) {
       // Bookkeeping, not narrative: the first two are the open and the close of
       // a detached command (`shell-activity.ts` is their only reader), the third

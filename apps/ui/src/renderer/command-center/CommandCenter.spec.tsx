@@ -2805,7 +2805,7 @@ describe('CommandCenter — the board error strip', () => {
     const board = {
       ...(boardOf([cardOf('run-a', 'p1')]) as Record<string, unknown>),
       error: 'The daemon did not answer in time — it may still finish the request.',
-    } as {
+    } as unknown as {
       reload: ReturnType<typeof vi.fn>;
       retry: ReturnType<typeof vi.fn>;
       dismissError: ReturnType<typeof vi.fn>;

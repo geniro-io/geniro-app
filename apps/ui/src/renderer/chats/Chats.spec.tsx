@@ -10,6 +10,7 @@ import {
   type PullRequestRef,
   type PullRequestRefResult,
 } from '../../shared/contracts';
+import { aRegistryServer } from '../__fixtures__/mcp-registry';
 import { createPreloadStub } from '../__fixtures__/preload-stub';
 import { aProject } from '../__fixtures__/projects';
 import { RECORDED_NEW_PROPOSAL } from '../__fixtures__/team-proposals';
@@ -152,6 +153,9 @@ const cliAuthApi = vi.hoisted(() => ({
   cancelCliLogin: vi.fn(),
   cliLogout: vi.fn(),
 }));
+const mcpRegistryApi = vi.hoisted(() => ({
+  listMcpRegistryServers: vi.fn(),
+}));
 const agentsApi = vi.hoisted(() => ({
   listAgentSkills: vi.fn(),
   // The one route that is not passive: the daemon health-checks each server,
@@ -246,6 +250,7 @@ vi.mock('../daemon-api', async (importOriginal) => ({
     shares: sharesApi,
     lessons: lessonsApi,
     commandCenter: commandCenterApi,
+    mcpRegistry: mcpRegistryApi,
   })),
 }));
 // The module reads `window.geniro` once at import, before this spec installs its
@@ -1334,6 +1339,9 @@ beforeEach(() => {
     pausedSpans: [],
   });
   agentsApi.listAgentSkills.mockReset().mockResolvedValue([]);
+  mcpRegistryApi.listMcpRegistryServers
+    .mockReset()
+    .mockResolvedValue({ servers: [] });
   agentsApi.getModelPrice
     .mockReset()
     .mockResolvedValue({ pricedAs: null, price: null });
@@ -1599,6 +1607,24 @@ describe('Chats — the chat browser column', () => {
     );
     expect(toggle).not.toBeNull();
     expect(panel.contains(toggle)).toBe(false);
+  });
+
+  it('counts the Geniro servers in the Agents tab’s MCP section without the MCP window open', async () => {
+    mcpRegistryApi.listMcpRegistryServers.mockResolvedValue({
+      servers: [aRegistryServer({ id: 'global/wispr', name: 'wispr' })],
+    });
+    const { client } = makeClient();
+    const container = await mount(client);
+    setInspectorOpen('r1', true);
+    await clickRun(container, 'My chat');
+    await act(async () => undefined);
+
+    expect(mcpRegistryApi.listMcpRegistryServers).toHaveBeenCalled();
+    const section = container.querySelector(
+      'aside[aria-label="Thread inspector"] section[aria-label="MCP servers"]',
+    );
+    expect(section?.querySelector('h3')?.textContent).toContain('1 on');
+    expect(section?.textContent).toContain('wispr');
   });
 
   it('keeps one browser column and the inspector in its own track across chat switches', async () => {

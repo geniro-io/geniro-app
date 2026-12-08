@@ -9848,10 +9848,14 @@ export function Chats({
     activeRun?.cwd ?? null,
     mcpOpen,
   );
+  // Geniro's own list launches nothing, so it is read whenever the Agents tab
+  // can count it too.
+  const mcpRegistryShown =
+    mcpOpen || (inspectorOpen && inspectorTab === 'agents');
   const mcpRegistryServers = useMemberRegistryServers(
-    mcpOpen ? apis.mcpRegistry : null,
+    mcpRegistryShown ? apis.mcpRegistry : null,
     activeRun?.project?.id ?? null,
-    mcpOpen ? client : null,
+    mcpRegistryShown ? client : null,
   );
 
   /**

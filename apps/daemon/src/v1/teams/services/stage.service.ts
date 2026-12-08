@@ -400,6 +400,20 @@ export class StageService implements OnModuleInit, OnModuleDestroy {
     });
   }
 
+  /**
+   * The seq of the row a restart wrote when it cut the run off, or -1: a
+   * nudge or stall noted before it is no answer to the work after it.
+   */
+  async interruptedAt(runId: string): Promise<number> {
+    const row = await this.itemDao.latestOfKind(
+      runId,
+      'error',
+      undefined,
+      this.em.fork(),
+    );
+    return row !== null && readInterrupted(row.payload) ? row.seq : -1;
+  }
+
   /** Whether the member wrote a message of its own after `seq`. */
   async spokeSince(
     runId: string,
@@ -622,4 +636,20 @@ function checkMove(
     );
   }
   return null;
+}
+
+function readInterrupted(payload: unknown): boolean {
+  let read: unknown = payload;
+  if (typeof payload === 'string') {
+    try {
+      read = JSON.parse(payload) as unknown;
+    } catch {
+      return false;
+    }
+  }
+  return (
+    typeof read === 'object' &&
+    read !== null &&
+    (read as { interrupted?: unknown }).interrupted === true
+  );
 }

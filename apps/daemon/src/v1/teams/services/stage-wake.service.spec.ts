@@ -62,6 +62,8 @@ function setUp(options: {
   noteRefused?: boolean;
   noLead?: boolean;
   leadSpoke?: boolean;
+  /** The seq of the row a restart wrote, -1 for none. */
+  interruptedAt?: number;
 }): {
   service: StageWakeService;
   published: HostWake[];
@@ -107,6 +109,7 @@ function setUp(options: {
     }),
     generation: () => generation,
     isWaiting: async () => options.waiting === true,
+    interruptedAt: async () => options.interruptedAt ?? -1,
     notesOf: async () =>
       notes.map((note, index) => ({ ...note, seq: 10 * (index + 1) })),
     spokeSince: async (_runId: string, memberId: string, seq: number) => {
@@ -298,6 +301,21 @@ describe('StageWakeService.nudgeIfStalled', () => {
     await h.service.nudgeIfStalled('run-1');
     expect(h.notes).toHaveLength(2);
     expect(h.notified).toHaveLength(1);
+  });
+
+  it('nudges afresh, never red, once a restart cut the run off after the nudge and the stall', async () => {
+    const h = setUp({
+      canWake: true,
+      notes: [
+        { action: 'nudge', stageId: 'build', rev: 3 },
+        { action: 'stalled', stageId: 'build', rev: 3 },
+      ],
+      interruptedAt: 25,
+    });
+    await h.service.nudgeIfStalled('run-1');
+    expect(h.notes.map((n) => n.action)).toEqual(['nudge', 'stalled', 'nudge']);
+    expect(h.published).toHaveLength(1);
+    expect(h.notified).toEqual([]);
   });
 
   it('writes nothing red when the lead answered the nudge — it said what blocks the stage, so the run waits on the user', async () => {

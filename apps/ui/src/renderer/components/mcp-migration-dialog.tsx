@@ -38,10 +38,10 @@ import {
 import { type McpSignInClient, McpSignInPanel } from './mcp-sign-in-panel';
 import { StatusDot, type StatusTone } from './status-dot';
 import { Button } from './ui/button';
-import { Checkbox } from './ui/checkbox';
 import { Dialog } from './ui/dialog';
 import { Input } from './ui/input';
 import { RowText } from './ui/row';
+import { Select } from './ui/select';
 import { Switch } from './ui/switch';
 import { cn } from './ui/utils';
 import { useCoalescedRead } from './use-coalesced-read';
@@ -64,12 +64,19 @@ const GROUP_PROFILE_HINT =
 const KEY_COPY = 'Copy key(s) to Keychain';
 const SWITCH_OFF_HEAD = 'Turn off the CLI’s own copy';
 const SWITCH_OFF_HINT =
-  'Once Geniro’s copy works, the CLI skips its own copy on Geniro’s turns; its config file is not changed.';
+  'Once Geniro’s copy works, these CLIs skip their own copy on Geniro’s turns. Their config files are not changed.';
+const KEEP_ON_HINT =
+  'Each CLI keeps loading its own copy too, so agents get this server twice.';
+const GLOBAL_PLACE = 'global';
 
 /** What the person changed on one row. A row with no entry keeps what the daemon found. */
 interface RowEdit {
   name?: string;
   toGlobal?: boolean;
+  /** Where it moves: `global` or a project id, in place of where it was found. */
+  place?: string;
+  /** The CLI copies stay on on Geniro's turns. */
+  keepOn?: boolean;
   picked?: boolean;
   ticks?: Record<string, boolean>;
 }
@@ -111,6 +118,9 @@ interface Registries {
 interface Plan {
   name: string;
   toGlobal: boolean;
+  /** A project picked in place of the one it was found for; null keeps that one. */
+  projectId: string | null;
+  keepOn: boolean;
   scope: string | null;
   ticked: McpDiscoveredSource[];
   nameError: string | null;
@@ -267,7 +277,11 @@ function nameErrorOf(
 function scopeOf(
   server: McpDiscoveredServer,
   toGlobal: boolean,
+  place: string | undefined,
 ): string | null {
+  if (place !== undefined) {
+    return place;
+  }
   if (toGlobal || server.destination === 'global') {
     return 'global';
   }
@@ -279,17 +293,26 @@ function planOf(
   edit: RowEdit | undefined,
   taken: Taken,
 ): Plan {
-  const toGlobal = edit?.toGlobal === true;
+  const place = edit?.place;
+  const toGlobal =
+    edit?.toGlobal === true ||
+    (place === GLOBAL_PLACE && server.destination !== 'global');
   const name = edit?.name ?? server.name;
-  const scope = scopeOf(server, toGlobal);
+  const scope = scopeOf(server, toGlobal, place);
+  const projectId =
+    place !== undefined && place !== GLOBAL_PLACE && place !== server.projectId
+      ? place
+      : null;
   const open = openSources(server);
   const ticked = open.filter(
     (source) => edit?.ticks?.[source.id] ?? source.ticked,
   );
-  const awaitingFolder = server.destination === 'no_project' && !toGlobal;
+  const awaitingFolder = scope === null;
   return {
     name,
     toGlobal,
+    projectId,
+    keepOn: edit?.keepOn === true,
     scope,
     ticked,
     nameError:
@@ -317,6 +340,8 @@ function itemOf(
     ...(named ? { name: plan.name } : {}),
     sources: plan.ticked.map((source) => source.id),
     ...(plan.toGlobal ? { toGlobal: true } : {}),
+    ...(plan.projectId === null ? {} : { projectId: plan.projectId }),
+    ...(plan.keepOn ? { keepCopiesOn: true } : {}),
   };
 }
 
@@ -397,6 +422,41 @@ function statusOf(
   return null;
 }
 
+/** A config file as its folder and name: `~/.claude.json`, `.cursor/mcp.json`. */
+function shortFile(path: string | null): string | null {
+  if (path === null) {
+    return null;
+  }
+  const home = /^\/Users\/[^/]+\//.exec(path);
+  const tail = home === null ? path : '~/' + path.slice(home[0].length);
+  const parts = tail.split('/');
+  return parts.length > 3 ? '…/' + parts.slice(-2).join('/') : tail;
+}
+
+const SCOPE_WORDS: Record<McpDiscoveredSource['scope'], string> = {
+  user: 'user settings',
+  local: 'settings for one folder',
+  project: 'a folder’s .mcp.json',
+  plugin: 'a plugin',
+  connector: 'an account connector',
+};
+
+/** Where each CLI defines the server, in one line: `claude — user settings (~/.claude.json)`. */
+function sourcesLine(server: McpDiscoveredServer): string {
+  const parts = server.sources.map((source) => {
+    const file = shortFile(source.file);
+    const profile = namedProfileOf(source);
+    return (
+      source.cli +
+      (profile === null ? '' : ' · ' + profile) +
+      ' — ' +
+      SCOPE_WORDS[source.scope] +
+      (file === null ? '' : ' (' + file + ')')
+    );
+  });
+  return 'From ' + [...new Set(parts)].join('; ');
+}
+
 function addressText(server: McpDiscoveredServer): string {
   if (server.renamedFrom !== null) {
     return 'renamed — ' + server.renamedFrom + ' is taken';
@@ -406,10 +466,10 @@ function addressText(server: McpDiscoveredServer): string {
 
 function leadOf(destination: McpDiscoveredServer['destination']): string {
   if (destination === 'global') {
-    return 'Servers every chat and team can use.';
+    return 'Found in a CLI’s own settings rather than in one folder, so every chat and team would get them. Pick a project for any that belong to one.';
   }
   if (destination === 'project') {
-    return 'Servers only chats in this project get.';
+    return 'Found in this project’s folder, so only its chats get them.';
   }
   return 'These live in a folder no Geniro project has yet. Give it a project, or move them to Global.';
 }
@@ -586,10 +646,17 @@ function MigrationRow({
   onTick,
   onSplit,
   onAddByHand,
+  places,
+  onPlace,
+  onKeepOn,
 }: {
   view: FoundView;
   error: string | null;
   taken: Taken;
+  /** The projects it can move into, beside the global list. */
+  places: readonly { id: string; name: string }[];
+  onPlace: (place: string) => void;
+  onKeepOn: (keepOn: boolean) => void;
   onPick: (picked: boolean) => void;
   onName: (name: string) => void;
   onGlobal: () => void;
@@ -614,7 +681,7 @@ function MigrationRow({
   const folder =
     server.destination === 'no_project' ? lastSegment(server.folder) : null;
   const offerGlobal =
-    server.destination === 'no_project' && !plan.toGlobal && !blocked;
+    server.destination === 'no_project' && plan.scope === null && !blocked;
   const checkName = (name: string): string | null =>
     plan.scope === null ? null : nameErrorOf(name, taken[plan.scope]);
 
@@ -629,13 +696,6 @@ function MigrationRow({
           blocked && 'opacity-[0.55]',
         )}>
         <div className="flex min-w-0 flex-wrap items-center gap-[10px]">
-          <Checkbox
-            label={null}
-            aria-label={server.name}
-            checked={checked}
-            disabled={!plan.canPick}
-            onCheckedChange={onPick}
-          />
           <McpServerIcon name={server.name} size={28} />
           <RowText className="max-w-full text-[13px] font-medium">
             {server.name}
@@ -652,16 +712,59 @@ function MigrationRow({
               {'· ' + folder}
             </RowText>
           )}
-          {status === null ? null : (
-            <div className="max-sm:basis-full sm:contents">
+          <span className="ml-auto flex shrink-0 items-center gap-[12px]">
+            {status === null ? null : (
               <StatusDot
                 tone={status.tone}
                 word={status.word}
-                className="sm:ml-auto"
+                className="max-sm:hidden"
               />
-            </div>
-          )}
+            )}
+            <Switch
+              aria-label={'Move ' + server.name}
+              title={
+                plan.canPick
+                  ? 'Move it to Geniro'
+                  : 'Pick where it goes and which CLI holds it first'
+              }
+              checked={checked}
+              disabled={!plan.canPick}
+              onCheckedChange={onPick}
+            />
+          </span>
         </div>
+        <span
+          data-slot="mcp-migration-sources"
+          title={sourcesLine(server)}
+          className="text-[12px] break-words text-hint">
+          {sourcesLine(server)}
+        </span>
+        {blocked ? null : (
+          <div className="flex flex-wrap items-center gap-x-[8px] gap-y-[4px]">
+            <span className="text-[12.5px] text-muted-foreground">
+              Moves to
+            </span>
+            <Select
+              aria-label={'Where ' + server.name + ' moves'}
+              variant="ghost"
+              side="bottom"
+              placeholder="Pick a place"
+              value={plan.scope}
+              groups={[
+                {
+                  items: [
+                    { value: GLOBAL_PLACE, label: 'Global — every project' },
+                    ...places.map((place) => ({
+                      value: place.id,
+                      label: place.name,
+                    })),
+                  ],
+                },
+              ]}
+              onValueChange={onPlace}
+            />
+          </div>
+        )}
         {split === null ? null : (
           <div className="flex flex-wrap items-center gap-x-[8px] gap-y-[2px]">
             {split.caption === null ? null : (
@@ -677,32 +780,52 @@ function MigrationRow({
           </div>
         )}
         {open.length === 0 ? null : (
-          <div className="flex flex-col gap-[6px]">
-            <div className="flex flex-col gap-[2px]">
-              <span className="text-[13px] font-medium">{SWITCH_OFF_HEAD}</span>
-              <span className="text-[12px] text-hint">{SWITCH_OFF_HINT}</span>
-            </div>
-            <div className="flex flex-wrap items-center gap-x-[18px] gap-y-[6px]">
-              {open.map((source) => {
-                const label = labels.get(source.id) ?? profileName(source);
-                return (
-                  <span
-                    key={source.id}
-                    className="inline-flex items-center gap-[8px] text-[12.5px] text-muted-foreground">
-                    <Switch
-                      aria-label={label}
-                      checked={
-                        !switchesLocked &&
-                        plan.ticked.some((ticked) => ticked.id === source.id)
-                      }
-                      disabled={switchesLocked}
-                      onCheckedChange={(ticked) => onTick(source.id, ticked)}
-                    />
-                    {label}
-                  </span>
-                );
-              })}
-            </div>
+          <div
+            data-slot="mcp-migration-switch-off"
+            data-on={!plan.keepOn}
+            className={cn(
+              'flex flex-col gap-[8px] rounded-lg px-[10px] py-[8px] transition-colors duration-fast ease-standard',
+              plan.keepOn ? 'bg-accent/40' : 'bg-attention-soft',
+            )}>
+            <label className="flex min-w-0 items-start gap-[10px]">
+              <Switch
+                aria-label={SWITCH_OFF_HEAD}
+                checked={!plan.keepOn}
+                disabled={switchesLocked}
+                onCheckedChange={(on) => onKeepOn(!on)}
+              />
+              <span className="flex min-w-0 flex-col gap-[2px]">
+                <span className="text-[13px] font-medium">
+                  {SWITCH_OFF_HEAD}
+                </span>
+                <span className="text-[12px] text-muted-foreground">
+                  {plan.keepOn ? KEEP_ON_HINT : SWITCH_OFF_HINT}
+                </span>
+              </span>
+            </label>
+            {plan.keepOn ? null : (
+              <div className="flex flex-wrap items-center gap-x-[18px] gap-y-[6px] pl-[46px]">
+                {open.map((source) => {
+                  const label = labels.get(source.id) ?? profileName(source);
+                  return (
+                    <span
+                      key={source.id}
+                      className="inline-flex items-center gap-[8px] text-[12.5px] text-muted-foreground">
+                      <Switch
+                        aria-label={label}
+                        checked={
+                          !switchesLocked &&
+                          plan.ticked.some((ticked) => ticked.id === source.id)
+                        }
+                        disabled={switchesLocked}
+                        onCheckedChange={(ticked) => onTick(source.id, ticked)}
+                      />
+                      {label}
+                    </span>
+                  );
+                })}
+              </div>
+            )}
           </div>
         )}
         {isEditableName(server) ? (
@@ -986,8 +1109,11 @@ export function McpMigrationDialog({
   onAddByHand?: (server: McpDiscoveredServer) => void;
   only?: McpDiscoverRequestDtoOnly | null;
   api: McpMigrationClient | null;
-  /** Makes a project for a folder that has none, so its servers move into it. */
-  projects?: Pick<ProjectsApi, 'createProject'> | null;
+  /** Makes a project for a folder that has none, so its servers move into it, and lists the projects a server can be moved into. */
+  projects?:
+    | (Pick<ProjectsApi, 'createProject'> &
+        Partial<Pick<ProjectsApi, 'listProjects'>>)
+    | null;
   teams?: TeamsClient | null;
   client?: DaemonClient | null;
   readProfiles?: (teams: TeamsClient | null) => Promise<CliProfileDir[]>;
@@ -1016,6 +1142,29 @@ export function McpMigrationDialog({
   const moves = useRef(0);
   const splitKeys = useRef<string[]>([]);
   const [creating, setCreating] = useState<Record<string, boolean>>({});
+  const [places, setPlaces] = useState<readonly { id: string; name: string }[]>(
+    [],
+  );
+
+  useEffect(() => {
+    if (!open || projects?.listProjects === undefined) {
+      return;
+    }
+    let live = true;
+    void projects
+      .listProjects()
+      .then((list) => {
+        if (live) {
+          setPlaces(
+            list.map((project) => ({ id: project.id, name: project.name })),
+          );
+        }
+      })
+      .catch(() => undefined);
+    return () => {
+      live = false;
+    };
+  }, [open, projects]);
 
   const read = useCoalescedRead(async (live) => {
     if (api === null) {
@@ -1261,7 +1410,8 @@ export function McpMigrationDialog({
         const joins =
           view.server.inGeniro !== null &&
           view.edit?.name === undefined &&
-          !view.plan.toGlobal;
+          !view.plan.toGlobal &&
+          view.plan.projectId === null;
         const registryId = joins
           ? view.server.inGeniro
           : view.plan.scope === null
@@ -1419,9 +1569,30 @@ export function McpMigrationDialog({
               }
               onSplit={setSplitOf}
               creating={creating[view.server.key] === true}
-              onTick={(sourceId, ticked) =>
-                tickOf(view.server.key, sourceId, ticked)
+              places={places}
+              onPlace={(place) => {
+                editOf(view.server.key, { place, picked: true });
+                if (place !== GLOBAL_PLACE && !movedInto.current.has(place)) {
+                  movedInto.current.add(place);
+                  read();
+                }
+              }}
+              onKeepOn={(keepOn) =>
+                editOf(view.server.key, {
+                  keepOn,
+                  ...(keepOn ? {} : { ticks: undefined }),
+                })
               }
+              onTick={(sourceId, ticked) => {
+                const left = view.plan.ticked.filter(
+                  (source) => source.id !== sourceId,
+                ).length;
+                if (!ticked && left === 0) {
+                  editOf(view.server.key, { keepOn: true });
+                  return;
+                }
+                tickOf(view.server.key, sourceId, ticked);
+              }}
               onAddByHand={
                 onAddByHand === undefined
                   ? null

@@ -129,7 +129,8 @@ export function showArtifactInstructions(
     'and --geniro-font-mono, each with a fallback (`var(--geniro-fg, #111)`). ' +
     'When the brief calls for a distinct brand or a product mockup, define your own scoped palette, ' +
     'surfaces and typography with readable fallbacks; Google Fonts are supported. Pair custom foreground ' +
-    'and background colours explicitly. Follow the actual host appearance using geniro.theme().dark ' +
+    'and background colours explicitly: a page that sets its own text colour sets its own background too, ' +
+    'and the reverse, or the app paints it on the ground that matches its text. Follow the actual host appearance using geniro.theme().dark ' +
     'and update on the window event geniro:theme; system prefers-color-scheme alone can disagree with ' +
     "the app's selected theme. Keep both appearances legible unless the user explicitly requested a " +
     'fixed theme. A look the brief names ("Journal", "editorial", "paper") is a style, not a fixed ' +

@@ -308,6 +308,94 @@ export const ARTIFACT_WRAPPER_SCRIPT = `
     message.source = ${JSON.stringify(ARTIFACT_FRAME_SOURCE)};
     parent.postMessage(message, '*');
   }
+  // ---- the ground ----
+  var host = null;
+  function setVars(vars) {
+    for (var name in vars) {
+      try {
+        root.style.setProperty(name, String(vars[name]));
+      } catch (err) {
+        /* a token the page cannot take is not worth failing the page over */
+      }
+    }
+  }
+  function rgbOf(value) {
+    var match = /^rgba?\\(\\s*([\\d.]+)[,\\s]+([\\d.]+)[,\\s]+([\\d.]+)(?:\\s*[,/]\\s*([\\d.]+%?))?\\s*\\)$/.exec(String(value || '').trim());
+    if (!match) return null;
+    var alpha = match[4] === undefined ? 1 : match[4].slice(-1) === '%' ? parseFloat(match[4]) / 100 : parseFloat(match[4]);
+    return { r: +match[1], g: +match[2], b: +match[3], a: alpha };
+  }
+  // A colour as the browser resolves it — a hex, a name or a var() alike.
+  function resolved(value) {
+    if (!document.body) return null;
+    var probe = document.createElement('span');
+    probe.style.display = 'none';
+    probe.style.color = value;
+    document.body.appendChild(probe);
+    var c = rgbOf(getComputedStyle(probe).color);
+    probe.remove();
+    return c;
+  }
+  function luminance(c) {
+    function channel(v) {
+      v = v / 255;
+      return v <= 0.03928 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4);
+    }
+    return 0.2126 * channel(c.r) + 0.7152 * channel(c.g) + 0.0722 * channel(c.b);
+  }
+  function contrast(a, b) {
+    var x = luminance(a);
+    var y = luminance(b);
+    return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05);
+  }
+  function schemeOf(c) {
+    return luminance(c) < 0.18 ? 'dark' : 'light';
+  }
+  // The ground the page paints itself, or null when it leaves it to the frame.
+  function ownGround() {
+    var nodes = [document.body, root];
+    for (var i = 0; i < nodes.length; i++) {
+      if (!nodes[i]) continue;
+      var c = rgbOf(getComputedStyle(nodes[i]).backgroundColor);
+      if (c && c.a >= 0.5) return c;
+    }
+    return null;
+  }
+  // The appearance the page's own colours ask for: the one its own ground is,
+  // or — on the app's ground — the one its own text can be read on; null when
+  // the app's theme suits it.
+  function askedScheme() {
+    if (!document.body) return null;
+    var own = ownGround();
+    if (own) return schemeOf(own);
+    var text = rgbOf(getComputedStyle(document.body).color);
+    var app = resolved(getComputedStyle(root).getPropertyValue('--geniro-bg').trim());
+    if (!text || !app) return null;
+    return contrast(text, app) < 3 ? (schemeOf(text) === 'dark' ? 'light' : 'dark') : null;
+  }
+  // The host's theme, unless the page's own colours ask for the other
+  // appearance: then that appearance's palette, and a ground of it where the
+  // page has none, so its text, links and code chips stay legible.
+  function ground() {
+    if (!host) return;
+    setVars(host.vars);
+    root.style.removeProperty('background-color');
+    var scheme = host.scheme === 'dark' ? 'dark' : 'light';
+    var asked = askedScheme();
+    var palette = host.palettes && asked && asked !== scheme ? host.palettes[asked] : null;
+    if (palette) {
+      setVars(palette);
+      if (!ownGround()) root.style.backgroundColor = palette['--geniro-bg'];
+      scheme = asked;
+    }
+    root.style.colorScheme = scheme;
+  }
+  window.addEventListener('load', function () {
+    ground();
+    setTimeout(ground, 400);
+    setTimeout(ground, 1500);
+  });
+
   function report() {
     var body = document.body;
     var height = Math.max(
@@ -324,13 +412,8 @@ export const ARTIFACT_WRAPPER_SCRIPT = `
     var data = event.data;
     if (!data || data.source !== ${JSON.stringify(ARTIFACT_HOST_SOURCE)}) return;
     if (data.type === 'theme' && data.vars) {
-      for (var name in data.vars) {
-        try {
-          root.style.setProperty(name, String(data.vars[name]));
-        } catch (err) {
-          /* a token the page cannot take is not worth failing the page over */
-        }
-      }
+      host = data;
+      ground();
       window.dispatchEvent(new Event(${JSON.stringify(ARTIFACT_THEME_EVENT)}));
       report();
     }

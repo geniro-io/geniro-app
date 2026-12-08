@@ -25788,6 +25788,27 @@ describe('Chats — one hosted conversation', () => {
     ).toBeNull();
   });
 
+  it('draws the context ring in a compact composer, whether or not it names who runs it', async () => {
+    for (const over of [{}, { hideRunSettings: true }]) {
+      const container = await mount(makeClient().client, undefined, {
+        hosted: hostedThread({
+          compact: true,
+          ...over,
+          open: vi.fn(async () => ({
+            ...HOSTED,
+            contextTokens: 180_000,
+            contextWindowTokens: 1_000_000,
+          })),
+        }),
+      });
+      expect(
+        container.querySelector(
+          '[data-slot="composer-card"] [data-slot="context-meter"]',
+        ),
+      ).not.toBeNull();
+    }
+  });
+
   it('leaves the model chip out of a compact composer whose surface names who runs it', async () => {
     const controlsOf = async (over: Partial<HostedThread>): Promise<number> => {
       const container = await mount(makeClient().client, undefined, {

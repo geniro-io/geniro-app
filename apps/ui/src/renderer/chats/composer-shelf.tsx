@@ -62,6 +62,7 @@ import { MonitorGlyph, SubagentGlyph, TerminalGlyph } from './shelf-glyphs';
 import { ShelfPanelHeader } from './shelf-panel-header';
 import type { ShellRun } from './shell-activity';
 import { ShellRows } from './shell-list';
+import { useSteadyShells } from './use-steady-shells';
 import {
   type AgentSubagentGroup,
   SubagentGroupRows,
@@ -620,11 +621,12 @@ export function RunningShellChips({
 }): React.JSX.Element | null {
   // The rows cover the whole run — the daemon's own list fills in a command the
   // loaded window started before — so the count is the rows'.
-  const count = shells.length;
+  const steady = useSteadyShells(shells);
+  const count = steady.length;
   if (count === 0) {
     return null;
   }
-  const detached = shells.filter((shell) => shell.background).length;
+  const detached = steady.filter((shell) => shell.background).length;
   return (
     <HoverPopover
       slot="running-shells"
@@ -648,7 +650,7 @@ export function RunningShellChips({
         aside={detached === 0 ? undefined : `${detached} in the background`}
       />
       <ShellRows
-        shells={shells}
+        shells={steady}
         agentNameOf={agentNameOf}
         leftRunningOf={leftRunningOf}
         onOpen={onOpen}

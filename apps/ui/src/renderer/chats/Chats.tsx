@@ -10953,6 +10953,7 @@ export function Chats({
       status={
         <>
           <RunningShellChips
+            key={activeRunId ?? ''}
             shells={sidePanelLive.shells}
             // Only a TEAM's rows are labelled. A 1:1 chat
             // has one agent, so the name would be the same word

@@ -73,6 +73,7 @@ import {
 } from './thread-ui-memory';
 import type * as turnBlockModule from './turn-block';
 import { HISTORY_PAGE } from './use-chat-run';
+import { SHELLS_LINGER_MS } from './use-steady-shells';
 import { QUEUED_BUSY_RECHECK_FOR_MS } from './use-message-queue';
 import { PROCESS_POLL_MS } from './use-run-processes';
 import { REREAD_DELAY_MS } from './use-run-state';
@@ -19645,6 +19646,9 @@ describe('Chats — running shells', () => {
     await act(async () => {
       emitRunStatus({ runId: 'r1', status: null, shellsOpen: 0 });
       await vi.advanceTimersByTimeAsync(REREAD_DELAY_MS);
+    });
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(SHELLS_LINGER_MS + 50);
     });
     expect(container.querySelector('[data-slot="running-shells"]')).toBeNull();
   });

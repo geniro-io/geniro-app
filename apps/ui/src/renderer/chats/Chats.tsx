@@ -59,6 +59,7 @@ import type {
   RunGroupDto,
   SendMessageDtoImagesInner,
   SetPoolMemberResultDto,
+  SurfaceDto,
   Team,
   TeamMember,
   TeamStage,
@@ -284,6 +285,9 @@ import {
   refusalFor,
 } from './local-image-loader';
 import { localPathOf, namesPicture } from './markdown-paths';
+import { savedScreenshotPath } from './browser-screenshot-payload';
+import { readSurfaceRow } from './a2ui-payload';
+import { recordOf, resultTextOf } from './tool-result-text';
 import { mcpConfigActions } from './mcp-config-actions';
 import { readMemoryByHandle } from './memory-tool-row';
 import { AttachmentLoaderContext } from './message-attachments';
@@ -4344,6 +4348,23 @@ export function Chats({
     },
     [chatApi],
   );
+  const knownSurfaces = useRef(new Map<string, SurfaceDto>());
+  const readSurfaceAhead = useLatestCallback(
+    async (runId: string, surfaceId: string): Promise<void> => {
+      const surface = await chatApi.readSurface({ runId, surfaceId });
+      knownSurfaces.current.set(`${runId}\n${surfaceId}`, surface);
+      if (knownSurfaces.current.size > KNOWN_IMAGES_KEPT) {
+        knownSurfaces.current.delete(knownSurfaces.current.keys().next().value!);
+      }
+    },
+    [chatApi],
+  );
+  const knownSurfaceOf = useLatestCallback(
+    (surfaceId: string): SurfaceDto | null =>
+      knownSurfaces.current.get(`${activeRunIdRef.current}\n${surfaceId}`) ??
+      null,
+    [],
+  );
   const knownImageOf = useLatestCallback(
     (path: string): KnownImage | null =>
       knownImages.current.get(`${activeRunIdRef.current}\n${path}`) ?? null,
@@ -5676,6 +5697,7 @@ export function Chats({
         : {
             runId: activeRunId,
             api: chatApi,
+            known: knownSurfaceOf,
             teamPress: activeTeamId === null ? null : teamApi,
             versions: surfaceVersions,
             turnOpen: runState.turnStartedAt !== null,
@@ -5948,14 +5970,25 @@ export function Chats({
       return;
     }
     const runId = activeRunId;
+    const newest = items.slice(-OPENING_IMAGE_ROWS);
+    const surfaces = newest.flatMap((row) => {
+      const surface = row.kind === 'show_ui' ? readSurfaceRow(row) : null;
+      return surface?.op === 'create' ? [surface.surfaceId] : [];
+    });
     const refs = new Set(
-      items
-        .slice(-OPENING_IMAGE_ROWS)
-        .flatMap((row) =>
-          row.kind === 'message'
-            ? markdownImageRefs(payloadString(row.payload, 'text') ?? '')
-            : [],
-        )
+      newest
+        .flatMap((row) => {
+          if (row.kind === 'message') {
+            return markdownImageRefs(payloadString(row.payload, 'text') ?? '');
+          }
+          const shot =
+            row.kind === 'tool_result'
+              ? savedScreenshotPath(
+                  resultTextOf(recordOf(row.payload)?.result)?.trim() ?? '',
+                )
+              : null;
+          return shot === null ? [] : [shot];
+        })
         .map(localPathOf)
         .filter(
           (path) =>
@@ -5965,13 +5998,16 @@ export function Chats({
             namesPicture(path),
         ),
     );
-    if (refs.size === 0) {
+    if (refs.size === 0 && surfaces.length === 0) {
       setImagesReadRunId(runId);
       return;
     }
     let live = true;
     void Promise.race([
-      Promise.allSettled([...refs].map((path) => loadMarkdownImage(path))),
+      Promise.allSettled([
+        ...[...refs].map((path) => loadMarkdownImage(path)),
+        ...surfaces.map((surfaceId) => readSurfaceAhead(runId, surfaceId)),
+      ]),
       new Promise((resolve) => {
         setTimeout(resolve, OPENING_IMAGES_WAIT_MS);
       }),
@@ -5983,7 +6019,14 @@ export function Chats({
     return () => {
       live = false;
     };
-  }, [activeRunId, loadingHistory, items, imagesReadRunId, loadMarkdownImage]);
+  }, [
+    activeRunId,
+    loadingHistory,
+    items,
+    imagesReadRunId,
+    loadMarkdownImage,
+    readSurfaceAhead,
+  ]);
   // A thread restored from its window does not wait for the node readings: its
   // member rings fill in when those land.
   const awaitingFirstReads =

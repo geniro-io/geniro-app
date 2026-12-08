@@ -13,7 +13,12 @@ import { cn } from '../components/ui/utils';
 import { useBrowserPane } from './browser/browser-pane-context';
 import { readBrowserScreenshot } from './browser-screenshot-payload';
 import { RunSettledContext } from './live-row';
-import { LocalImageLoaderContext, refusalFor } from './local-image-loader';
+import {
+  imageSizeOf,
+  KnownImageContext,
+  LocalImageLoaderContext,
+  refusalFor,
+} from './local-image-loader';
 import { useThreadFlag } from './thread-ui-memory';
 import { toolPairStatus } from './tool-group';
 import type { ToolPair } from './transcript-groups';
@@ -31,7 +36,11 @@ function useScreenshotImage(
   enabled: boolean,
 ): { image: ScreenshotImage | null; loaderMissing: boolean } {
   const load = useContext(LocalImageLoaderContext);
-  const [image, setImage] = useState<ScreenshotImage | null>(null);
+  const known = useContext(KnownImageContext);
+  const [image, setImage] = useState<ScreenshotImage | null>(() => {
+    const seen = enabled && path !== null ? known?.(path) : null;
+    return seen ? { kind: 'ready', url: seen.url } : null;
+  });
   useEffect(() => {
     if (!enabled || path === null) {
       setImage(null);
@@ -111,6 +120,7 @@ export function BrowserScreenshotCard({
       </span>
     );
   } else if (image?.kind === 'ready') {
+    const size = imageSizeOf(image.url);
     body = (
       <ZoomableImage
         src={image.url}
@@ -118,7 +128,9 @@ export function BrowserScreenshotCard({
         title={caption}
         imgSlot="browser-screenshot-image"
         className="block w-full overflow-hidden rounded-lg bg-window"
-        imgClassName="block max-h-80 w-full object-contain"
+        imgClassName="block h-auto max-h-80 w-full object-contain"
+        width={size?.width}
+        height={size?.height}
       />
     );
   } else {

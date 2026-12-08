@@ -21,6 +21,8 @@ export type SurfaceApi = Pick<
 export interface SurfaceHost {
   runId: string;
   api: SurfaceApi;
+  /** A card this run already read, so it is drawn whole from its first frame. */
+  known?: (surfaceId: string) => SurfaceDto | null;
   /** A team run presses through its own route; null for a chat. */
   teamPress: Pick<TeamsApi, 'pressTeamSurface'> | null;
   /** The newest version the daemon's run state names for each card. */
@@ -81,7 +83,9 @@ function withoutWritten(
 }
 
 export function useSurface(host: SurfaceHost, surfaceId: string): SurfaceState {
-  const [surface, setSurface] = useState<SurfaceDto | null>(null);
+  const [surface, setSurface] = useState<SurfaceDto | null>(
+    () => host.known?.(surfaceId) ?? null,
+  );
   const [error, setError] = useState<string | null>(null);
   const [edits, setEdits] = useState<Record<string, unknown>>({});
   const [secrets, setSecrets] = useState<ReadonlySet<string>>(new Set());

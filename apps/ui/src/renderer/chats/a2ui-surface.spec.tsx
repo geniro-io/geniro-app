@@ -287,6 +287,22 @@ describe('SurfaceCard', () => {
     expect(buttonNamed('Save').textContent).toContain('Save');
   });
 
+  it('draws a surface the run already read whole in its first frame, without reading it again', async () => {
+    const surface = surfaceOf();
+    const api = fakeApi(surface);
+    act(() => {
+      root.render(
+        <SurfaceHostContext.Provider
+          value={hostOf(surface, api, { known: () => surface })}>
+          <SurfaceCard row={CREATE_ROW} />
+        </SurfaceHostContext.Provider>,
+      );
+    });
+
+    expect(container.textContent).toContain('Fill in the order');
+    expect(api.readSurface).not.toHaveBeenCalled();
+  });
+
   it('draws the card title inside the card, in its own case, not as an uppercase label above it', async () => {
     const surface = surfaceOf();
     await renderCard(hostOf(surface, fakeApi(surface)));

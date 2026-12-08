@@ -2016,6 +2016,11 @@ describe('Projects page', () => {
             ?.classList.contains('text-muted-foreground');
         expect(struck('linear')).toBe(true);
         expect(struck('codegraph')).toBe(false);
+        act(() => {
+          document.body
+            .querySelector<HTMLButtonElement>('[aria-label="About this list"]')!
+            .click();
+        });
         expect(document.body.textContent).toContain(
           'A switch here applies only to this member',
         );

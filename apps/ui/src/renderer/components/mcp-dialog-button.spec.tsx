@@ -168,6 +168,98 @@ describe('McpDialogButton', () => {
   });
 });
 
+describe('McpDialogButton — the header', () => {
+  it('puts Add, JSON and refresh in the window’s header, the refresh held while a read runs', () => {
+    const el = render(
+      <McpDialogButton
+        title="MCP servers — Writer"
+        open
+        onOpenChange={() => undefined}
+        listing={listing(['a'])}
+        loading
+        onRefresh={vi.fn()}
+        configActions={{ read: vi.fn(), write: vi.fn(), add: vi.fn() }}
+      />,
+    );
+    const head = el.querySelector('[data-slot="dialog-title"]')!;
+    expect(head.textContent).toContain('MCP servers — Writer');
+    expect(head.querySelector('[data-slot="mcp-add-server"]')).not.toBeNull();
+    expect(head.querySelector('[data-slot="mcp-edit-json"]')).not.toBeNull();
+    expect(
+      head.querySelector<HTMLButtonElement>(
+        '[aria-label="Refresh MCP servers"]',
+      )!.disabled,
+    ).toBe(true);
+    expect(
+      el.querySelector('[data-slot="mcp-section"] [data-slot="mcp-add-server"]'),
+    ).toBeNull();
+  });
+});
+
+describe('McpDialogButton — the labelled chip', () => {
+  const chipText = (element: React.ReactElement): string => {
+    const el = render(element);
+    const text =
+      el.querySelector('button[aria-label="MCP servers"]')!.textContent ?? '';
+    act(() => root?.unmount());
+    container?.remove();
+    return text;
+  };
+
+  it('counts Geniro’s servers too, once each, so a list the CLI could not read is not called empty', () => {
+    const registry = {
+      servers: [
+        { id: 'global/echo', name: 'echo' },
+        { id: 'global/search', name: 'search' },
+      ],
+      disabled: [],
+      warning: null,
+    } as unknown as React.ComponentProps<typeof McpDialogButton>['registry'];
+    expect(
+      chipText(
+        <McpDialogButton
+          title="t"
+          variant="chip"
+          chipNamesItself={false}
+          open={false}
+          onOpenChange={() => undefined}
+          listing={{
+            ...listing(['geniro_echo', 'own']),
+          }}
+          registry={registry}
+          loading={false}
+        />,
+      ),
+    ).toBe('3 servers');
+    expect(
+      chipText(
+        <McpDialogButton
+          title="t"
+          variant="chip"
+          chipNamesItself={false}
+          open={false}
+          onOpenChange={() => undefined}
+          listing={{ ...listing([]), unavailableReason: 'could not read' }}
+          loading={false}
+        />,
+      ),
+    ).toBe('Couldn’t list servers');
+    expect(
+      chipText(
+        <McpDialogButton
+          title="t"
+          variant="chip"
+          chipNamesItself={false}
+          open={false}
+          onOpenChange={() => undefined}
+          listing={listing([])}
+          loading={false}
+        />,
+      ),
+    ).toBe('No servers');
+  });
+});
+
 describe('McpDialogButton — adding a server', () => {
   it('offers Add only where the caller bound the profile’s writes', () => {
     const without = render(

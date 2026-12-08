@@ -142,8 +142,15 @@ function registryWith(
   };
 }
 
-describe('McpSection — the summary', () => {
-  it('counts what works, what needs the user and what is off, and only the states it has', () => {
+function countOf(el: HTMLElement, group: string): string | null {
+  return (
+    el.querySelector(`[data-group="${group}"] .tabular-nums`)?.textContent ??
+    null
+  );
+}
+
+describe('McpSection — the counts', () => {
+  it('counts what works, what needs the user and what is off in the group headers, with no summary row above them', () => {
     const el = render({
       listing: listing(
         { name: 'a' },
@@ -153,14 +160,13 @@ describe('McpSection — the summary', () => {
       ),
       loading: false,
     });
-    const summary = el.querySelector('[data-slot="mcp-summary"]')!.textContent;
-    expect(summary).toContain('2 on');
-    expect(summary).toContain('1 need you');
-    expect(summary).toContain('1 off');
+    expect(countOf(el, 'On')).toBe('2');
+    expect(countOf(el, 'Need you')).toBe('1');
+    expect(countOf(el, 'Off')).toBe('1');
+    expect(el.querySelector('[data-slot="mcp-summary"]')).toBeNull();
+    expect(el.textContent).not.toContain('need you');
     const quiet = render({ listing: listing({ name: 'x' }), loading: false });
-    expect(
-      quiet.querySelector('[data-slot="mcp-summary"]')!.textContent,
-    ).not.toContain('need you');
+    expect(countOf(quiet, 'Need you')).toBeNull();
   });
 
   it('adds up the tools of the servers that are on, the Geniro ones included, as the context weight', () => {
@@ -205,9 +211,7 @@ describe('McpSection — the summary', () => {
         onSetEnabled: vi.fn(),
       },
     });
-    expect(
-      el.querySelector('[data-slot="mcp-summary"]')!.textContent,
-    ).toContain('1 need you');
+    expect(countOf(el, 'Need you')).toBe('1');
     const off = render({
       listing: listing({ name: 'a' }),
       loading: false,
@@ -218,9 +222,7 @@ describe('McpSection — the summary', () => {
         onSetEnabled: vi.fn(),
       },
     });
-    expect(
-      off.querySelector('[data-slot="mcp-summary"]')!.textContent,
-    ).not.toContain('need you');
+    expect(countOf(off, 'Need you')).toBeNull();
   });
 
   it('counts a Geniro server waiting on a sign-in or an approval as needing the user, and an off one as not', () => {
@@ -246,9 +248,7 @@ describe('McpSection — the summary', () => {
         onSetEnabled: vi.fn(),
       },
     });
-    expect(
-      el.querySelector('[data-slot="mcp-summary"]')!.textContent,
-    ).toContain('2 need you');
+    expect(countOf(el, 'Need you')).toBe('2');
   });
 });
 
@@ -323,7 +323,7 @@ describe('McpSection — a server that does not answer', () => {
     }
   });
 
-  it('shows a failure reason under the row, folding a long one', () => {
+  it('keeps a failed row on one line, its reason on the state word and in the opened row, folding a long one', () => {
     const long = 'x'.repeat(200);
     const el = render({
       listing: listing(
@@ -333,8 +333,12 @@ describe('McpSection — a server that does not answer', () => {
       ),
       loading: false,
     });
-    expect(rowOf(el, 'short').textContent).toContain('HTTP 502: dial failed');
-    expect(rowOf(el, 'long').textContent).toContain(long);
+    const stateOf = (name: string): HTMLElement =>
+      rowOf(el, name).querySelector<HTMLElement>('[data-slot="mcp-row-state"]')!;
+    expect(rowOf(el, 'short').textContent).not.toContain('HTTP 502');
+    expect(stateOf('short').title).toBe('HTTP 502: dial failed');
+    expect(stateOf('long').title).toBe(long);
+    expect(openRow(el, 'short').textContent).toContain('HTTP 502: dial failed');
     expect(buttonNamed(openRow(el, 'long'), 'Show more')).toBeDefined();
     expect(rowOf(el, 'fine').textContent).not.toContain('not shown');
   });
@@ -681,7 +685,10 @@ describe('McpSection — a CLI copy of a Geniro server', () => {
     const geniro = el.querySelector(
       '[data-slot="mcp-geniro-row"][data-mcp-server="wispr"]',
     )!;
-    expect(geniro.textContent).toContain('Runs instead of the CLI’s own wispr');
+    expect(
+      geniro.querySelector<HTMLElement>('[data-slot="mcp-row-state"]')!.title,
+    ).toBe('Runs instead of the CLI’s own wispr');
+    expect(geniro.textContent).not.toContain('Runs instead');
   });
 
   it('switching a copy writes the copy, not the CLI server', () => {
@@ -706,7 +713,12 @@ describe('McpSection — a CLI copy of a Geniro server', () => {
       registry: registryWith(new Map([['wispr', copyOf('wispr', true)]])),
     });
     expect(groupOf(el, 'wispr')).toBe('Need you');
-    expect(rowOf(el, 'wispr').textContent).toContain('agents get it twice');
+    expect(rowOf(el, 'wispr').textContent).toContain('Loaded twice');
+    expect(
+      rowOf(el, 'wispr').querySelector<HTMLElement>(
+        '[data-slot="mcp-row-state"]',
+      )!.title,
+    ).toContain('agents get it twice');
   });
 
   it('stays locked where the surface cannot write the copy', () => {
@@ -846,12 +858,14 @@ describe('McpSection — plugins and the CLI’s own notes', () => {
     expect(group.textContent).toContain(NOTE);
   });
 
-  it('shows the note under the rows when there are no plugins, also on an empty folder', () => {
+  it('keeps the note behind the list’s "?" when there are no plugins, also on an empty folder', () => {
     const el = render({
       listing: { ...listing(), interactiveOnlyNote: NOTE },
       loading: false,
     });
-    expect(el.textContent).toContain(NOTE);
+    expect(el.textContent).not.toContain(NOTE);
+    press(el.querySelector('[aria-label="About this list"]'));
+    expect(document.body.textContent).toContain(NOTE);
   });
 });
 
@@ -866,26 +880,40 @@ describe('McpSection — before and without an answer', () => {
     expect(done.textContent).toContain('No servers');
   });
 
-  it('shows the adapter’s own sentence rather than an empty list', () => {
+  it('says in one line that the CLI’s list could not be read, the adapter’s own sentence on hover, with Retry', () => {
+    const onRefresh = vi.fn();
     const el = render({
       listing: { ...listing(), unavailableReason: 'grok lists no servers' },
       loading: false,
-    });
-    expect(el.textContent).toContain('grok lists no servers');
-  });
-
-  it('offers a re-dial only where the surface asked for one, held while one runs', () => {
-    const onRefresh = vi.fn();
-    const el = render({
-      listing: listing({ name: 'a' }),
-      loading: true,
       onRefresh,
     });
-    const button = el.querySelector<HTMLButtonElement>(
-      '[aria-label="Refresh MCP servers"]',
+    const notice = el.querySelector<HTMLElement>(
+      '[data-slot="mcp-listing-notice"]',
     )!;
-    expect(button.disabled).toBe(true);
-    const none = render({ listing: listing({ name: 'a' }), loading: false });
-    expect(none.querySelector('[aria-label="Refresh MCP servers"]')).toBeNull();
+    expect(notice.textContent).toContain('Couldn’t list the CLI’s own servers');
+    expect(notice.title).toBe('grok lists no servers');
+    expect(el.textContent).not.toContain('No servers');
+    press(buttonNamed(notice, 'Retry'));
+    expect(onRefresh).toHaveBeenCalledTimes(1);
+    const bare = render({
+      listing: { ...listing(), unavailableReason: 'grok lists no servers' },
+      loading: false,
+    });
+    expect(
+      buttonNamed(
+        bare.querySelector('[data-slot="mcp-listing-notice"]')!,
+        'Retry',
+      ),
+    ).toBeUndefined();
+  });
+
+  it('draws no Add, JSON or refresh of its own: its window’s header holds them', () => {
+    const el = render({
+      listing: listing({ name: 'a' }),
+      loading: false,
+      onRefresh: vi.fn(),
+    });
+    expect(el.querySelector('[aria-label="Refresh MCP servers"]')).toBeNull();
+    expect(el.querySelector('[data-slot="mcp-add-server"]')).toBeNull();
   });
 });

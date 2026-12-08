@@ -2,11 +2,12 @@
 
 - **MCP servers:** edit a Geniro server as a form or as JSON, and move it to another project or to the global list
 
-  Every place a server is listed — the cards that need you, the ready tiles and a project's page — opens its details, where **Edit…** changes it as a form or as raw JSON and **Move to** puts it in one project or in the global list, keys and sign-in included, and **Add to project** gives a project its own copy with its own settings — and, if you tick it, the same keys; a sign-in is never copied. A stored key shows as `{"secret": true}` and stays as it is unless you type a new one; an edit waits for your review before agents get it.
+  Every place a server is listed — the cards that need you, the ready tiles and a project's page — opens its details, where **Edit…** changes it as a form or as raw JSON and **Move to** puts it in one project or in the global list, keys and sign-in included, and **Add to project** gives a project its own copy with its own settings — and, if you switch it on, the same keys; a sign-in is never copied. A stored key shows as `{"secret": true}` and stays as it is unless you type a new one; an edit waits for your review before agents get it.
 
 ### Improved
 
-- **MCP servers:** a member's MCP window sums up what works, what needs you and what is off, with the tools each server adds to the agent's context; a row opens what it runs and why it fails, a long list gets a search and a filter, and Geniro's own servers stand in their own group instead of as `geniro_` copies
+- **MCP servers:** a member's MCP window groups its servers into what needs you, what is on and what is off, each row on one line with the full reason on hover or once opened, Add, JSON and refresh in its header, and one quiet line for the tools the servers add to the agent's context; a long list gets a search and a filter, and Geniro's own servers stand beside the CLI's instead of as `geniro_` copies
+- **MCP servers:** a member's list that could not be read says so in one line with **Retry**, and the move window's "Turn off the CLI's own copy" band is amber while it is on
 - **MCP servers:** a chat's MCP window shows Geniro's servers too, and a CLI copy Geniro runs in its place reads as off rather than asking you to sign in
 - **MCP servers:** a project's page says these are Geniro's servers, marks the global ones, and opens a project server's details to change, check or delete it
 - **MCP servers:** the move window uses one switch per server, says which CLI and file each server comes from, lets you send a global server to one project instead, and asks once whether to turn off the CLIs' own copies, with a switch per agent under it
@@ -22,3 +23,4 @@
 - **MCP servers:** a member's MCP window counts Geniro's servers that fail or wait for a sign-in among those that need you, shows a server that is off for every agent as off, and names its tool count once
 - **MCP servers:** a server's last failure reason is kept after Geniro restarts
 - **Teams:** a member's panel no longer calls servers switched off in the agent's own settings "not connected"
+- **Teams:** a member's panel counts Geniro's servers too, so it no longer says "No servers" while its MCP window lists some

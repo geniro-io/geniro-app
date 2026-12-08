@@ -1801,10 +1801,12 @@ describe('AgentsTab — MCP servers', () => {
 
     const failing = [...mcpPopup().querySelectorAll('li')].find((row) =>
       row.textContent?.includes('linear'),
-    );
-    // As TEXT in the row, reachable without a pointer — not as a tooltip on a
-    // non-focusable element, which is where it used to live.
-    expect(failing?.textContent).toContain('HTTP 502: upstream dial failed');
+    )!;
+    expect(failing.textContent).not.toContain('HTTP 502');
+    act(() => {
+      failing.querySelector<HTMLButtonElement>('button[aria-expanded]')!.click();
+    });
+    expect(failing.textContent).toContain('HTTP 502: upstream dial failed');
   });
 
   it('shows a CLI’s own reason instead of pretending the folder is empty', () => {
@@ -1839,9 +1841,10 @@ describe('AgentsTab — MCP servers', () => {
     openMcpList(el, 'Reviewer');
 
     const reviewer = mcpPopup();
-    expect(reviewer.textContent).toContain(
-      'could not read MCP servers — cursor-agent did not answer',
-    );
+    expect(
+      reviewer.querySelector<HTMLElement>('[data-slot="mcp-listing-notice"]')!
+        .title,
+    ).toBe('could not read MCP servers — cursor-agent did not answer');
     expect(reviewer.textContent).not.toContain('No servers');
 
     // …and the claude agent in the SAME run still gets rows. Opened after,

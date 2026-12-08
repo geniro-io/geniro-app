@@ -2275,9 +2275,11 @@ describe('Teams — a member’s MCP switches', () => {
     expect(
       document.body.querySelector('[data-slot="mcp-geniro-row"]'),
     ).not.toBeNull();
-    expect(document.body.textContent).toContain(
-      'Off on Geniro’s turns: Geniro’s linear runs instead',
-    );
+    expect(
+      document.body.querySelector<HTMLElement>(
+        '[data-slot="mcp-row"][data-mcp-server="linear"] [data-slot="mcp-row-state"]',
+      )?.title,
+    ).toBe('Off on Geniro’s turns: Geniro’s linear runs instead');
     const copySwitch = document.body.querySelector<HTMLElement>(
       '[aria-label="Load linear"]',
     );

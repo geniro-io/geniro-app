@@ -456,6 +456,21 @@ describe('withCardsOffWindow', () => {
     expect((entries.at(-1) as ItemEntry).item.id).toBe(answered.id);
   });
 
+  it('drops the answer’s own message for a card it puts at the end, so the answer shows once', () => {
+    const answer = item(
+      'message',
+      { text: 'Which fix?: Clear the stale session', answersCard: 'req-1' },
+      null,
+      'user',
+    );
+    const answered = card('req-1');
+    const entries = withCardsOffWindow(groupTranscript([answer]), [answered]);
+
+    expect(entries.map((entry) => (entry as ItemEntry).item.id)).toEqual([
+      answered.id,
+    ]);
+  });
+
   it('draws nothing more once the window holds the row, inside a member’s turn block too', () => {
     const answered = card('req-1', 'fox');
     const grouped = buildTurnBlocks(
@@ -472,17 +487,36 @@ describe('withCardsOffWindow', () => {
 describe('groupTranscript', () => {
   it('draws the answer to a deferred card once, on the card, not again as the user’s message', () => {
     const typed = item('message', { text: 'Fix the login' }, null, 'user');
+    const asked = item(
+      'approval_request',
+      { id: 'req-1', toolName: 'AskUserQuestion' },
+      null,
+    );
     const answer = item(
       'message',
       { text: 'Which fix?: Clear the stale session', answersCard: 'req-1' },
       null,
       'user',
     );
-    const entries = groupTranscript([typed, answer]);
+    const entries = groupTranscript([typed, asked, answer]);
 
     expect(
       entries.map((entry) => (entry as ItemEntry).item?.id ?? null),
-    ).toEqual([typed.id]);
+    ).toEqual([typed.id, asked.id]);
+  });
+
+  it('draws the answer as the user’s message when its card is above the loaded page', () => {
+    const answer = item(
+      'message',
+      { text: 'Which fix?: Clear the stale session', answersCard: 'req-1' },
+      null,
+      'user',
+    );
+    const entries = groupTranscript([answer]);
+
+    expect(entries.map((entry) => (entry as ItemEntry).item.id)).toEqual([
+      answer.id,
+    ]);
   });
 
   it('collapses consecutive same-node tool calls into ONE group and pairs results by id', () => {

@@ -13,7 +13,7 @@ import {
   readActionPayload,
 } from './action-payload';
 import type { MemberCallWait } from './call-waits';
-import { isCardAnswerMessage } from './card-answer-payload';
+import { answeredCardOf } from './card-answer-payload';
 // The PURE payload module, deliberately not `transcript-item.tsx` (which
 // re-exports these): reaching into the component module from here is what
 // closed the `agent-activity → transcript-groups → transcript-item →
@@ -3131,6 +3131,7 @@ export function groupTranscript(
   const outcomesByAction = new Map<number, ActionOutcomeView>();
   const lessonOutcomes: Readonly<Record<string, LessonOutcomeView>> =
     foldLessonOutcomes(items);
+  const cardsInRows = cardIdsOf(items);
   for (const item of items) {
     const actionOutcome = readActionOutcome(item);
     if (actionOutcome !== null) {
@@ -3408,7 +3409,7 @@ export function groupTranscript(
       item.kind === 'report_findings' ||
       isHeldCountUpdate(item) ||
       isUndrawnMonitorNotice(item) ||
-      isCardAnswerMessage(item)
+      cardsInRows.has(answeredCardOf(item) ?? '')
     ) {
       // Bookkeeping, not narrative: the first two are the open and the close of
       // a detached command (`shell-activity.ts` is their only reader), the third
@@ -5966,10 +5967,31 @@ export function withCardsOffWindow(
   }
   const drawn = drawnRequestRowIds(entries);
   const missing = answered.filter((row) => !drawn.has(row.id));
-  return missing.length === 0
-    ? entries
-    : [
-        ...entries,
-        ...missing.map((item): ItemEntry => ({ type: 'item', item })),
-      ];
+  if (missing.length === 0) {
+    return entries;
+  }
+  const shown = cardIdsOf(missing);
+  return [
+    ...entries.filter(
+      (entry) =>
+        entry.type !== 'item' || !shown.has(answeredCardOf(entry.item) ?? ''),
+    ),
+    ...missing.map((item): ItemEntry => ({ type: 'item', item })),
+  ];
+}
+
+/**
+ * The deferred cards these rows hold, by the request id an answer names: an
+ * answer whose card is not among them is drawn as the user's own message.
+ */
+function cardIdsOf(rows: readonly ChatItem[]): Set<string> {
+  const ids = new Set<string>();
+  for (const row of rows) {
+    const id =
+      row.kind === 'approval_request' ? payloadString(row.payload, 'id') : null;
+    if (id !== null && id !== '') {
+      ids.add(id);
+    }
+  }
+  return ids;
 }

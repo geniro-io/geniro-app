@@ -43,6 +43,17 @@ export const QUEUED_BUSY_RECHECK_FOR_MS = 120_000;
  */
 export const LOST_ANSWER_RESENDS = 2;
 
+/** How a Send now that took the head over from a sleeping drain ended. */
+type SteerEnd = 'sent' | 'held' | 'failed';
+
+/** A drain asleep between RUN_BUSY rechecks of the head it holds. */
+interface DrainSleep {
+  id: string;
+  /** Set by the Send now that took the head over, before it wakes the drain. */
+  takenOver: Promise<SteerEnd> | null;
+  wake: () => void;
+}
+
 /** The delay before the next try of a send refused RUN_BUSY, or undefined to stop. */
 function busyRetryDelay(
   attempt: number,
@@ -310,6 +321,12 @@ export function useMessageQueue({
   // it. Per run, so one busy chat's backoff does not hold every other queue.
   const drainingRef = useRef<Set<string>>(new Set());
   /**
+   * Per run: the drain asleep between RUN_BUSY rechecks — the head it holds,
+   * and the Send now that took that head over from it, which the drain waits
+   * out instead of sending the head a second time.
+   */
+  const drainSleepsRef = useRef<Map<string, DrainSleep>>(new Map());
+  /**
    * Is the surface still on screen? The RUN_BUSY backoff runs for seconds, so
    * without this a retry keeps firing after the component is gone. Assigned in
    * the effect BODY so a StrictMode remount does not leave it stuck false.
@@ -356,7 +373,7 @@ export function useMessageQueue({
       let busySince: number | null = null;
       try {
         for (let attempt = 0; ; attempt += 1) {
-          if (!mountedRef.current) {
+          if (!mountedRef.current || pausedRef.current.has(runId)) {
             return;
           }
           // Re-READ the entry; never just check that it is still there. The
@@ -412,9 +429,27 @@ export function useMessageQueue({
               // is still running and its terminal item fires this drain again.
               return;
             }
-            await new Promise((resolve) => {
-              setTimeout(resolve, delay);
-            });
+            const takenOver = await new Promise<Promise<SteerEnd> | null>(
+              (resolve) => {
+                const sleep: DrainSleep = {
+                  id: current.id,
+                  takenOver: null,
+                  wake: () => undefined,
+                };
+                const timer = setTimeout(() => {
+                  resolve(sleep.takenOver);
+                }, delay);
+                sleep.wake = () => {
+                  clearTimeout(timer);
+                  resolve(sleep.takenOver);
+                };
+                drainSleepsRef.current.set(runId, sleep);
+              },
+            );
+            drainSleepsRef.current.delete(runId);
+            if (takenOver !== null && (await takenOver) !== 'held') {
+              return;
+            }
             // Not abandoned when the user switches away mid-retry: queueing IS
             // the instruction to send it when the turn ends.
           }
@@ -552,13 +587,23 @@ export function useMessageQueue({
         return;
       }
       // The drain may already be sending this exact message — the head stays in
-      // the queue while in flight — so a press would POST it twice.
+      // the queue while in flight — so a press would POST it twice. Asleep
+      // between rechecks, the drain hands the head over instead.
+      const handover: { end?: (end: SteerEnd) => void } = {};
       if (drainingRef.current.has(runId) && queue[0]?.id === id) {
-        setSteerOutcome(id, { state: 'sending' });
-        return;
+        const sleep = drainSleepsRef.current.get(runId);
+        if (sleep?.id !== id || sleep.takenOver !== null) {
+          setSteerOutcome(id, { state: 'sending' });
+          return;
+        }
+        sleep.takenOver = new Promise((resolve) => {
+          handover.end = resolve;
+        });
+        sleep.wake();
       }
       setSteerOutcome(id, { state: 'sending' });
       const wasWorking = handlersRef.current.isWorking();
+      let end: SteerEnd = 'failed';
       try {
         markPosting(id, true);
         try {
@@ -581,6 +626,7 @@ export function useMessageQueue({
           [runId]: (prev[runId] ?? []).filter((queued) => queued.id !== id),
         }));
         clearSteerOutcome(id);
+        end = 'sent';
       } catch (err) {
         const wouldCancel =
           daemonErrorCode(err) === 'FOLLOW_UP_CANCELS_SUBAGENTS';
@@ -592,10 +638,13 @@ export function useMessageQueue({
             state: 'held',
             reason: wouldCancel ? null : daemonErrorDetail(err),
           });
+          end = 'held';
           return;
         }
         clearSteerOutcome(id);
         handlersRef.current.onFailed(runId, err, { steer: true, wasWorking });
+      } finally {
+        handover.end?.(end);
       }
     },
     [clearSteerOutcome, setSteerOutcome, markPosting],

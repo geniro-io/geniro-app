@@ -54,9 +54,14 @@ export function lateResultWake(
     owner,
     prompt: text,
     note: text,
-    row: { severity: 'info', message: notice, woke: true },
+    row: lateResultRow(notice, true),
     onDelivered: () => undefined,
   };
+}
+
+/** The geniro row a late script result arrives under, woke when it opens a turn rather than joins one. */
+export function lateResultRow(notice: string, woke: boolean): HostRowWire {
+  return { severity: 'info', message: notice, woke };
 }
 
 /** The session key a wake's note is owed under: a chat's run, a member, or a callee conversation. */

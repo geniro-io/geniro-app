@@ -239,4 +239,71 @@ describe('useMessageQueue drain', () => {
       'one',
     ]);
   });
+  it('stops rechecking a busy head once the queue is paused, and sends nothing when the turn frees', async () => {
+    vi.useFakeTimers();
+    const queue = mount();
+    let refusals = 3;
+    const send = vi.fn(() =>
+      refusals-- > 0 ? Promise.reject(busy('busy')) : Promise.resolve(),
+    );
+    queue.current.handlersRef.current = handlersSending(send);
+    act(() => {
+      queue.current.enqueue('run-1', { text: 'one', images: [] });
+    });
+
+    const drained = queue.current.drain('run-1');
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(0);
+    });
+    expect(send).toHaveBeenCalledTimes(1);
+    act(() => {
+      queue.current.togglePause();
+    });
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(60_000);
+    });
+    await act(() => drained);
+
+    expect(send).toHaveBeenCalledTimes(1);
+    expect(queue.current.queues['run-1']?.map((entry) => entry.text)).toEqual([
+      'one',
+    ]);
+  });
+
+  it('lets Send now on the head a busy drain is rechecking go out at once, exactly once', async () => {
+    vi.useFakeTimers();
+    const queue = mount();
+    const send = vi.fn(
+      (
+        ..._args: Parameters<MessageQueueHandlers['send']>
+      ): Promise<unknown> => {
+        const options = _args[4];
+        return options !== undefined && 'waitForAnswer' in options
+          ? Promise.reject(busy('busy'))
+          : Promise.resolve();
+      },
+    );
+    queue.current.handlersRef.current = handlersSending(send);
+    let id = '';
+    act(() => {
+      id = queue.current.enqueue('run-1', { text: 'one', images: [] });
+    });
+
+    const drained = queue.current.drain('run-1');
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(0);
+    });
+    expect(send).toHaveBeenCalledTimes(1);
+    await act(() => queue.current.steer(id));
+
+    expect(send).toHaveBeenCalledTimes(2);
+    expect(send.mock.calls[1]![4]).toEqual({ backgroundWork: 'ask' });
+    expect(queue.current.queues['run-1']).toEqual([]);
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(60_000);
+    });
+    await act(() => drained);
+    expect(send).toHaveBeenCalledTimes(2);
+    expect(queue.current.steerOutcomes.get(id)).toBeUndefined();
+  });
 });

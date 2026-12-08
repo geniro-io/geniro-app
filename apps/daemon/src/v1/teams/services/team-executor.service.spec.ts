@@ -1371,6 +1371,7 @@ function setup(
     /** Where a fresh member session's context breakdown is recorded, when a test reads it. */
     contextRecorder?: Pick<FreshSessionContextRecorder, 'record'>;
     mcpGateway?: McpGatewayDirectory;
+    hostWakes?: HostWakeBus;
     /** Windows measured before this daemon ran, by `FakeContextWindowStore.key`. */
     contextWindows?: Record<string, number>;
     /** What claude resolves each name to — see `FakeAdapter.resolutions`. */
@@ -1992,6 +1993,8 @@ function setup(
     codeModeSinks,
     undefined,
     opts.mcpGateway,
+    undefined,
+    opts.hostWakes,
   );
   // What Nest does at boot, done by hand: the executor's session-close hook.
   service.onModuleInit();
@@ -15991,6 +15994,96 @@ describe('TeamExecutorService — code-mode sinks', () => {
     await ctx.service.deleteRun(run.id);
 
     expect(ctx.codeModeSinks.sinkFor(run.id, 'a')).toBeUndefined();
+  });
+
+  describe('a script result that arrives after execute stopped waiting', () => {
+    async function lateResultRun() {
+      const hostWakes = new HostWakeBus();
+      const published: HostWake[] = [];
+      hostWakes.subscribe((wake) => published.push(wake));
+      const ctx = setup(undefined, { hostWakes });
+      const run = await ctx.service.startRun({
+        slug: 'ask',
+        team: ASK_NODE,
+        cwd: dir,
+        prompt: 'go',
+      });
+      await drain();
+      const sink = ctx.codeModeSinks.sinkFor(run.id, 'a')!;
+      const deliver = (): Promise<void> =>
+        sink.deliverLater(
+          'a',
+          'build finished: 0 errors',
+          'A script call finished',
+        );
+      return { ...ctx, run, published, deliver };
+    }
+
+    it("goes into the member's running turn under a geniro row, never a user message", async () => {
+      const { claude, itemDao, run, published, deliver } =
+        await lateResultRun();
+
+      await deliver();
+      await drain();
+
+      expect(claude.starts[0]!.sendUserMessage).toHaveBeenCalledWith(
+        expect.objectContaining({ text: 'build finished: 0 errors' }),
+      );
+      const rows = itemDao.items.filter(
+        (item) =>
+          item.runId === run.id &&
+          item.kind === 'system' &&
+          item.payload.includes('A script call finished'),
+      );
+      expect(rows).toHaveLength(1);
+      expect(rows[0]!.memberId).toBe('a');
+      expect(JSON.parse(rows[0]!.payload)).toMatchObject({ woke: false });
+      expect(userTexts(itemDao, run.id)).toEqual(['go']);
+      expect(published).toEqual([]);
+      completeTurn(claude.starts[0]!, 'done');
+      await drain();
+    });
+
+    it("wakes the member's own conversation for it when no turn is running", async () => {
+      const { claude, itemDao, run, published, deliver } =
+        await lateResultRun();
+      completeTurn(claude.starts[0]!, 'done');
+      await drain();
+
+      await deliver();
+
+      expect(published).toHaveLength(1);
+      expect(published[0]).toMatchObject({
+        owner: {
+          runId: run.id,
+          memberId: 'a',
+          conversationId: null,
+          target: 'team',
+        },
+        prompt: 'build finished: 0 errors',
+        row: { message: 'A script call finished', woke: true },
+      });
+      expect(userTexts(itemDao, run.id)).toEqual(['go']);
+    });
+
+    it('wakes the member for it once the turn that dropped it ends', async () => {
+      const { claude, published, deliver } = await lateResultRun();
+      await deliver();
+      const [{ deliveryId }] = vi.mocked(claude.starts[0]!.sendUserMessage).mock
+        .calls[0]!;
+
+      claude.starts[0]!.emit({
+        type: 'follow_up_dropped',
+        deliveryIds: [deliveryId!],
+      });
+      await drain();
+      expect(published).toEqual([]);
+      completeTurn(claude.starts[0]!, 'done');
+      await drain();
+
+      expect(published).toHaveLength(1);
+      expect(published[0]!.prompt).toBe('build finished: 0 errors');
+    });
   });
 });
 

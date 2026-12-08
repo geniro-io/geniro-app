@@ -505,6 +505,7 @@ describe('workingRowKeys', () => {
     membersInTurn: [],
     lead: null,
     callees: new Set(),
+    awaitingAnswer: new Set(),
     ...over,
   });
 
@@ -543,6 +544,45 @@ describe('workingRowKeys', () => {
       CHAT,
     );
     expect([...keys]).toEqual(['researcher']);
+  });
+
+  it('draws no row for the lead while its only working callee waits on the user’s answer', () => {
+    const keys = workingRowKeys(
+      facts({
+        team: true,
+        running: true,
+        lead: 'manager',
+        membersInTurn: ['engineer'],
+        callees: new Set(['engineer']),
+        awaitingAnswer: new Set(['engineer']),
+      }),
+      CHAT,
+    );
+    expect(keys.size).toBe(0);
+  });
+
+  it('keeps the lead row while one callee waits on the user and another works', () => {
+    const keys = workingRowKeys(
+      facts({
+        team: true,
+        running: true,
+        lead: 'manager',
+        membersInTurn: ['engineer', 'researcher'],
+        callees: new Set(['engineer', 'researcher']),
+        awaitingAnswer: new Set(['engineer']),
+      }),
+      CHAT,
+    );
+    expect([...keys].sort()).toEqual(['manager', 'researcher']);
+  });
+
+  it('draws no row for a chat parked on a question', () => {
+    expect(
+      workingRowKeys(
+        facts({ running: true, awaitingAnswer: new Set([CHAT]) }),
+        CHAT,
+      ).size,
+    ).toBe(0);
   });
 
   it('adds no lead row to a team run that is not running', () => {

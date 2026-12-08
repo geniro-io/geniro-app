@@ -7231,19 +7231,11 @@ export function Chats({
           .map(([memberId]) => memberId),
         lead: runLead,
         callees: new Set(runningCallCallees(runState.calls).values()),
+        awaitingAnswer,
       },
       CHAT_LIVE_KEY,
     )) {
       keys.add(key);
-    }
-    // An agent parked on a question is NOT working — it is waiting on the
-    // person reading the card. Its turn is genuinely still in flight, so every
-    // signal above says "running", and the fallback drew a spinning
-    // "Working… 4m 12s" directly under the question it was waiting for an
-    // answer to. Removing it leaves the card as the only thing on screen,
-    // which is the truth: nothing moves until it is answered.
-    for (const key of awaitingAnswer) {
-      keys.delete(key);
     }
     return keys;
   }, [

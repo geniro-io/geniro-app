@@ -120,6 +120,7 @@ import { HeldWorkService } from '../../agents/services/held-work.service';
 import { failedInside } from '../../agents/services/host-sink.broker';
 import {
   HostWakeBus,
+  lateResultRow,
   lateResultWake,
 } from '../../agents/services/host-wake.bus';
 import { ItemCallIndexService } from '../../agents/services/item-call-index.service';
@@ -785,6 +786,15 @@ interface LiveRunControl {
   ): Promise<ItemWire>;
   /** Hand a message from another thread to the lead's running turn. */
   joinThreadMessage(join: ThreadMessageJoin): Promise<ThreadMessageJoinAnswer>;
+  /**
+   * Hand geniro's own message to the turn `caller`'s conversation is in,
+   * opened by `row` rather than a user message. False when that conversation
+   * has no turn that can take it.
+   */
+  joinConversation(
+    caller: string,
+    join: Pick<ThreadMessageJoin, 'prompt' | 'row' | 'onDropped'>,
+  ): boolean;
   /**
    * Pin the member's own conversation to pool member `member` on the pass's
    * write chain, so no turn of it starts halfway through: `busy` while a turn
@@ -4246,22 +4256,34 @@ export class TeamExecutorService
             this.openExecuteCalls.get(`${runId}::${node.id}`)?.at(-1) ?? null,
           deliverLater: async (caller, text, notice) => {
             const callId = this.callBroker.callAnsweredBy(runId, caller);
+            const hostWakes = this.hostWakes;
             if (callId !== null) {
               await this.sendCallMessage(runId, node.id, callId, text);
-            } else if (this.hostWakes !== undefined) {
-              this.hostWakes.publish(
-                lateResultWake(
-                  {
-                    runId,
-                    memberId: node.id,
-                    conversationId: callerConversationOf(caller),
-                    caller,
-                    target: 'team',
-                  },
-                  text,
-                  notice,
-                ),
-              );
+            } else if (hostWakes !== undefined) {
+              const wake = (): void => {
+                hostWakes.publish(
+                  lateResultWake(
+                    {
+                      runId,
+                      memberId: node.id,
+                      conversationId: callerConversationOf(caller),
+                      caller,
+                      target: 'team',
+                    },
+                    text,
+                    notice,
+                  ),
+                );
+              };
+              const joined =
+                this.liveRuns.get(runId)?.joinConversation(caller, {
+                  prompt: text,
+                  row: lateResultRow(notice, false),
+                  onDropped: wake,
+                }) ?? false;
+              if (!joined) {
+                wake();
+              }
             } else {
               await this.sendMessage(runId, text);
             }
@@ -11468,6 +11490,38 @@ export class TeamExecutorService
       }
       return nodesById.get(callerNodeOf(caller)) ?? null;
     };
+    /**
+     * Into the turn `caller`'s conversation is speaking in right now — for a
+     * callee, the sub-turn of the call it is answering — on a CLI whose
+     * follow-up does not interrupt; `redeliver` runs if that turn drops it.
+     */
+    const tellConversation = (
+      caller: string,
+      prompt: string,
+      redeliver: () => void,
+    ): boolean => {
+      const node = agentNodeOfConversation(caller);
+      if (
+        node === null ||
+        cancelRequested ||
+        runFinished ||
+        !liveConversations.has(caller) ||
+        this.adapterFor(node.agent).getConfig().followUp.interrupts
+      ) {
+        return false;
+      }
+      const deliveryId = randomUUID();
+      const told =
+        conversationHandle(caller)?.sendUserMessage({
+          text: prompt,
+          images: [],
+          deliveryId,
+        }) ?? false;
+      if (told) {
+        promptDeliveries.set(deliveryId, { caller, redeliver });
+      }
+      return told;
+    };
     // The broker gets a capability only when the team can call at all —
     // the MCP endpoint answers RUN_NOT_ACTIVE for call-free runs.
     let callsRegistered = false;
@@ -11580,33 +11634,7 @@ export class TeamExecutorService
                     entry.deferred === true &&
                     entry.toolName === HOST_QUESTION_TOOL,
                 )),
-          tellLiveNode: (caller, prompt, redeliver) => {
-            const node = agentNodeOfConversation(caller);
-            if (
-              node === null ||
-              cancelRequested ||
-              runFinished ||
-              !liveConversations.has(caller) ||
-              this.adapterFor(node.agent).getConfig().followUp.interrupts
-            ) {
-              return false;
-            }
-            // Into the turn of THAT conversation — for a callee, the sub-turn
-            // of the call it is answering, which the member-wide lookup this
-            // replaced never reached, so a question for a working callee was
-            // pushed nowhere and timed out.
-            const deliveryId = randomUUID();
-            const told =
-              conversationHandle(caller)?.sendUserMessage({
-                text: prompt,
-                images: [],
-                deliveryId,
-              }) ?? false;
-            if (told) {
-              promptDeliveries.set(deliveryId, { caller, redeliver });
-            }
-            return told;
-          },
+          tellLiveNode: tellConversation,
           wakeNode: (caller, prompt) => {
             const memberId = callerNodeOf(caller);
             const node = nodesById.get(memberId);
@@ -11755,6 +11783,15 @@ export class TeamExecutorService
       deliver: deliverFollowUp,
       deliverToCall,
       joinThreadMessage,
+      joinConversation: (caller, join) => {
+        if (!tellConversation(caller, join.prompt, join.onDropped)) {
+          return false;
+        }
+        enqueue(async () => {
+          await persistItem(callerNodeOf(caller), 'system', null, join.row);
+        });
+        return true;
+      },
       pinPoolMember: (memberId, member, row) =>
         new Promise((resolve, reject) => {
           enqueue(async () => {

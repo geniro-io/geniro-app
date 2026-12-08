@@ -325,7 +325,7 @@ import { GalleryBroker } from './gallery.broker';
 import { GeniroToolsModeService } from './geniro-tools-mode.service';
 import { HeldWorkService } from './held-work.service';
 import { failedInside, type HostSinkUnavailable } from './host-sink.broker';
-import { HostWakeBus, lateResultWake } from './host-wake.bus';
+import { HostWakeBus, lateResultRow, lateResultWake } from './host-wake.bus';
 import { ItemCallIndexService } from './item-call-index.service';
 import { ItemSeqAllocator } from './item-seq.allocator';
 import { McpGatewayDirectory } from './mcp-gateway-directory';
@@ -736,6 +736,11 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
   private readonly runPosture = new Map<string, ChatApprovalMode | undefined>();
   /** Per run: the `execute` calls its turn has open, oldest first — what a code-mode script's rows are filed under. */
   private readonly openExecuteCalls = new Map<string, string[]>();
+  /** Per run: the late script results that joined a running turn, by delivery id — each woken for again when its turn drops it. */
+  private readonly joinedLateResults = new Map<
+    string,
+    Map<string, () => void>
+  >();
 
   /**
    * Runs whose `running` badge was put there by an OFF-TURN row rather than by
@@ -9751,6 +9756,7 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
     }
     this.keptHostTools.delete(runId);
     this.openExecuteCalls.delete(runId);
+    this.joinedLateResults.delete(runId);
   }
 
   private forgetExecuteCall(runId: string, callId: string): void {
@@ -9792,23 +9798,53 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
       announceAwaiting: () => this.announceAwaiting(runId),
       openExecuteCall: () => this.openExecuteCalls.get(runId)?.at(-1) ?? null,
       deliverLater: async (caller, text, notice) => {
-        if (this.hostWakes === undefined) {
+        const hostWakes = this.hostWakes;
+        if (hostWakes === undefined) {
           await this.sendMessage(runId, text);
           return;
         }
-        this.hostWakes.publish(
-          lateResultWake(
-            {
-              runId,
-              memberId: SINGLE_AGENT_NODE,
-              conversationId: null,
-              caller,
-              target: 'chat',
-            },
-            text,
-            notice,
-          ),
-        );
+        const wake = (): void => {
+          hostWakes.publish(
+            lateResultWake(
+              {
+                runId,
+                memberId: SINGLE_AGENT_NODE,
+                conversationId: null,
+                caller,
+                target: 'chat',
+              },
+              text,
+              notice,
+            ),
+          );
+        };
+        const followUp = adapter.getConfig().followUp;
+        if (followUp.unavailableReason !== null || followUp.interrupts) {
+          wake();
+          return;
+        }
+        const deliveryId = randomUUID();
+        const joined =
+          this.joinedLateResults.get(runId) ?? new Map<string, () => void>();
+        joined.set(deliveryId, wake);
+        this.joinedLateResults.set(runId, joined);
+        try {
+          await this.sendMessage(runId, text, [], {
+            joinOnly: true,
+            hostRow: lateResultRow(notice, false),
+            deliveryId,
+          });
+        } catch (err) {
+          joined.delete(deliveryId);
+          if (
+            !(err instanceof ConflictException) ||
+            (err.errorCode !== 'RUN_NOT_RUNNING' &&
+              err.errorCode !== 'RUN_BUSY')
+          ) {
+            throw err;
+          }
+          wake();
+        }
       },
       folder: () => cwd,
     };
@@ -10116,20 +10152,44 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
   }
 
   /**
-   * A dropped follow-up that was a message from another thread goes back to
-   * the mailbox under one info row, and leaves the event what the user wrote
+   * A dropped follow-up that was a late script result wakes the agent for it
+   * instead, and one that was a message from another thread goes back to the
+   * mailbox under one info row; the event is left with what the user wrote
    * themselves: null when nothing is left to report as not sent.
    */
   private async withoutReturnedMessages(
     runId: string,
     event: AgentEvent,
   ): Promise<AgentEvent | null> {
-    if (event.type !== 'follow_up_dropped' || !this.threadInbox) {
+    if (event.type !== 'follow_up_dropped') {
       return event;
     }
-    const returned = await this.threadInbox.returnDropped(event.deliveryIds);
+    const lateResults = this.joinedLateResults.get(runId);
+    const rewoken = event.deliveryIds.filter(
+      (id) => lateResults?.has(id) === true,
+    );
+    for (const id of rewoken) {
+      lateResults?.get(id)?.();
+      lateResults?.delete(id);
+    }
+    const dropped =
+      rewoken.length === 0
+        ? event
+        : {
+            ...event,
+            deliveryIds: event.deliveryIds.filter(
+              (id) => !rewoken.includes(id),
+            ),
+          };
+    if (dropped.deliveryIds.length === 0) {
+      return null;
+    }
+    if (!this.threadInbox) {
+      return dropped;
+    }
+    const returned = await this.threadInbox.returnDropped(dropped.deliveryIds);
     if (returned.deliveryIds.length === 0) {
-      return event;
+      return dropped;
     }
     await this.persist(
       this.em.fork(),
@@ -10139,10 +10199,10 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
       null,
       threadMessageReturnedRow(returned.titles),
     );
-    const left = event.deliveryIds.filter(
+    const left = dropped.deliveryIds.filter(
       (id) => !returned.deliveryIds.includes(id),
     );
-    return left.length === 0 ? null : { ...event, deliveryIds: left };
+    return left.length === 0 ? null : { ...dropped, deliveryIds: left };
   }
 
   /**

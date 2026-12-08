@@ -205,6 +205,46 @@ describe('reading a large team', () => {
     expect(joined).not.toContain(PROFILE);
   });
 
+  it('finds a word in the blocks of the projects that run the team and in its overlays, under their paths', () => {
+    const text = teamReadText(
+      wire,
+      { kind: 'search', terms: ['changelog fragment'], offset: 0 },
+      {
+        projects: [
+          {
+            id: 'p1',
+            name: 'Geniro',
+            instructionBlocks: [
+              {
+                id: 'ship',
+                title: 'Shipping',
+                text: 'Every PR adds a changelog fragment.\n\nNothing else here.',
+              },
+              { id: 'other', title: 'Other', text: 'Unrelated.' },
+            ],
+          },
+        ],
+        overlays: [
+          {
+            projectId: 'p2',
+            projectName: 'Site',
+            active: false,
+            source: `members:\n  lead:\n    configDir: ${PROFILE}\n    instructions: write the CHANGELOG FRAGMENT first\n`,
+          },
+          { projectId: 'p3', projectName: 'Gone', active: true, source: null },
+        ],
+      },
+    );
+    expect(text).toContain('search for "changelog fragment": 2 paragraphs in 2 fields');
+    expect(text).toContain(
+      '=== project Geniro (p1) · block ship · title "Shipping" · 1 of 2 paragraphs ===\nEvery PR adds a changelog fragment.',
+    );
+    expect(text).toContain('=== overlay Site (p2) · inactive · 1 of 1 paragraphs ===');
+    expect(text).not.toContain('Nothing else here.');
+    expect(text).not.toContain('Unrelated.');
+    expect(text).not.toContain(PROFILE);
+  });
+
   it('caps a search word, and still ends a page whose lead runs past the page', () => {
     expect(readReadTeamsArgs({ slug: 't', search: ['x'.repeat(201)] }).ok).toBe(
       false,
@@ -223,7 +263,9 @@ describe('reading a large team', () => {
     ).toContain('search for "line 42 ": 1 paragraphs in 1 fields');
     expect(
       teamReadText(wire, { kind: 'search', terms: ['absent'], offset: 0 }),
-    ).toContain('no paragraph of its texts holds "absent"');
+    ).toContain(
+      'no paragraph of its texts, of the instruction blocks of the projects that run it or of its overlays holds "absent"',
+    );
     expect(
       teamReadText(wire, {
         kind: 'parts',

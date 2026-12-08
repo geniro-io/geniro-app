@@ -109,6 +109,15 @@ export class ReadTeamsTool extends BaseMcpTool {
               teamRead.offset,
             ),
           );
+        case 'search': {
+          const [projects, overlays] = await Promise.all([
+            this.proposals.projectsRunning(slug),
+            this.overlays.overlaySources(slug),
+          ]);
+          return this.text(
+            teamReadText(wire, teamRead, { projects, overlays }),
+          );
+        }
         default:
           return this.text(teamReadText(wire, teamRead));
       }

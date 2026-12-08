@@ -163,12 +163,13 @@ function clippedAround(paragraph: string, needles: readonly string[]): string {
 export function teamSearchText(
   team: Team,
   terms: readonly string[],
+  around: readonly { path: string; text: string }[] = [],
 ): { text: string; paragraphs: number; fields: number } {
   const needles = terms
     .map((term) => term.trim().toLowerCase())
     .filter((needle) => needle !== '');
   let paragraphs = 0;
-  const sections = teamStrings(team).flatMap(({ path, text }) => {
+  const sections = [...teamStrings(team), ...around].flatMap(({ path, text }) => {
     const all = text.split(/\n[ \t]*\n/);
     const hits = all.filter((paragraph) => {
       const lower = paragraph.toLowerCase();

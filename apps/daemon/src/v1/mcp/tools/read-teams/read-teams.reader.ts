@@ -61,7 +61,7 @@ const PART_FIELDS = {
     .max(MAX_SEARCH_TERMS)
     .optional()
     .describe(
-      'Words or phrases to find, ignoring case: answers every paragraph of the team’s texts that holds one, under the path of its field — every place a subject lives, in one read',
+      'Words or phrases to find, ignoring case: answers every paragraph that holds one — of the team’s texts, of the instruction blocks of every project that runs it by default and of its project overlays — under the path of its field, block or overlay: every place a subject lives, in one read',
     ),
   full: z
     .boolean()
@@ -229,6 +229,47 @@ export function teamOrOutlineText(wire: TeamWire): string {
   )}`;
 }
 
+/** A project that runs a team by default, as a search reads it. */
+type SearchedProject = Pick<ProjectWire, 'id' | 'name' | 'instructionBlocks'>;
+
+/** A project's overlay of a team, as a search reads it. */
+interface SearchedOverlay {
+  projectId: string;
+  projectName: string;
+  active: boolean;
+  source: string | null;
+}
+
+/** What a search reads beside the team itself: the projects that run it and its overlays. */
+export interface TeamSearchPlaces {
+  projects: readonly SearchedProject[];
+  overlays: readonly SearchedOverlay[];
+}
+
+/** Each project block and overlay as a text under the path its own read names. */
+function placeTexts(places: TeamSearchPlaces): { path: string; text: string }[] {
+  return [
+    ...places.projects.flatMap((project) =>
+      project.instructionBlocks.map((block) => ({
+        path: `project ${project.name} (${project.id}) · block ${block.id} · title ${JSON.stringify(block.title)}`,
+        text: block.text,
+      })),
+    ),
+    ...places.overlays.flatMap((overlay) =>
+      overlay.source === null
+        ? []
+        : [
+            {
+              path: `overlay ${overlay.projectName} (${overlay.projectId})${overlay.active ? '' : ' · inactive'}`,
+              text: redactOverlaySource(overlay.source),
+            },
+          ],
+    ),
+  ];
+}
+
+const NO_PLACES: TeamSearchPlaces = { projects: [], overlays: [] };
+
 /** The answer to a parts, search or full read, page by page. */
 export function teamReadText(
   wire: TeamWire,
@@ -236,13 +277,14 @@ export function teamReadText(
     TeamRead,
     { kind: 'team' } | { kind: 'overlays' } | { kind: 'projects' }
   >,
+  places: TeamSearchPlaces = NO_PLACES,
 ): string {
   const team = redactConfigDirs(wire.team);
   if (read.kind === 'search') {
-    const found = teamSearchText(team, read.terms);
+    const found = teamSearchText(team, read.terms, placeTexts(places));
     const what = `search for ${read.terms.map((term) => JSON.stringify(term)).join(', ')}`;
     return found.paragraphs === 0
-      ? `${TEAM_RESULT_PREFACE}\nTeam \`${wire.slug}\` at hash ${wire.hash}: no paragraph of its texts holds ${read.terms.map((term) => JSON.stringify(term)).join(' or ')}.`
+      ? `${TEAM_RESULT_PREFACE}\nTeam \`${wire.slug}\` at hash ${wire.hash}: no paragraph of its texts, of the instruction blocks of the projects that run it or of its overlays holds ${read.terms.map((term) => JSON.stringify(term)).join(' or ')}.`
       : teamPage(
           wire,
           `${what}: ${found.paragraphs} paragraphs in ${found.fields} fields`,

@@ -771,6 +771,30 @@ describe('a turn', () => {
     ]);
   });
 
+  it('says what to pick when codex could not run the default model of its own config', () => {
+    const refused = {
+      message:
+        "The 'gpt-6.1-sol' model is not supported when using Codex with a ChatGPT account.",
+      codexErrorInfo: 'modelNotFound',
+    };
+    const failedWith = (session: CodexSession) =>
+      feed(session, {
+        method: 'turn/completed',
+        params: {
+          threadId: THREAD,
+          turn: { id: TURN, status: 'failed', error: refused },
+        },
+      });
+    const [unnamed] = failedWith(openSession());
+    expect(unnamed).toMatchObject({ type: 'error' });
+    expect(unnamed && 'message' in unnamed ? unnamed.message : '').toBe(
+      `${refused.message} This chat runs on codex's default model, which the \`model\` line of codex's config.toml sets. Pick a model in the chat's model menu, which lists the ones this sign-in can use, or change that line.`,
+    );
+    expect(failedWith(openSession(turnInput({ model: 'gpt-6.1-sol' })))).toEqual([
+      { type: 'error', message: refused.message },
+    ]);
+  });
+
   it('closes a failed turn’s unfinished tool call ahead of the error, and only that one', () => {
     const session = openSession();
     const command = (id: string) => ({

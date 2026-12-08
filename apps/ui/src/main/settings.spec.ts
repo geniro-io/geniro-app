@@ -26,6 +26,7 @@ vi.mock('electron', () => ({
   app: { getPath: vi.fn(() => mocks.userData) },
 }));
 
+import { settingsDeepPatchSchema } from './ipc-schemas';
 import {
   onSettingsWritten,
   patchSettings,
@@ -1380,10 +1381,32 @@ describe('practice settings', () => {
       outcome: 'open',
       panelHidden: true,
       offerShown: true,
+      chipRemoved: true,
     };
     writeRaw({ practice });
 
     expect(readSettings().practice).toEqual(practice);
+  });
+
+  it('reads a practice written before the chip flag as not removed, keeping the rest', () => {
+    const practice = {
+      startedAt: '2026-01-01T00:00:00.000Z',
+      steps: { pin: 'done' },
+      sample: {
+        ...DEFAULT_PRACTICE.sample,
+        folder: '/data/practice/shop-website',
+        runIds: ['r1'],
+      },
+      outcome: 'open',
+      panelHidden: true,
+      offerShown: true,
+    };
+    writeRaw({ practice });
+
+    expect(readSettings().practice).toEqual({
+      ...practice,
+      chipRemoved: false,
+    });
   });
 
   it('an invalid practice costs only that key and falls back to the default', () => {
@@ -1395,6 +1418,13 @@ describe('practice settings', () => {
     const settings = readSettings();
     expect(settings.practice).toEqual(DEFAULT_PRACTICE);
     expect(settings.onboardingComplete).toBe(true);
+  });
+
+  it('a patch naming one practice field leaves the chip flag unset', () => {
+    expect(
+      settingsDeepPatchSchema.parse({ practice: { panelHidden: true } })
+        .practice,
+    ).toEqual({ panelHidden: true });
   });
 
   it('a file without the key reads the default practice', () => {

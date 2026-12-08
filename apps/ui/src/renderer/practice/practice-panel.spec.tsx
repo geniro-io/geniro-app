@@ -50,6 +50,7 @@ function controllerOf(
     error: null,
     start: vi.fn(),
     setHidden: vi.fn(),
+    setChipRemoved: vi.fn(),
     markOfferShown: vi.fn(),
     skip: vi.fn(),
     undoSkip: vi.fn(),
@@ -457,6 +458,24 @@ describe('PracticeColumn', () => {
 });
 
 describe('PracticeTitleChip', () => {
+  it('removes the chip for good from its options, without hiding or showing the practice', async () => {
+    const controller = controllerOf({ pin: 'done' });
+    await mount(<PracticeTitleChip controller={controller} />);
+
+    await click(
+      document.body.querySelector<HTMLElement>(
+        '[data-slot="practice-title-chip-close"]',
+      )!,
+    );
+    const remove = [
+      ...document.body.querySelectorAll<HTMLElement>('[role="option"]'),
+    ].find((node) => node.textContent?.trim() === 'Remove completely');
+    await click(remove!);
+
+    expect(controller.setChipRemoved).toHaveBeenCalledExactlyOnceWith(true);
+    expect(controller.setHidden).not.toHaveBeenCalled();
+  });
+
   it('reads the progress and shows the hidden practice on a press', async () => {
     const controller = controllerOf({ pin: 'done' });
     const container = await mount(

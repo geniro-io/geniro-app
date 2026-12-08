@@ -340,6 +340,14 @@ describe('usePractice', () => {
     expect(updates).toEqual([{ practice: { panelHidden: true } }]);
   });
 
+  it('records a removed chip as a flag of the practice', async () => {
+    await mount();
+
+    await act(async () => controller.setChipRemoved(true));
+
+    expect(updates).toEqual([{ practice: { chipRemoved: true } }]);
+  });
+
   it('records Keep them as the kept outcome', async () => {
     await mount();
 

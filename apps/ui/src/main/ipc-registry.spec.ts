@@ -33,6 +33,7 @@ const mocks = vi.hoisted(() => {
       outcome: 'open',
       panelHidden: false,
       offerShown: false,
+      chipRemoved: false,
     },
     projectFolder: null,
     recentFolders: [],

@@ -676,7 +676,8 @@ export function App(): React.JSX.Element {
         if (
           settings.onboardingComplete &&
           !settings.practice.offerShown &&
-          settings.practice.startedAt === null
+          settings.practice.startedAt === null &&
+          !settings.practice.chipRemoved
         ) {
           setOfferOpen(true);
         }
@@ -1275,6 +1276,7 @@ export function App(): React.JSX.Element {
                         practice={
                           practiceActive(practice.practice) &&
                           practice.practice.panelHidden &&
+                          !practice.practice.chipRemoved &&
                           !showStartup ? (
                             <PracticeTitleChip controller={practice} />
                           ) : null
@@ -1407,7 +1409,8 @@ export function App(): React.JSX.Element {
                           ) : null}
                           {offerOpen &&
                           !showStartup &&
-                          practice.practice.startedAt === null ? (
+                          practice.practice.startedAt === null &&
+                          !practice.practice.chipRemoved ? (
                             <PracticeOffer
                               busy={practice.busy === 'starting'}
                               error={

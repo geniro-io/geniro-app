@@ -31,6 +31,7 @@ function controllerOf(practice: PracticeProgress): PracticeController {
     error: null,
     start: vi.fn(),
     setHidden: vi.fn(),
+    setChipRemoved: vi.fn(),
     markOfferShown: vi.fn(),
     skip: vi.fn(),
     undoSkip: vi.fn(),
@@ -93,6 +94,24 @@ describe('PracticeSettingsRow', () => {
     await press('Start');
 
     expect(onStart).toHaveBeenCalledOnce();
+  });
+
+  it('offers to show the chip again once it was removed', async () => {
+    const { controller, labels } = await mount({
+      ...DEFAULT_PRACTICE,
+      chipRemoved: true,
+    });
+
+    expect(labels()).toContain('Show the chip');
+    await press('Show the chip');
+
+    expect(controller.setChipRemoved).toHaveBeenCalledExactlyOnceWith(false);
+  });
+
+  it('offers no chip control while the chip is kept', async () => {
+    const { labels } = await mount(DEFAULT_PRACTICE);
+
+    expect(labels()).not.toContain('Show the chip');
   });
 
   it('offers Continue and Remove sample items while the practice is open', async () => {

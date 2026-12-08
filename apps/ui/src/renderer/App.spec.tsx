@@ -852,6 +852,43 @@ describe('App — the Geniro guide', () => {
       return { threads: () => made };
     }
 
+    describe('the title-bar chip', () => {
+      const chip = (): HTMLElement | null =>
+        container.querySelector<HTMLElement>(
+          '[data-slot="practice-title-chip"]',
+        );
+      const hidden = {
+        ...DEFAULT_SETTINGS.practice,
+        startedAt: '2026-12-01T09:00:00.000Z',
+        panelHidden: true,
+        offerShown: true,
+      };
+
+      it('shows a hidden practice in the title bar', async () => {
+        await bootWithDaemon({ ...finishedOnboarding, practice: hidden });
+
+        expect(chip()).not.toBeNull();
+      });
+
+      it('draws no chip once it was removed, the practice still there', async () => {
+        await bootWithDaemon({
+          ...finishedOnboarding,
+          practice: { ...hidden, chipRemoved: true },
+        });
+
+        expect(chip()).toBeNull();
+      });
+    });
+
+    it('is never offered once its chip was removed', async () => {
+      await bootWithDaemon({
+        ...finishedOnboarding,
+        practice: { ...unoffered, chipRemoved: true },
+      });
+
+      expect(offer()).toBeNull();
+    });
+
     it('is offered once to a finished profile that has not started the practice', async () => {
       await bootWithDaemon(finishedOnboarding);
 

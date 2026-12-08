@@ -105,6 +105,8 @@ export interface PracticeController {
    */
   start: (options?: { answeringOffer?: boolean }) => Promise<boolean>;
   setHidden: (hidden: boolean) => void;
+  /** Removes the title-bar chip and the invitations for good, or puts the chip back. */
+  setChipRemoved: (removed: boolean) => void;
   /** Records that the one-time offer card was answered, so it never shows again. */
   markOfferShown: () => void;
   skip: (step: PracticeStepId) => void;
@@ -702,6 +704,12 @@ export function usePractice(
         current.panelHidden === hidden
           ? null
           : { ...current, panelHidden: hidden },
+      ).catch(() => undefined),
+    setChipRemoved: (removed) =>
+      void mutate((current) =>
+        current.chipRemoved === removed
+          ? null
+          : { ...current, chipRemoved: removed },
       ).catch(() => undefined),
     markOfferShown: () =>
       void mutate((current) =>

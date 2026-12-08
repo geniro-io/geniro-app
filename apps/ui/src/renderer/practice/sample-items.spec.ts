@@ -304,6 +304,19 @@ describe('startPractice', () => {
     expect(next.offerShown).toBe(true);
   });
 
+  it('keeps a removed chip through the start', async () => {
+    const f = fakes();
+
+    const next = await startPractice(
+      f.deps,
+      { ...DEFAULT_PRACTICE, chipRemoved: true },
+      AgentKind.Claude,
+      '2026-02-02T00:00:00.000Z',
+    );
+
+    expect(next.chipRemoved).toBe(true);
+  });
+
   it('reuses a kept sample thread, putting it back loose, unpinned and uncoloured', async () => {
     const kept = runDto({
       id: 'kept-1',

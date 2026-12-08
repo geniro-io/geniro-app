@@ -170,49 +170,52 @@ export function useCommandCenterBoard(
     setGeneratedAt(board.generatedAt);
   };
 
-  const readWhole = useLatestCallback((asked = false) => {
-    if (apis === null) {
-      return;
-    }
-    stale.current = false;
-    const mine = ++generation.current;
-    const issued = ++reads.current;
-    if (asked) {
-      setReloading(true);
-    }
-    void apis.commandCenter
-      .readCommandCenterBoard({})
-      .finally(() => {
-        if (mine === generation.current) {
-          setReloading(false);
-        }
-      })
-      .then((board) => {
-        if (mine !== generation.current) {
-          return;
-        }
-        const newer = new Set<string>();
-        for (const [runId, at] of runAppliedAt.current) {
-          if (at > issued) {
-            newer.add(runId);
-          } else {
-            runAppliedAt.current.delete(runId);
+  const readWhole = useLatestCallback(
+    (asked = false) => {
+      if (apis === null) {
+        return;
+      }
+      stale.current = false;
+      const mine = ++generation.current;
+      const issued = ++reads.current;
+      if (asked) {
+        setReloading(true);
+      }
+      void apis.commandCenter
+        .readCommandCenterBoard({})
+        .finally(() => {
+          if (mine === generation.current) {
+            setReloading(false);
           }
-        }
-        wholeAppliedAt.current = issued;
-        startTransition(() => {
-          setCards((held) => laidOver(held ?? [], board.cards, null, newer));
-          confirmed(issued, null);
-          applyBoardFields(board, issued);
-          setError(null);
+        })
+        .then((board) => {
+          if (mine !== generation.current) {
+            return;
+          }
+          const newer = new Set<string>();
+          for (const [runId, at] of runAppliedAt.current) {
+            if (at > issued) {
+              newer.add(runId);
+            } else {
+              runAppliedAt.current.delete(runId);
+            }
+          }
+          wholeAppliedAt.current = issued;
+          startTransition(() => {
+            setCards((held) => laidOver(held ?? [], board.cards, null, newer));
+            confirmed(issued, null);
+            applyBoardFields(board, issued);
+            setError(null);
+          });
+        })
+        .catch((err: unknown) => {
+          if (mine === generation.current) {
+            setError(describeDaemonError(err));
+          }
         });
-      })
-      .catch((err: unknown) => {
-        if (mine === generation.current) {
-          setError(describeDaemonError(err));
-        }
-      });
-  }, [apis]);
+    },
+    [apis],
+  );
 
   const rereadSome = useLatestCallback(
     (runIds: readonly string[]) => {

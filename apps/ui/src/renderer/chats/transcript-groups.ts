@@ -5930,3 +5930,46 @@ function attach(
     entries: [entry],
   });
 }
+
+/**
+ * The ids of the card rows the transcript draws: rows of its own, and rows
+ * inside a member's turn block, which draws its cards in place.
+ */
+export function drawnRequestRowIds(
+  entries: readonly TranscriptEntry[],
+): Set<string> {
+  const drawn = new Set<string>();
+  const walk = (list: readonly TranscriptEntry[]): void => {
+    for (const entry of list) {
+      if (entry.type === 'item' && entry.item.kind === 'approval_request') {
+        drawn.add(entry.item.id);
+      } else if (entry.type === 'turn-block') {
+        walk(entry.entries);
+      }
+    }
+  };
+  walk(entries);
+  return drawn;
+}
+
+/**
+ * The transcript with each answered card whose own row it does not draw (it
+ * sits above the loaded page) put at its end, folded to its answer: the card
+ * the user answered from the dock stays as the record of the decision.
+ */
+export function withCardsOffWindow(
+  entries: readonly TranscriptEntry[],
+  answered: readonly ChatItem[],
+): readonly TranscriptEntry[] {
+  if (answered.length === 0) {
+    return entries;
+  }
+  const drawn = drawnRequestRowIds(entries);
+  const missing = answered.filter((row) => !drawn.has(row.id));
+  return missing.length === 0
+    ? entries
+    : [
+        ...entries,
+        ...missing.map((item): ItemEntry => ({ type: 'item', item })),
+      ];
+}

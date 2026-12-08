@@ -44,10 +44,15 @@ export const QUEUED_BUSY_RECHECK_FOR_MS = 120_000;
 export const LOST_ANSWER_RESENDS = 2;
 
 /** The delay before the next try of a send refused RUN_BUSY, or undefined to stop. */
-function busyRetryDelay(attempt: number, busyForMs: number): number | undefined {
+function busyRetryDelay(
+  attempt: number,
+  busyForMs: number,
+): number | undefined {
   return (
     QUEUED_BUSY_RETRIES_MS[attempt] ??
-    (busyForMs < QUEUED_BUSY_RECHECK_FOR_MS ? QUEUED_BUSY_RECHECK_MS : undefined)
+    (busyForMs < QUEUED_BUSY_RECHECK_FOR_MS
+      ? QUEUED_BUSY_RECHECK_MS
+      : undefined)
   );
 }
 

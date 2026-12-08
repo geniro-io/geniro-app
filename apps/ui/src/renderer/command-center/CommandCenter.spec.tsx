@@ -2804,7 +2804,8 @@ describe('CommandCenter — the board error strip', () => {
   it('closes on its × and reads the board again only on Retry', async () => {
     const board = {
       ...(boardOf([cardOf('run-a', 'p1')]) as Record<string, unknown>),
-      error: 'The daemon did not answer in time — it may still finish the request.',
+      error:
+        'The daemon did not answer in time — it may still finish the request.',
     } as unknown as {
       reload: ReturnType<typeof vi.fn>;
       retry: ReturnType<typeof vi.fn>;

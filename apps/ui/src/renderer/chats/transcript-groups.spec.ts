@@ -47,6 +47,7 @@ import {
   type TranscriptEntry,
   transcriptEntryKey,
   type TurnBlockEntry,
+  withCardsOffWindow,
   withDurableTaskLists,
   withLiveText,
 } from './transcript-groups';
@@ -436,6 +437,35 @@ describe('entryStartSeq', () => {
       entries: [],
     };
     expect(entryStartSeq(empty)).toBeNull();
+  });
+});
+
+describe('withCardsOffWindow', () => {
+  const card = (id: string, memberId: string | null = 'lead'): ChatItem =>
+    item(
+      'approval_request',
+      { id, toolName: 'save_project_instructions' },
+      memberId,
+    );
+
+  it('puts a card answered from the dock at the end when the window does not hold its row', () => {
+    const said = item('message', { text: 'Done.' }, 'lead', 'assistant');
+    const answered = card('req-1');
+    const entries = withCardsOffWindow(groupTranscript([said]), [answered]);
+
+    expect((entries.at(-1) as ItemEntry).item.id).toBe(answered.id);
+  });
+
+  it('draws nothing more once the window holds the row, inside a member’s turn block too', () => {
+    const answered = card('req-1', 'fox');
+    const grouped = buildTurnBlocks(
+      groupTranscript([
+        item('message', { text: 'Asking.' }, 'fox', 'assistant'),
+        answered,
+      ]),
+    );
+
+    expect(withCardsOffWindow(grouped, [answered])).toBe(grouped);
   });
 });
 

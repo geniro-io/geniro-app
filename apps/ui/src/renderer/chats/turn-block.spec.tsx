@@ -1049,6 +1049,39 @@ describe('a turn block draws no figures line, and a turn cut in two', () => {
     expect(figuresLine()).toBeNull();
   });
 
+  it('keeps a card on screen when the part of the turn that raised it folds below another member', () => {
+    const rows = [
+      say('Changing the project instructions.'),
+      item(
+        'approval_request',
+        { id: 'card-1', toolName: 'save_project_instructions' },
+        'fox',
+      ),
+      item('message', { text: 'Meanwhile, my part.' }, 'writer', 'assistant'),
+      say('Applied.'),
+      item('turn_complete', { usage, stopReason: 'end_turn' }, 'fox'),
+    ];
+    const entries = buildTurnBlocks(groupTranscript(rows));
+    act(() => {
+      root.render(
+        <ApprovalRequestBodyContext.Provider
+          value={(request) => <div data-testid="card">{request.id}</div>}>
+          {entries.map((entry, index) => (
+            <TranscriptEntryView key={index} entry={entry} nodes={NODES} />
+          ))}
+        </ApprovalRequestBodyContext.Provider>,
+      );
+    });
+    const [earlier] = [
+      ...container.querySelectorAll<HTMLElement>('[data-role="turn-block"]'),
+    ];
+    expect(earlier!.getAttribute('data-continues-in')).not.toBeNull();
+    expect(earlier!.querySelector('[data-role="assistant"]')).toBeNull();
+    expect(earlier!.querySelector('[data-testid="card"]')?.textContent).toBe(
+      rows[1]!.id,
+    );
+  });
+
   it('lets a long name give way only after the preview, on the header’s one line', () => {
     renderRows([
       say('Reading the draft against the plan.'),

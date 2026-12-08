@@ -188,9 +188,9 @@ describe('useMessageQueue drain', () => {
 
     expect(send).toHaveBeenCalledTimes(LOST_ANSWER_RESENDS + 1);
     expect(onFailed).toHaveBeenCalledTimes(1);
-    expect(queue.current.queues['run-1']?.map((entry) => entry.text)).toEqual(
-      ['one'],
-    );
+    expect(queue.current.queues['run-1']?.map((entry) => entry.text)).toEqual([
+      'one',
+    ]);
   });
 
   it('keeps asking while the daemon still holds the ended turn, then sends exactly once', async () => {
@@ -235,8 +235,8 @@ describe('useMessageQueue drain', () => {
     });
 
     expect(send.mock.calls.length).toBe(calls);
-    expect(queue.current.queues['run-1']?.map((entry) => entry.text)).toEqual(
-      ['one'],
-    );
+    expect(queue.current.queues['run-1']?.map((entry) => entry.text)).toEqual([
+      'one',
+    ]);
   });
 });

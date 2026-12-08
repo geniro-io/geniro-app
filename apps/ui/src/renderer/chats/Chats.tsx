@@ -464,6 +464,7 @@ import {
   collectSubagentBlocks,
   conversationHead,
   conversationRoot,
+  drawnRequestRowIds,
   entryStartSeq,
   groupCallActivity,
   indexCallBlocks,
@@ -475,6 +476,7 @@ import {
   subagentTitle,
   type TranscriptEntry,
   transcriptEntryKey,
+  withCardsOffWindow,
   withLiveText,
   workflowCardsOf,
 } from './transcript-groups';
@@ -7397,6 +7399,14 @@ export function Chats({
     () => memberCallWaits(items, runState.calls),
     [items, runState.calls],
   );
+  const [answeredFromDock, setAnsweredFromDock] = useState<{
+    runId: string | null;
+    rows: readonly ChatItem[];
+  }>({ runId: null, rows: [] });
+  const answeredOffWindow =
+    answeredFromDock.runId === activeRunId
+      ? answeredFromDock.rows
+      : NO_OPEN_REQUESTS;
   const transcriptEntries = useMemo(
     () =>
       // Nothing over a thread whose first page has not landed: rows and live
@@ -7404,7 +7414,7 @@ export function Chats({
       threadOpening
         ? NO_ENTRIES
         : withLiveText(
-            durableEntries,
+            withCardsOffWindow(durableEntries, answeredOffWindow),
             liveText,
             workingAgents,
             activeRun?.id ?? null,
@@ -7416,6 +7426,7 @@ export function Chats({
     [
       threadOpening,
       durableEntries,
+      answeredOffWindow,
       liveText,
       workingAgents,
       activeRun?.id,
@@ -7448,12 +7459,7 @@ export function Chats({
     new Map(),
   );
   const questionPlacements = useMemo(() => {
-    const drawn = new Set<string>();
-    for (const entry of transcriptEntries) {
-      if (entry.type === 'item' && entry.item.kind === 'approval_request') {
-        drawn.add(entry.item.id);
-      }
-    }
+    const drawn = drawnRequestRowIds(transcriptEntries);
     const placed = placeOpenQuestions(
       questionPlacementsRef.current,
       openRequests.map((request) => request.id),
@@ -7487,6 +7493,33 @@ export function Chats({
     [openRequests, questionPlacements, touchDevice, managerChat],
   );
   const docked = pinnedRequests.length > 0;
+  // A card answered from the dock keeps a place in the feed even when its row
+  // is above the loaded page (`withCardsOffWindow`).
+  const pinnedBeforeRef = useRef<readonly ChatItem[]>(NO_OPEN_REQUESTS);
+  useEffect(() => {
+    const before = pinnedBeforeRef.current;
+    pinnedBeforeRef.current = pinnedRequests;
+    const answered = before.filter(
+      (request) =>
+        request.runId === activeRunId &&
+        !pinnedRequests.some((pinned) => pinned.id === request.id) &&
+        verdicts.has(payloadString(request.payload, 'id') ?? '') &&
+        !transcriptRows.some((row) => row.id === request.id),
+    );
+    if (answered.length === 0) {
+      return;
+    }
+    setAnsweredFromDock((held) => {
+      const kept = held.runId === activeRunId ? held.rows : NO_OPEN_REQUESTS;
+      return {
+        runId: activeRunId,
+        rows: [
+          ...kept,
+          ...answered.filter((row) => !kept.some((had) => had.id === row.id)),
+        ],
+      };
+    });
+  }, [pinnedRequests, verdicts, activeRunId, transcriptRows]);
   const dockedIds = useMemo(
     () => new Set(pinnedRequests.map((request) => request.id)),
     [pinnedRequests],

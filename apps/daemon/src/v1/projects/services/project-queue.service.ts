@@ -185,7 +185,8 @@ export class ProjectQueueService {
       if (run.status === 'completed') {
         finished.push(taskId);
       }
-      if (isTerminalRunStatus(run.status)) {
+      // An archived run holds no slot, whatever its status: archive settles a running one, and a pending one would hold its slot for good.
+      if (isTerminalRunStatus(run.status) || run.archivedAt !== null) {
         continue;
       }
       // The RUN's own kind, not the card's: the card may have been re-pointed

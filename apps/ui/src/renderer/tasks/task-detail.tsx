@@ -75,6 +75,7 @@ import { PanelSection, TaskPullRequests, TaskReport } from './task-report';
 import { taskStatusMeta } from './task-status';
 import { RUN_CONFIG_SOURCE_HINT, runConfigSource } from './task-target';
 import { useDescriptionPaste } from './use-description-paste';
+import { useTaskRunArchived } from './use-task-run-archived';
 
 /** Where the choice between the side panel and the popup is remembered. */
 const DIALOG_KEY = 'geniro:task-detail:dialog';
@@ -213,10 +214,22 @@ export function TaskDetail({
   configProfiles?: readonly ConfigProfile[];
   /** For storing a picture pasted into the description. */
   tasksApi?: DaemonApis['tasks'] | null;
-  /** For the run's own figures (worked time, spend), read only while the card has a run. */
-  chatsApi?: Pick<ChatsApi, 'readChatTotals'> | null;
-  /** The daemon's run announcements, which re-read those figures as a turn ends. */
-  runClient?: Pick<DaemonClient, 'onRunStatus'> | null;
+  /**
+   * The run's own figures (worked time, spend), and whether the run is still
+   * live: its archive state, and the restore of a shelved one.
+   */
+  chatsApi?: Pick<
+    ChatsApi,
+    'readChatTotals' | 'listChats' | 'unarchiveChat'
+  > | null;
+  /**
+   * The daemon's run announcements: they re-read those figures as a turn ends,
+   * and re-file the card's run when it is archived, restored or deleted.
+   */
+  runClient?: Pick<
+    DaemonClient,
+    'onRunStatus' | 'onRunsChanged' | 'onRunDeleted'
+  > | null;
   onSave: (patch: {
     title?: string;
     description?: string;
@@ -266,11 +279,25 @@ export function TaskDetail({
   });
   // A card is being WORKED when it holds a run and sits in the column that
   // says so. `runId` alone is its history — a reviewed task keeps the run that
-  // did the work and must still be startable again.
-  const running = task.runId !== null && task.status === 'in_progress';
-  const hasThread = task.runId !== null;
+  // did the work and must still be startable again. A run the archive shelved,
+  // or the daemon no longer has, is not being worked whatever the column says.
+  const archive = useTaskRunArchived(chatsApi, task.runId, runClient);
+  const running =
+    task.runId !== null &&
+    task.status === 'in_progress' &&
+    archive.state !== 'archived' &&
+    archive.state !== 'missing';
+  const hasThread = task.runId !== null && archive.state !== 'missing';
+  const shelved = archive.state === 'archived' && task.status === 'in_progress';
   const [tab, setTab] = useState<PanelTab>('task');
-  const totals = useChatTotals(chatsApi, task.runId, 0, runClient);
+  const [restoring, setRestoring] = useState(false);
+  const [restoreError, setRestoreError] = useState<string | null>(null);
+  const totals = useChatTotals(
+    chatsApi,
+    hasThread ? task.runId : null,
+    0,
+    runClient,
+  );
   const identifier = taskIdentifier(projectTaskKey, task.number);
   const paste = useDescriptionPaste({ taskId: task.id, tasksApi });
   /**
@@ -789,8 +816,59 @@ export function TaskDetail({
     />
   );
 
+  const restoreThread = async (): Promise<void> => {
+    if (chatsApi === null || task.runId === null) {
+      return;
+    }
+    setRestoring(true);
+    setRestoreError(null);
+    try {
+      archive.reflect(await chatsApi.unarchiveChat({ runId: task.runId }));
+    } catch (err: unknown) {
+      setRestoreError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setRestoring(false);
+    }
+  };
+  const shelvedNote = shelved ? (
+    <div
+      data-slot="task-thread-archived"
+      className="flex flex-col gap-[8px] rounded-card bg-card px-[12px] py-[9px] text-[12.5px]">
+      <p>{"This task's thread is archived."}</p>
+      <div className="flex flex-wrap gap-[8px]">
+        {onOpenThread === undefined ? null : (
+          <Button
+            variant="secondary"
+            size="sm"
+            onClick={() => {
+              onOpenThread(task.runId as string);
+            }}>
+            Open archived chat
+          </Button>
+        )}
+        <Button
+          variant="secondary"
+          size="sm"
+          busy={restoring}
+          onClick={() => {
+            void restoreThread();
+          }}>
+          Restore thread
+        </Button>
+      </div>
+      {restoreError === null ? null : (
+        <ErrorBanner
+          message={restoreError}
+          onDismiss={() => {
+            setRestoreError(null);
+          }}
+        />
+      )}
+    </div>
+  ) : null;
   const content = (
     <LocalImageLoaderContext.Provider value={loadImage}>
+      {shelvedNote}
       {tab === 'task' ? taskTab : resultTab}
     </LocalImageLoaderContext.Provider>
   );

@@ -262,7 +262,7 @@ export class CodeModeService {
       logged += line.length;
       logs.push(logged > logBudget ? '[logs truncated]' : line);
     };
-    const parentCallId = sink.openExecuteCall(context.caller);
+    const parentCallId = sink.openExecuteCall(context.caller, code);
     const innerStop = new AbortController();
     let roots: Promise<string[]> | null = null;
     const script: ScriptCall = {

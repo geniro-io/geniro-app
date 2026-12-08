@@ -188,6 +188,15 @@ describe('execute — a script of Geniro calls', () => {
 });
 
 describe('execute — the sandbox', () => {
+  it('asks for the execute call that sent this script’s own code', async () => {
+    const { server, codeMode } = build();
+    const { openExecuteCall } = lendSink(codeMode);
+
+    await executeCall(server, 'return 2;');
+
+    expect(openExecuteCall).toHaveBeenCalledWith(expect.any(String), 'return 2;');
+  });
+
   it('gives a script no fetch, require or process', async () => {
     const { server, codeMode } = build();
     lendSink(codeMode);

@@ -16032,11 +16032,11 @@ describe('TeamExecutorService — code-mode sinks', () => {
     const turn = ctx.claude.starts[0]!;
     const sink = ctx.codeModeSinks.sinkFor(run.id, 'a')!;
     const execute = `mcp__${hostMcpServerName(run.id)}__execute`;
-    expect(sink.openExecuteCall('a')).toBeNull();
+    expect(sink.openExecuteCall('a', 'return 1;')).toBeNull();
 
     turn.emit({ type: 'tool_call', id: 'tu-x', name: execute, input: {} });
     await drain();
-    expect(sink.openExecuteCall('a')).toBe('tu-x');
+    expect(sink.openExecuteCall('a', 'return 1;')).toBe('tu-x');
 
     turn.emit({
       type: 'tool_result',
@@ -16046,7 +16046,7 @@ describe('TeamExecutorService — code-mode sinks', () => {
       isError: false,
     });
     await drain();
-    expect(sink.openExecuteCall('a')).toBeNull();
+    expect(sink.openExecuteCall('a', 'return 1;')).toBeNull();
     completeTurn(turn, 'done');
     await drain();
   });

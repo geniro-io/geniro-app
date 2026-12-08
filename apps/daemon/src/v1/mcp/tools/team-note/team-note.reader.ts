@@ -14,7 +14,13 @@ import {
 import type { HostSinkUnavailable } from '../../../agents/services/host-sink.broker';
 import { readToolArgs } from '../tool-args';
 
-export const TEAM_NOTE_SYNONYMS: ArgSynonyms = { message: 'text' };
+export const TEAM_NOTE_SYNONYMS: ArgSynonyms = {
+  message: 'text',
+  body: 'text',
+  note: 'text',
+  heading: 'title',
+  type: 'kind',
+};
 
 /** What a first call puts in `action` when it means "write this note". */
 export const TEAM_NOTE_WRITE_ACTIONS = [
@@ -63,7 +69,9 @@ export function readTeamNote(
 }
 
 function readNoteArgs(args: Record<string, unknown>) {
-  const renamed = applyArgSynonyms(args, TEAM_NOTE_SYNONYMS);
+  const renamed = applyArgSynonyms(args, TEAM_NOTE_SYNONYMS, {
+    canonicalWins: true,
+  });
   if (!renamed.ok) {
     return renamed;
   }

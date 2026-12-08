@@ -808,6 +808,59 @@ describe('status', () => {
     expect(statusTrigger(detail()).disabled).toBe(true);
   });
 
+  it('changes the status from the phone page, under the number, through a sheet that marks the current column', () => {
+    const real = window.matchMedia;
+    window.matchMedia = ((query: string) => ({
+      matches: query.includes('max-width'),
+      media: query,
+      addEventListener: () => undefined,
+      removeEventListener: () => undefined,
+    })) as unknown as typeof window.matchMedia;
+    const onMove = vi.fn();
+    try {
+      const el = withMove(onMove, { status: 'todo' as TaskDto['status'] });
+      const trigger = el.querySelector<HTMLButtonElement>(
+        '[data-slot="side-sheet-phone-sub"] [data-menu-trigger][aria-label="Status"]',
+      );
+      expect(trigger).not.toBeNull();
+      expect(el.querySelectorAll('[aria-label="Status"]')).toHaveLength(1);
+
+      act(() => {
+        trigger!.click();
+      });
+      const options = [...document.body.querySelectorAll('[role="option"]')];
+      expect(
+        options
+          .find((node) => node.textContent === 'To do')
+          ?.getAttribute('aria-selected'),
+      ).toBe('true');
+      act(() => {
+        (
+          options.find((node) => node.textContent === 'Done') as HTMLElement
+        ).click();
+      });
+
+      expect(onMove).toHaveBeenCalledTimes(1);
+      expect(onMove).toHaveBeenCalledWith('done');
+    } finally {
+      window.matchMedia = real;
+    }
+  });
+
+  it('draws the status picker once, in the header beside the panel, and only as a word in the phone bar', () => {
+    const el = withMove(vi.fn(), { status: 'todo' as TaskDto['status'] });
+
+    expect(el.querySelectorAll('[aria-label="Status"]')).toHaveLength(1);
+    expect(
+      el.querySelector(
+        '[data-slot="side-sheet-phone-sub"] [aria-label="Status"]',
+      ),
+    ).toBeNull();
+    expect(
+      el.querySelector('[data-slot="side-sheet-phone-sub"]')?.textContent,
+    ).toBe('To do');
+  });
+
   describe('the Agent row', () => {
     const agentTrigger = (el: HTMLElement): HTMLButtonElement =>
       el.querySelector<HTMLButtonElement>(

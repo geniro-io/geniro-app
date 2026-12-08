@@ -401,6 +401,9 @@ export function TaskDetail({
     </>
   );
 
+  const statusPicker = (
+    <TaskStatusPicker value={task.status} onChange={onMove} />
+  );
   const topBar = (
     <>
       {identifier === null ? null : (
@@ -408,7 +411,7 @@ export function TaskDetail({
           {identifier}
         </span>
       )}
-      <TaskStatusPicker value={task.status} onChange={onMove} />
+      {phone ? null : statusPicker}
     </>
   );
 
@@ -956,7 +959,10 @@ export function TaskDetail({
             </div>
           )
         }
-        phoneBar={{ title: identifier ?? task.title, sub: statusLabel }}>
+        phoneBar={{
+          title: identifier ?? task.title,
+          sub: phone ? statusPicker : statusLabel,
+        }}>
         {content}
       </SideSheet>
       {deleteConfirm}

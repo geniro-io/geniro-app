@@ -46,7 +46,10 @@ import { ErrorBanner } from '../components/error-banner';
 import { LeadTag } from '../components/lead-mark';
 import type { McpConfigActions } from '../components/mcp-add-dialog';
 import { McpDialogButton } from '../components/mcp-dialog-button';
-import type { MemberRegistryGroup } from '../components/mcp-section';
+import {
+  type MemberRegistryGroup,
+  memberServers,
+} from '../components/mcp-section';
 import { avatarToneOf, MemberAvatar } from '../components/member-avatar';
 import { ModelPrice } from '../components/model-price';
 import { PanelActionRow } from '../components/panel-link-row';
@@ -2463,10 +2466,15 @@ export function AgentsTab({
               configDir: soloMember.configDir,
             }),
           ),
+          registry: mcpRegistryFor?.({
+            agent: soloMember.agent,
+            configDir: soloMember.configDir,
+          }),
         };
-  const mcpOff =
-    soloMcp?.listing?.servers.filter((server) => server.disabled).length ?? 0;
-  const mcpOn = (soloMcp?.listing?.servers.length ?? 0) - mcpOff;
+  const soloServers =
+    soloMcp === null ? null : memberServers(soloMcp.listing, soloMcp.registry);
+  const mcpOff = soloServers?.filter((server) => !server.on).length ?? 0;
+  const mcpOn = (soloServers?.length ?? 0) - mcpOff;
   return (
     <div data-slot="agents-tab" className="flex min-h-0 flex-1 flex-col">
       {mcpToggleError !== null && onDismissMcpToggleError ? (
@@ -3063,7 +3071,7 @@ export function AgentsTab({
           <InspectorSection
             label="MCP servers"
             count={
-              soloMcp.listing === undefined
+              soloServers === null
                 ? undefined
                 : mcpOff === 0
                   ? `${mcpOn} on`
@@ -3091,15 +3099,20 @@ export function AgentsTab({
                 Manage
               </button>
             }>
-            {soloMcp.listing === undefined ||
-            soloMcp.listing.servers.length === 0 ? null : (
+            {soloServers === null || soloServers.length === 0 ? null : (
               <InspectorList label="MCP servers">
-                {soloMcp.listing.servers.map((server) => (
+                {soloServers.map((server) => (
                   <InspectorRow
-                    key={server.name}
+                    key={`${server.source}:${server.name}`}
                     icon={Plug}
                     mono
-                    trailing={mcpStatusWord(server)}>
+                    trailing={
+                      server.source === 'cli'
+                        ? mcpStatusWord(server.server)
+                        : server.on
+                          ? 'on'
+                          : 'off'
+                    }>
                     {server.name}
                   </InspectorRow>
                 ))}

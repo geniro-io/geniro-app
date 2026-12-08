@@ -80,6 +80,46 @@ export interface MemberRegistryGroup {
 /** The name the gateway gives a Geniro server on a CLI's list (`.claude/rules/mcp-registry.md` → The gateway). */
 export const GATEWAY_SERVER_PREFIX = 'geniro_';
 
+/** One server a member gets: the CLI's own, or Geniro's under its own name. */
+export type MemberServer =
+  | { source: 'cli'; name: string; on: boolean; server: AgentMcpServer }
+  | { source: 'geniro'; name: string; on: boolean };
+
+/**
+ * Every server a member gets — the CLI's own and Geniro's, each once, a Geniro
+ * server switched as the member's registry group says — or null while neither
+ * list has been read.
+ */
+export function memberServers(
+  listing: AgentMcpListing | undefined,
+  registry: Pick<MemberRegistryGroup, 'servers' | 'disabled'> | undefined,
+): MemberServer[] | null {
+  if (listing === undefined && registry === undefined) {
+    return null;
+  }
+  const cli: MemberServer[] = [];
+  const geniro = new Map<string, MemberServer>();
+  for (const server of listing?.servers ?? []) {
+    const on = !server.disabled && server.status !== 'disabled';
+    if (server.name.startsWith(GATEWAY_SERVER_PREFIX)) {
+      const name = server.name.slice(GATEWAY_SERVER_PREFIX.length);
+      geniro.set(name, { source: 'geniro', name, on });
+    } else {
+      cli.push({ source: 'cli', name: server.name, on, server });
+    }
+  }
+  for (const server of registry?.servers ?? []) {
+    geniro.set(server.name, {
+      source: 'geniro',
+      name: server.name,
+      on:
+        server.status !== 'disabled' &&
+        !(registry?.disabled ?? []).includes(server.id),
+    });
+  }
+  return [...cli, ...geniro.values()];
+}
+
 /** A server still connecting this long after the list showed it reads as slow to answer. */
 export const SLOW_TO_ANSWER_MS = 15_000;
 

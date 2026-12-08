@@ -123,6 +123,7 @@ import {
 import { TeamProposalBroker } from '../../agents/services/team-proposal.broker';
 import type { ThreadReaderService } from '../../agents/services/thread-reader.service';
 import { UserQuestionBroker } from '../../agents/services/user-question.broker';
+import { A2UI_BASIC_CATALOG_SCHEMA } from '../../agents/utils/a2ui/schemas/basic-catalog.schema';
 import {
   GENIRO_UI_PREAMBLE,
   GENIRO_UI_PREAMBLE_CODE_MODE,
@@ -204,6 +205,7 @@ import { MoveStageTool } from '../tools/move-stage/move-stage.tool';
 import { proposePlanInstructions } from '../tools/propose-plan/propose-plan.instructions';
 import { showArtifactInstructions } from '../tools/show-artifact/show-artifact.instructions';
 import { ShowArtifactTool } from '../tools/show-artifact/show-artifact.tool';
+import { showUiInstructions } from '../tools/show-ui/show-ui.instructions';
 import { ShowUiTool } from '../tools/show-ui/show-ui.tool';
 import { McpServerService } from './mcp-server.service';
 import type {
@@ -8638,5 +8640,25 @@ describe('McpServerService — usage signals', () => {
       ['memory_read', 'refused'],
       ['memory_search', 'failed'],
     ]);
+  });
+});
+
+describe('show_ui description', () => {
+  it('names every field of its own a DateTimeInput takes, its label, min and max included', () => {
+    const components = A2UI_BASIC_CATALOG_SCHEMA.components as Record<
+      string,
+      { allOf: { properties?: Record<string, unknown> }[] }
+    >;
+    const fields = components
+      .DateTimeInput!.allOf.flatMap((part) =>
+        Object.keys(part.properties ?? {}),
+      )
+      .filter((field) => field !== 'component' && field !== 'weight');
+    const entry = /DateTimeInput \(([^)]*)\)/.exec(showUiInstructions())?.[1];
+
+    expect(fields).toEqual(expect.arrayContaining(['label', 'min', 'max']));
+    for (const field of fields) {
+      expect(entry).toMatch(new RegExp(`\\b${field}\\b`));
+    }
   });
 });

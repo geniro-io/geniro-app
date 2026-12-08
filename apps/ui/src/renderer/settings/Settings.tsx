@@ -75,6 +75,7 @@ import { Select, type SelectGroup } from '../components/ui/select';
 import { Stepper } from '../components/ui/stepper';
 import { Switch } from '../components/ui/switch';
 import { Tag } from '../components/ui/tag';
+import { TitleLine } from '../components/ui/title-line';
 import { cn } from '../components/ui/utils';
 import { useDebouncedPersist } from '../components/use-debounced-persist';
 import { useLatestCallback } from '../components/use-latest-callback';
@@ -1445,24 +1446,28 @@ export function Settings({
               saveState={headerSaveState}
             />
           </div>
-          <header className="hidden h-[52px] shrink-0 items-center gap-[6px] px-[10px] max-sm:flex">
-            <button
-              type="button"
-              title="Back to Settings"
-              aria-label="Back to Settings"
-              onClick={() => onSectionOpenChange?.(false)}
-              className="flex size-[32px] items-center justify-center rounded-control text-foreground transition-colors duration-fast ease-standard hover:bg-accent focus-outline">
-              <ChevronLeft aria-hidden="true" className="size-[20px]" />
-            </button>
+          <header
+            data-slot="settings-phone-header"
+            className="hidden h-[52px] shrink-0 items-start gap-[6px] px-[10px] pt-[7px] max-sm:flex">
+            <TitleLine>
+              <button
+                type="button"
+                title="Back to Settings"
+                aria-label="Back to Settings"
+                onClick={() => onSectionOpenChange?.(false)}
+                className="flex size-[32px] items-center justify-center rounded-control text-foreground transition-colors duration-fast ease-standard hover:bg-accent focus-outline">
+                <ChevronLeft aria-hidden="true" className="size-[20px]" />
+              </button>
+            </TitleLine>
             <div className="flex min-w-0 flex-col">
-              <h1 className="truncate text-[17px] leading-[1.25] font-semibold text-foreground">
+              <h1 className="truncate text-[17px] leading-[22px] font-semibold text-foreground">
                 {SECTION_LABEL[section]}
               </h1>
               <span className="text-[12px] leading-[1.3] text-hint">
                 Settings
               </span>
             </div>
-            <div className="ml-auto flex shrink-0">{headerSaveState}</div>
+            <TitleLine className="ml-auto">{headerSaveState}</TitleLine>
           </header>
           <div ref={scrollRef} className={PAGE_BODY_SCROLL}>
             <div

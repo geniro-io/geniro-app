@@ -2889,7 +2889,7 @@ export class ItemDao extends BaseDao<Item> {
      * caller's to avoid: it would match nothing.
      */
     memberIds?: readonly string[],
-  ): Promise<Pick<Item, 'id'> | null> {
+  ): Promise<Pick<Item, 'id' | 'seq'> | null> {
     const [row] = await this.getRepo(txEm).find(
       {
         runId,
@@ -2902,9 +2902,9 @@ export class ItemDao extends BaseDao<Item> {
       {
         orderBy: { seq: 'desc' },
         limit: 1,
-        // The id alone: `payload` is the TEXT column, and a card row can be
-        // many KB read for a value no caller looks at.
-        fields: ['id'],
+        // Never `payload`: it is the TEXT column, and a card row can be many
+        // KB read for a value no caller looks at.
+        fields: ['id', 'seq'],
         disableIdentityMap: true,
       },
     );

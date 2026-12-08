@@ -380,7 +380,9 @@ export class StageService implements OnModuleInit, OnModuleDestroy {
 
   async notesOf(
     runId: string,
-  ): Promise<{ action: 'nudge' | 'stalled'; stageId: string; rev: number }[]> {
+  ): Promise<
+    { action: 'nudge' | 'stalled'; stageId: string; rev: number; seq: number }[]
+  > {
     const rows = await this.itemDao.stageChangeRows(runId, this.em.fork());
     return rows.flatMap((row) => {
       const payload = readPayload(row.payload);
@@ -391,10 +393,27 @@ export class StageService implements OnModuleInit, OnModuleDestroy {
               action: payload.action,
               stageId: payload.stageId,
               rev: payload.rev,
+              seq: row.seq,
             },
           ]
         : [];
     });
+  }
+
+  /** Whether the member wrote a message of its own after `seq`. */
+  async spokeSince(
+    runId: string,
+    memberId: string,
+    seq: number,
+  ): Promise<boolean> {
+    const row = await this.itemDao.latestOfKind(
+      runId,
+      'message',
+      undefined,
+      this.em.fork(),
+      [memberId],
+    );
+    return row !== null && row.seq > seq;
   }
 
   private async teamOf(run: Run, em: EntityManager): Promise<Team | null> {

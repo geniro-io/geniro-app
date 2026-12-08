@@ -61,6 +61,7 @@ function setUp(options: {
   notes?: Note[];
   noteRefused?: boolean;
   noLead?: boolean;
+  leadSpoke?: boolean;
 }): {
   service: StageWakeService;
   published: HostWake[];
@@ -72,7 +73,9 @@ function setUp(options: {
   setCachedRev: (rev: number) => void;
   bumpGeneration: () => void;
   moved: ((runId: string, moved: StageMoved) => void)[];
+  spokeAsked: { memberId: string; seq: number }[];
 } {
+  const spokeAsked: { memberId: string; seq: number }[] = [];
   const moved: ((runId: string, moved: StageMoved) => void)[] = [];
   let cachedRev = (options.progress ?? PROGRESS).rev;
   let generation = 0;
@@ -104,7 +107,12 @@ function setUp(options: {
     }),
     generation: () => generation,
     isWaiting: async () => options.waiting === true,
-    notesOf: async () => [...notes],
+    notesOf: async () =>
+      notes.map((note, index) => ({ ...note, seq: 10 * (index + 1) })),
+    spokeSince: async (_runId: string, memberId: string, seq: number) => {
+      spokeAsked.push({ memberId, seq });
+      return options.leadSpoke === true;
+    },
     onMoved: (listener: (runId: string, moved: StageMoved) => void) => {
       moved.push(listener);
       return () => undefined;
@@ -154,6 +162,7 @@ function setUp(options: {
       generation += 1;
     },
     moved,
+    spokeAsked,
   };
 }
 
@@ -281,13 +290,27 @@ describe('StageWakeService.nudgeIfStalled', () => {
         runId: 'run-1',
         status: null,
         notify:
-          'Stage Build is still open after a nudge, and the agents have stopped.',
+          'Stage Build is still open: the lead was reminded and stopped without moving it or saying what blocks it. Move the stage yourself, or write to the lead.',
       },
     ]);
+    expect(h.spokeAsked).toEqual([{ memberId: 'lead', seq: 10 }]);
 
     await h.service.nudgeIfStalled('run-1');
     expect(h.notes).toHaveLength(2);
     expect(h.notified).toHaveLength(1);
+  });
+
+  it('writes nothing red when the lead answered the nudge — it said what blocks the stage, so the run waits on the user', async () => {
+    const h = setUp({
+      canWake: true,
+      leadSpoke: true,
+      notes: [{ action: 'nudge', stageId: 'build', rev: 3 }],
+    });
+    await h.service.nudgeIfStalled('run-1');
+    expect(h.spokeAsked).toEqual([{ memberId: 'lead', seq: 10 }]);
+    expect(h.notes.map((n) => n.action)).toEqual(['nudge']);
+    expect(h.notified).toEqual([]);
+    expect(h.published).toEqual([]);
   });
 
   it('drops a held nudge once a move changed the revision, so the lead never reads it beside the move that answered it', async () => {
@@ -337,7 +360,8 @@ describe('StageWakeService.nudgeIfStalled', () => {
       {
         runId: 'run-1',
         status: null,
-        notify: 'Stage Build is still open, and the agents have stopped.',
+        notify:
+          'Stage Build is still open and no agent is working on it. Move the stage yourself, or write to the team.',
       },
     ]);
     await h.service.nudgeIfStalled('run-1');

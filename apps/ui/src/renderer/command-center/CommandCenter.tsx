@@ -126,7 +126,6 @@ import type { GraphFocus } from './graph-view';
 import { InboxToggle } from './inbox-toggle';
 import { ManagerDock } from './manager-dock';
 import { ManagerStart } from './manager-start';
-import { ManagerStateChip } from './manager-state-chip';
 import { useNodePositions } from './node-positions';
 import { type CardBand, useOpenCards } from './open-cards';
 import { projectColorsOf } from './project-colors';
@@ -1408,15 +1407,6 @@ export function CommandCenter({
                           />
                           Manager
                         </span>
-                      }
-                      titleAside={
-                        managerRunId === null ? null : (
-                          <ManagerStateChip
-                            state={
-                              manager?.working === true ? 'working' : 'idle'
-                            }
-                          />
-                        )
                       }
                       actions={narrow ? needsToggle : null}
                       open={chatOpen}

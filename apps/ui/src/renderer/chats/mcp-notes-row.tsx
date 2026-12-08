@@ -1,21 +1,15 @@
 import { TriangleAlert } from 'lucide-react';
 
+import { Row } from '../components/ui/row';
 import { ChatLink } from './browser/chat-link';
-
-/** Whether a system row is the note a turn writes when a Geniro MCP server could not take part in it. */
-export function isMcpNotesRow(payload: unknown): boolean {
-  if (payload === null || typeof payload !== 'object') {
-    return false;
-  }
-  const notes = (payload as Record<string, unknown>).mcpNotes;
-  return Array.isArray(notes) && notes.length > 0;
-}
 
 /**
  * The daemon's line about the Geniro MCP servers left out of a turn, or kept
- * beside the CLI's own copy, with the way to their setting. The link takes a
- * line of its own at the start: the jump-to-latest control is centred over the
- * transcript's bottom edge and would cover a link at the end of the sentence.
+ * beside the CLI's own copy, as a compact service row with the way to their
+ * setting. The text wraps: a row names every server with its reason. The link
+ * takes a line of its own under the text: the jump-to-latest control is centred
+ * over the transcript's bottom edge and would cover a link at the end of the
+ * sentence.
  */
 export function McpNotesRow({
   message,
@@ -23,21 +17,20 @@ export function McpNotesRow({
   message: string;
 }): React.JSX.Element {
   return (
-    <div
+    <Row
       data-slot="mcp-notes-row"
-      className="flex flex-col items-start gap-0.5 rounded-lg border border-warning/30 bg-warning/10 px-2.5 py-1.5 text-[12px] leading-[18px] text-warning">
-      <p className="m-0">
-        <TriangleAlert
-          aria-hidden="true"
-          className="mr-1 inline size-[12px] align-[-1px]"
-        />
+      className="min-h-[24px] items-start text-[12.5px] leading-[18px] text-muted-foreground">
+      <span className="flex h-[18px] shrink-0 items-center text-hint [&_svg]:size-[14px]">
+        <TriangleAlert aria-hidden="true" className="text-warning" />
+      </span>
+      <span className="min-w-0 flex-1 break-words">
         {message}
-      </p>
-      <ChatLink
-        href="#/settings/mcp"
-        className="whitespace-nowrap text-primary underline underline-offset-2">
-        Open MCP servers
-      </ChatLink>
-    </div>
+        <ChatLink
+          href="#/settings/mcp"
+          className="block w-fit whitespace-nowrap text-primary underline underline-offset-2">
+          Open MCP servers
+        </ChatLink>
+      </span>
+    </Row>
   );
 }

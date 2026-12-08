@@ -67,6 +67,7 @@ import {
   subagentIdOf,
   subagentRef,
 } from './subagent-payload';
+import { isMcpNotesRow } from './system-payload';
 import type { AgentTaskRow, TaskAnnouncement } from './task-payload';
 import {
   combineTaskLists,
@@ -1238,7 +1239,9 @@ function ownerOf(entry: TranscriptEntry): EntryOwner | typeof NO_OWNER {
   if (
     item.kind === 'reasoning' ||
     item.kind === 'error' ||
-    (item.kind === 'system' && !isPoolHandOff(item))
+    (item.kind === 'system' &&
+      !isPoolHandOff(item) &&
+      !isMcpNotesRow(item.payload))
   ) {
     return { memberId: item.memberId, subagentId: subagentIdOf(item) };
   }

@@ -9,6 +9,7 @@ import { formatClockTime } from './relative-time';
 import { SenderRow } from './sender-row';
 import { SubagentBlock } from './subagent-block';
 import { NestedThreadContext } from './subagent-context';
+import { isMcpNotesRow } from './system-payload';
 import { ToolGroup } from './tool-group';
 import {
   type CallBlockEntry,
@@ -172,8 +173,11 @@ export const TranscriptEntryView = memo(function TranscriptEntryView({
     (entry.type === 'turn-block' ||
       (entry.type === 'item' && entry.item.kind !== 'call_question'));
   // A member's move to another pool member names the member in its own words,
-  // so it is a note in the flow, never a sender frame around one line.
-  const memberNote = entry.type === 'item' && isPoolHandOff(entry.item);
+  // so it is a note in the flow, never a sender frame around one line. A
+  // Geniro server's note is one too: it names its server in its own words.
+  const memberNote =
+    entry.type === 'item' &&
+    (isPoolHandOff(entry.item) || isMcpNotesRow(entry.item.payload));
   const solo =
     soloAgent ||
     nested ||

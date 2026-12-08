@@ -1009,6 +1009,10 @@ export function useBoard(
   /**
    * Press Run: main makes the card's worktree and starts its agent there
    * (`GeniroApi.startTaskRun`), then the card is read back to show its run.
+   *
+   * The card moves to In progress the moment Run is pressed, laid over every
+   * row the board receives like an edit in flight, and is taken back out if
+   * the start is refused — making the worktree takes seconds.
    */
   const runTask = useLatestCallback(
     async (taskId: string, prompt = ''): Promise<boolean> => {
@@ -1017,6 +1021,32 @@ export function useBoard(
         return false;
       }
       setStartingTaskId(taskId);
+      lastEditId.current += 1;
+      const id = lastEditId.current;
+      const moved: UpdateTaskDto = { status: 'in_progress' };
+      const inFlight = editsInFlight.current;
+      inFlight.set(taskId, [...(inFlight.get(taskId) ?? []), { id, dto: moved }]);
+      const settle = (): void => {
+        const left = (inFlight.get(taskId) ?? []).filter(
+          (edit) => edit.id !== id,
+        );
+        if (left.length === 0) {
+          inFlight.delete(taskId);
+        } else {
+          inFlight.set(taskId, left);
+        }
+      };
+      const takeBack = (): void => {
+        settle();
+        setTasks((current) =>
+          current.map((row) =>
+            row.id === taskId ? withoutEdit(row, moved, task) : row,
+          ),
+        );
+      };
+      setTasks((current) =>
+        current.map((row) => (row.id === taskId ? withEdit(row, moved) : row)),
+      );
       try {
         const result = await window.geniro.startTaskRun({
           taskId,
@@ -1024,19 +1054,24 @@ export function useBoard(
           ...(prompt.trim() === '' ? {} : { prompt: prompt.trim() }),
         });
         if (!result.ok) {
+          takeBack();
           setError(result.error);
           return false;
         }
         const started = await apis.tasks.readTask({ taskId }).catch(() => null);
+        settle();
         if (started === null) {
           reload();
           return true;
         }
         setTasks((current) =>
-          current.map((row) => (row.id === taskId ? started : row)),
+          current.map((row) =>
+            row.id === taskId ? withEditsInFlight(started, inFlight) : row,
+          ),
         );
         return true;
       } catch (err: unknown) {
+        takeBack();
         setError(describeDaemonError(err));
         return false;
       } finally {

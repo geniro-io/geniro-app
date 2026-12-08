@@ -1619,6 +1619,29 @@ describe('ChatListItem — the state glyph stays in the slot; an unread row wear
   });
 });
 
+describe('ChatListItem — a finish that waits on the user’s decision', () => {
+  it('draws the flag, never the question glyph, keeps its unread dot and its bar', async () => {
+    const container = await mount(
+      <ChatListItem
+        {...props({ status: 'completed', deciding: true, unseen: true })}
+      />,
+    );
+    const slot = container.querySelector('[data-slot="chat-row-glyph"]')!;
+
+    expect(slot.querySelector('[data-status="deciding"]')).not.toBeNull();
+    expect(
+      slot.querySelector(
+        `[aria-label="${RUN_STATUS_META['needs-input'].label}"]`,
+      ),
+    ).toBeNull();
+    expect(slot.querySelector('[data-slot="unseen-dot"]')).not.toBeNull();
+    expect(
+      container.querySelector('[data-slot="attention-bar"]'),
+    ).not.toBeNull();
+    expect(container.textContent).toContain('needs your decision');
+  });
+});
+
 describe('ChatListItem — the attention bar marks a row that needs the user', () => {
   it('draws the bar on a row the user owes something to', async () => {
     const container = await mount(

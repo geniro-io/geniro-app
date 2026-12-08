@@ -16,3 +16,4 @@
 - A published page's card in the chat keeps even room on every side, with Open, download, link and its menu together in one place
 - A page an agent publishes stays readable in the dark theme: a page that brings its own colours is drawn on the background they need
 - A question a script stopped waiting on, once answered, shows as one short Geniro note — never as your message, in older chats too — and the script no longer says it is waiting
+- A finished thread that leaves you something to decide shows a flag and “needs your decision” in the Chats list and its header, instead of a question nobody asked, and the thread shows what to decide above the message box with Dismiss

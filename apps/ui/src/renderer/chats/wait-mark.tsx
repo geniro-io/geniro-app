@@ -1,3 +1,5 @@
+import { Flag } from 'lucide-react';
+
 import { cn } from '../components/ui/utils';
 import { RunStatusIcon, type RunStatusKind } from './run-status';
 import type { WaitState } from './waiting';
@@ -19,6 +21,21 @@ export const WAIT_META: Record<
   working: { status: 'held', label: 'working' },
 };
 
+/** A finish that asks the user to decide something: the Inbox's own flag, never a question glyph, since nothing in the thread waits on an answer. */
+export function DecisionGlyph({
+  className,
+}: {
+  className?: string;
+}): React.JSX.Element {
+  return (
+    <Flag
+      aria-hidden="true"
+      data-status="deciding"
+      className={cn('size-3 shrink-0 text-attention', className)}
+    />
+  );
+}
+
 export function WaitMark({
   state,
   className,
@@ -33,7 +50,11 @@ export function WaitMark({
       data-wait-state={state}
       title={label}
       className={cn('flex shrink-0 items-center', className)}>
-      <RunStatusIcon status={status} />
+      {state === 'deciding' ? (
+        <DecisionGlyph />
+      ) : (
+        <RunStatusIcon status={status} />
+      )}
       <span className="sr-only">{label}</span>
     </span>
   );

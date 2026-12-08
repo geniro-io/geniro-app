@@ -55,7 +55,7 @@ import {
   threadAgentLabel,
 } from './thread-row-parts';
 import { LESSONS_BUTTON, type ThreadLessonsMark } from './use-thread-lessons';
-import { WAIT_META } from './wait-mark';
+import { DecisionGlyph, WAIT_META } from './wait-mark';
 
 /** Menu values for the colour rows — prefixed so they cannot collide with an action. */
 const COLOR_ROW_PREFIX = 'color:';
@@ -715,10 +715,17 @@ export const ChatListItem = memo(function ChatListItem({
           className="relative flex w-[14px] shrink-0 items-center justify-center">
           {naming && !unseen ? (
             <Sparkles aria-hidden="true" className="size-[12px] text-hint" />
+          ) : deciding ? (
+            <span
+              role="img"
+              aria-label={WAIT_META.deciding.label}
+              title={WAIT_META.deciding.label}>
+              <DecisionGlyph className="size-[12px]" />
+            </span>
           ) : (
             <RunStatusGlyph status={status} />
           )}
-          {unseen && status !== 'needs-input' ? (
+          {unseen && (status !== 'needs-input' || deciding) ? (
             <UnseenDot className="absolute -top-[3px] -right-[3px]" />
           ) : null}
         </span>

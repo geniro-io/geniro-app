@@ -245,6 +245,7 @@ import {
   conversationWorkOf,
 } from './conversation-work';
 import type { ConversationWorkSource } from './conversation-work-chips';
+import { DecisionStrip } from './decision-strip';
 import { anySubagentRunning, useDurableTranscript } from './durable-transcript';
 import { FastActionBar } from './fast-action-bar';
 import { FastActionsButton } from './fast-actions-button';
@@ -1039,6 +1040,7 @@ export function Chats({
   onJumpToWaiting,
   heldRunIds = NO_HELD_RUNS,
   boardWaits,
+  onDismissDecision,
   phoneHomeSignal = 0,
   chatSearchSignal = 0,
   listRefreshSignal = 0,
@@ -1167,6 +1169,8 @@ export function Chats({
    * until it arrives, so the shell's counts never show a number short of it.
    */
   boardWaits?: ReadonlyMap<string, BoardWait> | null;
+  /** Sets aside a finished thread's decision as the Inbox's Dismiss does; absent where nothing can. */
+  onDismissDecision?: (runId: string) => void;
   /**
    * Bumped by the shell when the Chats tab is pressed while it is on show —
    * the phone's way back from a detail page to the chat list.
@@ -12084,6 +12088,7 @@ export function Chats({
                             monitorsOpen={activeRun.monitorsOpen}
                             activity={activeActivity}
                             archived={activeRunArchived}
+                            deciding={decidingRuns.has(activeRun.id)}
                             onUnarchive={() =>
                               handleUnarchiveOpenRun(activeRun.id)
                             }
@@ -12557,6 +12562,19 @@ export function Chats({
                         <div
                           style={DOCK_COLUMN_GUTTER}
                           className="flex flex-col gap-2 py-3">
+                          {activeRun !== null &&
+                          !activeRunArchived &&
+                          decidingRuns.has(activeRun.id) &&
+                          (activeRun.outcome?.needsYou?.trim() ?? '') !== '' ? (
+                            <DecisionStrip
+                              needsYou={activeRun.outcome?.needsYou ?? ''}
+                              onDismiss={
+                                onDismissDecision === undefined
+                                  ? undefined
+                                  : () => onDismissDecision(activeRun.id)
+                              }
+                            />
+                          ) : null}
                           <WaitingMessagesStrip
                             messages={waitingMessages.messages}
                             onDeliver={waitingMessages.deliver}

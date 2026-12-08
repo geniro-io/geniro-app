@@ -840,6 +840,23 @@ describe('ChatHeader — how long this thread WORKED', () => {
     );
   });
 
+  it('says a finish that asks the user to decide something, with the flag, not Done', () => {
+    const el = render(
+      <ChatHeader {...baseProps} status="completed" deciding />,
+    );
+    const state = el.querySelector('[data-slot="thread-status"]')!;
+
+    expect(state.textContent).toContain('Needs your decision');
+    expect(state.textContent).not.toContain('Done');
+
+    const working = render(
+      <ChatHeader {...baseProps} status="running" deciding />,
+    );
+    expect(
+      working.querySelector('[data-slot="thread-status"]')!.textContent,
+    ).not.toContain('Needs your decision');
+  });
+
   it('leaves the status pill without the whole-thread title while not Done', () => {
     const el = render(
       <ChatHeader

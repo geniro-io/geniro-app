@@ -10,6 +10,7 @@ import {
   Ellipsis,
   FileDiff,
   FileWarning,
+  Flag,
   FolderGit2,
   FolderOpen,
   GitBranch,
@@ -60,6 +61,7 @@ import { folderName } from './directory-select';
 import { formatRelativeTime } from './relative-time';
 import { accountConfigDir } from './run-profile';
 import {
+  isWorkingRunStatus,
   type RowAwaiting,
   RUN_STATUS_META,
   type RunStatusKind,
@@ -280,6 +282,7 @@ function pillReadingOf({
   status,
   awaiting,
   archived,
+  deciding,
   commands,
   monitors,
   activity,
@@ -287,6 +290,7 @@ function pillReadingOf({
   status: RunStatusKind;
   awaiting: RowAwaiting | null;
   archived: boolean;
+  deciding: boolean;
   commands: number;
   monitors: number;
   activity: string | null;
@@ -299,6 +303,16 @@ function pillReadingOf({
       spin: false,
       ground: 'none',
       settled: false,
+    };
+  }
+  if (deciding && status !== 'needs-input' && !isWorkingRunStatus(status)) {
+    return {
+      label: 'Needs your decision',
+      icon: Flag,
+      glyphClass: 'text-attention',
+      spin: false,
+      ground: 'attention',
+      settled: true,
     };
   }
   const label = threadStatusPhrase({
@@ -850,6 +864,7 @@ export function ChatHeader({
   monitorsOpen = 0,
   activity = null,
   archived = false,
+  deciding = false,
   onUnarchive,
   onSearch,
   onTimeline,
@@ -941,6 +956,8 @@ export function ChatHeader({
   activity?: string | null;
   /** An archived thread: no where, faces or panel buttons; an Unarchive button instead. */
   archived?: boolean;
+  /** Its finish asks the user to decide something (`deciding`), as the Chats list and the Inbox read it. */
+  deciding?: boolean;
   onUnarchive?: () => void;
   onSearch?: () => void;
   onTimeline?: () => void;
@@ -988,6 +1005,7 @@ export function ChatHeader({
     status,
     awaiting,
     archived,
+    deciding,
     commands: commandsRunning,
     monitors: monitorsOpen,
     activity,

@@ -11,6 +11,8 @@ import {
   RUN_STATUS_META,
   runRowStatus,
   type RunStatusKind,
+  threadRowPhrase,
+  threadStatusPhrase,
 } from './run-status';
 
 describe('displayRunStatus', () => {
@@ -309,6 +311,20 @@ describe('RUN_STATUS_META', () => {
     for (const kind of kinds) {
       expect(RUN_STATUS_META[kind].label, kind).toBeTruthy();
       expect(RUN_STATUS_META[kind].className, kind).toBeTruthy();
+    }
+  });
+
+  it('spins only a working turn, and draws no waiting state with the spinner glyph', () => {
+    // A held thread drew the spinner's glyph standing still, which reads as a
+    // frozen spinner beside a header that showed a pause.
+    const kinds = Object.keys(RUN_STATUS_META) as RunStatusKind[];
+    expect(kinds.filter((kind) => RUN_STATUS_META[kind].spin)).toEqual([
+      'running',
+    ]);
+    for (const kind of kinds.filter((k) => k !== 'running')) {
+      expect(RUN_STATUS_META[kind].icon, kind).not.toBe(
+        RUN_STATUS_META.running.icon,
+      );
     }
   });
 });
@@ -658,5 +674,36 @@ describe('heldActivityOf', () => {
     expect(heldActivityOf('subagent')).toBe('waiting on sub-agents');
     expect(heldActivityOf('command')).toBe('waiting on background commands');
     expect(heldActivityOf(null)).toBe('waiting on background work');
+  });
+});
+
+describe('threadRowPhrase', () => {
+  it('says what the header says while the thread waits, lower-cased', () => {
+    // A row read "waiting on background work" under a header reading
+    // "Waiting on a command" for the same thread.
+    const readings = [
+      { status: 'held', commands: 1 },
+      { status: 'held', commands: 3 },
+      { status: 'monitoring', monitors: 2 },
+      { status: 'needs-input', awaiting: 'approval' },
+      { status: 'needs-input', awaiting: 'question' },
+    ] as const;
+    for (const reading of readings) {
+      const header = threadStatusPhrase(reading);
+      expect(threadRowPhrase(reading)).toBe(
+        header[0]!.toLowerCase() + header.slice(1),
+      );
+    }
+  });
+
+  it('keeps the activity of a working turn, and null for a settled thread', () => {
+    expect(
+      threadRowPhrase({ status: 'running', activity: 'running Bash' }),
+    ).toBe('running Bash');
+    expect(threadRowPhrase({ status: 'running' })).toBe('Working…');
+    expect(threadRowPhrase({ status: 'held' })).toBe(
+      'waiting on background work',
+    );
+    expect(threadRowPhrase({ status: 'completed' })).toBeNull();
   });
 });

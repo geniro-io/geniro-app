@@ -2281,7 +2281,12 @@ export class TeamExecutorService
     announce: RunStatusAnnounce = {},
   ): Promise<void> {
     await writeRunStatus(
-      { runDao: this.runDao, bus: this.bus, wallTurns: this.wallTurns },
+      {
+        runDao: this.runDao,
+        bus: this.bus,
+        wallTurns: this.wallTurns,
+        awaitingOf: (id) => this.approvals.awaitingFor(id),
+      },
       em,
       runId,
       status,

@@ -38,13 +38,10 @@ import { PullRequestBadge } from './pull-request-row';
 import { formatRelativeTime, runDatesTitle } from './relative-time';
 import { GROUP_COLOR_LABEL, GROUP_ROW_TINT_CLASS } from './run-group';
 import {
-  awaitingPhrase,
-  HELD_ACTIVITY,
   isWorkingRunStatus,
-  monitoringPhrase,
   type RowAwaiting,
   type RunStatusKind,
-  STANDING_ACTIVITY,
+  threadRowPhrase,
 } from './run-status';
 import { notesPreview } from './thread-notes';
 import {
@@ -131,6 +128,7 @@ export const ChatListItem = memo(function ChatListItem({
   activity = null,
   awaiting = null,
   monitors = 0,
+  commands = 0,
   systemKind = null,
   agentKind = null,
   taskIdentifier = null,
@@ -220,6 +218,8 @@ export const ChatListItem = memo(function ChatListItem({
   awaiting?: RowAwaiting | null;
   /** How many monitors the run has running — the run row's `monitorsOpen`. */
   monitors?: number;
+  /** How many detached commands the run has running — the run row's `shellsOpen`. */
+  commands?: number;
   /** A system chat's kind, as its row in the System section names it ("Team builder"); null for any other run. */
   systemKind?: string | null;
   /**
@@ -258,8 +258,10 @@ export const ChatListItem = memo(function ChatListItem({
    */
   unseen?: boolean;
   /**
-   * The thread waits on the user (`owedRunIds`): the attention bar, read from
-   * the same readings as the Waiting filter and the tab bar's badge.
+   * The thread waits on the user (`owedRunIds`), read from the same readings
+   * as the Waiting filter and the tab bar's badge. The attention bar stands
+   * while this or {@link unseen} holds, so a turn that starts on an unread
+   * thread never takes the bar from beside its dot.
    */
   owed?: boolean;
   /**
@@ -353,16 +355,8 @@ export const ChatListItem = memo(function ChatListItem({
   const status = deciding ? WAIT_META.deciding.status : rowStatus;
   const subline = deciding
     ? WAIT_META.deciding.label
-    : status === 'needs-input' && awaiting
-      ? awaitingPhrase(awaiting)
-      : status === 'monitoring'
-        ? monitoringPhrase(monitors)
-        : isWorkingRunStatus(status)
-          ? (activity ??
-            (status === 'held' ? HELD_ACTIVITY : STANDING_ACTIVITY))
-          : lastMessage
-            ? plainPreview(lastMessage)
-            : null;
+    : (threadRowPhrase({ status, awaiting, commands, monitors, activity }) ??
+      (lastMessage ? plainPreview(lastMessage) : null));
   const identities = useContext(AgentIdentityContext);
   const [editing, setEditing] = useState(false);
   const draft = useOwnLiveValue(label);
@@ -678,7 +672,7 @@ export const ChatListItem = memo(function ChatListItem({
       )}
       activateLabel={label}
       suspendActivation={editing}
-      attention={owed}
+      attention={owed || unseen}
       data={sample ? { 'data-practice-run': runId } : undefined}
       // Not while renaming: a text field inside a draggable element cannot be
       // selected with the mouse, because the drag starts instead.
@@ -758,7 +752,7 @@ export const ChatListItem = memo(function ChatListItem({
           <RowText
             data-slot="chat-row-label"
             className={cn(
-              'flex-1 text-[13px] font-medium text-foreground',
+              'text-[13px] font-medium text-foreground',
               active && 'font-semibold',
               isQuietThread(status, archived) &&
                 !unseen &&
@@ -801,6 +795,9 @@ export const ChatListItem = memo(function ChatListItem({
             </p>
           </HoverPopover>
         ) : null}
+        {editing ? null : (
+          <span aria-hidden="true" className="min-w-0 flex-1" />
+        )}
         {editing ? null : (
           <span className="grid shrink-0 items-center justify-items-end">
             {isWorkingRunStatus(status) ? (

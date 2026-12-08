@@ -3,15 +3,11 @@ import {
   Archive,
   ArchiveRestore,
   Bot,
-  Check,
   ChevronLeft,
   ChevronRight,
-  CircleX,
-  Clock,
   Cpu,
   Download,
   Ellipsis,
-  EyeOff,
   FileDiff,
   FileWarning,
   FolderGit2,
@@ -21,19 +17,14 @@ import {
   History,
   IdCard,
   Lightbulb,
-  Loader2,
   type LucideIcon,
-  MessageCircleQuestion,
   NotebookPen,
   PanelLeft,
   PanelRight,
-  Pause,
   Pencil,
   ScanSearch,
   Search,
-  Square,
   Terminal,
-  Timer,
   Undo2,
   Users,
 } from 'lucide-react';
@@ -70,6 +61,7 @@ import { formatRelativeTime } from './relative-time';
 import { accountConfigDir } from './run-profile';
 import {
   type RowAwaiting,
+  RUN_STATUS_META,
   type RunStatusKind,
   threadStatusPhrase,
 } from './run-status';
@@ -316,101 +308,31 @@ function pillReadingOf({
     monitors,
     activity,
   });
-  switch (status) {
-    case 'needs-input':
-      return {
-        label,
-        icon: MessageCircleQuestion,
-        glyphClass: 'text-attention',
-        spin: false,
-        ground: 'attention',
-        settled: false,
-      };
-    case 'failed':
-      return {
-        label,
-        icon: CircleX,
-        glyphClass: 'text-destructive',
-        spin: false,
-        ground: 'destructive',
-        settled: false,
-      };
-    case 'completed':
-      return {
-        label,
-        icon: Check,
-        glyphClass: 'text-success',
-        spin: false,
-        ground: 'none',
-        settled: true,
-      };
-    case 'cancelled':
-      return {
-        label,
-        icon: Square,
-        glyphClass: 'text-hint',
-        spin: false,
-        ground: 'none',
-        settled: true,
-      };
-    case 'held':
-      if (commands > 0) {
-        return {
-          label,
-          icon: Pause,
-          glyphClass: 'text-muted-foreground',
-          spin: false,
-          ground: 'accent',
-          settled: false,
-        };
-      }
-      return workingPill(label);
-    case 'monitoring':
-      return {
-        label,
-        icon: Timer,
-        glyphClass: 'text-info',
-        spin: false,
-        ground: 'accent',
-        settled: false,
-      };
-    case 'running':
-      return workingPill(label);
-    case 'pending':
-    case 'queued':
-      return quietPill(label, Clock, 'text-muted-foreground');
-    case 'untracked':
-      return quietPill(label, EyeOff, 'text-warning');
-    case 'skipped':
-      return quietPill(label, Square, 'text-hint');
-  }
-}
-
-function workingPill(label: string): PillReading {
+  const meta = RUN_STATUS_META[status];
   return {
     label,
-    icon: Loader2,
-    glyphClass: 'text-info',
-    spin: true,
-    ground: 'accent',
-    settled: false,
+    icon: meta.icon,
+    glyphClass: meta.className,
+    spin: meta.spin,
+    ground: PILL_GROUND[status],
+    settled: status === 'completed' || status === 'cancelled',
   };
 }
 
-function quietPill(
-  label: string,
-  icon: LucideIcon,
-  glyphClass: string,
-): PillReading {
-  return {
-    label,
-    icon,
-    glyphClass,
-    spin: false,
-    ground: 'none',
-    settled: false,
-  };
-}
+/** The soft fill under each state's pill; a quiet state draws none. */
+const PILL_GROUND: Record<RunStatusKind, PillReading['ground']> = {
+  'needs-input': 'attention',
+  failed: 'destructive',
+  running: 'accent',
+  held: 'accent',
+  monitoring: 'accent',
+  completed: 'none',
+  cancelled: 'none',
+  pending: 'none',
+  queued: 'none',
+  untracked: 'none',
+  skipped: 'none',
+};
 
 /**
  * The status pill: 22px, radius 11, one glyph and one word, the word in ink.

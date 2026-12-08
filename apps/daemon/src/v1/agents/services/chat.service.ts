@@ -1223,15 +1223,18 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
       .catch(() => undefined)
       .then(() =>
         writeRunStatus(
-          { runDao: this.runDao, bus: this.bus, wallTurns: this.wallTurns },
+          {
+            runDao: this.runDao,
+            bus: this.bus,
+            wallTurns: this.wallTurns,
+            // Read when the write runs, not when it was queued: a turn claimed
+            // in between decides whether a standing card counts.
+            awaitingOf: (id) => this.awaitingOf(id),
+          },
           em,
           runId,
           status,
-          // Read when the write runs, not when it was queued: a turn claimed
-          // in between decides whether a standing card counts.
-          this.hasStandingCard(runId)
-            ? { awaiting: this.awaitingOf(runId), ...announce }
-            : announce,
+          announce,
         ),
       );
     this.statusWrites.set(runId, write);

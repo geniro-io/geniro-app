@@ -4795,6 +4795,46 @@ describe('TeamExecutorService', () => {
     expect(awaitingEvents.at(-1)).toEqual({ runId: run.id, awaiting: null });
   });
 
+  it('keeps a card that outlives the turn on the status the run settles with', async () => {
+    // A card that outlives its turn (a project-instructions approval, a
+    // question a script handed back) is still open when the run settles, and
+    // a settle that announced `awaiting: null` drew the row as Done while
+    // the thread itself asked the user.
+    const { service, claude, approvals, bus } = setup();
+    const settles: { status: string | null; awaiting: unknown }[] = [];
+    bus.allStatuses().subscribe((event) => {
+      if (event.status !== null) {
+        settles.push({ status: event.status, awaiting: event.awaiting });
+      }
+    });
+    const run = await service.startRun({
+      slug: 'solo',
+      team: teamOf([member('a')], { name: 'solo' }),
+      cwd: dir,
+      prompt: 'task',
+    });
+    await drain();
+    approvals.track({
+      runId: run.id,
+      memberId: 'a',
+      requestId: 'standing-card',
+      toolName: 'save_project_instructions',
+      input: {},
+      question: false,
+      deferred: true,
+      respond: () => true,
+    });
+
+    completeTurn(claude.starts[0]!, 'done');
+    await drain();
+
+    expect(settles.at(-1)).toEqual({ status: 'completed', awaiting: 'approval' });
+
+    approvals.resolve(run.id, 'standing-card', true);
+    await drain();
+    expect(approvals.listByRun(run.id)).toEqual([]);
+  });
+
   it('denies the parked member CLI (never hangs) when an approval_request card fails to persist', async () => {
     const { service, claude, itemDao, approvals } = setup();
     const askFlow: Team = teamOf([member('a', { approval: 'ask' })], {

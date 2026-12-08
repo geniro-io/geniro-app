@@ -36,9 +36,8 @@ export interface RunStatusAnnounce {
   /** What the run is doing right now, for a badge nobody is looking at. */
   activity?: string | null;
   /**
-   * What the run is parked on, when a card outlives the turns around it — a
-   * standing team proposal (`ChatService.awaitingOf`). Absent reads as
-   * null, the answer for every other run; see the note in `writeRunStatus`.
+   * What the run is parked on, stated by the caller. Absent reads the run's
+   * open cards through `awaitingOf`; see the note in `writeRunStatus`.
    */
   awaiting?: RunAwaiting | null;
   /**
@@ -87,7 +86,12 @@ export interface RunStatusAnnounce {
 }
 
 export async function writeRunStatus(
-  deps: { runDao: RunDao; bus: AgentEventBus; wallTurns: WallTurnDao },
+  deps: {
+    runDao: RunDao;
+    bus: AgentEventBus;
+    wallTurns: WallTurnDao;
+    awaitingOf: (runId: string) => RunAwaiting | null;
+  },
   em: EntityManager,
   runId: string,
   status: RunStatus,
@@ -100,23 +104,13 @@ export async function writeRunStatus(
   // entity to keep the write one query — the two differ by the flush's own
   // latency, which is a sub-millisecond gap in a list ordered by seconds.
   const at = new Date().toISOString();
-  // `awaiting: null` on EVERY status write, which is the one place it can be
-  // stated once for both paths' many settle branches.
-  //
-  // It holds because a status write and an open card are mutually exclusive by
-  // construction: every settle path sweeps its member's pending approvals (and
-  // records each as `unanswerable`) BEFORE rolling the status up, and the only
-  // non-terminal write is the `running` a fresh turn starts with, which no card
-  // can predate. So a run whose status just changed is a run parked on nothing,
-  // and saying so here is what keeps a `needs-input` badge from outliving the
-  // turn it belonged to — the card is gone from the screen, and the badge would
-  // have gone on claiming the user was the blocker.
-  //
-  // A deferred card is the exception `sweepNode` leaves standing. The null
-  // here is still right for a question, plan or project card — the status write does
-  // not know about that card — and the chat finalizer re-announces `awaiting`
-  // afterwards when one remains. A standing team proposal, which outlives
-  // every turn, is said by its caller through `announce.awaiting`.
+  // `awaiting` is read from the run's open cards when the write runs, never
+  // assumed null: a card can outlive the turn that raised it (a deferred or
+  // standing card, a question a team member's script handed back), and a
+  // status write that said null over it showed the row as working, monitoring
+  // or done while the thread header still asked the user. Every settle path
+  // sweeps the cards it retires before rolling the status up, so what is left
+  // is what the user still has to answer.
   // A TERMINAL status always carries `summary`, null included; a non-terminal
   // one never does. The two are different statements and the wire has to keep
   // them apart: the client holds the last sentence it was given, so omitting a
@@ -124,7 +118,7 @@ export async function writeRunStatus(
   // wordless turn announced them as its own — see `RunStatusEvent.summary`.
   const {
     activity = null,
-    awaiting = null,
+    awaiting = deps.awaitingOf(runId),
     summary = null,
     housekeeping = false,
     hostTurn = false,

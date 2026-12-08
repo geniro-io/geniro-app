@@ -439,13 +439,13 @@ function McpRow(props: RowProps): React.JSX.Element {
       data-slot="mcp-row"
       data-mcp-server={server.name}
       data-bucket={state.bucket}
-      className="flex flex-col rounded-md text-[12px] transition-colors duration-fast ease-standard is-hover:bg-accent/40">
+      className="flex flex-col rounded-md transition-colors duration-fast ease-standard is-hover:bg-accent/40">
       <span className="flex min-h-[28px] min-w-0 items-center gap-[8px] px-[6px]">
         <button
           type="button"
           aria-expanded={open}
           title={server.target || undefined}
-          className="flex min-w-0 flex-1 items-center gap-[8px] rounded-sm py-[4px] text-left focus-outline-inset"
+          className="flex min-w-0 flex-1 items-center gap-[8px] rounded-sm py-[4px] text-left text-[12px] focus-outline-inset"
           onClick={() => setOpen((value) => !value)}>
           <ChevronRight
             aria-hidden="true"

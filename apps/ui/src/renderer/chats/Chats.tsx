@@ -9645,7 +9645,7 @@ export function Chats({
   const mcpRegistryServers = useMemberRegistryServers(
     mcpOpen ? apis.mcpRegistry : null,
     activeRun?.project?.id ?? null,
-    client,
+    mcpOpen ? client : null,
   );
 
   /**

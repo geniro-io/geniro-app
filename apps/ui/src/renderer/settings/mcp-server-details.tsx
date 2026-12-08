@@ -543,154 +543,159 @@ export function McpServerDetails({
       ) : null}
       <div
         data-slot="mcp-server-links"
-        className="flex flex-wrap items-center gap-[4px] pt-[2px]">
-        <Button
-          type="button"
-          variant="ghost"
-          size="sm"
-          busy={checking}
-          title={`Connect to ${server.name} and list what it offers`}
-          onClick={() => actions.check(server)}>
-          Check now
-        </Button>
-        {remote ? null : (
+        className="flex flex-col gap-[4px] pt-[2px]">
+        <div className="flex flex-wrap items-center gap-[4px]">
           <Button
             type="button"
             variant="ghost"
             size="sm"
-            title={`Change what ${server.name} runs, its address or its keys — as a form or as JSON`}
-            onClick={() => actions.edit(server)}>
-            Edit…
+            busy={checking}
+            title={`Connect to ${server.name} and list what it offers`}
+            onClick={() => actions.check(server)}>
+            Check now
           </Button>
-        )}
-        {places === null ? null : (
-          <PlaceMenuButton
-            label="Move or add…"
-            title={`Move ${server.name} to another place, or give a project its own copy`}
-            groups={[
-              {
-                label: 'Move to',
-                items: [
-                  ...(server.scope === 'global'
-                    ? []
-                    : [
-                        {
-                          value: GLOBAL_PLACE,
-                          label: 'Global — every project',
-                        },
-                      ]),
-                  ...otherPlaces.map((place) => ({
-                    ...place,
-                    value: `move:${place.value}`,
-                  })),
-                ],
-              },
-              {
-                label: 'Add its own copy to',
-                items: otherPlaces.map((place) => ({
-                  ...place,
-                  value: `add:${place.value}`,
-                })),
-              },
-            ]}
-            onPick={(value) => {
-              if (value === GLOBAL_PLACE) {
-                actions.move(server, null);
-              } else if (value.startsWith('move:')) {
-                actions.move(server, value.slice('move:'.length));
-              } else if (value.startsWith('add:')) {
-                actions.addToProject(server, value.slice('add:'.length));
-              }
-            }}
-          />
-        )}
-        {holdsKeys(server) && !keying ? (
-          remote ? (
-            keyNeeded ? (
-              <span className="px-[8px] text-[12.5px] text-muted-foreground">
-                Change the key on your Mac
-              </span>
-            ) : null
-          ) : (
-            <Button
-              type="button"
-              variant={keyNeeded ? 'secondary' : 'ghost'}
-              size="sm"
-              disabled={api === null}
-              title={`Type a new key for ${server.name}; it goes to the Keychain`}
-              onClick={() => setKeying(true)}>
-              {keyWord}
-            </Button>
-          )
-        ) : null}
-        {need === 'approve' ? (
-          <Button
-            type="button"
-            variant="ghost"
-            size="sm"
-            title="Read this server’s file and approve it"
-            onClick={() => actions.review(server)}>
-            Review…
-          </Button>
-        ) : null}
-        {need === 'key' && clis !== '' ? (
-          <Button
-            type="button"
-            variant="ghost"
-            size="sm"
-            busy={busy.copying}
-            title={`Copy its keys from ${clis}’s config to the Keychain`}
-            onClick={() => actions.copyKeys(server)}>
-            Copy key
-          </Button>
-        ) : null}
-        {offersSignIn && !signing ? (
-          remote ? (
-            <span className="px-[8px] text-[12.5px] text-muted-foreground">
-              Sign in on your Mac
-            </span>
-          ) : (
+          {holdsKeys(server) && !keying ? (
+            remote ? (
+              keyNeeded ? (
+                <span className="px-[8px] text-[12.5px] text-muted-foreground">
+                  Change the key on your Mac
+                </span>
+              ) : null
+            ) : (
+              <Button
+                type="button"
+                variant={keyNeeded ? 'secondary' : 'ghost'}
+                size="sm"
+                disabled={api === null}
+                title={`Type a new key for ${server.name}; it goes to the Keychain`}
+                onClick={() => setKeying(true)}>
+                {keyWord}
+              </Button>
+            )
+          ) : null}
+          {need === 'approve' ? (
             <Button
               type="button"
               variant="ghost"
               size="sm"
-              disabled={api === null}
-              title={`Sign in to ${server.name} in your browser`}
-              onClick={() => setSigning(true)}>
-              {server.signedIn ? 'Sign in again' : 'Sign in'}
+              title="Read this server’s file and approve it"
+              onClick={() => actions.review(server)}>
+              Review…
             </Button>
-          )
-        ) : null}
-        {offersSignIn && server.signedIn ? (
+          ) : null}
+          {need === 'key' && clis !== '' ? (
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              busy={busy.copying}
+              title={`Copy its keys from ${clis}’s config to the Keychain`}
+              onClick={() => actions.copyKeys(server)}>
+              Copy key
+            </Button>
+          ) : null}
+          {offersSignIn && !signing ? (
+            remote ? (
+              <span className="px-[8px] text-[12.5px] text-muted-foreground">
+                Sign in on your Mac
+              </span>
+            ) : (
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                disabled={api === null}
+                title={`Sign in to ${server.name} in your browser`}
+                onClick={() => setSigning(true)}>
+                {server.signedIn ? 'Sign in again' : 'Sign in'}
+              </Button>
+            )
+          ) : null}
+          {offersSignIn && server.signedIn ? (
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              busy={busy.signingOut}
+              title={`Forget Geniro’s sign-in to ${server.name}`}
+              onClick={() => actions.signOut(server)}>
+              Sign out
+            </Button>
+          ) : null}
+          {server.signIn === 'oauth' && !remote ? (
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              disabled={api === null || redirectUri === null}
+              title={`Set the client ID ${server.name} signs in with`}
+              onClick={() => setClientOpen(true)}>
+              Client ID…
+            </Button>
+          ) : null}
+        </div>
+        <div className="flex items-center gap-[4px]">
+          {remote ? null : (
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              title={`Change what ${server.name} runs, its address or its keys — as a form or as JSON`}
+              onClick={() => actions.edit(server)}>
+              Edit…
+            </Button>
+          )}
+          {places === null ? null : (
+            <PlaceMenuButton
+              label="Move or add…"
+              title={`Move ${server.name} to another place, or give a project its own copy`}
+              groups={[
+                {
+                  label: 'Move to',
+                  items: [
+                    ...(server.scope === 'global'
+                      ? []
+                      : [
+                          {
+                            value: GLOBAL_PLACE,
+                            label: 'Global — every project',
+                          },
+                        ]),
+                    ...otherPlaces.map((place) => ({
+                      ...place,
+                      value: `move:${place.value}`,
+                    })),
+                  ],
+                },
+                {
+                  label: 'Add its own copy to',
+                  items: otherPlaces.map((place) => ({
+                    ...place,
+                    value: `add:${place.value}`,
+                  })),
+                },
+              ]}
+              onPick={(value) => {
+                if (value === GLOBAL_PLACE) {
+                  actions.move(server, null);
+                } else if (value.startsWith('move:')) {
+                  actions.move(server, value.slice('move:'.length));
+                } else if (value.startsWith('add:')) {
+                  actions.addToProject(server, value.slice('add:'.length));
+                }
+              }}
+            />
+          )}
+          <span className="ml-auto" />
           <Button
             type="button"
-            variant="ghost"
+            variant="destructive"
             size="sm"
-            busy={busy.signingOut}
-            title={`Forget Geniro’s sign-in to ${server.name}`}
-            onClick={() => actions.signOut(server)}>
-            Sign out
+            title={`Delete ${server.name} from Geniro’s list`}
+            onClick={() => actions.remove(server)}>
+            Delete
           </Button>
-        ) : null}
-        {server.signIn === 'oauth' && !remote ? (
-          <Button
-            type="button"
-            variant="ghost"
-            size="sm"
-            disabled={api === null || redirectUri === null}
-            title={`Set the client ID ${server.name} signs in with`}
-            onClick={() => setClientOpen(true)}>
-            Client ID…
-          </Button>
-        ) : null}
-        <Button
-          type="button"
-          variant="destructive"
-          size="sm"
-          title={`Delete ${server.name} from Geniro’s list`}
-          onClick={() => actions.remove(server)}>
-          Delete
-        </Button>
+        </div>
       </div>
     </SideSheet>
   );

@@ -473,10 +473,11 @@ function RowShell({
           type="button"
           aria-expanded={open}
           title={open ? 'Hide details' : 'Show details'}
-          className="flex min-w-0 flex-1 items-center gap-[8px] rounded-sm py-[4px] text-left text-[12.5px] focus-outline-inset"
+          className="flex min-w-0 flex-1 items-center gap-[8px] rounded-sm py-[4px] text-left text-[12.5px] focus-outline-inset max-sm:flex-auto"
           onClick={() => setOpen((value) => !value)}>
           <McpServerIcon name={name} size={20} />
           <span
+            title={name}
             className={cn(
               'min-w-[4ch] truncate',
               off && 'text-muted-foreground',

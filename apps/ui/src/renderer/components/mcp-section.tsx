@@ -1071,31 +1071,6 @@ export function McpListingActions({
 }
 
 /**
- * How many servers a member's list holds — the CLI's own and Geniro's, each
- * once — or null while neither list has been read.
- */
-export function listedServerCount(
-  listing: AgentMcpListing | undefined,
-  registry: Pick<MemberRegistryGroup, 'servers'> | undefined,
-): number | null {
-  if (listing?.servers === undefined && registry === undefined) {
-    return null;
-  }
-  const names = new Set<string>();
-  for (const server of listing?.servers ?? []) {
-    names.add(
-      server.name.startsWith(GATEWAY_SERVER_PREFIX)
-        ? 'geniro:' + server.name.slice(GATEWAY_SERVER_PREFIX.length)
-        : 'cli:' + server.name,
-    );
-  }
-  for (const server of registry?.servers ?? []) {
-    names.add('geniro:' + server.name);
-  }
-  return names.size;
-}
-
-/**
  * One MCP listing, as the member gets it: the CLI's
  * own servers grouped by what they need, and Geniro's servers apart — each
  * `geniro_<name>` row of the CLI's list is drawn there, never as a CLI server.

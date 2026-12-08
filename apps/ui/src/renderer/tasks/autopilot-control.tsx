@@ -273,6 +273,7 @@ export function AutopilotControl({
                     bound is enforced by the control having nowhere further to
                     go rather than by refusing what was typed. */}
                 <Stepper
+                  size="sm"
                   value={project.autopilotMaxConcurrent}
                   min={1}
                   max={MAX_CONCURRENT_CEILING}

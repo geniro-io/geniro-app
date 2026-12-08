@@ -25,6 +25,10 @@ import { cn } from './utils';
  * promises keyboard handling it does not implement is worse for that user than
  * no role at all.
  */
+const GROUP_HEIGHT = { default: 'h-control', sm: 'h-[24px]' } as const;
+const BUTTON_WIDTH = { default: 'w-[26px]', sm: 'w-[22px]' } as const;
+const VALUE_WIDTH = { default: 'min-w-[30px]', sm: 'min-w-[24px]' } as const;
+
 export function Stepper({
   value,
   min,
@@ -34,6 +38,7 @@ export function Stepper({
   disabled = false,
   className,
   unit,
+  size = 'default',
   'aria-label': ariaLabel,
 }: {
   value: number;
@@ -45,6 +50,8 @@ export function Stepper({
   className?: string;
   /** The unit after the control, in the hint colour ("min"). */
   unit?: string;
+  /** `sm` is the 24px step of a dense 32px row; a phone keeps its 34px. */
+  size?: 'default' | 'sm';
   /** Names the VALUE, which is the spinbutton — the buttons derive theirs. */
   'aria-label': string;
 }): React.JSX.Element {
@@ -91,7 +98,8 @@ export function Stepper({
     <div
       data-slot="stepper"
       className={cn(
-        'flex h-control shrink-0 items-center rounded-control bg-accent max-sm:h-[34px]',
+        'flex shrink-0 items-center rounded-control bg-accent max-sm:h-[34px]',
+        GROUP_HEIGHT[size],
         disabled && 'opacity-45',
         className,
       )}>
@@ -102,7 +110,10 @@ export function Stepper({
         // `rounded-r-none` so the two ends follow the group's own radius and
         // the middle stays square — three separately rounded controls in a
         // bordered box read as three controls that happen to be adjacent.
-        className="h-full w-[26px] shrink-0 rounded-r-none text-muted-foreground"
+        className={cn(
+          'h-full shrink-0 rounded-r-none text-muted-foreground',
+          BUTTON_WIDTH[size],
+        )}
         aria-label={`Decrease ${ariaLabel}`}
         disabled={disabled || atMin}
         onClick={() => {
@@ -121,14 +132,20 @@ export function Stepper({
         onKeyDown={disabled ? undefined : onKeyDown}
         // `tabular-nums` so the group does not change width as the value goes
         // from 9 to 10, which on a proportional face nudges both buttons.
-        className="min-w-[30px] px-[2px] text-center text-[12.5px] font-medium tabular-nums focus-outline">
+        className={cn(
+          'px-[2px] text-center text-[12.5px] font-medium tabular-nums focus-outline',
+          VALUE_WIDTH[size],
+        )}>
         {current}
       </span>
       <Button
         type="button"
         variant="ghost"
         size="icon"
-        className="h-full w-[26px] shrink-0 rounded-l-none text-muted-foreground"
+        className={cn(
+          'h-full shrink-0 rounded-l-none text-muted-foreground',
+          BUTTON_WIDTH[size],
+        )}
         aria-label={`Increase ${ariaLabel}`}
         disabled={disabled || atMax}
         onClick={() => {

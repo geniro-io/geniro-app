@@ -87,6 +87,7 @@ export function ProjectAutopilotRows({
         {armed ? (
           <PropertyRow name="Runs at once" dense>
             <Stepper
+              size="sm"
               value={project.autopilotMaxConcurrent}
               min={1}
               max={MAX_CONCURRENT_CEILING}

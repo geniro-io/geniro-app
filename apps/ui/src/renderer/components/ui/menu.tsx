@@ -154,25 +154,28 @@ const TRIGGER_GAP = 6;
 
 /**
  * How far the box an `absolute` panel is placed in may reach past its trigger
- * on the edges the panel hangs from before the panel is placed `fixed` instead.
+ * on the edge the panel hangs from, or leave it outside across, before the
+ * panel is placed `fixed` instead.
  */
 const ANCHOR_SLACK = 8;
 
-/** Whether a panel placed against `box` on `side`, aligned to `edge`, lands at `trigger`. */
+/**
+ * Whether a panel placed against `box` on `side` lands at `trigger`: the box
+ * ends at the trigger's edge on that side and holds it across, as a split
+ * button's wrapper holds its chevron.
+ */
 function hangsOff(
   box: DOMRect,
   trigger: DOMRect,
   side: 'top' | 'bottom',
-  edge: 'left' | 'right',
 ): boolean {
   const vertical =
     side === 'bottom'
       ? box.bottom - trigger.bottom <= ANCHOR_SLACK
       : trigger.top - box.top <= ANCHOR_SLACK;
   const across =
-    edge === 'left'
-      ? trigger.left - box.left <= ANCHOR_SLACK
-      : box.right - trigger.right <= ANCHOR_SLACK;
+    trigger.left >= box.left - ANCHOR_SLACK &&
+    trigger.right <= box.right + ANCHOR_SLACK;
   return vertical && across;
 }
 
@@ -559,7 +562,6 @@ export function Menu({
           container.getBoundingClientRect(),
           trigger.getBoundingClientRect(),
           effectiveSide === 'top' ? 'top' : 'bottom',
-          align === 'start' && !flipped ? 'left' : 'right',
         )
       ) {
         foundTriggerRef.current = trigger;

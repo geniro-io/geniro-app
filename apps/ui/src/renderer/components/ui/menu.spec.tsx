@@ -2020,6 +2020,23 @@ describe('Menu — a submenu beside the panel it came from', () => {
     }
   });
 
+  it('gives focus back to the parent panel when ArrowLeft closes its submenu', () => {
+    withPanelGeometry(() => {
+      const el = openNested();
+      const [, second] = levels(el);
+      act(() => {
+        second!
+          .querySelector('[role="listbox"]')!
+          .dispatchEvent(
+            new KeyboardEvent('keydown', { key: 'ArrowLeft', bubbles: true }),
+          );
+      });
+
+      expect(levels(el)).toHaveLength(1);
+      expect(document.activeElement).toBe(levels(el)[0]);
+    });
+  });
+
   function atPhoneWidth(test: () => void): void {
     const { innerWidth } = window;
     Object.defineProperty(window, 'innerWidth', {
@@ -2048,6 +2065,23 @@ describe('Menu — a submenu beside the panel it came from', () => {
         onClose={() => {}}
       />,
     );
+
+  it('gives focus back to the level its back row returns to, once that level shows again', () => {
+    atPhoneWidth(() => {
+      const el = phoneMenu();
+      clickRow(el, 'Axis');
+      const back = levels(el)[1]!.querySelector<HTMLButtonElement>(
+        '[data-slot="menu-back"]',
+      )!;
+      back.focus();
+      act(() => {
+        back.click();
+      });
+
+      expect(levels(el)).toHaveLength(1);
+      expect(document.activeElement).toBe(levels(el)[0]);
+    });
+  });
 
   it('opens a level that would lie over its parent on a press only, never on the hover a tap brings', () => {
     atPhoneWidth(() => {
@@ -2503,7 +2537,11 @@ describe('Menu — a panel that would not land at its trigger', () => {
    * `trigger`. jsdom lays nothing out and has no `offsetParent`, so both are
    * stubbed for the open's layout effects only.
    */
-  function openInside(page: DOMRect, at: DOMRect): HTMLDivElement {
+  function openInside(
+    page: DOMRect,
+    at: DOMRect,
+    align: 'start' | 'end' = 'end',
+  ): HTMLDivElement {
     const holder = document.createElement('div');
     document.body.appendChild(holder);
     const real = Object.getOwnPropertyDescriptor(
@@ -2537,7 +2575,7 @@ describe('Menu — a panel that would not land at its trigger', () => {
             open
             groups={BRANCHES}
             side="bottom"
-            align="end"
+            align={align}
             onSelect={() => {}}
             onClose={() => {}}
           />
@@ -2563,6 +2601,17 @@ describe('Menu — a panel that would not land at its trigger', () => {
 
     expect(panelOf(el).style.position).toBe('fixed');
     expect(panelOf(el).style.top).toBe('210px');
+  });
+
+  it('keeps a split button’s menu under the whole button, where its chevron sits at the right of the wrapper', () => {
+    const el = openInside(
+      box(176, 420, 204, 300),
+      box(176, 420, 204, 396),
+      'start',
+    );
+
+    expect(panelOf(el).style.position).toBe('');
+    expect(panelOf(el).className).toContain('top-full');
   });
 
   it('keeps the ancestor placement when the ancestor wraps the trigger', () => {

@@ -324,7 +324,7 @@ describe('useMemberFixes', () => {
     const geniro = fixOf(
       problem({ kind: 'mcp_geniro_problem', server: 'linear' }),
     )!;
-    expect(geniro.label).toBe('Open Geniro servers');
+    expect(geniro.label).toBe('Open Settings');
     act(() => geniro.run());
     expect(openSettings).toHaveBeenCalledWith('mcp');
   });

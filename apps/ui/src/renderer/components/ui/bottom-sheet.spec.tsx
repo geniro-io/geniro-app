@@ -1,11 +1,12 @@
 // @vitest-environment jsdom
-import type * as React from 'react';
+import * as React from 'react';
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { closeOverlays } from '../overlay-closers';
 import { BottomSheet, BottomSheetOptions } from './bottom-sheet';
+import { Dialog } from './dialog';
 import { PANEL_EXIT_MS } from './use-presence';
 
 (
@@ -198,6 +199,65 @@ describe('BottomSheet — giving focus back', () => {
       });
 
       expect(document.querySelector('[data-slot="bottom-sheet"]')).toBeNull();
+      expect(document.activeElement).toBe(opener);
+    } finally {
+      vi.useRealTimers();
+      opener.remove();
+    }
+  });
+
+  it('lets a dialog opened from a row of the sheet give focus back where the sheet would, once closed', () => {
+    vi.useFakeTimers();
+    const opener = document.createElement('button');
+    document.body.appendChild(opener);
+    function SheetOpeningDialog(): React.JSX.Element {
+      const [sheet, setSheet] = React.useState(true);
+      const [dialog, setDialog] = React.useState(false);
+      return (
+        <>
+          <BottomSheet
+            open={sheet}
+            onClose={() => setSheet(false)}
+            title="More">
+            <button
+              type="button"
+              onClick={() => {
+                setSheet(false);
+                setDialog(true);
+              }}>
+              Archive
+            </button>
+          </BottomSheet>
+          <Dialog
+            open={dialog}
+            onClose={() => setDialog(false)}
+            title="Archive this chat?">
+            <button type="button">Keep</button>
+          </Dialog>
+        </>
+      );
+    }
+    try {
+      opener.focus();
+      render(<SheetOpeningDialog />);
+      const row = document.querySelector<HTMLButtonElement>(
+        '[data-slot="bottom-sheet"] button',
+      )!;
+      row.focus();
+      act(() => {
+        row.click();
+      });
+      act(() => {
+        vi.advanceTimersByTime(PANEL_EXIT_MS);
+      });
+      expect(document.querySelector('[data-slot="bottom-sheet"]')).toBeNull();
+
+      act(() => {
+        document
+          .querySelector<HTMLButtonElement>('button[aria-label="Close"]')!
+          .click();
+      });
+
       expect(document.activeElement).toBe(opener);
     } finally {
       vi.useRealTimers();

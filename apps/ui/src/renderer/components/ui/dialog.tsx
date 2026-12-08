@@ -10,6 +10,7 @@ import { Button } from './button';
 import { pushEscapeLayer } from './escape-layers';
 import { FOCUSABLE_SELECTOR, trapTab } from './focus-trap';
 import { MenuAnchorContext } from './menu-anchor';
+import { returnTargetOf } from './return-focus';
 import { showInTopLayer } from './top-layer';
 import { cn } from './utils';
 
@@ -169,6 +170,7 @@ export function Dialog({
       document.activeElement instanceof HTMLElement
         ? document.activeElement
         : null;
+    const openerGone = returnTargetOf(opener);
     const card = cardRef.current;
     const focusables = [
       ...(card?.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR) ?? []),
@@ -181,8 +183,13 @@ export function Dialog({
     (initialFocusRef.current?.current ?? initial ?? card)?.focus();
     return () => {
       // Restore the opener on close — otherwise focus falls to <body> and a
-      // keyboard user restarts from the top of the window.
-      opener?.focus();
+      // keyboard user restarts from the top of the window. An opener that went
+      // with its sheet hands over to where that sheet gives focus back.
+      if (opener?.isConnected) {
+        opener.focus();
+      } else {
+        openerGone?.focus();
+      }
     };
   }, [open]);
 

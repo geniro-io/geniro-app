@@ -97,6 +97,9 @@
   /* The wash a tinted chat row wears, and its hover step. */
   --row-tint: 30%;
   --row-tint-hover: 42%;
+  /* The text on that wash: 4.5:1 or more on every colour, rest and hover. */
+  --row-tint-foreground: var(--foreground);
+  --row-tint-muted: #4a4a4a;
   /* `--border` is a divider; `--border-strong` is a control's edge and holds
      3:1 against --background, --card and --sidebar. */
   --border: #e3e3e3;

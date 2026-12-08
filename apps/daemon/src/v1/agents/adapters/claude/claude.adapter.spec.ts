@@ -34,6 +34,7 @@ import type { AgentVersionService } from '../../services/agent-version.service';
 import { ModelVocabularyStore } from '../../services/model-vocabulary.store';
 import { GENIRO_UI_PREAMBLE } from '../../utils/agent-instructions';
 import { wrapHostContext } from '../../utils/host-context';
+import { hostContextDocument } from './utils/claude-session-context.utils';
 import type { ModelPrice } from '../../utils/model-prices';
 import type { SpawnFn } from '../../utils/spawn-cli';
 import { fakeGroupChild, spawnAnswering } from '../__tests__/fake-group-child';
@@ -106,20 +107,46 @@ class KillableChild extends FakeChild {
 const HOST_BLOCK = `${GENIRO_UI_PREAMBLE}\n\n${new ClaudeAdapter().getConfig().backgroundWork.agentNote}`;
 
 /** The text of every user message written to the child's stdin, in order. */
-function sentTexts(child: FakeChild): string[] {
+type SentMessage = string | { text: string; document: string };
+
+/**
+ * Each user message written to the child's stdin: its text, or its text and
+ * the text of the document block carrying the session context beside it.
+ */
+function sentTexts(child: FakeChild): SentMessage[] {
   return child.stdin.written
     .split('\n')
     .filter(Boolean)
     .map((line) => JSON.parse(line) as Record<string, unknown>)
     .filter((line) => line.type === 'user')
     .map((line) => {
-      const message = line.message as { content: { text: string }[] };
-      return message.content.map((block) => block.text).join('');
+      const message = line.message as {
+        content: {
+          type: string;
+          text?: string;
+          source?: { type: string; data: string };
+        }[];
+      };
+      const text = message.content
+        .filter((block) => block.type === 'text')
+        .map((block) => block.text)
+        .join('');
+      const document = message.content.find(
+        (block) => block.type === 'document',
+      );
+      return document === undefined
+        ? text
+        : { text, document: document.source!.data };
     });
 }
 
-/** The text of the last user message written to the child's stdin. */
-function sentText(child: FakeChild): string | undefined {
+/** The user's words with the session context in a document block beside them. */
+function withHostContext(text: string, context: string): SentMessage {
+  return { text, document: wrapHostContext('', context) };
+}
+
+/** The last user message written to the child's stdin. */
+function sentText(child: FakeChild): SentMessage | undefined {
   return sentTexts(child).at(-1);
 }
 
@@ -962,8 +989,8 @@ describe('ClaudeAdapter approval seam (ask mode)', () => {
     expect(captured.args![idx + 1]).toBe(
       `${HOST_BLOCK}\n\nAlways answer in British English.\n\nPrefer short sentences.`,
     );
-    expect(sentText(child)).toBe(
-      wrapHostContext('p', 'LABEL BLOCK\n\nREPORT ASK'),
+    expect(sentText(child)).toEqual(
+      withHostContext('p', 'LABEL BLOCK\n\nREPORT ASK'),
     );
   });
 
@@ -6119,7 +6146,9 @@ describe('ClaudeAdapter session context', () => {
       waitForMcpServers: false,
     }).start(runInput('aaaa1111'), () => {});
 
-    expect(sentText(child)).toBe(wrapHostContext('p', contextOf('aaaa1111')));
+    expect(sentText(child)).toEqual(
+      withHostContext('p', contextOf('aaaa1111')),
+    );
   });
 
   it('withholds the indexes from a turn whose call surface was not delivered', () => {
@@ -6129,7 +6158,7 @@ describe('ClaudeAdapter session context', () => {
       () => {},
     );
 
-    expect(sentText(child)).toBe(wrapHostContext('p', 'CARD aaaa1111'));
+    expect(sentText(child)).toEqual(withHostContext('p', 'CARD aaaa1111'));
   });
 
   it('sends the block once per session, and again on the first turn after a compaction', async () => {
@@ -6157,9 +6186,9 @@ describe('ClaudeAdapter session context', () => {
     await fourth?.done;
 
     expect(sentTexts(fake.child)).toEqual([
-      wrapHostContext('p', contextOf('aaaa1111')),
+      withHostContext('p', contextOf('aaaa1111')),
       'second',
-      wrapHostContext('third', contextOf('aaaa1111')),
+      withHostContext('third', contextOf('aaaa1111')),
       'fourth',
     ]);
     fake.child.emit('close', 0, null);
@@ -6211,7 +6240,7 @@ describe('ClaudeAdapter session context', () => {
 
     expect(sentTexts(fake.child)).toEqual([
       '/review now',
-      wrapHostContext('go on', contextOf('aaaa1111')),
+      withHostContext('go on', contextOf('aaaa1111')),
     ]);
     fake.child.emit('close', 0, null);
   });
@@ -6235,7 +6264,7 @@ describe('ClaudeAdapter session context', () => {
       };
     }
 
-    function resumedText(profile: string): string | undefined {
+    function resumedText(profile: string): SentMessage | undefined {
       const { spawn, child } = fakeSpawn();
       new ClaudeAdapter({
         spawn,
@@ -6251,6 +6280,25 @@ describe('ClaudeAdapter session context', () => {
       );
       return sentText(child);
     }
+
+    it('sends nothing again to a conversation whose document block holds it', () => {
+      const profile = tempDir('claude-profile-');
+      transcript(profile, [
+        {
+          type: 'user',
+          message: {
+            role: 'user',
+            content: [
+              { type: 'text', text: 'p' },
+              hostContextDocument(contextOf('aaaa1111')),
+            ],
+          },
+        },
+        { type: 'assistant', message: { content: [] } },
+      ]);
+
+      expect(resumedText(profile)).toBe('again');
+    });
 
     it('sends nothing again to a conversation that already holds the block', () => {
       const profile = tempDir('claude-profile-');
@@ -6274,8 +6322,8 @@ describe('ClaudeAdapter session context', () => {
         userLine('summary of the conversation'),
       ]);
 
-      expect(resumedText(profile)).toBe(
-        wrapHostContext('again', contextOf('aaaa1111')),
+      expect(resumedText(profile)).toEqual(
+        withHostContext('again', contextOf('aaaa1111')),
       );
     });
 
@@ -6283,8 +6331,8 @@ describe('ClaudeAdapter session context', () => {
       const profile = tempDir('claude-profile-');
       transcript(profile, [userLine(wrapHostContext('p', 'CARD older'))]);
 
-      expect(resumedText(profile)).toBe(
-        wrapHostContext('again', contextOf('aaaa1111')),
+      expect(resumedText(profile)).toEqual(
+        withHostContext('again', contextOf('aaaa1111')),
       );
     });
   });

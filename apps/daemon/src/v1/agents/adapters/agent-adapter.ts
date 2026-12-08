@@ -2377,7 +2377,9 @@ export abstract class AgentAdapter {
   /**
    * The tracker that carries this session's context in its conversation, or
    * null for a CLI that keeps it with the rest of its instructions. Asked once
-   * per process; it then opens every turn the process serves.
+   * per process; it then opens every turn the process serves. An adapter that
+   * returns one places the block its payload builders are handed beside the
+   * prompt.
    */
   protected sessionContextDelivery(
     _input: AgentTurnInput,
@@ -2422,7 +2424,10 @@ export abstract class AgentAdapter {
    * argv never blocks waiting on stdin (and an unauthenticated CLI fails fast
    * instead of dropping into an interactive login TTY).
    */
-  protected buildStdinPayload(_input: AgentTurnInput): string | undefined {
+  protected buildStdinPayload(
+    _input: AgentTurnInput,
+    _sessionContext: string | null = null,
+  ): string | undefined {
     return undefined;
   }
 
@@ -2688,6 +2693,7 @@ export abstract class AgentAdapter {
    */
   protected buildNextTurnPayload(
     _message: FollowUpMessage,
+    _sessionContext: string | null = null,
   ): string | undefined {
     return undefined;
   }
@@ -3255,11 +3261,14 @@ export abstract class AgentAdapter {
           context: null,
         };
         const stdinPayload = firstTurnTaken
-          ? this.buildNextTurnPayload({
-              text: opening.prompt,
-              images: turnInput.images,
-            })
-          : this.buildStdinPayload({ ...turnInput, prompt: opening.prompt });
+          ? this.buildNextTurnPayload(
+              { text: opening.prompt, images: turnInput.images },
+              opening.context,
+            )
+          : this.buildStdinPayload(
+              { ...turnInput, prompt: opening.prompt },
+              opening.context,
+            );
         // A stateful protocol has no stdin payload at all — its "here is the
         // next prompt" is a frame only the driver can build and record — so it
         // opens the turn itself through `TurnDriver.openTurn`. Without that

@@ -9,7 +9,10 @@ import {
   CLAUDE_SESSION_CONTEXT_SCAN_CHUNK_BYTES,
   CLAUDE_SESSION_CONTEXT_SCAN_MAX_BYTES,
 } from '../claude.const';
-import { heldSessionContext } from './claude-session-context.utils';
+import {
+  heldSessionContext,
+  hostContextDocument,
+} from './claude-session-context.utils';
 import { claudeProjectDirName } from './claude-sessions.utils';
 
 const SESSION = '0f1e2d3c-4b5a-4968-8776-655443322110';
@@ -41,6 +44,15 @@ describe('heldSessionContext', () => {
         type: 'assistant',
         message: { content: [{ type: 'text', text: 'ok' }] },
       },
+    ]);
+
+    expect(heldSessionContext(profile, SESSION, CWD)).toBe('NEW');
+  });
+
+  it('reads the block the adapter now sends as a document beside the words, over an older one inside them', () => {
+    const profile = profileWith([
+      user([{ type: 'text', text: wrapHostContext('first', 'OLD') }]),
+      user([{ type: 'text', text: 'later' }, hostContextDocument('NEW')]),
     ]);
 
     expect(heldSessionContext(profile, SESSION, CWD)).toBe('NEW');

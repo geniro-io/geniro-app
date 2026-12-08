@@ -34,16 +34,13 @@ describe('wrapHostContext / readHostContext', () => {
 });
 
 describe('SessionContextDelivery', () => {
-  it('wraps the first turn and leaves the next one alone once delivered', () => {
+  it('owes the first turn its block beside the prompt, never inside it, and the next one nothing once delivered', () => {
     const delivery = new SessionContextDelivery(null, () => 'CONTEXT');
 
     const first = delivery.opening(TURN);
     delivery.delivered(first.context!);
 
-    expect(first).toEqual({
-      prompt: wrapHostContext('do the thing', 'CONTEXT'),
-      context: 'CONTEXT',
-    });
+    expect(first).toEqual({ prompt: 'do the thing', context: 'CONTEXT' });
     expect(delivery.opening({ ...TURN, prompt: 'next' })).toEqual({
       prompt: 'next',
       context: null,

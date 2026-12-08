@@ -496,7 +496,7 @@ function RowShell({
         <span
           data-slot="mcp-row-state"
           title={word}
-          className="flex min-w-[18px] shrink-[50] overflow-hidden">
+          className="flex min-w-[64px] shrink-[50] overflow-hidden">
           <StatusDot tone={tone} word={word} className="text-[11.5px]" />
         </span>
         {action}

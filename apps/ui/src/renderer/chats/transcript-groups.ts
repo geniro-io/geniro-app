@@ -167,6 +167,11 @@ export interface ToolPair {
    * on every other.
    */
   scriptCalls?: ToolPair[];
+  /**
+   * An `execute` call one of whose script calls put a card on screen that
+   * nobody has answered yet; the script still waits on it after it handed back.
+   */
+  scriptCardOpen?: boolean;
 }
 
 /** A run of tool calls collapsed into one expandable transcript row. */
@@ -1163,6 +1168,35 @@ function scriptCallRowsOf(items: readonly ChatItem[]): Map<string, ChatItem[]> {
     }
   }
   return rows;
+}
+
+/**
+ * The `execute` calls whose script raised a card still waiting on the user:
+ * an `approval_request` tagged with the call's id and no verdict or
+ * unanswerable close carrying its id.
+ */
+function executeCallsWithOpenCard(items: readonly ChatItem[]): Set<string> {
+  const closed = new Set<string>();
+  for (const item of items) {
+    if (item.kind === 'approval_verdict' || item.kind === 'unanswerable') {
+      const id = payloadString(item.payload, 'id');
+      if (id !== null) {
+        closed.add(id);
+      }
+    }
+  }
+  const open = new Set<string>();
+  for (const item of items) {
+    if (item.kind !== 'approval_request') {
+      continue;
+    }
+    const parent = payloadString(item.payload, 'parentCallId');
+    const id = payloadString(item.payload, 'id');
+    if (parent !== null && id !== null && !closed.has(id)) {
+      open.add(parent);
+    }
+  }
+  return open;
 }
 
 /** A script's rows as pairs: each call with the result that carries its id. */
@@ -3254,6 +3288,7 @@ export function groupTranscript(
   }
   const claimed = new Set<string>();
   const scriptCallRows = scriptCallRowsOf(items);
+  const scriptCardsOpen = executeCallsWithOpenCard(items);
   for (const rows of scriptCallRows.values()) {
     for (const row of rows) {
       claimed.add(row.id);
@@ -3450,6 +3485,7 @@ export function groupTranscript(
           pair.scriptCalls = scriptCallPairs(
             callId === null ? [] : (scriptCallRows.get(callId) ?? []),
           );
+          pair.scriptCardOpen = callId !== null && scriptCardsOpen.has(callId);
         }
         if (callId) {
           pairsByCallId.set(callId, pair);

@@ -2086,6 +2086,28 @@ describe('groupTranscript', () => {
     ]);
   });
 
+  it('marks a script whose card still waits on the user, and not once it is answered', () => {
+    const rows = [
+      call('mcp__geniro-run-1__execute', 'x9', { code: 'return 1' }),
+      tagged(call('mcp__geniro-run-1__ask_user_question', 'x9#1', {}), 'x9'),
+      item('approval_request', {
+        id: 'card-9',
+        toolName: 'ask_user_question',
+        parentCallId: 'x9',
+      }),
+      tagged(result('x9#1', 'The question is now on the user’s screen'), 'x9'),
+      result('x9', '{"logs":[],"calls":1,"error":{"kind":"waiting"}}'),
+    ];
+    const open = groupTranscript(rows).find((entry) => entry.type === 'script');
+    const answered = groupTranscript([
+      ...rows,
+      item('approval_verdict', { id: 'card-9', approved: true }),
+    ]).find((entry) => entry.type === 'script');
+
+    expect((open as PairCardEntry).pair.scriptCardOpen).toBe(true);
+    expect((answered as PairCardEntry).pair.scriptCardOpen).toBe(false);
+  });
+
   it('draws a running script with the calls it has made so far', () => {
     const entries = groupTranscript([
       call('mcp__geniro-run-1__execute', 'x2', {

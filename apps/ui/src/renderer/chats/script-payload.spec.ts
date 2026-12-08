@@ -216,7 +216,18 @@ describe('scriptViewOf', () => {
       ]),
     );
 
+    const posted = scriptViewOf({
+      ...script(handedBack, [
+        {
+          call: question,
+          result: resultOf('x1#1', 'The question is now on the user’s screen'),
+        },
+      ]),
+      scriptCardOpen: true,
+    });
+
     expect(open.status).toBe('waiting');
+    expect(posted.status).toBe('waiting');
     expect(answered.status).toBe('done');
     expect(settledLine({ tool: 'ask_user_question', card: null })).toBe(
       'geniro.ask_user_question finished after the script stopped waiting',

@@ -162,7 +162,7 @@ export function scriptViewOf(pair: ToolPair): ScriptView {
   const answer = text === null ? null : readScriptAnswer(text);
   const calls = (pair.scriptCalls ?? []).map(callViewOf);
   return {
-    status: statusOf(pair.result, answer, calls),
+    status: statusOf(pair.result, answer, calls, pair.scriptCardOpen === true),
     code: codeOf(pair.call),
     description: descriptionOf(pair.call),
     durationMs: durationOf(pair.call, pair.result),
@@ -180,6 +180,7 @@ function statusOf(
   result: ChatItem | null,
   answer: ScriptAnswer | null,
   calls: readonly ScriptCallView[],
+  cardOpen: boolean,
 ): ScriptView['status'] {
   if (result === null) {
     return 'running';
@@ -188,7 +189,9 @@ function statusOf(
     return recordOf(result.payload)?.isError === true ? 'error' : 'done';
   }
   if (answer.error?.kind === 'waiting') {
-    return calls.length > 0 && calls.every((call) => call.state !== 'running')
+    return !cardOpen &&
+      calls.length > 0 &&
+      calls.every((call) => call.state !== 'running')
       ? 'done'
       : 'waiting';
   }

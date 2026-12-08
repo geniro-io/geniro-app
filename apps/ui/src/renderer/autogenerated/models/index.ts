@@ -10225,7 +10225,7 @@ export interface LessonProposal {
      */
     moveUp: LessonProposalMoveUpEnum | null;
     /**
-     * Undo applies: saved to memory as an entry of its own (Edit applies too), or a change filing made by itself to an agent note the user had not approved
+     * Undo applies: saved to memory as an entry of its own (Edit applies too), or a change filing made by itself to the memory entry it names
      * @type {boolean}
      * @memberof LessonProposal
      */

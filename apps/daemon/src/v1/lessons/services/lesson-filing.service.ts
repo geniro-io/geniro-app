@@ -662,9 +662,10 @@ export class LessonFilingService {
   }
 
   /**
-   * A lesson that refines, or was broken again for, an agent note the user
-   * has not approved: the note takes its text, or moves into the memory
-   * index, with no press. Anything that stops it leaves the lesson waiting.
+   * A lesson that refines, or was broken again for, an active memory entry —
+   * an approved one or the user's own included: the entry takes its text, or
+   * moves into the memory index, with no press. Anything that stops it leaves
+   * the lesson waiting.
    */
   private async applyToNote(
     row: LessonProposal,

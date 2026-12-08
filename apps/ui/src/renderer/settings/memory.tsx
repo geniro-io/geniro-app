@@ -142,7 +142,7 @@ const TAB_REQUEST: Record<EntryTab, MemoriesApiListMemoriesRequest> = {
 };
 
 const WAITING_HINT =
-  'Notes an agent wanted to add to memory, and lessons a reflection found in a chat. Approve a note to let agents use it, or forget it; save a lesson to the place it names, or reject it. A lesson that updates an agent note you have not approved applies by itself, and Undo under Saved to memory puts the old text back.';
+  'Notes an agent wanted to add to memory, and lessons a reflection found in a chat. Approve a note to let agents use it, or forget it; save a lesson to the place it names, or reject it. A lesson that updates a memory entry, one you approved or wrote included, applies by itself, and Undo under Saved to memory puts the old text back.';
 
 const TAB_EMPTY_ICON: Record<EntryTab, React.ReactNode> = {
   index: <MessagesSquare aria-hidden="true" />,

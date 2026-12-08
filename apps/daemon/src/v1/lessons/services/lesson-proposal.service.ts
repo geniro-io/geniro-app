@@ -310,8 +310,8 @@ export class LessonProposalService {
 
   /**
    * "Undo" on a lesson filed on its own: its entry is forgotten, restorable
-   * from Settings → Memory; on one that changed an agent note by itself, that
-   * change is taken back while the note is still as the lesson left it.
+   * from Settings → Memory; on one that changed a memory entry by itself, that
+   * change is taken back while the entry is still as the lesson left it.
    */
   async undo(id: string): Promise<LessonProposalWire> {
     const em = this.em.fork();

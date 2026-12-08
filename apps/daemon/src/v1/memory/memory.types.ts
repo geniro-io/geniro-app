@@ -1049,7 +1049,7 @@ export interface MemoryReflectionEffect {
   evidenceSeq: number;
 }
 
-/** What a lesson filed with no human press does to the agent note it names. */
+/** What a lesson filed with no human press does to the memory entry it names. */
 export type MemoryLessonChange =
   { kind: 'refine'; title: string; body: string } | { kind: 'index' };
 

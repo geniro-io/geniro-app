@@ -517,8 +517,8 @@ export const LessonsSpendSchema = z
 export type LessonsSpend = z.infer<typeof LessonsSpendSchema>;
 
 /**
- * What filing applied by itself to the unapproved agent note a lesson names,
- * and the note's rev right after, so Undo takes back only that change.
+ * What filing applied by itself to the memory entry a lesson names, and the
+ * entry's rev right after, so Undo takes back only that change.
  */
 export const LessonAutoAppliedSchema = z.discriminatedUnion('kind', [
   z.object({
@@ -631,7 +631,7 @@ export const LessonProposalWireSchema = z
     undoable: z
       .boolean()
       .describe(
-        'Undo applies: saved to memory as an entry of its own (Edit applies too), or a change filing made by itself to an agent note the user had not approved',
+        'Undo applies: saved to memory as an entry of its own (Edit applies too), or a change filing made by itself to the memory entry it names',
       ),
     memoryPending: z
       .boolean()

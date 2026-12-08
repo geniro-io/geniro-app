@@ -37,4 +37,18 @@ describe('mcpMismatchNotice', () => {
       "claude.ai Slack showed as connected but was not loaded in this turn — the agent's CLI started without your account's connectors. The next turn starts a fresh session that loads them.",
     );
   });
+
+  it('names the sign-in servers and the connectors each in their own sentence', () => {
+    const text = mcpMismatchNotice({
+      missing: ['figma', 'claude.ai Slack'],
+      cleared: [],
+      connectors: ['claude.ai Slack'],
+    });
+    expect(text).toContain(
+      "figma showed as connected but was not loaded in this turn — the agent's CLI reported it as needing sign-in.",
+    );
+    expect(text).toContain(
+      "claude.ai Slack showed as connected but was not loaded in this turn — the agent's CLI started without your account's connectors.",
+    );
+  });
 });

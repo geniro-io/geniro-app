@@ -226,7 +226,7 @@ describe('McpDiscoveryService', () => {
     expect(tool?.blocked).not.toBeNull();
   });
 
-  it('makes a command path that exists beside its config file absolute, so a move runs from any folder', async () => {
+  it('carries a command path that exists beside its config file as an absolute one, its address kept as written', async () => {
     const dir = tempDir('mcp-command-found-');
     await mkdir(join(dir, 'bin'));
     await writeFile(join(dir, 'bin', 'tool'), '');
@@ -250,7 +250,13 @@ describe('McpDiscoveryService', () => {
 
     const { candidates } = await discovery.candidates([]);
 
-    expect(candidates[0]?.definition.command).toBe(join(dir, 'bin', 'tool'));
+    expect(candidates[0]?.definition.resolvedCommand).toBe(
+      join(dir, 'bin', 'tool'),
+    );
+    expect(candidates[0]?.definition.command).toBe('./bin/tool');
+    expect(candidates[0]?.key).toBe(
+      discoveredKeyOf({ kind: 'command', command: './bin/tool', args: [] }),
+    );
     expect(candidates[0]?.blocked).toBeNull();
   });
 
@@ -278,7 +284,43 @@ describe('McpDiscoveryService', () => {
 
     const { candidates } = await discovery.candidates([]);
 
-    expect(candidates[0]?.definition.command).toBe(join(dir, 'tools', 'run'));
+    expect(candidates[0]?.definition.resolvedCommand).toBe(
+      join(dir, 'tools', 'run'),
+    );
+  });
+
+  it('leaves a home or variable command path for the CLI to expand', async () => {
+    const claude = fakeAdapter(() =>
+      answer([
+        source(
+          'user',
+          null,
+          'home',
+          { command: '~/bin/nowhere-tool' },
+          join(tempDir('mcp-command-home-'), '.claude.json'),
+        ),
+        source(
+          'user',
+          null,
+          'vars',
+          { command: '${HOME}/bin/nowhere-tool' },
+          join(tempDir('mcp-command-vars-'), '.claude.json'),
+        ),
+      ]),
+    );
+    const discovery = new McpDiscoveryService(
+      fakeRegistry({ claude }),
+      fakeProjects([]),
+      new McpServerStoreService({ root: tempDir('mcp-discovery-root-') }),
+      fakeSettings([]),
+    );
+
+    const { candidates } = await discovery.candidates([]);
+
+    expect(candidates.map((candidate) => candidate.blocked)).toEqual([
+      null,
+      null,
+    ]);
   });
 
   it('blocks a relative command path with no file on this Mac, and keeps the command as written', async () => {

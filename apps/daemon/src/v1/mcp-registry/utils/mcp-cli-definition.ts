@@ -19,6 +19,8 @@ export interface CliMcpDefinition {
   cwd?: string;
   /** Set by discovery when the command is a path that is not a file on this Mac; the command stays as written. */
   commandMissing?: boolean;
+  /** Set by discovery when the command is a path found on this Mac: the absolute path a moved file runs. The command stays as written, so its address is the CLI's. */
+  resolvedCommand?: string;
   env: Record<string, string>;
   headers: Record<string, string>;
   /** codex's `bearer_token_env_var`: a key the CLI reads from its environment. */
@@ -188,7 +190,7 @@ export function registryFileOf(
                 ),
         }
       : {
-          command: definition.command,
+          command: definition.resolvedCommand ?? definition.command,
           args: definition.args?.length ? definition.args : undefined,
           env: marked('env', definition.env),
         }),

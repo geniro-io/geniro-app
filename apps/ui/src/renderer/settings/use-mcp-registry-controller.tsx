@@ -109,6 +109,7 @@ export function useMcpRegistryController({
   );
   const [error, setError] = useState<string | null>(null);
   const [redirectUri, setRedirectUri] = useState<string | null>(null);
+  const [projectDisabled, setProjectDisabled] = useState<readonly string[]>([]);
   const [adding, setAdding] = useState(false);
   const [detailsId, setDetailsId] = useState<string | null>(null);
   const [reviewing, setReviewing] = useState<McpRegistryServer | null>(null);
@@ -134,6 +135,7 @@ export function useMcpRegistryController({
             : list.servers;
         setServers((held) => keepUnchanged(held, kept));
         setRedirectUri(list.redirectUri);
+        setProjectDisabled(list.projectDisabled);
       }
     } catch (err: unknown) {
       if (live()) {
@@ -450,6 +452,8 @@ export function useMcpRegistryController({
 
   return {
     servers,
+    /** The global servers the project switched off, as the last read answered; empty off a project. */
+    projectDisabled,
     discovered,
     error,
     setError,

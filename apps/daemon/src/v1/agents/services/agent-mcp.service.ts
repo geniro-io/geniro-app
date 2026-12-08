@@ -1220,6 +1220,7 @@ export class AgentMcpService {
     const missingConnectors = this.connectorsMissingFromTurn(
       agent,
       configDir,
+      prefix,
       reported,
       turn,
     ).filter(unnotedLately);
@@ -1267,12 +1268,15 @@ export class AgentMcpService {
    * CLI names its account connectors (`accountConnectorPrefix`), the turn was
    * not allow-listed (an allow-list loads on purpose just the names it lists),
    * and the turn reported none of them: then every connector that a reading of
-   * this profile taken in the last TTL, from any folder, shows connected is
-   * missing — except one the turn switched off itself. No such reading, nothing.
+   * this profile taken in the last TTL shows connected is missing — this
+   * folder's reading when there is one, since a folder can switch a connector
+   * off, else any folder's — except one the turn switched off itself. No such
+   * reading, nothing.
    */
   private connectorsMissingFromTurn(
     agent: AgentKind,
     configDir: string | null,
+    folderPrefix: string,
     reported: readonly AgentMcpServer[],
     turn: McpTurnLoadout | null,
   ): string[] {
@@ -1287,14 +1291,14 @@ export class AgentMcpService {
       return [];
     }
     const now = this.now();
+    const fresh = [...this.cache].filter(
+      ([key, entry]) =>
+        sameAgentAndProfile(key, agent, configDir) &&
+        now - entry.fetchedAt <= this.ttlMs,
+    );
+    const here = fresh.filter(([key]) => key.startsWith(folderPrefix));
     const connectors = new Set<string>();
-    for (const [key, entry] of this.cache) {
-      if (
-        !sameAgentAndProfile(key, agent, configDir) ||
-        now - entry.fetchedAt > this.ttlMs
-      ) {
-        continue;
-      }
+    for (const [, entry] of here.length > 0 ? here : fresh) {
       for (const row of entry.servers) {
         if (
           row.status === 'connected' &&

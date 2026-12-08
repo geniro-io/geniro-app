@@ -476,3 +476,24 @@ describe('displayTargetOf', () => {
     ).toBe('npx server --token=••• --token •••');
   });
 });
+
+describe('registryFileOf — a command found on this Mac', () => {
+  it('writes the absolute path discovery found, not the command as the CLI wrote it', () => {
+    const file = registryFileOf(
+      'tool',
+      {
+        kind: 'command',
+        command: './bin/tool',
+        resolvedCommand: '/Users/me/.codex/bin/tool',
+        args: ['mcp'],
+        transport: 'auto',
+        env: {},
+        headers: {},
+        keyFromEnvironment: false,
+      },
+      'none',
+      [],
+    );
+    expect(file.command).toBe('/Users/me/.codex/bin/tool');
+  });
+});

@@ -403,7 +403,7 @@ function tickSources(
   }
 }
 
-/** A command path is made absolute from its config file's folder and cwd; one that is no file on this Mac is marked missing. */
+/** A command path is found from its config file's folder and cwd: one that is a file is carried as `resolvedCommand`, one that is not is marked missing; a home or variable path is the CLI's to expand. */
 async function commandOnThisMac(
   definition: CliMcpDefinition,
   source: Pick<AgentMcpServerSource, 'file' | 'folder'>,
@@ -412,7 +412,9 @@ async function commandOnThisMac(
   if (
     definition.kind !== 'command' ||
     command === undefined ||
-    !command.includes('/')
+    !command.includes('/') ||
+    command.startsWith('~') ||
+    command.includes('$')
   ) {
     return definition;
   }
@@ -422,7 +424,7 @@ async function commandOnThisMac(
   }
   const path = resolve(base ?? '/', definition.cwd ?? '.', command);
   return (await isFile(path))
-    ? { ...definition, command: path }
+    ? { ...definition, resolvedCommand: path }
     : { ...definition, commandMissing: true };
 }
 

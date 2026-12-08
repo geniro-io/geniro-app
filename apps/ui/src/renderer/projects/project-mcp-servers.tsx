@@ -65,48 +65,22 @@ export function ProjectMcpServers({
   const queuedRef = useRef(false);
   // True while the loop that sends writes is running.
   const writingRef = useRef(false);
-  // Writes sent so far: a read begun before one may hold an older list.
-  const writesRef = useRef(0);
-
-  const read = useCoalescedRead(async (live) => {
-    const begun = writesRef.current;
-    try {
-      const list = await api.listMcpRegistryServers({ projectId });
-      if (!live()) {
-        return;
-      }
-      if (
-        !writingRef.current &&
-        !queuedRef.current &&
-        writesRef.current === begun
-      ) {
-        answeredRef.current = list.projectDisabled;
-        wantedRef.current = list.projectDisabled;
-        setWanted(list.projectDisabled);
-      }
-    } catch (err: unknown) {
-      if (live()) {
-        setError(describeDaemonError(err));
-      }
-    }
-  });
-
   useEffect(() => {
     setWanted([]);
     wantedRef.current = [];
     answeredRef.current = [];
     queuedRef.current = false;
-    read();
-    if (client === null) {
+  }, [projectId]);
+
+  useEffect(() => {
+    if (writingRef.current || queuedRef.current) {
       return;
     }
-    const offChanged = client.onMcpRegistryChanged(() => read());
-    const offConnected = client.onReconnect(() => read());
-    return () => {
-      offChanged();
-      offConnected();
-    };
-  }, [api, client, projectId, read]);
+    const answered = [...controller.projectDisabled];
+    answeredRef.current = answered;
+    wantedRef.current = answered;
+    setWanted(answered);
+  }, [controller.projectDisabled]);
 
   const drain = useLatestCallback(async (): Promise<void> => {
     if (writingRef.current) {
@@ -116,7 +90,6 @@ export function ProjectMcpServers({
     try {
       while (queuedRef.current) {
         queuedRef.current = false;
-        writesRef.current += 1;
         try {
           const written = await api.setProjectMcpRegistryDisabled({
             projectId,
@@ -128,14 +101,14 @@ export function ProjectMcpServers({
           wantedRef.current = answeredRef.current;
           setWanted(answeredRef.current);
           setError(describeDaemonError(err));
-          read();
+          controller.readServers();
           return;
         }
       }
     } finally {
       writingRef.current = false;
     }
-  }, [api, projectId, read]);
+  }, [api, projectId, controller]);
 
   const setShared = (name: string, on: boolean): void => {
     const others = wantedRef.current.filter((held) => held !== name);

@@ -3445,6 +3445,34 @@ describe('AgentMcpService — account connectors a turn did not load', () => {
     expect(marked).toHaveBeenCalledTimes(1);
   });
 
+  it('reads this folder’s own listing first, where a connector can be switched off for the folder', async () => {
+    const here = realDir();
+    const there = realDir();
+    const { service, sessions } = harness(
+      ({ cwd }) =>
+        Promise.resolve(
+          cwd === here
+            ? [{ ...server('claude.ai Slack'), status: 'disabled' as const }]
+            : [server('claude.ai Slack')],
+        ),
+      { accountConnectorPrefix: 'claude.ai ' },
+    );
+    await service.list(AgentKind.Claude, there);
+    await service.list(AgentKind.Claude, here);
+    const marked = vi.spyOn(sessions, 'markStaleWhere');
+
+    const seen = await service.observeTurnServers(
+      AgentKind.Claude,
+      here,
+      null,
+      [],
+      turnOf(),
+    );
+
+    expect(seen.missing).toEqual([]);
+    expect(marked).not.toHaveBeenCalled();
+  });
+
   it('retires the session of the folder the turn ran in, from a reading taken in another', async () => {
     const here = realDir();
     const there = realDir();

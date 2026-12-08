@@ -278,6 +278,7 @@ export function McpAddServerSheet({
           }>
           <Input
             id="mcp-server-name"
+            autoFocus
             value={draft.name}
             placeholder="linear"
             maxLength={MCP_NAME_MAX}

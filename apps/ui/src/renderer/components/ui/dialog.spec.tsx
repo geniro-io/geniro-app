@@ -595,7 +595,7 @@ describe('Dialog — full screen', () => {
     await renderViewer({ onClose: vi.fn(), fullScreen: false });
 
     expect(closeButton().className).toContain('size-[28px]');
-    expect(closeButton().parentElement!.className).toContain('h-[48px]');
+    expect(closeButton().parentElement!.className).toContain('min-h-[48px]');
     expect(overlay()!.className).not.toContain('h-dvh');
   });
 

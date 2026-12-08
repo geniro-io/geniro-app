@@ -134,7 +134,7 @@ export function PageHeader({
             phoneSub !== undefined &&
               'max-sm:flex-1 max-sm:flex-col max-sm:items-start max-sm:gap-0',
           )}>
-          <div className="flex min-w-0 items-center gap-[10px]">
+          <div className="flex max-w-full min-w-0 items-center gap-[10px]">
             {titleLead}
             {titleTail === undefined || titleTail === null ? (
               heading

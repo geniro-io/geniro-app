@@ -1470,9 +1470,13 @@ export function McpMigrationDialog({
       onClose={busy ? () => undefined : onClose}
       title={
         <span className="flex min-w-0 flex-wrap items-baseline gap-x-[12px]">
-          <span>Move your MCP servers to Geniro</span>
+          <span className="max-w-full truncate">
+            Move your MCP servers to Geniro
+          </span>
           {subtitle === null ? null : (
-            <span className="text-[13px] font-normal text-muted-foreground">
+            <span
+              title={subtitle}
+              className="max-w-full truncate text-[13px] font-normal text-muted-foreground">
               {subtitle}
             </span>
           )}

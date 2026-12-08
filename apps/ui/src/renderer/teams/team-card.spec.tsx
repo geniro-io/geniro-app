@@ -185,7 +185,7 @@ describe('TeamCard', () => {
     );
     expect(
       container.querySelector('[data-slot="team-card-warnings"]')?.textContent,
-    ).toBe('2 needs setup');
+    ).toBe('2 need setup');
     act(() =>
       root.render(
         <ul>

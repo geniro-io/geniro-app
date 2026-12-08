@@ -89,7 +89,9 @@ export function SideSheet({
   // above an overlay opened from inside it.
   const close = useLatestCallback(() => onClose(), []);
 
-  React.useEffect(() => {
+  // A layout effect runs before every passive one in its commit, so an overlay
+  // that opens inside this sheet as the sheet itself opens still ranks above it.
+  React.useLayoutEffect(() => {
     if (!open) {
       return;
     }

@@ -16,6 +16,7 @@ import { WarnPill } from '../components/warn-pill';
 import { PRACTICE_SAMPLE_TAG } from '../practice/practice-content';
 import { PracticeSampleContext } from '../practice/practice-sample-context';
 import { formatUpdated } from './format-updated';
+import { needSetupLabel } from './warning-pill';
 
 /** A project whose default this team is: its chip on the team's card. */
 export interface TeamDefault {
@@ -136,7 +137,7 @@ function SetupMark({
         icon={
           <TriangleAlert aria-hidden="true" className="size-[12px] shrink-0" />
         }>
-        {count} needs setup
+        {needSetupLabel(count)}
       </WarnPill>
     </span>
   );

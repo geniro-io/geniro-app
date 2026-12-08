@@ -153,6 +153,7 @@ describe('PageHeader', () => {
       expect(title.parentElement!.nextElementSibling?.textContent).toBe(
         'ATLSaved',
       );
+      expect(title.parentElement!.className.split(' ')).toContain('max-w-full');
     } finally {
       vi.unstubAllGlobals();
     }

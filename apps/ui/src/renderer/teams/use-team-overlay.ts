@@ -12,7 +12,11 @@ import {
 } from '../components/live-value';
 import { keepIfSame } from '../components/same-read';
 import { useLatestCallback } from '../components/use-latest-callback';
-import { daemonErrorCode, daemonErrorDetail } from '../daemon-api';
+import {
+  daemonErrorCode,
+  describeDaemonError,
+  describeSaveFailure,
+} from '../daemon-api';
 import { announceOverlaySaved } from './team-write-signals';
 import {
   AUTOSAVE_DELAY_MS,
@@ -149,7 +153,7 @@ export function useTeamOverlay(
         setError(null);
       } catch (err) {
         if (keyRef.current === key) {
-          setError(daemonErrorDetail(err) ?? String(err));
+          setError(describeDaemonError(err));
         }
       } finally {
         if (keyRef.current === key) {
@@ -193,7 +197,10 @@ export function useTeamOverlay(
         if (daemonErrorCode(err) === 'TEAM_OVERLAY_CHANGED') {
           setStale(true);
         } else {
-          writeError.current = daemonErrorDetail(err) ?? String(err);
+          writeError.current = describeSaveFailure(
+            err,
+            'the team’s settings for this project',
+          );
           setError(writeError.current);
         }
       }

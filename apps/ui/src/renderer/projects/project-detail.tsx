@@ -23,6 +23,7 @@ import { InheritedTag } from '../components/inherited-tag';
 import { InlineRenameInput } from '../components/inline-rename-input';
 import { LessonsGroup, ownLessonsValue } from '../components/lessons-group';
 import {
+  createLiveValue,
   type LiveValue,
   useLiveValue,
   useOwnLiveValue,
@@ -52,6 +53,7 @@ import {
 import { PropertyGroup, PropertyRow } from '../tasks/task-fields';
 import { taskStatusMeta } from '../tasks/task-status';
 import { targetLabel, targetOf } from '../tasks/task-target';
+import type { AutosaveState } from '../teams/use-autosave';
 import { ProjectAutopilotRows } from './project-autopilot-rows';
 import { ProjectInstructionSizes } from './project-instruction-sizes';
 import {
@@ -65,6 +67,7 @@ import { ProjectRunConfigs } from './project-run-configs';
 import { ProjectSummary } from './project-summary';
 import { ProjectTeamOffer } from './project-team-offer';
 import {
+  type OverlaySaveReport,
   ProjectKeptOverlays,
   ProjectTeamOverrides,
 } from './project-team-overrides';
@@ -79,10 +82,11 @@ const NAME_MAX = 120;
 export const PROJECT_PAGE_COLUMN =
   'mx-auto w-full max-w-[1120px] px-[16px] sm:px-[24px]';
 
-export type ProjectTab = 'instructions' | 'settings';
+export type ProjectTab = 'instructions' | 'team' | 'settings';
 
 const TABS = [
   { id: 'instructions', label: 'Instructions' },
+  { id: 'team', label: 'Team' },
   { id: 'settings', label: 'Settings' },
 ] as const satisfies readonly { id: ProjectTab; label: string }[];
 
@@ -166,9 +170,12 @@ interface ProjectSaveStatus {
   drifted: boolean;
 }
 
+const IDLE_OVERLAY_STATUS = createLiveValue<AutosaveState>('idle');
+
 /** The header's save state, subscribed alone: a save redraws this line, not the page. */
 function ProjectSaveState({
   store,
+  overlayStatus,
   chatWorking,
   elsewhere,
   onRetry,
@@ -176,6 +183,8 @@ function ProjectSaveState({
   onOpenChat,
 }: {
   store: LiveValue<ProjectSaveStatus>;
+  /** The default team's overlay save, when the project runs as a team. */
+  overlayStatus: LiveValue<AutosaveState> | null;
   chatWorking: boolean;
   elsewhere: boolean;
   onRetry: () => void;
@@ -183,11 +192,16 @@ function ProjectSaveState({
   onOpenChat: (() => void) | undefined;
 }): React.JSX.Element {
   const { status, drifted } = useLiveValue(store);
+  const overlay = useLiveValue(overlayStatus ?? IDLE_OVERLAY_STATUS);
   const state: SaveStateKind = chatWorking
     ? 'chat-working'
     : drifted || elsewhere
       ? 'changed-elsewhere'
-      : status;
+      : status === 'error' || overlay === 'failed'
+        ? 'error'
+        : status === 'saving' || overlay === 'saving'
+          ? 'saving'
+          : 'saved';
   return (
     <SaveState
       state={state}
@@ -202,8 +216,9 @@ function ProjectSaveState({
 
 /**
  * One project's page: its header with the save state and actions, a summary
- * line, then two tabs — Instructions, and Settings: who runs it (and how its
- * team works here), its board, run configurations, lessons and knowledge.
+ * line, then three tabs — Instructions; Team, the default team as the project
+ * runs it and the overrides kept of other teams; and Settings: who runs it, its
+ * MCP servers, board, run configurations, lessons and knowledge.
  */
 export function ProjectDetail({
   project,
@@ -280,6 +295,15 @@ export function ProjectDetail({
   const overlayStale = useLatestCallback(
     (reload: (() => Promise<void>) | null): void => {
       setOverlayReload(() => reload);
+    },
+    [],
+  );
+  const [overlaySave, setOverlaySave] = useState<OverlaySaveReport | null>(
+    null,
+  );
+  const overlaySaveChanged = useLatestCallback(
+    (next: OverlaySaveReport | null): void => {
+      setOverlaySave(next);
     },
     [],
   );
@@ -424,9 +448,17 @@ export function ProjectDetail({
   const saveStateNode = (
     <ProjectSaveState
       store={saveStatus}
+      overlayStatus={overlaySave?.status ?? null}
       chatWorking={chatWorking}
       elsewhere={overlayReload !== null}
-      onRetry={() => instructionsActions.current?.retry()}
+      onRetry={() => {
+        if (saveStatus.get().status === 'error') {
+          instructionsActions.current?.retry();
+        }
+        if (overlaySave?.status.get() === 'failed') {
+          void overlaySave.retry();
+        }
+      }}
       onReload={() => {
         if (overlayReload !== null) {
           void overlayReload();
@@ -578,6 +610,53 @@ export function ProjectDetail({
 
           <div
             role="tabpanel"
+            id={tabPanelId('project', 'team')}
+            aria-labelledby={tabId('project', 'team')}
+            hidden={tab !== 'team'}
+            className="flex flex-col gap-[24px]">
+            {teamSlug === null ? (
+              <SettingsGroup title="Team">
+                <ProjectTeamOffer
+                  projectName={project.name}
+                  teams={sources.teams}
+                  onChoose={(slug) =>
+                    void patchProject(projectTargetPatch(`team:${slug}`))
+                  }
+                  {...(onOpenTeams === undefined ? {} : { onOpenTeams })}
+                />
+              </SettingsGroup>
+            ) : null}
+            {apis === null || teamSlug === null ? null : (
+              <ProjectTeamOverrides
+                key={teamSlug}
+                projectId={project.id}
+                projectName={project.name}
+                projectColor={projectColor}
+                projectFolder={project.folder}
+                slug={teamSlug}
+                apis={apis}
+                client={client}
+                chatWorking={chatWorking}
+                reloadKey={chatTurns}
+                flushRef={overlayFlush}
+                onStaleChange={overlayStale}
+                onSaveChange={overlaySaveChanged}
+                saveState={saveStateNode}
+                onOpenTeam={onOpenTeam}
+              />
+            )}
+            {apis === null ? null : (
+              <ProjectKeptOverlays
+                apis={apis}
+                projectId={project.id}
+                projectName={project.name}
+                defaultTeamSlug={teamSlug}
+              />
+            )}
+          </div>
+
+          <div
+            role="tabpanel"
             id={tabPanelId('project', 'settings')}
             aria-labelledby={tabId('project', 'settings')}
             hidden={tab !== 'settings'}
@@ -602,35 +681,7 @@ export function ProjectDetail({
                 </PropertyRow>
               </PropertyGroup>
               <RunsAsPreview project={project} teams={sources.teams} />
-              {teamSlug === null ? (
-                <ProjectTeamOffer
-                  projectName={project.name}
-                  teams={sources.teams}
-                  onChoose={(slug) =>
-                    void patchProject(projectTargetPatch(`team:${slug}`))
-                  }
-                  {...(onOpenTeams === undefined ? {} : { onOpenTeams })}
-                />
-              ) : null}
             </SettingsGroup>
-
-            {apis === null || teamSlug === null ? null : (
-              <ProjectTeamOverrides
-                key={teamSlug}
-                projectId={project.id}
-                projectName={project.name}
-                projectColor={projectColor}
-                projectFolder={project.folder}
-                slug={teamSlug}
-                apis={apis}
-                client={client}
-                chatWorking={chatWorking}
-                reloadKey={chatTurns}
-                flushRef={overlayFlush}
-                onStaleChange={overlayStale}
-                onOpenTeam={onOpenTeam}
-              />
-            )}
 
             {MCP_REGISTRY_VISIBLE && apis !== null ? (
               <ProjectMcpServers
@@ -733,15 +784,6 @@ export function ProjectDetail({
                 />
               </button>
             </SettingsPanel>
-
-            {apis === null ? null : (
-              <ProjectKeptOverlays
-                apis={apis}
-                projectId={project.id}
-                projectName={project.name}
-                defaultTeamSlug={teamSlug}
-              />
-            )}
           </div>
         </div>
       </div>

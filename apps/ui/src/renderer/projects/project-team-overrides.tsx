@@ -13,6 +13,7 @@ import type {
 import { mcpConfigActions } from '../chats/mcp-config-actions';
 import { CliServerLoginProgress } from '../components/cli-login-progress';
 import { ConfirmActionButton } from '../components/confirm-action-button';
+import type { LiveValue } from '../components/live-value';
 import { MemberAvatar } from '../components/member-avatar';
 import { MemberRow } from '../components/member-row';
 import { NoteBox } from '../components/note-box';
@@ -62,6 +63,7 @@ import {
   withOverlayBlocks,
   withTeamSettings,
 } from '../teams/team-overlay-doc';
+import type { AutosaveState } from '../teams/use-autosave';
 import { configDirCapabilityFrom } from '../teams/use-config-dir-capability';
 import {
   type InstructionDraftSource,
@@ -74,6 +76,12 @@ import { useTeamOverlay } from '../teams/use-team-overlay';
 import { useSharedCapabilities } from '../use-capabilities';
 import { useCliLogin } from '../use-cli-login';
 import { ProjectPageSlotsContext } from './project-page-slots';
+
+/** The overlay's save state, and the retry that re-sends it, for the page's header. */
+export interface OverlaySaveReport {
+  status: LiveValue<AutosaveState>;
+  retry: () => Promise<unknown>;
+}
 
 type MemberPatch = Partial<Omit<TeamMember, 'id'>>;
 
@@ -123,6 +131,8 @@ export function ProjectTeamOverrides({
   reloadKey,
   flushRef,
   onStaleChange,
+  onSaveChange,
+  saveState,
   onOpenTeam,
   client = null,
 }: {
@@ -142,6 +152,10 @@ export function ProjectTeamOverrides({
   flushRef: React.RefObject<(() => Promise<unknown>) | null>;
   /** Told when the overlay goes stale and when it is fresh again, with the reload that fixes it. */
   onStaleChange?: (reload: (() => Promise<void>) | null) => void;
+  /** Told the overlay's save state and its retry; null once the section is gone. */
+  onSaveChange?: (save: OverlaySaveReport | null) => void;
+  /** The page's save state, drawn in a phone's member sheet under the title. */
+  saveState?: React.ReactNode;
   onOpenTeam: (slug: string) => void;
   /** The daemon's events: the members' Geniro servers are read again when the list changes. */
   client?: DaemonClient | null;
@@ -192,6 +206,13 @@ export function ProjectTeamOverrides({
     },
     [],
   );
+  useEffect(() => {
+    onSaveChange?.({
+      status: overlayState.status,
+      retry: () => flushOverlay.current(),
+    });
+  }, [overlayState.status, onSaveChange]);
+  useEffect(() => () => onSaveChange?.(null), [onSaveChange]);
   const health = useTeamHealth(apis, slug, { probe: false, projectId });
   const registryState = useMemberRegistryServers(
     apis.mcpRegistry,
@@ -382,6 +403,7 @@ export function ProjectTeamOverrides({
         <MemberSheet
           key={selected.id}
           member={selected}
+          saveState={saveState}
           subtitle={`in ${projectName} · ${agentDisplayName(identities, shown.agent)} · ${shown.model ?? 'default model'}`}
           issuesFor={NO_ISSUES}
           problems={problemsOf(selected.id)}

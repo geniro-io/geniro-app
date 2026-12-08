@@ -186,6 +186,8 @@ vi.mock('../daemon-api', async (importOriginal) => ({
     .daemonErrorCode,
   describeDaemonError: (await importOriginal<typeof daemonApiModule>())
     .describeDaemonError,
+  describeSaveFailure: (await importOriginal<typeof daemonApiModule>())
+    .describeSaveFailure,
   // Read by the MCP listing a selected member asks for.
   MCP_ROUTE_TIMEOUT_MS: 60_000,
   createDaemonApis: () => ({
@@ -1234,7 +1236,7 @@ describe('Teams — edits made while the chat agent works', () => {
 describe('Teams — leaving the builder', () => {
   it('stays, with the reason on screen, when the last save was refused', async () => {
     saveTeam.mockRejectedValue(
-      new Error('daemon PUT failed (400): the disk is full'),
+      new Error('daemon PUT failed (400): {"code":"ENOSPC"}'),
     );
     await openBuilder();
     await edit();
@@ -1255,7 +1257,7 @@ describe('Teams — leaving the builder', () => {
     }));
     history.replaceState(null, '');
     saveTeam.mockRejectedValue(
-      new Error('daemon PUT failed (400): the disk is full'),
+      new Error('daemon PUT failed (400): {"code":"ENOSPC"}'),
     );
     await openBuilder();
     await edit();
@@ -3765,7 +3767,8 @@ describe('Teams — a save over a file changed outside the builder', () => {
     await type(container.querySelector('#member-name'), 'Boss');
     await wait(900);
     expect(saveStateOf()).toBe('error');
-    expect(container.textContent).toContain('failed (500)');
+    expect(container.textContent).toContain('no permission to write its file');
+    expect(container.textContent).not.toContain('{"code"');
 
     await type(container.querySelector('#member-name'), 'Lead');
     await wait(900);

@@ -395,3 +395,63 @@ describe('ProjectTeamOverrides — the member sheet in project mode', () => {
     });
   });
 });
+
+describe('ProjectTeamOverrides — the save state the page reads', () => {
+  it('reports a refused overlay write as failed, in a plain sentence, and a retry that saves again', async () => {
+    teamsApi.getTeam.mockResolvedValue({
+      slug: 'crew',
+      hash: 'team-1',
+      team: crew({}),
+    });
+    teamsApi.getTeamOverlay.mockResolvedValue(overlayWire({}));
+    teamsApi.saveTeamOverlay.mockRejectedValueOnce(
+      new Error(
+        'daemon PUT /v1/teams/crew/overlays/p1 failed (500): {"statusCode":500}',
+      ),
+    );
+    const reports: ({
+      status: { get: () => string };
+      retry: () => Promise<unknown>;
+    } | null)[] = [];
+    container = document.createElement('div');
+    sheet = document.createElement('div');
+    document.body.append(container, sheet);
+    root = createRoot(container);
+    const draw = (): Promise<void> =>
+      act(async () => {
+        root!.render(
+          <ProjectPageSlotsContext.Provider value={{ sheet }}>
+            <ProjectTeamOverrides
+              projectId="p1"
+              projectName="Billing API"
+              projectFolder="/work/billing"
+              slug="crew"
+              apis={apis}
+              chatWorking={false}
+              reloadKey={0}
+              flushRef={{ current: null }}
+              onSaveChange={(save) => reports.push(save)}
+              onOpenTeam={() => undefined}
+            />
+          </ProjectPageSlotsContext.Provider>,
+        );
+      });
+    await draw();
+    await settle();
+    await press('+ Add block');
+    await settle();
+
+    const latest = reports.at(-1)!;
+    expect(latest.status.get()).toBe('failed');
+    expect(container.textContent).toContain(
+      'Couldn’t save the team’s settings for this project — the daemon refused the write.',
+    );
+    expect(container.textContent).not.toContain('failed (500)');
+
+    await act(async () => {
+      await latest.retry();
+    });
+    await settle();
+    expect(latest.status.get()).toBe('saved');
+  });
+});

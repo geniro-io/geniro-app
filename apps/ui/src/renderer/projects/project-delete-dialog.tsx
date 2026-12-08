@@ -248,7 +248,7 @@ export function ProjectDeleteDialog({
         ),
       );
     } catch (err: unknown) {
-      onError(String(err));
+      onError(describeDaemonError(err));
     }
     setDeleting(false);
     onDeleted(projectId);

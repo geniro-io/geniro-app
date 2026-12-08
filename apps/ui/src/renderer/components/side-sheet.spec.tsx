@@ -304,6 +304,27 @@ describe('SideSheet', () => {
     expect(onClose).toHaveBeenCalledTimes(1);
   });
 
+  it('draws a node subline beside the title, so a save state with its Retry fits there', () => {
+    const page = render(
+      <SideSheet
+        open
+        onClose={() => {}}
+        title="Tess"
+        phoneBar={{
+          title: 'Dev Team',
+          sub: <span data-testid="held-save-state">Not saved — Retry</span>,
+        }}>
+        <p>body</p>
+      </SideSheet>,
+    );
+    const sub = page.querySelector<HTMLElement>(
+      '[data-slot="side-sheet-phone-bar"] [data-slot="side-sheet-phone-sub"]',
+    )!;
+
+    expect(sub.querySelector('[data-testid="held-save-state"]')).not.toBeNull();
+    expect(sub.querySelector('.truncate')).toBeNull();
+  });
+
   it('names a sheet whose title is a node by its label', () => {
     const el = render(
       <SideSheet

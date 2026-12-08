@@ -108,7 +108,9 @@ describe('useTeamOverlay — a refused write', () => {
     await act(async () => {
       await state.flush();
     });
-    expect(state.error).toBe('Error: Internal server error');
+    expect(state.error).toBe(
+      'Couldn’t save the team’s settings for this project — Internal server error. Your edits are kept; press Retry to try again.',
+    );
     expect(state.status.get()).toBe('failed');
 
     act(() => state.edit(() => ({})));

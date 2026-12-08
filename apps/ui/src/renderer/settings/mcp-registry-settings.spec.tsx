@@ -813,10 +813,13 @@ describe('Server details', () => {
     );
 
     expect(document.body.textContent).toContain('Add vault to acme-web?');
-    const keys = [...document.querySelectorAll('button')].find((button) =>
-      button.textContent?.includes('Use the same keys'),
+    const keys = document.querySelector<HTMLButtonElement>(
+      '[role="switch"][aria-label="Use the same keys"]',
     );
     expect(keys?.getAttribute('aria-checked')).toBe('false');
+    expect(document.body.textContent).toContain(
+      'Copied in the Keychain; you can replace them there later.',
+    );
     await press(keys);
     await press(
       [

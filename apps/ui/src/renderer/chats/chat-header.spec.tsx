@@ -857,6 +857,26 @@ describe('ChatHeader — how long this thread WORKED', () => {
     ).not.toContain('Needs your decision');
   });
 
+  it('shortens the deciding word below sm and keeps the full one and its aria label from sm up', () => {
+    const el = render(
+      <ChatHeader {...baseProps} status="completed" deciding />,
+    );
+    const state = el.querySelector('[data-slot="thread-status"]')!;
+    const spans = [...state.querySelectorAll('span')];
+
+    expect(
+      spans
+        .find((span) => span.textContent === 'Decide')
+        ?.classList.contains('sm:hidden'),
+    ).toBe(true);
+    expect(
+      spans
+        .find((span) => span.textContent === 'Needs your decision')
+        ?.classList.contains('max-sm:hidden'),
+    ).toBe(true);
+    expect(state.getAttribute('aria-label')).toBe('Needs your decision');
+  });
+
   it('leaves the status pill without the whole-thread title while not Done', () => {
     const el = render(
       <ChatHeader
@@ -1476,5 +1496,26 @@ describe('ChatHeader — the phone header’s waiting count and status line', ()
     const readout = line.querySelector('[data-slot="thread-metrics"]');
     expect(readout?.classList.contains('shrink-0')).toBe(true);
     expect(readout?.classList.contains('truncate')).toBe(false);
+  });
+
+  it('gives the phone status line the same short word', () => {
+    stubPhoneViewport();
+    const el = render(
+      <ChatHeader {...baseProps} status="completed" deciding />,
+    );
+    const spans = [
+      ...el.querySelectorAll('[data-slot="chat-header-status-line"] span'),
+    ];
+
+    expect(
+      spans
+        .find((span) => span.textContent === 'Decide')
+        ?.classList.contains('sm:hidden'),
+    ).toBe(true);
+    expect(
+      spans
+        .find((span) => span.textContent === 'Needs your decision')
+        ?.classList.contains('max-sm:hidden'),
+    ).toBe(true);
   });
 });

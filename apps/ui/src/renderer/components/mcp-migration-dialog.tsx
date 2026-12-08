@@ -60,13 +60,13 @@ const REVIEW_PAGE = 'review';
 const REVIEW_LEAD =
   'What happens after you press Move. Nothing stops working: each CLI keeps its copy until Geniro’s is ready.';
 const GROUP_PROFILE_HINT =
-  'Signed-in servers are ticked for one profile per CLI.';
+  'A signed-in server starts with one profile per CLI, since another profile may hold another account.';
 const KEY_COPY = 'Copy key(s) to Keychain';
 const SWITCH_OFF_HEAD = 'Turn off the CLI’s own copy';
 const SWITCH_OFF_HINT =
-  'Once Geniro’s copy works, these CLIs skip their own copy on Geniro’s turns. Their config files are not changed.';
+  'Geniro’s copy runs instead on Geniro’s turns. Config files stay as they are.';
 const KEEP_ON_HINT =
-  'Each CLI keeps loading its own copy too, so agents get this server twice.';
+  'Each CLI keeps its own copy too, so agents get this server twice.';
 const GLOBAL_PLACE = 'global';
 
 /** What the person changed on one row. A row with no entry keeps what the daemon found. */
@@ -733,38 +733,41 @@ function MigrationRow({
             />
           </span>
         </div>
-        <span
-          data-slot="mcp-migration-sources"
-          title={sourcesLine(server)}
-          className="text-[12px] break-words text-hint">
-          {sourcesLine(server)}
-        </span>
-        {blocked ? null : (
-          <div className="flex flex-wrap items-center gap-x-[8px] gap-y-[4px]">
-            <span className="text-[12.5px] text-muted-foreground">
-              Moves to
+        <div className="flex min-w-0 flex-wrap items-center gap-x-[10px] gap-y-[2px]">
+          <span
+            data-slot="mcp-migration-sources"
+            title={sourcesLine(server)}
+            className="min-w-0 flex-1 basis-[280px] truncate text-[12px] text-hint">
+            {sourcesLine(server)}
+          </span>
+          {blocked ? null : (
+            <span className="flex shrink-0 items-center gap-[4px]">
+              <ArrowRight
+                aria-hidden="true"
+                className="size-[12px] text-hint"
+              />
+              <Select
+                aria-label={'Where ' + server.name + ' moves'}
+                variant="ghost"
+                side="bottom"
+                placeholder="Pick a place"
+                value={plan.scope}
+                groups={[
+                  {
+                    items: [
+                      { value: GLOBAL_PLACE, label: 'Global — every project' },
+                      ...places.map((place) => ({
+                        value: place.id,
+                        label: place.name,
+                      })),
+                    ],
+                  },
+                ]}
+                onValueChange={onPlace}
+              />
             </span>
-            <Select
-              aria-label={'Where ' + server.name + ' moves'}
-              variant="ghost"
-              side="bottom"
-              placeholder="Pick a place"
-              value={plan.scope}
-              groups={[
-                {
-                  items: [
-                    { value: GLOBAL_PLACE, label: 'Global — every project' },
-                    ...places.map((place) => ({
-                      value: place.id,
-                      label: place.name,
-                    })),
-                  ],
-                },
-              ]}
-              onValueChange={onPlace}
-            />
-          </div>
-        )}
+          )}
+        </div>
         {split === null ? null : (
           <div className="flex flex-wrap items-center gap-x-[8px] gap-y-[2px]">
             {split.caption === null ? null : (
@@ -779,22 +782,22 @@ function MigrationRow({
             </Button>
           </div>
         )}
-        {open.length === 0 ? null : (
+        {open.length === 0 || blocked ? null : (
           <div
             data-slot="mcp-migration-switch-off"
             data-on={!plan.keepOn}
             className={cn(
-              'flex flex-col gap-[8px] rounded-lg px-[10px] py-[8px] transition-colors duration-fast ease-standard',
+              'flex flex-col gap-[6px] rounded-lg px-[10px] py-[7px] transition-colors duration-fast ease-standard',
               plan.keepOn ? 'bg-accent/40' : 'bg-attention-soft',
             )}>
-            <label className="flex min-w-0 items-start gap-[10px]">
+            <label className="flex min-w-0 items-center gap-[10px]">
               <Switch
                 aria-label={SWITCH_OFF_HEAD}
                 checked={!plan.keepOn}
                 disabled={switchesLocked}
                 onCheckedChange={(on) => onKeepOn(!on)}
               />
-              <span className="flex min-w-0 flex-col gap-[2px]">
+              <span className="flex min-w-0 flex-wrap items-baseline gap-x-[8px]">
                 <span className="text-[13px] font-medium">
                   {SWITCH_OFF_HEAD}
                 </span>

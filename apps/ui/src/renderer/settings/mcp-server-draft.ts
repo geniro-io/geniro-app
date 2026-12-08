@@ -575,7 +575,7 @@ export function inputOfJson(
       projectId: null,
       kind: 'command',
       command: record.command.trim(),
-      args: (record.args as string[] | undefined) ?? [],
+      args: record.args ?? [],
       env: env.values ?? {},
       auth: auth as (typeof AUTHS)[number],
     },

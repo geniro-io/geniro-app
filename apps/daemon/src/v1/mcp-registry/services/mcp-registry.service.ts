@@ -484,7 +484,10 @@ export class McpRegistryService implements OnModuleInit, OnModuleDestroy {
         });
         continue;
       }
-      if (chosenProject !== null && !(await this.projectExists(chosenProject))) {
+      if (
+        chosenProject !== null &&
+        !(await this.projectExists(chosenProject))
+      ) {
         result.skipped.push({ key, reason: 'That project no longer exists' });
         continue;
       }

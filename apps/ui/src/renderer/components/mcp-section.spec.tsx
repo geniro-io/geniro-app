@@ -87,7 +87,7 @@ function rows(el: HTMLElement): string[] {
 function groupOf(el: HTMLElement, name: string): string | null {
   return (
     el
-      .querySelector('[data-mcp-server="' + name + '"]')
+      .querySelector('[data-slot="mcp-row"][data-mcp-server="' + name + '"]')
       ?.closest('[data-slot="mcp-group"]')
       ?.getAttribute('data-group') ?? null
   );
@@ -154,7 +154,7 @@ describe('McpSection — the summary', () => {
       loading: false,
     });
     const summary = el.querySelector('[data-slot="mcp-summary"]')!.textContent;
-    expect(summary).toContain('2 working');
+    expect(summary).toContain('2 on');
     expect(summary).toContain('1 need you');
     expect(summary).toContain('1 off');
     const quiet = render({ listing: listing({ name: 'x' }), loading: false });
@@ -267,8 +267,8 @@ describe('McpSection — groups', () => {
     expect(groupOf(el, 'broken')).toBe('Need you');
     expect(groupOf(el, 'signin')).toBe('Need you');
     expect(groupOf(el, 'approve')).toBe('Need you');
-    expect(groupOf(el, 'ok')).toBe('Working');
-    expect(groupOf(el, 'dialling')).toBe('Working');
+    expect(groupOf(el, 'ok')).toBe('On');
+    expect(groupOf(el, 'dialling')).toBe('On');
     expect(el.querySelector('[data-group="Off"]')).toBeNull();
   });
 
@@ -280,7 +280,7 @@ describe('McpSection — groups', () => {
     expect(rows(el)).toEqual(['Alpha', 'mid', 'zeta']);
   });
 
-  it('says what each state is in words, and says nothing for a server that simply works', () => {
+  it('says what each state is in words, and On for a server that simply works', () => {
     const el = render({
       listing: listing(
         { name: 'ok' },
@@ -292,10 +292,10 @@ describe('McpSection — groups', () => {
     });
     const word = (name: string): string | null | undefined =>
       rowOf(el, name).querySelector('[data-slot="mcp-row-state"]')?.textContent;
-    expect(word('ok')).toBeUndefined();
-    expect(word('signin')).toBe('needs sign-in');
-    expect(word('dialling')).toBe('connecting…');
-    expect(word('off')).toBe('off');
+    expect(word('ok')).toBe('On');
+    expect(word('signin')).toBe('Sign in');
+    expect(word('dialling')).toBe('Connecting…');
+    expect(word('off')).toBe('Off');
   });
 });
 
@@ -309,13 +309,13 @@ describe('McpSection — a server that does not answer', () => {
         loading: false,
         onRefresh,
       });
-      expect(groupOf(el, 'slow')).toBe('Working');
+      expect(groupOf(el, 'slow')).toBe('On');
       act(() => {
         vi.advanceTimersByTime(SLOW_TO_ANSWER_MS);
       });
       expect(groupOf(el, 'slow')).toBe('Need you');
       const row = openRow(el, 'slow');
-      expect(row.textContent).toContain('slow to answer');
+      expect(row.textContent).toContain('Slow to answer');
       press(buttonNamed(row, 'Retry'));
       expect(onRefresh).toHaveBeenCalledTimes(1);
     } finally {
@@ -334,7 +334,8 @@ describe('McpSection — a server that does not answer', () => {
       loading: false,
     });
     expect(rowOf(el, 'short').textContent).toContain('HTTP 502: dial failed');
-    expect(buttonNamed(rowOf(el, 'long'), 'Show more')).toBeDefined();
+    expect(rowOf(el, 'long').textContent).toContain(long);
+    expect(buttonNamed(openRow(el, 'long'), 'Show more')).toBeDefined();
     expect(rowOf(el, 'fine').textContent).not.toContain('not shown');
   });
 });
@@ -358,7 +359,7 @@ describe('McpSection — an opened row', () => {
       '[data-slot="mcp-row-detail"]',
     )!.textContent;
     expect(detail).toContain('npx gh-mcp');
-    expect(detail).toContain('Yours');
+    expect(detail).toContain('CLI');
     expect(detail).toContain('4 tools');
   });
 
@@ -375,7 +376,7 @@ describe('McpSection — an opened row', () => {
     const source = (name: string): string | null | undefined =>
       rowOf(el, name).querySelector('[data-slot="mcp-server-source"]')
         ?.textContent;
-    expect(source('mine')).toBe('Yours');
+    expect(source('mine')).toBe('CLI');
     expect(source('here')).toBe('This folder');
     expect(source('plug')).toBe('Plugin · sites');
     expect(source('nowhere')).toBeUndefined();
@@ -531,9 +532,10 @@ describe('McpSection — Geniro servers', () => {
       loading: false,
     });
     expect(rows(el)).toEqual(['codegraph']);
-    const geniro = el.querySelector('[data-group="Geniro servers"]')!;
     expect(
-      geniro.querySelector('[data-mcp-server="codegraph"]'),
+      el.querySelector(
+        '[data-slot="mcp-geniro-row"][data-mcp-server="codegraph"]',
+      ),
     ).not.toBeNull();
   });
 
@@ -606,7 +608,7 @@ describe('McpSection — Geniro servers', () => {
       '[data-slot="mcp-geniro-row"][data-mcp-server="stand-echo"]',
     )!;
     expect(row.textContent.match(/1 tool/g)).toHaveLength(1);
-    expect(row.textContent).toContain('Ready · 1 tool');
+    expect(row.textContent).toContain('Geniro');
   });
 
   it('says under the group what the registry warns about, and draws no group for a surface with no registry or gateway row', () => {
@@ -623,6 +625,43 @@ describe('McpSection — Geniro servers', () => {
     expect(el.textContent).toContain('grok may load it twice');
     const bare = render({ listing: listing({ name: 'a' }), loading: false });
     expect(bare.querySelector('[data-group="Geniro servers"]')).toBeNull();
+  });
+});
+
+describe('McpSection — one list for both kinds', () => {
+  it('files Geniro rows and CLI rows into the same groups, by name, with one row look', () => {
+    const on = aRegistryServer({ id: 'global/beta', name: 'beta' });
+    const off = aRegistryServer({ id: 'global/delta', name: 'delta' });
+    const el = render({
+      listing: listing(
+        { name: 'alpha' },
+        { name: 'charlie', disabled: true },
+        { name: 'geniro_beta', toolCount: 2 },
+      ),
+      loading: false,
+      registry: {
+        servers: [on, off],
+        disabled: [off.id],
+        warning: null,
+        onSetEnabled: vi.fn(),
+      },
+    });
+    const groups = [...el.querySelectorAll('[data-slot="mcp-group"]')].map(
+      (group) => [
+        group.getAttribute('data-group'),
+        [...group.querySelectorAll('[data-mcp-server]')].map((row) =>
+          row.getAttribute('data-mcp-server'),
+        ),
+      ],
+    );
+    expect(groups).toEqual([
+      ['On', ['alpha', 'beta']],
+      ['Off', ['charlie', 'delta']],
+    ]);
+    const states = [
+      ...el.querySelectorAll('[data-mcp-server] [data-slot="mcp-row-state"]'),
+    ];
+    expect(states).toHaveLength(4);
   });
 });
 

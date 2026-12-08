@@ -18,7 +18,6 @@ import { Chip, ChipChevron } from '../components/ui/chip';
 import { Popover } from '../components/ui/popover';
 import { Row } from '../components/ui/row';
 import { Select } from '../components/ui/select';
-import { Stepper } from '../components/ui/stepper';
 import { Switch } from '../components/ui/switch';
 import { cn } from '../components/ui/utils';
 import { RunsAs } from '../projects/project-card';
@@ -26,6 +25,34 @@ import { TASK_STATUS_META, taskStatusMeta } from './task-status';
 
 /** The daemon REFUSES a cap above this rather than clamping it. */
 export const MAX_CONCURRENT_CEILING = 5;
+
+/** How many of a project's cards the autopilot runs at once, picked from 1 to the ceiling. */
+export function RunsAtOnceSelect({
+  value,
+  onChange,
+}: {
+  value: number;
+  onChange: (next: number) => void;
+}): React.JSX.Element {
+  const current = Math.min(MAX_CONCURRENT_CEILING, Math.max(1, value));
+  return (
+    <Select
+      aria-label="Runs at once"
+      variant="ghost"
+      side="bottom"
+      value={String(current)}
+      groups={[
+        {
+          items: Array.from({ length: MAX_CONCURRENT_CEILING }, (_, index) => ({
+            value: String(index + 1),
+            label: index === 0 ? '1 run' : `${index + 1} runs`,
+          })),
+        },
+      ]}
+      onValueChange={(next) => onChange(Number(next))}
+    />
+  );
+}
 
 /**
  * The refusals the board's run settings can answer. The others — a card the
@@ -269,15 +296,8 @@ export function AutopilotControl({
                   would put a second one on the same element. */}
               <div className="flex items-center justify-between gap-2 text-[12px] text-muted-foreground">
                 Runs at once
-                {/* A stepper, not a number field — the range is 1..5, so the
-                    bound is enforced by the control having nowhere further to
-                    go rather than by refusing what was typed. */}
-                <Stepper
-                  size="sm"
+                <RunsAtOnceSelect
                   value={project.autopilotMaxConcurrent}
-                  min={1}
-                  max={MAX_CONCURRENT_CEILING}
-                  aria-label="Runs at once"
                   onChange={(next) => {
                     onUpdate({ autopilotMaxConcurrent: next });
                   }}

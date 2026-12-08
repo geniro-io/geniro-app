@@ -1331,7 +1331,7 @@ describe('AgentsTab', () => {
 
     // The per-SERVER path is still wired: the card surfaces the server's
     // needs-sign-in state, which it can only do from a listing it still renders.
-    expect(mcpPopup().textContent).toContain('needs sign-in');
+    expect(mcpPopup().textContent).toContain('Sign in');
     // The per-CLI control — gone. Its `aria-label` was `Sign in to <cli>`.
     expect(
       document.querySelector('button[aria-label^="Sign in to"]'),
@@ -1601,7 +1601,9 @@ describe('AgentsTab — MCP servers', () => {
 
     openMcpList(el, 'Worker');
 
-    expect(mcpPopup().textContent).toContain('Geniro servers');
+    expect(
+      mcpPopup().querySelector('[data-slot="mcp-geniro-row"]'),
+    ).not.toBeNull();
     expect(
       mcpPopup().querySelector(
         '[data-slot="mcp-geniro-row"][data-mcp-server="wispr"]',
@@ -1775,12 +1777,12 @@ describe('AgentsTab — MCP servers', () => {
     // worth reading.
     expect(orchestrator.textContent).not.toContain('connected');
     expect(orchestrator.querySelector('.bg-success')).not.toBeNull();
-    expect(orchestrator.textContent).toContain('failed');
+    expect(orchestrator.textContent).toContain('Can’t connect');
     // An UNAPPROVED server keeps no word of its own either, and for the
     // stronger version of the same reason: it is not a health reading at all
     // but a choice nobody has made yet, so it is counted under its own heading
     // rather than badged among the servers that are working.
-    expect(orchestrator.textContent).toContain('needs approval');
+    expect(orchestrator.textContent).toContain('Needs approval');
     expect(orchestrator.textContent).not.toContain('pending');
   });
 

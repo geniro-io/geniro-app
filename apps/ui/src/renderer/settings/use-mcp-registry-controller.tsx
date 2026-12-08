@@ -19,8 +19,8 @@ import {
   readCliProfileDirs,
   type TeamsClient,
 } from './cli-profile-dirs';
-import type { McpServerActions } from './mcp-server-card';
 import { McpAddServerSheet } from './mcp-add-server-sheet';
+import type { McpServerActions } from './mcp-server-card';
 import { McpServerDetails } from './mcp-server-details';
 import { needOf } from './mcp-server-needs';
 import { McpServerReviewDialog } from './mcp-server-review-dialog';

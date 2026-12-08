@@ -214,32 +214,33 @@ describe('AutopilotControl', () => {
   });
 
   // The daemon REFUSES an over-ceiling cap rather than clamping it, so a value
-  // it would reject must never be sent. It used to be a number field, where
-  // that meant validating what was typed; a stepper makes the bad value
-  // unreachable instead — there is simply nowhere further to press.
+  // it would reject is never offered: the menu holds 1 to the ceiling only.
   it('cannot send a cap the daemon would refuse', () => {
-    const onUpdate = vi.fn();
     openPanel(
       control(
         {
           autopilotEnabled: true,
           autopilotMaxConcurrent: MAX_CONCURRENT_CEILING,
         },
-        { onUpdate },
+        { onUpdate: vi.fn() },
       ),
     );
 
-    const up = document.body.querySelector<HTMLButtonElement>(
-      '[aria-label="Increase Runs at once"]',
-    );
-    expect(up?.disabled).toBe(true);
     act(() => {
-      up?.click();
+      document.body
+        .querySelector<HTMLButtonElement>(
+          '[data-menu-trigger][aria-label="Runs at once"]',
+        )
+        ?.click();
     });
-    expect(onUpdate).not.toHaveBeenCalled();
+    const values = [
+      ...document.body.querySelectorAll<HTMLElement>('[role="option"]'),
+    ].map((option) => option.textContent?.trim());
+    expect(values).toHaveLength(MAX_CONCURRENT_CEILING);
+    expect(values.at(-1)).toBe(`${MAX_CONCURRENT_CEILING} runs`);
   });
 
-  it('steps the cap with the + and − controls', () => {
+  it('sets the cap to the number picked', () => {
     const onUpdate = vi.fn();
     openPanel(
       control(
@@ -251,8 +252,13 @@ describe('AutopilotControl', () => {
     act(() => {
       document.body
         .querySelector<HTMLButtonElement>(
-          '[aria-label="Increase Runs at once"]',
+          '[data-menu-trigger][aria-label="Runs at once"]',
         )
+        ?.click();
+    });
+    act(() => {
+      [...document.body.querySelectorAll<HTMLElement>('[role="option"]')]
+        .find((option) => option.textContent?.trim() === '4 runs')
         ?.click();
     });
 

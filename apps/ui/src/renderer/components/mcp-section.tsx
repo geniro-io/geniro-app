@@ -5,7 +5,6 @@ import {
   Loader2,
   Lock,
   LogIn,
-  Plug,
   Plus,
   RefreshCw,
   ShieldCheck,
@@ -32,7 +31,6 @@ import { StatusDot, type StatusTone } from './status-dot';
 import { Button } from './ui/button';
 import { Menu } from './ui/menu';
 import { Switch } from './ui/switch';
-import { Tag } from './ui/tag';
 import { cn } from './ui/utils';
 
 /** A CLI server that copies a Geniro server: the Geniro server, the CLI's copy, and whether the CLI keeps it on. */
@@ -105,27 +103,27 @@ export function rowStateOf(
 ): RowState {
   if (copy !== undefined) {
     return copy.on
-      ? { tone: 'warn', word: 'loaded twice', bucket: 'needs' }
+      ? { tone: 'warn', word: 'Loaded twice', bucket: 'needs' }
       : { tone: 'unknown', word: 'Geniro’s copy runs', bucket: 'off' };
   }
   if (server.disabled || server.status === 'disabled') {
-    return { tone: 'unknown', word: 'off', bucket: 'off' };
+    return { tone: 'unknown', word: 'Off', bucket: 'off' };
   }
   switch (server.status) {
     case 'connected':
       return { tone: 'ok', word: null, bucket: 'working' };
     case 'failed':
-      return { tone: 'bad', word: 'failed', bucket: 'needs' };
+      return { tone: 'bad', word: 'Can’t connect', bucket: 'needs' };
     case 'needs_auth':
-      return { tone: 'warn', word: 'needs sign-in', bucket: 'needs' };
+      return { tone: 'warn', word: 'Sign in', bucket: 'needs' };
     case 'pending':
-      return { tone: 'warn', word: 'needs approval', bucket: 'needs' };
+      return { tone: 'warn', word: 'Needs approval', bucket: 'needs' };
     case 'loading':
       return slow
-        ? { tone: 'warn', word: 'slow to answer', bucket: 'needs' }
-        : { tone: 'unknown', word: 'connecting…', bucket: 'working' };
+        ? { tone: 'warn', word: 'Slow to answer', bucket: 'needs' }
+        : { tone: 'unknown', word: 'Connecting…', bucket: 'working' };
     default:
-      return { tone: 'unknown', word: 'unknown', bucket: 'working' };
+      return { tone: 'unknown', word: 'Unknown', bucket: 'working' };
   }
 }
 
@@ -137,7 +135,7 @@ function sourceOf(server: AgentMcpServer): string | null {
   if (server.scope === 'workspace') {
     return 'This folder';
   }
-  return server.scope === 'user' ? 'Yours' : null;
+  return server.scope === 'user' ? 'CLI' : null;
 }
 
 function toolsWord(count: number): string {
@@ -431,102 +429,139 @@ function RowAction({
 }
 
 /**
- * One CLI server: a line with its state, source, tools, action and switch, and
- * a press on the name that opens what it runs, where it comes from and why it
- * is not working.
+ * One server's row, the same for the CLI's own and Geniro's: its mark, name and
+ * where it comes from; its state as a dot and a word; its one action and its
+ * switch. A press on the name opens what it runs and why it is not working.
  */
-function McpRow(props: RowProps): React.JSX.Element {
-  const { server, state, onRetry, copy, onUnlinkCopy, sameAs } = props;
+function RowShell({
+  slot,
+  name,
+  source,
+  sourceTitle,
+  off,
+  tone,
+  word,
+  bucket,
+  action,
+  control,
+  note,
+  details,
+}: {
+  slot: 'mcp-row' | 'mcp-geniro-row';
+  name: string;
+  source: string | null;
+  sourceTitle?: string;
+  off: boolean;
+  tone: StatusTone;
+  word: string;
+  bucket: Bucket;
+  action?: React.ReactNode;
+  control?: React.ReactNode;
+  /** One line under the row while it is folded: why it fails, or what its copy does. */
+  note?: React.ReactNode;
+  details?: React.ReactNode;
+}): React.JSX.Element {
   const [open, setOpen] = useState(false);
-  const source = sourceOf(server);
-  const off = state.bucket === 'off';
-  const failure =
-    server.status === 'failed' && server.detail ? server.detail : null;
   return (
     <li
-      data-slot="mcp-row"
-      data-mcp-server={server.name}
-      data-bucket={state.bucket}
+      data-slot={slot}
+      data-mcp-server={name}
+      data-bucket={bucket}
       className="flex flex-col rounded-md transition-colors duration-fast ease-standard is-hover:bg-accent/40">
-      <span className="flex min-h-[28px] min-w-0 items-center gap-[8px] px-[6px]">
+      <span className="flex min-h-[32px] min-w-0 items-center gap-[8px] px-[6px]">
         <button
           type="button"
           aria-expanded={open}
-          title={server.target || undefined}
-          className="flex min-w-0 flex-1 items-center gap-[8px] rounded-sm py-[4px] text-left text-[12px] focus-outline-inset"
+          title={open ? 'Hide details' : 'Show details'}
+          className="flex min-w-0 flex-1 items-center gap-[8px] rounded-sm py-[4px] text-left text-[12.5px] focus-outline-inset"
           onClick={() => setOpen((value) => !value)}>
-          <ChevronRight
-            aria-hidden="true"
-            className={cn(
-              'size-[12px] shrink-0 text-hint transition-transform duration-fast ease-standard',
-              open && 'rotate-90',
-            )}
-          />
-          <StatusDot tone={state.tone} label={state.word ?? 'ready'} />
+          <McpServerIcon name={name} size={20} />
           <span
             className={cn(
-              'min-w-0 truncate',
-              off && 'text-muted-foreground line-through',
+              'max-w-[65%] min-w-[4ch] shrink-0 truncate',
+              off && 'text-muted-foreground',
             )}>
-            {server.name}
+            {name}
           </span>
           {source === null ? null : (
-            <Tag
+            <span
               data-slot="mcp-server-source"
-              className="hidden sm:inline-flex"
-              title={
-                server.shadowsUser
-                  ? 'This folder’s own ' + server.name + ' replaces yours here'
-                  : undefined
-              }>
+              title={sourceTitle}
+              className="min-w-0 flex-1 truncate text-[11.5px] text-hint max-sm:hidden">
               {source}
-            </Tag>
+            </span>
           )}
         </button>
-        {typeof server.toolCount === 'number' ? (
-          <span
-            data-slot="mcp-server-tools"
-            className="shrink-0 text-[11px] tabular-nums text-hint">
-            {toolsWord(server.toolCount)}
-          </span>
-        ) : null}
-        {state.word === null ? null : (
-          <span
-            data-slot="mcp-row-state"
-            className={cn(
-              'shrink-0 text-[11px]',
-              state.tone === 'warn'
-                ? 'text-attention'
-                : 'text-muted-foreground',
-            )}>
-            {state.word}
-          </span>
-        )}
-        <RowAction {...props} />
-        <RowSwitch {...props} />
+        <span data-slot="mcp-row-state" className="shrink-0">
+          <StatusDot tone={tone} word={word} className="text-[11.5px]" />
+        </span>
+        {action}
+        {control}
       </span>
-      {failure === null || open ? null : (
-        <span className="px-[6px] pb-[4px] pl-[26px]">
-          <FoldedReason className="text-destructive" detail={failure} />
-        </span>
+      {note === undefined || note === null || open ? null : (
+        <span className="min-w-0 px-[6px] pb-[4px] pl-[34px]">{note}</span>
       )}
-      {copy === undefined || open ? null : (
-        <span
-          data-slot="mcp-copy-note"
-          className="truncate px-[6px] pb-[4px] pl-[26px] text-[11px] text-muted-foreground">
-          {copy.on
-            ? 'Geniro’s ' +
-              copy.server.name +
-              ' is on too, so agents get it twice'
-            : 'Off on Geniro’s turns: Geniro’s ' +
-              copy.server.name +
-              ' runs instead'}
-        </span>
-      )}
-      {open ? (
+      {open && details !== undefined ? (
         <div
           data-slot="mcp-row-detail"
-          className="flex flex-col gap-[6px] px-[6px] pb-[8px] pl-[26px]">
+          className="flex flex-col gap-[6px] px-[6px] pb-[8px] pl-[34px]">
+          {details}
+        </div>
+      ) : null}
+    </li>
+  );
+}
+
+/** One CLI server, drawn by {@link RowShell}. */
+function McpRow(props: RowProps): React.JSX.Element {
+  const { server, state, onRetry, copy, onUnlinkCopy, sameAs } = props;
+  const source = sourceOf(server);
+  const failure =
+    server.status === 'failed' && server.detail ? server.detail : null;
+  const word =
+    state.word ??
+    (typeof server.toolCount === 'number' ? toolsWord(server.toolCount) : 'On');
+  const copyLine =
+    copy === undefined
+      ? null
+      : copy.on
+        ? 'Geniro’s ' + copy.server.name + ' is on too, so agents get it twice'
+        : 'Off on Geniro’s turns: Geniro’s ' +
+          copy.server.name +
+          ' runs instead';
+  return (
+    <RowShell
+      slot="mcp-row"
+      name={server.name}
+      source={source}
+      sourceTitle={
+        server.shadowsUser
+          ? 'This folder’s own ' + server.name + ' replaces yours here'
+          : undefined
+      }
+      off={state.bucket === 'off'}
+      tone={state.tone}
+      word={word}
+      bucket={state.bucket}
+      action={<RowAction {...props} />}
+      control={<RowSwitch {...props} />}
+      note={
+        failure !== null ? (
+          <span
+            className="block truncate text-[11.5px] text-destructive"
+            title={failure}>
+            {failure}
+          </span>
+        ) : copyLine !== null ? (
+          <span
+            data-slot="mcp-copy-note"
+            className="block truncate text-[11.5px] text-muted-foreground">
+            {copyLine}
+          </span>
+        ) : null
+      }
+      details={
+        <>
           <dl className="m-0 flex flex-col">
             {server.target ? (
               <Fact
@@ -535,18 +570,13 @@ function McpRow(props: RowProps): React.JSX.Element {
                 {server.target}
               </Fact>
             ) : null}
-            {server.transport ? (
-              <Fact label="Transport">{server.transport}</Fact>
-            ) : null}
-            {source === null ? null : (
-              <Fact label="From">
-                {server.shadowsUser
-                  ? 'This folder — its own ' +
-                    server.name +
-                    ' replaces yours here'
-                  : source}
-              </Fact>
-            )}
+            <Fact label="From">
+              {server.shadowsUser
+                ? 'This folder — its own ' +
+                  server.name +
+                  ' replaces yours here'
+                : (source ?? 'The CLI')}
+            </Fact>
             {typeof server.toolCount === 'number' ? (
               <Fact label="Tools">
                 {toolsWord(server.toolCount) + ' in every turn’s context'}
@@ -557,40 +587,35 @@ function McpRow(props: RowProps): React.JSX.Element {
                 <FoldedReason className="text-destructive" detail={failure} />
               </Fact>
             )}
+            {copyLine === null ? null : (
+              <Fact label="Copy">
+                <span data-slot="mcp-copy-note">{copyLine}</span>
+              </Fact>
+            )}
           </dl>
-          {copy === undefined ? null : (
-            <span className="flex min-w-0 flex-wrap items-center gap-[8px] text-[11.5px] text-muted-foreground">
-              <span data-slot="mcp-copy-note">
-                {copy.on
-                  ? 'Geniro’s ' +
-                    copy.server.name +
-                    ' is on too, so agents get it twice. Switch this copy off.'
-                  : 'Geniro switches this copy off on its turns: Geniro’s ' +
-                    copy.server.name +
-                    ' runs instead.'}
-              </span>
-              {onUnlinkCopy === undefined || !isHandLinked(copy) ? null : (
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="sm"
-                  className="px-[6px] text-[11px]"
-                  title={
-                    'Forget the link between ' +
-                    copy.server.name +
-                    ' and ' +
-                    copy.copy.name
-                  }
-                  onClick={() => onUnlinkCopy(copy)}>
-                  Not this server
-                </Button>
-              )}
-            </span>
-          )}
           <span className="flex flex-wrap items-center gap-[6px]">
+            {copy === undefined ||
+            onUnlinkCopy === undefined ||
+            !isHandLinked(copy) ? null : (
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                className="px-[6px] text-[11px]"
+                title={
+                  'Forget the link between ' +
+                  copy.server.name +
+                  ' and ' +
+                  copy.copy.name
+                }
+                onClick={() => onUnlinkCopy(copy)}>
+                Not this server
+              </Button>
+            )}
             {sameAs === undefined ? null : <SameAsGeniro {...sameAs} />}
             {onRetry !== undefined &&
-            (state.word === 'failed' || state.word === 'slow to answer') ? (
+            state.bucket === 'needs' &&
+            copy === undefined ? (
               <Button
                 type="button"
                 variant="outline"
@@ -602,9 +627,9 @@ function McpRow(props: RowProps): React.JSX.Element {
               </Button>
             ) : null}
           </span>
-        </div>
-      ) : null}
-    </li>
+        </>
+      }
+    />
   );
 }
 
@@ -628,7 +653,7 @@ function RowGroup({
       className="flex flex-col gap-[2px]"
       data-slot="mcp-group"
       data-group={title}>
-      <span className="flex items-center gap-[6px] px-[6px] pt-[6px] text-[11px] font-medium text-muted-foreground">
+      <span className="flex items-center gap-[6px] px-[6px] pt-[8px] text-[11.5px] font-medium text-muted-foreground">
         {title}
         <span className="tabular-nums text-hint">{count}</span>
         {help === undefined ? null : (
@@ -692,53 +717,115 @@ function FoldedGroup({
   );
 }
 
-/** One Geniro server as this member gets it. */
+/** Where a Geniro server comes from, in the row's source words. */
+function geniroSource(server: McpRegistryServer): string {
+  return server.scope === 'project' ? 'Geniro · this project' : 'Geniro';
+}
+
+/** A Geniro server's state for this member: off when switched off anywhere, else its own state. */
+function geniroStateOf(
+  server: McpRegistryServer,
+  switchedOn: boolean,
+): RowState {
+  const status = registryStatus(server);
+  if (!switchedOn) {
+    return { tone: 'unknown', word: 'Off', bucket: 'off' };
+  }
+  if (status.tone === 'bad' || status.tone === 'warn') {
+    return { tone: status.tone, word: status.word, bucket: 'needs' };
+  }
+  if (server.status === 'ready') {
+    return {
+      tone: 'ok',
+      word: server.toolCount === null ? 'On' : toolsWord(server.toolCount),
+      bucket: 'working',
+    };
+  }
+  return { tone: status.tone, word: status.word, bucket: 'working' };
+}
+
+/** One Geniro server as this member gets it, drawn by {@link RowShell}. */
 function GeniroRow({
   server,
+  state,
   switchedOn,
   replaces,
   onSetEnabled,
 }: {
   server: McpRegistryServer;
+  state: RowState;
   switchedOn: boolean;
   /** The CLI servers on this list Geniro's copy stands in for. */
   replaces: readonly string[];
   onSetEnabled?: (id: string, enabled: boolean) => void;
 }): React.JSX.Element {
-  const status = registryStatus(server);
   const offEverywhere = isOffEverywhere(server);
+  const problem =
+    state.bucket === 'needs' && server.detail !== null ? server.detail : null;
   return (
-    <li
-      data-slot="mcp-geniro-row"
-      data-mcp-server={server.name}
-      className="flex min-h-[28px] min-w-0 items-center gap-[8px] rounded-md px-[6px] py-[4px] text-[12px] transition-colors duration-fast ease-standard is-hover:bg-accent/40">
-      <McpServerIcon name={server.name} size={20} />
-      <span className="flex min-w-0 flex-1 flex-col">
-        <span
-          className={cn(
-            'truncate',
-            !switchedOn && 'text-muted-foreground line-through',
-          )}>
-          {server.name}
-        </span>
-        {replaces.length === 0 ? null : (
-          <span className="truncate text-[11px] text-hint">
+    <RowShell
+      slot="mcp-geniro-row"
+      name={server.name}
+      source={geniroSource(server)}
+      off={state.bucket === 'off'}
+      tone={state.tone}
+      word={state.word ?? 'On'}
+      bucket={state.bucket}
+      control={
+        onSetEnabled === undefined ? undefined : (
+          <Switch
+            aria-label={'Load ' + server.name + ' for this member'}
+            checked={switchedOn}
+            size="sm"
+            disabled={offEverywhere}
+            title={offEverywhere ? OFF_EVERYWHERE_HINT : undefined}
+            onCheckedChange={(next) => onSetEnabled(server.id, next)}
+          />
+        )
+      }
+      note={
+        problem !== null ? (
+          <span
+            className="block truncate text-[11.5px] text-destructive"
+            title={problem}>
+            {problem}
+          </span>
+        ) : replaces.length > 0 ? (
+          <span className="block truncate text-[11.5px] text-muted-foreground">
             {'Runs instead of the CLI’s own ' + replaces.join(', ')}
           </span>
-        )}
-      </span>
-      <StatusDot tone={status.tone} word={status.word} className="shrink-0" />
-      {onSetEnabled === undefined ? null : (
-        <Switch
-          aria-label={'Load ' + server.name + ' for this member'}
-          checked={switchedOn}
-          size="sm"
-          disabled={offEverywhere}
-          title={offEverywhere ? OFF_EVERYWHERE_HINT : undefined}
-          onCheckedChange={(next) => onSetEnabled(server.id, next)}
-        />
-      )}
-    </li>
+        ) : null
+      }
+      details={
+        <dl className="m-0 flex flex-col">
+          {server.target === null ? null : (
+            <Fact label={server.kind === 'command' ? 'Runs' : 'Address'} mono>
+              {server.target}
+            </Fact>
+          )}
+          <Fact label="From">
+            {server.scope === 'project'
+              ? 'Geniro, this project only — Settings → MCP servers'
+              : 'Geniro, every project — Settings → MCP servers'}
+          </Fact>
+          {replaces.length === 0 ? null : (
+            <Fact label="Replaces">
+              {'The CLI’s own ' +
+                replaces.join(', ') +
+                ', off on Geniro’s turns'}
+            </Fact>
+          )}
+          {offEverywhere ? (
+            <Fact label="Off">{OFF_EVERYWHERE_HINT}</Fact>
+          ) : null}
+          {problem === null ? null : (
+            <Fact label="Problem">
+              <FoldedReason className="text-destructive" detail={problem} />
+            </Fact>
+          )}
+        </dl>
+      }
+    />
   );
 }
 
@@ -747,23 +834,20 @@ function GatewayRow({ server }: { server: AgentMcpServer }): React.JSX.Element {
   const name = server.name.slice(GATEWAY_SERVER_PREFIX.length);
   const state = rowStateOf(server, undefined, false);
   return (
-    <li
-      data-slot="mcp-geniro-row"
-      data-mcp-server={name}
-      className="flex min-h-[28px] min-w-0 items-center gap-[8px] rounded-md px-[6px] py-[4px] text-[12px]">
-      <McpServerIcon name={name} size={20} />
-      <span className="min-w-0 flex-1 truncate">{name}</span>
-      {typeof server.toolCount === 'number' ? (
-        <span className="shrink-0 text-[11px] tabular-nums text-hint">
-          {toolsWord(server.toolCount)}
-        </span>
-      ) : null}
-      <StatusDot
-        tone={state.tone}
-        word={state.word ?? 'Ready'}
-        className="shrink-0"
-      />
-    </li>
+    <RowShell
+      slot="mcp-geniro-row"
+      name={name}
+      source="Geniro"
+      off={state.bucket === 'off'}
+      tone={state.tone}
+      word={
+        state.word ??
+        (typeof server.toolCount === 'number'
+          ? toolsWord(server.toolCount)
+          : 'On')
+      }
+      bucket={state.bucket}
+    />
   );
 }
 
@@ -887,50 +971,63 @@ export function McpSection({
       state: rowStateOf(server, copy, slow.has(server.name)),
     };
   });
+  const geniroIds = new Set(
+    registry?.servers.map((server) => server.name) ?? [],
+  );
+  const replacedOf = (name: string): string[] =>
+    [...(registry?.copies?.entries() ?? [])]
+      .filter(
+        ([cliName, copy]) =>
+          copy.server.name === name &&
+          !copy.on &&
+          servers.some((server) => server.name === cliName),
+      )
+      .map(([cliName]) => cliName);
+  const geniroViews = (registry?.servers ?? []).map((server) => {
+    const switchedOn =
+      server.status !== 'disabled' &&
+      !(registry?.disabled ?? []).includes(server.id);
+    return { server, switchedOn, state: geniroStateOf(server, switchedOn) };
+  });
+  const loneGateway = gateway.filter(
+    (server) => !geniroIds.has(server.name.slice(GATEWAY_SERVER_PREFIX.length)),
+  );
   const counts: Record<Bucket, number> = { needs: 0, working: 0, off: 0 };
-  for (const view of views) {
+  for (const view of [...views, ...geniroViews]) {
     counts[view.state.bucket] += 1;
   }
-  for (const server of registry?.servers ?? []) {
-    const { tone } = registryStatus(server);
-    if (
-      (tone === 'bad' || tone === 'warn') &&
-      !registry?.disabled?.includes(server.id)
-    ) {
-      counts.needs += 1;
-    }
-  }
-  const searchable = servers.length >= SEARCH_FROM;
+  const total = views.length + geniroViews.length + loneGateway.length;
+  const searchable = total >= SEARCH_FROM;
   const needle = query.trim().toLowerCase();
-  const shown = views.filter(
-    (view) =>
-      (!searchable || filter === 'all' || view.state.bucket === filter) &&
-      (!searchable ||
-        needle === '' ||
-        view.server.name.toLowerCase().includes(needle)),
+  const passes = (name: string, bucket: Bucket): boolean =>
+    (!searchable || filter === 'all' || bucket === filter) &&
+    (!searchable || needle === '' || name.toLowerCase().includes(needle));
+  const shown = views.filter((view) =>
+    passes(view.server.name, view.state.bucket),
   );
-  const tools = views
-    .filter(
-      (view) =>
-        view.state.bucket !== 'off' &&
-        typeof view.server.toolCount === 'number',
-    )
-    .reduce((sum, view) => sum + (view.server.toolCount ?? 0), 0);
-  const geniroTools = (registry?.servers ?? [])
-    .filter(
-      (server) =>
-        server.status === 'ready' && !registry?.disabled?.includes(server.id),
-    )
-    .reduce((sum, server) => sum + (server.toolCount ?? 0), 0);
-  const knowsTools = views.some(
-    (view) => typeof view.server.toolCount === 'number',
+  const shownGeniro = geniroViews.filter((view) =>
+    passes(view.server.name, view.state.bucket),
   );
+  const tools =
+    views
+      .filter(
+        (view) =>
+          view.state.bucket !== 'off' &&
+          typeof view.server.toolCount === 'number',
+      )
+      .reduce((sum, view) => sum + (view.server.toolCount ?? 0), 0) +
+    geniroViews
+      .filter((view) => view.state.bucket === 'working')
+      .reduce((sum, view) => sum + (view.server.toolCount ?? 0), 0);
+  const knowsTools =
+    views.some((view) => typeof view.server.toolCount === 'number') ||
+    geniroViews.some((view) => view.server.toolCount !== null);
   const pluginServers =
     listing?.plugins.flatMap((plugin) => plugin.servers) ?? [];
   const loginRow =
     loginPanel !== undefined && loginServer !== null ? loginServer : null;
   const row = (view: (typeof views)[number]): React.JSX.Element => (
-    <Fragment key={view.server.name}>
+    <Fragment key={'cli:' + view.server.name}>
       <McpRow
         server={view.server}
         state={view.state}
@@ -949,39 +1046,53 @@ export function McpSection({
       ) : null}
     </Fragment>
   );
-  const inBucket = (bucket: Bucket): (typeof views)[number][] =>
-    shown.filter((view) => view.state.bucket === bucket);
+  const geniroRow = (view: (typeof geniroViews)[number]): React.JSX.Element => (
+    <GeniroRow
+      key={'geniro:' + view.server.id}
+      server={view.server}
+      state={view.state}
+      switchedOn={view.switchedOn}
+      replaces={replacedOf(view.server.name)}
+      onSetEnabled={registry?.onSetEnabled}
+    />
+  );
+  const byName = (
+    a: { server: { name: string } },
+    b: { server: { name: string } },
+  ): number =>
+    a.server.name.localeCompare(b.server.name, undefined, {
+      sensitivity: 'base',
+    });
+  const rowsIn = (bucket: Bucket): React.JSX.Element[] =>
+    [
+      ...shown
+        .filter((view) => view.state.bucket === bucket)
+        .map((view) => ({ server: view.server, draw: () => row(view) })),
+      ...shownGeniro
+        .filter((view) => view.state.bucket === bucket)
+        .map((view) => ({ server: view.server, draw: () => geniroRow(view) })),
+    ]
+      .sort(byName)
+      .map((entry) => entry.draw());
   const summary: { tone: StatusTone; word: string; count: number }[] = [
-    { tone: 'ok', word: 'working', count: counts.working },
+    { tone: 'ok', word: 'on', count: counts.working },
     { tone: 'warn', word: 'need you', count: counts.needs },
     { tone: 'unknown', word: 'off', count: counts.off },
   ];
   const filters: readonly QuickFilter<Filter>[] = [
-    { id: 'all', label: 'All', count: servers.length },
+    { id: 'all', label: 'All', count: total },
     {
       id: 'needs',
       label: 'Need you',
       count: counts.needs,
       attention: counts.needs > 0,
     },
-    { id: 'working', label: 'Working', count: counts.working },
+    { id: 'working', label: 'On', count: counts.working },
     { id: 'off', label: 'Off', count: counts.off },
   ];
-  const geniroIds = new Set(
-    registry?.servers.map((server) => server.name) ?? [],
-  );
-  const replacedOf = (name: string): string[] =>
-    [...(registry?.copies?.entries() ?? [])]
-      .filter(
-        ([cliName, copy]) =>
-          copy.server.name === name &&
-          !copy.on &&
-          servers.some((server) => server.name === cliName),
-      )
-      .map(([cliName]) => cliName);
-  const loneGateway = gateway.filter(
-    (server) => !geniroIds.has(server.name.slice(GATEWAY_SERVER_PREFIX.length)),
-  );
+  const needsRows = rowsIn('needs');
+  const workingRows = rowsIn('working');
+  const offRows = rowsIn('off');
   return (
     <div
       data-slot="mcp-section"
@@ -989,10 +1100,41 @@ export function McpSection({
         'flex flex-col gap-[4px] border-t border-border px-[10px] py-[6px]',
         className,
       )}>
-      <span className="flex items-center gap-[6px] text-[12px] text-muted-foreground">
-        <Plug aria-hidden="true" className="size-[12px] shrink-0" />
-        <span className="font-medium">MCP</span>
-        {servers.length > 0 ? <span>· {servers.length}</span> : null}
+      <span className="flex min-h-[28px] flex-wrap items-center gap-x-[12px] gap-y-[4px] px-[6px]">
+        {searchable || total === 0 ? (
+          <span className="text-[12px] text-muted-foreground">
+            {total === 0 ? '' : total + ' servers'}
+          </span>
+        ) : (
+          <span
+            data-slot="mcp-summary"
+            className="flex flex-wrap items-center gap-x-[12px] gap-y-[4px]">
+            {summary
+              .filter((part) => part.count > 0)
+              .map((part) => (
+                <StatusDot
+                  key={part.word}
+                  tone={part.tone}
+                  word={part.count + ' ' + part.word}
+                />
+              ))}
+          </span>
+        )}
+        {knowsTools ? (
+          <span
+            data-slot="mcp-context-weight"
+            className="inline-flex items-center gap-[4px] text-[12px] text-muted-foreground">
+            {toolsWord(tools) + ' in context'}
+            <HelpHint subject="tools in context">
+              Every tool of a server that is on goes into each of this member’s
+              turns and takes up its context. Switch off the servers this role
+              does not need.
+            </HelpHint>
+          </span>
+        ) : null}
+        {hint && !knowsTools ? (
+          <HelpHint subject="these switches">{hint}</HelpHint>
+        ) : null}
         <span className="ml-auto flex items-center gap-[2px]">
           {onAddServer ? (
             <Button
@@ -1000,7 +1142,7 @@ export function McpSection({
               variant="ghost"
               size="sm"
               data-slot="mcp-add-server"
-              className="shrink-0 gap-[4px] px-[6px] text-[11px]"
+              className="shrink-0 gap-[4px] px-[6px] text-[11.5px]"
               title="Add an MCP server to this profile"
               onClick={onAddServer}>
               <Plus aria-hidden="true" className="size-[12px] shrink-0" />
@@ -1013,11 +1155,11 @@ export function McpSection({
               variant="ghost"
               size="sm"
               data-slot="mcp-edit-json"
-              className="shrink-0 gap-[4px] px-[6px] text-[11px]"
+              className="shrink-0 gap-[4px] px-[6px] text-[11.5px]"
               title="Edit, rename or remove this profile’s servers as JSON"
               onClick={onEditJson}>
               <Braces aria-hidden="true" className="size-[12px] shrink-0" />
-              Edit JSON
+              JSON
             </Button>
           ) : null}
           {onRefresh ? (
@@ -1040,134 +1182,73 @@ export function McpSection({
           ) : null}
         </span>
       </span>
-      {hint ? (
-        <span className="text-[12px] text-muted-foreground">{hint}</span>
+      {searchable ? (
+        <span className="flex flex-col gap-[6px] px-[6px] pt-[2px]">
+          <SearchField
+            query={search}
+            label="Search MCP servers"
+            placeholder="Search servers"
+            clearable
+          />
+          <QuickFilters
+            filters={filters}
+            value={filter}
+            onSelect={setFilter}
+            label="Show servers"
+          />
+        </span>
       ) : null}
       {listing && listing.unavailableReason !== null ? (
-        <FoldedReason
-          className="text-muted-foreground"
-          detail={listing.unavailableReason}
-        />
+        <span className="px-[6px]">
+          <FoldedReason
+            className="text-muted-foreground"
+            detail={listing.unavailableReason}
+          />
+        </span>
       ) : all === undefined ? (
-        <span className="text-[12px] text-muted-foreground">
+        <span className="px-[6px] text-[12px] text-muted-foreground">
           {loading ? FIRST_READ_LABEL : 'Not checked'}
         </span>
-      ) : servers.length === 0 && gateway.length === 0 ? (
-        <span className="text-[12px] text-muted-foreground">
+      ) : total === 0 ? (
+        <span className="px-[6px] text-[12px] text-muted-foreground">
           {loading ? FIRST_READ_LABEL : 'No servers'}
         </span>
-      ) : (
-        <>
-          {servers.length === 0 ? null : (
-            <span
-              data-slot="mcp-summary"
-              className="flex flex-wrap items-center gap-x-[12px] gap-y-[4px] px-[6px]">
-              {summary
-                .filter((part) => part.count > 0)
-                .map((part) => (
-                  <StatusDot
-                    key={part.word}
-                    tone={part.tone}
-                    word={part.count + ' ' + part.word}
-                  />
-                ))}
-              {knowsTools ? (
-                <span
-                  data-slot="mcp-context-weight"
-                  className="inline-flex items-center gap-[4px] text-[12px] text-muted-foreground">
-                  {toolsWord(tools + geniroTools) + ' in context'}
-                  <HelpHint subject="tools in context">
-                    Every tool of a server that is on goes into each of this
-                    member’s turns and takes up its context. Switch off the
-                    servers this role does not need.
-                  </HelpHint>
-                </span>
-              ) : null}
-            </span>
-          )}
-          {searchable ? (
-            <span className="flex flex-col gap-[6px] px-[6px] pt-[2px]">
-              <SearchField
-                query={search}
-                label="Search MCP servers"
-                placeholder="Search servers"
-                clearable
-              />
-              <QuickFilters
-                filters={filters}
-                value={filter}
-                onSelect={setFilter}
-                label="Show servers"
-              />
-            </span>
-          ) : null}
-          {searchable && shown.length === 0 && servers.length > 0 ? (
-            <span className="px-[6px] text-[12px] text-muted-foreground">
-              No server matches
-            </span>
-          ) : null}
-          <RowGroup
-            title="Need you"
-            count={inBucket('needs').length}
-            help="Servers that fail, wait for a sign-in or an approval, or answer too slowly. A press on a name shows why.">
-            {inBucket('needs').map(row)}
-          </RowGroup>
-          <RowGroup title="Working" count={inBucket('working').length}>
-            {inBucket('working').map(row)}
-          </RowGroup>
-          <RowGroup
-            title="Off"
-            count={inBucket('off').length}
-            help="Switched off for this member, in the CLI, or replaced by Geniro’s own copy on Geniro’s turns.">
-            {inBucket('off').map(row)}
-          </RowGroup>
-        </>
-      )}
-      {registry === undefined && loneGateway.length === 0 ? null : (
-        <section
-          data-slot="mcp-group"
-          data-group="Geniro servers"
-          className="flex flex-col gap-[2px] border-t border-border/60 pt-[4px]">
-          <span className="flex items-center gap-[6px] px-[6px] pt-[2px] text-[11px] font-medium text-muted-foreground">
-            Geniro servers
-            <span className="tabular-nums text-hint">
-              {(registry?.servers.length ?? 0) + loneGateway.length}
-            </span>
-            <HelpHint subject="Geniro servers">
-              Servers Geniro keeps in Settings → MCP servers and serves to every
-              CLI. Where one replaces a CLI’s own copy, that copy is off on
-              Geniro’s turns.
-            </HelpHint>
-          </span>
-          {registry?.unavailableReason ? (
-            <p className="m-0 px-[6px] text-[12px] text-destructive">
-              {registry.unavailableReason}
-            </p>
-          ) : null}
-          <ul className="m-0 flex list-none flex-col p-0">
-            {(registry?.servers ?? []).map((server) => (
-              <GeniroRow
-                key={server.id}
-                server={server}
-                switchedOn={
-                  server.status !== 'disabled' &&
-                  !registry?.disabled?.includes(server.id)
-                }
-                replaces={replacedOf(server.name)}
-                onSetEnabled={registry?.onSetEnabled}
-              />
-            ))}
-            {loneGateway.map((server) => (
-              <GatewayRow key={server.name} server={server} />
-            ))}
-          </ul>
-          {registry?.warning ? (
-            <p className="m-0 px-[6px] text-[12px] text-muted-foreground">
-              {registry.warning}
-            </p>
-          ) : null}
-        </section>
-      )}
+      ) : null}
+      {registry?.unavailableReason ? (
+        <p className="m-0 px-[6px] text-[12px] text-destructive">
+          {registry.unavailableReason}
+        </p>
+      ) : null}
+      {searchable &&
+      needsRows.length + workingRows.length + offRows.length === 0 &&
+      total > 0 ? (
+        <span className="px-[6px] text-[12px] text-muted-foreground">
+          No server matches
+        </span>
+      ) : null}
+      <RowGroup
+        title="Need you"
+        count={needsRows.length}
+        help="Servers that fail, wait for a sign-in or an approval, or answer too slowly. A press on a name shows why.">
+        {needsRows}
+      </RowGroup>
+      <RowGroup title="On" count={workingRows.length + loneGateway.length}>
+        {workingRows}
+        {loneGateway.map((server) => (
+          <GatewayRow key={'gateway:' + server.name} server={server} />
+        ))}
+      </RowGroup>
+      <RowGroup
+        title="Off"
+        count={offRows.length}
+        help="Switched off for this member, in the CLI or in Geniro, or replaced by Geniro’s own copy on Geniro’s turns.">
+        {offRows}
+      </RowGroup>
+      {registry?.warning ? (
+        <p className="m-0 px-[6px] text-[12px] text-muted-foreground">
+          {registry.warning}
+        </p>
+      ) : null}
       {listing && listing.plugins.length > 0 ? (
         <FoldedGroup
           title="From plugins"

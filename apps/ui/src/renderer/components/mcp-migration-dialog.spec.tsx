@@ -430,7 +430,7 @@ describe('McpMigrationDialog', () => {
       'false',
     );
     expect(document.body.textContent).toContain(
-      'Signed-in servers are ticked for one profile per CLI.',
+      'A signed-in server starts with one profile per CLI, since another profile may hold another account.',
     );
 
     await goTo('Review');
@@ -677,9 +677,7 @@ describe('McpMigrationDialog', () => {
     expect(() => switchIn(row(), 'claude')).toThrow('no switch claude');
 
     await press(switchIn(row(), 'Turn off the CLI’s own copy'));
-    expect(switchIn(row(), 'claude').getAttribute('aria-checked')).toBe(
-      'true',
-    );
+    expect(switchIn(row(), 'claude').getAttribute('aria-checked')).toBe('true');
   });
 
   it('moves a global server into the project picked for it', async () => {

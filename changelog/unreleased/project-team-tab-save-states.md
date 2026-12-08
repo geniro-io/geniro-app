@@ -1,7 +1,7 @@
 ### Improved
 
 - **Projects:** a project's team has its own Team tab, between Instructions and Settings, and Settings keeps who runs the project and its board.
-- **Autopilot:** the "Runs at once" counter is smaller and fits its row.
+- **Autopilot:** "Runs at once" is a small menu that fits inside its row.
 
 ### Fixed
 

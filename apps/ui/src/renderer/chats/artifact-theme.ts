@@ -1,7 +1,7 @@
 import {
   THEME_IDS,
-  themeAppearance,
   type ThemeAppearance,
+  themeAppearance,
 } from '../../shared/themes';
 
 /**

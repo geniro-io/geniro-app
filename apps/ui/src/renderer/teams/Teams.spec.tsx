@@ -2272,7 +2272,9 @@ describe('Teams — a member’s MCP switches', () => {
     });
     await wait(700);
 
-    expect(document.body.textContent).toContain('Geniro servers');
+    expect(
+      document.body.querySelector('[data-slot="mcp-geniro-row"]'),
+    ).not.toBeNull();
     expect(document.body.textContent).toContain(
       'Off on Geniro’s turns: Geniro’s linear runs instead',
     );
@@ -2312,7 +2314,9 @@ describe('Teams — a member’s MCP switches', () => {
       mark!.click();
     });
     await wait(700);
-    expect(document.body.textContent).toContain('Geniro servers');
+    expect(
+      document.body.querySelector('[data-slot="mcp-geniro-row"]'),
+    ).not.toBeNull();
   });
 });
 

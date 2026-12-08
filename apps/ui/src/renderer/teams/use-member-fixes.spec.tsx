@@ -218,7 +218,9 @@ describe('useMemberFixes', () => {
         setTimeout(resolve, 600);
       });
     });
-    expect(document.body.textContent).toContain('Geniro servers');
+    expect(
+      document.body.querySelector('[data-slot="mcp-geniro-row"]'),
+    ).not.toBeNull();
     expect(
       document.body.querySelector(
         '[aria-label="Copy of a Geniro server · switched on Geniro\'s side"]',

@@ -2013,7 +2013,7 @@ describe('Projects page', () => {
         const struck = (name: string): boolean | undefined =>
           [...document.body.querySelectorAll('[role="dialog"] span')]
             .find((span) => span.textContent === name)
-            ?.classList.contains('line-through');
+            ?.classList.contains('text-muted-foreground');
         expect(struck('linear')).toBe(true);
         expect(struck('codegraph')).toBe(false);
         expect(document.body.textContent).toContain(

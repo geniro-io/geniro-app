@@ -286,3 +286,34 @@ describe('ProjectMcpServers — a server off for every agent', () => {
     );
   });
 });
+
+describe('ProjectMcpServers — the project’s own server', () => {
+  it('switches its own server off with the server’s own switch', async () => {
+    const setEnabled = vi.fn().mockResolvedValue(aRegistryServer());
+    await renderPanel({
+      listMcpRegistryServers: vi.fn().mockResolvedValue({
+        servers: [
+          aRegistryServer({
+            id: 'project/p1/acme-echo',
+            name: 'acme-echo',
+            scope: 'project',
+            projectId: 'p1',
+          }),
+        ],
+        projectDisabled: [],
+        redirectUri: null,
+      }),
+      setProjectMcpRegistryDisabled: vi.fn(),
+      setMcpRegistryServerEnabled: setEnabled,
+    });
+
+    expect(switchOf('acme-echo')?.getAttribute('aria-checked')).toBe('true');
+    await press('acme-echo');
+
+    expect(setEnabled).toHaveBeenCalledWith({
+      scope: 'p1',
+      name: 'acme-echo',
+      mcpServerEnabledRequestDto: { enabled: false },
+    });
+  });
+});

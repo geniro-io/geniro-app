@@ -260,7 +260,7 @@ function ProjectServerRow({
         <StatusDot
           tone={status.tone}
           word={status.word}
-          className="shrink-0 max-sm:hidden"
+          className="w-[132px] shrink-0 max-sm:hidden"
         />
         {shared ? (
           <Switch

@@ -37,7 +37,15 @@ export class ChildStdioTransport implements Transport {
       this.finish();
     });
     this.child.once('exit', () => this.finish());
-    return Promise.resolve();
+    return this.child.pid === undefined ? this.spawned() : Promise.resolve();
+  }
+
+  /** Waits for the spawn, so a command that does not start fails the connection with its own error, not a closed one. */
+  private spawned(): Promise<void> {
+    return new Promise((resolve, reject) => {
+      this.child.once('spawn', resolve);
+      this.child.once('error', reject);
+    });
   }
 
   send(message: JSONRPCMessage): Promise<void> {

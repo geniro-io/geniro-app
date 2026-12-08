@@ -70,6 +70,19 @@ describe('connectionProblem', () => {
     ).toBe('No answer in time');
   });
 
+  it('names a command the Mac cannot start, by its path', () => {
+    expect(
+      connectionProblem(
+        systemError('spawn /opt/tools/server ENOENT', {
+          code: 'ENOENT',
+          errno: -2,
+          syscall: 'spawn /opt/tools/server',
+          path: '/opt/tools/server',
+        }),
+      ),
+    ).toBe('Command not found — /opt/tools/server');
+  });
+
   it('keeps any other error’s own message, cut to a readable length', () => {
     expect(
       connectionProblem(

@@ -1,3 +1,4 @@
+import { cva } from 'class-variance-authority';
 import { ArrowRight, Check, Folder, Globe, TriangleAlert } from 'lucide-react';
 import { useEffect, useId, useRef, useState } from 'react';
 
@@ -68,6 +69,18 @@ const SWITCH_OFF_HINT =
 const KEEP_ON_HINT =
   'Each CLI keeps its own copy too, so agents get this server twice.';
 const GLOBAL_PLACE = 'global';
+
+const switchOffBlockVariants = cva(
+  'flex flex-col gap-[6px] rounded-lg border px-[10px] py-[7px] transition-colors duration-fast ease-standard',
+  {
+    variants: {
+      on: {
+        true: 'border-attention/40 bg-attention/15',
+        false: 'border-transparent bg-accent/40',
+      },
+    },
+  },
+);
 
 /** What the person changed on one row. A row with no entry keeps what the daemon found. */
 interface RowEdit {
@@ -786,10 +799,7 @@ function MigrationRow({
           <div
             data-slot="mcp-migration-switch-off"
             data-on={!plan.keepOn}
-            className={cn(
-              'flex flex-col gap-[6px] rounded-lg px-[10px] py-[7px] transition-colors duration-fast ease-standard',
-              plan.keepOn ? 'bg-accent/40' : 'bg-attention-soft',
-            )}>
+            className={switchOffBlockVariants({ on: !plan.keepOn })}>
             <label className="flex min-w-0 items-center gap-[10px]">
               <Switch
                 aria-label={SWITCH_OFF_HEAD}
@@ -798,6 +808,12 @@ function MigrationRow({
                 onCheckedChange={(on) => onKeepOn(!on)}
               />
               <span className="flex min-w-0 flex-wrap items-baseline gap-x-[8px]">
+                {plan.keepOn ? null : (
+                  <TriangleAlert
+                    aria-hidden="true"
+                    className="size-[14px] shrink-0 self-center text-attention"
+                  />
+                )}
                 <span className="text-[13px] font-medium">
                   {SWITCH_OFF_HEAD}
                 </span>
@@ -807,7 +823,7 @@ function MigrationRow({
               </span>
             </label>
             {plan.keepOn ? null : (
-              <div className="flex flex-wrap items-center gap-x-[18px] gap-y-[6px] pl-[46px]">
+              <div className="flex flex-wrap items-center gap-x-[18px] gap-y-[6px] pl-[68px]">
                 {open.map((source) => {
                   const label = labels.get(source.id) ?? profileName(source);
                   return (

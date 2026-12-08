@@ -1,4 +1,4 @@
-import { ChevronRight, Plug } from 'lucide-react';
+import { Plug } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 
 import type {
@@ -252,10 +252,6 @@ function ProjectServerRow({
               </RowText>
             )}
           </span>
-          <ChevronRight
-            aria-hidden="true"
-            className="size-[14px] shrink-0 text-hint"
-          />
         </button>
         <StatusDot
           tone={status.tone}

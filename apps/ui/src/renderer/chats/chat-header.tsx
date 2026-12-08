@@ -269,6 +269,8 @@ function threadMetricsTitle(
  */
 interface PillReading {
   label: string;
+  /** The word below sm, where the pill is narrow; the full label shows from sm up. */
+  shortLabel?: string;
   icon: LucideIcon;
   glyphClass: string;
   spin: boolean;
@@ -308,6 +310,7 @@ function pillReadingOf({
   if (deciding && status !== 'needs-input' && !isWorkingRunStatus(status)) {
     return {
       label: 'Needs your decision',
+      shortLabel: 'Decide',
       icon: Flag,
       glyphClass: 'text-attention',
       spin: false,
@@ -348,6 +351,18 @@ const PILL_GROUND: Record<RunStatusKind, PillReading['ground']> = {
   skipped: 'none',
 };
 
+function PillWord({ reading }: { reading: PillReading }): React.ReactNode {
+  if (reading.shortLabel === undefined) {
+    return reading.label;
+  }
+  return (
+    <>
+      <span className="sm:hidden">{reading.shortLabel}</span>
+      <span className="max-sm:hidden">{reading.label}</span>
+    </>
+  );
+}
+
 /**
  * The status pill: 22px, radius 11, one glyph and one word, the word in ink.
  * The glyph carries the state's colour, the ground carries its soft fill; a
@@ -369,6 +384,7 @@ function ThreadStatusPill({
   return (
     <span
       data-slot="thread-status"
+      aria-label={reading.shortLabel === undefined ? undefined : reading.label}
       title={
         [
           timeInTitle && time !== null ? `${reading.label} · ${time}` : null,
@@ -395,7 +411,7 @@ function ThreadStatusPill({
           reading.spin && 'animate-spin',
         )}
       />
-      {reading.label}
+      <PillWord reading={reading} />
       {time !== null && !timeInTitle ? (
         <span className="text-muted-foreground">· {time}</span>
       ) : null}
@@ -1283,7 +1299,7 @@ export function ChatHeader({
             <span
               className="min-w-0 shrink truncate"
               title={doneFigures ?? undefined}>
-              {pill.label}
+              <PillWord reading={pill} />
               {pill.settled ? ` · ${formatRelativeTime(lastActivityAt)}` : null}
             </span>
             <PhoneMetrics inputs={metrics} />

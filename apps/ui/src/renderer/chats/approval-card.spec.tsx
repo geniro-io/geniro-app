@@ -1231,6 +1231,40 @@ describe('ApprovalCard', () => {
     );
   });
 
+  it('keeps text typed under one question out of every other question’s field and answer', () => {
+    const onRespond = vi.fn();
+    const el = render(
+      <ApprovalCard
+        toolName="AskUserQuestion"
+        {...cardRow({
+          questions: [
+            { question: 'What is this task about?', header: 'About' },
+            { question: 'Why?', header: 'Reason' },
+          ],
+        })}
+        verdict={null}
+        onRespond={onRespond}
+      />,
+    );
+    typeInto(el.querySelector('input')!, 'The login page');
+
+    click(tabsOf(el)[1]!);
+    const second = el.querySelector('input')!;
+    expect(second.value).toBe('');
+
+    // What a person typing appends lands in the field the DOM holds; a field
+    // left showing the first tab's words would carry them into this answer.
+    typeInto(second, `${second.value}It loops`);
+    click(tabsOf(el)[0]!);
+    expect(el.querySelector('input')!.value).toBe('The login page');
+
+    click(buttonNamed(el, 'Submit answers'));
+    expect(onRespond).toHaveBeenCalledWith(
+      true,
+      'What is this task about?: The login page\nWhy?: It loops',
+    );
+  });
+
   it('free text QUALIFIES a pick rather than replacing it — on BOTH submit paths', () => {
     // Driven where a pick and typed text can actually coexist. The earlier
     // version of this test used a lone single-select question, where a click

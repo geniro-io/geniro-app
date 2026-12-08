@@ -434,7 +434,7 @@ function PhoneMetrics({
       <span
         data-slot="thread-metrics"
         title={reading.title ?? undefined}
-        className="flex shrink-0 items-center whitespace-nowrap tabular-nums">
+        className="shrink-0 whitespace-nowrap tabular-nums">
         {reading.worked === null ? null : <span>{reading.worked}</span>}
         {reading.worked !== null && reading.spend !== null ? ' · ' : null}
         {reading.spend === null ? null : <span>{reading.spend}</span>}

@@ -18,11 +18,12 @@ import type { ProviderAnswer, PullRequestProvider } from './pull-requests';
  * names, so the row reader is the same for both.
  */
 const PULL_REQUEST_SELECTION =
-  'number title state isDraft headRefName headRefOid baseRefName isCrossRepository headRepositoryOwner { login } author { login } url updatedAt mergedAt additions deletions changedFiles commits(last: 1) { nodes { commit { statusCheckRollup { state } } } }';
+  'number title state isDraft headRefName headRefOid baseRefName isCrossRepository headRepositoryOwner { login } author { login } url updatedAt mergedAt additions deletions changedFiles commits(last: 1) { nodes { commit { statusCheckRollup { state contexts(first: 100) { nodes { __typename ... on CheckRun { conclusion status } ... on StatusContext { state } } } } } } }';
 
 /**
- * GitHub's `StatusState` for a head commit's checks, folded to the three states a
- * row draws. Anything outside it is no reading at all.
+ * GitHub's `StatusState`, which a head commit's rollup and a status context
+ * both answer in, folded to the three states a row draws. Anything outside it
+ * is no reading at all.
  */
 const CHECK_STATES: Record<string, PullRequestChecks> = {
   SUCCESS: 'passing',
@@ -31,6 +32,31 @@ const CHECK_STATES: Record<string, PullRequestChecks> = {
   PENDING: 'running',
   EXPECTED: 'running',
 };
+
+/**
+ * A check run's `CheckConclusionState` once it has one. NEUTRAL, SKIPPED and
+ * STALE count as satisfied; ACTION_REQUIRED is in neither table, so it neither
+ * fails a check nor passes one.
+ */
+const CHECK_RUN_CONCLUSIONS: Record<string, PullRequestChecks> = {
+  SUCCESS: 'passing',
+  NEUTRAL: 'passing',
+  SKIPPED: 'passing',
+  STALE: 'passing',
+  FAILURE: 'failing',
+  TIMED_OUT: 'failing',
+  STARTUP_FAILURE: 'failing',
+  CANCELLED: 'failing',
+};
+
+/** A check run's `CheckStatusState` while it has not finished. */
+const UNFINISHED_CHECK_STATUSES = new Set([
+  'QUEUED',
+  'IN_PROGRESS',
+  'PENDING',
+  'REQUESTED',
+  'WAITING',
+]);
 
 /** gh's own `PullRequestState` enum, which has exactly these three members. */
 const PULL_REQUEST_STATES: Record<string, PullRequestState> = {
@@ -45,18 +71,73 @@ function loginOf(value: unknown): unknown {
     : undefined;
 }
 
-/** The checks state of the commit a pull request's last commit names, or null. */
+function foldedState(
+  table: Record<string, PullRequestChecks>,
+  key: unknown,
+): PullRequestChecks | null {
+  return typeof key === 'string' && Object.hasOwn(table, key)
+    ? (table[key] ?? null)
+    : null;
+}
+
+/** What one listed check context says: a check run, or a commit status. */
+function contextChecksOf(context: unknown): PullRequestChecks | null {
+  if (typeof context !== 'object' || context === null) {
+    return null;
+  }
+  const node = context as Record<string, unknown>;
+  if (node.__typename === 'StatusContext') {
+    return foldedState(CHECK_STATES, node.state);
+  }
+  if (node.__typename !== 'CheckRun') {
+    return null;
+  }
+  const concluded = foldedState(CHECK_RUN_CONCLUSIONS, node.conclusion);
+  if (concluded !== null) {
+    return concluded;
+  }
+  return typeof node.status === 'string' &&
+    UNFINISHED_CHECK_STATUSES.has(node.status)
+    ? 'running'
+    : null;
+}
+
+/** A failing reading decides the set, then a running one, then a passing one. */
+function foldChecks(
+  readings: readonly (PullRequestChecks | null)[],
+): PullRequestChecks | null {
+  if (readings.includes('failing')) {
+    return 'failing';
+  }
+  if (readings.includes('running')) {
+    return 'running';
+  }
+  if (readings.includes('passing')) {
+    return 'passing';
+  }
+  return null;
+}
+
+/**
+ * The checks state of the commit a pull request's last commit names, or null.
+ * Listed contexts decide it alone when there are any, since GitHub's rollup
+ * counts ACTION_REQUIRED as a failure.
+ */
 function checksOf(commits: unknown): PullRequestChecks | null {
   const nodes = (commits as { nodes?: unknown } | null | undefined)?.nodes;
   const head: unknown = Array.isArray(nodes) ? nodes[0] : undefined;
   const commit = (head as { commit?: unknown } | null | undefined)?.commit;
   const rollup = (commit as { statusCheckRollup?: unknown } | null | undefined)
     ?.statusCheckRollup;
-  const state = (rollup as { state?: unknown } | null | undefined)?.state;
-  if (typeof state !== 'string' || !Object.hasOwn(CHECK_STATES, state)) {
-    return null;
+  const contexts = (rollup as { contexts?: unknown } | null | undefined)
+    ?.contexts;
+  const listed = (contexts as { nodes?: unknown } | null | undefined)?.nodes;
+  const contextNodes: unknown[] = Array.isArray(listed) ? listed : [];
+  if (contextNodes.length > 0) {
+    return foldChecks(contextNodes.map(contextChecksOf));
   }
-  return CHECK_STATES[state] ?? null;
+  const state = (rollup as { state?: unknown } | null | undefined)?.state;
+  return foldedState(CHECK_STATES, state);
 }
 
 function readPullRequestRow(entry: unknown): PullRequestInfo | null {

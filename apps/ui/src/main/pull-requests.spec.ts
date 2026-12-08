@@ -225,6 +225,140 @@ describe('parsePullRequests', () => {
     expect(parsed?.map((entry) => entry.checks)).toEqual([null, null, null]);
   });
 
+  describe('checks read from a head commit’s listed contexts', () => {
+    const checkRun = (conclusion: string | null, status = 'COMPLETED') => ({
+      __typename: 'CheckRun',
+      conclusion,
+      status,
+    });
+    const statusContext = (state: string) => ({
+      __typename: 'StatusContext',
+      state,
+    });
+    const checksOfRow = (rollup: string, contexts: unknown[]) =>
+      parsePullRequests(
+        answer([
+          {
+            ...row(1, 'OPEN'),
+            commits: {
+              nodes: [
+                {
+                  commit: {
+                    statusCheckRollup: {
+                      state: rollup,
+                      contexts: { nodes: contexts },
+                    },
+                  },
+                },
+              ],
+            },
+          },
+        ]),
+      )?.[0]?.checks;
+
+    it('reads a merge-queue set the rollup calls FAILURE as passing when its checks pass, skip or wait for an action', () => {
+      expect(
+        checksOfRow('FAILURE', [
+          checkRun('SUCCESS'),
+          checkRun('SUCCESS'),
+          checkRun('SKIPPED'),
+          checkRun('ACTION_REQUIRED'),
+        ]),
+      ).toBe('passing');
+    });
+
+    it.each(['FAILURE', 'TIMED_OUT', 'STARTUP_FAILURE', 'CANCELLED'])(
+      'reads a check run concluding %s as failing',
+      (conclusion) => {
+        expect(
+          checksOfRow('FAILURE', [checkRun('SUCCESS'), checkRun(conclusion)]),
+        ).toBe('failing');
+      },
+    );
+
+    it.each(['FAILURE', 'ERROR'])(
+      'reads a status context in state %s as failing',
+      (state) => {
+        expect(
+          checksOfRow('FAILURE', [checkRun('SUCCESS'), statusContext(state)]),
+        ).toBe('failing');
+      },
+    );
+
+    it.each([
+      ['a check run still in progress', checkRun(null, 'IN_PROGRESS')],
+      ['a check run still queued', checkRun(null, 'QUEUED')],
+      ['a pending status context', statusContext('PENDING')],
+      ['an expected status context', statusContext('EXPECTED')],
+    ])('reads %s as running', (_, context) => {
+      expect(checksOfRow('PENDING', [checkRun('SUCCESS'), context])).toBe(
+        'running',
+      );
+    });
+
+    it.each(['NEUTRAL', 'SKIPPED', 'STALE'])(
+      'reads a check run concluding %s as passing, never failing',
+      (conclusion) => {
+        expect(checksOfRow('FAILURE', [checkRun(conclusion)])).toBe('passing');
+      },
+    );
+
+    it('reads an action-required check on its own as no reading at all', () => {
+      expect(checksOfRow('FAILURE', [checkRun('ACTION_REQUIRED')])).toBeNull();
+    });
+
+    it('lets a failing check outweigh a running one', () => {
+      expect(
+        checksOfRow('FAILURE', [
+          checkRun(null, 'IN_PROGRESS'),
+          statusContext('FAILURE'),
+        ]),
+      ).toBe('failing');
+    });
+
+    it('reads a conclusion or state outside GitHub’s enums as no reading, even for an object key', () => {
+      expect(
+        checksOfRow('FAILURE', [
+          checkRun('constructor'),
+          statusContext('toString'),
+        ]),
+      ).toBeNull();
+    });
+
+    it('falls back to the rollup state when no contexts are listed', () => {
+      const parsed = parsePullRequests(
+        answer([
+          {
+            ...row(1, 'OPEN'),
+            commits: {
+              nodes: [{ commit: { statusCheckRollup: { state: 'FAILURE' } } }],
+            },
+          },
+          {
+            ...row(2, 'OPEN'),
+            commits: {
+              nodes: [
+                {
+                  commit: {
+                    statusCheckRollup: {
+                      state: 'SUCCESS',
+                      contexts: { nodes: [] },
+                    },
+                  },
+                },
+              ],
+            },
+          },
+        ]),
+      );
+
+      expect(parsed?.map((entry) => entry.checks)).toEqual([
+        'failing',
+        'passing',
+      ]);
+    });
+  });
+
   it('keeps a row with no base or head commit, leaving both keys out', () => {
     const parsed = parsePullRequests(
       answer([{ ...row(1, 'OPEN'), baseRefName: 7, headRefOid: null }]),
@@ -482,6 +616,48 @@ describe('readPullRequestsByRef', () => {
 
     expect(ghCalls()[0]).toContain(' statusCheckRollup ');
     expect(results[0]?.pullRequest?.checks).toBe('failing');
+  });
+
+  it('reads a merge-queue set as passing from the answer gh gives, asking for every context', async () => {
+    writeFileSync(
+      headJson,
+      answer([
+        {
+          ...ghRow(1, 'OPEN', '2026-01-01T00:00:00Z'),
+          commits: {
+            nodes: [
+              {
+                commit: {
+                  statusCheckRollup: {
+                    state: 'FAILURE',
+                    contexts: {
+                      nodes: [
+                        {
+                          __typename: 'CheckRun',
+                          conclusion: 'SUCCESS',
+                          status: 'COMPLETED',
+                        },
+                        {
+                          __typename: 'CheckRun',
+                          conclusion: 'ACTION_REQUIRED',
+                          status: 'COMPLETED',
+                        },
+                      ],
+                    },
+                  },
+                },
+              },
+            ],
+          },
+        },
+      ]),
+    );
+    installGhShim(recordingShim());
+
+    const results = await readPullRequestsByRef([ref('acme', 'platform', 1)]);
+
+    expect(ghCalls()[0]).toContain('... on CheckRun { conclusion status }');
+    expect(results[0]?.pullRequest?.checks).toBe('passing');
   });
 
   it('asks about at most 24 repositories in one resolve and returns every ref', async () => {

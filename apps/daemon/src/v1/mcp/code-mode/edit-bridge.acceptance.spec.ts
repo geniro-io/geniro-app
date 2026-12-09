@@ -989,9 +989,10 @@ describe('edit bridge — a change is decided where it lands', () => {
     });
   });
 
-  it('puts an edit that an ask rule covers on a card when the script writes the folder in other letters', async () => {
+  it('puts an edit that an ask rule covers on a card when the script reaches the folder under another name', async () => {
     const fx = await fixture();
     await writeTree(fx.root, { 'docs/a.md': 'a\n' });
+    await symlink(join(fx.root, 'docs'), join(fx.root, 'papers'));
     const s = await scene(fx, {
       mode: 'auto',
       rules: {
@@ -1003,11 +1004,14 @@ describe('edit bridge — a change is decided where it lands', () => {
 
     const run = executeCall(
       s.server,
-      "return await fs.edit('DOCS/a.md', 'a', 'b');",
+      "return await fs.edit('papers/a.md', 'a', 'b');",
     );
     const card = await denyCard(s, run);
 
-    expect(card.payload).toMatchObject({ toolName: 'Edit' });
+    expect(card.payload).toMatchObject({
+      toolName: 'Edit',
+      input: { file_path: join(s.realRoot, 'docs', 'a.md') },
+    });
     expect(await readFile(join(s.root, 'docs/a.md'), 'utf8')).toBe('a\n');
   });
 

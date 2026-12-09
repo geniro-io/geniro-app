@@ -11,6 +11,7 @@ import { awakeTimeout, type AwakeTimer } from '../../../utils/sleep-watch';
 import type {
   CallNoticeRowWire,
   CallResultPayload,
+  CallSeedRecord,
   CallStartedPayload,
   HostRowWire,
   MessageDeliveryFailure,
@@ -548,10 +549,13 @@ interface RunCallState {
   newestCallOf: Map<string, string>;
   /**
    * The highest call number an EARLIER daemon gave this run — what
-   * {@link RunCallSeed} carried in. An id at or below it that no map holds is
-   * a call whose result died with that daemon, and the refusal says so.
+   * {@link RunCallSeed} carried into this daemon's first pass of it, kept by
+   * every later pass. An id at or below it that no map holds is a call whose
+   * result died with that daemon, and the refusal says so.
    */
   seededCallSeq: number;
+  /** Calls whose result `await_agent` already handed over, refused as such. */
+  collectedCalls: Set<string>;
   /**
    * What each caller is blocked on right now, as a set of names (caller key →
    * blockers) — the owner-side twin of {@link ActiveCall.blockedOnVerdicts}.
@@ -1062,11 +1066,16 @@ export class CallBroker implements OnModuleInit, BeforeApplicationShutdown {
       // the follow-up) has its `call_started` row still on the write chain —
       // counted from the seed alone, the next call would reuse its id.
       callSeq: Math.max(seed?.callSeq ?? 0, previous?.callSeq ?? 0),
-      seededCallSeq: seed?.callSeq ?? 0,
+      seededCallSeq: previous?.seededCallSeq ?? seed?.callSeq ?? 0,
       activeCalls: new Map(),
       settledMadeIn: new Map(),
       newestCallOf: new Map(),
-      pendingAsync: new Map(),
+      // Carried like `resetWakes`: a call of the previous pass settles into
+      // the map it captured. Only a daemon's first pass reads the transcript.
+      pendingAsync:
+        previous?.pendingAsync ?? restoredResults(seed?.records ?? []),
+      collectedCalls:
+        previous?.collectedCalls ?? collectedResults(seed?.records ?? []),
       ownCancellations: new Map(),
       messageFailures,
       threads,
@@ -2207,6 +2216,7 @@ export class CallBroker implements OnModuleInit, BeforeApplicationShutdown {
     if (!entry || entry.owner !== caller) {
       return (
         this.ownCancelledAnswer(state, caller, callId) ??
+        this.alreadyCollected(state, caller, callId) ??
         this.unknownCall(state, null, callId, 'un-collected async call')
       );
     }
@@ -2297,6 +2307,22 @@ export class CallBroker implements OnModuleInit, BeforeApplicationShutdown {
     );
   }
 
+  private alreadyCollected(
+    state: RunCallState,
+    caller: string,
+    callId: string,
+  ): CallEnvelope | null {
+    const thread = state.threads.get(callId);
+    if (!state.collectedCalls.has(callId) || thread?.owner !== caller) {
+      return null;
+    }
+    const agent = this.calleeName(state, caller, thread.calleeId);
+    return {
+      status: 'error',
+      error: `ALREADY_COLLECTED: you already collected '${callId}' — await_agent hands each result over once, and nothing newer is waiting. If ${agent} goes on working by itself, its report comes back as a new result of '${callId}'.`,
+    };
+  }
+
   private ownCancelledAnswer(
     state: RunCallState,
     caller: string,
@@ -2322,6 +2348,7 @@ export class CallBroker implements OnModuleInit, BeforeApplicationShutdown {
       return null;
     }
     state.pendingAsync.delete(callId);
+    state.collectedCalls.add(callId);
     state.capability.persistItem(
       callerNodeOf(caller),
       'await_collected',
@@ -5578,7 +5605,8 @@ export class CallBroker implements OnModuleInit, BeforeApplicationShutdown {
       number !== null &&
       number <= state.seededCallSeq &&
       !state.activeCalls.has(callId) &&
-      !state.pendingAsync.has(callId)
+      !state.pendingAsync.has(callId) &&
+      !state.collectedCalls.has(callId)
     ) {
       const resumable = (state.threads.get(callId)?.sessionId ?? null) !== null;
       return {
@@ -5999,6 +6027,84 @@ function markEnvelopeDelivered(call: ActiveCall): void {
   if (call.parked) {
     call.parked.envelopeDelivered = true;
   }
+}
+
+/**
+ * A `call_result` row's own keys, around the envelope it spreads — every one,
+ * or this fails to compile. `member` stays: an error envelope carries its own.
+ */
+const RESULT_ROW_KEYS: Record<
+  Exclude<keyof CallResultPayload, 'member'>,
+  true
+> = {
+  callId: true,
+  callerNodeId: true,
+  callerConversationId: true,
+  calleeNodeId: true,
+  mode: true,
+  sessionId: true,
+  preferredMember: true,
+  memberPinned: true,
+  promptCacheTtlMs: true,
+  contextTokens: true,
+  contextWindowTokens: true,
+};
+
+/** The envelope a `call_result` row stored, or null for a row that holds none. */
+function storedEnvelope(payload: Record<string, unknown>): CallEnvelope | null {
+  if (payload.status === 'ok' && 'result' in payload) {
+    return { status: 'ok', result: payload.result };
+  }
+  if (payload.status === 'error' && typeof payload.error === 'string') {
+    return Object.fromEntries(
+      Object.entries(payload).filter(([key]) => !(key in RESULT_ROW_KEYS)),
+    ) as CallEnvelope;
+  }
+  return null;
+}
+
+/**
+ * The async results an earlier daemon left uncollected, collectable again —
+ * and untold, since no row records whether that daemon got to wake the caller.
+ */
+function restoredResults(
+  records: readonly CallSeedRecord[],
+): Map<string, AsyncCallEntry> {
+  const restored = new Map<string, AsyncCallEntry>();
+  for (const record of records) {
+    const result = record.asyncResult;
+    const envelope =
+      result === undefined || result.collected
+        ? null
+        : storedEnvelope(result.payload);
+    if (envelope !== null) {
+      restored.set(record.callId, {
+        owner: callerKey(
+          record.callerMemberId,
+          record.callerConversationId ?? null,
+        ),
+        calleeId: record.calleeMemberId,
+        settled: Promise.resolve(envelope),
+        told: false,
+        outcome:
+          envelope.status === 'ok'
+            ? {
+                status: 'completed',
+                result: cappedRowText(answersOf(envelope.result) ?? ''),
+              }
+            : { status: 'failed', result: null },
+      });
+    }
+  }
+  return restored;
+}
+
+function collectedResults(records: readonly CallSeedRecord[]): Set<string> {
+  return new Set(
+    records
+      .filter((record) => record.asyncResult?.collected === true)
+      .map((record) => record.callId),
+  );
 }
 
 /**

@@ -450,4 +450,76 @@ describe('CALL_RECORDS', () => {
       false,
     );
   });
+
+  it('reads the await_collected rows that say a result was handed over', () => {
+    expect(CALL_RECORDS.kinds).toContain('await_collected');
+    expect(CALL_RECORDS.keep?.(row('await_collected', {}))).toBe(true);
+  });
+});
+
+describe('readCallSeed — an async call’s result', () => {
+  const started = (callId: string, mode: string) => ({
+    kind: 'call_started',
+    payload: { callId, callerNodeId: 'orch', calleeNodeId: 'helper', mode },
+  });
+  const result = (callId: string, mode: string) => ({
+    kind: 'call_result',
+    payload: {
+      callId,
+      callerNodeId: 'orch',
+      calleeNodeId: 'helper',
+      mode,
+      sessionId: 'sess-1',
+      status: 'ok',
+      result: { call_id: callId, agent: 'helper', text: 'done' },
+    },
+  });
+  const collected = (callId: string) => ({
+    kind: 'await_collected',
+    payload: { callId, callerNodeId: 'orch' },
+  });
+
+  it('keeps the newest result row of an async call its caller has not collected', () => {
+    const [record] = readCallSeed([
+      started('call-1', 'async'),
+      result('call-1', 'async'),
+    ]).records;
+
+    expect(record!.asyncResult).toEqual({
+      collected: false,
+      payload: result('call-1', 'async').payload,
+    });
+  });
+
+  it('marks a result collected once an await_collected row follows it, keeping nothing of it', () => {
+    const [record] = readCallSeed([
+      started('call-1', 'async'),
+      result('call-1', 'async'),
+      collected('call-1'),
+    ]).records;
+
+    expect(record!.asyncResult).toEqual({ collected: true });
+  });
+
+  it('reads a later result row of the same call as uncollected again', () => {
+    const [record] = readCallSeed([
+      started('call-1', 'async'),
+      result('call-1', 'async'),
+      collected('call-1'),
+      result('call-1', 'async'),
+    ]).records;
+
+    expect(record!.asyncResult?.collected).toBe(false);
+  });
+
+  it('records no result for a sync call, nor a collection for a call it does not hold', () => {
+    const seed = readCallSeed([
+      started('call-1', 'sync'),
+      result('call-1', 'sync'),
+      collected('call-9'),
+    ]);
+
+    expect(seed.records).toHaveLength(1);
+    expect(seed.records[0]).not.toHaveProperty('asyncResult');
+  });
 });

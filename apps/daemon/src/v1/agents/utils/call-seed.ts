@@ -1,6 +1,7 @@
 import type {
   CallConversation,
   CallResultPayload,
+  CallSeedAsyncResult,
   CallSeedRecord,
   CallStartedPayload,
   KindRowsView,
@@ -25,7 +26,13 @@ export interface CallSeedRow {
  */
 export const CALL_RECORDS: KindRowsView = {
   name: 'call-records',
-  kinds: ['call_started', 'call_result', 'call_answer', 'system'],
+  kinds: [
+    'call_started',
+    'call_result',
+    'call_answer',
+    'await_collected',
+    'system',
+  ],
   keep: (row) =>
     row.kind !== 'system' ||
     row.payload.includes('"messageDeliveryNotices"') ||
@@ -126,6 +133,13 @@ export function readCallSeed(rows: readonly CallSeedRow[]): RunCallSeed {
         continue;
       }
     }
+    if (row.kind === 'await_collected') {
+      const record = records.get(readString(delivery.callId) ?? '');
+      if (record?.asyncResult !== undefined) {
+        record.asyncResult = { collected: true };
+      }
+      continue;
+    }
     if (
       row.kind === 'system' &&
       Array.isArray(delivery.messageDeliveryNotices)
@@ -208,10 +222,19 @@ export function readCallSeed(rows: readonly CallSeedRow[]): RunCallSeed {
           }
         : {};
       const cache = cacheFactsOf(fields, row.createdAt);
+      const asyncResult: Pick<CallSeedRecord, 'asyncResult'> =
+        fields.mode === 'async'
+          ? {
+              asyncResult: {
+                collected: false,
+                payload: delivery,
+              } satisfies CallSeedAsyncResult,
+            }
+          : {};
       const existing = records.get(callId);
       if (existing) {
         existing.sessionId = sessionId;
-        Object.assign(existing, member, cache);
+        Object.assign(existing, member, cache, asyncResult);
       } else {
         // A result whose start is missing (a transcript window, an older
         // build) is still a settled call — resumable when it says so.
@@ -224,6 +247,7 @@ export function readCallSeed(rows: readonly CallSeedRow[]): RunCallSeed {
           sessionId,
           ...member,
           ...cache,
+          ...asyncResult,
         });
       }
     }

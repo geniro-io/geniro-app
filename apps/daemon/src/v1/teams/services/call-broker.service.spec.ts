@@ -538,7 +538,7 @@ describe('CallBroker', () => {
     const again = await broker.awaitAgent('run-1', 'orch', {
       call_id: 'call-1',
     });
-    expect(errorOf(again)).toContain('UNKNOWN_CALL');
+    expect(errorOf(again)).toContain('ALREADY_COLLECTED');
   });
 
   it('an ABANDONED collection consumes nothing — the retry still gets the result', async () => {
@@ -3486,6 +3486,202 @@ describe('CallBroker — seeded from an earlier daemon', () => {
     expect(errorOf(never)).toBe(
       "UNKNOWN_CALL: no un-collected async call 'call-9' started by you",
     );
+  });
+});
+
+describe('CallBroker — a result across a new pass and a daemon restart', () => {
+  const flush = (): Promise<void> =>
+    new Promise((resolve) => {
+      setImmediate(resolve);
+    });
+
+  const startAsync = (broker: CallBroker) =>
+    broker.callAgent('run-1', 'orch', {
+      title: 'work',
+      agent: 'helper',
+      message: 'm',
+      mode: 'async',
+    });
+
+  const collections = (items: { kind: string }[]): number =>
+    items.filter((item) => item.kind === 'await_collected').length;
+
+  it('a new pass answers a result already collected as collected, never as lost to a restart', async () => {
+    const { broker, capability, items } = harness();
+    await startAsync(broker);
+    await flush();
+    expect(
+      await broker.awaitAgent('run-1', 'orch', { call_id: 'call-1' }),
+    ).toMatchObject({ status: 'ok' });
+
+    broker.registerRun('run-1', capability, readCallSeed(items));
+    const again = await broker.awaitAgent('run-1', 'orch', {
+      call_id: 'call-1',
+    });
+
+    expect(errorOf(again)).toMatch(/^ALREADY_COLLECTED: /);
+    expect(errorOf(again)).not.toContain('restarted');
+  });
+
+  it('a new pass keeps a settled result its caller has not collected, for one collection', async () => {
+    const { broker, capability, items } = harness();
+    await startAsync(broker);
+    await flush();
+
+    broker.registerRun('run-1', capability, readCallSeed(items));
+
+    expect(
+      await broker.awaitAgent('run-1', 'orch', { call_id: 'call-1' }),
+    ).toMatchObject({
+      status: 'ok',
+      result: { call_id: 'call-1', text: 'done by helper' },
+    });
+    expect(
+      errorOf(await broker.awaitAgent('run-1', 'orch', { call_id: 'call-1' })),
+    ).toMatch(/^ALREADY_COLLECTED: /);
+    expect(collections(items)).toBe(1);
+  });
+
+  it('a call of the previous pass still settling when the next pass began is collectable in it', async () => {
+    const { broker, capability, items, deferred } = harness({
+      launch: 'defer',
+    });
+    await startAsync(broker);
+    broker.registerRun('run-1', capability, readCallSeed(items));
+
+    deferred[0]!.resolve(settledWith({ finalText: 'late but done' }));
+    await flush();
+
+    expect(
+      await broker.awaitAgent('run-1', 'orch', { call_id: 'call-1' }),
+    ).toMatchObject({ status: 'ok', result: { text: 'late but done' } });
+  });
+
+  it('a new pass keeps a later report its caller has not collected', async () => {
+    const { broker, capability, items } = harness();
+    await startAsync(broker);
+    await flush();
+    await broker.awaitAgent('run-1', 'orch', { call_id: 'call-1' });
+    broker.noteLateReport('run-1', 'call-1', 'all four runs finished');
+
+    broker.registerRun('run-1', capability, readCallSeed(items));
+
+    expect(
+      await broker.awaitAgent('run-1', 'orch', { call_id: 'call-1' }),
+    ).toMatchObject({
+      status: 'ok',
+      result: { text: 'all four runs finished', later_report: true },
+    });
+  });
+
+  it('a restarted daemon hands over a result the earlier one left uncollected, once, and wakes its caller once to collect it', async () => {
+    const before = harness();
+    await startAsync(before.broker);
+    await flush();
+    const stored = before.items.find((item) => item.kind === 'call_result');
+
+    const wakeNode = vi.fn(() => true);
+    const after = harness({ isNodeLive: () => false, wakeNode });
+    const restarted = new CallBroker();
+    restarted.registerRun(
+      'run-1',
+      after.capability,
+      readCallSeed(before.items),
+    );
+    restarted.drainCaller('run-1', 'orch');
+    restarted.drainCaller('run-1', 'orch');
+
+    expect(wakeNode).toHaveBeenCalledTimes(1);
+    expect(wakeNode.mock.calls[0]).toEqual([
+      'orch',
+      expect.stringContaining('call-1'),
+    ]);
+    expect(
+      after.items.find((item) => item.kind === 'system')?.payload,
+    ).toMatchObject({
+      wake: [
+        { callId: 'call-1', status: 'completed', result: 'done by helper' },
+      ],
+    });
+    expect(await restarted.awaitAgent('run-1', 'orch', {})).toEqual({
+      status: 'ok',
+      result: stored!.payload.result,
+    });
+    expect(
+      errorOf(
+        await restarted.awaitAgent('run-1', 'orch', { call_id: 'call-1' }),
+      ),
+    ).toMatch(/^ALREADY_COLLECTED: /);
+    expect(collections(after.items)).toBe(1);
+  });
+
+  it("a restarted daemon hands over a failed result as its error envelope, without the row's own keys", async () => {
+    const before = harness({
+      noSession: true,
+      instantOutcome: {
+        status: 'failed',
+        finalText: null,
+        error: 'boom',
+        failureClass: 'crashed',
+      },
+    });
+    await startAsync(before.broker);
+    await flush();
+
+    const after = harness();
+    const restarted = new CallBroker();
+    restarted.registerRun(
+      'run-1',
+      after.capability,
+      readCallSeed(before.items),
+    );
+    const envelope = await restarted.awaitAgent('run-1', 'orch', {
+      call_id: 'call-1',
+    });
+
+    expect(envelope.status).toBe('error');
+    expect(errorOf(envelope)).toContain('boom');
+    expect(envelope).not.toHaveProperty('callerNodeId');
+    expect(envelope).not.toHaveProperty('sessionId');
+    expect(envelope).not.toHaveProperty('mode');
+  });
+
+  it('tells only the caller that collected a result that it was collected', async () => {
+    const { broker } = harness();
+    await startAsync(broker);
+    await flush();
+    await broker.awaitAgent('run-1', 'orch', { call_id: 'call-1' });
+
+    expect(
+      errorOf(
+        await broker.awaitAgent('run-1', 'helper', { call_id: 'call-1' }),
+      ),
+    ).toBe("UNKNOWN_CALL: no un-collected async call 'call-1' started by you");
+  });
+
+  it('after a restart, a result collected before it is answered as collected, and steering it as finished', async () => {
+    const before = harness();
+    await startAsync(before.broker);
+    await flush();
+    await before.broker.awaitAgent('run-1', 'orch', { call_id: 'call-1' });
+
+    const after = harness();
+    const restarted = new CallBroker();
+    restarted.registerRun(
+      'run-1',
+      after.capability,
+      readCallSeed(before.items),
+    );
+
+    const awaited = await restarted.awaitAgent('run-1', 'orch', {
+      call_id: 'call-1',
+    });
+    expect(errorOf(awaited)).toMatch(/^ALREADY_COLLECTED: /);
+    const answered = restarted.answerAgent('run-1', 'orch', {
+      call_id: 'call-1',
+      answer: 'x',
+    });
+    expect(errorOf(answered)).toMatch(/^CALL_FINISHED: /);
   });
 });
 

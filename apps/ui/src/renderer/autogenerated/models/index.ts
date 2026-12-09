@@ -4244,6 +4244,12 @@ export interface CodeModeBridges {
      * @memberof CodeModeBridges
      */
     files: boolean;
+    /**
+     * Scripts may run one-shot shell commands, held to the chat's approval mode, the CLI's permission rules and hooks
+     * @type {boolean}
+     * @memberof CodeModeBridges
+     */
+    shell: boolean;
 }
 /**
  * 

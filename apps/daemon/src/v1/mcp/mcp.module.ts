@@ -73,6 +73,7 @@ import { CodeModeService } from './code-mode/code-mode.service';
 import { FilesCapability } from './code-mode/files/files.capability';
 import { McpCapability } from './code-mode/mcp/mcp.capability';
 import { ScriptSandbox } from './code-mode/script-sandbox';
+import { ShellCapability } from './code-mode/shell/shell.capability';
 import { McpController } from './controllers/mcp.controller';
 import { McpGatewayEndpointService } from './services/mcp-gateway-endpoint.service';
 import { McpServerService } from './services/mcp-server.service';
@@ -298,6 +299,7 @@ import { createMcpTools, MCP_TOOLS } from './tools/mcp-tools';
     ScriptSandbox,
     FilesCapability,
     McpCapability,
+    ShellCapability,
     CodeModeService,
   ],
 })

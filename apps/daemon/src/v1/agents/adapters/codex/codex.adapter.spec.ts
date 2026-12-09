@@ -32,6 +32,8 @@ import { CodexAdapter, type CodexAdapterOptions } from './codex.adapter';
 import {
   CODEX_APPS_PROJECT_TOGGLE_REASON,
   CODEX_BUILTIN_SIGN_IN_REASON,
+  CODEX_SCRIPT_PERMISSION_RULES_REASON,
+  CODEX_SCRIPT_SHELL_REFUSAL,
   CODEX_SESSION_SEARCH_PAGE,
 } from './codex.const';
 import { codexTurnMcpOverrides } from './utils/codex-mcp.utils';
@@ -569,6 +571,32 @@ describe('the turn', () => {
         held: true,
       }),
     ).toMatchObject({ ok: true, args: ['-m', 'gpt-5.5', 'fork', THREAD] });
+  });
+});
+
+describe('script shell refusal and permission rules', () => {
+  it('refuses no script shell command under auto', () => {
+    expect(adapterWith().scriptShellRefusal('auto')).toBeNull();
+  });
+
+  it.each(['ask', 'acceptEdits', 'plan', 'autoReview'] as const)(
+    'refuses a script shell command under %s, where codex runs its own sandbox',
+    (mode) => {
+      expect(adapterWith().scriptShellRefusal(mode)).toBe(
+        CODEX_SCRIPT_SHELL_REFUSAL,
+      );
+    },
+  );
+
+  it('reads no rule list of codex, and says why', async () => {
+    await expect(
+      adapterWith().readScriptPermissionRules({
+        cwd: '/work/app',
+        configDir: null,
+      }),
+    ).resolves.toEqual({
+      unavailableReason: CODEX_SCRIPT_PERMISSION_RULES_REASON,
+    });
   });
 });
 

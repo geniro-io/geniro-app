@@ -13,7 +13,10 @@ export function geniroToolsConfigOf(
 ): GeniroToolsConfig {
   return {
     mode: settings.geniroTools,
-    bridges: { files: settings.codeModeBridges.files },
+    bridges: {
+      files: settings.codeModeBridges.files,
+      shell: settings.codeModeBridges.shell,
+    },
   };
 }
 

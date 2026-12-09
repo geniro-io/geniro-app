@@ -1,0 +1,210 @@
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
+
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+
+import type { ScriptPolicyPlace } from '../../adapter.types';
+import { ClaudeAdapter } from '../claude.adapter';
+
+let root: string;
+let home: string;
+let cwd: string;
+
+beforeEach(() => {
+  root = mkdtempSync(join(tmpdir(), 'claude-script-rules-'));
+  home = join(root, 'home');
+  cwd = join(root, 'project');
+  mkdirSync(home, { recursive: true });
+  mkdirSync(cwd, { recursive: true });
+});
+
+afterEach(() => {
+  rmSync(root, { recursive: true, force: true });
+});
+
+function writeJson(path: string, value: unknown): void {
+  mkdirSync(dirname(path), { recursive: true });
+  writeFileSync(path, JSON.stringify(value));
+}
+
+function placeIn(configDir: string | null = null): ScriptPolicyPlace {
+  return { cwd, configDir };
+}
+
+const adapter = (): ClaudeAdapter => new ClaudeAdapter({ homeDir: home });
+
+describe('ClaudeAdapter.readScriptPermissionRules', () => {
+  it('reads every grammar form of the allow, ask and deny lists', async () => {
+    writeJson(join(cwd, '.claude/settings.json'), {
+      permissions: {
+        allow: [
+          'Bash(npm:*)',
+          'Bash(git status)',
+          'Read(./docs/**)',
+          'Read(src/*.ts)',
+          'mcp__github',
+          'Edit(src/**)',
+          'WebFetch(domain:example.com)',
+        ],
+        ask: [
+          'Bash(git * main)',
+          'Read(/secrets/**)',
+          'mcp__linear__create_issue',
+        ],
+        deny: [
+          'Read(//etc/**)',
+          'Read(~/.ssh/**)',
+          'Bash(rm -rf *)',
+          'mcp__github__*',
+        ],
+      },
+    });
+
+    expect(await adapter().readScriptPermissionRules(placeIn())).toEqual({
+      rules: {
+        allow: [
+          { kind: 'command', match: 'prefix', command: 'npm' },
+          { kind: 'command', match: 'exact', command: 'git status' },
+          { kind: 'read', base: cwd, pattern: 'docs/**' },
+          { kind: 'read', base: cwd, pattern: 'src/*.ts' },
+          { kind: 'mcp', server: 'github', tool: null },
+        ],
+        ask: [
+          { kind: 'command', match: 'wildcard', pattern: 'git * main' },
+          { kind: 'read', base: cwd, pattern: '/secrets/**' },
+          { kind: 'mcp', server: 'linear', tool: 'create_issue' },
+        ],
+        deny: [
+          { kind: 'read', base: '/', pattern: '/etc/**' },
+          { kind: 'read', base: home, pattern: '/.ssh/**' },
+          { kind: 'command', match: 'wildcard', pattern: 'rm -rf *' },
+          { kind: 'mcp', server: 'github', tool: null },
+        ],
+      },
+    });
+  });
+
+  it('reads a bare Bash and Bash(*) as every command', async () => {
+    writeJson(join(home, '.claude/settings.json'), {
+      permissions: { allow: ['Bash', 'Bash(*)'] },
+    });
+
+    expect(await adapter().readScriptPermissionRules(placeIn())).toEqual({
+      rules: {
+        allow: [
+          { kind: 'command', match: 'any' },
+          { kind: 'command', match: 'any' },
+        ],
+        ask: [],
+        deny: [],
+      },
+    });
+  });
+
+  it('merges the lists of every settings file, in file order', async () => {
+    writeJson(join(home, '.claude/settings.json'), {
+      permissions: { deny: ['Bash(curl:*)'] },
+    });
+    writeJson(join(cwd, '.claude/settings.json'), {
+      permissions: { deny: ['Bash(wget:*)'] },
+    });
+    writeJson(join(cwd, '.claude/settings.local.json'), {
+      permissions: { deny: ['Read(/.env)'] },
+    });
+
+    expect(await adapter().readScriptPermissionRules(placeIn())).toMatchObject({
+      rules: {
+        deny: [
+          { kind: 'command', match: 'prefix', command: 'curl' },
+          { kind: 'command', match: 'prefix', command: 'wget' },
+          { kind: 'read', base: cwd, pattern: '/.env' },
+        ],
+      },
+    });
+  });
+
+  it('reads the profile settings file in place of the home one when a profile is named', async () => {
+    const profile = join(root, 'profile');
+    writeJson(join(home, '.claude/settings.json'), {
+      permissions: { deny: ['Bash(curl:*)'] },
+    });
+    writeJson(join(profile, 'settings.json'), {
+      permissions: { allow: ['Read(/notes/**)'] },
+    });
+
+    expect(await adapter().readScriptPermissionRules(placeIn(profile))).toEqual(
+      {
+        rules: {
+          allow: [{ kind: 'read', base: home, pattern: '/notes/**' }],
+          ask: [],
+          deny: [],
+        },
+      },
+    );
+  });
+
+  it('returns empty lists when no settings file has a permissions key', async () => {
+    writeJson(join(home, '.claude/settings.json'), { model: 'opus' });
+
+    expect(await adapter().readScriptPermissionRules(placeIn())).toEqual({
+      rules: { allow: [], ask: [], deny: [] },
+    });
+  });
+
+  it('skips an entry it cannot read as a rule', async () => {
+    writeJson(join(cwd, '.claude/settings.json'), {
+      permissions: {
+        allow: ['Bash(', 'Bash()', 'Read', 'mcp__', '', 'Edit', 42],
+      },
+    });
+
+    expect(await adapter().readScriptPermissionRules(placeIn())).toEqual({
+      rules: { allow: [], ask: [], deny: [] },
+    });
+  });
+
+  it('refuses a settings file that is not a JSON object', async () => {
+    mkdirSync(join(cwd, '.claude'), { recursive: true });
+    writeFileSync(join(cwd, '.claude/settings.local.json'), '[]');
+
+    await expect(
+      adapter().readScriptPermissionRules(placeIn()),
+    ).rejects.toThrow(/does not hold a JSON object/);
+  });
+
+  it('refuses a settings path that cannot be read as a file', async () => {
+    mkdirSync(join(cwd, '.claude/settings.local.json'), { recursive: true });
+
+    await expect(
+      adapter().readScriptPermissionRules(placeIn()),
+    ).rejects.toThrow(/Cannot read Claude's settings file/);
+  });
+
+  it('refuses a settings file that cannot be parsed', async () => {
+    mkdirSync(join(cwd, '.claude'), { recursive: true });
+    writeFileSync(
+      join(cwd, '.claude/settings.local.json'),
+      '{ "permissions": ',
+    );
+
+    await expect(
+      adapter().readScriptPermissionRules(placeIn()),
+    ).rejects.toThrow(/settings\.local\.json/);
+  });
+});
+
+describe('ClaudeAdapter.readScriptPermissionRules, empty parts', () => {
+  it('skips a list that is not an array and a rule with an empty part', async () => {
+    writeJson(join(cwd, '.claude/settings.json'), {
+      permissions: {
+        allow: 'Bash',
+        ask: ['Bash(:*)', 'Read(./)', 'mcp__github__'],
+      },
+    });
+
+    expect(await adapter().readScriptPermissionRules(placeIn())).toEqual({
+      rules: { allow: [], ask: [], deny: [] },
+    });
+  });
+});

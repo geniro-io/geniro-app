@@ -16,10 +16,15 @@ import type {
 } from '../mcp.types';
 import type { ToolFailureFlagsService } from '../services/tool-failure-flags.service';
 import { BaseMcpTool } from '../tools/base-mcp-tool';
-import { NAMES_EVERY_PATH, noMcpServers } from './__tests__/execute-harness';
+import {
+  NAMES_EVERY_PATH,
+  noMcpServers,
+  policyAdapter,
+} from './__tests__/execute-harness';
 import { CodeModeService } from './code-mode.service';
 import { FilesCapability } from './files/files.capability';
 import { ScriptSandbox } from './script-sandbox';
+import { ShellCapability } from './shell/shell.capability';
 
 const RUN = 'run-code-mode-1';
 const MEMBER = 'agent';
@@ -76,6 +81,12 @@ function setup(sinkOverrides: Partial<CodeModeSink> = {}): {
       return Promise.resolve();
     },
     folder: () => null,
+    policy: () => ({
+      mode: 'ask',
+      readOnly: false,
+      adapter: policyAdapter({}),
+      place: null,
+    }),
     ...sinkOverrides,
   });
   const service = new CodeModeService(
@@ -90,6 +101,8 @@ function setup(sinkOverrides: Partial<CodeModeSink> = {}): {
     NAMES_EVERY_PATH,
     new FilesCapability(new GeniroToolsModeService(), new ProcessRegistry()),
     noMcpServers(),
+    new ShellCapability(new GeniroToolsModeService(), new ProcessRegistry()),
+    new ProcessRegistry(),
   );
   return { service, approvals, rows, delivered, notices };
 }

@@ -89,6 +89,7 @@ import { ChatActionsService } from './services/chat-actions.service';
 import { ChatArtifactsService } from './services/chat-artifacts.service';
 import { ChatEmbeddingSourceService } from './services/chat-embedding-source.service';
 import { ChatExportService } from './services/chat-export.service';
+import { ChatGrants } from './services/chat-grants';
 import { ChatHistoryService } from './services/chat-history.service';
 import { ChatMetricsService } from './services/chat-metrics.service';
 import { ChatRunOutcomesService } from './services/chat-run-outcomes.service';
@@ -128,7 +129,6 @@ import { ItemSeqAllocator } from './services/item-seq.allocator';
 import { KnowledgeItemsService } from './services/knowledge-items.service';
 import { LocalImageService } from './services/local-image.service';
 import { McpGatewayDirectory } from './services/mcp-gateway-directory';
-import { McpGatewayGrants } from './services/mcp-gateway-grants';
 import { McpHarvestStore } from './services/mcp-harvest.store';
 import { MemoryCheckService } from './services/memory-check.service';
 import { MemoryImportService } from './services/memory-import.service';
@@ -332,7 +332,7 @@ import { defaultSpawn } from './utils/spawn-cli';
     ResourceCardBroker,
     ResourceCardService,
     McpGatewayDirectory,
-    McpGatewayGrants,
+    ChatGrants,
     CardReportsService,
     ProjectChatBroker,
     CommandCenterBroker,
@@ -792,7 +792,7 @@ import { defaultSpawn } from './utils/spawn-cli';
     ResourceCardBroker,
     ResourceCardService,
     McpGatewayDirectory,
-    McpGatewayGrants,
+    ChatGrants,
     CardReportsService,
     ComparisonBroker,
     MetricsBroker,

@@ -1,16 +1,26 @@
 import { randomUUID } from 'node:crypto';
+import { realpath } from 'node:fs/promises';
 
 import { Injectable, Logger, Optional } from '@nestjs/common';
 
+import type {
+  ApprovalOption,
+  ScriptPermissionRule,
+  ScriptPermissionRules,
+  ScriptShellHook,
+} from '../../agents/adapters/adapter.types';
 import { claudeMcpOutputLimitChars } from '../../agents/adapters/claude/claude.const';
 import { AgentEventBus } from '../../agents/services/agent-events.bus';
 import { ApprovalRegistry } from '../../agents/services/approval-registry';
+import { ChatGrants } from '../../agents/services/chat-grants';
+import type { CodeModeCallerPolicy } from '../../agents/services/code-mode.broker';
 import {
   CodeModeBroker,
   type CodeModeSink,
 } from '../../agents/services/code-mode.broker';
-import { McpGatewayGrants } from '../../agents/services/mcp-gateway-grants';
+import { ProcessRegistry } from '../../agents/services/process-registry';
 import { RunNamedPathsService } from '../../agents/services/run-named-paths.service';
+import { currentRunOwner } from '../../agents/services/run-process-attribution.service';
 import {
   carriesBrowserCookies,
   maskBrowserCookies,
@@ -24,6 +34,16 @@ import {
   lateResultText,
 } from '../../agents/utils/late-script-result';
 import { mcpGrantOptions } from '../../agents/utils/mcp-gateway';
+import { runTagEnv } from '../../agents/utils/run-process-scan';
+import {
+  commandGrantOptions,
+  decideScriptAction,
+  readDenied,
+  type ScriptAction,
+  type ScriptHookVerdict,
+  type ScriptVerdict,
+} from '../../agents/utils/script-action-policy';
+import { runShellHooks } from '../../agents/utils/script-shell-hooks';
 import { unanswerablePayload } from '../../agents/utils/unanswerable';
 import type {
   McpCallContext,
@@ -58,6 +78,7 @@ import {
   type ScriptNamespace,
   ScriptSandbox,
 } from './script-sandbox';
+import { ShellCapability } from './shell/shell.capability';
 
 const GENIRO_NAMESPACE = 'geniro';
 
@@ -70,6 +91,10 @@ const HAND_BACK_FRACTION = 0.8;
 
 /** How much of a call's input the agent is shown when told which call settled. */
 const CALL_LABEL_INPUT_CHARS = 200;
+
+/** How much of a call's result, and how many calls, a handed-back script's reminder of what already ran shows. */
+const RAN_RESULT_CHARS = 300;
+const RAN_CALLS_SHOWN = 20;
 
 /** What `execute` answers, serialized as its text. */
 export interface ExecuteAnswer {
@@ -85,6 +110,8 @@ export interface ExecuteAnswer {
 /** One call the script made that has not settled yet. */
 interface PendingCall {
   tool: string;
+  /** The call as the agent wrote it, its arguments included: `sh.run("ls")`, `geniro.show_chart({…})`. */
+  call: string;
   card: string | null;
   /** Resolves with what the agent is told once the call settles after `execute` answered; null when the answer is a message of its own. */
   settled: Promise<string | null>;
@@ -117,6 +144,12 @@ interface ScriptCall {
   described: Set<string>;
   /** Set once `execute` answered while calls were still pending. */
   handedBack: boolean;
+  /** The calls of this script that ran, by index, each as the agent is reminded of it once the script hands back. */
+  ran: Map<number, string>;
+  /** The CLI's own permission rules, read once per script on first need (null: it keeps none). */
+  rules: () => Promise<ScriptPermissionRules | null>;
+  /** The hooks the CLI runs before a shell command, read once per script on first need. */
+  shellHooks: () => Promise<ScriptShellHook[]>;
   /** Stops the script itself; the calls it made go on unless `innerStop` trips. */
   stopScript: AbortController;
   /**
@@ -149,6 +182,43 @@ function callLabel(name: string, input: unknown): string {
       ? `${shown.slice(0, CALL_LABEL_INPUT_CHARS)}…`
       : shown;
   return `geniro.${name}(${cut})`;
+}
+
+/** A namespace call as the agent wrote it, its arguments cut like a `geniro` call's. */
+function capabilityCallLabel(label: string, args: readonly unknown[]): string {
+  const shown = JSON.stringify(args).slice(1, -1);
+  const cut =
+    shown.length > CALL_LABEL_INPUT_CHARS
+      ? `${shown.slice(0, CALL_LABEL_INPUT_CHARS)}…`
+      : shown;
+  return `${label}(${cut})`;
+}
+
+/** One call that ran, with the start of its result, as the agent is reminded of it. */
+function ranLine(call: string, result: string): string {
+  const cut =
+    result.length > RAN_RESULT_CHARS
+      ? `${result.slice(0, RAN_RESULT_CHARS)}…`
+      : result;
+  return `- ${call} → ${cut}`;
+}
+
+/**
+ * The calls a handed-back script already made, so the agent continuing it
+ * does not make them again — a command run twice acts twice; empty when none
+ * ran.
+ */
+function alreadyRanText(script: ScriptCall): string {
+  const lines = [...script.ran.values()];
+  if (lines.length === 0) {
+    return '';
+  }
+  const shown = lines.slice(0, RAN_CALLS_SHOWN);
+  const more =
+    lines.length > shown.length
+      ? `\n…and ${lines.length - shown.length} more`
+      : '';
+  return `\nThese calls of the script already ran; do not make them again:\n${shown.join('\n')}${more}`;
 }
 
 /** `text` cut to `limit` characters, saying how much was cut. */
@@ -197,9 +267,11 @@ export class CodeModeService {
     private readonly namedPaths: RunNamedPathsService,
     files: FilesCapability,
     mcp: McpCapability,
-    @Optional() private readonly grants?: McpGatewayGrants,
+    shell: ShellCapability,
+    private readonly processes: ProcessRegistry,
+    @Optional() private readonly grants?: ChatGrants,
   ) {
-    this.capabilities = [files, mcp];
+    this.capabilities = [files, mcp, shell];
   }
 
   /** The namespaces beside `geniro` a script started now gets. */
@@ -265,6 +337,10 @@ export class CodeModeService {
     const parentCallId = sink.openExecuteCall(context.caller, code);
     const innerStop = new AbortController();
     let roots: Promise<string[]> | null = null;
+    let rules: Promise<ScriptPermissionRules | null> | null = null;
+    let shellHooks: Promise<ScriptShellHook[]> | null = null;
+    const readRules = (): Promise<ScriptPermissionRules | null> =>
+      (rules ??= cliRulesOf(sink.policy(context.caller)));
     const script: ScriptCall = {
       context,
       sink,
@@ -288,6 +364,11 @@ export class CodeModeService {
           )),
         signal: innerStop.signal,
         charge: readBudget(),
+        runId: context.runId,
+        readDenied: async () => {
+          const read = await readRules().catch(() => null);
+          return (path) => readDenied(read, path);
+        },
       },
       rowLimit: limit,
       serverName: hostMcpServerName(context.runId),
@@ -301,6 +382,15 @@ export class CodeModeService {
       calls: 0,
       described: new Set(),
       handedBack: false,
+      ran: new Map(),
+      rules: readRules,
+      shellHooks: () => {
+        const { adapter, place } = sink.policy(context.caller);
+        return (shellHooks ??=
+          place === null
+            ? Promise.resolve([])
+            : adapter.readScriptShellHooks(place));
+      },
       stopScript: new AbortController(),
       deadlinePassed: false,
     };
@@ -387,14 +477,19 @@ export class CodeModeService {
    */
   private handBack(script: ScriptCall, logs: string[]): ExecuteAnswer {
     const waiting = [...script.pending.values()];
+    const first = waiting[0];
     for (const call of waiting) {
+      const tail =
+        call === first
+          ? 'The script stopped at this call: nothing it had after it ran. Do not make this call again.'
+          : 'Do not make this call again.';
       void call.settled.then((text) =>
         text === null
           ? undefined
           : script.sink
               .deliverLater(
                 script.context.caller,
-                text,
+                `${text}\n${tail}${alreadyRanText(script)}`,
                 lateResultNotice(call.tool, text),
               )
               .catch((err: unknown) =>
@@ -404,13 +499,12 @@ export class CodeModeService {
               ),
       );
     }
-    const first = waiting[0];
     return {
       logs,
       calls: script.calls,
       error: {
         kind: 'waiting',
-        message: `waiting for ${first?.card === null ? 'geniro.' + (first?.tool ?? '') + ' to finish' : "the user's decision"}: the script was stopped here; the result of each pending call arrives as your next message, so end your turn now and redo the rest of the script after it.`,
+        message: `waiting for ${first?.card === null ? `${first?.call ?? ''} to finish` : `the user's decision on ${first?.call ?? ''}`}: the script stopped at that call, and nothing it had after it ran. Each pending call goes on by itself and its result arrives as your next message, so end your turn now and do not make a pending call again; after it, do only what the script had left after ${first?.call ?? 'it'}.${alreadyRanText(script)}`,
       },
       waiting: { tool: first?.tool ?? '', card: first?.card ?? null },
       ...describedOf(script),
@@ -446,8 +540,10 @@ export class CodeModeService {
       input: shown,
       ...tag,
     });
+    const label = callLabel(name, shown);
     const pending: PendingCall = {
       tool: name,
+      call: label,
       card: null,
       settled: Promise.resolve(''),
     };
@@ -458,8 +554,10 @@ export class CodeModeService {
       args,
       pending,
     });
-    const label = callLabel(name, shown);
     pending.settled = run.then(({ text, ran, result }) => {
+      if (ran) {
+        script.ran.set(index, ranLine(label, text));
+      }
       if (result?.answerFollows === true) {
         return null;
       }
@@ -553,18 +651,25 @@ export class CodeModeService {
       input: prepared.row.input,
       ...tag,
     });
+    const call = capabilityCallLabel(label, args);
+    const acts =
+      prepared.action !== undefined && prepared.action.class !== 'read';
     const pending: PendingCall = {
       tool: label,
+      call,
       card: null,
       settled: Promise.resolve(null),
     };
     const outcome = this.holdAndRun(script, index, label, prepared, pending);
-    pending.settled = outcome.then(({ answer, text }) =>
-      answer.ok
-        ? lateResultText(label, capAnswer(text, script.rowLimit))
-        : lateRefusalText(label, text),
-    );
-    if (prepared.approval !== undefined) {
+    pending.settled = outcome.then(({ answer, text, ran }) => {
+      if (ran && acts) {
+        script.ran.set(index, ranLine(call, text));
+      }
+      return answer.ok
+        ? lateResultText(call, capAnswer(text, script.rowLimit))
+        : lateRefusalText(call, text);
+    });
+    if (acts) {
       script.pending.set(index, pending);
       if (script.deadlinePassed && !script.handedBack) {
         this.handBackNow(script);
@@ -598,31 +703,34 @@ export class CodeModeService {
     label: string,
     prepared: PreparedScriptCall,
     pending: PendingCall,
-  ): Promise<{ answer: ScriptCallAnswer; text: string }> {
-    if (prepared.approval !== undefined) {
-      const { toolName, input } = prepared.approval;
-      const decision = script.sink.decide(
-        script.context.caller,
-        toolName,
-        input,
+  ): Promise<{ answer: ScriptCallAnswer; text: string; ran: boolean }> {
+    if (prepared.action !== undefined) {
+      const verdict = await this.judge(
+        script,
+        `${script.rowPrefix}#${index}`,
+        prepared.action,
       );
       const allowed =
-        decision === null
+        verdict.kind === 'card'
           ? await this.ask(script, {
               index,
-              mcpName: toolName,
-              args: input,
+              toolName: prepared.row.name,
+              args: prepared.row.input,
               pending,
+              options: grantOptionsOf(prepared.action),
+              command:
+                prepared.action.class === 'command'
+                  ? prepared.action.command
+                  : undefined,
             }).catch(() => false)
-          : decision;
+          : verdict.kind === 'allow';
       if (!allowed) {
         const text =
-          decision === false
-            ? `${label} is not allowed in this chat`
-            : `the user denied ${label}`;
+          verdict.kind === 'deny' ? verdict.reason : `the user denied ${label}`;
         return {
           answer: { ok: false, error: { kind: 'denied', message: text } },
           text,
+          ran: false,
         };
       }
     }
@@ -631,13 +739,91 @@ export class CodeModeService {
       return {
         answer: { ok: true, value },
         text: JSON.stringify(value) ?? 'null',
+        ran: true,
       };
     } catch (err) {
       const text = this.failureText(script, label, err);
       return {
         answer: { ok: false, error: { kind: 'tool', message: text } },
         text,
+        ran: true,
       };
+    }
+  }
+
+  /**
+   * Hold one call beside `geniro` to the run's approval mode, the CLI's own
+   * permission rules and — for a command — its hooks, and this chat's grants
+   * (`decideScriptAction`). Rules or hooks that cannot be read refuse the call.
+   */
+  private async judge(
+    script: ScriptCall,
+    rowId: string,
+    action: ScriptAction,
+  ): Promise<ScriptVerdict> {
+    const { context, sink } = script;
+    const policy = sink.policy(context.caller);
+    let rules: ScriptPermissionRules | null;
+    try {
+      rules = await script.rules();
+    } catch (err) {
+      if (action.class !== 'read') {
+        return { kind: 'deny', reason: unreadableRulesText(err) };
+      }
+      rules = null;
+    }
+    const decide = (hook: ScriptHookVerdict): ScriptVerdict =>
+      decideScriptAction({
+        action,
+        mode: policy.mode,
+        readOnly: policy.readOnly,
+        shellRefusal: policy.adapter.scriptShellRefusal(policy.mode),
+        rules,
+        hook,
+        granted: this.granted(context.runId, action),
+        hostDecision:
+          action.class === 'mcp'
+            ? sink.decide(context.caller, action.toolName, {})
+            : null,
+      });
+    const unhooked = decide(null);
+    if (action.class !== 'command' || unhooked.kind === 'deny') {
+      return unhooked;
+    }
+    let hooks: ScriptShellHook[];
+    try {
+      hooks = await script.shellHooks();
+    } catch (err) {
+      return {
+        kind: 'deny',
+        reason: `your CLI's hooks could not be read, so the command was not run: ${errorText(err)}`,
+      };
+    }
+    if (hooks.length === 0) {
+      return unhooked;
+    }
+    return decide(
+      await runShellHooks(hooks, {
+        command: action.command,
+        cwd: action.cwd,
+        mode: policy.mode,
+        callId: rowId,
+        env: runTagEnv(context.runId, currentRunOwner()),
+        processes: this.processes,
+        signal: script.innerStop.signal,
+      }),
+    );
+  }
+
+  /** Whether this chat already allowed this class of call here. */
+  private granted(runId: string, action: ScriptAction): boolean {
+    switch (action.class) {
+      case 'command':
+        return this.grants?.allowsCommand(runId, action.command) ?? false;
+      case 'mcp':
+        return this.grants?.allows(runId, action.toolName) ?? false;
+      case 'read':
+        return false;
     }
   }
 
@@ -697,7 +883,16 @@ export class CodeModeService {
     const { context, sink } = script;
     const { index, name, mcpName, args } = call;
     const decision = sink.decide(context.caller, mcpName, args);
-    const allowed = decision === null ? await this.ask(script, call) : decision;
+    const allowed =
+      decision === null
+        ? await this.ask(script, {
+            index,
+            toolName: mcpName,
+            args,
+            pending: call.pending,
+            options: mcpGrantOptions(mcpName),
+          })
+        : decision;
     if (!allowed) {
       return {
         result: null,
@@ -751,31 +946,36 @@ export class CodeModeService {
     script: ScriptCall,
     {
       index,
-      mcpName,
+      toolName,
       args,
       pending,
+      options,
+      command,
     }: {
       index: number;
-      mcpName: string;
+      /** What the card is drawn as: a Geniro tool's MCP name, or the native tool a capability call is shaped as. */
+      toolName: string;
       args: Record<string, unknown>;
       pending: PendingCall;
+      /** Geniro's own "in this chat" answers on the card. */
+      options: readonly ApprovalOption[];
+      /** The command line a script's `sh.run` card was raised for. */
+      command?: string;
     },
   ): Promise<boolean> {
     const { context, sink } = script;
     const cardId = this.approvals.mintCardId(`${script.rowPrefix}#${index}`);
     pending.card = cardId;
     return new Promise<boolean>((resolve, reject) => {
-      const shown = carriesBrowserCookies(mcpName)
+      const shown = carriesBrowserCookies(toolName)
         ? maskBrowserCookies(args)
         : args;
       sink
         .persist(context.caller, 'approval_request', null, {
           id: cardId,
-          toolName: mcpName,
+          toolName,
           input: shown,
-          ...(mcpGrantOptions(mcpName).length > 0
-            ? { options: mcpGrantOptions(mcpName) }
-            : {}),
+          ...(options.length > 0 ? { options } : {}),
           ...(script.parentCallId === null
             ? {}
             : { parentCallId: script.parentCallId }),
@@ -799,7 +999,7 @@ export class CodeModeService {
             runId: context.runId,
             memberId: context.memberId,
             requestId: cardId,
-            toolName: mcpName,
+            toolName,
             input: args,
             question: false,
             deferred: true,
@@ -809,7 +1009,7 @@ export class CodeModeService {
             respond: (allow, _answer, optionId) => {
               script.innerStop.signal.removeEventListener('abort', onStop);
               if (allow) {
-                this.grants?.grant(context.runId, mcpName, optionId);
+                this.grants?.grant(context.runId, toolName, optionId, command);
               }
               void sink
                 .persist(context.caller, 'approval_verdict', null, {
@@ -818,7 +1018,7 @@ export class CodeModeService {
                 })
                 .catch((err: unknown) =>
                   this.logger.error(
-                    `run ${context.runId}: the verdict on ${mcpName} could not be written: ${err instanceof Error ? err.message : String(err)}`,
+                    `run ${context.runId}: the verdict on ${toolName} could not be written: ${err instanceof Error ? err.message : String(err)}`,
                   ),
                 );
               resolve(allow);
@@ -876,4 +1076,64 @@ function namespacesOf(script: ScriptCall): ScriptNamespace[] {
       ...(view.setup === undefined ? {} : { setup: view.setup }),
     })),
   ];
+}
+
+/** Geniro's own "in this chat" answers for a capability call's card. */
+function grantOptionsOf(action: ScriptAction): ApprovalOption[] {
+  switch (action.class) {
+    case 'command':
+      return commandGrantOptions(action.command);
+    case 'mcp':
+      return mcpGrantOptions(action.toolName);
+    case 'read':
+      return [];
+  }
+}
+
+/** The CLI's own permission rules for the caller's turn; null when its CLI keeps none Geniro reads. */
+async function cliRulesOf(
+  policy: CodeModeCallerPolicy,
+): Promise<ScriptPermissionRules | null> {
+  if (policy.place === null) {
+    return null;
+  }
+  const reading = await policy.adapter.readScriptPermissionRules(policy.place);
+  if (!('rules' in reading)) {
+    return null;
+  }
+  const { allow, ask, deny } = reading.rules;
+  return {
+    allow: await withRealBases(allow),
+    ask: await withRealBases(ask),
+    deny: await withRealBases(deny),
+  };
+}
+
+/**
+ * Each read rule also under its folder's real path: a script's reads are
+ * checked by real path (`/private/tmp` for `/tmp`), which the rule's own
+ * folder must reach too.
+ */
+async function withRealBases(
+  rules: readonly ScriptPermissionRule[],
+): Promise<ScriptPermissionRule[]> {
+  const out: ScriptPermissionRule[] = [];
+  for (const rule of rules) {
+    out.push(rule);
+    if (rule.kind === 'read') {
+      const real = await realpath(rule.base).catch(() => rule.base);
+      if (real !== rule.base) {
+        out.push({ ...rule, base: real });
+      }
+    }
+  }
+  return out;
+}
+
+function unreadableRulesText(err: unknown): string {
+  return `your CLI's permission rules could not be read, so the call was not made: ${errorText(err)}`;
+}
+
+function errorText(err: unknown): string {
+  return err instanceof Error ? err.message : String(err);
 }

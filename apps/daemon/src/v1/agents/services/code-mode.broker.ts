@@ -1,7 +1,24 @@
 import { Injectable } from '@nestjs/common';
 
 import type { ItemKind } from '../../runs/runs.types';
+import type { ScriptPolicyPlace } from '../adapters/adapter.types';
+import type { AgentAdapter } from '../adapters/agent-adapter';
+import type { ChatApprovalMode } from '../chat.types';
 import { HostSinkBroker } from './host-sink.broker';
+
+/**
+ * What a script's calls beside `geniro` (`fs`, `mcp`, `sh`) are held to for
+ * one caller, read at each call so a chip moved mid-run applies to the next.
+ */
+export interface CodeModeCallerPolicy {
+  mode: ChatApprovalMode;
+  /** The run may only read (a reflection, its check). */
+  readOnly: boolean;
+  /** The caller's CLI, whose own permission rules and hooks a call is held to. */
+  adapter: AgentAdapter;
+  /** Where the caller's turn runs, for reading the CLI's settings — null when it has no folder. */
+  place: ScriptPolicyPlace | null;
+}
 
 /**
  * What a turn lends a code-mode script: the run's own rules and writers, for
@@ -42,6 +59,8 @@ export interface CodeModeSink {
   deliverLater(caller: string, text: string, notice: string): Promise<void>;
   /** The folder the caller's turn works in — what a script's `fs` calls read from — or null when it has none. */
   folder(caller: string): string | null;
+  /** What this caller's calls beside `geniro` are held to. */
+  policy(caller: string): CodeModeCallerPolicy;
 }
 
 /** The rendezvous between `execute` and the turn that owns the run (`HostSinkBroker`). */

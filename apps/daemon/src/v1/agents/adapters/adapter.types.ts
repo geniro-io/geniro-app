@@ -2059,6 +2059,60 @@ export interface ApprovalOption {
 }
 
 /**
+ * One of a CLI's own permission rules, read into what a call a code-mode
+ * script makes is matched against (`AgentAdapter.readScriptPermissionRules`).
+ * Each adapter parses its own grammar into these; the match itself is
+ * agent-agnostic (`utils/script-action-policy.ts`).
+ */
+export type ScriptPermissionRule =
+  /** Every command. */
+  | { kind: 'command'; match: 'any' }
+  /** A command that is `command` itself, or starts with it and a space. */
+  | { kind: 'command'; match: 'prefix'; command: string }
+  /** A command that is exactly `command`. */
+  | { kind: 'command'; match: 'exact'; command: string }
+  /** A command matching a pattern where `*` stands for any text. */
+  | { kind: 'command'; match: 'wildcard'; pattern: string }
+  /**
+   * A file read: `pattern` in gitignore syntax, read against `base`, an
+   * absolute folder. A path outside `base` never matches.
+   */
+  | { kind: 'read'; base: string; pattern: string }
+  /** An MCP server's tool, or every tool of it when `tool` is null. */
+  | { kind: 'mcp'; server: string; tool: string | null };
+
+export interface ScriptPermissionRules {
+  allow: ScriptPermissionRule[];
+  ask: ScriptPermissionRule[];
+  deny: ScriptPermissionRule[];
+}
+
+/** What a CLI's permission rules read as for one turn's place, or why it keeps none Geniro reads. */
+export type ScriptPermissionRulesReading =
+  { rules: ScriptPermissionRules } | { unavailableReason: string };
+
+/** Where a turn runs, for reading what its CLI's own settings say about it. */
+export interface ScriptPolicyPlace {
+  cwd: string;
+  configDir: string | null;
+}
+
+/**
+ * One hook the CLI runs before a shell command of its own
+ * (`AgentAdapter.readScriptShellHooks`), run by Geniro before a script's
+ * `sh.run` the same way.
+ */
+export interface ScriptShellHook {
+  /** The command line, run through a shell as the CLI runs it. */
+  command: string;
+  timeoutMs: number;
+  /** Set on the hook's process beside the ordinary child env (a plugin's root). */
+  env: Record<string, string>;
+  /** Where it was read from, for a refusal's words: a settings file or a plugin. */
+  source: string;
+}
+
+/**
  * One option of a {@link CardQuestion}. `description` and `preview` are for
  * display alone — a verdict answers with labels.
  */

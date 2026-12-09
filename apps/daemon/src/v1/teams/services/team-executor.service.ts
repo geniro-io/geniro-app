@@ -43,6 +43,7 @@ import type { AgentAdapter } from '../../agents/adapters/agent-adapter';
 import {
   type AttachmentWire,
   type BrowserHostCardInput,
+  type ChatApprovalMode,
   type ChatListScope,
   type ChatTotalsWire,
   type FollowUpBackgroundWork,
@@ -108,6 +109,7 @@ import {
   BrowserBroker,
   type BrowserSink,
 } from '../../agents/services/browser.broker';
+import { ChatGrants } from '../../agents/services/chat-grants';
 import { CodeModeBroker } from '../../agents/services/code-mode.broker';
 import {
   CommandEndWakeService,
@@ -127,7 +129,6 @@ import {
 import { ItemCallIndexService } from '../../agents/services/item-call-index.service';
 import { ItemSeqAllocator } from '../../agents/services/item-seq.allocator';
 import { McpGatewayDirectory } from '../../agents/services/mcp-gateway-directory';
-import { McpGatewayGrants } from '../../agents/services/mcp-gateway-grants';
 import { McpHarvestStore } from '../../agents/services/mcp-harvest.store';
 import { MessageSendService } from '../../agents/services/message-send.service';
 import { MilestoneBroker } from '../../agents/services/milestone.broker';
@@ -1162,7 +1163,7 @@ export class TeamExecutorService
     /** The registry servers a turn gets. Optional for the positional specs. */
     @Optional() private readonly mcpGateway?: McpGatewayDirectory,
     /** "Allow in this chat" for gateway calls. Optional for the positional specs. */
-    @Optional() private readonly mcpGrants?: McpGatewayGrants,
+    @Optional() private readonly mcpGrants?: ChatGrants,
     /** Where a late script result wakes the member. Optional for the positional specs. */
     @Optional() private readonly hostWakes?: HostWakeBus,
   ) {
@@ -4269,7 +4270,7 @@ export class TeamExecutorService
     runId: string,
     hostToolNodes: readonly TeamMember[],
     cwdOf: () => string | null,
-    approvalOf: (node: TeamMember) => string,
+    approvalOf: (node: TeamMember) => ChatApprovalMode,
     persistItem: (
       memberId: string | null,
       kind: ItemKind,
@@ -4299,6 +4300,18 @@ export class TeamExecutorService
             (this.mcpGrants?.allows(runId, toolName) ?? false)
               ? true
               : null,
+          policy: () => {
+            const folder = cwdOf();
+            return {
+              mode: approvalOf(node),
+              readOnly: false,
+              adapter: this.adapterFor(node.agent),
+              place:
+                folder === null
+                  ? null
+                  : { cwd: folder, configDir: node.configDir ?? null },
+            };
+          },
           persist: async (caller, kind, role, payload) => {
             const callId = this.callBroker.callAnsweredBy(runId, caller);
             const row = await persistItem(node.id, kind, role, {

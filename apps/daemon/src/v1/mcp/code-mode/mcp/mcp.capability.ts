@@ -264,7 +264,7 @@ export class McpCapability implements ScriptCapability {
     const toolName = `mcp__${gatewayServerName(server)}__${tool}`;
     return {
       row: { name: toolName, input: args },
-      approval: { toolName, input: args },
+      action: { class: 'mcp', toolName, server, tool },
       run: (scope) =>
         this.on(caller, server, scope, async (client) =>
           toolValue(

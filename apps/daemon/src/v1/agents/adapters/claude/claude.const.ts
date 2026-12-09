@@ -503,6 +503,32 @@ export const CLAUDE_HOOKS_SETTING_KEY = 'hooks';
 
 export const CLAUDE_DISABLE_ALL_HOOKS_SETTING_KEY = 'disableAllHooks';
 
+export const CLAUDE_ALLOW_MANAGED_HOOKS_ONLY_SETTING_KEY =
+  'allowManagedHooksOnly';
+
+export const CLAUDE_PERMISSIONS_SETTING_KEY = 'permissions';
+
+export const CLAUDE_PERMISSION_LIST_KEYS = ['allow', 'ask', 'deny'] as const;
+
+export const CLAUDE_PRE_TOOL_USE_EVENT = 'PreToolUse';
+
+/** The tool a script's shell command is matched against: the CLI's own shell tool. */
+export const CLAUDE_SHELL_TOOL_NAME = 'Bash';
+
+export const CLAUDE_FILE_READ_TOOL_NAME = 'Read';
+
+/** The administrator's settings file on macOS; absent on a machine without one. */
+export const CLAUDE_MANAGED_SETTINGS_FILE =
+  '/Library/Application Support/ClaudeCode/managed-settings.json';
+
+/** A plugin's hooks, relative to its install folder. */
+export const CLAUDE_PLUGIN_HOOKS_FILE = 'hooks/hooks.json';
+
+export const CLAUDE_PLUGIN_ROOT_ENV = 'CLAUDE_PLUGIN_ROOT';
+
+/** The timeout of a hook that names none, in seconds. */
+export const CLAUDE_HOOK_DEFAULT_TIMEOUT_SECONDS = 60;
+
 export const CLAUDE_BLOCK_EVERY_TOOL_HOOKS = {
   PreToolUse: [
     { matcher: '*', hooks: [{ type: 'command', command: 'exit 2' }] },

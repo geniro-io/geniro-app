@@ -22,20 +22,28 @@ describe('GeniroToolsModeService', () => {
   it('offers no bridges until a push turns one on', () => {
     const service = new GeniroToolsModeService();
 
-    expect(service.bridges).toEqual({ files: false });
+    expect(service.bridges).toEqual({ files: false, shell: false });
 
-    service.set('code', { files: true });
-    expect(service.bridges).toEqual({ files: true });
+    service.set('code', { files: true, shell: false });
+    expect(service.bridges).toEqual({ files: true, shell: false });
 
     service.set('code');
-    expect(service.bridges).toEqual({ files: false });
+    expect(service.bridges).toEqual({ files: false, shell: false });
+  });
+
+  it('offers the shell bridge on its own switch', () => {
+    const service = new GeniroToolsModeService();
+
+    service.set('code', { files: false, shell: true });
+
+    expect(service.bridges).toEqual({ files: false, shell: true });
   });
 
   it('offers no bridges in classic mode, whatever was pushed', () => {
     const service = new GeniroToolsModeService();
 
-    service.set('classic', { files: true });
+    service.set('classic', { files: true, shell: true });
 
-    expect(service.bridges).toEqual({ files: false });
+    expect(service.bridges).toEqual({ files: false, shell: false });
   });
 });

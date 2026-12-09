@@ -446,10 +446,13 @@ export const DEFAULT_MEMORY: MemorySettings = {
 export interface CodeModeBridgesSettings {
   /** The `fs` namespace: read, list, glob and grep over the chat's folders. */
   files: boolean;
+  /** The `sh` namespace: one-shot shell commands, held to the chat's approval mode, the CLI's permission rules and Claude's Bash hooks. */
+  shell: boolean;
 }
 
 export const DEFAULT_CODE_MODE_BRIDGES: CodeModeBridgesSettings = {
   files: false,
+  shell: false,
 };
 
 /** TWIN: the bounds of `chatWindowDays` in `EmbeddingConfigSchema`, apps/daemon/src/v1/embeddings/embeddings.types.ts. */

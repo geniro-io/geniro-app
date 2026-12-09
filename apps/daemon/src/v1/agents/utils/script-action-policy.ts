@@ -1,0 +1,747 @@
+import { isAbsolute, relative, sep } from 'node:path';
+
+import ignore from 'ignore';
+
+import type {
+  ApprovalOption,
+  ScriptPermissionRule,
+  ScriptPermissionRules,
+} from '../adapters/adapter.types';
+import type { ChatApprovalMode } from '../chat.types';
+
+/**
+ * One call a code-mode script makes beside `geniro`, as the policy sees it:
+ * a file read, a shell command, or a tool of an MCP server Geniro keeps.
+ */
+export type ScriptAction =
+  | { class: 'read'; path: string }
+  | { class: 'command'; command: string; cwd: string }
+  | { class: 'mcp'; toolName: string; server: string; tool: string };
+
+/** What a script's call gets: run it, refuse it with a reason, or put it to the user. */
+export type ScriptVerdict =
+  { kind: 'allow' } | { kind: 'deny'; reason: string } | { kind: 'card' };
+
+/** What a hook the CLI runs before a command said about this one. */
+export type ScriptHookVerdict =
+  { kind: 'deny'; reason: string } | { kind: 'ask' } | null;
+
+export interface ScriptPolicyInput {
+  action: ScriptAction;
+  mode: ChatApprovalMode;
+  /** The run may only read (a read-only analysis, a read-only card). */
+  readOnly: boolean;
+  /** Why this CLI may not run a script's command in this mode (`AgentAdapter.scriptShellRefusal`). */
+  shellRefusal: string | null;
+  /** The CLI's own permission rules, or null when it keeps none Geniro reads. */
+  rules: ScriptPermissionRules | null;
+  /** Commands only: what the CLI's hooks said. */
+  hook: ScriptHookVerdict;
+  /** The user allowed this class of call here for the rest of the chat. */
+  granted: boolean;
+  /** MCP tools only: the run's own rule for the tool's name — true runs, false refuses, null asks. */
+  hostDecision: boolean | null;
+}
+
+/**
+ * Decide one call of a script: the CLI's deny rules first (nothing beats
+ * them), then what may never run in this mode, the CLI's hooks and ask
+ * rules, and only then what lets it run without a card — the approval mode,
+ * a grant from this chat, the CLI's allow rules. A script never does what the
+ * same call of the CLI's own tool could not.
+ */
+export function decideScriptAction(input: ScriptPolicyInput): ScriptVerdict {
+  const { action, rules } = input;
+  const ruled = rules === null ? null : ruleVerdict(rules, action);
+  if (ruled === 'deny') {
+    return {
+      kind: 'deny',
+      reason: `${actionLabel(action)} is denied by your CLI's permission rules`,
+    };
+  }
+  switch (action.class) {
+    case 'read':
+      return ruled === 'ask' ? { kind: 'card' } : { kind: 'allow' };
+    case 'mcp':
+      if (input.hostDecision === false) {
+        return {
+          kind: 'deny',
+          reason: `${actionLabel(action)} is not allowed in this chat`,
+        };
+      }
+      if (ruled === 'ask') {
+        return { kind: 'card' };
+      }
+      return input.hostDecision === true || input.granted || ruled === 'allow'
+        ? { kind: 'allow' }
+        : { kind: 'card' };
+    case 'command':
+      return decideCommand(input, ruled);
+  }
+}
+
+function decideCommand(
+  input: ScriptPolicyInput,
+  ruled: 'ask' | 'allow' | null,
+): ScriptVerdict {
+  if (input.readOnly || input.mode === 'plan') {
+    return {
+      kind: 'deny',
+      reason: `sh.run is not allowed while this chat ${input.readOnly ? 'only reads' : 'plans'}`,
+    };
+  }
+  if (input.shellRefusal !== null) {
+    return { kind: 'deny', reason: input.shellRefusal };
+  }
+  if (input.hook?.kind === 'deny') {
+    return { kind: 'deny', reason: input.hook.reason };
+  }
+  if (input.hook?.kind === 'ask' || ruled === 'ask') {
+    return { kind: 'card' };
+  }
+  if (input.mode === 'auto' || input.granted || ruled === 'allow') {
+    return { kind: 'allow' };
+  }
+  return { kind: 'card' };
+}
+
+/** How the CLI's own rules read for one call: deny over ask over allow. */
+export function ruleVerdict(
+  rules: ScriptPermissionRules,
+  action: ScriptAction,
+): 'deny' | 'ask' | 'allow' | null {
+  if (action.class === 'command') {
+    return commandVerdict(rules, action.command);
+  }
+  if (rules.deny.some((rule) => matches(rule, action))) {
+    return 'deny';
+  }
+  if (rules.ask.some((rule) => matches(rule, action))) {
+    return 'ask';
+  }
+  return rules.allow.some((rule) => matches(rule, action)) ? 'allow' : null;
+}
+
+/**
+ * A rule that refuses or asks reaches a command line if it reaches any
+ * command the line runs — one of a compound line, one a substitution or
+ * `sh -c` holds, one a wrapper such as `env` or `xargs` runs — so
+ * `ls && env rm -rf x` meets a deny of `rm`. A line running a program its
+ * words do not name (`$CMD`, a glob) is refused while any deny rule stands,
+ * as the CLI's own shell tool refuses it, and one running code no reading
+ * follows (a script file, an interpreter) goes on a card. A rule that lets a
+ * command run without a card reaches only a single plain command:
+ * `git status; rm -rf x` is never allowed by `git status`.
+ */
+function commandVerdict(
+  rules: ScriptPermissionRules,
+  line: string,
+): 'deny' | 'ask' | 'allow' | null {
+  const reading = readCommandLine(line);
+  const deny = commandRulesOf(rules.deny);
+  const ask = commandRulesOf(rules.ask);
+  const reaches = (rule: CommandRule): boolean =>
+    rule.match === 'any' ||
+    reading.commands.some((command) => commandMatches(rule, command));
+  if (deny.some(reaches) || (reading.unnamed && deny.length > 0)) {
+    return 'deny';
+  }
+  if ((reading.hidden || reading.unnamed) && deny.length + ask.length > 0) {
+    return 'ask';
+  }
+  if (ask.some(reaches)) {
+    return 'ask';
+  }
+  const plain = plainCommand(line);
+  return plain !== null &&
+    commandRulesOf(rules.allow).some((rule) => commandMatches(rule, plain))
+    ? 'allow'
+    : null;
+}
+
+type CommandRule = Extract<ScriptPermissionRule, { kind: 'command' }>;
+
+function commandRulesOf(rules: readonly ScriptPermissionRule[]): CommandRule[] {
+  return rules.filter((rule): rule is CommandRule => rule.kind === 'command');
+}
+
+/**
+ * Whether a read of `path` is denied — for a search's results, which the
+ * script must not be handed a file of that a deny rule covers.
+ */
+export function readDenied(
+  rules: ScriptPermissionRules | null,
+  path: string,
+): boolean {
+  if (rules === null) {
+    return false;
+  }
+  const action: ScriptAction = { class: 'read', path };
+  return rules.deny.some((rule) => matches(rule, action));
+}
+
+function matches(rule: ScriptPermissionRule, action: ScriptAction): boolean {
+  switch (rule.kind) {
+    case 'command':
+      return false;
+    case 'read':
+      return action.class === 'read' && readMatches(rule, action.path);
+    case 'mcp':
+      return (
+        action.class === 'mcp' &&
+        rule.server === action.server &&
+        (rule.tool === null || rule.tool === action.tool)
+      );
+  }
+}
+
+function commandMatches(rule: CommandRule, command: string): boolean {
+  switch (rule.match) {
+    case 'any':
+      return true;
+    case 'exact':
+      return command === words(rule.command);
+    case 'prefix':
+      return (
+        command === words(rule.command) ||
+        command.startsWith(`${words(rule.command)} `)
+      );
+    case 'wildcard':
+      return wildcardRegExp(rule.pattern).test(command);
+  }
+}
+
+/** A rule's own text with its spacing read as single spaces, as a command's words are joined. */
+function words(text: string): string {
+  return text.trim().split(/\s+/).join(' ');
+}
+
+function wildcardRegExp(pattern: string): RegExp {
+  const body = pattern
+    .split('*')
+    .map((part) => part.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'))
+    .join('.*');
+  return new RegExp(`^${body}$`, 's');
+}
+
+function readMatches(
+  rule: Extract<ScriptPermissionRule, { kind: 'read' }>,
+  path: string,
+): boolean {
+  const rel = relative(rule.base, path);
+  if (rel === '' || rel.startsWith('..') || isAbsolute(rel)) {
+    return false;
+  }
+  const posix = rel.split(sep).join('/');
+  const matcher = ignore().add(rule.pattern);
+  return matcher.ignores(posix) || matcher.ignores(`${posix}/`);
+}
+
+/** One command line read as words, as far as a plain reading goes. */
+interface ParsedLine {
+  /** Each simple command's words, quotes removed, split on the line's operators. */
+  commands: string[][];
+  /**
+   * Something a plain reading cannot follow: an expansion or substitution, a
+   * backslash, a redirection, a group, a comment, a zsh \`=(…)\` or glob
+   * qualifier — the line may run a command its words do not show.
+   */
+  opaque: boolean;
+}
+
+const WORD_CHAR = /[A-Za-z0-9_@%+=:,./*?[\]~^!-]/;
+
+/** Read a command line into its simple commands' words; never runs anything. */
+function parseCommandLine(line: string): ParsedLine {
+  const commands: string[][] = [];
+  let words: string[] = [];
+  let word: string | null = null;
+  let opaque = false;
+  const endWord = (): void => {
+    if (word !== null) {
+      words.push(word);
+      word = null;
+    }
+  };
+  const endCommand = (): void => {
+    endWord();
+    if (words.length > 0) {
+      commands.push(words);
+    }
+    words = [];
+  };
+  for (let i = 0; i < line.length; i += 1) {
+    const ch = line[i]!;
+    if (ch === "'") {
+      const close = line.indexOf("'", i + 1);
+      if (close === -1) {
+        opaque = true;
+        break;
+      }
+      word = (word ?? '') + line.slice(i + 1, close);
+      i = close;
+    } else if (ch === '"') {
+      const close = line.indexOf('"', i + 1);
+      const body = close === -1 ? '' : line.slice(i + 1, close);
+      if (close === -1 || /[$\x60\\!]/.test(body)) {
+        opaque = true;
+        if (close === -1) {
+          break;
+        }
+      }
+      word = (word ?? '') + body;
+      i = close;
+    } else if (ch === ' ' || ch === '\t') {
+      endWord();
+    } else if (ch === ';' || ch === '&' || ch === '|' || ch === '\n') {
+      endCommand();
+    } else if (ch === '=' && word === null) {
+      opaque = true;
+      word = ch;
+    } else if (WORD_CHAR.test(ch)) {
+      word = (word ?? '') + ch;
+    } else {
+      opaque = true;
+      word = (word ?? '') + ch;
+    }
+  }
+  endCommand();
+  return { commands, opaque };
+}
+
+/** Shells whose `-c` runs the line given as its value. */
+const SHELLS = new Set([
+  'bash',
+  'csh',
+  'dash',
+  'fish',
+  'ksh',
+  'mksh',
+  'sh',
+  'tcsh',
+  'yash',
+  'zsh',
+]);
+
+/** Programs that run code no reading of the line follows: a script file, an interpreter's own language. */
+const SCRIPT_RUNNERS = new Set([
+  '.',
+  'bun',
+  'deno',
+  'expect',
+  'lua',
+  'node',
+  'osascript',
+  'perl',
+  'php',
+  'pwsh',
+  'python',
+  'python2',
+  'python3',
+  'ruby',
+  'source',
+  'tclsh',
+]);
+
+/** How a program that runs the command its own arguments name reads its options. */
+interface WrapperSyntax {
+  /** Short options that take a value: the rest of their word, else the next word. */
+  valued: string;
+  /** Long options that take the next word as their value unless written `--name=value`. */
+  long?: readonly string[];
+  /** Short options after which it runs nothing (`command -v`). */
+  runsNothing?: string;
+  /** Words before the command that are no option (`timeout`'s duration). */
+  operands?: number;
+}
+
+const WRAPPERS: ReadonlyMap<string, WrapperSyntax> = new Map([
+  ['builtin', { valued: '' }],
+  ['command', { valued: '', runsNothing: 'vV' }],
+  ['doas', { valued: 'uC' }],
+  ['env', { valued: 'uCPS', long: ['--unset', '--chdir', '--split-string'] }],
+  ['exec', { valued: 'a' }],
+  ['nice', { valued: 'n', long: ['--adjustment'] }],
+  ['nohup', { valued: '' }],
+  ['stdbuf', { valued: 'ioe', long: ['--input', '--output', '--error'] }],
+  [
+    'sudo',
+    {
+      valued: 'CDghpRrTtUu',
+      long: [
+        '--chdir',
+        '--chroot',
+        '--close-from',
+        '--command-timeout',
+        '--group',
+        '--host',
+        '--other-user',
+        '--prompt',
+        '--role',
+        '--type',
+        '--user',
+      ],
+    },
+  ],
+  ['time', { valued: 'o' }],
+  [
+    'timeout',
+    { valued: 'ks', long: ['--kill-after', '--signal'], operands: 1 },
+  ],
+  [
+    'xargs',
+    {
+      valued: 'adEIJLnPRSs',
+      long: [
+        '--arg-file',
+        '--delimiter',
+        '--max-args',
+        '--max-chars',
+        '--max-lines',
+        '--max-procs',
+      ],
+    },
+  ],
+]);
+
+/** `find`'s actions that run the command after them, up to `;` or `+`. */
+const FIND_RUNS = new Set(['-exec', '-execdir', '-ok', '-okdir']);
+const FIND_ENDS = new Set([';', '\\;', '+']);
+
+/** Words that open a compound command or negate one; the command follows them. */
+const COMMAND_OPENERS = new Set([
+  '{',
+  '!',
+  'if',
+  'then',
+  'else',
+  'elif',
+  'do',
+  'while',
+  'until',
+]);
+
+/** Words that close a compound command and run nothing. */
+const COMMAND_CLOSERS = new Set(['}', 'fi', 'done', 'esac', ']]']);
+
+/** Programs whose name is punctuation (`[ -f x ]`). */
+const PUNCTUATION_PROGRAMS = new Set(['[', '[[']);
+
+/** How deep `sh -c`, `eval` and wrappers are followed before the line counts as unreadable. */
+const MAX_NESTING = 8;
+
+/** Every command a line runs, as far as a reading of its words goes. */
+export interface CommandReading {
+  /** Each command as a rule reads it: assignments dropped, the program by its own name, the wrapper's own line and the command it runs both. */
+  commands: string[];
+  /** A command whose program its words do not name: `$CMD`, a substitution, a glob. */
+  unnamed: boolean;
+  /** Code no reading follows: a script file, an interpreter, a line the parser could not read whole. */
+  hidden: boolean;
+  /** The command lines run inside this one (`sh -c`, `eval`, a substitution), for checks that read a whole line. */
+  lines: string[];
+}
+
+/** Read every command a line runs, through wrappers, `sh -c` and substitutions; never runs anything. */
+export function readCommandLine(line: string): CommandReading {
+  const reading: CommandReading = {
+    commands: [],
+    unnamed: false,
+    hidden: false,
+    lines: [],
+  };
+  readLine(line, reading, 0);
+  return reading;
+}
+
+function readLine(line: string, reading: CommandReading, depth: number): void {
+  if (depth > MAX_NESTING) {
+    reading.unnamed = true;
+    return;
+  }
+  const parsed = parseCommandLine(line);
+  if (parsed.opaque) {
+    reading.hidden = true;
+  }
+  for (const words of parsed.commands) {
+    readWords(words, reading, depth);
+  }
+  for (const match of line.matchAll(/[$<>=]\(([^()]*)\)|\x60([^\x60]*)\x60/g)) {
+    const inner = match[1] ?? match[2] ?? '';
+    reading.lines.push(inner);
+    readLine(inner, reading, depth + 1);
+  }
+}
+
+function readNested(
+  line: string,
+  reading: CommandReading,
+  depth: number,
+): void {
+  reading.lines.push(line);
+  readLine(line, reading, depth + 1);
+}
+
+function readWords(
+  words: readonly string[],
+  reading: CommandReading,
+  depth: number,
+): void {
+  if (depth > MAX_NESTING) {
+    reading.unnamed = true;
+    return;
+  }
+  let start = 0;
+  while (start < words.length) {
+    const word = words[start]!;
+    const bare = word.replace(/^\(+/, '');
+    if (/^\w+=/.test(word) || bare === '' || COMMAND_OPENERS.has(bare)) {
+      start += 1;
+    } else {
+      break;
+    }
+  }
+  if (start >= words.length || COMMAND_CLOSERS.has(words[start]!)) {
+    return;
+  }
+  const program = programName(words[start]!);
+  if (program === null) {
+    reading.unnamed = true;
+    return;
+  }
+  const args = words.slice(start + 1);
+  reading.commands.push([program, ...args].join(' '));
+  if (SHELLS.has(program)) {
+    const inner = shellCommandArg(args);
+    if (inner === null) {
+      reading.hidden = true;
+    } else {
+      readNested(inner, reading, depth);
+    }
+  } else if (program === 'eval') {
+    readNested(args.join(' '), reading, depth);
+  } else if (program === 'find') {
+    readFindActions(args, reading, depth);
+  } else if (SCRIPT_RUNNERS.has(program)) {
+    reading.hidden = true;
+  } else {
+    const syntax = WRAPPERS.get(program);
+    if (syntax !== undefined) {
+      readWrapped(program, args, syntax, reading, depth);
+    }
+  }
+}
+
+/**
+ * The program a command's first word runs, by its own name — or null when
+ * the word does not name one: an expansion, a substitution, a glob.
+ */
+function programName(word: string): string | null {
+  const name = word.replace(/\\/g, '').replace(/^\(+/, '').replace(/\)+$/, '');
+  if (PUNCTUATION_PROGRAMS.has(name)) {
+    return name;
+  }
+  const base = name.slice(name.lastIndexOf('/') + 1);
+  return base === '' || /[$\x60*?[\]{}()<>=|;&!]/.test(base) ? null : base;
+}
+
+/** The line a shell's `-c` runs, or null when it runs a script file or its input. */
+function shellCommandArg(args: readonly string[]): string | null {
+  let runsLine = false;
+  for (let i = 0; i < args.length; i += 1) {
+    const word = args[i]!;
+    if (word === '--') {
+      return runsLine ? (args[i + 1] ?? null) : null;
+    }
+    if (/^[-+]-/.test(word)) {
+      if (word === '--rcfile' || word === '--init-file') {
+        i += 1;
+      }
+    } else if (/^[-+][A-Za-z]+$/.test(word)) {
+      if (word.startsWith('-') && word.includes('c')) {
+        runsLine = true;
+      }
+      if (/[oO]/.test(word.slice(1))) {
+        i += 1;
+      }
+    } else {
+      return runsLine ? word : null;
+    }
+  }
+  return null;
+}
+
+function readFindActions(
+  args: readonly string[],
+  reading: CommandReading,
+  depth: number,
+): void {
+  for (let i = 0; i < args.length; i += 1) {
+    if (!FIND_RUNS.has(args[i]!)) {
+      continue;
+    }
+    const end = args.findIndex((word, at) => at > i && FIND_ENDS.has(word));
+    const stop = end === -1 ? args.length : end;
+    readWords(args.slice(i + 1, stop), reading, depth + 1);
+    i = stop;
+  }
+}
+
+/** Read past a wrapper's options to the command it runs (`env -S`'s value is a line of its own). */
+function readWrapped(
+  program: string,
+  args: readonly string[],
+  syntax: WrapperSyntax,
+  reading: CommandReading,
+  depth: number,
+): void {
+  let split: string | null = null;
+  let operands = syntax.operands ?? 0;
+  let i = 0;
+  for (; i < args.length; i += 1) {
+    const word = args[i]!;
+    if (word === '--') {
+      i += 1;
+      break;
+    }
+    if (word === '-') {
+      continue;
+    }
+    if (word.startsWith('--')) {
+      const [name = '', value] = word.split(/=(.*)/s);
+      const taken =
+        value ?? (syntax.long?.includes(name) ? args[++i] : undefined);
+      if (name === '--split-string' && taken !== undefined) {
+        split = taken;
+      }
+      continue;
+    }
+    if (word.startsWith('-') && word.length > 1) {
+      for (let at = 1; at < word.length; at += 1) {
+        const flag = word[at]!;
+        if (syntax.runsNothing?.includes(flag) === true) {
+          return;
+        }
+        if (syntax.valued.includes(flag)) {
+          const value = word.slice(at + 1) || args[++i];
+          if (program === 'env' && flag === 'S' && value !== undefined) {
+            split = value;
+          }
+          break;
+        }
+      }
+      continue;
+    }
+    if (operands > 0) {
+      operands -= 1;
+      continue;
+    }
+    break;
+  }
+  const rest = args.slice(i);
+  if (split !== null) {
+    readNested([split, ...rest].join(' '), reading, depth);
+  } else {
+    readWords(rest, reading, depth + 1);
+  }
+}
+
+/**
+ * The line as one plain command — no operator, nothing a plain reading
+ * cannot follow, no leading assignment — or null.
+ */
+function plainCommand(command: string): string | null {
+  const parsed = parseCommandLine(command);
+  const [only] = parsed.commands;
+  if (
+    parsed.opaque ||
+    parsed.commands.length !== 1 ||
+    only === undefined ||
+    /^\w+=/.test(only[0] ?? '')
+  ) {
+    return null;
+  }
+  return only.join(' ');
+}
+
+/**
+ * The line with every quoted string emptied, so an operator inside one is
+ * not read as one.
+ */
+export function unquoted(command: string): string {
+  return command.replace(/'[^']*'|"[^"]*"/g, "''");
+}
+
+/**
+ * Whether a program runs code its words leave open — a shell, an
+ * interpreter, a wrapper running the command after it — so a prefix that
+ * names it would let any command run.
+ */
+function runsOtherCode(program: string): boolean {
+  const name = program.slice(program.lastIndexOf('/') + 1);
+  return (
+    SHELLS.has(name) ||
+    SCRIPT_RUNNERS.has(name) ||
+    WRAPPERS.has(name) ||
+    name === 'eval' ||
+    name === 'find'
+  );
+}
+
+/**
+ * The prefix "Allow commands starting with …" grants: the program and, when
+ * the next word reads as a subcommand (`git status`, `pnpm test`), that too.
+ * Null for a line a prefix cannot stand for — several commands, a
+ * redirection, a substitution, a program that runs other code.
+ */
+export function commandGrantPrefix(command: string): string | null {
+  const plain = plainCommand(command);
+  if (plain === null) {
+    return null;
+  }
+  const [program, next] = plain.split(' ');
+  if (program === undefined || program === '' || runsOtherCode(program)) {
+    return null;
+  }
+  return next !== undefined && /^[a-z][a-z0-9:_-]*$/i.test(next)
+    ? `${program} ${next}`
+    : program;
+}
+
+/** Whether a granted prefix lets this command run: a plain command that starts with it and runs no other code. */
+export function commandGranted(prefix: string, command: string): boolean {
+  const plain = plainCommand(command);
+  return (
+    plain !== null &&
+    !runsOtherCode(plain.split(' ')[0] ?? '') &&
+    (plain === prefix || plain.startsWith(`${prefix} `))
+  );
+}
+
+export const COMMAND_GRANT_OPTION = 'geniro:command-prefix';
+
+/** The card's "in this chat" answer for a script's command; none for a line no prefix stands for. */
+export function commandGrantOptions(command: string): ApprovalOption[] {
+  const prefix = commandGrantPrefix(command);
+  return prefix === null
+    ? []
+    : [
+        {
+          id: COMMAND_GRANT_OPTION,
+          label: `Allow commands starting with "${prefix}" in this chat`,
+          allow: true,
+          scope: 'session',
+        },
+      ];
+}
+
+function actionLabel(action: ScriptAction): string {
+  switch (action.class) {
+    case 'read':
+      return `reading ${action.path}`;
+    case 'command':
+      return `the command \`${action.command}\``;
+    case 'mcp':
+      return `mcp.${action.server}.${action.tool}`;
+  }
+}

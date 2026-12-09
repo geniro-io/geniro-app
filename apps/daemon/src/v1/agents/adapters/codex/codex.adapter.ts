@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 
 import { AgentKind } from '../../../runs/runs.types';
+import type { ChatApprovalMode } from '../../chat.types';
 import { adapterQuestionOf } from '../../utils/card-questions';
 import { asArray, asNumber, asRecord, asString } from '../../utils/json-util';
 import {
@@ -49,6 +50,8 @@ import type {
   DeleteSessionTranscriptResult,
   NativeMemoryReading,
   RecoveredSubagentOutcome,
+  ScriptPermissionRulesReading,
+  ScriptPolicyPlace,
   SessionResumability,
   SessionResumableInput,
   SubagentRecoveryRef,
@@ -100,6 +103,8 @@ import {
   CODEX_PROBE_DIR_NAME,
   CODEX_QUESTION_TOOL_NAME,
   CODEX_REASONING_EFFORT_KEY,
+  CODEX_SCRIPT_PERMISSION_RULES_REASON,
+  CODEX_SCRIPT_SHELL_REFUSAL,
   CODEX_SESSION_SEARCH_PAGE,
   CODEX_SHELL_TOOL_FEATURE_KEY,
   CODEX_THREAD_FACTS_MAX,
@@ -558,6 +563,18 @@ export class CodexAdapter extends AgentAdapter {
   /** One process for the whole conversation — codex threads outlive turns. */
   protected override canHostSession(_input: AgentTurnInput): boolean {
     return true;
+  }
+
+  override readScriptPermissionRules(
+    _place: ScriptPolicyPlace,
+  ): Promise<ScriptPermissionRulesReading> {
+    return Promise.resolve({
+      unavailableReason: CODEX_SCRIPT_PERMISSION_RULES_REASON,
+    });
+  }
+
+  override scriptShellRefusal(mode: ChatApprovalMode): string | null {
+    return mode === 'auto' ? null : CODEX_SCRIPT_SHELL_REFUSAL;
   }
 
   /** The driver writes the handshake itself; there is no one-shot payload. */

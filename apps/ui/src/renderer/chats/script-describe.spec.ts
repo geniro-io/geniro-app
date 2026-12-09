@@ -307,6 +307,42 @@ describe('summarizeCall — the file rows a code-mode script runs', () => {
     expect(told.note).toBe('3 files');
   });
 
+  it('names the command a Bash call ran, with its exit code', () => {
+    const told = summarizeCall(
+      call(
+        'Bash',
+        { command: 'pnpm test' },
+        JSON.stringify({
+          exitCode: 1,
+          stdout: 'x',
+          stderr: '',
+          truncated: true,
+          timedOut: false,
+        }),
+      ),
+    );
+    expect(told.kind).toBe('generic');
+    expect(told.phrase).toBe('Ran command: pnpm test');
+    expect(told.note).toBe('exit 1 (output truncated)');
+  });
+
+  it('says a Bash call was stopped at its time limit', () => {
+    const told = summarizeCall(
+      call(
+        'Bash',
+        { command: 'sleep 9' },
+        JSON.stringify({
+          exitCode: null,
+          stdout: '',
+          stderr: '',
+          truncated: false,
+          timedOut: true,
+        }),
+      ),
+    );
+    expect(told.note).toBe('stopped at its time limit');
+  });
+
   it('names the pattern a Grep call searched for, with its matches', () => {
     const told = summarizeCall(
       call(

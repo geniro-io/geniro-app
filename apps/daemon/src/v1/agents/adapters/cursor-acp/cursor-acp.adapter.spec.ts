@@ -264,6 +264,30 @@ describe('CursorAcpAdapter MCP sources (readMcpServerSources)', () => {
     ]);
   });
 
+  it("reads the permission rules a script's calls are held to from the home cli-config.json", async () => {
+    const home = mkdtempSync(join(tmpdir(), 'cursor-script-rules-home-'));
+    dirs.push(home);
+    mkdirSync(join(home, '.cursor'));
+    writeFileSync(
+      join(home, '.cursor', 'cli-config.json'),
+      JSON.stringify({ permissions: { allow: [], deny: ['Shell(rm)'] } }),
+    );
+
+    const reading = await new CursorAcpAdapter({
+      vocabularyStore: freshVocabularyStore(),
+      spawn: fakeSpawn().spawn,
+      homeDir: home,
+    }).readScriptPermissionRules({ cwd: home, configDir: null });
+
+    expect(reading).toEqual({
+      rules: {
+        allow: [],
+        ask: [],
+        deny: [{ kind: 'command', match: 'prefix', command: 'rm' }],
+      },
+    });
+  });
+
   it("reads a folder's project .cursor/mcp.json under its project root", async () => {
     const home = mkdtempSync(join(tmpdir(), 'cursor-mcp-sources-home-'));
     const folder = mkdtempSync(join(tmpdir(), 'cursor-mcp-sources-folder-'));

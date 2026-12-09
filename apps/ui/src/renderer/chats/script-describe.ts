@@ -523,6 +523,22 @@ const DESCRIBERS: Readonly<Record<string, Describer>> = {
         files === null ? null : fsNote(counted(files.length, 'file'), found),
     };
   },
+  Bash: (input, answer) => {
+    const ran = recordOf(answer);
+    const exitCode = ran?.exitCode;
+    return {
+      kind: 'generic',
+      phrase: named('Ran command', input.command),
+      note:
+        ran === null
+          ? null
+          : ran.timedOut === true
+            ? 'stopped at its time limit'
+            : typeof exitCode === 'number'
+              ? `exit ${exitCode}${ran.truncated === true ? ' (output truncated)' : ''}`
+              : null,
+    };
+  },
   Grep: (input, answer) => {
     const search = recordOf(answer);
     const matches = fieldList(search, 'matches');

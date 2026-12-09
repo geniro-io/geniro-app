@@ -943,16 +943,47 @@ describe('memory settings', () => {
 
 describe('code-mode bridges settings', () => {
   it('defaults to no bridges and keeps a stored choice', () => {
-    expect(readSettings().codeModeBridges).toEqual({ files: false });
+    expect(readSettings().codeModeBridges).toEqual({
+      files: false,
+      shell: false,
+    });
 
-    writeRaw({ codeModeBridges: { files: true }, onboardingComplete: true });
-    expect(readSettings().codeModeBridges).toEqual({ files: true });
+    writeRaw({
+      codeModeBridges: { files: true, shell: true },
+      onboardingComplete: true,
+    });
+    expect(readSettings().codeModeBridges).toEqual({
+      files: true,
+      shell: true,
+    });
   });
 
-  it('a malformed bridge reads as its default, and a non-object as the whole default', () => {
-    for (const codeModeBridges of [{ files: 'yes' }, 'on', null, 3]) {
+  it('reads a file written before the shell bridge with shell off', () => {
+    writeRaw({ codeModeBridges: { files: true }, onboardingComplete: true });
+    expect(readSettings().codeModeBridges).toEqual({
+      files: true,
+      shell: false,
+    });
+  });
+
+  it('a malformed bridge reads as its default and keeps the other', () => {
+    writeRaw({
+      codeModeBridges: { files: 'yes', shell: true },
+      onboardingComplete: true,
+    });
+    expect(readSettings().codeModeBridges).toEqual({
+      files: false,
+      shell: true,
+    });
+  });
+
+  it('a non-object bridges value reads as the whole default', () => {
+    for (const codeModeBridges of ['on', null, 3]) {
       writeRaw({ codeModeBridges, onboardingComplete: true });
-      expect(readSettings().codeModeBridges).toEqual({ files: false });
+      expect(readSettings().codeModeBridges).toEqual({
+        files: false,
+        shell: false,
+      });
     }
   });
 });

@@ -669,3 +669,15 @@ export const CODEX_PROBE_DIR_NAME = 'codex-probe';
  * account."
  */
 export const CODEX_MODEL_NOT_FOUND_ERROR = 'modelNotFound';
+
+/**
+ * Why a script call under codex is not held to a rule list of codex's own: the
+ * turn sends codex its approval policy and sandbox for the mode, and no rule
+ * list (codexTurnPolicy, utils/codex-policy.utils.ts).
+ */
+export const CODEX_SCRIPT_PERMISSION_RULES_REASON =
+  'Geniro reads no permission rules of codex: the turn sends codex only its approval policy and sandbox for the mode (codexTurnPolicy, utils/codex-policy.utils.ts), so codex keeps its own rules.';
+
+/** Why a script may not run a shell command under codex outside auto (codexTurnPolicy). */
+export const CODEX_SCRIPT_SHELL_REFUSAL =
+  "outside auto, codex runs commands in its own sandbox, which Geniro cannot reproduce for a script's command: run it with your own shell tool";

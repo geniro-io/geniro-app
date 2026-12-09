@@ -1,3 +1,5 @@
+import type { ScriptAction } from '../../agents/utils/script-action-policy';
+
 /**
  * A namespace of a code-mode script beside `geniro` (`fs`), whose functions
  * the daemon serves itself rather than through a Geniro tool.
@@ -59,22 +61,31 @@ export interface PreparedScriptCall {
    */
   row: { name: string; input: Record<string, unknown> };
   /**
-   * Set when the call acts rather than reads: it is held to the run's rule
-   * for this tool name — a card when the rule asks — before it runs.
+   * What the call does, for the policy it is held to before it runs
+   * (`decideScriptAction`): the run's approval mode, the CLI's own permission
+   * rules and hooks, this chat's grants — a card, shaped as `row`, when they
+   * ask. Absent: the call is held to nothing (a local answer, a prompt read).
    */
-  approval?: { toolName: string; input: Record<string, unknown> };
+  action?: ScriptAction;
   /** Resolves with what the script gets back, or throws a {@link ScriptCapabilityError}. */
   run(scope: ScriptCallScope): Promise<unknown>;
 }
 
 /** What one script lends each call of a capability. */
 export interface ScriptCallScope {
+  /** The run the script acts for — what a command it starts is tagged with. */
+  runId: string;
   /** The folders the script may read, real paths, the run's own first. */
   roots(): Promise<readonly string[]>;
   /** Trips when the script is stopped or the agent's request went away. */
   signal: AbortSignal;
   /** Count bytes handed to the script; throws once the script's budget is spent. */
   charge(bytes: number): void;
+  /**
+   * Whether a real path is one the CLI's own deny rules keep from reading, so
+   * a listing or search never hands it to the script.
+   */
+  readDenied(): Promise<(path: string) => boolean>;
 }
 
 /** A refusal the script is told about as it is, as a `GeniroToolError` of kind `tool`. */

@@ -39,6 +39,8 @@ export type ScriptCallState = 'running' | 'done' | 'failed' | 'denied';
 
 export interface ScriptCallView {
   key: string;
+  /** The call's own rows, which the card draws its element from. */
+  pair: ToolPair;
   tool: string;
   state: ScriptCallState;
   input: unknown;
@@ -225,6 +227,7 @@ function callViewOf(pair: ToolPair): ScriptCallView {
   const text = resultTextOf(recordOf(pair.result?.payload)?.result);
   return {
     key: pair.call.id,
+    pair,
     tool: geniroBareToolOf(name, pair.call.runId) ?? name,
     state: callStateOf(pair.result, text),
     input: recordOf(pair.call.payload)?.input,

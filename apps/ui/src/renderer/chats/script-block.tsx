@@ -11,7 +11,7 @@ import {
   Send,
   Trash2,
 } from 'lucide-react';
-import { useContext } from 'react';
+import { Fragment, useContext } from 'react';
 
 import { ShowAllButton } from '../components/show-all';
 import { CodeBlock } from '../components/ui/code-block';
@@ -26,7 +26,6 @@ import {
   WorkRows,
 } from './block-shell';
 import { ChatLink } from './browser/chat-link';
-import { EntryCard } from './entry-card';
 import {
   formatScriptDuration,
   maskSecrets,
@@ -58,6 +57,7 @@ import {
 import { type ToolBody, toolInputBody } from './tool-render';
 import { plural } from './tool-row-parts';
 import {
+  type CardEntry,
   isCardEntry,
   type ScriptCallLink,
   type ToolPair,
@@ -78,14 +78,17 @@ export function ScriptBlock({
   memoryKey,
   defaultOpen = false,
   nodes,
+  renderCard,
 }: {
   pair: ToolPair;
   memoryKey?: string;
   defaultOpen?: boolean;
   nodes?: ReadonlyMap<string, TranscriptNodeMeta>;
+  /** Draws a card a call's elements hold — `EntryCard`, which draws this block, passes itself. */
+  renderCard?: (entry: CardEntry) => React.ReactNode;
 }): React.JSX.Element {
   const view = scriptViewOf(pair);
-  const rows = scriptRowsOf(view, pair);
+  const rows = scriptRowsOf(view);
   const holdsElement = rows.some(
     (row) => row.kind === 'entries' || row.kind === 'element',
   );
@@ -147,6 +150,7 @@ export function ScriptBlock({
                   told={summary.calls[index]}
                   settled={view.status !== 'running'}
                   nodes={nodes}
+                  renderCard={renderCard}
                   memoryKey={
                     memoryKey === undefined
                       ? undefined
@@ -222,11 +226,10 @@ type ScriptRow =
  * else the element its own pair draws, else a line to the card it left in the
  * flow, else the plain call row. A call the user denied keeps its plain row.
  */
-function scriptRowsOf(view: ScriptView, pair: ToolPair): ScriptRow[] {
-  const pairs = pair.scriptCalls ?? [];
-  return view.calls.map((call, index): ScriptRow => {
-    const inner = pairs[index];
-    if (inner === undefined || call.state === 'denied') {
+function scriptRowsOf(view: ScriptView): ScriptRow[] {
+  return view.calls.map((call): ScriptRow => {
+    const inner = call.pair;
+    if (call.state === 'denied') {
       return { kind: 'plain', call };
     }
     if (inner.scriptElements !== undefined && inner.scriptElements.length > 0) {
@@ -247,12 +250,14 @@ function ScriptRowView({
   told,
   settled,
   nodes,
+  renderCard,
   memoryKey,
 }: {
   row: ScriptRow;
   told: ScriptCallSummary | undefined;
   settled: boolean;
   nodes?: ReadonlyMap<string, TranscriptNodeMeta>;
+  renderCard?: (entry: CardEntry) => React.ReactNode;
   memoryKey?: string;
 }): React.JSX.Element {
   switch (row.kind) {
@@ -264,7 +269,7 @@ function ScriptRowView({
           className="flex min-w-0 flex-col gap-[6px] px-[12px] py-[8px]">
           {row.entries.map((entry) =>
             isCardEntry(entry) ? (
-              <EntryCard key={entry.id} entry={entry} nodes={nodes} />
+              <Fragment key={entry.id}>{renderCard?.(entry) ?? null}</Fragment>
             ) : entry.type === 'item' ? (
               <TranscriptItem
                 key={entry.item.id}

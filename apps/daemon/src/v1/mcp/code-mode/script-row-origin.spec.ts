@@ -74,6 +74,13 @@ const SCRIPT = `
   await geniro.publish_action({ label: 'Ship', message: 'ship it' });
 `;
 
+/** The origin a broker was handed, wherever it sits among the call's arguments. */
+function originOf(broker: { mock: { calls: unknown[][] } }): unknown {
+  return broker.mock.calls[0]?.find(
+    (arg) => typeof arg === 'object' && arg !== null && 'scriptCallId' in arg,
+  );
+}
+
 describe('a script of Geniro calls stamps the rows its calls write', () => {
   it('hands each call the id of its own tool_call row as its origin', async () => {
     const { server, codeMode, milestone, outcomes, actions } = build();
@@ -89,13 +96,13 @@ describe('a script of Geniro calls stamps the rows its calls write', () => {
       `${EXECUTE_CALL}#2`,
       `${EXECUTE_CALL}#3`,
     ]);
-    expect(milestone.record.mock.calls[0]?.[4]).toEqual({
+    expect(originOf(milestone.record)).toEqual({
       scriptCallId: `${EXECUTE_CALL}#1`,
     });
-    expect(outcomes.recordThread.mock.calls[0]?.[4]).toEqual({
+    expect(originOf(outcomes.recordThread)).toEqual({
       scriptCallId: `${EXECUTE_CALL}#2`,
     });
-    expect(actions.publish.mock.calls[0]?.[4]).toEqual({
+    expect(originOf(actions.publish)).toEqual({
       scriptCallId: `${EXECUTE_CALL}#3`,
     });
   });
@@ -128,9 +135,12 @@ describe('a script of Geniro calls stamps the rows its calls write', () => {
     expect(milestone.record).toHaveBeenCalledTimes(1);
     expect(outcomes.recordThread).toHaveBeenCalledTimes(1);
     expect(actions.publish).toHaveBeenCalledTimes(1);
-    expect(milestone.record.mock.calls[0]?.[4]).toBeUndefined();
-    expect(outcomes.recordThread.mock.calls[0]?.[4]).toBeUndefined();
-    expect(actions.publish.mock.calls[0]?.[4]).toBeUndefined();
+    expect(milestone.record).toHaveBeenCalledTimes(1);
+    expect(originOf(milestone.record)).toBeUndefined();
+    expect(outcomes.recordThread).toHaveBeenCalledTimes(1);
+    expect(originOf(outcomes.recordThread)).toBeUndefined();
+    expect(actions.publish).toHaveBeenCalledTimes(1);
+    expect(originOf(actions.publish)).toBeUndefined();
   });
 
   it('gives no origin to the calls of a script that no turn claimed', async () => {
@@ -142,8 +152,11 @@ describe('a script of Geniro calls stamps the rows its calls write', () => {
 
     expect(executeAnswerOf(reply).calls).toBe(3);
     expect(rows.filter((row) => row.kind === 'tool_call')).toHaveLength(3);
-    expect(milestone.record.mock.calls[0]?.[4]).toBeUndefined();
-    expect(outcomes.recordThread.mock.calls[0]?.[4]).toBeUndefined();
-    expect(actions.publish.mock.calls[0]?.[4]).toBeUndefined();
+    expect(milestone.record).toHaveBeenCalledTimes(1);
+    expect(originOf(milestone.record)).toBeUndefined();
+    expect(outcomes.recordThread).toHaveBeenCalledTimes(1);
+    expect(originOf(outcomes.recordThread)).toBeUndefined();
+    expect(actions.publish).toHaveBeenCalledTimes(1);
+    expect(originOf(actions.publish)).toBeUndefined();
   });
 });

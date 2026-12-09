@@ -85,6 +85,7 @@ export const EntryCard = memo(function EntryCard({
           pair={entry.pair}
           memoryKey={`script:${entry.id}`}
           nodes={nodes}
+          renderCard={(card) => <EntryCard entry={card} nodes={nodes} />}
         />
       );
     case 'artifact':

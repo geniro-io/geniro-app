@@ -133,7 +133,7 @@ Seed rules: `apps/daemon/AGENTS.md`. `GENIRO_SEED_SCENARIOS=waiting-question,wor
 A worktree's own Electron app and daemon on a scratch profile, beside the installed Geniro. One command per action, from any directory:
 
 ```bash
-node scripts/stand/boot.mjs <worktree> [--slot k] [--seed <scenarios>] [--fresh] [--headed]   # prints one JSON line: pids, ports, profile, log, headless
+node scripts/stand/boot.mjs <worktree> [--slot k] [--seed <scenarios>] [--fresh] [--headed] [--no-stand-mode]   # prints one JSON line: pids, ports, profile, standMode, log, headless
 node scripts/stand/cdp.mjs <cdp port> eval|shot|click|text-click|align|reload|raw|width|cpu|type|preload|tab …
 node scripts/stand/stop.mjs <worktree> [--dry-run]                                  # explicit PIDs from the printed list only
 ```
@@ -141,6 +141,7 @@ node scripts/stand/stop.mjs <worktree> [--dry-run]                              
 - Slot k is daemon port 47625+10k and CDP port 9333+10k; `boot.mjs` takes the lowest free one, builds the daemon, waits on `/health/check` and the vite URL, and turns onboarding off. The profile lives under `$TMPDIR/geniro-stands/`, never the real one.
 - A stand runs headless by default: its window is never shown, it has no Dock icon and it never takes focus, yet the page paints, reads `visible` and answers every `cdp.mjs` command, screenshots included. `--headed` shows the window as `pnpm dev` does. Headless is `GENIRO_UI_HEADLESS=1`, which a packaged app ignores.
 - A stand's daemon runs with `GENIRO_STAND=1` (set by `boot.mjs`): it continues or wakes no run after any stop, its board's autopilot starts no card, no schedule fires by itself (Run now still does), and it restores no monitor a previous daemon left. Every run also carries the profile that started it, so a run copied in from another profile's database is read-only anywhere: never reconciled, continued or given a turn. A stand also treats every run of a database it did not create as copied — rows it finds unstamped, or a whole `geniro.db` cloned from another profile's folder.
+- `--no-stand-mode` runs the seed and the daemon without `GENIRO_STAND`, as a real profile runs: every boot stamps the unstamped runs it finds as its own, runs continue after a restart, the autopilot and schedules run. It is for checking what a real profile does; the profile is still a scratch one under `$TMPDIR/geniro-stands/` (`--profile` elsewhere is refused), never the user's own. It drops a `GENIRO_STAND` the calling shell sets too.
 - `stop.mjs` refuses the main checkout and any path that is not a linked worktree, and signals only processes started in the worktree and their children, never its caller, an agent CLI or anything under `/Applications`.
 
 ### Before finishing any work

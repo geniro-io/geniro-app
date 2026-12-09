@@ -3,6 +3,7 @@ import { createHash } from 'node:crypto';
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
 import { basename, isAbsolute, join, resolve } from 'node:path';
+import { parseArgs } from 'node:util';
 
 export const SLOT_COUNT = 10;
 export const KILL_CAP = 60;
@@ -171,6 +172,29 @@ export function isStandAlive(state, table) {
 
 export function defaultProfile(worktree, slot) {
   return join(STANDS_ROOT, `${worktreeKey(worktree)}-slot${slot}`);
+}
+
+export function isScratchProfile(profile) {
+  return resolve(profile).startsWith(`${STANDS_ROOT}/`);
+}
+
+export function parseBootArgs(args) {
+  return parseArgs({
+    args,
+    allowPositionals: true,
+    options: {
+      slot: { type: 'string' },
+      profile: { type: 'string' },
+      fresh: { type: 'boolean', default: false },
+      seed: { type: 'string' },
+      timeout: { type: 'string', default: '300' },
+      'no-build': { type: 'boolean', default: false },
+      'no-stand-mode': { type: 'boolean', default: false },
+      headed: { type: 'boolean', default: false },
+      'working-agent': { type: 'string', default: 'claude' },
+      help: { type: 'boolean' },
+    },
+  });
 }
 
 export function stripAnsi(text) {
@@ -486,16 +510,31 @@ export function sameProcess(table, proc) {
   return now !== undefined && now.started === proc.started;
 }
 
-export function standUiEnv(base, { profile, daemonPort, headless }) {
-  const env = {
-    ...base,
-    GENIRO_UI_USER_DATA: profile,
-    GENIRO_USER_DATA: profile,
-    GENIRO_PORT: String(daemonPort),
-    // The stand's daemon continues no run, starts no card and restores no
-    // monitor by itself: its profile may hold rows copied from a real one.
-    GENIRO_STAND: '1',
-  };
+// In stand mode the daemon continues no run, starts no card and restores no
+// monitor by itself: its profile may hold rows copied from a real one.
+export function withStandMode(base, standMode) {
+  const env = { ...base };
+  if (standMode) {
+    env.GENIRO_STAND = '1';
+  } else {
+    delete env.GENIRO_STAND;
+  }
+  return env;
+}
+
+export function standUiEnv(
+  base,
+  { profile, daemonPort, headless, standMode = true },
+) {
+  const env = withStandMode(
+    {
+      ...base,
+      GENIRO_UI_USER_DATA: profile,
+      GENIRO_USER_DATA: profile,
+      GENIRO_PORT: String(daemonPort),
+    },
+    standMode,
+  );
   if (headless) {
     env.GENIRO_UI_HEADLESS = '1';
   } else {

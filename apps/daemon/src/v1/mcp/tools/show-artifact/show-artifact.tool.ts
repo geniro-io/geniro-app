@@ -1,5 +1,6 @@
 import { HOST_ARTIFACT_TOOL } from '../../../agents/chat.types';
 import type { ArtifactBroker } from '../../../agents/services/artifact.broker';
+import { rowOriginOf } from '../../../agents/utils/row-origin';
 import type { ShareService } from '../../../shares/services/share.service';
 import type {
   McpCallContext,
@@ -56,6 +57,7 @@ export class ShowArtifactTool extends BaseMcpTool {
       memberId,
       artifact,
       caller,
+      rowOriginOf(context),
     );
     // Shared only AFTER the page is published, and a failed share never
     // fails the publish: the page is on the user's screen either way, and

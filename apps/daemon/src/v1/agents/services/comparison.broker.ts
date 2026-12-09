@@ -1,6 +1,10 @@
 import { Injectable } from '@nestjs/common';
 
-import type { HostComparison, HostComparisonOutcome } from '../chat.types';
+import type {
+  HostComparison,
+  HostComparisonOutcome,
+  RowOrigin,
+} from '../chat.types';
 import { HostSinkBroker } from './host-sink.broker';
 
 /**
@@ -13,6 +17,7 @@ import { HostSinkBroker } from './host-sink.broker';
  */
 export type ComparisonDrawer = (
   comparison: HostComparison,
+  origin?: RowOrigin,
 ) => Promise<HostComparisonOutcome>;
 
 @Injectable()
@@ -27,13 +32,14 @@ export class ComparisonBroker extends HostSinkBroker<ComparisonDrawer> {
     runId: string,
     memberId: string,
     comparison: HostComparison,
+    origin?: RowOrigin,
   ): Promise<HostComparisonOutcome> {
     return this.deliver(
       runId,
       memberId,
       'no turn is running that could draw it',
       'draw a comparison',
-      (drawer) => drawer(comparison),
+      (drawer) => drawer(comparison, origin),
     );
   }
 }

@@ -16,9 +16,11 @@ import {
   type ActionStopInput,
   type ActionToolOutcome,
   type LiveAction,
+  type RowOrigin,
 } from '../chat.types';
 import { actionKey } from '../utils/action-fold';
 import { hasHiddenText } from '../utils/hidden-text';
+import { originFields } from '../utils/row-origin';
 import { ActionCommandService } from './action-command.service';
 import { ActionStopService } from './action-stop.service';
 import { ChatActionsService } from './chat-actions.service';
@@ -77,6 +79,7 @@ export class ActionPublishService {
   async publish(
     ctx: ActionPublishContext,
     input: ActionPublishInput,
+    origin?: RowOrigin,
   ): Promise<ActionToolOutcome | HostSinkUnavailable> {
     const checked = checkInput(input);
     if ('reason' in checked) {
@@ -142,6 +145,7 @@ export class ActionPublishService {
           once,
           spec,
           publisher: ctx.publisher,
+          ...originFields(origin),
         });
       } catch (err) {
         unnote();

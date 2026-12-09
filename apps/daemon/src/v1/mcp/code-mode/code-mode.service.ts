@@ -1035,6 +1035,9 @@ export class CodeModeService {
       gone: script.innerStop.signal,
       remote: context.remote,
       whileCancellable: (call) => call(script.innerStop.signal),
+      ...(script.parentCallId === null
+        ? {}
+        : { scriptCallId: `${script.rowPrefix}#${index}` }),
     };
     const result = await serveToolCall(
       { toolFailures: this.toolFailures, bus: this.bus },

@@ -1,5 +1,6 @@
 import { HOST_COMPARISON_TOOL } from '../../../agents/chat.types';
 import type { ComparisonBroker } from '../../../agents/services/comparison.broker';
+import { rowOriginOf } from '../../../agents/utils/row-origin';
 import type {
   McpCallContext,
   McpListContext,
@@ -48,7 +49,12 @@ export class ShowComparisonTool extends BaseMcpTool {
         "nothing to compare — needs a 'title', at least TWO entries in 'options' each with a 'name', and at least one entry in 'criteria' with a 'label'.",
       );
     }
-    const outcome = await this.comparisons.draw(runId, memberId, comparison);
+    const outcome = await this.comparisons.draw(
+      runId,
+      memberId,
+      comparison,
+      rowOriginOf(context),
+    );
     // Same reading as its drawing siblings: an unavailable channel is an
     // answer, not a failure — the agent still holds the comparison.
     return this.answerTo(outcome, hostComparisonResultText(outcome));

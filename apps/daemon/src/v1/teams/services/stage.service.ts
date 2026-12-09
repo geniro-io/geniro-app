@@ -9,6 +9,7 @@ import {
 
 import {
   HOST_GOALS_TOOL,
+  type RowOrigin,
   type StageActor,
   type StageChangePayload,
   StageChangePayloadSchema,
@@ -26,6 +27,7 @@ import { RunWriteQueue } from '../../agents/services/run-write.queue';
 import { parseJsonColumn } from '../../agents/utils/json-util';
 import { messageText } from '../../agents/utils/message-preview';
 import { persistItemAndEmit } from '../../agents/utils/persist-item';
+import { originFields } from '../../agents/utils/row-origin';
 import { readPersistedResetWakes } from '../../agents/utils/run-reset-wakes';
 import { readRestartContinuation } from '../../agents/utils/run-restart-continuation';
 import {
@@ -218,7 +220,7 @@ export class StageService implements OnModuleInit, OnModuleDestroy {
     runId: string,
     request: StageMoveRequest,
     actor: StageActor,
-    options: { expectedRev?: number } = {},
+    options: { expectedRev?: number; origin?: RowOrigin } = {},
   ): Promise<StageMoveResult> {
     return this.writes.run(runId, async () => {
       const em = this.em.fork();
@@ -277,6 +279,7 @@ export class StageService implements OnModuleInit, OnModuleDestroy {
         text,
         rev: before.rev + 1,
         by: actor,
+        ...originFields(options.origin),
       };
       const resets =
         request.action === 'reopen'

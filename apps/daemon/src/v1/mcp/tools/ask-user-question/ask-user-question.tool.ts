@@ -6,6 +6,7 @@ import {
   readHostQuestions,
 } from '../../../agents/utils/host-question';
 import { MAX_QUESTION_ATTACHMENTS } from '../../../agents/utils/question-attachments';
+import { rowOriginOf } from '../../../agents/utils/row-origin';
 import { callerKey } from '../../../teams/utils/caller-key';
 import type {
   McpCallContext,
@@ -111,6 +112,7 @@ export class AskUserQuestionTool extends BaseMcpTool {
         title,
         signal,
         artifacts.ids,
+        rowOriginOf(context),
       ),
     );
     // None of the three outcomes is a tool FAILURE: a dismissal and an

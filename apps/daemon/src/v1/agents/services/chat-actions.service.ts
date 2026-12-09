@@ -71,7 +71,7 @@ export class ChatActionsService {
   async appendAction(
     runId: string,
     memberId: string | null,
-    payload: ActionPayload,
+    payload: ActionPayload & { scriptCallId?: string },
   ): Promise<ItemWire> {
     return this.append(runId, memberId, 'action', payload);
   }

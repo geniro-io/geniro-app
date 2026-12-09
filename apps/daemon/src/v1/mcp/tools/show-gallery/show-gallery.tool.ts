@@ -1,6 +1,7 @@
 import { HOST_GALLERY_TOOL } from '../../../agents/chat.types';
 import type { GalleryBroker } from '../../../agents/services/gallery.broker';
 import type { GalleryImageService } from '../../../agents/services/gallery-image.service';
+import { rowOriginOf } from '../../../agents/utils/row-origin';
 import type {
   McpCallContext,
   McpListContext,
@@ -91,7 +92,12 @@ export class ShowGalleryTool extends BaseMcpTool {
         }),
       );
     }
-    const outcome = await this.galleries.draw(runId, memberId, gallery);
+    const outcome = await this.galleries.draw(
+      runId,
+      memberId,
+      gallery,
+      rowOriginOf(context),
+    );
     if (outcome.status === 'unavailable') {
       this.images.discard(runId, gallery);
     }

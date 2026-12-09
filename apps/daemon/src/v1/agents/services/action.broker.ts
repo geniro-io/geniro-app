@@ -1,6 +1,10 @@
 import { Injectable } from '@nestjs/common';
 
-import type { ActionPublishInput, ActionToolOutcome } from '../chat.types';
+import type {
+  ActionPublishInput,
+  ActionToolOutcome,
+  RowOrigin,
+} from '../chat.types';
 import { HostSinkBroker, type HostSinkUnavailable } from './host-sink.broker';
 
 /**
@@ -13,6 +17,7 @@ export interface ActionSink {
   publish(
     input: ActionPublishInput,
     caller: string,
+    origin?: RowOrigin,
   ): Promise<ActionToolOutcome | HostSinkUnavailable>;
   remove(
     actionId: string,
@@ -36,13 +41,14 @@ export class ActionBroker extends HostSinkBroker<ActionSink> {
     memberId: string,
     input: ActionPublishInput,
     caller: string,
+    origin?: RowOrigin,
   ): Promise<ActionToolOutcome | HostSinkUnavailable> {
     return this.deliver(
       runId,
       memberId,
       'no turn is running that could show it',
       'publish an action',
-      (sink) => sink.publish(input, caller),
+      (sink) => sink.publish(input, caller, origin),
     );
   }
 

@@ -5,6 +5,7 @@ import { overLimit } from '../../../utils/over-limit';
 import type { ItemKind } from '../../runs/runs.types';
 import {
   type ItemWire,
+  type RowOrigin,
   TEAM_NOTE_MAX_CHARS,
   TEAM_NOTES_BRIEF_BUDGET_CHARS,
   TEAM_NOTES_MAX_LIMIT,
@@ -19,6 +20,7 @@ import {
 } from '../chat.types';
 import { ItemDao } from '../dao/item.dao';
 import { KeyedChain } from '../utils/keyed-chain';
+import { originFields } from '../utils/row-origin';
 import { foldTeamNotes } from '../utils/team-note-fold';
 import { HostSinkBroker, type HostSinkUnavailable } from './host-sink.broker';
 
@@ -149,6 +151,7 @@ export class TeamNoteBroker extends HostSinkBroker<TeamNoteSink> {
     memberId: string,
     caller: string,
     input: TeamNoteWriteInput,
+    origin?: RowOrigin,
   ): Promise<TeamNoteWriteOutcome | HostSinkUnavailable> {
     return this.deliver(
       runId,
@@ -157,7 +160,7 @@ export class TeamNoteBroker extends HostSinkBroker<TeamNoteSink> {
       'write a team note',
       (sink) =>
         this.writes.run(runId, () =>
-          this.writeNow(runId, memberId, caller, input, sink),
+          this.writeNow(runId, memberId, caller, input, sink, origin),
         ),
     );
   }
@@ -283,6 +286,7 @@ export class TeamNoteBroker extends HostSinkBroker<TeamNoteSink> {
     caller: string,
     input: TeamNoteWriteInput,
     sink: TeamNoteSink,
+    origin: RowOrigin | undefined,
   ): Promise<TeamNoteWriteOutcome> {
     const text = input.text.trim();
     if (text.length === 0) {
@@ -318,6 +322,7 @@ export class TeamNoteBroker extends HostSinkBroker<TeamNoteSink> {
       nodeId: writer.memberId,
       conversationId: writer.conversationId,
       ...(writer.callId === null ? {} : { callId: writer.callId }),
+      ...originFields(origin),
     };
     const item = await sink.persistItem(memberId, 'team_note', null, payload);
     const author = authorKey(writer.memberId, writer.conversationId);

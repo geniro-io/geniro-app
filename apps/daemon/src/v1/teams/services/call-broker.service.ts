@@ -16,6 +16,7 @@ import type {
   HostRowWire,
   MessageDeliveryFailure,
   PersistedResetWake,
+  RowOrigin,
   RunCallSeed,
   WakeRowEntry,
 } from '../../agents/chat.types';
@@ -26,6 +27,7 @@ import {
   RESTART_CONTINUED_KEY,
 } from '../../agents/utils/call-seed';
 import { quotedCommand } from '../../agents/utils/command-text';
+import { originFields } from '../../agents/utils/row-origin';
 import { cappedRowText } from '../../agents/utils/thread-message-text';
 import type {
   CalleePoolPlan,
@@ -1447,6 +1449,8 @@ export class CallBroker implements OnModuleInit, BeforeApplicationShutdown {
        * window is large — see {@link isColdAndLarge}. Absent = refused.
        */
       resumeCold?: boolean;
+      /** The script call this one was made from, stamped on its `call_started` row. */
+      origin?: RowOrigin;
       /**
        * The subfolder of the run's folder the callee runs in, as the caller
        * wrote it (`utils/call-folder.ts`). Absent = the run's folder, or the
@@ -1638,6 +1642,7 @@ export class CallBroker implements OnModuleInit, BeforeApplicationShutdown {
       title: string;
       member?: number;
       folder?: string;
+      origin?: RowOrigin;
       /**
        * Refuse a continuation whose cache has lapsed over a large window. Only
        * a caller's own `call_agent` asks for it: geniro continuing a
@@ -1856,6 +1861,7 @@ export class CallBroker implements OnModuleInit, BeforeApplicationShutdown {
         title: args.title,
         ...(selected.plan !== null ? { member: selected.plan.member } : {}),
         ...(folder !== null ? { folder } : {}),
+        ...originFields(args.origin),
       } satisfies CallStartedPayload);
     } else {
       state.capability.persistItem(callee.id, 'system', null, {

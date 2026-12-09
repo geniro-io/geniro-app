@@ -1,5 +1,6 @@
 import { HOST_METRICS_TOOL } from '../../../agents/chat.types';
 import type { MetricsBroker } from '../../../agents/services/metrics.broker';
+import { rowOriginOf } from '../../../agents/utils/row-origin';
 import type {
   McpCallContext,
   McpListContext,
@@ -46,7 +47,12 @@ export class ShowMetricsTool extends BaseMcpTool {
         "no figure could be read — 'metrics' must be a non-empty array, and each entry needs a 'label' and a 'value', both STRINGS (format the number yourself: \"82%\", not 0.82).",
       );
     }
-    const outcome = await this.metrics.draw(runId, memberId, metrics);
+    const outcome = await this.metrics.draw(
+      runId,
+      memberId,
+      metrics,
+      rowOriginOf(context),
+    );
     // Same reading as its drawing siblings: an unavailable channel is an
     // answer, not a failure — the agent still holds the figures.
     return this.answerTo(outcome, hostMetricsResultText(outcome));

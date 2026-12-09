@@ -1,5 +1,6 @@
 import { HOST_TEAM_NOTE_TOOL } from '../../../agents/chat.types';
 import type { TeamNoteBroker } from '../../../agents/services/team-note.broker';
+import { rowOriginOf } from '../../../agents/utils/row-origin';
 import type {
   McpCallContext,
   McpListContext,
@@ -32,13 +33,20 @@ export class TeamNoteTool extends BaseMcpTool {
 
   protected async run(
     args: Record<string, unknown>,
-    { runId, memberId, caller }: McpCallContext,
+    context: McpCallContext,
   ): Promise<McpToolResult> {
+    const { runId, memberId, caller } = context;
     const input = readTeamNote(args);
     if ('error' in input) {
       return this.invalidArgs(input.error);
     }
-    const outcome = await this.notes.write(runId, memberId, caller, input);
+    const outcome = await this.notes.write(
+      runId,
+      memberId,
+      caller,
+      input,
+      rowOriginOf(context),
+    );
     return outcome.status === 'refused'
       ? this.invalidArgs(outcome.reason)
       : this.answerTo(outcome, teamNoteResultText(outcome));

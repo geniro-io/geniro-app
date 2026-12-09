@@ -6,6 +6,7 @@ import type { ItemKind } from '../../runs/runs.types';
 import {
   type ItemWire,
   type PullRequestOutcome,
+  type RowOrigin,
   type RunOutcomeInput,
   type RunOutcomePayload,
   type RunOutcomeWriteOutcome,
@@ -19,6 +20,7 @@ import {
   pullRequestLabel,
   pullRequestOutcomeKey,
 } from '../utils/pull-request-ref';
+import { originFields } from '../utils/row-origin';
 import {
   readRunGoals,
   readThreadOutcome,
@@ -101,6 +103,7 @@ export class RunOutcomeBroker extends HostSinkBroker<RunOutcomeSink> {
     memberId: string,
     caller: string,
     input: RunOutcomeInput,
+    origin?: RowOrigin,
   ): Promise<RunOutcomeWriteOutcome | HostSinkUnavailable> {
     return this.deliver(
       runId,
@@ -109,7 +112,7 @@ export class RunOutcomeBroker extends HostSinkBroker<RunOutcomeSink> {
       'record a pull request outcome',
       (sink) =>
         this.writes.run(runId, () =>
-          this.recordNow(runId, memberId, caller, input, sink),
+          this.recordNow(runId, memberId, caller, input, sink, origin),
         ),
     );
   }
@@ -119,6 +122,7 @@ export class RunOutcomeBroker extends HostSinkBroker<RunOutcomeSink> {
     memberId: string,
     caller: string,
     input: ThreadOutcomeInput,
+    origin?: RowOrigin,
   ): Promise<ThreadOutcomeWriteOutcome | HostSinkUnavailable> {
     return this.deliver(
       runId,
@@ -127,7 +131,7 @@ export class RunOutcomeBroker extends HostSinkBroker<RunOutcomeSink> {
       'record how the thread ended',
       (sink) =>
         this.writes.run(runId, () =>
-          this.recordThreadNow(runId, memberId, caller, input, sink),
+          this.recordThreadNow(runId, memberId, caller, input, sink, origin),
         ),
     );
   }
@@ -142,6 +146,7 @@ export class RunOutcomeBroker extends HostSinkBroker<RunOutcomeSink> {
     caller: string,
     input: ThreadOutcomeInput,
     sink: RunOutcomeSink,
+    origin: RowOrigin | undefined,
   ): Promise<ThreadOutcomeWriteOutcome> {
     const em = this.em.fork();
     const run = await this.runDao.getById(runId, em);
@@ -186,6 +191,7 @@ export class RunOutcomeBroker extends HostSinkBroker<RunOutcomeSink> {
       conversationId: recorder.conversationId,
       ...(recorder.callId === null ? {} : { callId: recorder.callId }),
       ...asked,
+      ...originFields(origin),
     };
     const item = await sink.persistItem(
       memberId,
@@ -228,6 +234,7 @@ export class RunOutcomeBroker extends HostSinkBroker<RunOutcomeSink> {
     caller: string,
     input: RunOutcomeInput,
     sink: RunOutcomeSink,
+    origin: RowOrigin | undefined,
   ): Promise<RunOutcomeWriteOutcome> {
     const pullRequest = parsePullRequestUrl(input.prUrl);
     if (pullRequest === null) {
@@ -290,6 +297,7 @@ export class RunOutcomeBroker extends HostSinkBroker<RunOutcomeSink> {
       nodeId: recorder.memberId,
       conversationId: recorder.conversationId,
       ...(recorder.callId === null ? {} : { callId: recorder.callId }),
+      ...originFields(origin),
     };
     const item = await sink.persistItem(memberId, 'run_outcome', null, payload);
     await this.writeColumn(

@@ -1,6 +1,6 @@
 import { Injectable } from '@nestjs/common';
 
-import type { HostPlan, HostPlanOutcome } from '../chat.types';
+import type { HostPlan, HostPlanOutcome, RowOrigin } from '../chat.types';
 import { HostSinkBroker } from './host-sink.broker';
 
 /**
@@ -14,6 +14,7 @@ import { HostSinkBroker } from './host-sink.broker';
 export type PlanProposer = (
   plan: HostPlan,
   signal?: AbortSignal,
+  origin?: RowOrigin,
 ) => Promise<HostPlanOutcome>;
 
 @Injectable()
@@ -43,13 +44,14 @@ export class PlanBroker extends HostSinkBroker<PlanProposer> {
     memberId: string,
     plan: HostPlan,
     signal?: AbortSignal,
+    origin?: RowOrigin,
   ): Promise<HostPlanOutcome> {
     return this.deliver(
       runId,
       memberId,
       'no turn is running that could put it on screen',
       'propose a plan',
-      (proposer) => proposer(plan, signal),
+      (proposer) => proposer(plan, signal, origin),
     );
   }
 }

@@ -1,6 +1,6 @@
 import { Injectable } from '@nestjs/common';
 
-import type { HostGallery, HostGalleryOutcome } from '../chat.types';
+import type { HostGallery, HostGalleryOutcome, RowOrigin } from '../chat.types';
 import { HostSinkBroker } from './host-sink.broker';
 
 /**
@@ -14,6 +14,7 @@ import { HostSinkBroker } from './host-sink.broker';
  */
 export type GalleryDrawer = (
   gallery: HostGallery,
+  origin?: RowOrigin,
 ) => Promise<HostGalleryOutcome>;
 
 @Injectable()
@@ -28,13 +29,14 @@ export class GalleryBroker extends HostSinkBroker<GalleryDrawer> {
     runId: string,
     memberId: string,
     gallery: HostGallery,
+    origin?: RowOrigin,
   ): Promise<HostGalleryOutcome> {
     return this.deliver(
       runId,
       memberId,
       'no turn is running that could show it',
       'show a gallery',
-      (drawer) => drawer(gallery),
+      (drawer) => drawer(gallery, origin),
     );
   }
 }

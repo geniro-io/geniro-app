@@ -68,6 +68,7 @@ import {
   type RestartContinuation,
   type RestartContinuationCall,
   type ReviewPayload,
+  type RowOrigin,
   type RunCallSeed,
   type RunListPage,
   type RunWire,
@@ -264,6 +265,7 @@ import {
 } from '../../agents/utils/polled-spend-ledger';
 import { resolveValidConfigDir } from '../../agents/utils/resolve-config-dir';
 import { resolveValidCwd } from '../../agents/utils/resolve-cwd';
+import { originFields } from '../../agents/utils/row-origin';
 import {
   assertTeamRun,
   CHAT_TEAM_ORIGIN,
@@ -3579,6 +3581,7 @@ export class TeamExecutorService
           async (
             artifact: HostArtifact,
             caller: string,
+            origin?: RowOrigin,
           ): Promise<HostArtifactOutcome> => {
             const stored = await store.publish(runId, artifact);
             if (!stored.ok) {
@@ -3606,12 +3609,11 @@ export class TeamExecutorService
                     version: row.version,
                   });
             try {
-              await persistItem(
-                memberId,
-                'show_artifact',
-                null,
-                callId === null ? row : { ...row, callId },
-              );
+              await persistItem(memberId, 'show_artifact', null, {
+                ...row,
+                ...(callId === null ? {} : { callId }),
+                ...originFields(origin),
+              });
             } catch (err) {
               unnote();
               // Logged and kept here, on the chat's rule: a persist failure
@@ -3662,7 +3664,7 @@ export class TeamExecutorService
     const disposers: (() => void)[] = [];
     for (const node of nodes) {
       disposers.push(
-        broker.register(runId, node.id, (call, caller, stop) => {
+        broker.register(runId, node.id, (call, caller, stop, origin) => {
           const conversationId = callerConversationOf(caller) ?? '';
           const callId = this.callBroker.callAnsweredBy(runId, caller);
           const unattributed =
@@ -3678,12 +3680,11 @@ export class TeamExecutorService
             call,
             async (payload) =>
               (
-                await persistItem(
-                  node.id,
-                  'show_ui',
-                  null,
-                  callId === null ? payload : { ...payload, callId },
-                )
+                await persistItem(node.id, 'show_ui', null, {
+                  ...payload,
+                  ...(callId === null ? {} : { callId }),
+                  ...originFields(origin),
+                })
               ).seq,
             stop,
           );
@@ -3750,8 +3751,8 @@ export class TeamExecutorService
       };
       disposers.push(
         broker.register(runId, node.id, {
-          publish: (input, caller) =>
-            publisher.publish(contextOf(caller), input),
+          publish: (input, caller, origin) =>
+            publisher.publish(contextOf(caller), input, origin),
           remove: (actionId, caller) =>
             publisher.remove(contextOf(caller), actionId),
         }),
@@ -7309,6 +7310,7 @@ export class TeamExecutorService
         title: string | null,
         signal?: AbortSignal,
         artifacts: readonly string[] = [],
+        origin?: RowOrigin,
       ): Promise<HostQuestionOutcome> => {
         const key = StandingQuestions.keyFor(title, questions);
         const input = hostQuestionCardInput(title, questions);
@@ -7330,6 +7332,7 @@ export class TeamExecutorService
                   artifacts,
                 )),
                 nodeId: node.id,
+                ...originFields(origin),
               });
             } catch (err) {
               return {
@@ -8947,7 +8950,7 @@ export class TeamExecutorService
           ? this.userQuestions.register(
               runId,
               caller,
-              (questions, title, signal, artifacts = []) =>
+              (questions, title, signal, artifacts = [], origin) =>
                 callContext !== undefined
                   ? askCaller(
                       callContext.callId,
@@ -8964,7 +8967,7 @@ export class TeamExecutorService
                         title,
                         artifacts,
                       )
-                    : askUser(questions, title, signal, artifacts),
+                    : askUser(questions, title, signal, artifacts, origin),
               { answersAtOnce: deferQuestions },
             )
           : null;

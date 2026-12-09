@@ -9,6 +9,7 @@ import {
   type HostRowWire,
   type HostWake,
   type HostWakeOwner,
+  type RowOrigin,
   type RunAwaiting,
   SINGLE_AGENT_NODE,
   type ThreadListAnswer,
@@ -32,6 +33,7 @@ import { ProcessRegistry } from '../../agents/services/process-registry';
 import { ThreadInboxService } from '../../agents/services/thread-inbox.service';
 import { KeyedChain } from '../../agents/utils/keyed-chain';
 import { persistItemAndEmit } from '../../agents/utils/persist-item';
+import { originFields } from '../../agents/utils/row-origin';
 import { activityWindowOf } from '../../agents/utils/run-activity';
 import {
   decodeThreadListCursor,
@@ -251,6 +253,7 @@ export class ThreadDeliveryService implements OnModuleInit {
     toRunId: string;
     text: string;
     replyCreditUntil?: Date | null;
+    origin?: RowOrigin;
   }): Promise<ThreadMessageAnswer> {
     const fromMember =
       draft.from.target === 'team'
@@ -259,7 +262,8 @@ export class ThreadDeliveryService implements OnModuleInit {
             draft.from.memberId,
           )
         : null;
-    const accepted = await this.inbox.accept({ ...draft, fromMember });
+    const { origin, ...message } = draft;
+    const accepted = await this.inbox.accept({ ...message, fromMember });
     const routed = await this.routing.run(draft.toRunId, () =>
       this.route(draft.toRunId, [accepted], {
         mayJoin: true,
@@ -276,16 +280,19 @@ export class ThreadDeliveryService implements OnModuleInit {
     await this.writeRow(
       draft.from.runId,
       draft.from.target === 'chat' ? null : draft.from.memberId,
-      threadMessageSentRow(
-        {
-          toRunId: draft.toRunId,
-          title,
-          outcome: routed.outcome,
-          reason: routed.reason,
-          text: draft.text,
-        },
-        draft.from.conversationId,
-      ),
+      {
+        ...threadMessageSentRow(
+          {
+            toRunId: draft.toRunId,
+            title,
+            outcome: routed.outcome,
+            reason: routed.reason,
+            text: draft.text,
+          },
+          draft.from.conversationId,
+        ),
+        ...originFields(origin),
+      },
     );
     return answer;
   }

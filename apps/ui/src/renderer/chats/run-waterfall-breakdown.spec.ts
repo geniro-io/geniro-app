@@ -161,6 +161,31 @@ describe('breakdownRows', () => {
     expect(row?.cacheShare).toBe(75);
   });
 
+  it('counts the cache writes of the turns that reported both figures as prompt the cache did not serve', () => {
+    // 600 read and 200 uncached: 75% without the writes. The first turn wrote
+    // 100 more, so the share is 600 / 900. The second turn reported no write,
+    // which counts as none.
+    const data = wfDto(100, {
+      lanes: [wfLane('eng')],
+      turns: [
+        wfTurn('eng', 0, 10, {
+          cacheReadTokens: 300,
+          cacheCreationTokens: 100,
+          inputTokens: 100,
+        }),
+        wfTurn('eng', 20, 30, {
+          cacheReadTokens: 300,
+          cacheCreationTokens: null,
+          inputTokens: 100,
+        }),
+      ],
+    });
+
+    const [row] = breakdownRows(data, whole(100), 'agent', undefined);
+
+    expect(row?.cacheShare).toBeCloseTo(66.67, 2);
+  });
+
   it('folds by model, naming a turn that reported none', () => {
     const data = wfDto(100, {
       lanes: [wfLane('eng')],

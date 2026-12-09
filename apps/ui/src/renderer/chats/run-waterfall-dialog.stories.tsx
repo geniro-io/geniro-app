@@ -64,6 +64,7 @@ function turn(
     inputTokens: null,
     outputTokens: null,
     cacheReadTokens: null,
+    cacheCreationTokens: null,
     contextTokens: null,
     contextWindowTokens: null,
     modelCosts: null,

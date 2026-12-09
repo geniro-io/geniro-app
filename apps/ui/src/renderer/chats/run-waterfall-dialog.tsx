@@ -30,6 +30,7 @@ import {
 } from '../stats/charts/chart-theme';
 import { StatCell, StatGrid } from '../stats/stat-card';
 import {
+  CACHE_HIT_RATE_TITLE,
   formatCount,
   formatDuration,
   formatPercent,
@@ -1068,7 +1069,11 @@ function FoldTable({
                 with callees
               </th>
             ) : null}
-            <th className="h-8 px-3 text-right font-medium">cache read</th>
+            <th
+              className="h-8 px-3 text-right font-medium"
+              title={CACHE_HIT_RATE_TITLE}>
+              cache read
+            </th>
             {compact ? null : (
               <th
                 className="h-8 px-3 text-right font-medium whitespace-nowrap"
@@ -1181,7 +1186,8 @@ function FoldTable({
                     row.cacheShare !== null &&
                       row.cacheShare < 50 &&
                       'text-warning',
-                  )}>
+                  )}
+                  title={CACHE_HIT_RATE_TITLE}>
                   {row.cacheShare === null
                     ? NOT_MEASURED
                     : formatPercent(row.cacheShare)}
@@ -1475,7 +1481,11 @@ function TopTurns({
             <th className="h-8 px-3 text-left font-medium">share</th>
             <th className="h-8 px-3 text-right font-medium">cost</th>
             <th className="h-8 px-3 text-right font-medium">took</th>
-            <th className="h-8 px-3 text-right font-medium">cache read</th>
+            <th
+              className="h-8 px-3 text-right font-medium"
+              title={CACHE_HIT_RATE_TITLE}>
+              cache read
+            </th>
           </tr>
         </thead>
         <tbody>
@@ -1546,7 +1556,9 @@ function TopTurns({
                 <td className="h-9 px-3 text-right tabular-nums text-muted-foreground">
                   {formatTurnDuration(turn.durationMs)}
                 </td>
-                <td className="h-9 px-3 text-right tabular-nums text-muted-foreground">
+                <td
+                  className="h-9 px-3 text-right tabular-nums text-muted-foreground"
+                  title={CACHE_HIT_RATE_TITLE}>
                   {turn.cacheReadTokens === null
                     ? NOT_MEASURED
                     : share === null

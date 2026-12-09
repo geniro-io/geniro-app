@@ -165,14 +165,8 @@ export function formatCount(value: number): string {
 }
 
 /**
- * A rate, as a percentage — and never rounded UP to a whole it did not reach.
- *
- * Measured on a real ledger, the cache hit rate is 16.6e9 / (16.6e9 + 155e3) =
- * 99.999%, which `Math.round` printed as `100%`: a claim that every prompt
- * token in the period came from cache and not one was ever a miss. It is the
- * kind of figure a reader stops trusting the page over, because they know it
- * cannot be true. So a rate short of the whole keeps a decimal until it says
- * something short of the whole, and only a genuine 100 prints as `100%`.
+ * A rate, as a percentage, never rounded UP to a whole it did not reach:
+ * 99.9996 prints as `99.9%`, and only a genuine 100 prints as `100%`.
  */
 export function formatPercent(rate: number): string {
   const rounded = Math.round(rate);
@@ -308,28 +302,64 @@ export function durationAxisTicks(max: number): number[] | undefined {
 }
 
 /**
- * The share of prompt tokens that came from cache, as a percentage — or null
- * when neither figure was reported.
- *
- * Worth its own line on the page because it is the difference between an
- * expensive session and a cheap one, and it is not readable off either raw
- * count alone.
+ * The prompt tokens a turn sent: cache reads, cache writes and uncached input.
+ * Null when the read or the input was not reported, or nothing was sent. A write
+ * nobody reported counts as none.
  */
-export function cacheHitRate(
+function promptTokens(
   cacheReadTokens: number | null,
+  cacheCreationTokens: number | null,
   inputTokens: number | null,
 ): number | null {
-  // The CACHE figure decides it. An unreported cache with real prompt tokens
-  // used to divide 0 by them and answer "0%" — stating that nothing was served
-  // from cache, which is a measurement cursor-agent never takes (it hard-nulls
-  // `cacheReadTokens` while still counting input tokens). A reported 0 against
-  // real input tokens IS a measured 0%, and stays one.
   if (cacheReadTokens === null || inputTokens === null) {
     return null;
   }
-  const prompt = cacheReadTokens + inputTokens;
-  return prompt === 0 ? null : (cacheReadTokens / prompt) * 100;
+  const prompt = cacheReadTokens + (cacheCreationTokens ?? 0) + inputTokens;
+  return prompt === 0 ? null : prompt;
 }
+
+/**
+ * The share of prompt tokens read from cache, as a percentage — or null when
+ * the cache read or the uncached input was not reported. A cache write is
+ * prompt the cache did not serve, so it stays in the denominator.
+ */
+export function cacheHitRate(
+  cacheReadTokens: number | null,
+  cacheCreationTokens: number | null,
+  inputTokens: number | null,
+): number | null {
+  const prompt = promptTokens(
+    cacheReadTokens,
+    cacheCreationTokens,
+    inputTokens,
+  );
+  return cacheReadTokens === null || prompt === null
+    ? null
+    : (cacheReadTokens / prompt) * 100;
+}
+
+/**
+ * The share of prompt tokens written to cache, as a percentage — or null when
+ * any of the three figures was not reported.
+ */
+export function cacheWriteShare(
+  cacheReadTokens: number | null,
+  cacheCreationTokens: number | null,
+  inputTokens: number | null,
+): number | null {
+  const prompt = promptTokens(
+    cacheReadTokens,
+    cacheCreationTokens,
+    inputTokens,
+  );
+  return cacheCreationTokens === null || prompt === null
+    ? null
+    : (cacheCreationTokens / prompt) * 100;
+}
+
+/** What the cache hit rate counts, for the hover of every surface that shows it. */
+export const CACHE_HIT_RATE_TITLE =
+  'Share of prompt tokens read from cache, out of cache reads, cache writes and uncached input';
 
 /** A time a call or a turn measured in milliseconds; nothing measured reads as a dash. */
 export function formatMeasuredDuration(ms: number | null): string {

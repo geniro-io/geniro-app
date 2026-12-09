@@ -13,6 +13,7 @@ import { RunDao } from '../../agents/dao/run.dao';
 import { AgentSessionRegistry } from '../../agents/services/agent-session.registry';
 import { ChatService } from '../../agents/services/chat.service';
 import { ProfileIdentityService } from '../../agents/services/profile-identity.service';
+import { isInertRunRefusal } from '../../agents/utils/inert-run-refusal';
 import { stoppedMonitorsText } from '../../agents/utils/monitor-text';
 import {
   readRestartContinuation,
@@ -317,10 +318,7 @@ export class RestartContinuationService implements OnModuleInit {
       if (err instanceof ConflictException && err.errorCode === 'RUN_BUSY') {
         return leftToUser();
       }
-      if (
-        err instanceof ConflictException &&
-        err.errorCode === 'RUN_ARCHIVED'
-      ) {
+      if (isInertRunRefusal(err)) {
         return 'gone';
       }
       throw err;

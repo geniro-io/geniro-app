@@ -87,6 +87,46 @@ describe('RunDao (in-memory sqlite)', () => {
         '{"cause":"unknown","held":true}',
       );
     });
+
+    it('forgets only the named profile’s chats’ records, so a copied chat keeps its own', async () => {
+      await dao.create({
+        id: 'own-chat',
+        teamId: null,
+        profileId: 'own',
+        restartContinuation: '{"cause":"restart"}',
+      });
+      await dao.create({
+        id: 'copied-chat',
+        teamId: null,
+        profileId: 'another',
+        restartContinuation: '{"cause":"restart"}',
+      });
+
+      await dao.clearChatRestartContinuations('own');
+
+      const fresh = new RunDao(orm.em.fork());
+      expect((await fresh.getById('own-chat'))!.restartContinuation).toBeNull();
+      expect((await fresh.getById('copied-chat'))!.restartContinuation).toBe(
+        '{"cause":"restart"}',
+      );
+    });
+  });
+
+  describe('profile stamps', () => {
+    it('stamps only the named unstamped runs, and keeps another profile’s stamp', async () => {
+      await dao.create({ id: 'seeded', profileId: null });
+      await dao.create({ id: 'copied', profileId: null });
+      await dao.create({ id: 'foreign', profileId: 'another' });
+
+      await dao.stampUnstamped('own', ['seeded', 'foreign']);
+
+      const fresh = new RunDao(orm.em.fork());
+      expect(await fresh.unstampedIds()).toEqual(['copied']);
+      expect(
+        await fresh.idsStampedBy('own', ['foreign', 'copied', 'seeded']),
+      ).toEqual(['seeded']);
+      expect((await fresh.getById('foreign'))!.profileId).toBe('another');
+    });
   });
 
   describe('existingIds', () => {

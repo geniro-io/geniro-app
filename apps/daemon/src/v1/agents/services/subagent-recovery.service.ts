@@ -5,6 +5,7 @@ import {
   type OnApplicationBootstrap,
   type OnApplicationShutdown,
   type OnModuleInit,
+  Optional,
 } from '@nestjs/common';
 import type { Subscription } from 'rxjs';
 
@@ -25,6 +26,7 @@ import { AgentEventBus } from './agent-events.bus';
 import { AgentSessionRegistry } from './agent-session.registry';
 import { ItemCallIndexService } from './item-call-index.service';
 import { ItemSeqAllocator } from './item-seq.allocator';
+import { ProfileIdentityService } from './profile-identity.service';
 import { RunKindRowsCache } from './run-kind-rows.cache';
 
 const RECOVERY_DELAYS_MS = [0, 2_000, 10_000] as const;
@@ -97,6 +99,8 @@ export class SubagentRecoveryService
     private readonly calls: ItemCallIndexService,
     private readonly sessions: AgentSessionRegistry,
     private readonly kindRows: RunKindRowsCache,
+    /** Absent (the positional specs): every run is this profile's. */
+    @Optional() private readonly profiles?: ProfileIdentityService,
   ) {}
 
   onModuleInit(): void {
@@ -224,6 +228,14 @@ export class SubagentRecoveryService
 
   /** Returns whether an unresolved candidate still needs another read. */
   async reconcile(runId: string): Promise<boolean> {
+    // A run copied from another profile is left as it was copied: its
+    // delegates are that profile's to read.
+    if (
+      this.profiles &&
+      (await this.profiles.ownedIdsOf([runId])).length === 0
+    ) {
+      return false;
+    }
     const candidates = await this.candidates(runId);
     const unresolved: Candidate[] = [];
     // A row was written, or a newer one decided a delegate: what is left has

@@ -11,8 +11,9 @@ import { GENIRO_ORM_RUNTIME } from '../../../db/sqlite.driver';
 import type * as environments from '../../../environments';
 import { ProfileIdentity } from '../../runs/entity/profile-identity.entity';
 import { Run } from '../../runs/entity/run.entity';
-import { ProfileIdentityService } from '../services/profile-identity.service';
-import { ProfileIdentityDao } from './profile-identity.dao';
+import { ProfileIdentityDao } from '../dao/profile-identity.dao';
+import { RunDao } from '../dao/run.dao';
+import { ProfileIdentityService } from './profile-identity.service';
 
 const env = vi.hoisted(() => ({ stand: false, dir: '/profiles/real' }));
 vi.mock('../../../environments', async (importOriginal) => {
@@ -71,9 +72,11 @@ async function stampOf(id: string): Promise<string | null> {
   return run.profileId;
 }
 
+const service = (): ProfileIdentityService =>
+  new ProfileIdentityService(em, new ProfileIdentityDao(em), new RunDao(em));
+
 /** One daemon boot: a fresh service reads the id the way `main.ts` does. */
-const boot = (): Promise<string> =>
-  new ProfileIdentityService(em, new ProfileIdentityDao(em)).ownId();
+const boot = (): Promise<string> => service().ownId();
 
 describe('ProfileIdentityService on a real profile', () => {
   it('creates the id once and reads the same one back on every later boot', async () => {
@@ -83,15 +86,20 @@ describe('ProfileIdentityService on a real profile', () => {
     expect(await em.fork().count(ProfileIdentity, {})).toBe(1);
   });
 
-  it('stamps the runs already there as its own on the boot that creates the id, and only then', async () => {
+  it('stamps the runs already there as its own on the boot that creates the id', async () => {
     await seedRun('history', null);
 
     const own = await boot();
-    await seedRun('inserted-later', null);
-    await boot();
 
     expect(await stampOf('history')).toBe(own);
-    expect(await stampOf('inserted-later')).toBeNull();
+  });
+
+  it('takes as its own, on a later boot, an unstamped run an older build wrote after the id existed', async () => {
+    const own = await boot();
+    await seedRun('older-build', null);
+
+    expect(await boot()).toBe(own);
+    expect(await stampOf('older-build')).toBe(own);
   });
 
   it('keeps the stamp a copied run arrived with', async () => {
@@ -128,10 +136,12 @@ describe('ProfileIdentityService on a stand (GENIRO_STAND=1)', () => {
     expect(await stampOf('copied-unstamped')).toBeNull();
   });
 
-  it('keeps its id across its own boots in the same folder', async () => {
+  it('keeps its id across its own boots in the same folder, and never takes a run found unstamped later', async () => {
     const own = await boot();
+    await seedRun('inserted-later', null);
 
     expect(await boot()).toBe(own);
+    expect(await stampOf('inserted-later')).toBeNull();
   });
 
   it('takes an id of its own for a database cloned from another folder, so every run in it is foreign', async () => {
@@ -162,53 +172,50 @@ describe('ProfileIdentityService on a stand (GENIRO_STAND=1)', () => {
   });
 });
 
-describe('ProfileIdentityDao', () => {
-  it('stamps the unstamped runs but the ones it is told to leave', async () => {
-    const dao = new ProfileIdentityDao(em);
-    const own = await boot();
-    await seedRun('copied', null);
-    const copied = await dao.unstampedRunIds(em.fork());
-    await seedRun('seeded', null);
-
-    await dao.stampUnstampedRuns(own, copied, em.fork());
-
-    expect(copied).toEqual(['copied']);
-    expect(await stampOf('seeded')).toBe(own);
-    expect(await stampOf('copied')).toBeNull();
-  });
-});
-
 describe('ProfileIdentityService', () => {
   it('refuses to judge a turn before the boot has read the id', () => {
-    const service = new ProfileIdentityService(em, new ProfileIdentityDao(em));
-
-    expect(() => service.assertOwns({ id: 'a', profileId: 'any' })).toThrow(
+    expect(() => service().assertOwns({ id: 'a', profileId: 'any' })).toThrow(
       /before the boot resolved it/,
     );
   });
 
+  it('reads the id again after a read that failed, rather than keeping the failure', async () => {
+    const identities = new ProfileIdentityDao(em);
+    const read = vi
+      .spyOn(identities, 'current')
+      .mockRejectedValueOnce(new Error('SQLITE_BUSY'));
+    const profile = new ProfileIdentityService(em, identities, new RunDao(em));
+
+    await expect(profile.ownId()).rejects.toThrow('SQLITE_BUSY');
+    const own = await profile.ownId();
+
+    expect(own).toBeTruthy();
+    expect(read).toHaveBeenCalledTimes(2);
+    expect(() => profile.assertOwns({ id: 'a', profileId: own })).not.toThrow();
+  });
+
   it('owns only the runs stamped with this profile’s id, in their order', async () => {
     await seedRun('history', null);
-    const service = new ProfileIdentityService(em, new ProfileIdentityDao(em));
-    const own = await service.ownId();
+    const profile = service();
+    const own = await profile.ownId();
     await seedRun('copied', 'another-profile');
     await seedRun('inserted', null);
 
-    expect(await service.ownedIdsOf(['copied', 'history', 'inserted'])).toEqual(
+    expect(await profile.ownedIdsOf(['copied', 'history', 'inserted'])).toEqual(
       ['history'],
     );
     expect(
-      await service.ownedOf([
+      await profile.ownedOf([
         { id: 'a', profileId: own },
         { id: 'b', profileId: 'another-profile' },
         { id: 'c', profileId: null },
       ]),
     ).toEqual([{ id: 'a', profileId: own }]);
     expect(() =>
-      service.assertOwns({ id: 'b', profileId: 'another-profile' }),
+      profile.assertOwns({ id: 'b', profileId: 'another-profile' }),
     ).toThrow(
       expect.objectContaining({ errorCode: 'RUN_FROM_ANOTHER_PROFILE' }),
     );
-    expect(() => service.assertOwns({ id: 'a', profileId: own })).not.toThrow();
+    expect(() => profile.assertOwns({ id: 'a', profileId: own })).not.toThrow();
   });
 });

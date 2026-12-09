@@ -327,6 +327,7 @@ function harness(
       : ({
           ownedIdsOf: async (runIds: readonly string[]) =>
             runIds.filter((runId) => opts.ownRuns!.includes(runId)),
+          owns: async (run: Pick<Run, 'id'>) => opts.ownRuns!.includes(run.id),
         } as unknown as ProfileIdentityService),
   );
   service.onModuleInit();
@@ -450,6 +451,13 @@ describe('ThreadDeliveryService: an idle chat', () => {
     h.chats.awaitsCardAnswer.mockReturnValue(true);
 
     await expect(h.send()).resolves.toMatchObject({ reason: 'question' });
+    expect(h.published).toEqual([]);
+  });
+
+  it('wakes no thread copied from another profile, and keeps the message waiting', async () => {
+    const h = harness({}, { ownRuns: [SENDER] });
+
+    await expect(h.send()).resolves.toMatchObject({ outcome: 'waiting' });
     expect(h.published).toEqual([]);
   });
 

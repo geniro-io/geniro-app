@@ -380,7 +380,14 @@ export class ThreadDeliveryService implements OnModuleInit {
   ): Promise<Routed> {
     const run = await this.runDao.getById(runId, this.em.fork());
     const [first] = messages;
-    if (run === null || run.archivedAt !== null || first === undefined) {
+    // A run copied from another profile takes no turn here: its messages
+    // wait as an archived thread's do.
+    if (
+      run === null ||
+      run.archivedAt !== null ||
+      first === undefined ||
+      (this.profiles !== undefined && !(await this.profiles.owns(run)))
+    ) {
       return { outcome: 'waiting', reason: null };
     }
     const creditors = await this.repliesOnCredit(runId, messages);

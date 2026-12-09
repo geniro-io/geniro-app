@@ -5,6 +5,7 @@ import {
   type OnApplicationBootstrap,
   type OnModuleDestroy,
   type OnModuleInit,
+  Optional,
 } from '@nestjs/common';
 import { ConflictException, NotFoundException } from '@packages/common';
 import type { Subscription } from 'rxjs';
@@ -19,6 +20,7 @@ import { RunDao } from '../../agents/dao/run.dao';
 import { AgentEventBus } from '../../agents/services/agent-events.bus';
 import { ChatService } from '../../agents/services/chat.service';
 import { HostWakeBus } from '../../agents/services/host-wake.bus';
+import { ProfileIdentityService } from '../../agents/services/profile-identity.service';
 import { ProjectDao } from '../../projects/dao/project.dao';
 import type { Project } from '../../projects/entity/project.entity';
 import { taskIdentifier } from '../../projects/utils/project-key';
@@ -99,6 +101,8 @@ export class CommandCenterStartsService
     private readonly taskRuns: TaskRunsService,
     private readonly agents: AgentEventBus,
     private readonly events: CommandCenterEventBus,
+    /** Absent (the positional specs): every run is this profile's. */
+    @Optional() private readonly profiles?: ProfileIdentityService,
   ) {}
 
   private deletions: Subscription | null = null;
@@ -615,7 +619,11 @@ export class CommandCenterStartsService
 
   private async reportOne(task: Task): Promise<void> {
     const managerRunId = task.startRequestedByRunId;
-    if (managerRunId === null || task.runId === null) {
+    if (
+      managerRunId === null ||
+      task.runId === null ||
+      !(await this.ownsManager(managerRunId))
+    ) {
       return;
     }
     const em = this.em.fork();
@@ -636,6 +644,17 @@ export class CommandCenterStartsService
     }
   }
 
+  /**
+   * A manager chat copied from another profile is left as it was copied: its
+   * cards are not tracked and nothing is written into it.
+   */
+  private async ownsManager(managerRunId: string): Promise<boolean> {
+    return (
+      !this.profiles ||
+      (await this.profiles.ownedIdsOf([managerRunId])).length > 0
+    );
+  }
+
   /** Track every Start card still waiting again, and tell what a restart left untold. */
   private async rehydrate(): Promise<void> {
     try {
@@ -646,7 +665,8 @@ export class CommandCenterStartsService
         if (
           managerRunId === null ||
           requestedAt === null ||
-          task.startRequestKind === 'analysis'
+          task.startRequestKind === 'analysis' ||
+          !(await this.ownsManager(managerRunId))
         ) {
           continue;
         }
@@ -696,6 +716,9 @@ export class CommandCenterStartsService
       ]),
     );
     for (const row of await this.threadStarts.listWaiting()) {
+      if (!(await this.ownsManager(row.managerRunId))) {
+        continue;
+      }
       const cardId = threadStartCardId(row.id);
       const closed =
         (
@@ -723,13 +746,16 @@ export class CommandCenterStartsService
       );
     }
     for (const row of await this.threadStarts.listInterrupted()) {
+      if (!(await this.ownsManager(row.managerRunId))) {
+        continue;
+      }
       await this.threadFailed(
         row.id,
         'the app stopped while it was being started',
       );
     }
     for (const row of await this.threadStarts.listUnreported()) {
-      if (row.runId !== null) {
+      if (row.runId !== null && (await this.ownsManager(row.managerRunId))) {
         await this.reportThread({ ...row, runId: row.runId });
       }
     }

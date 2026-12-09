@@ -2,6 +2,7 @@ import { Injectable, Logger, type OnModuleInit } from '@nestjs/common';
 import { ConflictException } from '@packages/common';
 
 import type { MonitorEvent } from '../chat.types';
+import { isInertRunRefusal } from '../utils/inert-run-refusal';
 import {
   holdMonitorMessage,
   type MonitorMessage,
@@ -103,12 +104,8 @@ export class MonitorChatDelivery implements OnModuleInit {
    * every boot reconcile (the deferred cards a wake would otherwise retire,
    * the adapters' stale-state sweep) has run.
    */
-  startDelivering(restoreInterrupted = true): void {
+  startDelivering(): void {
     this.listening = true;
-    if (!restoreInterrupted) {
-      this.held.clear();
-      return;
-    }
     for (const runId of [...this.held.keys()]) {
       void this.release(runId);
     }
@@ -228,13 +225,12 @@ export class MonitorChatDelivery implements OnModuleInit {
         this.putBack(held.owner, sent);
         return;
       }
-      // Archived, or a turn that cannot start (its folder gone, its model
-      // refused): tried again a few times, then its monitors stop.
-      const archived =
-        err instanceof ConflictException && err.errorCode === 'RUN_ARCHIVED';
+      // Archived or copied, or a turn that cannot start (its folder gone, its
+      // model refused): tried again a few times, then its monitors stop.
+      const refusedForGood = isInertRunRefusal(err);
       const failures = (this.failures.get(runId)?.count ?? 0) + 1;
       this.forgetFailures(runId);
-      if (!archived && !opened && failures < MONITOR_SEND_ATTEMPTS) {
+      if (!refusedForGood && !opened && failures < MONITOR_SEND_ATTEMPTS) {
         this.logger.warn(
           `run ${runId} could not deliver monitor output (attempt ${failures} of ${MONITOR_SEND_ATTEMPTS}), trying again: ${err instanceof Error ? err.message : String(err)}`,
         );
@@ -249,7 +245,7 @@ export class MonitorChatDelivery implements OnModuleInit {
       }
       const stopped = this.monitors.list(runId);
       this.monitors.stopRun(runId, 'teardown');
-      if (!archived) {
+      if (!refusedForGood) {
         const reason = err instanceof Error ? err.message : String(err);
         this.logger.error(
           `run ${runId} could not deliver monitor output, stopping its monitors: ${reason}`,

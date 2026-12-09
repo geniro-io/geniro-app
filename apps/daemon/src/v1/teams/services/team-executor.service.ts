@@ -5282,10 +5282,12 @@ export class TeamExecutorService
    * status: it did end.
    */
   private async closeStrayMembers(em: EntityManager): Promise<void> {
-    const runs = await this.runDao.listEndedTeamRuns(
+    const listed = await this.runDao.listEndedTeamRuns(
       await this.nodeStateDao.runIdsWithRunningMembers(em),
       em,
     );
+    // A run copied from another profile is left as it was copied.
+    const runs = this.profiles ? await this.profiles.ownedOf(listed) : listed;
     for (const run of runs) {
       if (this.registry.has(run.id)) {
         continue;

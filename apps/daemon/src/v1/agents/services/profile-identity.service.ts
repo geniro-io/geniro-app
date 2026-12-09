@@ -8,6 +8,7 @@ import { ConflictException, InternalException } from '@packages/common';
 import { environment } from '../../../environments';
 import type { Run } from '../../runs/entity/run.entity';
 import { ProfileIdentityDao } from '../dao/profile-identity.dao';
+import { RunDao } from '../dao/run.dao';
 
 type Stamped = Pick<Run, 'id' | 'profileId'>;
 
@@ -34,6 +35,7 @@ export class ProfileIdentityService {
   constructor(
     private readonly em: EntityManager,
     private readonly dao: ProfileIdentityDao,
+    private readonly runs: RunDao,
   ) {}
 
   /** This profile's id, created on the first call against a new database. */
@@ -52,24 +54,25 @@ export class ProfileIdentityService {
   }
 
   /**
-   * The id this database names, or a new one. A real profile's first boot
-   * stamps every run already there as its own (its history from before
-   * identities), and a moved folder keeps its id. A stand never takes a run
-   * it did not stamp as its own: rows it finds unstamped stay foreign, and a
-   * database created under another folder — a clone of another profile,
-   * identity and all — gets an id of its own, so every run in it is foreign.
+   * The id this database names, or a new one. A real profile stamps every
+   * unstamped run it finds as its own on every boot — its history from before
+   * identities, and threads an older build wrote here since — and keeps its
+   * id when its folder moves. A stand never takes a run it did not stamp as
+   * its own: rows it finds unstamped stay foreign, and a database created
+   * under another folder — a clone of another profile, identity and all —
+   * gets an id of its own, so every run in it is foreign.
    */
   private async resolveId(): Promise<string> {
     const stand = environment.standMode;
     const here = canonicalProfileDir(environment.userDataDir);
     return await this.em.fork().transactional(async (tx) => {
       const current = await this.dao.current(tx);
-      if (current !== null && !(stand && current.profileDir !== here)) {
-        return current.id;
-      }
-      const id = await this.dao.replace(here, tx);
-      if (current === null && !stand) {
-        await this.dao.stampUnstampedRuns(id, [], tx);
+      const id =
+        current !== null && !(stand && current.profileDir !== here)
+          ? current.id
+          : await this.dao.replace(here, tx);
+      if (!stand) {
+        await this.runs.stampUnstamped(id, undefined, tx);
       }
       return id;
     });
@@ -87,7 +90,11 @@ export class ProfileIdentityService {
 
   /** Those of `runIds` this profile started, in their order. */
   async ownedIdsOf(runIds: readonly string[]): Promise<string[]> {
-    return await this.dao.runIdsOf(await this.ownId(), runIds, this.em.fork());
+    return await this.runs.idsStampedBy(
+      await this.ownId(),
+      runIds,
+      this.em.fork(),
+    );
   }
 
   /**

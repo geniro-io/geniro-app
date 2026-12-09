@@ -78,9 +78,10 @@ export const environment = () => {
 
     // stands
     //
-    // Set by `scripts/stand/boot.mjs` on a throwaway profile. Nothing starts
-    // by itself there: no run continues after a stop, the board's autopilot
-    // starts no card, and monitors a previous daemon left are not restored.
+    // Set by `scripts/stand/boot.mjs` on a throwaway profile; a packaged app
+    // never passes it on. Nothing starts by itself there: no run continues
+    // after a stop, the board's autopilot starts no card, no schedule comes
+    // due, and monitors a previous daemon left are not restored.
     standMode: getEnv('GENIRO_STAND', false),
 
     // logging

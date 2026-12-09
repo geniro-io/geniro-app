@@ -19,7 +19,7 @@ export class ProfileIdentity extends TimestampsEntity {
   /**
    * The data folder the id was created under, canonical. A stand whose folder
    * differs is running a database cloned from another profile, identity and
-   * all, and takes an id of its own; null on a row written before it was kept.
+   * all, and takes an id of its own.
    */
   @Property({ type: 'text', nullable: true })
   profileDir: string | null = null;

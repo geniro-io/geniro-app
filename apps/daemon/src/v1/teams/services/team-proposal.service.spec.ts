@@ -26,6 +26,7 @@ import {
   vi,
 } from 'vitest';
 
+import { profileOwning } from '../../agents/__tests__/fake-profile-identity';
 import {
   type DeferredCard,
   type DeferredCardResponder,
@@ -37,6 +38,7 @@ import type { ItemDao } from '../../agents/dao/item.dao';
 import type { RunDao } from '../../agents/dao/run.dao';
 import { ApprovalRegistry } from '../../agents/services/approval-registry';
 import type { ChatService } from '../../agents/services/chat.service';
+import type { ProfileIdentityService } from '../../agents/services/profile-identity.service';
 import type { ProjectDao } from '../../projects/dao/project.dao';
 import type { ProjectInstructionBlock } from '../../projects/projects.types';
 import type { ProjectsService } from '../../projects/services/projects.service';
@@ -252,6 +254,7 @@ describe('TeamProposalService', () => {
   let build: (
     teamCards?: ReturnType<typeof fakeChats>,
     chatTeams?: { carryOutVerdict: Mock },
+    profiles?: ProfileIdentityService,
   ) => TeamProposalService;
   let projectRows: Map<string, FakeProject>;
   let projectsFake: ProjectsService;
@@ -310,7 +313,7 @@ describe('TeamProposalService', () => {
       ],
     ]);
     projectsFake = fakeProjects(projectRows);
-    build = (teamCards, chatTeams) =>
+    build = (teamCards, chatTeams, profiles) =>
       new TeamProposalService(
         store,
         { assertRunnable } as unknown as TeamExecutorService,
@@ -345,6 +348,7 @@ describe('TeamProposalService', () => {
         projectsFake,
         teamCards as unknown as TeamCardsService | undefined,
         chatTeams as unknown as ChatTeamService | undefined,
+        profiles,
       );
     service = build();
   });
@@ -1792,6 +1796,17 @@ describe('TeamProposalService', () => {
       ).resolves.toMatchObject({ status: 'refused', code: 'CARD_NOT_SHOWN' });
       expect(standingCard('run-1')).toBe(first);
       expect(JSON.parse(runs.column.get('run-1')!).requestId).toBe(first);
+    });
+
+    it('puts no card of a run copied from another profile back at boot, and leaves its column as copied', async () => {
+      await service.propose('run-1', { team: TEAM });
+      const copied = runs.column.get('run-1');
+      approvals.sweepDeferred('run-1');
+
+      await build(undefined, undefined, profileOwning('own')).rehydrate();
+
+      expect(approvals.listByRun('run-1')).toEqual([]);
+      expect(runs.column.get('run-1')).toBe(copied);
     });
 
     it('drops, rather than re-arms, a card the transcript already closed', async () => {

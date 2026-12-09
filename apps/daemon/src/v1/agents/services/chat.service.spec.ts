@@ -10858,13 +10858,28 @@ describe('ChatService', () => {
     });
 
     it('refuses a retry of a copied chat before anything is closed', async () => {
-      const { service, runDao } = setup({ profiles: profiles() });
+      const { service, runDao, nodeDao, claude } = setup({
+        profiles: profiles(),
+      });
       const run = await service.createChat({ agentKind: 'claude', cwd: dir });
+      nodeDao.preset('sess-1');
+      await service.sendMessage(run.id, 'the interrupted ask');
+      claude.emit({
+        type: 'turn_complete',
+        usage: null,
+        stopReason: null,
+        finalText: null,
+      });
+      claude.finish();
+      await drain();
+      expect(claude.sessions).toHaveLength(1);
       runDao.runs.get(run.id)!.profileId = null;
 
       await expect(service.retry(run.id)).rejects.toMatchObject({
         errorCode: 'RUN_FROM_ANOTHER_PROFILE',
       });
+      expect(claude.sessions[0]!.closed).toBe(false);
+      expect(claude.start).toHaveBeenCalledTimes(1);
     });
 
     it('leaves a copied running chat as it was at boot, and closes its own', async () => {

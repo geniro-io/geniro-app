@@ -800,12 +800,11 @@ export class Run extends TimestampsEntity {
   restartContinuation: string | null = null;
 
   /**
-   * The profile that started this run (`ProfileIdentity.id`). A run whose
-   * stamp is not this profile's — a row copied in from another profile's
-   * database, or one inserted unstamped after the profile got its identity —
-   * is never continued, woken or given a turn here (`ProfileIdentityService`).
-   * Null only on rows written before the profile had an identity, which the
-   * boot that creates it stamps as its own.
+   * The profile that started this run (`ProfileIdentity.id`); null is not
+   * stamped. A run whose stamp is not this profile's is never continued,
+   * woken or given a turn here (`ProfileIdentityService`). A real profile's
+   * boot stamps every unstamped run as its own; a stand's never does, so an
+   * unstamped row there stays foreign.
    */
   @Property({ type: 'string', nullable: true })
   profileId: string | null = null;

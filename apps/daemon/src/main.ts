@@ -224,9 +224,7 @@ bootstrapper.addExtension(
         // Only now can a woken chat turn be handed geniro's tools, and every
         // boot reconcile it must not race has run — the interrupted-monitor
         // wakes the boot sweep held go out from here.
-        // A stand restores none of them: its database may hold runs copied
-        // from a real profile, and their monitors are that profile's.
-        monitorChats?.startDelivering(!environment.standMode);
+        monitorChats?.startDelivering();
         // On the same terms: an agent still owed the outcome of a share that
         // waited on the user's sign-in is woken again, once per boot.
         hostWakeChats?.startDelivering();
@@ -347,7 +345,7 @@ bootstrapper.addExtension(
         teams: app.get(TeamExecutorService),
         tasks: app.get(TaskSettleService),
         dropChatRestartContinuations: () =>
-          app.get(RunDao).clearChatRestartContinuations(undefined, profileId),
+          app.get(RunDao).clearChatRestartContinuations(profileId),
         holdTeamRestartContinuations: () =>
           app.get(RestartContinuationService).holdTeamContinuations(),
         logError: (message) => new Logger('TaskSettleService').error(message),

@@ -44,6 +44,7 @@ import type {
 } from './daemon-pidfile';
 import { DAEMON_MIGRATION_EXIT_CODE } from './daemon-pidfile';
 import {
+  daemonBaseEnv,
   DaemonMigrationFailedError,
   DaemonSupervisor,
   type DaemonSupervisorOptions,
@@ -1895,5 +1896,14 @@ describe('defaultCheckBusy', () => {
     await expect(defaultCheckBusy(HANDLE)).rejects.toThrow(
       '/v1/workflows/runs answered 404',
     );
+  });
+});
+
+describe('daemonBaseEnv', () => {
+  it('drops the stand switch in a packaged app and passes it on in a dev one', () => {
+    const env = { GENIRO_STAND: '1', PATH: '/usr/bin' };
+
+    expect(daemonBaseEnv(env, true)).toEqual({ PATH: '/usr/bin' });
+    expect(daemonBaseEnv(env, false)).toEqual(env);
   });
 });

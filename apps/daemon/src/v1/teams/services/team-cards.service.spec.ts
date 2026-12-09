@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 
 import { fakeEntityManager } from '../../agents/__tests__/fake-entity-manager';
+import { profileOwning } from '../../agents/__tests__/fake-profile-identity';
 import {
   HOST_PLUGIN_TOOL,
   HOST_PROJECT_INSTRUCTIONS_TOOL,
@@ -23,6 +24,7 @@ import { ChatArtifactsService } from '../../agents/services/chat-artifacts.servi
 import type { ItemCallIndexService } from '../../agents/services/item-call-index.service';
 import type { ItemSeqAllocator } from '../../agents/services/item-seq.allocator';
 import type { PluginProposalBroker } from '../../agents/services/plugin-proposal.broker';
+import type { ProfileIdentityService } from '../../agents/services/profile-identity.service';
 import type { ProjectInstructionsChangeService } from '../../agents/services/project-instructions-change.service';
 import { QuestionAttachmentsService } from '../../agents/services/question-attachments.service';
 import type { ResourceCardService } from '../../agents/services/resource-card.service';
@@ -84,6 +86,7 @@ function harness(
     change: HostProjectInstructions,
   ) => Promise<HostProjectInstructionsOutcome> = () =>
     Promise.resolve({ status: 'saved', instructionsRevision: 3 }),
+  profiles?: ProfileIdentityService,
 ) {
   const runs = new Map<string, FakeRun>([
     [
@@ -218,6 +221,7 @@ function harness(
     { write: writePlugin } as unknown as PluginProposalBroker,
     questionAttachments,
     { write: writeResource } as unknown as ResourceCardService,
+    profiles,
   );
   const rowsOf = (kind: string) => rows.filter((row) => row.kind === kind);
   return {
@@ -366,6 +370,24 @@ describe('TeamCardsService', () => {
     await settle(wakeLead);
 
     expect(writeChange).toHaveBeenCalledWith(RUN, CHANGE);
+  });
+
+  it('puts no card of a run copied from another profile back at boot, and leaves its column as copied', async () => {
+    const { service, runs, approvals } = harness(
+      undefined,
+      profileOwning('own'),
+    );
+    const card = serializeTeamProjectCard({
+      kind: 'project',
+      requestId: 'card-1',
+      change: CHANGE,
+    });
+    runs.get(RUN)!.pendingTeamProjectCard = card;
+
+    await service.rehydrate();
+
+    expect(approvals.resolve(RUN, 'card-1', true)).toBe(false);
+    expect(runs.get(RUN)!.pendingTeamProjectCard).toBe(card);
   });
 
   it('forgets at boot a card the transcript already closed, and closes one whose change no longer reads', async () => {

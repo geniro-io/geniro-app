@@ -1,6 +1,7 @@
 import { ConflictException, NotFoundException } from '@packages/common';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { profileOwning } from '../../agents/__tests__/fake-profile-identity';
 import {
   HOST_START_THREAD_TOOL,
   type StartThreadAnswer,
@@ -479,6 +480,51 @@ describe('CommandCenterStartsService', () => {
       const after = await taskOf(task.id);
       expect(after.startRequestedAt).toBeNull();
       expect(after.startRequestedByRunId).toBeNull();
+    });
+  });
+
+  describe('a manager chat copied from another profile', () => {
+    it('tracks none of its Start cards at boot and writes nothing about them', async () => {
+      const owning = new CommandCenterStartsService(
+        db.em,
+        new RunDao(db.em),
+        new ItemDao(db.em),
+        {
+          raiseOwnedCard,
+          deliverOwnedCardVerdict,
+          trackOwnedCard,
+        } as unknown as ChatService,
+        { publish: wakePublish } as unknown as HostWakeBus,
+        { listAll } as unknown as ProjectDao,
+        taskDao,
+        { create: createTask, announceInPlace } as unknown as TasksService,
+        taskEvents,
+        { addToRoster, rosterThreads } as unknown as CommandCenterChatService,
+        new CommandCenterThreadStartDao(db.em),
+        { startProjectRun } as unknown as TaskRunsService,
+        agentEvents,
+        { publishChanged } as unknown as CommandCenterEventBus,
+        profileOwning('own', new RunDao(db.em)),
+      );
+      const requestedAt = new Date(1_700_000_000_000);
+      const answered = await seedTask({
+        startRequestedAt: requestedAt,
+        startRequestedByRunId: MANAGER,
+      });
+      await db.seedItem(MANAGER, 1, new Date(), 'approval_verdict', {
+        id: `command-center-start:${answered.id}:${requestedAt.getTime()}`,
+      });
+      const waiting = await seedTask({
+        startRequestedAt: requestedAt,
+        startRequestedByRunId: MANAGER,
+      });
+
+      await (owning as unknown as { rehydrate(): Promise<void> }).rehydrate();
+
+      expect(trackOwnedCard).not.toHaveBeenCalled();
+      expect(announcedIds()).toEqual([]);
+      expect((await taskOf(answered.id)).startRequestedByRunId).toBe(MANAGER);
+      expect((await taskOf(waiting.id)).startRequestedByRunId).toBe(MANAGER);
     });
   });
 

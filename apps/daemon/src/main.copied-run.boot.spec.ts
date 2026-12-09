@@ -55,6 +55,7 @@ interface ProfileDb {
     status: string;
     profile_id: string | null;
     restart_continuation: string | null;
+    reset_wakes: string | null;
     cwd: string | null;
   };
   items: { run_id: string; seq: number; kind: string; payload: string };
@@ -233,6 +234,21 @@ async function sendTeamMessage(
   return res.status;
 }
 
+/** The calls whose armed usage-limit continue the press called off. */
+async function cancelResetWakes(
+  info: DaemonInfo,
+  runId: string,
+): Promise<unknown> {
+  const res = await fetch(
+    `http://${info.host}:${info.port}/v1/teams/runs/${runId}/reset-wakes/cancel`,
+    {
+      method: 'POST',
+      headers: { authorization: `Bearer ${info.token}` },
+    },
+  );
+  return await res.json();
+}
+
 const foldersStarted = (marker: string): string[] =>
   existsSync(marker)
     ? readFileSync(marker, 'utf8').split('\n').filter(Boolean)
@@ -311,6 +327,49 @@ describe('a stand daemon (GENIRO_STAND=1)', () => {
       expect(await continuedRows(userData)).toEqual([]);
       expect(foldersStarted(profile.marker)).toEqual([]);
       expect(await copiedRow(userData)).toEqual(before);
+    },
+    BOOT_TIMEOUT_MS + 60_000,
+  );
+});
+
+describe('a stand daemon’s own runs', () => {
+  it(
+    'arms no usage-limit wake its own team run holds',
+    async () => {
+      const userData = mkdtempSync(join(tmpdir(), 'geniro-stand-wake-'));
+      dirs.push(userData);
+      const work = join(userData, 'work');
+      mkdirSync(work);
+      seedProfile(userData, [], work);
+      const now = Date.now();
+      await withDb(userData, (db) =>
+        db
+          .updateTable('runs')
+          .set({
+            status: 'completed',
+            reset_wakes: JSON.stringify([
+              {
+                instant: now,
+                continuesAt: now + 3_600_000,
+                resetsAt: '6:10pm (UTC)',
+                owners: [
+                  {
+                    owner: 'planner',
+                    calls: [{ callId: 'call-3', callee: 'Reviewer' }],
+                  },
+                ],
+              },
+            ]),
+          })
+          .where('id', '=', COPIED_TEAM_RUN)
+          .execute(),
+      );
+      let info: DaemonInfo;
+      ({ child, info } = await bootDaemon(userData, { GENIRO_STAND: '1' }));
+
+      expect(await cancelResetWakes(info, COPIED_TEAM_RUN)).toEqual({
+        cancelledCallIds: [],
+      });
     },
     BOOT_TIMEOUT_MS + 60_000,
   );

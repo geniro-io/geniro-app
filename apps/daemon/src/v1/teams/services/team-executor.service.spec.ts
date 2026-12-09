@@ -5191,6 +5191,25 @@ describe('TeamExecutorService', () => {
       expect(itemDao.items.filter((i) => i.runId === copied.id)).toEqual([]);
     });
 
+    it('settles no member of an ended copied run at boot, writing nothing into it', async () => {
+      const { service, runDao, nodeDao, itemDao } = setup(undefined, {
+        profiles: profiles(),
+      });
+      const copied = await runDao.create({
+        teamId: 'hoae',
+        status: 'completed',
+        cwd: dir,
+        profileId: 'another-profile',
+      });
+      await nodeDao.createPending(copied.id, 'middle');
+      await nodeDao.setStatus(copied.id, 'middle', { status: 'running' });
+
+      await service.reconcileOrphanedRuns('unknown');
+
+      expect(nodeDao.row(copied.id, 'middle')?.status).toBe('running');
+      expect(itemDao.items.filter((i) => i.runId === copied.id)).toEqual([]);
+    });
+
     it('holds its own run for the user’s choice after a quit when the stand switch turns continuation off', async () => {
       const { service, runDao, nodeDao, itemDao } = setup(undefined, {
         profiles: profiles(),
@@ -6082,8 +6101,11 @@ describe('TeamExecutorService — a usage-limit continue a restart carried over'
   });
 
   /** A run walked to completion — the state a waiting team is in. */
-  async function settledRun(shape: Team = TEAM) {
-    const harness = setup();
+  async function settledRun(
+    shape: Team = TEAM,
+    options?: Parameters<typeof setup>[1],
+  ) {
+    const harness = setup(undefined, options);
     const run = await harness.service.startRun({
       slug: shape.name,
       team: shape,
@@ -6182,6 +6204,23 @@ describe('TeamExecutorService — a usage-limit continue a restart carried over'
 
     expect(claude.starts[walked]!.input.prompt).toContain('thread: "call-3"');
     expect(callBroker.cancelResetWakes(run.id)).toEqual([]);
+  });
+
+  it('arms no promise of a run copied from another profile, and leaves its row as copied', async () => {
+    const { service, callBroker, claude, runDao, run, walked } =
+      await settledRun(TEAM, { profiles: profileOwning('own-profile') });
+    const row = runDao.runs.get(run.id)!;
+    const copiedWakes = JSON.stringify([promised('a')]);
+    row.profileId = 'another-profile';
+    row.resetWakes = copiedWakes;
+
+    await service.rehydrateResetWakes();
+    await elapse();
+    await drain();
+
+    expect(claude.starts).toHaveLength(walked);
+    expect(callBroker.cancelResetWakes(run.id)).toEqual([]);
+    expect(runDao.runs.get(run.id)?.resetWakes).toBe(copiedWakes);
   });
 
   it('writes off, rather than arms, the promise of a run that was archived', async () => {

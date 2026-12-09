@@ -6,9 +6,11 @@ import { MikroORM } from '@mikro-orm/sqlite';
 import { environment } from '../environments';
 import { consumeStopCause } from '../utils/stop-cause';
 import { ProfileIdentityDao } from '../v1/agents/dao/profile-identity.dao';
+import { RunDao } from '../v1/agents/dao/run.dao';
 import { ProfileIdentityService } from '../v1/agents/services/profile-identity.service';
 import config from './mikro-orm.config';
 import { DatabaseSeeder } from './seeders/database.seeder';
+import { seedAsOwnRuns } from './seeders/seed-ownership';
 
 /**
  * Run the seeders — an ENTRY POINT of its own, launched the way `main.ts` is.
@@ -56,14 +58,15 @@ async function seed(): Promise<void> {
     await orm.schema.update({ safe: true });
     // The fixtures are this profile's own runs, stamped as the daemon stamps
     // the runs it starts; a run already unstamped here (copied in) is not.
-    const identity = new ProfileIdentityDao(orm.em.fork());
+    const runs = new RunDao(orm.em.fork());
     const profileId = await new ProfileIdentityService(
       orm.em,
-      identity,
+      new ProfileIdentityDao(orm.em.fork()),
+      runs,
     ).ownId();
-    const copied = await identity.unstampedRunIds();
-    await orm.seeder.seed(DatabaseSeeder);
-    await identity.stampUnstampedRuns(profileId, copied);
+    await seedAsOwnRuns(runs, profileId, async () => {
+      await orm.seeder.seed(DatabaseSeeder);
+    });
     consumeStopCause(environment.userDataDir);
 
     console.log(`seeded ${orm.config.get('dbName')}`);

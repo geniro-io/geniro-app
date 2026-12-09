@@ -1400,8 +1400,8 @@ export class RunDao extends BaseDao<Run> {
    * `profileId` started when one is named, so a copied chat keeps its record.
    */
   async clearChatRestartContinuations(
-    txEm?: EntityManager,
     profileId?: string,
+    txEm?: EntityManager,
   ): Promise<void> {
     await this.getRepo(txEm).nativeUpdate(
       {
@@ -1410,6 +1410,55 @@ export class RunDao extends BaseDao<Run> {
         ...(profileId === undefined ? {} : { profileId }),
       },
       { restartContinuation: null },
+    );
+  }
+
+  /** Those of `runIds` stamped as `profileId`'s, in their order. */
+  async idsStampedBy(
+    profileId: string,
+    runIds: readonly string[],
+    txEm?: EntityManager,
+  ): Promise<string[]> {
+    if (runIds.length === 0) {
+      return [];
+    }
+    const rows = await (txEm ?? this.em).find(
+      Run,
+      { id: { $in: [...runIds] }, profileId },
+      { fields: ['id'], disableIdentityMap: true },
+    );
+    const owned = new Set(rows.map((row) => row.id));
+    return runIds.filter((id) => owned.has(id));
+  }
+
+  /** Ids of the runs carrying no profile stamp. */
+  async unstampedIds(txEm?: EntityManager): Promise<string[]> {
+    const rows = await (txEm ?? this.em).find(
+      Run,
+      { profileId: null },
+      { fields: ['id'], disableIdentityMap: true },
+    );
+    return rows.map((row) => row.id);
+  }
+
+  /**
+   * Stamp the unstamped runs as `profileId`'s — every one, or only those of
+   * `only`. A bare `nativeUpdate`, so no run's `updatedAt` moves.
+   */
+  async stampUnstamped(
+    profileId: string,
+    only?: readonly string[],
+    txEm?: EntityManager,
+  ): Promise<void> {
+    if (only !== undefined && only.length === 0) {
+      return;
+    }
+    await (txEm ?? this.em).nativeUpdate(
+      Run,
+      only === undefined
+        ? { profileId: null }
+        : { profileId: null, id: { $in: [...only] } },
+      { profileId },
     );
   }
 

@@ -189,7 +189,7 @@ describe('cacheHitRate', () => {
 
   it('counts cache writes in the prompt, so a session that rewrites its cache is not read as near 100%', () => {
     // 125.4e9 read, 1.96e9 written, 0.86e6 uncached: 98.46%, printed as 98%.
-    // Without the write in the denominator this is 99.9985%, printed as 100%.
+    // Without the write in the denominator this is 99.9993%, printed as 99.9%.
     const rate = cacheHitRate(125.4e9, 1.96e9, 0.86e6);
     expect(rate).toBeCloseTo(98.46, 2);
     expect(formatPercent(rate as number)).toBe('98%');

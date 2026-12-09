@@ -36,6 +36,7 @@ import {
   formatPercent,
   formatUsdAxis,
   NOT_MEASURED,
+  NOT_MEASURED_TITLE,
 } from '../stats/stats-format';
 import {
   costEstimateTitle,
@@ -1187,7 +1188,11 @@ function FoldTable({
                       row.cacheShare < 50 &&
                       'text-warning',
                   )}
-                  title={CACHE_HIT_RATE_TITLE}>
+                  title={
+                    row.cacheShare === null
+                      ? NOT_MEASURED_TITLE
+                      : CACHE_HIT_RATE_TITLE
+                  }>
                   {row.cacheShare === null
                     ? NOT_MEASURED
                     : formatPercent(row.cacheShare)}
@@ -1558,7 +1563,13 @@ function TopTurns({
                 </td>
                 <td
                   className="h-9 px-3 text-right tabular-nums text-muted-foreground"
-                  title={CACHE_HIT_RATE_TITLE}>
+                  title={
+                    turn.cacheReadTokens === null
+                      ? NOT_MEASURED_TITLE
+                      : share === null
+                        ? undefined
+                        : CACHE_HIT_RATE_TITLE
+                  }>
                   {turn.cacheReadTokens === null
                     ? NOT_MEASURED
                     : share === null

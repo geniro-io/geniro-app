@@ -19,6 +19,7 @@ import {
   toolsCaption,
   toolsTitle,
   topTurns,
+  turnCacheShare,
   turnContextFill,
   turnTitle,
 } from './run-waterfall-geometry';
@@ -382,6 +383,21 @@ describe('answersCall', () => {
     expect(data.turns.filter((turn) => answers(call, turn))).toEqual([
       data.turns[0],
     ]);
+  });
+});
+
+describe('turnCacheShare', () => {
+  it('counts a turn’s cache writes in its prompt, so a rewritten cache is not read as all reads', () => {
+    // 600 read, 300 written, 100 uncached: 600 of a 1,000-token prompt.
+    expect(
+      turnCacheShare(
+        turn({
+          cacheReadTokens: 600,
+          cacheCreationTokens: 300,
+          inputTokens: 100,
+        }),
+      ),
+    ).toBe(60);
   });
 });
 

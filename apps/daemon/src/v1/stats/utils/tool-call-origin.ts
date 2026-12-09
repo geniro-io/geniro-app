@@ -1,3 +1,4 @@
+import type { AgentAdapter } from '../../agents/adapters/agent-adapter';
 import type { AgentAdapterRegistry } from '../../agents/services/agent-adapter.registry';
 import { isScriptRowId } from '../../agents/utils/script-row-id';
 import type { ScriptOrigin, UsageOrigin } from '../stats.types';
@@ -20,7 +21,8 @@ export function toolCallOrigin(
   if (isScriptRowId(callId)) {
     return 'script';
   }
-  const adapter = [...adapters.all()].find(([kind]) => kind === agentKind)?.[1];
+  const byKind: ReadonlyMap<string, AgentAdapter> = adapters.all();
+  const adapter = agentKind === null ? undefined : byKind.get(agentKind);
   return adapter?.isCodeModeCall(callId) === true ? 'cliScript' : 'direct';
 }
 

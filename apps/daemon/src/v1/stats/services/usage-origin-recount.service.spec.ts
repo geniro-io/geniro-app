@@ -93,6 +93,9 @@ describe('UsageOriginRecountService (through the ledger harness)', () => {
       direct: { calls: 0, errors: 0, timedCalls: 0 },
       script: { calls: 2, errors: 0, timedCalls: 2 },
     });
+    expect(
+      (await db.em.fork().find(ToolCallEvent, {})).map((row) => row.origin),
+    ).toEqual(['script', 'script', 'script']);
     expect(db.recount.done).toBe(true);
   });
 

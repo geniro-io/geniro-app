@@ -141,9 +141,18 @@ describe('ScriptTurnsGroup', () => {
       ]),
     );
     await render();
-    const measured =
-      (container.textContent ?? '').split(NOT_MEASURED).length - 1;
-    expect(measured).toBeGreaterThanOrEqual(2);
+    const headers = [
+      ...container.querySelectorAll('th, [role="columnheader"]'),
+    ].map((cell) => cell.textContent ?? '');
+    const row = container.querySelector('tbody tr, tbody [role="row"]');
+    const cells = [...(row?.querySelectorAll('td, [role="cell"]') ?? [])].map(
+      (cell) => cell.textContent ?? '',
+    );
+    const cellUnder = (header: string): string | undefined =>
+      cells[headers.findIndex((text) => text.includes(header))];
+    expect(cellUnder('Model calls / turn')).toBe(NOT_MEASURED);
+    expect(cellUnder('Actions / call')).toBe(NOT_MEASURED);
+    expect(cellUnder('Tokens / turn')).toBe(formatCount(1200));
   });
 
   it('asks again with the new days when the window changes', async () => {

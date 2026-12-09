@@ -1,6 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import type { ScriptTurnsWire } from '../../agents/chat.types';
 import { Run } from '../../runs/entity/run.entity';
 import { metricLedgerDb } from '../__tests__/metric-ledger-db';
 import {
@@ -331,19 +330,13 @@ describe('StatsController — tool usage', () => {
     ).toBe(false);
   });
 
-  it('answers turns with and without scripts over the days asked for', async () => {
-    const answer = { days: 7, groups: [] } as unknown as ScriptTurnsWire;
-    const read = vi.fn(async () => answer);
-    const route = new StatsController(
-      {} as StatsService,
-      {} as TeamVersionsService,
-      {} as TeamStatsService,
-      {} as ToolUsageService,
-      {} as ToolCallLogRetentionService,
-      { read } as unknown as ScriptTurnsService,
-    );
+  it('answers turns with and without scripts over the days asked for, none counted before the tool log starts', async () => {
+    const answer = await route.readScriptTurns({ days: 7 });
 
-    await expect(route.readScriptTurns({ days: 7 })).resolves.toBe(answer);
-    expect(read).toHaveBeenCalledWith(7);
+    expect(answer).toMatchObject({ days: 7, groups: [], minComparedTurns: 20 });
+    expect(Date.parse(answer.to) - Date.parse(answer.from)).toBe(
+      7 * 86_400_000,
+    );
+    expect(answer.coveredFrom).toBe(answer.to);
   });
 });

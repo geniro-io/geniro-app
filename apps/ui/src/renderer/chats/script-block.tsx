@@ -15,6 +15,7 @@ import { Fragment, useContext } from 'react';
 
 import { ShowAllButton } from '../components/show-all';
 import { CodeBlock } from '../components/ui/code-block';
+import { ROW_TEXT_PRESS_CLASS } from '../components/ui/row';
 import { Spinner } from '../components/ui/spinner';
 import { Tag } from '../components/ui/tag';
 import { cn } from '../components/ui/utils';
@@ -330,7 +331,10 @@ function ScriptLinkRow({
           data-slot="script-link"
           disabled={jump === null}
           onClick={() => jump?.(link.seq)}
-          className="min-w-0 truncate text-left text-foreground underline-offset-2 transition-colors is-hover:underline focus-outline disabled:no-underline">
+          className={cn(
+            ROW_TEXT_PRESS_CLASS,
+            '[font:inherit] text-foreground underline-offset-2 transition-colors is-hover:underline focus-outline disabled:no-underline',
+          )}>
           {words}
         </button>
       }

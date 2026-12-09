@@ -2,6 +2,8 @@ import { NotebookPen } from 'lucide-react';
 import { createContext, useContext } from 'react';
 
 import { EventRow } from '../components/transcript-card';
+import { ROW_TEXT_PRESS_CLASS } from '../components/ui/row';
+import { cn } from '../components/ui/utils';
 import type { TeamNotePayload } from './team-note-payload';
 
 /**
@@ -74,7 +76,10 @@ export function TeamNoteRow({
           type="button"
           onClick={() => openNote(seq)}
           aria-label={`${note.kind} team note${author === null ? '' : ` by ${author}`} — open it in notes`}
-          className="min-w-0 truncate text-left hover:text-foreground focus-outline">
+          className={cn(
+            ROW_TEXT_PRESS_CLASS,
+            'hover:text-foreground focus-outline',
+          )}>
           {words}
         </button>
       )}

@@ -14,6 +14,7 @@ import {
   CACHE_HIT_RATE_TITLE,
   NOT_MEASURED,
   NOT_MEASURED_TITLE,
+  NOT_MEASURED_TURN_TITLE,
 } from '../stats/stats-format';
 import { AgentsApiContext } from './agents-api-context';
 import { RunWaterfallDialog } from './run-waterfall-dialog';
@@ -412,7 +413,7 @@ describe('RunWaterfallDialog', () => {
     expect(topCells[1]?.textContent).not.toContain('%');
     expect(topCells[1]?.hasAttribute('title')).toBe(false);
     expect(topCells[2]?.textContent).toBe(NOT_MEASURED);
-    expect(topCells[2]?.getAttribute('title')).toBe(NOT_MEASURED_TITLE);
+    expect(topCells[2]?.getAttribute('title')).toBe(NOT_MEASURED_TURN_TITLE);
 
     press(buttonNamed(view, 'By model'));
     const foldRows = [

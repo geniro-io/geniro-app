@@ -37,6 +37,7 @@ import {
   formatUsdAxis,
   NOT_MEASURED,
   NOT_MEASURED_TITLE,
+  NOT_MEASURED_TURN_TITLE,
 } from '../stats/stats-format';
 import {
   costEstimateTitle,
@@ -1565,7 +1566,7 @@ function TopTurns({
                   className="h-9 px-3 text-right tabular-nums text-muted-foreground"
                   title={
                     turn.cacheReadTokens === null
-                      ? NOT_MEASURED_TITLE
+                      ? NOT_MEASURED_TURN_TITLE
                       : share === null
                         ? undefined
                         : CACHE_HIT_RATE_TITLE

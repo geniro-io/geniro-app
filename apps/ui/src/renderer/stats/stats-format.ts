@@ -12,6 +12,9 @@ export const NOT_MEASURED = '—';
 export const NOT_MEASURED_TITLE =
   'No agent in this period reported this figure — it was not measured, which is not the same as zero.';
 
+export const NOT_MEASURED_TURN_TITLE =
+  'This turn did not report this figure — it was not measured, which is not the same as zero.';
+
 /** The short axis label: `Aug 10`. */
 const DAY_LABEL_OPTIONS: Intl.DateTimeFormatOptions = {
   month: 'short',

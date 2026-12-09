@@ -8302,6 +8302,65 @@ describe('TeamExecutorService — agent calls', () => {
     await drain();
   });
 
+  it('stamps a member’s show_artifact row with the origin its page is published with', async () => {
+    const { service, callBroker, artifacts, itemDao } = setup();
+    const run = await service.startRun({
+      slug: 'c',
+      team: CALL_WF,
+      cwd: dir,
+      prompt: 'go',
+    });
+    await drain();
+    void callBroker.callAgent(run.id, 'orch', {
+      title: 'why',
+      agent: 'helper',
+      message: 'plan it',
+    });
+    await drain();
+
+    await artifacts.publish(
+      run.id,
+      'helper',
+      { title: 'Plan', html: '<!doctype html><title>Plan</title><p>hi</p>' },
+      callerKey('helper', 'call-1'),
+      { scriptCallId: 'x1#12' },
+    );
+
+    const rows = itemDao.items.filter((item) => item.kind === 'show_artifact');
+    expect(rows).toHaveLength(1);
+    expect(JSON.parse(rows[0]!.payload)).toMatchObject({
+      scriptCallId: 'x1#12',
+    });
+  });
+
+  it('writes no scriptCallId on a show_artifact row published outside any script', async () => {
+    const { service, callBroker, artifacts, itemDao } = setup();
+    const run = await service.startRun({
+      slug: 'c',
+      team: CALL_WF,
+      cwd: dir,
+      prompt: 'go',
+    });
+    await drain();
+    void callBroker.callAgent(run.id, 'orch', {
+      title: 'why',
+      agent: 'helper',
+      message: 'plan it',
+    });
+    await drain();
+
+    await artifacts.publish(
+      run.id,
+      'helper',
+      { title: 'Plan', html: '<!doctype html><title>Plan</title><p>hi</p>' },
+      callerKey('helper', 'call-1'),
+    );
+
+    const rows = itemDao.items.filter((item) => item.kind === 'show_artifact');
+    expect(rows).toHaveLength(1);
+    expect(JSON.parse(rows[0]!.payload)).not.toHaveProperty('scriptCallId');
+  });
+
   it('names no page to a caller when its transcript row could not be written', async () => {
     const { service, claude, callBroker, artifacts, itemDao } = setup();
     const run = await service.startRun({
@@ -8610,6 +8669,68 @@ describe('TeamExecutorService — agent calls', () => {
 
     expect(actions.canPublish(run.id, 'helper')).toBe(false);
     expect(actions.canPublish(run.id, 'orch')).toBe(false);
+  });
+
+  it('stamps a member’s show_ui row with the origin its draw is given', async () => {
+    const { service, callBroker, surfaceSinks, itemDao } = setup();
+    const run = await service.startRun({
+      slug: 'c',
+      team: CALL_WF,
+      cwd: dir,
+      prompt: 'go',
+    });
+    await drain();
+    void callBroker.callAgent(run.id, 'orch', {
+      title: 'why',
+      agent: 'helper',
+      message: 'draw it',
+    });
+    await drain();
+
+    await surfaceSinks.draw(
+      run.id,
+      'helper',
+      { title: 'T', messages: [] },
+      callerKey('helper', 'call-1'),
+      new AbortController().signal,
+      { scriptCallId: 'x1#10' },
+    );
+
+    const rows = itemDao.items.filter((item) => item.kind === 'show_ui');
+    expect(rows).toHaveLength(1);
+    expect(JSON.parse(rows[0]!.payload)).toMatchObject({
+      surfaceId: 's1',
+      scriptCallId: 'x1#10',
+    });
+  });
+
+  it('writes no scriptCallId on a show_ui row drawn outside any script', async () => {
+    const { service, callBroker, surfaceSinks, itemDao } = setup();
+    const run = await service.startRun({
+      slug: 'c',
+      team: CALL_WF,
+      cwd: dir,
+      prompt: 'go',
+    });
+    await drain();
+    void callBroker.callAgent(run.id, 'orch', {
+      title: 'why',
+      agent: 'helper',
+      message: 'draw it',
+    });
+    await drain();
+
+    await surfaceSinks.draw(
+      run.id,
+      'helper',
+      { title: 'T', messages: [] },
+      callerKey('helper', 'call-1'),
+      new AbortController().signal,
+    );
+
+    const rows = itemDao.items.filter((item) => item.kind === 'show_ui');
+    expect(rows).toHaveLength(1);
+    expect(JSON.parse(rows[0]!.payload)).not.toHaveProperty('scriptCallId');
   });
 
   it('files a member’s show_ui row under the call its conversation answers', async () => {
@@ -25841,6 +25962,50 @@ describe("TeamExecutorService — geniro's own question tool", () => {
       completeTurn(caller, 'done');
       await drain();
     });
+  });
+
+  it('stamps the card a member’s question raises with the origin its call gives', async () => {
+    const { service, cursor, userQuestions, itemDao } = questionSetup();
+    cursor.holdsQuestionCallsOpen = true;
+    const run = await service.startRun({
+      slug: 'q',
+      team: teamOf([member('a', { agent: 'cursor-agent' })], { name: 'q' }),
+      cwd: dir,
+      prompt: 'go',
+    });
+    await drain();
+
+    void userQuestions.ask(run.id, 'a', QUESTIONS, null, undefined, [], {
+      scriptCallId: 'x1#11',
+    });
+    await drain();
+
+    const row = itemDao.items.find((i) => i.kind === 'approval_request');
+    expect(JSON.parse(row!.payload)).toMatchObject({
+      toolName: HOST_QUESTION_TOOL,
+      scriptCallId: 'x1#11',
+    });
+  });
+
+  it('writes no scriptCallId on a member’s question card asked outside any script', async () => {
+    const { service, cursor, userQuestions, itemDao } = questionSetup();
+    cursor.holdsQuestionCallsOpen = true;
+    const run = await service.startRun({
+      slug: 'q',
+      team: teamOf([member('a', { agent: 'cursor-agent' })], { name: 'q' }),
+      cwd: dir,
+      prompt: 'go',
+    });
+    await drain();
+
+    void userQuestions.ask(run.id, 'a', QUESTIONS, null);
+    await drain();
+
+    const row = itemDao.items.find((i) => i.kind === 'approval_request');
+    expect(JSON.parse(row!.payload)).toMatchObject({
+      toolName: HOST_QUESTION_TOOL,
+    });
+    expect(JSON.parse(row!.payload)).not.toHaveProperty('scriptCallId');
   });
 
   it('on a CLI that holds the call open, raises one card in the member’s flow and answers the call with the user’s words', async () => {

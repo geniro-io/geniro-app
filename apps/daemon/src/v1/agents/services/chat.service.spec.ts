@@ -2994,6 +2994,184 @@ describe('ChatService', () => {
       },
     );
 
+    const CARD_ORIGIN_DRAWS: {
+      kind: string;
+      draw: (
+        h: ReturnType<typeof setup>,
+        runId: string,
+        origin?: { scriptCallId: string },
+      ) => Promise<unknown>;
+    }[] = [
+      {
+        kind: 'show_chart',
+        draw: (h, runId, origin) =>
+          h.charts.draw(
+            runId,
+            SINGLE_AGENT_NODE,
+            {
+              title: 'Test suite duration',
+              kind: 'line',
+              labels: ['a1b2'],
+              series: [{ name: 'unit', values: [12.1] }],
+            },
+            origin,
+          ),
+      },
+      {
+        kind: 'show_metrics',
+        draw: (h, runId, origin) =>
+          h.metrics.draw(
+            runId,
+            SINGLE_AGENT_NODE,
+            {
+              title: 'After the caching change',
+              metrics: [{ label: 'Coverage', value: '82%' }],
+            },
+            origin,
+          ),
+      },
+      {
+        kind: 'show_comparison',
+        draw: (h, runId, origin) =>
+          h.comparisons.draw(
+            runId,
+            SINGLE_AGENT_NODE,
+            {
+              title: 'Local store for the daemon',
+              options: [{ name: 'SQLite' }, { name: 'Postgres' }],
+              criteria: [
+                {
+                  label: 'Setup cost',
+                  cells: [{ value: 'none' }, { value: 'a server' }],
+                },
+              ],
+            },
+            origin,
+          ),
+      },
+      {
+        kind: 'show_gallery',
+        draw: (h, runId, origin) =>
+          h.galleries.draw(
+            runId,
+            SINGLE_AGENT_NODE,
+            {
+              title: 'Before and after',
+              images: [{ path: 'a.png' }],
+            },
+            origin,
+          ),
+      },
+    ];
+
+    const originRowsOf = (itemDao: FakeItemDao, runId: string, kind: string) =>
+      itemDao.items
+        .filter((item) => item.runId === runId && item.kind === kind)
+        .map(
+          (item) => JSON.parse(String(item.payload)) as Record<string, unknown>,
+        );
+
+    it.each(CARD_ORIGIN_DRAWS)(
+      'stamps the $kind row with the origin its call gives, after its turn ended',
+      async ({ kind, draw }) => {
+        const harness = setup();
+        const { service, claude, itemDao } = harness;
+        const run = await service.createChat({ agentKind: 'claude', cwd: dir });
+        await service.sendMessage(run.id, 'hello');
+        await settle(claude);
+
+        await draw(harness, run.id, { scriptCallId: 'x1#6' });
+
+        expect(originRowsOf(itemDao, run.id, kind)).toEqual([
+          expect.objectContaining({ scriptCallId: 'x1#6' }),
+        ]);
+      },
+    );
+
+    it.each(CARD_ORIGIN_DRAWS)(
+      'writes the $kind row with no scriptCallId when its call gives no origin',
+      async ({ kind, draw }) => {
+        const harness = setup();
+        const { service, claude, itemDao } = harness;
+        const run = await service.createChat({ agentKind: 'claude', cwd: dir });
+        await service.sendMessage(run.id, 'hello');
+        await settle(claude);
+
+        await draw(harness, run.id);
+
+        const rows = originRowsOf(itemDao, run.id, kind);
+        expect(rows).toHaveLength(1);
+        expect(rows[0]).not.toHaveProperty('scriptCallId');
+      },
+    );
+
+    it('stamps the show_artifact row with the origin its page is published with', async () => {
+      const { service, claude, artifacts, itemDao } = setup();
+      const run = await service.createChat({ agentKind: 'claude', cwd: dir });
+      await service.sendMessage(run.id, 'hello');
+      await settle(claude);
+
+      await expect(
+        artifacts.publish(
+          run.id,
+          SINGLE_AGENT_NODE,
+          { title: 'Plan', html: '<p>x' },
+          SINGLE_AGENT_NODE,
+          { scriptCallId: 'x1#8' },
+        ),
+      ).resolves.toMatchObject({ status: 'published' });
+
+      expect(originRowsOf(itemDao, run.id, 'show_artifact')).toEqual([
+        expect.objectContaining({ scriptCallId: 'x1#8' }),
+      ]);
+    });
+
+    it('stamps the approval card of a question a script asks with its origin', async () => {
+      const { service, userQuestions, itemDao } = setup();
+      const run = await service.createChat({ agentKind: 'claude', cwd: dir });
+      await service.sendMessage(run.id, 'hello');
+      const parked = new AbortController();
+      void userQuestions.ask(
+        run.id,
+        SINGLE_AGENT_NODE,
+        [{ question: 'Ship it now?', options: [{ label: 'Yes' }] }],
+        null,
+        parked.signal,
+        [],
+        { scriptCallId: 'x1#7' },
+      );
+      await drain();
+
+      expect(originRowsOf(itemDao, run.id, 'approval_request')).toEqual([
+        expect.objectContaining({ scriptCallId: 'x1#7' }),
+      ]);
+      parked.abort();
+    });
+
+    it('stamps the approval card of a plan a script proposes with its origin', async () => {
+      const { service, plans, itemDao } = setup();
+      const run = await service.createChat({ agentKind: 'claude', cwd: dir });
+      await service.sendMessage(run.id, 'hello');
+      void plans.propose(
+        run.id,
+        SINGLE_AGENT_NODE,
+        {
+          title: 'Make the queue test deterministic',
+          steps: [{ title: 'Reproduce it', detail: 'run with --seed' }],
+        },
+        undefined,
+        { scriptCallId: 'x1#9' },
+      );
+      await drain();
+
+      expect(originRowsOf(itemDao, run.id, 'approval_request')).toEqual([
+        expect.objectContaining({
+          scriptCallId: 'x1#9',
+          toolName: HOST_PLAN_TOOL,
+        }),
+      ]);
+    });
+
     it('publishes a page after its turn ended, for what the CLI does by itself', async () => {
       const { service, claude, artifacts, itemDao } = setup();
       const run = await service.createChat({ agentKind: 'claude', cwd: dir });

@@ -218,7 +218,11 @@ describe('SystemDigestService.build (in-memory sqlite)', () => {
       coveredFrom: null,
     });
     expect(
-      digest.scriptTurns?.groups.map((group) => [group.group, group.turns, group.actions]),
+      digest.scriptTurns?.groups.map((group) => [
+        group.group,
+        group.turns,
+        group.actions,
+      ]),
     ).toEqual([
       ['none', 1, 0],
       ['script', 1, 1],

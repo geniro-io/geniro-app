@@ -88,7 +88,12 @@ export { USAGE_SUBJECT_KINDS, type UsageSubjectKind };
  * Who made the call: the agent itself, one of its sub-agents, a Geniro
  * code-mode script (`execute`), or the CLI's own code mode.
  */
-export const USAGE_ORIGINS = ['direct', 'subagent', 'script', 'cliScript'] as const;
+export const USAGE_ORIGINS = [
+  'direct',
+  'subagent',
+  'script',
+  'cliScript',
+] as const;
 export type UsageOrigin = (typeof USAGE_ORIGINS)[number];
 
 /** The origins the tool journal records; a direct call is journaled with none. */
@@ -1621,7 +1626,9 @@ export const ToolUsageRowSchema = z
     subagentCalls: z.number().describe('of the calls, made by sub-agents'),
     scriptCalls: z
       .number()
-      .describe('of the calls, made inside a Geniro code-mode script (execute)'),
+      .describe(
+        'of the calls, made inside a Geniro code-mode script (execute)',
+      ),
     cliScriptCalls: z
       .number()
       .describe("of the calls, made inside the CLI's own code mode"),

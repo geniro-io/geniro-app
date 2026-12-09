@@ -505,15 +505,19 @@ describe('systemAnalysisGuide', () => {
 
     expect(guide).toContain('(`script`: the calls an `execute` script made');
     expect(guide).toContain("inside the CLI's own code mode (`cliScript`)");
-    expect(guide).toContain('Before `originsSince` the calls made inside scripts sit among the direct ones');
+    expect(guide).toContain(
+      'Before `originsSince` the calls made inside scripts sit among the direct ones',
+    );
     expect(guide).toContain('never propose removing it for those');
   });
 
   it('judges code mode by the turn comparison within one agent and model, leaving out groups with too few turns', () => {
     const guide = systemAnalysisGuide(false);
 
-    expect(guide).toContain('3. Scripts and turns. The digest\'s `scriptTurns`');
-    expect(guide).toContain('within one agent and model only, never by call counts');
+    expect(guide).toContain("3. Scripts and turns. The digest's `scriptTurns`");
+    expect(guide).toContain(
+      'within one agent and model only, never by call counts',
+    );
     expect(guide).toContain('a group marked `tooFew` is not compared');
     expect(guide.indexOf('3. Scripts and turns.')).toBeLessThan(
       guide.indexOf('4. Earlier proposals.'),

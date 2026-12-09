@@ -12,6 +12,7 @@ import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { ZodResponse } from 'nestjs-zod';
 
 import { DesktopOnlyGuard } from '../../../auth/desktop-only.guard';
+import type { ScriptTurnsWire } from '../../agents/chat.types';
 import {
   LineBaselineDto,
   LineBaselineRequestDto,
@@ -35,7 +36,6 @@ import {
   UsageStatsDto,
   UsageStatsQueryDto,
 } from '../dto/stats.dto';
-import type { ScriptTurnsWire } from '../../agents/chat.types';
 import { ScriptTurnsService } from '../services/script-turns.service';
 import { StatsService } from '../services/stats.service';
 import { TeamStatsService } from '../services/team-stats.service';
@@ -90,7 +90,9 @@ export class StatsController {
   @Get('script-turns')
   @ApiOperation({ operationId: 'readScriptTurns' })
   @ZodResponse({ status: 200, type: ScriptTurnsDto })
-  readScriptTurns(@Query() query: ScriptTurnsQueryDto): Promise<ScriptTurnsWire> {
+  readScriptTurns(
+    @Query() query: ScriptTurnsQueryDto,
+  ): Promise<ScriptTurnsWire> {
     return this.scriptTurns.read(query.days);
   }
 

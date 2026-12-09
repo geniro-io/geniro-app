@@ -208,7 +208,15 @@ export class MetricLedgerDao extends BaseDao<ToolCallEvent> {
     }
     const rows = await this.db(txEm)
       .selectFrom('tool_call_events')
-      .select(['run_id', 'member_id', 'seq', 'tool', 'mcp_server', 'ok', 'origin'])
+      .select([
+        'run_id',
+        'member_id',
+        'seq',
+        'tool',
+        'mcp_server',
+        'ok',
+        'origin',
+      ])
       .where('deleted_at', 'is', null)
       .where('run_id', 'in', [...runIds])
       .execute();

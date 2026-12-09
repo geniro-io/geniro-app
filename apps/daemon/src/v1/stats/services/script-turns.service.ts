@@ -8,8 +8,8 @@ import {
 import { eventLoopSlicer } from '../../agents/utils/event-loop-slices';
 import { MetricLedgerDao } from '../dao/metric-ledger.dao';
 import {
-  type ScriptTurnRow,
   scriptTurnGroups,
+  type ScriptTurnRow,
   type ScriptTurnTallies,
   tallyScriptTurns,
 } from '../utils/script-turns-fold';
@@ -61,7 +61,8 @@ export class ScriptTurnsService {
       days,
       from: new Date(from).toISOString(),
       to: new Date(now).toISOString(),
-      coveredFrom: coveredFrom > from ? new Date(coveredFrom).toISOString() : null,
+      coveredFrom:
+        coveredFrom > from ? new Date(coveredFrom).toISOString() : null,
       minComparedTurns: MIN_COMPARED_TURNS,
       groups: scriptTurnGroups(tallies),
     };

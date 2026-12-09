@@ -830,7 +830,9 @@ export const ToolUsageFiguresSchema = z
       .number()
       .int()
       .optional()
-      .describe('of the calls, made inside a Geniro code-mode script (execute)'),
+      .describe(
+        'of the calls, made inside a Geniro code-mode script (execute)',
+      ),
     cliScript: z
       .number()
       .int()
@@ -897,7 +899,9 @@ export const ScriptTurnGroupSchema = z
     modelCallsPerTurn: z
       .number()
       .nullable()
-      .describe('model requests per turn; null where the CLI does not report them'),
+      .describe(
+        'model requests per turn; null where the CLI does not report them',
+      ),
     actionsPerModelCall: z.number().nullable(),
     tokensPerTurn: z.number().nullable(),
     costPerTurnUsd: z.number().nullable(),
@@ -922,7 +926,7 @@ export const ScriptTurnsSchema = z.object({
     .datetime()
     .nullable()
     .describe(
-      "turns before it are left out, since the tool log starts there; null when the log covers the whole period",
+      'turns before it are left out, since the tool log starts there; null when the log covers the whole period',
     ),
   minComparedTurns: z.number().int(),
   groups: z

@@ -67,7 +67,11 @@ export type ScriptTurnTallies = Map<string, GroupTally>;
 const keyOf = (runId: string, memberId: string | null): string =>
   `${runId}\u0000${memberId ?? ''}`;
 
-function sortedBy<T>(rows: readonly T[], keyFn: (row: T) => string, seq: (row: T) => number): Map<string, T[]> {
+function sortedBy<T>(
+  rows: readonly T[],
+  keyFn: (row: T) => string,
+  seq: (row: T) => number,
+): Map<string, T[]> {
   const by = new Map<string, T[]>();
   for (const row of rows) {
     const key = keyFn(row);
@@ -85,7 +89,11 @@ function sortedBy<T>(rows: readonly T[], keyFn: (row: T) => string, seq: (row: T
 }
 
 /** Index of the first element whose seq is above `seq`. */
-function firstAbove<T>(list: readonly T[], seq: number, seqOf: (row: T) => number): number {
+function firstAbove<T>(
+  list: readonly T[],
+  seq: number,
+  seqOf: (row: T) => number,
+): number {
   let low = 0;
   let high = list.length;
   while (low < high) {
@@ -101,14 +109,18 @@ function firstAbove<T>(list: readonly T[], seq: number, seqOf: (row: T) => numbe
 }
 
 function isScriptItself(call: TurnCallRow): boolean {
-  return call.tool === HOST_EXECUTE_TOOL && call.mcpServer === GENIRO_MCP_SERVER;
+  return (
+    call.tool === HOST_EXECUTE_TOOL && call.mcpServer === GENIRO_MCP_SERVER
+  );
 }
 
 function groupOf(calls: readonly TurnCallRow[]): ScriptTurnGroup {
   if (calls.some((call) => call.origin === 'script')) {
     return 'script';
   }
-  return calls.some((call) => call.origin === 'cliScript') ? 'cliScript' : 'none';
+  return calls.some((call) => call.origin === 'cliScript')
+    ? 'cliScript'
+    : 'none';
 }
 
 function tokensOf(turn: ScriptTurnRow): number | null {
@@ -135,12 +147,21 @@ export function tallyScriptTurns(
     calls: readonly TurnCallRow[];
   },
 ): void {
-  const ends = sortedBy(input.ends, (end) => keyOf(end.runId, end.memberId), (end) => end.seq);
-  const calls = sortedBy(input.calls, (call) => keyOf(call.runId, call.memberId), (call) => call.seq);
+  const ends = sortedBy(
+    input.ends,
+    (end) => keyOf(end.runId, end.memberId),
+    (end) => end.seq,
+  );
+  const calls = sortedBy(
+    input.calls,
+    (call) => keyOf(call.runId, call.memberId),
+    (call) => call.seq,
+  );
   for (const turn of input.turns) {
     const key = keyOf(turn.runId, turn.memberId);
     const memberEnds = ends.get(key) ?? [];
-    const before = memberEnds[firstAbove(memberEnds, turn.seq - 1, (end) => end.seq) - 1];
+    const before =
+      memberEnds[firstAbove(memberEnds, turn.seq - 1, (end) => end.seq) - 1];
     const previous = before === undefined ? -Infinity : before.seq;
     const memberCalls = calls.get(key) ?? [];
     const own = memberCalls.slice(
@@ -199,13 +220,16 @@ const rounded = (value: number | null, places: number): number | null =>
   value === null ? null : Number(value.toFixed(places));
 
 /** The tallies as groups, by agent, then model, then group. */
-export function scriptTurnGroups(tallies: ScriptTurnTallies): ScriptTurnGroupWire[] {
+export function scriptTurnGroups(
+  tallies: ScriptTurnTallies,
+): ScriptTurnGroupWire[] {
   return [...tallies.values()]
     .sort(
       (a, b) =>
         (a.agentKind ?? '').localeCompare(b.agentKind ?? '') ||
         (a.model ?? '').localeCompare(b.model ?? '') ||
-        SCRIPT_TURN_GROUPS.indexOf(a.group) - SCRIPT_TURN_GROUPS.indexOf(b.group),
+        SCRIPT_TURN_GROUPS.indexOf(a.group) -
+          SCRIPT_TURN_GROUPS.indexOf(b.group),
     )
     .map((tally) => ({
       agentKind: tally.agentKind,
@@ -215,7 +239,10 @@ export function scriptTurnGroups(tallies: ScriptTurnTallies): ScriptTurnGroupWir
       tooFew: tally.turns < MIN_COMPARED_TURNS,
       actions: tally.actions,
       failedActions: tally.failedActions,
-      modelCallsPerTurn: rounded(per(tally.modelCalls, tally.turnsWithModelCalls), 2),
+      modelCallsPerTurn: rounded(
+        per(tally.modelCalls, tally.turnsWithModelCalls),
+        2,
+      ),
       actionsPerModelCall: rounded(
         per(tally.actionsInTurnsWithModelCalls, tally.modelCalls),
         2,

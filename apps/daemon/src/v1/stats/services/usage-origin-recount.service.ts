@@ -85,7 +85,8 @@ export class UsageOriginRecountService implements OnModuleInit {
 
   /** Recount the next window; false once nothing is left. */
   async moveWindow(): Promise<boolean> {
-    const state = this.state ?? (await this.dao.ensureBackfill(PASS, Date.now()));
+    const state =
+      this.state ?? (await this.dao.ensureBackfill(PASS, Date.now()));
     this.state = state;
     if (state.doneAt !== null) {
       return false;
@@ -130,7 +131,9 @@ export class UsageOriginRecountService implements OnModuleInit {
       );
       for (const origin of ['script', 'cliScript'] as const) {
         await this.dao.setJournalOrigin(
-          found.filter((call) => call.origin === origin).map(({ row }) => row.id),
+          found
+            .filter((call) => call.origin === origin)
+            .map(({ row }) => row.id),
           origin,
           tx,
         );

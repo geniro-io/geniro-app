@@ -330,3 +330,11 @@ export function cacheHitRate(
   const prompt = cacheReadTokens + inputTokens;
   return prompt === 0 ? null : (cacheReadTokens / prompt) * 100;
 }
+
+/** A time a call or a turn measured in milliseconds; nothing measured reads as a dash. */
+export function formatMeasuredDuration(ms: number | null): string {
+  if (ms === null) {
+    return NOT_MEASURED;
+  }
+  return ms < 1_000 ? `${formatCount(Math.round(ms))} ms` : formatDuration(ms);
+}

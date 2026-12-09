@@ -48,6 +48,8 @@ function row(
     source: '',
     calls,
     subagentCalls: 0,
+    scriptCalls: 0,
+    cliScriptCalls: 0,
     agents: [],
     errors: 0,
     refused: 0,
@@ -70,6 +72,7 @@ function listOf(overrides: Partial<ToolUsageListDto> = {}): ToolUsageListDto {
   return {
     countingSince: '2026-10-15T12:00:00.000Z',
     liveSince: '2026-11-01T00:00:00.000Z',
+    originsSince: null,
     rows: TEN_ROWS,
     neverCalled: [],
     ...overrides,
@@ -532,6 +535,75 @@ describe('ToolUsageGroup', () => {
         ?.closest<HTMLElement>('[data-slot="settings-panel-row"]');
       expect(row?.classList.contains('max-sm:flex-col'), inside).toBe(true);
     }
+  });
+
+  it('counts the calls made inside scripts under Script', async () => {
+    const bash = row('Bash', 100, { scriptCalls: 30, cliScriptCalls: 20 });
+    await renderGroup(statsApi(async () => listOf({ rows: [bash] })));
+    expect(
+      container.querySelector('td[title="Geniro script 30 · CLI code mode 20"]')
+        ?.textContent,
+    ).toBe('50');
+  });
+
+  it('sorts by the calls made inside scripts when the Script header is pressed', async () => {
+    const direct = row('Read', 900);
+    const scripted = row('Bash', 40, { scriptCalls: 300 });
+    await renderGroup(
+      statsApi(async () => listOf({ rows: [direct, scripted] })),
+    );
+    expect(names(container)).toEqual(['Read', 'Bash']);
+    await press(
+      container.querySelector<HTMLElement>('button[title="Sort by Script"]'),
+    );
+    expect(names(container)).toEqual(['Bash', 'Read']);
+  });
+
+  it('names the script origins among who called a tool, and counts them in Calls', async () => {
+    const bash = row('Bash', 100, { scriptCalls: 30, cliScriptCalls: 20 });
+    const api = statsApi(async () => listOf({ rows: [bash] }), {
+      row: bash,
+      byAgent: [],
+      byOrigin: [
+        { origin: 'direct', calls: 50, errors: 2 },
+        { origin: 'script', calls: 30, errors: 1 },
+        { origin: 'cliScript', calls: 20, errors: 0 },
+      ],
+      byProject: [],
+    });
+    await renderGroup(api);
+    await press(
+      container.querySelector<HTMLElement>('[data-slot="tool-usage-row"]'),
+    );
+    const card = document.querySelector<HTMLElement>(
+      '[data-slot="tool-card"]',
+    )!;
+    const text = card.textContent ?? '';
+    expect(text).toContain('(50 script)');
+    expect(text).toContain('Geniro script');
+    expect(text).toContain('CLI code mode');
+  });
+
+  it('says from when calls inside scripts are counted, only when that is later than the counting', async () => {
+    await renderGroup(
+      statsApi(async () =>
+        listOf({ originsSince: '2026-11-20T00:00:00.000Z' }),
+      ),
+    );
+    expect(container.textContent).toMatch(
+      /Calls inside scripts counted since .+\./,
+    );
+  });
+
+  it('leaves that note out when the counting began after the scripts were counted', async () => {
+    await renderGroup(
+      statsApi(async () =>
+        listOf({ originsSince: '2026-10-01T00:00:00.000Z' }),
+      ),
+    );
+    expect(container.textContent).not.toContain(
+      'Calls inside scripts counted since',
+    );
   });
 
   it('writes the retention setting when it changes', async () => {

@@ -1,4 +1,4 @@
-import { type ReactNode, useState } from 'react';
+import { type ReactNode, useMemo, useState } from 'react';
 
 import type {
   AnalysisConfig,
@@ -49,7 +49,9 @@ import {
 import type { DaemonClient } from '../daemon-client';
 import { isRemoteRuntime } from '../remote/remote-session';
 import { SYSTEM_ANALYSIS_SETTINGS } from './catalog/system-analysis';
+import { ScriptTurnsGroup } from './script-turns-group';
 import { settingRow } from './settings-catalog';
+import { StatsSourceContext } from './stats-source';
 import { ToolUsageGroup } from './tool-usage-group';
 import {
   saveAnalysisSetup,
@@ -194,6 +196,10 @@ export function SystemAnalysisPage({
   const [startError, setStartError] = useState<string | null>(null);
   const { config, setConfig, profiles } = useAnalysisSetup();
   const state = useSystemAnalysis(api, client, days);
+  const statsSource = useMemo(
+    () => ({ api: statsApi, client }),
+    [statsApi, client],
+  );
   const { scope } = state;
   const canStart =
     api !== null &&
@@ -321,6 +327,9 @@ export function SystemAnalysisPage({
       </SettingsGroup>
 
       <ToolUsageGroup api={statsApi} client={client} remote={remote} />
+      <StatsSourceContext.Provider value={statsSource}>
+        <ScriptTurnsGroup days={days} />
+      </StatsSourceContext.Provider>
 
       <SettingsGroup
         title="Past analyses"

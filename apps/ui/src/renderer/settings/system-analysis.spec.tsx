@@ -208,6 +208,14 @@ function statsApiStub(): DaemonApis['stats'] {
       rows: [],
       neverCalled: [],
     })),
+    readScriptTurns: vi.fn(async () => ({
+      days: 7,
+      from: '2026-12-02T00:00:00.000Z',
+      to: '2026-12-09T00:00:00.000Z',
+      coveredFrom: null,
+      minComparedTurns: 20,
+      groups: [],
+    })),
   } as unknown as DaemonApis['stats'];
 }
 

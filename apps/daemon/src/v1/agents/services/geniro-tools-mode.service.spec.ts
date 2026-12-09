@@ -19,16 +19,16 @@ describe('GeniroToolsModeService', () => {
     expect(service.mode).toBe('code');
   });
 
-  it('offers both bridges until a push says otherwise, as settings default to', () => {
+  it('offers reading and commands but not edits until a push says otherwise, as settings default to', () => {
     const service = new GeniroToolsModeService();
 
-    expect(service.bridges).toEqual({ files: true, shell: true });
+    expect(service.bridges).toEqual({ files: true, shell: true, edits: false });
 
-    service.set('code', { files: true, shell: false });
-    expect(service.bridges).toEqual({ files: true, shell: false });
+    service.set('code', { files: true, shell: false, edits: true });
+    expect(service.bridges).toEqual({ files: true, shell: false, edits: true });
 
     service.set('code');
-    expect(service.bridges).toEqual({ files: true, shell: true });
+    expect(service.bridges).toEqual({ files: true, shell: true, edits: false });
   });
 
   it('offers no bridge a push turned off', () => {

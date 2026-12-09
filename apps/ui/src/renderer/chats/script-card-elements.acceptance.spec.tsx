@@ -707,39 +707,3 @@ describe('C6-second — a message the callee did not take is an element inside t
     expect(all(card, '[data-slot="script-call"]')).toHaveLength(0);
   });
 });
-
-describe("C10-nested — a script inside a callee's rows draws plain calls, and its question stays in the outer flow", () => {
-  it("draws the callee's calls as plain rows with no link, while the outer question is drawn in the flow", () => {
-    const inner = drawn(
-      [
-        executeCall('n1', ['ask_user_question', 'list_tasks']),
-        innerCall('n1', 'n1#1', 'ask_user_question', { questions: [QUESTION] }),
-        innerResult('n1', 'n1#1', '{"asked":true}'),
-        innerCall('n1', 'n1#2', 'list_tasks', {}),
-        innerResult('n1', 'n1#2', '[]'),
-        executeResult('n1', 2),
-      ],
-      vi.fn(),
-      'thread-nested',
-    );
-    // Plain calls are no element, so this card starts folded (as C3 notes): open it.
-    clickOn(one(cardOf(inner), 'button[aria-label="Script"]'));
-    expect(all(cardOf(inner), '[data-slot="script-link"]')).toHaveLength(0);
-    expect(all(cardOf(inner), '[data-slot="script-call"]')).toHaveLength(2);
-
-    const question = questionRow('req-n0', 'n0#1');
-    const outer = drawn([
-      executeCall('n0', ['ask_user_question', 'list_tasks']),
-      innerCall('n0', 'n0#1', 'ask_user_question', { questions: [QUESTION] }),
-      question,
-      innerResult('n0', 'n0#1', '{"asked":true}'),
-      innerCall('n0', 'n0#2', 'list_tasks', {}),
-      innerResult('n0', 'n0#2', '[]'),
-      executeResult('n0', 2),
-    ]);
-    const outerCard = cardOf(outer);
-    clickOn(one(outerCard, 'button[aria-label="Script"]'));
-    expect(all(outerCard, '[data-slot="script-link"]')).toHaveLength(1);
-    expect(outerCard.contains(questionOf(outer))).toBe(false);
-  });
-});

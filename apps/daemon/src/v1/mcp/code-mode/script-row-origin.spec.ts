@@ -133,9 +133,6 @@ describe('a script of Geniro calls stamps the rows its calls write', () => {
     );
 
     expect(milestone.record).toHaveBeenCalledTimes(1);
-    expect(outcomes.recordThread).toHaveBeenCalledTimes(1);
-    expect(actions.publish).toHaveBeenCalledTimes(1);
-    expect(milestone.record).toHaveBeenCalledTimes(1);
     expect(originOf(milestone.record)).toBeUndefined();
     expect(outcomes.recordThread).toHaveBeenCalledTimes(1);
     expect(originOf(outcomes.recordThread)).toBeUndefined();

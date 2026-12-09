@@ -2234,6 +2234,59 @@ describe('groupTranscript', () => {
       ]);
     });
 
+    it('links a question only from the fold that holds both the question and its script card', () => {
+      const inCall = (row: ChatItem): ChatItem => ({
+        ...row,
+        payload: {
+          ...(row.payload as Record<string, unknown>),
+          callId: 'call-9',
+        },
+      });
+      const started = item('call_started', {
+        callId: 'call-9',
+        callerNodeId: 'orch',
+        calleeNodeId: 'helper',
+        mode: 'sync',
+        message: 'Check the cache',
+        title: 'Check the cache',
+      });
+      const calleeRows = [
+        inCall(call(`${SERVER}execute`, 'x9', { code: 'return 1' }, 'helper')),
+        inCall(
+          tagged(
+            call(
+              `${SERVER}ask_user_question`,
+              'x9#1',
+              { questions: [QUESTION] },
+              'helper',
+            ),
+            'x9',
+          ),
+        ),
+        inCall(tagged(result('x9#1', '{"asked":true}', 'helper'), 'x9')),
+        inCall(result('x9', '{"result":1,"logs":[],"calls":1}', 'helper')),
+      ];
+      const question = item('approval_request', {
+        id: 'req-9',
+        toolName: 'ask_user_question',
+        input: {},
+        questions: [QUESTION],
+        scriptCallId: 'x9#1',
+      });
+
+      const outer = groupTranscript([started, ...calleeRows, question]);
+      expect(outer.map((entry) => entry.type)).toEqual(['call-block', 'item']);
+      expect(outer[1]?.type === 'item' ? outer[1].item.id : null).toBe(
+        question.id,
+      );
+      expect(JSON.stringify(outer)).not.toContain('scriptLink');
+
+      const inner = groupTranscript(calleeRows);
+      expect(inner.map((entry) => entry.type)).toEqual(['script']);
+      const [askCall] = (inner[0] as PairCardEntry).pair.scriptCalls ?? [];
+      expect(askCall?.scriptLink).toBeUndefined();
+    });
+
     it('draws a show_ui surface and its later updates as one card on its call', () => {
       const create = item(
         'show_ui',

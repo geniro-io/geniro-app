@@ -3152,6 +3152,7 @@ describe('ChatService', () => {
       const { service, plans, itemDao } = setup();
       const run = await service.createChat({ agentKind: 'claude', cwd: dir });
       await service.sendMessage(run.id, 'hello');
+      const parked = new AbortController();
       void plans.propose(
         run.id,
         SINGLE_AGENT_NODE,
@@ -3159,7 +3160,7 @@ describe('ChatService', () => {
           title: 'Make the queue test deterministic',
           steps: [{ title: 'Reproduce it', detail: 'run with --seed' }],
         },
-        undefined,
+        parked.signal,
         { scriptCallId: 'x1#9' },
       );
       await drain();
@@ -3170,6 +3171,7 @@ describe('ChatService', () => {
           toolName: HOST_PLAN_TOOL,
         }),
       ]);
+      parked.abort();
     });
 
     it('publishes a page after its turn ended, for what the CLI does by itself', async () => {

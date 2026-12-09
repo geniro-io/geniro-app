@@ -440,7 +440,7 @@ describe('ProjectQueueService (in-memory sqlite)', () => {
       expect(queue.enabled).toBe(true);
       expect(queue.freeSlots).toBeGreaterThan(0);
       expect(queue.handOutWork).toBe(false);
-      expect(queue.waiting).toBe(1);
+      expect(queue.waitingTasks).toHaveLength(1);
     });
   });
 

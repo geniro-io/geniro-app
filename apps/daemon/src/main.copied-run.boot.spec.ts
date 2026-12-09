@@ -145,6 +145,7 @@ async function copiedRunProfile(): Promise<Profile> {
           calls: [],
           failedCalls: [],
           monitors: [],
+          commands: [],
         }),
       })
       .where('id', '=', COPIED_TEAM_RUN)

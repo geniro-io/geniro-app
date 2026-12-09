@@ -5157,6 +5157,7 @@ describe('TeamExecutorService', () => {
           calls: [],
           failedCalls: [],
           monitors: [],
+          commands: [],
         }),
       ).rejects.toMatchObject({ errorCode: 'RUN_FROM_ANOTHER_PROFILE' });
       await drain();

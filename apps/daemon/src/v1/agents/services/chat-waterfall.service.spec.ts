@@ -215,6 +215,43 @@ describe('ChatWaterfallService', () => {
       expect(result.turns[0]?.timingSource).toBe('derived');
     });
 
+    it('carries a turn’s cache writes, and reads a write the CLI did not report as null', async () => {
+      const result = await build([
+        row(
+          0,
+          'turn_complete',
+          {
+            usage: {
+              durationMs: 1_000,
+              inputTokens: 100,
+              cacheReadTokens: 900,
+              cacheCreationTokens: 50,
+            },
+          },
+          10,
+          'qa',
+        ),
+        row(
+          1,
+          'turn_complete',
+          {
+            usage: {
+              durationMs: 1_000,
+              inputTokens: 100,
+              cacheReadTokens: 900,
+            },
+          },
+          20,
+          'qa',
+        ),
+      ]).read('run-a');
+
+      expect(result.turns.map((turn) => turn.cacheCreationTokens)).toEqual([
+        50,
+        null,
+      ]);
+    });
+
     it('invents nothing when the lane wrote nothing before its turn ended', async () => {
       // No previous row is no evidence of a stretch. Stretching the span to the
       // run's own start would draw a figure nobody measured, which is the whole

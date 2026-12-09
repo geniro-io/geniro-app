@@ -144,7 +144,11 @@ export function blocksCaller(call: RunWaterfallCall): boolean {
 
 /** The share of a turn's prompt served from cache, as a percentage, or null. */
 export function turnCacheShare(turn: RunWaterfallTurn): number | null {
-  return cacheHitRate(turn.cacheReadTokens, turn.inputTokens);
+  return cacheHitRate(
+    turn.cacheReadTokens,
+    turn.cacheCreationTokens,
+    turn.inputTokens,
+  );
 }
 
 /**

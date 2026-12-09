@@ -4441,6 +4441,7 @@ export const RunWaterfallTurnSchema = z
     inputTokens: z.number().nullable(),
     outputTokens: z.number().nullable(),
     cacheReadTokens: z.number().nullable(),
+    cacheCreationTokens: z.number().nullable(),
     contextTokens: z.number().nullable(),
     contextWindowTokens: z.number().nullable(),
   })

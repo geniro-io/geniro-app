@@ -19739,6 +19739,12 @@ export interface RunWaterfallTurn {
      * @type {number}
      * @memberof RunWaterfallTurn
      */
+    cacheCreationTokens: number | null;
+    /**
+     * 
+     * @type {number}
+     * @memberof RunWaterfallTurn
+     */
     contextTokens: number | null;
     /**
      * 

@@ -62,6 +62,7 @@ export function wfTurn(
     inputTokens: null,
     outputTokens: null,
     cacheReadTokens: null,
+    cacheCreationTokens: null,
     contextTokens: null,
     contextWindowTokens: null,
     modelCosts: null,

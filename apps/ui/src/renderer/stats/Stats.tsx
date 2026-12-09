@@ -43,7 +43,9 @@ import { DailyChartCard, TokensChartCard } from './charts/daily-chart';
 import type { HERO_METRIC_IDS } from './daily-metrics';
 import { type DailyMetricId } from './daily-metrics';
 import {
+  CACHE_HIT_RATE_TITLE,
   cacheHitRate,
+  cacheWriteShare,
   dayRangeTitle,
   formatCount,
   formatDuration,
@@ -562,7 +564,18 @@ function TokenStrip({
 }: {
   totals: UsageStatsDto['totals'];
 }): React.JSX.Element {
-  const figures: { label: string; value: number | null; rate?: boolean }[] = [
+  const cacheWritten = cacheWriteShare(
+    totals.cacheReadTokens,
+    totals.cacheCreationTokens,
+    totals.inputTokens,
+  );
+  const figures: {
+    label: string;
+    value: number | null;
+    rate?: boolean;
+    title?: string | undefined;
+    sub?: string | undefined;
+  }[] = [
     { label: 'Tokens in', value: totals.inputTokens },
     { label: 'Tokens out', value: totals.outputTokens },
     { label: 'Cache read', value: totals.cacheReadTokens },
@@ -570,8 +583,17 @@ function TokenStrip({
     { label: 'Thinking', value: totals.thinkingTokens },
     {
       label: 'Cache hit rate',
-      value: cacheHitRate(totals.cacheReadTokens, totals.inputTokens),
+      value: cacheHitRate(
+        totals.cacheReadTokens,
+        totals.cacheCreationTokens,
+        totals.inputTokens,
+      ),
       rate: true,
+      title: CACHE_HIT_RATE_TITLE,
+      sub:
+        cacheWritten === null
+          ? undefined
+          : `${formatPercent(cacheWritten)} written`,
     },
   ];
   return (
@@ -582,7 +604,7 @@ function TokenStrip({
         <div
           key={figure.label}
           data-slot="token-figure"
-          title={figure.value === null ? NOT_MEASURED_TITLE : undefined}
+          title={figure.value === null ? NOT_MEASURED_TITLE : figure.title}
           className="min-w-0 bg-card px-[12px] py-[9px]">
           <div className="truncate text-[11.5px] text-muted-foreground">
             {figure.label}
@@ -598,6 +620,11 @@ function TokenStrip({
                 ? formatPercent(figure.value)
                 : formatTokens(figure.value)}
           </div>
+          {figure.sub === undefined ? null : (
+            <div className="truncate text-[11.5px] text-muted-foreground">
+              {figure.sub}
+            </div>
+          )}
         </div>
       ))}
     </div>

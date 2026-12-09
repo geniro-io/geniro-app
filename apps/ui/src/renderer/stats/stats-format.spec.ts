@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import {
   cacheHitRate,
+  cacheWriteShare,
   dayRangeTitle,
   durationAxisTicks,
   formatCount,
@@ -183,30 +184,69 @@ describe('formatTurns', () => {
 
 describe('cacheHitRate', () => {
   it('is the share of prompt tokens served from cache', () => {
-    expect(cacheHitRate(750, 250)).toBe(75);
+    expect(cacheHitRate(750, 0, 250)).toBe(75);
   });
 
-  it('is null when NEITHER figure was reported', () => {
-    // Not 0%: a CLI that reports no token counts has not told us its cache was
-    // cold.
-    expect(cacheHitRate(null, null)).toBeNull();
+  it('counts cache writes in the prompt, so a session that rewrites its cache is not read as near 100%', () => {
+    // 125.4e9 read, 1.96e9 written, 0.86e6 uncached: 98.46%, printed as 98%.
+    // Without the write in the denominator this is 99.9993%, printed as 99.9%.
+    const rate = cacheHitRate(125.4e9, 1.96e9, 0.86e6);
+    expect(rate).toBeCloseTo(98.46, 2);
+    expect(formatPercent(rate as number)).toBe('98%');
   });
 
-  it('is null when both figures are present but empty', () => {
-    expect(cacheHitRate(0, 0)).toBeNull();
+  it('counts a write against the reads even with no uncached input', () => {
+    expect(cacheHitRate(750, 250, 0)).toBe(75);
   });
 
-  it('is null when the cache figure was never reported at all', () => {
-    // The cursor-agent shape: prompt tokens counted, no cache accounting on
-    // the wire whatsoever. "0%" states that nothing was served from cache —
-    // a measurement that CLI never took, and the same false claim as a $0.00.
-    expect(cacheHitRate(null, 5_000)).toBeNull();
+  it('treats a write the CLI did not report as nothing written', () => {
+    expect(cacheHitRate(750, null, 250)).toBe(75);
+  });
+
+  it('is null when the cache read figure was never reported', () => {
+    // Not 0%: a CLI that reports no cache accounting has not told us its cache
+    // was cold. cursor-agent and grok hard-null the read.
+    expect(cacheHitRate(null, 0, 5_000)).toBeNull();
+  });
+
+  it('is null when the input figure was never reported', () => {
+    expect(cacheHitRate(750, 0, null)).toBeNull();
+  });
+
+  it('is null when every figure is an empty zero', () => {
+    expect(cacheHitRate(0, 0, 0)).toBeNull();
   });
 
   it('counts a reported zero against a reported total', () => {
     // Cache read genuinely 0 with real input tokens IS a measured 0% — the one
     // case that must not collapse into "not measured".
-    expect(cacheHitRate(0, 500)).toBe(0);
+    expect(cacheHitRate(0, 0, 500)).toBe(0);
+  });
+});
+
+describe('cacheWriteShare', () => {
+  it('is the share of prompt tokens written to cache', () => {
+    const share = cacheWriteShare(125.4e9, 1.96e9, 0.86e6);
+    expect(share).toBeCloseTo(1.54, 2);
+    expect(formatPercent(share as number)).toBe('2%');
+  });
+
+  it('is a measured 0% when the CLI reports no writes', () => {
+    // codex reports its cache writes as 0 when it has none.
+    expect(formatPercent(cacheWriteShare(900, 0, 100) as number)).toBe('0%');
+  });
+
+  it('is null when the write figure was never reported', () => {
+    expect(cacheWriteShare(750, null, 250)).toBeNull();
+  });
+
+  it('is null when the read or input figure was never reported', () => {
+    expect(cacheWriteShare(null, 100, 250)).toBeNull();
+    expect(cacheWriteShare(750, 100, null)).toBeNull();
+  });
+
+  it('is null when every figure is an empty zero', () => {
+    expect(cacheWriteShare(0, 0, 0)).toBeNull();
   });
 });
 

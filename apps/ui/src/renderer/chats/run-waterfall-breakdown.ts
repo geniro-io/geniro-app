@@ -105,6 +105,7 @@ function cacheShareOf(turns: readonly RunWaterfallTurn[]): number | null {
   }
   return cacheHitRate(
     both.reduce((sum, turn) => sum + (turn.cacheReadTokens ?? 0), 0),
+    both.reduce((sum, turn) => sum + (turn.cacheCreationTokens ?? 0), 0),
     both.reduce((sum, turn) => sum + (turn.inputTokens ?? 0), 0),
   );
 }

@@ -31,6 +31,7 @@ import { ManagerAnnouncementsService } from './manager-announcements.service';
 
 const MANAGER = 'manager-1';
 const THREAD = 'thread-1';
+const OFF_ROSTER = 'thread-2';
 const REQUEST = 'req-1';
 const ASK_INPUT = { questions: [{ question: 'Which cache?' }] };
 const QUESTIONS = [{ question: 'Which cache?' }];
@@ -124,9 +125,11 @@ describe('CommandCenterNotifyService', () => {
   let syncRoster: ReturnType<
     typeof vi.fn<(managerRunId: string) => Promise<RunWire[]>>
   >;
+  let ownedManager: string | null;
   let service: CommandCenterNotifyService;
 
   beforeEach(async () => {
+    ownedManager = MANAGER;
     changes = new Subject<CommandCenterChangedEvent>();
     boardThreads = new Set();
     db = await commandCenterDb();
@@ -191,7 +194,7 @@ describe('CommandCenterNotifyService', () => {
         ),
       roster,
       {
-        managerRunId: vi.fn(() => Promise.resolve(MANAGER)),
+        ownedManagerRunId: vi.fn(() => Promise.resolve(ownedManager)),
       } as unknown as CommandCenterService,
       {
         allChanges: () => changes.asObservable(),
@@ -1778,6 +1781,40 @@ describe('CommandCenterNotifyService', () => {
     );
     expect(publish).not.toHaveBeenCalled();
   });
+  it('writes nothing into a manager chat copied from another profile: no relay retired or raised, no row, no roster change', async () => {
+    ownedManager = null;
+    await db.seedItem(MANAGER, 1, new Date(), 'approval_request', {
+      id: 'thread_question#old',
+      toolName: 'thread_question',
+      input: {},
+    });
+    await roster.join(MANAGER, [THREAD], 'auto', new Date());
+    setThread({
+      id: THREAD,
+      status: 'completed',
+      outcome: { summary: 'Cache cleared' },
+    });
+    await openQuestion(
+      THREAD,
+      vi.fn<Responder>(() => true),
+    );
+    boardThreads.add(OFF_ROSTER);
+    setThread({ id: OFF_ROSTER, status: 'running' });
+    await openQuestion(
+      OFF_ROSTER,
+      vi.fn<Responder>(() => true),
+    );
+
+    await (service as unknown as { boot(): Promise<void> }).boot();
+    await service.review(THREAD);
+    await service.review(OFF_ROSTER);
+
+    expect(retireOwnedCard).not.toHaveBeenCalled();
+    expect(raiseOwnedCard).not.toHaveBeenCalled();
+    expect(syncRoster).not.toHaveBeenCalled();
+    expect(await managerRows()).toEqual([]);
+  });
+
   it('keeps the relayed card a restart left for a request the thread still waits on', async () => {
     const respond = vi.fn<Responder>(() => true);
     const relayed = {

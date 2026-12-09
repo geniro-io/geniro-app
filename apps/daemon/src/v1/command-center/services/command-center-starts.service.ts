@@ -5,7 +5,6 @@ import {
   type OnApplicationBootstrap,
   type OnModuleDestroy,
   type OnModuleInit,
-  Optional,
 } from '@nestjs/common';
 import { ConflictException, NotFoundException } from '@packages/common';
 import type { Subscription } from 'rxjs';
@@ -20,7 +19,6 @@ import { RunDao } from '../../agents/dao/run.dao';
 import { AgentEventBus } from '../../agents/services/agent-events.bus';
 import { ChatService } from '../../agents/services/chat.service';
 import { HostWakeBus } from '../../agents/services/host-wake.bus';
-import { ProfileIdentityService } from '../../agents/services/profile-identity.service';
 import { ProjectDao } from '../../projects/dao/project.dao';
 import type { Project } from '../../projects/entity/project.entity';
 import { taskIdentifier } from '../../projects/utils/project-key';
@@ -40,6 +38,7 @@ import { START_FAILURE_MAX_CHARS } from '../command-center.types';
 import { CommandCenterThreadStartDao } from '../dao/command-center-thread-start.dao';
 import type { CommandCenterThreadStart } from '../entity/command-center-thread-start.entity';
 import { managerWake } from '../utils/manager-wake';
+import { CommandCenterService } from './command-center.service';
 import { CommandCenterChatService } from './command-center-chat.service';
 import { CommandCenterEventBus } from './command-center-events.bus';
 
@@ -101,8 +100,7 @@ export class CommandCenterStartsService
     private readonly taskRuns: TaskRunsService,
     private readonly agents: AgentEventBus,
     private readonly events: CommandCenterEventBus,
-    /** Absent (the positional specs): every run is this profile's. */
-    @Optional() private readonly profiles?: ProfileIdentityService,
+    private readonly board: CommandCenterService,
   ) {}
 
   private deletions: Subscription | null = null;
@@ -221,8 +219,14 @@ export class CommandCenterStartsService
   async approvedStarts(): Promise<CommandCenterStart[]> {
     const em = this.em.fork();
     const [tasks, threads] = await Promise.all([
-      this.taskDao.listApprovedStarts(em),
-      this.threadStarts.listApproved(),
+      this.ownRequests(
+        await this.taskDao.listApprovedStarts(em),
+        (task) => task.startRequestedByRunId,
+      ),
+      this.ownRequests(
+        await this.threadStarts.listApproved(),
+        (row) => row.managerRunId,
+      ),
     ]);
     if (tasks.length === 0 && threads.length === 0) {
       return [];
@@ -267,6 +271,21 @@ export class CommandCenterStartsService
             ];
       })
       .concat(cardless);
+  }
+
+  /** The requests a manager chat of this profile made; one copied from another profile is never started here. */
+  private async ownRequests<T>(
+    requests: readonly T[],
+    requesterOf: (request: T) => string | null,
+  ): Promise<T[]> {
+    const owned: T[] = [];
+    for (const request of requests) {
+      const requester = requesterOf(request);
+      if (requester === null || (await this.board.ownsManager(requester))) {
+        owned.push(request);
+      }
+    }
+    return owned;
   }
 
   /** Where a cardless start stands, for its Start card. */
@@ -622,7 +641,7 @@ export class CommandCenterStartsService
     if (
       managerRunId === null ||
       task.runId === null ||
-      !(await this.ownsManager(managerRunId))
+      !(await this.board.ownsManager(managerRunId))
     ) {
       return;
     }
@@ -644,17 +663,6 @@ export class CommandCenterStartsService
     }
   }
 
-  /**
-   * A manager chat copied from another profile is left as it was copied: its
-   * cards are not tracked and nothing is written into it.
-   */
-  private async ownsManager(managerRunId: string): Promise<boolean> {
-    return (
-      !this.profiles ||
-      (await this.profiles.ownedIdsOf([managerRunId])).length > 0
-    );
-  }
-
   /** Track every Start card still waiting again, and tell what a restart left untold. */
   private async rehydrate(): Promise<void> {
     try {
@@ -666,7 +674,7 @@ export class CommandCenterStartsService
           managerRunId === null ||
           requestedAt === null ||
           task.startRequestKind === 'analysis' ||
-          !(await this.ownsManager(managerRunId))
+          !(await this.board.ownsManager(managerRunId))
         ) {
           continue;
         }
@@ -716,7 +724,7 @@ export class CommandCenterStartsService
       ]),
     );
     for (const row of await this.threadStarts.listWaiting()) {
-      if (!(await this.ownsManager(row.managerRunId))) {
+      if (!(await this.board.ownsManager(row.managerRunId))) {
         continue;
       }
       const cardId = threadStartCardId(row.id);
@@ -746,7 +754,7 @@ export class CommandCenterStartsService
       );
     }
     for (const row of await this.threadStarts.listInterrupted()) {
-      if (!(await this.ownsManager(row.managerRunId))) {
+      if (!(await this.board.ownsManager(row.managerRunId))) {
         continue;
       }
       await this.threadFailed(
@@ -755,7 +763,10 @@ export class CommandCenterStartsService
       );
     }
     for (const row of await this.threadStarts.listUnreported()) {
-      if (row.runId !== null && (await this.ownsManager(row.managerRunId))) {
+      if (
+        row.runId !== null &&
+        (await this.board.ownsManager(row.managerRunId))
+      ) {
         await this.reportThread({ ...row, runId: row.runId });
       }
     }

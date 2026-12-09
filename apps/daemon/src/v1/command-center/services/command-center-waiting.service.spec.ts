@@ -75,7 +75,7 @@ describe('CommandCenterWaitingService', () => {
         new ManagerAnnouncementsService(db.em, itemDao),
         notices,
         {
-          managerRunId: vi.fn(() => Promise.resolve(managerRunId)),
+          ownedManagerRunId: vi.fn(() => Promise.resolve(managerRunId)),
         } as unknown as CommandCenterService,
         { pendingEntries } as unknown as MemoryDao,
         { list: lessonList } as unknown as LessonProposalDao,

@@ -240,7 +240,7 @@ export class CommandCenterNotifyService
    */
   private async boot(): Promise<void> {
     try {
-      const managerRunId = await this.board.managerRunId();
+      const managerRunId = await this.board.ownedManagerRunId();
       if (managerRunId === null) {
         return;
       }
@@ -332,7 +332,7 @@ export class CommandCenterNotifyService
   }
 
   private async reviewNow(runId: string): Promise<void> {
-    const managerRunId = await this.board.managerRunId();
+    const managerRunId = await this.board.ownedManagerRunId();
     if (managerRunId === null || runId === managerRunId) {
       return;
     }

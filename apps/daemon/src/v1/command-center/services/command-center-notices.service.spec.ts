@@ -49,6 +49,7 @@ function shareRow(id: string, destinationId: string, status: string): ShareRow {
 describe('CommandCenterNoticesService', () => {
   let db: Db;
   let managerRunId: string | null;
+  let copiedManager: boolean;
   let finished: Map<string, RunWire>;
   let shares: ShareRow[];
   let findingIds: string[];
@@ -65,6 +66,7 @@ describe('CommandCenterNoticesService', () => {
     db = await commandCenterDb();
     await db.seedRun(MANAGER);
     managerRunId = MANAGER;
+    copiedManager = false;
     finished = new Map();
     shares = [];
     findingIds = [];
@@ -89,6 +91,9 @@ describe('CommandCenterNoticesService', () => {
         notices,
         {
           managerRunId: vi.fn(() => Promise.resolve(managerRunId)),
+          ownedManagerRunId: vi.fn(() =>
+            Promise.resolve(copiedManager ? null : managerRunId),
+          ),
           activeThreads: vi.fn((runIds: readonly string[]) =>
             Promise.resolve({
               managerRunId,
@@ -400,6 +405,17 @@ describe('CommandCenterNoticesService', () => {
     await service.report(update('1.4.0'));
 
     expect(await listed()).toEqual([]);
+  });
+
+  it('opens no notice and writes no row in a manager chat copied from another profile', async () => {
+    copiedManager = true;
+    findingIds = ['finding-1'];
+
+    await service.report(update('1.4.0'));
+    await service.review('memory-conflicts');
+
+    expect(await listed()).toEqual([]);
+    expect(await new ItemDao(db.em).maxSeq(MANAGER)).toBe(-1);
   });
 
   it('opens no notice whose chat row could not be written, so the next reading opens it again', async () => {

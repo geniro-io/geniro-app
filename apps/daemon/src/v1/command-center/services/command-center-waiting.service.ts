@@ -108,7 +108,7 @@ export class CommandCenterWaitingService
   }
 
   private async reviewNow(kind: WaitingItemKind): Promise<void> {
-    const managerRunId = await this.board.managerRunId();
+    const managerRunId = await this.board.ownedManagerRunId();
     if (managerRunId === null) {
       return;
     }

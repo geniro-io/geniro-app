@@ -550,7 +550,7 @@ describe('protectedPath', () => {
     }
   });
 
-  it("leaves a worktree under .claude/worktrees and ordinary files alone", () => {
+  it('leaves a worktree under .claude/worktrees and ordinary files alone', () => {
     for (const path of [
       '/repo/.claude/worktrees/x/src/a.ts',
       '/repo/src/.gitignore',

@@ -146,7 +146,10 @@ describe('ClaudeAdapter.readScriptHooks', () => {
             matcher: 'Edit|MultiEdit',
             hooks: [{ type: 'command', command: 'edit.sh' }],
           },
-          { matcher: 'Write', hooks: [{ type: 'command', command: 'write.sh' }] },
+          {
+            matcher: 'Write',
+            hooks: [{ type: 'command', command: 'write.sh' }],
+          },
         ],
       },
     });
@@ -188,18 +191,18 @@ describe('ClaudeAdapter.readScriptHooks', () => {
       },
     });
 
-    await expect(adapter().readScriptHooks(placeIn(), 'command')).rejects.toThrow(
-      /settings\.json runs a prompt hook/,
-    );
+    await expect(
+      adapter().readScriptHooks(placeIn(), 'command'),
+    ).rejects.toThrow(/settings\.json runs a prompt hook/);
   });
 
   it('refuses a settings file that cannot be parsed', async () => {
     mkdirSync(join(home, '.claude'), { recursive: true });
     writeFileSync(join(home, '.claude/settings.json'), '{ "hooks": ');
 
-    await expect(adapter().readScriptHooks(placeIn(), 'command')).rejects.toThrow(
-      /settings\.json/,
-    );
+    await expect(
+      adapter().readScriptHooks(placeIn(), 'command'),
+    ).rejects.toThrow(/settings\.json/);
   });
 });
 
@@ -237,7 +240,9 @@ describe('toolHooksOf', () => {
     };
 
     expect(
-      toolHooksOf([managed, user], [plugin], 'Bash').map((hook) => hook.command),
+      toolHooksOf([managed, user], [plugin], 'Bash').map(
+        (hook) => hook.command,
+      ),
     ).toEqual(['managed.sh']);
   });
 
@@ -266,15 +271,15 @@ describe('toolHooksOf', () => {
         },
       });
 
-    expect(toolHooksOf([timed(0)], [], 'Bash').map((h) => h.timeoutMs)).toEqual([
-      60_000,
-    ]);
-    expect(toolHooksOf([timed('soon')], [], 'Bash').map((h) => h.timeoutMs)).toEqual([
-      60_000,
-    ]);
-    expect(toolHooksOf([timed(2)], [], 'Bash').map((h) => h.timeoutMs)).toEqual([
-      2_000,
-    ]);
+    expect(toolHooksOf([timed(0)], [], 'Bash').map((h) => h.timeoutMs)).toEqual(
+      [60_000],
+    );
+    expect(
+      toolHooksOf([timed('soon')], [], 'Bash').map((h) => h.timeoutMs),
+    ).toEqual([60_000]);
+    expect(toolHooksOf([timed(2)], [], 'Bash').map((h) => h.timeoutMs)).toEqual(
+      [2_000],
+    );
   });
 });
 

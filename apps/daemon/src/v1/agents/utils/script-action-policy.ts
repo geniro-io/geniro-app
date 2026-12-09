@@ -161,15 +161,19 @@ export function protectedPath(path: string): boolean {
   const name = parts.at(-1) ?? '';
   return (
     PROTECTED_FILES.has(name) ||
-    parts.slice(0, -1).some(
-      (part, at) =>
-        PROTECTED_FOLDERS.has(part) &&
-        !(part === '.claude' && parts[at + 1] === 'worktrees'),
-    )
+    parts
+      .slice(0, -1)
+      .some(
+        (part, at) =>
+          PROTECTED_FOLDERS.has(part) &&
+          !(part === '.claude' && parts[at + 1] === 'worktrees'),
+      )
   );
 }
 
-function editFunction(action: Extract<ScriptAction, { class: 'edit' }>): string {
+function editFunction(
+  action: Extract<ScriptAction, { class: 'edit' }>,
+): string {
   return action.write ? 'fs.write' : 'fs.edit';
 }
 

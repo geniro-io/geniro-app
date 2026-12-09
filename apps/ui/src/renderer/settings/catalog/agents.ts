@@ -29,8 +29,9 @@ export const AGENTS_SETTINGS = defineSettings('agents', {
   },
   codeModeEdits: {
     label: 'Scripts edit files',
-    description: "A script can change and create files in the chat's folders.",
-    hint: "Scripts change and create files in the chat's folders with fs.edit and fs.write, asked or allowed by the chat's approval mode and your CLI's rules, like your CLI's own edits.",
+    description:
+      "A script can edit and create files, asked like the agent's own edits.",
+    hint: "Code mode only. A script changes and creates files in the chat's folders, held to the chat's approval mode, the agent's own permission rules and Claude's hooks, as the agent's own edit tools are. Off, agents edit files with their own tools. Applies from each chat's next turn.",
   },
   preventSleep: {
     label: 'Keep the Mac awake while agents work',

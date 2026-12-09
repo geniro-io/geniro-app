@@ -105,7 +105,9 @@ async function runOne(
     return {
       kind: 'deny',
       reason:
-        said === '' ? `a hook from ${hook.source} blocked ${call.subject}` : said,
+        said === ''
+          ? `a hook from ${hook.source} blocked ${call.subject}`
+          : said,
     };
   }
   if (result.code !== 0) {
@@ -182,10 +184,7 @@ function verdictOf(
 }
 
 /** Whether a hook's `updatedInput` changes any field of the call it was told of. */
-function rewrites(
-  updated: unknown,
-  input: Record<string, unknown>,
-): boolean {
+function rewrites(updated: unknown, input: Record<string, unknown>): boolean {
   return (
     isRecord(updated) &&
     Object.entries(updated).some(

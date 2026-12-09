@@ -61,9 +61,9 @@ import type {
   NativeMemoryReading,
   NO_PLAN_LIMITS,
   RecoveredSubagentOutcome,
-  ScriptPermissionRulesReading,
   ScriptHook,
   ScriptHookedAction,
+  ScriptPermissionRulesReading,
   ScriptPolicyPlace,
   SessionPullRequest,
   SessionPullRequestsInput,
@@ -301,13 +301,6 @@ import {
   type ClaudeAllowedMcpServer,
   claudeSettingsArgs,
 } from './utils/claude-settings.utils';
-import {
-  type ClaudePluginHooks,
-  enabledPluginKeysOf,
-  hookingPolicyOf,
-  pluginInstallsOf,
-  toolHooksOf,
-} from './utils/claude-tool-hooks.utils';
 import { recoverClaudeSubagent } from './utils/claude-subagent-recovery.utils';
 import {
   sweepStaleTurnSystemPrompts,
@@ -317,6 +310,13 @@ import {
   readClaudeResultText,
   readClaudeTitleReply,
 } from './utils/claude-title.utils';
+import {
+  type ClaudePluginHooks,
+  enabledPluginKeysOf,
+  hookingPolicyOf,
+  pluginInstallsOf,
+  toolHooksOf,
+} from './utils/claude-tool-hooks.utils';
 import {
   ClaudeSessionCostLedger,
   listPricedUsage,

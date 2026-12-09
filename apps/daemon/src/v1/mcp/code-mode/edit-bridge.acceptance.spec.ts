@@ -672,7 +672,10 @@ describe('edit bridge — PreToolUse hooks', () => {
         'exit 0',
       ].join('\n'),
     );
-    const s = await scene(fx, { mode: 'auto', hooks: hooksOf(hook, ['Edit', 'Write']) });
+    const s = await scene(fx, {
+      mode: 'auto',
+      hooks: hooksOf(hook, ['Edit', 'Write']),
+    });
 
     const answer = executeAnswerOf(
       await executeCall(
@@ -743,7 +746,10 @@ describe('edit bridge — PreToolUse hooks', () => {
         'exit 0',
       ].join('\n'),
     );
-    const s = await scene(fx, { mode: 'auto', hooks: hooksOf(hook, ['Edit', 'Write']) });
+    const s = await scene(fx, {
+      mode: 'auto',
+      hooks: hooksOf(hook, ['Edit', 'Write']),
+    });
 
     const answer = executeAnswerOf(
       await executeCall(

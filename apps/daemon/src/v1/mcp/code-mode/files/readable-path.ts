@@ -41,12 +41,13 @@ export async function writablePath(
   const asked = askedPath(path, folder);
   const inRoots = (real: string): boolean =>
     roots.some((root) => isWithin(root, real));
-  const real = await realpath(asked).catch((err: NodeJS.ErrnoException) => {
-    if (err.code === 'ENOENT') {
+  const real = await realpath(asked).catch((err: unknown) => {
+    const code = (err as NodeJS.ErrnoException).code;
+    if (code === 'ENOENT') {
       return null;
     }
     throw new ScriptCapabilityError(
-      `${path} cannot be written: ${err.code ?? String(err)}`,
+      `${path} cannot be written: ${code ?? String(err)}`,
     );
   });
   if (real !== null) {

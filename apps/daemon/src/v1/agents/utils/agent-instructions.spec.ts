@@ -648,9 +648,9 @@ describe('the composed block', () => {
     expect(
       named.replace(/ A script also changes this chat's files:[^\n]*/, ''),
     ).toBe(GENIRO_UI_PREAMBLE_CODE_MODE);
-    expect(geniroUiPreamble('code', { files: true, shell: true })).not.toContain(
-      'fs.edit',
-    );
+    expect(
+      geniroUiPreamble('code', { files: true, shell: true }),
+    ).not.toContain('fs.edit');
     expect(geniroUiPreamble('classic', edits)).toBe(GENIRO_UI_PREAMBLE);
   });
 

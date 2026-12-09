@@ -15,10 +15,8 @@ import {
   type ScriptCapabilityFunction,
 } from '../script-capability';
 import { SCRIPT_LIMITS } from '../script-sandbox';
-import { BINARY_SNIFF_BYTES } from './write-file';
 import { askedPath, readablePath, writablePath } from './readable-path';
 import { findRipgrep } from './ripgrep';
-import { replaced, textOf, writeWhole } from './write-file';
 import {
   globMatches,
   grepFile,
@@ -26,6 +24,8 @@ import {
   listFiles,
   type SearchRun,
 } from './search-files';
+import { BINARY_SNIFF_BYTES } from './write-file';
+import { replaced, textOf, writeWhole } from './write-file';
 
 const READ_DEFAULT_LINES = 2000;
 const LIST_MAX_ENTRIES = 1000;
@@ -495,7 +495,7 @@ export class FilesCapability implements ScriptCapability {
       summary:
         'replaces text in a file: `oldText` must occur exactly once, or pass `{all: true}` to replace every occurrence.',
       description:
-        'Matches `oldText` exactly, whitespace and line endings included, as your own edit tool does; give enough of the surrounding text to make it unique. Resolves with the real path changed and how many occurrences were replaced. Throws, changing nothing, when the text is not there (saying so when the file already holds `newText`), occurs more than once without `all`, or the file is not UTF-8 text — and when the change is refused, by the approval mode, your CLI\'s rules or hooks, or the user.',
+        "Matches `oldText` exactly, whitespace and line endings included, as your own edit tool does; give enough of the surrounding text to make it unique. Resolves with the real path changed and how many occurrences were replaced. Throws, changing nothing, when the text is not there (saying so when the file already holds `newText`), occurs more than once without `all`, or the file is not UTF-8 text — and when the change is refused, by the approval mode, your CLI's rules or hooks, or the user.",
       prepare: (args, folder): PreparedScriptCall => {
         const path = pathArg('edit', args[0]);
         const oldText = textArg('edit', 'oldText', args[1]);
@@ -566,7 +566,7 @@ export class FilesCapability implements ScriptCapability {
       signature:
         'fs.write(path: string, content: string): Promise<{path: string; created: boolean; bytes: number}>',
       summary:
-        "writes a whole file, creating it and its missing folders, or replacing what it held.",
+        'writes a whole file, creating it and its missing folders, or replacing what it held.',
       description:
         "Writes `content` as UTF-8 text, whole or not at all; an existing file keeps its permissions. Resolves with the real path, whether the file is new, and the bytes written. Throws when the path is a folder or outside this chat's folders, and when the write is refused — by the approval mode, your CLI's rules or hooks, or the user. To change part of a file, use fs.edit.",
       prepare: (args, folder): PreparedScriptCall => {

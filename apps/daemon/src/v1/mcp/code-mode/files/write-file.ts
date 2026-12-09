@@ -1,0 +1,96 @@
+import { randomUUID } from 'node:crypto';
+import { chmod, rename, unlink, writeFile } from 'node:fs/promises';
+import { basename, dirname, join } from 'node:path';
+
+import { ScriptCapabilityError } from '../script-capability';
+
+/** How far into a file a NUL byte marks it as not text. */
+export const BINARY_SNIFF_BYTES = 8000;
+
+/**
+ * Write `content` to `path` whole or not at all: into a new file beside it,
+ * then renamed over it, so a reader never sees half of it and a failure
+ * leaves the old file as it was. `mode` keeps an existing file's permissions.
+ */
+export async function writeWhole(
+  path: string,
+  content: string,
+  mode: number | null,
+): Promise<void> {
+  const temporary = join(
+    dirname(path),
+    `.${basename(path)}.geniro-${randomUUID().slice(0, 8)}.tmp`,
+  );
+  try {
+    await writeFile(temporary, content, { flag: 'wx' });
+    if (mode !== null) {
+      await chmod(temporary, mode);
+    }
+    await rename(temporary, path);
+  } catch (err) {
+    await unlink(temporary).catch(() => undefined);
+    throw err;
+  }
+}
+
+/** A file's bytes as UTF-8 text, or a refusal when they are not text. */
+export function textOf(bytes: Buffer, path: string): string {
+  const text = bytes.toString('utf8');
+  if (
+    bytes.subarray(0, BINARY_SNIFF_BYTES).includes(0) ||
+    !Buffer.from(text, 'utf8').equals(bytes)
+  ) {
+    throw new ScriptCapabilityError(`${path} is not a UTF-8 text file`);
+  }
+  return text;
+}
+
+/** How many times `part` occurs in `text`, without overlapping. */
+export function occurrences(text: string, part: string): number {
+  let count = 0;
+  for (
+    let at = text.indexOf(part);
+    at !== -1;
+    at = text.indexOf(part, at + part.length)
+  ) {
+    count += 1;
+  }
+  return count;
+}
+
+/**
+ * `text` with `oldText` replaced by `newText`: the one occurrence, or every
+ * one when `all` — refused, naming the count, when there is none or more
+ * than one and `all` was not asked for.
+ */
+export function replaced(
+  text: string,
+  path: string,
+  oldText: string,
+  newText: string,
+  all: boolean,
+): { text: string; replacements: number } {
+  const count = occurrences(text, oldText);
+  if (count === 0) {
+    const made =
+      newText !== '' && text.includes(newText)
+        ? '; it already contains the new text, so this edit may have been made already'
+        : '';
+    throw new ScriptCapabilityError(
+      `${path} does not contain the text to replace${made}`,
+    );
+  }
+  if (count > 1 && !all) {
+    throw new ScriptCapabilityError(
+      `${path} contains the text to replace ${count} times; pass {all: true} to replace every one, or include more of the surrounding text to pick one`,
+    );
+  }
+  if (all) {
+    return { text: text.split(oldText).join(newText), replacements: count };
+  }
+  const at = text.indexOf(oldText);
+  return {
+    text: text.slice(0, at) + newText + text.slice(at + oldText.length),
+    replacements: 1,
+  };
+}

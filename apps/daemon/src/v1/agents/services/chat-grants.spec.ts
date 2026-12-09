@@ -4,7 +4,10 @@ import {
   MCP_GRANT_SERVER_OPTION,
   MCP_GRANT_TOOL_OPTION,
 } from '../utils/mcp-gateway';
-import { COMMAND_GRANT_OPTION } from '../utils/script-action-policy';
+import {
+  COMMAND_GRANT_OPTION,
+  EDIT_GRANT_OPTION,
+} from '../utils/script-action-policy';
 import { ChatGrants } from './chat-grants';
 
 const LIST = 'mcp__geniro_linear__list_issues';
@@ -69,7 +72,11 @@ describe('ChatGrants', () => {
     const grants = new ChatGrants();
 
     expect(
-      grants.grant('run-1', 'Bash', COMMAND_GRANT_OPTION, 'git status --short'),
+      grants.grant('run-1', 'Bash', COMMAND_GRANT_OPTION, {
+        class: 'command',
+        command: 'git status --short',
+        cwd: '/repo',
+      }),
     ).toBe(true);
 
     expect(grants.allowsCommand('run-1', 'git status')).toBe(true);
@@ -87,7 +94,11 @@ describe('ChatGrants', () => {
     const grants = new ChatGrants();
 
     expect(
-      grants.grant('run-1', 'Bash', COMMAND_GRANT_OPTION, 'ls | wc -l'),
+      grants.grant('run-1', 'Bash', COMMAND_GRANT_OPTION, {
+        class: 'command',
+        command: 'ls | wc -l',
+        cwd: '/repo',
+      }),
     ).toBe(false);
     expect(grants.grant('run-1', 'Bash', COMMAND_GRANT_OPTION)).toBe(false);
     expect(grants.allowsCommand('run-1', 'ls')).toBe(false);
@@ -100,5 +111,47 @@ describe('ChatGrants', () => {
     grants.forget('run-1');
 
     expect(grants.allows('run-1', GET)).toBe(false);
+  });
+
+  it('lets a file change in the granted folder through, and nothing outside it or in another run', () => {
+    const grants = new ChatGrants();
+    const edit = (path: string) => ({
+      class: 'edit' as const,
+      path,
+      write: false,
+      folder: '/repo',
+    });
+
+    expect(
+      grants.grant('run-1', 'Edit', EDIT_GRANT_OPTION, edit('/repo/a.ts')),
+    ).toBe(true);
+
+    expect(grants.allowsEdit('run-1', edit('/repo/src/b.ts'))).toBe(true);
+    expect(
+      grants.allowsEdit('run-1', { ...edit('/repo/c.ts'), write: true }),
+    ).toBe(true);
+    expect(grants.allowsEdit('run-1', edit('/other/a.ts'))).toBe(false);
+    expect(grants.allowsEdit('run-2', edit('/repo/a.ts'))).toBe(false);
+  });
+
+  it('grants nothing for a file change outside the folder the card was raised in', () => {
+    const grants = new ChatGrants();
+
+    expect(
+      grants.grant('run-1', 'Edit', EDIT_GRANT_OPTION, {
+        class: 'edit',
+        path: '/worktree/a.ts',
+        write: false,
+        folder: '/repo',
+      }),
+    ).toBe(false);
+    expect(
+      grants.allowsEdit('run-1', {
+        class: 'edit',
+        path: '/repo/a.ts',
+        write: false,
+        folder: '/repo',
+      }),
+    ).toBe(false);
   });
 });

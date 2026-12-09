@@ -69,6 +69,7 @@ describe('ClaudeAdapter.readScriptPermissionRules', () => {
           { kind: 'read', base: cwd, pattern: 'docs/**' },
           { kind: 'read', base: cwd, pattern: 'src/*.ts' },
           { kind: 'mcp', server: 'github', tool: null },
+          { kind: 'edit', base: cwd, pattern: 'src/**' },
         ],
         ask: [
           { kind: 'command', match: 'wildcard', pattern: 'git * main' },
@@ -80,6 +81,26 @@ describe('ClaudeAdapter.readScriptPermissionRules', () => {
           { kind: 'read', base: home, pattern: '/.ssh/**' },
           { kind: 'command', match: 'wildcard', pattern: 'rm -rf *' },
           { kind: 'mcp', server: 'github', tool: null },
+        ],
+      },
+    });
+  });
+
+  it('reads Edit(…) as every change to its path, a bare Edit or Write as its own tool everywhere, and ignores Write(…)', async () => {
+    writeJson(join(cwd, '.claude/settings.json'), {
+      permissions: {
+        deny: ['Edit(//etc/**)', 'Write(./docs/**)', 'Edit', 'Write'],
+      },
+    });
+
+    expect(await adapter().readScriptPermissionRules(placeIn())).toEqual({
+      rules: {
+        allow: [],
+        ask: [],
+        deny: [
+          { kind: 'edit', base: '/', pattern: '/etc/**' },
+          { kind: 'edit', base: '/', pattern: '**', only: 'edit' },
+          { kind: 'edit', base: '/', pattern: '**', only: 'write' },
         ],
       },
     });

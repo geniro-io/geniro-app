@@ -120,7 +120,9 @@ function ruleOf(
     case 'Shell':
       return shellRuleOf(inner);
     case 'Read':
-      return readRuleOf(inner, place);
+      return pathRuleOf('read', inner, place);
+    case 'Write':
+      return pathRuleOf('edit', inner, place);
     case 'Mcp':
       return mcpRuleOf(inner);
     default:
@@ -158,7 +160,9 @@ function shellRuleOf(inner: string): ScriptPermissionRule | null {
   return wildcardRule(executable + ' ' + args);
 }
 
-function readRuleOf(
+/** A `Read(…)` or `Write(…)` rule's glob, read against the folder it names. */
+function pathRuleOf(
+  kind: 'read' | 'edit',
   glob: string,
   place: CursorScriptPermissionPlace,
 ): ScriptPermissionRule | null {
@@ -167,12 +171,12 @@ function readRuleOf(
     return null;
   }
   if (pattern.startsWith('~/')) {
-    return { kind: 'read', base: place.home, pattern: pattern.slice(1) };
+    return { kind, base: place.home, pattern: pattern.slice(1) };
   }
   if (pattern.startsWith('/')) {
-    return { kind: 'read', base: '/', pattern };
+    return { kind, base: '/', pattern };
   }
-  return { kind: 'read', base: place.cwd, pattern };
+  return { kind, base: place.cwd, pattern };
 }
 
 function mcpRuleOf(inner: string): ScriptPermissionRule | null {

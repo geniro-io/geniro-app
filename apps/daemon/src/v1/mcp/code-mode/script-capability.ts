@@ -86,6 +86,13 @@ export interface ScriptCallScope {
    * a listing or search never hands it to the script.
    */
   readDenied(): Promise<(path: string) => boolean>;
+  /** Count bytes the script writes; throws once its write budget is spent. */
+  chargeWrite(bytes: number): void;
+  /**
+   * Whether a real path is one the CLI's own deny rules keep from this file
+   * change — checked again on the path the change lands on, a link resolved.
+   */
+  changeDenied(): Promise<(path: string, write: boolean) => boolean>;
 }
 
 /** A refusal the script is told about as it is, as a `GeniroToolError` of kind `tool`. */

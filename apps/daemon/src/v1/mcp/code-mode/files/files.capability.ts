@@ -1,5 +1,5 @@
 import { createReadStream } from 'node:fs';
-import { open, readdir, stat } from 'node:fs/promises';
+import { mkdir, open, readdir, readFile, stat } from 'node:fs/promises';
 import { basename, dirname, join } from 'node:path';
 import { createInterface } from 'node:readline';
 
@@ -15,8 +15,10 @@ import {
   type ScriptCapabilityFunction,
 } from '../script-capability';
 import { SCRIPT_LIMITS } from '../script-sandbox';
-import { askedPath, readablePath } from './readable-path';
+import { BINARY_SNIFF_BYTES } from './write-file';
+import { askedPath, readablePath, writablePath } from './readable-path';
 import { findRipgrep } from './ripgrep';
+import { replaced, textOf, writeWhole } from './write-file';
 import {
   globMatches,
   grepFile,
@@ -26,12 +28,12 @@ import {
 } from './search-files';
 
 const READ_DEFAULT_LINES = 2000;
-/** How far into a file a NUL byte marks it as not text. */
-const BINARY_SNIFF_BYTES = 8000;
 const LIST_MAX_ENTRIES = 1000;
 const GLOB_MAX_RESULTS = 1000;
 const GREP_DEFAULT_RESULTS = 100;
 const GREP_MAX_RESULTS = 1000;
+
+const EDITS_INSTRUCTIONS = `\`fs.edit\` and \`fs.write\` change and create files in the same folders, each held to this chat's approval mode, your CLI's own permission rules and its hooks, as your own edit tools are: a refused one throws, one that needs the user waits on their card. \`fs.edit\` replaces text that occurs exactly once (or every occurrence with \`{all: true}\`), as your own edit tool does. Each file is written whole or not at all; a script that throws midway keeps the changes it already made, and \`execute\`'s answer lists them under \`effects\`.`;
 
 const FILES_INSTRUCTIONS = `\`fs\` reads the files of this chat's folder, and of the other worktrees of its repository this chat has already worked in — read and search many files in one script rather than one tool call each. A relative path is read from the chat's folder; a path outside those folders, or a link leading out of them, throws. \`fs.glob\` and \`fs.grep\` skip what the repository's \`.gitignore\` files ignore and its \`.git\` folder. Reads never wait for the user's approval. One script's \`fs\` calls hand back at most ${SCRIPT_LIMITS.readBytes / (1024 * 1024)} MB in all; a call past that throws, so read with \`offset\`/\`limit\` or narrow a search.`;
 
@@ -108,6 +110,27 @@ function stringOption(
   return value;
 }
 
+function textArg(name: string, what: string, value: unknown): string {
+  if (typeof value !== 'string') {
+    throw new ScriptCapabilityError(`fs.${name}'s ${what} is a string`);
+  }
+  return value;
+}
+
+/** Refuse a change the CLI's deny rules reach on the path it lands on. */
+async function refuseDeniedChange(
+  scope: ScriptCallScope,
+  real: string,
+  path: string,
+  write: boolean,
+): Promise<void> {
+  if ((await scope.changeDenied())(real, write)) {
+    throw new ScriptCapabilityError(
+      `${write ? 'writing' : 'editing'} ${path} is denied by your CLI's permission rules`,
+    );
+  }
+}
+
 /** Whether a file's first bytes hold a NUL, as a binary file's do. */
 async function looksBinary(path: string): Promise<boolean> {
   const handle = await open(path, 'r');
@@ -178,33 +201,56 @@ async function folderOf(
 }
 
 /**
- * The script's `fs` namespace: reading and searching files, served by the
- * daemon under the turn's folders (`read-roots.ts`). Offered in code mode
- * when its switch, `codeModeBridges.files`, is on.
+ * The script's `fs` namespace, served by the daemon under the turn's folders
+ * (`read-roots.ts`): reading and searching files while its switch,
+ * `codeModeBridges.files`, is on, and changing them — each change held to the
+ * run's policy like a command (`CodeModeService`) — while
+ * `codeModeBridges.edits` is.
  */
 @Injectable()
 export class FilesCapability implements ScriptCapability {
   readonly namespace = 'fs';
-  readonly functions: ReadonlyMap<string, ScriptCapabilityFunction>;
+  private readonly reads: ReadonlyMap<string, ScriptCapabilityFunction>;
+  private readonly changes: ReadonlyMap<string, ScriptCapabilityFunction>;
 
   constructor(
     private readonly mode: GeniroToolsModeService,
     private readonly processes: ProcessRegistry,
   ) {
-    this.functions = new Map([
+    this.reads = new Map([
       ['read', this.read()],
       ['list', this.list()],
       ['glob', this.glob()],
       ['grep', this.grep()],
     ]);
+    this.changes = new Map([
+      ['edit', this.edit()],
+      ['write', this.write()],
+    ]);
+  }
+
+  /** The functions the switches give a script started now. */
+  get functions(): ReadonlyMap<string, ScriptCapabilityFunction> {
+    const { files, edits } = this.mode.bridges;
+    return new Map([
+      ...(files ? this.reads : []),
+      ...(edits === true ? this.changes : []),
+    ]);
   }
 
   instructions(): string {
-    return FILES_INSTRUCTIONS;
+    const { files, edits } = this.mode.bridges;
+    if (!files) {
+      return `\`fs\` changes the files of this chat's folder, and of the other worktrees of its repository this chat has already worked in. A relative path is read from the chat's folder; a path outside those folders, or a link leading out of them, throws. ${EDITS_INSTRUCTIONS}`;
+    }
+    return edits === true
+      ? `${FILES_INSTRUCTIONS} ${EDITS_INSTRUCTIONS}`
+      : FILES_INSTRUCTIONS;
   }
 
   offered(): boolean {
-    return this.mode.bridges.files;
+    const { files, edits } = this.mode.bridges;
+    return files || edits === true;
   }
 
   private async searchRun(scope: ScriptCallScope): Promise<SearchRun> {
@@ -436,6 +482,126 @@ export class FilesCapability implements ScriptCapability {
                 (match) => !denied(join(real, match.file)),
               ),
             });
+          },
+        };
+      },
+    };
+  }
+
+  private edit(): ScriptCapabilityFunction {
+    return {
+      signature:
+        'fs.edit(path: string, oldText: string, newText: string, options?: {all?: boolean}): Promise<{path: string; replacements: number}>',
+      summary:
+        'replaces text in a file: `oldText` must occur exactly once, or pass `{all: true}` to replace every occurrence.',
+      description:
+        'Matches `oldText` exactly, whitespace and line endings included, as your own edit tool does; give enough of the surrounding text to make it unique. Resolves with the real path changed and how many occurrences were replaced. Throws, changing nothing, when the text is not there (saying so when the file already holds `newText`), occurs more than once without `all`, or the file is not UTF-8 text — and when the change is refused, by the approval mode, your CLI\'s rules or hooks, or the user.',
+      prepare: (args, folder): PreparedScriptCall => {
+        const path = pathArg('edit', args[0]);
+        const oldText = textArg('edit', 'oldText', args[1]);
+        const newText = textArg('edit', 'newText', args[2]);
+        const options = optionsArg('edit', args[3], ['all']);
+        if (options.all !== undefined && typeof options.all !== 'boolean') {
+          throw new ScriptCapabilityError("fs.edit's all is true or false");
+        }
+        const all = options.all === true;
+        if (oldText === '') {
+          throw new ScriptCapabilityError(
+            'fs.edit needs the text to replace; write a whole file with fs.write',
+          );
+        }
+        if (oldText === newText) {
+          throw new ScriptCapabilityError(
+            "fs.edit's old and new text are the same",
+          );
+        }
+        const asked = askedPath(path, folder);
+        return {
+          row: {
+            name: 'Edit',
+            input: {
+              file_path: asked,
+              old_string: oldText,
+              new_string: newText,
+              ...(all ? { replace_all: true } : {}),
+            },
+          },
+          action: { class: 'edit', path: asked, write: false, folder },
+          run: async (scope) => {
+            const { real, exists } = await writablePath(
+              path,
+              await scope.roots(),
+            );
+            if (!exists) {
+              throw new ScriptCapabilityError(`${path} does not exist`);
+            }
+            await refuseDeniedChange(scope, real, path, false);
+            const found = await stat(real);
+            if (found.isDirectory()) {
+              throw new ScriptCapabilityError(`${path} is a folder`);
+            }
+            if (found.size > SCRIPT_LIMITS.writeBytes) {
+              throw new ScriptCapabilityError(
+                `${path} is larger than a script may rewrite (${SCRIPT_LIMITS.writeBytes / (1024 * 1024)} MB)`,
+              );
+            }
+            const changed = replaced(
+              textOf(await readFile(real), path),
+              path,
+              oldText,
+              newText,
+              all,
+            );
+            scope.chargeWrite(Buffer.byteLength(changed.text));
+            await writeWhole(real, changed.text, found.mode & 0o7777);
+            return { path: real, replacements: changed.replacements };
+          },
+        };
+      },
+    };
+  }
+
+  private write(): ScriptCapabilityFunction {
+    return {
+      signature:
+        'fs.write(path: string, content: string): Promise<{path: string; created: boolean; bytes: number}>',
+      summary:
+        "writes a whole file, creating it and its missing folders, or replacing what it held.",
+      description:
+        "Writes `content` as UTF-8 text, whole or not at all; an existing file keeps its permissions. Resolves with the real path, whether the file is new, and the bytes written. Throws when the path is a folder or outside this chat's folders, and when the write is refused — by the approval mode, your CLI's rules or hooks, or the user. To change part of a file, use fs.edit.",
+      prepare: (args, folder): PreparedScriptCall => {
+        const path = pathArg('write', args[0]);
+        const content = textArg('write', 'content', args[1]);
+        if (args.length > 2) {
+          throw new ScriptCapabilityError(
+            'fs.write takes a path and the content, nothing else',
+          );
+        }
+        const asked = askedPath(path, folder);
+        return {
+          row: { name: 'Write', input: { file_path: asked, content } },
+          action: { class: 'edit', path: asked, write: true, folder },
+          run: async (scope) => {
+            const { real, exists } = await writablePath(
+              path,
+              await scope.roots(),
+            );
+            await refuseDeniedChange(scope, real, path, true);
+            const found = exists ? await stat(real) : null;
+            if (found?.isDirectory() === true) {
+              throw new ScriptCapabilityError(`${path} is a folder`);
+            }
+            const bytes = Buffer.byteLength(content);
+            scope.chargeWrite(bytes);
+            if (found === null) {
+              await mkdir(dirname(real), { recursive: true });
+            }
+            await writeWhole(
+              real,
+              content,
+              found === null ? null : found.mode & 0o7777,
+            );
+            return { path: real, created: found === null, bytes };
           },
         };
       },

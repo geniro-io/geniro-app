@@ -1,4 +1,4 @@
-import type { ScriptShellHook } from '../adapters/adapter.types';
+import type { ScriptHook } from '../adapters/adapter.types';
 import type { ChatApprovalMode } from '../chat.types';
 import type { ProcessRegistry } from '../services/process-registry';
 import {
@@ -22,8 +22,11 @@ const HOOK_PERMISSION_MODES: Record<ChatApprovalMode, string> = {
 /** Exit code by which a PreToolUse hook blocks the call, its stderr the reason. */
 const HOOK_BLOCK_EXIT_CODE = 2;
 
-export interface ShellHookCall {
-  command: string;
+export interface ScriptHookCall {
+  /** The call as the hook is told of it: the CLI's own tool input for the same action. */
+  toolInput: Record<string, unknown>;
+  /** What the call does, for a refusal's words: "the command", "the edit". */
+  subject: string;
   cwd: string;
   mode: ChatApprovalMode;
   /** The row id of the script's call, given to the hook as `tool_use_id`. */
@@ -36,16 +39,17 @@ export interface ShellHookCall {
 }
 
 /**
- * Run the hooks a CLI runs before its own shell command (Claude Code's
- * PreToolUse protocol: the call as JSON on stdin; exit 2 blocks with stderr
- * as the reason; JSON on stdout may deny, ask, or stop) before a script's
- * `sh.run`. Fails closed: a hook that cannot start, times out, exits with
- * another code, prints JSON it cannot read, or rewrites the command refuses
- * the command. An allow from a hook takes away no card Geniro would raise.
+ * Run the hooks a CLI runs before its own tool (Claude Code's PreToolUse
+ * protocol: the call as JSON on stdin; exit 2 blocks with stderr as the
+ * reason; JSON on stdout may deny, ask, or stop) before a script's call for
+ * the same action — `sh.run`, `fs.edit`, `fs.write`. Fails closed: a hook
+ * that cannot start, times out, exits with another code, prints JSON it
+ * cannot read, or rewrites the call refuses it. An allow from a hook takes
+ * away no card Geniro would raise.
  */
-export async function runShellHooks(
-  hooks: readonly ScriptShellHook[],
-  call: ShellHookCall,
+export async function runScriptHooks(
+  hooks: readonly ScriptHook[],
+  call: ScriptHookCall,
 ): Promise<ScriptHookVerdict> {
   let asked = false;
   for (const hook of hooks) {
@@ -59,12 +63,12 @@ export async function runShellHooks(
 }
 
 async function runOne(
-  hook: ScriptShellHook,
-  call: ShellHookCall,
+  hook: ScriptHook,
+  call: ScriptHookCall,
 ): Promise<ScriptHookVerdict> {
   const failed = (why: string): ScriptHookVerdict => ({
     kind: 'deny',
-    reason: `a hook from ${hook.source} ${why}, so the command was not run`,
+    reason: `a hook from ${hook.source} ${why}, so ${call.subject} was refused`,
   });
   const result = await runManagedCommand({
     label: 'code-mode:hook',
@@ -76,8 +80,8 @@ async function runOne(
       cwd: call.cwd,
       permission_mode: HOOK_PERMISSION_MODES[call.mode],
       hook_event_name: 'PreToolUse',
-      tool_name: 'Bash',
-      tool_input: { command: call.command },
+      tool_name: hook.toolName,
+      tool_input: call.toolInput,
       tool_use_id: call.callId,
     }),
     timeoutMs: hook.timeoutMs,
@@ -101,7 +105,7 @@ async function runOne(
     return {
       kind: 'deny',
       reason:
-        said === '' ? `a hook from ${hook.source} blocked the command` : said,
+        said === '' ? `a hook from ${hook.source} blocked ${call.subject}` : said,
     };
   }
   if (result.code !== 0) {
@@ -117,14 +121,15 @@ async function runOne(
   } catch {
     return failed('printed JSON Geniro could not read');
   }
-  return verdictOf(answer, call.command, hook.source);
+  return verdictOf(answer, call, hook.source);
 }
 
 function verdictOf(
   answer: unknown,
-  command: string,
+  call: ScriptHookCall,
   source: string,
 ): ScriptHookVerdict {
+  const subject = call.subject;
   if (!isRecord(answer)) {
     return null;
   }
@@ -135,7 +140,7 @@ function verdictOf(
       kind: 'deny',
       reason: reasonOr(
         answer.stopReason,
-        `a hook from ${source} stopped the command`,
+        `a hook from ${source} stopped ${subject}`,
       ),
     };
   }
@@ -144,7 +149,7 @@ function verdictOf(
       kind: 'deny',
       reason: reasonOr(
         answer.reason,
-        `a hook from ${source} blocked the command`,
+        `a hook from ${source} blocked ${subject}`,
       ),
     };
   }
@@ -154,13 +159,10 @@ function verdictOf(
   if (specific === null) {
     return null;
   }
-  const updated = isRecord(specific.updatedInput)
-    ? specific.updatedInput.command
-    : undefined;
-  if (updated !== undefined && updated !== command) {
+  if (rewrites(specific.updatedInput, call.toolInput)) {
     return {
       kind: 'deny',
-      reason: `a hook from ${source} rewrote the command, which a script's sh.run does not apply; run it with your own shell tool`,
+      reason: `a hook from ${source} rewrote ${subject}, which a script does not apply; make it with your CLI's own tool`,
     };
   }
   switch (specific.permissionDecision) {
@@ -169,7 +171,7 @@ function verdictOf(
         kind: 'deny',
         reason: reasonOr(
           specific.permissionDecisionReason,
-          `a hook from ${source} denied the command`,
+          `a hook from ${source} denied ${subject}`,
         ),
       };
     case 'ask':
@@ -177,6 +179,19 @@ function verdictOf(
     default:
       return null;
   }
+}
+
+/** Whether a hook's `updatedInput` changes any field of the call it was told of. */
+function rewrites(
+  updated: unknown,
+  input: Record<string, unknown>,
+): boolean {
+  return (
+    isRecord(updated) &&
+    Object.entries(updated).some(
+      ([key, value]) => JSON.stringify(value) !== JSON.stringify(input[key]),
+    )
+  );
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {

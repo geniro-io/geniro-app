@@ -354,7 +354,13 @@ describe("sh bridge — the CLI's own rules and hooks", () => {
     const hook = await hookFile(root, 'echo "not this one" 1>&2; exit 2');
     const { server } = await script({
       hooks: [
-        { command: hook, timeoutMs: 5000, env: {}, source: 'settings.json' },
+        {
+          command: hook,
+          timeoutMs: 5000,
+          env: {},
+          source: 'settings.json',
+          toolName: 'Bash',
+        },
       ],
     });
 
@@ -373,7 +379,15 @@ describe("sh bridge — the CLI's own rules and hooks", () => {
       `cat > '${seen}'; echo '{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"ask"}}'`,
     );
     const { server, rows, approvals } = await script({
-      hooks: [{ command: hook, timeoutMs: 5000, env: {}, source: 'plugin x' }],
+      hooks: [
+        {
+          command: hook,
+          timeoutMs: 5000,
+          env: {},
+          source: 'plugin x',
+          toolName: 'Bash',
+        },
+      ],
     });
 
     const run = executeCall(server, "return (await sh.run('echo ok')).stdout;");
@@ -398,6 +412,7 @@ describe("sh bridge — the CLI's own rules and hooks", () => {
           timeoutMs: 5000,
           env: {},
           source: 'settings.json',
+          toolName: 'Bash',
         },
       ],
     });

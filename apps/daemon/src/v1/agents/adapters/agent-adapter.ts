@@ -110,8 +110,9 @@ import type {
   NO_PLAN_LIMITS,
   RecoveredSubagentOutcome,
   ScriptPermissionRulesReading,
+  ScriptHook,
+  ScriptHookedAction,
   ScriptPolicyPlace,
-  ScriptShellHook,
   SessionPullRequest,
   SessionPullRequestsInput,
   SessionResumability,
@@ -1180,12 +1181,16 @@ export abstract class AgentAdapter {
   }
 
   /**
-   * The hooks this CLI runs before a shell command of its own, for a turn in
-   * `place`: a script's `sh.run` runs them first. Reads only; a file that
-   * cannot be read throws, since a command must not run past a hook nobody
-   * could read. The default: this CLI runs no hooks before a command.
+   * The hooks this CLI runs before its own tool for `action` (a shell
+   * command, a file edit, a file write), for a turn in `place`: a script's
+   * call for the same action runs them first. Reads only; a file that cannot
+   * be read throws, since a call must not run past a hook nobody could read.
+   * The default: this CLI runs no hooks before its tools.
    */
-  readScriptShellHooks(_place: ScriptPolicyPlace): Promise<ScriptShellHook[]> {
+  readScriptHooks(
+    _place: ScriptPolicyPlace,
+    _action: ScriptHookedAction,
+  ): Promise<ScriptHook[]> {
     return Promise.resolve([]);
   }
 

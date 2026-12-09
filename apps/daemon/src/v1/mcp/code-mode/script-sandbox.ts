@@ -12,6 +12,8 @@ export interface ScriptLimits {
   maxCalls: number;
   /** Bytes of file content and search results the `fs` functions hand one script. */
   readBytes: number;
+  /** Bytes the `fs` functions write for one script, every file's new content together. */
+  writeBytes: number;
 }
 
 export const SCRIPT_LIMITS: ScriptLimits = {
@@ -19,6 +21,7 @@ export const SCRIPT_LIMITS: ScriptLimits = {
   memoryBytes: 64 * 1024 * 1024,
   maxCalls: 200,
   readBytes: 8 * 1024 * 1024,
+  writeBytes: 16 * 1024 * 1024,
 };
 
 /** Why a script stopped without a result — what `execute` reports as `error.kind`. */

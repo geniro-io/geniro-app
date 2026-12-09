@@ -289,8 +289,8 @@ export const CURSOR_PERMISSION_DENY_KEY = 'deny';
 
 /**
  * One rule of those lists, `Kind(pattern)`; anything else is no rule. A
- * `Write(…)` rule is read as nothing, since no script call writes a file yet.
- * The `Shell` pattern is read the way cursor's own matcher reads it
+ * `Write(…)` rule reaches every file change a script makes, `fs.edit` and
+ * `fs.write` alike, as it reaches cursor's own edits. The `Shell` pattern is read the way cursor's own matcher reads it
  * (cursor-agent 2026.12.04-3564be9, index.js: the rule parser `ae` and the
  * matcher beside it): a bare name matches that command and its arguments,
  * `*` anywhere is a glob, and `exec:args` matches the first word against

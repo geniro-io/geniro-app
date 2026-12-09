@@ -3258,6 +3258,12 @@ export const CodeModeBridgesSchema = z
       .describe(
         "Scripts may run one-shot shell commands, held to the chat's approval mode, the CLI's permission rules and hooks",
       ),
+    edits: z
+      .boolean()
+      .optional()
+      .describe(
+        "Scripts may change and create files in the chat folders, held to the chat's approval mode, the CLI's permission rules and hooks; absent is off",
+      ),
   })
   .meta({ id: 'CodeModeBridges' });
 export type CodeModeBridges = z.infer<typeof CodeModeBridgesSchema>;

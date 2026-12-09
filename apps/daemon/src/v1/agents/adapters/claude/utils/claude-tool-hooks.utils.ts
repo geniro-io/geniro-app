@@ -1,5 +1,5 @@
 import { asRecord } from '../../../utils/json-util';
-import type { ScriptShellHook } from '../../adapter.types';
+import type { ScriptHook } from '../../adapter.types';
 import {
   CLAUDE_ALLOW_MANAGED_HOOKS_ONLY_SETTING_KEY,
   CLAUDE_DISABLE_ALL_HOOKS_SETTING_KEY,
@@ -8,7 +8,6 @@ import {
   CLAUDE_INSTALLED_PLUGINS_KEY,
   CLAUDE_PLUGIN_ROOT_ENV,
   CLAUDE_PRE_TOOL_USE_EVENT,
-  CLAUDE_SHELL_TOOL_NAME,
 } from '../claude.const';
 import type { ClaudeSettingsFile } from './claude-permission-rules.utils';
 import { enabledPluginKeys } from './claude-plugin-mcp.utils';
@@ -67,10 +66,12 @@ export function pluginInstallsOf(
   });
 }
 
-export function shellHooksOf(
+/** The PreToolUse hooks Claude Code runs before its tool `toolName`, in the order it runs them. */
+export function toolHooksOf(
   files: ClaudeSettingsFile[],
   plugins: ClaudePluginHooks[],
-): ScriptShellHook[] {
+  toolName: string,
+): ScriptHook[] {
   const policy = hookingPolicyOf(files);
   if (policy === 'none') {
     return [];
@@ -78,47 +79,54 @@ export function shellHooksOf(
   const sources =
     policy === 'managed' ? files.filter((file) => file.managed) : files;
   const settingsHooks = sources.flatMap((file) =>
-    shellHooksIn(file.settings[CLAUDE_HOOKS_SETTING_KEY], file.path, {}),
+    toolHooksIn(
+      file.settings[CLAUDE_HOOKS_SETTING_KEY],
+      file.path,
+      {},
+      toolName,
+    ),
   );
   if (policy === 'managed') {
     return settingsHooks;
   }
   const pluginHooks = plugins.flatMap((plugin) =>
-    shellHooksIn(
+    toolHooksIn(
       plugin.file?.[CLAUDE_HOOKS_SETTING_KEY],
       `plugin ${plugin.key}`,
       { [CLAUDE_PLUGIN_ROOT_ENV]: plugin.installPath },
+      toolName,
     ),
   );
   return [...settingsHooks, ...pluginHooks];
 }
 
-function shellHooksIn(
+function toolHooksIn(
   hooks: unknown,
   source: string,
   env: Record<string, string>,
-): ScriptShellHook[] {
+  toolName: string,
+): ScriptHook[] {
   const events: unknown = asRecord(hooks)?.[CLAUDE_PRE_TOOL_USE_EVENT];
   if (!Array.isArray(events)) {
     return [];
   }
-  return events.flatMap((entry: unknown): ScriptShellHook[] => {
+  return events.flatMap((entry: unknown): ScriptHook[] => {
     const group = asRecord(entry);
-    if (group === null || !matcherMatchesShell(group.matcher)) {
+    if (group === null || !matcherMatches(group.matcher, toolName)) {
       return [];
     }
     const commands: unknown = group.hooks;
     if (!Array.isArray(commands)) {
       return [];
     }
-    return commands.flatMap((hook: unknown): ScriptShellHook[] => {
+    return commands.flatMap((hook: unknown): ScriptHook[] => {
       const record = asRecord(hook);
       if (record === null) {
         return [];
       }
       if (record.type !== 'command') {
         throw new Error(
-          `${source} runs a ${String(record.type)} hook before ${CLAUDE_SHELL_TOOL_NAME} commands, which Geniro cannot run`,
+          `${source} runs a ${String(record.type)} hook before ${toolName} calls, which Geniro cannot run`,
         );
       }
       if (typeof record.command !== 'string' || record.command === '') {
@@ -130,13 +138,14 @@ function shellHooksIn(
           timeoutMs: timeoutMsOf(record.timeout),
           env,
           source,
+          toolName,
         },
       ];
     });
   });
 }
 
-function matcherMatchesShell(matcher: unknown): boolean {
+function matcherMatches(matcher: unknown, toolName: string): boolean {
   if (matcher === undefined || matcher === '' || matcher === ANY_MATCHER) {
     return true;
   }
@@ -144,7 +153,7 @@ function matcherMatchesShell(matcher: unknown): boolean {
     return false;
   }
   try {
-    return new RegExp(`^(?:${matcher})$`).test(CLAUDE_SHELL_TOOL_NAME);
+    return new RegExp(`^(?:${matcher})$`).test(toolName);
   } catch {
     return false;
   }

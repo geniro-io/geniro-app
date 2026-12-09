@@ -62,8 +62,9 @@ import type {
   NO_PLAN_LIMITS,
   RecoveredSubagentOutcome,
   ScriptPermissionRulesReading,
+  ScriptHook,
+  ScriptHookedAction,
   ScriptPolicyPlace,
-  ScriptShellHook,
   SessionPullRequest,
   SessionPullRequestsInput,
   SessionResumability,
@@ -121,6 +122,7 @@ import {
   CLAUDE_EFFORT_FLAG,
   CLAUDE_EMPTY_MCP_CONFIG,
   CLAUDE_HOME_SETTINGS_FILE,
+  CLAUDE_HOOKED_TOOL_NAMES,
   CLAUDE_INSTALLED_PLUGINS_FILE,
   CLAUDE_INSTALLED_PLUGINS_KEY,
   CLAUDE_INTERRUPT_SUBTYPE,
@@ -304,8 +306,8 @@ import {
   enabledPluginKeysOf,
   hookingPolicyOf,
   pluginInstallsOf,
-  shellHooksOf,
-} from './utils/claude-shell-hooks.utils';
+  toolHooksOf,
+} from './utils/claude-tool-hooks.utils';
 import { recoverClaudeSubagent } from './utils/claude-subagent-recovery.utils';
 import {
   sweepStaleTurnSystemPrompts,
@@ -1797,15 +1799,16 @@ export class ClaudeAdapter extends AgentAdapter {
     };
   }
 
-  override async readScriptShellHooks(
+  override async readScriptHooks(
     place: ScriptPolicyPlace,
-  ): Promise<ScriptShellHook[]> {
+    action: ScriptHookedAction,
+  ): Promise<ScriptHook[]> {
     const files = await this.readScriptPolicySettings(place);
     const plugins =
       hookingPolicyOf(files) === 'all'
         ? await this.readScriptPolicyPlugins(enabledPluginKeysOf(files), place)
         : [];
-    return shellHooksOf(files, plugins);
+    return toolHooksOf(files, plugins, CLAUDE_HOOKED_TOOL_NAMES[action]);
   }
 
   private async readScriptPolicySettings(
